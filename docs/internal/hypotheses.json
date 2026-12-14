@@ -30984,6 +30984,82 @@
       "result": "",
       "statusText": "The Adreno's counters (R-2806): 70 % busy at a 584 MHz mean on WebGPU against 45 % at 390 MHz on WebGL. WebGL is the engine's default backend unless a scene needs WebGPU, and stays so. Saved in PHONE_PLAN.md on 2026-12-14, not started: the owner starts the plan in a few days.",
       "next": "docs/internal/PHONE_PLAN.md stage 3: the passes' loads and stores (webgpuFrameRecorder --split-passes on the phone, R-2790), the formats, and whether Dawn's Vulkan path on this driver is the cost."
+    },
+    {
+      "status": "running",
+      "date": "2026-12-14",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-666",
+      "kind": "design",
+      "area": "scenes",
+      "title": "A scene's state is reset next to where it is declared (onSceneReset), and a test proves no module keeps scene state across a scene change (the outside review's F5)",
+      "aliases": [
+        "F5",
+        "onSceneReset",
+        "engineModuleReset list",
+        "scene state leak"
+      ],
+      "statusText": "ARCHITECTURE_REVIEW_2026-12-14 F5: resetEngineModules (src/util/engineModuleReset.js) is about 80 hand-written resets over some 60 modules; src has 64 static containers, 221 module-level lets and 43 module-level Maps or Sets. keepWorkers (on by default) reuses the worker realms, so whatever the list forgets survives into the next scene. No leak found; nothing proves the list complete. Owner's go-ahead 2026-12-14.",
+      "next": "A Node test that runs a scene cycle in the real workers and compares each module's statics and exported state with a fresh realm, with an explicit allow-list of what survives on purpose (presets); then onSceneReset(fn) beside each state, the central list gone. Proof: drop one reset and the test fails."
+    },
+    {
+      "status": "running",
+      "date": "2026-12-14",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-667",
+      "kind": "bug-risk",
+      "area": "particles",
+      "title": "A landed particle is held until its decal is stamped and uploaded (a watermark), not for a fixed 16 frames (the outside review's F6)",
+      "aliases": [
+        "F6",
+        "GPU_STAMP_HOLD_FRAMES",
+        "decal watermark",
+        "landed drop blinks"
+      ],
+      "statusText": "ARCHITECTURE_REVIEW_2026-12-14 F6: GPU_STAMP_HOLD_FRAMES = 16 frames of sim time (gpuParticleLayout.js, applied in gpuCallRow.js); the particle worker spreads a backlog over DRAW_TICKS = 8 of its own updates (gpuDecalStamps.js); the tile upload is in renderer frames. Raised from 4 because a tenth of 200 000 drops went missing for 2-3 frames. With workers at 30 Hz (the phone work) 8 worker frames are 267 ms, the hold itself: drops may blink out before their stain shows. A suspicion, not observed. Owner's go-ahead 2026-12-14.",
+      "next": "Reproduce first (a landing scene with workers at 30 Hz, a capture that counts frames where a landed drop shows neither particle nor stain). Then the particle worker publishes \"every landing before sim time T is stamped\", the renderer advances its copy when those tiles are uploaded and passes it as a uniform, and the shader holds a landed particle until T passes its landing time. Captures old against new, both backends."
+    },
+    {
+      "status": "running",
+      "date": "2026-12-14",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-668",
+      "kind": "tests",
+      "area": "ci",
+      "title": "CI builds the bundle and opens a browser: bundle tests, a scene cycle, a play test and a capture that fails on a black picture (the outside review's F12)",
+      "aliases": [
+        "F12",
+        "CI browser job",
+        "source-text tests",
+        "lint tests"
+      ],
+      "statusText": "ARCHITECTURE_REVIEW_2026-12-14 F12: .github/workflows/checks.yml runs the node suite, the demos' suite and the types; no bundle build, no browser. The bundle smoke tests, sceneCycleSmoke, test:play and the capture comparisons run only on the owner's PC. About 150 test files read src or shader text; 310 asserts on source text in 60 files, some pin a comment or a deletion; workerShape.test.js is a lint rule written as regexes. Owner's go-ahead 2026-12-14.",
+      "next": "One CI job: build the bundle, test:node:bundle, headless Chromium on software GL for sceneCycleSmoke, test:play and one capture that fails on a black picture. Proof: a branch with a broken bundle makes it red. Then the lint-like source-text tests become ESLint rules on the AST and the tests that pin a comment or a deletion go."
+    },
+    {
+      "status": "running",
+      "date": "2026-12-14",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-669",
+      "kind": "bug-risk",
+      "area": "threads",
+      "title": "The decoration and pool spin locks spin briefly, then sleep on the lock word until the holder lets go (the outside review's F13)",
+      "aliases": [
+        "F13",
+        "unbounded spin lock",
+        "Atomics.wait lock",
+        "futex mutex"
+      ],
+      "statusText": "ARCHITECTURE_REVIEW_2026-12-14 F13: DecorationPool, DecorationSpatial, MeshGeometry and SharedAtomicPool take compare-exchange spin locks with no bound (E-441 added Atomics.pause, no bound). On a phone with more engine threads than cores a descheduled holder makes every waiter burn its time slice. Owner's go-ahead 2026-12-14.",
+      "next": "A three-state lock (free, held, held with waiters): spin a bounded number of times, then Atomics.wait on the word; the release notifies only when someone waits. The main thread keeps spinning (it cannot wait). Proof: a contention test with real threads; a kernel bench shows the uncontended acquire and release unchanged."
     }
   ],
   "records": [
