@@ -7,7 +7,6 @@ export {
   mixSeed,
   seededRandom,
   collisionPairKey,
-  setupWorkerCommunication,
   containerRadius,
   distanceSq2D,
   getDirectionFromAngle,
@@ -137,7 +136,10 @@ export const DEFAULT_LAYERS: Readonly<Record<string, DefaultLayerEntry>>;
 
 /** What `Type.spawn(config)` passes to `onSpawned`: the game's own keys, whatever they are (always an object). */
 export type SpawnConfig = Record<string, any> & {
-  /** Worker index that must run this entity’s logic. Omit or −1 to keep stride. */
+  /**
+   * Logic worker index that must run this entity’s logic. Omitted: the class's `static forceProcessOnLogicWorker`, if
+   * any. -1: not pinned (each worker takes its share), even when the class pins.
+   */
   forceProcessOnLogicWorker?: number;
   /**
    * DX-PARENT: the entity this one follows (an entity or its index), placed by `localX`, `localY` and
@@ -157,19 +159,6 @@ export type SpawnConfig = Record<string, any> & {
   /** A child's height over its parent, px (`transform.localZ`). */
   localZ?: number;
 };
-
-/** Do not force this entity onto one worker: use stride `activeListSlot % logicWorkerCount`. */
-export const FORCE_PROCESS_ON_LOGIC_WORKER_NONE: -1;
-export function resolveForceProcessOnLogicWorker(
-  requestedWorkerIndex: number,
-  logicWorkerCount: number,
-): number;
-export function logicWorkerThatShouldTick(
-  activeListSlot: number,
-  entityIndex: number,
-  logicWorkerCount: number,
-  forceProcessOnLogicWorker: Int16Array,
-): number;
 
 export interface GameEngineConfig {
   autoResize?: boolean;
@@ -1086,7 +1075,7 @@ export interface SoundManagerSlotSABConfig {
   maxSlots: number;
 }
 
-/** A mixer bus from `SoundManager.channel(name)`: its words live in a shared buffer, so any thread reads and writes them. */
+/** A mixer channel from `SoundManager.channel(name)`: its words live in a shared buffer, so any thread reads and writes them. */
 export interface AudioChannel {
   readonly name: string;
   /** 0..1. */
@@ -1094,7 +1083,7 @@ export interface AudioChannel {
   /** -1..1. */
   pan: number;
   muted: boolean;
-  /** The bus compressor's linear gain; 1 = not cutting. */
+  /** The channel compressor's linear gain; 1 = not cutting. */
   readonly reduction: number;
   /** A low-pass at run time, Hz (0: open); the lower of it and zoomedOutCutoffHz's rule is heard. */
   cutoffHz: number;
@@ -2044,7 +2033,7 @@ export declare class GameObject {
   static isStatic: boolean;
   /**
    * After initializeArrays: Int16 per entity. Worker index that must run this
-   * entity’s logic. FORCE_PROCESS_ON_LOGIC_WORKER_NONE (−1) means stride.
+   * entity’s logic. −1 means stride.
    * Not the LogicWorker instance (`this.logicWorker`).
    */
   static forceProcessOnLogicWorker: Int16Array | null;
@@ -2986,7 +2975,6 @@ export declare class FSMState {
 }
 
 export declare const DEBUG_FLAGS: Readonly<DebugFlagConstants>;
-export declare const DEBUG_SELECTED_ENTITY_OFFSET: 20;
 
 export declare class DebugFlags {
   flags: Uint8Array;
@@ -4211,7 +4199,7 @@ export interface SpriteSheetRuntimeData {
 export interface SoundDeclaration {
   /** One url, or several: each play picks one of them, never the one it played before. */
   src: string | readonly string[];
-  /** A bus declared in `audio.channels`. Default: the first. */
+  /** A channel declared in `audio.channels`. Default: the first. */
   channel?: string;
   /** Default 1. */
   volume?: number;
@@ -4358,10 +4346,10 @@ export declare class SoundManager {
   static getSoundId(name: string): number;
   static loadManifest(manifest: SoundManifest | null | undefined): Promise<void>;
   /**
-   * Play a sound declared in `static audios`: its bus, volume, pitch, loop and recordings come from there. x and y are
-   * its place in the world (left out: not spatial, a button's click); z its height above the floor.
+   * Play a sound declared in `static audios`: its channel, volume, pitch, loop and recordings come from there. x and y
+   * are its place in the world (left out: not spatial, a button's click); z its height above the floor.
    * Its voice (for stopVoice, follow, setVoiceVolume…), or -1 (disabled, unknown, a one-shot past its radius, or dropped
-   * by a full bus). A loop past its radius keeps its voice, silent, and sounds when the camera comes.
+   * by a full channel). A loop past its radius keeps its voice, silent, and sounds when the camera comes.
    */
   static play(name: string | number, x?: number, y?: number, z?: number): number;
   /** Fade out every voice of a declared sound (a few ms). */
@@ -4393,13 +4381,13 @@ export declare class SoundManager {
   static getMasterVolume(): number;
   static setMuted(muted: boolean): void;
   static isMuted(): boolean;
-  /** Bus handle by name (declared in `audio.channels`); an undeclared name warns and reads/writes nothing. */
+  /** Channel handle by name (declared in `audio.channels`); an undeclared name warns and reads/writes nothing. */
   static channel(name: string): AudioChannel;
-  /** The declared bus names, in declaration order. */
+  /** The declared channel names, in declaration order. */
   static listChannels(): string[];
   /** The master compressor's linear gain written by the worklet; 1 = not cutting. */
   static getMasterReduction(): number;
-  /** Zero the count of sounds dropped by a full bus (`getMetrics().dropped`). */
+  /** Zero the count of sounds dropped by a full channel (`getMetrics().dropped`). */
   static clearDropped(): void;
   /** Full teardown for engine shutdown (a scene switch uses {@link SoundManager.reset} and keeps the AudioContext). */
   static dispose(): Promise<void>;
@@ -6272,13 +6260,10 @@ export declare class LiquidFun {
 export declare const DECORATION_Y_SORT_SCALE: number;
 export declare const DECORATION_INNER_Z_MIN: number;
 export declare const DECORATION_INNER_Z_MAX: number;
-export declare const ENTITY_GLOW_SORT_BIAS: number;
 export declare const SWAY_OFF: 0;
 export declare const SWAY_LOOP: 1;
 export declare const SWAY_IMPULSE: 2;
 export declare const SWAY_LOOP_SKEW: 3;
-/** The "no parent" id for the scene's entity id width. */
-export declare function decorationNoParent(): number;
 
 export declare class DecorationPool extends SharedAtomicPool {
   static poolName: string;
@@ -6622,7 +6607,6 @@ export interface WeedEnums {
   PARTICLE_EASE: typeof PARTICLE_EASE;
   DECAL_STAMPS_BLEND_MODE: typeof DECAL_STAMPS_BLEND_MODE;
   DEBUG_FLAGS: typeof DEBUG_FLAGS;
-  DEBUG_SELECTED_ENTITY_OFFSET: typeof DEBUG_SELECTED_ENTITY_OFFSET;
 }
 
 export interface WeedNamespace extends WeedEnums {
@@ -6631,7 +6615,6 @@ export interface WeedNamespace extends WeedEnums {
   mixSeed: typeof import('./utils').mixSeed;
   seededRandom: typeof import('./utils').seededRandom;
   collisionPairKey: typeof import('./utils').collisionPairKey;
-  setupWorkerCommunication: typeof import('./utils').setupWorkerCommunication;
   GameEngine: typeof GameEngine;
   Scene: typeof Scene;
   GameObject: typeof GameObject;
@@ -6705,9 +6688,6 @@ export interface WeedNamespace extends WeedEnums {
   DECORATION_Y_SORT_SCALE: number;
   DECORATION_INNER_Z_MIN: number;
   DECORATION_INNER_Z_MAX: number;
-  ENTITY_GLOW_SORT_BIAS: number;
-  /** The "no parent" id for the scene's entity id width. */
-  decorationNoParent(): number;
   SharedResourceMailbox: typeof SharedResourceMailbox;
   BulletPool: typeof BulletPool;
   BulletComponent: typeof BulletComponent;
@@ -6715,9 +6695,6 @@ export interface WeedNamespace extends WeedEnums {
   SharedResource: typeof SharedResource;
   CustomWorker: typeof CustomWorker;
   ColliderFixture: typeof ColliderFixture;
-  FORCE_PROCESS_ON_LOGIC_WORKER_NONE: typeof FORCE_PROCESS_ON_LOGIC_WORKER_NONE;
-  resolveForceProcessOnLogicWorker: typeof resolveForceProcessOnLogicWorker;
-  logicWorkerThatShouldTick: typeof logicWorkerThatShouldTick;
   SharedAtomicPool: typeof SharedAtomicPool;
   Flash: typeof Flash;
   containerRadius: typeof import('./utils').containerRadius;

@@ -19,7 +19,7 @@ Engine-focused notes for the current `src/` architecture.
 | Joint entity ids | Width 16 packs `(entityA << 16) \| entityB`. Width 32 stores `entityA` and `entityB` as two `Uint32` columns. The joint **slot** stack stays `Uint16` |
 | Collision layers | `32` (Uint32 bitmask) |
 | Audio mixer slots | `128` default (`audio.maxSlots`) |
-| Audio buses | `8` (`SoundManager.MAX_CHANNELS`) |
+| Audio channels | `8` (`SoundManager.MAX_CHANNELS`) |
 | Max rendering layers | `16` (`Layer.MAX_LAYERS`) |
 | ColliderFixture pool | `physics.maxFixturePoolSize` (global slots, default `0`) |
 | Explicit mesh vertices | `renderer.maxMeshVerts`, default `0`. `Uint16` vertex counts and indices up to `65535`, `Uint32` past that, cap `1048576`. `renderer.maxMeshIndices` caps at `4194304` |
@@ -38,7 +38,7 @@ Every scene defines:
 
 - `static config` (engine settings)
 - `static assets` (textures/spritesheets; optional prebaked `bigAtlas`; flowfields, shaders, tilemaps; the scene's own `files`; `.lpc` characters, `LpcCharacters`)
-- `static audios` (optional: each sound once, with its bus, volume, pitch and recordings; see "Sound")
+- `static audios` (optional: each sound once, with its channel, volume, pitch and recordings; see "Sound")
 - `static entities = [[EntityClass, poolSize], ...]`
 - `static queries = [[ComponentClass, ...], ...]` (optional hot active query combinations)
 - `static sharedResources = [[SharedResourceClass, schema], ...]` (optional world blobs — not SoA × entityCount)
@@ -761,7 +761,7 @@ class Lift extends GameObject {
 Decorations parented to an entity are tracked in a **shared attachment table** (not on the pooled `GameObject` instance). You do **not** need `this._myDeco = this.addDecoration(...)`: read the index back with `getAttachedDecorationIndex(slot)` (below). A plain field set in `onSpawned` lives on the object of the worker that spawned the entity, and with two or more logic workers another worker may tick it (the debug build warns: [COMMON_MISTAKES.md](./COMMON_MISTAKES.md)); keep such a value in a component column, or pin the class. Never create a field lazily in `tick()` (`if (this._myDeco === undefined) ...`): a field added after construction changes the pooled object's hidden class and deoptimizes every tick that reads it.
 
 - `addDecoration(texture, localX, localY, scaleX, scaleY, innerZ, extra?)` → decoration **pool index** (or `-1` if spawn/attach failed). Order of attachment is the order of successful `addDecoration` calls while spawned.
-- **innerZ** is signed, clamped to **`DECORATION_INNER_Z_MIN`..`DECORATION_INNER_Z_MAX`** (default scale **128** → **−127..126**). The entity sprite sorts at implicit **0**; **negative** `innerZ` draws **behind** the parent body. Under `renderer.ySort` an attached decoration takes its parent's own key: the parent sprite's foot line on the pose it is drawn at, rounded to a pixel, in its `zIndex` band (its drawn y when it has no sprite), so `innerZ` holds whatever the parent's anchor, sub-pixel position or physics interpolation. Without any layer that y-sorts, decorations get no key and draw in collect order. Constants live in `configDefaults.js` / `WEED` exports (`DECORATION_Y_SORT_SCALE`, `DECORATION_INNER_Z_*`). Light glow sprites use a **separate** render path with `ENTITY_GLOW_SORT_BIAS`; the very top slot in the band is reserved for glow, not child decorations.
+- **innerZ** is signed, clamped to **`DECORATION_INNER_Z_MIN`..`DECORATION_INNER_Z_MAX`** (default scale **128** → **−127..126**). The entity sprite sorts at implicit **0**; **negative** `innerZ` draws **behind** the parent body. Under `renderer.ySort` an attached decoration takes its parent's own key: the parent sprite's foot line on the pose it is drawn at, rounded to a pixel, in its `zIndex` band (its drawn y when it has no sprite), so `innerZ` holds whatever the parent's anchor, sub-pixel position or physics interpolation. Without any layer that y-sorts, decorations get no key and draw in collect order. Constants live in `configDefaults.js` / `WEED` exports (`DECORATION_Y_SORT_SCALE`, `DECORATION_INNER_Z_*`). Light glow sprites use a **separate** render path and sort at `DECORATION_Y_SORT_SCALE − 1` (127 at the default scale), one above `DECORATION_INNER_Z_MAX`: the very top slot in the band is reserved for glow, not child decorations.
 - **sortOffsetY** (`extra.sortOffsetY`; any `Decoration.spawn` config too): world px added to the y the decoration sorts at, which is its parent's sort line when attached (the parent's y, rounded to a pixel, for a parent with no sprite or a feet-anchored one) and its own y when world-owned. It does not move where it is drawn (`localX`/`localY`, `offsetX`/`offsetY`) or the point it is culled at (its own position, parent + local, with the `preRender.cullingRatio` margin widened by the largest reach any decoration of the pool has from its position to a corner of its sprite, so a tall one shows while any part of it is on screen), and it does not turn with the parent. A tall sprite cut into pieces can sort each piece at its foot: hang each piece of a wall column at its centre (`anchorY: 0.5`) and give it `sortOffsetY` = the column's base y − the entity's y. Default 0 (sorts with its parent). `Decoration.get(i).sortOffsetY` reads or changes it; the next frame sorts by it.
 - **skewX / skewY** (`extra.skewX`, `extra.skewY`; any `Decoration.spawn` config too): a shear of the scaled sprite about its anchor, `x += skewX·y` and `y += skewY·x` in world px. `skewY` alone draws a flat picture as a wall seen at an angle: its vertical lines stay vertical and its horizontal ones slant, so one texture can stand for a wall at any heading (`scaleX` sets how wide it looks). Together with `scaleX`/`scaleY` (and a negative scale to mirror) they draw any parallelogram, such as a floor tile or a roof at a heading. A sheared decoration does not turn or sway: its `rotation` and its `sway` are left out, and attached it hangs at its parent's position plus `localX`/`localY`, unturned (spawn and `setSkew` turn `inheritParentRotation` off), since its shear is drawn where a facing would be (the sprite shader reads a facing whose cosine is past 1.005 as a shear, as it does for `swaySkew`). Where it is culled and sorted does not change (its position, as without a shear), so keep the anchor at the piece's centre if it is large. Default 0. `Decoration.get(i).skewX`, `.skewY` and `.setSkew(x, y)` read or change it; (0, 0) draws it unturned, and its rotation can be set again.
 - `getAttachedDecorationCount()` → how many are attached to this entity.
@@ -3026,9 +3026,9 @@ Limits:
 - Only edges within the influence radius of the light count.
 - A body shaped with `setChain` is never a wall.
 
-### Audio buses
+### Audio channels
 
-Every sound plays on a bus. With no `audio.channels` there is one bus named `main`. Declare buses in the scene config, in order. The first one is the default for `play` calls that name no bus. At most 8 buses are allowed; more throws.
+Every sound plays on a channel (a mixer bus: its own volume, pan, voice cap, filter and compressor). With no `audio.channels` there is one channel named `main`. Declare channels in the scene config, in order. The first one is the default for sounds that name no channel. At most 8 channels are allowed; more throws.
 
 ```javascript
 audio: {
@@ -3037,22 +3037,22 @@ audio: {
     sfx:   { volume: 1,   pan: 0, maxVoices: 24, zoomedOutCutoffHz: 800, compressor: { threshold: 0.6, ratio: 4, attack: 0.01, release: 0.15 } },
     music: { volume: 0.7, pan: 0, maxVoices: 4,  compressor: false },
   },
-  // Master compressor: after the buses are summed, before the master volume.
+  // Master compressor: after the channels are summed, before the master volume.
   compressor: { threshold: 0.85, ratio: 12, attack: 0.005, release: 0.12 },
 },
 ```
 
 - `volume` is clamped to 0..1 and `pan` to -1..1.
-- `maxVoices` is the most sounds that can play at once on that bus. A value below 1 or a missing one uses 128. The default `main` bus uses 32.
-- `zoomedOutCutoffHz` (20 to 20000) muffles the bus as the camera rises: nothing at zoom 1 or closer, that low-pass at zoom 0.25 and below, in equal steps to the ear between them. Give it to the world's sounds, not to the music or the buttons. `channel(name).cutoffHz = 2000` sets one at run time (0: none); the lower of the two is heard. The filter is one per bus, after its voices are added; an open one costs nothing.
-- `quieterUnder: { channel: 'sfx', volume: 0.6 }` makes room: while `sfx` is loud, this bus goes down to 60 % (in about 0.1 s), and comes back over about a second once the fight ends. Off unless a channel says so; a music bus is where it goes.
-- `compressor` is per bus. `false` turns it off. Missing fields take the defaults (threshold 0.6, ratio 4, attack 0.01, release 0.15). Values are clamped: threshold 0..1, ratio 1..100, attack 0..2, release 0..4. The master `audio.compressor` takes the same fields (its defaults are in the example above).
+- `maxVoices` is the most sounds that can play at once on that channel. A value below 1 or a missing one uses 128. The default `main` channel uses 32.
+- `zoomedOutCutoffHz` (20 to 20000) muffles the channel as the camera rises: nothing at zoom 1 or closer, that low-pass at zoom 0.25 and below, in equal steps to the ear between them. Give it to the world's sounds, not to the music or the buttons. `channel(name).cutoffHz = 2000` sets one at run time (0: none); the lower of the two is heard. The filter is one per channel, after its voices are added; an open one costs nothing.
+- `quieterUnder: { channel: 'sfx', volume: 0.6 }` makes room: while `sfx` is loud, this channel goes down to 60 % (in about 0.1 s), and comes back over about a second once the fight ends. Off unless a channel says so; a music channel is where it goes.
+- `compressor` is per channel. `false` turns it off. Missing fields take the defaults (threshold 0.6, ratio 4, attack 0.01, release 0.15). Values are clamped: threshold 0..1, ratio 1..100, attack 0..2, release 0..4. The master `audio.compressor` takes the same fields (its defaults are in the example above).
 
-Each sound is declared once in the scene's `static audios`, with its bus and the rest; `play` takes only where it is:
+Each sound is declared once in the scene's `static audios`, with its channel and the rest; `play` takes only where it is:
 
 ```javascript
 static audios = {
-  click: '/audio/click.mp3',                                        // bus 0, volume 1, pitch 1
+  click: '/audio/click.mp3',                                        // the first channel, volume 1, pitch 1
   shot: { src: '/audio/shot.mp3', channel: 'sfx', volume: 0.8, pitch: [0.95, 1.05] },
   cry: { src: ['/audio/cry1.mp3', '/audio/cry2.mp3', '/audio/cry3.mp3'], channel: 'sfx' },
   theme: { src: '/audio/theme.mp3', channel: 'music', loop: true },
@@ -3065,7 +3065,7 @@ WEED.SoundManager.play('theme');
 
 - `src` with several recordings plays one of them each time, never the same twice in a row.
 - `pitch` is a rate, or a range `[lowest, highest]` each play draws from (the sound's own random numbers: `rng()` is not touched).
-- A key, a bus or a value that is not one throws when the scene loads, naming the sound.
+- A key, a channel or a value that is not one throws when the scene loads, naming the sound.
 - `minMsBetweenPlays`: a sound plays at most once in that time, counted on the mixer's own clock for every thread together; a play 1.5 times as loud as the last one still sounds (a far shot does not silence a near one). A play with a place has 45 ms unless the sound says otherwise (0: no limit); one without a place has none. A battle of a thousand guns then sounds like a battle, not like an engine.
 - A play with a place is heard from the camera: the ear hangs over the middle of the view, on the floor at zoom 1 or closer and rising as the view opens (`(1 / zoom - 1) × canvasHeight / 2`). The distance is the lights' (`dx² + (dy / floorScaleY)² + (z - ear)²`) and so is the curve: the volume halves a fifth of the way to the sound's `radius` (default 3000 world px) and is 0 at it. The pan follows the screen, turned camera too: 0.7 at its edges.
 - A play with a place starts at a random moment of the next 16.7 ms, so the plays of one frame do not all start together (a 60 Hz buzz). One without a place, a button's click, starts at once.
@@ -3086,9 +3086,9 @@ WEED.SoundManager.stopVoice(motor);                            // fades out in a
 - A voice whose sound has ended (its slot plays another since) does nothing: every call on it is ignored.
 - `moveVoice(voice, x, y, z)` puts it somewhere else. `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
 
-When a bus is at its `maxVoices`, a new sound with a volume above the quietest one playing on that bus replaces it. A new sound that is not louder is dropped. Each drop is counted in `SoundManager.getMetrics().dropped` (`SoundManager.clearDropped()` resets it). The compared volume is the one after the spatial fade. Total playing sounds are also capped by `audio.maxSlots`.
+When a channel is at its `maxVoices`, a new sound with a volume above the quietest one playing on that channel replaces it. A new sound that is not louder is dropped. Each drop is counted in `SoundManager.getMetrics().dropped` (`SoundManager.clearDropped()` resets it). The compared volume is the one after the spatial fade. Total playing sounds are also capped by `audio.maxSlots`.
 
-Runtime control per bus:
+Runtime control per channel:
 
 ```javascript
 const sfx = WEED.SoundManager.channel('sfx');
@@ -3097,7 +3097,7 @@ sfx.pan = -0.3;
 sfx.muted = true;
 sfx.cutoffHz = 1200;                 // a low-pass at run time (0: open)
 sfx.pause();                         // its voices fade out in ~10 ms and keep their place; sfx.resume() brings them back
-sfx.reduction;                       // compressor gain on this bus, 1 = not cutting
+sfx.reduction;                       // compressor gain on this channel, 1 = not cutting
 WEED.SoundManager.listChannels();    // ['sfx', 'music']
 WEED.SoundManager.getMasterReduction();
 ```
@@ -3188,7 +3188,7 @@ Recommended `<head>` meta tags (add these to your HTML — the engine can't inje
 - Renderer: `maxVisibleRenderables` defaults to auto (pool sum + decorations/bullets/glows + Adobe piece expansion); set explicitly only to cap below that floor
 - Renderer: sprite frames are keyed and always on (no option). Each sprite's statics stay on the GPU by key (a texture on WebGL, a storage buffer on WebGPU) and a frame sends only the poses and the statics that changed; a scene whose rows pass what the GPU holds does not load, and the error says which limit to lower (`renderer.maxVisibleRenderables`, the entity pools, `decoration.maxDecorations`)
 - Layers: `maxItems = 5000`, `resolution = 1.0`, `ySort = false` (built-in), `blendMode = BLEND_MODES.NORMAL` (0)
-- Audio: `maxSlots = 128`, `mixGain = 0.5`, `masterVolume = 1.0`, one bus named `main` unless `audio.channels` says otherwise
+- Audio: `maxSlots = 128`, `mixGain = 0.5`, `masterVolume = 1.0`, one channel named `main` unless `audio.channels` says otherwise
 - Navigation: `enabled = false` by default
 - Logging: a game's `console.log` prints from every worker (`tick`, callbacks, module top level). The engine's own worker chatter stays off unless `debug.verboseWorkers: true`
 - Errors: when game code throws (`tick`, `tickAll`, `onSpawned`, a collision / hit / joint / shot callback), the worker keeps running. That entity misses that one call, the others still run, and the error is printed once with its class, index and phase; repeats are counted, not printed. The debug build lists them in a small panel; `scene.getEntityErrors()` returns them in any build. A throw in the scene's `update()`, on the page, is told the same way (with the scene's class and the phase `update`), and the next frame runs.
@@ -3266,6 +3266,6 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
   // A quality menu: the light every frame on "high", every second frame on "medium".
   Scene.config.lighting.updateInterval = quality === 'high' ? 1 : 2;
   ```
-- Sound slots are finite (default 128). One-shot SFX are cheap; don't forget `stop()` on loops. A full bus drops or steals a voice on that bus; `droppedCount` counts plays that found no slot.
+- Sound slots are finite (default 128). One-shot SFX are cheap; don't forget `stop()` on loops. A full channel drops or steals a voice on that channel; `droppedCount` counts plays that found no slot.
 - Spatial sound culls anything a full viewport-width outside the camera. Keep that in mind for ambient loops.
 - Only add `CollisionListener` / `CameraInOutListener` to entity types that actually use the callbacks or `isCollidingWith()`. Without `CollisionListener` anywhere in the scene, the engine skips the entire collision callback/query pass.

@@ -10,7 +10,6 @@ import { GameEngine } from './core/gameEngine.js';
 import { Scene } from './core/scene.js';
 import { DebugUI } from './core/debug/debugUi.js';
 import { BigAtlasInspector } from './core/bigAtlasInspector.js';
-import { setupWorkerCommunication } from './util/utils.js';
 import {
   SaveStore,
   saveGame,
@@ -28,7 +27,6 @@ export {
   Scene,
   DebugUI,
   BigAtlasInspector,
-  setupWorkerCommunication,
   SaveStore,
   saveGame,
   loadGame,
@@ -74,7 +72,6 @@ const WEED = Object.freeze({
   buildSavePayload,
   encodeSave,
   decodeSave,
-  setupWorkerCommunication,
 });
 
 if (typeof window !== 'undefined') {

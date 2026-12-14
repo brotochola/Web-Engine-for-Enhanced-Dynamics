@@ -171,13 +171,13 @@ export class SoundManager {
   static CHANNEL_STRIDE = 8;
   static LIST_CAP = 2048;
   static TAIL_META = 8;
-  /** Fallback when a bus omits maxVoices. A scene value above this is kept. */
+  /** Fallback when a channel omits maxVoices. A scene value above this is kept. */
   static get maxVoicesPerChannel() {
     const n = AUDIO_DEFAULTS.maxVoicesPerChannel | 0;
     return n > 0 ? n : 1;
   }
 
-  /** Pick-list size for the worklet: the largest bus cap in this scene. */
+  /** Pick-list size for the worklet: the largest channel cap in this scene. */
   static get voiceCap() {
     let cap = this.maxVoicesPerChannel;
     const count = this._channelCount | 0;
@@ -187,7 +187,7 @@ export class SoundManager {
     }
     return cap;
   }
-  static DEFAULT_BUS_COMPRESSOR = Object.freeze({ threshold: 0.6, ratio: 4, attack: 0.01, release: 0.15 });
+  static DEFAULT_CHANNEL_COMPRESSOR = Object.freeze({ threshold: 0.6, ratio: 4, attack: 0.01, release: 0.15 });
   static DEFAULT_MASTER_COMPRESSOR = Object.freeze({ threshold: 0.85, ratio: 12, attack: 0.005, release: 0.12 });
   static _channelMaxVoices = [0, 0, 0, 0, 0, 0, 0, 0];
   static _channelSab = null;
@@ -452,8 +452,8 @@ export class SoundManager {
   }
 
   /**
-   * Replace the bus list. `channels` is `{ name: { volume, pan } }` in declaration
-   * order. The first bus is the default for play() calls that omit a channel.
+   * Replace the channel list. `channels` is `{ name: { volume, pan } }` in declaration
+   * order. The first channel is the default for play() calls that omit a channel.
    * More than MAX_CHANNELS throws. Workers do not call this; they import the map.
    */
   static configureChannels(channels, masterCompressor) {
@@ -491,7 +491,7 @@ export class SoundManager {
       f32[b + 1] = 0;
       i32[b + 2] = this.maxVoicesPerChannel << 8;
       f32[b + 3] = 1;
-      this._writeCompressor(b, this.DEFAULT_BUS_COMPRESSOR, false);
+      this._writeCompressor(b, this.DEFAULT_CHANNEL_COMPRESSOR, false);
     }
     this._channelCount = list.length;
     // AU-8: each bus's quieterUnder, by the other bus's index (named after all are known).
@@ -550,7 +550,7 @@ export class SoundManager {
         volume: 1,
         pan: 0,
         maxVoices: this.maxVoicesPerChannel,
-        compressor: this.DEFAULT_BUS_COMPRESSOR,
+        compressor: this.DEFAULT_CHANNEL_COMPRESSOR,
       }];
     }
     const list = [];
@@ -569,7 +569,7 @@ export class SoundManager {
       if (maxVoices < 1) maxVoices = this.maxVoicesPerChannel;
       const compressor = def.compressor === false
         ? { threshold: 1, ratio: 1, attack: 0.01, release: 0.15 }
-        : this._clampCompressor(def.compressor, this.DEFAULT_BUS_COMPRESSOR);
+        : this._clampCompressor(def.compressor, this.DEFAULT_CHANNEL_COMPRESSOR);
       let zoomedOutCutoffHz = 0;
       if (def.zoomedOutCutoffHz !== undefined) {
         zoomedOutCutoffHz = Number(def.zoomedOutCutoffHz);
@@ -617,7 +617,7 @@ export class SoundManager {
     for (const name of this._channelNameToIndex.keys()) this.channel(name).resume();
   }
 
-  /** Bus handle. volume, pan, and muted read and write the shared bus buffer. */
+  /** Channel handle. volume, pan, and muted read and write the shared channel buffer. */
   static channel(name) {
     const key = typeof name === 'string' ? name : '';
     let handle = this._channelHandles.get(key);
@@ -816,7 +816,7 @@ export class SoundManager {
    * Play a sound declared in `static audios` (AU-2): its channel, volume, pitch, loop and recordings are there. name is
    * the sound's name or its getSoundId index; x and y its place in the world (left out or not finite: not spatial, a
    * button's click); z its height above the floor. Its slot, or -1 (disabled, unknown, inaudible, or
-   * dropped by a full bus).
+   * dropped by a full channel).
    *
    * E-542: a front, so a caller out of inlining budget (a game object's shot) still inlines it. It writes the doubles a
    * game computes, the world point, into PLAY_F and passes the name to _playIn: a double computed by the caller and
@@ -2143,7 +2143,7 @@ class AudioChannel {
     return word >= 0 && !!i32 && (i32[word + 2] & CHANNEL_PAUSED) !== 0;
   }
 
-  /** Linear compressor gain for this bus. 1 = the envelope is not cutting. */
+  /** Linear compressor gain for this channel. 1 = the envelope is not cutting. */
   get reduction() {
     const word = SoundManager._channelWord(this.name);
     if (word < 0) return 1;

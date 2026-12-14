@@ -420,6 +420,7 @@ test('AU-2: a key, a channel or a value that is not one throws when the scene lo
   boot();
   await assert.rejects(declare({ shot: { src: '/s.mp3', volumen: 1 } }), /audios\.shot has the key "volumen"/);
   await assert.rejects(declare({ shot: { src: '/s.mp3', channel: 'musica' } }), /audios\.shot plays on channel "musica"/);
+  await assert.rejects(declare({ shot: { src: '/s.mp3', channel: 2 } }), /audios\.shot has channel 2: it takes the name of a channel/);
   await assert.rejects(declare({ shot: { src: [] } }), /audios\.shot needs src/);
   await assert.rejects(declare({ shot: { src: '/s.mp3', pitch: [2, 1] } }), /audios\.shot has pitch \[2, 1\]/);
   await assert.rejects(declare({ shot: { src: '/s.mp3', loop: 1 } }), /audios\.shot has loop/);

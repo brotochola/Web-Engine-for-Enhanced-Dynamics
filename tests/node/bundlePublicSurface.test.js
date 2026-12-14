@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import * as entry from '../../src/index.js';
 import WEED, {
   GameEngine,
   Query,
@@ -11,14 +12,31 @@ import WEED, {
   SharedResource,
   SharedResourceMailbox,
   ColliderFixture,
-  FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
-  resolveForceProcessOnLogicWorker,
-  logicWorkerThatShouldTick,
   mixSeed,
   saveGame,
   DEBUG_FLAGS,
   ShapeType,
 } from '../../src/index.js';
+
+// F10: engine internals the WEED surface used to carry; the engine's modules import them from their own files. The
+// workers' WEED has no name the page's lacks (workerWeed.test.js), so it has none of these either.
+const ENGINE_INTERNALS = [
+  'DEBUG_SELECTED_ENTITY_OFFSET',
+  'ENTITY_GLOW_SORT_BIAS',
+  'FORCE_PROCESS_ON_LOGIC_WORKER_NONE',
+  'logicWorkerThatShouldTick',
+  'resolveForceProcessOnLogicWorker',
+  'decorationNoParent',
+  'setupWorkerCommunication',
+];
+
+test('engine internals are not on WEED, WEED.enums or the named exports', () => {
+  for (const name of ENGINE_INTERNALS) {
+    assert.equal(name in WEED, false, `WEED.${name}`);
+    assert.equal(name in WEED.enums, false, `WEED.enums.${name}`);
+    assert.equal(name in entry, false, `export ${name}`);
+  }
+});
 
 test('public barrel symbols stay callable', () => {
   assert.equal(typeof GameEngine, 'function');
@@ -35,10 +53,6 @@ test('public barrel symbols stay callable', () => {
   assert.equal(WEED.SharedResourceMailbox, SharedResourceMailbox);
   assert.equal(typeof ColliderFixture.forEach, 'function');
   assert.equal(WEED.ColliderFixture, ColliderFixture);
-  assert.equal(FORCE_PROCESS_ON_LOGIC_WORKER_NONE, -1);
-  assert.equal(typeof resolveForceProcessOnLogicWorker, 'function');
-  assert.equal(typeof logicWorkerThatShouldTick, 'function');
-  assert.equal(WEED.FORCE_PROCESS_ON_LOGIC_WORKER_NONE, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
   assert.equal(typeof DEBUG_FLAGS.SHOW_JOINTS, 'number');
   assert.equal(ShapeType.Box, 0);
   assert.equal(typeof mixSeed, 'function');

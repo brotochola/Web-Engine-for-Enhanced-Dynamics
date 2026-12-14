@@ -461,22 +461,22 @@ manages; nothing is posted per sound.
 **How a sound plays:**
 
 1. Any thread (the page, a logic worker, a custom worker) calls `play()`. A slot moves free → claiming → playing with
-   `Atomics.compareExchange`. When the scene has buses, the writer first takes that bus's short spinlock, so the bus's
-   voice list and the stealing of its quietest voice stay consistent; the worklet takes no lock.
+   `Atomics.compareExchange`. When the scene has channels, the writer first takes that channel's short spinlock, so the
+   channel's voice list and the stealing of its quietest voice stay consistent; the worklet takes no lock.
 2. Each `process()` mixes the playing slots: pitch, volume and an equal-power pan, from PCM it holds.
 3. A voice with a place is heard from the ear (the camera, which the page writes once a frame) every block, so it pans
-   and fades as the camera or the sound moves; one that follows an entity reads that entity's position. Buses add their
-   volume, mute, pause, ducking and low-pass.
+   and fades as the camera or the sound moves; one that follows an entity reads that entity's position. Channels add
+   their volume, mute, pause, ducking and low-pass.
 4. When a non-looping sound ends, the worklet frees its slot.
 
-Each bus plays at most `maxVoices` at once (the default `main` bus: 32); at the cap a louder play replaces that bus's
-quietest voice and a quieter one is dropped. `audio.maxSlots` (default 128) is shared by all buses. A one-shot past
-its sound's radius is not played; a loop there keeps its slot, silent, and sounds when the camera comes. The play API,
-buses and spatial rules: [the bible's audio buses](./bible_of_weed_js.md#audio-buses).
+Each channel plays at most `maxVoices` at once (the default `main` channel: 32); at the cap a louder play replaces that
+channel's quietest voice and a quieter one is dropped. `audio.maxSlots` (default 128) is shared by all channels. A
+one-shot past its sound's radius is not played; a loop there keeps its slot, silent, and sounds when the camera comes.
+The play API, channels and spatial rules: [the bible's audio channels](./bible_of_weed_js.md#audio-channels).
 
 **PCM assets** are decoded on the main thread (`AudioContext.decodeAudioData`) and moved to the worklet with
 `postMessage({ type: 'load', id, channels, length })`. The page's other messages to it: `init` (the shared buffers and
-the voice caps), `channels` (the bus layout changed), `unload` and `entities` (the position columns of the entities a
+the voice caps), `channels` (the channel layout changed), `unload` and `entities` (the position columns of the entities a
 sound can follow).
 
 ---
@@ -606,6 +606,6 @@ Regression harness: `node tests/bench/sceneCycleSmoke.mjs`.
   columns rely on single-writer ownership instead of per-field atomics.
 - If your game stutters, check `frameRateData` in the debug UI to find which worker is the bottleneck. A worker whose
   frame is mostly waiting is not the bottleneck: the stage before it is.
-- A play is a compare-and-swap on a slot; the bus's voice list takes a short spinlock first. If `droppedCount` rises,
-  check the bus cap first: raise `audio.channels.<bus>.maxVoices`. Raise `audio.maxSlots` only when the total of live
+- A play is a compare-and-swap on a slot; the channel's voice list takes a short spinlock first. If `droppedCount` rises,
+  check the channel's cap first: raise `audio.channels.<name>.maxVoices`. Raise `audio.maxSlots` only when the total of live
   voices reaches it, or `stop()` looping sounds.

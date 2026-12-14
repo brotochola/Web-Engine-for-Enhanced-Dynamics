@@ -541,7 +541,7 @@ export class PredatorScene extends WEED.Scene {
     },
   };
 
-  // Each sound once, with its bus, volume and pitch range: play(name, x, y) takes the rest from here. A sound with
+  // Each sound once, with its channel, volume and pitch range: play(name, x, y) takes the rest from here. A sound with
   // several recordings plays one of them each time, never the same twice in a row.
   static audios = {
     ametralladora_disparo: { src: '/demos/audios/ametralladora_disparo.mp3', channel: 'sfx', volume: 0.33, pitch: [0.9, 1.1] },

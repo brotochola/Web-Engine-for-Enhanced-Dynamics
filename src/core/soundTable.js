@@ -37,7 +37,7 @@ function positiveNumber(name, key, value) {
 }
 
 /**
- * The declarations of `manifest` checked: [{ name, srcs, channel (bus name or ''), volume, pitchLo, pitchHi, loop }].
+ * The declarations of `manifest` checked: [{ name, srcs, channel (channel name or ''), volume, pitchLo, pitchHi, loop }].
  * A key, a src or a value that is not one throws, naming the sound.
  */
 export function parseSoundDeclarations(manifest) {
@@ -68,7 +68,9 @@ export function parseSoundDeclarations(manifest) {
       fail(name, 'needs src: a url or an array of urls.');
     }
     if (def.channel !== undefined) {
-      if (typeof def.channel !== 'string') fail(name, 'has a channel that is not a bus name.');
+      if (typeof def.channel !== 'string') {
+        fail(name, `has channel ${JSON.stringify(def.channel)}: it takes the name of a channel in audio.channels.`);
+      }
       sound.channel = def.channel;
     }
     if (def.volume !== undefined) sound.volume = positiveNumber(name, 'volume', def.volume);

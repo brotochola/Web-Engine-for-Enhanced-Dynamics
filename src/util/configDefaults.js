@@ -565,7 +565,7 @@ export const AUDIO_DEFAULTS = Object.freeze({
       compressor: Object.freeze({ threshold: 0.6, ratio: 4, attack: 0.01, release: 0.15 }),
     }),
   }),
-  /** Master compressor, after the buses sum and before the master fader. */
+  /** Master compressor, after the channels sum and before the master fader. */
   compressor: Object.freeze({ threshold: 0.85, ratio: 12, attack: 0.005, release: 0.12 }),
 });
 

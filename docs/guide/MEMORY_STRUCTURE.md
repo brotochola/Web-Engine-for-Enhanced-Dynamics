@@ -61,7 +61,7 @@ Bare ctor = length 1, not a mailbox. Unmarked fields are TypedArrays (`WorldGrid
 | Unmarked | Whoever the scene says (typically logic `tick` or `scene.update`) | All threads that imported the class |
 | `atomic: true` / `mailbox: true` | Any thread via `GameState.score.add` / `.load` / `.store` (or `Atomics.*` on `.view`) | Same |
 
-Workers `import()` the scene module URL from `loadScene`; the SharedResource class must be imported by that file. Scene init **throws** if the class is missing after that import (`bindFromInit`). Pin the single writer with `forceProcessOnLogicWorker` (Int16 SoA; `FORCE_PROCESS_ON_LOGIC_WORKER_NONE` = −1). `entityTypeForcedLogicWorkerCount` (Uint16 per type) drives `entityTypeHasForcedLogicWorker` so a type can return to stride when the last forced instance despawns.
+Workers `import()` the scene module URL from `loadScene`; the SharedResource class must be imported by that file. Scene init **throws** if the class is missing after that import (`bindFromInit`). Pin the single writer with `forceProcessOnLogicWorker` (Int16 SoA; −1 = not pinned). `entityTypeForcedLogicWorkerCount` (Uint16 per type) drives `entityTypeHasForcedLogicWorker` so a type can return to stride when the last forced instance despawns.
 
 ---
 
@@ -624,7 +624,7 @@ One writer per slot, so slots need no cross-writer lock. Readers use `readFrame`
 
 ## 13. Audio Mixer SAB (SoundManager ↔ AudioWorklet)
 
-Workers and the main thread write play commands into a slot array backed by a `SharedArrayBuffer`. The `AudioMixerProcessor` worklet reads the same SAB every `process()` call (~128 samples / ~2.9 ms at 44.1 kHz) and mixes all active sounds into stereo output. The slot state change is a `compareExchange`. A scene with buses also spin-locks that bus's voice list before the claim.
+Workers and the main thread write play commands into a slot array backed by a `SharedArrayBuffer`. The `AudioMixerProcessor` worklet reads the same SAB every `process()` call (~128 samples / ~2.9 ms at 44.1 kHz) and mixes all active sounds into stereo output. The slot state change is a `compareExchange`. A scene with channels also spin-locks that channel's voice list before the claim.
 
 ### SAB Layout
 
@@ -650,31 +650,31 @@ Workers and the main thread write play commands into a slot array backed by a `S
 |     +4 | `volume`  | Float32 | Per-slot volume (0..1)                                |
 |     +5 | `loop`    | Int32   | `0` = one-shot, `1` = loop                            |
 |     +6 | (unused)  |         |                                                       |
-|     +7 | `channel` | Int32   | Bus in bits 0..7, that bus's voice-list index in bits 8..23 |
+|     +7 | `channel` | Int32   | Channel in bits 0..7, that channel's voice-list index in bits 8..23 |
 | +8, +9 | `cursor`  | Float64 | Fractional sample position: the play writes its start, then the worklet. A double, so a long sound at any pitch keeps its place to the sample. |
 
 #### Slot Claiming Protocol
 
 The slot itself is claimed with `Atomics.compareExchange`:
 
-1. On a named bus, the writer takes that bus's spinlock, then looks at the bus's own voice list (not every slot in the mixer).
-2. `Atomics.compareExchange` moves a free slot from state `0` to `2` (claiming). A louder play on a full bus can take the quietest voice on that same bus.
-3. Write `audioId`, `pitch`, `pan`, `volume`, `loop`, zero `cursor`, and pack the bus into word `+7`.
-4. `Atomics.store` moves the slot to state `1` (playing). The bus lock is released.
+1. On a named channel, the writer takes that channel's spinlock, then looks at the channel's own voice list (not every slot in the mixer).
+2. `Atomics.compareExchange` moves a free slot from state `0` to `2` (claiming). A louder play on a full channel can take the quietest voice on that same channel.
+3. Write `audioId`, `pitch`, `pan`, `volume`, `loop`, zero `cursor`, and pack the channel into word `+7`.
+4. `Atomics.store` moves the slot to state `1` (playing). The channel lock is released.
 5. If no slot is claimed, `Atomics.add` bumps `droppedCount` and the call returns `-1`.
 
-Any thread (logic workers, main thread) can call `SoundManager.play` without `postMessage`. The worklet never takes the bus lock. Up to 8 buses live on a second SAB (`SoundManager.getChannelSAB`): volume, pan, mute, compressor, and the voice list. Default config is one bus, `main`.
+Any thread (logic workers, main thread) can call `SoundManager.play` without `postMessage`. The worklet never takes the channel lock. Up to 8 channels live on a second SAB (`SoundManager.getChannelSAB`): volume, pan, mute, compressor, and the voice list. Default config is one channel, `main`.
 
 #### Worklet-Side Read
 
 The `AudioMixerProcessor.process()` runs on the audio render thread:
 
-1. Iterates slots (up to the voice cap), skips any with `state !== 1`, and with buses keeps only the loudest voices per bus; the rest only advance their cursor
+1. Iterates slots (up to the voice cap), skips any with `state !== 1`, and with channels keeps only the loudest voices per channel; the rest only advance their cursor
 2. Reads PCM from pre-loaded asset buffers, applying linear interpolation for pitch
 3. Equal-power pan: `gL = cos((pan+1) × π/4) × vol × mixGain`, `gR = sin(…)`
 4. Advances `cursor` by `pitch` per output frame, writes it back to SAB
 5. On end-of-buffer: loops (resets cursor) or frees slot (`state = 0`)
-6. Applies per-bus gain and compressor, the master compressor, then `masterVolume`, and hard clips at ±1
+6. Applies per-channel gain and compressor, the master compressor, then `masterVolume`, and hard clips at ±1
 
 | Writer                                                            | Reader                                       |
 | ----------------------------------------------------------------- | -------------------------------------------- |
