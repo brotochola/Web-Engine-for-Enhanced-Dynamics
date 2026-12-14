@@ -12,12 +12,22 @@ const { Civil } = await import('../buenosAiresGame/civil.js');
 const { Jugador, AutoJugador, PLAYER_SHEET } = await import('../buenosAiresGame/jugador.js');
 const { Auto } = await import('../buenosAiresScene/cars.js');
 
-test('the game keeps every pool of the demo, the people as Civil, and adds the player on foot and at the wheel', () => {
+test('the game keeps every pool of the demo, each as the game\'s class, and adds the player on foot and at the wheel', () => {
   const demo = new Map(BuenosAiresScene.entities);
   const game = new Map(BuenosAiresGameScene.entities);
-  assert.ok(!game.has(Persona), 'no plain Persona: a shot person must die');
-  assert.equal(game.get(Civil), demo.get(Persona));
-  for (const [EntityClass, count] of demo) if (EntityClass !== Persona) assert.equal(game.get(EntityClass), count, EntityClass.name);
+  const demoTown = BuenosAiresScene.townClasses;
+  const gameTown = BuenosAiresGameScene.townClasses;
+  assert.deepEqual(Object.keys(gameTown).sort(), Object.keys(demoTown).sort());
+  for (const name of Object.keys(demoTown)) {
+    assert.ok(gameTown[name] === demoTown[name] || gameTown[name].prototype instanceof demoTown[name], `${name}: a subclass`);
+    assert.ok(!game.has(demoTown[name]) || gameTown[name] === demoTown[name], `${name}: no pool of the demo's own class`);
+    assert.equal(game.get(gameTown[name]), demo.get(demoTown[name]), `${name}: the demo's pool size`);
+    if (name !== 'Persona') assert.equal(typeof gameTown[name].onGotShot, 'function', `${name} reacts to a bullet`);
+  }
+  for (const [EntityClass, count] of demo) {
+    if (!Object.values(demoTown).includes(EntityClass)) assert.equal(game.get(EntityClass), count, EntityClass.name);
+  }
+  assert.equal(gameTown.Persona, Civil);
   assert.ok(game.get(Jugador) >= 1);
   assert.ok(game.get(AutoJugador) >= 1);
   assert.ok(Civil.prototype instanceof Persona);
@@ -35,7 +45,8 @@ test('a dead person\'s body (hurt) is in the people\'s atlas, and the player\'s 
   assert.ok(player, 'the player\'s sheet');
   assert.ok(!player.excludeAnimations.includes('hurt'));
   for (const side of ['up', 'left', 'down', 'right']) assert.ok(!player.excludeAnimations.includes(`shoot_${side}`), `shoot_${side}`);
-  assert.ok(BuenosAiresGameScene.assets.textures.blood, 'the blood\'s texture');
+  for (const texture of ['blood', 'square', 'smoke']) assert.ok(BuenosAiresGameScene.assets.textures[texture], texture);
+  for (const side of ['up', 'left', 'down', 'right']) assert.ok(!player.excludeAnimations.includes(`run_${side}`), `run_${side}`);
 });
 
 test('the game turns on bullets, particles (at least four a bullet), flashes and the floor\'s decals', () => {

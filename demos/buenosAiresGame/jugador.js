@@ -11,7 +11,7 @@
 import { Auto } from '../buenosAiresScene/cars.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
-import { PLAYER_BULLET, MUZZLE_FLASH } from './effects.js';
+import { PLAYER_BULLET, MUZZLE_FLASH, hitCar } from './effects.js';
 import { Civil, killCivil } from './civil.js';
 
 const {
@@ -27,6 +27,8 @@ const FEET_ANCHOR_Y = 62 / 64;
 const PLAYER_SCALE = 0.64;
 /** Walking speed, px/s across the screen; up and down the screen it covers the floor's SYN of it, the same metres. */
 const WALK_SPEED = 55;
+/** Running (Shift held): this many times as fast. */
+const RUN_SHARE = 2.2;
 /** How fast it gets to that speed (a share of the difference a second). */
 const WALK_GRIP = 10;
 /** A shot every this many ms while the button is held. */
@@ -110,7 +112,7 @@ export class Jugador extends GameObject {
 
   /** performance.now() of the next shot it may fire. */
   nextShot = 0;
-  /** What it plays: 0 idle, 1 walk, 2 shoot, -1 nothing yet (setAnimation only when it changes). */
+  /** What it plays: 0 idle, 1 walk, 2 shoot, 3 run, -1 nothing yet (setAnimation only when it changes). */
   animation = -1;
 
   onSpawned() {
@@ -154,8 +156,9 @@ export class Jugador extends GameObject {
     if (Keyboard.isDown('w')) y -= 1;
     if (Keyboard.isDown('s')) y += 1;
     const length = Math.sqrt(x * x + y * y) || 1;
-    const wantX = (x / length) * WALK_SPEED;
-    const wantY = (y / length) * WALK_SPEED * META.SYN;
+    const speed = Keyboard.isDown('shift') ? WALK_SPEED * RUN_SHARE : WALK_SPEED;
+    const wantX = (x / length) * speed;
+    const wantY = (y / length) * speed * META.SYN;
     this.addAcceleration((wantX - RigidBody.vx[index]) * WALK_GRIP, (wantY - RigidBody.vy[index]) * WALK_GRIP);
   }
 
@@ -188,7 +191,9 @@ export class Jugador extends GameObject {
       this.play(2, 'shoot', 0.5);
     } else if (moving) {
       this.directionalSprite.facing = Math.atan2(vy / META.SYN, vx);
-      this.play(1, 'walk', Math.sqrt(vx * vx + vy * vy) * 0.005);
+      const speed = Math.sqrt(vx * vx + vy * vy);
+      if (speed > WALK_SPEED * 1.3) this.play(3, 'run', speed * 0.0035);
+      else this.play(1, 'walk', speed * 0.005);
     } else {
       this.play(0, 'idle', 0.03);
     }
@@ -243,6 +248,11 @@ export function takeCar(car, footZoom) {
  */
 export class AutoJugador extends Auto {
   static components = [...Auto.components, ConduccionState];
+
+  /** A bullet in a car the player left: sparks and glass, as any car's. */
+  static onGotShot(i, damage, hitX, hitY, ownerId) {
+    hitCar(hitX, hitY, ownerId);
+  }
 
   onSpawned(config = {}) {
     super.onSpawned({ ...config, drives: 1 });

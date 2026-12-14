@@ -6,7 +6,7 @@
 
 import { Persona } from '../buenosAiresScene/walkers.js';
 import { PersonaState } from '../buenosAiresScene/town.js';
-import { DEATH_BLOOD } from './effects.js';
+import { DEATH_BLOOD, hitPerson } from './effects.js';
 
 const { Decal, GameObject, ParticleEmitter, SpriteRenderer, Transform, rng } = WEED;
 
@@ -23,7 +23,7 @@ export function killCivil(index, dirX = 0, dirY = 0) {
   PersonaState.person[index] = 0;
   const x = Transform.x[index];
   const y = Transform.y[index];
-  ParticleEmitter.emitPreset(DEATH_BLOOD, x, y, 8, 8 + Math.floor(rng() * 6));
+  ParticleEmitter.emitPreset(DEATH_BLOOD, x, y, 8, 25 + Math.floor(rng() * 16));
   if (dirX || dirY) {
     ParticleEmitter.emit({
       count: 14 + Math.floor(rng() * 10),
@@ -58,7 +58,9 @@ export function killCivil(index, dirX = 0, dirY = 0) {
 }
 
 export class Civil extends Persona {
-  onGotShot() {
+  onGotShot(damage, hitX, hitY, ownerId) {
+    if (PersonaState.person[this.index] !== 1) return;
+    hitPerson(this.x, this.y, ownerId);
     killCivil(this.index);
   }
 }

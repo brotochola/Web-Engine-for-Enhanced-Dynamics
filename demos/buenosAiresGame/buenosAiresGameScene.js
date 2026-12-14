@@ -4,7 +4,8 @@
 // and drives it, as Car Scene's car drives; E again gets out. The first step of the plan in docs: nothing of the engine changes, everything here is the demo's.
 //
 //   jugador.js   the player on foot (Jugador) and at the wheel (AutoJugador), getting in and out
-//   civil.js     the barrio's people (walkers.js's Persona), killed by a bullet
+//   civil.js     the barrio's people (walkers.js's Persona), killed by a bullet or a car
+//   targets.js   the barrio's houses, trees, cars and objects, with what flies off them when shot
 //   effects.js   the shot, its flash, the blood
 //
 // URL: what the Buenos Aires demo reads (?hour, ?people, ?resolution, ?backend=webgpu, ?focus=x,y: where the player
@@ -15,11 +16,11 @@
 import { BuenosAiresScene } from '../buenosAiresScene/buenosAiresScene.js';
 import { META, param } from '../buenosAiresScene/town.js';
 import { PEOPLE_SHEETS, LPC_UNUSED } from '../buenosAiresScene/walkers.js';
-import { Persona } from '../buenosAiresScene/walkers.js';
 import { Civil } from './civil.js';
+import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
 import { Jugador, AutoJugador, PLAYER_SHEET } from './jugador.js';
 
-const { Camera, Mouse, NavGrid, rng } = WEED;
+const { Camera, Mouse, NavGrid } = WEED;
 
 const BASE = BuenosAiresScene.config;
 /** The player's own cars: one it drives and the ones it left in the street. */
@@ -33,7 +34,7 @@ const MAX_ZOOM = 5;
 /** The people's sheets keep `hurt` (a dead one's body, stamped on the floor); the player's also `shoot`. */
 const KEEP_FOR_PEOPLE = new Set(['hurt']);
 const PEOPLE_EXCLUDE = LPC_UNUSED.filter((name) => !KEEP_FOR_PEOPLE.has(name));
-const PLAYER_EXCLUDE = PEOPLE_EXCLUDE.filter((name) => !name.startsWith('shoot_'));
+const PLAYER_EXCLUDE = PEOPLE_EXCLUDE.filter((name) => !name.startsWith('shoot_') && !name.startsWith('run_'));
 
 const SHEETS = { ...BuenosAiresScene.assets.spritesheets };
 for (const name of PEOPLE_SHEETS) SHEETS[name] = { ...SHEETS[name], excludeAnimations: PEOPLE_EXCLUDE };
@@ -42,9 +43,22 @@ SHEETS[PLAYER_SHEET] = {
 };
 
 /** How the game's help line reads. */
-const HELP = 'WASD caminar · clic disparar · E subir o bajar de un auto · WASD o flechas manejar · Espacio freno de mano · rueda zoom';
+const HELP = 'WASD caminar · Shift correr · clic disparar · E subir o bajar de un auto · WASD o flechas manejar · Espacio freno de mano · rueda zoom';
 
 const _way = { x: 0, y: 0 };
+
+/** The barrio as the game's classes: the same, and they react to a bullet (targets.js, civil.js). */
+const GAME_CLASSES = {
+  Casa: CasaJuego, Arbol: ArbolJuego, Prop: PropJuego, Semaforo: SemaforoJuego, Fuente: FuenteJuego,
+  AutoIA: AutoIAJuego, AutoEstacionado: AutoEstacionadoJuego, Persona: Civil,
+};
+
+/** The game's class for one of the demo's (BuenosAiresScene.townClasses), or the demo's own. */
+function gameClassOf(EntityClass) {
+  const demo = BuenosAiresScene.townClasses;
+  for (const name of Object.keys(demo)) if (demo[name] === EntityClass) return GAME_CLASSES[name];
+  return EntityClass;
+}
 
 export class BuenosAiresGameScene extends BuenosAiresScene {
   static config = {
@@ -58,33 +72,32 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
   static assets = {
     ...BuenosAiresScene.assets,
     spritesheets: SHEETS,
-    textures: { ...(BuenosAiresScene.assets.textures || {}), blood: '/demos/img/blood.png' },
+    textures: {
+      ...(BuenosAiresScene.assets.textures || {}),
+      blood: '/demos/img/blood.png',
+      square: '/demos/img/10_10_square.png',
+      smoke: '/demos/img/smoke.png',
+    },
   };
 
-  // The demo's pools, the people as Civil, and the player.
+  /** The barrio is spawned as these (BuenosAiresScene's spawns read them). */
+  static townClasses = GAME_CLASSES;
+
+  // The demo's pools as the game's classes, and the player.
   static entities = [
-    ...BuenosAiresScene.entities.map(([EntityClass, count]) => [EntityClass === Persona ? Civil : EntityClass, count]),
+    ...BuenosAiresScene.entities.map(([EntityClass, count]) => [gameClassOf(EntityClass), count]),
     [Jugador, 2],
     [AutoJugador, PLAYER_CARS],
   ];
 
   zoomTarget = START_ZOOM;
   help = null;
+  /** The page's own keydown listener for Shift+S (shiftS), null until create(). */
+  shiftKeys = null;
 
   async preload() {
     await super.preload();
     this.spawnPlayer();
-  }
-
-  /** The people as Civil (the demo spawns Persona), at random points of the sidewalks. */
-  spawnPeople() {
-    const wanted = BuenosAiresScene.entities.find(([EntityClass]) => EntityClass === Persona)?.[1] - 16 || 0;
-    for (let tries = 0; tries < wanted * 60 && this.people < wanted; tries++) {
-      const x = rng() * META.WW;
-      const y = rng() * META.WH;
-      NavGrid.requestVectorFromStaticFlowfield('veredas', x, y, _way);
-      if ((_way.x !== 0 || _way.y !== 0) && Civil.spawn({ x, y })) this.people++;
-    }
   }
 
   /**
@@ -126,6 +139,20 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     // The demo's panel stays (H shows it), hidden from the start.
     this.panel?.toggle();
     this.showHelp();
+    this.letShiftSThrough();
+  }
+
+  /**
+   * Shift runs, and S walks down: with the engine's debug UI on (the demo page's default), GameEngine keeps Shift+S from
+   * the scene (one of the keys it saves for its own Shift shortcuts), so running down would stop. This passes that one
+   * press on; its key-up reaches the scene as usual.
+   */
+  letShiftSThrough() {
+    if (typeof window === 'undefined') return;
+    this.shiftKeys = (event) => {
+      if (event.shiftKey && !event.repeat && event.key?.toLowerCase() === 's') this.onKeyDown('s');
+    };
+    window.addEventListener('keydown', this.shiftKeys);
   }
 
   /** The demo's keys that do not fight the game's: Space (the clock), C and P (cars and people stopped), Z and X are the game's or off. */
@@ -161,6 +188,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
   async destroy() {
     this.help?.remove();
     this.help = null;
+    if (this.shiftKeys) window.removeEventListener('keydown', this.shiftKeys);
+    this.shiftKeys = null;
     await super.destroy();
   }
 }

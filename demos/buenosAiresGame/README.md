@@ -11,6 +11,7 @@ Open it from the demo menu (Buenos Aires: el juego), or `demos/index.html?scene=
 | Key | |
 | --- | --- |
 | WASD | walk; in a car (or the arrows), throttle, reverse and steer, as in Car Scene |
+| Shift | run (2.2 times the walk) |
 | Left button | shoot where the pointer is (aim at the body: the shot goes to the floor under it) |
 | E | get in the nearest car (any: driving, parked, a police car); E again gets out by the driver's door |
 | Space | the hand brake |
@@ -30,6 +31,10 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 - The car drives as Car Scene's (its forces and controls, its px numbers over 1.5 for the barrio's smaller cars) and its
   camera zooms out with speed to half the zoom on foot, as Car Scene's does. A person it hits at 120 px/s (about
   32 km/h) or faster dies as a shot one does, its blood thrown the way the car goes; slower, it is pushed.
+- What a shot hits throws its own bits back toward the shooter: a house plaster, now and then brick, and dust; a car
+  sparks, glass and a flash; a tree wood chips and leaves; a traffic light sparks; the rest grey bits. A death throws
+  blood drops of every size, left as stains on the floor.
+- Shift+S reaches the scene although the engine's debug panel takes Shift+S for itself (the scene listens to the window).
 - The barrio's cars brake for the player as for anyone in their lane (it carries `PersonaState`).
 
 ## Files
@@ -37,7 +42,9 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 - `buenosAiresGameScene.js`: the scene, a `BuenosAiresScene` with its pools, the player, bullets, particles and decals.
 - `jugador.js`: the player on foot (`Jugador`) and at the wheel (`AutoJugador`), getting in and out (`nearestCar`, `takeCar`).
 - `civil.js`: the barrio's people (`Persona`), killed by a bullet or a car (`killCivil`).
-- `effects.js`: the shot, its flash, the blood.
+- `targets.js`: the barrio's houses, trees, props, traffic lights, fountains and cars, each with the `onGotShot` that
+  throws its bits. The base demo spawns its barrio through `BuenosAiresScene.townClasses`, which this scene swaps.
+- `effects.js`: the shot, its flash, the blood, the bits each thing throws.
 
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).
 
