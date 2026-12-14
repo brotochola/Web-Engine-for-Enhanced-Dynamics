@@ -1,4 +1,4 @@
-// E-203: a world-owned decoration's statics row (E-188: the keyed statics row keyBase + its pool slot), written by the
+// E-203: a decoration's statics row (E-188: the keyed statics row keyBase + its pool slot), written by the
 // renderer from DecorationComponent when its slot is marked (decorationMarks.js), as an update of the keyed statics
 // (gpuPackClient.js GPU_KEYED_ROW_WORDS: the 12 statics words, then the key). It holds what pre-render's emit and the
 // keyed pack put there for a decoration row (preRenderEmit.c deco_row, deco_face, deco_foot; gpuPack.c keyed_send):
@@ -11,12 +11,15 @@
 //   6     its texture: the first frame of its animation (animationFrameStart[textureId]), a float; 0xffffff for none
 //   7, 8  tile multipliers 0
 //   9, 10 the tile offsets / 65536: a face's normal and height (DX-FACES), or U 0 and the depth foot code (N-450:
-//         where the painter sorts it, less where it is drawn, for the depth programs), or 0, 0
+//         where the painter sorts it, less where it is drawn, for the depth programs; DX-GPUDECO: an attached one's
+//         sortOffsetY, from its parent's foot, which the shaders take from the copy: decorationGpuSway.js weedDecoPose),
+//         or 0, 0
 //   11    the G-buffer word (with G-buffer columns): its owner's id (N-273, N-505), else 0
 //
 // tests/node/decorationStatics.test.js holds these rows to the emit's and the pack's.
 
 import { DecorationComponent } from '../components/decorationComponent.js';
+import { decorationNoParent } from '../core/decorationPool.js';
 import { DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS } from './depthFootTerms.js';
 import { GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from './gpuPackClient.js';
 
@@ -67,7 +70,9 @@ export function decorationFeetWanted(sortedParticles, pixelDepth, floorScaleY, h
 
 /**
  * Slot `i`'s statics update into `u` (u32) and `f` (the same bytes as f32) at word `at`: GPU_KEYED_ROW_WORDS words.
- * Returns whether its texture was found (false: the emit's warning).
+ * Any live slot, world-owned or attached (DX-GPUDECO): an attached one's depth foot code is its sortOffsetY from its
+ * parent's foot (the line its parent sorts at, N-450), under the same terms as a world one's. Returns whether its
+ * texture was found (false: the emit's warning).
  * @param {number} i
  * @param {Uint32Array} u
  * @param {Float32Array} f
@@ -94,7 +99,13 @@ export function writeDecorationStatics(i, u, f, at, t) {
   const oct = t.faces ? D.faceOct[i] : 0;
   let off = 0;
   if (oct !== 0 || (t.faces && !t.feet)) off = D.faceZ[i];
-  else if (t.feet && t.ySort) off = decorationFootCode(Math.fround((D.y[i] + D.sortOffsetY[i]) - (D.y[i] + D.offsetY[i])));
+  else if (t.feet && t.ySort) {
+    // An attached one always carries a code (0 px from its parent's foot is DEPTH_FOOT_BIAS, not "none"): without one
+    // the shaders would stand it on its own drawn y.
+    off = D.parentEntityIndex[i] === decorationNoParent()
+      ? decorationFootCode(Math.fround((D.y[i] + D.sortOffsetY[i]) - (D.y[i] + D.offsetY[i])))
+      : decorationFootCode(D.sortOffsetY[i]) || DEPTH_FOOT_BIAS;
+  }
   f[at + 9] = oct * TILE_OFF_SCALE;
   f[at + 10] = off * TILE_OFF_SCALE;
   let word = 0;
