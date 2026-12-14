@@ -48,24 +48,24 @@ test("the layer moves a vertex by the shift the sun's map lands it by, at every 
 test("a px of height lands as far as the sun's real elevation says, over the camera's heightScaleY", () => {
   const out = new Float32Array(2);
   // A flat floor at 45°: one px along the shadow a px of height.
-  sunProjectedShift(45, 1, 0, 1, 1, 2, out);
+  sunProjectedShift(Math.PI / 4, 1, 0, 1, 1, 2, out);
   close(out[0], 1);
   close(out[1], 0);
   // Pitch 47: a screen px of height is 1 / cos 47 px of height, so the shadow along the screen is that much longer...
   const hs = Math.cos(47 * DEG);
   const g = Math.sin(47 * DEG);
-  sunProjectedShift(45, 1, 0, g, hs, 2, out);
+  sunProjectedShift(Math.PI / 4, 1, 0, g, hs, 2, out);
   close(out[0], 1 / hs);
   close(out[1], 0);
   // ...and towards the camera, the floor's y drawn g tall.
-  sunProjectedShift(45, 0, 1, g, hs, 2, out);
+  sunProjectedShift(Math.PI / 4, 0, 1, g, hs, 2, out);
   close(out[0], 0);
   close(out[1], g / hs);
   // At noon a vertex stays over its foot; near the horizon the shadow stops at the longest it is given.
-  sunProjectedShift(90, 0, 1, 1, 1, 2, out);
+  sunProjectedShift(Math.PI / 2, 0, 1, 1, 1, 2, out);
   close(out[0], 0);
   close(out[1], 0);
-  sunProjectedShift(2, 1, 0, 1, hs, 2, out);
+  sunProjectedShift(2 * DEG, 1, 0, 1, hs, 2, out);
   close(out[0], 2 / hs, 1e-5);
 });
 
@@ -89,10 +89,10 @@ test("N-468: Sun.shadowLengthRatio is the length the sun's map draws, and the la
     assert.ok(capped > 0, 'a low sun casts the longest shadow it is given');
     Sun.setTimeOfDay(12);
     close(Sun.shadowLengthRatio, 0);
-    Sun.elevation = 45;
+    Sun.elevation = Math.PI / 4;
     close(Sun.shadowLengthRatio, 1);
-    Sun.elevation = 60;
-    close(Sun.shadowLengthRatio, 1 / Math.tan(60 * DEG));
+    Sun.elevation = Math.PI / 3;
+    close(Sun.shadowLengthRatio, 1 / Math.tan(Math.PI / 3));
     Sun.unbind();
   }
 });

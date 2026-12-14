@@ -88,9 +88,9 @@ function sunShift(floorScaleY) {
 test('a flyer past the view whose sun shadow lands in it is collected, and one on the floor is culled as before', async () => {
   const { pre, v, collect, put } = await scene();
   Sun.enabled = true;
-  Sun.elevation = 45;
+  Sun.elevation = Math.PI / 4;
   // The sun in the west: shadows to the east, 1 px a px of height.
-  Sun.angle = 180;
+  Sun.angle = Math.PI;
   put(3, -300, 360, 400);
   put(4, -300, 360, 0);
   put(5, -300, 360, 100);
@@ -101,7 +101,7 @@ test('a flyer past the view whose sun shadow lands in it is collected, and one o
   v.casts[3] = 1;
   Sun.angle = 0;
   assert.deepEqual(collect(), [], 'the sun in the east lands it further west');
-  Sun.angle = 180;
+  Sun.angle = Math.PI;
   Sun.enabled = false;
   assert.deepEqual(collect(), [], 'no sun, no lamp');
   Sun.enabled = true;
@@ -132,8 +132,8 @@ test('every flyer whose sun shadow falls in the view is collected: any sun, a fo
     const rng = mulberry32(0xf17);
     Sun.enabled = true;
     for (let round = 0; round < 12; round++) {
-      Sun.elevation = 5 + rng() * 80;
-      Sun.angle = rng() * 360;
+      Sun.elevation = ((5 + rng() * 80) * Math.PI) / 180;
+      Sun.angle = rng() * Math.PI * 2;
       for (let i = 0; i < N; i++) s.put(i, (rng() - 0.5) * 5000, (rng() - 0.5) * 4000, rng() * 1200);
       const got = new Set(s.collect());
       const [kx, ky] = sunShift(floorScaleY);
@@ -167,8 +167,8 @@ test('a character of layers in the air is collected where it is drawn and where 
   C.scaleY.fill(1);
   const ids = Uint16Array.of(0, 1, 2, 3, 4);
   Sun.enabled = true;
-  Sun.elevation = 45;
-  Sun.angle = 180;
+  Sun.elevation = Math.PI / 4;
+  Sun.angle = Math.PI;
   put(0, 640, 360, 0);
   put(1, 640, H + 250, 0); // its feet past the bottom edge, on the floor
   put(2, 640, H + 250, 400); // and up: drawn 273 px higher, in the view

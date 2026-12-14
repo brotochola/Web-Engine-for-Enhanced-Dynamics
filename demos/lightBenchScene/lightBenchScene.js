@@ -368,7 +368,7 @@ export class LightBenchScene extends Scene {
       // Shadows as dark as the light bench prototype's (about 60 % darker than the sunlit floor at 16 h): a strong shadow
       // alpha.
       sun: {
-        enabled: true, angle: 215, elevation: 45, intensity: 1, startHour: HOUR, dayCycle: { enabled: false },
+        enabled: true, angle: 3.75, elevation: Math.PI / 4, intensity: 1, startHour: HOUR, dayCycle: { enabled: false },
         shadowAlpha: 0.7,
       },
     },
@@ -469,8 +469,9 @@ export class LightBenchScene extends Scene {
 
   /** Sun.setTimeOfDay for the hour, on the path the panel turned and raised, its intensity scaled. */
   _applySun() {
-    Sun.maxElevation = this._sunHeight;
-    Sun.shadowAngleOffset = 180 + this._sunTurn;
+    // The panel's degrees; Sun takes radians.
+    Sun.maxElevation = this._sunHeight * DEG;
+    Sun.shadowAngleOffset = (180 + this._sunTurn) * DEG;
     Sun.setTimeOfDay(this._hour);
     if (this._intensity !== 1) Sun.intensity = Sun.intensity * this._intensity;
   }
@@ -919,7 +920,7 @@ export class LightBenchScene extends Scene {
     });
     sun.range({
       label: 'Direction', min: -180, max: 180, step: 5, value: this._sunTurn, format: (v) => `${v}°`,
-      note: "Sun.shadowAngleOffset: the sun's path turned about the vertical; every shadow turns with it.",
+      note: "Sun.shadowAngleOffset (radians; shown here in degrees): the sun's path turned about the vertical; every shadow turns with it.",
       onInput: (v) => {
         this._sunTurn = v;
         this._applySun();
@@ -928,7 +929,7 @@ export class LightBenchScene extends Scene {
     });
     sun.range({
       label: 'Height at noon', min: 10, max: 90, step: 1, value: this._sunHeight, format: (v) => `${v}°`,
-      note: 'Sun.maxElevation: how high the sun climbs; lower, and every shadow is longer all day.',
+      note: 'Sun.maxElevation (radians; shown here in degrees): how high the sun climbs; lower, and every shadow is longer all day.',
       onInput: (v) => {
         this._sunHeight = v;
         this._applySun();
@@ -1179,7 +1180,7 @@ export class LightBenchScene extends Scene {
     // Where the shadows fall, on the floor (world degrees: 90 is towards the camera), from the sun's shadow direction.
     const toward = Math.round((((Math.atan2(Sun.shadowDirY, Sun.shadowDirX) / DEG) % 360) + 360) % 360);
     const text =
-      `${h}:${String(m).padStart(2, '0')}   sun ${Math.round(Sun.elevation)}° high, intensity ${Sun.intensity.toFixed(2)}, ` +
+      `${h}:${String(m).padStart(2, '0')}   sun ${Math.round(Sun.elevation / DEG)}° high, intensity ${Sun.intensity.toFixed(2)}, ` +
       `shadows toward ${toward}°\nWASD walks the person; click a thing or a lamp's dot`;
     if (text !== this._readoutText) {
       this._readoutText = text;

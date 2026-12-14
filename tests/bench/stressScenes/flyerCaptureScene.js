@@ -150,7 +150,10 @@ export class FlyerCaptureScene extends Scene {
       maxShadowCastingLights: 4,
       maxShadowsPerLight: 32,
       maxVolumes: 1,
-      sun: { enabled: true, angle: 135, elevation: 45, intensity: 0.6, shadowAlpha: 0.7, dayCycle: { enabled: false } },
+      sun: {
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: Math.PI / 4, intensity: 0.6, shadowAlpha: 0.7,
+        dayCycle: { enabled: false },
+      },
     },
   };
 
@@ -162,8 +165,8 @@ export class FlyerCaptureScene extends Scene {
   static entities = [[Ball, 16], [RingedBall, 1], [Character, 2], [Tower, 1], [Lamp, 1], [Recycler, 1]];
 
   create() {
-    Sun.angle = 135;
-    Sun.elevation = 45;
+    Sun.angle = (3 * Math.PI) / 4;
+    Sun.elevation = Math.PI / 4;
     // Past the cull's own margin too, a tenth of the view on each side.
     const pastX = 160;
     const pastY = 110;

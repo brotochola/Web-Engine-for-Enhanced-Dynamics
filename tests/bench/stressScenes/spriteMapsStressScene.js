@@ -117,7 +117,9 @@ export class SpriteMapsStressScene extends Scene {
       resolution: RES,
       shadows: true,
       selfShadow: SELF_SHADOW,
-      sun: { enabled: true, angle: 135, elevation: 40, intensity: 1, startHour: HOUR, dayCycle: { enabled: false } },
+      sun: {
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1, startHour: HOUR, dayCycle: { enabled: false },
+      },
     },
   };
 

@@ -83,7 +83,7 @@ Sun.skyLight = 0.3;
 Scene.config.lighting.sun.skyLight; // 0.3 (as a float32: 0.30000001192092896)
 ```
 
-`Sun` stays where the sun's computed state is read while it runs: `Sun.hour`, `Sun.nightFactor`, the shadows' direction and length. While the day cycle runs it sets the sun's angle, elevation, intensity and colour every frame, through the config as through Sun. In a scene without lighting (or without a sun) a live key keeps what you write and changes nothing.
+`Sun` stays where the sun's computed state is read while it runs: `Sun.hour`, `Sun.nightFactor`, the shadows' direction and length. While the day cycle runs it sets the sun's angle, elevation (both radians, as every angle), intensity and colour every frame, through the config as through Sun. In a scene without lighting (or without a sun) a live key keeps what you write and changes nothing.
 
 Every other key applies when the scene loads. Writing it while the scene runs throws a TypeError that names the key, for example `config.renderer.resolution applies when the scene loads: set it in the scene's static config`. So do a key the scene never had and a `delete`. Such a write used to change the page's copy and none of the workers. To change such a key, set it in `static config` and load the scene again. An entity's `this.config` (`GameObject.config`) is the config as it loaded: it is fast to read in a hot loop, and live values come from `Scene.config`.
 
@@ -2435,7 +2435,7 @@ export class FarmScene extends Scene {
       shadowResolution: 1,
       shadows: true,
       selfShadow: true,
-      sun: { enabled: true, angle: 215, elevation: 45, intensity: 1, startHour: 16, shadowAlpha: 0.7 },
+      sun: { enabled: true, angle: 3.75, elevation: Math.PI / 4, intensity: 1, startHour: 16, shadowAlpha: 0.7 }, // radians
     },
   };
 
@@ -2620,7 +2620,7 @@ With `lighting.shadows` the sun draws its casters into a shadow map, and the lig
 - the sun's shadow takes out the sun alone: a lamp still lights the ground inside it;
 - it falls on what has height where that is: the shadow of a pillar climbs a crate's front and stops at its lid, if the crate is a face or has a height map;
 - it takes out `Sun.shadowAlpha` (0 to 1) of the sun's light, the same share at every hour and for a long shadow as for a short one; the light bench uses `shadowAlpha: 0.7`;
-- its length follows the sun's elevation, 1 / tan of it in heights of what casts it (`Sun.shadowLengthRatio` reads it); `lighting.sun.shadowMaxLengthRatio` (default 2) is the longest a shadow gets, in heights of what casts it (2: twice as long as it is tall). A sun overhead at noon casts no shadow past its caster's foot: `lighting.sun.maxElevation` below 90 keeps one (70: about a third of the height);
+- its length follows the sun's elevation, 1 / tan of it in heights of what casts it (`Sun.shadowLengthRatio` reads it); `lighting.sun.shadowMaxLengthRatio` (default 2) is the longest a shadow gets, in heights of what casts it (2: twice as long as it is tall). A sun overhead at noon casts no shadow past its caster's foot: `lighting.sun.maxElevation` below π/2 keeps one (1.22, about 70°: about a third of the height);
 - it costs one map a frame whatever the number of casters, at `lighting.shadowResolution` of the canvas.
 
 ```javascript
@@ -2880,8 +2880,8 @@ static config = {
       enabled: true,
       dayCycle: { enabled: true, dayDurationMinutes: 8 },
       skyLight: 0.4,        // the sun's share that comes from the sky, the same on every face. Default 0.4.
-      shadowAngleOffset: 0, // degrees; the sun on the camera's side: with the default (180) a camera only ever sees walls against the light
-      maxElevation: 60,     // degrees at noon on a day cycle. Default 90: overhead, and no wall gets any sun then.
+      shadowAngleOffset: 0, // radians; the sun on the camera's side: with the default (π) a camera only ever sees walls against the light
+      maxElevation: Math.PI / 3, // radians at noon on a day cycle. Default π/2: overhead, and no wall gets any sun then.
     },
   },
 };

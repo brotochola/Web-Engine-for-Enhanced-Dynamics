@@ -57,12 +57,18 @@ const numberParam = (name, fallback) => {
   return param(name) !== null && param(name) !== '' && Number.isFinite(v) ? v : fallback;
 };
 const AMBIENT = clamp(numberParam('ambient', 0.12), 0, 1);
+/** The sun the panel starts with, in the panel's degrees (Sun takes radians: sunInRadians). */
 const START_SUN = {
   enabled: param('sun') !== '0',
   angle: clamp(numberParam('sunAngle', 215), 0, 359),
   elevation: clamp(numberParam('sunHeight', 45), 2, 90),
   intensity: clamp(numberParam('sunStrength', 1), 0, 2),
 };
+
+/** The panel's sun (its direction and height in degrees) as Sun takes it: radians. */
+function sunInRadians(sun) {
+  return { ...sun, angle: (sun.angle * Math.PI) / 180, elevation: (sun.elevation * Math.PI) / 180 };
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The character
@@ -360,7 +366,7 @@ export class LpcLightLabScene extends Scene {
       resolution: 1,
       shadowResolution: 1,
       // The panel drives the sun: no day cycle moves it.
-      sun: { ...START_SUN, dayCycle: { enabled: false }, shadowAlpha: 0.7 },
+      sun: { ...sunInRadians(START_SUN), dayCycle: { enabled: false }, shadowAlpha: 0.7 },
     },
   };
 
@@ -468,10 +474,11 @@ export class LpcLightLabScene extends Scene {
 
   /** The sun as the panel has it (no day cycle: its direction and height are the panel's). */
   _applySun() {
-    Sun.enabled = this._sun.enabled;
-    Sun.angle = this._sun.angle;
-    Sun.elevation = this._sun.elevation;
-    Sun.intensity = this._sun.intensity;
+    const sun = sunInRadians(this._sun);
+    Sun.enabled = sun.enabled;
+    Sun.angle = sun.angle;
+    Sun.elevation = sun.elevation;
+    Sun.intensity = sun.intensity;
   }
 
   _tellCharacter(message) {

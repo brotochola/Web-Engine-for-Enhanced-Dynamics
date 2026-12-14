@@ -56,7 +56,7 @@ const HEIGHT_SCALE_Y = PITCH > 0 ? Math.cos((PITCH * Math.PI) / 180) : 1;
  * px of height, the floor's y drawn floorScaleY tall.
  */
 function roofLanding() {
-  const e = (Sun.elevation * Math.PI) / 180;
+  const e = Sun.elevation;
   const dirX = Sun.shadowDirX;
   const dirY = Sun.shadowDirY / FLOOR_SCALE_Y;
   const across = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
@@ -113,7 +113,11 @@ export class VolumeReceiveScene extends Scene {
       maxVolumes: 2,
       resolution: 1,
       shadowResolution: 1,
-      sun: { enabled: true, startHour: HOUR, maxElevation: MAX_ELEVATION, shadowAlpha: 0.7, dayCycle: { enabled: false } },
+      // ?maxElevation= is degrees; the config takes radians.
+      sun: {
+        enabled: true, startHour: HOUR, maxElevation: (MAX_ELEVATION * Math.PI) / 180, shadowAlpha: 0.7,
+        dayCycle: { enabled: false },
+      },
     },
   };
 

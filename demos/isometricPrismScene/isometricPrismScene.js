@@ -238,11 +238,17 @@ const TOUR = param('tour') === '1';
 /** The sun's turn on the tour, degrees a second. */
 const TOUR_SUN_RATE = 20;
 
+/** The sun the panel starts with, in the panel's degrees (Sun takes radians: sunInRadians). */
 const START_SUN = {
   angle: numberParam('sunAngle', 215, 0, 359),
   elevation: numberParam('sunHeight', 40, 2, 90),
   intensity: numberParam('sunStrength', 1, 0, 2),
 };
+
+/** The panel's sun (its direction and height in degrees) as Sun takes it: radians. */
+function sunInRadians(sun) {
+  return { ...sun, angle: (sun.angle * Math.PI) / 180, elevation: (sun.elevation * Math.PI) / 180 };
+}
 
 /**
  * How much the sun shades a wall by the normal the engine inferred for it. The engine's default (?sunShading=painted)
@@ -273,7 +279,7 @@ export class IsometricPrismScene extends Scene {
       resolution: 1,
       shadowResolution: 1,
       // The panel drives the sun: no day cycle moves it.
-      sun: { enabled: true, ...START_SUN, dayCycle: { enabled: false }, shadowAlpha: 0.7 },
+      sun: { enabled: true, ...sunInRadians(START_SUN), dayCycle: { enabled: false }, shadowAlpha: 0.7 },
       ...(SUN_SHADING ? { normalShading: SUN_SHADING } : {}),
     },
   };
@@ -362,9 +368,10 @@ export class IsometricPrismScene extends Scene {
   // -------------------------------------------------------------------------------------------------------------------
 
   _applySun() {
-    Sun.angle = this._sun.angle;
-    Sun.elevation = this._sun.elevation;
-    Sun.intensity = this._sun.intensity;
+    const sun = sunInRadians(this._sun);
+    Sun.angle = sun.angle;
+    Sun.elevation = sun.elevation;
+    Sun.intensity = sun.intensity;
   }
 
   _setLampBrightness(brightness) {

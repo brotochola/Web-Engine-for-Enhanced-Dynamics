@@ -695,24 +695,26 @@ export const RENDERER_DEFAULTS = Object.freeze({
  */
 export const SUN_DEFAULTS = Object.freeze({
   enabled: false,
-  angle: 180,
-  elevation: 45,
+  /** Radians: where the sun is, 0 east, π/2 south (down the screen). */
+  angle: Math.PI,
+  /** Radians above the horizon: π/2 overhead. */
+  elevation: Math.PI / 4,
   intensity: 0.7,
   color: 0xffffff,
   shadowAlpha: 0.4,
   startHour: 12,
-  /** Degrees the sun reaches at noon on a day cycle. 90 = overhead, walls get no sun then (faces). */
-  maxElevation: 90,
+  /** Radians the sun reaches at noon on a day cycle. π/2 = overhead, walls get no sun then (faces). */
+  maxElevation: Math.PI / 2,
   /**
    * DX-BARRIOS (Sun.skyLight): the share of the sun's light that comes from the sky and lights every surface whatever way it
    * faces (faces, sprites with normals); the rest depends on where a surface looks. 0 to 1.
    */
   skyLight: 0.4,
   /**
-   * Degrees the sun's path is turned about the vertical (any number, like the sun's other angles). 180: the southern
+   * Radians the sun's path is turned about the vertical (any number, like the sun's other angles). π: the southern
    * hemisphere's path; 0: the sun on the camera's side.
    */
-  shadowAngleOffset: 180,
+  shadowAngleOffset: Math.PI,
   /**
    * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
    * the sun's elevation (Sun.shadowLengthRatio).

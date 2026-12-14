@@ -84,7 +84,8 @@ export class FaceLightScene extends Scene {
       maxLights: 64,
       resolution: RESOLUTION,
       sun: {
-        enabled: true, angle: 135, elevation: 40, intensity: 1, startHour: HOUR, dayCycle: { enabled: false },
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1,
+        startHour: HOUR, dayCycle: { enabled: false },
         skyLight: queryNumber('skyLight', 0.4),
       },
     },

@@ -132,20 +132,20 @@ test('with no table the default one stands, unchanged, and teardown forgets a sc
   assert.equal(Sun._colors, Sun.DEFAULT_COLORS);
 });
 
-test('sun.maxElevation is how high the day cycle takes the sun; left out, the old 90', () => {
+test('sun.maxElevation (radians) is how high the day cycle takes the sun; left out, π/2', () => {
   bootSun();
   Sun.setTimeOfDay(12);
-  assert.equal(Sun.elevation, 90);
+  assert.equal(Sun.elevation, Math.fround(Math.PI / 2));
   const high = Sun.shadowLengthRatio;
   Sun.setTimeOfDay(15);
-  assert.ok(Math.abs(Sun.elevation - 90 * Math.SQRT1_2) < 1e-4);
+  assert.ok(Math.abs(Sun.elevation - (Math.PI / 2) * Math.SQRT1_2) < 1e-6);
   Sun.unbind();
-  bootSun({ maxElevation: 60 });
+  bootSun({ maxElevation: Math.PI / 3 });
   Sun.setTimeOfDay(12);
-  assert.ok(Math.abs(Sun.elevation - 60) < 1e-4);
+  assert.ok(Math.abs(Sun.elevation - Math.PI / 3) < 1e-6);
   assert.ok(Sun.shadowLengthRatio > high, 'a lower sun casts longer shadows');
   Sun.setTimeOfDay(15);
-  assert.ok(Math.abs(Sun.elevation - 60 * Math.SQRT1_2) < 1e-4);
+  assert.ok(Math.abs(Sun.elevation - (Math.PI / 3) * Math.SQRT1_2) < 1e-6);
 });
 
 test('both lighting shaders add the night term, and the WGSL struct lists what the uniform group does, in order', () => {

@@ -106,8 +106,8 @@ export class Light3dCompareScene extends Scene {
       ...(SELF ? { selfShadow: true } : {}),
       sun: {
         enabled: true,
-        angle: 135,
-        elevation: 40,
+        angle: (3 * Math.PI) / 4,
+        elevation: 0.7,
         intensity: 1,
         shadowAlpha: 0.5,
         startHour: HOUR,

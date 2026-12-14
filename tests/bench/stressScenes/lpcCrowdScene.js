@@ -70,8 +70,9 @@ const ROWS = Math.ceil(COUNT / COLS);
 const WORLD_W = Math.max(2000, COLS * 48 + 400, Math.ceil(((ROWS * 48 + 400) * 16) / 9));
 const WORLD_H = Math.ceil((WORLD_W * 9) / 16);
 /** ?lit=1: the sun's fixed direction (degrees: 0 east, 90 south) and elevation, low so the shadows are long. */
-const SUN_ANGLE = 135;
-const SUN_ELEVATION = 28;
+/** The sun, radians: 3π/4 (135°, its shadows down-left), 0.49 above the horizon (28°). */
+const SUN_ANGLE = (3 * Math.PI) / 4;
+const SUN_ELEVATION = 0.49;
 /** ?lit=1: the lamps' height over the floor and reach (px), their places in fractions of the crowd's width and height. */
 const LAMP_ELEVATION = 110;
 const LAMP_RADIUS = 200;

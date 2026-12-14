@@ -3679,13 +3679,15 @@ export interface SunNightConfig {
 /** Merged scene sun config (after `SUN_DEFAULTS`); passed to {@link Sun.initFromConfig}. */
 export interface SunInitConfig {
   enabled?: boolean;
+  /** Radians: where the sun is, 0 east, π/2 south (down the screen). Default π. */
   angle?: number;
+  /** Radians above the horizon, π/2 overhead. Default π/4. */
   elevation?: number;
   intensity?: number;
   color?: number;
   shadowAlpha?: number;
   startHour?: number;
-  /** Degrees the sun reaches at noon on a day cycle. Default 90: overhead. */
+  /** Radians the sun reaches at noon on a day cycle. Default π/2: overhead. */
   maxElevation?: number;
   /**
    * The share of the sun's light that comes from the sky and lights every surface (faces, sprites with maps) whatever way
@@ -3693,7 +3695,7 @@ export interface SunInitConfig {
    */
   skyLight?: number;
   /**
-   * Degrees the sun's path is turned about the vertical, any number (continuous, like `angle` and `elevation`). Default 180:
+   * Radians the sun's path is turned about the vertical, any number (continuous, like `angle` and `elevation`). Default π:
    * the southern hemisphere's path; 0 puts the sun on the camera's side ({@link Sun.shadowAngleOffset}).
    */
   shadowAngleOffset?: number;
@@ -3738,8 +3740,10 @@ export declare class Sun {
 
   static get enabled(): boolean;
   static set enabled(value: boolean);
+  /** Radians: where the sun is, 0 east, π/2 south (down the screen). */
   static get angle(): number;
   static set angle(value: number);
+  /** Radians above the horizon, π/2 overhead. */
   static get elevation(): number;
   static set elevation(value: number);
   static get intensity(): number;
@@ -3751,6 +3755,7 @@ export declare class Sun {
   static get hour(): number;
   static set hour(value: number);
 
+  /** Radians the sun reaches at noon on a day cycle, π/2 overhead (lighting.sun.maxElevation). */
   static get maxElevation(): number;
   static set maxElevation(value: number);
   /** What Sun.skyLight reads where no scene set it (no sun buffer): 0.4. */
@@ -3762,7 +3767,7 @@ export declare class Sun {
    */
   static get skyLight(): number;
   static set skyLight(value: number);
-  /** The sun's path turned about the vertical, in degrees, any number: 180 by default (lighting.sun.shadowAngleOffset); 0 puts the sun on the camera's side. */
+  /** The sun's path turned about the vertical, in radians, any number: π by default (lighting.sun.shadowAngleOffset); 0 puts the sun on the camera's side. */
   static get shadowAngleOffset(): number;
   static set shadowAngleOffset(value: number);
   /**

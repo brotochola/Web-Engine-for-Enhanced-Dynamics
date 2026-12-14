@@ -85,7 +85,10 @@ export class RoofDecorationScene extends Scene {
       baseAmbient: 0.35,
       maxLights: 4,
       resolution: 1,
-      sun: { enabled: true, angle: 135, elevation: 40, intensity: 1, startHour: HOUR, dayCycle: { enabled: false }, skyLight: 0.4 },
+      sun: {
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1, startHour: HOUR, dayCycle: { enabled: false },
+        skyLight: 0.4,
+      },
     },
   };
   static assets = { textures: {} };

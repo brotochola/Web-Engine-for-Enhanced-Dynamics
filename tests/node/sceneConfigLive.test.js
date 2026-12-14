@@ -209,13 +209,13 @@ test('a load-only key throws while the scene runs, naming it; reads give the res
 /** lighting.sun's live keys and Sun's accessor each writes. */
 const SUN_ACCESSORS = {
   'lighting.sun.enabled': ['enabled', false],
-  'lighting.sun.angle': ['angle', 135],
-  'lighting.sun.elevation': ['elevation', 30],
+  'lighting.sun.angle': ['angle', 2.25],
+  'lighting.sun.elevation': ['elevation', 0.5],
   'lighting.sun.intensity': ['intensity', 0.25],
   'lighting.sun.color': ['color', 0xffaa66],
   'lighting.sun.shadowAlpha': ['shadowAlpha', 0.5],
   'lighting.sun.skyLight': ['skyLight', 0.5],
-  'lighting.sun.maxElevation': ['maxElevation', 60],
+  'lighting.sun.maxElevation': ['maxElevation', 1],
   'lighting.sun.shadowAngleOffset': ['shadowAngleOffset', 0],
   'lighting.sun.shadowMaxLengthRatio': ['shadowMaxLengthRatio', 1.5],
   'lighting.sun.night.intensity': ['nightIntensity', 0.75],
