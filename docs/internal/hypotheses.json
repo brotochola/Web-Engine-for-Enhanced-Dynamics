@@ -30667,7 +30667,7 @@
       "id": "N-657",
       "kind": "bug",
       "area": "load",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "title": "The bundle's workers load a game's own modules through a regex rewriter: export lists, re-exports and namespace imports break, in the bundle only",
       "aliases": [
@@ -30678,7 +30678,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2803"
+        "R-2803",
+        "R-2805"
       ],
       "result": "",
       "statusText": "Found by the external review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F1), probed there on transformBlobScript and collectBlobScriptDeps, and confirmed by reading src/util/utils.js (rewriteBlobImports, transformBlobScript, collectBlobScriptDeps, loadSingleScript). In the bundle every worker is a blob worker: a game's scene and entity files are fetched as text and rewritten into a new Function body. With --src the same files load as native modules, so only the bundle sees this. Breaks: `export const A = 1, B = 2` loses B; `export const { a, b } = o`, `export { x } from` and `export * from` do not compile; `import * as H` is deleted, so H.x() throws when called; import or export text inside a string is rewritten; only ./, /demos/ and /tests/ specifiers are followed. Every export goes onto one global namespace a worker (two files exporting one name collide), and the load order is found by throwing and retrying, so a module's top-level code before the throw can run twice.",
@@ -56569,6 +56570,15 @@
       "title": "The phone campaign's bugs and open items filed: N-661 (uneven held rate), N-662 (governor stuck at its last level), E-653 (lamp atlas clear on tilers); E-502 and DX-ANDROID brought up to date",
       "verdict": "note",
       "text": "The phone campaign's bugs and open items, filed as rows of their own so the backlog holds them (they were only in\ndocs/internal/reports/ANDROID_MEASURE_ALL_2026-12.md and the records):\n\n- **N-661 (bug):** a held frame rate paces the renderer on a timer, not on the screen's refreshes; at 30 on the Moto g84\n  only about 3 frames in 10 reach the screen 33 ms after the last (R-2798).\n- **N-662 (bug):** main's governor drops to its last level whenever the frame rate is under 55, whatever holds it there,\n  and never climbs back (R-2776, R-2783); fixed on dx-android-profile (2e71bccf, a20828c8; R-2786), which waits for the\n  owner.\n- **E-653:** the lamps' 4096 x 2048 shadow atlas costs as much to clear as to draw on the Adreno: 1.93 ms each time the\n  light is drawn, every 2nd frame (R-2790). The report's \"1.9 ms of a 23.7 ms GPU frame\" read it as every frame; it is\n  about 0.9 ms a frame on average.\n- **E-502:** its next now says the tiled rule is wrong on WebGL on the Adreno (R-2785, R-2789).\n- **DX-ANDROID:** status and next brought up to date (they still said AND-0).\n\nNothing in the engine changed: the owner wants the phone plan made together first (12-14)."
+    },
+    {
+      "id": "R-2805",
+      "date": "2026-12-14",
+      "time": "14:11",
+      "timeFrom": "recorded",
+      "title": "Every thread imports the game's files natively; the bundle's regex import rewriter is gone",
+      "verdict": "kept-hygiene",
+      "text": "The owner's order, 2026-12-14 (\"dale arranca entonces\"): every thread imports the game's files natively, no rewriter, still one bundle.\n\nProbe first (Chromium 151, a classic blob worker under COOP/COEP, as the bundle makes them): import() of an absolute same-origin URL and of a blob: URL both work. So the rewriter, the dependency crawler and the retry loop went, with nothing in their place.\n\nStep 1 (e7171f82): game files never import the engine; they read the WEED global, which the page (src/index.js and every bundle) and each worker (registerCoreClasses) define before loading them. 355 demo, bench and helper files changed by an acorn-checked codemod; the bench page and the atlas bake page import the engine before the scene.\n\nStep 2: loadEntityScripts is import() of each URL on every thread, from source or a bundle (utils.js 2631 -> 2056 lines: rewriteBlobImports, transformBlobScript, collectBlobScriptDeps, expandBlobEntityScripts, fetchScriptGraph, evaluateBlobModule, loadSingleScript gone). The page no longer prefetches the scene's graph for blob workers (SST-3's fetch). An inline scene script reaches the workers as module text (inlineWorkerModule: the script, a stub GameEngine, one export with the classes the workers need), imported from a blob: URL; one that imports something fails there with what to do. Gone: classic game files by URL (inferClassicSceneClassUrls), which only a bundle's workers read; the bundle examples 03 and 10 now use module game files. Hot reload finds a changed file in the page's and each worker's resource timing (the worker turns down a file it never loaded, such as the page's own script, before the page runs its new version) and leaves engine files (src mode) to a reload.\n\nChecks: test:node 4854/4854 (27 tests of the rewriter gone, 9 behavioural ones new), test:demos 225/225. A new bundle smoke (tests/helpers/moduleFormsSmokeScene.js: an export list, a destructured export, export-from, export *, import * as, import text in a string) failed on the old bundle (reexports.js: SyntaxError) and passes on the new one. test:node:bundle and test:bundle passed (the new smoke OK on both ESM bundles: a logic worker and the page sum 115 from the same URL); dist/index.html (an inline classic scene) and the bundle examples 01, 02, 03, 04, 07 and 10 draw with no error; sceneCycleSmoke from source and --dist OK; predatorPlaySmoke OK. Hot reload in a real page (npm run dev, the guide's first game): the scene file rewritten swapped in place on the page and in every worker; an engine file reloaded the page. Startup, Predator, prod ESM bundle, loadWaterfall 3 runs, first draw after loadScene (median): cold 1040 -> 999 ms, warm 954 -> 909 ms; the workers boot about 120 ms earlier (no prefetch to wait for) and their native imports end about where the old evaluation did. Prod ESM bundle 1671 -> 1667 KB.\n\nVerdict: fixed, kept. The rewriter's whole class of bundle-only breakage is gone, startup did not get slower, and the bundle is smaller."
     }
   ],
   "leads": [
