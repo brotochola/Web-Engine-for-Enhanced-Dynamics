@@ -30863,7 +30863,7 @@
       "id": "DX-APIUNITS",
       "kind": "dx",
       "area": "api",
-      "status": "running",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "title": "One unit set and one rule per API (the outside review's F10): px, ms, px/s, px/s², radians everywhere; a strict emit; with* chains that cannot leak; channel; maxParticlesPerThread; internals out of WEED; decorations through setters",
       "aliases": [
@@ -30874,7 +30874,9 @@
         "maxParticlesPerThread"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2816"
+      ],
       "result": "",
       "statusText": "The owner, 2026-12-14: \"quiero q sea linda api, buena dx, y por detras todo super optimo.. no quiero hacer cambios de unidad de medida todo el tiempo por detras, los devs son inteligentes y pueden convertir lo q necesiten ellos, pero el motor tiene q tener linda api.. asi q decidi vos\". Decided: distances px, durations ms, velocities px/s, accelerations px/s², angles radians, angular velocity rad/s (particles had px per frame, px per frame², degrees and degrees per ms; Decal.stamp, DirectionalSprite, the camera's pitch, the sun's shadowAngleOffset and the normal maps' angle had degrees), each converted to the engine's own units once (at define, at load or set, or once per literal emit), never per particle or per frame, rotC/rotS kept on hot calls; a literal emit throws on an unknown key as define does; ParticleEmitter.withX() starts a fresh chain and a direct emit ignores a chain that never emitted; channel in everything a developer sees; particle.maxParticles and a layer's maxParticles become maxParticlesPerThread; GpuParticles and seven other internals leave WEED (ParticleEmitter.stats in GpuParticles' place); decorations change only through setters, DecorationComponent's columns no longer public. One API, no compat. Built 12-14 by four agents (particles, angles, sound and WEED, decorations), before v0.19.0.",
       "next": "Merge the four branches, full suites, the cars demo's attached decorations measured (setters against columns), release notes with Before | Now tables."
@@ -56871,6 +56873,35 @@
         "3fb37c29",
         "c2828e9e",
         "46582ab3"
+      ]
+    },
+    {
+      "id": "R-2816",
+      "date": "2026-12-14",
+      "time": "16:35",
+      "timeFrom": "recorded",
+      "title": "One unit set across the API: px, ms, px/s, px/s², radians; strict emit; internals out of WEED",
+      "verdict": "kept",
+      "text": "Done 2026-12-14, merged to main (56a48011); an API change, no speed claim, so no sitting.\n\nThe owner's rule (2026-12-14): a nice API outside, the fastest code inside; units are converted once (at define,\nload or in a setter), never per particle or per frame; developers convert anything else themselves. The unit set:\npx, ms for durations, px/s, px/s², radians and rad/s.\n\nWhat changed, in four branches merged at once:\n\n- Particles: an emit's speeds are px/s, gravity px/s², angles radians and spins rad/s. The conversion to the\n  renderer's per-frame units happens once per define, and once per literal emit (gpuEffect.js's unit table), never per\n  particle. `with*` starts a chain its own `emit` spends, so a chain that is skipped leaks nothing. `emit` throws on a\n  key it does not know, as `define` does, naming the key it may have meant. `particle.maxParticles` and a layer's\n  `maxParticles` are `maxParticlesPerThread`. `ParticleEmitter.stats(layer)` reads a layer's rings; `GpuParticles` left\n  WEED's names.\n- Angles: the camera's pitch, the sun (angle, elevation, maxElevation, shadowAngleOffset), `Decal.stamp`'s rotation,\n  a directional sheet's keys and startAngle, and `assets.shareNormalsWithinAngle` (was shareNormalsWithinDegrees) are\n  radians, read once. `Decal.stamp` keeps rotC/rotS beside the angle.\n- Decorations change only through Decoration's setters; DecorationComponent left WEED and the types. The setters\n  mark only world-owned slots (a test covers every setter); the demos moved off the columns.\n- Sound: a mixer bus is a channel in every message, doc and type (DEFAULT_CHANNEL_COMPRESSOR).\n- Seven engine internals left WEED, WEED.enums, the named exports, the types and the workers' globals.\n\nChecks: test:node 4 876 tests, 4 872 pass, 0 fail; test:demos 225 of 225 (after the N-665 test scene was moved to\npx/s and maxParticlesPerThread: the one emit the particle branch missed, since it came in the same day); check:types\nclean. Not done: LiquidFun.emit's speeds are not part of this (physics units, a separate API); the debug panel's\nsliders still show degrees.\n\nVerdict: kept (hygiene); one unit set across the public API, no conversion added to any per-frame path.",
+      "commits": [
+        "12d2ee6f",
+        "c579cf8f",
+        "7eb25663",
+        "ca182a93",
+        "5d225769",
+        "4394b617",
+        "67ba4a18",
+        "7057707e",
+        "2dbde0e0",
+        "185cd4d7",
+        "a1136328",
+        "fd9e30ba",
+        "e64cbb67",
+        "95a4845b",
+        "c7917b3c",
+        "0b41abaa",
+        "02860008",
+        "56a48011"
       ]
     }
   ],
