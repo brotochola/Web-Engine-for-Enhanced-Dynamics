@@ -6,7 +6,6 @@
 // - SlowMathWorker (two copies, no update) answers requests that take 100 ms each. Space: 20 random dots ask, and the
 //   engine picks the copy with the fewest unfinished messages; 1 or 2: they ask copy 0 or copy 1. Each copy answers
 //   the dot (it flashes in the copy's colour) and the scene (the line at the bottom). The frames never wait for it.
-import WEED from '/src/index.js';
 import { COPY_COLORS, Dot } from './dot.js';
 import { HeatGrid, WORLD_H, WORLD_W } from './heatGrid.js';
 import { HeatWorker } from './heatWorker.js';

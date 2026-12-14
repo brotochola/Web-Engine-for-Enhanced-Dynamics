@@ -1,7 +1,6 @@
 // CarScene.js - Car physics demo scene
 // Single ShapeType.Box chassis per car (Phaser-style top-down forces)
 
-import WEED from '/src/index.js';
 import { AICar } from './gameObjects/aiCar.js';
 import { PlayerCar } from './gameObjects/playerCar.js';
 import { Rock } from '/demos/predatorScene/gameObjects/rock.js';

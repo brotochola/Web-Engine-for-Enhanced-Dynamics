@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { GRAVITY, VMAX } from '../planetGrid.js';
 
 const { Component } = WEED;

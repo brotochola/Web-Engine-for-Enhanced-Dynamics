@@ -4,7 +4,6 @@
  * fifth built-in layer, which made the twelfth fail to register).
  * Primary: pixi_STEP_MS. Load: SCENERY_COUNT.
  */
-import WEED from '/src/index.js';
 import { CameraOrbitDriver, stepCameraOrbit } from './pixiPeel/cameraOrbitDriver.js';
 
 const { Scene, Camera, LAYER_KIND } = WEED;

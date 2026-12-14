@@ -2,7 +2,6 @@
  * Same as MeshFillPanScene plus look-on-stage (rockContour). Isolates H3 from H2.
  * Primary: pixi_STEP_MS. Load: BODY_COUNT, MESH_FILL_INSTANCES, MESH_RT_DRAWS.
  */
-import WEED from '/src/index.js';
 import { MeshFillIsland } from './compoundFixture/meshFillIsland.js';
 import { CameraOrbitDriver, stepCameraOrbit } from './pixiPeel/cameraOrbitDriver.js';
 

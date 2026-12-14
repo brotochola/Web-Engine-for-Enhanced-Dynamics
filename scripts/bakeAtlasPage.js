@@ -1,5 +1,7 @@
 // The page's half of scripts/bakeBigAtlas.mjs: bakes a scene's atlas as the debug UI does and posts its files.
 
+// The engine first: it defines the WEED global a scene file reads at its top level (N-657).
+import '/src/index.js';
 import { bakeAtlas } from '/src/core/atlas/atlasBake.js';
 import { atlasSourcesOf } from '/src/core/atlas/atlasSources.js';
 

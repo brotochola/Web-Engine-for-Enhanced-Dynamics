@@ -7,7 +7,6 @@
 // feed it: one with FIRE_HEAT in its feed bits (setFeedBits) burns, the others are solids the smoke flows around.
 // WebGPU only: the scene needs renderer.backend 'webgpu'.
 
-import WEED from '/src/index.js';
 
 const { BLEND_MODES, LAYER_COMPUTE_SOURCE } = WEED;
 

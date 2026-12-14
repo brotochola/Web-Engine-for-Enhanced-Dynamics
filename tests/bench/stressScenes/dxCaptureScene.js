@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { mulberry32 } from '../benchMath.js';
 import { DxCaptureLamp, DxCaptureProp, DxCaptureShade, DxCaptureWalker } from './dxCapture/dxCaptureEntities.js';
 

@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { lpcCharacterAssets } from './lpcCrowd/lpcCharacters.js';
 
 const { Scene, Camera, Decoration, GameObject, LightEmitter, LpcAnimComponent, MeshRenderer, ShadowCaster, SpriteRenderer, Sun, LAYER_KIND } = WEED;

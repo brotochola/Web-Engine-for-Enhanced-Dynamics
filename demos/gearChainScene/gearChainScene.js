@@ -11,7 +11,6 @@
 // drawn in front of the mesh.
 
 import { Ball } from '../ballsScene/gameObjects/ball.js';
-import WEED from '/src/index.js';
 
 const { Scene, GameObject, Camera, Collider, MeshRenderer, LAYER_KIND, rng } = WEED;
 

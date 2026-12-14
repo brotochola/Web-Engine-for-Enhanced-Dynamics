@@ -9,7 +9,6 @@
 //
 // Every layer sorts with the entities, so a puff hides the grass and the people behind it and is hidden by those in
 // front, pixel by pixel. All of this is called from the logic worker.
-import WEED from '/src/index.js';
 
 const { ParticleEmitter, LAYER_KIND, BLEND_MODES, PARTICLE_EASE } = WEED;
 

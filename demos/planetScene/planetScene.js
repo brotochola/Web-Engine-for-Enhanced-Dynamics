@@ -8,7 +8,6 @@ import { PlanetManager } from './gameObjects/planetManager.js';
 import { Walker } from './gameObjects/walker.js';
 import { WaterDrop } from './gameObjects/waterDrop.js';
 import { PlanetGrid, CELL, GRID, PLANET_RADIUS } from './planetGrid.js';
-import WEED from '/src/index.js';
 
 const { Scene, Camera, BLEND_MODES } = WEED;
 

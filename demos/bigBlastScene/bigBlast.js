@@ -14,7 +14,6 @@
 //
 // An emit draws each particle from its ranges, so a part is thrown as a few dozen calls, one per lobe, each with
 // a push and a shade of its own: that is what gives a cloud its lumps.
-import WEED from '/src/index.js';
 
 const { ParticleEmitter, Decal, LAYER_KIND, BLEND_MODES, PARTICLE_EASE } = WEED;
 

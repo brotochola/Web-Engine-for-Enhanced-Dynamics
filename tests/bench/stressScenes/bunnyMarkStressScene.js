@@ -5,7 +5,6 @@
  * D = RigidBody + circle + 4 walls; Box2D integrates. No BunnyMotion.
  * Load key: logic0 MARK_ACTIVE (BUNNY_COUNT).
  */
-import WEED from '/src/index.js';
 import { Bunny } from '/demos/bunnyMarkScene/gameObjects/bunny.js';
 import { BunnySolver } from './bunnyMark/bunnySolver.js';
 import { WorldWall } from './bunnyMark/worldWall.js';

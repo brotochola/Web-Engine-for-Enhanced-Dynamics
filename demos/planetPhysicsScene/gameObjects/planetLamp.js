@@ -1,7 +1,6 @@
 // Dropped light. Same pull as every other dynamic body.
 
 import { radialPull } from '../planetGravity.js';
-import WEED from '/src/index.js';
 
 const { GameObject, RigidBody, Collider, SpriteRenderer, LightEmitter, enums } = WEED;
 const { ShapeType } = enums;

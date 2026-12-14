@@ -2,7 +2,6 @@
 // Bare demo: squares + classic boids rules, no tilemap/lights
 
 import { Boid } from '/demos/predatorScene/gameObjects/boid.js';
-import WEED from '/src/index.js';
 
 const { Scene, Camera } = WEED;
 

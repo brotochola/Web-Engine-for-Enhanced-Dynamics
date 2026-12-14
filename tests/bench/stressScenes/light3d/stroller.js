@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { FLOOR_SCALE_Y, VIEW_H, VIEW_W, anchorOn, sheetScale } from './benchSheets.js';
 
 const { GameObject, Component, DirectionalSprite, Transform } = WEED;

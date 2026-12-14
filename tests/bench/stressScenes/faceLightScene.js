@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { mulberry32 } from '../benchMath.js';
 import { faceLightLayout } from './faces/faceLightLayout.js';
 

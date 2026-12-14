@@ -2,7 +2,6 @@ import { BurningBox } from './gameObjects/burningBox.js';
 import { Blower } from './gameObjects/blower.js';
 import { RocketBox } from './gameObjects/rocketBox.js';
 import { OccludingFloor } from './gameObjects/occludingFloor.js';
-import WEED from '/src/index.js';
 import { fireAssets, fireLayer } from './fireLayer.js';
 
 const { Mouse, Keyboard, LiquidFun, LIQUIDFUN_FLAGS, LIQUIDFUN_GROUP_FLAGS, Camera, BLEND_MODES, LAYER_DENSITY_SOURCE, LAYER_KIND, LAYER_SPLAT_FALLOFF, LAYER_SCALE_MODE } = WEED;

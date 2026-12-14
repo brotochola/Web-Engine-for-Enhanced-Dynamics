@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { ParticleEmitDriver, ParticleEmitDriver32 } from './particles/particleEmitDriver.js';
 
 const { Scene, Camera } = WEED;

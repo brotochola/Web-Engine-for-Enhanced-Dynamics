@@ -41,7 +41,6 @@
  * Load key: renderer STEP_MS, VISIBLE_ENTITIES. Reuse an existing sprite texture
  * rather than shipping one, so the scene measures the pack and not the decode.
  */
-import WEED from '/src/index.js';
 
 const { Scene, Camera } = WEED;
 

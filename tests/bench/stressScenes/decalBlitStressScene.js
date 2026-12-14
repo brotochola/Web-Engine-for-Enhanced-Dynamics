@@ -3,7 +3,6 @@
  * Not DecalStampStressScene (that row is particle stamp).
  * Primary: pixi_STEP_MS. Load: DECAL_TILES_UPLOADED.
  */
-import WEED from '/src/index.js';
 import { DecalBlitDriver } from './decals/decalBlitDriver.js';
 
 const { Scene, Camera } = WEED;

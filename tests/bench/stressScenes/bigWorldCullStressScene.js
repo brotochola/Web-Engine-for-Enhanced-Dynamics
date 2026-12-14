@@ -11,7 +11,6 @@
  *
  * Primary: preRender STEP_MS. Load: VISIBLE_ENTITIES (about sprites x view).
  */
-import WEED from '/src/index.js';
 
 const { Scene, Camera } = WEED;
 

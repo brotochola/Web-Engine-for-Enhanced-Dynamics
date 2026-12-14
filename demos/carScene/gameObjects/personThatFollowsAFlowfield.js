@@ -1,9 +1,8 @@
-import WEED from '/src/index.js';
 import { PersonComponent } from '/demos/predatorScene/components/personComponent.js';
 import { PersonAnimationFSM } from '/demos/predatorScene/fsm/personAnimationFsm.js';
 import { LootableComponent } from '/demos/predatorScene/components/lootableComponent.js';
 import { CarComponent } from '../components/carComponent.js';
-import { ParticleEmitter, Decal, SoundManager } from '/src/index.js';
+const { ParticleEmitter, Decal, SoundManager } = WEED;
 
 const { rng, GameObject, RigidBody, Collider, CollisionListener, DirectionalSprite, NavGrid, Transform, Time } = WEED;
 

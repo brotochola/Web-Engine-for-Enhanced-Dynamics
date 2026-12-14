@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 import { DropComponent } from '../components/dropComponent.js';
 import { MySoldier } from './mySoldier.js';

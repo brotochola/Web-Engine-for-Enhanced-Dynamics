@@ -3,7 +3,6 @@
 //
 // ECS-style, as Person (E-530): its hooks and actions are statics that take the soldier's entity index.
 
-import WEED from '/src/index.js';
 
 import { Civilian } from './civilian.js';
 import { Person } from './person.js';

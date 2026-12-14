@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { LAYER_DEAD, LAYER_GROUND } from '../components/treeComponent.js';
 
 const { GameObject, RigidBody, Collider, SpriteRenderer } = WEED;

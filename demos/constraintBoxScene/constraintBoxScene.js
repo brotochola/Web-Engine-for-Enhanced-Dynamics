@@ -7,7 +7,6 @@ import {
     PART_KEYS,
 } from './components/constraintBoxComponent.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
-import WEED from '/src/index.js';
 const { GameObject, Mouse, Transform, RigidBody, Camera } = WEED;
 
 export class ConstraintBoxScene extends WEED.Scene {

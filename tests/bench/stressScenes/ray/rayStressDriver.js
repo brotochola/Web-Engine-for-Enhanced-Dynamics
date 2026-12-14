@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 const { GameObject, Ray, Transform, Collider, RigidBody, Box2d } = WEED;
 

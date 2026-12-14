@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { mulberry32 } from '../benchMath.js';
 import { SunWatcher } from './sunOverride/sunWatcher.js';
 import { MOON_COLOR, MOON_INTENSITY } from './sunOverride/sunOverrideValues.js';

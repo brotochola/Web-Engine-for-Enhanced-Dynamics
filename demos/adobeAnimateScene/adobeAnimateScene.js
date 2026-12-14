@@ -1,6 +1,5 @@
 import { AdobeAnimateCharacter } from './gameObjects/adobeAnimateCharacter.js';
 
-import WEED from '/src/index.js';
 const { Scene, Camera, AdobeAnimComponent } = WEED;
 
 // `?adobeCharacters=<n>`: the characters spawned, the bench's load knob. The default, 20 000, is the count the scene

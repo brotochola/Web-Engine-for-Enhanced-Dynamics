@@ -4,7 +4,6 @@
 import { Ball } from './gameObjects/ball.js';
 import { Floor } from './gameObjects/floor.js';
 
-import WEED from '/src/index.js';
 const { Scene, Camera, Keyboard, Mouse, Box2d, Query, RigidBody } = WEED;
 
 /**

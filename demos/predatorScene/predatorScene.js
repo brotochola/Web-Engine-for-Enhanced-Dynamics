@@ -5,7 +5,6 @@
 // self-shadow, pixel depth, the light bench's barn as each house and its trees, lamp posts that cast, glowing fires and
 // bonfires; `&hour=22` pins the hour (night). Without it the scene is the engine's regression guard, as it was.
 
-import WEED from '/src/index.js';
 
 // import { Player } from "./gameObjects/player.js";
 import { TallLight } from './gameObjects/tallLight.js';

@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { MOON_INTENSITY } from './sunOverrideValues.js';
 
 const { GameObject, Sun } = WEED;

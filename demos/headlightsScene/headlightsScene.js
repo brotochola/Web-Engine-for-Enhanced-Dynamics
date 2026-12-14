@@ -18,7 +18,6 @@
 // ?backend=webgpu.
 // WASD or arrows pan, the wheel zooms, H hides the panel.
 
-import WEED from '/src/index.js';
 import { LAP, ROAD_CX, ROAD_CY, ROAD_WIDTH, WORLD_H, WORLD_W } from '../sunStreetScene/streetLayout.js';
 import { RoadBand, RoadDashes } from '../sunStreetScene/gameObjects/streetMeshes.js';
 import { SunPanel } from '../sunStreetScene/sunPanel.js';

@@ -10,7 +10,6 @@ import { WorldGridManager } from './gameObjects/worldGridManager.js';
 import { Ship } from './gameObjects/ship.js';
 import { WorldGrid, CELL, COLS, ROWS } from './worldGrid.js';
 import { TerrainPanel, spawnTerrainWalls, terrainBenchRemesh } from './terrainSceneParts.js';
-import WEED from '/src/index.js';
 
 const { Scene, Camera, LAYER_KIND, BLEND_MODES } = WEED;
 

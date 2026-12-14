@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { QueryChurnTag } from './queryChurnTag.js';
 import { QueryChurnEntity } from './queryChurnEntity.js';
 

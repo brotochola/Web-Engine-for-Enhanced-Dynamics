@@ -20,7 +20,6 @@
 //     (crowdLoading.js) says what the load is doing until the first frame is drawn.
 //   - Each CrowdPerson keeps its state in the CrowdPersonState component (shared memory: its tick may run on any logic
 //     worker), and picks a new action when the one it plays is over.
-import WEED from '/src/index.js';
 import { CrowdLoading } from './crowdLoading.js';
 
 const { Scene, GameObject, Component, SharedResource, LpcAnimComponent, Camera, Keyboard, Mouse, LAYER_KIND } = WEED;

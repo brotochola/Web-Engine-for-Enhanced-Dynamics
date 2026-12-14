@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { RayStressEntity } from './ray/rayStressEntity.js';
 import { SteadyEmitter } from './steadyCombat/steadyEmitter.js';
 import { SteadyMover } from './steadyCombat/steadyMover.js';

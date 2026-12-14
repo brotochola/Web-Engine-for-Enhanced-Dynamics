@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { WalkerMotion } from '../components/walkerMotion.js';
 import { Walker } from './walker.js';
 import { PlanetGrid, CELL } from '../planetGrid.js';

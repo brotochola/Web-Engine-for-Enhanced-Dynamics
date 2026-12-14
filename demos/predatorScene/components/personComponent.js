@@ -1,7 +1,6 @@
 // PersonComponent.js - Data for person entities
 // Tracks team behavior, grouping and separation (facing is DirectionalSprite's)
 
-import WEED from '/src/index.js';
 
 const { Component } = WEED;
 

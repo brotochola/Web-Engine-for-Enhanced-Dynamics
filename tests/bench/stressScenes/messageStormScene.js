@@ -14,7 +14,6 @@
  * `scene.benchProbe()`, in a bench run's metadata.sceneProbe: deliveredPerFrame (messages delivered by both logic
  * workers before their last ticks: N × K when nothing was dropped) and road (0 today's sendTo, 1 sendFast, 2 send).
  */
-import WEED from '/src/index.js';
 import { LOGIC_DEFAULTS } from '/src/util/configDefaults.js';
 import { StormSender, StormStats, MESSAGES_PER_SENDER, ROAD, ROAD_SEND_TO } from './messageStorm/stormSender.js';
 

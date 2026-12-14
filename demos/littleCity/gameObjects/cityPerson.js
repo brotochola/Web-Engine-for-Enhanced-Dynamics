@@ -1,6 +1,5 @@
 // CityPerson — calm pedestrian: follows sidewalks flowfield, walk/idle only (no flee, no run)
 
-import WEED from '/src/index.js';
 import { CarComponent } from '/demos/carScene/components/carComponent.js';
 import { CityPersonComponent } from '../components/cityPersonComponent.js';
 

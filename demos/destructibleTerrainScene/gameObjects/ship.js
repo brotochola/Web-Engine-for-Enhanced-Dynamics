@@ -1,7 +1,6 @@
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
 import { TerrainIsland } from './terrainIsland.js';
 import { WorldGrid, RAY_MASK_NO_STATIC, TUNE, SHOT_KIND_GRID, SHOT_KIND_BODY, ISO } from '../worldGrid.js';
-import WEED from '/src/index.js';
 
 const {
   GameObject,

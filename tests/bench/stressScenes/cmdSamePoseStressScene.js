@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { CmdSamePoseBody } from './cmdRing/cmdSamePoseBody.js';
 
 const { Scene, Camera } = WEED;

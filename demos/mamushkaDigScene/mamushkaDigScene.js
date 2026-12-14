@@ -5,7 +5,6 @@ import { Lamp } from './gameObjects/lamp.js';
 import { MamushkaBox, ORDER1_CELL, weldTouchingMamushkas } from './gameObjects/mamushkaBox.js';
 import { buildOccupancy, packMamushkaRoots } from './mamushkaPack.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
-import WEED from '/src/index.js';
 
 const { Transform, LiquidFun, Camera, BLEND_MODES, LAYER_KIND, LAYER_DENSITY_SOURCE, LAYER_SPLAT_FALLOFF, LAYER_SCALE_MODE } = WEED;
 

@@ -13,7 +13,6 @@
 // Who does what: the panel (main thread, bigBlastPanel.js) writes its choices into BlastSettings. The Detonator, on a
 // logic worker, reads them and the mouse and calls bigBlast() (bigBlast.js). The GPU moves every particle and works out, pixel
 // by pixel, what stands in front of what.
-import WEED from '/src/index.js';
 import { FieldThing, FieldTree, TURNING_THINGS, fieldAssets, sowGrass } from '../mistyFieldScene/fieldThings.js';
 import { bigBlast, bigBlastLayers, bigBlastTextures } from './bigBlast.js';
 

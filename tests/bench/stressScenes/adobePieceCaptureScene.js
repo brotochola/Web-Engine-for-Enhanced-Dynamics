@@ -13,7 +13,6 @@
 //                     baseRadius 10
 //   ?zoom=<z>         the camera's zoom (default 1); the world grows with a grid wider than 4000 x 2250, so a timed
 //                     run of thousands of characters at a far zoom keeps each one on screen
-import WEED from '/src/index.js';
 import { CASTER_WAYS, applyCasterWay } from './casterWaysKnob.js';
 
 const { Scene, Camera, Sun, GameObject, AdobeAnimComponent, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;

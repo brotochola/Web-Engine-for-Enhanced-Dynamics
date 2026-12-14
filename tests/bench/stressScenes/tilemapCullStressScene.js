@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { TilemapCullPanDriver } from './tilemapCull/tilemapCullPanDriver.js';
 
 const { Scene, Camera, LAYER_KIND } = WEED;

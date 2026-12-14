@@ -1,7 +1,6 @@
 // L2: water over ~180 static platforms. Oracle for OverlapAABB across sub-steps (H26).
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
-import { Camera } from '/src/core/camera.js';
-import WEED from '/src/index.js';
+const { Camera } = WEED;
 
 const { LiquidFun, LIQUIDFUN_FLAGS } = WEED;
 

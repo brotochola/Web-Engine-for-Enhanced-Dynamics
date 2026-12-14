@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../../tests/helpers/defineWeed.mjs';
 import { SharedResource } from '../../src/core/sharedResource.js';
 import { PlanetGrid, CELL, GRID, PLANET_RADIUS } from '../../demos/planetScene/planetGrid.js';
 

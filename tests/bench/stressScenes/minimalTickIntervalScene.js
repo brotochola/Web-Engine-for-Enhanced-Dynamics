@@ -6,7 +6,6 @@
  * `?churn=N` (default 0): a driver despawns and spawns N props of another type every frame, so the global query
  * version moves every frame while the interval props' own list does not (E-180).
  */
-import WEED from '/src/index.js';
 import { MinimalChurnDriver, MinimalChurnProp, MinimalTickIntervalProp } from './minimalTick/minimalTickProp.js';
 
 const { Scene, Camera } = WEED;

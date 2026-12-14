@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { mulberry32 } from '../benchMath.js';
 import { CompareLamp, CompareProp, CompareWalker } from './light3dCompare/light3dCompareEntities.js';
 

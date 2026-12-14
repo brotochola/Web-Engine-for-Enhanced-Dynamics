@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { num, param } from './checkScene.js';
 
 const { Scene, Camera, GameObject, SpriteRenderer, RigidBody, Collider, LightEmitter, MeshRenderer, LAYER_KIND, Sun, enums } = WEED;

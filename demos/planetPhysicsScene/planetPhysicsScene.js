@@ -18,7 +18,6 @@ import { PlanetShip } from './gameObjects/planetShip.js';
 import { PlanetPull } from './gameObjects/planetPull.js';
 import { PlanetLamp } from './gameObjects/planetLamp.js';
 import { N, CELL, RADIUS, PARTICLE_R, SHIP_SPAWN_X, SHIP_SPAWN_Y, radialCameraAngle } from './planetGravity.js';
-import WEED from '/src/index.js';
 
 const {
   Scene,

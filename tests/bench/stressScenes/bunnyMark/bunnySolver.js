@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { TOY_HALF_SIZE } from './toyWorldBounce.js';
 
 const { GameObject, SpriteRenderer, RigidBody, Collider, enums } = WEED;

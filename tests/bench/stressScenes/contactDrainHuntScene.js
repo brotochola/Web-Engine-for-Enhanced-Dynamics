@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { ContactDrainBody } from './contactDrain/contactDrainBody.js';
 
 const { Scene, Camera } = WEED;

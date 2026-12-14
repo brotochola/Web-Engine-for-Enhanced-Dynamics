@@ -3,7 +3,6 @@
  * 10% of sprites cross a neighbor every swing. Physics off (Box2D cap).
  * skipCull so Pixi sees N. ySort uses reinsert.
  */
-import WEED from '/src/index.js';
 
 const { Scene, Camera, GameObject, SpriteRenderer } = WEED;
 

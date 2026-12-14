@@ -4,7 +4,6 @@
 // Static, as Fire is (E-530: Predator written ECS-style): Fire's tickAll ticks it, and calls this class's burn for its
 // entities (`this` is the class being ticked); its sparks and smoke are Fire's. No instance is made for it.
 
-import WEED from '/src/index.js';
 import { FireComponent } from '../components/fireComponent.js';
 import { Fire } from './fire.js';
 

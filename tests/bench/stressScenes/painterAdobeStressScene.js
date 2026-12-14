@@ -5,7 +5,6 @@
  * once any expanded row is in the list. Two pre-render workers + skipCull so
  * persist and the shard prefix both see the expanded queue.
  */
-import WEED from '/src/index.js';
 
 const { Scene, Camera, GameObject, AdobeAnimComponent } = WEED;
 

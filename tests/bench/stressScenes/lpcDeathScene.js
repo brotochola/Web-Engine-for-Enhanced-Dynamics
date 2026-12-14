@@ -25,7 +25,6 @@
 //   ?before=<n>     n small squares along the top of the view, drawn before the character in the entities' batch: they
 //                   move its layers' instance numbers (pixel depth breaks a tie by an instance's low 7 bits, the painter
 //                   step), e.g. ?before=126 puts a four-layer pose across 128
-import WEED from '/src/index.js';
 import { Table } from './depthSort/depthSortEntities.js';
 import { benchSheets } from './light3d/benchSheets.js';
 

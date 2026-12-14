@@ -6,7 +6,6 @@
 // goes to the person's class (its static onDeathAnimationComplete), so no state makes an instance for Predator's people.
 // carScene's walkers share it too: they are written as objects, so their death ends on their instance (DEAD's fallback).
 
-import WEED from '/src/index.js';
 import { LootableComponent } from '../components/lootableComponent.js';
 
 const { FSM, FSMState, RigidBody, SpriteRenderer, DirectionalSprite, Transform, GameObject } = WEED;

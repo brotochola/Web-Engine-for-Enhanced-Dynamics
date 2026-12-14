@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { fetchBarrioScene, loadBarrio } from '/demos/buenosAiresScene/barrioLoader.js';
 import { Casa, Arbol } from '/demos/buenosAiresScene/townObjects.js';
 import { META, BARRIO } from '/demos/buenosAiresScene/town.js';

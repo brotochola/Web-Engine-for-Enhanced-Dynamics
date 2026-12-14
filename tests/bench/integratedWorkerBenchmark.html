@@ -70,6 +70,9 @@
     globalThis.AudioContext = BenchmarkAudioContext;
     globalThis.AudioWorkletNode = BenchmarkAudioWorkletNode;
 
+    // The engine before any game file: it defines the WEED global a scene reads at its top level (N-657).
+    await import('/src/index.js');
+
     /** Align with `demos/index.html` typical viewport when opened via the bench runner. */
     const DEFAULT_CANVAS_WIDTH = 1920;
     const DEFAULT_CANVAS_HEIGHT = 1080;

@@ -1,7 +1,6 @@
 // ConstraintBox - Square rigid body via 4 corner + 1 center circle parts + distance constraints
 // Visual parent syncs position/rotation from corner centroid and edge angle
 
-import WEED from '/src/index.js';
 import {
     ConstraintBoxComponent,
     CONSTRAINT_BOX_DEFAULTS,

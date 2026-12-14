@@ -1,5 +1,4 @@
 import { FireComponent } from '../components/fireComponent.js';
-import WEED from '/src/index.js';
 import { LIGHT3D } from '../light3d.js';
 import { FIRE_SPARKS, SMOKE } from '../effectPresets.js';
 

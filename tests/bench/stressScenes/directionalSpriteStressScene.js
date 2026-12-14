@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { DirectionalWanderer, HandWanderer, TICK_INTERVAL, WORLD } from './directional/wanderer.js';
 
 const { Scene, Camera } = WEED;

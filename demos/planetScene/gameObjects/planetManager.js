@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { PlanetGrid, CELL, GRID, PLANET_RADIUS } from '../planetGrid.js';
 import { WaterDrop } from './waterDrop.js';
 

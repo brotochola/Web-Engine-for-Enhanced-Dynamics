@@ -1,6 +1,5 @@
 // LittleCityScene — tilemap city, sidewalk people, road-only traffic, free cam
 
-import WEED from '/src/index.js';
 import { TrafficCar } from './gameObjects/trafficCar.js';
 import { CityPerson } from './gameObjects/cityPerson.js';
 import { CityHouse } from './gameObjects/cityHouse.js';

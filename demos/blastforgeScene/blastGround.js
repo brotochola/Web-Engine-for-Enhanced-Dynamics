@@ -11,7 +11,6 @@
 // blasts add Blastforge's soft gray circles to it, and the ground shader bands it into three dark steps. The panel's
 // Clear asks the worker to empty it (ScorchMap.clear), so the worker stays its one writer.
 
-import WEED from '/src/index.js';
 
 const { Layer, SharedResource } = WEED;
 

@@ -16,7 +16,6 @@
  * Deform grids are large so the per-frame vert rewrite is enough work to see on Pixi.
  * Passing a mix that does not fit throws in create(), so a run cannot silently drop meshes.
  */
-import WEED from '/src/index.js';
 
 const { Scene, Camera, LAYER_KIND, GameObject, RigidBody, Collider, MeshRenderer, enums } = WEED;
 const { ShapeType } = enums;

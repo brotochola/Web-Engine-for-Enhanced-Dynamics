@@ -12,7 +12,6 @@ import {
   SHOT_KIND_BODY,
 } from '../worldGrid.js';
 import { TerrainIsland } from './terrainIsland.js';
-import WEED from '/src/index.js';
 
 const {
   GameObject,

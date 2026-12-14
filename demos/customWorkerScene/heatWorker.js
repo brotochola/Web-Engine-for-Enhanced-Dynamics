@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { HEAT_COLS, HEAT_ROWS, HeatGrid } from './heatGrid.js';
 
 const { CustomWorker } = WEED;

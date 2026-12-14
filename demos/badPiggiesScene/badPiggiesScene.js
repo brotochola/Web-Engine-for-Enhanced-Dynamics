@@ -5,7 +5,6 @@ import { GhostMachineBox } from './gameObjects/ghostMachineBox.js';
 import { GhostMachineWheel } from './gameObjects/ghostMachineWheel.js';
 import { GhostMachineRocket } from './gameObjects/ghostMachineRocket.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
-import WEED from '/src/index.js';
 import {
   CELL,
   DEFAULT_ROCKET_ANGLE,

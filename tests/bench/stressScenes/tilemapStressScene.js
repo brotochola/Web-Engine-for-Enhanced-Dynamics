@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { TilemapStressQuerier } from './tilemapStress/tilemapStressQuerier.js';
 
 const { Scene, Camera } = WEED;

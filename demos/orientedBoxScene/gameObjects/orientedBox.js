@@ -1,6 +1,5 @@
 // OrientedBox - Rigid crate as ShapeType.Box (rotates with body)
 
-import WEED from '/src/index.js';
 
 const { GameObject, RigidBody, Collider, SpriteRenderer, Grab, enums } = WEED;
 const { ShapeType } = enums;

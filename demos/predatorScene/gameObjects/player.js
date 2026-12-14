@@ -1,7 +1,6 @@
 // Player.js - Player-controlled character
 // Extends GameObject to create a WASD-controlled player entity
 
-import WEED from '/src/index.js';
 import { PLAYER_MUZZLE_FLASH } from '../effectPresets.js';
 
 // Destructure what we need from WEED

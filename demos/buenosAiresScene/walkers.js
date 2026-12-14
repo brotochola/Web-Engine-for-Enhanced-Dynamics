@@ -3,7 +3,6 @@
 // towards places, one round the blocks), wait at the kerb when a car comes, step out of the way of moving cars and keep
 // apart from each other: the game's Persona, readable.
 
-import WEED from '/src/index.js';
 import { META, OFF, isOff, AutoState, PersonaState } from './town.js';
 import { metresPerWorldPx } from './traffic.js';
 

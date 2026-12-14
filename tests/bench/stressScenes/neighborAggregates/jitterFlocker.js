@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 const { GameObject, Collider, SpriteRenderer, NeighborAggregates } = WEED;
 

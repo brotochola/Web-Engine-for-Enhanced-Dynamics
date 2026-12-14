@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { mulberry32 } from '../benchMath.js';
 import { MotionBlock, MotionFlasher, MotionLamp, MotionProp } from './lightMotion/lightMotionEntities.js';
 

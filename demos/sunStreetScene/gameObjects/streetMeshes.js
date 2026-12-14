@@ -1,6 +1,5 @@
 // What the street draws as meshes: the ground's tufts, the road and the flag.
 
-import WEED from '/src/index.js';
 import { LAP, ROAD_CX, ROAD_CY, WORLD_H, WORLD_W, roadPoint } from '../streetLayout.js';
 
 const { GameObject, MeshRenderer } = WEED;

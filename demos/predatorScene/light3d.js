@@ -8,7 +8,6 @@
 // Without the knob nothing here changes a thing: Predator is the engine's regression guard, and its default draws and costs
 // what it did. WEED.params is the same on the page and in every worker, so every thread lists the same components.
 
-import WEED from '/src/index.js';
 import { BENCH_ASSETS } from '../lightBenchScene/assets/index.js';
 
 export const LIGHT3D = WEED.params?.get('light3d') === '1';

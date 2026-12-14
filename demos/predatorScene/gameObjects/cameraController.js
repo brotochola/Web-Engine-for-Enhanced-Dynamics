@@ -1,6 +1,5 @@
 import { MySoldier } from './mySoldier.js';
 
-import WEED from '/src/index.js';
 
 const { Camera, Transform } = WEED;
 

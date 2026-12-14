@@ -5,7 +5,6 @@
  * given direction at a given hour. Written against DX-LIGHT3D's API (plan §5): `camera.pitch`, a caster lists only
  * ShadowCaster, `spriteRenderer.unshaded`.
  */
-import WEED from '/src/index.js';
 import { ART_URL, SHEETS } from './layouts.js';
 
 const { GameObject, Collider, LightEmitter, LAYER_KIND, enums } = WEED;

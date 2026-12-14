@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { DecoChurnDriver } from './decorations/decoChurnDriver.js';
 
 const { Scene, Camera, Decoration } = WEED;

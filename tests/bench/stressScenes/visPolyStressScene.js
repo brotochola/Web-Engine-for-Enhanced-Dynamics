@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { VisPolyAlbedo } from './visPoly/visPolyAlbedo.js';
 import { VisPolyLight } from './visPoly/visPolyLight.js';
 import { VisPolyOccluder, VisPolySpriteOccluder } from './visPoly/visPolyOccluder.js';

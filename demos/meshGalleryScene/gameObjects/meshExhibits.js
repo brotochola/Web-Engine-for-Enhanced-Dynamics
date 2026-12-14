@@ -15,7 +15,6 @@
 // replaces that fill. The toggle starts as a star and clearMesh() hands the
 // draw back to the box. visualOutset is ignored while the star is the draw.
 
-import WEED from '/src/index.js';
 
 const { GameObject, RigidBody, Collider, MeshRenderer, enums } = WEED;
 const { ShapeType } = enums;

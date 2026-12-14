@@ -1,7 +1,6 @@
 // PlayerCar.js - Player-controlled car
 // WASD/Arrows → forwardInput (-1|0|1) + turn [-1, 1]
 
-import WEED from '/src/index.js';
 import { Car } from './car.js';
 import { CarComponent } from '../components/carComponent.js';
 

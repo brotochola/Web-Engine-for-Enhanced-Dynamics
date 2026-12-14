@@ -6,7 +6,6 @@
 import { WaterBall } from './gameObjects/waterBall.js';
 import { Box } from '/demos/ballsScene/gameObjects/box.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
-import WEED from '/src/index.js';
 
 const { Camera, BLEND_MODES } = WEED;
 

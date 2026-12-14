@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { LAYER_ROCKET, MASK_ROCKET, ROCKET_H, ROCKET_LEN, ROCKET_THRUST } from '../utils/badPiggiesGrid.js';
 
 const { GameObject, RigidBody, Collider, SpriteRenderer, ParticleEmitter, Keyboard, enums } = WEED;

@@ -1,7 +1,6 @@
 // BoxPart - Invisible physics body for ConstraintBox
 // Corner + center BoxParts linked by distance constraints
 
-import WEED from '/src/index.js';
 
 const { GameObject, RigidBody, Collider, CollisionListener } = WEED;
 

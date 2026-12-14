@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { BunnyMotion } from '../components/bunnyMotion.js';
 
 // Blob workers strip `/src/` imports, so tickAll cannot call toyWorldBounce.

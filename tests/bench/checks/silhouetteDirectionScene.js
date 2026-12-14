@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { PICTURES } from './checkShapes.js';
 import { SILHOUETTE as L } from './layouts.js';
 import { anchorAtFoot, checkConfig, num, sheet, sunConfig } from './checkScene.js';

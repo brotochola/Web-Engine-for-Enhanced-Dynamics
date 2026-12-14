@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { makeIslandPolys } from '../compoundFixture/makeIslandPolys.js';
 
 const { GameObject, RigidBody, Collider, SpriteRenderer, enums } = WEED;

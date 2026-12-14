@@ -1,7 +1,6 @@
 // The night street's entities: houses, street lamps and cars. Every light here is a LightEmitter set up once, in
 // onSpawned; the scene's panel changes some of its fields at run time to show what each one does.
 
-import WEED from '/src/index.js';
 import { CAR_SHEETS, setUpStreetCar } from '../sunStreetScene/streetCars.js';
 import { LAP, roadPoint } from '../sunStreetScene/streetLayout.js';
 

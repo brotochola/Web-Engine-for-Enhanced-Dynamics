@@ -2,7 +2,6 @@
  * Mostly static MESH islands plus a spinning minority.
  * Any pose change refills every packed instance.
  */
-import WEED from '/src/index.js';
 import { MeshFillIsland, MeshFillSpinner } from './compoundFixture/meshFillIsland.js';
 
 const { Scene, Camera, LAYER_KIND } = WEED;

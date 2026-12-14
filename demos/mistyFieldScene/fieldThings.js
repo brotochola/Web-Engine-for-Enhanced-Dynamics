@@ -1,7 +1,6 @@
 // fieldThings.js – what stands in a field, for the scenes that need one (Misty Field and Big Blast): trees, cows, fences,
 // a barn, a well, and tufts of grass. The pictures are the Light Bench's (demos/lightBenchScene/assets) and Predator's
 // grass.
-import WEED from '/src/index.js';
 import { BENCH_ASSETS } from '../lightBenchScene/assets/index.js';
 
 const { GameObject, SpriteRenderer, DirectionalSprite, ShadowCaster, Decoration } = WEED;

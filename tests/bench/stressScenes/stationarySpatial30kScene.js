@@ -2,7 +2,6 @@
  * Stationary spatial hunt at 30k. Same density as StationarySpatialHuntScene (22k frozen).
  * Fase 0 of the doc-hyp campaign: REBUILD_MS vs NEIGHBOR_MS, home-row skips.
  */
-import WEED from '/src/index.js';
 import { StationarySpatialEntity } from './stationary/stationarySpatialEntity.js';
 
 const { Scene, Camera } = WEED;

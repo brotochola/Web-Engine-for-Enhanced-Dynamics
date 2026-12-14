@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { GROUND_LAYER, ScorchMap, groundAssets, groundLayer, scorchSchema } from '/demos/blastforgeScene/blastGround.js';
 
 const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, SharedResource, LAYER_KIND, BLEND_MODES, PARTICLE_EASE, rng } = WEED;

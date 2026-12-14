@@ -4,7 +4,7 @@
 // object, no {min, max} objects, no texture name built per shot. What a call site draws itself (a count, a height, a
 // burst's vz or flip, a fire's fade) it passes per emit. Heights and vertical speeds (z, vz) are px of height, positive
 // up, as Transform.z.
-import { BulletPool, Flash, ParticleEmitter } from '/src/index.js';
+const { BulletPool, Flash, ParticleEmitter } = WEED;
 
 const ALL_AROUND = { min: 0, max: 360 };
 const ANY_TURN = { min: 0, max: 360 };

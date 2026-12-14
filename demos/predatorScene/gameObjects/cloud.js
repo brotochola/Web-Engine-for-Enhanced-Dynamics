@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 const { GameObject, Keyboard, Mouse, SpriteRenderer, rng } = WEED;
 

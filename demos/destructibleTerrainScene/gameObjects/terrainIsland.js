@@ -1,5 +1,4 @@
 import { WorldGrid, CELL, LAYER_STATIC, TUNE } from '../worldGrid.js';
-import WEED from '/src/index.js';
 
 const {
   GameObject,

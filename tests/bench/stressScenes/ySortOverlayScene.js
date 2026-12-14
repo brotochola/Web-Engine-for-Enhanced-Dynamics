@@ -2,7 +2,6 @@
  * Cutout body + blend quads that cross behind and in front.
  * `_white` is 8×8; scales below are world pixels.
  */
-import WEED from '/src/index.js';
 import { OVERLAY } from './ySortOverlayLayout.js';
 
 const { Scene, Camera, GameObject, SpriteRenderer } = WEED;

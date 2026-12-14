@@ -2,7 +2,6 @@
 // workers, the traffic data, the components the barrio's entities read of each other, and the lights that come on with
 // the hour.
 
-import WEED from '/src/index.js';
 import { META } from './barrio/meta.js';
 import { checkPackageMeta } from './barrioLoader.js';
 

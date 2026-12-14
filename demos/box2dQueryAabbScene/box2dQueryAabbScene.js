@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import {
   Box2dQueryAabbProbe,
   Box2dQueryAabbTarget,

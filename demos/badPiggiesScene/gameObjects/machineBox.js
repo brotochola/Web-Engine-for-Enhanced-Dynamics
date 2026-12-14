@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { CELL, LAYER_BOX, MASK_BOX } from '../utils/badPiggiesGrid.js';
 
 const { GameObject, RigidBody, Collider, SpriteRenderer, enums } = WEED;

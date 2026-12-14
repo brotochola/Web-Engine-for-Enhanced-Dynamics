@@ -34,7 +34,6 @@
 // ?maps=0 gives the floors no maps at all (the engine's flat floor, no relief pass: the baseline of what the relief
 // costs), ?backend=webgpu.
 
-import WEED from '/src/index.js';
 import {
   FLOORS,
   SIDEWALK_MAX_HEIGHT,

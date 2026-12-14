@@ -24,7 +24,6 @@
 // ?still=1 (nothing moves: the clock stopped, the cars, walkers, clouds and flag held, so two captures compare byte for
 // byte: compareCaptures.mjs). WASD or arrows pan, the wheel zooms, H hides the panel.
 
-import WEED from '/src/index.js';
 import { LAP, ROAD_CX, ROAD_CY, ROAD_WIDTH, WORLD_H, WORLD_W } from './streetLayout.js';
 import { FlagPole, GrassTufts, RoadBand, RoadDashes, StreetFlag } from './gameObjects/streetMeshes.js';
 import { StreetCar, StreetCloud, StreetHouse, StreetLamp, StreetTree, StreetWalker } from './gameObjects/streetSprites.js';

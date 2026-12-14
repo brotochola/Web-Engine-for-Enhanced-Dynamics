@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { makeIslandPolys } from './makeIslandPolys.js';
 
 const { GameObject, RigidBody, Collider } = WEED;

@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { JitterFlocker } from './neighborAggregates/jitterFlocker.js';
 
 const { Scene, Camera } = WEED;

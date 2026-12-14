@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { RenderQueueStressEntity } from './renderQueue/renderQueueStressEntity.js';
 
 const { Scene, Camera } = WEED;

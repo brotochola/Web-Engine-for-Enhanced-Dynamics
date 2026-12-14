@@ -6,7 +6,6 @@
  * (N-6) instead of Tween.tick's blocks of slots.
  * The tweens are created in entity order, so slot i belongs to entity i.
  */
-import WEED from '/src/index.js';
 
 const { Scene, GameObject, SpriteRenderer, Tween } = WEED;
 

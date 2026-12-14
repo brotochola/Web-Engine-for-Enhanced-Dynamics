@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { SEPARATION as L } from './layouts.js';
 import { CheckLamp, checkConfig, sunConfig } from './checkScene.js';
 

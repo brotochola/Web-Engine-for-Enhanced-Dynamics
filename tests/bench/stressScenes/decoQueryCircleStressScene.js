@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { DecoQueryCircleDriver } from './decorations/decoQueryCircleDriver.js';
 import { mulberry32 } from '../benchMath.js';
 

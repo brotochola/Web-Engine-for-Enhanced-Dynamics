@@ -3,7 +3,6 @@
 // force command per particle per tick (N-17: ~4000 of a 4096-slot ring).
 
 import { CX, CY, G, SURFACE_Y } from '../planetGravity.js';
-import WEED from '/src/index.js';
 
 const { GameObject, Keyboard, Mouse, LiquidFun, LIQUIDFUN_FLAGS } = WEED;
 

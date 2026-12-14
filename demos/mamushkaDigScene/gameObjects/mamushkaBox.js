@@ -1,6 +1,5 @@
 // MamushkaBox — packed roots static; split kids may go dynamic; leaf → LiquidFun sand.
 
-import WEED from '/src/index.js';
 import {
   MamushkaComponent,
   MATERIAL_DIRT,

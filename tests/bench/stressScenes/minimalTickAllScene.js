@@ -2,7 +2,6 @@
  * Same 60k load as MinimalTickScene, SoA write via static tickAll(list, count, dt).
  * Primary: logic0_STEP_MS. Load: ENTITIES_PROCESSED.
  */
-import WEED from '/src/index.js';
 import { MinimalTickAllProp } from './minimalTick/minimalTickProp.js';
 
 const { Scene, Camera } = WEED;

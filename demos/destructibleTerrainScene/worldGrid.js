@@ -1,8 +1,8 @@
 // Density SAB + mesh statics (marching squares, simplify2, Delaunay, Martinez).
 // Solid node: amount >= ISO.
 
-import { Noise2D } from '../../src/core/noise2D.js';
-import { SharedResource } from '../../src/core/sharedResource.js';
+const { Noise2D } = WEED;
+const { SharedResource } = WEED;
 import { Delaunator } from './vendor/delaunator.js';
 import { diff as martinezDiff, union as martinezUnion } from './vendor/martinez.js';
 import { simplify2 } from './vendor/simplify2.js';

@@ -21,8 +21,7 @@
  * Secondary: particle_STEP_MS. Load: nothing in the catalog measures sway depth,
  * which is finding F-04 - see the implementation log.
  */
-import WEED from '/src/index.js';
-import { SWAY_LOOP, SWAY_LOOP_SKEW } from '/src/util/decorationSway.js';
+const { SWAY_LOOP, SWAY_LOOP_SKEW } = WEED;
 
 const { Scene, Camera, Decoration, GameObject } = WEED;
 

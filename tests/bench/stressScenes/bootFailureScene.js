@@ -3,7 +3,6 @@
  * scene never reports ready and the page itself throws nothing. runIntegratedWorkerBenchmark must end such a run at
  * once, with the error, instead of waiting out its watchdog (warm-up + window + 5 min).
  */
-import WEED from '/src/index.js';
 import { BrokenInWorker } from './bootFailure/brokenInWorker.js';
 
 const { Scene } = WEED;

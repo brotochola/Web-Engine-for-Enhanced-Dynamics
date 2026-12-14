@@ -3,7 +3,6 @@
 // with two cone headlights that come on as the light goes, and the police cars' turning beacon. AutoIA drives the Editor de
 // Barrios' lanes (the `calles` flowfield) and keeps the traffic law (traffic.js); AutoEstacionado stays where it was put.
 
-import WEED from '/src/index.js';
 import { CARS } from '../img/autos/index.js';
 import { CAR_LAMPS } from '../img/autos/lamps.js';
 import { PICTURE_FLOOR_SCALE, PICTURE_HEIGHT_SCALE, frontSeen, pointOnScreen, screenFootprint, turnBack } from './carGeometry.js';

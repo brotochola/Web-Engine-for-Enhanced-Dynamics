@@ -3,7 +3,6 @@
 // Main thread only. The Tune section keeps a tuned copy of every preset and writes the active one to BlastTuning, where
 // the Detonator reads it.
 
-import WEED from '/src/index.js';
 import { PALETTES, SCHEMA } from './explosionPresets.js';
 import { PALETTE_KEYS, paletteKey, writeTuning } from './blastTuning.js';
 import { GROUND_TYPES } from './blastGround.js';

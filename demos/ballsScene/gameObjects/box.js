@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 // Destructure what we need from WEED
 const { GameObject, Keyboard, Mouse, RigidBody, Collider, SpriteRenderer, enums } = WEED;

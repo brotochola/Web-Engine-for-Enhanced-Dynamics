@@ -3,9 +3,8 @@
 //
 // ECS-style (E-530): its hook and its tick are statics that take entity indices; no instance is made for it.
 
-import WEED from '/src/index.js';
 
-import { containerRadius } from '/src/index.js';
+const { containerRadius } = WEED;
 import { MySoldier } from './mySoldier.js';
 
 const {

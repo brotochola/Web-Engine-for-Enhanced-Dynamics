@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { GalleryBareLamp, GalleryBlock, GalleryLamp, GalleryProp } from './lightGallery/lightGalleryEntities.js';
 
 const { Scene, Camera, LAYER_KIND, BLEND_MODES } = WEED;

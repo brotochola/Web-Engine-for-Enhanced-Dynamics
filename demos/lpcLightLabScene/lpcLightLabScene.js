@@ -28,7 +28,6 @@
 //   ?sun=0 ?sunAngle=215 ?sunHeight=45 ?sunStrength=1   the sun to start with (a reload keeps the panel's)
 //   ?backend=webgpu
 
-import WEED from '/src/index.js';
 import { BENCH_ASSETS, benchSheetSpec } from '../lightBenchScene/benchAssets.js';
 
 const { Scene, GameObject, LpcAnimComponent, SpriteRenderer, LightEmitter, ShadowCaster, Collider, Transform } = WEED;

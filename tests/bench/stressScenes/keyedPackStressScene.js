@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { CHURN_TICKS, PackChurner, PackMover, PackStill, PAN, SHADOWS, VIEW, WORLD } from './keyedPack/keyedPackEntities.js';
 
 const { Scene, Camera } = WEED;

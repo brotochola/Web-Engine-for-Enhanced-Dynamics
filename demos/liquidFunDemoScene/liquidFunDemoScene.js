@@ -5,7 +5,6 @@
 
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
 import { Box } from '/demos/ballsScene/gameObjects/box.js';
-import WEED from '/src/index.js';
 
 const { Mouse, Keyboard, LiquidFun, LIQUIDFUN_FLAGS, LIQUIDFUN_GROUP_FLAGS, Camera, BLEND_MODES, LAYER_DENSITY_SOURCE, LAYER_SPLAT_FALLOFF, LAYER_SCALE_MODE } = WEED;
 

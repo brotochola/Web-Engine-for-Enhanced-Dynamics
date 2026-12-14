@@ -4,7 +4,6 @@
  * Primary: physics_STEP_MS. Load: BODY_COUNT.
  * Set USE_REPLACE_POLYGONS_FLAT for MF5 hyp side.
  */
-import WEED from '/src/index.js';
 import { CompoundDirtyIsland } from './compoundFixture/compoundDirtyIsland.js';
 
 const { Scene, Camera } = WEED;

@@ -27,7 +27,6 @@
 // Drag to pan. The camera starts centered on the gallery.
 
 import { MeshPicture, MeshBody } from './gameObjects/meshExhibits.js';
-import WEED from '/src/index.js';
 
 const { Scene, Camera, LAYER_KIND } = WEED;
 

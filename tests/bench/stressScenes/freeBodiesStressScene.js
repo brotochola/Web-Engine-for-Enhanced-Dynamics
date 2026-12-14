@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { FreeBody } from './freeBodies/freeBody.js';
 
 const { Scene, Camera } = WEED;

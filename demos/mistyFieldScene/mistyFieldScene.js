@@ -13,7 +13,6 @@
 //
 // Who does what: createNewGame() places everything. On the logic worker, the Weather lays the mist and keeps it coming, and each
 // Walker walks, breathes and stirs the mist at its feet. The grass is decorations: no entity, no tick.
-import WEED from '/src/index.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
 import { FieldThing, FieldTree, fieldAssets, layStoneRing, sowGrass } from './fieldThings.js';
 import { breathe, driftMist, feedFire, layMistCarpet, lightFireflies, mistLayers, mistTextures, stirMist } from './mist.js';

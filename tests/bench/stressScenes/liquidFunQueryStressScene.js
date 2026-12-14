@@ -1,7 +1,6 @@
 // LiquidFunQueryStressScene — dense fluid + per-frame sync QueryAABB/RayCast churn.
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
-import { Camera } from '/src/core/camera.js';
-import WEED from '/src/index.js';
+const { Camera } = WEED;
 import { LiquidFunQueryChurn } from './liquidFunQuery/liquidFunQueryChurn.js';
 
 const { LiquidFun, LIQUIDFUN_FLAGS } = WEED;

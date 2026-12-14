@@ -2,7 +2,6 @@
  * Moving compound occluders (walls: lighting.walls) and moving lights they stop.
  * Not a scoreboard row. Primary: preRender STEP_MS.
  */
-import WEED from '/src/index.js';
 import { VisPolyAlbedo } from './visPoly/visPolyAlbedo.js';
 import { CompoundVisIsland } from './compoundVisPoly/compoundVisIsland.js';
 import { CompoundVisLight } from './compoundVisPoly/compoundVisLight.js';

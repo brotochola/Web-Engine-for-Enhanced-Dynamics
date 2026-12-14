@@ -17,7 +17,6 @@
 // the magnet. R moves the turret between the cart and the lift. X takes the chandelier down and puts it back.
 // WASD and the mouse wheel move the camera.
 
-import WEED from '/src/index.js';
 
 const {
   Scene,

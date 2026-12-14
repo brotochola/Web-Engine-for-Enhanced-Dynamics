@@ -1,6 +1,5 @@
 import { LootableComponent } from '../components/lootableComponent.js';
 import { Lootable } from './lootable.js';
-import WEED from '/src/index.js';
 import { LIGHT3D } from '../light3d.js';
 
 // Destructure what we need from WEED

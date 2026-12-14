@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { BARREL_FLASH, BARREL_SPARKS } from '../effectPresets.js';
 
 // Destructure what we need from WEED

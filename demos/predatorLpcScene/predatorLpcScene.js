@@ -14,7 +14,6 @@
 //
 // The camera is free: drag or use the arrows to look around, the wheel to zoom.
 
-import WEED from '/src/index.js';
 import { PredatorScene } from '../predatorScene/predatorScene.js';
 import { Civilian } from '../predatorScene/gameObjects/civilian.js';
 import { MySoldier } from '../predatorScene/gameObjects/mySoldier.js';

@@ -2,7 +2,6 @@
 // Two CarParts (front and back) are connected by a constraint to form a car
 // This is a physics-only entity with no visual representation
 
-import WEED from '/src/index.js';
 
 const { GameObject, RigidBody, Collider, CollisionListener, Transform, ParticleEmitter } = WEED;
 

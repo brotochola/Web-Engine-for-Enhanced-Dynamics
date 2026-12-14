@@ -1,7 +1,6 @@
 // zenithalParticleTestScene.js - Test zenithal particles: Z renders as scale, decals on floor
 // Click (button 0) to emit blood particles that stamp decals on the floor
 
-import WEED from '/src/index.js';
 import { ZenithalCar } from './gameObjects/zenithalCar.js';
 import { ZenithalLight } from './gameObjects/zenithalLight.js';
 

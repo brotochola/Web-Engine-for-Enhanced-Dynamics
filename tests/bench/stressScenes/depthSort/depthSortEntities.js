@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { anchorOn } from '../light3d/benchSheets.js';
 
 const { GameObject, DirectionalSprite } = WEED;

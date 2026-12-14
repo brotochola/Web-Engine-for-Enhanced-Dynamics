@@ -1,6 +1,5 @@
 // Digger — A/D walk, W/up jetpack, LMB laser, F place lamp.
 
-import WEED from '/src/index.js';
 import { flushMamushkaDeferred, sleepFarMamushkaBoxes, MamushkaBox } from './mamushkaBox.js';
 import { Lamp } from './lamp.js';
 

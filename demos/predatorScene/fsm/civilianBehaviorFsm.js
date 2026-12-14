@@ -4,7 +4,6 @@
 // The states work by entity index (E-530: Predator written static): positions and neighbours come from the columns and
 // Grid's statics, the civilian's tuning from its class (GameObject.classByType). A state gets the index alone.
 
-import WEED from '/src/index.js';
 
 // import { Player } from '../gameObjects/player.js';
 import { MySoldier } from '../gameObjects/mySoldier.js';

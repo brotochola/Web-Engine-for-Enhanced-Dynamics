@@ -2,7 +2,6 @@
 //
 // ECS-style, as Person (E-530): its hooks are statics that take the civilian's entity index.
 
-import WEED from '/src/index.js';
 import { CivilianBehaviorFSM } from '../fsm/civilianBehaviorFsm.js';
 import { CivilianComponent } from '../components/civilianComponent.js';
 import { MySoldier } from './mySoldier.js';

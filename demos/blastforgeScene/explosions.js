@@ -39,7 +39,6 @@
 //   - Shader layers render into 8-bit textures, so puffs are written at half strength and never below 4/255.
 //   - The palette is 16 separate vec3 uniforms: layer uniforms have no arrays.
 
-import WEED from '/src/index.js';
 import { addBlastEffects, effectUniforms, scorchGround, setBlastLightColor, updateBlastEffects } from './blastGround.js';
 
 const { ParticleEmitter, Camera, Layer, BLEND_MODES, LAYER_KIND, LAYER_SCALE_MODE, PARTICLE_EASE } = WEED;

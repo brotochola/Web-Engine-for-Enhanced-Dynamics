@@ -1,6 +1,5 @@
 // Boid.js - Classic flocking (cohesion / separation / alignment)
 
-import WEED from '/src/index.js';
 
 const { enums, GameObject, RigidBody, Collider, SpriteRenderer, Mouse, Transform, NeighborAggregates } = WEED;
 const { ShapeType } = enums;

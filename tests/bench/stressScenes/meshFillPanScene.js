@@ -5,7 +5,6 @@
  * `?repaint=N` (default 0, E-477): N of the islands change their tint every tick, so the layer's paint moves and its
  * rows go up whole every frame (the case where a fill buffer changes whole each frame).
  */
-import WEED from '/src/index.js';
 import { MeshFillIsland } from './compoundFixture/meshFillIsland.js';
 import { CameraOrbitDriver, stepCameraOrbit } from './pixiPeel/cameraOrbitDriver.js';
 

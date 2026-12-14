@@ -3,7 +3,6 @@
 // Drawn from a car sheet of demos/img/autos (MinZiin's TopDown Vehicles, CC BY 4.0: the right-facing half turn drawn,
 // the left half mirrored). The DirectionalSprite shows the frame of the body's rotation; the picture never turns.
 
-import WEED from '/src/index.js';
 import { CARS } from '/demos/img/autos/index.js';
 import { CarComponent, CAR_DEFAULTS } from '../components/carComponent.js';
 

@@ -2,7 +2,6 @@
 // The panel keeps a tuned copy of every preset, as Blastforge does, and writes the active one here; the Detonator
 // rebuilds its preset when the generation moves, never per blast.
 
-import WEED from '/src/index.js';
 import { PALETTES, SCHEMA } from './explosionPresets.js';
 
 const { SharedResource } = WEED;

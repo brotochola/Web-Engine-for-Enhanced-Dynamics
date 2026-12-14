@@ -18,7 +18,6 @@
 // The water picture is the dulceDeLeche fragment, sampled from LiquidFun
 // density, tinted as water. The rope samples rocky.jpg.
 
-import WEED from '/src/index.js';
 
 const {
   Scene,

@@ -5,7 +5,6 @@
  * BunnyMarkStressCScene. `?last=scene` makes the last pass return uScene (the frame before the first pass), for
  * screenIdentityCheck.mjs. Primary: pixi STEP_MS − WAIT_MS. Load: logic0 MARK_ACTIVE.
  */
-import WEED from '/src/index.js';
 import { BunnyMarkStressCScene } from './bunnyMarkStressScene.js';
 
 const { LAYER_KIND } = WEED;

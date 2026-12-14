@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { MovedBody, MovedTicker } from './movedBodies/movedBody.js';
 
 const { Scene, Camera } = WEED;

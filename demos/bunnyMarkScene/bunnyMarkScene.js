@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { Bunny } from './gameObjects/bunny.js';
 import { BunnySpawner } from './gameObjects/bunnySpawner.js';
 

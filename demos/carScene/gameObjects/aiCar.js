@@ -1,6 +1,5 @@
 // AICar.js - AI-controlled car that follows a static flowfield (or the player as fallback)
 
-import WEED from '/src/index.js';
 import { Car } from './car.js';
 import { PlayerCar } from './playerCar.js';
 import { CarComponent } from '../components/carComponent.js';

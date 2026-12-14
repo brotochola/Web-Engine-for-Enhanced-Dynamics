@@ -1,7 +1,6 @@
 /**
  * Two-color overlaps for the CPU painter. Layout lives in gpuYSortProbeLayout.js.
  */
-import WEED from '/src/index.js';
 import { CASES } from './gpuYSortProbeLayout.js';
 
 const { Scene, Camera, GameObject, SpriteRenderer } = WEED;

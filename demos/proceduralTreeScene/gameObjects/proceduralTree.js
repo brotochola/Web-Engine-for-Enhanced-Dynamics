@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { Branch, SEASON_WINTER } from './branch.js';
 import { DeadBranch } from './deadBranch.js';
 import { applyGenome, TreeComponent } from '../components/treeComponent.js';

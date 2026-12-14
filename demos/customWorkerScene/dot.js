@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { HeatGrid, WORLD_H, WORLD_W, heatCellAt } from './heatGrid.js';
 
 const { GameObject, Component, RigidBody, Collider, SpriteRenderer, ShapeType, mixTint, rng } = WEED;

@@ -13,7 +13,6 @@ import { PlanetShip } from './planetShip.js';
 import { PlanetLamp } from './planetLamp.js';
 import { PlanetPull } from './planetPull.js';
 import { CX, SURFACE_Y, SHIP_SPAWN_X, SHIP_SPAWN_Y, radialPull } from '../planetGravity.js';
-import WEED from '/src/index.js';
 
 const { Transform, RigidBody } = WEED;
 

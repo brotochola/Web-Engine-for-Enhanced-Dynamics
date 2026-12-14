@@ -1,7 +1,6 @@
 // N-487: the `?casterWays=1` knob of the lit character scenes (lpcCrowdScene, adobePieceCaptureScene with ?lit=1): the
 // characters take, in turn round the crowd, the ShadowCaster ways a character of layers honours, so a capture shows each
 // next to the default: no shadow from the sun, none from the lamps, a paler one, a longer one, one on a wider base.
-import WEED from '/src/index.js';
 
 /** Whether the page asked for the ways (`?casterWays=1`). */
 export const CASTER_WAYS = WEED.params?.get('casterWays') === '1';

@@ -35,7 +35,6 @@
 //                 cars cast with the sun (their silhouette, or their height map) in place of their sheet's way
 //   ?carEven=1    the cars' frames taken as even 7.5° turns (frame number × 7.5), not the headings their sheets keep
 
-import WEED from '/src/index.js';
 import { BENCH_ASSETS, benchSheetSpec, carFacingOnScreen, nextCarFacing, sheetScale } from './benchAssets.js';
 import { elementCode, lampCode, sceneCode } from './benchCode.js';
 import {

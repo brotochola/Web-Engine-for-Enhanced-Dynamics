@@ -13,7 +13,6 @@
 //
 // Everything is static and by entity index, as Predator's people are: no instance is made for them.
 
-import WEED from '/src/index.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
 import { DEATH_BLOOD, MUZZLE_FLASH, PISTOL_BULLET, WOUND_BLOOD } from '../predatorScene/effectPresets.js';
 

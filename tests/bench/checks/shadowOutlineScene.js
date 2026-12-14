@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { PICTURES, SOLIDS } from './checkShapes.js';
 import { SHADOW_OUTLINE as L } from './layouts.js';
 import { CheckLamp, anchorAtFoot, checkConfig, num, param, sheet, sunConfig } from './checkScene.js';

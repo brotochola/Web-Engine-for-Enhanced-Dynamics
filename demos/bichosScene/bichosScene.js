@@ -1,7 +1,6 @@
 // PredatorScene.js - Predators vs Prey gameplay scene
 // Demonstrates the new Scene-based architecture for WeedJS
 
-import WEED from '/src/index.js';
 
 // import { Player } from "/demos/predatorScene/gameObjects/player.js";
 import { TallLight } from '/demos/predatorScene/gameObjects/tallLight.js';

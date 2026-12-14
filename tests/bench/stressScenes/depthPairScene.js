@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 const { Scene, GameObject, SpriteRenderer, LightEmitter, Camera, Sun, Decoration } = WEED;
 

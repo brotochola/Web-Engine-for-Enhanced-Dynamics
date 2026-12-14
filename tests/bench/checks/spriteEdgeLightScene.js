@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { ART_FLOOR_SCALE_Y, ART_HEIGHT_SCALE_Y, LIGHT3D_PITCH, farmSheet } from '../../../demos/predatorScene/light3d.js';
 import { checkConfig, num, param } from './checkScene.js';
 

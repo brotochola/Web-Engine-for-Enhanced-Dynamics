@@ -35,7 +35,6 @@
 // tuned on the screen, where the camera draws a px of height HEIGHT_SCALE_Y px tall: each is written as its screen size
 // over that. The people's velocities come in px/s (Box2D's, and BlastedPeople.vz): the functions that take them say so.
 
-import WEED from '/src/index.js';
 
 const { ParticleEmitter, Decal, AdobeAnimRegistry, mixTint, LAYER_KIND } = WEED;
 

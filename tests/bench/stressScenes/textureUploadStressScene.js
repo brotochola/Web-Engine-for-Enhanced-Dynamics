@@ -1,7 +1,6 @@
 // Full-picture upload every logic tick, or one row. Primary: renderer STEP_MS.
 // 8192×8192 r8 is the load knob. The trace of the 4096 picture was texSubImage2D.
 
-import WEED from '/src/index.js';
 
 const { Scene, Camera, GameObject, Layer, SharedResource } = WEED;
 

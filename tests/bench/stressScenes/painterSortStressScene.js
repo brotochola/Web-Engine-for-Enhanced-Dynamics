@@ -4,7 +4,6 @@
  * skipCull keeps every sprite in the queue so Pixi sees N.
  * ?backend=webgpu|webgl (default webgl).
  */
-import WEED from '/src/index.js';
 import { RenderQueueStressEntity } from './renderQueue/renderQueueStressEntity.js';
 
 const { Scene, Camera } = WEED;

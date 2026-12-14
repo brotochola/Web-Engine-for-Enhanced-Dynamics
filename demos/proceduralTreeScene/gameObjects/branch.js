@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { PLANT_GRAVITY_Y, readTune } from './proceduralTree.js';
 import { LAYER_BRANCH, LAYER_GROUND, LEAF_SIDES } from '../components/treeComponent.js';
 import { DeadBranch } from './deadBranch.js';

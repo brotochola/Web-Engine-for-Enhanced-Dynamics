@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { AstarAgent, AstarMazeBuilder, AstarPlanner, AstarWall } from './astarStress/astarEntities.js';
 import { buildMaze, COLS, NAV_CELL, ROWS } from './astarStress/astarMaze.js';
 

@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { Branch } from './gameObjects/branch.js';
 import { DeadBranch } from './gameObjects/deadBranch.js';
 import { Ground, groundSurfaceY } from './gameObjects/ground.js';

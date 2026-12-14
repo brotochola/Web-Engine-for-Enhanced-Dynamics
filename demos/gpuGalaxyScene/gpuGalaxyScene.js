@@ -9,7 +9,6 @@
 //   ?backend=webgpu      Pixi's WebGPU backend, or webgl (default the engine's: WebGL here)
 //   ?batchMs=<n>         an arm throws its dots once every n ms of the clock, not every tick (default 0)
 
-import WEED from '/src/index.js';
 
 const { Scene, GameObject, ParticleEmitter, GpuParticles, Mouse, Camera, Time, LAYER_KIND, BLEND_MODES, PARTICLE_EASE } = WEED;
 

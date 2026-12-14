@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 const { Mouse, distanceSq2D, GameObject, Collider, SpriteRenderer, rng, RigidBody, ShadowCaster, getDirection8FromVector } = WEED;
 

@@ -1,6 +1,5 @@
 // CarComponent.js - Data for single-body car entities (Box2D-first drive)
 
-import WEED from '/src/index.js';
 
 const { Component } = WEED;
 

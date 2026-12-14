@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { TREE_CHIPS } from '../effectPresets.js';
 import { FARM_TREES, LIGHT3D } from '../light3d.js';
 

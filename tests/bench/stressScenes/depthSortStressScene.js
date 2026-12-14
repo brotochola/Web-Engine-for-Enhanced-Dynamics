@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { mulberry32 } from '../benchMath.js';
 import {
   BENCH_CAMERA, BENCH_DIR, VIEW_H, VIEW_W, benchSheets, benchSize, gridCells, param, paramBackend, paramCount,

@@ -16,7 +16,6 @@
 // The camera is WeedJS's free camera (WASD or the arrows, the wheel toward the pointer; the barrio always fills the screen), plus
 // dragging and pinching; Z and X move the hour while held; H hides the panel.
 
-import WEED from '/src/index.js';
 import { SunPanel } from '../sunStreetScene/sunPanel.js';
 import { LoadingLine } from './loadingLine.js';
 import { loadBarrio, parseBarrioScene } from './barrioLoader.js';

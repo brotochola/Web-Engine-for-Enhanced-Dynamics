@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { anchorOn, benchAnimation, sheetScale } from '../light3d/benchSheets.js';
 
 const { GameObject, DirectionalSprite, ShadowCaster, LightEmitter } = WEED;

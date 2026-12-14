@@ -1,6 +1,5 @@
 // TrafficCar — AI car that only follows the roads static flowfield (no player chase)
 
-import WEED from '/src/index.js';
 import { Car } from '/demos/carScene/gameObjects/car.js';
 import { CarComponent } from '/demos/carScene/components/carComponent.js';
 import { CityPerson } from './cityPerson.js';

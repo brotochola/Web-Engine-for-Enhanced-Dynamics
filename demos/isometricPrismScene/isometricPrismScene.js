@@ -37,7 +37,6 @@
 //   ?sunAngle=215 ?sunHeight=40 ?sunStrength=1   the sun to start with
 //   ?backend=webgpu
 
-import WEED from '/src/index.js';
 import { BENCH_ASSETS, benchSheetSpec } from '../lightBenchScene/benchAssets.js';
 
 const { Scene, GameObject, SpriteRenderer, ShadowCaster, LightEmitter, Collider, RigidBody, Transform, Camera, Sun, Keyboard, Mouse, LAYER_KIND, enums } = WEED;

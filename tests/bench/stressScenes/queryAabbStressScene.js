@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { Box2dQueryAabbTarget } from '/demos/box2dQueryAabbScene/gameObjects/box2dQueryAabbProbe.js';
 import { QueryAabbChurnProbe } from './queryAabb/queryAabbChurnProbe.js';
 

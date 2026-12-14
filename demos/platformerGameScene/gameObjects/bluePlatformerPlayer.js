@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { Platform } from './platform.js';
 import { PlatformerCharacterComponent } from '../components/platformerCharacterComponent.js';
 

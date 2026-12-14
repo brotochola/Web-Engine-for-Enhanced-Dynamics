@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { ComputeStressBox } from './compute/computeStressBox.js';
 
 const { Scene, Camera } = WEED;

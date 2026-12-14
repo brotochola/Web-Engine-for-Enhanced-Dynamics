@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { ROCK_SPARKS } from '../effectPresets.js';
 import { LIGHT3D } from '../light3d.js';
 

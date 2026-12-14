@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { AnimatedWalker } from './animatedSprite/animatedWalker.js';
 
 const { Scene, Camera } = WEED;

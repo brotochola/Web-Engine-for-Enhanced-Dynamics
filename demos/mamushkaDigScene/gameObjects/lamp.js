@@ -1,6 +1,5 @@
 // Lamp — portable LightEmitter. Walk over to pick; F to place.
 
-import WEED from '/src/index.js';
 
 const { GameObject, Collider, SpriteRenderer, LightEmitter, enums, RigidBody } = WEED;
 const { ShapeType } = enums;

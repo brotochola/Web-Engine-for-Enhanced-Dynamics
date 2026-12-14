@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { Bunny } from './bunny.js';
 
 const { GameObject, Mouse, Scene } = WEED;

@@ -3,7 +3,6 @@
  * Load knobs: ISLAND_COUNT, TRIANGLES_PER_ISLAND, maxFixturePoolSize, USE_PRIMARY_BOX.
  * Primary: pixi_STEP_MS. Load: BODY_COUNT.
  */
-import WEED from '/src/index.js';
 import { MeshFillIsland } from './compoundFixture/meshFillIsland.js';
 
 const { Scene, Camera, LAYER_KIND } = WEED;

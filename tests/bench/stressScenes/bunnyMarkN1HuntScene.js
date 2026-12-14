@@ -2,7 +2,6 @@
  * Playable Bunny Mark shape at N=1 prerender: full isItOnScreen.fill(0).
  * Headed hunt only. Not the 20k stress row.
  */
-import WEED from '/src/index.js';
 import { Bunny } from '/demos/bunnyMarkScene/gameObjects/bunny.js';
 
 const { Scene, Camera } = WEED;

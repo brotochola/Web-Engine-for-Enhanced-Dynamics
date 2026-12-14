@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { SpawnStormEntity } from './spawnStormEntity.js';
 
 const { GameObject, SpriteRenderer, Query } = WEED;

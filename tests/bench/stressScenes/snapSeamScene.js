@@ -7,7 +7,6 @@
  *   ?snap=0 draws linear (no snap), the control.  ?backend=webgpu (default webgl).
  *   ?corners=0 renderer.pixelSnapCorners false: each piece's origin snaps alone (N-302's seams).
  */
-import WEED from '/src/index.js';
 
 const { Scene, Camera, GameObject, SpriteRenderer } = WEED;
 

@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 const { Scene, GameObject, ParticleEmitter, Camera, SharedResource, BLEND_MODES, LAYER_KIND, rng } = WEED;
 

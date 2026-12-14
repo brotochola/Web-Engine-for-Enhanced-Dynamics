@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { WALL_CHIPS, WALL_HIT_FLASH } from '../effectPresets.js';
 import { LIGHT3D } from '../light3d.js';
 

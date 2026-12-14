@@ -2,7 +2,6 @@
 // bins, traffic lights, the fountain) and the traffic lights' lamps. A house's walls and roofs are world decorations the
 // loader places; the house entity holds what a house is: its footprint and the volume the sun and the lamps see.
 
-import WEED from '/src/index.js';
 import {
   META, HEIGHT_PX_PER_M, LAMP_COLOR, LIGHT_TICK, OFF, TRAFFIC, CROSSING_STRIDE, Traffic, LightHours, lightBorn, lightTick,
   param,

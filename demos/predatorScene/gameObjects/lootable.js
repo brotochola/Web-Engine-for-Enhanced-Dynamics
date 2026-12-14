@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { HARD_HIT_SPARKS } from '../effectPresets.js';
 
 import { LootableComponent } from '../components/lootableComponent.js';

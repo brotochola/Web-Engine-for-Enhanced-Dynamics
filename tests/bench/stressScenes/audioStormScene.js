@@ -5,7 +5,6 @@
  *
  * Raise PLAYS_PER_TICK if logic0's own work stays under the 6 ms floor. Freeze the knobs after that.
  */
-import WEED from '/src/index.js';
 import { AudioStormDriver, STORM_AUDIOS } from './audio/audioStormDriver.js';
 
 const { Scene, Camera } = WEED;

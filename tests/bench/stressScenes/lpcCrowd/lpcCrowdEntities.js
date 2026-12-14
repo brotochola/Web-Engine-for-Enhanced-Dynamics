@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { CASTER_WAYS, applyCasterWay } from '../casterWaysKnob.js';
 
 const { GameObject, LpcAnimComponent, ShadowCaster, LightEmitter } = WEED;

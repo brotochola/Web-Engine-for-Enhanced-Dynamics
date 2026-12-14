@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 const { GameObject, Decal, enums } = WEED;
 const { DECAL_STAMPS_BLEND_MODE } = enums;

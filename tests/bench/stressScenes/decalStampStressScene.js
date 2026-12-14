@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { DecalStampDriver } from './decals/decalStampDriver.js';
 
 const { Scene, Camera } = WEED;

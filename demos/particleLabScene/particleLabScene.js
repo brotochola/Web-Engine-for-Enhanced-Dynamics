@@ -4,7 +4,6 @@
 // particleLabTiltedScene.js is the same lab with a camera that draws it higher up the picture. A camera is a scene's for
 // as long as it runs, so a mode or a preset made for the other one loads the other scene, with the panel as it was.
 
-import WEED from '/src/index.js';
 import {
   PARTICLE_LAB_PRESETS,
   PARTICLE_LAB_PRESET_ORDER,

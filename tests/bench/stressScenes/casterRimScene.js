@@ -12,7 +12,6 @@
 //   ?backend=webgpu  the renderer (default WebGL)
 // To read the light in numbers: ?albedo=1 lights every pixel by 1 over a white floor, ?floor=0 leaves the floor out (black),
 // ?white=1 the white floor alone.
-import WEED from '/src/index.js';
 
 const { Scene, Camera, Sun, GameObject, LpcAnimComponent, SpriteRenderer, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
 

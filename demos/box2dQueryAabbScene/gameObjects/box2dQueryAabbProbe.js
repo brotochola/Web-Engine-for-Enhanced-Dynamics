@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 const { GameObject, RigidBody, Collider, SpriteRenderer, Box2d, enums, Scene } = WEED;
 const { ShapeType } = enums;

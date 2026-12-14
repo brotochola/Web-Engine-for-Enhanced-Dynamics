@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { DecoFixedAnchor } from './decorations/decoFixedAnchor.js';
 import { mulberry32 } from '../benchMath.js';
 

@@ -6,7 +6,6 @@
 // The state lives in the components' columns (Transform.x[i], LootableComponent.health[i]); no instance is made for
 // anything a person does, from its spawn to its corpse.
 
-import WEED from '/src/index.js';
 
 import { Lootable } from './lootable.js';
 import { LootableComponent } from '../components/lootableComponent.js';
@@ -22,14 +21,7 @@ import {
   SHOT_SPARKS,
   WOUND_BLOOD,
 } from '../effectPresets.js';
-import {
-  ParticleEmitter,
-  Flash,
-  SoundManager,
-  GameObject,
-  Decal,
-  BulletPool,
-} from '/src/index.js';
+const { ParticleEmitter, Flash, SoundManager, GameObject, Decal, BulletPool } = WEED;
 
 const { ShadowCaster, RigidBody, Collider, DirectionalSprite, SpriteRenderer, Transform, Time, rng } = WEED;
 

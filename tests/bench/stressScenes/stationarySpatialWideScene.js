@@ -3,7 +3,6 @@
  * the spatial publish and gather run their 32-bit paths (W8b). Same density as StationarySpatial30kScene, on a
  * square grid. `?entities=` sets the count (default 70 000).
  */
-import WEED from '/src/index.js';
 import { StationarySpatialEntity } from './stationary/stationarySpatialEntity.js';
 
 const { Scene, Camera } = WEED;

@@ -1,6 +1,5 @@
 // MamushkaComponent — nest level + material/hp (no quadtree).
 
-import WEED from '/src/index.js';
 
 const { Component } = WEED;
 

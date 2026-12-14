@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { SpawnStormDriver } from './spawnStorm/spawnStormDriver.js';
 import { SpawnStormEntity } from './spawnStorm/spawnStormEntity.js';
 

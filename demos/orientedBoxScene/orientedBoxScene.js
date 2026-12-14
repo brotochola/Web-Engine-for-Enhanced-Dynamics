@@ -3,7 +3,6 @@
 import { OrientedBox } from './gameObjects/orientedBox.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
 import { Ball } from '/demos/ballsScene/gameObjects/ball.js';
-import WEED from '/src/index.js';
 
 const { Camera } = WEED;
 

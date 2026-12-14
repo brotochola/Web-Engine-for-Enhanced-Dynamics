@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
 import { LiquidFunQueryProbe } from './gameObjects/liquidFunQueryProbe.js';
 

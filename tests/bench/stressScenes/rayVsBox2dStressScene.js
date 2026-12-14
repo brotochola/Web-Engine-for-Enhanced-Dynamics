@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { RayStressDriver } from './ray/rayStressDriver.js';
 import { RayStressEntity } from './ray/rayStressEntity.js';
 import { RayStressBusyBall } from './ray/rayStressBusyBall.js';

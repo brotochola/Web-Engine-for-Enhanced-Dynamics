@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { Dot } from './dot.js';
 
 const { CustomWorker, Scene } = WEED;

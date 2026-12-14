@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { face } from './faces/faceLightLayout.js';
 
 const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, Decoration, LAYER_KIND } = WEED;

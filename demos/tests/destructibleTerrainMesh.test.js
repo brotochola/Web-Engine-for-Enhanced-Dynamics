@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../../tests/helpers/defineWeed.mjs';
 import { SharedResource } from '../../src/core/sharedResource.js';
 import { WorldGrid, ISO, MAT_DIRT, TUNE, SEED_STAMP, SHOT_KIND_GRID, SHOT_KIND_BODY, SHOT_CAP } from '../../demos/destructibleTerrainScene/worldGrid.js';
 

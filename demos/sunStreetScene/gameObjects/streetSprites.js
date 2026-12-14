@@ -1,6 +1,5 @@
 // What the street draws as sprites: houses, trees, lamps, people, cars and clouds.
 
-import WEED from '/src/index.js';
 import { setUpStreetCar } from '../streetCars.js';
 import { LAP, WORLD_W, roadPoint } from '../streetLayout.js';
 

@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { BENCH_ASSETS, benchSheetSpec, sheetScale } from '/demos/lightBenchScene/benchAssets.js';
 
 export { sheetScale };

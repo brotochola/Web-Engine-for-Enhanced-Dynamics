@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { EXPLOSION_SPARKS, SMOKE } from '../effectPresets.js';
 import { ExplosionComponent } from '../components/explosionComponent.js';
 import { Fire } from './fire.js';

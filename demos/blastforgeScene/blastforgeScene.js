@@ -16,7 +16,6 @@
 //   ?chaos=<n>   n blasts a second all over the view, from the first frame, always in the same places: many blasts
 //                overlapping among the props, with no mouse (films, measures)
 
-import WEED from '/src/index.js';
 import {
   FIELD_LAYER,
   explode,

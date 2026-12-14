@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 
 const { GameObject, Component, SpriteRenderer, DirectionalSprite } = WEED;
 

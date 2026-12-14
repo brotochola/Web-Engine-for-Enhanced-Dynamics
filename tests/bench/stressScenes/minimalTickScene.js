@@ -5,7 +5,6 @@
  * denser, not larger, so the props stay inside the world. Past 65535 physics is off: Box2D holds no more bodies,
  * and the props never use it.
  */
-import WEED from '/src/index.js';
 import { MinimalTickProp } from './minimalTick/minimalTickProp.js';
 
 const { Scene, Camera } = WEED;

@@ -6,7 +6,6 @@
 // Before the mouse first comes over the canvas (and in captures, which have none) he walks a slow round over the three
 // floors by himself. ?pose=x,y,ax,ay stands him at (x, y) aiming at (ax, ay), still, for pictures.
 
-import WEED from '/src/index.js';
 import { WORLD_H, WORLD_W } from './floorLayout.js';
 
 const { GameObject, DirectionalSprite, LightEmitter, Mouse } = WEED;

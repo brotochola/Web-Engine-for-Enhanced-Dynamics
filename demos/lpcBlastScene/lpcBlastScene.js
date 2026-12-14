@@ -51,7 +51,6 @@
 //   ?fall=70&fly=250&burst=1100 link opens the scene as someone left it
 //   ?allActions=1               every action of the files loaded, none excluded (to weigh what excludedActions saves)
 
-import WEED from '/src/index.js';
 import {
   explode,
   explosionAssets,

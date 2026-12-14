@@ -13,7 +13,6 @@
 //                    heads casting
 //   ?zoom=<z>        the camera's zoom (default 4)
 //   ?backend=webgpu  the renderer (default WebGL)
-import WEED from '/src/index.js';
 import { LPC_CHARACTERS, lpcCharacterAssets } from './lpcCrowd/lpcCharacters.js';
 
 const { Scene, Camera, Sun, GameObject, LpcAnimComponent, SpriteRenderer, SpriteSheetRegistry, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;

@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { FLOOR_SCALE_Y, PICTURES, SOLIDS } from './checkShapes.js';
 import { DEPTH as L, depthPlace } from './layouts.js';
 import { anchorAtFoot, checkConfig, num, param, sheet } from './checkScene.js';

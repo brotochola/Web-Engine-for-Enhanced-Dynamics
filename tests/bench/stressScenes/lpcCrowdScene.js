@@ -28,7 +28,6 @@
 //                share their normal maps (default: the engine's; 0: identical maps only)
 //   ?casterWays=1  with ?lit=1: the characters take, in turn, the ShadowCaster ways a character of layers honours (N-487,
 //                casterWaysKnob.js): the default, sun.clear(), lamps.clear(), opacity 0.4, heightScale 1.8, baseRadius 10
-import WEED from '/src/index.js';
 import { CASTER_WAYS } from './casterWaysKnob.js';
 import { LPC_CROWD_ACTIONS, LpcCrowdCharacter, LpcCrowdLamp } from './lpcCrowd/lpcCrowdEntities.js';
 import { LPC_CHARACTERS, LPC_GENERATED_DIR, lpcCharacterAssets } from './lpcCrowd/lpcCharacters.js';

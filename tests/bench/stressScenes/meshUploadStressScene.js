@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { mulberry32 } from '../benchMath.js';
 
 const { Scene, Camera, GameObject, MeshRenderer, LAYER_KIND } = WEED;

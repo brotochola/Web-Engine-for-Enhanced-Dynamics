@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { BluePlatformerPlayer } from './gameObjects/bluePlatformerPlayer.js';
 import { Platform } from './gameObjects/platform.js';
 

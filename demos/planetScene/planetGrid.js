@@ -1,7 +1,7 @@
 // Bit-packed planet. One writer (the manager). Walker and drops only read.
 // Chunks exist so the shader can upload a dirty rectangle, not for physics.
 
-import { SharedResource } from '../../src/core/sharedResource.js';
+const { SharedResource } = WEED;
 
 export const CELL = 4;
 export const GRID = 2048;

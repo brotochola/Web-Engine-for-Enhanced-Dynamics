@@ -1,7 +1,6 @@
 // ExplosionComponent.js - Data for explosion entities
 // Tracks lifecycle, intensity, radius growth/shrink, and visual state
 
-import WEED from '/src/index.js';
 
 const { Component } = WEED;
 

@@ -1,6 +1,5 @@
 // Per-person multipliers for sidewalk follow, separation, and speed cap.
 
-import WEED from '/src/index.js';
 
 const { Component } = WEED;
 

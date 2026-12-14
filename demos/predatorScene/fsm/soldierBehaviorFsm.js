@@ -6,7 +6,6 @@
 // alone; the actions (shoot, punch) are the soldier class's statics (Person.shoot(i, target)), called on its class so
 // its tuning (muzzle, punch damage) applies. No state makes an instance.
 
-import WEED from '/src/index.js';
 import { SHOOT_DURATION_MS, WALK_SPEED_THRESHOLD } from './personAnimationFsm.js';
 import { Civilian } from '../gameObjects/civilian.js';
 import { Destination } from '../gameObjects/destination.js';

@@ -1,4 +1,3 @@
-import WEED from '/src/index.js';
 import { WALL_CHIPS, WALL_HIT_FLASH } from '../effectPresets.js';
 import { ART_FLOOR_SCALE_Y, ART_HEIGHT_SCALE_Y, BARN, HOUSE_SCALE, LIGHT3D } from '../light3d.js';
 

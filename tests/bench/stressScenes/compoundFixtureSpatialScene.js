@@ -3,7 +3,6 @@
  * Load knobs: ISLAND_COUNT, TRIANGLES_PER_ISLAND, VISUAL_RANGE, maxFixturePoolSize.
  * Primary: spatialMax_STEP_MS. Load: BODY_COUNT.
  */
-import WEED from '/src/index.js';
 import { CompoundSpatialIsland } from './compoundFixture/compoundSpatialIsland.js';
 
 const { Scene, Camera } = WEED;

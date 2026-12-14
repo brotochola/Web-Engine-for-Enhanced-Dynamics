@@ -2,7 +2,6 @@
 
 import { WeldBreakBox } from './gameObjects/weldBreakBox.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
-import WEED from '/src/index.js';
 
 const { Joint, Camera, BLEND_MODES, LAYER_KIND } = WEED;
 

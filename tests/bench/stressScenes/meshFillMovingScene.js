@@ -2,7 +2,6 @@
  * Moving MESH fill stress. MeshFillSpinner ticks rotation.
  * Primary: pixi_STEP_MS. Must still pack every frame (MF4 must-not-regress).
  */
-import WEED from '/src/index.js';
 import { MeshFillSpinner } from './compoundFixture/meshFillIsland.js';
 
 const { Scene, Camera, LAYER_KIND } = WEED;

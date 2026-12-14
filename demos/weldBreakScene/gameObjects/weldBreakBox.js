@@ -1,6 +1,5 @@
 // WeldBreakBox — dynamic box with JointBreakListener; sparks on weld snap
 
-import WEED from '/src/index.js';
 
 const {
   GameObject,
