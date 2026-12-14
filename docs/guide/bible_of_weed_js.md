@@ -2137,8 +2137,8 @@ WEED.ParticleEmitter.emit({
 });
 // A burst fired again and again (a shot's sparks) is a preset: defined once, at module level, then emitted with what
 // varies (x, y, z, count, dirX, dirY; undefined keeps the preset's). The same particles as the literal emit, nothing
-// allocated per shot. withVz / withFlip / withScaleFactor / withAlphaFactor / withSpeedFactor chain before it for the
-// next emit only. See docs/guide/PARTICLES.md, "Presets".
+// allocated per shot. withVz / withFlip / withScaleFactor / withAlphaFactor / withSpeedFactor start a chain whose own
+// emitPreset (or emit) they act on, and no other emit. See docs/guide/PARTICLES.md, "Presets".
 const SPARKS = WEED.ParticleEmitter.define({ texture: 'spark', spread: 0.2, speed: { min: 2, max: 8 }, lifespan: 150 });
 WEED.ParticleEmitter.emitPreset(SPARKS, this.x, this.y, 20, 12, aimX, aimY);
 

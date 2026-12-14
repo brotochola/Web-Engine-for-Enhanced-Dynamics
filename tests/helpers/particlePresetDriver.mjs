@@ -201,6 +201,11 @@ function presetHit(s) {
     .withAlphaFactor(FADE[s])
     .withSpeedFactor(1 + (s & 3) * 0.25)
     .emitPreset(SMOKE, PX[s], PY[s], 10.5, 4, DX[s], DY[s]);
+  // Each with* starts a chain as well as going on with one: two fronts of each name, all of them run.
+  sink += ParticleEmitter.withFlip(FLIP_X[s] === 1, FLIP_Y[s] === 1).withVz(VZ[s]).emitPreset(SMOKE, PX[s], PY[s], 10.5, 1);
+  sink += ParticleEmitter.withScaleFactor(FADE[s]).emitPreset(SMOKE, PX[s], PY[s], 10.5, 1);
+  sink += ParticleEmitter.withAlphaFactor(FADE[s]).emitPreset(SMOKE, PX[s], PY[s], 10.5, 1);
+  sink += ParticleEmitter.withSpeedFactor(FADE[s]).emitPreset(SMOKE, PX[s], PY[s], 10.5, 1);
   sink += Flash.withRadius(RADIUS[s]).withGlow(GLOW[s]).spawnPreset(MUZZLE_FLASH, PX[s], PY[s]);
 }
 

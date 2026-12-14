@@ -351,7 +351,7 @@ class Victim extends GameObject {
 
 - **`define(config)`** takes emit's keys, each a value, a range or an over-life op. It returns the preset's id. A key an emit does not read throws a `TypeError` when the preset is defined, so a typo shows. `x`, `y`, `z`, `toX` and `toY` are counted from the emit's place: `x: { min: -5, max: 5 }` is 5 px either side of `emitPreset`'s x, so a burst born all over a body is one preset.
 - **`emitPreset(preset, x, y, z, count, dirX, dirY)`** returns how many particles it emitted. Each argument left `undefined` keeps the preset's value; given, it is this emit's. `count` is rounded; a count range of the preset is drawn each emit. `dirX` and `dirY` are a unit direction: with the preset's `speed` (and `spread`) they launch the particles, in the place of the preset's own `dirX`, `dirY` or `angleXY`; a `faceDirection` preset turns each particle to them. A preset with only `vx` and `vy` has no heading to turn. A direction of `(0, 0)` is a direction: pass `undefined` for none.
-- **The next emit's few other keys**, chained before it. Each holds for that one emit on this thread, then clears. They act on `emit` too:
+- **A few other keys for one emit: a `with*` chain.** Any `with*` on `ParticleEmitter` starts a chain; the chain's own `with*` add to it, and its `emitPreset` (or `emit`) is the one emit they act on, which spends them. Nothing is left over: a chain whose emit a branch skipped changes no other emit, neither one made straight from `ParticleEmitter`, nor a follower's, nor the next chain's. The chain is one object for the thread, so it allocates nothing:
 
 | Override | What it does |
 | --- | --- |

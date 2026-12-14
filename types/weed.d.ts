@@ -6081,16 +6081,19 @@ export declare class ParticleEmitter {
    *   own dirX, dirY or angleXY), and where a `faceDirection` preset's particles face
    */
   static emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
-  /** The next emit on this thread (emitPreset or emit) launches every particle at this vz (px of height per frame, positive up). Chains into the emit. */
-  static withVz(vz: number): typeof ParticleEmitter;
-  /** The next emit on this thread flips every particle so. */
-  static withFlip(flipX: boolean, flipY: boolean): typeof ParticleEmitter;
-  /** The next emit on this thread multiplies every value and range end of its scale (from and to) by `factor`. */
-  static withScaleFactor(factor: number): typeof ParticleEmitter;
-  /** The next emit on this thread multiplies every value and range end of its alpha (from and to) by `factor`. */
-  static withAlphaFactor(factor: number): typeof ParticleEmitter;
-  /** The next emit on this thread multiplies its `speed` (both range ends) by `factor`; not vx, vy or vz. */
-  static withSpeedFactor(factor: number): typeof ParticleEmitter;
+  /**
+   * Starts a {@link ParticleEmitChain}: its emit launches every particle at this vz (px of height per frame, positive up).
+   * A new chain clears what an earlier one left; only the chain's own emit reads it.
+   */
+  static withVz(vz: number): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit flips every particle so. */
+  static withFlip(flipX: boolean, flipY: boolean): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit multiplies every value and range end of its scale (from and to) by `factor`. */
+  static withScaleFactor(factor: number): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit multiplies every value and range end of its alpha (from and to) by `factor`. */
+  static withAlphaFactor(factor: number): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit multiplies its `speed` (both range ends) by `factor`; not vx, vy or vz. */
+  static withSpeedFactor(factor: number): ParticleEmitChain;
   /**
    * DX-GPCLEAR: every particle of a layer is gone at once (in the air and resting), whichever thread emitted it: a level
    * restart without a scene reload. An emit after it, on the same thread, is drawn. The decals of particles still in the
@@ -6110,6 +6113,29 @@ export declare class ParticleEmitter {
   static unfollow(handle: number): boolean;
   /** DX-GPFOLLOW: another rate for a follower, particles a second (0 holds it); false when there is none. */
   static setFollowRate(handle: number, rate: number): boolean;
+}
+
+/**
+ * A with* chain: what {@link ParticleEmitter.withVz} and the other with* return. Its with* add to the chain, and its
+ * `emitPreset` or `emit` is the one emit the chain's overrides act on, which spends them. Any with* on ParticleEmitter
+ * starts a new chain, and an emit made straight from ParticleEmitter (or a follower's) reads none, so a chain whose emit a
+ * branch skipped changes no other emit. One object for the thread: a chain allocates nothing.
+ */
+export interface ParticleEmitChain {
+  /** Every particle launched at this vz (px of height per frame, positive up), whatever the preset or config says. */
+  withVz(vz: number): ParticleEmitChain;
+  /** Every particle flipped so. */
+  withFlip(flipX: boolean, flipY: boolean): ParticleEmitChain;
+  /** Every value and range end of its scale (from and to) times `factor`. */
+  withScaleFactor(factor: number): ParticleEmitChain;
+  /** Every value and range end of its alpha (from and to) times `factor`. */
+  withAlphaFactor(factor: number): ParticleEmitChain;
+  /** Its `speed` (both range ends) times `factor`; not vx, vy or vz. */
+  withSpeedFactor(factor: number): ParticleEmitChain;
+  /** {@link ParticleEmitter.emit} with the chain's overrides. */
+  emit(config: ParticleEmitConfig): number;
+  /** {@link ParticleEmitter.emitPreset} with the chain's overrides. */
+  emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
 }
 
 /** Options of ParticleEmitter.follow (DX-GPFOLLOW). */

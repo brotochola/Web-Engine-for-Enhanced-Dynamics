@@ -15,8 +15,8 @@ const WEED = (await import('../../src/index.js')).default;
 const { lpcPieceAsset, pieceSheetJson, LPC_DIRECTIONS } = await import('../../src/core/animationClips.js');
 const { decodeLpc } = await import('../../src/core/lpcFile.js');
 const { AdobeAnimRegistry } = await import('../../src/core/adobeAnimRegistry.js');
-const { ParticleEmitter } = await import('../../src/core/particleEmitter.js');
-const { ARG_SPEED_FACTOR, ARG_VZ, EMIT_ARGS, clearEmitArgs } = await import('../../src/core/emitArgs.js');
+const { ParticleEmitChain, ParticleEmitter } = await import('../../src/core/particleEmitter.js');
+const { ARG_SPEED_FACTOR, ARG_VZ, EMIT_ARGS, clearEmitArgs, takeChain } = await import('../../src/core/emitArgs.js');
 const { Decal } = await import('../../src/core/decal.js');
 const { resetWarnOnce } = await import('../../src/util/dxWarn.js');
 const { checkFirstInstance } = await import('../../src/core/debug/devChecks.js');
@@ -227,7 +227,9 @@ function asEmitted(preset, x, y, z, count, dirX, dirY) {
 async function catchGore(run) {
   const emits = [];
   const stamps = [];
-  const saved = { emit: ParticleEmitter.emit, emitPreset: ParticleEmitter.emitPreset, stamp: Decal.stamp };
+  const saved = {
+    emit: ParticleEmitter.emit, emitPreset: ParticleEmitter.emitPreset, chainEmitPreset: ParticleEmitChain.emitPreset, stamp: Decal.stamp,
+  };
   ParticleEmitter.emit = (cfg) => {
     emits.push(structuredClone(cfg));
     return cfg.count;
@@ -236,6 +238,11 @@ async function catchGore(run) {
     emits.push(asEmitted(preset, x, y, z, count, dirX, dirY));
     clearEmitArgs();
     return count;
+  };
+  // A with* chain's emit: its overrides are this emit's.
+  ParticleEmitChain.emitPreset = (...args) => {
+    takeChain();
+    return ParticleEmitter.emitPreset(...args);
   };
   Decal.stamp = (cfg) => {
     stamps.push({ ...cfg });
@@ -246,6 +253,7 @@ async function catchGore(run) {
   } finally {
     ParticleEmitter.emit = saved.emit;
     ParticleEmitter.emitPreset = saved.emitPreset;
+    ParticleEmitChain.emitPreset = saved.chainEmitPreset;
     Decal.stamp = saved.stamp;
   }
 }

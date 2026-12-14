@@ -15,6 +15,7 @@ import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
+import { GPU_RECIPE, GPU_RECIPE_WORDS, GPU_RING } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { evaluateGpuParticle } from '../reference/gpuParticleEval.mjs';
 
@@ -113,6 +114,23 @@ test('follow: at the entity\'s place each frame, the offset turned with it; turn
     s.frames(2);
     p = s.bornAt(before);
     assert.ok(Math.abs(p.x - 310) < 1e-3 && Math.abs(p.y - 52) < 1e-3, `world offset: ${p.x}, ${p.y}`);
+  } finally {
+    s.restore();
+  }
+});
+
+test('follow: a with* chain the game left without its emit does not reach a follower\'s emits', { concurrency: false }, () => {
+  const s = setup();
+  try {
+    ParticleEmitter.follow(4, still(), { rate: 60 });
+    s.frames(2);
+    const ring = GpuParticles.layerOf('trail').rings[0];
+    const last = () => ((ring.header[GPU_RING.CALLS] >>> 0) - 1) & (ring.callRows - 1);
+    const look = () => [GPU_RECIPE.SCALE_X, GPU_RECIPE.ALPHA, GPU_RECIPE.EASES].map((w) => ring.recipeBits[last() * GPU_RECIPE_WORDS + w]);
+    const plain = look();
+    ParticleEmitter.withScaleFactor(3).withAlphaFactor(0.5).withFlip(true, true);
+    s.frames(1);
+    assert.deepEqual(look(), plain);
   } finally {
     s.restore();
   }

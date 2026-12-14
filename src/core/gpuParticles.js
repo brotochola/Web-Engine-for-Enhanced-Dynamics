@@ -12,7 +12,7 @@ import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { Time } from './timeScale.js';
 import { checkEmit, checkPreset } from './debug/devChecks.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
-import { ARG_COUNT, EMIT_ARGS, clearEmitArgs } from './emitArgs.js';
+import { ARG_COUNT, EMIT_ARGS, clearEmitArgs, takeChain } from './emitArgs.js';
 import { GPU_CALL_BIRTH, writeAlong, writeGpuCall } from './gpuCallRow.js';
 import { BOX, GpuEffect } from './gpuEffect.js';
 import { cameraHeightScaleY } from '../util/cameraView.js';
@@ -234,10 +234,12 @@ export class GpuParticles {
   }
 
   /**
-   * ParticleEmitter.emit. Returns how many were emitted.
+   * ParticleEmitter.emit, and a with* chain's emit (`chained`: its overrides are this emit's). Returns how many were emitted.
    * @param {object} cfg
+   * @param {boolean} [chained]
    */
-  static _emit(cfg) {
+  static _emit(cfg, chained) {
+    if (chained) takeChain();
     const info = cfg ? this._emitLayer(cfg.layer) : null;
     if (info === null) {
       clearEmitArgs(); // the with* overrides were this emit's
@@ -254,7 +256,7 @@ export class GpuParticles {
     LITERAL.info = info;
     LITERAL.layers = this._layers;
     LITERAL.atlas = SpriteSheetRegistry.atlas;
-    const n = this._emitPreset(0);
+    const n = this._emitPreset(false, 0);
     LITERAL.layers = null; // 0 is nobody's preset: an emitPreset(0) throws
     return n;
   }
@@ -300,7 +302,13 @@ export class GpuParticles {
     }
     preset.info = this._emitLayer(config.layer);
     if (preset.info === null) return;
-    preset.effect.compile(config);
+    try {
+      preset.effect.compile(config);
+    } catch (error) {
+      preset.info = null;
+      clearEmitArgs();
+      throw error;
+    }
     preset.layers = this._layers;
     preset.atlas = SpriteSheetRegistry.atlas;
   }
@@ -308,9 +316,14 @@ export class GpuParticles {
   /**
    * One emit of preset `k` (0: the config _emit has just compiled), with EMIT_ARGS over it, into this thread's ring of its
    * layer. The one core of every emit: past the 460 bytes of bytecode TurboFan inlines, so a game's code that emits ten
-   * presets pays the size of their fronts and no more (particlePresetFronts.test.js).
+   * presets pays the size of their fronts and no more (particlePresetFronts.test.js). `chained` comes first, so a front
+   * binds it (ParticleEmitter's false, a with* chain's true) and passes the preset alone: a chain's emit takes its
+   * overrides (takeChain), any other emit leaves them.
+   * @param {boolean} chained
+   * @param {number} k
    */
-  static _emitPreset(k) {
+  static _emitPreset(chained, k) {
+    if (chained) takeChain();
     const preset = PRESETS[k];
     if (preset === undefined) {
       clearEmitArgs();

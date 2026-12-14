@@ -152,6 +152,36 @@ test('the with* overrides act on the next emit of a preset and of emit alike, an
   }
 });
 
+test('a with* chain whose emit a branch skipped leaks into no other emit: a direct one, nor the next chain', () => {
+  startScene();
+  try {
+    const place = { x: 100, y: 200, z: 20, count: 5, dirX: 1, dirY: 0 };
+    const preset = ParticleEmitter.define({ layer: 'smoke', ...SMOKE });
+    const skipped = () => ParticleEmitter.withVz(6).withFlip(true, true).withScaleFactor(2).withAlphaFactor(0.5).withSpeedFactor(3);
+    skipped();
+    checkSame('a direct emitPreset', () => ParticleEmitter.emitPreset(preset, 100, 200, 20, 5, 1, 0), { ...SMOKE, ...place });
+    skipped();
+    checkSame('a direct emit', () => ParticleEmitter.emit({ layer: 'smoke', ...SMOKE, ...place }), { ...SMOKE, ...place });
+    skipped();
+    checkSame('the next chain has only its own', () => ParticleEmitter.withVz(4).emitPreset(preset, 100, 200, 20, 5, 1, 0),
+      { ...SMOKE, ...place, vz: 4 });
+    skipped();
+    checkSame('a chain begun by another with*', () => ParticleEmitter.withSpeedFactor(2).emit({ layer: 'smoke', ...SMOKE, ...place }),
+      { ...SMOKE, ...place, speed: { min: 2, max: 4 } });
+    // The chain is spent by its emit: kept and emitted from again, it has nothing left.
+    const chain = ParticleEmitter.withVz(6);
+    chain.emitPreset(preset, 100, 200, 20, 5, 1, 0);
+    checkSame('a spent chain', () => chain.emitPreset(preset, 100, 200, 20, 5, 1, 0), { ...SMOKE, ...place });
+    // One chain a thread: the same object each time, nothing allocated.
+    assert.equal(ParticleEmitter.withVz(1), ParticleEmitter.withFlip(true, false));
+    checkSame('a with* the chain goes on with adds to it, the last of a kind kept',
+      () => ParticleEmitter.withAlphaFactor(0.5).withVz(1).withVz(2).emitPreset(preset, 100, 200, 20, 5, 1, 0),
+      { ...SMOKE, ...place, vz: 2, alpha: { from: 0.5, to: 0 } });
+  } finally {
+    endScene();
+  }
+});
+
 test('the count is the emit\'s, or the preset\'s own: a number, a range drawn each emit, or one', () => {
   startScene();
   try {
