@@ -20,7 +20,9 @@
  * texel reads and its arithmetic).
  *
  *   node tests/bench/decoGpuDrawBench.mjs --copy [--channel chrome|chromium] [--instances 100000] [--per-parent 8]
- *     [--zoom 0.25] [--samples 9] [--output path]
+ *     [--zoom 0.25] [--samples 9] [--backends webgl,webgpu] [--output path]
+ *
+ * On WebGPU the frame less the clear is mostly the queue's round trip; its timestamps are the number to read.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -37,7 +39,7 @@ const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)))
 function parseCli(argv) {
   const o = {
     channel: 'chrome', planted: 1000000, views: [10000, 50000, 100000], modes: ['all', 'chunks'], samples: 9, output: null,
-    copy: false, instances: 100000, perParent: 8, zoom: 0.25,
+    copy: false, instances: 100000, perParent: 8, zoom: 0.25, backends: ['webgl', 'webgpu'],
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -52,6 +54,7 @@ function parseCli(argv) {
     else if (a === '--instances') o.instances = Number(next());
     else if (a === '--per-parent') o.perParent = Number(next());
     else if (a === '--zoom') o.zoom = Number(next());
+    else if (a === '--backends') o.backends = next().split(',');
     else throw new Error(`decoGpuDrawBench: unknown argument ${a}`);
   }
   return o;
@@ -59,7 +62,7 @@ function parseCli(argv) {
 
 /** --copy: world rows against attached rows from the engine's copy, each backend. */
 async function runCopy(page, o) {
-  const arg = { instances: o.instances, perParent: o.perParent, zoom: o.zoom, samples: o.samples };
+  const arg = { instances: o.instances, perParent: o.perParent, zoom: o.zoom, samples: o.samples, backends: o.backends };
   const { result: r, clocks } = await withGpuClocks(() => page.evaluate((a) => window.__DECO_GPU__.runCopy(a), arg));
   if (clocks) r.gpuClocks = clocks;
   console.log(`${o.channel}: ${r.instances} instances (${r.perParent} a parent when attached), zoom ${r.zoom}, copy ${r.copyMB} MB, ` +

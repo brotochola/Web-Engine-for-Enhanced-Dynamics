@@ -707,11 +707,11 @@ window.__DECO_GPU__ = {
     };
   },
   /** DX-GPUDECO: world rows against attached rows from the engine's copy, on WebGL2 and WebGPU. */
-  async runCopy({ instances = 100000, perParent = 8, zoom = 0.25, samples = 9 }) {
+  async runCopy({ instances = 100000, perParent = 8, zoom = 0.25, samples = 9, backends = ['webgl', 'webgpu'] }) {
     const fields = await copyFields(instances, perParent, zoom);
     const opts = { instances, zoom, samples };
-    const webgl = await copyCasesGl(fields, opts);
-    const webgpu = await copyCasesGpu(fields, opts);
+    const webgl = backends.includes('webgl') ? await copyCasesGl(fields, opts) : null;
+    const webgpu = backends.includes('webgpu') ? await copyCasesGpu(fields, opts) : null;
     return { instances, perParent, zoom, canvas: [CANVAS_W, CANVAS_H], copyMB: +(fields.world.u.byteLength / 1048576).toFixed(1), webgl, webgpu };
   },
 };
