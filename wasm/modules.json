@@ -20,7 +20,6 @@
         "wasm/gpuPack.c",
         "wasm/preRenderEmit.c",
         "wasm/shadowStamp.c",
-        "wasm/decorationSway.c",
         "wasm/decalStamp.c",
         "wasm/meshCorners.c",
         "wasm/navFlowfield.c",
@@ -70,8 +69,6 @@
         "persist_seen",
         "persist_plain",
         "stamp_light_range",
-        "sway_free_f32x4",
-        "sway_free_f32x4_u32",
         "stamp_tiles",
         "rewrite_corners",
         "rewrite_corners_u32",
@@ -235,20 +232,6 @@
       "output": "tests/fixtures/wasm/shadowStamp.wasm",
       "exports": [
         "stamp_light_range"
-      ],
-      "maxMemoryPages": 32768,
-      "test": true,
-      "engine": true
-    },
-    {
-      "name": "decorationSway",
-      "source": "wasm/test/decorationSwayDouble.c",
-      "output": "tests/fixtures/wasm/decorationSway.wasm",
-      "exports": [
-        "sway_free",
-        "sway_free_u32",
-        "sway_free_f32x4",
-        "sway_free_f32x4_u32"
       ],
       "maxMemoryPages": 32768,
       "test": true,

@@ -632,8 +632,6 @@ export function renderQueueMemorySpec(scene) {
         maxLights: lighting.maxShadowCastingLights | 0,
       }
     : null;
-  // W22: the particle worker's decoration sway (sway_free_f32x4), on the decorations block (so only with the emit's).
-  const sway = emit && emit.decorationBytes > 0 ? { decorations: config.decoration.maxDecorations | 0 } : null;
   // W9d: Pixi packs the sprite rows itself (packGpuSprites 'pixi'), with the pack kernel, on rows of its own in this
   // memory, 15 floats a row.
   // DX-ONEPATH step 1(c): and where pre-render runs the keyed pack, so Pixi's keyed batch is made as it is where Pixi packs
@@ -697,7 +695,7 @@ export function renderQueueMemorySpec(scene) {
     gpuCaps,
     // The pack and the emit run only in their kernels: every scene with a render queue makes the memory.
     enabled: true,
-    args: [maxVisibleRenderables, computeRenderQueueBufferSize(maxVisibleRenderables), computeGpuQueueBufferSize(gpuCaps), emit, stamp, sway, pixiPack],
+    args: [maxVisibleRenderables, computeRenderQueueBufferSize(maxVisibleRenderables), computeGpuQueueBufferSize(gpuCaps), emit, stamp, pixiPack],
     collect,
     painter,
   };

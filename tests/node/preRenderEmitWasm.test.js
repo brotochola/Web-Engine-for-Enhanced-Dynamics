@@ -148,7 +148,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     keyedDecorations: keyed && keyedDecorations ? DECOS : 0,
     // E-194: with `keyedLiquidFun` too, the LiquidFun particles' records (keyed by index past the decorations).
     keyedLiquidFun: keyed && liquidFun && keyedLiquidFun ? LFN : 0,
-  }, null, null, false, collect);
+  }, null, false, collect);
   const e = m.layout.emit;
   const buffers = {
     componentData: {

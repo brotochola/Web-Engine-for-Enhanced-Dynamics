@@ -7,7 +7,6 @@
 // workers still interleave (each spatial worker writes the rows of the entities it owns).
 
 import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
-import { poolSlotBytes } from './poolSlotWidth.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -122,10 +121,6 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * list (one entry per sun caster each), the stamp grid's counts, starts and items, the nearest lights per
  * caster (E-358: one record a caster, its maxShadowsPerEntity (float distance, int32 light) pairs side by side) and
  * their counts, the light table (STAMP_LIGHT_DOUBLES a light) and its column table.
- * With `sway` (W22, the decoration sway `decorationSway.wasm`, which the particle worker runs on the
- * decorations block above), the particle worker's sway arrays: the frame's active snapshot (u16), the
- * kernel's chunk list (u16), its column table and the snapshot's swaying decorations (u16). E-129: past 65 535
- * decorations the snapshot and the lists are u32 (poolSlotBytes).
  * @param {number} queueBytes computeBufferSize(maxItems)
  * @param {number} gpuQueueBytes computeGpuQueueBufferSize(caps)
  * @param {number} maxItems the queue's rows
@@ -133,7 +128,6 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * @param {null | { entities: number, spriteBytes: number, casterBytes: number, decorationBytes: number,
  *   adobe?: null | { animBytes: number, tableBytes: number } }} [emit]
  * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number }} [stamp]
- * @param {null | { decorations: number }} [sway]
  * @param {number} [pixiRows] rows of Pixi's plain sprite batch when Pixi packs it with gpuPack.wasm (W9d), else 0
  * @param {null | { entities: number, transformBytes: number, colliderBytes: number, fixtureBytes?: number,
  *   chainBytes?: number }} [collect] the sprite collect's
@@ -144,7 +138,7 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  *   `preRenderPainter*` owned by pre-render, `pixiPainter*` by Pixi, so the kernel reads the sort keys where
  *   pre-render wrote them and the two never share a state
  */
-export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, tableBytes, emit = null, stamp = null, sway = null, pixiRows = 0, collect = null, painter = null, pixiExtra = null) {
+export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, tableBytes, emit = null, stamp = null, pixiRows = 0, collect = null, painter = null, pixiExtra = null) {
   const n = maxItems | 0;
   const regions = [
     { name: 'guard', owner: 'nobody', bytes: NULL_GUARD_BYTES },
@@ -253,17 +247,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'stampScanBounds', owner: 'pre-render', bytes: STAMP_SCAN_BOUNDS_DOUBLES * 8 },
       { name: 'stampLights', owner: 'pre-render', bytes: (stamp.maxLights | 0) * STAMP_LIGHT_DOUBLES * 8 },
       { name: 'stampTable', owner: 'pre-render', bytes: STAMP_TABLE_SLOTS * 4 },
-    );
-  }
-  if (sway) {
-    const d = sway.decorations | 0;
-    const s = poolSlotBytes(d);
-    regions.push(
-      { name: 'swaySnapshot', owner: 'particle', bytes: d * s },
-      { name: 'swayList', owner: 'particle', bytes: SWAY_LIST_CAP * s },
-      { name: 'swayTable', owner: 'particle', bytes: SWAY_TABLE_SLOTS * 4 },
-      // E-506: the snapshot's swaying decorations, the list the sway kernels walk.
-      { name: 'swaySwaying', owner: 'particle', bytes: d * s },
     );
   }
   if ((pixiRows | 0) > 0 || pixiExtra) {
@@ -426,11 +409,6 @@ export const RAY_TABLE_BYTES = RAY_TABLE_SLOTS * 4 + RAY_LANES * RAY_LANE_DOUBLE
 export const GATHER_TABLE_SLOTS = 64;
 /** One gather event record: kind, entity, occluder slot, pad (i32 each), the display pose (four doubles). */
 export const GATHER_EVENT_BYTES = 48;
-
-/** The decorations the sway kernel lets through its early continues at a time (its chunk list). */
-export const SWAY_LIST_CAP = 1024;
-/** Room for the sway kernel's column table (decorationSwayClient.js SWAY_SLOTS). */
-export const SWAY_TABLE_SLOTS = 32;
 
 /** The stamp grid's cells: gpuShadowCasters.js's STAMP_GRID_MAX_CELLS, the length of its counts array. */
 export const STAMP_GRID_CELLS = 128 * 128;

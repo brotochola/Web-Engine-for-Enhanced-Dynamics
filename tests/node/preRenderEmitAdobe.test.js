@@ -201,7 +201,7 @@ async function setup({
     // and BulletComponent among the emit's blocks, Transform's pose in the collect's.
     lightBytes: LightEmitter.getBufferSize(N),
     bulletBytes: BulletComponent.getBufferSize(POOL),
-  }, null, null, false, {
+  }, null, false, {
     entities: N, transformBytes: Transform.getBufferSize(N), colliderBytes: 0, rigidBodyBytes: 0, bullets: null, visibility: null,
   }, { preRender: true, pixi: false });
   const e = m.layout.emit;
