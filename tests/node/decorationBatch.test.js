@@ -52,15 +52,14 @@ function play(scene, batch, seed, n) {
       ? { count, parent: p, localX: { min: -30, max: 30 }, localY: -5, sway: rnd() < 0.5 }
       : { count, x: { min: -200, max: 8200 }, y: { min: -200, max: 6200 }, sway: rnd() < 0.5, alpha: { min: 0.2, max: 1 } };
     let made = 0;
+    // DX-GPUDECO: an attached burst stops where its parent's attachment row is full (the spawns list them there); a
+    // spawn that returns -1 has said why (a full pool or a full row).
     if (batch) made = DecorationPool.spawnMany(config);
-    else for (let k = 0; k < count; k++) { if (DecorationPool.spawn(config) < 0) { console.warn('DecorationPool: No free slots available'); break; } made++; }
+    else for (let k = 0; k < count; k++) { if (DecorationPool.spawn(config) < 0) break; made++; }
     // The slots it took are the list's last `made` rows.
     const data = DecorationPool.activeDecorationsData;
-    for (let k = data[0] - made; k < data[0]; k++) {
-      const i = data[1 + k];
-      live.push(i);
-      if (attached) DecorationPool.pushAttached(p, i);
-    }
+    for (let k = data[0] - made; k < data[0]; k++) live.push(data[1 + k]);
+    if (attached) assert.ok(DecorationPool.getAttachedCount(p) <= 64, 'no more than its row');
   };
   const ids = new Int32Array(4096);
   for (let round = 0; round < 40; round++) {

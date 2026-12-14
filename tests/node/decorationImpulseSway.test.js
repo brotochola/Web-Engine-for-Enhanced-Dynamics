@@ -70,7 +70,7 @@ const clockAt = (ms) => Time._setSimNow(ms);
 
 test('N-673: a world decoration\'s impulse ends by the GPU\'s clock: sway reads false after it, and a new impulse starts', () => {
   const D = DecorationComponent;
-  buildPoolScene({ decorations: 16, world: [2000, 2000] });
+  buildPoolScene({ decorations: 16, maxAttached: 4, world: [2000, 2000] });
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   try {
     clockAt(1000);
@@ -141,7 +141,7 @@ test('N-673: a world decoration\'s impulse ends by the GPU\'s clock: sway reads 
 
 test('N-673: an attached decoration\'s impulse still ends when the particle worker\'s pass writes SWAY_OFF', () => {
   const D = DecorationComponent;
-  buildPoolScene({ decorations: 16, world: [2000, 2000] });
+  buildPoolScene({ decorations: 16, maxAttached: 4, world: [2000, 2000] });
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   try {
     clockAt(1000);

@@ -149,7 +149,7 @@ function assertCopyRow(copy, i, label) {
 }
 
 test('every public setter writes a world-owned decoration and marks it: the renderer\'s copy takes it', () => {
-  buildPoolScene({ decorations: SLOTS, world: [2000, 2000] });
+  buildPoolScene({ decorations: SLOTS, maxAttached: 4, world: [2000, 2000] });
   const copy = new DecorationCopy(SLOTS, null);
   taken(copy);
   const setters = publicSetters();
@@ -168,7 +168,7 @@ test('every public setter writes a world-owned decoration and marks it: the rend
 });
 
 test('every public setter writes an attached decoration and marks nothing: its copy row stays empty', () => {
-  buildPoolScene({ decorations: SLOTS, world: [2000, 2000] });
+  buildPoolScene({ decorations: SLOTS, maxAttached: 4, world: [2000, 2000] });
   const copy = new DecorationCopy(SLOTS, null);
   taken(copy);
   for (const [label, c, set] of publicSetters()) {
@@ -228,7 +228,7 @@ function lightsFrames(ids, frames) {
 }
 
 test('setAlpha and setLocalPosition, a frame\'s calls, allocate nothing on world-owned or attached decorations', async () => {
-  buildPoolScene({ decorations: SLOTS, world: [2000, 2000] });
+  buildPoolScene({ decorations: SLOTS, maxAttached: 4, world: [2000, 2000] });
   const ids = new Int32Array(16);
   for (let j = 0; j < 8; j++) ids[j] = Decoration.spawn({ x: 100 + j, y: 200 });
   for (let j = 8; j < 16; j++) ids[j] = Decoration.spawn({ parent: j, localX: 0, localY: 0 });

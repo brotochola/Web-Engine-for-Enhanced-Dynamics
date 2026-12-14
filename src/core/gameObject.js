@@ -231,11 +231,7 @@ function addDecorationAt(i, who, texture, localX, localY, scaleX, scaleY, zIndex
     texture,
     ...extra,
   });
-  if (decoIndex < 0) return -1;
-  if (!DecorationPool.pushAttached(i, decoIndex)) {
-    DecorationPool.despawn(decoIndex);
-    return -1;
-  }
+  // DX-GPUDECO: the spawn lists it in the entity's attachment row itself (-1 when another thread filled the row since).
   return decoIndex;
 }
 

@@ -48,6 +48,8 @@ function setupDecorationPool(count, spatial = { cellSize: 100, gridWidth: 10, gr
   DecorationPool.initialize(count);
   DecorationPool.initializeFreeList(freeListBuffer, freeListTopBuffer);
   DecorationPool.initializeActiveList(activeListBuffer, activeListLockBuffer);
+  // Four entities that can hold four attached decorations each.
+  DecorationPool.initializeAttachmentSlots(new SharedArrayBuffer(4), new SharedArrayBuffer(16 * Uint16Array.BYTES_PER_ELEMENT), 4, 4);
   DecorationSpatial.initialize(
     { head: headBuf, next: nextBuf, prev: prevBuf, cellOf: cellOfBuf, lock: lockBuf },
     { ...spatial, maxDecorations: count },
@@ -281,6 +283,53 @@ test('addDecoration past maxAttachedDecorationsPerEntity returns -1 without spen
     assert.equal(warnings.length, 1, warnings.join('\n'));
     assert.match(warnings[0], /Casa\.addDecoration returned -1: entity 4 has 2 attached decorations/);
     assert.match(warnings[0], /maxAttachedDecorationsPerEntity/);
+  } finally {
+    DecorationPool.reset();
+  }
+});
+
+// DX-GPUDECO (API 1): a spawn with a parent lists the decoration in its parent's attachment row itself (addDecoration no
+// longer does it apart), so every attached decoration is in the table and despawns with its parent. Past the row it
+// returns -1 with addDecoration's warning, before a pool slot is spent.
+test('Decoration.spawn({ parent }) lists it in its parent\'s row; past the row -1, said once; it goes with its parent', { concurrency: false }, () => {
+  buildPoolScene({ decorations: 16, maxAttached: 2, entities: 8 });
+  try {
+    let refused = [];
+    let a = -1;
+    let b = -1;
+    const warnings = collectWarnings(() => {
+      a = Decoration.spawn({ parent: 4, localX: 1, localY: 2 });
+      b = DecorationPool.spawn({ parent: 4, localX: 3, localY: 4 });
+      const active = DecorationPool.getActiveCount();
+      refused = [Decoration.spawn({ parent: 4 }), Decoration.spawn({ parent: 4 })];
+      assert.equal(DecorationPool.getActiveCount(), active, 'no pool slot spent on a refused one');
+    });
+    assert.ok(a >= 0 && b >= 0);
+    assert.deepEqual(refused, [-1, -1]);
+    assert.equal(DecorationPool.getAttachedCount(4), 2);
+    assert.deepEqual([DecorationPool.getAttachedDecorationIndex(4, 0), DecorationPool.getAttachedDecorationIndex(4, 1)], [a, b]);
+    assert.equal(warnings.length, 1, warnings.join('\n'));
+    assert.match(warnings[0], /Decoration\.spawn\(\{ parent \}\) returned -1: entity 4 has 2 attached decorations/);
+
+    // spawnMany takes what the row takes, says so, and lists each.
+    DecorationPool._attachRefusedWarned = false;
+    const more = collectWarnings(() => assert.equal(DecorationPool.spawnMany({ count: 5, parent: 5 }), 2));
+    assert.equal(DecorationPool.getAttachedCount(5), 2);
+    assert.equal(more.length, 1, more.join('\n'));
+    assert.match(more[0], /Decoration\.spawnMany\(\{ parent \}\) spawned 2 of 5: entity 5 has 2 attached decorations/);
+    assert.equal(collectWarnings(() => assert.equal(DecorationPool.spawnMany({ count: 3, parent: 5 }), 0)).length, 0, 'once');
+    const many = [DecorationPool.getAttachedDecorationIndex(5, 0), DecorationPool.getAttachedDecorationIndex(5, 1)];
+    assert.ok(many.every((i) => DecorationComponent.active[i] === 1 && DecorationComponent.parentEntityIndex[i] === 5));
+
+    // A despawn takes it out of the row; the parent's end despawns the rest (GameObject._releaseSlotResources).
+    assert.ok(Decoration.despawn(a));
+    assert.equal(DecorationPool.getAttachedCount(4), 1);
+    assert.equal(DecorationPool.getAttachedDecorationIndex(4, 0), b);
+    DecorationPool.clearAttachedAndDespawnAll(4);
+    DecorationPool.clearAttachedAndDespawnAll(5);
+    assert.equal(DecorationComponent.active[b], 0, 'gone with its parent');
+    assert.ok(many.every((i) => DecorationComponent.active[i] === 0), 'spawnMany\'s too');
+    assert.equal(DecorationPool.getActiveCount(), 0);
   } finally {
     DecorationPool.reset();
   }

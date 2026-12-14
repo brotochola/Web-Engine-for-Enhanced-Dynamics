@@ -124,6 +124,12 @@ function raiseHeaderWord(lock, word, v) {
   }
 }
 
+/** The entity a spawn's config attaches its decoration to (config.parent, an entity index), or -1: world-owned. */
+function spawnParent(config) {
+  const p = config.parent;
+  return typeof p === 'number' && p >= 0 && Number.isFinite(p) ? p | 0 : -1;
+}
+
 /** Whether a spawnMany config gives any key one value per decoration. */
 function hasPerDecorationValues(config) {
   for (let k = 0; k < PER_DECORATION_KEYS.length; k++) if (isValueList(config[PER_DECORATION_KEYS[k]])) return true;
@@ -439,28 +445,43 @@ export class DecorationPool extends SharedAtomicPool {
    * Whether entity `entityIdx` can take one more attached decoration. When it cannot (its row holds
    * maxAttachedDecorationsPerEntity already, or the scene has no attachment table) it says why, once per worker.
    * @param {number} entityIdx
-   * @param {string} [who] - the entity's class, for the message
+   * @param {string} [who] - the entity's class (or Decoration), for the message
+   * @param {string} [call] - what returns -1, for the message
    * @returns {boolean}
    */
-  static canAttach(entityIdx, who = 'entity') {
-    const countArr = this._attachedDecorationCount;
-    const maxA = this._maxAttachedPerEntity;
-    if (countArr && maxA > 0 && entityIdx >= 0 && entityIdx < this._attachmentEntityCount) {
-      if (countArr[entityIdx] < maxA) return true;
-      this._warnAttachRefused(
-        who,
-        `entity ${entityIdx} has ${maxA} attached decorations, as many as decoration.maxAttachedDecorationsPerEntity allows (raise it, up to 255)`
-      );
-      return false;
-    }
-    this._warnAttachRefused(who, `entity ${entityIdx} has no attachment row here (decoration.maxDecorations is 0?)`);
+  static canAttach(entityIdx, who = 'entity', call = 'addDecoration') {
+    if (this._attachRoom(entityIdx) > 0) return true;
+    this._warnAttachRefused(`${who}.${call} returned -1`, entityIdx);
     return false;
   }
 
-  static _warnAttachRefused(who, why) {
+  /** DX-GPUDECO: how many more decorations entity `entityIdx`'s attachment row takes (0 without a row). */
+  static _attachRoom(entityIdx) {
+    const countArr = this._attachedDecorationCount;
+    const maxA = this._maxAttachedPerEntity;
+    if (!countArr || maxA <= 0 || !(entityIdx >= 0 && entityIdx < this._attachmentEntityCount)) return 0;
+    return maxA - countArr[entityIdx];
+  }
+
+  /**
+   * DX-GPUDECO: how many of `want` decorations spawnMany attaches to `parent`: as many as its row takes, the rest
+   * refused (said once, as canAttach says it).
+   */
+  static _attachable(parent, want) {
+    const room = this._attachRoom(parent);
+    if (room >= want) return want;
+    this._warnAttachRefused(`Decoration.spawnMany({ parent }) spawned ${room} of ${want}`, parent);
+    return room;
+  }
+
+  /** A refused attachment, said once per worker: `what` happened, and why. */
+  static _warnAttachRefused(what, entityIdx) {
     if (this._attachRefusedWarned) return;
     this._attachRefusedWarned = true;
-    console.warn(`WeedJS: ${who}.addDecoration returned -1: ${why}.`);
+    const why = this._attachedDecorationCount && this._maxAttachedPerEntity > 0 && entityIdx >= 0 && entityIdx < this._attachmentEntityCount
+      ? `entity ${entityIdx} has ${this._maxAttachedPerEntity} attached decorations, as many as decoration.maxAttachedDecorationsPerEntity allows (raise it, up to 255)`
+      : `entity ${entityIdx} has no attachment row here (decoration.maxDecorations is 0?)`;
+    console.warn(`WeedJS: ${what}: ${why}.`);
   }
 
   static pushAttached(entityIdx, decoIdx) {
@@ -675,7 +696,9 @@ export class DecorationPool extends SharedAtomicPool {
    * @param {number} [config.swayFrequency=1.0] - Sway speed multiplier
    * @param {string|number} [config.layer] - Subscribe to one layer (same as layers: [layer])
    * @param {Array<string|number>} [config.layers] - Subscription list; omit = ENTITIES
-   * @returns {number} - Index of spawned decoration, or -1 if pool is full
+   * @param {number} [config.parent] - The entity it hangs from (its index): it is listed in that entity's attachment row
+   *   and despawns with it; at localX, localY from it, turned with it unless inheritParentRotation is false
+   * @returns {number} - Index of spawned decoration, or -1 if pool is full or the parent's attachment row is (said once)
    *
    * @example
    * // Spawn grass at random position with bottom anchor
@@ -690,6 +713,9 @@ export class DecorationPool extends SharedAtomicPool {
    * });
    */
   static spawn(config) {
+    // DX-GPUDECO: an attached one goes in its parent's attachment row; a full row refuses it before a slot is spent.
+    const parent = spawnParent(config);
+    if (parent >= 0 && !this.canAttach(parent, 'Decoration', 'spawn({ parent })')) return -1;
     // Acquire free index from pool (inherited from SharedAtomicPool)
     const i = this.acquireIndex();
     if (i < 0) {
@@ -718,9 +744,14 @@ export class DecorationPool extends SharedAtomicPool {
       }
     }
 
-    // World-owned only — parented decorations are resolved every frame and stay out of the hash
+    // World-owned only: an attached one is placed from its parent and stays out of the hash. It is listed in its parent's
+    // attachment row instead (DX-GPUDECO), which despawns it with its parent; a row another thread filled since the
+    // check refuses it.
     if (!hasParent) {
       DecorationSpatial.insert(i);
+    } else if (!this.pushAttached(parent, i)) {
+      this.despawn(i);
+      return -1;
     }
 
     return i;
@@ -769,13 +800,9 @@ export class DecorationPool extends SharedAtomicPool {
           ? DECORATION_INNER_Z_MAX
           : z;
 
-    const hasParent =
-      config.parent != null &&
-      typeof config.parent === 'number' &&
-      config.parent >= 0 &&
-      Number.isFinite(config.parent);
+    const parent = spawnParent(config);
+    const hasParent = parent >= 0;
     if (hasParent) {
-      const parent = config.parent | 0;
       parentEntityIndex[i] = parent;
       localX[i] = config.localX ?? 0;
       localY[i] = config.localY ?? 0;
@@ -814,7 +841,7 @@ export class DecorationPool extends SharedAtomicPool {
     }
     // N-273: the entity it is part of (a slot from the pool must not keep the last one's). N-275: an attached one is part
     // of its parent unless it says otherwise.
-    DecorationComponent.owner[i] = config.owner !== undefined ? ownerSlot(config.owner) : hasParent ? (config.parent | 0) + 1 : 0;
+    DecorationComponent.owner[i] = config.owner !== undefined ? ownerSlot(config.owner) : hasParent ? parent + 1 : 0;
 
     // Visual properties
     scaleX[i] = randomRange(config.scaleX, 1);
@@ -909,7 +936,7 @@ export class DecorationPool extends SharedAtomicPool {
    * @param {Object} config - Same as spawn(), but spawns multiple
    * @param {number} [config.count=1] - Number of decorations to spawn
    * @param {Int32Array|Uint32Array|number[]} [config.out] - With per-decoration arrays: their pool indices, in order
-   * @returns {number} - Number of decorations actually spawned
+   * @returns {number} - Number of decorations actually spawned (with a parent, no more than its attachment row takes)
    *
    * @example
    * // Spawn 100 grass decorations
@@ -926,7 +953,8 @@ export class DecorationPool extends SharedAtomicPool {
    */
   static spawnMany(config) {
     if (hasPerDecorationValues(config)) return this._spawnManyPerDecoration(config);
-    const count = config.count ?? 1;
+    const parent = spawnParent(config);
+    const count = parent >= 0 ? this._attachable(parent, config.count ?? 1) : config.count ?? 1;
     // E-650 step 3: the texture resolved once; the slots popped, and each lock taken, once a chunk (_publishSpawned).
     let textureId = 0;
     if (config.texture) textureId = SpriteSheetRegistry.getAnimationIndex('bigAtlas', config.texture) ?? 0;
@@ -941,8 +969,7 @@ export class DecorationPool extends SharedAtomicPool {
         parented[k] = this._writeSpawned(i, config, textureId) ? 1 : 0;
         this.noteReach(i);
       }
-      this._publishSpawned(slots, parented, got);
-      spawned += got;
+      spawned += this._publishSpawned(slots, parented, got);
       if (got < want) {
         console.warn('DecorationPool: No free slots available');
         break;
@@ -962,7 +989,8 @@ export class DecorationPool extends SharedAtomicPool {
         lists.push(value);
       }
     }
-    const count = config.count ?? lists[0].length;
+    const parent = spawnParent(config);
+    const count = parent >= 0 ? this._attachable(parent, config.count ?? lists[0].length) : config.count ?? lists[0].length;
     const out = config.out;
     // One config for every decoration, its per-decoration keys written before each one's columns.
     const one = Object.assign({}, config);
@@ -985,8 +1013,7 @@ export class DecorationPool extends SharedAtomicPool {
         this.noteReach(i);
         if (out) out[d] = i;
       }
-      this._publishSpawned(slots, parented, got);
-      spawned += got;
+      spawned += this._publishSpawned(slots, parented, got);
       if (got < want) {
         console.warn('DecorationPool: No free slots available');
         break;
@@ -998,10 +1025,12 @@ export class DecorationPool extends SharedAtomicPool {
   /**
    * E-650 step 3: `n` decorations whose columns are written (_writeSpawned), shown: appended to the active list under its
    * lock once, in order (the same rows and ring records as one spawn after another), then the world-owned ones
-   * (`parented[k]` 0) into the grid under its lock once.
+   * (`parented[k]` 0) into the grid under its lock once, and (DX-GPUDECO) the attached ones into their parent's
+   * attachment row, in order. Returns how many stay: one whose row another thread filled since the caller's room was
+   * read is despawned.
    */
   static _publishSpawned(slots, parented, n) {
-    if (n <= 0) return;
+    if (n <= 0) return 0;
     if (this.activeDecorationsData) {
       this._lockActiveList();
       try {
@@ -1018,6 +1047,16 @@ export class DecorationPool extends SharedAtomicPool {
         DecorationSpatial._unlockSpatial();
       }
     }
+    let stay = n;
+    for (let k = 0; k < n; k++) {
+      if (parented[k] === 0) continue;
+      const i = slots[k];
+      if (!this.pushAttached(DecorationComponent.parentEntityIndex[i], i)) {
+        this.despawn(i);
+        stay--;
+      }
+    }
+    return stay;
   }
 
   /**
