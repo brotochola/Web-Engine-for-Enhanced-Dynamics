@@ -22237,7 +22237,7 @@
       "statusText": "found 2026-11-17 on the ASUS laptop (v0.14.0 against main, then E-448 against its parent)",
       "date": "2026-11-17",
       "result": "Kept (450fda07): debug.opaquePass 'auto' leaves E-448's opaque pass off on Intel's integrated GPUs (HD 620 drew bunnyMark 100 000 +53 % and bunnyMarkStress +78 % frames without it, R-1277) and on tile-based ones (vendor guidance, not measured); AMD's APUs keep it (Ryzen 4800H Radeon: bunnyMark 100 000 43.6 fps with it, 32.0 without). Class and maker read from the WebGL renderer name (gpuClass.js).",
-      "next": "Decide the policy: the gate by GPU class (integrated and tile-based off unless far past break-even, from the renderer string DX-IGPUWARN reads) or a gate that follows the frame pacer (E-479). To know which part of the pass the HD 620 pays (vertex texture fetch, discard with depth writes, depth traffic): Intel GPA on the laptop, or shader variants behind debug switches. R-1428: E-524's phone sitting can measure the 'tiled' case. 12-14, the owner's phone: on WebGL on the Adreno 619 the pass doubles bunnyMark's frames (4 of 4 pairs, +81 to +153 %, R-2785) and never lost a drawn frame from 0.5 to 3 screens of cover (R-2789), so the tiled rule is wrong there; on WebGPU it buys nothing. The change waits for the phone plan.",
+      "next": "The owner's decision (2026-12-14): the opaque pass goes on for Adreno on WebGL only; Mali and Apple stay as they are (docs/internal/PHONE_PLAN.md stage 1, step 3). Decide the policy: the gate by GPU class (integrated and tile-based off unless far past break-even, from the renderer string DX-IGPUWARN reads) or a gate that follows the frame pacer (E-479). To know which part of the pass the HD 620 pays (vertex texture fetch, discard with depth writes, depth traffic): Intel GPA on the laptop, or shader variants behind debug switches. R-1428: E-524's phone sitting can measure the 'tiled' case. 12-14, the owner's phone: on WebGL on the Adreno 619 the pass doubles bunnyMark's frames (4 of 4 pairs, +81 to +153 %, R-2785) and never lost a drawn frame from 0.5 to 3 screens of cover (R-2789), so the tiled rule is wrong there; on WebGPU it buys nothing. The change waits for the phone plan.",
       "area": "render",
       "kind": "speed",
       "refs": [],
@@ -22261,7 +22261,8 @@
         "R-2785",
         "R-2789",
         "R-2804",
-        "R-2806"
+        "R-2806",
+        "R-2807"
       ]
     },
     {
@@ -30659,11 +30660,12 @@
         "R-2801",
         "R-2802",
         "R-2804",
-        "R-2806"
+        "R-2806",
+        "R-2807"
       ],
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-13: \"nunca testeamos ni medimos en celular ... hacé todo\". Measured 12-13 and 12-14 (AND-0 to AND-8): every scene boots and draws (R-2774), where each frame goes on the CPU, the GPU, the cores, the screen and the battery, in docs/internal/reports/ANDROID_MEASURE_ALL_2026-12.md. Its bugs are N-661 and N-662; the lamp atlas is E-653; E-502's rule on the Adreno is in R-2785 and R-2789. Nothing in the engine changed: the owner wants the plan made together first (12-14).",
-      "next": "The phone plan with the owner: steady pacing on the refresh (N-661), a frame-rate target the governor can lower, the governor's order and merging dx-android-profile (N-662), the lamp atlas (E-653), E-502 on WebGL Adreno, guide advice for game developers. Still unmeasured without root: the GPU's clock and busy share (Snapdragon Profiler or Android GPU Inspector to try)."
+      "next": "The plan made with the owner on 2026-12-14 is docs/internal/PHONE_PLAN.md: saved, not started; he starts it in a few days. Its rows: N-661, N-662, E-502, DX-PHONEFPS, E-653, E-523, E-654, E-655, E-656."
     },
     {
       "id": "N-657",
@@ -30762,11 +30764,12 @@
       ],
       "refs": [],
       "records": [
-        "R-2804"
+        "R-2804",
+        "R-2807"
       ],
       "result": "",
       "statusText": "Found on the owner's phone (R-2798, docs/internal/reports/ANDROID_MEASURE_ALL_2026-12.md): with ?sceneFixedFps=30 SurfaceFlinger shows Chrome's frames 11, 22, 33 and 45 ms apart (p10/50/90 11/33/56 ms), Android holding Chrome at 45 Hz on a 90 Hz panel. abstractWorker.js runs each worker, the renderer included, to its next deadline with a timer (src/util/fixedRate.js nextFixedDeadline); a 33.3 ms timer drifts against the refresh grid, so a frame ready just after a refresh waits for the next. On a PC at 60 Hz the same drift shows as an occasional doubled frame.",
-      "next": "Part of the phone plan the owner and I make together (12-14): the renderer draws on requestAnimationFrame and skips refreshes to hold a rate that divides the screen's (every 3rd at 90 Hz, every 2nd at 60; at 45 Hz only 45 or 22.5). Read the gaps again with perfettoRead.mjs on the phone, and on this PC with the frame recorder."
+      "next": "docs/internal/PHONE_PLAN.md stage 1, step 1 (first: DX-PHONEFPS needs it). Saved in PHONE_PLAN.md on 2026-12-14, not started: the owner starts the plan in a few days. Part of the phone plan the owner and I make together (12-14): the renderer draws on requestAnimationFrame and skips refreshes to hold a rate that divides the screen's (every 3rd at 90 Hz, every 2nd at 60; at 45 Hz only 45 or 22.5). Read the gaps again with perfettoRead.mjs on the phone, and on this PC with the frame recorder."
     },
     {
       "id": "N-662",
@@ -30784,11 +30787,12 @@
       ],
       "refs": [],
       "records": [
-        "R-2804"
+        "R-2804",
+        "R-2807"
       ],
       "result": "",
       "statusText": "Seen on the owner's phone: painterMoveStress (CPU-bound) halved for nothing at level 2 (R-2776); Predator at level 4 for 10 minutes while Android moved the screen between 60, 30, 24 and 45 Hz (R-2783). Fixed on branch dx-android-profile: a descent that buys nothing is undone (2e71bccf), and frames long for 10 s at the last level become the ceiling and better levels are tried again (a20828c8): Predator back at level 0 after 69 s (R-2786).",
-      "next": "Merge dx-android-profile once the owner reviews it (it also brings renderScale 'auto' and autoQuality 'auto', API changes he decides). DX-AUTOQUALITY stays parked otherwise."
+      "next": "The owner approved the merge of dx-android-profile (2026-12-14); docs/internal/PHONE_PLAN.md stage 1, step 2. Saved in PHONE_PLAN.md on 2026-12-14, not started: the owner starts the plan in a few days. Merge dx-android-profile once the owner reviews it (it also brings renderScale 'auto' and autoQuality 'auto', API changes he decides). DX-AUTOQUALITY stays parked otherwise."
     },
     {
       "id": "N-663",
@@ -30828,6 +30832,89 @@
       "result": "",
       "statusText": "Predator's GPU frame draw by draw on the Moto g84 (WebGPU, each draw in a pass of its own, R-2790): the atlas's clear is 1.93 ms each time it runs, every 2nd frame (the light's interval), about 0.9 ms a frame on average of 23.7. The split passes add a load and store to each draw, so the clear's own cost in a normal frame is lower; it is the largest single item after the canvas's sprites and the tilemap.",
       "next": "Part of the phone plan: clear only the atlas's rectangles that lamps in view use, or size the atlas to them on tiled GPUs (gpuClass), then time the frame again with phoneGpuRecorder.mjs on both backends. No change before the plan."
+    },
+    {
+      "id": "DX-PHONEFPS",
+      "kind": "dx",
+      "area": "engine",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "The quality governor lowers what limits the frame: when the CPU does, the whole scene's frame rate first, to a rate that divides the screen's; when the GPU does, the pixels first",
+      "aliases": [
+        "governor frame rate",
+        "auto 30 fps",
+        "whole scene at 30",
+        "governor by bottleneck",
+        "phone frame rate"
+      ],
+      "refs": [],
+      "records": [
+        "R-2807"
+      ],
+      "result": "",
+      "statusText": "The owner's decisions (2026-12-14): the lowered rate holds the whole scene (logic, physics, every worker), not only the drawing; one governor for every device, choosing by what limits the frame (the workers' STEP_MS - WAIT_MS against the frame's interval, E-97's frames in flight), not a fixed phone profile. Evidence: the whole scene at 30 halves the phone's CPU and saves 17 % of the battery with the same touch (R-2796, R-2798); Predator is CPU-bound there and the GPU half idle (R-2806). Saved in PHONE_PLAN.md on 2026-12-14, not started: the owner starts the plan in a few days.",
+      "next": "docs/internal/PHONE_PLAN.md stage 2, after N-661 (steady held rates) and N-662 (the branch merged). A config key for the lowest rate the governor may hold (proposed 30): its name and default approved by the owner before the merge; the rate readable by the game like AutoQuality.level. Measure 10 minutes each of Predator, car, selfShadow and bunnyMark on the phone (fps, frame gaps, watts, levels, heat), and on the PC that it never steps down without cause."
+    },
+    {
+      "id": "E-654",
+      "kind": "gpu",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "Half precision (mediump) in the fragment shaders where the picture does not change: Qualcomm's guide says maximize half precision, and 39 of the engine's 40 shaders declare highp",
+      "aliases": [
+        "mediump",
+        "half precision shaders",
+        "fp16 fragment"
+      ],
+      "refs": [],
+      "records": [
+        "R-2807"
+      ],
+      "result": "",
+      "statusText": "From the phone plan's reading (Qualcomm's Adreno best practices, \"Maximize half precision\"). Predator's shaders are busy 92 % of the GPU's busy time on the Adreno 619 (R-2806); the gain would show in GPU-bound scenes (bunnyMark, selfShadowStress), not in CPU-bound Predator. Saved in PHONE_PLAN.md on 2026-12-14, not started: the owner starts the plan in a few days.",
+      "next": "docs/internal/PHONE_PLAN.md stage 3. Variants behind a debug switch, the profiler's GPU cycles a frame on the phone, compareCaptures on both PC GPUs (the picture must not change)."
+    },
+    {
+      "id": "E-655",
+      "kind": "gpu",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "Predator's shaders wait on texture fetches 17 % of the time on the Adreno 619 (bunnyMark's 0.4-1 %), reading 140-170 MB a frame: mipmaps when zoomed out, then compressed atlases",
+      "aliases": [
+        "texture fetch stall",
+        "compressed atlas",
+        "astc",
+        "texture bandwidth phone"
+      ],
+      "refs": [],
+      "records": [
+        "R-2807"
+      ],
+      "result": "",
+      "statusText": "The Adreno's counters (R-2806). Qualcomm's guide: ASTC texture compression, fewer texture samples in vertex shaders. ASTC is a phone format; a PC needs another, so compressed atlases mean a transcoder (research). Saved in PHONE_PLAN.md on 2026-12-14, not started: the owner starts the plan in a few days.",
+      "next": "docs/internal/PHONE_PLAN.md stage 3: first check the atlas's mip levels are sampled when Predator zooms out (atlasMipmapFilter), and which of our vertex shaders read textures; then the compressed-atlas research."
+    },
+    {
+      "id": "E-656",
+      "kind": "gpu",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "WebGPU costs Predator 2.5 times the GPU cycles a frame of WebGL on the Adreno 619 (18.9 M against 7.6 M), for fewer frames: why",
+      "aliases": [
+        "webgpu adreno",
+        "webgpu phone cost",
+        "dawn vulkan adreno"
+      ],
+      "refs": [],
+      "records": [
+        "R-2807"
+      ],
+      "result": "",
+      "statusText": "The Adreno's counters (R-2806): 70 % busy at a 584 MHz mean on WebGPU against 45 % at 390 MHz on WebGL. WebGL is the engine's default backend unless a scene needs WebGPU, and stays so. Saved in PHONE_PLAN.md on 2026-12-14, not started: the owner starts the plan in a few days.",
+      "next": "docs/internal/PHONE_PLAN.md stage 3: the passes' loads and stores (webgpuFrameRecorder --split-passes on the phone, R-2790), the formats, and whether Dawn's Vulkan path on this driver is the cost."
     }
   ],
   "records": [
@@ -56608,6 +56695,15 @@
       "title": "The Adreno 619's own counters without root (Snapdragon Profiler): Predator on WebGL leaves the GPU half idle at a low clock; WebGPU costs it 2.5x the GPU cycles; the opaque pass cuts bunnyMark's 5.8x and costs Predator nothing",
       "verdict": "note",
       "text": "The Adreno 619's own counters on the owner's Moto g84, without root: Qualcomm's Snapdragon Profiler (2026.11) in\nRealtime mode, its service running as adb's shell (`/dev/kgsl-3d0` is open to it; `/sys/class/kgsl` and the kernel's\nGPU trace events stay closed). Seven runs on clean main 60a20bca (port 8002), one each, screen at 60 Hz, on the charger,\n36-37 °C battery, the profiler sampling every 50 ms (its service took about 3 % of a core). Counters averaged over each\nrun's measured window; the profiler's clock (the phone's) is the PC's + 44 s, found by matching the runs to the GPU's\nbusy spans (36.5 % busy inside runs, 0.6 % between). GPU ms a frame = busy share / drawn fps; cycles = that x the mean\nclock.\n\n| Run | Drawn fps | GPU busy | Mean clock MHz | GPU ms a frame | M cycles a frame | Read MB a frame | Write MB a frame | Texture fetch stall |\n|---|---|---|---|---|---|---|---|---|\n| Predator free, WebGL | 23.5 | 45.5 % | 390 | 19.4 | 7.6 | 168 | 25 | 16.8 % |\n| Predator held at 30, WebGL | 29.9 | 51.4 % | 432 | 17.2 | 7.4 | 137 | 18 | 17.8 % |\n| Predator free, WebGPU | 21.5 | 69.6 % | 584 | 32.4 | 18.9 | 142 | 35 | 15.5 % |\n| bunnyMark 20 000, opaque pass off, WebGL | 29.0 | 82.8 % | 702 | 28.6 | 20.1 | 83 | 76 | 0.4 % |\n| bunnyMark 20 000, opaque pass on, WebGL | 58.4 | 48.0 % | 419 | 8.2 | 3.4 | 46 | 23 | 1.1 % |\n| Predator, opaque pass off, WebGL | 24.0 | 45.4 % | 390 | 18.9 | 7.4 | 168 | 24 | 16.8 % |\n| Predator, opaque pass on, WebGL | 23.4 | 45.3 % | 390 | 19.4 | 7.6 | 167 | 23 | 16.9 % |\n\n- **Predator on WebGL is not GPU-bound on this phone:** the GPU is busy under half the time and Android keeps it at a low\n  clock (390 MHz mean). The CPU sets the frame (R-2798); the GPU has room to spare.\n- **WebGPU costs Predator 2.5 times the GPU's cycles a frame of WebGL** (18.9 M against 7.6 M), for fewer frames. The\n  engine's default backend is WebGL unless the scene needs WebGPU; on an Adreno that is also the cheaper one.\n- **E-502's opaque pass on WebGL on the Adreno:** in bunnyMark 20 000 it cuts the GPU's cycles a frame 5.8 times and the\n  writes 3.3 times (58.4 fps against 29.0, the screen's 60 then the limit). In Predator it changes nothing on the GPU\n  (7.4 M against 7.6 M cycles, same traffic): no GPU cost where there is little overdraw. The tiled rule (off) is wrong\n  here, and the pass's GPU-side break-even, which R-2789 could not read without these counters, is below Predator's cover.\n- **Predator's textures stall the shaders 17 % of the time** (bunnyMark's 0.4-1 %), and it reads about 140-170 MB a\n  frame (4 GB/s, the bus about 20 % busy): the atlases' sampling, a lead for the GPU side once the CPU side is lighter.\n- **Held at 30 the GPU's work a frame is the same** (7.4 M cycles against 7.6 M); the frames simply come more evenly\n  spaced against the CPU's load. Free ran 23.5 fps here against 29.9 held, with the profiler running.\n\nThe profiler: installed by the owner; its .NET GTK bindings were missing (Program Files is not writable from this\nsession), so it runs from a copy at D:\\perf-tools\\SnapdragonProfiler with the 8 GtkSharp 3.24.24.38 DLLs from nuget.org,\nstarted with platform-tools' adb (version 37) on PATH. Its realtime data is a SQLite database\n(Documents\\SnapdragonProfiler\\<session>\\sdp.db: tblDataLog joined to tblMetricDouble by valueID, Metric for names),\nread with node:sqlite. The owner picks the metrics in its window; there is no command line."
+    },
+    {
+      "id": "R-2807",
+      "date": "2026-12-14",
+      "time": "14:29",
+      "timeFrom": "recorded",
+      "title": "The phone plan saved with the owner's four decisions (PHONE_PLAN.md): the whole scene at 30, one governor by what limits the frame, the opaque pass on Adreno and WebGL, the phone branch merges; not started",
+      "verdict": "note",
+      "text": "The phone plan, made with the owner on 2026-12-14 and saved in docs/internal/PHONE_PLAN.md: not started, he starts it in\na few days.\n\nThe owner's four decisions:\n1. Lowering to 30 holds the whole scene (logic, physics, every worker), not only the drawing.\n2. One governor for every device, choosing by what limits the frame (CPU: the frame rate first; GPU: the pixels first),\n   not a fixed phone profile.\n3. E-502: the opaque pass goes on for Adreno on WebGL only; Mali and Apple stay as they are.\n4. dx-android-profile merges (renderScale 'auto', autoQuality 'auto', N-662's fixes).\n\nRows filed: DX-PHONEFPS (the governor's frame-rate step), E-654 (half precision), E-655 (texture-fetch stalls),\nE-656 (WebGPU on the Adreno). Order: N-661, N-662's merge, E-502 on Adreno, DX-PHONEFPS, then the GPU rows (E-653,\nE-523, E-654 to E-656), the CPU lane, the guide page and the phone in each release's measure:all."
     }
   ],
   "leads": [
