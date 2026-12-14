@@ -17,27 +17,6 @@ faults (spawns, despawns, loads, rays, bullets, queries, joints, the camera, pau
 never reached Box2D, small casters' shadows on WebGL, lamps whose shadows came out in blocks, the lines at a repeated
 texture's repeats, an `.lpc` character's layers out of order.
 
-**What a game must change** (each in its item below):
-- Particles: `emitGpu`, `emitFlat`, `emitZenithal`, `emitAlongLine`, `defineFlat`, `defineZenithal`, `ParticleComponent`,
-  `LAYER_KIND.GPU_PARTICLES`, `sortY`, `gpuRings`, `renderer.maxPainterSplits`, `lighting.maxParticleLights`,
-  `CAMERA_TYPES` and `PARTICLE_SORT_BIAS` are gone: `emit` and `define` (the table in its item). `lifespan: 0` is over at
-  once (`Infinity` is no end).
-- Bullets: `spawnPreset`'s fourth argument is the muzzle's height, positive up (it was `offsetY`, negative up);
-  `trailWidth`, `anchorX`/`anchorY`, `rotation`, `spriteRotation`, `spriteRotC`/`spriteRotS`, `offsetY` and `layers` throw;
-  a bullet's `layer` is a particle layer.
-- Sound: `static audios` is an object by name; `play(name, x, y, z)` replaces the nine-argument `play`; `stopVoice`
-  replaces `stopSlot`; `importSoundIdMap`, `exportSoundIdMap` and a manifest's `id`, `url` and `path` are gone.
-- A baked atlas must be baked again (`assets.bigAtlas` is `{ data, image }`), and so must one with sheets exported with
-  trimming; a game that moved such a sprite by hand to hide the jump takes that out.
-- Saves are format 11: a save of v0.17.0 or v0.18.0 is refused.
-- An Adobe character stands on its 0,0 in every clip: positions made up by clip come out.
-- `particle.swayFrequencyBuckets`, `decoration.swayDecimation` and `DecorationPool.swayFrequencyBuckets` are gone.
-- Gone from `SpriteSheetRegistry` and `Scene`: the loader's own pieces (`register`, `createBigAtlas`,
-  `prepareAdobeAnimateAssets`…); from the types, `Layer.setStaticBackground` and its sisters, `Layer.ENTITIES` and the
-  like, `Query.bindWorker`, `setWall`'s options.
-- Module-level state of a game's own files now stays in the workers across a scene change: reset it in `create()`, or
-  pass `keepWorkers: false`.
-
 **Measured against v0.18.0**: measure:all on GitHub's machines, 2026-12-14 (running; the table goes here).
 
 - **One `ParticleEmitter.emit`, and every particle on the GPU** (DX-ONEEMIT). The CPU particles are gone, with

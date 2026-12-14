@@ -20,7 +20,6 @@ A new game: [`START.md`](./START.md), three files to copy into an empty folder a
 | [`ENTITY_TEMPLATE.js`](./ENTITY_TEMPLATE.js) | A minimal entity, with worker-safe imports and lifecycle hooks |
 | [`DEPLOY.md`](./DEPLOY.md) | The two headers `SharedArrayBuffer` needs, per host (Vercel, Netlify, GitHub Pages, itch.io, …) |
 | [`COMMON_MISTAKES.md`](./COMMON_MISTAKES.md) | What the engine warns about (once, in the console), what each mistake did before, how to fix it |
-| [`MIGRATING.md`](./MIGRATING.md) | Moving a game to a new release: what each release makes a game change (from v0.18.0: particles, bullets, the baked atlas, sound, saves) |
 
 ## Subsystems
 
