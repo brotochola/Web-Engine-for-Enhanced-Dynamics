@@ -488,13 +488,15 @@ L3, L2, L4, runs both suites, then the captures, the sittings and the GPU draws 
 - **A slot's leftovers.** Nothing despawns an attached decoration whose parent died (the particle worker's orphan pass
   went), so a spawn that races its parent's despawn on another worker could follow the slot's next entity. The three
   pops of an entity slot (a logic worker's, the page's, a custom worker's) despawn what the row still holds.
+- **Buenos Aires' mirrored trees** (`_espejo`, 1 141 of 2 196) were mirrored twice since the package came: the Editor de
+  Barrios turned their numbers over and also wrote `fl: 1`, which `Arbol` turns over again. The package's 53 such
+  prefabs lose `fl` and the editor stops writing it (its commit ca5eb4b); a demo test holds the package to it.
 - **Open, measured or watched:**
   - The insertion pass that keeps the parents in order is O(A²) at worst (a frame where every key changed order);
     kernel case (b) of `attachedGpuMicrobench` measures it against the sorted case.
   - Followers in a custom layer are merged again every frame, and a custom layer's parent is held one frame apart
     from the main queue's.
   - Custom layers cull their parents with the main camera's view.
-  - Buenos Aires' mirrored trees (`_espejo`) were already mirrored twice before this plan (a demo bug, not fixed here).
 
 ## Order
 
