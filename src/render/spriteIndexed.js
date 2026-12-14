@@ -312,17 +312,46 @@ const PIECE_PAINTER_WGSL = `f32(min(min((weedInstance - weedPieceLayerIndex) & $
 
 /**
  * N-534, N-656 (GLSL): a vertex shader with pixel depth whose by-row program draws pieces stands their layers' depth on
- * the root (PIECE_DEPTH_FOOT_GLSL), in the root's painter step (PIECE_PAINTER_GLSL); any other source comes back as it
- * was. pixelDepthVertex calls it over a colour program that took the pieces first; spriteIndexedVertex over a G-buffer
- * program whose depth came first.
+ * the root (PIECE_DEPTH_FOOT_GLSL), in the root's painter step (PIECE_PAINTER_GLSL); DX-GPUDECO: and an attached
+ * decoration's depth foot code on its parent's foot (decoFootOnParentGlsl); any other source comes back as it was.
+ * pixelDepthVertex calls it over a colour program that took the pieces first; spriteIndexedVertex over a G-buffer program
+ * whose depth came first.
  */
 export function pieceRootDepthGlsl(source) {
-  return source.includes(PIECE_ROW_DECL_GLSL) ? layersOnRootGlsl(source) : source;
+  const out = source.includes(PIECE_ROW_DECL_GLSL) ? layersOnRootGlsl(source) : source;
+  return out.includes(DECO_ON_PARENT_DECL_GLSL) ? decoFootOnParentGlsl(out) : out;
 }
 
 /** pieceRootDepthGlsl's edit, whether or not the source declares the pieces yet. */
 function layersOnRootGlsl(source) {
   return source.split(DEPTH_FOOT_LINE_GLSL).join(PIECE_DEPTH_FOOT_GLSL).split(PAINTER_STEP_GLSL).join(PIECE_PAINTER_GLSL);
+}
+
+/**
+ * DX-GPUDECO: an attached decoration's depth foot code (decorationStatics.js: its sortOffsetY) counts from its parent's
+ * foot (weedDecoPose's `foot`, the line its parent sorts at, N-450), where a world row's and any other row's counts from
+ * its own y: in pixel depth's foot (pixelDepth.js DEPTH_FOOT_GLSL, DEPTH_FOOT_WGSL) and in the face map's (faceMap.js
+ * FOOT_SORT_GLSL, FOOT_SORT_WGSL), as a piece layer stands on its root (PIECE_DEPTH_FOOT_GLSL). A row without a code keeps
+ * its drawn y. The by-row programs' locals weedDecoOnParent and weedDecoFootY say which and where.
+ */
+const DECO_ON_PARENT_DECL_GLSL = '  bool weedDecoOnParent = false;\n';
+const DEPTH_FOOT_ADD_GLSL = 'depthFootY += (float(dfFoot) - ';
+const DECO_DEPTH_FOOT_GLSL = 'depthFootY = (weedDecoOnParent ? weedDecoFootY : depthFootY) + (float(dfFoot) - ';
+const DEPTH_FOOT_ADD_WGSL = 'depthFootY += (f32(dfFoot) - ';
+const DECO_DEPTH_FOOT_WGSL = 'depthFootY = select(depthFootY, weedDecoFootY, weedDecoOnParent) + (f32(dfFoot) - ';
+const FOOT_SORT_ADD_GLSL = 'vFootY = aInstXY.y + (float(sortFoot) - ';
+const DECO_FOOT_SORT_GLSL = 'vFootY = (weedDecoOnParent ? weedDecoFootY : aInstXY.y) + (float(sortFoot) - ';
+const FOOT_SORT_ADD_WGSL = 'out.vFootY = aInstXY.y + (f32(sortFoot) - ';
+const DECO_FOOT_SORT_WGSL = 'out.vFootY = select(aInstXY.y, weedDecoFootY, weedDecoOnParent) + (f32(sortFoot) - ';
+
+/** DX-GPUDECO (GLSL): the depth and face map feet of a by-row program's attached decorations on their parents' foot. */
+function decoFootOnParentGlsl(source) {
+  return source.split(DEPTH_FOOT_ADD_GLSL).join(DECO_DEPTH_FOOT_GLSL).split(FOOT_SORT_ADD_GLSL).join(DECO_FOOT_SORT_GLSL);
+}
+
+/** decoFootOnParentGlsl in WGSL. */
+function decoFootOnParentWgsl(source) {
+  return source.split(DEPTH_FOOT_ADD_WGSL).join(DECO_DEPTH_FOOT_WGSL).split(FOOT_SORT_ADD_WGSL).join(DECO_FOOT_SORT_WGSL);
 }
 
 /**
@@ -992,6 +1021,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   }
   // N-534, N-656: a G-buffer program's depth came before the pieces (pieceRootDepthGlsl).
   if (pieces) out = layersOnRootGlsl(out);
+  // DX-GPUDECO: and before the attached decorations' feet (decoFootOnParentGlsl).
+  if (byRow) out = decoFootOnParentGlsl(out);
   if (byRow) {
     // DX-WORLD3D 1b: drawn raised by the row's lift (a caster row's shadow programs pass no poseBlock: their cards take
     // z in their own rows).
@@ -1045,11 +1076,15 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     (frame ? PIECE_CAST_GLSL : '') +
     main +
     (byRow
-      // E-203: a decoration row (DECO_ROW_MARK) stands where the copy says, at its sway, without a lift.
+      // E-203: a decoration row (DECO_ROW_MARK) stands where the copy says, at its sway, without a lift. DX-GPUDECO: an
+      // attached one with its parent's lift, its parent's scale (weedDecoScale, which multiplies its own) and the foot
+      // its depth counts from (weedDecoFootY where weedDecoOnParent).
       ? '  int weedPr = int(aInstRow & 0xffffffu);\n  float weedLift = 0.0;\n  float weedDecoFade = 1.0;\n' +
+        `  vec2 weedDecoScale = vec2(1.0);\n  float weedDecoFootY = 0.0;\n${DECO_ON_PARENT_DECL_GLSL}` +
         '  if ((aInstRow >> 24u) == 255u) {\n' +
-        (shadow && casterRows ? '    vec2 weedDr;\n    weedDecoPose(uint(weedPr), aInstXY, weedDr, weedDecoFade);\n'
-          : '    weedDecoPose(uint(weedPr), aInstXY, aInstRotCS, weedDecoFade);\n') +
+        (shadow && casterRows
+          ? '    vec2 weedDr;\n    weedDecoPose(uint(weedPr), aInstXY, weedDr, weedDecoFade, weedLift, weedDecoFootY, weedDecoScale, weedDecoOnParent);\n'
+          : '    weedDecoPose(uint(weedPr), aInstXY, aInstRotCS, weedDecoFade, weedLift, weedDecoFootY, weedDecoScale, weedDecoOnParent);\n') +
         `  } else {\n    aInstXY = vec2(weedPose(weedPr), weedPose(weedPr + ${poseBlock}));\n` +
         (shadow && casterRows ? '' : `    aInstRotCS = vec2(weedPose(weedPr + ${2 * poseBlock}), weedPose(weedPr + ${3 * poseBlock}));\n`) +
         `    weedLift = weedPose(weedPr + ${4 * poseBlock});\n  }\n`
@@ -1063,11 +1098,13 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     '  uvec4 weedS0 = texelFetch(uStatics, weedTexel, 0);\n' +
     '  uvec4 weedS1 = texelFetch(uStatics, weedTexel + ivec2(1, 0), 0);\n' +
     '  uvec4 weedS2 = texelFetch(uStatics, weedTexel + ivec2(2, 0), 0);\n' +
-    '  aInstScale = uintBitsToFloat(weedS0.xy);\n' +
+    (byRow ? '  aInstScale = uintBitsToFloat(weedS0.xy) * weedDecoScale;\n' : '  aInstScale = uintBitsToFloat(weedS0.xy);\n') +
     '  aInstAnchor = uintBitsToFloat(weedS0.zw);\n' +
     '  aInstTexId = weedAnimTex(weedS1);\n' +
     '  aInstTileInv = uintBitsToFloat(uvec2(weedS1.w, weedS2.x));\n' +
     '  aInstTileOff = uintBitsToFloat(weedS2.yz);\n' +
+    // DX-GPUDECO: a face under a parent flipped in x looks the other way (its east and west swap).
+    (byRow ? '  if (weedDecoScale.x < 0.0) aInstTileOff.x = weedDecoFaceMirror(aInstTileOff.x);\n' : '') +
     (frame
       ? CASTER_WAY_GLSL +
         // A piece's cast code (bit 30) is no frame: a sprite's statics with one draw nothing.
@@ -1212,7 +1249,9 @@ export const POSES_BINDING = 7;
 /**
  * E-203: a by-row WGSL program's pose (aInstXY, aInstRotCS as `decl`s), lift (weedLift) and zoom fade (weedDecoFade)
  * from the row word `word` (weedPr its low 24 bits, declared before): a queue row's from uPoses, a decoration row's
- * (DECO_ROW_MARK) from the copy (decorationGpuSway.js weedDecoPose).
+ * (DECO_ROW_MARK) from the copy (decorationGpuSway.js weedDecoPose). DX-GPUDECO: an attached decoration's lift is its
+ * parent's, and weedDecoScale (its parent's scale, 1, 1 for any other row), weedDecoFootY and weedDecoOnParent go to the
+ * statics' reads (decoRowWgsl).
  * @param {number} block
  * @param {string} word
  * @param {string} decl
@@ -1221,11 +1260,35 @@ export const POSES_BINDING = 7;
 export function weedRowPoseWgsl(block, word, decl) {
   return `  ${decl} aInstXY = vec2<f32>(0.0);\n  ${decl} aInstRotCS = vec2<f32>(1.0, 0.0);\n` +
     '  var weedLift = 0.0;\n  var weedDecoFade = 1.0;\n' +
+    '  var weedDecoScale = vec2<f32>(1.0);\n  var weedDecoFootY = 0.0;\n  var weedDecoOnParent = false;\n' +
     `  if ((${word} >> 24u) == 255u) {\n` +
     '    let weedDp = weedDecoPose(weedPr);\n    aInstXY = weedDp.xy;\n    aInstRotCS = weedDp.rot;\n    weedDecoFade = weedDp.fade;\n' +
+    '    weedLift = weedDp.lift;\n    weedDecoScale = weedDp.scale;\n    weedDecoFootY = weedDp.foot;\n    weedDecoOnParent = weedDp.onParent;\n' +
     `  } else {\n    aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
     `    aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n` +
     `    weedLift = uPoses[weedPr + ${4 * block}u];\n  }\n`;
+}
+
+/** The statics' scale and tile offsets as spriteIndexedWgsl reads them, which decoRowWgsl edits. */
+const SCALE_READ_WGSL = '  let aInstScale = bitcast<vec2<f32>>(weedS0.xy);\n';
+const TILE_OFF_READ_WGSL = '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n';
+const DECO_TILE_OFF_READ_WGSL = '  var aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n' +
+  '  // DX-GPUDECO: a face under a parent flipped in x looks the other way (its east and west swap).\n' +
+  '  if (weedDecoScale.x < 0.0) { aInstTileOff.x = weedDecoFaceMirror(aInstTileOff.x); }\n';
+
+/**
+ * DX-GPUDECO: an indexed sprite WGSL whose pose comes from weedRowPoseWgsl (spriteRowsWgsl's, the opaque pass's
+ * opaqueSlotsVertexWgsl): the statics' scale times weedDecoScale (an attached decoration's parent's scale and flip reach
+ * its corner), a face code mirrored under a parent flipped in x, and the attached decorations' depth and face map feet on
+ * their parents' (decoFootOnParentWgsl).
+ * @param {string} source
+ * @param {string} what
+ * @returns {string}
+ */
+export function decoRowWgsl(source, what) {
+  let out = replaceOnce(source, SCALE_READ_WGSL, '  let aInstScale = bitcast<vec2<f32>>(weedS0.xy) * weedDecoScale;\n', what);
+  out = replaceOnce(out, TILE_OFF_READ_WGSL, DECO_TILE_OFF_READ_WGSL, what);
+  return decoFootOnParentWgsl(out);
 }
 
 /** The statics' declaration spriteIndexedWgsl writes, after which spriteRowsWgsl declares the poses. */
@@ -1255,9 +1318,11 @@ export function spriteRowsWgsl(source, poseBlock) {
   out = liftedClipWgsl(out, block, what);
   out = replaceOnce(out, STATICS_WGSL, `${STATICS_WGSL}// E-567: the queue's pose columns (x, y, rotC, rotS) and the lift, POSE_BLOCKS blocks of ${block} floats.\n` +
     `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n${DECO_POSE_WGSL}${pieceWgsl(foot)}`, what);
+  out = decoRowWgsl(out, what);
   out = replaceOnce(out, '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n',
     `  let weedPr = aInstRow & 0xffffffu;\n` +
-    // E-203: a decoration row (DECO_ROW_MARK) stands where the copy says, at its sway, without a lift.
+    // E-203: a decoration row (DECO_ROW_MARK) stands where the copy says, at its sway, without a lift (DX-GPUDECO: an
+    // attached one at its parent's).
     weedRowPoseWgsl(block, 'aInstRow', 'var') +
     '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n' +
     '  // N-533: the root\'s place (a layer\'s character\'s feet), before a layer moves aInstXY; and whether it is a layer.\n' +
@@ -1270,8 +1335,8 @@ export function spriteRowsWgsl(source, poseBlock) {
   for (const name of ['aInstScale', 'aInstAnchor', 'aInstTexId']) {
     out = replaceOnce(out, `  let ${name} = `, `  var ${name} = `, what);
   }
-  out = replaceOnce(out, '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n',
-    '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n' +
+  out = replaceOnce(out, DECO_TILE_OFF_READ_WGSL,
+    DECO_TILE_OFF_READ_WGSL +
     '  var weedTint = weedDecoTint(weedS1.y, weedDecoFade);\n' +
     '  if ((weedS1.x & 0x80000000u) != 0u) {\n' +
     `    let weedPiece = weedPieceLayer(weedS0, weedS1, aInstRow >> ${ROW_LAYER_SHIFT}u, aInstXY, aInstRotCS);\n` +

@@ -345,24 +345,70 @@ export const DECO_SWAY_WGSL =
 /** The copy's width in RGBA32 texels on WebGL (decorationCopy.js DECO_COPY_TEX_WIDTH): 1 024 rows of two texels. */
 const COPY_ROW_SLOTS = 1024;
 const COPY_ROW_SHIFT = 10;
+/** The same width in texels, and its log2 (an attach or parent texel's place in the texture). */
+const COPY_ROW_TEXELS = COPY_ROW_SLOTS * (DECO_COPY_WORDS / 4);
+const COPY_TEXEL_SHIFT = COPY_ROW_SHIFT + 1;
+// The header's words as the shaders read them: the clocks, the fade and ATTACH_AT in its first texel, PARENTS_AT first
+// in its second.
+if (DECO_HEAD.CLOCK0 !== 0 || DECO_HEAD.CLOCK1 !== 1 || DECO_HEAD.FADE !== 2 || DECO_HEAD.ATTACH_AT !== 3 || DECO_HEAD.PARENTS_AT !== 4) {
+  throw new Error('WeedJS: the decorations\' copy header moved: DECO_POSE_GLSL and DECO_POSE_WGSL read its words by lane');
+}
 
 /**
  * GLSL, for the programs that draw keyed frames by queue row (spriteIndexed.js spriteIndexedVertex): a decoration row's
  * place and facing from the copy (uDecoCopy, an RGBA32UI texture of DECO_COPY_TEX_WIDTH texels) at the header's clocks,
  * and the header's fade (weedDecoFade). `slot` is the decoration's pool slot (the row word's low 24 bits).
+ * DX-GPUDECO: an attached row (DECO_ATTACHED) placed and turned from its parent's texels (the file's head says how), with
+ * its parent's lift, the foot its depth foot code counts from (its parent's: onParent; a world row's own y) and the
+ * parent's scale, which the caller multiplies into the row's scale (1, 1 for a world row). weedDecoFaceMirror: a face
+ * code (a tile offset's U, code / FACE_CODE_SCALE) mirrored in x, for a row whose parent is flipped in x.
  */
 export const DECO_POSE_GLSL =
   "uniform highp usampler2D uDecoCopy; // E-203: the decorations' copy (decorationCopy.js), its header first\n" +
   DECO_SWAY_GLSL +
-  'void weedDecoPose(uint slot, out vec2 xy, out vec2 rot, out float fade) {\n' +
+  'uvec4 weedDecoTexel(uint at) {\n' +
+  `  return texelFetch(uDecoCopy, ivec2(int(at & ${COPY_ROW_TEXELS - 1}u), int(at >> ${COPY_TEXEL_SHIFT}u)), 0);\n` +
+  '}\n' +
+  'void weedDecoPose(uint slot, out vec2 xy, out vec2 rot, out float fade, out float lift, out float foot, out vec2 scale,\n' +
+  '    out bool onParent) {\n' +
   `  int s = int(slot) + ${DECO_COPY_HEAD};\n` +
   `  ivec2 t = ivec2((s & ${COPY_ROW_SLOTS - 1}) * 2, s >> ${COPY_ROW_SHIFT});\n` +
   '  vec4 p = uintBitsToFloat(texelFetch(uDecoCopy, t, 0));\n' +
   '  uvec4 w = texelFetch(uDecoCopy, t + ivec2(1, 0), 0);\n' +
-  '  vec4 h = uintBitsToFloat(texelFetch(uDecoCopy, ivec2(0, 0), 0));\n' +
+  '  uvec4 h = texelFetch(uDecoCopy, ivec2(0, 0), 0);\n' +
   '  xy = p.xy;\n' +
-  `  rot = weedDecoSway(p, w, vec2(h[${DECO_HEAD.CLOCK0}], h[${DECO_HEAD.CLOCK1}]));\n` +
-  `  fade = h[${DECO_HEAD.FADE}];\n` +
+  '  rot = weedDecoSway(p, w, uintBitsToFloat(h.xy));\n' +
+  '  fade = uintBitsToFloat(h.z);\n' +
+  '  lift = 0.0;\n' +
+  '  foot = p.y;\n' +
+  '  scale = vec2(1.0);\n' +
+  '  onParent = false;\n' +
+  `  if ((w.w & ${DECO_ATTACHED}u) != 0u) {\n` +
+  '    // DX-GPUDECO: its attach texel (parent + 1, offset) and its parent\'s two (x, y, c, s | lift, foot, scale).\n' +
+  '    uvec4 a = weedDecoTexel(h.w + slot);\n' +
+  '    uint q = texelFetch(uDecoCopy, ivec2(1, 0), 0).x + (a.x - 1u) * 2u;\n' +
+  '    vec4 q0 = uintBitsToFloat(weedDecoTexel(q));\n' +
+  '    vec4 q1 = uintBitsToFloat(weedDecoTexel(q + 1u));\n' +
+  `    vec2 pr = (w.w & ${DECO_INHERIT}u) != 0u ? q0.zw : vec2(1.0, 0.0);\n` +
+  '    vec2 l = p.xy * q1.zw;\n' +
+  '    xy = q0.xy + vec2(pr.x * l.x - pr.y * l.y, pr.y * l.x + pr.x * l.y) + uintBitsToFloat(a.yz);\n' +
+  '    bool mirror = (q1.z < 0.0) != (q1.w < 0.0);\n' +
+  `    if (rot.x > ${glFloat(SKEW_C_MIN)}) {\n` +
+  '      if (mirror) rot = vec2(3.0 - rot.x, -rot.y);\n' +
+  '    } else {\n' +
+  '      if (mirror) rot.y = -rot.y;\n' +
+  '      rot = vec2(pr.x * rot.x - pr.y * rot.y, pr.y * rot.x + pr.x * rot.y);\n' +
+  '    }\n' +
+  '    lift = q1.x;\n' +
+  '    foot = q1.y;\n' +
+  '    scale = q1.zw;\n' +
+  '    onParent = true;\n' +
+  '  }\n' +
+  '}\n' +
+  'float weedDecoFaceMirror(float off) {\n' +
+  `  uint code = uint(off * ${FACE_CODE_SCALE}.0 + 0.5);\n` +
+  '  if (code < 4096u) return off;\n' +
+  `  return float(((${2 * FACE_OCT_MID}u - (code >> 12u)) << 12u) | (code & 4095u)) / ${FACE_CODE_SCALE}.0;\n` +
   '}\n' +
   // The packed tint (alpha << 24 | rgb) with its alpha faded by the zoom, as pre-render's emit faded it (alpha · fade).
   'uint weedDecoTint(uint bits, float fade) {\n' +
@@ -374,17 +420,50 @@ export const DECO_POSE_GLSL =
 /** The group-2 binding of the copy in WGSL programs (past caster ways' CASTER_WAYS_BINDING). */
 export const DECO_COPY_BINDING = 11;
 
-/** DECO_POSE_GLSL in WGSL: the copy a storage buffer of vec4<u32> at DECO_COPY_BINDING. */
+/**
+ * DECO_POSE_GLSL in WGSL: the copy a storage buffer of vec4<u32> at DECO_COPY_BINDING (a texel an element, the texture's
+ * texel order). weedDecoPose returns a WeedDecoPose: xy, rot, fade, and DX-GPUDECO's lift, foot, scale and onParent.
+ */
 export const DECO_POSE_WGSL =
   '// E-203: the decorations\' copy (decorationCopy.js), its header first, two vec4<u32> a decoration.\n' +
   `@group(2) @binding(${DECO_COPY_BINDING}) var<storage, read> uDecoCopy: array<vec4<u32>>;\n` +
   DECO_SWAY_WGSL +
-  'struct WeedDecoPose { xy: vec2<f32>, rot: vec2<f32>, fade: f32 }\n' +
+  'struct WeedDecoPose { xy: vec2<f32>, rot: vec2<f32>, fade: f32, lift: f32, foot: f32, scale: vec2<f32>, onParent: bool }\n' +
   'fn weedDecoPose(slot: u32) -> WeedDecoPose {\n' +
   `  let at = (slot + ${DECO_COPY_HEAD}u) * 2u;\n` +
   '  let p = bitcast<vec4<f32>>(uDecoCopy[at]);\n' +
-  '  let h = bitcast<vec4<f32>>(uDecoCopy[0]);\n' +
-  `  return WeedDecoPose(p.xy, weedDecoSway(p, uDecoCopy[at + 1u], vec2<f32>(h[${DECO_HEAD.CLOCK0}], h[${DECO_HEAD.CLOCK1}])), h[${DECO_HEAD.FADE}]);\n` +
+  '  let w = uDecoCopy[at + 1u];\n' +
+  '  let h = uDecoCopy[0];\n' +
+  '  var d = WeedDecoPose(p.xy, weedDecoSway(p, w, bitcast<vec2<f32>>(h.xy)), bitcast<f32>(h.z), 0.0, p.y, vec2<f32>(1.0), false);\n' +
+  `  if ((w.w & ${DECO_ATTACHED}u) != 0u) {\n` +
+  '    // DX-GPUDECO: its attach texel (parent + 1, offset) and its parent\'s two (x, y, c, s | lift, foot, scale).\n' +
+  '    let a = uDecoCopy[h.w + slot];\n' +
+  '    let q = uDecoCopy[1].x + (a.x - 1u) * 2u;\n' +
+  '    let q0 = bitcast<vec4<f32>>(uDecoCopy[q]);\n' +
+  '    let q1 = bitcast<vec4<f32>>(uDecoCopy[q + 1u]);\n' +
+  `    let pr = select(vec2<f32>(1.0, 0.0), q0.zw, (w.w & ${DECO_INHERIT}u) != 0u);\n` +
+  '    let l = p.xy * q1.zw;\n' +
+  '    d.xy = q0.xy + vec2<f32>(pr.x * l.x - pr.y * l.y, pr.y * l.x + pr.x * l.y) + bitcast<vec2<f32>>(a.yz);\n' +
+  '    let mirror = (q1.z < 0.0) != (q1.w < 0.0);\n' +
+  '    var r = d.rot;\n' +
+  `    if (r.x > ${glFloat(SKEW_C_MIN)}) {\n` +
+  '      if (mirror) { r = vec2<f32>(3.0 - r.x, -r.y); }\n' +
+  '    } else {\n' +
+  '      if (mirror) { r.y = -r.y; }\n' +
+  '      r = vec2<f32>(pr.x * r.x - pr.y * r.y, pr.y * r.x + pr.x * r.y);\n' +
+  '    }\n' +
+  '    d.rot = r;\n' +
+  '    d.lift = q1.x;\n' +
+  '    d.foot = q1.y;\n' +
+  '    d.scale = q1.zw;\n' +
+  '    d.onParent = true;\n' +
+  '  }\n' +
+  '  return d;\n' +
+  '}\n' +
+  'fn weedDecoFaceMirror(off: f32) -> f32 {\n' +
+  `  let code = u32(off * ${FACE_CODE_SCALE}.0 + 0.5);\n` +
+  '  if (code < 4096u) { return off; }\n' +
+  `  return f32(((${2 * FACE_OCT_MID}u - (code >> 12u)) << 12u) | (code & 4095u)) / ${FACE_CODE_SCALE}.0;\n` +
   '}\n' +
   'fn weedDecoTint(bits: u32, fade: f32) -> u32 {\n' +
   '  if (fade >= 1.0) { return bits; }\n' +
