@@ -566,7 +566,20 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
   with `onScreenEnter` and `onScreenExit`. A decoration's `isItOnScreen` stays. A save made before skips the column.
 - **Bullets and other unshaded particles hide behind what stands in front of them** (N-665). With lighting on, an
   unshaded particle (a tracer, a spark with `unshaded: true`) behind a tree or a wall glowed through it. It is hidden
-  now, by day and by night, on WebGL and WebGPU.
+  now, by day and by night, on WebGL and WebGPU. Since N-670 they are drawn once, on the canvas, right after the light
+  (the composite is lit × light + unshaded × (1 − light), so one draw after it gives the same picture): about 1 ms of
+  GPU a frame less than N-665's first fix while tracers fly (GTX 1650, Predator), and 8 MB less GPU memory at 1080p.
+  Layers drawn between the entities and the lighting layer now sit under the unshaded particles.
+- **A scene after a scene change starts as a fresh page would** (N-666). The workers kept between scenes carried state
+  of the scene that ended: the old logic worker on every `GameObject`, a command ring's position, views on the old
+  contact, hit and joint-break rings and chain points (a next scene without chains read the old ones), the old GPU
+  device, the last scene's errors (a new scene's errors counted as repeats and were never logged) and warn-once flags in
+  15 modules (the next scene stayed silent where a fresh one warns). Each module now resets its own state at the scene
+  change, and a test fails when any value survives one.
+- **A thread that waits on a busy list sleeps instead of spinning** (N-669). The decoration list and grid, mesh spans,
+  joints and layer flags were guarded by locks a waiting thread spun on for as long as the holder held them. A waiter
+  now spins about 70 µs, then sleeps until the holder lets go: a holder that is descheduled (more threads than cores, a
+  phone) no longer burns a core for each waiter. Uncontended, the cost is the same (one compare-exchange each way).
 - **The workers' page describes today's engine** (N-660): [WORKERS_ARCHITECTURE.md](../guide/WORKERS_ARCHITECTURE.md),
   rewritten from the code (what each worker does in a frame, what it reads and writes, the waits between them).
 

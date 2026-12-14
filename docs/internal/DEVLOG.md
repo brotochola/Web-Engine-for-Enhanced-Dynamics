@@ -6,6 +6,34 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (night) — A Scene Change That Forgets, Locks That Sleep, and the Tracers' Millisecond Back
+
+**The second scene starts clean** (N-666). Since the workers stay alive between scenes, every module's leftover state
+went into the next scene too: the old logic worker on every `GameObject`, the old contact rings, chain points a scene
+without chains still read, the last scene's errors (so the new scene's first errors counted as repeats and never showed),
+warn-once flags that kept a second scene silent. A central list tried to reset it all and was always a module behind.
+Now each module registers its own reset next to its state (`onSceneReset`), and a test walks every static, export and
+module variable through V8's inspector, marks them, runs the reset, and fails on anything that kept its mark without a
+written reason. Thirteen resets removed one at a time: the test caught all thirteen.
+
+**Waiting threads sleep** (N-669). The decoration list, its grid, the mesh spans and the joints' list were spin locks: a
+thread that found one taken spun until it was free. On a PC that's nanoseconds. On a phone with more threads than cores,
+a holder can be descheduled for milliseconds while every waiter burns a core. The lock is a futex now, three states in
+one word: spin 2 048 turns (about 70 µs), then sleep on the word; the holder wakes one sleeper only when someone is
+asleep. A holder asleep 200 ms used to cost each waiter 56–70 % of that in CPU; now 1–3 %. Uncontended: the same 40 ns.
+
+**The tracers' millisecond came back** (N-670). N-665's fix for bullets glowing through trees cost about 1 ms of GPU a
+frame in Predator: the sprites' depth drawn a second time into the lighting's unshaded target. Then the arithmetic:
+the composite is lit × light + unshaded × (1 − light), so an unshaded particle drawn once on the canvas after the
+composite gives the same pixel as drawing it into both targets before. It is drawn there now, against the canvas's own
+depth. Same pictures (within 1/255 at the particles' antialiased rims), on both GPUs and both backends, the unshaded
+target down from 1.2–1.4 ms to 0.35 ms on the GTX 1650, and its 8 MB depth buffer gone.
+
+**CI opens a browser** (N-668). GitHub's checks used to run only the Node suites. Now they also build the bundles, run
+them, cycle through the scenes, play a game a few seconds and take a capture that fails when it's black. The field rule
+(every field declared in the constructor, over all the workers and the Pixi renderer) and the `Math.hypot` ban are lint
+rules now, checked with the rest of the code instead of by a test that read two files.
+
 ## Monday 14 December 2026 (evening) — One Set of Units, and Bullets Behind the Trees Again
 
 **The API speaks one language now: px, ms, px/s, px/s² and radians.** The outside review counted the units a developer
