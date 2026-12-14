@@ -66,12 +66,23 @@ function removeTrees() {
   fs.rmSync(treesDir, { recursive: true, force: true });
 }
 
+/**
+ * A revision this clone lacks, from origin: `depth` commits deep and without blobs in a shallow checkout (GitHub's VMs),
+ * whole in a full clone. A depth or a filter there would make the clone shallow and partial for everyone who uses it, its
+ * worktrees included (2026-12-14: an empty revision fetched origin's tip with --depth=1 into this PC's clone).
+ */
+function fetchMissing(sha, depth) {
+  if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha)) throw new Error(`sweep: ${JSON.stringify(sha)} is not a full sha`);
+  const shallow = git(['rev-parse', '--is-shallow-repository']) === 'true';
+  git(shallow ? ['fetch', '-q', `--depth=${depth}`, '--filter=blob:none', 'origin', sha] : ['fetch', '-q', 'origin', sha]);
+}
+
 /** Both sides of a commit: the whole of it, with src/ from its parent on side A. */
 function checkoutCommit(sides, commit) {
   try {
     git(['cat-file', '-e', `${commit}^^{tree}`]);
   } catch {
-    git(['fetch', '-q', '--depth=2', '--filter=blob:none', 'origin', commit]);
+    fetchMissing(commit, 2);
   }
   for (const root of [sides.a, sides.b]) {
     git(['checkout', '-q', '-f', '--detach', commit], root);
@@ -86,7 +97,7 @@ function checkoutRevs(sides, rev, a, b) {
     try {
       git(['cat-file', '-e', `${sha}^{tree}`]);
     } catch {
-      git(['fetch', '-q', '--depth=1', '--filter=blob:none', 'origin', sha]);
+      fetchMissing(sha, 1);
     }
   }
   for (const [root, src] of [[sides.a, a], [sides.b, b]]) {
@@ -233,6 +244,9 @@ function main() {
       .map((f) => ({ id: f.replace(/(Microbench|Kernel)\.mjs$/, ''), type: 'dump', kernel: `tests/bench/${f}` }));
   }
   const revs = !Array.isArray(plan) && plan?.revs;
+  if (revs && ![revs.a, revs.b].every((sha) => typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) {
+    throw new Error(`sweep: plan.revs takes two full shas, a and b (given ${JSON.stringify(revs)})`);
+  }
   if (revs) plan = [];
   if (args.type) plan = plan.filter((e) => e.type === args.type);
   if (args.shard) {
