@@ -102,8 +102,13 @@ function playTone(id, bus, { x = Number.NaN, y = Number.NaN, z = Number.NaN, vol
   f[11] = radius;
   const voice = SoundManager._playAssetIn(id, loop, bus, -1);
   // The play starts at once (no spread), so the block's first frame is heard.
-  if (voice >= 0) SoundManager._f32[SoundManager.HEADER_SIZE + (voice & 8191) * SoundManager.SLOT_SIZE + 6] = 0;
+  if (voice >= 0) SoundManager._f64[cursorWord(voice)] = 0;
   return voice;
+}
+
+/** Where a voice's cursor is in SoundManager._f64: its slot's words +8 and +9 (SLOT_CURSOR). */
+function cursorWord(voice) {
+  return (SoundManager.HEADER_SIZE + (voice & 8191) * SoundManager.SLOT_SIZE + 8) >> 1;
 }
 
 test('AU-5: the mixer hears a voice from the ear with the host\'s curve (parity, any turn and zoom)', () => {
@@ -184,7 +189,7 @@ test('AU-5: a loop out of earshot keeps its slot, silent and unmixed, and sounds
     const voice = playTone(id, bus, { x: 9000, y: 500 });
     assert.ok(voice >= 0, 'the loop keeps a slot');
     assert.ok(run().L.every((s) => s === 0));
-    const cursor = SoundManager._f32[SoundManager.HEADER_SIZE + (voice & 8191) * SoundManager.SLOT_SIZE + 6];
+    const cursor = SoundManager._f64[cursorWord(voice)];
     assert.equal(cursor, BLOCK, 'its place in the recording goes on');
     Camera._data[1] += 8000;
     SoundManager._writeEar();
@@ -232,7 +237,7 @@ test('AU-5: setVoiceVolume and setVoicePitch change a playing voice', () => {
   SoundManager.setVoicePitch(voice, 2);
   const { L } = run();
   assert.ok(Math.abs(L[BLOCK - 1] - full / 2) < 0.01, `half as loud: ${L[BLOCK - 1]} vs ${full}`);
-  const cursor = SoundManager._f32[SoundManager.HEADER_SIZE + (voice & 8191) * SoundManager.SLOT_SIZE + 6];
+  const cursor = SoundManager._f64[cursorWord(voice)];
   assert.equal(cursor, BLOCK + 2 * BLOCK, 'twice as fast');
 });
 
@@ -249,7 +254,7 @@ test('AU-6: a paused channel fades out in about 10 ms, keeps its voices where th
   const first = run().L;
   assert.ok(first[BLOCK - 1] < full && first[BLOCK - 1] > 0, 'fading, not cut');
   for (let k = 0; k < 4; k++) run();
-  const cursorAt = () => SoundManager._f32[SoundManager.HEADER_SIZE + (voice & 8191) * SoundManager.SLOT_SIZE + 6];
+  const cursorAt = () => SoundManager._f64[cursorWord(voice)];
   const kept = cursorAt();
   assert.ok(run().L.every((v) => v === 0), 'silent once paused');
   assert.equal(cursorAt(), kept, 'its place kept');

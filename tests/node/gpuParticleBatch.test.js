@@ -10,7 +10,7 @@ import { GpuParticleEnds } from '../../src/render/gpuParticleEnds.js';
 import { GpuRingArray, RECIPES_SHAPE, RingTextures, WORDS_SHAPE, texRangeGl } from '../../src/render/gpuRingArray.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { fakeRingTextures } from '../helpers/fakeRingTextures.mjs';
-import { GPU_RECIPE_WORDS } from '../../src/util/gpuParticleLayout.js';
+import { GPU_RECIPE_WORDS, GPU_RING, GPU_WORD_INDEX_BITS } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { BufferUsage, Texture, TextureSource } from '../../src/vendor/pixi.min.js';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -160,6 +160,37 @@ test('more particles in view than the ring draws: said once, and counted once wh
     frame();
     assert.equal(GpuParticles.stats('smoke')[0].overflows, 2);
     assert.equal(warn.mock.callCount(), 1);
+  } finally {
+    restore();
+  }
+});
+
+test('N-658: the writer comes round while a frame reads its ring: the calls it may be writing over are not drawn', { concurrency: false }, (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { draw, frame, restore } = setup();
+  try {
+    const { ring } = draw;
+    for (let k = 0; k < ring.readableCalls; k++) emit(1);
+    frame();
+    assert.equal(drawn(draw), ring.readableCalls);
+    emit(1); // the ring's last row: the next frame sends its recipe
+    const before = Atomics.load(ring.header, GPU_RING.CALLS) >>> 0;
+    // While that frame sends it (after its one look at the count), the writer goes on: a call of one particle, then one
+    // of 50 on the row of the oldest call the frame can read.
+    draw.recipes.source.once('update', () => {
+      emit(1);
+      emit(50);
+    });
+    const words = updatesOf(draw.words.source, 4);
+    frame();
+    const oldest = (Atomics.load(ring.header, GPU_RING.CALLS) >>> 0) - ring.readableCalls;
+    const rows = Array.from({ length: before - oldest }, (_, k) => (oldest + k) & (ring.callRows - 1));
+    const drawnRows = new Set(Array.from(draw.calls.words.subarray(0, drawn(draw)), (word) => word >>> GPU_WORD_INDEX_BITS));
+    assert.deepEqual([...drawnRows], rows, 'the calls the writer is not on, a particle each');
+    assert.equal(drawn(draw), rows.length);
+    assert.deepEqual(words, [[0, rows.length]], 'sent whole');
+    frame();
+    assert.equal(drawn(draw), ring.capacity, 'then the new calls, 50 particles on one row');
   } finally {
     restore();
   }

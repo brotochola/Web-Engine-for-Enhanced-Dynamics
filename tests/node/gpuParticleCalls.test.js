@@ -165,6 +165,37 @@ test('calls written over before they were read are left out, and so is an epoch 
   }
 });
 
+test('N-658: the writer comes round to calls in view while the list reads them: they are left out, and the count never passes the words', { concurrency: false }, (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { ring, reader, emit, frame, restore } = setup(1 << 10);
+  try {
+    const alive = ring.readableCalls; // as many calls of one particle as the writer is never on
+    for (let k = 0; k < alive; k++) emit(1);
+    assert.equal(frame().length, alive);
+    // Between the two reads of each call's count (_look's, then _list's), the writer goes to the ring's end and on: 100
+    // particles on row 0, which the list read as call 0 of one particle.
+    const firstList = reader._list;
+    reader._list = function (n) {
+      delete reader._list;
+      while ((Atomics.load(ring.header, GPU_RING.CALLS) >>> 0) < ring.callRows) emit(1);
+      emit(100);
+      firstList.call(this, n);
+      assert.ok(this.count <= this.words.length, `the list counted ${this.count} particles; its words hold ${this.words.length}`);
+    };
+    const runs = frame();
+    // The writer may be on the rows of the calls more than readableCalls behind its count: those are left out.
+    const oldest = (Atomics.load(ring.header, GPU_RING.CALLS) >>> 0) - ring.readableCalls;
+    assert.ok(oldest > 0);
+    assert.deepEqual(runs, Array.from({ length: alive - oldest }, (_, k) => [oldest + k, 1]));
+    assert.equal(reader.changedFrom, 0, 'and the list is sent whole');
+    const next = frame();
+    assert.equal(reader.count, reader.words.length);
+    assert.deepEqual(next.at(-1), [0, 100], 'the next frame has the call on row 0');
+  } finally {
+    restore();
+  }
+});
+
 test('any run of calls, ends, views and frames gives the list that reading every call gives', { concurrency: false }, (t) => {
   t.mock.method(console, 'warn', () => {});
   const { ring, emit, frame, restore } = setup(1 << 12);

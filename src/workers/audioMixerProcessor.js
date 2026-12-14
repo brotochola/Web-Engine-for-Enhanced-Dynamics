@@ -5,15 +5,19 @@
 //
 // SAB header (4 words): [maxSlots(i32), droppedCount(i32), mixGain(f32), masterVolume(f32)]
 //
-// SAB slot layout per slot (8 × Int32/Float32, 32 bytes):
+// SAB slot layout per slot (10 × Int32/Float32, 40 bytes):
 //   +0 state   (Int32)   0=free  1=playing  2=claiming (skip)
 //   +1 audioId (Int32)
 //   +2 pitch   (Float32)
 //   +3 pan     (Float32) -1..+1
 //   +4 volume  (Float32) 0..1
 //   +5 loop    (Int32)   0=once  1=loop
-//   +6 cursor  (Float32) fractional sample position
+//   +6 unused
 //   +7 channel (Int32)   bus index
+//   +8 cursor  (Float64, words +8 and +9) fractional sample position
+//
+// N-659: the cursor is a double. As a Float32 it moved in half samples past 2^22 (87 s at 48 kHz), and a voice at any
+// pitch but 1 restarted every block from a rounded place.
 //
 // AU-5, after the slots: the ear (EAR_WORDS: x, y, height, 1 / floorScaleY, the pan per world x and per world y, valid)
 // and each slot's voice (VOICE_STRIDE: uses, flags, x, y, z, radius, volume before the distance, followed entity, its
@@ -25,7 +29,10 @@
 //   [1] clipSticky (i32, set to 1 when a pre-clamp sample exceeds full scale)
 
 var H = 4; // header ints
-var S = 8; // fields per slot
+var S = 10; // fields per slot (SoundManager.SLOT_SIZE)
+// The slot's word where its Float64 cursor starts (SoundManager's SLOT_CURSOR). H and S are even, so a slot's word b
+// plus CURSOR is too: the cursor is f64[(b + CURSOR) >> 1].
+var CURSOR = 8;
 var CH_HEADER = 8;
 var CH_STRIDE = 8;
 var BUS_N = 8;
@@ -88,9 +95,9 @@ function voiceGain(f32, v, e, out) {
 // The audio thread never takes the bus lock. FREE is enough; the host drops
 // dead list entries on the next play. Cursor is cleared only after the
 // exchange wins, so a stolen slot keeps the cursor the host just wrote.
-function releaseVoice(i32, f32, b) {
+function releaseVoice(i32, f64, b) {
   if (Atomics.compareExchange(i32, b, 1, 0) !== 1) return;
-  f32[b + 6] = 0;
+  f64[(b + CURSOR) >> 1] = 0;
   if (releasedI32) Atomics.add(releasedI32, CH_RELEASED, 1);
 }
 
@@ -150,41 +157,43 @@ function considerVoice(slots, gains, counts, bus, maxKeep, slot, gain) {
   slots[j] = slot;
 }
 
-function advanceVoice(i32, f32, b, len, pitch, loop, frames) {
-  var cursor = f32[b + 6];
+function advanceVoice(i32, f64, b, len, pitch, loop, frames) {
+  var c = (b + CURSOR) >> 1;
+  var cursor = f64[c];
   if (cursor !== cursor) cursor = 0;
   cursor += frames * pitch;
   if (cursor < 0) {
-    f32[b + 6] = cursor; // AU-3: not started yet
+    f64[c] = cursor; // AU-3: not started yet
     return;
   }
   if (loop) {
     if (len > 0 && cursor >= len) cursor %= len;
-    f32[b + 6] = cursor;
+    f64[c] = cursor;
     return;
   }
   if (cursor >= len) {
-    releaseVoice(i32, f32, b);
+    releaseVoice(i32, f64, b);
     return;
   }
-  f32[b + 6] = cursor;
+  f64[c] = cursor;
 }
 
 // mixVoice's copy for a block whose gains do not move (most blocks of most voices): the ramp's two adds a sample in
 // the loop cost the mix half its speed (measure:all v0.18.0 against main, audioMixer -50 %).
-function mixVoiceSteady(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
+function mixVoiceSteady(i32, f64, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
   var ch = asset.ch;
   var len = asset.len;
   var ch0 = ch[0];
   var ch1 = asset.nCh > 1 ? ch[1] : null;
-  var start = f32[b + 6];
+  var c = (b + CURSOR) >> 1;
+  var start = f64[c];
   var cursor = start;
   var first = 0;
   if (cursor !== cursor) cursor = 0;
   else if (cursor < 0) {
     first = Math.ceil(-cursor / pitch);
     if (!(first < frames)) {
-      if (f32[b + 6] === start) f32[b + 6] = cursor + frames * pitch;
+      if (f64[c] === start) f64[c] = cursor + frames * pitch;
       return;
     }
     cursor += first * pitch;
@@ -196,7 +205,7 @@ function mixVoiceSteady(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, fra
         cursor -= len;
         if (cursor >= len) cursor %= len;
       } else {
-        releaseVoice(i32, f32, b);
+        releaseVoice(i32, f64, b);
         ended = true;
         break;
       }
@@ -220,15 +229,16 @@ function mixVoiceSteady(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, fra
     cursor += pitch;
   }
   if (!ended && loop && cursor >= len) cursor %= len;
-  if (!ended && f32[b + 6] === start) f32[b + 6] = cursor;
+  if (!ended && f64[c] === start) f64[c] = cursor;
 }
 
-function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, frames) {
+function mixVoice(i32, f64, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, frames) {
   var ch = asset.ch;
   var len = asset.len;
   var ch0 = ch[0];
   var ch1 = asset.nCh > 1 ? ch[1] : null;
-  var start = f32[b + 6];
+  var c = (b + CURSOR) >> 1;
+  var start = f64[c];
   var cursor = start;
   var first = 0;
   if (cursor !== cursor) cursor = 0;
@@ -236,7 +246,7 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, f
     // AU-3: a start later in the frame. The cursor counts up to 0 (pitch a frame); the voice is silent until then.
     first = Math.ceil(-cursor / pitch);
     if (!(first < frames)) {
-      if (f32[b + 6] === start) f32[b + 6] = cursor + frames * pitch;
+      if (f64[c] === start) f64[c] = cursor + frames * pitch;
       return;
     }
     cursor += first * pitch;
@@ -250,7 +260,7 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, f
         cursor -= len;
         if (cursor >= len) cursor %= len;
       } else {
-        releaseVoice(i32, f32, b);
+        releaseVoice(i32, f64, b);
         ended = true;
         break;
       }
@@ -277,7 +287,7 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, f
   }
   if (!ended && loop && cursor >= len) cursor %= len;
   // A slot the host stole for another sound while this one was mixed keeps the cursor the host wrote.
-  if (!ended && f32[b + 6] === start) f32[b + 6] = cursor;
+  if (!ended && f64[c] === start) f64[c] = cursor;
 }
 // AU-7: a two-pole low-pass (two one-pole stages, coefficient a) over a bus's block, in place; its state at lp[o..o+3].
 function lowPass(lp, o, busL, busR, frames, a) {
@@ -313,6 +323,8 @@ class MixerProcessor extends AudioWorkletProcessor {
     this._ready = false;
     this._i32 = null;
     this._f32 = null;
+    // The slot buffer's Float64 view: the slots' cursors (CURSOR).
+    this._f64 = new Float64Array(0);
     this._processMs = null;
     this._max = 0;
     this._assets = new Map();
@@ -366,6 +378,7 @@ class MixerProcessor extends AudioWorkletProcessor {
       if (d.type === 'init') {
         this._i32 = new Int32Array(d.sab);
         this._f32 = new Float32Array(d.sab);
+        this._f64 = new Float64Array(d.sab, 0, d.sab.byteLength >> 3);
         this._max = d.maxSlots;
         this._bindVoices();
         this._processMs = d.processMsSab ? new Float32Array(d.processMsSab) : null;
@@ -533,6 +546,7 @@ class MixerProcessor extends AudioWorkletProcessor {
       pauseEnv[bus] = pe;
     }
 
+    var f64 = this._f64;
     var activeN = 0;
     var active = this._active;
     var limit = this._max;
@@ -546,14 +560,14 @@ class MixerProcessor extends AudioWorkletProcessor {
       var b = H + s * S;
       if (Atomics.load(i32, b) !== 1) continue;
       if (!this._assets.get(i32[b + 1])) {
-        releaseVoice(i32, f32, b);
+        releaseVoice(i32, f64, b);
         continue;
       }
       var voiceBus = i32[b + 7] & 255;
       if (voiceBus < 0 || voiceBus >= buses) voiceBus = 0;
       // AU-6: paused through: the voice keeps its place and is not mixed; a stop there needs no fade.
       if (pauseEnv[voiceBus] === 0 && pauseFrom[voiceBus] === 0) {
-        if (vb !== 0 && (i32[vb + s * VOICE_STRIDE + 1] & VOICE_STOPPING) !== 0) releaseVoice(i32, f32, b);
+        if (vb !== 0 && (i32[vb + s * VOICE_STRIDE + 1] & VOICE_STOPPING) !== 0) releaseVoice(i32, f64, b);
         continue;
       }
       active[activeN++] = s;
@@ -611,7 +625,7 @@ class MixerProcessor extends AudioWorkletProcessor {
       var b = H + s * S;
       var asset = this._assets.get(i32[b + 1]);
       if (!asset) {
-        releaseVoice(i32, f32, b);
+        releaseVoice(i32, f64, b);
         continue;
       }
       var pitch = f32[b + 2];
@@ -624,8 +638,8 @@ class MixerProcessor extends AudioWorkletProcessor {
       if (!keep[s]) {
         this._gL[s] = 0;
         this._gR[s] = 0;
-        if (stopping) releaseVoice(i32, f32, b);
-        else advanceVoice(i32, f32, b, asset.len, pitch, loop, frames);
+        if (stopping) releaseVoice(i32, f64, b);
+        else advanceVoice(i32, f64, b, asset.len, pitch, loop, frames);
         continue;
       }
       var voiceBus = i32[b + 7] & 255;
@@ -656,17 +670,17 @@ class MixerProcessor extends AudioWorkletProcessor {
       endR *= p1;
       if (startL === endL && startR === endR) {
         mixVoiceSteady(
-          i32, f32, b, asset, pitch, loop, startL, startR,
+          i32, f64, b, asset, pitch, loop, startL, startR,
           this._busL[voiceBus], R ? this._busR[voiceBus] : null, frames
         );
       } else {
         mixVoice(
-          i32, f32, b, asset, pitch, loop,
+          i32, f64, b, asset, pitch, loop,
           startL, startR, (endL - startL) / frames, (endR - startR) / frames,
           this._busL[voiceBus], R ? this._busR[voiceBus] : null, frames
         );
       }
-      if (stopping) releaseVoice(i32, f32, b);
+      if (stopping) releaseVoice(i32, f64, b);
     }
 
     var dt = frames / sampleRate;

@@ -74,7 +74,18 @@ function loadProcessor() {
 }
 
 const H = 4;
-const S = 8;
+const S = 10;
+// The slot's word where its Float64 cursor starts (the worklet's CURSOR, SoundManager's SLOT_CURSOR).
+const CURSOR = 8;
+
+/** The slot buffer's Float64 view: slot word b's cursor is at (b + CURSOR) >> 1. */
+function cursorsOf(i32) {
+  return new Float64Array(i32.buffer, 0, i32.buffer.byteLength >> 3);
+}
+
+function cursorAt(i32, b) {
+  return cursorsOf(i32)[(b + CURSOR) >> 1];
+}
 
 function makeProcessor({ slots = 4, frames = 128 } = {}) {
   const Cls = loadProcessor();
@@ -91,6 +102,7 @@ function makeProcessor({ slots = 4, frames = 128 } = {}) {
   p.port = { postMessage() {} };
   p._i32 = i32;
   p._f32 = f32;
+  p._f64 = cursorsOf(i32);
   p._max = slots;
   p._ready = true;
   p._processMs = null;
@@ -112,13 +124,12 @@ function claimSlot(i32, slot, { audioId, pitch = 1, pan = 0, volume = 1, loop = 
   i32[b + 3] = 0;
   i32[b + 4] = 0;
   i32[b + 5] = loop;
-  i32[b + 6] = 0;
   Atomics.store(i32, b, 1); // state = playing
   const f32 = new Float32Array(i32.buffer);
   f32[b + 2] = pitch;
   f32[b + 3] = pan;
   f32[b + 4] = volume;
-  f32[b + 6] = cursor;
+  cursorsOf(i32)[(b + CURSOR) >> 1] = cursor;
   return b;
 }
 
@@ -164,7 +175,7 @@ test('B-05: the loop cursor stays inside the asset', { concurrency: false }, () 
 
   for (let block = 0; block < 5; block++) {
     runOnce({ p, i32, frames });
-    const cursor = new Float32Array(i32.buffer)[b + 6];
+    const cursor = cursorAt(i32, b);
     assert.ok(
       Number.isFinite(cursor) && cursor >= 0 && cursor < samples.length,
       `cursor ${cursor} left [0, ${samples.length})`,
@@ -189,7 +200,7 @@ test('a one-shot end frees the slot and does not take the bus lock', { concurren
   globalThis.sampleRate = 48000;
   const originalCas = Atomics.compareExchange;
   try {
-    const { p, i32, f32, frames } = makeProcessor({ slots: 1, frames: 64 });
+    const { p, i32, frames } = makeProcessor({ slots: 1, frames: 64 });
     attachBuses(p, { maxVoices: [4], voiceCap: 4 });
     const tail = 8 + 8 * 8;
     const wide = new Int32Array(tail + 16);
@@ -211,7 +222,7 @@ test('a one-shot end frees the slot and does not take the bus lock', { concurren
     i32[b + 7] = 0;
     const out = runOnce({ p, i32, frames });
     assert.equal(Atomics.load(i32, b), 0);
-    assert.equal(f32[b + 6], 0);
+    assert.equal(cursorAt(i32, b), 0);
     assert.equal(chI[tail], 1);
     assert.equal(chI[tail + 1], 1);
     assert.equal(chI[tail + 8], 7);
@@ -487,7 +498,7 @@ test('E-46: a one-shot voice that ends on the audio thread bumps the release cou
 });
 
 test('a voice stolen while it is mixed leaves the new sound\'s cursor alone', { concurrency: false }, () => {
-  const { p, i32, f32 } = makeProcessor({ slots: 1 });
+  const { p, i32 } = makeProcessor({ slots: 1 });
   // The host takes the slot (a full bus, a louder sound) while the audio thread is at the tenth sample of the old one.
   let stolen = false;
   const oldSound = { length: 48000 };
@@ -505,7 +516,7 @@ test('a voice stolen while it is mixed leaves the new sound\'s cursor alone', { 
 
   runOnce({ p, i32, frames: 128 });
   assert.equal(stolen, true);
-  assert.equal(f32[b + 6], 0, 'the new sound starts at its beginning');
+  assert.equal(cursorAt(i32, b), 0, 'the new sound starts at its beginning');
   const out = runOnce({ p, i32, frames: 128 });
   assert.ok(out[0][0] !== 0, 'and it is heard');
 });
@@ -517,21 +528,61 @@ test('AU-3: a voice whose cursor starts below 0 is silent until it counts up to 
   const out = runOnce({ p, i32, frames });
   for (let i = 0; i < 100; i++) assert.equal(out[0][i], 0, `frame ${i} sounds before the start`);
   for (let i = 100; i < frames; i++) assert.notEqual(out[0][i], 0, `frame ${i} is silent after the start`);
-  assert.equal(new Float32Array(i32.buffer)[b + 6], 28, 'the cursor went on from 0');
+  assert.equal(cursorAt(i32, b), 28, 'the cursor went on from 0');
 });
 
 test('AU-3: a start more than a block away waits whole blocks, and the clock counts the ms played', { concurrency: false }, () => {
   const { p, i32, frames } = makeProcessor({ slots: 1, frames: 128 });
   installAsset(p, 1, [new Float32Array(4096).fill(0.5)]);
   const b = claimSlot(i32, 0, { audioId: 1, pitch: 2, loop: 0, volume: 1, cursor: -600 });
-  const f32 = new Float32Array(i32.buffer);
   for (let block = 0; block < 2; block++) {
     const out = runOnce({ p, i32, frames });
     assert.ok(out[0].every((v) => v === 0), `block ${block} sounds before the start`);
   }
-  assert.equal(f32[b + 6], -600 + 2 * 128 * 2);
+  assert.equal(cursorAt(i32, b), -600 + 2 * 128 * 2);
   const out = runOnce({ p, i32, frames });
   assert.equal(out[0][43], 0);
   assert.notEqual(out[0][44], 0, 'it starts in the third block, at ceil(88 / 2)');
   assert.equal(Atomics.load(p._chI32, 7), Math.floor((3 * 128 * 1000) / 48000), 'the mixer clock in whole ms');
+});
+
+// N-659. The cursor was a Float32 the mixer read back every block: past 2^22 samples (87 s at 48 kHz) it moved in half
+// samples, so at any pitch but 1 each block started from a rounded place (375 small jumps a second). Played from 0 to
+// past 87 s and on at pitch 1.1, the voice must sound where one double, counted sample by sample, says.
+test('N-659: past 2^22 samples a voice at pitch 1.1 plays where a double cursor says, block after block', { concurrency: false }, () => {
+  const frames = 128;
+  const pitch = Math.fround(1.1); // what the slot's Float32 pitch word holds
+  const far = 2 ** 22;
+  const toFar = Math.ceil(far / (frames * pitch)); // blocks until the cursor is past 2^22
+  const compared = 375; // a second of blocks past it
+  const len = Math.ceil((toFar + compared) * frames * pitch) + 2;
+  // Silent until just before 2^22, then a tone that moves a lot within a sample: a place off by part of one shows.
+  const samples = new Float32Array(len);
+  for (let i = far - 2 * frames; i < len; i++) samples[i] = 0.5 * Math.sin(i * 0.37);
+  const { p, i32 } = makeProcessor({ slots: 1, frames });
+  installAsset(p, 1, [samples]);
+  const b = claimSlot(i32, 0, { audioId: 1, pitch, loop: 0, volume: 1 });
+  const gL = Math.cos(Math.PI * 0.25); // centre pan, volume 1, buses and master at unity
+  let cursor = 0; // the reference: one double, counted sample by sample and never stored
+  let worst = 0;
+  let worstAt = '';
+  for (let block = 0; block < toFar + compared; block++) {
+    const L = runOnce({ p, i32, frames })[0];
+    for (let i = 0; i < frames; i++) {
+      if (block >= toFar) {
+        const idx = ~~cursor;
+        const s0 = samples[idx];
+        const want = Math.fround((s0 + (samples[idx + 1] - s0) * (cursor - idx)) * gL);
+        const err = Math.abs(L[i] - want);
+        if (err > worst) {
+          worst = err;
+          worstAt = `block ${block}, frame ${i}, cursor ${cursor}`;
+        }
+      }
+      cursor += pitch;
+    }
+  }
+  assert.ok(cursor > far + compared * frames, 'the compared blocks are past 2^22');
+  assert.ok(worst < 1e-6, `${worst} off the double cursor's sound at ${worstAt}`);
+  assert.equal(cursorAt(i32, b), cursor, 'the stored cursor is that double, to the bit');
 });

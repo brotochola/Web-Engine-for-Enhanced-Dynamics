@@ -72,16 +72,19 @@ function audioOneShot() {
   const slots = 32;
   const frames = 128;
   const H = 4;
-  const S = 8;
+  const S = 10;
+  const CURSOR = 8; // the slot's word where its Float64 cursor starts (the worklet's CURSOR)
   const tailBase = 8 + 8 * 8;
   const p = new Mixer();
   const sab = new SharedArrayBuffer((H + slots * S) * 4);
   const i32 = new Int32Array(sab);
   const f32 = new Float32Array(sab);
+  const f64 = new Float64Array(sab, 0, sab.byteLength >> 3);
   f32[2] = 1;
   f32[3] = 1;
   p._i32 = i32;
   p._f32 = f32;
+  p._f64 = f64;
   p._max = slots;
   p._ready = true;
   p._assets = new Map();
@@ -117,7 +120,7 @@ function audioOneShot() {
       f32[b + 2] = 1;
       f32[b + 3] = 0;
       f32[b + 4] = 0.5;
-      f32[b + 6] = 14;
+      f64[(b + CURSOR) >> 1] = 14;
       Atomics.store(i32, b, 1);
     }
     chI[tailBase] = 0;

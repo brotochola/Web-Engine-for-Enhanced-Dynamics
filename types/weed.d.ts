@@ -4339,7 +4339,7 @@ export declare class SoundManager {
   static readonly HEADER_DROPPED: 1;
   static readonly HEADER_MIX_GAIN: 2;
   static readonly HEADER_MASTER_VOL: 3;
-  static readonly SLOT_SIZE: 8;
+  static readonly SLOT_SIZE: 10;
   static readonly STATE_FREE: 0;
   static readonly STATE_PLAYING: 1;
   static readonly STATE_CLAIMING: 2;

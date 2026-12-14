@@ -17,6 +17,11 @@ function playAs(asset, volume, rateMin, rateMax, loop, x, y, bus) {
   return SoundManager._playAssetIn(SoundManager._nameToId.get(asset), loop ? 1 : 0, channel);
 }
 
+/** Where slot's cursor is in SoundManager._f64: the slot's words +8 and +9 (SLOT_CURSOR). */
+function cursorWord(slot) {
+  return (SoundManager.HEADER_SIZE + slot * SoundManager.SLOT_SIZE + 8) >> 1;
+}
+
 function boot({ slots = 8, channels } = {}) {
   SoundManager.setEnabled(true);
   SoundManager._nameToId.clear();
@@ -63,6 +68,9 @@ test('play, stop, stopVoice, and stopAll own the slot table', { concurrency: fal
   assert.equal(voices[0].name, 'hit');
   assert.equal(voices[0].loop, 1);
   assert.equal(voices[0].cursor, 0);
+  // N-659: the cursor is the slot's Float64 (words +8 and +9): a place past 2^22 reads back to the sample's fraction.
+  SoundManager._f64[cursorWord(slot)] = 2 ** 22 + 0.3;
+  assert.equal(SoundManager.readPlayingVoices([])[0].cursor, 2 ** 22 + 0.3);
   assert.equal(voices[0].channelName, 'sfx');
   assert.equal(voices[0].channel, 0);
   assert.ok(Math.abs(voices[0].volume - 0.5) < 1e-5);
@@ -457,8 +465,7 @@ test('AU-3: a sound with a place waits 45 ms by default and starts within the ne
   assert.equal(SoundManager.play('step', 10, 10), -1);
   Atomics.store(clock, SoundManager.CHANNEL_CLOCK_MS, 45);
   assert.ok(SoundManager.play('step', 10, 10) >= 0);
-  const f32 = SoundManager._f32;
-  const cursorOf = (slot) => f32[SoundManager.HEADER_SIZE + slot * SoundManager.SLOT_SIZE + 6];
+  const cursorOf = (slot) => SoundManager._f64[cursorWord(slot)];
   const starts = new Set();
   for (let k = 0; k < 12; k++) {
     const slot = SoundManager.play('pinned', 10, 10);
