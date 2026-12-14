@@ -60,10 +60,10 @@ export class CivilState extends Component {
 }
 
 /**
- * The body of `character` stamped lying on the floor, its feet at (x, y) and its head along (fallX, fallY) (a unit
- * vector on the floor), `size` its scale: its parts as they sit on the standing body seen from the front (`down`, lying
- * on its back) or from behind (`up`, on its face), laid along that way. Up and down the screen the floor is drawn SYN
- * deep. False when the character has no parts.
+ * The body of `character` stamped lying on the floor, its middle at (x, y) (where an .lpc death's last frame lays it:
+ * over the anchor) and its head along (fallX, fallY) (a unit vector on the floor), `size` its scale: its parts as they
+ * sit on the standing body seen from the front (`down`, lying on its back) or from behind (`up`, on its face), laid along
+ * that way. Up and down the screen the floor is drawn SYN deep. False when the character has no parts.
  */
 export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size) {
   const pieces = blownParts(character, faceUp ? 'down' : 'up');
@@ -73,8 +73,11 @@ export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size) {
   const acrossY = fallX;
   // A piece drawn upright turns to lie along the body as the screen shows it.
   const rotation = Math.atan2(fallY * META.SYN, fallX) + Math.PI / 2;
+  let top = 0;
+  for (const piece of pieces) if (piece.y < top) top = piece.y;
   for (const piece of pieces) {
-    const along = -piece.y * size; // py is negative up the body: from the feet toward the head
+    // py is negative up the body: from the middle (half the body up) toward the head.
+    const along = (top / 2 - piece.y) * size;
     const across = piece.x * size;
     Decal.stamp({
       texture: piece.texture,
@@ -152,8 +155,20 @@ export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT) {
 /** Person `index`, dying, on the last frame of its death (or past DYING_MAX_MS): its body stamped, the entity gone. */
 function endOfDeath(index) {
   const character = CIVILIANS[CivilState.character[index]] ?? CIVILIANS[0];
-  stampLyingBody(character, CivilState.faceUp[index] === 1, Transform.x[index], Transform.y[index],
-    CivilState.fallX[index], CivilState.fallY[index], CivilState.size[index] || SIZE_MIN);
+  // The way the drawn body lies: along the side the character was drawn from (an .lpc character has four), back from
+  // it when it fell back, toward it when it fell forward.
+  const side = LpcAnimComponent.directionName(index);
+  let fallX = side === 'left' ? -1 : side === 'right' ? 1 : 0;
+  let fallY = side === 'up' ? -1 : side === 'down' ? 1 : 0;
+  if (fallX === 0 && fallY === 0) {
+    fallX = CivilState.fallX[index];
+    fallY = CivilState.fallY[index];
+  } else if (CivilState.faceUp[index] === 1) {
+    fallX = -fallX;
+    fallY = -fallY;
+  }
+  stampLyingBody(character, CivilState.faceUp[index] === 1, Transform.x[index], Transform.y[index], fallX, fallY,
+    CivilState.size[index] || SIZE_MIN);
   CivilState.dying[index] = 0;
   GameObject.despawn(index);
 }
