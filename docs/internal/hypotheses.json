@@ -26394,7 +26394,8 @@
         "R-2707",
         "R-2709",
         "R-2794",
-        "R-2799"
+        "R-2799",
+        "R-2827"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -57255,6 +57256,15 @@
       "title": "Step 0: today's cost of attached decorations on main (particle 2.72 ms at 150 000 attached, 0.90 ms in Buenos Aires)",
       "verdict": "note",
       "text": "DX-GPUDECO step 0, today's numbers on main (ab5851fb, v0.19.3), this PC, one run each (`--src`, headless, `--no-collect-detailed-stats`), 2026-12-14 18:56-19:00. STEP_MS − WAIT_MS, p50 of the exact frames, in ms:\n\n| Scene | particle | pre-render | Pixi |\n| --- | --- | --- | --- |\n| decorationSwayStressScene `?decorations=150000&attached=200` | 2.72 | 0.40 | 0.34 |\n| Buenos Aires | 0.90 | 1.03 | 2.27 |\n| procedural tree | 0.06 | 0.18 | 0.43 |\n| carScene | 0.11 | 0.18 | 0.45 |\n\n- Kernel `attachedSwayMicrobench` (Node): the attached pass costs 0.53 ms a frame for 40 000 branches in the trees case (13 ns a decoration, 2 160 on screen), 1.00 ms in the sway case and 0.62 ms in the walls case.\n- GPU, decorationSwayStressScene on WebGL: 0.093 ms in the sprite draws on the GTX 1650 (installed Chrome, P8 clock 360 MHz, 24 % busy). This scene caps the queue at 256 rows (`maxVisibleRenderables: 256`) and fixes its backend to WebGL, so it cannot weigh an attached decoration's GPU cost. That comparison moves to decoChurnStressScene `?attached=K` (new knob, lane L5) and Buenos Aires, on both GPUs and both backends, against main at the end.\n- Verdict: the premise holds where attached decorations are many. The particle worker spends 2.7 ms on 150 000 of them and 0.9 ms in Buenos Aires, all of which DX-GPUDECO removes. In the small demos the attached work is under 0.1 ms; there the judge is that no worker gets worse."
+    },
+    {
+      "id": "R-2827",
+      "date": "2026-12-14",
+      "time": "20:01",
+      "timeFrom": "recorded",
+      "title": "measure:all v0.18.0 -> v0.19.0 on GitHub: crowd logic -73 %, particles -90 %, wasm -5 %; slower: audio mixer kernel -77 % (new), predatorCrowd spatial +18 % on ARM from the bundle",
+      "verdict": "note",
+      "text": "measure:all of v0.18.0 (8c4ee4f5) against v0.19.0 (0a855317) on GitHub (run 49400656198, ci/measure-v0-18-0-v0-19-0, 64 jobs: kernels on Linux x64, Linux ARM, Windows x64, scenes from source and from the npm prod bundle on Linux x64 and ARM, 4 VMs each; no test jobs, the release ran them; kept as docs/internal/measures/2026-12-14-measure-v0-18-0-v0-19-0.json).\n- Exact: weed.prod.bundle.esm.min.js 1590.5 -> 1670.6 KB (+5.0 %, gzip 1193.7 -> 1254.5 KB), engine.wasm 410.4 -> 388.6 KB (-5.3 %), box2dWasm.wasm +1.5 %, src code lines +2.8 %, engine tests 4 026 -> 4 493, demo tests 170 -> 186.\n- Kernels (108 on both): the median of all +0.2 / +0.1 / +0.4 % (Linux x64 / ARM / Windows). Faster on two machines or more 16 (preRenderPersistWasm keyed x5 and wasm x2.3, liquidFunComputeDepth x2.3-3, decorationSwayWasm x2.1-2.9, liquidFunCapturePairs, preRenderCollectWasm x1.9, solidSegmentsWasm +56-65 %, mouseRead +32-37 %, neighborAggregates +16-28 %, querySystem +18 %, liquidFunPassProfile, accessorTables +14 %, glowSplit +10 %, timeScale, preRenderEmitAdobe +7 %; spawnOptions x200, other results). Slower 7: audioMixer -76 / -77 / -77 % (this morning -18 / -10 / -24 %: new, being looked into), rayLosCrowd -29..-31 %, opaqueKeyedRows -10..-13 %, prismaticJoint -9..-12 %, ray -5 % (those four known, R-2688), and two small new ones: spatialGridMovers auto -3..-6 %, preRenderEmitWasm -2..-4 %.\n- Scenes from source without drawing (STEP_MS less WAIT_MS, Linux x64 / ARM): predatorCrowd logic -73 / -69 %, renderer -50 / -47 %, particle -94 / -86 %, pre-render -28 / -26 %, spatial -3 / +6 %; predator logic -33 / -26 %, particle -74 / -65 %, spatial +1 / +11 %; boids spatial -8 / -8 %, pre-render -43 / -40 %; littleCity spatial -14 / -14 %; particleEmit every worker -80 to -99 %; balls pre-render -29 / -25 %; ray logic -22 / -24 %; decals renderer -16 / -8 %, particle +5 / +7 %.\n- Scenes from the npm prod bundle: predator logic -28 / -22 %; predatorCrowd logic -73 / -63 %, particle -90 / -83 %, spatial +7.7 % (4 of 4 VMs, under the limit) / +18.1 % (past it, ± 6.5); boids spatial -10 / -8 %, physics -7 / -4 %; littleCity logic -15 / -11 %, spatial -18 / -15 %, physics -5 / -1 %; ray logic -14 / -14 %; decals particle +15 / +11 %. Renderer and pre-render rows of predator, predatorCrowd and bunnyMark ran under 15 frames a second (cold frames): not readable.\n- Against this morning's run (R-2794, main 28996676): the audio mixer kernel fell from -10..-24 % to -77 %; predatorCrowd spatial from source is unchanged (+1 / +8 % -> -3 / +6 %), so the ARM +18 % is a first reading of the bundle (the morning's b side had no bundle)."
     }
   ],
   "leads": [
