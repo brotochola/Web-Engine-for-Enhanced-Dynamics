@@ -9,7 +9,7 @@
 //   effects.js   the shot, its flash, the blood
 //
 // URL: what the Buenos Aires demo reads (?hour, ?people, ?resolution, ?backend=webgpu, ?focus=x,y: where the player
-// starts, ...), and ?zoom (2.5 by default),
+// starts, ...), and ?zoom (2 by default, 0.5 to 2),
 // ?decalResolution (0.5: the stains' pixels a world px; the barrio is 18 540 x 8 550 px, so 0.5 keeps about 160 MB of
 // them, 0.25 about 40 MB).
 
@@ -31,11 +31,11 @@ const { Camera, Mouse, NavGrid } = WEED;
 const BASE = BuenosAiresScene.config;
 /** The player's own cars: one it drives and the ones it left in the street. */
 const PLAYER_CARS = 24;
-const START_ZOOM = param('zoom', 2.5);
+const START_ZOOM = Math.min(2, Math.max(0.5, param('zoom', 2)));
 const DECAL_RESOLUTION = [0.125, 0.25, 0.5, 1].includes(param('decalResolution', 0.5)) ? param('decalResolution', 0.5) : 0.5;
 /** The wheel zooms between these. */
-const MIN_ZOOM = 0.8;
-const MAX_ZOOM = 5;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 2;
 
 /** The demo's sheets but its people's: the game's people are .lpc characters (civil.js). */
 const SHEETS = Object.fromEntries(

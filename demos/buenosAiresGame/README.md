@@ -20,7 +20,7 @@ Open it from the demo menu (Buenos Aires: el juego), or `demos/index.html?scene=
 | J, N, H | the demo's: jump the hour, the night's light, its panel |
 
 URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `focus=x,y`: where the player starts), and
-`zoom` (2.5) and `decalResolution` (0.5).
+`zoom` (2; the wheel goes from 0.5 to 2) and `decalResolution` (0.5).
 
 ## What it does
 

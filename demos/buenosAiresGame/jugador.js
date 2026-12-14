@@ -296,7 +296,7 @@ export class AutoJugador extends Auto {
     state.maxSteerSpeed = MAX_STEER_SPEED;
     // Driven from the first frame; its neighbours are not read (the driver is the player).
     this.collider.visualRange = 0;
-    this.conduccionState.footZoom = config.footZoom || 2.5;
+    this.conduccionState.footZoom = config.footZoom || 2;
     this.conduccionState.weapon = config.weapon || 0;
     DanoState.health[this.index] = config.health ?? 1;
     DanoState.burning[this.index] = 0;
