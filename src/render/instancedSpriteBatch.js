@@ -984,6 +984,8 @@ export class InstancedSpriteBatch {
     // N-563: whether the last frame drawn held a sprite that repeats its texture (_pointPrograms).
     this._repeatsDrawn = false;
     this._repeatShaders = [];
+    // N-563: the G-buffer's programs a frame draws (_gbufShaders), for their twins' first draw.
+    this._gbufShaderList = [];
     // E-457: the unshaded pass's hosts, one an unshaded mesh (a geometry): { mesh, host }, the host holding the unshaded mask
     // and the unshaded mesh it masks (unshadedPass).
     this._unshadedPasses = [];
@@ -3594,11 +3596,9 @@ export class InstancedSpriteBatch {
   /**
    * N-563: the programs of the keyed frame about to draw: the ones that read a repeated texture without a line at each
    * repeat's edge when a sprite of `q` repeats one, the batch's own when none does. Every program that draws its colour, on
-   * the canvas and unshaded, but the opaque pass's inner one, which leaves those sprites out (opaquePass.js).
-   *
-   * Not the face map's nor the G-buffer's, which read the sprite's cover alone. Beside an emptier part of the atlas they
-   * still miss a texel at each repeat's edge, and the light of the floor behind shows through it. On WebGL D3D compiles a
-   * program of two targets again at its first draw, on the GPU process's thread: 200 ms of the game stopped for those two.
+   * the canvas and unshaded, but the opaque pass's inner one, which leaves those sprites out (opaquePass.js); the unshaded
+   * mask's; and the face map's and the G-buffer's, whose cover missed a texel at each repeat's edge beside an emptier part of the atlas (the
+   * light of the floor behind showed through it).
    */
   _pointPrograms(q) {
     const programs = this._repeatPrograms;
@@ -3608,9 +3608,49 @@ export class InstancedSpriteBatch {
     this._repeatsDrawn = repeats;
     const shaders = this._repeatShaders;
     shaders.length = 0;
+    const aux = this._aux;
     shaders.push(this._rowShader, this._edgeRowShader, this._opRowShader, this._vdepthRowShader, this._markRowShader,
-      this._aux[AUX_UNSHADED].row, this._aux[AUX_UNSHADED_EDGE].row);
+      aux[AUX_UNSHADED].row, aux[AUX_UNSHADED_EDGE].row, aux[AUX_UNSHADED_MASK].row, aux[AUX_FACE].row, aux[AUX_GBUF].row,
+      aux[AUX_GBUF_VDEPTH].row, aux[AUX_GBUF_WHOLE].row);
     programs.point(shaders, repeats);
+  }
+
+  /**
+   * N-563: the G-buffer's programs, made at load (pixiWorker _makeFirstUsePrograms), start their twins' links with them.
+   */
+  prepareGbufTwins() {
+    if (this._repeatPrograms === null) return;
+    const aux = this._aux;
+    const shaders = this._gbufShaderList;
+    shaders.length = 0;
+    shaders.push(aux[AUX_GBUF].row, aux[AUX_GBUF_VDEPTH].row, aux[AUX_GBUF_WHOLE].row);
+    this._repeatPrograms.prepare(shaders);
+  }
+
+  /**
+   * N-563: before the G-buffer pass draws `pass` (gbufMesh's mesh or host): whether a program of it draws for the first
+   * time, its twin put in its place for one draw first (RepeatPrograms.warm; unwarmGbufTwins puts it back). On WebGL
+   * ANGLE compiles a program of two targets again at its first draw, on the GPU process's thread, 0.2 to 0.3 s with
+   * nothing drawn: with the first program's own, in the scene's first frames, not when a repeated texture first shows.
+   * @param {Container|Mesh} pass
+   * @returns {boolean}
+   */
+  warmGbufTwins(pass) {
+    const programs = this._repeatPrograms;
+    if (programs === null || this._useWebGpu || this.mesh.geometry.instanceCount === 0) return false;
+    const shaders = this._gbufShaderList;
+    shaders.length = 0;
+    if (pass.shader) shaders.push(pass.shader);
+    const children = pass.children;
+    for (let i = 0; i < children.length; i++) {
+      if (children[i].shader) shaders.push(children[i].shader);
+    }
+    return programs.warm(shaders);
+  }
+
+  /** N-563: the G-buffer's programs back after warmGbufTwins's draw. */
+  unwarmGbufTwins() {
+    this._repeatPrograms?.unwarm();
   }
 
   /** DX-GBUF: every program of the batch's passes for the light, for the atlas and LUT setters. */

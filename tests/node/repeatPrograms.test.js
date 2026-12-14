@@ -1,7 +1,8 @@
 // N-563: a frame that holds a sprite whose texture repeats is drawn with second programs, which read the atlas at the mip
 // level of the place before the repeats come off (repeatPrograms.js); a frame without one with the batch's own programs,
-// their text as it always was. Checked on real batches of both backends in every pass that draws a sprite's colour, and on the
-// programs' wait: none draws before it is compiled. (The frames of Pixi's queues: keyedCustomLayersPixi.test.js.)
+// their text as it always was. Checked on real batches of both backends in every pass that reads the atlas (the colour's, the
+// unshaded ones', the face map's and the G-buffer's), and on the programs' wait: none draws before it is compiled. (The
+// frames of Pixi's queues: keyedCustomLayersPixi.test.js.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -131,10 +132,6 @@ for (const useWebGpu of [false, true]) {
           assert.equal(programOf(s), own[name], `${name}: reads no atlas`);
           continue;
         }
-        if (name.startsWith('light')) {
-          assert.equal(programOf(s), own[name], `${name}: its own, whose second one would stop a WebGL game at its first draw`);
-          continue;
-        }
         assert.notEqual(programOf(s), own[name], `${name}: on its second program`);
         assert.equal(ownLevelReads(fragmentOf(s)), 1, `${name}: the one read left to the GPU's level is weedRead's, of the sprites that repeat nothing`);
         assert.match(fragmentOf(s), /weedRead\((?:in\.vAtlasUV, in\.vRepeat, in\.vPlace, )?-?[\d.]+\)/, name);
@@ -169,6 +166,37 @@ for (const useWebGpu of [false, true]) {
     assert.deepEqual([renderer.started.length, programs._twins.size, programs._plain.size], kept);
   });
 }
+
+// On WebGL ANGLE compiles a program of two targets (the G-buffer's) again at its first draw, 0.2 to 0.3 s with nothing
+// drawn: its twin links at load with it, and draws once before it the first time it draws, so a repeated texture that
+// shows later finds both compiled.
+test('WebGL: the G-buffer\'s twins link at load and draw once with each program\'s first draw, then never again', () => {
+  const renderer = fakeRenderer();
+  const programs = new RepeatPrograms(renderer, false);
+  const batch = makeBatch({ useWebGpu: false, programs, pixelDepth: true, gbuf: true });
+  const maps = new TextureSource({ width: 1, height: 1 });
+  const pass = batch.gbufMesh(0.75, 0.75, maps, 1e9);
+  const own = pass.children.length > 0 ? pass.children.map((m) => m.shader.glProgram) : [pass.shader.glProgram];
+  batch.prepareGbufTwins();
+  const twins = own.map((program) => programs._twins.get(program)?.twin);
+  assert.ok(twins.every((twin) => twin && renderer.started.includes(twin)), 'each twin\'s link started at load');
+
+  batch.mesh.geometry.instanceCount = 0;
+  assert.equal(batch.warmGbufTwins(pass), false, 'a frame with nothing to draw draws nothing (ANGLE skips it)');
+  batch.mesh.geometry.instanceCount = 3;
+  assert.equal(batch.warmGbufTwins(pass), true, 'the first frame that draws');
+  const drawn = pass.children.length > 0 ? pass.children.map((m) => m.shader.glProgram) : [pass.shader.glProgram];
+  assert.deepEqual(drawn, twins, 'the twins for that one draw');
+  batch.unwarmGbufTwins();
+  const back = pass.children.length > 0 ? pass.children.map((m) => m.shader.glProgram) : [pass.shader.glProgram];
+  assert.deepEqual(back, own, 'the programs back for the frame\'s own draw');
+  assert.equal(batch.warmGbufTwins(pass), false, 'never again');
+
+  const gpu = makeBatch({ useWebGpu: true, programs: new RepeatPrograms(fakeRenderer(), true), pixelDepth: true, gbuf: true });
+  const gpuPass = gpu.gbufMesh(0.75, 0.75, maps, 1e9);
+  gpu.mesh.geometry.instanceCount = 3;
+  assert.equal(gpu.warmGbufTwins(gpuPass), false, 'WebGPU builds its pipelines without a stop: nothing to warm');
+});
 
 test('the second program keeps the mip bias of each read, and its text is the first one\'s but for the reads', () => {
   const glsl = mipmapBiasSource(readEngineShader('instancedSprite.frag.glsl'), -1);

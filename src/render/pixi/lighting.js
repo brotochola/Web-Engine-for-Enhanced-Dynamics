@@ -1276,6 +1276,12 @@ export class PixiLighting {
       const both = batch !== null ? batch.gbufMesh(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps, texels) : null;
       opts.container = both !== null && batch.mesh.visible ? both : this.worker._rtEmptyContainer;
       opts.target = mrt;
+      // N-563: a program's first draw draws its twin (a repeated texture's) once before it, into the same target, which
+      // the draw after clears: on WebGL the twin's stop comes with the program's own, at the scene's start.
+      if (opts.container === both && batch.warmGbufTwins(both)) {
+        this.worker._submitRender(opts);
+        batch.unwarmGbufTwins();
+      }
       this.worker._submitRender(opts);
       opts.transform = null;
       opts.frame = null;

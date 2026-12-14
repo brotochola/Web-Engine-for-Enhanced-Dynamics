@@ -3955,6 +3955,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         if (this.lighting.faceIdsRT !== null) {
           this.lighting.ensureGbufTarget();
           batch.gbufMesh(heightScaleY, groundScaleY, maps);
+          // N-563: and their twins for a repeated texture, drawn once with them in the first frame (lighting.js).
+          batch.prepareGbufTwins();
         } else {
           batch.faceMesh(heightScaleY, groundScaleY, maps);
         }

@@ -89,6 +89,53 @@ export class RepeatPrograms {
     /** Program → { twin, ready }, each twin → the program it is of. */
     this._twins = new Map();
     this._plain = new Map();
+    /** WebGL: the programs whose twin has drawn once (warm), and the shaders a warm draw lent a twin to, with their own. */
+    this._warmed = new Set();
+    this._lent = [];
+  }
+
+  /**
+   * WebGL: starts the links of `shaders`' twins (null entries skipped), so a warm draw or a frame that repeats a texture
+   * finds them linked. Made at load, they link with the scene's other programs (pixiWorker _linkProgramsAhead).
+   * @param {Array} shaders
+   */
+  prepare(shaders) {
+    if (this._useWebGpu) return;
+    for (let i = 0; i < shaders.length; i++) {
+      const program = shaders[i]?.glProgram;
+      if (program && !this._twins.has(program) && !this._plain.has(program)) this._start(program);
+    }
+  }
+
+  /**
+   * WebGL: each of `shaders` whose program has not drawn yet gets its twin for one draw (unwarm puts the program back), so
+   * the twin's first draw, which ANGLE compiles again for a program of two targets (0.2 to 0.3 s on the GPU process's
+   * thread), comes with the program's own. Whether any did.
+   * @param {Array} shaders
+   * @returns {boolean}
+   */
+  warm(shaders) {
+    if (this._useWebGpu) return false;
+    const lent = this._lent;
+    for (let i = 0; i < shaders.length; i++) {
+      const shader = shaders[i];
+      const program = shader.glProgram;
+      if (this._plain.has(program) || this._warmed.has(program)) continue;
+      this._warmed.add(program);
+      if (!this._twins.has(program)) this._start(program);
+      const twin = this._twins.get(program).twin;
+      if (twin === null) continue;
+      shader.glProgram = twin;
+      lent.push(shader, program);
+    }
+    return lent.length > 0;
+  }
+
+  /** The programs warm lent a twin to, back. */
+  unwarm() {
+    const lent = this._lent;
+    for (let i = 0; i < lent.length; i += 2) lent[i].glProgram = lent[i + 1];
+    lent.length = 0;
   }
 
   /**
