@@ -519,7 +519,6 @@ export function computeAutoMaxVisibleRenderables(scene) {
   const liquidFunMax = config.physics?.liquidFun?.enabled
     ? (config.physics.liquidFun.maxCount | 0)
     : 0;
-  const maxDecorations = config.decoration?.maxDecorations | 0;
   const maxBullets = config.bullet?.maxBullets | 0;
 
   let maxPieces = 1;
@@ -540,10 +539,10 @@ export function computeAutoMaxVisibleRenderables(scene) {
     adobePieceBonus += (reg.count | 0) * (maxPieces - 1);
   }
 
+  // DX-GPUDECO: no decoration is a queue row (the decorations' copy draws them), so they add none.
   return (
     totalEntityCount +
     liquidFunMax +
-    maxDecorations +
     maxBullets * 2 +
     glowSlots +
     adobePieceBonus
