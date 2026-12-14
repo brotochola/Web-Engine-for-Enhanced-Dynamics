@@ -11,6 +11,8 @@
  *     (drawPlaces); then the finished picture goes there once (placedPicture.js).
  * Its display object on the stage (the one the layer's alpha, blend, visibility and zIndex are set on) draws nothing.
  * N-640: last, while they show, the entities' halos, which their own draws then leave out (haloPass.js).
+ * N-665: a lit scene draws their unshaded particles again into the unshaded target (lighting.js _renderUnshaded), which
+ * holds none of the canvas's depth: the mark goes there first, in any view (unshadedMark), and they test it as on the canvas.
  */
 import { SpriteRenderer } from '../../components/spriteRenderer.js';
 import { GpuParticles } from '../../core/gpuParticles.js';
@@ -94,10 +96,11 @@ export class PixiSortedParticles {
     this._root = new Container();
     this._root.label = 'sorted-particles';
     const batch = this.worker.entitiesBatch;
-    if (!batch.pixelDepthOn) {
-      this._mark = batch.makePlaceMark();
-      this._root.addChild(this._mark.host);
-    }
+    // The mark on the canvas where the sprites write no depth of their own; N-665: in the unshaded target in any view, where
+    // a layer's unshaded particles are drawn again (unshadedMark).
+    const unshaded = this.layers.some((layer) => layer.cl.gpu.unshaded !== null);
+    if (!batch.pixelDepthOn || unshaded) this._mark = batch.makePlaceMark();
+    if (!batch.pixelDepthOn) this._root.addChild(this._mark.host);
     const solids = new Container();
     const softs = new Container();
     for (const layer of this.layers) {
@@ -107,8 +110,18 @@ export class PixiSortedParticles {
     const halos = new Container();
     halos.label = 'sorted-particles-halos';
     this._root.addChild(solids, softs, halos);
-    this._halos = new HaloPass(batch, this._mark, halos);
+    this._halos = new HaloPass(batch, batch.pixelDepthOn ? null : this._mark, halos);
     this.worker._entitiesRoot.addChild(this._root);
+  }
+
+  /**
+   * N-665: the place mark's draw into the unshaded target this frame (placeMark.js unshadedHost), or null: the lighting
+   * draws it after the sprites' unshaded pass and before the unshaded particles, which test it there as on the canvas.
+   * @returns {Container|null}
+   */
+  unshadedMark() {
+    const mark = this._mark;
+    return mark !== null && mark.unshadedHost.visible ? mark.unshadedHost : null;
   }
 
   _plainLayer(cl) {
@@ -153,10 +166,11 @@ export class PixiSortedParticles {
     box[3] += margin;
     // The halos drawn after the particles test the mark's depth: every sprite in front of one must be in it, near the
     // particles or not, or a lamp behind a tree shines through its crown while a spark flies elsewhere (N-640).
-    if (this._halos.shown) this._boxEverywhere();
-    if (live && marked && batch.mesh.visible) {
+    if (this._halos.shown && marked) this._boxEverywhere();
+    // With pixel depth, in the unshaded target alone.
+    if (live && batch.mesh.visible) {
       this._mark.setView(view);
-      this._mark.show(batch.mesh.geometry, this._zones, worker.globalEntityCount | 0, box);
+      this._mark.show(batch.mesh.geometry, this._zones, worker.globalEntityCount | 0, box, marked);
     } else {
       this._mark.hide();
     }
@@ -266,6 +280,7 @@ export class PixiSortedParticles {
     if (this._mark !== null) {
       this._mark.hide();
       this._mark.host.removeFromParent();
+      this._mark.unshadedHost.removeFromParent();
       this._mark = null;
     }
     this._root.removeFromParent();

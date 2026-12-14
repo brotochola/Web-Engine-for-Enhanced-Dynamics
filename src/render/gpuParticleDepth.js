@@ -79,9 +79,14 @@ const POSITION_WGSL = '  out.position = vec4<f32>(clip.xy, 0.0, 1.0);\n';
 const COLOR_OUT_GLSL = '  vColor = vec4(rgb, alpha * uColor.a);\n';
 const COLOR_OUT_WGSL = '  out.vColor = vec4<f32>(rgb, alpha * localUniforms.uColor.a);';
 
-/** gpuParticle.vert.glsl at the particle's depth, for a plain layer's SOLID or SOFT pass. */
-export function sortedParticleVertex(source, pass) {
-  const { locals, depth } = particleDepthText('float', 'place', 'uGpuParticles.w');
+/**
+ * gpuParticle.vert.glsl at the particle's depth, for a plain layer's SOLID or SOFT pass.
+ * @param {string} source
+ * @param {string} pass GPU_PARTICLE_PASS.SOLID or SOFT
+ * @param {string} [band] the zIndex band's expression: the layer's (uGpuParticles.w), or the place mark's
+ */
+export function sortedParticleVertex(source, pass, band = 'uGpuParticles.w') {
+  const { locals, depth } = particleDepthText('float', 'place', band);
   let out = replaceOnce(source, 'flat out float vPage;\n', `flat out float vPage;\n${DEPTH_UNIFORM_GLSL}`, VERTEX);
   out = replaceOnce(out, POSITION_GLSL, `${PLACE_GLSL}${locals}  gl_Position = vec4(clip.xy, (${depth}) * 2.0 - 1.0, 1.0);\n`, VERTEX);
   if (pass !== GPU_PARTICLE_PASS.SOLID) return out;
@@ -94,11 +99,17 @@ const UNSHADED_GLSL = '  if ((bits & 0x40000000u) == 0u) gl_Position = vec4(2.0,
 const UNSHADED_WGSL = '\n  if ((bits & 0x40000000u) == 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }';
 
 /**
+ * The UNSHADED pass's zIndex band: the place mark's (placeMark.js, band 0), which the unshaded target holds in any view
+ * (N-665: lighting.js _renderUnshaded). In a view without pixel depth the layer's band is 0 too.
+ */
+const UNSHADED_BAND = '0.0';
+
+/**
  * gpuParticle.vert.glsl for the UNSHADED pass: only the unshaded particles, at their depth in a `sorted` layer (as its
- * SOFT pass: tested, not written). Its fragment shader is the layer's own.
+ * SOFT pass: tested, not written, against the place mark: UNSHADED_BAND). Its fragment shader is the layer's own.
  */
 export function unshadedParticleVertex(source, sorted) {
-  const out = sorted ? sortedParticleVertex(source, GPU_PARTICLE_PASS.SOFT) : source;
+  const out = sorted ? sortedParticleVertex(source, GPU_PARTICLE_PASS.SOFT, UNSHADED_BAND) : source;
   return replaceOnce(out, COLOR_OUT_GLSL, `${COLOR_OUT_GLSL}${UNSHADED_GLSL}`, VERTEX);
 }
 
@@ -106,7 +117,7 @@ export function unshadedParticleVertex(source, sorted) {
 export function unshadedParticleWgsl(source, sorted) {
   let out = source;
   if (sorted) {
-    const { locals, depth } = particleDepthText('let', 'place', 'uniforms.uGpuParticles.w');
+    const { locals, depth } = particleDepthText('let', 'place', UNSHADED_BAND);
     out = replaceOnce(out, UNIFORMS_END_WGSL, `${DEPTH_UNIFORM_WGSL}${UNIFORMS_END_WGSL}`, WGSL);
     out = replaceOnce(out, POSITION_WGSL, `${PLACE_WGSL}${locals}  out.position = vec4<f32>(clip.xy, ${depth}, 1.0);\n`, WGSL);
   }
