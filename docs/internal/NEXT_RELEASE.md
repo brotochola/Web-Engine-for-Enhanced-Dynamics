@@ -3,7 +3,7 @@
 What a game built on the last release may see differently. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.18.0):
+In v0.19.0 (since v0.18.0):
 
 **In short.** New: one `ParticleEmitter.emit`, every particle on the GPU (streaks, unshaded particles, `follow`, `clear`),
 sorted with the entities pixel by pixel; bullets drawn by the GPU as tracers. Sound declared once per name, with living
@@ -13,9 +13,30 @@ voices, pause, a channel that muffles as the camera rises and music that makes r
 copying three files (docs/guide/START.md). Faster: SIMD all over (sight rays and linecasts about twice as fast, water,
 plain sprites, neighbours), world decorations drawn by the GPU, a large atlas packed in a fraction of a second instead of
 over a minute, a baked atlas that downloads nothing else, less memory for many characters. Fixed: well over a hundred
-faults (spawns, despawns, loads, rays, bullets, queries, joints, the camera, pause, input, tilemaps, saves), angles that
+faults (spawns, despawns, loads, rays, bullets, queries, joints, the camera, pause, input, tilemaps, saves, a
+scene that inherited the last one's state), angles that
 never reached Box2D, small casters' shadows on WebGL, lamps whose shadows came out in blocks, the lines at a repeated
 texture's repeats, an `.lpc` character's layers out of order, a long sound that drifted at a pitch other than 1. One unit set across the API: px, ms, px/s, px/s², radians.
+
+**What a game must change** (each in its item below):
+- Particles: one `ParticleEmitter.emit` (`emitGpu`, `emitFlat` and `emitZenithal` are gone); speeds in px/s, gravity
+  in px/s² (default 540), angles in radians, spin in rad/s; `maxParticles` is `maxParticlesPerThread`; a key `emit`
+  does not know throws.
+- Every angle is in radians: the camera's pitch, the sun, `Decal.stamp`'s rotation, a directional sheet's keys and
+  `startAngle`; `assets.shareNormalsWithinDegrees` is `shareNormalsWithinAngle`.
+- Sounds: `static audios` is `name: url` or `name: { src, channel, volume, pitch, loop }`, and
+  `SoundManager.play(name, x, y, z)` replaces the nine-argument `play`; a bus is a channel
+  (`DEFAULT_CHANNEL_COMPRESSOR`).
+- A decoration changes only through `Decoration`'s setters; `DecorationComponent` is no longer part of `WEED`.
+- `isItOnScreen` is gone from `Transform`, `SpriteRenderer`, `AdobeAnimComponent` and `LpcAnimComponent`: ask
+  `Camera.isOnScreen(x, y)` or listen with `onScreenEnter` and `onScreenExit`.
+- A baked atlas must be baked again (`assets.bigAtlas` is `{ data, image }`).
+- Saves of v0.18.0 and earlier do not load (format 11).
+- A game's files are ES modules that read the global `WEED`; a classic script by URL is not loaded any more.
+- The workers stay across a scene change, and with them the module state of the game's own files: reset it in
+  `create()`, or pass `new GameEngine({ keepWorkers: false })`.
+- Gone: the loader's own pieces of `SpriteSheetRegistry` and `Scene` (listed in their item), `GpuParticles` and
+  seven engine internals from `WEED`.
 
 **Measured against v0.18.0** (measure:all on GitHub's machines, 2026-12-14; each worker's own ms a frame, nothing drawn;
 Linux x64 / Linux ARM; - is better; scenes marked * changed with the release, their particles above all). The whole of

@@ -6,6 +6,33 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (late night) — v0.19.0: Every Particle on the GPU, and One Set of Units
+
+**Four days after v0.18.0.** That release gave the world a height. This one takes the particles off the CPU. One
+`ParticleEmitter.emit` writes a row, and the GPU draws every particle from it, every frame, sorted pixel by pixel with
+the entities. Bullets became GPU tracers, a streak that grows out of the muzzle and drains into the hit. World
+decorations are drawn from a copy on the GPU, their sway in the shader. The particle worker of the Predator crowd went
+from 1.00 to 0.07 ms a frame on GitHub's Linux machines; the crowd's logic from 4.72 to 1.35 ms; its renderer from 4.73
+to 2.25.
+
+**Sound was redesigned.** A sound is declared once by name and played with where it sounds. Voices follow their entity,
+pause and resume with the game, muffle as the camera rises, and music makes room. It started from a measurement of why
+Predator's opening fight sounded like an engine.
+
+**An outside reader went through it before it shipped.** Fable 5.2 reviewed the architecture. Its bugs were fixed in an
+afternoon, and the owner chose the API fixes: every unit across the API is px, ms, px/s, px/s² or radians, converted
+once, never per frame. A scene after a scene change now starts as a fresh page would. Locks sleep instead of spinning. CI
+opens a browser.
+
+**What a game must change is longer this time.** Particles take px/s and radians, and three emit calls became one. Every
+angle in the config is radians. Sounds are declared by name. Decorations change only through their setters. A baked atlas
+is baked again, and old saves do not load. The release notes (`NEXT_RELEASE.md`, "In v0.19.0") have each item, with a
+before and after table where a key changed.
+
+**What comes next was decided the same night.** Decals and every decoration go fully to the GPU, one path each, no
+fallback (`GPU_DECALS_PLAN.md`, `GPU_DECORATIONS_PLAN.md`). The particle worker stays, with the bullets, navigation and
+logic0's entity lists.
+
 ## Monday 14 December 2026 (night) — A Scene Change That Forgets, Locks That Sleep, and the Tracers' Millisecond Back
 
 **The second scene starts clean** (N-666). Since the workers stay alive between scenes, every module's leftover state
