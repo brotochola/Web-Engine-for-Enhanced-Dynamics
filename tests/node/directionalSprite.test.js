@@ -90,7 +90,7 @@ test('a sheet named <name>_<direction> gives one group per name, with the direct
   assert.equal(buildDirectionTable('rock', undefined, ['rock']), null);
 });
 
-test('degrees, names, flips, the count form and mirrorX build the same kind of table', () => {
+test('radians, names, flips, the count form and mirrorX build the same kind of table', () => {
   const problems = [];
   const t = buildDirectionTable('gaucho', {
     walk: { down: 'walk_front', up: 'walk_back', right: 'walk_side', left: { anim: 'walk_side', flipX: true } },
@@ -108,9 +108,10 @@ test('degrees, names, flips, the count form and mirrorX build the same kind of t
   assert.equal(ccw.anim[ccw.names.indexOf('1')], 1);
   assert.ok(Math.abs(ccw.angles[ccw.names.indexOf('1')] - 1.5 * Math.PI) < 1e-12, 'counter-clockwise: the second looks north');
 
-  // Half a turn drawn, the rest mirrored: heading a looks like 180° - a.
-  const half = buildDirectionTable('taxi', { drive: { 0: '0', 45: '45', 90: '90', 270: '270', 315: '315', mirrorX: true } },
-    ['0', '45', '90', '270', '315']);
+  // Half a turn drawn, the rest mirrored: heading a looks like π - a. Keys in radians (a computed key keeps π exact).
+  const half = buildDirectionTable('taxi', {
+    drive: { 0: '0', [Math.PI / 4]: '45', [Math.PI / 2]: '90', [1.5 * Math.PI]: '270', [1.75 * Math.PI]: '315', mirrorX: true },
+  }, ['0', '45', '90', '270', '315']);
   assert.equal(half.count, 8);
   const at = (deg) => half.angles.findIndex((a) => Math.abs(a - deg * DEG) < 1e-9);
   assert.equal(half.anim[at(135)], 1);
@@ -144,7 +145,7 @@ test('N-549: a direction whose animation the game left out (excludeAnimations) i
 test('DX-ONEPATH decision 1: a sheet of 300 directions draws its 300th; past 65 535 is a problem; decision 2: an animation past 255 is not', () => {
   // Every 1.2° from east, four animations around: the direction column (a u16) holds 299.
   const ring = {};
-  for (let k = 0; k < 300; k++) ring[(k * 1.2).toFixed(1)] = `a${k % 4}`;
+  for (let k = 0; k < 300; k++) ring[(k * 2 * Math.PI) / 300] = `a${k % 4}`;
   const id = sheet('ring', ['a0', 'a1', 'a2', 'a3'], { walk: ring });
   const ds = entity(0, id, { facing: 358.8 * DEG });
   assert.equal(DirectionalSprite.setGroup(0, 'walk'), true);
@@ -176,9 +177,9 @@ test('the nearest direction, kept until the facing is past the border by the mar
   assert.equal(pickDirection(t, 47 * DEG, right, margin), right, 'past the border by 2°: within the margin');
   assert.equal(pickDirection(t, 50 * DEG, right, margin), down, 'past it by 5°: half the margin is spent on each side');
   // An uneven set takes the nearest the slow way.
-  const odd = buildDirectionTable('odd', { walk: { 0: 'a', 100: 'b', 200: 'c' } }, ['a', 'b', 'c']);
+  const odd = buildDirectionTable('odd', { walk: { 0: 'a', 1.75: 'b', 3.5: 'c' } }, ['a', 'b', 'c']);
   assert.equal(odd.uniform, false);
-  assert.equal(pickDirection(odd, 160 * DEG, NO_DIRECTION, 0), odd.names.indexOf('200'));
+  assert.equal(pickDirection(odd, 160 * DEG, NO_DIRECTION, 0), odd.names.indexOf('3.5'));
 });
 
 test('the component draws the direction its manual facing is nearest, and the name of it', () => {
@@ -514,7 +515,9 @@ test('E-364: a type that ticks every N frames through its buckets resolves the e
 test('a sheet drawn for an oblique camera: the frame that points where the facing does on the screen', () => {
   // Eight headings of a floor drawn 0.5 as tall as it is wide: 45 degrees there points 26.57 on the screen.
   const names = [0, 45, 90, 135, 180, 225, 270, 315].map((d) => `drive_${d}`);
-  const spec = { drive: Object.fromEntries(names.map((n) => [n.slice(6), n])) };
+  // Each key the heading in radians, as a spec gives it: its name is that key.
+  const key = (degrees) => String(degrees * DEG);
+  const spec = { drive: Object.fromEntries(names.map((n) => [key(Number(n.slice(6))), n])) };
   const flat = buildDirectionTable('car', spec, names);
   const t = buildDirectionTable('car', spec, names, [], 0.5);
   assert.equal(flat.floor, undefined);
@@ -544,9 +547,9 @@ test('a sheet drawn for an oblique camera: the frame that points where the facin
     DirectionalSprite.resolve(0);
     return ds.direction;
   };
-  assert.equal(at(30), '45');
-  assert.equal(at(10), '0');
-  assert.equal(at(62), '90', 'the border between 26.57 and 90 is 58.28');
-  assert.equal(at(55), '45');
+  assert.equal(at(30), key(45));
+  assert.equal(at(10), key(0));
+  assert.equal(at(62), key(90), 'the border between 26.57 and 90 is 58.28');
+  assert.equal(at(55), key(45));
   assert.ok(Math.abs(ds.directionAngle - Math.atan2(0.5, 1)) < 1e-9, 'directionAngle: where the picture points on the screen');
 });

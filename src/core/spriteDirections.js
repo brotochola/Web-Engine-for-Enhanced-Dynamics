@@ -3,12 +3,12 @@
 // the sheet (its proxy's `directions`). DirectionalSprite reads it there.
 //
 // Angles are the world's, as `rotation` and LightEmitter.direction: radians from +x, with y down, so π/2 is south (towards
-// the camera). In a spec they are degrees. A sheet that says the camera it was drawn for (its artCamera) gives them on the
+// the camera), in a spec too. A sheet that says the camera it was drawn for (its artCamera) gives them on the
 // floor it was drawn on, and a floor seen at an angle is drawn flattened: a car drawn at 45° there points 36° on the screen
 // with a floor 0.736 tall. Its table's angles are where its pictures point on the screen, which is what a rotation, a velocity
 // and a light's cone are; `floor` keeps the floor's, where a light's frame is picked.
 
-/** The eight names a spec may use, every 45° from east. */
+/** The eight names a spec may use, every π/4 (45°) from east. */
 export const DIRECTION_NAMES = Object.freeze(['right', 'downRight', 'down', 'downLeft', 'left', 'upLeft', 'up', 'upRight']);
 
 /**
@@ -19,15 +19,15 @@ const MAX_DIRECTIONS = 65535;
 const TWO_PI = Math.PI * 2;
 /** Two whole turns: wrapAngle's second fast case ends there. */
 const TWO_TURNS = 2 * TWO_PI;
-const DEG = Math.PI / 180;
+const EIGHTH_TURN = Math.PI / 4;
 /** A group spec's own keys: never a direction. */
 const GROUP_KEYS = new Set(['count', 'startAngle', 'clockwise', 'anims', 'mirrorX']);
-const NAME_ANGLE = new Map(DIRECTION_NAMES.map((n, k) => [n.toLowerCase(), k * 45]));
+const NAME_INDEX = new Map(DIRECTION_NAMES.map((n, k) => [n.toLowerCase(), k]));
 
-/** Degrees of a direction name ('downLeft', 'downleft', 'down_left'), or NaN. */
-function directionNameAngle(name) {
-  const a = NAME_ANGLE.get(String(name).toLowerCase().replace(/_/g, ''));
-  return a === undefined ? NaN : a;
+/** The index in DIRECTION_NAMES of a direction name ('downLeft', 'downleft', 'down_left'), or -1. */
+function directionNameIndex(name) {
+  const k = NAME_INDEX.get(String(name).toLowerCase().replace(/_/g, ''));
+  return k === undefined ? -1 : k;
 }
 
 /** An angle in [0, 2π). One turn either way takes no division (atan2's range, a sum of two of them). */
@@ -49,29 +49,29 @@ export function angleDistance(a, b) {
   return d > Math.PI ? TWO_PI - d : d;
 }
 
-/** A direction key's degrees: a name, or a number (as a string or not). NaN when it is neither. */
-function keyDegrees(key) {
-  const named = directionNameAngle(key);
-  if (named === named) return named;
+/** A direction key's radians: a name, or a number (as a string or not). NaN when it is neither. */
+function keyAngle(key) {
+  const k = directionNameIndex(key);
+  if (k >= 0) return k * EIGHTH_TURN;
   if (typeof key === 'number') return key;
   if (typeof key === 'string' && key.trim() !== '' && Number.isFinite(Number(key))) return Number(key);
   return NaN;
 }
 
-/** The name an angle shows as: one of the eight names when it is one of theirs, else its degrees. */
-function angleName(deg, given) {
+/** The name an angle (radians) shows as: one of the eight names when it is one of theirs, else its radians. */
+function angleName(rad, given) {
   if (given !== undefined) return given;
-  const w = ((deg % 360) + 360) % 360;
-  const k = w / 45;
+  const w = wrapAngle(rad);
+  const k = w / EIGHTH_TURN;
   if (Math.abs(k - Math.round(k)) < 1e-9) return DIRECTION_NAMES[Math.round(k) % 8];
-  return String(Math.round(w * 1000) / 1000);
+  return String(Math.round(w * 1e6) / 1e6);
 }
 
 /** The index of an animation the game left out (excludeAnimations): its direction is left out too, without a warning. */
 const EXCLUDED = -2;
 
 /**
- * One group's entries, [{ deg, name, anim, flip }], from its spec.
+ * One group's entries, [{ rad, name, anim, flip }], from its spec.
  * @param {string} group
  * @param {object} spec
  * @param {(name: string) => number} animIndexOf the sheet's index of an animation, -1 when there is none, EXCLUDED when
@@ -96,15 +96,15 @@ function groupEntries(sheetName, group, spec, animIndexOf, problems) {
         if (anim !== EXCLUDED) problems.push(`${where}: no animation "${name}"`);
         continue;
       }
-      out.push({ deg: start + (sign * i * 360) / count, name: String(i), anim, flip: 0 });
+      out.push({ rad: start + (sign * i * TWO_PI) / count, name: String(i), anim, flip: 0 });
     }
     return out;
   }
   for (const key of Object.keys(spec)) {
     if (GROUP_KEYS.has(key)) continue;
-    const deg = keyDegrees(key);
-    if (deg !== deg) {
-      problems.push(`${where}.${key}: not a direction (use ${DIRECTION_NAMES.join(', ')}, or degrees)`);
+    const rad = keyAngle(key);
+    if (rad !== rad) {
+      problems.push(`${where}.${key}: not a direction (use ${DIRECTION_NAMES.join(', ')}, or radians)`);
       continue;
     }
     const value = spec[key];
@@ -118,18 +118,19 @@ function groupEntries(sheetName, group, spec, animIndexOf, problems) {
       if (anim !== EXCLUDED) problems.push(`${where}.${key}: no animation "${animName}"`);
       continue;
     }
-    const named = directionNameAngle(key) === directionNameAngle(key) ? DIRECTION_NAMES[directionNameAngle(key) / 45] : undefined;
-    out.push({ deg, name: angleName(deg, named ?? (typeof key === 'string' ? key : undefined)), anim, flip: value.flipX ? 1 : 0 });
+    const nameIndex = directionNameIndex(key);
+    const named = nameIndex >= 0 ? DIRECTION_NAMES[nameIndex] : undefined;
+    out.push({ rad, name: angleName(rad, named ?? (typeof key === 'string' ? key : undefined)), anim, flip: value.flipX ? 1 : 0 });
   }
   if (spec.mirrorX === true) {
-    // A drawn heading a looks, mirrored, towards 180° - a: the side the sheet left out.
-    const have = out.map((e) => wrapAngle(e.deg * DEG));
+    // A drawn heading a looks, mirrored, towards π - a: the side the sheet left out.
+    const have = out.map((e) => wrapAngle(e.rad));
     for (const e of out.slice()) {
-      const m = 180 - e.deg;
-      const r = wrapAngle(m * DEG);
+      const m = Math.PI - e.rad;
+      const r = wrapAngle(m);
       if (have.some((h) => angleDistance(h, r) < 1e-6)) continue;
       have.push(r);
-      out.push({ deg: m, name: angleName(m), anim: e.anim, flip: e.flip ? 0 : 1 });
+      out.push({ rad: m, name: angleName(m), anim: e.anim, flip: e.flip ? 0 : 1 });
     }
   }
   return out;
@@ -144,12 +145,12 @@ export function detectDirectionGroups(animationNames) {
   for (const name of animationNames) {
     const cut = name.lastIndexOf('_');
     if (cut <= 0) continue;
-    const deg = directionNameAngle(name.slice(cut + 1));
-    if (deg !== deg) continue;
+    const k = directionNameIndex(name.slice(cut + 1));
+    if (k < 0) continue;
     const base = name.slice(0, cut);
     let g = groups.get(base);
     if (g === undefined) groups.set(base, (g = {}));
-    g[DIRECTION_NAMES[deg / 45]] = name;
+    g[DIRECTION_NAMES[k]] = name;
   }
   return Object.fromEntries(groups);
 }
@@ -158,7 +159,7 @@ export function detectDirectionGroups(animationNames) {
  * A sheet's direction table, or null when it has no directions.
  *
  * `spec` is the sheet's `directions` (assets config, else its json): an object of directionless names, each a map of
- * directions to animations (`{ up: 'walk_up', left: { anim: 'walk_right', flipX: true } }`, names or degrees as keys,
+ * directions to animations (`{ up: 'walk_up', left: { anim: 'walk_right', flipX: true } }`, names or radians as keys,
  * `mirrorX: true` to mirror the side it leaves out), or a count form (`{ count: 32, startAngle: 0, clockwise: true,
  * anims: 'drive_{i}' }`). Without a spec, animations named `<base>_<direction>` make the groups. `false` turns it off.
  *
@@ -209,7 +210,7 @@ export function buildDirectionTable(sheetName, spec, animationNames, problems = 
   const all = [];
   for (const e of entries) {
     for (const d of e) {
-      const r = wrapAngle(d.deg * DEG);
+      const r = wrapAngle(d.rad);
       if (!all.some((a) => angleDistance(a.r, r) < 1e-6)) all.push({ r, name: d.name });
     }
   }
@@ -237,7 +238,7 @@ export function buildDirectionTable(sheetName, spec, animationNames, problems = 
       let best = e[0];
       let bestD = Infinity;
       for (const d of e) {
-        const dist = angleDistance(d.deg * DEG, angles[k]);
+        const dist = angleDistance(d.rad, angles[k]);
         if (dist < bestD) {
           bestD = dist;
           best = d;

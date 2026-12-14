@@ -57,7 +57,7 @@
  *   --directions <group>:<count>[:<startAngle>[:cw|ccw[:<anims>]]]
  *                               (repeatable) writes json.directions[group] = { count, startAngle, clockwise, anims }:
  *                               direction i is drawn by animation <anims> with {i} replaced by i (default
- *                               '<group>_{i}'), facing startAngle ± i · 360 / count world degrees (0 east, 90 south,
+ *                               '<group>_{i}'), facing startAngle ± i · 2π / count world radians (0 east, π/2 south,
  *                               default 0; cw, the default, adds)
  *   --out <dir>                 writes into this folder instead of beside the sheet (the json too, when it changes)
  *   --dry-run                   says what it would write, writes nothing
@@ -146,7 +146,7 @@ function parseDirections(text) {
     fail(`--directions "${text}": give group:count[:startAngle[:cw|ccw[:anims]]], count from 1 to 255`);
   }
   const startAngle = parts[2] === undefined || parts[2] === '' ? 0 : Number(parts[2]);
-  if (!Number.isFinite(startAngle)) fail(`--directions "${text}": the start angle is degrees`);
+  if (!Number.isFinite(startAngle)) fail(`--directions "${text}": the start angle is radians`);
   const turn = parts[3] === undefined || parts[3] === '' ? 'cw' : parts[3];
   if (turn !== 'cw' && turn !== 'ccw') fail(`--directions "${text}": the turn is cw or ccw`);
   const anims = parts.length > 4 ? parts.slice(4).join(':') : `${group}_{i}`;
