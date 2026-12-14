@@ -14,6 +14,7 @@ export async function analyzePng(page, pngBuffer) {
     const d = img.data;
     let nonBlack = 0;
     let maxChannel = 0;
+    const colours = new Map();
     for (let i = 0; i < d.length; i += 4) {
       const r = d[i];
       const g = d[i + 1];
@@ -22,6 +23,25 @@ export async function analyzePng(page, pngBuffer) {
       if (g > maxChannel) maxChannel = g;
       if (b > maxChannel) maxChannel = b;
       if (r > 8 || g > 8 || b > 8) nonBlack++;
+      const key = (r << 16) | (g << 8) | b;
+      colours.set(key, (colours.get(key) || 0) + 1);
+    }
+    // The picture's commonest colour (its clear colour, when it has one), and the pixels more than 8 of 255 off it in a
+    // channel: none on a black or an empty canvas.
+    let commonest = 0;
+    let most = -1;
+    for (const [key, n] of colours) {
+      if (n > most) {
+        most = n;
+        commonest = key;
+      }
+    }
+    const cr = commonest >> 16;
+    const cg = (commonest >> 8) & 255;
+    const cb = commonest & 255;
+    let offCommonest = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (Math.abs(d[i] - cr) > 8 || Math.abs(d[i + 1] - cg) > 8 || Math.abs(d[i + 2] - cb) > 8) offCommonest++;
     }
     return {
       width: img.width,
@@ -29,6 +49,7 @@ export async function analyzePng(page, pngBuffer) {
       pixels: (d.length / 4) | 0,
       nonBlack,
       maxChannel,
+      offCommonest,
     };
   }, pngBuffer.toString('base64'));
 }

@@ -2,11 +2,14 @@
 
 The rules for code in `src/`, each with the measurement behind it. CLAUDE.md keeps one line of each.
 
-- **No `Math.hypot`** (slower): `Math.sqrt(dx * dx + dy * dy)`.
+- **No `Math.hypot`** (slower): `Math.sqrt(dx * dx + dy * dy)`. The lint fails on one in `src/`
+  (`no-restricted-properties`, eslint.config.js).
 - **Declare every field in the constructor** of worker classes and per-frame objects. A field
   first written after the frame loop starts reshapes the object and deoptimizes every method
   that saw the old shape (review N-32: one warning flag cost pre-render ~8 s of per-frame
-  deopts). `tests/node/workerShape.test.js` enforces it for pre-render and Pixi. A field that
+  deopts). The lint rule `weed/fields-in-constructor` (scripts/eslint/) checks it on every class
+  in `src/workers/` and `src/render/pixi/`; `tests/node/workerShape.test.js` checks the shapes of
+  running workers (fraction fields, the warnings, the render queue's columns). A field that
   holds fractions must start as a double (`NaN` if it must also be falsy): a Smi-to-double write
   also moves the object to a new map. A field that will hold a typed array starts as an empty one
   of the same class, not `null`: from `null` V8 types it Any. That costs where per-entity code tests

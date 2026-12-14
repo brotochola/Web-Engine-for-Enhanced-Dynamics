@@ -1,8 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /**
  * H-03 parity - guards the change from Math.hypot to Math.sqrt(x*x + y*y).
@@ -17,10 +14,8 @@ import { fileURLToPath } from 'node:url';
  *     consumer working in Float32 (~1e-7 relative) cannot see the difference;
  *   - the sqrt form never produces NaN or Infinity where hypot did not, for
  *     every value the engine can actually hold in these variables;
- *   - no live engine source under src/ calls Math.hypot.
+ *   - no live engine source under src/ calls Math.hypot: the lint's no-restricted-properties (eslint.config.js).
  */
-
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // Float32 has ~1e-7 relative precision. The sqrt/hypot gap is a few ulps of
 // Float64, ~1e-16, so anything at or under Float32 resolution is invisible.
@@ -104,28 +99,4 @@ test('H-03: the two forms diverge exactly at sqrt(Float64 max), which nothing he
   // The margin between that threshold and anything a world coordinate or a
   // collider dimension could be. A float32 coordinate tops out near 3.4e38.
   assert.ok(threshold / 3.4e38 > 1e115, 'the unreachable margin is over 115 orders of magnitude');
-});
-
-test('H-03: no engine source under src/ calls Math.hypot', { concurrency: false }, () => {
-  const live = [];
-  const walk = (dir) => {
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        walk(full);
-        continue;
-      }
-      if (!ent.name.endsWith('.js') && !ent.name.endsWith('.mjs')) continue;
-      const rel = path.relative(REPO, full).replaceAll('\\', '/');
-      const lines = fs.readFileSync(full, 'utf8').split('\n');
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (line.includes('Math.hypot') && !line.trim().startsWith('//')) {
-          live.push(`${rel}:${i + 1}`);
-        }
-      }
-    }
-  };
-  walk(path.join(REPO, 'src'));
-  assert.deepEqual(live, [], 'engine source still calls Math.hypot');
 });

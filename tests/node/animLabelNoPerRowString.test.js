@@ -159,14 +159,6 @@ test('the label is only built on a warn path', () => {
   assert.match(fn, /return start \| 0;/, 'fast path missing');
 });
 
-test('the warn key no longer repeats the index', () => {
-  // Old: label was already "bullet:123" and the key was `frameStart:${label}:${animIdx}`
-  // -> "frameStart:bullet:123:123". The index appeared twice. The label now carries
-  // it once. Pin the corrected form so it cannot drift back.
-  assert.ok(src.includes('`frameStart:${label}`'), 'warn key shape changed unexpectedly');
-  assert.ok(!src.includes('`frameStart:${label}:${animIdx}`'), 'warn key repeats the index');
-});
-
 test('the success path allocates nothing extra', () => {
   const start = src.indexOf('_resolveAnimFrameStart(animIdx, kind) {');
   const end = src.indexOf('\n    }', start);

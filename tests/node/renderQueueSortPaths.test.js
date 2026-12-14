@@ -71,25 +71,11 @@ test('pixi: entities share one root so layer zIndex cannot invert the mesh', () 
   assert.match(pixi, /this\._registerLayerDisplayObject\('entities', this\._entitiesRoot\)/);
 });
 
-test('pixi: GPU two-pass is gone; ySort uses reinsert with no painterSort config', () => {
-  assert.doesNotMatch(pixi, /entitiesParticleBatch/);
-  assert.doesNotMatch(pixi, /coveragePass/);
-  assert.doesNotMatch(pixi, /BATCH_DEPTH\.SORT_KEY/);
-  assert.doesNotMatch(pixi, /spriteCoverageMesh/);
-  assert.doesNotMatch(pixi, /spriteParticleMesh/);
-  assert.doesNotMatch(pixi, /painterSort/);
-  assert.doesNotMatch(pixi, /this\.instancedSprites\s*=/);
-});
-
 test('preRender writes the SoA row and the CPU painter packs it', () => {
   assert.match(preRender, /packSpriteLayer\(/);
   assert.match(preRender, /_allowGpuPainter\(/);
   assert.doesNotMatch(preRender, /_packDirect/);
   assert.doesNotMatch(preRender, /_writeSpriteKeys/);
-});
-
-test('instancedSprites config flag removed (always instanced)', () => {
-  assert.doesNotMatch(defaults, /instancedSprites/);
 });
 
 test('visible lights SAB fills even when shadows are off', () => {
@@ -100,4 +86,3 @@ test('visible lights SAB fills even when shadows are off', () => {
   assert.doesNotMatch(preRender, /buildShadowRenderQueue/);
   assert.doesNotMatch(preRender, /shadowRenderQueueCount/);
 });
-

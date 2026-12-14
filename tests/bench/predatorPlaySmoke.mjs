@@ -6,7 +6,9 @@
  * player's click had grown the rally point round the squad, every bullet ended on it at its own muzzle.
  *
  *   npm run test:play
- *   node tests/bench/predatorPlaySmoke.mjs [--root <checkout to play>] [--headed]
+ *   node tests/bench/predatorPlaySmoke.mjs [--root <checkout to play>] [--headed] [--software-gl]
+ *
+ * --software-gl: Chromium draws with SwiftShader, as on GitHub's VMs (checks.yml's browser job), not through D3D11.
  *
  * It asks:
  *   1. the bullets of the opening fight hit civilians, and civilians die;
@@ -21,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { SOFTWARE_GL_ARGS } from '../helpers/softwareGl.mjs';
 
 const argv = process.argv.slice(2);
 const rootArg = argv.indexOf('--root');
@@ -93,7 +96,7 @@ const total = (hits) => Object.values(hits).reduce((a, b) => a + b, 0);
 const server = await createStaticBenchmarkServer(root);
 const browser = await chromium.launch({
   headless: !argv.includes('--headed'),
-  args: ['--mute-audio', '--use-angle=d3d11', '--ignore-gpu-blocklist'],
+  args: ['--mute-audio', ...(argv.includes('--software-gl') ? SOFTWARE_GL_ARGS : ['--use-angle=d3d11', '--ignore-gpu-blocklist'])],
 });
 try {
   const page = await browser.newPage({ viewport: VIEWPORT });

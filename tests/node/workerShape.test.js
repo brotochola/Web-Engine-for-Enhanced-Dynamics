@@ -10,35 +10,9 @@ import { computeBufferSize, createViews } from '../../src/render/renderQueueLayo
 // checked the old one. The first "render queue full" warning did that in the
 // particle-emit stress scene: one pre-render method then deoptimized every
 // frame for ~8 s until V8 re-optimized it. The constructors now declare every
-// field; only initialize(), which runs before the loop, may add one.
-
-/**
- * Fields `this.X =` writes in a class's methods other than the constructor and
- * initialize (and the methods in `bootMethods`, which also run before the frame
- * loop), from the source.
- */
-function fieldsWrittenAfterBoot(file, className, bootMethods = []) {
-  // A worker's file by its name (src/workers/), any other class's by its path under src/ (N-256's src/render/pixi/).
-  const at = file.includes('/') ? `../../src/${file}` : `../../src/workers/${file}`;
-  const lines = fs.readFileSync(new URL(at, import.meta.url), 'utf8').split('\n');
-  const start = lines.findIndex((l) => new RegExp(`^(?:export )?class ${className}\\b`).test(l));
-  assert.ok(start >= 0, `class ${className} in ${file}`);
-  const indent = lines.slice(start + 1).find((l) => l.trim()).match(/^ */)[0].length;
-  const header = new RegExp(`^ {${indent}}(?:static\\s+|async\\s+)*([A-Za-z_$][\\w$]*)\\s*\\([^)]*\\)\\s*\\{\\s*$`);
-  const write = /this\.([A-Za-z_$][\w$]*)\s*(?:=(?!=)|\|\|=|\?\?=)/g;
-  const comment = /^\s*(?:\/\/|\*|\/\*)/;
-  const out = new Map();
-  let method = null;
-  for (let i = start + 1; i < lines.length && !/^}/.test(lines[i]); i++) {
-    const m = lines[i].match(header);
-    if (m && !/^(if|for|while|switch|catch)$/.test(m[1])) method = m[1];
-    if (method === 'constructor' || method === 'initialize' || bootMethods.includes(method) || comment.test(lines[i])) continue;
-    for (const w of lines[i].matchAll(write)) {
-      if (!out.has(w[1])) out.set(w[1], `${method}, line ${i + 1}`);
-    }
-  }
-  return out;
-}
+// field; only initialize(), which runs before the loop, may add one. The lint
+// checks that on the source (weed/fields-in-constructor, eslint.config.js);
+// the tests below check the shapes of running workers.
 
 function quietly(fn) {
   const warn = console.warn;
@@ -48,97 +22,6 @@ function quietly(fn) {
   } finally {
     console.warn = warn;
   }
-}
-
-// E-250: spatial, particle and logic run per-frame methods on `this` too. A few of their fields are bound once by
-// initialize (AbstractWorker's or a method it calls) as a typed array whose class follows the pool's or the entity
-// id's width, Uint16Array or Uint32Array: declared before that, as null or a guessed class, V8 would type the field
-// Any (E-71), so they are born in initialize, before the frame loop, and listed here.
-const BOUND_BY_INITIALIZE = {
-  ParticleWorker: ['visibleDecorationsData'],
-  LogicWorker: ['_tickAllScratch'],
-};
-// E-350: AbstractWorker's own methods run on every worker too (the frame loop, pause, resume, a resize message), so
-// each worker's check also scans them. These run before the frame loop, from the 'init' message: what they bind is
-// born then, as initialize's is.
-const ABSTRACT_BOOT_METHODS = ['initializeCommonBuffers', 'initializeAllComponents', 'registerCoreClasses', 'initSeededRandom', 'initializeWorkerPorts'];
-const abstractWritten = fieldsWrittenAfterBoot('abstractWorker.js', 'AbstractWorker', ABSTRACT_BOOT_METHODS);
-// N-256 PW-2: the renderer's initialize is a list of steps, each called from it alone, before the frame loop: what they
-// write may be born there, as initialize's own writes may.
-const INITIALIZE_STEPS = {
-  PixiRenderer: [
-    '_reportGpuInfo', '_fetchParticleShaders', '_readRendererConfig', '_bindRendererViews', '_loadAssets', '_initDecals',
-    '_initRenderQueue', '_initCastedShadows', '_bindKernels', '_initEntitiesLayer', '_initLighting', '_initSun',
-    '_initLayersAndPrograms',
-  ],
-};
-for (const [file, selfKey, className, minFields] of [
-  ['preRenderWorker.js', 'preRenderWorker', 'PreRenderWorker', 40],
-  ['pixiWorker.js', 'pixiRenderer', 'PixiRenderer', 40],
-  ['spatialWorker.js', 'spatialWorker', 'SpatialWorker', 10],
-  ['particleWorker.js', 'particleWorker', 'ParticleWorker', 10],
-  ['logicWorker.js', 'logicWorker', 'LogicWorker', 10],
-  // DX-CUSTOMWORKER: the host of a game's own worker class runs AbstractWorker's frame loop and its own message path.
-  ['customWorkerHost.js', 'customWorkerHost', 'CustomWorkerHost', 3],
-]) {
-  test(`${className}: every field a later path writes exists from the constructor`, async () => {
-    const worker = await loadWorker(file, selfKey);
-    const steps = INITIALIZE_STEPS[className] || [];
-    if (steps.length) {
-      // Each step is called once, by initialize: none runs on a frame path, where its writes would count.
-      const source = fs.readFileSync(new URL(`../../src/workers/${file}`, import.meta.url), 'utf8');
-      const init = source.slice(source.indexOf('  async initialize(data) {'), source.indexOf('\n  }\n', source.indexOf('  async initialize(data) {')));
-      for (const step of steps) {
-        assert.equal(source.split(`this.${step}(`).length - 1, 1, `${step} is called once`);
-        assert.ok(init.includes(`this.${step}(`), `${step} is called by initialize`);
-      }
-    }
-    const written = fieldsWrittenAfterBoot(file, className, steps);
-    assert.ok(written.size > minFields, `the scan found the frame paths (${written.size} fields)`);
-    assert.ok(abstractWritten.size > 5, `the scan found AbstractWorker's frame paths (${abstractWritten.size} fields)`);
-    for (const [name, at] of abstractWritten) if (!written.has(name)) written.set(name, `AbstractWorker.${at}`);
-    const bound = BOUND_BY_INITIALIZE[className] || [];
-    const missing = [...written].filter(([name]) => !Object.hasOwn(worker, name) && !bound.includes(name));
-    assert.deepEqual(
-      missing.map(([name, at]) => `${name} (${at})`),
-      [],
-      'declare these in the constructor',
-    );
-  });
-}
-
-// N-256: the renderer's subsystems that moved out of pixiWorker.js into classes of their own (src/render/pixi/) keep the
-// rule there: a field one of their methods writes exists from their constructor.
-/** Fields a subsystem's method writes by name (`this[key]`), which the scan cannot see (PW-8's keyed columns passes). */
-const BY_NAME_FIELDS = { PixiShadowMaps: ['sunMapKeyedColumns', 'lampMapKeyedColumns'] };
-for (const [file, className, minFields, make] of [
-  ['render/pixi/assets.js', 'PixiAssets', 15, async () => new (await import('../../src/render/pixi/assets.js')).PixiAssets({})],
-  ['render/pixi/scenery.js', 'PixiScenery', 5, async () => new (await import('../../src/render/pixi/scenery.js')).PixiScenery({})],
-  ['render/pixi/meshLayers.js', 'PixiMeshLayers', 3, async () => new (await import('../../src/render/pixi/meshLayers.js')).PixiMeshLayers({})],
-  ['render/pixi/customLayers.js', 'PixiCustomLayers', 5, async () => new (await import('../../src/render/pixi/customLayers.js')).PixiCustomLayers({})],
-  ['render/pixi/lookShaders.js', 'PixiLookShaders', -1, async () => new (await import('../../src/render/pixi/lookShaders.js')).PixiLookShaders({})],
-  ['render/pixi/lookPasses.js', 'PixiLookPasses', -1, async () => new (await import('../../src/render/pixi/lookPasses.js')).PixiLookPasses({})],
-  ['render/pixi/glowLayer.js', 'PixiGlowLayer', 4, async () => new (await import('../../src/render/pixi/glowLayer.js')).PixiGlowLayer({})],
-  ['render/pixi/shadowMaps.js', 'PixiShadowMaps', 8, async () => new (await import('../../src/render/pixi/shadowMaps.js')).PixiShadowMaps({})],
-  ['render/pixi/lampMap.js', 'PixiLampMap', 15, async () => new (await import('../../src/render/pixi/lampMap.js')).PixiLampMap({})],
-  ['render/pixi/lighting.js', 'PixiLighting', 20, async () => new (await import('../../src/render/pixi/lighting.js')).PixiLighting({})],
-  ['render/pixi/floorNormalPass.js', 'PixiFloorNormals', 3, async () => new (await import('../../src/render/pixi/floorNormalPass.js')).PixiFloorNormals({})],
-  ['render/pixi/lightTick.js', 'PixiLightTick', 8, async () => new (await import('../../src/render/pixi/lightTick.js')).PixiLightTick({})],
-  ['render/pixi/decalTiles.js', 'PixiDecalTiles', 1, async () => new (await import('../../src/render/pixi/decalTiles.js')).PixiDecalTiles({})],
-  ['render/pixi/screenLayers.js', 'PixiScreenLayers', 1, async () => new (await import('../../src/render/pixi/screenLayers.js')).PixiScreenLayers({})],
-]) {
-  test(`${className}: every field its methods write exists from the constructor`, async () => {
-    const subsystem = await make();
-    const written = fieldsWrittenAfterBoot(file, className);
-    assert.ok(written.size > minFields, `the scan found its methods (${written.size} fields)`);
-    const missing = [...written].filter(([name]) => !Object.hasOwn(subsystem, name));
-    assert.deepEqual(missing.map(([name, where]) => `${name} (${where})`), [], 'declare these in the constructor');
-    // A method that picks its field by name (`this[key] = …`) is out of the scan's sight: its fields, listed, too.
-    const source = fs.readFileSync(new URL(`../../src/${file}`, import.meta.url), 'utf8');
-    const dynamic = BY_NAME_FIELDS[className] || [];
-    assert.equal(/this\[[^\]]+\]\s*=(?!=)/.test(source), dynamic.length > 0, 'a field written by name is listed in BY_NAME_FIELDS');
-    assert.deepEqual(dynamic.filter((name) => !Object.hasOwn(subsystem, name)), [], 'declare these in the constructor');
-  });
 }
 
 // E-350. A field whose first value is a Smi (0) and that later holds a fraction changes representation on its first
