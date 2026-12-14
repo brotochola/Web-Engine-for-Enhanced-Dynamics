@@ -48,9 +48,6 @@ const REQUIRED = [
   'painterRadix',
   'publishPose',
   'preRenderWorker',
-  'decorationCollect',
-  'decorationCollectYSort',
-  'decorationCollectFaces',
   'layerFeedBodies',
   'textureUpload',
   // DX-LIGHT3D owner scenes (plan §10).

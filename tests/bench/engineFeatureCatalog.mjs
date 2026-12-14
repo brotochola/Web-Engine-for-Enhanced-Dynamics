@@ -767,37 +767,6 @@ export const ENGINE_FEATURES = [
     load: [],
   },
   {
-    id: 'decorationCollect',
-    name: 'Pre-render decoration collect',
-    module: 'src/workers/preRenderWorker.js',
-    // collectVisibleDecorations on a real worker: 40 000 visible, half attached, in no order.
-    kernel: { script: 'tests/bench/decorationCollectMicrobench.mjs', opsKey: 'cases.collect.opsPerSec' },
-    scene: null,
-    primary: ['preRender_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'decorationCollectYSort',
-    name: 'Pre-render decoration collect, Y-sorted',
-    module: 'src/workers/preRenderWorker.js',
-    // The same 40 000 with the entities layer y-sorting: parents with sprites, each one's decorations in a run.
-    kernel: { script: 'tests/bench/decorationCollectMicrobench.mjs', opsKey: 'cases.ysort.opsPerSec' },
-    scene: null,
-    primary: ['preRender_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'decorationCollectFaces',
-    name: 'Pre-render decoration collect, world-owned faces',
-    module: 'src/workers/preRenderWorker.js',
-    // E-520: 40 000 world-owned decorations, y-sorted, each with a sort offset and an innerZ, in spawn order (a barrio's
-    // house faces).
-    kernel: { script: 'tests/bench/decorationCollectMicrobench.mjs', opsKey: 'cases.faces.opsPerSec' },
-    scene: null,
-    primary: ['preRender_STEP_MS'],
-    load: [],
-  },
-  {
     id: 'layerFeedBodies',
     name: 'Body feed lists, add and remove',
     module: 'src/util/layerFeed.js',

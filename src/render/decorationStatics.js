@@ -1,7 +1,7 @@
 // E-203: a decoration's statics row (E-188: the keyed statics row keyBase + its pool slot), written by the
 // renderer from DecorationComponent when its slot is marked (decorationMarks.js), as an update of the keyed statics
-// (gpuPackClient.js GPU_KEYED_ROW_WORDS: the 12 statics words, then the key). It holds what pre-render's emit and the
-// keyed pack put there for a decoration row (preRenderEmit.c deco_row, deco_face, deco_foot; gpuPack.c keyed_send):
+// (gpuPackClient.js GPU_KEYED_ROW_WORDS: the 12 statics words, then the key), the words the keyed pack sends for a sprite
+// row (gpuPack.c keyed_send). DX-GPUDECO: every decoration's statics come from here, world-owned or attached:
 //
 //   0..3  scaleX, scaleY, anchorX, anchorY (floats)
 //   4     0 (no animation record: a decoration key is past the entities')
@@ -23,14 +23,14 @@ import { decorationNoParent } from '../core/decorationPool.js';
 import { DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS } from './depthFootTerms.js';
 import { GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from './gpuPackClient.js';
 
-/** The emit's texture for a decoration whose animation has no first frame (preRenderEmit.c INVALID_TEXTURE). */
+/** The emit's texture for a decoration whose animation has no first frame (preRenderEmit.c INVALID_TEXTURE, the sprites' too). */
 export const DECO_INVALID_TEXTURE = 0xffffff;
 const DEPTH_FOOT_MAX = 16777215;
 /** gpuPack.c TILE_OFF_SCALE. */
 const TILE_OFF_SCALE = 1 / 65536;
 
 /**
- * The depth foot code (preRenderEmit.c depth_foot_code) of a foot `dy` px below the drawn y; 0 for none.
+ * The depth foot code (the units the depth-foot shaders read, DEPTH_FOOT_UNITS and DEPTH_FOOT_BIAS) of a foot `dy` px below the drawn y; 0 for none.
  * @param {number} dy a float32's value
  * @returns {number}
  */
