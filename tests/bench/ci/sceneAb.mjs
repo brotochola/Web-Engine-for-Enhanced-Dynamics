@@ -7,7 +7,7 @@
  * workers already share them.
  *
  *   node tests/bench/ci/sceneAb.mjs --a <rev> --b <rev> [--pairs 3] [--scenes predator,boids | --set all] [--query k=v&k=v] [--mode shell] [--draw] [--channel chrome]
- *     [--bundle weed.prod.bundle.esm.min.js]
+ *     [--bundle weed.prod.bundle.esm.min.js [--bundle-side a|b]]
  *     [--warmup-ms 6000] [--duration-ms 8000] [--shard 1/2] --output file.json
  *
  * A pair is one observation of a worker's time: ln(B / A). What a scene draws, the GPU's time and the frames on the screen
@@ -16,7 +16,7 @@
  * laptop with two GPUs Playwright's Chromium may take the integrated one). Each run says the frames each worker ran: a
  * worker that ran a few, cold, has no time to read. --bundle <file>: each side runs its own revision's dist/<file> (what
  * it shipped) instead of its sources, its rows named <scene>@bundle (N-172: a bundle's build can cost what its sources do
- * not).
+ * not); with --bundle-side, that side alone (rows <scene>@bundle-a or -b), so one revision's bundle runs against its sources.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -99,9 +99,13 @@ function main() {
     scenes = scenes.filter((s) => want.includes(s.key));
   }
   if (typeof args.query === 'string') scenes = scenes.map((s) => ({ ...s, query: args.query }));
+  // --bundle-side a|b: that side alone runs its bundle, the other its sources (--a and --b one revision: what its build
+  // costs against its own sources, in the same VM).
+  const bundleSide = args['bundle-side'] === 'a' || args['bundle-side'] === 'b' ? args['bundle-side'] : null;
   if (typeof args.bundle === 'string') {
     // N-164: no revision holds dist/ in git; a released one's bundles come from npm, as they shipped.
-    for (const side of Object.values(sides)) {
+    for (const [label, side] of Object.entries(sides)) {
+      if (bundleSide && label !== bundleSide) continue;
       if (fs.existsSync(path.join(side.root, 'dist', args.bundle))) continue;
       const version = JSON.parse(fs.readFileSync(path.join(side.root, 'package.json'), 'utf8')).version;
       const dist = path.join(side.root, 'dist');
@@ -114,7 +118,10 @@ function main() {
       fs.writeFileSync(path.join(dist, BUILD_STAMP_FILE), `${version}\n`);
     }
     const bundle = `weedBundle=${args.bundle}`;
-    scenes = scenes.map((s) => ({ ...s, key: `${s.key}@bundle`, query: s.query ? `${s.query}&${bundle}` : bundle }));
+    const withBundle = (q) => (q ? `${q}&${bundle}` : bundle);
+    scenes = scenes.map((s) => (bundleSide
+      ? { ...s, key: `${s.key}@bundle-${bundleSide}`, bundleQuery: withBundle(s.query) }
+      : { ...s, key: `${s.key}@bundle`, query: withBundle(s.query) }));
   }
   if (args.shard) {
     const [k, n] = String(args.shard).split('/').map(Number);
@@ -129,7 +136,8 @@ function main() {
     const row = { scene: scene.key, query: scene.query, changed: scene.changed, a: [], b: [] };
     for (let p = 0; p < o.pairs && !row.error; p++) {
       for (const label of (p + index) % 2 === 0 ? ['a', 'b'] : ['b', 'a']) {
-        const side = label === 'a' && scene.exportNameA ? { ...scene, exportName: scene.exportNameA } : scene;
+        let side = label === 'a' && scene.exportNameA ? { ...scene, exportName: scene.exportNameA } : scene;
+        if (label === bundleSide) side = { ...side, query: scene.bundleQuery };
         const got = runScene(sides[label].root, side, o, path.join(tmp, `${scene.key}-${label}.json`));
         if (got.error) {
           row.error = `${label}: ${got.error}`;
