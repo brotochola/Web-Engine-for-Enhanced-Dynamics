@@ -19,6 +19,10 @@ export { SWAY_OFF, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_IMPULSE } from '../util/decor
  * decoration. A facade remembers the generation of the decoration it was made for, so one kept past its decoration's
  * despawn writes nothing; a static checks only that the slot is active: an id is a raw slot, and once its decoration
  * despawns and the pool reuses the slot, the id names the new one.
+ *
+ * F10: they are the only way a game changes a decoration, world-owned or attached (DecorationComponent's columns are the
+ * engine's). Each marks what the renderer must copy again (markDrawn), allocates nothing, and is small enough to inline:
+ * a static by pool id is the cheap way to change many decorations every frame.
  */
 export class Decoration {
   /**
@@ -133,14 +137,14 @@ export class Decoration {
     DecorationComponent.scaleX[id] = x;
     DecorationComponent.scaleY[id] = y !== undefined ? y : x;
     DecorationPool.noteReach(id);
-    DecorationMarks.mark(id);
+    markDrawn(id);
   }
 
   /** decoration.alpha = a by pool id (0-1). */
   static setAlpha(id, a) {
     if (liveAt(id)) {
       DecorationComponent.alpha[id] = a;
-      DecorationMarks.mark(id);
+      markDrawn(id);
     }
   }
 
@@ -148,7 +152,7 @@ export class Decoration {
   static setTint(id, tint) {
     if (liveAt(id)) {
       DecorationComponent.tint[id] = tint;
-      DecorationMarks.mark(id);
+      markDrawn(id);
     }
   }
 
@@ -156,7 +160,7 @@ export class Decoration {
   static setLocalX(id, v) {
     if (liveAt(id)) {
       DecorationComponent.localX[id] = v;
-      DecorationMarks.mark(id);
+      markDrawn(id);
     }
   }
 
@@ -164,7 +168,7 @@ export class Decoration {
   static setLocalY(id, v) {
     if (liveAt(id)) {
       DecorationComponent.localY[id] = v;
-      DecorationMarks.mark(id);
+      markDrawn(id);
     }
   }
 
@@ -173,7 +177,7 @@ export class Decoration {
     if (!liveAt(id)) return;
     DecorationComponent.localX[id] = x;
     DecorationComponent.localY[id] = y;
-    DecorationMarks.mark(id);
+    markDrawn(id);
   }
 
   /** decoration.anchorX = v by pool id (0-1); the reach follows. */
@@ -220,7 +224,7 @@ export class Decoration {
   static setSortOffsetY(id, v) {
     if (liveAt(id)) {
       DecorationComponent.sortOffsetY[id] = v;
-      DecorationMarks.mark(id);
+      markDrawn(id);
     }
   }
 
@@ -257,7 +261,7 @@ export class Decoration {
   static setSwayAmplitude(id, v) {
     if (liveAt(id)) {
       DecorationComponent.swayAmplitude[id] = v;
-      DecorationMarks.mark(id);
+      markDrawn(id);
     }
   }
 
@@ -265,7 +269,7 @@ export class Decoration {
   static setSwayFrequency(id, v) {
     if (liveAt(id)) {
       DecorationComponent.swayFrequency[id] = v;
-      DecorationMarks.mark(id);
+      markDrawn(id);
     }
   }
 
@@ -368,7 +372,7 @@ export class Decoration {
   set alpha(v) {
     if (this._isCurrent()) {
       DecorationComponent.alpha[this.index] = v;
-      DecorationMarks.mark(this.index);
+      markDrawn(this.index);
     }
   }
 
@@ -378,7 +382,7 @@ export class Decoration {
   set tint(v) {
     if (this._isCurrent()) {
       DecorationComponent.tint[this.index] = v;
-      DecorationMarks.mark(this.index);
+      markDrawn(this.index);
     }
   }
 
@@ -388,7 +392,7 @@ export class Decoration {
   set localX(v) {
     if (this._isCurrent()) {
       DecorationComponent.localX[this.index] = v;
-      DecorationMarks.mark(this.index);
+      markDrawn(this.index);
     }
   }
 
@@ -398,7 +402,7 @@ export class Decoration {
   set localY(v) {
     if (this._isCurrent()) {
       DecorationComponent.localY[this.index] = v;
-      DecorationMarks.mark(this.index);
+      markDrawn(this.index);
     }
   }
 
@@ -489,7 +493,7 @@ export class Decoration {
   set sortOffsetY(v) {
     if (this._isCurrent()) {
       DecorationComponent.sortOffsetY[this.index] = v;
-      DecorationMarks.mark(this.index);
+      markDrawn(this.index);
     }
   }
 
@@ -536,7 +540,7 @@ export class Decoration {
   set swayAmplitude(v) {
     if (this._isCurrent()) {
       DecorationComponent.swayAmplitude[this.index] = v;
-      DecorationMarks.mark(this.index);
+      markDrawn(this.index);
     }
   }
 
@@ -546,7 +550,7 @@ export class Decoration {
   set swayFrequency(v) {
     if (this._isCurrent()) {
       DecorationComponent.swayFrequency[this.index] = v;
-      DecorationMarks.mark(this.index);
+      markDrawn(this.index);
     }
   }
 
@@ -611,6 +615,16 @@ function worldOwnedAt(id) {
   return liveAt(id) && DecorationComponent.parentEntityIndex[id] === decorationNoParent();
 }
 
+/**
+ * F10: a setter wrote slot `i`: a world-owned decoration is marked for the renderer's copy (decorationMarks.js), after
+ * the write. An attached one is not: its copy row stays empty (spawn marked it so), and the particle worker and
+ * pre-render take it from its columns every frame, so a setter called on it every frame (a car's lights) costs the
+ * renderer nothing.
+ */
+function markDrawn(i) {
+  if (DecorationComponent.parentEntityIndex[i] === decorationNoParent()) DecorationMarks.mark(i);
+}
+
 /** Whether a shear stands for decoration i's facing (it then does not turn or sway). */
 function shearedAt(i) {
   return DecorationComponent.skewX[i] !== 0 || DecorationComponent.skewY[i] !== 0;
@@ -619,43 +633,43 @@ function shearedAt(i) {
 function scaleXAt(i, v) {
   DecorationComponent.scaleX[i] = v;
   DecorationPool.noteReach(i); // N-141
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 function scaleYAt(i, v) {
   DecorationComponent.scaleY[i] = v;
   DecorationPool.noteReach(i); // N-141
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 function anchorXAt(i, v) {
   DecorationComponent.anchorX[i] = v;
   DecorationPool.noteReach(i); // N-141
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 function anchorYAt(i, v) {
   DecorationComponent.anchorY[i] = v;
   DecorationPool.noteReach(i); // N-141
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 function textureIdAt(i, v) {
   DecorationComponent.textureId[i] = v;
   DecorationPool.noteReach(i); // N-141
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 function offsetXAt(i, v) {
   DecorationComponent.offsetX[i] = v;
   DecorationPool.noteReach(i); // N-141
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 function offsetYAt(i, v) {
   DecorationComponent.offsetY[i] = v;
   DecorationPool.noteReach(i); // N-141
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 /** innerZ: z an int, clamped; a face's depth tie (in its height's top bits) follows. */
@@ -666,19 +680,19 @@ function innerZAt(i, z) {
   if (DecorationComponent.faceOct[i] !== 0) {
     DecorationComponent.faceZ[i] = encodeFaceHeight(decodeFaceHeight(DecorationComponent.faceZ[i]).height, clamped);
   }
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 function faceNormalAt(i, x, y, z) {
   const oct = encodeFaceNormal(x, y, z);
   DecorationComponent.faceOct[i] = oct;
   if (oct !== 0) DecorationPool._markFacesInUse();
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 function faceHeightAt(i, v) {
   DecorationComponent.faceZ[i] = encodeFaceHeight(+v || 0, DecorationComponent.innerZ[i]);
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 /** setSkew: skewX and skewY in SETTER_ARGS64[0] and [1], exactly as given (the facing's marker is computed from them). */
@@ -699,13 +713,13 @@ function skewAt(i) {
     DecorationComponent.swayPhase[i] = 0;
     DecorationComponent.inheritParentRotation[i] = 0;
   }
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 /** sway = on (a boolean), on a decoration that is not sheared: turning, or shearing if it was spawned with swaySkew. */
 function swayAt(i, on) {
   DecorationComponent.sway[i] = !on ? SWAY_OFF : DecorationComponent.swaySkew[i] ? SWAY_LOOP_SKEW : SWAY_LOOP;
-  DecorationMarks.mark(i);
+  markDrawn(i);
   if (on) {
     DecorationPool._countSwayStart(); // E-506: the particle worker lists it among the swaying ones
     return;
@@ -729,7 +743,7 @@ function impulseSwayAt(i) {
   DecorationComponent.swayPhase[i] = 0;
   // E-203: where the GPU's half sine starts (the sim clock's ms, as an animation's start).
   DecorationComponent.swayStart[i] = clockNow();
-  DecorationMarks.mark(i);
+  markDrawn(i);
   DecorationPool._countSwayStart(); // E-506
 }
 
@@ -740,7 +754,7 @@ function rotationAt(i) {
   DecorationComponent.rotS[i] = Math.sin(v);
   DecorationComponent.baseRotC[i] = DecorationComponent.rotC[i];
   DecorationComponent.baseRotS[i] = DecorationComponent.rotS[i];
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
 
 /** setBaseRotCS: c and s in SETTER_ARGS[0] and [1]. */
@@ -751,5 +765,5 @@ function baseRotCSAt(i) {
   DecorationComponent.baseRotS[i] = s;
   DecorationComponent.rotC[i] = c;
   DecorationComponent.rotS[i] = s;
-  DecorationMarks.mark(i);
+  markDrawn(i);
 }
