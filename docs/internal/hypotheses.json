@@ -11375,11 +11375,11 @@
     {
       "id": "E-202",
       "title": "Decals stamped on the GPU",
-      "status": "dropped",
-      "statusText": "NOT DONE 2026-12-13 (R-2723): Measured 2026-12-13 (R-2699, R-2721): Pixi's decal JS is 0.03 ms a frame in lpcBlast mega and under 0.01 ms in Predator; the CPU stamp stays anyway (getColor and saves read the tiles). The 228 ms/s premise was from before E-270 and E-339.",
+      "status": "superseded",
+      "statusText": "Reopened 2026-12-14 as DX-GPUDECALS (the owner removes getColor; saves read back from the GPU). Before: NOT DONE 2026-12-13 (R-2723): Measured 2026-12-13 (R-2699, R-2721): Pixi's decal JS is 0.03 ms a frame in lpcBlast mega and under 0.01 ms in Predator; the CPU stamp stays anyway (getColor and saves read the tiles). The 228 ms/s premise was from before E-270 and E-339.",
       "date": "2026-11-10",
       "result": "",
-      "next": "Nothing: not done. Reopen only with a new measurement that shows the cost.",
+      "next": "DX-GPUDECALS.",
       "area": "render",
       "kind": "gpu",
       "refs": [
@@ -30988,10 +30988,12 @@
       "next": "docs/internal/PHONE_PLAN.md stage 3: the passes' loads and stores (webgpuFrameRecorder --split-passes on the phone, R-2790), the formats, and whether Dawn's Vulkan path on this driver is the cost."
     },
     {
-      "status": "running",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2820"
+      ],
       "result": "",
       "id": "N-666",
       "kind": "design",
@@ -31007,7 +31009,7 @@
       "next": "A Node test that runs a scene cycle in the real workers and compares each module's statics and exported state with a fresh realm, with an explicit allow-list of what survives on purpose (presets); then onSceneReset(fn) beside each state, the central list gone. Proof: drop one reset and the test fails."
     },
     {
-      "status": "parked",
+      "status": "superseded",
       "date": "2026-12-14",
       "refs": [],
       "records": [
@@ -31024,14 +31026,16 @@
         "decal watermark",
         "landed drop blinks"
       ],
-      "statusText": "ARCHITECTURE_REVIEW_2026-12-14 F6: GPU_STAMP_HOLD_FRAMES = 16 frames of sim time (gpuParticleLayout.js, applied in gpuCallRow.js); the particle worker spreads a backlog over DRAW_TICKS = 8 of its own updates (gpuDecalStamps.js); the tile upload is in renderer frames. Raised from 4 because a tenth of 200 000 drops went missing for 2-3 frames. With workers at 30 Hz (the phone work) 8 worker frames are 267 ms, the hold itself: drops may blink out before their stain shows. A suspicion, not observed. Owner's go-ahead 2026-12-14.",
+      "statusText": "DX-GPUDECALS (2026-12-14) removes the hold: a landed particle is stamped on the GPU the frame it lands, so the watermark on fable/f6 is not merged; its probe and landingDecalsScene ?particleHz= move into DX-GPUDECALS step 0. fable/f6 stays as an interim fix only if the phone plan starts first. Before: ARCHITECTURE_REVIEW_2026-12-14 F6: GPU_STAMP_HOLD_FRAMES = 16 frames of sim time (gpuParticleLayout.js, applied in gpuCallRow.js); the particle worker spreads a backlog over DRAW_TICKS = 8 of its own updates (gpuDecalStamps.js); the tile upload is in renderer frames. Raised from 4 because a tenth of 200 000 drops went missing for 2-3 frames. With workers at 30 Hz (the phone work) 8 worker frames are 267 ms, the hold itself: drops may blink out before their stain shows. A suspicion, not observed. Owner's go-ahead 2026-12-14.",
       "next": "Reproduce first (a landing scene with workers at 30 Hz, a capture that counts frames where a landed drop shows neither particle nor stain). Then the particle worker publishes \"every landing before sim time T is stamped\", the renderer advances its copy when those tiles are uploaded and passes it as a uniform, and the shader holds a landed particle until T passes its landing time. Captures old against new, both backends."
     },
     {
-      "status": "running",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2821"
+      ],
       "result": "",
       "id": "N-668",
       "kind": "tests",
@@ -31047,10 +31051,12 @@
       "next": "One CI job: build the bundle, test:node:bundle, headless Chromium on software GL for sceneCycleSmoke, test:play and one capture that fails on a black picture. Proof: a branch with a broken bundle makes it red. Then the lint-like source-text tests become ESLint rules on the AST and the tests that pin a comment or a deletion go."
     },
     {
-      "status": "running",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2822"
+      ],
       "result": "",
       "id": "N-669",
       "kind": "bug-risk",
@@ -31068,12 +31074,14 @@
     {
       "date": "2026-12-14",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2823"
+      ],
       "result": "",
       "id": "N-670",
       "kind": "speed",
       "area": "lighting",
-      "status": "running",
+      "status": "kept",
       "title": "Unshaded particles drawn once on the canvas after the lighting's composite, against the canvas's depth, instead of a second place mark in the unshaded target (N-665's fix cost about 1 ms of GPU a frame in Predator)",
       "aliases": [
         "N-665 cost",
@@ -31123,6 +31131,82 @@
       "result": "",
       "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); the particle worker starts about 16 ms late on a third of Predator's frames (R-2507) and must be woken by logic's bell.",
       "next": "LTP-0 of the plan, measurement only: runFramePhase and a CPU trace of logic0 (the merge against the rest of its step, on average and on its long frames) in Predator calm, fight and light3d by night, spawnStormScene ?logicWorkers=2 and queryChurnScene; logic0's STEP_MS - WAIT_MS against logic1's. Goes ahead if the merge is 3 %+ of logic0's step on average or 1 ms+ on its long frames; otherwise closed with the numbers."
+    },
+    {
+      "date": "2026-12-14",
+      "refs": [
+        "GPU_DECALS_PLAN.md"
+      ],
+      "result": "",
+      "id": "DX-GPUDECALS",
+      "kind": "dx",
+      "area": "particles",
+      "status": "open",
+      "title": "Decals stamped and kept on the GPU only: Decal.stamp drawn by the renderer into pages of tiles made on demand, GPU particles stamped on the frame the shader lands them; no CPU tiles, no getColor",
+      "aliases": [
+        "GPU decals",
+        "decal pages",
+        "decalsMaxMegabytes",
+        "landing table",
+        "getColor removed",
+        "decals on the GPU"
+      ],
+      "statusText": "Asked for by the owner, 2026-12-14, in a talk on what the particle worker still does: \"no quiero plan B, un unico path, q ande bien. y super optimizado\"; Decal.getColor may go (a game keeps its own points); tiles made on demand with 2-3 spare. Reopens E-202 (parked only because getColor and saves read the CPU tiles) and retires N-667 (the hold goes). Plan only: steps 0 to 7 in GPU_DECALS_PLAN.md; the API (getColor gone, decalsMaxMegabytes, save format 12, decals lost with the context, lighter soft edges) waits for the owner's OK before the merge.",
+      "next": "Step 0 (premise on main: the owners on both GPUs and backends, the landing draw's ns a candidate in gpuPassBench, stampHoldProbe as the baseline) when the owner says it starts."
+    },
+    {
+      "date": "2026-12-14",
+      "refs": [
+        "GPU_DECORATIONS_PLAN.md"
+      ],
+      "result": "",
+      "id": "DX-GPUDECO",
+      "kind": "dx",
+      "area": "render",
+      "status": "open",
+      "title": "Every decoration through one GPU path: attached and custom-layer ones drawn from E-203's copy, placed in the vertex shader from a parents' pose table pre-render fills; the particle worker's decoration passes and the sway kernel deleted",
+      "aliases": [
+        "attached decorations on the GPU",
+        "one decoration path",
+        "parents pose table",
+        "resolveAttachedDecorations removed"
+      ],
+      "statusText": "Asked for by the owner, 2026-12-14: one path for every decoration, no fallback; an attached one updates its place from its parent on the GPU. Supersedes E-203's \"decorations with a parent stay on today's path\" and GPU_BULLETS_PLAN's line on them. Plan only: steps 0 to 8 in GPU_DECORATIONS_PLAN.md; four API points and six open questions for the owner's OK.",
+      "next": "Step 0 (the ?attached knobs, attachedGpuMicrobench, today's numbers) when the owner says it starts; the bug rows filed with it go first."
+    },
+    {
+      "date": "2026-12-14",
+      "refs": [],
+      "result": "",
+      "id": "N-672",
+      "kind": "bug",
+      "area": "particles",
+      "status": "open",
+      "title": "E-650's decoration list replay never runs when world decorations are drawn on the GPU: every change copies the whole active list",
+      "aliases": [
+        "_decoIndexedCopy",
+        "_replayDecorationChanges",
+        "decoration replay GPU"
+      ],
+      "statusText": "Found by N-669's sitting and the DX-GPUDECO plan, 2026-12-14: _replayDecorationChanges refuses unless _decoIndexedCopy === _decoSnapshotCopies; only _updateDecorationScreenGrid sets it, and updateDecorationScreen returns before the grid under _decoOnGpu. decorationChangeReplay's play({ gpu: true }) makes 179 full copies; its GPU case does not count replays. In decoChurn (336 500 decorations) the particle worker copies the whole list each frame it changed. Step 1 of DX-GPUDECO: fixed first, so DX-GPUDECO's numbers do not take its credit.",
+      "next": "Fix under _decoOnGpu; the GPU case asserts replays; decorationChangeMicrobench and decoChurn with churn raised."
+    },
+    {
+      "date": "2026-12-14",
+      "refs": [],
+      "result": "",
+      "id": "N-673",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "title": "impulseSway works once on a world decoration: nothing sets sway back to SWAY_OFF when its half sine ends on the GPU, so a second impulse does nothing and sway reads true for ever",
+      "aliases": [
+        "impulseSway",
+        "SWAY_OFF",
+        "impulse sway ends"
+      ],
+      "statusText": "Found by the DX-GPUDECO plan, 2026-12-14: impulseSway does nothing while sway !== SWAY_OFF; since E-203 the GPU draws 0 past the impulse but the column keeps the mode. The particle worker's attached pass still resets attached ones; DX-GPUDECO removes that pass, so the fix is part of its step 8 (an ended impulse reads false and a new one starts).",
+      "next": "Fix with DX-GPUDECO step 8, or alone first if a game needs it."
     }
   ],
   "records": [
@@ -57074,6 +57158,57 @@
         "d4f23a4d",
         "50b3ede1",
         "869aaadb"
+      ]
+    },
+    {
+      "id": "R-2820",
+      "date": "2026-12-14",
+      "time": "18:31",
+      "timeFrom": "recorded",
+      "title": "Each module resets its own scene state (onSceneReset); two tests prove a kept realm ends like a fresh one",
+      "verdict": "kept-hygiene",
+      "text": "N-666 (F5, the scene reset made complete and tested): every engine module now registers its own scene reset next to its state, and two tests show that a kept realm is left like a fresh one.\n\n**What changed** (branch fable/f5: dfaef087, b7d99d7f, 30a517ba)\n- `util/sceneReset.js` adds `onSceneReset(fn)` and `runSceneResets()` (internal: not exported, not in the types).\n  - Resets run in reverse registration order, so a module's reset runs before the resets of the modules it imports.\n  - `onSceneResetStatics(Class)` records each static's value at load and puts it back at the reset, with its contents. UPPER_CASE constants are skipped.\n  - Typed arrays, arrays, Maps, Sets and plain objects are restored in place, with no allocation at the reset.\n- About 80 src modules register beside their state. `resetEngineModules` keeps only these:\n  - the entity/component class loop and the rng clear (these belong to no module);\n  - `DecorationPool.reset()` and `MeshGeometry.reset()`: both are F13's files this round, so they move after that merge.\n- The leaks a kept realm carried into the next scene are fixed (they are listed in the report). The worst:\n  - Each `GameObject.prototype.config/logicWorker` kept the old LogicWorker.\n  - The command ring's run state survived a bind, so a new ring could be written at the old slots.\n  - The error reporter remembered the last scene's 64 errors, so a new scene's errors were counted as repeats and never logged.\n  - `Transform.z/localZ` were set to null instead of being reset.\n  - The contact, hit and joint-break rings kept views on the old memory.\n  - ChainPoints kept the old views, so a next scene without chains read the old chains.\n  - frameEncoder kept the old GPU device.\n  - Warn-once flags in 15 modules were never cleared, so a kept realm stayed silent where a fresh one warns.\n\n**Tests**\n- `sceneResetComplete` (6.2 s) sees each value through the V8 inspector: class statics, prototype data, exported bindings and module-private lets.\n  - It marks them, runs every kept worker's `_resetForNextScene` and the page's `resetEngineModules`, and fails in four cases:\n    - something keeps its mark and is not in `tests/helpers/sceneResetKept.mjs` (74 entries, one reason each);\n    - an entry is no longer needed;\n    - a module could not be read;\n    - a registered reset never ran.\n- `sceneResetCycle` (6.3 s) runs a save/load harness scene: 2 classes, physics components, 3 frames, a tween and the free camera.\n  - It tears the scene down, resets the workers and compares every value with a fresh realm's.\n- Proof: I removed one reset at a time (13 mutations), then restored the file.\n\n  | removed reset | complete | cycle |\n  |---|---|---|\n  | Tween statics | FAIL | FAIL |\n  | Query statics | FAIL | FAIL |\n  | Camera statics | FAIL | FAIL |\n  | GameObject typePlans | FAIL | FAIL |\n  | Layer.reset | FAIL | FAIL |\n  | Transform z/localZ | FAIL | FAIL |\n  | SpriteRenderer warn set | FAIL | pass |\n  | contact ring bind(null) | FAIL | pass |\n  | errorReport reporter | FAIL | pass |\n  | MeshGeometry.reset | FAIL | pass |\n  | command ring run state | FAIL | pass |\n  | new cache in tween.js, no reset | FAIL | pass |\n  | new cache in viewBounds.js, no reset | FAIL | pass |\n\n- The complete test fails on all 13. The cycle test is weaker by design: it fails only on state that a real scene changes.\n\n**Suites**\n- test:node: 4878 tests, 4874 pass, 0 fail, 4 skipped.\n- test:demos: 225 tests, 225 pass.\n- check:types: green.\n\n**Left**\n- The two F13 entries in the central list (DecorationPool, MeshGeometry): the lead moves them after the merge.\n- The page's SoundManager keeps its AudioContext by design. Only the worker realms reset its statics.\n- Nothing was measured, because the resets run once per scene, off the hot path.\n\nVerdict: done",
+      "commits": [
+        "43992a5e",
+        "209822b5"
+      ]
+    },
+    {
+      "id": "R-2821",
+      "date": "2026-12-14",
+      "time": "18:31",
+      "timeFrom": "recorded",
+      "title": "CI builds the bundles and opens a browser (smokes, scene cycle, play, a capture that fails when black); the field rule and the Math.hypot ban are lint rules",
+      "verdict": "kept-hygiene",
+      "text": "# N-668 (the outside review's F12): a CI job that opens a browser; source-text tests to lint rules\n\nBranch `fable/f12` (worktree `D:/xampp/htdocs/weed-fable-f12`), pushed to origin. Verdict: **done** (CI verified;\nthe suites job is red for a reason that predates this branch, below).\n\n## What changed\n\n1. **Browser scripts take `--software-gl`** (`tests/helpers/softwareGl.mjs`: `--use-angle=swiftshader\n   --enable-unsafe-swiftshader`): `sceneCycleSmoke.mjs`, `predatorPlaySmoke.mjs` (keeps D3D11 without it),\n   `compareCaptures.mjs`. **`compareCaptures --min-drawn <n>`** fails a side whose picture has fewer than n pixels off\n   its commonest colour (black or empty; two black pictures compared equal before). `analyzePng` reports `offCommonest`.\n   The scripts never took SITTING.lock themselves (agents take it by hand), so CI needs no flag for it.\n2. **`checks.yml` gets a second job, \"bundle and browser\"** (same triggers: PRs to main, pushes to main,\n   workflow_dispatch): `npx playwright install --with-deps chromium` (as ci-measure.yml), `make_bundle`,\n   `test:node:bundle`, `test:bundle`, then on SwiftShader the scene cycle, the play test and the DX-DUALPATH capture\n   (`dxCaptureScene ?ysort=1` against `?pack=preRender`, byte for byte, `--min-drawn 10000`). It measures nothing.\n3. **Lint**: `scripts/eslint/` (plugin `weed`), rule `weed/fields-in-constructor` (CLAUDE.md's field rule on the AST;\n   superclass fields read through the import; boot methods = constructor, initialize, configured names, and methods only\n   they call directly; writes by name must be listed and declared). `eslint.config.js`: the rule on every class in\n   `src/workers/` and `src/render/pixi/`; `Math.hypot` an error in `src/` (`no-restricted-properties`); the old\n   blank-line rule demoted to a warning (never run since January 2026, broken in ~170 files, Prettier's job);\n   ignores `dist/`, `src/vendor/`, `tests/results/`. `npm run lint` = `eslint --quiet .` (errors only), a step of CI's\n   suites job; `tests/node/engineLint.test.js` lints `src/` in the node suite; `tests/node/eslintWeedRules.test.js`\n   holds the rule's 26 cases (RuleTester). The rule found two by-name writes workerShape never saw\n   (`PixiLatheCasters._sun/_lamp`, pre-render's four `_warnOnce` flags): all declared, listed in the config.\n4. **Failing node tests as annotations** in the suites job (`tee` + `::error` lines): readable through the public API\n   without a login.\n5. Docs: `CI_MEASURE.md` (\"The checks\"), `ENGINE_CODE_RULES.md` (the two rules).\n\n## CI runs (public API)\n\n- Green: run 49381331285 (9b37b7e5), \"bundle and browser\" success in 5.3 min (Chromium 29 s, bundles 40 s, node tests on\n  the bundles 86 s, bundle smokes 38 s, scene cycle 19 s, play 40 s, capture 21 s); run 49383467584 (0a804147) success in\n  4.3 min; run 49386461635 (3db27de8, with the step bounds) success in 4.0 min (39 s, 25 s, 55 s, 33 s, 17 s, 37 s, 14 s).\n  https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/actions/runs/49386461635\n- Red, a black picture (fable/f12-broken-black d722127a: `_presentStage` presents nothing): run 49385509267, job\n  151995376322 failure: Bundle smokes failure (canvas black), Capture failure (drawn pixels 0 and 0 here, same break,\n  SwiftShader), Scene cycle and Play success (they read no pixels). A first try (a6261263: `_submitRender` skipped,\n  run 49383552035) stayed green: the present goes through Pixi's own render (`_pixiPresent`), only the passes into\n  targets were skipped, and the sprites still drew.\n- A broken bundle (fable/f12-broken a3a71aa5: Box2D's wasm inflated as deflate), before the step bounds: run\n  49383536211, job 151988342785: bundles and their node tests passed, Bundle smokes hung until the job's 30-minute limit\n  (cancelled, the rest skipped). That is why 3db27de8 gives every step a bound of its own.\n- The same broken bundle with the step bounds (fable/f12-broken2 ea399899): run 49389859326, job 152010802185:\n  job failure in 11.6 min: Bundle smokes \"timed out after 8 minutes\" (failure), then Scene cycle, Play and Capture\n  ran and passed (they run from `src/`, not the bundle). Bundles and the node tests on the bundles passed: only the\n  browser smoke sees a bundle whose wasm cannot load.\n- The three throwaway branches (fable/f12-broken, fable/f12-broken-black, fable/f12-broken2) deleted on origin and\n  here; `git ls-remote` shows only fable/f12 (4f00feb0). The temporary `fable/f12*` push trigger is gone (4f00feb0).\n- The suites job is red on main since 4394b617 (F10): `decorationSetterMarks.test.js` \"setAlpha and setLocalPosition,\n  a frame's calls, allocate nothing on world-owned or attached decorations\" fails on CI's Node 22.16 (passes here on\n  Node 24.14). Found with the new annotations (check-run 151988101220). Not fixed here (not this branch's file).\n\n## Local, software GL (this PC, Playwright's Chromium 151 on SwiftShader, SITTING.lock held)\n\ntest:bundle 33 s (4 bundles draw, nonBlack 811 836 to 907 731 of 921 600), scene cycle 18 s (4 cycles, heap 10.1 MB\nflat), play 37 s (all 9 checks), capture 13 s (0 of 921 600 pixels differ, 383 087 drawn on each side).\n\n## Tests deleted or replaced (each with its reason)\n\n- `workerShape.test.js`: the line-regex scans of workers and subsystems (20 tests: 6 workers, 14 subsystems) →\n  `weed/fields-in-constructor`. Its runtime tests stay (fraction fields, warnings keep the shape, render-queue\n  columns, the emit ref).\n- `hypotParity.test.js` \"no engine source under src/ calls Math.hypot\" → `no-restricted-properties`.\n- `pairKeyComment.test.js` (6): pinned a comment's text and position (E-26); its packPair int32 check moved to\n  `entityIdWidthWrap.test.js`.\n- `cellVersionBufferRemoved.test.js` (5): pinned a removed buffer's absence, a removal note's wording and the reuse\n  gate's text (reuse is tested behaviourally in the spatial tests).\n- `animLabelNoPerRowString` \"the warn key no longer repeats the index\": an old string form's absence.\n- `coverBackground` \"Scene.applyConfiguredContent is wired; setBackground is gone\": a removed method's absence and a\n  call's text.\n- `gatherInstancedRowsParity` \"the working tree really no longer allocates a subarray per row\": the text of a test\n  helper.\n- `renderQueueSortPaths` \"pixi: GPU two-pass is gone…\" and \"instancedSprites config flag removed\": lists of removed names.\n- `colliderFillPack` \"pixiWorker has no Graphics fixture fill\": removed methods' absence.\n\n## Suites (worktree, Node 24.14)\n\ntest:node 4 867 pass, 0 fail (4 876 before the deletions); test:demos 225 pass; check:types green; `npm run lint`\nexit 0 (27 s on the whole repo).\n\n## Source-text tests left for later (they guard behaviour; a behavioural test would replace them)\n\n| File | What its text asserts guard | What a behavioural test needs |\n|---|---|---|\n| `rotationParity.test.js` (\"the working tree really has the fast path…\") | that `DecorationPool`'s spawn rotation uses the `Object.is(a, 0)` fast path its parity tests check on a local copy | spawn decorations with rotation +0, -0, undefined, NaN and π through the real `DecorationPool` (F13's file) and read the cos/sin columns |\n| `animLabelNoPerRowString.test.js` (\"no per-row call site builds a template string\", \"the per-row call sites pass a tag\") | no string built per queued row in `emitSpriteQueue` (an allocation per row, 20 000 a frame in Predator) | an allocation count around `emitSpriteQueue` on a loaded pre-render worker (workerHarness) with rows that miss their texture; or an AST rule (`no-restricted-syntax` on a TemplateLiteral argument of `_resolveAnimFrameStart`) |\n| `workerShape.test.js` (\"the emit ref declares every column emitSpriteQueue puts on it\") | `_emitRef`'s literal declares every `ref.x =` the emit writes (a per-frame object's shape) | run `emitSpriteQueue` on a loaded worker and compare `Object.keys(_emitRef)` before and after |\n| `renderQueueSortPaths.test.js` (8 tests left) | one painter path: pre-render writes sort keys only, Pixi's packed sprites arrive sorted when ySort/zIndex is on, custom layers share the path, no z-buffer | pack a keyed scene through pre-render and Pixi in the harness and check the draw order of the packed rows |\n| `preRenderLightTimers.test.js`, `navCounters.test.js`, `waitMeterParity.test.js`, `workloadCountsAlways.test.js` | stat slots exist, are distinct, are reset every frame and published before the detailed-stats gate | read the stats buffer of a loaded worker after a frame with `collectDetailedStats` off and on |\n| `instancedSpriteBatchPma.test.js` (83 asserts on shader text) | the sprite shaders' blend (PMA, additive alpha 0, no discard) and the vertex shader's rotation input | draw one sprite per blend through the real program on a GL context (headless Chromium; the CI browser job can host it) and read the pixels |\n| `skipCull.test.js`, `colliderFillPack.test.js` (text asserts), `engineFeatureCatalog.test.js` | the collect's cull branch and pack context, the catalog's rows naming the right scenes and load keys | the collect on a loaded worker with skipCull on and off; the catalog's rows checked against the scenes' own exports |\n\nThe rest (about 100 files in `tests/node` read `src/` or shader text, most with a few text asserts beside behavioural ones):\nthe scan behind these numbers is `rg -l \"readFileSync\" tests/node` filtered on files that read `src/` or a shader.\n\n## What's left / for the lead\n\n- The suites job's red on main (above): `decorationSetterMarks.test.js` on Node 22.16.\n- `tests/bench/smokeBundleBrowser.mjs` awaits `page.evaluate(prepare)` with no bound of its own (attached decorations,\n  messages, module forms): a broken bundle hangs there; CI's step bound ends it, a local run would wait for ever.\n- The scene cycle and the play test read no pixels (a black picture passes them); the bundle smokes and the capture do.\n- CLAUDE.md's field rule line still says \"`tests/node/workerShape.test.js` enforces it for pre-render and Pixi\": it\n  could read \"the lint rule `weed/fields-in-constructor` checks it in `src/workers/` and `src/render/pixi/`\" (not\n  edited here). `EXECUTION_PLAN.md` names `cellVersionBufferRemoved.test.js` in a finished row (history, left).\n- No `src/` file changed: the lint passes on the code as it is.\n\n## Commits (fable/f12)\n\nb0d9d2dd, 9b37b7e5, f18906fe, 7c8882b4, be6f7e0e, 0a804147, 3db27de8, 4f00feb0 (the branch's own push trigger goes).\n\n## On main (lead, 2026-12-14)\n\nMerged in ceca589f. That run: the browser job passed every step but its Node suite; both Node suites failed only on\ninternalDocs (the index listed an uncommitted plan, swept in by the lead's 618f4398). The red \"predates this branch\"\nabove was decorationSetterMarks on Node 22 (a background TurboFan job; fixed in e5805860 with %FinalizeOptimization).\n66d077c9 took the row out: suites, demos, types, lint and the whole browser job green (bundles, Node suite on the\nbundles, smokes, scene cycle, play, capture). Its Pages deploy failed on GitHub's side (\"Fetching artifact metadata\nfailed\"); the next push deploys again.",
+      "commits": [
+        "ceca589f",
+        "e5805860",
+        "66d077c9"
+      ]
+    },
+    {
+      "id": "R-2822",
+      "date": "2026-12-14",
+      "time": "18:31",
+      "timeFrom": "recorded",
+      "title": "The cross-thread list locks spin 2 048 turns, then sleep on the word (a three-state futex)",
+      "verdict": "kept-hygiene",
+      "text": "**N-669 (the outside review's F13, the spin-lock half): the engine's cross-thread list locks spin 2 048 turns, then a worker sleeps on the lock word. Verdict: kept-hygiene.**\n\n**What changed** (branch fable/f13: 32eea613 the bench, ac6598d0 the change):\n- `src/util/wordLock.js`: a three-state lock in one Int32 word (0 free, 1 held, 2 held with a possible sleeper), Drepper's futex mutex. Taken with one compareExchange 0 -> 1; let go with one exchange to 0 that notifies one sleeper only when the word was 2. A thread that finds it held spins 2 048 times (a load and an Atomics.pause each), then exchanges the word to 2 and sleeps on it with `Atomics.wait(i32, i, 2)`, no timeout (every release of a 2 notifies; Windows sleeps a timed wait of 1 ms or more about 15 ms). The page's main thread, where Atomics.wait throws, keeps spinning; a probe at module load (a wait on a value the word does not hold, timeout 0: returns at once in a worker or Node, throws on a page) decides that once per realm. No SAB layout changed: the same words, 0 when free.\n- Converted (same kind: CAS 0 -> 1, unbounded spin, store 0): DecorationPool's list lock (spawns/despawns on any thread; the particle worker's list copy or replay each frame), DecorationSpatial's grid lock (spawns/despawns/moves; the particle worker once a row each frame), MeshGeometry's span lock (setMesh and kin, logic and page), SharedAtomicPool.acquireSpinLock (the joints' active list), layerFeed's per-layer locks (mask writes), SoundManager's bus lock (a channel's voice list, logic workers and the page on every play).\n- Left, and why: layerTextureUpload's and timeScale's writer claims are seqlocks (the word is a generation readers read; a sleeper mark would change what readers see; held for a few stores, rare writers); Box2D's command ring, spawnCommandRing, messageRing and Decal's stamp ring are ring reservations (a lock-free CAS retry) with lap waits; box2dSyncSlot already sleeps with Atomics.wait/waitAsync and notifies every transition; gpuParticles' CLEARED mark, noteReach, decalTileRects and the sound high-water mark are raise-only CAS loops; atomicFreeList is a Treiber stack; Transform.active, the spawn generations, tween and sound slot claims, the logic event dedupe and poolExhaustion are one-shot state CASes; SharedResourceMailbox wraps a CAS for games. Box2D's command ring lap wait still has no Atomics.pause (E-441's leftover, untouched).\n\n**The spin bound, from measurement.** A spin (load + Atomics.pause) is about 35 ns on the Ryzen 7 4800H in Node 24, so 2 048 are about 70 us (about 100 us with Intel's 140-cycle pause, about 10 us on ARM where pause is a yield). The decoration sections, timed in Node with the real code (100 000 decorations, the lock calls wrapped in a scratch probe): one spawn, despawn or move holds 0.2 to 0.6 us (p99 under 1.5 us), a chunk of 1 024 holds the list 20 to 45 us and the grid 12 to 125 us, a whole copy of the list 0.19 to 0.25 ms. A scratch sweep of the bound (4 threads, 1 us holds, 5 us apart): 250 spins slept 0.7 % of acquisitions, 1 000 0.3 %, 2 000 0.1 %; spinning nothing slept 83 % and took 4x the wall time. So an ordinary wait ends in the spin; only a long or stuck holder puts waiters to sleep.\n\n**Kernel** (`node tests/bench/spinLockMicrobench.mjs`, Node 24.14, this PC, 4 runs a side alternated old/new; the machine was loaded by another sitting, so runs spread 35 to 65 ns):\n| case | before | after |\n| --- | --- | --- |\n| uncontended pair, pool lock (median ns) | 40.5 | 39.6 |\n| uncontended pair, grid lock (median ns) | 43.8 | 45.3 |\n| holder asleep 200 ms holding, 16 waiters: CPU a waiter (share of the hold) | 112 to 141 ms (56 to 70 %) | 2.9 to 5.9 ms (1 to 3 %) |\n| 32 threads on 16 logical CPUs, 4 000 short holds each: wall / CPU (median) | 86 ms / 977 ms | 100 ms / 790 ms |\nCounter exact on both sides. Uncontended: a tie; TurboFan inlines acquireWordLock and releaseWordLock into the caller (`--trace-turbo-inlining`), and `functionSizes.mjs --vs 32eea613` lists nothing past 460 bytes. The saturated 32-thread case is noisy both ways (wall 59 to 99 ms before, 85 to 120 after).\n\n**Scene** (the owner scene of the decoration locks, E-650's: decoChurnStressScene DecoChurnStressScene1W ?planted=336000&drivers=1&churn=1, 336 500 decorations, one spawn and one despawn a tick; runPredatorAbab --vs 32eea613 --hyp-rev ac6598d0 --owner particle, 4 pairs, headed installed Chrome, GTX 1650 / WebGL, --src). Every worker is far under the 6 ms floor, so nothing is judged:\n| sitting | particle STEP_MS (median of pairs) | logic0 STEP_MS - WAIT_MS |\n| --- | --- | --- |\n| old vs new, 1 | 0.533 -> 0.542 (paired +14, -4, +6, -12 %) | 0.402 -> 0.450 (+22, +1, +13, +13 %) |\n| old vs new, 2 | 0.528 -> 0.584 (+5, +8, +5, +15 %) | about 0.41 -> 0.46 (+12, +10, +5, +18 %) |\n| A/A (32eea613 both sides) | 0.543 -> 0.529 (-10, +2, -3, +3 %) | 0.418 -> 0.393 (+4, -9, -4, +1 %) |\n| new, never sleeping (spins 2^30) vs new | 0.547 -> 0.559 (-9, 0, -6, +11 %) | 0.416 -> 0.446 (+2, +8, -8, +24 %) |\nReading: particle a tie (inside the A/A's spread). Logic0 about +0.05 ms (8 of 8 pairs worse, past the A/A's), unjudged at 0.4 ms. The likely mechanism (code read, then the never-sleep arm, which reads in the same direction but inside the noise): in this scene the particle worker copies the whole active list (336 500 ids, likely most of its 0.53 ms) under the list's lock every frame (see Found), so logic's spawn or despawn often waits behind that copy; the old lock spun through it, the new one spins about 70 us, sleeps, and pays the wake-up after the copy. On a phone with fewer cores than threads that sleep is the point (the core goes back to the copier); on this 16-thread PC it costs logic about 0.05 ms a frame.\n\n**Found (not mine to fix, particleWorker.js):** with world decorations drawn on the GPU (_decoOnGpu, E-203), updateDecorationScreen returns before _updateDecorationScreenGrid, which is what sets _decoIndexedCopy after a full copy; _replayDecorationChanges refuses when _decoIndexedCopy !== _decoSnapshotCopies, so E-650's replay never starts there and every frame the list changed copies the whole list under its lock (copyActiveSnapshot). Checked with decorationChangeReplay.test.js's own play() (3 000 decorations, 200 frames, copyActiveSnapshot counted): without the GPU copy 12 full copies and 167 replays, with it 179 full copies and no replay. In the scene above that is 336 500 ids a frame for one spawn and one despawn. Fixing it (replay without the grid index on the GPU path) would likely take most of the particle worker's 0.53 ms and the logic wait above with it.\n\n**Tests:** tests/node/wordLock.test.js (helper tests/helpers/wordLockThread.mjs), real worker_threads through SharedAtomicPool, DecorationSpatial and DecorationPool on one word: a holder asleep 300 ms makes its 4 waiters mark the word and sleep (the holder sees 2; process CPU under a quarter of 4 x 300 ms) and each gets the lock after; 8 to 16 threads x 2 000 rounds, every 64th hold 150 us, a plain counter exact, the sleep path taken, the word 0 at the end, under a 60 s deadline; a realm whose Atomics.wait throws (a page) spins and gets the lock. Against the old locks the first two fail (the holder saw 1; the waiters burned 1 281 ms of CPU). test:node 4 880 (4 876 pass, 4 skipped), test:demos 225/225, check:types green.\n\n**Left:** no phone sitting (the case it is for: more threads than cores); the seqlock writer claims and Box2D's command ring lap wait still spin unbounded (different protocols, listed above).",
+      "commits": [
+        "958e2a03"
+      ]
+    },
+    {
+      "id": "R-2823",
+      "date": "2026-12-14",
+      "time": "18:31",
+      "timeFrom": "recorded",
+      "title": "Unshaded particles drawn once on the canvas after the light composite: same pictures, about 1 ms of GPU a frame less than N-665's mark twin",
+      "verdict": "kept",
+      "text": "N-670 (unshaded particles after the composite, in place of N-665's place-mark twin). Branch fable/n670, worktree\nD:/xampp/htdocs/weed-fable-n670.\n\nWhat changed. While the light is drawn and the lighting layer shows, a layer's unshaded particles (GPU_FLAG.UNSHADED:\nbullet tracers) are drawn once, on the canvas, right after the unshaded layer: lighting.js `_drawUnshadedParticles` puts\nthe layers' UNSHADED pass containers in a host on the stage at the lighting layer's zIndex, added after the composite\n(a stable sort keeps it there; a zIndex change re-adds it), with the world camera. They test the canvas's depth as the\ncolour draws do (the sprites' pixel depth or the place mark), in the layer's band, with the layer's blend, no depth\nwrite. The composite is lit * light + unshaded * (1 - light); a particle drawn over it gives what drawing it into both\ngave, under any lighting-layer alpha. Meanwhile the layer's colour, solid, soft and places draws leave them out\n(gpuParticleDepth.js withoutUnshadedVertex / withoutUnshadedWgsl: a cull on uTowardsCamera.w, the per-ring uniform's\nspare lane; GpuParticleLayerBatch.setUnshadedAfterLight sets it in the same loop that fills the host, so nothing is drawn\ntwice or not at all). Light off or the lighting layer hidden: no host, the flag 0, the colour draws keep them, lit, as\nbefore. The unshaded target is drawn only for unshaded sprites again (none: no target draw, no composite).\nRemoved: placeMark.js's twin (`unshadedMark`), the unshaded target's depth-stencil (`_unshadedDepth`), the UNSHADED band\nchange (`UNSHADED_BAND`). WebGPU: the canvas pass loads its depth (Pixi clears it only for a transient antialiased\ntarget), so the host's draws see the sprites'. Light edges: the host comes after the edges' host (STENCIL_OFF at its\nend); with dual-source blending the light's halves add the unshaded layer themselves, still before the host.\n\nNumbers.\nPictures: unshadedParticleDepthScene (tests/bench/stressScenes/), main a37cf91a (N-665) against this branch, 16 stills\na GPU (lit / ?depth=pixel / ?lamp=0 / ?ambient=1 / ?lit=0 / ?lit=0&depth=pixel / ?depth=pixel&res=0.5 (light edges) /\nthe same with ?lamp=0, WebGL and WebGPU) on the GTX 1650 (installed Chrome) and the Radeon (Playwright's Chromium).\nUnlit and day: byte-identical, both GPUs, both backends. By night: only the four in-front particles' pixels differ, by at\nmost 1 of 255 (GTX 1650: 1962 px mark view, 2004 px pixel depth and light edges, both backends; Radeon: 2052-2116 px,\nlight edges 590-628 px): the solid ones at their antialiased rims, the alpha-0.4 one over its disc, the shaded one not at\nall: one blend on the canvas instead of two 8-bit targets and the composite. Everything behind the blocks stays hidden\non both GPUs and backends, light edges included. In motion (?tracers=1, 4 frames 170 ms apart, mark and pixel depth,\nWebGL and WebGPU, both GPUs): the tracers behind the blocks end at the blocks' edges, the ones in front cross them, as on\nmain.\n\nGPU, Predator ?hour=14, GTX 1650 in the installed Chrome, WebGL (glFrameRecorder --gpu-draws, 15 s warm-up, 3 s window),\nmain a37cf91a against ed038b21, 5 runs each, alternating:\n- unshaded target (1920x1080): main 1.172 / 1.315 / 1.416 / 1.310 / 1.430 ms in 5 draws (the mark twin 1.0-1.1 ms of it)\n  -> 0.352 / 0.413 / 0.372 / 0.350 / 0.356 ms in 2 draws (the sprites' mask and pass), clear about 0.06 ms both;\n- canvas: + 2 draws (the unshaded particles after the light), 0.003 ms together; 11 -> 13 draws a frame with particles;\n- GPU ms a frame: main 5.04 / 5.10 / 5.47 / 5.09 / 5.52 (particles alive 98-100 % of frames, 765-1050 MHz); this side\n  5.21 / 5.28 with particles alive 100 % (600-615 MHz), 4.17 / 4.45 / 4.02 with particles alive 0-20 % (555-690 MHz).\n  Predator's gunfights differ run to run (3 of this side's 5 windows had almost no particles), and the driver kept this\n  side's GPU a P-state lower (P3 in all 5 against P0 in 3 of main's), so the frame totals are read with the content and the\n  clock; the passes are the measure: about 1 ms less in the unshaded target in every run, nothing measurable added.\nWebGPU, same GPU and Chrome (webgpuFrameRecorder --gpu-draws), one pair: the unshaded target 0.621 ms in 2.93 draws a frame\n(the twin 0.31 ms over the 34 % of frames with particles) -> 0.329 ms in 1.96; the canvas draws the two unshaded particle\ndraws after the light-edges composite at 0.000 ms; frame 3.75 ms (1005 MHz, particles 40 % of frames) / 3.89 ms (1080 MHz,\nparticles 99 %, so the canvas mark the whole window).\n\nTests. sortedParticles.test.js: N-665's test replaced by \"the unshaded particles are drawn once, after the light, and\nonly there while it shows\" (webgpu x pixel depth: stage order display, composite, host; the UNSHADED state; no unshaded\ntarget draw without unshaded sprites; the host's camera; every particle kind drawn exactly once, after the light exactly\nwhen unshaded; a zIndex move; with an unshaded sprite the target holds the sprites' pass only; lighting hidden, the layer\nhidden, past their life: host empty, flag 0; WebGPU pipelines built ahead for the canvas; destroyAll empties and destroys\nthe host's container). Removing the colour pass's skip or the flag's set fails it. gpuParticleDepth.test.js: the\nunshaded pass's text is the soft pass's plus its cull, in both languages.\nSuites on ed038b21's tree: test:node 4876 tests, 4872 pass, 4 skipped, 0 fail; test:demos 225/225; check:types OK.\nCommits: 734b88a2 (the N-665 scene's ?res= knob, for light edges), ed038b21 (the change).\n\nLeft. Layers drawn between the entities and the lighting layer now sit under the unshaded particles; a look layer's\nunshaded particles are drawn raw, not through its look; an unshaded particle's solid pixels no longer write depth (soft\nshaded particles behind them sort slightly differently). uTowardsCamera.w is now used (F6 shares the particle shaders).\nPre-existing lint error at lighting.js:1021 (two blank lines), on main too.\n\nVerdict: kept (the same pictures within 1/255, and about 1 ms of GPU a frame less than N-665 while tracers fly, the\n8 MB depth-stencil gone).",
+      "commits": [
+        "db2c8a02"
       ]
     }
   ],
