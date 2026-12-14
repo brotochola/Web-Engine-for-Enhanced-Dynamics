@@ -286,9 +286,9 @@ export class LabTree extends GameObject {
   onSpawned({ look = 'arbol_verde' } = {}) {
 
     this.setSpritesheet('arboles');
-    this.spriteRenderer.anchorX = BENCH_ASSETS.arboles.anchorX;
-    this.spriteRenderer.anchorY = BENCH_ASSETS.arboles.anchorY;
-
+    // this.spriteRenderer.anchorX = BENCH_ASSETS.arboles.anchorX;
+    // this.spriteRenderer.anchorY = BENCH_ASSETS.arboles.anchorY;
+    this.setAnchor(0.5, 0.933);
     this.setAnimation(look);
     this.shadowCaster.setLathe({ alphaCut: true });
   }
