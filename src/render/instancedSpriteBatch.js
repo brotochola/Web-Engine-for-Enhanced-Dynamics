@@ -1804,13 +1804,13 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * DX-DEPTH (F5 v2): an edge program's resources, its colour twin's (the atlas, the LUT, the uniform group, the twin page;
-   * `statics`: the statics, and the poses of a by-row one).
+   * DX-DEPTH (F5 v2): an edge program's resources, its colour twin's (the atlas, the LUT, the uniform group, the twin page
+   * unless `maps` is false; `statics`: the statics, and the poses of a by-row one).
    */
-  _edgeResources(shader, statics) {
+  _edgeResources(shader, statics, maps = true) {
     const r = shader.resources;
     const out = { uTexture: r.uTexture, uSampler: r.uSampler, uTexLut: r.uTexLut, uniforms: r.uniforms };
-    if (this._pixelDepth) {
+    if (this._pixelDepth && maps) {
       out.uMaps = this._pixelDepth.maps;
       out.uMapsLut = this._mapsTable;
     }
@@ -2381,14 +2381,13 @@ export class InstancedSpriteBatch {
 
   /**
    * The batch's place mark (placeMark.js), made the first time: `host` to put after the batch's meshes, shown a frame at a
-   * time by the caller. A split batch's without pixel depth (with it the sprites write their floor depth themselves).
+   * time by the caller. A split batch's. With pixel depth the sprites write their floor depth on the canvas themselves, and
+   * only the unshaded target takes the mark (N-665).
    * @returns {PlaceMark}
    */
   makePlaceMark() {
     if (this.placeMark !== null) return this.placeMark;
-    if (this._rowShader === null || this._pixelDepth !== null) {
-      throw new Error(`WeedJS: ${this._label}: a place mark is a split batch's, without pixel depth`);
-    }
+    if (this._rowShader === null) throw new Error(`WeedJS: ${this._label}: a place mark is a split batch's`);
     const shaders = this._engineShaders;
     this.placeMark = new PlaceMark({
       label: this._label,
@@ -2400,7 +2399,8 @@ export class InstancedSpriteBatch {
       poseBlock: this._poseBlock,
       gbuf: this.gbuf,
       tileWorld: this._tileWorld,
-      resources: this._edgeResources(this._rowShader, this._staticsSource),
+      // Its programs read no twin page (WebGPU warns of a resource its WGSL does not bind).
+      resources: this._edgeResources(this._rowShader, this._staticsSource, false),
       geometry: this.mesh.geometry,
     });
     return this.placeMark;

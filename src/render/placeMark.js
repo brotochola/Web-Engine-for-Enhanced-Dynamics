@@ -7,9 +7,13 @@
  * the caller shows it only while such a layer has live particles. A sprite that reaches none of them is left out (uParticles,
  * the box they are in): no pixel of theirs reads its place.
  *
- * For a view whose entities write no pixel depth (pixelDepth.js: an oblique camera with height maps, faces or walls writes
- * its own, which the particles test as it is). The depth is that module's formula, at band 0 and painter step 0, of the
- * line the painter sorted the sprite by:
+ * On the canvas, for a view whose entities write no pixel depth (pixelDepth.js: an oblique camera with height maps, faces or
+ * walls writes its own, which the particles test as it is). N-665: and in the unshaded target in any view (its twin,
+ * `unshadedHost`), which holds none of the canvas's depth: the unshaded particles drawn there again test it, so what stands
+ * in front of them hides them there as on the canvas. With pixel depth it gives a sprite's every pixel its foot's place, as
+ * an upright sprite's pixels have; a roof or a wall seen from its side stands nearer there than on the canvas, so an
+ * unshaded particle just behind its foot takes the light there instead of glowing. The depth is pixelDepth.js's formula,
+ * at band 0 and painter step 0, of the line the painter sorted the sprite by:
  *   - an entity's sprite: its lower edge (util/sortIndexByKey.js spriteSortFootY);
  *   - a piece character's layer: its root's y;
  *   - a decoration: its depth foot code (N-450), or its y;
@@ -201,10 +205,19 @@ export class PlaceMark {
     state.culling = false;
     this._mesh = new Mesh({ geometry, shader: this.shader, state, label: name });
     this._mesh.cullable = false;
+    /** The mark on the canvas: after the batch's meshes in their container. */
     this.host = new Container();
     this.host.label = name;
     this.host.visible = false;
     this.host.addChild(depthOnlyStep(true), this._mesh, depthOnlyStep(false));
+    // N-665: the same draw into the unshaded target (lighting.js _renderUnshaded), before the unshaded particles.
+    this._unshadedMesh = new Mesh({ geometry, shader: this.shader, state, label: `${name}-unshaded` });
+    this._unshadedMesh.cullable = false;
+    /** The mark in the unshaded target, in any view: shown with `show`, put in the target's frame by the lighting. */
+    this.unshadedHost = new Container();
+    this.unshadedHost.label = `${name}-unshaded`;
+    this.unshadedHost.visible = false;
+    this.unshadedHost.addChild(depthOnlyStep(true), this._unshadedMesh, depthOnlyStep(false));
 
     // N-640: the halos, drawn after the particles (haloPass.js), at the depth this mark gives them; colour on.
     const haloName = `${label}-halos`;
@@ -238,13 +251,15 @@ export class PlaceMark {
   }
 
   /**
-   * Shows the mark over this frame's geometry (the one the batch's mesh drew).
+   * Shows the mark over this frame's geometry (the one the batch's mesh drew): in the unshaded target, and on the canvas
+   * unless `canvas` is false (a view with pixel depth).
    * @param {import('../vendor/pixi.min.js').Geometry} geometry
    * @param {Float32Array} zones entityZones
    * @param {number} entityCount the pool's: a key under it is an entity's
    * @param {Float32Array} particles min x, min y, max x, max y of the world the particles are in
+   * @param {boolean} [canvas=true]
    */
-  show(geometry, zones, entityCount, particles) {
+  show(geometry, zones, entityCount, particles, canvas = true) {
     const z = this._zones;
     z[0] = zones[0];
     z[1] = zones[1];
@@ -252,12 +267,15 @@ export class PlaceMark {
     this._particles.set(particles);
     this._uniforms.update();
     if (this._mesh.geometry !== geometry) this._mesh.geometry = geometry;
+    if (this._unshadedMesh.geometry !== geometry) this._unshadedMesh.geometry = geometry;
     if (this.haloMesh.geometry !== geometry) this.haloMesh.geometry = geometry;
-    this.host.visible = true;
+    this.host.visible = canvas;
+    this.unshadedHost.visible = true;
   }
 
   hide() {
     this.host.visible = false;
+    this.unshadedHost.visible = false;
     this.haloMesh.visible = false;
   }
 
@@ -268,6 +286,7 @@ export class PlaceMark {
 
   destroy() {
     this.host.destroy({ children: true });
+    this.unshadedHost.destroy({ children: true });
     this.shader.destroy();
     this.haloMesh.destroy();
     this.haloShader.destroy();

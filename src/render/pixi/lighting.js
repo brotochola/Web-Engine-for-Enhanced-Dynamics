@@ -110,6 +110,12 @@ function sortPrefixByDistSq(arr, count) {
   }
 }
 
+/** `child` the `index`th of `container` (moved there if it is elsewhere in it); the index after it. */
+function childAt(container, child, index) {
+  if (container.children[index] !== child) container.addChildAt(child, index);
+  return index + 1;
+}
+
 /** The light pass, its inputs and its targets, for one renderer worker. */
 export class PixiLighting {
   /** @param {object} worker the PixiRenderer that owns this (its renderer, camera, lighting settings and batches) */
@@ -141,7 +147,7 @@ export class PixiLighting {
     this.unshadedShown = false;
     this.unshadedQuad = new Float32Array(8);
     // DX-GPUBULLETS: the unshaded particles' draws of a frame (particleLayers.js unshadedDraws), and the frame drawn into
-    // the unshaded target while there are any: the entities' pass, then those.
+    // the unshaded target while there are any: the entities' pass, the place mark (N-665), then those.
     this._unshadedParticles = new PIXI.Container();
     this._unshadedFrame = new PIXI.Container();
     this.unshadedQuadBuffer = null;
@@ -1476,12 +1482,17 @@ export class PixiLighting {
     const opts = this.worker._rtRenderOpts;
     opts.container = pass !== null ? pass : this.worker._rtEmptyContainer;
     if (particles > 0) {
-      // The entities' pass first (its depth is what the particles test), then the particles'.
+      // The entities' pass first, then where each sprite stands (N-665: the place mark, depth only; the target holds none
+      // of the canvas's depth, and the sprites' pass writes it at most under the unshaded ones), then the particles, which
+      // test it there as their colour draws test the canvas's: what stands in front of them hides them.
+      const mark = this.worker.sortedParticles.unshadedMark();
+      if (mark !== null) this._unshadedDepth();
       const frame = this._unshadedFrame;
-      const first = pass !== null ? pass : this._unshadedParticles;
-      if (frame.children[0] !== first) frame.addChildAt(first, 0);
-      if (pass !== null && frame.children[1] !== this._unshadedParticles) frame.addChildAt(this._unshadedParticles, 1);
-      while (frame.children.length > (pass !== null ? 2 : 1)) frame.removeChildAt(frame.children.length - 1);
+      let n = 0;
+      if (pass !== null) n = childAt(frame, pass, n);
+      if (mark !== null) n = childAt(frame, mark, n);
+      n = childAt(frame, this._unshadedParticles, n);
+      while (frame.children.length > n) frame.removeChildAt(frame.children.length - 1);
       opts.container = frame;
     } else if (pass !== null && pass.parent === this._unshadedFrame) {
       this._unshadedFrame.removeChild(pass);
@@ -1496,6 +1507,17 @@ export class PixiLighting {
     const display = this._lightingDisplay();
     if (display && mesh.zIndex !== display.zIndex) mesh.zIndex = display.zIndex;
     if (!this.unshadedShown) this._showUnshaded(true);
+  }
+
+  /**
+   * N-665: the unshaded target with a depth (and stencil) attachment from now on, made before its frame binds it, so the
+   * frame's clear clears it too. It goes with the target (Pixi's render target, released when the texture is destroyed).
+   */
+  _unshadedDepth() {
+    const system = this.worker.pixiApp?.renderer?.renderTarget;
+    if (typeof system?.getRenderTarget !== 'function') return;
+    const target = system.getRenderTarget(this.unshadedRT);
+    if (!target.stencil) target.ensureDepthStencilTexture();
   }
 
   /**

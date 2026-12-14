@@ -57,9 +57,10 @@ function entitiesBatch(webgpu) {
 
 /**
  * The worker with two sorted layers, `blood` (plain) and `fire` (a look over additive puffs), the entities' batch, and as
- * many particles of their own (`particles`).
+ * many particles of their own (`particles`). `lit`: a lit scene (the layers' unshaded draws); `pixelDepth`: the sprites
+ * write their own depth (InstancedSpriteBatch.enablePixelDepth).
  */
-function setup(webgpu, ySort = true, particles = 0) {
+function setup(webgpu, ySort = true, particles = 0, { lit = false, pixelDepth = false } = {}) {
   const layers = {
     blood: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 4 },
     fire: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
@@ -85,7 +86,9 @@ function setup(webgpu, ySort = true, particles = 0) {
   px._layerRuntime = Object.create(null);
   px._newQueueThisFrame = 1;
   px.globalEntityCount = 8;
+  px.lightingEnabled = lit;
   px.entitiesBatch = entitiesBatch(webgpu);
+  if (pixelDepth) px.entitiesBatch.enablePixelDepth(Texture.WHITE.source);
   px._entitiesRoot = new Container();
   px._entitiesRoot.addChild(px.entitiesBatch.mesh);
   px.pixiApp = {
@@ -293,6 +296,77 @@ for (const webgpu of [false, true]) {
     assert.deepEqual(px._entitiesRoot.children, [px.entitiesBatch.mesh]);
     px.sortedParticles.update(); // no layers: nothing to do
   });
+
+  // N-665: a lit scene draws a sorted layer's unshaded particles (the bullets' tracers) again into the unshaded target, and
+  // the light adds them where it is short. That target held no depth, so a tracer behind a tree went over its crown: the
+  // place mark goes there first now, depth only, in a view with pixel depth too.
+  for (const pixelDepth of [false, true]) {
+    const view = pixelDepth ? ', pixel depth' : '';
+    test(`${api}${view}: the unshaded particles test where the sprites stand in the unshaded target too`, { concurrency: false }, () => {
+      const { px, blood, drawFrame, drawn } = setup(webgpu, true, 0, { lit: true, pixelDepth });
+      const batch = px.entitiesBatch;
+      assert.equal(batch.pixelDepthOn, pixelDepth);
+      batch.mesh.visible = true;
+      batch.mesh.geometry.instanceCount = 3;
+      const unshaded = blood.gpu.unshaded;
+      assert.notEqual(unshaded, null, 'a lit scene draws the layer\'s unshaded particles again');
+      assert.equal(unshaded.state.depthTest, true, 'tested against the depth');
+      assert.equal(unshaded.state.depthMask, false);
+      // The unshaded target and its composite (lighting.js _createUnshadedLayer's); the target's depth, as Pixi's
+      // render target system holds it.
+      const lighting = px.lighting;
+      lighting.unshadedRT = RenderTexture.create({ width: 1280, height: 720 });
+      lighting.unshadedComposite = new Container();
+      const steps = [];
+      const target = {
+        stencil: false,
+        ensureDepthStencilTexture() {
+          steps.push('depth');
+          this.stencil = true;
+        },
+      };
+      px.pixiApp.renderer.renderTarget = { getRenderTarget: (texture) => (texture === lighting.unshadedRT ? target : null) };
+      const submit = px._submitRender;
+      px._submitRender = (what) => {
+        steps.push('draw');
+        submit(what);
+      };
+
+      ParticleEmitter.emit({ layer: 'blood', count: 2, x: 100, y: 400, lifespan: 5000, unshaded: true });
+      drawFrame();
+      lighting._renderUnshaded();
+      const frame = drawn.at(-1);
+      assert.equal(frame.target, lighting.unshadedRT);
+      const mark = batch.placeMark;
+      assert.deepEqual(frame.container.children, [mark.unshadedHost, lighting._unshadedParticles], 'the mark, then the particles');
+      assert.deepEqual(lighting._unshadedParticles.children, [unshaded.container]);
+      assert.equal(mark.unshadedHost.visible, true);
+      const [depthOnly, mesh, back] = mark.unshadedHost.children;
+      assert.ok(depthOnly instanceof RenderStep && back instanceof RenderStep, 'depth only, whatever the depth held');
+      assert.equal(mesh.geometry, batch.mesh.geometry, 'the sprites the canvas drew');
+      assert.equal(mesh.shader, mark.shader, 'the canvas mark\'s program and uniforms: the same places');
+      assert.equal(mark.host.visible, !pixelDepth, pixelDepth ? 'the canvas has the sprites\' own depth' : 'and the canvas\'s');
+      assert.deepEqual(steps, ['depth', 'draw'], 'the target has a depth before its frame clears it and draws');
+      drawFrame();
+      lighting._renderUnshaded();
+      assert.deepEqual(steps, ['depth', 'draw', 'draw'], 'made once');
+
+      // The layer hidden: nothing of it in the target, and no mark.
+      Layer._visible[blood.layerId] = 0;
+      drawFrame();
+      lighting._renderUnshaded();
+      assert.equal(mark.unshadedHost.visible, false);
+      assert.equal(px.sortedParticles.unshadedMark(), null);
+      Layer._visible[blood.layerId] = 1;
+
+      const host = mark.unshadedHost;
+      px.sortedParticles.destroyAll();
+      batch.placeMark.destroy();
+      assert.equal(host.destroyed, true, 'the mark\'s draw into the target goes with it');
+      assert.equal(host.parent, null);
+      lighting.unshadedRT.destroy(true);
+    });
+  }
 }
 
 test('without the entities\' y-sort a layer draws at its zIndex and says so once a layer', { concurrency: false }, () => {
