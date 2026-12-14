@@ -5,11 +5,12 @@
  * waitForDebuggerOnStart), its creation hooks go in before it makes its device, and after the warm-up it records a window:
  * the calls, passes and draws a frame, and with --gpu-passes each pass's GPU time from timestampWrites. Chrome on the phone
  * runs without the WebGPU developer features, so the timestamps are quantized (65.5 us steps) and there are none inside
- * passes: pass times only.
+ * passes: pass times only. --split-passes puts each draw and dispatch in a pass of its own, timed by that pass (what a
+ * pass's draws cost, at the price of the passes' own loads and stores).
  *
  *   node tests/bench/android/phoneGpuRecorder.mjs --scene /tests/bench/stressScenes/selfShadowStressScene.js
  *     --scene-export SelfShadowStressScene [--query lamps=16&n=1200] [--warmup-ms 10000] [--record-ms 3000]
- *     [--gpu-passes] [--viewport page] [--port 8001] [--output tests/results/android/gpu.json]
+ *     [--gpu-passes | --split-passes] [--viewport page] [--port 8001] [--output tests/results/android/gpu.json]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -77,12 +78,12 @@ export async function recordOnPhone(o) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const a = parseArgs(process.argv.slice(2));
   if (!a.scene || !a['scene-export']) {
-    console.log('usage: phoneGpuRecorder.mjs --scene <module> --scene-export <Class> [--query …] [--gpu-passes] [--output file]');
+    console.log('usage: phoneGpuRecorder.mjs --scene <module> --scene-export <Class> [--query …] [--gpu-passes | --split-passes] [--output file]');
     process.exit(2);
   }
   const r = await withPhoneLock('phoneGpuRecorder', () => recordOnPhone({ scene: a.scene, sceneExport: a['scene-export'],
     query: a.query, viewport: a.viewport, warmupMs: Number(a['warmup-ms'] || 10000), recordMs: Number(a['record-ms'] || 3000),
-    mode: a['gpu-passes'] ? 'passes' : 'counts', port: Number(a.port) || 0 }));
+    mode: a['split-passes'] ? 'split' : a['gpu-passes'] ? 'passes' : 'counts', port: Number(a.port) || 0 }));
   if (r.error) { console.error(r.error); process.exit(1); }
   printResult(r);
   if (a.output) fs.writeFileSync(path.resolve(a.output), JSON.stringify(r, null, 1));

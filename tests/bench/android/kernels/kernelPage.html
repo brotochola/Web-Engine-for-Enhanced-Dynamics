@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>WeedJS kernels</title>
+<!--
+  DX-ANDROID AND-3: the Node microbenches in a browser's V8 (the phone's, or a PC's Chromium for the same harness).
+  phoneKernels.mjs calls window.startKernels([paths]) and reads window.__kernels until it is done: one kernelFrame.html a
+  kernel, one after the other, each with a time limit.
+-->
+<style>body { font: 14px monospace; margin: 8px; }</style>
+</head>
+<body>
+<div id="status">idle</div>
+<script>
+  window.__kernels = { done: false, results: [] };
+  window.startKernels = (list, limitMs = 240000) => {
+    window.__kernels = { done: false, results: [], total: list.length };
+    const status = document.getElementById('status');
+    (async () => {
+      for (const bench of list) {
+        status.textContent = `${window.__kernels.results.length + 1} / ${list.length}: ${bench}`;
+        const t0 = performance.now();
+        const frame = document.createElement('iframe');
+        const result = await new Promise((resolve) => {
+          const timer = setTimeout(() => resolve({ bench, error: `over ${limitMs} ms`, kernels: [], lines: [] }), limitMs);
+          const onMessage = (e) => {
+            if (e.source !== frame.contentWindow || e.data?.kind !== 'kernel') return;
+            clearTimeout(timer);
+            window.removeEventListener('message', onMessage);
+            resolve(e.data);
+          };
+          window.addEventListener('message', onMessage);
+          frame.src = `kernelFrame.html?bench=${encodeURIComponent(bench)}`;
+          document.body.appendChild(frame);
+        });
+        frame.remove();
+        window.__kernels.results.push({ ...result, wallMs: performance.now() - t0 });
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      window.__kernels.done = true;
+      status.textContent = `done: ${list.length}`;
+    })();
+    return list.length;
+  };
+</script>
+</body>
+</html>

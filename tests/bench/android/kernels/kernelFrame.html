@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>WeedJS kernel</title>
+<!--
+  One Node microbench (tests/bench/*Microbench.mjs) in a browser realm of its own: kernelPage.html makes one frame per
+  kernel, so each starts with a fresh module graph, as `node tests/bench/x.mjs` does. Node's modules are the small
+  shims beside this page; process carries argv (the kernel's own path, so isCli says it is the entry) and little else.
+  The frame posts the kernel's console lines and the timeIt medians to its parent.
+-->
+<script type="importmap">
+{ "imports": {
+  "node:path": "/tests/bench/android/kernels/node/path.mjs",
+  "node:url": "/tests/bench/android/kernels/node/url.mjs",
+  "node:fs": "/tests/bench/android/kernels/node/fs.mjs",
+  "node:assert/strict": "/tests/bench/android/kernels/node/assert.mjs",
+  "node:assert": "/tests/bench/android/kernels/node/assert.mjs",
+  "node:perf_hooks": "/tests/bench/android/kernels/node/perfHooks.mjs"
+} }
+</script>
+<script>
+  const bench = new URLSearchParams(location.search).get('bench');
+  const lines = [];
+  for (const level of ['log', 'info', 'warn', 'error']) {
+    const original = console[level].bind(console);
+    console[level] = (...a) => {
+      lines.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '));
+      original(...a);
+    };
+  }
+  globalThis.process = {
+    argv: ['node', bench],
+    env: {},
+    platform: 'browser',
+    versions: { node: '0.0.0', v8: '' },
+    execArgv: [],
+    execPath: '',
+    cwd: () => '/',
+    exitCode: 0,
+    exit(code) {
+      throw new Error(`process.exit(${code})`);
+    },
+    hrtime: Object.assign(() => [0, 0], { bigint: () => BigInt(Math.round(performance.now() * 1e6)) }),
+    stdout: { write: (s) => lines.push(String(s)) },
+    on() {},
+  };
+  globalThis.__kernelDone = (error) => {
+    const kernels = [];
+    for (const l of lines) {
+      // timeIt's line; ops/s from the iterations and the median (its own figure is in the page's locale).
+      const m = /^(.*): median ([\d.]+) ms for (\d+) ops/.exec(l);
+      if (m) kernels.push({ label: m[1], ms: Number(m[2]), iterations: Number(m[3]), opsPerSec: (Number(m[3]) / Number(m[2])) * 1000 });
+    }
+    parent.postMessage({ kind: 'kernel', bench, error: error ? String(error.stack || error).slice(0, 600) : null, kernels,
+      lines: lines.slice(-60) }, '*');
+  };
+</script>
+<script type="module">
+  try {
+    await import(new URLSearchParams(location.search).get('bench'));
+    globalThis.__kernelDone(null);
+  } catch (e) {
+    globalThis.__kernelDone(e);
+  }
+</script>
+</head>
+<body></body>
+</html>

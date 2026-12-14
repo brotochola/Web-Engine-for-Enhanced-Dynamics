@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import { parseConnectService, parseConnectedSerial, parseState } from '../bench/android/adb.mjs';
 import { summarize } from '../bench/android/phoneBench.mjs';
+import { pageKernels } from '../bench/android/phoneKernels.mjs';
 import { heatOk, summaryRow } from '../bench/android/phoneSweep.mjs';
 
 const STATE = [
@@ -69,4 +70,13 @@ test('a sweep row says failed with the error, or the numbers with its notes', ()
   const compute = summaryRow('landingScene', 'webgl', { result: null, console: [], levels: [],
     error: 'Error: WeedJS: Layer "fire" uses a compute shader, which requires WebGPU. This scene has renderer.backend "webgl".' }, false);
   assert.equal(compute, '| landingScene | webgl | n/a | | | | needs WebGPU (a compute shader) |');
+});
+
+test('the kernel page gets the kernels that need no Node module it lacks', () => {
+  const all = pageKernels(null);
+  assert.ok(all.length > 50, `${all.length} kernels`);
+  assert.ok(all.every((k) => k.startsWith('/tests/bench/') && k.endsWith('Microbench.mjs')));
+  assert.ok(all.includes('/tests/bench/angularSweepMicrobench.mjs'), 'node:fs and the engine only');
+  assert.ok(!all.includes('/tests/bench/cacheLineTransferMicrobench.mjs'), 'worker_threads');
+  assert.deepEqual(pageKernels(['angularSweep']), ['/tests/bench/angularSweepMicrobench.mjs']);
 });
