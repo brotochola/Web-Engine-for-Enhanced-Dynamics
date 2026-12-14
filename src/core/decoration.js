@@ -1,6 +1,8 @@
 // Decoration.js - Lazy facade over one decoration pool slot (logic worker / main thread), and the same setters by pool id
 
 import { DecorationComponent } from '../components/decorationComponent.js';
+import { SpriteRenderer } from '../components/spriteRenderer.js';
+import { Transform } from '../components/transform.js';
 import { ensureDecorationFacade, evictDecorationFacade } from '../util/decorationFacades.js';
 import { DECORATION_INNER_Z_MIN, DECORATION_INNER_Z_MAX } from '../util/configDefaults.js';
 import { DecorationSpatial } from './decorationSpatial.js';
@@ -13,6 +15,47 @@ import { decoImpulseEnded } from '../render/decorationGpuSway.js';
 import { SWAY_OFF, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_IMPULSE, skewMarkerC } from '../util/decorationSway.js';
 
 export { SWAY_OFF, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_IMPULSE } from '../util/decorationSway.js';
+
+/** The facade's getters' decorationPose (x, y, cos, sin). */
+const POSE = new Float64Array(4);
+
+/**
+ * DX-GPUDECO: decoration i's place and facing without its sway and its offset, into out (x, y, cos, sin): what the
+ * getters read and the debug tools draw. A world-owned decoration: its x and y, and its base facing. An attached one is
+ * worked out from its parent when read: the parent's Transform x and y plus its local, scaled and mirrored by the
+ * parent's drawn scale (the parent's SpriteRenderer scaleX and scaleY, a flip being their sign; 1 without a sprite),
+ * then turned by the parent's rotation when it inherits it; its facing is the parent's turn (when it inherits it) times
+ * its base facing. A sheared decoration faces (1, 0): its facing columns hold the shear. Allocates nothing.
+ * @param {number} i - a live decoration's pool index
+ * @param {Float64Array} out - 4 doubles: x, y, cos, sin
+ * @returns {Float64Array} out
+ */
+export function decorationPose(i, out) {
+  const D = DecorationComponent;
+  const sheared = D.skewX[i] !== 0 || D.skewY[i] !== 0;
+  const bc = sheared ? 1 : D.baseRotC[i];
+  const bs = sheared ? 0 : D.baseRotS[i];
+  const p = D.parentEntityIndex[i];
+  if (p === decorationNoParent()) {
+    out[0] = D.x[i];
+    out[1] = D.y[i];
+    out[2] = bc;
+    out[3] = bs;
+    return out;
+  }
+  const sprites = SpriteRenderer.active;
+  const drawn = sprites ? sprites[p] !== 0 : false;
+  const lx = drawn ? D.localX[i] * SpriteRenderer.scaleX[p] : D.localX[i];
+  const ly = drawn ? D.localY[i] * SpriteRenderer.scaleY[p] : D.localY[i];
+  const turn = D.inheritParentRotation[i] !== 0 && !!Transform.rotC;
+  const pc = turn ? Transform.rotC[p] : 1;
+  const ps = turn ? Transform.rotS[p] : 0;
+  out[0] = Transform.x[p] + pc * lx - ps * ly;
+  out[1] = Transform.y[p] + ps * lx + pc * ly;
+  out[2] = pc * bc - ps * bs;
+  out[3] = ps * bc + pc * bs;
+  return out;
+}
 
 /**
  * A decoration's setters come in two forms that do the same work (E-537): the facade's (Decoration.get(id).alpha = a)
@@ -321,8 +364,9 @@ export class Decoration {
     return this._isCurrent();
   }
 
+  /** Where it stands (its offset aside): an attached one's is worked out from its parent when read (decorationPose). */
   get x() {
-    return this._isCurrent() ? DecorationComponent.x[this.index] : 0;
+    return this._isCurrent() ? decorationPose(this.index, POSE)[0] : 0;
   }
   set x(v) {
     if (!this._isWorldOwned()) return;
@@ -330,7 +374,7 @@ export class Decoration {
   }
 
   get y() {
-    return this._isCurrent() ? DecorationComponent.y[this.index] : 0;
+    return this._isCurrent() ? decorationPose(this.index, POSE)[1] : 0;
   }
   set y(v) {
     if (!this._isWorldOwned()) return;
@@ -559,10 +603,11 @@ export class Decoration {
     impulseSwayAt(this.index);
   }
 
+  /** Its facing in radians, never with its sway: attached, the parent's turn (when it inherits it) plus its base. */
   get rotation() {
     if (!this._isCurrent() || shearedAt(this.index)) return 0;
-    const i = this.index;
-    return Math.atan2(DecorationComponent.rotS[i], DecorationComponent.rotC[i]);
+    decorationPose(this.index, POSE);
+    return Math.atan2(POSE[3], POSE[2]);
   }
   set rotation(v) {
     if (!this._isCurrent() || shearedAt(this.index)) return;
