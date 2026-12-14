@@ -475,6 +475,27 @@ The lead writes `types/weed.d.ts`, the guide, `NEXT_RELEASE.md`, the DEVLOG and 
 **Measuring.** None while building: agents run the node tests of their own files. The lead merges in the order L5, L1,
 L3, L2, L4, runs both suites, then the captures, the sittings and the GPU draws of *Steps* against main, and the films.
 
+## Built: what differs from the plan, and what stays open (2026-12-14)
+
+- **Tie order.** Attached decorations with the same key and the same innerZ draw in parent order, then attachment
+  order (before: pool order). The captures of decoChurn `?attached=8` differ in about 110 of 921 600 pixels, all where
+  two such decorations overlap; customLayerStressScene differs in 5 or 6 pixels by 1 (float steps).
+- **Stretched parents.** A parent's drawn scale reaching its decorations turned the procedural tree's leaves into
+  streaks (each branch is `_white` stretched to its width and length). `branch.js` now divides a leaf's px by the
+  stretch, as step 5 did for Buenos Aires. carScene's people scale 0.7 to 0.9, and their shadows with them now.
+- **Getters.** `decorationPose` takes the drawn scale as the parents list does (sprite, else .lpc, else Adobe).
+- **Cull of scaled parents.** A parent drawn at |scale| m > 1 grows its cull box by reach · (m − 1).
+- **A slot's leftovers.** Nothing despawns an attached decoration whose parent died (the particle worker's orphan pass
+  went), so a spawn that races its parent's despawn on another worker could follow the slot's next entity. The three
+  pops of an entity slot (a logic worker's, the page's, a custom worker's) despawn what the row still holds.
+- **Open, measured or watched:**
+  - The insertion pass that keeps the parents in order is O(A²) at worst (a frame where every key changed order);
+    kernel case (b) of `attachedGpuMicrobench` measures it against the sorted case.
+  - Followers in a custom layer are merged again every frame, and a custom layer's parent is held one frame apart
+    from the main queue's.
+  - Custom layers cull their parents with the main camera's view.
+  - Buenos Aires' mirrored trees (`_espejo`) were already mirrored twice before this plan (a demo bug, not fixed here).
+
 ## Order
 
 - **Prerequisites:** none on main. E-203 and E-650 have landed.
