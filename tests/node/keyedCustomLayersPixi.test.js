@@ -267,14 +267,20 @@ test('the camera\'s transform puts each sprite where the screen-space pack put i
   }
 });
 
-// N-505: a decoration's G-buffer word is its owner's. A custom layer may hold decorations too, and its batch writes the
-// words of the keys it sends into the statics the entities batch reads: without the owners it wrote theirs as 0.
-test('the batch of a custom layer writes the owner of a decoration into the shared statics, as the entities batch does', async () => {
+// N-505, DX-GPUDECO: a decoration's G-buffer word is its owner's. No queue row is a decoration's: the renderer writes
+// every live decoration's statics, its owner's word among them, into the entities batch's statics, which a custom layer's
+// batch reads (its keyed owner's), so a decoration drawn on a custom layer carries its owner's id too.
+test('a decoration\'s owner reaches the statics a custom layer reads, written by the renderer', async () => {
   const s = scene({ gbuf: true });
   const { px } = await initPixi(s);
   assert.ok(px.entitiesBatch.gbuf, 'the G-buffer is on');
   const cl = layerNamed(px, 'fx');
-  for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
+  assert.equal(cl.batch._keyOwner, px.entitiesBatch, 'the custom layer reads the entities batch\'s statics');
+  // The copy made again for the scene's pool (initPixi's worker was handed none).
+  px._decoCopy = null;
+  px.maxDecorations = s.config.decoration.maxDecorations;
+  px._decorationCopy();
+  assert.ok(px._decoDraw !== null, 'every decoration is drawn from the copy');
   const words = new Map();
   px._scatterStaticsGpu = (source, updates, count) => {
     for (let u = 0; u < count; u++) {
@@ -284,16 +290,19 @@ test('the batch of a custom layer writes the owner of a decoration into the shar
     }
   };
   const entities = s.totalEntityCount;
-  SpriteRenderer.gbufFlags[42] = 5;
   // The column holds an owner as its entity + 1, 0 for none.
+  DecorationComponent.active[7] = 1;
   DecorationComponent.owner[7] = 43;
-  fillLayer(cl.readRef, 3, 0x505);
-  [42, entities + 7, entities + 8].forEach((key, i) => { cl.readRef.key[i] = (key | 0x80000000) >>> 0; });
-  px.customLayers.list = [cl];
-  px.lastReadFrame = 1;
-  px._submitRender = () => true;
-  px.customLayers.update();
-  assert.equal(words.get(42), gbufWord(42, 5, 0), 'an entity: its own');
+  DecorationComponent.active[8] = 1;
+  DecorationComponent.owner[8] = 0;
+  px._decoDraw.takeAll();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    px._flushDecorationStatics();
+  } finally {
+    console.warn = warn;
+  }
   assert.equal(words.get(entities + 7), gbufWord(42, 0, 0), 'a decoration of entity 42: its id');
   assert.equal(words.get(entities + 8), 0, 'a decoration of no entity');
 });

@@ -582,7 +582,7 @@ export class InstancedSpriteBatch {
    *   the table of their own, or with `tail` the end of the owner's slot range (the glows: the entities' queue rows that
    *   the owner's list leaves out). `poses`: it reads the owner's pose texture (the same queue's rows) and uploads none of
    *   its own. `sendAll`: the owner's frames are pre-render's (packGpuSprites 'preRender'), whose pack
-   *   keeps no held words, so this one sends every marked and keyless row too. `gbufFlags`, `gbufSelf`, `gbufOwner`: the columns the
+   *   keeps no held words, so this one sends every marked and keyless row too. `gbufFlags`, `gbufSelf`: the columns the
    *   owner's statics take each slot's G-buffer word from (null: none), so a key's statics are the same bytes from every
    *   batch. Needs `split`, `statics` (the owner's helper), `gpuPack` and `data` in the render-queue memory; no options of
    *   the owner's alone (pixel depth, G-buffer words, the opaque pass)
@@ -802,7 +802,8 @@ export class InstancedSpriteBatch {
       gbufFlags: NO_GBUF_U8,
       gbufSelf: NO_GBUF_U8,
       gbufZ: NO_GBUF_I16,
-      // N-505: the keyed decorations' owners (DecorationComponent.owner; empty: none).
+      // N-505: the owners of the keyed rows past the entities (gpuPack.c gbuf_owner_word). DX-GPUDECO: no queue row is a
+      // decoration's any more (every decoration is drawn from its copy, its words merged with it), so none.
       gbufOwner: NO_GBUF_U32,
       gbufWritten: false,
       // E-455: whether any slot's words differ from what its place held.
@@ -829,7 +830,6 @@ export class InstancedSpriteBatch {
     if (followerGbuf) {
       this._keyedPack.gbufFlags = keyShare.gbufFlags;
       this._keyedPack.gbufSelf = keyShare.gbufSelf instanceof Uint8Array ? keyShare.gbufSelf : NO_GBUF_U8;
-      this._keyedPack.gbufOwner = keyShare.gbufOwner instanceof Uint32Array ? keyShare.gbufOwner : NO_GBUF_U32;
     }
     // E-492: the statics start at zeros (made from them below), and so do the words the pack takes them to hold. A
     // follower's are its owner's, as they are.
@@ -918,6 +918,8 @@ export class InstancedSpriteBatch {
     this._dataMerged = false;
     /** E-203: the last merge found this.data holding its stream already (it wrote nothing). */
     this._mergeKept = false;
+    /** DX-GPUDECO: the decorations the last frame drawn put in its stream (a frame kept keeps its count). */
+    this.decorationsDrawn = 0;
     // E-203: the merge wrote this frame's G-buffer words into gbufData (commitGbuf takes them there), and whether they are
     // the ones it held already.
     this._gbufMerged = false;
@@ -1390,21 +1392,18 @@ export class InstancedSpriteBatch {
   /**
    * E-387: the columns a keyed frame's pack writes the instances' G-buffer words from, the words gbufWord.js
    * writeGbufWords writes from the queue's key column: SpriteRenderer.gbufFlags (its length is the entity count),
-   * ShadowCaster.selfShadow, where the painter orders by zIndex SpriteRenderer.zIndex (null: none), and (N-505)
-   * DecorationComponent.owner, whose owned decorations carry their owner's id (null: none). Handed before
+   * ShadowCaster.selfShadow and, where the painter orders by zIndex, SpriteRenderer.zIndex (null: none). Handed before
    * the upload: one drawn keyed with them sets gbufPacked, and commitGbuf(packedGbuf, count) takes its words; any other
-   * frame leaves them to the caller.
+   * frame leaves them to the caller. A decoration's words are written where it is merged (_mergeDecorations).
    * @param {Uint8Array|null} flags
    * @param {Uint8Array|null} selfShadow
    * @param {Int16Array|null} zIndex
-   * @param {Uint32Array|null} [decorationOwner]
    */
-  setGbufColumns(flags, selfShadow, zIndex, decorationOwner = null) {
+  setGbufColumns(flags, selfShadow, zIndex) {
     const k = this._keyedPack;
     k.gbufFlags = flags || NO_GBUF_U8;
     k.gbufSelf = selfShadow || NO_GBUF_U8;
     k.gbufZ = zIndex || NO_GBUF_I16;
-    k.gbufOwner = decorationOwner || NO_GBUF_U32;
   }
 
   /** E-387: the words the last upload's keyed pack wrote, in draw order (read them while gbufPacked says so). */
@@ -2578,10 +2577,11 @@ export class InstancedSpriteBatch {
     if (!this.split) throw new Error(`WeedJS: ${this._label}: a plain batch commits rows (commitInstances), it packs no frame (upload)`);
     const ctx = this._beginUpload(q, opts);
     if (!ctx) {
-      // E-203: no queue row, decorations in view: a frame of them alone.
-      if (this.keyed && this._keyOwner === null && this._decoDraw !== null && this._decoDraw.count > 0) {
-        return this._uploadDecorationsAlone(q);
+      // E-203: no queue row, decorations in view: a frame of them alone (DX-GPUDECO: a custom layer's too).
+      if (this.keyed && this._decoDraw !== null && this._decoDraw.count > 0) {
+        return this._keyOwner === null ? this._uploadDecorationsAlone(q) : this._uploadSharedDecorationsAlone(q);
       }
+      this.decorationsDrawn = 0;
       // N-500: an empty frame still moves the owner's DRAWN, which its followers' marks count from.
       this.keyedEmptyFrame();
       return 0;
@@ -2644,7 +2644,10 @@ export class InstancedSpriteBatch {
       ? this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, packed, this.capacity, words,
         !k.streamChanged && !(words !== null && k.gbufChanged))
       : packed;
-    if (!decorations) this._packRows = packed;
+    if (!decorations) {
+      this._packRows = packed;
+      this.decorationsDrawn = 0;
+    }
     // DX-GPUANIM phase 6 step 6: the rows of a frame whose roots went as their layers.
     this.pieceFrameRows = k.pieces ? ctx.scanCount | 0 : 0;
     if (k.piecesDropped && !this._piecesDroppedWarned) {
@@ -2748,11 +2751,22 @@ export class InstancedSpriteBatch {
     const n = k.updates;
     const nt = k.texUpdates;
     if (n > 0 || nt > 0 || k.tintUpdates > 0 || k.over > 0) owner._commitKeyedStatics(n, nt, k, sendAll);
+    // DX-GPUDECO: the layer's decorations (setDecorations) merged with its rows into this.data, in the painter's order;
+    // their G-buffer words ride in the shared statics, as the rows' do.
+    let total = out;
+    if (this._decoDraw !== null && this._decoDraw.count > 0) {
+      total = this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, out, this.capacity, null, false);
+    } else {
+      this._dataMerged = false;
+      this.decorationsDrawn = 0;
+      if (out > 0) {
+        this.copyIn(this.data, this._sharedPose, out);
+        this.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
+        this._slotsVersion++;
+        this._rowsVersion++;
+      }
+    }
     if (out > 0) {
-      this.copyIn(this.data, this._sharedPose, out);
-      this.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
-      this._slotsVersion++;
-      this._rowsVersion++;
       // N-202: every queue row's pose a list can reach.
       const rows = ctx.useIndices ? q.count | 0 : scan;
       const frame = this.keyedFrame >>> 0;
@@ -2764,7 +2778,7 @@ export class InstancedSpriteBatch {
       }
     }
     this._pointPrograms(q);
-    return this._finishUpload(out, 4, true);
+    return this._finishUpload(total, 4, true);
   }
 
   /**
@@ -2831,6 +2845,7 @@ export class InstancedSpriteBatch {
       n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, this.capacity, words, false);
     } else {
       this._dataMerged = false;
+      this.decorationsDrawn = 0;
       if (n > 0) {
         this.copyIn(this.data, src.spritePose, n);
         this.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
@@ -2935,8 +2950,9 @@ export class InstancedSpriteBatch {
    * (keyShare.sendAll), which go up scattered.
    */
   /**
-   * E-203: the world's decorations this frame draws (decorationGpuDraw.js, its gather; null: none), their first statics
-   * key and whether the stream is in the painter's order (a y-sorted scene's). The next keyed frame merges them.
+   * E-203: the decorations this frame draws on this batch's layer (decorationGpuDraw.js DecorationLayerDraw, its gather:
+   * world-owned and attached alike, in key order; null: none), their first statics key and whether the stream is in the
+   * painter's order (a y-sorted layer's). The next keyed frame merges them (DX-GPUDECO: a custom layer's too).
    * @param {object|null} draw
    * @param {number} keyBase
    * @param {boolean} sorted
@@ -2992,6 +3008,7 @@ export class InstancedSpriteBatch {
     this._mergedDecorations = m;
     this._mergedVersion = d.version;
     this._mergedMarks = d.marksVersion;
+    this.decorationsDrawn = m;
     return n + m;
   }
 
@@ -3018,6 +3035,16 @@ export class InstancedSpriteBatch {
     const drawn = this._finishUpload(n, 4, true);
     this.dropOpaquePass();
     return drawn;
+  }
+
+  /**
+   * DX-GPUDECO: a custom layer's keyed frame of decorations alone (its queue has no row): their stream against the
+   * owner's statics (the renderer writes theirs), no pack, no pose.
+   * @returns {number} the instances drawn
+   */
+  _uploadSharedDecorationsAlone(q) {
+    const n = this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, 0, this.capacity, null, false);
+    return this._finishUpload(n, 4, true);
   }
 
   /**

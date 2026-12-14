@@ -17,8 +17,10 @@ import { Collider } from '../components/collider.js';
 import { ColliderFixture } from '../core/colliderFixture.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
-import { DecorationCopy } from '../render/decorationCopy.js';
-import { DecorationGpuDraw, decorationsOnGpu } from '../render/decorationGpuDraw.js';
+import {
+  DECO_COPY_ROW_BYTES, DecorationCopy, assertDecorationCopyFits, decorationCopyTexRows,
+} from '../render/decorationCopy.js';
+import { DecorationGpuDraw } from '../render/decorationGpuDraw.js';
 import { decorationFeetWanted } from '../render/decorationStatics.js';
 import { resolveFaces } from '../render/faceMap.js';
 import { calculateCameraScreenBounds } from '../util/utils.js';
@@ -97,6 +99,7 @@ import {
 } from '../render/gpuQueueLayout.js';
 import { stashResizeWhileHidden, takePendingResize } from '../util/utils.js';
 import { bindMeshPoseList, takeMeshPoseList, MESH_POSE_FLOATS } from '../util/meshPoseList.js';
+import { bindParentPoseList } from '../util/parentPoseList.js';
 import {
   InstancedSpriteBatch,
   INSTANCED_SPRITE_FLOATS,
@@ -432,9 +435,10 @@ class PixiRenderer extends AbstractWorker {
     this._animClips = null;
     // E-203: the decorations' copy on the GPU (decorationCopy.js), made with the batches that read it (_decorationCopy).
     this._decoCopy = null;
-    // E-203: the world's decorations drawn from that copy (decorationGpuDraw.js: their chunks, statics and this frame's
-    // gather; null: none drawn so), their first statics key (the entity count), the statics' terms and their signature
-    // (a change owes every slot's statics again), and the view's bounds the gather reads.
+    // DX-GPUDECO: every decoration drawn from that copy (decorationGpuDraw.js: each layer's chunks, the attached ones'
+    // runs, the statics and this frame's gathers; null: a scene without decorations), their first statics key (the entity
+    // count), the keyed statics' decoration keys (the layout's), the statics' terms and their signature (a change owes
+    // every slot's statics again), and the view's bounds the gathers read.
     this._decoDraw = null;
     this._decoKeyBase = 0;
     this._decoKeyedSlots = 0;
@@ -519,6 +523,12 @@ class PixiRenderer extends AbstractWorker {
     this._queueWaitLastStart = NaN;
     /** N-138: pre-render's lists of the poses its sprites that have a mesh were drawn at, one per queue buffer. */
     this._meshPoseLists = [];
+    /**
+     * DX-GPUDECO (C2): pre-render's lists of the parents of attached decorations near the view, one per queue buffer, and
+     * whether the frame taken last owes its parents' rows to the copy (written once the entities' batch draws it).
+     */
+    this._parentPoseLists = [];
+    this._parentsOwed = false;
     /** Per entity, the frame whose sprite pose _meshQueuePose holds (x, y, rotC, rotS); the mesh fill takes it. */
     this._meshQueueStamp = new Int32Array(0);
     this._meshQueuePose = new Float32Array(0);
@@ -1034,6 +1044,9 @@ class PixiRenderer extends AbstractWorker {
       this.stats[RENDERER_STATS.MESH_FILL_INSTANCES] = this.customLayers.meshFillInstancesThisFrame;
       this.stats[RENDERER_STATS.MESH_RT_DRAWS] = this.customLayers.meshRtDrawsThisFrame;
       this.stats[RENDERER_STATS.VISIBLE_PARTICLES] = this.particleLayers.drawn;
+      // DX-GPUDECO: the decorations drawn (every layer's, from their copy), always on: the performance panel's count.
+      this.visibleDecorationCount = this._countVisibleDecorations();
+      this.stats[RENDERER_STATS.VISIBLE_DECORATIONS] = this.visibleDecorationCount;
       if (this.collectDetailedStats) {
         this.stats[RENDERER_STATS.DRAW_CALLS] = this.drawCallCount;
 
@@ -1047,7 +1060,6 @@ class PixiRenderer extends AbstractWorker {
         this.stats[RENDERER_STATS.SPRITES_CREATED] = instancedBatchCount;
         this.stats[RENDERER_STATS.VISIBLE_SPRITES] = totalVisibleSprites;
         this.stats[RENDERER_STATS.DECORATION_SPRITES] = instancedBatchCount;
-        this.stats[RENDERER_STATS.VISIBLE_DECORATIONS] = this.visibleDecorationCount;
         this.stats[RENDERER_STATS.VISIBLE_ENTITIES] = this.visibleEntityCount;
         this.stats[RENDERER_STATS.ACTIVE_DECORATIONS] = DecorationPool.getActiveCount();
         this.stats[RENDERER_STATS.MSG_MS] = this.messageTimeThisFrame;
@@ -1336,10 +1348,9 @@ class PixiRenderer extends AbstractWorker {
       // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
       if (this.entitiesBatch.gbuf && this.entitiesBatch.keyed) {
         this.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
-          this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null,
-          DecorationComponent.owner || null);
+          this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null);
       }
-      this._prepareDecorations(this.entitiesBatch);
+      this._prepareDecorations(this.entitiesBatch, Layer.entitiesId, this._painter !== null);
       return this.entitiesBatch.upload(this._packQ, packOpts);
     };
     this._writeEntityGlow = (packOpts) => {
@@ -1366,6 +1377,8 @@ class PixiRenderer extends AbstractWorker {
    */
   _uploadSortedSprites(batch, q, opts, painter, keysU32, idxE, ne) {
     this._bindPixiPackWriters();
+    // DX-GPUDECO (design 9): the layer's decorations, merged into its keyed frame.
+    if (this._decoDraw !== null) this._prepareLayerDecorations(batch, !!painter);
     this._packBatch = batch;
     this._packQ = q;
     const spec = this._pixiLayerPack;
@@ -1415,7 +1428,7 @@ class PixiRenderer extends AbstractWorker {
     this._bindRenderQueueTo(q, this.renderQueueCount[0]);
     batch.keyedFrame = this.lastReadFrame;
     batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-    this._prepareDecorations(batch);
+    this._prepareDecorations(batch, Layer.entitiesId, this._painter !== null);
     return batch.commitKeyed(q, gpu, count, gpu.header[GPU_HDR_IXUP] | 0, gpu.header[GPU_HDR_IXUP_TEX] | 0,
       this.renderQueueMaxItems);
   }
@@ -1635,7 +1648,7 @@ class PixiRenderer extends AbstractWorker {
     const sorted = this._painter !== null && SpriteRenderer.zIndexUsers() > 0;
     writeGbufWords(
       batch.gbufData, n, order || null, keys, flags.length, flags, ShadowCaster.selfShadow || null,
-      sorted ? SpriteRenderer.zIndex : null, DecorationComponent.owner || null,
+      sorted ? SpriteRenderer.zIndex : null,
     );
     batch.commitGbuf(batch.gbufData, n);
   }
@@ -1835,7 +1848,14 @@ class PixiRenderer extends AbstractWorker {
    */
   /**
    * E-203: the decorations' copy on the GPU (decorationCopy.js), made once with its GPU source (its header at least, a
-   * scene without decorations too), which every by-row batch binds.
+   * scene without decorations too), which every by-row batch binds: its slot and attach rows by whole texture rows, its
+   * parents' rows (DX-GPUDECO) by the span of texels written in a texture row (WebGL: texSubImage2D; WebGPU: a buffer
+   * range). Its rows must fit what the GPU binds (a load error otherwise): MAX_TEXTURE_SIZE on WebGL, the storage
+   * binding's rows (maxStorageBufferBindingSize / DECO_COPY_ROW_BYTES) on WebGPU; a renderer that reports neither (a
+   * test's) is not checked.
+   * DX-GPUDECO: with it, every decoration it draws (decorationGpuDraw.js), filed whole (the copy's rows were all written)
+   * where the keyed statics have a key for every pool slot (pre-render's emit lays them out past the entities in every
+   * scene with decorations).
    * @returns {DecorationCopy}
    */
   _decorationCopy() {
@@ -1852,23 +1872,56 @@ class PixiRenderer extends AbstractWorker {
       : {
           make: (bits, width, rows, label) => this._gpuRecordTexture().make(bits, width, rows, label),
           upload: (source, bits, width, rows, y0, count) => this._gpuRecordRowsGl(source, bits, width, rows, y0, count),
+          uploadSpan: (source, bits, width, rows, y, x0, texels) =>
+            this._gpuRecordSpanGl(source, bits, width, rows, y, x0, texels),
         };
-    this._decoCopy = new DecorationCopy(this.maxDecorations | 0, ops);
-    this._decoCopy.writeAll();
-    this._decoCopy.upload();
-    // E-203: the decorations it draws, filed whole (the copy's rows were all written), where the keyed statics have their
-    // keys (pre-render's emit lays them out past the entities).
-    if ((this.maxDecorations | 0) > 0 && this._decoKeyedSlots >= (this.maxDecorations | 0)) {
-      this._decoDraw = new DecorationGpuDraw(this.maxDecorations | 0, this.config?.worldWidth || 0, this.config?.worldHeight || 0);
-      this._decoDraw.elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
+    const entities = this.globalEntityCount | 0;
+    const limits = limitsOfRenderer(this.pixiApp?.renderer, this._useWebGpu);
+    const limit = limits === null ? 0
+      : this._useWebGpu ? Math.floor(limits.maxStorageBytes / DECO_COPY_ROW_BYTES) : limits.maxTextureSize;
+    if (limit > 0) assertDecorationCopyFits(decorationCopyTexRows(this.maxDecorations | 0, entities), limit);
+    const copy = new DecorationCopy(this.maxDecorations | 0, entities, ops);
+    this._decoCopy = copy;
+    copy.writeAll();
+    copy.upload();
+    const slots = this.maxDecorations | 0;
+    if (slots > 0) {
+      if (this._decoKeyedSlots < slots) {
+        throw new Error(`[PIXI WORKER] the keyed statics hold ${this._decoKeyedSlots} decoration keys for a pool of ${slots}: `
+          + 'every decoration is drawn from its copy against the entities\' keyed statics. An engine bug: report it.');
+      }
+      this._decoDraw = new DecorationGpuDraw(copy, this.config?.worldWidth || 0, this.config?.worldHeight || 0,
+        this.globalEntityCount | 0, Layer._spriteQueueBits, Layer.entitiesId);
       this._decoDraw.takeAll();
     }
-    return this._decoCopy;
+    return copy;
+  }
+
+  /**
+   * DX-GPUDECO: texels [x0, x0 + texels) of row y of a record texture (`width` texels wide, `rows` high) from `bits`:
+   * the decorations' copy sends its parents' rows so (DecorationCopy ops.uploadSpan).
+   */
+  _gpuRecordSpanGl(source, bits, width, rows, y, x0, texels) {
+    const renderer = this.pixiApp?.renderer;
+    const gl = renderer?.gl;
+    const texSys = renderer?.texture;
+    if (!gl || !texSys || texels <= 0 || y < 0 || y >= rows) return;
+    texSys.bind(source, this._gpuRecordTextureOps.unit);
+    const glSource = texSys.getGlSource(source);
+    // N-94: the active unit's binding goes back after the upload (see _uploadRgba32FloatGl).
+    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y, texels, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits, (y * width + x0) * 4);
+    gl.bindTexture(gl.TEXTURE_2D, prev);
   }
 
   /**
    * E-203: the frame's marked decorations into the copy, its clocks (the queue frame's sim clock) and the zoom's fade
-   * (pre-render's decorationZoomAlpha at this frame's zoom) into its header, and what changed up to the GPU.
+   * (pre-render's decorationZoomAlpha at this frame's zoom) into its header, and what changed up to the GPU; the draw
+   * files them again (their chunks, their runs) and owes their statics.
    */
   _stepDecorationCopy() {
     const pre = this.config?.preRender;
@@ -1877,19 +1930,17 @@ class PixiRenderer extends AbstractWorker {
       pre?.hideDecorationsAtZoom ?? PRE_RENDER_DEFAULTS.hideDecorationsAtZoom);
     this._decoCopy.takeMarks(this._queueAnimClock, fade);
     this._decoCopy.upload();
-    if (this._decoDraw !== null) this._decoDraw.takeChanged(this._decoCopy.changed, this._decoCopy.changedCount);
+    if (this._decoDraw !== null) this._decoDraw.takeChanged();
   }
 
   /**
-   * E-203: the world's decorations for the entities' keyed batch this frame: the statics their marks owe, written into
-   * its statics, and those in view gathered from their chunks (the particle worker's screen test's bounds: the view
-   * grown by the cull margin and the pool's reach, none while the zoom hides them), which its keyed frame merges into
-   * its stream.
-   * @param {object} batch
+   * E-203, DX-GPUDECO: the statics the decorations' marks owe (every live slot's, attached ones too), written into the
+   * entities' keyed statics, which every layer's batch shares; before any batch merges a decoration this frame.
    */
-  _prepareDecorations(batch) {
+  _flushDecorationStatics() {
     const draw = this._decoDraw;
-    if (draw === null || !batch.keyed) return;
+    const batch = this.entitiesBatch;
+    if (draw === null || batch === null || !batch.keyed) return;
     const t = this._decoTerms;
     t.keyBase = this._decoKeyBase;
     t.entities = this._decoKeyBase;
@@ -1905,19 +1956,85 @@ class PixiRenderer extends AbstractWorker {
       draw.takeAll();
     }
     draw.flushStatics(batch, t);
+  }
+
+  /**
+   * DX-GPUDECO: the parents' rows of the frame taken last into the copy (design 4: only a parent whose words changed is
+   * sent), lifted as the entities' batch lifts a row (its _poseLift), once that batch has drawn the frame: a frame it
+   * held (`held`: the frame before stays on screen) sends nothing, and the next frame it draws sends its own, so a
+   * parent's sprite and its decorations never come from different frames. A kept frame (SAME) is drawn: its rows go.
+   * @param {boolean} held
+   */
+  _writeDecorationParents(held) {
+    if (!this._parentsOwed) return;
+    this._parentsOwed = false;
+    const draw = this._decoDraw;
+    if (held || draw === null || this._decoCopy === null) return;
+    const batch = this.entitiesBatch;
+    if (draw.writeParents(this._decoCopy, batch !== null ? batch._poseLift : 0) > 0) this._decoCopy.upload();
+  }
+
+  /**
+   * E-203, DX-GPUDECO: the decorations of layer `layerId` (-1: none) for its keyed batch this frame: the world ones in
+   * view gathered from their chunks (the particle worker's screen test's bounds before: the view grown by the cull margin
+   * and the pool's reach, none while the zoom hides them) and its parents' runs, which its keyed frame merges into its
+   * stream; `sorted`: the layer's stream is in the painter's order.
+   * @param {object} batch
+   * @param {number} layerId
+   * @param {boolean} sorted
+   */
+  _prepareDecorations(batch, layerId, sorted) {
+    const draw = this._decoDraw;
+    if (draw === null || !batch.keyed) return;
+    const layer = draw.layer(layerId);
+    if (layer === null) {
+      batch.setDecorations(null, this._decoKeyBase, sorted, DecorationComponent.owner);
+      return;
+    }
     const fade = this._decoCopy.fade;
     const zoom = this._renderZoom || 1;
     if (!(fade > 0)) {
-      draw.clearGather();
+      layer.clearGather();
     } else {
       const b = calculateCameraScreenBounds(zoom, this._renderCameraX, this._renderCameraY, this.canvasWidth,
         this.canvasHeight, this.config?.preRender?.cullingRatio ?? PRE_RENDER_DEFAULTS.cullingRatio, this._decoBounds,
         this._renderCameraRot || 0);
       const m = DecorationPool.maxReach() * zoom;
-      draw.gather((b.minX - m + b.cameraOffsetX) / zoom, (b.minY - m + b.cameraOffsetY) / zoom,
+      layer.gather((b.minX - m + b.cameraOffsetX) / zoom, (b.minY - m + b.cameraOffsetY) / zoom,
         (b.maxX + m + b.cameraOffsetX) / zoom, (b.maxY + m + b.cameraOffsetY) / zoom, batch.capacity | 0);
     }
-    batch.setDecorations(draw, this._decoKeyBase, this._painter !== null, DecorationComponent.owner);
+    batch.setDecorations(layer, this._decoKeyBase, sorted, DecorationComponent.owner);
+  }
+
+  /**
+   * DX-GPUDECO (design 9): a custom sprite layer's decorations for its batch (_uploadSortedSprites): the layer found by
+   * its batch, none while it is hidden.
+   * @param {object} batch
+   * @param {boolean} sorted
+   */
+  _prepareLayerDecorations(batch, sorted) {
+    const list = this.customLayers.list;
+    let layerId = -1;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].batch === batch) {
+        layerId = list[i].layerId;
+        break;
+      }
+    }
+    this._prepareDecorations(batch, layerId >= 0 && layerIsVisible(layerId) ? layerId : -1, sorted);
+  }
+
+  /** DX-GPUDECO: the decorations the entities' batch and the custom layers' drew this frame (VISIBLE_DECORATIONS). */
+  _countVisibleDecorations() {
+    let n = 0;
+    const batch = this.entitiesBatch;
+    if (batch !== null && batch.mesh.visible) n += batch.decorationsDrawn;
+    const list = this.customLayers.list;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i].batch;
+      if (b && b.mesh.visible && layerIsVisible(list[i].layerId)) n += b.decorationsDrawn;
+    }
+    return n;
   }
 
   _animClipTable() {
@@ -2148,7 +2265,7 @@ class PixiRenderer extends AbstractWorker {
     if (!memory || !layout || !(layout.pixiTableByte >= 0)) return;
     // E-203: the decorations' statics keys, past the entities' (pre-render's emit lays them out for a keyed scene).
     this._decoKeyBase = layout.emit ? layout.emit.entities | 0 : 0;
-    this._decoKeyedSlots = decorationsOnGpu(layout, data.maxDecorations | 0) ? layout.emit.keyedDecorations | 0 : 0;
+    this._decoKeyedSlots = layout.emit ? layout.emit.keyedDecorations | 0 : 0;
     this._pixiGpuPack = await bindGpuPack(memory, {
       tableByte: layout.pixiTableByte,
       tableSlots: layout.pixiTableSlots | 0 || layout.tableSlots,
@@ -2230,7 +2347,6 @@ class PixiRenderer extends AbstractWorker {
           sendAll: this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI,
           gbufFlags: owner.gbuf && SpriteRenderer.gbufFlags ? SpriteRenderer.gbufFlags : null,
           gbufSelf: owner.gbuf && ShadowCaster.selfShadow ? ShadowCaster.selfShadow : null,
-          gbufOwner: owner.gbuf ? DecorationComponent.owner || null : null,
         },
       },
       arena: this._batchArena(n * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS)
@@ -2513,6 +2629,11 @@ class PixiRenderer extends AbstractWorker {
       if (this._meshPoseLists.length !== 0) {
         takeMeshPoseList(this._meshPoseLists[readBufferIndex], readyFrame, this._meshQueueStamp, this._meshQueuePose);
       }
+      // DX-GPUDECO: and the parents of the attached decorations, whose rows go into the copy once the frame is drawn.
+      if (this._parentPoseLists.length !== 0 && this._decoDraw !== null) {
+        this._decoDraw.takeParents(this._parentPoseLists[readBufferIndex]);
+        this._parentsOwed = true;
+      }
       this.customLayers.snapshotComputePose();
       this.lastReadFrame = readyFrame;
       if (this._presenting) this._deferredRenderQueueRelease = readyFrame;
@@ -2682,7 +2803,13 @@ class PixiRenderer extends AbstractWorker {
   drawFrameSprites() {
     const started = this.collectDetailedStats ? performance.now() : 0;
     const sortBefore = this.sortTimeThisFrame;
+    // DX-GPUDECO: the decorations' statics first (every layer's batch reads them), then the frame; the parents' rows of
+    // the frame go into the copy once the entities' batch has drawn it (a frame it held keeps the rows it drew with).
+    this._flushDecorationStatics();
+    const batch = this.entitiesBatch;
+    const heldBefore = batch !== null ? batch.keyedCounts.framesHeld : 0;
     this.updateSpritesFromRenderQueue();
+    this._writeDecorationParents(batch !== null && batch.keyedCounts.framesHeld !== heldBefore);
     if (started) {
       this.spritesTimeThisFrame = performance.now() - started - (this.sortTimeThisFrame - sortBefore);
       this._lastUploadMs = this.spritesTimeThisFrame;
@@ -4195,6 +4322,12 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this._meshPoseLists = [bindMeshPoseList(meshPoses[0], cap), bindMeshPoseList(meshPoses[1], cap)];
       this._meshQueueStamp = new Int32Array(n);
       this._meshQueuePose = new Float32Array(n * MESH_POSE_FLOATS);
+    }
+    // DX-GPUDECO (C2): the parents' lists, taken with their queue frame as the mesh poses are.
+    const parentPoses = data.buffers.parentPoseLists;
+    if (parentPoses && parentPoses.length === 2) {
+      const cap = data.buffers.parentPoseCapacity | 0;
+      this._parentPoseLists = [bindParentPoseList(parentPoses[0], cap), bindParentPoseList(parentPoses[1], cap)];
     }
     // Note: DecorationComponent is automatically initialized by AbstractWorker.initializeCommonBuffers()
     this.maxDecorations = data.maxDecorations || 0;
