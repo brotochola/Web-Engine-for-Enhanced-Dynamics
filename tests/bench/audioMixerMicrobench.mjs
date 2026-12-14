@@ -47,7 +47,9 @@ function loadProcessor() {
 }
 
 const H = 4;
-const S = 8;
+const S = 10;
+// The slot's word where its Float64 cursor starts (the worklet's CURSOR).
+const CURSOR = 8;
 const FRAMES = 128;
 const Mixer = loadProcessor();
 // The AudioWorklet global the buses' envelopes read.
@@ -89,10 +91,12 @@ function makeMix(slots, active) {
   const sab = new SharedArrayBuffer((H + slots * S) * 4);
   const i32 = new Int32Array(sab);
   const f32 = new Float32Array(sab);
+  const f64 = new Float64Array(sab, 0, sab.byteLength >> 3);
   f32[2] = 1;
   f32[3] = 1;
   p._i32 = i32;
   p._f32 = f32;
+  p._f64 = f64;
   p._max = slots;
   p._ready = true;
   p._processMs = null;
@@ -108,7 +112,7 @@ function makeMix(slots, active) {
     f32[b + 2] = 1;
     f32[b + 3] = ((s % 17) - 8) / 8;
     f32[b + 4] = 0.4;
-    f32[b + 6] = 0;
+    f64[(b + CURSOR) >> 1] = 0;
     Atomics.store(i32, b, 1);
   }
   const L = new Float32Array(FRAMES);

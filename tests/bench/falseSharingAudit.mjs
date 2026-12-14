@@ -365,8 +365,8 @@ export const LINE_CASES = [
     fix: 'header on a line of its own, 32-B records (one per half line), head published once per afterStep instead of an add per event',
   },
   {
-    id: 'soundBus', buffer: 'SoundManager slot and channel SABs', bytes: 'slot header + 32-B slots; channel words beside bus 0',
-    words: 'bus lock (CAS spin by logic0, logic1, main), slots 32 B (two a line), channel high-water CAS beside the bus block the audio thread writes each quantum',
+    id: 'soundBus', buffer: 'SoundManager slot and channel SABs', bytes: 'slot header + 40-B slots; channel words beside bus 0',
+    words: 'bus lock (CAS spin by logic0, logic1, main), slots 40 B (a slot can straddle two lines), channel high-water CAS beside the bus block the audio thread writes each quantum',
     perFrame: (a) => 3 * a.soundsPerFrame + 6,
     who: 'logic0, logic1, main (a lock and a slot a sound), audio (a quantum, about 6 a frame)',
     ref: 'src/core/soundManager.js:34-38, 80-82, 1004-1020, 1162-1167',
