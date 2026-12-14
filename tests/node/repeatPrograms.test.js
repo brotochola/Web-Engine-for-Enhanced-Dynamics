@@ -6,9 +6,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { TextureSource } from '../../src/vendor/pixi.min.js';
-import { InstancedSpriteBatch, AUX_UNSHADED, AUX_UNSHADED_EDGE } from '../../src/render/instancedSpriteBatch.js';
-import { mipmapBiasSource } from '../../src/render/mipmapBias.js';
+import { GlProgram, TextureSource } from '../../src/vendor/pixi.min.js';
+import { InstancedSpriteBatch, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { applyMipmapBias, mipmapBiasSource } from '../../src/render/mipmapBias.js';
+import { applyPixelSnap } from '../../src/render/pixelSnap.js';
+import { bindGpuPack } from '../../src/render/gpuPackClient.js';
+import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
+import { sunMapWgsl } from '../../src/render/sunShadowMap.js';
+import { lampMapWgsl } from '../../src/render/lampShadowMap.js';
 import { RepeatPrograms, repeatReadsGlsl, repeatReadsWgsl } from '../../src/render/repeatPrograms.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
@@ -35,29 +40,72 @@ function fakeRenderer() {
   return r;
 }
 
-function makeBatch({ useWebGpu, programs, pixelDepth = false, floorMark = false, stencilMark = false, gbuf = false }) {
-  const biased = (source) => mipmapBiasSource(source, -1);
-  const gl = spriteGlslShaders();
+/** A keyed batch's options (the opaque pass draws keyed frames only): its regions on a shared memory, and the pack's kernel. */
+async function keyedOptions(capacity) {
+  const memory = new WebAssembly.Memory({ initial: 128, maximum: 8192, shared: true });
+  let top = 64;
+  const alloc = (Ctor, n) => {
+    top = (top + 63) & ~63;
+    const view = new Ctor(memory.buffer, top, n);
+    top += n * Ctor.BYTES_PER_ELEMENT;
+    return view;
+  };
+  const keyRows = gpuIndexedStaticRows(64 + capacity);
+  const keyed = {
+    keyBase: 64,
+    keyRows,
+    updatesByte: alloc(Uint32Array, capacity * 16).byteOffset,
+    heldByte: alloc(Uint32Array, keyRows * 12).byteOffset,
+    marksByte: alloc(Uint32Array, (capacity + 31) >>> 5).byteOffset,
+    markRows: capacity,
+    headerByte: alloc(Uint32Array, 16).byteOffset,
+    shadowByte: -1,
+    texUpdatesByte: alloc(Uint32Array, capacity * 2).byteOffset,
+  };
+  const data = alloc(Float32Array, capacity * (SPLIT_POSE_FLOATS + POSE_STATIC_FLOATS));
+  const tableByte = alloc(Uint32Array, 32 * 4).byteOffset;
+  const indexByte = alloc(Uint32Array, capacity).byteOffset;
+  const resultsByte = alloc(Uint32Array, 40).byteOffset;
+  const gpuPack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: capacity, resultsByte });
+  return { keyed, data, gpuPack };
+}
+
+/**
+ * A batch as the renderer makes it: its sources with a nearest atlas's pixel snap (`snap`) and the mip bias (`bias`,
+ * renderer.mipmapBias: 0 leaves the reads as they are), as pixiWorker applies them; `keyed`, keyedOptions's, with the
+ * opaque pass.
+ */
+function makeBatch({
+  useWebGpu, programs, pixelDepth = false, plainEdge = false, depthFaces = pixelDepth, heightFrames = true, floorMark = false,
+  stencilMark = false, gbuf = false, floorCover = false, premultiplyAlpha = true, bias = -1, snap = false, keyed = null,
+}) {
   const shaders = useWebGpu
-    ? { sprite: biased(readEngineShader('instancedSprite.wgsl')) }
-    : { ...gl, spriteFrag: biased(gl.spriteFrag), faceFrag: readEngineShader('faceMap.frag.glsl') };
+    ? { sprite: readEngineShader('instancedSprite.wgsl') }
+    : { ...spriteGlslShaders(), faceFrag: readEngineShader('faceMap.frag.glsl') };
+  if (snap) applyPixelSnap(shaders, useWebGpu);
+  applyMipmapBias(shaders, bias);
   const records = { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} };
-  const storage = { maxStorageBytes: 1 << 30, scatter() {} };
+  const storage = { maxStorageBytes: 1 << 30, scatter() {}, writeBlocks() {} };
   const batch = new InstancedSpriteBatch({
     capacity: 64,
     label: 'n563',
     useWebGpu,
     shaders,
     split: true,
+    premultiplyAlpha,
     statics: useWebGpu ? storage : records,
-    pixelDepth: pixelDepth ? { maps: new TextureSource({ width: 1, height: 1 }) } : null,
-    depthFaces: pixelDepth,
+    pixelDepth: pixelDepth ? { maps: new TextureSource({ width: 1, height: 1 }), plainEdge } : null,
+    depthFaces,
+    heightFrames,
     floorMark,
     stencilMark,
     gbuf,
+    ...keyed,
+    opaquePass: keyed === null ? null : useWebGpu ? { maxStorageBytes: 1 << 30 } : records,
     repeatPrograms: programs,
   });
   batch.unshadedOn = gbuf;
+  batch.floorCoverOn = floorCover;
   return batch;
 }
 
@@ -69,14 +117,21 @@ function drawRepeating(batch) {
 /** The fragment text of a shader's program, and what identifies the program. */
 const programOf = (shader) => shader.glProgram || shader.gpuProgram;
 const fragmentOf = (shader) => (shader.glProgram ? shader.glProgram.fragment : shader.gpuProgram.fragment.source);
-/** The atlas reads whose mip level the GPU takes from the coordinate it is given. */
-const ownLevelReads = (text) => (text.match(/texture\(uTexture|textureSample(?:Bias)?\(uTexture/g) || []).length;
+/** The atlas reads whose mip level the GPU takes from the coordinate it is given, however they are written. */
+const ownLevelReads = (text) => (text.match(/\btexture(?:Proj)?(?:Offset)?\s*\(\s*uTexture\b|\btextureSample(?:Bias)?\s*\(\s*uTexture\b/g) || []).length;
 
-/** A batch's drawing shaders by name, its passes for the light made ("light": the face map's and the G-buffer's). */
+/**
+ * A batch's drawing shaders by name, its passes for the light and the unshaded ones made (by their meshes' labels: the face
+ * map, the G-buffer's three programs, the unshaded pass, its mask and its edge).
+ */
 function shadersOf(batch) {
   const maps = new TextureSource({ width: 1, height: 1 });
   if (batch.gbuf) {
     batch.gbufMesh(0.75, 0.75, maps, 1e9);
+    // E-378: with pixel depth, the G-buffer's one program too, which a frame of few texels an instance draws with.
+    batch.mesh.geometry.instanceCount = 1;
+    batch.gbufMesh(0.75, 0.75, maps, 1);
+    batch.mesh.geometry.instanceCount = 0;
     batch.unshadedPass(0.75, 0.75, maps);
   }
   batch.faceMesh(0.75, 0.75, maps);
@@ -84,9 +139,9 @@ function shadersOf(batch) {
   for (const name of ['_rowShader', '_edgeRowShader', '_opRowShader', '_vdepthRowShader', '_markRowShader']) {
     if (batch[name] !== null) out[name] = batch[name];
   }
-  batch._aux.forEach(({ row }, kind) => {
-    if (row !== null) out[`${kind === AUX_UNSHADED || kind === AUX_UNSHADED_EDGE ? 'unshaded' : 'light'} pass ${kind}`] = row;
-  });
+  for (const { row, meshes } of batch._aux) {
+    if (row !== null) out[meshes[0].label] = row;
+  }
   return out;
 }
 
@@ -208,3 +263,126 @@ test('the second program keeps the mip bias of each read, and its text is the fi
   assert.equal((repeatReadsWgsl(wgsl).match(/let t = weedRead\(in\.vAtlasUV, in\.vRepeat, in\.vPlace, -1\.000\);/g) || []).length, 2);
   assert.equal(repeatReadsGlsl('void main() { finalColor = vec4(1.0); }'), null);
 });
+
+// N-663: the twin is a rewrite of the pass's text (GLSL_READ, WGSL_READ), and a read the rewrite did not know gave null,
+// the answer for a pass that reads no atlas: that pass drew every frame with its first program and the line at each
+// repeat's edge (N-563) came back with no error. Such a read throws now, naming the pass and the read; null is left for a
+// pass with no read whose level the GPU takes.
+
+const GLSL_PLAIN = mipmapBiasSource(readEngineShader('instancedSprite.frag.glsl'), -1);
+const WGSL_PLAIN = mipmapBiasSource(readEngineShader('instancedSprite.wgsl'), -1);
+const GLSL_LINE = 'vec4 t = texture(uTexture, weedAt(), -1.000);';
+const WGSL_LINE = 'let t = textureSampleBias(uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace), weedPage(in.vRepeat), -1.000);';
+
+/** `text` with its first `from` (which it must hold) made `to`. */
+function written(text, from, to) {
+  assert.ok(text.includes(from), `the engine's shader reads ${from}`);
+  return text.replace(from, () => to);
+}
+
+/** The error of a read the rewrite does not know: the pass, the pattern to teach, the read's line. */
+const missOf = (pass, pattern, line) => (err) =>
+  err.message.startsWith(`WeedJS: ${pass}: `) && err.message.includes(pattern) && err.message.endsWith(line);
+
+test('a read the rewrite does not know throws, naming the pass and the read, where it gave no twin', () => {
+  const glsl = {
+    spaces: 'vec4 t = texture( uTexture, weedAt(), -1.000 );',
+    'a variable': 'vec3 at = weedAt();\n  vec4 t = texture(uTexture, at, -1.000);',
+    'a bias of another form': 'vec4 t = texture(uTexture, weedAt(), uBias);',
+    'an offset read': 'vec4 t = textureOffset(uTexture, weedAt(), ivec2(0), -1.000);',
+  };
+  for (const [how, read] of Object.entries(glsl)) {
+    const line = read.split('\n').pop().trim();
+    assert.throws(() => repeatReadsGlsl(written(GLSL_PLAIN, GLSL_LINE, read), 'n663'), missOf('n663', 'GLSL_READ', line), how);
+  }
+  // The module's first entry's read changed: the other one rewritten and this one left is a miss too.
+  const wgsl = {
+    spaces: 'let t = textureSampleBias( uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace), weedPage(in.vRepeat), -1.000);',
+    'a variable': 'let at = weedUv(in.vAtlasUV, in.vRepeat, in.vPlace);\n  let t = textureSampleBias(uTexture, uSampler, at, weedPage(in.vRepeat), -1.000);',
+    'a bias of another form': 'let t = textureSampleBias(uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace), weedPage(in.vRepeat), uniforms.uBias);',
+  };
+  for (const [how, read] of Object.entries(wgsl)) {
+    const line = read.split('\n').pop().trim();
+    assert.throws(() => repeatReadsWgsl(written(WGSL_PLAIN, WGSL_LINE, read), 'n663'), missOf('n663', 'WGSL_READ', line), how);
+  }
+});
+
+test('a miss throws as its twin is made: on WebGL at load for the programs prepared then, else in the first frame that repeats', () => {
+  const glRead = 'vec4 t = texture(uTexture, weedAt(), uBias);';
+  const fragment = written(GLSL_PLAIN, GLSL_LINE, glRead);
+  const vertex = readEngineShader('instancedSprite.vert.glsl');
+  // A WebGL program's name is the one GlProgram.from writes in its text.
+  const glShader = () => ({ glProgram: GlProgram.from({ vertex, fragment, name: 'n663-pass' }) });
+  assert.throws(() => new RepeatPrograms(fakeRenderer(), false).prepare([glShader()]), missOf('n663-pass-fragment', 'GLSL_READ', glRead));
+  assert.throws(() => new RepeatPrograms(fakeRenderer(), false).point([glShader()], true), missOf('n663-pass-fragment', 'GLSL_READ', glRead));
+
+  const gpuRead = 'let t = textureSampleBias(uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace), weedPage(in.vRepeat), uniforms.uBias);';
+  const source = written(WGSL_PLAIN, WGSL_LINE, gpuRead);
+  const gpuShader = {
+    gpuProgram: { vertex: { source, entryPoint: 'mainVert' }, fragment: { source, entryPoint: 'mainFrag' }, layout: [], gpuLayout: [], name: 'n663-pass' },
+  };
+  const gpu = new RepeatPrograms(fakeRenderer(), true);
+  gpu.prepare([gpuShader]);
+  gpu.point([gpuShader], false);
+  assert.throws(() => gpu.point([gpuShader], true), missOf('n663-pass', 'WGSL_READ', gpuRead), 'WebGPU makes its twins in the frames that repeat');
+});
+
+test('a pass with no read whose level the GPU takes has no twin (null); reads at a level of their own are left as they are', () => {
+  assert.equal(repeatReadsGlsl('void main() { finalColor = vec4(1.0); }'), null);
+  assert.equal(repeatReadsWgsl('@fragment\nfn mainFrag() -> @location(0) vec4<f32> {\n  return vec4<f32>(1.0);\n}\n'), null);
+  // The sun's map reads its cards' cover at level 0: no line at a repeat to take off.
+  const sun = readEngineShader('sunShadowMap.frag.glsl');
+  assert.match(sun, /textureLod\(uTexture/);
+  assert.equal(repeatReadsGlsl(sun), null);
+  assert.equal(repeatReadsWgsl('fn f(uv: vec2<f32>, p: vec2<i32>) -> vec4<f32> {\n  let size = textureDimensions(uTexture, 0);\n'
+    + '  return textureSampleLevel(uTexture, uSampler, uv, 0, 0.0) + textureLoad(uTexture, p, 0, 0)\n'
+    + '    + textureSampleGrad(uTexture, uSampler, uv, 0, vec2<f32>(0.0), vec2<f32>(0.0));\n}\n'), null);
+  // The shadow maps' modules (the gpuPass bench rewrites every pass's): the sprite entry's read rewritten, the cards' reads
+  // at level 0 and by texel left.
+  const shadow = readEngineShader('instancedSpriteShadow.wgsl');
+  for (const module of [sunMapWgsl(shadow), lampMapWgsl(shadow)]) {
+    assert.match(module, /textureSampleLevel\(uTexture|textureLoad\(uTexture/);
+    assert.equal(ownLevelReads(repeatReadsWgsl(module)), 1, 'weedRead\'s read alone');
+  }
+});
+
+// Every pass the engine builds over the sprites, in the batches it makes, with the mip bias (-1, the default) and without
+// it (renderer.mipmapBias 0): each that reads the atlas at the GPU's level has its twin, with no such read of its own left.
+const ENGINE_BATCHES = [
+  { name: 'flat, stencil mark', stencilMark: true },
+  { name: 'additive (the glows)', premultiplyAlpha: false },
+  { name: 'nearest atlas (pixel snap)', snap: true },
+  { name: 'keyed, opaque pass', keyed: true },
+  { name: 'pixel depth, faces, floor mark, G-buffer', pixelDepth: true, floorMark: true, gbuf: true },
+  { name: 'pixel depth, plain edges, floor cover', pixelDepth: true, depthFaces: false, plainEdge: true, gbuf: true, floorCover: true },
+  { name: 'pixel depth, faces, no frame with heights', pixelDepth: true, heightFrames: false, gbuf: true },
+];
+
+for (const useWebGpu of [false, true]) {
+  test(`${useWebGpu ? 'WebGPU' : 'WebGL'}: every sprite pass the engine builds that reads the atlas gets its twin, none of its own reads left`, async () => {
+    const plain = new Set();
+    for (const bias of [-1, 0]) {
+      for (const { name: kind, keyed, ...options } of ENGINE_BATCHES) {
+        const renderer = fakeRenderer();
+        renderer.compiled = true;
+        const programs = new RepeatPrograms(renderer, useWebGpu);
+        const batch = makeBatch({ useWebGpu, programs, bias, ...options, keyed: keyed ? await keyedOptions(64) : null });
+        if (keyed) assert.ok(batch.opaqueOn, `${kind}: the opaque pass is made`);
+        const shaders = shadersOf(batch);
+        const own = Object.fromEntries(Object.entries(shaders).map(([pass, s]) => [pass, fragmentOf(s)]));
+        drawRepeating(batch);
+        for (const [pass, s] of Object.entries(shaders)) {
+          const where = `${kind}, bias ${bias}: ${pass}`;
+          if (ownLevelReads(own[pass]) === 0) {
+            assert.equal(fragmentOf(s), own[pass], `${where}: reads no atlas, no twin`);
+            plain.add(pass);
+            continue;
+          }
+          assert.match(fragmentOf(s), /weedRead\(/, `${where}: on its twin`);
+          assert.equal(ownLevelReads(fragmentOf(s)), 1, `${where}: weedRead's read alone left to the GPU's level`);
+        }
+      }
+    }
+    assert.deepEqual([...plain], useWebGpu ? [] : ['n563-unshadedMask'], 'the one pass that reads no atlas: WebGL\'s unshaded mask');
+  });
+}
