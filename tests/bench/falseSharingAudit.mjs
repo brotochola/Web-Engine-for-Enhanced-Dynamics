@@ -117,7 +117,6 @@ export const WRITERS = {
   // ---- Component columns (engine block or a buffer of their own) ----
   'Transform.active': { w: [c('logic', 'event', 'src/core/gameObject.js:3111', 'spawn (_spawnAt) and despawn (2673)'), c('main', 'event', 'src/core/scene.js:3124')], r: [c('logic', 'tick', 'src/workers/logicWorker.js:1585'), c('preRender', 'entity'), c('spatial', 'entity')] },
   'Transform.entityType': { w: [c('main', 'rare', 'src/core/scene.js:1554', 'preInitializeEntityTypeArrays')], r: [c('logic', 'tick'), c('spatial', 'entity')] },
-  'Transform.isItOnScreen': { w: [c('main', 'rare', 'src/components/transform.js:13', 'no hot writer in this tree (the comment is stale)')], r: [] },
   'RigidBody.ax': {
     w: [c('logic', 'tick', 'src/workers/logicWorker.js:1588', 'zeroed at each tick (five sites: 1473, 1512, 1588, 1765, 1809), then += in addAcceleration (gameObject.js:2079)')],
     r: [c('physics', 'entity', 'src/box2d/weedjsPost.js:2141', 'bodies_apply_accelerations over every dense body, each step')],

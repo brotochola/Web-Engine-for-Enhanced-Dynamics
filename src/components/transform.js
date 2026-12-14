@@ -1,5 +1,5 @@
 // Transform.js - Entity state SoA + pose views
-// SoA: active / entityType / isItOnScreen, DX-PARENT's link columns (parent, localX, localY, localRotation), and
+// SoA: active / entityType, DX-PARENT's link columns (parent, localX, localY, localRotation), and
 // DX-WORLD3D's height (z, localZ)
 // Pose (x/y/rotation/rotC/rotS): Box2D HEAP after box2dReady, or a Weed SAB when
 // config.physics.enabled === false (bindWeedPoseFields at init). Same Float32Array
@@ -99,7 +99,6 @@ export class Transform extends Component {
   static ARRAY_SCHEMA = {
     active: Uint8Array, // 0 = inactive, 1 = active, ACTIVE_DESPAWNING while its despawn runs
     entityType: Uint8Array, // Entity type ID (auto-assigned during registration)
-    isItOnScreen: Uint8Array, // Canonical entity screen visibility, published by pre_render_worker
     // DX-PARENT: the entity this one follows (entityIdNone: none; a saved game remaps it), and where it sits in its
     // parent's frame. Logic writes them; physics reads them each step.
     parent: { type: Uint16Array, entityId: true }, // rebound to EntityIdArray() with the scene's id width

@@ -144,7 +144,6 @@
   var TRANSFORM_SCHEMA = {
     active: Uint8Array,
     entityType: Uint8Array,
-    isItOnScreen: Uint8Array,
     // DX-PARENT: an EntityIdArray, Uint32Array at an id width of 32 (transformSchema).
     parent: Uint16Array,
     localX: Float32Array,

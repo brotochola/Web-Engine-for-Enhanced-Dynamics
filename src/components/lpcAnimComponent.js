@@ -68,7 +68,6 @@ export class LpcAnimComponent extends Component {
     tint: Uint32Array,
     layerMask: Uint16Array,
     renderVisible: Uint8Array,
-    isItOnScreen: Uint8Array,
     boundsHalfW: Float32Array,
     boundsHalfH: Float32Array,
     screenX: Float32Array,

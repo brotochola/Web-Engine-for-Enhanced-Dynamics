@@ -3709,7 +3709,6 @@ export class GameObject {
       SpriteRenderer.tileOffsetV[i] = 0;
       // Invisible until setSprite (avoids sheetId=0 / anim=65535 in queue with stale lastTexture).
       SpriteRenderer.renderVisible[i] = 0;
-      SpriteRenderer.isItOnScreen[i] = 0;
       SpriteRenderer.animationState[i] = -1;
       SpriteRenderer.spritesheetId[i] = 0;
       SpriteRenderer.isAnimated[i] = 0; // N-490: no last owner's still (SPRITE_STILL)
@@ -3752,7 +3751,6 @@ export class GameObject {
       AdobeAnimComponent.tint[i] = 0xffffff;
       AdobeAnimComponent.layerMask[i] = 0;
       AdobeAnimComponent.renderVisible[i] = 1;
-      AdobeAnimComponent.isItOnScreen[i] = 0;
       AdobeAnimComponent.boundsHalfW[i] = 0;
       AdobeAnimComponent.boundsHalfH[i] = 0;
       AdobeAnimComponent.screenX[i] = 0;
@@ -3785,7 +3783,6 @@ export class GameObject {
       L.tint[i] = 0xffffff;
       L.layerMask[i] = 0;
       L.renderVisible[i] = 1;
-      L.isItOnScreen[i] = 0;
       L.boundsHalfW[i] = 0;
       L.boundsHalfH[i] = 0;
       L.screenX[i] = 0;
