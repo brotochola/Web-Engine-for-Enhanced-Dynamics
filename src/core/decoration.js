@@ -737,14 +737,14 @@ function swayAt(i, on) {
 }
 
 /**
- * N-673: whether decoration i sways: a loop, or an impulse whose half sine has not ended. Since E-203 nothing writes a
- * world-owned decoration's mode back to SWAY_OFF when its impulse ends (the GPU draws 0 past it), so its end is read from
- * the clock its start was taken on and the GPU sways it by (decorationGpuSway.js decoImpulseEnded), when asked: nothing
- * runs a frame for it. An attached one's impulse ends when the particle worker's pass writes SWAY_OFF.
+ * N-673: whether decoration i sways: a loop, or an impulse whose half sine has not ended. Nothing writes a decoration's
+ * mode back to SWAY_OFF when its impulse ends (the GPU draws 0 past it), so its end is read from the clock its start was
+ * taken on and the GPU sways it by (decorationGpuSway.js decoImpulseEnded), when asked: nothing runs a frame for it.
+ * DX-GPUDECO: attached decorations too, as the GPU sways them on the same clock.
  */
 function swayingAt(i) {
   const mode = DecorationComponent.sway[i];
-  if (mode !== SWAY_IMPULSE || DecorationComponent.parentEntityIndex[i] !== decorationNoParent()) return mode !== SWAY_OFF;
+  if (mode !== SWAY_IMPULSE) return mode !== SWAY_OFF;
   return !decoImpulseEnded(clockNow(), DecorationComponent.swayStart[i], DecorationComponent.swayFrequency[i]);
 }
 
