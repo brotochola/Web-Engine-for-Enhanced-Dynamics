@@ -24,8 +24,8 @@
 //                of its clock
 //   ?lit=1       lit and still: a fixed low sun and 4 lamps cast every character's shadow (each root a ShadowCaster) over
 //                a grass floor; implies ?still=1, and ?characters defaults to 60 instead of 2000 (lighting is off without it)
-//   ?shareNormals=<degrees>  with ?lit=1: assets.shareNormalsWithinDegrees, the mean angle within which the characters
-//                share their normal maps (default: the engine's; 0: identical maps only)
+//   ?shareNormals=<degrees>  with ?lit=1: assets.shareNormalsWithinAngle, here in degrees: the mean angle within which
+//                the characters share their normal maps (default: the engine's; 0: identical maps only)
 //   ?casterWays=1  with ?lit=1: the characters take, in turn, the ShadowCaster ways a character of layers honours (N-487,
 //                casterWaysKnob.js): the default, sun.clear(), lamps.clear(), opacity 0.4, heightScale 1.8, baseRadius 10
 import { CASTER_WAYS } from './casterWaysKnob.js';
@@ -47,7 +47,7 @@ const ATLAS_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('atlas') ?? '', 1
 const ATLAS_FILL = ATLAS_SIDE > 0 ? { w: ATLAS_SIDE - 8, h: ATLAS_SIDE - 3600 } : null;
 /** ?page=: the pages' largest side, without a filler (0: ?atlas='s, or the default). */
 const PAGE_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('page') ?? '', 10) || 0, 0), 16384);
-/** ?shareNormals=: assets.shareNormalsWithinDegrees (NaN: the engine's default). */
+/** ?shareNormals=: assets.shareNormalsWithinAngle, in degrees (NaN: the engine's default). */
 const SHARE_NORMALS = parseFloat(WEED.params?.get('shareNormals') ?? '');
 /** ?baked=1: where this variety's bake is (out of git). */
 const BAKED = WEED.params?.get('baked') === '1';
@@ -99,7 +99,7 @@ export class LpcCrowdScene extends Scene {
         : ATLAS_SIDE > 0
           ? { maxAtlasWidth: ATLAS_SIDE, maxAtlasHeight: ATLAS_SIDE }
           : VARIETY > 1 ? { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } : {}),
-      ...(SHARE_NORMALS >= 0 ? { shareNormalsWithinDegrees: SHARE_NORMALS } : {}),
+      ...(SHARE_NORMALS >= 0 ? { shareNormalsWithinAngle: (SHARE_NORMALS * Math.PI) / 180 } : {}),
     },
     ...(LIT
       ? {

@@ -327,13 +327,13 @@ floor.
 
 Characters of one body have nearly the same normals under the same piece, so a scene with many keeps them once: two
 characters' maps of one piece become one when the mean angle between their normals is at most
-`assets.shareNormalsWithinDegrees` of the scene's config (15 by default), and what the shared map lacks under a piece
+`assets.shareNormalsWithinAngle` of the scene's config (radians, `Math.PI / 12`, 15°, by default), and what the shared map lacks under a piece
 (longer hair, a wider skirt) is filled with that piece's own normals. A baked atlas keeps the maps as they were shared when it was baked. The normal maps of the 47 characters in
-`demos/img/lpc/` take 50 MB of video memory at 0, 17 at 10 degrees and 7 at 15.
+`demos/img/lpc/` take 50 MB of video memory at 0, 17 at 0.17 (10°) and 7 at π/12 (15°).
 
 ```javascript
 static config = {
-  assets: { shareNormalsWithinDegrees: 10 }, // closer to each character's own maps, more video memory; 0: only identical maps
+  assets: { shareNormalsWithinAngle: 0.17 }, // radians (10°): closer to each character's own maps, more video memory; 0: only identical maps
 };
 ```
 

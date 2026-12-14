@@ -24,13 +24,13 @@ import { shareAlikeNormals, windowRoom } from './sharedNormals.js';
  * @param {import('./packedFrame.js').AtlasFrame[]} frames the atlas's, placed (`rect`)
  * @param {number} maxWidth the page's width (the atlas's largest; more when the maps do not fit it: placeMapRects)
  * @param {number} maxHeight
- * @param {number} [shareNormalsWithinDegrees] E-603: frames of one part (`part`: { name, x, y }, its name and where the
+ * @param {number} [shareNormalsWithinAngle] E-603: frames of one part (`part`: { name, x, y }, its name and where the
  *   untrimmed frame's corner lies in its space) with normals alone share a window when their normals differ by this mean
- *   angle or less (sharedNormals.js); 0 (the default here), only windows whose texels are the same
+ *   angle or less, in radians (sharedNormals.js); 0 (the default here), only windows whose texels are the same
  * @returns {{ texels: Uint8ClampedArray, width: number, height: number } | null} null when no sheet has maps. Texels, not a
  *   2D canvas: premultiplied alpha loses a height under a low A
  */
-export function paintMapsPage(frames, maxWidth, maxHeight, shareNormalsWithinDegrees = 0) {
+export function paintMapsPage(frames, maxWidth, maxHeight, shareNormalsWithinAngle = 0) {
   const withMaps = frames.filter((d) => d.maps);
   if (withMaps.length === 0) return null;
   const read = new Map();
@@ -139,7 +139,7 @@ export function paintMapsPage(frames, maxWidth, maxHeight, shareNormalsWithinDeg
     }
   }
   if (windows.length === 0) return null;
-  shareAlikeNormals(windows, shareNormalsWithinDegrees);
+  shareAlikeNormals(windows, shareNormalsWithinAngle);
   const placed = windows.filter((w) => w.host === null);
   const { right, bottom } = placeMapRects(placed, maxWidth, maxHeight);
   const width = evenTexels(right + TWIN_PAD);

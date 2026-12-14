@@ -20,15 +20,15 @@ const FAR_SHARE = 0.05;
 const TOO_FAR = Infinity;
 
 /**
- * assets.shareNormalsWithinDegrees, checked: degrees from 0 (identical maps only) to 180.
+ * assets.shareNormalsWithinAngle, checked: radians from 0 (identical maps only) to π.
  * @param {unknown} value
  * @returns {number}
  */
 export function shareNormalsAngle(value) {
-  if (typeof value === 'number' && value >= 0 && value <= 180) return value;
+  if (typeof value === 'number' && value >= 0 && value <= Math.PI) return value;
   throw new RangeError(
-    'WeedJS: config.assets.shareNormalsWithinDegrees is the mean angle, in degrees, within which two frames of one part ' +
-      `share a normal map: 0 (identical maps only) to 180. Got ${typeof value === 'string' ? JSON.stringify(value) : String(value)}.`,
+    'WeedJS: config.assets.shareNormalsWithinAngle is the mean angle, in radians, within which two frames of one part ' +
+      `share a normal map: 0 (identical maps only) to Math.PI. Got ${typeof value === 'string' ? JSON.stringify(value) : String(value)}.`,
   );
 }
 
@@ -48,10 +48,11 @@ export function windowRoom(w, h) {
  * @param {Array<{ words: Uint32Array, w: number, h: number, left: number, top: number, part: string | null,
  *   host: object | null }>} windows `words`: its twin texels (normals alone: B and A, 0 where it has none); `left`, `top`:
  *   its corner in its part's space; a window of no part stays as it is
- * @param {number} withinDegrees the largest mean angle between a window's normals and its host's, where both have one
+ * @param {number} withinAngle the largest mean angle between a window's normals and its host's, where both have one
+ *   (radians)
  */
-export function shareAlikeNormals(windows, withinDegrees) {
-  if (!(withinDegrees > 0)) return;
+export function shareAlikeNormals(windows, withinAngle) {
+  if (!(withinAngle > 0)) return;
   const parts = new Map();
   for (const w of windows) {
     if (w.part === null) continue;
@@ -59,7 +60,7 @@ export function shareAlikeNormals(windows, withinDegrees) {
     if (list === undefined) parts.set(w.part, [w]);
     else list.push(w);
   }
-  const limit = (withinDegrees * Math.PI) / 180;
+  const limit = +withinAngle;
   const normals = unitNormals();
   for (const list of parts.values()) {
     list.sort((a, b) => b.w * b.h - a.w * a.h);
