@@ -394,6 +394,9 @@
       // take fails the scene's boot, as it would in a game.
       const renderScaleKey = new URLSearchParams(location.search).get('renderScale');
       const autoQualityKey = new URLSearchParams(location.search).get('autoQuality');
+      // ?logicFixedFps=<n> runs the logic workers on their own timer at n frames a second instead of
+      // requestAnimationFrame (DX-ANDROID AND-5: does a saturated GPU slow the game's logic through the frame clock?).
+      const logicFixedFps = Number(new URLSearchParams(location.search).get('logicFixedFps')) || 0;
       const rendererOverride = {
         ...(rendererBackend ? { backend: rendererBackend } : {}),
         ...(renderScaleKey !== null ? { renderScale: renderScaleKey === 'auto' ? 'auto' : Number(renderScaleKey) } : {}),
@@ -431,6 +434,7 @@
               },
             }
           : {}),
+        ...(logicFixedFps > 0 ? { logic: { ...(SceneClass.config.logic || {}), fixedFps: logicFixedFps } } : {}),
         ...(Object.keys(rendererOverride).length
           ? { renderer: { ...(SceneClass.config.renderer || {}), ...rendererOverride } }
           : {}),
