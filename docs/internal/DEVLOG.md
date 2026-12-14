@@ -6,6 +6,23 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (early hours) — No Line in the Light, and No Stop When a Pattern Shows Up
+
+**A repeated texture lost its lines in the colour pass days ago, but the light still drew them.** In a lit oblique
+scene with walls the light reads each sprite's picture once more, for its G-buffer, and that pass still used the
+programs that pick the mip level from neighbouring pixels: at a repeat the neighbours jump across the tile, so the GPU
+took a tiny mip level there and drew a dark line. The colour pass already had second programs, twins, that read a
+repeated picture with the right level. The light's passes now switch to them too.
+
+The catch was the stop. On WebGL, Chrome's translation layer (ANGLE) compiles a program that writes two targets at
+once again the first time it draws, and that takes 0.2 to 0.3 s on the GPU's thread. With twins made on demand, the
+game froze for that long the first time a pattern came into view, in the middle of play. So the light's twins are now
+made at load, with every other program, and on the very first frame each one draws the pass once before the real
+program draws over it. The compile then lands at the scene's start, where the plain programs pay theirs anyway. In a
+test scene where a pattern comes into view 5 s in, the renderer's longest frame there went from 128 ms or more to 3 ms,
+and the scene's start grew by about 0.27 s on a GTX 1650. WebGPU never had the stop: it builds the twins without
+waiting.
+
 ## Sunday 13 December 2026 (night) — A Character's Hair Stays on Its Head
 
 **In Predators LPC a blond man's long hair went behind his torso and back, walking up and lying dead.** An `.lpc`

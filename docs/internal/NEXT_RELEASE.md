@@ -315,8 +315,10 @@ In the next release (since v0.18.0):
 - **A repeated texture has no line at its repeats** (N-563), on sprites and on a collider's fill with `setTileWorld` or
   `setTileLocal`. Since the atlas has mip levels (v0.16.0) each repeat's edge drew one or two pixels of the texture's mean
   colour. While such a sprite is on screen the sprites' colour costs the GPU more: 0 to 4 %, but 72 % on a GTX 1650 with
-  WebGPU, and 12 to 23 % with pixel depth. Scenes with none pay nothing. In a lit oblique scene with walls the light can
-  still draw a line at the repeats of a small tile loaded with mostly transparent sheets.
+  WebGPU, and 12 to 23 % with pixel depth. Scenes with none pay nothing. The light's line at a small tile's repeats in a
+  lit oblique scene with walls is gone too. On WebGL such a scene starts about 0.27 s later (GTX 1650), every time,
+  patterns or not: the light's second programs draw once at the start, so a pattern that comes into view later no longer
+  stops the game for that long.
 - **Characters made of pieces cost pre-render less** (E-598): their cull and collect run in C. The Adobe Animate demo, 6
   pairs on a GTX 1650: pre-render 0.54 to 0.44 ms a frame.
 - **Sprites cost the GPU less a pixel** (E-600): the colour pass of sprites that cover the screen takes 15 to 27 % less (GTX
