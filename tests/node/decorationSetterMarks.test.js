@@ -235,9 +235,12 @@ test('setAlpha and setLocalPosition, a frame\'s calls, allocate nothing on world
   // Compiled whole before the count: a loop that tiered up during it would install its code there (OSR, a few KB once).
   lightsFrames(ids, 2000);
   v8.setFlagsFromString('--allow-natives-syntax');
+  // Node 22's V8 marks the warm-up hot and compiles it in the background: the request below is then a no-op until that
+  // job lands, so the count waits for it (FinalizeOptimization) and calls once more before it reads the status.
   const optimizeNow = new Function(
     'f', 'ids',
-    '%PrepareFunctionForOptimization(f); f(ids, 16); %OptimizeFunctionOnNextCall(f); f(ids, 16); return %GetOptimizationStatus(f);',
+    '%PrepareFunctionForOptimization(f); f(ids, 16); %OptimizeFunctionOnNextCall(f); f(ids, 16); '
+      + '%FinalizeOptimization(); f(ids, 16); return %GetOptimizationStatus(f);',
   );
   assert.ok((optimizeNow(lightsFrames, ids) & 64) !== 0, 'TurboFan compiled the frames');
   const { bytes, sites } = await bytesDuring(() => lightsFrames(ids, 20000), 'lightsFrames');
