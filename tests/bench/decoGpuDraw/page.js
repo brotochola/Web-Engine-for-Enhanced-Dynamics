@@ -518,6 +518,9 @@ async function copyCasesGl(fields, { instances, zoom, samples }) {
   const prog = program(gl, copyVert(fields.m.DECO_POSE_GLSL));
   gl.useProgram(prog);
   const atlas = await loadAtlas(gl);
+  // The atlas went up premultiplied; the copy's words must go up as they are (Chrome's renderer crashes premultiplying
+  // an RGBA_INTEGER upload).
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   const u = (n) => gl.getUniformLocation(prog, n);
   gl.uniform4fv(u('uTexRect'), atlas.rects);
   gl.uniform2fv(u('uTexSize'), atlas.sizes);
