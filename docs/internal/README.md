@@ -22,11 +22,15 @@ nothing is running or blocked. What is open, by who it waits for:
    patches, contracts kept by hand across JS, C, GLSL and WGSL, scene state in statics, the decal's fixed hold, the
    API's consistency, god classes, tests on source text, two decoration paths, the bundle's shape) wait for the
    owner's decision: nothing is touched before he decides.
-2. **The phone**, in another session: `DX-ANDROID` (every scene and measure:all on the owner's Moto g84, Adreno 619,
+2. **After the review's plan:** `DX-BARRIOS` (the barrio editor and its Buenos Aires demo). The owner's order of
+   2026-12-14 (R-2817): the review's plan, then this, then the phone. What is left is its mandatory final pass of traces
+   and optimization, again on this PC (the first part ran on the ASUS, before DX-LATHE, N-508 and the floor's relief),
+   with `DX-FACESBENCH` (what the houses' faces cost, never measured) and the relief map left in `DX-MAPSBENCH`.
+3. **The phone, after DX-BARRIOS' pass**, in another session: `DX-ANDROID` (every scene and measure:all on the owner's Moto g84, Adreno 619,
    over wireless adb since 2026-12-13; [the plan](./ANDROID_MEASURE_ALL_PLAN.md),
    [what was learned](./reports/ANDROID_MEASURE_ALL_2026-12.md)). Its measures are taken. Next:
    [PHONE_PLAN.md](./PHONE_PLAN.md), the plan for phones and the governor, made with the owner on 2026-12-14 and saved;
-   he starts it in a few days. It takes in `DX-PHONEFPS` (the quality governor lowers what limits the frame: the
+   it waits for the two items above. It takes in `DX-PHONEFPS` (the quality governor lowers what limits the frame: the
    frame rate first when the CPU does, the pixels first when the GPU does), `E-654` (half precision in the fragment
    shaders where the picture does not change), `E-655` (Predator's shaders wait on texture fetches 17 % of the time on
    the Adreno 619: mipmaps when zoomed out, then compressed atlases), `E-656` (why WebGPU costs Predator 2.5 times
@@ -35,8 +39,6 @@ nothing is running or blocked. What is open, by who it waits for:
    branch `dx-android-profile`, with API changes the owner decides), `E-653` (on a tiled phone GPU the lamps' shadow
    atlas costs as much to clear as to draw), `E-524` (no sitting on a tile-based phone GPU before this one) and
    `E-523` (every render pass stores its depth and stencil, which a tiled GPU pays for).
-3. **Waits for something first:** `DX-BARRIOS` (the barrio editor and its Buenos Aires demo: its final pass of traces
-   is left for the end of the backlog).
 4. **Every release:** measure:all against the one before it (`DX-MEASURES` (every release's measures kept as data)),
    the notes of [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), a [`DEVLOG.md`](./DEVLOG.md) entry. The owner cuts it; the
    next is v0.19.0.
