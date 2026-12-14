@@ -14,7 +14,12 @@
  *   move     one setPosition (DecorationSpatial.move) of a random decoration, inside the world
  *   c100     100 despawns and 100 spawns
  *   c3000    3 000 despawns and 3 000 spawns
- * Each case's frames fold the visible list and the snapshot into a checksum: a revision must print the same.
+ * Each case's frames fold the visible list and the snapshot into a checksum: a revision must print the same. Each case
+ * also counts the snapshot's whole copies and its replays a frame (E-650: a change replayed instead of copying the list).
+ *
+ * `--gpu` runs the worker as a scene that draws its world decorations from the GPU's copy (E-203: _decoOnGpu), where
+ * the screen test and the sway lists hold only the decorations the CPU draws (none here); N-672 measures the list's
+ * replay there.
  *
  * The logic side (E-650 step 3), timed alone, ns a decoration, the median of `--rounds` (default 41) rounds of 3 000
  * random victims despawned and 3 000 spawned (no worker frame between them):
@@ -23,7 +28,7 @@
  *   spawnArrays  spawnMany with per-decoration x and y arrays (a scene file's load)
  * Their checksum folds the list after each round.
  *
- *   node tests/bench/decorationChangeMicrobench.mjs [--live N] [--frames N] [--rounds N]
+ *   node tests/bench/decorationChangeMicrobench.mjs [--live N] [--frames N] [--rounds N] [--gpu]
  *     [--only camera,one,...,despawnMany,spawnMany,spawnArrays] [--output path]
  */
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
@@ -40,6 +45,7 @@ const LIVE = Number(args.live ?? 336000);
 const FRAMES = Number(args.frames ?? 101);
 const ROUNDS = Number(args.rounds ?? 41);
 const ONLY = args.only ? String(args.only).split(',') : null;
+const GPU = args.gpu === true || args.gpu === 1 || args.gpu === 'true';
 const WORLD_W = 18540;
 const WORLD_H = 8550;
 const VIEW_W = 1920;
@@ -74,6 +80,8 @@ await initWorker(worker, {
   },
 });
 if (!worker.cameraData) worker.cameraData = new Float32Array(16);
+// E-203: the world's decorations drawn from the GPU's copy (what a keyed scene's layout gives the worker at init).
+if (GPU) worker._decoOnGpu = true;
 if (DecorationSpatial.head === null) throw new Error('the scene has no decoration grid');
 
 let camX = (WORLD_W - VIEW_W) / 2;
@@ -134,6 +142,8 @@ for (const [name, change] of Object.entries(CASES)) {
   }
   const times = [];
   let sum = 0;
+  const copies0 = worker._decoSnapshotCopies;
+  const replays0 = worker._decoReplays;
   for (let f = 0; f < FRAMES; f++) {
     change();
     times.push(frame());
@@ -141,8 +151,14 @@ for (const [name, change] of Object.entries(CASES)) {
   }
   times.sort((a, c) => a - c);
   const ms = times[times.length >> 1];
-  cases[name] = { ms, p10: times[(times.length * 0.1) | 0], p90: times[(times.length * 0.9) | 0], checksum: sum, opsPerSec: 1000 / ms };
-  console.log(`${name.padEnd(7)} ${ms.toFixed(3)} ms a frame (p10 ${cases[name].p10.toFixed(3)}, p90 ${cases[name].p90.toFixed(3)}), checksum ${sum}`);
+  // The whole copies a frame: the snapshot's copy count moves on a copy and on a replay, so the replays come off it.
+  const replays = (worker._decoReplays - replays0) / FRAMES;
+  const copies = (worker._decoSnapshotCopies - copies0) / FRAMES - replays;
+  cases[name] = {
+    ms, p10: times[(times.length * 0.1) | 0], p90: times[(times.length * 0.9) | 0], checksum: sum, opsPerSec: 1000 / ms, copies, replays,
+  };
+  console.log(`${name.padEnd(7)} ${ms.toFixed(3)} ms a frame (p10 ${cases[name].p10.toFixed(3)}, p90 ${cases[name].p90.toFixed(3)}), `
+    + `${copies.toFixed(2)} copies and ${replays.toFixed(2)} replays a frame, checksum ${sum}`);
 }
 // The logic side (E-650 step 3): the operations themselves, no worker frame.
 const OPS_N = 3000;
@@ -209,6 +225,6 @@ for (const [name, op] of Object.entries(OPS)) {
   console.log(`${name.padEnd(11)} ${ns.toFixed(1)} ns a decoration (p10 ${cases[name].p10.toFixed(1)}, p90 ${cases[name].p90.toFixed(1)}), checksum ${sum}`);
 }
 
-const report = { kernel: 'decorationChange', live: LIVE, frames: FRAMES, onScreen: worker.visibleDecorationsData[0], cases };
-console.log(`live ${LIVE}, on screen ${report.onScreen}, copies ${worker._decoSnapshotCopies}`);
+const report = { kernel: 'decorationChange', live: LIVE, frames: FRAMES, gpu: GPU, onScreen: worker.visibleDecorationsData[0], cases };
+console.log(`live ${LIVE}${GPU ? ' (world decorations on the GPU)' : ''}, on screen ${report.onScreen}, copies ${worker._decoSnapshotCopies}`);
 if (OUTPUT) writeReport(OUTPUT, report);
