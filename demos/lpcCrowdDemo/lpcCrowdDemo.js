@@ -58,26 +58,30 @@ export const ACTION_GROUPS = {
   walk: [
     'walk', 'walk_look_up', 'walk_look_left', 'walk_look_down', 'walk_look_right', 'phone_walk', 'phone_look_walk',
     'bag_walk', 'hurt_walk', 'shotgun_walk', 'shotgun_aim_walk', 'm16_walk', 'm16_aim_walk', 'ak47_walk',
-    'ak47_aim_walk', 'pistol_walk', 'pistol_aim_walk', 'revolver_walk', 'revolver_aim_walk',
+    'ak47_aim_walk', 'pistol_walk', 'pistol_aim_walk', 'revolver_walk', 'revolver_aim_walk', 'bazooka_walk',
+    'bazooka_aim_walk',
   ],
   // Runs: forward, faster.
   run: [
     'run', 'run_look_up', 'run_look_left', 'run_look_down', 'run_look_right', 'panic_run', 'shotgun_run', 'm16_run',
-    'ak47_run', 'pistol_run', 'revolver_run',
+    'ak47_run', 'pistol_run', 'revolver_run', 'bazooka_run',
   ],
   // Backing off while aiming: they move the other way from where they face.
-  backOff: ['shotgun_aim_back', 'm16_aim_back', 'ak47_aim_back', 'pistol_aim_back', 'revolver_aim_back'],
+  backOff: ['shotgun_aim_back', 'm16_aim_back', 'ak47_aim_back', 'pistol_aim_back', 'revolver_aim_back',
+    'bazooka_aim_back'],
   // Looping actions played standing, facing one of the four directions.
   stand: [
     'idle', 'idle_look_up', 'idle_look_left', 'idle_look_down', 'idle_look_right', 'phone_idle', 'phone_look_idle',
     'bag_idle', 'talk', 'guard', 'hands_up', 'kneel_hands_up', 'cower', 'sit', 'emote', 'jump', 'climb', 'watering',
     'combat', 'spellcast', 'thrust', 'slash', 'shoot', '1h_slash', '1h_backslash', '1h_halfslash', 'shotgun_aim',
-    'm16_aim', 'ak47_aim', 'pistol_aim', 'revolver_aim',
+    'm16_aim', 'ak47_aim', 'pistol_aim', 'revolver_aim', 'bazooka_aim',
   ],
   // Played once, standing; then the next action.
   once: [
     'jab', 'cross', 'kick', 'shove', 'baton_strike', 'hit_front', 'hit_back', 'shotgun_shoot', 'shotgun_butt',
     'm16_shoot', 'm16_butt', 'ak47_shoot', 'ak47_butt', 'pistol_shoot', 'pistol_whip', 'revolver_shoot', 'revolver_whip',
+    'shotgun_raise', 'shotgun_lower', 'm16_raise', 'm16_lower', 'ak47_raise', 'ak47_lower', 'pistol_raise', 'pistol_lower',
+    'revolver_raise', 'revolver_lower', 'bazooka_raise', 'bazooka_lower', 'bazooka_shoot', 'throw',
   ],
   // Played once, ending on the ground: a moment lying there, then GET_UP.
   fall: ['fall_forward', 'fall_backward', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin', 'hurt'],

@@ -6,7 +6,12 @@ at commit c599a8148b (every fall ends with the body lying over the anchor, so `g
 2026-12-09 at commit a0c072acfe (document version 4: every frame of every action rests on its action's anchor; the
 frames LPC and the generators drew off the floor, a run's stride, a jump, a climb, the blast's flight, came down onto it)
 and at commit 874e7faa21 (a frame gone over or turned 45 degrees or more says `"shadow": { "view": "fromCamera" }`: it
-casts as drawn, not as the light's side; nothing else changed, byte for byte).
+casts as drawn, not as the light's side; nothing else changed, byte for byte), and on 2026-12-14 from the branch
+`claude/lpc-apuntar-bazooka-lanzar` ([PR 1](https://github.com/brotochola/characters.lpc/pull/1)): every gun raised to
+the aim and lowered (`<gun>_raise`, event `ready`; `<gun>_lower`, event `lowered`), the bazooka (`bazooka_walk`, `_run`,
+`_aim`, `_aim_walk`, `_aim_back`, `_shoot` with `fire` and the points `muzzle` and `backblast`, `_raise`,
+`_lower`) and `throw` (LPC frames only; every frame gives the point `hand`, the throw fires `release`: the game spawns
+the object there).
 The same characters each time, opened from their files:
 
 - `m01` to `m22` and `w01` to `w21`: random everyday men and women ("Random man", "Random woman").
@@ -26,8 +31,16 @@ static assets = {
 };
 ```
 
-To make them again (a new set, the generator's current code), run the generator's dev server (`npm run dev` in
-characters.lpc) and:
+To export the same characters again with the generator's current code (after it gains actions), from a characters.lpc
+checkout with `npm ci` done:
+
+```bash
+npm run lpc -- reexport --in <weedjs>/demos/img/lpc --out <weedjs>/demos/img/lpc --jobs 4
+```
+
+It keeps the characters, the file names and `index.json` (about 2 minutes for the 47). Then list the new actions in
+`fileActions.js`. To make a new random set instead, `npm run lpc -- random --men 22 --women 21 --police --out <dir>`
+in characters.lpc, or, with the generator's dev server running (`npm run dev` there):
 
 ```bash
 node scripts/lpcRandomCharacters.mjs --url http://localhost:5173/
