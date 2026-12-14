@@ -165,14 +165,16 @@ an export) wait for the owner's OK.
 - **DPR.** The engine draws at CSS pixels: `devicePixelRatio` is read nowhere but the audio panel. On this phone a demo
   draws 432 x 800 px and the browser stretches it 2.5 times, which looks soft. A sharp frame is 6.25 times the pixels.
   The question: `renderScale` above 1, a `resolution: 'device'`, or a cap ("at most 2x, at most N megapixels"). Measure
-  what each costs here.
+  what each costs here. Answered by AND-7.
 - **autoQuality on a phone.** Level 4 still draws 14-23 fps here.
   - `autoQualityMinFps` is 55 by default, while the phone draws 60, 90 or 120 Hz.
   - Levels past 4: shadows every third frame, lamps' shadows off past N, a smaller shadow map.
   - The step down takes 1 s a level, so a phone that boots at level 0 waits 4 s or more at 3 fps.
 - **Logic loses frames while the GPU is saturated:** 18.7 against 46.8 fps. It never reaches 60, although its own time is
   1-2 ms. What paces it: the main thread, the frame clock, the GPU process taking the big cores? Read with a trace from
-  the phone (CDP Tracing).
+  the phone (CDP Tracing). A likely answer: each worker paces itself with its own requestAnimationFrame
+  (`abstractWorker.js`), and Chrome sends fewer BeginFrames while the GPU is behind, so logic slows with drawing. Test it
+  with logic on `fixedFps`.
 - **Workers on 2 big and 6 small cores:**
   - `hardwareConcurrency` 8 sizes the pools as if all cores were equal;
   - how many logic and spatial workers, and how many Box2D threads, run best here;
@@ -185,13 +187,35 @@ an export) wait for the owner's OK.
   autoQuality does then.
 - **Touch input:** INPUT_LAG with taps sent over CDP (`Input.dispatchTouchEvent`).
 - **Battery:** milliampere-hours a minute per scene (`dumpsys batterystats`, `current_now`), on battery only.
-- **Refresh rate:** whether Chrome paces at 60 or 120 here, and what `fixedFps` and the frame pacer do with it.
+- **Refresh rate:** whether Chrome paces at 60 or 120 here, and what `fixedFps` and the frame pacer do with it. AND-1 hints
+  at it: many light scenes draw 43-45 fps with the renderer's own time at 1-3 ms, others 58-60. That looks like a 90 Hz
+  screen missing every other vsync (90 / 2 = 45), not a lack of power. Read the screen's rate during a run
+  (`dumpsys SurfaceFlinger`) and the frame intervals.
 
 **AND-6, the report.**
 
 - `docs/internal/reports/ANDROID_MEASURE_ALL_2026-12.md`: the phone's tables next to the PC's for the same scenes.
 - A record for each sitting, the rows filed and a DEVLOG entry.
 - The guide gets what a game dev needs to know about phones, once it is measured.
+
+**AND-7, the phone profile: the engine adapts to a phone on its own (owner, 2026-12-13).** Branch `dx-android-profile`.
+It changes two defaults, so it merges only after the owner has seen the API, the numbers and the pictures.
+
+- **`renderer.renderScale: 'auto'`, the default for every device:**
+  - the page's `devicePixelRatio`, capped so the canvas stays within a pixel budget for its GPU class;
+  - the budgets: discrete 8.3 MP, integrated and unknown 3.7 MP, tiled 1.2 MP (provisional until measured here),
+    software 1x;
+  - never under 1x on a HiDPI screen;
+  - a number keeps its meaning, now up to 4.
+- **`renderer.autoQuality: 'auto'`, the default:** the governor on tiled GPUs (phones), off elsewhere. `true` and `false`
+  keep their meaning.
+- **The plumbing:** the page's DPR reaches the workers with each resize, and a change of it (a window dragged to another
+  screen, the browser's zoom) resizes at the same size. The GPU class comes from `gpuClass.js`, never from the user agent.
+- **What is measured:**
+  - drawn fps at scales 1, 1.5, 2, 2.5 and 'auto' in Predator, headlights, lightBench and bunnyMark (10 000), on both
+    backends, with the governor off, to set the tiled budget;
+  - the same scenes with `autoQuality: 'auto'`, to see the governor hold the frame rate;
+  - pictures at 1x and 'auto' on both backends (sharpness), and the PC at DPR 1 identical to main (`compareCaptures.mjs`).
 
 ## Order
 
