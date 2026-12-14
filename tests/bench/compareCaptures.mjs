@@ -22,6 +22,10 @@
  * --channel chrome|chromium (chrome): the installed Chrome (the discrete GPU here) or Playwright's Chromium (the integrated
  * one), as glFrameRecorder's.
  * --chrome-arg <flag> (repeatable): a Chromium flag for both sides' browsers (--disable-gpu: Chromium without a GPU).
+ * --software-gl: both sides draw with SwiftShader, as on GitHub's VMs (checks.yml's browser job; with --channel chromium
+ * --headless there).
+ * --min-drawn <n>: each side's picture must have at least n pixels off its commonest colour (by more than 8 of 255 in a
+ * channel), or the run fails: two black or empty pictures are the same picture, and a comparison alone passes them.
  * --targets <a,b,…|all>: the targets a frame is put together from too, read back from the Pixi worker byte for byte (WebGL
  * or WebGPU), each compared as the canvas is: the texels that differ, the most a channel moves and where (their bounding
  * box). The canvas shows only some of their bits, and an opaque one hides a wrong alpha, so a difference there can leave
@@ -39,7 +43,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
-import { captureCanvasPng, diffPngs } from '../helpers/visualPngCompare.mjs';
+import { SOFTWARE_GL_ARGS } from '../helpers/softwareGl.mjs';
+import { analyzePng, captureCanvasPng, diffPngs } from '../helpers/visualPngCompare.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -64,6 +69,8 @@ function parseCli(argv) {
     else if (arg === '--full-rev') opts.fullRev = true;
     else if (arg === '--save') opts.save = next();
     else if (arg === '--chrome-arg') opts.chromeArgs.push(next());
+    else if (arg === '--software-gl') opts.chromeArgs.push(...SOFTWARE_GL_ARGS);
+    else if (arg === '--min-drawn') opts.minDrawn = Number(next());
     else if (arg === '--channel') opts.channel = next();
     else if (arg === '--targets') opts.targets = next().split(',').filter(Boolean);
     else if (arg === '--tolerance-at') opts.toleranceAt = next();
@@ -303,12 +310,14 @@ async function main() {
   // and caches with the first: emissiveStressScene's read 174 000 to 231 000 pixels off an identical first page (max
   // delta 183), while first loads in separate browsers were byte-identical.
   const a = await withBrowser(opts, (browser) => capture(browser, rootA, opts, opts.queryA));
-  const { b, diff, atMask } = await withBrowser(opts, async (browser) => {
+  const { b, diff, atMask, drawn } = await withBrowser(opts, async (browser) => {
     const side = await capture(browser, rootB, opts, opts.queryB);
     const page = await browser.newPage();
     try {
       const atMask = opts.toleranceAt === 'unshaded' && !a.unshaded?.error ? await diffPngsAtMask(page, a.png, side.png, a.unshaded) : null;
-      return { b: side, diff: await diffPngs(page, a.png, side.png), atMask };
+      // --min-drawn: each picture's pixels off its commonest colour.
+      const drawn = opts.minDrawn > 0 ? [await analyzePng(page, a.png), await analyzePng(page, side.png)].map((p) => p.offCommonest) : null;
+      return { b: side, diff: await diffPngs(page, a.png, side.png), atMask, drawn };
     } finally {
       await page.close();
     }
@@ -325,6 +334,11 @@ async function main() {
     }
   }
   const errors = [...a.errors, ...b.errors];
+  if (drawn) {
+    drawn.forEach((n, i) => {
+      if (n < opts.minDrawn) errors.push(`side ${'ab'[i]}'s picture is black or empty (${n} pixels off its commonest colour, under ${opts.minDrawn})`);
+    });
+  }
   const targets = opts.targets.length ? diffTargets(a.targets, b.targets) : [];
   for (const row of targets) if (row.error) errors.push(`target ${row.name}: ${row.error}`);
   if (opts.toleranceAt === 'unshaded') {
@@ -350,7 +364,8 @@ async function main() {
   console.log(
     `${ok ? 'PASS' : 'FAIL'} ${opts.sceneExport} [${opts.query.join(' ')}] a[${opts.queryA.join(' ')}] b[${opts.queryB.join(' ')}]: ` +
       `${diff.differing} of ${diff.pixels} pixels differ, max delta ${diff.maxDelta}${maskText}${targetsText}` +
-      (errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''),
+      (drawn ? `; drawn pixels ${drawn.join(' and ')}` : '') +
+      (errors.length ? `; errors: ${errors.slice(0, 3).join(' | ')}` : ''),
   );
   process.exitCode = ok ? 0 : 1;
 }
