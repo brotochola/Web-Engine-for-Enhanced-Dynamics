@@ -12,7 +12,7 @@ import { enqueueStamp } from '../helpers/enqueueStamp.mjs';
 // stamp it makes (the values handed to the particle worker's apply, or written to the ring) and its return value must
 // be the stamp before E-286's, kept here as the reference, with the shared rng in the same state: plain numbers,
 // defaults, the scale rules, counts, ranges and from/to values, sprite-sheet frames. The reference has the turn added
-// since: `rotation` in degrees, drawn after the other values, its cosine and sine handed on (1, 0 without one); `rotC`
+// since: `rotation` in radians, drawn after the other values, its cosine and sine handed on (1, 0 without one); `rotC`
 // and `rotS`, both given, handed on as they are in its place, as emit's.
 
 const opA = { from: 0, to: 0, tween: false, ease: 0 };
@@ -76,8 +76,8 @@ function referenceStamp(config, apply) {
     } else {
       const rotation = referenceNumber(config.rotation ?? 0, 0, opB);
       if (rotation !== 0) {
-        rotC = Math.cos(rotation * (Math.PI / 180));
-        rotS = Math.sin(rotation * (Math.PI / 180));
+        rotC = Math.cos(rotation);
+        rotS = Math.sin(rotation);
       }
     }
     apply(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS);
@@ -125,20 +125,20 @@ const CASES = [
   { spritesheet: 'civil1', animation: 'hurt', frame: [1, 2, 3], x: 1, y: 1, count: 3 },
   { spritesheet: 'civil1', animation: 'hurt', frame: [99], texture: 'blood', x: 1, y: 1 },
   { spritesheet: 'civil1', texture: 'blood', x: 1, y: 1 },
-  { texture: 'blood', x: 1, y: 2, rotation: 23 },
-  { texture: 'blood', x: 1, y: 2, rotation: -90, scale: 2 },
-  { texture: 'blood', x: 1, y: 2, rotation: { min: 0, max: 360 }, count: 3 },
-  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotation: 45 },
+  { texture: 'blood', x: 1, y: 2, rotation: 0.4 },
+  { texture: 'blood', x: 1, y: 2, rotation: -Math.PI / 2, scale: 2 },
+  { texture: 'blood', x: 1, y: 2, rotation: { min: 0, max: 2 * Math.PI }, count: 3 },
+  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotation: Math.PI / 4 },
   { texture: 'blood', x: 1, y: 2, rotation: 0 },
   { texture: 'blood', x: 1, y: 2, rotC: 0.6, rotS: 0.8 },
-  { texture: 'blood', x: 1, y: 2, rotC: 0.6, rotS: 0.8, rotation: 45 },
+  { texture: 'blood', x: 1, y: 2, rotC: 0.6, rotS: 0.8, rotation: Math.PI / 4 },
   { texture: 'blood', x: 1, y: 2, rotC: Math.cos(1), rotS: Math.sin(1), count: 2 },
   { texture: 'blood', x: 1, y: 2, rotC: 1, rotS: 0 },
-  { texture: 'blood', x: 1, y: 2, rotC: 0.6, rotation: 30 },
-  { texture: 'blood', x: 1, y: 2, rotC: null, rotS: 0.8, rotation: 30 },
-  { texture: 'blood', x: 1, y: 2, rotC: NaN, rotS: 0.8, rotation: 30 },
-  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotC: -0.28, rotS: 0.96, rotation: { min: 0, max: 360 }, count: 3 },
-  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotS: 0.96, rotation: { min: 0, max: 360 }, count: 2 },
+  { texture: 'blood', x: 1, y: 2, rotC: 0.6, rotation: Math.PI / 6 },
+  { texture: 'blood', x: 1, y: 2, rotC: null, rotS: 0.8, rotation: Math.PI / 6 },
+  { texture: 'blood', x: 1, y: 2, rotC: NaN, rotS: 0.8, rotation: Math.PI / 6 },
+  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotC: -0.28, rotS: 0.96, rotation: { min: 0, max: 2 * Math.PI }, count: 3 },
+  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotS: 0.96, rotation: { min: 0, max: 2 * Math.PI }, count: 2 },
 ];
 
 test('every stamp handed to apply, and the count returned, match the stamp before E-286', { concurrency: false }, () => {
