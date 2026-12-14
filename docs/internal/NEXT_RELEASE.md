@@ -506,6 +506,9 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
 - **`isItOnScreen` is gone from `Transform`, `SpriteRenderer`, `AdobeAnimComponent` and `LpcAnimComponent`** (N-664).
   No thread wrote those columns any more: a game that read one always saw 0. Ask `Camera.isOnScreen(x, y)`, or listen
   with `onScreenEnter` and `onScreenExit`. A decoration's `isItOnScreen` stays. A save made before skips the column.
+- **Bullets and other unshaded particles hide behind what stands in front of them** (N-665). With lighting on, an
+  unshaded particle (a tracer, a spark with `unshaded: true`) behind a tree or a wall glowed through it. It is hidden
+  now, by day and by night, on WebGL and WebGPU.
 - **The workers' page describes today's engine** (N-660): [WORKERS_ARCHITECTURE.md](../guide/WORKERS_ARCHITECTURE.md),
   rewritten from the code (what each worker does in a frame, what it reads and writes, the waits between them).
 
