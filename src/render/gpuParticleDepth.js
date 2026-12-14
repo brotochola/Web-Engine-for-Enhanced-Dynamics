@@ -21,8 +21,9 @@ import { replaceOnce } from './shaderEdit.js';
 
 export const GPU_PARTICLE_PASS = Object.freeze({
   COLOUR: 'colour', SOLID: 'solid', SOFT: 'soft', PLACES: 'places', LIGHT: 'light',
-  // DX-GPUBULLETS: the unshaded particles (GPU_FLAG.UNSHADED) again, into the unshaded target (unshadedComposite.js),
-  // at their depth where they stand among the entities: no light touches them there.
+  // DX-GPUBULLETS: the unshaded particles (GPU_FLAG.UNSHADED), at their depth where they stand among the entities. N-670:
+  // on the canvas after the light (lighting.js _renderUnshaded), so no light touches them, and the layer's other passes
+  // leave them out then (withoutUnshadedVertex).
   UNSHADED: 'unshaded',
 });
 
@@ -79,14 +80,9 @@ const POSITION_WGSL = '  out.position = vec4<f32>(clip.xy, 0.0, 1.0);\n';
 const COLOR_OUT_GLSL = '  vColor = vec4(rgb, alpha * uColor.a);\n';
 const COLOR_OUT_WGSL = '  out.vColor = vec4<f32>(rgb, alpha * localUniforms.uColor.a);';
 
-/**
- * gpuParticle.vert.glsl at the particle's depth, for a plain layer's SOLID or SOFT pass.
- * @param {string} source
- * @param {string} pass GPU_PARTICLE_PASS.SOLID or SOFT
- * @param {string} [band] the zIndex band's expression: the layer's (uGpuParticles.w), or the place mark's
- */
-export function sortedParticleVertex(source, pass, band = 'uGpuParticles.w') {
-  const { locals, depth } = particleDepthText('float', 'place', band);
+/** gpuParticle.vert.glsl at the particle's depth, for a plain layer's SOLID or SOFT pass. */
+export function sortedParticleVertex(source, pass) {
+  const { locals, depth } = particleDepthText('float', 'place', 'uGpuParticles.w');
   let out = replaceOnce(source, 'flat out float vPage;\n', `flat out float vPage;\n${DEPTH_UNIFORM_GLSL}`, VERTEX);
   out = replaceOnce(out, POSITION_GLSL, `${PLACE_GLSL}${locals}  gl_Position = vec4(clip.xy, (${depth}) * 2.0 - 1.0, 1.0);\n`, VERTEX);
   if (pass !== GPU_PARTICLE_PASS.SOLID) return out;
@@ -99,29 +95,42 @@ const UNSHADED_GLSL = '  if ((bits & 0x40000000u) == 0u) gl_Position = vec4(2.0,
 const UNSHADED_WGSL = '\n  if ((bits & 0x40000000u) == 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }';
 
 /**
- * The UNSHADED pass's zIndex band: the place mark's (placeMark.js, band 0), which the unshaded target holds in any view
- * (N-665: lighting.js _renderUnshaded). In a view without pixel depth the layer's band is 0 too.
- */
-const UNSHADED_BAND = '0.0';
-
-/**
  * gpuParticle.vert.glsl for the UNSHADED pass: only the unshaded particles, at their depth in a `sorted` layer (as its
- * SOFT pass: tested, not written, against the place mark: UNSHADED_BAND). Its fragment shader is the layer's own.
+ * SOFT pass: tested, not written, against the canvas's depth, where the colour passes test it). Its fragment shader is
+ * the layer's own. N-670: drawn on the canvas after the light (lighting.js _renderUnshaded).
  */
 export function unshadedParticleVertex(source, sorted) {
-  const out = sorted ? sortedParticleVertex(source, GPU_PARTICLE_PASS.SOFT, UNSHADED_BAND) : source;
+  const out = sorted ? sortedParticleVertex(source, GPU_PARTICLE_PASS.SOFT) : source;
   return replaceOnce(out, COLOR_OUT_GLSL, `${COLOR_OUT_GLSL}${UNSHADED_GLSL}`, VERTEX);
 }
 
-/** unshadedParticleVertex for gpuParticle.wgsl; its fragment entry is the source's mainFrag. */
+/** unshadedParticleVertex for gpuParticle.wgsl; its fragment entry is the source's mainFrag (mainFragAdd if additive). */
 export function unshadedParticleWgsl(source, sorted) {
   let out = source;
   if (sorted) {
-    const { locals, depth } = particleDepthText('let', 'place', UNSHADED_BAND);
+    const { locals, depth } = particleDepthText('let', 'place', 'uniforms.uGpuParticles.w');
     out = replaceOnce(out, UNIFORMS_END_WGSL, `${DEPTH_UNIFORM_WGSL}${UNIFORMS_END_WGSL}`, WGSL);
     out = replaceOnce(out, POSITION_WGSL, `${PLACE_WGSL}${locals}  out.position = vec4<f32>(clip.xy, ${depth}, 1.0);\n`, WGSL);
   }
   return replaceOnce(out, COLOR_OUT_WGSL, `${COLOR_OUT_WGSL}${UNSHADED_WGSL}`, WGSL);
+}
+
+/**
+ * N-670: what a layer with an UNSHADED pass draws in its other passes (COLOUR, SOLID, SOFT, PLACES; not LIGHT) leaves its
+ * unshaded particles out while uTowardsCamera.w is 1: the frames the UNSHADED pass draws them on the canvas after the
+ * light (GpuParticleLayerBatch.setUnshadedAfterLight), so none counts twice. 0 (the light hidden): drawn lit there.
+ */
+const AFTER_LIGHT_GLSL = '  if (uTowardsCamera.w > 0.5 && (bits & 0x40000000u) != 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // after the light\n';
+const AFTER_LIGHT_WGSL = '\n  if (uniforms.uTowardsCamera.w > 0.5 && (bits & 0x40000000u) != 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }';
+
+/** gpuParticle.vert.glsl (or a pass's text of it) without the unshaded particles while they are drawn after the light. */
+export function withoutUnshadedVertex(source) {
+  return replaceOnce(source, COLOR_OUT_GLSL, `${COLOR_OUT_GLSL}${AFTER_LIGHT_GLSL}`, VERTEX);
+}
+
+/** withoutUnshadedVertex for gpuParticle.wgsl. */
+export function withoutUnshadedWgsl(source) {
+  return replaceOnce(source, COLOR_OUT_WGSL, `${COLOR_OUT_WGSL}${AFTER_LIGHT_WGSL}`, WGSL);
 }
 
 /** gpuParticle.frag.glsl for a plain layer's SOLID or SOFT pass. */

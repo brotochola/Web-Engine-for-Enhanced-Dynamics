@@ -8,6 +8,10 @@
  * An unshaded pixel keeps its own colour whatever the light; by day (light 1) it looks as drawn. Both targets are sampled
  * as a sprite of either would be (the lighting layer shows its target so).
  *
+ * N-670: the unshaded GPU particles are not drawn into either: drawn once on the canvas after this layer (lighting.js
+ * _drawUnshadedParticles), a particle p of alpha a over lit · light + unshaded · (1 - light) gives what drawing it into
+ * both gave, p + (lit · light + unshaded · (1 - light)) · (1 - a), against the canvas's own depth.
+ *
  * The mesh is a quad over the canvas in screen px, drawn with additive blending.
  */
 
