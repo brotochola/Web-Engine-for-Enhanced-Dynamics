@@ -22,7 +22,7 @@ function argOf(name, fallback) {
   return k >= 0 ? Number(process.argv[k + 1]) : fallback;
 }
 
-const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticles: 1 << 16 } };
+const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 1 << 16 } };
 Layer.reset();
 Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
 GpuParticles.initializeFromConfig({ layers });

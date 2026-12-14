@@ -42,8 +42,8 @@ function countingWorker() {
  */
 function setup() {
   const layers = {
-    smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 1024 },
-    gore: { kind: LAYER_KIND.PARTICLES, maxParticles: 1024 },
+    smoke: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 1024 },
+    gore: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 1024 },
   };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
@@ -160,7 +160,7 @@ test('clear: twice, or with nothing emitted, changes nothing more; a layer with 
     assert.deepEqual(s.drawn('smoke'), [0, 0]);
     assert.equal(ParticleEmitter.clear('fog'), false);
     assert.equal(ParticleEmitter.clear('fog'), false);
-    assert.equal(ParticleEmitter.clear(), false, 'no particle.maxParticles: the entities hold none');
+    assert.equal(ParticleEmitter.clear(), false, 'no particle.maxParticlesPerThread: the entities hold none');
     assert.equal(s.warned.length, 2, 'once for each');
     assert.match(s.warned[0], /"fog" is not a layer of particles/);
   } finally {

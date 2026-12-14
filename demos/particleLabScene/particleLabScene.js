@@ -44,7 +44,7 @@ export class ParticleLabScene extends Scene {
     worldHeight: 1080,
 
     particle: {
-      maxParticles: 8000,
+      maxParticlesPerThread: 8000,
       decals: true,
       decalsTileSize: 256,
       decalsResolution: 0.5,
@@ -524,7 +524,7 @@ export class ParticleLabScene extends Scene {
 
   _refreshStatus() {
     if (!this._statusEl) return;
-    this._statusEl.textContent = `${this.mode} · ${this.presetName} · up to ${this.config.particle.maxParticles}`;
+    this._statusEl.textContent = `${this.mode} · ${this.presetName} · up to ${this.config.particle.maxParticlesPerThread}`;
   }
 
   _fmt(n, step) {

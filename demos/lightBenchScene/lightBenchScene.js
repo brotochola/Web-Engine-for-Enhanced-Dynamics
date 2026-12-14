@@ -338,7 +338,7 @@ export class LightBenchScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 8, noLimitFPS: false },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 }, noLimitFPS: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     // Pixel art: the atlas sampled nearest (a car drawn at twice its sheet stays crisp, sprites snap to the pixel).
     renderer: { backend: BACKEND, ySort: true, noLimitFPS: false, atlasScaleMode: 'nearest', ...(DEPTH !== null ? { pixelDepth: DEPTH } : {}) },
     camera: {

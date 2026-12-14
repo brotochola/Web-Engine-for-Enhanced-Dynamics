@@ -44,7 +44,7 @@ const form = argOf('form', 'preset');
 Layer.reset();
 Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
 // A ring the shots go round every 600 or so: the writer looks over its old rows once a lap, and that code has to be warm too.
-GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticles: 1 << 12 }, renderer: { ySort: true } });
+GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticlesPerThread: 1 << 12 }, renderer: { ySort: true } });
 GpuParticles.writerSlot = 0;
 const clock = new SharedArrayBuffer(CLOCK_BYTES);
 Time.bind(clock);

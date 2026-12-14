@@ -456,7 +456,7 @@ test('the gore layer is particles sorted with the entities, its ring big enough 
   assert.equal(mostParticles, GORE_PARTICLES_PER_BODY, 'GORE_PARTICLES_PER_BODY is the most any body throws');
   // The people tick on one logic worker, whose ring is what a burst fills.
   assert.equal(scene.numberOfLogicWorkers, 1);
-  const logicRing = gpuRingCapacity(layer.maxParticles);
+  const logicRing = gpuRingCapacity(layer.maxParticlesPerThread);
   const wanted = GORE_PEOPLE_AT_ONCE * GORE_PARTICLES_PER_BODY;
   assert.ok(logicRing >= wanted, `the ring draws ${logicRing} particles, ${GORE_PEOPLE_AT_ONCE} bodies are ${wanted}`);
   assert.ok(logicRing / 2 < wanted, 'and it is the next power of two, no larger');
@@ -464,8 +464,8 @@ test('the gore layer is particles sorted with the entities, its ring big enough 
   // call: the bursts' calls fit in them, or the writer would write over bodies still alive.
   const [{ readableCalls: rows }] = gpuLayerLayout([logicRing]).rings;
   assert.ok(GORE_PEOPLE_AT_ONCE * mostCalls <= rows, `${GORE_PEOPLE_AT_ONCE} bodies of ${mostCalls} calls, ${rows} call rows`);
-  assert.equal(layer.maxParticles, GORE_MAX_PARTICLES);
-  assert.equal(scene.config.particle.maxParticles, 0, 'none in the entities\' layer');
+  assert.equal(layer.maxParticlesPerThread, GORE_MAX_PARTICLES);
+  assert.equal(scene.config.particle.maxParticlesPerThread, 0, 'none in the entities\' layer');
 });
 
 test('people listen for hard hits; Box2D reports every hit the panel\'s bleeding speed can ask for', () => {

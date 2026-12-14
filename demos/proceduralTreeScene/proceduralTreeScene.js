@@ -89,7 +89,7 @@ export class ProceduralTreeScene extends Scene {
       },
     },
     particle: {
-      maxParticles: 0,
+      maxParticlesPerThread: 0,
       decals: false,
     },
     decoration: {

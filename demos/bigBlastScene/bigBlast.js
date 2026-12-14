@@ -47,7 +47,7 @@ export function bigBlastLayers(maxParticles) {
   const layer = (zIndex, share, blendMode) => ({
     kind: LAYER_KIND.PARTICLES,
     zIndex, // among the entities: which layer's see-through pixels go over the others'
-    maxParticles: Math.round(maxParticles * share),
+    maxParticlesPerThread: Math.round(maxParticles * share),
     sortWithEntities: true,
     blendMode,
   });

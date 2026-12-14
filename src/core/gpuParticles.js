@@ -2,7 +2,7 @@
 // thread that runs game code and computed in the renderer's vertex shader from then on, from the recipe of the call that
 // emitted it (tests/reference/gpuParticleEval.mjs is the same math in JS).
 //
-// Particles belong to a layer: the entities' (`particle.maxParticles` in the scene's config: an emit with no `layer`), or
+// Particles belong to a layer: the entities' (`particle.maxParticlesPerThread` in the scene's config: an emit with no `layer`), or
 // one of LAYER_KIND.PARTICLES. Each has one SharedArrayBuffer (gpuParticleLayout.js) with a ring for each thread that
 // runs game code (main, each logic worker). A thread only ever touches its own ring, so there are no locks: it writes a
 // call's row (gpuCallRow.js), then publishes the counts.
@@ -42,7 +42,7 @@ import {
 const EPOCH_REBASE_MS = 60000;
 /** DX-GPUBULLETS: the calls the entities' ring holds per bullet of the pool (its shots since the oldest in flight). */
 const BULLET_CALLS = 4;
-/** Particles of a layer whose config says no `maxParticles`. */
+/** Particles a thread of a layer whose config says no `maxParticlesPerThread`. */
 const LAYER_PARTICLES = 100000;
 /** The most a layer can hold a thread. */
 const MOST_PARTICLES = 1 << 24;
@@ -153,22 +153,22 @@ export class GpuParticles {
     const maxBullets = config.bullet?.maxBullets | 0;
     this.bulletEnds = maxBullets > 0 ? createBulletEnds(maxBullets) : null;
     this._endsView = this.bulletEnds === null ? null : bindBulletEnds(this.bulletEnds);
-    const inEntities = Math.max(config.particle?.maxParticles | 0, maxBullets * BULLET_CALLS);
+    const inEntities = Math.max(config.particle?.maxParticlesPerThread | 0, maxBullets * BULLET_CALLS);
     const entities = Layer.getById(Layer.entitiesId);
     if (inEntities > 0 && entities) this._makeLayer(entities, inEntities, { sortWithEntities: config.renderer?.ySort === true }, config);
     for (const [name, layerConfig] of Object.entries(config.layers || {})) {
       const layer = layerConfig?.kind === LAYER_KIND.PARTICLES ? Layer.get(name) : null;
-      if (layer) this._makeLayer(layer, layerConfig.maxParticles ?? LAYER_PARTICLES, layerConfig, config);
+      if (layer) this._makeLayer(layer, layerConfig.maxParticlesPerThread ?? LAYER_PARTICLES, layerConfig, config);
     }
     return this;
   }
 
-  /** A layer's memory: every thread's ring holds `maxParticles`. One that never emits never touches its own. */
-  static _makeLayer(layer, maxParticles, layerConfig, { camera, particle }) {
-    if (!Number.isInteger(maxParticles) || maxParticles < 1 || maxParticles > MOST_PARTICLES) {
-      throw new RangeError(`The "${layer.name}" layer's maxParticles must be a whole number from 1 to ${MOST_PARTICLES}, got ${maxParticles}`);
+  /** A layer's memory: every thread's ring holds `perThread` particles. One that never emits never touches its own. */
+  static _makeLayer(layer, perThread, layerConfig, { camera, particle }) {
+    if (!Number.isInteger(perThread) || perThread < 1 || perThread > MOST_PARTICLES) {
+      throw new RangeError(`The "${layer.name}" layer's maxParticlesPerThread must be a whole number from 1 to ${MOST_PARTICLES}, got ${perThread}`);
     }
-    const layout = gpuLayerLayout(new Array(this.writers).fill(gpuRingCapacity(maxParticles)));
+    const layout = gpuLayerLayout(new Array(this.writers).fill(gpuRingCapacity(perThread)));
     // DX-WORLD3D 1e: what a px of height does on the screen, for every thread that emits into the layer and for its
     // renderer. It draws a particle higher up; in a view where height points at the camera (straight down, or from the
     // side), larger and fainter.
@@ -376,7 +376,7 @@ export class GpuParticles {
     const n = count > ring.capacity ? ring.capacity : count;
     if (n < count && !info.warnedClamp) {
       info.warnedClamp = true;
-      console.warn(`ParticleEmitter: an emit of ${count} particles is more than "${info.name}" holds (${ring.capacity}); ${n} were emitted. Raise its maxParticles.`);
+      console.warn(`ParticleEmitter: an emit of ${count} particles is more than "${info.name}" holds (${ring.capacity}); ${n} were emitted. Raise its maxParticlesPerThread.`);
     }
 
     // This thread is the ring's only writer: it reads its own counts plainly, and the readers see a call by CALLS, stored
@@ -483,7 +483,7 @@ export class GpuParticles {
     const info = this.layerOf(layer);
     if (!info) {
       this._warnOnce(`layer:${layer}`, layer === undefined
-        ? 'ParticleEmitter: this scene holds no particles among its entities: set particle.maxParticles in its config, or name a layer of LAYER_KIND.PARTICLES in the emit'
+        ? 'ParticleEmitter: this scene holds no particles among its entities: set particle.maxParticlesPerThread in its config, or name a layer of LAYER_KIND.PARTICLES in the emit'
         : `ParticleEmitter: "${layer}" is not a layer of particles (LAYER_KIND.PARTICLES)`);
       return null;
     }
@@ -531,7 +531,7 @@ export class GpuParticles {
       ring.oldestLive = (ring.oldestLive + 1) >>> 0;
     }
     if (((calls - ring.oldestLive) >>> 0) <= ring.readableCalls) return;
-    this.lost(info, ring, `wrote over emits whose particles were still alive: a thread's ring holds ${ring.callRows} emits here, from the oldest alive to the newest. Emit more particles a call, or raise its maxParticles.`);
+    this.lost(info, ring, `wrote over emits whose particles were still alive: a thread's ring holds ${ring.callRows} emits here, from the oldest alive to the newest. Emit more particles a call, or raise its maxParticlesPerThread.`);
   }
 
   /**
@@ -546,7 +546,7 @@ export class GpuParticles {
     const info = this.layerOf(layer);
     if (info === null) {
       this._warnOnce(`clear:${layer}`, layer === undefined
-        ? 'ParticleEmitter.clear: this scene holds no particles among its entities (particle.maxParticles)'
+        ? 'ParticleEmitter.clear: this scene holds no particles among its entities (particle.maxParticlesPerThread)'
         : `ParticleEmitter.clear: "${layer}" is not a layer of particles (LAYER_KIND.PARTICLES)`);
       return false;
     }

@@ -125,7 +125,7 @@ export class CustomLayerStressScene extends Scene {
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { enabled: false },
     decoration: { maxDecorations: Math.max(1, DECOS) },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: BACKEND, ySort: true, maxVisibleRenderables: SPRITES * 2 + 64 },
     preRender: { packGpuSprites: PACK, sortSprites: PACK },
     lighting: { enabled: false },

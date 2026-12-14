@@ -147,7 +147,7 @@ export function validateSceneSharedBufferConfig(scene) {
   }
 
   // E-129: 32-bit slot ids past 65 535, up to MAX_POOL_SLOTS (poolSlotWidth.js).
-  assertIntegerInRange('particle.maxParticles', config.particle.maxParticles, 0, MAX_POOL_SLOTS);
+  assertIntegerInRange('particle.maxParticlesPerThread', config.particle.maxParticlesPerThread, 0, MAX_POOL_SLOTS);
   assertIntegerInRange('decoration.maxDecorations', config.decoration.maxDecorations, 0, MAX_POOL_SLOTS);
   assertIntegerInRange('bullet.maxBullets', config.bullet.maxBullets, 0, MAX_POOL_SLOTS);
   assertIntegerInRange('tween.maxTweens', config.tween?.maxTweens ?? 0, 0, 1 << 20);

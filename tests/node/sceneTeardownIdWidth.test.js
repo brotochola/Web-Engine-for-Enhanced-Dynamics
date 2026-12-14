@@ -48,7 +48,7 @@ function bindScene(lists, counts) {
     })),
     config: {
       entityIdWidth: entityIdWidth(),
-      particle: { maxParticles: 0 },
+      particle: { maxParticlesPerThread: 0 },
       decoration: { maxDecorations: 0 },
       bullet: { maxBullets: 0 },
       lighting: { maxFlashes: 0 },

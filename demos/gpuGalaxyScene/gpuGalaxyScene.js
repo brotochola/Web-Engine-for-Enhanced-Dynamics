@@ -118,14 +118,14 @@ export class GpuGalaxyScene extends Scene {
     physics: { enabled: false },
     spatial: { numberOfSpatialWorkers: 0, maxNeighbors: 0 },
     logic: { numberOfLogicWorkers: ARMS },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     lighting: { enabled: false },
     renderer: { backend: BACKEND },
     layers: {
       [LAYER]: {
         kind: LAYER_KIND.PARTICLES,
         zIndex: 3,
-        maxParticles: Math.ceil(PARTICLES / ARMS), // each thread has its own: an arm a logic worker
+        maxParticlesPerThread: Math.ceil(PARTICLES / ARMS), // each thread has its own: an arm a logic worker
         blendMode: BLEND_MODES.ADD,
       },
     },

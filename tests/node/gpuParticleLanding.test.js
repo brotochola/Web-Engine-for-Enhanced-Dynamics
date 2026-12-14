@@ -28,7 +28,7 @@ const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 
 /** A scene with one GPU layer whose main thread ring holds `capacity` particles, the clock bound. */
 function setup(capacity = 4096) {
-  const layers = { gore: { kind: LAYER_KIND.PARTICLES, maxParticles: capacity } };
+  const layers = { gore: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: capacity } };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
   GpuParticles.initializeFromConfig({ layers });

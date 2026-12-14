@@ -56,7 +56,7 @@ export class DepthSortStressScene extends Scene {
     spatial: { numberOfSpatialWorkers: 0, cellSize: 1024, maxNeighbors: 0, noLimitFPS: false },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer,
     preRender: { noLimitFPS: false },
     camera: { ...BENCH_CAMERA },

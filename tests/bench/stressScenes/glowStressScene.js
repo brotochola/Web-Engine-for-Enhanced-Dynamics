@@ -101,7 +101,7 @@ export class GlowStressScene extends Scene {
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { enabled: false },
     decoration: { maxDecorations: HALO_DECORATION ? LAMPS : 0 },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: BACKEND, ySort: true },
     preRender: { packGpuSprites: PACK, sortSprites: PACK },
     lighting: {

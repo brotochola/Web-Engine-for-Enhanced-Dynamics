@@ -91,7 +91,7 @@ export class PieceSpriteScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND },
     // lpcCrowdScene's: about 0.8 M atlas px a character, so more than about 20 need more than 4096 a side.
     ...(VARIETY > 1 ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),

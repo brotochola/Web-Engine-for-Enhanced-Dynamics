@@ -32,7 +32,7 @@ export class BurningBoxesScene extends WEED.Scene {
     debug: { collectDetailedStats: true },
 
     logic: { noLimitFPS: false },
-    particle: { noLimitFPS: false, maxParticles: 100, decals: false },
+    particle: { noLimitFPS: false, maxParticlesPerThread: 100, decals: false },
     physics: {
       subStepCount: 2,
       noLimitFPS: false,

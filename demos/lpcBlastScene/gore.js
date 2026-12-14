@@ -57,14 +57,14 @@ export const GORE_GRAVITY = 720 / HEIGHT_SCALE_Y;
  * place on the floor, so a person standing in front of a part hides it and a part in front of a person hides them.
  * @param {object} options
  * @param {number} options.zIndex where it draws among the other sorted layers
- * @param {number} options.maxParticles how many particles of each logic worker's people it draws at once (those in view)
+ * @param {number} options.maxParticlesPerThread how many particles of each logic worker's people it draws at once (those in view)
  */
-export function goreLayers({ zIndex, maxParticles }) {
+export function goreLayers({ zIndex, maxParticlesPerThread }) {
   return {
     [GORE_LAYER]: {
       kind: LAYER_KIND.PARTICLES,
       zIndex,
-      maxParticles,
+      maxParticlesPerThread,
       sortWithEntities: true,
     },
   };

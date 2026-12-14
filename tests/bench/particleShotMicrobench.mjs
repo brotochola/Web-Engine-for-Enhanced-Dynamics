@@ -42,7 +42,7 @@ const SEED = 0x5eed538;
 function setup() {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-  GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticles: MAX_PARTICLES }, renderer: { ySort: true } });
+  GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticlesPerThread: MAX_PARTICLES }, renderer: { ySort: true } });
   GpuParticles.writerSlot = 0;
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   globalThis.rng = seededRandom(SEED, 'particleShot');

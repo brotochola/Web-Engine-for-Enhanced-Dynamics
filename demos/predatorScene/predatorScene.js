@@ -212,7 +212,7 @@ export class PredatorScene extends WEED.Scene {
     particle: {
       noLimitFPS: predatorNoLimitFPS,
       // More than the fight's peak at every crowd (N-331), and room for its emits at crowd 1.
-      maxParticles: PREDATOR_MAX_PARTICLES,
+      maxParticlesPerThread: PREDATOR_MAX_PARTICLES,
       decals: true,
       decalsTileSize: 256,
       decalsResolution: 0.5,

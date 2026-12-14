@@ -48,7 +48,7 @@ export class BallsScene extends Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 0,
+      maxParticlesPerThread: 0,
       decals: false,
       decalsTileSize: 256,
       decalsResolution: 0.5,

@@ -25,7 +25,7 @@ export class StationarySpatial30kScene extends Scene {
     },
     logic: { noLimitFPS: false },
     physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 8000 },
     lighting: { enabled: false },
   };

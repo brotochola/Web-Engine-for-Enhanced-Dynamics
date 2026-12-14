@@ -216,7 +216,7 @@ export function gpuLogicWriterSlot(index) {
   return 1 + (index | 0);
 }
 
-/** Particles of a ring that holds `maxParticles`: a power of two, so slot = count & (capacity - 1) stays right when the counts wrap. */
+/** Particles of a ring that holds `maxParticles` (a layer's maxParticlesPerThread): a power of two, so slot = count & (capacity - 1) stays right when the counts wrap. */
 export function gpuRingCapacity(maxParticles) {
   let capacity = 64;
   while (capacity < maxParticles) capacity *= 2;

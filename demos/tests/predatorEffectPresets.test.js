@@ -66,7 +66,7 @@ function stub(owner, key, value) {
 function setup() {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-  GpuParticles.initializeFromConfig({ particle: { maxParticles: 8192 }, renderer: { ySort: true } }, 1);
+  GpuParticles.initializeFromConfig({ particle: { maxParticlesPerThread: 8192 }, renderer: { ySort: true } }, 1);
   GpuParticles.writerSlot = WRITER_SLOT;
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   SpriteSheetRegistry.clearForSceneUnload();

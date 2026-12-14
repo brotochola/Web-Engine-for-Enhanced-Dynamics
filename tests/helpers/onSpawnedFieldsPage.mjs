@@ -46,7 +46,7 @@ function sceneConfig(total, logicWorkers, debug) {
     canvasWidth: 1280,
     canvasHeight: 720,
     manualStep: true,
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 0, maxAttachedDecorationsPerEntity: 0 },
     bullet: { maxBullets: 0, maxImpactsPerFrame: 64 },
     physics: { enabled: false, maxJoints: 0 },

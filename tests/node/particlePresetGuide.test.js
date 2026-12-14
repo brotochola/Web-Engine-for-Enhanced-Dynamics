@@ -42,7 +42,7 @@ function runBlock(code, names) {
 function setup() {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-  GpuParticles.initializeFromConfig({ particle: { maxParticles: 256 } });
+  GpuParticles.initializeFromConfig({ particle: { maxParticlesPerThread: 256 } });
   GpuParticles.writerSlot = 0;
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   installAtlas({ animations: { spark: 1, square: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1 } });

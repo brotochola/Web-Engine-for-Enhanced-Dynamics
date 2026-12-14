@@ -23,7 +23,7 @@ import { DEG, DEG_MS, PX_S } from '../helpers/particleUnits.mjs';
 function startScene(config = {}) {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig({ layers: {}, renderer: { ySort: true }, ...config, particle: { maxParticles: 16384, ...config.particle } });
+  GpuParticles.initializeFromConfig({ layers: {}, renderer: { ySort: true }, ...config, particle: { maxParticlesPerThread: 16384, ...config.particle } });
   GpuParticles.writerSlot = 0;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;

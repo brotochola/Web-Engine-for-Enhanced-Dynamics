@@ -211,12 +211,12 @@ export class GpuParticlesStressScene extends Scene {
     renderer: { backend: BACKEND, ySort: true, noLimitFPS: false },
     ...(PIXI_PACK ? { preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' } } : {}),
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
-    particle: { maxParticles: 4000 },
+    particle: { maxParticlesPerThread: 4000 },
     layers: {
       smoke: {
         kind: LAYER_KIND.PARTICLES,
         zIndex: 3.5,
-        maxParticles: 120000,
+        maxParticlesPerThread: 120000,
         sortWithEntities: SORT,
         ...RES_KEY,
         ...(LOOK ? { shader: { fragment: 'gpuSmokeLook', containerBlend: BLEND_MODES.ADD } } : {}),
@@ -224,7 +224,7 @@ export class GpuParticlesStressScene extends Scene {
       fire: {
         kind: LAYER_KIND.PARTICLES,
         zIndex: 3.6,
-        maxParticles: 40000,
+        maxParticlesPerThread: 40000,
         blendMode: BLEND_MODES.ADD,
         sortWithEntities: SORT,
         ...RES_KEY,
@@ -232,7 +232,7 @@ export class GpuParticlesStressScene extends Scene {
       trail: {
         kind: LAYER_KIND.PARTICLES,
         zIndex: 3.7,
-        maxParticles: 120000,
+        maxParticlesPerThread: 120000,
        
         blendMode: BLEND_MODES.ADD,
         sortWithEntities: SORT,

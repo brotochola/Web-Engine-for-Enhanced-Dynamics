@@ -188,7 +188,7 @@ export class LpcDeathScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND, ...(DEPTH ? { pixelDepth: true } : {}) },
     layers: { ground: { kind: LAYER_KIND.TILING, texture: 'pasto', tileScale: 1, parallax: 1, zIndex: 0 } },
     lighting: {

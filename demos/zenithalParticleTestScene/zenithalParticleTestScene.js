@@ -14,7 +14,7 @@ export class ZenithalParticleTestScene extends Scene {
     worldHeight: 1080,
 
     particle: {
-      maxParticles: 2000,
+      maxParticlesPerThread: 2000,
       decals: true,
       decalsTileSize: 256,
       decalsResolution: 0.5,

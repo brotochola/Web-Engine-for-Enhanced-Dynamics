@@ -9,7 +9,7 @@ Engine-focused notes for the current `src/` architecture.
 | Entity indices | `config.entityIdWidth` **'auto'** (default): `Uint16` (`0..65534`) while the scene's pools hold at most 65535 entities, `Uint32` past that, ceiling **1048575**. `16` or `32` forces one |
 | Total pooled entities | `65535` at 16-bit ids, `1048575` at 32, with physics too (Box2D's tables are sized from the scene: about 1.1 KB of Box2D memory a body, so raise `physics.wasmMemoryMB` with the count) |
 | Decoration / bullet pools | `decoration.maxDecorations`, `bullet.maxBullets`, each up to **1048575**. A pool of at most 65535 keeps `Uint16` slot ids (`0..65534`); past that it takes `Uint32` ones, decided per pool from its own maximum, whatever `entityIdWidth` is |
-| Particles | `particle.maxParticles` (the entities' layer, up to **1048575**) and a particle layer's `maxParticles`. A particle has no slot id: each thread that emits has a ring of the next power of two of it ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)) |
+| Particles | `particle.maxParticlesPerThread` (the entities' layer, up to **1048575**) and a particle layer's `maxParticlesPerThread`. A particle has no slot id: each thread that emits has a ring of the next power of two of it ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)) |
 | QuerySystem component mask width | `64` components |
 | QuerySystem entity-type mask width | `64` entity types |
 | Spatial grid cells | No 65535 cap. The neighbor-cell cache is `Uint16` until `totalCells > 65535`, then `Uint32` |
@@ -52,7 +52,7 @@ class MyScene extends WEED.Scene {
     spatial: { cellSize: 128, numberOfSpatialWorkers: 1 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 4 }, // enabled defaults true; false skips Box2D WASM
-    particle: { maxParticles: 2000 },
+    particle: { maxParticlesPerThread: 2000 },
     decoration: { maxDecorations: 1000 },
   };
 
@@ -1698,7 +1698,7 @@ WEED.BulletPool.spawnPreset(LASER, this.x, this.y, 20, 600, 0, this.index);
 this.lightEmitter.glowLayer = 'glow';
 ```
 
-Omit `layer`/`layers` → entities bit; a particle or a bullet with no `layer` is one of the entities' layer (`particle.maxParticles`, at least four times `bullet.maxBullets`). See `docs/guide/PARTICLES.md` and `docs/guide/LAYER_ROUTING.md`.
+Omit `layer`/`layers` → entities bit; a particle or a bullet with no `layer` is one of the entities' layer (`particle.maxParticlesPerThread`, at least four times `bullet.maxBullets`). See `docs/guide/PARTICLES.md` and `docs/guide/LAYER_ROUTING.md`.
 
 ### Sprite size (`setDisplaySize` / `fitToSprite`)
 

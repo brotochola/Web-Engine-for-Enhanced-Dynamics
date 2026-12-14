@@ -45,7 +45,7 @@ export class SnapSeamScene extends Scene {
     worldWidth: 4000,
     worldHeight: 2000,
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     lighting: { enabled: false },
     renderer: { backend: BACKEND, atlasScaleMode: SNAP ? 'nearest' : 'linear', pixelSnapCorners: CORNERS },
   };

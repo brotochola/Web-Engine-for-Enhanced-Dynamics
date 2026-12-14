@@ -361,7 +361,7 @@ Mouse.y;
 Camera.follow(this.x, this.y);
 Camera.setZoom(1.5);
 
-// Particles (the scene's config says how many it holds: particle: { maxParticles: 20000 })
+// Particles (the scene's config says how many it holds: particle: { maxParticlesPerThread: 20000 })
 ParticleEmitter.emit({
   texture: 'spark',
   x: this.x,

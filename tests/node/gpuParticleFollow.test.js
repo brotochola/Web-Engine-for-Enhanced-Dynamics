@@ -24,7 +24,7 @@ const FRAME = 1000 / 60;
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 
 function setup() {
-  const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 } };
+  const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 4096 } };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
   GpuParticles.initializeFromConfig({ layers }, 1);
@@ -185,7 +185,7 @@ test('unfollow and setFollowRate; a thread that cannot emit is told once; a new 
     assert.equal(s.warned.filter((m) => m.includes('follow')).length, 1);
     GpuParticles.writerSlot = 0;
     // The next scene: other layers, so the followers of the last one are gone.
-    const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 } };
+    const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 4096 } };
     GpuParticles.initializeFromConfig({ layers }, 1);
     GpuParticles.writerSlot = 0;
     s.frames(10);

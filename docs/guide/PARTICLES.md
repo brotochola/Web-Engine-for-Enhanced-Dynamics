@@ -17,7 +17,7 @@ const { Scene, ParticleEmitter } = WEED;
 
 export class MyScene extends Scene {
   static config = {
-    particle: { maxParticles: 20000 }, // the particles drawn among the sprites
+    particle: { maxParticlesPerThread: 20000 }, // the particles drawn among the sprites
   };
 }
 
@@ -37,7 +37,7 @@ const emitted = ParticleEmitter.emit({
 });
 ```
 
-`emit` returns the number of particles emitted. It returns 0, with one warning, when the scene holds no particles (`particle.maxParticles` is 0, or the `layer` named is not a particle layer), and when it is called from a thread that cannot emit (only the page and the logic workers can).
+`emit` returns the number of particles emitted. It returns 0, with one warning, when the scene holds no particles (`particle.maxParticlesPerThread` is 0, or the `layer` named is not a particle layer), and when it is called from a thread that cannot emit (only the page and the logic workers can).
 
 ## The keys of an emit
 
@@ -210,7 +210,7 @@ ParticleEmitter.emit({
 
 ## Layers
 
-Every particle belongs to a layer. With no `layer` in the emit it is the entities' layer, and the particle is drawn among the sprites: sorted by its floor when `renderer.ySort` is on, else drawn after the sprites. Its capacity is the scene's `particle.maxParticles` (0, the default, is none: an emit there warns once and emits nothing).
+Every particle belongs to a layer. With no `layer` in the emit it is the entities' layer, and the particle is drawn among the sprites: sorted by its floor when `renderer.ySort` is on, else drawn after the sprites. Its capacity is the scene's `particle.maxParticlesPerThread` (0, the default, is none: an emit there warns once and emits nothing).
 
 A particle layer of its own is a layer of `LAYER_KIND.PARTICLES`, and an emit names it. It can draw with another blend, at its own `zIndex`, and with a look shader:
 
@@ -220,18 +220,18 @@ const { Scene, LAYER_KIND, BLEND_MODES } = WEED;
 export class MyScene extends Scene {
   static config = {
     renderer: { ySort: true },
-    particle: { maxParticles: 50000 }, // the entities' layer: an emit with no `layer`
+    particle: { maxParticlesPerThread: 50000 }, // the entities' layer: an emit with no `layer`
     layers: {
       smoke: {
         kind: LAYER_KIND.PARTICLES,
         zIndex: 3.5,
-        maxParticles: 200000, // default 100000
+        maxParticlesPerThread: 200000, // default 100000
         sortWithEntities: true, // optional: each particle stands among the sprites, at the y of its floor
       },
       fire: {
         kind: LAYER_KIND.PARTICLES,
         zIndex: 3.6,
-        maxParticles: 50000,
+        maxParticlesPerThread: 50000,
         blendMode: BLEND_MODES.ADD, // optional; an additive layer draws colour only, like glows
         pixelSnap: true, // optional: snap each particle's centre to the pixel grid
       },
@@ -243,7 +243,7 @@ export class MyScene extends Scene {
 | Layer key | What it does |
 | --- | --- |
 | `kind` | `LAYER_KIND.PARTICLES` |
-| `maxParticles` | The capacity of each thread that emits ([Capacity](#capacity-and-limits)). Default 100000 |
+| `maxParticlesPerThread` | The capacity of each thread that emits ([Capacity](#capacity-and-limits)). Default 100000 |
 | `zIndex`, `blendMode`, `alpha` | As any layer's. `Layer.get('smoke').alpha = 0.5` at run time applies to its particles |
 | `sortWithEntities` | The layer's particles stand among the sprites (needs `renderer.ySort`) |
 | `pixelSnap` | Snap each particle's centre to the pixel grid |
@@ -298,7 +298,7 @@ const { Scene, ParticleEmitter } = WEED;
 export class TopDownScene extends Scene {
   static config = {
     camera: { pitch: 90 },
-    particle: { maxParticles: 20000, zenithalMaxHeight: 120, zenithalScaleFactor: 1, zenithalAlphaFade: 0.5 },
+    particle: { maxParticlesPerThread: 20000, zenithalMaxHeight: 120, zenithalScaleFactor: 1, zenithalAlphaFade: 0.5 },
   };
 }
 
@@ -447,7 +447,7 @@ BulletPool.spawnPreset(RIFLE, muzzleX, muzzleY, 30, aimX * 2000, aimY * 2000, th
 ```
 
 - **Keys.** `damage`, `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`, `lightRadius`, `layer`. The sprite keys of before (`trailWidth`, `anchorX`/`anchorY`, `rotation`, `spriteRotation`, `spriteRotC`/`spriteRotS`, `offsetY`, `layers`) throw, each saying what took its place.
-- **Capacity.** The entities' layer holds at least four times `bullet.maxBullets` emits (a shot's emit lives its lifespan, and a pool kept full fires again as its bullets hit); a bullet on a layer of its own counts against that layer's `maxParticles`.
+- **Capacity.** The entities' layer holds at least four times `bullet.maxBullets` emits (a shot's emit lives its lifespan, and a pool kept full fires again as its bullets hit); a bullet on a layer of its own counts against that layer's `maxParticlesPerThread`.
 - **Ending one.** `BulletPool.despawn(i)` from any thread: the particle worker ends it at its next frame, and its streak drains where it is.
 
 ## Following an entity
@@ -484,7 +484,7 @@ export class Rocket extends GameObject {
 - **It returns a handle.** `ParticleEmitter.unfollow(handle)` stops it earlier. Both return `false` once the follower has ended.
 - **Where it runs.** The follower belongs to the thread that called `follow` (the page or a logic worker). It emits from that thread's frame into that thread's ring and reads the entity's place from shared memory, so the entity may be any thread's. Call `unfollow` and `setFollowRate` on that same thread. A thread that cannot emit gets `-1` and one warning.
 - **A spawn under way.** Called from `onSpawned`, it waits until the entity is live. Once the entity despawns it ends, even if another entity takes the slot at once.
-- **Each frame it emits is one emit.** It takes a row of its ring ([Capacity](#capacity-and-limits)) while its particles live. 50 followers whose particles live 2 s use 6 000 rows at 60 Hz, so give their layer a `maxParticles` of 8 192 or more.
+- **Each frame it emits is one emit.** It takes a row of its ring ([Capacity](#capacity-and-limits)) while its particles live. 50 followers whose particles live 2 s use 6 000 rows at 60 Hz, so give their layer a `maxParticlesPerThread` of 8 192 or more.
 - **Nothing per frame**: a frame of followers allocates nothing. A scene change ends them all.
 - Each frame's particles start at the entity's place on that frame. A fast entity with a low rate leaves its trail in dots; raise the rate, or give the preset an `x` / `y` range.
 
@@ -509,9 +509,9 @@ function restartLevel() {
 
 ## Capacity and limits
 
-- **Capacity.** The entities' layer holds `particle.maxParticles` (up to 1 048 575), a layer of its own its `maxParticles` (default 100000, up to 16 777 216). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.
+- **Capacity.** The entities' layer holds `particle.maxParticlesPerThread` (up to 1 048 575), a layer of its own its `maxParticlesPerThread` (default 100000, up to 16 777 216). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.
 
-  | `maxParticles` | Ring of each thread |
+  | `maxParticlesPerThread` | Ring of each thread |
   | --- | --- |
   | 20 000 | 32 768 |
   | 50 000 | 65 536 |
@@ -519,7 +519,7 @@ function restartLevel() {
 
 - **Particles drawn.** A ring's capacity is how many particles of its emits it draws at once: those that have not ended and can be in view. What has ended, or is outside the view, takes no room. Past the capacity the oldest are left out (the newest are drawn), and one warning says so: `ParticleEmitter: "smoke" has more particles alive in view than this ring draws (131072): the oldest are left out.`
 - **One emit.** An emit of more particles than the ring's capacity is cut to it, with one warning.
-- **Emits a ring holds.** A ring keeps one row of 176 bytes for each emit, from the oldest whose particles are still alive to the newest: a row for every particle of its capacity up to 8 192, and one for every two above that, never more than 131 072 (23 MB; a ring of 131 072 particles has 65 536 rows, 11.5 MB). An emit takes one row, plus one for every 4 096 particles, so large emits are cheaper than many small ones. A thread that emits more often than its ring has rows for, while the oldest are alive, writes over them: their particles disappear early and one warning says so (`wrote over emits whose particles were still alive`). The rows are used in order, so while a long smoke lives, every short spark emitted after it keeps its row too. Long-lived particles thrown among thousands of short emits are the ones cut first: give them a layer of their own, or a larger `maxParticles`. Best of all, make fewer, larger emits: one emit with a `delay` range spreads its particles over time.
+- **Emits a ring holds.** A ring keeps one row of 176 bytes for each emit, from the oldest whose particles are still alive to the newest: a row for every particle of its capacity up to 8 192, and one for every two above that, never more than 131 072 (23 MB; a ring of 131 072 particles has 65 536 rows, 11.5 MB). An emit takes one row, plus one for every 4 096 particles, so large emits are cheaper than many small ones. A thread that emits more often than its ring has rows for, while the oldest are alive, writes over them: their particles disappear early and one warning says so (`wrote over emits whose particles were still alive`). The rows are used in order, so while a long smoke lives, every short spark emitted after it keeps its row too. Long-lived particles thrown among thousands of short emits are the ones cut first: give them a layer of their own, or a larger `maxParticlesPerThread`. Best of all, make fewer, larger emits: one emit with a `delay` range spreads its particles over time.
 - **Which threads emit.** The page and each logic worker. No other worker can (a custom worker, the engine's own): the emit warns once and does nothing.
 - **Time.** Particles age by `Time.simNowMs`, the scene's clock: a pause or a hitstop stops them, and `Time.scale` slows them.
 - **Debugging.** `GpuParticles.stats('smoke')` gives, for each thread's ring, its `capacity`, the particles (`published`) and emits (`calls`) it has taken, and how many times live particles were lost (`overflows`); it takes no name for the entities' layer. `GpuParticles.evaluate(layer, ring, slot, evaluateGpuParticle)` says where one particle is now, with `evaluateGpuParticle` from `tests/reference/gpuParticleEval.mjs`, which is the vertex shader's math in JavaScript.

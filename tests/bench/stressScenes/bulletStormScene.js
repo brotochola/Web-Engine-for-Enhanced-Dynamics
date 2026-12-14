@@ -34,7 +34,7 @@ function stormConfig(numberOfLogicWorkers) {
       noLimitFPS: false,
       gravity: { x: 0, y: 0 },
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     bullet: { maxBullets: MAX_BULLETS, maxImpactsPerFrame: 256 },
     renderer: {
       backend: 'webgl',

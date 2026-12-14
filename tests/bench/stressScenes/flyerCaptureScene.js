@@ -135,7 +135,7 @@ export class FlyerCaptureScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 64 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 8 },
     renderer: { backend: BACKEND, ySort: true, maxMeshVerts: 256, maxMeshIndices: 512 },
     layers: {

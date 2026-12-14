@@ -42,7 +42,7 @@ export class MinimalTickScene extends Scene {
     },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1 },
     physics: PHYSICS,
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 256 },
     lighting: { enabled: false },
   };

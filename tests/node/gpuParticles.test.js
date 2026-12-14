@@ -38,11 +38,11 @@ import { SteppedParticles } from '../reference/steppedParticles.mjs';
 import { DEG, DEG_MS, PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
-/** A layer of particles, as many as `maxParticles` in each thread's ring. */
-const layerOf = (maxParticles) => ({ kind: LAYER_KIND.PARTICLES, maxParticles });
+/** A layer of particles, as many as `maxParticles` in each thread's ring (maxParticlesPerThread). */
+const layerOf = (maxParticles) => ({ kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: maxParticles });
 
 /** A scene with one GPU layer, the clock bound and this realm writing ring `slot`, its camera's heightScaleY given. */
-function setup(layer = { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 }, { slot = 0, logic = 1, heightScaleY = 1 } = {}) {
+function setup(layer = { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 4096 }, { slot = 0, logic = 1, heightScaleY = 1 } = {}) {
   const layers = { smoke: layer };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
@@ -418,7 +418,7 @@ test('frames: a list cycles over life, anim random keeps one per particle, a nam
   }
 });
 
-test('a ring holds all of maxParticles, up to the next power of two; a call row is 144 + 32 bytes', () => {
+test('a ring holds all of maxParticlesPerThread, up to the next power of two; a call row is 144 + 32 bytes', () => {
   assert.equal(gpuWriterCount(3), 4, 'main and three logic workers');
   assert.deepEqual([1, 64, 65, 4096, 100000, 2 ** 22].map(gpuRingCapacity), [64, 64, 128, 4096, 131072, 2 ** 22]);
 
@@ -434,10 +434,10 @@ test('a ring holds all of maxParticles, up to the next power of two; a call row 
   assert.equal(layout.bytes, 64 + 64 * (144 + 32) + 64 + 128 * (144 + 32), 'a header, then a recipe and a call row for each');
 });
 
-test('a layer holds 1 to 16 777 216 particles in each ring; any other maxParticles is refused, and none is 100 000', { concurrency: false }, () => {
+test('a layer holds 1 to 16 777 216 particles in each ring; any other maxParticlesPerThread is refused, and none is 100 000', { concurrency: false }, () => {
   try {
     for (const maxParticles of [0, -1, 1.5, NaN, Infinity, 3e9, (1 << 24) + 1]) {
-      assert.throws(() => setup(layerOf(maxParticles)), { name: 'RangeError', message: /maxParticles/ }, `maxParticles ${maxParticles}`);
+      assert.throws(() => setup(layerOf(maxParticles)), { name: 'RangeError', message: /layer's maxParticlesPerThread must be/ }, `maxParticles ${maxParticles}`);
     }
     for (const [maxParticles, capacity] of [[1, 64], [1000, 1024], [1048575, 1 << 20], [undefined, 131072]]) {
       const restore = setup(layerOf(maxParticles));
@@ -924,7 +924,7 @@ test('on a tilted camera the box holds every heighted particle where the shader 
 });
 
 test('a writer that writes over calls still alive counts an overflow; a count past the ring is cut; each warns once', { concurrency: false }, () => {
-  const restore = setup({ kind: LAYER_KIND.PARTICLES, maxParticles: 64 });
+  const restore = setup({ kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 64 });
   try {
     const r = ring(0);
     assert.equal(r.capacity, 64);
@@ -1060,7 +1060,7 @@ test('a quiet ring moves its epoch to now, so float32 births stay precise', { co
 });
 
 test('a ring that moves its epoch does not warn of an overflow that did not happen', { concurrency: false }, () => {
-  const restore = setup({ kind: LAYER_KIND.PARTICLES, maxParticles: 64 });
+  const restore = setup({ kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 64 });
   try {
     const r = ring(0);
     assert.equal(r.capacity, 64);
@@ -1117,7 +1117,7 @@ test('emit refuses a thread without a ring and a layer without particles, and sa
     assert.equal(warned.length, 3, warned.join('\n'));
     assert.match(warned[0], /main thread or a logic worker/);
     assert.match(warned[1], /"lighting" is not a layer of particles/);
-    assert.match(warned[2], /particle\.maxParticles/);
+    assert.match(warned[2], /particle\.maxParticlesPerThread/);
   } finally {
     restore();
   }
@@ -1126,7 +1126,7 @@ test('emit refuses a thread without a ring and a layer without particles, and sa
 test('an emit with no layer goes among the entities, in a scene that holds particles there', { concurrency: false }, () => {
   Layer.reset();
   Layer.initializeFromConfig({}, BUILT_INS);
-  GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticles: 1000 }, renderer: { ySort: true } });
+  GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticlesPerThread: 1000 }, renderer: { ySort: true } });
   GpuParticles.writerSlot = 0;
   globalThis.rng = seededRandom(1, 'entities');
   try {

@@ -221,11 +221,11 @@ LiquidFun lagging rigid bodies by **1-2 frames is acceptable** for Weed — conf
 | Store | a row per call; no position on the CPU | WASM pos/vel/flags + **thin render SAB** |
 | Render | its layer's own mesh, among the entities or at the layer's zIndex | the sprites' queue, a density splat or a compute pack |
 
-Thin render SAB size is `physics.liquidFun.maxCount`, not `particle.maxParticles`. Fields: `x, y, scaleX, scaleY, rotC, rotS, alpha, tint, textureId, layerMask`. No vx/vy/gravity/lifespan/z/flat/floor.
+Thin render SAB size is `physics.liquidFun.maxCount`, not `particle.maxParticlesPerThread`. Fields: `x, y, scaleX, scaleY, rotC, rotS, alpha, tint, textureId, layerMask`. No vx/vy/gravity/lifespan/z/flat/floor.
 
 `ParticleEmitter` particles never enter WASM, and they feed no density splat and no compute pack. For a fluid look out of emitted particles, with no physics, give a `LAYER_KIND.PARTICLES` layer a look shader ([PARTICLES.md](./PARTICLES.md)).
 
-`particle.maxParticles` = `ParticleEmitter`'s particles among the entities (0 in a scene of fluids alone). `physics.liquidFun.maxCount` = fluids.
+`particle.maxParticlesPerThread` = `ParticleEmitter`'s particles among the entities (0 in a scene of fluids alone). `physics.liquidFun.maxCount` = fluids.
 
 ## JS / SAB integration (hot path rules)
 

@@ -26,7 +26,7 @@ export class DecoQueryCircleStressScene extends Scene {
       noLimitFPS: false,
       gravity: { x: 0, y: 0 },
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: MAX_DECORATIONS },
     renderer: {
       backend: 'webgl',

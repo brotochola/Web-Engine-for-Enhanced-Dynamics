@@ -26,7 +26,7 @@ export class ConstraintBoxScene extends WEED.Scene {
 
         particle: {
             noLimitFPS: false,
-            maxParticles: 0,
+            maxParticlesPerThread: 0,
             decals: false,
         },
 

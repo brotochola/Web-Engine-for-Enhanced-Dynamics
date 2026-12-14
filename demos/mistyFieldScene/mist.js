@@ -30,7 +30,7 @@ export function mistLayers(carpetPuffs) {
   const layer = (zIndex, maxParticles, blendMode) => ({
     kind: LAYER_KIND.PARTICLES,
     zIndex, // which layer's see-through pixels go over the others'
-    maxParticles,
+    maxParticlesPerThread: maxParticles,
     sortWithEntities: true,
     blendMode,
   });

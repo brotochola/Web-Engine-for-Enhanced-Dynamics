@@ -18,7 +18,7 @@ import { DEG, DEG_MS, PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 const SHADERS = { GLSL: particleShader('gpuParticle.vert.glsl'), WGSL: particleShader('gpuParticle.wgsl') };
 
 function setup() {
-  const layers = { sparks: { kind: LAYER_KIND.PARTICLES, maxParticles: 256 } };
+  const layers = { sparks: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 256 } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig({ layers });

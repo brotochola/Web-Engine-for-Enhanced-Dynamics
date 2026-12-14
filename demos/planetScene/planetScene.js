@@ -39,7 +39,7 @@ export class PlanetScene extends Scene {
     },
 
     particle: {
-      maxParticles: 0,
+      maxParticlesPerThread: 0,
       decals: false,
     },
 

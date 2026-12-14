@@ -203,7 +203,7 @@ export class SpritePackStressScene extends Scene {
     spatial: { numberOfSpatialWorkers: 0, cellSize: 4096, maxNeighbors: 0, noLimitFPS: false },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 0 },
 
     renderer: {

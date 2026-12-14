@@ -69,11 +69,11 @@ export class LandingDecalsScene extends Scene {
     seed: 0x1a4d,
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: true, decalsResolution: 1 },
+    particle: { maxParticlesPerThread: 0, decals: true, decalsResolution: 1 },
     renderer: { backend: P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl', ySort: true },
     lighting: { enabled: false },
     layers: {
-      drops: { kind: LAYER_KIND.PARTICLES, zIndex: 3.5, maxParticles: 524288, sortWithEntities: true },
+      drops: { kind: LAYER_KIND.PARTICLES, zIndex: 3.5, maxParticlesPerThread: 524288, sortWithEntities: true },
     },
   };
 

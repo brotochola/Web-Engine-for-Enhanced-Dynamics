@@ -18,7 +18,7 @@ const { Arm, GpuGalaxyScene } = await import('../../demos/gpuGalaxyScene/gpuGala
 const LIFE_MS = 5000;
 
 test('an arm keeps its ring nearly full and never writes over a live dot, through long frames and stalls', () => {
-  const layers = { galaxy: { ...GpuGalaxyScene.config.layers.galaxy, maxParticles: 8192 } };
+  const layers = { galaxy: { ...GpuGalaxyScene.config.layers.galaxy, maxParticlesPerThread: 8192 } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig({ layers }, 1);

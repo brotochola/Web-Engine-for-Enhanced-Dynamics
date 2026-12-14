@@ -51,7 +51,7 @@ export class BunnyMarkScene extends Scene {
             noLimitFPS: false,
         },
         particle: {
-            maxParticles: 0,
+            maxParticlesPerThread: 0,
             decals: false,
         },
         renderer: {

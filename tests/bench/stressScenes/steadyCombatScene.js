@@ -24,7 +24,7 @@ export class SteadyCombatScene extends Scene {
     },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1 },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 800 } },
-    particle: { maxParticles: 8000, decals: false },
+    particle: { maxParticlesPerThread: 8000, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 8000 },
     lighting: { enabled: false },
     preRender: {

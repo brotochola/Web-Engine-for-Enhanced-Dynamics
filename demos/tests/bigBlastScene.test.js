@@ -57,7 +57,7 @@ test('the layers hold one blast of all they hold, and sort with the entities', (
   const most = 2 ** 21;
   const layers = bigBlastLayers(most);
   for (const [name, count] of Object.entries(thrownIn(callsOf(most)))) {
-    assert.ok(layers[name].maxParticles >= count - 1, `${name}: ${count} thrown, ${layers[name].maxParticles} held`);
+    assert.ok(layers[name].maxParticlesPerThread >= count - 1, `${name}: ${count} thrown, ${layers[name].maxParticlesPerThread} held`);
     assert.equal(layers[name].sortWithEntities, true);
   }
 });

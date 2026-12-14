@@ -78,7 +78,7 @@ export class BadPiggiesScene extends Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 0, // the rockets' fire and smoke have layers of their own
+      maxParticlesPerThread: 0, // the rockets' fire and smoke have layers of their own
       decals: false,
     },
 
@@ -123,7 +123,7 @@ export class BadPiggiesScene extends Scene {
       },
       smoke: {
         kind: LAYER_KIND.PARTICLES,
-        maxParticles: ROCKET_PARTICLES,
+        maxParticlesPerThread: ROCKET_PARTICLES,
         zIndex: 3.4,
         blendMode: BLEND_MODES.NORMAL,
         resolution: 0.5,
@@ -169,7 +169,7 @@ export class BadPiggiesScene extends Scene {
       },
       fire: {
         kind: LAYER_KIND.PARTICLES,
-        maxParticles: ROCKET_PARTICLES,
+        maxParticlesPerThread: ROCKET_PARTICLES,
         zIndex: 3.5,
         blendMode: BLEND_MODES.NORMAL,
         resolution: 0.5,

@@ -33,7 +33,7 @@ export class WeldBreakScene extends WEED.Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 0, // the sparks have a layer of their own
+      maxParticlesPerThread: 0, // the sparks have a layer of their own
       decals: false,
     },
 
@@ -58,7 +58,7 @@ export class WeldBreakScene extends WEED.Scene {
     layers: {
       sparks: {
         kind: LAYER_KIND.PARTICLES,
-        maxParticles: 2048, // every weld of the arch snapping at once throws some 1 100
+        maxParticlesPerThread: 2048, // every weld of the arch snapping at once throws some 1 100
         zIndex: 3.5,
         blendMode: BLEND_MODES.NORMAL,
       },

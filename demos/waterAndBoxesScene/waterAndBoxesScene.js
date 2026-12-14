@@ -32,7 +32,7 @@ export class WaterAndBoxesScene extends WEED.Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 30000,
+      maxParticlesPerThread: 30000,
       decals: false,
     },
 

@@ -89,7 +89,7 @@ export class LpcCrowdScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND },
     // ?variety=: about 0.8 M atlas px a character (its pieces packed), so more than about 20 need more than 4096 a side.
     assets: {

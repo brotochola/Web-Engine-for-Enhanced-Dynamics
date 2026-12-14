@@ -42,7 +42,7 @@ export class ParticleEmitStressScene extends Scene {
       gravity: { x: 0, y: 0 },
     },
     particle: {
-      maxParticles: 65535,
+      maxParticlesPerThread: 65535,
       decals: false,
     },
     renderer: {

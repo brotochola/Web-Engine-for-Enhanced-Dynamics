@@ -24,7 +24,7 @@ function scene(pools) {
       worldHeight: 1024,
       canvasWidth: 800,
       canvasHeight: 600,
-      particle: { maxParticles: 10 },
+      particle: { maxParticlesPerThread: 10 },
       decoration: { maxDecorations: 10 },
       bullet: { maxBullets: 10 },
       physics: { maxJoints: 10 },

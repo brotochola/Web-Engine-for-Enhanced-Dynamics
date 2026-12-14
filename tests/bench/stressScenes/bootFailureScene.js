@@ -12,7 +12,7 @@ export class BootFailureScene extends Scene {
     worldWidth: 1000,
     worldHeight: 1000,
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     lighting: { enabled: false },
   };
 

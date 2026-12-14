@@ -52,7 +52,7 @@ export class CarScene extends WEED.Scene {
 
         particle: {
             noLimitFPS: false,
-            maxParticles: 10000,
+            maxParticlesPerThread: 10000,
             decals: true,
             decalsTileSize: 256,
             decalsResolution: 0.5,

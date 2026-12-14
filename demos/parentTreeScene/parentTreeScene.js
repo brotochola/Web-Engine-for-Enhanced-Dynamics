@@ -469,7 +469,7 @@ export class ParentTreeScene extends Scene {
     // Nothing reads neighbours (the magnet looks through its few crates itself).
     spatial: { numberOfSpatialWorkers: 0, maxNeighbors: 0 },
     logic: { noLimitFPS: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     physics: { subStepCount: 4, noLimitFPS: false, gravity: { x: 0, y: 1800 }, sleeping: true },
     renderer: { noLimitFPS: false },
     lighting: { enabled: false },

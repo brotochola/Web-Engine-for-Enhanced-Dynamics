@@ -600,11 +600,11 @@ export type SceneConfig = Record<string, unknown> & {
   /** The particles among the entities, the zenithal curve and the floor's decals (the rest of the keys are in PARTICLE_DEFAULTS, src/util/configDefaults.js). */
   particle?: Record<string, unknown> & {
     /**
-     * How many particles the entities' layer holds: what an emit with no `layer` draws among the sprites. Each thread that
-     * emits has a ring of the next power of two of it (at least 64). 0, the default: none, and an emit with no `layer`
-     * warns once and emits nothing. Up to 1 048 575.
+     * How many particles the entities' layer holds for each thread that emits (the page and each logic worker): what an
+     * emit with no `layer` draws among the sprites. Each such thread has a ring of the next power of two of it (at least
+     * 64). 0, the default: none, and an emit with no `layer` warns once and emits nothing. Up to 1 048 575.
      */
-    maxParticles?: number;
+    maxParticlesPerThread?: number;
     /** Where the camera looks straight down (`camera.pitch` 90, or `heightScaleY` 0): the height in px that `zenithalScaleFactor` and `zenithalAlphaFade` are measured against (default 50). */
     zenithalMaxHeight?: number;
     /** There, a particle at `z` is drawn with its scale times 1 + z / `zenithalMaxHeight` × this (default 0.5). */
@@ -1380,7 +1380,7 @@ export interface ParticleEmitConfig {
   /**
    * The layer that holds the particles: the name of a `LAYER_KIND.PARTICLES` layer (or its id). Default: the entities'
    * layer, drawn among the sprites (sorted by the y of its floor with `renderer.ySort`, else after the sprites), whose
-   * capacity is the scene's `particle.maxParticles`.
+   * capacity is the scene's `particle.maxParticlesPerThread`.
    */
   layer?: string | number;
   /**
@@ -2793,7 +2793,7 @@ export declare class Scene {
   debugFlags: DebugFlags | null;
   get numberOfLogicWorkers(): number;
   get hasParticles(): boolean;
-  get maxParticles(): number;
+  get maxParticlesPerThread(): number;
   get hasDecorations(): boolean;
   get maxDecorations(): number;
   get hasBullets(): boolean;
@@ -3863,7 +3863,7 @@ export interface LayerSceneConfigEntry {
    * ended and can be in view; past it the oldest are left out (and a warning says so once). What is off screen or has
    * ended takes no room. Default 100000.
    */
-  maxParticles?: number;
+  maxParticlesPerThread?: number;
   /**
    * `kind: LAYER_KIND.PARTICLES` with `renderer.ySort`: each particle stands among the entities at the y of its floor
    * (its height does not move it), tested pixel by pixel, so a tree in front of it hides it. Off: the layer draws at its
@@ -6060,7 +6060,7 @@ export type ParticlePresetConfig = ParticleEmitConfig;
 export declare class ParticleEmitter {
   /**
    * The one-off form: the config is read on every call. A burst fired again and again is a preset ({@link define}). A key
-   * an emit does not know throws a TypeError, as in define. Returns how many particles were emitted: 0 when the scene holds none in that layer (`particle.maxParticles` is 0, or
+   * an emit does not know throws a TypeError, as in define. Returns how many particles were emitted: 0 when the scene holds none in that layer (`particle.maxParticlesPerThread` is 0, or
    * `layer` is not a particle layer; one warning), or from a thread that cannot emit. An emit of more than the layer's
    * ring holds is cut to it, with a warning.
    */
