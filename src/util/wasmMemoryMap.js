@@ -138,8 +138,7 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * @param {null | { entities: number, transformBytes: number, colliderBytes: number, fixtureBytes?: number,
  *   chainBytes?: number }} [collect] the sprite collect's
  *   blocks (W4b, a scene without physics), with the colliders' fixtures and chain points; a component or a pool with 0
- *   bytes gets no block (E-520: the decoration collect's list, collect.decorations, is laid after every region:
- *   renderQueueMemory.js withDecorationListRegion)
+ *   bytes gets no block
  * @param {null | { preRender: boolean, pixi: boolean }} [painter] the painter sort's state (W10
  *   `painterRadix.wasm`) for each worker that sorts the main queue, one set each (painterStateRegions):
  *   `preRenderPainter*` owned by pre-render, `pixiPainter*` by Pixi, so the kernel reads the sort keys where

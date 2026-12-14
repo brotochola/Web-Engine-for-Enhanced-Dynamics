@@ -1492,32 +1492,18 @@ test('a custom layer emitted from its stash writes what the emit wrote taking th
     Transform.rotC[i] = Math.cos(i * 0.3);
     Transform.rotS[i] = Math.sin(i * 0.3);
   }
-  for (let d = 0; d < DECOS; d++) {
-    DecorationComponent.rotC[d] = Math.cos(d * 1.1);
-    DecorationComponent.rotS[d] = Math.sin(d * 1.1);
-  }
   for (let i = 0; i < rows; i++) {
-    const type = k.types[i] === 0 || k.types[i] === 2 ? k.types[i] : 0;
-    const idx = type === 2 ? k.indices[i] % DECOS : k.indices[i];
-    c.type[i] = type;
+    // Sprite rows, whose pose _writeRenderable stashes (the setup's rows of other types become sprites of their own).
+    const idx = k.types[i] === 0 ? k.indices[i] : i % N;
+    c.type[i] = 0;
     c.index[i] = idx;
     c.y[i] = Math.round(r() * 3000) * 128;
-    // What _writeRenderable stashes.
-    if (type === 0) {
-      worker._displayPose(idx, pose);
-      c.stashX[i] = pose[0];
-      c.stashY[i] = pose[1];
-      c.stashRotC[i] = pose[2];
-      c.stashRotS[i] = pose[3];
-      c.stashZ[i] = Transform.z[idx];
-    } else {
-      worker._decorationWorldXY(idx, pose);
-      c.stashX[i] = pose[0];
-      c.stashY[i] = pose[1];
-      c.stashRotC[i] = DecorationComponent.rotC[idx];
-      c.stashRotS[i] = DecorationComponent.rotS[idx];
-      c.stashZ[i] = worker._decorationZ(idx);
-    }
+    worker._displayPose(idx, pose);
+    c.stashX[i] = pose[0];
+    c.stashY[i] = pose[1];
+    c.stashRotC[i] = pose[2];
+    c.stashRotS[i] = pose[3];
+    c.stashZ[i] = Transform.z[idx];
   }
   const L = m.layout.emit.customLayers[0];
   const layerQueue = new Uint8Array(m.buffer, L.queueAByte, computeBufferSize(CLMAX));

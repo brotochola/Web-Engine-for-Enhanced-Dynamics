@@ -84,7 +84,6 @@
         "collect_sprites_aloft",
         "collect_sprites_turned_aloft",
         "any_nonzero",
-        "collect_decorations",
         "collect_roots",
         "collect_screen",
         "collect_plain",
@@ -302,7 +301,6 @@
         "collect_sprites_aloft",
         "collect_sprites_turned_aloft",
         "any_nonzero",
-        "collect_decorations",
         "collect_roots",
         "collect_screen",
         "collect_plain"

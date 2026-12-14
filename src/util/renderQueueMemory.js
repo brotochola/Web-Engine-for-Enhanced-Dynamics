@@ -59,25 +59,7 @@ function withSunFrameRegions(map, emit) {
 }
 
 /**
- * E-520: with collect.decorations (the decoration pool's size), the layout `map` (withSunFrameRegions') and after every
- * region of it the decoration collect's copy of the visible decorations' list (collectDecoList, 4 bytes an id: room for
- * either slot width), so no region of a scene without it moves (none of it is in the map's bytes). An empty region at the
- * map's end otherwise.
- * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
- */
-function withDecorationListRegion(map, collect) {
-  const bytes = collect ? (collect.decorations | 0) * 4 : 0;
-  const byte = alignToLine(map.bytes);
-  const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
-  return {
-    regions: { ...map.regions, collectDecoList: { byte, bytes, owner: 'pre-render' } },
-    bytes: end,
-    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
-  };
-}
-
-/**
- * E-193: with keyed frames (`pixiExtra.keyRows`), the layout `map` (withDecorationListRegion's) and after every region of
+ * E-193: with keyed frames (`pixiExtra.keyRows`), the layout `map` (withSunFrameRegions') and after every region of
  * it the keyed pack's marks (pixiKeyMarks, a bit a queue row of `rows`: gpuPackClient.js keyedMarksBytes), so no other
  * region moves for them (laid among Pixi's regions, they moved every region after those by their size, pre-render's
  * collect blocks among them). An empty region at the map's end otherwise.
@@ -462,9 +444,6 @@ function collectLayout(r, collect) {
     keptByte: r.collectKept.byte,
     tableByte: r.collectTable.byte,
     resultsByte: r.collectResults.byte,
-    // E-520: the decoration collect's list, room for `decorations` ids (0 and -1: none).
-    decorations: r.collectDecoList.bytes > 0 ? collect.decorations | 0 : 0,
-    decoListByte: block(r.collectDecoList),
     // W19: the bullet tick's regions (bindBulletTick's layout), or null.
     bullets: collect.bullets
       ? {
@@ -504,7 +483,7 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
 
 /**
  * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
- * added after them (sun frames, the decoration list, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
+ * added after them (sun frames, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
  * poses, pose records and keyed results, its item 4's caster ways, the emit's texture tables,
  * E-607's ray table). The ASan cases place
  * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
@@ -514,7 +493,7 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withRayTableRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), collect);
+  return withRayTableRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), collect);
 }
 
 function stampLayout(r, stamp) {

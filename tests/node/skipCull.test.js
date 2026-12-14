@@ -30,7 +30,7 @@ test('entity collect uses a per-frame skipCull branch; default still AABBs; B sk
   assert.match(preRender, /this\.skipCull = this\._skipCullMode < 0 \? this\._cullBoxHoldsWorld\(bounds\) : this\._skipCullMode === 1;/);
   const collect = preRender.indexOf('collectVisibleEntities() {');
   const adobe = preRender.indexOf('collectVisibleAdobeAnimations() {');
-  const adobeEnd = preRender.indexOf('collectVisibleDecorations() {');
+  const adobeEnd = preRender.indexOf('_storeGlowSortY(i, out) {');
   const body = preRender.slice(collect, adobe);
   const adobeBody = preRender.slice(adobe, adobeEnd);
   const skipIf = /if \(!this\.skipCull\)/g;

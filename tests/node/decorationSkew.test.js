@@ -13,7 +13,6 @@ import { DecorationPool } from '../../src/core/decorationPool.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { SKEW_C_MIN, SKEW_C_SPAN, skewMarkerC, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../../src/util/decorationSway.js';
 import { setupAttachedSway } from '../bench/attachedSwayMicrobench.mjs';
-import { setupDecorationCollect } from '../bench/decorationCollectMicrobench.mjs';
 import { setupSwayKernel, swayFrameWasm } from '../bench/decorationSwayWasmMicrobench.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -217,25 +216,6 @@ test('a swayed facing past 1 is a turn, not a shear: the world-owned sway kernel
     overUnit += assertTurned(400, `frame ${frame}`);
   }
   assert.ok(overUnit > 0, 'no facing passed 1');
-});
-
-test('the collect copies a sheared facing to the queue, and the shader reads it as the shear', async () => {
-  const s = await setupDecorationCollect({ n: 64, parents: 4 });
-  const { pre } = s;
-  // As spawn writes them: 40 world-owned and sheared down 0.4, 41 leaning 0.6.
-  D.rotC[40] = skewMarkerC(0, -0.4);
-  D.rotS[40] = 0;
-  D.rotC[41] = skewMarkerC(0.6, 0);
-  D.rotS[41] = 0.6;
-  assert.equal(s.frame(), s.n);
-  const rowOf = (i) => {
-    for (let k = 0; k < pre._renderableCount; k++) if (pre._renderableIndex[k] === i) return k;
-    throw new Error(`decoration ${i} was not collected`);
-  };
-  const p40 = drawn(pre._collectRotC[rowOf(40)], pre._collectRotS[rowOf(40)], 10, -20);
-  assert.ok(Math.abs(p40[0] - 10) < 1e-6 && Math.abs(p40[1] - (-20 - 0.4 * 10)) < 1e-5, `40: ${p40}`);
-  const p41 = drawn(pre._collectRotC[rowOf(41)], pre._collectRotS[rowOf(41)], 10, -20);
-  assert.ok(Math.abs(p41[0] - (10 - 0.6 * 20)) < 1e-5 && Math.abs(p41[1] + 20) < 1e-6, `41: ${p41}`);
 });
 
 test('sway turned off and on again is the sway it was spawned with: turning, or shearing', () => {
