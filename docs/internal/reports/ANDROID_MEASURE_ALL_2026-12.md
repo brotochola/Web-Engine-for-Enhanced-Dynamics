@@ -148,7 +148,7 @@ to 0.25 on both backends, at the same watts (R-2795). The work is the world's, n
 
 Each line says what was measured, what it would change, and whether it touches the API (that needs the owner's OK).
 
-1. **Steady pacing on the screen's refresh.** When a frame rate is held below the screen's, the renderer draws on the
+1. **Steady pacing on the screen's refresh (N-661).** When a frame rate is held below the screen's, the renderer draws on the
    refresh (requestAnimationFrame) and skips refreshes: every 3rd at 90 Hz, every 2nd at 60. At 45 Hz there is no steady
    30, only 45 or 22.5. Evidence: R-2798's uneven gaps. No API change if it is how `fixedFps` paces the renderer.
 2. **A frame-rate target the governor can lower.** On a phone that cannot hold the screen's rate, it drops to the next rate
@@ -156,11 +156,12 @@ Each line says what was measured, what it would change, and whether it touches t
    config key and its default: an API decision.
 3. **Worker counts on phones: neutral.** 1, 2 or 4 Box2D threads, and 1 or 2 logic workers, draw the same at the same watts
    (R-2791, R-2800, R-2801). Fewer threads would only free cores when another worker needs them. Low priority.
-4. **The governor's order on phones.** Rate first, then the frame's pixels, then the light. In Predator on this phone the
+4. **The governor's order on phones (N-662).** Rate first, then the frame's pixels, then the light. In Predator on this phone the
    light's levers buy least (R-2795). Branch `dx-android-profile` already brings `renderScale: 'auto'` (1.5x at most on
    tiled GPUs, R-2777) and the governor's undo and screen-drop fixes (R-2776, R-2786). Merging it waits on the owner.
-5. **The lamp atlas on a tiler.** Its 4096 x 2048 clear and store cost 1.9 ms of a 23.7 ms GPU frame (R-2790). A smaller
-   atlas, or one sized to the lamps in view, on tiled GPUs.
+5. **The lamp atlas on a tiler (E-653).** Its 4096 x 2048 clear costs 1.93 ms each time the light is drawn, every 2nd
+   frame, about 0.9 ms of a 23.7 ms GPU frame on average, as much as drawing its casters (R-2790). A smaller atlas, or
+   one sized to the lamps in view, on tiled GPUs.
 6. **E-502 (the opaque pass on tiled GPUs).** The rule that turns it off on tiled GPUs is wrong for WebGL on the Adreno:
    the pass doubles bunnyMark's frames there (R-2785). From 0.5 to 3 screens of cover it never lost a drawn frame, and it
    costs the renderer about 0.6 ms of CPU a frame (R-2789). On WebGPU it buys nothing. The GPU-side break-even needs the
