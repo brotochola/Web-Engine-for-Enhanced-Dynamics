@@ -84,24 +84,31 @@ jobs:
       - name: Bundles
         id: bundles
         run: npm run make_bundle
+      # Each step has a bound of its own, a few times its usual length, so that one that hangs (a page waiting for a
+      # worker that never starts) fails alone and the steps after it still run.
       - name: Node suite on the bundles
         if: ${{ !cancelled() && steps.bundles.outcome == 'success' }}
+        timeout-minutes: 8
         run: npm run test:node:bundle
       # smokeBundleEmbed, smokeBundleBrowser (every bundle draws, its exports, the file mode when built, decorations,
       # messages, the module forms a game's files use) and smokeNewGame (docs/guide/START.md walked, as a reader does).
       - name: Bundle smokes
         if: ${{ !cancelled() && steps.bundles.outcome == 'success' }}
+        timeout-minutes: 8
         run: npm run test:bundle
       - name: Scene cycle
         if: ${{ !cancelled() }}
+        timeout-minutes: 4
         run: node tests/bench/sceneCycleSmoke.mjs --software-gl
       - name: Play
         if: ${{ !cancelled() }}
+        timeout-minutes: 4
         run: node tests/bench/predatorPlaySmoke.mjs --software-gl
       # Two of the paths a game can pick for one job (DX-DUALPATH: the sprites packed by Pixi or by pre-render) draw the
       # same picture, byte for byte, and neither is black or empty.
       - name: Capture
         if: ${{ !cancelled() }}
+        timeout-minutes: 4
         run: >-
           node tests/bench/compareCaptures.mjs --scene /tests/bench/stressScenes/dxCaptureScene.js
           --scene-export DxCaptureScene --channel chromium --headless --software-gl --chrome-arg --mute-audio
