@@ -1,7 +1,7 @@
 // Buenos Aires: el juego. Parque Chas as the Buenos Aires demo shows it (the same package, houses, trees, cars, traffic,
 // people, light), and a player in it: an LPC character that walks with WASD and shoots where the mouse points; the
-// people it shoots fall dead as a stain on the floor (decals, as in Predators). E next to any car gets in and drives it;
-// E again gets out. The first step of the plan in docs: nothing of the engine changes, everything here is the demo's.
+// people it shoots or runs over fall dead as a stain on the floor (decals, as in Predators). E next to any car gets in
+// and drives it, as Car Scene's car drives; E again gets out. The first step of the plan in docs: nothing of the engine changes, everything here is the demo's.
 //
 //   jugador.js   the player on foot (Jugador) and at the wheel (AutoJugador), getting in and out
 //   civil.js     the barrio's people (walkers.js's Persona), killed by a bullet
@@ -42,7 +42,7 @@ SHEETS[PLAYER_SHEET] = {
 };
 
 /** How the game's help line reads. */
-const HELP = 'WASD caminar o manejar · clic disparar · E subir o bajar de un auto · Espacio freno de mano · rueda zoom';
+const HELP = 'WASD caminar · clic disparar · E subir o bajar de un auto · WASD o flechas manejar · Espacio freno de mano · rueda zoom';
 
 const _way = { x: 0, y: 0 };
 

@@ -5,15 +5,18 @@
 // it again. No animation between the two yet.
 //
 // Both follow the camera themselves, and only the one the player is in does: a player who left a car leaves it standing.
+// The car drives and moves the camera as Car Scene's PlayerCar does (its forces, its controls, its zoom out with speed),
+// and runs people over as Car Scene's people are: fast enough, they die (civil.js's killCivil); slower, they are pushed.
 
 import { Auto } from '../buenosAiresScene/cars.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import { PLAYER_BULLET, MUZZLE_FLASH } from './effects.js';
+import { Civil, killCivil } from './civil.js';
 
 const {
-  GameObject, RigidBody, Collider, DirectionalSprite, ShadowCaster, SpriteRenderer, Transform, Keyboard, Mouse, Camera,
-  BulletPool, Flash,
+  Component, GameObject, RigidBody, Collider, DirectionalSprite, ShadowCaster, SpriteRenderer, Transform, Keyboard, Mouse,
+  Camera, BulletPool, Flash,
 } = WEED;
 
 /** The player's sheet (buenosAiresGameScene.js loads it with its `shoot` rows). */
@@ -41,21 +44,29 @@ const CHEST_TO_FEET = 16;
 const REACH_PX = 26;
 /** Where the driver gets out: this far beside the car's edge (px). */
 const DOOR_GAP = 10;
-/** The camera's smoothing toward its target, and how far ahead of a moving car it looks (s). */
+/** The camera's smoothing toward its target, on foot. */
 const FOLLOW_SMOOTH = 0.12;
-const CAR_LOOK_AHEAD_S = 0.35;
 
-// The car's handling (AutoIA's numbers, a little livelier).
-const CAR_DRIVE_FORCE = 520;
-const CAR_REVERSE_SHARE = 0.5;
+// The car's handling and camera: Car Scene's (carComponent.js's CAR_DEFAULTS, playerCar.js), its px numbers over 1.5,
+// since Car Scene draws its cars 1.5 times as large as the barrio's.
+const CAR_DRIVE_FORCE = 800;
 const CAR_GRIP = 8;
+const CAR_TURN_TORQUE = 12;
+const MIN_STEER_SPEED = 27;
+const MIN_STEER_FACTOR = 0.5;
+const MAX_STEER_SPEED = 160;
+/** At rest the camera keeps the zoom the player had on foot; at this speed (px/s) and over, half of it. */
+const SPEED_FOR_MAX_ZOOM_OUT = 800;
+const ZOOM_OUT_AT_SPEED = 0.5;
+const CAR_LOOK_AHEAD_S = 0;
+const CAR_FOLLOW_SMOOTH = 0.1;
+/** A person hit by the player's car going this fast (px/s, about 32 km/h in the barrio) or faster dies; slower, is pushed. */
+const RUN_OVER_SPEED = 120;
+/** The share of the car's velocity a person it pushes takes (Car Scene's 0.35). */
+const PUSH_SHARE = 0.35;
 /** The hand brake (Space): the tyres keep this share of their grip (the editor's agarreMano, 0.12) and the car slows. */
 const HANDBRAKE_GRIP_SHARE = 0.12;
 const HANDBRAKE_SLOW_PER_FRAME = 0.97;
-const CAR_TURN_TORQUE = 11;
-const MIN_STEER_SPEED = 6;
-const MIN_STEER_FACTOR = 0.45;
-const MAX_STEER_SPEED = 160;
 /** An empty car rolls to a stop (its speed times this a frame). */
 const EMPTY_CAR_SLOW_PER_FRAME = 0.95;
 
@@ -83,6 +94,13 @@ export function nearestCar(x, y, except = -1) {
     }
   }
   return best;
+}
+
+/** The player's car's own state: the zoom the player had on foot, given back when it gets out. */
+export class ConduccionState extends Component {
+  static ARRAY_SCHEMA = {
+    footZoom: Float32Array,
+  };
 }
 
 export class Jugador extends GameObject {
@@ -188,7 +206,7 @@ export class Jugador extends GameObject {
   getIn() {
     const car = nearestCar(this.x, this.y);
     if (car < 0) return false;
-    if (!takeCar(car)) return false;
+    if (!takeCar(car, Camera.targetZoom)) return false;
     this.despawn();
     return true;
   }
@@ -199,9 +217,10 @@ export class Jugador extends GameObject {
  * (AutoIA, AutoEstacionado: their lights and beacons go with them) is despawned and an AutoJugador of its model spawned
  * at its pose, with its speed. Returns whether the player is in a car now.
  */
-export function takeCar(car) {
+export function takeCar(car, footZoom) {
   if (GameObject.is(car, AutoJugador)) {
     AutoState.drives[car] = 1;
+    ConduccionState.footZoom[car] = footZoom;
     RigidBody.sleeping[car] = 0;
     return true;
   }
@@ -213,15 +232,18 @@ export function takeCar(car) {
   const vx = RigidBody.vx[car];
   const vy = RigidBody.vy[car];
   if (!GameObject.is(car, Auto) || !GameObject.despawn(car)) return false;
-  const taken = AutoJugador.spawn({ x, y, rotation, sheet, vx, vy });
+  const taken = AutoJugador.spawn({ x, y, rotation, sheet, vx, vy, footZoom });
   return !!taken;
 }
 
 /**
  * The player's car: the barrio's car (its sheet, its body, its headlights, a police car's beacon) driven by the keyboard.
- * W and S throttle and reverse, A and D steer, Space the hand brake. AutoState.drives is 1 while the player is in it.
+ * W and S (or the arrows) throttle and reverse, A and D steer, Space the hand brake. AutoState.drives is 1 while the
+ * player is in it.
  */
 export class AutoJugador extends Auto {
+  static components = [...Auto.components, ConduccionState];
+
   onSpawned(config = {}) {
     super.onSpawned({ ...config, drives: 1 });
     const state = this.autoState;
@@ -233,6 +255,7 @@ export class AutoJugador extends Auto {
     state.maxSteerSpeed = MAX_STEER_SPEED;
     // Driven from the first frame; its neighbours are not read (the driver is the player).
     this.collider.visualRange = 0;
+    this.conduccionState.footZoom = config.footZoom || 2.5;
     if (config.vx || config.vy) {
       this.rigidBody.vx = config.vx || 0;
       this.rigidBody.vy = config.vy || 0;
@@ -249,7 +272,40 @@ export class AutoJugador extends Auto {
     }
     if (Keyboard.isPressed('e') && this.getOut()) return;
     this.drive(dtRatio);
-    Camera.followEntity(index, CAR_LOOK_AHEAD_S, FOLLOW_SMOOTH, dtRatio);
+    this.followWithCamera(dtRatio);
+  }
+
+  /** Car Scene's camera: it follows the car and zooms out as it goes faster, to half the zoom on foot. */
+  followWithCamera(dtRatio) {
+    const index = this.index;
+    const speedShare = Math.min(1, RigidBody.speed[index] / SPEED_FOR_MAX_ZOOM_OUT);
+    Camera.targetZoom = ConduccionState.footZoom[index] * (1 - speedShare * (1 - ZOOM_OUT_AT_SPEED));
+    Camera.followEntity(index, CAR_LOOK_AHEAD_S, CAR_FOLLOW_SMOOTH, dtRatio);
+  }
+
+  onCollisionEnter(other) {
+    this.runOver(other, true);
+  }
+
+  onCollisionStay(other) {
+    this.runOver(other, false);
+  }
+
+  /**
+   * A person under the car: dead when the car goes RUN_OVER_SPEED or faster (its blood thrown the way the car goes), else
+   * pushed on first contact with a share of the car's velocity (Car Scene's run-over, without its health).
+   */
+  runOver(other, firstContact) {
+    if (!GameObject.is(other, Civil) || PersonaState.person[other] !== 1) return;
+    const index = this.index;
+    const vx = RigidBody.vx[index];
+    const vy = RigidBody.vy[index];
+    if (vx * vx + vy * vy >= RUN_OVER_SPEED * RUN_OVER_SPEED) {
+      killCivil(other, vx, vy);
+    } else if (firstContact) {
+      RigidBody.vx[other] += vx * PUSH_SHARE;
+      RigidBody.vy[other] += vy * PUSH_SHARE;
+    }
   }
 
   /** The keyboard's throttle and steering, the tyres' grip (less with the hand brake), as AutoIA drives. */
@@ -257,10 +313,13 @@ export class AutoJugador extends Auto {
     const index = this.index;
     let forward = 0;
     let turn = 0;
-    if (Keyboard.isDown('w')) forward += 1;
-    if (Keyboard.isDown('s')) forward -= CAR_REVERSE_SHARE;
-    if (Keyboard.isDown('a')) turn -= 1;
-    if (Keyboard.isDown('d')) turn += 1;
+    // Car Scene's controls: W or up throttle, S or down reverse at the same force, A/D or the arrows steer.
+    const ahead = Keyboard.isDown('w') || Keyboard.isDown('arrowup');
+    const back = Keyboard.isDown('s') || Keyboard.isDown('arrowdown');
+    if (ahead && !back) forward = 1;
+    else if (back && !ahead) forward = -1;
+    if (Keyboard.isDown('a') || Keyboard.isDown('arrowleft')) turn -= 1;
+    if (Keyboard.isDown('d') || Keyboard.isDown('arrowright')) turn += 1;
     const handbrake = Keyboard.isDown(' ');
     GameObject.getHeadingAxes(index, _heading);
     const vx = RigidBody.vx[index];
@@ -316,6 +375,7 @@ export class AutoJugador extends Auto {
     const y = this.y - _heading.rightY * side;
     if (!Jugador.spawn({ x, y })) return false;
     AutoState.drives[index] = 0;
+    Camera.targetZoom = ConduccionState.footZoom[index];
     return true;
   }
 }
