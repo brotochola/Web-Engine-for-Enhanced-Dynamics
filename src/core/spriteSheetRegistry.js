@@ -577,7 +577,11 @@ class SpriteSheetRegistry {
   }
 }
 
-onSceneReset(() => SpriteSheetRegistry.clearForSceneUnload());
+// The scene's sheets go with it; N-666: and a wrong column warns again.
+onSceneReset(() => {
+  SpriteSheetRegistry.clearForSceneUnload();
+  _columnWarned.clear();
+});
 
 // ES6 module export
 

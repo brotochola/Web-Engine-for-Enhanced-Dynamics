@@ -473,5 +473,10 @@ export class VolumeShadowCaster extends Component {
   }
 }
 
-// N-75: its views of the scene's memories go with the scene.
-onSceneReset(() => VolumeShadowCaster.clearArrays());
+// N-75: its views of the scene's memories go with the scene; N-666: so does its floor scale (the next scene's camera
+// sets its own), and its mistakes warn again.
+onSceneReset(() => {
+  VolumeShadowCaster.clearArrays();
+  VolumeShadowCaster.defaultFloorScaleY = 1;
+  resetVolumeShadowCasterWarns();
+});

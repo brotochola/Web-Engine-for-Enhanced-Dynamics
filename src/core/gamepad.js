@@ -2,7 +2,7 @@
 // Pure utility class like Mouse and Keyboard - NOT a GameObject
 // Main thread polls navigator.getGamepads(); workers read SharedArrayBuffer
 
-import { onSceneReset } from '../util/sceneReset.js';
+import { onSceneResetStatics } from '../util/sceneReset.js';
 
 /**
  * Static Gamepad class for cross-worker gamepad state access.
@@ -70,8 +70,8 @@ export class Gamepad {
   static HOME = 16;
 
   // Per-thread edge state: last-seen counters + pressed-this-frame flags
-  static _lastPressCounts = null;
-  static _pressedThisFrame = null;
+  static _lastPressCounts = new Float32Array(0);
+  static _pressedThisFrame = new Uint8Array(0);
 
   /**
    * Initialize with shared data buffer.
@@ -286,7 +286,8 @@ export class Gamepad {
   // from PAD0_AXES and PAD0_BUTTONS.
 }
 
-onSceneReset(() => Gamepad.initialize(null));
+// The scene ends: its buffer, edges and pad state go with it.
+onSceneResetStatics(Gamepad);
 
 // ============================================
 // PAD-0 ERGONOMICS (Mouse-style)

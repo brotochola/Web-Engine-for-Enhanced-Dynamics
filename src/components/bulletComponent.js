@@ -56,5 +56,8 @@ export class BulletComponent extends Component {
   }
 }
 
-// N-75: its views of the scene's memories go with the scene.
-onSceneReset(() => BulletComponent.clearArrays());
+// N-75: its views of the scene's memories go with the scene, and (N-666) its pool's size.
+onSceneReset(() => {
+  BulletComponent.clearArrays();
+  BulletComponent.bulletCount = 0;
+});

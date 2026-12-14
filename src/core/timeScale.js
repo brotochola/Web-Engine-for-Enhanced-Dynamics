@@ -136,6 +136,9 @@ export class Time {
     this._simNow = null;
     this._simRun = null;
     FRAME_WALL[0] = NaN;
+    // N-666: the last read of the clock that goes, as a realm that never bound one has it.
+    SIM_LAST_SEQ[0] = -1;
+    SIM_LAST.fill(0);
   }
 
   /**

@@ -26,6 +26,8 @@
 // queue sees, on their prototypes (installed once per worker): a destroyed buffer in a submitted command buffer fails the
 // whole submit.
 
+import { onSceneReset } from '../../util/sceneReset.js';
+
 /** Pixi's CLEAR.NONE: a pass begun again keeps its attachments' contents. */
 const CLEAR_NONE = 0;
 const SLOTS = 16;
@@ -62,6 +64,12 @@ class UseStamp {
 /** The open frame of this worker, for the prototype wrappers (one Pixi renderer a worker). */
 let liveFrame = null;
 let prototypesWrapped = false;
+
+// N-666: the scene ends, and its renderer's open frame (its device and queue) goes with it. Not prototypesWrapped: the
+// wrappers stay on the prototypes, a realm's.
+onSceneReset(() => {
+  liveFrame = null;
+});
 
 function wrapPrototypes() {
   if (prototypesWrapped || typeof GPUBuffer === 'undefined' || typeof GPUTexture === 'undefined') return;

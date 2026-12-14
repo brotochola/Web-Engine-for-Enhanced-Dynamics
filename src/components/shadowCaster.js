@@ -647,8 +647,11 @@ export class ShadowCaster extends Component {
   }
 }
 
-// N-75: its views of the scene's memories go with the scene.
-onSceneReset(() => ShadowCaster.clearArrays());
+// N-75: its views of the scene's memories go with the scene; N-666: and its mistakes warn again.
+onSceneReset(() => {
+  ShadowCaster.clearArrays();
+  resetShadowCasterWarns();
+});
 
 /**
  * The members that left the API (DX-CASTER, plan §5.5's migration table; no back compat), each with what replaces it. On the

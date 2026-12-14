@@ -778,8 +778,11 @@ export class SpriteRenderer extends Component {
   }
 }
 
-// N-75: its views of the scene's memories go with the scene.
-onSceneReset(() => SpriteRenderer.clearArrays());
+// N-75: its views of the scene's memories go with the scene; N-666: and its wrong values warn again.
+onSceneReset(() => {
+  SpriteRenderer.clearArrays();
+  _gbufWarned.clear();
+});
 
 // ═══════════════════════════════════════════════════════════════════════════
 // E-533: the work of the entity's sprite methods, by index. `bits` are entity i's component bits (entityTypes.js): an

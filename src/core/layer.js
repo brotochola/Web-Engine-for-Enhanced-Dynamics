@@ -1951,8 +1951,12 @@ export class Layer {
 }
 
 // It lets go of the _postToRenderer closure (which would keep the ended renderer's Worker), resolves the pending
-// background promises and drops the views of the scene's config and uniform memories.
-onSceneReset(() => Layer.reset());
+// background promises and drops the views of the scene's config and uniform memories; N-666: and a wrong subscription warns
+// again.
+onSceneReset(() => {
+  Layer.reset();
+  Layer._subscriptionWarned.clear();
+});
 
 /** A layer's alphaBySun as the renderer reads it: 'shadow', 'night', { from, to } or null. */
 export function normalizeAlphaBySun(layerName, raw) {

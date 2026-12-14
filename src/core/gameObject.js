@@ -131,7 +131,7 @@ import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from './messages.js';
 import { Tween } from './tween.js';
 import { definesMethodBelow } from './entityHooks.js';
-import { onSceneReset } from '../util/sceneReset.js';
+import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 // E-474: the setters' hot reads as module consts, not imports. TurboFan folds a module const (and the typed arrays its
 // class holds); an import is a cell it loads and hole-checks at each use (R-1222: setXFromArgs, before E-459, did 6 cell
@@ -4241,15 +4241,6 @@ export class GameObject {
   }
 }
 
-onSceneReset(() => {
-  GameObject.classByType.length = 0;
-  GameObject.activeEntitiesData = null;
-  GameObject.forceProcessOnLogicWorker = null;
-  GameObject.entityTypeHasForcedLogicWorker = null;
-  GameObject.entityTypeForcedLogicWorkerCount = null;
-  GameObject.instances = [];
-  GameObject.neighborData = null;
-});
 
 // E-167: the realm's config and LogicWorker before the first entity binds them (and on the page, which has no worker).
 GameObject.prototype.config = EMPTY_CONFIG;
@@ -4257,6 +4248,21 @@ GameObject.prototype.config = EMPTY_CONFIG;
 GameObject.prototype._componentBits = 0;
 setEntityClassLookup((entityType) => GameObject.classByType[entityType]);
 GameObject.prototype.logicWorker = null;
+
+// The scene ends: its tables, views, types and the scene itself go with it (every static back to its load value), and
+// the config and LogicWorker the entities read (they held the scene's worker, and all it holds, until the next bound
+// its own); its types' plans; a spawn key found read-only and a despawn of another class warn again. Not
+// compileNeighborReads: the page's CSP does not change with the scene.
+onSceneResetStatics(GameObject);
+onSceneReset(() => {
+  GameObject.prototype.config = EMPTY_CONFIG;
+  GameObject.prototype.logicWorker = null;
+  typePlans.length = 0;
+  logicWorkerRef = null;
+  remoteRealm = null;
+  readOnlySpawnKeys = null;
+  _warnedDespawnOtherClass.clear();
+});
 
 // DX-GUARDS (debug build): devChecks names an entity's class, and knows whether its Box2D body is made, through these.
 setDevLookups(

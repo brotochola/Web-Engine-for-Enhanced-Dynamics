@@ -17,7 +17,7 @@ import { FlashComponent } from '../components/flashComponent.js';
 import { Transform } from '../components/transform.js';
 import { Camera } from './camera.js';
 import { debugWorkerLog } from '../util/debugLog.js';
-import { onSceneReset } from '../util/sceneReset.js';
+import { onSceneResetStatics } from '../util/sceneReset.js';
 
 /** A flash's config compiled: one row of doubles, every key with its default applied. */
 const ROW_NAMES = [
@@ -431,6 +431,6 @@ export class Flash extends GameObject {
   }
 }
 
-onSceneReset(() => {
-  if (Flash.instances) Flash.instances = [];
-});
+// The scene ends: its pool's size goes with it (its instances too, with the scene's other classes: resetEngineModules).
+// Not the presets: Flash.define runs at a module's load, once a realm, and the module outlives the scene here.
+onSceneResetStatics(Flash);

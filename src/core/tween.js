@@ -13,7 +13,7 @@ import { applyParticleEase, lerpRgb, resolveEaseId } from '../util/particleTween
 import { logicBlockRange } from '../util/logicOwner.js';
 import { EntityIdArray } from '../util/entityIdWidth.js';
 import { Messages } from './messages.js';
-import { onSceneReset } from '../util/sceneReset.js';
+import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 export const TWEEN_KIND_PAINT = 0;
 const TWEEN_KIND_XY = 1;
@@ -608,5 +608,7 @@ export class Tween {
   }
 }
 
-onSceneReset(() => Tween.unbind());
+// The scene ends: its columns, counts and listening types go with it, and a full pool warns again.
+onSceneResetStatics(Tween);
+onSceneReset(resetTweenFullWarn);
 

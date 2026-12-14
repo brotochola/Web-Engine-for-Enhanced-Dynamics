@@ -5,6 +5,7 @@
 // tests/reference/visibilitySweepJs.mjs, the kernels' parity reference.
 
 import { MAX_POLYGON_VERTICES } from '../../util/configDefaults.js';
+import { onSceneReset } from '../../util/sceneReset.js';
 
 const TWO_PI = Math.PI * 2;
 const EPSILON = 1e-5;
@@ -43,6 +44,12 @@ for (let i = 0; i < FULL_CIRCLE_SEGS; i++) {
 }
 let _warnedEventOverflow = false;
 let _warnedActiveOverflow = false;
+
+// N-666: the next scene warns again.
+onSceneReset(() => {
+  _warnedEventOverflow = false;
+  _warnedActiveOverflow = false;
+});
 
 function warnEventCap(occCount) {
   if (_warnedEventOverflow) return;

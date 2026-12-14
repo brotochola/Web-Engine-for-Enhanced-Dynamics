@@ -3,7 +3,7 @@
 // Zero allocations, direct SharedArrayBuffer access
 
 import { viewScreenToWorld } from '../util/viewBounds.js';
-import { onSceneReset } from '../util/sceneReset.js';
+import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 /**
  * Static Mouse class for cross-worker pointer state.
@@ -718,7 +718,6 @@ export class Mouse {
   }
 }
 
-onSceneReset(() => {
-  Mouse.reset();
-  Mouse._data = null;
-});
+// The scene ends: its buffer, pointers and edges go with it (Mouse.reset first, while the buffer is bound).
+onSceneResetStatics(Mouse);
+onSceneReset(() => Mouse.reset());

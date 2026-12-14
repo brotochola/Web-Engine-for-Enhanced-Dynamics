@@ -424,8 +424,12 @@ export class MeshRenderer extends Component {
   static NO_TEXTURE = MESH_NO_TEXTURE;
 }
 
-// N-75: its views of the scene's memories go with the scene.
-onSceneReset(() => MeshRenderer.clearArrays());
+// N-75: its views of the scene's memories go with the scene; N-666: and its mistakes warn again.
+onSceneReset(() => {
+  MeshRenderer.clearArrays();
+  _warnedDrawable = false;
+  _warnedVolume = false;
+});
 
 // ═══════════════════════════════════════════════════════════════════════════
 // E-537: the mesh's work by entity index, for its setters and its statics. Ints only: a double is read from

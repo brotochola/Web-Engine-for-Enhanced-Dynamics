@@ -2,6 +2,7 @@
  * Pack LiquidFun HEAP poses into a compute layer's particles SSBO.
  */
 import { LiquidFun } from '../core/liquidFun.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 export const PARTICLE_FLOATS = 8;
 
@@ -9,10 +10,20 @@ export const PARTICLE_FLOATS = 8;
 export const PARTICLE_OUT = { particleCount: 0 };
 
 let _overflowWarned = 0;
+
 let _packU32 = null;
 let _packU32Buf = null;
 let _packU32Off = 0;
 let _packU32Len = 0;
+
+// N-666: the next scene warns again, and the view of its layer's particles goes with it.
+onSceneReset(() => {
+  _overflowWarned = 0;
+  _packU32 = null;
+  _packU32Buf = null;
+  _packU32Off = 0;
+  _packU32Len = 0;
+});
 
 function u32View(particleData) {
   const buf = particleData.buffer;

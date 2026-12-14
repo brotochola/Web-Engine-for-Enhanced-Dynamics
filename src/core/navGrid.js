@@ -142,7 +142,7 @@ import {
   isStaticFlowfieldBinary,
   staticFlowfieldFromJSON,
 } from './staticFlowfieldFile.js';
-import { onSceneReset } from '../util/sceneReset.js';
+import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 /**
  * SST-10: a static flowfield's cells in shared memory, copied there once on the page. Every worker's init message then
@@ -1560,6 +1560,8 @@ export class NavGrid {
   }
 }
 
+// The scene ends: its grid's layout and views go with it (NavGrid.reset first: it closes the nav worker's port).
+onSceneResetStatics(NavGrid);
 onSceneReset(() => NavGrid.reset());
 
 // Export constants for external use

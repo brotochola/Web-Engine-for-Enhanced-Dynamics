@@ -3,6 +3,8 @@
 // creates the memory from it, with initial === maximum, before any message can arrive, and the
 // physics host checks the heap against it (box2dMemoryMismatch). See docs/internal/BOX2D_MEMORY_PLAN.md.
 
+import { onSceneReset } from '../util/sceneReset.js';
+
 /**
  * Default physics.wasmMemoryMB. 128 MB runs every scene the engine ships: the largest peak in the
  * 2026-10-24 survey was 89.7 MB (BallsHeavyStressScene, 12,004 bodies, 43k contacts); Predator's 60 MB.
@@ -14,6 +16,11 @@ export const BOX2D_MEMORY_MB_MIN = 16;
 export const BOX2D_MEMORY_MB_MAX = 2048;
 
 let warnedMemoryMB = false;
+
+// N-666: the next scene warns again.
+onSceneReset(() => {
+  warnedMemoryMB = false;
+});
 
 /**
  * Pages of 64 KB for Box2D's memory from `physics.wasmMemoryMB`: whole megabytes, clamped to

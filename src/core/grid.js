@@ -28,7 +28,7 @@ import { distanceSq2D } from '../util/utils.js';
 import { SPATIAL_DEFAULTS } from '../util/configDefaults.js';
 import { entityIdBytes } from '../util/entityIdWidth.js';
 import { NeighborAggregates } from './neighborAggregates.js';
-import { onSceneReset } from '../util/sceneReset.js';
+import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 // =============================================================================
 // CONSTANTS - Configurable via scene (defaults shown)
@@ -72,6 +72,8 @@ export class Grid {
   static cellByteSize = 0; // Bytes per cell
   static _cellIdStride = 0;
   static _headerIds = 2;
+  /** Bytes per entity id in the cells (the scene's id width). */
+  static _idBytes = 2;
   static neighborStride = 0; // Elements per entity in neighbor arrays
 
   // ===== SPATIAL GRID DATA (Single Buffer - Row Ownership) =====
@@ -587,4 +589,6 @@ export class Grid {
   }
 }
 
+// The scene ends: its grid's views and its size go with it (Grid.reset first: its views, and the neighbour sums').
+onSceneResetStatics(Grid);
 onSceneReset(() => Grid.reset());

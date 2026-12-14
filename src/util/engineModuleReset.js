@@ -7,8 +7,10 @@
 // N-666 (F5): each module resets its own state, beside it (sceneReset.js onSceneReset); this runs those resets, and
 // does what is no module's: the scene's own classes and its generator.
 import { runSceneResets } from './sceneReset.js';
-// N-666: decorationPool.js is being changed by another agent this round (F13): its reset moves beside it after the merge.
+// N-666: decorationPool.js and meshGeometry.js are being changed by another agent this round (F13): their resets move
+// beside their state after that merge.
 import { DecorationPool } from '../core/decorationPool.js';
+import { MeshGeometry } from '../core/meshGeometry.js';
 
 /**
  * The engine's module state of the scene that ends, cleared.
@@ -36,4 +38,7 @@ export function resetEngineModules(entityClasses, componentClasses, rng) {
 
   runSceneResets();
   DecorationPool.reset();
+  // N-666: its views of the scene's mesh memory and its warnings (the page put them back only at the next scene's start;
+  // a kept worker, never).
+  MeshGeometry.reset();
 }

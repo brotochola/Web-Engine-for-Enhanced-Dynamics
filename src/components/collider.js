@@ -794,8 +794,13 @@ class Collider extends Component {
   }
 }
 
-// N-75: its views of the scene's memories go with the scene.
-onSceneReset(() => Collider.clearArrays());
+// N-75: its views of the scene's memories go with the scene; N-666: and its mistakes warn again.
+onSceneReset(() => {
+  Collider.clearArrays();
+  _chainFailWarned.clear();
+  _noFootprintWarned.clear();
+  _concaveWarned.clear();
+});
 
 // ES6 module export
 export { Collider };

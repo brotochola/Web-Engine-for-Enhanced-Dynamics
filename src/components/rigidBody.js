@@ -48,6 +48,8 @@ let _warnedDynamicChain = false;
  * its onSpawned run on one). The spawn's sync keeps that mass; a shape setter's sync replaces it and clears the mark.
  */
 let massByHand = new Uint8Array(0);
+/** massByHand when no slot has a mark: a realm that never ran a scene, or after one (no allocation at a scene's end). */
+const NO_MASS_MARKS = massByHand;
 
 /**
  * RigidBody.static value for a dynamic body made static only because its
@@ -672,8 +674,13 @@ export class RigidBody extends Component {
   }
 }
 
-// N-75: its views of the scene's memories go with the scene.
-onSceneReset(() => RigidBody.clearArrays());
+// N-75: its views of the scene's memories go with the scene; N-666: so do its slots' hand-set masses, and a dynamic
+// chain warns again.
+onSceneReset(() => {
+  RigidBody.clearArrays();
+  massByHand = NO_MASS_MARKS;
+  _warnedDynamicChain = false;
+});
 
 /**
  * E-474: the class as a module const for the work below and the statics above. TurboFan folds a module const; a module

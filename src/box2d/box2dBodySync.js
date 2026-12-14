@@ -100,6 +100,7 @@ export function bindBodySyncBuffers(buffers) {
     pendingList = null;
     pendingListCount = 0;
     pendingOverflow = 0;
+    dirtyDeferDepth = 0;
     batchOpen = false;
     poseSlots = null;
     return null;

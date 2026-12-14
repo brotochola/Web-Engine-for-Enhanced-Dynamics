@@ -4,7 +4,7 @@
 // Supports all keys with both lowercase and uppercase access (e.g., Keyboard.a or Keyboard.A)
 
 import { unknownKey } from './debug/devChecks.js';
-import { onSceneReset } from '../util/sceneReset.js';
+import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 /** N-247: the most key names Keyboard remembers resolved (a game asks for a few dozen). */
 const INDEX_CACHE_MAX = 512;
@@ -14,8 +14,8 @@ export class Keyboard {
   static _keyIndexMap = null; // Map of key names to input buffer indices
   static _keyCount = 0;
   static _pressCounterOffset = -1; // Offset of press counters in _inputData
-  static _lastPressCounts = null; // Per-thread snapshot of SAB press counters
-  static _pressedThisFrame = null; // Stable edge flags updated once per frame
+  static _lastPressCounts = new Int32Array(0); // Per-thread snapshot of SAB press counters
+  static _pressedThisFrame = new Uint8Array(0); // Stable edge flags updated once per frame
   /** Own-property key getters stamped in initialize(); deleted on re-init. */
   static _stampedKeys = [];
   /**
@@ -212,6 +212,9 @@ export class Keyboard {
   }
 }
 
-onSceneReset(() => Keyboard.initialize(null, null));
+// The scene ends: its buffer, key map and edges go with it, and the key names it stamped on Keyboard (first, while
+// _stampedKeys still lists them).
+onSceneResetStatics(Keyboard);
+onSceneReset(() => Keyboard._unstampKeyProps());
 
 export default Keyboard;

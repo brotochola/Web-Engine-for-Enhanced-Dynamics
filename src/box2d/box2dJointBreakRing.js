@@ -1,5 +1,6 @@
 // ESM facade over box2dJointBreakRingImpl.js
 import './box2dJointBreakRingImpl.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const R = globalThis.Box2dJointBreakRing;
 
@@ -12,3 +13,6 @@ export const isJointBreakRingBound = R.isJointBreakRingBound;
 export const publishJointBreak = R.publishJointBreak;
 export const drainJointBreakRing = R.drainJointBreakRing;
 export const initialJointBreakCursor = R.initialJointBreakCursor;
+
+// N-666: the scene ends, and its ring's views go with it.
+onSceneReset(() => bindJointBreakRing(null));
