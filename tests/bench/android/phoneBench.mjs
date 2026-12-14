@@ -6,10 +6,14 @@
  *
  *   node tests/bench/android/phoneBench.mjs --scene /demos/ballsScene/ballsScene.js --scene-export BallsScene
  *     [--query k=v&…] [--backend webgl|webgpu] [--viewport device|page] [--warmup-ms 8000] [--duration-ms 10000]
- *     [--bundle] [--shot] [--port 8001] --output tests/results/android/run.json
+ *     [--bundle] [--shot] [--port 8001] [--no-draw] --output tests/results/android/run.json
  *
  * --port reads the page from another server on this PC (a worktree's, `PORT=8001 npm run dev` there): the phone's
  * localhost:port is reversed to it.
+ * --no-draw: the workers' own time without the GPU's (noDrawSource.mjs). The PC appends that block to the Pixi worker's
+ * module through Playwright; here every worker the page starts waits for it before its first line, because the page
+ * comes from a plain server and the bundle starts its workers from blob URLs. Only the renderer draws, so the others
+ * are not changed by it.
  *
  * Needs `adb.mjs connect` first (the tunnels). Why raw CDP: Playwright's connectOverCDP attaches to every tab the owner
  * has open and hangs, and Chrome on Android refuses /json/new, so the run reuses an empty new tab (or one already on
@@ -22,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { CDP_PORT, SERVER_PORT, chromeToFront, connectPhone, phoneState, reversePort, screenshot, withPhoneLock } from './adb.mjs';
 import { findReusableTab, openCdp } from './cdp.mjs';
 import { parseArgs } from '../microbenchHelpers.mjs';
+import { NO_DRAW_SOURCE } from '../noDrawSource.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -64,11 +69,24 @@ export async function runOnPhone(o) {
   const url = `http://localhost:${port}/tests/bench/integratedWorkerBenchmark.html?${qs}`;
   const cdp = await openCdp(tab.webSocketDebuggerUrl);
   const record = { url, scene: o.scene, sceneExport: o.sceneExport, query: o.query || '', backend: o.backend || 'scene',
-    serial, heatBefore, heatAfter: null, env: null, levels: [], console: cdp.log, error: null, result: null };
+    noDrawWorkers: o.noDraw ? 0 : -1, serial, heatBefore, heatAfter: null, env: null, levels: [], console: cdp.log, error: null,
+    result: null };
+  // The block is sent before the resume, not awaited: the session runs them in order, and a worker that evaluated
+  // nothing until it ran would never start (phoneGpuRecorder.mjs does the same).
+  if (o.noDraw) {
+    cdp.onEvent((msg) => {
+      if (msg.method !== 'Target.attachedToTarget') return;
+      const { sessionId } = msg.params;
+      record.noDrawWorkers++;
+      cdp.evaluate(NO_DRAW_SOURCE, sessionId).catch((e) => cdp.log.push(`no-draw: ${e.message}`));
+      cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => {});
+    });
+  }
   const t0 = Date.now();
   try {
     await cdp.send('Page.enable');
     await cdp.send('Inspector.enable');
+    if (o.noDraw) await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     await cdp.send('Page.navigate', { url });
     await sleep(1500);
     await cdp.send('Runtime.enable');
@@ -86,6 +104,7 @@ export async function runOnPhone(o) {
     record.bootStartMs = Date.now() - t0;
     await cdp.evaluate(`window.__WEED_BENCHMARK__.prepare(${JSON.stringify(opts)}).then(() => true)`);
     record.bootMs = Date.now() - t0 - record.bootStartMs;
+    if (o.noDraw && record.noDrawWorkers < 1) throw new Error('--no-draw caught no worker');
     const tStart = Date.now();
     const tick = async (untilMs) => {
       while (Date.now() - tStart < untilMs) {
@@ -110,6 +129,7 @@ export async function runOnPhone(o) {
     record.fatal = await cdp.evaluate('document.getElementById("fatal-error-overlay")?.textContent?.replace(/\\s+/g, " ").trim().slice(0, 600) || null')
       .catch(() => null);
   } finally {
+    if (o.noDraw) await cdp.send('Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false }).catch(() => {});
     cdp.close();
   }
   record.heatAfter = phoneState(serial);
@@ -125,7 +145,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const r = await withPhoneLock('phoneBench', () => runOnPhone({ scene: a.scene, sceneExport: a['scene-export'], query: a.query, backend: a.backend,
     viewport: a.viewport, warmupMs: Number(a['warmup-ms'] || 8000), durationMs: Number(a['duration-ms'] || 10000),
-    bundle: Boolean(a.bundle), shot: Boolean(a.shot), port: Number(a.port) || 0, output: path.resolve(a.output) }));
+    bundle: Boolean(a.bundle), shot: Boolean(a.shot), port: Number(a.port) || 0, noDraw: Boolean(a['no-draw']),
+    output: path.resolve(a.output) }));
   if (!r.ok) { console.log(`FAILED: ${r.error}`); process.exit(1); }
   const s = r.summary;
   console.log(`drawn ${s.drawnFps.toFixed(1)} fps, main ${s.mainFps.toFixed(1)} fps; ` +

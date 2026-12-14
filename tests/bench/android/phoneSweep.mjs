@@ -5,10 +5,12 @@
  *
  *   node tests/bench/android/phoneSweep.mjs --list all --backends webgl,webgpu --name health-2026-12-13
  *     [--warmup-ms 5000] [--duration-ms 5000] [--pause-ms 10000] [--only balls,boids] [--shot] [--bundle] [--resume]
- *     [--port 8002]
+ *     [--port 8002] [--no-draw] [--query k=v&…]
  *
  * --port: another server on this PC (a clean worktree's, `PORT=8002 npm run dev` there), so the main folder's
  * uncommitted edits do not reach the phone.
+ * --no-draw: the workers' own time without the GPU's (phoneBench.mjs).
+ * --query: added to every scene's own query (weedBundle=weed.prod.bundle.esm.min.js with --bundle: the production bundle).
  * --list all: the 97 scenes measure:all can time (ALL_SCENE_PATHS, demos first); ci: sceneAb.mjs's nine.
  * Each run goes to tests/results/android/<name>/<scene>.<backend>.json, one line per run to the console and to
  * progress.log beside them (a window can tail it), and the table to summary.md at the end. --resume skips runs whose
@@ -119,8 +121,8 @@ async function main() {
         let r;
         try {
           await assertServerUp(port);
-          r = await runOnPhone({ serial, port, scene: scene.path, sceneExport: scene.exportName, query: scene.query, backend,
-            warmupMs, durationMs, bundle: Boolean(a.bundle), shot: Boolean(a.shot), output });
+          r = await runOnPhone({ serial, port, scene: scene.path, sceneExport: scene.exportName, query: [scene.query, a.query].filter(Boolean).join('&'), backend,
+            warmupMs, durationMs, bundle: Boolean(a.bundle), shot: Boolean(a.shot), noDraw: Boolean(a['no-draw']), output });
         } catch (e) {
           // The phone itself went away (screen locked, Chrome closed, adb dropped): stop, --resume goes on from here.
           log(`STOPPED at ${scene.key} ${backend}: ${e.message}`);
