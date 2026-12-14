@@ -5,6 +5,7 @@ import { resolveNeighborAggregates } from './neighborAggregatesSpec.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from './renderQueueMemory.js';
 import { createNavigationMemory } from './navigationMemory.js';
 import { createMeshPoseLists, meshPoseCapacity } from './meshPoseList.js';
+import { createParentPoseLists, parentPoseCapacity } from './parentPoseList.js';
 import { createNavRequestRings } from './navRequestRing.js';
 import { GameObject } from '../core/gameObject.js';
 import { Transform } from '../components/transform.js';
@@ -568,7 +569,7 @@ export function staticsRowsNeeded(scene) {
   const { config } = scene;
   const maxSprites = resolveMaxVisibleRenderables(scene);
   let rows = 0;
-  if (Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config)) {
+  if (entitiesDrawKeyed(scene)) {
     rows = keyedStaticsNeed({
       entities: scene.totalEntityCount,
       decorations: config.decoration?.maxDecorations | 0,
@@ -579,6 +580,17 @@ export function staticsRowsNeeded(scene) {
   }
   const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER;
   return indexed ? Math.max(rows, maxSprites) : rows;
+}
+
+/**
+ * E-177: whether the entities' batch draws keyed frames: their sprites go keyed (keyedSpritesEnabled) in a scene with
+ * sprites, or (DX-GPUDECO, its plan's decision 4) with decorations, which every keyed frame merges into the entities'
+ * stream from the decorations' copy, so a scene with decorations and no sprite class draws them all the same.
+ */
+function entitiesDrawKeyed(scene) {
+  const { config } = scene;
+  const sprites = Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass);
+  return (sprites || (config.decoration?.maxDecorations | 0) > 0) && keyedSpritesEnabled(config);
 }
 
 export function resolveMaxVisibleRenderables(scene) {
@@ -617,7 +629,7 @@ export function renderQueueMemorySpec(scene) {
   const maxVisibleRenderables = resolveMaxVisibleRenderables(scene);
   // E-162: room for indexed frames where pre-render sorts the sprites (the painter whose order they follow).
   // DX-ONEPATH step 1(c): and wherever pre-render runs the keyed pack (its slots there, an update a row).
-  const keyedPack = Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass) && preRenderKeyedPack(config);
+  const keyedPack = entitiesDrawKeyed(scene) && preRenderKeyedPack(config);
   const indexed = keyedPack || (ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
     && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null));
   const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed, keyedPack);
@@ -891,7 +903,7 @@ function emitBlocks(scene) {
   // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
   const lpcOn = Boolean(pools.LpcAnimComponent?.ComponentClass);
   const maxSprites = resolveMaxVisibleRenderables(scene);
-  const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config);
+  const pixiKeyed = entitiesDrawKeyed(scene);
   // Every keyed group takes its keys, or the scene does not load: no group is left to plain rows for want of room.
   if (pixiKeyed) {
     assertKeyedStaticsFit(config, {
@@ -1544,6 +1556,12 @@ export function createSceneSharedBuffers(scene) {
   // ShadowCaster's volume is its entity's mesh too: a place for each volume the scene keeps room for.
   scene.buffers.meshPoseCapacity = meshPoseCapacity(scene.registeredClasses, SpriteRenderer, MeshRenderer) + volumePoseCapacity(scene);
   scene.buffers.meshPoseLists = createMeshPoseLists(scene.buffers.meshPoseCapacity);
+  // DX-GPUDECO: per render-queue buffer, the poses pre-render drew the parents of attached decorations at, which Pixi
+  // writes into the decorations' copy (null when no entity can hold a decoration).
+  const decoration = scene.config.decoration;
+  scene.buffers.parentPoseCapacity = parentPoseCapacity(
+    (decoration.maxAttachedDecorationsPerEntity | 0) > 0 ? scene.totalEntityCount : 0, decoration.maxDecorations);
+  scene.buffers.parentPoseLists = createParentPoseLists(scene.buffers.parentPoseCapacity);
   // E-213: a nav request ring per logic worker, with navigation on.
   scene.buffers.navRequestRings = scene.config?.navigation?.enabled
     ? createNavRequestRings(scene.config?.logic?.numberOfLogicWorkers | 0)
