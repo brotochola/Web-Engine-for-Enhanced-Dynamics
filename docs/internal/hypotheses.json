@@ -31172,7 +31172,10 @@
         "resolveAttachedDecorations removed"
       ],
       "statusText": "Asked for by the owner, 2026-12-14: one path for every decoration, no fallback; an attached one updates its place from its parent on the GPU. Supersedes E-203's \"decorations with a parent stay on today's path\" and GPU_BULLETS_PLAN's line on them. Plan only: steps 0 to 8 in GPU_DECORATIONS_PLAN.md; four API points and six open questions for the owner's OK.",
-      "next": "Step 0 (the ?attached knobs, attachedGpuMicrobench, today's numbers) when the owner says it starts; the bug rows filed with it go first."
+      "next": "Step 0 (the ?attached knobs, attachedGpuMicrobench, today's numbers) when the owner says it starts; the bug rows filed with it go first.",
+      "records": [
+        "R-2826"
+      ]
     },
     {
       "date": "2026-12-14",
@@ -57243,6 +57246,15 @@
         "fa34166c",
         "36a4abf2"
       ]
+    },
+    {
+      "id": "R-2826",
+      "date": "2026-12-14",
+      "time": "19:00",
+      "timeFrom": "recorded",
+      "title": "Step 0: today's cost of attached decorations on main (particle 2.72 ms at 150 000 attached, 0.90 ms in Buenos Aires)",
+      "verdict": "note",
+      "text": "DX-GPUDECO step 0, today's numbers on main (ab5851fb, v0.19.3), this PC, one run each (`--src`, headless, `--no-collect-detailed-stats`), 2026-12-14 18:56-19:00. STEP_MS − WAIT_MS, p50 of the exact frames, in ms:\n\n| Scene | particle | pre-render | Pixi |\n| --- | --- | --- | --- |\n| decorationSwayStressScene `?decorations=150000&attached=200` | 2.72 | 0.40 | 0.34 |\n| Buenos Aires | 0.90 | 1.03 | 2.27 |\n| procedural tree | 0.06 | 0.18 | 0.43 |\n| carScene | 0.11 | 0.18 | 0.45 |\n\n- Kernel `attachedSwayMicrobench` (Node): the attached pass costs 0.53 ms a frame for 40 000 branches in the trees case (13 ns a decoration, 2 160 on screen), 1.00 ms in the sway case and 0.62 ms in the walls case.\n- GPU, decorationSwayStressScene on WebGL: 0.093 ms in the sprite draws on the GTX 1650 (installed Chrome, P8 clock 360 MHz, 24 % busy). This scene caps the queue at 256 rows (`maxVisibleRenderables: 256`) and fixes its backend to WebGL, so it cannot weigh an attached decoration's GPU cost. That comparison moves to decoChurnStressScene `?attached=K` (new knob, lane L5) and Buenos Aires, on both GPUs and both backends, against main at the end.\n- Verdict: the premise holds where attached decorations are many. The particle worker spends 2.7 ms on 150 000 of them and 0.9 ms in Buenos Aires, all of which DX-GPUDECO removes. In the small demos the attached work is under 0.1 ms; there the judge is that no worker gets worse."
     }
   ],
   "leads": [
