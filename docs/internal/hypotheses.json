@@ -30791,6 +30791,24 @@
       "next": "Merge dx-android-profile once the owner reviews it (it also brings renderScale 'auto' and autoQuality 'auto', API changes he decides). DX-AUTOQUALITY stays parked otherwise."
     },
     {
+      "id": "N-663",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "repeatReadsGlsl and repeatReadsWgsl return null both for 'no atlas read' and 'the pattern matched nothing': a reformatted sprite shader silently loses its repeat program and N-563 comes back",
+      "aliases": [
+        "repeat program silent null",
+        "repeatReadsGlsl null",
+        "repeat twin regex miss"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "External review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F4), by reading src/render/repeatPrograms.js: the twin is made by a regex over the pass's final shader text, and a text with no match returns null, the same answer as a shader that never reads the atlas. A sprite pass whose read is written another way (a variable, spaces, a new bias form) draws every frame with the first program and the mip line at each repeat's edge (N-563) is back, with no error. tests/bench/gpuPass/passes.js hides it the same way (`?? spec.glsl.fragment`).",
+      "next": "A text that still reads uTexture after the rewrite throws, naming the pass; null stays only for a shader with no atlas read at all. A test per sprite pass that its twin exists, and one that a read the regex does not know throws."
+    },
+    {
       "id": "E-653",
       "kind": "gpu",
       "area": "render",
