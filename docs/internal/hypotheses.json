@@ -30823,7 +30823,7 @@
       "id": "N-664",
       "kind": "bug",
       "area": "api",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "title": "Transform, SpriteRenderer, AdobeAnimComponent and LpcAnimComponent keep an isItOnScreen column that no thread writes: a game that reads it always sees 0",
       "aliases": [
@@ -30832,7 +30832,9 @@
         "SpriteRenderer.isItOnScreen"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2814"
+      ],
       "result": "",
       "statusText": "Found 2026-12-14 while the bible's worker roles were brought up to date (N-660's follow-up). The four columns are public (types/weed.d.ts, MEMORY_STRUCTURE.md), their comments say pre-render publishes them, and nothing in src/ or wasm/ writes them but the spawn's reset to 0. Screen visibility moved to the logic worker (Camera.isOnScreen against the drawn camera, onScreenEnter/onScreenExit from screenVisibilityData). The physics debug overlay's shortcut on SpriteRenderer.isItOnScreen never fires and falls back to its box test (harmless). DecorationComponent.isItOnScreen is written and read: not part of this.",
       "next": "The owner's call (an API change): remove the four columns, their types and the guide's lines, and the debug overlay's shortcut; or write them again from one place. Recommended: remove them (one way to ask: Camera.isOnScreen and the listeners)."
@@ -56819,6 +56821,20 @@
         "ff84fc35",
         "29ee77be",
         "3c6eb3c9"
+      ]
+    },
+    {
+      "id": "R-2814",
+      "date": "2026-12-14",
+      "time": "15:39",
+      "timeFrom": "recorded",
+      "title": "The four isItOnScreen columns no thread wrote are gone",
+      "verdict": "kept-hygiene",
+      "text": "The owner's word, 2026-12-14: \"si nadie lo usa y tenemos Camera.isOnScreen(x,y), podemos borrarlo\". Commit cc242060: Transform.isItOnScreen, SpriteRenderer.isItOnScreen, AdobeAnimComponent.isItOnScreen and LpcAnimComponent.isItOnScreen are gone from the schemas, the physics host's TRANSFORM_SCHEMA mirror, the spawn's resets, the physics debug overlay's shortcut (its box test stays), weed.d.ts and MEMORY_STRUCTURE.md. DecorationComponent.isItOnScreen stays (written and read).\n\nLayouts: transformParent.test.js checks the host's mirror (keys, order, the link region's bytes); every Transform column's byte offset matched between the host and the engine. No kernel addresses these columns by position (column tables take each column's own byteOffset; block sizes walk the schema by name). The save's golden was taken again (17 718 -> 17 462 bytes): the format version is unchanged and an old save's unknown field is skipped on load.\n\nChecks: 43 targeted files 392/392 on the branch, then the full suites on the merged tree (below).\n\nMerged as a4485520 with a test fix (2265dac4: saveSpawnPins found its entities by an x range, which a seeded filler entity fell into once the columns went). Full suites on main: test:node 4862/4862, test:demos 225/225.\n\nVerdict: done, by the owner's word.",
+      "commits": [
+        "cc242060",
+        "2265dac4",
+        "a4485520"
       ]
     }
   ],
