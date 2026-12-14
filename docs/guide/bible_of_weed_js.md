@@ -9,7 +9,7 @@ Engine-focused notes for the current `src/` architecture.
 | Entity indices | `config.entityIdWidth` **'auto'** (default): `Uint16` (`0..65534`) while the scene's pools hold at most 65535 entities, `Uint32` past that, ceiling **1048575**. `16` or `32` forces one |
 | Total pooled entities | `65535` at 16-bit ids, `1048575` at 32, with physics too (Box2D's tables are sized from the scene: about 1.1 KB of Box2D memory a body, so raise `physics.wasmMemoryMB` with the count) |
 | Decoration / bullet pools | `decoration.maxDecorations`, `bullet.maxBullets`, each up to **1048575**. A pool of at most 65535 keeps `Uint16` slot ids (`0..65534`); past that it takes `Uint32` ones, decided per pool from its own maximum, whatever `entityIdWidth` is |
-| Particles | `particle.maxParticles` (the entities' layer, up to **1048575**) and a particle layer's `maxParticles`. A particle has no slot id: each thread that emits has a ring of the next power of two of it ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)) |
+| Particles | `particle.maxParticlesPerThread` (the entities' layer, up to **1048575**) and a particle layer's `maxParticlesPerThread`. A particle has no slot id: each thread that emits has a ring of the next power of two of it ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)) |
 | QuerySystem component mask width | `64` components |
 | QuerySystem entity-type mask width | `64` entity types |
 | Spatial grid cells | No 65535 cap. The neighbor-cell cache is `Uint16` until `totalCells > 65535`, then `Uint32` |
@@ -19,7 +19,7 @@ Engine-focused notes for the current `src/` architecture.
 | Joint entity ids | Width 16 packs `(entityA << 16) \| entityB`. Width 32 stores `entityA` and `entityB` as two `Uint32` columns. The joint **slot** stack stays `Uint16` |
 | Collision layers | `32` (Uint32 bitmask) |
 | Audio mixer slots | `128` default (`audio.maxSlots`) |
-| Audio buses | `8` (`SoundManager.MAX_CHANNELS`) |
+| Audio channels | `8` (`SoundManager.MAX_CHANNELS`) |
 | Max rendering layers | `16` (`Layer.MAX_LAYERS`) |
 | ColliderFixture pool | `physics.maxFixturePoolSize` (global slots, default `0`) |
 | Explicit mesh vertices | `renderer.maxMeshVerts`, default `0`. `Uint16` vertex counts and indices up to `65535`, `Uint32` past that, cap `1048576`. `renderer.maxMeshIndices` caps at `4194304` |
@@ -38,7 +38,7 @@ Every scene defines:
 
 - `static config` (engine settings)
 - `static assets` (textures/spritesheets; optional prebaked `bigAtlas`; flowfields, shaders, tilemaps; the scene's own `files`; `.lpc` characters, `LpcCharacters`)
-- `static audios` (optional: each sound once, with its bus, volume, pitch and recordings; see "Sound")
+- `static audios` (optional: each sound once, with its channel, volume, pitch and recordings; see "Sound")
 - `static entities = [[EntityClass, poolSize], ...]`
 - `static queries = [[ComponentClass, ...], ...]` (optional hot active query combinations)
 - `static sharedResources = [[SharedResourceClass, schema], ...]` (optional world blobs — not SoA × entityCount)
@@ -52,7 +52,7 @@ class MyScene extends WEED.Scene {
     spatial: { cellSize: 128, numberOfSpatialWorkers: 1 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 4 }, // enabled defaults true; false skips Box2D WASM
-    particle: { maxParticles: 2000 },
+    particle: { maxParticlesPerThread: 2000 },
     decoration: { maxDecorations: 1000 },
   };
 
@@ -83,7 +83,7 @@ Sun.skyLight = 0.3;
 Scene.config.lighting.sun.skyLight; // 0.3 (as a float32: 0.30000001192092896)
 ```
 
-`Sun` stays where the sun's computed state is read while it runs: `Sun.hour`, `Sun.nightFactor`, the shadows' direction and length. While the day cycle runs it sets the sun's angle, elevation, intensity and colour every frame, through the config as through Sun. In a scene without lighting (or without a sun) a live key keeps what you write and changes nothing.
+`Sun` stays where the sun's computed state is read while it runs: `Sun.hour`, `Sun.nightFactor`, the shadows' direction and length. While the day cycle runs it sets the sun's angle, elevation (both radians, as every angle), intensity and colour every frame, through the config as through Sun. In a scene without lighting (or without a sun) a live key keeps what you write and changes nothing.
 
 Every other key applies when the scene loads. Writing it while the scene runs throws a TypeError that names the key, for example `config.renderer.resolution applies when the scene loads: set it in the scene's static config`. So do a key the scene never had and a `delete`. Such a write used to change the page's copy and none of the workers. To change such a key, set it in `static config` and load the scene again. An entity's `this.config` (`GameObject.config`) is the config as it loaded: it is fast to read in a hot loop, and live values come from `Scene.config`.
 
@@ -327,13 +327,13 @@ floor.
 
 Characters of one body have nearly the same normals under the same piece, so a scene with many keeps them once: two
 characters' maps of one piece become one when the mean angle between their normals is at most
-`assets.shareNormalsWithinDegrees` of the scene's config (15 by default), and what the shared map lacks under a piece
+`assets.shareNormalsWithinAngle` of the scene's config (radians, `Math.PI / 12`, 15°, by default), and what the shared map lacks under a piece
 (longer hair, a wider skirt) is filled with that piece's own normals. A baked atlas keeps the maps as they were shared when it was baked. The normal maps of the 47 characters in
-`demos/img/lpc/` take 50 MB of video memory at 0, 17 at 10 degrees and 7 at 15.
+`demos/img/lpc/` take 50 MB of video memory at 0, 17 at 0.17 (10°) and 7 at π/12 (15°).
 
 ```javascript
 static config = {
-  assets: { shareNormalsWithinDegrees: 10 }, // closer to each character's own maps, more video memory; 0: only identical maps
+  assets: { shareNormalsWithinAngle: 0.17 }, // radians (10°): closer to each character's own maps, more video memory; 0: only identical maps
 };
 ```
 
@@ -761,7 +761,7 @@ class Lift extends GameObject {
 Decorations parented to an entity are tracked in a **shared attachment table** (not on the pooled `GameObject` instance). You do **not** need `this._myDeco = this.addDecoration(...)`: read the index back with `getAttachedDecorationIndex(slot)` (below). A plain field set in `onSpawned` lives on the object of the worker that spawned the entity, and with two or more logic workers another worker may tick it (the debug build warns: [COMMON_MISTAKES.md](./COMMON_MISTAKES.md)); keep such a value in a component column, or pin the class. Never create a field lazily in `tick()` (`if (this._myDeco === undefined) ...`): a field added after construction changes the pooled object's hidden class and deoptimizes every tick that reads it.
 
 - `addDecoration(texture, localX, localY, scaleX, scaleY, innerZ, extra?)` → decoration **pool index** (or `-1` if spawn/attach failed). Order of attachment is the order of successful `addDecoration` calls while spawned.
-- **innerZ** is signed, clamped to **`DECORATION_INNER_Z_MIN`..`DECORATION_INNER_Z_MAX`** (default scale **128** → **−127..126**). The entity sprite sorts at implicit **0**; **negative** `innerZ` draws **behind** the parent body. Under `renderer.ySort` an attached decoration takes its parent's own key: the parent sprite's foot line on the pose it is drawn at, rounded to a pixel, in its `zIndex` band (its drawn y when it has no sprite), so `innerZ` holds whatever the parent's anchor, sub-pixel position or physics interpolation. Without any layer that y-sorts, decorations get no key and draw in collect order. Constants live in `configDefaults.js` / `WEED` exports (`DECORATION_Y_SORT_SCALE`, `DECORATION_INNER_Z_*`). Light glow sprites use a **separate** render path with `ENTITY_GLOW_SORT_BIAS`; the very top slot in the band is reserved for glow, not child decorations.
+- **innerZ** is signed, clamped to **`DECORATION_INNER_Z_MIN`..`DECORATION_INNER_Z_MAX`** (default scale **128** → **−127..126**). The entity sprite sorts at implicit **0**; **negative** `innerZ` draws **behind** the parent body. Under `renderer.ySort` an attached decoration takes its parent's own key: the parent sprite's foot line on the pose it is drawn at, rounded to a pixel, in its `zIndex` band (its drawn y when it has no sprite), so `innerZ` holds whatever the parent's anchor, sub-pixel position or physics interpolation. Without any layer that y-sorts, decorations get no key and draw in collect order. Constants live in `configDefaults.js` / `WEED` exports (`DECORATION_Y_SORT_SCALE`, `DECORATION_INNER_Z_*`). Light glow sprites use a **separate** render path and sort at `DECORATION_Y_SORT_SCALE − 1` (127 at the default scale), one above `DECORATION_INNER_Z_MAX`: the very top slot in the band is reserved for glow, not child decorations.
 - **sortOffsetY** (`extra.sortOffsetY`; any `Decoration.spawn` config too): world px added to the y the decoration sorts at, which is its parent's sort line when attached (the parent's y, rounded to a pixel, for a parent with no sprite or a feet-anchored one) and its own y when world-owned. It does not move where it is drawn (`localX`/`localY`, `offsetX`/`offsetY`) or the point it is culled at (its own position, parent + local, with the `preRender.cullingRatio` margin widened by the largest reach any decoration of the pool has from its position to a corner of its sprite, so a tall one shows while any part of it is on screen), and it does not turn with the parent. A tall sprite cut into pieces can sort each piece at its foot: hang each piece of a wall column at its centre (`anchorY: 0.5`) and give it `sortOffsetY` = the column's base y − the entity's y. Default 0 (sorts with its parent). `Decoration.get(i).sortOffsetY` reads or changes it; the next frame sorts by it.
 - **skewX / skewY** (`extra.skewX`, `extra.skewY`; any `Decoration.spawn` config too): a shear of the scaled sprite about its anchor, `x += skewX·y` and `y += skewY·x` in world px. `skewY` alone draws a flat picture as a wall seen at an angle: its vertical lines stay vertical and its horizontal ones slant, so one texture can stand for a wall at any heading (`scaleX` sets how wide it looks). Together with `scaleX`/`scaleY` (and a negative scale to mirror) they draw any parallelogram, such as a floor tile or a roof at a heading. A sheared decoration does not turn or sway: its `rotation` and its `sway` are left out, and attached it hangs at its parent's position plus `localX`/`localY`, unturned (spawn and `setSkew` turn `inheritParentRotation` off), since its shear is drawn where a facing would be (the sprite shader reads a facing whose cosine is past 1.005 as a shear, as it does for `swaySkew`). Where it is culled and sorted does not change (its position, as without a shear), so keep the anchor at the piece's centre if it is large. Default 0. `Decoration.get(i).skewX`, `.skewY` and `.setSkew(x, y)` read or change it; (0, 0) draws it unturned, and its rotation can be set again.
 - `getAttachedDecorationCount()` → how many are attached to this entity.
@@ -771,6 +771,18 @@ Decorations parented to an entity are tracked in a **shared attachment table** (
 Scene config: `decoration.maxAttachedDecorationsPerEntity` caps attachments per entity: default 32, 1 to 255 (a larger value is cut to 255, with a warning). Its table costs shared memory only, every entity slot × the cap × 2 bytes (4 past 65 535 decorations), and no work per frame: a cap of 128 over 10 000 entity slots is 2.6 MB. Past the cap, `addDecoration` returns `-1` and the first refusal is logged. To remove one decoration early, call `Decoration.despawn(poolIndex)` (it detaches from the parent automatically).
 
 `Decoration.get(poolIndex)` returns a lightweight facade for the current pool slot generation. If you keep a facade after its decoration despawns and that pool index is reused, the old facade becomes inactive and will not mutate the new decoration. Store pool indices for long-lived references, and call `Decoration.get(index)` again when you need the current facade.
+
+### Changing a decoration
+
+A decoration, world-owned or attached, changes through `Decoration`'s setters and nothing else: the facade's (`Decoration.get(id).alpha = a`) or the same setter by pool index (`Decoration.setAlpha(id, a)`, `setLocalPosition(id, x, y)`, `setTint`, `setScale`, `setRotation`, `setSkew`, `impulseSway`…, one for each of the facade's). There are no columns to write: the decoration pool's storage is the engine's. Each setter marks what the renderer must draw again, allocates nothing and is small enough to inline, so the cheap way to change many decorations every frame (a car's lights, a crowd's name tags) is the setters by pool index in a loop: no object is made, and a change to an attached decoration costs the renderer nothing.
+
+```javascript
+// Every frame: a car's glows (attached decorations, their pool indices kept in an Int32Array) fade and follow its lamps.
+for (let k = 0; k < glowCount; k++) {
+  Decoration.setAlpha(glows[k], shine);
+  Decoration.setLocalPosition(glows[k], lampX[k], lampY[k]);
+}
+```
 
 ### World decoration spatial query
 
@@ -786,12 +798,12 @@ for (let i = 0; i < n; i++) {
   // ...
 }
 
-// Move only via facade (keeps the hash correct) — do not write DecorationComponent.x/y directly
+// Move it with the facade or the same setter by pool index: the hash follows
 const d = Decoration.get(poolIndex);
 d.setPosition(400, 300);
-// or: d.x = 400; d.y = 300;
+// or: d.x = 400; d.y = 300; or: Decoration.setPosition(poolIndex, 400, 300);
 
-// The rest too: through the facade or the setters by pool index, not by writing DecorationComponent.tint[i]
+// The rest too
 Decoration.setTint(poolIndex, 0xffaa66);
 ```
 
@@ -1208,7 +1220,7 @@ guard.directionalSprite.lookAt(player.x, player.y);
 if (guard.directionalSprite.direction === 'left') { /* … */ }
 ```
 
-- **The sheet's directions.** Without `directions`, animations named `<name>_<direction>` make the directionless names (`walk_up` … `walk_right` give `walk`). Direction names are `right`, `downRight`, `down`, `downLeft`, `left`, `upLeft`, `up`, `upRight`; keys may also be degrees of the world (0 east, 90 south), or, in a sheet with an `artCamera`, degrees on the floor it was drawn on: the engine draws the frame that points where the facing does on the screen (a car drawn at 45° on a floor of 0.736 points 36° on the screen). `mirrorX: true` in a group mirrors each drawn heading `a` into `180° - a` where the sheet has none (a car drawn looking right). The count form `{ count, startAngle, clockwise, anims: 'name_{i}' }` is for renders. A sheet's json may carry `directions` too; the assets entry wins. Mistakes are named once in the console.
+- **The sheet's directions.** Without `directions`, animations named `<name>_<direction>` make the directionless names (`walk_up` … `walk_right` give `walk`). Direction names are `right`, `downRight`, `down`, `downLeft`, `left`, `upLeft`, `up`, `upRight`; keys may also be radians of the world (0 east, π/2 south; `[Math.PI / 4]: 'walk_se'`), or, in a sheet with an `artCamera`, radians on the floor it was drawn on: the engine draws the frame that points where the facing does on the screen (a car drawn at π/4 on a floor of 0.736 points 0.63, about 36°, on the screen). `mirrorX: true` in a group mirrors each drawn heading `a` into `π - a` where the sheet has none (a car drawn looking right). The count form `{ count, startAngle, clockwise, anims: 'name_{i}' }` is for renders (`startAngle` in radians, default 0). A sheet's json may carry `directions` too; the assets entry wins. Mistakes are named once in the console.
 - **`facingFrom`**: `'manual'` (default: you write `facing` or call `lookAt`), `'velocity'` (from the body's velocity, or from how far it moved without a body; under 4 px/s it keeps its facing) or `'rotation'` (the entity's rotation picks the frame: cars).
 - **`turnMargin`** (radians, default a tenth of the step between two directions) keeps a facing on a border from flickering between two. 0 changes at the border.
 - `setAnimation` with a directionless name plays it in the facing's direction, and a new direction keeps the frame of the cycle. A plain animation of the sheet (`'walk_left'`, `'die'`) is shown as it is until the next directionless one.
@@ -1698,7 +1710,7 @@ WEED.BulletPool.spawnPreset(LASER, this.x, this.y, 20, 600, 0, this.index);
 this.lightEmitter.glowLayer = 'glow';
 ```
 
-Omit `layer`/`layers` → entities bit; a particle or a bullet with no `layer` is one of the entities' layer (`particle.maxParticles`, at least four times `bullet.maxBullets`). See `docs/guide/PARTICLES.md` and `docs/guide/LAYER_ROUTING.md`.
+Omit `layer`/`layers` → entities bit; a particle or a bullet with no `layer` is one of the entities' layer (`particle.maxParticlesPerThread`, at least four times `bullet.maxBullets`). See `docs/guide/PARTICLES.md` and `docs/guide/LAYER_ROUTING.md`.
 
 ### Sprite size (`setDisplaySize` / `fitToSprite`)
 
@@ -2114,15 +2126,17 @@ WEED.Camera.setAngle(rad);    // turn the view about the screen center (Camera.r
 // Particles (see docs/guide/PARTICLES.md)
 // emit: a particle has height: z px above the floor (positive up, as Transform.z), drawn z × heightScaleY up,
 //   a floor at z 0, and stands among the sprites by the y of its floor. Where the camera looks straight down
-//   (camera.pitch 90) a higher particle is drawn larger and fainter instead (the scene's particle.zenithal* keys).
+//   (camera.pitch π/2) a higher particle is drawn larger and fainter instead (the scene's particle.zenithal* keys).
 // flat: true: no height and no floor, gravity on vy, drawn where its y is
+// Units: px/s (speed, vx, vy, vz), px/s² (gravity, 540 by default), radians (angleXY, rotation, spread), rad/s
+//   (angularVelocity), 1/s (drag), ms (lifespan, delay); converted for the GPU once per emit, or once at define.
 WEED.ParticleEmitter.emit({
   x: this.x,
   y: this.y,
   z: 20,
   texture: 'blood',
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 3 },
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 180 },
   lifespan: 800,
   stayOnTheFloor: true,
   layer: 'sparks',
@@ -2131,15 +2145,15 @@ WEED.ParticleEmitter.emit({
   flat: true,
   x: this.x, y: this.y,
   texture: '_whiteCircle',
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 4 },
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 240 },
   lifespan: 300,
 });
 // A burst fired again and again (a shot's sparks) is a preset: defined once, at module level, then emitted with what
 // varies (x, y, z, count, dirX, dirY; undefined keeps the preset's). The same particles as the literal emit, nothing
-// allocated per shot. withVz / withFlip / withScaleFactor / withAlphaFactor / withSpeedFactor chain before it for the
-// next emit only. See docs/guide/PARTICLES.md, "Presets".
-const SPARKS = WEED.ParticleEmitter.define({ texture: 'spark', spread: 0.2, speed: { min: 2, max: 8 }, lifespan: 150 });
+// allocated per shot. withVz / withFlip / withScaleFactor / withAlphaFactor / withSpeedFactor start a chain whose own
+// emitPreset (or emit) they act on, and no other emit. See docs/guide/PARTICLES.md, "Presets".
+const SPARKS = WEED.ParticleEmitter.define({ texture: 'spark', spread: 0.2, speed: { min: 120, max: 480 }, lifespan: 150 });
 WEED.ParticleEmitter.emitPreset(SPARKS, this.x, this.y, 20, 12, aimX, aimY);
 
 // Flashes — pooled LightEmitter + FlashComponent (see docs/guide/FLASHES.md)
@@ -2309,13 +2323,13 @@ A light reaches `LightEmitter.radius` px. Its falloff is `I / (I + d²)` with `I
 
 | Key | What it is | Default |
 | --- | --- | --- |
-| `pitch` | degrees from the horizon: `90` straight down, `0` from the side | unset |
+| `pitch` | radians from the horizon: `Math.PI / 2` straight down, `0` from the side | unset |
 | `floorScaleY` | how much the floor is foreshortened vertically on screen | `sin(pitch)` (`1` at pitch 0), or `1` without a pitch |
 | `heightScaleY` | screen px that a px of height rises (faces, height maps, the shadow maps, pixel depth) | `cos(pitch)` (`0` at pitch 0), or `1` without a pitch |
 
 `floorScaleY` and `heightScaleY` are keys of their own because pictures do not always follow the trigonometry: LPC characters and carScene's cars are drawn with a floor of `0.736` and heights of `0.752`. Write `pitch` alone when your pictures follow it, the two scales when they do not. A sheet drawn for another camera than the scene's says so with its `artCamera` (Sprites lit as surfaces, below), and its heights are scaled to the scene's camera when it loads.
 
-Pitch 90 (straight down) and pitch 0 (from the side) are the two flat views. In both, the plane that faces the camera is the floor the lights pool on (the ground seen from above, the backdrop seen from the side), drawn as it is (`floorScaleY` 1), and height points at the camera (`heightScaleY` 0). A sprite without a height map lies in that plane: there are no standing cards in a flat view, since a card stands only where the camera shows height. A top-down game writes `camera: { pitch: 90 }`, a side view `camera: { pitch: 0 }`. The pitch decides nothing else about the light: walls are `lighting.walls` with any camera, and the maps, `unshaded`, the shadow maps and particle lights work in a flat view as in any other.
+Pitch `Math.PI / 2` (straight down) and pitch 0 (from the side) are the two flat views. In both, the plane that faces the camera is the floor the lights pool on (the ground seen from above, the backdrop seen from the side), drawn as it is (`floorScaleY` 1), and height points at the camera (`heightScaleY` 0). A sprite without a height map lies in that plane: there are no standing cards in a flat view, since a card stands only where the camera shows height. A top-down game writes `camera: { pitch: Math.PI / 2 }`, a side view `camera: { pitch: 0 }`. The pitch decides nothing else about the light: walls are `lighting.walls` with any camera, and the maps, `unshaded`, the shadow maps and particle lights work in a flat view as in any other.
 
 A circle on the floor is drawn `floorScaleY` times as tall as it is wide, so a light reaches `R` across and `R * floorScaleY` up and down: an ellipse.
 
@@ -2427,7 +2441,7 @@ export class FarmScene extends Scene {
     worldWidth: 1500,
     worldHeight: 960,
     renderer: { ySort: true },
-    camera: { pitch: 47 },
+    camera: { pitch: 0.82 }, // radians: about 47° above the floor
     lighting: {
       enabled: true,
       baseAmbient: 0.12,
@@ -2435,7 +2449,7 @@ export class FarmScene extends Scene {
       shadowResolution: 1,
       shadows: true,
       selfShadow: true,
-      sun: { enabled: true, angle: 215, elevation: 45, intensity: 1, startHour: 16, shadowAlpha: 0.7 },
+      sun: { enabled: true, angle: 3.75, elevation: Math.PI / 4, intensity: 1, startHour: 16, shadowAlpha: 0.7 }, // radians
     },
   };
 
@@ -2495,7 +2509,7 @@ A spritesheet can bring twins of itself, same frames in the same places: how hig
 
 ```javascript
 static config = {
-  camera: { pitch: 45 },               // the scene's camera (or floorScaleY / heightScaleY)
+  camera: { pitch: Math.PI / 4 },     // the scene's camera, radians (or floorScaleY / heightScaleY)
   lighting: { enabled: true },
 };
 static assets = {
@@ -2620,12 +2634,12 @@ With `lighting.shadows` the sun draws its casters into a shadow map, and the lig
 - the sun's shadow takes out the sun alone: a lamp still lights the ground inside it;
 - it falls on what has height where that is: the shadow of a pillar climbs a crate's front and stops at its lid, if the crate is a face or has a height map;
 - it takes out `Sun.shadowAlpha` (0 to 1) of the sun's light, the same share at every hour and for a long shadow as for a short one; the light bench uses `shadowAlpha: 0.7`;
-- its length follows the sun's elevation, 1 / tan of it in heights of what casts it (`Sun.shadowLengthRatio` reads it); `lighting.sun.shadowMaxLengthRatio` (default 2) is the longest a shadow gets, in heights of what casts it (2: twice as long as it is tall). A sun overhead at noon casts no shadow past its caster's foot: `lighting.sun.maxElevation` below 90 keeps one (70: about a third of the height);
+- its length follows the sun's elevation, 1 / tan of it in heights of what casts it (`Sun.shadowLengthRatio` reads it); `lighting.sun.shadowMaxLengthRatio` (default 2) is the longest a shadow gets, in heights of what casts it (2: twice as long as it is tall). A sun overhead at noon casts no shadow past its caster's foot: `lighting.sun.maxElevation` below π/2 keeps one (1.22, about 70°: about a third of the height);
 - it costs one map a frame whatever the number of casters, at `lighting.shadowResolution` of the canvas.
 
 ```javascript
 static config = {
-  camera: { pitch: 45 },
+  camera: { pitch: Math.PI / 4 },
   lighting: {
     enabled: true,
     shadows: true,
@@ -2780,7 +2794,7 @@ With `lighting.shadows` each lamp that casts gets a shadow map of its own, a squ
 
 ```javascript
 static config = {
-  camera: { pitch: 47 },
+  camera: { pitch: 0.82 }, // about 47°
   lighting: { enabled: true, shadows: true },
 };
 
@@ -2813,7 +2827,7 @@ The painter draws the entities back to front by their feet, so a long object is 
 ```javascript
 static config = {
   renderer: { ySort: true }, // the painter
-  camera: { pitch: 47 },     // oblique: pixel depth turns on when a sheet has maps or a decoration is a face
+  camera: { pitch: 0.82 },   // oblique (about 47°): pixel depth turns on when a sheet has maps or a decoration is a face
 };
 ```
 
@@ -2873,15 +2887,15 @@ In an oblique or isometric view a wall is a sprite, and the light pass reads eac
 
 ```javascript
 static config = {
-  camera: { floorScaleY: 0.5, heightScaleY: 0.866 }, // or camera: { pitch: 30 }
+  camera: { floorScaleY: 0.5, heightScaleY: 0.866 }, // or camera: { pitch: Math.PI / 6 }
   lighting: {
     enabled: true,
     sun: {
       enabled: true,
       dayCycle: { enabled: true, dayDurationMinutes: 8 },
       skyLight: 0.4,        // the sun's share that comes from the sky, the same on every face. Default 0.4.
-      shadowAngleOffset: 0, // degrees; the sun on the camera's side: with the default (180) a camera only ever sees walls against the light
-      maxElevation: 60,     // degrees at noon on a day cycle. Default 90: overhead, and no wall gets any sun then.
+      shadowAngleOffset: 0, // radians; the sun on the camera's side: with the default (π) a camera only ever sees walls against the light
+      maxElevation: Math.PI / 3, // radians at noon on a day cycle. Default π/2: overhead, and no wall gets any sun then.
     },
   },
 };
@@ -3026,9 +3040,9 @@ Limits:
 - Only edges within the influence radius of the light count.
 - A body shaped with `setChain` is never a wall.
 
-### Audio buses
+### Audio channels
 
-Every sound plays on a bus. With no `audio.channels` there is one bus named `main`. Declare buses in the scene config, in order. The first one is the default for `play` calls that name no bus. At most 8 buses are allowed; more throws.
+Every sound plays on a channel (a mixer bus: its own volume, pan, voice cap, filter and compressor). With no `audio.channels` there is one channel named `main`. Declare channels in the scene config, in order. The first one is the default for sounds that name no channel. At most 8 channels are allowed; more throws.
 
 ```javascript
 audio: {
@@ -3037,22 +3051,22 @@ audio: {
     sfx:   { volume: 1,   pan: 0, maxVoices: 24, zoomedOutCutoffHz: 800, compressor: { threshold: 0.6, ratio: 4, attack: 0.01, release: 0.15 } },
     music: { volume: 0.7, pan: 0, maxVoices: 4,  compressor: false },
   },
-  // Master compressor: after the buses are summed, before the master volume.
+  // Master compressor: after the channels are summed, before the master volume.
   compressor: { threshold: 0.85, ratio: 12, attack: 0.005, release: 0.12 },
 },
 ```
 
 - `volume` is clamped to 0..1 and `pan` to -1..1.
-- `maxVoices` is the most sounds that can play at once on that bus. A value below 1 or a missing one uses 128. The default `main` bus uses 32.
-- `zoomedOutCutoffHz` (20 to 20000) muffles the bus as the camera rises: nothing at zoom 1 or closer, that low-pass at zoom 0.25 and below, in equal steps to the ear between them. Give it to the world's sounds, not to the music or the buttons. `channel(name).cutoffHz = 2000` sets one at run time (0: none); the lower of the two is heard. The filter is one per bus, after its voices are added; an open one costs nothing.
-- `quieterUnder: { channel: 'sfx', volume: 0.6 }` makes room: while `sfx` is loud, this bus goes down to 60 % (in about 0.1 s), and comes back over about a second once the fight ends. Off unless a channel says so; a music bus is where it goes.
-- `compressor` is per bus. `false` turns it off. Missing fields take the defaults (threshold 0.6, ratio 4, attack 0.01, release 0.15). Values are clamped: threshold 0..1, ratio 1..100, attack 0..2, release 0..4. The master `audio.compressor` takes the same fields (its defaults are in the example above).
+- `maxVoices` is the most sounds that can play at once on that channel. A value below 1 or a missing one uses 128. The default `main` channel uses 32.
+- `zoomedOutCutoffHz` (20 to 20000) muffles the channel as the camera rises: nothing at zoom 1 or closer, that low-pass at zoom 0.25 and below, in equal steps to the ear between them. Give it to the world's sounds, not to the music or the buttons. `channel(name).cutoffHz = 2000` sets one at run time (0: none); the lower of the two is heard. The filter is one per channel, after its voices are added; an open one costs nothing.
+- `quieterUnder: { channel: 'sfx', volume: 0.6 }` makes room: while `sfx` is loud, this channel goes down to 60 % (in about 0.1 s), and comes back over about a second once the fight ends. Off unless a channel says so; a music channel is where it goes.
+- `compressor` is per channel. `false` turns it off. Missing fields take the defaults (threshold 0.6, ratio 4, attack 0.01, release 0.15). Values are clamped: threshold 0..1, ratio 1..100, attack 0..2, release 0..4. The master `audio.compressor` takes the same fields (its defaults are in the example above).
 
-Each sound is declared once in the scene's `static audios`, with its bus and the rest; `play` takes only where it is:
+Each sound is declared once in the scene's `static audios`, with its channel and the rest; `play` takes only where it is:
 
 ```javascript
 static audios = {
-  click: '/audio/click.mp3',                                        // bus 0, volume 1, pitch 1
+  click: '/audio/click.mp3',                                        // the first channel, volume 1, pitch 1
   shot: { src: '/audio/shot.mp3', channel: 'sfx', volume: 0.8, pitch: [0.95, 1.05] },
   cry: { src: ['/audio/cry1.mp3', '/audio/cry2.mp3', '/audio/cry3.mp3'], channel: 'sfx' },
   theme: { src: '/audio/theme.mp3', channel: 'music', loop: true },
@@ -3065,7 +3079,7 @@ WEED.SoundManager.play('theme');
 
 - `src` with several recordings plays one of them each time, never the same twice in a row.
 - `pitch` is a rate, or a range `[lowest, highest]` each play draws from (the sound's own random numbers: `rng()` is not touched).
-- A key, a bus or a value that is not one throws when the scene loads, naming the sound.
+- A key, a channel or a value that is not one throws when the scene loads, naming the sound.
 - `minMsBetweenPlays`: a sound plays at most once in that time, counted on the mixer's own clock for every thread together; a play 1.5 times as loud as the last one still sounds (a far shot does not silence a near one). A play with a place has 45 ms unless the sound says otherwise (0: no limit); one without a place has none. A battle of a thousand guns then sounds like a battle, not like an engine.
 - A play with a place is heard from the camera: the ear hangs over the middle of the view, on the floor at zoom 1 or closer and rising as the view opens (`(1 / zoom - 1) × canvasHeight / 2`). The distance is the lights' (`dx² + (dy / floorScaleY)² + (z - ear)²`) and so is the curve: the volume halves a fifth of the way to the sound's `radius` (default 3000 world px) and is 0 at it. The pan follows the screen, turned camera too: 0.7 at its edges.
 - A play with a place starts at a random moment of the next 16.7 ms, so the plays of one frame do not all start together (a 60 Hz buzz). One without a place, a button's click, starts at once.
@@ -3086,9 +3100,9 @@ WEED.SoundManager.stopVoice(motor);                            // fades out in a
 - A voice whose sound has ended (its slot plays another since) does nothing: every call on it is ignored.
 - `moveVoice(voice, x, y, z)` puts it somewhere else. `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
 
-When a bus is at its `maxVoices`, a new sound with a volume above the quietest one playing on that bus replaces it. A new sound that is not louder is dropped. Each drop is counted in `SoundManager.getMetrics().dropped` (`SoundManager.clearDropped()` resets it). The compared volume is the one after the spatial fade. Total playing sounds are also capped by `audio.maxSlots`.
+When a channel is at its `maxVoices`, a new sound with a volume above the quietest one playing on that channel replaces it. A new sound that is not louder is dropped. Each drop is counted in `SoundManager.getMetrics().dropped` (`SoundManager.clearDropped()` resets it). The compared volume is the one after the spatial fade. Total playing sounds are also capped by `audio.maxSlots`.
 
-Runtime control per bus:
+Runtime control per channel:
 
 ```javascript
 const sfx = WEED.SoundManager.channel('sfx');
@@ -3097,7 +3111,7 @@ sfx.pan = -0.3;
 sfx.muted = true;
 sfx.cutoffHz = 1200;                 // a low-pass at run time (0: open)
 sfx.pause();                         // its voices fade out in ~10 ms and keep their place; sfx.resume() brings them back
-sfx.reduction;                       // compressor gain on this bus, 1 = not cutting
+sfx.reduction;                       // compressor gain on this channel, 1 = not cutting
 WEED.SoundManager.listChannels();    // ['sfx', 'music']
 WEED.SoundManager.getMasterReduction();
 ```
@@ -3188,7 +3202,7 @@ Recommended `<head>` meta tags (add these to your HTML — the engine can't inje
 - Renderer: `maxVisibleRenderables` defaults to auto (pool sum + decorations/bullets/glows + Adobe piece expansion); set explicitly only to cap below that floor
 - Renderer: sprite frames are keyed and always on (no option). Each sprite's statics stay on the GPU by key (a texture on WebGL, a storage buffer on WebGPU) and a frame sends only the poses and the statics that changed; a scene whose rows pass what the GPU holds does not load, and the error says which limit to lower (`renderer.maxVisibleRenderables`, the entity pools, `decoration.maxDecorations`)
 - Layers: `maxItems = 5000`, `resolution = 1.0`, `ySort = false` (built-in), `blendMode = BLEND_MODES.NORMAL` (0)
-- Audio: `maxSlots = 128`, `mixGain = 0.5`, `masterVolume = 1.0`, one bus named `main` unless `audio.channels` says otherwise
+- Audio: `maxSlots = 128`, `mixGain = 0.5`, `masterVolume = 1.0`, one channel named `main` unless `audio.channels` says otherwise
 - Navigation: `enabled = false` by default
 - Logging: a game's `console.log` prints from every worker (`tick`, callbacks, module top level). The engine's own worker chatter stays off unless `debug.verboseWorkers: true`
 - Errors: when game code throws (`tick`, `tickAll`, `onSpawned`, a collision / hit / joint / shot callback), the worker keeps running. That entity misses that one call, the others still run, and the error is printed once with its class, index and phase; repeats are counted, not printed. The debug build lists them in a small panel; `scene.getEntityErrors()` returns them in any build. A throw in the scene's `update()`, on the page, is told the same way (with the scene's class and the phase `update`), and the next frame runs.
@@ -3266,6 +3280,6 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
   // A quality menu: the light every frame on "high", every second frame on "medium".
   Scene.config.lighting.updateInterval = quality === 'high' ? 1 : 2;
   ```
-- Sound slots are finite (default 128). One-shot SFX are cheap; don't forget `stop()` on loops. A full bus drops or steals a voice on that bus; `droppedCount` counts plays that found no slot.
+- Sound slots are finite (default 128). One-shot SFX are cheap; don't forget `stop()` on loops. A full channel drops or steals a voice on that channel; `droppedCount` counts plays that found no slot.
 - Spatial sound culls anything a full viewport-width outside the camera. Keep that in mind for ambient loops.
 - Only add `CollisionListener` / `CameraInOutListener` to entity types that actually use the callbacks or `isCollidingWith()`. Without `CollisionListener` anywhere in the scene, the engine skips the entire collision callback/query pass.

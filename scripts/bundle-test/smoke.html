@@ -208,7 +208,7 @@ export class Floor extends GameObject {
         logic: applyFixedFps({ noLimitFPS: false }),
         particle: applyFixedFps({
           noLimitFPS: false,
-          maxParticles: 0,
+          maxParticlesPerThread: 0,
           decals: false,
           decalsTileSize: 256,
           decalsResolution: 0.5,

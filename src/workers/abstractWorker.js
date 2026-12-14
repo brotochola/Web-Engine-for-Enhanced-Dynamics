@@ -893,7 +893,7 @@ export class AbstractWorker {
     if (data.layerData) {
       Layer.initializeFromBuffers(data.layerData);
     }
-    // GPU particle rings (particle.maxParticles, LAYER_KIND.PARTICLES). A logic worker takes its writer slot.
+    // GPU particle rings (particle.maxParticlesPerThread, LAYER_KIND.PARTICLES). A logic worker takes its writer slot.
     GpuParticles.initializeFromBuffers(data.gpuParticles);
 
     // Initialize TileMap static class (SAB-backed tile data shared across workers)

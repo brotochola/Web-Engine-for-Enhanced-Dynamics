@@ -34,7 +34,7 @@ const GALAXY_RING_PARTICLES = 1 << 21;
 
 function setup(running, galaxy) {
   const maxParticles = galaxy ? GALAXY_RING_PARTICLES : RING_PARTICLES;
-  const layers = { [LAYER]: { kind: LAYER_KIND.PARTICLES, maxParticles } };
+  const layers = { [LAYER]: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: maxParticles } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig({ layers });
@@ -48,13 +48,13 @@ function setup(running, galaxy) {
 }
 
 /** Four emit sites, each with a config object of its own shape, reused call after call as games do. */
-const trail = { layer: LAYER, flat: true, count: 1, x: 0, y: 0, vx: 0, vy: -1, lifespan: 900, scale: { from: 1, to: 0.2 } };
+const trail = { layer: LAYER, flat: true, count: 1, x: 0, y: 0, vx: 0, vy: -60, lifespan: 900, scale: { from: 1, to: 0.2 } };
 const spark = {
-  layer: LAYER, flat: true, count: 2, x: 0, y: 0, angleXY: { min: 0, max: 360 }, speed: { min: 1, max: 3 }, lifespan: 400,
+  layer: LAYER, flat: true, count: 2, x: 0, y: 0, angleXY: { min: 0, max: Math.PI * 2 }, speed: { min: 60, max: 180 }, lifespan: 400,
   alpha: { from: 1, to: 0 }, tint: { from: 0xffffff, to: 0xff8800 },
 };
-const smoke = { layer: LAYER, flat: true, count: 1, x: 0, y: 0, speed: 0.5, angleXY: 270, drag: 0.3, lifespan: 1500, delay: { min: 0, max: 16 } };
-const dust = { layer: LAYER, count: 1, x: 0, y: 0, vx: { min: -1, max: 1 }, vy: 0, z: 0, vz: 2, gravity: 0.2, lifespan: 700 };
+const smoke = { layer: LAYER, flat: true, count: 1, x: 0, y: 0, speed: 30, angleXY: (Math.PI * 3) / 2, drag: 0.3, lifespan: 1500, delay: { min: 0, max: 16 } };
+const dust = { layer: LAYER, count: 1, x: 0, y: 0, vx: { min: -60, max: 60 }, vy: 0, z: 0, vz: 120, gravity: 720, lifespan: 700 };
 const SITES = [trail, spark, smoke, dust];
 
 /**
@@ -62,7 +62,7 @@ const SITES = [trail, spark, smoke, dust];
  * frame, scale, alpha and tint tweens), `--count` particles a call. With `--galaxy` every call is this one.
  */
 const galaxy = {
-  layer: LAYER, flat: true, count: 256, x: 0, y: 0, angleXY: { min: 0, max: 0 }, speed: { min: 2.3, max: 2.8 }, drag: 0.32,
+  layer: LAYER, flat: true, count: 256, x: 0, y: 0, angleXY: { min: 0, max: 0 }, speed: { min: 138, max: 168 }, drag: 0.32,
   delay: { min: 0, max: 16.67 }, lifespan: 5000, scale: { from: 0.3, to: 0.16 }, alpha: { from: 0.1, to: 0, ease: PARTICLE_EASE.QUAD_IN },
   tint: { from: 0x000000, to: 0x66ccff, ease: PARTICLE_EASE.QUAD_OUT },
 };

@@ -46,7 +46,7 @@ export class AdobeAnimateScene extends Scene {
     },
     particle: {
       noLimitFPS: false,
-      maxParticles: 0,
+      maxParticlesPerThread: 0,
       decals: false,
     },
     renderer: {

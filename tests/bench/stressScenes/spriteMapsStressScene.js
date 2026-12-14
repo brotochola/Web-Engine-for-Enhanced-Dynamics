@@ -105,11 +105,11 @@ export class SpriteMapsStressScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 16, maxEntitiesPerCell: 255, noLimitFPS: false },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 4 },
     renderer: { backend: BACKEND, ySort: true, noLimitFPS: false, maxVisibleRenderables: N + 64 },
     preRender: { noLimitFPS: false },
-    camera: { pitch: 45 },
+    camera: { pitch: Math.PI / 4 },
     lighting: {
       enabled: true,
       baseAmbient: 0.06,
@@ -117,7 +117,9 @@ export class SpriteMapsStressScene extends Scene {
       resolution: RES,
       shadows: true,
       selfShadow: SELF_SHADOW,
-      sun: { enabled: true, angle: 135, elevation: 40, intensity: 1, startHour: HOUR, dayCycle: { enabled: false } },
+      sun: {
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1, startHour: HOUR, dayCycle: { enabled: false },
+      },
     },
   };
 

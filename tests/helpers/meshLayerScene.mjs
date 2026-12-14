@@ -44,7 +44,7 @@ export async function buildMeshLayerScene({ count, layers }) {
       worldHeight: 1000,
       canvasWidth: 800,
       canvasHeight: 600,
-      particle: { maxParticles: 0 },
+      particle: { maxParticlesPerThread: 0 },
       decoration: { maxDecorations: 0 },
       bullet: { maxBullets: 0 },
       physics: { enabled: false, maxJoints: 0 },

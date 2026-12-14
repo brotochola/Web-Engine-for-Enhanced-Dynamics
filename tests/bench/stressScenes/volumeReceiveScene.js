@@ -56,7 +56,7 @@ const HEIGHT_SCALE_Y = PITCH > 0 ? Math.cos((PITCH * Math.PI) / 180) : 1;
  * px of height, the floor's y drawn floorScaleY tall.
  */
 function roofLanding() {
-  const e = (Sun.elevation * Math.PI) / 180;
+  const e = Sun.elevation;
   const dirX = Sun.shadowDirX;
   const dirY = Sun.shadowDirY / FLOOR_SCALE_Y;
   const across = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
@@ -101,10 +101,10 @@ export class VolumeReceiveScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 255 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: BACKEND, ySort: true },
     preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' },
-    ...(PITCH > 0 ? { camera: { pitch: PITCH } } : {}),
+    ...(PITCH > 0 ? { camera: { pitch: (PITCH * Math.PI) / 180 } } : {}), // ?pitch= is degrees; the config, radians
     layers: { ground: { kind: LAYER_KIND.COVER, texture: '_white', zIndex: 0 } },
     lighting: {
       enabled: true,
@@ -113,7 +113,11 @@ export class VolumeReceiveScene extends Scene {
       maxVolumes: 2,
       resolution: 1,
       shadowResolution: 1,
-      sun: { enabled: true, startHour: HOUR, maxElevation: MAX_ELEVATION, shadowAlpha: 0.7, dayCycle: { enabled: false } },
+      // ?maxElevation= is degrees; the config takes radians.
+      sun: {
+        enabled: true, startHour: HOUR, maxElevation: (MAX_ELEVATION * Math.PI) / 180, shadowAlpha: 0.7,
+        dayCycle: { enabled: false },
+      },
     },
   };
 

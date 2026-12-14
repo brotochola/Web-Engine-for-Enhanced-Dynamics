@@ -247,10 +247,10 @@ function warnArtCamera(sheetName, { readFloors, ownCamera, spec }) {
   const read = sorted[sorted.length >> 1];
   const used = spec.floorScaleY;
   if (Math.abs(read / used - 1) <= ART_CAMERA_SLACK) return;
-  const pitch = Math.round((Math.asin(Math.min(1, read)) * 180) / Math.PI);
+  const pitch = Math.asin(Math.min(1, read));
   console.warn(`WeedJS: spritesheet "${sheetName}": isometricPrism reads its pictures with floorScaleY ${used.toFixed(3)} ` +
     `(${ownCamera ? 'its artCamera' : 'the scene\'s camera'}), but their front corners, if square, were drawn for about ` +
-    `${read.toFixed(3)} (a camera ${pitch}° above the floor). If the art was drawn for another camera, say it: ` +
+    `${read.toFixed(3)} (a camera.pitch of ${pitch.toFixed(2)}, ${Math.round((pitch * 180) / Math.PI)}° above the floor). If the art was drawn for another camera, say it: ` +
     `artCamera: { floorScaleY, heightScaleY } on the sheet's json meta or its spritesheets entry.`);
 }
 

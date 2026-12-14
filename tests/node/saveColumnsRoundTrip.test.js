@@ -77,7 +77,7 @@ const world = await buildSaveWorld(ENTRIES, {
   seed: 0xc01d,
   config: {
     physics: { maxJoints: 8 },
-    particle: { maxParticles: 0, decals: true, decalsTileSize: 256, decalsTilePixelSize: 4 },
+    particle: { maxParticlesPerThread: 0, decals: true, decalsTileSize: 256, decalsTilePixelSize: 4 },
   },
 });
 const { scene, logic } = world;

@@ -323,7 +323,7 @@ export class LpcCrowdDemo extends Scene {
     worldHeight: WORLD_HEIGHT,
     // Nobody has a body: without physics, no Box2D memory sized for 100 000 entities (over 1 GB).
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     // 100 000 people's ticks took 12 ms on one logic worker: three share them.
     logic: { numberOfLogicWorkers: 3 },
     renderer: { ySort: true, backend: BACKEND },

@@ -60,8 +60,8 @@ function panels(config, drawn) {
 
 test('the particles drawn over what every layer holds, and no block of them in the Pools tab', () => {
   const { pools, chip } = panels({
-    particle: { maxParticles: 1000 },
-    layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 4000 } },
+    particle: { maxParticlesPerThread: 1000 },
+    layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 4000 } },
   }, 321);
   try {
     // A thread's part of a layer rounds up to a power of two: 1 024 among the entities and 4 096 of smoke, for three threads.
@@ -75,7 +75,7 @@ test('the particles drawn over what every layer holds, and no block of them in t
 });
 
 test('a scene with particles in a layer of its own only: the count', () => {
-  const { chip } = panels({ layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 } } }, 0);
+  const { chip } = panels({ layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 4096 } } }, 0);
   try {
     assert.equal(chip.textContent, 'Particles: 👁      0 / 12_288');
   } finally {

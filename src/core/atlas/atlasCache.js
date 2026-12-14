@@ -102,7 +102,7 @@ function atlasCacheOptions(options = {}, builtins = []) {
     atlasPadding: pick('atlasPadding'),
     trimImages: pick('trimImages'),
     trimAlphaThreshold: pick('trimAlphaThreshold'),
-    shareNormalsWithinDegrees: pick('shareNormalsWithinDegrees'),
+    shareNormalsWithinAngle: pick('shareNormalsWithinAngle'),
     sceneHeightScaleY: Number.isFinite(h) ? h : null,
     sceneFloorScaleY: Number.isFinite(f) ? f : null,
     lit: options.lit === true,

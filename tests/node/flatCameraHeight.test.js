@@ -1,4 +1,4 @@
-// N-532: a camera straight down or from the side (config.camera.pitch 90 or 0) shows no height: heightScaleY is 0, so a
+// N-532: a camera straight down or from the side (config.camera.pitch π/2 or 0) shows no height: heightScaleY is 0, so a
 // row's lift on the screen is 0 whatever its Transform.z. The G-buffer took the row's height back from that lift, so a
 // drone 150 px up over a lamp's map or a house's shadow was lit as if it lay on the floor. Checked on real keyed batches,
 // WebGL and WebGPU: the pose block the batch uploads, read by its own G-buffer program's lines, gives each row's z under
@@ -133,7 +133,7 @@ function cardHeight(d, r, rise) {
 for (const useWebGpu of [false, true]) {
   const backend = useWebGpu ? 'WebGPU' : 'WebGL';
   test(`N-532: the G-buffer holds a row's z under any camera, and a flat one moves no row (${backend})`, async () => {
-    for (const camera of [{ pitch: 90 }, { pitch: 0 }, { pitch: 47 }, {}]) {
+    for (const camera of [{ pitch: Math.PI / 2 }, { pitch: 0 }, { pitch: 0.82 }, {}]) {
       const d = await drawn(useWebGpu, camera);
       const flat = resolveHeightScaleY(camera) === 0;
       for (let r = 0; r < N; r++) {
@@ -149,11 +149,11 @@ for (const useWebGpu of [false, true]) {
   });
 
   test(`N-532: a sprite without maps in the air is a card at its z under a flat camera, on the floor it lies on it (${backend})`, async () => {
-    const flat = await drawn(useWebGpu, { pitch: 90 });
+    const flat = await drawn(useWebGpu, { pitch: Math.PI / 2 });
     assert.equal(cardHeight(flat, 0, 30), null, 'on the floor: lit as the floor');
     assert.equal(cardHeight(flat, 1, 30), 150, 'in the air: at its z, all of it (no height shows)');
     assert.equal(cardHeight(flat, 5, 30), null, 'under the floor: lit as the floor');
-    const oblique = await drawn(useWebGpu, { pitch: 47 });
+    const oblique = await drawn(useWebGpu, { pitch: 0.82 });
     const rise = 30 / oblique.faceSpaceX;
     assert.ok(Math.abs(cardHeight(oblique, 0, 30) - rise) < 1e-3, 'an oblique camera: its rise over its foot');
     assert.ok(Math.abs(cardHeight(oblique, 1, 30) - rise - 150) < 1e-2, 'and its z');

@@ -125,8 +125,8 @@ worker's `ParticleEmitter.emit` warns and does nothing.
 - **Two writers on one field are your bug.** The engine does not check who writes what. Give each field one writer:
   a grid the custom worker writes and entities only read, as in the demo.
 - **Setters do the engine's bookkeeping; raw columns do not.** A dynamic body's `Transform` is overwritten by physics:
-  move it with `RigidBody`. An `isStatic` entity moved by writing `Transform` directly is not binned again. Fields the
-  engine recomputes every frame (a decoration's `isItOnScreen`, `rotC`) are overwritten.
+  move it with `RigidBody`. An `isStatic` entity moved by writing `Transform` directly is not binned again. A
+  decoration has no columns to write at all: change it with `Decoration`'s setters by pool index.
 - **A custom worker writes whenever it runs**, so its writes land in the middle of the other workers' frames. Heat
   does not show it; entities moved that way can jitter. Move entities from their own `tick`, from data the worker
   wrote.

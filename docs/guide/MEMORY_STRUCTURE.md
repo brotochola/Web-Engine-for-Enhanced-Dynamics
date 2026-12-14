@@ -34,7 +34,7 @@ all X values packed together, then all Y values, etc. No per-entity objects on t
 | **Collider**            | `active`, `shapeType` (0=Box, 1=Circle, 2=Polygon, **3=Chain** — WASM C), `isTrigger` (Uint8); `offsetX`, `offsetY`, `radius`, `width`, `height`, `visualRange`, `friction` (Float32; Box2D fixture μ, pair = min), `restitution` (Float32); `enableHitEvents` (Uint8); `polyCount` (Uint8); `polyCentroidX/Y` (Float32); strided `polyVertexX/Y`, `polyNormalX/Y` (length entityCount×8); `collisionLayer` (Uint8, index 0-31); `collisionMask` (Uint32, bitmask -- 32 collision layers max); `collisionGroupIndex` (Int32, Box2D-style group: 0 = layer/mask only, same negative = never collide, same positive = always collide); `layerMask` (Uint16, bit i = Layer.id); `feedBits` (Uint8, opaque compute flags); `fixtureCount` (Uint16, compound extras). Chain points are a separate pool (`Collider.setChain`, `physics.maxChainPoints`). Physics host `COLLIDER_SCHEMA` in `physicsHostImpl.js` must list the same keys in order — otherwise `createBody` never sees fixtures. |
 | **SpriteRenderer**      | `active`, `textureId`, animation fields, flip flags, etc.                                                                                                                                                                                                                                                                                   |
 | **MeshRenderer**        | `active`, `tint` (Uint32 0xRRGGBB), `alpha` (Float32), `layerMask` (Uint16, bit = Layer.id), `renderVisible`, `renderDirty`, `textureId` (Uint16, `0xffff` = solid), `tileMode` / `repeatX` / `repeatY` / `tileOffsetU` / `tileOffsetV` (same packing as SpriteRenderer), `visualOutset` (Float32 world px, collider fill only), `paintEpoch` (Uint32[1], bump on tint/tile/texture), `outsetEpoch` (Uint32[1], bump on visualOutset, a mesh entity's setLayer and the shape of a collider a mesh fills). Draw is the explicit mesh in `meshGeomData` when set, else `ColliderFixture` fans or the primary box / makePolygon / display 8-gon on `LAYER_KIND.MESH`. Collider-fill instances are 18 floats/tri. Per-vertex UVs are a second mesh at 24 floats. Pose-only refill does not add SoA fields. |
-| **DecorationComponent** | `active`, `generation`, `x`, `y`, `offsetX/Y` (draw offset), `textureId`, `scaleX/Y`, `baseRotC/S`, `rotC/S`, `alpha`, `tint`, `anchorX/Y`, `isItOnScreen`, `sway`, `swayAmplitude`, `swayFrequency`, `swayPhase`, `layerMask`, `parentEntityIndex`, `localX/Y`, `inheritParentRotation`, `innerZ`, `sortOffsetY` (sort offset, Float32: 4 bytes a slot), `depthFootDy` (pre-render's: where the painter sorts it less where it is drawn, the foot pixel depth stands it on; Float32), `skewX`, `skewY` (the shear as set, Float32: 8 bytes a slot; what is drawn goes in `baseRotC/S` and `rotC/S`, a cosine in (1.01, 1.99) the sprite shader reads as a shear)                                                                                                                                                                |
+| **DecorationComponent** | The engine's (a game changes a decoration with `Decoration`'s setters): `active`, `generation`, `x`, `y`, `offsetX/Y` (draw offset), `textureId`, `scaleX/Y`, `baseRotC/S`, `rotC/S`, `alpha`, `tint`, `anchorX/Y`, `isItOnScreen`, `sway`, `swayAmplitude`, `swayFrequency`, `swayPhase`, `layerMask`, `parentEntityIndex`, `localX/Y`, `inheritParentRotation`, `innerZ`, `sortOffsetY` (sort offset, Float32: 4 bytes a slot), `depthFootDy` (pre-render's: where the painter sorts it less where it is drawn, the foot pixel depth stands it on; Float32), `skewX`, `skewY` (the shear as set, Float32: 8 bytes a slot; what is drawn goes in `baseRotC/S` and `rotC/S`, a cosine in (1.01, 1.99) the sprite shader reads as a shear)                                                                                                                                                                |
 | **BulletComponent**     | `active`, `startX/Y`, `x`, `y`, `prevX/Y`, `vx`, `vy`, `speed`, `bulletRotC/S`, `damage`, `ownerId` (an entity index: Uint32 at 32-bit ids), `ownerLife`, `shooterEntityType`, `generation`, `reach`, `despawnAsked`. Nothing to draw: the GPU draws each bullet as a particle from its emit (DX-GPUBULLETS)                                             |
 
 | Writer                                                                                                                          | Reader      |
@@ -61,7 +61,7 @@ Bare ctor = length 1, not a mailbox. Unmarked fields are TypedArrays (`WorldGrid
 | Unmarked | Whoever the scene says (typically logic `tick` or `scene.update`) | All threads that imported the class |
 | `atomic: true` / `mailbox: true` | Any thread via `GameState.score.add` / `.load` / `.store` (or `Atomics.*` on `.view`) | Same |
 
-Workers `import()` the scene module URL from `loadScene`; the SharedResource class must be imported by that file. Scene init **throws** if the class is missing after that import (`bindFromInit`). Pin the single writer with `forceProcessOnLogicWorker` (Int16 SoA; `FORCE_PROCESS_ON_LOGIC_WORKER_NONE` = −1). `entityTypeForcedLogicWorkerCount` (Uint16 per type) drives `entityTypeHasForcedLogicWorker` so a type can return to stride when the last forced instance despawns.
+Workers `import()` the scene module URL from `loadScene`; the SharedResource class must be imported by that file. Scene init **throws** if the class is missing after that import (`bindFromInit`). Pin the single writer with `forceProcessOnLogicWorker` (Int16 SoA; −1 = not pinned). `entityTypeForcedLogicWorkerCount` (Uint16 per type) drives `entityTypeHasForcedLogicWorker` so a type can return to stride when the last forced instance despawns.
 
 ---
 
@@ -503,7 +503,7 @@ Persistent decals (blood, scorch marks, etc.) are stamped onto tile-based RGBA b
 
 ## 9b. Particle Layers
 
-Each layer that holds particles (the entities' layer when `particle.maxParticles` is above 0, and every `LAYER_KIND.PARTICLES` layer) has one SharedArrayBuffer with a ring for each thread that can emit: the page and each logic worker. A thread writes only its own ring, so there are no locks. A particle has no memory of its own: an emit writes one row, and the renderer's vertex shader works each particle out from that row, its index in the emit and its age. Layout: `src/util/gpuParticleLayout.js`; what an emit writes: `docs/guide/PARTICLES.md`.
+Each layer that holds particles (the entities' layer when `particle.maxParticlesPerThread` is above 0, and every `LAYER_KIND.PARTICLES` layer) has one SharedArrayBuffer with a ring for each thread that can emit: the page and each logic worker. A thread writes only its own ring, so there are no locks. A particle has no memory of its own: an emit writes one row, and the renderer's vertex shader works each particle out from that row, its index in the emit and its age. Layout: `src/util/gpuParticleLayout.js`; what an emit writes: `docs/guide/PARTICLES.md`.
 
 | Region of a ring | Size                           | Content                                                                                                                   |
 | ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
@@ -511,7 +511,7 @@ Each layer that holds particles (the entities' layer when `particle.maxParticles
 | Recipes          | `callRows * 144` bytes         | One row per emit: the ranges its particles are drawn from, the tween ends, the eases, the frames, the floor's rules, a seed, the birth |
 | Calls            | `callRows * 32` bytes          | One row per emit, for the CPU: its first particle, its count, when the last of them is gone, the box they stay inside        |
 
-- **Counts are absolute** (`uint32`, wrapping); a particle's slot is its count `& (capacity - 1)`, so a ring's capacity is a power of two: the next one at or above the layer's `maxParticles`, at least 64.
+- **Counts are absolute** (`uint32`, wrapping); a particle's slot is its count `& (capacity - 1)`, so a ring's capacity is a power of two: the next one at or above the layer's `maxParticlesPerThread`, at least 64.
 - **Rows:** `callRows` is the capacity up to 8 192 and half of it above, never more than 131 072. An emit takes one row, and one more for each 4 096 particles.
 - **Order:** the writer fills a row, then publishes the count with `Atomics.store`, so a reader never sees half an emit.
 
@@ -624,7 +624,7 @@ One writer per slot, so slots need no cross-writer lock. Readers use `readFrame`
 
 ## 13. Audio Mixer SAB (SoundManager ↔ AudioWorklet)
 
-Workers and the main thread write play commands into a slot array backed by a `SharedArrayBuffer`. The `AudioMixerProcessor` worklet reads the same SAB every `process()` call (~128 samples / ~2.9 ms at 44.1 kHz) and mixes all active sounds into stereo output. The slot state change is a `compareExchange`. A scene with buses also spin-locks that bus's voice list before the claim.
+Workers and the main thread write play commands into a slot array backed by a `SharedArrayBuffer`. The `AudioMixerProcessor` worklet reads the same SAB every `process()` call (~128 samples / ~2.9 ms at 44.1 kHz) and mixes all active sounds into stereo output. The slot state change is a `compareExchange`. A scene with channels also spin-locks that channel's voice list before the claim.
 
 ### SAB Layout
 
@@ -650,31 +650,31 @@ Workers and the main thread write play commands into a slot array backed by a `S
 |     +4 | `volume`  | Float32 | Per-slot volume (0..1)                                |
 |     +5 | `loop`    | Int32   | `0` = one-shot, `1` = loop                            |
 |     +6 | (unused)  |         |                                                       |
-|     +7 | `channel` | Int32   | Bus in bits 0..7, that bus's voice-list index in bits 8..23 |
+|     +7 | `channel` | Int32   | Channel in bits 0..7, that channel's voice-list index in bits 8..23 |
 | +8, +9 | `cursor`  | Float64 | Fractional sample position: the play writes its start, then the worklet. A double, so a long sound at any pitch keeps its place to the sample. |
 
 #### Slot Claiming Protocol
 
 The slot itself is claimed with `Atomics.compareExchange`:
 
-1. On a named bus, the writer takes that bus's spinlock, then looks at the bus's own voice list (not every slot in the mixer).
-2. `Atomics.compareExchange` moves a free slot from state `0` to `2` (claiming). A louder play on a full bus can take the quietest voice on that same bus.
-3. Write `audioId`, `pitch`, `pan`, `volume`, `loop`, zero `cursor`, and pack the bus into word `+7`.
-4. `Atomics.store` moves the slot to state `1` (playing). The bus lock is released.
+1. On a named channel, the writer takes that channel's spinlock, then looks at the channel's own voice list (not every slot in the mixer).
+2. `Atomics.compareExchange` moves a free slot from state `0` to `2` (claiming). A louder play on a full channel can take the quietest voice on that same channel.
+3. Write `audioId`, `pitch`, `pan`, `volume`, `loop`, zero `cursor`, and pack the channel into word `+7`.
+4. `Atomics.store` moves the slot to state `1` (playing). The channel lock is released.
 5. If no slot is claimed, `Atomics.add` bumps `droppedCount` and the call returns `-1`.
 
-Any thread (logic workers, main thread) can call `SoundManager.play` without `postMessage`. The worklet never takes the bus lock. Up to 8 buses live on a second SAB (`SoundManager.getChannelSAB`): volume, pan, mute, compressor, and the voice list. Default config is one bus, `main`.
+Any thread (logic workers, main thread) can call `SoundManager.play` without `postMessage`. The worklet never takes the channel lock. Up to 8 channels live on a second SAB (`SoundManager.getChannelSAB`): volume, pan, mute, compressor, and the voice list. Default config is one channel, `main`.
 
 #### Worklet-Side Read
 
 The `AudioMixerProcessor.process()` runs on the audio render thread:
 
-1. Iterates slots (up to the voice cap), skips any with `state !== 1`, and with buses keeps only the loudest voices per bus; the rest only advance their cursor
+1. Iterates slots (up to the voice cap), skips any with `state !== 1`, and with channels keeps only the loudest voices per channel; the rest only advance their cursor
 2. Reads PCM from pre-loaded asset buffers, applying linear interpolation for pitch
 3. Equal-power pan: `gL = cos((pan+1) × π/4) × vol × mixGain`, `gR = sin(…)`
 4. Advances `cursor` by `pitch` per output frame, writes it back to SAB
 5. On end-of-buffer: loops (resets cursor) or frees slot (`state = 0`)
-6. Applies per-bus gain and compressor, the master compressor, then `masterVolume`, and hard clips at ±1
+6. Applies per-channel gain and compressor, the master compressor, then `masterVolume`, and hard clips at ±1
 
 | Writer                                                            | Reader                                       |
 | ----------------------------------------------------------------- | -------------------------------------------- |

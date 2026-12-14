@@ -17,12 +17,13 @@ import { GPU_CALL, GPU_CALL_WORDS, GPU_RECIPE, GPU_RECIPE_HAS, GPU_RECIPE_WORDS,
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { installAtlas } from '../helpers/atlas.mjs';
+import { DEG, DEG_MS, PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 
 /** A scene with the GPU layers `names`, of which this thread writes the main ring. */
 function startScene(names = ['smoke'], animations = { puff: 1, spark: 1, flame: 3 }) {
-  const layers = Object.fromEntries(names.map((name) => [name, { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 }]));
+  const layers = Object.fromEntries(names.map((name) => [name, { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 4096 }]));
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
   GpuParticles.initializeFromConfig({ layers, camera: { heightScaleY: 0.75 } });
@@ -79,16 +80,16 @@ function checkSame(what, emitted, literal) {
   assert.deepEqual(rowOf(emitted), rowOf(emitLiteral), what);
 }
 
-const FLAT = { flat: true, texture: 'puff', vx: { min: -1, max: 2 }, vy: -1, gravity: 0.05, lifespan: { min: 300, max: 900 } };
+const FLAT = { flat: true, texture: 'puff', vx: { min: -1 * PX_S, max: 2 * PX_S }, vy: -1 * PX_S, gravity: 0.05 * PX_S2, lifespan: { min: 300, max: 900 } };
 const SMOKE = {
-  texture: 'puff', speed: { min: 1, max: 2 }, spread: 0.5, vz: { min: 1, max: 3 }, lifespan: 800, drag: 2,
+  texture: 'puff', speed: { min: 1 * PX_S, max: 2 * PX_S }, spread: 0.5, vz: { min: 1 * PX_S, max: 3 * PX_S }, lifespan: 800, drag: 2,
   scale: { from: { min: 0.5, max: 1 }, to: 3, ease: PARTICLE_EASE.QUAD_OUT }, alpha: { from: 1, to: 0 }, tint: { from: 0xffffff, to: 0x333333 },
 };
 const DROPS = {
-  texture: 'spark', speed: { min: 1, max: 4 }, spread: 1, vz: 2, gravity: 0.25, lifespan: 10000, stayOnTheFloor: true,
-  bounces: { min: 0, max: 2 }, bounciness: 0.4, rotation: { min: 0, max: 360 }, angularVelocity: { min: -0.5, max: 0.5 },
+  texture: 'spark', speed: { min: 1 * PX_S, max: 4 * PX_S }, spread: 1, vz: 2 * PX_S, gravity: 0.25 * PX_S2, lifespan: 10000, stayOnTheFloor: true,
+  bounces: { min: 0, max: 2 }, bounciness: 0.4, rotation: { min: 0, max: 360 * DEG }, angularVelocity: { min: -0.5 * DEG_MS, max: 0.5 * DEG_MS },
 };
-const FLAMES = { spritesheet: 'fire', animation: 'burn', frame: [0, 1, 2], scaleX: { min: 1, max: 2 }, scaleY: 1, angleXY: { min: 0, max: 90 }, speed: 2 };
+const FLAMES = { spritesheet: 'fire', animation: 'burn', frame: [0, 1, 2], scaleX: { min: 1, max: 2 }, scaleY: 1, angleXY: { min: 0, max: 90 * DEG }, speed: 2 * PX_S };
 
 test('an emit of a preset writes the row of the literal emit it amounts to, its x, y and z counted from the place', () => {
   startScene();
@@ -131,11 +132,11 @@ test('the with* overrides act on the next emit of a preset and of emit alike, an
     const place = { x: 100, y: 200, z: 20, count: 5, dirX: 1, dirY: 0 };
     const preset = ParticleEmitter.define({ layer: 'smoke', ...SMOKE });
     const overrides = [
-      ['withVz', (e) => e.withVz(6), { vz: 6 }],
+      ['withVz', (e) => e.withVz(6 * PX_S), { vz: 6 * PX_S }],
       ['withFlip', (e) => e.withFlip(true, true), { flipX: true, flipY: true }],
       ['withScaleFactor', (e) => e.withScaleFactor(2), { scale: { from: { min: 1, max: 2 }, to: 6, ease: PARTICLE_EASE.QUAD_OUT } }],
       ['withAlphaFactor', (e) => e.withAlphaFactor(0.5), { alpha: { from: 0.5, to: 0 } }],
-      ['withSpeedFactor', (e) => e.withSpeedFactor(3), { speed: { min: 3, max: 6 } }],
+      ['withSpeedFactor', (e) => e.withSpeedFactor(3), { speed: { min: 3 * PX_S, max: 6 * PX_S } }],
     ];
     for (const [name, withIt, changed] of overrides) {
       const literal = { ...SMOKE, ...place, ...changed };
@@ -147,6 +148,57 @@ test('the with* overrides act on the next emit of a preset and of emit alike, an
     const flames = ParticleEmitter.define({ layer: 'smoke', ...own });
     checkSame('two scales, a flip taken off', () => ParticleEmitter.withScaleFactor(0.5).withFlip(false, true).emitPreset(flames, 1, 2, 3, 4),
       { ...own, x: 1, y: 2, z: 3, count: 4, scaleX: { min: 0.5, max: 1 }, scaleY: 0.5, flipX: false, flipY: true });
+  } finally {
+    endScene();
+  }
+});
+
+test('a literal emit is as strict as define: a key it does not know throws, with the one it may have meant', () => {
+  startScene();
+  try {
+    const before = callsOf(ring());
+    assert.throws(() => ParticleEmitter.emit({ layer: 'smoke', ...SMOKE, sped: 3 }), (error) =>
+      error instanceof TypeError && /^ParticleEmitter\.emit: "sped" is not an emit key; did you mean "speed"\?/.test(error.message));
+    assert.throws(() => ParticleEmitter.emit({ layer: 'smoke', lifeSpan: 300 }), /did you mean "lifespan"\?/);
+    assert.throws(() => ParticleEmitter.emit({ layer: 'smoke', maxParticles: 3 }), /"maxParticles" is not an emit key \(layer,/);
+    for (const bad of [undefined, null, 3, []]) assert.throws(() => ParticleEmitter.emit(bad), /emit\(config\): config must be an object/);
+    // A chain's emit that throws so has spent the chain, and wrote nothing.
+    assert.throws(() => ParticleEmitter.withVz(9).emit({ layer: 'smoke', sped: 3 }), TypeError);
+    assert.equal(callsOf(ring()), before, 'none of them wrote a row');
+    const place = { x: 1, y: 2, z: 3, count: 4, dirX: 1, dirY: 0 };
+    checkSame('nothing left over', () => ParticleEmitter.emit({ layer: 'smoke', ...SMOKE, ...place }), { ...SMOKE, ...place });
+    // Every key it knows is one define takes, and the reverse: the next test.
+    assert.equal(ParticleEmitter.emit({ layer: 'smoke', ...SMOKE, ...place }), 4);
+  } finally {
+    endScene();
+  }
+});
+
+test('a with* chain whose emit a branch skipped leaks into no other emit: a direct one, nor the next chain', () => {
+  startScene();
+  try {
+    const place = { x: 100, y: 200, z: 20, count: 5, dirX: 1, dirY: 0 };
+    const preset = ParticleEmitter.define({ layer: 'smoke', ...SMOKE });
+    const skipped = () => ParticleEmitter.withVz(6 * PX_S).withFlip(true, true).withScaleFactor(2).withAlphaFactor(0.5).withSpeedFactor(3);
+    skipped();
+    checkSame('a direct emitPreset', () => ParticleEmitter.emitPreset(preset, 100, 200, 20, 5, 1, 0), { ...SMOKE, ...place });
+    skipped();
+    checkSame('a direct emit', () => ParticleEmitter.emit({ layer: 'smoke', ...SMOKE, ...place }), { ...SMOKE, ...place });
+    skipped();
+    checkSame('the next chain has only its own', () => ParticleEmitter.withVz(4 * PX_S).emitPreset(preset, 100, 200, 20, 5, 1, 0),
+      { ...SMOKE, ...place, vz: 4 * PX_S });
+    skipped();
+    checkSame('a chain begun by another with*', () => ParticleEmitter.withSpeedFactor(2).emit({ layer: 'smoke', ...SMOKE, ...place }),
+      { ...SMOKE, ...place, speed: { min: 2 * PX_S, max: 4 * PX_S } });
+    // The chain is spent by its emit: kept and emitted from again, it has nothing left.
+    const chain = ParticleEmitter.withVz(6);
+    chain.emitPreset(preset, 100, 200, 20, 5, 1, 0);
+    checkSame('a spent chain', () => chain.emitPreset(preset, 100, 200, 20, 5, 1, 0), { ...SMOKE, ...place });
+    // One chain a thread: the same object each time, nothing allocated.
+    assert.equal(ParticleEmitter.withVz(1), ParticleEmitter.withFlip(true, false));
+    checkSame('a with* the chain goes on with adds to it, the last of a kind kept',
+      () => ParticleEmitter.withAlphaFactor(0.5).withVz(1 * PX_S).withVz(2 * PX_S).emitPreset(preset, 100, 200, 20, 5, 1, 0),
+      { ...SMOKE, ...place, vz: 2 * PX_S, alpha: { from: 0.5, to: 0 } });
   } finally {
     endScene();
   }
@@ -212,7 +264,7 @@ test('a scene without the preset\'s layer says so once and emits nothing', () =>
 test('define keeps a copy of its config, and throws on a key emit does not read', () => {
   startScene();
   try {
-    const config = { layer: 'smoke', ...SMOKE, vz: { min: 1, max: 3 } };
+    const config = { layer: 'smoke', ...SMOKE, vz: { min: 1 * PX_S, max: 3 * PX_S } };
     const preset = ParticleEmitter.define(config);
     config.vz.max = 50;
     GpuParticles.writerSlot = 0;
@@ -220,7 +272,8 @@ test('define keeps a copy of its config, and throws on a key emit does not read'
     checkSame('as it was defined', () => ParticleEmitter.emitPreset(preset, 1, 2, 3, 4, 1, 0), { ...SMOKE, x: 1, y: 2, z: 3, count: 4, dirX: 1, dirY: 0 });
 
     for (const bad of [undefined, null, 3, []]) assert.throws(() => ParticleEmitter.define(bad), /config must be an object/);
-    assert.throws(() => ParticleEmitter.define({ layer: 'smoke', sped: 3 }), /"sped" is not an emit key/);
+    assert.throws(() => ParticleEmitter.define({ layer: 'smoke', sped: 3 }), /define: "sped" is not an emit key; did you mean "speed"\?/);
+    assert.throws(() => ParticleEmitter.define({ layer: 'smoke', puff: 3 }), /"puff" is not an emit key \(layer, flat,/, 'no key near it: the list');
     for (const none of [1e6, 0]) assert.throws(() => ParticleEmitter.emitPreset(none, 0, 0), /not a preset/);
 
     // Every key emit reads can be in a preset.
@@ -256,15 +309,15 @@ test('every key emit reads is one define takes, and every key define lists is re
     // from dirX and dirY or from rotC and rotS, a sheet's frames, one scale and two, a list of textures.
     const configs = [
       {
-        flat: true, count: { min: 2, max: 3 }, x: { min: 0, max: 5 }, y: 1, vx: 1, vy: -1, gravity: 0.1, drag: 1, lifespan: 500, delay: 10,
-        scale: { from: 1, to: 2 }, alpha: 0.5, tint: 0xff0000, lightRadius: 20, rotation: 10, angularVelocity: 1, flipX: true, flipY: true,
+        flat: true, count: { min: 2, max: 3 }, x: { min: 0, max: 5 }, y: 1, vx: 1 * PX_S, vy: -1 * PX_S, gravity: 0.1 * PX_S2, drag: 1, lifespan: 500, delay: 10,
+        scale: { from: 1, to: 2 }, alpha: 0.5, tint: 0xff0000, lightRadius: 20, rotation: 10 * DEG, angularVelocity: 1 * DEG_MS, flipX: true, flipY: true,
         blendMode: 1, texture: 'puff',
       },
-      { z: 10, vz: 1, stayOnTheFloor: true, despawnOnGroundContact: true, fadeOnTheFloor: 100, bounces: 2, bounciness: 0.4, bounceFriction: 0.5, texture: 'spark' },
-      { dirX: 1, dirY: 0, speed: 2, spread: 0.2, faceDirection: true },
-      { angleXY: 30, speed: 1 },
+      { z: 10, vz: 1 * PX_S, stayOnTheFloor: true, despawnOnGroundContact: true, fadeOnTheFloor: 100, bounces: 2, bounciness: 0.4, bounceFriction: 0.5, texture: 'spark' },
+      { dirX: 1, dirY: 0, speed: 2 * PX_S, spread: 0.2, faceDirection: true },
+      { angleXY: 30 * DEG, speed: 1 * PX_S },
       { x: 0, y: 0, toX: 100, toY: 50, count: 4 },
-      { speed: 1, rotC: 1, rotS: 0 },
+      { speed: 1 * PX_S, rotC: 1, rotS: 0 },
       { dirX: 0, dirY: 1, faceDirection: true },
       { rotC: 0, rotS: 1 },
       { spritesheet: 'fire', animation: 'burn', frame: [0, 1, 2], anim: 'random' },
@@ -299,7 +352,7 @@ test('a preset is checked at its first emit, with the z and the vz that emit giv
   setDevChecks(true);
   try {
     // A speed along a heading, and no height of its own: it would stop on its first frame, on the floor.
-    const config = { layer: 'smoke', texture: 'puff', angleXY: { min: 0, max: 360 }, speed: 3 };
+    const config = { layer: 'smoke', texture: 'puff', angleXY: { min: 0, max: 360 * DEG }, speed: 3 * PX_S };
     const saidBy = (emit) => {
       resetWarnOnce();
       said.length = 0;
@@ -307,7 +360,7 @@ test('a preset is checked at its first emit, with the z and the vz that emit giv
       return [...said];
     };
     assert.deepEqual(saidBy((preset) => ParticleEmitter.emitPreset(preset, 10, 10, 20, 2)), [], 'a z given by emitPreset');
-    assert.deepEqual(saidBy((preset) => ParticleEmitter.withVz(2).emitPreset(preset, 10, 10, undefined, 2)), [], 'a vz given by withVz');
+    assert.deepEqual(saidBy((preset) => ParticleEmitter.withVz(2 * PX_S).emitPreset(preset, 10, 10, undefined, 2)), [], 'a vz given by withVz');
     const floor = saidBy((preset) => ParticleEmitter.withVz(0).emitPreset(preset, 10, 10, 0, 2));
     assert.equal(floor.length, 1, 'a z of 0 and a vz of 0 are the floor');
     const neither = saidBy((preset) => {

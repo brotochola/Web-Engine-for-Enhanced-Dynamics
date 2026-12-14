@@ -218,6 +218,6 @@ export class GpuParticleFollow {
     a[ARG_COUNT] = count;
     a[ARG_DIR_X] = dx;
     a[ARG_DIR_Y] = dy;
-    GpuParticles._emitPreset(F.preset[k]);
+    GpuParticles._emitPreset(false, F.preset[k]);
   }
 }

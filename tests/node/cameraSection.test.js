@@ -38,8 +38,8 @@ test('the projection: unset, oblique, and the two flat views', () => {
     cameraProjectionText(undefined),
     'pitch unset · floorScaleY 1.000 · heightScaleY 1.000 · classic: the floor as drawn, heights as measured',
   );
-  assert.match(cameraProjectionText({ pitch: 60 }), /pitch 60° .* floorScaleY 0\.866 · heightScaleY 0\.500 · oblique/);
-  assert.match(cameraProjectionText({ pitch: 90 }), /flat \(pitch 90\): lit as any other view$/);
+  assert.match(cameraProjectionText({ pitch: Math.PI / 3 }), /pitch 1\.047 \(60°\) · floorScaleY 0\.866 · heightScaleY 0\.500 · oblique/);
+  assert.match(cameraProjectionText({ pitch: Math.PI / 2 }), /flat \(pitch π\/2\): lit as any other view$/);
   assert.match(cameraProjectionText({ pitch: 0 }), /flat \(pitch 0\): lit as any other view$/);
 });
 

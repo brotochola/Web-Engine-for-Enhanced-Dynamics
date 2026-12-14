@@ -48,7 +48,7 @@ export class DestructibleTerrainScene extends Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 0, // the fx layer holds them all
+      maxParticlesPerThread: 0, // the fx layer holds them all
       decals: false,
     },
 
@@ -92,7 +92,7 @@ export class DestructibleTerrainScene extends Scene {
       },
       fx: {
         kind: LAYER_KIND.PARTICLES,
-        maxParticles: 4096, // a held laser keeps up to 600 alive at its default cooldown; the panel takes it down to 4 ms
+        maxParticlesPerThread: 4096, // a held laser keeps up to 600 alive at its default cooldown; the panel takes it down to 4 ms
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,
       },

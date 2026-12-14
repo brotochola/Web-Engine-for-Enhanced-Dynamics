@@ -73,7 +73,7 @@ export class BulletStressScene extends Scene {
       // Ten triangles a compound, 16 points a chain: room for every prop to be either.
       ...(PIECES ? { maxFixturePoolSize: PROPS * 10, maxChainPoints: PROPS * 16 } : {}),
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     bullet: { maxBullets: BULLETS, maxImpactsPerFrame: 256 },
     renderer: {
       backend: 'webgl',

@@ -26,7 +26,7 @@ export class BunnyMarkFpsHuntScene extends Scene {
     },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,

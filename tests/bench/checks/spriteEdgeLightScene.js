@@ -93,8 +93,8 @@ const config = checkConfig({
     maxShadowCastingLights: 4,
     sun: {
       enabled: true,
-      angle: 180,
-      elevation: 45,
+      angle: Math.PI,
+      elevation: Math.PI / 4,
       intensity: 1,
       color: 0xffffff,
       shadowAlpha: 0.6,

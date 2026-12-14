@@ -18,7 +18,7 @@ import {
   PARTICLE_EASE,
 } from './util/configDefaults.js';
 import { DECAL_STAMPS_BLEND_MODE } from './core/particleEmitter.js';
-import { DEBUG_FLAGS, DEBUG_SELECTED_ENTITY_OFFSET } from './core/debug/debugFlags.js';
+import { DEBUG_FLAGS } from './core/debug/debugFlags.js';
 
 export const enums = Object.freeze({
   ShapeType,
@@ -39,5 +39,4 @@ export const enums = Object.freeze({
   PARTICLE_EASE,
   DECAL_STAMPS_BLEND_MODE,
   DEBUG_FLAGS,
-  DEBUG_SELECTED_ENTITY_OFFSET,
 });

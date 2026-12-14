@@ -235,7 +235,7 @@ export class BuenosAiresScene extends Scene {
       gravity: { x: 0, y: 0 }, sleeping: true, subStepCount: 0, commandRingCapacity: 65536,
       ...(PHYSICS_WORKERS > 0 ? { numberOfPhysicsWorkers: PHYSICS_WORKERS } : {}),
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: DECORATIONS, maxAttachedDecorationsPerEntity: 32 },
     // The barrio is pixel art: its atlas is sampled nearest, so a sprite's edge is its own pixel or none. Sampled linear,
     // a scaled sprite's outline came out half transparent, and those pixels took the light of what stood behind them (a
@@ -266,8 +266,9 @@ export class BuenosAiresScene extends Scene {
       // no higher than 60°, or at noon it would reach no wall. skyLight 0.5: a wall in the shade keeps half its light,
       // as the editor lit it.
       sun: {
-        enabled: true, angle: 135, elevation: 40, intensity: 1, color: 0xfff4e0, shadowAlpha: 0.5, startHour: START_HOUR,
-        shadowAngleOffset: 0, maxElevation: 60, skyLight: 0.5,
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1,
+        color: 0xfff4e0, shadowAlpha: 0.5, startHour: START_HOUR,
+        shadowAngleOffset: 0, maxElevation: Math.PI / 3, skyLight: 0.5,
         dayCycle: { enabled: DAY_MINUTES > 0, dayDurationMinutes: DAY_MINUTES || 8 },
         night: { intensity: 0, color: 0x5473f2, from: 0.4, to: 0.1 },
       },
@@ -306,7 +307,7 @@ export class BuenosAiresScene extends Scene {
       // The objects' drawn shadows fade with the sun: 0 at intensity 0.143, 1 at 0.857.
       bakedShadows: { zIndex: 1.6, ySort: false, maxItems: Math.max(2000, OBJECTS_PLACED), alphaBySun: { from: 0.143, to: 0.857 } },
       // The fountain's water: GPU particles over the entities (its jet is over 3 m up: what passes in front stays under it).
-      water: { kind: LAYER_KIND.PARTICLES, zIndex: 3.4, maxParticles: 1024, pixelSnap: true },
+      water: { kind: LAYER_KIND.PARTICLES, zIndex: 3.4, maxParticlesPerThread: 1024, pixelSnap: true },
       cables: { zIndex: 3.5, ySort: false, maxItems: Math.max(1000, count('nCables') + 100) },
     },
   };
@@ -617,7 +618,7 @@ export class BuenosAiresScene extends Scene {
    * normals: about once a second on the 8-minute day, never with the clock stopped.
    */
   updateKerbSun() {
-    const e = (Sun.elevation * Math.PI) / 180;
+    const e = Sun.elevation;
     // Sun.shadowDir is the shadows' direction on the screen, where the floor is drawn META.SYN tall and y points down.
     const dx = -Sun.shadowDirX;
     const dy = Sun.shadowDirY / META.SYN;

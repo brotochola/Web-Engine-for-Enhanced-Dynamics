@@ -105,7 +105,7 @@ export class LandingScene extends Scene {
     },
     spatial: { numberOfSpatialWorkers: 0, maxNeighbors: 0 },
     logic: { numberOfLogicWorkers: LOGIC_WORKERS },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     // A side view: its lights (the lanterns, the campfire) pool on the backdrop, seen face on (a floor of 1, not sin(0)).
     // The ambient follows the camera (chapters.js): 1 leaves the picture as drawn, lower lets the lights show.
     // The sun is only that ambient (Sun.intensity, written every frame): nothing casts its shadows.
@@ -138,7 +138,7 @@ export class LandingScene extends Scene {
       [TRAILS_LAYER]: {
         kind: LAYER_KIND.PARTICLES,
         zIndex: 2.8,
-        maxParticles: 32768, // of each logic worker's bricks
+        maxParticlesPerThread: 32768, // of each logic worker's bricks
         blendMode: BLEND_MODES.ADD,
       },
       [WATER_LAYER]: waterLayer(),

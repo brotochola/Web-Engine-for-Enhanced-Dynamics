@@ -51,7 +51,7 @@ export class MessageStormScene extends Scene {
       ...INBOX_CONFIG,
     },
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 64 },
     lighting: { enabled: false },
   };

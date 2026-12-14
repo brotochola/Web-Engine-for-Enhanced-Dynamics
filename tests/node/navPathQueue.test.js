@@ -15,7 +15,7 @@ test("the particle worker's path queue stays clean however many paths went throu
   const pw = await loadWorker('particleWorker.js', 'particleWorker');
   await quietly(() =>
     initWorker(pw, {
-      config: { worldWidth: W, worldHeight: H, navigation: CONFIG, particle: { maxParticles: 0, decals: false } },
+      config: { worldWidth: W, worldHeight: H, navigation: CONFIG, particle: { maxParticlesPerThread: 0, decals: false } },
       globalEntityCount: 0,
       buffers: { navigationData: nm.buffer },
       extra: { navigationMemory: nm.memory, navigationLayout: nm.layout },

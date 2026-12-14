@@ -136,7 +136,7 @@ export class ParentStressScene extends Scene {
     seed: SEED,
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     lighting: { enabled: false },
   };
 

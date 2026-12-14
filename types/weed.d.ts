@@ -7,7 +7,6 @@ export {
   mixSeed,
   seededRandom,
   collisionPairKey,
-  setupWorkerCommunication,
   containerRadius,
   distanceSq2D,
   getDirectionFromAngle,
@@ -137,7 +136,10 @@ export const DEFAULT_LAYERS: Readonly<Record<string, DefaultLayerEntry>>;
 
 /** What `Type.spawn(config)` passes to `onSpawned`: the game's own keys, whatever they are (always an object). */
 export type SpawnConfig = Record<string, any> & {
-  /** Worker index that must run this entity’s logic. Omit or −1 to keep stride. */
+  /**
+   * Logic worker index that must run this entity’s logic. Omitted: the class's `static forceProcessOnLogicWorker`, if
+   * any. -1: not pinned (each worker takes its share), even when the class pins.
+   */
   forceProcessOnLogicWorker?: number;
   /**
    * DX-PARENT: the entity this one follows (an entity or its index), placed by `localX`, `localY` and
@@ -157,19 +159,6 @@ export type SpawnConfig = Record<string, any> & {
   /** A child's height over its parent, px (`transform.localZ`). */
   localZ?: number;
 };
-
-/** Do not force this entity onto one worker: use stride `activeListSlot % logicWorkerCount`. */
-export const FORCE_PROCESS_ON_LOGIC_WORKER_NONE: -1;
-export function resolveForceProcessOnLogicWorker(
-  requestedWorkerIndex: number,
-  logicWorkerCount: number,
-): number;
-export function logicWorkerThatShouldTick(
-  activeListSlot: number,
-  entityIndex: number,
-  logicWorkerCount: number,
-  forceProcessOnLogicWorker: Int16Array,
-): number;
 
 export interface GameEngineConfig {
   autoResize?: boolean;
@@ -561,11 +550,11 @@ export type SceneConfig = Record<string, unknown> & {
    */
   entityIdWidth?: 'auto' | 16 | 32;
   /**
-   * DX-CAMERA: what the camera is, once for the scene. `pitch` is degrees from the horizon (90 straight down, 0 from the
-   * side); `floorScaleY` (default sin(pitch), or 1 without a pitch) is how tall the floor is drawn against its width, which
-   * makes light pools and cones ellipses; `heightScaleY` (default cos(pitch), or 1) is the screen px a px of height rises
-   * (faces, height maps, both shadow maps, pixel depth). Give the scales when the pictures do not follow the
-   * trigonometry. An oblique camera (floorScaleY under 1) is what turns renderer.pixelDepth on by itself. Pitch 90 and
+   * DX-CAMERA: what the camera is, once for the scene. `pitch` is radians from the horizon (`Math.PI / 2` straight down, 0
+   * from the side); `floorScaleY` (default sin(pitch), or 1 without a pitch) is how tall the floor is drawn against its
+   * width, which makes light pools and cones ellipses; `heightScaleY` (default cos(pitch), or 1) is the screen px a px of
+   * height rises (faces, height maps, both shadow maps, pixel depth). Give the scales when the pictures do not follow the
+   * trigonometry. An oblique camera (floorScaleY under 1) is what turns renderer.pixelDepth on by itself. Pitch π/2 and
    * pitch 0 are the two flat views: the plane that faces the camera (the ground from above, the backdrop the lights pool
    * on from the side) is the floor, drawn as it is (floorScaleY 1), and height points at the camera (heightScaleY 0), so
    * a sprite without a height map lies in that plane. The pitch picks nothing else about the light: walls are
@@ -584,13 +573,13 @@ export type SceneConfig = Record<string, unknown> & {
     /** The atlas's largest height in px (default 4096). */
     maxAtlasHeight?: number;
     /**
-     * Normal maps that are alike, kept once (default 15). Frames that draw the same part of their characters (the pieces of
-     * two `.lpc` characters: "walk up 3, torso") share one when the mean angle between their normals is at most this many
-     * degrees; what the shared map lacks under a frame is filled with the frame's own normals. A higher angle takes less
-     * video memory and lights each character a little more by another's shape; 0 shares identical maps only. 0 to 180: any
-     * other value fails the load.
+     * Normal maps that are alike, kept once (default `Math.PI / 12`, 15°). Frames that draw the same part of their
+     * characters (the pieces of two `.lpc` characters: "walk up 3, torso") share one when the mean angle between their
+     * normals is at most this many radians; what the shared map lacks under a frame is filled with the frame's own normals.
+     * A higher angle takes less video memory and lights each character a little more by another's shape; 0 shares identical
+     * maps only. 0 to π: any other value fails the load.
      */
-    shareNormalsWithinDegrees?: number;
+    shareNormalsWithinAngle?: number;
     /**
      * SST-6: a packed atlas is kept in Cache Storage, keyed by a hash of its inputs (every source file's bytes, the options,
      * the engine), and loaded from it the next time the scene loads (default true). false packs it every load.
@@ -600,12 +589,12 @@ export type SceneConfig = Record<string, unknown> & {
   /** The particles among the entities, the zenithal curve and the floor's decals (the rest of the keys are in PARTICLE_DEFAULTS, src/util/configDefaults.js). */
   particle?: Record<string, unknown> & {
     /**
-     * How many particles the entities' layer holds: what an emit with no `layer` draws among the sprites. Each thread that
-     * emits has a ring of the next power of two of it (at least 64). 0, the default: none, and an emit with no `layer`
-     * warns once and emits nothing. Up to 1 048 575.
+     * How many particles the entities' layer holds for each thread that emits (the page and each logic worker): what an
+     * emit with no `layer` draws among the sprites. Each such thread has a ring of the next power of two of it (at least
+     * 64). 0, the default: none, and an emit with no `layer` warns once and emits nothing. Up to 1 048 575.
      */
-    maxParticles?: number;
-    /** Where the camera looks straight down (`camera.pitch` 90, or `heightScaleY` 0): the height in px that `zenithalScaleFactor` and `zenithalAlphaFade` are measured against (default 50). */
+    maxParticlesPerThread?: number;
+    /** Where the camera looks straight down (`camera.pitch` π/2, or `heightScaleY` 0): the height in px that `zenithalScaleFactor` and `zenithalAlphaFade` are measured against (default 50). */
     zenithalMaxHeight?: number;
     /** There, a particle at `z` is drawn with its scale times 1 + z / `zenithalMaxHeight` × this (default 0.5). */
     zenithalScaleFactor?: number;
@@ -1086,7 +1075,7 @@ export interface SoundManagerSlotSABConfig {
   maxSlots: number;
 }
 
-/** A mixer bus from `SoundManager.channel(name)`: its words live in a shared buffer, so any thread reads and writes them. */
+/** A mixer channel from `SoundManager.channel(name)`: its words live in a shared buffer, so any thread reads and writes them. */
 export interface AudioChannel {
   readonly name: string;
   /** 0..1. */
@@ -1094,7 +1083,7 @@ export interface AudioChannel {
   /** -1..1. */
   pan: number;
   muted: boolean;
-  /** The bus compressor's linear gain; 1 = not cutting. */
+  /** The channel compressor's linear gain; 1 = not cutting. */
   readonly reduction: number;
   /** A low-pass at run time, Hz (0: open); the lower of it and zoomedOutCutoffHz's rule is heard. */
   cutoffHz: number;
@@ -1204,11 +1193,11 @@ export type SpriteDirectionEntry = string | { anim: string; flipX?: boolean };
 
 /**
  * DX-DIRSPRITE: a directionless animation's directions. Keys are direction names (`right`, `downRight`, `down`,
- * `downLeft`, `left`, `upLeft`, `up`, `upRight`) or degrees of the world (0 east, 90 south: y down); `mirrorX: true`
- * mirrors each drawn heading a into 180° - a where the sheet has none. A sheet with an {@link SceneSpritesheetAsset.artCamera}
- * gives degrees on the floor it was drawn on: the frame drawn is the one that points where the facing does on the screen.
- * Or the count form for renders: `count`
- * directions from `startAngle` (degrees, default 0), clockwise on the screen unless `clockwise: false`, each the
+ * `downLeft`, `left`, `upLeft`, `up`, `upRight`) or radians of the world (0 east, π/2 south: y down; a key is a string,
+ * so write `[Math.PI / 4]: 'walk_se'`); `mirrorX: true` mirrors each drawn heading a into π - a where the sheet has none.
+ * A sheet with an {@link SceneSpritesheetAsset.artCamera} gives radians on the floor it was drawn on: the frame drawn is
+ * the one that points where the facing does on the screen. Or the count form for renders: `count`
+ * directions from `startAngle` (radians, default 0), clockwise on the screen unless `clockwise: false`, each the
  * animation `anims` names with `{i}` replaced by its number.
  */
 export type SpriteDirectionGroup =
@@ -1371,15 +1360,16 @@ export type WeedParticleColorOp =
 /**
  * The keys of {@link ParticleEmitter.emit} and {@link ParticleEmitter.define}. Every number is a value or a `{ min, max }`
  * range each particle draws its own from; what changes over a life (`scale`, `alpha`, `tint`, `rotation`,
- * `angularVelocity`) may also be `{ from, to, ease }`. Units: x, y, z world px; vx, vy, vz, speed px per frame (16.67 ms);
- * gravity px per frame²; drag 1/s; lifespan, delay, fadeOnTheFloor ms; angleXY, rotation degrees; spread radians;
- * angularVelocity degrees per ms. A literal emit ignores a key it does not know; `define` throws a TypeError for one.
+ * `angularVelocity`) may also be `{ from, to, ease }`. Units: x, y, z world px; vx, vy, vz, speed px/s; gravity px/s²;
+ * drag 1/s; lifespan, delay, fadeOnTheFloor ms; angleXY, rotation, spread radians; angularVelocity rad/s. They are
+ * converted for the GPU once (at define, or once per literal emit), never per particle or frame. A key neither emit nor
+ * define knows throws a TypeError, with the key it may have meant.
  */
 export interface ParticleEmitConfig {
   /**
    * The layer that holds the particles: the name of a `LAYER_KIND.PARTICLES` layer (or its id). Default: the entities'
    * layer, drawn among the sprites (sorted by the y of its floor with `renderer.ySort`, else after the sprites), whose
-   * capacity is the scene's `particle.maxParticles`.
+   * capacity is the scene's `particle.maxParticlesPerThread`.
    */
   layer?: string | number;
   /**
@@ -1410,19 +1400,19 @@ export interface ParticleEmitConfig {
   dirX?: number;
   /** See `dirX`. */
   dirY?: number;
-  /** px per frame along a heading (`dirX` and `dirY`, or `angleXY`). With no heading it does nothing. */
+  /** px/s along a heading (`dirX` and `dirY`, or `angleXY`). With no heading it does nothing. */
   speed?: WeedNumOrRange;
-  /** The heading of `speed` in degrees: 0 is +x, positive turns towards +y (down the screen). */
+  /** The heading of `speed` in radians: 0 is +x, positive turns towards +y (down the screen). */
   angleXY?: WeedNumOrRange;
   /** With a heading from `dirX` and `dirY`: each particle is turned by up to this many radians either side. A range is the angle itself. Default 0. */
   spread?: WeedNumOrRange;
-  /** px per frame along x, for particles with no `speed` and heading. Default 0. */
+  /** px/s along x, for particles with no `speed` and heading. Default 0. */
   vx?: WeedNumOrRange;
-  /** px per frame along y (down the screen), for particles with no `speed` and heading. Default 0. */
+  /** px/s along y (down the screen), for particles with no `speed` and heading. Default 0. */
   vy?: WeedNumOrRange;
-  /** px of height per frame, positive up. Ignored if `flat`. Default 0. */
+  /** px of height a second, positive up. Ignored if `flat`. Default 0. */
   vz?: WeedNumOrRange;
-  /** px/frame². Positive pulls down (it takes from `vz`; if `flat`, it adds to `vy`), negative floats up. Default 0.15; flat 0. */
+  /** px/s². Positive pulls down (it takes from `vz`; if `flat`, it adds to `vy`), negative floats up. Default 540; flat 0. */
   gravity?: number;
   /** Air drag, 1/s: velocities decay as e^(-drag·t). Default 0. */
   drag?: WeedNumOrRange;
@@ -1459,9 +1449,9 @@ export interface ParticleEmitConfig {
    * with bullets). Default false.
    */
   unshaded?: boolean;
-  /** Degrees, clockwise on screen, or over its life. With `faceDirection` or `rotC` and `rotS`: counted from that facing. Default 0. */
+  /** Radians, clockwise on screen, or over its life. With `faceDirection` or `rotC` and `rotS`: counted from that facing. Default 0. */
   rotation?: WeedParticleOp;
-  /** Spin, degrees per millisecond, or over its life; goes on from `rotation`. Default 0. */
+  /** Spin, radians per second, or over its life; goes on from `rotation`. Default 0. */
   angularVelocity?: WeedParticleOp;
   /**
    * Each sprite is turned to the heading its particle is launched along: with a `speed`, `dirX` and `dirY` (with their
@@ -2044,7 +2034,7 @@ export declare class GameObject {
   static isStatic: boolean;
   /**
    * After initializeArrays: Int16 per entity. Worker index that must run this
-   * entity’s logic. FORCE_PROCESS_ON_LOGIC_WORKER_NONE (−1) means stride.
+   * entity’s logic. −1 means stride.
    * Not the LogicWorker instance (`this.logicWorker`).
    */
   static forceProcessOnLogicWorker: Int16Array | null;
@@ -2697,7 +2687,7 @@ export declare class Decal {
   static getColor(x: number, y: number): number;
   /**
    * A floor stamp: the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` /
-   * `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`, degrees about its centre (clockwise on screen, as a
+   * `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`, radians about its centre (clockwise on screen, as a
    * sprite's; a number or a `{ min, max }` drawn per stamp; upright when left out). `rotC` and `rotS`, both given, win
    * over `rotation`, as emit's: the turn's cosine and sine as they are (e.g. an entity's `forwardX` / `forwardY`), no trig.
    */
@@ -2792,7 +2782,7 @@ export declare class Scene {
   debugFlags: DebugFlags | null;
   get numberOfLogicWorkers(): number;
   get hasParticles(): boolean;
-  get maxParticles(): number;
+  get maxParticlesPerThread(): number;
   get hasDecorations(): boolean;
   get maxDecorations(): number;
   get hasBullets(): boolean;
@@ -2986,7 +2976,6 @@ export declare class FSMState {
 }
 
 export declare const DEBUG_FLAGS: Readonly<DebugFlagConstants>;
-export declare const DEBUG_SELECTED_ENTITY_OFFSET: 20;
 
 export declare class DebugFlags {
   flags: Uint8Array;
@@ -3679,13 +3668,15 @@ export interface SunNightConfig {
 /** Merged scene sun config (after `SUN_DEFAULTS`); passed to {@link Sun.initFromConfig}. */
 export interface SunInitConfig {
   enabled?: boolean;
+  /** Radians: where the sun is, 0 east, π/2 south (down the screen). Default π. */
   angle?: number;
+  /** Radians above the horizon, π/2 overhead. Default π/4. */
   elevation?: number;
   intensity?: number;
   color?: number;
   shadowAlpha?: number;
   startHour?: number;
-  /** Degrees the sun reaches at noon on a day cycle. Default 90: overhead. */
+  /** Radians the sun reaches at noon on a day cycle. Default π/2: overhead. */
   maxElevation?: number;
   /**
    * The share of the sun's light that comes from the sky and lights every surface (faces, sprites with maps) whatever way
@@ -3693,7 +3684,7 @@ export interface SunInitConfig {
    */
   skyLight?: number;
   /**
-   * Degrees the sun's path is turned about the vertical, any number (continuous, like `angle` and `elevation`). Default 180:
+   * Radians the sun's path is turned about the vertical, any number (continuous, like `angle` and `elevation`). Default π:
    * the southern hemisphere's path; 0 puts the sun on the camera's side ({@link Sun.shadowAngleOffset}).
    */
   shadowAngleOffset?: number;
@@ -3738,8 +3729,10 @@ export declare class Sun {
 
   static get enabled(): boolean;
   static set enabled(value: boolean);
+  /** Radians: where the sun is, 0 east, π/2 south (down the screen). */
   static get angle(): number;
   static set angle(value: number);
+  /** Radians above the horizon, π/2 overhead. */
   static get elevation(): number;
   static set elevation(value: number);
   static get intensity(): number;
@@ -3751,6 +3744,7 @@ export declare class Sun {
   static get hour(): number;
   static set hour(value: number);
 
+  /** Radians the sun reaches at noon on a day cycle, π/2 overhead (lighting.sun.maxElevation). */
   static get maxElevation(): number;
   static set maxElevation(value: number);
   /** What Sun.skyLight reads where no scene set it (no sun buffer): 0.4. */
@@ -3762,7 +3756,7 @@ export declare class Sun {
    */
   static get skyLight(): number;
   static set skyLight(value: number);
-  /** The sun's path turned about the vertical, in degrees, any number: 180 by default (lighting.sun.shadowAngleOffset); 0 puts the sun on the camera's side. */
+  /** The sun's path turned about the vertical, in radians, any number: π by default (lighting.sun.shadowAngleOffset); 0 puts the sun on the camera's side. */
   static get shadowAngleOffset(): number;
   static set shadowAngleOffset(value: number);
   /**
@@ -3862,7 +3856,7 @@ export interface LayerSceneConfigEntry {
    * ended and can be in view; past it the oldest are left out (and a warning says so once). What is off screen or has
    * ended takes no room. Default 100000.
    */
-  maxParticles?: number;
+  maxParticlesPerThread?: number;
   /**
    * `kind: LAYER_KIND.PARTICLES` with `renderer.ySort`: each particle stands among the entities at the y of its floor
    * (its height does not move it), tested pixel by pixel, so a tree in front of it hides it. Off: the layer draws at its
@@ -4211,7 +4205,7 @@ export interface SpriteSheetRuntimeData {
 export interface SoundDeclaration {
   /** One url, or several: each play picks one of them, never the one it played before. */
   src: string | readonly string[];
-  /** A bus declared in `audio.channels`. Default: the first. */
+  /** A channel declared in `audio.channels`. Default: the first. */
   channel?: string;
   /** Default 1. */
   volume?: number;
@@ -4358,10 +4352,10 @@ export declare class SoundManager {
   static getSoundId(name: string): number;
   static loadManifest(manifest: SoundManifest | null | undefined): Promise<void>;
   /**
-   * Play a sound declared in `static audios`: its bus, volume, pitch, loop and recordings come from there. x and y are
-   * its place in the world (left out: not spatial, a button's click); z its height above the floor.
+   * Play a sound declared in `static audios`: its channel, volume, pitch, loop and recordings come from there. x and y
+   * are its place in the world (left out: not spatial, a button's click); z its height above the floor.
    * Its voice (for stopVoice, follow, setVoiceVolume…), or -1 (disabled, unknown, a one-shot past its radius, or dropped
-   * by a full bus). A loop past its radius keeps its voice, silent, and sounds when the camera comes.
+   * by a full channel). A loop past its radius keeps its voice, silent, and sounds when the camera comes.
    */
   static play(name: string | number, x?: number, y?: number, z?: number): number;
   /** Fade out every voice of a declared sound (a few ms). */
@@ -4393,13 +4387,13 @@ export declare class SoundManager {
   static getMasterVolume(): number;
   static setMuted(muted: boolean): void;
   static isMuted(): boolean;
-  /** Bus handle by name (declared in `audio.channels`); an undeclared name warns and reads/writes nothing. */
+  /** Channel handle by name (declared in `audio.channels`); an undeclared name warns and reads/writes nothing. */
   static channel(name: string): AudioChannel;
-  /** The declared bus names, in declaration order. */
+  /** The declared channel names, in declaration order. */
   static listChannels(): string[];
   /** The master compressor's linear gain written by the worklet; 1 = not cutting. */
   static getMasterReduction(): number;
-  /** Zero the count of sounds dropped by a full bus (`getMetrics().dropped`). */
+  /** Zero the count of sounds dropped by a full channel (`getMetrics().dropped`). */
   static clearDropped(): void;
   /** Full teardown for engine shutdown (a scene switch uses {@link SoundManager.reset} and keeps the AudioContext). */
   static dispose(): Promise<void>;
@@ -5240,95 +5234,6 @@ export declare class AdobeAnimComponent extends Component {
   resume(): this;
 }
 
-export declare class DecorationComponent extends Component {
-  static readonly ARRAY_SCHEMA: {
-    active: typeof Uint8Array;
-    generation: typeof Uint32Array;
-    x: typeof Float32Array;
-    y: typeof Float32Array;
-    offsetX: typeof Float32Array;
-    offsetY: typeof Float32Array;
-    textureId: typeof Uint16Array;
-    scaleX: typeof Float32Array;
-    scaleY: typeof Float32Array;
-    baseRotC: typeof Float32Array;
-    baseRotS: typeof Float32Array;
-    rotC: typeof Float32Array;
-    rotS: typeof Float32Array;
-    alpha: typeof Float32Array;
-    tint: typeof Uint32Array;
-    anchorX: typeof Float32Array;
-    anchorY: typeof Float32Array;
-    isItOnScreen: typeof Uint8Array;
-    sway: typeof Uint8Array;
-    swaySkew: typeof Uint8Array;
-    swayAmplitude: typeof Float32Array;
-    swayFrequency: typeof Float32Array;
-    swayPhase: typeof Float32Array;
-    layerMask: typeof Uint16Array;
-    parentEntityIndex: typeof Uint16Array;
-    localX: typeof Float32Array;
-    localY: typeof Float32Array;
-    inheritParentRotation: typeof Uint8Array;
-    innerZ: typeof Int8Array;
-    sortOffsetY: typeof Float32Array;
-    depthFootDy: typeof Float32Array;
-    skewX: typeof Float32Array;
-    skewY: typeof Float32Array;
-    faceOct: typeof Uint16Array;
-    faceZ: typeof Uint16Array;
-  };
-  static active: Uint8Array;
-  static generation: Uint32Array;
-  static x: Float32Array;
-  static y: Float32Array;
-  static offsetX: Float32Array;
-  static offsetY: Float32Array;
-  static textureId: Uint16Array;
-  static scaleX: Float32Array;
-  static scaleY: Float32Array;
-  static baseRotC: Float32Array;
-  static baseRotS: Float32Array;
-  static rotC: Float32Array;
-  static rotS: Float32Array;
-  static alpha: Float32Array;
-  static tint: Uint32Array;
-  static anchorX: Float32Array;
-  static anchorY: Float32Array;
-  static isItOnScreen: Uint8Array;
-  static sway: Uint8Array;
-  /** 1 = spawned with swaySkew: its sway shears. */
-  static swaySkew: Uint8Array;
-  static swayAmplitude: Float32Array;
-  static swayFrequency: Float32Array;
-  static swayPhase: Float32Array;
-  /** Bit i = subscribed to layer id i (Layer.resolveSubscriptions). */
-  static layerMask: Uint16Array;
-  static parentEntityIndex: Uint16Array;
-  static localX: Float32Array;
-  static localY: Float32Array;
-  static inheritParentRotation: Uint8Array;
-  static innerZ: Int8Array;
-  /** World px added to the y the decoration sorts at; not the y it draws or culls at. */
-  static sortOffsetY: Float32Array;
-  /**
-   * N-450: pre-render's (the collect writes it each frame, nothing else should): how far below its drawn y the painter
-   * sorts the decoration, the foot the depth programs stand it on when it is no face (renderer.pixelDepth).
-   */
-  static depthFootDy: Float32Array;
-  /** The shear as set (DX-DECOSKEW); what is drawn is in the facing columns. */
-  static skewX: Float32Array;
-  static skewY: Float32Array;
-  /**
-   * A face's normal, octahedral (0 = no face), and its height in 1/8 px in faceZ's low 13 bits, its innerZ (0 to 7) in
-   * the top 3 (src/render/faceMap.js encodeFaceHeight).
-   */
-  static faceOct: Uint16Array;
-  static faceZ: Uint16Array;
-  static decorationCount: number;
-  static initializeArrays(buffer: SharedArrayBuffer, count: number): void;
-}
-
 export declare class LightEmitter extends Component {
   // E-533: the setters by index (the instance's setters call these), for code that holds an index.
   static setGlow(index: number, value: number): void;
@@ -5995,7 +5900,6 @@ export declare class LpcAnimComponent extends Component {
 }
 /** LpcAnimComponent's schema fields as instance fields, but facingFrom (its accessor reads a name). */
 export interface LpcAnimComponent extends ComponentFields<Omit<(typeof LpcAnimComponent)['ARRAY_SCHEMA'], 'facingFrom'>> {}
-export interface DecorationComponent extends ComponentFields<(typeof DecorationComponent)['ARRAY_SCHEMA']> {}
 export interface LightEmitter extends ComponentFields<(typeof LightEmitter)['ARRAY_SCHEMA']> {}
 /** ShadowCaster's schema fields as instance fields, but the silhouette's columns (setSprite writes them) and its accessors. */
 export interface ShadowCaster
@@ -6058,8 +5962,8 @@ export type ParticlePresetConfig = ParticleEmitConfig;
  */
 export declare class ParticleEmitter {
   /**
-   * The one-off form: the config is read on every call. A burst fired again and again is a preset ({@link define}).
-   * Returns how many particles were emitted: 0 when the scene holds none in that layer (`particle.maxParticles` is 0, or
+   * The one-off form: the config is read on every call. A burst fired again and again is a preset ({@link define}). A key
+   * an emit does not know throws a TypeError, as in define. Returns how many particles were emitted: 0 when the scene holds none in that layer (`particle.maxParticlesPerThread` is 0, or
    * `layer` is not a particle layer; one warning), or from a thread that cannot emit. An emit of more than the layer's
    * ring holds is cut to it, with a warning.
    */
@@ -6081,16 +5985,19 @@ export declare class ParticleEmitter {
    *   own dirX, dirY or angleXY), and where a `faceDirection` preset's particles face
    */
   static emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
-  /** The next emit on this thread (emitPreset or emit) launches every particle at this vz (px of height per frame, positive up). Chains into the emit. */
-  static withVz(vz: number): typeof ParticleEmitter;
-  /** The next emit on this thread flips every particle so. */
-  static withFlip(flipX: boolean, flipY: boolean): typeof ParticleEmitter;
-  /** The next emit on this thread multiplies every value and range end of its scale (from and to) by `factor`. */
-  static withScaleFactor(factor: number): typeof ParticleEmitter;
-  /** The next emit on this thread multiplies every value and range end of its alpha (from and to) by `factor`. */
-  static withAlphaFactor(factor: number): typeof ParticleEmitter;
-  /** The next emit on this thread multiplies its `speed` (both range ends) by `factor`; not vx, vy or vz. */
-  static withSpeedFactor(factor: number): typeof ParticleEmitter;
+  /**
+   * Starts a {@link ParticleEmitChain}: its emit launches every particle at this vz (px of height a second, positive up).
+   * A new chain clears what an earlier one left; only the chain's own emit reads it.
+   */
+  static withVz(vz: number): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit flips every particle so. */
+  static withFlip(flipX: boolean, flipY: boolean): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit multiplies every value and range end of its scale (from and to) by `factor`. */
+  static withScaleFactor(factor: number): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit multiplies every value and range end of its alpha (from and to) by `factor`. */
+  static withAlphaFactor(factor: number): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit multiplies its `speed` (both range ends) by `factor`; not vx, vy or vz. */
+  static withSpeedFactor(factor: number): ParticleEmitChain;
   /**
    * DX-GPCLEAR: every particle of a layer is gone at once (in the air and resting), whichever thread emitted it: a level
    * restart without a scene reload. An emit after it, on the same thread, is drawn. The decals of particles still in the
@@ -6099,6 +6006,13 @@ export declare class ParticleEmitter {
    * @param layer the layer's name or id; the entities' particles when left out
    */
   static clear(layer?: string | number): boolean;
+  /**
+   * What a layer holds and has taken, read from shared memory: for a HUD, a check or a test, not for every emit (it makes
+   * a few objects). The top-level numbers are the calling thread's ring of the layer; `threads` has every thread's ring,
+   * the page's first, then each logic worker's. Null when the scene has no such layer of particles.
+   * @param layer the layer's name or id; the entities' particles when left out
+   */
+  static stats(layer?: string | number): ParticleLayerStats | null;
   /**
    * DX-GPFOLLOW: preset `preset` emitted from `entity` every frame, with no other call: `rate` particles a second of sim
    * time, at the entity's place moved by the offset (in its frame; `turn: false` for the world's). Ends by itself when
@@ -6110,6 +6024,47 @@ export declare class ParticleEmitter {
   static unfollow(handle: number): boolean;
   /** DX-GPFOLLOW: another rate for a follower, particles a second (0 holds it); false when there is none. */
   static setFollowRate(handle: number, rate: number): boolean;
+}
+
+/** One thread's ring of a particle layer, as {@link ParticleEmitter.stats} reads it. */
+export interface ParticleRingStats {
+  /** The particles the ring draws at once: maxParticlesPerThread, up to the next power of two (0 on a thread that cannot emit). */
+  capacity: number;
+  /** The particles it has taken since the scene began: a uint32 count that wraps (a difference of two is `(b - a) >>> 0`). */
+  emitted: number;
+  /** The emits it has taken since the scene began, the same way. */
+  emits: number;
+  /** Times its live particles were lost: written over by newer emits, or more in view than `capacity`. It should stay 0. */
+  overflows: number;
+}
+
+/** {@link ParticleEmitter.stats}: the calling thread's ring, and every thread's. */
+export interface ParticleLayerStats extends ParticleRingStats {
+  /** Every thread's ring of the layer: the page's first, then each logic worker's. */
+  threads: ParticleRingStats[];
+}
+
+/**
+ * A with* chain: what {@link ParticleEmitter.withVz} and the other with* return. Its with* add to the chain, and its
+ * `emitPreset` or `emit` is the one emit the chain's overrides act on, which spends them. Any with* on ParticleEmitter
+ * starts a new chain, and an emit made straight from ParticleEmitter (or a follower's) reads none, so a chain whose emit a
+ * branch skipped changes no other emit. One object for the thread: a chain allocates nothing.
+ */
+export interface ParticleEmitChain {
+  /** Every particle launched at this vz (px of height a second, positive up), whatever the preset or config says. */
+  withVz(vz: number): ParticleEmitChain;
+  /** Every particle flipped so. */
+  withFlip(flipX: boolean, flipY: boolean): ParticleEmitChain;
+  /** Every value and range end of its scale (from and to) times `factor`. */
+  withScaleFactor(factor: number): ParticleEmitChain;
+  /** Every value and range end of its alpha (from and to) times `factor`. */
+  withAlphaFactor(factor: number): ParticleEmitChain;
+  /** Its `speed` (both range ends) times `factor`; not vx, vy or vz. */
+  withSpeedFactor(factor: number): ParticleEmitChain;
+  /** {@link ParticleEmitter.emit} with the chain's overrides. */
+  emit(config: ParticleEmitConfig): number;
+  /** {@link ParticleEmitter.emitPreset} with the chain's overrides. */
+  emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
 }
 
 /** Options of ParticleEmitter.follow (DX-GPFOLLOW). */
@@ -6126,42 +6081,6 @@ export interface ParticleFollowOptions {
   dirY?: number;
   /** false: the offset and direction in the world's frame. Default true. */
   turn?: boolean;
-}
-
-/** The memory of the layers that hold particles (the entities' and each `LAYER_KIND.PARTICLES` layer): a ring for each thread that emits. */
-export declare class GpuParticles {
-  /** This thread's ring in every layer: 0 the page, 1..L logic workers; -1 cannot emit. */
-  static writerSlot: number;
-  /** The rings of each layer: the page's and each logic worker's. */
-  static writers: number;
-  /** Whether the scene's particles light it (`lighting.enabled` and `lighting.particleLights`). */
-  static lights: boolean;
-  static readonly layers: ReadonlyArray<object | null>;
-  /** A layer's memory by name or id; the entities' layer's when left out. Null: it holds no particles. */
-  static layerOf(layer?: string | number): object | null;
-  /**
-   * Per ring of a layer (the entities' when left out): its `capacity` (the particles it draws at once), the `published`
-   * particles and `calls` (emits) it ever took, and the `overflows`: times live particles were lost, an emit written
-   * over or more in view than `capacity`.
-   */
-  static stats(layer?: string | number): Array<{ capacity: number; published: number; calls: number; overflows: number }> | null;
-  /** ParticleEmitter.clear: every particle of the layer gone, from any thread (DX-GPCLEAR). */
-  static clear(layer?: string | number): boolean;
-  /**
-   * Where particle `slot` of ring `ring` is now (slot = its count & (capacity - 1)), by the shader's math in JavaScript:
-   * `evaluateGpuParticle` of tests/reference/gpuParticleEval.mjs.
-   */
-  static evaluate(
-    layer: string | number | null | undefined,
-    ring: number,
-    slot: number,
-    evaluate: (rec: Float32Array, base: number, now: number, out: object, heightScaleY: number, towards: { growth: number; fade: number }) => object,
-  ): object | null;
-  /** The scene's config (its `layers`, `particle`, `camera` and `lighting`): the memory of every layer that holds particles. */
-  static initializeFromConfig(config: SceneConfig, numberOfLogicWorkers?: number): typeof GpuParticles;
-  static getSerializableData(): { writers: number; lights: boolean; layers: object[] };
-  static initializeFromBuffers(data: { writers: number; lights: boolean; layers: object[] } | null | undefined): void;
-  static reset(): void;
 }
 
 export const LIQUIDFUN_FLAGS: Readonly<{
@@ -6272,13 +6191,10 @@ export declare class LiquidFun {
 export declare const DECORATION_Y_SORT_SCALE: number;
 export declare const DECORATION_INNER_Z_MIN: number;
 export declare const DECORATION_INNER_Z_MAX: number;
-export declare const ENTITY_GLOW_SORT_BIAS: number;
 export declare const SWAY_OFF: 0;
 export declare const SWAY_LOOP: 1;
 export declare const SWAY_IMPULSE: 2;
 export declare const SWAY_LOOP_SKEW: 3;
-/** The "no parent" id for the scene's entity id width. */
-export declare function decorationNoParent(): number;
 
 export declare class DecorationPool extends SharedAtomicPool {
   static poolName: string;
@@ -6324,6 +6240,12 @@ export declare class DecorationPool extends SharedAtomicPool {
   static reset(): void;
 }
 
+/**
+ * A decoration (world-owned or attached to an entity) changes through these setters and nothing else: the facade's
+ * (`Decoration.get(id).alpha = a`) or the same setter by pool index (`Decoration.setAlpha(id, a)`). Each marks what the
+ * renderer must draw again and allocates nothing; the pool's storage is the engine's. To change many decorations every
+ * frame, call the statics by pool index: no object is made.
+ */
 export declare class Decoration {
   index: number;
   constructor(index: number);
@@ -6622,7 +6544,6 @@ export interface WeedEnums {
   PARTICLE_EASE: typeof PARTICLE_EASE;
   DECAL_STAMPS_BLEND_MODE: typeof DECAL_STAMPS_BLEND_MODE;
   DEBUG_FLAGS: typeof DEBUG_FLAGS;
-  DEBUG_SELECTED_ENTITY_OFFSET: typeof DEBUG_SELECTED_ENTITY_OFFSET;
 }
 
 export interface WeedNamespace extends WeedEnums {
@@ -6631,7 +6552,6 @@ export interface WeedNamespace extends WeedEnums {
   mixSeed: typeof import('./utils').mixSeed;
   seededRandom: typeof import('./utils').seededRandom;
   collisionPairKey: typeof import('./utils').collisionPairKey;
-  setupWorkerCommunication: typeof import('./utils').setupWorkerCommunication;
   GameEngine: typeof GameEngine;
   Scene: typeof Scene;
   GameObject: typeof GameObject;
@@ -6687,7 +6607,6 @@ export interface WeedNamespace extends WeedEnums {
   JointBreakListener: typeof JointBreakListener;
   Grab: typeof Grab;
   ParticleEmitter: typeof ParticleEmitter;
-  GpuParticles: typeof GpuParticles;
   LiquidFun: typeof LiquidFun;
   LIQUIDFUN_FLAGS: typeof LIQUIDFUN_FLAGS;
   LIQUIDFUN_GROUP_FLAGS: typeof LIQUIDFUN_GROUP_FLAGS;
@@ -6696,7 +6615,6 @@ export interface WeedNamespace extends WeedEnums {
   Query: typeof Query;
   Decoration: typeof Decoration;
   DecorationPool: typeof DecorationPool;
-  DecorationComponent: typeof DecorationComponent;
   DecorationSpatial: typeof DecorationSpatial;
   SWAY_OFF: 0;
   SWAY_LOOP: 1;
@@ -6705,9 +6623,6 @@ export interface WeedNamespace extends WeedEnums {
   DECORATION_Y_SORT_SCALE: number;
   DECORATION_INNER_Z_MIN: number;
   DECORATION_INNER_Z_MAX: number;
-  ENTITY_GLOW_SORT_BIAS: number;
-  /** The "no parent" id for the scene's entity id width. */
-  decorationNoParent(): number;
   SharedResourceMailbox: typeof SharedResourceMailbox;
   BulletPool: typeof BulletPool;
   BulletComponent: typeof BulletComponent;
@@ -6715,9 +6630,6 @@ export interface WeedNamespace extends WeedEnums {
   SharedResource: typeof SharedResource;
   CustomWorker: typeof CustomWorker;
   ColliderFixture: typeof ColliderFixture;
-  FORCE_PROCESS_ON_LOGIC_WORKER_NONE: typeof FORCE_PROCESS_ON_LOGIC_WORKER_NONE;
-  resolveForceProcessOnLogicWorker: typeof resolveForceProcessOnLogicWorker;
-  logicWorkerThatShouldTick: typeof logicWorkerThatShouldTick;
   SharedAtomicPool: typeof SharedAtomicPool;
   Flash: typeof Flash;
   containerRadius: typeof import('./utils').containerRadius;

@@ -24,10 +24,10 @@ const MUZZLE_SPRITE = ParticleEmitter.define({
 /** 10 to 19 sparks a shot, along it within 10 degrees either side, each turned at random. */
 const SHOT_SPARKS = ParticleEmitter.define({
   spread: (10 * Math.PI) / 180,
-  speed: { min: 0.1, max: 10 },
-  rotation: { min: 0, max: 360 },
-  vz: { min: -5, max: 1 },
-  gravity: 0.4,
+  speed: { min: 6, max: 600 },
+  rotation: { min: 0, max: Math.PI * 2 },
+  vz: { min: -300, max: 60 },
+  gravity: 1440,
   lifespan: { min: 33, max: 100 },
   scale: { min: 0.15, max: 0.5 },
   texture: '_whiteCircle',
@@ -107,8 +107,8 @@ export class ParticleEmitDriver extends GameObject {
       count: this._emitPerTick,
       x: { min: cx - 40, max: cx + 40 },
       y: { min: cy - 40, max: cy + 40 },
-      vx: { min: -30, max: 30 },
-      vy: { min: -30, max: 30 },
+      vx: { min: -1800, max: 1800 },
+      vy: { min: -1800, max: 1800 },
       lifespan: { min: 150, max: 400 },
       scale: { min: 0.4, max: 1 },
     });

@@ -84,7 +84,7 @@ function buildScene(
       worldHeight: 1000,
       canvasWidth: 800,
       canvasHeight: 600,
-      particle: { maxParticles: 0 },
+      particle: { maxParticlesPerThread: 0 },
       decoration: { maxDecorations: 0 },
       bullet: { maxBullets: 0 },
       physics: { enabled: false, maxJoints: 0 },
@@ -630,13 +630,13 @@ test('a MESH layer without MeshGeometry fills its collider shapes in arrays of i
 });
 
 // N-532: the mesh of an entity in the air is drawn as high as its sprite, z x the camera's heightScaleY: not raised at all
-// by a camera that shows no height (pitch 90 or 0), and raised by the same ratio with the lighting off. A sunProjected
+// by a camera that shows no height (pitch π/2 or 0), and raised by the same ratio with the lighting off. A sunProjected
 // layer's z is a height its volumes cast from, so a flat camera keeps it.
 test('a mesh in the air is raised as its sprite is under any camera; a sunProjected layer keeps its height', async () => {
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
   // The sunProjected layer draws into a texture: no renderer here.
   px._submitRender = () => {};
-  for (const camera of [{ pitch: 90 }, { pitch: 0 }, { pitch: 47 }, undefined]) {
+  for (const camera of [{ pitch: Math.PI / 2 }, { pitch: 0 }, { pitch: 0.82 }, undefined]) {
     const scene = await quietly(() => buildScene(undefined, {
       drawn: { kind: LAYER_KIND.MESH, zIndex: 2 },
       volumes: { kind: LAYER_KIND.MESH, zIndex: 3, sunProjected: true },

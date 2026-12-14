@@ -19,6 +19,8 @@
 const SUN_MAP_MIN_ELEVATION = 0.05;
 /** Towards the sun (x, y, z) in float32, as the light pass holds it: shadowLengthRatio's steps. */
 const _towardsSun = new Float32Array(3);
+const TWO_PI = Math.PI * 2;
+const HALF_PI = Math.PI / 2;
 
 export class Sun {
     // SAB layout (96 bytes total, 4-byte aligned)
@@ -28,14 +30,14 @@ export class Sun {
     static OFFSETS = {
         ENABLED: 0, // Uint8 (0 or 1)
         // padding: 1-3
-        ANGLE: 4, // Float32 (degrees, 0=East, 90=South, 180=West, 270=North)
-        ELEVATION: 8, // Float32 (degrees, 0=horizon, 90=directly overhead)
+        ANGLE: 4, // Float32 (radians, 0=East, π/2=South, π=West, 3π/2=North)
+        ELEVATION: 8, // Float32 (radians, 0=horizon, π/2=directly overhead)
         INTENSITY: 12, // Float32 (0-1, affects ambient light level)
         COLOR: 16, // Uint32 (0xRRGGBB)
         SHADOW_ALPHA: 20, // Float32 (0-1, base shadow darkness from sun)
         HOUR: 24, // Float32 (0-24, current time of day)
         // Shadow config (set once from config)
-        SHADOW_ANGLE_OFFSET: 28, // Float32 (degrees, 180 for the southern hemisphere)
+        SHADOW_ANGLE_OFFSET: 28, // Float32 (radians, π for the southern hemisphere)
         // free: 32 (shadowMinLengthRatio's until N-468; a save holds the words by index, so none moves)
         SHADOW_MAX_LENGTH_RATIO: 36, // Float32 (the longest shadow, in heights of what casts it)
         // free: 40 (shadowStretchAlphaFactor's until N-468)
@@ -49,7 +51,7 @@ export class Sun {
         NIGHT_INTENSITY: 68, // Float32 (0-1, the night light at factor 1; 0 = no night light)
         NIGHT_FROM: 72, // Float32 (sun intensity at which the night light starts)
         NIGHT_TO: 76, // Float32 (sun intensity at which it is full)
-        MAX_ELEVATION: 80, // Float32 (degrees at noon on a day cycle; set once from config)
+        MAX_ELEVATION: 80, // Float32 (radians at noon on a day cycle; set once from config)
         SKY_LIGHT: 84, // Float32 (0-1: the sun's share from the sky, the same on every surface; lighting.sun.skyLight)
         BASE_AMBIENT: 88, // Float32 (lighting.baseAmbient, set once by the scene: shadowOpacity weighs the sun against it)
         // reserved: 92-95
@@ -243,7 +245,7 @@ export class Sun {
         }
     }
 
-    /** Sun angle in degrees (0=East, 90=South, 180=West, 270=North) */
+    /** Sun angle in radians (0=East, π/2=South, π=West, 3π/2=North) */
     static get angle() {
         return this._float32 ? this._float32[Sun.F32.ANGLE] : 0;
     }
@@ -259,7 +261,7 @@ export class Sun {
         this._written |= 1 << Sun.F32.ANGLE;
     }
 
-    /** Sun elevation in degrees (0=horizon, 90=directly overhead) */
+    /** Sun elevation in radians (0=horizon, π/2=directly overhead) */
     static get elevation() {
         return this._float32 ? this._float32[Sun.F32.ELEVATION] : 0;
     }
@@ -397,9 +399,9 @@ export class Sun {
 
     // ============ Shadow Config (set once from config) ============
 
-    /** The sun's path turned about the vertical, in degrees (any number): 180 for the southern hemisphere, 0 puts the sun on the camera's side */
+    /** The sun's path turned about the vertical, in radians (any number): π for the southern hemisphere, 0 puts the sun on the camera's side */
     static get shadowAngleOffset() {
-        return this._float32 ? this._float32[Sun.F32.SHADOW_ANGLE_OFFSET] : 180;
+        return this._float32 ? this._float32[Sun.F32.SHADOW_ANGLE_OFFSET] : Math.PI;
     }
     static set shadowAngleOffset(v) {
         if (this._float32) {
@@ -409,9 +411,9 @@ export class Sun {
         }
     }
 
-    /** Degrees the sun reaches at noon on a day cycle: 90 = overhead */
+    /** Radians the sun reaches at noon on a day cycle: π/2 = overhead */
     static get maxElevation() {
-        return this._float32 ? this._float32[Sun.F32.MAX_ELEVATION] : 90;
+        return this._float32 ? this._float32[Sun.F32.MAX_ELEVATION] : HALF_PI;
     }
     static set maxElevation(v) {
         if (this._float32) {
@@ -536,13 +538,13 @@ export class Sun {
 
         const dayProgress = h / 24; // 0-1
 
-        // Sun angle: East (90°) at 6am, South (180°) at noon, West (270°) at 6pm
+        // Sun angle: π/2 at 6am, π at noon, 3π/2 at 6pm
         // Offset so sunrise is at ~6am
-        if (this._float32) this._writeAngle(((dayProgress - 0.25) * 360 + 360) % 360);
+        if (this._float32) this._writeAngle(((dayProgress - 0.25) * TWO_PI + TWO_PI) % TWO_PI);
 
         // Elevation: cos(π * noonOffset) = cos(2π * noonOffset/2)
         const noonOffset = Math.abs(h - 12) / 12; // 0 at noon, 1 at midnight
-        const elevation = Math.max(0, this._cosTau(noonOffset * 0.5) * (this.maxElevation || 90));
+        const elevation = Math.max(0, this._cosTau(noonOffset * 0.5) * (this.maxElevation || HALF_PI));
         if (this._float32) this._writeElevation(elevation);
 
         // Intensity: (1 - cos(2π dayProgress)) / 2
@@ -557,15 +559,15 @@ export class Sun {
 
     /**
      * Update precomputed shadow values based on current sun state
-     * @param {number} elevation - Sun elevation in degrees
+     * @param {number} elevation - Sun elevation in radians
      * @private
      */
     static _updateShadowValues(elevation) {
         if (!this._float32) return;
 
         // Sun bearing in turns [0,1); shadow = sun + 0.5 turns + offset
-        const sunTurns = this.angle / 360;
-        const offsetTurns = this.shadowAngleOffset / 360;
+        const sunTurns = this.angle / TWO_PI;
+        const offsetTurns = this.shadowAngleOffset / TWO_PI;
         const shadowTurns = sunTurns + 0.5 + offsetTurns;
         const shadowAngle = shadowTurns * Math.PI * 2;
 
@@ -580,7 +582,7 @@ export class Sun {
         // N-468: the length the sun's map draws, px of floor per px of height: 1 / tan(elevation), the sine no lower than
         // SUN_MAP_MIN_ELEVATION, at most shadowMaxLengthRatio. sunShadowMap.js sunMapTerms' float32 steps, on the light
         // pass's towards-the-sun vector (towardsSunInFloor) turned to lie along x.
-        const a = (Math.fround(elevation) * Math.PI) / 180;
+        const a = Math.fround(elevation);
         const towards = _towardsSun;
         towards[0] = Math.cos(a);
         towards[2] = Math.sin(a);

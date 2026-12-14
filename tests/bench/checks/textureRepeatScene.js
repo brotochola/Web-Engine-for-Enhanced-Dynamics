@@ -80,7 +80,7 @@ export class TextureRepeatScene extends Scene {
     worldHeight: 2000,
     physics: { gravity: { x: 0, y: 0 } },
     renderer: { backend: param('backend') === 'webgpu' ? 'webgpu' : 'webgl' },
-    ...(LIT ? { camera: { pitch: 45 } } : {}),
+    ...(LIT ? { camera: { pitch: Math.PI / 4 } } : {}),
     lighting: LIT ? LIT_CONFIG : { enabled: false },
     layers: { rock: { kind: LAYER_KIND.MESH, zIndex: 2 } },
   };

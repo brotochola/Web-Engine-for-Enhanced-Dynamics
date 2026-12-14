@@ -27,7 +27,7 @@ export class Box2dQueryAabbScene extends Scene {
       gravity: { x: 0, y: 0 },
       sleeping: false,
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,

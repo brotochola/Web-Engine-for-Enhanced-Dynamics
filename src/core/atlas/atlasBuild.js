@@ -50,7 +50,7 @@ export async function buildBigAtlas(assets, options = {}) {
 
 async function buildWithKernels(assets, options) {
   const { maxAtlasWidth, maxAtlasHeight, atlasPadding } = options;
-  const normalsWithin = shareNormalsAngle(options.shareNormalsWithinDegrees);
+  const normalsWithin = shareNormalsAngle(options.shareNormalsWithinAngle);
   const { sheets, frames, animations, textures } = await readSources(assets, options);
   // SST-0: every source fetched, decoded and read back.
   loadMark('atlas sources');

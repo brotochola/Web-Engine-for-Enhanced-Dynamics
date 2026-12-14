@@ -54,7 +54,7 @@ const LAYER = {
   ...keys(LAYER_DEFAULTS, [
     'zIndex', 'kind', 'maxItems', 'alphaBySun', 'dynamicResolution', 'margin', 'parallax', 'zoomParallax', 'pixelSnap',
     'resource', 'scale', 'sortWithEntities', 'sunProjected', 'volumeFloor', 'texture', 'textureId', 'tileScale',
-    'tilemap', 'maxParticles',
+    'tilemap', 'maxParticlesPerThread',
     // DX-FLOORNORMALS: a tiling or static layer's floor maps, beside its texture.
     'normalMap', 'heightMap',
   ]),
@@ -128,7 +128,7 @@ export function keyDistance(a, b) {
 }
 
 /** The closest of `candidates` to `key`, if it is close enough to be a misspelling of it; else null. */
-function nearestKey(key, candidates) {
+export function nearestKey(key, candidates) {
   const limit = key.length <= 4 ? 1 : key.length <= 8 ? 2 : 3;
   let best = null;
   let bestD = Infinity;

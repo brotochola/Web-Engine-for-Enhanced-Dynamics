@@ -42,7 +42,7 @@ function scene({ entities = 64, lamps = 0, backend = 'webgpu', renderer = {}, de
       worldHeight: 4096,
       canvasWidth: 800,
       canvasHeight: 600,
-      particle: { maxParticles: particles },
+      particle: { maxParticlesPerThread: particles },
       decoration: { maxDecorations: decorations },
       bullet: { maxBullets: 0, maxImpactsPerFrame: 64 },
       physics: { enabled: false, maxJoints: 0 },

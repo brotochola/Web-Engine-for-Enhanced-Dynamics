@@ -28,7 +28,7 @@ export class Rock extends GameObject {
     // 10 to 20 sparks from anywhere up the rock's height; the burst at one vz.
     const count = 10 + rng() * 10;
     const z = rng() * SpriteRenderer.getOriginalHeight(i);
-    const vz = rng() * 4 + 2;
+    const vz = rng() * 240 + 120; // px/s up
     ParticleEmitter.withVz(vz).emitPreset(ROCK_SPARKS, hitX, hitY, z, count);
 
   }

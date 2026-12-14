@@ -216,7 +216,7 @@ export function gpuLogicWriterSlot(index) {
   return 1 + (index | 0);
 }
 
-/** Particles of a ring that holds `maxParticles`: a power of two, so slot = count & (capacity - 1) stays right when the counts wrap. */
+/** Particles of a ring that holds `maxParticles` (a layer's maxParticlesPerThread): a power of two, so slot = count & (capacity - 1) stays right when the counts wrap. */
 export function gpuRingCapacity(maxParticles) {
   let capacity = 64;
   while (capacity < maxParticles) capacity *= 2;
@@ -249,7 +249,10 @@ export function gpuLayerLayout(capacities) {
   return { bytes: Math.max(64, at), rings };
 }
 
-/** Ms a frame of age: the unit of an emit's speeds (px/frame) and gravity (px/frame²). */
+/**
+ * Ms a frame of age: the recipe's unit of time for its speeds (px/frame), gravity (px/frame²) and drag (1/frame). An emit's
+ * config is in px/s, px/s² and 1/s; gpuEffect.js converts it once, when it compiles it.
+ */
 export const GPU_FRAME_MS = 16.67;
 
 /**

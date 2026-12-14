@@ -13,11 +13,12 @@ import {
 } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { particleShader } from '../helpers/gpuParticleShaderRun.mjs';
+import { DEG, DEG_MS, PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 
 const SHADERS = { GLSL: particleShader('gpuParticle.vert.glsl'), WGSL: particleShader('gpuParticle.wgsl') };
 
 function setup() {
-  const layers = { sparks: { kind: LAYER_KIND.PARTICLES, maxParticles: 256 } };
+  const layers = { sparks: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 256 } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig({ layers });
@@ -48,13 +49,13 @@ const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) <= toleranc
 test('streakMs and unshaded are emit keys: the streak\'s words, and a streak turns with its flight alone', { concurrency: false }, () => {
   const restore = setup();
   try {
-    ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 3, vy: 0, streakMs: 80, rotation: 1, angularVelocity: 2, unshaded: true, flat: true });
+    ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 3 * PX_S, vy: 0, streakMs: 80, rotation: 1 * DEG, angularVelocity: 2 * DEG_MS, unshaded: true, flat: true });
     const { r, b, has } = lastCall();
     assert.ok(has & GPU_RECIPE_HAS.STREAK, 'STREAK');
     assert.equal(has & (GPU_RECIPE_HAS.TURNS | GPU_RECIPE_HAS.FACE), 0, 'no turns: a streak faces its flight');
     assert.equal(r.recipes[b + GPU_STREAK.STREAK_F], 80);
     assert.ok(r.recipeBits[b + GPU_RECIPE.EASES] & GPU_FLAG.UNSHADED, 'UNSHADED');
-    ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 3, streakMs: 0 });
+    ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 3 * PX_S, streakMs: 0 });
     const plain = lastCall();
     assert.equal(plain.has & GPU_RECIPE_HAS.STREAK, 0, 'streakMs 0: no streak');
     assert.equal(plain.r.recipeBits[plain.b + GPU_RECIPE.EASES] & GPU_FLAG.UNSHADED, 0);
@@ -69,7 +70,7 @@ for (const [language, shader] of Object.entries(SHADERS)) {
   test(`${language}: a streak's tail is where it was streakMs ago, from its birth place on`, { concurrency: false }, () => {
     const restore = setup();
     try {
-      ParticleEmitter.emit({ layer: 'sparks', x: 100, y: 50, vx: 6, vy: -2, streakMs: 100, flat: true, gravity: 0, lifespan: 2000 });
+      ParticleEmitter.emit({ layer: 'sparks', x: 100, y: 50, vx: 6 * PX_S, vy: -2 * PX_S, streakMs: 100, flat: true, gravity: 0, lifespan: 2000 });
       const { r, words, birth } = lastCall();
       for (const age of [0, 40, 100, 160, 900]) {
         const at = shader.run(r, words, 0, birth + age);
@@ -90,7 +91,7 @@ for (const [language, shader] of Object.entries(SHADERS)) {
   test(`${language}: a heighted streak's tail follows the flight down to the floor and along it`, { concurrency: false }, () => {
     const restore = setup();
     try {
-      ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 4, z: 30, vz: 2, gravity: 0.5, streakMs: 120, bounces: 2, bounciness: 0.5, lifespan: 5000 });
+      ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 4 * PX_S, z: 30, vz: 2 * PX_S, gravity: 0.5 * PX_S2, streakMs: 120, bounces: 2, bounciness: 0.5, lifespan: 5000 });
       const { r, words, birth } = lastCall();
       for (const age of [50, 200, 400, 800]) {
         const at = shader.run(r, words, 0, birth + age);
@@ -108,7 +109,7 @@ for (const [language, shader] of Object.entries(SHADERS)) {
   test(`${language}: a particle with no streak reads no streak words`, { concurrency: false }, () => {
     const restore = setup();
     try {
-      ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 4, flat: true });
+      ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 4 * PX_S, flat: true });
       const { r, words, birth } = lastCall();
       const at = shader.run(r, words, 0, birth + 10);
       assert.equal(at.streak, 0);
@@ -122,7 +123,7 @@ for (const [language, shader] of Object.entries(SHADERS)) {
 test('the call\'s box holds the streak: it lies along the flight it is drawn from', { concurrency: false }, () => {
   const restore = setup();
   try {
-    ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 5, streakMs: 100, flat: true, lifespan: 1000 });
+    ParticleEmitter.emit({ layer: 'sparks', x: 0, y: 0, vx: 5 * PX_S, streakMs: 100, flat: true, lifespan: 1000 });
     const { r, row } = lastCall();
     const c = row * GPU_CALL_WORDS;
     assert.ok(r.calls[c + GPU_CALL.MIN_X_F] <= 0 && r.calls[c + GPU_CALL.MAX_X_F] >= 5 * (1000 / GPU_FRAME_MS));

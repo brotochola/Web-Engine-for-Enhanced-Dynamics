@@ -140,7 +140,7 @@ export class FlippedTreesSunScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 16, maxEntitiesPerCell: 64 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: BACKEND, ySort: true, pixelDepth: true, maxVisibleRenderables: 256 },
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 },
     layers: {

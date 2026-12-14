@@ -794,7 +794,7 @@ test('E-370: _packGpuShadows on the real worker (sun pack and stamp stood in for
   ShadowCaster.orient = e.orients;
   ShadowCaster.lampKind = e.lampKind;
   // An oblique camera: the lamps' rays are stretched by 1 / its floor scale (invG).
-  const config = { camera: { pitch: 47 } };
+  const config = { camera: { pitch: 0.82 } };
   const invG = 1 / cameraFloorScaleY(config);
   const stampN = 3000;
   const lights = makeLights(s.r, n);
@@ -1215,7 +1215,7 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
   const errors = [];
   const error = console.error;
   try {
-    const config = { camera: { pitch: 50 } };
+    const config = { camera: { pitch: 0.87 } };
     Object.assign(pre, {
       config,
       shadowsEnabled: true,
@@ -1560,7 +1560,7 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
   const s = makeScene(111, n);
   bindDirectionalSprite(s.ds);
   const stampN = 3000;
-  const config = { camera: { pitch: 47 } };
+  const config = { camera: { pitch: 0.82 } };
   const invG = 1 / cameraFloorScaleY(config);
   const caster = { orient: ShadowCaster.orient, lampKind: ShadowCaster.lampKind };
   // DX-ONEPATH decision 1: a call the kernel declines is an engine bug, said once; its rows keep the sun's frames.

@@ -57,8 +57,9 @@ const PROP_SHADOW_Y = Number(params?.get('propShadowY') ?? 0) || 0;
 const BEFORE = Math.min(Math.max(0, Math.floor(Number(params?.get('before') ?? 0) || 0)), 1024);
 
 /** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
-const SUN_ANGLE = Number(params?.get('sunAngle') ?? 135);
-const SUN_ELEVATION = 28;
+/** ?sunAngle= is degrees; Sun's angles are radians. 0.49 above the horizon (28°). */
+const SUN_ANGLE = (Number(params?.get('sunAngle') ?? 135) * Math.PI) / 180;
+const SUN_ELEVATION = 0.49;
 const LAMP_ELEVATION = 110;
 const LAMP_RADIUS = 200;
 /** Brighter than lpcCrowdScene's (2): alone (?sun=0) under the ambient, that lamp left the character and its shadow dark. */
@@ -188,7 +189,7 @@ export class LpcDeathScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND, ...(DEPTH ? { pixelDepth: true } : {}) },
     layers: { ground: { kind: LAYER_KIND.TILING, texture: 'pasto', tileScale: 1, parallax: 1, zIndex: 0 } },
     lighting: {

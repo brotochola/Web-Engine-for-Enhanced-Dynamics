@@ -16,7 +16,6 @@ const MAIN_THREAD_ONLY = [
   'buildSavePayload',
   'encodeSave',
   'decodeSave',
-  'setupWorkerCommunication',
 ];
 
 test('worker WEED has every WEED name except the main-thread-only ones', () => {

@@ -80,7 +80,7 @@ export class Light3dCompareScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 64, maxEntitiesPerCell: 255 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: {
       backend: BACKEND,
       ySort: true,
@@ -90,7 +90,7 @@ export class Light3dCompareScene extends Scene {
       ...(P?.get('mipmaps') === '0' ? { mipmaps: false } : {}),
     },
     preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' },
-    ...(PITCH > 0 ? { camera: { pitch: PITCH } } : {}),
+    ...(PITCH > 0 ? { camera: { pitch: (PITCH * Math.PI) / 180 } } : {}), // ?pitch= is degrees; the config, radians
     // A floor, so the shadows fall on something (and the light pass lights every pixel, as a game's would).
     layers: {
       ground: { kind: LAYER_KIND.TILING, texture: 'ground', tileScale: 1, parallax: 1, zIndex: 0 },
@@ -106,8 +106,8 @@ export class Light3dCompareScene extends Scene {
       ...(SELF ? { selfShadow: true } : {}),
       sun: {
         enabled: true,
-        angle: 135,
-        elevation: 40,
+        angle: (3 * Math.PI) / 4,
+        elevation: 0.7,
         intensity: 1,
         shadowAlpha: 0.5,
         startHour: HOUR,

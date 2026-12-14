@@ -81,7 +81,7 @@ export class PixiParticleLayers {
     return batch;
   }
 
-  /** The entities' own particles (particle.maxParticles), once their root is made. */
+  /** The entities' own particles (particle.maxParticlesPerThread), once their root is made. */
   initEntities() {
     const info = GpuParticles.layerOf(Layer.entitiesId);
     if (!info) return;

@@ -39,18 +39,18 @@ function describe(name, a) {
   }
   if (a.kind === 'car') {
     // f[6]: the heading drawn, in the floor's degrees from east, clockwise on the screen (the world's angles); the other
-    // side of the turn is the same pictures mirrored (180° - a), as the bench did.
+    // side of the turn is the same pictures mirrored (180° - a), as the bench did. The sheet's keys are radians.
     const frames = a.frames.map((f, k) => ({ name: `drive_${k}`, x: f[0], y: f[1], w: f[2], h: f[3], ax: f[4], ay: f[5], deg: f[6] }));
     const drive = { mirrorX: true };
-    for (const f of frames) drive[String(f.deg)] = f.name;
+    for (const f of frames) drive[String(f.deg * (Math.PI / 180))] = f.name;
     return { frames, animations: Object.fromEntries(frames.map((f) => [f.name, [f.name]])), directions: { drive } };
   }
-  // A prop rendered from n directions: frame k is the model turned k·360/n counter-clockwise on the floor.
+  // A prop rendered from n directions: frame k is the model turned k·2π/n counter-clockwise on the floor, from south.
   const frames = a.frames.map((f, k) => ({ name: `${name}_${k}`, x: f[0], y: f[1], w: f[2], h: f[3], ax: f[4], ay: f[5] }));
   return {
     frames,
     animations: Object.fromEntries(frames.map((f) => [f.name, [f.name]])),
-    directions: { stand: { count: frames.length, startAngle: 90, clockwise: false, anims: `${name}_{i}` } },
+    directions: { stand: { count: frames.length, startAngle: Math.PI / 2, clockwise: false, anims: `${name}_{i}` } },
   };
 }
 

@@ -360,10 +360,10 @@ const BATCH_MS = 100;
  * heightScaleY), so a metre of height, HEIGHT_PX_PER_M px on the screen, is this many.
  */
 const HEIGHT_Z_PER_M = HEIGHT_PX_PER_M / META.CZ;
-/** Gravity in px of height per frame² (the particles' unit): 9.8 m/s², 60 frames a second. */
-const WATER_GRAVITY = (9.8 * HEIGHT_Z_PER_M) / 3600;
+/** Gravity in px of height per s² (the particles' unit): 9.8 m/s². */
+const WATER_GRAVITY = 9.8 * HEIGHT_Z_PER_M;
 
-/** The upward speed (px of height a frame, positive up) that lifts a drop `metres` above the spout. */
+/** The upward speed (px of height a second, positive up) that lifts a drop `metres` above the spout. */
 function riseSpeed(metres) {
   return Math.sqrt(2 * WATER_GRAVITY * metres * HEIGHT_Z_PER_M);
 }
@@ -408,16 +408,16 @@ export class Fuente extends Prop {
     const fall = fallOnScreen / META.CZ;
     const highest = riseSpeed(1.15);
     const lowest = riseSpeed(0.8);
-    // A drop thrown up at speed v (positive) is back at the cup's height after (v + √(v² + 2·g·fall)) / g frames.
-    const lifeMs = (v) => ((v + Math.sqrt(v * v + 2 * WATER_GRAVITY * fall)) / WATER_GRAVITY) * (1000 / 60);
+    // A drop thrown up at speed v (positive) is back at the cup's height after (v + √(v² + 2·g·fall)) / g seconds.
+    const lifeMs = (v) => ((v + Math.sqrt(v * v + 2 * WATER_GRAVITY * fall)) / WATER_GRAVITY) * 1000;
     return {
       layer: 'water',
       count: 0,
       x: { min: jetX - 1, max: jetX + 1 },
       y: this.y,
       z: spoutHeight,
-      vx: { min: -0.12, max: 0.12 },
-      vy: { min: -0.06, max: 0.06 },
+      vx: { min: -7.2, max: 7.2 },
+      vy: { min: -3.6, max: 3.6 },
       vz: { min: lowest, max: highest },
       gravity: WATER_GRAVITY,
       delay: { min: 0, max: 0 },
