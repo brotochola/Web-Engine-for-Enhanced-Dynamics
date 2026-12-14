@@ -50,7 +50,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
   static config = {
     ...BASE,
     // Shots, blood and the stains they leave. Particles: the fountain's water layer keeps its own.
-    particle: { maxParticles: 16384, decals: true, decalsTileSize: 256, decalsResolution: DECAL_RESOLUTION },
+    particle: { maxParticlesPerThread: 16384, decals: true, decalsTileSize: 256, decalsResolution: DECAL_RESOLUTION },
     bullet: { maxBullets: 512, maxImpactsPerFrame: 128 },
     lighting: { ...BASE.lighting, maxFlashes: 16 },
   };

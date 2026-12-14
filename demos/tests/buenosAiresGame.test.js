@@ -41,7 +41,7 @@ test('a dead person\'s body (hurt) is in the people\'s atlas, and the player\'s 
 test('the game turns on bullets, particles (at least four a bullet), flashes and the floor\'s decals', () => {
   const { particle, bullet, lighting } = BuenosAiresGameScene.config;
   assert.ok(bullet.maxBullets > 0);
-  assert.ok(particle.maxParticles >= 4 * bullet.maxBullets);
+  assert.ok(particle.maxParticlesPerThread >= 4 * bullet.maxBullets);
   assert.equal(particle.decals, true);
   assert.ok(particle.decalsResolution > 0 && particle.decalsResolution <= 1);
   assert.ok(lighting.maxFlashes > 0);
