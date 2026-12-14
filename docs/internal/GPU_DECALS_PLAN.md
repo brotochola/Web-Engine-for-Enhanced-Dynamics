@@ -268,7 +268,7 @@ decalsMaxMegabytes?: number; // new
 - navigation: flowfields and paths;
 - cell sleeping.
 
-In LPC Blast mega that is what is left of its 3.6 ms after the stamp's 1.3 ms and the landings' 0.2 ms (R-2721). Whether that work could move to another worker, so that the particle worker goes, is a question for after step 7, to be answered from its STEP_MS in Predator and LPC Blast. It is not planned here.
+In LPC Blast mega that is what is left of its 3.6 ms after the stamp's 1.3 ms and the landings' 0.2 ms (R-2721). The particle worker stays (the owner, 2026-12-14): with its decal and decoration work gone it keeps the bullets and navigation, and takes logic0's entity-list work (E-657).
 
 ## Steps
 
