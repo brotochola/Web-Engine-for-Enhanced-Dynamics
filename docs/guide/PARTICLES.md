@@ -522,7 +522,16 @@ function restartLevel() {
 - **Emits a ring holds.** A ring keeps one row of 176 bytes for each emit, from the oldest whose particles are still alive to the newest: a row for every particle of its capacity up to 8 192, and one for every two above that, never more than 131 072 (23 MB; a ring of 131 072 particles has 65 536 rows, 11.5 MB). An emit takes one row, plus one for every 4 096 particles, so large emits are cheaper than many small ones. A thread that emits more often than its ring has rows for, while the oldest are alive, writes over them: their particles disappear early and one warning says so (`wrote over emits whose particles were still alive`). The rows are used in order, so while a long smoke lives, every short spark emitted after it keeps its row too. Long-lived particles thrown among thousands of short emits are the ones cut first: give them a layer of their own, or a larger `maxParticlesPerThread`. Best of all, make fewer, larger emits: one emit with a `delay` range spreads its particles over time.
 - **Which threads emit.** The page and each logic worker. No other worker can (a custom worker, the engine's own): the emit warns once and does nothing.
 - **Time.** Particles age by `Time.simNowMs`, the scene's clock: a pause or a hitstop stops them, and `Time.scale` slows them.
-- **Debugging.** `GpuParticles.stats('smoke')` gives, for each thread's ring, its `capacity`, the particles (`published`) and emits (`calls`) it has taken, and how many times live particles were lost (`overflows`); it takes no name for the entities' layer. `GpuParticles.evaluate(layer, ring, slot, evaluateGpuParticle)` says where one particle is now, with `evaluateGpuParticle` from `tests/reference/gpuParticleEval.mjs`, which is the vertex shader's math in JavaScript.
+- **Stats.** `ParticleEmitter.stats('smoke')` reads a layer's rings (no name: the entities' layer; `null` when the scene has no such layer of particles). Its `capacity`, `emitted`, `emits` and `overflows` are the calling thread's ring: the particles it draws at once, the particles and the emits it has taken since the scene began (uint32 counts that wrap: a difference of two is `(b - a) >>> 0`), and how many times its live particles were lost (written over, or more in view than `capacity`: it should stay 0). `threads` has the same four for every thread's ring, the page's first, then each logic worker's. It makes a few objects a call: for a HUD or a check, not for every emit.
+
+```javascript
+const { ParticleEmitter } = WEED;
+
+// Fill a ring once per life of its particles, as fast as it can draw them.
+const ratePerMs = ParticleEmitter.stats('smoke').capacity / 2000; // particles that live 2 s
+// On the page: every emitting thread's particles, for a HUD.
+const all = ParticleEmitter.stats('smoke')?.threads.reduce((sum, ring) => sum + ring.capacity, 0);
+```
 
 Both backends, WebGL2 and WebGPU, run the same math in a vertex shader of their own (`src/shaders/gpuParticle.vert.glsl`, `gpuParticle.wgsl`) with no compute, and draw one instanced pass for each ring.
 

@@ -10,7 +10,7 @@
 //   ?batchMs=<n>         an arm throws its dots once every n ms of the clock, not every tick (default 0)
 
 
-const { Scene, GameObject, ParticleEmitter, GpuParticles, Mouse, Camera, Time, LAYER_KIND, BLEND_MODES, PARTICLE_EASE } = WEED;
+const { Scene, GameObject, ParticleEmitter, Mouse, Camera, Time, LAYER_KIND, BLEND_MODES, PARTICLE_EASE } = WEED;
 
 function param(name, fallback) {
   const search = globalThis.location?.search;
@@ -81,7 +81,7 @@ export class Arm extends GameObject {
     const now = Time.simNowMs;
     if (Number.isNaN(this.lastNowMs)) {
       this.lastNowMs = now;
-      this.rate = (GpuParticles.stats(LAYER)[GpuParticles.writerSlot].capacity * FILL) / LIFE_MS;
+      this.rate = (ParticleEmitter.stats(LAYER).capacity * FILL) / LIFE_MS; // this worker's ring
       return;
     }
     const elapsed = now - this.lastNowMs;
@@ -150,26 +150,26 @@ export class GpuGalaxyScene extends Scene {
     await super.destroy();
   }
 
-  /** Dots alive: what the rings published over the last life, sampled four times a second. */
+  /** Dots alive: what the rings took over the last life, sampled four times a second. */
   _buildHud() {
     const hud = document.createElement('div');
     hud.style.cssText = HUD_CSS;
     document.body.append(hud);
     this._hud = hud;
     const samples = Math.round(LIFE_MS / 250) + 1;
-    const history = new Float64Array(samples); // dots published so far, at each of the last `samples` samples
-    let last = null; // each ring's published count at the last sample (uint32: it wraps)
+    const history = new Float64Array(samples); // dots emitted so far, at each of the last `samples` samples
+    let last = null; // each ring's emitted count at the last sample (uint32: it wraps)
     let total = 0;
     let at = 0;
     this._hudTimer = setInterval(() => {
-      // The page's ring is the first and the particle worker's the last; between them, one an arm.
-      const rings = GpuParticles.stats(LAYER)?.slice(1, 1 + ARMS);
+      // The page's ring is the first; after it, each logic worker's: one an arm.
+      const rings = ParticleEmitter.stats(LAYER)?.threads.slice(1, 1 + ARMS);
       if (!rings) return;
-      if (last === null) last = rings.map((ring) => ring.published);
+      if (last === null) last = rings.map((ring) => ring.emitted);
       let capacity = 0;
       rings.forEach((ring, i) => {
-        total += (ring.published - last[i]) >>> 0;
-        last[i] = ring.published;
+        total += (ring.emitted - last[i]) >>> 0;
+        last[i] = ring.emitted;
         capacity += ring.capacity;
       });
       history[at % samples] = total;

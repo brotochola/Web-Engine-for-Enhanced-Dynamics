@@ -6104,6 +6104,13 @@ export declare class ParticleEmitter {
    */
   static clear(layer?: string | number): boolean;
   /**
+   * What a layer holds and has taken, read from shared memory: for a HUD, a check or a test, not for every emit (it makes
+   * a few objects). The top-level numbers are the calling thread's ring of the layer; `threads` has every thread's ring,
+   * the page's first, then each logic worker's. Null when the scene has no such layer of particles.
+   * @param layer the layer's name or id; the entities' particles when left out
+   */
+  static stats(layer?: string | number): ParticleLayerStats | null;
+  /**
    * DX-GPFOLLOW: preset `preset` emitted from `entity` every frame, with no other call: `rate` particles a second of sim
    * time, at the entity's place moved by the offset (in its frame; `turn: false` for the world's). Ends by itself when
    * the entity despawns. It runs on the thread that called it, and allocates nothing a frame. Returns its handle (above
@@ -6114,6 +6121,24 @@ export declare class ParticleEmitter {
   static unfollow(handle: number): boolean;
   /** DX-GPFOLLOW: another rate for a follower, particles a second (0 holds it); false when there is none. */
   static setFollowRate(handle: number, rate: number): boolean;
+}
+
+/** One thread's ring of a particle layer, as {@link ParticleEmitter.stats} reads it. */
+export interface ParticleRingStats {
+  /** The particles the ring draws at once: maxParticlesPerThread, up to the next power of two (0 on a thread that cannot emit). */
+  capacity: number;
+  /** The particles it has taken since the scene began: a uint32 count that wraps (a difference of two is `(b - a) >>> 0`). */
+  emitted: number;
+  /** The emits it has taken since the scene began, the same way. */
+  emits: number;
+  /** Times its live particles were lost: written over by newer emits, or more in view than `capacity`. It should stay 0. */
+  overflows: number;
+}
+
+/** {@link ParticleEmitter.stats}: the calling thread's ring, and every thread's. */
+export interface ParticleLayerStats extends ParticleRingStats {
+  /** Every thread's ring of the layer: the page's first, then each logic worker's. */
+  threads: ParticleRingStats[];
 }
 
 /**
@@ -6153,42 +6178,6 @@ export interface ParticleFollowOptions {
   dirY?: number;
   /** false: the offset and direction in the world's frame. Default true. */
   turn?: boolean;
-}
-
-/** The memory of the layers that hold particles (the entities' and each `LAYER_KIND.PARTICLES` layer): a ring for each thread that emits. */
-export declare class GpuParticles {
-  /** This thread's ring in every layer: 0 the page, 1..L logic workers; -1 cannot emit. */
-  static writerSlot: number;
-  /** The rings of each layer: the page's and each logic worker's. */
-  static writers: number;
-  /** Whether the scene's particles light it (`lighting.enabled` and `lighting.particleLights`). */
-  static lights: boolean;
-  static readonly layers: ReadonlyArray<object | null>;
-  /** A layer's memory by name or id; the entities' layer's when left out. Null: it holds no particles. */
-  static layerOf(layer?: string | number): object | null;
-  /**
-   * Per ring of a layer (the entities' when left out): its `capacity` (the particles it draws at once), the `published`
-   * particles and `calls` (emits) it ever took, and the `overflows`: times live particles were lost, an emit written
-   * over or more in view than `capacity`.
-   */
-  static stats(layer?: string | number): Array<{ capacity: number; published: number; calls: number; overflows: number }> | null;
-  /** ParticleEmitter.clear: every particle of the layer gone, from any thread (DX-GPCLEAR). */
-  static clear(layer?: string | number): boolean;
-  /**
-   * Where particle `slot` of ring `ring` is now (slot = its count & (capacity - 1)), by the shader's math in JavaScript:
-   * `evaluateGpuParticle` of tests/reference/gpuParticleEval.mjs.
-   */
-  static evaluate(
-    layer: string | number | null | undefined,
-    ring: number,
-    slot: number,
-    evaluate: (rec: Float32Array, base: number, now: number, out: object, heightScaleY: number, towards: { growth: number; fade: number }) => object,
-  ): object | null;
-  /** The scene's config (its `layers`, `particle`, `camera` and `lighting`): the memory of every layer that holds particles. */
-  static initializeFromConfig(config: SceneConfig, numberOfLogicWorkers?: number): typeof GpuParticles;
-  static getSerializableData(): { writers: number; lights: boolean; layers: object[] };
-  static initializeFromBuffers(data: { writers: number; lights: boolean; layers: object[] } | null | undefined): void;
-  static reset(): void;
 }
 
 export const LIQUIDFUN_FLAGS: Readonly<{
@@ -6714,7 +6703,6 @@ export interface WeedNamespace extends WeedEnums {
   JointBreakListener: typeof JointBreakListener;
   Grab: typeof Grab;
   ParticleEmitter: typeof ParticleEmitter;
-  GpuParticles: typeof GpuParticles;
   LiquidFun: typeof LiquidFun;
   LIQUIDFUN_FLAGS: typeof LIQUIDFUN_FLAGS;
   LIQUIDFUN_GROUP_FLAGS: typeof LIQUIDFUN_GROUP_FLAGS;

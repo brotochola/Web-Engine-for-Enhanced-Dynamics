@@ -502,6 +502,25 @@ test('emit writes one call row, then publishes the counts', { concurrency: false
   }
 });
 
+test('ParticleEmitter.stats: the calling thread\'s ring, every thread\'s, and null for a layer without particles', { concurrency: false }, () => {
+  const restore = setup({ kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 1000 }, { slot: 1, logic: 2 });
+  try {
+    emit({ count: 7, x: 0, y: 0 });
+    emit({ count: 5, x: 0, y: 0 });
+    const empty = { capacity: 1024, emitted: 0, emits: 0, overflows: 0 };
+    const mine = { capacity: 1024, emitted: 12, emits: 2, overflows: 0 };
+    assert.deepEqual(ParticleEmitter.stats('smoke'), { ...mine, threads: [empty, mine, empty] }, 'the page, then the two logic workers');
+    assert.deepEqual(ParticleEmitter.stats(Layer.get('smoke').id), ParticleEmitter.stats('smoke'), 'by id as by name');
+    GpuParticles.writerSlot = -1;
+    assert.deepEqual(ParticleEmitter.stats('smoke'), { capacity: 0, emitted: 0, emits: 0, overflows: 0, threads: [empty, mine, empty] },
+      'a thread that cannot emit has no ring of its own');
+    assert.equal(ParticleEmitter.stats('nowhere'), null);
+    assert.equal(ParticleEmitter.stats(), null, 'no particles among the entities');
+  } finally {
+    restore();
+  }
+});
+
 test('a call is one publish: its rows and its particles are whole before the count that makes them visible, stored once', { concurrency: false }, () => {
   const restore = setup(layerOf(1 << 14));
   const store = Atomics.store;

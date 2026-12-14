@@ -211,6 +211,27 @@ export class ParticleEmitter {
   }
 
   /**
+   * What a layer holds and has taken, read from shared memory: for a HUD, a check or a test, not for every emit (it makes
+   * a few objects). Each thread that emits (the page and each logic worker) has its own ring of the layer; the top-level
+   * numbers are the calling thread's ring, and `threads` has every ring's, the page's first, then each logic worker's.
+   * `capacity`: the particles the ring draws at once (maxParticlesPerThread, up to the next power of two; 0 on a thread
+   * that cannot emit). `emitted` and `emits`: the particles and the emits it has taken since the scene began, uint32 counts
+   * that wrap (a difference of two is `(b - a) >>> 0`). `overflows`: how many times its live particles were lost, written
+   * over by newer emits or more in view than `capacity` (it should stay 0: raise maxParticlesPerThread, or emit less often).
+   * @param {string|number} [layer] the layer's name or id; the entities' particles when left out
+   * @returns {{ capacity: number, emitted: number, emits: number, overflows: number,
+   *   threads: { capacity: number, emitted: number, emits: number, overflows: number }[] } | null} null when the scene
+   *   has no such layer of particles
+   */
+  static stats(layer) {
+    const rings = GpuParticles.stats(layer);
+    if (rings === null) return null;
+    const threads = rings.map((r) => ({ capacity: r.capacity, emitted: r.published, emits: r.calls, overflows: r.overflows }));
+    const own = threads[GpuParticles.writerSlot] ?? { capacity: 0, emitted: 0, emits: 0, overflows: 0 };
+    return { capacity: own.capacity, emitted: own.emitted, emits: own.emits, overflows: own.overflows, threads };
+  }
+
+  /**
    * DX-GPFOLLOW: a preset emitted from an entity every frame, with no call from the game after this one: a trail, a smoking
    * wreck, an engine's exhaust. `rate` particles a second of sim time (a pause stops it, Time.scale slows it), at the
    * entity's place (Transform) moved by the offset, which turns with it. It ends by itself when the entity despawns.
