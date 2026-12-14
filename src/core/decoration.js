@@ -1,6 +1,8 @@
 // Decoration.js - Lazy facade over one decoration pool slot (logic worker / main thread), and the same setters by pool id
 
 import { DecorationComponent } from '../components/decorationComponent.js';
+import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
+import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { Transform } from '../components/transform.js';
 import { ensureDecorationFacade, evictDecorationFacade } from '../util/decorationFacades.js';
@@ -23,9 +25,12 @@ const POSE = new Float64Array(4);
  * DX-GPUDECO: decoration i's place and facing without its sway and its offset, into out (x, y, cos, sin): what the
  * getters read and the debug tools draw. A world-owned decoration: its x and y, and its base facing. An attached one is
  * worked out from its parent when read: the parent's Transform x and y plus its local, scaled and mirrored by the
- * parent's drawn scale (the parent's SpriteRenderer scaleX and scaleY, a flip being their sign; 1 without a sprite),
- * then turned by the parent's rotation when it inherits it; its facing is the parent's turn (when it inherits it) times
- * its base facing. A sheared decoration faces (1, 0): its facing columns hold the shear. Allocates nothing.
+ * parent's drawn scale (its SpriteRenderer's scaleX and scaleY, else its LpcAnimComponent's, else its AdobeAnimComponent's,
+ * a flip being their sign; 1 for none: what pre-render's parents list carries, parentPoseList.js), then turned by the
+ * parent's rotation when it inherits it; its facing is its base facing mirrored by the parent's flip (the sine's sign
+ * when one of the two scales is negative), then the parent's turn when it inherits it: what the shaders draw, without
+ * the sway (decorationGpuSway.js decoAttachedPose). A sheared decoration faces (1, 0): its facing columns hold the
+ * shear. Allocates nothing.
  * @param {number} i - a live decoration's pool index
  * @param {Float64Array} out - 4 doubles: x, y, cos, sin
  * @returns {Float64Array} out
@@ -43,17 +48,28 @@ export function decorationPose(i, out) {
     out[3] = bs;
     return out;
   }
-  const sprites = SpriteRenderer.active;
-  const drawn = sprites ? sprites[p] !== 0 : false;
-  const lx = drawn ? D.localX[i] * SpriteRenderer.scaleX[p] : D.localX[i];
-  const ly = drawn ? D.localY[i] * SpriteRenderer.scaleY[p] : D.localY[i];
+  let sx = 1;
+  let sy = 1;
+  if (SpriteRenderer.active && SpriteRenderer.active[p] === 1) {
+    sx = SpriteRenderer.scaleX[p];
+    sy = SpriteRenderer.scaleY[p];
+  } else if (LpcAnimComponent.active && LpcAnimComponent.active[p] === 1) {
+    sx = LpcAnimComponent.scaleX[p];
+    sy = LpcAnimComponent.scaleY[p];
+  } else if (AdobeAnimComponent.active && AdobeAnimComponent.active[p] === 1) {
+    sx = AdobeAnimComponent.scaleX[p];
+    sy = AdobeAnimComponent.scaleY[p];
+  }
+  const lx = D.localX[i] * sx;
+  const ly = D.localY[i] * sy;
+  const ms = (sx < 0) !== (sy < 0) ? -bs : bs;
   const turn = D.inheritParentRotation[i] !== 0 && !!Transform.rotC;
   const pc = turn ? Transform.rotC[p] : 1;
   const ps = turn ? Transform.rotS[p] : 0;
   out[0] = Transform.x[p] + pc * lx - ps * ly;
   out[1] = Transform.y[p] + ps * lx + pc * ly;
-  out[2] = pc * bc - ps * bs;
-  out[3] = ps * bc + pc * bs;
+  out[2] = pc * bc - ps * ms;
+  out[3] = ps * bc + pc * ms;
   return out;
 }
 

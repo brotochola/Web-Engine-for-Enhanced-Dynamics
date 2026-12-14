@@ -160,3 +160,22 @@ test('the debug tools read the same pose: the line to the parent starts where th
     unbind();
   }
 });
+
+test('a flip in one axis mirrors the facing (its sine), as the shaders draw it; a flip in both turns it half way', () => {
+  scene();
+  try {
+    parentAt(6, 100, 200, 0.5, -1, 1);
+    const id = Decoration.spawn({ parent: 6, localX: 10, localY: 0, rotation: 0.25 });
+    const c = Math.cos(0.5);
+    const s = Math.sin(0.5);
+    // Local (-10, 0) turned by 0.5; facing: the base mirrored (-0.25), then the parent's turn.
+    assertPose(id, [100 - c * 10, 200 - s * 10, 0.5 - 0.25], 'flipped in x');
+    parentAt(6, 100, 200, 0.5, 1, -1);
+    assertPose(id, [100 + c * 10, 200 + s * 10, 0.5 - 0.25], 'flipped in y');
+    // Both flipped: a half turn of the picture, the facing as it was.
+    parentAt(6, 100, 200, 0.5, -1, -1);
+    assertPose(id, [100 - c * 10, 200 - s * 10, 0.5 + 0.25], 'flipped in both');
+  } finally {
+    unbind();
+  }
+});
