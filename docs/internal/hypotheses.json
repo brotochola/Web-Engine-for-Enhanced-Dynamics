@@ -30854,7 +30854,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2815"
+        "R-2815",
+        "R-2818"
       ],
       "result": "",
       "statusText": "The owner's screenshot, 2026-12-14 (Predator, localhost, Chrome on this PC): tracers drawn over a jacaranda's canopy where they fly behind it. GPU_BULLETS_PLAN step 5 says the unshaded particles test the places' depth as their colour pass does; gpuParticleBatch.js gives the UNSHADED pass a depth test only for a sorted layer, and Predator's entities' layer is sorted (renderer.ySort true, bullets on the default layer). Suspect: the unshaded pass draws into the lighting's unshaded target, where the sprites' depth or places may not be. DX-GPUBULLETS's films (R-2628, R-2642) checked that the bullets draw, not that they hide behind what stands in front.",
@@ -31061,6 +31062,43 @@
       ],
       "statusText": "ARCHITECTURE_REVIEW_2026-12-14 F13: DecorationPool, DecorationSpatial, MeshGeometry and SharedAtomicPool take compare-exchange spin locks with no bound (E-441 added Atomics.pause, no bound). On a phone with more engine threads than cores a descheduled holder makes every waiter burn its time slice. Owner's go-ahead 2026-12-14.",
       "next": "A three-state lock (free, held, held with waiters): spin a bounded number of times, then Atomics.wait on the word; the release notifies only when someone waits. The main thread keeps spinning (it cannot wait). Proof: a contention test with real threads; a kernel bench shows the uncontended acquire and release unchanged."
+    },
+    {
+      "date": "2026-12-14",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-670",
+      "kind": "speed",
+      "area": "lighting",
+      "status": "running",
+      "title": "Unshaded particles drawn once on the canvas after the lighting's composite, against the canvas's depth, instead of a second place mark in the unshaded target (N-665's fix cost about 1 ms of GPU a frame in Predator)",
+      "aliases": [
+        "N-665 cost",
+        "unshaded particles after composite",
+        "second place mark",
+        "unshaded target depth"
+      ],
+      "statusText": "Premise (R-2818's numbers): N-665 draws the place mark a second time into the unshaded target, the whole crowd: 1.04-1.08 ms a frame in Predator (?hour=14, GTX 1650, WebGL, about 800 MHz), the GPU frame 4.8-5.3 -> 5.4-5.5 ms; plus a canvas-sized depth-stencil (8 MB at 1920x1080) and its clear. The composite (unshadedComposite.js) is final = lit * light + unshaded * (1 - light). An unshaded particle (premultiplied colour p, alpha a) drawn in the colour pass and again into the unshaded target gives p + (bg * light + bgU * (1 - light)) * (1 - a), with bg the lit colour and bgU the unshaded colour under it; drawn instead once over the canvas after the composite, it gives the same. The canvas's depth already holds the mark (the colour pass needs it), so nothing is drawn twice, and with pixel depth it is each pixel's own depth (N-665's left-over: in the unshaded target a sprite stood at its foot's depth).",
+      "next": "Skip unshaded particles in the colour pass while the unshaded layer is drawn; draw them after the composite on the canvas with the colour pass's depth test; drop the second mark and the unshaded target's depth (placeMark.js's twin, lighting.js _unshadedDepth). Same picture: captures against N-665's (test scene, both GPUs, WebGL and WebGPU, lit and unlit, pixel depth), and the GPU time of the unshaded target's draws in Predator against R-2818."
+    },
+    {
+      "date": "2026-12-14",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-671",
+      "kind": "bug",
+      "area": "rendering",
+      "status": "open",
+      "title": "Predator once warned '[PRE_RENDER] no global anim for sheetId=1 animState=31 entity=40500; using INVALID textureId' beside 'the Flash pool is full': a sprite drawn one frame with an animation its sheet does not have",
+      "aliases": [
+        "no global anim",
+        "animState 31",
+        "INVALID textureId Predator"
+      ],
+      "statusText": "Seen once, 2026-12-14 17:01, main 2958802c, Predator ?hour=14 in headless Chrome on the GTX 1650 (n665predator capture, 15 s warm-up, 12 shots), next to 'the Flash pool is full (1024 slots)'. Not seen in 6 more runs: 2 of 20 s and 1 of 60 s on main, 2 of 20 s and 1 of 60 s on 9d3eb8af (before DX-APIUNITS). Not shown to be today's change. Entity 40500 is high in the pool: maybe a recycled slot whose animationState a spawn left from its previous user, or a flash's.",
+      "next": "Find which pool entity 40500 belongs to in Predator (its class and sheet 1's anims), whether animationState 31 can be stale on a spawn (a recycled slot, the Flash pool full), and make the run that shows it (longer, crowd 2)."
     }
   ],
   "records": [
@@ -56989,6 +57027,15 @@
       "title": "The owner's order of 2026-12-14: the Fable review's plan, then DX-BARRIOS' final pass, then the phone plan",
       "verdict": "note",
       "text": "The owner, 2026-12-14, asked whether the barrio's final pass goes now or waits: \"despues del plan de fable, el plan de los celus va a esperar\". The order is now: the Fable review's plan (the outside architecture review's findings, running in another session), then DX-BARRIOS' final pass, then PHONE_PLAN.md.\n\nWhat DX-BARRIOS still holds (the rest shipped 2026-11-17, R-1258): the mandatory final pass of traces and optimization, done again on this PC (GTX 1650 and the Radeon), since the first part (R-1280, R-1296 to R-1314, R-1494 to R-1582) ran on the ASUS, now off, and the demo changed since (DX-LATHE's lathes, N-508's light every second frame, the floor's relief of 2026-12-13). Its list is DX_BARRIOS_DESIGN.md's \"Tests and the final pass\", with DX-FACESBENCH (faces never measured) and DX-MAPSBENCH's leftover (the relief map). E-497 (decided 2026-11-17, A stays; the format is now picked per atlas) and N-258 (fixed 2026-11-17, closed in R-1685) are done. R-1335 (the houses' outer outline) waits for the owner's look; DX-BARRIOSTREETS and DX-TREEHEIGHTS stay parked."
+    },
+    {
+      "id": "R-2818",
+      "date": "2026-12-14",
+      "time": "17:09",
+      "timeFrom": "recorded",
+      "title": "The fix's GPU cost: the second place mark is about 1 ms a frame in Predator (GTX 1650, WebGL)",
+      "verdict": "mixed",
+      "text": "The GPU cost of N-665's fix (the place mark drawn a second time into the unshaded target, and the target's depth), measured 2026-12-14 with glFrameRecorder --gpu-draws (a timer query per draw), before = 3fb37c29's src (the test scene, no fix), after = main 2958802c.\n\nTest scene (unshadedParticleDepthScene ?tracers=1, 8 blocks, lit): Radeon iGPU (Playwright's Chromium, WebGL): the unshaded target's clear 0.006 -> 0.041 ms, its draws 0.026 ms (2) -> 0.089 ms (4: the mark's 2 added); about +0.1 ms a frame, inside the frame's noise (GPU 1.16 -> 1.12 ms). GTX 1650 (installed Chrome, WebGL on D3D11): the GPU swings between 360 and 1 380 MHz in this light scene; the mark reads 0.03-0.1 ms, not separable.\n\nPredator (?hour=14, day, lit, 1280x720 page, 1920x1080 targets): GTX 1650, WebGL, about 800 MHz: the mark drawn into the unshaded target (prog of the place mark, 4 draws over the two vertex sources, ~4 800 instances a frame: the whole crowd) costs 1.04 and 1.08 ms a frame in the two after-runs; the unshaded target's draws 0.33 ms (before, 4 draws) -> 1.34-1.38 ms (after, 5 draws); the GPU frame 4.79-5.29 ms before, 5.36-5.48 ms after. The mark already drawn on the canvas costs about the same (1.07 ms): the mark costs what drawing the crowd costs. Not measured on WebGPU or the Radeon in Predator.\n\nVerdict: the fix works (captures in the test scene) but costs about 1 ms of GPU a frame in Predator while bullets fly, a fifth of its GPU frame on the GTX 1650 at those clocks. Superseded by N-670: draw the unshaded particles once, on the canvas after the lighting's composite, against the canvas's depth (the mark is there already); the same picture by the composite's own formula, no second mark, no depth on the unshaded target."
     }
   ],
   "leads": [
