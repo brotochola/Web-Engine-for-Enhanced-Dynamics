@@ -83,6 +83,10 @@ export async function runOnPhone(o) {
   }
   if (!tab) throw new Error('the phone\'s Chrome answers nothing (screen locked or Chrome closed?)');
   if (tab.missing) throw new Error(`no empty tab to reuse; the owner opens a new tab. Tabs: ${tab.missing.join(' | ')}`);
+  // Chrome on Android freezes a tab that is not in front: CDP then gets no answer at all (Page.enable times out).
+  // Bring ours to the front; the owner's tabs are not read or changed.
+  await fetch(`http://127.0.0.1:${CDP_PORT}/json/activate/${tab.id}`, { signal: AbortSignal.timeout(8000) }).catch(() => {});
+  await sleep(2000);
 
   const qs = [o.bundle ? '' : 'src=1', o.viewport === 'page' ? '' : 'viewport=device',
     o.backend ? `rendererBackend=${o.backend}` : '', o.query || ''].filter(Boolean).join('&');
