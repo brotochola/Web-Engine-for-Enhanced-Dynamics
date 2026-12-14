@@ -64,6 +64,8 @@ function makeContext({ sync, gpuLive, presenting = true, backpressure = true }) 
     renderQueueCamera: null,
     renderQueuePoseReady: null,
     _meshPoseLists: [],
+    _parentPoseLists: [],
+    _decoDraw: null,
     _newQueueThisFrame: 0,
     _latchedPrevX: null,
     _latchedPrevY: null,
