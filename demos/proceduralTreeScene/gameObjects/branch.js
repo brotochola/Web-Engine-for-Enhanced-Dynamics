@@ -48,6 +48,7 @@ export class Branch extends GameObject {
     this._leafCount = 0;
     this._shed = 0;
     this._placedLength = -1;
+    this._placedSx = -1;
     this._drawnSx = -1;
     this._drawnSy = -1;
     this._jointIdx = -1;
@@ -557,16 +558,20 @@ export class Branch extends GameObject {
     return full * (0.22 + 0.78 * u);
   }
 
+  // The branch is the white square stretched to its width and length (_paint's setScale), and an attached decoration
+  // is drawn with its parent's scale, its place and its picture alike. A leaf's place and size are meant in px, so they
+  // are divided by the branch's stretch: across (_drawnSx) and along (_drawnSy). Along the branch that makes the place
+  // a constant, -WHITE_PX · along, which the stretch turns into -length · along as the branch grows.
   _addLeaf(side, along, rotation, leafScale, lateral) {
     const full = (lateral ? 0.07 : 0.055) * leafScale;
     const scale = this._leafScaleFor(full);
     const localX = lateral ? side * (this._width * 0.5 + 6) : side;
     const id = this.addDecoration(
       'leaf',
-      localX,
-      -this._length * along,
-      scale,
-      scale,
+      localX / this._drawnSx,
+      -WHITE_PX * along,
+      scale / this._drawnSx,
+      scale / this._drawnSy,
       8,
       {
         sway: true,
@@ -596,23 +601,33 @@ export class Branch extends GameObject {
       : this._width / this._maxWidth < 0.55
         ? 0x9fe06a
         : 0xffffff;
-    const move = this._placedLength !== this._length;
-    if (move) this._placedLength = this._length;
+    // A leaf's place and size are divided by the branch's stretch (see _addLeaf): they change when it does.
+    const sx = this._drawnSx;
+    const sy = this._drawnSy;
+    const move = this._placedLength !== this._length || this._placedSx !== sx;
+    if (move) {
+      this._placedLength = this._length;
+      this._placedSx = sx;
+    }
 
     const sides = gene && (gene.leafLayout | 0) === LEAF_SIDES;
     for (let i = 0; i < this._leafCount; i++) {
       const deco = Decoration.get(this._leafIds[i]);
       if (!deco || !deco.active) continue;
       if (move || sides) {
-        deco.localX = sides
+        const px = sides
           ? this._leafSide[i] * (this._width * 0.5 + 6)
           : this._leafSide[i];
-        deco.localY = -this._length * this._leafAlong[i];
+        deco.localX = px / sx;
+        deco.localY = -WHITE_PX * this._leafAlong[i];
       }
-      const scale = this._leafScaleFor(this._leafTarget[i]);
-      if (scale !== deco.scaleX) {
-        deco.scaleX = scale;
-        deco.scaleY = scale;
+      const size = this._leafScaleFor(this._leafTarget[i]);
+      // Compared as the float columns hold them, or every leaf is written every frame.
+      const across = Math.fround(size / sx);
+      const along = Math.fround(size / sy);
+      if (across !== deco.scaleX || along !== deco.scaleY) {
+        deco.scaleX = across;
+        deco.scaleY = along;
       }
       if (deco.tint !== tint) deco.tint = tint;
     }
@@ -638,12 +653,13 @@ export class Branch extends GameObject {
       const deco = Decoration.get(id);
       if (!deco || !deco.active) continue;
 
-      const lx = deco.localX;
-      const ly = deco.localY;
+      // Back to px: the leaf's place and size were divided by the branch's stretch (see _addLeaf).
+      const lx = deco.localX * this._drawnSx;
+      const ly = deco.localY * this._drawnSy;
       const falling = {
         x: this.x + pc * lx - ps * ly,
         y: this.y + ps * lx + pc * ly,
-        scale: deco.scaleX,
+        scale: deco.scaleX * this._drawnSx,
         tint: deco.tint,
         swayAmplitude: deco.swayAmplitude,
         swayFrequency: deco.swayFrequency,
