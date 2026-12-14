@@ -769,10 +769,7 @@ function skewAt(i) {
 function swayAt(i, on) {
   DecorationComponent.sway[i] = !on ? SWAY_OFF : DecorationComponent.swaySkew[i] ? SWAY_LOOP_SKEW : SWAY_LOOP;
   markDrawn(i);
-  if (on) {
-    DecorationPool._countSwayStart(); // E-506: the particle worker lists it among the swaying ones
-    return;
-  }
+  if (on) return;
   DecorationComponent.swayPhase[i] = 0;
   // Nobody writes the facing of one that does not sway, so it would stay at the angle of its last swayed frame. An
   // attached one is composed again every frame.
@@ -805,7 +802,6 @@ function impulseSwayAt(i) {
   // E-203: where the GPU's half sine starts (the sim clock's ms, as an animation's start).
   DecorationComponent.swayStart[i] = clockNow();
   markDrawn(i);
-  DecorationPool._countSwayStart(); // E-506
 }
 
 /** rotation and baseRotation (the same write): the radians in SETTER_ARGS64[0]. */

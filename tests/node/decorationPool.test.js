@@ -71,21 +71,17 @@ function queryContains(out, count, index) {
   return false;
 }
 
-test('DecorationPool publishes stable active-list snapshots', { concurrency: false }, () => {
+test('DecorationPool keeps the active list: its count, then the live slots', { concurrency: false }, () => {
   const restore = setupDecorationPool(3);
-  const snapshot = new Uint16Array(3);
+  const list = () => Array.from(DecorationPool.activeDecorationsData.subarray(0, 1 + DecorationPool.getActiveCount()));
 
   try {
     const first = DecorationPool.spawn({});
     const second = DecorationPool.spawn({});
-
-    assert.equal(DecorationPool.copyActiveSnapshot(snapshot), 2);
-    assert.deepEqual(Array.from(snapshot.subarray(0, 2)), [first, second]);
+    assert.deepEqual(list(), [2, first, second]);
 
     DecorationPool.despawn(first);
-
-    assert.equal(DecorationPool.copyActiveSnapshot(snapshot), 1);
-    assert.deepEqual(Array.from(snapshot.subarray(0, 1)), [second]);
+    assert.deepEqual(list(), [1, second]);
   } finally {
     restore();
   }

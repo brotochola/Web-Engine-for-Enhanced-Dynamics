@@ -69,12 +69,9 @@ test('E-537: each Decoration static by pool id writes the columns its facade set
   const [a, b] = decoTwins({ scaleX: 1, scaleY: 1, alpha: 1 });
   const facade = Decoration.get(a);
   for (const [label, viaFacade, viaStatic] of DECO_STEPS) {
-    const swayEpoch = DecorationPool.swayEpoch();
     viaFacade(facade);
-    const facadeEpochs = DecorationPool.swayEpoch() - swayEpoch;
     assert.equal(viaStatic(b), undefined, `${label}: a static returns nothing`);
     assert.deepEqual(decorationRow(b), decorationRow(a), label);
-    assert.equal(DecorationPool.swayEpoch() - swayEpoch, 2 * facadeEpochs, `${label}: the sway epoch moved alike`);
   }
   // The spatial hash moved both: a query finds them where the setters put them.
   const out = new Uint16Array(4);

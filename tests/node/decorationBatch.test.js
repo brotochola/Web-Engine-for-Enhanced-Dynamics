@@ -1,8 +1,7 @@
 // E-650 step 3: spawnMany, despawnMany and an entity's attached decorations go as batches (their slots popped in one go,
 // each lock taken once a chunk). Two runs of the same random game on fresh pools, one through the one-by-one calls
 // (spawn, despawn, each attached one despawned alone) and one through the batches, must leave the pool bit-identical:
-// the columns, the active list and its rows, the free list, the grid's links, the list header and the change ring's
-// records. Both slot widths; chunks past 1 024; the pool running out mid-batch; ids not live, repeated and out of range.
+// the columns, the active list and its rows, the free list, the grid's links and the list header. Both slot widths; chunks past 1 024; the pool running out mid-batch; ids not live, repeated and out of range.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -27,7 +26,6 @@ function snapshot(scene) {
   for (const c of COLUMNS) if (D[c]) out[c] = Array.from(D[c]);
   out.list = Array.from(DecorationPool.activeDecorationsData);
   out.header = Array.from(DecorationPool._activeListLock);
-  out.ring = Array.from(DecorationPool._listRing);
   // The free list as its chain from the head (the head word's tag counts CAS operations: a batch pop is one).
   const wide = DecorationPool.maxCount > 65535;
   const mask = wide ? FL4_INDEX_MASK : 0xffff;

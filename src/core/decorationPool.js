@@ -20,10 +20,7 @@ import { evictDecorationFacade, clearAllDecorationFacades } from '../util/decora
 import {
   DECORATION_ATTACHED_COUNT,
   DECORATION_ATTACHED_REACH,
-  DECORATION_EDGE_EPOCH,
-  DECORATION_LIST_EPOCH,
   DECORATION_MAX_REACH,
-  DECORATION_MOVE_EPOCH,
   DECORATION_PARENTS_EPOCH,
   DecorationSpatial,
 } from './decorationSpatial.js';
@@ -51,24 +48,12 @@ export {
  * once a decoration carries a face's normal: faces are in use, and the G-buffer turns on by itself (no lighting.faces).
  */
 const DECORATION_FACES_IN_USE = 5;
-/**
- * E-506: the word of the list header that moves (+1) each time a decoration starts swaying after its spawn (the facade's
- * sway = true, impulseSway): the particle worker lists the swaying decorations again then. A spawn moves the list's own
- * epoch, which does the same.
- */
-const DECORATION_SWAY_EPOCH = 6;
 
 /**
- * E-650: the active list's change ring: every change of the list writes a record here, under the list's lock, before
- * it moves the list epoch: change number e (the epoch it moved from) at record e & mask. A record is three words: the
- * list's count after the change, the row it wrote and the slot id it wrote there (a spawn: the new last row and its
- * decoration; a despawn: the row it emptied and the decoration it moved there from the last row, or that row itself
- * when it emptied the last one). A count of -1 is a clear (despawnAll). A reader that copied the list at epoch e0 and
- * finds it at e1, no more than the ring's records later and no clear between, replays e0..e1 instead of copying it.
+ * DX-GPUDECO: the change ring is gone (no reader replays the list), and initializeActiveList takes no ring. These two
+ * stay only because sceneSharedBuffers.js (lane L2) still sizes and passes the buffer; they go with that allocation.
  */
 export const DECORATION_RING_WORDS = 3;
-const DECORATION_RING_CLEAR = -1;
-/** E-650: the ring's records for a pool of `maxDecorations`: a sixteenth of the pool, at least 1 024, a power of two. */
 export function decorationRingRecords(maxDecorations) {
   const want = Math.max(1024, Math.ceil(maxDecorations / 16));
   let n = 1024;
@@ -100,8 +85,7 @@ const isValueList = (value) => Array.isArray(value) || ArrayBuffer.isView(value)
 
 /**
  * E-650 step 3: a batch (spawnMany, despawnMany, an entity's attached decorations) goes in chunks of this many: their
- * slots popped in one go, each lock taken once a chunk (a chunk bounds how long the list's lock is held, and the ring
- * holds at least as many records).
+ * slots popped in one go, each lock taken once a chunk (a chunk bounds how long the list's lock is held).
  */
 const BATCH_CHUNK = 1024;
 const batchSlots = new Int32Array(BATCH_CHUNK);
@@ -143,14 +127,10 @@ export class DecorationPool extends SharedAtomicPool {
   static slotIdsFromMax = true;
 
   // Compact list of active decoration indices [count, idx0, idx1, ...]
-  // Maintained incrementally by spawn/despawn, read by particle_worker
+  // Maintained incrementally by spawn/despawn (its count: getActiveCount, the particle worker's ACTIVE_DECORATIONS)
   // Uint16Array, or Uint32Array past 65 535 decorations (E-129), like the attachment table.
   static activeDecorationsData = null;
   static _activeListLock = null;
-  /** E-650: the change ring (Int32Array, DECORATION_RING_WORDS a record), its record mask, and the epoch the last copy read. */
-  static _listRing = null;
-  static _listRingMask = 0;
-  static _copyEpoch = -1;
   /** N-141: bigAtlas frame sizes by decoration texture id (decorationReach). */
   static _textureSizes = new Map();
 
@@ -193,82 +173,6 @@ export class DecorationPool extends SharedAtomicPool {
     if (lock !== null && lock.length > DECORATION_FACES_IN_USE && lock[DECORATION_FACES_IN_USE] === 0) {
       Atomics.store(lock, DECORATION_FACES_IN_USE, 1);
     }
-  }
-
-  /**
-   * E-179c: one more change of the active list, under its lock (a reader that saw the old count copies it again). E-650:
-   * the change's record into the ring first (`count` the list's count after it, `row` and `slot` what it wrote there).
-   */
-  static _countListChange(count, row, slot) {
-    const lock = this._activeListLock;
-    if (lock === null || lock.length <= DECORATION_LIST_EPOCH) return;
-    const ring = this._listRing;
-    if (ring !== null) {
-      const at = (lock[DECORATION_LIST_EPOCH] & this._listRingMask) * DECORATION_RING_WORDS;
-      ring[at] = count;
-      ring[at + 1] = row;
-      ring[at + 2] = slot;
-    }
-    Atomics.add(lock, DECORATION_LIST_EPOCH, 1);
-  }
-
-  /** E-650: how many records the change ring holds (0 without one). */
-  static listRingRecords() {
-    return this._listRing === null ? 0 : this._listRingMask + 1;
-  }
-
-  /**
-   * E-650: the list's changes since epoch `from`, copied into `out` (DECORATION_RING_WORDS a record, oldest first) under
-   * the list's lock. Returns the epoch they lead to; -1 when they cannot be replayed (no ring, no counters, more changes
-   * than the ring holds, or a clear among them): the reader copies the whole list then.
-   */
-  static takeListChanges(from, out) {
-    const lock = this._activeListLock;
-    const ring = this._listRing;
-    if (lock === null || ring === null || lock.length <= DECORATION_LIST_EPOCH || from < 0) return -1;
-    const mask = this._listRingMask;
-    this._lockActiveList();
-    try {
-      const now = lock[DECORATION_LIST_EPOCH];
-      const n = (now - from) | 0;
-      if (n < 0 || n > mask + 1 || n * DECORATION_RING_WORDS > out.length) return -1;
-      for (let k = 0; k < n; k++) {
-        const at = ((from + k) & mask) * DECORATION_RING_WORDS;
-        const count = ring[at];
-        if (count === DECORATION_RING_CLEAR) return -1;
-        const o = k * DECORATION_RING_WORDS;
-        out[o] = count;
-        out[o + 1] = ring[at + 1];
-        out[o + 2] = ring[at + 2];
-      }
-      return now;
-    } finally {
-      this._unlockActiveList();
-    }
-  }
-
-  /** E-650: how many moves took a world-owned decoration into or out of the grid; -1 without the word. */
-  static edgeEpoch() {
-    const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_EDGE_EPOCH ? Atomics.load(lock, DECORATION_EDGE_EPOCH) : -1;
-  }
-
-  /** E-179c: how many times the active list has changed; -1 without the counters (a lock buffer with no room). */
-  static listEpoch() {
-    const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_LIST_EPOCH ? Atomics.load(lock, DECORATION_LIST_EPOCH) : -1;
-  }
-
-  /** E-506: the sway epoch (DECORATION_SWAY_EPOCH), -1 without the word (the swaying list is then made every frame). */
-  static swayEpoch() {
-    const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_SWAY_EPOCH ? Atomics.load(lock, DECORATION_SWAY_EPOCH) : -1;
-  }
-
-  /** E-506: a decoration started swaying after its spawn. */
-  static _countSwayStart() {
-    const lock = this._activeListLock;
-    if (lock !== null && lock.length > DECORATION_SWAY_EPOCH) Atomics.add(lock, DECORATION_SWAY_EPOCH, 1);
   }
 
   /** E-334: one more (+1) or one fewer (-1) attached decoration in the active list, under its lock. */
@@ -356,30 +260,6 @@ export class DecorationPool extends SharedAtomicPool {
   static _countParentsChange() {
     const lock = this._activeListLock;
     if (lock !== null && lock.length > DECORATION_PARENTS_EPOCH) Atomics.add(lock, DECORATION_PARENTS_EPOCH, 1);
-  }
-
-  /** E-179c: how many times a world-owned decoration has moved; -1 without the counters. */
-  static moveEpoch() {
-    const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_MOVE_EPOCH ? Atomics.load(lock, DECORATION_MOVE_EPOCH) : -1;
-  }
-
-  static copyActiveSnapshot(out) {
-    const data = this.activeDecorationsData;
-    if (!data || !out) {
-      this._copyEpoch = -1;
-      return 0;
-    }
-
-    this._lockActiveList();
-    const count = Math.min(data[0], out.length);
-    for (let i = 0; i < count; i++) {
-      out[i] = data[1 + i];
-    }
-    // E-650: the epoch this copy is of (a change replayed on it later starts here).
-    this._copyEpoch = this.listEpoch();
-    this._unlockActiveList();
-    return count;
   }
 
   /**
@@ -573,7 +453,7 @@ export class DecorationPool extends SharedAtomicPool {
   /**
    * E-650 step 3: the second half of `n` despawns (_retire'd slots, `attached[k]` 1 where slot k had a parent): out of the
    * grid under its lock once, out of the active list under its lock once (each one's row taken as one despawn takes it,
-   * in order: the same list and ring records as one by one), then back to the free list in the same order.
+   * in order: the same list as one by one), then back to the free list in the same order.
    */
   static _unlistMany(slots, attached, n) {
     if (DecorationSpatial.head !== null && DecorationSpatial.cellOf !== null) {
@@ -596,8 +476,7 @@ export class DecorationPool extends SharedAtomicPool {
   }
 
   /**
-   * Slot `index`'s row out of the active list (the last row moved into it, E-273), its ring record written. The caller
-   * holds the list's lock.
+   * Slot `index`'s row out of the active list (the last row moved into it, E-273). The caller holds the list's lock.
    */
   static _unlistUnlocked(index, wasAttached) {
     const data = this.activeDecorationsData;
@@ -625,7 +504,6 @@ export class DecorationPool extends SharedAtomicPool {
         listPos[index] = 0;
       }
       if (wasAttached) this._countAttached(-1);
-      this._countListChange(last, at, moved);
     }
   }
 
@@ -913,7 +791,7 @@ export class DecorationPool extends SharedAtomicPool {
     return hasParent;
   }
 
-  /** Slot `i` appended to the active list, its ring record written. The caller holds the list's lock. */
+  /** Slot `i` appended to the active list. The caller holds the list's lock. */
   static _listUnlocked(i, hasParent) {
     const data = this.activeDecorationsData;
     const slot = data[0];
@@ -921,7 +799,6 @@ export class DecorationPool extends SharedAtomicPool {
     data[0] = slot + 1;
     if (DecorationComponent.listPos) DecorationComponent.listPos[i] = slot + 1;
     if (hasParent) this._countAttached(1);
-    this._countListChange(slot + 1, slot, i);
   }
 
   /**
@@ -1024,7 +901,7 @@ export class DecorationPool extends SharedAtomicPool {
 
   /**
    * E-650 step 3: `n` decorations whose columns are written (_writeSpawned), shown: appended to the active list under its
-   * lock once, in order (the same rows and ring records as one spawn after another), then the world-owned ones
+   * lock once, in order (the same rows as one spawn after another), then the world-owned ones
    * (`parented[k]` 0) into the grid under its lock once, and (DX-GPUDECO) the attached ones into their parent's
    * attachment row, in order. Returns how many stay: one whose row another thread filled since the caller's room was
    * read is despawned.
@@ -1178,7 +1055,6 @@ export class DecorationPool extends SharedAtomicPool {
         if (this._activeListLock !== null && this._activeListLock.length > DECORATION_ATTACHED_COUNT) {
           Atomics.store(this._activeListLock, DECORATION_ATTACHED_COUNT, 0);
         }
-        this._countListChange(DECORATION_RING_CLEAR, 0, 0);
       } finally {
         this._unlockActiveList();
       }
@@ -1195,19 +1071,11 @@ export class DecorationPool extends SharedAtomicPool {
    * Called by workers during initialization
    * @param {SharedArrayBuffer} buffer - The SAB for activeDecorationsData
    */
-  static initializeActiveList(buffer, lockBuffer = null, ringBuffer = null) {
+  static initializeActiveList(buffer, lockBuffer = null) {
     if (buffer) {
       this.activeDecorationsData = new (PoolSlotArray(this.maxCount))(buffer);
     }
     this._activeListLock = lockBuffer ? new Int32Array(lockBuffer) : null;
-    // E-650: the change ring, a whole number of records, a power of two of them.
-    const records = ringBuffer ? (ringBuffer.byteLength / (4 * DECORATION_RING_WORDS)) | 0 : 0;
-    const ringFits = records > 0 && (records & (records - 1)) === 0;
-    this._listRing = ringFits ? new Int32Array(ringBuffer, 0, records * DECORATION_RING_WORDS) : null;
-    this._listRingMask = ringFits ? records - 1 : 0;
-    // E-179c: moves count in the same header, when it has room for them.
-    const lock = this._activeListLock;
-    DecorationSpatial._epochs = lock !== null && lock.length > DECORATION_MOVE_EPOCH ? lock : null;
   }
 
   /**
@@ -1218,12 +1086,8 @@ export class DecorationPool extends SharedAtomicPool {
     super.reset();
     this.activeDecorationsData = null;
     this._activeListLock = null;
-    this._listRing = null;
-    this._listRingMask = 0;
-    this._copyEpoch = -1;
     this._textureSizes = new Map();
     DecorationMarks.reset();
-    DecorationSpatial._epochs = null;
     clearAllDecorationFacades();
     this._attachedDecorationCount = null;
     this._attachedDecorationIndices = null;
