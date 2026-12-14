@@ -138,6 +138,50 @@ test('runs laid end to end and put in place give one stable sort of the laid-out
   }
 });
 
+test('many parents on few pixel rows, their decorations at spread rels: the whole-list sort gives the insertion pass\'s order', () => {
+  // A crowd on a handful of rows (one key a row), 4 to 12 decorations each at innerZ -8..8: the laid-out list is far
+  // from sorted, the insertion pass passes its budget and expandRuns sorts the whole list. A key of -0 (a parent at
+  // y -0.3) is kept as it was, and sorts as 0. Each round is checked against one stable sort of the laid-out list.
+  const rnd = mulberry32(0x5017);
+  for (let round = 0; round < 12; round++) {
+    const parents = 50 + Math.floor(rnd() * 400);
+    const rows = 1 + Math.floor(rnd() * 4);
+    const runs = new DecorationRuns(parents * 12, parents);
+    const mask = new Uint32Array(parents * 12).fill(1);
+    let slot = 0;
+    for (let e = 0; e < parents; e++) {
+      const many = 4 + Math.floor(rnd() * 9);
+      for (let d = 0; d < many; d++) runs.file(slot++, e, Math.floor(rnd() * 17) - 8);
+    }
+    const entity = new Int32Array(parents);
+    const keys = new Float32Array(parents);
+    for (let k = 0; k < parents; k++) {
+      entity[k] = k;
+      const row = Math.floor(rnd() * rows);
+      keys[k] = row === 0 && round % 3 === 0 ? -0 : row * 128;
+    }
+    const order = new Int32Array(parents);
+    sortParents(new Uint32Array(keys.buffer), parents, order, parentSortScratch(parents));
+    const laid = [];
+    for (let k = 0; k < parents; k++) {
+      const p = order[k];
+      for (let s = runs.head[entity[p]]; s !== NONE; s = runs.next[s]) {
+        laid.push({ s, key: Math.fround(keys[p] + runs.rel[s]), at: laid.length });
+      }
+    }
+    const want = laid.slice().sort((a, b) => a.key - b.key || a.at - b.at);
+    const outSlots = new Uint32Array(slot);
+    const outKeys = new Float32Array(slot);
+    const n = expandRuns(runs, mask, 1, entity, keys, order, parents, outSlots, outKeys, slot);
+    assert.ok(runs.wholeOrder.length >= n, 'the insertion pass passed its budget: the whole list was sorted');
+    assert.equal(n, want.length, `round ${round}`);
+    for (let j = 0; j < n; j++) {
+      assert.equal(outSlots[j], want[j].s, `round ${round} slot at ${j}`);
+      assert.ok(Object.is(outKeys[j], want[j].key), `round ${round} key at ${j}: ${outKeys[j]} for ${want[j].key}`);
+    }
+  }
+});
+
 test('the merge with the world\'s list is one stable merge, an attached one first at an equal key, at most the cap', () => {
   const rnd = mulberry32(0x3e6e);
   for (let round = 0; round < 200; round++) {

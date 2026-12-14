@@ -14,6 +14,12 @@
 const NONE = -1;
 /** The radix sort's digit: 8 bits a pass, four passes over a float32 key's bits. */
 const RADIX = 256;
+/**
+ * The insertion pass's moves, a decoration of the list, past which expandRuns sorts the whole list instead: where the
+ * two cost the same in attachedGpuMicrobench (an insertion move about 1.7 ns, the whole sort about 20 ns a decoration
+ * more than the layout, at 1 000 and 10 000 parents of 8).
+ */
+const MOVES_A_DECORATION = 12;
 
 export class DecorationRuns {
   /**
@@ -33,6 +39,14 @@ export class DecorationRuns {
     this.rel = new Float64Array(this.slots);
     /** How many slots the runs hold. */
     this.count = 0;
+    /** expandRuns' whole-list sort (sortWhole): the list copied, its keys with -0 as 0 and their bits, the order and the
+     * sort's scratch. */
+    this.wholeSlots = new Uint32Array(0);
+    this.wholeKeys = new Float32Array(0);
+    this.wholeSortKeys = new Float32Array(0);
+    this.wholeKeyBits = new Uint32Array(0);
+    this.wholeOrder = new Int32Array(0);
+    this.wholeScratch = parentSortScratch(0);
   }
 
   /**
@@ -109,7 +123,10 @@ export class DecorationRuns {
  * The runs of the `count` parents (`entity`, their keys `keys`, by list index) laid end to end in the order `order`
  * gives (sortParents: by key), each decoration of layer `bit` (its slot's `mask` has the bit) with its key, the parent's
  * plus its rel as a float32, into `outSlots` and `outKeys`, at most `cap`; then an insertion pass that puts in place the
- * ones whose key reaches past the next parent's (an equal key keeps the order laid out). Returns how many.
+ * ones whose key reaches past the next parent's (an equal key keeps the order laid out). The pass costs what it moves:
+ * many parents on one pixel row (one key) whose decorations have different rels interleave, and their group sorts in
+ * its size squared. Past MOVES_A_DECORATION moves a decoration it stops and sorts the whole list (sortWhole), to the
+ * same order. Returns how many.
  * @param {DecorationRuns} runs
  * @param {Uint32Array} mask each slot's sprite-queue layers
  * @param {number} bit
@@ -138,6 +155,8 @@ export function expandRuns(runs, mask, bit, entity, keys, order, count, outSlots
       n += (mask[s] & bit) !== 0 ? 1 : 0;
     }
   }
+  const budget = n * MOVES_A_DECORATION;
+  let moved = 0;
   for (let i = 1; i < n; i++) {
     const k = outKeys[i];
     if (outKeys[i - 1] <= k) continue;
@@ -150,8 +169,50 @@ export function expandRuns(runs, mask, bit, entity, keys, order, count, outSlots
     }
     outKeys[j + 1] = k;
     outSlots[j + 1] = s;
+    moved += i - 1 - j;
+    if (moved > budget) {
+      sortWhole(runs, outSlots, outKeys, n);
+      return n;
+    }
   }
   return n;
+}
+
+/**
+ * outSlots[0..n) and outKeys[0..n) sorted by key, an equal key keeping its order (sortParents is stable), the order the
+ * insertion pass gives: its sorted prefix kept the laid-out order of its equal keys, and comes before the rest. A key of
+ * -0 sorts as 0, as the pass's comparisons take it, and is written back as it was. Its scratch grows with the largest
+ * list, kept by `runs`.
+ * @param {DecorationRuns} runs
+ * @param {Uint32Array} outSlots
+ * @param {Float32Array} outKeys
+ * @param {number} n
+ */
+function sortWhole(runs, outSlots, outKeys, n) {
+  if (runs.wholeOrder.length < n) {
+    const size = Math.max(n, runs.wholeOrder.length * 2);
+    runs.wholeSlots = new Uint32Array(size);
+    runs.wholeKeys = new Float32Array(size);
+    runs.wholeSortKeys = new Float32Array(size);
+    runs.wholeKeyBits = new Uint32Array(runs.wholeSortKeys.buffer);
+    runs.wholeOrder = new Int32Array(size);
+    runs.wholeScratch = parentSortScratch(size);
+  }
+  const slots = runs.wholeSlots;
+  const keys = runs.wholeKeys;
+  const sortKeys = runs.wholeSortKeys;
+  const order = runs.wholeOrder;
+  for (let i = 0; i < n; i++) {
+    slots[i] = outSlots[i];
+    keys[i] = outKeys[i];
+    sortKeys[i] = outKeys[i] + 0;
+  }
+  sortParents(runs.wholeKeyBits, n, order, runs.wholeScratch);
+  for (let i = 0; i < n; i++) {
+    const p = order[i];
+    outSlots[i] = slots[p];
+    outKeys[i] = keys[p];
+  }
 }
 
 /**
