@@ -217,6 +217,90 @@ It changes two defaults, so it merges only after the owner has seen the API, the
   - the same scenes with `autoQuality: 'auto'`, to see the governor hold the frame rate;
   - pictures at 1x and 'auto' on both backends (sharpness), and the PC at DPR 1 identical to main (`compareCaptures.mjs`).
 
+**AND-8, the owner's questions and a complete picture (owner, 2026-12-14).** Before any of his ideas is built, he wants
+the phone measured completely and understood, then a plan made together for phones and for the governor (the same game on
+phones and PCs). His ideas, and what answers each:
+
+- **The light at 30 fps as a governor step:** it exists. `lighting.updateInterval` is the governor's step 2, and Predator
+  draws its light every 2nd frame by default. Its levers are measured one at a time on the phone: the light every frame,
+  every 3rd and every 4th, half its resolution, the frame at 3/4 and 1/2 of its pixels, both backends.
+- **The whole scene at 30:** the bench page's `?sceneFixedFps=30` holds every worker at 30 on its own timer, as a game would
+  set it today. It is measured against the screen's own rate for drawn fps, the touch's latency, the battery's watts and
+  the frames' evenness (the system trace's frame timeline).
+- **The farthest zoom out to recommend for Predator on a phone:** Predator's `?zoom=` at 1, 0.75, 0.5, 0.35 and 0.25, both
+  backends, a picture each and the battery's watts.
+- **The tools for the complete picture** (phoneBench.mjs):
+  - `--cpu-trace` (each thread's CPU by function and line);
+  - `--profiles` (V8's profile per worker, with the reason V8 left each function unoptimized, no Chrome flag);
+  - `--system-trace` (Android's Perfetto: cores and clocks, the Adreno's jobs and clock, the frames shown, the battery);
+  - `--power` and `--memory`;
+  - `phoneKernels.mjs`: the Node microbenches in the phone's V8 against this PC's Chromium.
+
+## What the vendors say (reading, 2026-12-14)
+
+Read for AND-8's plan: what Qualcomm, Arm, Google, Khronos and Chromium's source say about tiled GPUs, and how it meets
+what the phone showed. Grades:
+- **V**: a vendor's or a platform's document.
+- **S**: Chromium, Dawn, ANGLE or Mesa source.
+- **B**: a blog or a talk.
+
+Marked *inference* where the link to our numbers is ours.
+
+- **Clears and stores** ([Qualcomm Adreno best practices](https://docs.qualcomm.com/bundle/publicresource/80-78185-2/topics/mobile_best_practices.md),
+  V; [Khronos, tile-based rendering](https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html), V):
+  - a clear as a pass's load op is free on a tiler;
+  - what costs is writing a target back to memory, and loading it again;
+  - invalidate what no later pass reads, in the pass that made it.
+  - The lamps' 4096 x 2048 atlas's 1.93 ms "clear" (R-2790) is about the time to write 33.5 MB at the Snapdragon 695's
+    memory bandwidth (*inference*). Only a smaller target, or fewer of its pixels, makes it cheaper. Related rows: E-523
+    (depth and stencil stored), E-524 (tile-based GPUs).
+- **LRZ, the Adreno's early depth test** (Qualcomm, V; [Mesa freedreno](https://docs.mesa3d.org/drivers/freedreno/hw/lrz.html),
+  S):
+  - blending, `discard`, stencil, colour masks and partial writes to several targets stop its writes;
+  - a shader that writes depth stops it entirely;
+  - so does a test of ALWAYS or NOT_EQUAL until the next clear, and a change of the compare's direction;
+  - on Adrenos before the 650 (the 619 is one) it does not carry from one render pass to the next.
+  - The WebGPU opaque pass draws in the same render pass as the colour draws (a mesh right before the batch), so that rule
+    does not explain why WebGPU gains nothing from it on the phone while WebGL gains 2x (R-2785, R-2789). Open.
+- **Binned or direct rendering** (Qualcomm, V): the driver picks. Many texture reads in vertex shaders, and few vertices or
+  draws, push it to direct mode, which is usually slower. Sprites that read their data from textures in the vertex
+  shader are that pattern (*inference*: which of ours do is to be checked).
+- **Formats** (Qualcomm, Khronos, V):
+  - the hardware is built for RGB10_A2; R11G11B10 without alpha;
+  - RGBA16F only for graduated transparency;
+  - D16 without stencil (WebGPU's canvas depth is already depth16unorm, E-578).
+  - Smaller pixels mean bigger tiles and fewer bins. Light targets in RGBA16F would double their stores (to be checked).
+- **The canvas** (Chromium drawing_buffer.cc, S; [MDN WebGL best practices](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices)):
+  `preserveDrawingBuffer: true` adds a whole-canvas copy every frame, and depth or stencil on the context makes a D24S8
+  buffer. `antialias` resolves on the tile where the driver offers it. ANGLE passes `invalidateFramebuffer` to the driver.
+- **WebGL on this phone is ANGLE over Qualcomm's OpenGL ES, almost surely** ([gl_switches.cc](https://chromium.googlesource.com/chromium/src/+/HEAD/ui/gl/gl_switches.cc),
+  S): ANGLE on Vulkan is off on Android unless Android 15+ and an allowed driver. phoneBench now records the unmasked
+  renderer string to confirm it.
+- **WebGPU on Android** ([Chrome 121](https://developer.chrome.com/blog/new-in-webgpu-121), [146](https://developer.chrome.com/blog/new-in-webgpu-146),
+  V; Dawn source, S):
+  - timestamps are taken outside passes, so a pass's time includes its loads and stores;
+  - they are rounded to 100 µs without the developer-features flag;
+  - `TRANSIENT_ATTACHMENT` (Chrome 146+) lets a depth target used by one pass have no memory at all.
+- **The screen's rate** ([AOSP multiple refresh rate](https://source.android.com/docs/core/graphics/multiple-refresh-rate),
+  [frame pacing](https://developer.android.com/games/sdk/frame-pacing), V; viz frame_interval_matchers.cc, S):
+  - SurfaceFlinger sets the rate from how often the page posts frames;
+  - Chrome lowers its own rate only for video and a few animations, never for a canvas;
+  - no web API asks for 30 Hz;
+  - Google's advice to games is a steady lower rate over an unsteady higher one.
+  - A page that wants 30 paces itself, which is what `sceneFixedFps` measures.
+- **Cores** ([platform_thread_android.cc](https://chromium.googlesource.com/chromium/src.git/+/HEAD/base/threading/platform_thread_android.cc),
+  [viz features.cc](https://chromium.googlesource.com/chromium/src/+/main/components/viz/common/features.cc), S):
+  - nothing lets a page keep a worker on the big cores;
+  - Chrome's performance hints (ADPF) are on only for Google's own chips, and never for workers;
+  - Android places a thread by its tracked load (R-2788 saw the busiest workers on small cores half the time).
+  - Fewer, busier workers, and budgets at the small cores' speed, follow (*inference*).
+- **Not confirmed:**
+  - whether Qualcomm's own driver loses LRZ between passes as Mesa says;
+  - the 695's memory bandwidth and tile memory size;
+  - how WebGL's timer queries behave on the Adreno;
+  - which priority Chrome gives dedicated workers;
+  - whether this phone has Android 15's adaptive refresh rate.
+
 ## Order
 
 1. AND-0 (tools, no phone needed).
