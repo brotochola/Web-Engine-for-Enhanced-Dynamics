@@ -52,7 +52,6 @@ export { SpriteRenderer } from './components/spriteRenderer.js';
 export { MeshRenderer } from './components/meshRenderer.js';
 export { AdobeAnimComponent } from './components/adobeAnimComponent.js';
 export { LpcAnimComponent } from './components/lpcAnimComponent.js';
-export { DecorationComponent } from './components/decorationComponent.js';
 export { LightEmitter } from './components/lightEmitter.js';
 export { CAST_KIND, CAST_VIEW, ShadowCaster } from './components/shadowCaster.js';
 export { DirectionalSprite, FACING_FROM } from './components/directionalSprite.js';
