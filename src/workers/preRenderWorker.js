@@ -148,6 +148,7 @@ import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
+import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
@@ -773,6 +774,7 @@ function formatAnimLabel(kind, animIdx) {
 
 /** Composite depth sort: worldY * scale + innerZ (entities, decorations, bullets) */
 const Y_SORT_K = DECORATION_Y_SORT_SCALE;
+const INF = Infinity;
 // The sort key of the renderable being collected (E-86). collectRenderable and _writeRenderable are
 // too big for TurboFan to inline into the collect loops, and the key passed as an argument was a
 // heap number per visible bullet, decoration and glow. Callers write it here first.
@@ -1088,6 +1090,29 @@ class PreRenderWorker extends AbstractWorker {
         this._collectTableWritten = false;
         /** N-138: per queue buffer, the poses of the sprites whose entity has a mesh (empty when no class has both). */
         this._meshPoseLists = [];
+        /**
+         * DX-GPUDECO (design 3): per queue buffer, the poses its parents (the entities with an attached decoration) were
+         * drawn at, for the parents near the view (parentPoseList.js; empty when no entity can hold one). The parents, in
+         * entity order, are listed again when the pool's parents epoch moves (_listParents), from the attachment counts
+         * (a byte an entity, and the same bytes as words). The frame's cull box in world px and the lift a px of height
+         * (_parentsView), the columns the writer reads (an absent component's active column all zeros), and whether this
+         * frame's list is the one its buffer held (the keyed header's SAME).
+         */
+        this._parentPoseLists = [];
+        this._parents = EMPTY_I32;
+        this._parentCount = 0;
+        this._parentsEpoch = NaN;
+        this._parentCountBytes = EMPTY_U8;
+        this._parentCountWords = EMPTY_U32;
+        this._parentView = new Float64Array(5);
+        this._parentNone = EMPTY_U8;
+        this._parentCols = {
+            tActive: EMPTY_U8, tx: EMPTY_F32, ty: EMPTY_F32, tz: EMPTY_F32,
+            sActive: EMPTY_U8, sScaleX: EMPTY_F32, sScaleY: EMPTY_F32,
+            lpActive: EMPTY_U8, lpScaleX: EMPTY_F32, lpScaleY: EMPTY_F32,
+            aaActive: EMPTY_U8, aaScaleX: EMPTY_F32, aaScaleY: EMPTY_F32,
+        };
+        this._parentsSame = true;
         /** The shadow stamp kernel (E-114), on its regions of the render-queue memory (with shadows and sun casters). */
         this._stampWasm = null;
         /** E-331: where the keyed caster scan writes the casters' x, y and bounds for the stamp (stampScanTarget), or null. */
@@ -1521,6 +1546,18 @@ class PreRenderWorker extends AbstractWorker {
             const cap = data.buffers.meshPoseCapacity | 0;
             this._meshPoseLists = [bindMeshPoseList(meshPoses[0], cap), bindMeshPoseList(meshPoses[1], cap)];
         }
+        // DX-GPUDECO: the parents' pose lists, and room for every parent the scene can have.
+        const parentPoses = data.buffers?.parentPoseLists;
+        this._parentPoseLists = [];
+        this._parents = EMPTY_I32;
+        if (parentPoses && parentPoses.length === 2) {
+            const cap = data.buffers.parentPoseCapacity | 0;
+            this._parentPoseLists = [bindParentPoseList(parentPoses[0], cap), bindParentPoseList(parentPoses[1], cap)];
+            this._parents = new Int32Array(cap);
+        }
+        this._parentCount = 0;
+        this._parentsEpoch = NaN;
+        this._parentNone = new Uint8Array(this.globalEntityCount);
         this.maxDecorations = data.maxDecorations || 0;
         this.maxBullets = data.maxBullets || 0;
 
@@ -2264,6 +2301,7 @@ class PreRenderWorker extends AbstractWorker {
         this.collectVisibleAdobeAnimations();
         if (detail) this.adobeTimeThisFrame = performance.now() - adobeStarted;
         if (this._meshPoseLists.length !== 0) this._writeMeshPoses(meshPoseFrom);
+        this._writeParentPoses();
         this.collectVisibleDecorations();
         if (detail) this.collectTimeThisFrame = performance.now() - started;
 
@@ -3064,6 +3102,132 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
+     * DX-GPUDECO (design 3). This queue buffer's parents list, after the entities' collect and before the frame is
+     * published: each parent (an entity with an attached decoration) whose Transform is active and in the view grown by
+     * the cull margin and the pool's attached reach, at the pose and key its sprite was collected at, its height and its
+     * drawn scale (parentPoseList.js writeParentPoseList). A parent whose sprite is culled, hidden, on another layer or
+     * missing is listed; an inactive one is not. Empty while the zoom hides the decorations (E-645), or with no camera.
+     * Notes whether the buffer holds, word for word, the list it held (the keyed header's SAME, emitSpriteQueue).
+     */
+    _writeParentPoses() {
+        const list = this._parentPoseLists.length !== 0 ? this._parentPoseLists[this._queueBuf] : null;
+        if (list === null) {
+            this._parentsSame = true;
+            return;
+        }
+        if (this._decorationZoomAlpha <= 0 || !this._frameCameraBoundsValid) {
+            this._parentsSame = clearParentPoseList(list) === 1;
+            return;
+        }
+        const epoch = DecorationPool.parentsEpoch();
+        if (epoch !== this._parentsEpoch) this._listParents(epoch);
+        this._parentsView(DecorationPool.attachedReach());
+        this._parentsSame = writeParentPoseList(list, this._parents, this._parentCount, this._parentView,
+            this._parentColumns(), this) === 1;
+    }
+
+    /**
+     * DX-GPUDECO. The parents again, at the pool's parents epoch `epoch` (read before the counts: a count that changes
+     * while they are read moves the epoch again, and the next frame lists them again): every entity whose attached count
+     * is not 0, four counts at a time.
+     */
+    _listParents(epoch) {
+        this._parentsEpoch = epoch;
+        const counts = DecorationPool._attachedDecorationCount;
+        if (counts === null) {
+            this._parentCount = 0;
+            return;
+        }
+        if (counts !== this._parentCountBytes) {
+            this._parentCountBytes = counts;
+            this._parentCountWords = (counts.byteOffset & 3) === 0
+                ? new Uint32Array(counts.buffer, counts.byteOffset, counts.length >> 2)
+                : EMPTY_U32;
+        }
+        this._parentCount = listParents(counts, this._parentCountWords, this.globalEntityCount, this._parents);
+    }
+
+    /**
+     * DX-GPUDECO. The parents' cull box in world px (the view, its cull margin, and `reach`: the farthest an attached
+     * decoration reaches from its parent), as the static scenery's walk turns a turned camera's box back into the world;
+     * everything while the cull is off. [4]: the world px a px of height lifts a parent (DX-WORLD3D).
+     */
+    _parentsView(reach) {
+        const v = this._parentView;
+        v[4] = cameraHeightScaleY(this.config);
+        if (this.skipCull) {
+            v[0] = -INF;
+            v[1] = -INF;
+            v[2] = INF;
+            v[3] = INF;
+            return;
+        }
+        const cb = this._cameraBounds;
+        const zoom = cb.zoom;
+        const half = +reach + 1;
+        const rot = this._frameCameraRot || 0;
+        if (rot) {
+            const rc = Math.abs(Math.cos(rot));
+            const rs = Math.abs(Math.sin(rot));
+            const marginScale = zoom < 1 ? zoom : 1;
+            const halfCw = this.canvasWidth * 0.5;
+            const halfCh = this.canvasHeight * 0.5;
+            const w = halfCw + this.canvasWidth * this.cullingRatio * marginScale;
+            const h = halfCh + this.canvasHeight * this.cullingRatio * marginScale;
+            const cx = (cb.cameraOffsetX + halfCw) / zoom;
+            const cy = (cb.cameraOffsetY + halfCh) / zoom;
+            const hx = (rc * w + rs * h) / zoom + half;
+            const hy = (rs * w + rc * h) / zoom + half;
+            v[0] = cx - hx;
+            v[1] = cy - hy;
+            v[2] = cx + hx;
+            v[3] = cy + hy;
+            return;
+        }
+        v[0] = (cb.minX + cb.cameraOffsetX) / zoom - half;
+        v[1] = (cb.minY + cb.cameraOffsetY) / zoom - half;
+        v[2] = (cb.maxX + cb.cameraOffsetX) / zoom + half;
+        v[3] = (cb.maxY + cb.cameraOffsetY) / zoom + half;
+    }
+
+    /** DX-GPUDECO. The columns the parents' writer reads, this scene's (a component it does not pool: never active). */
+    _parentColumns() {
+        const c = this._parentCols;
+        const none = this._parentNone;
+        c.tActive = Transform.active;
+        c.tx = Transform.x;
+        c.ty = Transform.y;
+        c.tz = Transform.z;
+        c.sActive = SpriteRenderer.active || none;
+        c.sScaleX = SpriteRenderer.scaleX || EMPTY_F32;
+        c.sScaleY = SpriteRenderer.scaleY || EMPTY_F32;
+        c.lpActive = LpcAnimComponent.active || none;
+        c.lpScaleX = LpcAnimComponent.scaleX || EMPTY_F32;
+        c.lpScaleY = LpcAnimComponent.scaleY || EMPTY_F32;
+        c.aaActive = AdobeAnimComponent.active || none;
+        c.aaScaleX = AdobeAnimComponent.scaleX || EMPTY_F32;
+        c.aaScaleY = AdobeAnimComponent.scaleY || EMPTY_F32;
+        return c;
+    }
+
+    /**
+     * DX-GPUDECO. Parent `p`'s drawn pose and key for its list (writeParentPoseList's source): out[0] the key its sprite
+     * sorts at and out[6] its sort line (_storeAttachedParentKey: N-110, N-450), out[1..4] the drawn pose it was worked
+     * out on (_displayPose: interpolated, a DX-PARENT child where its parent is drawn).
+     */
+    _storeParentPose(p, out) {
+        const key = PARENT_SORT_KEY;
+        this._storeAttachedParentKey(p, key);
+        const pose = this._displayPoseOut;
+        out[0] = key[0];
+        out[1] = pose[0];
+        out[2] = pose[1];
+        out[3] = pose[2];
+        out[4] = pose[3];
+        out[6] = key[1];
+    }
+
+    /**
      * E-98d, N-501. Poses straight into the queue's pose columns, in every frame: the emit writes queue row w from
      * collector row i with w <= i (DX-ONEPATH: a piece root is one row or none, so rows only move up), reading row i's
      * pose before any later row can write over it. (A frame with roots used a stash apart while the emit expanded a root
@@ -3708,11 +3872,12 @@ class PreRenderWorker extends AbstractWorker {
             if (!persistHit) this._keyedComplete[this._queueBuf] = keySkip ? 0 : 1;
             // DX-ONEPATH: the frame two before this one when this buffer holds exactly what it held then: a persist hit of
             // sprites alone in which no sprite moved its frame, none was marked or flagged, and every word the collect and the
-            // walk wrote was the one there (b.results[6], this._collectSame), else 0. Pixi then keeps its keyed frame.
+            // walk wrote was the one there (b.results[6], this._collectSame), and (DX-GPUDECO) its parents list is word for word
+            // the one it held (this._parentsSame), else 0. Pixi then keeps its keyed frame.
             const keyFrame = (this.renderQueueFrame + 1) >>> 0;
             const same = persistHit && persistOthers === 0 && this._persistFramesMoved === 0
                 && this._persistFramesRepaired === 0 && b.results[4] === 0 && b.results[5] === 0 && b.results[6] === 0
-                && this._collectSame && keyFrame > 2;
+                && this._collectSame && this._parentsSame && keyFrame > 2;
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SAME0 + this._queueBuf, same ? keyFrame - 2 : 0);
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
             // DX-GPUANIM phase 6: whether this buffer's pieces column is written, and its roots' instances.
