@@ -22,6 +22,8 @@ const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera } = WEED;
  * - `?ambient=` (default 0.3), `?lamp=0` (no unshaded sprite: the target holds the particles alone, as Predator by day).
  * - `?tracers=1`: unshaded streaks (as BulletPool's tracers) fly along the row behind the blocks and back in front of
  *   them, a few a second: in motion, for the eye, not for byte-for-byte captures.
+ * - `?res=` (default 1): lighting.resolution; under 1 with `?depth=pixel` the light is drawn by its edges (DX-LIGHTEDGES,
+ *   lightEdges.js), with dual-source blending where the GPU has it (E-575: the light's halves add the unshaded layer).
  * - `?backend=webgpu`.
  */
 export const BACKEND = paramBackend();
@@ -30,9 +32,10 @@ export const PIXEL_DEPTH = param('depth') === 'pixel';
 export const AMBIENT = paramNumber('ambient', 0.3);
 export const LAMP = param('lamp') !== '0';
 export const TRACERS = param('tracers') === '1';
+export const RES = paramNumber('res', 1);
 
 export const stressSceneConfig = {
-  requested: { backend: BACKEND, lit: LIT ? 1 : 0, depth: PIXEL_DEPTH ? 'pixel' : 'mark', ambient: AMBIENT, lamp: LAMP ? 1 : 0, tracers: TRACERS ? 1 : 0 },
+  requested: { backend: BACKEND, lit: LIT ? 1 : 0, depth: PIXEL_DEPTH ? 'pixel' : 'mark', ambient: AMBIENT, lamp: LAMP ? 1 : 0, tracers: TRACERS ? 1 : 0, res: RES },
 };
 
 const W = 1280;
@@ -159,7 +162,7 @@ export class UnshadedParticleDepthScene extends Scene {
       unshaded: true,
       baseAmbient: AMBIENT,
       maxLights: 4,
-      resolution: 1,
+      resolution: RES,
       shadows: false,
       sun: { enabled: false },
     },
