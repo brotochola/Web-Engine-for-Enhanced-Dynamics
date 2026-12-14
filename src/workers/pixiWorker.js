@@ -17,7 +17,9 @@ import { Collider } from '../components/collider.js';
 import { ColliderFixture } from '../core/colliderFixture.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
-import { DecorationCopy, assertDecorationCopyFits } from '../render/decorationCopy.js';
+import {
+  DECO_COPY_ROW_BYTES, DecorationCopy, assertDecorationCopyFits, decorationCopyTexRows,
+} from '../render/decorationCopy.js';
 import { DecorationGpuDraw } from '../render/decorationGpuDraw.js';
 import { decorationFeetWanted } from '../render/decorationStatics.js';
 import { resolveFaces } from '../render/faceMap.js';
@@ -1848,7 +1850,9 @@ class PixiRenderer extends AbstractWorker {
    * E-203: the decorations' copy on the GPU (decorationCopy.js), made once with its GPU source (its header at least, a
    * scene without decorations too), which every by-row batch binds: its slot and attach rows by whole texture rows, its
    * parents' rows (DX-GPUDECO) by the span of texels written in a texture row (WebGL: texSubImage2D; WebGPU: a buffer
-   * range). On WebGL its texture's rows must fit the GPU's MAX_TEXTURE_SIZE (a load error otherwise).
+   * range). Its rows must fit what the GPU binds (a load error otherwise): MAX_TEXTURE_SIZE on WebGL, the storage
+   * binding's rows (maxStorageBufferBindingSize / DECO_COPY_ROW_BYTES) on WebGPU; a renderer that reports neither (a
+   * test's) is not checked.
    * DX-GPUDECO: with it, every decoration it draws (decorationGpuDraw.js), filed whole (the copy's rows were all written)
    * where the keyed statics have a key for every pool slot (pre-render's emit lays them out past the entities in every
    * scene with decorations).
@@ -1871,8 +1875,12 @@ class PixiRenderer extends AbstractWorker {
           uploadSpan: (source, bits, width, rows, y, x0, texels) =>
             this._gpuRecordSpanGl(source, bits, width, rows, y, x0, texels),
         };
-    const copy = new DecorationCopy(this.maxDecorations | 0, this.globalEntityCount | 0, ops);
-    if (!this._useWebGpu) assertDecorationCopyFits(copy.texRows, this._gpuRecordTexture().maxSize);
+    const entities = this.globalEntityCount | 0;
+    const limits = limitsOfRenderer(this.pixiApp?.renderer, this._useWebGpu);
+    const limit = limits === null ? 0
+      : this._useWebGpu ? Math.floor(limits.maxStorageBytes / DECO_COPY_ROW_BYTES) : limits.maxTextureSize;
+    if (limit > 0) assertDecorationCopyFits(decorationCopyTexRows(this.maxDecorations | 0, entities), limit);
+    const copy = new DecorationCopy(this.maxDecorations | 0, entities, ops);
     this._decoCopy = copy;
     copy.writeAll();
     copy.upload();
