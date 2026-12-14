@@ -5,7 +5,10 @@
  *
  *   node tests/bench/android/phoneSweep.mjs --list all --backends webgl,webgpu --name health-2026-12-13
  *     [--warmup-ms 5000] [--duration-ms 5000] [--pause-ms 10000] [--only balls,boids] [--shot] [--bundle] [--resume]
+ *     [--port 8002]
  *
+ * --port: another server on this PC (a clean worktree's, `PORT=8002 npm run dev` there), so the main folder's
+ * uncommitted edits do not reach the phone.
  * --list all: the 97 scenes measure:all can time (ALL_SCENE_PATHS, demos first); ci: sceneAb.mjs's nine.
  * Each run goes to tests/results/android/<name>/<scene>.<backend>.json, one line per run to the console and to
  * progress.log beside them (a window can tail it), and the table to summary.md at the end. --resume skips runs whose
@@ -63,8 +66,8 @@ export function summaryRow(scene, backend, record, hot) {
  * Stops the sweep when the PC's server is down: the phone then gets an empty page and every run after it would be
  * recorded as a failure of its scene (2026-12-13: the server went with a stopped task, Predator "did not get ready").
  */
-async function assertServerUp() {
-  const url = `http://localhost:${SERVER_PORT}/tests/bench/integratedWorkerBenchmark.html`;
+async function assertServerUp(port) {
+  const url = `http://localhost:${port}/tests/bench/integratedWorkerBenchmark.html`;
   const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(10000) }).catch(() => null);
   if (!res || !res.ok) throw new Error(`the server does not answer ${url}: start it (npm run dev), then --resume`);
 }
@@ -97,6 +100,7 @@ async function main() {
   const warmupMs = Number(a['warmup-ms'] || 5000);
   const durationMs = Number(a['duration-ms'] || 5000);
   const pauseMs = Number(a['pause-ms'] ?? 10000);
+  const port = Number(a.port) || SERVER_PORT;
 
   await withPhoneLock(name, async () => {
     const serial = connectPhone();
@@ -114,8 +118,8 @@ async function main() {
         const { state, hot } = await waitForCool(serial, log);
         let r;
         try {
-          await assertServerUp();
-          r = await runOnPhone({ serial, scene: scene.path, sceneExport: scene.exportName, query: scene.query, backend,
+          await assertServerUp(port);
+          r = await runOnPhone({ serial, port, scene: scene.path, sceneExport: scene.exportName, query: scene.query, backend,
             warmupMs, durationMs, bundle: Boolean(a.bundle), shot: Boolean(a.shot), output });
         } catch (e) {
           // The phone itself went away (screen locked, Chrome closed, adb dropped): stop, --resume goes on from here.
