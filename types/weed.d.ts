@@ -4518,7 +4518,6 @@ export declare class Transform extends Component {
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
     entityType: typeof Uint8Array;
-    isItOnScreen: typeof Uint8Array;
     parent: { type: typeof Uint16Array | typeof Uint32Array; entityId: true };
     localX: typeof Float32Array;
     localY: typeof Float32Array;
@@ -4529,7 +4528,6 @@ export declare class Transform extends Component {
   /** 0 = inactive, 1 = active, 2 while its despawn runs. */
   static active: Uint8Array;
   static entityType: Uint8Array;
-  static isItOnScreen: Uint8Array;
   /**
    * DX-PARENT: the entity each one follows, or the "no entity" id of the scene's width (0xffff, or 0xffffffff with 32-bit
    * ids). Written through `transform.parent`; a saved game remaps it.
@@ -4962,7 +4960,6 @@ export declare class SpriteRenderer extends Component {
     anchorY: typeof Float32Array;
     layerMask: typeof Uint16Array;
     renderVisible: typeof Uint8Array;
-    isItOnScreen: typeof Uint8Array;
     zIndex: typeof Int16Array;
     renderDirty: typeof Uint8Array;
     keyedDirty: typeof Uint8Array;
@@ -5017,7 +5014,6 @@ export declare class SpriteRenderer extends Component {
   /** Bit i = subscribed to layer id i (Layer.resolveSubscriptions). */
   static layerMask: Uint16Array;
   static renderVisible: Uint8Array;
-  static isItOnScreen: Uint8Array;
   /** Draw order inside the layer, larger in front; 0 with ySort off is emit order. Write it as `spriteRenderer.zIndex`: the sort runs while any sprite has one. */
   static zIndex: Int16Array;
   static renderDirty: Uint8Array;
@@ -5161,7 +5157,6 @@ export declare class AdobeAnimComponent extends Component {
     tint: typeof Uint32Array;
     layerMask: typeof Uint16Array;
     renderVisible: typeof Uint8Array;
-    isItOnScreen: typeof Uint8Array;
     boundsHalfW: typeof Float32Array;
     boundsHalfH: typeof Float32Array;
     screenX: typeof Float32Array;
@@ -5203,7 +5198,6 @@ export declare class AdobeAnimComponent extends Component {
   /** Bit i = subscribed to layer id i (Layer.resolveSubscriptions). */
   static layerMask: Uint16Array;
   static renderVisible: Uint8Array;
-  static isItOnScreen: Uint8Array;
   static boundsHalfW: Float32Array;
   static boundsHalfH: Float32Array;
   static screenX: Float32Array;
@@ -5936,7 +5930,6 @@ export declare class LpcAnimComponent extends Component {
     tint: typeof Uint32Array;
     layerMask: typeof Uint16Array;
     renderVisible: typeof Uint8Array;
-    isItOnScreen: typeof Uint8Array;
     boundsHalfW: typeof Float32Array;
     boundsHalfH: typeof Float32Array;
     screenX: typeof Float32Array;

@@ -126,7 +126,7 @@ worker's `ParticleEmitter.emit` warns and does nothing.
   a grid the custom worker writes and entities only read, as in the demo.
 - **Setters do the engine's bookkeeping; raw columns do not.** A dynamic body's `Transform` is overwritten by physics:
   move it with `RigidBody`. An `isStatic` entity moved by writing `Transform` directly is not binned again. Fields the
-  engine recomputes every frame (`isItOnScreen`, `rotC`) are overwritten.
+  engine recomputes every frame (a decoration's `isItOnScreen`, `rotC`) are overwritten.
 - **A custom worker writes whenever it runs**, so its writes land in the middle of the other workers' frames. Heat
   does not show it; entities moved that way can jitter. Move entities from their own `tick`, from data the worker
   wrote.

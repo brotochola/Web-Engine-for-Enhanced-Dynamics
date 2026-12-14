@@ -68,14 +68,13 @@ function mockCtx() {
   };
 }
 
-test('collider debug cull uses fixture AABB when SpriteRenderer.isItOnScreen is 0', () => {
+test('collider debug cull pads the entity box by the collider local AABB', () => {
   initSoA();
   const dbg = new PhysicsDebugRenderer();
   Collider.width[0] = 800;
   Collider.height[0] = 800;
   Collider.polyCentroidX[0] = 400;
   Collider.polyCentroidY[0] = 400;
-  SpriteRenderer.isItOnScreen[0] = 0;
 
   // Origin 0,0; camera looks at 400,400 (200×200). Old origin±100 cull misses.
   assert.equal(dbg._colliderDebugInView(0, 0, 0, 300, 700, 300, 700), true);
@@ -84,8 +83,6 @@ test('collider debug cull uses fixture AABB when SpriteRenderer.isItOnScreen is 
   Collider.polyCentroidX[0] = 0;
   Collider.polyCentroidY[0] = 0;
   assert.equal(dbg._colliderDebugInView(0, 0, 0, 300, 700, 300, 700), false);
-  SpriteRenderer.isItOnScreen[0] = 1;
-  assert.equal(dbg._colliderDebugInView(0, 0, 0, 300, 700, 300, 700), true);
 });
 
 test('SHOW_COLLIDERS strokes ColliderFixture polys even if shapeType is Box', () => {

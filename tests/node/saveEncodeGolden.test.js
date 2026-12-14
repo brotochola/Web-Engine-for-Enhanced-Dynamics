@@ -19,7 +19,8 @@ import { entityTable, tableField } from '../helpers/saveTable.mjs';
 // re-taken. SpriteRenderer.animationFrame left ARRAY_SCHEMA (nothing wrote it since DX-GPUANIM; getAnimationFrame reads
 // the clock): 17 462 -> 17 302; size and hash re-taken. DX-KINEMATIC: RigidBody.kinematic (a kinematic body loads as
 // one): 17 302 -> 17 398; size and hash re-taken. DX-WORLD3D 1a: Transform.z and localZ (height above
-// the floor, saved as x and y are): 17 398 -> 17 718; size and hash re-taken.
+// the floor, saved as x and y are): 17 398 -> 17 718; size and hash re-taken. N-664: Transform.isItOnScreen and
+// SpriteRenderer.isItOnScreen left ARRAY_SCHEMA (no thread wrote them): 17 718 -> 17 462; size and hash re-taken.
 
 function payloadOf(entities) {
   return {
@@ -35,10 +36,10 @@ function payloadOf(entities) {
 test('a fixed population saves to the same bytes as before', () => {
   const entities = collectSerializableEntities(savePopulation(24, 0x5a7e));
   const bytes = encodeBinarySaveBody(payloadOf(entities));
-  assert.equal(bytes.length, 17718);
+  assert.equal(bytes.length, 17462);
   assert.equal(
     createHash('sha256').update(bytes).digest('hex'),
-    'de961a479ae7835a7a324697f0f9d38928102bfafb98460b66145d579656a218',
+    '42b3471bcb226c6daef2c39f2cdbbab33bb61c7677d8e882000057def0e7de70',
   );
 });
 

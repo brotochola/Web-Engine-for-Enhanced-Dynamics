@@ -1,7 +1,8 @@
 // L1: SpriteRenderer boolean flags — 7 Uint8 columns vs 1 Uint8 bitpack.
-// Kernels copy pre_render cull (read active+visible, write isItOnScreen) and
+// Kernels copy pre_render cull (read active+visible, write an on-screen flag) and
 // queue emit (read inherit/isAnimated/loop). SAB-strided matches ARRAY_SCHEMA
-// SoA (flags are not contiguous). Packed RMW vs column store on cull write.
+// SoA as of 2026-09 (flags are not contiguous). Packed RMW vs column store on cull
+// write. The on-screen column is this bench's own: SpriteRenderer's went in N-664.
 //
 // Gate (packed.ms / strided.ms): ship only if cull AND queue <= 0.90; kill if
 // cull >= 1.0. Dirty-write > 1.15 vs columns also kills.
@@ -27,7 +28,7 @@ const F_VISIBLE = 1 << 4;
 const F_ONSCREEN = 1 << 5;
 const F_DIRTY = 1 << 6;
 
-/** SpriteRenderer ARRAY_SCHEMA order + bpe (same align as Component.initializeArrays). */
+/** SpriteRenderer ARRAY_SCHEMA order + bpe as of 2026-09 (same align as Component.initializeArrays). */
 const SR_SCHEMA_BPE = [
   ['active', 1],
   ['isAnimated', 1],
@@ -55,7 +56,7 @@ const SR_SCHEMA_BPE = [
   ['tileOffsetV', 2],
   ['layerId', 1],
   ['renderVisible', 1],
-  ['isItOnScreen', 1],
+  ['onScreen', 1],
   ['renderDirty', 1],
   ['screenX', 4],
   ['screenY', 4],
@@ -67,7 +68,7 @@ const FLAG_NAMES = [
   'loop',
   'inheritTransformRotation',
   'renderVisible',
-  'isItOnScreen',
+  'onScreen',
   'renderDirty',
 ];
 
@@ -242,7 +243,7 @@ export function runSrFlagsMicrobench(cliArgs = parseArgs()) {
   const sabLoop = new Uint8Array(sab, layout.offsets.loop, n);
   const sabInherit = new Uint8Array(sab, layout.offsets.inheritTransformRotation, n);
   const sabVisible = new Uint8Array(sab, layout.offsets.renderVisible, n);
-  const sabOnScreen = new Uint8Array(sab, layout.offsets.isItOnScreen, n);
+  const sabOnScreen = new Uint8Array(sab, layout.offsets.onScreen, n);
   const sabDirty = new Uint8Array(sab, layout.offsets.renderDirty, n);
   sabActive.set(colActive);
   sabAnim.set(colAnim);
@@ -307,7 +308,7 @@ export function runSrFlagsMicrobench(cliArgs = parseArgs()) {
     'cull sab-strided (schema SoA)',
     (iter) => {
       const ticks = Math.max(1, (iter / n) | 0);
-      const on = new Uint8Array(sab, layout.offsets.isItOnScreen, n);
+      const on = new Uint8Array(sab, layout.offsets.onScreen, n);
       on.set(colOnScreen);
       let sink = 0;
       for (let t = 0; t < ticks; t++) {
