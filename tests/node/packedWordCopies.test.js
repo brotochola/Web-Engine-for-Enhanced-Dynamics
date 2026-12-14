@@ -10,7 +10,6 @@ import { ANIM_LOOP, ANIM_START_MASK } from '../reference/animRecord.mjs';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 import { CAST_VIEW } from '../../src/components/shadowCaster.js';
 import { ANIM_CLIP_MAX, ANIM_PIECE, ANIM_RECORD } from '../../src/render/animRecord.js';
-import { DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS } from '../../src/render/depthFootTerms.js';
 import { FACE_INNER_Z_SHIFT, FACE_Z_HEIGHT_MAX_CODE, faceFragmentGlsl, faceMapWgsl } from '../../src/render/faceMap.js';
 import { GBUF_FLAGS, GBUF_FLAGS_SHIFT, GBUF_ID_MASK, GBUF_MAX_BANDS, GBUF_SELF_SHIFT, GBUF_UNSHADED_BIT, gbufEntityId } from '../../src/render/gbufWord.js';
 import * as pack from '../../src/render/gpuPackClient.js';
@@ -53,14 +52,12 @@ test('the kernels\' constants are the JS ones', () => {
   };
   const emit = {
     KEY_CHANGED: pack.GPU_KEYED_CHANGED, KEY_TEX_ONLY: pack.GPU_KEYED_TEX_ONLY, KEY_NONE: 0xffffffff,
-    CLOCK_MASK, ANIM_RECORD, ANIM_LOOP, ANIM_PIECE, ANIM_CLIP_MAX, PIECE_ROOT_MAX_LAYERS: MAX_PIECE_LAYERS, DEPTH_FOOT_BIAS,
-    DEPTH_FOOT_MAX: 2 * DEPTH_FOOT_BIAS - 1,
+    CLOCK_MASK, ANIM_RECORD, ANIM_LOOP, ANIM_PIECE, ANIM_CLIP_MAX, PIECE_ROOT_MAX_LAYERS: MAX_PIECE_LAYERS,
   };
   for (const [file, expected] of [['wasm/gpuPack.c', gpuPack], ['wasm/preRenderEmit.c', emit]]) {
     const defines = cDefines(read(file));
     for (const [name, value] of Object.entries(expected)) assert.equal(defines[name], value >>> 0, `${file} ${name}`);
   }
-  assert.match(read('wasm/preRenderEmit.c'), new RegExp(`#define DEPTH_FOOT_UNITS ${DEPTH_FOOT_UNITS}\\.0\\n`));
 });
 
 /** Each word's fields as masks in it, by the variable the sprite programs hold it in. */

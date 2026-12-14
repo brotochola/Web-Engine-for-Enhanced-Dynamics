@@ -1,7 +1,7 @@
 // The WASM emit (E-76 W4a, E-112): loads preRenderEmit.wasm onto the render-queue memory, where the scene
-// keeps every column pre-render's emit reads (the SpriteRenderer, ShadowCaster and DecorationComponent
-// blocks, both queue buffers, the collector, the animation state; see renderQueueMemoryRegions). emit_rows
-// writes the full emit's sprite and decoration rows with the JS's bits (the glow rows too when LightEmitter is,
+// keeps every column pre-render's emit reads (the SpriteRenderer and ShadowCaster blocks, both queue buffers, the
+// collector, the animation state; see renderQueueMemoryRegions). emit_rows writes the full emit's sprite rows with the
+// JS's bits (the glow rows too when LightEmitter is,
 // writeEmitGlowColumns; the LiquidFun rows when its render buffer is,
 // writeEmitLiquidFunColumns); the rows of other types, the play-once ends and the
 // missing textures come back as lists, and pre-render acts on them in JS.
@@ -29,7 +29,6 @@ export const EMIT_SLOTS = [
   'sRepeatX', 'sRepeatY', 'sTileMode', 'sTileOffU', 'sTileOffV', 'sHalfW', 'sHalfH',
   'sSheet', 'sAnim', 'sAnimated', 'sRate', 'sLoop', 'sZ',
   'scActive', 'scH', 'scOffX', 'scOffY',
-  'dScaleX', 'dScaleY', 'dAlpha', 'dTint', 'dTexture', 'dAnchorX', 'dAnchorY',
   'aFrame', 'aLastTex',
   'tSheetSpans', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames',
   'qX', 'qY', 'qScaleX', 'qScaleY', 'qRotC', 'qRotS', 'qAlpha', 'qTint', 'qTexture', 'qAnchorX', 'qAnchorY',
@@ -47,26 +46,21 @@ export const EMIT_SLOTS = [
   'qKey',
   // E-177: SpriteRenderer.keyedDirty, the statics changes the keyed frames have not been told of.
   'sKeyedDirty',
-  // E-188: the keyed decorations' records, the key of decoration slot 0 and the records' epoch.
-  'dKeyed', 'dKeyBase', 'dKeyEpoch',
+  // E-188: the keyed records' epoch (a value).
+  'keyEpoch',
   // DX-LIGHTOFFSET: the glow rows' light offset, and the light entity's facing that turns it.
   'lOffsetX', 'lOffsetY', 'tRotC', 'tRotS',
-  // DX-FACES: a decoration's normal and height, for its row's tile offsets (0: a scene without faces).
-  'dFaceOct', 'dFaceZ',
   // E-194: the keyed LiquidFun particles' records, the key of particle 0 and how many records there are.
   'lfKeyed', 'lfKeyBase', 'lfKeyedCount',
   // E-194 step 2: the compare epoch each particle's record was last checked at, and the current one (a value).
   'lfChecked', 'lfCmpEpoch',
-  // E-312, keyed frames v2: the change frames (entities, keyed decorations, LiquidFun particles), the queue frame being
-  // written and the one Pixi last drew keyed (values).
-  'kChange', 'dChange', 'lfChange', 'kFrame', 'kSince',
+  // E-312, keyed frames v2: the change frames (entities, keyed LiquidFun particles), the queue frame being written and
+  // the one Pixi last drew keyed (values).
+  'kChange', 'lfChange', 'kFrame', 'kSince',
   // E-312 step 2: 1 when nothing reads an unmarked keyed sprite row's statics this frame (a value).
   'kSkip',
   // DX-GLOWRADIUS: the glow rows' halo radius (LightEmitter.glowRadius).
   'lGlowRadius',
-  // N-450: DecorationComponent.depthFootDy, for the depth foot codes of the decoration rows that are no face (0: the
-  // camera draws no pixel depth).
-  'dDepthFoot',
   // DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; sRate above is animationRate) and the frame's
   // clock time (a value: the worker's _clockNow). Phase 4: the keyed queue's animation records (renderQueueLayout's
   // animStart and animWord), 0 where Pixi does not pick the frames.
@@ -83,8 +77,6 @@ export const EMIT_SLOTS = [
   'stashZ', 'qZ',
   // DX-WORLD3D 1d: Transform.z, for the glow rows (a halo rises with its entity).
   'tZ',
-  // N-505: DecorationComponent.owner, the id in a keyed decoration's G-buffer word (0: no G-buffer).
-  'dOwner',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -109,7 +101,6 @@ export const EMIT_PERSIST_MISS = -1;
 /** Warning kinds in the warns list. */
 export const EMIT_WARN_NO_ANIM = 0;
 export const EMIT_WARN_NO_START = 1;
-export const EMIT_WARN_DECO_START = 2;
 export const EMIT_WARN_LF_START = 4;
 
 /** The component columns the kernel reads, by slot: [slot, component field]. */
@@ -122,10 +113,6 @@ const EMIT_SPRITE_COLUMNS = [
   ['sStart', 'animationStart'],
 ];
 const EMIT_CASTER_COLUMNS = [['scActive', 'active'], ['scH', 'heightMultiplier'], ['scOffX', 'anchorOffsetX'], ['scOffY', 'anchorOffsetY']];
-const EMIT_DECORATION_COLUMNS = [
-  ['dScaleX', 'scaleX'], ['dScaleY', 'scaleY'], ['dAlpha', 'alpha'], ['dTint', 'tint'], ['dTexture', 'textureId'],
-  ['dAnchorX', 'anchorX'], ['dAnchorY', 'anchorY'],
-];
 /** The queue columns the kernel writes, by slot: [slot, pre-render field]. */
 const EMIT_QUEUE_COLUMNS = [
   ['qX', 'renderQueueX'], ['qY', 'renderQueueY'], ['qScaleX', 'renderQueueScaleX'], ['qScaleY', 'renderQueueScaleY'],
@@ -209,13 +196,10 @@ export async function bindPreRenderEmit(memory, emit) {
     foreignAt: emit.foreignByte >> 2,
     // E-177: the scene keys its main queue's frames (the resync header laid out): the emit writes the key column there.
     keyed: emit.keyHeaderByte >= 0,
-    // E-188: its decorations too, by pool slot past the entities (-1: keyless), and their records' epoch (from 1;
-    // bumpEmitDecorationEpoch).
-    decoKeyedByte: emit.keyHeaderByte >= 0 && emit.decoKeyedByte >= 0 ? emit.decoKeyedByte : -1,
-    decoKeyBase: emit.entities | 0,
-    decoKeyEpoch: 1,
-    // E-194: its LiquidFun particles, by particle index past the keyed decorations (-1: keyless); the records share the
-    // decorations' epoch.
+    // E-188: the keyed records' epoch (from 1; bumpEmitKeyEpoch).
+    keyEpoch: 1,
+    // E-194: its LiquidFun particles, by particle index past the decorations' keys (the decorations' copy keys a slot past
+    // the entities, DX-GPUDECO) (-1: keyless).
     lfKeyedByte: emit.keyHeaderByte >= 0 && emit.lfKeyedByte >= 0 ? emit.lfKeyedByte : -1,
     lfKeyBase: (emit.entities | 0) + (emit.keyedDecorations | 0),
     lfKeyedCount: emit.keyedLiquidFun | 0,
@@ -227,7 +211,6 @@ export async function bindPreRenderEmit(memory, emit) {
     // E-312: the change frames' regions (-1: none) and the frames the next main-queue emit marks keys with (the queue
     // frame it writes and Pixi's last keyed one: setEmitKeyFrames).
     keyChangeByte: emit.keyHeaderByte >= 0 && emit.keyChangeByte >= 0 ? emit.keyChangeByte : -1,
-    decoChangeByte: emit.keyHeaderByte >= 0 && emit.decoChangeByte >= 0 ? emit.decoChangeByte : -1,
     lfChangeByte: emit.keyHeaderByte >= 0 && emit.lfChangeByte >= 0 ? emit.lfChangeByte : -1,
     keyFrame: 0,
     keySince: 0,
@@ -473,7 +456,7 @@ function putSlot(b, slot, view, optional) {
  * scene may rebind its components); a few dozen stores against a whole frame of rows.
  * @returns {boolean} false when a column the kernel needs is not in the memory: the JS emits the frame
  */
-export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, source) {
+export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, source) {
   // N-220: the frame starts with the glows' and LiquidFun's gates shut; each of their writers (writeEmitGlowColumns …)
   // opens its own. A table only this function wrote (the persist path's callers, a harness) read whatever an earlier
   // frame left there: an address past the memory trapped emit_rows.
@@ -487,19 +470,10 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
     if (!putSlot(b, EMIT_SPRITE_COLUMNS[k][0], SpriteRenderer[EMIT_SPRITE_COLUMNS[k][1]])) return false;
   }
   if (!putSlot(b, 'sZ', SpriteRenderer.zIndex, true)) return false;
-  // ShadowCaster and decorations are optional as a whole: a scene without them has neither columns nor rows.
+  // ShadowCaster is optional as a whole: a scene without it has no caster columns.
   for (let k = 0; k < EMIT_CASTER_COLUMNS.length; k++) {
     if (!putSlot(b, EMIT_CASTER_COLUMNS[k][0], ShadowCaster[EMIT_CASTER_COLUMNS[k][1]], true)) return false;
   }
-  for (let k = 0; k < EMIT_DECORATION_COLUMNS.length; k++) {
-    if (!putSlot(b, EMIT_DECORATION_COLUMNS[k][0], DecorationComponent[EMIT_DECORATION_COLUMNS[k][1]], true)) return false;
-  }
-  if (!putSlot(b, 'dFaceOct', w._faces ? DecorationComponent.faceOct : null, true)) return false;
-  if (!putSlot(b, 'dFaceZ', w._faces ? DecorationComponent.faceZ : null, true)) return false;
-  // N-450: where the camera may draw pixel depth, each decoration row that is no face carries its depth foot code.
-  if (!putSlot(b, 'dDepthFoot', w._depthFeet ? DecorationComponent.depthFootDy : null, true)) return false;
-  // N-505: with a G-buffer a keyed decoration's statics hold its owner's id, so an owner that changed marks its key.
-  if (!putSlot(b, 'dOwner', w._gbufOn ? DecorationComponent.owner : null, true)) return false;
   if (!putSlot(b, 'aFrame', w.entityFrameIndex)) return false;
   b.table[SLOT.aEntities] = w.entityFrameIndex.length;
   b.table[SLOT.clockNow] = w._clockNow >>> 0;
@@ -529,12 +503,8 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   b.table[SLOT.rootKeyed] = pieces ? b.rootKeyedByte : 0;
   if (!putSlot(b, 'qAnimStart', records ? w.renderQueueAnimStart : null, true)) return false;
   if (!putSlot(b, 'qAnimWord', records ? w.renderQueueAnimWord : null, true)) return false;
-  // E-188: the main queue's decoration rows keyed by pool slot, where the scene laid out their records.
-  const decoKeyed = keyed && b.decoKeyedByte >= 0;
-  b.table[SLOT.dKeyed] = decoKeyed ? b.decoKeyedByte : 0;
-  b.table[SLOT.dKeyBase] = decoKeyed ? b.decoKeyBase : 0;
-  b.table[SLOT.dKeyEpoch] = b.decoKeyEpoch;
-  // E-194: and its LiquidFun rows by particle index.
+  b.table[SLOT.keyEpoch] = b.keyEpoch;
+  // E-194: the main queue's LiquidFun rows keyed by particle index, where the scene laid out their records.
   const lfKeyed = keyed && b.lfKeyedByte >= 0;
   b.table[SLOT.lfKeyed] = lfKeyed ? b.lfKeyedByte : 0;
   b.table[SLOT.lfKeyBase] = lfKeyed ? b.lfKeyBase : 0;
@@ -543,7 +513,6 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   b.table[SLOT.lfCmpEpoch] = b.lfCmpEpoch;
   // E-312: the change frames and the frames (keyed queues only; 0 keeps the old marks, this frame's changes alone).
   b.table[SLOT.kChange] = keyed && b.keyChangeByte >= 0 ? b.keyChangeByte : 0;
-  b.table[SLOT.dChange] = decoKeyed && b.decoChangeByte >= 0 ? b.decoChangeByte : 0;
   b.table[SLOT.lfChange] = lfKeyed && b.lfChangeByte >= 0 ? b.lfChangeByte : 0;
   b.table[SLOT.kFrame] = keyed ? b.keyFrame >>> 0 : 0;
   b.table[SLOT.kSince] = keyed ? b.keySince >>> 0 : 0;
@@ -574,11 +543,11 @@ export function setEmitKeyFrames(b, frame, since, skip = false) {
 }
 
 /**
- * E-188: every keyed decoration's record stale from the next emit on (Pixi asked for every statics again), so each
- * decoration row it writes is marked changed. E-194: the keyed LiquidFun particles' records share the epoch.
+ * E-188, E-194: every keyed LiquidFun particle's record stale from the next emit on (Pixi asked for every statics again),
+ * so each LiquidFun row it writes is marked changed.
  */
-export function bumpEmitDecorationEpoch(b) {
-  b.decoKeyEpoch = (b.decoKeyEpoch + 1) >>> 0 || 1;
+export function bumpEmitKeyEpoch(b) {
+  b.keyEpoch = (b.keyEpoch + 1) >>> 0 || 1;
   bumpEmitLiquidFunCompare(b);
 }
 

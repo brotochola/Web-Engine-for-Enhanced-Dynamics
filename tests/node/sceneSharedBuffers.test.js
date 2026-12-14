@@ -163,8 +163,8 @@ test('computeAutoMaxVisibleRenderables matches pool formula', () => {
       renderer: { maxVisibleRenderables: null },
     },
   });
-  // 100 + 20 + 10*2 + 0 glow + 0 adobe: the particles are drawn without a queue row
-  assert.equal(computeAutoMaxVisibleRenderables(scene), 140);
+  // 100 + 10*2 + 0 glow + 0 adobe: the particles and the 20 decorations are drawn without a queue row
+  assert.equal(computeAutoMaxVisibleRenderables(scene), 120);
 });
 
 test('computeAutoMaxVisibleRenderables counts a glow row for each entity of a LightEmitter class, not every entity', () => {
@@ -192,7 +192,7 @@ test('computeAutoMaxVisibleRenderables counts a glow row for each entity of a Li
   assert.equal(computeAutoMaxVisibleRenderables(scene), 100);
 });
 
-test('computeAutoMaxVisibleRenderables counts decorations once, and every LightEmitter pool', () => {
+test('computeAutoMaxVisibleRenderables counts no decoration, and every LightEmitter pool', () => {
   const scene = createValidationScene({
     totalEntityCount: 300,
     registeredClasses: [
@@ -205,8 +205,8 @@ test('computeAutoMaxVisibleRenderables counts decorations once, and every LightE
       lighting: { enabled: true },
     },
   });
-  // 300 entities + 20 decorations + 300 glow rows
-  assert.equal(computeAutoMaxVisibleRenderables(scene), 300 + 20 + 300);
+  // 300 entities + 300 glow rows; the 20 decorations are drawn from their copy (DX-GPUDECO), not as queue rows
+  assert.equal(computeAutoMaxVisibleRenderables(scene), 300 + 300);
 });
 
 test('computeAutoMaxVisibleRenderables adds Adobe piece bonus', () => {
@@ -262,8 +262,8 @@ test('resolveMaxVisibleRenderables auto-fills null', () => {
       renderer: { maxVisibleRenderables: null },
     },
   });
-  assert.equal(resolveMaxVisibleRenderables(scene), 140);
-  assert.equal(scene.config.renderer.maxVisibleRenderables, 140);
+  assert.equal(resolveMaxVisibleRenderables(scene), 120);
+  assert.equal(scene.config.renderer.maxVisibleRenderables, 120);
 });
 
 test('a custom sprite layer\'s queue buffers and collector are regions of the render-queue memory', () => {

@@ -189,7 +189,7 @@ function countKernel(state) {
 /** Pre-render sorting (sortSprites 'preRender', Y-sort) on a render-queue memory, with or without its painter state. */
 async function initPreRender(pre, withPainter) {
   const caps = gpuQueueCaps(MAX, { enabled: true }, true, true);
-  const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(64, { pixiKeyed: true }), null, null, false, null,
+  const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(64, { pixiKeyed: true }), null, false, null,
     withPainter ? { preRender: true, pixi: false } : null);
   await initWorker(pre, {
     config: {

@@ -23,12 +23,10 @@ import { FlashComponent as FlashComponentImport } from '../components/flashCompo
 import { LightOccluder as LightOccluderImport } from '../components/lightOccluder.js';
 import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
-import { resolveFaces } from '../render/faceMap.js';
 import { gbufIdLow, gbufWanted } from '../render/gbufWord.js';
 import { WALL_ROW_ARGS, WALL_VERT0, wallEdgeCode, wallRowsLayout, writeWallRow } from '../render/visibility/lampWallRow.js';
 import { WALL_SIG, WALL_SIG_F64, bindWallSignature, wallInputsSignature } from '../render/visibility/wallRowCache.js';
 import { Camera } from '../core/camera.js';
-import { takePublishedList } from '../util/publishedList.js';
 import { Query as QueryImport } from '../core/query.js';
 import {
     bindPolarBins,
@@ -75,7 +73,6 @@ import { PRE_RENDER_STATS, createMultiWorkerStatsWriter } from '../util/workersU
 import { orderSortKey, spriteYSortKey, spriteSortFootY, zSortBand } from '../util/sortIndexByKey.js';
 import { Time } from '../core/timeScale.js';
 import { clockTime } from '../util/animationClock.js';
-import { GpuParticles } from '../core/gpuParticles.js';
 import {
     PRE_RENDER_DEFAULTS,
     LIGHTING_DEFAULTS,
@@ -93,11 +90,11 @@ import {
 } from '../render/gpuPackClient.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
 import { bindShadowStamp, stampLightRangeWasm, stampScanTarget } from '../render/shadowStampClient.js';
-import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeDecorationCollect, writeRootColumns } from './preRenderCollectClient.js';
+import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeRootColumns } from './preRenderCollectClient.js';
 import {
     bindEmitAdobe,
     bindPreRenderEmit,
-    bumpEmitDecorationEpoch,
+    bumpEmitKeyEpoch,
     setEmitGpuPieces,
     setEmitKeyFrames,
     writeEmitAdobeAssets,
@@ -148,6 +145,7 @@ import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
+import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
@@ -630,9 +628,8 @@ const EMPTY_I16 = new Int16Array(0);
  */
 const ANIM_LABEL_TAG = Object.freeze({
     LIQUID_FUN: 0,
-    DECORATION: 1,
 });
-const ANIM_LABEL_NAMES = Object.freeze(['liquidFun', 'decoration']);
+const ANIM_LABEL_NAMES = Object.freeze(['liquidFun']);
 
 /**
  * Copy the first n elements of src into dst, two views of one class (copies run per skipped shadow frame), with no view
@@ -773,20 +770,15 @@ function formatAnimLabel(kind, animIdx) {
 
 /** Composite depth sort: worldY * scale + innerZ (entities, decorations, bullets) */
 const Y_SORT_K = DECORATION_Y_SORT_SCALE;
+const INF = Infinity;
 // The sort key of the renderable being collected (E-86). collectRenderable and _writeRenderable are
 // too big for TurboFan to inline into the collect loops, and the key passed as an argument was a
-// heap number per visible bullet, decoration and glow. Callers write it here first.
+// heap number per visible bullet and glow. Callers write it here first.
 // Sprites (types 0 and 6) need none: _writeRenderable stores their drawn Y.
 const COLLECT_Y = new Float64Array(1);
-// N-450: the y the painter sorts the decoration being collected at (world px, before the key's rounding and innerZ; NaN
-// where no layer y-sorts): _writeRenderable keeps it, less where the decoration is drawn, in DecorationComponent.depthFootDy.
-const COLLECT_FOOT = new Float64Array(1);
-// N-110: the key an attached decoration's parent sorts at, from _storeAttachedParentKey (a store, not a returned
-// double, which a call TurboFan does not inline boxes); N-450: [1] its sort line, unrounded, outside its zIndex band.
+// N-110: the key a decoration's parent sorts at, from _storeAttachedParentKey (a store, not a returned double, which a
+// call TurboFan does not inline boxes); N-450: [1] its sort line, unrounded, outside its zIndex band.
 const PARENT_SORT_KEY = new Float64Array(2);
-// E-520: the parent whose key PARENT_SORT_KEY holds while the decoration collect's kernel path hands decorations back
-// (-1: none yet), kept here rather than on the worker so its shape is the one it had.
-const DECO_LAST_PARENT = new Float64Array(1);
 /**
  * PreRenderWorker - Handles all visual pre-calculations before rendering
  *
@@ -1005,14 +997,6 @@ class PreRenderWorker extends AbstractWorker {
         // said (the rows keep the sprite's own frame: an engine bug).
         this._keyedSunUnframedWarned = false;
         this._lampFramesDeclinedWarned = false;
-        // DX-FACES: decoration rows carry their face in the tile offsets, this frame (the faces-in-use word, once a
-        // decoration got a normal), in a lit scene (_facesWatch).
-        this._faces = false;
-        this._facesWatch = false;
-        // N-450: the decoration rows that are no face carry their depth foot code (preRenderEmit.c depth_foot_code) in
-        // the tile offsets, where the camera may draw pixel depth (renderer.pixelDepth true, or not false and oblique: a
-        // superset of where Pixi does), so every other row clears what they left there (tilesDirty).
-        this._depthFeet = false;
         // DX-GBUF (plan §6.4): the sprite rows' G-buffer words go with the GPU queue (gbufWord.js): a lit scene whose Pixi
         // worker runs the G-buffer pass (faces, a sheet with maps, a shadow map).
         this._gbufOn = false;
@@ -1088,6 +1072,29 @@ class PreRenderWorker extends AbstractWorker {
         this._collectTableWritten = false;
         /** N-138: per queue buffer, the poses of the sprites whose entity has a mesh (empty when no class has both). */
         this._meshPoseLists = [];
+        /**
+         * DX-GPUDECO (design 3): per queue buffer, the poses its parents (the entities with an attached decoration) were
+         * drawn at, for the parents near the view (parentPoseList.js; empty when no entity can hold one). The parents, in
+         * entity order, are listed again when the pool's parents epoch moves (_listParents), from the attachment counts
+         * (a byte an entity, and the same bytes as words). The frame's cull box in world px and the lift a px of height
+         * (_parentsView), the columns the writer reads (an absent component's active column all zeros), and whether this
+         * frame's list is the one its buffer held (the keyed header's SAME).
+         */
+        this._parentPoseLists = [];
+        this._parents = EMPTY_I32;
+        this._parentCount = 0;
+        this._parentsEpoch = NaN;
+        this._parentCountBytes = EMPTY_U8;
+        this._parentCountWords = EMPTY_U32;
+        this._parentView = new Float64Array(5);
+        this._parentNone = EMPTY_U8;
+        this._parentCols = {
+            tActive: EMPTY_U8, tx: EMPTY_F32, ty: EMPTY_F32, tz: EMPTY_F32,
+            sActive: EMPTY_U8, sScaleX: EMPTY_F32, sScaleY: EMPTY_F32,
+            lpActive: EMPTY_U8, lpScaleX: EMPTY_F32, lpScaleY: EMPTY_F32,
+            aaActive: EMPTY_U8, aaScaleX: EMPTY_F32, aaScaleY: EMPTY_F32,
+        };
+        this._parentsSame = true;
         /** The shadow stamp kernel (E-114), on its regions of the render-queue memory (with shadows and sun casters). */
         this._stampWasm = null;
         /** E-331: where the keyed caster scan writes the casters' x, y and bounds for the stamp (stampScanTarget), or null. */
@@ -1237,7 +1244,6 @@ class PreRenderWorker extends AbstractWorker {
         this.shadowsUpdatedThisFrame = 0;
         this.visibleEntitiesCount = 0;
         this.visibleParticlesCount = 0;
-        this.visibleDecorationsCount = 0;
         this.skippedFramesThisFrame = 0;
 
         // ========================================
@@ -1353,10 +1359,6 @@ class PreRenderWorker extends AbstractWorker {
         this._writePackedGlow = null;
         this._packDst = null;
         this._packQ = null;
-        // N-112: the visible decorations' published list (header and three copies, bound at init); empty when the
-        // worker was handed one list (a kernel or a test), which the collect then reads as it is.
-        this.visibleDecorationsCtl = new Int32Array(0);
-        this.visibleDecorationsCopies = [];
     }
 
     _warnOnce(flagName, message) {
@@ -1521,6 +1523,18 @@ class PreRenderWorker extends AbstractWorker {
             const cap = data.buffers.meshPoseCapacity | 0;
             this._meshPoseLists = [bindMeshPoseList(meshPoses[0], cap), bindMeshPoseList(meshPoses[1], cap)];
         }
+        // DX-GPUDECO: the parents' pose lists, and room for every parent the scene can have.
+        const parentPoses = data.buffers?.parentPoseLists;
+        this._parentPoseLists = [];
+        this._parents = EMPTY_I32;
+        if (parentPoses && parentPoses.length === 2) {
+            const cap = data.buffers.parentPoseCapacity | 0;
+            this._parentPoseLists = [bindParentPoseList(parentPoses[0], cap), bindParentPoseList(parentPoses[1], cap)];
+            this._parents = new Int32Array(cap);
+        }
+        this._parentCount = 0;
+        this._parentsEpoch = NaN;
+        this._parentNone = new Uint8Array(this.globalEntityCount);
         this.maxDecorations = data.maxDecorations || 0;
         this.maxBullets = data.maxBullets || 0;
 
@@ -1828,20 +1842,7 @@ class PreRenderWorker extends AbstractWorker {
         // so it can never outlive them (a cached null would silently pin every
         // sort line to the pose for the rest of the session).
         this._spriteSortArrays = null;
-        this._facesWatch = resolveFaces(this.config?.lighting).enabled;
-        this._faces = false;
-        const sortedParticles = GpuParticles.sortsWithEntities(this.config);
         this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.atlas ?? null);
-        {
-            // N-450: the decorations' painter feet ride in their rows for the pixel depth; N-505: and for the face map,
-            // which stands an owned decoration on its owner's line where heights show. And for the depth GPU particles
-            // among the entities test, whatever the camera.
-            const wantDepth = this.config?.renderer?.pixelDepth;
-            const heights = cameraHeightScaleY(this.config) > 0;
-            this._depthFeet = sortedParticles || wantDepth === true
-                || (wantDepth !== false && cameraFloorScaleY(this.config) < 1 && heights)
-                || (this._gbufOn && heights);
-        }
 
         if (
             data.shadows &&
@@ -2188,7 +2189,6 @@ class PreRenderWorker extends AbstractWorker {
         this._frameGlowRows = 0;
         this.visibleEntitiesCount = 0;
         this.visibleParticlesCount = 0;
-        this.visibleDecorationsCount = 0;
         this.shadowsUpdatedThisFrame = 0;
         this._renderableCount = 0;
         this._entitySortY = this._entityYSort();
@@ -2264,7 +2264,7 @@ class PreRenderWorker extends AbstractWorker {
         this.collectVisibleAdobeAnimations();
         if (detail) this.adobeTimeThisFrame = performance.now() - adobeStarted;
         if (this._meshPoseLists.length !== 0) this._writeMeshPoses(meshPoseFrom);
-        this.collectVisibleDecorations();
+        this._writeParentPoses();
         if (detail) this.collectTimeThisFrame = performance.now() - started;
 
         this.buildRenderQueue(deltaTime);
@@ -2796,167 +2796,6 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * Collect visible decorations for render queue.
-     * Uses visibleDecorationsData SAB from particle_worker.
-     * A world-owned decoration sorts at its y plus its sortOffsetY (0 unless set). An
-     * attached one sorts at its parent's own key (N-110: the parent sprite's foot line
-     * on the drawn pose, rounded, in its zIndex band), plus its sortOffsetY, so its
-     * innerZ orders it against its parent's body. Where it sorts, not where it is drawn
-     * or culled.
-     */
-    collectVisibleDecorations() {
-        if (!this.maxDecorations || this.maxDecorations === 0 || !DecorationComponent.active) return;
-        if (this._decorationZoomAlpha <= 0) return;
-
-        const visibleData = this._takeVisibleDecorations();
-        if (!visibleData) return;
-
-        const visibleCount = visibleData[0];
-        // E-520: through the collect kernel where it can take the frame (every column in the render-queue memory) and
-        // enough of the pool is world-owned; the loops below otherwise (mostly attached decorations, a scene without the
-        // kernel's regions, a test on plain arrays) and as its reference.
-        const b = this._collectWasm;
-        if (b !== null && visibleCount > 0 && this.renderQueueEnabled && this._decorationKernelPays()
-            && writeDecorationCollect(b, this, DecorationComponent, visibleData, visibleCount)) {
-            this._collectDecorationsWasm(b, visibleData, visibleCount, Layer.anyYSorting());
-            return;
-        }
-        if (!Layer.anyYSorting()) {
-            // A key orders a decoration only in a layer that y-sorts (the emit writes none otherwise): with none this
-            // frame they all take one key and none is made, in a loop of its own. N-450: nor a
-            // foot (the depth stands each where it is drawn).
-            COLLECT_Y[0] = 0;
-            COLLECT_FOOT[0] = NaN;
-            for (let idx = 0; idx < visibleCount; idx++) {
-                this.collectRenderable(2, visibleData[1 + idx]);
-                this.visibleDecorationsCount++;
-            }
-            return;
-        }
-        const y = DecorationComponent.y;
-        const parentEntityIndex = DecorationComponent.parentEntityIndex;
-        const innerZ = DecorationComponent.innerZ;
-        const sortOffsetY = DecorationComponent.sortOffsetY;
-        const tActive = Transform.active;
-        const parentKey = PARENT_SORT_KEY;
-        // An entity's decorations are spawned together and come in runs: the last parent's key is kept.
-        let lastParent = -1;
-
-        for (let idx = 0; idx < visibleCount; idx++) {
-            const i = visibleData[1 + idx];
-            const p = parentEntityIndex[i];
-            let sortY;
-            if (p !== this._noParent && tActive[p]) {
-                if (p !== lastParent) {
-                    this._storeAttachedParentKey(p, parentKey);
-                    lastParent = p;
-                }
-                // The offset as given (rounding it to whole px cost the y-sorted collect 4 to 8 %).
-                sortY = parentKey[0] + sortOffsetY[i] * Y_SORT_K + innerZ[i];
-                // N-450: its foot for the depth, the parent's line unrounded (the parent's own depth stands on it).
-                COLLECT_FOOT[0] = parentKey[1] + sortOffsetY[i];
-            } else {
-                sortY = (y[i] + sortOffsetY[i]) * Y_SORT_K + innerZ[i];
-                COLLECT_FOOT[0] = y[i] + sortOffsetY[i];
-            }
-            COLLECT_Y[0] = sortY;
-            this.collectRenderable(2, i);
-            this.visibleDecorationsCount++;
-        }
-    }
-
-    /**
-     * E-520. collectVisibleDecorations through preRenderCollect.wasm (collect_decorations, on the list's copy
-     * writeDecorationCollect made): the walk writes the rows of the decorations with no parent that collectRenderable
-     * sends to the main collector alone (their layer mask holds no sprite-queue bit but the entities': a spawned one's is
-     * that bit), as the loops do (R-1360: a barrio's house faces, whose cost is the count of pieces; the JS loop took
-     * ~40 ns each); each one it hands back (attached, or taken by a custom layer) goes through _collectDecorationJs at its
-     * place in the walk, so the collectors fill in the list's order. `ySort`: Layer.anyYSorting().
-     */
-    _collectDecorationsWasm(b, visibleData, count, ySort) {
-        const res = b.results;
-        const maxItems = this.renderQueueMaxItems;
-        const ySortFlag = ySort ? 1 : 0;
-        const parent = DecorationComponent.parentEntityIndex;
-        const mask = DecorationComponent.layerMask;
-        const noParent = this._noParent;
-        // The sprite-queue layers that take a decoration elsewhere than the main collector (collectRenderable).
-        const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
-        // The parent whose key PARENT_SORT_KEY holds, as the loop keeps it (attached decorations come in runs).
-        DECO_LAST_PARENT[0] = -1;
-        res[2] = 0;
-        let from = 0;
-        for (;;) {
-            res[0] = this._renderableCount;
-            const stop = b.collectDecorations(b.tableByte, from, count, maxItems, ySortFlag, Y_SORT_K, noParent, elsewhere);
-            this._renderableCount = res[0];
-            if (stop >= count) break;
-            // The run handed back, here: an entity's attached decorations come together (it spawned them so), and a
-            // call into the kernel for each cost the y-sorted microbench what the kernel saved on the others.
-            let k = stop;
-            let i = visibleData[1 + k];
-            do {
-                this._collectDecorationJs(i, ySort);
-                k++;
-                if (k >= count) break;
-                i = visibleData[1 + k];
-            } while (parent[i] !== noParent || (mask[i] & elsewhere) !== 0);
-            from = k;
-            if (from >= count) break;
-        }
-        if (res[2] !== 0) this._collectorFull();
-        this.visibleDecorationsCount += count;
-    }
-
-    /**
-     * E-520. Whether the decoration collect kernel can take enough of the pool to pay for the list's copy and its
-     * hand-backs: a quarter of the active decorations or more world-owned (from the pool's attached count, kept as they
-     * spawn and go), or the count unknown. Below that the loops run alone, as they did before the kernel.
-     */
-    _decorationKernelPays() {
-        const attached = DecorationPool.attachedCount();
-        if (attached <= 0) return true;
-        const active = DecorationPool.getActiveCount();
-        return (active - attached) * 4 >= active;
-    }
-
-    /** E-520. A decoration the kernel handed back (attached, or a custom layer's), collected as the loops collect it. */
-    _collectDecorationJs(i, ySort) {
-        if (!ySort) {
-            COLLECT_Y[0] = 0;
-            COLLECT_FOOT[0] = NaN;
-            this.collectRenderable(2, i);
-            return;
-        }
-        const p = DecorationComponent.parentEntityIndex[i];
-        const sortOffsetY = DecorationComponent.sortOffsetY[i];
-        if (p !== this._noParent && Transform.active[p]) {
-            if (p !== DECO_LAST_PARENT[0]) {
-                this._storeAttachedParentKey(p, PARENT_SORT_KEY);
-                DECO_LAST_PARENT[0] = p;
-            }
-            COLLECT_Y[0] = PARENT_SORT_KEY[0] + sortOffsetY * Y_SORT_K + DecorationComponent.innerZ[i];
-            COLLECT_FOOT[0] = PARENT_SORT_KEY[1] + sortOffsetY;
-        } else {
-            const y = DecorationComponent.y[i];
-            COLLECT_Y[0] = (y + sortOffsetY) * Y_SORT_K + DecorationComponent.innerZ[i];
-            COLLECT_FOOT[0] = y + sortOffsetY;
-        }
-        this.collectRenderable(2, i);
-    }
-
-    /**
-     * N-112. The visible decoration list to collect: the copy the particle worker published last, held until the
-     * next take, so the particle worker writes the next lists elsewhere; the one list it was handed when nothing is
-     * published (a kernel or a test).
-     */
-    _takeVisibleDecorations() {
-        const ctl = this.visibleDecorationsCtl;
-        if (ctl.length === 0) return this.visibleDecorationsData;
-        return this.visibleDecorationsCopies[takePublishedList(ctl)];
-    }
-
-    /**
      * DX-GLOWRADIUS: the key a light's halo sorts at, into out[0]: right after its entity's sprite, on that sprite's sort
      * line (_storeEntitySortY on the drawn pose: its picture's bottom edge when it is not feet-anchored, so a lamp whose
      * anchor sits above its foot no longer draws over its own halo), or the drawn y rounded when it has no sprite, plus
@@ -3014,7 +2853,6 @@ class PreRenderWorker extends AbstractWorker {
         let mask = 0;
         if (type === 0) mask = SpriteRenderer.layerMask ? SpriteRenderer.layerMask[index] | 0 : 0;
         else if (type === 7) mask = this.liquidFun?.layerMask?.[index] | 0;
-        else if (type === 2) mask = DecorationComponent.layerMask ? DecorationComponent.layerMask[index] | 0 : 0;
         else if (type === 3) {
             const g = LightEmitter.glowLayerId[index] | 0;
             if (g) mask = 1 << g;
@@ -3061,6 +2899,132 @@ class PreRenderWorker extends AbstractWorker {
         }
         writeMeshPoseList(list, from, this._renderableCount, this._renderableType, this._renderableIndex,
             MeshRenderer.active, this._collectPx, this._collectPy, this._collectRotC, this._collectRotS);
+    }
+
+    /**
+     * DX-GPUDECO (design 3). This queue buffer's parents list, after the entities' collect and before the frame is
+     * published: each parent (an entity with an attached decoration) whose Transform is active and in the view grown by
+     * the cull margin and the pool's attached reach, at the pose and key its sprite was collected at, its height and its
+     * drawn scale (parentPoseList.js writeParentPoseList). A parent whose sprite is culled, hidden, on another layer or
+     * missing is listed; an inactive one is not. Empty while the zoom hides the decorations (E-645), or with no camera.
+     * Notes whether the buffer holds, word for word, the list it held (the keyed header's SAME, emitSpriteQueue).
+     */
+    _writeParentPoses() {
+        const list = this._parentPoseLists.length !== 0 ? this._parentPoseLists[this._queueBuf] : null;
+        if (list === null) {
+            this._parentsSame = true;
+            return;
+        }
+        if (this._decorationZoomAlpha <= 0 || !this._frameCameraBoundsValid) {
+            this._parentsSame = clearParentPoseList(list) === 1;
+            return;
+        }
+        const epoch = DecorationPool.parentsEpoch();
+        if (epoch !== this._parentsEpoch) this._listParents(epoch);
+        this._parentsView(DecorationPool.attachedReach());
+        this._parentsSame = writeParentPoseList(list, this._parents, this._parentCount, this._parentView,
+            this._parentColumns(), this) === 1;
+    }
+
+    /**
+     * DX-GPUDECO. The parents again, at the pool's parents epoch `epoch` (read before the counts: a count that changes
+     * while they are read moves the epoch again, and the next frame lists them again): every entity whose attached count
+     * is not 0, four counts at a time.
+     */
+    _listParents(epoch) {
+        this._parentsEpoch = epoch;
+        const counts = DecorationPool._attachedDecorationCount;
+        if (counts === null) {
+            this._parentCount = 0;
+            return;
+        }
+        if (counts !== this._parentCountBytes) {
+            this._parentCountBytes = counts;
+            this._parentCountWords = (counts.byteOffset & 3) === 0
+                ? new Uint32Array(counts.buffer, counts.byteOffset, counts.length >> 2)
+                : EMPTY_U32;
+        }
+        this._parentCount = listParents(counts, this._parentCountWords, this.globalEntityCount, this._parents);
+    }
+
+    /**
+     * DX-GPUDECO. The parents' cull box in world px (the view, its cull margin, and `reach`: the farthest an attached
+     * decoration reaches from its parent), as the static scenery's walk turns a turned camera's box back into the world;
+     * everything while the cull is off. [4]: the world px a px of height lifts a parent (DX-WORLD3D).
+     */
+    _parentsView(reach) {
+        const v = this._parentView;
+        v[4] = cameraHeightScaleY(this.config);
+        if (this.skipCull) {
+            v[0] = -INF;
+            v[1] = -INF;
+            v[2] = INF;
+            v[3] = INF;
+            return;
+        }
+        const cb = this._cameraBounds;
+        const zoom = cb.zoom;
+        const half = +reach + 1;
+        const rot = this._frameCameraRot || 0;
+        if (rot) {
+            const rc = Math.abs(Math.cos(rot));
+            const rs = Math.abs(Math.sin(rot));
+            const marginScale = zoom < 1 ? zoom : 1;
+            const halfCw = this.canvasWidth * 0.5;
+            const halfCh = this.canvasHeight * 0.5;
+            const w = halfCw + this.canvasWidth * this.cullingRatio * marginScale;
+            const h = halfCh + this.canvasHeight * this.cullingRatio * marginScale;
+            const cx = (cb.cameraOffsetX + halfCw) / zoom;
+            const cy = (cb.cameraOffsetY + halfCh) / zoom;
+            const hx = (rc * w + rs * h) / zoom + half;
+            const hy = (rs * w + rc * h) / zoom + half;
+            v[0] = cx - hx;
+            v[1] = cy - hy;
+            v[2] = cx + hx;
+            v[3] = cy + hy;
+            return;
+        }
+        v[0] = (cb.minX + cb.cameraOffsetX) / zoom - half;
+        v[1] = (cb.minY + cb.cameraOffsetY) / zoom - half;
+        v[2] = (cb.maxX + cb.cameraOffsetX) / zoom + half;
+        v[3] = (cb.maxY + cb.cameraOffsetY) / zoom + half;
+    }
+
+    /** DX-GPUDECO. The columns the parents' writer reads, this scene's (a component it does not pool: never active). */
+    _parentColumns() {
+        const c = this._parentCols;
+        const none = this._parentNone;
+        c.tActive = Transform.active;
+        c.tx = Transform.x;
+        c.ty = Transform.y;
+        c.tz = Transform.z;
+        c.sActive = SpriteRenderer.active || none;
+        c.sScaleX = SpriteRenderer.scaleX || EMPTY_F32;
+        c.sScaleY = SpriteRenderer.scaleY || EMPTY_F32;
+        c.lpActive = LpcAnimComponent.active || none;
+        c.lpScaleX = LpcAnimComponent.scaleX || EMPTY_F32;
+        c.lpScaleY = LpcAnimComponent.scaleY || EMPTY_F32;
+        c.aaActive = AdobeAnimComponent.active || none;
+        c.aaScaleX = AdobeAnimComponent.scaleX || EMPTY_F32;
+        c.aaScaleY = AdobeAnimComponent.scaleY || EMPTY_F32;
+        return c;
+    }
+
+    /**
+     * DX-GPUDECO. Parent `p`'s drawn pose and key for its list (writeParentPoseList's source): out[0] the key its sprite
+     * sorts at and out[6] its sort line (_storeAttachedParentKey: N-110, N-450), out[1..4] the drawn pose it was worked
+     * out on (_displayPose: interpolated, a DX-PARENT child where its parent is drawn).
+     */
+    _storeParentPose(p, out) {
+        const key = PARENT_SORT_KEY;
+        this._storeAttachedParentKey(p, key);
+        const pose = this._displayPoseOut;
+        out[0] = key[0];
+        out[1] = pose[0];
+        out[2] = pose[1];
+        out[3] = pose[2];
+        out[4] = pose[3];
+        out[6] = key[1];
     }
 
     /**
@@ -3176,15 +3140,6 @@ class PreRenderWorker extends AbstractWorker {
                         if (type === 6 || (Layer._ySorting && Layer._ySorting[layerId])) {
                             this._storeEntitySortY(type, index, pose, collector.y, wi);
                         }
-                    } else if (type === 2) {
-                        const pose = this._displayPoseOut;
-                        this._decorationWorldXY(index, pose);
-                        collector.stashX[wi] = pose[0];
-                        collector.stashY[wi] = pose[1];
-                        collector.stashRotC[wi] = DecorationComponent.rotC[index];
-                        collector.stashRotS[wi] = DecorationComponent.rotS[index];
-                        collector.stashZ[wi] = this._decorationZ(index);
-                        DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
                     }
                     collector.type[wi] = type;
                     collector.index[wi] = index;
@@ -3219,16 +3174,6 @@ class PreRenderWorker extends AbstractWorker {
             if (type === 6 || this._entitySortY) {
                 this._storeEntitySortY(type, index, pose, this._renderableY, writeIdx);
             }
-        } else if (type === 2) {
-            const pose = this._displayPoseOut;
-            this._decorationWorldXY(index, pose);
-            this._collectPx[writeIdx] = pose[0];
-            this._collectPy[writeIdx] = pose[1];
-            this._collectRotC[writeIdx] = DecorationComponent.rotC[index];
-            this._collectRotS[writeIdx] = DecorationComponent.rotS[index];
-            this._collectZ[writeIdx] = this._decorationZ(index);
-            // N-450: the painter's foot, from where it is drawn (the depth programs stand it there).
-            DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
         }
         this._renderableCount = writeIdx + 1;
     }
@@ -3489,39 +3434,6 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * World xy for a decoration slot. Parented: compose from parent published pose + local.
-     * Writes x/y into out; facing left to DecorationComponent.rotC/rotS by caller.
-     */
-    _decorationWorldXY(decoIdx, out) {
-        const p = DecorationComponent.parentEntityIndex[decoIdx];
-        const ox = DecorationComponent.offsetX[decoIdx];
-        const oy = DecorationComponent.offsetY[decoIdx];
-        if (p !== this._noParent && Transform.active?.[p]) {
-            this._displayPose(p, out);
-            const lx = DecorationComponent.localX[decoIdx];
-            const ly = DecorationComponent.localY[decoIdx];
-            if (DecorationComponent.inheritParentRotation[decoIdx]) {
-                const c = out[2];
-                const s = out[3];
-                out[0] += c * lx - s * ly + ox;
-                out[1] += s * lx + c * ly + oy;
-            } else {
-                out[0] += lx + ox;
-                out[1] += ly + oy;
-            }
-            return;
-        }
-        out[0] = DecorationComponent.x[decoIdx] + ox;
-        out[1] = DecorationComponent.y[decoIdx] + oy;
-    }
-
-    /** DX-WORLD3D: a decoration's height above the floor: its parent's z (an attached decoration rises with it), else 0. */
-    _decorationZ(decoIdx) {
-        const p = DecorationComponent.parentEntityIndex[decoIdx];
-        return p !== this._noParent && Transform.active?.[p] ? Transform.z[p] : 0;
-    }
-
-    /**
      * lightGlow 'sorted' does not register lightGlows. Glows stay in the entity queue.
      * Add mode: a hidden lightGlows layer skips the collect.
      */
@@ -3606,10 +3518,7 @@ class PreRenderWorker extends AbstractWorker {
         // DX-GPUANIM phase 6 step 7: set again below when this, the entities queue, leaves piece roots to the GPU.
         if (source.persist) this._emitPieceInstances = 0;
         const rqTileMode = this.renderQueueTileMode;
-        // DX-FACES: faces have no switch: once a decoration carries a normal (one atomic read a frame), decoration rows
-        // write their face in the tile offsets, so every other row must clear what a face left in its slot.
-        this._faces = this._facesWatch && DecorationPool.facesInUse();
-        const tilesDirty = rqTileMode !== null && (this._faces || this._depthFeet || this._tiledTileColumns.has(rqTileMode));
+        const tilesDirty = rqTileMode !== null && this._tiledTileColumns.has(rqTileMode);
         const writeSortKey = !!(this.renderQueueSortKey && source.hasOrder);
         const ySort = !!source.ySort;
         // -1 when off: buffer 0 is a valid persist target (it used to read as false).
@@ -3627,7 +3536,7 @@ class PreRenderWorker extends AbstractWorker {
             if (keySince === 0) {
                 // Every keyed row marked: the records read again once (as Pixi's resync requests had them), and a full
                 // emit (N-148: a persist frame keeps the rows it holds, written for another frame's marks).
-                if (!this._keyedAllMarked) bumpEmitDecorationEpoch(this._emitWasm);
+                if (!this._keyedAllMarked) bumpEmitKeyEpoch(this._emitWasm);
                 persistBuf = -1;
             }
             this._keyedAllMarked = keySince === 0;
@@ -3708,11 +3617,12 @@ class PreRenderWorker extends AbstractWorker {
             if (!persistHit) this._keyedComplete[this._queueBuf] = keySkip ? 0 : 1;
             // DX-ONEPATH: the frame two before this one when this buffer holds exactly what it held then: a persist hit of
             // sprites alone in which no sprite moved its frame, none was marked or flagged, and every word the collect and the
-            // walk wrote was the one there (b.results[6], this._collectSame), else 0. Pixi then keeps its keyed frame.
+            // walk wrote was the one there (b.results[6], this._collectSame), and (DX-GPUDECO) its parents list is word for word
+            // the one it held (this._parentsSame), else 0. Pixi then keeps its keyed frame.
             const keyFrame = (this.renderQueueFrame + 1) >>> 0;
             const same = persistHit && persistOthers === 0 && this._persistFramesMoved === 0
                 && this._persistFramesRepaired === 0 && b.results[4] === 0 && b.results[5] === 0 && b.results[6] === 0
-                && this._collectSame && keyFrame > 2;
+                && this._collectSame && this._parentsSame && keyFrame > 2;
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SAME0 + this._queueBuf, same ? keyFrame - 2 : 0);
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
             // DX-GPUANIM phase 6: whether this buffer's pieces column is written, and its roots' instances.
@@ -3738,7 +3648,7 @@ class PreRenderWorker extends AbstractWorker {
      */
     _writeEmitTable(source) {
         const b = this._emitWasm;
-        if (!b.texturesReady || !writeEmitColumns(b, this, SpriteRenderer, ShadowCaster, DecorationComponent, source)) return false;
+        if (!b.texturesReady || !writeEmitColumns(b, this, SpriteRenderer, ShadowCaster, source)) return false;
         writeEmitGlowColumns(b, LightEmitter, Transform, this._resolveBuiltinTextureId('_lightHalo'));
         // A LiquidFun row interpolates when emitSpriteQueue would: interpolatePhysicsPose, _prevLfX, _prevLfCount > idx.
         const lfPrev = this.interpolatePhysicsPose && this._prevLfX ? this._prevLfCount : 0;
@@ -3884,7 +3794,7 @@ class PreRenderWorker extends AbstractWorker {
             | (tilesDirty ? EMIT_TILES_DIRTY : 0) | (bounds ? EMIT_BOUNDS : 0)
             | (othersOnly ? EMIT_OTHERS_ONLY : 0);
         const written = b.emitRows(b.tableByte, source.count, source.maxItems, flags,
-            deltaTime / 1000, this._decorationZoomAlpha, this._zBand);
+            deltaTime / 1000, this._zBand);
         if (written === EMIT_DECLINED) return -1;
         const results = b.results;
         const u32 = b.u32;
@@ -3915,11 +3825,7 @@ class PreRenderWorker extends AbstractWorker {
             );
             return;
         }
-        if (kind === EMIT_WARN_LF_START) {
-            this._resolveAnimFrameStart(this.liquidFun.textureId[idx], ANIM_LABEL_TAG.LIQUID_FUN);
-            return;
-        }
-        this._resolveAnimFrameStart(DecorationComponent.textureId[idx], ANIM_LABEL_TAG.DECORATION);
+        if (kind === EMIT_WARN_LF_START) this._resolveAnimFrameStart(this.liquidFun.textureId[idx], ANIM_LABEL_TAG.LIQUID_FUN);
     }
 
     /**
@@ -3998,7 +3904,7 @@ class PreRenderWorker extends AbstractWorker {
         const header = this._keyedHeader;
         const drawn = Atomics.load(header, PIXI_KEYED_HEADER.DRAWN) >>> 0;
         const keySince = drawn < keyFrame ? drawn : 0;
-        if (keySince === 0 && !this._keyedAllMarked) bumpEmitDecorationEpoch(b);
+        if (keySince === 0 && !this._keyedAllMarked) bumpEmitKeyEpoch(b);
         this._keyedAllMarked = keySince === 0;
         setEmitKeyFrames(b, keyFrame, keySince, false);
         Atomics.store(header, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
@@ -5469,7 +5375,6 @@ class PreRenderWorker extends AbstractWorker {
         this.stats[PRE_RENDER_STATS.RENDER_QUEUE_SIZE] = this.renderQueueCount ? this.renderQueueCount[0] : 0;
         if (!this.collectDetailedStats) return;
         this.stats[PRE_RENDER_STATS.VISIBLE_PARTICLES] = this.visibleParticlesCount;
-        this.stats[PRE_RENDER_STATS.VISIBLE_DECORATIONS] = this.visibleDecorationsCount;
         this.stats[PRE_RENDER_STATS.SHADOWS_UPDATED] = this.shadowsUpdatedThisFrame;
         this.stats[PRE_RENDER_STATS.MSG_MS] = this.messageTimeThisFrame;
         this.stats[PRE_RENDER_STATS.SKIPPED_FRAMES] = this.skippedFramesThisFrame;

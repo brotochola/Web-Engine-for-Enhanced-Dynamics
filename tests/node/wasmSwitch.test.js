@@ -141,15 +141,12 @@ test('with shadows the stamp scratch is in the render-queue memory (the stamp ha
   assert.equal(buildScene({}, null).renderQueueMemory.layout.stamp, null, 'no shadows, no stamp regions');
 });
 
-test('the sway arrays are in the render-queue memory, next to the decorations (W22, no switch)', () => {
+test('DX-GPUDECO: the render-queue memory has no sway arrays (the decorations sway on the GPU)', () => {
   assert.equal(Object.hasOwn(WASM_DEFAULTS, 'decorationSway'), false);
   const grass = { decoration: { maxDecorations: 800 }, particle: { maxParticlesPerThread: 0 } };
-  const on = buildScene({}, null, grass);
-  const w = on.renderQueueMemory?.layout.sway;
-  assert.ok(w, 'the sway regions');
-  assert.equal(w.decorations, 800);
-  assert.ok(on.renderQueueMemory.layout.emit.decorationByte >= 0, 'next to the decorations block');
-  assert.equal(buildScene({}, null).renderQueueMemory.layout.sway, null, 'no decorations');
+  const l = buildScene({}, null, grass).renderQueueMemory.layout;
+  assert.equal(l.sway, undefined);
+  assert.ok(l.emit.decorationByte >= 0, 'the decorations block');
 });
 
 test('with navigation the nav buffer is the navigation memory (the flowfield has no switch)', () => {
