@@ -28653,9 +28653,10 @@
         "frameTurn"
       ],
       "records": [
-        "R-2715"
+        "R-2715",
+        "R-2808"
       ],
-      "next": "Merged into main (3c7f1227). The owner looks at the moved frames: lane 2's list (5 833 steps moved onto the anchor, 5 137 turned poses on the ground row, 33 the old guess missed).",
+      "next": "Nothing left: the owner saw the moved frames and approved them (R-2808, 2026-12-14).",
       "id": "DX-LPC4",
       "title": ".lpc document version 4: every frame of every action rests on its action's anchor (the art carries no motion: x, y and z come from code), a turned pose says its turn per frame (degrees clockwise), no per-frame ground points; version 3 refused",
       "statusText": "KEPT 2026-12-09: merged into main with world3d (3c7f1227); status fixed in R-2715"
@@ -30384,7 +30385,7 @@
       "id": "AU-9",
       "kind": "feature",
       "area": "audio",
-      "status": "open",
+      "status": "parked",
       "date": "2026-12-11",
       "title": "Predator's sound set again on the new calls, and a crowd's steps as one loop in LPC Crowd",
       "aliases": [
@@ -30395,11 +30396,12 @@
         "AUDIO_PLAN.md#AU-9"
       ],
       "records": [
-        "R-2608"
+        "R-2608",
+        "R-2809"
       ],
-      "result": "",
+      "result": "Predator's part kept (R-2608); LPC Crowd's loop of steps parked by the owner 2026-12-14: no sense for now.",
       "statusText": "The steps of everyone who walks near the camera as one voice whose volume and place follow them, in demo code.",
-      "next": "After AU-5. Needs a recording of steps."
+      "next": "Parked: not reopened until the owner says so (R-2809, 2026-12-14)."
     },
     {
       "id": "E-645",
@@ -56704,6 +56706,24 @@
       "title": "The phone plan saved with the owner's four decisions (PHONE_PLAN.md): the whole scene at 30, one governor by what limits the frame, the opaque pass on Adreno and WebGL, the phone branch merges; not started",
       "verdict": "note",
       "text": "The phone plan, made with the owner on 2026-12-14 and saved in docs/internal/PHONE_PLAN.md: not started, he starts it in\na few days.\n\nThe owner's four decisions:\n1. Lowering to 30 holds the whole scene (logic, physics, every worker), not only the drawing.\n2. One governor for every device, choosing by what limits the frame (CPU: the frame rate first; GPU: the pixels first),\n   not a fixed phone profile.\n3. E-502: the opaque pass goes on for Adreno on WebGL only; Mali and Apple stay as they are.\n4. dx-android-profile merges (renderScale 'auto', autoQuality 'auto', N-662's fixes).\n\nRows filed: DX-PHONEFPS (the governor's frame-rate step), E-654 (half precision), E-655 (texture-fetch stalls),\nE-656 (WebGPU on the Adreno). Order: N-661, N-662's merge, E-502 on Adreno, DX-PHONEFPS, then the GPU rows (E-653,\nE-523, E-654 to E-656), the CPU lane, the guide page and the phone in each release's measure:all."
+    },
+    {
+      "id": "R-2808",
+      "date": "2026-12-14",
+      "time": "14:37",
+      "timeFrom": "recorded",
+      "title": "DX-LPC4: the owner saw the frames .lpc version 4 moved and approved them",
+      "verdict": "answered",
+      "text": "**The owner looked at the frames .lpc version 4 moved onto their action's anchor, and approved them.** 2026-12-14.\n\nHe watched them in motion in LPC Blast, LPC Light Lab and LPC Crowd (\"Están perfectos!\"). The look was the last item left\non DX-LPC4 after its merge with world3d (3c7f1227). Nothing is left on the row."
+    },
+    {
+      "id": "R-2809",
+      "date": "2026-12-14",
+      "time": "14:37",
+      "timeFrom": "recorded",
+      "title": "AU-9: LPC Crowd's steps parked by the owner (no sense for now)",
+      "verdict": "parked",
+      "text": "**AU-9's crowd steps are parked by the owner: they make no sense for now.** 2026-12-14.\n\nThe owner was asked for a recording of steps for LPC Crowd's loop and answered \"¿para qué queremos pasos? por ahora no\ntiene sentido\". AU-9's Predator part was already kept (R-2608). The loop of a crowd's steps, the only part left, is not\nbuilt, and no recording is needed. Reopen it only at the owner's word."
     }
   ],
   "leads": [
