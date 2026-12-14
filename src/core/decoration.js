@@ -9,6 +9,7 @@ import { clockNow } from '../util/animationClock.js';
 import { DecorationPool, decorationNoParent } from './decorationPool.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from './setterArgs.js';
 import { decodeFaceHeight, decodeFaceNormal, encodeFaceHeight, encodeFaceNormal } from '../render/faceMap.js';
+import { decoImpulseEnded } from '../render/decorationGpuSway.js';
 import { SWAY_OFF, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_IMPULSE, skewMarkerC } from '../util/decorationSway.js';
 
 export { SWAY_OFF, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_IMPULSE } from '../util/decorationSway.js';
@@ -526,8 +527,9 @@ export class Decoration {
     skewAt(this.index);
   }
 
+  /** Whether it sways: a loop, or an impulse whose half sine has not ended (N-673: swayingAt). */
   get sway() {
-    return this._isCurrent() ? DecorationComponent.sway[this.index] !== 0 : false;
+    return this._isCurrent() ? swayingAt(this.index) : false;
   }
   set sway(v) {
     if (!this._isCurrent() || shearedAt(this.index)) return;
@@ -557,7 +559,7 @@ export class Decoration {
   /**
    * One-shot half-sine sway (phase 0→π) then settle at baseRotation.
    * Same angular rate as continuous: dPhase/dt_ms = 0.002 * frequency.
-   * No-op if already looping or mid-impulse.
+   * No-op if already looping or mid-impulse (one whose half sine has ended is over: a new one starts).
    * @param {number} amplitude - Radians
    * @param {number} frequency - Speed multiplier (same as continuous swayFrequency)
    */
@@ -732,11 +734,23 @@ function swayAt(i, on) {
   DecorationComponent.rotS[i] = DecorationComponent.baseRotS[i];
 }
 
+/**
+ * N-673: whether decoration i sways: a loop, or an impulse whose half sine has not ended. Since E-203 nothing writes a
+ * world-owned decoration's mode back to SWAY_OFF when its impulse ends (the GPU draws 0 past it), so its end is read from
+ * the clock its start was taken on and the GPU sways it by (decorationGpuSway.js decoImpulseEnded), when asked: nothing
+ * runs a frame for it. An attached one's impulse ends when the particle worker's pass writes SWAY_OFF.
+ */
+function swayingAt(i) {
+  const mode = DecorationComponent.sway[i];
+  if (mode !== SWAY_IMPULSE || DecorationComponent.parentEntityIndex[i] !== decorationNoParent()) return mode !== SWAY_OFF;
+  return !decoImpulseEnded(clockNow(), DecorationComponent.swayStart[i], DecorationComponent.swayFrequency[i]);
+}
+
 /** impulseSway: amplitude and frequency in SETTER_ARGS[0] and [1] (float32, as their columns hold them). */
 function impulseSwayAt(i) {
   const amplitude = SETTER_ARGS[0];
   const frequency = SETTER_ARGS[1];
-  if (DecorationComponent.sway[i] !== SWAY_OFF) return;
+  if (swayingAt(i)) return;
   DecorationComponent.sway[i] = SWAY_IMPULSE;
   DecorationComponent.swayAmplitude[i] = amplitude;
   DecorationComponent.swayFrequency[i] = frequency < 0 ? -frequency : frequency;

@@ -6359,14 +6359,17 @@ export declare class Decoration {
   set skewY(v: number);
   /** Both shears (a shear stops its sway); (0, 0) draws it unturned, and its rotation can be set again. */
   setSkew(skewX: number, skewY: number): void;
-  /** Whether it sways. Turned on again, it sways as it was spawned (turning, or shearing with `swaySkew`). */
+  /**
+   * Whether it sways: a loop, or an impulse whose half sine has not ended. Turned on again, it sways as it was spawned
+   * (turning, or shearing with `swaySkew`).
+   */
   get sway(): boolean;
   set sway(v: boolean);
   get swayAmplitude(): number;
   set swayAmplitude(v: number);
   get swayFrequency(): number;
   set swayFrequency(v: number);
-  /** One-shot half-sine (0→π) then settle; no-op if already swaying. */
+  /** One-shot half-sine (0→π) then settle; no-op while it sways (a loop, or an impulse not ended yet). */
   impulseSway(amplitude: number, frequency: number): void;
   get rotation(): number;
   set rotation(v: number);

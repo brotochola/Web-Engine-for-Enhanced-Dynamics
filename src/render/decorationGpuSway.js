@@ -133,6 +133,19 @@ export function decoSwayAngle(amp, rate, phase, mode, t) {
 }
 
 /**
+ * N-673: whether an impulse that started at `start` (sim ms in clock time, as swayStart holds it) at `frequency` has
+ * ended at `now` (the same clock): decoSwayAngle's half sine has reached π. The clocks and the bases are whole ms, so the
+ * row's (now − base) − (start − base) is now − start, float for float. Not ended before it starts.
+ * @param {number} now
+ * @param {number} start
+ * @param {number} frequency
+ * @returns {boolean}
+ */
+export function decoImpulseEnded(now, start, frequency) {
+  return Math.fround(Math.fround(now - start) * decoSwayRate(frequency)) >= PI;
+}
+
+/**
  * The facing a copy row draws with at the frame's clocks (decoSwayClocks), into out[0] (cosine, or a shear's marker) and
  * out[1] (sine, or the shear): what DECO_SWAY_GLSL and DECO_SWAY_WGSL give.
  * @param {Float32Array} f the copy's float view
