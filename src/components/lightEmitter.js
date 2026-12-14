@@ -1,6 +1,7 @@
 import { Component } from '../core/component.js';
 import { Layer } from '../core/layer.js';
 import { SETTER_ARGS64 } from '../core/setterArgs.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** coneCos of a light with no cone: below any cosine, so every direction is inside (DX-SPOT). */
 export const NO_CONE = -2;
@@ -351,3 +352,6 @@ export class LightEmitter extends Component {
     LightEmitter.floorCos[i] = NO_CONE;
   }
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => LightEmitter.clearArrays());

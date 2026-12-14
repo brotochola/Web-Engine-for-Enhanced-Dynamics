@@ -7,6 +7,7 @@ import { box2dOverlapCircle, box2dOverlapCircleAsync } from '../box2d/box2dOverl
 import { box2dCastRayClosest, box2dCastRayClosestAsync, box2dCastRayClosestBatch } from '../box2d/box2dRayCast.js';
 import { box2dCastRayAll, box2dCastRayAllAsync } from '../box2d/box2dCastRayAll.js';
 import { getMovedBodiesViews } from '../box2d/box2dMovedBodies.js';
+import { onSceneResetStatics } from '../util/sceneReset.js';
 
 const EMPTY_MOVED = Object.freeze({
   list: new Uint32Array(0),
@@ -204,3 +205,6 @@ export class Box2d {
     };
   }
 }
+
+// N-666: the scene ends, and its physics flags and ray stats go with it.
+onSceneResetStatics(Box2d);

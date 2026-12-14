@@ -1,3 +1,5 @@
+import { onSceneReset } from '../../util/sceneReset.js';
+
 /**
  * Own the WebGPU device so Weed can request timestamp-query.
  * Pixi 8.20 accepts { gpu: { adapter, device } } on Application.init.
@@ -42,6 +44,11 @@ function requiredLimitsOf(limits) {
 export const TIMESTAMPS_INSIDE_PASSES = 'chromium-experimental-timestamp-query-inside-passes';
 
 let timestampsInsidePasses = false;
+
+// N-666: the scene ends, and its config's debug.gpuTimestampsInsidePasses with it.
+onSceneReset(() => {
+  timestampsInsidePasses = false;
+});
 
 /**
  * config.debug.gpuTimestampsInsidePasses (off by default), set from each worker's config at init (abstractWorker.js)

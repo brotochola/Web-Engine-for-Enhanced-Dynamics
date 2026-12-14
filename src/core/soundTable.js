@@ -5,6 +5,8 @@
 // every worker copies at boot, so play(name, x, y, z) only looks the name up. AU-3: each sound's last play (when, how
 // loud) is in shared memory, one word each, so its minimum time between plays holds across every thread.
 
+import { onSceneResetStatics } from '../util/sceneReset.js';
+
 /** The keys a declared sound takes: any other throws when the scene loads. */
 const SOUND_KEYS = new Set(['src', 'channel', 'volume', 'pitch', 'loop', 'minMsBetweenPlays', 'radius']);
 /** AU-4: how far (world px) a sound with a place is heard when it declares no radius. */
@@ -200,3 +202,8 @@ export class SoundTable {
     this.contextStopped = data.contextStopped;
   }
 }
+
+// N-666: a kept worker's scene ends, and its table goes with it (every static back to its load value). Not on the page,
+// whose contextStopped word says whether its audio is stopped, from one scene to the next (SoundManager.reset clears the
+// page's table).
+if (typeof window === 'undefined' && typeof self !== 'undefined') onSceneResetStatics(SoundTable);

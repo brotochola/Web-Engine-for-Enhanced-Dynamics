@@ -14,6 +14,8 @@
  * warning's message string.
  */
 
+import { onSceneReset } from './sceneReset.js';
+
 let view = new Int32Array(0);
 let jointSlot = 0;
 /** Unbound fallback (Node tests, a pool used before the scene binds): per-key flags. */
@@ -36,6 +38,8 @@ export function unbindPoolExhaustion() {
   jointSlot = 0;
   localWarned.clear();
 }
+
+onSceneReset(unbindPoolExhaustion);
 
 function firstToWarn(slot, key) {
   if (view.length === 0) {

@@ -1,4 +1,5 @@
 import { Component } from '../core/component.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /**
  * Internal: the columns of a ShadowCaster's wall (shadowCaster.setWall, DX-CASTER: DX_LIGHT3D_PLAN.md §5.5). No class lists
@@ -24,3 +25,6 @@ export class LightOccluder extends Component {
     block: Float32Array,    // 0 = blocks nothing, 1 = blocks all
   };
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => LightOccluder.clearArrays());

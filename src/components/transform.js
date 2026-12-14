@@ -31,6 +31,7 @@ import {
   enqueueSetTransform as enqueueSetTransformImport,
   isCommandRingBound as isCommandRingBoundImport,
 } from '../box2d/box2dCommandRing.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // E-474: the pose setters' imports as module consts, which TurboFan folds (an import is a cell it loads and hole-checks
 // at each use). Every one of these modules imports nothing that leads back here (importAliases.test.js).
@@ -69,6 +70,8 @@ export const LINK_ORPHAN_CAP = 1024;
 
 const PI = Math.PI;
 const TWO_PI = 2 * Math.PI;
+/** z and localZ unbound (no entity: nothing is written to it), at load and after clearArrays. */
+const NO_HEIGHTS = new Float32Array(0);
 
 /** n rounded up to a multiple of 8. */
 function align8(n) {
@@ -118,8 +121,8 @@ export class Transform extends Component {
   static localX = new Float32Array(0);
   static localY = new Float32Array(0);
   static localRotation = new Float32Array(0);
-  static z = new Float32Array(0);
-  static localZ = new Float32Array(0);
+  static z = NO_HEIGHTS;
+  static localZ = NO_HEIGHTS;
   /** The link region's words (LINK_*). */
   static links = new Int32Array(LINK_WORDS);
   /** The life of each child's parent when it was linked (logic writes it; physics and logic0 compare it). */
@@ -180,6 +183,8 @@ export class Transform extends Component {
     Transform.localX = new Float32Array(0);
     Transform.localY = new Float32Array(0);
     Transform.localRotation = new Float32Array(0);
+    Transform.z = NO_HEIGHTS;
+    Transform.localZ = NO_HEIGHTS;
     Transform.links = new Int32Array(LINK_WORDS);
     Transform.parentLife = new Int32Array(0);
     Transform.childList = new Int32Array(0);
@@ -503,6 +508,9 @@ export class Transform extends Component {
     Transform.localZ[this.index] = value;
   }
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => Transform.clearArrays());
 
 /**
  * E-474: the class as a module const for the pose work below and the statics above. TurboFan folds a module const; a

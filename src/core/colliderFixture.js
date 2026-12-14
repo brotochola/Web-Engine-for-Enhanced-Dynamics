@@ -10,6 +10,7 @@ import { RigidBody } from '../components/rigidBody.js';
 import { MAX_POLYGON_VERTICES } from '../util/configDefaults.js';
 import { BODY_DIRTY, markBodyDirty } from '../box2d/box2dBodySync.js';
 import { debugWorkerLog } from '../util/debugLog.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const INV = 0xffff;
 const V = MAX_POLYGON_VERTICES;
@@ -454,3 +455,5 @@ export class ColliderFixture extends SharedAtomicPool {
     return this.replaceForEntityFlat(entityIdx, xy, counts, n);
   }
 }
+
+onSceneReset(() => ColliderFixture.reset());

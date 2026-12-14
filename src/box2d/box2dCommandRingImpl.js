@@ -135,10 +135,17 @@
    */
   function bindCommandRing(sab, entityLives) {
     lives = sab && entityLives ? entityLives : new Int32Array(0);
+    // N-666: a run claimed on the last ring is none of this one's.
+    claimedSeq = 0;
+    runSeq = 0;
+    runLeft = 0;
     if (!sab) {
       ringI32 = null;
       ringF32 = null;
       capacity = 0;
+      // N-666: unbound when the scene ends: its debug.assertRotCSUnit and its ring's overflow note go with it.
+      assertRotCSUnit = false;
+      overflowWarnedFor = null;
       return;
     }
     ringI32 = new Int32Array(sab);

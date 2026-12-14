@@ -1,4 +1,5 @@
 import { warnOnce } from '../util/dxWarn.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 export class AdobeAnimRegistry {
   static assets = new Map();
@@ -140,3 +141,5 @@ export class AdobeAnimRegistry {
     }
   }
 }
+
+onSceneReset(() => AdobeAnimRegistry.clearForSceneUnload());

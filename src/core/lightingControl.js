@@ -11,6 +11,7 @@
  */
 
 import { lightUpdateIntervalOf } from '../util/configDefaults.js';
+import { onSceneResetStatics } from '../util/sceneReset.js';
 
 export class LightingControl {
   /** Bytes of the buffer: four words. */
@@ -119,3 +120,6 @@ export class LightingControl {
     f[LightingControl.WORDS.DAY_MINUTES] = v;
   }
 }
+
+// N-666: the scene ends, and its control words' views go with it.
+onSceneResetStatics(LightingControl);

@@ -7,6 +7,7 @@
 
 import { assertSharedBytes } from './layerTextureUpload.js';
 import { laySchema } from '../util/schemaLayout.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const TYPED_ARRAYS = Object.freeze({
   Int8Array,
@@ -313,6 +314,8 @@ export class SharedResource {
     }
   }
 }
+
+onSceneReset(() => SharedResource.resetAll());
 
 function fieldBytes(value) {
   if (!value) return null;

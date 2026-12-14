@@ -16,6 +16,7 @@ import { ChainPoints } from './chainPoints.js';
 import { ColliderFixture } from './colliderFixture.js';
 import { Grid } from './grid.js';
 import { Ray } from './ray.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** wasm/rayCast.c's column table, slot for slot. */
 export const RAY_TABLE_COLUMNS = [
@@ -95,3 +96,8 @@ function columnTable(buffer) {
   t[SLOT.entities] = Transform.active.length;
   return t;
 }
+
+// N-666: the scene ends, and its kernels' memory goes with it (Ray's statics put back its own view of them).
+onSceneReset(() => {
+  loaded = null;
+});

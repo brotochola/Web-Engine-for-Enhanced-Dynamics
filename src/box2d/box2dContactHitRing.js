@@ -1,5 +1,6 @@
 // ESM facade over box2dContactHitRingImpl.js
 import './box2dContactHitRingImpl.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const R = globalThis.Box2dContactHitRing;
 
@@ -12,3 +13,6 @@ export const isContactHitRingBound = R.isContactHitRingBound;
 export const publishContactHit = R.publishContactHit;
 export const drainContactHitRing = R.drainContactHitRing;
 export const initialContactHitCursor = R.initialContactHitCursor;
+
+// N-666: the scene ends, and its ring's views go with it.
+onSceneReset(() => bindContactHitRing(null));

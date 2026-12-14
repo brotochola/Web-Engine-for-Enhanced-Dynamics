@@ -1,3 +1,5 @@
+import { onSceneReset } from './sceneReset.js';
+
 /**
  * DX-GUARDS: a mistake a game makes, said once per subject (a class, a scene, a key path) and rule. The text says
  * what is wrong, where, and how to fix it, in one line; `WeedJS: ` goes in front.
@@ -22,3 +24,5 @@ export function warnOnce(subject, rule, text) {
 export function resetWarnOnce() {
   said.clear();
 }
+// N-666: a scene loaded again warns again.
+onSceneReset(resetWarnOnce);

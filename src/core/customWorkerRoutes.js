@@ -10,6 +10,7 @@
 // with the fewest. A copy busy with a long message counts that one too, so it is skipped while idle ones exist.
 
 import { MAX_CUSTOM } from '../util/frameClock.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** A send() to a custom worker travels as { msg, data }: its own name, read only where the host reads its ports. */
 export const CUSTOM_SEND_ENVELOPE = 'weedCustomSend';
@@ -272,3 +273,5 @@ export class CustomWorkerRoutes {
 
 /** This thread's routes. */
 export const customWorkerRoutes = new CustomWorkerRoutes();
+
+onSceneReset(() => customWorkerRoutes.unbind());

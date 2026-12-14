@@ -6,6 +6,7 @@ import { debugWorkerLog } from '../util/debugLog.js';
 import { COLUMN_ANIMATION_INDEX_MAX, assertAtlasFrameIds, assertColumnAnimations } from './atlas/frameIds.js';
 import { AtlasTables } from './atlas/atlasTables.js';
 import { FOOTPRINT_TEXELS } from '../render/frameBase.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /**
  * A static sprite (setSprite) is its bigAtlas animation in SpriteRenderer's spritesheetId and animationState, u16 both
@@ -575,6 +576,12 @@ class SpriteSheetRegistry {
     return id < atlas.animationCount ? atlas.fullAnimationName(id) : atlas.fullFrameName(id - atlas.animationCount);
   }
 }
+
+// The scene's sheets go with it; N-666: and a wrong column warns again.
+onSceneReset(() => {
+  SpriteSheetRegistry.clearForSceneUnload();
+  _columnWarned.clear();
+});
 
 // ES6 module export
 

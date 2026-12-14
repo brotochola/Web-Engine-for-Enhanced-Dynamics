@@ -9,6 +9,8 @@
  * Not in a save, as LightingControl: a save made with one filter does not set it when it loads.
  */
 
+import { onSceneResetStatics } from '../util/sceneReset.js';
+
 /** A value as an error names it. */
 function describe(value) {
   return typeof value === 'string' ? `'${value}'` : String(value);
@@ -202,3 +204,6 @@ export class RendererControl {
     Atomics.store(w, RendererControl.WORDS.QUALITY_STEPS, v | 0);
   }
 }
+
+// N-666: the scene ends, and its control words' views go with it.
+onSceneResetStatics(RendererControl);

@@ -3,6 +3,7 @@
 // QuerySystem stays internal. Box2d.queryAABB is fixtures; Query.query is ECS.
 
 import { QuerySystem } from './querySystem.js';
+import { onSceneResetStatics } from '../util/sceneReset.js';
 
 const EMPTY = new Uint16Array(0);
 
@@ -69,3 +70,6 @@ export class Query {
     return this._system ? this._system.queryActiveEntitiesSlow(componentClasses) : EMPTY;
   }
 }
+
+// N-666: the scene ends, and its query system (its classes, its lists) goes with it.
+onSceneResetStatics(Query);

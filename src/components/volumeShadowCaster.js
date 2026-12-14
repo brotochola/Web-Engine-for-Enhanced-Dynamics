@@ -28,6 +28,7 @@ import { VOLUME_LAYER } from '../util/configDefaults.js';
 import { resolveGroundScaleY } from '../util/lightRadius.js';
 import { MeshRenderer, markMeshPaint } from './meshRenderer.js';
 import { Transform } from './transform.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const HEIGHT_ON_THE_FLOOR = 1e-3;
 
@@ -471,3 +472,11 @@ export class VolumeShadowCaster extends Component {
     VolumeShadowCaster.leaveLayer(i, ownMesh);
   }
 }
+
+// N-75: its views of the scene's memories go with the scene; N-666: so does its floor scale (the next scene's camera
+// sets its own), and its mistakes warn again.
+onSceneReset(() => {
+  VolumeShadowCaster.clearArrays();
+  VolumeShadowCaster.defaultFloorScaleY = 1;
+  resetVolumeShadowCasterWarns();
+});

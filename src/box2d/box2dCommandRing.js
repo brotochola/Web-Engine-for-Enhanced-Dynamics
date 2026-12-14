@@ -1,5 +1,6 @@
 // ESM facade over box2dCommandRingImpl.js (one logic source for importScripts + import).
 import './box2dCommandRingImpl.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const R = globalThis.Box2dCommandRing;
 
@@ -62,4 +63,6 @@ export const drainCommandRing = R.drainCommandRing;
 export const readCommandRingOverflow = R.readCommandRingOverflow;
 export const commandRingWritePosition = R.commandRingWritePosition;
 export const Box2dCommandRing = R;
+
+onSceneReset(() => bindCommandRing(null)); // it holds Transform.life
 export default R;

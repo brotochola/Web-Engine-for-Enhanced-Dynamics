@@ -9,6 +9,7 @@ import { RigidBody } from '../components/rigidBody.js';
 import { ShapeType } from '../util/configDefaults.js';
 import { BODY_DIRTY, markBodyDirty } from '../box2d/box2dBodySync.js';
 import { Transform } from '../components/transform.js';
+import { onSceneResetStatics } from '../util/sceneReset.js';
 
 const PICK_SLOP = 4;
 const _local = { begin: 0, count: 0, loop: 0, c: 1, s: 0, x: 0, y: 0 };
@@ -315,3 +316,6 @@ export class ChainPoints {
     return false;
   }
 }
+
+// N-666: the scene ends, and its chains' views and counts go with it (a next scene without chains binds none).
+onSceneResetStatics(ChainPoints);

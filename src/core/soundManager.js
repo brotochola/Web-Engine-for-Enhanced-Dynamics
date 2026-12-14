@@ -41,6 +41,7 @@ import {
   SOUND_LOOP,
   SOUND_START,
 } from './soundTable.js';
+import { onSceneResetStatics } from '../util/sceneReset.js';
 
 /**
  * AU-1: the pitches' own generator (mulberry32, one word a thread), so a sound never draws from the game's rng(): a sound
@@ -2050,6 +2051,11 @@ export class SoundManager {
     this._unlockHandler = null;
   }
 }
+
+// N-666: a kept worker's scene ends, and its sound table, channels, assets and views of the page's audio memories go with
+// it (every static back to its load value). Not on the page: it keeps its AudioContext, worklet and memories for the
+// next scene, which needs no new gesture (its reset is SoundManager.reset, in teardownSceneSharedState).
+if (SoundManager._isWorkerContext()) onSceneResetStatics(SoundManager);
 
 class AudioChannel {
   constructor(name) {

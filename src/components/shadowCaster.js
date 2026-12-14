@@ -26,6 +26,7 @@ import { LightOccluder } from './lightOccluder.js';
 import { SpriteRenderer } from './spriteRenderer.js';
 import { Transform } from './transform.js';
 import { VolumeShadowCaster, holdsVolume } from './volumeShadowCaster.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /**
  * DX-CASTER (plan §5.5, F9): how an entity casts, for the sun and for the lamps apart. AUTO is its sheet's default
@@ -645,6 +646,12 @@ export class ShadowCaster extends Component {
     if (dirty && i < dirty.length) dirty[i] = 1;
   }
 }
+
+// N-75: its views of the scene's memories go with the scene; N-666: and its mistakes warn again.
+onSceneReset(() => {
+  ShadowCaster.clearArrays();
+  resetShadowCasterWarns();
+});
 
 /**
  * The members that left the API (DX-CASTER, plan §5.5's migration table; no back compat), each with what replaces it. On the

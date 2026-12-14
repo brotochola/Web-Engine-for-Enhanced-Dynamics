@@ -577,8 +577,9 @@ Where `N = numberOfSpatialWorkers` and `L = numberOfLogicWorkers`. The bootstrap
 **Scene `destroy()`** (also runs when switching scenes via `loadScene`): terminates the workers. On a scene change with
 `keepWorkers` (the default) the spatial, logic, particle, pre-render and renderer workers are reset instead and wait in
 the engine's pool (`core/workerPool.js`) for the next scene's boot: `AbstractWorker._resetForNextScene` releases the
-scene, clears the engine's module state (`util/engineModuleReset.js`, the same function the page's teardown runs) and
-the names the scene put on the worker global, and a new instance of the worker class takes the global's messages. The
+scene, clears the engine's module state (`util/engineModuleReset.js`, the same function the page's teardown runs: it
+runs the reset each engine module registered beside its own state, `util/sceneReset.js`) and the names the scene put on
+the worker global, and a new instance of the worker class takes the global's messages. The
 renderer destroys its Pixi application, which loses its GPU context, and makes a new one on the next scene's canvas.
 Physics and the custom workers are always terminated. Then the scene runs `teardownSceneSharedState()`
 (`Layer.reset()`, pool resets, registry clears), `NavGrid.reset()` (closes the particle worker's port) and

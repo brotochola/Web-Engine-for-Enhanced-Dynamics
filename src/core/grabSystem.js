@@ -9,6 +9,7 @@ import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { pointInCollider } from '../util/colliderUtils.js';
 import { GameObject } from './gameObject.js';
 import { Camera } from './camera.js';
+import { onSceneResetStatics } from '../util/sceneReset.js';
 
 function isExplicitStatic(i) {
   return !!(RigidBody.active && RigidBody.active[i] && RigidBody.static[i]);
@@ -170,3 +171,6 @@ export class GrabSystem {
     RigidBody.sleeping[i] = 0;
   }
 }
+
+// N-666: the scene ends, and a drag or a toss in progress goes with it.
+onSceneResetStatics(GrabSystem);

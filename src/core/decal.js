@@ -9,6 +9,7 @@ import { resolveParticleOp, resolveParticleColorOp } from '../util/particleTween
 import { spinPause } from '../util/spinPause.js';
 import { streamBytes } from '../util/streamBytes.js';
 import { DECAL_RECT_WHOLE } from '../util/decalTileRects.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const STAMP_HDR_WRITE = 0;
 const STAMP_HDR_READ = 1;
@@ -581,3 +582,9 @@ export class Decal {
     return { ok: true, restored: kept.length };
   }
 }
+
+onSceneReset(() => {
+  Decal.bindStampRing(null);
+  Decal.bindStampApply(null);
+  Decal.bindAtlas(null);
+});
