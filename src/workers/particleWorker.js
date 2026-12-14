@@ -978,12 +978,16 @@ class ParticleWorker extends AbstractWorker {
    * snapshot keeps the pool's order (each change is the list's own); the outside and swaying lists lose a member by
    * taking their last one in its place (nobody reads their order); the attached list keeps the snapshot's order (its
    * orphans despawn in that order).
+   * N-672: where the GPU draws the world's decorations (E-203) the grid's test never runs, so its index is never the
+   * snapshot's: there the replay needs no index and keeps no outside list. The rows it reads are the CPU's list's, which
+   * the copy wrote (_listAttachedDecorations).
    */
   _replayDecorationChanges() {
     const from = this._decoSnapshotEpoch;
     const copies = this._decoSnapshotCopies;
     const cellOf = DecorationSpatial.cellOf;
-    if (from < 0 || this._decoIndexedCopy !== copies || cellOf === null) return false;
+    const outside = !this._decoOnGpu;
+    if (from < 0 || (outside && (this._decoIndexedCopy !== copies || cellOf === null))) return false;
     const changes = this._decoChanges;
     const now = DecorationPool.takeListChanges(from, changes);
     if (now < 0) return false;
@@ -1004,7 +1008,7 @@ class ParticleWorker extends AbstractWorker {
         // A spawn: its decoration on the new last row.
         snap[row] = slot;
         snapPos[slot] = row;
-        if (cellOf[slot] < 0) this._addOutsideDecoration(slot);
+        if (outside && cellOf[slot] < 0) this._addOutsideDecoration(slot);
         if (swaying && sway[slot] !== SWAY_OFF && !(this._decoOnGpu && decorationOnGpu(slot, (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0))) {
           this._addSwayingDecoration(slot);
         }
@@ -1014,7 +1018,7 @@ class ParticleWorker extends AbstractWorker {
       } else if (next === count - 1 && row <= next && snap[next] === slot) {
         // A despawn: the decoration on `row` leaves, the last row's takes its place.
         const gone = snap[row];
-        this._removeOutsideDecoration(gone);
+        if (outside) this._removeOutsideDecoration(gone);
         if (swaying) this._removeSwayingDecoration(gone);
         if (attached) this._removeAttachedDecoration(gone, row);
         if (row < next) {
@@ -1031,7 +1035,7 @@ class ParticleWorker extends AbstractWorker {
     this._decoSnapshotEpoch = now;
     const copied = copies + 1;
     this._decoSnapshotCopies = copied;
-    this._decoIndexedCopy = copied;
+    if (outside) this._decoIndexedCopy = copied;
     if (swaying) this._swayingCopy = copied;
     this._decoReplays++;
     return true;
@@ -1130,6 +1134,9 @@ class ParticleWorker extends AbstractWorker {
    * E-203: where the renderer draws the world's decorations from its copy on the GPU, the list holds every decoration
    * the CPU still draws (_drawnByCpu): the attached ones and those on a layer drawn elsewhere. Its readers skip the
    * ones they do not want (the attached pass, those without a parent).
+   * N-672: each listed one's snapshot row too (_decoSnapPos), which keeps the list in row order when a change is
+   * replayed: the grid's index writes every row again, the same, where it runs; where the GPU draws the world's
+   * decorations it does not, and the replay reads these.
    */
   _listAttachedDecorations() {
     const out = this._attachedDecorationSnapshot;
@@ -1139,12 +1146,16 @@ class ParticleWorker extends AbstractWorker {
       return;
     }
     const snap = this._activeDecorationSnapshot;
+    const snapPos = this._decoSnapPos;
     const count = this._activeDecorationSnapshotCount;
     const noParent = this._noParent;
     let n = 0;
     for (let k = 0; k < count; k++) {
       const i = snap[k];
-      if (this._drawnByCpu(i, noParent)) out[n++] = i;
+      if (this._drawnByCpu(i, noParent)) {
+        out[n++] = i;
+        snapPos[i] = k;
+      }
     }
     this._attachedDecorationSnapshotCount = n;
   }
