@@ -111,7 +111,7 @@ class Emitter extends GameObject {
       x: this.flip ? 20 : W - 20,
       y: this.flip ? FOOT_Y - GAP : FOOT_Y + GAP,
       z: HEIGHT_PX - 60,
-      vx: this.flip ? 12 : -12,
+      vx: this.flip ? 720 : -720, // px/s
       gravity: 0,
       lifespan: 2000,
       streakMs: 100,
@@ -145,7 +145,7 @@ export class UnshadedParticleDepthScene extends Scene {
     spatial: { numberOfSpatialWorkers: 0, cellSize: 512, maxNeighbors: 0 },
     logic: { numberOfLogicWorkers: 1 },
     physics: { enabled: false, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 256, decals: false },
+    particle: { maxParticlesPerThread: 256, decals: false },
     renderer: {
       backend: BACKEND,
       ySort: true,
