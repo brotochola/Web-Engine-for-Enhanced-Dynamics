@@ -20,8 +20,14 @@ are, and what those numbers may decide. The protocol for speed claims stays [HOW
 `status <name>` lists the jobs (the public API, no login). A push to `ci/*` is public while the branch exists.
 
 **The checks** ([`.github/workflows/checks.yml`](../../.github/workflows/checks.yml)) run on every pull request to main
-and every push to it: the node suite, the demos' suite and `check:types`, on one Linux x64 VM. A red check means the
-change does not merge; it measures nothing.
+and every push to it, two jobs on two Linux x64 VMs side by side. *Suites and types*: the node suite, the demos' suite,
+`check:types` and `npm run lint` (eslint.config.js: an error fails, a warning does not); a failing node test's name is
+an annotation of the run, which the public API shows without a login
+(`/repos/<owner>/<repo>/check-runs/<job id>/annotations`). *Bundle and browser* (about 5 minutes): Playwright's Chromium,
+`make_bundle`, `test:node:bundle`, `test:bundle` (the embed, every bundle drawing in a page, START.md walked), and on
+SwiftShader (`--software-gl`: the VM has no GPU) the scene cycle (`sceneCycleSmoke.mjs`), the play test
+(`predatorPlaySmoke.mjs`) and one capture (`compareCaptures.mjs`: two of DX-DUALPATH's paths byte for byte, and
+`--min-drawn`: neither picture black or empty). A red check means the change does not merge; it measures nothing.
 
 **The nightly** ([`.github/workflows/nightly.yml`](../../.github/workflows/nightly.yml), DX-CI phase 5) needs no request:
 every night at 04:17 UTC, or by hand from the Actions tab, it runs the node suite and six fast kernels (kernelSmoke:

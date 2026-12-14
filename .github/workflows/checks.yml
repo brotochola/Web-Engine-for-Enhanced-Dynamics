@@ -42,7 +42,12 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Node suite
-        run: npm run test:node
+        id: node
+        run: npm run test:node 2>&1 | tee node-suite.log
+      # What failed, as annotations: the run's page and the public API show them without the log, which needs a login.
+      - name: Failing node tests
+        if: ${{ failure() && steps.node.outcome == 'failure' }}
+        run: grep -E '^ *not ok |^test at |^✖ ' node-suite.log | grep -v '# SKIP' | head -40 | sed -E 's/^ */::error title=node suite::/'
       - name: Demos' suite
         if: ${{ !cancelled() }}
         run: npm run test:demos
