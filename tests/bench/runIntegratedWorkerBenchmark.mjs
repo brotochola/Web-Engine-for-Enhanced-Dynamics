@@ -683,6 +683,21 @@ async function main() {
     // anything loads.
     if (headed) await restoreMinimizedWindow(page);
 
+    // HOW_WE_MEASURE tool 9: the CPU time of every process of this browser (CDP SystemInfo.getProcessInfo: the browser,
+    // GPU, renderer and utility processes) at the measure window's start and end, which the page's harness marks
+    // (__weedProcessCpuMark). Chromium only.
+    const processCpu = { begin: NaN, end: NaN, processes: 0 };
+    if (!stockFirefox && cliArgs.browser !== 'playwright-firefox') {
+      const browserCdp = await browser.newBrowserCDPSession();
+      await page.exposeFunction('__weedProcessCpuMark', async (tag) => {
+        const info = await browserCdp.send('SystemInfo.getProcessInfo');
+        let seconds = 0;
+        for (const p of info.processInfo) seconds += p.cpuTime;
+        processCpu[tag] = seconds;
+        processCpu.processes = info.processInfo.length;
+      });
+    }
+
     page.on('pageerror', (error) => {
       console.error('[benchmark page error]', error);
     });
@@ -918,6 +933,9 @@ async function main() {
       console.warn(`WARNING: the window was minimized for about ${windowState.minimizedMs} ms during this run: these numbers are not the scene's`);
     }
 
+    if (Number.isFinite(processCpu.begin) && Number.isFinite(processCpu.end)) {
+      result.processCpu = { cpuMs: (processCpu.end - processCpu.begin) * 1000, processes: processCpu.processes };
+    }
     result.metadata = {
       ...result.metadata,
       windowState,
@@ -957,6 +975,14 @@ async function main() {
       }
     }
     console.log(`Main thread average FPS: ${result.mainThread.averageFPS.toFixed(2)}`);
+    if (result.processCpu) {
+      const fps = result.mainThread.exactFPS ?? result.mainThread.averageFPS;
+      const frames = fps * (result.measurementDurationMs / 1000);
+      console.log(
+        `Process CPU: ${result.processCpu.cpuMs.toFixed(0)} ms over the window (${result.processCpu.processes} processes)` +
+          (frames > 0 ? `, ${(result.processCpu.cpuMs / frames).toFixed(2)} ms a presented frame` : ''),
+      );
+    }
     // Name the scene that actually ran, next to the number it produced.
     // A wrong-scene run is otherwise indistinguishable from a right one: the
     // same 60.00 FPS, the same worker lines, exit 0.

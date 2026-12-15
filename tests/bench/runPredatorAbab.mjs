@@ -274,6 +274,12 @@ const PRESENTED_KEY = 'MAIN_FPS';
  * frames drawn; at the page's rate (E-82's case: the page fell while Pixi kept up) it judges MAIN_FPS as before.
  */
 const DRAWN_KEY = 'DRAWN_FPS';
+/**
+ * HOW_WE_MEASURE tool 9: the browser's process CPU (every process, the OS's CPU time) over the window, a presented
+ * frame. Reported beside the presented frames, not judged: a change that moves work between workers or adds one
+ * declares it.
+ */
+const CPU_FRAME_KEY = 'PROCESS_CPU_MS_FRAME';
 const GPU_BOUND = 0.9;
 
 const LOAD_GATE_MIN = { VISIBLE_PARTICLES: 1000, DECAL_STAMPS: 8, FLOWFIELDS_COMPUTED: 1, FLOWFIELDS_SERVICED: 1, PATHS_COMPUTED: 1 };
@@ -375,6 +381,11 @@ export function predatorMetrics(report) {
   // N-121: Pixi's frames drawn over the window.
   const windowMs = report.measurementDurationMs;
   if (Number.isFinite(out.renderer_FRAMES) && windowMs > 0) out[DRAWN_KEY] = out.renderer_FRAMES / (windowMs / 1000);
+  // HOW_WE_MEASURE tool 9: the browser's process CPU a presented frame over the window (runIntegratedWorkerBenchmark).
+  const cpuMs = report.processCpu?.cpuMs;
+  if (Number.isFinite(cpuMs) && Number.isFinite(out[PRESENTED_KEY]) && out[PRESENTED_KEY] > 0 && windowMs > 0) {
+    out[CPU_FRAME_KEY] = cpuMs / (out[PRESENTED_KEY] * (windowMs / 1000));
+  }
 
   // Sub-timers, namespaced by worker kind so two workers can publish the same
   // one without colliding (`preRender_EMIT_MS` is not `renderer_EMIT_MS`).
@@ -796,6 +807,7 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
     };
   };
   if (otherKey !== null && everyPair(otherKey.key)) presentedOther = framesOf(otherKey);
+  const processCpu = everyPair(CPU_FRAME_KEY) ? framesOf({ key: CPU_FRAME_KEY, source: 'cpu' }) : null;
   const fa = pairs.map((p) => p.A?.[presentedKey.key]).filter(Number.isFinite);
   const fb = pairs.map((p) => p.B?.[presentedKey.key]).filter(Number.isFinite);
   if (pairs.length && fa.length === pairs.length && fb.length === pairs.length) {
@@ -887,7 +899,7 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
     }
   }
 
-  return { verdict, owner, ownerJudged, metric, attributed, kinds, presented, presentedOther, throughput, load, reasons, muted, regress, noisy, belowFloor };
+  return { verdict, owner, ownerJudged, metric, attributed, kinds, presented, presentedOther, processCpu, throughput, load, reasons, muted, regress, noisy, belowFloor };
 }
 
 async function main() {
@@ -1203,6 +1215,14 @@ export function printDecision(name, decision) {
     console.log(
       `${(po.source === 'drawn' ? 'drawn' : 'presented').padEnd(10)} ${po.baseMedian.toFixed(1)} → ${po.hypMedian.toFixed(1)} fps  ` +
         `paired ${po.pairedDeltaPct >= 0 ? '+' : ''}${po.pairedDeltaPct.toFixed(1)}%  (reported, not judged)`,
+    );
+  }
+  if (decision.processCpu) {
+    const pc = decision.processCpu;
+    console.log(
+      `${'cpu/frame'.padEnd(10)} ${pc.baseMedian.toFixed(2)} → ${pc.hypMedian.toFixed(2)} ms  ` +
+        `paired ${pc.pairedDeltaPct >= 0 ? '+' : ''}${pc.pairedDeltaPct.toFixed(1)}%  more ${Math.round(pc.higherFraction * pc.deltas.length)}/${pc.deltas.length}  ` +
+        '(the browser\x27s processes, reported, not judged)',
     );
   }
   // E-32. A muted key prints its numbers, its cv and the band it was measured

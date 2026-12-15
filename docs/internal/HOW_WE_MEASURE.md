@@ -641,6 +641,9 @@ Planned tools, each in its own commit before the measurements that use it:
    [`e34ProcessTreeCpu.ps1`](../../tests/bench/e34ProcessTreeCpu.ps1)), divided by the presented frames. A
    change that moves work between workers, adds a thread or changes how one waits declares it as a
    secondary: 3 % more in 75 % of the pairs is a regression.
+   **Built 2026-12-15, reported:** `runIntegratedWorkerBenchmark.mjs` reads every process of the browser through
+   CDP `SystemInfo.getProcessInfo` when the page's harness begins and ends the window and prints `Process CPU`;
+   `runPredatorAbab.mjs` prints the `cpu/frame` row (`PROCESS_CPU_MS_FRAME`), not judged yet. Chromium only.
 10. A frame stamp for input-to-present latency: an input's time travels with the frame through logic,
     pre-render and Pixi and is read at the present. **Built 2026-11-12** (E-197): `--input-every <ms>` moves the
     mouse through a run and the renderer reports `INPUT_LAG_MS` with its p95.

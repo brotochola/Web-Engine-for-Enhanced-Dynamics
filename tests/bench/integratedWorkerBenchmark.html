@@ -535,6 +535,9 @@
       }
       stopSampling();
       session.startSnapshot = session.reader.snapshot(performance.now(), { totals: true });
+      // HOW_WE_MEASURE tool 9: the runner reads the browser's process CPU at the window's start and end (a binding it
+      // exposes on Chromium; absent elsewhere). Not awaited: the read lands a few ms into the window.
+      if (typeof globalThis.__weedProcessCpuMark === 'function') globalThis.__weedProcessCpuMark('begin');
       session.sampleSnapshots = [];
       session.sampleTimer = setInterval(() => {
         if (!session) return;
@@ -550,6 +553,7 @@
       }
       stopSampling();
       stopSeries();
+      if (typeof globalThis.__weedProcessCpuMark === 'function') await globalThis.__weedProcessCpuMark('end');
 
       const endSnapshot = session.reader.snapshot(performance.now(), { totals: true });
       const startSnapshot = session.startSnapshot || endSnapshot;
