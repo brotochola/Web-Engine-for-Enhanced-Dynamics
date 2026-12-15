@@ -40,14 +40,14 @@ async function run(seed, g, check) {
   const scene = makeScene(seed, { cones: 0.5 });
   const jsBoot = await bootPreRenderGather(scene, { groundScaleY: g });
   // CR-38: the kernel's JS twin, which (as pre-render's JS gather did) culls nothing by the wedge.
-  jsBoot.pre._visGather = visibilityGatherJs(jsBoot.pre);
+  jsBoot.pre._wallRows._visGather = visibilityGatherJs(jsBoot.pre);
   const jsFrames = [];
   for (const t of TIMES) {
     writeFrame(jsBoot, t, { scene });
     jsFrames.push(runFrame(jsBoot));
   }
   const kBoot = await bootPreRenderGather(scene, { groundScaleY: g });
-  assert.ok(kBoot.pre._visGather, 'the gather kernel is bound');
+  assert.ok(kBoot.pre._wallRows._visGather, 'the gather kernel is bound');
   TIMES.forEach((t, f) => {
     writeFrame(kBoot, t, { scene });
     check(scene, jsFrames[f], runFrame(kBoot));

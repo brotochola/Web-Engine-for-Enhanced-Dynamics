@@ -43,7 +43,7 @@ function published(rows) {
 async function play(boot, seed, steps, wallCache) {
   const scene = stillScene(seed);
   const b = await boot(scene, { wallCache, maxNeighbors: 512 });
-  const kernel = b.pre._visSweep;
+  const kernel = b.pre._wallRows._visSweep;
   const sweep = kernel.sweep;
   let calls = 0;
   kernel.sweep = (...args) => {
@@ -57,7 +57,7 @@ async function play(boot, seed, steps, wallCache) {
     writeFrame(b, 0);
     for (const lamp of hidden) LightEmitter.active[lamp] = 0;
     // The frame loop's turn of the two buffers (selectWriteBuffers).
-    b.pre._wallRowsWrite = b.pre._wallRowBuffers[f & 1];
+    b.pre._wallRows._wallRowsWrite = b.pre._wallRows._wallRowBuffers[f & 1];
     calls = 0;
     frames.push(published(runFrame(b)));
     sweeps.push(calls);
@@ -149,7 +149,7 @@ function randomSteps(seed, count) {
 /** CR-38: the gather's JS twin in the kernel's place (tests/reference/visibilityGatherJs.mjs). */
 async function bootPreRenderTwin(scene, opts) {
   const boot = await bootPreRenderGather(scene, opts);
-  boot.pre._visGather = visibilityGatherJs(boot.pre);
+  boot.pre._wallRows._visGather = visibilityGatherJs(boot.pre);
   return boot;
 }
 

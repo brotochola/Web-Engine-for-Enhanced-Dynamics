@@ -27,10 +27,10 @@ function stillScene(seed) {
 function frame(boot, f) {
   const { pre } = boot;
   writeFrame(boot, 0);
-  pre._wallRowsWrite = pre._wallRowBuffers[f & 1];
+  pre._wallRows._wallRowsWrite = pre._wallRows._wallRowBuffers[f & 1];
   runFrame(boot);
-  const at = pre._wallSignatureAt;
-  return [pre._wallRowsWrite.header[at], pre._wallRowsWrite.header[at + 1]];
+  const at = pre._wallRows._wallSignatureAt;
+  return [pre._wallRows._wallRowsWrite.header[at], pre._wallRows._wallRowsWrite.header[at + 1]];
 }
 
 test('OL-10: pre-render signs still frames alike in both buffers, and a moved wall or lamp changes the signature', async () => {

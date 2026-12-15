@@ -25,13 +25,14 @@ import { GATHER_EVENT_BYTES } from '../../src/util/wasmMemoryMap.js';
 import { MAX_POLYGON_VERTICES } from '../../src/util/configDefaults.js';
 
 /**
- * A gather with bindVisibilityGather's shape that runs in JS, for pre-render's `_visGather`. The worker must have
+ * A gather with bindVisibilityGather's shape that runs in JS, for pre-render's walls' sweep's `_visGather` (its WallRowsPass,
+ * `pre._wallRows`; LW-2). The worker must have
  * bound the kernel first (the placed memory: tests/helpers/visibilityWired.mjs bootPreRenderGather), so its column
  * table is written as for the kernel: the twin takes the kernel's buffer and event count.
  * @param {object} pre a pre-render worker the harness booted
  */
 export function visibilityGatherJs(pre) {
-  const k = pre._visGather;
+  const k = pre._wallRows._visGather;
   if (!k) throw new Error('visibilityGatherJs: the worker has no gather kernel bound (boot it with bootPreRenderGather)');
   const events = k.events;
   const eventBuffer = new ArrayBuffer(events * GATHER_EVENT_BYTES);
@@ -85,17 +86,19 @@ function gatherLightJs(pre, lightIdx, args, results, evI32, evF64, maxEvents) {
   const polyCentroidX = Collider.polyCentroidX;
   const polyCentroidY = Collider.polyCentroidY;
   const fixtureCountArr = Collider.fixtureCount;
-  const kind = pre._vpOccKind;
-  const cX = pre._vpCircleX;
-  const cY = pre._vpCircleY;
-  const cR = pre._vpCircleR;
-  const vertStart = pre._vpVertStart;
-  const vertCountArr = pre._vpVertCount;
-  const vertsX = pre._vpVertsX;
-  const vertsY = pre._vpVertsY;
-  const maxOccluders = pre._vpMaxOccluders;
-  const wallOccCode = pre._wallOccCode;
-  const pose = pre._displayPoseOut;
+  // LW-2: the scratch is the walls' sweep's (WallRowsPass), the poses the worker's.
+  const walls = pre._wallRows;
+  const kind = walls._vpOccKind;
+  const cX = walls._vpCircleX;
+  const cY = walls._vpCircleY;
+  const cR = walls._vpCircleR;
+  const vertStart = walls._vpVertStart;
+  const vertCountArr = walls._vpVertCount;
+  const vertsX = walls._vpVertsX;
+  const vertsY = walls._vpVertsY;
+  const maxOccluders = walls._vpMaxOccluders;
+  const wallOccCode = walls._wallOccCode;
+  const pose = walls._displayPoseOut;
   const heads = ColliderFixture.head;
 
   let occCount = 0;

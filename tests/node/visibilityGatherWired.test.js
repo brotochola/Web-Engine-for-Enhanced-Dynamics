@@ -27,7 +27,7 @@ function frames(boot, scene) {
 }
 
 function countGather(pre) {
-  const g = pre._visGather;
+  const g = pre._wallRows._visGather;
   const calls = { n: 0 };
   for (const key of ['gather16', 'gather32']) {
     const fn = g[key];
@@ -56,15 +56,15 @@ async function compare(seed, sceneOpts, bootOpts, label, rasterJs = false) {
   const scene = makeScene(seed, sceneOpts);
   // The JS gather: the kernel's JS twin in its place, on the same placed memory.
   const jsBoot = await bootPreRenderGather(scene, bootOpts);
-  assert.ok(jsBoot.pre._visGather, `${label}: the kernel is bound`);
-  jsBoot.pre._visGather = visibilityGatherJs(jsBoot.pre);
-  if (rasterJs) jsBoot.pre._visCollectSolid = collectSolidJs;
-  assert.equal(jsBoot.pre._visMemory, jsBoot.memory, `${label}: the visibility memory is placed in the shared memory`);
+  assert.ok(jsBoot.pre._wallRows._visGather, `${label}: the kernel is bound`);
+  jsBoot.pre._wallRows._visGather = visibilityGatherJs(jsBoot.pre);
+  if (rasterJs) jsBoot.pre._wallRows._visCollectSolid = collectSolidJs;
+  assert.equal(jsBoot.pre._wallRows._visMemory, jsBoot.memory, `${label}: the visibility memory is placed in the shared memory`);
   const js = frames(jsBoot, scene);
   const kBoot = await bootPreRenderGather(scene, bootOpts);
-  if (rasterJs) kBoot.pre._visCollectSolid = collectSolidJs;
-  assert.ok(kBoot.pre._visGather, `${label}: the kernel is bound`);
-  assert.equal(kBoot.pre._visMemory, kBoot.memory);
+  if (rasterJs) kBoot.pre._wallRows._visCollectSolid = collectSolidJs;
+  assert.ok(kBoot.pre._wallRows._visGather, `${label}: the kernel is bound`);
+  assert.equal(kBoot.pre._wallRows._visMemory, kBoot.memory);
   const calls = countGather(kBoot.pre);
   const k = frames(kBoot, scene);
   const n = sameFrames(js, k, label);

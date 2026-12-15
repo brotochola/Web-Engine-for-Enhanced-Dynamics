@@ -117,7 +117,7 @@ async function playFrames(bootWorker, wallRow, frames) {
   const { bootPreRender, bootPreRenderGather, makeScene, runFrame, writeFrame } = await import('../helpers/visibilityWired.mjs');
   const boot = bootWorker === 'gather' ? bootPreRenderGather : bootPreRender;
   const b = await boot(makeScene(0x0a11, SCENE), { wallCache: false, maxNeighbors: 512, wallRow });
-  const kernel = b.pre._visSweep;
+  const kernel = b.pre._wallRows._visSweep;
   const row = kernel.row;
   let calls = 0;
   kernel.row = (...args) => {
@@ -127,7 +127,7 @@ async function playFrames(bootWorker, wallRow, frames) {
   const out = [];
   for (let f = 0; f < frames; f++) {
     writeFrame(b, f * 0.05);
-    b.pre._wallRowsWrite = b.pre._wallRowBuffers[f & 1];
+    b.pre._wallRows._wallRowsWrite = b.pre._wallRows._wallRowBuffers[f & 1];
     const rows = runFrame(b);
     out.push(rows.lamps.map((lamp, r) => {
       const o = r * rows.rowFloats;

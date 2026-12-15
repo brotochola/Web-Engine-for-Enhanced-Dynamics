@@ -196,7 +196,7 @@ const boundY = (e, t) => Math.fround(bounce(e.y, e.vy, t, 20, 1800 - 20));
 test('the rows say what the polygons say (the gather\'s JS twin)', async (t) => {
   await compare(t, async (sc) => {
     const worker = await bootPreRenderGather(sc, { maxNeighbors: 512 });
-    worker.pre._visGather = visibilityGatherJs(worker.pre);
+    worker.pre._wallRows._visGather = visibilityGatherJs(worker.pre);
     return worker;
   });
 });
@@ -204,7 +204,7 @@ test('the rows say what the polygons say (the gather\'s JS twin)', async (t) => 
 test('the rows say what the polygons say (the gather in visibilityGather.wasm)', async (t) => {
   await compare(t, async (sc) => {
     const worker = await bootPreRenderGather(sc, { maxNeighbors: 512 });
-    assert.ok(worker.pre._visGather, 'the gather kernel is bound');
+    assert.ok(worker.pre._wallRows._visGather, 'the gather kernel is bound');
     return worker;
   });
 });
