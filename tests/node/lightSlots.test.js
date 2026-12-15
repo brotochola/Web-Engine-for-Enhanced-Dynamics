@@ -195,6 +195,8 @@ test('two threads: the reader never sees a slot torn by the writer', async () =>
     const { workerData, parentPort } = require('node:worker_threads');
     import(workerData.url).then((L) => {
       const a = new Int32Array(workerData.sab);
+      // The rounds start at the writer's first publish: a writer thread that started late left every round empty.
+      while (L.lightSlotSerial(Atomics.load(a, 0)) === 0);
       for (let r = 0; r < workerData.rounds; r++) {
         const taken = L.lightSlotAcquire(a, 0);
         if (taken === 0) continue;
