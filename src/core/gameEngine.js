@@ -638,7 +638,7 @@ class GameEngine {
    * @param {object} scene
    * @returns {boolean}
    */
-  isGpuLost(scene) {
+  _isGpuLost(scene) {
     return this._gpuLoss?.scene === scene || this._gpuLostInLoad?.scene === scene;
   }
 

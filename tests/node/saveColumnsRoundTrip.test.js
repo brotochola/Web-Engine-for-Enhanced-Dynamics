@@ -277,12 +277,12 @@ test('a save leaves the decals out while the GPU is lost, with one warning, and 
     // Not lost: the floor is read back.
     assert.equal((await captureSavePayload(scene, CAPTURE)).decals.tiles.length, 1);
     assert.equal(floor.state.reads, 1);
-    // Lost (GameEngine.isGpuLost): no readback, decals null, one warning however many saves.
-    scene.game = { isGpuLost: (s) => s === scene };
+    // Lost (GameEngine._isGpuLost): no readback, decals null, one warning however many saves.
+    scene.game = { _isGpuLost: (s) => s === scene };
     for (let k = 0; k < 2; k++) assert.equal((await captureSavePayload(scene, CAPTURE)).decals ?? null, null);
     assert.equal(warnings.filter((w) => /GPU is lost: this save carries no decals/.test(w)).length, 1);
     // The restart's own save: decals null whether or not the engine says lost yet, and no word about it.
-    scene.game = { isGpuLost: () => false };
+    scene.game = { _isGpuLost: () => false };
     assert.equal((await captureSavePayload(scene, { ...CAPTURE, leaveDecalsOut: true })).decals ?? null, null);
     assert.equal(floor.state.reads, 1, 'no readback after the first');
     assert.equal(floor.received.length, 1);

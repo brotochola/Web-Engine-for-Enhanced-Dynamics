@@ -44,7 +44,7 @@ function engineFor(scene) {
       return true;
     },
   };
-  for (const name of ['_onGpuLost', '_onGpuRestored', '_restartAfterGpuLoss', '_takeGpuLostInLoad', '_captureGpuLossSave', 'isGpuLost']) {
+  for (const name of ['_onGpuLost', '_onGpuRestored', '_restartAfterGpuLoss', '_takeGpuLostInLoad', '_captureGpuLossSave', '_isGpuLost']) {
     engine[name] = GameEngine.prototype[name];
   }
   scene.game = engine;
@@ -75,16 +75,16 @@ test('a GPU-loss save carries no decals and never asks the Pixi worker for them,
   assert.equal(engine._gpuLoss, null);
 });
 
-test('isGpuLost is true for the scene from the loss to its restart, and while a load was told of it', () => {
+test('_isGpuLost is true for the scene from the loss to its restart, and while a load was told of it', () => {
   const { scene } = sceneWithFloor();
   const { engine } = engineFor(scene);
-  assert.equal(engine.isGpuLost(scene), false);
+  assert.equal(engine._isGpuLost(scene), false);
   engine._gpuLoss = { scene };
-  assert.equal(engine.isGpuLost(scene), true);
-  assert.equal(engine.isGpuLost({}), false, 'another scene');
+  assert.equal(engine._isGpuLost(scene), true);
+  assert.equal(engine._isGpuLost({}), false, 'another scene');
   engine._gpuLoss = null;
   engine._gpuLostInLoad = { scene, backend: 'webgl', restored: false };
-  assert.equal(engine.isGpuLost(scene), true);
+  assert.equal(engine._isGpuLost(scene), true);
 });
 
 test('a save made while the GPU is lost carries decals null and warns once; a save made before reads the floor back', async () => {

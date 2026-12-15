@@ -184,7 +184,7 @@ async function captureStoppedWorld(scene, options) {
     let decals = null;
     if (options.leaveDecalsOut === true) {
       // the caller knows the GPU is gone (GameEngine._captureGpuLossSave): the restart comes back with a clean floor
-    } else if (scene.game?.isGpuLost?.(scene) === true) {
+    } else if (scene.game?._isGpuLost?.(scene) === true) {
       if (scene.config?.particle?.decals && !warnedDecalsLost.has(scene)) {
         warnedDecalsLost.add(scene);
         console.warn('[SaveGame] the GPU is lost: this save carries no decals');
