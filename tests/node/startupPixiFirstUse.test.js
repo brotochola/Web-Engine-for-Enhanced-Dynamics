@@ -25,6 +25,8 @@ const GL_SHADERS = {
   faceFrag: readShader('faceMap.frag.glsl'),
   meshUvFillVert: readShader('meshUvFill.vert.glsl'),
   meshUvFillFrag: readShader('meshUvFill.frag.glsl'),
+  gpuParticleVert: readShader('gpuParticle.vert.glsl'),
+  decalStampFrag: readShader('decalStamp.frag.glsl'),
 };
 
 /** The programs made while `fn` runs (GlProgram.weedMade, as the worker's init collects them). */
@@ -98,3 +100,18 @@ test('without the maps or a UV mesh, no program is made for them', async () => {
   assert.deepEqual(made.map(nameOf), []);
 });
 
+
+test("DX-GPUDECALS: with decals and a GPU particle layer, the landings' programs are made at init, and their first draws get them", async () => {
+  const px = await glRenderer();
+  px.particleLayers.batches = [{}];
+  assert.deepEqual(programsMadeBy(() => px._makeFirstUsePrograms()).map(nameOf), [], 'decals off: none');
+  px.decalsEnabled = true;
+  const made = programsMadeBy(() => px._makeFirstUsePrograms());
+  assert.deepEqual(made.map(nameOf).sort(), ['gpu-particle-landings', 'gpu-particle-stamps']);
+  // The first call that stays on the floor makes its landing pass and its stamp lists by the same calls.
+  const later = programsMadeBy(() => {
+    assert.ok(made.includes(px.decalLandings.landingProgram()), 'the landing pass');
+    assert.ok(made.includes(px.decalLandings.stampProgram()), 'the stamps');
+  });
+  assert.equal(later.length, 0, 'no program made after init');
+});

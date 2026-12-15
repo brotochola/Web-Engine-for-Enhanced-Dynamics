@@ -4096,6 +4096,12 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     const shaders = this._engineShaders;
     // E-177: the keyed statics scatter's program (_scatterStaticsGl; compiled and linked here, as on its first call).
     if (batch !== null && batch.keyed && renderer.gl) this._staticsScatterGl = createStaticsScatterGl(renderer.gl);
+    // DX-GPUDECALS: the landings' programs (gpuParticleLandings.js), which the first call that stays on the floor made:
+    // Predator's renderer waited for their link in play.
+    if (this.decalsEnabled && this.particleLayers.batches.length > 0) {
+      this.decalLandings.landingProgram();
+      this.decalLandings.stampProgram();
+    }
     // DX-FACES, DX-GBUF, DX-UNSHADED: the light's passes over the entities (_renderFaceMap, _renderUnshaded).
     if (batch !== null && this.lightingEnabled) {
       const maps = this.assets.atlasMapsSource ?? this.lighting.emptyMapsSource();
