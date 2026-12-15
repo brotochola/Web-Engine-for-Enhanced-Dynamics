@@ -193,7 +193,8 @@ Each point was checked in the code. The design is built on these.
    last ones. With rows two frames old, the maps can be drawn before the queue arrives.
 10. **The reason the sprites go before the shadows stops applying.** E-191's order makes the statics this frame's
     for rows of this frame. Rows of F − 2 point at statics Pixi uploaded when it drew F − 2 or F − 1. The rule
-    that replaces the order: the early maps draw only rows no newer than the last queue frame Pixi drew.
+    that replaces the order: the early maps draw only rows no newer than the last queue frame Pixi drew (LW-8: no newer
+    than the frame after it, which the renderer's next frame takes or passes).
 11. **Work before the queue wait has been tried once.** The decal tiles went up before the wait (E-339) and were
     moved back (N-518): the upload ran while the particle worker stamped the same tiles, and both paid. The flush
     alone cost nothing. The lesson for this plan: what Pixi does early must not touch memory another worker is
@@ -264,7 +265,7 @@ At Pixi's frame F, in the steady state:
 - **A guard for the torn read.** `renderQueueSync` gains one word: the frame pre-render has begun to write. The
   worker checks it after the scan. If pre-render began to rewrite the slot (the worker ran over), the pack is thrown
   away and counted, and the last light frame stays.
-- **Pixi's early part draws only rows no newer than the last queue frame it drew** (point 10). Otherwise the maps
+- **Pixi's early part draws only rows no newer than the last queue frame it drew** (point 10; LW-8: the frame after it). Otherwise the maps
   wait until after the sprites, where they are today.
 - **A camera jump** past `LIGHT_FOLLOW_MAX_PX` is seen only after the queue arrives. That frame redraws the maps
   after the sprites with the frame's camera, as today. It is the rare path and keeps today's code.

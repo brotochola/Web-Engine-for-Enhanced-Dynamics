@@ -378,8 +378,9 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
    the camera it drew with last. It works out which halves of the light (the shadow maps, the light itself) the next
    frame does (`lighting.updateInterval`). On a maps' frame it takes the newest light slot the lighting worker
    published (`lightSlotAcquire`, so the worker writes the other one); when that pack is newer than the one its maps
-   were last drawn from and was made from a queue no newer than the last one it drew (shadow rows are never drawn with
-   sprites older than they are), it lays out the lamps' tiles and draws the shadow maps around that camera, the sun's
+   were last drawn from and was made from a queue no newer than the one after the last one it drew (the lighting worker
+   packs only a published queue, so that one is out and the next queue the renderer takes is it or a newer one: shadow
+   rows are never drawn with sprites older than they are), it lays out the lamps' tiles and draws the shadow maps around that camera, the sun's
    map reaching the follow margin (32 screen px) further each way. Then it keeps a copy of what it read besides the
    rows (the slot's header, camera and lamps) and gives the slot back, before the wait, so the lighting worker may
    write either slot while the renderer waits. Any other pack goes back at once, and the maps wait until after the
