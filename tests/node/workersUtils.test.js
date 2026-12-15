@@ -65,8 +65,11 @@ test('RENDERER_STATS peel load keys sit inside the stride', () => {
   // LW-6 took 54 (LIGHT_ROWS_AGE) and 55 (MAPS_LATE), so the stride moved 54 -> 56.
   assert.equal(RENDERER_STATS.LIGHT_ROWS_AGE, 54);
   assert.equal(RENDERER_STATS.MAPS_LATE, 55);
-  assert.equal(RENDERER_STATS.STRIDE_FLOATS, 56);
-  assert.equal(RENDERER_STATS.BUFFER_SIZE, 56 * 4);
+  // LW-8 took 56 (LIGHT_MAP_FRAMES) and 57 (LIGHT_ROWS_OLD): the stride moved 56 -> 58.
+  assert.equal(RENDERER_STATS.LIGHT_MAP_FRAMES, 56);
+  assert.equal(RENDERER_STATS.LIGHT_ROWS_OLD, 57);
+  assert.equal(RENDERER_STATS.STRIDE_FLOATS, 58);
+  assert.equal(RENDERER_STATS.BUFFER_SIZE, 58 * 4);
   const buffer = new SharedArrayBuffer(RENDERER_STATS.BUFFER_SIZE);
   const writer = createStatsWriter(buffer, RENDERER_STATS);
   const reader = createStatsReader(buffer, RENDERER_STATS);

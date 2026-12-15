@@ -62,10 +62,12 @@ function formatWorkerConsoleLine(worker) {
     if (avg.SHADOW_Q_MS != null) line += ` | SHADOW_Q_MS ${Number(avg.SHADOW_Q_MS).toFixed(3)}`;
     if (avg.STAMP_LIGHTS_MS != null) line += ` | STAMP_LIGHTS_MS ${Number(avg.STAMP_LIGHTS_MS).toFixed(3)} (in SHADOW_Q_MS)`;
     if (avg.VISIBILITY_MS != null) line += ` | VISIBILITY_MS ${Number(avg.VISIBILITY_MS).toFixed(3)}`;
-    if (avg.PACKS_DROPPED != null) line += ` | dropped ${Number(avg.PACKS_DROPPED).toFixed(0)}`;
-    if (avg.PACKS_HELD != null) line += ` | held ${Number(avg.PACKS_HELD).toFixed(0)}`;
-    if (avg.PACKS_FORCED != null) line += ` | forced ${Number(avg.PACKS_FORCED).toFixed(0)}`;
-    if (avg.SWEEPS_DROPPED != null) line += ` | sweeps dropped ${Number(avg.SWEEPS_DROPPED).toFixed(0)}`;
+    // The counts at the run's end (statsEnd), since the scene started: warmup included.
+    const end = worker.statsEnd || avg;
+    if (end.PACKS_DROPPED != null) line += ` | dropped ${Number(end.PACKS_DROPPED).toFixed(0)}`;
+    if (end.PACKS_HELD != null) line += ` | held ${Number(end.PACKS_HELD).toFixed(0)}`;
+    if (end.PACKS_FORCED != null) line += ` | forced ${Number(end.PACKS_FORCED).toFixed(0)}`;
+    if (end.SWEEPS_DROPPED != null) line += ` | sweeps dropped ${Number(end.SWEEPS_DROPPED).toFixed(0)}`;
   }
   if (worker.type === 'particle' || worker.id === 'particle') {
     // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate and is the number that
@@ -118,6 +120,13 @@ function formatWorkerConsoleLine(worker) {
     if (avg.VISIBLE_ENTITIES != null) line += ` | VISIBLE_ENTITIES ${Number(avg.VISIBLE_ENTITIES).toFixed(0)}`;
     // DX-LIGHTTICK: the share of frames that computed the light (lighting.updateInterval: 1 every frame, about 1/N above).
     if (avg.LIGHT_FRAMES != null) line += ` | LIGHT_FRAMES ${Number(avg.LIGHT_FRAMES).toFixed(2)}`;
+    // LW-8: the maps drawn from rows older than 2 frames, of the frames that drew maps from a light slot, and the maps
+    // drawn out of schedule (counts at the run's end, since the scene started).
+    const lightEnd = worker.statsEnd || avg;
+    if (lightEnd.LIGHT_MAP_FRAMES > 0) {
+      line += ` | rows old ${Number(lightEnd.LIGHT_ROWS_OLD).toFixed(0)} of ${Number(lightEnd.LIGHT_MAP_FRAMES).toFixed(0)} map frames` +
+        ` | maps late ${Number(lightEnd.MAPS_LATE ?? 0).toFixed(0)}`;
+    }
     // E-197: input to screen (--input-every gives the inputs).
     if (Number(avg.INPUT_LAG_N) > 0) {
       line += ` | INPUT_LAG_MS ${Number(avg.INPUT_LAG_MS).toFixed(1)} (p95 ${Number(avg.INPUT_LAG_P95_MS).toFixed(1)}, ` +

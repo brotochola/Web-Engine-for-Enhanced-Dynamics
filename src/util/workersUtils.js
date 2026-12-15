@@ -130,8 +130,15 @@ export const RENDERER_STATS = Object.freeze({
    * sprites (lightTick.js: a camera jump, a resize, a new interval, a resume; LW-7 draws the scheduled ones earlier).
    */
   MAPS_LATE: 55,
-  STRIDE_FLOATS: 56,
-  BUFFER_SIZE: 56 * 4,
+  /**
+   * LW-8: frames since the scene started that drew the shadow maps from a light slot (lightTick.drawMaps), and of those
+   * the ones whose rows were older than the two frames the lighting worker runs behind (a pack skipped on a held slot,
+   * thrown away, or late). Their ratio is LIGHTING_WORKER_PLAN.md LW-8's stop rule.
+   */
+  LIGHT_MAP_FRAMES: 56,
+  LIGHT_ROWS_OLD: 57,
+  STRIDE_FLOATS: 58,
+  BUFFER_SIZE: 58 * 4,
 });
 
 /**
@@ -507,6 +514,8 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       // LW-6: the shadow rows' age (the lighting worker's light frame), and the maps drawn out of schedule.
       { key: 'LIGHT_ROWS_AGE', label: 'RowsAge', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'MAPS_LATE', label: 'MapsLate', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'LIGHT_MAP_FRAMES', label: 'MapFrames', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'LIGHT_ROWS_OLD', label: 'RowsOld', format: fmtNum, kind: STAT_KIND.COUNT },
       // DX-AUTOQUALITY: the level renderer.autoQuality draws at.
       { key: 'QUALITY_LEVEL', label: 'Quality', format: fmtNum, kind: STAT_KIND.COUNT },
       // DBG-11: the renderer's always-on counters (the Render row's chips need detailed stats).

@@ -558,6 +558,9 @@ class PixiRenderer extends AbstractWorker {
     this._lightRead = this._lightEmpty;
     this._lightTaken = 0;
     this._lightRowsAge = 0;
+    /** LW-8: frames that drew the shadow maps from a light slot, and those whose rows were older than 2 (RENDERER_STATS). */
+    this._lightMapFrames = 0;
+    this._lightRowsOld = 0;
     /**
      * LW-6: the lights in view, this worker's own list (lighting.visibleLightsData, [count, entity...]), made at the start
      * of a frame that computes the light from the queue frame's camera ([zoom, x, y, rotation]) with preRender.cullingRatio's
@@ -1103,6 +1106,10 @@ class PixiRenderer extends AbstractWorker {
       if (this.stats.length > RENDERER_STATS.MAPS_LATE) {
         this.stats[RENDERER_STATS.LIGHT_ROWS_AGE] = this._lightRowsAge;
         this.stats[RENDERER_STATS.MAPS_LATE] = this.lightTick.mapsLate;
+      }
+      if (this.stats.length > RENDERER_STATS.LIGHT_ROWS_OLD) {
+        this.stats[RENDERER_STATS.LIGHT_MAP_FRAMES] = this._lightMapFrames;
+        this.stats[RENDERER_STATS.LIGHT_ROWS_OLD] = this._lightRowsOld;
       }
       this.stats[RENDERER_STATS.GPU_FPS] = this.currentFPS;
     }
@@ -3254,6 +3261,11 @@ class PixiRenderer extends AbstractWorker {
         // DX-LIGHTTICK: which halves of the light this frame does (lighting.updateInterval: both every frame at 1).
         const tick = this.lightTick;
         tick.begin(this.lastReadFrame, resuming);
+        // LW-8: the maps drawn from rows older than the two frames the lighting worker runs behind.
+        if (tick.drawMaps && this._lightTaken !== 0) {
+          this._lightMapFrames++;
+          if (this._lightRowsAge > 2) this._lightRowsOld++;
+        }
         this._lightComputedThisFrame = tick.drawLight && this.lightingEnabled ? 1 : 0;
         this.lighting.drawFrameLights(tick.drawLight, tick.drawMaps);
         // E-191: the sprites first, so a keyed frame's statics texture and instances are this frame's when the sun's
@@ -4551,6 +4563,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this._lightRead = this._lightEmpty;
         this._lightTaken = 0;
         this._lightRowsAge = 0;
+        this._lightMapFrames = 0;
+        this._lightRowsOld = 0;
         debugWorkerLog(`PIXI WORKER: GPU queues ready (sprites ${caps.maxSprites}, stamp ${caps.maxStamp})`);
       }
 
