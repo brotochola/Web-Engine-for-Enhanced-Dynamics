@@ -26561,7 +26561,8 @@
       "aliases": [
         "lighting worker",
         "light worker",
-        "lighting.ownWorker"
+        "lightingWorker",
+        "delayed shadows"
       ],
       "records": [
         "R-2495",
@@ -26571,17 +26572,18 @@
         "R-2717",
         "R-2719",
         "R-2722",
-        "R-2769"
+        "R-2769",
+        "R-2834"
       ],
       "result": "",
-      "next": "Nothing: not done. Reopen only with a new measurement that shows the cost.",
+      "next": "LW-0 of LIGHTING_WORKER_PLAN.md: the per-frame light cost at updateInterval 1 and 2 in the heavy scenes, before any code.",
       "id": "E-563",
       "kind": "speed",
       "area": "render",
-      "status": "dropped",
+      "status": "open",
       "date": "2026-11-28",
-      "title": "The CPU light and shadow work in a lighting worker of its own, beside pre-render: pre-render's shadow rows, stamp, lamp frames and walls' sweep, and Pixi's light data, light tiles, lamps' map layout and light splats; half of it can start with the frame, the shadows wait only for pre-render's emit, and Pixi draws its sprites while the worker finishes",
-      "statusText": "NOT DONE 2026-12-13 (R-2722): Measured 2026-12-13 (R-2717, R-2719): light work is 0.1-0.5 ms a frame in Buenos Aires and Misty; in the worst case (Predator crowd 3.5, whole world, 48 lamps) it is 1.7-4 ms of pre-render, but physics and spatial gate 88 % of frames and pre-render 1 %, and no core is spare. A worker of its own cannot reach 3 % of a frame."
+      "title": "A lighting worker of its own (src/workers/lightingWorker.js) running the CPU light and shadow work one or two frames behind the sprites: pre-render's sun caster rows, lamps' stamp, lamp frames and walls' sweep, and Pixi's light CPU work where moving it buys parallelism; neither pre-render nor Pixi waits for it",
+      "statusText": "Reopened 2026-12-14 by the owner (R-2834): one or two frames of delay accepted, a worker of its own, no public knob; the plan in LIGHTING_WORKER_PLAN.md; nothing built."
     },
     {
       "records": [
@@ -57336,6 +57338,15 @@
       "title": "Alpha and tint go as the tint word alone; setters mark only a change: BA renderer +0.22 ms over main gone (1.208 vs 1.213 ms), marks 618 → 310 a frame",
       "verdict": "kept",
       "text": "A decoration's alpha or tint set alone goes to the GPU as its statics tint word (an N-521 tint update, 8 bytes): DecorationMarks keeps a second set, the tint marks, and the renderer's draw sends the key and the word (InstancedSpriteBatch.writeDecorationTints drops a word the held words hold). No copy row, refiling or statics row. Every setter compares what its column holds after the write and marks nothing when it is the same, but the moves, shears, sway switches and kicks and face normals, whose write does more than its columns (787ee0e3).\n\nBuenos Aires at the mirrored trees' spot (focus=11500,1500 zoom=1.6), installed Chrome, ABAB 4 pairs, renderer STEP − WAIT:\n- A = dc2fd3fd's src/, B = the change: 1.313 → 1.190 ms (−9 %, 4 of 4 pairs).\n- A = main d0bd274d, B = 787ee0e3, whole revisions (as R-2830's +0.22 ms sitting): 1.208 → 1.213 ms, pairs 2 of 4 (a tie). The rest of the frame keeps DX-GPUDECO's gains: particle 1.003 → 0.018, preRender 0.756 → 0.656, spatial 2.282 → 1.942, logic 1.515 → 1.448 ms; render queue 693 → 190.\n\nMarks probe, Buenos Aires (headless Chromium): the slots the renderer takes as changed 618 → 310 a frame; with no column changed 64 → 27.5 (values set and set back between two of the renderer's frames).\n\nOpen: a changed local position alone still owes the statics row, which holds no position (150 a frame there, 177 locals changed)."
+    },
+    {
+      "id": "R-2834",
+      "date": "2026-12-14",
+      "time": "22:04",
+      "timeFrom": "recorded",
+      "title": "E-563 reopened by the owner: a lighting worker of its own, one or two frames behind the sprites, no public knob",
+      "verdict": "note",
+      "text": "**Reopened by the owner on 2026-12-14, with the design changed: the light and shadow work may run one or two frames behind the sprites.**\n\nHis decisions:\n- **Delay is accepted:** one or two frames for lights, for shading, for shadows, in any mix (e.g. lights one frame late and shadows two). He prefers more margin to parallelize over freshness. DX-LIGHTTICK (lighting.updateInterval, the light redrawn every N frames) already shows a light up to a frame old in the demos.\n- **A worker of its own** (`src/workers/lightingWorker.js`), not the particle worker the plan's first draft proposed: the particle worker mostly runs flowfield and A* navigation, unrelated to lighting, and a worker at ~0.2 ms STEP_MS does not take a whole core from the OS.\n- **No public knob** (no `lighting.lateShadows`, no `ownWorker`): the engine decides when it uses the worker.\n- **Judged by the scenes where light work is heavy** (a game with many lamps and little physics), not by which worker gates our demos (R-2717 and R-2719 parked it on that ground).\n\nLIGHTING_WORKER_PLAN.md is rewritten for the delayed design (2026-12-14). Facts it found in the code: a wall row holds its own lamp point and offsets from it, so an F-1 row needs no translation; the queue has two slots (slot R is rewritten only for R+2), and a third is not possible without the persist path; `packParticleLights` does not exist (particle lights are a GPU draw); E-312's backward dependency on `_gpuSunKeyed` is gone; the walls are swept every frame but read by Pixi only on light frames, so at interval 2 half the sweeps are wasted (its LW-4, a gain with or without the worker). Nothing built or measured."
     }
   ],
   "leads": [
