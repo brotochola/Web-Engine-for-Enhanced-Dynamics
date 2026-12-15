@@ -14,6 +14,11 @@ const { Scene, Camera, GameObject, SpriteRenderer, Decoration, LpcAnimComponent 
  * 1), `?turn=` the camera's turn in degrees (default 0), `?backend=webgpu`, `?pack=preRender` (pre-render packs the
  * entities), `?lpc=` (default 0) .lpc characters (demos/img/lpc's w01) on `world` (piece roots on a custom layer; held at a seeded point of
  * their walk when `?move=0`). A revision without a knob ignores its key. Owner workers: pre-render (the layers' emits) and Pixi (their packs).
+ *
+ * DX-GPUDECO step 0: `?decorations=` (default 0) more decorations on `world`, beside `?decos=`'s (`?decos=0` for exactly
+ * N): three in four world-owned, one in four attached to `world`'s sprites (spread evenly, at most 255 a sprite; a
+ * sprite that hops between layers carries none). See spawnWorldDecorations and hangDecorations for their mix; with
+ * `?move=0` none sways.
  */
 function query(key) {
   return WEED.params?.get(key) ?? null;
@@ -45,13 +50,73 @@ const WORLD_W = 2400;
 const WORLD_H = 1400;
 const SEED = 0xc1a7;
 const TINTS = [0xffffff, 0xffd59a, 0xbfe0ff, 0xff8a8a, 0x9affa8, 0xe0a0ff];
+/** `?decorations=`: how many, how many of them hang from `world`'s sprites, and the most one sprite holds. */
+const DECORATIONS = Math.max(0, Math.floor(queryNumber('decorations', 0)));
+const ATTACHED_DECORATIONS = Math.min(Math.floor(DECORATIONS / 4), SPRITES * 255);
+const WORLD_OWNED_DECORATIONS = DECORATIONS - ATTACHED_DECORATIONS;
+const ATTACHED_PER_SPRITE = Math.ceil(ATTACHED_DECORATIONS / SPRITES);
+/** innerZ around what it sorts with: behind (-1), level (0), in front (2); and world px added to the y it sorts at. */
+const INNER_Z_CYCLE = [-1, 0, 2];
+const SORT_OFFSET_CYCLE = [0, 12, -8, 25];
 
 export const stressSceneConfig = {
   requested: {
     sprites: SPRITES, decos: DECOS, move: MOVE, churn: CHURN, both: BOTH, hop: HOP, rt: RT, res: RES, zoom: ZOOM,
-    turn: queryNumber('turn', 0), backend: BACKEND, pack: PACK, lpc: LPC,
+    turn: queryNumber('turn', 0), backend: BACKEND, pack: PACK, lpc: LPC, decorations: DECORATIONS,
   },
 };
+
+/**
+ * `?decorations=`: hang `count` decorations on a `world` sprite, in a ring above it, on `world` (the layer it draws on):
+ * half sway (one in four of those as a shear), three in four turn with the sprite and the fourth stays upright, innerZ
+ * cycles -1, 0, 2 and sortOffsetY 0, 12, -8, 25. In its onSpawned, on a logic worker; they despawn with it.
+ */
+function hangDecorations(sprite, count) {
+  for (let k = 0; k < count; k++) {
+    const angle = (k / count) * Math.PI * 2;
+    const sways = k % 2 === 0 && MOVE > 0;
+    sprite.addDecoration('ball', Math.cos(angle) * 16, Math.sin(angle) * 10 - 10, 0.8, 0.8, INNER_Z_CYCLE[k % 3], {
+      layer: 'world',
+      tint: TINTS[k % TINTS.length],
+      anchorX: 0.5,
+      anchorY: 1,
+      sortOffsetY: SORT_OFFSET_CYCLE[k % SORT_OFFSET_CYCLE.length],
+      inheritParentRotation: k % 4 !== 3,
+      sway: sways,
+      swaySkew: sways && k % 8 === 6,
+      swayAmplitude: 0.04,
+      swayFrequency: 0.7 + 0.2 * (k % 3),
+    });
+  }
+}
+
+/**
+ * `?decorations=`: the world-owned three in four, on `world`, from a draw of their own (the sprites and characters stand
+ * where they stood without the knob): balls of varied size and tint, half of them swaying (one in four of those as a
+ * shear), innerZ and sortOffsetY cycling as the attached ones do.
+ */
+function spawnWorldDecorations() {
+  const random = mulberry32(SEED ^ 0xdec);
+  for (let i = 0; i < WORLD_OWNED_DECORATIONS; i++) {
+    const size = 0.6 + random() * 0.8;
+    const sways = i % 2 === 0 && MOVE > 0;
+    Decoration.spawn({
+      x: random() * WORLD_W,
+      y: random() * WORLD_H,
+      texture: 'ball',
+      layer: 'world',
+      tint: TINTS[(random() * TINTS.length) | 0],
+      scaleX: size,
+      scaleY: size,
+      innerZ: INNER_Z_CYCLE[i % 3],
+      sortOffsetY: SORT_OFFSET_CYCLE[i % SORT_OFFSET_CYCLE.length],
+      sway: sways,
+      swaySkew: sways && i % 8 === 6,
+      swayAmplitude: 0.04,
+      swayFrequency: 0.7 + 0.2 * (i % 3),
+    });
+  }
+}
 
 /** `?lpc=`: a w01 character on `world`, walking in place, or held at its seed's point of the walk (`?move=0`). */
 class LayerCharacter extends GameObject {
@@ -96,6 +161,13 @@ class LayerSprite extends GameObject {
     this.seed = config.seed | 0;
     if (config.layers) this.setLayers(config.layers);
     else if (config.layer) this.setLayer(config.layer);
+    if (config.attach > 0 && this.hops === 0) {
+      // A parent is a ball at scale 1: its scale reaching its decorations (DX-GPUDECO) then changes nothing in the
+      // picture, so the scene draws the same on today's engine and on the new one.
+      this.setSprite('ball');
+      this.setScale(1, 1);
+      hangDecorations(this, config.attach);
+    }
   }
 
   tick(dtRatio) {
@@ -124,13 +196,16 @@ export class CustomLayerStressScene extends Scene {
     seed: SEED,
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { enabled: false },
-    decoration: { maxDecorations: Math.max(1, DECOS) },
+    decoration: {
+      maxDecorations: Math.max(1, DECOS + DECORATIONS),
+      ...(ATTACHED_DECORATIONS > 0 ? { maxAttachedDecorationsPerEntity: ATTACHED_PER_SPRITE } : {}),
+    },
     particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: BACKEND, ySort: true, maxVisibleRenderables: SPRITES * 2 + 64 },
     preRender: { packGpuSprites: PACK, sortSprites: PACK },
     lighting: { enabled: false },
     layers: {
-      world: { zIndex: 3.2, ySort: true, maxItems: SPRITES + DECOS + LPC * LPC_LAYERS + 64 },
+      world: { zIndex: 3.2, ySort: true, maxItems: SPRITES + DECOS + DECORATIONS + LPC * LPC_LAYERS + 64 },
       fx: {
         zIndex: 3.6,
         ySort: false,
@@ -152,7 +227,8 @@ export class CustomLayerStressScene extends Scene {
 
   create() {
     const rng = mulberry32(SEED);
-    const spawnOn = (layer, layers) => {
+    // `attach`: the decorations a `world` sprite holds (`?decorations=`); the key is left out at 0.
+    const spawnOn = (layer, layers, attach = 0) => {
       const angle = rng() * Math.PI * 2;
       const speed = 0.5 + rng() * 1.5;
       LayerSprite.spawn({
@@ -170,10 +246,13 @@ export class CustomLayerStressScene extends Scene {
         seed: (rng() * 0x7fffffff) | 0,
         layer,
         layers,
+        ...(attach > 0 ? { attach } : {}),
       });
     };
     for (let i = 0; i < SPRITES; i++) spawnOn('entities', rng() < BOTH ? ['entities', 'fx'] : null);
-    for (let i = 0; i < SPRITES; i++) spawnOn('world', null);
+    // `?decorations=`'s attached ones, spread evenly: sprite i holds the difference of two running shares.
+    const attachedBefore = (i) => Math.floor((i * ATTACHED_DECORATIONS) / SPRITES);
+    for (let i = 0; i < SPRITES; i++) spawnOn('world', null, attachedBefore(i + 1) - attachedBefore(i));
     for (let i = 0; i < SPRITES; i++) spawnOn('fx', null);
     for (let i = 0; i < DECOS; i++) {
       Decoration.spawn({
@@ -186,6 +265,7 @@ export class CustomLayerStressScene extends Scene {
         scaleY: 0.3,
       });
     }
+    if (WORLD_OWNED_DECORATIONS > 0) spawnWorldDecorations();
     for (let i = 0; i < LPC; i++) {
       LayerCharacter.spawn({ x: rng() * WORLD_W, y: rng() * WORLD_H, direction: (rng() * 4) | 0, units: (rng() * 4096) | 0 });
     }

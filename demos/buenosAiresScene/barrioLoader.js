@@ -489,28 +489,44 @@ function attachedSpec(record, classSettings, load) {
   return spec;
 }
 
+/** How an entity without a sprite, unflipped, is drawn: attachDecorations' default. */
+const PLAIN_ENTITY = Object.freeze({ mirror: 1, scaleX: 1, scaleY: 1 });
+
 /**
  * Hang the decorations a scene file attaches to an entity (its spawn config's `decor`) from it: called in the entity's
- * onSpawned, on its logic worker (it allocates: once a spawn). `mirror` -1 hangs them mirrored about the entity (a
- * flipped tree): their x, scaleX and rotation change sign. Returns how many hang.
+ * onSpawned, on its logic worker (it allocates: once a spawn). Returns how many hang.
+ *
+ * `drawn` says how the entity is drawn: `mirror` -1 for a flipped tree, whose decorations are mirrored with it (their
+ * x, scaleX and rotation change sign in the world), and `scaleX`, `scaleY` the scale its sprite is drawn at, the flip
+ * in their sign (1 and 1 without a sprite). The engine draws an entity's attached decorations in that frame, as a scene
+ * graph draws a child: their place and picture scaled and mirrored with the sprite's scale (DX-GPUDECO). So each one
+ * hangs at what its record asks for in the world with the sprite's scale divided out: a flipped tree's own flip mirrors
+ * its branches, and no sign is baked in here, except for an entity without a sprite, whose flip reaches nothing.
  * @param {{ addDecoration: Function }} entity
  * @param {object[]} specs
  * @param {() => number} [random]
- * @param {number} [mirror]
+ * @param {{ mirror: number, scaleX: number, scaleY: number }} [drawn]
  */
-export function attachDecorations(entity, specs, random = Math.random, mirror = 1) {
+export function attachDecorations(entity, specs, random = Math.random, drawn = PLAIN_ENTITY) {
   if (!Array.isArray(specs)) return 0;
   let hung = 0;
   for (const spec of specs) {
     for (let position = 0; position < spec.texture.length; position++) {
-      if (spec.texture[position] && attachOne(entity, spec, position, random, mirror)) hung++;
+      if (spec.texture[position] && attachOne(entity, spec, position, random, drawn)) hung++;
     }
   }
   return hung;
 }
 
 /** One attached decoration: the record's own value of each key first, then its palette entry's, then its class's. */
-function attachOne(entity, spec, position, random, mirror) {
+function attachOne(entity, spec, position, random, drawn) {
+  const mirror = drawn.mirror;
+  // The sprite's drawn scale, which the engine multiplies a decoration's local place and scale by (a scale of 0 would
+  // leave nothing to divide by: it draws nothing anyway).
+  const frameX = drawn.scaleX || 1;
+  const frameY = drawn.scaleY || 1;
+  // A mirroring frame mirrors the decoration's turn too: what turns one way in the world turns the other way in it.
+  const turnSign = mirror * Math.sign(frameX * frameY);
   const classSettings = spec.settings || {};
   const ownSettings = spec.own ? spec.own[position] : null;
   const fromRecord = (key) => (Array.isArray(spec[key]) ? spec[key][position] : undefined);
@@ -520,8 +536,8 @@ function attachOne(entity, spec, position, random, mirror) {
     return undefined;
   };
   const recordScale = fromRecord('scale');
-  const scaleX = (fromRecord('scaleX') ?? recordScale ?? fromSettings('scaleX') ?? 1) * mirror;
-  const scaleY = fromRecord('scaleY') ?? recordScale ?? fromSettings('scaleY') ?? 1;
+  const scaleX = ((fromRecord('scaleX') ?? recordScale ?? fromSettings('scaleX') ?? 1) * mirror) / frameX;
+  const scaleY = (fromRecord('scaleY') ?? recordScale ?? fromSettings('scaleY') ?? 1) / frameY;
   const innerZ = fromRecord('innerZ') ?? fromSettings('innerZ') ?? 0;
   const extra = {};
   for (const source of ownSettings ? [classSettings, ownSettings] : [classSettings]) {
@@ -531,13 +547,13 @@ function attachOne(entity, spec, position, random, mirror) {
     const value = fromRecord(key);
     if (value !== undefined) extra[key] = value;
   }
-  extra.rotation = (fromRecord('rotation') ?? fromSettings('rotation') ?? 0) * mirror;
+  extra.rotation = (fromRecord('rotation') ?? fromSettings('rotation') ?? 0) * turnSign;
   if (fromRecord('sway') === 0) {
     extra.sway = false;
     extra.swaySkew = false;
   }
-  const localX = spec.x[position] * mirror;
-  const localY = spec.y[position];
+  const localX = (spec.x[position] * mirror) / frameX;
+  const localY = spec.y[position] / frameY;
   return entity.addDecoration(spec.texture[position], localX, localY, scaleX, scaleY, innerZ, extra) >= 0;
 }
 

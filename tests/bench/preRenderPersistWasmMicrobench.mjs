@@ -29,7 +29,6 @@
 import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
-import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -202,7 +201,7 @@ export async function setupPersistKernel(opts = {}) {
 
   /** The column table for this frame's buffer, as the wiring writes it. */
   const table = (buf) => {
-    if (!writeEmitColumns(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, worker._emitSource)
+    if (!writeEmitColumns(b, worker, SpriteRenderer, ShadowCaster, worker._emitSource)
       || !writePersistColumns(b, worker, SpriteRenderer, buf)) {
       throw new Error('a column is not in the memory');
     }

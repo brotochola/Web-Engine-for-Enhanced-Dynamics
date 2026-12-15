@@ -23,8 +23,11 @@ import { getColliderBounds, _boundsResult } from '../../../util/colliderUtils.js
 import { SpriteSheetRegistry } from '../../spriteSheetRegistry.js';
 
 import { decorationNoParent } from '../../decorationPool.js';
+import { decorationPose } from '../../decoration.js';
 import { strokeGridLines, visibleCells } from './gridDraw.js';
 const EMPTY_DASH = [];
+/** DX-GPUDECO: the selected decoration's place and facing (decorationPose: x, y, cos, sin). */
+const DECO_POSE = new Float64Array(4);
 /** The velocity and acceleration vectors' longest drawn length, in screen px. */
 const VECTOR_MAX_LEN = 80;
 const DASH_DECO_PARENT = [4, 3];
@@ -1232,15 +1235,17 @@ export class PhysicsDebugRenderer {
     let h = 16;
     if (kind === 'decoration') {
       if (!DecorationComponent.active || !DecorationComponent.active[index]) return;
-      x = DecorationComponent.x[index];
-      y = DecorationComponent.y[index];
+      // DX-GPUDECO: an attached one's place and facing are worked out from its parent (no column holds them).
+      decorationPose(index, DECO_POSE);
+      x = DECO_POSE[0];
+      y = DECO_POSE[1];
       const size = this._decorationTextureSize(index);
       w = size.w * Math.abs(DecorationComponent.scaleX[index] || 1);
       h = size.h * Math.abs(DecorationComponent.scaleY[index] || 1);
       const ax = DecorationComponent.anchorX ? DecorationComponent.anchorX[index] : 0.5;
       const ay = DecorationComponent.anchorY ? DecorationComponent.anchorY[index] : 0.5;
-      const c = DecorationComponent.rotC ? DecorationComponent.rotC[index] : 1;
-      const s = DecorationComponent.rotS ? DecorationComponent.rotS[index] : 0;
+      const c = DECO_POSE[2];
+      const s = DECO_POSE[3];
       const ox = (0.5 - ax) * w;
       const oy = (0.5 - ay) * h;
       const cx = x + c * ox - s * oy;

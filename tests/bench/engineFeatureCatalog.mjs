@@ -767,58 +767,6 @@ export const ENGINE_FEATURES = [
     load: [],
   },
   {
-    id: 'decorationCollect',
-    name: 'Pre-render decoration collect',
-    module: 'src/workers/preRenderWorker.js',
-    // collectVisibleDecorations on a real worker: 40 000 visible, half attached, in no order.
-    kernel: { script: 'tests/bench/decorationCollectMicrobench.mjs', opsKey: 'cases.collect.opsPerSec' },
-    scene: null,
-    primary: ['preRender_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'decorationCollectYSort',
-    name: 'Pre-render decoration collect, Y-sorted',
-    module: 'src/workers/preRenderWorker.js',
-    // The same 40 000 with the entities layer y-sorting: parents with sprites, each one's decorations in a run.
-    kernel: { script: 'tests/bench/decorationCollectMicrobench.mjs', opsKey: 'cases.ysort.opsPerSec' },
-    scene: null,
-    primary: ['preRender_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'decorationCollectFaces',
-    name: 'Pre-render decoration collect, world-owned faces',
-    module: 'src/workers/preRenderWorker.js',
-    // E-520: 40 000 world-owned decorations, y-sorted, each with a sort offset and an innerZ, in spawn order (a barrio's
-    // house faces).
-    kernel: { script: 'tests/bench/decorationCollectMicrobench.mjs', opsKey: 'cases.faces.opsPerSec' },
-    scene: null,
-    primary: ['preRender_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'attachedSway',
-    name: 'Attached decorations placed and swayed',
-    module: 'src/workers/particleWorker.js',
-    // resolveAttachedDecorations on a real worker: 40 000 swaying leaves under 400 parents, a third in view.
-    kernel: { script: 'tests/bench/attachedSwayMicrobench.mjs', opsKey: 'cases.resolve.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'attachedWalls',
-    name: 'Attached wall pieces placed, half sheared',
-    module: 'src/workers/particleWorker.js',
-    // DX-DECOSKEW: the same pass over 40 000 still, unturned pieces, every other one sheared (skewY) where the columns
-    // exist; a rev without them places the same pieces unsheared.
-    kernel: { script: 'tests/bench/attachedSwayMicrobench.mjs', opsKey: 'cases.walls.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
     id: 'layerFeedBodies',
     name: 'Body feed lists, add and remove',
     module: 'src/util/layerFeed.js',
@@ -827,38 +775,6 @@ export const ENGINE_FEATURES = [
     kernel: { script: 'tests/bench/layerFeedMicrobench.mjs', opsKey: 'cases.bodies.opsPerSec' },
     scene: null,
     primary: ['logic0_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'decorationVisibilityGrid',
-    name: 'Decoration screen test, Predator view over a grid',
-    module: 'src/workers/particleWorker.js',
-    // E-335: updateDecorationScreen over Predator's 20 000 grass blades with DecorationSpatial's grid (cell 128) and
-    // the list header's counters, a 1920 x 1080 view mid-world (about 4 % on screen), each call a camera move.
-    kernel: { script: 'tests/bench/decorationVisibilityGridMicrobench.mjs', opsKey: 'opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'attachedScanNone',
-    name: 'Attached-decoration step, none attached',
-    module: 'src/workers/particleWorker.js',
-    // E-334: refreshActiveDecorationSnapshot and resolveAttachedDecorations over Predator's 20 000 grass decorations,
-    // none attached, the list unchanged from frame to frame (the header's counters).
-    kernel: { script: 'tests/bench/attachedDecorationScanMicrobench.mjs', opsKey: 'cases.none.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'attachedScanFew',
-    name: 'Attached-decoration step, 64 of 20 000 attached',
-    module: 'src/workers/particleWorker.js',
-    // E-334: the same step with 64 decorations hung from 16 stand-in parents, half of them swaying on screen.
-    kernel: { script: 'tests/bench/attachedDecorationScanMicrobench.mjs', opsKey: 'cases.few.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
     load: [],
   },
   {

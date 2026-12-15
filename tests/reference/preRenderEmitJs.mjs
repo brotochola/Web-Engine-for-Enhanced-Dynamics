@@ -5,12 +5,10 @@
 // _emitAdobePieces, is gone; the GPU path's root row is the kernel's alone). The kernel's parity tests compare it with them: installEmitJs puts it on a pre-render worker,
 // which then emits through this JS while its _emitWasm is null and through its kernel (its own emitSpriteQueue)
 // otherwise.
-import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
-import { depthFootCode } from './renderMathJs.mjs';
 import { SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
 import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
 import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GLOW_RADIUS_SCALE, LIGHT_GRADIENT_TEXTURE_RADIUS } from '../../src/util/utils.js';
@@ -20,7 +18,6 @@ const INVALID_TEXTURE_ID = 0xFFFFFF;
 const TILE_MODE_LOCAL = SPRITE_TILE_MODE.LOCAL;
 const ANIM_LABEL_TAG = Object.freeze({
     LIQUID_FUN: 0,
-    DECORATION: 1,
 });
 
 /** Stretch / skip tiling on non-entity queue rows (LiquidFun particles, bullets, …). */
@@ -148,20 +145,6 @@ function emitSpriteQueue(deltaTime, source) {
     const lightGlowTextureId = this._resolveBuiltinTextureId('_lightHalo');
     const whiteCircleTextureId = this._resolveBuiltinTextureId('_whiteCircle');
 
-    const decoX = DecorationComponent.x;
-    const decoY = DecorationComponent.y;
-    const decoOffsetX = DecorationComponent.offsetX;
-    const decoOffsetY = DecorationComponent.offsetY;
-    const decoScaleX = DecorationComponent.scaleX;
-    const decoScaleY = DecorationComponent.scaleY;
-    const decoRotC = DecorationComponent.rotC;
-    const decoRotS = DecorationComponent.rotS;
-    const decoAlpha = DecorationComponent.alpha;
-    const decoTint = DecorationComponent.tint;
-    const decoTextureId = DecorationComponent.textureId;
-    const decoAnchorX = DecorationComponent.anchorX;
-    const decoAnchorY = DecorationComponent.anchorY;
-
     const frameIndex = this.entityFrameIndex;
     const ref = this._emitRef;
     ref.x = rqX; ref.y = rqY; ref.scaleX = rqScaleX; ref.scaleY = rqScaleY;
@@ -174,7 +157,7 @@ function emitSpriteQueue(deltaTime, source) {
     ref.repeatX = rqRepeatX; ref.repeatY = rqRepeatY;
     ref.tileMode = rqTileMode; ref.tileOffsetU = rqTileOffsetU; ref.tileOffsetV = rqTileOffsetV;
     ref.tileMulX = rqTileMulX; ref.tileMulY = rqTileMulY;
-    const tilesDirty = rqTileMode !== null && (this._faces || this._depthFeet || this._tiledTileColumns.has(rqTileMode));
+    const tilesDirty = rqTileMode !== null && this._tiledTileColumns.has(rqTileMode);
     ref.tilesDirty = tilesDirty;
     let tiledRows = false;
     const rqShadowH = this.renderQueueShadowH;
@@ -392,47 +375,6 @@ function emitSpriteQueue(deltaTime, source) {
             rqAnchorX[out] = 0.5;
             rqAnchorY[out] = 0.5;
             this._setQueueType(ref, out, 1, idx);
-        } else if (type === 2) {
-            // === DECORATION === (world xy + facing stashed at collect when present)
-            let decoWorldX;
-            let decoWorldY;
-            let decoRotCos;
-            let decoRotSin;
-            if (stashPx) {
-                decoWorldX = stashPx[i];
-                decoWorldY = stashPy[i];
-                decoRotCos = stashRc[i];
-                decoRotSin = stashRs[i];
-            } else {
-                this._decorationWorldXY(idx, stashPose);
-                decoWorldX = stashPose[0];
-                decoWorldY = stashPose[1];
-                decoRotCos = decoRotC[idx];
-                decoRotSin = decoRotS[idx];
-            }
-            if (this._depthFeet) {
-                // N-450: one that is no face carries its depth foot code (U 0).
-                const oct = this._faces ? DecorationComponent.faceOct[idx] : 0;
-                ref.tileOffsetU[out] = oct;
-                ref.tileOffsetV[out] = oct !== 0 ? DecorationComponent.faceZ[idx] : depthFootCode(DecorationComponent.depthFootDy[idx]);
-            } else if (this._faces) {
-                ref.tileOffsetU[out] = DecorationComponent.faceOct[idx];
-                ref.tileOffsetV[out] = DecorationComponent.faceZ[idx];
-            }
-            rqX[out] = decoWorldX;
-            rqZ[out] = stashPz ? stashPz[i] : this._decorationZ(idx);
-            rqY[out] = decoWorldY;
-            rqScaleX[out] = decoScaleX[idx];
-            rqScaleY[out] = decoScaleY[idx];
-            rqRotC[out] = decoRotCos;
-            rqRotS[out] = decoRotSin;
-            rqAlpha[out] = decoAlpha[idx] * this._decorationZoomAlpha;
-            rqTint[out] = decoTint[idx];
-            const dAnimIdx = decoTextureId[idx];
-            rqTextureId[out] = this._resolveAnimFrameStart(dAnimIdx, ANIM_LABEL_TAG.DECORATION);
-            rqAnchorX[out] = decoAnchorX[idx];
-            rqAnchorY[out] = decoAnchorY[idx];
-            this._setQueueType(ref, out, 2, idx);
         } else {
             // === LIGHT GLOW (type=3) ===
             // DX-GLOWRADIUS: its own radius, or 0.85 of the light's; an own radius is hidden under 1 px.

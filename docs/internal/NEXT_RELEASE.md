@@ -3,6 +3,28 @@
 What a game built on the last release may see differently. Whoever writes the release's notes reads this file, then
 empties it.
 
+In the next release (since v0.19.0):
+
+- **Every decoration is drawn by one path on the GPU, the attached ones too** (DX-GPUDECO). The GPU places an attached
+  decoration on its parent's pose of the frame, and sways it, as it already did for world decorations; no worker places
+  or sways a decoration any more (the particle worker keeps the pool's count only). A decoration in a custom layer sways
+  on the GPU too, and an impulse starts when it is called, on screen or off.
+- **A parent's scale and flip reach its attached decorations**, their place and their picture: a flipped house keeps its
+  graffiti where it was on the wall. The scale is the parent's drawn one: its sprite's `scaleX`/`scaleY`, else an
+  `.lpc` or Adobe Animate character's, the flip being its sign. A game whose parent is a stretched sprite divides the
+  stretch out of its decorations' `localX`/`localY` and scale (the procedural tree's branches, a `_white` square
+  stretched to the branch: `localY = -8 * along` follows the branch as it grows). Buenos Aires' trees no longer bake a
+  mirrored tree's sign into their branches. A person's shadow in carScene is as small as the person now.
+- **An attached decoration's `x` and `y` are worked out when read**: the parent's position plus the local scaled,
+  mirrored and turned with it, without the offset. Its `rotation` is the parent's turn times its own facing, never with
+  the sway (a world decoration's `rotation` has never had the sway).
+- **`Decoration.spawn({ parent })` past `decoration.maxAttachedDecorationsPerEntity` returns -1**, with
+  `addDecoration`'s warning, instead of spawning a decoration that follows nothing.
+- **Ties:** attached decorations with the same sort key and the same `innerZ` draw in their parents' order, then in
+  attachment order (before: in pool order). Where two such overlap, a few pixels can change.
+- **Fixed:** a decoration attached to an entity on one worker while another despawned it no longer follows the next
+  entity spawned into that slot.
+
 In v0.19.0 (since v0.18.0):
 
 **In short.** New: one `ParticleEmitter.emit`, every particle on the GPU (streaks, unshaded particles, `follow`, `clear`),

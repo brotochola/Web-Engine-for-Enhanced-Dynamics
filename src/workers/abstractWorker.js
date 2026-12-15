@@ -95,7 +95,6 @@ import { FlashComponent } from '../components/flashComponent.js';
 import { LightOccluder } from '../components/lightOccluder.js';
 import { bindPoolExhaustion } from '../util/poolExhaustion.js';
 import { PoolSlotArray } from '../util/poolSlotWidth.js';
-import { bindPublishedList } from '../util/publishedList.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from '../core/messages.js';
 import { bindWorkerSceneClass, bindWorkerSceneConfig } from '../core/sceneCore.js';
@@ -692,22 +691,11 @@ export class AbstractWorker {
 
       // Initialize activeDecorationsData compact list (for optimized iteration)
       if (data.activeDecorationsData) {
-        DecorationPool.initializeActiveList(data.activeDecorationsData, data.activeDecorationsLock || null, data.activeDecorationsRing || null);
+        DecorationPool.initializeActiveList(data.activeDecorationsData, data.activeDecorationsLock || null);
         DecorationMarks.bind(data.decorationMarks || null, data.maxDecorations | 0);
         // E-129: u32 past 65 535 decorations.
         this.activeDecorationsData = new (PoolSlotArray(data.maxDecorations | 0))(data.activeDecorationsData);
         this.reportLog(`initialized DecorationPool activeDecorationsData`);
-      }
-
-      // The visible decorations, written by particle_worker, read by pre_render_worker: a published list of three
-      // copies (N-112), so pre-render never reads the one being written. visibleDecorationsData is the copy the
-      // particle worker wrote last; pre-render takes the published one each frame.
-      if (data.visibleDecorationsData) {
-        const visible = bindPublishedList(data.visibleDecorationsData, data.maxDecorations | 0);
-        this.visibleDecorationsCtl = visible.ctl;
-        this.visibleDecorationsCopies = visible.copies;
-        this.visibleDecorationsData = visible.copies[0];
-        this.reportLog(`initialized visibleDecorationsData`);
       }
 
       const maxAttached = data.maxAttachedDecorationsPerEntity | 0;

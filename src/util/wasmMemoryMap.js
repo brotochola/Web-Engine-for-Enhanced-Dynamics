@@ -7,7 +7,6 @@
 // workers still interleave (each spatial worker writes the rows of the entities it owns).
 
 import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
-import { poolSlotBytes } from './poolSlotWidth.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -122,10 +121,6 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * list (one entry per sun caster each), the stamp grid's counts, starts and items, the nearest lights per
  * caster (E-358: one record a caster, its maxShadowsPerEntity (float distance, int32 light) pairs side by side) and
  * their counts, the light table (STAMP_LIGHT_DOUBLES a light) and its column table.
- * With `sway` (W22, the decoration sway `decorationSway.wasm`, which the particle worker runs on the
- * decorations block above), the particle worker's sway arrays: the frame's active snapshot (u16), the
- * kernel's chunk list (u16), its column table and the snapshot's swaying decorations (u16). E-129: past 65 535
- * decorations the snapshot and the lists are u32 (poolSlotBytes).
  * @param {number} queueBytes computeBufferSize(maxItems)
  * @param {number} gpuQueueBytes computeGpuQueueBufferSize(caps)
  * @param {number} maxItems the queue's rows
@@ -133,19 +128,17 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * @param {null | { entities: number, spriteBytes: number, casterBytes: number, decorationBytes: number,
  *   adobe?: null | { animBytes: number, tableBytes: number } }} [emit]
  * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number }} [stamp]
- * @param {null | { decorations: number }} [sway]
  * @param {number} [pixiRows] rows of Pixi's plain sprite batch when Pixi packs it with gpuPack.wasm (W9d), else 0
  * @param {null | { entities: number, transformBytes: number, colliderBytes: number, fixtureBytes?: number,
  *   chainBytes?: number }} [collect] the sprite collect's
  *   blocks (W4b, a scene without physics), with the colliders' fixtures and chain points; a component or a pool with 0
- *   bytes gets no block (E-520: the decoration collect's list, collect.decorations, is laid after every region:
- *   renderQueueMemory.js withDecorationListRegion)
+ *   bytes gets no block
  * @param {null | { preRender: boolean, pixi: boolean }} [painter] the painter sort's state (W10
  *   `painterRadix.wasm`) for each worker that sorts the main queue, one set each (painterStateRegions):
  *   `preRenderPainter*` owned by pre-render, `pixiPainter*` by Pixi, so the kernel reads the sort keys where
  *   pre-render wrote them and the two never share a state
  */
-export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, tableBytes, emit = null, stamp = null, sway = null, pixiRows = 0, collect = null, painter = null, pixiExtra = null) {
+export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, tableBytes, emit = null, stamp = null, pixiRows = 0, collect = null, painter = null, pixiExtra = null) {
   const n = maxItems | 0;
   const regions = [
     { name: 'guard', owner: 'nobody', bytes: NULL_GUARD_BYTES },
@@ -189,21 +182,18 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // E-177: the keyed frames' header on a line of its own (PIXI_KEYED_HEADER: Pixi's last keyed frame, pre-render's
       // frame each buffer's marks count from).
       { name: 'emitKeyHeader', owner: 'pre-render and Pixi', bytes: emit.pixiKeyed ? CACHE_LINE_BYTES : 0 },
-      // E-188: the keyed decorations' records (EMIT_DECO_KEYED_BYTES a decoration slot: the statics it last emitted).
-      { name: 'emitDecoKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedDecorations | 0) * EMIT_DECO_KEYED_BYTES : 0 },
-      // E-194: the keyed LiquidFun particles' records (EMIT_DECO_KEYED_BYTES a particle index, the same record).
-      { name: 'emitLfKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * EMIT_DECO_KEYED_BYTES : 0 },
+      // E-194: the keyed LiquidFun particles' records (EMIT_KEYED_RECORD_BYTES a particle index: the statics it last emitted).
+      { name: 'emitLfKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * EMIT_KEYED_RECORD_BYTES : 0 },
       // E-194: the compare epoch each LiquidFun particle's record was last checked at (u32 an index).
       { name: 'emitLfChecked', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 4 : 0 },
-      // E-312: the queue frame each entity's statics and its texture last changed in, and each keyed decoration slot's and
-      // LiquidFun particle's record, so a key stays marked until Pixi draws past it; N-238: then the last queue frame each
+      // E-312: the queue frame each entity's statics and its texture last changed in, and each keyed LiquidFun particle's
+      // record, so a key stays marked until Pixi draws past it; N-238: then the last queue frame each
       // was emitted in, so one entering the view is marked (preRenderEmit.c K_CHANGE_WORDS, CHANGE_WORDS: u32 each).
       { name: 'emitKeyChange', owner: 'pre-render', bytes: emit.pixiKeyed ? e * 12 : 0 },
       // DX-GPUANIM phase 6: what each entity's piece root last emitted as one keyed row (EMIT_ROOT_KEYED_BYTES: its
       // record's two words, its scale, alpha, tint and anchor, the frame it was last one row in), for a scene with
       // piece components.
       { name: 'emitRootKeyed', owner: 'pre-render', bytes: emit.pixiKeyed && emit.adobe ? e * EMIT_ROOT_KEYED_BYTES : 0 },
-      { name: 'emitDecoChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedDecorations | 0) * 8 : 0 },
       { name: 'emitLfChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 8 : 0 },
     );
     // Each custom sprite layer's two queue buffers (pre-render writes, Pixi reads) and its collector: y and index
@@ -257,17 +247,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'stampScanBounds', owner: 'pre-render', bytes: STAMP_SCAN_BOUNDS_DOUBLES * 8 },
       { name: 'stampLights', owner: 'pre-render', bytes: (stamp.maxLights | 0) * STAMP_LIGHT_DOUBLES * 8 },
       { name: 'stampTable', owner: 'pre-render', bytes: STAMP_TABLE_SLOTS * 4 },
-    );
-  }
-  if (sway) {
-    const d = sway.decorations | 0;
-    const s = poolSlotBytes(d);
-    regions.push(
-      { name: 'swaySnapshot', owner: 'particle', bytes: d * s },
-      { name: 'swayList', owner: 'particle', bytes: SWAY_LIST_CAP * s },
-      { name: 'swayTable', owner: 'particle', bytes: SWAY_TABLE_SLOTS * 4 },
-      // E-506: the snapshot's swaying decorations, the list the sway kernels walk.
-      { name: 'swaySwaying', owner: 'particle', bytes: d * s },
     );
   }
   if ((pixiRows | 0) > 0 || pixiExtra) {
@@ -431,11 +410,6 @@ export const GATHER_TABLE_SLOTS = 64;
 /** One gather event record: kind, entity, occluder slot, pad (i32 each), the display pose (four doubles). */
 export const GATHER_EVENT_BYTES = 48;
 
-/** The decorations the sway kernel lets through its early continues at a time (its chunk list). */
-export const SWAY_LIST_CAP = 1024;
-/** Room for the sway kernel's column table (decorationSwayClient.js SWAY_SLOTS). */
-export const SWAY_TABLE_SLOTS = 32;
-
 /** The stamp grid's cells: gpuShadowCasters.js's STAMP_GRID_MAX_CELLS, the length of its counts array. */
 export const STAMP_GRID_CELLS = 128 * 128;
 /**
@@ -511,8 +485,8 @@ const PIXI_KEYED_ROW_BYTES = 64;
 /** DX-GPUANIM phase 6: the bytes of a keyed piece root's record (preRenderEmit.c ROOT_KEYED_WORDS u32). */
 const EMIT_ROOT_KEYED_BYTES = 36;
 
-/** E-188: the bytes of a keyed decoration's record (preRenderEmit.c DECO_KEYED_WORDS u32). */
-export const EMIT_DECO_KEYED_BYTES = 32;
+/** E-188, E-194: the bytes of a keyed LiquidFun particle's record (preRenderEmit.c KEYED_RECORD_WORDS u32). */
+export const EMIT_KEYED_RECORD_BYTES = 32;
 
 /**
  * E-189: a keyed frame's texture update (gpuPack.c KEYED_TEX_WORDS u32: the statics row, then its words 4 and 6, DX-GPUANIM

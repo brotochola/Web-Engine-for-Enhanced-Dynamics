@@ -1,7 +1,8 @@
 // E-537: Decoration's setters by pool id (Decoration.setAlpha(id, a), ...) do what the facade's setters do
 // (Decoration.get(id).alpha = a). Each step runs the facade's setter on one decoration and the static on a twin spawned
 // from the same config, and compares every column; a static writes nothing to a free slot, and names whatever decoration
-// the slot holds (a raw slot), where a kept facade names the one it was made for.
+// the slot holds (a raw slot), where a kept facade names the one it was made for. DX-GPUDECO: an attached decoration's
+// statics row (writeDecorationStatics) carries its depth foot from its parent's foot and its parent as its owner.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -10,6 +11,9 @@ import { Transform } from '../../src/components/transform.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { Decoration } from '../../src/core/decoration.js';
 import { DecorationPool } from '../../src/core/decorationPool.js';
+import { decorationFootCode, writeDecorationStatics } from '../../src/render/decorationStatics.js';
+import { DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS } from '../../src/render/depthFootTerms.js';
+import { GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
 import { bindDecorationPool, decorationRow, DECORATION_SLOTS } from '../helpers/decorationPoolWorld.mjs';
 
 const D = DecorationComponent;
@@ -69,12 +73,9 @@ test('E-537: each Decoration static by pool id writes the columns its facade set
   const [a, b] = decoTwins({ scaleX: 1, scaleY: 1, alpha: 1 });
   const facade = Decoration.get(a);
   for (const [label, viaFacade, viaStatic] of DECO_STEPS) {
-    const swayEpoch = DecorationPool.swayEpoch();
     viaFacade(facade);
-    const facadeEpochs = DecorationPool.swayEpoch() - swayEpoch;
     assert.equal(viaStatic(b), undefined, `${label}: a static returns nothing`);
     assert.deepEqual(decorationRow(b), decorationRow(a), label);
-    assert.equal(DecorationPool.swayEpoch() - swayEpoch, 2 * facadeEpochs, `${label}: the sway epoch moved alike`);
   }
   // The spatial hash moved both: a query finds them where the setters put them.
   const out = new Uint16Array(4);
@@ -117,28 +118,41 @@ test('E-537: a static names the slot\'s current decoration; a kept facade names 
   assert.equal(D.alpha[a], 0.25, 'the id is a raw slot');
 });
 
-test('a decoration whose sway is turned off goes back to its rotation', () => {
+test('DX-GPUDECO: an attached decoration\'s statics row: its foot code from its parent\'s foot, its owner its parent', () => {
   Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(N)), N);
   bindDecorationPool(N);
-  const near = (id, turn, say) => {
-    assert.ok(Math.abs(D.rotC[id] - Math.cos(turn)) < 1e-6 && Math.abs(D.rotS[id] - Math.sin(turn)) < 1e-6, `${say}: ${D.rotC[id]}, ${D.rotS[id]}`);
-  };
-  /** The facing the sway leaves in a frame: turned by delta, or a shear by it (1.5 stands for "a shear"). */
-  const swayed = (id, c, s) => {
-    D.rotC[id] = c;
-    D.rotS[id] = s;
-  };
-  const [turned, shearing] = [decoTwins({ rotation: 0.5, sway: true })[0], decoTwins({ rotation: 0.5, swaySkew: true })[0]];
-  swayed(turned, Math.cos(0.8), Math.sin(0.8));
-  Decoration.get(turned).sway = false;
-  near(turned, 0.5, 'a turn');
-  swayed(shearing, 1.5, 0.3);
-  Decoration.setSway(shearing, false);
-  near(shearing, 0.5, 'a shear');
-  // An attached one is composed with its parent's turn every frame: between two of those its facing is left alone.
-  const attached = GameObject.addDecoration(3, '_white', 5, 6, 1, 1, 0);
-  Decoration.setSway(attached, true);
-  swayed(attached, Math.cos(1.2), Math.sin(1.2));
-  Decoration.setSway(attached, false);
-  near(attached, 1.2, 'attached');
+  const u = new Uint32Array(GPU_KEYED_ROW_WORDS);
+  const f = new Float32Array(u.buffer);
+  const terms = { keyBase: N, frameStart: [0, 0, 0, 0, 0, 0, 0, 0], faces: false, feet: true, ySort: true, gbuf: true, entities: N };
+  const code = () => Math.floor(f[10] * 65536 + 0.5);
+  const attached = DecorationPool.spawn({ parent: 2, localX: 10, localY: -30, offsetY: -12, sortOffsetY: 6.5, texture: '_white' });
+  const world = DecorationPool.spawn({ x: 150, y: 150, offsetY: -12, sortOffsetY: 6.5, texture: '_white' });
+  assert.ok(attached >= 0 && world >= 0);
+
+  writeDecorationStatics(attached, u, f, 0, terms);
+  assert.equal(code(), DEPTH_FOOT_BIAS + 6.5 * DEPTH_FOOT_UNITS, 'sortOffsetY from the parent\'s foot');
+  assert.equal(f[9], 0, 'no face');
+  assert.equal(u[11], 3, 'its owner: its parent + 1 (N-275)');
+  assert.equal(u[GPU_KEYED_KEY_WORD], N + attached);
+  writeDecorationStatics(world, u, f, 0, terms);
+  assert.equal(code(), decorationFootCode(Math.fround((D.y[world] + 6.5) - (D.y[world] - 12))), 'a world row\'s as before');
+  assert.equal(u[11], 0, 'a world row\'s owner: none');
+
+  // 0 px from its parent's foot is a code too: without one the shaders stand a row on its drawn y.
+  D.sortOffsetY[attached] = 0;
+  writeDecorationStatics(attached, u, f, 0, terms);
+  assert.equal(code(), DEPTH_FOOT_BIAS);
+  D.sortOffsetY[world] = -12;
+  writeDecorationStatics(world, u, f, 0, terms);
+  assert.equal(code(), 0, 'a world row standing on its drawn y has none');
+
+  // Without feet or y-sort, no foot; a face holds its own words, attached or not.
+  for (const t of [{ ...terms, feet: false }, { ...terms, ySort: false }]) {
+    writeDecorationStatics(attached, u, f, 0, t);
+    assert.equal(code(), 0);
+  }
+  Decoration.setFaceNormal(attached, 0.6, 0, 0.8);
+  writeDecorationStatics(attached, u, f, 0, { ...terms, faces: true });
+  assert.equal(Math.floor(f[9] * 65536 + 0.5), D.faceOct[attached], 'its face');
+  assert.equal(code(), D.faceZ[attached], 'its face\'s height');
 });

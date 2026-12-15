@@ -26394,7 +26394,10 @@
         "R-2707",
         "R-2709",
         "R-2794",
-        "R-2799"
+        "R-2799",
+        "R-2827",
+        "R-2828",
+        "R-2829"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -26558,7 +26561,8 @@
       "aliases": [
         "lighting worker",
         "light worker",
-        "lighting.ownWorker"
+        "lightingWorker",
+        "delayed shadows"
       ],
       "records": [
         "R-2495",
@@ -26568,17 +26572,18 @@
         "R-2717",
         "R-2719",
         "R-2722",
-        "R-2769"
+        "R-2769",
+        "R-2834"
       ],
       "result": "",
-      "next": "Nothing: not done. Reopen only with a new measurement that shows the cost.",
+      "next": "LW-0 of LIGHTING_WORKER_PLAN.md: the per-frame light cost at updateInterval 1 and 2 in the heavy scenes, before any code.",
       "id": "E-563",
       "kind": "speed",
       "area": "render",
-      "status": "dropped",
+      "status": "open",
       "date": "2026-11-28",
-      "title": "The CPU light and shadow work in a lighting worker of its own, beside pre-render: pre-render's shadow rows, stamp, lamp frames and walls' sweep, and Pixi's light data, light tiles, lamps' map layout and light splats; half of it can start with the frame, the shadows wait only for pre-render's emit, and Pixi draws its sprites while the worker finishes",
-      "statusText": "NOT DONE 2026-12-13 (R-2722): Measured 2026-12-13 (R-2717, R-2719): light work is 0.1-0.5 ms a frame in Buenos Aires and Misty; in the worst case (Predator crowd 3.5, whole world, 48 lamps) it is 1.7-4 ms of pre-render, but physics and spatial gate 88 % of frames and pre-render 1 %, and no core is spare. A worker of its own cannot reach 3 % of a frame."
+      "title": "A lighting worker of its own (src/workers/lightingWorker.js) running the CPU light and shadow work one or two frames behind the sprites: pre-render's sun caster rows, lamps' stamp, lamp frames and walls' sweep, and Pixi's light CPU work where moving it buys parallelism; neither pre-render nor Pixi waits for it",
+      "statusText": "Reopened 2026-12-14 by the owner (R-2834): one or two frames of delay accepted, a worker of its own, no public knob; the plan in LIGHTING_WORKER_PLAN.md; nothing built."
     },
     {
       "records": [
@@ -31172,7 +31177,14 @@
         "resolveAttachedDecorations removed"
       ],
       "statusText": "Asked for by the owner, 2026-12-14: one path for every decoration, no fallback; an attached one updates its place from its parent on the GPU. Supersedes E-203's \"decorations with a parent stay on today's path\" and GPU_BULLETS_PLAN's line on them. Plan only: steps 0 to 8 in GPU_DECORATIONS_PLAN.md; four API points and six open questions for the owner's OK.",
-      "next": "Step 0 (the ?attached knobs, attachedGpuMicrobench, today's numbers) when the owner says it starts; the bug rows filed with it go first."
+      "next": "Step 0 (the ?attached knobs, attachedGpuMicrobench, today's numbers) when the owner says it starts; the bug rows filed with it go first.",
+      "records": [
+        "R-2826",
+        "R-2830",
+        "R-2831",
+        "R-2832",
+        "R-2833"
+      ]
     },
     {
       "date": "2026-12-14",
@@ -57243,6 +57255,98 @@
         "fa34166c",
         "36a4abf2"
       ]
+    },
+    {
+      "id": "R-2826",
+      "date": "2026-12-14",
+      "time": "19:00",
+      "timeFrom": "recorded",
+      "title": "Step 0: today's cost of attached decorations on main (particle 2.72 ms at 150 000 attached, 0.90 ms in Buenos Aires)",
+      "verdict": "note",
+      "text": "DX-GPUDECO step 0, today's numbers on main (ab5851fb, v0.19.3), this PC, one run each (`--src`, headless, `--no-collect-detailed-stats`), 2026-12-14 18:56-19:00. STEP_MS − WAIT_MS, p50 of the exact frames, in ms:\n\n| Scene | particle | pre-render | Pixi |\n| --- | --- | --- | --- |\n| decorationSwayStressScene `?decorations=150000&attached=200` | 2.72 | 0.40 | 0.34 |\n| Buenos Aires | 0.90 | 1.03 | 2.27 |\n| procedural tree | 0.06 | 0.18 | 0.43 |\n| carScene | 0.11 | 0.18 | 0.45 |\n\n- Kernel `attachedSwayMicrobench` (Node): the attached pass costs 0.53 ms a frame for 40 000 branches in the trees case (13 ns a decoration, 2 160 on screen), 1.00 ms in the sway case and 0.62 ms in the walls case.\n- GPU, decorationSwayStressScene on WebGL: 0.093 ms in the sprite draws on the GTX 1650 (installed Chrome, P8 clock 360 MHz, 24 % busy). This scene caps the queue at 256 rows (`maxVisibleRenderables: 256`) and fixes its backend to WebGL, so it cannot weigh an attached decoration's GPU cost. That comparison moves to decoChurnStressScene `?attached=K` (new knob, lane L5) and Buenos Aires, on both GPUs and both backends, against main at the end.\n- Verdict: the premise holds where attached decorations are many. The particle worker spends 2.7 ms on 150 000 of them and 0.9 ms in Buenos Aires, all of which DX-GPUDECO removes. In the small demos the attached work is under 0.1 ms; there the judge is that no worker gets worse."
+    },
+    {
+      "id": "R-2827",
+      "date": "2026-12-14",
+      "time": "20:01",
+      "timeFrom": "recorded",
+      "title": "measure:all v0.18.0 -> v0.19.0 on GitHub: crowd logic -73 %, particles -90 %, wasm -5 %; slower: audio mixer kernel -77 % (new), predatorCrowd spatial +18 % on ARM from the bundle",
+      "verdict": "note",
+      "text": "measure:all of v0.18.0 (8c4ee4f5) against v0.19.0 (0a855317) on GitHub (run 49400656198, ci/measure-v0-18-0-v0-19-0, 64 jobs: kernels on Linux x64, Linux ARM, Windows x64, scenes from source and from the npm prod bundle on Linux x64 and ARM, 4 VMs each; no test jobs, the release ran them; kept as docs/internal/measures/2026-12-14-measure-v0-18-0-v0-19-0.json).\n- Exact: weed.prod.bundle.esm.min.js 1590.5 -> 1670.6 KB (+5.0 %, gzip 1193.7 -> 1254.5 KB), engine.wasm 410.4 -> 388.6 KB (-5.3 %), box2dWasm.wasm +1.5 %, src code lines +2.8 %, engine tests 4 026 -> 4 493, demo tests 170 -> 186.\n- Kernels (108 on both): the median of all +0.2 / +0.1 / +0.4 % (Linux x64 / ARM / Windows). Faster on two machines or more 16 (preRenderPersistWasm keyed x5 and wasm x2.3, liquidFunComputeDepth x2.3-3, decorationSwayWasm x2.1-2.9, liquidFunCapturePairs, preRenderCollectWasm x1.9, solidSegmentsWasm +56-65 %, mouseRead +32-37 %, neighborAggregates +16-28 %, querySystem +18 %, liquidFunPassProfile, accessorTables +14 %, glowSplit +10 %, timeScale, preRenderEmitAdobe +7 %; spawnOptions x200, other results). Slower 7: audioMixer -76 / -77 / -77 % (this morning -18 / -10 / -24 %: new, being looked into), rayLosCrowd -29..-31 %, opaqueKeyedRows -10..-13 %, prismaticJoint -9..-12 %, ray -5 % (those four known, R-2688), and two small new ones: spatialGridMovers auto -3..-6 %, preRenderEmitWasm -2..-4 %.\n- Scenes from source without drawing (STEP_MS less WAIT_MS, Linux x64 / ARM): predatorCrowd logic -73 / -69 %, renderer -50 / -47 %, particle -94 / -86 %, pre-render -28 / -26 %, spatial -3 / +6 %; predator logic -33 / -26 %, particle -74 / -65 %, spatial +1 / +11 %; boids spatial -8 / -8 %, pre-render -43 / -40 %; littleCity spatial -14 / -14 %; particleEmit every worker -80 to -99 %; balls pre-render -29 / -25 %; ray logic -22 / -24 %; decals renderer -16 / -8 %, particle +5 / +7 %.\n- Scenes from the npm prod bundle: predator logic -28 / -22 %; predatorCrowd logic -73 / -63 %, particle -90 / -83 %, spatial +7.7 % (4 of 4 VMs, under the limit) / +18.1 % (past it, ± 6.5); boids spatial -10 / -8 %, physics -7 / -4 %; littleCity logic -15 / -11 %, spatial -18 / -15 %, physics -5 / -1 %; ray logic -14 / -14 %; decals particle +15 / +11 %. Renderer and pre-render rows of predator, predatorCrowd and bunnyMark ran under 15 frames a second (cold frames): not readable.\n- Against this morning's run (R-2794, main 28996676): the audio mixer kernel fell from -10..-24 % to -77 %; predatorCrowd spatial from source is unchanged (+1 / +8 % -> -3 / +6 %), so the ARM +18 % is a first reading of the bundle (the morning's b side had no bundle)."
+    },
+    {
+      "id": "R-2828",
+      "date": "2026-12-14",
+      "time": "20:23",
+      "timeFrom": "recorded",
+      "title": "measure:all v0.19.0: the audio mixer kernel's -77 % is v0.19.0's bench (10-word slots) on v0.18.0's worklet (8); the mixer itself -24 % in Chrome, all AU-5, f416f271 free",
+      "verdict": "answered",
+      "text": "The audio mixer kernel's -76 / -77 / -77 % in R-2827 (measure:all v0.18.0 -> v0.19.0) is the bench, not the mixer: answered.\n- The sweep runs b's kernel files against each side's src/. Since f416f271 (N-659) tests/bench/audioMixerMicrobench.mjs writes slots of 10 words with the cursor a Float64 at words 8/9; v0.18.0's worklet reads slots of 8 words. On the a side it mixed other, fewer voices: its checksum differs (\"other results\" on the page) and it ran four times as fast. This morning's b (28996676) was before f416f271, so its bench matched both sides.\n- Reproduced on this PC: v0.19.0's bench with v0.18.0's worklet, checksum 75597973 against 1268118805 for every revision with its own bench, v128 37 830 ops/s against 8 856 (Node 22.16).\n- Each revision with its own bench (ops/s, v32 / v128 / v512 / scan2048, medians of 9 rounds, the PC loaded by another session's captures):\n  - Node 22.16: v0.18.0 32 342 / 8 856 / 2 377 / 7 694; 28996676 8 867 / 6 938 / 1 733 / 6 077; v0.19.0 9 720 / 6 957 / 1 885 / 6 659.\n  - Node 24.14: v0.18.0 23 797 / 8 989 / 2 296 / 7 923; 28996676 23 298 / 7 200 / 1 896 / 6 451; v0.19.0 23 756 / 7 132 / 1 850 / 6 018.\n- Chrome 158 (the worklet in a page, each with its own slot layout, 7 rounds alternating): v0.18.0 33 103 / 8 757 / 2 315 / 7 799; 28996676 26 393 / 6 916 / 1 754 / 6 043; v0.19.0 25 217 / 6 638 / 1 748 / 6 036. Same checksum on all three.\n- So f416f271 (the only change to the worklet or its bench between 28996676 and 0a855317) costs nothing past the noise, on Node 22, Node 24 or Chrome. The release's real loss is -23 to -24 % in Chrome on every case, all of it before this morning: AU-5's per-voice work (R-2688). On this PC Node 22 also loses three quarters of v32 between v0.18.0 and 28996676; Node 24 and Chrome do not, nor did the morning's VMs on Node 22 (their worst case was v512, -21 %): not what ships.\n- What it costs in a game: v512 at 1 748 process() calls a second is 0.57 ms for each 2.67 ms quantum (21 % of the audio thread), 0.43 ms on v0.18.0; v128 0.15 ms (0.11 ms).\n- The sweep's rule (b's kernel files on both sides, a's only when b's fail) cannot see a kernel that runs on both and measures something else; R-2688's rayLosCrowd was the same kind. A row whose checksums differ is \"other results\" on the page, not a speed."
+    },
+    {
+      "id": "R-2829",
+      "date": "2026-12-14",
+      "time": "20:44",
+      "timeFrom": "recorded",
+      "title": "predatorCrowd spatial +18 % on ARM (v0.19.0): sources +5 % (more entities), the v0.19.0 bundle +16 % over its own sources (publishes and scans more rows); cause in the bundle open",
+      "verdict": "answered",
+      "text": "predatorCrowd's spatial worker, +18.1 % on ARM in R-2827 (measure:all v0.18.0 -> v0.19.0, the npm prod bundles): measured on GitHub (requests crowd-spatial-v019, 56 jobs, and crowd-spatial-profile, 7 jobs; crowd=2.5, lightInterval=1, one spatial worker on the 4-thread VMs, nothing drawn). Part answered: the sources do not regress; the v0.19.0 bundle costs what its own sources do not. Its cause in the bundle is open.\n- A tool finding first: a VM's first scene run is slow. In 48 of 52 jobs the first run (always side a in pair 0 of a job's first scene) read 17 % above that side's other runs. Every number below leaves pair 0 out; sceneAb should throw a run away before its first pair.\n- Sources, v0.18.0 against each revision on Linux ARM (4 VMs, pairs 2-4, spatial STEP_MS less WAIT_MS): 8ab9e2f8 -2.0 %, fd6a1015 -0.5 % (981be2c4, c8891ac4, 206e09dc in: free here), 0a82c173 +4.4 %, ce1bbd1d +6.2 %, cfe87a08 +11.0 %, 2b448cdb +7.0 %, f95e2b4f +4.5 %, 82c65c91 +5.0 %, v0.19.0 +4.8 % (sd 3.6). The step is 0a82c173's range, where the scene's visible entities go from 34.8 K to 38.2 K (+10 %); per visible entity v0.19.0 is -6.6 %. The cfe87a08 bump (E-613, E-615) is within 4 VMs' limit and gone two points later.\n- Each release's npm bundle against its own sources, same VM (4 VMs, pairs 2-4): v0.18.0 +3.4 % ARM, +2.8 % Linux x64; v0.19.0 +16.4 % ARM (sd 3.2, 4 of 4 VMs), +14.6 % Linux x64 (sd 8.7, 4 of 4). So the measure:all's +18 % on ARM is the sources' +5 % and about 13 points the v0.19.0 bundle adds.\n- What the bundle adds, from CPU profiles of the warm pair (v0.19.0, 3 ARM VMs; ms a spatial frame, source -> bundle): publish_batch_agg 4.17 -> 5.00 (+20 %), _scanOwnedEntities 0.53 -> 0.82 (+55 %), rebuildOwnedRows 0.94 -> 1.28 (+36 %), gather_batch 6.48 -> 6.82 (+5 %); Linux x64 alike (publish +23 %, scan +36 %). v0.18.0's bundle and sources alike in every function. engine.wasm in both bundles is git's to the byte, and the bundled scan loop reads as its source: the bundle's spatial worker publishes and scans more rows a frame, it does not run the same work slower.\n- The bundle's scene is not the source's scene: v0.19.0's bundle runs show 31-37 K visible entities where its sources hold 38.2 K in every run (v0.18.0's bundle the other way, 36-39 K against 35-37 K). A suspect, not shown: more deaths and respawns in the bundle's game (each respawned slot rebuilds its list in _scanOwnedEntities, 981be2c4/206e09dc), so the bundle carries another load. Next: count spawns, deaths and lists rebuilt a frame on both sides.\n- Windows VMs (4, v0.18.0 -> v0.19.0 from source): one VM +144 %, another -16 %: unreadable, as R-2005 said.\n- This PC (Ryzen 4800H, Windows, loaded by another session's benches, 3 rounds): source v0.18.0 13.9 -> v0.19.0 18.0 ms (+29 %), each bundle within 4 % of its sources; not judged: the PC was at 90 % CPU."
+    },
+    {
+      "id": "R-2830",
+      "date": "2026-12-14",
+      "time": "20:45",
+      "timeFrom": "recorded",
+      "title": "Built: every decoration drawn on the GPU; particle's attached path gone (BA 0.957 → 0.018 ms), preRender down, renderer +0.03–0.06 ms on tree and car",
+      "verdict": "kept",
+      "text": "DX-GPUDECO built (dx-gpudeco at 80969a10) against main (d0bd274d): attached decorations drawn on the GPU from the per-frame parents list, the E-203 copy and weedDecoPose, as world ones are.\n\nABAB, 4 pairs, `--early --pool --full-rev`, STEP_MS − WAIT_MS (every worker under the 6 ms floor, so reported, not judged):\n- particle (the attached decorations' CPU path gone): sway stress (attached=200) 1.067 → 0.009 ms, decoChurn (attached=8) 0.605 → 0.010, Buenos Aires 0.957 → 0.018, procedural tree 0.053 → 0.008, car 0.114 → 0.024, Predator 0.089 → 0.065.\n- preRender: sway 0.370 → 0.120, churn 0.760 → 0.303, Buenos Aires 0.977 → 0.648, Predator 1.854 → 1.781; tree and car the same.\n- renderer: Buenos Aires 2.251 → 2.175, Predator 1.186 → 1.094, churn 0.703 → 0.689; procedural tree 0.358 → 0.414 (+0.056) and car 0.447 → 0.479 (+0.03): their parents' rows (moving leaves, the car's glows) go up every frame.\n- Buenos Aires logic 1.536 → 1.472, spatial 2.064 → 1.920, physics 1.810 → 1.617; presented 59.4 fps on both sides.\n\nGPU per draw (each side's own recorder and sources; GTX 1650 = installed Chrome, Radeon = Playwright's Chromium):\n- Buenos Aires WebGL, GPU time in draws: 2.832 → 2.877 ms (GTX, +1.6 %), 4.339 → 4.515 ms (Radeon, +4 %).\n- decoChurn WebGL on the Radeon (ABBA): 0.182 / 0.173 → 0.241 / 0.214 ms; the GTX's four runs swing 0.19–1.28 ms (its clocks), no reading.\n- Buenos Aires WebGPU: 3 submits a frame against 2, 0.8 ms of GPU gaps before the second: the statics scatter's shared staging buffers, fixed by dca98955 (its own record).\n\nPictures (compareCaptures, old vs new): decoChurn 111–117 of 921 600 pixels differ (max delta 34) on both GPUs and backends; the custom-layer stress 5–6 (max delta 1); the procedural tree about 2 000 (max delta 196); Buenos Aires and the car differ where things move between the two runs. Films of Buenos Aires (trees, mirrored trees, cars) and the procedural tree, old vs new, go to the owner before the merge.\n\nattachedGpuMicrobench (the new per-frame CPU kernels, Node): sortParents about 19 ns a parent at 1 000 to 40 000 parents; expandRuns 5.5–6 ns a decoration (1 000 parents of 8, tree-like); the merge with the world's list 4–7 ns a decoration.",
+      "commits": [
+        "80969a10"
+      ]
+    },
+    {
+      "id": "R-2831",
+      "date": "2026-12-14",
+      "time": "21:17",
+      "timeFrom": "recorded",
+      "title": "WebGPU scatters take a staging set each: BA 3 → 2 submits a frame, GPU span −18 % (GTX) / −9 % (Radeon)",
+      "verdict": "kept",
+      "text": "WebGPU's statics and pose scatters: each scatter of a frame writes a staging set (update buffers, parameters, bind groups) that no scatter of the open submit has used (dca98955). With one set, the frame's second scatter (the decorations' statics, then the entities' pack's) wrote over what the first one's pass reads, which submits the frame first (frameEncoder.js).\n\nBuenos Aires, webgpuFrameRecorder --gpu-draws, ABBA (1db069a0 vs the change), 3 s a run:\n- submits a frame: 3 → 2 on both GPUs.\n- GPU gaps before a frame's later submits: 1.11 → 0.25 ms (GTX 1650, Chrome), 0.93 → 0.14 ms (Radeon, Chromium).\n- a drawn frame's span on the GPU: 4.01 → 3.28 ms (GTX), 5.33 → 4.85 ms (Radeon); the worker's first to last submit 1.09 → 0.34 ms.\n- passes summed 2.72 → 2.86 ms (GTX), 4.16 → 4.46 ms (Radeon): the sun-map passes ran 0.5 a frame in the new runs against 0.3 (the scene's moment), the main canvas pass 2.263 → 2.214 ms.\n\nFound on the way (marks probe, Buenos Aires, headless Chromium): about 618 attached decorations a frame reach the renderer as changed (the cars' beacon sparks and flashes, their halos): alpha 202 a frame, localX/localY 154, and 64 with no column changed (a setter given the value it holds: Decoration's setters mark unconditionally); 179 carry the statics row they had (a local position alone owes the statics again). Open: a setter that writes the value a column holds marks nothing.",
+      "commits": [
+        "dca98955"
+      ]
+    },
+    {
+      "id": "R-2832",
+      "date": "2026-12-14",
+      "time": "21:19",
+      "timeFrom": "recorded",
+      "title": "Attached order: insertion pass with a paced budget, else the whole list radix-sorted: formation 17.4 → 2.7 ms and 88.7 → 5.0 ms renderer",
+      "verdict": "kept",
+      "text": "The attached decorations' order: past a budget of insertion moves, expandRuns radix-sorts the whole list to the same order (5d9e101b), the budget then paced by the decorations passed (1db069a0). The formation knob (f1182f66: ?rows=R stands the parents in R rows, one key a row) shows the case: many parents on one pixel row whose decorations have different innerZ interleave, and the insertion pass costs the group's size squared.\n\ndecoChurnStressScene ABAB, 4 pairs, 5d9e101b over f1182f66, renderer STEP_MS − WAIT_MS:\n- rows=40 parents=4000 attached=8: 17.43 → 2.71 ms (−84.5 %, 4 of 4).\n- rows=20 parents=8000: 88.68 → 4.99 ms (−94.4 %, 4 of 4).\n- rows=20 parents=8000 flat=1 (one innerZ, no insertion): 3.06 → 3.47 ms, 2 of 4 worse (the same code path): a tie.\n- scattered (the default 2 000 parents): 0.766 → 0.814 ms, under the floor.\n\nattachedGpuMicrobench b, expandRuns with innerZ −8..8, medians of interleaved runs (3, then 4): 10 000 parents of 8 on 1 080 rows 3.79 ms before, 5.11 ms with the whole-list budget (it gave up late, near the list's end, and paid both), 3.28 ms paced; 40 000 parents 46.7 → 35.7 → 24.8 ms; 1 000 parents 71.3 → 74.3 µs paced; the tree cases (no insertion) unchanged. The pass split into a function of its own cost more (82.2 µs at 1 000): kept inline.",
+      "commits": [
+        "f1182f66",
+        "5d9e101b",
+        "1db069a0"
+      ]
+    },
+    {
+      "id": "R-2833",
+      "date": "2026-12-14",
+      "time": "21:58",
+      "timeFrom": "recorded",
+      "title": "Alpha and tint go as the tint word alone; setters mark only a change: BA renderer +0.22 ms over main gone (1.208 vs 1.213 ms), marks 618 → 310 a frame",
+      "verdict": "kept",
+      "text": "A decoration's alpha or tint set alone goes to the GPU as its statics tint word (an N-521 tint update, 8 bytes): DecorationMarks keeps a second set, the tint marks, and the renderer's draw sends the key and the word (InstancedSpriteBatch.writeDecorationTints drops a word the held words hold). No copy row, refiling or statics row. Every setter compares what its column holds after the write and marks nothing when it is the same, but the moves, shears, sway switches and kicks and face normals, whose write does more than its columns (787ee0e3).\n\nBuenos Aires at the mirrored trees' spot (focus=11500,1500 zoom=1.6), installed Chrome, ABAB 4 pairs, renderer STEP − WAIT:\n- A = dc2fd3fd's src/, B = the change: 1.313 → 1.190 ms (−9 %, 4 of 4 pairs).\n- A = main d0bd274d, B = 787ee0e3, whole revisions (as R-2830's +0.22 ms sitting): 1.208 → 1.213 ms, pairs 2 of 4 (a tie). The rest of the frame keeps DX-GPUDECO's gains: particle 1.003 → 0.018, preRender 0.756 → 0.656, spatial 2.282 → 1.942, logic 1.515 → 1.448 ms; render queue 693 → 190.\n\nMarks probe, Buenos Aires (headless Chromium): the slots the renderer takes as changed 618 → 310 a frame; with no column changed 64 → 27.5 (values set and set back between two of the renderer's frames).\n\nOpen: a changed local position alone still owes the statics row, which holds no position (150 a frame there, 177 locals changed)."
+    },
+    {
+      "id": "R-2834",
+      "date": "2026-12-14",
+      "time": "22:04",
+      "timeFrom": "recorded",
+      "title": "E-563 reopened by the owner: a lighting worker of its own, one or two frames behind the sprites, no public knob",
+      "verdict": "note",
+      "text": "**Reopened by the owner on 2026-12-14, with the design changed: the light and shadow work may run one or two frames behind the sprites.**\n\nHis decisions:\n- **Delay is accepted:** one or two frames for lights, for shading, for shadows, in any mix (e.g. lights one frame late and shadows two). He prefers more margin to parallelize over freshness. DX-LIGHTTICK (lighting.updateInterval, the light redrawn every N frames) already shows a light up to a frame old in the demos.\n- **A worker of its own** (`src/workers/lightingWorker.js`), not the particle worker the plan's first draft proposed: the particle worker mostly runs flowfield and A* navigation, unrelated to lighting, and a worker at ~0.2 ms STEP_MS does not take a whole core from the OS.\n- **No public knob** (no `lighting.lateShadows`, no `ownWorker`): the engine decides when it uses the worker.\n- **Judged by the scenes where light work is heavy** (a game with many lamps and little physics), not by which worker gates our demos (R-2717 and R-2719 parked it on that ground).\n\nLIGHTING_WORKER_PLAN.md is rewritten for the delayed design (2026-12-14). Facts it found in the code: a wall row holds its own lamp point and offsets from it, so an F-1 row needs no translation; the queue has two slots (slot R is rewritten only for R+2), and a third is not possible without the persist path; `packParticleLights` does not exist (particle lights are a GPU draw); E-312's backward dependency on `_gpuSunKeyed` is gone; the walls are swept every frame but read by Pixi only on light frames, so at interval 2 half the sweeps are wasted (its LW-4, a gain with or without the worker). Nothing built or measured."
     }
   ],
   "leads": [

@@ -150,12 +150,9 @@ export const WRITERS = {
   'ShadowCaster.*': { w: [c('logic', 'rare', 'src/components/shadowCaster.js')], r: [c('preRender', 'entity', 'src/workers/preRenderEmitClient.js')] },
   'LightEmitter.*': { w: [c('logic', 'rare', 'src/components/lightEmitter.js')], r: [c('preRender', 'entity'), c('pixi', 'frame', 'src/workers/pixiWorker.js:5843')] },
   'DirectionalSprite.*': { w: [c('logic', 'tick', 'src/workers/logicWorker.js:2029', '_resolveDirections: facing, directionIndex, lastX/lastY on the ticked bucket')], r: [] },
-  'DecorationComponent.x': { w: [c('particle', 'entity', 'src/workers/particleWorker.js:984', 'resolveAttachedDecorations, every attached decoration'), c('logic', 'event', 'src/core/decorationPool.js:439', 'spawn')], r: [c('preRender', 'entity'), c('pixi', 'entity')] },
+  'DecorationComponent.x': { w: [c('logic', 'event', 'src/core/decorationPool.js', 'spawn and the setters (DX-GPUDECO: no worker places a decoration)')], r: [c('pixi', 'event', 'src/render/decorationCopy.js', 'writeRow, a marked slot')] },
   'DecorationComponent.y': { same: 'DecorationComponent.x' },
-  'DecorationComponent.rotC': { w: [c('particle', 'entity', 'wasm/decorationSway.c:167', 'the sway kernel, every frame; attached ones too')], r: [c('preRender', 'entity')] },
-  'DecorationComponent.rotS': { same: 'DecorationComponent.rotC' },
-  'DecorationComponent.isItOnScreen': { w: [c('particle', 'entity', 'src/workers/particleWorker.js:1190')], r: [c('preRender', 'entity')] },
-  'DecorationComponent.*': { w: [c('logic', 'event', 'src/core/decorationPool.js:439', 'spawn (439, 650) and despawn (342); Predator: grass at boot')], r: [c('particle', 'entity'), c('preRender', 'entity')] },
+  'DecorationComponent.*': { w: [c('logic', 'event', 'src/core/decorationPool.js:439', 'spawn (439, 650) and despawn (342); Predator: grass at boot')], r: [c('pixi', 'event', 'src/render/decorationCopy.js', 'writeRow and the statics, a marked slot')] },
   'BulletComponent.*': { w: [c('particle', 'entity', 'wasm/bulletTick.c:353', 'bullet_tick: x, y, prevX, prevY of every active bullet'), c('logic', 'event', 'src/core/bulletPool.js:109', 'spawn writes the slot; despawn')], r: [c('preRender', 'entity')] },
   'MeshRenderer.*': { w: [c('logic', 'rare', 'src/components/meshRenderer.js')], r: [c('pixi', 'entity')] },
   'FlashComponent.*': { w: [c('logic', 'event', 'src/core/gameObject.js:2665', 'Flash.spawn')], r: [c('preRender', 'entity')] },
@@ -177,7 +174,6 @@ export const WRITERS = {
   'block.emitLastTexture': { what: 'texture each entity last drew', w: [c('preRender', 'entity', 'wasm/preRenderEmit.c:680', 'every emitted sprite, also unchanged')], r: [c('pixi', 'none', 'src/workers/pixiWorker.js:9319', 'bound, no read found')] },
   'block.emit*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:149', 'pre-render\'s emit state')], r: [] },
   'block.stamp*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:220')], r: [] },
-  'block.sway*': { w: [c('particle', 'entity', 'src/util/wasmMemoryMap.js:246')], r: [] },
   'block.pixi*': { w: [c('pixi', 'entity', 'src/util/wasmMemoryMap.js:265')], r: [] },
   'block.custom*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:195')], r: [c('pixi', 'entity')] },
   'block.bodyPoseA': { what: 'published pose (x, y, rotC, rotS SoA)', w: [c('physics', 'entity', 'src/box2d/weedjsPost.js:626', 'publishPose, all dense bodies, alternate buffers'), c('logic', 'event', 'src/box2d/box2dBodySync.js:70', 'invalidatePoseSlot on a respawn')], r: [c('preRender', 'entity', 'src/workers/abstractWorker.js:1255'), c('pixi', 'entity')] },
@@ -222,9 +218,8 @@ export const WRITERS = {
   'sab.decorationSpatialLock': { w: [c('logic', 'rare', 'src/core/decorationSpatial.js:98', 'CAS spin per move')], r: [] },
   'sab.decorationSpatial*': { w: [c('logic', 'rare', 'src/core/decorationSpatial.js:223')], r: [c('particle', 'frame')] },
   'sab.activeDecorationsData': { w: [c('logic', 'rare', 'src/core/decorationPool.js:165')], r: [c('particle', 'frame')] },
-  'sab.visible*Data': { what: 'published list (64-B header: published, reading)', w: [c('particle', 'frame', 'src/workers/particleWorker.js:1292')], r: [c('preRender', 'frame', 'src/util/publishedList.js:66')] },
   'sab.activeBulletsData': { w: [c('logic', 'event', 'src/core/bulletPool.js:109'), c('particle', 'event', 'src/core/bulletPool.js:228')], r: [c('particle', 'frame')] },
-  'sab.attachedDecoration*': { w: [c('logic', 'rare', 'src/core/decorationPool.js')], r: [c('particle', 'frame', 'src/workers/particleWorker.js:984')] },
+  'sab.attachedDecoration*': { w: [c('logic', 'rare', 'src/core/decorationPool.js')], r: [c('preRender', 'frame', 'src/workers/preRenderWorker.js _writeParentPoses', 'the parents list, rebuilt when PARENTS_EPOCH moves')] },
   'sab.impactBuffer': { what: 'impact ring: 64-B header, 24-B records', w: [c('particle', 'event', 'src/util/impactRing.js:28', 'records, then Atomics.store of the count')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1829', 'both logic workers read every record')] },
   'sab.visibleLightsData': { w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:5175')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:5831')] },
   'sab.decalsTilesRGBA': { w: [c('particle', 'event', 'src/workers/decalStampClient.js:55')], r: [c('pixi', 'event')] },
@@ -338,14 +333,6 @@ export const LINE_CASES = [
     parties: { logic0: 1, logic1: 1, main: 1 },
     ref: 'src/util/workersUtils.js:295; src/workers/abstractWorker.js:343-350; src/workers/logicWorker.js:2942-2971',
     fix: 'BUFFER_SIZE_PER_WORKER 32 f32 (128 B), as SPATIAL_STATS\' 64 B',
-  },
-  {
-    id: 'publishedListHeaders', buffer: 'sab.visibleDecorationsData', bytes: '0..7',
-    words: '[0] published (the particle worker), [1] reading (pre-render) in one 8 B; both load both each frame',
-    parties: { particle: 1, reader: 2 },
-    lines: 2,
-    ref: 'src/util/publishedList.js; src/workers/particleWorker.js',
-    fix: 'the reader\'s word at byte 64 of a 128-B header (a line of its own)',
   },
   {
     id: 'commandRing', buffer: 'ring.command', bytes: 'header 0..15 + 32-B records from 16',
@@ -551,7 +538,7 @@ async function renderQueueRegionMap(L) {
   } finally {
     restore();
   }
-  const [maxItems, queueBytes, gpuQueueBytes, emit, stamp, sway, pixiPack] = spec.args;
+  const [maxItems, queueBytes, gpuQueueBytes, emit, stamp, pixiPack] = spec.args;
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   // renderQueueMemory.js pixiExtraSpec (not exported), the same arithmetic.
@@ -564,7 +551,7 @@ async function renderQueueRegionMap(L) {
   const inBlock = scene.renderQueueMemory.buffer === L.memory?.buffer;
   const off = inBlock ? base : 0;
   for (const painter of [spec.painter, null]) {
-    const map = mm.renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0,
+    const map = mm.renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, pixiPack ? n : 0,
       lay.collect ? spec.collect : null, painter, extra);
     const r = map.regions;
     const same = r.queueA.byte + off === lay.queueAByte && r.queueB.byte + off === lay.queueBByte && r.packIndices.byte + off === lay.indexByte

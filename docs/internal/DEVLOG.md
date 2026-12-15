@@ -6,6 +6,35 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (after v0.19.0) — Decorations That Hang From Something, Drawn by the GPU Too
+
+**Every decoration now takes one path** (DX-GPUDECO). v0.19.0 put world decorations on the GPU; the ones hung from an
+entity (a branch's leaves, a car's glows) still went through the particle worker, which posed each one on the CPU every
+frame. Now pre-render lists the frame's parents with their poses, Pixi keeps their order, and the shader poses every
+decoration from the same copy the world ones use. The particle worker's share of that went from 0.96 to 0.02 ms a frame
+in Buenos Aires, and pre-render's from 0.98 to 0.65. The renderer pays a little where parents move every frame: +0.06
+ms for the procedural tree, +0.03 for the car. A parent's scale and its flip now reach its decorations.
+
+**An order that grew with the square of a crowd.** Decorations sort with their parent, each one at its innerZ. When many
+parents stand on one pixel row, their decorations interleave, and the insertion pass that put them in place cost the
+group's size squared. A stress scene with the parents in a formation showed it: 88.7 ms of the renderer a frame. Past a
+budget of moves the list is now radix-sorted whole, to the same order, and the budget is spent as the pass goes, so a
+list just past it does not pay twice. The same formation now costs 5.0 ms.
+
+**One submit fewer on WebGPU.** The decorations' statics and the entities' went through the same staging buffers, so the
+frame's second copy overwrote what the first one's pass reads, and the frame was submitted to the GPU early. Each copy
+of a frame now has its own set. Buenos Aires went from 3 submits a frame to 2, and the frame's time on the GPU from 4.0
+to 3.3 ms on the GTX 1650 and from 5.3 to 4.9 ms on the Radeon.
+
+**A fade costs a word.** In Buenos Aires the renderer was 0.22 ms slower than main where the police cars drive: their
+beacons fade and get placed every frame, and each change sent the decoration's whole row. A change of alpha or tint now
+sends only the color word, 8 bytes, and a setter given the value the decoration already holds sends nothing. The
+decorations sent a frame went from 618 to 310, and the renderer is level with main again.
+
+**Bugs on the way.** Parque Chas's mirrored trees were mirrored twice, once by the scene file and once by the loader:
+they came out unmirrored. Fixed in the scene file and in the barrio editor's export. A decoration hung from an entity
+that a slot's next entity reused came back attached to the new one: it now goes with the old one.
+
 ## Monday 14 December 2026 (late night) — v0.19.0: Every Particle on the GPU, and One Set of Units
 
 **Four days after v0.18.0.** That release gave the world a height. This one takes the particles off the CPU. One

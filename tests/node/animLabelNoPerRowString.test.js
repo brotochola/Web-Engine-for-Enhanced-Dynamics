@@ -71,11 +71,9 @@ test('every tag round-trips to the exact string the old template produced', () =
   // the whole point: this is a performance change to a diagnostics path.
   const old = [
     (i) => `liquidFun:${i}`,
-    (i) => `decoration:${i}`,
   ];
   const tags = [
     ANIM_LABEL_TAG.LIQUID_FUN,
-    ANIM_LABEL_TAG.DECORATION,
   ];
   for (let t = 0; t < tags.length; t++) {
     for (const idx of [0, 1, 7, 255, 4096, 65534]) {
@@ -89,7 +87,7 @@ test('every tag round-trips to the exact string the old template produced', () =
 });
 
 test('tags and names line up one to one', () => {
-  assert.equal(ANIM_LABEL_NAMES.length, 2);
+  assert.equal(ANIM_LABEL_NAMES.length, 1);
   for (let t = 0; t < ANIM_LABEL_NAMES.length; t++) {
     assert.equal(ANIM_LABEL_NAMES[t], formatAnimLabel(t, 0).split(':')[0]);
   }
@@ -104,9 +102,9 @@ test('a literal string kind still passes through, for the name-based caller', ()
 test('a null / undefined animIdx renders exactly as template coercion did', () => {
   // `${null}` is "null" and `${undefined}` is "undefined". String() matches both,
   // but this is the kind of thing that silently changes a log line, so it is pinned.
-  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.DECORATION, null), 'decoration:null');
-  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.DECORATION, undefined), 'decoration:undefined');
-  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.DECORATION, -1), 'decoration:-1');
+  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.LIQUID_FUN, null), 'liquidFun:null');
+  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.LIQUID_FUN, undefined), 'liquidFun:undefined');
+  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.LIQUID_FUN, -1), 'liquidFun:-1');
 });
 
 // ------------------------------------------------------ the call-site shape ---
@@ -125,14 +123,14 @@ test('no per-row call site builds a template string any more', () => {
 
 test('the per-row call sites pass a tag, not a string', () => {
   // Filter out the DEFINITION, which matches the same pattern.
-  // Two: the decoration and LiquidFun warnings the emit kernel hands back (_emitWarn). The
+  // One: the LiquidFun warning the emit kernel hands back (_emitWarn; decorations left the emit with DX-GPUDECO). The
   // emit loop's own call sites left with the JS emit (close-out group B: tests/reference/preRenderEmitJs.mjs).
   const defIndex = src.indexOf('_resolveAnimFrameStart(animIdx, kind) {');
   const calls = [...src.matchAll(/_resolveAnimFrameStart\(([^,]+),\s*([^)]+)\)/g)]
     .map((m, i) => ({ arg: m[1].trim(), kind: m[2].trim(), at: m.index }))
     .filter((c) => c.at !== defIndex);
   const perRow = calls.filter((c) => c.arg !== 'map[name]');
-  assert.equal(perRow.length, 2, `expected 2 per-row call sites, found ${perRow.length}`);
+  assert.equal(perRow.length, 1, `expected 1 per-row call site, found ${perRow.length}`);
   for (const c of perRow) {
     assert.match(c.kind, /^ANIM_LABEL_TAG\./, `${c.arg} does not pass a tag`);
   }

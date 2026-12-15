@@ -50,7 +50,7 @@ function checkChunks(chunks) {
 
 test('chunks hold the world-owned decorations by foot, in painter order, through a random game', () => {
   buildPoolScene({ decorations: N, entities: 4, maxAttached: 8, world: [W, H] });
-  const copy = new DecorationCopy(N, null);
+  const copy = new DecorationCopy(N, 4);
   const chunks = new DecorationChunks(N, W, H);
   const rnd = mulberry32(0x203c);
   const live = [];
@@ -149,7 +149,7 @@ test('chunks hold the world-owned decorations by foot, in painter order, through
 
 test('a mark that changes neither the chunk, the key nor the position leaves the row cache as it is', () => {
   buildPoolScene({ decorations: N, entities: 4, maxAttached: 8, world: [W, H] });
-  const copy = new DecorationCopy(N, null);
+  const copy = new DecorationCopy(N, 4);
   const chunks = new DecorationChunks(N, W, H);
   const frame = () => {
     copy.takeMarks(0);

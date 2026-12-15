@@ -215,28 +215,106 @@ test("a class that resolves its own names spawns one group a name, the record's 
   assert.equal(result.decorations, 3 + 2 + 1 + 2 + 1 + 1);
 });
 
-test('attached decorations hang from the entity, mirrored for a flipped tree, each drawing its own sway', async () => {
+test("attached decorations hang in a flipped tree's own frame: its flip mirrors them, none baked in", async () => {
   const { spawned } = await loadFixture();
   const tree = spawned.find((s) => s.className === 'Arbol').config;
   const calls = [];
   const entity = { addDecoration: (...args) => calls.push(args) };
-  const hung = attachDecorations(entity, tree.decor, () => 0.5, -1);
+  // The fixture's tree is flipped (fl) and its trunk drawn at scale 1: its sprite at (-1, 1).
+  const hung = attachDecorations(entity, tree.decor, () => 0.5, { mirror: -1, scaleX: -1, scaleY: 1 });
   assert.equal(hung, 2);
   const [texture, localX, localY, scaleX, scaleY, innerZ, extra] = calls[1];
   assert.equal(texture, 'arboles_fresno_r2');
-  assert.equal(localX, -2, 'mirrored');
+  assert.equal(localX, 2, 'as the record says: the tree mirrors it');
   assert.equal(localY, -40);
-  assert.equal(scaleX, -1, 'mirrored');
+  assert.equal(scaleX, 1, 'as the record says: the tree mirrors it');
   assert.equal(scaleY, 1);
   assert.equal(innerZ, 2);
-  assert.equal(extra.rotation, 0.25, 'its turn mirrored');
+  assert.equal(extra.rotation, -0.25, 'its own turn: the tree mirrors it');
   assert.equal(extra.sway, false, 'the record says this branch does not sway');
   const first = calls[0][6];
   assert.equal(first.sway, true);
   near(first.swayAmplitude, 0.015, 'drawn from the class range');
   near(first.swayFrequency, 0.55, 'drawn from the class range');
   assert.equal(first.anchorY, 1);
-  assert.equal(first.rotation, -0.5);
+  assert.equal(first.rotation, 0.5);
+  // An unflipped entity without a sprite (the default): the record's values as they are.
+  calls.length = 0;
+  attachDecorations(entity, tree.decor, () => 0.5);
+  assert.deepEqual(calls[1].slice(1, 5), [2, -40, 1, 1]);
+  assert.equal(calls[1][6].rotation, -0.25);
+});
+
+/**
+ * Where and how the engine draws an attached decoration hung at (localX, localY), scaled (scaleX, scaleY) and turned
+ * `rotation`, on a parent whose sprite is drawn at `drawn`'s scale (DX-GPUDECO, docs/internal/GPU_DECORATIONS_PLAN.md,
+ * design 5 and C1): its place and its picture's scale multiplied by the parent's, its turn mirrored when that scale
+ * mirrors. Relative to the parent, before the parent's own turn.
+ */
+function drawnInParentFrame([, localX, localY, scaleX, scaleY, , extra], drawn) {
+  return {
+    x: localX * drawn.scaleX,
+    y: localY * drawn.scaleY,
+    scaleX: scaleX * drawn.scaleX,
+    scaleY: scaleY * drawn.scaleY,
+    rotation: extra.rotation * Math.sign(drawn.scaleX * drawn.scaleY),
+  };
+}
+
+test('hung in the frame the tree is drawn in, its branches draw where they did when the loader baked the flip in', () => {
+  // Two branches as a package writes them: place, scale (a flipped picture negative) and turn, about the tree's foot.
+  const branches = {
+    texture: ['r0', 'r1'],
+    x: [3, -5],
+    y: [-36, -40.7],
+    scaleX: [-0.45, 0.609],
+    scaleY: [0.45, 0.609],
+    rotation: [0.192, -0.571],
+    settings: {},
+  };
+  // The trees: plain; flipped (fl) with a trunk drawn at a non-uniform scale; the package's mirrored prefabs ("_espejo"),
+  // mirrored in their numbers (a negative trunkScale, branch scaleX and turn) and without fl; flipped without a sprite,
+  // whose flip cannot reach its branches.
+  const trees = [
+    { name: 'plain', mirror: 1, trunkScale: [0.659, 0.555] },
+    { name: 'flipped', mirror: -1, trunkScale: [0.7, 0.6] },
+    { name: "a package's _espejo prefab", mirror: 1, trunkScale: [-0.659, 0.555] },
+    { name: 'flipped, no sprite', mirror: -1, trunkScale: null },
+  ];
+  for (const { name, mirror, trunkScale } of trees) {
+    const drawn = trunkScale
+      ? { mirror, scaleX: trunkScale[0] * mirror, scaleY: trunkScale[1] }
+      : { mirror, scaleX: 1, scaleY: 1 };
+    const calls = [];
+    attachDecorations({ addDecoration: (...args) => calls.push(args) }, [branches], () => 0.5, drawn);
+    assert.equal(calls.length, 2, name);
+    calls.forEach((call, k) => {
+      const now = drawnInParentFrame(call, drawn);
+      // What the loader hung before DX-GPUDECO, which the engine drew as given: x, scale x and turn times the mirror.
+      const before = {
+        x: branches.x[k] * mirror,
+        y: branches.y[k],
+        scaleX: branches.scaleX[k] * mirror,
+        scaleY: branches.scaleY[k],
+        rotation: branches.rotation[k] * mirror,
+      };
+      for (const key of Object.keys(before)) near(now[key], before[key], `${name}, branch ${k}, ${key}`);
+    });
+  }
+});
+
+test("Parque Chas' mirrored trees are mirrored once: a prefab whose numbers are mirrored does not say fl", () => {
+  // The Editor de Barrios writes a tree that goes mirrored as an "_espejo" prefab with every number already turned over
+  // (trunkScale, silScale, its branches' scaleX and turn). Its old exports also said fl: 1, which Arbol turns over again:
+  // its 1 141 mirrored trees were drawn as their twins.
+  const doc = JSON.parse(readFileSync(new URL('../buenosAiresScene/barrio/parquechas.scene.json', import.meta.url), 'utf8'));
+  const trees = Object.entries(doc.prefabs).filter(([, prefab]) => prefab.class === 'Arbol');
+  assert.ok(trees.length > 0);
+  for (const [name, { config }] of trees) {
+    const mirroredInNumbers = (config.trunkScale && config.trunkScale[0] < 0) || (config.silScale && config.silScale[0] < 0);
+    assert.equal(mirroredInNumbers, name.endsWith('_espejo'), name);
+    assert.equal(config.fl, undefined, `${name} says fl`);
+  }
 });
 
 test('package binaries are inflated when gzipped and passed through when not', async () => {

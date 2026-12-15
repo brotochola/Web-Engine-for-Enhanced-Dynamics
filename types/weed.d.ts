@@ -1698,6 +1698,11 @@ export interface DecorationSpawnConfig {
    */
   innerZ?: number;
   zIndex?: number;
+  /**
+   * The entity it hangs from (DX-GPUDECO): drawn where the parent is drawn, its localX/localY scaled and mirrored by the
+   * parent's drawn scale and turned with it (inheritParentRotation), its picture scaled and mirrored with it. Past
+   * decoration.maxAttachedDecorationsPerEntity the spawn returns -1.
+   */
   parent?: number | null;
   localX?: number;
   localY?: number;
@@ -6305,6 +6310,7 @@ export declare class Decoration {
   static setBaseRotation(id: number, radians: number): void;
   static setBaseRotCS(id: number, c: number, s: number): void;
   get active(): boolean;
+  /** World x. An attached one's is worked out when read: its parent's, plus the local scaled and turned with it. */
   get x(): number;
   set x(v: number);
   get y(): number;
@@ -6371,6 +6377,7 @@ export declare class Decoration {
   set swayFrequency(v: number);
   /** One-shot half-sine (0→π) then settle; no-op while it sways (a loop, or an impulse not ended yet). */
   impulseSway(amplitude: number, frequency: number): void;
+  /** Radians, never with the sway; an attached one's includes its parent's turn and flip. */
   get rotation(): number;
   set rotation(v: number);
   get baseRotation(): number;

@@ -10,7 +10,7 @@ import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 // two halves that do not need a browser: the regions placed in a given memory at a byte, and the plan that sizes
 // the block and Box2D's memory before any buffer exists.
 
-const ARGS = [500, 500 * 64, 4096, null, null, null, false, null];
+const ARGS = [500, 500 * 64, 4096, null, null, false, null];
 
 test('the render-queue regions sit in a given memory from its byte, every region shifted by it', () => {
   const own = createRenderQueueMemory(...ARGS);
@@ -87,7 +87,7 @@ test('the block plan: physics on and the switch on, Box2D grown by the block', (
 test('in the block, the collect keeps RigidBody and the two published pose buffers instead of the Weed pose', () => {
   const entities = 300;
   const withBodies = { entities, transformBytes: 3 * entities, colliderBytes: 64 * entities, rigidBodyBytes: 80 * entities };
-  const args = [500, 500 * 64, 4096, { entities, spriteBytes: 200 * entities, casterBytes: 0, decorationBytes: 0 }, null, null, false];
+  const args = [500, 500 * 64, 4096, { entities, spriteBytes: 200 * entities, casterBytes: 0, decorationBytes: 0 }, null, false];
   const memory = new WebAssembly.Memory({ initial: 128, maximum: 128, shared: true });
   const base = 65536 * 2;
   const placed = createRenderQueueMemory(...args, withBodies, null, { memory, baseByte: base });
@@ -267,7 +267,7 @@ test('W19: with physics the bodies part carries the bullet tick regions, for any
   assert.deepEqual([bare.fixtureBytes, bare.chainBytes], [0, 0]);
   assert.deepEqual([shapes.fixtureBytes, shapes.chainBytes], [poolBytes.fixtureBytes, poolBytes.chainBytes]);
 
-  const args = [500, 500 * 64, 4096, null, null, null, false];
+  const args = [500, 500 * 64, 4096, null, null, false];
   const withBullets = { entities: 1000, transformBytes: 3000, colliderBytes: 64000, rigidBodyBytes: 80000, bullets: b };
   const memory = new WebAssembly.Memory({ initial: 256, maximum: 256, shared: true });
   const placed = createRenderQueueMemory(...args, withBullets, null, { memory, baseByte: 65536 });
@@ -330,7 +330,7 @@ test('W2b: with physics and walls (lighting.walls) the bodies part carries Light
   assert.equal(renderQueueMemorySpec(scene({ spatial: 0 })).collect, null, 'no neighbour rows');
   assert.equal(renderQueueMemorySpec(scene({ noOccluders: true })).collect, null, 'no occluders');
 
-  const args = [500, 500 * 64, 4096, null, null, null, false];
+  const args = [500, 500 * 64, 4096, null, null, false];
   const collect = { entities: 1000, transformBytes: 3000, colliderBytes: 64000, rigidBodyBytes: 80000, bullets: null, visibility: v };
   const memory = new WebAssembly.Memory({ initial: 512, maximum: 512, shared: true });
   const placed = createRenderQueueMemory(...args, collect, null, { memory, baseByte: 65536 });

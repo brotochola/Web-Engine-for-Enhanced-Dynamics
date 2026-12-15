@@ -21,7 +21,7 @@ test('a kernel keeps its own URL and its import() goes to the registry', () => {
 test('the engine modules a kernel imports at run time are found, through its helpers too', () => {
   const of = (name) => inRoot(dynamicEngineModules(path.join(root, 'tests', 'bench', name), root));
   assert.deepEqual(of('setterMicrobench.mjs'), ['src/core/entityTypes.js', 'src/core/gameObject.js']);
-  assert.deepEqual(of('decorationCollectMicrobench.mjs'), ['src/workers/preRenderWorker.js']);
+  assert.deepEqual(of('preRenderEmitWasmMicrobench.mjs'), ['src/workers/preRenderWorker.js']);
   assert.deepEqual(of('rayLosCrowdMicrobench.mjs'), []);
 });
 

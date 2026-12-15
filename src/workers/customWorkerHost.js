@@ -19,6 +19,7 @@ import { CustomWorker } from '../core/customWorker.js';
 import { CUSTOM_SEND_ENVELOPE, customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { Messages } from '../core/messages.js';
+import { DecorationPool } from '../core/decorationPool.js';
 import { Mouse } from '../core/mouse.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { CUSTOM_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
@@ -234,6 +235,9 @@ class CustomWorkerHost extends AbstractWorker {
     }
     // N-507: a new life of the slot, reserved until its logic worker sets it up: a message sent to it now waits for it.
     Messages.reserveGeneration(index);
+    // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
+    // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
+    DecorationPool.clearAttachedAndDespawnAll(index);
     const x = spawnConfig.x ?? 0;
     const y = spawnConfig.y ?? 0;
     Transform.x[index] = x;

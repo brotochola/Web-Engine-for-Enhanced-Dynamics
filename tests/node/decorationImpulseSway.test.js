@@ -12,7 +12,6 @@ import {
   IMPULSE_DONE,
   SWAY_IMPULSE,
   SWAY_LOOP,
-  SWAY_OFF,
 } from '../../src/util/decorationSway.js';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 
@@ -46,8 +45,8 @@ test('advanceImpulsePhase mid-step stays below π', { concurrency: false }, () =
 
 // N-673: since E-203 nothing writes a world-owned decoration's mode back to SWAY_OFF when its impulse ends (the GPU draws
 // 0 past it), so its end is read from the clock: the facade's `sway` reads what the GPU draws, ms for ms, and an impulse
-// whose half sine has ended is over (a new one starts, writes its columns and marks the slot for the renderer's copy). An
-// attached one's still ends when the particle worker's pass writes SWAY_OFF.
+// whose half sine has ended is over (a new one starts, writes its columns and marks the slot for the renderer's copy).
+// DX-GPUDECO: an attached one's too, ms for ms as a world one's started at the same time.
 
 /** The slots the renderer's copy takes at sim ms `now`, in order (as decorationSetterMarks.test.js takes them). */
 function taken(copy, now) {
@@ -70,7 +69,7 @@ const clockAt = (ms) => Time._setSimNow(ms);
 
 test('N-673: a world decoration\'s impulse ends by the GPU\'s clock: sway reads false after it, and a new impulse starts', () => {
   const D = DecorationComponent;
-  buildPoolScene({ decorations: 16, world: [2000, 2000] });
+  buildPoolScene({ decorations: 16, maxAttached: 4, world: [2000, 2000] });
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   try {
     clockAt(1000);
@@ -139,27 +138,56 @@ test('N-673: a world decoration\'s impulse ends by the GPU\'s clock: sway reads 
   }
 });
 
-test('N-673: an attached decoration\'s impulse still ends when the particle worker\'s pass writes SWAY_OFF', () => {
+test('DX-GPUDECO: an attached decoration\'s impulse ends by the GPU\'s clock as a world one\'s: sway reads false after it, and a new impulse starts', () => {
   const D = DecorationComponent;
-  buildPoolScene({ decorations: 16, world: [2000, 2000] });
+  buildPoolScene({ decorations: 16, maxAttached: 4, world: [2000, 2000] });
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   try {
     clockAt(1000);
+    const copy = new DecorationCopy(16, null);
     const id = Decoration.spawn({ parent: 3, localX: 1, localY: 2 });
+    const world = Decoration.spawn({ x: 100, y: 200 });
     const d = Decoration.get(id);
+    const w = Decoration.get(world);
+    taken(copy, 1000);
     d.impulseSway(0.3, 1);
+    w.impulseSway(0.3, 1);
     assert.equal(D.sway[id], SWAY_IMPULSE);
-    clockAt(1000 + 5000);
-    assert.equal(d.sway, true, 'past the clock\'s end it still sways: the pass ends it');
+    assert.equal(D.swayStart[id], 1000);
+    assert.deepEqual(taken(copy, 1000), [id, world].sort((a, b) => a - b), 'the impulses are marked');
+    // Ms for ms past its start, the attached one's `sway` reads what the world one's does (which is what the GPU draws).
+    let end = -1;
+    for (let ms = 1001; ms < 1000 + 2000; ms++) {
+      clockAt(ms);
+      assert.equal(d.sway, w.sway, `${ms - 1000} ms in`);
+      if (!w.sway && end < 0) end = ms;
+    }
+    assert.ok(end > 1000 + 1500 && end < 1000 + 1600, `ended at +${end - 1000}`);
+
+    // Mid-impulse a second one does nothing.
+    clockAt(1700);
     d.impulseSway(0.5, 2);
-    assert.equal(D.swayStart[id], 1000, 'and a second impulse does nothing until then');
-    // What the attached pass writes when its phase passes π (particleWorker.js resolveAttachedDecorations).
-    D.sway[id] = SWAY_OFF;
-    D.swayPhase[id] = 0;
+    assert.equal(D.swayStart[id], 1000, 'mid-impulse: no new start');
+    assert.deepEqual(taken(copy, 1700), [], 'mid-impulse: nothing marked');
+
+    // Past its end the column still says SWAY_IMPULSE, but the impulse is over: a new one starts.
+    clockAt(end);
+    assert.equal(D.sway[id], SWAY_IMPULSE);
+    assert.equal(d.sway, false, 'sway reads false once the half sine has ended');
+    clockAt(end + 400);
+    d.impulseSway(0.5, 2);
+    assert.equal(D.swayStart[id], end + 400, 'a new impulse starts now');
+    assert.equal(D.swayAmplitude[id], Math.fround(0.5));
+    assert.equal(D.swayFrequency[id], 2);
+    assert.deepEqual(taken(copy, end + 400), [id], 'and is marked');
+    clockAt(end + 500);
+    assert.equal(d.sway, true, 'during the new one');
+    // The static by pool id starts one after that one ends too (frequency 2: under 800 ms).
+    clockAt(end + 1200);
     assert.equal(d.sway, false);
-    d.impulseSway(0.5, 2);
-    assert.equal(D.sway[id], SWAY_IMPULSE);
-    assert.equal(D.swayStart[id], 6000);
+    Decoration.impulseSway(id, 0.1, 1);
+    assert.equal(D.swayStart[id], end + 1200);
+    assert.equal(d.sway, true);
   } finally {
     Time.unbind();
   }

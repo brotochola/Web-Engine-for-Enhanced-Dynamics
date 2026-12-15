@@ -25,7 +25,7 @@
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from './frameBase.js';
 import { GPU_INTEGRATED, GPU_TILED, GPU_VENDOR_AMD, GPU_VENDOR_INTEL } from './gpuClass.js';
 import { replaceOnce } from './shaderEdit.js';
-import { POSES_BINDING, liftedClipWgsl, weedRowPoseWgsl } from './spriteIndexed.js';
+import { POSES_BINDING, decoRowWgsl, liftedClipWgsl, weedRowPoseWgsl } from './spriteIndexed.js';
 import { DECO_POSE_WGSL } from './decorationGpuSway.js';
 
 /** The frame texels (frameBase.js FRAME_*) that keep a frame out of the opaque pass: any alpha but 0 and 255, glow, unknown. */
@@ -225,10 +225,12 @@ export function opaqueSlotsVertexWgsl(source, { poseBlock }) {
   const row = '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n';
   // DX-GPUANIM phase 6: a by-row slot's word is row | layer << 24 (spriteIndexed.js ROW_LAYER_SHIFT); the pass draws no
   // piece layer (gpuPack.c leaves a root's instances out), so the row alone.
-  // E-203: or a decoration row's from the copy (DECO_ROW_MARK), its tint faded by the zoom.
+  // E-203: or a decoration row's from the copy (DECO_ROW_MARK), its tint faded by the zoom. DX-GPUDECO: an attached
+  // one's from its parent's, its parent's scale and flip in its corner and its face, its feet on its parent's.
   const pose = '  let weedOpWord = uOpPoses[weedOpSlot];\n  let weedPr = weedOpWord & 0xffffffu;\n' +
     weedRowPoseWgsl(block, 'weedOpWord', 'var');
   out = replaceOnce(out, '  let tintBits = weedS1.y;\n', '  let tintBits = weedDecoTint(weedS1.y, weedDecoFade);\n', OPAQUE_WGSL);
+  out = decoRowWgsl(out, OPAQUE_WGSL);
   return replaceOnce(out, row, `  let weedOpSlot = u32(aInstPainter + 0.5);\n  let aInstSlot = uOpSlots[weedOpSlot];\n${pose}${row}`,
     OPAQUE_WGSL);
 }

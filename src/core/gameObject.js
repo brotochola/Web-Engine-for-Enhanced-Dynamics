@@ -231,11 +231,7 @@ function addDecorationAt(i, who, texture, localX, localY, scaleX, scaleY, zIndex
     texture,
     ...extra,
   });
-  if (decoIndex < 0) return -1;
-  if (!DecorationPool.pushAttached(i, decoIndex)) {
-    DecorationPool.despawn(decoIndex);
-    return -1;
-  }
+  // DX-GPUDECO: the spawn lists it in the entity's attachment row itself (-1 when another thread filled the row since).
   return decoIndex;
 }
 
@@ -3467,6 +3463,9 @@ export class GameObject {
       }
       // N-507: a new life of the slot, reserved until its setup below (or its owner's, when it goes to another worker).
       Messages.reserveGeneration(i);
+      // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
+      // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
+      DecorationPool.clearAttachedAndDespawnAll(i);
     }
 
     // The slot's instance, made on its first use (E-209)
