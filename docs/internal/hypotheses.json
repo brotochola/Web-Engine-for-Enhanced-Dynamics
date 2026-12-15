@@ -11287,7 +11287,8 @@
         "R-0925",
         "R-0927",
         "R-1218",
-        "R-1270"
+        "R-1270",
+        "R-2859"
       ]
     },
     {
@@ -57578,6 +57579,15 @@
         "a33c9773",
         "c75fc739"
       ]
+    },
+    {
+      "id": "R-2859",
+      "date": "2026-12-15",
+      "time": "14:27",
+      "timeFrom": "recorded",
+      "title": "Chain against a free-running pipe (owner's question): the chain wins input lag (5 against 36 ms normal) and CPU, the pipe holds about 15 % more people at the edge (one search a side); past the edge physics' own step misses frames in both",
+      "verdict": "note",
+      "text": "The owner asked whether the frame chain's waits are bad architecture, and whether a free-running pipe (each worker on its own clock, no waits) would work more in parallel. Measured on lighting-worker 6a7d7de1 (v0.20.41), Predator by night (light3d=1&hour=22), GTX 1650, headless Chromium, --src; the pipe is the bench page's new ?frameChain=0 (physics.waitForLogic, preRender.waitForPose and renderer.waitForQueue all false).\n\nFrame phases (runFramePhase, 300 frames, the critical path's end in ms after the vsync, p50 / p95 / p99, frames over 16.7 ms):\n- normal (crowd 1): chain 6.47 / 9.31 / 16.52, 3 over; pipe 4.87 / 16.08 / 17.51, 4 over.\n- heavy (crowd=3.5, zoom=0.01): chain 15.71 / 28.97 / 33.35, 110 of 300 over, physics gates 83 % of frames; pipe 27.18 / 42.00 / 50.98, 226 of 300 over.\n\nInput lag (INPUT_LAG_MS, --input-every 50, 30 s, two runs a side): normal chain 5.2 and 5.6 ms, pipe 36.5 and 35.9; heavy chain 28.3 and 28.5, pipe 42.3 and 38.8.\n\nProcess CPU a presented frame: normal chain 22.0 and 23.6 ms, pipe 30.1 and 28.3 (the pipe spends more); heavy chain 107.5 and 110.4, pipe 110.4 and 111.3 (equal).\n\nHeavy physics' own work: 15.4-16.4 ms a step in both modes (Load 94-98 %), 57-59.5 fps; the waits are not what makes the heavy case miss frames, physics' own step is.\n\nCapacity (runCapacity predatorNight, one search a side, p99 <= 16.7 ms on every worker and >= 59 fps): chain crowd 2.4 (38 400 people; breaks at 2.5, physics p99 27.39 ms); pipe crowd 2.75 (44 000; breaks at 2.85, physics p99 18.5). The pipe holds about 15 % more, from one search a side.\n\nReading: under normal load the chain costs nothing (the frame ends at 6.5 ms of 16.7) and buys input lag (5 ms against 36) and CPU (about 6 ms a frame less). At the edge the pipe lets physics use the whole vsync and holds about 15 % more people (one search a side, to repeat before any change rests on it). Past the edge both miss frames on physics' own step, and the pipe adds lag. The owner's question becomes: a design that keeps the chain's lag and gets the pipe's capacity (the simulation of frame N+1 overlapping the drawing of frame N); the owner to choose the lag he accepts and the priority against E-657 (the MiscWorker)."
     }
   ],
   "leads": [
