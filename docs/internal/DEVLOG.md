@@ -6,6 +6,47 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 15 December 2026 — Blood That Lands Is Stamped by the GPU, the Frame It Lands
+
+**The floor's stains live on the GPU now** (DX-GPUDECALS). Until today a stain was made on the CPU and copied to the
+GPU: the particle worker worked out from each call's recipe where its GPU particles would land, stamped the tiles in
+wasm, and Pixi premultiplied and uploaded the part of each tile that changed, up to 32 tiles a frame. Now the renderer
+draws each `Decal.stamp` straight into pages of tiles on the GPU, made as stamps reach new ground, and a GPU particle
+that stays on the floor is stamped by its own shader on the frame it lands. The CPU holds no tile and stamps nothing.
+
+**What the CPU got back.** In LPC Blast with 500 characters and a blast every 400 ms, the particle worker went from
+5.37 ms a frame to nothing (0.005), and the renderer from 4.66 to 3.52 ms. In the stamp flood (768 stamps a tick), the
+particle worker went from 6.05 ms to 0.006 and the renderer from 2.57 to 0.60. The GPU process's main thread, which
+received the uploads, works 0.64 ms a frame less in LPC Blast; the uploads went from 4.8 MB a frame to the particle
+records alone (1.0 MB).
+
+**What the GPU pays.** The stamps are draws now: in LPC Blast the frame's GPU time went from 9.96 to 10.14 ms on the
+GTX 1650 and from 15.96 to 16.04 on the Radeon (WebGL). The landing stamps cost about 0.9 ms of it on the GTX and 2.0
+on the Radeon, and the colour pass costs less, because a landed drop is no longer drawn for 16 frames after it lands.
+In the stress scenes, which do nothing but stamp, the GPU pays more: +1.35 ms in the stamp flood, +0.4 to +0.8 ms in
+the landing flood (both backends). Predator's renderer pays about 0.16 ms a frame for drawing into its pages, one
+render a page; that is written down with its suspects (E-659) and not chased yet.
+
+**No blink, no hold.** A drop that landed used to be held still for 16 frames, so its stain had time to arrive from
+the CPU; at 400 000 drops a third of them still blinked out before it did. Now the stamp pass and the colour pass read
+the same landing table and the same window of time, so a drop is drawn over its stain for exactly one frame and then
+only the stain is left. The films show no spot that comes and goes, on both GPUs and both backends, with the particle
+worker at 60 or 7.5 Hz; a test checks every landing frame by frame at 60 and 20 Hz.
+
+**A cap for big worlds.** `particle.decalsMaxMegabytes` (128 MB by default) bounds the pages. Past it, a new tile takes
+the slot of the tile farthest from the camera that is out of view and not under a drop still in the air.
+
+**What went.** `Decal.getColor` (nothing but tests read it), the CPU tiles and their 52 MB in Predator, the texture
+copies the atlas build made for the stamp, `renderer.maxDecalTileUploadsPerFrame`. A save reads the floor back from the
+GPU (format 12); a lost GPU context loses the decals.
+
+**Bugs on the way.** With a nearest atlas, LPC Blast threw at its first landing: the pixel snap had rewritten the line
+the stamp program is built from. On the Radeon every other frame was dropped: Pixi's shader sync put a float sampler
+on the unit an integer texture had taken, which WebGL2 refuses. The landings made 2.2 MB a second of garbage, a heap
+number for each double passed between functions, until the numbers were read where they lie. And Predator's renderer
+waited for the landings' programs to link the first time blood stayed on the floor; they link with the others at load
+now, on WebGL (WebGPU's first landing is still to be measured, E-660).
+
 ## Monday 14 December 2026 (after v0.19.0) — Decorations That Hang From Something, Drawn by the GPU Too
 
 **Every decoration now takes one path** (DX-GPUDECO). v0.19.0 put world decorations on the GPU; the ones hung from an

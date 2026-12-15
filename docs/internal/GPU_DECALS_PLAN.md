@@ -1,6 +1,6 @@
 # Decals stamped and kept on the GPU (DX-GPUDECALS)
 
-**Filed 2026-12-14 at the owner's request. Plan only: nothing is built.** It reopens E-202 (Decals stamped on the GPU), which was dropped, under the owner's decision of today. It also retires N-667 (a landed particle held until its decal is uploaded), which is parked on branch fable/f6. The API below removes `Decal.getColor` and changes public keys, so the owner's OK comes before the merge.
+**Built 2026-12-14/15 on dx-gpudecals and measured (R-2838): the particle worker does no decal work, the GPU is about level where scenes play. Open beside it: E-659 (Predator's renderer +0.16 ms), E-660 (WebGPU's first landing). Filed 2026-12-14 at the owner's request.** It reopens E-202 (Decals stamped on the GPU), which was dropped, under the owner's decision of today. It also retires N-667 (a landed particle held until its decal is uploaded), which is parked on branch fable/f6. The API below removes `Decal.getColor` and changes public keys, so the owner's OK comes before the merge.
 
 ## What the owner asked for (2026-12-14)
 
@@ -222,11 +222,11 @@ decalsMaxMegabytes?: number; // new
 | Save format 11, straight-alpha tiles | 12, premultiplied tiles read back from the GPU |
 | Decals in a GPU-loss restart: kept | lost |
 
-**Open for the owner:**
+**Open for the owner** (answered 2026-12-15):
 
-1. The cap's default (128 MB) and the farthest-first rule.
-2. Decals lost on a lost context.
-3. The picture: lighter soft edges and the atlas's filtering. Today's darker edge can be kept by outputting f × a² for normal (one line), but it is not right.
+1. The cap's default (128 MB) and the farthest-first rule. **The owner: "ok".**
+2. Decals lost on a lost context. **The owner: "ok, se pierden"** (they are lost).
+3. The picture: lighter soft edges and the atlas's filtering. Today's darker edge can be kept by outputting f × a² for normal (one line), but it is not right. **The owner** saw a pale border round the blood stains in the captures and asked why both sides have it: it is `demos/img/blood.png`'s own white matte (its soft edge is white at low alpha), which both paths draw texel for texel; the capture scene's random tints and multiply stamps make it show. Cleaning the PNG (and re-baking the atlases that hold it) is asked of the owner, not done.
 
 ## What goes
 
@@ -332,6 +332,11 @@ Every GPU number names the GPU, the backend, the canvas and the channel: the ins
        - The blink test: a frame after the landing that shows neither the particle nor its stain.
        - The cases, all of R-2819's: 200 000 and 400 000 drops at 60/60 and at 30/30 Hz, the particle worker at 20 and at 7.5 Hz, and 500 000 at 30/30.
        - The bar: 0 blinks in every case, and the particle drawn over its stain for exactly one frame.
+       - **As built:** the proof is a Node test instead (`gpuParticleLandings.test.js`, "each landing is stamped in one
+         frame"): the real batch and landings over a ring that emit fills, the shaders' mains as JS, at 60 and 20 Hz with
+         bursts at 7.5 Hz, every landing checked frame by frame. The drop counts of R-2819's cases measured the old
+         path's upload budget, which is gone: the windows tile time whatever the count. stampHoldProbe and
+         stampHoldTable measured the old path only (they load its stamp and upload code) and went with it.
      - **Films:**
        - Scenes: landingDecalsScene (`drops=200000`, `together=1`, `bounces=2`) and LPC Blast mega.
        - Tools: `filmScene.mjs --keep-frames` and `filmJumps.mjs` count spots that show, go and show again. There must be none.
@@ -437,9 +442,10 @@ branch, both sides from worktrees.
 - **The page table:** `pages.tileWord`, a Uint32Array of `tilesX × tilesY` (`tx + ty × tilesX`) holding
   `page << 16 | slot + 1`, 0 for none; mirrored to `pages.pageTableSource`, an R32UI texture of the same size, its words
   sent by `pages.flush()`.
-- **Claims:** `pages.claimTile(tileIndex, hintPage) → word` (0: dropped at the cap); `pages.claimBox(minX, minY, maxX,
-  maxY, hintPage, pin) → page` in world px, with `pin` adding one to the pin count of every tile in the box, which the
-  cap never recycles; `pages.releaseBox(minX, minY, maxX, maxY)` takes the pin off. `pages.mark(p)` asks for page p's
+- **Claims:** `pages.claimTile(tileIndex, hintPage) → word` (0: dropped at the cap); `pages.claimBox(boxes, b,
+  hintPage, pin) → page`, the box `boxes`' four numbers from `b` (min x, min y, max x, max y) in world px, with `pin`
+  adding one to the pin count of every tile in the box, which the cap never recycles; `pages.releaseBox(boxes, b)` takes
+  the pin off. (Built with four doubles; they boxed a heap number each per call, so the box is read where it lies.) `pages.mark(p)` asks for page p's
   stamp render this frame.
 - **Page space in the shaders:** a stamp's or a landing's vertex outputs `uProjectionMatrix * uWorldTransformMatrix *
   uTransformMatrix * vec3(pagePos, 1.0)`, `pagePos` in the page's texels, so Pixi's render-target projection does the
