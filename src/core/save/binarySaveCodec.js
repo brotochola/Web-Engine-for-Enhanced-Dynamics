@@ -65,7 +65,7 @@ const TYPED_KIND = [null, Float32Array, Uint32Array, Uint16Array, Int32Array, Ui
 /** Record layout of ENTITIES. Bump on any change. */
 const ENTITIES_LAYOUT = 1;
 
-/** A decal tile's bytes: raw RGBA, or deflate-raw of them (N-314, format 7; PNG before). */
+/** A decal tile's bytes: raw premultiplied RGBA, or deflate-raw of them (N-314, format 7; PNG before; premultiplied since format 12). */
 const DECAL_FMT = Object.freeze({
   raw: 0,
   deflate: 1,
@@ -676,7 +676,8 @@ function readDecals(r) {
       bytes: r.bytes(),
     });
   }
-  return { tilesX, tilesY, tilePixelSize, tileSize, tiles };
+  // Format 12 holds premultiplied tiles only (the GPU's, read back): Decal.applySnapshot asks for the flag.
+  return { tilesX, tilesY, tilePixelSize, tileSize, premultiplied: true, tiles };
 }
 
 function writeSharedResources(w, records) {
