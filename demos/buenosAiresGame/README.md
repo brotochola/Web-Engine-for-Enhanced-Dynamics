@@ -54,6 +54,8 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
   and a burnt wreck (`AutoQuemado`, the pack's `quemado_*`) takes their place: a body a blast can push and turn.
   Moving, a car leaves dust and exhaust behind it. Every blast hurts by distance and pushes (`Box2d.explode`), so
   cars set each other off.
+- A car that crashes into anything but a person throws sparks where it touched (`effects.js`'s `crashSparks`): from
+  40 px/s, a spark more every 5 px/s (120 at most), thrown faster the harder the crash, and a flash from 160 px/s.
 - The police (`policia.js`, `busqueda.js`). Shots, deaths and blown cars raise the player's heat, and the heat its
   stars (0 to 5: one for the first death, five for a massacre). By the stars, officers on foot (2, 4, 7, 10, 14) and
   patrol cars (from 2 stars: 1 to 4) come from out of view. An officer (`Policia`, an .lpc police character and a

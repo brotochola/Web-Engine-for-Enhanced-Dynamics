@@ -9,7 +9,8 @@
 
 import { Casa, Arbol, Prop, Semaforo, Fuente } from '../buenosAiresScene/townObjects.js';
 import { AutoIA, AutoEstacionado } from '../buenosAiresScene/cars.js';
-import { hitWall, hitCar, hitTree, hitMetal, hitThing } from './effects.js';
+import { hitWall, hitCar, hitTree, hitMetal, hitThing, crashSparks } from './effects.js';
+import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { fromPlayer, rammedByPlayer } from './vidaAuto.js';
 
@@ -82,7 +83,9 @@ export class AutoIAJuego extends AutoIA {
     super.onCollisionEnter(other);
     const dvx = RigidBody.vx[other] - RigidBody.vx[this.index];
     const dvy = RigidBody.vy[other] - RigidBody.vy[this.index];
-    damageCar(this.index, crashDamage(Math.sqrt(dvx * dvx + dvy * dvy)), rammedByPlayer(other));
+    const speed = Math.sqrt(dvx * dvx + dvy * dvy);
+    damageCar(this.index, crashDamage(speed), rammedByPlayer(other));
+    if (PersonaState.person[other] !== 1) crashSparks(this.index, other, speed, AutoState.halfLength[this.index]);
   }
 }
 

@@ -12,7 +12,7 @@
 import { Auto, AutoIA } from '../buenosAiresScene/cars.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
-import { hitCar, hitPerson } from './effects.js';
+import { crashSparks, hitCar, hitPerson } from './effects.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { fromPlayer } from './vidaAuto.js';
 import { Civil, DEATH, killCivil, stampLyingBody } from './civil.js';
@@ -450,7 +450,9 @@ export class AutoJugador extends Auto {
     const index = this.index;
     const dvx = RigidBody.vx[other] - RigidBody.vx[index];
     const dvy = RigidBody.vy[other] - RigidBody.vy[index];
-    const damage = crashDamage(Math.sqrt(dvx * dvx + dvy * dvy));
+    const speed = Math.sqrt(dvx * dvx + dvy * dvy);
+    crashSparks(index, other, speed, AutoState.halfLength[index]);
+    const damage = crashDamage(speed);
     if (damage <= 0) return;
     const byPlayer = AutoState.drives[index] === 1;
     damageCar(index, damage, byPlayer);

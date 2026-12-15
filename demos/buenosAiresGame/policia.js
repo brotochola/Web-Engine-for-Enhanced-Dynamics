@@ -13,13 +13,13 @@
 
 import { Auto } from '../buenosAiresScene/cars.js';
 import { POLICE_SHEET } from '../buenosAiresScene/carModels.js';
-import { META, AutoState } from '../buenosAiresScene/town.js';
+import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import { Civil, CivilState, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS } from './civil.js';
 import { AnimFsm, actionsOf } from './animacion.js';
 import { WEAPONS, fire } from './armas.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
-import { hitCar } from './effects.js';
+import { crashSparks, hitCar } from './effects.js';
 import { fromPlayer, rammedByPlayer } from './vidaAuto.js';
 import { driveCar, handleLikeCarScene, rollToStop } from './jugador.js';
 import {
@@ -271,7 +271,9 @@ export class Patrullero extends Auto {
     const index = this.index;
     const dvx = RigidBody.vx[other] - RigidBody.vx[index];
     const dvy = RigidBody.vy[other] - RigidBody.vy[index];
-    const damage = crashDamage(Math.sqrt(dvx * dvx + dvy * dvy));
+    const speed = Math.sqrt(dvx * dvx + dvy * dvy);
+    if (PersonaState.person[other] !== 1) crashSparks(index, other, speed, AutoState.halfLength[index]);
+    const damage = crashDamage(speed);
     if (damage > 0) damageCar(index, damage, rammedByPlayer(other));
   }
 }

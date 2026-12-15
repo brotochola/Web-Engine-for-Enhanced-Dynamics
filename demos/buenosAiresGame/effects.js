@@ -2,7 +2,7 @@
 // BulletPool.spawnPreset, Flash.spawnPreset and ParticleEmitter.emitPreset: nothing built per shot. Units: px/s, px/s²,
 // radians, ms (the engine's since DX-APIUNITS).
 
-const { BulletPool, Flash, ParticleEmitter, Transform, rng } = WEED;
+const { BulletPool, Flash, ParticleEmitter, RigidBody, Transform, rng } = WEED;
 
 const ALL_AROUND = { min: 0, max: Math.PI * 2 };
 const ANY_TURN = { min: 0, max: Math.PI * 2 };
@@ -245,4 +245,49 @@ export function hitThing(hitX, hitY, ownerId) {
 export function hitPerson(x, y, ownerId) {
   const back = backToShooter(x, y, ownerId);
   if (back.x || back.y) ParticleEmitter.emitPreset(BLOOD_SPRAY, x, y, undefined, count(18, 14), -back.x, -back.y);
+}
+
+// ---- a crash ----
+
+/** A crash's sparks start sliding no slower than this (px/s, times the crash's share); faster crashes throw them faster. */
+const CRASH_SPARKS_FROM = 40;
+/** A spark a this many px/s of the crash over CRASH_SPARKS_FROM, up to CRASH_SPARKS_MAX. */
+const CRASH_PX_PER_SPARK = 5;
+const CRASH_SPARKS_MAX = 120;
+/** A crash this fast or faster also flashes. */
+const CRASH_FLASH_SPEED = 160;
+
+/**
+ * Car `index` crashed into `other` at `speed` px/s (how fast they met): sparks where they touched, more and faster the
+ * faster the crash, sprayed the way the car went; a flash for a hard one. `reach`: how far the car's edge is from its
+ * middle toward `other` (px). Nothing under CRASH_SPARKS_FROM.
+ */
+export function crashSparks(index, other, speed, reach) {
+  if (!(speed > CRASH_SPARKS_FROM)) return;
+  const x = Transform.x[index];
+  const y = Transform.y[index];
+  let dx = Transform.x[other] - x;
+  let dy = Transform.y[other] - y;
+  const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+  dx /= distance;
+  dy /= distance;
+  // Where they touched: the car's edge toward the other, not past half the way.
+  const along = Math.min(reach, distance * 0.5);
+  const hitX = x + dx * along;
+  const hitY = y + dy * along;
+  // Thrown the way the car went (its velocity), else back from what it hit.
+  let wayX = RigidBody.vx[index];
+  let wayY = RigidBody.vy[index];
+  const moving = Math.sqrt(wayX * wayX + wayY * wayY);
+  if (moving > 1) {
+    wayX /= moving;
+    wayY /= moving;
+  } else {
+    wayX = -dx;
+    wayY = -dy;
+  }
+  const sparks = Math.min(CRASH_SPARKS_MAX, Math.round((speed - CRASH_SPARKS_FROM) / CRASH_PX_PER_SPARK) + 3);
+  const fast = 0.6 + Math.min(2, speed / 350);
+  ParticleEmitter.withSpeedFactor(fast).emitPreset(METAL_SPARKS, hitX, hitY, 8 + rng() * 8, sparks, wayX, wayY);
+  if (speed >= CRASH_FLASH_SPEED) Flash.spawnPreset(HIT_FLASH, hitX, hitY);
 }
