@@ -3,8 +3,9 @@
 Status: started 2026-12-15 on branch `lighting-worker`. LW-0 measured (R-2850: the pass is 15 to 43 % of pre-render's
 own step in the heavy Predator cases, go). LW-1 done (the scenes' knobs). LW-4 kept on its own (E-658, R-2851:
 pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 because it stands alone. LW-5 built
-(the worker kind, empty; its hygiene measure below). LW-3's state word and slot layout built (`src/render/lightSlots.js`,
-no caller yet). LW-2 in progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+(the worker kind, empty). LW-2 built (the pass as `ShadowPack` and `WallRowsPass`, golden byte for byte); LW-2
+and LW-5 kept as hygiene (R-2852). LW-3 built and checked (R-2855: 16 captures of 16 byte for byte, Predator neutral at
+intervals 1 and 2). The kernel's part of LW-6 merged (the sun frames from the queue's columns); LW-6 in progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
 record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
@@ -574,6 +575,11 @@ with E-657's LTP-0.
 - **Drop** if the move costs 3 % or more and the cause cannot be removed: the code stays where it is and the plan
   stops.
 
+**Built and kept 2026-12-15** (R-2852, with LW-5): pre-render 5 426 → 3 600 lines; the golden
+(`tests/node/lightPassGolden.test.js`) passes with the hashes it recorded before the move. The sun's frames from the
+slot's columns went to the kernel instead (`gpuPack.c`: a row's type from the queue's type column, a sprite row's entity
+from its key without the flag bits), merged as LW-6's first part.
+
 ### LW-3: the rows leave the queue slots, pre-render still writes them
 
 **Started 2026-12-15.** `src/render/lightSlots.js` holds the state word (bit 0 the newest slot, bits 1 and 2 the
@@ -585,6 +591,12 @@ newest if it was made from a frame no newer than the one Pixi draws, else the ot
 (the pack of the frame, or at an interval above 1 the last pack before it), and the queue's backpressure keeps the other
 slot from being rewritten while Pixi draws, as it kept the walls' buffers before E-658. The holds start with LW-6, when
 the writer no longer waits for the queue.
+
+**Built and checked 2026-12-15** (merge 327163d8, R-2855). As built: the slots live in the render-queue memory
+(`renderQueueMemory.js`: `lightState`, `lightSlotA`, `lightSlotB`), pre-render packs into `lightSlotToWrite` and
+publishes, Pixi takes `lightSlotForFrame`. The retired header words and flags of the GPU queue keep their indices,
+unused. Checks: 4 still scenes × both GPUs × WebGL and WebGPU, every target, 0 texels differ against 2684ee43;
+Predator heavy at intervals 1 and 2 neutral (pre-render 5.88 → 5.78 and 6.03 → 5.80 ms).
 
 - **What changes.** Where the rows live, not who writes them or when. The two light slots with their header, the
   state words, the queue header's split and `GPU_QUEUE_VERSION` 10. The slot's header grows (camera in doubles, the
