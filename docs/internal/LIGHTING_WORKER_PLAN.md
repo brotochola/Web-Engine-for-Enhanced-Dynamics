@@ -6,7 +6,7 @@ pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 beca
 (the worker kind, empty). LW-2 built (the pass as `ShadowPack` and `WallRowsPass`, golden byte for byte); LW-2
 and LW-5 kept as hygiene (R-2852). LW-3 built and checked (R-2855: 16 captures of 16 byte for byte, Predator neutral at
 intervals 1 and 2). LW-6 built and checked in the browser (R-2856: 16 captures of 16 byte for byte). LW-7 kept (R-2857: the renderer's part after pre-render's publish −9 to −13 %). LW-8 passed (R-2858: no shadow rows
-older than 2 frames, after two fixes). LW-12 (each light on its own frame of the interval, the owner's idea) parked on its premise (R-2861: no frame lost to the light's every-other-frame work on either GPU). LW-9 kept (R-2862: pre-render's own step −21 to −40 % in Predator's heavy cases). LW-10 in progress, then the merge. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+older than 2 frames, after two fixes). LW-12 (each light on its own frame of the interval, the owner's idea) parked on its premise (R-2861: no frame lost to the light's every-other-frame work on either GPU). LW-9 kept (R-2862: pre-render's own step −21 to −40 % in Predator's heavy cases). LW-10 done, and the final trace pass. Next: the merge to main. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
 record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
@@ -801,6 +801,21 @@ notifies to every waiter), and the renderer's early maps take rows from the fram
   if the worker shows in `SceneWorkers` (an open decision below), `NEXT_RELEASE.md`, `DEVLOG.md`, the register's
   record, a note in `PHONE_PLAN.md` for its governor.
 - About 6 files, 150 lines.
+
+**Done 2026-12-15.**
+
+- The bible: the worker's row, the warnings, the shadows' age and what it shows.
+- `WORKERS_ARCHITECTURE.md`: kept up with LW-6 to LW-8. `types/weed.d.ts`: since LW-5.
+- `PHYSICS.md`: the pose's readers.
+- `PHONE_PLAN.md`, `NEXT_RELEASE.md`, `DEVLOG.md`, the README.
+
+**The final trace pass** (CPU traces of both sides, Predator heavy at interval 1, two rounds each):
+
+- The lighting worker spends its time in kernels already tuned: `stamp_light_range` 53 %, the keyed caster scan 22 %,
+  `lamp_frames` 9 % and `radix_select` 8 %.
+- Pixi does the same work as before (611 ms/s).
+- Pre-render went from 818 to 528 ms/s busy.
+- Nothing new to take. The candidates stay in LW-11, each on its own measurement.
 
 ### LW-11: later, each on its own measurement
 
