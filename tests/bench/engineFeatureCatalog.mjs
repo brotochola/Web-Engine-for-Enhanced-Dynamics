@@ -61,7 +61,7 @@ export const ENGINE_FEATURES = [
     },
     primary: ['pixi_STEP_MS'],
     // The ring records the renderer draws a frame is the work the scene forces.
-    load: ['DECAL_TILES_UPLOADED'],
+    load: ['DECAL_STAMPS'],
     protocolCeiling:
       'Decal.stamp flood: the stamps drawn match (DECAL_STAMPS); the renderer carries them now, its step ceiling is read at the first sitting (DX-GPUDECALS)',
   },
@@ -455,7 +455,7 @@ export const ENGINE_FEATURES = [
       kind: 'stress',
     },
     primary: ['pixi_STEP_MS'],
-    load: ['DECAL_TILES_UPLOADED'],
+    load: ['DECAL_TILES_DRAWN'],
   },
   {
     id: 'sceneryCam',

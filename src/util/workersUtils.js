@@ -37,10 +37,8 @@ export const RENDERER_STATS = Object.freeze({
   SPRITES_MS: 13,
   CUSTOM_LAYERS_MS: 14,
   MISC_MS: 15,
-  /** Dirty decal tiles seen this frame (always on). */
-  DECAL_TILES_DIRTY: 16,
-  /** Decal tile ImageBitmap uploads this frame (always on). */
-  DECAL_TILES_UPLOADED: 17,
+  // 16 and 17 are retired (DECAL_TILES_DIRTY and DECAL_TILES_UPLOADED: nothing uploads a decal tile, DX-GPUDECALS). Their
+  // slots stay unused, so no other stat moves.
   /** Live cover/static/tiling scenery display objects (always on). */
   SCENERY_COUNT: 18,
   /** Packed MESH fill instances last upload (always on). */
@@ -100,8 +98,30 @@ export const RENDERER_STATS = Object.freeze({
   LIGHT_FRAMES: 42,
   /** DX-AUTOQUALITY: the quality level the frame was drawn at (renderer.autoQuality; 0 as configured). */
   QUALITY_LEVEL: 43,
-  STRIDE_FLOATS: 44,
-  BUFFER_SIZE: 44 * 4,
+  // DX-GPUDECALS: the decals the renderer stamps and keeps on the GPU, all Pixi's, always on. A count is for the frame unless it
+  // says gauge. The GPU's own landings cannot be counted without a readback: DECAL_LANDING_CANDIDATES stands in for them.
+  /** Ring records (Decal.stamp) drawn into the pages this frame. */
+  DECAL_STAMPS: 44,
+  /** Landing instances drawn this frame: k x k for each live stayOnTheFloor particle with a tile on a page. */
+  DECAL_LANDING_CANDIDATES: 45,
+  /** Pages made (a gauge: they live as long as the scene). */
+  DECAL_PAGES: 46,
+  /** Pages that took a stamp pass this frame. */
+  DECAL_PAGES_STAMPED: 47,
+  /** Pages made inside the frame because the margin ahead was short (0 when the margin held). */
+  DECAL_PAGES_IN_FRAME: 48,
+  /** Tiles that hold a slot (a gauge). */
+  DECAL_TILES: 49,
+  /** Tiles drawn in the floor pass this frame. */
+  DECAL_TILES_DRAWN: 50,
+  /** Tiles whose slot was taken for another at the cap (particle.decalsMaxMegabytes) this frame. */
+  DECAL_TILES_RECYCLED: 51,
+  /** GPU memory of the pages, MB (a gauge). */
+  DECAL_MB: 52,
+  /** Stamps dropped this frame: the ring was full, or the cap left no slot to take. */
+  DECAL_STAMPS_DROPPED: 53,
+  STRIDE_FLOATS: 54,
+  BUFFER_SIZE: 54 * 4,
 });
 
 /**
@@ -110,10 +130,9 @@ export const RENDERER_STATS = Object.freeze({
  */
 export const PARTICLE_STATS = Object.freeze({
   FPS: 0,
-  /** Decals stamped this frame: the particles' that landed and the other threads' Decal.stamp calls. */
-  PARTICLES_STAMPED: 1,
+  // 1 and 3 are retired (PARTICLES_STAMPED and DECAL_STAMP_MS: this worker stamps no decals, DX-GPUDECALS). Their slots stay
+  // unused, so no other stat moves.
   FLASHES_UPDATED: 2,
-  DECAL_STAMP_MS: 3,
   ACTIVE_ENTITIES: 4,
   TOTAL_ENTITIES: 5,
   MSG_MS: 6,
@@ -462,8 +481,10 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'MESH_FILL_INSTANCES', label: 'MeshFill', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'MESH_RT_DRAWS', label: 'MeshRT', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'SCENERY_COUNT', label: 'Scenery', format: fmtNum, kind: STAT_KIND.COUNT },
-      { key: 'DECAL_TILES_DIRTY', label: 'DecalDirty', format: fmtNum, kind: STAT_KIND.COUNT },
-      { key: 'DECAL_TILES_UPLOADED', label: 'DecalUp', format: fmtNum, kind: STAT_KIND.COUNT },
+      // DX-GPUDECALS: the decals on the GPU: stamps drawn a frame, tiles drawn, and the pages' memory.
+      { key: 'DECAL_STAMPS', label: 'DecalStamps', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'DECAL_TILES_DRAWN', label: 'DecalDrawn', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'DECAL_MB', label: 'DecalMB', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'INPUT_LAG_MS', label: 'InputLag', format: fmtMs },
       { key: 'INPUT_LAG_P95_MS', label: 'InputLag95', format: fmtMs },
     ],
@@ -475,14 +496,12 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'STEP_MS', label: 'Step', format: fmtMs },
       LOAD_STAT,
       { key: 'FPS', label: 'Fps', format: fmtFps },
-      { key: 'DECAL_STAMP_MS', label: 'Stamp', format: fmtMs, kind: STAT_KIND.TIME },
       // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate; the panel shows both
       // because either alone is not interpretable.
       { key: 'FLOWFIELDS_COMPUTED', label: 'FlowCalc', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'FLOWFIELDS_SERVICED', label: 'FlowReq', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'PATHS_COMPUTED', label: 'PathCalc', format: fmtNum, kind: STAT_KIND.COUNT },
       REST_STAT,
-      { key: 'PARTICLES_STAMPED', label: 'Stamped', format: fmtNum, kind: STAT_KIND.COUNT },
     ],
   },
   physics: {

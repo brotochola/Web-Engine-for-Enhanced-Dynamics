@@ -26,9 +26,10 @@ test('single-worker stats readers share the same buffer layout', () => {
   assert.equal(reader[RENDERER_STATS.MSG_MS], 2.5);
 });
 
-test('RENDERER_STATS peel load keys sit inside stride 43', () => {
-  assert.equal(RENDERER_STATS.DECAL_TILES_DIRTY, 16);
-  assert.equal(RENDERER_STATS.DECAL_TILES_UPLOADED, 17);
+test('RENDERER_STATS peel load keys sit inside the stride', () => {
+  // 16 and 17 are retired (the decal tile counters of the CPU path): no key claims them and nothing else moved into them.
+  assert.equal(RENDERER_STATS.DECAL_TILES_DIRTY, undefined);
+  assert.equal(RENDERER_STATS.DECAL_TILES_UPLOADED, undefined);
   assert.equal(RENDERER_STATS.SCENERY_COUNT, 18);
   assert.equal(RENDERER_STATS.MESH_FILL_INSTANCES, 19);
   assert.equal(RENDERER_STATS.MESH_RT_DRAWS, 20);
@@ -50,14 +51,25 @@ test('RENDERER_STATS peel load keys sit inside stride 43', () => {
   assert.equal(RENDERER_STATS.LIGHT_FRAMES, 42);
   // DX-AUTOQUALITY took 43 (QUALITY_LEVEL), so the stride moved 43 -> 44.
   assert.equal(RENDERER_STATS.QUALITY_LEVEL, 43);
-  assert.equal(RENDERER_STATS.STRIDE_FLOATS, 44);
-  assert.equal(RENDERER_STATS.BUFFER_SIZE, 44 * 4);
+  // DX-GPUDECALS took 44 to 53 (the ten DECAL_* stats of the GPU floor), so the stride moved 44 -> 54.
+  assert.equal(RENDERER_STATS.DECAL_STAMPS, 44);
+  assert.equal(RENDERER_STATS.DECAL_LANDING_CANDIDATES, 45);
+  assert.equal(RENDERER_STATS.DECAL_PAGES, 46);
+  assert.equal(RENDERER_STATS.DECAL_PAGES_STAMPED, 47);
+  assert.equal(RENDERER_STATS.DECAL_PAGES_IN_FRAME, 48);
+  assert.equal(RENDERER_STATS.DECAL_TILES, 49);
+  assert.equal(RENDERER_STATS.DECAL_TILES_DRAWN, 50);
+  assert.equal(RENDERER_STATS.DECAL_TILES_RECYCLED, 51);
+  assert.equal(RENDERER_STATS.DECAL_MB, 52);
+  assert.equal(RENDERER_STATS.DECAL_STAMPS_DROPPED, 53);
+  assert.equal(RENDERER_STATS.STRIDE_FLOATS, 54);
+  assert.equal(RENDERER_STATS.BUFFER_SIZE, 54 * 4);
   const buffer = new SharedArrayBuffer(RENDERER_STATS.BUFFER_SIZE);
   const writer = createStatsWriter(buffer, RENDERER_STATS);
   const reader = createStatsReader(buffer, RENDERER_STATS);
-  writer[RENDERER_STATS.DECAL_TILES_UPLOADED] = 48;
+  writer[RENDERER_STATS.DECAL_STAMPS_DROPPED] = 48;
   writer[RENDERER_STATS.MESH_RT_DRAWS] = 1;
-  assert.equal(reader[RENDERER_STATS.DECAL_TILES_UPLOADED], 48);
+  assert.equal(reader[RENDERER_STATS.DECAL_STAMPS_DROPPED], 48);
   assert.equal(reader[RENDERER_STATS.MESH_RT_DRAWS], 1);
 });
 

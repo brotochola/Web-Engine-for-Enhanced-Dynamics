@@ -2,7 +2,7 @@
 const { GameObject, Decal, Camera } = WEED;
 
 /**
- * Walks unique tiles so ImageBitmap uploads stay hot. Also orbits the camera.
+ * Walks unique tiles so every tick stamps tiles the floor has not drawn yet. Also orbits the camera.
  */
 export class DecalBlitDriver extends GameObject {
   static components = [];

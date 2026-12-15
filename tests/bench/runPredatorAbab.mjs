@@ -203,7 +203,8 @@ const LOAD_KEYS = [
   // from the sound of it, matched nothing and stayed listed beside this one
   // until review D3, looking gated and never gating.
   'ACTIVE_DECORATIONS',
-  'DECAL_TILES_DIRTY',
+  // DX-GPUDECALS: the ring records the renderer drew (Predator's blood and hits), the work the decal stamp is given.
+  'DECAL_STAMPS',
   // ACTIVE_AUDIO_SLOTS was listed here too, but audio slots live in
   // SoundManager's metrics, which the bench report does not carry (review D3).
   // An audio hypothesis has to collect them before it can gate on them.
@@ -250,8 +251,8 @@ const SUB_TIMERS = [
   'LIGHTS_MS',
   'SHADOWS_MS',
 ];
-// Predator emits ~100 particles. DECAL_TILES_DIRTY sits near one tile. A 5%
-// band on a count of ~1 is one tile of rounding. Mute only when BOTH medians
+// Predator emits ~100 particles. DECAL_STAMPS sits at a handful a frame (it was DECAL_TILES_DIRTY, near one tile, before
+// DX-GPUDECALS). A 5% band on a count that small is one stamp of rounding. Mute only when BOTH medians
 // are under the floor. One side at or above the floor is a normal 5% check,
 // so 100 particles versus 5000 still fails.
 // The nav keys (E-37) likewise: Predator computes a flow field about once per window, so in the
@@ -274,7 +275,7 @@ const PRESENTED_KEY = 'MAIN_FPS';
 const DRAWN_KEY = 'DRAWN_FPS';
 const GPU_BOUND = 0.9;
 
-const LOAD_GATE_MIN = { VISIBLE_PARTICLES: 1000, DECAL_TILES_DIRTY: 8, FLOWFIELDS_COMPUTED: 1, FLOWFIELDS_SERVICED: 1, PATHS_COMPUTED: 1 };
+const LOAD_GATE_MIN = { VISIBLE_PARTICLES: 1000, DECAL_STAMPS: 8, FLOWFIELDS_COMPUTED: 1, FLOWFIELDS_SERVICED: 1, PATHS_COMPUTED: 1 };
 /**
  * A throughput owner's family: the keys that move with it when it does, muted from the load-drift check with
  * it. The serviced flowfields are the computed ones plus the cache hits (E-37): with every request a miss, as
@@ -286,12 +287,12 @@ const THROUGHPUT_FAMILY = { FLOWFIELDS_COMPUTED: ['FLOWFIELDS_SERVICED'] };
 // variation at or above 50% fails the pair. The band does not widen with cv.
 const LOAD_GATE_BAND_PCT = 5;
 /**
- * E-210: a key whose count is the battle's own chance, not the work a side was given: DECAL_TILES_DIRTY counts the tiles
- * blood and hits stamped, and two runs of identical code read it -24 % from fresh battles and -11 % from one save
+ * E-210: a key whose count is the battle's own chance, not the work a side was given: DECAL_STAMPS counts the stamps
+ * blood and hits made (it counted the tiles they dirtied, DECAL_TILES_DIRTY, before DX-GPUDECALS), and two runs of identical code read it -24 % from fresh battles and -11 % from one save
  * (cv 19 %) on 2026-11-21, so a 5 % band failed every Predator battle sitting on it alone. Its band is wide enough
  * for that and still catches a side that stamps far less or far more.
  */
-const LOAD_GATE_BAND_PCT_BY_KEY = { DECAL_TILES_DIRTY: 25 };
+const LOAD_GATE_BAND_PCT_BY_KEY = { DECAL_STAMPS: 25 };
 const LOAD_CV_FAIL = 0.5;
 
 /**

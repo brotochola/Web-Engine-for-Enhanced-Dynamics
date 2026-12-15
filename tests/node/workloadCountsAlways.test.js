@@ -53,14 +53,15 @@ test('physics writes BODY_COUNT / AWAKE / MOVED before the detailed-stats gate',
   assert.match(fn.slice(0, gate), /if \(!statsF32\) return;/);
 });
 
-test('particle writes PARTICLES_STAMPED, ACTIVE_BULLETS, and ACTIVE_DECORATIONS before the detailed-stats gate', () => {
+test('particle writes ACTIVE_BULLETS and ACTIVE_DECORATIONS before the detailed-stats gate, and no decal stat', () => {
   const block = reportBlock(readSrc('src/workers/particleWorker.js'), 'reportFPS() {');
-  const stamped = block.indexOf('PARTICLE_STATS.PARTICLES_STAMPED');
   const bullets = block.indexOf('PARTICLE_STATS.ACTIVE_BULLETS');
   const decos = block.indexOf('PARTICLE_STATS.ACTIVE_DECORATIONS');
   const gate = block.indexOf('if (!this.collectDetailedStats) return;');
-  assert.ok(stamped >= 0 && bullets >= 0 && decos >= 0 && gate >= 0);
-  assert.ok(stamped < gate && bullets < gate && decos < gate);
+  assert.ok(bullets >= 0 && decos >= 0 && gate >= 0);
+  assert.ok(bullets < gate && decos < gate);
+  // DX-GPUDECALS: this worker stamps no decals, so it publishes none of the stamp stats the renderer owns now.
+  assert.doesNotMatch(block, /STAMPED|DECAL_/);
 });
 
 test('physics writes HEAP_USED_KB before the detailed-stats gate', () => {

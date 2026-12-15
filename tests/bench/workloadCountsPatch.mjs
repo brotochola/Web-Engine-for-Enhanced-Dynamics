@@ -25,9 +25,11 @@ function patchRel(root, rel, fn) {
 
 export function treeHasWorkloadCounts(root) {
   const particle = fs.readFileSync(path.join(root, 'src/workers/particleWorker.js'), 'utf8');
+  // DX-GPUDECALS: a tree after it has no PARTICLES_STAMPED at all (the particle worker stamps nothing), and its counts are on.
   return (
     particle.includes('this.stats[PARTICLE_STATS.ACTIVE_DECORATIONS]') &&
-    particle.includes('this.stats[PARTICLE_STATS.PARTICLES_STAMPED] = this.particlesStampedThisFrame;')
+    (!particle.includes('PARTICLES_STAMPED') ||
+      particle.includes('this.stats[PARTICLE_STATS.PARTICLES_STAMPED] = this.particlesStampedThisFrame;'))
   );
 }
 

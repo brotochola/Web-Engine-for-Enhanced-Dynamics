@@ -1017,6 +1017,12 @@ class Scene extends SceneCore {
     this.config.particle.decalsTilePixelSize = Math.floor(
       this.config.particle.decalsTileSize * this.config.particle.decalsResolution
     );
+    // particle.decalsMaxMegabytes: the GPU memory the decal tiles may take, a number of MB (0: no cap); anything else is the default.
+    const decalsCap = this.config.particle.decalsMaxMegabytes;
+    if (!(typeof decalsCap === 'number' && decalsCap >= 0 && decalsCap < Infinity)) {
+      console.warn(`WeedJS: particle.decalsMaxMegabytes is ${decalsCap}; it is a number of megabytes (0 for no cap), so the scene uses ${PARTICLE_DEFAULTS.decalsMaxMegabytes}.`);
+      this.config.particle.decalsMaxMegabytes = PARTICLE_DEFAULTS.decalsMaxMegabytes;
+    }
 
     const ma = this.config.decoration.maxAttachedDecorationsPerEntity | 0;
     if (ma > 255) {
