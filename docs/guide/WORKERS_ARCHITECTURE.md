@@ -338,7 +338,8 @@ light's, not this worker's).
    frame stands. Otherwise it writes the slot's header (the counts and flags, the queue frame, the camera) and
    publishes the slot. With the shadows off each frame publishes an empty pack.
 3. **Walls** (`lighting.walls`), on the same schedule: its own list of the lights in view of the queue's camera (with
-   the `preRender.cullingRatio` margin), the newest physics pose latched (no interpolation), each light's walls swept
+   the `preRender.cullingRatio` margin, and 32 screen px past it, the renderer's follow margin: a lamp it draws as it
+   comes into view was swept), the newest physics pose latched (no interpolation), each light's walls swept
    into a visibility polygon and written as a row into the walls' buffer that does not hold the newest rows, with the
    list of the lamps it looked at; the sweep's number goes in last. The sweep's pools are bounded: an overflow gives
    that light full-circle visibility (no wall stops it), with a one-time warning, instead of a corrupt polygon. If
@@ -371,28 +372,47 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
 **Each frame:**
 
 1. With no GPU (lost, or the canvas not presenting) it takes no queue and draws nothing.
-2. **Take the next queue.** With `renderer.waitForQueue` (default on) it waits for the queue pre-render publishes this
+2. **The light, before the queue** (with lighting): the work that needs no new queue, done before it waits for one, on
+   the camera it drew with last. It works out which halves of the light (the shadow maps, the light itself) the next
+   frame does (`lighting.updateInterval`). On a maps' frame it takes the newest light slot the lighting worker
+   published (`lightSlotAcquire`, so the worker writes the other one); when that pack is newer than the one its maps
+   were last drawn from and was made from a queue no newer than the last one it drew (shadow rows are never drawn with
+   sprites older than they are), it lays out the lamps' tiles and draws the shadow maps around that camera, the sun's
+   map reaching the follow margin (32 screen px) further each way. Then it keeps a copy of what it read besides the
+   rows (the slot's header, camera and lamps) and gives the slot back, before the wait, so the lighting worker may
+   write either slot while the renderer waits. Any other pack goes back at once, and the maps wait until after the
+   sprites. On a light's frame whose maps stand it also makes its list of lights in view (with the same margin) and
+   packs their data. A lockstep step, a scene without a queue and the frames before the first camera do all of this
+   after the queue instead.
+3. **Take the next queue.** With `renderer.waitForQueue` (default on) it waits for the queue pre-render publishes this
    refresh. It takes the oldest unread queue, not the newest (pre-render publishes inside the same refresh, and
    jumping to the newest would skip one queue and repeat the next), and with it the matching camera, the pose snapshot
-   pre-render built that queue from and the mesh poses. Then it takes the newest light slot the lighting worker
-   published and holds it (`lightSlotAcquire`) until the frame ends, so the worker writes the other one meanwhile; its
-   stats say how old those rows are (`LIGHT_ROWS_AGE`: the queue frame it draws minus the one the rows were made from).
-   The world decorations that changed since (their dirty marks, which it clears) are copied into its copy of them on the
-   GPU. The queue goes back to pre-render once the frame has read it.
-3. **Every frame:** apply the renderer's live controls (`renderer.renderScale`, `renderer.autoQuality`,
+   pre-render built that queue from and the mesh poses. The world decorations that changed since (their dirty marks,
+   which it clears) are copied into its copy of them on the GPU. The queue goes back to pre-render once the frame has
+   read it.
+4. **Every frame:** apply the renderer's live controls (`renderer.renderScale`, `renderer.autoQuality`,
    `renderer.atlasMipmapFilter`), move the camera, read the GPU particles of every thread's ring and the bullets' ends,
    apply the layers' alpha, blend and z changes (each a dirty flag it clears), and keep the floor's decals: it drains
    the decal stamp ring, works out where each `stayOnTheFloor` particle lands (the GPU does, from the same recipe it
    draws the particle from) and draws both into its pages of decal tiles, on the GPU, before the passes that draw them.
-4. **On a new queue** (or on resume, or before the first one): the layers' resolution, the texture lookup, then the
-   lights (`lighting.updateInterval` may spread them over frames), the sprites, the shadows, the custom layers, the
-   lighting into its texture and the glows. A frame with no new queue skips this work, which would draw the same pixels.
-   The lights in view are its own list, made from the camera it draws with (the `preRender.cullingRatio` margin); with
-   `lighting.walls` a lamp the lighting worker's newest sweep did not look at (one that came into view since) is held
-   dark until a sweep has, since without its walls it would light through them. A light frame drawn out of
-   `lighting.updateInterval`'s turn (a camera jump, a resize, a new interval) reads the last rows, asks the lighting
-   worker to pack at its next frame, and is counted (`MAPS_LATE`).
-5. Present, then give the light slot back.
+5. **On a new queue** (or on resume, or before the first one): the layers' resolution, the texture lookup, then the
+   lights (`lighting.updateInterval` may spread them over frames), the sprites, the shadow maps it did not draw
+   before the queue, the custom layers, the lighting into its texture and the glows. A frame with no new queue skips
+   this work, which would draw the same pixels. Maps drawn before the queue stand while this queue's camera is within
+   the follow margin of the one they were drawn around (moved or zoomed by less, not turned, the canvas the same
+   size); past it they are drawn again after the sprites, from the copy kept and the rows already on the GPU, without
+   taking the slot. Maps not drawn before the queue are drawn after the sprites from the newest slot taken then, given
+   back right after them; when that slot's rows were made from a queue newer than the one drawn, the maps it has stand
+   and the next frame draws both halves. Its stats say how old the rows drawn are (`LIGHT_ROWS_AGE`: the queue frame it
+   draws minus the one the rows were made from) and count the maps not drawn before the queue (`MAPS_LATE`: those, a
+   light frame drawn out of `lighting.updateInterval`'s turn, a resize, every lockstep step). The lights in view are
+   its own list, made from the camera it draws with (the `preRender.cullingRatio` margin; the list made before the
+   queue serves while the maps stand and the camera stayed within the margin); with `lighting.walls` a lamp the
+   lighting worker's newest sweep did not look at (one that came into view since) is held dark until a sweep has, since
+   without its walls it would light through them. The lighting worker sweeps the lamps up to the follow margin past
+   its view for that. A light frame drawn out of turn (a camera jump, a resize, a new interval) asks the lighting
+   worker to pack at its next frame.
+6. Present. No frame holds a light slot past its shadow maps, nor past a throw.
 
 **Sprites.** The entities' sprites are keyed: each sprite's statics (its picture, size, tint and the like) stay on the
 GPU by key, and a frame sends the poses and only the statics that changed. With `ySort` or a sprite `zIndex`, the
