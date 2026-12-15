@@ -75,9 +75,9 @@ export class DecalStampPass {
     this._frameBox = new Float32Array(0);
     this._frameLook = new Float32Array(0);
     // The grid (DecalPages'): a tile's side in world px, its texels, texels a world px.
-    this._tileSize = 0;
+    this._tileSize = NaN;
     this._tilePx = 0;
-    this._resolution = 0;
+    this._resolution = NaN;
     this._tilesX = 0;
     this._tilesY = 0;
     this._onPage = (page) => this._addPage(page);

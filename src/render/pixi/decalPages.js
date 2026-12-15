@@ -191,17 +191,17 @@ export class DecalPages {
     this.tilesX = 0;
     this.tilesY = 0;
     this.totalTiles = 0;
-    /** A tile's side, world px; its texels a side; texels a world px. */
-    this.tileSize = 0;
+    /** A tile's side, world px; its texels a side; texels a world px. NaN until create: doubles declared as doubles. */
+    this.tileSize = NaN;
     this.tilePx = 0;
-    this.resolution = 0;
+    this.resolution = NaN;
     /** The cap, bytes of pages (0: none). */
-    this.maxBytes = 0;
+    this.maxBytes = NaN;
     this._maxSide = 1;
     this._firstSide = 1;
     /** Slots and bytes of every page made, slots not handed out. */
     this.slotsMade = 0;
-    this.bytesMade = 0;
+    this.bytesMade = NaN;
     this.freeSlots = 0;
     /** By tile: the live calls' boxes over it (the cap never takes it), and the frame it was last claimed or stamped in. */
     this._pins = new Uint16Array(0);
@@ -256,7 +256,7 @@ export class DecalPages {
     this.tileCount = 0;
     this.tilesDrawn = 0;
     this.tilesRecycled = 0;
-    this.megabytes = 0;
+    this.megabytes = NaN;
   }
 
   /**
@@ -281,6 +281,8 @@ export class DecalPages {
     this.resolution = tilePx / this.tileSize;
     const mb = +w.decalsMaxMegabytes;
     this.maxBytes = mb > 0 ? mb * BYTES_PER_MB : 0;
+    this.bytesMade = 0;
+    this.megabytes = 0;
     this._maxSide = decalPageMaxSide(tilePx);
     this._firstSide = Math.min(2, this._maxSide);
     const total = this.totalTiles;
