@@ -26573,7 +26573,8 @@
         "R-2719",
         "R-2722",
         "R-2769",
-        "R-2834"
+        "R-2834",
+        "R-2835"
       ],
       "result": "",
       "next": "LW-0 of LIGHTING_WORKER_PLAN.md: the per-frame light cost at updateInterval 1 and 2 in the heavy scenes, before any code.",
@@ -31132,7 +31133,9 @@
       "refs": [
         "LOGIC_TO_PARTICLE_WORKER_PLAN.md"
       ],
-      "records": [],
+      "records": [
+        "R-2835"
+      ],
       "result": "",
       "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); the particle worker starts about 16 ms late on a third of Predator's frames (R-2507) and must be woken by logic's bell.",
       "next": "LTP-0 of the plan, measurement only: runFramePhase and a CPU trace of logic0 (the merge against the rest of its step, on average and on its long frames) in Predator calm, fight and light3d by night, spawnStormScene ?logicWorkers=2 and queryChurnScene; logic0's STEP_MS - WAIT_MS against logic1's. Goes ahead if the merge is 3 %+ of logic0's step on average or 1 ms+ on its long frames; otherwise closed with the numbers."
@@ -31224,6 +31227,28 @@
       "next": "Fix with DX-GPUDECO step 8, or alone first if a game needs it.",
       "records": [
         "R-2825"
+      ]
+    },
+    {
+      "id": "E-658",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "The walls' sweep follows DX-LIGHTTICK (the light redrawn every N frames): today pre-render sweeps every lamp's walls on every frame, but Pixi reads the rows only on light frames, so at lighting.updateInterval 2 half the sweeps are never read (LIGHTING_WORKER_PLAN.md LW-4, shipped on its own)",
+      "statusText": "Filed 2026-12-14 from E-563's plan; the owner: it ships on its own, without the lighting worker. Not started.",
+      "result": "",
+      "next": "LW-4 of LIGHTING_WORKER_PLAN.md: sweep only on the frame a light frame reads, Pixi reads the buffer swept last; measure visPolyStressScene?lightInterval=2 ABAB on pre-render (STEP_MS - WAIT_MS), keep at 3 %+ in 75 % of pairs; films of lightMotionScene?walls=1 and headlightsScene?hour=22&lightInterval=2.",
+      "refs": [
+        "LIGHTING_WORKER_PLAN.md"
+      ],
+      "aliases": [
+        "walls follow the tick",
+        "walls sweep interval",
+        "LW-4"
+      ],
+      "records": [
+        "R-2835"
       ]
     }
   ],
@@ -57347,6 +57372,15 @@
       "title": "E-563 reopened by the owner: a lighting worker of its own, one or two frames behind the sprites, no public knob",
       "verdict": "note",
       "text": "**Reopened by the owner on 2026-12-14, with the design changed: the light and shadow work may run one or two frames behind the sprites.**\n\nHis decisions:\n- **Delay is accepted:** one or two frames for lights, for shading, for shadows, in any mix (e.g. lights one frame late and shadows two). He prefers more margin to parallelize over freshness. DX-LIGHTTICK (lighting.updateInterval, the light redrawn every N frames) already shows a light up to a frame old in the demos.\n- **A worker of its own** (`src/workers/lightingWorker.js`), not the particle worker the plan's first draft proposed: the particle worker mostly runs flowfield and A* navigation, unrelated to lighting, and a worker at ~0.2 ms STEP_MS does not take a whole core from the OS.\n- **No public knob** (no `lighting.lateShadows`, no `ownWorker`): the engine decides when it uses the worker.\n- **Judged by the scenes where light work is heavy** (a game with many lamps and little physics), not by which worker gates our demos (R-2717 and R-2719 parked it on that ground).\n\nLIGHTING_WORKER_PLAN.md is rewritten for the delayed design (2026-12-14). Facts it found in the code: a wall row holds its own lamp point and offsets from it, so an F-1 row needs no translation; the queue has two slots (slot R is rewritten only for R+2), and a third is not possible without the persist path; `packParticleLights` does not exist (particle lights are a GPU draw); E-312's backward dependency on `_gpuSunKeyed` is gone; the walls are swept every frame but read by Pixi only on light frames, so at interval 2 half the sweeps are wasted (its LW-4, a gain with or without the worker). Nothing built or measured."
+    },
+    {
+      "id": "R-2835",
+      "date": "2026-12-14",
+      "time": "22:33",
+      "timeFrom": "recorded",
+      "title": "Owner's decisions: two plans, the lighting worker (E-563) and the MiscWorker (E-657); LW-4 on its own as E-658; the worker's rule and its place in SceneWorkers",
+      "verdict": "note",
+      "text": "**The owner, 2026-12-14, after reading the rewritten LIGHTING_WORKER_PLAN.md: he takes its recommendations.**\n\n- **Two plans, two workers.** E-563 (the lighting worker, LIGHTING_WORKER_PLAN.md) takes the light's CPU work: the shadows' pack and the walls' sweep, one or two frames behind the sprites. E-657 (LOGIC_TO_PARTICLE_WORKER_PLAN.md) is the MiscWorker's plan: the entity lists' merge and the queries' publish, bullets, navigation, cell sleeping; the contact ring's split only if LTP-0 shows it. Nothing of the light or the render queue goes to the MiscWorker (E-646's \"a part of pre-render\" candidate is the lighting worker's). One worker cannot serve both deadlines: the lists are due between logic's bell and the next logic frame, the light pass holds its thread 1 to 4 ms from the vsync's start.\n- **Shared:** one first sitting (LW-0 and LTP-0), LW-5 (the new worker kind) before the rename to MiscWorker, one final run with both on 4 cores and on the phone.\n- **LW-4 ships on its own**, filed as E-658 (the walls' sweep follows DX-LIGHTTICK).\n- **The rule:** the lighting worker exists when the config has lighting.enabled and lighting.shadows or lighting.walls, read at load, no machine test. It is listed in SceneWorkers (types/weed.d.ts) and the performance panel.\n- **The picture** is decided from LW-8's films; new lamps among walls stay dark until the worker has seen them. Two light slots, no extra memory.\n- Still open: the MiscWorker's name. Neither plan is started; the owner will start them later."
     }
   ],
   "leads": [
