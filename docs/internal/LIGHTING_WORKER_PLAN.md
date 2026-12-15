@@ -2,8 +2,9 @@
 
 Status: started 2026-12-15 on branch `lighting-worker`. LW-0 measured (R-2850: the pass is 15 to 43 % of pre-render's
 own step in the heavy Predator cases, go). LW-1 done (the scenes' knobs). LW-4 kept on its own (E-658, R-2851:
-pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 because it stands alone. LW-2 and LW-5 in
-progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 because it stands alone. LW-5 built
+(the worker kind, empty; its hygiene measure below). LW-3's state word and slot layout built (`src/render/lightSlots.js`,
+no caller yet). LW-2 in progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
 record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
@@ -575,6 +576,16 @@ with E-657's LTP-0.
 
 ### LW-3: the rows leave the queue slots, pre-render still writes them
 
+**Started 2026-12-15.** `src/render/lightSlots.js` holds the state word (bit 0 the newest slot, bits 1 and 2 the
+reader's holds, bits 3 and up the publish's number) and a slot's layout (a header of 16 words: the counts, the flags, the
+frame the rows were made from, the version; the camera in doubles; then the GPU queue's shadow regions by the same
+names, so the kernels and the maps read them unchanged). Its test walks every interleaving of three writer and three
+reader cycles and runs two real threads. **How Pixi picks a slot in LW-3**, while pre-render is still the writer: the
+newest if it was made from a frame no newer than the one Pixi draws, else the other one. That is today's pick exactly
+(the pack of the frame, or at an interval above 1 the last pack before it), and the queue's backpressure keeps the other
+slot from being rewritten while Pixi draws, as it kept the walls' buffers before E-658. The holds start with LW-6, when
+the writer no longer waits for the queue.
+
 - **What changes.** Where the rows live, not who writes them or when. The two light slots with their header, the
   state words, the queue header's split and `GPU_QUEUE_VERSION` 10. The slot's header grows (camera in doubles, the
   roots' count). `renderQueueSync` gains the "begun to write" word. The pack kernel gets its third set of tables.
@@ -619,6 +630,15 @@ number (`newestWallRows`); the next sweep writes the other one. LW-6's worker re
 - **Drop** if the gain is under 3 % (the row cache may already skip most of it).
 
 ### LW-5: the worker kind, empty
+
+**Built 2026-12-15** (merge f4b93142). As built: the rule is `sceneUsesLightingWorker` (`src/util/lightingWorkerRule.js`,
+the resolved `shadows || walls`), read once in the Scene's constructor. The worker steps on its own
+requestAnimationFrame and reads no `fixedFps` or `noLimitFPS` (`AbstractWorker._frameRateConfigSection` returns null
+for it). Its frame-clock slot is 29, after the custom workers' slots, so no slot moved. It loads the game's scripts at
+init as every engine worker does. Where the appendix did not match the code: `src/core/sceneBridge.js` does not exist
+(`SceneWorkers` is only in `types/weed.d.ts`), and the error handlers and boot messages have no lists of their own.
+For LW-9: the A/B gate reads a side without the worker as 0, below its floor, so it reports the lighting kind and does
+not judge it; the claim compares pre-render plus the lighting worker by hand.
 
 - **What changes.** `src/workers/lightingWorker.js`, a worker that steps and does nothing, made by the rule of "When
   the engine uses the worker". Every list of the appendix. Its stats block; the pass's sub-timers
