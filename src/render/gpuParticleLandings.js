@@ -18,6 +18,7 @@ import {
 } from '../vendor/pixi.min.js';
 import { gpuParticleGpuProgram } from './gpuParticleBatch.js';
 import { GpuRingArray, WORDS_SHAPE } from './gpuRingArray.js';
+import { particleUnsnapGlsl, particleUnsnapWgsl } from './pixelSnap.js';
 import { releasePixiBindGroupsOnResource } from './releasePixiBindGroups.js';
 import { replaceOnce, requireMarks } from './shaderEdit.js';
 import { GPU_HALF_VALUES } from '../util/gpuParticleRecord.js';
@@ -1213,9 +1214,10 @@ export class GpuParticleLandings {
     const shaders = this.worker._engineShaders;
     const fragment = this.gpu ? shaders.decalStampFragWgsl : shaders.decalStampFrag;
     if (!fragment) throw new Error('WeedJS: the landing stamps need the decal stamp fragment (decalStampFrag), not loaded');
+    // From the source without the pixel snap (a nearest atlas's): a stamp lands at its true place on the page.
     this._stampProgram = this.gpu
-      ? gpuParticleGpuProgram(GpuProgram, stampWgsl(shaders.gpuParticle, fragment), STAMP_FRAG_ENTRY, 'gpu-particle-stamps', STAMP_VERT_ENTRY, true)
-      : GlProgram.from({ vertex: stampVertex(shaders.gpuParticleVert, fragment), fragment, name: 'gpu-particle-stamps' });
+      ? gpuParticleGpuProgram(GpuProgram, stampWgsl(particleUnsnapWgsl(shaders.gpuParticle), fragment), STAMP_FRAG_ENTRY, 'gpu-particle-stamps', STAMP_VERT_ENTRY, true)
+      : GlProgram.from({ vertex: stampVertex(particleUnsnapGlsl(shaders.gpuParticleVert), fragment), fragment, name: 'gpu-particle-stamps' });
     return this._stampProgram;
   }
 

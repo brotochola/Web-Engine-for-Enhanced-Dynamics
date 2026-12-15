@@ -88,20 +88,48 @@ export function pixelSnapWgsl(source, corners = true) {
   return out;
 }
 
+/** A particle's corner in the world, in gpuParticle's two sources, and the same on the pixel grid. */
+const PARTICLE_WORLD_GLSL = 'vec2 world = vec2(local.x * c - local.y * s, local.x * s + local.y * c) + center;';
+const PARTICLE_WORLD_WGSL = 'let world = vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c) + center;';
+const particleSquareTest = (corners) => (corners ? `abs(s) < ${SNAP_SQUARE_SIN}` : 'false');
+const snappedParticleGlsl = (corners) =>
+  `vec2 world = weedSnapWorld(center, vec2(local.x * c - local.y * s, local.x * s + local.y * c), ${particleSquareTest(corners)}, 0.5);`;
+const snappedParticleWgsl = (corners) =>
+  `let world = weedSnapWorld(center, vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c), ${particleSquareTest(corners)}, 0.5);`;
+
 /** gpuParticle.vert.glsl on the pixel grid: a sprite's rule, with a turned particle's middle in the middle of a pixel. */
 export function particleSnapGlsl(source, corners = true) {
   const what = 'the pixel snap (the particles\' vertex shader)';
   return replaceOnce(replaceOnce(source, 'void main() {', `${SNAP_GLSL}\nvoid main() {`, what),
-    'vec2 world = vec2(local.x * c - local.y * s, local.x * s + local.y * c) + center;',
-    `vec2 world = weedSnapWorld(center, vec2(local.x * c - local.y * s, local.x * s + local.y * c), ${corners ? `abs(s) < ${SNAP_SQUARE_SIN}` : 'false'}, 0.5);`, what);
+    PARTICLE_WORLD_GLSL, snappedParticleGlsl(corners), what);
 }
 
 /** The same for gpuParticle.wgsl. */
 export function particleSnapWgsl(source, corners = true) {
   const what = 'the pixel snap (the particles\' WGSL)';
   return replaceOnce(replaceOnce(source, '@vertex', `${SNAP_WGSL}\n@vertex`, what),
-    'let world = vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c) + center;',
-    `let world = weedSnapWorld(center, vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c), ${corners ? `abs(s) < ${SNAP_SQUARE_SIN}` : 'false'}, 0.5);`, what);
+    PARTICLE_WORLD_WGSL, snappedParticleWgsl(corners), what);
+}
+
+/** `source` with `snapped` back to `plain`, where it is there (split and join: no $ patterns). */
+function undo(source, snapped, plain) {
+  return source.includes(snapped) ? source.split(snapped).join(plain) : source;
+}
+
+/**
+ * gpuParticle.vert.glsl as it was before particleSnapGlsl, either way of corners: a landing stamp (gpuParticleLandings.js)
+ * is drawn on a decal page at its true place, as the CPU's stamps were; the screen's grid is not the page's. A source
+ * without the snap comes back as it is.
+ */
+export function particleUnsnapGlsl(source) {
+  const out = undo(undo(source, snappedParticleGlsl(true), PARTICLE_WORLD_GLSL), snappedParticleGlsl(false), PARTICLE_WORLD_GLSL);
+  return undo(out, `${SNAP_GLSL}\nvoid main() {`, 'void main() {');
+}
+
+/** The same for gpuParticle.wgsl. */
+export function particleUnsnapWgsl(source) {
+  const out = undo(undo(source, snappedParticleWgsl(true), PARTICLE_WORLD_WGSL), snappedParticleWgsl(false), PARTICLE_WORLD_WGSL);
+  return undo(out, `${SNAP_WGSL}\n@vertex`, '@vertex');
 }
 
 /**

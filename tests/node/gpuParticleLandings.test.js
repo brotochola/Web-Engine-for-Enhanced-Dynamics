@@ -13,6 +13,7 @@ import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { GpuParticleLayerBatch } from '../../src/render/gpuParticleBatch.js';
 import { GpuParticleEnds } from '../../src/render/gpuParticleEnds.js';
+import { applyParticleSnap } from '../../src/render/pixelSnap.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { Container, Texture } from '../../src/vendor/pixi.min.js';
 import { PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
@@ -292,6 +293,21 @@ test('the shaders\' numbers of the tables are GPU_LANDING_TABLE\'s, and the look
   assert.ok(landingWgsl(wgsl).includes('fn mainLandingVert(') && landingWgsl(wgsl).includes('fn mainLandingFrag('));
   assert.ok(stampWgsl(wgsl, STAMP_FRAGMENT_WGSL).includes('fn mainStampVert(') && stampWgsl(wgsl, STAMP_FRAGMENT_WGSL).endsWith(STAMP_FRAGMENT_WGSL));
   assert.ok(!stampWgsl(wgsl, STAMP_FRAGMENT_WGSL).includes('fn mainVert('), 'not the colour draw\'s main');
+});
+
+test('a nearest atlas\'s pixel snap: the stamps are made from the particles\' source without it, on both backends (LPC Blast\'s first frame threw)', () => {
+  for (const webgpu of [false, true]) {
+    for (const corners of [true, false]) {
+      const shaders = { ...ENGINE_SHADERS };
+      applyParticleSnap(shaders, webgpu, corners);
+      const landings = new GpuParticleLandings({ _useWebGpu: webgpu, _engineShaders: shaders }, fakePages());
+      const program = landings.stampProgram();
+      const text = webgpu ? program.vertex.source : program.vertex;
+      assert.ok(!text.includes('weedSnapWorld'), `the stamp lands at its true place (webgpu ${webgpu}, corners ${corners})`);
+      assert.ok(text.includes(webgpu ? 'fn mainStampVert(' : 'uniform highp usampler2D uPageTable;'));
+      landings.destroy();
+    }
+  }
 });
 
 test('stampSide: one tile where the box is in one, else the round a picture needs, 2 at least and 8 at most', () => {
