@@ -1,6 +1,6 @@
 // SST-5 steps 1-3: a scene's atlas from its source files, off the page's main thread. The atlas worker reads every source,
 // compiles the piece characters, packs and draws the atlas (atlasPackJob.js) and hands back its tables, the renderer's
-// bitmaps and the decal textures; the page only draws the built-in textures (small canvases, utils.js's). Where there is no
+// bitmaps; the page only draws the built-in textures (small canvases, utils.js's). Where there is no
 // worker the page does the same on its own thread: the same atlas. SST-6: either loads it from the atlas cache
 // (atlasCache.js) when the same scene packed it before (config.assets.atlasCache, on unless false).
 
@@ -15,7 +15,6 @@ import { atlasKernelsFrom } from './atlasKernels.js';
 import { buildAtlas, packAtlas } from './atlasPackJob.js';
 import { withSourceUrls } from './atlasSources.js';
 import { AtlasTables } from './atlasTables.js';
-import { makeCanvas2d } from './canvas2d.js';
 
 // A pack on this thread (no worker, the inspector, the bake) takes the kernels from the page's compile of engine.wasm.
 atlasKernelsFrom(compileEngineWasm);
@@ -25,7 +24,7 @@ atlasKernelsFrom(compileEngineWasm);
  * @param {object} config the scene's
  * @param {object} [limits] maxAtlasWidth, maxAtlasHeight in place of its own
  */
-export function atlasPackOptions({ assets = {}, camera = null, lighting, particle }, limits = {}) {
+export function atlasPackOptions({ assets = {}, camera = null, lighting }, limits = {}) {
   return {
     ...assets,
     ...limits,
@@ -35,7 +34,6 @@ export function atlasPackOptions({ assets = {}, camera = null, lighting, particl
     sceneFloorScaleY: camera ? resolveFloorScaleY(camera) : NaN,
     // N-519: the lights read the characters' normal maps.
     lit: lighting?.enabled === true,
-    decals: Boolean(particle?.decals),
   };
 }
 
@@ -53,7 +51,7 @@ export function atlasBuiltinsOf(config) {
  *   onCharacters: (characters: Record<string, object>) => void }} opts limits: atlasPackOptions'; onCharacters: gets the
  *   piece characters before the atlas is packed (the scene sizes its memory from them)
  * @returns {Promise<{ atlas: AtlasTables, characters: Record<string, object>, imageBitmaps: ImageBitmap[],
- *   mapsBitmap: ImageBitmap | null, decals: Record<number, object> | null, inspect: () => Promise<Array<HTMLCanvasElement | OffscreenCanvas>>,
+ *   mapsBitmap: ImageBitmap | null, inspect: () => Promise<Array<HTMLCanvasElement | OffscreenCanvas>>,
  *   inspectMaps: () => Promise<object | null> }>} imageBitmaps and inspect's canvases: a page each (DX-ONEPATH step 5)
  */
 export async function loadPackedAtlas(sources, config, { worker, limits, onCharacters }) {
@@ -82,7 +80,7 @@ export async function loadPackedAtlas(sources, config, { worker, limits, onChara
     bitmaps,
     // On this thread a miss's cache write runs on after the atlas is handed over.
     async () => {
-      const { result } = await packAtlas({ ...job, builtins, makeCanvas: makeCanvas2d }, heard);
+      const { result } = await packAtlas({ ...job, builtins }, heard);
       return { ...result, atlas: result.atlas.data };
     },
     heard,
@@ -90,13 +88,12 @@ export async function loadPackedAtlas(sources, config, { worker, limits, onChara
   loadMark(packed.cache === 'hit' ? 'atlas from cache' : 'atlas packed');
   if (packed.cache === 'hit') debugWorkerLog('[Scene] bigAtlas loaded from the atlas cache');
   // The inspector and the download, on demand: the atlas packed again on this thread (a debug view: lazy is allowed).
-  const again = () => buildAtlas({ sources, options: { ...options, decals: false }, builtins });
+  const again = () => buildAtlas({ sources, options, builtins });
   return {
     atlas: new AtlasTables(packed.atlas),
     characters,
     imageBitmaps: packed.imageBitmaps,
     mapsBitmap: packed.mapsBitmap,
-    decals: packed.decals,
     inspect: async () => (await again()).canvases,
     // DBG-6: the twin page's texels for the inspector's maps modes (null: no sheet has maps).
     inspectMaps: async () => {

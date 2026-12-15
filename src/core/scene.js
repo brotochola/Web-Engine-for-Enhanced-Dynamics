@@ -471,7 +471,7 @@ class Scene extends SceneCore {
         this.workerReadyStates[workerName] = false;
       }
     }
-    // Particle worker always runs - it handles particles, decals, navigation, derived properties
+    // Particle worker always runs - it handles bullets, navigation, derived properties
     this.workerReadyStates.particle = false;
 
     this.workerReadyStates.preRender = false;
@@ -1814,10 +1814,9 @@ class Scene extends SceneCore {
    * @param {Awaited<ReturnType<typeof loadSceneAtlas>>} loaded
    */
   _installBigAtlas(loaded) {
-    const { atlas, imageBitmaps, mapsBitmap, decals, inspect, inspectMaps } = loaded;
+    const { atlas, imageBitmaps, mapsBitmap, inspect, inspectMaps } = loaded;
     scenePage().installSceneAtlas(this, loaded);
     this.loadedAtlas = { imageBitmaps, mapsBitmap };
-    this.decalTextureData = decals;
     this.bigAtlasInspect = inspect;
     // DBG-6: the twin page's texels on demand, for the inspector's maps modes.
     this.bigAtlasInspectMaps = inspectMaps;
@@ -3020,8 +3019,7 @@ class Scene extends SceneCore {
   }
 
   /**
-   * Deterministically release boot-time asset memory (atlas canvas, ImageBitmaps,
-   * decal RGBA extracts). After a successful init most ImageBitmaps were
+   * Deterministically release boot-time asset memory (atlas canvas, ImageBitmaps). After a successful init most ImageBitmaps were
    * transferred to the renderer worker (so close() is a no-op on the detached
    * husks), but on a failed/partial init they are still alive on this thread --
    * closing them here frees the pixel memory immediately instead of waiting
@@ -3037,7 +3035,6 @@ class Scene extends SceneCore {
     this.loadedAtlas = null;
     this.loadedTilemaps = {};
     this.loadedFloorPictures = {};
-    this.decalTextureData = null;
     this.box2dBlock = null;
     this.bigAtlasInspect = null;
     this.bigAtlasInspectMaps = null;

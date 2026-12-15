@@ -7,13 +7,9 @@
 // Before its jobs comes { engineWasm }: engine.wasm, compiled on the page, for the atlas's kernels (atlasKernels.js).
 // Its imports stay few (no utils.js, no GameObject): a module worker evaluates its whole graph before its first message.
 
-import { decalTextureBuffers, decalTexturesOfImages } from '../core/atlas/atlasFrames.js';
 import { atlasKernelsFrom } from '../core/atlas/atlasKernels.js';
 import { packAtlas } from '../core/atlas/atlasPackJob.js';
-import { AtlasTables } from '../core/atlas/atlasTables.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
-
-const makeCanvas = (w, h) => new OffscreenCanvas(w, h);
 
 /**
  * The jobs, by name. Each takes the message and returns { result, transfer, background? }; `early` posts what it knows
@@ -23,31 +19,18 @@ const makeCanvas = (w, h) => new OffscreenCanvas(w, h);
  */
 const JOBS = {
   /**
-   * A baked atlas's decal textures, read from its pictures.
-   * msg: { images: Blob[], atlas: object (AtlasTables' data) }
-   */
-  async decals(msg) {
-    const images = await Promise.all(msg.images.map((image) => createImageBitmap(image)));
-    const result = decalTexturesOfImages(images, new AtlasTables(msg.atlas), makeCanvas);
-    for (const image of images) image.close();
-    loadMark('atlas worker read');
-    return { result, transfer: decalTextureBuffers(result) };
-  },
-
-  /**
    * A scene's atlas: from the atlas cache (SST-6), else its characters compiled and its sources fetched, decoded, packed and
-   * drawn here (SST-5 steps 1-2), the decal textures read from it, the renderer's bitmaps made; a miss writes its cache
+   * drawn here (SST-5 steps 1-2), the renderer's bitmaps made; a miss writes its cache
    * entry after answering. Early: the piece characters' tables.
    * msg: atlasPackJob.js packAtlas's, every URL absolute, the built-ins as ImageBitmaps
    */
   async pack(msg, early) {
     const { sources, options, builtins, cache } = msg;
-    const { result, background } = await packAtlas({ sources, options, builtins, cache, makeCanvas }, early);
+    const { result, background } = await packAtlas({ sources, options, builtins, cache }, early);
     for (const b of builtins) b.image.close?.();
     loadMark('atlas worker bitmaps');
     const transfer = [...result.imageBitmaps];
     if (result.mapsBitmap) transfer.push(result.mapsBitmap);
-    if (result.decals) transfer.push(...decalTextureBuffers(result.decals));
     return { result: { ...result, atlas: result.atlas.data }, transfer, background };
   },
 };

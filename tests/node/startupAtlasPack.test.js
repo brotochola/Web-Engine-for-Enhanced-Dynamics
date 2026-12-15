@@ -1,6 +1,6 @@
 // SST-5 steps 1-2: the packed atlas built in the atlas worker (src/workers/atlasWorker.js 'pack') is the atlas the page
-// packs on its own thread (atlasBuild.js): the same tables, the same pixels, the same twin page and
-// the same decal textures; the page's loader gets it through the worker, on its own thread, or when the worker fails.
+// packs on its own thread (atlasBuild.js): the same tables, the same pixels and the same twin page;
+// the page's loader gets it through the worker, on its own thread, or when the worker fails.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,30 +11,29 @@ import { loadPackedAtlas } from '../../src/core/atlas/packedAtlas.js';
 import { AssetWorker } from '../../src/core/assetWorkerClient.js';
 import { runAtlasJob } from '../../src/workers/atlasWorker.js';
 import {
-  builtinsDrawn, decalHashes, extractDecalTexturesReference, fakeWorker, hashBytes, packByName, packScene, withFetch, withMemCanvas,
+  builtinsDrawn, fakeWorker, hashBytes, packByName, packScene, withFetch, withMemCanvas,
 } from './startupAtlasFixtures.mjs';
 
 const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
 
-/** The page's pack (on this thread) and its decal textures as the page read them before SST-5. */
-async function pagePack(assets, { unshadedGlows }) {
-  const packed = await packByName(assets, { ...OPTIONS, builtins: builtinsDrawn(unshadedGlows) });
-  return { packed, decals: extractDecalTexturesReference(packed.canvases, packed.json) };
+/** The page's pack, on this thread. */
+function pagePack(assets, { unshadedGlows }) {
+  return packByName(assets, { ...OPTIONS, builtins: builtinsDrawn(unshadedGlows) });
 }
 
-test('the worker\'s pack job: the page\'s tables, pixels, twin page and decal textures', async () => {
+test('the worker\'s pack job: the page\'s tables, pixels and twin page', async () => {
   for (const seed of [1, 2, 3]) {
     for (const unshadedGlows of [false, true]) {
       const { files, assets, sources } = packScene(seed);
       await withMemCanvas(() => withFetch(files, async () => {
-        const { packed, decals } = await pagePack(assets, { unshadedGlows });
+        const packed = await pagePack(assets, { unshadedGlows });
         const builtins = drawBuiltinTextures({ unshadedGlows });
         const bitmaps = await Promise.all(builtins.map((b) => createImageBitmap(b.canvas)));
         const { message, transfer } = await runAtlasJob({
           id: 3,
           job: 'pack',
           sources,
-          options: { ...OPTIONS, decals: true },
+          options: OPTIONS,
           builtins: builtins.map((b, i) => ({ name: b.name, image: bitmaps[i], unshaded: b.unshaded })),
         });
         assert.equal(message.ok, true, message.error?.message);
@@ -44,7 +43,6 @@ test('the worker\'s pack job: the page\'s tables, pixels, twin page and decal te
         assert.equal(got.imageBitmaps.length, 1, `seed ${seed}: one page`);
         assert.equal(hashBytes(got.imageBitmaps[0].data), hashBytes(packed.canvases[0].transferToImageBitmap().data), `seed ${seed}: the pixels`);
         assert.equal(hashBytes(got.mapsBitmap.data), hashBytes(packed.mapsTexels), `seed ${seed}: the twin page's texels`);
-        assert.deepEqual(decalHashes(got.decals), decalHashes(decals), `seed ${seed}: the decal textures`);
         assert.ok(transfer.includes(got.imageBitmaps[0]) && transfer.includes(got.mapsBitmap));
         const names = message.marks.filter((_, i) => i % 2 === 0);
         for (const m of ['atlas sources', 'atlas pack', 'atlas draw', 'atlas maps', 'atlas built', 'atlas worker bitmaps']) {
@@ -57,7 +55,7 @@ test('the worker\'s pack job: the page\'s tables, pixels, twin page and decal te
 
 test('loadPackedAtlas: the same atlas through the worker, on the page, and when the worker fails', async () => {
   const { files, sources } = packScene(7);
-  const config = { assets: OPTIONS, camera: null, particle: { decals: true } };
+  const config = { assets: OPTIONS, camera: null };
   const results = [];
   for (const kind of ['worker', 'page', 'broken']) {
     await withMemCanvas(() => withFetch(files, async () => {
@@ -69,7 +67,6 @@ test('loadPackedAtlas: the same atlas through the worker, on the page, and when 
         tables: loaded.atlas.data,
         pixels: hashBytes(loaded.imageBitmaps[0].data),
         maps: hashBytes(loaded.mapsBitmap.data),
-        decals: decalHashes(loaded.decals),
       });
       const shown = await loaded.inspect();
       assert.equal(shown[0].width, loaded.atlas.size.w, `${kind}: the inspector packs it again on demand`);
@@ -141,7 +138,7 @@ test('DX-ONEPATH step 5: an atlas past its largest page packs several, each fram
       id: 4,
       job: 'pack',
       sources,
-      options: { ...small, decals: true },
+      options: small,
       builtins: builtins.map((b, i) => ({ name: b.name, image: bitmaps[i], unshaded: b.unshaded })),
     });
     assert.equal(message.ok, true, message.error?.message);
@@ -150,9 +147,6 @@ test('DX-ONEPATH step 5: an atlas past its largest page packs several, each fram
     for (let p = 0; p < pages.length; p++) {
       assert.equal(hashBytes(message.result.imageBitmaps[p].data), hashBytes(paged.canvases[p].transferToImageBitmap().data), `page ${p}'s pixels`);
     }
-    // Decal textures read each frame on its page.
-    const decals = extractDecalTexturesReference(one.canvases, one.json);
-    assert.deepEqual(decalHashes(message.result.decals), decalHashes(decals), 'the decal textures one page gives');
   }));
 });
 
