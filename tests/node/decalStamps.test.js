@@ -344,16 +344,9 @@ test('the stamp pass and the pages allocate nothing a stamp, nor a frame, once o
   assert.ok(perStamp < 0.1, `${perStamp.toFixed(2)} bytes a stamp in decalStamps.js and decalPages.js`);
 });
 
-test(
-  "the ring's drain allocates nothing a stamp once optimized",
-  {
-    todo:
-      "Decal.drainStampRing (decal.js) hands a stamp's seven doubles to its callback as arguments: when the frame inlines " +
-      'the drain and has no budget left for the callback, each is boxed (81 bytes a stamp here). A STAMP_OUT array, as ' +
-      'STAMP_IN is on the way in, with only integers crossing the call, made it 0.',
-  },
-  async () => {
-    const perStamp = await bytesPerStamp(['/src/core/decal.js']);
-    assert.ok(perStamp < 0.1, `${perStamp.toFixed(2)} bytes a stamp in decal.js`);
-  }
-);
+// A stamp's seven doubles reach the callback through STAMP_OUT, only integers cross the call: as arguments they were
+// boxed (81 bytes a stamp) when the frame inlined the drain and had no budget left for the callback.
+test("the ring's drain allocates nothing a stamp once optimized", async () => {
+  const perStamp = await bytesPerStamp(['/src/core/decal.js']);
+  assert.ok(perStamp < 0.1, `${perStamp.toFixed(2)} bytes a stamp in decal.js`);
+});

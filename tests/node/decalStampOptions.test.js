@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Decal } from '../../src/core/decal.js';
+import { Decal, STAMP_OUT } from '../../src/core/decal.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { resolveParticleColorOp, resolveParticleOp } from '../../src/util/particleTween.js';
 import { randomRange, rng, seededRandom } from '../../src/util/utils.js';
@@ -144,7 +144,12 @@ const CASES = [
 /** The ring's records, read as the Pixi worker reads them. */
 function drain() {
   const out = [];
-  Decal.drainStampRing((...args) => out.push(args));
+  // In the order the ring's callback had them before STAMP_OUT: x, y, tint, scaleX, scaleY, textureId, alpha, blendMode,
+  // rotC, rotS.
+  Decal.drainStampRing((tint, textureId, blendMode) => {
+    const [x, y, scaleX, scaleY, alpha, rotC, rotS] = STAMP_OUT;
+    out.push([x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS]);
+  });
   return out;
 }
 

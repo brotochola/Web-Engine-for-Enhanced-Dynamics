@@ -16,7 +16,7 @@
  * body only integers (E-108's rule for doubles across a call TurboFan may not inline).
  */
 
-import { Decal } from '../../core/decal.js';
+import { Decal, STAMP_OUT } from '../../core/decal.js';
 import { Buffer, BufferUsage, Geometry, GlProgram, GpuProgram, Mesh, Shader, UniformGroup } from '../../vendor/pixi.min.js';
 import { whiteAtlasSource } from '../atlasPages.js';
 import { gpuProgramFromWgsl } from '../webgpu/pixiMeshWgsl.js';
@@ -231,16 +231,9 @@ export class DecalStampPass {
     }
   }
 
-  /** The ring's callback: the record's doubles into _record, the rest handed on as integers. */
-  _onStamp(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) {
-    const r = this._record;
-    r[0] = x;
-    r[1] = y;
-    r[2] = scaleX;
-    r[3] = scaleY;
-    r[4] = alpha;
-    r[5] = rotC;
-    r[6] = rotS;
+  /** The ring's callback: the record's doubles (STAMP_OUT) into _record, the rest handed on as integers. */
+  _onStamp(tint, textureId, blendMode) {
+    this._record.set(STAMP_OUT);
     this._stampRecord(tint, textureId, blendMode);
   }
 

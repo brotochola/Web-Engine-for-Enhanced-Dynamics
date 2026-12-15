@@ -43,6 +43,12 @@ export const STAMP_IN = new Float64Array(7);
 // body never sees the options object, so escape analysis removes the literal games pass (allocated, with a heap number
 // per double field, on every call before).
 const STAMP_PLAIN = new Float64Array(9);
+/**
+ * DX-GPUDECALS. One drained stamp's doubles (x, y, scaleX, scaleY, alpha, the turn's cosine and sine) on their way out to
+ * drainStampRing's callback, as STAMP_IN carries them in: only integers cross the call. Seven doubles as arguments were
+ * boxed, about 81 bytes a stamp, when the Pixi worker's frame inlined the drain and had no budget left for the callback.
+ */
+export const STAMP_OUT = new Float64Array(7);
 
 /** A stamp field: a plain number as given, anything else (a range, a from/to) resolved. */
 function stampNumber(value, defaultVal, op) {
@@ -230,8 +236,8 @@ export class Decal {
   }
 
   /**
-   * The Pixi worker's drain: each queued stamp to onStamp(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode,
-   * rotC, rotS).
+   * The Pixi worker's drain: each queued stamp to onStamp(tint, textureId, blendMode), its doubles in STAMP_OUT (x, y,
+   * scaleX, scaleY, alpha, rotC, rotS) for the call's length.
    * E-351: `thisArg` is onStamp's `this`, so the worker passes its method and itself instead of a closure a frame.
    */
   static drainStampRing(onStamp, thisArg) {
@@ -247,19 +253,15 @@ export class Decal {
         /* wait publish */
         spinPause();
       }
-      onStamp.call(
-        thisArg,
-        stampRingF32[base + 4],
-        stampRingF32[base + 5],
-        stampRingI32[base + 2] >>> 0,
-        stampRingF32[base + 6],
-        stampRingF32[base + 7],
-        stampRingI32[base + 1] | 0,
-        stampRingF32[base + 8],
-        stampRingI32[base + 3] | 0,
-        stampRingF32[base + 9],
-        stampRingF32[base + 10]
-      );
+      const out = STAMP_OUT;
+      out[0] = stampRingF32[base + 4];
+      out[1] = stampRingF32[base + 5];
+      out[2] = stampRingF32[base + 6];
+      out[3] = stampRingF32[base + 7];
+      out[4] = stampRingF32[base + 8];
+      out[5] = stampRingF32[base + 9];
+      out[6] = stampRingF32[base + 10];
+      onStamp.call(thisArg, stampRingI32[base + 2] >>> 0, stampRingI32[base + 1] | 0, stampRingI32[base + 3] | 0);
       Atomics.store(stampRingI32, base, read + cap);
       Atomics.store(stampRingI32, STAMP_HDR_READ, read + 1);
       n++;

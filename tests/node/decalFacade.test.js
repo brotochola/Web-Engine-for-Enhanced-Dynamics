@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Decal } from '../../src/core/decal.js';
+import { Decal, STAMP_OUT } from '../../src/core/decal.js';
 import { enqueueStamp } from '../helpers/enqueueStamp.mjs';
 
 test('Decal.stamp returns 0 when stamp ring is unbound', { concurrency: false }, () => {
@@ -16,8 +16,9 @@ test('a stamp in the ring reaches the drain as it was written', { concurrency: f
   assert.equal(enqueueStamp(128, 128, 1, 8, 8, 0xffffff, 1, 0), true);
 
   let drained = 0;
-  const n = Decal.drainStampRing((x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) => {
+  const n = Decal.drainStampRing((tint, textureId, blendMode) => {
     drained++;
+    const [x, y, scaleX, scaleY, alpha, rotC, rotS] = STAMP_OUT;
     assert.deepEqual([x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS], [128, 128, 0xffffff, 8, 8, 1, 1, 0, 1, 0]);
   });
   assert.equal(n, 1);
@@ -49,7 +50,8 @@ test('Decal.stamp enqueues each field as configured', { concurrency: false }, ()
   assert.equal(Decal.stamp({ x: 7.1, y: 8.2, scale: 2.2, alpha: { min: 0.5, max: 0.5 } }), 1);
   assert.equal(Decal.stamp({ x: 1, y: 2 }), 1);
   const got = [];
-  Decal.drainStampRing((x, y, tint, scaleX, scaleY, textureId, alpha, blendMode) => {
+  Decal.drainStampRing((tint, textureId, blendMode) => {
+    const [x, y, scaleX, scaleY, alpha] = STAMP_OUT;
     got.push({ x, y, tint, scaleX, scaleY, alpha, blendMode });
   });
   assert.deepEqual(got, [
@@ -67,7 +69,8 @@ test('Decal.drainStampRing calls onStamp with thisArg as this, each stamp as enq
   assert.equal(enqueueStamp(7, 8, 4, 1, 1, 0xffffff, 1, 0), true);
   const worker = {
     stamps: [],
-    stamp(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode) {
+    stamp(tint, textureId, blendMode) {
+      const [x, y, scaleX, scaleY, alpha] = STAMP_OUT;
       this.stamps.push([x, y, tint, scaleX, scaleY, textureId, alpha, blendMode]);
     },
   };
