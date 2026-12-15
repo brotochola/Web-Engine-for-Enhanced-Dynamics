@@ -1930,7 +1930,10 @@ class PixiRenderer extends AbstractWorker {
       pre?.hideDecorationsAtZoom ?? PRE_RENDER_DEFAULTS.hideDecorationsAtZoom);
     this._decoCopy.takeMarks(this._queueAnimClock, fade);
     this._decoCopy.upload();
-    if (this._decoDraw !== null) this._decoDraw.takeChanged();
+    if (this._decoDraw !== null) {
+      this._decoDraw.takeChanged();
+      this._decoDraw.takeTints();
+    }
   }
 
   /**

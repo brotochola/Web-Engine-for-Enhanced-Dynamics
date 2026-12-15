@@ -5,6 +5,9 @@
 //   slot and agrees with its columns the next frame;
 // - on an attached one it writes the slot (but the world-only moves, which leave it) and marks it too (DX-GPUDECO: the
 //   GPU draws every decoration from its copy row; what an attached slot's row holds is the copy's, tested with it);
+// - an alpha or a tint marks the slot's tint word (DecorationMarks.takeTints), not its row: the copy takes nothing;
+// - called again with the value the slot holds, a setter marks nothing (a car's lights set every frame), but those whose
+//   write does more than its columns (MARKS_AGAIN);
 // - the statics a car's lights call every frame (setAlpha, setLocalPosition) allocate nothing, on either kind.
 //
 // The allocation count is V8's sampling heap profiler (a sample every 32 bytes on average, collected objects included)
@@ -19,6 +22,7 @@ import v8 from 'node:v8';
 
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { Decoration } from '../../src/core/decoration.js';
+import { DecorationMarks } from '../../src/core/decorationMarks.js';
 import { decorationNoParent } from '../../src/core/decorationPool.js';
 import { DecorationCopy } from '../../src/render/decorationCopy.js';
 import { DECO_COPY, DECO_COPY_WORDS } from '../../src/render/decorationGpuSway.js';
@@ -101,6 +105,19 @@ const FACADE_METHOD_CASES = {
 /** What moves a world-owned decoration only (an attached one hangs from its parent: these leave it). */
 const WORLD_ONLY = new Set(['static setPosition', 'static setX', 'static setY', 'facade x', 'facade y', 'facade setPosition']);
 
+/** What changes a decoration's tint word alone (its alpha, its tint): the tint marks take it, not the copy. */
+const TINT_ONLY = new Set(['static setAlpha', 'static setTint', 'facade alpha', 'facade tint']);
+
+/**
+ * What marks again with the value the slot holds: a move (the spatial hash's), a shear (it sets the facing and the sway
+ * too), a sway switched or kicked, a face's normal.
+ */
+const MARKS_AGAIN = new Set([
+  'static setPosition', 'static setX', 'static setY', 'facade x', 'facade y', 'facade setPosition',
+  'static setSkew', 'static setSkewX', 'static setSkewY', 'facade skewX', 'facade skewY', 'facade setSkew',
+  'static setSway', 'facade sway', 'static impulseSway', 'facade impulseSway', 'static setFaceNormal', 'facade setFaceNormal',
+]);
+
 const isSetterName = (k) => /^set[A-Z]/.test(k) || k === 'impulseSway';
 
 /** Every public setter of Decoration: [label, its case, call(id)]. */
@@ -133,6 +150,23 @@ function taken(copy) {
   return Array.from(copy.changed.subarray(0, copy.changedCount)).sort((a, b) => a - b);
 }
 
+const TINTS = new Uint32Array(SLOTS);
+
+/** The slots whose tint word alone was marked since the last call (the renderer's draw takes these). */
+function tinted() {
+  return Array.from(TINTS.subarray(0, DecorationMarks.takeTints(TINTS))).sort((a, b) => a - b);
+}
+
+/** What one setter call marked: [the copy's slots, the tint marks' slots]. */
+function marked(copy) {
+  return [taken(copy), tinted()];
+}
+
+/** What a setter that wrote slot `id` marks: its tint word alone, or its row. */
+function marksOf(label, id) {
+  return TINT_ONLY.has(label) ? [[], [id]] : [[id], []];
+}
+
 /** A world-owned slot's copy row as the renderer would draw it, held to its columns (a free slot's is empty). */
 function assertCopyRow(copy, i, label) {
   const at = copy.rowAt(i);
@@ -157,14 +191,16 @@ test('every public setter writes a world-owned decoration and marks it: the rend
   assert.ok(setters.length >= 50, `found ${setters.length} setters`);
   for (const [label, c, set] of setters) {
     const id = Decoration.spawn({ x: 100, y: 200, ...c.spawn });
-    assert.deepEqual(taken(copy), [id], `${label}: the spawn is marked`);
+    assert.deepEqual(marked(copy), [[id], []], `${label}: the spawn is marked`);
     const before = decorationRow(id);
     set(id);
     assert.notDeepEqual(decorationRow(id), before, `${label}: wrote the decoration`);
-    assert.deepEqual(taken(copy), [id], `${label}: marked, the copy takes it`);
+    assert.deepEqual(marked(copy), marksOf(label, id), `${label}: marked, the copy or the tint marks take it`);
     assertCopyRow(copy, id, label);
+    set(id);
+    if (!MARKS_AGAIN.has(label)) assert.deepEqual(marked(copy), [[], []], `${label} again, the same value: nothing`);
     Decoration.despawn(id);
-    taken(copy);
+    marked(copy);
   }
 });
 
@@ -174,15 +210,18 @@ test('every public setter writes an attached decoration and marks it: the render
   taken(copy);
   for (const [label, c, set] of publicSetters()) {
     const id = Decoration.spawn({ parent: 3, localX: 1, localY: 2, ...c.spawn });
-    assert.deepEqual(taken(copy), [id], `${label}: the spawn is marked`);
+    assert.deepEqual(marked(copy), [[id], []], `${label}: the spawn is marked`);
     const before = decorationRow(id);
     set(id);
     if (WORLD_ONLY.has(label)) assert.deepEqual(decorationRow(id), before, `${label}: a world-only move leaves it`);
     else assert.notDeepEqual(decorationRow(id), before, `${label}: wrote the decoration`);
     // A world-only move writes nothing; a setter that writes marks.
-    assert.deepEqual(taken(copy), WORLD_ONLY.has(label) ? [] : [id], `${label}: marked, the copy takes it`);
+    assert.deepEqual(marked(copy), WORLD_ONLY.has(label) ? [[], []] : marksOf(label, id), `${label}: marked`);
+    set(id);
+    if (!MARKS_AGAIN.has(label)) assert.deepEqual(marked(copy), [[], []], `${label} again, the same value: nothing`);
     Decoration.despawn(id);
     assert.deepEqual(taken(copy), [id], `${label}: its despawn is marked`);
+    tinted();
   }
 });
 

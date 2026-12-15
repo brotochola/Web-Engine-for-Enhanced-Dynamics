@@ -3088,6 +3088,52 @@ export class InstancedSpriteBatch {
     this.keyedCounts.staticsScattered++;
   }
 
+  /**
+   * DX-GPUDECO: `count` decorations' tint words (GPU_KEYED_TINT_WORDS a pair in `tints`: the key, then the word as
+   * decorationStatics.js decorationTintWord makes it), written by the renderer from their tint marks: a word the held
+   * words hold already is dropped, the others go into them and are scattered as the pack's tint updates are (N-521),
+   * as many at a time as the updates' copy holds. Only a batch whose statics are its own (keyed, no keyed owner).
+   * Returns false when it has no tint updates' copy (the caller writes those slots' rows whole).
+   * @param {Uint32Array} tints
+   * @param {number} count
+   * @returns {boolean}
+   */
+  writeDecorationTints(tints, count) {
+    if (!this.keyed || this._keyOwner !== null || count <= 0) return true;
+    const out = this._keyTintUpdates;
+    const chunk = (out.length / GPU_KEYED_TINT_WORDS) | 0;
+    if (chunk === 0) return false;
+    const heldKeys = this._heldWords.length / GPU_KEYED_HELD_WORDS;
+    const held = this._heldU32;
+    let m = 0;
+    for (let r = 0; r < count; r++) {
+      const s = tints[r * GPU_KEYED_TINT_WORDS];
+      const word = tints[r * GPU_KEYED_TINT_WORDS + 1];
+      if (s < heldKeys) {
+        const at = s * GPU_KEYED_HELD_WORDS + 5;
+        if (held[at] === word) continue;
+        held[at] = word;
+      }
+      out[m * GPU_KEYED_TINT_WORDS] = s;
+      out[m * GPU_KEYED_TINT_WORDS + 1] = word;
+      if (++m === chunk) {
+        this._scatterTints(m);
+        m = 0;
+      }
+    }
+    if (m > 0) this._scatterTints(m);
+    return true;
+  }
+
+  /** The first `m` tint updates of the updates' copy into the statics (writeDecorationTints). */
+  _scatterTints(m) {
+    this._statics.scatter(
+      this._staticsSource, this._keyUpdates, 0, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight,
+      this._keyTexUpdates, 0, this._keyTintUpdates, m,
+    );
+    this.keyedCounts.staticsScattered++;
+  }
+
   _commitKeyedStatics(n, nt, k = this._keyedPack, sendAll = false) {
     const own = k === this._keyedPack;
     // N-521: the tint updates (a key and its tint word each), which a pack that keeps no held words never writes. They

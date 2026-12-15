@@ -92,14 +92,13 @@ test('every change a game makes marks its slot, and the copy follows', () => {
   const setters = [
     (i) => Decoration.setPosition(i, 300, 400), (i) => Decoration.setX(i, 1), (i) => Decoration.setY(i, 2),
     (i) => Decoration.setScaleX(i, 2), (i) => Decoration.setScaleY(i, 2), (i) => Decoration.setScale(i, 3),
-    (i) => Decoration.setAlpha(i, 0.5), (i) => Decoration.setTint(i, 0xff0000), (i) => Decoration.setAnchorX(i, 0.2),
+    (i) => Decoration.setAnchorX(i, 0.2),
     (i) => Decoration.setAnchorY(i, 0.3), (i) => Decoration.setInnerZ(i, 3), (i) => Decoration.setFaceNormal(i, 0, 1, 0),
-    (i) => Decoration.setFaceHeight(i, 12), (i) => Decoration.setTextureId(i, 0), (i) => Decoration.setOffsetX(i, 4),
+    (i) => Decoration.setFaceHeight(i, 12), (i) => Decoration.setTextureId(i, 1), (i) => Decoration.setOffsetX(i, 4),
     (i) => Decoration.setOffsetY(i, 5), (i) => Decoration.setSortOffsetY(i, 6), (i) => Decoration.setSkew(i, 0, 0),
     (i) => Decoration.setSway(i, false), (i) => Decoration.setSwayAmplitude(i, 0.2), (i) => Decoration.setSwayFrequency(i, 3),
     (i) => Decoration.impulseSway(i, 0.3, 1), (i) => Decoration.setRotation(i, 0.5), (i) => Decoration.setBaseRotation(i, 0.6),
     (i) => Decoration.setBaseRotCS(i, 0, 1), (i) => Decoration.setLocalPosition(i, 1, 1),
-    (i) => { Decoration.get(i).alpha = 0.25; }, (i) => { Decoration.get(i).tint = 0x00ff00; },
     (i) => { Decoration.get(i).x = 50; }, (i) => { Decoration.get(i).scaleX = 1.5; }, (i) => { Decoration.get(i).rotation = 1; },
     (i) => { Decoration.get(i).sway = true; }, (i) => { Decoration.get(i).swayAmplitude = 0.05; },
     (i) => { Decoration.get(i).sortOffsetY = 2; }, (i) => Decoration.get(i).setSkew(0.1, 0), (i) => Decoration.get(i).setFaceNormal(1, 0, 0),
@@ -108,6 +107,22 @@ test('every change a game makes marks its slot, and the copy follows', () => {
     set(out[1]);
     assert.deepEqual(taken(), [out[1]], `setter ${k}: ${set}`);
     assertRow(copy, out[1]);
+  }
+  // DX-GPUDECO: an alpha or a tint alone marks the slot's tint word (DecorationMarks.takeTints), not its row; the value
+  // the column holds already marks nothing.
+  const tints = new Uint32Array(3000);
+  const tinted = () => Array.from(tints.subarray(0, DecorationMarks.takeTints(tints)));
+  const tintSetters = [
+    (i) => Decoration.setAlpha(i, 0.5), (i) => Decoration.setTint(i, 0xff0000),
+    (i) => { Decoration.get(i).alpha = 0.25; }, (i) => { Decoration.get(i).tint = 0x00ff00; },
+  ];
+  tinted();
+  for (const [k, set] of tintSetters.entries()) {
+    set(out[1]);
+    assert.deepEqual(taken(), [], `tint setter ${k}: no row`);
+    assert.deepEqual(tinted(), [out[1]], `tint setter ${k}: its tint word`);
+    set(out[1]);
+    assert.deepEqual(tinted(), [], `tint setter ${k} again, the same value: nothing`);
   }
 
   Decoration.despawn(out[0]);

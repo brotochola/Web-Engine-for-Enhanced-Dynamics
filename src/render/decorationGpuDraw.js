@@ -14,13 +14,14 @@
 // GPU draws from; its layers, sortOffsetY and innerZ are read from its columns when it is marked.
 
 import { DecorationComponent } from '../components/decorationComponent.js';
+import { DecorationMarks } from '../core/decorationMarks.js';
 import { DECORATION_Y_SORT_SCALE } from '../util/configDefaults.js';
 import { PARENT_POSE, PARENT_POSE_FLOATS } from '../util/parentPoseList.js';
 import { DecorationChunks } from './decorationChunks.js';
 import { DECO_ATTACHED, DECO_COPY, DECO_COPY_HEAD, DECO_COPY_WORDS, DECO_HEAD } from './decorationGpuSway.js';
 import { DecorationRuns, expandRuns, mergeDecorationLists, parentSortScratch, sortParents } from './decorationRuns.js';
-import { writeDecorationStatics } from './decorationStatics.js';
-import { GPU_KEYED_ROW_WORDS } from './gpuPackClient.js';
+import { decorationTintWord, writeDecorationStatics } from './decorationStatics.js';
+import { GPU_KEYED_ROW_WORDS, GPU_KEYED_TINT_WORDS } from './gpuPackClient.js';
 
 /** Statics rows written in one go (a scatter's worth). */
 const STATICS_BATCH = 4096;
@@ -75,6 +76,13 @@ export class DecorationGpuDraw {
     this._owedAll = true;
     this._records = new Uint32Array(STATICS_BATCH * GPU_KEYED_ROW_WORDS);
     this._recordsF = new Float32Array(this._records.buffer);
+    // The slots owed their tint word alone (an alpha or a tint set: DecorationMarks.takeTints), the marks taken there,
+    // and the tint updates written for the batch.
+    this._tintList = new Uint32Array(this.slots);
+    this._tintOwed = new Uint8Array(this.slots);
+    this._tintCount = 0;
+    this._tintTaken = new Uint32Array(this.slots);
+    this._tintWords = new Uint32Array(STATICS_BATCH * GPU_KEYED_TINT_WORDS);
     /** The batch the owed statics went to last: another one (made again) is owed every slot's. */
     this._staticsBatch = null;
     /** Statics written whose texture was not found (the emit's warning, said once). */
@@ -126,6 +134,24 @@ export class DecorationGpuDraw {
       }
     }
     this._owedCount = c;
+  }
+
+  /** The slots whose alpha or tint alone changed since the last frame (DecorationMarks.takeTints): owed their tint word. */
+  takeTints() {
+    const taken = this._tintTaken;
+    const n = DecorationMarks.takeTints(taken);
+    if (n === 0 || this._owedAll) return;
+    const owed = this._tintOwed;
+    const list = this._tintList;
+    let c = this._tintCount;
+    for (let k = 0; k < n; k++) {
+      const i = taken[k];
+      if (owed[i] === 0) {
+        owed[i] = 1;
+        list[c++] = i;
+      }
+    }
+    this._tintCount = c;
   }
 
   /** Every slot filed again and owed its statics (the copy written whole, the statics' terms changed). */
@@ -222,6 +248,7 @@ export class DecorationGpuDraw {
       this._staticsBatch = batch;
       this._owedAll = true;
     }
+    if (this._tintCount > 0) this._flushTints(batch, terms.keyBase);
     const all = this._owedAll;
     const n = all ? this.slots : this._owedCount;
     if (n === 0) return;
@@ -248,6 +275,51 @@ export class DecorationGpuDraw {
       this._warnedTexture = true;
       console.warn('[WeedJS] A decoration\'s texture has no first frame in the atlas: it draws nothing.');
     }
+  }
+
+  /**
+   * The owed tint words into `batch` (InstancedSpriteBatch.writeDecorationTints), before the rows: a slot owed its row
+   * (or every slot, a batch other than the last one's) takes its tint with it. A batch with no tint updates' copy owes
+   * the slots their rows instead.
+   * @param {object} batch
+   * @param {number} keyBase
+   */
+  _flushTints(batch, keyBase) {
+    const list = this._tintList;
+    const n = this._tintCount;
+    const tintOwed = this._tintOwed;
+    const owed = this._owed;
+    const all = this._owedAll;
+    const words = this._tintWords;
+    this._tintCount = 0;
+    let r = 0;
+    for (let k = 0; k < n; k++) {
+      const i = list[k];
+      tintOwed[i] = 0;
+      if (all || owed[i] !== 0 || !decorationOnGpu(i)) continue;
+      words[r * GPU_KEYED_TINT_WORDS] = keyBase + i;
+      words[r * GPU_KEYED_TINT_WORDS + 1] = decorationTintWord(i);
+      if (++r === STATICS_BATCH) {
+        if (!batch.writeDecorationTints(words, r)) this._oweRows(words, r, keyBase);
+        r = 0;
+      }
+    }
+    if (r > 0 && !batch.writeDecorationTints(words, r)) this._oweRows(words, r, keyBase);
+  }
+
+  /** The `r` slots of tint updates `words` owed their rows (a batch that takes no tint updates). */
+  _oweRows(words, r, keyBase) {
+    const owed = this._owed;
+    const list = this._owedList;
+    let c = this._owedCount;
+    for (let k = 0; k < r; k++) {
+      const i = words[k * GPU_KEYED_TINT_WORDS] - keyBase;
+      if (owed[i] === 0) {
+        owed[i] = 1;
+        list[c++] = i;
+      }
+    }
+    this._owedCount = c;
   }
 
   /**

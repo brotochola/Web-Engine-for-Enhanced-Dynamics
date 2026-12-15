@@ -69,6 +69,20 @@ export function decorationFeetWanted(sortedParticles, pixelDepth, floorScaleY, h
  */
 
 /**
+ * Slot `i`'s tint word (its statics' word 5, N-521's tint update): its alpha, clamped to 0..1, in 255ths over its
+ * 0xRRGGBB tint.
+ * @param {number} i
+ * @returns {number}
+ */
+export function decorationTintWord(i) {
+  const D = DecorationComponent;
+  let a = D.alpha[i];
+  if (!(a >= 0)) a = 0;
+  else if (a > 1) a = 1;
+  return ((((a * 255 + 0.5) | 0) & 255) << 24 | (D.tint[i] & 0xffffff)) >>> 0;
+}
+
+/**
  * Slot `i`'s statics update into `u` (u32) and `f` (the same bytes as f32) at word `at`: GPU_KEYED_ROW_WORDS words.
  * Any live slot, world-owned or attached (DX-GPUDECO): an attached one's depth foot code is its sortOffsetY from its
  * parent's foot (the line its parent sorts at, N-450), under the same terms as a world one's. Returns whether its
@@ -87,10 +101,7 @@ export function writeDecorationStatics(i, u, f, at, t) {
   f[at + 2] = D.anchorX[i];
   f[at + 3] = D.anchorY[i];
   u[at + 4] = 0;
-  let a = D.alpha[i];
-  if (!(a >= 0)) a = 0;
-  else if (a > 1) a = 1;
-  u[at + 5] = ((((a * 255 + 0.5) | 0) & 255) << 24 | (D.tint[i] & 0xffffff)) >>> 0;
+  u[at + 5] = decorationTintWord(i);
   const anim = D.textureId[i];
   const found = anim < t.frameStart.length;
   f[at + 6] = found ? t.frameStart[anim] : DECO_INVALID_TEXTURE;
