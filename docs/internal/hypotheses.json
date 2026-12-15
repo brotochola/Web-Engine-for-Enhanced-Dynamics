@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-14",
+  "updated": "2026-12-15",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -31147,11 +31147,11 @@
       "refs": [
         "GPU_DECALS_PLAN.md"
       ],
-      "result": "",
+      "result": "Built 2026-12-14/15 on dx-gpudecals: the particle worker does no decal work (LPC Blast mega 5.37 → 0.005 ms, the renderer 4.66 → 3.52; stress scenes 6.05/1.90/2.67 → 0.006), uploads gone, the GPU about level where scenes play (+0.19 ms GTX, +0.08 Radeon in LPC Blast); Predator's renderer +0.16 ms (E-659) (R-2838).",
       "id": "DX-GPUDECALS",
       "kind": "dx",
       "area": "particles",
-      "status": "open",
+      "status": "kept",
       "title": "Decals stamped and kept on the GPU only: Decal.stamp drawn by the renderer into pages of tiles made on demand, GPU particles stamped on the frame the shader lands them; no CPU tiles, no getColor",
       "aliases": [
         "GPU decals",
@@ -31161,10 +31161,11 @@
         "getColor removed",
         "decals on the GPU"
       ],
-      "statusText": "Asked for by the owner, 2026-12-14, in a talk on what the particle worker still does: \"no quiero plan B, un unico path, q ande bien. y super optimizado\"; Decal.getColor may go (a game keeps its own points); tiles made on demand with 2-3 spare. Reopens E-202 (parked only because getColor and saves read the CPU tiles) and retires N-667 (the hold goes). Plan only: steps 0 to 7 in GPU_DECALS_PLAN.md; the API (getColor gone, decalsMaxMegabytes, save format 12, decals lost with the context, lighter soft edges) waits for the owner's OK before the merge.",
-      "next": "Step 0 (premise on main: the owners on both GPUs and backends, the landing draw's ns a candidate in gpuPassBench, stampHoldProbe as the baseline) when the owner says it starts.",
+      "statusText": "Asked for by the owner, 2026-12-14, in a talk on what the particle worker still does: \"no quiero plan B, un unico path, q ande bien. y super optimizado\"; Decal.getColor may go (a game keeps its own points); tiles made on demand with 2-3 spare. Reopens E-202 (parked only because getColor and saves read the CPU tiles) and retires N-667 (the hold goes). Plan only: steps 0 to 7 in GPU_DECALS_PLAN.md; the API (getColor gone, decalsMaxMegabytes, save format 12, decals lost with the context, lighter soft edges) waits for the owner's OK before the merge. 2026-12-15: the owner OK'd the API (the 128 MB cap with farthest-first recycling; decals lost with the context) and asked why both sides show a pale border round the blood (blood.png's own white matte, which both paths draw); built, measured (R-2838) and merged.",
+      "next": "Open beside it: E-659 (Predator's renderer), E-660 (WebGPU's first landing), the save's +29 % size, and the landing stamps' GPU cost past step 0's 0.5 ms gate (k² = 1 by a gutter a slot, or each call's window read back), none started.",
       "records": [
-        "R-2837"
+        "R-2837",
+        "R-2838"
       ]
     },
     {
@@ -31254,6 +31255,49 @@
       ],
       "records": [
         "R-2835"
+      ]
+    },
+    {
+      "id": "E-659",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-15",
+      "title": "Predator's renderer pays about 0.16 ms a frame for the GPU decals (STEP_MS - WAIT_MS 1.08 → 1.25 ms, 3 pairs of 4): each frame draws the floor's tiles in one instanced draw a page (4 in Predator) and renders the landings' stamp lists into their pages (a Pixi render into a target each, 2 there, a few instances)",
+      "statusText": "Filed 2026-12-15 from DX-GPUDECALS' final measure: under the 6 ms floor, noted with its suspects and not chased (a small cost on a path that is cheaper where it works). The program-link wait, a separate cause of the same sitting, is fixed (658eef23).",
+      "result": "",
+      "next": "Suspects, in order: a stamp list rendered on a frame whose window none of its calls' particles can land in (skip the page's render until the listed calls' soonest next landing); the tile draws a page merged into one; Pixi's cost a render into a target. Read Predator's Pixi CPU profile (bind, _update, render, draw against main) and its renderer pair.",
+      "refs": [
+        "GPU_DECALS_PLAN.md"
+      ],
+      "aliases": [
+        "decal pages renders a frame",
+        "stamp list render skip",
+        "Predator renderer decals"
+      ],
+      "records": [
+        "R-2838"
+      ]
+    },
+    {
+      "id": "E-660",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-15",
+      "title": "WebGPU builds the landings' pipelines (the landing pass, the stamp lists) on the first call that stays on the floor, not ahead with the frame's other pipelines: a likely hitch the first time something lands (WebGL links their programs ahead since 658eef23)",
+      "statusText": "Filed 2026-12-15 from DX-GPUDECALS; not measured. The landing pass draws into the landing table, made with the ring's first call that stays, so _buildPipelinesAhead has no target to build it for.",
+      "result": "",
+      "next": "Measure first: landingDecalsScene on WebGPU from its start, the frame gap at the first landing. If it shows: build the stamp pipelines for an rgba8unorm page and the landing pass's for an rgba32uint target at init (weedPipelineAhead with a one-texel target of each format, released after).",
+      "refs": [
+        "GPU_DECALS_PLAN.md"
+      ],
+      "aliases": [
+        "landing pipelines ahead",
+        "WebGPU first landing hitch"
+      ],
+      "records": [
+        "R-2838"
       ]
     }
   ],
@@ -57409,6 +57453,21 @@
       "title": "Step 0: the landing draw costs 12-13 ns a candidate on the GTX's WebGL at four quadrants (2.9 at one), and LPC Blast mega lists 148 000 candidates: the gate is missed, the first-landing bound and k per call join step 3",
       "verdict": "screened",
       "text": "Step 0's gate (GPU_DECALS_PLAN.md design 6), measured 2026-12-14 on this PC, AC power, no other bench running. The landing draw alone, `gpuPassBench.mjs --landing` (N candidates, 1 % passing the window, 16-px stamps into a 2048 page): ns a candidate.\n\n| GPU, backend | k² = 4 quads | k² = 1 quad | k² = 4 points |\n|---|---|---|---|\n| GTX 1650 (installed Chrome 158), WebGL (ANGLE D3D11) | 12.0–13.1 | 2.9 | 7.7 (6.9 with the page table read late) |\n| GTX 1650, WebGPU | 2.9–3.0 | — | — |\n| Radeon iGPU (Playwright Chromium 151), WebGL | 29.6 | 7.7 | 12.3 |\n| Radeon iGPU, WebGPU | 10.6 | 2.7 | — |\n\nThe cost goes with the primitives (an instance's quad or a point), not the vertices or the second texel read.\n\nCounts, `gpuDecalCounts.mjs` on main's code (3a6b153b + the tools), LPC Blast `crowd=200&autoblast=400&mega=1`, installed Chrome, 30 s: live STAY particles (candidates) mean 148 018, p99 202 792; landings 3 861 a frame (231 622 a second); STAY calls live 9 029, 18.2 particles a call (most 176); first landing ~522 ms after the call (most 1 517), a call's landings span ~161 ms; listed only from the first landing on (the exact bound) mean 71 888, p50 29 164, p99 172 438; a call's box 3.7 tiles (most 36), 5.7 % of boxed tiles never landed on; widest stamp 40 px; 88 tiles in the world.\n\nVerdict: the design as written misses its gate. At k² = 4, mega costs ~1.9 ms of GPU on the GTX's WebGL (p99 2.6), ~4.4 ms on the Radeon's; the gate is 0.5 ms. So the first-landing bound joins step 3 (as the plan said it would), and k goes per call (1 where a call's box lies in one tile). Even the exact bound leaves 0.86 ms at k² = 4 on the GTX's WebGL: the lever that remains is k² = 1 for every stamp that fits (a gutter in each slot, or a per-call landing window read back from the GPU), decided on the built path's own numbers in the final pass. The stamp-hold baseline (`stampHoldTable.mjs`) reproduces R-2819 on main: 33.5 % of followed drops blink at 400 000 drops 30/30 Hz, 65.2 % with the particle worker at 7.5 Hz."
+    },
+    {
+      "id": "R-2838",
+      "date": "2026-12-15",
+      "time": "01:38",
+      "timeFrom": "recorded",
+      "title": "DX-GPUDECALS' final measure: the particle worker's decal work gone (LPC Blast 5.37 → 0.005 ms, the renderer 4.66 → 3.52), the GPU about level where scenes play (+0.19 ms GTX, +0.08 Radeon), uploads gone; the garbage and a link wait fixed; Predator's renderer +0.16 ms filed",
+      "verdict": "kept",
+      "text": "DX-GPUDECALS's final measure, 2026-12-15, this PC on AC power, nothing else benching: origin/main (04514550's src: the CPU stamp, the uploads, the 16-frame hold) against dx-gpudecals (658eef23). GPU numbers name the GPU: the installed Chrome 158 draws on the GTX 1650, Playwright's Chromium on the Radeon iGPU.\n\n**GPU** (`glFrameRecorder` / `webgpuFrameRecorder --gpu-draws`, 4 s after 15 s; ms a frame of GPU, main → branch):\n\n| Scene | GPU, backend | GPU ms | uploads a frame | the decal draws on the branch |\n|---|---|---|---|---|\n| LPC Blast `crowd=200&autoblast=400&mega=1` | GTX, WebGL | 9.96 → 10.14 | 4 785 → 999 KB | landing stamps 0.87 (2 pages); colour pass 4.89 → 4.91 with no hold |\n| LPC Blast mega | Radeon, WebGL | 15.96 → 16.04 | 3 074 → 627 KB | landing stamps 1.96 (3 pages); colour pass 7.36 → 6.55 |\n| landingDecalsScene `drops=200000&bounces=2&again=1000` | GTX, WebGPU | 3.73 → 4.50 | 3.2 MB → 0 | stamps 2.27, tiles 2.23 |\n| landingDecalsScene | Radeon, WebGPU | 11.80 → 12.62 | 2.7 MB → 0 | stamps 4.88, tiles 7.73 |\n| landingDecalsScene | GTX, WebGL | 4.54 → 4.90 | 3.3 MB → 161 KB | stamps 2.51 |\n| decalStampStressScene `resolution=1` | GTX, WebGL | 1.00 → 2.35 | 5.5 MB → 0 | stamps 1.07, tile draws about 1.1 |\n\nThe GPU process's main thread (`gpuProcessTrace`, LPC Blast mega, GTX): CrGpuMain 230.9 → 192.3 ms/s (-0.64 ms a frame, the uploads). The landing stamps (0.87 ms on the GTX) are over step 0's 0.5 ms gate (R-2837), but the frame's GPU time moved +0.19 ms (GTX) and +0.08 (Radeon), since the colour pass no longer draws landed drops for 16 frames: the lever left (k² = 1 by a gutter in each slot, or each call's window read back) is not built.\n\n**CPU, owner pairs** (`runPredatorAbab --early`, 4 pairs, installed Chrome, GTX, STEP_MS - WAIT_MS, main → branch):\n\n| Scene | particle | renderer |\n|---|---|---|\n| LPC Blast `crowd=500&autoblast=400&mega=1` | 5.368 → 0.005 | 4.663 → 3.521 |\n| decalStampStressScene `resolution=1` (`--full-rev`) | 6.052 → 0.006 (4 of 4) | 2.566 → 0.604 |\n| decalBlitStressScene (`--full-rev`) | 1.900 → 0.006 | 0.942 → 1.045 |\n| landingDecalsScene (`--full-rev`) | 2.670 → 0.006 | 2.761 → 2.099 |\n\nEvery one reads FAIL (load) only because DECAL_STAMPS is a key main lacks, and in LPC Blast VISIBLE_PARTICLES falls 16 % (landed drops are no longer held 16 frames). Predator (the guard, 4 pairs, twice): the renderer 1.01 → 1.17 ms (4 of 4), then 1.08 → 1.25 with 658eef23 (3 of 4): under the 6 ms floor, filed as E-659 with its suspects (a Pixi render a page each frame: the tile draw per page, 4 in Predator, and the landings' stamp lists, 2). Physics 2.12 → 2.35 and 2.09 → 2.28 in both sittings, a worker the change does not touch: not explained.\n\n**CPU profiles** (`profileSceneSweep`): LPC Blast mega, Pixi 302 → 279 ms/s busy; the particle worker's decal work is gone. Predator: Pixi's program link (`Fa`, pixi.min.js:181) 18.3 ms/s on the branch and 0 on main, the landings' programs linked when the first blood stayed on the floor; fixed by 658eef23 (made at init, linked ahead with the rest): 0, Pixi busy less its wait 113.6 (main) → 119.4 ms/s. WebGPU still builds those pipelines on first use (E-660). Steady-state deopts: none but typedTree.js:24's OSR tier-up while an atlas loads. **Heap:** Pixi 588 (main) → 2 169 KB/s, every top site the landings' doubles passed between calls; c66ac53d reads them where they lie: 751 KB/s, no landing site in its top 25 (the rest: lighting and uniform sites the branch does not touch).\n\n**Memory** (`soak.mjs`, LPC Blast mega): 150 s of play, nothing grew (Pixi's buffers 31.8 → 37.5 MB in the first 75 s, a page more and the lists at their peak, then flat); 20 resizes and 6 scene switches, nothing grew.\n\n**Pictures:** dxCaptureScene `hour=22&deco=1` (no decals) against main, 0 px on WebGL and WebGPU (GTX). decalSnapshotParity (a floor saved, loaded into a new scene): 0 px of 921 600 on both backends, 454 591 px drawn. Earlier sittings: the landings land where main's do; films old against new, 0 one-frame jumps on both GPUs and backends, the particle worker at 60, 20 and 7.5 Hz.\n\n**Saves** (`saveLoadTimer`, Predator, 30 s in, 3 rounds, GTX, main → branch): save 296–317 → 317–352 ms (the readback); load 1 060–1 106 → 1 002–1 058 ms; the file 1.91–1.94 → 2.46–2.49 MB (+29 %, not explained: a different fight, or filtered stamps deflating worse).\n\n**The cap** (decalCapWalkScene `mb=8`, 40 s): DECAL_MB 8.0 (8 pages, 128 tiles), 0.24 tiles recycled a frame, 0 stamps dropped; filmed at 450 px/s, 0 jump frames in 708.\n\n**Fixed on the way:** 5071cb86 (with a nearest atlas the stamps' program was built from the pixel-snapped source, and LPC Blast threw at its first landing); 102ec4c2 (on the Radeon every other frame was dropped: Pixi's shader sync gave an integer texture past the top units a unit a float sampler then took); c66ac53d (the garbage); 658eef23 (the link). The blink proof is the landings test (each landing stamped in one frame, its drop drawn over its stain that frame only); stampHoldProbe measured the old path and went with it (547d8b1c).\n\nVerdict: kept. No decal work on the CPU, the particle worker 5.4 → 0 ms in LPC Blast with the renderer cheaper too, the GPU about level in the scenes that play. E-202 and N-667 are superseded by it; R-2699's and R-2721's reasons to keep the CPU stamp (getColor, saves) are gone. Open: E-659, E-660, the save's size, and blood.png's white matte (the owner's call).",
+      "commits": [
+        "5071cb86",
+        "102ec4c2",
+        "c66ac53d",
+        "658eef23"
+      ]
     }
   ],
   "leads": [
