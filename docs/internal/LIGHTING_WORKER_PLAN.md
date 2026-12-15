@@ -6,7 +6,7 @@ pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 beca
 (the worker kind, empty). LW-2 built (the pass as `ShadowPack` and `WallRowsPass`, golden byte for byte); LW-2
 and LW-5 kept as hygiene (R-2852). LW-3 built and checked (R-2855: 16 captures of 16 byte for byte, Predator neutral at
 intervals 1 and 2). LW-6 built and checked in the browser (R-2856: 16 captures of 16 byte for byte). LW-7 kept (R-2857: the renderer's part after pre-render's publish −9 to −13 %). LW-8 passed (R-2858: no shadow rows
-older than 2 frames, after two fixes). LW-9 next. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+older than 2 frames, after two fixes). LW-12 (each light on its own frame of the interval, the owner's idea) parked on its premise (R-2861: no frame lost to the light's every-other-frame work on either GPU). LW-9 next. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
 record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
@@ -795,6 +795,47 @@ notifies to every waiter), and the renderer's early maps take rows from the fram
 - LiquidFun's light slabs in world space, in the worker, if LW-0 found a cost.
 - The walls with a fresher pose: the worker waits for this vsync's pose, as pre-render does (physics would have to
   notify every waiter, not one).
+
+### LW-12: each light on its own frame of the interval (the owner's idea, E-662): parked on its premise
+
+**The idea (owner, 2026-12-15).** At `lighting.updateInterval` 2 the light's work runs on one frame of two: the worker
+packs every lamp's shadows on one frame and idles on the other, and Pixi draws every lamp's map and the light pass on
+one frame of two. Instead, half the lamps would update on even frames and half on odd frames. Each lamp would still
+update every N frames, but the work would be the same on every frame.
+
+**The premise, measured before any code (R-2861).** Predator by night, interval 2:
+
+- **The worker (CPU), heavy case (GTX run).**
+  - It packs 3.91 ms on the pack frames (p50) and 0.02 ms on the others.
+  - A lamp half needs the keyed caster scan on every frame (about a third of the pack, 1.3 ms). Its peak would fall
+    to about 2.6 ms and its total would rise by about a third.
+  - The worker is off the frame's critical path: it finishes at 9.8 ms p50 into the vsync, and its rows are drawn
+    two frames later. So no frame gets faster.
+- **The GPU, heavy case (`glFrameRecorder --gpu-passes`).** The figures are upper bounds: a pass's time counts its
+  idle gaps.
+  - GTX: the lamps' map costs about 6.3 ms on the frames that draw it. Those frames also carry the light pass
+    (0.9 ms), the face map (1.2 ms) and a 2048² pass (1.4 ms). The GPU is 41 % busy.
+  - Radeon: the lamps' map costs about 5.6 ms and the light pass about 4.1 ms, a frame that draws them.
+- **Frames lost to that unevenness: none seen.**
+  - GTX, heavy: the renderer's step is the same on both kinds of frame (10.55 against 10.74 ms p50).
+  - Radeon, normal load: Pixi takes 7.1 against 6.3 ms and ends at 10.4 ms p95 on the map frames; 5 frames of 298
+    are over the budget, and the main frame's interval is 16.67 ms p50 and 17.35 p95.
+  - Radeon, heavy: every frame is over the budget (about 30 fps), map frame or not.
+
+**What it would take.** Three parts, all needed for the gain:
+
+- The worker's lamps in N groups.
+- A lamps' map per group.
+- A light target per group, summed where the light is drawn.
+
+The face map would also be drawn every frame (at interval 2 it is drawn on one frame of two). That is more GPU work in
+all (about +0.6 ms a frame on the GTX and +1.5 on the Radeon, averaged) to lower the peak. The gain is evenness, not
+throughput: it pays only for a scene whose map frames miss the vsync while the average fits. No measured scene is in
+that band.
+
+**Parked**, to reopen when a scene loses frames to the map frames. The likeliest is a phone's tiled GPU (DX-ANDROID,
+`PHONE_PLAN.md`): its governor raises the interval, and a peak every N frames is what it would see. The measure that
+reopens it is the drawn frames by parity at the governor's interval.
 
 ### The engine's rules that bite here
 
