@@ -26576,17 +26576,18 @@
         "R-2769",
         "R-2834",
         "R-2835",
-        "R-2850"
+        "R-2850",
+        "R-2852"
       ],
       "result": "",
-      "next": "LW-0 of LIGHTING_WORKER_PLAN.md: the per-frame light cost at updateInterval 1 and 2 in the heavy scenes, before any code.",
+      "next": "LW-3: the shadow rows leave the GPU queue's slots for two light slots (src/render/lightSlots.js), pre-render still writing them; then LW-6, the pass in the lighting worker.",
       "id": "E-563",
       "kind": "speed",
       "area": "render",
       "status": "open",
       "date": "2026-11-28",
       "title": "A lighting worker of its own (src/workers/lightingWorker.js) running the CPU light and shadow work one or two frames behind the sprites: pre-render's sun caster rows, lamps' stamp, lamp frames and walls' sweep, and Pixi's light CPU work where moving it buys parallelism; neither pre-render nor Pixi waits for it",
-      "statusText": "Reopened 2026-12-14 by the owner (R-2834): one or two frames of delay accepted, a worker of its own, no public knob; the plan in LIGHTING_WORKER_PLAN.md; nothing built."
+      "statusText": "In progress since 2026-12-15 on branch lighting-worker (LIGHTING_WORKER_PLAN.md): LW-0 measured go (R-2850), LW-1 the scenes' knobs, LW-4 kept on its own (E-658, R-2851), LW-2 and LW-5 kept as hygiene (R-2852)."
     },
     {
       "records": [
@@ -57488,6 +57489,19 @@
       "title": "Walls' sweep on the light frames only: pre-render -48.4 % in visPolyStressScene at updateInterval 2 (6.00 to 3.10 ms, 2 of 2 pairs); kept",
       "verdict": "kept",
       "text": "**Kept: pre-render −48.4 % in visPolyStressScene at lighting.updateInterval 2 (6.001 → 3.095 ms, 2 of 2 pairs, early stop).** LIGHTING_WORKER_PLAN.md LW-4, commit d207fc5c on branch lighting-worker.\n\n- **The change.** Pre-render swept every lamp's walls every frame; the renderer reads the rows only on its light frames (lightTick.js: a frame number one past a multiple of N), so at N = 2 half the sweeps were never read. Now the sweep runs on those frames (and on the first frame at a new N, and when N frames passed since the last), into the buffer that does not hold the newest rows, and stores the sweep's number in that buffer's header last (wallRowsLayout's `serialAt`). Pixi and the debug canvas read the buffer with the larger number (`newestWallRows`), not the queue frame's parity. A light frame the renderer forces in between (a camera jump, a resize) reads the last rows, at most N − 1 frames old, as the shadow maps' rows already are. At N = 1 nothing changes: every frame sweeps, the buffers alternate as before.\n- **The premise** (R-2850, LW-0): visPolyStressScene spends 89 % of pre-render's own step in the sweep at interval 1; Predator with `walls=1` 0.29 ms at interval 2.\n- **The sitting** (2026-12-15, GTX 1650, installed Chrome, WebGL, `--src`, both sides from worktrees, `--early`): visPolyStressScene `lights=800&move=40&lightInterval=2` (800 lamps circling among 700 walls, so the row cache OL-9 cannot keep their rows), owner pre-render, base 5c4d1871. Pre-render 6.001 → 3.095 ms, −48.4 %, worse 0/2, cv 2/1 %. Every other worker under its 6 ms floor and unchanged (spatial 2.64 → 2.59, renderer 0.86 → 0.81); presented 60 → 60 fps; load keys equal. Pre-render's median frame fell from 5.9 to under 1 ms (the frames between sweep nothing); its p95 is the sweep frames' and stays (6.6).\n- **Tests.** tests/node/wallSweepTick.test.js on a real pre-render (visibilityWired.mjs), the scene moving: at interval 1 every frame sweeps into the two buffers in turn; at interval 2 frames 1, 3, 5 and 7 sweep, and the rows a frame between keeps are bit for bit the last light frame's (what a forced light frame draws); a new interval sweeps at once. wallRowsUpload.test.js names the newest buffer by its sweep's number; lampWallRow.test.js pins the layout's new word.\n- **The picture**: side-by-side films of lightMotionScene `walls=1&lightInterval=2` and headlightsScene `hour=22&lightInterval=2`, D:/tmp/films/e658/."
+    },
+    {
+      "id": "R-2852",
+      "date": "2026-12-15",
+      "time": "03:20",
+      "timeFrom": "recorded",
+      "title": "LW-2 and LW-5 kept as hygiene: the light pass in ShadowPack and WallRowsPass, an empty lighting worker; Predator spatial -1.5 %, visPoly pre-render -0.5 %, no worker worse",
+      "verdict": "kept",
+      "text": "**LW-2 and LW-5 of LIGHTING_WORKER_PLAN.md built and kept as hygiene: no worker worse.** LW-2 (merge e53788f8): the shadows' pack and the walls' sweep move out of pre-render into ShadowPack (src/render/shadowPack.js) and WallRowsPass (src/render/visibility/wallRowsPass.js), their bytes unchanged (tests/node/lightPassGolden.test.js, recorded before the move; preRenderWorker.js 5426 → 3600 lines). LW-5 (merge f4b93142): the lighting worker kind, empty: a scene whose resolved lighting has shadows or walls runs src/workers/lightingWorker.js, which steps with the display and does nothing yet.\n\n- **The sitting** (2026-12-15, GTX 1650, installed Chrome, WebGL, `--src`, both sides from worktrees, 4 pairs each, no early stop): 3f8d6624 (before both) against e53788f8 (after both).\n  - Predator `crowd=3.5&light3d=1&hour=22&zoom=0.01`: spatial 7.43 → 7.36 ms (−1.5 %, worse 1/4), the only worker over its 6 ms floor; pre-render 5.53 → 5.40, physics 3.49 → 3.22, renderer 2.31 → 2.24; the lighting worker 0.005 ms; presented 60 → 60 fps; load keys within 1 %.\n  - visPolyStressScene `lights=800&move=40` (the walls' owner scene): pre-render 6.09 → 6.12 ms (−0.5 % paired, worse 1/4); presented 60 → 60.\n- **A first LW-5 sitting was thrown out.** Run at 02:43 while the LW-2 agent ran single test files on this PC (they do not take the sitting's lock), it stopped after 2 pairs with spatial +12.8 % in both; its B runs had 25 to 40 % more bodies awake and moving. The quiet sitting above shows nothing.\n- **The start** (loadWaterfall, Predator heavy, 3 cold visits a side, that first sitting's worktrees): the first frame drawn 47 to 56 ms later with the worker (about 5.1 s, +1 %), from the asset phase (+160 ms): the new worker boots and loads the game's scripts beside the asset load, as every engine worker does. Small; LW-6 looks at whether the worker needs the game's scripts at all (its pass reads engine components only).\n- **Not done as the plan said.** The sun's frames still read the collector's two arrays, not the slot's columns: a queue row's key carries the emit's change flags (KEY_CHANGED, KEY_TEX_ONLY), which gpuPack.c's caster scan reads as the entity, so the switch needs a mask in the kernel or per-slot copies (LW-6).",
+      "commits": [
+        "e53788f8",
+        "f4b93142"
+      ]
     }
   ],
   "leads": [
