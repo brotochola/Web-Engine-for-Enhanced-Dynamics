@@ -26575,7 +26575,8 @@
         "R-2722",
         "R-2769",
         "R-2834",
-        "R-2835"
+        "R-2835",
+        "R-2850"
       ],
       "result": "",
       "next": "LW-0 of LIGHTING_WORKER_PLAN.md: the per-frame light cost at updateInterval 1 and 2 in the heavy scenes, before any code.",
@@ -31239,12 +31240,12 @@
       "id": "E-658",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-14",
       "title": "The walls' sweep follows DX-LIGHTTICK (the light redrawn every N frames): today pre-render sweeps every lamp's walls on every frame, but Pixi reads the rows only on light frames, so at lighting.updateInterval 2 half the sweeps are never read (LIGHTING_WORKER_PLAN.md LW-4, shipped on its own)",
-      "statusText": "Filed 2026-12-14 from E-563's plan; the owner: it ships on its own, without the lighting worker. Not started.",
-      "result": "",
-      "next": "LW-4 of LIGHTING_WORKER_PLAN.md: sweep only on the frame a light frame reads, Pixi reads the buffer swept last; measure visPolyStressScene?lightInterval=2 ABAB on pre-render (STEP_MS - WAIT_MS), keep at 3 %+ in 75 % of pairs; films of lightMotionScene?walls=1 and headlightsScene?hour=22&lightInterval=2.",
+      "statusText": "KEPT 2026-12-15 (R-2851): the sweep runs on the light frames only, into the buffer not holding the newest rows, numbered; Pixi reads the newest.",
+      "result": "pre-render -48.4 % in visPolyStressScene lights=800 move=40 at lighting.updateInterval 2 (6.001 to 3.095 ms, 2 of 2 pairs, early); no other worker moved",
+      "next": "",
       "refs": [
         "LIGHTING_WORKER_PLAN.md"
       ],
@@ -31254,7 +31255,8 @@
         "LW-4"
       ],
       "records": [
-        "R-2835"
+        "R-2835",
+        "R-2851"
       ]
     },
     {
@@ -57468,6 +57470,24 @@
         "c66ac53d",
         "658eef23"
       ]
+    },
+    {
+      "id": "R-2850",
+      "date": "2026-12-15",
+      "time": "02:00",
+      "timeFrom": "recorded",
+      "title": "LW-0: the light pass is 15 to 43 % of pre-render's own step in the heavy Predator cases (go); walls 89 % of pre-render in visPolyStressScene; Pixi's light work fits in its wait on the GTX",
+      "verdict": "passed",
+      "text": "**LW-0 of LIGHTING_WORKER_PLAN.md: the premise, measured on main 086cba1c (0.20.1, after R-2769 and DX-GPUDECO). Go: the pass is 15 to 43 % of pre-render's own step in the heavy Predator cases, every one at 7 ms or more.**\n\nInstalled Chrome on the GTX 1650, WebGL, `--src`, headed, detailed stats, 15 s warm-up and 15 s measured, one run each (2026-12-15, 01:53 to 01:59, on AC, nothing else running). Own = the exact window's step minus its wait. The pass = `SHADOW_Q_MS` (the shadows' pack) + `VISIBILITY_MS` (the walls' sweep), each a mean over every frame of the window.\n\n| Scene | pre-render own | the pass | share | Pixi own | Pixi light (LIGHTS + SHADOWS) | Pixi wait |\n| --- | --- | --- | --- | --- | --- | --- |\n| Predator heavy, interval 2 | 7.04 | 1.08 | 15.3 % | 3.53 | 0.60 | 6.96 |\n| Predator heavy, interval 1 | 9.74 | 3.92 | 40.3 % | 4.77 | 1.27 | 7.40 |\n| Predator heavy + walls, interval 2 | 7.61 | 2.14 + 0.29 | 31.9 % | 3.45 | 0.62 | 8.15 |\n| Predator heavy + walls, interval 1 | 9.81 | 3.80 + 0.39 | 42.7 % | 4.87 | 1.27 | 7.68 |\n| Predator heavy, interval 2, Radeon (Playwright's Chromium) | 11.96 | 2.85 | 23.8 % | 8.46 | 1.60 | 0.96 |\n| visPolyStressScene (interval 1) | 1.58 | 0.02 + 1.39 | 89 % | 0.43 | 0.29 | 2.22 |\n| lampShadowStressScene lamps=48 walkers=8000 perEntity=3 | 1.12 | 0.34 | 30 % | 0.65 | 0.33 | 3.45 |\n| sunShadowMapStressScene lamps=48 hour=22 | 0.90 | 0.42 | 46 % | 0.79 | 0.53 | 0.86 |\n\nPredator heavy = `crowd=3.5&light3d=1&hour=22&zoom=0.01` (about 50 000 entities in view, 48 lamps that cast). `VISIBLE_LIGHTS_MS` is 0.05 to 0.08 everywhere.\n\n- **The gate.** Go was 15 % or more in two scenes with pre-render at 6 ms or more: five cases pass (15.3 to 42.7 %). The share at interval 2 fell from R-2719's 21.5 % to 15.3 % (R-2769's stamp kernel), and rose at interval 1 (35.9 to 40.3 %). The walls' run at interval 2 read twice the plain run's pack (2.14 against 1.08 ms) in single runs; not explained, not chased.\n- **The walls (LW-4, E-658).** visPolyStressScene spends 89 % of pre-render's step in the sweep (1.39 ms) at interval 1. Predator with walls spends 0.29 ms at interval 2 and 0.39 at 1: at interval 2 every frame still sweeps, as the plan's point 5 says.\n- **Pixi's early part (LW-7).** On the GTX, Pixi waits 7 to 8 ms a frame for the queue and its light work is 0.6 to 1.3 ms: it fits in the wait. On the Radeon it waits 0.96 ms against 1.60 ms of light work: there LW-7 moves part of it, not all.\n- **Which worker ends the frame** (runFramePhase, interval 2, 481 frames; recorded, not deciding): physics 41 %, the renderer 35 %, spatial 20 %, pre-render 0 %. The renderer finishes at 10.86 ms (p50) after pre-render's 7.50: the renderer starts after pre-render's publish, so a pass out of pre-render moves the renderer's end, which gates a third of the frames.\n- **The CPU trace** (interval 1, 8 s, detailed stats off), pre-render's busy time: `stamp_light_range` 18.5 %, `pack_casters_keyed_scan_xy` 10.8 %, `lamp_frames` 3.2 %, `_collectStampLights` and the lights' sort about 1 %: about 33 % in the pass. The rest is `emit_rows` 30.3 % and `collect_sprites_aloft` 24.7 %. Pixi: `compactKeyedColumnRows` 5.6 % of its busy time (the shadow maps' CPU part).\n- **Next:** LW-1 (the scenes' `?lightInterval=` and `?cuts=` knobs), then LW-4 (E-658) on its own, then LW-2."
+    },
+    {
+      "id": "R-2851",
+      "date": "2026-12-15",
+      "time": "02:16",
+      "timeFrom": "recorded",
+      "title": "Walls' sweep on the light frames only: pre-render -48.4 % in visPolyStressScene at updateInterval 2 (6.00 to 3.10 ms, 2 of 2 pairs); kept",
+      "verdict": "kept",
+      "text": "**Kept: pre-render −48.4 % in visPolyStressScene at lighting.updateInterval 2 (6.001 → 3.095 ms, 2 of 2 pairs, early stop).** LIGHTING_WORKER_PLAN.md LW-4, commit d207fc5c on branch lighting-worker.\n\n- **The change.** Pre-render swept every lamp's walls every frame; the renderer reads the rows only on its light frames (lightTick.js: a frame number one past a multiple of N), so at N = 2 half the sweeps were never read. Now the sweep runs on those frames (and on the first frame at a new N, and when N frames passed since the last), into the buffer that does not hold the newest rows, and stores the sweep's number in that buffer's header last (wallRowsLayout's `serialAt`). Pixi and the debug canvas read the buffer with the larger number (`newestWallRows`), not the queue frame's parity. A light frame the renderer forces in between (a camera jump, a resize) reads the last rows, at most N − 1 frames old, as the shadow maps' rows already are. At N = 1 nothing changes: every frame sweeps, the buffers alternate as before.\n- **The premise** (R-2850, LW-0): visPolyStressScene spends 89 % of pre-render's own step in the sweep at interval 1; Predator with `walls=1` 0.29 ms at interval 2.\n- **The sitting** (2026-12-15, GTX 1650, installed Chrome, WebGL, `--src`, both sides from worktrees, `--early`): visPolyStressScene `lights=800&move=40&lightInterval=2` (800 lamps circling among 700 walls, so the row cache OL-9 cannot keep their rows), owner pre-render, base 5c4d1871. Pre-render 6.001 → 3.095 ms, −48.4 %, worse 0/2, cv 2/1 %. Every other worker under its 6 ms floor and unchanged (spatial 2.64 → 2.59, renderer 0.86 → 0.81); presented 60 → 60 fps; load keys equal. Pre-render's median frame fell from 5.9 to under 1 ms (the frames between sweep nothing); its p95 is the sweep frames' and stays (6.6).\n- **Tests.** tests/node/wallSweepTick.test.js on a real pre-render (visibilityWired.mjs), the scene moving: at interval 1 every frame sweeps into the two buffers in turn; at interval 2 frames 1, 3, 5 and 7 sweep, and the rows a frame between keeps are bit for bit the last light frame's (what a forced light frame draws); a new interval sweeps at once. wallRowsUpload.test.js names the newest buffer by its sweep's number; lampWallRow.test.js pins the layout's new word.\n- **The picture**: side-by-side films of lightMotionScene `walls=1&lightInterval=2` and headlightsScene `hour=22&lightInterval=2`, D:/tmp/films/e658/."
     }
   ],
   "leads": [

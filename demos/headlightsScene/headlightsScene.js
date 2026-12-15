@@ -15,7 +15,7 @@
 // URL: ?hour=22 (15 is day), ?cars=6, ?carSpeed=3, ?walls=0 (no walls: the lamps' shadows come from their shadow maps alone),
 // ?wallDepth=24 (the default: the light enters each house 24 px from the edge it reaches; 0 lights its picture whole),
 // ?behindWalls=0.33 (the default: a wall's shadow keeps a third of the lamp's light; 0 leaves it the ambient alone),
-// ?backend=webgpu.
+// ?backend=webgpu, ?lightInterval=1 (the default: the light and its shadows computed every frame; 2, every other one).
 // WASD or arrows pan, the wheel zooms, H hides the panel.
 
 import { LAP, ROAD_CX, ROAD_CY, ROAD_WIDTH, WORLD_H, WORLD_W } from '../sunStreetScene/streetLayout.js';
@@ -34,6 +34,8 @@ const WALL_DEPTH = Math.max(0, param('wallDepth', 24)) || 0;
 // lighting.lightBehindWalls: how much of a lamp's light still reaches the floor behind a house or a car (0 to 1).
 const LIGHT_BEHIND_WALLS = Math.min(1, Math.max(0, param('behindWalls', 0.33)));
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
+// lighting.updateInterval: how many frames apart the light and its shadow maps are computed.
+const LIGHT_INTERVAL = Math.max(1, Math.floor(param('lightInterval', 1)) || 1);
 
 const NIGHT_HOUR = 22;
 const DAY_HOUR = 15;
@@ -87,6 +89,7 @@ export class HeadlightsScene extends Scene {
       // The houses and the cars are walls that stop the lamps and the headlights (nightStreet.js); ?walls=0 sets none.
       walls: WALLS,
       wallDepth: WALL_DEPTH,
+      updateInterval: LIGHT_INTERVAL,
       lightBehindWalls: LIGHT_BEHIND_WALLS,
       baseAmbient: 0.05,
       maxVolumes: HOUSES + CARS, // each house's box and each car's body and cabin

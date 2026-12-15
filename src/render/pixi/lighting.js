@@ -85,7 +85,7 @@ import {
   unshadedCompositeGpuProgram,
   unshadedQuadPositions,
 } from '../unshadedComposite.js';
-import { WALL_VERT0, wallRowsLayout } from '../visibility/lampWallRow.js';
+import { WALL_VERT0, newestWallRows, wallRowsLayout } from '../visibility/lampWallRow.js';
 import { pinGpuTexture } from '../webgpu/pinGpuTexture.js';
 import { rgba32FloatSource } from '../dataTexture.js';
 import { lightingGpuProgram } from '../webgpu/pixiMeshWgsl.js';
@@ -237,6 +237,8 @@ export class PixiLighting {
     // OL-10: where a rows' header holds the frame's signature, the signature of the rows last sent up, and the frames
     // whose rows were those again (nothing copied, nothing uploaded).
     this.wallSignatureAt = 0;
+    // E-658: where a rows' header holds the number of the sweep that wrote it (the newest buffer has the larger).
+    this.wallSerialAt = 0;
     this.wallSentLo = 0;
     this.wallSentHi = 0;
     this.wallRowsSkipped = 0;
@@ -1118,6 +1120,7 @@ export class PixiLighting {
       };
     }
     this.wallSignatureAt = layout.signatureAt;
+    this.wallSerialAt = layout.serialAt;
     this.wallSentLo = 0;
     this.wallSentHi = 0;
     this.wallRowFloats = layout.rowFloats;
@@ -1133,9 +1136,11 @@ export class PixiLighting {
    * OL-4: this frame's rows: which lamp has which (for _packLightData's tags), and the rows in use copied and sent up.
    */
   readWallRows() {
-    const syncFrame = this.worker.renderQueueSync ? Atomics.load(this.worker.renderQueueSync, 0) : 0;
-    const buf = this.wallRowBuffers[syncFrame > 0 ? (syncFrame - 1) & 1 : 0];
-    if (buf === null) return;
+    // E-658: the rows of the newest sweep. Pre-render sweeps on the frames whose light reads the rows, so a light frame
+    // forced in between (a camera jump, a resize) reads the last ones, up to lighting.updateInterval - 1 frames old.
+    const buffers = this.wallRowBuffers;
+    if (buffers[0] === null || buffers[1] === null) return;
+    const buf = buffers[newestWallRows(buffers[0].header, buffers[1].header, this.wallSerialAt)];
     const entities = Transform.x ? Transform.x.length : 0;
     // OL-10: pre-render signs a frame's rows (its lamps in order, each row's inputs). The same signature as the rows
     // last sent up: the same lamps hold the same rows, the texture has them and the lamps' tags stand. A second word

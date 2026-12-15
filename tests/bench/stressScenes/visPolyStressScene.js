@@ -87,11 +87,14 @@ export const MOVE = Number(WEED.params?.get('move')) > 0 ? Number(WEED.params.ge
 /** `?zoom=` (default 0.35, the whole field) and `?lightRes=` (lighting.resolution, default the engine's): a closer look at the shadows' edges. */
 export const ZOOM = Number(WEED.params?.get('zoom')) > 0 ? Number(WEED.params.get('zoom')) : 0.35;
 export const LIGHT_RES = Number(WEED.params?.get('lightRes')) > 0 ? Math.min(1, Number(WEED.params.get('lightRes'))) : 0;
+/** `?lightInterval=` (lighting.updateInterval, default 1 as the engine's): the light, and the walls it reads, every N frames. */
+export const LIGHT_INTERVAL = Number(WEED.params?.get('lightInterval')) >= 1 ? Math.floor(Number(WEED.params.get('lightInterval'))) : 1;
 
 export const stressSceneConfig = {
   requested: {
     occluderShape: OCCLUDER_SHAPE, occluderSprite: OCCLUDER_SPRITE, block: BLOCK, lights: LIGHTS, backend: BACKEND,
     arm: ARM, gbuf: GBUF, castLights: CAST_LIGHTS, tile: TILE, move: MOVE, zoom: ZOOM, lightRes: LIGHT_RES,
+    lightInterval: LIGHT_INTERVAL,
   },
 };
 
@@ -134,6 +137,7 @@ export class VisPolyStressScene extends Scene {
         : {}),
       ...(ARM === 'plain' && GBUF === 1 ? { unshaded: true } : {}),
       ...(LIGHT_RES > 0 ? { resolution: LIGHT_RES } : {}),
+      updateInterval: LIGHT_INTERVAL,
       baseAmbient: 0.2,
       maxLights: LIGHTS,
       shadows: true,

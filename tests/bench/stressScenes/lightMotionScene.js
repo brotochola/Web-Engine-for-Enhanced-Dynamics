@@ -10,6 +10,9 @@ const { Scene, Camera, LAYER_KIND } = WEED;
  * fixed on the middle of a world twice its size.
  *
  * `?walls=1`, `?groundScaleY=` (default 1), `?backend=webgpu`, `?ambient=` (default 0.04).
+ * `?cuts=` (seconds, default 0: none): a camera cut that often, the view jumping half a view's width and back, to film
+ * the frames after a jump (LIGHTING_WORKER_PLAN.md: the shadows of the old view). `?lightInterval=` (lighting.updateInterval,
+ * default 1 as the engine's).
  */
 const VIEW_W = 1280;
 const VIEW_H = 720;
@@ -35,6 +38,8 @@ export const WALLS = queryNumber('walls', 0) === 1;
 export const GROUND_SCALE_Y = queryNumber('groundScaleY', 1);
 export const BACKEND = query('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 export const AMBIENT = queryNumber('ambient', 0.04);
+export const CUTS = Math.max(0, queryNumber('cuts', 0));
+export const LIGHT_INTERVAL = Math.max(1, Math.floor(queryNumber('lightInterval', 1)));
 
 /** The view's left and top edges in world px. */
 const VX = (WORLD_W - VIEW_W) / 2;
@@ -53,7 +58,10 @@ const LAMPS = [
 ];
 
 export const stressSceneConfig = {
-  requested: { walls: WALLS ? 1 : 0, groundScaleY: GROUND_SCALE_Y, backend: BACKEND, ambient: AMBIENT },
+  requested: {
+    walls: WALLS ? 1 : 0, groundScaleY: GROUND_SCALE_Y, backend: BACKEND, ambient: AMBIENT, cuts: CUTS,
+    lightInterval: LIGHT_INTERVAL,
+  },
 };
 
 export class LightMotionScene extends Scene {
@@ -75,6 +83,7 @@ export class LightMotionScene extends Scene {
       // ?walls=1: the blocks are walls (shadowCaster.setWall) that stop the lamps, on the same floor.
       walls: WALLS,
       baseAmbient: AMBIENT,
+      updateInterval: LIGHT_INTERVAL,
       maxLights: 32,
       maxFlashes: 16,
       shadows: true,
@@ -113,5 +122,19 @@ export class LightMotionScene extends Scene {
     }
     MotionFlasher.spawn({ spots, every: 400 });
     Camera.centerOn(WORLD_W * 0.5, WORLD_H * 0.5);
+  }
+
+  update(dtRatio, deltaTime, accumulatedTime) {
+    if (!(CUTS > 0)) return;
+    // The time of the next cut (the first a whole period after the first frame), and which side the view is on.
+    if (!(this._nextCutMs > 0)) {
+      this._nextCutMs = accumulatedTime + CUTS * 1000;
+      this._cutAway = false;
+    }
+    if (accumulatedTime < this._nextCutMs) return;
+    // A jump past LIGHT_FOLLOW_MAX_PX: half a view's width to the right, then back to the middle.
+    this._cutAway = !this._cutAway;
+    Camera.centerOn(WORLD_W * 0.5 + (this._cutAway ? VIEW_W * 0.5 : 0), WORLD_H * 0.5);
+    this._nextCutMs = accumulatedTime + CUTS * 1000;
   }
 }

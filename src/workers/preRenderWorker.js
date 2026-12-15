@@ -1286,6 +1286,12 @@ class PreRenderWorker extends AbstractWorker {
         // floats, and a light's scratch (what each vertex's ray hit, each vertex's code, each packed occluder's code).
         this._wallRowBuffers = [null, null];
         this._wallRowsWrite = null;
+        // E-658: where a buffer's header holds the number of the sweep that wrote it, the last sweep's number, and the
+        // frame and lighting.updateInterval it ran at (the sweep runs on the frames whose light reads its rows).
+        this._wallSerialAt = 0;
+        this._wallSweepSerial = 0;
+        this._wallSweepFrame = 0;
+        this._wallSweepInterval = 1;
         this._wallRowFloats = 0;
         this._wallRowVerts = 0;
         this._wallCodes = EMPTY_F32;
@@ -1962,6 +1968,10 @@ class PreRenderWorker extends AbstractWorker {
             }
             this._wallCacheOn = true;
             this._wallSignatureAt = rows.signatureAt;
+            this._wallSerialAt = rows.serialAt;
+            this._wallSweepSerial = 0;
+            this._wallSweepFrame = 0;
+            this._wallSweepInterval = 1;
             this._vpWords = bindWallSignature(vm);
             this._vpPolarOwner = vm.polarOwner;
             this._wallLampX = new Float64Array(lampSlots).fill(NaN);
@@ -2164,7 +2174,6 @@ class PreRenderWorker extends AbstractWorker {
         if (!this.renderQueueEnabled) return;
         const writeBufferIndex = this._queueBuf;
         this._setWriteBuffer(writeBufferIndex);
-        if (this._wallRowBuffers[0] !== null) this._wallRowsWrite = this._wallRowBuffers[writeBufferIndex];
     }
 
     latchCamera(simMs = 0) {
@@ -4991,7 +5000,26 @@ class PreRenderWorker extends AbstractWorker {
             }
             return;
         }
+        // E-658 (DX-LIGHTTICK): the rows are read on the renderer's light frames only (lightTick.js: a frame number one
+        // past a multiple of lighting.updateInterval N, or N frames after the last), so above 1 the other frames sweep
+        // nothing. The first frame at a new N sweeps. A light frame the renderer forces in between (a camera jump, a
+        // resize) reads the last rows, at most N - 1 frames old, as the shadow maps' rows already are.
+        const interval = LightingControl.frameInterval;
+        const frame = this.renderQueueFrame + 1;
+        const skip = interval > 1 && interval === this._wallSweepInterval && this._wallSweepSerial !== 0
+            && frame % interval !== 1 && frame - this._wallSweepFrame < interval;
+        this._wallSweepInterval = interval;
+        if (skip) return;
+        // Into the buffer that does not hold the newest rows; its number goes in last, so the reader takes it whole
+        // (newestWallRows).
+        const serial = (this._wallSweepSerial + 1) | 0;
+        const rows = this._wallRowBuffers[(serial - 1) & 1];
+        if (rows === null) return;
+        this._wallSweepFrame = frame;
+        this._wallRowsWrite = rows;
         this._buildVisibilityPolygonsSwept();
+        Atomics.store(rows.header, this._wallSerialAt, serial);
+        this._wallSweepSerial = serial;
     }
 
     /**

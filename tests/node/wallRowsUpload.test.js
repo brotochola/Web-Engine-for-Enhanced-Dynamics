@@ -95,6 +95,7 @@ async function pixiWithRows() {
   });
   px.lighting.wallRowBuffers = buffers;
   px.lighting.wallSignatureAt = layout.signatureAt;
+  px.lighting.wallSerialAt = layout.serialAt;
   px.lighting.wallRowFloats = layout.rowFloats;
   px.lighting.wallRowTexels = layout.rowTexels;
   px.lighting.wallRowsData = new Float32Array(layout.lights * layout.rowFloats);
@@ -123,9 +124,12 @@ function publish(buffers, layout, b, lamps, sig) {
   header[layout.signatureAt + 1] = sig[1];
 }
 
-/** Pixi reads the frame pre-render wrote into buffer `b` (the sync word names the frame after it). */
+/** Pixi reads the rows pre-render swept into buffer `b`. */
+let sweeps = 0;
 function read(px, b) {
-  px.renderQueueSync[0] = b + 1;
+  // E-658: buffer `b` holds the newest sweep (its number is the larger), whatever the queue frame.
+  const at = px.lighting.wallSerialAt;
+  px.lighting.wallRowBuffers[b].header[at] = ++sweeps;
   px.lighting.readWallRows();
 }
 
@@ -200,6 +204,7 @@ test('OL-13: rows of every length are copied whole, each within its own width', 
   };
   px.lighting.wallRowBuffers = [buf, buf];
   px.lighting.wallSignatureAt = layout.signatureAt;
+  px.lighting.wallSerialAt = layout.serialAt;
   px.lighting.wallRowFloats = layout.rowFloats;
   px.lighting.wallRowTexels = layout.rowTexels;
   px.lighting.wallRowsData = new Float32Array(layout.lights * layout.rowFloats).fill(-5);
