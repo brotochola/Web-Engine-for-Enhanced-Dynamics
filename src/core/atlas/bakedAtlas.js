@@ -1,16 +1,13 @@
 // N-566, N-567: a baked atlas (a scene's assets.bigAtlas): its data file (atlasFile.js) and its pictures, and nothing else of
-// what it was baked from. The browser decodes the pictures off the page's thread, for the renderer; the decal textures of a
-// scene that stamps decals are read from them in the atlas worker (or here, without one).
+// what it was baked from. The browser decodes the pictures off the page's thread, for the renderer.
 
 import { fetchAssetRead } from '../../util/fetchAsset.js';
 import { loadMark } from '../../util/loadMarks.js';
 import { warnOnce } from '../../util/dxWarn.js';
-import { runJobOrHere } from '../assetWorkerClient.js';
 import { BAKE_AGAIN, decodeAtlasFile } from './atlasFile.js';
 import { missingBuiltins } from './atlasBuiltins.js';
-import { decalTexturesOfImages } from './atlasFrames.js';
 import { declarationHash } from './atlasSources.js';
-import { canvasOf, makeCanvas2d } from './canvas2d.js';
+import { canvasOf } from './canvas2d.js';
 import { dataBitmap } from './packedBitmaps.js';
 
 /**
@@ -71,16 +68,14 @@ async function atlasFile(url, sceneName) {
  * Load a baked atlas.
  * @param {{ data: string, image: string }} bake the scene's assets.bigAtlas
  * @param {object} sources what the scene declares beside it (atlasSources.js atlasSourcesOf), which it was baked from
- * @param {{ sceneName: string, decals: boolean, worker: import('../assetWorkerClient.js').AssetWorker | null,
- *   onCharacters: (characters: Record<string, object>) => void }} opts decals: the scene stamps decals
- *   (config.particle.decals), so every frame's pixels are read for them; onCharacters: gets the piece characters before the
- *   pictures are in
+ * @param {{ sceneName: string, onCharacters: (characters: Record<string, object>) => void }} opts onCharacters: gets the piece
+ *   characters before the pictures are in
  * @returns {Promise<{ atlas: import('./atlasTables.js').AtlasTables, characters: Record<string, object>, imageBitmaps: ImageBitmap[],
- *   mapsBitmap: ImageBitmap | null, decals: Record<number, object> | null,
+ *   mapsBitmap: ImageBitmap | null,
  *   inspect: () => Promise<Array<HTMLCanvasElement | OffscreenCanvas>>, inspectMaps: () => Promise<object | null> }>}
  *   imageBitmaps and inspect's canvases: a page each
  */
-export async function loadBakedAtlas(bake, sources, { sceneName, decals, worker, onCharacters }) {
+export async function loadBakedAtlas(bake, sources, { sceneName, onCharacters }) {
   if (typeof bake.data !== 'string' || typeof bake.image !== 'string') {
     throw new Error(`${sceneName}: assets.bigAtlas is { data, image }: the .bin and the picture a bake writes. ${BAKE_AGAIN}`);
   }
@@ -97,18 +92,16 @@ export async function loadBakedAtlas(bake, sources, { sceneName, decals, worker,
   const beside = (name) => picture(siblingAssetUrl(bake.data, name));
   const [mapsBlob, ...blobs] = await Promise.all([maps === null ? null : beside(maps), firstPage, ...images.slice(1).map(beside)]);
   loadMark('atlas fetched');
-  const decoded = Promise.all(blobs.map((blob) => createImageBitmap(blob)));
-  const decalTextures = decals
-    ? runJobOrHere(worker, 'decals', { images: blobs, atlas: atlas.data }, [], async () => decalTexturesOfImages(await decoded, atlas, makeCanvas2d))
-    : null;
-  const [imageBitmaps, mapsBitmap] = await Promise.all([decoded, mapsBlob === null ? null : dataBitmap(mapsBlob)]);
+  const [imageBitmaps, mapsBitmap] = await Promise.all([
+    Promise.all(blobs.map((blob) => createImageBitmap(blob))),
+    mapsBlob === null ? null : dataBitmap(mapsBlob),
+  ]);
   loadMark('atlas decoded');
   return {
     atlas,
     characters,
     imageBitmaps,
     mapsBitmap,
-    decals: await decalTextures,
     // The inspector and the download, on demand: the bake's pictures decoded again.
     inspect: () => Promise.all(blobs.map((blob) => canvasOf(blob))),
     inspectMaps: async () => (mapsBlob === null ? null : bitmapTexels(await dataBitmap(mapsBlob))),

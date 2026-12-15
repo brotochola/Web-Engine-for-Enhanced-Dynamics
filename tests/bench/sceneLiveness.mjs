@@ -43,11 +43,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
  * really about; `anyWork` is enough to show the scene is alive at all.
  */
 const LIVENESS_KEYS = {
-  renderer: ['VISIBLE_ENTITIES', 'GPU_CASTERS', 'GPU_PASSES'],
+  renderer: ['VISIBLE_ENTITIES', 'GPU_CASTERS', 'GPU_PASSES', 'DECAL_STAMPS'],
   preRender: ['QUEUE', 'COLLECT_MS', 'EMIT_MS', 'SPRITE_PACK_MS', 'VISIBLE_LIGHTS_MS'],
   logic: ['ENTITIES_PROCESSED', 'MARK_ACTIVE'],
   spatial: ['ENTITIES_PROCESSED'],
-  particle: ['ACTIVE_DECORATIONS', 'ACTIVE_BULLETS', 'PARTICLES_STAMPED'],
+  particle: ['ACTIVE_DECORATIONS', 'ACTIVE_BULLETS'],
   physics: ['BODY_COUNT'],
 };
 

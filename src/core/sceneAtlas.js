@@ -33,9 +33,7 @@ export async function loadSceneAtlas(scene, onCharacters) {
 
 async function loadBaked(scene, bake, worker, onCharacters) {
   const sceneName = scene.constructor.name;
-  const loaded = await loadBakedAtlas(bake, atlasSourcesOf(scene.imageUrls), {
-    sceneName, decals: Boolean(scene.config.particle.decals), worker, onCharacters,
-  });
+  const loaded = await loadBakedAtlas(bake, atlasSourcesOf(scene.imageUrls), { sceneName, onCharacters });
   // DX-ONEPATH step 5: a bake's pages are what it baked; a GPU whose textures are smaller cannot hold them.
   const { w, h } = loaded.atlas.size;
   const gpuSide = await gpuSideUnder(scene, loaded.atlas.size);

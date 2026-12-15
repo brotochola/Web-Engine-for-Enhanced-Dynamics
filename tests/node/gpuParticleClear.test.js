@@ -1,6 +1,7 @@
 // DX-GPCLEAR on real code: ParticleEmitter.clear(layer) takes every particle of a layer off every thread's ring, from any
 // thread, and leaves what is emitted after it and the other layers alone. What the renderer draws (GpuParticleLayerBatch,
-// without a GPU), what the writer counts as alive, and the decals still in the air (GpuDecalStamps).
+// without a GPU) and what the writer counts as alive. (The decals of particles still in the air: the renderer's landing
+// lists drop them at a clear mark, DX-GPUDECALS.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -10,13 +11,10 @@ import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { GpuParticleLayerBatch } from '../../src/render/gpuParticleBatch.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
-import { GPU_FRAME_MS, GPU_RING } from '../../src/util/gpuParticleLayout.js';
+import { GPU_RING } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
-import { DECAL_MAX_STAMPS } from '../../src/util/wasmMemoryMap.js';
-import { GpuDecalStamps } from '../../src/workers/gpuDecalStamps.js';
 import { Texture } from '../../src/vendor/pixi.min.js';
 import { readEngineShader } from './engineShaderSources.mjs';
-import { PX_S2 } from '../helpers/particleUnits.mjs';
 
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 const SHADERS = {
@@ -28,17 +26,9 @@ const SHADERS = {
 const EVERYWHERE = new Float32Array([-1e9, -1e9, 1e9, 1e9]);
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 
-/** A decal kernel that only counts what it is given. */
-function countingWorker() {
-  const f64 = new Float64Array(DECAL_MAX_STAMPS * 9);
-  const b = { f64, u32: new Uint32Array(f64.buffer), f32: new Float32Array(f64.buffer), maxStamps: DECAL_MAX_STAMPS, count: 0 };
-  const decalTextures = { 0: { width: 4, height: 4, wasmByte: 0 } };
-  return { _decalWasm: b, decalTextures, stamped: 0, _decalTextureNotInMemory() {}, flushDecalStamps() { this.stamped += b.count; b.count = 0; } };
-}
-
 /**
  * Two layers of particles, smoke and gore, each with a ring for the main thread and one for a logic worker; a renderer's
- * batch of each, and the particle worker's stamps.
+ * batch of each.
  */
 function setup() {
   const layers = {
@@ -60,31 +50,18 @@ function setup() {
     lutSource: Texture.WHITE.source, animStartSource: Texture.WHITE.source, blendMode: 'normal',
   });
   const batches = { smoke: batchOf('smoke'), gore: batchOf('gore') };
-  const worker = countingWorker();
-  const stamps = new GpuDecalStamps(worker);
-  stamps.bind(GpuParticles.layers);
   const clock = new Float64Array(1);
   const warned = [];
   const warn = console.warn;
   console.warn = (m) => warned.push(String(m));
   return {
     batches,
-    stamps,
-    worker,
     warned,
     /** The particles each ring of `name` draws this frame. */
     drawn(name) {
       Time.readSimNowInto(clock, 0);
       batches[name].update(clock, EVERYWHERE);
       return batches[name].rings.map((draw) => (draw.meshes[0].visible ? draw.geometry.instanceCount : 0));
-    },
-    /** One particle worker tick `ms` later; what it stamped. */
-    tick(ms = GPU_FRAME_MS) {
-      Time._advanceSimNow(ms);
-      stamps.update();
-      const before = worker.stamped;
-      worker.flushDecalStamps();
-      return worker.stamped - before;
     },
     /** Emit as the thread of ring `slot` does. */
     as(slot, run) {
@@ -181,26 +158,6 @@ test('clear: the writer counts what was cleared as gone, so a ring filled again 
     }
     assert.equal(Atomics.load(ring.header, GPU_RING.OVERFLOW), 0);
     assert.deepEqual(s.warned, []);
-  } finally {
-    s.restore();
-  }
-});
-
-test('clear: the decals of particles still in the air are not stamped; those emitted after are', { concurrency: false }, () => {
-  const s = setup();
-  try {
-    const gore = (count) => ParticleEmitter.emit({ layer: 'gore', stayOnTheFloor: true, count, x: 0, y: 0, z: 40, gravity: 0.25 * PX_S2, lifespan: 8000 });
-    gore(50);
-    s.tick(); // the particle worker has read them: their stamps wait for their landing
-    assert.equal(s.stamps._waitings[1].count, 50);
-    gore(8); // and these it has not read yet
-    s.as(1, () => ParticleEmitter.clear('gore'));
-    let stamped = 0;
-    for (let k = 0; k < 120; k++) stamped += s.tick();
-    assert.equal(stamped, 0, 'nothing of the cleared particles lands');
-    gore(12);
-    for (let k = 0; k < 120; k++) stamped += s.tick();
-    assert.equal(stamped, 12);
   } finally {
     s.restore();
   }

@@ -231,7 +231,7 @@ export function rng(seed) {
   };
 }
 
-/** An image of w × h of random pixels: transparent, opaque and soft alphas mixed (decals and texels see them all). */
+/** An image of w × h of random pixels: transparent, opaque and soft alphas mixed (the texels see them all). */
 export function randomImage(r, w, h) {
   const data = new Uint8ClampedArray(w * h * 4);
   for (let p = 0; p < w * h; p++) {
@@ -257,25 +257,6 @@ export function hashJson(value) {
   return hashBytes(new TextEncoder().encode(JSON.stringify(value)));
 }
 
-/**
- * The decal textures as the page read them before SST-5 (the reference; Scene.extractDecalTextures, gone since N-502):
- * getImageData of a page's canvas a texture.
- * @param {MemCanvas[]} canvases a page each
- * @param {object} atlasJson the atlas's tables by name (atlasJsonOf: a frame's texture id is its place there)
- */
-export function extractDecalTexturesReference(canvases, atlasJson) {
-  const textures = {};
-  const read = ({ frame: { x, y, w, h }, page = 0 }) => ({ width: w, height: h, rgba: canvases[page].getContext('2d').getImageData(x, y, w, h).data.buffer });
-  const animationNames = Object.keys(atlasJson.animations);
-  for (let textureId = 0; textureId < animationNames.length; textureId++) {
-    const frameList = atlasJson.animations[animationNames[textureId]];
-    if (!frameList || frameList.length === 0) continue;
-    textures[textureId] = read(atlasJson.frames[frameList[0]]);
-  }
-  Object.values(atlasJson.frames).forEach((frameData, k) => { textures[animationNames.length + k] = read(frameData); });
-  return textures;
-}
-
 /** A file's bytes, as the atlas's readers take them (atlasPackJob.js fileReader). */
 export async function readBytes(url) {
   const response = await fetch(url);
@@ -288,12 +269,6 @@ export function canvasOfImage(image) {
   const canvas = new MemCanvas(image.width, image.height);
   canvas.getContext('2d').drawImage(image, 0, 0);
   return canvas;
-}
-
-export function decalHashes(decals) {
-  const out = {};
-  for (const [id, t] of Object.entries(decals)) out[id] = `${t.width}x${t.height}:${hashBytes(new Uint8Array(t.rgba))}`;
-  return out;
 }
 
 /** A Worker running the atlas worker module in this thread, a turn later, as postMessage does. */

@@ -1,6 +1,6 @@
 /**
  * DBG-11: the Performance tab's GPU row prints the renderer's always-on counters RENDERER_STATS publishes (mesh fill,
- * scenery, decal tiles, input lag, besides the passes, casters and shadow lights), and its title names the GPU the
+ * scenery, the decals' stamps, tiles and memory, input lag, besides the passes, casters and shadow lights), and its title names the GPU the
  * page got, the backend and the opaque pass's setting for that GPU.
  */
 import { test } from 'node:test';
@@ -13,7 +13,7 @@ test('the GPU row lists the renderer counters that need no detailed stats, each 
   const keys = WORKER_DISPLAY_CONFIG.gpu.stats.map((s) => s.key);
   for (const key of [
     'GPU_PASSES', 'GPU_CASTERS', 'GPU_SHADOW_LIGHTS', 'MESH_FILL_INSTANCES', 'MESH_RT_DRAWS', 'SCENERY_COUNT',
-    'DECAL_TILES_DIRTY', 'DECAL_TILES_UPLOADED', 'INPUT_LAG_MS', 'INPUT_LAG_P95_MS',
+    'DECAL_STAMPS', 'DECAL_TILES_DRAWN', 'DECAL_MB', 'INPUT_LAG_MS', 'INPUT_LAG_P95_MS',
   ]) {
     assert.ok(keys.includes(key), key);
     assert.ok(Number.isInteger(RENDERER_STATS[key]), `${key} is a RENDERER_STATS slot`);

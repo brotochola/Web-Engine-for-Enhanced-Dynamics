@@ -130,7 +130,7 @@ GPU process, the load waterfall and the frame's critical path each opened a run 
    sitting but an A/A in ballsHeavy then read a false −8.7 % (cv 10/7 % against 3/2 % at 10 s, 2026-11-14), so by
    rule 7 they are not used.
 5. **The load must match:** every load key within 5 % and a coefficient of variation under 50 %, or the
-   pair does not exist. A count that is the battle's own chance has its own band (DECAL_TILES_DIRTY 25 %: two
+   pair does not exist. A count that is the battle's own chance has its own band (DECAL_STAMPS 25 %, it was DECAL_TILES_DIRTY before DX-GPUDECALS: two
    runs of identical code read it -24 % fresh and -11 % from one save, E-210). **Predator starts from a save**
    (E-210, the runner's default `--restore auto`): every run plays the same moment of one battle. Two A/As of the
    mixed battle on 2026-11-21 read up to 7.0 % and 3.6 % on a worker from fresh battles, 1.6 % from one save (the
@@ -408,7 +408,7 @@ If the load keys do not match, the pair does not exist and there is no speed ver
   `GPU_SHADOW_LIGHTS`, `ACTIVE_PARTICLES`, `VISIBLE_ENTITIES`, `RENDER_QUEUE_SIZE`, the decoration, decal
   and navigation counts): median within 5 %, coefficient of variation under 50 %. A key published in only
   some pairs fails the sitting, and so does a baseline of 0 against a non-zero hypothesis.
-  `ACTIVE_PARTICLES` (floor 1000) and `DECAL_TILES_DIRTY` (floor 8) are muted only when both medians are
+  `ACTIVE_PARTICLES` (floor 1000) and `DECAL_STAMPS` (floor 8) are muted only when both medians are
   under the floor.
 - Whenever the change collects, culls, sorts, packs or draws: `VISIBLE_ENTITIES` and `RENDER_QUEUE_SIZE`,
   and `GPU_CASTERS` with shadows on. `BODY_COUNT` can match while the queue or the casters collapse: that

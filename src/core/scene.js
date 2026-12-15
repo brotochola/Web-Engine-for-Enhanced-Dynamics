@@ -381,8 +381,6 @@ class Scene extends SceneCore {
     this.box2dHotFields = null;
     /** @type {object|null} Weed pose SAB when physics.enabled === false (5 float channels). */
     this.weedPose = null;
-    /** W26: the decal memory (decalMemory.js) when the tiles live in one, else null. */
-    this.decalMemory = null;
     /** Phase 4: the block of Box2D's memory the render-queue regions live in ({ memory, byte, bytes }), or null. */
     this.box2dBlock = null;
 
@@ -473,7 +471,7 @@ class Scene extends SceneCore {
         this.workerReadyStates[workerName] = false;
       }
     }
-    // Particle worker always runs - it handles particles, decals, navigation, derived properties
+    // Particle worker always runs - it handles bullets, navigation, derived properties
     this.workerReadyStates.particle = false;
 
     this.workerReadyStates.preRender = false;
@@ -1019,6 +1017,12 @@ class Scene extends SceneCore {
     this.config.particle.decalsTilePixelSize = Math.floor(
       this.config.particle.decalsTileSize * this.config.particle.decalsResolution
     );
+    // particle.decalsMaxMegabytes: the GPU memory the decal tiles may take, a number of MB (0: no cap); anything else is the default.
+    const decalsCap = this.config.particle.decalsMaxMegabytes;
+    if (!(typeof decalsCap === 'number' && decalsCap >= 0 && decalsCap < Infinity)) {
+      console.warn(`WeedJS: particle.decalsMaxMegabytes is ${decalsCap}; it is a number of megabytes (0 for no cap), so the scene uses ${PARTICLE_DEFAULTS.decalsMaxMegabytes}.`);
+      this.config.particle.decalsMaxMegabytes = PARTICLE_DEFAULTS.decalsMaxMegabytes;
+    }
 
     const ma = this.config.decoration.maxAttachedDecorationsPerEntity | 0;
     if (ma > 255) {
@@ -1816,10 +1820,9 @@ class Scene extends SceneCore {
    * @param {Awaited<ReturnType<typeof loadSceneAtlas>>} loaded
    */
   _installBigAtlas(loaded) {
-    const { atlas, imageBitmaps, mapsBitmap, decals, inspect, inspectMaps } = loaded;
+    const { atlas, imageBitmaps, mapsBitmap, inspect, inspectMaps } = loaded;
     scenePage().installSceneAtlas(this, loaded);
     this.loadedAtlas = { imageBitmaps, mapsBitmap };
-    this.decalTextureData = decals;
     this.bigAtlasInspect = inspect;
     // DBG-6: the twin page's texels on demand, for the inspector's maps modes.
     this.bigAtlasInspectMaps = inspectMaps;
@@ -3022,8 +3025,7 @@ class Scene extends SceneCore {
   }
 
   /**
-   * Deterministically release boot-time asset memory (atlas canvas, ImageBitmaps,
-   * decal RGBA extracts). After a successful init most ImageBitmaps were
+   * Deterministically release boot-time asset memory (atlas canvas, ImageBitmaps). After a successful init most ImageBitmaps were
    * transferred to the renderer worker (so close() is a no-op on the detached
    * husks), but on a failed/partial init they are still alive on this thread --
    * closing them here frees the pixel memory immediately instead of waiting
@@ -3039,8 +3041,6 @@ class Scene extends SceneCore {
     this.loadedAtlas = null;
     this.loadedTilemaps = {};
     this.loadedFloorPictures = {};
-    this.decalTextureData = null;
-    this.decalMemory = null;
     this.box2dBlock = null;
     this.bigAtlasInspect = null;
     this.bigAtlasInspectMaps = null;

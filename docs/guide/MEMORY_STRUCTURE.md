@@ -474,30 +474,23 @@ All navigation state lives in one SAB. Size comes from `NavGrid.calculateSABSize
 
 ---
 
-## 9. Decal Tile Buffers
+## 9. Decal Stamp Ring
 
-Persistent decals (blood, scorch marks, etc.) are stamped onto tile-based RGBA buffers.
+Persistent decals (blood, scorch marks, etc.) live on the GPU, in pages of tiles that only the Pixi worker holds. No SharedArrayBuffer carries their pixels. What crosses threads is the queue of `Decal.stamp` calls, one ring shared by every thread (`config.particle.decals` on):
 
-### `decalsTilesRGBA`
+### `decalStampRing`
 
-| Property           | Value                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------- |
-| **Tile count**     | `tilesX * tilesY` where `tilesX = ceil(worldWidth / tileSize)`, `tilesY = ceil(worldHeight / tileSize)` |
-| **Bytes per tile** | `tilePixelSize * tilePixelSize * 4` (RGBA)                                                              |
-| **Total size**     | `totalTiles * bytesPerTile`                                                                             |
-| **Typed array**    | `Uint8ClampedArray` (particle worker writes pixels), GPU texture upload (pixi worker)                   |
+| Property       | Value                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Header**     | 4 `Int32`: the write count, the read count, the capacity (a power of two, 8 192 by default), the dropped count     |
+| **Record**     | 11 `Int32` words (44 bytes): a sequence word, then the texture id, tint, blend mode and the floats of one stamp: its centre, scale, alpha and the turn's cosine and sine |
+| **Typed array** | `Int32Array` over the SharedArrayBuffer; the floats are written as their bits                                      |
 
-### `decalsTilesDirty`
+| Writer                                                                         | Reader                                                  |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| Any thread that calls `Decal.stamp` (page, logic workers, physics, particle worker), each claiming a slot with a compare-and-swap on the write count | Pixi worker (drains it each frame, draws the stamps into the pages) |
 
-| Property        | Value                              |
-| --------------- | ---------------------------------- |
-| **Size**        | `totalTiles` bytes                 |
-| **Layout**      | 1 byte/tile (0 = clean, 1 = dirty) |
-| **Typed array** | `Uint8Array`                       |
-
-| Writer                                    | Reader                                          |
-| ----------------------------------------- | ----------------------------------------------- |
-| Particle worker (stamp decals, set dirty) | Pixi worker (selective GPU upload, clear dirty) |
+A full ring drops the stamp and counts it (`DECAL_STAMPS_DROPPED`). A `stayOnTheFloor` particle is not in this ring: the renderer finds where it lands from the particle layer's own ring, on the GPU. The scene's tile grid (`tilesX`, `tilesY`, `totalTiles`, the tile size and its pixels, the resolution and `particle.decalsMaxMegabytes`) reaches the Pixi worker in its init data.
 
 ---
 
@@ -517,7 +510,7 @@ Each layer that holds particles (the entities' layer when `particle.maxParticles
 
 | Writer                                                        | Reader                                                |
 | ------------------------------------------------------------- | ----------------------------------------------------- |
-| The thread that owns the ring (page, logic worker) | Pixi worker (draws), particle worker (decal stamps) |
+| The thread that owns the ring (page, logic worker) | Pixi worker (draws and stamps the landings) |
 
 ---
 
@@ -558,7 +551,7 @@ Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`
 | Buffer            | Slots                    | Fields                                                                                                                                              |
 | ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `rendererStats`   | 1                        | FPS, …, MSG_MS, **STEP_MS**; DRAW_CALLS, VISIBLE_*, SPRITES_CREATED, ACTIVE_DECORATIONS                                                             |
-| `particleStats`   | 1                        | FPS, PARTICLES_STAMPED, FLASHES_UPDATED, DECAL_STAMP_MS, MSG_MS, **STEP_MS**, WAIT_MS; active bullets & decorations, ACTIVE/TOTAL entities, navigation counts |
+| `particleStats`   | 1                        | FPS, FLASHES_UPDATED, MSG_MS, **STEP_MS**, WAIT_MS; active bullets & decorations, ACTIVE/TOTAL entities, navigation counts |
 | `physicsStats`    | 1                        | FPS, **STEP_MS**, MSG_MS, BODY_COUNT, JOINT_COUNT, CONTACT_*, SENSOR_*, WEED_JOINTS, subphase timings, HEAP_*, QUERY_WAKE_MS |
 | `spatialStats`    | N (1 per spatial worker) | FPS, …, MSG_MS, NEIGHBORS_REUSED, **STEP_MS**; NEIGHBOR_CHECKS, GRID_CELLS_CHECKED, ENTITIES_PROCESSED, REBUILD_MS, NEIGHBOR_MS                    |
 | `logicStats`      | N (1 per logic worker)   | FPS, ENTITIES_PROCESSED, SYSTEMS_EXECUTED, MSG_MS, **STEP_MS**; PAIR_COUNT (all tracked pairs, the same on every worker), PAIR_OWN (this worker's)        |
@@ -744,8 +737,8 @@ The big picture. Who writes what, who reads what.
 | TileMap SABs (per-tilemap tile data)          | Main thread (once at scene load)                                                             | All workers                                  |
 | Visible lights                                | Pre_render worker                                                                            | Pixi worker                                  |
 | Navigation (flowfields, A\*, walkability)     | Particle worker                                                                              | Logic workers                                |
-| Decal tiles (RGBA + dirty)                    | Particle worker                                                                              | Pixi worker                                  |
-| Particle layers (a ring each per thread that emits: header, recipes, calls) | Any thread that emits, its own ring only (page, logic workers) | Pixi worker (draws), particle worker (decal stamps) |
+| Decal stamp ring                              | Any thread that calls `Decal.stamp`                                                          | Pixi worker                                  |
+| Particle layers (a ring each per thread that emits: header, recipes, calls) | Any thread that emits, its own ring only (page, logic workers) | Pixi worker (draws, stamps the landings) |
 | Stats buffers                                 | Each worker (own slot)                                                                       | Main thread                                  |
 | Query results                                 | Logic worker 0                                                                               | Logic, pre_render                            |
 | Audio mixer SAB (slot array)                  | Any thread (`SoundManager.play`) + worklet (`cursor`, `state` free)                          | `AudioMixerProcessor` worklet (audio thread) |

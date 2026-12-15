@@ -213,11 +213,10 @@ function setupBullets() {
   BulletPool.initializeFreeList(freeList.buffer, top.buffer);
 }
 
-/** A ring the logic side writes; the kernel empties it after each op (no drain: the particle worker's side). */
+/** A ring the logic side writes; the kernel empties it after each op (no drain: the renderer's side). */
 function setupDecals() {
   // blood is animation 3 of the atlas.
   installAtlas({ animations: { _empty: 1, brick: 1, fire: 1, blood: 1 } });
-  Decal.bindStampApply(null);
   const sab = Decal.createStampRingSab(RING_CAP);
   Decal.bindStampRing(sab);
   const ring = new Int32Array(sab);

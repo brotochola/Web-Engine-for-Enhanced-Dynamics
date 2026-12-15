@@ -21,7 +21,6 @@ Kinds: **place** = work placement (who runs it), **quality**, **capacity**, **fo
 | ySort | false | feature | the painter by foot Y in each zIndex band (entities layer) | keep; **drop the 'cpu' alias** (`normalizeYSort` accepts true/'cpu'/false) |
 | maxVisibleRenderables | null (auto) | capacity | rows of the main queue; auto = entities + particles + LF + decorations + 2·bullets + glows + piece bonus | keep auto; **fix the auto**: `glowSlots` = every entity when lit, not the LightEmitter pool (`computeAutoMaxVisibleRenderables`), which inflates the keyed statics need (below) |
 | pixelDepth | null (auto) | quality | per-pixel floor depth corrects the painter; auto by camera + maps/faces/walls | keep auto; force values → `debug` |
-| maxDecalTileUploadsPerFrame | 32 | capacity | decal tiles uploaded a frame | keep |
 | autoGenerateMipmaps | null (auto) | quality | mips on with a linear atlas, off with nearest | **rename `mipmaps`** (Pixi's word); consider moving to `assets` |
 | mipmapBias | -1 | quality | level read vs the GPU's pick (E-204 numbers) | keep |
 | atlasScaleMode | 'linear' | quality | atlas sampler; 'nearest' for pixel art | keep; move to `assets` (it is the atlas's) or fold into `pixelArt` (restructure) |

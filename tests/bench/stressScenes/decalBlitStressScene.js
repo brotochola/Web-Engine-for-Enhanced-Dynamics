@@ -1,7 +1,7 @@
 /**
- * Decal *blit* stress (PIXI.Sprite per tile + ImageBitmap upload).
- * Not DecalStampStressScene (that row is particle stamp).
- * Primary: pixi_STEP_MS. Load: DECAL_TILES_UPLOADED.
+ * Decal *tile draw* stress: a floor of 16 384 tiles stamped every tick, so the renderer's stamp passes and its floor
+ * pass (a quad for each tile in view) carry the load. Not DecalStampStressScene (that row is the Decal.stamp flood).
+ * Primary: pixi_STEP_MS. Load: DECAL_TILES_DRAWN.
  */
 import { DecalBlitDriver } from './decals/decalBlitDriver.js';
 
@@ -13,8 +13,6 @@ export const WORLD_H = 4096;
 export const TILES_X = WORLD_W / TILE_SIZE;
 export const TILES_Y = WORLD_H / TILE_SIZE;
 export const STAMPS_PER_TICK = 1024;
-/** Hunt: 1024 uploads crosses 8 ms; 32 uploads + 16k sprites is 0.9 ms (upload dominates). */
-export const MAX_UPLOADS = 1024;
 
 export class DecalBlitStressScene extends Scene {
   static config = {
@@ -42,7 +40,6 @@ export class DecalBlitStressScene extends Scene {
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,
-      maxDecalTileUploadsPerFrame: MAX_UPLOADS,
     },
     lighting: { enabled: false },
   };

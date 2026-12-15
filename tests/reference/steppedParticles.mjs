@@ -1,5 +1,5 @@
 // What a particle does, stepped: a frame at a time, from its numbers as they are drawn (GPU_REC), in float32 columns. It
-// is the rule the shaders' closed form stands for (gpuParticleEval.mjs, gpuParticleLanding.js), written the plain way, so
+// is the rule the shaders' closed form stands for (gpuParticleEval.mjs, and the shaders themselves), written the plain way, so
 // the tests hold the one against the other.
 //
 // A frame: gravity changes the speed, the speed moves the particle (semi-implicit Euler). One with height flies while its

@@ -8,7 +8,7 @@ const WORLD_H = 1080;
 
 /**
  * Fires a fixed-size, seeded burst of Decal.stamp calls each
- * tick — deterministic workload so DECAL_STAMP_MS / STEP_MS stay comparable
+ * tick — deterministic workload so DECAL_STAMPS / STEP_MS stay comparable
  * across runs. Mixes blend modes, tint, scale and alpha.
  */
 export class DecalStampDriver extends GameObject {

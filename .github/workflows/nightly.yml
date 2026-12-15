@@ -40,9 +40,9 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Node suite
         run: npm run test:node
-      # Six kernels, JS and WASM, about two seconds each: they load, run and write their report.
+      # Five kernels, JS and WASM, about two seconds each: they load, run and write their report.
       - name: Kernels
         run: |
           node tests/bench/ci/kernelSmoke.mjs --timeout-s 120 --output kernel-smoke.json \
-            --only bulletTickKernel,navFlowfieldWasmMicrobench,decalStampWasmMicrobench,shadowStampKernel,painterRadixMicrobench,spatialGatherWasmMicrobench
-          node -e "const r = require('./kernel-smoke.json'); const bad = r.rows.filter((x) => x.error); if (r.rows.length !== 6 || bad.length) { console.error(r.rows.length + ' kernels, failed: ' + bad.map((x) => x.kernel).join(', ')); process.exit(1); }"
+            --only bulletTickKernel,navFlowfieldWasmMicrobench,shadowStampKernel,painterRadixMicrobench,spatialGatherWasmMicrobench
+          node -e "const r = require('./kernel-smoke.json'); const bad = r.rows.filter((x) => x.error); if (r.rows.length !== 5 || bad.length) { console.error(r.rows.length + ' kernels, failed: ' + bad.map((x) => x.kernel).join(', ')); process.exit(1); }"

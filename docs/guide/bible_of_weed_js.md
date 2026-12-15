@@ -996,7 +996,7 @@ Add it to `static components` and use `Query.query([MyTag])` to find entities. N
 | `spatialWorker` | 0..N | The spatial hash grid and each entity's neighbor list. **0** (`spatial.numberOfSpatialWorkers: 0`) makes no grid |
 | `physics` (classic) | 0..1 | Box2D **3.2.0** and LiquidFun in WASM: steps the world, answers the synchronous queries, publishes the pose, the contacts, hits and joint breaks. **0** when `physics.enabled` is `false` |
 | `logicWorker` | 1..N | The game's code: `tick()`, hooks, collision callbacks, entity messages, spawn and despawn. Logic 0 also keeps the active lists |
-| `particleWorker` | 1 | Not the particles (the GPU moves and draws those): bullets' flight and hits, decal stamps, attached and swaying decorations, navigation, cell sleeping |
+| `particleWorker` | 1 | Not the particles (the GPU moves and draws those): bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
 | `preRenderWorker` | 1 | Culling and the render queues: sprite rows, shadow casters, lights in view, wall polygons. A sprite's row carries its animation, not a frame: the GPU works the frame out from the scene's clock. One writer; there is no `numberOfPreRenderWorkers` |
 | `pixiWorker` | 1 | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU: sprites, GPU particles and bullets, decals, lighting. Runs no game code, but reads several feeds beside pre-render's queues |
 | `customWorkerHost` | 0..8 | A game's own worker class (`static customWorkers`), off the frame chain: no frame waits for it |

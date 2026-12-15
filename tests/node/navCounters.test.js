@@ -60,14 +60,19 @@ test('every particle stat slot is distinct, integer, and inside the stride', asy
     assert.ok(!seen.has(v), `${k} and ${seen.get(v)} both claim slot ${v}`);
     seen.set(v, k);
   }
-  assert.equal(seen.size, S.STRIDE_FLOATS, `stride is ${S.STRIDE_FLOATS} but ${seen.size} slots are used`);
+  // Slots 1 and 3 are retired (PARTICLES_STAMPED and DECAL_STAMP_MS: the worker stamps no decals since DX-GPUDECALS). A
+  // retired slot stays unused so that no other stat moves; nothing else may be missing.
+  for (let slot = 0; slot < S.STRIDE_FLOATS; slot++) {
+    if (slot === 1 || slot === 3) assert.ok(!seen.has(slot), `retired slot ${slot} was reused by ${seen.get(slot)}`);
+    else assert.ok(seen.has(slot), `slot ${slot} is claimed by no stat`);
+  }
 });
 
-test('no pre-existing particle stat moved when the three slots were added', async () => {
+test('no pre-existing particle stat moved when the three slots were added or two were retired', async () => {
   // Renumbering would silently change what a saved sitting's sub-timer means.
   const { PARTICLE_STATS: S } = await import('../../src/util/workersUtils.js');
   const expected = {
-    FPS: 0, PARTICLES_STAMPED: 1, FLASHES_UPDATED: 2, DECAL_STAMP_MS: 3,
+    FPS: 0, FLASHES_UPDATED: 2,
     ACTIVE_ENTITIES: 4, TOTAL_ENTITIES: 5, MSG_MS: 6, STEP_MS: 7,
     ACTIVE_BULLETS: 8, ACTIVE_DECORATIONS: 9, WAIT_MS: 10, IDLE_MS: 11,
   };
