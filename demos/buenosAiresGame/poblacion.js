@@ -3,9 +3,11 @@
 // brings new people and cars in just out of view, so that wherever the player goes the streets look as busy as where
 // it started, while the rest of the barrio costs nothing.
 //
-// How busy: as busy as the first look found it (the people and the driving cars within FAR_PX of the view's middle when
-// the game starts), or ?gente= and ?autos= (people and driving cars within FAR_PX). People come onto the sidewalks
-// (the `veredas` flowfield), cars onto a lane (`calles`), facing the lane's way, apart from any other car.
+// How busy: ON_SCREEN people in the view at zoom 1 or closer (facu, 2026-12-15: "al menos 200 en pantalla"), as dense
+// farther out (zoomed out to half, four times as many), and as dense in a ring PEOPLE_RING px round the view, where
+// they come in; people past PEOPLE_FAR px out of view are sent home. ?gente= sets the people in view. Driving cars: as
+// many as the first look found within FAR_PX of the view's middle (?autos=). People come onto the sidewalks (the
+// `veredas` flowfield), cars onto a lane (`calles`), facing the lane's way, apart from any other car.
 
 import { AutoState, PersonaState, param } from '../buenosAiresScene/town.js';
 import { CAR_MODELS } from '../buenosAiresScene/carModels.js';
@@ -23,12 +25,17 @@ export const FAR_PX = 2000;
 /** New ones come in at least this far past the view's edge (px). */
 const IN_MARGIN = 80;
 /** At most this many people and cars come in a look (the rest the next one). */
-const PEOPLE_A_LOOK = 40;
+const PEOPLE_A_LOOK = 120;
+/** People in view at zoom 1 or closer; at most this many round the view in all. */
+export const ON_SCREEN = 200;
+const MOST_PEOPLE = 1600;
+/** The ring round the view the people come into (px), and how far out of view they are sent home (px). */
+const PEOPLE_RING = 320;
+const PEOPLE_FAR = 900;
 const CARS_A_LOOK = 4;
 /** A new car keeps this far from any other car (px). */
 const CAR_ROOM = 46;
-/** The fewest it keeps (the first look may find a quiet corner). */
-const LEAST_PEOPLE = 80;
+/** The fewest cars it keeps (the first look may find a quiet corner). */
 const LEAST_CARS = 12;
 const ASKED_PEOPLE = param('gente', 0);
 const ASKED_CARS = param('autos', 0);
@@ -52,11 +59,12 @@ function pickCar() {
   return CAR_CHOICES[CAR_CHOICES.length - 1];
 }
 
-/** How many people and cars to keep round the view (0 until the first look). */
+/** How many people and cars to keep round the view (0 until the first look); 1 once the crowd was full the first time. */
 export class PoblacionState extends Component {
   static ARRAY_SCHEMA = {
     people: Uint16Array,
     cars: Uint16Array,
+    filled: Uint8Array,
   };
 }
 
@@ -69,6 +77,7 @@ export class Poblacion extends GameObject {
   onSpawned() {
     PoblacionState.people[this.index] = 0;
     PoblacionState.cars[this.index] = 0;
+    PoblacionState.filled[this.index] = 0;
   }
 
   tick() {
@@ -83,6 +92,11 @@ export class Poblacion extends GameObject {
       cy = Transform.y[player];
     }
     const farSq = FAR_PX * FAR_PX;
+    const minX = Camera.minX;
+    const maxX = Camera.maxX;
+    const minY = Camera.minY;
+    const maxY = Camera.maxY;
+    const viewKnown = Number.isFinite(minX) && maxX > minX && maxY > minY;
     const civilType = Civil.entityType;
     const carType = AutoIAJuego.entityType;
     const wreckType = AutoQuemado.entityType;
@@ -94,31 +108,70 @@ export class Poblacion extends GameObject {
       if (active[i] !== 1) continue;
       const type = types[i];
       if (type !== civilType && type !== carType && type !== wreckType) continue;
-      const dx = Transform.x[i] - cx;
-      const dy = Transform.y[i] - cy;
-      if (dx * dx + dy * dy > farSq) {
-        // A dying person ends its death first (its body is stamped then).
-        if (type !== civilType || CivilState.dying[i] !== 1) GameObject.despawn(i);
+      const x = Transform.x[i];
+      const y = Transform.y[i];
+      if (type === civilType) {
+        // A person: sent home far out of view (a dying or burning one ends first), counted in the view's ring.
+        const out = viewKnown
+          ? x < minX - PEOPLE_FAR || x > maxX + PEOPLE_FAR || y < minY - PEOPLE_FAR || y > maxY + PEOPLE_FAR
+          : (x - cx) * (x - cx) + (y - cy) * (y - cy) > farSq;
+        if (out) {
+          if (CivilState.dying[i] !== 1 && CivilState.burning[i] !== 1) GameObject.despawn(i);
+          continue;
+        }
+        if (PersonaState.person[i] === 1 && inView(x, y, PEOPLE_RING)) people++;
         continue;
       }
-      if (type === civilType) {
-        if (PersonaState.person[i] === 1) people++;
-      } else if (type === carType) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy > farSq) {
+        GameObject.despawn(i);
+        continue;
+      }
+      if (type === carType) {
         cars++;
       }
     }
 
-    // The first look: as busy as here.
-    if (PoblacionState.people[index] === 0) {
-      PoblacionState.people[index] = ASKED_PEOPLE > 0 ? ASKED_PEOPLE : Math.max(LEAST_PEOPLE, people);
-      PoblacionState.cars[index] = ASKED_CARS > 0 ? ASKED_CARS : Math.max(LEAST_CARS, cars);
-      return;
-    }
-    const missingPeople = Math.min(PEOPLE_A_LOOK, PoblacionState.people[index] - people);
+    // The first look: the cars as busy as here. Until the crowd is full the first time, people come into the view too.
+    if (PoblacionState.cars[index] === 0) PoblacionState.cars[index] = ASKED_CARS > 0 ? ASKED_CARS : Math.max(LEAST_CARS, cars);
+    const wanted = viewKnown ? peopleWanted(maxX - minX, maxY - minY) : 0;
+    PoblacionState.people[index] = wanted;
+    const first = PoblacionState.filled[index] === 0;
+    if (first && wanted > 0 && people >= wanted * 0.8) PoblacionState.filled[index] = 1;
+    const missingPeople = Math.min(first ? PEOPLE_A_LOOK * 2 : PEOPLE_A_LOOK, wanted - people);
     const missingCars = Math.min(CARS_A_LOOK, PoblacionState.cars[index] - cars);
-    for (let k = 0; k < missingPeople; k++) bringIn(cx, cy, false);
+    for (let k = 0; k < missingPeople; k++) bringPersonIn(first);
     for (let k = 0; k < missingCars; k++) bringIn(cx, cy, true);
   }
+}
+
+/**
+ * The people to keep in the view (w by h px) and its ring: ON_SCREEN in view at zoom 1 or closer (?gente=), as dense
+ * farther out, at most MOST_PEOPLE.
+ */
+export function peopleWanted(w, h, cameraZoom = Camera.zoom) {
+  const zoom = cameraZoom > 0 ? cameraZoom : 1;
+  const inView = (ASKED_PEOPLE > 0 ? ASKED_PEOPLE : ON_SCREEN) * Math.max(1, 1 / (zoom * zoom));
+  const withRing = inView * ((w + PEOPLE_RING * 2) * (h + PEOPLE_RING * 2)) / (w * h);
+  return Math.min(MOST_PEOPLE, Math.round(withRing));
+}
+
+/** One person on a sidewalk in the ring round the view (in the view too when `anywhere`). False when no place was found. */
+function bringPersonIn(anywhere) {
+  const minX = Camera.minX - PEOPLE_RING;
+  const minY = Camera.minY - PEOPLE_RING;
+  const w = Camera.maxX - Camera.minX + PEOPLE_RING * 2;
+  const h = Camera.maxY - Camera.minY + PEOPLE_RING * 2;
+  for (let tries = 0; tries < 12; tries++) {
+    const x = minX + rng() * w;
+    const y = minY + rng() * h;
+    if (!anywhere && inView(x, y, IN_MARGIN)) continue;
+    NavGrid.requestVectorFromStaticFlowfield('veredas', x, y, _way);
+    if (_way.x === 0 && _way.y === 0) continue;
+    return !!Civil.spawn({ x, y });
+  }
+  return false;
 }
 
 /** Whether (x, y) is in the view, grown by `margin` px. */

@@ -8,7 +8,8 @@
 // They have no body: they fly over people, cars and walls. Box2D does not know about them.
 
 import { META, PersonaState } from '../buenosAiresScene/town.js';
-import { Civil, DEATH, killCivil } from './civil.js';
+import { Civil } from './civil.js';
+import { ignite } from './quemados.js';
 import { GLASS_BITS } from './effects.js';
 import { explosion } from './explosion.js';
 
@@ -233,7 +234,7 @@ const FIRE_MS = 7000;
 const FIRE_RADIUS = 30;
 const BURN_EVERY_MS = 150;
 
-/** A molotov's fire on the floor: flames, smoke and its light; whoever stands in it dies. */
+/** A molotov's fire on the floor: flames, smoke and its light; whoever stands in it catches fire (quemados.js). */
 export class Fuego extends GameObject {
   static components = [LightEmitter, FuegoState];
 
@@ -271,7 +272,7 @@ export class Fuego extends GameObject {
     this.burn();
   }
 
-  /** Whoever of the barrio's people is in the fire dies. */
+  /** Whoever of the barrio's people is in the fire catches fire. */
   burn() {
     const near = Grid.getEntitiesInRadius(this.x, this.y, FIRE_RADIUS);
     for (let k = 0; k < near.count; k++) {
@@ -279,7 +280,7 @@ export class Fuego extends GameObject {
       if (PersonaState.person[other] !== 1 || !GameObject.is(other, Civil)) continue;
       const dy = (Transform.y[other] - this.y) / META.SYN;
       const dx = Transform.x[other] - this.x;
-      if (dx * dx + dy * dy <= FIRE_RADIUS * FIRE_RADIUS) killCivil(other, 0, 0, DEATH.BURNT);
+      if (dx * dx + dy * dy <= FIRE_RADIUS * FIRE_RADIUS) ignite(other);
     }
   }
 }

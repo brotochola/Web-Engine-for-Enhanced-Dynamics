@@ -249,6 +249,8 @@ export class PoliciaFSM extends FSM {
  */
 export class Policia extends Civil {
   static components = [PoliciaFSM, PoliciaState];
+  /** Every frame (a civilian ticks every CIVIL_EVERY): it aims and shoots. */
+  static tickInterval = 1;
 
   onSpawned() {
     const k = Math.floor(rng() * POLICE_CHARACTERS.length);

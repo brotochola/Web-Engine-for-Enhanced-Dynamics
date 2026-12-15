@@ -19,6 +19,7 @@
 import { BuenosAiresScene } from '../buenosAiresScene/buenosAiresScene.js';
 import { META, param } from '../buenosAiresScene/town.js';
 import { PEOPLE_SHEETS } from '../buenosAiresScene/walkers.js';
+import { Llamas } from './quemados.js';
 import { Civil, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS } from './civil.js';
 import { Comisaria, Policia, Patrullero, POLICE_ACTIONS, MAX_OFFICERS, MAX_PATROLS } from './policia.js';
 import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
@@ -131,6 +132,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Granada, 16],
     [Molotov, 16],
     [Fuego, 24],
+    // People on fire (quemados.js): a fire each.
+    [Llamas, 48],
     [AutoQuemado, 64],
     // The police (policia.js): the station that runs them, officers on foot, patrol cars.
     [Comisaria, 1],

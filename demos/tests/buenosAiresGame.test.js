@@ -21,7 +21,9 @@ const { Auto } = await import('../buenosAiresScene/cars.js');
 const { Comisaria, Policia, Patrullero, POLICE_ACTIONS, OFFICERS_BY_STAR, PATROLS_BY_STAR, MAX_OFFICERS, MAX_PATROLS } = await import('../buenosAiresGame/policia.js');
 const { PartidaState, STAR_HEAT, starsOf } = await import('../buenosAiresGame/busqueda.js');
 const { POLICE_CHARACTERS, PEOPLE, CivilFSM, CivilState } = await import('../buenosAiresGame/civil.js');
-const { Poblacion, POPULATION_EVERY, FAR_PX } = await import('../buenosAiresGame/poblacion.js');
+const { Poblacion, POPULATION_EVERY, FAR_PX, ON_SCREEN, peopleWanted } = await import('../buenosAiresGame/poblacion.js');
+const { CIVIL_EVERY, STYLE, BURNT_TINT, SCARE } = await import('../buenosAiresGame/civil.js');
+const { Llamas, ignite } = await import('../buenosAiresGame/quemados.js');
 
 test('the game keeps every pool of the demo, each as the game\'s class, and adds the player on foot and at the wheel', () => {
   const demo = new Map(BuenosAiresScene.entities);
@@ -46,7 +48,7 @@ test('the game keeps every pool of the demo, each as the game\'s class, and adds
   assert.equal(typeof Civil.tickAll, 'function');
   assert.equal(Civil.prototype.tick, WEED.GameObject.prototype.tick);
   assert.ok(Civil.components.includes(CivilFSM));
-  assert.deepEqual(Object.keys(CivilFSM.states).sort(), ['HUIR', 'MIRAR', 'PASEAR', 'PELEAR']);
+  assert.deepEqual(Object.keys(CivilFSM.states).sort(), ['AGACHARSE', 'HUIR', 'MIRAR', 'PASEAR', 'PELEAR', 'REFUGIARSE', 'RENDIRSE']);
   assert.ok(AutoJugador.prototype instanceof Auto, 'the player\'s car is the barrio\'s car: its body, lights and beacon');
   assert.equal(typeof Civil.prototype.onGotShot, 'function');
 });
@@ -192,4 +194,35 @@ test('each person is born different (courage, top speed, strength, stamina) and 
   // An officer runs the police's machine, not a civilian's.
   assert.equal(typeof Policia.tickAll, 'function');
   assert.equal(Policia.prototype.tick, WEED.GameObject.prototype.tick);
+});
+
+test('the people tick every CIVIL_EVERY frames, the officers every frame', () => {
+  assert.equal(CIVIL_EVERY, 30);
+  assert.equal(Civil.tickInterval, CIVIL_EVERY);
+  assert.equal(Policia.tickInterval, 1);
+});
+
+test('terrified, each does what it was born to: run, hands up, cower or hide behind a car, all of it in their atlas', () => {
+  assert.deepEqual(Object.values(STYLE).sort(), [0, 1, 2, 3]);
+  for (const column of ['style', 'fleeField', 'coverCar', 'burning', 'burnt']) assert.ok(CivilState.ARRAY_SCHEMA[column], column);
+  for (const action of ['hands_up', 'kneel_hands_up', 'cower', 'panic_run']) {
+    assert.ok(CIVILIAN_ACTIONS.includes(action), action);
+    assert.ok(allActionsBut([]).length === 0 || !allActionsBut(CIVILIAN_ACTIONS).includes(action), action);
+  }
+});
+
+test('at least ON_SCREEN people in view, more as the camera zooms out', () => {
+  assert.ok(ON_SCREEN >= 200);
+  const near = peopleWanted(1280, 720, 1);
+  const far = peopleWanted(2560, 1440, 0.5);
+  assert.ok(near >= ON_SCREEN, `${near}`);
+  assert.ok(far > near * 2, `${far} > 2 × ${near}`);
+});
+
+test('people catch fire: a fire rides each, the burnt are stamped dark', () => {
+  const game = new Map(BuenosAiresGameScene.entities);
+  assert.ok(game.get(Llamas) >= 16);
+  assert.equal(typeof ignite, 'function');
+  assert.ok(SCARE.BURNING);
+  assert.ok((BURNT_TINT & 0xff) < 0x80, 'dark');
 });

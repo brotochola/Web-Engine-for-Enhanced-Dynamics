@@ -83,8 +83,21 @@ export class CivilState extends Component {
     threatY: Float32Array,
     threatMs: Float32Array,
     glanceMs: Float32Array,
+    /** Innate: what it does when terrified (STYLE: run, hands up, cower, hide behind a car). */
+    style: Uint8Array,
+    /** The sidewalk field it runs away along (a number of WALK_FIELDS; NO_FIELD straight away), the car it hides behind. */
+    fleeField: Uint8Array,
+    coverCar: Float32Array,
+    /** 1 while it burns (quemados.js's Llamas runs it then, not its machine); 1 once burnt, for its dark body. */
+    burning: Uint8Array,
+    burnt: Uint8Array,
   };
 }
+
+/** What a person does when terrified (CivilState.style), born with it, by its courage and speed (bornAs). */
+export const STYLE = Object.freeze({ RUN: 0, HANDS_UP: 1, COWER: 2, COVER: 3 });
+/** A burnt body is stamped this dark (and the burning darken to it). */
+export const BURNT_TINT = 0x4a4a4a;
 
 /**
  * The body of `character` stamped lying on the floor, its middle at (x, y) (where an .lpc death's last frame lays it:
@@ -92,7 +105,7 @@ export class CivilState extends Component {
  * sit on the standing body seen from the front (`down`, lying on its back) or from behind (`up`, on its face), laid along
  * that way. Up and down the screen the floor is drawn SYN deep. False when the character has no parts.
  */
-export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size) {
+export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size, tint = 0xffffff) {
   const pieces = blownParts(character, faceUp ? 'down' : 'up');
   if (pieces.length === 0) return false;
   // Across the body: the floor's perpendicular to its length.
@@ -113,6 +126,7 @@ export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size) {
       scaleX: size,
       scaleY: size,
       rotation,
+      tint,
     });
   }
   return true;
@@ -133,7 +147,8 @@ export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT, byPlaye
   const y = Transform.y[index];
   // Those round it see it.
   scare(x, y, SCARE.DEATH, byPlayer);
-  ParticleEmitter.emitPreset(DEATH_BLOOD, x, y, 8, DEATH_DROPS.min + Math.floor(rng() * (DEATH_DROPS.max - DEATH_DROPS.min + 1)));
+  CivilState.burning[index] = 0;
+  if (cause !== DEATH.BURNT) ParticleEmitter.emitPreset(DEATH_BLOOD, x, y, 8, DEATH_DROPS.min + Math.floor(rng() * (DEATH_DROPS.max - DEATH_DROPS.min + 1)));
   if (cause === DEATH.PUSHED && (dirX || dirY)) {
     ParticleEmitter.emit({
       count: 60 + Math.floor(rng() * 60),
@@ -226,7 +241,7 @@ function endOfDeath(index) {
     fallY = -fallY;
   }
   stampLyingBody(character, CivilState.faceUp[index] === 1, Transform.x[index], Transform.y[index], fallX, fallY,
-    CivilState.size[index] || SIZE_MIN);
+    CivilState.size[index] || SIZE_MIN, CivilState.burnt[index] === 1 ? BURNT_TINT : 0xffffff);
   CivilState.dying[index] = 0;
   GameObject.despawn(index);
 }
@@ -240,6 +255,16 @@ function endOfDeath(index) {
 //   HUIR     it runs away from the threat as fast as it can while its breath lasts, then jogs; some glance back at it
 //            as they run (run_look_*), now and then.
 //   PELEAR   brave and angry enough, it runs at the player and punches (the player on foot only).
+//   RENDIRSE terrified near the threat, one born to give up (STYLE.HANDS_UP) puts its hands up, standing or on its knees.
+//   AGACHARSE terrified, one born to cower (STYLE.COWER) crouches where it is and covers its head.
+//   REFUGIARSE one born to hide (STYLE.COVER) runs to the far side of a stopped car near it and crouches there.
+//
+// Terrified (fear past RUN_FEAR), each does what it was born to (STYLE, from its courage and speed) where it can: the
+// rest run (HUIR) along the sidewalks' flowfields (WALK_FIELDS: the one that leads most away from the threat), round the
+// houses. Once the fear eases, those who froze or hid get up and run.
+//
+// They tick every CIVIL_EVERY frames (a crowd of hundreds): each tick sets the velocity to keep until the next one and
+// the push that holds it against the damping (go()). One on fire is run by its fire (quemados.js), not by its machine.
 //
 // Violence (a shot, a blast, a death, a crash) scares the people round it (scare()): fear grows by how near and how loud,
 // less in the brave; the brave grow angry at the player instead. Fear and rage fade with time. The machines tick from
@@ -253,6 +278,7 @@ export const SCARE = Object.freeze({
   DEATH: { radius: 220, strength: 0.9 },
   BLAST: { radius: 900, strength: 1.6 },
   CRASH: { radius: 200, strength: 0.4 },
+  BURNING: { radius: 160, strength: 0.45 },
 });
 /** Fear and rage fade this much a second. */
 const FEAR_FADE = 0.06;
@@ -278,13 +304,31 @@ const BREATH_BACK = 0.5;
 /** People see their neighbours within this (px): keeping apart, the cars at the kerb. */
 const SIGHT_PX = 52;
 const MOVING_CAR_SPEED = 20;
+/** People tick this often (frames): Civil.tickInterval. */
+export const CIVIL_EVERY = 30;
+/** A tick's seconds at dtRatio 1. */
+const TICK_S = CIVIL_EVERY / 60;
+/** The body's linear damping (setUpBody): go() pushes against it. */
+const DAMPING = 3;
+/** Near the threat this (px), one born to give up does; terrified past COWER_FEAR, one born to cower does. */
+const SURRENDER_PX = 220;
+const COWER_FEAR = 0.55;
+/** Frozen or hidden, it gets up and runs once its fear is under this. */
+const GET_UP_FEAR = 0.3;
+/** One born to hide looks for a stopped car this near (px), and crouches this far past its side. */
+const COVER_SEEK_PX = 220;
+const COVER_GAP = 9;
+/** Running along a field: it keeps it while it leads at least this much away (a cosine), and takes one only past FIELD_LEAST. */
+const FIELD_KEEP = 0.1;
+const FIELD_LEAST = 0.2;
+export const NO_FIELD = 255;
 const LOOK_FOR_CARS_PX = 160;
 const KERB_LOOKAHEAD_M = 1.2;
 
 /** Every action a person plays, by number (CivilState.action); its atlas loads these. */
 export const ACTIONS = [
   '', 'idle', 'walk', 'run', 'panic_run', 'run_look_up', 'run_look_left', 'run_look_down', 'run_look_right', '1h_slash',
-  'idle_look_up', 'idle_look_left', 'idle_look_down', 'idle_look_right',
+  'idle_look_up', 'idle_look_left', 'idle_look_down', 'idle_look_right', 'hands_up', 'kneel_hands_up', 'cower',
 ];
 const A = Object.fromEntries(ACTIONS.map((name, k) => [name, k]));
 const SIDES = ['right', 'down', 'left', 'up'];
@@ -292,6 +336,7 @@ CIVILIAN_ACTIONS.push(...ACTIONS.filter((name) => name && !CIVILIAN_ACTIONS.incl
 
 const _way = { x: 0, y: 0 };
 const _street = { x: 0, y: 0 };
+const _flee = { x: 0, y: 0 };
 
 /** The screen side (right, down, left, up) of a way on the floor. */
 function sideOf(dx, dy) {
@@ -321,10 +366,19 @@ function moveLook(i, action, ratePerSpeed) {
   LpcAnimComponent.setPlaybackRate(i, Math.min(2.2, speed * ratePerSpeed));
 }
 
-/** Toward velocity (wantX, wantY), floor px/s (up and down the screen at the floor's SYN), with `grip`. */
-function steer(i, wantX, wantY, grip) {
-  RigidBody.addAcceleration(i, (wantX - RigidBody.vx[i]) * grip, (wantY * META.SYN - RigidBody.vy[i]) * grip);
-  if (wantX || wantY) RigidBody.sleeping[i] = 0;
+/**
+ * Person i goes at velocity (vx, vy) (screen px/s) until its next tick: that velocity now, and the push that holds it
+ * against the damping (with no push it would be down to a fifth of it by the next tick).
+ */
+export function go(i, vx, vy) {
+  RigidBody.setVelocity(i, vx, vy);
+  RigidBody.addAcceleration(i, vx * DAMPING, vy * DAMPING);
+  if (vx || vy) RigidBody.sleeping[i] = 0;
+}
+
+/** go() at (wantX, wantY) on the floor (px/s; up and down the screen it covers the floor's SYN of it). */
+function steer(i, wantX, wantY) {
+  go(i, wantX, wantY * META.SYN);
 }
 
 /**
@@ -366,14 +420,115 @@ function feel(i, seconds) {
   return distance;
 }
 
-/** What it should be doing now, from how it feels: the state, or null to stay. */
-function mood(i, fsm) {
+/** What it should be doing now, from how it feels and how far the threat is (px): the state, or null to stay. */
+function mood(i, fsm, distance) {
   const fear = CivilState.fear[i];
-  if (fear > RUN_FEAR) return fsm.states.HUIR;
+  if (fear > RUN_FEAR) return terrified(i, fsm, distance);
   const target = playerIndex();
   if (CivilState.rage[i] > FIGHT_RAGE && target >= 0 && AutoState.car[target] !== 1 && playerHealth() > 0) return fsm.states.PELEAR;
   if (fear > LOOK_FEAR) return fsm.states.MIRAR;
   return null;
+}
+
+/** Terrified: what it was born to do, where it can (a car to hide behind, the threat near enough to give up to); else it runs. */
+function terrified(i, fsm, distance) {
+  switch (CivilState.style[i]) {
+    case STYLE.HANDS_UP:
+      if (distance < SURRENDER_PX) return fsm.states.RENDIRSE;
+      break;
+    case STYLE.COWER:
+      if (CivilState.fear[i] > COWER_FEAR) return fsm.states.AGACHARSE;
+      break;
+    case STYLE.COVER: {
+      const car = findCover(i);
+      if (car >= 0) {
+        CivilState.coverCar[i] = car;
+        return fsm.states.REFUGIARSE;
+      }
+      break;
+    }
+    default:
+  }
+  return fsm.states.HUIR;
+}
+
+/** Whether car `car` still is one to hide behind: there, stopped, not the player's. */
+function coverStillThere(car) {
+  if (!(car >= 0) || Transform.active[car] !== 1 || AutoState.car[car] !== 1 || car === playerIndex()) return false;
+  const vx = RigidBody.vx[car];
+  const vy = RigidBody.vy[car];
+  return vx * vx + vy * vy < MOVING_CAR_SPEED * MOVING_CAR_SPEED * 4;
+}
+
+/** The nearest stopped car to hide behind within COVER_SEEK_PX of person i, or -1. */
+function findCover(i) {
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const near = Grid.getEntitiesInRadius(x, y, COVER_SEEK_PX);
+  let best = -1;
+  let bestSq = Infinity;
+  for (let k = 0; k < near.count; k++) {
+    const car = near.entities[k];
+    if (!coverStillThere(car)) continue;
+    const dx = Transform.x[car] - x;
+    const dy = Transform.y[car] - y;
+    const distanceSq = dx * dx + dy * dy;
+    if (distanceSq < bestSq) {
+      bestSq = distanceSq;
+      best = car;
+    }
+  }
+  return best;
+}
+
+/** Field k's way at (x, y) on the floor, a unit vector in _street; false where the field has none. */
+function floorField(k, x, y) {
+  NavGrid.requestVectorFromStaticFlowfield(WALK_FIELDS[k], x, y, _street);
+  const fx = _street.x;
+  const fy = _street.y / META.SYN;
+  const length = Math.sqrt(fx * fx + fy * fy);
+  if (!(length > 0)) return false;
+  _street.x = fx / length;
+  _street.y = fy / length;
+  return true;
+}
+
+/**
+ * Person i's way to run (on the floor, a unit vector in _flee), away along (ax, ay): along the sidewalk field that leads
+ * most that way (round the houses: the one it runs along while it still leads away), or straight on if none does.
+ */
+function fleeWay(i, ax, ay) {
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const current = CivilState.fleeField[i];
+  if (current !== NO_FIELD && floorField(current, x, y) && _street.x * ax + _street.y * ay > FIELD_KEEP) {
+    _flee.x = _street.x;
+    _flee.y = _street.y;
+    return;
+  }
+  let best = NO_FIELD;
+  let bestDot = FIELD_LEAST;
+  let bx = ax;
+  let by = ay;
+  for (let k = 0; k < WALK_FIELDS.length; k++) {
+    if (!floorField(k, x, y)) continue;
+    const dot = _street.x * ax + _street.y * ay;
+    if (dot > bestDot) {
+      bestDot = dot;
+      best = k;
+      bx = _street.x;
+      by = _street.y;
+    }
+  }
+  CivilState.fleeField[i] = best;
+  _flee.x = bx;
+  _flee.y = by;
+}
+
+/** It gets up and runs (frozen or hidden, once the fear eases): scared enough to run, away from the threat. */
+function runNow(i, fsm) {
+  CivilState.fear[i] = Math.max(CivilState.fear[i], RUN_FEAR + 0.05);
+  fsm.changeState(i, fsm.states.HUIR);
 }
 
 /** Keep 10 px from the other people and out of the cars' way (the demo's Caminante.keepApart, by index). */
@@ -407,7 +562,7 @@ function keepApart(i) {
       pushY += (dy / distance) * closeness;
     }
   }
-  if (pushX || pushY) RigidBody.addAcceleration(i, pushX * 120, pushY * 120);
+  if (pushX || pushY) RigidBody.addAcceleration(i, pushX * 40, pushY * 40);
 }
 
 /** Whether its next step along (wx, wy) is onto the street with a car coming (the demo's waitsAtTheKerb, by index). */
@@ -441,9 +596,9 @@ class Pasear extends FSMState {
   }
 
   static onUpdate(i, dt) {
-    const seconds = dt * FRAME_S;
-    feel(i, seconds);
-    const next = mood(i, this.fsm);
+    const seconds = dt * TICK_S;
+    const distance = feel(i, seconds);
+    const next = mood(i, this.fsm, distance);
     if (next) {
       this.fsm.changeState(i, next);
       return;
@@ -451,7 +606,7 @@ class Pasear extends FSMState {
     const state = PersonaState;
     state.timer[i] -= seconds;
     if (state.walking[i] === 0) {
-      steer(i, 0, 0, 6);
+      steer(i, 0, 0);
       if (state.timer[i] <= 0) {
         state.walking[i] = 1;
         state.timer[i] = 15 + rng() * 45;
@@ -464,7 +619,7 @@ class Pasear extends FSMState {
         state.field[i] = Math.floor(rng() * WALK_FIELDS.length);
       } else {
         const speed = waitsAtTheKerb(i, _street.x, _street.y) ? 0 : state.walkSpeed[i];
-        RigidBody.addAcceleration(i, (_street.x * speed - RigidBody.vx[i]) * 6, (_street.y * speed - RigidBody.vy[i]) * 6);
+        go(i, _street.x * speed, _street.y * speed);
       }
     }
     breathe(i, seconds);
@@ -479,9 +634,9 @@ class Mirar extends FSMState {
   }
 
   static onUpdate(i, dt, timeInState) {
-    const seconds = dt * FRAME_S;
-    feel(i, seconds);
-    const next = mood(i, this.fsm);
+    const seconds = dt * TICK_S;
+    const distance = feel(i, seconds);
+    const next = mood(i, this.fsm, distance);
     if (next && next !== this) {
       this.fsm.changeState(i, next);
       return;
@@ -490,7 +645,7 @@ class Mirar extends FSMState {
       this.fsm.changeState(i, this.fsm.states.PASEAR);
       return;
     }
-    steer(i, 0, 0, 6);
+    steer(i, 0, 0);
     LpcAnimComponent.setFacing(i, Math.atan2(_way.y / META.SYN, _way.x));
     playAction(i, A.idle);
     breathe(i, seconds);
@@ -501,10 +656,11 @@ class Mirar extends FSMState {
 class Huir extends FSMState {
   static onEnter(i) {
     CivilState.glanceMs[i] = Time.simNowMs + GLANCE_EVERY_MS * rng();
+    CivilState.fleeField[i] = NO_FIELD;
   }
 
   static onUpdate(i, dt) {
-    const seconds = dt * FRAME_S;
+    const seconds = dt * TICK_S;
     const distance = feel(i, seconds);
     if (CivilState.fear[i] < SAFE_FEAR && distance > SAFE_PX) {
       PersonaState.walking[i] = 1;
@@ -518,14 +674,16 @@ class Huir extends FSMState {
     }
     // Away from the threat, a little to its side so a crowd fans out.
     const sideways = (i & 1 ? 0.35 : -0.35);
-    let ax = -_way.x - _way.y * sideways;
-    let ay = -_way.y + _way.x * sideways;
+    const wx = _way.x;
+    const wy = _way.y / META.SYN;
+    const ax = -wx - wy * sideways;
+    const ay = -wy + wx * sideways;
     const length = Math.sqrt(ax * ax + ay * ay) || 1;
-    ax /= length;
-    ay /= length;
+    // Along the sidewalks that lead that way, round the houses.
+    fleeWay(i, ax / length, ay / length);
     const winded = CivilState.breath[i] <= 0;
     const speed = CivilState.maxSpeed[i] * (winded ? WINDED_SHARE : 1);
-    steer(i, ax * speed, ay * speed, 7);
+    steer(i, _flee.x * speed, _flee.y * speed);
     if (!winded) CivilState.breath[i] -= seconds;
     keepApart(i);
     // Its look: the panic run, or a glance back at the threat as it runs.
@@ -548,7 +706,7 @@ class Huir extends FSMState {
 /** At the player, and a punch when it gets there. */
 class Pelear extends FSMState {
   static onUpdate(i, dt) {
-    const seconds = dt * FRAME_S;
+    const seconds = dt * TICK_S;
     feel(i, seconds);
     const target = playerIndex();
     if (CivilState.fear[i] > RUN_FEAR * 1.3) {
@@ -568,13 +726,13 @@ class Pelear extends FSMState {
     if (distance > PUNCH_PX) {
       const winded = CivilState.breath[i] <= 0;
       const speed = CivilState.maxSpeed[i] * (winded ? WINDED_SHARE : 0.9);
-      steer(i, (dx / distance) * speed, (dy / distance) * speed / META.SYN, 7);
+      steer(i, (dx / distance) * speed, (dy / distance) * speed / META.SYN);
       if (!winded) CivilState.breath[i] -= seconds;
       playAction(i, A.run);
       LpcAnimComponent.setPlaybackRate(i, 1.2);
       return;
     }
-    steer(i, 0, 0, 8);
+    steer(i, 0, 0);
     const now = Time.simNowMs;
     if (now >= CivilState.glanceMs[i]) {
       CivilState.glanceMs[i] = now + PUNCH_EVERY_MS;
@@ -587,6 +745,82 @@ class Pelear extends FSMState {
   }
 }
 
+/** Person i stands still, facing the threat (_way, from feel()). */
+function standFacing(i) {
+  steer(i, 0, 0);
+  LpcAnimComponent.setFacing(i, Math.atan2(_way.y / META.SYN, _way.x));
+}
+
+/** It gives up where it stands, facing the threat: hands up (the braver of them) or on its knees with them up. */
+class Rendirse extends FSMState {
+  static onEnter(i) {
+    CivilState.action[i] = 0;
+    LpcAnimComponent.setPlaybackRate(i, 1);
+    playAction(i, CivilState.courage[i] > 0.2 ? A.hands_up : A.kneel_hands_up, false);
+  }
+
+  static onUpdate(i, dt) {
+    const seconds = dt * TICK_S;
+    feel(i, seconds);
+    standFacing(i);
+    breathe(i, seconds);
+    if (CivilState.fear[i] < GET_UP_FEAR) runNow(i, this.fsm);
+  }
+}
+
+/** It crouches where it is and covers its head. */
+class Agacharse extends FSMState {
+  static onEnter(i) {
+    CivilState.action[i] = 0;
+    LpcAnimComponent.setPlaybackRate(i, 1);
+    playAction(i, A.cower, false);
+  }
+
+  static onUpdate(i, dt) {
+    const seconds = dt * TICK_S;
+    feel(i, seconds);
+    standFacing(i);
+    breathe(i, seconds);
+    if (CivilState.fear[i] < GET_UP_FEAR) runNow(i, this.fsm);
+  }
+}
+
+/** It runs to the far side of a stopped car (from the threat) and crouches there, until the fear eases. */
+class Refugiarse extends FSMState {
+  static onUpdate(i, dt) {
+    const seconds = dt * TICK_S;
+    feel(i, seconds);
+    const car = CivilState.coverCar[i];
+    if (!coverStillThere(car)) return runNow(i, this.fsm);
+    // The spot: past the car's side away from the threat.
+    const awayX = Transform.x[car] - CivilState.threatX[i];
+    const awayY = (Transform.y[car] - CivilState.threatY[i]) / META.SYN;
+    const away = Math.sqrt(awayX * awayX + awayY * awayY) || 1;
+    const reach = AutoState.halfLength[car] * 0.8 + COVER_GAP;
+    const toX = Transform.x[car] + (awayX / away) * reach - Transform.x[i];
+    const toY = Transform.y[car] + (awayY / away) * reach * META.SYN - Transform.y[i];
+    const floorY = toY / META.SYN;
+    const distance = Math.sqrt(toX * toX + floorY * floorY);
+    if (distance > 6) {
+      // There by the next tick or as fast as it can.
+      const speed = Math.min(CivilState.maxSpeed[i], distance / TICK_S);
+      steer(i, (toX / distance) * speed, (floorY / distance) * speed);
+      CivilState.breath[i] = Math.max(0, CivilState.breath[i] - seconds);
+      LpcAnimComponent.setFacing(i, Math.atan2(floorY, toX));
+      playAction(i, A.panic_run);
+      LpcAnimComponent.setPlaybackRate(i, Math.min(2.2, speed / 60));
+      return;
+    }
+    standFacing(i);
+    if (CivilState.action[i] !== A.cower) {
+      LpcAnimComponent.setPlaybackRate(i, 1);
+      playAction(i, A.cower, false);
+    }
+    breathe(i, seconds);
+    if (CivilState.fear[i] < GET_UP_FEAR) this.fsm.changeState(i, this.fsm.states.MIRAR);
+  }
+}
+
 /** Breath comes back while it does not run. */
 function breathe(i, seconds) {
   const most = CivilState.stamina[i];
@@ -594,12 +828,12 @@ function breathe(i, seconds) {
 }
 
 export class CivilFSM extends FSM {
-  static states = { PASEAR: Pasear, MIRAR: Mirar, HUIR: Huir, PELEAR: Pelear };
+  static states = {
+    PASEAR: Pasear, MIRAR: Mirar, HUIR: Huir, PELEAR: Pelear, RENDIRSE: Rendirse, AGACHARSE: Agacharse,
+    REFUGIARSE: Refugiarse,
+  };
   static initial = this.states.PASEAR;
 }
-
-/** A frame's seconds at dtRatio 1. */
-const FRAME_S = 1 / 60;
 
 /**
  * Dying person i for `ms`: it slides to a stop, its death plays, and on its last frame (or after DYING_MAX_MS) its body
@@ -612,17 +846,20 @@ export function dyingStep(i, ms) {
   if (done || CivilState.dyingMs[i] >= DYING_MAX_MS) endOfDeath(i);
 }
 
-/** The living of a tickAll's list (the dying die on their own: dyingStep), into a scratch list. */
+/**
+ * The living of a tickAll's list (the dying die on their own: dyingStep; the burning are run by their fire), into a
+ * scratch list. `every`: the frames a tick stands for.
+ */
 let _living = new Int32Array(256);
-export function livingOf(list, count, dtRatio) {
+export function livingOf(list, count, dtRatio, every = 1) {
   if (_living.length < count) _living = new Int32Array(count * 2);
   let n = 0;
-  const ms = (dtRatio || 1) * 16.67;
+  const ms = (dtRatio || 1) * 16.67 * every;
   for (let k = 0; k < count; k++) {
     const i = list[k];
     if (!Transform.active[i]) continue;
     if (CivilState.dying[i] === 1) dyingStep(i, ms);
-    else _living[n++] = i;
+    else if (CivilState.burning[i] !== 1) _living[n++] = i;
   }
   _livingCount = n;
   return _living;
@@ -651,6 +888,19 @@ export function bornAs(i, character, size) {
   CivilState.glanceMs[i] = 0;
   CivilState.threatX[i] = Transform.x[i];
   CivilState.threatY[i] = Transform.y[i];
+  CivilState.fleeField[i] = NO_FIELD;
+  CivilState.coverCar[i] = -1;
+  CivilState.burning[i] = 0;
+  CivilState.burnt[i] = 0;
+  LpcAnimComponent.tint[i] = 0xffffff;
+  // What it does when terrified: the fast run, the brave hide, the timid give up or cower.
+  const fast = (CivilState.maxSpeed[i] - 60) / 60;
+  const run = 0.4 + 0.4 * fast;
+  const handsUp = 0.25 * (1 - courage);
+  const cower = 0.2 * (1 - fast);
+  const cover = 0.15 + 0.35 * courage;
+  let pick = rng() * (run + handsUp + cower + cover);
+  CivilState.style[i] = (pick -= run) < 0 ? STYLE.RUN : (pick -= handsUp) < 0 ? STYLE.HANDS_UP : (pick -= cower) < 0 ? STYLE.COWER : STYLE.COVER;
 }
 
 /** A person's body: an .lpc character, a circle round its feet that sees its neighbours, upright. */
@@ -676,6 +926,7 @@ export function setUpBody(entity, characterName, size) {
 
 export class Civil extends GameObject {
   static deriveSpeed = true;
+  static tickInterval = CIVIL_EVERY;
   static components = [RigidBody, Collider, ShadowCaster, PersonaState, LpcAnimComponent, CivilState, CivilFSM];
 
   onSpawned() {
@@ -691,7 +942,7 @@ export class Civil extends GameObject {
 
   /** Every person of this worker: the dying die, the living run their behaviour (CivilFSM) and keep apart. */
   static tickAll(list, count, dtRatio) {
-    const living = livingOf(list, count, dtRatio);
+    const living = livingOf(list, count, dtRatio, CIVIL_EVERY);
     const n = livingCount();
     CivilFSM.tickAll(living, n, dtRatio, this);
     for (let k = 0; k < n; k++) {

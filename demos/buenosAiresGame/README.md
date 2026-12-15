@@ -45,8 +45,8 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   it (`{gun}_lower`); the bazooka has its own actions. A grenade or molotov plays `throw` and leaves the hand at that
   action's `release` event (with a 600 ms fallback).
 - The bazooka's rocket (`Cohete`) flies straight and blows up on the first thing it touches. A grenade bounces, rolls
-  and blows up after 2.2 s; a molotov breaks on the floor into a fire (`Fuego`) that burns 7 s and kills whoever
-  stands in it. Both are `Arrojable`s: the same flight on `Transform.z`, a different `onFloor`. A blast is Big Blast's
+  and blows up after 2.2 s; a molotov breaks on the floor into a fire (`Fuego`) that burns 7 s and sets whoever
+  stands in it alight. Both are `Arrojable`s: the same flight on `Transform.z`, a different `onFloor`. A blast is Big Blast's
   (1 000 particles), a flash and `Box2d.explode`, and the people near it die. The nearest (within 1.3 fireball radii)
   are torn apart as in LPC Blast (`lpcBlastScene/gore.js`'s `burstIntoGibs`, at the person's size): their parts, guts
   and blood fly away from the blast and stay on the floor as stains.
@@ -57,21 +57,33 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   cars set each other off.
 - A car that crashes into anything but a person throws sparks where it touched (`effects.js`'s `crashSparks`): from
   40 px/s, a spark more every 5 px/s (120 at most), thrown faster the harder the crash, and a flash from 160 px/s.
-- The people behave (`civil.js`'s `CivilFSM`, run from `Civil`'s static `tickAll`, no instance tick). Each is born
+- The people behave (`civil.js`'s `CivilFSM`, run from `Civil`'s static `tickAll`, no instance tick, every 30 frames:
+  each tick sets the velocity to keep and the push that holds it against the damping until the next). Each is born
   with its courage (most are not brave), top speed (60 to 120 px/s), strength, stamina (3 to 12 s of running) and
   whether it glances back as it runs; and it feels fear, rage and health. Violence scares the people round it
   (`scare()`: a shot 380 px, a police shot 300, a death 220, a blast 900), less the braver; the brave get angry at the
   player instead. States: PASEAR (the errands), MIRAR (stops and looks toward what happened), HUIR (runs away, fanning
   out, as fast as its breath lets it, then jogs; some glance back at the threat, `run_look_*`), PELEAR (runs at the
-  player on foot and punches, by its strength). Fear and rage fade with time.
-- The officers run the police's own machine (`PoliciaFSM`: PERSEGUIR, DISPARAR, IRSE) from `Policia`'s `tickAll`.
+  player on foot and punches, by its strength). Fear and rage fade with time. Running away, a person follows the
+  sidewalks' flowfields (`WALK_FIELDS`: the one that leads most away from the threat), round the houses. Each is also
+  born with what it does when terrified (`STYLE`, by its courage and speed): it runs; or, near the threat, gives up
+  (RENDIRSE: `hands_up`, or `kneel_hands_up` the most timid); or crouches and covers its head (AGACHARSE, `cower`); or
+  runs behind a stopped car, on its far side from the threat, and crouches there (REFUGIARSE). Once the fear eases
+  they get up and run.
+- People catch fire (`quemados.js`): in a molotov's fire, or out past a blast's dead (to 3.3 fireball radii, one in
+  two). A fire (`Llamas`, one entity each, every frame) rides on the person: flames, smoke, a light and black soot that
+  falls and stays on the floor. It runs about in a panic (`panic_run`), turning now and then and from walls, darker the
+  longer it burns, scaring those round it, and after 3 to 6.5 s falls dead (no blood) and is stamped dark.
+- The officers run the police's own machine (`PoliciaFSM`: PERSEGUIR, DISPARAR, IRSE) from `Policia`'s `tickAll`,
+  every frame. They shoot only along a clear line to the player (`Ray.hasLineOfSight`: no car, house, tree or other
+  officer in between); without one they go round the side to find one, changing sides every 1.6 s.
 - The police (`policia.js`, `busqueda.js`). Shots, deaths and blown cars raise the player's heat, and the heat its
   stars (0 to 5: one for the first death, five for a massacre). By the stars, officers on foot (2, 4, 7, 10, 14) and
   patrol cars (from 2 stars: 1 to 4) come from out of view. An officer (`Policia`, an .lpc police character and a
   `Civil`: it dies, bleeds and bursts as anyone) runs to the player round the houses (the navigation grid, the houses
   blocking its cells), stops 190 px away and shoots its pistol. A patrol car (`Patrullero`) drives at the player with the
   player's handling, backs up when stuck, and near the player stops and lets out two officers; then it is a parked
-  police car (E takes it). No officer seeing the player for 9 s costs a star. At 0 stars they walk away and go home out
+  police car (E takes it). No officer seeing the player (near, with a clear line) for 9 s costs a star. At 0 stars they walk away and go home out
   of view. Their stray bullets kill whoever they hit, which is not the player's doing.
 - The player has health: a police bullet takes 6 % of it, a blast by how near. At 0 it dies, and 3.5 s later its body
   stays on the floor and it starts over where it started, healthy and wanted by nobody. In a car the car takes the
@@ -81,10 +93,12 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   stars, the health, the car's health at the wheel, the weapon and the kills; "Te mataron" while the player lies dead.
 - Only what the player does counts: a car the player shot or rammed blows up as the player's doing, one the police
   shot or that ran into the player on foot does not (`DanoState.byPlayer`), and so do its blast's dead.
-- The crowd follows the camera (`poblacion.js`, one entity, every 30 frames): people, driving cars and wrecks farther
-  than 2 000 px from the view's middle are gone, and new people (on a sidewalk) and cars (on a lane, facing its way)
-  come in between the view's edge and 2 000 px, as many as the first look found round the start (about 270 people and
-  20 cars in Parque Chas; `?gente=` and `?autos=` set them). The rest of the barrio's 2 000 people never tick.
+- The crowd follows the camera (`poblacion.js`, one entity, every 30 frames). People: 200 in view at zoom 1 or closer
+  (`?gente=`), as dense farther out (four times as many zoomed out to half), and as dense in a ring 320 px round the
+  view, where new ones come in on a sidewalk; those 900 px out of view are gone. Until the crowd is full the first time
+  they come into the view too. Driving cars and wrecks farther than 2 000 px from the view's middle are gone, and new
+  cars (on a lane, facing its way) come in between the view's edge and 2 000 px, as many as the first look found
+  (about 20 in Parque Chas; `?autos=`). The rest of the barrio's 2 000 people never tick.
 - Shift+S reaches the scene although the engine's debug panel takes Shift+S for itself (the scene listens to the window).
 - The barrio's cars brake for the player as for anyone in their lane (it carries `PersonaState`).
 
@@ -104,6 +118,7 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
 - `busqueda.js`: the game's state (`PartidaState`): heat and stars, the player's health, who the player is.
 - `hud.js`: the HUD.
 - `poblacion.js`: the crowd round the camera (`Poblacion`).
+- `quemados.js`: people on fire (`ignite`, `Llamas`).
 - `policia.js`: the station that runs the police (`Comisaria`), the officers (`Policia`) and the patrol cars (`Patrullero`).
 
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).

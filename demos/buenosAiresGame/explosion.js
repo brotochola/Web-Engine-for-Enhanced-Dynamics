@@ -8,8 +8,9 @@ import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { damageCar } from './vidaAuto.js';
 import { hurtPlayer, playerIndex } from './busqueda.js';
 import { Civil, DEATH, GIB_KICK, SCARE, burstCivil, killCivil, scare } from './civil.js';
+import { ignite } from './quemados.js';
 
-const { Box2d, Flash, Grid, GameObject, Transform } = WEED;
+const { Box2d, Flash, Grid, GameObject, Transform, rng } = WEED;
 
 /** The blast's light: big, warm, short. */
 const BLAST_FLASH = Flash.define({ lifespan: 160, color: 0xffa040, radius: 700, glow: 0.6, elevation: 30 });
@@ -20,6 +21,9 @@ const BLAST_FLASH = Flash.define({ lifespan: 160, color: 0xffa040, radius: 700, 
  */
 const KILL_REACH = 2.5;
 const BURST_REACH = 1.3;
+/** Past the dead, out to this many radii, the blast sets one in IGNITE_SHARE alight (quemados.js). */
+const IGNITE_REACH = 3.3;
+const IGNITE_SHARE = 0.5;
 const PUSH_REACH = 4;
 /** Cars are hurt this many fireball radii out, the most at the middle (a car at the middle loses CAR_HURT_AT_MIDDLE). */
 const CAR_REACH = 4;
@@ -54,7 +58,11 @@ export function explosion(x, y, radius, particles, byPlayer = true) {
       if (distance < kills) hurtPlayer(1.4 * (1 - distance / kills));
       continue;
     }
-    if (distance > kills || PersonaState.person[i] !== 1 || !GameObject.is(i, Civil)) continue;
+    if (PersonaState.person[i] !== 1 || !GameObject.is(i, Civil)) continue;
+    if (distance > kills) {
+      if (distance < radius * IGNITE_REACH && rng() < IGNITE_SHARE) ignite(i, byPlayer);
+      continue;
+    }
     if (distance < radius * BURST_REACH) {
       // The nearer, the harder the kick: from twice the threshold at the middle to the threshold at the edge.
       const kick = GIB_KICK * (2 - distance / (radius * BURST_REACH));
