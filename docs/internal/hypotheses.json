@@ -26578,7 +26578,8 @@
         "R-2835",
         "R-2850",
         "R-2852",
-        "R-2853"
+        "R-2853",
+        "R-2855"
       ],
       "result": "",
       "next": "LW-3: the shadow rows leave the GPU queue's slots for two light slots (src/render/lightSlots.js), pre-render still writing them; then LW-6, the pass in the lighting worker.",
@@ -57524,6 +57525,18 @@
       "title": "Owner: E-658's films are fine; E-657's worker is named MiscWorker (final)",
       "verdict": "note",
       "text": "**The owner, 2026-12-15:** the films of E-658 (D:/tmp/films/e658/lightMotion-walls-i2.mp4, one-frame jumps 29 before and 27 after; headlights-night-i2.mp4, 0 and 0) are both fine. And the name is final: the particle worker becomes **MiscWorker** when E-657 starts (after the lighting worker's plan is done); EngineWorker is out."
+    },
+    {
+      "id": "R-2855",
+      "date": "2026-12-15",
+      "time": "04:24",
+      "timeFrom": "recorded",
+      "title": "LW-3 light slots: pictures byte for byte (16 of 16), Predator i1/i2 neutral",
+      "verdict": "kept",
+      "text": "LW-3 (the shadow rows leave the GPU queue for two light slots), checked 2026-12-15 04:08–04:22 on this PC, `--src`,\nside A = `src/` of 2684ee43 (the commit before LW-3), side B = 327163d8 / 7284b6d2.\n\nPictures, `compareCaptures.mjs --targets all --min-drawn 1000`, 4 still scenes × installed Chrome (GTX 1650) and\nPlaywright's Chromium (Radeon) × WebGL and WebGPU: 16 of 16 PASS, 0 pixels and 0 texels differ on every target\n(canvas, face, ids, sun, lamp, light, unshaded, volumeShadows). Scenes: LampShadowStressScene still=1,\nSpotLightStressScene still=1, WallShadowScene, HouseLightScene.\n\nHygiene ABAB, Predator heavy (`crowd=3.5&light3d=1&hour=22&zoom=0.01`), owner pre-render, 4 pairs, pool:\n- lightInterval=1: NEUTRAL (below floor). pre-render 5.880 → 5.778 ms, spatial 6.883 → 6.787 ms (−2.9 %, worse 1/4),\n  renderer 2.502 → 2.551 ms (not judged). Load keys equal.\n- lightInterval=2: NEUTRAL. pre-render 6.034 → 5.803 ms (paired −7.1 %, worse 2/4, cv 12/8 %), spatial −0.7 %,\n  renderer 2.482 → 2.688 ms (+8 %, below the 6 ms floor, not judged). GPU_CASTERS −1.0 % (cv 3 %).\n\nVerdict: kept as hygiene. The pictures are the same and no primary worker is worse. Pixi's +0.2 ms at\ninterval 2 is below the floor and inside its noise; LW-7 measures Pixi's end of frame anyway.",
+      "commits": [
+        "327163d8"
+      ]
     }
   ],
   "leads": [
