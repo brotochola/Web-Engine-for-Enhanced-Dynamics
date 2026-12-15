@@ -6,6 +6,7 @@
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { damageCar } from './vidaAuto.js';
+import { hurtPlayer, playerIndex } from './busqueda.js';
 import { Civil, DEATH, GIB_KICK, burstCivil, killCivil } from './civil.js';
 
 const { Box2d, Flash, Grid, GameObject, Transform } = WEED;
@@ -33,6 +34,7 @@ export function explosion(x, y, radius, particles) {
   const kills = radius * KILL_REACH;
   const hurtsCars = radius * CAR_REACH;
   const near = Grid.getEntitiesInRadius(x, y, hurtsCars);
+  const player = playerIndex();
   for (let k = 0; k < near.count; k++) {
     const i = near.entities[k];
     const dx = Transform.x[i] - x;
@@ -42,6 +44,11 @@ export function explosion(x, y, radius, particles) {
       // The car's middle may be off the blast by half its length: it is hurt as if it were that much nearer.
       const reached = Math.max(0, distance - AutoState.floorHalfLength[i] * 0.5);
       if (reached < hurtsCars) damageCar(i, CAR_HURT_AT_MIDDLE * (1 - reached / hurtsCars));
+      continue;
+    }
+    if (i === player) {
+      // The player on foot: hurt by how near (dead at the middle's fireball).
+      if (distance < kills) hurtPlayer(1.4 * (1 - distance / kills));
       continue;
     }
     if (distance > kills || PersonaState.person[i] !== 1 || !GameObject.is(i, Civil)) continue;

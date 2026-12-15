@@ -7,6 +7,7 @@
 //   civil.js     the barrio's people (walkers.js's Persona), killed by a bullet or a car
 //   targets.js   the barrio's houses, trees, cars and objects, with what flies off them when shot
 //   effects.js   the shot, its flash, the blood
+//   policia.js   the police after the player by its stars (busqueda.js: the game's state)
 //
 // URL: what the Buenos Aires demo reads (?hour, ?people, ?resolution, ?backend=webgpu, ?focus=x,y: where the player
 // starts, ...), and ?zoom (2 by default, 0.5 to 2),
@@ -16,7 +17,8 @@
 import { BuenosAiresScene } from '../buenosAiresScene/buenosAiresScene.js';
 import { META, param } from '../buenosAiresScene/town.js';
 import { PEOPLE_SHEETS } from '../buenosAiresScene/walkers.js';
-import { Civil, CIVILIANS, CIVILIAN_ACTIONS } from './civil.js';
+import { Civil, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS } from './civil.js';
+import { Comisaria, Policia, Patrullero, POLICE_ACTIONS, MAX_OFFICERS, MAX_PATROLS } from './policia.js';
 import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
 import { Jugador, AutoJugador, PLAYER_CHARACTER, PLAYER_ACTIONS } from './jugador.js';
 import { Cohete } from './armas.js';
@@ -48,6 +50,10 @@ for (const name of WRECK_SHEETS) SHEETS[name] = { json: `${CAR_DIR}${name}.json`
 const CIVILIAN_ASSETS = Object.fromEntries(
   CIVILIANS.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(CIVILIAN_ACTIONS) }]),
 );
+/** The police's characters, with their pistol's poses too. */
+const POLICE_ASSETS = Object.fromEntries(
+  POLICE_CHARACTERS.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(POLICE_ACTIONS) }]),
+);
 
 /** The player's .lpc character (demos/img/lpc): ?personaje=m01 to w21, or a police one. */
 const PLAYER_ASKED = String(WEED.params?.get('personaje') ?? '');
@@ -55,6 +61,8 @@ const PLAYER_FILE = /^(m\d\d|w\d\d|police(-classic)?-(man|woman))$/.test(PLAYER_
 /** Particles the blasts (rockets, grenades) hold at once, between their three layers. */
 const BLAST_PARTICLES = 6000;
 
+/** The navigation grid's cell (px): the houses block the cells they touch (blockHouses). */
+const NAV_CELL = 32;
 /** Gore particles drawn at once: about 1 000 a body torn apart, 30 bodies' worth. */
 const GORE_PARTICLES = 32768;
 
@@ -82,6 +90,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     // Shots, blood and the stains they leave. Particles: the fountain's water layer keeps its own.
     particle: { maxParticlesPerThread: 16384, decals: true, decalsTileSize: 256, decalsResolution: DECAL_RESOLUTION },
     bullet: { maxBullets: 512, maxImpactsPerFrame: 128 },
+    // The police find their way round the houses (policia.js): cells small enough to leave the sidewalks open.
+    navigation: { ...BASE.navigation, cellSize: NAV_CELL },
     lighting: { ...BASE.lighting, maxFlashes: 16 },
     // Big Blast's fire, smoke and clods, for the rockets and the grenades.
     // and the gore of the people a blast tears apart (LPC Blast's), sorted with the entities.
@@ -100,6 +110,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     },
     LpcCharacters: {
       ...CIVILIAN_ASSETS,
+      ...POLICE_ASSETS,
       [PLAYER_CHARACTER]: { url: `/demos/img/lpc/${PLAYER_FILE}.lpc`, excludedActions: allActionsBut(PLAYER_ACTIONS) },
     },
   };
@@ -117,9 +128,16 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Molotov, 16],
     [Fuego, 24],
     [AutoQuemado, 64],
+    // The police (policia.js): the station that runs them, officers on foot, patrol cars.
+    [Comisaria, 1],
+    [Policia, MAX_OFFICERS],
+    [Patrullero, MAX_PATROLS],
   ];
 
   zoomTarget = START_ZOOM;
+  /** blockHouses(): how many houses the last frame saw, and whether they block the grid yet. */
+  housesSeen = 0;
+  housesBlocked = false;
   help = null;
   /** The page's own keydown listener for Shift+S (shiftS), null until create(). */
   shiftKeys = null;
@@ -155,6 +173,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     }
     this.focusX = x;
     this.focusY = y;
+    // The station first: the player's home and state are in it.
+    Comisaria.spawn({ x, y });
     Jugador.spawn({ x, y });
   }
 
@@ -169,6 +189,25 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     this.panel?.toggle();
     this.showHelp();
     this.letShiftSThrough();
+  }
+
+  update(dtRatio = 1) {
+    super.update(dtRatio);
+    this.blockHouses();
+  }
+
+  /**
+   * Once the houses are all up (as many as the frame before), they block the navigation grid's cells they touch: the
+   * police's flowfields go round them (policia.js). Once.
+   */
+  blockHouses() {
+    if (this.housesBlocked) return;
+    const count = CasaJuego.getAllActive().length;
+    if (count > 0 && count === this.housesSeen) {
+      NavGrid.updateNavGrid([...CasaJuego.getAllActive()]);
+      this.housesBlocked = true;
+    }
+    this.housesSeen = count;
   }
 
   /**

@@ -13,6 +13,7 @@ import { Caminante } from '../buenosAiresScene/walkers.js';
 import { META, PersonaState } from '../buenosAiresScene/town.js';
 import { blownParts, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { DEATH_BLOOD, DEATH_DROPS, DROP_SCALE, hitPerson } from './effects.js';
+import { killed } from './busqueda.js';
 
 const {
   Collider, Component, Decal, GameObject, LpcAnimComponent, ParticleEmitter, RigidBody, ShadowCaster,
@@ -25,6 +26,10 @@ const ALL_CIVILIANS = Array.from({ length: 43 }, (_, k) => `${k % 2 ? 'w' : 'm'}
 const ASKED = Number.parseInt(String(WEED.params?.get('lpcPeople') ?? ''), 10);
 /** The characters the barrio's people are (?lpcPeople=1 to 43; 12 by default: each one loaded is about 1 MB). */
 export const CIVILIANS = ALL_CIVILIANS.slice(0, Number.isFinite(ASKED) ? Math.min(Math.max(ASKED, 1), 43) : 12);
+/** The police's characters (policia.js's officers), after the civilians in PEOPLE. */
+export const POLICE_CHARACTERS = ['police-man', 'police-woman'];
+/** Everyone a person can be: CivilState.character is an index in it. */
+export const PEOPLE = [...CIVILIANS, ...POLICE_CHARACTERS];
 /** The actions they play: the rest of their files' take no room in the atlas. */
 export const CIVILIAN_ACTIONS = [
   'idle', 'walk', 'panic_run', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin', 'fall_forward', 'fall_backward',
@@ -50,6 +55,8 @@ const WALK_RATE_PER_SPEED = 1 / 30;
 export class CivilState extends Component {
   static ARRAY_SCHEMA = {
     character: Uint8Array,
+    /** 1 for a police officer (policia.js's Policia). */
+    officer: Uint8Array,
     size: Float32Array,
     dying: Uint8Array,
     dyingMs: Float32Array,
@@ -98,9 +105,10 @@ export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size) {
  * falls the other way; with no push it falls any way. A car's or a blast's push also throws blood along it. False when
  * it was already dead (two bullets, or a bullet and a bumper, in one frame).
  */
-export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT) {
+export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT, byPlayer = true) {
   if (PersonaState.person[index] !== 1 || Transform.active[index] !== 1) return false;
   PersonaState.person[index] = 0;
+  if (byPlayer) killed(CivilState.officer[index] === 1);
   const x = Transform.x[index];
   const y = Transform.y[index];
   ParticleEmitter.emitPreset(DEATH_BLOOD, x, y, 8, DEATH_DROPS.min + Math.floor(rng() * (DEATH_DROPS.max - DEATH_DROPS.min + 1)));
@@ -160,14 +168,15 @@ export const GIB_KICK = 400;
  * the kick (kickX, kickY: px/s, away from the blast) and stay on the floor as stains; no body, no death to play.
  * @returns {boolean} whether it was alive to burst
  */
-export function burstCivil(index, kickX, kickY) {
+export function burstCivil(index, kickX, kickY, byPlayer = true) {
   if (PersonaState.person[index] !== 1 || Transform.active[index] !== 1) return false;
   PersonaState.person[index] = 0;
+  if (byPlayer) killed(CivilState.officer[index] === 1);
   burstIntoGibs({
     x: Transform.x[index],
     y: Transform.y[index],
     z: Transform.z[index] || 0,
-    character: CIVILIANS[CivilState.character[index]] ?? CIVILIANS[0],
+    character: PEOPLE[CivilState.character[index]] ?? PEOPLE[0],
     direction: LpcAnimComponent.directionName(index) || 'down',
     kickX,
     kickY,
@@ -181,7 +190,7 @@ export function burstCivil(index, kickX, kickY) {
 
 /** Person `index`, dying, on the last frame of its death (or past DYING_MAX_MS): its body stamped, the entity gone. */
 function endOfDeath(index) {
-  const character = CIVILIANS[CivilState.character[index]] ?? CIVILIANS[0];
+  const character = PEOPLE[CivilState.character[index]] ?? PEOPLE[0];
   // The way the drawn body lies: along the side the character was drawn from (an .lpc character has four), back from
   // it when it fell back, toward it when it fell forward.
   const side = LpcAnimComponent.directionName(index);
@@ -212,6 +221,7 @@ export class Civil extends Caminante {
     const character = Math.floor(rng() * CIVILIANS.length);
     const size = SIZE_MIN + rng() * SIZE_MORE;
     CivilState.character[index] = character;
+    CivilState.officer[index] = 0;
     CivilState.size[index] = size;
     LpcAnimComponent.setAsset(index, CIVILIANS[character], 'idle');
     LpcAnimComponent.setFacingFrom(index, 'manual');
@@ -263,6 +273,8 @@ export class Civil extends Caminante {
     hitPerson(this.x, this.y, ownerId);
     // Pushed away from the shooter.
     const shooter = ownerId >= 0 && Transform.active[ownerId] === 1;
-    killCivil(this.index, shooter ? this.x - Transform.x[ownerId] : 0, shooter ? this.y - Transform.y[ownerId] : 0, DEATH.SHOT);
+    // The police's stray bullets are not the player's doing.
+    const byPlayer = !(shooter && CivilState.officer[ownerId] === 1);
+    killCivil(this.index, shooter ? this.x - Transform.x[ownerId] : 0, shooter ? this.y - Transform.y[ownerId] : 0, DEATH.SHOT, byPlayer);
   }
 }

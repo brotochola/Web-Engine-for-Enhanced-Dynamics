@@ -12,9 +12,10 @@
 import { Auto, AutoIA } from '../buenosAiresScene/cars.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
-import { hitCar } from './effects.js';
+import { hitCar, hitPerson } from './effects.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
-import { Civil, DEATH, killCivil } from './civil.js';
+import { Civil, DEATH, killCivil, stampLyingBody } from './civil.js';
+import { RESPAWN_MS, WANTED_FOR, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, startOver, wanted } from './busqueda.js';
 import { WEAPONS, fire } from './armas.js';
 import { AnimFsm, actionsOf } from './animacion.js';
 import { throwAt, Granada, Molotov } from './arrojables.js';
@@ -26,8 +27,12 @@ const {
 
 /** The player's .lpc character, by its asset name (buenosAiresGameScene.js loads it). */
 export const PLAYER_CHARACTER = 'jugador';
+/** How the player dies. */
+const PLAYER_DEATH = 'die_shot_gut';
 /** Every action the player plays: the rest of the file's take no room in the atlas. */
-export const PLAYER_ACTIONS = actionsOf([...new Set(WEAPONS.map((weapon) => weapon.anim).filter(Boolean))]);
+export const PLAYER_ACTIONS = [...actionsOf([...new Set(WEAPONS.map((weapon) => weapon.anim).filter(Boolean))]), PLAYER_DEATH];
+/** A police bullet takes this much of the player's health (17 hits). */
+const BULLET_HURTS = 0.06;
 /** The player's size: a little taller than the barrio's people (0.56 to 0.64 of a 64 px LPC frame). */
 const PLAYER_SCALE = 0.64;
 /** Walking speed, px/s across the screen; up and down the screen it covers the floor's SYN of it, the same metres. */
@@ -117,6 +122,8 @@ export class JugadorState extends Component {
 
 export class Jugador extends GameObject {
   static deriveSpeed = true;
+  // Its next shot, its pose machine and its death are this thread's fields: it ticks on the first logic worker.
+  static forceProcessOnLogicWorker = 0;
   // PersonaState: the barrio's cars brake for the player as for anyone in their lane.
   static components = [RigidBody, Collider, LpcAnimComponent, ShadowCaster, PersonaState, JugadorState];
 
@@ -126,6 +133,8 @@ export class Jugador extends GameObject {
   fired = false;
   /** Its poses with its weapon (animacion.js). */
   fsm = new AnimFsm();
+  /** How long it has been dead (ms), -1 alive. */
+  deadMs = -1;
 
   /** spawnConfig.weapon: the weapon it holds (an index in WEAPONS; the pistol when none). */
   onSpawned({ weapon = 0 } = {}) {
@@ -143,15 +152,30 @@ export class Jugador extends GameObject {
     JugadorState.weapon[index] = weapon < WEAPONS.length ? weapon : 0;
     this.nextShot = 0;
     this.fired = false;
+    this.deadMs = -1;
     this.fsm.reset();
+    setPlayer(index);
+  }
+
+  /** A bullet: blood, and the police's take its health (its own never reach it: they start past its collider). */
+  onGotShot(damage, hitX, hitY, ownerId) {
+    if (ownerId === this.index || this.deadMs >= 0) return;
+    hitPerson(this.x, this.y, ownerId);
+    hurtPlayer(BULLET_HURTS);
   }
 
   onDespawned() {
     this.personaState.person = 0;
   }
 
-  tick(dtRatio) {
+  tick(dtRatio, deltaTime) {
     if (!Transform.active[this.index]) return;
+    setPlayer(this.index);
+    if (this.deadMs >= 0 || playerHealth() <= 0) {
+      this.dead(deltaTime || 16);
+      Camera.followEntity(this.index, 0, FOLLOW_SMOOTH, dtRatio);
+      return;
+    }
     if (Keyboard.isPressed('e') && this.getIn()) return;
     this.pickWeapon();
     const aiming = Mouse.isButton0Down;
@@ -210,7 +234,36 @@ export class Jugador extends GameObject {
     const fromX = this.x + ux * (PERSON_RADIUS + 2);
     const fromY = this.y + uy * (PERSON_RADIUS + 2);
     fire(weapon, fromX, fromY, GUN_HEIGHT, ux, uy, this.index);
+    wanted(WANTED_FOR.SHOT);
     return true;
+  }
+
+  /**
+   * Dead: it falls (its death plays once) and slides to a stop; RESPAWN_MS later its body stays on the floor and the
+   * player starts over at home, healthy and wanted by nobody.
+   */
+  dead(deltaMs) {
+    const index = this.index;
+    if (this.deadMs < 0) {
+      this.deadMs = 0;
+      this.personaState.person = 0;
+      LpcAnimComponent.resume(index);
+      LpcAnimComponent.play(index, PLAYER_DEATH, false);
+    }
+    this.addAcceleration(-RigidBody.vx[index] * 4, -RigidBody.vy[index] * 4);
+    this.deadMs += deltaMs;
+    if (this.deadMs < RESPAWN_MS) return;
+    const p = partida();
+    if (p < 0) return;
+    // Its body, lying on its back, back from where it faced.
+    const side = LpcAnimComponent.directionName(index);
+    const fallX = side === 'left' ? 1 : side === 'right' ? -1 : 0;
+    const fallY = side === 'up' ? 1 : side === 'down' ? -1 : 0;
+    stampLyingBody(PLAYER_CHARACTER, true, this.x, this.y, fallX, fallY || (fallX ? 0 : -1), PLAYER_SCALE);
+    startOver();
+    const weapon = JugadorState.weapon[index];
+    this.despawn();
+    Jugador.spawn({ x: PartidaState.homeX[p], y: PartidaState.homeY[p], weapon });
   }
 
   /**
@@ -271,6 +324,65 @@ export function takeCar(car, footZoom, weapon = 0) {
   return !!taken;
 }
 
+/** Car Scene's handling (its force, grip and steering) on car `index`. */
+export function handleLikeCarScene(index) {
+  AutoState.driveForce[index] = CAR_DRIVE_FORCE;
+  AutoState.lateralGrip[index] = CAR_GRIP;
+  AutoState.turnTorque[index] = CAR_TURN_TORQUE;
+  AutoState.minSteerSpeed[index] = MIN_STEER_SPEED;
+  AutoState.minSteerFactor[index] = MIN_STEER_FACTOR;
+  AutoState.maxSteerSpeed[index] = MAX_STEER_SPEED;
+}
+
+/** Car `index` with nobody driving: the tyres hold and it rolls to a stop. */
+export function rollToStop(index, dtRatio) {
+  const vx = RigidBody.vx[index];
+  const vy = RigidBody.vy[index];
+  if (vx * vx + vy * vy < 1) return;
+  GameObject.getHeadingAxes(index, _heading);
+  const sideways = vx * _heading.rightX + vy * _heading.rightY;
+  RigidBody.ax[index] -= _heading.rightX * sideways * CAR_GRIP;
+  RigidBody.ay[index] -= _heading.rightY * sideways * CAR_GRIP;
+  const slow = Math.pow(EMPTY_CAR_SLOW_PER_FRAME, dtRatio || 1);
+  RigidBody.vx[index] = vx * slow;
+  RigidBody.vy[index] = vy * slow;
+}
+
+/**
+ * Car `index` driven for a frame: `forward` the throttle (1 ahead, -1 reverse, 0 none), `turn` the wheel (-1 left to 1
+ * right), `handbrake` less grip and slowing; the tyres' grip either way. The player's car (AutoJugador) and the police's
+ * (policia.js's Patrullero) drive with it.
+ */
+export function driveCar(index, forward, turn, handbrake, dtRatio) {
+  GameObject.getHeadingAxes(index, _heading);
+  const vx = RigidBody.vx[index];
+  const vy = RigidBody.vy[index];
+  const sideways = vx * _heading.rightX + vy * _heading.rightY;
+  const grip = AutoState.lateralGrip[index] * (handbrake ? HANDBRAKE_GRIP_SHARE : 1);
+  RigidBody.ax[index] -= _heading.rightX * sideways * grip;
+  RigidBody.ay[index] -= _heading.rightY * sideways * grip;
+  if (handbrake) {
+    const slow = Math.pow(HANDBRAKE_SLOW_PER_FRAME, dtRatio || 1);
+    RigidBody.vx[index] = vx * slow;
+    RigidBody.vy[index] = vy * slow;
+  }
+  if (forward) {
+    const push = AutoState.driveForce[index] * forward;
+    RigidBody.ax[index] += _heading.frontX * push;
+    RigidBody.ay[index] += _heading.frontY * push;
+  }
+  if (turn) {
+    const speedAlong = vx * _heading.frontX + vy * _heading.frontY;
+    const speed = Math.abs(speedAlong);
+    if (speed >= AutoState.minSteerSpeed[index]) {
+      const least = AutoState.minSteerFactor[index];
+      const steering = least + (1 - least) * Math.min(speed / AutoState.maxSteerSpeed[index], 1);
+      RigidBody.angularAccel[index] += turn * AutoState.turnTorque[index] * steering * (speedAlong >= 0 ? 1 : -1);
+    }
+  }
+  if (forward || turn) RigidBody.sleeping[index] = 0;
+}
+
 /**
  * The player's car: the barrio's car (its sheet, its body, its headlights, a police car's beacon) driven by the keyboard.
  * W and S (or the arrows) throttle and reverse, A and D steer, Space the hand brake. AutoState.drives is 1 while the
@@ -287,13 +399,7 @@ export class AutoJugador extends Auto {
 
   onSpawned(config = {}) {
     super.onSpawned({ ...config, drives: 1 });
-    const state = this.autoState;
-    state.driveForce = CAR_DRIVE_FORCE;
-    state.lateralGrip = CAR_GRIP;
-    state.turnTorque = CAR_TURN_TORQUE;
-    state.minSteerSpeed = MIN_STEER_SPEED;
-    state.minSteerFactor = MIN_STEER_FACTOR;
-    state.maxSteerSpeed = MAX_STEER_SPEED;
+    handleLikeCarScene(this.index);
     // Driven from the first frame; its neighbours are not read (the driver is the player).
     this.collider.visualRange = 0;
     this.conduccionState.footZoom = config.footZoom || 2;
@@ -317,6 +423,7 @@ export class AutoJugador extends Auto {
       this.roll(dtRatio);
       return;
     }
+    setPlayer(index);
     if (Keyboard.isPressed('e') && this.getOut()) return;
     this.drive(dtRatio);
     this.followWithCamera(dtRatio);
@@ -381,49 +488,12 @@ export class AutoJugador extends Auto {
     else if (back && !ahead) forward = -1;
     if (Keyboard.isDown('a') || Keyboard.isDown('arrowleft')) turn -= 1;
     if (Keyboard.isDown('d') || Keyboard.isDown('arrowright')) turn += 1;
-    const handbrake = Keyboard.isDown(' ');
-    GameObject.getHeadingAxes(index, _heading);
-    const vx = RigidBody.vx[index];
-    const vy = RigidBody.vy[index];
-    const sideways = vx * _heading.rightX + vy * _heading.rightY;
-    const grip = AutoState.lateralGrip[index] * (handbrake ? HANDBRAKE_GRIP_SHARE : 1);
-    RigidBody.ax[index] -= _heading.rightX * sideways * grip;
-    RigidBody.ay[index] -= _heading.rightY * sideways * grip;
-    if (handbrake) {
-      const slow = Math.pow(HANDBRAKE_SLOW_PER_FRAME, dtRatio || 1);
-      RigidBody.vx[index] = vx * slow;
-      RigidBody.vy[index] = vy * slow;
-    }
-    if (forward) {
-      const push = AutoState.driveForce[index] * forward;
-      RigidBody.ax[index] += _heading.frontX * push;
-      RigidBody.ay[index] += _heading.frontY * push;
-    }
-    if (turn) {
-      const speedAlong = vx * _heading.frontX + vy * _heading.frontY;
-      const speed = Math.abs(speedAlong);
-      if (speed >= AutoState.minSteerSpeed[index]) {
-        const least = AutoState.minSteerFactor[index];
-        const steering = least + (1 - least) * Math.min(speed / AutoState.maxSteerSpeed[index], 1);
-        RigidBody.angularAccel[index] += turn * AutoState.turnTorque[index] * steering * (speedAlong >= 0 ? 1 : -1);
-      }
-    }
-    if (forward || turn) RigidBody.sleeping[index] = 0;
+    driveCar(index, forward, turn, Keyboard.isDown(' '), dtRatio);
   }
 
   /** Nobody in it: the tyres hold and it rolls to a stop. */
   roll(dtRatio) {
-    const index = this.index;
-    const vx = RigidBody.vx[index];
-    const vy = RigidBody.vy[index];
-    if (vx * vx + vy * vy < 1) return;
-    GameObject.getHeadingAxes(index, _heading);
-    const sideways = vx * _heading.rightX + vy * _heading.rightY;
-    RigidBody.ax[index] -= _heading.rightX * sideways * CAR_GRIP;
-    RigidBody.ay[index] -= _heading.rightY * sideways * CAR_GRIP;
-    const slow = Math.pow(EMPTY_CAR_SLOW_PER_FRAME, dtRatio || 1);
-    RigidBody.vx[index] = vx * slow;
-    RigidBody.vy[index] = vy * slow;
+    rollToStop(this.index, dtRatio);
   }
 
   /** E: the player gets out by the driver's door (the left of its heading), or the other one if that side is blocked. */

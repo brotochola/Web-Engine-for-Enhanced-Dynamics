@@ -1,0 +1,391 @@
+// The police: how many come after the player and what they do.
+//
+//   Comisaria   the police station: one entity, nowhere to be seen, that holds the game's state (busqueda.js's
+//               PartidaState) and runs the police. By the player's stars it brings officers on foot and patrol cars
+//               from out of view, cools the stars down when no officer sees the player, and sends home those left far
+//               behind (all of them once the player is wanted by nobody).
+//   Policia     an officer on foot: an .lpc police character (a Civil, so it dies, bleeds and bursts as anyone does) that
+//               runs to the player along the barrio's navigation grid, stops in range, aims and shoots its pistol.
+//               Its stray bullets kill whoever they hit, but that is not the player's doing (civil.js).
+//   Patrullero  a patrol car (the barrio's police car, with its beacon) that drives at the player with the player's own
+//               handling (jugador.js's driveCar) and, near them, stops and lets out two officers. Then it is a parked car
+//               like any: shot, it burns and blows up; E takes it.
+
+import { Auto } from '../buenosAiresScene/cars.js';
+import { POLICE_SHEET } from '../buenosAiresScene/carModels.js';
+import { META, AutoState } from '../buenosAiresScene/town.js';
+import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
+import { Civil, CivilState, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS } from './civil.js';
+import { AnimFsm, actionsOf } from './animacion.js';
+import { WEAPONS, fire } from './armas.js';
+import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
+import { hitCar } from './effects.js';
+import { driveCar, handleLikeCarScene, rollToStop } from './jugador.js';
+import {
+  PartidaState, SIGHT_PX, STAR_HEAT, UNSEEN_MS, partida, playerHealth, playerIndex, starsOf,
+} from './busqueda.js';
+
+const {
+  Camera, Collider, Component, GameObject, LpcAnimComponent, NavGrid, RigidBody, ShadowCaster, Transform, rng,
+} = WEED;
+
+/** The actions an officer plays: a civilian's (its deaths) and the pistol's poses. */
+export const POLICE_ACTIONS = [...new Set([...CIVILIAN_ACTIONS, ...actionsOf(['pistol'])])];
+
+/** Officers on foot and patrol cars after the player, by stars (0 to 5). */
+export const OFFICERS_BY_STAR = Object.freeze([0, 2, 4, 7, 10, 14]);
+export const PATROLS_BY_STAR = Object.freeze([0, 0, 1, 2, 3, 4]);
+/** At most this many of each in the pools. */
+export const MAX_OFFICERS = 24;
+export const MAX_PATROLS = 6;
+
+/** An officer runs this fast (px/s across the screen; up and down it covers SYN of it): the player walks 55, runs 121. */
+const OFFICER_SPEED = 85;
+const OFFICER_GRIP = 8;
+/** Wanted by nobody, it walks off this fast (px/s), out of view, where the station sends it home. */
+const OFFICER_WALK = 30;
+/** It stops and shoots this near the player (px). */
+const SHOOT_PX = 190;
+/** Its pistol: a shot every 0.7 to 1.4 s, this far off true (radians, either way). */
+const SHOT_EVERY_MS = 700;
+const SHOT_EVERY_MORE_MS = 700;
+const AIM_ERROR = 0.12;
+const GUN_HEIGHT = 20;
+const PISTOL = WEAPONS[0];
+/** An officer's size, of a 64 px LPC frame: a little taller than most. */
+const OFFICER_SIZE = 0.6;
+
+/** A patrol car lets its officers out this near the player (px). */
+const PATROL_STOP_PX = 240;
+/** Stuck (slower than STUCK_SPEED this long, ms), it backs up for BACK_UP_MS turning the other way. */
+const STUCK_SPEED = 15;
+const STUCK_MS = 1200;
+const BACK_UP_MS = 900;
+
+/** The police come from this far past the edge of the view (px), and go home past DESPAWN_PX from the player. */
+const SPAWN_MARGIN = 90;
+const DESPAWN_PX = 1900;
+/** The station looks after the police this often (frames). */
+const STATION_EVERY = 6;
+
+const _way = { x: 0, y: 0 };
+const _heading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
+const _doing = { moving: false, running: false, aiming: false, firing: false };
+
+/**
+ * (outX, outY) set toward (toX, toY) from (x, y) along the navigation grid, a unit vector on the floor; straight at it
+ * where the grid has no answer yet (the same cell, or a field being worked out).
+ */
+function wayTo(x, y, toX, toY, out) {
+  NavGrid.requestVector(x, y, toX, toY, out);
+  let wx = out.x;
+  let wy = out.y;
+  if (wx === 0 && wy === 0) {
+    wx = toX - x;
+    wy = toY - y;
+  }
+  const length = Math.sqrt(wx * wx + wy * wy) || 1;
+  out.x = wx / length;
+  out.y = wy / length;
+}
+
+export class Policia extends Civil {
+  static tickInterval = 1;
+  // Its pose machine and its next shot are this thread's fields: every officer ticks on the first logic worker.
+  static forceProcessOnLogicWorker = 0;
+
+  /** Its poses with its pistol (animacion.js). */
+  fsm = new AnimFsm();
+  /** performance.now() of its next shot. */
+  nextShot = 0;
+
+  dressUp() {
+    const index = this.index;
+    const k = Math.floor(rng() * POLICE_CHARACTERS.length);
+    CivilState.character[index] = CIVILIANS.length + k;
+    CivilState.officer[index] = 1;
+    CivilState.size[index] = OFFICER_SIZE;
+    CivilState.dying[index] = 0;
+    LpcAnimComponent.setAsset(index, POLICE_CHARACTERS[k], 'idle');
+    LpcAnimComponent.setFacingFrom(index, 'manual');
+    LpcAnimComponent.setFacing(index, Math.PI / 2);
+    ShadowCaster.setFootLength(index, 3);
+    Collider.setIsTrigger(index, 0);
+    this.setScale(OFFICER_SIZE, OFFICER_SIZE);
+    this.action = '';
+    this.fsm.reset();
+    this.nextShot = performance.now() + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
+  }
+
+  /** Alive, it goes for the player: runs there, then stands and shoots. Dying, it dies as anyone (Civil). */
+  tick(dtRatio, deltaTime) {
+    const index = this.index;
+    if (!Transform.active[index]) return;
+    if (CivilState.dying[index] === 1) {
+      super.tick(dtRatio, deltaTime);
+      return;
+    }
+    const now = performance.now();
+    const target = playerIndex();
+    _doing.moving = false;
+    _doing.running = false;
+    _doing.aiming = false;
+    _doing.firing = false;
+    let wantX = 0;
+    let wantY = 0;
+    const p = partida();
+    const wanted = p >= 0 && PartidaState.stars[p] > 0;
+    if (target >= 0 && !wanted) {
+      // Nobody wanted: it walks away from the player.
+      const dx = this.x - Transform.x[target];
+      const dy = this.y - Transform.y[target];
+      const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+      wantX = (dx / distance) * OFFICER_WALK;
+      wantY = (dy / distance) * OFFICER_WALK * META.SYN;
+      LpcAnimComponent.setFacing(index, Math.atan2(dy / META.SYN, dx));
+      _doing.moving = true;
+      RigidBody.sleeping[index] = 0;
+    } else if (target >= 0 && playerHealth() > 0) {
+      const dx = Transform.x[target] - this.x;
+      const dy = Transform.y[target] - this.y;
+      const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+      if (distance > SHOOT_PX) {
+        wayTo(this.x, this.y, Transform.x[target], Transform.y[target], _way);
+        wantX = _way.x * OFFICER_SPEED;
+        wantY = _way.y * OFFICER_SPEED * META.SYN;
+        LpcAnimComponent.setFacing(index, Math.atan2(_way.y, _way.x));
+        _doing.moving = true;
+        _doing.running = true;
+        RigidBody.sleeping[index] = 0;
+      } else {
+        LpcAnimComponent.setFacing(index, Math.atan2(dy / META.SYN, dx));
+        _doing.aiming = true;
+        if (now >= this.nextShot) {
+          this.nextShot = now + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
+          this.shoot(dx / distance, dy / distance);
+          _doing.firing = true;
+        }
+      }
+    }
+    this.addAcceleration((wantX - RigidBody.vx[index]) * OFFICER_GRIP, (wantY - RigidBody.vy[index]) * OFFICER_GRIP);
+    this.fsm.next(index, now, 'pistol', _doing);
+  }
+
+  /** Its pistol along (ux, uy), a little off. */
+  shoot(ux, uy) {
+    const turn = (rng() * 2 - 1) * AIM_ERROR;
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    const dirX = ux * c - uy * s;
+    const dirY = ux * s + uy * c;
+    const fromX = this.x + dirX * (PERSON_RADIUS + 2);
+    const fromY = this.y + dirY * (PERSON_RADIUS + 2);
+    fire(PISTOL, fromX, fromY, GUN_HEIGHT, dirX, dirY, this.index);
+  }
+}
+
+/** A patrol car's chase: 0 after the player, 1 its officers out (a parked car); how long it has been stuck or backing up. */
+export class PatrulleroState extends Component {
+  static ARRAY_SCHEMA = {
+    phase: Uint8Array,
+    stuckMs: Float32Array,
+    backUpMs: Float32Array,
+  };
+}
+
+export class Patrullero extends Auto {
+  static components = [...Auto.components, DanoState, PatrulleroState];
+
+  static onGotShot(i, damage, hitX, hitY, ownerId) {
+    hitCar(hitX, hitY, ownerId);
+    damageCar(i, BULLET_DAMAGE);
+  }
+
+  onSpawned(config = {}) {
+    super.onSpawned({ ...config, sheet: POLICE_SHEET, drives: 1 });
+    const index = this.index;
+    handleLikeCarScene(index);
+    // It reads nobody's lane: it goes for the player.
+    this.collider.visualRange = 0;
+    DanoState.health[index] = 1;
+    DanoState.burning[index] = 0;
+    PatrulleroState.phase[index] = 0;
+    PatrulleroState.stuckMs[index] = 0;
+    PatrulleroState.backUpMs[index] = 0;
+  }
+
+  tick(dtRatio, deltaTime) {
+    super.tick();
+    const index = this.index;
+    if (!Transform.active[index]) return;
+    const deltaMs = deltaTime || 16;
+    if (carDamageTick(index, deltaMs)) return;
+    const target = playerIndex();
+    const p = partida();
+    if (PatrulleroState.phase[index] !== 0 || target < 0 || playerHealth() <= 0 || p < 0 || PartidaState.stars[p] === 0) {
+      rollToStop(index, dtRatio);
+      return;
+    }
+    const dx = Transform.x[target] - this.x;
+    const dy = Transform.y[target] - this.y;
+    if (dx * dx + dy * dy < PATROL_STOP_PX * PATROL_STOP_PX) {
+      this.letOut();
+      return;
+    }
+    // Backing up out of where it got stuck, the wheel the other way.
+    GameObject.getHeadingAxes(index, _heading);
+    wayTo(this.x, this.y, Transform.x[target], Transform.y[target], _way);
+    const cross = _heading.frontX * _way.y - _heading.frontY * _way.x;
+    const turn = Math.max(-1, Math.min(1, cross * 3));
+    if (PatrulleroState.backUpMs[index] > 0) {
+      PatrulleroState.backUpMs[index] -= deltaMs;
+      driveCar(index, -1, -turn, false, dtRatio);
+      return;
+    }
+    if (RigidBody.speed[index] < STUCK_SPEED) PatrulleroState.stuckMs[index] += deltaMs;
+    else PatrulleroState.stuckMs[index] = 0;
+    if (PatrulleroState.stuckMs[index] > STUCK_MS) {
+      PatrulleroState.stuckMs[index] = 0;
+      PatrulleroState.backUpMs[index] = BACK_UP_MS;
+    }
+    // Facing away, it turns hard and slows; facing the way, full ahead.
+    const along = _heading.frontX * _way.x + _heading.frontY * _way.y;
+    driveCar(index, along > -0.2 ? 1 : 0.5, turn, along < 0.3 && RigidBody.speed[index] > 160, dtRatio);
+  }
+
+  /** Near the player: it brakes and two officers get out, one by each door. */
+  letOut() {
+    const index = this.index;
+    PatrulleroState.phase[index] = 1;
+    AutoState.drives[index] = 0;
+    GameObject.getHeadingAxes(index, _heading);
+    const side = AutoState.halfWidth[index] + 8;
+    for (const way of [-1, 1]) {
+      Policia.spawn({ x: this.x + _heading.rightX * side * way, y: this.y + _heading.rightY * side * way });
+    }
+  }
+
+  onCollisionEnter(other) {
+    const index = this.index;
+    const dvx = RigidBody.vx[other] - RigidBody.vx[index];
+    const dvy = RigidBody.vy[other] - RigidBody.vy[index];
+    const damage = crashDamage(Math.sqrt(dvx * dvx + dvy * dvy));
+    if (damage > 0) damageCar(index, damage);
+  }
+}
+
+/**
+ * The police station: the game's state (PartidaState) and the police. Spawned once, where the player starts (its home).
+ */
+export class Comisaria extends GameObject {
+  /** busqueda.js's partida() finds the entity whose class says this. */
+  static holdsPartida = true;
+  static components = [PartidaState];
+  static tickInterval = STATION_EVERY;
+
+  onSpawned({ x = 0, y = 0 } = {}) {
+    const i = this.index;
+    PartidaState.heat[i] = 0;
+    PartidaState.stars[i] = 0;
+    PartidaState.health[i] = 1;
+    PartidaState.player[i] = -1;
+    PartidaState.unseenMs[i] = 0;
+    PartidaState.kills[i] = 0;
+    PartidaState.officers[i] = 0;
+    PartidaState.patrols[i] = 0;
+    PartidaState.homeX[i] = x;
+    PartidaState.homeY[i] = y;
+  }
+
+  tick(dtRatio, deltaTime) {
+    const p = this.index;
+    const deltaMs = (deltaTime || 16) * STATION_EVERY;
+    const target = playerIndex();
+    const stars = PartidaState.stars[p];
+    const px = target >= 0 ? Transform.x[target] : PartidaState.homeX[p];
+    const py = target >= 0 ? Transform.y[target] : PartidaState.homeY[p];
+
+    // Count them, send home the ones left behind (all of them out of view once nobody is wanted), see who sees the player.
+    const officerType = Policia.entityType;
+    const patrolType = Patrullero.entityType;
+    const types = Transform.entityType;
+    const active = Transform.active;
+    let officers = 0;
+    let patrols = 0;
+    let seen = false;
+    for (let i = 0; i < types.length; i++) {
+      if (active[i] !== 1) continue;
+      const type = types[i];
+      if (type !== officerType && type !== patrolType) continue;
+      const dx = Transform.x[i] - px;
+      const dy = Transform.y[i] - py;
+      const distanceSq = dx * dx + dy * dy;
+      if (distanceSq > DESPAWN_PX * DESPAWN_PX || (stars === 0 && !inView(Transform.x[i], Transform.y[i], 0))) {
+        if (type === officerType ? CivilState.dying[i] !== 1 : true) GameObject.despawn(i);
+        continue;
+      }
+      if (type === officerType) {
+        if (CivilState.dying[i] === 1) continue;
+        officers++;
+        if (distanceSq < SIGHT_PX * SIGHT_PX) seen = true;
+      } else {
+        patrols++;
+      }
+    }
+    PartidaState.officers[p] = officers;
+    PartidaState.patrols[p] = patrols;
+
+    // Unseen long enough, a star is lost.
+    if (stars > 0 && !seen) {
+      PartidaState.unseenMs[p] += deltaMs;
+      if (PartidaState.unseenMs[p] >= UNSEEN_MS) {
+        PartidaState.unseenMs[p] = 0;
+        const heat = stars >= 2 ? STAR_HEAT[stars - 2] : 0;
+        PartidaState.heat[p] = heat;
+        PartidaState.stars[p] = starsOf(heat);
+      }
+    } else {
+      PartidaState.unseenMs[p] = 0;
+    }
+
+    // More of them, one at a time, from out of view.
+    if (target < 0 || playerHealth() <= 0) return;
+    if (officers < OFFICERS_BY_STAR[stars]) spawnOutOfView(Policia, px, py, false);
+    else if (patrols < PATROLS_BY_STAR[stars]) spawnOutOfView(Patrullero, px, py, true);
+  }
+}
+
+/** Whether (x, y) is in the camera's view, grown by `margin` px. */
+function inView(x, y, margin) {
+  const minX = Camera.minX;
+  if (!Number.isFinite(minX)) return false;
+  return x > minX - margin && x < Camera.maxX + margin && y > Camera.minY - margin && y < Camera.maxY + margin;
+}
+
+/**
+ * One of `EntityClass` just out of view around (px, py): on a street (a car) or anywhere the navigation grid can walk
+ * (an officer), facing the player. False when no place was found this time.
+ */
+function spawnOutOfView(EntityClass, px, py, onStreet) {
+  const halfW = Number.isFinite(Camera.minX) ? (Camera.maxX - Camera.minX) / 2 : 400;
+  const halfH = Number.isFinite(Camera.minY) ? (Camera.maxY - Camera.minY) / 2 : 240;
+  const radius = Math.sqrt(halfW * halfW + halfH * halfH) + SPAWN_MARGIN;
+  const start = rng() * Math.PI * 2;
+  for (let k = 0; k < 16; k++) {
+    const angle = start + (k / 16) * Math.PI * 2;
+    const reach = radius + rng() * 120;
+    const x = px + Math.cos(angle) * reach;
+    const y = py + Math.sin(angle) * reach * META.SYN;
+    if (x < 0 || y < 0 || x > META.WW || y > META.WH) continue;
+    if (inView(x, y, SPAWN_MARGIN * 0.5)) continue;
+    if (onStreet) {
+      NavGrid.requestVectorFromStaticFlowfield('calles', x, y, _way);
+      if (_way.x === 0 && _way.y === 0) continue;
+    } else if (!NavGrid.isPositionWalkable(x, y)) {
+      continue;
+    }
+    const rotation = Math.atan2(py - y, px - x);
+    return !!EntityClass.spawn({ x, y, rotation });
+  }
+  return false;
+}

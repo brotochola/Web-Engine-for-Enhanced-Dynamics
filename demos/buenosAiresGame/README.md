@@ -54,6 +54,19 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
   and a burnt wreck (`AutoQuemado`, the pack's `quemado_*`) takes their place: a body a blast can push and turn.
   Moving, a car leaves dust and exhaust behind it. Every blast hurts by distance and pushes (`Box2d.explode`), so
   cars set each other off.
+- The police (`policia.js`, `busqueda.js`). Shots, deaths and blown cars raise the player's heat, and the heat its
+  stars (0 to 5: one for the first death, five for a massacre). By the stars, officers on foot (2, 4, 7, 10, 14) and
+  patrol cars (from 2 stars: 1 to 4) come from out of view. An officer (`Policia`, an .lpc police character and a
+  `Civil`: it dies, bleeds and bursts as anyone) runs to the player round the houses (the navigation grid, the houses
+  blocking its cells), stops 190 px away and shoots its pistol. A patrol car (`Patrullero`) drives at the player with the
+  player's handling, backs up when stuck, and near the player stops and lets out two officers; then it is a parked
+  police car (E takes it). No officer seeing the player for 9 s costs a star. At 0 stars they walk away and go home out
+  of view. Their stray bullets kill whoever they hit, which is not the player's doing.
+- The player has health: a police bullet takes 6 % of it, a blast by how near. At 0 it dies, and 3.5 s later its body
+  stays on the floor and it starts over where it started, healthy and wanted by nobody. In a car the car takes the
+  bullets (and the player jumps out before it blows up).
+- The game's state (heat, stars, health, kills, which entity the player is) is in `PartidaState`, on one entity (the
+  police station, `Comisaria`) that every thread finds once: the HUD will read it there.
 - Shift+S reaches the scene although the engine's debug panel takes Shift+S for itself (the scene listens to the window).
 - The barrio's cars brake for the player as for anyone in their lane (it carries `PersonaState`).
 
@@ -70,6 +83,8 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 - `arrojables.js`: what is thrown (`Arrojable`, `Granada`, `Molotov`) and the molotov's fire (`Fuego`).
 - `danos.js` and `vidaAuto.js`: the cars' health, smoke, fire, blast and wreck.
 - `explosion.js`: a blast (Big Blast's particles, a flash, Box2D's push, the dead).
+- `busqueda.js`: the game's state (`PartidaState`): heat and stars, the player's health, who the player is.
+- `policia.js`: the station that runs the police (`Comisaria`), the officers (`Policia`) and the patrol cars (`Patrullero`).
 
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).
 

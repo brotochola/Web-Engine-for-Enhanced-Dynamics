@@ -18,6 +18,9 @@ const { AutoQuemado, WRECK_SHEETS, wreckOf, crashDamage } = await import('../bue
 const { DanoState } = await import('../buenosAiresGame/vidaAuto.js');
 const { AutoIAJuego, AutoEstacionadoJuego } = await import('../buenosAiresGame/targets.js');
 const { Auto } = await import('../buenosAiresScene/cars.js');
+const { Comisaria, Policia, Patrullero, POLICE_ACTIONS, OFFICERS_BY_STAR, PATROLS_BY_STAR, MAX_OFFICERS, MAX_PATROLS } = await import('../buenosAiresGame/policia.js');
+const { PartidaState, STAR_HEAT, starsOf } = await import('../buenosAiresGame/busqueda.js');
+const { POLICE_CHARACTERS, PEOPLE } = await import('../buenosAiresGame/civil.js');
 
 test('the game keeps every pool of the demo, each as the game\'s class, and adds the player on foot and at the wheel', () => {
   const demo = new Map(BuenosAiresScene.entities);
@@ -123,4 +126,42 @@ test('every car has its health, and a burnt wreck to become', () => {
   }
   assert.equal(crashDamage(50), 0, 'a nudge does nothing');
   assert.ok(crashDamage(600) > crashDamage(300));
+});
+
+test('the police: a station holding the game, officers (people who die as anyone) and patrol cars, by the stars', () => {
+  const game = new Map(BuenosAiresGameScene.entities);
+  assert.equal(game.get(Comisaria), 1, 'one station');
+  assert.ok(Comisaria.components.includes(PartidaState));
+  assert.equal(Comisaria.holdsPartida, true);
+  assert.ok(game.get(Policia) >= MAX_OFFICERS);
+  assert.ok(game.get(Patrullero) >= MAX_PATROLS);
+  assert.ok(Policia.prototype instanceof Civil, 'an officer dies, bleeds and bursts as a civilian');
+  assert.ok(Patrullero.prototype instanceof Auto);
+  assert.ok(Patrullero.components.includes(DanoState), 'a patrol car burns and blows up as any car');
+  // 0 to 5 stars, never more of them than the pools hold, more for more stars.
+  assert.equal(OFFICERS_BY_STAR.length, 6);
+  assert.equal(PATROLS_BY_STAR.length, 6);
+  assert.ok(Math.max(...OFFICERS_BY_STAR) <= MAX_OFFICERS && Math.max(...PATROLS_BY_STAR) <= MAX_PATROLS);
+  for (let k = 1; k < 6; k++) assert.ok(OFFICERS_BY_STAR[k] >= OFFICERS_BY_STAR[k - 1]);
+  assert.equal(OFFICERS_BY_STAR[0] + PATROLS_BY_STAR[0], 0, 'nobody comes for a player wanted by nobody');
+  // The heat each star needs.
+  assert.equal(starsOf(0), 0);
+  for (let k = 0; k < STAR_HEAT.length; k++) {
+    assert.equal(starsOf(STAR_HEAT[k]), k + 1);
+    assert.equal(starsOf(STAR_HEAT[k] - 0.01), k);
+  }
+  assert.equal(starsOf(1000), 5);
+  // Their characters, loaded with their pistol's poses and their deaths.
+  const lpc = BuenosAiresGameScene.assets.LpcCharacters;
+  for (const name of POLICE_CHARACTERS) {
+    assert.ok(lpc[name], name);
+    assert.ok(PEOPLE.includes(name));
+    for (const action of ['pistol_run', 'pistol_aim', 'pistol_shoot', 'die_shot_gut']) {
+      assert.ok(POLICE_ACTIONS.includes(action), action);
+      assert.ok(!lpc[name].excludedActions.includes(action), `${name} keeps ${action}`);
+    }
+  }
+  // The player dies too.
+  assert.ok(PLAYER_ACTIONS.includes('die_shot_gut'));
+  assert.ok(!lpc[PLAYER_CHARACTER].excludedActions.includes('die_shot_gut'));
 });
