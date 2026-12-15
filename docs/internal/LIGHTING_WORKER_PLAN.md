@@ -598,6 +598,8 @@ with E-657's LTP-0.
 
 ### LW-4: the walls follow the tick
 
+Its own register row, E-658 (the walls' sweep follows DX-LIGHTTICK): the owner decided it ships without the worker.
+
 - **What changes.** The sweep runs only on the frame whose rows a light frame reads. Pixi reads the buffer swept
   last (the walls' state word), so a forced frame draws the newest rows. It ships on its own, and the worker's
   schedule inherits it.
@@ -786,20 +788,21 @@ on Playwright's Chromium (Radeon).
 
 Also decided that day: one or two frames of delay are fine for lights, shading and shadows, in any mix.
 
-**Open, with this plan's recommendation:**
+**Decided by the owner later on 2026-12-14** (he took this plan's recommendations):
 
 5. **The picture.** A mover's shadow two frames behind; a flash one or two frames late among walls; two frames of old
-   shadows after a cut. Recommended: decide from LW-8's films; keep "dark until the worker has seen it" for new lamps
-   among walls.
-6. **LW-4 on its own.** At an interval above 1 a forced frame would draw walls' rows up to N − 1 frames old, as the
-   maps already are. Recommended: yes.
-7. **Memory.** Two light slots: no change from today. A third (+4 MB in the heavy case) only if the worker's skips
-   show in LW-8's counters. Recommended: two.
+   shadows after a cut. Decided from LW-8's films; new lamps among walls stay dark until the worker has seen them.
+6. **LW-4 on its own.** Yes: it ships without the worker, as its own register row. At an interval above 1 a forced
+   frame draws walls' rows up to N − 1 frames old, as the maps already are.
+7. **Memory.** Two light slots, no change from today. A third (+4 MB in the heavy case) only if the worker's skips show
+   in LW-8's counters. (Taken with the rest of the recommendations; not put to him on its own.)
 8. **The rule.** `lighting.enabled` and (`lighting.shadows` or `lighting.walls`), read at load, with no machine test.
-   Recommended as written.
-9. **The worker in the public types.** `SceneWorkers` in `types/weed.d.ts` and the performance panel would list the
-   lighting worker beside the others. Recommended: yes, as every worker kind is listed.
-10. **The MiscWorker.** Two plans, two workers, one shared first sitting. Recommended as in "One plan or two".
+9. **The worker in the public types.** Yes: `SceneWorkers` in `types/weed.d.ts` and the performance panel list the
+   lighting worker beside the others.
+10. **The MiscWorker.** Two plans, two workers, one shared first sitting, as in "One plan or two".
+    `LOGIC_TO_PARTICLE_WORKER_PLAN.md` (E-657) carries the MiscWorker's side.
+
+Still open: the MiscWorker's name (E-657's plan, "A question for the owner").
 
 ## What was verified in code, and what is inferred
 

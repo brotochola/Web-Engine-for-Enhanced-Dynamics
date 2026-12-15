@@ -1,6 +1,7 @@
 # Logic0's entity lists kept by the particle worker (E-657): a plan
 
-Status: a plan, not started (2026-12-14). Nothing in it is built or measured. Register row E-657.
+Status: a plan, not started (2026-12-14). Nothing in it is built or measured. Register row E-657. Its split with the
+lighting worker (E-563) was decided the same day: see "The MiscWorker and the lighting worker".
 
 The owner's proposal (2026-12-14): the entity lists that logic0 keeps today could be kept by the particle worker.
 After DX-GPUDECALS (decals entirely on the GPU) and DX-GPUDECO (every decoration on one GPU path), the particle worker
@@ -157,6 +158,30 @@ each would get its own row only if LTP-0's traces show it costing.
 
 The rest of logic's engine passes (collisions, messages, screen, directions, animation ends, impacts) end in a call to
 the game's code. That code lives on its logic worker, so those passes stay there.
+
+## The MiscWorker and the lighting worker
+
+Decided by the owner on 2026-12-14: **two plans, two workers.** This plan is the MiscWorker's (the particle worker
+turned into the engine's chores worker). The light's CPU work goes to a worker of its own, E-563
+([`LIGHTING_WORKER_PLAN.md`](./LIGHTING_WORKER_PLAN.md)), one or two frames behind the sprites. That plan's section
+"The lighting worker and the MiscWorker" holds the inventory of work a helper could take, with what each piece reads,
+when it can start and the delay it tolerates.
+
+- **The MiscWorker's work:** the entity lists' merge and the queries' publish (this plan), bullets, navigation (flowfields,
+  A*, the walkability rebuild) and cell sleeping. Later, only if LTP-0's trace shows it: the contact ring's split (see
+  "Not in this plan").
+- **Not the MiscWorker's:** anything of the light or the render queue. E-646 (the particle worker's free time) left "a
+  part of pre-render" as a candidate; the lighting worker takes it.
+- **Why not one worker for both:** their deadlines clash. The lists must be merged between logic's bell (about 2 ms into
+  the vsync) and the next logic frame, which waits for them under 1 ms. The light pass starts at the vsync's start and
+  holds its thread 1 to 4 ms, up to 2 ms inside one kernel call. Their wake, memory and tolerance differ too.
+- **What the two plans share:**
+  - **The first sitting.** LTP-0 and LW-0 use the same tools and three of the same scenes (Predator calm, fight, and
+    light3d by night): one sitting, two records.
+  - **The order of the worker-kind edits.** Both touch the same lists of worker kinds (`LIGHTING_WORKER_PLAN.md`,
+    "Appendix: adding a worker kind"). LW-5 (the lighting worker's kind) goes first; the rename to `MiscWorker` after
+    it, never at once.
+  - **One run at the end** with both built, on 4 cores and on the phone.
 
 ## A question for the owner
 
