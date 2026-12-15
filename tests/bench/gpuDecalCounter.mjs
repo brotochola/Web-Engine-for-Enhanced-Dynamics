@@ -186,7 +186,7 @@ export class DecalCounter {
 
   /**
    * One look at the rings: every STAY call published since the last look is counted, for at most `budgetMs` of this
-   * thread's time (a mega blast is 230 000 particles, 130 ms of counting; the calls left wait for the next look, and the
+   * thread's time (a mega blast is 230 000 particles, 60 ms of counting in Node; the calls left wait for the next look, and the
    * ring holds them meanwhile).
    * @param {Array<null | { rings: object[] }>} layers GpuParticles.layers
    * @param {number} nowMs the sim clock

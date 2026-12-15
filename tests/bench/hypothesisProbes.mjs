@@ -214,4 +214,62 @@ export function checkProbe(id, stats, expected) {
   };
 }
 
+/**
+ * DX-GPUDECALS step 0: the same refusal for a run of gpuDecalCounts.mjs, which counts what a scene would feed the
+ * design's landing draw from the GPU particle rings. A run of a scene whose particles never stay on the floor, or whose
+ * calls the counter lost, prints zeros or low numbers that read as a premise ("the candidates are few") and are only a run
+ * that did not exercise the path: the lesson of this file, for a counter in place of a load key.
+ *
+ * @param {object} summary DecalCounter.summary()'s result (tests/bench/gpuDecalCounter.mjs)
+ * @param {{ decals?: boolean }} [run] what the page says of the scene (config.particle.decals)
+ * @returns {{ok: boolean, code: string, weak?: boolean, detail: string}}
+ */
+export function checkDecalCounts(summary, run = {}) {
+  const calls = summary?.calls;
+  if (!calls) return { ok: false, code: 'NO_SUMMARY', detail: 'no counts: the counter returned no summary' };
+  if (run.decals === false) {
+    return {
+      ok: false,
+      code: 'DECALS_OFF',
+      detail: 'config.particle.decals is off: a stayOnTheFloor particle despawns at the floor, so there is nothing to stamp and nothing to count',
+    };
+  }
+  if (calls.stayCallsRead === 0) {
+    return {
+      ok: false,
+      code: 'NO_STAY_CALLS',
+      detail: 'no stayOnTheFloor call was read since the scene began: its candidates are 0 because nothing emitted one, not because the design needs few',
+    };
+  }
+  if (calls.missed > 0 || calls.lapped > 0) {
+    return {
+      ok: false,
+      code: 'CALLS_LOST',
+      detail:
+        `${calls.missed} calls were overwritten before the counter read them and ${calls.lapped} were lapped while it read: the counts are low by those. ` +
+        'Read the rings more often or give the reads more of the main thread (--poll-ms, --budget-ms).',
+    };
+  }
+  if (summary.landings.framesOver0 === 0) {
+    return {
+      ok: false,
+      code: 'NO_LANDINGS',
+      detail:
+        `${calls.stayCallsRead} STAY calls were read, but none lands in the ${summary.window.frames} frames reported: the burst came before the window, ` +
+        'or every particle ends in the air. Move --warmup-ms or --window-ms to where the scene emits them.',
+    };
+  }
+  const unknown = calls.stampsOfUnknownTexture;
+  return {
+    ok: true,
+    code: 'OK',
+    weak: unknown > 0,
+    detail:
+      `${calls.stayCallsRead} STAY calls read, ${summary.landings.framesOver0} of ${summary.window.frames} frames with a landing` +
+      (unknown > 0
+        ? ` - WEAK: ${unknown} stamps are of a texture whose size the page did not know (32 px stood in): the tiles and k x k are estimates`
+        : ''),
+  };
+}
+
 export default checkProbe;

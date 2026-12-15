@@ -16,7 +16,7 @@
  * --warmup-ms N (8000)   polled but not reported (the tiles' first claims still count, from the scene's start)
  * --window-ms N (30000)  the frames the report is over
  * --poll-ms N (20)       how often the page reads the rings; --budget-ms N (6): at most this much main-thread time a read (a mega
- *                        blast takes about 130 ms to count, so it is counted over several reads); the report says what it cost
+ *                        blast takes about 60 ms to count, so it is counted over several reads); the report says what it cost
  * --channel chrome|chromium (chrome)  the installed Chrome, or Playwright's Chromium (the counts do not depend on the GPU, the
  *                        scene's speed does: the lead's sitting names the one it runs on)
  * --root <dir>           serve another tree (a worktree of main) while this file's counter is injected into its page
@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 
 import { benchWindowArgs } from './benchWindow.mjs';
 import { DecalCounter } from './gpuDecalCounter.mjs';
+import { checkDecalCounts } from './hypothesisProbes.mjs';
 import { parseArgs } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -187,9 +188,13 @@ async function runScene(args) {
     );
     const channelName = channel === 'chromium' ? 'Playwright Chromium' : `installed ${channel}`;
     console.log(formatReport(`${sceneExport}${query ? ` ?${query}` : ''} (${channelName})`, result, { nsPerCandidate: Number(args['ns-per-candidate'] ?? 0) }));
+    // hypothesisProbes.mjs's rule: a run that did not exercise the path is refused, not read as a small number.
+    const verdict = checkDecalCounts(result, { decals: info.decals });
+    console.log(`  probe: ${verdict.ok ? (verdict.weak ? 'OK, weak' : 'OK') : `REFUSED ${verdict.code}`}: ${verdict.detail}`);
+    if (!verdict.ok) process.exitCode = 1;
     if (typeof args.output === 'string') {
       fs.mkdirSync(path.dirname(path.resolve(args.output)), { recursive: true });
-      fs.writeFileSync(args.output, `${JSON.stringify({ scene: sceneModule, sceneExport, query, channel, warmupMs, windowMs, result }, null, 2)}\n`);
+      fs.writeFileSync(args.output, `${JSON.stringify({ scene: sceneModule, sceneExport, query, channel, warmupMs, windowMs, result, probe: verdict }, null, 2)}\n`);
       console.log(`wrote ${args.output}`);
     }
   } finally {
@@ -305,6 +310,12 @@ async function selfTest() {
   const s = once.summary(1000, 4000);
   check('no landing is outside the tiles its call\'s box takes', s.tiles.landedOnOutsideAnyBox === 0, `${s.tiles.landedOnByTheEnd} tiles landed on, ${s.tiles.boxTilesTakenByTheEnd} taken by boxes`);
   check('the window\'s landings are the run\'s', Math.round(s.landings.mean * s.window.frames) === lands, `${Math.round(s.landings.mean * s.window.frames)}`);
+  check('the probe accepts a run that landed', checkDecalCounts(s, { decals: true }).ok, checkDecalCounts(s, { decals: true }).detail);
+  const nothing = new DecalCounter(options).summary(1000, 4000);
+  check('and refuses one that read no STAY call', checkDecalCounts(nothing, { decals: true }).code === 'NO_STAY_CALLS');
+  check('and one with decals off', checkDecalCounts(s, { decals: false }).code === 'DECALS_OFF');
+  check('and one that lost calls', checkDecalCounts({ ...s, calls: { ...s.calls, missed: 3 } }, { decals: true }).code === 'CALLS_LOST');
+  check('and one whose window holds no landing', checkDecalCounts(once.summary(9000, 12000), { decals: true }).code === 'NO_LANDINGS');
   console.log(formatReport('selftest (3 bursts: 40 000, 24 000 and 8 000 drops, bounces 2)', s));
   console.log(`selfTest: ${failures.length === 0 ? 'all ok' : `${failures.length} FAILED`}`);
   if (failures.length > 0) process.exitCode = 1;
