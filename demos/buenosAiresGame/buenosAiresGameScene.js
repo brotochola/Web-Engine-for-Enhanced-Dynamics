@@ -24,6 +24,7 @@ import { AutoQuemado, WRECK_SHEETS } from './danos.js';
 import { CAR_DIR } from '../buenosAiresScene/carModels.js';
 import { Granada, Molotov, Fuego } from './arrojables.js';
 import { bigBlastLayers, bigBlastTextures } from '../bigBlastScene/bigBlast.js';
+import { goreLayers } from '../lpcBlastScene/gore.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
 
 const { Camera, Mouse, NavGrid } = WEED;
@@ -54,6 +55,9 @@ const PLAYER_FILE = /^(m\d\d|w\d\d|police(-classic)?-(man|woman))$/.test(PLAYER_
 /** Particles the blasts (rockets, grenades) hold at once, between their three layers. */
 const BLAST_PARTICLES = 6000;
 
+/** Gore particles drawn at once: about 1 000 a body torn apart, 30 bodies' worth. */
+const GORE_PARTICLES = 32768;
+
 /** How the game's help line reads. */
 const HELP = 'WASD caminar · Shift correr · clic disparar o tirar · 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov · E subir o bajar de un auto · WASD o flechas manejar · Espacio freno de mano · rueda zoom';
 
@@ -80,7 +84,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     bullet: { maxBullets: 512, maxImpactsPerFrame: 128 },
     lighting: { ...BASE.lighting, maxFlashes: 16 },
     // Big Blast's fire, smoke and clods, for the rockets and the grenades.
-    layers: { ...BASE.layers, ...bigBlastLayers(BLAST_PARTICLES) },
+    // and the gore of the people a blast tears apart (LPC Blast's), sorted with the entities.
+    layers: { ...BASE.layers, ...bigBlastLayers(BLAST_PARTICLES), ...goreLayers({ zIndex: 3.3, maxParticlesPerThread: GORE_PARTICLES }) },
   };
 
   static assets = {

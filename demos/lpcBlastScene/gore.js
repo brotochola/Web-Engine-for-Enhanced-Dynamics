@@ -377,9 +377,10 @@ const POOL_FLATTEN = 0.62;
  * @param {number} burst.kickY
  * @param {number} burst.gibKick the kick past which characters burst, px/s: how far past it scales the gore
  * @param {number} [burst.bloodAmount] times the blood (the panel's Blood knob): 0 none, 1 the default
+ * @param {number} [burst.size] the character's scale (its setScale): its parts are drawn and placed this size; 1 here
  * @returns {number} the particles emitted
  */
-export function burstIntoGibs({ x, y, z = 0, character, direction, kickX, kickY, gibKick, bloodAmount = 1 }) {
+export function burstIntoGibs({ x, y, z = 0, character, direction, kickX, kickY, gibKick, bloodAmount = 1, size = 1 }) {
   const kick = Math.sqrt(kickX * kickX + kickY * kickY);
   // The heading of the kick: away from the blast, as Box2D pushed the body.
   const headingX = kick > 0 ? kickX / kick : 1;
@@ -391,7 +392,7 @@ export function burstIntoGibs({ x, y, z = 0, character, direction, kickX, kickY,
   let emitted = 0;
 
   for (const piece of blownParts(character, direction)) {
-    emitted += throwPart(piece, x, y, z, headingX, headingY, partSpeed, gore, bloodAmount);
+    emitted += throwPart(piece, x, y, z, headingX, headingY, partSpeed, gore, bloodAmount, size);
   }
 
   // Bits of guts, light pink and dark red, thrown like the parts.
@@ -412,7 +413,7 @@ export function burstIntoGibs({ x, y, z = 0, character, direction, kickX, kickY,
 }
 
 /** One part, thrown along the kick and fanned out, spinning; and its trail of drops. */
-function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloodAmount) {
+function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloodAmount, size) {
   // Its heading: the kick's, turned by up to PART_FAN either way and pushed out from the body's middle.
   const turn = (Math.random() + Math.random() - 1) * PART_FAN;
   const c = Math.cos(turn);
@@ -427,10 +428,11 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloo
   // It starts where it was on the body: on the ground under it (the feet's row), at its height above the feet (its
   // place on the frame, screen px down, as px of height up) and the feet's own; over the floor, though a piece of the
   // feet reaches a little under them.
-  const z = Math.max(1, -piece.y / HEIGHT_SCALE_Y + feetZ);
+  const z = Math.max(1, (-piece.y * size) / HEIGHT_SCALE_Y + feetZ);
 
-  const fromX = x + piece.x;
-  let emitted = ParticleEmitter.withVz(vz).withSpeedFactor(speed).emitPreset(piece.thrown, fromX, y, z, 1, dx, dy);
+  const fromX = x + piece.x * size;
+  const chain = ParticleEmitter.withVz(vz).withSpeedFactor(speed);
+  let emitted = (size === 1 ? chain : chain.withScaleFactor(size)).emitPreset(piece.thrown, fromX, y, z, 1, dx, dy);
   // The trail: drops on the same heading, slower and lower, landing in a line behind the part.
   emitted += throwInTones(TRAIL, TRAIL_DROPS_PER_PART * Math.sqrt(gore) * Math.max(0, bloodAmount), speed, fromX, y, z, dx, dy);
   return emitted;

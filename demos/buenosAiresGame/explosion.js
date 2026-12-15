@@ -1,19 +1,24 @@
 // A blast in the barrio (a rocket, a grenade, a car): Big Blast's fire, smoke, dust and clods (bigBlastScene/bigBlast.js),
-// a flash of the engine's light, Box2D's push on every body in reach, the people near enough dead, and the cars in
+// a flash of the engine's light, Box2D's push on every body in reach, the people near enough dead (the nearest blown
+// apart, LPC Blast's gore), and the cars in
 // reach hurt by how near they are (danos.js).
 
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { damageCar } from './vidaAuto.js';
-import { Civil, DEATH, killCivil } from './civil.js';
+import { Civil, DEATH, GIB_KICK, burstCivil, killCivil } from './civil.js';
 
 const { Box2d, Flash, Grid, GameObject, Transform } = WEED;
 
 /** The blast's light: big, warm, short. */
 const BLAST_FLASH = Flash.define({ lifespan: 160, color: 0xffa040, radius: 700, glow: 0.6, elevation: 30 });
 
-/** People die this many fireball radii from the middle; Box2D pushes this many. */
+/**
+ * People die this many fireball radii from the middle, and nearer than BURST_REACH they are torn apart (gore); Box2D
+ * pushes this many.
+ */
 const KILL_REACH = 2.5;
+const BURST_REACH = 1.3;
 const PUSH_REACH = 4;
 /** Cars are hurt this many fireball radii out, the most at the middle (a car at the middle loses CAR_HURT_AT_MIDDLE). */
 const CAR_REACH = 4;
@@ -40,7 +45,13 @@ export function explosion(x, y, radius, particles) {
       continue;
     }
     if (distance > kills || PersonaState.person[i] !== 1 || !GameObject.is(i, Civil)) continue;
-    killCivil(i, (dx / distance) * 400, (dy / distance) * 400, DEATH.PUSHED);
+    if (distance < radius * BURST_REACH) {
+      // The nearer, the harder the kick: from twice the threshold at the middle to the threshold at the edge.
+      const kick = GIB_KICK * (2 - distance / (radius * BURST_REACH));
+      burstCivil(i, (dx / distance) * kick, (dy / distance) * kick);
+    } else {
+      killCivil(i, (dx / distance) * 400, (dy / distance) * 400, DEATH.PUSHED);
+    }
   }
   Box2d.explode({ x, y, radius: radius * PUSH_REACH, impulsePerLength: IMPULSE_PER_LENGTH });
 }

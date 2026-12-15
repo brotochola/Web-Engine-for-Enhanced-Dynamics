@@ -46,7 +46,9 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 - The bazooka's rocket (`Cohete`) flies straight and blows up on the first thing it touches. A grenade bounces, rolls
   and blows up after 2.2 s; a molotov breaks on the floor into a fire (`Fuego`) that burns 7 s and kills whoever
   stands in it. Both are `Arrojable`s: the same flight on `Transform.z`, a different `onFloor`. A blast is Big Blast's
-  (1 000 particles), a flash and `Box2d.explode`, and the people near it die.
+  (1 000 particles), a flash and `Box2d.explode`, and the people near it die. The nearest (within 1.3 fireball radii)
+  are torn apart as in LPC Blast (`lpcBlastScene/gore.js`'s `burstIntoGibs`, at the person's size): their parts, guts
+  and blood fly away from the blast and stay on the floor as stains.
 - Cars get hurt (`danos.js`, `vidaAuto.js`): 25 bullets, crashes by how fast, blasts by how near. Under half their
   health they smoke, under a quarter they catch fire and burn down on their own (6 % a second) and at 0 they blow up
   and a burnt wreck (`AutoQuemado`, the pack's `quemado_*`) takes their place: a body a blast can push and turn.

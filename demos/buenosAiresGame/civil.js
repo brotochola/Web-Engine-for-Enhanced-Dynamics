@@ -11,7 +11,7 @@
 
 import { Caminante } from '../buenosAiresScene/walkers.js';
 import { META, PersonaState } from '../buenosAiresScene/town.js';
-import { blownParts } from '../lpcBlastScene/gore.js';
+import { blownParts, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { DEATH_BLOOD, DEATH_DROPS, DROP_SCALE, hitPerson } from './effects.js';
 
 const {
@@ -149,6 +149,33 @@ export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT) {
   LpcAnimComponent.setPlaybackRate(index, 1);
   LpcAnimComponent.play(index, action, false);
   Collider.setIsTrigger(index, 1);
+  return true;
+}
+
+/** A kick (px/s) past which a blast tears a person apart rather than throwing them down (LPC Blast's threshold). */
+export const GIB_KICK = 400;
+
+/**
+ * Person `index` blown apart, as in LPC Blast (lpcBlastScene/gore.js): its parts, bits of guts and its blood fly along
+ * the kick (kickX, kickY: px/s, away from the blast) and stay on the floor as stains; no body, no death to play.
+ * @returns {boolean} whether it was alive to burst
+ */
+export function burstCivil(index, kickX, kickY) {
+  if (PersonaState.person[index] !== 1 || Transform.active[index] !== 1) return false;
+  PersonaState.person[index] = 0;
+  burstIntoGibs({
+    x: Transform.x[index],
+    y: Transform.y[index],
+    z: Transform.z[index] || 0,
+    character: CIVILIANS[CivilState.character[index]] ?? CIVILIANS[0],
+    direction: LpcAnimComponent.directionName(index) || 'down',
+    kickX,
+    kickY,
+    gibKick: GIB_KICK,
+    size: CivilState.size[index] || SIZE_MIN,
+  });
+  CivilState.dying[index] = 0;
+  GameObject.despawn(index);
   return true;
 }
 

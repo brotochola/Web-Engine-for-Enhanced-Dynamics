@@ -96,6 +96,8 @@ test('seven weapons on the number keys: four guns, the bazooka\'s rocket, and tw
   const layers = Object.keys(BuenosAiresGameScene.config.layers);
   for (const name of Object.keys(BuenosAiresScene.config.layers)) assert.ok(layers.includes(name), name);
   for (const name of ['blastFire', 'blastSmoke', 'blastDirt']) assert.ok(layers.includes(name), name);
+  // LPC Blast's gore, for the people a blast tears apart.
+  assert.equal(BuenosAiresGameScene.config.layers.gore?.sortWithEntities, true);
 });
 
 test('the game turns on bullets, particles (at least four a bullet), flashes and the floor\'s decals', () => {
