@@ -5,7 +5,7 @@ own step in the heavy Predator cases, go). LW-1 done (the scenes' knobs). LW-4 k
 pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 because it stands alone. LW-5 built
 (the worker kind, empty). LW-2 built (the pass as `ShadowPack` and `WallRowsPass`, golden byte for byte); LW-2
 and LW-5 kept as hygiene (R-2852). LW-3 built and checked (R-2855: 16 captures of 16 byte for byte, Predator neutral at
-intervals 1 and 2). The kernel's part of LW-6 merged (the sun frames from the queue's columns); LW-6 in progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+intervals 1 and 2). LW-6 built and checked in the browser (R-2856: 16 captures of 16 byte for byte); LW-7 in progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
 record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
@@ -695,6 +695,17 @@ per-slot copies.
   - A lamp the worker has not seen is not drawn in a scene with walls.
   - Release: the worker's views and kernel instances are dropped at the scene's end.
 - **Measure.** None yet: LW-9 is its sitting.
+
+**Built 2026-12-15** (merge 67a5ae30; checked in the browser, R-2856). As built: the "begun to write" word is
+`renderQueueSync` word 2 (a scene with walls and no shadows has no light state line); the queue slot's camera block
+carries the pass's inputs (`QUEUE_LIGHT`: zoom, position, rotation, canvas, the pieces); the worker's step and bind are
+`lightingWorker.js` and `lightingWorkerBind.js`, the queue's reader `lightQueueSlots.js`, the walls' pose
+`wallPoseLatch.js`; Pixi asks for a pack out of schedule through `LightingControl` word 4 (LIGHT_REQUEST). A lamp is held
+dark until a sweep has looked at it (one swept with no wall in reach is drawn). LW-2's golden kept every hash but the
+sun's, re-recorded once: with the `collectedRows` gate gone, frame 9's one row over the collect gets its frames.
+Pictures: 16 of 16 still captures byte for byte against afab107d. First look at interval 1 (2 pairs): pre-render 6.93 →
+4.42 ms, the pass 3.77 ms beside it. Found: the renderer held the slot for its whole frame, so the worker skipped about
+6 % of its packs at interval 1 (LW-7 shortens the hold).
 
 ### LW-7: Pixi's light preparation before its wait
 
