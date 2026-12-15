@@ -144,7 +144,7 @@ test('many parents on few pixel rows, their decorations at spread rels: the whol
   // y -0.3) is kept as it was, and sorts as 0. Each round is checked against one stable sort of the laid-out list.
   const rnd = mulberry32(0x5017);
   for (let round = 0; round < 12; round++) {
-    const parents = 50 + Math.floor(rnd() * 400);
+    const parents = 150 + Math.floor(rnd() * 300);
     const rows = 1 + Math.floor(rnd() * 4);
     const runs = new DecorationRuns(parents * 12, parents);
     const mask = new Uint32Array(parents * 12).fill(1);
@@ -180,6 +180,34 @@ test('many parents on few pixel rows, their decorations at spread rels: the whol
       assert.ok(Object.is(outKeys[j], want[j].key), `round ${round} key at ${j}: ${outKeys[j]} for ${want[j].key}`);
     }
   }
+});
+
+test('a crowd on one row at the list\'s start, the rest on rows of their own: the insertion pass sorts it in place', () => {
+  // 12 parents of 8 on one key (2 058 moves, past 12 a decoration for the 96 passed) and 2 000 parents after it, one key
+  // each: the pass spends ahead of its share up to MOVES_AHEAD and never sorts the whole list.
+  const crowd = 12;
+  const parents = crowd + 2000;
+  const runs = new DecorationRuns(parents * 8, parents);
+  const mask = new Uint32Array(parents * 8).fill(1);
+  const rnd = mulberry32(0x61a7);
+  let slot = 0;
+  for (let e = 0; e < parents; e++) {
+    for (let d = 0; d < 8; d++) runs.file(slot++, e, e < crowd ? Math.floor(rnd() * 17) - 8 : d);
+  }
+  const entity = new Int32Array(parents);
+  const keys = new Float32Array(parents);
+  for (let k = 0; k < parents; k++) {
+    entity[k] = k;
+    keys[k] = k < crowd ? 0 : (k - crowd + 1) * 128;
+  }
+  const order = new Int32Array(parents);
+  sortParents(new Uint32Array(keys.buffer), parents, order, parentSortScratch(parents));
+  const outSlots = new Uint32Array(slot);
+  const outKeys = new Float32Array(slot);
+  const n = expandRuns(runs, mask, 1, entity, keys, order, parents, outSlots, outKeys, slot);
+  assert.equal(n, slot);
+  assert.equal(runs.wholeOrder.length, 0, 'the insertion pass kept within its share and its moves ahead');
+  for (let j = 1; j < n; j++) assert.ok(outKeys[j - 1] <= outKeys[j], `sorted at ${j}`);
 });
 
 test('the merge with the world\'s list is one stable merge, an attached one first at an equal key, at most the cap', () => {

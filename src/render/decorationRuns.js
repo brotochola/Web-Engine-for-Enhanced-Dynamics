@@ -20,6 +20,13 @@ const RADIX = 256;
  * more than the layout, at 1 000 and 10 000 parents of 8).
  */
 const MOVES_A_DECORATION = 12;
+/**
+ * The moves the insertion pass may spend ahead of its share (MOVES_A_DECORATION for each decoration it has passed): a
+ * group of about 120 decorations on one key at the list's start sorts in place; a list past its share all along gives
+ * up early. A budget counted against the whole list gave up late in a list just past it, which paid both: 10 000
+ * parents of 8 on 1 080 rows, 3.4 ms by insertion alone, 5.3 ms.
+ */
+const MOVES_AHEAD = 4096;
 
 export class DecorationRuns {
   /**
@@ -125,8 +132,8 @@ export class DecorationRuns {
  * plus its rel as a float32, into `outSlots` and `outKeys`, at most `cap`; then an insertion pass that puts in place the
  * ones whose key reaches past the next parent's (an equal key keeps the order laid out). The pass costs what it moves:
  * many parents on one pixel row (one key) whose decorations have different rels interleave, and their group sorts in
- * its size squared. Past MOVES_A_DECORATION moves a decoration it stops and sorts the whole list (sortWhole), to the
- * same order. Returns how many.
+ * its size squared. Past MOVES_A_DECORATION moves for each decoration it has passed (and MOVES_AHEAD more) it stops and
+ * sorts the whole list (sortWhole), to the same order. Returns how many.
  * @param {DecorationRuns} runs
  * @param {Uint32Array} mask each slot's sprite-queue layers
  * @param {number} bit
@@ -155,7 +162,6 @@ export function expandRuns(runs, mask, bit, entity, keys, order, count, outSlots
       n += (mask[s] & bit) !== 0 ? 1 : 0;
     }
   }
-  const budget = n * MOVES_A_DECORATION;
   let moved = 0;
   for (let i = 1; i < n; i++) {
     const k = outKeys[i];
@@ -170,7 +176,7 @@ export function expandRuns(runs, mask, bit, entity, keys, order, count, outSlots
     outKeys[j + 1] = k;
     outSlots[j + 1] = s;
     moved += i - 1 - j;
-    if (moved > budget) {
+    if (moved > i * MOVES_A_DECORATION + MOVES_AHEAD) {
       sortWhole(runs, outSlots, outKeys, n);
       return n;
     }
