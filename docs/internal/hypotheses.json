@@ -26577,7 +26577,8 @@
         "R-2834",
         "R-2835",
         "R-2850",
-        "R-2852"
+        "R-2852",
+        "R-2853"
       ],
       "result": "",
       "next": "LW-3: the shadow rows leave the GPU queue's slots for two light slots (src/render/lightSlots.js), pre-render still writing them; then LW-6, the pass in the lighting worker.",
@@ -31138,7 +31139,8 @@
         "LOGIC_TO_PARTICLE_WORKER_PLAN.md"
       ],
       "records": [
-        "R-2835"
+        "R-2835",
+        "R-2853"
       ],
       "result": "",
       "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); the particle worker starts about 16 ms late on a third of Predator's frames (R-2507) and must be woken by logic's bell.",
@@ -57502,6 +57504,15 @@
         "e53788f8",
         "f4b93142"
       ]
+    },
+    {
+      "id": "R-2853",
+      "date": "2026-12-15",
+      "time": "03:33",
+      "timeFrom": "recorded",
+      "title": "Owner: E-657 (the MiscWorker's plan) right after E-563 (the lighting worker) is 100 % done, not in parallel",
+      "verdict": "note",
+      "text": "**The owner, 2026-12-15:** the MiscWorker's plan (E-657, LOGIC_TO_PARTICLE_WORKER_PLAN.md: the particle worker takes logic0's list merge) comes right after the lighting worker's plan (E-563), once that one is 100 % done: LW-3 to LW-10. Not in parallel. The worker's name (MiscWorker or EngineWorker) is still open: decided when E-657 starts."
     }
   ],
   "leads": [
