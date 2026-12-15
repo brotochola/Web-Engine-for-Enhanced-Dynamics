@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { computeBufferSize, createViews } from '../../src/render/renderQueueLayout.js';
-import { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
+import {
+  computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, GPU_KEYED_CASTER_FLOATS,
+} from '../../src/render/gpuQueueLayout.js';
+import { computeLightSlotBytes, createLightSlotViews } from '../../src/render/lightSlots.js';
 import { createRenderQueueMemory, keyedPoseRecordCap, renderQueueMemoryBytes } from '../../src/util/renderQueueMemory.js';
 import {
   GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
@@ -265,6 +268,50 @@ test('with the stamp spec, the shadow stamp scratch and light table are regions 
     assert.ok(at + bytes <= m.buffer.byteLength, `${name} fits`);
     if (k > 0) assert.ok(at >= spans[k - 1][1] + spans[k - 1][2], `${name} overlaps ${spans[k - 1][0]}`);
   }
+});
+
+// LW-3: with the stamp spec's lightSlotBytes (a scene whose shadows are on), the light slots' state line and the two
+// slots come after every other region, so the regions laid before them stay where they were without them; a slot's views
+// stay in its region, and the state word starts at 0 (nothing published).
+test('LW-3: with stamp.lightSlotBytes, the light slots\' state line and two slots come after every other region', () => {
+  const caps = gpuQueueCaps(MAX, { enabled: true, shadows: true, maxShadowCastingLights: 8 });
+  const queueBytes = computeBufferSize(MAX);
+  const gpuBytes = computeGpuQueueBufferSize(caps);
+  const stamp = { maxSun: caps.maxSun, maxPerEntity: 3, maxLights: 8 };
+  const slotBytes = computeLightSlotBytes(caps);
+  const emit = { entities: 3000, spriteBytes: SpriteRenderer.getBufferSize(3000), casterBytes: 0, decorationBytes: 0, pixiKeyed: true };
+  const without = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, stamp, true, null, { preRender: true, pixi: false });
+  assert.equal(without.layout.lightSlots, null, 'no lightSlotBytes, no light slots');
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, { ...stamp, lightSlotBytes: slotBytes }, true, null,
+    { preRender: true, pixi: false });
+  const L = m.layout;
+  const S = L.lightSlots;
+  assert.ok(S, 'the light slots');
+  assert.equal(S.bytes, slotBytes);
+  assert.equal(L.queueAByte, without.layout.queueAByte, 'nothing before them moves');
+  assert.equal(L.gpuBByte, without.layout.gpuBByte);
+  assert.equal(L.stamp.tableByte, without.layout.stamp.tableByte);
+  assert.equal(L.pixiKeyExtraByte, without.layout.pixiKeyExtraByte);
+  assert.equal(L.preRenderPainter.tableByte, without.layout.preRenderPainter.tableByte);
+  assert.ok(S.stateByte >= renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, stamp, true, null,
+    { preRender: true, pixi: false }), 'past every other region');
+  const spans = [['state', S.stateByte, 64], ['slotA', S.aByte, slotBytes], ['slotB', S.bByte, slotBytes]];
+  for (let k = 0; k < spans.length; k++) {
+    const [name, at, bytes] = spans[k];
+    assert.equal(at % 64, 0, `${name} starts on a line`);
+    assert.ok(at + bytes <= m.buffer.byteLength, `${name} fits`);
+    if (k > 0) assert.ok(at >= spans[k - 1][1] + spans[k - 1][2], `${name} overlaps ${spans[k - 1][0]}`);
+  }
+  assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, { ...stamp, lightSlotBytes: slotBytes }, true, null,
+    { preRender: true, pixi: false }), S.bByte + slotBytes, 'the block a scene reserves holds them (Box2D\'s, Phase 4)');
+  for (const [at, name] of [[S.aByte, 'slotA'], [S.bByte, 'slotB']]) {
+    const v = createLightSlotViews(m.buffer, caps, at);
+    const [lo, hi] = viewsRange(v);
+    assert.ok(lo >= at && hi <= at + slotBytes, `${name}'s views stay in [${at}, ${at + slotBytes}): ${lo}..${hi}`);
+    assert.equal(v.sun.length, caps.maxSun * GPU_KEYED_CASTER_FLOATS);
+    assert.equal(v.stampLightFade.length, caps.maxStampLights);
+  }
+  assert.equal(new Int32Array(m.buffer, S.stateByte, 16).reduce((s, x) => s + x, 0), 0, 'the state line starts empty');
 });
 
 test("with the painter spec, each sorting worker's painter state is a set of regions of its own (W10)", () => {
