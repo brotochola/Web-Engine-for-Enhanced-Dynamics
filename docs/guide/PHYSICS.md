@@ -200,7 +200,7 @@ Live HEAP `Transform` mutates during solver substeps. Async readers must not sam
 | `poseSync`                | `Int32[2]` `[readyFrame, consumedFrame]`                                    | Writer stores ready; pre_render latches `(ready-1)%2` and stores consumed |
 
 - **Writer:** `weedjsPost.publishPose` after `world.step` (the Box2D module copies every slot that holds a body, x, y and the rotations that may have changed; no alloc).
-- **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes; `particleWorker` parent-follow latches without consume. Logic binds the same latch for `Camera.followEntity`. Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
+- **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes; `particleWorker` parent-follow latches without consume; so does `lightingWorker` for the walls' sweep (`wallPoseLatch.js`: the newest publish at the sweep's start, its rows dropped if physics published twice past it during the sweep). Logic binds the same latch for `Camera.followEntity`. Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
 - **Boot:** `readyFrame === 0` → fall back to live `Transform`.
 - **Not** soft interpolation / `averaged*` — one coherent post-step snapshot per publish.
 
