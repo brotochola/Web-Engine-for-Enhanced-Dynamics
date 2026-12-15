@@ -1244,7 +1244,9 @@ INLINE void put_word(float *at, uint32_t w) {
 /* E-372: with the sun frames' region (sunByte, gpuPackClient.js keyedSunViews), the scan writes each keyed row's sun
    frame in its fourth float as pre-render's sunFrameFor (now tests/helpers/castFrameOracle.mjs) works it out for a DirectionalSprite: the
    frame the sun sees, ±(textureId + 1), negative mirrored; 0 for the sprite's own. The region starts with the block,
-   KS_WORDS u32: the collector's row types (u8) and entities (i32) by queue row, the entity count (DirectionalSprite's
+   KS_WORDS u32: two words left unread (KS_TYPES, KS_ENTITIES: the collector's row types and entities, which pre-render's
+   next collect overwrites; LW-6 drops them, LIGHTING_WORKER_PLAN.md: the scan takes a row's type from the queue's type
+   column and a sprite row's entity from its key), the entity count (DirectionalSprite's
    active's length), DirectionalSprite's active, mode, directionIndex (u16: DX-ONEPATH decision 1) and animation,
    ShadowCaster's active, orient and sunKind (0: none), SpriteRenderer's spritesheetId (u8 each but the direction, the
    animation and the sheet: u16, DX-ONEPATH decision 2), the
@@ -1525,10 +1527,10 @@ INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *act
 
 /* DX-ONEPATH 4b: after the keyed caster scan's loop (its `listed` rows in the list at S, keyed rows d), the frames of the
    casters it listed for want of the uniform path (sun_frame_cold, over their own frame where it gives one). Past the
-   list's capacity the rows are walked again as the scan walked them (queue rows 0 to end, `type` and SH its columns, n
-   rows written): the rare case's own loop. */
-static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uint32_t listed, const uint8_t *type,
-                                                      const float *SH, uint32_t end, uint32_t n) {
+   list's capacity the rows are walked again as the scan walked them (queue rows 0 to end, `key`, `type` and SH its
+   columns, n rows written; a sprite row's type and entity as the scan takes them): the rare case's own loop. */
+static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uint32_t listed, const uint32_t *key,
+                                                      const uint8_t *type, const float *SH, uint32_t end, uint32_t n) {
   const uint32_t *list = (const uint32_t *)(uintptr_t)S[KS_LIST];
   const uint32_t listCap = S[KS_LIST_CAP];
   const uint32_t *sheets = (const uint32_t *)(uintptr_t)S[KS_SHEETS];
@@ -1543,8 +1545,6 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
     }
     return;
   }
-  const uint8_t *rowType = (const uint8_t *)(uintptr_t)S[KS_TYPES];
-  const int32_t *rowEntity = (const int32_t *)(uintptr_t)S[KS_ENTITIES];
   const uint32_t entities = S[KS_ENTITY_COUNT];
   const uint8_t *active = (const uint8_t *)(uintptr_t)S[KS_ACTIVE];
   const uint8_t *mode = (const uint8_t *)(uintptr_t)S[KS_MODE];
@@ -1557,11 +1557,12 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
   const uint8_t *view = (const uint8_t *)(uintptr_t)S[KS_VIEW];
   uint32_t k = 0;
   for (uint32_t i = 0; i < end && k < n; i++) {
-    if (type && type[i] == 3) continue;
+    const uint32_t ty = type ? type[i] : 0u;
+    if (ty == 3) continue;
     if (!(SH[i] > 0.0f)) continue;
     const uint32_t row = k++;
-    if (rowType[i] != 0) continue;
-    const uint32_t e = (uint32_t)rowEntity[i];
+    if (ty != 0) continue;
+    const uint32_t e = key[i] & ~KEY_FLAGS;
     const int32_t v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, S[KS_SHEET_COUNT], kind, orient,
                                       direction, animation, frame, view);
     if (v == SUN_FRAME_COLD) {
@@ -1575,7 +1576,11 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
 /* E-192: keyed caster rows (KEYED_CASTER_FLOATS) for the casters the scan finds itself: the queue rows whose shadowH is
    above 0 and whose type is not a glow's (compactShadowCasterIndices' test), in the queue's order, until cap rows.
    0xffffffff at a caster with no key below keyBase. typeByte 0: no type column. E-372:
-   framed (a constant, so each form is a copy) writes each row's sun frame from the block at S. xy (E-331, a constant
+   framed (a constant, so each form is a copy) writes each row's sun frame from the block at S. LW-6
+   (LIGHTING_WORKER_PLAN.md): only from the queue's own columns, which stay put until pre-render rewrites the slot: a
+   row is a sprite's where its type is 0 (without a type column, every row), its entity its key without KEY_FLAGS (the
+   emit writes a sprite row type 0 and key entity | its marks: preRenderEmit.c sprite_row, the persist walk; a piece
+   root's row is type 6, a glow's 3, a LiquidFun particle's 1). xy (E-331, a constant
    too): also each row's x and y into xs and ys, and at bounds the six doubles the shadow stamp's grid build would work
    out of the rows (wasm/shadowStamp.c, grid_from_xy): minX, minY, maxX, maxY over the x and y as doubles (its
    comparisons, in its order: a NaN takes no part), 1 when an x or y is NaN (else 0), and the row count. Written only
@@ -1870,8 +1875,6 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   /* Read only at a root's row (its texture says so): a frame without roots may leave the column stale or absent. */
   const uint8_t *P = U8(t, COL_PIECES);
   const float *RC = F32(t, COL_ROT_C), *RS = F32(t, COL_ROT_S);
-  const uint8_t *rowType = framed ? (const uint8_t *)(uintptr_t)S[KS_TYPES] : 0;
-  const int32_t *rowEntity = framed ? (const int32_t *)(uintptr_t)S[KS_ENTITIES] : 0;
   const uint32_t entities = framed ? S[KS_ENTITY_COUNT] : 0;
   const uint8_t *active = framed ? (const uint8_t *)(uintptr_t)S[KS_ACTIVE] : 0;
   const uint8_t *mode = framed ? (const uint8_t *)(uintptr_t)S[KS_MODE] : 0;
@@ -1896,7 +1899,8 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   uint32_t n = 0;
   uint32_t i = 0;
   for (; i < count && n < cap; i++) {
-    if (type && type[i] == 3) continue;
+    const uint32_t ty = type ? type[i] : 0u;
+    if (ty == 3) continue;
     const float sh = SH[i];
     if (!(sh > 0.0f)) continue;
     const uint32_t s = key[i] & ~KEY_FLAGS;
@@ -1911,15 +1915,14 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     r[1] = fy;
     r[2] = (float)s;
     int32_t v = 0;
-    if (framed && rowType[i] == 0) {
-      const uint32_t e = (uint32_t)rowEntity[i];
-      v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, nSheets, kind, orient, direction, animation,
+    if (framed && ty == 0) {
+      v = keyed_sun_frame(s, entities, active, mode, casts, sheet, sheets, nSheets, kind, orient, direction, animation,
                           frame, view);
       /* SUN_FRAME_COLD: listed, its own frame for now. */
       if (v == SUN_FRAME_COLD) {
         if (listed < listCap) {
           list[2 * listed] = n;
-          list[2 * listed + 1] = e;
+          list[2 * listed + 1] = s;
         }
         listed++;
         v = 0;
@@ -1956,7 +1959,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     }
     n++;
   }
-  if (framed && listed > 0) sun_frames_cold(S, d, listed, type, SH, i, n);
+  if (framed && listed > 0) sun_frames_cold(S, d, listed, key, type, SH, i, n);
   if (ways) caster_ways_rows(W, key, type, SH, i);
   if (xy) {
     bounds[0] = minX;

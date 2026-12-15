@@ -864,8 +864,11 @@ const SCAN_KEY_BASE = 1 << 20;
 
 /**
  * One shared memory holding what the keyed caster scan reads, the kernel bound on it: the queue's columns (the pack's
- * column table, its key and type), the collector's row types and entities, the entity columns sunFrameFor reads, two
- * sets of keyed rows (the reference's and the scan's) and the sun frames' region.
+ * column table, its key and type), the collector's row types and entities as the sun block's columns (LW-6: unread by
+ * the kernel, which takes a row's type and entity from the queue's columns; loadScanFrame scrambles them), the entity
+ * columns sunFrameFor reads, two sets of keyed rows (the reference's and the scan's) and the sun frames' region. Beside
+ * it, the collector's rows as the emit left them (rowTypes, rowEntities), which only the references read, and noTypes
+ * (every row type 0: what the kernel takes a queue without a type column for).
  */
 async function scanMemory(rows, n) {
   const memory = new WebAssembly.Memory({ initial: 48, maximum: 48, shared: true });
@@ -884,6 +887,9 @@ async function scanMemory(rows, n) {
   const mem = {
     types: alloc(Uint8Array, rows),
     entities: alloc(Int32Array, rows),
+    rowTypes: new Uint8Array(rows),
+    rowEntities: new Int32Array(rows),
+    noTypes: new Uint8Array(rows),
     active: alloc(Uint8Array, n),
     mode: alloc(Uint8Array, n),
     casts: alloc(Uint8Array, n),
@@ -919,9 +925,18 @@ async function scanMemory(rows, n) {
 }
 
 /**
- * A frame of scene s in the scan's memory: its entity columns, and queue qq (makeQueue's) as the queue's type and shadow
- * columns and the collector's rows, a few entities out of range among them (-1, past the entities); poses and offsets at
- * random, every key an entity's below SCAN_KEY_BASE (some marked changed).
+ * LW-6: the queue's type of a row whose collector type is makeQueue's 1 to 3 (a row of another type than a sprite's): 1
+ * a LiquidFun particle's, 6 a piece root's (its key an entity's too, preRenderEmit.c root_key), 2 one no emit writes.
+ */
+const QUEUE_TYPE_OF = [0, 1, 6, 2];
+
+/**
+ * A frame of scene s in the scan's memory: its entity columns, and queue qq (makeQueue's) as the collector's rows
+ * (mem.rowTypes, mem.rowEntities: a few entities out of range among them, past the entities up to just under
+ * SCAN_KEY_BASE) and the queue's columns the emit writes from them: the type (a glow's 3, a sprite's 0, another's
+ * QUEUE_TYPE_OF) and the key (the row's entity, KEY_CHANGED on some, KEY_TEX_ONLY with it on about half of those), the
+ * shadow terms; poses and offsets at random. LW-6: the sun block's collector columns (mem.types, mem.entities) are
+ * scrambled (types 0xff, each entity another's): a kernel that still read them would write other frames.
  */
 function loadScanFrame(s, sm, qq) {
   const { r, e, n } = s;
@@ -940,15 +955,19 @@ function loadScanFrame(s, sm, qq) {
   const rows = qq.types.length;
   for (let i = 0; i < rows; i++) {
     const x = r();
-    mem.types[i] = qq.types[i];
-    mem.entities[i] = x < 0.01 ? -1 : x < 0.02 ? n + Math.floor(r() * 40) : qq.entities[i];
-    q.type[i] = qq.qType[i];
+    const entity = x < 0.01 ? SCAN_KEY_BASE - 1 : x < 0.02 ? n + Math.floor(r() * 40) : qq.entities[i];
+    mem.rowTypes[i] = qq.types[i];
+    mem.rowEntities[i] = entity;
+    mem.types[i] = 0xff;
+    mem.entities[i] = (qq.entities[i] * 7 + 13) % n;
+    q.type[i] = qq.qType[i] === 3 ? 3 : QUEUE_TYPE_OF[qq.types[i]];
     q.shadowH[i] = qq.shadowH[i];
     q.x[i] = (r() - 0.5) * 4000;
     q.y[i] = (r() - 0.5) * 4000;
     q.shadowOffX[i] = r() - 0.5;
     q.shadowOffY[i] = r() - 0.5;
-    q.key[i] = (Math.floor(r() * n) | (r() < 0.1 ? 0x80000000 : 0)) >>> 0;
+    const texOnly = r() < 0.5;
+    q.key[i] = (entity | (r() < 0.1 ? (texOnly ? 0xc0000000 : 0x80000000) : 0)) >>> 0;
   }
   q.count = rows;
 }
@@ -986,7 +1005,9 @@ function scanColumns(mem, variant) {
 
 /**
  * The queue in sm scanned twice: without the frames, then the keyed rows' pass before E-372 (the reference copy, on its
- * prepared tables); and with them (the shipped tables synced into the region). The same rows bit for bit.
+ * prepared tables, over the collector's rows); and with them (the shipped tables synced into the region). The same rows
+ * bit for bit. Untyped (the queue without a type column), the kernel takes every row for a sprite's (LW-6), and so does
+ * the reference.
  * @returns {{ framed: number, turned: number[] }} the rows whose frame the scan wrote (not 0), and the pairs of the rows
  *   that carry N-297's turn (refKeyedRowsTurned), which the scan frames since DX-ONEPATH 4b
  */
@@ -995,18 +1016,20 @@ function scanBoth(sm, refTables, refShift, variant, typed, cap, label) {
   const qq = typed ? q : { ...q, type: null };
   const count = q.count;
   const sun = scanColumns(mem, variant);
+  const refTypes = typed ? mem.rowTypes : mem.noTypes;
   mem.ref.fill(-7);
   mem.got.fill(-7);
   const keyedN = packKeyedCastersScanWasm(b, qq, count, mem.ref, SCAN_KEY_BASE, cap);
   assert.ok(keyedN > 0, `${label}: the scan took the queue`);
-  refApplyKeyedSunFramesFor(mem.ref, keyedN, count, qq.type, qq.shadowH, mem.types, mem.entities, mem.active, mem.mode,
-    sun.casts, mem.sheets, mem.dirs, mem.anims, sun.frames, refTables, refShift, sun.orients, sun.kinds, sun.views);
+  refApplyKeyedSunFramesFor(mem.ref, keyedN, count, qq.type, qq.shadowH, refTypes, mem.rowEntities, mem.active,
+    mem.mode, sun.casts, mem.sheets, mem.dirs, mem.anims, sun.frames, refTables, refShift, sun.orients, sun.kinds,
+    sun.views);
   assert.equal(packKeyedCastersScanWasm(b, qq, count, mem.got, SCAN_KEY_BASE, cap, sun), keyedN, `${label}: as many rows`);
   assert.equal(sun.framed, true, `${label}: the scan wrote the frames`);
   framedWithXy(sm, qq, count, cap, variant, keyedN, label);
   let framed = 0;
   for (let k = 0; k < keyedN; k++) if (mem.got[k * GPU_KEYED_CASTER_FLOATS + 3] !== 0) framed++;
-  const turned = refKeyedRowsTurned(keyedN, count, qq.type, qq.shadowH, mem.types, mem.entities, mem.active, mem.mode,
+  const turned = refKeyedRowsTurned(keyedN, count, qq.type, qq.shadowH, refTypes, mem.rowEntities, mem.active, mem.mode,
     sun.casts, mem.sheets, mem.dirs, refTables, sun.orients, sun.kinds, sun.views);
   const floats = keyedN * GPU_KEYED_CASTER_FLOATS;
   sameBits(mem.ref.subarray(0, floats), mem.got.subarray(0, floats), label, GPU_KEYED_CASTER_FLOATS);
@@ -1232,6 +1255,7 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
       animationFrameStart: s.starts,
       animationFrameCount: s.counts,
     });
+    // The collector's columns the worker hands the scan, scrambled by loadScanFrame (LW-6: the kernel reads the queue's).
     Object.assign(pack.input, { rowTypes: mem.types, rowEntities: mem.entities });
     const refTables = refSunFrameTables(s.sources);
     const refShift = new Int16Array(256);
@@ -1269,8 +1293,8 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
       if (k.framed) {
         const turn = -Math.PI / 2 - Math.atan2(Sun.shadowDirY / cameraFloorScaleY(config), Sun.shadowDirX);
         refPrepareSunFrames(refTables, s.proxy, s.starts, s.counts, refShift, refShiftTurn, turn);
-        refApplyKeyedSunFramesFor(mem.ref, keyedN, rows, q.type, q.shadowH, mem.types, mem.entities, mem.active, mem.mode,
-          mem.casts, mem.sheets, mem.dirs, mem.anims, mem.frames, refTables, refShift, mem.orients, mem.kinds);
+        refApplyKeyedSunFramesFor(mem.ref, keyedN, rows, q.type, q.shadowH, mem.rowTypes, mem.rowEntities, mem.active,
+          mem.mode, mem.casts, mem.sheets, mem.dirs, mem.anims, mem.frames, refTables, refShift, mem.orients, mem.kinds);
       }
       const floats = keyedN * GPU_KEYED_CASTER_FLOATS;
       sameBits(mem.ref.subarray(0, floats), mem.got.subarray(0, floats), k.what, GPU_KEYED_CASTER_FLOATS);
@@ -1705,8 +1729,8 @@ test('DX-ONEPATH 4b: tables drawn on other floors: the scan and lamp_frames writ
       mem.got.fill(-7);
       const keyedN = packKeyedCastersScanWasm(b, q, q.count, mem.ref, SCAN_KEY_BASE, 1500);
       assert.ok(keyedN > 0, `${label}: the scan took the queue`);
-      oracle.applyKeyedSunFramesFor(mem.ref, keyedN, q.count, q.type, q.shadowH, mem.types, mem.entities, mem.active, mem.mode,
-        sun.casts, mem.sheets, mem.dirs, mem.anims, sun.frames, tables, shift, sun.orients, sun.kinds, sun.views);
+      oracle.applyKeyedSunFramesFor(mem.ref, keyedN, q.count, q.type, q.shadowH, mem.rowTypes, mem.rowEntities, mem.active,
+        mem.mode, sun.casts, mem.sheets, mem.dirs, mem.anims, sun.frames, tables, shift, sun.orients, sun.kinds, sun.views);
       assert.equal(packKeyedCastersScanWasm(b, q, q.count, mem.got, SCAN_KEY_BASE, 1500, sun), keyedN, `${label}: rows`);
       assert.equal(sun.framed, true, `${label}: the scan wrote the frames`);
       const floats = keyedN * GPU_KEYED_CASTER_FLOATS;
