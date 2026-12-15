@@ -7,7 +7,7 @@ import { MeshDebugRenderer } from './meshDebugRenderer.js';
 import { World3dDebugRenderer } from './world3dDebugRenderer.js';
 import { bindBox2dHotFields, isBox2dHotFieldsBound } from '../../../box2d/box2dHotFields.js';
 import { createRenderQueueCameraViews, readDrawnQueueCamera } from '../../../render/renderQueueLayout.js';
-import { wallRowsLayout } from '../../../render/visibility/lampWallRow.js';
+import { newestWallRows, wallRowsLayout } from '../../../render/visibility/lampWallRow.js';
 import { cameraFloorScaleY } from '../../../util/cameraView.js';
 import { Mouse } from '../../mouse.js';
 
@@ -53,6 +53,7 @@ export class DebugCanvas {
     // The walls' rows (lighting.walls: a row a lamp, pre-render's, lampWallRow.js), for the lights' polygons.
     this._vpBuf = [null, null];
     this._vpRowFloats = 0;
+    this._vpSerialAt = 0;
     this._vpFloorScaleY = 1;
     this._visPolyScratch = { buf: null, lightCount: 0, rowFloats: 0, floorScaleY: 1 };
 
@@ -212,6 +213,7 @@ export class DebugCanvas {
     const maxVerts = scene.maxPolygonVertices || scene.config?.lighting?.maxPolygonVertices || 128;
     const rows = wallRowsLayout(scene.config?.lighting?.maxLights || 128, maxVerts);
     this._vpRowFloats = rows.rowFloats;
+    this._vpSerialAt = rows.serialAt;
     const views = (sab) => ({
       header: new Int32Array(sab, 0, rows.headerInts),
       f32: new Float32Array(sab, rows.rowsByte, rows.lights * rows.rowFloats),
@@ -453,12 +455,10 @@ export class DebugCanvas {
     scratch.lightCount = 0;
     scratch.rowFloats = this._vpRowFloats;
     scratch.floorScaleY = this._vpFloorScaleY;
-    // The walls' rows of the frame the camera was latched from.
-    const frame = this._queueFrame;
-    if (!this._vpBuf[0] || !(frame > 0)) return scratch;
-    const slot = (frame - 1) & 1;
-    const buf = this._vpBuf[slot];
-    if (!buf) return scratch;
+    // The walls' newest rows (E-658: a sweep runs on the frames whose light reads it, so they can be a frame or more older
+    // than the frame the camera was latched from, as the light pass's are).
+    if (!this._vpBuf[0] || !this._vpBuf[1] || !(this._queueFrame > 0)) return scratch;
+    const buf = this._vpBuf[newestWallRows(this._vpBuf[0].header, this._vpBuf[1].header, this._vpSerialAt)];
     scratch.buf = buf;
     scratch.lightCount = buf.header[0] | 0;
     return scratch;

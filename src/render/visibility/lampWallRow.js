@@ -53,8 +53,9 @@ export function wallRowTexels(maxVerts) {
 
 /**
  * The shared buffer a scene's rows are published in (pre-render writes it, Pixi reads it): `headerInts` int32 (the rows
- * written, each row's lamp (its entity), and at `signatureAt` the frame's signature, two words: OL-10), then the rows'
- * floats from `rowsByte`. A signature whose second word is 0 says nothing (the frame is not known to be any other's).
+ * written, each row's lamp (its entity), at `signatureAt` the frame's signature, two words: OL-10, and at `serialAt` the
+ * number of the sweep that wrote them: E-658), then the rows' floats from `rowsByte`. A signature whose second word is 0
+ * says nothing (the frame is not known to be any other's).
  * @param {number} maxLights rows it holds (lighting.maxLights)
  * @param {number} maxVerts lighting.maxPolygonVertices; a row holds at most WALL_ROW_MAX_VERTS of them (`rowVerts`)
  */
@@ -64,9 +65,25 @@ export function wallRowsLayout(maxLights, maxVerts) {
   const rowFloats = 4 * rowTexels;
   const lights = Math.max(1, maxLights | 0);
   const signatureAt = 1 + lights;
-  const headerInts = signatureAt + 2;
+  const serialAt = signatureAt + 2;
+  const headerInts = serialAt + 1;
   const rowsByte = (4 * headerInts + 15) & ~15;
-  return { rowVerts, rowTexels, rowFloats, lights, headerInts, signatureAt, rowsByte, bytes: rowsByte + lights * rowFloats * 4 };
+  return {
+    rowVerts, rowTexels, rowFloats, lights, headerInts, signatureAt, serialAt, rowsByte, bytes: rowsByte + lights * rowFloats * 4,
+  };
+}
+
+/**
+ * E-658: which of the two buffers holds the newest rows (0 or 1). The writer sweeps into the other one, and stores the
+ * sweep's number at `serialAt` once its rows are written, so the buffer with the larger number is whole. A sweep runs on
+ * the frames whose light reads it (lighting.updateInterval), not every frame, so the queue frame's parity does not say
+ * which buffer is newest.
+ * @param {Int32Array} headerA the first buffer's header
+ * @param {Int32Array} headerB the second's
+ * @param {number} serialAt wallRowsLayout's serialAt
+ */
+export function newestWallRows(headerA, headerB, serialAt) {
+  return ((Atomics.load(headerB, serialAt) - Atomics.load(headerA, serialAt)) | 0) > 0 ? 1 : 0;
 }
 
 /**
