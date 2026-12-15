@@ -373,3 +373,22 @@ test('E-570: the WebGPU shader finds an animation in the anim-start lookup by th
   assert.ok(Number.isInteger(shift), 'the row width is a power of two');
   assert.ok(WGSL.includes(`vec2<u32>(anim & ${GPU_ANIM_LUT_WIDTH - 1}u, anim >> ${shift}u)`), 'the WGSL reads the row width the JS packs');
 });
+
+test('DX-GPUDECALS: a batch made again starts its first window at the last frame\'s clock (lastFrameMs); a clock that went back has none', { concurrency: false }, () => {
+  const { draw, frame, restore } = setup({ decals: true, lastFrameMs: 700 });
+  try {
+    Time._advanceSimNow(1000);
+    frame();
+    const epoch = draw.ring.epoch[0];
+    assert.deepEqual([...draw.clocks], [Math.fround(700 - epoch), Math.fround(Time.simNowMs - epoch)]);
+  } finally {
+    restore();
+  }
+  const later = setup({ decals: true, lastFrameMs: 1e9 });
+  try {
+    later.frame();
+    assert.equal(later.draw.clocks[0], -Infinity, 'another scene\'s clock');
+  } finally {
+    later.restore();
+  }
+});

@@ -283,6 +283,9 @@ export class GpuParticleLayerBatch {
    * @param {number|null} [opts.lightsScaleY] in a scene whose particles light it, the floor's y scale: their pools'
    * @param {boolean} [opts.decals] particle.decals is on: a particle that stays on the floor is drawn until a frame stamps
    *   it (gpuParticleLandings.js); off, it is gone as one that despawns
+   * @param {number} [opts.lastFrameMs] the clock of the frame before its first (sim ms), where batches drew the layer's rings
+   *   before this one (the layers made again): its first frame's window starts there, so no landing is stamped again
+   *   and no stamped particle drawn again; -Infinity (none) by default
    * @param {string} [opts.label]
    */
   constructor(opts) {
@@ -326,7 +329,7 @@ export class GpuParticleLayerBatch {
       ring, this.passes, resources, this._uniforms(lightsScaleY ?? 1, ring.capacity), `${this.label}-ring${r}`, textures,
     ));
     /** The clock of the last frame it was updated (sim ms; -Infinity before the first): the frame's prevNow. */
-    this._prevClock = new Float64Array(1).fill(-INF);
+    this._prevClock = new Float64Array(1).fill(opts.lastFrameMs ?? -INF);
   }
 
   /** One of the layer's draws: where its meshes go, how they blend and take the depth (gpuParticleDepth.js), its program. */
@@ -462,6 +465,7 @@ export class GpuParticleLayerBatch {
   update(clock, view) {
     let drawn = 0;
     const prev = this._prevClock;
+    if (prev[0] > clock[0]) prev[0] = -INF; // a clock that went back (another scene's): no last frame
     // DX-GPUDECALS: with decals, a call is drawn until the last frame's clock is past its end (RingDraw.update).
     const ended = this.decals && prev[0] > -INF ? prev : clock;
     for (let r = 0; r < this.rings.length; r++) {
