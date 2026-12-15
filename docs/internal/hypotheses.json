@@ -31177,7 +31177,10 @@
       "statusText": "Asked for by the owner, 2026-12-14: one path for every decoration, no fallback; an attached one updates its place from its parent on the GPU. Supersedes E-203's \"decorations with a parent stay on today's path\" and GPU_BULLETS_PLAN's line on them. Plan only: steps 0 to 8 in GPU_DECORATIONS_PLAN.md; four API points and six open questions for the owner's OK.",
       "next": "Step 0 (the ?attached knobs, attachedGpuMicrobench, today's numbers) when the owner says it starts; the bug rows filed with it go first.",
       "records": [
-        "R-2826"
+        "R-2826",
+        "R-2830",
+        "R-2831",
+        "R-2832"
       ]
     },
     {
@@ -57285,6 +57288,44 @@
       "title": "predatorCrowd spatial +18 % on ARM (v0.19.0): sources +5 % (more entities), the v0.19.0 bundle +16 % over its own sources (publishes and scans more rows); cause in the bundle open",
       "verdict": "answered",
       "text": "predatorCrowd's spatial worker, +18.1 % on ARM in R-2827 (measure:all v0.18.0 -> v0.19.0, the npm prod bundles): measured on GitHub (requests crowd-spatial-v019, 56 jobs, and crowd-spatial-profile, 7 jobs; crowd=2.5, lightInterval=1, one spatial worker on the 4-thread VMs, nothing drawn). Part answered: the sources do not regress; the v0.19.0 bundle costs what its own sources do not. Its cause in the bundle is open.\n- A tool finding first: a VM's first scene run is slow. In 48 of 52 jobs the first run (always side a in pair 0 of a job's first scene) read 17 % above that side's other runs. Every number below leaves pair 0 out; sceneAb should throw a run away before its first pair.\n- Sources, v0.18.0 against each revision on Linux ARM (4 VMs, pairs 2-4, spatial STEP_MS less WAIT_MS): 8ab9e2f8 -2.0 %, fd6a1015 -0.5 % (981be2c4, c8891ac4, 206e09dc in: free here), 0a82c173 +4.4 %, ce1bbd1d +6.2 %, cfe87a08 +11.0 %, 2b448cdb +7.0 %, f95e2b4f +4.5 %, 82c65c91 +5.0 %, v0.19.0 +4.8 % (sd 3.6). The step is 0a82c173's range, where the scene's visible entities go from 34.8 K to 38.2 K (+10 %); per visible entity v0.19.0 is -6.6 %. The cfe87a08 bump (E-613, E-615) is within 4 VMs' limit and gone two points later.\n- Each release's npm bundle against its own sources, same VM (4 VMs, pairs 2-4): v0.18.0 +3.4 % ARM, +2.8 % Linux x64; v0.19.0 +16.4 % ARM (sd 3.2, 4 of 4 VMs), +14.6 % Linux x64 (sd 8.7, 4 of 4). So the measure:all's +18 % on ARM is the sources' +5 % and about 13 points the v0.19.0 bundle adds.\n- What the bundle adds, from CPU profiles of the warm pair (v0.19.0, 3 ARM VMs; ms a spatial frame, source -> bundle): publish_batch_agg 4.17 -> 5.00 (+20 %), _scanOwnedEntities 0.53 -> 0.82 (+55 %), rebuildOwnedRows 0.94 -> 1.28 (+36 %), gather_batch 6.48 -> 6.82 (+5 %); Linux x64 alike (publish +23 %, scan +36 %). v0.18.0's bundle and sources alike in every function. engine.wasm in both bundles is git's to the byte, and the bundled scan loop reads as its source: the bundle's spatial worker publishes and scans more rows a frame, it does not run the same work slower.\n- The bundle's scene is not the source's scene: v0.19.0's bundle runs show 31-37 K visible entities where its sources hold 38.2 K in every run (v0.18.0's bundle the other way, 36-39 K against 35-37 K). A suspect, not shown: more deaths and respawns in the bundle's game (each respawned slot rebuilds its list in _scanOwnedEntities, 981be2c4/206e09dc), so the bundle carries another load. Next: count spawns, deaths and lists rebuilt a frame on both sides.\n- Windows VMs (4, v0.18.0 -> v0.19.0 from source): one VM +144 %, another -16 %: unreadable, as R-2005 said.\n- This PC (Ryzen 4800H, Windows, loaded by another session's benches, 3 rounds): source v0.18.0 13.9 -> v0.19.0 18.0 ms (+29 %), each bundle within 4 % of its sources; not judged: the PC was at 90 % CPU."
+    },
+    {
+      "id": "R-2830",
+      "date": "2026-12-14",
+      "time": "20:45",
+      "timeFrom": "recorded",
+      "title": "Built: every decoration drawn on the GPU; particle's attached path gone (BA 0.957 → 0.018 ms), preRender down, renderer +0.03–0.06 ms on tree and car",
+      "verdict": "kept",
+      "text": "DX-GPUDECO built (dx-gpudeco at 80969a10) against main (d0bd274d): attached decorations drawn on the GPU from the per-frame parents list, the E-203 copy and weedDecoPose, as world ones are.\n\nABAB, 4 pairs, `--early --pool --full-rev`, STEP_MS − WAIT_MS (every worker under the 6 ms floor, so reported, not judged):\n- particle (the attached decorations' CPU path gone): sway stress (attached=200) 1.067 → 0.009 ms, decoChurn (attached=8) 0.605 → 0.010, Buenos Aires 0.957 → 0.018, procedural tree 0.053 → 0.008, car 0.114 → 0.024, Predator 0.089 → 0.065.\n- preRender: sway 0.370 → 0.120, churn 0.760 → 0.303, Buenos Aires 0.977 → 0.648, Predator 1.854 → 1.781; tree and car the same.\n- renderer: Buenos Aires 2.251 → 2.175, Predator 1.186 → 1.094, churn 0.703 → 0.689; procedural tree 0.358 → 0.414 (+0.056) and car 0.447 → 0.479 (+0.03): their parents' rows (moving leaves, the car's glows) go up every frame.\n- Buenos Aires logic 1.536 → 1.472, spatial 2.064 → 1.920, physics 1.810 → 1.617; presented 59.4 fps on both sides.\n\nGPU per draw (each side's own recorder and sources; GTX 1650 = installed Chrome, Radeon = Playwright's Chromium):\n- Buenos Aires WebGL, GPU time in draws: 2.832 → 2.877 ms (GTX, +1.6 %), 4.339 → 4.515 ms (Radeon, +4 %).\n- decoChurn WebGL on the Radeon (ABBA): 0.182 / 0.173 → 0.241 / 0.214 ms; the GTX's four runs swing 0.19–1.28 ms (its clocks), no reading.\n- Buenos Aires WebGPU: 3 submits a frame against 2, 0.8 ms of GPU gaps before the second: the statics scatter's shared staging buffers, fixed by dca98955 (its own record).\n\nPictures (compareCaptures, old vs new): decoChurn 111–117 of 921 600 pixels differ (max delta 34) on both GPUs and backends; the custom-layer stress 5–6 (max delta 1); the procedural tree about 2 000 (max delta 196); Buenos Aires and the car differ where things move between the two runs. Films of Buenos Aires (trees, mirrored trees, cars) and the procedural tree, old vs new, go to the owner before the merge.\n\nattachedGpuMicrobench (the new per-frame CPU kernels, Node): sortParents about 19 ns a parent at 1 000 to 40 000 parents; expandRuns 5.5–6 ns a decoration (1 000 parents of 8, tree-like); the merge with the world's list 4–7 ns a decoration.",
+      "commits": [
+        "80969a10"
+      ]
+    },
+    {
+      "id": "R-2831",
+      "date": "2026-12-14",
+      "time": "21:17",
+      "timeFrom": "recorded",
+      "title": "WebGPU scatters take a staging set each: BA 3 → 2 submits a frame, GPU span −18 % (GTX) / −9 % (Radeon)",
+      "verdict": "kept",
+      "text": "WebGPU's statics and pose scatters: each scatter of a frame writes a staging set (update buffers, parameters, bind groups) that no scatter of the open submit has used (dca98955). With one set, the frame's second scatter (the decorations' statics, then the entities' pack's) wrote over what the first one's pass reads, which submits the frame first (frameEncoder.js).\n\nBuenos Aires, webgpuFrameRecorder --gpu-draws, ABBA (1db069a0 vs the change), 3 s a run:\n- submits a frame: 3 → 2 on both GPUs.\n- GPU gaps before a frame's later submits: 1.11 → 0.25 ms (GTX 1650, Chrome), 0.93 → 0.14 ms (Radeon, Chromium).\n- a drawn frame's span on the GPU: 4.01 → 3.28 ms (GTX), 5.33 → 4.85 ms (Radeon); the worker's first to last submit 1.09 → 0.34 ms.\n- passes summed 2.72 → 2.86 ms (GTX), 4.16 → 4.46 ms (Radeon): the sun-map passes ran 0.5 a frame in the new runs against 0.3 (the scene's moment), the main canvas pass 2.263 → 2.214 ms.\n\nFound on the way (marks probe, Buenos Aires, headless Chromium): about 618 attached decorations a frame reach the renderer as changed (the cars' beacon sparks and flashes, their halos): alpha 202 a frame, localX/localY 154, and 64 with no column changed (a setter given the value it holds: Decoration's setters mark unconditionally); 179 carry the statics row they had (a local position alone owes the statics again). Open: a setter that writes the value a column holds marks nothing.",
+      "commits": [
+        "dca98955"
+      ]
+    },
+    {
+      "id": "R-2832",
+      "date": "2026-12-14",
+      "time": "21:19",
+      "timeFrom": "recorded",
+      "title": "Attached order: insertion pass with a paced budget, else the whole list radix-sorted: formation 17.4 → 2.7 ms and 88.7 → 5.0 ms renderer",
+      "verdict": "kept",
+      "text": "The attached decorations' order: past a budget of insertion moves, expandRuns radix-sorts the whole list to the same order (5d9e101b), the budget then paced by the decorations passed (1db069a0). The formation knob (f1182f66: ?rows=R stands the parents in R rows, one key a row) shows the case: many parents on one pixel row whose decorations have different innerZ interleave, and the insertion pass costs the group's size squared.\n\ndecoChurnStressScene ABAB, 4 pairs, 5d9e101b over f1182f66, renderer STEP_MS − WAIT_MS:\n- rows=40 parents=4000 attached=8: 17.43 → 2.71 ms (−84.5 %, 4 of 4).\n- rows=20 parents=8000: 88.68 → 4.99 ms (−94.4 %, 4 of 4).\n- rows=20 parents=8000 flat=1 (one innerZ, no insertion): 3.06 → 3.47 ms, 2 of 4 worse (the same code path): a tie.\n- scattered (the default 2 000 parents): 0.766 → 0.814 ms, under the floor.\n\nattachedGpuMicrobench b, expandRuns with innerZ −8..8, medians of interleaved runs (3, then 4): 10 000 parents of 8 on 1 080 rows 3.79 ms before, 5.11 ms with the whole-list budget (it gave up late, near the list's end, and paid both), 3.28 ms paced; 40 000 parents 46.7 → 35.7 → 24.8 ms; 1 000 parents 71.3 → 74.3 µs paced; the tree cases (no insertion) unchanged. The pass split into a function of its own cost more (82.2 µs at 1 000): kept inline.",
+      "commits": [
+        "f1182f66",
+        "5d9e101b",
+        "1db069a0"
+      ]
     }
   ],
   "leads": [
