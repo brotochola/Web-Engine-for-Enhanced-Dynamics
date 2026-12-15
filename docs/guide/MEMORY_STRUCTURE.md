@@ -247,10 +247,11 @@ Post-step display snapshot so pre_render / particle parent-follow never sample l
 1. Physics writes the slots that hold a body into buffer `poseFrame % 2`, then `Atomics.store(poseSync, 0, ++poseFrame)` (+ optional notify) — **skip this write** when `poseFrame > consumedFrame` so the in-use slot is not overwritten (FPS-beat rewind). Still run `world.step`.
 2. Pre_render latches `(ready - 1) % 2` when `ready > 0`, then `Atomics.store(poseSync, 1, ready)` (consume)
 3. Particle parent-follow latches the same ready buffer **without** storing consumed (pre_render owns consume). Logic latches without consume for `Camera.followEntity`.
+4. The lighting worker's walls' sweep latches the newest ready buffer without consuming and reads it without interpolation (`WallPoseLatch`). After the sweep it reads `readyFrame` again: two past the frame it latched, physics may have written over that buffer, and the sweep's rows are not published.
 
 | Writer | Readers |
 |--------|---------|
-| Physics (`weedjsPost.publishPose`) | Pre_render (consume), particle (latch only) |
+| Physics (`weedjsPost.publishPose`) | Pre_render (consume), particle and the lighting worker (latch only) |
 
 Allocated in `sceneSharedBuffers.js`; wired via `sceneWorkerBootstrap` `posePublish`.
 
@@ -282,11 +283,11 @@ Two identical buffers. Pre_render writes one while pixi reads the other.
 | `shadowH`                    | Float32 | max (ShadowCaster height; 0 = casts nothing) |
 | `shadowOffX`, `shadowOffY`   | Float32 | max (shadow anchor offsets) |
 
-This layout is defined once, as the `FIELDS` array in `src/render/renderQueueLayout.js`, and used by Scene (allocation), preRenderWorker (write views), and pixiWorker (read views). That array is the source of truth; to add a field, edit it. Each queue also has a 20-byte camera sibling: Float32 `[zoom, x, y, rotation]` plus an Int32 `poseReady`.
+This layout is defined once, as the `FIELDS` array in `src/render/renderQueueLayout.js`, and used by Scene (allocation), preRenderWorker (write views), and pixiWorker (read views). That array is the source of truth; to add a field, edit it. Each queue also has an 88-byte camera sibling (`RENDER_QUEUE_CAMERA_BYTES`, `createRenderQueueCameraViews`): Float32 `[zoom, x, y, rotation]`, an Int32 `poseReady`, the Int32 latency stamp, the Uint32 animation clock, then from byte 32 the light pass's inputs, Float64 × 7 (`QUEUE_LIGHT`: `ZOOM`, `X`, `Y`, `ROTATION` (the camera the frame was built with, in doubles), `CANVAS_W`, `CANVAS_H`, `PIECES` (the piece roots' instances the frame's emit left to the GPU)).
 
 | Writer            | Reader      |
 | ----------------- | ----------- |
-| Pre_render worker | Pixi worker |
+| Pre_render worker | Pixi worker; the lighting worker (the main queue's rows and light inputs, read in place from the newest published buffer) |
 
 ### Custom Layer Render Queues (per-layer `dataA` / `dataB`)
 
@@ -302,19 +303,21 @@ Entities are routed to a layer's queue when `SpriteRenderer.layerMask` includes 
 
 | Property            | Value                                                                |
 | ------------------- | -------------------------------------------------------------------- |
-| **Size**            | 8 bytes                                                              |
-| **Layout**          | `[readyFrame: Int32, consumedFrame: Int32]`                          |
+| **Size**            | 12 bytes (`RENDER_QUEUE_SYNC_BYTES`)                                 |
+| **Layout**          | `[readyFrame: Int32, consumedFrame: Int32, begunFrame: Int32]` (`RENDER_QUEUE_SYNC_READY`, `_GIVEN_BACK`, `_BEGUN`) |
 | **Synchronization** | `Atomics.store` / `Atomics.load` / `Atomics.wait` / `Atomics.notify` |
 
 **Flow:**
 
-1. Pre_render writes to buffer `renderQueueFrame % 2`, then `Atomics.store(sync, 0, renderQueueFrame)` + notify
-2. Pixi reads `readyFrame`, consumes from `(readyFrame - 1) % 2`, stores `consumedFrame` + notify
-3. Pre_render waits if it's more than 1 frame ahead of pixi
+1. Pre_render, at the start of its frame (`selectWriteBuffers`, before it writes any of the frame's buffers), stores the frame it begins in `begunFrame` (`renderQueueFrame + 1`).
+2. Pre_render writes to buffer `renderQueueFrame % 2`, then `Atomics.store(sync, 0, renderQueueFrame)` + notify
+3. Pixi reads `readyFrame`, consumes from `(readyFrame - 1) % 2`, stores `consumedFrame` + notify
+4. Pre_render waits if it's more than 1 frame ahead of pixi
+5. The lighting worker reads the newest published frame P from its buffer in place, without taking it (pre-render does not wait for it). Frame P + 2 writes P's buffer, so the worker checks `begunFrame` before and after its reads: once it is P + 2 or more, what it read may be torn, and it throws that pack or sweep away (`LightQueueSlots.torn`).
 
 | Writer                                            | Reader |
 | ------------------------------------------------- | ------ |
-| Pre_render (`readyFrame`), pixi (`consumedFrame`) | Both   |
+| Pre_render (`readyFrame`, `begunFrame`), pixi (`consumedFrame`) | Pre_render, pixi; the lighting worker (`readyFrame`, `begunFrame`) |
 
 ### GPU queue (A / B, in the render-queue memory)
 
@@ -334,22 +337,23 @@ The rows pre-render packs for the GPU: two buffers, written and read on the main
 
 ### Light slots (`lightState`, `lightSlotA`, `lightSlotB`, in the render-queue memory)
 
-The shadow rows, since version 10 of the GPU queue: one pack of them per slot, two slots. There is no shadow queue of entities: a sprite casts a shadow when its main-queue row has `shadowH > 0` (`shadowOffX` / `shadowOffY` are its anchor offsets, from `ShadowCaster`), and pre-render packs those rows into a slot as keyed caster rows. The regions exist when the scene has shadows (the stamp spec's `lightSlotBytes`, `computeLightSlotBytes` of the GPU queue's caps); they come after every other region of the memory, each on a cache line, and `layout.lightSlots` gives `{ stateByte, aByte, bByte, bytes }` (null without them). Layout: `src/render/lightSlots.js` (`createLightSlotViews`).
+The shadow rows, since version 10 of the GPU queue: one pack of them per slot, two slots. There is no shadow queue of entities: a sprite casts a shadow when its main-queue row has `shadowH > 0` (`shadowOffX` / `shadowOffY` are its anchor offsets, from `ShadowCaster`), and the lighting worker packs those rows of the newest published queue into a slot as keyed caster rows (a row's type from the queue's `type` column, a sprite row's entity from its masked `key`). The regions exist when the scene has shadows (the stamp spec's `lightSlotBytes`, `computeLightSlotBytes` of the GPU queue's caps); they come after every other region of the memory, each on a cache line, with the lighting worker's own column tables and results for the pack kernel after them, and `layout.lightSlots` gives `{ stateByte, aByte, bByte, bytes, packTableByte, packTableSlots, packResultsByte }` (null without them). Layout: `src/render/lightSlots.js` (`createLightSlotViews`).
 
 | Region | Size | Layout |
 | ------ | ---- | ------ |
 | `lightState` | 64 bytes | Int32 × 16. Word 0 is the state word: bit 0 the newest complete slot, bits 1 and 2 the reader's holds on slots 0 and 1, bits 3 and up the number of the last publish (0: nothing published; it wraps past 0 to 1). The other words are free |
+| `lightPackTables` | `LIGHT_PACK_TABLE_SLOTS` (2) column tables | the lighting worker's column tables for the pack kernel, one for each queue buffer it reads (pre-render's sprite pack keeps `packTables`) |
+| `lightPackResults` | 144 bytes | the lighting worker's pack results and parameters (pre-render's sprite pack keeps `packResults`) |
 | `lightSlotA`, `lightSlotB` | `computeLightSlotBytes(caps)` each, whole cache lines | `header` (Int32 × 16: `LIGHT_HDR_SUN`, `LIGHT_HDR_STAMP`, `LIGHT_HDR_CASTER_WAYS`, `LIGHT_HDR_STAMP_LIGHTS` (counts), `LIGHT_HDR_FLAGS` (`LIGHT_FLAG_KEYED_CASTERS`, `LIGHT_FLAG_PIECE_CASTERS`), `LIGHT_HDR_FRAME` (the queue frame the rows were made from), `LIGHT_HDR_VERSION`), `camera` (Float64 × 4: zoom, x, y, rotation), then the rows under the names the GPU queue had for them: `sun` (the sun's keyed caster rows), `sunWaysFrame` and `sunWays` (the keyed scan's number and its casters' ways updates), `stamp` (the lamps' stamp rows), `stampLightIdx` (Uint16: each stamp row's light), `stampLightIds` and `stampLightFade` (the stamp lights' entities and fades) |
 
 **Protocol:**
 
-1. Pre_render, in its frame, asks for the slot that is not the newest (`lightSlotToWrite`), packs into it, writes its header (`LIGHT_HDR_FRAME` = the queue frame it is building) and then publishes it (`lightSlotPublish`, a compare-exchange on the state word). A frame `lighting.updateInterval` skips, or whose keyed caster scan declined, publishes nothing: the newest slot keeps the last pack. With shadows off it publishes an empty pack (counts 0).
-2. Pixi, when it takes queue frame F, picks its slot (`lightSlotForFrame`): the newest if its `LIGHT_HDR_FRAME` is F or older, else the other one (pre-render may already have packed F + 1). Before the first publish it reads an empty slot. It holds no slot: the queue's backpressure keeps pre-render from building F + 2, which would write F's slot, until Pixi gives F back after its present.
-3. The holds (`lightSlotAcquire` / `lightSlotRelease`) are for a writer that does not wait on the queue (the lighting worker's plan, LW-6); nothing takes them yet.
+1. The lighting worker, in its frame, packs from the newest published queue frame P when `lighting.updateInterval`'s schedule says, or out of turn (Pixi's request word in the lighting controls, or a pack owed). It asks for the slot that is not the newest (`lightSlotToWrite`); -1 (Pixi holds it): nothing is written, the pack is counted (`LIGHTING_STATS.PACKS_HELD`) and owed. Otherwise it packs into it, checks `renderQueueSync`'s begun word (P + 2 or more: pre-render began to write over P's buffer while the scan read it; the pack is thrown away, counted in `PACKS_DROPPED` and owed), writes the header (`writeLightSlotHeader`: `LIGHT_HDR_FRAME` = P, the camera P was built with) and then publishes it (`lightSlotPublish`, a compare-exchange on the state word). A frame the schedule skips, or whose keyed caster scan declined, publishes nothing: the newest slot keeps the last pack. With shadows off it publishes an empty pack (counts 0).
+2. Pixi, at the start of its frame (after it took the queue), takes the newest slot and holds it (`lightSlotAcquire`), reads it for that frame's maps, and gives it back (`lightSlotRelease`) when the frame ends, after the present, also when the frame throws; it never holds a slot across frames. Before the first publish it reads an empty slot. `RENDERER_STATS.LIGHT_ROWS_AGE` is the queue frame it draws minus the slot's `LIGHT_HDR_FRAME` (0 in lockstep, 2 running free).
 
 | Writer            | Reader      |
 | ----------------- | ----------- |
-| Pre_render worker | Pixi worker |
+| Lighting worker (the slots, the publish); Pixi worker (its hold bits) | Pixi worker |
 
 ### `entityTextureData`
 
@@ -362,16 +366,35 @@ The shadow rows, since version 10 of the GPU queue: one pack of them per slot, t
 | ----------------- | ----------- |
 | Pre_render worker | Pixi worker |
 
-### `visibleLightsData`
+### The lighting worker's regions
 
-| Property   | Value                                                        |
-| ---------- | ------------------------------------------------------------ |
-| **Size**   | `(4 + maxLights * 4)` bytes                                  |
-| **Layout** | `[count: Uint32, lightIdx0: Uint32, lightIdx1: Uint32, ...]` |
+The kernels the lighting worker runs (the pack kernel's caster scan, the shadow stamp, and with `lighting.walls` the visibility gather and sweep) write only these regions, and it is their one writer; no other thread reads them. The memory maps name it as their owner (`src/util/renderQueueMemory.js`, `src/util/wasmMemoryMap.js`).
+
+| Region | Where | Holds |
+| ------ | ----- | ----- |
+| `keyedSun` | render-queue memory | the keyed caster scan's sun frames: its light table and the direction tables' pool |
+| `casterWays` | render-queue memory | the keyed caster scan's block: each caster's record by entity and the frame it moved in (the moved ones go into the light slot's `sunWays`, from which Pixi keeps its own table) |
+| `stampTmpIdx` … `stampScanBounds`, `stampLights`, `stampTable` | render-queue memory | the lamps' shadow stamp's scratch and its light table |
+| `lightPackTables`, `lightPackResults` | render-queue memory | its column tables and results for the pack kernel (above) |
+| `visibility`, `gatherTable`, `gatherResults`, `gatherEvents` | the engine block beside `LightOccluder` (a scene with physics), else a memory of their own | with `lighting.walls`: the sweep's memory (`visibilityMemory.js`: the gather's output, the polygon, the polar bins, the seen stamps, the scratch) and the gather kernel's table, results and event records |
+
+There is no shared list of the lights in view: Pixi makes its own each frame from the camera it draws with, and the lighting worker its own for the walls' sweep from the queue frame's camera (`src/render/visibleLights.js`).
+
+### Walls' rows (`visibilityPolygons.rowsA`, `rowsB`)
+
+With `lighting.walls`: two SharedArrayBuffers of `wallRowsLayout(maxLights, maxPolygonVertices).bytes` each (`src/render/visibility/lampWallRow.js`). The lighting worker sweeps into the buffer that does not hold the newest rows and stores the sweep's number last; Pixi reads the buffer with the larger number (`newestWallRows`).
+
+| Part | Layout |
+| ---- | ------ |
+| header | Int32 × `headerInts`: the rows written, each row's lamp (its entity), at `signatureAt` the frame's signature (two words), at `serialAt` the sweep's number |
+| rows | Float32 from `rowsByte`: `lights` rows of `rowFloats` (a lamp's visibility polygon and the walls on it) |
+| seen list | Int32 × `seenInts` from `seenByte`: the lamps the sweep looked at (`[count, entity...]`; a lamp seen with no row has no wall in its reach or casts no shadow). Pixi holds a lamp in view that the newest sweep did not look at dark (`PixiLighting.holdUnsweptLamps`) |
+
+A sweep whose pose physics rewrote while it ran (the published pose two past the one it latched) does not store its number: the newest rows stay, and the worker sweeps again at its next frame.
 
 | Writer            | Reader      |
 | ----------------- | ----------- |
-| Pre_render worker | Pixi worker |
+| Lighting worker | Pixi worker |
 
 ---
 
@@ -575,19 +598,19 @@ Every worker family writes its own stats SAB. Main thread reads them for DebugUI
 
 Performance rows (aligned columns **Step · Fps · Msg · Details**): Main → Logic → Physics → PreRender → Lighting (a scene with the lighting worker) → Render → Spatial → Particles → Audio.
 
-All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 43, particle 15, physics 51, spatial 17, logic 18, pre-render 21, lighting 5 floats per worker slot.
+All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 56, particle 15, physics 51, spatial 17, logic 18, pre-render 19, lighting 12 floats per worker slot.
 
 Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`**. DebugUI Performance tab shows **Step**, then **FPS**, then worker-specific fields. With capped FPS (~60), Step is the load signal. Every worker also writes `WAIT_MS` (wall ms blocked on a sibling inside the step; always 0 on the renderer) and `IDLE_MS` (wall ms between the end of the previous frame and the start of this one, not part of `STEP_MS`).
 
 | Buffer            | Slots                    | Fields                                                                                                                                              |
 | ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rendererStats`   | 1                        | FPS, …, MSG_MS, **STEP_MS**; DRAW_CALLS, VISIBLE_*, SPRITES_CREATED, ACTIVE_DECORATIONS                                                             |
+| `rendererStats`   | 1                        | FPS, …, MSG_MS, **STEP_MS**; DRAW_CALLS, VISIBLE_*, SPRITES_CREATED, ACTIVE_DECORATIONS; LIGHT_ROWS_AGE (the queue frame drawn minus the light slot's), MAPS_LATE (light frames drawn out of turn) |
 | `particleStats`   | 1                        | FPS, FLASHES_UPDATED, MSG_MS, **STEP_MS**, WAIT_MS; active bullets & decorations, ACTIVE/TOTAL entities, navigation counts |
 | `physicsStats`    | 1                        | FPS, **STEP_MS**, MSG_MS, BODY_COUNT, JOINT_COUNT, CONTACT_*, SENSOR_*, WEED_JOINTS, subphase timings, HEAP_*, QUERY_WAKE_MS |
 | `spatialStats`    | N (1 per spatial worker) | FPS, …, MSG_MS, NEIGHBORS_REUSED, **STEP_MS**; NEIGHBOR_CHECKS, GRID_CELLS_CHECKED, ENTITIES_PROCESSED, REBUILD_MS, NEIGHBOR_MS                    |
 | `logicStats`      | N (1 per logic worker)   | FPS, ENTITIES_PROCESSED, SYSTEMS_EXECUTED, MSG_MS, **STEP_MS**; PAIR_COUNT (all tracked pairs, the same on every worker), PAIR_OWN (this worker's)        |
 | `preRenderStats`  | 1                        | FPS, …, MSG_MS, SKIPPED_FRAMES, **STEP_MS**; VISIBLE_*, SHADOWS_UPDATED, RENDER_QUEUE_SIZE                                                          |
-| `lightingStats`   | 0..1 (`null` without the lighting worker) | FPS, **STEP_MS**, WAIT_MS, IDLE_MS, MSG_MS                                                                                         |
+| `lightingStats`   | 0..1 (`null` without the lighting worker) | FPS, **STEP_MS**, WAIT_MS, IDLE_MS, MSG_MS; SHADOW_Q_MS (the shadows' pack), STAMP_LIGHTS_MS (inside it), VISIBILITY_MS (the walls' sweep); PACKS_DROPPED, PACKS_HELD, PACKS_FORCED, SWEEPS_DROPPED (counts since the scene started) |
 | `frameRateData`   | `maxWorkers`             | 1 `Float32` per worker (aggregate FPS)                                                                                                              |
 
 | Writer                          | Reader                |
@@ -750,7 +773,7 @@ The big picture. Who writes what, who reads what.
 | --------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | Component arrays (Transform, RigidBody, etc.) | Logic workers (entity code), physics (RB/Collider), particle (decorations/bullets) | All workers                                  |
 | Spatial grid (`gridBuffer`)                   | Spatial workers (owned rows)                                                                 | Logic, particle, pre-render, `Ray`           |
-| Neighbor lists (`neighborData`)               | Spatial workers (owned entities)                                                             | Logic, lights, `Ray`                         |
+| Neighbor lists (`neighborData`)               | Spatial workers (owned entities)                                                             | Logic, the lighting worker (the walls' gather), `Ray` |
 | Position cache (`entityPosData`)              | Spatial workers                                                                              | Spatial workers                              |
 | Cell sleeping (`cellSleepingBuffer`)          | Particle worker                                                                              | All workers                                  |
 | Active entity lists                           | Logic worker 0                                                                               | Spatial, particle, pre_render                |
@@ -760,16 +783,18 @@ The big picture. Who writes what, who reads what.
 | Box2D contact/sensor events (HEAP → contact ring) | Nested Box2D WASM (`weedjsPost` publish) | Logic workers (`CollisionListener`) |
 | Impact buffer                                 | Particle worker                                                                              | Logic workers                                |
 | Joint data                               | Logic workers (create), physics (sync)                                                    | Logic, physics                               |
-| Render queues (main + custom layers)          | Pre_render worker                                                                            | Pixi worker                                  |
+| Render queues (main + custom layers)          | Pre_render worker                                                                            | Pixi worker; the lighting worker (the main queue's rows and light inputs) |
 | Custom layer render queues                    | Pre_render worker                                                                            | Pixi worker                                  |
-| Render queue sync                             | Pre_render + pixi (Atomics)                                                                  | Both                                         |
+| Render queue sync                             | Pre_render (ready, begun) + pixi (given back) (Atomics)                                      | Pre_render, pixi, the lighting worker        |
 | GPU queue (A / B)                             | Pre_render worker                                                                            | Pixi worker                                  |
-| Light slots (shadow rows) and their state word | Pre_render worker (the slots and their publish)                                            | Pixi worker                                  |
+| Light slots (shadow rows) and their state word | Lighting worker (the slots and their publish); Pixi worker (its hold bits)                 | Pixi worker                                  |
+| The lighting worker's regions (`keyedSun`, `casterWays`, `stamp*`, `lightPackTables`, `lightPackResults`, `visibility`, `gather*`) | Lighting worker | none (its own scratch and state) |
 | Entity texture data                           | Pre_render worker                                                                            | Pixi worker                                  |
 | Layer config SAB                              | Main thread (once at init); any thread (`layer.alpha`)                                       | All workers; pixi (alpha dirty poll)         |
 | Layer uniform SABs                            | Any thread (`setUniform`)                                                                    | Pixi worker                                  |
 | TileMap SABs (per-tilemap tile data)          | Main thread (once at scene load)                                                             | All workers                                  |
-| Visible lights                                | Pre_render worker                                                                            | Pixi worker                                  |
+| Walls' rows (`rowsA`, `rowsB`) and their seen lists | Lighting worker                                                                        | Pixi worker                                  |
+| Lighting controls' request word (`LIGHT_REQUEST`) | Pixi worker (sets it); the lighting worker (takes and clears it, Atomics)                | Lighting worker                              |
 | Navigation (flowfields, A\*, walkability)     | Particle worker                                                                              | Logic workers                                |
 | Decal stamp ring                              | Any thread that calls `Decal.stamp`                                                          | Pixi worker                                  |
 | Particle layers (a ring each per thread that emits: header, recipes, calls) | Any thread that emits, its own ring only (page, logic workers) | Pixi worker (draws, stamps the landings) |
