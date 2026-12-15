@@ -3,12 +3,12 @@
 // A full caster row carried a caster's own way in its own floats: DX-CASTER's code (kinds for the sun and the lamps, a
 // fixed card and its axis, opacity) in its depth, ShadowCaster.baseRadius in its tile offset, N-188's frame of its own in
 // its texture, scale and anchor. A keyed caster row is 7 floats and its statics are the sprite's, so those ways go by key:
-// pre-render's keyed scan works out each caster's record (gpuPack.c caster_way, gpuQueueLayout.js CASTER_WAY_*) and lists
-// the ones that moved since Pixi last took them (the keyed header's WAYS_DRAWN) after the light slot's sun rows; the
-// entity batch takes them into this table (a texel a key: an RGBA32UI texture on WebGL, a storage buffer on WebGPU) and
-// the shadow maps' keyed programs read it (spriteIndexed.js), the keyed columns' pick on the CPU too (sunShadowMap.js
-// compactKeyedColumnRows). A record changes when a game calls ShadowCaster's setters: a few a frame at most, so a frame
-// sends a short list or none.
+// the lighting worker's keyed scan works out each caster's record (gpuPack.c caster_way, gpuQueueLayout.js
+// CASTER_WAY_*) and lists the ones that moved since Pixi last took them (the keyed header's WAYS_DRAWN) after the light
+// slot's sun rows; the entity batch takes them into this table (a texel a key: an RGBA32UI texture on WebGL, a storage
+// buffer on WebGPU) and the shadow maps' keyed programs read it (spriteIndexed.js), the keyed columns' pick on the CPU
+// too (sunShadowMap.js compactKeyedColumnRows). A record changes when a game calls ShadowCaster's setters: a few a
+// frame at most, so a frame sends a short list or none.
 
 import { CASTER_WAY_LATHE, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS } from './gpuQueueLayout.js';
 

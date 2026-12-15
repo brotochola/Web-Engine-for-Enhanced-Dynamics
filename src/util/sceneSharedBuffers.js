@@ -657,8 +657,8 @@ export function renderQueueMemorySpec(scene) {
       }
     : null;
   // W2b: the visibility gather reads LightOccluder, Transform, Collider, the bodies' poses (with physics) and the
-  // neighbour rows in the engine block and packs into pre-render's visibility regions placed there (so it needs W2a's
-  // sweep): with walls (lighting.walls, OL-4).
+  // neighbour rows in the engine block and packs into the lighting worker's visibility regions placed there (so it
+  // needs W2a's sweep): with walls (lighting.walls, OL-4).
   const visibility = inBlock && lighting.enabled && lighting.walls
     && Boolean(pools.LightOccluder?.ComponentClass) && Boolean(pools.Collider?.ComponentClass)
     && spatialPublishSpec(scene) !== null

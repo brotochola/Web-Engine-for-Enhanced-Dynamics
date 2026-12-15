@@ -2,8 +2,12 @@
 // WallPoseSource). The newest pose physics published, latched at the sweep's start with no interpolation (the worker
 // draws nothing between two publishes, and the walls' rows are a frame or two old anyway); a body-less entity, a child
 // among them, at its live Transform. Physics writes the buffer a reader latched only for the publish after the next
-// (weedjsPost.js publishPose writes buffer `frame & 1`), so the sweep's poses held still unless the published frame moved
-// two past the latched one while it ran (_posesTorn): then its rows are not published.
+// (weedjsPost.js publishPose copies into buffer `frame & 1`, then stores the new frame), so the sweep's poses held
+// still unless the published frame moved two past the latched one while it ran (_posesTorn): then its rows are not
+// published. The copy comes before its store: a check that falls inside that copy (tens of microseconds a publish, and
+// only after a first publish during the same sweep) does not see it, and some bodies read then are two physics frames
+// newer, no further off than the rows' own age. One publish past the latched one would close that window, at the cost
+// of a sweep thrown away whenever physics publishes during one.
 
 import { Transform as TransformImport } from '../../components/transform.js';
 import { RigidBody } from '../../components/rigidBody.js';
