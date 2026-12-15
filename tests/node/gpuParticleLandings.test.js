@@ -480,6 +480,7 @@ function fakePages() {
     created: true, tileSize: TILE, tilePx: TILE, tilesX: TILES, tilesY: TILES, tileWord, claims, marked: new Set(), hooks: [],
     pageTableSource: Texture.WHITE.source,
     onPageCreated(hook) { this.hooks.push(hook); },
+    offPageCreated(hook) { this.hooks.splice(this.hooks.indexOf(hook), 1); },
     claimBox(minX, minY, maxX, maxY) {
       each(minX, minY, maxX, maxY, (t) => {
         claims[t]++;
@@ -733,6 +734,7 @@ test('the landings let go of what they made with the scene: the table, the pass,
     assert.ok(hosts[0].destroyed && hosts[0].parent === null, 'the page\'s host');
     assert.deepEqual([...new Set(s.pages.claims)], [0], 'every claim let go');
     assert.deepEqual(draw.followers, [], 'nothing follows the ring\'s textures');
+    assert.deepEqual(s.pages.hooks, [], 'its onPageCreated hook taken off');
     assert.equal(draw.meshes[0].shader.resources.uLandings, draw.noLandings, 'the colour draws bind none');
     assert.deepEqual([s.landings.candidates, s.landings.listed], [0, 0]);
   } finally {

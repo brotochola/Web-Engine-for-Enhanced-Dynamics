@@ -1073,7 +1073,7 @@ export class GpuParticleLandings {
   /**
    * @param {object} worker the PixiRenderer: its particleLayers, assets, engine shaders and _submitRender
    * @param {object|null} pages the decal pages (DecalPages): created, tileSize, tilePx, tilesX, tilesY, pages, tileWord,
-   *   pageTableSource, onPageCreated, claimBox, releaseBox, mark; nothing is drawn until they are created
+   *   pageTableSource, onPageCreated, offPageCreated, claimBox, releaseBox, mark; nothing is drawn until they are created
    */
   constructor(worker, pages) {
     this.worker = worker;
@@ -1089,8 +1089,9 @@ export class GpuParticleLandings {
     this._batchCount = 0;
     /** Per page: the container of its landing stamps, first in its stampRoot. */
     this._hosts = [];
-    /** Whether onPageCreated has our hook. */
+    /** Whether onPageCreated has our hook, and the hook: a page made gets its landings' host. */
     this._watching = false;
+    this._onPage = (page) => (typeof page === 'number' ? this.hostOf(page) : this.hostOf(page.index, page.stampRoot));
     /** The page the last claim got: the next one's hint. */
     this._hint = -1;
     /** Calls each ring's reader had read, kept for the one made when the layers are made again (no stamp twice). */
@@ -1149,7 +1150,7 @@ export class GpuParticleLandings {
     this.tilePx = pages.tilePx;
     this.tilesX = pages.tilesX;
     this.tilesY = pages.tilesY;
-    pages.onPageCreated((page) => (typeof page === 'number' ? this.hostOf(page) : this.hostOf(page.index, page.stampRoot)));
+    pages.onPageCreated(this._onPage);
     this._watching = true;
   }
 
@@ -1221,6 +1222,8 @@ export class GpuParticleLandings {
   /** With the scene, before the pages go: what it made, and its calls' tiles let go. Works with nothing made. */
   destroy() {
     const pagesLive = this.pages !== null && this._watching;
+    if (pagesLive) this.pages.offPageCreated(this._onPage);
+    this._watching = false;
     for (let r = 0; r < this._rings.length; r++) this._rings[r].destroy(pagesLive);
     this._rings.length = 0;
     for (let p = 0; p < this._hosts.length; p++) {
