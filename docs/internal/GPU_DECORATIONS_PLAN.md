@@ -491,9 +491,17 @@ L3, L2, L4, runs both suites, then the captures, the sittings and the GPU draws 
 - **Buenos Aires' mirrored trees** (`_espejo`, 1 141 of 2 196) were mirrored twice since the package came: the Editor de
   Barrios turned their numbers over and also wrote `fl: 1`, which `Arbol` turns over again. The package's 53 such
   prefabs lose `fl` and the editor stops writing it (its commit ca5eb4b); a demo test holds the package to it.
+- **The order of a crowd on one row.** The insertion pass cost a group's size squared when many parents share a key
+  and their decorations have different innerZ (decoChurn `?rows=20&parents=8000`: 88.7 ms of the renderer). Past
+  12 moves for each decoration passed (and 4 096 ahead) `expandRuns` radix-sorts the whole list to the same order:
+  5.0 ms (R-2832).
+- **WebGPU's early submit.** The decorations' statics and the entities' shared the scatter's staging buffers, so the
+  frame was submitted before the second scatter: each scatter of a frame now takes its own set (R-2831).
 - **Open, measured or watched:**
-  - The insertion pass that keeps the parents in order is O(A²) at worst (a frame where every key changed order);
-    kernel case (b) of `attachedGpuMicrobench` measures it against the sorted case.
+  - Decoration setters mark a slot even when they write the value it holds (Buenos Aires: 64 of about 618 changed
+    attached slots a frame, the cars' beacons), and a changed local position owes the statics row again though the row
+    holds no position (179 a frame there). Small in Buenos Aires; a game that sets every decoration each tick pays it in
+    full.
   - Followers in a custom layer are merged again every frame, and a custom layer's parent is held one frame apart
     from the main queue's.
   - Custom layers cull their parents with the main camera's view.
