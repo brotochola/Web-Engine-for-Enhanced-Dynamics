@@ -31339,7 +31339,8 @@
       "records": [
         "R-2860",
         "R-2864",
-        "R-2865"
+        "R-2865",
+        "R-2866"
       ],
       "result": "",
       "statusText": "The owner's question, 2026-12-15: workers that wait for each other are bad architecture; the engine must really work in parallel. R-2859 measured the frame chain (E-198) against a free-running pipe: the chain wins input lag (5 against 36 ms in Predator by night) and CPU (about 6 ms a frame), the pipe holds about 15 % more people at the edge (one search a side), and past the edge physics' own step misses frames in both. The design to plan: the simulation (logic, physics, spatial) of frame N+1 runs while the presentation (pre-render, lighting, Pixi) draws frame N, with the camera latched late, so the frame chain's lag stays and physics gets the whole vsync. The owner's decisions (2026-12-15): input lag as low as possible (no more than the chain gives today), and this plan before E-657 (the MiscWorker), right after E-563 (the lighting worker).",
@@ -57742,6 +57743,15 @@
       "title": "Owner: the most work in parallel; up to three frames of lag (input, shadows, physics behind the render) is fine; judged on every kind of scene, not Predator",
       "verdict": "note",
       "text": "The owner, 2026-12-15, after R-2864, on E-661 (the simulation of frame N+1 overlapping the drawing of frame N) and the engine's direction:\n\n- \"la idea es poder procesar en paralelo la mayor cantidad de cosas. 1, 2 o 3 frames de retraso, sea de mouse o teclado, de sombras, de fisica con respecto del render, está ok, es normal, asi funcionan las compus y los videojuegos.\"\n- \"El objetivo de weedjs es dar el mejor rendimiento posible en un navegador. [...] predators scene tiene su cuello de botella en la fisica, pero es solo nuestra escena, nuestro caso. Weedjs tiene q estar bien optimizado para cualquier caso q los devs puedan hacer o tener. por eso tenemos tantas stress scenes, y tantos benchmarks y microbenchmarks.\"\n\nWhat it changes:\n- **Lag is no gate.** Up to three frames (50 ms at 60 Hz) of input lag, of shadows behind the sprites, or of physics behind the render is accepted; lag is measured and reported, with three frames as the ceiling. This replaces R-2864's one frame / two at the edge.\n- **The goal is the most work in parallel:** each worker on its own frame where that pays, so a frame costs its slowest stage, not the sum of the stages.\n- **Judged on every kind of scene,** not on Predator (physics-bound): the stress scenes, the scoreboard and the benchmarks, each with its own bottleneck (logic, spatial, physics, pre-render, lighting, Pixi). E-661's plan is revised for this: a pipeline across the workers, and FO-0 measured across the scenes."
+    },
+    {
+      "id": "R-2866",
+      "date": "2026-12-15",
+      "time": "16:54",
+      "timeFrom": "recorded",
+      "title": "Owner: start E-661's plan (FO-0 first); Box2D's sync queries stay synchronous; decision 1 asked again when FO-3/FO-4 land",
+      "verdict": "note",
+      "text": "The owner, 2026-12-15, after FRAME_OVERLAP_PLAN.md's pipeline revision (8d9627a6) and a talk on it:\n\n- **Start the plan:** \"ok, entendi, entonces arranca el plan, dale\". FO-0 (chain against the free-running pipe across every bottleneck kind) comes first.\n- **Box2D's sync queries stay synchronous:** asked whether a query's answer should come on the next frame (so no game ties logic and physics to one frame), he answered \"no hace falta\". A scene that queries Box2D every tick keeps logic and physics one stage, as the plan's limits say.\n- The architecture applies to every game (his question \"no aplica a todos los posibles juegos?\"): what differs between games is how much it gains, not whether it runs.\n- Still open: decision 1 (remove `physics.waitForLogic` and `preRender.waitForPose` when FO-3 and FO-4 land), asked again when they do."
     }
   ],
   "leads": [
