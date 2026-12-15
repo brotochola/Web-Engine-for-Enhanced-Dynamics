@@ -233,7 +233,7 @@ function referenceBuffers(maxLights, maxVerts, maxNeighbors, entities) {
  * and the gather's table, results and events (renderQueueLayout.collect.visibility). With
  * `pre._visGather = visibilityGatherJs(pre)` after it (tests/reference/visibilityGatherJs.mjs), the worker gathers
  * through the kernel's JS twin on the same memory (CR-38: pre-render has no JS gather of its own). `groundScaleY` is
- * camera.floorScaleY.
+ * camera.floorScaleY. `rowSabs` in what it returns are the init data's two row buffers (rowsA, rowsB).
  */
 export async function bootPreRenderGather(scene, {
   doubleSweep = false, wallRow = true, maxVerts = 512, maxNeighbors = 256, fixtureSlack = 16, fixtures: withPool = true,
@@ -331,7 +331,10 @@ export async function bootPreRenderGather(scene, {
   bindPoseColumns(N);
   if (!wallCache) pre._wallCacheOn = false;
   await chooseKernels(pre, { doubleSweep, wallRow });
-  return { pre, scene, maxVerts, maxNeighbors, memory, ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N) };
+  return {
+    pre, scene, maxVerts, maxNeighbors, memory, rowSabs: [vp.rowsA, vp.rowsB],
+    ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N),
+  };
 }
 
 /**
