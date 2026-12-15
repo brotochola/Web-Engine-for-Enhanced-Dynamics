@@ -6,7 +6,7 @@ pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 beca
 (the worker kind, empty). LW-2 built (the pass as `ShadowPack` and `WallRowsPass`, golden byte for byte); LW-2
 and LW-5 kept as hygiene (R-2852). LW-3 built and checked (R-2855: 16 captures of 16 byte for byte, Predator neutral at
 intervals 1 and 2). LW-6 built and checked in the browser (R-2856: 16 captures of 16 byte for byte). LW-7 kept (R-2857: the renderer's part after pre-render's publish −9 to −13 %). LW-8 passed (R-2858: no shadow rows
-older than 2 frames, after two fixes). LW-12 (each light on its own frame of the interval, the owner's idea) parked on its premise (R-2861: no frame lost to the light's every-other-frame work on either GPU). LW-9 next. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+older than 2 frames, after two fixes). LW-12 (each light on its own frame of the interval, the owner's idea) parked on its premise (R-2861: no frame lost to the light's every-other-frame work on either GPU). LW-9 kept (R-2862: pre-render's own step −21 to −40 % in Predator's heavy cases). LW-10 in progress, then the merge. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
 record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
@@ -779,6 +779,21 @@ notifies to every waiter), and the renderer's early maps take rows from the fram
   phone if the owner pairs it. They are measurements, not conditions of the design; a loss there goes to the owner.
 - **Drop** if no light-heavy scene reaches the bar, or a guard fails. Then pre-render calls the classes again (the
   state after LW-4), and LW-2 to LW-4 stay: they stand on their own measurements.
+
+**Kept 2026-12-15** (R-2862).
+
+- **The claim.** Pre-render's own step fell in Predator's heavy case:
+  - interval 2: 8.74 → 5.27 ms (−39.8 %);
+  - interval 1: 7.64 → 4.98 (−35.1 %, 6 of 6 pairs);
+  - with walls: −23.2 % at interval 2 and −38.3 % at interval 1;
+  - on the Radeon: −21.0 % (5 of 6 pairs);
+  - on WebGPU: −9.4 %.
+  
+  The lighting worker took 1.4 to 3.5 ms beside it. Presented frames held at 60, and the Radeon drew 4 % more.
+- **Pixi's own time read 0.2 to 1.1 ms higher.** CPU traces of both sides show the same work outside its queue wait
+  (611 against 611 ms/s), so the rise is not work.
+- **Four cores.** Physics and spatial read about 10 to 15 % worse there, after the session's A/A shift (N-674: side
+  B played a busier battle from the same save, physics +17 % on identical code). That goes to the owner.
 
 ### LW-10: the documents
 
