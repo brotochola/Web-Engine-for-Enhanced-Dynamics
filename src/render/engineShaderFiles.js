@@ -17,6 +17,10 @@ export const ENGINE_SHADERS_WGSL = [
   ['tilemapGidNormal', 'tilemapGidNormal.wgsl'],
   ['floorPictureNormal', 'floorPictureNormal.wgsl'],
   ['decalTile', 'decalTile.wgsl'],
+  // DX-GPUDECALS: a stamp into a decal page; the fragment's text is joined to the vertex's (and to the GPU particles'
+  // landing pass), so it has a key of its own.
+  ['decalStamp', 'decalStamp.wgsl'],
+  ['decalStampFragWgsl', 'decalStampFrag.wgsl'],
 ];
 
 /** WebGL's; the additive sprite variant is made from `spriteFrag` once it arrives (shaderVariants.js). */
@@ -43,6 +47,8 @@ export const ENGINE_SHADERS_GLSL = [
   ['floorPictureNormalFrag', 'floorPictureNormal.frag.glsl'],
   ['decalTileVert', 'decalTile.vert.glsl'],
   ['decalTileFrag', 'decalTile.frag.glsl'],
+  ['decalStampVert', 'decalStamp.vert.glsl'],
+  ['decalStampFrag', 'decalStamp.frag.glsl'],
 ];
 
 /** GPU particle layers' (LAYER_KIND.PARTICLES), fetched only in a scene that has one. */
