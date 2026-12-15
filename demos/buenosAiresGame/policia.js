@@ -15,8 +15,11 @@ import { Auto } from '../buenosAiresScene/cars.js';
 import { POLICE_SHEET } from '../buenosAiresScene/carModels.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
-import { Civil, CivilState, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS } from './civil.js';
-import { AnimFsm, actionsOf } from './animacion.js';
+import {
+  ACTIONS, Civil, CivilState, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS, SCARE, bornAs, livingCount, livingOf, playAction,
+  scare, setUpBody,
+} from './civil.js';
+import { actionsOf } from './animacion.js';
 import { WEAPONS, fire } from './armas.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { crashSparks, hitCar } from './effects.js';
@@ -27,7 +30,7 @@ import {
 } from './busqueda.js';
 
 const {
-  Camera, Collider, Component, GameObject, LpcAnimComponent, NavGrid, RigidBody, ShadowCaster, Transform, rng,
+  Camera, Component, FSM, FSMState, GameObject, LpcAnimComponent, NavGrid, RigidBody, Time, Transform, rng,
 } = WEED;
 
 /** The actions an officer plays: a civilian's (its deaths) and the pistol's poses. */
@@ -71,7 +74,6 @@ const STATION_EVERY = 6;
 
 const _way = { x: 0, y: 0 };
 const _heading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
-const _doing = { moving: false, running: false, aiming: false, firing: false };
 
 /**
  * (outX, outY) set toward (toX, toY) from (x, y) along the navigation grid, a unit vector on the floor; straight at it
@@ -90,98 +92,129 @@ function wayTo(x, y, toX, toY, out) {
   out.y = wy / length;
 }
 
-export class Policia extends Civil {
-  static tickInterval = 1;
-  // Its pose machine and its next shot are this thread's fields: every officer ticks on the first logic worker.
-  static forceProcessOnLogicWorker = 0;
+// The officers' actions, after the people's (civil.js's ACTIONS: the same playAction plays both).
+const P_RUN = ACTIONS.push('pistol_run') - 1;
+const P_AIM = ACTIONS.push('pistol_aim') - 1;
+const P_SHOOT = ACTIONS.push('pistol_shoot') - 1;
+const P_WALK = ACTIONS.indexOf('walk');
 
-  /** Its poses with its pistol (animacion.js). */
-  fsm = new AnimFsm();
-  /** performance.now() of its next shot. */
-  nextShot = 0;
+/** Each officer's next shot (Time.simNowMs). */
+export class PoliciaState extends Component {
+  static ARRAY_SCHEMA = {
+    nextShotMs: Float32Array,
+  };
+}
 
-  dressUp() {
-    const index = this.index;
-    const k = Math.floor(rng() * POLICE_CHARACTERS.length);
-    CivilState.character[index] = CIVILIANS.length + k;
-    CivilState.officer[index] = 1;
-    CivilState.size[index] = OFFICER_SIZE;
-    CivilState.dying[index] = 0;
-    LpcAnimComponent.setAsset(index, POLICE_CHARACTERS[k], 'idle');
-    LpcAnimComponent.setFacingFrom(index, 'manual');
-    LpcAnimComponent.setFacing(index, Math.PI / 2);
-    ShadowCaster.setFootLength(index, 3);
-    Collider.setIsTrigger(index, 0);
-    this.setScale(OFFICER_SIZE, OFFICER_SIZE);
-    this.action = '';
-    this.fsm.reset();
-    this.nextShot = performance.now() + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
+/** Whether anyone is wanted now, and the player to go for (-1 none, or dead). */
+function quarry() {
+  const p = partida();
+  if (p < 0 || PartidaState.stars[p] === 0) return -2;
+  const target = playerIndex();
+  return target >= 0 && playerHealth() > 0 ? target : -1;
+}
+
+/** It runs to the player round the houses (the navigation grid), until in range. */
+class Perseguir extends FSMState {
+  static onUpdate(i) {
+    const target = quarry();
+    if (target === -2) return this.fsm.changeState(i, this.fsm.states.IRSE);
+    if (target < 0) return standStill(i);
+    const dx = Transform.x[target] - Transform.x[i];
+    const dy = Transform.y[target] - Transform.y[i];
+    if (dx * dx + dy * dy < SHOOT_PX * SHOOT_PX) return this.fsm.changeState(i, this.fsm.states.DISPARAR);
+    wayTo(Transform.x[i], Transform.y[i], Transform.x[target], Transform.y[target], _way);
+    RigidBody.addAcceleration(i, (_way.x * OFFICER_SPEED - RigidBody.vx[i]) * OFFICER_GRIP, (_way.y * OFFICER_SPEED * META.SYN - RigidBody.vy[i]) * OFFICER_GRIP);
+    RigidBody.sleeping[i] = 0;
+    LpcAnimComponent.setFacing(i, Math.atan2(_way.y, _way.x));
+    playAction(i, P_RUN);
   }
+}
 
-  /** Alive, it goes for the player: runs there, then stands and shoots. Dying, it dies as anyone (Civil). */
-  tick(dtRatio, deltaTime) {
-    const index = this.index;
-    if (!Transform.active[index]) return;
-    if (CivilState.dying[index] === 1) {
-      super.tick(dtRatio, deltaTime);
-      return;
+/** In range: it stands, aims at the player and fires its pistol now and then. */
+class Disparar extends FSMState {
+  static onUpdate(i) {
+    const target = quarry();
+    if (target === -2) return this.fsm.changeState(i, this.fsm.states.IRSE);
+    if (target < 0) return standStill(i);
+    const dx = Transform.x[target] - Transform.x[i];
+    const dy = Transform.y[target] - Transform.y[i];
+    const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+    if (distance > SHOOT_PX * 1.3) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
+    RigidBody.addAcceleration(i, -RigidBody.vx[i] * OFFICER_GRIP, -RigidBody.vy[i] * OFFICER_GRIP);
+    LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
+    const now = Time.simNowMs;
+    if (now >= PoliciaState.nextShotMs[i]) {
+      PoliciaState.nextShotMs[i] = now + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
+      shoot(i, dx / distance, dy / distance);
+      CivilState.action[i] = 0; // the shot plays from its first frame
+      playAction(i, P_SHOOT, false);
+    } else if (CivilState.action[i] !== P_SHOOT || LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i)) {
+      playAction(i, P_AIM);
     }
-    const now = performance.now();
+  }
+}
+
+/** Nobody is wanted: it walks away from the player, out of view, where the station sends it home. */
+class Irse extends FSMState {
+  static onUpdate(i) {
+    if (quarry() !== -2) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
     const target = playerIndex();
-    _doing.moving = false;
-    _doing.running = false;
-    _doing.aiming = false;
-    _doing.firing = false;
-    let wantX = 0;
-    let wantY = 0;
-    const p = partida();
-    const wanted = p >= 0 && PartidaState.stars[p] > 0;
-    if (target >= 0 && !wanted) {
-      // Nobody wanted: it walks away from the player.
-      const dx = this.x - Transform.x[target];
-      const dy = this.y - Transform.y[target];
-      const distance = Math.sqrt(dx * dx + dy * dy) || 1;
-      wantX = (dx / distance) * OFFICER_WALK;
-      wantY = (dy / distance) * OFFICER_WALK * META.SYN;
-      LpcAnimComponent.setFacing(index, Math.atan2(dy / META.SYN, dx));
-      _doing.moving = true;
-      RigidBody.sleeping[index] = 0;
-    } else if (target >= 0 && playerHealth() > 0) {
-      const dx = Transform.x[target] - this.x;
-      const dy = Transform.y[target] - this.y;
-      const distance = Math.sqrt(dx * dx + dy * dy) || 1;
-      if (distance > SHOOT_PX) {
-        wayTo(this.x, this.y, Transform.x[target], Transform.y[target], _way);
-        wantX = _way.x * OFFICER_SPEED;
-        wantY = _way.y * OFFICER_SPEED * META.SYN;
-        LpcAnimComponent.setFacing(index, Math.atan2(_way.y, _way.x));
-        _doing.moving = true;
-        _doing.running = true;
-        RigidBody.sleeping[index] = 0;
-      } else {
-        LpcAnimComponent.setFacing(index, Math.atan2(dy / META.SYN, dx));
-        _doing.aiming = true;
-        if (now >= this.nextShot) {
-          this.nextShot = now + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
-          this.shoot(dx / distance, dy / distance);
-          _doing.firing = true;
-        }
-      }
-    }
-    this.addAcceleration((wantX - RigidBody.vx[index]) * OFFICER_GRIP, (wantY - RigidBody.vy[index]) * OFFICER_GRIP);
-    this.fsm.next(index, now, 'pistol', _doing);
+    if (target < 0) return standStill(i);
+    const dx = Transform.x[i] - Transform.x[target];
+    const dy = Transform.y[i] - Transform.y[target];
+    const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+    RigidBody.addAcceleration(i, ((dx / distance) * OFFICER_WALK - RigidBody.vx[i]) * OFFICER_GRIP, ((dy / distance) * OFFICER_WALK * META.SYN - RigidBody.vy[i]) * OFFICER_GRIP);
+    RigidBody.sleeping[i] = 0;
+    LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
+    playAction(i, P_WALK);
+  }
+}
+
+function standStill(i) {
+  RigidBody.addAcceleration(i, -RigidBody.vx[i] * OFFICER_GRIP, -RigidBody.vy[i] * OFFICER_GRIP);
+  playAction(i, P_AIM);
+}
+
+/** Officer i's pistol along (ux, uy), a little off; the people round it are scared. */
+function shoot(i, ux, uy) {
+  const turn = (rng() * 2 - 1) * AIM_ERROR;
+  const c = Math.cos(turn);
+  const s = Math.sin(turn);
+  const dirX = ux * c - uy * s;
+  const dirY = ux * s + uy * c;
+  const fromX = Transform.x[i] + dirX * (PERSON_RADIUS + 2);
+  const fromY = Transform.y[i] + dirY * (PERSON_RADIUS + 2);
+  fire(PISTOL, fromX, fromY, GUN_HEIGHT, dirX, dirY, i);
+  scare(fromX, fromY, SCARE.POLICE_SHOT, false);
+}
+
+export class PoliciaFSM extends FSM {
+  static states = { PERSEGUIR: Perseguir, DISPARAR: Disparar, IRSE: Irse };
+  static initial = this.states.PERSEGUIR;
+}
+
+/**
+ * An officer: a person (Civil: it bleeds, dies and bursts as anyone, its death and body the same) whose behaviour is
+ * the police's (PoliciaFSM) instead of a civilian's.
+ */
+export class Policia extends Civil {
+  static components = [PoliciaFSM, PoliciaState];
+
+  onSpawned() {
+    const k = Math.floor(rng() * POLICE_CHARACTERS.length);
+    setUpBody(this, POLICE_CHARACTERS[k], OFFICER_SIZE);
+    bornAs(this.index, CIVILIANS.length + k, OFFICER_SIZE);
+    const i = this.index;
+    CivilState.officer[i] = 1;
+    // Not scared, not a civilian's behaviour: scare() and the people's FSM leave it be.
+    CivilState.courage[i] = 1;
+    PoliciaState.nextShotMs[i] = Time.simNowMs + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
   }
 
-  /** Its pistol along (ux, uy), a little off. */
-  shoot(ux, uy) {
-    const turn = (rng() * 2 - 1) * AIM_ERROR;
-    const c = Math.cos(turn);
-    const s = Math.sin(turn);
-    const dirX = ux * c - uy * s;
-    const dirY = ux * s + uy * c;
-    const fromX = this.x + dirX * (PERSON_RADIUS + 2);
-    const fromY = this.y + dirY * (PERSON_RADIUS + 2);
-    fire(PISTOL, fromX, fromY, GUN_HEIGHT, dirX, dirY, this.index);
+  /** Every officer of this worker: the dying die (as anyone), the living run the police's machine alone. */
+  static tickAll(list, count, dtRatio) {
+    const living = livingOf(list, count, dtRatio);
+    PoliciaFSM.tickAll(living, livingCount(), dtRatio, this);
   }
 }
 

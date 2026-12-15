@@ -15,7 +15,7 @@ import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import { crashSparks, hitCar, hitPerson } from './effects.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { fromPlayer } from './vidaAuto.js';
-import { Civil, DEATH, killCivil, stampLyingBody } from './civil.js';
+import { Civil, DEATH, SCARE, killCivil, scare, stampLyingBody } from './civil.js';
 import { RESPAWN_MS, WANTED_FOR, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, startOver, wanted } from './busqueda.js';
 import { WEAPONS, fire } from './armas.js';
 import { AnimFsm, actionsOf } from './animacion.js';
@@ -236,6 +236,7 @@ export class Jugador extends GameObject {
     const fromY = this.y + uy * (PERSON_RADIUS + 2);
     fire(weapon, fromX, fromY, GUN_HEIGHT, ux, uy, this.index);
     wanted(WANTED_FOR.SHOT);
+    scare(this.x, this.y, SCARE.SHOT);
     return true;
   }
 

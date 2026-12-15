@@ -1,4 +1,4 @@
-// The barrio's people, as the Buenos Aires demo walks them (walkers.js's Caminante), with two changes: they are .lpc characters
+// The barrio's people, walking the Buenos Aires demo's errands (walkers.js's Caminante's, by index), with changes: they are .lpc characters
 // (demos/img/lpc), and they die. A bullet kills them, and so does a blast, a fire or the player's car when it comes
 // fast enough (AutoJugador, as Car Scene's people are run over). The one hit plays a death (shot in the gut, knocked
 // back, spun round, or a fall back or forward), and on its last frame becomes a stain on the floor: its body, lying,
@@ -9,15 +9,16 @@
 // LPC Blast's gore throws: lpcBlastScene/gore.js), each a frame of the atlas the decals can stamp. Laid down as they
 // sit on the standing body, turned a quarter, they are the person lying on its back or on its face.
 
-import { Caminante } from '../buenosAiresScene/walkers.js';
-import { META, PersonaState } from '../buenosAiresScene/town.js';
+import { PERSON_RADIUS, WALK_FIELDS } from '../buenosAiresScene/walkers.js';
+import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
+import { metresPerWorldPx } from '../buenosAiresScene/traffic.js';
 import { blownParts, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { DEATH_BLOOD, DEATH_DROPS, DROP_SCALE, hitPerson } from './effects.js';
-import { killed } from './busqueda.js';
+import { hurtPlayer, killed, playerHealth, playerIndex } from './busqueda.js';
 
 const {
-  Collider, Component, Decal, GameObject, LpcAnimComponent, ParticleEmitter, RigidBody, ShadowCaster,
-  Transform, rng,
+  Collider, Component, Decal, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, ParticleEmitter, RigidBody,
+  ShadowCaster, Time, Transform, rng,
 } = WEED;
 
 const two = (k) => String(k).padStart(2, '0');
@@ -63,6 +64,25 @@ export class CivilState extends Component {
     fallX: Float32Array,
     fallY: Float32Array,
     faceUp: Uint8Array,
+    /** The action it plays now (a number of ACTIONS, 0 none yet). */
+    action: Uint8Array,
+    // Innate: how brave (0 to 1: how easily scared, whether it fights), its top speed (px/s), how hard it hits, how
+    // long it can run (s), whether it glances back as it runs.
+    courage: Float32Array,
+    maxSpeed: Float32Array,
+    strength: Float32Array,
+    stamina: Float32Array,
+    looksBack: Uint8Array,
+    // Now: fear and rage (0 to 1), health (0 to 1), breath left (s), the last threat it noticed (where, when),
+    // when it next glances back (or punches).
+    fear: Float32Array,
+    rage: Float32Array,
+    health: Float32Array,
+    breath: Float32Array,
+    threatX: Float32Array,
+    threatY: Float32Array,
+    threatMs: Float32Array,
+    glanceMs: Float32Array,
   };
 }
 
@@ -111,6 +131,8 @@ export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT, byPlaye
   if (byPlayer) killed(CivilState.officer[index] === 1);
   const x = Transform.x[index];
   const y = Transform.y[index];
+  // Those round it see it.
+  scare(x, y, SCARE.DEATH, byPlayer);
   ParticleEmitter.emitPreset(DEATH_BLOOD, x, y, 8, DEATH_DROPS.min + Math.floor(rng() * (DEATH_DROPS.max - DEATH_DROPS.min + 1)));
   if (cause === DEATH.PUSHED && (dirX || dirY)) {
     ParticleEmitter.emit({
@@ -209,63 +231,474 @@ function endOfDeath(index) {
   GameObject.despawn(index);
 }
 
-export class Civil extends Caminante {
-  // The demo's person (its walk, its waits), drawn as an .lpc character instead of a sheet.
-  static components = [LpcAnimComponent, CivilState];
+// ---------------------------------------------------------------------------------------------------------------------
+// How a person behaves: what it is (innate, CivilState: courage, top speed, strength, stamina, whether it looks back) and
+// how it is now (fear, rage, health, breath left, the last threat it noticed), and a state machine (CivilFSM) on them:
+//
+//   PASEAR   the demo's errands: a walk along a sidewalk field, a rest, another field; it waits at the kerb for cars.
+//   MIRAR    something happened, not near enough to run: it stops and looks that way a while.
+//   HUIR     it runs away from the threat as fast as it can while its breath lasts, then jogs; some glance back at it
+//            as they run (run_look_*), now and then.
+//   PELEAR   brave and angry enough, it runs at the player and punches (the player on foot only).
+//
+// Violence (a shot, a blast, a death, a crash) scares the people round it (scare()): fear grows by how near and how loud,
+// less in the brave; the brave grow angry at the player instead. Fear and rage fade with time. The machines tick from
+// Civil's static tickAll (FSM.tickAll), with no instance; a dying person skips them and dies (dyingStep).
+// ---------------------------------------------------------------------------------------------------------------------
 
-  /** The action it plays ('' none yet): play() only when it changes. */
-  action = '';
+/** What scares how much (scare()'s strength) and how far (px). */
+export const SCARE = Object.freeze({
+  SHOT: { radius: 380, strength: 0.6 },
+  POLICE_SHOT: { radius: 300, strength: 0.35 },
+  DEATH: { radius: 220, strength: 0.9 },
+  BLAST: { radius: 900, strength: 1.6 },
+  CRASH: { radius: 200, strength: 0.4 },
+});
+/** Fear and rage fade this much a second. */
+const FEAR_FADE = 0.06;
+const RAGE_FADE = 0.04;
+/** Fear past these: it runs, or it looks. Rage past this (and fear under RUN_FEAR): it fights. */
+const RUN_FEAR = 0.5;
+const LOOK_FEAR = 0.12;
+const FIGHT_RAGE = 0.45;
+/** It stops running once fear is under this and it is this far from the threat (px). */
+const SAFE_FEAR = 0.18;
+const SAFE_PX = 420;
+/** A punch: this near (px), this often (ms), this much of the player's health times its strength. */
+const PUNCH_PX = 13;
+const PUNCH_EVERY_MS = 750;
+const PUNCH_HURTS = 0.035;
+/** A glance back while it runs: every 1.2 to 3 s, for 0.7 s. */
+const GLANCE_EVERY_MS = 1200;
+const GLANCE_MORE_MS = 1800;
+const GLANCE_MS = 700;
+/** Out of breath it runs at this share of its top speed; breath comes back at this share of the time it ran. */
+const WINDED_SHARE = 0.45;
+const BREATH_BACK = 0.5;
+/** People see their neighbours within this (px): keeping apart, the cars at the kerb. */
+const SIGHT_PX = 52;
+const MOVING_CAR_SPEED = 20;
+const LOOK_FOR_CARS_PX = 160;
+const KERB_LOOKAHEAD_M = 1.2;
 
-  dressUp() {
-    const index = this.index;
-    const character = Math.floor(rng() * CIVILIANS.length);
-    const size = SIZE_MIN + rng() * SIZE_MORE;
-    CivilState.character[index] = character;
-    CivilState.officer[index] = 0;
-    CivilState.size[index] = size;
-    LpcAnimComponent.setAsset(index, CIVILIANS[character], 'idle');
-    LpcAnimComponent.setFacingFrom(index, 'manual');
-    LpcAnimComponent.setFacing(index, Math.PI / 2); // facing the camera
-    ShadowCaster.setFootLength(index, 3);
-    Collider.setIsTrigger(index, 0);
-    CivilState.dying[index] = 0;
-    this.setScale(size, size);
-    this.action = '';
+/** Every action a person plays, by number (CivilState.action); its atlas loads these. */
+export const ACTIONS = [
+  '', 'idle', 'walk', 'run', 'panic_run', 'run_look_up', 'run_look_left', 'run_look_down', 'run_look_right', '1h_slash',
+  'idle_look_up', 'idle_look_left', 'idle_look_down', 'idle_look_right',
+];
+const A = Object.fromEntries(ACTIONS.map((name, k) => [name, k]));
+const SIDES = ['right', 'down', 'left', 'up'];
+CIVILIAN_ACTIONS.push(...ACTIONS.filter((name) => name && !CIVILIAN_ACTIONS.includes(name)));
+
+const _way = { x: 0, y: 0 };
+const _street = { x: 0, y: 0 };
+
+/** The screen side (right, down, left, up) of a way on the floor. */
+function sideOf(dx, dy) {
+  const angle = Math.atan2(dy / META.SYN, dx);
+  return SIDES[(Math.round(angle / (Math.PI / 2)) + 4) % 4];
+}
+
+/** Person i plays `action` (a number of ACTIONS) if it is not already; `loop` unless a one-off. */
+export function playAction(i, action, loop = true) {
+  if (CivilState.action[i] === action) return;
+  CivilState.action[i] = action;
+  LpcAnimComponent.play(i, ACTIONS[action], loop);
+}
+
+/** Person i faces the way it moves (on the floor) and plays `action` at its pace. */
+function moveLook(i, action, ratePerSpeed) {
+  const vx = RigidBody.vx[i];
+  const vy = RigidBody.vy[i];
+  const speed = Math.sqrt(vx * vx + vy * vy);
+  if (speed < 4) {
+    playAction(i, A.idle);
+    LpcAnimComponent.setPlaybackRate(i, 1);
+    return;
+  }
+  LpcAnimComponent.setFacing(i, Math.atan2(vy / META.SYN, vx));
+  playAction(i, action);
+  LpcAnimComponent.setPlaybackRate(i, Math.min(2.2, speed * ratePerSpeed));
+}
+
+/** Toward velocity (wantX, wantY), floor px/s (up and down the screen at the floor's SYN), with `grip`. */
+function steer(i, wantX, wantY, grip) {
+  RigidBody.addAcceleration(i, (wantX - RigidBody.vx[i]) * grip, (wantY * META.SYN - RigidBody.vy[i]) * grip);
+  if (wantX || wantY) RigidBody.sleeping[i] = 0;
+}
+
+/**
+ * Something violent at (x, y) (SCARE's kinds): the people within its radius take fear by how near (less the braver
+ * they are), the brave take rage instead when the player did it, and all of them now know where it was.
+ * `byPlayer`: the player did it (a fight is with the player only).
+ */
+export function scare(x, y, kind, byPlayer = true) {
+  const { radius, strength } = kind;
+  const near = Grid.getEntitiesInRadius(x, y, radius);
+  const now = Time.simNowMs;
+  for (let k = 0; k < near.count; k++) {
+    const i = near.entities[k];
+    if (PersonaState.person[i] !== 1 || CivilState.officer[i] === 1 || CivilState.dying[i] === 1) continue;
+    if (!(CivilState.maxSpeed[i] > 0)) continue; // not one of ours (the player)
+    const dx = Transform.x[i] - x;
+    const dy = Transform.y[i] - y;
+    const closeness = 1 - Math.sqrt(dx * dx + dy * dy) / radius;
+    if (closeness <= 0) continue;
+    const hit = strength * closeness;
+    const courage = CivilState.courage[i];
+    CivilState.fear[i] = Math.min(1, CivilState.fear[i] + hit * (1.25 - courage));
+    if (byPlayer) CivilState.rage[i] = Math.min(1, CivilState.rage[i] + hit * courage * courage * 1.5);
+    CivilState.threatX[i] = x;
+    CivilState.threatY[i] = y;
+    CivilState.threatMs[i] = now;
+  }
+}
+
+/** Fear, rage and breath for `seconds`; the way to the threat in _way (a unit vector), its distance returned. */
+function feel(i, seconds) {
+  CivilState.fear[i] = Math.max(0, CivilState.fear[i] - FEAR_FADE * seconds);
+  CivilState.rage[i] = Math.max(0, CivilState.rage[i] - RAGE_FADE * seconds);
+  const dx = CivilState.threatX[i] - Transform.x[i];
+  const dy = CivilState.threatY[i] - Transform.y[i];
+  const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+  _way.x = dx / distance;
+  _way.y = dy / distance;
+  return distance;
+}
+
+/** What it should be doing now, from how it feels: the state, or null to stay. */
+function mood(i, fsm) {
+  const fear = CivilState.fear[i];
+  if (fear > RUN_FEAR) return fsm.states.HUIR;
+  const target = playerIndex();
+  if (CivilState.rage[i] > FIGHT_RAGE && target >= 0 && AutoState.car[target] !== 1 && playerHealth() > 0) return fsm.states.PELEAR;
+  if (fear > LOOK_FEAR) return fsm.states.MIRAR;
+  return null;
+}
+
+/** Keep 10 px from the other people and out of the cars' way (the demo's Caminante.keepApart, by index). */
+function keepApart(i) {
+  let pushX = 0;
+  let pushY = 0;
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const neighbours = Grid.getNeighborCount(i);
+  for (let n = 0; n < neighbours; n++) {
+    const other = Grid.getNeighbor(i, n);
+    if (!Transform.active[other]) continue;
+    const dx = x - Transform.x[other];
+    const dy = y - Transform.y[other];
+    const distanceSquared = dx * dx + dy * dy;
+    if (AutoState.car[other] === 1) {
+      const reach = AutoState.halfLength[other] + 22;
+      const reachSquared = reach * reach;
+      if (distanceSquared < reachSquared && distanceSquared > 1) {
+        const closeness = (reachSquared - distanceSquared) / reachSquared;
+        const distance = Math.sqrt(distanceSquared);
+        pushX += (dx / distance) * closeness * 3;
+        pushY += (dy / distance) * closeness * 3;
+      }
+      continue;
+    }
+    if (distanceSquared < 100 && distanceSquared > 0.01) {
+      const closeness = (100 - distanceSquared) / 100;
+      const distance = Math.sqrt(distanceSquared);
+      pushX += (dx / distance) * closeness;
+      pushY += (dy / distance) * closeness;
+    }
+  }
+  if (pushX || pushY) RigidBody.addAcceleration(i, pushX * 120, pushY * 120);
+}
+
+/** Whether its next step along (wx, wy) is onto the street with a car coming (the demo's waitsAtTheKerb, by index). */
+function waitsAtTheKerb(i, wx, wy) {
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const reach = KERB_LOOKAHEAD_M / metresPerWorldPx(META, wx, wy);
+  NavGrid.requestVectorFromStaticFlowfield('calles', x + wx * reach, y + wy * reach, _street);
+  if (_street.x === 0 && _street.y === 0) return false;
+  const neighbours = Grid.getNeighborCount(i);
+  for (let n = 0; n < neighbours; n++) {
+    const car = Grid.getNeighbor(i, n);
+    if (AutoState.car[car] !== 1 || !Transform.active[car]) continue;
+    const carVx = RigidBody.vx[car];
+    const carVy = RigidBody.vy[car];
+    if (carVx * carVx + carVy * carVy < MOVING_CAR_SPEED * MOVING_CAR_SPEED) continue;
+    const dx = x - Transform.x[car];
+    const dy = y - Transform.y[car];
+    const distanceSquared = dx * dx + dy * dy;
+    if (distanceSquared > LOOK_FOR_CARS_PX * LOOK_FOR_CARS_PX) continue;
+    const over = AutoState.halfLength[car] + 2;
+    if (dx * carVx + dy * carVy > 0 || distanceSquared < over * over) return true;
+  }
+  return false;
+}
+
+/** The demo's errands: rest a while, walk a field a while, another field. */
+class Pasear extends FSMState {
+  static onEnter(i) {
+    LpcAnimComponent.setPlaybackRate(i, 1);
   }
 
-  /** Dying, it plays its death and slides to a stop; at the death's last frame its body goes to the floor. */
-  tick(dtRatio, deltaTime) {
-    const index = this.index;
-    if (CivilState.dying[index] !== 1) {
-      super.tick(dtRatio, deltaTime);
+  static onUpdate(i, dt) {
+    const seconds = dt * FRAME_S;
+    feel(i, seconds);
+    const next = mood(i, this.fsm);
+    if (next) {
+      this.fsm.changeState(i, next);
       return;
     }
-    this.addAcceleration(-RigidBody.vx[index] * 4, -RigidBody.vy[index] * 4);
-    CivilState.dyingMs[index] += deltaTime || 33;
-    const done = LpcAnimComponent.currentFrame(index) >= LpcAnimComponent.frameCount(index);
-    if (done || CivilState.dyingMs[index] >= DYING_MAX_MS) endOfDeath(index);
+    const state = PersonaState;
+    state.timer[i] -= seconds;
+    if (state.walking[i] === 0) {
+      steer(i, 0, 0, 6);
+      if (state.timer[i] <= 0) {
+        state.walking[i] = 1;
+        state.timer[i] = 15 + rng() * 45;
+      }
+    } else {
+      NavGrid.requestVectorFromStaticFlowfield(WALK_FIELDS[state.field[i]], Transform.x[i], Transform.y[i], _street);
+      if ((_street.x === 0 && _street.y === 0) || state.timer[i] <= 0) {
+        state.walking[i] = 0;
+        state.timer[i] = 1 + rng() * 7;
+        state.field[i] = Math.floor(rng() * WALK_FIELDS.length);
+      } else {
+        const speed = waitsAtTheKerb(i, _street.x, _street.y) ? 0 : state.walkSpeed[i];
+        RigidBody.addAcceleration(i, (_street.x * speed - RigidBody.vx[i]) * 6, (_street.y * speed - RigidBody.vy[i]) * 6);
+      }
+    }
+    breathe(i, seconds);
+    moveLook(i, A.walk, WALK_RATE_PER_SPEED);
+  }
+}
+
+/** It stops and looks toward what happened, until it calms down or it gets worse. */
+class Mirar extends FSMState {
+  static onEnter(i) {
+    LpcAnimComponent.setPlaybackRate(i, 1);
   }
 
-  standingLook() {
-    this.animation = 0;
-    this.play('idle');
-    LpcAnimComponent.setPlaybackRate(this.index, 1);
+  static onUpdate(i, dt, timeInState) {
+    const seconds = dt * FRAME_S;
+    feel(i, seconds);
+    const next = mood(i, this.fsm);
+    if (next && next !== this) {
+      this.fsm.changeState(i, next);
+      return;
+    }
+    if (CivilState.fear[i] < LOOK_FEAR * 0.5 && timeInState > 2500) {
+      this.fsm.changeState(i, this.fsm.states.PASEAR);
+      return;
+    }
+    steer(i, 0, 0, 6);
+    LpcAnimComponent.setFacing(i, Math.atan2(_way.y / META.SYN, _way.x));
+    playAction(i, A.idle);
+    breathe(i, seconds);
+  }
+}
+
+/** Away from the threat, as fast as its breath lets it; glancing back now and then, if it is one who looks. */
+class Huir extends FSMState {
+  static onEnter(i) {
+    CivilState.glanceMs[i] = Time.simNowMs + GLANCE_EVERY_MS * rng();
   }
 
-  walkingLook() {
-    const index = this.index;
-    const vx = RigidBody.vx[index];
-    const vy = RigidBody.vy[index];
-    LpcAnimComponent.setFacing(index, Math.atan2(vy / META.SYN, vx));
-    this.animation = 1;
-    this.play('walk');
-    LpcAnimComponent.setPlaybackRate(index, Math.sqrt(vx * vx + vy * vy) * WALK_RATE_PER_SPEED);
+  static onUpdate(i, dt) {
+    const seconds = dt * FRAME_S;
+    const distance = feel(i, seconds);
+    if (CivilState.fear[i] < SAFE_FEAR && distance > SAFE_PX) {
+      PersonaState.walking[i] = 1;
+      PersonaState.timer[i] = 10 + rng() * 20;
+      this.fsm.changeState(i, this.fsm.states.PASEAR);
+      return;
+    }
+    if (CivilState.rage[i] > FIGHT_RAGE && CivilState.fear[i] < RUN_FEAR * 0.7) {
+      this.fsm.changeState(i, this.fsm.states.PELEAR);
+      return;
+    }
+    // Away from the threat, a little to its side so a crowd fans out.
+    const sideways = (i & 1 ? 0.35 : -0.35);
+    let ax = -_way.x - _way.y * sideways;
+    let ay = -_way.y + _way.x * sideways;
+    const length = Math.sqrt(ax * ax + ay * ay) || 1;
+    ax /= length;
+    ay /= length;
+    const winded = CivilState.breath[i] <= 0;
+    const speed = CivilState.maxSpeed[i] * (winded ? WINDED_SHARE : 1);
+    steer(i, ax * speed, ay * speed, 7);
+    if (!winded) CivilState.breath[i] -= seconds;
+    keepApart(i);
+    // Its look: the panic run, or a glance back at the threat as it runs.
+    const now = Time.simNowMs;
+    const vx = RigidBody.vx[i];
+    const vy = RigidBody.vy[i];
+    LpcAnimComponent.setFacing(i, Math.atan2(vy / META.SYN, vx));
+    LpcAnimComponent.setPlaybackRate(i, Math.min(2.2, Math.sqrt(vx * vx + vy * vy) / 60));
+    if (CivilState.looksBack[i] === 1 && now >= CivilState.glanceMs[i]) {
+      if (now < CivilState.glanceMs[i] + GLANCE_MS) {
+        playAction(i, A[`run_look_${sideOf(_way.x, _way.y)}`]);
+        return;
+      }
+      CivilState.glanceMs[i] = now + GLANCE_EVERY_MS + rng() * GLANCE_MORE_MS;
+    }
+    playAction(i, winded ? A.run : A.panic_run);
+  }
+}
+
+/** At the player, and a punch when it gets there. */
+class Pelear extends FSMState {
+  static onUpdate(i, dt) {
+    const seconds = dt * FRAME_S;
+    feel(i, seconds);
+    const target = playerIndex();
+    if (CivilState.fear[i] > RUN_FEAR * 1.3) {
+      this.fsm.changeState(i, this.fsm.states.HUIR);
+      return;
+    }
+    if (target < 0 || AutoState.car[target] === 1 || playerHealth() <= 0 || CivilState.rage[i] < FIGHT_RAGE * 0.4) {
+      this.fsm.changeState(i, this.fsm.states.MIRAR);
+      return;
+    }
+    const dx = Transform.x[target] - Transform.x[i];
+    const dy = Transform.y[target] - Transform.y[i];
+    const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+    LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
+    // Its anger keeps it going: rage fades slower while it fights.
+    CivilState.rage[i] = Math.min(1, CivilState.rage[i] + RAGE_FADE * 0.5 * seconds);
+    if (distance > PUNCH_PX) {
+      const winded = CivilState.breath[i] <= 0;
+      const speed = CivilState.maxSpeed[i] * (winded ? WINDED_SHARE : 0.9);
+      steer(i, (dx / distance) * speed, (dy / distance) * speed / META.SYN, 7);
+      if (!winded) CivilState.breath[i] -= seconds;
+      playAction(i, A.run);
+      LpcAnimComponent.setPlaybackRate(i, 1.2);
+      return;
+    }
+    steer(i, 0, 0, 8);
+    const now = Time.simNowMs;
+    if (now >= CivilState.glanceMs[i]) {
+      CivilState.glanceMs[i] = now + PUNCH_EVERY_MS;
+      CivilState.action[i] = 0; // the punch plays again from its first frame
+      playAction(i, A['1h_slash'], false);
+      LpcAnimComponent.setPlaybackRate(i, 1.4);
+      hitPerson(Transform.x[target], Transform.y[target], i);
+      hurtPlayer(PUNCH_HURTS * CivilState.strength[i]);
+    }
+  }
+}
+
+/** Breath comes back while it does not run. */
+function breathe(i, seconds) {
+  const most = CivilState.stamina[i];
+  if (CivilState.breath[i] < most) CivilState.breath[i] = Math.min(most, CivilState.breath[i] + seconds * BREATH_BACK);
+}
+
+export class CivilFSM extends FSM {
+  static states = { PASEAR: Pasear, MIRAR: Mirar, HUIR: Huir, PELEAR: Pelear };
+  static initial = this.states.PASEAR;
+}
+
+/** A frame's seconds at dtRatio 1. */
+const FRAME_S = 1 / 60;
+
+/**
+ * Dying person i for `ms`: it slides to a stop, its death plays, and on its last frame (or after DYING_MAX_MS) its body
+ * goes to the floor and the entity to the pool.
+ */
+export function dyingStep(i, ms) {
+  RigidBody.addAcceleration(i, -RigidBody.vx[i] * 4, -RigidBody.vy[i] * 4);
+  CivilState.dyingMs[i] += ms;
+  const done = LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i);
+  if (done || CivilState.dyingMs[i] >= DYING_MAX_MS) endOfDeath(i);
+}
+
+/** The living of a tickAll's list (the dying die on their own: dyingStep), into a scratch list. */
+let _living = new Int32Array(256);
+export function livingOf(list, count, dtRatio) {
+  if (_living.length < count) _living = new Int32Array(count * 2);
+  let n = 0;
+  const ms = (dtRatio || 1) * 16.67;
+  for (let k = 0; k < count; k++) {
+    const i = list[k];
+    if (!Transform.active[i]) continue;
+    if (CivilState.dying[i] === 1) dyingStep(i, ms);
+    else _living[n++] = i;
+  }
+  _livingCount = n;
+  return _living;
+}
+let _livingCount = 0;
+export const livingCount = () => _livingCount;
+
+/** What person i is born with: its character, size, courage, top speed, strength, stamina; calm, healthy. */
+export function bornAs(i, character, size) {
+  CivilState.character[i] = character;
+  CivilState.officer[i] = 0;
+  CivilState.size[i] = size;
+  CivilState.dying[i] = 0;
+  CivilState.action[i] = 0;
+  // Most are not brave: courage leans low.
+  const courage = Math.pow(rng(), 1.7);
+  CivilState.courage[i] = courage;
+  CivilState.maxSpeed[i] = 60 + rng() * 60;
+  CivilState.strength[i] = 0.5 + rng();
+  CivilState.stamina[i] = 3 + rng() * 9;
+  CivilState.breath[i] = CivilState.stamina[i];
+  CivilState.looksBack[i] = rng() < 0.45 ? 1 : 0;
+  CivilState.fear[i] = 0;
+  CivilState.rage[i] = 0;
+  CivilState.health[i] = 1;
+  CivilState.glanceMs[i] = 0;
+  CivilState.threatX[i] = Transform.x[i];
+  CivilState.threatY[i] = Transform.y[i];
+}
+
+/** A person's body: an .lpc character, a circle round its feet that sees its neighbours, upright. */
+export function setUpBody(entity, characterName, size) {
+  const i = entity.index;
+  LpcAnimComponent.setAsset(i, characterName, 'idle');
+  LpcAnimComponent.setFacingFrom(i, 'manual');
+  LpcAnimComponent.setFacing(i, Math.PI / 2); // facing the camera
+  ShadowCaster.setFootLength(i, 3);
+  Collider.setIsTrigger(i, 0);
+  entity.setScale(size, size);
+  entity.rigidBody.linearDamping = 3;
+  entity.setFixedRotation(1);
+  entity.collider.radius = PERSON_RADIUS;
+  entity.collider.visualRange = SIGHT_PX;
+  const state = PersonaState;
+  state.person[i] = 1;
+  state.field[i] = Math.floor(rng() * WALK_FIELDS.length);
+  state.walking[i] = 0;
+  state.timer[i] = rng() * 4;
+  state.walkSpeed[i] = 17 + rng() * 9;
+}
+
+export class Civil extends GameObject {
+  static deriveSpeed = true;
+  static components = [RigidBody, Collider, ShadowCaster, PersonaState, LpcAnimComponent, CivilState, CivilFSM];
+
+  onSpawned() {
+    const character = Math.floor(rng() * CIVILIANS.length);
+    const size = SIZE_MIN + rng() * SIZE_MORE;
+    setUpBody(this, CIVILIANS[character], size);
+    bornAs(this.index, character, size);
   }
 
-  play(action) {
-    if (this.action === action) return;
-    this.action = action;
-    LpcAnimComponent.play(this.index, action, true);
+  onDespawned() {
+    PersonaState.person[this.index] = 0;
+  }
+
+  /** Every person of this worker: the dying die, the living run their behaviour (CivilFSM) and keep apart. */
+  static tickAll(list, count, dtRatio) {
+    const living = livingOf(list, count, dtRatio);
+    const n = livingCount();
+    CivilFSM.tickAll(living, n, dtRatio, this);
+    for (let k = 0; k < n; k++) {
+      const i = living[k];
+      if (CivilFSM.isInState(i, CivilFSM.states.HUIR)) continue; // HUIR keeps apart itself
+      keepApart(i);
+    }
   }
 
   onGotShot(damage, hitX, hitY, ownerId) {

@@ -25,7 +25,7 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
 ## What it does
 
 - The barrio's people are .lpc characters (`?lpcPeople=12` of demos/img/lpc's 43), walking as the demo's
-  (`Caminante`). One shot kills: it plays a death (shot in the gut, knocked back, spun; a car or a blast makes it
+  (the demo's errands, rewritten by index). One shot kills: it plays a death (shot in the gut, knocked back, spun; a car or a blast makes it
   fall), and on the death's last frame its body, lying, is stamped into the floor's decals (laid out from the
   character's own loose parts, `parts.blown`) and the entity goes back to the pool. No sprite or collider is left
   (as in Predators). A death throws 100 to 500 drops of blood, 0.2 to 2 px each.
@@ -56,6 +56,14 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   cars set each other off.
 - A car that crashes into anything but a person throws sparks where it touched (`effects.js`'s `crashSparks`): from
   40 px/s, a spark more every 5 px/s (120 at most), thrown faster the harder the crash, and a flash from 160 px/s.
+- The people behave (`civil.js`'s `CivilFSM`, run from `Civil`'s static `tickAll`, no instance tick). Each is born
+  with its courage (most are not brave), top speed (60 to 120 px/s), strength, stamina (3 to 12 s of running) and
+  whether it glances back as it runs; and it feels fear, rage and health. Violence scares the people round it
+  (`scare()`: a shot 380 px, a police shot 300, a death 220, a blast 900), less the braver; the brave get angry at the
+  player instead. States: PASEAR (the errands), MIRAR (stops and looks toward what happened), HUIR (runs away, fanning
+  out, as fast as its breath lets it, then jogs; some glance back at the threat, `run_look_*`), PELEAR (runs at the
+  player on foot and punches, by its strength). Fear and rage fade with time.
+- The officers run the police's own machine (`PoliciaFSM`: PERSEGUIR, DISPARAR, IRSE) from `Policia`'s `tickAll`.
 - The police (`policia.js`, `busqueda.js`). Shots, deaths and blown cars raise the player's heat, and the heat its
   stars (0 to 5: one for the first death, five for a massacre). By the stars, officers on foot (2, 4, 7, 10, 14) and
   patrol cars (from 2 stars: 1 to 4) come from out of view. An officer (`Policia`, an .lpc police character and a

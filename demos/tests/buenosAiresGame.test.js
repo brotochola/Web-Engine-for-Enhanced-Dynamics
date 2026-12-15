@@ -20,7 +20,7 @@ const { AutoIAJuego, AutoEstacionadoJuego } = await import('../buenosAiresGame/t
 const { Auto } = await import('../buenosAiresScene/cars.js');
 const { Comisaria, Policia, Patrullero, POLICE_ACTIONS, OFFICERS_BY_STAR, PATROLS_BY_STAR, MAX_OFFICERS, MAX_PATROLS } = await import('../buenosAiresGame/policia.js');
 const { PartidaState, STAR_HEAT, starsOf } = await import('../buenosAiresGame/busqueda.js');
-const { POLICE_CHARACTERS, PEOPLE } = await import('../buenosAiresGame/civil.js');
+const { POLICE_CHARACTERS, PEOPLE, CivilFSM, CivilState } = await import('../buenosAiresGame/civil.js');
 const { Poblacion, POPULATION_EVERY, FAR_PX } = await import('../buenosAiresGame/poblacion.js');
 
 test('the game keeps every pool of the demo, each as the game\'s class, and adds the player on foot and at the wheel', () => {
@@ -30,9 +30,8 @@ test('the game keeps every pool of the demo, each as the game\'s class, and adds
   const gameTown = BuenosAiresGameScene.townClasses;
   assert.deepEqual(Object.keys(gameTown).sort(), Object.keys(demoTown).sort());
   for (const name of Object.keys(demoTown)) {
-    // The people walk as the demo's (Caminante) and look their own way; the rest are the demo's classes, extended.
-    const Base = name === 'Persona' ? Caminante : demoTown[name];
-    assert.ok(gameTown[name] === Base || gameTown[name].prototype instanceof Base, `${name}: a subclass`);
+    // The people are the game's own (Civil: a behaviour of their own, by index); the rest are the demo's, extended.
+    if (name !== 'Persona') assert.ok(gameTown[name] === demoTown[name] || gameTown[name].prototype instanceof demoTown[name], `${name}: a subclass`);
     assert.ok(!game.has(demoTown[name]) || gameTown[name] === demoTown[name], `${name}: no pool of the demo's own class`);
     assert.equal(game.get(gameTown[name]), demo.get(demoTown[name]), `${name}: the demo's pool size`);
     if (name !== 'Persona') assert.equal(typeof gameTown[name].onGotShot, 'function', `${name} reacts to a bullet`);
@@ -43,7 +42,11 @@ test('the game keeps every pool of the demo, each as the game\'s class, and adds
   assert.equal(gameTown.Persona, Civil);
   assert.ok(game.get(Jugador) >= 1);
   assert.ok(game.get(AutoJugador) >= 1);
-  assert.ok(Civil.prototype instanceof Caminante);
+  // The people's behaviour is a state machine run from a static tickAll, with no tick() of an instance.
+  assert.equal(typeof Civil.tickAll, 'function');
+  assert.equal(Civil.prototype.tick, WEED.GameObject.prototype.tick);
+  assert.ok(Civil.components.includes(CivilFSM));
+  assert.deepEqual(Object.keys(CivilFSM.states).sort(), ['HUIR', 'MIRAR', 'PASEAR', 'PELEAR']);
   assert.ok(AutoJugador.prototype instanceof Auto, 'the player\'s car is the barrio\'s car: its body, lights and beacon');
   assert.equal(typeof Civil.prototype.onGotShot, 'function');
 });
@@ -173,4 +176,15 @@ test('one entity keeps the crowd round the camera, now and then, past the view',
   assert.equal(Poblacion.tickInterval, POPULATION_EVERY);
   assert.ok(POPULATION_EVERY >= 10, 'not every frame');
   assert.ok(FAR_PX >= 1500, 'well past any view at zoom 0.5 on a 1080p screen');
+});
+
+test('each person is born different (courage, top speed, strength, stamina) and feels the moment (fear, rage, health)', () => {
+  for (const column of ['courage', 'maxSpeed', 'strength', 'stamina', 'looksBack', 'fear', 'rage', 'health', 'breath']) {
+    assert.ok(CivilState.ARRAY_SCHEMA[column], column);
+  }
+  // What they play when scared or angry is in their atlas.
+  for (const action of ['panic_run', 'run', 'run_look_left', 'run_look_right', '1h_slash']) assert.ok(CIVILIAN_ACTIONS.includes(action), action);
+  // An officer runs the police's machine, not a civilian's.
+  assert.equal(typeof Policia.tickAll, 'function');
+  assert.equal(Policia.prototype.tick, WEED.GameObject.prototype.tick);
 });

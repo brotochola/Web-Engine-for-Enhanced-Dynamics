@@ -7,7 +7,7 @@ import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { damageCar } from './vidaAuto.js';
 import { hurtPlayer, playerIndex } from './busqueda.js';
-import { Civil, DEATH, GIB_KICK, burstCivil, killCivil } from './civil.js';
+import { Civil, DEATH, GIB_KICK, SCARE, burstCivil, killCivil, scare } from './civil.js';
 
 const { Box2d, Flash, Grid, GameObject, Transform } = WEED;
 
@@ -63,5 +63,6 @@ export function explosion(x, y, radius, particles, byPlayer = true) {
       killCivil(i, (dx / distance) * 400, (dy / distance) * 400, DEATH.PUSHED, byPlayer);
     }
   }
+  scare(x, y, SCARE.BLAST, byPlayer);
   Box2d.explode({ x, y, radius: radius * PUSH_REACH, impulsePerLength: IMPULSE_PER_LENGTH });
 }
