@@ -26590,12 +26590,12 @@
         "R-2861",
         "R-2862"
       ],
-      "result": "",
-      "next": "LW-10 (the documents: NEXT_RELEASE.md and DEVLOG.md left; the bible, the README, PHONE_PLAN.md and PHYSICS.md done), then the merge to main; four cores cost physics and spatial about 10-15 % (R-2862): the owner to hear it. LW-12 (E-662) parked; LW-11 later, each on its own measurement.",
+      "result": "Merged to main 2026-12-15 (a309d73e): the lighting worker packs the shadows and sweeps the walls a frame or two behind the sprites; pre-render's own step -21 to -40 % in Predator's heavy cases (R-2862); four cores cost physics and spatial about 10-15 %.",
+      "next": "Done. Later, each on its own measurement: LW-11 (a mover's shadow corrected by its velocity, the light tiles binned early, LiquidFun's slabs, the walls on a fresher pose); E-662 (LW-12) parked.",
       "id": "E-563",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-11-28",
       "title": "A lighting worker of its own (src/workers/lightingWorker.js) running the CPU light and shadow work one or two frames behind the sprites: pre-render's sun caster rows, lamps' stamp, lamp frames and walls' sweep, and Pixi's light CPU work where moving it buys parallelism; neither pre-render nor Pixi waits for it",
       "statusText": "In progress since 2026-12-15 on branch lighting-worker (LIGHTING_WORKER_PLAN.md): LW-0 measured go (R-2850), LW-1 the scenes' knobs, LW-4 kept on its own (E-658, R-2851), LW-2 and LW-5 kept as hygiene (R-2852)."
