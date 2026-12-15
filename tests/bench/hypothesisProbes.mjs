@@ -109,7 +109,11 @@ export const PROBES = {
   'H-13': {
     id: 'H-13',
     worker: 'renderer',
-    key: 'DECAL_TILES_DIRTY',
+    key: 'DECAL_TILES_DRAWN',
+    // DX-GPUDECALS retired DECAL_TILES_DIRTY for the decal page keys. The probe reads them by name and takes the first the
+    // run's stats carry, so one probe serves a run of main (DECAL_TILES_DIRTY) and of the branch after the merge
+    // (DECAL_TILES_DRAWN, then DECAL_STAMPS); a stats object with none of them is still KEY_NOT_PUBLISHED.
+    keys: ['DECAL_TILES_DRAWN', 'DECAL_STAMPS', 'DECAL_TILES_DIRTY'],
     floor: 0.0,
     why: 'H-13 is about the tile sweep, which runs regardless of dirty count - this key only proves the path is reached',
   },
@@ -150,19 +154,21 @@ export function checkProbe(id, stats, expected) {
   }
 
   const s = stats || {};
+  // A probe may name several keys, for a stat the engine renamed: the first one the stats carry is the one it reads.
+  const key = probe.keys ? (probe.keys.find((k) => k in s) ?? probe.key) : probe.key;
   // Review D3. A key the stats do not carry says nothing about the path: H-12's
   // ACTIVE_AUDIO_SLOTS was never collected, so every H-12 sitting was refused as
   // "the code did not run". Still a refusal, now with the real reason.
-  if (!(probe.key in s)) {
+  if (!(key in s)) {
     return {
       ok: false,
       code: 'KEY_NOT_PUBLISHED',
       detail:
-        `${probe.key} is not in the stats this run collected, so nothing shows whether ` +
+        `${probe.keys ? probe.keys.join(' / ') : key} is not in the stats this run collected, so nothing shows whether ` +
         `${id}'s path ran. Collect it (the ${probe.worker} worker's report) before sitting ${id}.`,
     };
   }
-  const value = Number(s[probe.key]) || 0;
+  const value = Number(s[key]) || 0;
 
   // `floor: 0` means the key is NOT a proof of liveness for this hypothesis.
   //
@@ -179,7 +185,7 @@ export function checkProbe(id, stats, expected) {
       ok: false,
       code: 'PATH_NOT_RUN',
       detail:
-        `${probe.key} is ${value} for ${id}; ${probe.why}. The hypothesis's code did not run, ` +
+        `${key} is ${value} for ${id}; ${probe.why}. The hypothesis's code did not run, ` +
         'so any verdict taken from it measures something else.',
     };
   }
@@ -192,7 +198,7 @@ export function checkProbe(id, stats, expected) {
         ok: false,
         code: 'PATH_UNDERFED',
         detail:
-          `${probe.key} is ${value} against a requested ${want} (${(share * 100).toFixed(1)}% < ` +
+          `${key} is ${value} against a requested ${want} (${(share * 100).toFixed(1)}% < ` +
           `${(probe.floor * 100).toFixed(0)}% floor) for ${id}; ${probe.why}.`,
       };
     }
@@ -206,7 +212,7 @@ export function checkProbe(id, stats, expected) {
     // sub-timer this change actually lives in, instead of only on STEP_MS.
     metric: probe.metric ?? null,
     detail:
-      `${id}: ${probe.key} = ${value}${want ? ` of ${want} requested` : ''}` +
+      `${id}: ${key} = ${value}${want ? ` of ${want} requested` : ''}` +
       (probe.floor === 0
         ? ' - WEAK PROBE: this key cannot establish that the path ran (floor 0). ' +
           'It only shows the worker publishes the key. This hypothesis needs its own evidence.'
