@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Kernel: PreRenderWorker._sortPrefix on a real worker instance (review E-08
+ * Kernel: PrefixSort.sort (src/util/sortPrefix.js; once PreRenderWorker._sortPrefix) on a real worker's own sorter,
+ * pre-render's _lightSort (review E-08
  * reopened). It sorts [0, n) of a pooled array by a comparator. The callers are
  * the stamp lights (distance, n ≤ ~20) and the visible-light lists (y, n up to
  * the light cap: the visPoly row has 360). Three input orders, because the
@@ -45,7 +46,7 @@ async function main() {
       const run = (iters) => {
         for (let k = 0; k < iters; k++) {
           for (let i = 0; i < n; i++) arr[i] = src[i];
-          pre._sortPrefix(arr, n, cmp);
+          pre._lightSort.sort(arr, n, cmp);
         }
       };
       run(1);

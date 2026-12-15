@@ -1,4 +1,5 @@
-// E-08: `_sortPrefix` sorts [0, n) and does not allocate on a steady frame.
+// E-08: PrefixSort.sort (src/util/sortPrefix.js; pre-render's _lightSort, once its _sortPrefix) sorts [0, n) and does
+// not allocate on a steady frame.
 //
 // `tmp.slice(0, n)` allocated a fresh array on every frame whose light count
 // was not exactly the scratch capacity. Short prefixes are insertion-sorted in
@@ -13,7 +14,7 @@ import assert from 'node:assert/strict';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-const sortPrefix = (arr, count, compare) => pre._sortPrefix(arr, count, compare);
+const sortPrefix = (arr, count, compare) => pre._lightSort.sort(arr, count, compare);
 
 test('sorts a prefix and leaves the tail of `arr` untouched', () => {
   const cmp = (a, b) => a.distSq - b.distSq || a.id - b.id;
@@ -102,14 +103,14 @@ test('a long prefix (merge path) matches the stable native sort, ties included',
 test('steady frames do not allocate: the merge scratch is kept, short prefixes use none', () => {
   // The module is cached, so this is the same worker the tests above used.
   const fresh = pre;
-  fresh._sortPrefixTmp = null;
+  fresh._lightSort.tmp = null;
   const cmp = (a, b) => a.y - b.y;
   const make = (n) => Array.from({ length: n + 3 }, (_, i) => ({ id: i, y: (i * 7919) % 101 }));
-  fresh._sortPrefix(make(40), 40, cmp);
-  assert.equal(fresh._sortPrefixTmp, null, 'insertion path needs no scratch');
-  fresh._sortPrefix(make(300), 300, cmp);
-  const scratch = fresh._sortPrefixTmp;
+  fresh._lightSort.sort(make(40), 40, cmp);
+  assert.equal(fresh._lightSort.tmp, null, 'insertion path needs no scratch');
+  fresh._lightSort.sort(make(300), 300, cmp);
+  const scratch = fresh._lightSort.tmp;
   assert.ok(Array.isArray(scratch) && scratch.length >= 300);
-  for (const n of [250, 300, 120, 299, 300]) fresh._sortPrefix(make(n), n, cmp);
-  assert.equal(fresh._sortPrefixTmp, scratch, 'the scratch is reused, not reallocated');
+  for (const n of [250, 300, 120, 299, 300]) fresh._lightSort.sort(make(n), n, cmp);
+  assert.equal(fresh._lightSort.tmp, scratch, 'the scratch is reused, not reallocated');
 });

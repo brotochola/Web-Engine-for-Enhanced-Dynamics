@@ -31,6 +31,9 @@
  * DX-ONEPATH 4b took out the full rows' packs (the gather, the scatter, the slow path, E-394's framed forms) and
  * lamp_frames' full rows, and their groups with them.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { bytesOf, firstDifference, rng, snapshot } from '../asanCases.mjs';
 
 const FNS = {
@@ -1728,7 +1731,11 @@ export default {
       // The revision's syncKeyedSunTables, from its pre-render worker (loaded as the tests load it).
       const { loadWorker } = await ctx.importRepo('tests/bench/workerHarness.mjs');
       await loadWorker('preRenderWorker.js', 'preRenderWorker');
-      S.worker = await ctx.importRepo('src/workers/preRenderWorker.js');
+      const workerModule = await ctx.importRepo('src/workers/preRenderWorker.js');
+      // LW-2 moved the sun frames' tables to the shadows' pack (src/render/shadowPack.js): the revision's, where it has one.
+      S.worker = fs.existsSync(path.join(ctx.root, 'src/render/shadowPack.js'))
+        ? { ...workerModule, ...(await ctx.importRepo('src/render/shadowPack.js')) }
+        : workerModule;
       // DirectionalSprite's direction column as the revision has it: u8 with 255 for none, or (DX-ONEPATH decision 1) u16
       // with 65535.
       const { DirectionalSprite } = await ctx.importRepo('src/components/directionalSprite.js');

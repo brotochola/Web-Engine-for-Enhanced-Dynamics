@@ -8,6 +8,8 @@ import { PRE_RENDER_DEFAULTS } from '../../src/util/configDefaults.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const preRender = readFileSync(join(root, 'src/workers/preRenderWorker.js'), 'utf8');
+// LW-2: pre-render's shadows' pack (ShadowPack), which its _packGpuShadows runs.
+const shadowPack = readFileSync(join(root, 'src/render/shadowPack.js'), 'utf8');
 const renderQueue = readFileSync(join(root, 'tests/bench/stressScenes/renderQueueStressScene.js'), 'utf8');
 const catalogRenderQueue = renderQueue.slice(
   0,
@@ -16,7 +18,7 @@ const catalogRenderQueue = renderQueue.slice(
 
 test('sun casters pack from sprite shadowH, not a fused CPU queue', () => {
   assert.doesNotMatch(preRender, /_writeFusedSunShadow\(/);
-  assert.match(preRender, /packKeyedCastersScanWasm\(/);
+  assert.match(shadowPack, /packKeyedCastersScanWasm\(/);
   assert.match(preRender, /_packGpuShadows\(/);
 });
 

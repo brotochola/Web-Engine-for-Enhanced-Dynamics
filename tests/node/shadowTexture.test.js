@@ -13,7 +13,7 @@ const N = 6;
 
 test('N-188: the caster scan finds a frame of its own on an active caster, and no other', async () => {
   await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  const { casterFramesInUse } = await import('../../src/workers/preRenderWorker.js');
+  const { casterFramesInUse } = await import('../../src/render/shadowPack.js');
   const active = new Uint8Array([1, 1, 0, 1]);
   const textureId = new Uint32Array([0, 0, 7, 0]);
   assert.equal(casterFramesInUse(active, textureId), false, 'the one with a frame is not active');

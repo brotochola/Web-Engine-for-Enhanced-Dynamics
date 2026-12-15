@@ -99,22 +99,26 @@ async function renderer() {
   return px;
 }
 
-/** Pre-render with its shadow pack recorded: each frame says whether it packed the casters or published the last pack. */
+/**
+ * Pre-render with its shadow pack recorded: each frame says whether it packed the casters or published the last pack.
+ * (LW-2: the pack is pre-render's ShadowPack, which _packGpuShadows runs.)
+ */
 async function preRender() {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  pre.shadowsEnabled = true;
-  pre.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
-  pre._gpuShadowsFrom = null;
-  pre._gpuShadowsResult = null;
-  pre._shadowPackInterval = 1;
+  const pack = pre._shadowPack;
+  pack.shadowsEnabled = true;
+  pack.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
+  pack._gpuShadowsFrom = null;
+  pack._gpuShadowsResult = null;
+  pack._shadowPackInterval = 1;
   pre.packed = 0;
-  pre._packGpuSun = (dst) => {
+  pack._packGpuSun = (dst) => {
     pre.packed++;
-    pre._gpuSunKeyed = true;
+    pack._gpuSunKeyed = true;
     dst.sun.fill(1, 0, GPU_KEYED_CASTER_FLOATS);
     return 1;
   };
-  pre._stampAgainstSun = () => 0;
+  pack._stampAgainstSun = () => 0;
   const buffers = [0, 1].map(() => ({
     sun: new Float32Array(8 * GPU_KEYED_CASTER_FLOATS),
     stamp: new Float32Array(8 * GPU_KEYED_STAMP_FLOATS),

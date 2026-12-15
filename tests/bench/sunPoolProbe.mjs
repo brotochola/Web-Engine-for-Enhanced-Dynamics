@@ -32,7 +32,8 @@ if (!opts.scene || !opts.sceneExport) throw new Error('usage: --scene <path> --s
 
 /** In pre-render's worker: its tables, the pool and what the last frame left to the JS (null in any other worker). */
 function readPreRender() {
-  const p = self.preRenderWorker;
+  // LW-2: the tables and the scan's columns are pre-render's shadows' pack's (ShadowPack).
+  const p = self.preRenderWorker ? self.preRenderWorker._shadowPack : null;
   if (!p) return null;
   const tables = p._sunFrameTables;
   const b = p._gpuPackWasm;

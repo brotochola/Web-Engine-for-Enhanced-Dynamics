@@ -38,7 +38,7 @@ function buffer() {
 
 /**
  * Both queue buffers' regions in one SharedArrayBuffer, as the render-queue memory lays out the GPU queue's A and B:
- * a skipped frame's copy is one memmove there (preRenderWorker.js copyRows), a loop between two buffers.
+ * a skipped frame's copy is one memmove there (shadowPack.js copyRows), a loop between two buffers.
  */
 function sharedBuffers() {
   const sab = new SharedArrayBuffer(1 << 16);
@@ -62,7 +62,9 @@ function sharedBuffers() {
 
 for (const [layout, makeBuffers] of [['two buffers', () => [buffer(), buffer()]], ['one memory', sharedBuffers]]) {
 test(`every published shadow buffer holds the rows its counts describe (${layout})`, () => atInterval(2, async () => {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const pre = worker._shadowPack;
   pre.shadowsEnabled = true;
   pre.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
   pre._gpuShadowsFrom = null;
@@ -82,8 +84,8 @@ test(`every published shadow buffer holds the rows its counts describe (${layout
   const bufs = makeBuffers();
   for (frame = 0; frame < 6; frame++) {
     const dst = bufs[frame & 1];
-    pre.renderQueueFrame = frame + 1; // writing frame frame + 2
-    const res = pre._packGpuShadows(dst, {});
+    worker.renderQueueFrame = frame + 1; // writing frame frame + 2
+    const res = worker._packGpuShadows(dst, {});
     const packedFrame = frame - (frame % 2); // interval 2: packs on even frame numbers (the renderer's maps' frames)
     assert.equal(res.sun, 3);
     assert.equal(dst.sun[0], packedFrame + 1, `frame ${frame}: sun rows`);
@@ -100,7 +102,9 @@ test(`every published shadow buffer holds the rows its counts describe (${layout
 // interval: lightTick.js), on the first frame at a new interval, and on a frame N or more after the last pack; the frames
 // between republish it.
 test('lighting.updateInterval: the casters packed on its multiples, at a new interval, and N frames after the last pack', async () => {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const pre = worker._shadowPack;
   pre.shadowsEnabled = true;
   pre.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
   pre._gpuShadowsFrom = null;
@@ -109,7 +113,7 @@ test('lighting.updateInterval: the casters packed on its multiples, at a new int
   pre._shadowPackFrame = 0;
   const packed = [];
   pre._packGpuSun = (dst) => {
-    packed.push(pre.renderQueueFrame + 1);
+    packed.push(worker.renderQueueFrame + 1);
     pre._gpuSunKeyed = true;
     dst.sun.fill(1, 0, GPU_KEYED_CASTER_FLOATS);
     return 1;
@@ -118,8 +122,8 @@ test('lighting.updateInterval: the casters packed on its multiples, at a new int
   const bufs = [buffer(), buffer()];
   const run = (frames) => {
     for (const f of frames) {
-      pre.renderQueueFrame = f - 1;
-      pre._packGpuShadows(bufs[f & 1], {});
+      worker.renderQueueFrame = f - 1;
+      worker._packGpuShadows(bufs[f & 1], {});
     }
   };
   LightingControl.bind(new SharedArrayBuffer(LightingControl.BYTE_LENGTH));
@@ -150,13 +154,15 @@ test('lighting.updateInterval: the casters packed on its multiples, at a new int
 // DX-ONEPATH item 4: a caster casting a frame of its own (N-188) keeps them keyed (its record goes by key). DX-ONEPATH 4b:
 // no rows go full, so a skipped frame always republishes.
 test('keyed caster rows follow the registered LIVE word, and a skipped frame republishes them', () => atInterval(2, async () => {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const pre = worker._shadowPack;
   const header = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
   pre._keyedFrames = true;
   pre._keyedHeader = header;
   pre._keyedKeyBase = 100;
   pre._shadowFramesOn = false;
-  pre.renderQueueFrame = 40; // writing frame 41
+  worker.renderQueueFrame = 40; // writing frame 41
   const live = (w) => {
     header[PIXI_KEYED_HEADER.LIVE] = w;
     return pre._keyedCastersLive();
@@ -192,9 +198,9 @@ test('keyed caster rows follow the registered LIVE word, and a skipped frame rep
   };
   const bufs = [buffer(), buffer()];
   header[PIXI_KEYED_HEADER.LIVE] = 41;
-  let res = pre._packGpuShadows(bufs[0], {});
+  let res = worker._packGpuShadows(bufs[0], {});
   assert.equal(res.keyed, true);
-  res = pre._packGpuShadows(bufs[1], {});
+  res = worker._packGpuShadows(bufs[1], {});
   assert.equal(packs, 1, 'the skipped frame republished');
   assert.equal(res.keyed, true);
   assert.equal(bufs[1].sun[3 * GPU_KEYED_CASTER_FLOATS - 1], 1, 'the keyed sun rows, all of them');
@@ -208,7 +214,7 @@ test('keyed caster rows follow the registered LIVE word, and a skipped frame rep
 
   // Frame 41 again (interval 2, packed on it): not its turn, so it republishes.
   header[PIXI_KEYED_HEADER.DRAWN] = 30; // Pixi kept its frames since 30: its casters are still registered
-  res = pre._packGpuShadows(bufs[0], {});
+  res = worker._packGpuShadows(bufs[0], {});
   assert.equal(packs, 1, 'frames kept: the keyed rows republished');
   header[PIXI_KEYED_HEADER.LIVE] = 1;
 }));
@@ -216,7 +222,9 @@ test('keyed caster rows follow the registered LIVE word, and a skipped frame rep
 // DX-ONEPATH 4b: a keyed scan that declines (a caster without an entity key: no full rows take the frame any more) keeps
 // last frame's shadows, and says so once.
 test('a frame whose keyed caster scan declines keeps last frame\'s shadows, said once', async () => {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const pre = worker._shadowPack;
   delete pre._packGpuSun;
   delete pre._stampAgainstSun;
   const header = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
@@ -248,15 +256,15 @@ test('a frame whose keyed caster scan declines keeps last frame\'s shadows, said
   const error = console.error;
   console.error = (...a) => errors.push(a.join(' '));
   try {
-    let res = pre._packGpuShadows(bufs[0], { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) });
+    let res = worker._packGpuShadows(bufs[0], { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) });
     assert.equal(res.sun, 2);
     // No key column: the scan declines.
-    res = pre._packGpuShadows(bufs[1], { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) });
+    res = worker._packGpuShadows(bufs[1], { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) });
     assert.equal(res.sun, 2, 'last frame\'s counts');
     assert.equal(res.keyed, true);
     assert.equal(bufs[1].sun[2 * GPU_KEYED_CASTER_FLOATS - 1], 4, 'last frame\'s rows copied in');
     assert.equal(bufs[1].stamp[GPU_KEYED_STAMP_FLOATS - 1], 5);
-    pre._packGpuShadows(bufs[0], { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) });
+    worker._packGpuShadows(bufs[0], { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) });
   } finally {
     console.error = error;
     delete pre._packGpuSun;
@@ -285,7 +293,9 @@ test('the GPU pack\'s view of the main queue carries its keys', async () => {
 // DX-ONEPATH 4b: until Pixi's shadow maps register the keyed casters (LIVE 0: at load, before the workers start, so no
 // scene's frame meets it), a frame waits: no caster rows, not the full rows (the lamps' lights are still gathered).
 test('a frame before Pixi registers the keyed casters sends no caster rows', async () => {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const pre = worker._shadowPack;
   delete pre._packGpuSun; // the tests above stood in for it
   const header = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
   Object.assign(pre, {
@@ -306,7 +316,7 @@ test('a frame before Pixi registers the keyed casters sends no caster rows', asy
   const q = { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7), key: Uint32Array.of(0, 1, 2) };
   const dst = buffer();
   dst.sun.fill(-1);
-  const res = pre._packGpuShadows(dst, q);
+  const res = worker._packGpuShadows(dst, q);
   assert.equal(res.sun, 0, 'no sun rows');
   assert.equal(res.keyed, false);
   assert.equal(stamped, 0, 'the stamp still gathers the lamps\' lights, with no caster');

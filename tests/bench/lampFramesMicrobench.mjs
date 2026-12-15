@@ -15,10 +15,11 @@
  * wasm-full, the full stamp rows, went with them: DX-ONEPATH 4b. --path keyed times a JS pass that left pre-render with
  * DX-ONEPATH decision 1: a tree before it only.)
  *
- * Calls the shipped functions (preRenderWorker.js exports) with the arguments _applyLampFrames hands them; the checksum
+ * Calls the shipped functions (preRenderWorker.js exports; shadowPack.js since LW-2) with the arguments _applyLampFrames hands them; the checksum
  * is the rows' floats after a fixed warm-up (two versions that write the same frames checksum the same).
  */
 import { pathToFileURL } from 'node:url';
+import fs from 'node:fs';
 import path from 'node:path';
 
 import { GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
@@ -115,7 +116,11 @@ function sunRegionOf(client, sizes) {
 
 export async function setup({ stamps = 20000, casters = 38000, change = 0.25, seed = 0x1a4f, path: mode = 'keyed' } = {}) {
   await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  const mod = await import(pathToFileURL(path.resolve('src/workers/preRenderWorker.js')).href);
+  // LW-2 moved the shadows' pack and its module functions to src/render/shadowPack.js: the tree's, where it has one.
+  const packFile = path.resolve('src/render/shadowPack.js');
+  const mod = fs.existsSync(packFile)
+    ? { ...(await import(pathToFileURL(path.resolve('src/workers/preRenderWorker.js')).href)), ...(await import(pathToFileURL(packFile).href)) }
+    : await import(pathToFileURL(path.resolve('src/workers/preRenderWorker.js')).href);
   const { applyKeyedLampFramesInto, applyLampFramesWasm, sunFrameTables } = mod;
   if (mode !== 'wasm' && typeof applyKeyedLampFramesInto !== 'function') {
     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only');

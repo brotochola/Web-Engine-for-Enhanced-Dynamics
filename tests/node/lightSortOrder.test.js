@@ -9,7 +9,8 @@ import { mulberry32 } from '../bench/benchMath.js';
 // its way back to the sort (a heap number per comparison in Chrome). They now
 // return ±1, or the difference itself when it is ±0 or NaN. Same sign for every
 // pair, so the order is the same, NaN keys and ties included, through
-// Array.prototype.sort and through _sortPrefix's insertion and merge paths.
+// Array.prototype.sort and through PrefixSort.sort's insertion and merge paths (pre-render's _lightSort; LW-2 moved the
+// stamp lights' order to its ShadowPack).
 
 const oldY = (a, b) => Transform.y[a] - Transform.y[b];
 const oldStamp = (a, b) => a.distSq - b.distSq || a.id - b.id;
@@ -36,8 +37,8 @@ test('the light Y order sorts exactly as the old comparator', async () => {
       for (const pooled of [false, true]) {
         const a = pooled ? [...ids, -1, -2] : [...ids];
         const b = [...a];
-        pre._sortPrefix(a, n, pre._lightYComparator);
-        pre._sortPrefix(b, n, oldY);
+        pre._lightSort.sort(a, n, pre._lightYComparator);
+        pre._lightSort.sort(b, n, oldY);
         assert.deepEqual(a, b, `n ${n} trial ${trial} pooled ${pooled}`);
       }
     }
@@ -53,8 +54,8 @@ test('the stamp light order sorts exactly as the old comparator', async () => {
       for (const pooled of [false, true]) {
         const a = pooled ? [...lights, { id: -1, distSq: 0 }] : [...lights];
         const b = [...a];
-        pre._sortPrefix(a, n, pre._stampLightCmp);
-        pre._sortPrefix(b, n, oldStamp);
+        pre._lightSort.sort(a, n, pre._shadowPack._stampLightCmp);
+        pre._lightSort.sort(b, n, oldStamp);
         assert.deepEqual(a.map((l) => l.id), b.map((l) => l.id), `n ${n} trial ${trial} pooled ${pooled}`);
       }
     }
@@ -67,6 +68,6 @@ test('the light orders return small integers for distinct keys', async () => {
   assert.equal(pre._lightYComparator(0, 1), -1);
   assert.equal(pre._lightYComparator(1, 0), 1);
   assert.equal(pre._lightYComparator(1, 2), 0);
-  assert.equal(pre._stampLightCmp({ id: 4, distSq: 2.5 }, { id: 1, distSq: 0.75 }), 1);
-  assert.equal(pre._stampLightCmp({ id: 4, distSq: 2.5 }, { id: 1, distSq: 2.5 }), 3);
+  assert.equal(pre._shadowPack._stampLightCmp({ id: 4, distSq: 2.5 }, { id: 1, distSq: 0.75 }), 1);
+  assert.equal(pre._shadowPack._stampLightCmp({ id: 4, distSq: 2.5 }, { id: 1, distSq: 2.5 }), 3);
 });

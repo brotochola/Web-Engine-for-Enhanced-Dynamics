@@ -13,6 +13,7 @@ import { Query } from '../../src/core/query.js';
 import {
   computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, GPU_HDR_STAMP, GPU_HDR_STAMP_LIGHTS,
 } from '../../src/render/gpuQueueLayout.js';
+import { cameraFloorScaleY } from '../../src/util/cameraView.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const N = 4;
@@ -43,20 +44,23 @@ function queue() {
   return { caps, views: createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps) };
 }
 
-/** A pre-render worker ready to choose its casting lamps: the fields its init gives it from a scene with shadows. */
+/**
+ * Pre-render's shadows' pack (LW-2: its ShadowPack) ready to choose its casting lamps: what its bind gives it from a scene
+ * with shadows (no lighting.shadowResolution: 0.25), and a frame's camera and canvas.
+ */
 async function preRender() {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  pre.config = { ...(pre.config || {}), lighting: {} };
+  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const pre = worker._shadowPack;
+  pre._floorScaleY = cameraFloorScaleY({ ...(worker.config || {}), lighting: {} });
+  pre._shadowResolution = 0.25;
   pre._queryLightEmitter = 1;
   pre._stampLights = Array.from({ length: N }, () => ({
     id: 0, x: NaN, y: NaN, intensity: NaN, rangeSq: NaN, sqrtI: NaN, distSq: NaN, maxShadows: 0,
     coneDirX: NaN, coneDirYW: NaN, coneCos: NaN, coneInvSpan: NaN, invG2: NaN, shade: NaN, fade: NaN,
   }));
-  pre._frameCameraZoom = 1;
-  pre._frameCameraX = 0;
-  pre._frameCameraY = 0;
-  pre.canvasWidth = 800;
-  pre.canvasHeight = 600;
+  pre.input.camera.set([1, 0, 0, 0]);
+  pre.input.canvas[0] = 800;
+  pre.input.canvas[1] = 600;
   pre.maxShadowCastingLights = CAST_LIGHTS;
   return pre;
 }
@@ -163,20 +167,20 @@ test('N-413: zoomed out each casting lamp keeps fewer casters, 5 % of its pool i
     const { caps, views } = queue();
     pre.gpuQueueCaps = caps;
     pre.maxShadowsPerLight = 512;
-    pre.config.lighting.shadowResolution = 0.5;
+    pre._shadowResolution = 0.5;
     // At zoom 1 (0.5 texels a px) the lamps keep maxShadowsPerLight.
     pre._stampAgainstSun(views, views.sun, 0, 0, 0, 1);
     assert.deepEqual(pre._stampLights.slice(0, CAST_LIGHTS).map((L) => L.maxShadows), [0, 0]);
     // At zoom 0.25 (0.125 texels a px): a pool of 200 px keeps round(pi 200² 0.125² 0.05) = 98.
-    pre._frameCameraZoom = 0.25;
+    pre.input.camera[0] = 0.25;
     pre._stampAgainstSun(views, views.sun, 0, 0, 0, 1);
     assert.deepEqual(pre._stampLights.slice(0, CAST_LIGHTS).map((L) => L.maxShadows), [98, 98]);
     // Never under 16, never over maxShadowsPerLight.
-    pre._frameCameraZoom = 0.05;
+    pre.input.camera[0] = 0.05;
     pre._stampAgainstSun(views, views.sun, 0, 0, 0, 1);
     assert.deepEqual(pre._stampLights.slice(0, CAST_LIGHTS).map((L) => L.maxShadows), [16, 16]);
     pre.maxShadowsPerLight = 40;
-    pre._frameCameraZoom = 0.25;
+    pre.input.camera[0] = 0.25;
     pre._stampAgainstSun(views, views.sun, 0, 0, 0, 1);
     assert.deepEqual(pre._stampLights.slice(0, CAST_LIGHTS).map((L) => L.maxShadows), [40, 40]);
   });

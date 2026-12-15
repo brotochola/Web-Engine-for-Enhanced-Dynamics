@@ -3,9 +3,9 @@
 // sun's frames of keyed caster rows (applyKeyedSunFramesFor, sunFrameFor) and the lamps' frames of keyed stamp rows
 // (applyKeyedLampFramesInto, lampFrameFor). Production no longer calls them; the tests hold the kernels to them
 // (castFramesParity.test.js, lampFrameKinds.test.js), as castFramesParity's own ref* passes hold them to bdcca2e7's.
-// useWorker(m) first: the passes build a table's slots with the worker's sunFrameSlotsOf (prepareSunFrames, which the sun's
-// pass needs run, is the caller's). DX-ONEPATH decision 1's u16 directions: no direction drawn is NO_DIRECTION (65535),
-// not 255, where the passes pick one.
+// useWorker(m) first: the passes build a table's slots with the shadows' pack's sunFrameSlotsOf (prepareSunFrames, which
+// the sun's pass needs run, is the caller's). DX-ONEPATH decision 1's u16 directions: no direction drawn is NO_DIRECTION
+// (65535), not 255, where the passes pick one.
 import { DirectionalSprite, NO_DIRECTION } from '../../src/components/directionalSprite.js';
 import { PICK_ARGS, pickDirectionArgs, wrapAngle } from '../../src/core/spriteDirections.js';
 import {
@@ -13,10 +13,13 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
 
-/** The worker module's sunFrameSlotsOf (useWorker). */
+/** The shadows' pack module's sunFrameSlotsOf (useWorker). */
 let sunFrameSlotsOf = null;
 
-/** Bind the passes to the pre-render worker module the tests loaded (tests/bench/workerHarness.mjs loadWorker). */
+/**
+ * Bind the passes to the shadows' pack module (src/render/shadowPack.js, LW-2; pre-render's before it) the tests loaded
+ * after the pre-render worker (tests/bench/workerHarness.mjs loadWorker).
+ */
 export function useWorker(m) {
     sunFrameSlotsOf = m.sunFrameSlotsOf;
 }

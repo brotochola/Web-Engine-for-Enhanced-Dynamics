@@ -97,7 +97,9 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
       gpuQueue: { dataA: m.buffer, dataAByte: m.layout.gpuAByte, dataB: m.buffer, dataBByte: m.layout.gpuBByte, caps },
     },
   });
-  const bound = worker._stampWasm;
+  // LW-2: the stamp is the shadows' pack's (pre-render's ShadowPack), bound at the worker's init.
+  const pack = worker._shadowPack;
+  const bound = pack._stampWasm;
   assert.ok(bound, 'the worker bound the stamp kernel');
   const dst = worker.gpuQueueBuffers[0];
   assert.equal(dst.sun.buffer, m.buffer, 'the sun rows are in the memory');
@@ -105,7 +107,7 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
   for (let k = 0; k < 12; k++) {
     // DX-ONEPATH 4b: pre-render's sun rows are keyed caster rows (the stamp's only rows).
     const f = frame(r, k, caps, dst, GPU_KEYED_CASTER_FLOATS);
-    worker._collectStampLights = function collectTestLights() {
+    pack._collectStampLights = function collectTestLights() {
       this._stampLights = f.lights.map((L) => (L ? { ...L } : L));
       this._stampLightCount = f.lights.length;
     };
@@ -113,15 +115,15 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
     // The JS stamp the engine shipped, on the spec pre-render builds (with the keyed layout the reference takes as
     // arguments), in place of its kernel call.
     const keyed = { sunFloats: GPU_KEYED_CASTER_FLOATS, stampFloats: GPU_KEYED_STAMP_FLOATS, lightFloat: GPU_KEYED_CASTER_FLOATS };
-    worker._stampRange = (spec, sunN, stampBase) => ((sunN | 0) > 0 ? stampLightRange({ ...spec, ...keyed }) : stampBase);
+    pack._stampRange = (spec, sunN, stampBase) => ((sunN | 0) > 0 ? stampLightRange({ ...spec, ...keyed }) : stampBase);
     stampBytes.fill(0xa5);
-    const js = worker._stampAgainstSun(dst, dst.sun, f.nSun, 0, 0, 1);
+    const js = pack._stampAgainstSun(dst, dst.sun, f.nSun, 0, 0, 1);
     const jsBytes = stampBytes.slice();
-    delete worker._stampRange;
+    delete pack._stampRange;
     let calls = 0;
-    worker._stampWasm = { ...bound, stampRange: (...a) => { calls++; return bound.stampRange(...a); } };
+    pack._stampWasm = { ...bound, stampRange: (...a) => { calls++; return bound.stampRange(...a); } };
     stampBytes.fill(0xa5);
-    const wasm = worker._stampAgainstSun(dst, dst.sun, f.nSun, 0, 0, 1);
+    const wasm = pack._stampAgainstSun(dst, dst.sun, f.nSun, 0, 0, 1);
     if (f.nSun > 0 && f.lights.length > 0) assert.equal(calls, 1, `frame ${k}: the kernel stamped it`);
     assert.equal(wasm, js, `frame ${k}: cursor`);
     assert.equal(stampBytes.findIndex((x, i) => x !== jsBytes[i]), -1, `frame ${k}: stamp rows`);

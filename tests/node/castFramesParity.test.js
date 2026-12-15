@@ -538,7 +538,7 @@ let mod = null;
 async function worker() {
   if (mod === null) {
     await loadWorker('preRenderWorker.js', 'preRenderWorker');
-    mod = await import('../../src/workers/preRenderWorker.js');
+    mod = await import('../../src/render/shadowPack.js');
     oracle.useWorker(mod);
   }
   return mod;
@@ -779,6 +779,7 @@ test('E-372: a lamp all around a caster of each uniform table: every direction a
 test('E-370: _packGpuShadows on the real worker (sun pack and stamp stood in for), no lamps\' kernel: own rows dropped, said once', async () => {
   const m = await worker();
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const pack = pre._shadowPack;
   const { ShadowCaster } = await import('../../src/components/shadowCaster.js');
   const { SpriteRenderer } = await import('../../src/components/spriteRenderer.js');
   const { cameraFloorScaleY } = await import('../../src/util/cameraView.js');
@@ -810,29 +811,28 @@ test('E-370: _packGpuShadows on the real worker (sun pack and stamp stood in for
   const errors = [];
   const error = console.error;
   console.error = (...args) => errors.push(args.join(' '));
-  pre._lampFramesDeclinedWarned = false;
+  pack._lampFramesDeclinedWarned = false;
   try {
     for (let c = 0; c < cases.length; c++) {
       const { frames, proxy } = cases[c];
       const { rows: stamped, lightIdx } = stampRows(s, lights, invG, stampN);
-      Object.assign(pre, {
-        config,
+      Object.assign(pre, { config, visibilityPolygonsEnabled: false, entityFrameIndex: e.frames });
+      Object.assign(pack, {
+        _floorScaleY: cameraFloorScaleY(config),
         shadowsEnabled: true,
         gpuQueueCaps: { maxSun: 8, maxStamp: stampN },
-        visibilityPolygonsEnabled: false,
         _stampLights: lights,
         _stampLightCount: lights.length,
         _sunFrameTables: frames ? m.sunFrameTables(s.sources) : null,
         proxyToGlobalAnim: proxy ? s.proxy : null,
         animationFrameStart: s.starts,
         animationFrameCount: s.counts,
-        entityFrameIndex: e.frames,
       });
-      pre._packGpuSun = () => {
-        pre._gpuSunKeyed = true;
+      pack._packGpuSun = () => {
+        pack._gpuSunKeyed = true;
         return 5;
       };
-      pre._stampAgainstSun = (dst) => {
+      pack._stampAgainstSun = (dst) => {
         dst.stamp.set(stamped);
         dst.stampLightIdx.set(lightIdx);
         return stampN;
@@ -1202,25 +1202,25 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
   SpriteRenderer.spritesheetId = mem.sheets;
   const caster = { active: ShadowCaster.active, orient: ShadowCaster.orient, sunKind: ShadowCaster.sunKind };
   Object.assign(ShadowCaster, { active: mem.casts, orient: mem.orients, sunKind: mem.kinds });
-  // The worker is the module's one instance: an earlier test stood in for its _packGpuSun.
-  delete pre._packGpuSun;
-  pre._keyedCastersLive = () => true;
+  // The worker is the module's one instance: an earlier test stood in for its pack's _packGpuSun.
+  const pack = pre._shadowPack;
+  delete pack._packGpuSun;
+  pack._keyedCastersLive = () => true;
   // DX-ONEPATH item 4: no caster here asks for a way of its own (_casterKindsOn and _shadowFramesOn false) and this memory
   // has no records' region, so the scan works out no records (casterWays.test.js covers them); the header's WAYS_DRAWN
   // and the buffer's list are what the worker reads on the way.
-  pre._keyedHeader = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
-  pre._casterWaysWarned = true;
+  pack._keyedHeader = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
+  pack._casterWaysWarned = true;
   const waysDst = { sunWaysFrame: new Uint32Array(1), sunWays: new Uint32Array(0) };
   Sun.initialize(new SharedArrayBuffer(Sun.BYTE_LENGTH));
   const errors = [];
   const error = console.error;
   try {
     const config = { camera: { pitch: 0.87 } };
-    Object.assign(pre, {
-      config,
+    Object.assign(pack, {
+      _floorScaleY: cameraFloorScaleY(config),
       shadowsEnabled: true,
       gpuQueueCaps: { maxSun: cap },
-      _gpuPackOpts: {},
       _gpuPackWasm: b,
       _keyedKeyBase: SCAN_KEY_BASE,
       _casterScanTick: 1e9,
@@ -1231,10 +1231,8 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
       proxyToGlobalAnim: s.proxy,
       animationFrameStart: s.starts,
       animationFrameCount: s.counts,
-      _renderableType: mem.types,
-      _renderableIndex: mem.entities,
-      renderQueueType: q.type,
     });
+    Object.assign(pack.input, { rowTypes: mem.types, rowEntities: mem.entities });
     const refTables = refSunFrameTables(s.sources);
     const refShift = new Int16Array(256);
     const refShiftTurn = new Float64Array(256).fill(NaN);
@@ -1248,7 +1246,7 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
       { what: 'a queue that is not the collector\'s rows (no frames)', rowsOff: true },
       { what: 'the scan writes the frames, the sun turned', framed: true },
     ];
-    pre._keyedSunUnframedWarned = false;
+    pack._keyedSunUnframedWarned = false;
     console.error = (...args) => errors.push(args.join(' '));
     for (let c = 0; c < cases.length; c++) {
       const k = cases[c];
@@ -1258,13 +1256,13 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
       loadScanFrame(s, sm, makeQueue(s, rows));
       b.keyedSun = k.region === false ? null : region;
       region.listCap = k.listCap ?? listCap;
-      pre.entityFrameIndex = k.framesOut ? Uint16Array.from(mem.frames) : mem.frames;
-      pre._collectedRows = k.rowsOff ? rows - 1 : rows;
-      pre._keyedSun.framed = !k.framed;
+      pack.input.entityFrames = k.framesOut ? Uint16Array.from(mem.frames) : mem.frames;
+      pack.input.collectedRows = k.rowsOff ? rows - 1 : rows;
+      pack._keyedSun.framed = !k.framed;
       mem.got.fill(-7);
-      const keyedN = pre._packGpuSun({ sun: mem.got, ...waysDst }, q);
-      assert.equal(pre._gpuSunKeyed, true, `${k.what}: keyed rows`);
-      if (!k.rowsOff) assert.equal(pre._keyedSun.framed, k.framed, `${k.what}: the scan wrote the frames or not`);
+      const keyedN = pack._packGpuSun({ sun: mem.got, ...waysDst }, q);
+      assert.equal(pack._gpuSunKeyed, true, `${k.what}: keyed rows`);
+      if (!k.rowsOff) assert.equal(pack._keyedSun.framed, k.framed, `${k.what}: the scan wrote the frames or not`);
       // The reference: the scan's rows without frames, then the keyed rows' pass as it was where the rows carry frames.
       mem.ref.fill(-7);
       assert.equal(packKeyedCastersScanWasm(b, q, rows, mem.ref, SCAN_KEY_BASE, cap), keyedN, `${k.what}: the rows`);
@@ -1284,7 +1282,7 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
     console.error = error;
     b.keyedSun = region;
     region.listCap = listCap;
-    delete pre._keyedCastersLive;
+    delete pack._keyedCastersLive;
     Object.assign(ShadowCaster, caster);
     Sun.unbind();
   }
@@ -1553,6 +1551,7 @@ test('E-393: a lamp all around a caster of each uniform table, through lamp_fram
 test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_frames: the rows as the old passes left them', async () => {
   const m = await worker();
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const pack = pre._shadowPack;
   const { ShadowCaster } = await import('../../src/components/shadowCaster.js');
   const { SpriteRenderer } = await import('../../src/components/spriteRenderer.js');
   const { cameraFloorScaleY } = await import('../../src/util/cameraView.js');
@@ -1574,7 +1573,7 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
   const errors = [];
   const error = console.error;
   console.error = (...args) => errors.push(args.join(' '));
-  pre._lampFramesDeclinedWarned = false;
+  pack._lampFramesDeclinedWarned = false;
   try {
     for (let c = 0; c < cases.length; c++) {
       const k = cases[c];
@@ -1600,9 +1599,13 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
       if (k.region === false) lm.b.keyedSun = null;
       Object.assign(pre, {
         config,
+        visibilityPolygonsEnabled: false,
+        entityFrameIndex: k.framesOut ? Uint16Array.from(lm.mem.frames) : lm.mem.frames,
+      });
+      Object.assign(pack, {
+        _floorScaleY: cameraFloorScaleY(config),
         shadowsEnabled: true,
         gpuQueueCaps: { maxSun: 8, maxStamp: stampN },
-        visibilityPolygonsEnabled: false,
         _stampLights: lights,
         _stampLightCount: lights.length,
         _sunFrameTables: m.sunFrameTables(s.sources),
@@ -1610,13 +1613,12 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
         proxyToGlobalAnim: s.proxy,
         animationFrameStart: s.starts,
         animationFrameCount: s.counts,
-        entityFrameIndex: k.framesOut ? Uint16Array.from(lm.mem.frames) : lm.mem.frames,
       });
-      pre._packGpuSun = () => {
-        pre._gpuSunKeyed = true;
+      pack._packGpuSun = () => {
+        pack._gpuSunKeyed = true;
         return 5;
       };
-      pre._stampAgainstSun = (dst) => {
+      pack._stampAgainstSun = (dst) => {
         dst.stamp.set(stamped);
         dst.stampLightIdx.set(lightIdx);
         return stampN;
@@ -1644,10 +1646,10 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
     assert.equal(said.length, 1, `the engine bug said once (${errors.join(' | ')})`);
   } finally {
     console.error = error;
-    // The worker is the module's one instance: later tests run its own methods.
-    delete pre._stampAgainstSun;
-    delete pre._packGpuSun;
-    pre._gpuPackWasm = null;
+    // The worker is the module's one instance: later tests run its pack's own methods.
+    delete pack._stampAgainstSun;
+    delete pack._packGpuSun;
+    pack._gpuPackWasm = null;
     Object.assign(ShadowCaster, caster);
   }
 });
