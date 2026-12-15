@@ -80,6 +80,14 @@ export class LightQueueSlots {
         return Atomics.load(this.sync, RENDER_QUEUE_SYNC_READY);
     }
 
+    /**
+     * LW-8: a wait for a publish newer than frame `frame` (Atomics.waitAsync on the ready word, which pre-render notifies
+     * to every waiter), `ms` at most. Its result: `{ async: false }` when one is there already, else a promise in `value`.
+     */
+    waitForPublish(frame, ms) {
+        return Atomics.waitAsync(this.sync, RENDER_QUEUE_SYNC_READY, frame, ms);
+    }
+
     /** The frame pre-render has begun to write (0: none yet). */
     begun() {
         return Atomics.load(this.sync, RENDER_QUEUE_SYNC_BEGUN);

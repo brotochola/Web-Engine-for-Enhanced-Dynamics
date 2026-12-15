@@ -18,8 +18,9 @@
 //   next step whatever the schedule says; so does a pack or sweep thrown away or skipped before.
 //
 // A scene has one when its light is on with shadows or walls (src/util/lightingWorkerRule.js, decided once at load): no
-// config key turns it on or off. It steps with the display (its own requestAnimationFrame) and reads no fixedFps or
-// noLimitFPS: a config section of its own would be a public knob.
+// config key turns it on or off. It steps on each publish of the render queue (it waits on the ready word pre-render
+// notifies, LW-8), not on the display's frame, and reads no fixedFps or noLimitFPS: a config section of its own would be
+// a public knob.
 
 import { AbstractWorker } from './abstractWorker.js';
 import { LIGHTING_STATS, createStatsWriter } from '../util/workersUtils.js';
@@ -39,6 +40,13 @@ const EMPTY_LIGHT_SLOT = emptyLightSlotViews();
 
 /** The frames between the queue frame the worker reads and the renderer's frame that draws its light (free running). */
 const FREE_RUNNING_LAG = 2;
+
+/**
+ * LW-8: the longest a wait for pre-render's next publish lasts before it is armed again (ms). A scene whose pre-render
+ * stopped publishing costs one wake a half second, and a wait a pause or the scene's end left behind is let go within it.
+ */
+const PUBLISH_WAIT_MS = 500;
+const HAS_WAIT_ASYNC = typeof Atomics.waitAsync === 'function';
 
 class LightingWorker extends AbstractWorker {
   constructor(selfRef) {
@@ -81,9 +89,47 @@ class LightingWorker extends AbstractWorker {
     this.packsHeld = 0;
     this.packsForced = 0;
     this.sweepsDropped = 0;
+
+    // ---- LW-8: the step's wake, the publish's (scheduleNextFrame). A pause and the scene's end move it on: a wait armed
+    // before them does nothing when it ends.
+    this._wakeGen = 0;
   }
 
-  /** No section of its own: it steps with the display. */
+  /**
+   * LW-8: the next step at pre-render's next publish of the render queue, not at the display's next frame. On its own
+   * requestAnimationFrame the worker saw two publishes between two of its frames now and then and stepped on the newest;
+   * at lighting.updateInterval 2 the one it missed was the frame the schedule packs, and the next pack's rows were drawn
+   * 3 frames old (46 of 1852 map frames in Predator's heavy case, over LW-8's 1 %). A publish during the step steps at
+   * once, in a task of its own (the messages between frames still run). Without a queue bound (a test's bare init) or
+   * Atomics.waitAsync it steps with the display, as the other workers do.
+   */
+  scheduleNextFrame() {
+    if (!HAS_WAIT_ASYNC || !this._queue.bound) {
+      super.scheduleNextFrame();
+      return;
+    }
+    const wait = this._queue.waitForPublish(this._lastFrame, PUBLISH_WAIT_MS);
+    if (!wait.async) {
+      this.timeoutId = setTimeout(this._fixedTick, 0);
+      return;
+    }
+    const gen = this._wakeGen;
+    wait.value.then((result) => this._published(gen, result));
+  }
+
+  /** A wait scheduleNextFrame armed ended: the step, or the wait again after its time ran out; nothing after a pause. */
+  _published(gen, result) {
+    if (gen !== this._wakeGen) return;
+    if (result === 'timed-out') this.scheduleNextFrame();
+    else this.gameLoop();
+  }
+
+  _clearFrameSchedulers() {
+    super._clearFrameSchedulers();
+    this._wakeGen++;
+  }
+
+  /** No section of its own: it steps on the render queue's publish. */
   _frameRateConfigSection() {
     return null;
   }

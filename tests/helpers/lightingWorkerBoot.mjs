@@ -29,8 +29,8 @@ export function stepLighting(worker, deltaTime = 16.67) {
 }
 
 /**
- * One free-running step (no 'step' message: the worker's own requestAnimationFrame), whose schedule frame is the queue
- * frame + 2: update() alone, as _runFrame calls it.
+ * One free-running step (no 'step' message: the worker's own loop, which steps on each publish), whose schedule frame is
+ * the queue frame + 2: update() alone, as _runFrame calls it.
  */
 export function stepLightingFree(worker) {
   worker._injectedDeltaTime = 0;

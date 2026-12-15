@@ -6,6 +6,9 @@
 // - free running, the step after a publish packs it, and Pixi drawing two frames later reads it (age 2), at
 //   lighting.updateInterval's schedule (the queue frame + 2);
 // - two publishes between two steps: the newest is packed, once;
+// - LW-8: on its own loop the worker steps on each publish (a wait on the ready word), not on the display's frame: at
+//   lighting.updateInterval 2 no scheduled frame is missed; a publish during a step is stepped on at once; a pause lets
+//   go of the wait, and a resume makes one loop, not two;
 // - a slot pre-render begins to rewrite while the worker reads it: the pack is thrown away, counted and owed, and the
 //   newest light frame stands;
 // - Pixi's request word forces a pack off the schedule, once;
@@ -144,6 +147,67 @@ test('LW-6: two publishes between two steps: the step packs the newest, once', a
     stepLighting(lighting);
     assert.equal(Atomics.load(lightState, 0), state, 'no new queue frame: no pack');
   } finally {
+    w.close();
+  }
+});
+
+/** Until `done()` holds (the worker's wait wakes it in a task of its own), 2 s at most. */
+async function until(done) {
+  for (let t = performance.now(); !done(); ) {
+    assert.ok(performance.now() - t < 2000, 'the worker did not step');
+    await new Promise((r) => setTimeout(r, 1));
+  }
+}
+
+/** Some tasks' time: a step that would come has come. */
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+test('LW-8: on its own loop the worker steps on each publish: no scheduled frame missed, a publish during a step taken at once, one loop after a pause', async () => {
+  const w = await shadowSceneWorkers();
+  const { lighting, slots, lightState } = w;
+  const update = lighting.update;
+  try {
+    LightingControl.updateInterval = 2;
+    lighting._injectedDeltaTime = 0;
+    lighting.isPaused = false;
+    lighting.scheduleNextFrame();
+    let k = 0;
+    for (; k < 8; k++) {
+      const steps = lighting.frameNumber;
+      const R = w.publish(k);
+      await until(() => lighting._lastFrame === R);
+      assert.equal(lighting.frameNumber, steps + 1, `queue frame ${R}: one step`);
+      if ((R + 2) % 2 === 0) assert.equal(newestLightSlot(slots, lightState).frame, R, `queue frame ${R}: packed on its turn`);
+    }
+    // A publish while the worker steps: the wait it arms after the step finds it, and it steps again at once.
+    let during = 0;
+    lighting.update = function (...args) {
+      update.apply(this, args);
+      if (during === 0) during = w.publish(k++);
+    };
+    const R = w.publish(k++);
+    await until(() => during !== 0 && lighting._lastFrame === during);
+    assert.equal(during, R + 1, 'the publish made during the step is stepped on');
+    lighting.update = update;
+    // A pause: no step on a publish. The resume steps once, then one step a publish (the wait from before the pause
+    // does nothing: two loops would step twice).
+    lighting.pause();
+    const paused = lighting.frameNumber;
+    const P = w.publish(k++);
+    await settle();
+    assert.equal(lighting.frameNumber, paused, 'paused: no step');
+    lighting.resume();
+    assert.equal(lighting._lastFrame, P, 'the resume steps on the publish made during the pause');
+    const resumed = lighting.frameNumber;
+    for (let i = 0; i < 3; i++) {
+      const Q = w.publish(k++);
+      await until(() => lighting._lastFrame === Q);
+      await settle();
+      assert.equal(lighting.frameNumber, resumed + i + 1, `publish ${i + 1} after the resume: one step`);
+    }
+  } finally {
+    lighting.update = update;
+    lighting.pause();
     w.close();
   }
 });
