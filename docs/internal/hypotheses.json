@@ -31338,7 +31338,8 @@
       ],
       "records": [
         "R-2860",
-        "R-2864"
+        "R-2864",
+        "R-2865"
       ],
       "result": "",
       "statusText": "The owner's question, 2026-12-15: workers that wait for each other are bad architecture; the engine must really work in parallel. R-2859 measured the frame chain (E-198) against a free-running pipe: the chain wins input lag (5 against 36 ms in Predator by night) and CPU (about 6 ms a frame), the pipe holds about 15 % more people at the edge (one search a side), and past the edge physics' own step misses frames in both. The design to plan: the simulation (logic, physics, spatial) of frame N+1 runs while the presentation (pre-render, lighting, Pixi) draws frame N, with the camera latched late, so the frame chain's lag stays and physics gets the whole vsync. The owner's decisions (2026-12-15): input lag as low as possible (no more than the chain gives today), and this plan before E-657 (the MiscWorker), right after E-563 (the lighting worker).",
@@ -57732,6 +57733,15 @@
       "title": "Owner: one frame of input lag when all fits, two at the edge, is normal (replaces R-2860's limit); sprite statics stay live; both lag paths measured",
       "verdict": "note",
       "text": "The owner, 2026-12-15, after reading FRAME_OVERLAP_PLAN.md (E-661: the simulation of frame N+1 overlapping the drawing of frame N):\n\n- **The lag he accepts:** \"si hay tantos personajes y estamos al limite de lo q la compu puede procesar, tiene sentido q desde q tocas una tecla o el mouse haya 2 frames de delay. es normal. y si va todo bien 1 frame, tambien es normal y esperable por mi y por los devs q pudieren usar weedjs.\" One frame (16.7 ms at 60 Hz) when everything fits the vsync, two (33.3 ms) at the edge, as in any engine. This replaces R-2860's \"no more than the chain gives today\" (5 ms normal, 28 ms heavy). The plan's prediction (5.2 to 5.9 ms normal, 27 to 29 heavy) is inside it; the free-running pipe's 36 ms under normal load is still over one frame.\n- **Sprite statics live** (the plan's decision 2): \"uno o dos frames de delay no pasa nada\": not copied; a change set in N+1 may show on N's positions at the edge.\n- **The lag measure** (decision 3): both paths (logic's, and a body moved through physics) are measured from FO-1 on and judged against one frame normal, two at the edge.\n- **Still open:** decision 1, the three wait keys (`physics.waitForLogic`, `preRender.waitForPose`, `renderer.waitForQueue`): he asked what turning them off does in Predator (R-2859: same frame rate, about 6 ms more CPU a frame under normal load, lag 36 ms; about 15 % more people at the edge from one search a side)."
+    },
+    {
+      "id": "R-2865",
+      "date": "2026-12-15",
+      "time": "16:30",
+      "timeFrom": "recorded",
+      "title": "Owner: the most work in parallel; up to three frames of lag (input, shadows, physics behind the render) is fine; judged on every kind of scene, not Predator",
+      "verdict": "note",
+      "text": "The owner, 2026-12-15, after R-2864, on E-661 (the simulation of frame N+1 overlapping the drawing of frame N) and the engine's direction:\n\n- \"la idea es poder procesar en paralelo la mayor cantidad de cosas. 1, 2 o 3 frames de retraso, sea de mouse o teclado, de sombras, de fisica con respecto del render, está ok, es normal, asi funcionan las compus y los videojuegos.\"\n- \"El objetivo de weedjs es dar el mejor rendimiento posible en un navegador. [...] predators scene tiene su cuello de botella en la fisica, pero es solo nuestra escena, nuestro caso. Weedjs tiene q estar bien optimizado para cualquier caso q los devs puedan hacer o tener. por eso tenemos tantas stress scenes, y tantos benchmarks y microbenchmarks.\"\n\nWhat it changes:\n- **Lag is no gate.** Up to three frames (50 ms at 60 Hz) of input lag, of shadows behind the sprites, or of physics behind the render is accepted; lag is measured and reported, with three frames as the ceiling. This replaces R-2864's one frame / two at the edge.\n- **The goal is the most work in parallel:** each worker on its own frame where that pays, so a frame costs its slowest stage, not the sum of the stages.\n- **Judged on every kind of scene,** not on Predator (physics-bound): the stress scenes, the scoreboard and the benchmarks, each with its own bottleneck (logic, spatial, physics, pre-render, lighting, Pixi). E-661's plan is revised for this: a pipeline across the workers, and FO-0 measured across the scenes."
     }
   ],
   "leads": [
