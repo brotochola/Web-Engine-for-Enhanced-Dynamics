@@ -15,7 +15,8 @@
  * is started (runScene; frameProbe found no difference once nothing is drawn). --channel chrome: the installed Chrome (on a
  * laptop with two GPUs Playwright's Chromium may take the integrated one). Each run says the frames each worker ran: a
  * worker that ran a few, cold, has no time to read. One run of each side is thrown away first (a VM's first runs are
- * cold). --bundle <file>: each side runs its own revision's dist/<file> (what it shipped) instead of its sources, its rows named <scene>@bundle (N-172: a bundle's build can cost what its sources do
+ * cold). --bundle <file>: each side runs its own revision's dist/<file> (what it shipped; built on the VM when npm does not
+ * have its version) instead of its sources, its rows named <scene>@bundle (N-172: a bundle's build can cost what its sources do
  * not); with --bundle-side, that side alone (rows <scene>@bundle-a or -b), so one revision's bundle runs against its sources.
  * --profile: each run under Chrome's CPU profiler, its threads' hottest functions in the run's `profile` (the profiler's
  * cost is in its times too, the same on both sides).
@@ -130,7 +131,8 @@ function main() {
   const bundleSide = args['bundle-side'] === 'a' || args['bundle-side'] === 'b' ? args['bundle-side'] : null;
   const bundleFrom = {};
   if (typeof args.bundle === 'string') {
-    // N-164: no revision holds dist/ in git; a released one's bundles come from npm, as they shipped.
+    // N-164: no revision holds dist/ in git; a released one's bundles come from npm, as they shipped. A revision npm does
+    // not have is built here, by its own scripts/buildBundle.js (a minute or two on these VMs).
     for (const [label, side] of Object.entries(sides)) {
       if (bundleSide && label !== bundleSide) continue;
       if (fs.existsSync(path.join(side.root, 'dist', args.bundle))) {
@@ -139,14 +141,22 @@ function main() {
       }
       const version = JSON.parse(fs.readFileSync(path.join(side.root, 'package.json'), 'utf8')).version;
       const dist = path.join(side.root, 'dist');
-      if (!publishedDist(version, dist)) {
-        throw new Error(`sceneAb: ${side.sha.slice(0, 8)} has no dist/${args.bundle} and npm has no ${version}`);
+      if (publishedDist(version, dist)) {
+        bundleFrom[label] = `npm ${version}`;
+        // The runner's guard asks dist/ which sources built it. The release built this version's package from this
+        // revision's sources (every commit bumps the version), so the stamp is their hash, and the version the page checks.
+        fs.writeFileSync(path.join(dist, BUILD_INPUTS_FILE), `${bundleInputsHash(side.root)}\n`);
+        fs.writeFileSync(path.join(dist, BUILD_STAMP_FILE), `${version}\n`);
+        continue;
       }
-      bundleFrom[label] = `npm ${version}`;
-      // The runner's guard asks dist/ which sources built it. The release built this version's package from this
-      // revision's sources (every commit bumps the version), so the stamp is their hash, and the version the page checks.
-      fs.writeFileSync(path.join(dist, BUILD_INPUTS_FILE), `${bundleInputsHash(side.root)}\n`);
-      fs.writeFileSync(path.join(dist, BUILD_STAMP_FILE), `${version}\n`);
+      const t = performance.now();
+      const built = spawnSync(process.execPath, ['scripts/buildBundle.js'], { cwd: side.root, encoding: 'utf8', timeout: 20 * 60000, maxBuffer: 64 << 20 });
+      if (built.status !== 0 || !fs.existsSync(path.join(dist, args.bundle))) {
+        const text = `${built.stderr || ''}\n${built.stdout || ''}`.trim().split('\n').slice(-3).join(' | ');
+        throw new Error(`sceneAb: ${side.sha.slice(0, 8)}: npm has no ${version} and its build failed (${built.status}): ${text}`.slice(0, 400));
+      }
+      bundleFrom[label] = `built ${version} in ${((performance.now() - t) / 1000).toFixed(0)} s`;
+      console.log(`${label}: ${bundleFrom[label]}`);
     }
     const bundle = `weedBundle=${args.bundle}`;
     const withBundle = (q) => (q ? `${q}&${bundle}` : bundle);
