@@ -320,8 +320,10 @@ walls: `lighting.enabled` with `lighting.shadows`, or `lighting.enabled` with `l
 without shadows or walls starts no thread for it, and `scene.workers.lighting` is `null` there.
 
 It runs the light's CPU work, from the queues pre-render publishes, a frame or two behind the sprites. It runs a frame
-on each display refresh (`requestAnimationFrame`; no key sets its rate, and the `lighting` section's keys are the
-light's, not this worker's).
+on each queue pre-render publishes: it waits on `renderQueueSync` word 0, which pre-render notifies to every waiter
+(`Atomics.waitAsync`, armed again every half second while nothing comes), so it misses none of the frames its schedule
+packs, and a queue published while it steps is stepped on at once. No key sets its rate, and the `lighting` section's
+keys are the light's, not this worker's.
 
 **Each frame:**
 

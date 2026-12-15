@@ -215,7 +215,9 @@ Each point was checked in the code. The design is built on these.
 - **Pre-render** does no light work. It publishes F as soon as the sprites' pack is done.
 - **The lighting worker** steps on `requestAnimationFrame`. At the start of vsync V it takes the newest published
   frame, V − 1, reads that slot and live components, and writes one **light frame** into its own buffers. It waits
-  for nobody and nobody notifies it.
+  for nobody and nobody notifies it. *(LW-8 changed the wake: on its own vsync it missed a scheduled frame now and
+  then, so it steps on each publish instead, woken by the notify pre-render already sends every waiter. It still
+  blocks nobody and holds no thread waiting.)*
 - **Pixi** takes the newest complete light frame at the start of its frame, before its wait for the queue. During
   the wait it uploads the rows, packs the light data, plans the lamps' map and draws the shadow maps. After the
   queue arrives it draws the sprites, bins the light tiles and runs the light pass.
@@ -466,7 +468,7 @@ read for this plan. Costs are Predator's on record (R-2497, R-2507) where one ex
   the vsync's start and holds its thread for 1 to 4 ms, up to 2 ms of it inside one kernel call
   (`stamp_light_range`). One thread cannot be on time for both.
 - **Their clocks differ.** The MiscWorker is woken by logic's bell (E-657's LTP-1) and by navigation requests. The
-  lighting worker steps with the display and waits for nothing.
+  lighting worker steps on pre-render's publish (since LW-8) and blocks nobody.
 - **Their memory differs.** The lighting worker binds the render queue's memory and the light kernels. The MiscWorker
   binds the lists, the navigation grids and the bullets' pool. Nothing is shared.
 - **Their tolerance differs.** The lists must be bit-identical and on time. The light may be two frames late and
@@ -483,7 +485,7 @@ No hard reason was found to put light work back in the particle worker.
 3. LW-0 and E-657's LTP-0 use the same tools and three of the same scenes (Predator calm, fight, and by night). One
    sitting, two records.
 4. The particle worker's late start (16 ms late on 37 % of Predator's frames, R-2507) matters to E-657 only. The
-   lighting worker is a plain `requestAnimationFrame` worker.
+   lighting worker steps on pre-render's publish (since LW-8), not on a late display frame.
 
 ### One plan or two
 
@@ -923,7 +925,8 @@ From the first plan's list, checked against today's names where this plan read t
 - **The frame clock** (`src/util/frameClock.js`): a fixed slot **after** the custom workers' slots, so `SLOT_COUNT`
   and `FRAME_CLOCK_BYTES` grow and no index moves (`tests/node/frameClock.test.js` pins logic's and spatial's).
 - **Its frame rate.** The base worker reads `fixedFps` and `noLimitFPS` from the config section named after its
-  class. The lighting worker reads neither: it steps with the display, and a key for it would be a public knob.
+  class. The lighting worker reads neither: it steps on pre-render's publish (LW-8), and a key for it would be a public
+  knob.
 - **Stats:** a stats block, `WORKER_ROW_ORDER` and `WORKER_DISPLAY_CONFIG` (`src/util/workersUtils.js`), the stats
   collector, the performance panel's schema and CSS, `scene.readWorkerStepMs`.
 - **Bench:** `workerBenchmarkMetrics.js`, `runIntegratedWorkerBenchmark.mjs`, the worker kinds in
