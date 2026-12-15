@@ -566,4 +566,5 @@ export class Decal {
 
 onSceneReset(() => {
   Decal.bindStampRing(null);
+  rendererRequestSeq = 1;
 });

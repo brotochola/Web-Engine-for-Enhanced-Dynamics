@@ -20,6 +20,7 @@ import {
 import { Decal } from '../decal.js';
 import { VERSION } from '../../version.js';
 import { loadMark } from '../../util/loadMarks.js';
+import { onSceneReset } from '../../util/sceneReset.js';
 import {
   applySharedResources,
   applyTime,
@@ -32,7 +33,10 @@ import {
 export { SaveStore, buildSavePayload, encodeSave, decodeSave, savedEntityCount };
 
 /** The scenes whose save has said once that the floor's decals were left out (their GPU is lost). */
-const warnedDecalsLost = new WeakSet();
+let warnedDecalsLost = new WeakSet();
+onSceneReset(() => {
+  warnedDecalsLost = new WeakSet();
+});
 
 /**
  * Ask every logic worker for its instances' plain JS fields (instanceFields.js).

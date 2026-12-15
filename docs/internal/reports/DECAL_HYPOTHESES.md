@@ -50,7 +50,7 @@ Auto-reject fired on non-target L1 multiply case only. Primary targets (multitil
 
 Removed in `ae96eb0a`: the pre-opt baselines (`decal-hyps/baselineDecalStamp.js`, `baselineParticleEmitter.js`, `baselineParticleWorker.js`), the composable transforms (`decal-hyps/hypPatches.mjs`, `CANONICAL_ORDER = D1→D2→D3→D4→D5→D6`) and the tournament runner (`runDecalHypTournament.mjs`). Still in the tree:
 
-- L1: [`tests/bench/decalMicrobench.mjs`](../../../tests/bench/decalMicrobench.mjs)
+- L1: `tests/bench/decalMicrobench.mjs` (deleted with the CPU tiles by DX-GPUDECALS)
 - L2: [`tests/bench/stressScenes/decalStampStressScene.js`](../../../tests/bench/stressScenes/decalStampStressScene.js) + [`decals/decalStampDriver.js`](../../../tests/bench/stressScenes/decals/decalStampDriver.js)
 
 ## Related
