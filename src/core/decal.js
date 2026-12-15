@@ -1,14 +1,16 @@
-// Decal — floor stamp API + tile atlas. Not LiquidFun. Not ParticleEmitter.
-// Game: Decal.stamp (local apply on particle worker, else stamp ring).
-// Atlas / save: packSnapshot, applySnapshot. The stamp itself is decalStamp.wasm, in the particle worker.
-// Pixel loop is not a scene API.
+// Decal — the floor's stamp API and its saves. Not LiquidFun. Not ParticleEmitter.
+// Stamps: Decal.stamp from any thread (the particle worker's too) writes a record into the shared stamp ring; the Pixi
+// worker drains it each frame (drainStampRing) and draws the stamps into its pages of tiles on the GPU. No thread but
+// the GPU holds the floor's pixels, so there is no getColor: the only reader is a save.
+// Saves: packSnapshot asks the Pixi worker to read the used tiles back from the GPU (premultiplied RGBA8) and deflates
+// them per tile; applySnapshot inflates them and sends them to the Pixi worker, which uploads them into its pages
+// (render/pixi/decalSaveMessages.js answers both).
 
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { randomRange, rng } from '../util/utils.js';
 import { resolveParticleOp, resolveParticleColorOp } from '../util/particleTween.js';
 import { spinPause } from '../util/spinPause.js';
 import { streamBytes } from '../util/streamBytes.js';
-import { DECAL_RECT_WHOLE } from '../util/decalTileRects.js';
 import { onSceneReset } from '../util/sceneReset.js';
 
 const STAMP_HDR_WRITE = 0;
@@ -20,9 +22,9 @@ const STAMP_HEADER_I32 = 4;
 // sine of the stamp's turn.
 const STAMP_STRIDE_I32 = 11;
 /**
- * The Decal.stamp calls the other threads may make between two ticks of the particle worker, 44 bytes each: one past
- * them is lost, with a warning. LPC Blast makes 1 200 in a tick when 300 people burst (four pools of blood each).
- * Particles that land do not come through here: the particle worker writes them to the kernel.
+ * The Decal.stamp calls the threads may make between two frames of the Pixi worker, 44 bytes each: one past them is
+ * lost, with a warning. LPC Blast makes 1 200 in a tick when 300 people burst (four pools of blood each).
+ * Particles that land do not come through here: the GPU stamps them where they land.
  */
 const STAMP_RING_DEFAULT_CAPACITY = 8192;
 
@@ -30,13 +32,6 @@ let stampRingI32 = null;
 let stampRingF32 = null;
 let stampRingCap = 0;
 let stampOverflowWarned = false;
-let stampLocalApply = null;
-
-let atlasRgba = null;
-let atlasTileSize = 0;
-let atlasTilePixelSize = 0;
-let atlasTilesX = 0;
-let atlasTilesY = 0;
 
 const stampOpA = { from: 0, to: 0, tween: false, ease: 0 };
 const stampOpB = { from: 0, to: 0, tween: false, ease: 0 };
@@ -81,14 +76,6 @@ function resolveStampTextureId(texture, spritesheet, animation, frame) {
   return textureId | 0;
 }
 
-function tileHasContent(rgba, byteOffset, bytesPerTile) {
-  const end = byteOffset + bytesPerTile;
-  for (let i = byteOffset + 3; i < end; i += 4) {
-    if (rgba[i] !== 0) return true;
-  }
-  return false;
-}
-
 function canDeflate() {
   return typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
 }
@@ -115,6 +102,47 @@ async function runInFlight(count, limit, task) {
   for (let l = 0; l < limit && l < count; l++) lanes.push(lane());
   await Promise.all(lanes);
   return results;
+}
+
+/**
+ * How long a save waits for the Pixi worker's readback of the floor, and a load for its upload, before it gives the
+ * decals up (the save carries none, the load shows a bare floor), with a warning from the caller. The readback takes a
+ * few frames on the GPU; a lost context or a hidden page can leave it unanswered.
+ */
+const RENDERER_REQUEST_TIMEOUT_MS = 20000;
+
+let rendererRequestSeq = 1;
+
+/**
+ * Post `message` (with a new id) to the Pixi worker and resolve with its `replyMsg` for that id, or reject with
+ * `timeoutText` after RENDERER_REQUEST_TIMEOUT_MS. The page's own handler stays on `worker.onmessage`: this listens beside it.
+ * @param {Worker} renderer scene.workers.renderer
+ * @param {object} message
+ * @param {Transferable[]} transfer
+ * @param {string} replyMsg
+ * @param {string} timeoutText
+ * @returns {Promise<object>}
+ */
+function askRenderer(renderer, message, transfer, replyMsg, timeoutText) {
+  return new Promise((resolve, reject) => {
+    const id = rendererRequestSeq++;
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(timeoutText));
+    }, RENDERER_REQUEST_TIMEOUT_MS);
+    function onMessage(e) {
+      const data = e?.data;
+      if (!data || data.msg !== replyMsg || (data.id | 0) !== id) return;
+      cleanup();
+      resolve(data);
+    }
+    function cleanup() {
+      clearTimeout(timer);
+      renderer.removeEventListener('message', onMessage);
+    }
+    renderer.addEventListener('message', onMessage);
+    renderer.postMessage({ ...message, id }, transfer);
+  });
 }
 
 /** A deflated tile's RGBA bytes; throws when they are not one tile. */
@@ -163,54 +191,6 @@ export class Decal {
     return stampRingI32 != null && stampRingCap > 0;
   }
 
-  /**
-   * Particle worker only: apply stamps here (owns textures + tile SAB).
-   * Logic / main leave this null so stamp() enqueues the ring.
-   * @param {((x:number,y:number,tint:number,scaleX:number,scaleY:number,textureId:number,alpha:number,blendMode:number,rotC:number,rotS:number)=>void)|null} fn
-   *   rotC, rotS: the cosine and sine of the stamp's turn (1, 0 upright)
-   */
-  static bindStampApply(fn) {
-    stampLocalApply = typeof fn === 'function' ? fn : null;
-  }
-
-  /**
-   * Bind the decal tile atlas SAB for getColor (main + logic).
-   * @param {{ tilesSab: SharedArrayBuffer, tileSize: number, tilePixelSize: number, tilesX: number, tilesY: number }|null} opts
-   */
-  static bindAtlas(opts) {
-    if (!opts?.tilesSab || !(opts.tileSize > 0) || !(opts.tilePixelSize > 0)) {
-      atlasRgba = null;
-      atlasTileSize = 0;
-      atlasTilePixelSize = 0;
-      atlasTilesX = 0;
-      atlasTilesY = 0;
-      return;
-    }
-    atlasRgba = new Uint8ClampedArray(opts.tilesSab);
-    atlasTileSize = opts.tileSize;
-    atlasTilePixelSize = opts.tilePixelSize | 0;
-    atlasTilesX = opts.tilesX | 0;
-    atlasTilesY = opts.tilesY | 0;
-  }
-
-  /**
-   * Sample atlas RGBA at world (x, y). Packed 0xRRGGBBAA, or 0 if empty / unbound.
-   * Not sync with stamp — blend is on the particle worker.
-   */
-  static getColor(x, y) {
-    if (!atlasRgba || !(atlasTileSize > 0)) return 0;
-    const tx = Math.floor(x / atlasTileSize);
-    const ty = Math.floor(y / atlasTileSize);
-    if (tx < 0 || ty < 0 || tx >= atlasTilesX || ty >= atlasTilesY) return 0;
-    const px = (((x - tx * atlasTileSize) * atlasTilePixelSize) / atlasTileSize) | 0;
-    const py = (((y - ty * atlasTileSize) * atlasTilePixelSize) / atlasTileSize) | 0;
-    if (px < 0 || py < 0 || px >= atlasTilePixelSize || py >= atlasTilePixelSize) return 0;
-    const off = ((tx + ty * atlasTilesX) * atlasTilePixelSize * atlasTilePixelSize + py * atlasTilePixelSize + px) * 4;
-    const a = atlasRgba[off + 3];
-    if (a === 0) return 0;
-    return ((atlasRgba[off] << 24) | (atlasRgba[off + 1] << 16) | (atlasRgba[off + 2] << 8) | a) >>> 0;
-  }
-
   /** One stamp into the ring, its doubles already in STAMP_IN (E-108). */
   static _enqueueStampIn(textureId, tint, blendMode) {
     if (!stampRingI32) return false;
@@ -250,7 +230,7 @@ export class Decal {
   }
 
   /**
-   * The particle worker's drain: each queued stamp to onStamp(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode,
+   * The Pixi worker's drain: each queued stamp to onStamp(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode,
    * rotC, rotS).
    * E-351: `thisArg` is onStamp's `this`, so the worker passes its method and itself instead of a closure a frame.
    */
@@ -288,14 +268,14 @@ export class Decal {
   }
 
   /**
-   * Floor stamp. Particle worker (bindStampApply) blends now.
-   * Logic / main enqueue the ring; particle worker drains next tick.
+   * Floor stamp, from any thread (the particle worker's too): a record in the stamp ring, which the Pixi worker drains
+   * and draws into the floor on its next frame.
    * `rotation` turns the stamp about its centre, in radians (clockwise on screen, as a sprite's or a particle's), a number
    * or a range drawn per stamp; 0 or left out, upright. `rotC` and `rotS`, both given, win over it, as emit's do: the
    * turn's cosine and sine as they are (a unit vector, such as Transform.rotC / rotS or an entity's forwardX / forwardY),
    * with no trig.
    * @param {Object} config
-   * @returns {number} applied or enqueued count (0 if nowhere to send)
+   * @returns {number} the stamps queued (0 with decals off, or the ring full)
    */
   static stamp(config) {
     if (!config) return 0;
@@ -344,7 +324,7 @@ export class Decal {
    * @private
    */
   static _stampPlain(texture, spritesheet, animation, frame, countField, blendModeField) {
-    // The numbers are read before any call (the texture's, the apply), which could reach another stamp.
+    // The numbers are read before any call (the texture's), which could reach another stamp.
     const f = STAMP_PLAIN;
     const x = f[0];
     const y = f[1];
@@ -355,8 +335,7 @@ export class Decal {
     const rotation = f[6];
     const givenC = f[7];
     const givenS = f[8];
-    const apply = stampLocalApply;
-    if (!apply && !this.isStampRingBound()) return 0;
+    if (!this.isStampRingBound()) return 0;
     const textureId = resolveStampTextureId(texture, spritesheet, animation, frame);
     const count = Math.round(randomRange(countField, 1));
     const blendMode = blendModeField ?? 0;
@@ -372,11 +351,6 @@ export class Decal {
     }
     let n = 0;
     for (let i = 0; i < count; i++) {
-      if (apply) {
-        apply(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS);
-        n++;
-        continue;
-      }
       STAMP_IN[0] = x;
       STAMP_IN[1] = y;
       STAMP_IN[2] = scaleX;
@@ -396,8 +370,7 @@ export class Decal {
    */
   static _stampFields(texture, spritesheet, animation, frame, countField, xField, yField, scaleField, scaleXField,
     scaleYField, tintField, alphaField, blendModeField, rotationField, rotCField, rotSField) {
-    const apply = stampLocalApply;
-    if (!apply && !this.isStampRingBound()) return 0;
+    if (!this.isStampRingBound()) return 0;
     const textureId = resolveStampTextureId(texture, spritesheet, animation, frame);
     const count = Math.round(randomRange(countField, 1));
     // rotC / rotS read as a plain stamp's are (a number, NaN when not given), so both bodies take the same turn.
@@ -436,11 +409,6 @@ export class Decal {
           rotS = Math.sin(rotation);
         }
       }
-      if (apply) {
-        apply(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS);
-        n++;
-        continue;
-      }
       STAMP_IN[0] = x;
       STAMP_IN[1] = y;
       STAMP_IN[2] = scaleX;
@@ -455,60 +423,62 @@ export class Decal {
   }
 
   /**
-   * Pack non-empty decal tiles from scene SharedArrayBuffer: each tile's RGBA bytes deflated (N-314), or raw with
-   * compress false (a save kept in memory) or where CompressionStream is missing.
+   * The floor's used tiles as a save holds them. The Pixi worker reads them back from the GPU (premultiplied RGBA8, the
+   * empty tiles left out: render/pixi/decalSaveMessages.js) and each tile is deflated here (N-314), or kept raw with
+   * compress false (a save kept in memory) or where CompressionStream is missing. No thread holds the floor's pixels:
+   * with the GPU lost there is nothing to read, and the caller asks for no readback (saveGame).
    * @param {object} scene
    * @param {{ compress?: boolean }} [options]
-   * @returns {Promise<object|null>}
+   * @returns {Promise<object|null>} { tilesX, tilesY, tilePixelSize, tileSize, premultiplied: true, tiles: [{ i, fmt,
+   *   bytes }] }, or null with decals off or nothing stamped yet
    */
   static async packSnapshot(scene, options = {}) {
     if (!scene?.config?.particle?.decals) return null;
-    const sab = scene.buffers?.decalsTilesRGBA;
-    if (!sab) return null;
+    const renderer = scene.workers?.renderer;
+    if (!renderer) return null;
 
     const tilesX = scene.decalsTilesX | 0;
     const tilesY = scene.decalsTilesY | 0;
-    const totalTiles = scene.decalsTotalTiles | (tilesX * tilesY);
+    const totalTiles = tilesX * tilesY;
     const tilePixelSize = scene.config.particle.decalsTilePixelSize | 0;
     const tileSize = scene.config.particle.decalsTileSize | 0;
     if (!(totalTiles > 0) || !(tilePixelSize > 0)) return null;
 
+    const reply = await askRenderer(renderer, { msg: 'decalReadback' }, [], 'decalReadbackDone', 'Decal readback timeout');
+    if (reply.error) throw new Error(`Decal: the readback failed: ${reply.error}`);
+    const indices = reply.indices;
     const bytesPerTile = tilePixelSize * tilePixelSize * 4;
-    const rgba = new Uint8ClampedArray(sab);
-    const compress = options.compress !== false && canDeflate();
-
-    const used = [];
-    for (let i = 0; i < totalTiles; i++) {
-      if (tileHasContent(rgba, i * bytesPerTile, bytesPerTile)) used.push(i);
-    }
-    if (!used.length) return null;
-
-    // A tile is copied off the shared buffer (which the particle worker keeps stamping) when its turn comes: a Blob
-    // takes no shared memory, and a copy of every tile at once would hold them all.
-    const copyOf = (i) => rgba.slice(i * bytesPerTile, (i + 1) * bytesPerTile);
-    let tiles;
-    if (compress) {
-      const packed = await runInFlight(used.length, TILE_CODEC_IN_FLIGHT, (k) =>
-        streamBytes(new Uint8Array(copyOf(used[k]).buffer), new CompressionStream('deflate-raw')),
+    const pixels = reply.bytes instanceof Uint8Array ? reply.bytes : new Uint8Array(reply.bytes);
+    if (!(indices instanceof Uint32Array) || pixels.byteLength !== indices.length * bytesPerTile) {
+      throw new Error(
+        `Decal: the readback holds ${pixels.byteLength} bytes for ${indices?.length} tiles of ${bytesPerTile}`,
       );
-      tiles = used.map((i, k) => ({ i, fmt: 'deflate', bytes: packed[k] }));
-    } else {
-      tiles = used.map((i) => ({ i, fmt: 'raw', bytes: new Uint8Array(copyOf(i).buffer) }));
+    }
+    if (!indices.length) return null;
+    for (let k = 0; k < indices.length; k++) {
+      if (indices[k] >= totalTiles) throw new Error(`Decal: the readback names tile ${indices[k]} of ${totalTiles}`);
     }
 
-    return {
-      tilesX,
-      tilesY,
-      tilePixelSize,
-      tileSize,
-      tiles,
-    };
+    // A tile is a view of the readback; deflate reads it into a Blob when its turn comes, TILE_CODEC_IN_FLIGHT at a time.
+    const tileOf = (k) => pixels.subarray(k * bytesPerTile, (k + 1) * bytesPerTile);
+    let tiles;
+    if (options.compress !== false && canDeflate()) {
+      const packed = await runInFlight(indices.length, TILE_CODEC_IN_FLIGHT, (k) =>
+        streamBytes(tileOf(k), new CompressionStream('deflate-raw')),
+      );
+      tiles = Array.from(indices, (i, k) => ({ i, fmt: 'deflate', bytes: packed[k] }));
+    } else {
+      tiles = Array.from(indices, (i, k) => ({ i, fmt: 'raw', bytes: tileOf(k) }));
+    }
+
+    return { tilesX, tilesY, tilePixelSize, tileSize, premultiplied: true, tiles };
   }
 
   /**
-   * Restore packed decal tiles into scene SAB and mark dirty for pixi upload.
+   * Put packed decal tiles back on the floor: inflated here (N-314), sent to the Pixi worker, which gives them slots in
+   * its pages and uploads them before its next frame's drain and draw. Resolves when it has.
    * @param {object} scene
-   * @param {object|null} blob
+   * @param {object|null} blob packSnapshot's
    * @returns {Promise<{ ok: boolean, restored: number, reason?: string }>}
    */
   static async applySnapshot(scene, blob) {
@@ -533,21 +503,18 @@ export class Decal {
       );
       return { ok: false, restored: 0, reason: 'layout-mismatch' };
     }
-
-    const sab = scene.buffers?.decalsTilesRGBA;
-    const dirtySab = scene.buffers?.decalsTilesDirty;
-    const rectSab = scene.buffers?.decalsTilesRect;
-    if (!sab || !dirtySab || !rectSab) {
-      return { ok: false, restored: 0, reason: 'no-buffers' };
+    // Format 12 holds premultiplied tiles only; there is no converter for straight alpha.
+    if (blob.premultiplied !== true) {
+      console.warn('[Decal] the tiles are not premultiplied (a save of another build); skip restore');
+      return { ok: false, restored: 0, reason: 'not-premultiplied' };
     }
+    const renderer = scene.workers?.renderer;
+    if (!renderer) return { ok: false, restored: 0, reason: 'no-renderer' };
 
     const bytesPerTile = tilePixelSize * tilePixelSize * 4;
-    const totalTiles = scene.decalsTotalTiles | (tilesX * tilesY);
-    const rgba = new Uint8ClampedArray(sab);
-    const dirty = new Uint8Array(dirtySab);
-    const rects = new Int32Array(rectSab);
+    const totalTiles = tilesX * tilesY;
 
-    // The tiles to write, in the save's order; deflated ones inflated TILE_CODEC_IN_FLIGHT at a time (N-314).
+    // The tiles to send, in the save's order; deflated ones inflated TILE_CODEC_IN_FLIGHT at a time (N-314).
     const kept = [];
     for (const tile of blob.tiles) {
       const i = tile.i | 0;
@@ -566,25 +533,35 @@ export class Decal {
       }
       kept.push(tile);
     }
+    if (!kept.length) return { ok: true, restored: 0 };
     const pixelsOf = await runInFlight(kept.length, TILE_CODEC_IN_FLIGHT, (k) => {
       const tile = kept[k];
       if (tile.fmt === 'deflate') return inflateTile(tile.bytes, bytesPerTile);
       return tile.bytes instanceof Uint8Array ? tile.bytes : new Uint8Array(tile.bytes);
     });
 
+    // One message: the tile numbers and their bytes back to back, both moved to the worker.
+    const indices = new Uint32Array(kept.length);
+    const bytes = new Uint8Array(kept.length * bytesPerTile);
     for (let k = 0; k < kept.length; k++) {
-      const i = kept[k].i | 0;
-      rgba.set(pixelsOf[k], i * bytesPerTile);
-      Atomics.store(rects, i, DECAL_RECT_WHOLE); // E-202b: the whole tile goes up
-      Atomics.store(dirty, i, 1); // B-03: atomic, matching the stamp path
+      indices[k] = kept[k].i | 0;
+      bytes.set(pixelsOf[k], k * bytesPerTile);
     }
-
-    return { ok: true, restored: kept.length };
+    const reply = await askRenderer(
+      renderer,
+      { msg: 'decalUpload', indices, bytes: bytes.buffer },
+      [indices.buffer, bytes.buffer],
+      'decalUploadDone',
+      'Decal upload timeout',
+    );
+    if (reply.error) {
+      console.warn(`[Decal] the upload failed: ${reply.error}`);
+      return { ok: false, restored: 0, reason: 'upload-failed' };
+    }
+    return { ok: true, restored: reply.restored | 0 };
   }
 }
 
 onSceneReset(() => {
   Decal.bindStampRing(null);
-  Decal.bindStampApply(null);
-  Decal.bindAtlas(null);
 });

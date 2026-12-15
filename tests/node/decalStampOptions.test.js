@@ -9,7 +9,7 @@ import { enqueueStamp } from '../helpers/enqueueStamp.mjs';
 
 // E-286: Decal.stamp is a small front that reads the options once and hands its bodies only their values (the numbers
 // of a plain stamp through a Float64Array), so a caller's literal can be removed once the front is inlined. Every
-// stamp it makes (the values handed to the particle worker's apply, or written to the ring) and its return value must
+// stamp it makes (the values written to the ring) and its return value must
 // be the stamp before E-286's, kept here as the reference, with the shared rng in the same state: plain numbers,
 // defaults, the scale rules, counts, ranges and from/to values, sprite-sheet frames. The reference has the turn added
 // since: `rotation` in radians, drawn after the other values, its cosine and sine handed on (1, 0 without one); `rotC`
@@ -42,7 +42,7 @@ function referenceTextureId(config) {
   return textureId | 0;
 }
 
-/** Decal.stamp before E-286 with the turn, on the apply path (the values each stamp hands the particle worker). */
+/** Decal.stamp before E-286 with the turn, handing each stamp's values to `apply` (here, the ring's write). */
 function referenceStamp(config, apply) {
   if (!config) return 0;
   const textureId = referenceTextureId(config);
@@ -141,56 +141,35 @@ const CASES = [
   { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotS: 0.96, rotation: { min: 0, max: 2 * Math.PI }, count: 2 },
 ];
 
-test('every stamp handed to apply, and the count returned, match the stamp before E-286', { concurrency: false }, () => {
-  const restoreRegistry = stubRegistry();
-  const savedRng = globalThis.rng;
-  try {
-    for (const config of CASES) {
-      const got = [];
-      Decal.bindStampApply((...args) => got.push(args));
-      globalThis.rng = seededRandom(0xe286, 'test');
-      const n = Decal.stamp(config);
-      const want = [];
-      globalThis.rng = seededRandom(0xe286, 'test');
-      const m = referenceStamp(config, (...args) => want.push(args));
-      assert.equal(n, m, `count for ${JSON.stringify(config)}`);
-      assert.deepEqual(got, want, `stamps for ${JSON.stringify(config)}`);
-    }
-    assert.equal(Decal.stamp(null), 0);
-    assert.equal(Decal.stamp({ texture: 'blood', x: 1, y: 2, count: 0 }), 0, 'a count of 0 stamps nothing');
-  } finally {
-    globalThis.rng = savedRng;
-    Decal.bindStampApply(null);
-    restoreRegistry();
-  }
-});
-
-/** The ring's records, read as the particle worker reads them. */
+/** The ring's records, read as the Pixi worker reads them. */
 function drain() {
   const out = [];
   Decal.drainStampRing((...args) => out.push(args));
   return out;
 }
 
-test('a plain stamp and a ranged one write the ring records the reference values give', { concurrency: false }, () => {
+test('every stamp written to the ring, and the count returned, match the stamp before E-286', { concurrency: false }, () => {
   const restoreRegistry = stubRegistry();
   const savedRng = globalThis.rng;
-  Decal.bindStampApply(null);
   Decal.bindStampRing(Decal.createStampRingSab(64));
   try {
-    for (const config of [CASES[0], CASES[10], CASES[16], CASES[19], ...CASES.filter((c) => c.rotation !== undefined || c.rotC !== undefined)]) {
+    for (const config of CASES) {
       globalThis.rng = seededRandom(0xe286, 'test');
       const n = Decal.stamp(config);
       const got = drain();
       globalThis.rng = seededRandom(0xe286, 'test');
-      const want = [];
-      referenceStamp(config, (x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) => {
+      // The reference's stamps through the same ring write: what a record holds is the values as the ring stores them.
+      const m = referenceStamp(config, (x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) => {
         enqueueStamp(x, y, textureId, scaleX, scaleY, tint, alpha, blendMode, rotC, rotS);
       });
-      want.push(...drain());
-      assert.equal(n, want.length);
+      const want = drain();
+      assert.equal(n, m, `count for ${JSON.stringify(config)}`);
+      assert.equal(got.length, n, `records for ${JSON.stringify(config)}`);
       assert.deepEqual(got, want, `records for ${JSON.stringify(config)}`);
     }
+    assert.equal(Decal.stamp(null), 0);
+    assert.equal(Decal.stamp({ texture: 'blood', x: 1, y: 2, count: 0 }), 0, 'a count of 0 stamps nothing');
+    assert.equal(drain().length, 0);
   } finally {
     globalThis.rng = savedRng;
     Decal.bindStampRing(null);
@@ -200,7 +179,6 @@ test('a plain stamp and a ranged one write the ring records the reference values
 
 test('with nowhere to send a stamp returns 0 before it resolves anything (no rng drawn)', { concurrency: false }, () => {
   const savedRng = globalThis.rng;
-  Decal.bindStampApply(null);
   Decal.bindStampRing(null);
   try {
     globalThis.rng = seededRandom(5, 'test');
@@ -216,7 +194,6 @@ test('with nowhere to send a stamp returns 0 before it resolves anything (no rng
 test('a full ring stops the count and returns the stamps it took', { concurrency: false }, () => {
   const quiet = console.warn;
   console.warn = () => {};
-  Decal.bindStampApply(null);
   Decal.bindStampRing(Decal.createStampRingSab(64));
   try {
     assert.equal(Decal.stamp({ x: 1, y: 2, count: 60 }), 60);
