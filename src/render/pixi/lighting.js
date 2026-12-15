@@ -19,6 +19,7 @@ import { SpriteRenderer } from '../../components/spriteRenderer.js';
 import { Transform } from '../../components/transform.js';
 import { DecorationPool } from '../../core/decorationPool.js';
 import { Layer } from '../../core/layer.js';
+import { LIGHT_FOLLOW_MAX_PX } from '../../core/lightingControl.js';
 import { GpuParticles } from '../../core/gpuParticles.js';
 import { LiquidFun } from '../../core/liquidFun.js';
 import { Query } from '../../core/query.js';
@@ -193,6 +194,15 @@ export class PixiLighting {
     this.lightDataSource = null; // BufferImageSource uploading _lightDataFloats
     /** E-511: the lights the light data texture held at its last upload (-1: none yet, upload it whole). */
     this.lightDataLive = -1;
+    /**
+     * LW-7: the light data packed (prepareLightData) and not sent up yet: the lights and the cone lights packed, and the
+     * texture's columns to send (E-511); lightPrepared, packed by the renderer's early part before its queue wait
+     * (prepareLightEarly), for this frame's light pass to take (drawFrameLights).
+     */
+    this.lightsPacked = 0;
+    this.conesPacked = 0;
+    this.lightColumns = 0;
+    this.lightPrepared = false;
     this.lightTiles = new LightTiles();
     this.lightTilesSource = null;
     this.lightTilesUnit = 0;
@@ -270,6 +280,8 @@ export class PixiLighting {
 
     this.lightDataFloats = new Float32Array(lightDataTextureFloatCount(maxLights));
     this.lightDataLive = -1;
+    // LW-7: what was packed went with the old array (a light pass made again during a frame).
+    this.lightPrepared = false;
     this.lightDataSource = rgba32FloatSource(this.lightDataFloats, maxLights, LIGHT_DATA_TEX_HEIGHT, this.worker._useWebGpu);
 
     const lightingResources = {
@@ -497,20 +509,18 @@ export class PixiLighting {
     if (!this.worker.lightingEnabled || !this.lightingShader) return;
     // DX-SHADOW3D (F7): which lamps have a tile in the lamps' map this frame, before their texels are packed.
     if (mapsThisFrame && this.worker._lampMapOn) this.worker.lampMap.readTiles();
+    this.prepareLightData();
+    this.writeLightPassUniforms(!mapsThisFrame);
+  }
 
-    const uniformGroup = this.lightingShader.resources.uniforms;
-
+  /**
+   * LW-7: updateLighting's first half, on the CPU alone: the lights in view (computeVisibleLights) packed into the light
+   * data (their walls' rows and lamps' tiles as read now), the columns past them cleared. Nothing goes to the GPU until
+   * writeLightPassUniforms, so a frame that packs early and then draws no light pass leaves the texture as it was.
+   */
+  prepareLightData() {
     // The floor's foreshortening: the shader scales the fragment's world y by this once, the lights' y here.
     const groundInvY = this.worker._groundInvScaleY || 1;
-
-    const zoom = this.worker._renderZoom;
-    const cameraX = this.worker._renderCameraX;
-    const cameraY = this.worker._renderCameraY;
-
-    // Update camera uniforms (vec2 types)
-    this._stampLightCamera(uniformGroup.uniforms, cameraX, cameraY, zoom);
-    this.applyLightingViewport(this.worker.canvasWidth, this.worker.canvasHeight);
-    this._shareEdges(zoom);
 
     const lightData = this.lightDataFloats;
     const maxLights = this.worker.maxLights;
@@ -519,7 +529,6 @@ export class PixiLighting {
     const visibleLights = this.visibleLightsAll;
     const countToRender = Math.min(this.visibleLightsAllCount, maxLights);
 
-    const rgb = this.rgbResult; // the sun's colour, once a frame
     const vr = Collider.visualRange;
     const row1 = maxLights * 4;
     const row2 = maxLights * 8;
@@ -546,12 +555,35 @@ export class PixiLighting {
     const lastLive = this.lightDataLive;
     const columns = lastLive < 0 || lastLive > maxLights ? maxLights : Math.max(countToRender, lastLive);
     clearUnusedLightDataTexels(lightData, maxLights, countToRender, columns);
+    this.lightsPacked = countToRender;
+    this.conesPacked = coneCount;
+    this.lightColumns = columns;
+  }
 
-    if (this.lightDataSource && this._uploadLightDataTexture(columns)) {
+  /**
+   * LW-7: updateLighting's second half: the light pass's uniforms for this frame's camera, the packed light data sent up
+   * (prepareLightData), the lights binned into the tiles for that camera, the sun's terms.
+   * @param {boolean} followSunMap the sun's map was drawn around another camera (an earlier frame's, or the one before the
+   *   queue wait: lightTick.js): its rect follows the camera now
+   */
+  writeLightPassUniforms(followSunMap) {
+    const uniformGroup = this.lightingShader.resources.uniforms;
+
+    const zoom = this.worker._renderZoom;
+    const cameraX = this.worker._renderCameraX;
+    const cameraY = this.worker._renderCameraY;
+
+    // Update camera uniforms (vec2 types)
+    this._stampLightCamera(uniformGroup.uniforms, cameraX, cameraY, zoom);
+    this.applyLightingViewport(this.worker.canvasWidth, this.worker.canvasHeight);
+    this._shareEdges(zoom);
+
+    const countToRender = this.lightsPacked;
+    if (this.lightDataSource && this._uploadLightDataTexture(this.lightColumns)) {
       this.lightDataLive = countToRender;
     }
 
-    uniformGroup.uniforms.uConeCount = coneCount;
+    uniformGroup.uniforms.uConeCount = this.conesPacked;
 
     // E-205: the frame's lights by tile, for the camera stamped above.
     if (this.lightTilesSource !== null) this._updateLightTiles(uniformGroup.uniforms, countToRender);
@@ -561,9 +593,9 @@ export class PixiLighting {
     // ========================================
     // Sun provides global ambient light that varies with time of day
     // E-311: in its own method, as the per-light pack.
-    this._writeSunUniforms(uniformGroup.uniforms, rgb);
+    this._writeSunUniforms(uniformGroup.uniforms, this.rgbResult);
     // DX-LIGHTTICK: the sun's map was drawn on an earlier frame, around that frame's camera: read where the camera is now.
-    if (!mapsThisFrame && this.worker._sunMapOn) this.worker.shadowMaps.sunMapFollowCamera();
+    if (followSunMap && this.worker._sunMapOn) this.worker.shadowMaps.sunMapFollowCamera();
     // DX-FLOORNORMALS: how much of the floor's relief shows at this zoom.
     if (this.floorNormals.rt !== null) this.floorNormals.writeStrength();
 
@@ -623,27 +655,51 @@ export class PixiLighting {
   /**
    * This frame's lights in view and the light pass's inputs.
    * @param {boolean} [light] whether this frame computes the light (DX-LIGHTTICK: lightTick.js's drawLight)
-   * @param {boolean} [maps] whether it draws the shadow maps (drawMaps): a frame that draws them and computes no light
-   *   still plans the lamps' tiles for them, which the next light pass reads
+   * @param {boolean} [maps] whether it draws the shadow maps after this (drawMaps; LW-7: not when the renderer's early
+   *   part drew them): a frame that draws them and computes no light still plans the lamps' tiles for them, which the
+   *   next light pass reads
+   * @param {boolean} [prepared] LW-7: the early part packed the light data (prepareLightEarly) and it stands: only the
+   *   pass's uniforms for this frame's camera are left, the sun's map read where the camera is now
    */
-  drawFrameLights(light = true, maps = true) {
+  drawFrameLights(light = true, maps = true, prepared = false) {
     const started = this.worker.collectDetailedStats ? performance.now() : 0;
     if (light) {
-      this.worker._collectVisibleLights();
-      this.computeVisibleLights();
-      this.updateLighting(maps);
+      if (prepared) {
+        this.writeLightPassUniforms(true);
+      } else {
+        this.worker._collectVisibleLights();
+        this.computeVisibleLights();
+        this.updateLighting(maps);
+      }
     } else if (maps && this.worker.lightingEnabled && this.lightingShader && this.worker._lampMapOn) {
       this.worker.lampMap.readTiles();
     }
-    if (started) this.worker.lightsTimeThisFrame = performance.now() - started;
+    if (started) this.worker.lightsTimeThisFrame += performance.now() - started;
+  }
+
+  /**
+   * LW-7: the light's inputs the renderer's early part makes before its queue wait, from the camera it drew with last:
+   * the lights in view LIGHT_FOLLOW_MAX_PX canvas px past it (the frame's camera may have moved that much, more is a jump
+   * that collects them again: lightTick.js), and their data packed (prepareLightData). Read after this frame's maps' lamp
+   * tiles, which the pack tags. The frame's light pass takes them (drawFrameLights' `prepared`).
+   */
+  prepareLightEarly() {
+    if (!this.worker.lightingEnabled || !this.lightingShader) return;
+    const zoom = this.worker._renderZoom > 0 ? this.worker._renderZoom : 1;
+    const margin = LIGHT_FOLLOW_MAX_PX / zoom;
+    this.worker._collectVisibleLights(margin);
+    this.computeVisibleLights(margin);
+    this.prepareLightData();
+    this.lightPrepared = true;
   }
 
   /**
    * Pre-compute visible lights once per frame.
    * updateLighting() uses this data for shader uniforms.
    * Avoids duplicate queryActiveEntities, culling, and sorting.
+   * @param {number} [marginPx] world px the view grows by on each side (LW-7: the early part's follow margin)
    */
-  computeVisibleLights() {
+  computeVisibleLights(marginPx = 0) {
     // Early return if lighting is disabled (LightEmitter arrays not initialized)
     if (!LightEmitter.active) return;
 
@@ -666,10 +722,11 @@ export class PixiLighting {
     const view = viewWorldBounds(
       zoom, cameraX, cameraY, this.worker.canvasWidth, this.worker.canvasHeight, this.worker._renderCameraRot || 0, this.lightViewBounds
     );
-    const viewLeft = view.minX;
-    const viewTop = view.minY;
-    const viewRight = view.maxX;
-    const viewBottom = view.maxY;
+    const margin = +marginPx;
+    const viewLeft = view.minX - margin;
+    const viewTop = view.minY - margin;
+    const viewRight = view.maxX + margin;
+    const viewBottom = view.maxY + margin;
 
     // Viewport center for sorting by distance (only needed if candidates exceed maxLights)
     const maxLights = this.worker.maxLights | 0;

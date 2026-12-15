@@ -2715,8 +2715,9 @@ class PixiRenderer extends AbstractWorker {
    * LW-6: this frame's lights in view into the light's list (lighting.visibleLightsData), from the queue frame's camera
    * with preRender.cullingRatio's margin (VisibleLights: pre-render's list, made here); with walls, without the lamps the
    * lighting worker has not swept yet (PixiLighting.holdUnsweptLamps: held dark until their walls are known).
+   * @param {number} [marginPx] world px past the view on each side (LW-7: the early part's, from the last camera drawn)
    */
-  _collectVisibleLights() {
+  _collectVisibleLights(marginPx = 0) {
     const list = this.lighting.visibleLightsData;
     if (list === null) return;
     const camera = this._lightCamera;
@@ -2724,7 +2725,7 @@ class PixiRenderer extends AbstractWorker {
     camera[1] = this._renderCameraX;
     camera[2] = this._renderCameraY;
     camera[3] = this._renderCameraRot || 0;
-    this._visibleLights.collect(list, camera, this.canvasWidth, this.canvasHeight, this.cameraData !== null, null, 0);
+    this._visibleLights.collect(list, camera, this.canvasWidth, this.canvasHeight, this.cameraData !== null, null, marginPx);
     if (this.lighting.wallRowsOn) this.lighting.holdUnsweptLamps(list);
   }
 

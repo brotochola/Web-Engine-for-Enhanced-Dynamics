@@ -84,7 +84,7 @@ test('preRender writes the SoA row and the CPU painter packs it', () => {
 test('the list of lights in view is made even when shadows are off', () => {
   assert.doesNotMatch(preRender, /_collectVisibleLights/);
   assert.match(pixi, /this\._visibleLights\.collect\(list, /);
-  const draw = pixiLighting.slice(pixiLighting.indexOf('drawFrameLights(light = true, maps = true) {'));
+  const draw = pixiLighting.slice(pixiLighting.indexOf('drawFrameLights(light = true, maps = true, prepared = false) {'));
   const listCall = draw.indexOf('this.worker._collectVisibleLights();');
   const readCall = draw.indexOf('this.computeVisibleLights();');
   assert.ok(listCall >= 0 && readCall >= 0 && listCall < readCall);
