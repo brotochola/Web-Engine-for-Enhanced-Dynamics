@@ -13,6 +13,7 @@ import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { Joint } from '../../src/core/joint.js';
 import { Decal } from '../../src/core/decal.js';
+import { fakeDecalRenderer } from '../helpers/fakeDecalRenderer.mjs';
 import { captureSavePayload, applySavePayloadToScene, encodeSave, decodeSave, savedEntityCount } from '../../src/core/save/saveGame.js';
 import { encodeBinarySaveBody, decodeBinarySaveBody } from '../../src/core/save/binarySaveCodec.js';
 import { componentSchemaFingerprint } from '../../src/core/save/entitySaveSnapshot.js';
@@ -81,6 +82,13 @@ const world = await buildSaveWorld(ENTRIES, {
   },
 });
 const { scene, logic } = world;
+
+/** A tile of the floor: every pixel one colour, premultiplied RGBA8. */
+function floorTile(bytes, rgba) {
+  const tile = new Uint8Array(bytes);
+  for (let i = 0; i < bytes; i += 4) tile.set(rgba, i);
+  return tile;
+}
 
 /** Write raw bits into a float column at entity i. */
 function bits32(arr, i, word) {
@@ -242,15 +250,47 @@ test('a column whose kind changed since the save is copied value by value, with 
 });
 
 test('the decal tiles come back with the entities', async () => {
-  const rgba = new Uint8Array(scene.buffers.decalsTilesRGBA);
-  rgba.fill(0);
-  rgba.set([200, 10, 20, 255], 16 * 4 * 3);
-  const decoded = await decodeSave(await encodeSave(await captureSavePayload(scene, CAPTURE)));
-  assert.equal(decoded.decals.tiles.length, 1);
-  rgba.fill(0);
-  await applySavePayloadToScene(scene, decoded, { allTypes: true });
-  assert.deepEqual([...rgba.subarray(16 * 4 * 3, 16 * 4 * 3 + 4)], [200, 10, 20, 255]);
+  // The floor lives in the Pixi worker's pages: a fake one answers the readback and takes the upload.
+  const floor = fakeDecalRenderer({ tilePixelSize: 4, tiles: new Map([[3, floorTile(64, [200, 10, 20, 255])]]) });
+  scene.workers.renderer = floor.port;
+  try {
+    const decoded = await decodeSave(await encodeSave(await captureSavePayload(scene, CAPTURE)));
+    assert.equal(decoded.decals.tiles.length, 1);
+    assert.equal(decoded.decals.premultiplied, true);
+    floor.state.tiles.clear();
+    await applySavePayloadToScene(scene, decoded, { allTypes: true });
+    assert.deepEqual([...floor.state.tiles.keys()], [3]);
+    assert.deepEqual([...floor.state.tiles.get(3).subarray(0, 4)], [200, 10, 20, 255]);
+  } finally {
+    delete scene.workers.renderer;
+  }
   assert.ok(Decal);
+});
+
+test('a save leaves the decals out while the GPU is lost, with one warning, and a GPU-loss save never asks for them', async () => {
+  const floor = fakeDecalRenderer({ tilePixelSize: 4, tiles: new Map([[3, floorTile(64, [200, 10, 20, 255])]]) });
+  scene.workers.renderer = floor.port;
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (...a) => warnings.push(a.join(' '));
+  try {
+    // Not lost: the floor is read back.
+    assert.equal((await captureSavePayload(scene, CAPTURE)).decals.tiles.length, 1);
+    assert.equal(floor.state.reads, 1);
+    // Lost (GameEngine.isGpuLost): no readback, decals null, one warning however many saves.
+    scene.game = { isGpuLost: (s) => s === scene };
+    for (let k = 0; k < 2; k++) assert.equal((await captureSavePayload(scene, CAPTURE)).decals ?? null, null);
+    assert.equal(warnings.filter((w) => /GPU is lost: this save carries no decals/.test(w)).length, 1);
+    // The restart's own save: decals null whether or not the engine says lost yet, and no word about it.
+    scene.game = { isGpuLost: () => false };
+    assert.equal((await captureSavePayload(scene, { ...CAPTURE, leaveDecalsOut: true })).decals ?? null, null);
+    assert.equal(floor.state.reads, 1, 'no readback after the first');
+    assert.equal(floor.received.length, 1);
+  } finally {
+    console.warn = warn;
+    delete scene.game;
+    delete scene.workers.renderer;
+  }
 });
 
 test('a player\'s load hands a pinned class\'s spawns to its worker with a row of its own, which that worker writes', async () => {

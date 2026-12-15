@@ -31,6 +31,9 @@ import {
 
 export { SaveStore, buildSavePayload, encodeSave, decodeSave, savedEntityCount };
 
+/** The scenes whose save has said once that the floor's decals were left out (their GPU is lost). */
+const warnedDecalsLost = new WeakSet();
+
 /**
  * Ask every logic worker for its instances' plain JS fields (instanceFields.js).
  * Null when there are no logic workers or one does not answer in time: a hot
@@ -134,9 +137,10 @@ export async function saveGame(scene, slotId, options = {}) {
  * The save of a running scene, built in memory: what saveGame encodes and stores, and what a lost GPU restarts the
  * scene from (N-301).
  * @param {object} scene
- * @param {{ allEntities?: boolean, instanceFields?: boolean, staysPaused?: boolean, decalsCompressed?: boolean }} [options]
+ * @param {{ allEntities?: boolean, instanceFields?: boolean, staysPaused?: boolean, decalsCompressed?: boolean, leaveDecalsOut?: boolean }} [options]
  *   staysPaused: leave the world paused after the capture (the scene is about to be replaced); decalsCompressed false:
- *   the decal tiles raw, for a save kept in memory (no deflate per tile)
+ *   the decal tiles raw, for a save kept in memory (no deflate per tile); leaveDecalsOut: no decals, the GPU that held
+ *   the floor is gone (a save made while it is lost leaves them out as well, with one warning)
  * @returns {Promise<object>} the payload
  */
 export async function captureSavePayload(scene, options = {}) {
@@ -176,11 +180,21 @@ async function captureStoppedWorld(scene, options) {
       }
     }
     loadMark('save liquidFun');
+    // The floor lives on the GPU only: a lost context took its pages, and there is nothing left to read back.
     let decals = null;
-    try {
-      decals = await Decal.packSnapshot(scene, { compress: options.decalsCompressed !== false });
-    } catch (err) {
-      console.warn('[SaveGame] Decal snapshot failed:', err);
+    if (options.leaveDecalsOut === true) {
+      // the caller knows the GPU is gone (GameEngine._captureGpuLossSave): the restart comes back with a clean floor
+    } else if (scene.game?.isGpuLost?.(scene) === true) {
+      if (scene.config?.particle?.decals && !warnedDecalsLost.has(scene)) {
+        warnedDecalsLost.add(scene);
+        console.warn('[SaveGame] the GPU is lost: this save carries no decals');
+      }
+    } else {
+      try {
+        decals = await Decal.packSnapshot(scene, { compress: options.decalsCompressed !== false });
+      } catch (err) {
+        console.warn('[SaveGame] Decal snapshot failed:', err);
+      }
     }
     loadMark('save decals');
     const globals = {};

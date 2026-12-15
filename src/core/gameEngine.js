@@ -633,10 +633,22 @@ class GameEngine {
   }
 
   /**
+   * Whether this scene's GPU is lost now, from the loss until its restart (or the end of its load): what its pages held
+   * is gone, so a save made meanwhile leaves the decals out (saveGame.js).
+   * @param {object} scene
+   * @returns {boolean}
+   */
+  isGpuLost(scene) {
+    return this._gpuLoss?.scene === scene || this._gpuLostInLoad?.scene === scene;
+  }
+
+  /**
    * N-301: the running world's save, every entity as a hot reload keeps it, the world left paused. N-314: kept as
    * built, not passed through the codec (1.2 s in Predator): for the entities the codec only normalizes values (NaN
    * and strings to null, booleans to numbers) and groups them by type, which a restore at exact indices does not
    * depend on. The scene's own data and the instance fields, JSON in a stored save, go through JSON as there.
+   * DX-GPUDECALS: no decals. The floor's tiles live on the GPU only, and the lost context took them before anything
+   * could read them back: the restart comes back with a clean floor.
    * @param {object} scene
    * @returns {Promise<object>}
    */
@@ -646,7 +658,7 @@ class GameEngine {
       allEntities: true,
       instanceFields: true,
       staysPaused: true,
-      decalsCompressed: false,
+      leaveDecalsOut: true,
     });
     if (payload.custom !== undefined) payload.custom = JSON.parse(JSON.stringify(payload.custom));
     if (payload.instanceFields) payload.instanceFields = JSON.parse(JSON.stringify(payload.instanceFields));
@@ -682,7 +694,8 @@ class GameEngine {
       if (payload.wasPaused && !this._gpuLoss.resumed) this.pause(); // after its first frames: the world stands behind the pause menu
       console.info(
         `[WeedJS] the game restarted after a GPU loss: ${(payload.entities || []).reduce((n, t) => n + t.indices.length, 0)} entities, the save ready ` +
-          `${Math.round(t1 - t0)} ms after the restart began, the scene back ${Math.round(performance.now() - t1)} ms later`
+          `${Math.round(t1 - t0)} ms after the restart began, the scene back ${Math.round(performance.now() - t1)} ms later` +
+          (scene.config?.particle?.decals ? '; the floor\'s decals are not kept (they lived on the lost GPU)' : '')
       );
     } catch (error) {
       console.error('[WeedJS] the restart after a GPU loss failed', error);
