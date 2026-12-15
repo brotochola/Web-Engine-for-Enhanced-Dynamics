@@ -28,6 +28,8 @@ const {
 
 /** The player's .lpc character, by its asset name (buenosAiresGameScene.js loads it). */
 export const PLAYER_CHARACTER = 'jugador';
+/** A throw lets go by this long after it starts at the latest (its `release` comes at about 320 ms). */
+const RELEASE_LATEST_MS = 600;
 /** How the player dies. */
 const PLAYER_DEATH = 'die_shot_gut';
 /** Every action the player plays: the rest of the file's take no room in the atlas. */
@@ -136,6 +138,11 @@ export class Jugador extends GameObject {
   fsm = new AnimFsm();
   /** How long it has been dead (ms), -1 alive. */
   deadMs = -1;
+  /** What it is throwing (Granada or Molotov, null nothing), where to, and the latest it lets go (performance.now()). */
+  throwing = null;
+  throwToX = 0;
+  throwToY = 0;
+  throwBy = 0;
 
   /** spawnConfig.weapon: the weapon it holds (an index in WEAPONS; the pistol when none). */
   onSpawned({ weapon = 0 } = {}) {
@@ -154,6 +161,7 @@ export class Jugador extends GameObject {
     this.nextShot = 0;
     this.fired = false;
     this.deadMs = -1;
+    this.throwing = null;
     this.fsm.reset();
     setPlayer(index);
   }
@@ -182,6 +190,8 @@ export class Jugador extends GameObject {
     const aiming = Mouse.isButton0Down;
     this.walk();
     this.fired = aiming && this.attack();
+    // A throw whose release event did not come (an action without it) lets go anyway.
+    if (this.throwing && performance.now() >= this.throwBy) this.letGo();
     this.animate(aiming);
     Camera.followEntity(this.index, 0, FOLLOW_SMOOTH, dtRatio);
   }
@@ -217,11 +227,17 @@ export class Jugador extends GameObject {
     const now = performance.now();
     if (now < this.nextShot) return false;
     const weapon = WEAPONS[JugadorState.weapon[this.index]];
+    // A gun fires once it is up (its raise played: animacion.js).
+    if (!weapon.thrown && !this.fsm.ready()) return false;
     this.nextShot = now + weapon.everyMs;
     const toX = Mouse.x;
     const toY = Mouse.y + CHEST_TO_FEET;
     if (weapon.thrown) {
-      throwAt(weapon.thrown === 'granada' ? Granada : Molotov, this.x, this.y, toX, toY);
+      // The throw plays; the grenade or the bottle leaves the hand at its `release` event (onAnimationEvent).
+      this.throwing = weapon.thrown === 'granada' ? Granada : Molotov;
+      this.throwToX = toX;
+      this.throwToY = toY;
+      this.throwBy = now + RELEASE_LATEST_MS;
       this.fsm.threw(now);
       return true;
     }
@@ -238,6 +254,16 @@ export class Jugador extends GameObject {
     wanted(WANTED_FOR.SHOT);
     scare(this.x, this.y, SCARE.SHOT);
     return true;
+  }
+
+  /** The throw's `release`: the grenade or the bottle leaves its hand. */
+  onAnimationEvent(name) {
+    if (name === 'release' && this.throwing) this.letGo();
+  }
+
+  letGo() {
+    throwAt(this.throwing, this.x, this.y, this.throwToX, this.throwToY);
+    this.throwing = null;
   }
 
   /**

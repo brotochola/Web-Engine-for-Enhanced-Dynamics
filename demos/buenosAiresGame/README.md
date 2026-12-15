@@ -41,8 +41,9 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   sparks, glass and a flash; a tree wood chips and leaves; a traffic light sparks; the rest grey bits. A death throws
   blood drops of every size, left as stains on the floor.
 - The player is an .lpc character (demos/img/lpc, `?personaje=m01` by default) that walks, runs, aims and shoots with
-  each gun's own actions; the bazooka borrows the shotgun's and a throw plays `1h_slash`, until characters.lpc has
-  aiming and throwing of their own.
+  each gun's own actions. Before aiming it raises the gun (`{gun}_raise`, no shot until it ends) and after it lowers
+  it (`{gun}_lower`); the bazooka has its own actions. A grenade or molotov plays `throw` and leaves the hand at that
+  action's `release` event (with a 600 ms fallback).
 - The bazooka's rocket (`Cohete`) flies straight and blows up on the first thing it touches. A grenade bounces, rolls
   and blows up after 2.2 s; a molotov breaks on the floor into a fire (`Fuego`) that burns 7 s and kills whoever
   stands in it. Both are `Arrojable`s: the same flight on `Transform.z`, a different `onFloor`. A blast is Big Blast's

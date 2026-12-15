@@ -75,7 +75,7 @@ test('with a gun every pose plays that gun\'s action; with empty hands, the plai
   for (const weapon of WEAPONS) {
     for (const pose of Object.values(POSE)) {
       const { action } = actionOf(weapon.anim, pose, out);
-      if (pose === POSE.THROW) assert.equal(action, '1h_slash');
+      if (pose === POSE.THROW) assert.equal(action, 'throw');
       else if (weapon.anim) assert.ok(action.startsWith(`${weapon.anim}_`), `${weapon.name}: ${action}`);
       else assert.ok(['idle', 'walk', 'run'].includes(action), `${weapon.name}: ${action}`);
       assert.ok(PLAYER_ACTIONS.includes(action), `the player loads ${action}`);
@@ -83,6 +83,11 @@ test('with a gun every pose plays that gun\'s action; with empty hands, the plai
   }
   assert.equal(actionOf('m16', POSE.RUN, out).action, 'm16_run');
   assert.equal(actionOf('m16', POSE.IDLE, out).hold, true);
+  // The characters' own raise and lower (characters.lpc, 2026-12-15), played once, and the bazooka's own actions.
+  assert.equal(actionOf('m16', POSE.RAISE, out).action, 'm16_raise');
+  assert.equal(out.loop, false);
+  assert.equal(actionOf('pistol', POSE.LOWER, out).action, 'pistol_lower');
+  assert.equal(WEAPONS.find((weapon) => weapon.rocket).anim, 'bazooka');
 });
 
 test('seven weapons on the number keys: four guns, the bazooka\'s rocket, and two things thrown', () => {

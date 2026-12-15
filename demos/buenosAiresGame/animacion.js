@@ -17,13 +17,13 @@
 
 const { LpcAnimComponent } = WEED;
 
-export const POSE = { IDLE: 0, WALK: 1, RUN: 2, AIM: 3, AIM_WALK: 4, SHOOT: 5, THROW: 6 };
+export const POSE = { IDLE: 0, WALK: 1, RUN: 2, AIM: 3, AIM_WALK: 4, SHOOT: 5, THROW: 6, RAISE: 7, LOWER: 8 };
 
 /** After the button is let go, it keeps aiming this long (ms). */
 export const AIM_HOLD_MS = 450;
 /** A throw shows this long (ms) before the next pose. */
-export const THROW_MS = 380;
-const THROW_ACTION = '1h_slash';
+export const THROW_MS = 660;
+const THROW_ACTION = 'throw';
 
 /** The action of `pose` with `gun` (an LPC weapon prefix, or '' for empty hands), and whether it is held still. */
 export function actionOf(gun, pose, out) {
@@ -44,6 +44,8 @@ export function actionOf(gun, pose, out) {
     case POSE.RUN: out.action = `${gun}_run`; break;
     case POSE.AIM: out.action = `${gun}_aim`; break;
     case POSE.AIM_WALK: out.action = `${gun}_aim_walk`; break;
+    case POSE.RAISE: out.action = `${gun}_raise`; out.loop = false; break;
+    case POSE.LOWER: out.action = `${gun}_lower`; out.loop = false; break;
     default: out.action = `${gun}_shoot`;
   }
   return out;
@@ -79,6 +81,11 @@ export class AnimFsm {
     this.action = '';
   }
 
+  /** Whether its gun is up (aiming or shooting): no shot while it raises it. */
+  ready() {
+    return this.pose === POSE.AIM || this.pose === POSE.AIM_WALK || this.pose === POSE.SHOOT;
+  }
+
   /** It threw: the throw plays now. */
   threw(now) {
     this.throwUntil = now + THROW_MS;
@@ -94,9 +101,21 @@ export class AnimFsm {
     else {
       if (aiming) this.aimUntil = now + AIM_HOLD_MS;
       const stillAiming = aiming || now < this.aimUntil;
-      if (gun && stillAiming) pose = moving ? POSE.AIM_WALK : firing || aiming ? POSE.SHOOT : POSE.AIM;
-      else pose = running ? POSE.RUN : moving ? POSE.WALK : POSE.IDLE;
+      const wasAiming = this.pose === POSE.AIM || this.pose === POSE.AIM_WALK || this.pose === POSE.SHOOT;
+      const playing = this.pose === POSE.RAISE || this.pose === POSE.LOWER;
+      const done = playing && LpcAnimComponent.currentFrame(index) >= LpcAnimComponent.frameCount(index) - 1;
+      if (gun && stillAiming) {
+        // From the gun held low, it raises it first (its raise plays out); then it aims and shoots.
+        if (gun === this.gun && (wasAiming || (this.pose === POSE.RAISE && done))) pose = moving ? POSE.AIM_WALK : firing || aiming ? POSE.SHOOT : POSE.AIM;
+        else pose = POSE.RAISE;
+      } else if (gun && gun === this.gun && (wasAiming || (this.pose === POSE.LOWER && !done))) {
+        // Done aiming, it lowers the gun before it walks on.
+        pose = POSE.LOWER;
+      } else {
+        pose = running ? POSE.RUN : moving ? POSE.WALK : POSE.IDLE;
+      }
     }
+    // The raise and the lower play once to their end: no play again while they last.
     if (pose === this.pose && gun === this.gun) return pose;
     this.pose = pose;
     this.gun = gun;

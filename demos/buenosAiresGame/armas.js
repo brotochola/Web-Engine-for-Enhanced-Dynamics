@@ -9,7 +9,7 @@
 //   7 molotov    thrown: it breaks on the floor and sets it on fire
 //
 // Each weapon names the LPC actions the player plays with it (`anim`): the .lpc characters have pistol, ak47, m16 and
-// shotgun ones; the bazooka borrows the shotgun's and a throw plays 1h_slash, until the characters get their own.
+// shotgun ones, and the bazooka its own; a throw plays `throw` and lets go at its `release` event (jugador.js).
 
 import { PersonaState } from '../buenosAiresScene/town.js';
 import { MUZZLE_FLASH } from './effects.js';
@@ -31,7 +31,7 @@ export const WEAPONS = [
   { name: 'AK-47', anim: 'ak47', everyMs: 100, pellets: 1, spread: 0.07, speed: 1500, bullet: RIFLE_BULLET },
   { name: 'M16', anim: 'm16', everyMs: 80, pellets: 1, spread: 0.035, speed: 1600, bullet: RIFLE_BULLET },
   { name: 'escopeta', anim: 'shotgun', everyMs: 750, pellets: 9, spread: 0.3, speed: 1300, bullet: PELLET },
-  { name: 'bazooka', anim: 'shotgun', everyMs: 1100, rocket: true },
+  { name: 'bazooka', anim: 'bazooka', everyMs: 1100, rocket: true },
   { name: 'granada', anim: '', everyMs: 700, thrown: 'granada' },
   { name: 'molotov', anim: '', everyMs: 700, thrown: 'molotov' },
 ];
