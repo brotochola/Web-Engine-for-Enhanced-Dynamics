@@ -35,6 +35,8 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const code = (rel) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
 const worker = 'src/workers/preRenderWorker.js';
+// LW-2: the stamp lights are chosen in pre-render's shadows' pack (ShadowPack), which its _packGpuShadows runs.
+const shadowPack = 'src/render/shadowPack.js';
 const utils = 'src/util/workersUtils.js';
 
 /**
@@ -150,7 +152,7 @@ test('both phases are timed and gated on collectDetailedStats', () => {
   assert.match(vis, /visibleLightsTimeThisFrame/, 'collectVisibleLights does not store its time');
   assert.match(vis, /collectDetailedStats/, 'collectVisibleLights is not gated on collectDetailedStats');
 
-  const stamp = between(src, '_stampAgainstSun(dst', 'const lights = this._stampLights;');
+  const stamp = between(code(shadowPack), '_stampAgainstSun(dst', 'const lights = this._stampLights;');
   assert.match(stamp, /performance\.now\(\)/, '_collectStampLights is not timed');
   assert.match(stamp, /stampLightsTimeThisFrame/, '_collectStampLights does not store its time');
   assert.match(stamp, /collectDetailedStats/, '_collectStampLights is not gated on collectDetailedStats');
@@ -194,11 +196,12 @@ test('STAMP_LIGHTS_MS is documented as contained in SHADOW_Q_MS, and it is', () 
   // is reached only from `_stampAgainstSun`, which is reached only from
   // `_packGpuShadows`, which is the body of the SHADOW_Q_MS window.
   const src = code(worker);
-  const callSites = src.match(/_collectStampLights\(\)/g) || [];
+  const packSrc = code(shadowPack);
+  const callSites = packSrc.match(/_collectStampLights\(\)/g) || [];
   // One declaration plus exactly one call, and the call is inside _stampAgainstSun.
   assert.equal(callSites.length, 2, `expected a declaration and one call, found ${callSites.length}`);
-  const callAt = src.indexOf('this._collectStampLights();');
-  const fnAt = src.indexOf('_stampAgainstSun(dst');
+  const callAt = packSrc.indexOf('this._collectStampLights();');
+  const fnAt = packSrc.indexOf('_stampAgainstSun(dst');
   assert.ok(fnAt > 0 && fnAt < callAt, '_collectStampLights is called from somewhere other than _stampAgainstSun');
 
   // The window that claims to contain it.

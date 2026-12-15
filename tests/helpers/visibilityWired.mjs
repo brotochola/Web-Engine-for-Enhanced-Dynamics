@@ -133,16 +133,18 @@ function bounce(x0, v, t, lo, hi) {
 /**
  * The kernels the worker binds are the float32 sweep and the wall-row writer. `doubleSweep` binds the double SIMD sweep in
  * the float32 one's place (a parity oracle), `wallRow: false` has every row written in JavaScript (`_wallRowKernelOn`).
+ * (LW-2: on pre-render's walls' sweep, its WallRowsPass `_wallRows`.)
  */
 async function chooseKernels(pre, { doubleSweep, wallRow }) {
-  if (doubleSweep && pre._visSweep) await useDoubleSweep(pre._visSweep, pre._visMemory);
-  if (!wallRow) pre._wallRowKernelOn = false;
+  const walls = pre._wallRows;
+  if (doubleSweep && walls._visSweep) await useDoubleSweep(walls._visSweep, walls._visMemory);
+  if (!wallRow) walls._wallRowKernelOn = false;
 }
 
 /**
  * The worker, initialized for `scene`, with the kernel choices of chooseKernels. `maxVerts` is lighting.maxPolygonVertices; `maxNeighbors` the neighbour rows' width;
  * `fixtureSlack` fixtures past the scene's in the pool; `fixtures: false` no fixture pool at all; `walls: false` a
- * scene that asks for no walls (no rows, no kernel); `wallCache: false` switches the worker's row cache off (its `_wallCacheOn`). `ref` in what it returns are
+ * scene that asks for no walls (no rows, no kernel); `wallCache: false` switches the worker's row cache off (its walls' sweep's `_wallCacheOn`). `ref` in what it returns are
  * the JS light loop's buffers (runFrameJs).
  */
 export async function bootPreRender(scene, {
@@ -191,7 +193,7 @@ export async function bootPreRender(scene, {
     extra: { visibilityPolygons: walls ? vp : null, fixtures: withPool ? fixtures : null },
   });
   bindPoseColumns(N);
-  if (!wallCache) pre._wallCacheOn = false;
+  if (!wallCache) pre._wallRows._wallCacheOn = false;
   return { pre, scene, maxVerts, maxNeighbors, ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N) };
 }
 
@@ -231,9 +233,9 @@ function referenceBuffers(maxLights, maxVerts, maxNeighbors, entities) {
  * W2b: bootPreRender with what the gather kernel reads in one shared memory, as Phase 4 lays it in Box2D's block:
  * Transform (its block and its pose columns), Collider, LightOccluder, the neighbour rows, the visibility regions
  * and the gather's table, results and events (renderQueueLayout.collect.visibility). With
- * `pre._visGather = visibilityGatherJs(pre)` after it (tests/reference/visibilityGatherJs.mjs), the worker gathers
+ * `pre._wallRows._visGather = visibilityGatherJs(pre)` after it (tests/reference/visibilityGatherJs.mjs), the worker gathers
  * through the kernel's JS twin on the same memory (CR-38: pre-render has no JS gather of its own). `groundScaleY` is
- * camera.floorScaleY.
+ * camera.floorScaleY. `rowSabs` in what it returns are the init data's two row buffers (rowsA, rowsB).
  */
 export async function bootPreRenderGather(scene, {
   doubleSweep = false, wallRow = true, maxVerts = 512, maxNeighbors = 256, fixtureSlack = 16, fixtures: withPool = true,
@@ -329,9 +331,12 @@ export async function bootPreRenderGather(scene, {
   LightOccluder.initializeArrays(memory.buffer, N, at.lightOccluder);
   ['x', 'y', 'rotC', 'rotS'].forEach((k, c) => { Transform[k] = new Float32Array(memory.buffer, at.pose + c * N * 4, N); });
   bindPoseColumns(N);
-  if (!wallCache) pre._wallCacheOn = false;
+  if (!wallCache) pre._wallRows._wallCacheOn = false;
   await chooseKernels(pre, { doubleSweep, wallRow });
-  return { pre, scene, maxVerts, maxNeighbors, memory, ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N) };
+  return {
+    pre, scene, maxVerts, maxNeighbors, memory, rowSabs: [vp.rowsA, vp.rowsB],
+    ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N),
+  };
 }
 
 /**
@@ -447,10 +452,10 @@ export function writeFrame(boot, t, { scene = boot.scene, revision = 7 } = {}) {
 export function runFrame(boot) {
   const { pre } = boot;
   pre.buildVisibilityPolygons();
-  const rb = pre._wallRowsWrite;
+  const rb = pre._wallRows._wallRowsWrite;
   if (rb === null) return null;
   const count = rb.header[0];
-  const rowFloats = pre._wallRowFloats;
+  const rowFloats = pre._wallRows._wallRowFloats;
   return { lamps: Array.from(rb.header.subarray(1, 1 + count)), rowFloats, f32: rb.f32.slice(0, count * rowFloats) };
 }
 

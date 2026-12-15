@@ -1258,23 +1258,25 @@ export function buildVisibilityPolygonsJs(pre, out) {
     const neighborData = Grid.neighborData;
     const stride = Grid._stride;
 
-    const maxVerts = pre._vpMaxVerts;
-    const maxLts = pre._vpMaxLights;
+    // LW-2: the scratch and the one-shot warnings are the walls' sweep's (WallRowsPass), the poses and lights the worker's.
+    const walls = pre._wallRows;
+    const maxVerts = walls._vpMaxVerts;
+    const maxLts = walls._vpMaxLights;
     const slotBytes = out._vpSlotBytes;
-    const kind = pre._vpOccKind;
-    const cX = pre._vpCircleX;
-    const cY = pre._vpCircleY;
-    const cR = pre._vpCircleR;
-    const vertStart = pre._vpVertStart;
-    const vertCountArr = pre._vpVertCount;
-    const vertsX = pre._vpVertsX;
-    const vertsY = pre._vpVertsY;
-    const maxOccluders = pre._vpMaxOccluders;
-    const outX = pre._vpOutX;
-    const outY = pre._vpOutY;
+    const kind = walls._vpOccKind;
+    const cX = walls._vpCircleX;
+    const cY = walls._vpCircleY;
+    const cR = walls._vpCircleR;
+    const vertStart = walls._vpVertStart;
+    const vertCountArr = walls._vpVertCount;
+    const vertsX = walls._vpVertsX;
+    const vertsY = walls._vpVertsY;
+    const maxOccluders = walls._vpMaxOccluders;
+    const outX = walls._vpOutX;
+    const outY = walls._vpOutY;
     const i32 = buf.i32;
     const f32 = buf.f32;
-    const pose = pre._displayPoseOut;
+    const pose = walls._displayPoseOut;
 
     const maxSelfLit = out._selfLitMax || 0;
     let selfLitCount = 0;
@@ -1290,7 +1292,7 @@ export function buildVisibilityPolygonsJs(pre, out) {
     const lightCount = visibleLights[0];
     if (lightCount === 0) { buf.header[0] = 0; return; }
     if (lightCount > maxLts) {
-        pre._warnOnce(
+        walls._warnOnce(
             '_warnedVisibilityPolygonLightCap',
             `[PRE_RENDER] visibility polygon light cap reached (${maxLts}). Increase lighting.maxLights or reduce the lights in view.`
         );
@@ -1480,7 +1482,7 @@ export function buildVisibilityPolygonsJs(pre, out) {
             }
         }
         if (occluderLimitHit) {
-            pre._warnOnce(
+            walls._warnOnce(
                 '_warnedVisibilityPolygonOccluderCap',
                 `[PRE_RENDER] visibility polygon occluder cap reached (${maxOccluders} per light). Reduce occluder density or raise the internal cap.`
             );

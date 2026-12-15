@@ -71,7 +71,7 @@ async function warnings(fn) {
 
 /** Count the kernel's calls (the bound export, wrapped). */
 function countCalls(pre) {
-  const bound = pre._visSweep;
+  const bound = pre._wallRows._visSweep;
   const fn = bound.sweep;
   const counter = { calls: 0 };
   bound.sweep = (...a) => {
@@ -91,7 +91,7 @@ function framesOf(boot, js = false) {
 
 /** The swept loop with the JS compound raster in it, in place of solidSegments.wasm. */
 function jsRaster(boot) {
-  boot.pre._visCollectSolid = collectSolidJs;
+  boot.pre._wallRows._visCollectSolid = collectSolidJs;
   return boot;
 }
 
@@ -172,13 +172,13 @@ test('a scene without walls binds no visibility kernel, and the bins go back to 
   const scene = makeScene(0x0b1d, { lights: 6, boxes: 30, circles: 10, polygons: 5, rings: 1 });
   // A kernel scene first: its memory and bins must not outlive it.
   const on = await bootPreRender(scene);
-  assert.ok(on.pre._visSweep, 'the kernel scene binds the sweep');
+  assert.ok(on.pre._wallRows._visSweep, 'the kernel scene binds the sweep');
   assert.equal(polarBinArrays().own, false);
 
   // Without walls (lighting.walls) there is no visibility pass and no memory.
   const dark = await bootPreRender(scene, { walls: false });
-  assert.equal(dark.pre._visSweep, null);
-  assert.equal(dark.pre._visMemory, null);
+  assert.equal(dark.pre._wallRows._visSweep, null);
+  assert.equal(dark.pre._wallRows._visMemory, null);
   assert.ok(polarBinArrays().own);
 });
 
@@ -186,20 +186,20 @@ test('the scratch, the bins and the row\'s scratch are views on the visibility m
   assert.equal(Object.hasOwn(WASM_DEFAULTS, 'visibilitySweep'), false, 'no switch');
   const scene = makeScene(0x5eed, { lights: 4, boxes: 10, circles: 4, polygons: 2, rings: 1 });
   const { pre } = await bootPreRender(scene);
-  const k = pre._visSweep;
+  const k = pre._wallRows._visSweep;
   assert.ok(k, 'the sweep kernel is bound');
-  const buffer = pre._visMemory.buffer;
+  const buffer = pre._wallRows._visMemory.buffer;
   // The gather's lists, the polygon the sweep leaves with what each vertex's ray hit, the occluders' codes and the
   // polar bins' owners the rows are written from, and the row the kernel writes (every length it is copied by).
   for (const field of ['_vpOccKind', '_vpCircleX', '_vpCircleY', '_vpCircleR', '_vpVertStart', '_vpVertCount',
     '_vpVertsX', '_vpVertsY', '_vpOutX', '_vpOutY', '_vpOutOcc', '_wallOccCode', '_vpPolarOwner']) {
-    assert.equal(pre[field].buffer, buffer, `${field} is in the memory`);
+    assert.equal(pre._wallRows[field].buffer, buffer, `${field} is in the memory`);
   }
-  assert.ok(pre._wallRowCopies.length > 1 && pre._wallRowCopies.every((row) => row.buffer === buffer), 'the kernel\'s row is in the memory');
-  assert.equal(pre._vpOutX.length, 512, 'the polygon cap');
-  assert.equal(pre._vpOutOcc.length, 512, 'a hit a vertex');
+  assert.ok(pre._wallRows._wallRowCopies.length > 1 && pre._wallRows._wallRowCopies.every((row) => row.buffer === buffer), 'the kernel\'s row is in the memory');
+  assert.equal(pre._wallRows._vpOutX.length, 512, 'the polygon cap');
+  assert.equal(pre._wallRows._vpOutOcc.length, 512, 'a hit a vertex');
   // The cache keeps each lamp's last row by its entity (a row's place and signature, in each of the two buffers).
-  for (const rows of pre._wallRowBuffers) assert.equal(rows.place.length, scene.entities, 'a row\'s place per entity');
+  for (const rows of pre._wallRows._wallRowBuffers) assert.equal(rows.place.length, scene.entities, 'a row\'s place per entity');
   const bins = polarBinArrays();
   assert.ok(!bins.own && bins.dist.buffer === buffer && bins.owner.buffer === buffer, 'the polar bins are in the memory');
 });
@@ -259,9 +259,9 @@ test('W1: compound solids raster in solidSegments.wasm, and the rows are the JS 
   });
   const js = framesOf(jsRaster(await bootPreRender(scene)));
   const boot = await bootPreRender(scene);
-  assert.equal(boot.pre._visCollectSolid, collectSolidWasm, 'the kernel by default');
+  assert.equal(boot.pre._wallRows._visCollectSolid, collectSolidWasm, 'the kernel by default');
   let calls = 0;
-  boot.pre._visCollectSolid = (solid, owner) => {
+  boot.pre._wallRows._visCollectSolid = (solid, owner) => {
     calls++;
     return collectSolidWasm(solid, owner);
   };
@@ -354,11 +354,11 @@ test('W1: outline copies start over when their region fills, and a solid past th
 test('W1: with a fixture pool the swept loop rasters solids in solidSegments.wasm; without one there is nothing to raster', async () => {
   const scene = makeScene(0x0ff, { lights: 4, boxes: 10, circles: 2, polygons: 2, rings: 2 });
   const on = await bootPreRender(scene);
-  assert.equal(on.pre._visCollectSolid, collectSolidWasm);
+  assert.equal(on.pre._wallRows._visCollectSolid, collectSolidWasm);
   assert.equal(solidSegmentsStats().bound, true);
   const noPool = await bootPreRender(scene, { fixtures: false });
-  assert.ok(noPool.pre._visSweep);
-  assert.equal(noPool.pre._visCollectSolid, collectSolidRefused, 'no fixture pool, no compound solid to raster');
+  assert.ok(noPool.pre._wallRows._visSweep);
+  assert.equal(noPool.pre._wallRows._visCollectSolid, collectSolidRefused, 'no fixture pool, no compound solid to raster');
   assert.equal(solidSegmentsStats().bound, false);
 });
 
@@ -370,23 +370,23 @@ test('a visibility pass with no sweep bound publishes nothing, and says so once'
   const { pre } = boot;
   writeFrame(boot, 0);
   // The rows' header as a frame left it: a count of rows and the frame's signature.
-  const header = pre._wallRowsWrite.header;
-  const at = pre._wallSignatureAt;
+  const header = pre._wallRows._wallRowsWrite.header;
+  const at = pre._wallRows._wallSignatureAt;
   header[0] = 7;
   header[at] = 0x5167;
   header[at + 1] = 0x0a11;
-  const sweep = pre._visSweep;
+  const sweep = pre._wallRows._visSweep;
   const errors = [];
   const error = console.error;
   console.error = (msg) => errors.push(String(msg));
   try {
-    pre._visSweep = null;
-    pre._visRefusedWarned = false;
+    pre._wallRows._visSweep = null;
+    pre._wallRows._visRefusedWarned = false;
     pre.buildVisibilityPolygons();
     pre.buildVisibilityPolygons();
   } finally {
     console.error = error;
-    pre._visSweep = sweep;
+    pre._wallRows._visSweep = sweep;
   }
   assert.deepEqual([header[0], header[at], header[at + 1]], [7, 0x5167, 0x0a11], 'the rows untouched');
   assert.equal(errors.filter((e) => e.includes('no visibility sweep bound')).length, 1, 'said once');

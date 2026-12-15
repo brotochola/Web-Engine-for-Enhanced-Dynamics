@@ -7,7 +7,7 @@ import { loadWorker } from '../bench/workerHarness.mjs';
 
 async function load() {
   await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  return import('../../src/workers/preRenderWorker.js');
+  return import('../../src/render/shadowPack.js');
 }
 
 /** Stamp light slots at these distances from the view's centre (sorted, as stampLightOrder leaves them). */
@@ -61,7 +61,8 @@ test('N-212: a light moving across the cut fades continuously', async () => {
 });
 
 test('N-212: pre-render publishes each stamp light\'s fade beside its id', async () => {
-  const pr = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  // LW-2: the stamp lights are the shadows' pack's (pre-render's ShadowPack).
+  const pr = (await loadWorker('preRenderWorker.js', 'preRenderWorker'))._shadowPack;
   const { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps } = await import('../../src/render/gpuQueueLayout.js');
   const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 3 });
   const dst = createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps);

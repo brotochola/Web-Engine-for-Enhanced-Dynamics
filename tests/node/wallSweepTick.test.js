@@ -14,9 +14,9 @@ const SCENE = { lights: 12, boxes: 60, circles: 20, polygons: 10, rings: 2 };
 
 /** The rows a buffer holds, as bits: each row's lamp and its floats in use (past them a row keeps an older sweep's). */
 function rowsOf(pre, b) {
-  const rows = pre._wallRowBuffers[b];
+  const rows = pre._wallRows._wallRowBuffers[b];
   const count = rows.header[0];
-  const rowFloats = pre._wallRowFloats;
+  const rowFloats = pre._wallRows._wallRowFloats;
   const out = [];
   for (let r = 0; r < count; r++) {
     const o = r * rowFloats;
@@ -28,8 +28,8 @@ function rowsOf(pre, b) {
 
 /** The buffer the renderer would read now, by the sweeps' numbers. */
 function newest(pre) {
-  const [a, b] = pre._wallRowBuffers;
-  return newestWallRows(a.header, b.header, pre._wallSerialAt);
+  const [a, b] = pre._wallRows._wallRowBuffers;
+  return newestWallRows(a.header, b.header, pre._wallRows._wallSerialAt);
 }
 
 /**
@@ -50,10 +50,10 @@ async function play(intervals) {
       writeFrame(boot, f * 0.25);
       // The frame pre-render builds is renderQueueFrame + 1 (its publish counts it), as in the frame loop.
       pre.renderQueueFrame = f;
-      const before = pre._wallSweepSerial;
+      const before = pre._wallRows._wallSweepSerial;
       runFrame(boot);
       const b = newest(pre);
-      out.push({ swept: pre._wallSweepSerial !== before, newest: b, rows: rowsOf(pre, b) });
+      out.push({ swept: pre._wallRows._wallSweepSerial !== before, newest: b, rows: rowsOf(pre, b) });
     }
     return out;
   } finally {

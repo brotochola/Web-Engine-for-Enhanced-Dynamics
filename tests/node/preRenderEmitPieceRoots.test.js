@@ -461,11 +461,12 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
   H[PIXI_KEYED_HEADER.LIVE] = 1;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'keyed caster rows: the roots on the GPU');
   // DX-ONEPATH item 4: a caster's own way (a kind, a frame of its own) goes by key: the rows stay keyed, the roots too.
-  w._casterKindsOn = true;
-  w._shadowFramesOn = true;
+  // (LW-2: the shadows' pack, pre-render's ShadowPack, holds the scan's findings.)
+  w._shadowPack._casterKindsOn = true;
+  w._shadowPack._shadowFramesOn = true;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'a caster\'s own way: still a row a root');
-  w._casterKindsOn = false;
-  w._shadowFramesOn = false;
+  w._shadowPack._casterKindsOn = false;
+  w._shadowPack._shadowFramesOn = false;
   w.gpuQueueCaps = caps;
   w.shadowsEnabled = false;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true });
@@ -513,9 +514,9 @@ test("step 2: a by-row batch's roots are held back until Pixi says its clips and
     assert.deepEqual(run(), heldBack, 'keyed casters not registered');
     H[PIXI_KEYED_HEADER.LIVE] = 1;
     assert.deepEqual(run(), onGpu, 'registered');
-    w._casterKindsOn = true;
+    w._shadowPack._casterKindsOn = true;
     assert.deepEqual(run(), onGpu, "a caster's own way: by key, a row a root");
-    w._casterKindsOn = false;
+    w._shadowPack._casterKindsOn = false;
     H[PIXI_KEYED_HEADER.FORM] = 0;
     H[PIXI_KEYED_HEADER.PIECES] = 0;
     assert.deepEqual(run(), heldBack, 'no keyed batch made yet: held back too, never expanded');
@@ -581,21 +582,26 @@ test('a root the GPU expands casts from its one row: the ShadowCaster\'s height 
 // shadows, roots or not.
 test('step 7: a frame with GPU roots whose keyed scan declined keeps last frame\'s shadows', async () => {
   const { worker: w } = await boot();
+  // LW-2: pre-render's _packGpuShadows runs its shadows' pack (ShadowPack), which holds its own shadows flag and caps.
+  const pack = w._shadowPack;
   w.shadowsEnabled = true;
+  pack.shadowsEnabled = true;
   const caps = w.gpuQueueCaps;
+  const packCaps = pack.gpuQueueCaps;
   w.gpuQueueCaps = { ...(caps || {}), maxSun: 64 };
+  pack.gpuQueueCaps = w.gpuQueueCaps;
   const calls = [];
-  const sun = w._packGpuSun;
-  const republish = w._republishGpuShadows;
-  const stamp = w._stampAgainstSun;
+  const sun = pack._packGpuSun;
+  const republish = pack._republishGpuShadows;
+  const stamp = pack._stampAgainstSun;
   let keyed = false;
-  w._packGpuSun = () => {
-    w._gpuSunKeyed = keyed;
+  pack._packGpuSun = () => {
+    pack._gpuSunKeyed = keyed;
     return keyed ? 3 : -1;
   };
-  w._keyedScanDeclinedWarned = false;
-  w._republishGpuShadows = () => calls.push('republish');
-  w._stampAgainstSun = () => 0;
+  pack._keyedScanDeclinedWarned = false;
+  pack._republishGpuShadows = () => calls.push('republish');
+  pack._stampAgainstSun = () => 0;
   const said = [];
   const error = console.error;
   console.error = (msg) => said.push(String(msg));
@@ -624,10 +630,12 @@ test('step 7: a frame with GPU roots whose keyed scan declined keeps last frame\
     assert.equal(res, plain, 'one result object');
   } finally {
     console.error = error;
-    w._packGpuSun = sun;
-    w._republishGpuShadows = republish;
-    w._stampAgainstSun = stamp;
+    pack._packGpuSun = sun;
+    pack._republishGpuShadows = republish;
+    pack._stampAgainstSun = stamp;
     w.gpuQueueCaps = caps;
+    pack.gpuQueueCaps = packCaps;
     w.shadowsEnabled = false;
+    pack.shadowsEnabled = false;
   }
 });

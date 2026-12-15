@@ -9,6 +9,7 @@ import { Collider } from '../../src/components/collider.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { FlashComponent } from '../../src/components/flashComponent.js';
 import { Query } from '../../src/core/query.js';
+import { cameraFloorScaleY } from '../../src/util/cameraView.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const N = 4;
@@ -47,17 +48,18 @@ async function withLights(fn) {
 
 test('a light at brightness 0 is not one of the shadow stamp\'s lights; the others keep their shade', async () => {
   bind();
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  // LW-2: the stamp lights are the shadows' pack's (pre-render's ShadowPack), with the floor scale its bind gives.
+  const pre = worker._shadowPack;
+  pre._floorScaleY = cameraFloorScaleY(worker.config);
   await withLights(async () => {
     pre._queryLightEmitter = 1;
     pre._stampLights = Array.from({ length: N }, () => ({
       id: 0, x: NaN, y: NaN, intensity: NaN, rangeSq: NaN, sqrtI: NaN, distSq: NaN, maxShadows: 0,
     }));
-    pre._frameCameraZoom = 1;
-    pre._frameCameraX = 0;
-    pre._frameCameraY = 0;
-    pre.canvasWidth = 800;
-    pre.canvasHeight = 600;
+    pre.input.camera.set([1, 0, 0, 0]);
+    pre.input.canvas[0] = 800;
+    pre.input.canvas[1] = 600;
     pre._collectStampLights();
     const kept = pre._stampLights.slice(0, pre._stampLightCount);
     assert.deepEqual(kept.map((L) => L.id).sort(), [0, 2, 3]);
