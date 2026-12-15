@@ -26398,7 +26398,8 @@
         "R-2827",
         "R-2828",
         "R-2829",
-        "R-2836"
+        "R-2836",
+        "R-2839"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -31278,7 +31279,8 @@
         "Predator renderer decals"
       ],
       "records": [
-        "R-2838"
+        "R-2838",
+        "R-2839"
       ]
     },
     {
@@ -57488,6 +57490,19 @@
       "title": "Walls' sweep on the light frames only: pre-render -48.4 % in visPolyStressScene at updateInterval 2 (6.00 to 3.10 ms, 2 of 2 pairs); kept",
       "verdict": "kept",
       "text": "**Kept: pre-render −48.4 % in visPolyStressScene at lighting.updateInterval 2 (6.001 → 3.095 ms, 2 of 2 pairs, early stop).** LIGHTING_WORKER_PLAN.md LW-4, commit d207fc5c on branch lighting-worker.\n\n- **The change.** Pre-render swept every lamp's walls every frame; the renderer reads the rows only on its light frames (lightTick.js: a frame number one past a multiple of N), so at N = 2 half the sweeps were never read. Now the sweep runs on those frames (and on the first frame at a new N, and when N frames passed since the last), into the buffer that does not hold the newest rows, and stores the sweep's number in that buffer's header last (wallRowsLayout's `serialAt`). Pixi and the debug canvas read the buffer with the larger number (`newestWallRows`), not the queue frame's parity. A light frame the renderer forces in between (a camera jump, a resize) reads the last rows, at most N − 1 frames old, as the shadow maps' rows already are. At N = 1 nothing changes: every frame sweeps, the buffers alternate as before.\n- **The premise** (R-2850, LW-0): visPolyStressScene spends 89 % of pre-render's own step in the sweep at interval 1; Predator with `walls=1` 0.29 ms at interval 2.\n- **The sitting** (2026-12-15, GTX 1650, installed Chrome, WebGL, `--src`, both sides from worktrees, `--early`): visPolyStressScene `lights=800&move=40&lightInterval=2` (800 lamps circling among 700 walls, so the row cache OL-9 cannot keep their rows), owner pre-render, base 5c4d1871. Pre-render 6.001 → 3.095 ms, −48.4 %, worse 0/2, cv 2/1 %. Every other worker under its 6 ms floor and unchanged (spatial 2.64 → 2.59, renderer 0.86 → 0.81); presented 60 → 60 fps; load keys equal. Pre-render's median frame fell from 5.9 to under 1 ms (the frames between sweep nothing); its p95 is the sweep frames' and stays (6.6).\n- **Tests.** tests/node/wallSweepTick.test.js on a real pre-render (visibilityWired.mjs), the scene moving: at interval 1 every frame sweeps into the two buffers in turn; at interval 2 frames 1, 3, 5 and 7 sweep, and the rows a frame between keeps are bit for bit the last light frame's (what a forced light frame draws); a new interval sweeps at once. wallRowsUpload.test.js names the newest buffer by its sweep's number; lampWallRow.test.js pins the layout's new word.\n- **The picture**: side-by-side films of lightMotionScene `walls=1&lightInterval=2` and headlightsScene `hour=22&lightInterval=2`, D:/tmp/films/e658/."
+    },
+    {
+      "id": "R-2839",
+      "date": "2026-12-15",
+      "time": "04:31",
+      "timeFrom": "recorded",
+      "title": "measure:all v0.19.0 against v0.20.0 on GitHub: decals scene particle -99.6 %, renderer -41/-39 %; Predator renderer +17/+13 %, littleCity renderer +12/+12 % (E-659)",
+      "verdict": "note",
+      "text": "measure:all v0.19.0 (0a855317) against v0.20.0 (fde07987) on GitHub's machines, 2026-12-15: 64 jobs, 4 VMs per\nmachine, bundles from npm; run ci/measure-v0-19-0-v0-20-0; kept as `measures/2026-12-15-measure-v0-19-0-v0-20-0.json`.\nEach worker's STEP_MS - WAIT_MS, nothing drawn, Linux x64 / Linux ARM, the median of pairs then the VMs' mean.\n\n- Decals scene (changed with the release): particle worker 1.52 / 1.32 -> 0.01 / 0.01 ms (-99.6 %); renderer\n  0.89 / 0.84 -> 0.52 / 0.54 ms (-41 / -39 %), 0/4 VMs with more on both. The bundle's run agrees (-43 / -35 %).\n- Predator renderer +17 / +13 % (0.83 / 0.91 -> 0.97 / 1.08 ms, 4/4 VMs on both; bundle +13 / +20 %): the\n  +0.16 ms E-659 measured on this PC, seen on GitHub too.\n- littleCity renderer +12 / +12 % (0.52 / 0.63 -> 0.56 / 0.72 ms, 4/4 VMs); its physics +12 / +12 % with a limit\n  of 47 / 57 % (3/4 VMs): within noise, to watch. Predator's physics: +0.7 / -2.6 %, so the +0.2 ms this PC saw in\n  R-2838 does not show here.\n- Predator crowd renderer +2.6 / +7.5 % (ARM 4/4 VMs, past its 7.0 limit); physics -4.7 % on Linux x64 (limit 1.6).\n- Kernels: 114 on both sides, none moved on two machines; median 0.0 % on each. engine.wasm 388.6 -> 355.7 KB\n  (-8.5 %, the stamp kernel gone); production bundle +0.1 %.\n\nVerdict: the release keeps what DX-GPUDECALS measured: the particle worker's decal work is gone and the decals scene's\nrenderer is 40 % lighter. The cost is the renderer in Predator and littleCity (E-659).",
+      "commits": [
+        "fde07987",
+        "5150c420"
+      ]
     }
   ],
   "leads": [
