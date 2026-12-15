@@ -157,6 +157,12 @@ export class PixiLampMap {
     this.tileSource = null;
     this.tileIds = new Uint32Array(1);
     this.tileCount = 0;
+    /**
+     * LW-7: the stamp rows this frame's draw committed (the caster batch's ring geometry; null: none yet this frame) and the
+     * batch's generation then, which a draw again after the sprites draws once the light slot is given back.
+     */
+    this.committedRows = null;
+    this.committedGeneration = 0;
   }
 
   /**
@@ -556,10 +562,12 @@ export class PixiLampMap {
    * (KeyedCasterRows.commit), the cards' strip over the caster rows' ring geometry (one a ring slot, made once), the
    * two halves' keyed programs (lampMapVertex over spriteIndexedVertex's keyed stamp rows), the rows that cast columns
    * towards their lamp, then the volumes. A frame without keyed rows has no stamp row (the lighting worker sends none until Pixi's
-   * maps registered them: DX-ONEPATH 4b). `slot`: this frame's light slot (LW-3).
+   * maps registered them: DX-ONEPATH 4b). `slot`: this frame's light slot (LW-3). LW-7: `again`, drawn a second time this
+   * frame after the sprites (the tiles planned again for the camera now): the rows the first draw committed, their columns
+   * and lathes picked again from the caster batch's rows (the stamps', committed last).
    * @returns {boolean} whether it drew
    */
-  draw(slot, stampN, keyedRows = false, pieceRows = false) {
+  draw(slot, stampN, keyedRows = false, pieceRows = false, again = false) {
     const shaders = this.worker._engineShaders;
     if (!(this.worker._useWebGpu ? shaders?.shadowWgsl : shaders?.shadowVert && shaders?.sunMapFrag)) return false;
     if (!keyedRows || !slot.stampLightIdx || !this._ensureMap(slot)) return false;
@@ -595,7 +603,14 @@ export class PixiLampMap {
       this.keyedHost.addChild(this.keyedMeshCeil);
     }
     // DX-GPUANIM phase 6 step 7: piece roots' rows expanded into their layers' (pieceRows).
-    const rows = casters.commit(slot.stamp, stampN, GPU_KEYED_STAMP_FLOATS, slot.stampLightIdx, pieceRows);
+    let rows = null;
+    if (!again) {
+      rows = casters.commit(slot.stamp, stampN, GPU_KEYED_STAMP_FLOATS, slot.stampLightIdx, pieceRows);
+      this.committedRows = rows;
+      this.committedGeneration = casters.generation;
+    } else if (casters.generation === this.committedGeneration) {
+      rows = this.committedRows;
+    }
     if (rows === null) return false;
     const keep = rows.instanceCount | 0;
     const strip = this._keyedStripFor(rows);

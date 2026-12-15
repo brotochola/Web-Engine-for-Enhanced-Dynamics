@@ -115,6 +115,24 @@ export class PixiShadowMaps {
     // samples of either).
     this.mapCasters = 0;
     this.mapShadowLights = 0;
+    /**
+     * LW-7: what the sun's map drew from this frame's light slot, for a draw again after the sprites once the slot is given
+     * back (a camera that left the early one): its keyed rows in the caster batch's ring (and the batch's generation then:
+     * a regrown piece array lost them), the tallest caster's lift, its columns' and lathes' instances (null: none).
+     */
+    this.sunMapRows = 0;
+    this.sunMapRowsGeneration = 0;
+    this.sunMapLiftZ = 0;
+    this.sunMapColumnsHost = null;
+    this.sunMapLathesHost = null;
+  }
+
+  /**
+   * LW-7: whether the renderer's early part draws the maps: not while the casted-shadows layer is hidden (the late part
+   * clears them then, and forces the frame after).
+   */
+  drawsEarly() {
+    return layerIsVisible(Layer.castedShadows?.id);
   }
 
   /**
@@ -159,8 +177,12 @@ export class PixiShadowMaps {
    * layer is hidden.
    * @param {boolean} [drawMaps] whether this frame draws them (DX-LIGHTTICK: lighting.updateInterval above 1 draws them
    *   one frame of N, lightTick.js); the others keep the last ones drawn
+   * @param {boolean} [early] LW-7: drawn in the renderer's early part, around the camera last drawn: the sun's map with the
+   *   follow margin
+   * @param {boolean} [again] LW-7: drawn a second time this frame, after the sprites (the camera left the early one), from
+   *   the copy kept of the light slot and the rows the first draw sent to the GPU
    */
-  update(drawMaps = true) {
+  update(drawMaps = true, early = false, again = false) {
     if (!this.worker.shadowsEnabled) return;
     if (!layerIsVisible(Layer.castedShadows?.id)) {
       this._clearShadowMapsWhileHidden();
@@ -169,7 +191,7 @@ export class PixiShadowMaps {
       return;
     }
     if (drawMaps) {
-      this._drawMaps();
+      this._drawMaps(early, again);
       this.mapCasters = this.worker._gpuCastersThisFrame;
       this.mapShadowLights = this.worker._gpuShadowLightsThisFrame;
     } else {
@@ -196,16 +218,27 @@ export class PixiShadowMaps {
     }
   }
 
-  /** The sun's rows into its map, the stamps' into the lamps' tiles, the volumes into both. */
-  _drawMaps() {
-    this.worker._gpuPassesThisFrame = 0;
+  /**
+   * The sun's rows into its map, the stamps' into the lamps' tiles, the volumes into both. LW-7: `early` and `again` as
+   * update's.
+   */
+  _drawMaps(early = false, again = false) {
+    if (!again) {
+      this.worker._gpuPassesThisFrame = 0;
+      // LW-7: nothing of this draw's to draw again until it commits it.
+      this.sunMapRows = 0;
+      this.sunMapLiftZ = 0;
+      this.sunMapColumnsHost = null;
+      this.sunMapLathesHost = null;
+      this.worker.lampMap.committedRows = null;
+    }
     this.worker._gpuCastersThisFrame = 0;
     this.worker._gpuShadowLightsThisFrame = 0;
     const batch = this.worker.gpuCasterBatch;
     if (!batch || !this.shadowSourcesLoaded()) return;
 
-    // LW-6: this frame's light slot (the newest the lighting worker published, held for the frame: _takeLightSlot), never
-    // null.
+    // LW-6: this frame's light slot (the newest the lighting worker published, held while read: _takeLightSlot), never
+    // null; LW-7: drawn again, the copy kept of it (header and stamp lights alone, _lightKept).
     const slot = this.worker._lightRead;
     const header = slot.header;
     // DBG-1: the sun and stamp rows are the entities' (the lighting worker takes them from the render queue), so a hidden entities
@@ -218,7 +251,7 @@ export class PixiShadowMaps {
     const keyedRows = ((header[LIGHT_HDR_FLAGS] | 0) & LIGHT_FLAG_KEYED_CASTERS) !== 0;
     // DX-ONEPATH item 4: the casters' own ways the lighting worker listed with them, into the entity batch's records by key
     // (casterWays.js), which the keyed programs and the keyed columns' pick read. A scan's list is taken once.
-    if (keyedRows && this.worker.entitiesBatch) {
+    if (keyedRows && !again && this.worker.entitiesBatch) {
       this.worker.entitiesBatch.takeCasterWays(slot.sunWaysFrame[0] >>> 0, slot.sunWays, header[LIGHT_HDR_CASTER_WAYS] | 0);
     }
     // DX-GPUANIM phase 6 step 7: and piece roots among them, which the keyed commit expands into their layers' rows.
@@ -231,7 +264,7 @@ export class PixiShadowMaps {
     const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > Sun.SHADOW_MIN_INTENSITY && Sun.shadowAlpha > 0;
     this.sunMapDrew = false;
     if (this.worker._sunMapOn) {
-      if (sunOn && (sunN > 0 || this._volumesCast()) && this._drawSunMap(batch, slot, sunN, screenScale, keyedRows, pieceRows)) {
+      if (sunOn && (sunN > 0 || this._volumesCast()) && this._drawSunMap(batch, slot, sunN, screenScale, keyedRows, pieceRows, early, again)) {
         this.sunMapDrew = true;
       }
       this._clearSunMapIfEmpty();
@@ -243,7 +276,7 @@ export class PixiShadowMaps {
       if (stampN > 0) {
         // DX-SHADOW3D (F7): each lamp's casters into its tile of the lamps' map; the light pass takes each lamp out alone.
         // E-395: keyed stamp rows too.
-        lampMap.mapDrew = lampMap.draw(slot, stampN, keyedRows, pieceRows);
+        lampMap.mapDrew = lampMap.draw(slot, stampN, keyedRows, pieceRows, again);
       } else if ((lampMap.tileCount | 0) > 0) {
         // OL-5: lamps with tiles and no stamp row (no sprite caster in any lamp's reach): the volumes alone.
         lampMap.mapDrew = lampMap.drawVolumes(slot);
@@ -284,9 +317,11 @@ export class PixiShadowMaps {
    * it needs and 64 texels besides (each made with a quarter more, rounded up to 16 texels). Sets the camera its passes
    * draw from (moved by the top-left margins) and the light pass's uSunMapRect (the screen's uv into the map).
    * DX-WORLD3D 1g: `liftZ`, the highest caster's Transform.z this frame (px of height), and the volumes' highest lift
-   * raise that frame, so a flyer's shadow is still in the map.
+   * raise that frame, so a flyer's shadow is still in the map. LW-7: `early`, fitted in the renderer's early part around
+   * the camera last drawn, which the frame's may have left by up to LIGHT_FOLLOW_MAX_PX: the follow margin as at an
+   * interval above 1.
    */
-  _fitSunMap(screenScale, liftZ = 0) {
+  _fitSunMap(screenScale, liftZ = 0, early = false) {
     const w = this.viewWidth();
     const h = this.viewHeight();
     const hs = this.worker._heightScaleY > 0 ? this.worker._heightScaleY : 1;
@@ -296,7 +331,7 @@ export class PixiShadowMaps {
     const need = sunMapMargins(this.sunMapTerms, tallest, hs, this.worker._groundScaleY || 1, s, this.sunMapNeed);
     // DX-LIGHTTICK: with lighting.updateInterval above 1 the light pass may read the map a frame after it was drawn, the
     // camera moved by up to LIGHT_FOLLOW_MAX_PX (more computes both at once): the map reaches that much further each way.
-    if (LightingControl.frameInterval > 1) {
+    if (early || LightingControl.frameInterval > 1) {
       const follow = LIGHT_FOLLOW_MAX_PX * (w / (this.worker.canvasWidth || w));
       for (let i = 0; i < 4; i++) need[i] += follow;
     }
@@ -394,23 +429,29 @@ export class PixiShadowMaps {
   /**
    * DX-SHADOW3D: this frame's sun rows drawn into the sun's map (a depth test keeps the highest point): the keyed
    * caster rows through the map's keyed program (_sunMapKeyedMeshFor), the rows that cast columns through the keyed
-   * columns pass, the lathes' (latheCasters.js), then the volumes. `slot`: this frame's light slot (LW-3).
+   * columns pass, the lathes' (latheCasters.js), then the volumes. `slot`: this frame's light slot (LW-3). LW-7: `early`
+   * fits it with the follow margin; `again` draws this frame's rows a second time (the keyed mesh's geometry as the first
+   * draw committed it, its columns' and lathes' instances as it made them), the map fitted to the camera now.
    * @returns {boolean} whether it drew
    */
-  _drawSunMap(batch, slot, sunN, screenScale, keyedRows = false, pieceRows = false) {
+  _drawSunMap(batch, slot, sunN, screenScale, keyedRows = false, pieceRows = false, early = false, again = false) {
     const shaders = this.worker._engineShaders;
     if (!(this.worker._useWebGpu ? shaders?.shadowWgsl : shaders?.shadowVert && shaders?.sunMapFrag)) return false;
     // Made here, to the margins the sun asks for now.
     this.worker.lighting.writeFaceSun();
     sunMapTerms(this.worker.lighting.faceSun, this.sunMapTerms, Sun.shadowMaxLengthRatio);
-    this._fitSunMap(screenScale, keyedRows && sunN > 0 ? keyedRowsTallestZ(slot.sun, sunN) : 0);
+    if (!again) this.sunMapLiftZ = keyedRows && sunN > 0 ? keyedRowsTallestZ(slot.sun, sunN) : 0;
+    this._fitSunMap(screenScale, this.sunMapLiftZ, early);
     if (this.sunMapUniforms === null) this._makeSunMapPasses();
     // N-190: with no sprite caster's row this frame the volumes still cast (a scene of boxes alone): the cards' and the
     // columns' passes are left out, the map is cleared by the first of what draws. A frame without keyed rows has no
     // caster row (the lighting worker sends none until Pixi's maps registered them: DX-ONEPATH 4b).
     // E-395: keyed rows (7 floats a caster, the statics by key) through the keyed program.
     let rows = 0;
-    if (keyedRows && sunN > 0) {
+    if (again) {
+      // The rows the first draw committed, unless a regrown piece array took them (KeyedCasterRows.generation).
+      rows = batch.generation === this.sunMapRowsGeneration ? this.sunMapRows : 0;
+    } else if (keyedRows && sunN > 0) {
       const keyedMesh = this._sunMapKeyedMeshFor(batch);
       if (keyedMesh === null) return false;
       const geometry = batch.commit(slot.sun, sunN, GPU_KEYED_CASTER_FLOATS, null, pieceRows);
@@ -418,6 +459,8 @@ export class PixiShadowMaps {
         keyedMesh.geometry = geometry;
         rows = geometry.instanceCount | 0;
       }
+      this.sunMapRows = rows;
+      this.sunMapRowsGeneration = batch.generation;
     }
     if (rows <= 0 && !this._volumesCast()) return false;
     const u = this.sunMapUniforms.uniforms;
@@ -449,10 +492,12 @@ export class PixiShadowMaps {
     rtOpts.clear = true;
     rtOpts.clearColor = this.worker._clearTransparent;
     this.worker._submitRender(rtOpts);
-    // E-379: the rows that cast columns, as their own instances.
-    const sunColumns = rows <= 0 || this.worker.assets.atlasMapsSource === null
-      ? null
-      : this._keyedColumnsHost(rows, this._keyedColumnsFor('sun', batch), 0);
+    // E-379: the rows that cast columns, as their own instances (LW-7: drawn again, the first draw's: the caster batch's
+    // rows are the lamps' by then).
+    let sunColumns = null;
+    if (again) sunColumns = rows > 0 ? this.sunMapColumnsHost : null;
+    else if (rows > 0 && this.worker.assets.atlasMapsSource !== null) sunColumns = this._keyedColumnsHost(rows, this._keyedColumnsFor('sun', batch), 0);
+    this.sunMapColumnsHost = sunColumns;
     if (sunColumns !== null) {
       rtOpts.container = sunColumns;
       rtOpts.clear = false;
@@ -460,7 +505,10 @@ export class PixiShadowMaps {
       this.worker._gpuPassesThisFrame++;
     }
     // DX-LATHE: the rows whose record says LATHE, as the lathes their frames imply.
-    const sunLathes = rows > 0 ? this.worker.latheCasters.host(0, rows) : null;
+    let sunLathes = null;
+    if (again) sunLathes = rows > 0 ? this.sunMapLathesHost : null;
+    else if (rows > 0) sunLathes = this.worker.latheCasters.host(0, rows);
+    this.sunMapLathesHost = sunLathes;
     if (sunLathes !== null) {
       rtOpts.container = sunLathes;
       rtOpts.clear = false;

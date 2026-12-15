@@ -312,3 +312,101 @@ test("a frame that keeps the maps reports the casters and lamps' tiles of the fr
   assert.deepEqual(frame(true), [122, 5]);
   assert.deepEqual(frame(false), [122, 5]);
 });
+
+// LW-7: the renderer plans the halves before its queue wait (plan), draws the maps there when the rows are no newer than
+// the last frame drawn (takeMapsEarly: the order rule), and begin keeps them unless the camera left theirs.
+
+/** One frame of the renderer as it runs the tick: its plan for the frame after `drawn`, then begin on `frame`. */
+function earlyFrame(tick, drawn, rowsFrame, frame = drawn + 1, move = null) {
+  tick.plan(drawn + 1, false);
+  const early = tick.takeMapsEarly(rowsFrame, drawn);
+  if (move !== null) move();
+  tick.begin(frame, false);
+  return { early, maps: tick.drawMaps, late: tick.drawMaps && tick.drawMapsLate, light: tick.drawLight };
+}
+
+test('LW-7: the maps drawn before the queue wait stand; rows newer than the last frame drawn wait until after the sprites', async () => {
+  const px = await pixi();
+  px.lightingEnabled = true;
+  px.lighting.lightingRT = RenderTexture.create({ width: 64, height: 36 });
+  const tick = px.lightTick;
+  await atInterval(1, () => {
+    // Rows from frame 8, the last drawn 9: drawn early, and they stand.
+    assert.deepEqual(earlyFrame(tick, 9, 8), { early: true, maps: true, late: false, light: true });
+    assert.equal(tick.mapsLate, 0);
+    assert.deepEqual(Array.from(tick.mapsCamera), [0, 0, 1, 0], 'the maps\' half done around the early camera');
+    // Rows from the last frame drawn: still no newer than the frame to draw, whichever comes.
+    assert.deepEqual(earlyFrame(tick, 10, 10), { early: true, maps: true, late: false, light: true });
+    // Rows from frame 12 with 11 the last drawn: the frame to draw may be 11 again (no new queue), so they wait.
+    assert.deepEqual(earlyFrame(tick, 11, 12), { early: false, maps: true, late: true, light: true });
+    assert.equal(tick.mapsLate, 1, 'counted (RENDERER_STATS.MAPS_LATE)');
+    assert.equal(tick.drawMapsAgain, false, 'drawn once, after the sprites');
+    // No early part at all (a lockstep step: begin alone): after the sprites, as before.
+    tick.plan(13, false);
+    tick.begin(13, false);
+    assert.equal(tick.drawMapsLate, true);
+    assert.equal(tick.mapsLate, 2);
+  });
+});
+
+test('LW-7: a camera jump past the margin or a resize since the early maps draws them again after the sprites; a smaller move keeps them', async () => {
+  const px = await pixi();
+  px.lightingEnabled = true;
+  px.lighting.lightingRT = RenderTexture.create({ width: 64, height: 36 });
+  const tick = px.lightTick;
+  for (const n of [1, 2]) {
+    await atInterval(n, () => {
+      // Frame 20 is a maps' frame at 1 and at 2. A move under the limit (canvas px) keeps the early maps.
+      tick.forceNext();
+      let f = earlyFrame(tick, 19, 18, 20, () => { px._renderCameraX += (LIGHT_FOLLOW_MAX_PX - 2) / px._renderZoom; });
+      assert.deepEqual([f.early, f.maps, f.late], [true, true, false], `${n}: a small move: they stand`);
+      assert.equal(tick.earlyLeft, false);
+      assert.equal(tick.drawMapsAgain, false);
+      // Past it: drawn again around the camera now, counted.
+      const late = tick.mapsLate;
+      tick.forceNext();
+      f = earlyFrame(tick, 21, 20, 22, () => { px._renderCameraX += (LIGHT_FOLLOW_MAX_PX + 2) / px._renderZoom; });
+      assert.deepEqual([f.early, f.maps, f.late, f.light], [true, true, true, true], `${n}: a jump: drawn again, and the light`);
+      assert.equal(tick.earlyLeft, true);
+      assert.equal(tick.drawMapsAgain, true, 'drawn again: from the copy kept of the slot');
+      assert.equal(tick.mapsLate, late + 1);
+      assert.equal(tick.mapsCamera[0], px._renderCameraX, 'the maps\' camera is the frame\'s');
+      // A zoom that moves the far corner past it, and a turn, too.
+      tick.forceNext();
+      f = earlyFrame(tick, 23, 22, 24, () => { px._renderZoom *= 1.5; });
+      assert.equal(f.late, true, `${n}: a zoom`);
+      tick.forceNext();
+      f = earlyFrame(tick, 25, 24, 26, () => { px._renderCameraRot += 0.05; });
+      assert.equal(f.late, true, `${n}: a turn`);
+      // A resize between the early part and the frame (renderer.renderScale's level, a canvas resized).
+      tick.forceNext();
+      f = earlyFrame(tick, 27, 26, 28, () => { px.canvasWidth += 16; });
+      assert.equal(f.late, true, `${n}: a resize`);
+      assert.equal(tick.earlyLeft, true);
+    });
+  }
+});
+
+test('LW-7: above 1 the plan foresees the schedule; maps drawn early are the frame\'s maps whichever queue frame comes', async () => {
+  const px = await pixi();
+  px.lightingEnabled = true;
+  px.lighting.lightingRT = RenderTexture.create({ width: 64, height: 36 });
+  const tick = px.lightTick;
+  await atInterval(2, () => {
+    halves(tick, [1, 2, 3]);
+    // After frame 3: frame 4 is a maps' frame.
+    tick.plan(4, false);
+    assert.deepEqual([tick.planMaps, tick.planLight], [true, false]);
+    // After 4: 5 is the light's.
+    tick.begin(4, false);
+    tick.plan(5, false);
+    assert.deepEqual([tick.planMaps, tick.planLight], [false, true]);
+    tick.begin(5, false);
+    // The early part draws frame 6's maps, and the queue that comes is 7 (6 skipped): they are its maps, not late.
+    const f = earlyFrame(tick, 5, 4, 7);
+    assert.deepEqual(f, { early: true, maps: true, late: false, light: true });
+    assert.equal(tick.mapsFrame, 7);
+    // Frame 8 is a maps' frame by its number; 9 computes the light.
+    assert.deepEqual(halves(tick, [8, 9]), ['M', 'L']);
+  });
+});

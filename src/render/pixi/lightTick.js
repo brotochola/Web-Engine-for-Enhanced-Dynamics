@@ -25,6 +25,13 @@
  *
  * A frame the renderer falls behind on (a frame number skipped) still gets each half within N frames: a half is done when
  * its turn comes or when N frames passed since it was last done.
+ *
+ * LW-7: the renderer plans the halves before its wait for the queue (plan), for the frame after the last one drawn, from
+ * the camera it drew with last, and draws the maps there (takeMapsEarly) when their rows are no newer than the last queue
+ * frame drawn: it does not know yet which frame it draws, and rows newer than that frame are never drawn with its older
+ * sprites. The rest of the frame's work is begin's: maps drawn early stand unless the camera moved past LIGHT_FOLLOW_MAX_PX
+ * from that one or the canvas changed; then, or when they were not drawn early, the maps are drawn after the sprites
+ * (drawMapsLate; RENDERER_STATS.MAPS_LATE counts those frames).
  */
 
 import { LIGHT_FOLLOW_MAX_PX, LightingControl } from '../../core/lightingControl.js';
@@ -43,10 +50,27 @@ export class PixiLightTick {
     // The next frame computes both whatever its number (forceNext).
     this.forced = true;
     /**
-     * LW-6: the frames since the scene started whose maps were drawn out of the schedule at an interval above 1 (the
-     * branch below that draws both: a jump, a resize, a new interval, a resume; RENDERER_STATS.MAPS_LATE).
+     * LW-6, LW-7: the frames since the scene started whose maps were drawn after the sprites, not in the renderer's early
+     * part (RENDERER_STATS.MAPS_LATE): a camera jump or a resize since it, rows newer than the last frame drawn or no pack
+     * newer than the last maps' (pixiWorker.js _lightBeforeQueue), a frame whose maps the plan did not foresee (a jump at
+     * an interval above 1), and every frame in lockstep. A frame whose slot after the queue holds rows newer than the
+     * frame it draws counts too: its maps stand (the order rule) and the next frame draws them.
      */
     this.mapsLate = 0;
+    // LW-7: the halves plan() foresees for the frame after the last one drawn: the maps, the light.
+    this.planMaps = true;
+    this.planLight = true;
+    // LW-7: the maps were drawn in this frame's early part (takeMapsEarly), around earlyCamera ([x, y, zoom, turn]: the
+    // camera last drawn) on a canvas of earlyCanvas ([width, height]).
+    this.mapsEarly = false;
+    this.earlyCamera = new Float64Array(4).fill(NaN);
+    this.earlyCanvas = new Float64Array(2);
+    // LW-7 (begin): the camera moved past LIGHT_FOLLOW_MAX_PX, or turned, since the early camera, or the canvas changed
+    // since; and this frame's maps are drawn after the sprites (not drawn early, or drawn early around a camera it left).
+    this.earlyLeft = false;
+    this.drawMapsLate = false;
+    // LW-7: of those, maps the early part drew this frame, drawn again (from the copy kept of the light slot).
+    this.drawMapsAgain = false;
     // The frame numbers (the render queue's) the maps were last drawn on and the light last computed on.
     this.mapsFrame = 0;
     this.lightFrame = 0;
@@ -75,40 +99,117 @@ export class PixiLightTick {
   }
 
   /**
-   * This frame's halves, before its lights: drawMaps and drawLight.
+   * LW-7: the renderer's early part, before its wait for the queue: the halves it foresees (planMaps, planLight) for queue
+   * frame `frame`, the one after the last drawn (the queue that arrives may be another, or none), from the camera it drew
+   * with last.
+   * @param {number} frame
+   * @param {boolean} resuming
+   */
+  plan(frame, resuming) {
+    const n = LightingControl.frameInterval;
+    this.mapsEarly = false;
+    this._writeCamera(this.earlyCamera);
+    this.earlyCanvas[0] = this.worker.canvasWidth;
+    this.earlyCanvas[1] = this.worker.canvasHeight;
+    if (this._computesBoth(n, frame, resuming)) {
+      this.planMaps = true;
+      this.planLight = true;
+      return;
+    }
+    const mapsAge = frame - this.mapsFrame;
+    const lightAge = frame - this.lightFrame;
+    this.planMaps = frame % n === 0 || mapsAge >= n || mapsAge < 0;
+    this.planLight = frame % n === 1 || lightAge >= n || lightAge < 0;
+  }
+
+  /**
+   * LW-7, the order rule: whether the early part draws the planned maps from rows made from queue frame `rowsFrame` (0:
+   * none yet) when `drawn` is the last queue frame drawn. Rows newer than that may be newer than the frame this one draws
+   * (the early part does not know it yet): they wait for the queue, and the maps are drawn after the sprites. Maps drawn
+   * here are the maps' half done around the early camera.
+   * @returns {boolean}
+   */
+  takeMapsEarly(rowsFrame, drawn) {
+    this.mapsEarly = this.planMaps && rowsFrame <= drawn;
+    if (this.mapsEarly) this.mapsCamera.set(this.earlyCamera);
+    return this.mapsEarly;
+  }
+
+  /**
+   * This frame's halves, before its lights: drawMaps and drawLight, and whether the maps are drawn after the sprites
+   * (drawMapsLate: LW-7, those the early part did not draw, or drew around a camera this frame's left).
    * @param {number} frame the render queue's frame this frame draws (lastReadFrame; 0 or less: none read yet)
    * @param {boolean} resuming the first frame after a pause
    */
   begin(frame, resuming) {
     const n = LightingControl.frameInterval;
+    // LW-7: the maps the early part drew (takeMapsEarly), taken once; they stand unless the camera left theirs.
+    const drawnEarly = this.mapsEarly;
+    this.mapsEarly = false;
+    this.earlyLeft = this._earlyLeft();
+    const early = drawnEarly && !this.earlyLeft;
     // 1: both every frame (they stay true while the interval is 1).
-    if (n === 1 && this.interval === 1) return;
-    const changed = n !== this.interval;
+    if (n === 1 && this.interval === 1) {
+      this._mapsDrawn(frame, drawnEarly, early);
+      return;
+    }
+    const both = this._computesBoth(n, frame, resuming);
     this.interval = n;
-    if (n === 1 || changed || resuming || this.forced || frame <= 0 || this.worker.lighting.lightingRT === null || this._cameraJumped()) {
+    if (both) {
       // No target, no copy to show between computations: a frame without a light target draws the light on the stage.
       this.forced = false;
       // LW-6: the lighting worker packs the shadows and sweeps the walls at its next step whatever the schedule (this
       // frame's maps take the rows it made last).
       LightingControl.requestLightPack();
-      if (n > 1) this.mapsLate++;
       this.drawMaps = true;
       this.drawLight = true;
-      this.mapsFrame = frame;
+      this._mapsDrawn(frame, drawnEarly, early);
       this._lightComputed(frame);
-      this._writeCamera(this.mapsCamera);
       if (n === 1) this._releaseKept();
       return;
     }
     const mapsAge = frame - this.mapsFrame;
     const lightAge = frame - this.lightFrame;
-    this.drawMaps = frame % n === 0 || mapsAge >= n || mapsAge < 0;
+    // LW-7: maps the early part drew are this frame's maps whatever its number (the queue that came may not be the one
+    // the plan foresaw).
+    this.drawMaps = drawnEarly || frame % n === 0 || mapsAge >= n || mapsAge < 0;
     this.drawLight = frame % n === 1 || lightAge >= n || lightAge < 0;
     if (this.drawMaps) {
-      this.mapsFrame = frame;
-      this._writeCamera(this.mapsCamera);
+      this._mapsDrawn(frame, drawnEarly, early);
+    } else {
+      this.drawMapsLate = false;
+      this.drawMapsAgain = false;
     }
     if (this.drawLight) this._lightComputed(frame);
+  }
+
+  /** Whether `n` (lighting.updateInterval now) computes both halves at `frame` whatever its number. */
+  _computesBoth(n, frame, resuming) {
+    return n === 1 || n !== this.interval || resuming || this.forced || frame <= 0 || this.worker.lighting.lightingRT === null
+      || this._cameraJumped();
+  }
+
+  /**
+   * LW-7: whether the maps the early part drew no longer stand: the canvas changed, or the camera moved or zoomed past
+   * LIGHT_FOLLOW_MAX_PX, or turned, since the camera they were drawn around.
+   */
+  _earlyLeft() {
+    const w = this.worker;
+    if (this.earlyCanvas[0] !== w.canvasWidth || this.earlyCanvas[1] !== w.canvasHeight) return true;
+    return this._cameraLeft(this.earlyCamera);
+  }
+
+  /**
+   * The maps' half on `frame`: drawn early and standing (around the early camera, takeMapsEarly), or after the sprites
+   * (drawn again when the early part drew them: drawMapsAgain), counted.
+   */
+  _mapsDrawn(frame, drawnEarly, early) {
+    this.mapsFrame = frame;
+    this.drawMapsLate = !early;
+    this.drawMapsAgain = drawnEarly && !early;
+    if (early) return;
+    this._writeCamera(this.mapsCamera);
+    if (this.worker.lightingEnabled) this.mapsLate++;
   }
 
   /** The light computed this frame: its camera, its target as computed (no shift, no kept copy of it yet). */

@@ -1,12 +1,14 @@
 // LW-3: the light slots' state word (src/render/lightSlots.js). Every interleaving of the writer's and the reader's
-// steps, the one race inside a take, the number's wrap, and two real threads at it.
+// steps, the one race inside a take, the number's wrap, and two real threads at it. LW-7: the reader's copy of a slot
+// it gave back (keepLightSlot).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 import {
   LIGHT_SLOT_HELD_0, LIGHT_SLOT_SERIAL_SHIFT, lightSlotAcquire, lightSlotOf, lightSlotPublish, lightSlotPublished,
   lightSlotRelease, lightSlotSerial, lightSlotToWrite, lightSlotTryAcquire,
-  computeLightSlotBytes, createLightSlotViews, LIGHT_CAMERA_DOUBLES, LIGHT_HEADER_INTS,
+  computeLightSlotBytes, createLightSlotViews, LIGHT_CAMERA_DOUBLES, LIGHT_HEADER_INTS, LIGHT_HDR_STAMP_LIGHTS,
+  emptyLightSlotViews, keepLightSlot, keptLightSlotViews,
 } from '../../src/render/lightSlots.js';
 import {
   GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuQueueCaps,
@@ -263,4 +265,36 @@ test('a scene without shadows has empty light slots', () => {
   const v = createLightSlotViews(new SharedArrayBuffer(bytes), caps, 0);
   assert.equal(v.sun.length + v.stamp.length + v.stampLightIds.length + v.sunWays.length, 0);
   assert.ok(bytes <= 128, 'a header and a camera');
+});
+
+test('LW-7: the reader\'s copy of a slot keeps its header, camera and stamp lights after the slot is written again', () => {
+  const caps = gpuQueueCaps(5000, { enabled: true, shadows: true, maxLights: 64, maxShadowCastingLights: 48, maxShadowsPerLight: 512 });
+  const slot = createLightSlotViews(new SharedArrayBuffer(computeLightSlotBytes(caps)), caps, 0);
+  const kept = keptLightSlotViews(caps);
+  assert.equal(kept.stampLightIds.length, caps.maxStampLights, 'room for every stamp light');
+  assert.equal(kept.stamp.length + kept.sun.length, 0, 'no rows: a redraw draws the ones on the GPU');
+  for (let i = 0; i < LIGHT_HEADER_INTS; i++) slot.header[i] = 100 + i;
+  slot.header[LIGHT_HDR_STAMP_LIGHTS] = 3;
+  slot.camera.set([0.75, -12.5, 40.25, 0.1]);
+  slot.stampLightIds.set([7, 9, 11, 13]);
+  slot.stampLightFade.set([0.25, 0.5, 1, 0.125]);
+  keepLightSlot(kept, slot);
+  const header = Array.from(slot.header);
+  // The writer packs the slot again once it is given back.
+  slot.header.fill(0);
+  slot.camera.fill(0);
+  slot.stampLightIds.fill(0);
+  slot.stampLightFade.fill(0);
+  assert.deepEqual(Array.from(kept.header), header);
+  assert.deepEqual(Array.from(kept.camera), [0.75, -12.5, 40.25, 0.1]);
+  assert.deepEqual(Array.from(kept.stampLightIds.subarray(0, 3)), [7, 9, 11]);
+  assert.deepEqual(Array.from(kept.stampLightFade.subarray(0, 3)), [0.25, 0.5, 1]);
+  // More lights named than the copy has room for: as many as fit. An empty slot's: none, its header zeros.
+  const small = keptLightSlotViews({ ...caps, maxStampLights: 2 });
+  slot.stampLightIds.set([7, 9, 11, 13]);
+  keepLightSlot(small, { ...slot, header: Int32Array.from(header) });
+  assert.deepEqual(Array.from(small.stampLightIds), [7, 9]);
+  assert.deepEqual(Array.from(small.stampLightFade), [0, 0], 'the slot\'s fades, as written over');
+  keepLightSlot(kept, emptyLightSlotViews(caps));
+  assert.deepEqual(Array.from(kept.header), new Array(LIGHT_HEADER_INTS).fill(0));
 });

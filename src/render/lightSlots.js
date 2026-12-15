@@ -18,6 +18,9 @@
  * writeLightSlotHeader, lightSlotPublish, on the newest queue frame pre-render published), and Pixi the reader: it takes
  * the newest slot when it takes a queue frame and gives it back after the frame's maps (pixiWorker.js _takeLightSlot,
  * _giveLightSlotBack). A slot Pixi holds is skipped (the worker counts it: LIGHTING_STATS.PACKS_HELD).
+ * LW-7: Pixi holds it only while it reads it: in its early part before its queue wait while it draws the maps, or after
+ * the queue when the maps wait for it; it keeps a copy of the header and the stamp lights (keepLightSlot) for a frame that
+ * draws the maps again after the sprites.
  *
  * A slot (createLightSlotViews) holds one shadow pack: a header (LIGHT_HDR_*), the camera the rows were made for, then the
  * regions the GPU queue held up to version 9, with the same names, so the pack's kernels and the maps read them as they
@@ -201,6 +204,39 @@ export function emptyLightSlotViews(caps = null) {
   const views = createLightSlotViews(new ArrayBuffer(computeLightSlotBytes(null)), null, 0);
   views.caps = caps;
   return views;
+}
+
+/**
+ * LW-7: the reader's copy of what it reads from a slot after it gave the slot back (keepLightSlot): the header, the camera,
+ * and the stamp lights' entities and fades, room for `caps`' maxStampLights (gpuQueueCaps). Its regions of rows are
+ * empty: a frame that draws its maps again after the sprites draws the rows its first draw sent to the GPU.
+ */
+export function keptLightSlotViews(caps = null) {
+  const views = emptyLightSlotViews(caps);
+  const lightN = caps ? caps.maxStampLights | 0 : 0;
+  views.stampLightIds = new Uint32Array(lightN);
+  views.stampLightFade = new Float32Array(lightN);
+  return views;
+}
+
+/**
+ * LW-7: `src`'s header, camera and stamp lights (as many as its header names, at most the copy's room; a fade it lacks is
+ * 1) into `dst` (keptLightSlotViews), before the reader gives `src` back.
+ */
+export function keepLightSlot(dst, src) {
+  dst.header.set(src.header);
+  dst.camera.set(src.camera);
+  const ids = dst.stampLightIds;
+  const fades = dst.stampLightFade;
+  const srcIds = src.stampLightIds;
+  const srcFades = src.stampLightFade;
+  let n = src.header[LIGHT_HDR_STAMP_LIGHTS] | 0;
+  if (n > ids.length) n = ids.length;
+  if (n > srcIds.length) n = srcIds.length;
+  const faded = srcFades.length >= n ? n : 0;
+  for (let i = 0; i < n; i++) ids[i] = srcIds[i];
+  for (let i = 0; i < faded; i++) fades[i] = srcFades[i];
+  for (let i = faded; i < n; i++) fades[i] = 1;
 }
 
 /**
