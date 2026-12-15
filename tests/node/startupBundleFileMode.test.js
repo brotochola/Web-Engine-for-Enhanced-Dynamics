@@ -434,3 +434,11 @@ test("the file mode Box2D worker's pthread helpers load no sibling and no wasm (
   assert.deepEqual(calls.importScripts, []);
   assert.equal(calls.instantiateStreaming, 0);
 });
+
+// LW-5: the bundle starts a scene's workers by name, so every kind the bootstrap makes is a webpack entry and a bundle
+// worker; the lighting worker, which only a scene with lighting.shadows or lighting.walls starts, too.
+test('the build makes a file of every scene worker, the lighting worker too', async () => {
+  const { default: [workers] } = await import('../../webpack.config.js');
+  assert.ok(SCENE_WORKER_NAMES.includes('lightingWorker'));
+  for (const name of SCENE_WORKER_NAMES) assert.ok(`workers/${name}` in workers.entry, `workers/${name} is a webpack entry`);
+});

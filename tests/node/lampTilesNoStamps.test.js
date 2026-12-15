@@ -1,7 +1,8 @@
 // OL-5: a lamp's tile in the lamps' map came from the ids pre-render publishes, and it published them only in a frame with
 // a stamp row (a sprite caster stamped for some lamp). A scene whose only casters in the lamps' reach are volumes (a
 // street of houses with nobody near) gave no lamp a tile, and the houses cast no lamp shadow at all. On real workers:
-// pre-render names and orders the casting lamps without a stamp row; Pixi gives them tiles when a stamp row or a casting
+// the shadows' pack (pre-render's until LW-6, the lighting worker's since) names and orders the casting lamps without a
+// stamp row; Pixi gives them tiles when a stamp row or a casting
 // volume is there, and no tile with neither (an empty tile is read by every pixel of its lamp).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,9 +11,11 @@ import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Query } from '../../src/core/query.js';
+import { gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import {
-  computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, GPU_HDR_STAMP, GPU_HDR_STAMP_LIGHTS,
-} from '../../src/render/gpuQueueLayout.js';
+  LIGHT_HDR_STAMP, LIGHT_HDR_STAMP_LIGHTS, computeLightSlotBytes, createLightSlotViews,
+} from '../../src/render/lightSlots.js';
+import { cameraFloorScaleY } from '../../src/util/cameraView.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const N = 4;
@@ -38,25 +41,30 @@ function world() {
   LightEmitter.elevation.set([80, 80, 80, 0]);
 }
 
+/** LW-3: a light slot (the shadow rows' place since they left the GPU queue) for this scene's caps. */
 function queue() {
   const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: CAST_LIGHTS });
-  return { caps, views: createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps) };
+  return { caps, views: createLightSlotViews(new SharedArrayBuffer(computeLightSlotBytes(caps)), caps, 0) };
 }
 
-/** A pre-render worker ready to choose its casting lamps: the fields its init gives it from a scene with shadows. */
+/**
+ * The lighting worker's shadows' pack (LW-2: a ShadowPack; pre-render's until LW-6) ready to choose its casting lamps: what
+ * its bind gives it from a scene
+ * with shadows (no lighting.shadowResolution: 0.25), and a frame's camera and canvas.
+ */
 async function preRender() {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  pre.config = { ...(pre.config || {}), lighting: {} };
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  const pre = worker._shadowPack;
+  pre._floorScaleY = cameraFloorScaleY({ ...(worker.config || {}), lighting: {} });
+  pre._shadowResolution = 0.25;
   pre._queryLightEmitter = 1;
   pre._stampLights = Array.from({ length: N }, () => ({
     id: 0, x: NaN, y: NaN, intensity: NaN, rangeSq: NaN, sqrtI: NaN, distSq: NaN, maxShadows: 0,
     coneDirX: NaN, coneDirYW: NaN, coneCos: NaN, coneInvSpan: NaN, invG2: NaN, shade: NaN, fade: NaN,
   }));
-  pre._frameCameraZoom = 1;
-  pre._frameCameraX = 0;
-  pre._frameCameraY = 0;
-  pre.canvasWidth = 800;
-  pre.canvasHeight = 600;
+  pre.input.camera.set([1, 0, 0, 0]);
+  pre.input.canvas[0] = 800;
+  pre.input.canvas[1] = 600;
   pre.maxShadowCastingLights = CAST_LIGHTS;
   return pre;
 }
@@ -74,7 +82,7 @@ async function withLights(run) {
   }
 }
 
-test('OL-5: pre-render names the casting lamps in a frame with no stamp row, the nearest first', async () => {
+test('OL-5: the shadows\' pack names the casting lamps in a frame with no stamp row, the nearest first', async () => {
   world();
   await withLights(async () => {
     const pre = await preRender();
@@ -111,13 +119,13 @@ test('OL-5: a lamp near the cut fades in a frame with no stamp row too', async (
 test('OL-5: Pixi gives the named lamps tiles for a stamp row or a casting volume, and none with neither', async () => {
   world();
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const { views: gpu } = queue();
-  gpu.stampLightIds[0] = 1;
-  gpu.stampLightIds[1] = 2;
-  gpu.stampLightFade[0] = 1;
-  gpu.stampLightFade[1] = 1;
-  gpu.header[GPU_HDR_STAMP_LIGHTS] = 2;
-  px._gpuQueueRead = gpu;
+  const { views: slot } = queue();
+  slot.stampLightIds[0] = 1;
+  slot.stampLightIds[1] = 2;
+  slot.stampLightFade[0] = 1;
+  slot.stampLightFade[1] = 1;
+  slot.header[LIGHT_HDR_STAMP_LIGHTS] = 2;
+  px._lightRead = slot;
   px._groundInvScaleY = 1;
   px.lampMap._uploadTiles = () => {};
 
@@ -127,7 +135,7 @@ test('OL-5: Pixi gives the named lamps tiles for a stamp row or a casting volume
   assert.equal(px.lighting.lampTileOf[1], -1);
   assert.equal(px.lighting.lampTileOf[2], -1);
 
-  // A volumes' layer with triangles (a house): each named lamp takes its tile, in pre-render's order.
+  // A volumes' layer with triangles (a house): each named lamp takes its tile, in the shadows' pack's order.
   const volumes = { sunProjected: true, uvFillBatch: { geometry: { instanceCount: 1 } } };
   px.customLayers.list = [volumes];
   px.lampMap.readTiles();
@@ -143,7 +151,7 @@ test('OL-5: Pixi gives the named lamps tiles for a stamp row or a casting volume
   assert.equal(px.lighting.lampTileOf[1], -1);
 
   // A stamp row alone, as ever.
-  gpu.header[GPU_HDR_STAMP] = 3;
+  slot.header[LIGHT_HDR_STAMP] = 3;
   px.lampMap.readTiles();
   assert.equal(px.lampMap.tileCount, 2);
   assert.equal(px.lighting.lampTileOf[2], 1);
@@ -163,20 +171,20 @@ test('N-413: zoomed out each casting lamp keeps fewer casters, 5 % of its pool i
     const { caps, views } = queue();
     pre.gpuQueueCaps = caps;
     pre.maxShadowsPerLight = 512;
-    pre.config.lighting.shadowResolution = 0.5;
+    pre._shadowResolution = 0.5;
     // At zoom 1 (0.5 texels a px) the lamps keep maxShadowsPerLight.
     pre._stampAgainstSun(views, views.sun, 0, 0, 0, 1);
     assert.deepEqual(pre._stampLights.slice(0, CAST_LIGHTS).map((L) => L.maxShadows), [0, 0]);
     // At zoom 0.25 (0.125 texels a px): a pool of 200 px keeps round(pi 200² 0.125² 0.05) = 98.
-    pre._frameCameraZoom = 0.25;
+    pre.input.camera[0] = 0.25;
     pre._stampAgainstSun(views, views.sun, 0, 0, 0, 1);
     assert.deepEqual(pre._stampLights.slice(0, CAST_LIGHTS).map((L) => L.maxShadows), [98, 98]);
     // Never under 16, never over maxShadowsPerLight.
-    pre._frameCameraZoom = 0.05;
+    pre.input.camera[0] = 0.05;
     pre._stampAgainstSun(views, views.sun, 0, 0, 0, 1);
     assert.deepEqual(pre._stampLights.slice(0, CAST_LIGHTS).map((L) => L.maxShadows), [16, 16]);
     pre.maxShadowsPerLight = 40;
-    pre._frameCameraZoom = 0.25;
+    pre.input.camera[0] = 0.25;
     pre._stampAgainstSun(views, views.sun, 0, 0, 0, 1);
     assert.deepEqual(pre._stampLights.slice(0, CAST_LIGHTS).map((L) => L.maxShadows), [40, 40]);
   });

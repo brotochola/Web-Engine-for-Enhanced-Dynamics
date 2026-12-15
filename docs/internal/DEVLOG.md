@@ -6,6 +6,52 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 15 December 2026 — The Light Leaves Pre-Render
+
+**The light's CPU work has a worker of its own** (E-563, `LIGHTING_WORKER_PLAN.md`). Until today pre-render did it every
+frame, between culling and publishing the queue:
+
+- the shadow casters' rows for the sun;
+- each lamp's nearest casters;
+- the walls' sweep.
+
+Everything after pre-render waited for it. Now pre-render publishes and a lighting worker reads that published queue
+in the vsync nobody writes it. The renderer draws the light that worker finished the frame before. Nobody waits for it.
+The price is a shadow cast from where its caster was two frames ago: about 20 px behind a runner at 600 px/s. The owner
+chose margin to run in parallel over freshness.
+
+**What it bought.** In Predator with about 50 000 entities in view and 48 lamps that cast, pre-render's own step went:
+
+- from 8.74 to 5.27 ms at interval 2;
+- from 7.64 to 4.98 ms at interval 1;
+- from 11.15 to 8.26 ms on the Radeon, which drew 4 % more frames.
+
+The lighting worker takes 1.4 to 3.5 ms beside it. The renderer prepares its light before it waits for the queue, so its
+part after pre-render's publish got shorter too.
+
+**What it cost, and what it taught.**
+
+- **Stale rows.** The first build stepped on the display's frame and sometimes saw two publishes between two steps. At
+  interval 2 the one it missed was the one to pack, and 46 of 1852 map frames drew rows three frames old. It now steps
+  on each publish, and the renderer takes early rows from the frame after the last one it drew.
+- **Four cores.** On a machine held to four cores, the new thread takes time that physics and spatial needed, about 10 to
+  15 %. On the full machine nobody notices.
+- **The owner's idea of half the lamps a frame.** It was measured before any code and parked: the light's
+  every-other-frame work loses no frame on either GPU, and the renderer already splits its maps and its light pass over
+  two frames.
+
+**And a bigger question.** The owner asked why the workers wait for each other at all. The frame chain (each stage
+waits for this vsync's output of the one before) was measured against a pipe where nobody waits:
+
+| | the chain | the pipe |
+| --- | --- | --- |
+| Input lag | 5 ms | 36 ms |
+| CPU | about 6 ms a frame less | |
+| People at the edge | | about 15 % more |
+
+The next plan keeps the chain's lag and takes the pipe's capacity: the simulation of frame N+1 runs while frame N is
+drawn (E-661).
+
 ## Tuesday 15 December 2026 — The Walls Swept Only When the Light Reads Them
 
 **The first step toward the lighting worker** (E-658, `LIGHTING_WORKER_PLAN.md` LW-4). With `lighting.updateInterval`

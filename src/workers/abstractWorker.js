@@ -358,6 +358,22 @@ export class AbstractWorker {
   }
 
   /**
+   * The config section whose fixedFps / noLimitFPS set this worker's frame rate (read at init): the one named after its
+   * class, pre-render's and the renderer's under their keys (N-303 CR-21: the renderer's class is PixiRenderer, so its
+   * alias was 'pixi' in name only and the Pixi worker read the key again itself). A worker that steps with the display
+   * and has no such key returns null (LW-5: the lighting worker; a key for it would be a public knob).
+   * @returns {string|null}
+   */
+  _frameRateConfigSection() {
+    const workerType = this.constructor.name.replace('Worker', '').toLowerCase();
+    const configKeyAliases = {
+      prerender: 'preRender',
+      pixirenderer: 'renderer',
+    };
+    return configKeyAliases[workerType] || workerType;
+  }
+
+  /**
    * The frame meters every worker publishes whether detailed stats are on or
    * not (E-01): the protocol decides on runs with them off. FPS, STEP_MS,
    * IDLE_MS (the gap before this frame) and WAIT_MS (blocked on a sibling,
@@ -590,14 +606,9 @@ export class AbstractWorker {
     // Boot: query/explode throw if no WASM worker. Not a per-tick gate.
     Box2d.physicsWorkerAbsent = data.config?.physics?.enabled === false;
 
-    // Check nested config for fixedFps / noLimitFPS (class name → config key). N-303 CR-21: the renderer's class is
-    // PixiRenderer, so its alias was 'pixi' in name only and the Pixi worker read the key again itself.
-    const workerType = this.constructor.name.replace('Worker', '').toLowerCase();
-    const configKeyAliases = {
-      prerender: 'preRender',
-      pixirenderer: 'renderer',
-    };
-    const workerConfig = this.config[configKeyAliases[workerType] || workerType] || {};
+    // Check nested config for fixedFps / noLimitFPS (the section _frameRateConfigSection names).
+    const section = this._frameRateConfigSection();
+    const workerConfig = (section !== null && this.config[section]) || {};
     const fixedFps = Number(workerConfig.fixedFps);
     if (fixedFps > 0) {
       this.fixedFps = fixedFps;

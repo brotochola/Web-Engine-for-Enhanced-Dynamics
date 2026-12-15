@@ -1,6 +1,6 @@
 // E-76 W2b: pre-render's visibility pass with each light's neighbour gather in visibilityGather.wasm, on a real
 // worker initialized through its own init path with every column the gather reads in one memory (as Phase 4 lays
-// them in Box2D's block: tests/helpers/visibilityWired.mjs bootPreRenderGather), against the same worker gathering
+// them in Box2D's block: tests/helpers/visibilityWired.mjs bootWallsGather), against the same worker gathering
 // through the kernel's JS twin (tests/reference/visibilityGatherJs.mjs, pre-render's own JS gather until CR-38) on
 // the same memory. The scene: lights among rotated boxes,
 // circles, convex polygons, half-blocking occluders, offset colliders and compound rings (W1 rasters those from
@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { bootPreRenderGather, compareRows, makeScene, rowWalls, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
+import { bootWallsGather, compareRows, makeScene, rowWalls, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
 import { collectSolidJs } from '../reference/visibilitySweepJs.mjs';
 import { visibilityGatherJs } from '../reference/visibilityGatherJs.mjs';
 
@@ -26,8 +26,8 @@ function frames(boot, scene) {
   return out;
 }
 
-function countGather(pre) {
-  const g = pre._visGather;
+function countGather(driver) {
+  const g = driver._wallRows._visGather;
   const calls = { n: 0 };
   for (const key of ['gather16', 'gather32']) {
     const fn = g[key];
@@ -55,17 +55,17 @@ function sameFrames(js, k, label) {
 async function compare(seed, sceneOpts, bootOpts, label, rasterJs = false) {
   const scene = makeScene(seed, sceneOpts);
   // The JS gather: the kernel's JS twin in its place, on the same placed memory.
-  const jsBoot = await bootPreRenderGather(scene, bootOpts);
-  assert.ok(jsBoot.pre._visGather, `${label}: the kernel is bound`);
-  jsBoot.pre._visGather = visibilityGatherJs(jsBoot.pre);
-  if (rasterJs) jsBoot.pre._visCollectSolid = collectSolidJs;
-  assert.equal(jsBoot.pre._visMemory, jsBoot.memory, `${label}: the visibility memory is placed in the shared memory`);
+  const jsBoot = await bootWallsGather(scene, bootOpts);
+  assert.ok(jsBoot.driver._wallRows._visGather, `${label}: the kernel is bound`);
+  jsBoot.driver._wallRows._visGather = visibilityGatherJs(jsBoot.driver);
+  if (rasterJs) jsBoot.driver._wallRows._visCollectSolid = collectSolidJs;
+  assert.equal(jsBoot.driver._wallRows._visMemory, jsBoot.memory, `${label}: the visibility memory is placed in the shared memory`);
   const js = frames(jsBoot, scene);
-  const kBoot = await bootPreRenderGather(scene, bootOpts);
-  if (rasterJs) kBoot.pre._visCollectSolid = collectSolidJs;
-  assert.ok(kBoot.pre._visGather, `${label}: the kernel is bound`);
-  assert.equal(kBoot.pre._visMemory, kBoot.memory);
-  const calls = countGather(kBoot.pre);
+  const kBoot = await bootWallsGather(scene, bootOpts);
+  if (rasterJs) kBoot.driver._wallRows._visCollectSolid = collectSolidJs;
+  assert.ok(kBoot.driver._wallRows._visGather, `${label}: the kernel is bound`);
+  assert.equal(kBoot.driver._wallRows._visMemory, kBoot.memory);
+  const calls = countGather(kBoot.driver);
   const k = frames(kBoot, scene);
   const n = sameFrames(js, k, label);
   // A light that casts no shadow (castShadows 0) gathers nothing: only the others call the kernel, each once a

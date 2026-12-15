@@ -1,9 +1,9 @@
 // The WASM visibility gather (E-76 W2b): loads visibilityGather.wasm onto the render-queue memory (Phase 4: Box2D's
 // block), where the scene keeps every column one light's neighbour walk reads (Transform, Collider, LightOccluder,
-// RigidBody and the published poses, Grid's neighbour rows) and pre-render's visibility regions it packs into
+// RigidBody and the published poses, Grid's neighbour rows) and the lighting worker's visibility regions it packs into
 // (visibilityMemory.js, placed there). gather_light does _buildVisibilityPolygonsSwept's neighbour loop for one
 // light; the compound solids come back as event records, in neighbour order, for the JS (the W1 raster). The kernel
-// can also send an event a packed occluder (the old fan pass's self-lit candidates, `selfLit`): pre-render no longer
+// can also send an event a packed occluder (the old fan pass's self-lit candidates, `selfLit`): the walls' sweep no longer
 // asks for them (OL-15), and the branch goes with the kernel's next build.
 
 import { loadWasmKernel } from '../../util/wasmKernel.js';
@@ -103,7 +103,7 @@ export async function bindVisibilityGather(memory, v, vm) {
 /**
  * The column table for this frame (the published pose generations move each frame) and b.gather for the
  * neighbour rows' width. False when a column the gather reads is not in the memory, or a row could hold more
- * neighbours than the event records: no wall stops a lamp that frame, and pre-render says so once (CR-38: there is
+ * neighbours than the event records: no wall stops a lamp that frame, and the lighting worker says so once (CR-38: there is
  * no JS gather; its twin for the tests is tests/reference/visibilityGatherJs.mjs).
  */
 export function writeGatherColumns(b, worker, Grid, Transform, Collider, LightOccluder, ColliderFixture, selfLit, occCodeByte = 0) {
@@ -142,7 +142,8 @@ export function writeGatherColumns(b, worker, Grid, Transform, Collider, LightOc
   const heads = ColliderFixture.head;
   ok &= putColumn(t, SLOT.cFixtures, heads ? Collider.fixtureCount : null, false, buffer);
   t[SLOT.fHeads] = heads ? heads.length : 0;
-  const bodies = worker._poseX && worker._rbActive ? worker._rbActive : null;
+  // LW-6: the pose source's columns are empty without physics or before its first publish (wallPoseLatch.js).
+  const bodies = worker._poseX.length !== 0 && worker._rbActive.length !== 0 ? worker._rbActive : null;
   const live = bodies !== null;
   ok &= putColumn(t, SLOT.bActive, bodies, false, buffer);
   ok &= putColumn(t, SLOT.pX, live ? worker._poseX : null, live, buffer);
@@ -150,7 +151,7 @@ export function writeGatherColumns(b, worker, Grid, Transform, Collider, LightOc
   ok &= putColumn(t, SLOT.pRotC, live ? worker._poseRotC : null, live, buffer);
   ok &= putColumn(t, SLOT.pRotS, live ? worker._poseRotS : null, live, buffer);
   // The generation before it: none until the second publish (0, and the kernel does not interpolate).
-  const prev = live && Boolean(worker._prevPoseX);
+  const prev = live && worker._prevPoseX.length !== 0;
   ok &= putColumn(t, SLOT.qX, prev ? worker._prevPoseX : null, false, buffer);
   ok &= putColumn(t, SLOT.qY, prev ? worker._prevPoseY : null, prev, buffer);
   ok &= putColumn(t, SLOT.qRotC, prev ? worker._prevPoseRotC : null, prev, buffer);

@@ -24,7 +24,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
 const require = createRequire(import.meta.url);
 const TESTS_DIR = path.join(root, 'tests') + path.sep;
-const SCENE_WORKERS = ['spatialWorker', 'logicWorker', 'pixiWorker', 'particleWorker', 'preRenderWorker', 'customWorkerHost'];
+const SCENE_WORKERS = ['spatialWorker', 'logicWorker', 'pixiWorker', 'particleWorker', 'preRenderWorker', 'lightingWorker', 'customWorkerHost'];
 
 /** How a kernel's report (writeReport) leaves d8, which writes no files: one line, this and the JSON text as a string. */
 export const REPORT_MARK = '@@kernel-report ';

@@ -189,5 +189,5 @@ With decals and decorations gone and the lists added, the particle worker become
 bullets, navigation and the entity lists. Its name says less of what it does. A rename touches the stats and the docs,
 and any public name is the owner's decision. It is not part of this plan.
 
-The owner proposed `MiscWorker` (2026-12-14). Another option is `EngineWorker`: what it keeps is the engine's own work,
-none of the game's code, while the logic workers run the game. Not decided.
+The owner proposed `MiscWorker` (2026-12-14). **Decided 2026-12-15 (R-2854): the name is `MiscWorker`.** The plan
+starts right after the lighting worker's plan is done (R-2853).

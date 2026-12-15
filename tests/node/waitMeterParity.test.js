@@ -29,6 +29,7 @@ import {
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
+  LIGHTING_STATS,
 } from '../../src/util/workersUtils.js';
 import { waitMeterMs, resetWaitMeter, WAIT_METER_GLOBAL_KEY } from '../../src/util/waitMeter.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
@@ -45,6 +46,7 @@ const SCHEMAS = [
   ['SPATIAL_STATS', SPATIAL_STATS],
   ['LOGIC_STATS', LOGIC_STATS],
   ['PRE_RENDER_STATS', PRE_RENDER_STATS],
+  ['LIGHTING_STATS', LIGHTING_STATS],
 ];
 
 test('every worker schema exposes WAIT_MS and IDLE_MS', () => {
@@ -87,6 +89,7 @@ test('multi-worker buffer sizes cover the stride', () => {
   assert.equal(PHYSICS_STATS.BUFFER_SIZE, PHYSICS_STATS.STRIDE_FLOATS * 4);
   assert.equal(PRE_RENDER_STATS.BUFFER_SIZE, PRE_RENDER_STATS.STRIDE_FLOATS * 4);
   assert.equal(PRE_RENDER_STATS.BUFFER_SIZE_PER_WORKER, PRE_RENDER_STATS.STRIDE_FLOATS * 4);
+  assert.equal(LIGHTING_STATS.BUFFER_SIZE, LIGHTING_STATS.STRIDE_FLOATS * 4);
   for (const [n, s] of [['SPATIAL', SPATIAL_STATS], ['LOGIC', LOGIC_STATS]]) {
     assert.equal(s.BUFFER_SIZE_PER_WORKER, s.STRIDE_FLOATS * 4, n);
   }
@@ -278,6 +281,7 @@ test('every worker publishes its frame meters with detailed stats off', async ()
     ['logicWorker.js', 'logicWorker', LOGIC_STATS],
     ['particleWorker.js', 'particleWorker', PARTICLE_STATS],
     ['preRenderWorker.js', 'preRenderWorker', PRE_RENDER_STATS],
+    ['lightingWorker.js', 'lightingWorker', LIGHTING_STATS],
   ]) {
     const w = await loadWorker(file, key);
     w.stats = new Float32Array(schema.STRIDE_FLOATS);

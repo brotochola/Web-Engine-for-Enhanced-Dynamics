@@ -8,6 +8,7 @@ import {
   LOGIC_STATS,
   PRE_RENDER_STATS,
   CUSTOM_STATS,
+  LIGHTING_STATS,
   createStatsReader,
   createMultiWorkerStatsReaderArray,
 } from '../../../util/workersUtils.js';
@@ -61,6 +62,7 @@ export class StatsCollector {
       gpu: { values: new Array(60).fill(0), index: 0, sum: 0 },
       particle: this._createSmoother(),
       physics: this._createSmoother(),
+      lighting: this._createSmoother(),
       preRender: [],
       spatial: [],
       logic: [],
@@ -91,6 +93,8 @@ export class StatsCollector {
       renderer: buffers.rendererStats ? createStatsReader(buffers.rendererStats, RENDERER_STATS) : null,
       particle: buffers.particleStats ? createStatsReader(buffers.particleStats, PARTICLE_STATS) : null,
       physics: buffers.physicsStats ? createStatsReader(buffers.physicsStats, PHYSICS_STATS) : null,
+      // LW-5: null in a scene without the lighting worker (the panel then has no row for it).
+      lighting: buffers.lightingStats ? createStatsReader(buffers.lightingStats, LIGHTING_STATS) : null,
       spatial: buffers.spatialStats
         ? createMultiWorkerStatsReaderArray(buffers.spatialStats, SPATIAL_STATS, spatialCount)
         : [],

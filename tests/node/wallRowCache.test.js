@@ -1,5 +1,5 @@
 // OL-9 (lighting.wallCache): a lamp's row is kept while what goes into its sweep is the same, and its sweep is skipped.
-// On a real pre-render worker (tests/helpers/visibilityWired.mjs), both gathers: the same frames run with the cache off
+// On a real lighting worker (tests/helpers/visibilityWired.mjs; pre-render's sweep until LW-6), both gathers: the same frames run with the cache off
 // and with it on, the two write buffers taking turns as in the frame loop. Every frame must publish the same lamps and
 // the same rows, bit for bit, whatever moved: a wall, a lamp, a wall's opacity, a lamp's reach, a lamp out of the frame
 // and back (its row's place moves), a compound solid. And a still scene must stop sweeping.
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { WALL_VERT0 } from '../../src/render/visibility/lampWallRow.js';
 import { mulberry32 } from '../bench/benchMath.js';
-import { bootPreRenderGather, makeScene, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
+import { bootWallsGather, makeScene, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
 import { visibilityGatherJs } from '../reference/visibilityGatherJs.mjs';
 
 const SCENE = { lights: 24, boxes: 150, circles: 50, polygons: 30, rings: 5, blockHalf: 0.25 };
@@ -43,7 +43,7 @@ function published(rows) {
 async function play(boot, seed, steps, wallCache) {
   const scene = stillScene(seed);
   const b = await boot(scene, { wallCache, maxNeighbors: 512 });
-  const kernel = b.pre._visSweep;
+  const kernel = b.driver._wallRows._visSweep;
   const sweep = kernel.sweep;
   let calls = 0;
   kernel.sweep = (...args) => {
@@ -57,7 +57,7 @@ async function play(boot, seed, steps, wallCache) {
     writeFrame(b, 0);
     for (const lamp of hidden) LightEmitter.active[lamp] = 0;
     // The frame loop's turn of the two buffers (selectWriteBuffers).
-    b.pre._wallRowsWrite = b.pre._wallRowBuffers[f & 1];
+    b.driver._wallRows._wallRowsWrite = b.driver._wallRows._wallRowBuffers[f & 1];
     calls = 0;
     frames.push(published(runFrame(b)));
     sweeps.push(calls);
@@ -148,12 +148,12 @@ function randomSteps(seed, count) {
 
 /** CR-38: the gather's JS twin in the kernel's place (tests/reference/visibilityGatherJs.mjs). */
 async function bootPreRenderTwin(scene, opts) {
-  const boot = await bootPreRenderGather(scene, opts);
-  boot.pre._visGather = visibilityGatherJs(boot.pre);
+  const boot = await bootWallsGather(scene, opts);
+  boot.driver._wallRows._visGather = visibilityGatherJs(boot.driver);
   return boot;
 }
 
-for (const [name, boot] of [['the gather\'s JS twin', bootPreRenderTwin], ['visibilityGather.wasm', bootPreRenderGather]]) {
+for (const [name, boot] of [['the gather\'s JS twin', bootPreRenderTwin], ['visibilityGather.wasm', bootWallsGather]]) {
   test(`OL-9: a kept row is the row the sweep would write, through every kind of change (${name})`, async () => {
     const off = await play(boot, 0x0919, story(), false);
     const on = await play(boot, 0x0919, story(), true);

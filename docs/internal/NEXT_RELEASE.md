@@ -5,9 +5,29 @@ empties it.
 
 In the next release (since v0.20.0):
 
-- **With `lighting.updateInterval` at 2 or more, pre-render sweeps the walls only on the frames the light is drawn**
-  (E-658). A light frame drawn in between (a camera jump, a resize) uses the last sweep, at most N − 1 frames old, as
-  the shadow maps already did. visPolyStressScene at interval 2: pre-render 6.00 to 3.10 ms a frame.
+**In short.** The light's CPU work runs in a worker of its own, a frame or two behind the sprites, and nobody waits for
+it. In Predator's heavy case pre-render's step fell 35 to 40 % (21 % on the Radeon).
+
+- **A lighting worker** (E-563, `src/workers/lightingWorker.js`). A scene whose light is on with shadows or walls
+  (`lighting.shadows`, `lighting.walls`) starts one; there is no setting for it.
+  - It packs the shadow casters for the sun and the lamps and sweeps the walls, from the newest render queue
+    pre-render published. It steps on each publish.
+  - The renderer draws the light it finished the frame before. Pre-render does no light work.
+  - `scene.workers.lighting` is the worker (`null` without one), and the performance panel has a Lighting row.
+  - Predator, about 50 000 entities in view and 48 lamps that cast: pre-render 8.74 → 5.27 ms a frame at interval 2,
+    7.64 → 4.98 at interval 1, 11.15 → 8.26 on the Radeon. The lighting worker takes 1.4 to 3.5 ms beside it.
+  - On a machine held to four cores, physics and spatial read about 10 to 15 % slower: the light's thread takes a core
+    they used.
+- **Shadows are cast from where the casters were two frames before.**
+  - A moving caster's shadow trails it by two frames: about 20 px at 600 px/s.
+  - At `lighting.updateInterval` N a shadow is up to N + 1 frames old (N − 1 before).
+  - With `lighting.walls`, a new lamp (a flash) shows a frame or two late, until its walls are swept.
+  - A camera cut shows the old view's shadows for two frames.
+- **The walls are swept only on the frames the light is drawn**, with `lighting.updateInterval` at 2 or more (E-658). A
+  light frame drawn in between (a camera jump, a resize) uses the last sweep. In visPolyStressScene at interval 2, the
+  sweep in pre-render went from 6.00 to 3.10 ms a frame; the lighting worker now does it.
+- **The performance panel shows each worker's mean step over the frames since its last refresh**, not the last
+  frame's: a worker that works every other frame no longer reads 0.01 ms.
 
 In v0.20.0 (since v0.19.0):
 

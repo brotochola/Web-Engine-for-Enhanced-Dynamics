@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const preRender = readFileSync(join(root, 'src/workers/preRenderWorker.js'), 'utf8');
 const pixi = readFileSync(join(root, 'src/workers/pixiWorker.js'), 'utf8');
+const pixiLighting = readFileSync(join(root, 'src/render/pixi/lighting.js'), 'utf8');
 const defaults = readFileSync(join(root, 'src/util/configDefaults.js'), 'utf8');
 
 test('preRenderWorker only writes sortKey; never CPU-sorts the queue', () => {
@@ -78,11 +79,16 @@ test('preRender writes the SoA row and the CPU painter packs it', () => {
   assert.doesNotMatch(preRender, /_writeSpriteKeys/);
 });
 
-test('visible lights SAB fills even when shadows are off', () => {
-  assert.match(preRender, /_collectVisibleLights\(\)/);
-  const updateCall = preRender.indexOf('this._collectVisibleLights();');
-  const packCall = preRender.indexOf('this._packGpuQueues(');
-  assert.ok(updateCall >= 0 && packCall >= 0 && updateCall < packCall);
+// LW-6: the list of lights in view is Pixi's (VisibleLights, made at the start of the frame's light), not pre-render's: it
+// is made whatever the shadows, before the lights' inputs are read from it.
+test('the list of lights in view is made even when shadows are off', () => {
+  assert.doesNotMatch(preRender, /_collectVisibleLights/);
+  assert.match(pixi, /this\._visibleLights\.collect\(list, /);
+  const draw = pixiLighting.slice(pixiLighting.indexOf('drawFrameLights(light = true, maps = true, prepared = false) {'));
+  const listCall = draw.indexOf('this.worker._collectVisibleLights();');
+  const readCall = draw.indexOf('this.computeVisibleLights();');
+  assert.ok(listCall >= 0 && readCall >= 0 && listCall < readCall);
+  assert.doesNotMatch(draw.slice(0, listCall), /shadow/i);
   assert.doesNotMatch(preRender, /buildShadowRenderQueue/);
   assert.doesNotMatch(preRender, /shadowRenderQueueCount/);
 });

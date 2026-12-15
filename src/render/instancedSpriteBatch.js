@@ -3426,7 +3426,7 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * DX-ONEPATH item 4: a GPU queue buffer's casters' records (pre-render's keyed scan `frame` listed `count` updates
+   * DX-ONEPATH item 4: a light slot's casters' records (the lighting worker's keyed scan `frame` listed `count` updates
    * in `list`: every record that moved since the WAYS_DRAWN it read) into the table, the texture rows (WebGL) or the
    * keys (WebGPU) they span uploaded, and WAYS_DRAWN moved to that scan. A scan's list taken once.
    * @param {number} frame

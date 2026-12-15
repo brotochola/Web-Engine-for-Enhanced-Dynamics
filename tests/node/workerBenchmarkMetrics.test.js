@@ -250,3 +250,26 @@ test('without the totals module the reader stays sampled', () => {
   assert.ok(summary.workers.every((w) => w.exact === null));
   assert.equal(summary.mainThread.exactFPS, null);
 });
+
+// LW-5: the lighting worker's row follows pre-render's and the custom workers' (frameRateData's order); a scene without
+// the worker has no row, and its reader reads the worker's own stats block.
+test('the lighting worker\'s row follows the custom workers\', and only a scene with it has one', async () => {
+  const { LIGHTING_STATS } = await import('../../src/util/workersUtils.js');
+  const layout = getWorkerFrameRateLayout({ spatialWorkerCount: 1, logicWorkerCount: 1, customWorkerCount: 2, lightingWorker: true });
+  // spatial0 0, physics 1, renderer 2, particle 3, logic0 4, preRender 5, two custom copies 6 and 7.
+  assert.deepEqual(layout.at(-1), { id: 'lighting', type: 'lighting', workerIndex: 0, frameRateIndex: 8 });
+  assert.equal(getWorkerFrameRateLayout({ spatialWorkerCount: 1, logicWorkerCount: 1 }).some((e) => e.type === 'lighting'), false);
+
+  const scene = createBenchmarkSceneStub();
+  assert.equal(createWorkerBenchmarkReader(scene).workerLayout.some((e) => e.type === 'lighting'), false);
+  scene.buffers.lightingStats = new SharedArrayBuffer(LIGHTING_STATS.BUFFER_SIZE);
+  const lighting = createStatsWriter(scene.buffers.lightingStats, LIGHTING_STATS);
+  lighting[LIGHTING_STATS.FPS] = 60;
+  lighting[LIGHTING_STATS.STEP_MS] = 1.5;
+  const row = createWorkerBenchmarkReader(scene).snapshot(0).workers.find((w) => w.type === 'lighting');
+  assert.equal(row.id, 'lighting');
+  // The stub's two spatial and two logic workers: pre-render at 7, no custom copy, the lighting worker at 8.
+  assert.equal(row.frameRateIndex, 8);
+  assert.equal(row.currentFPS, 60);
+  assert.equal(row.stats.STEP_MS, 1.5);
+});

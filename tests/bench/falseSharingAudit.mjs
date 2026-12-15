@@ -173,7 +173,13 @@ export const WRITERS = {
   'block.emitKeyHeader': { what: 'PIXI_KEYED_HEADER words (b: LINE_CASES)', w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:3784'), c('pixi', 'frame', 'src/render/instancedSpriteBatch.js:1505')], r: [c('preRender', 'frame'), c('pixi', 'frame')] },
   'block.emitLastTexture': { what: 'texture each entity last drew', w: [c('preRender', 'entity', 'wasm/preRenderEmit.c:680', 'every emitted sprite, also unchanged')], r: [c('pixi', 'none', 'src/workers/pixiWorker.js:9319', 'bound, no read found')] },
   'block.emit*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:149', 'pre-render\'s emit state')], r: [] },
-  'block.stamp*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:220')], r: [] },
+  'block.stamp*': { w: [c('lighting', 'entity', 'src/util/wasmMemoryMap.js:227', 'the stamp kernel, LW-6')], r: [] },
+  'block.visibility': { what: 'walls: polygon, polar bins, seen stamps, scratch', w: [c('lighting', 'entity', 'src/render/visibility/wallRowsPass.js', 'the sweep and solid-segments kernels, LW-6')], r: [] },
+  'block.gather*': { w: [c('lighting', 'entity', 'src/render/visibility/visibilityGatherClient.js', 'the gather kernel, LW-6')], r: [] },
+  'block.lightState': { what: 'light slots\x27 state word: newest, holds, serial (b: LINE_CASES)', w: [c('lighting', 'frame', 'src/workers/lightingWorker.js:181', 'lightSlotPublish'), c('pixi', 'frame', 'src/workers/pixiWorker.js:2687, 2704', 'take and give back')], r: [c('lighting', 'frame'), c('pixi', 'frame')] },
+  'block.lightSlotA': { what: 'shadow rows of a light frame (LW-3)', w: [c('lighting', 'entity', 'src/workers/lightingWorker.js:144', 'the slot lightSlotToWrite names; never the one Pixi holds')], r: [c('pixi', 'entity', 'src/render/pixi/shadowMaps.js:210', 'the newest, held for the frame')] },
+  'block.lightSlotB': { same: 'block.lightSlotA' },
+  'block.lightPack*': { w: [c('lighting', 'frame', 'src/util/renderQueueMemory.js:216', 'the lighting worker\x27s pack kernel tables and results')], r: [] },
   'block.pixi*': { w: [c('pixi', 'entity', 'src/util/wasmMemoryMap.js:265')], r: [] },
   'block.custom*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:195')], r: [c('pixi', 'entity')] },
   'block.bodyPoseA': { what: 'published pose (x, y, rotC, rotS SoA)', w: [c('physics', 'entity', 'src/box2d/weedjsPost.js:626', 'publishPose, all dense bodies, alternate buffers'), c('logic', 'event', 'src/box2d/box2dBodySync.js:70', 'invalidatePoseSlot on a respawn')], r: [c('preRender', 'entity', 'src/workers/abstractWorker.js:1255'), c('pixi', 'entity')] },
@@ -195,7 +201,7 @@ export const WRITERS = {
   // ---- SharedArrayBuffers of their own (keys of scene.buffers) ----
   'sab.frameChain': { what: 'frame chain i32[4] (b: LINE_CASES)', w: [c('logic', 'frame', 'src/workers/logicWorker.js:1105'), c('main', 'frame', 'src/core/scene.js:2773')], r: [c('physics', 'frame', 'src/box2d/weedjsPost.js:3000')] },
   'sab.poseSync': { what: '[readyFrame, consumedFrame, stamp0, stamp1] (b)', w: [c('physics', 'frame', 'src/box2d/weedjsPost.js:680'), c('preRender', 'frame', 'src/workers/preRenderWorker.js:2288')], r: [c('preRender', 'frame'), c('physics', 'frame', 'src/box2d/weedjsPost.js:763')] },
-  'sab.renderQueueSync': { what: '[readyFrame, consumedFrame] (b)', w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2390'), c('pixi', 'frame', 'src/workers/pixiWorker.js:3064')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:3005'), c('preRender', 'frame', 'src/workers/preRenderWorker.js:2319')] },
+  'sab.renderQueueSync': { what: '[readyFrame, consumedFrame, begun] (b)', w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2390, 1181'), c('pixi', 'frame', 'src/workers/pixiWorker.js:3064')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:3005'), c('preRender', 'frame', 'src/workers/preRenderWorker.js:2319'), c('lighting', 'frame', 'src/render/lightQueueSlots.js:80, 85', 'the newest frame, the begun word before and after its scan')] },
   'sab.latencyStamp': { what: 'f64 base, i32 input (main), i32 logic (logic0) (b)', w: [c('main', 'event', 'src/core/gameEngine.js:285'), c('logic', 'frame', 'src/workers/logicWorker.js:1101')], r: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2308')] },
   'sab.renderQueueCamera*': { what: 'camera, poseReady, stamp of a queue buffer', w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2330')], r: [c('pixi', 'frame', 'src/render/renderQueueLayout.js:81')] },
   'sab.mouseData': { w: [c('main', 'frame', 'src/core/mouse.js:423')], r: [c('logic', 'frame')] },
@@ -221,7 +227,6 @@ export const WRITERS = {
   'sab.activeBulletsData': { w: [c('logic', 'event', 'src/core/bulletPool.js:109'), c('particle', 'event', 'src/core/bulletPool.js:228')], r: [c('particle', 'frame')] },
   'sab.attachedDecoration*': { w: [c('logic', 'rare', 'src/core/decorationPool.js')], r: [c('preRender', 'frame', 'src/workers/preRenderWorker.js _writeParentPoses', 'the parents list, rebuilt when PARENTS_EPOCH moves')] },
   'sab.impactBuffer': { what: 'impact ring: 64-B header, 24-B records', w: [c('particle', 'event', 'src/util/impactRing.js:28', 'records, then Atomics.store of the count')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1829', 'both logic workers read every record')] },
-  'sab.visibleLightsData': { w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:5175')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:5831')] },
   'sab.decalStampRing': { what: 'MPSC ring: [WRITE, READ, CAP, OVERFLOW] then 44-B records', w: [c('logic', 'event', 'src/core/decal.js:205', 'CAS on WRITE'), c('particle', 'event', 'src/core/decal.js:205', 'its own Decal.stamp calls, the same CAS'), c('pixi', 'event', 'src/render/pixi/decalStamps.js', 'stores READ (DX-GPUDECALS: the renderer drains it)')], r: [c('pixi', 'frame')] },
   'sab.navigationData': { what: 'nav memory (NavGrid at byte 0, flowfield scratch)', w: [c('particle', 'event', 'src/workers/navFlowfieldClient.js'), c('logic', 'event', 'src/core/navGrid.js:898', 'LRU touch once a second a slot')], r: [c('logic', 'tick', 'src/core/navGrid.js:952')] },
   'sab.staticSceneryGen': { w: [c('logic', 'rare', 'src/core/staticScenery.js:44')], r: [c('preRender', 'frame')] },
@@ -242,6 +247,8 @@ export const WRITERS = {
   'sab.particleStats': { w: [c('particle', 'frame')], r: [c('main', 'frame')] },
   'sab.physicsStats': { w: [c('physics', 'frame', 'src/box2d/weedjsPost.js:2860')], r: [c('main', 'frame')] },
   'sab.preRenderStats': { w: [c('preRender', 'frame')], r: [c('main', 'frame')] },
+  'sab.lightingControl': { what: 'lighting.updateInterval, the day cycle and the quality interval (rare), LIGHT_REQUEST (LW-6: a light frame forced out of schedule)', w: [c('main', 'rare', 'src/core/lightingControl.js:80, 100'), c('pixi', 'event', 'src/render/pixi/lightTick.js:99', 'a jump, a resize, a new interval'), c('lighting', 'event', 'src/core/lightingControl.js', 'takeLightRequest clears it')], r: [c('lighting', 'frame', 'src/workers/lightingWorker.js:118'), c('pixi', 'frame')] },
+  'sab.lightingStats': { what: 'LW-5: only in a scene with the lighting worker', w: [c('lighting', 'frame')], r: [c('main', 'frame')] },
   'sab.frameClock': { what: '32-B header, then a 32-B slot per worker (b)', w: [c('*', 'frame', 'src/util/frameClock.js:153', 'stampStep once a frame, each worker its slot'), c('main', 'frame', 'src/util/frameClock.js:109')], r: [c('*', 'frame', 'src/util/frameClock.js:133', 'readGen of the header')] },
   'sab.frameTotals': { w: [c('*', 'frame', 'src/util/frameTotals.js:57', 'each worker its own 4160-B slot')], r: [c('main', 'frame')] },
   'sab.spawnCommandRing': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B slots', w: [c('main', 'event', 'src/util/spawnCommandRing.js:81', 'CAS on WRITE'), c('logic', 'frame', 'src/util/spawnCommandRing.js:122', 'logic0 consumes, stores READ')], r: [] },
@@ -297,11 +304,18 @@ export const LINE_CASES = [
     fix: 'consumedFrame on its own line (the consumer\'s word), readyFrame and the stamps on the producer\'s',
   },
   {
-    id: 'renderQueueSync', buffer: 'sab.renderQueueSync', bytes: '0..7',
-    words: '[0] readyFrame (pre-render store + notify; Pixi waits), [1] consumedFrame (Pixi store; pre-render loads)',
-    parties: { preRender: 2, pixi: 2 },
+    id: 'renderQueueSync', buffer: 'sab.renderQueueSync', bytes: '0..11',
+    words: '[0] readyFrame (pre-render store + notify; Pixi waits), [1] consumedFrame (Pixi store; pre-render loads), [2] begun (pre-render store before it writes a frame; the lighting worker loads it before and after its scan)',
+    parties: { preRender: 3, pixi: 2, lighting: 2 },
     ref: 'src/workers/preRenderWorker.js:2386-2391, 2319; src/workers/pixiWorker.js:3005, 3063-3066, 3484-3489',
     fix: 'consumedFrame on its own line',
+  },
+  {
+    id: 'lightState', buffer: 'block.lightState', bytes: '0..3',
+    words: '[0] newest slot, the reader\x27s holds, the publish serial (lighting worker CAS on a publish; Pixi CAS on its take, and an and on its give back)',
+    parties: { lighting: 1, pixi: 2 },
+    ref: 'src/render/lightSlots.js; src/workers/lightingWorker.js:181; src/workers/pixiWorker.js:2687, 2704',
+    fix: 'none needed: a line of its own, two parties, about three touches a frame',
   },
   {
     id: 'emitKeyHeader', buffer: 'block.emitKeyHeader', bytes: '0..47',
@@ -526,7 +540,7 @@ async function renderQueueRegionMap(L) {
   const { scene, src, base } = L;
   const sb = await import(src('src/util/sceneSharedBuffers.js'));
   const mm = await import(src('src/util/wasmMemoryMap.js'));
-  const { GPU_PACK_TABLE_SLOTS } = await import(src('src/util/renderQueueMemory.js'));
+  const { GPU_PACK_TABLE_SLOTS, LIGHT_STATE_BYTES, LIGHT_PACK_TABLE_SLOTS, LIGHT_PACK_RESULTS_BYTES } = await import(src('src/util/renderQueueMemory.js'));
   const { GPU_PACK_COLUMNS } = await import(src('src/render/gpuPackClient.js'));
   const { gpuIndexedStaticRows } = await import(src('src/render/gpuQueueLayout.js'));
   const restore = muteConsole();
@@ -555,7 +569,19 @@ async function renderQueueRegionMap(L) {
     const same = r.queueA.byte + off === lay.queueAByte && r.queueB.byte + off === lay.queueBByte && r.packIndices.byte + off === lay.indexByte
       && (!r.spriteRenderer || r.spriteRenderer.bytes === 0 || r.spriteRenderer.byte + off === scene.buffers.componentDataByte.SpriteRenderer)
       && (!lay.collect || r.transform.byte + off === lay.collect.transformByte);
-    if (same) return { regions: r, off, buffer: scene.renderQueueMemory.buffer };
+    if (!same) continue;
+    // LW-3, LW-6: renderQueueMemory.js withLightSlotRegions puts the light slots, their state line and the lighting
+    // worker's pack tables after the map's regions (a scene with shadows): taken from the engine's layout.
+    const ls = lay.lightSlots;
+    const regions = ls ? {
+      ...r,
+      lightState: { byte: ls.stateByte - off, bytes: LIGHT_STATE_BYTES, owner: 'lighting worker publishes, Pixi holds' },
+      lightSlotA: { byte: ls.aByte - off, bytes: ls.bytes, owner: 'lighting worker writes, Pixi reads' },
+      lightSlotB: { byte: ls.bByte - off, bytes: ls.bytes, owner: 'lighting worker writes, Pixi reads' },
+      lightPackTables: { byte: ls.packTableByte - off, bytes: LIGHT_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4, owner: 'lighting worker' },
+      lightPackResults: { byte: ls.packResultsByte - off, bytes: LIGHT_PACK_RESULTS_BYTES, owner: 'lighting worker' },
+    } : r;
+    return { regions, off, buffer: scene.renderQueueMemory.buffer };
   }
   throw new Error('the render-queue regions recomputed here do not match the engine\'s layout: update renderQueueRegionMap');
 }

@@ -1,7 +1,7 @@
 // OL-9: a lamp's row kept from frame to frame. A row (lampWallRow.js) is a function of what goes
 // into the lamp's sweep: the lamp's place and reach, the floor's scale, the walls gathered for it (each one's shape where
 // the frame shows it and its code: its entity and its opacity) and, with a compound solid in reach, the polar bins its
-// outline was drawn into. Pre-render gathers those every frame; this takes their signature, two 32-bit words. A row
+// outline was drawn into. The lighting worker gathers those every sweep; this takes their signature, two 32-bit words. A row
 // already in the frame's buffer under the same signature is the row the sweep would write again, so the sweep and the
 // row's build are skipped: a street lamp among houses costs its gather and this, not its sweep.
 //
@@ -20,7 +20,7 @@ const F64_WORDS = new Uint32Array(WALL_SIG_F64.buffer);
 const AT = new Int32Array(6);
 
 /**
- * Tell the signature where the sweep's inputs are: the visibility memory's views, as pre-render holds them.
+ * Tell the signature where the sweep's inputs are: the visibility memory's views, as the lighting worker holds them.
  * @param {{ cx: Float32Array, cy: Float32Array, cr: Float32Array, vertsX: Float32Array, vertsY: Float32Array, polarDist: Float32Array }} views
  * @returns {Uint32Array} the memory as words, for wallInputsSignature
  */

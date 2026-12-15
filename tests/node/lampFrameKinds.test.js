@@ -68,7 +68,7 @@ const CASTERS = [
 
 async function setup() {
   await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  const mod = await import('../../src/workers/preRenderWorker.js');
+  const mod = await import('../../src/render/shadowPack.js');
   oracle.useWorker(mod);
   const n = CASTERS.length;
   const c = {

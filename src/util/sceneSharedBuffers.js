@@ -51,8 +51,11 @@ import { Sun } from '../core/sun.js';
 import { LightingControl } from '../core/lightingControl.js';
 import { RendererControl } from '../core/rendererControl.js';
 import { Layer } from '../core/layer.js';
-import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
+import {
+  computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES, RENDER_QUEUE_SYNC_BYTES,
+} from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
+import { computeLightSlotBytes } from '../render/lightSlots.js';
 import {
   SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, keyedStaticsNeed,
   preRenderKeyedPack,
@@ -70,6 +73,7 @@ import {
   LOGIC_STATS,
   CUSTOM_STATS,
   PRE_RENDER_STATS,
+  LIGHTING_STATS,
 } from './workersUtils.js';
 import { createFrameClockBuffer } from './frameClock.js';
 import { createFrameTotalsBuffer } from './frameTotals.js';
@@ -615,13 +619,15 @@ export function renderQueueMemorySpec(scene) {
     && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null));
   const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed, keyedPack);
   const emit = emitBlocks(scene);
-  // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config.
+  // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config. LW-3: and the two light
+  // slots the shadow rows go to, sized by the GPU queue's caps (maxSun, maxStamp, maxStampLights).
   const lighting = config.lighting || {};
   const stamp = lighting.shadows && (gpuCaps.maxSun | 0) > 0
     ? {
         maxSun: gpuCaps.maxSun | 0,
         maxPerEntity: lighting.maxShadowsPerEntity | 0,
         maxLights: lighting.maxShadowCastingLights | 0,
+        lightSlotBytes: computeLightSlotBytes(gpuCaps),
       }
     : null;
   // W9d: Pixi packs the sprite rows itself (packGpuSprites 'pixi'), with the pack kernel, on rows of its own in this
@@ -651,8 +657,8 @@ export function renderQueueMemorySpec(scene) {
       }
     : null;
   // W2b: the visibility gather reads LightOccluder, Transform, Collider, the bodies' poses (with physics) and the
-  // neighbour rows in the engine block and packs into pre-render's visibility regions placed there (so it needs W2a's
-  // sweep): with walls (lighting.walls, OL-4).
+  // neighbour rows in the engine block and packs into the lighting worker's visibility regions placed there (so it
+  // needs W2a's sweep): with walls (lighting.walls, OL-4).
   const visibility = inBlock && lighting.enabled && lighting.walls
     && Boolean(pools.LightOccluder?.ComponentClass) && Boolean(pools.Collider?.ComponentClass)
     && spatialPublishSpec(scene) !== null
@@ -940,9 +946,6 @@ function initializeLightingAndRenderBuffers(scene) {
 
   const maxLights = config.lighting.maxLights;
   if (config.lighting.enabled) {
-    // [count, light ids…] as Uint32: a light's entity id passes 65 535 in a scene of more entities.
-    buffers.visibleLightsData = new SharedArrayBuffer(4 + maxLights * 4);
-    new Uint32Array(buffers.visibleLightsData)[0] = 0;
     // DX-LIGHTTICK: the lighting's live controls (lightingControl.js), lighting.updateInterval to start with.
     buffers.lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
     LightingControl.bind(buffers.lightingControl);
@@ -1006,9 +1009,8 @@ function initializeLightingAndRenderBuffers(scene) {
   buffers.renderQueueDataBByte = rqm ? rqm.layout.queueBByte : 0;
   buffers.renderQueueCameraA = new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES);
   buffers.renderQueueCameraB = new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES);
-  buffers.renderQueueSync = new SharedArrayBuffer(8);
-  new Int32Array(buffers.renderQueueSync)[0] = 0;
-  new Int32Array(buffers.renderQueueSync)[1] = 0;
+  // [ready, given back, LW-6: begun] (renderQueueLayout.js RENDER_QUEUE_SYNC_*).
+  buffers.renderQueueSync = new SharedArrayBuffer(RENDER_QUEUE_SYNC_BYTES);
 
   buffers.gpuQueueDataA = rqm ? rqm.buffer : new SharedArrayBuffer(gpuQueueBufferSize);
   buffers.gpuQueueDataB = rqm ? rqm.buffer : new SharedArrayBuffer(gpuQueueBufferSize);
@@ -1370,9 +1372,11 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   DebugDraw.initialize(buffers.debugDrawData, maxDebugDrawEntries);
 
   const numberOfSpatialWorkers = config.spatial.numberOfSpatialWorkers;
-  // +1 preRender; DX-CUSTOMWORKER: the custom worker copies after it (no engine row moves).
+  // +1 preRender; DX-CUSTOMWORKER: the custom worker copies after it (no engine row moves); LW-5: the lighting worker's
+  // row last, when the scene has it.
   const customCopies = scene.customWorkerCopies ? scene.customWorkerCopies.length : 0;
-  const maxWorkers = numberOfSpatialWorkers + 3 + scene.numberOfLogicWorkers + 1 + customCopies;
+  const lightingRows = scene._usesLightingWorker ? 1 : 0;
+  const maxWorkers = numberOfSpatialWorkers + 3 + scene.numberOfLogicWorkers + 1 + customCopies + lightingRows;
   const frameRateStrideFloats = 16;
   buffers.frameRateData = new SharedArrayBuffer(maxWorkers * frameRateStrideFloats * 4);
   views.frameRate = new Float32Array(buffers.frameRateData);
@@ -1472,6 +1476,8 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   // choice of copy for RoutingWorker.send reads them: customWorkerRoutes.js). None without custom workers.
   buffers.customStats = customCopies > 0 ? new SharedArrayBuffer(CUSTOM_STATS.BUFFER_SIZE_PER_WORKER * customCopies) : null;
   buffers.customWorkerCounters = customCopies > 0 ? new SharedArrayBuffer(4 * customCopies) : null;
+  // LW-5: the lighting worker's stats, only in a scene that has it (the performance panel shows its row when they exist).
+  buffers.lightingStats = lightingRows > 0 ? new SharedArrayBuffer(LIGHTING_STATS.BUFFER_SIZE) : null;
   // E-24. One absolute clock for every worker's step start/end. Not a stats
   // slot: Float32 cannot hold an epoch millisecond, and the benchmark average
   // would erase the phase the buffer exists to show.

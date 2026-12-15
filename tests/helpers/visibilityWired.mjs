@@ -1,9 +1,10 @@
-// Pre-render's visibility pass on a real worker (tests/bench/workerHarness.mjs), for the wired tests of the
-// visibility kernels (E-76 W2a, W1) and of the walls' rows (OL-4): the worker initialized through its own init path
-// with walls (lighting.walls), a scene of lights, boxes, circles, convex polygons and
-// compound rings (the fixture pool) written into the component arrays and the neighbour rows, one
-// buildVisibilityPolygons, and what it published: the rows the light pass reads (lampWallRow.js), one for each lamp
-// with something in its reach. makeScene's `ringSegments` may be a list (one entry per ring, cycled).
+// The walls' sweep on a real lighting worker (tests/bench/workerHarness.mjs; LW-6 moved it there from pre-render), for
+// the wired tests of the visibility kernels (E-76 W2a, W1) and of the walls' rows (OL-4): the worker initialized through
+// its own init path with walls (lighting.walls), a scene of lights, boxes, circles, convex polygons and compound rings
+// (the fixture pool) written into the component arrays and the neighbour rows, one sweep (WallsDriver
+// .buildVisibilityPolygons: the worker's WallRowsPass on the lights a test lists, as its step runs it), and what it
+// published: the rows the light pass reads (lampWallRow.js), one for each lamp with something in its reach.
+// makeScene's `ringSegments` may be a list (one entry per ring, cycled).
 //
 // OL-15: the rows are all pre-render publishes (each light's polygon and the self-lit list went with the fan pass).
 // The JS light loop the kernels replaced (tests/reference/visibilitySweepJs.mjs) still writes both, into buffers this
@@ -15,6 +16,7 @@
 import { Collider } from '../../src/components/collider.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { LightOccluder } from '../../src/components/lightOccluder.js';
+import { LightingControl } from '../../src/core/lightingControl.js';
 import { Transform } from '../../src/components/transform.js';
 import { ShapeType } from '../../src/box2d/box2dConstants.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
@@ -34,6 +36,42 @@ const V = MAX_POLYGON_VERTICES;
 const NONE = 0xffff;
 // An item of the JS light loop's list of the walls each light sees, as pre-render published it for the fan pass.
 const SEEN_ITEM_BYTES = 28;
+
+/**
+ * LW-6: the lighting worker's walls' sweep as these tests drive it, under the names pre-render's sweep had (the
+ * reference loops in tests/reference read them): its WallRowsPass (`_wallRows`), whether the scene has walls, the
+ * lights it sweeps (`visibleLightsData`, [count, entity...], which writeFrame fills: the worker's step culls its own from
+ * the queue slot's camera) and the drawn pose of an entity (its WallPoseLatch's). buildVisibilityPolygons is the
+ * worker's sweep as its lockstep step runs it for the queue frame `renderQueueFrame` + 1 (the frame pre-render
+ * published), at lighting.updateInterval: the newest physics pose latched, then WallRowsPass.run.
+ */
+export class WallsDriver {
+  constructor(worker, maxLights) {
+    this.worker = worker;
+    this.visibleLightsData = new Uint32Array(Math.max(1, maxLights) + 1);
+    /** The queue frame before the one the sweep is for (pre-render's renderQueueFrame before its publish). */
+    this.renderQueueFrame = 0;
+  }
+
+  get _wallRows() {
+    return this.worker._wallRows;
+  }
+
+  get visibilityPolygonsEnabled() {
+    return this.worker._wallsOn;
+  }
+
+  _displayPose(idx, out) {
+    this.worker._poses._displayPose(idx, out);
+  }
+
+  /** One step's sweep (nothing without walls): WallRowsPass.run's code. */
+  buildVisibilityPolygons() {
+    if (!this.visibilityPolygonsEnabled) return 0;
+    this.worker._poses.latch();
+    return this.worker._wallRows.run(this.visibleLightsData, this.renderQueueFrame + 1, LightingControl.frameInterval);
+  }
+}
 
 export const WORLD_W = 2400;
 export const WORLD_H = 1800;
@@ -133,30 +171,33 @@ function bounce(x0, v, t, lo, hi) {
 /**
  * The kernels the worker binds are the float32 sweep and the wall-row writer. `doubleSweep` binds the double SIMD sweep in
  * the float32 one's place (a parity oracle), `wallRow: false` has every row written in JavaScript (`_wallRowKernelOn`).
+ * (LW-2: on the walls' sweep's WallRowsPass `_wallRows`.)
  */
-async function chooseKernels(pre, { doubleSweep, wallRow }) {
-  if (doubleSweep && pre._visSweep) await useDoubleSweep(pre._visSweep, pre._visMemory);
-  if (!wallRow) pre._wallRowKernelOn = false;
+async function chooseKernels(driver, { doubleSweep, wallRow }) {
+  const walls = driver._wallRows;
+  if (doubleSweep && walls._visSweep) await useDoubleSweep(walls._visSweep, walls._visMemory);
+  if (!wallRow) walls._wallRowKernelOn = false;
 }
 
 /**
  * The worker, initialized for `scene`, with the kernel choices of chooseKernels. `maxVerts` is lighting.maxPolygonVertices; `maxNeighbors` the neighbour rows' width;
  * `fixtureSlack` fixtures past the scene's in the pool; `fixtures: false` no fixture pool at all; `walls: false` a
- * scene that asks for no walls (no rows, no kernel); `wallCache: false` switches the worker's row cache off (its `_wallCacheOn`). `ref` in what it returns are
- * the JS light loop's buffers (runFrameJs).
+ * scene that asks for no walls (no rows, no kernel); `wallCache: false` switches the worker's row cache off (its walls' sweep's `_wallCacheOn`). In what it
+ * returns: `driver`, the worker's sweep (WallsDriver), `worker` the lighting worker, `ref` the JS light loop's buffers
+ * (runFrameJs).
  */
-export async function bootPreRender(scene, {
+export async function bootWalls(scene, {
   doubleSweep = false, wallRow = true, maxVerts = 512, maxNeighbors = 256, walls = true, fixtureSlack = 16, fixtures: withPool = true,
   wallCache = true,
 } = {}) {
-  // CR-38: with walls the engine lays the gather out in its block, and pre-render has no other gather: the walls'
-  // boot is bootPreRenderGather's. Without walls nothing is gathered, and the columns stay in buffers of their own.
-  if (walls) return bootPreRenderGather(scene, { doubleSweep, wallRow, maxVerts, maxNeighbors, fixtureSlack, fixtures: withPool, wallCache });
+  // CR-38: with walls the engine lays the gather out in its block, and the sweep has no other gather: the walls'
+  // boot is bootWallsGather's. Without walls nothing is gathered, and the columns stay in buffers of their own.
+  if (walls) return bootWallsGather(scene, { doubleSweep, wallRow, maxVerts, maxNeighbors, fixtureSlack, fixtures: withPool, wallCache });
   const N = scene.entities;
   const maxLights = Math.max(1, scene.lights);
   const fixturePool = Math.max(16, scene.fixtures + fixtureSlack);
   if (!withPool) ColliderFixture.reset();
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
   const { buffers, gridMetadata } = spatialBuffers({
     worldWidth: WORLD_W, worldHeight: WORLD_H, cellSize: 128, maxEntitiesPerCell: 64, maxNeighbors,
   }, N);
@@ -166,7 +207,6 @@ export async function bootPreRender(scene, {
       LightEmitter: new SharedArrayBuffer(LightEmitter.getBufferSize(N)),
       LightOccluder: new SharedArrayBuffer(LightOccluder.getBufferSize(N)),
     },
-    visibleLightsData: new SharedArrayBuffer(4 + maxLights * 4),
   });
   const vp = { enabled: true, maxPolygonVertices: maxVerts, maxLights, ...rowBuffers(maxLights, maxVerts) };
   const fixtures = {
@@ -178,7 +218,7 @@ export async function bootPreRender(scene, {
     freeList: new SharedArrayBuffer(fixturePool * 2),
     freeListTop: new SharedArrayBuffer(8),
   };
-  await initWorker(pre, {
+  await initWorker(worker, {
     config: {
       worldWidth: WORLD_W,
       worldHeight: WORLD_H,
@@ -191,8 +231,9 @@ export async function bootPreRender(scene, {
     extra: { visibilityPolygons: walls ? vp : null, fixtures: withPool ? fixtures : null },
   });
   bindPoseColumns(N);
-  if (!wallCache) pre._wallCacheOn = false;
-  return { pre, scene, maxVerts, maxNeighbors, ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N) };
+  const driver = new WallsDriver(worker, maxLights);
+  if (!wallCache) driver._wallRows._wallCacheOn = false;
+  return { driver, worker, scene, maxVerts, maxNeighbors, ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N) };
 }
 
 /** The init data's rows (OL-4): the two buffers the light pass's rows are published in, a frame each in turns. */
@@ -228,14 +269,14 @@ function referenceBuffers(maxLights, maxVerts, maxNeighbors, entities) {
 }
 
 /**
- * W2b: bootPreRender with what the gather kernel reads in one shared memory, as Phase 4 lays it in Box2D's block:
+ * W2b: bootWalls with what the gather kernel reads in one shared memory, as Phase 4 lays it in Box2D's block:
  * Transform (its block and its pose columns), Collider, LightOccluder, the neighbour rows, the visibility regions
  * and the gather's table, results and events (renderQueueLayout.collect.visibility). With
- * `pre._visGather = visibilityGatherJs(pre)` after it (tests/reference/visibilityGatherJs.mjs), the worker gathers
- * through the kernel's JS twin on the same memory (CR-38: pre-render has no JS gather of its own). `groundScaleY` is
- * camera.floorScaleY.
+ * `driver._wallRows._visGather = visibilityGatherJs(driver)` after it (tests/reference/visibilityGatherJs.mjs), the worker
+ * gathers through the kernel's JS twin on the same memory (CR-38: the sweep has no JS gather of its own). `groundScaleY` is
+ * camera.floorScaleY. `rowSabs` in what it returns are the init data's two row buffers (rowsA, rowsB).
  */
-export async function bootPreRenderGather(scene, {
+export async function bootWallsGather(scene, {
   doubleSweep = false, wallRow = true, maxVerts = 512, maxNeighbors = 256, fixtureSlack = 16, fixtures: withPool = true,
   groundScaleY = 1, wallCache = true,
 } = {}) {
@@ -243,7 +284,7 @@ export async function bootPreRenderGather(scene, {
   const maxLights = Math.max(1, scene.lights);
   const fixturePool = Math.max(16, scene.fixtures + fixtureSlack);
   if (!withPool) ColliderFixture.reset();
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
   const { buffers, gridMetadata } = spatialBuffers({
     worldWidth: WORLD_W, worldHeight: WORLD_H, cellSize: 128, maxEntitiesPerCell: 64, maxNeighbors,
   }, N);
@@ -279,7 +320,6 @@ export async function bootPreRenderGather(scene, {
       LightOccluder: memory.buffer,
     },
     componentDataByte: { Transform: at.transform, Collider: at.collider, LightOccluder: at.lightOccluder },
-    visibleLightsData: new SharedArrayBuffer(4 + maxLights * 4),
   });
   const vp = { enabled: true, maxPolygonVertices: maxVerts, maxLights, ...rowBuffers(maxLights, maxVerts) };
   const fixtureData = {
@@ -291,7 +331,7 @@ export async function bootPreRenderGather(scene, {
     freeList: new SharedArrayBuffer(fixturePool * 2),
     freeListTop: new SharedArrayBuffer(8),
   };
-  await initWorker(pre, {
+  await initWorker(worker, {
     config: {
       worldWidth: WORLD_W,
       worldHeight: WORLD_H,
@@ -329,9 +369,13 @@ export async function bootPreRenderGather(scene, {
   LightOccluder.initializeArrays(memory.buffer, N, at.lightOccluder);
   ['x', 'y', 'rotC', 'rotS'].forEach((k, c) => { Transform[k] = new Float32Array(memory.buffer, at.pose + c * N * 4, N); });
   bindPoseColumns(N);
-  if (!wallCache) pre._wallCacheOn = false;
-  await chooseKernels(pre, { doubleSweep, wallRow });
-  return { pre, scene, maxVerts, maxNeighbors, memory, ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N) };
+  const driver = new WallsDriver(worker, maxLights);
+  if (!wallCache) driver._wallRows._wallCacheOn = false;
+  await chooseKernels(driver, { doubleSweep, wallRow });
+  return {
+    driver, worker, scene, maxVerts, maxNeighbors, memory, rowSabs: [vp.rowsA, vp.rowsB],
+    ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N),
+  };
 }
 
 /**
@@ -339,7 +383,7 @@ export async function bootPreRenderGather(scene, {
  * boot's by default, the same entity count) and `revision` (the fixture pool's) model a remesh between frames.
  */
 export function writeFrame(boot, t, { scene = boot.scene, revision = 7 } = {}) {
-  const { pre, maxNeighbors } = boot;
+  const { driver, maxNeighbors } = boot;
   const { ents } = scene;
   const N = scene.entities;
   if (N !== boot.scene.entities) throw new Error('writeFrame: another entity count');
@@ -419,7 +463,7 @@ export function writeFrame(boot, t, { scene = boot.scene, revision = 7 } = {}) {
   // Each light's neighbour row: every occluder whose centre is within its radius and a reach, in index order.
   const rows = Grid.neighborData;
   const stride = Grid._stride;
-  const visible = pre.visibleLightsData;
+  const visible = driver.visibleLightsData;
   let lights = 0;
   ents.forEach((e, i) => {
     if (e.kind !== 'light') return;
@@ -445,12 +489,12 @@ export function writeFrame(boot, t, { scene = boot.scene, revision = 7 } = {}) {
  * with nothing in its reach has no row. null from a worker without walls.
  */
 export function runFrame(boot) {
-  const { pre } = boot;
-  pre.buildVisibilityPolygons();
-  const rb = pre._wallRowsWrite;
+  const { driver } = boot;
+  driver.buildVisibilityPolygons();
+  const rb = driver._wallRows._wallRowsWrite;
   if (rb === null) return null;
   const count = rb.header[0];
-  const rowFloats = pre._wallRowFloats;
+  const rowFloats = driver._wallRows._wallRowFloats;
   return { lamps: Array.from(rb.header.subarray(1, 1 + count)), rowFloats, f32: rb.f32.slice(0, count * rowFloats) };
 }
 
@@ -463,8 +507,8 @@ export function runFrame(boot) {
  * its opacity as the frame has it) and the compound solids among them (`solids`).
  */
 export function runFrameJs(boot) {
-  const { pre, maxVerts, ref } = boot;
-  buildVisibilityPolygonsJs(pre, ref);
+  const { driver, maxVerts, ref } = boot;
+  buildVisibilityPolygonsJs(driver, ref);
   const buf = ref._vpWriteBuffer;
   const lights = [];
   const byEntity = new Map();

@@ -20,7 +20,8 @@ writer, so the hot paths take no locks.
 | `physics`                  |  0..1 | No             | Box2D 3.2 and LiquidFun (WebAssembly): steps the world, contacts, joints, the published pose. **0** when `physics.enabled` is `false` |
 | `logicWorker`              |  1..N | **Yes**        | `tick()`, hooks, collision callbacks, entity messages; logic 0 also keeps the active lists |
 | `particleWorker`           |     1 | No             | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
-| `preRenderWorker`          |     1 | No             | Culling and the render queues: sprite rows, animation records, shadow casters, lights in view, wall polygons |
+| `preRenderWorker`          |     1 | No             | Culling and the render queues: sprite rows with their shadow terms, animation records, the frame's light inputs |
+| `lightingWorker`           |  0..1 | No             | In a scene whose light is on with shadows or walls: packs the shadow casters and sweeps the walls from the newest queue |
 | `pixiWorker` (the renderer) |    1 | No             | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU                        |
 | `audioMixerProcessor`      |     1 | No             | An AudioWorklet on the browser's audio thread that mixes the sounds                       |
 | `customWorkerHost`         |  0..8 | **Yes**        | A game's own worker class (`static customWorkers`), off the frame chain                   |
@@ -68,7 +69,7 @@ What each thread hands to the others:
 | Page, logic, custom workers  | logic 0                         | spawns and despawns                               | the spawn ring (a message when it is full)      |
 | Logic, page                  | physics                         | forces, velocities, poses, joints                 | component columns and the command ring          |
 | Physics                      | logic                           | contacts, hits, joint breaks                      | the contact, hit and joint-break rings          |
-| Physics                      | pre-render, renderer, particle  | the pose after each step                          | the pose snapshot (two buffers)                 |
+| Physics                      | pre-render, renderer, particle, lighting | the pose after each step                 | the pose snapshot (two buffers)                 |
 | Physics                      | pre-render, renderer            | LiquidFun's particles                             | LiquidFun's buffers                             |
 | Spatial                      | logic, particle                 | grid cells and neighbor lists                     | `gridBuffer`, `neighborData`                    |
 | Logic, page                  | renderer, particle              | particle emits and bullet shots                   | a particle ring per layer for each of these threads |
@@ -77,7 +78,10 @@ What each thread hands to the others:
 | Particle                     | pre-render                      | the decorations the CPU draws, in view            | a published list                                |
 | Particle                     | renderer                        | the bullets' ends                                 | the table of ends                               |
 | Any thread                   | renderer                        | `Decal.stamp` calls                               | the decal stamp ring                            |
-| Pre-render                   | renderer                        | the render queues, the camera, lights, wall polygons | two buffers and `renderQueueSync`            |
+| Pre-render                   | renderer                        | the render queues, the camera                     | two buffers and `renderQueueSync`               |
+| Pre-render                   | lighting                        | the newest queue, its camera and light inputs; the frame it has begun | the same buffers, `renderQueueSync` |
+| Lighting                     | renderer                        | the shadow rows; the walls' rows and the lamps each sweep looked at | the light slots and their state word (the renderer's holds); the two wall-row buffers and their serials |
+| Renderer                     | lighting                        | a light frame it forced, to pack out of turn      | the lighting controls' request word             |
 | Any thread                   | audio thread                    | sounds to play                                    | the sound slots                                 |
 
 ---
@@ -256,12 +260,15 @@ snapped to the latched pose) and the same `preRender.cullingRatio` margin.
 ### Pre-Render Worker (1)
 
 Turns the game's state into the render queues. It is the one writer of every queue, and there is only ever one
-pre-render worker.
+pre-render worker. It does no light work: the lighting worker packs the shadows and sweeps the walls from the queues it
+publishes.
 
 **Each frame:**
 
 1. If the renderer has not yet taken the queue before the last one, skip this frame: the renderer redraws the newest
-   complete queue.
+   complete queue. Otherwise store the frame it begins (`renderQueueSync` word 2) before it writes any of the frame's
+   buffers: the lighting worker reads a published queue in place and checks that word to tell when pre-render has
+   begun to write over it.
 2. Wait for this refresh's pose (`preRender.waitForPose`) and latch it once: every sprite, shadow and attached
    decoration of the frame is drawn from that snapshot (live `Transform` before physics' first publish). Children of a
    `transform.parent` link are then composed from their parent's drawn pose. `preRender.interpolation: true` blends the
@@ -278,13 +285,11 @@ pre-render worker.
    `layerMask` bits pick: the entities' queue, another sprite-queue layer's own
    queue, or none (density layers). A main queue that overflows warns once (raise `renderer.maxVisibleRenderables`).
 6. Build the custom layers' queues (the same layout, sized by `config.layers[name].maxItems`; an overflow warns once).
-7. List the lights in view (`visibleLightsData`) and pack the GPU queue: the shadow casters for the sun and the lamps
-   and, when `preRender.packGpuSprites` is `'preRender'`, the sprites' rows (by default the renderer packs those).
-8. With `lighting.walls`, sweep each light's walls into a visibility polygon and publish it as a row the light pass
-   reads. The sweep's pools are bounded: an overflow gives that light full-circle visibility (no wall stops it), with a
-   one-time warning, instead of a corrupt polygon.
-9. Publish: the frame went into the buffer of the pair the renderer is not reading; `Atomics.store` and `notify` on
-   `renderQueueSync` tell the renderer.
+7. Write the light pass's inputs beside the queue (`QUEUE_LIGHT` in the camera block: the camera the frame was built
+   with, in doubles, the canvas, and the piece roots the emit left to the GPU), and, when `preRender.packGpuSprites` is
+   `'preRender'`, pack the sprites' rows into the GPU queue (by default the renderer packs those).
+8. Publish: the frame went into the buffer of the pair the renderer is not reading; `Atomics.store` and `notify` on
+   `renderQueueSync` tell the renderer (and the lighting worker reads the same word).
 
 `preRender.fixedFps` slows this whole worker: the sprites then move at that rate. Custom-layer iteration is cached at
 init as a flat array, so the hot path makes no `Object.entries()`.
@@ -300,10 +305,64 @@ game.loadScene('/game/menu.js', { params: { level: 3 } }); // instead of the pag
 
 It reads the pose snapshot and marks it taken (`poseSync`), the component columns it draws from (`Transform`,
 `SpriteRenderer`, `Collider`, `ShadowCaster`, `LightEmitter`, `DecorationComponent`, the character and mesh
-components), the particle worker's visible decorations, LiquidFun's particles, `cameraData`, the sun, the lighting
-controls and the layers' config. It writes the render queues (`renderQueueDataA/B` with their camera, the main and each
-custom layer's), the GPU queue, `visibleLightsData`, the wall rows, the mesh poses, `entityTextureData`,
-`renderQueueSync` (frame published), `preRenderStats` and its frame-rate slot.
+components), the particle worker's visible decorations, LiquidFun's particles, `cameraData`, the sun (a flying caster's
+shadow can fall in view) and the layers' config. It writes the render queues (`renderQueueDataA/B` with their camera
+and light inputs, the main and each custom layer's), the GPU queue, the mesh poses, `entityTextureData`,
+`renderQueueSync` (frame begun, frame published), `preRenderStats` and its frame-rate slot.
+
+---
+
+### Lighting Worker (0..1)
+
+`src/workers/lightingWorker.js`. A scene has one when, once its config is resolved, its light is on with shadows or
+walls: `lighting.enabled` with `lighting.shadows`, or `lighting.enabled` with `lighting.walls` (`sceneUsesLightingWorker`,
+`src/util/lightingWorkerRule.js`). The scene reads that once, when it is made. There is no setting for it: a scene
+without shadows or walls starts no thread for it, and `scene.workers.lighting` is `null` there.
+
+It runs the light's CPU work, from the queues pre-render publishes, a frame or two behind the sprites. It runs a frame
+on each queue pre-render publishes: it waits on `renderQueueSync` word 0, which pre-render notifies to every waiter
+(`Atomics.waitAsync`, armed again every half second while nothing comes), so it misses none of the frames its schedule
+packs, and a queue published while it steps is stepped on at once. No key sets its rate, and the `lighting` section's
+keys are the light's, not this worker's.
+
+**Each frame:**
+
+1. Take the newest queue pre-render published (`renderQueueSync` word 0) that it has not stepped on yet; none: nothing
+   to do. Read that queue's light inputs (its camera in doubles, the canvas, the piece roots). When pre-render has
+   already begun the frame that writes over that queue (the begun word two or more past it), it uses none of it.
+2. **Shadows** (`lighting.shadows`): on the frames `lighting.updateInterval` asks for, counted from the frame the
+   renderer will draw them on (the queue frame plus two running free, the queue frame itself in lockstep), or out of
+   turn when the renderer asked for one (a light frame it forced: a camera jump, a resize, a new interval) or a pack is
+   owed: the keyed caster scan for the sun, the lamps' stamp and the casters' ways, in WebAssembly on the render-queue
+   memory with column tables and results of its own, into the light slot that is not the newest. A slot the renderer
+   holds is not written: nothing is packed, it is counted and owed. After the scan it reads the begun word again: if
+   pre-render began to write over the queue meanwhile, the pack is thrown away, counted and owed, and the last light
+   frame stands. Otherwise it writes the slot's header (the counts and flags, the queue frame, the camera) and
+   publishes the slot. With the shadows off each frame publishes an empty pack.
+3. **Walls** (`lighting.walls`), on the same schedule: its own list of the lights in view of the queue's camera (with
+   the `preRender.cullingRatio` margin, and 32 screen px past it, the renderer's follow margin: a lamp it draws as it
+   comes into view was swept), the newest physics pose latched (no interpolation), each light's walls swept
+   into a visibility polygon and written as a row into the walls' buffer that does not hold the newest rows, with the
+   list of the lamps it looked at; the sweep's number goes in last. The sweep's pools are bounded: an overflow gives
+   that light full-circle visibility (no wall stops it), with a one-time warning, instead of a corrupt polygon. If
+   physics published twice while it swept (it may have written over the pose read), the rows are not published, the
+   sweep is counted, and the next frame sweeps again.
+
+A lockstep `step` runs it after pre-render and before the renderer, on the queue pre-render just published, so the
+renderer draws rows made from the queue it draws (age 0). Running free, the rows it draws were made from the queue two
+frames before.
+
+It reads the newest queue in place (its rows and its camera block), `renderQueueSync`, the component columns the pass
+reads (`Transform`, `LightEmitter`, `ShadowCaster`, `DirectionalSprite`, `FlashComponent`, `Collider`,
+`LightOccluder`, the fixture pool), the neighbor rows, the pose snapshot (without marking it taken), the sun and the
+lighting controls (the interval, and the renderer's request, which it clears). It writes the light slots and their state
+word, the walls' rows with their lists of lamps, its own regions (in the render-queue memory the stamp's scratch, the
+keyed sun frames, the casters' ways, its pack tables and results; with walls the visibility memory and the gather's
+table, results and events: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md)), `lightingStats` (frame time, wait, idle,
+message time, the pass's timers `SHADOW_Q_MS`, `STAMP_LIGHTS_MS` and `VISIBILITY_MS`, and the counts `PACKS_DROPPED`,
+`PACKS_HELD`, `PACKS_FORCED` and `SWEEPS_DROPPED`), its frame-rate slot and its frame-clock slot; the Performance tab
+shows its row. At the scene's end it lets go of the queue's views, its passes with their kernels and queries, the pose
+views and the light slots.
 
 ---
 
@@ -315,21 +374,48 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
 **Each frame:**
 
 1. With no GPU (lost, or the canvas not presenting) it takes no queue and draws nothing.
-2. **Take the next queue.** With `renderer.waitForQueue` (default on) it waits for the queue pre-render publishes this
+2. **The light, before the queue** (with lighting): the work that needs no new queue, done before it waits for one, on
+   the camera it drew with last. It works out which halves of the light (the shadow maps, the light itself) the next
+   frame does (`lighting.updateInterval`). On a maps' frame it takes the newest light slot the lighting worker
+   published (`lightSlotAcquire`, so the worker writes the other one); when that pack is newer than the one its maps
+   were last drawn from and was made from a queue no newer than the one after the last one it drew (the lighting worker
+   packs only a published queue, so that one is out and the next queue the renderer takes is it or a newer one: shadow
+   rows are never drawn with sprites older than they are), it lays out the lamps' tiles and draws the shadow maps around that camera, the sun's
+   map reaching the follow margin (32 screen px) further each way. Then it keeps a copy of what it read besides the
+   rows (the slot's header, camera and lamps) and gives the slot back, before the wait, so the lighting worker may
+   write either slot while the renderer waits. Any other pack goes back at once, and the maps wait until after the
+   sprites. On a light's frame whose maps stand it also makes its list of lights in view (with the same margin) and
+   packs their data. A lockstep step, a scene without a queue and the frames before the first camera do all of this
+   after the queue instead.
+3. **Take the next queue.** With `renderer.waitForQueue` (default on) it waits for the queue pre-render publishes this
    refresh. It takes the oldest unread queue, not the newest (pre-render publishes inside the same refresh, and
    jumping to the newest would skip one queue and repeat the next), and with it the matching camera, the pose snapshot
-   pre-render built that queue from, and the mesh poses. The world decorations that changed since (their dirty marks,
+   pre-render built that queue from and the mesh poses. The world decorations that changed since (their dirty marks,
    which it clears) are copied into its copy of them on the GPU. The queue goes back to pre-render once the frame has
    read it.
-3. **Every frame:** apply the renderer's live controls (`renderer.renderScale`, `renderer.autoQuality`,
+4. **Every frame:** apply the renderer's live controls (`renderer.renderScale`, `renderer.autoQuality`,
    `renderer.atlasMipmapFilter`), move the camera, read the GPU particles of every thread's ring and the bullets' ends,
    apply the layers' alpha, blend and z changes (each a dirty flag it clears), and keep the floor's decals: it drains
    the decal stamp ring, works out where each `stayOnTheFloor` particle lands (the GPU does, from the same recipe it
    draws the particle from) and draws both into its pages of decal tiles, on the GPU, before the passes that draw them.
-4. **On a new queue** (or on resume, or before the first one): the layers' resolution, the texture lookup, then the
-   lights (`lighting.updateInterval` may spread them over frames), the sprites, the shadows, the custom layers, the
-   lighting into its texture and the glows. A frame with no new queue skips this work, which would draw the same pixels.
-5. Present.
+5. **On a new queue** (or on resume, or before the first one): the layers' resolution, the texture lookup, then the
+   lights (`lighting.updateInterval` may spread them over frames), the sprites, the shadow maps it did not draw
+   before the queue, the custom layers, the lighting into its texture and the glows. A frame with no new queue skips
+   this work, which would draw the same pixels. Maps drawn before the queue stand while this queue's camera is within
+   the follow margin of the one they were drawn around (moved or zoomed by less, not turned, the canvas the same
+   size); past it they are drawn again after the sprites, from the copy kept and the rows already on the GPU, without
+   taking the slot. Maps not drawn before the queue are drawn after the sprites from the newest slot taken then, given
+   back right after them; when that slot's rows were made from a queue newer than the one drawn, the maps it has stand
+   and the next frame draws both halves. Its stats say how old the rows drawn are (`LIGHT_ROWS_AGE`: the queue frame it
+   draws minus the one the rows were made from) and count the maps not drawn before the queue (`MAPS_LATE`: those, a
+   light frame drawn out of `lighting.updateInterval`'s turn, a resize, every lockstep step). The lights in view are
+   its own list, made from the camera it draws with (the `preRender.cullingRatio` margin; the list made before the
+   queue serves while the maps stand and the camera stayed within the margin); with `lighting.walls` a lamp the
+   lighting worker's newest sweep did not look at (one that came into view since) is held dark until a sweep has, since
+   without its walls it would light through them. The lighting worker sweeps the lamps up to the follow margin past
+   its view for that. A light frame drawn out of turn (a camera jump, a resize, a new interval) asks the lighting
+   worker to pack at its next frame.
+6. Present. No frame holds a light slot past its shadow maps, nor past a throw.
 
 **Sprites.** The entities' sprites are keyed: each sprite's statics (its picture, size, tint and the like) stay on the
 GPU by key, and a frame sends the poses and only the statics that changed. With `ySort` or a sprite `zIndex`, the
@@ -355,11 +441,13 @@ drawn the same way, their heads stopped where the particle worker says they ende
 - the particle rings of every thread and the bullets' table of ends;
 - the decal stamp ring (the floor itself lives on the GPU, in its own pages);
 - LiquidFun's particles (density layers, the liquid's light);
-- `visibleLightsData`, the wall rows, the sun, the lighting and renderer controls, the layers' config and shader
-  uniforms (each with a dirty flag);
+- the lighting worker's light slots (the shadow rows) and walls' rows with their lists of lamps, `LightEmitter` for its
+  list of lights, the sun, the lighting and renderer controls, the layers' config and shader uniforms (each with a dirty
+  flag);
 - `cameraData`, only before the first queue arrives.
 
-It writes `rendererStats`, its frame-rate slot and the queue's release word, and clears the dirty flags it consumed.
+It writes `rendererStats`, its frame-rate slot, the queue's release word, its hold on a light slot (the light state
+word) and the lighting controls' request word, and clears the dirty flags it consumed.
 
 **Present:** after `PIXI.Application.init`, Weed takes `app.render` off the ticker and presents itself
 (`_presentStage`). WebGPU's swapchain `configure` lives in `_bindWebGpuSwapchain` (init, resize, `rebindSurface`).
@@ -546,7 +634,7 @@ Frame rates are not messages: each worker writes its own slot of `frameRateData`
 
 ### Single-Instance Workers
 
-The particle worker, pre-render and the renderer are one each. `createSceneWorkerInstances` makes one
+The particle worker, pre-render and the renderer are one each; the lighting worker is one or none. `createSceneWorkerInstances` makes one
 `preRenderWorker`, `Scene.numberOfPreRenderWorkers` returns `1`, and there is no setting for more.
 
 ---
@@ -564,8 +652,9 @@ Each worker gets a slot in `frameRateData` for the FPS monitor:
 | `N+3 .. N+2+L` | Logic workers                              |
 | `N+3+L`        | Pre-render                                 |
 | `N+4+L ..`     | Custom worker copies, in declaration order |
+| `N+4+L+C`      | The lighting worker, when the scene has one |
 
-Where `N = numberOfSpatialWorkers` and `L = numberOfLogicWorkers`. The bootstrap assigns these indexes in
+Where `N = numberOfSpatialWorkers`, `L = numberOfLogicWorkers` and `C` the custom worker copies. The bootstrap assigns these indexes in
 `initializeSceneWorkers`.
 
 ---
@@ -573,8 +662,9 @@ Where `N = numberOfSpatialWorkers` and `L = numberOfLogicWorkers`. The bootstrap
 ## Scene and Engine Teardown
 
 **Scene `destroy()`** (also runs when switching scenes via `loadScene`): terminates the workers. On a scene change with
-`keepWorkers` (the default) the spatial, logic, particle, pre-render and renderer workers are reset instead and wait in
-the engine's pool (`core/workerPool.js`) for the next scene's boot: `AbstractWorker._resetForNextScene` releases the
+`keepWorkers` (the default) the spatial, logic, particle, pre-render, lighting and renderer workers are reset instead
+and wait in the engine's pool (`core/workerPool.js`) for the next scene's boot, which terminates those it does not take
+(a lighting worker, when the next scene has none): `AbstractWorker._resetForNextScene` releases the
 scene, clears the engine's module state (`util/engineModuleReset.js`, the same function the page's teardown runs: it
 runs the reset each engine module registered beside its own state, `util/sceneReset.js`) and the names the scene put on
 the worker global, and a new instance of the worker class takes the global's messages. The

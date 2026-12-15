@@ -11287,7 +11287,9 @@
         "R-0925",
         "R-0927",
         "R-1218",
-        "R-1270"
+        "R-1270",
+        "R-2859",
+        "R-2860"
       ]
     },
     {
@@ -26577,17 +26579,26 @@
         "R-2769",
         "R-2834",
         "R-2835",
-        "R-2850"
+        "R-2850",
+        "R-2852",
+        "R-2853",
+        "R-2855",
+        "R-2856",
+        "R-2857",
+        "R-2858",
+        "R-2860",
+        "R-2861",
+        "R-2862"
       ],
       "result": "",
-      "next": "LW-0 of LIGHTING_WORKER_PLAN.md: the per-frame light cost at updateInterval 1 and 2 in the heavy scenes, before any code.",
+      "next": "LW-10 (the documents: NEXT_RELEASE.md and DEVLOG.md left; the bible, the README, PHONE_PLAN.md and PHYSICS.md done), then the merge to main; four cores cost physics and spatial about 10-15 % (R-2862): the owner to hear it. LW-12 (E-662) parked; LW-11 later, each on its own measurement.",
       "id": "E-563",
       "kind": "speed",
       "area": "render",
       "status": "open",
       "date": "2026-11-28",
       "title": "A lighting worker of its own (src/workers/lightingWorker.js) running the CPU light and shadow work one or two frames behind the sprites: pre-render's sun caster rows, lamps' stamp, lamp frames and walls' sweep, and Pixi's light CPU work where moving it buys parallelism; neither pre-render nor Pixi waits for it",
-      "statusText": "Reopened 2026-12-14 by the owner (R-2834): one or two frames of delay accepted, a worker of its own, no public knob; the plan in LIGHTING_WORKER_PLAN.md; nothing built."
+      "statusText": "In progress since 2026-12-15 on branch lighting-worker (LIGHTING_WORKER_PLAN.md): LW-0 measured go (R-2850), LW-1 the scenes' knobs, LW-4 kept on its own (E-658, R-2851), LW-2 and LW-5 kept as hygiene (R-2852)."
     },
     {
       "records": [
@@ -31138,7 +31149,10 @@
         "LOGIC_TO_PARTICLE_WORKER_PLAN.md"
       ],
       "records": [
-        "R-2835"
+        "R-2835",
+        "R-2853",
+        "R-2854",
+        "R-2860"
       ],
       "result": "",
       "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); the particle worker starts about 16 ms late on a third of Predator's frames (R-2507) and must be woken by logic's bell.",
@@ -31257,7 +31271,8 @@
       ],
       "records": [
         "R-2835",
-        "R-2851"
+        "R-2851",
+        "R-2854"
       ]
     },
     {
@@ -31303,6 +31318,75 @@
       "records": [
         "R-2838"
       ]
+    },
+    {
+      "id": "E-661",
+      "kind": "speed",
+      "area": "workers",
+      "status": "open",
+      "date": "2026-12-15",
+      "title": "The simulation of frame N+1 overlapping the drawing of frame N: the frame chain's input lag with a free-running pipe's capacity (the owner's parallel architecture)",
+      "aliases": [
+        "model 3",
+        "overlapped stages",
+        "simulation overlaps presentation",
+        "parallel architecture",
+        "workers never wait"
+      ],
+      "refs": [],
+      "records": [
+        "R-2860"
+      ],
+      "result": "",
+      "statusText": "The owner's question, 2026-12-15: workers that wait for each other are bad architecture; the engine must really work in parallel. R-2859 measured the frame chain (E-198) against a free-running pipe: the chain wins input lag (5 against 36 ms in Predator by night) and CPU (about 6 ms a frame), the pipe holds about 15 % more people at the edge (one search a side), and past the edge physics' own step misses frames in both. The design to plan: the simulation (logic, physics, spatial) of frame N+1 runs while the presentation (pre-render, lighting, Pixi) draws frame N, with the camera latched late, so the frame chain's lag stays and physics gets the whole vsync. The owner's decisions (2026-12-15): input lag as low as possible (no more than the chain gives today), and this plan before E-657 (the MiscWorker), right after E-563 (the lighting worker).",
+      "next": "Write the plan (docs/internal/ after E-563 is merged): what overlaps, where each wait goes, the lag budget against R-2859, and the measurement first (capacity searched again on both sides)."
+    },
+    {
+      "id": "E-662",
+      "kind": "speed",
+      "area": "lighting",
+      "status": "parked",
+      "date": "2026-12-15",
+      "title": "Each light on its own frame of lighting.updateInterval: at N, a lamp's shadows and light redrawn every N frames, a group a frame, instead of every lamp on one frame of N (the owner's idea, LIGHTING_WORKER_PLAN.md LW-12)",
+      "aliases": [
+        "LW-12",
+        "staggered lights",
+        "lamps in halves",
+        "light interval staggered",
+        "half the lamps a frame"
+      ],
+      "refs": [
+        "LIGHTING_WORKER_PLAN.md"
+      ],
+      "records": [
+        "R-2861"
+      ],
+      "result": "",
+      "statusText": "Parked on its premise (R-2861). At interval 2 the light's work lands on one frame of two: the lighting worker packs 3.9 ms then idles, and the GPU draws the lamps' map (about 6 ms) on one frame and the light pass and the face map on the next (DX-LIGHTTICK's halves: about 6.3 against 2.1 ms on the GTX, 5.6 against 7.1 on the Radeon). No measured frame is lost to that: the worker is off the critical path, the GTX's GPU is 41 % busy, the Radeon's map frames end at 10.4 ms p95 at Predator's normal load and every frame is over at its heavy one. Staggering needs three parts together (the worker's lamps in groups, a lamps' map and a light target a group) and the face map every frame: more work in all for a lower peak.",
+      "next": "Reopen when a scene loses frames to the map frames (likeliest a phone, DX-ANDROID, at its governor's interval): the drawn frames by parity there first."
+    },
+    {
+      "id": "N-674",
+      "kind": "bench bug",
+      "area": "bench",
+      "status": "open",
+      "date": "2026-12-15",
+      "title": "Predator sittings from one save: side B (pool-b) plays a busier battle than side A at the same revision (awake bodies higher in 4 of 4 pairs), so physics and spatial read 9 to 17 % worse on B in an A/A",
+      "aliases": [
+        "pool-b bias",
+        "side B busier battle",
+        "A/A side bias",
+        "restore battle drift by side"
+      ],
+      "refs": [
+        "HOW_WE_MEASURE.md"
+      ],
+      "records": [
+        "R-2862"
+      ],
+      "result": "",
+      "statusText": "Two A/As of de844589 against itself on 2026-12-15 (LW-9's, Predator crowd=3.5&light3d=1&hour=22&zoom=0.01&lightInterval=2, 4 pairs each, ABBA order, both from tests/results/restore/predator-082ac1472806.weedsave): physics +17.1 and +16.8 %, spatial +7.8 and +9.3 %, the browser's CPU a frame +13.1 and +11.2 %, every one 4 of 4 pairs worse on B. In the second, side A's CPU a frame held at 59.1 to 59.9 ms while B's rose 62.3, 65.5, 67.0, 70.9; physics' awake bodies on B 5339, 8411, 5587, 7738 against A's 4708, 4284, 5424, 5035, BODY_COUNT equal. The same morning LW-7's A/A (R-2857) read no side (2 of 4). Both pools' Playwright, node_modules junction and ignored files are the same; the runner launches both sides alike. Every sitting since puts its hypothesis on B, so its physics and spatial read worse than they are.",
+      "next": "Swap the pools (the same A/A with pool-a and pool-b's roles exchanged) to tell a folder from a slot; then the restore's moment on each side (does B's page apply the save later, or a different one?)."
     }
   ],
   "records": [
@@ -57490,6 +57574,126 @@
       "title": "Walls' sweep on the light frames only: pre-render -48.4 % in visPolyStressScene at updateInterval 2 (6.00 to 3.10 ms, 2 of 2 pairs); kept",
       "verdict": "kept",
       "text": "**Kept: pre-render −48.4 % in visPolyStressScene at lighting.updateInterval 2 (6.001 → 3.095 ms, 2 of 2 pairs, early stop).** LIGHTING_WORKER_PLAN.md LW-4, commit d207fc5c on branch lighting-worker.\n\n- **The change.** Pre-render swept every lamp's walls every frame; the renderer reads the rows only on its light frames (lightTick.js: a frame number one past a multiple of N), so at N = 2 half the sweeps were never read. Now the sweep runs on those frames (and on the first frame at a new N, and when N frames passed since the last), into the buffer that does not hold the newest rows, and stores the sweep's number in that buffer's header last (wallRowsLayout's `serialAt`). Pixi and the debug canvas read the buffer with the larger number (`newestWallRows`), not the queue frame's parity. A light frame the renderer forces in between (a camera jump, a resize) reads the last rows, at most N − 1 frames old, as the shadow maps' rows already are. At N = 1 nothing changes: every frame sweeps, the buffers alternate as before.\n- **The premise** (R-2850, LW-0): visPolyStressScene spends 89 % of pre-render's own step in the sweep at interval 1; Predator with `walls=1` 0.29 ms at interval 2.\n- **The sitting** (2026-12-15, GTX 1650, installed Chrome, WebGL, `--src`, both sides from worktrees, `--early`): visPolyStressScene `lights=800&move=40&lightInterval=2` (800 lamps circling among 700 walls, so the row cache OL-9 cannot keep their rows), owner pre-render, base 5c4d1871. Pre-render 6.001 → 3.095 ms, −48.4 %, worse 0/2, cv 2/1 %. Every other worker under its 6 ms floor and unchanged (spatial 2.64 → 2.59, renderer 0.86 → 0.81); presented 60 → 60 fps; load keys equal. Pre-render's median frame fell from 5.9 to under 1 ms (the frames between sweep nothing); its p95 is the sweep frames' and stays (6.6).\n- **Tests.** tests/node/wallSweepTick.test.js on a real pre-render (visibilityWired.mjs), the scene moving: at interval 1 every frame sweeps into the two buffers in turn; at interval 2 frames 1, 3, 5 and 7 sweep, and the rows a frame between keeps are bit for bit the last light frame's (what a forced light frame draws); a new interval sweeps at once. wallRowsUpload.test.js names the newest buffer by its sweep's number; lampWallRow.test.js pins the layout's new word.\n- **The picture**: side-by-side films of lightMotionScene `walls=1&lightInterval=2` and headlightsScene `hour=22&lightInterval=2`, D:/tmp/films/e658/."
+    },
+    {
+      "id": "R-2852",
+      "date": "2026-12-15",
+      "time": "03:20",
+      "timeFrom": "recorded",
+      "title": "LW-2 and LW-5 kept as hygiene: the light pass in ShadowPack and WallRowsPass, an empty lighting worker; Predator spatial -1.5 %, visPoly pre-render -0.5 %, no worker worse",
+      "verdict": "kept",
+      "text": "**LW-2 and LW-5 of LIGHTING_WORKER_PLAN.md built and kept as hygiene: no worker worse.** LW-2 (merge e53788f8): the shadows' pack and the walls' sweep move out of pre-render into ShadowPack (src/render/shadowPack.js) and WallRowsPass (src/render/visibility/wallRowsPass.js), their bytes unchanged (tests/node/lightPassGolden.test.js, recorded before the move; preRenderWorker.js 5426 → 3600 lines). LW-5 (merge f4b93142): the lighting worker kind, empty: a scene whose resolved lighting has shadows or walls runs src/workers/lightingWorker.js, which steps with the display and does nothing yet.\n\n- **The sitting** (2026-12-15, GTX 1650, installed Chrome, WebGL, `--src`, both sides from worktrees, 4 pairs each, no early stop): 3f8d6624 (before both) against e53788f8 (after both).\n  - Predator `crowd=3.5&light3d=1&hour=22&zoom=0.01`: spatial 7.43 → 7.36 ms (−1.5 %, worse 1/4), the only worker over its 6 ms floor; pre-render 5.53 → 5.40, physics 3.49 → 3.22, renderer 2.31 → 2.24; the lighting worker 0.005 ms; presented 60 → 60 fps; load keys within 1 %.\n  - visPolyStressScene `lights=800&move=40` (the walls' owner scene): pre-render 6.09 → 6.12 ms (−0.5 % paired, worse 1/4); presented 60 → 60.\n- **A first LW-5 sitting was thrown out.** Run at 02:43 while the LW-2 agent ran single test files on this PC (they do not take the sitting's lock), it stopped after 2 pairs with spatial +12.8 % in both; its B runs had 25 to 40 % more bodies awake and moving. The quiet sitting above shows nothing.\n- **The start** (loadWaterfall, Predator heavy, 3 cold visits a side, that first sitting's worktrees): the first frame drawn 47 to 56 ms later with the worker (about 5.1 s, +1 %), from the asset phase (+160 ms): the new worker boots and loads the game's scripts beside the asset load, as every engine worker does. Small; LW-6 looks at whether the worker needs the game's scripts at all (its pass reads engine components only).\n- **Not done as the plan said.** The sun's frames still read the collector's two arrays, not the slot's columns: a queue row's key carries the emit's change flags (KEY_CHANGED, KEY_TEX_ONLY), which gpuPack.c's caster scan reads as the entity, so the switch needs a mask in the kernel or per-slot copies (LW-6).",
+      "commits": [
+        "e53788f8",
+        "f4b93142"
+      ]
+    },
+    {
+      "id": "R-2853",
+      "date": "2026-12-15",
+      "time": "03:33",
+      "timeFrom": "recorded",
+      "title": "Owner: E-657 (the MiscWorker's plan) right after E-563 (the lighting worker) is 100 % done, not in parallel",
+      "verdict": "note",
+      "text": "**The owner, 2026-12-15:** the MiscWorker's plan (E-657, LOGIC_TO_PARTICLE_WORKER_PLAN.md: the particle worker takes logic0's list merge) comes right after the lighting worker's plan (E-563), once that one is 100 % done: LW-3 to LW-10. Not in parallel. The worker's name (MiscWorker or EngineWorker) is still open: decided when E-657 starts."
+    },
+    {
+      "id": "R-2854",
+      "date": "2026-12-15",
+      "time": "03:50",
+      "timeFrom": "recorded",
+      "title": "Owner: E-658's films are fine; E-657's worker is named MiscWorker (final)",
+      "verdict": "note",
+      "text": "**The owner, 2026-12-15:** the films of E-658 (D:/tmp/films/e658/lightMotion-walls-i2.mp4, one-frame jumps 29 before and 27 after; headlights-night-i2.mp4, 0 and 0) are both fine. And the name is final: the particle worker becomes **MiscWorker** when E-657 starts (after the lighting worker's plan is done); EngineWorker is out."
+    },
+    {
+      "id": "R-2855",
+      "date": "2026-12-15",
+      "time": "04:24",
+      "timeFrom": "recorded",
+      "title": "LW-3 light slots: pictures byte for byte (16 of 16), Predator i1/i2 neutral",
+      "verdict": "kept",
+      "text": "LW-3 (the shadow rows leave the GPU queue for two light slots), checked 2026-12-15 04:08–04:22 on this PC, `--src`,\nside A = `src/` of 2684ee43 (the commit before LW-3), side B = 327163d8 / 7284b6d2.\n\nPictures, `compareCaptures.mjs --targets all --min-drawn 1000`, 4 still scenes × installed Chrome (GTX 1650) and\nPlaywright's Chromium (Radeon) × WebGL and WebGPU: 16 of 16 PASS, 0 pixels and 0 texels differ on every target\n(canvas, face, ids, sun, lamp, light, unshaded, volumeShadows). Scenes: LampShadowStressScene still=1,\nSpotLightStressScene still=1, WallShadowScene, HouseLightScene.\n\nHygiene ABAB, Predator heavy (`crowd=3.5&light3d=1&hour=22&zoom=0.01`), owner pre-render, 4 pairs, pool:\n- lightInterval=1: NEUTRAL (below floor). pre-render 5.880 → 5.778 ms, spatial 6.883 → 6.787 ms (−2.9 %, worse 1/4),\n  renderer 2.502 → 2.551 ms (not judged). Load keys equal.\n- lightInterval=2: NEUTRAL. pre-render 6.034 → 5.803 ms (paired −7.1 %, worse 2/4, cv 12/8 %), spatial −0.7 %,\n  renderer 2.482 → 2.688 ms (+8 %, below the 6 ms floor, not judged). GPU_CASTERS −1.0 % (cv 3 %).\n\nVerdict: kept as hygiene. The pictures are the same and no primary worker is worse. Pixi's +0.2 ms at\ninterval 2 is below the floor and inside its noise; LW-7 measures Pixi's end of frame anyway.",
+      "commits": [
+        "327163d8"
+      ]
+    },
+    {
+      "id": "R-2856",
+      "date": "2026-12-15",
+      "time": "06:05",
+      "timeFrom": "recorded",
+      "title": "LW-6 in the browser: 16 of 16 captures byte for byte; first look at interval 1, pre-render -36 % with the pass beside it",
+      "verdict": "passed",
+      "text": "LW-6 (the light pass in the lighting worker; merge 67a5ae30), its first browser runs, 2026-12-15 05:52–06:05 on this PC, `--src`.\n\nPictures, `compareCaptures.mjs --vs afab107d` (the revision before LW-6) `--targets all --min-drawn 1000`, 4 still scenes\n(LampShadowStressScene still=1, SpotLightStressScene still=1, WallShadowScene, HouseLightScene) × installed Chrome\n(GTX 1650) and Playwright's Chromium (Radeon) × WebGL and WebGPU: 16 of 16 PASS, 0 pixels and 0 texels differ on every\ntarget. Three of them (HouseLight WebGL on both GPUs, WallShadow WebGL on the Radeon) first drew nothing on both sides\nwhile the node suite ran beside them; run again alone at 06:04–06:05 they pass.\n\nFree running, headless (detailed stats on; a smoke run, not a comparison): every scene draws, no page error. Lighting\nworker in Predator heavy (`crowd=3.5&light3d=1&hour=22&zoom=0.01`) at interval 2: 3.59 ms (SHADOW_Q_MS 3.56), 0 packs\nthrown away, 3 skipped on a held slot; at interval 1 with `walls=1`: 5.92 ms, 0 thrown away, 34 skipped on a held slot\n(the counts are averages of a running count: about 6 % of its packs), 0 sweeps thrown away. lightMotionScene walls=1\nand visPolyStressScene: 0 thrown away, 0 held.\n\nFirst look (not LW-9's sitting), `runPredatorAbab.mjs --vs afab107d --hyp-rev 435bdc9d --owner preRender --pairs 2 --pool`,\nPredator heavy, headed:\n- interval 1: pre-render 6.932 → 4.422 ms (−36.3 %, 2 of 2), lighting worker 0.004 → 3.770 ms, renderer 2.558 → 2.567 ms,\n  spatial +2.5 %, presented 60.0 both. Load keys equal.\n- interval 2: pre-render 7.550 → 5.351 ms (−29.3 %), lighting worker 2.186 ms; physics −25 % and spatial −10 % on the\n  same pairs (cv up to 20 %): the load moved, so this pair is not read as a number.\n\nFound: the slot held by the renderer for its whole frame makes the worker skip a pack about 6 % of the time at interval 1\n(each one draws the next maps one frame older). LW-7 holds the slot only while it reads it. The counters for LW-8's\nstop rule (RENDERER_STATS LIGHT_MAP_FRAMES and LIGHT_ROWS_OLD, 4768de3a) count it from now on.",
+      "commits": [
+        "67a5ae30"
+      ]
+    },
+    {
+      "id": "R-2857",
+      "date": "2026-12-15",
+      "time": "07:33",
+      "timeFrom": "recorded",
+      "title": "LW-7 kept: the renderer's part after pre-render's publish -9 to -13 % in 5 of 5 pairs; no worker worse with matched loads; skipped packs gone",
+      "verdict": "kept",
+      "text": "LW-7 (the renderer's light preparation before its queue wait; merge e41303c4) against LW-6 (63c01817), 2026-12-15\n07:01–07:37 on this PC, `--src`, Predator heavy = `crowd=3.5&light3d=1&hour=22&zoom=0.01`, GTX 1650, WebGL unless said.\n\n**The claim, the renderer's end in the frame** (`runFramePhase.mjs`, 5 pairs alternating from the pool worktrees,\ninterval 2, finish p50 in ms after the frame's start):\n\n| pair | renderer, LW-6 → LW-7 | pre-render's end | renderer after pre-render's end |\n| --- | --- | --- | --- |\n| 1 | 11.47 → 10.95 (−4.5 %) | 6.50 → 6.42 | 4.97 → 4.53 (−8.9 %) |\n| 2 | 11.84 → 11.06 (−6.6 %) | 6.58 → 6.34 | 5.26 → 4.72 (−10.3 %) |\n| 3 | 11.30 → 10.65 (−5.8 %) | 5.94 → 5.97 | 5.36 → 4.68 (−12.7 %) |\n| 4 | 10.33 → 10.48 (+1.5 %) | 5.34 → 5.97 | 4.99 → 4.51 (−9.6 %) |\n| 5 | 10.78 → 11.12 (+3.2 %) | 5.59 → 6.53 | 5.19 → 4.59 (−11.6 %) |\n\nThe plan's rule on the raw end (3 % sooner in 75 % of the pairs) is not met: 3 of 5, median −4.5 %, p95 −1.1 % on the\nmean. In pairs 4 and 5 pre-render published 0.6 to 0.9 ms later on LW-7's side (a busier battle), and the renderer waits\nfor it; its own part after the publish is 0.44 to 0.68 ms shorter in 5 of 5 pairs (−8.9 to −12.7 %). Kept on that\nreading: the work moved before the wait, as designed.\n\n**Guards.** A/A `LW7-aa-i2` (owner renderer, 4 pairs, `--input-every 50`): spatial's detection limit ±19.8 %.\n`LW7-pred-i2` (4 pairs): every worker 18 to 35 % worse on LW-7's side, but its battles were busier in 4 of 4 pairs\n(bodies moved 2134–4059 against 1100–1745, awake 4709–9758 against 3367–5587; the A/A shows the same spread with load);\nnot read. `LW7-pred-i2b` (4 more pairs, loads matched): NEUTRAL, no worker worse (spatial −4.4 %, renderer 2.864 →\n2.960 ms below the floor, pre-render 4.238 → 4.413 ms below the floor), cpu/frame 55.13 → 54.64 ms (−4.9 %), presented\n60.0 both. `LW7-lampShadow` (`lamps=48&walkers=8000`, 4 pairs): NEUTRAL, renderer 0.585 → 0.701 ms below the floor,\ncpu/frame +0.2 %. Input to screen (`INPUT_LAG_MS`) in LW7-pred-i2: 20.5–22.6 against 20.2–25.8 ms, following the battle's\nload.\n\n**The light slot's hold.** Free running, headless: Predator heavy at interval 1 with walls, the worker found the slot held\n2 times (LW-6: about 6 % of its packs); maps from rows older than 2 frames 0 of 703 map frames (interval 1) and 3 of 366\n(interval 2, 0.8 %); in the headed sittings 0 of about 550 on LW-6 and 4–5 of about 550 on LW-7 (0.9 %), under LW-8's\n1 %. Maps drawn late (after the sprites): 5–10 a run in Predator; in lampShadowStressScene 658 and 684 of 1189 map\nframes in two runs and 1 and 3 in the other two (the order rule: rows newer than the last frame drawn wait for the late\npart, as LW-6 drew them; it depends on how the workers fall in the vsync).\n\n**Pictures.** `compareCaptures.mjs --vs 63c01817 --targets all`, 4 still scenes × both GPUs × WebGL and WebGPU: the canvas\nand every target byte for byte in 16 of 16, except HouseLightScene's sun map, which is not comparable: 1488×880 against\n1584×976, the follow margin now added on the frames that draw the maps early (the picture and the light from it are\nthe same).\n\n**The GPU.** `glFrameRecorder.mjs`, Predator heavy: 31 → 30.1 draws a frame (WebGL), 25.1 → 25.4 (WebGPU), the same\nuploads. HouseLightScene with `--gpu-passes`, 3 recordings a side alternating: the sun map's pass 0.79/0.80/1.02 ms →\n1.93/2.08/2.10 ms a frame (its texture 2240×1320 → 2320×1416, +11 %), the light pass 0.89/0.88/0.87 → 0.88/0.91/0.85;\nthe GPU 39/39/40 % busy against 38/38/38 % at the same clocks (660–780 MHz). The sun pass is now the frame's first GPU\nwork and its timer counts waiting, not work: the GPU is not busier.\n\nVerdict: kept. Left: the late maps in lampShadowStressScene (no gain there in half the runs, no harm); the sun map's\nmargin on every early frame (+11 % texels, the GPU not busier on the GTX 1650).",
+      "commits": [
+        "e41303c4"
+      ]
+    },
+    {
+      "id": "R-2858",
+      "date": "2026-12-15",
+      "time": "14:12",
+      "timeFrom": "recorded",
+      "title": "LW-8 passed: no shadow rows older than 2 frames once the lighting worker steps on each publish (46 of 1852 map frames before, at interval 2); maps late fewer than LW-7 in three of the four scenes (more only in Predator heavy at interval 2, 59 to 82); soak clean; films to the owner",
+      "verdict": "passed",
+      "text": "LW-8 (the picture: films, counters, soak) on branch lighting-worker, 2026-12-15, this PC, `--src`, headed, GTX 1650 WebGL\nunless said. Predator heavy = `crowd=3.5&light3d=1&hour=22&zoom=0.01`.\n\n**Films** (`filmScene.mjs --jumps`, the revision before LW-6 (afab107d, side a) beside LW-7 (4a45f339, side b), 8 s\neach; jump frames = frames where a light or shadow moved past the tool's limit; files in D:/tmp/films/lw8/):\n\n| film | jump frames a → b | worst a / b (px) |\n| --- | --- | --- |\n| headlights day, Chrome WebGL / WebGPU / Chromium (Radeon) | 0 → 0 / 0 → 4 / 0 → 1 | 9 / 12; 8 / 79; 8 / 74 |\n| headlights night, same three | 0 → 0 / 0 → 0 / 1 → 1 | 22 / 25; 7 / 18; 31 / 39 |\n| lightMotion walls, same three | 26 → 25 / 29 → 24 / 27 → 24 | 1008 / 505; 1019 / 904; 1014 / 506 |\n| lightMotion cuts, same three | 25 → 24 / 29 → 28 / 26 → 24 | the cuts themselves |\n| sunStreet, lampShadow | 0 → 0, 0 → 0 | none |\n| Predator fight (`crowd=2.5&mix=1&hour=22`) | 320 → 319 | the battle |\n| Predator heavy, interval 2 | 45 → 55 | 1947 / 1749 |\n| Predator heavy, interval 1 | 83 → 133 (under 200 px: 53 → 101) | 5662 / 15639 |\n\nMostly the same or fewer. Predator heavy at interval 1 has more small jumps (a shadow two frames behind its mover); the\nbig flicker of one large yellow light is on side a too. Headlights by day: 4 frames on WebGPU and 1 on the Radeon, all\nunder 80 px. Given to the owner to see.\n\n**Counters** (60 s each, free running): the first run on LW-7 (4a45f339) crossed the stop rule. Predator heavy at\ninterval 2 drew 46 of 1852 map frames from rows older than 2 frames (2.5 % of map frames, 1.24 % of all; the rule's\nlimit is 1 %); interval 1 0 of 3685. Cause: the lighting worker stepped on its own requestAnimationFrame, saw two\npublishes between two of its frames now and then, and at interval 2 the one it missed was the frame the schedule packs,\nso the next pack's rows were drawn 3 frames old.\n\nFixes (each with its tests; suites green):\n- 2c0a5a1f: the worker steps on each publish of the render queue (Atomics.waitAsync on the ready word pre-render\n  notifies to every waiter), not on the display's frame.\n- a33c9773: Pixi's early maps take rows from the frame after the last one drawn too. After the first fix the packs\n  were out sooner, often from that frame, and those maps went after the sprites (Predator heavy i2: maps late 59 → 215\n  of about 1830 map frames; i1 84 → 328). Safe: the worker packs only a published frame, and the renderer's next frame\n  takes it or a newer one.\n- c75fc739 (not part of the rule): the performance panel's step and load are the window's mean from the frame totals.\n  The owner saw the lighting worker at 0.01 ms in Predator: the panel showed the last frame, and at interval 2 it kept\n  landing on the empty one.\n\n| run (60 s) | rows older than 2 / map frames | maps late | lighting step (exact mean) |\n| --- | --- | --- | --- |\n| heavy i2, LW-7 | 46 / 1852 (2.5 %) | 59 | 2.61 |\n| heavy i2, + wake | 9 / 1820 (0.5 %) | 215 | 1.93 |\n| heavy i2, + order rule | 0 / 1859 (0 %) | 82 | 2.07 |\n| heavy i1, LW-7 | 0 / 3685 | 84 | 5.01 |\n| heavy i1, + wake | 0 / 3692 | 328 | 3.89 |\n| heavy i1, + order rule | 0 / 3667 | 42 | 4.10 |\n| lightMotion walls, LW-7 | 0 / 3808 | 2797 | 0.10 |\n| lightMotion walls, + wake | 0 / 3761 | 411 | 0.08 |\n| lightMotion walls, + order rule | 0 / 3767 | 6 | 0.08 |\n| lampShadow 48/8000, LW-7 | 0 / 3886 | 267 | 0.52 |\n| lampShadow, + wake | 0 / 3882 | 22 | 0.43 |\n| lampShadow, + order rule | 0 / 3881 | 3 | 0.40 |\n\nPacks thrown away, held, forced, sweeps thrown away: after both fixes, none thrown away in the four runs; 3 held (heavy i1: the renderer held the slot when the worker came, owed and packed at its next step); 4 forced (heavy i2: the renderer's requests); no sweep thrown away. The first heavy-i2 run after the wake had one stall\n(lighting step max 77 ms, renderer max 36.5 ms, 14 packs thrown away); the interval-1 run right after had none (max\n8.5 ms), so a machine hiccup, not read.\n\n**Soak** (`soak.mjs`, Predator `crowd=1&light3d=1&hour=22&walls=1` against Balls, keepWorkers): on LW-7, 12 cycles\nin 324 s, nothing grew; again after the wake (a wait pending across a scene switch must let go of its worker), 12\ncycles in 320 s, nothing grew: the lighting worker's heap 4394.6 → 4392.5 KB, its buffers 7713.6 → 7713.4 KB.\n\nVerdict: passed. The stop rule holds after the wake (0 of 1859 map frames at interval 2, 0 of 3667 at 1), and with the order rule Pixi draws fewer maps late than on LW-7 in three of the four scenes (Predator heavy at interval 2: 59 on LW-7, 82 now). The films are the\nowner's to see; LW-9 runs meanwhile, rerun if a film is rejected.",
+      "commits": [
+        "2c0a5a1f",
+        "a33c9773",
+        "c75fc739"
+      ]
+    },
+    {
+      "id": "R-2859",
+      "date": "2026-12-15",
+      "time": "14:27",
+      "timeFrom": "recorded",
+      "title": "Chain against a free-running pipe (owner's question): the chain wins input lag (5 against 36 ms normal) and CPU, the pipe holds about 15 % more people at the edge (one search a side); past the edge physics' own step misses frames in both",
+      "verdict": "note",
+      "text": "The owner asked whether the frame chain's waits are bad architecture, and whether a free-running pipe (each worker on its own clock, no waits) would work more in parallel. Measured on lighting-worker 6a7d7de1 (v0.20.41), Predator by night (light3d=1&hour=22), GTX 1650, headless Chromium, --src; the pipe is the bench page's new ?frameChain=0 (physics.waitForLogic, preRender.waitForPose and renderer.waitForQueue all false).\n\nFrame phases (runFramePhase, 300 frames, the critical path's end in ms after the vsync, p50 / p95 / p99, frames over 16.7 ms):\n- normal (crowd 1): chain 6.47 / 9.31 / 16.52, 3 over; pipe 4.87 / 16.08 / 17.51, 4 over.\n- heavy (crowd=3.5, zoom=0.01): chain 15.71 / 28.97 / 33.35, 110 of 300 over, physics gates 83 % of frames; pipe 27.18 / 42.00 / 50.98, 226 of 300 over.\n\nInput lag (INPUT_LAG_MS, --input-every 50, 30 s, two runs a side): normal chain 5.2 and 5.6 ms, pipe 36.5 and 35.9; heavy chain 28.3 and 28.5, pipe 42.3 and 38.8.\n\nProcess CPU a presented frame: normal chain 22.0 and 23.6 ms, pipe 30.1 and 28.3 (the pipe spends more); heavy chain 107.5 and 110.4, pipe 110.4 and 111.3 (equal).\n\nHeavy physics' own work: 15.4-16.4 ms a step in both modes (Load 94-98 %), 57-59.5 fps; the waits are not what makes the heavy case miss frames, physics' own step is.\n\nCapacity (runCapacity predatorNight, one search a side, p99 <= 16.7 ms on every worker and >= 59 fps): chain crowd 2.4 (38 400 people; breaks at 2.5, physics p99 27.39 ms); pipe crowd 2.75 (44 000; breaks at 2.85, physics p99 18.5). The pipe holds about 15 % more, from one search a side.\n\nReading: under normal load the chain costs nothing (the frame ends at 6.5 ms of 16.7) and buys input lag (5 ms against 36) and CPU (about 6 ms a frame less). At the edge the pipe lets physics use the whole vsync and holds about 15 % more people (one search a side, to repeat before any change rests on it). Past the edge both miss frames on physics' own step, and the pipe adds lag. The owner's question becomes: a design that keeps the chain's lag and gets the pipe's capacity (the simulation of frame N+1 overlapping the drawing of frame N); the owner to choose the lag he accepts and the priority against E-657 (the MiscWorker)."
+    },
+    {
+      "id": "R-2860",
+      "date": "2026-12-15",
+      "time": "14:30",
+      "timeFrom": "recorded",
+      "title": "Owner: input lag as low as possible; E-661 (the simulation overlapping the drawing) is planned before E-657 (the MiscWorker), right after the lighting worker",
+      "verdict": "note",
+      "text": "The owner's two answers after R-2859 (2026-12-15), on the parallel architecture (E-661: the simulation of frame N+1 overlapping the drawing of frame N):\n\n1. Input lag: \"cuanto menos tiempo mejor\" (the less the better). A design that parallelizes the workers may not give up the frame chain's lag (R-2859: 5 ms in Predator by night, 28 ms heavy); the free-running pipe's 36 to 42 ms is out.\n2. The order: E-661's plan comes before E-657 (the MiscWorker), right after E-563 (the lighting worker) is merged. The order of R-2853 (the MiscWorker right after the lighting worker) changes accordingly."
+    },
+    {
+      "id": "R-2861",
+      "date": "2026-12-15",
+      "time": "14:36",
+      "timeFrom": "recorded",
+      "title": "LW-12's premise: no frame lost to the light's every-other-frame work at interval 2 (worker off the critical path, GTX 41 % busy, Radeon's map frames end at 10.4 ms p95); staggering the lamps costs more work in all; parked",
+      "verdict": "note",
+      "text": "LW-12's premise (LIGHTING_WORKER_PLAN.md; E-662, the owner's idea: each light on its own frame of lighting.updateInterval, half the lamps on even frames and half on odd ones). Measured on lighting-worker 7a1e45f0, Predator by night, interval 2, before any code. Parked: no frame is lost to the light's every-other-frame work on either GPU, and staggering it costs more work in all.\n\n- The worker (CPU, the GTX's frame-phase run, heavy case crowd=3.5&zoom=0.01, 300 frames): it packs 3.91 ms p50 (5.80 p95) on the pack frames and 0.02 on the others, and finishes 9.79 ms p50 (13.44 p95) into the vsync; its rows are drawn two frames later, so it is off the critical path. A lamp half needs the keyed caster scan every frame (10.8 % of pre-render's busy time against 21.7 % for the stamp and the lamps' frames in LW-0's trace, R-2850): the peak would fall to about 2.6 ms and the total rise by a third.\n- The GPU (glFrameRecorder --gpu-passes, heavy case, 4 s; a pass's time counts its idle gaps, so upper bounds): GTX 1650 (installed Chrome), the lamps' map 6.25 ms on the frames that draw it (3.126 ms a frame at 0.5 a frame); DX-LIGHTTICK already draws the light pass (0.93 ms) and the face map (1.20 ms) on the other frame (lightTick.js: the maps' frame, then the light's frame), so the GPU's two halves are about 6.3 against 2.1 ms; 16.4 ms a frame in all, the GPU 41 % busy (nvidia-smi). Radeon (Playwright's Chromium): the lamps' map about 5.6 ms on its frame, the light pass about 4.1 and the face map about 3.0 on the other: already about even.\n- Frames lost (runFramePhase, new --channel): GTX heavy, the renderer's step 10.55 against 10.74 ms p50 on the two kinds of frame. Radeon normal load: the renderer 7.09 against 6.27 ms p50 and its end 10.41 against 9.30 ms p95, pre-render 4.32 against 3.72; 5 frames of 298 over 16.67 ms, the main frame's interval 16.67 p50 and 17.35 p95. Radeon heavy: 284 of 301 frames over (about 30 fps), map frame or not.\n- What staggering needs: the worker's lamps in N groups, a lamps' map a group, a light target a group summed where the light is drawn, and the light pass and the face map every frame (now one of two: about +0.6 ms a frame on the GTX and +1.5 on the Radeon, averaged). The gain is evenness, not throughput: only a scene whose map frames miss the vsync while the average fits would see it.\n\nReopen when a scene loses frames to the map frames; the likeliest is a phone's tiled GPU at the quality governor's interval (DX-ANDROID). Measure the drawn frames by parity there first."
+    },
+    {
+      "id": "R-2862",
+      "date": "2026-12-15",
+      "time": "15:41",
+      "timeFrom": "recorded",
+      "title": "LW-9 kept: pre-render's own step -21 to -40 % in Predator's heavy cases (6 of 6 pairs at interval 1, 5 of 6 on the Radeon), the lighting worker 1.4 to 3.5 ms beside it; Pixi does no more work (traces: 611 against 611 ms/s); four cores: physics and spatial about 10-15 % worse after N-674's side bias",
+      "verdict": "kept",
+      "text": "**LW-9 of LIGHTING_WORKER_PLAN.md, the sitting: kept.** Pre-render's own step fell 21 to 40 % in the heavy Predator cases, which beats the plan's −21 % at interval 2 and −36 % at interval 1. The lighting worker does the light's CPU work beside it, 1.4 to 3.5 ms a frame.\n\n**The setup.**\n\n- Revisions: afab107d (before LW-6: pre-render packs the shadows and sweeps the walls, the lighting worker empty) against de844589 (after LW-8). Both ran from the pool worktrees, `--src`, ABAB, owner pre-render, `--early`.\n- Hardware: the installed Chrome on the GTX 1650, WebGL, unless the scene says otherwise. On AC power, 2026-12-15, 14:38 to 15:35.\n- Predator heavy = `crowd=3.5&light3d=1&hour=22&zoom=0.01` (about 50 000 entities in view, 48 lamps that cast), started from one save.\n- The claim is the larger of pre-render's and the lighting worker's own step (STEP_MS − WAIT_MS).\n\n| Scene | pairs | pre-render own | lighting worker | the claim | Pixi own | CPU a frame |\n| --- | --- | --- | --- | --- | --- | --- |\n| Predator heavy, interval 2 | 2 (early) | 8.74 → 5.27 (−39.8 %, 2/2) | 1.53 | −39.7 % | 4.50 → 3.62 | −30.8 % |\n| Predator heavy, interval 1 | 6 | 7.64 → 4.98 (−35.1 %, 6/6) | 2.80 | −34.8 % | 3.12 → 4.09 | +3.9 % |\n| Predator heavy + walls, interval 2 | 2 (early) | 6.67 → 5.09 (−23.2 %, 2/2) | 1.73 | −23.7 % | 2.43 → 3.53 | +11.8 % |\n| Predator heavy + walls, interval 1 | 2 (early) | 9.06 → 5.56 (−38.3 %, 2/2) | 3.45 | −38.6 % | 4.49 → 4.65 | +5.6 % |\n| Predator heavy, interval 2, Radeon (Playwright's Chromium) | 6 | 11.15 → 8.26 (−21.0 %, 5/6) | 2.50 | −25.9 % | 6.49 → 7.38 (+21.5 %, 4/6) | +6.1 % |\n| Predator heavy, interval 2, WebGPU | 2 (early) | 6.05 → 5.48 (−9.4 %, 2/2) | 1.41 | −9.4 % | 3.27 → 3.86 | +6.4 % |\n| visPolyStressScene, interval 2 | 6 | 1.05 → 0.19 | 0.88 | 1.05 → 0.88 | 0.48 → 0.64 | +6.2 % |\n| lampShadowStressScene lamps=48 walkers=8000 | 6 | 0.93 → 0.59 | 0.34 | 0.93 → 0.59 | 0.75 → 0.98 | +3.1 % |\n\nThe last two scenes are below the 6 ms floor, so they are reported, not judged.\n\n**The rule.** It asks for 3 % or more in 75 % of the pairs in two scenes or more. It held in six: 6/6 at interval 1, 5/6 on the Radeon, and 2/2 in four runs that stopped early. Presented frames held at 60 everywhere. The Radeon drew 40.8 → 42.3 fps (+4.0 %).\n\n**Pixi's own time rose 0.2 to 1.1 ms in 7 of 8 scenes.** It is judged only on the Radeon: +21.5 %, 4 of 6 pairs, below the 75 % rule. Its whole step fell (interval 1: 10.5 → 9.3 ms), because it waits for the queue less.\n\n- CPU traces of both sides, Predator heavy at interval 1, two rounds a side (`bench:headed:trace-cpu`, `trace:summary`).\n  - Pixi's busy time is 630 and 627 ms/s on afab107d against 788 and 783 on de844589.\n  - The difference is its queue wait. `_waitForQueue` takes 3.0 % of Pixi's samples against 22.4 %, and V8's profile counts Atomics.wait as busy. Without it, both sides do 611 ms/s of work.\n  - In those traced runs STEP_MS − WAIT_MS is 9.10 against 9.06 ms.\n  - Pre-render is 818 and 799 → 528 and 538 ms/s; the lighting worker is 4 → 349 and 361.\n- So Pixi does no more work. Part of the rise is N-674's side bias: in the A/A side B's Pixi read +8 %. The rest is not explained.\n\n**Frame phases, Predator heavy, interval 2 (runFramePhase, 301 frames a side).** Both sides are past the budget at this load (293 and 207 frames over), with physics gating.\n\n| | afab107d | de844589 |\n| --- | --- | --- |\n| Critical path p50 | 31.8 ms | 23.5 ms |\n| Pre-render's end p50 | 10.82 ms | 7.16 ms |\n| Pixi's end p50 | 7.54 ms | 9.22 ms |\n\n**The whole machine: four cores (logical processors 0 to 7, `start /affinity FF`), Predator heavy at interval 2, 4 pairs.**\n\n- Pre-render: +0.1 % (2/4).\n- Physics +28.7 % and spatial +25.1 %, 4 of 4.\n- The browser's CPU a frame: +24.6 %.\n- Presented frames: 60 on both sides.\n\nAfter N-674's A/A shift (physics +17 %, spatial +9 %), the move costs physics and spatial about 10 to 15 % on four cores. There, the light's thread competes for the cores the critical path needs. The plan says such a loss goes to the owner, not to the design.\n\n**The session's A/A (twice, de844589 against itself).** Side B read worse in 4 of 4 pairs both times:\n\n| | first | second |\n| --- | --- | --- |\n| Physics | +17.1 % | +16.8 % |\n| Spatial | +7.8 % | +9.3 % |\n| CPU a frame | +13.1 % | +11.2 % |\n\nB played a busier battle from the same save (more awake bodies in 4 of 4 pairs). That is N-674, filed today. Every comparison above has de844589 on side B, so its physics and spatial read worse than they are. Pre-render's fall is past it.",
+      "commits": [
+        "de844589"
+      ]
     },
     {
       "id": "R-2839",

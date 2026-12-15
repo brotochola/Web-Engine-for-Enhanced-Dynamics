@@ -868,9 +868,9 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   }),
   /**
    * OL-4: walls. true: an entity's `shadowCaster.setWall()` stops lamps and headlights at its Collider's outline, as tall
-   * as the world: each light sweeps the walls in its reach (the spatial worker's neighbour lists, pre-render's visibility
-   * sweep) and the light pass lights only what the light sees, the wall's own sprite included, whatever the camera. false
-   * (the default): no sweep, and setWall warns.
+   * as the world: each light sweeps the walls in its reach (the spatial worker's neighbour lists, the lighting worker's
+   * visibility sweep) and the light pass lights only what the light sees, the wall's own sprite included, whatever the
+   * camera. false (the default): no sweep, and setWall warns.
    */
   walls: false,
   /**

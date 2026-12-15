@@ -1,7 +1,7 @@
 // DX-SPOT B4: under raycast a cone light gathers only what can shadow its wedge (visibilityGather.wasm's cone
 // exports drop the occluders wholly outside it). OL-15: its row holds the whole turn's polygon of what it gathered,
 // and the light pass cuts the cone itself (the fan pass's polygon was cut to the wedge here, so Pixi filled the cone
-// alone). On a real worker (tests/helpers/visibilityWired.mjs bootPreRenderGather), against the same worker with the
+// alone). On a real worker (tests/helpers/visibilityWired.mjs bootWallsGather), against the same worker with the
 // JS gather (which culls nothing): inside its wedge a cone lamp's row lights the points the full gather's row lights
 // (wallRowLight, the shaders' lookup), the cull drops walls, and the point lights publish the same rows, bit for bit.
 import test from 'node:test';
@@ -11,7 +11,7 @@ import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Transform } from '../../src/components/transform.js';
 import { wallRowLight } from '../reference/wallRowJs.mjs';
 import { mulberry32 } from '../bench/benchMath.js';
-import { bootPreRenderGather, makeScene, rowBits, rowWalls, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
+import { bootWallsGather, makeScene, rowBits, rowWalls, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
 import { visibilityGatherJs } from '../reference/visibilityGatherJs.mjs';
 
 const TIMES = [0, 0.6, 1.7, 3.1];
@@ -38,16 +38,16 @@ function wedge(i, g) {
  */
 async function run(seed, g, check) {
   const scene = makeScene(seed, { cones: 0.5 });
-  const jsBoot = await bootPreRenderGather(scene, { groundScaleY: g });
+  const jsBoot = await bootWallsGather(scene, { groundScaleY: g });
   // CR-38: the kernel's JS twin, which (as pre-render's JS gather did) culls nothing by the wedge.
-  jsBoot.pre._visGather = visibilityGatherJs(jsBoot.pre);
+  jsBoot.driver._wallRows._visGather = visibilityGatherJs(jsBoot.driver);
   const jsFrames = [];
   for (const t of TIMES) {
     writeFrame(jsBoot, t, { scene });
     jsFrames.push(runFrame(jsBoot));
   }
-  const kBoot = await bootPreRenderGather(scene, { groundScaleY: g });
-  assert.ok(kBoot.pre._visGather, 'the gather kernel is bound');
+  const kBoot = await bootWallsGather(scene, { groundScaleY: g });
+  assert.ok(kBoot.driver._wallRows._visGather, 'the gather kernel is bound');
   TIMES.forEach((t, f) => {
     writeFrame(kBoot, t, { scene });
     check(scene, jsFrames[f], runFrame(kBoot));

@@ -1,4 +1,5 @@
-// DX-LIGHTAPI A3 (N-149) and A4: LightEmitter.castShadows and shadowRange on a real pre-render worker. A light that
+// DX-LIGHTAPI A3 (N-149) and A4: LightEmitter.castShadows and shadowRange on the real lighting worker's shadows' pack
+// (pre-render's until LW-6). A light that
 // casts no shadow is not among the shadow stamp's lights (no casters, no tile), and Flash.spawn({ castShadows: false })
 // reaches it: it used to write FlashComponent.castShadows, which nothing read. A light's stamp range is its shadowRange,
 // or its radius when that is 0, whatever its Collider's visualRange.
@@ -9,6 +10,7 @@ import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Query } from '../../src/core/query.js';
+import { cameraFloorScaleY } from '../../src/util/cameraView.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const N = 4;
@@ -43,7 +45,11 @@ async function flashSpawned(config) {
 
 test('a light with castShadows 0 is not one of the shadow stamp\'s lights', async () => {
   bind();
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the stamp lights are the shadows' pack's (since LW-6 the lighting worker's ShadowPack), with the floor scale its
+  // bind gives.
+  const pre = worker._shadowPack;
+  pre._floorScaleY = cameraFloorScaleY(worker.config);
   const savedActive = Query.queryActiveEntities;
   const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => Uint32Array.from([0, 1, 2, 3]);
@@ -53,11 +59,9 @@ test('a light with castShadows 0 is not one of the shadow stamp\'s lights', asyn
     pre._stampLights = Array.from({ length: N }, () => ({
       id: 0, x: NaN, y: NaN, intensity: NaN, rangeSq: NaN, sqrtI: NaN, distSq: NaN, maxShadows: 0,
     }));
-    pre._frameCameraZoom = 1;
-    pre._frameCameraX = 0;
-    pre._frameCameraY = 0;
-    pre.canvasWidth = 800;
-    pre.canvasHeight = 600;
+    pre.input.camera.set([1, 0, 0, 0]);
+    pre.input.canvas[0] = 800;
+    pre.input.canvas[1] = 600;
     pre._collectStampLights();
     const ids = pre._stampLights.slice(0, pre._stampLightCount).map((L) => L.id).sort();
     assert.deepEqual(ids, [0, 2]);
@@ -79,7 +83,11 @@ test('the stamp range is shadowRange, or the radius when it is 0, whatever the C
   LightEmitter.castShadows.fill(1);
   LightEmitter.shadowRange.set([0, 120, 0, 900]);
   Collider.visualRange.set([50, 50, 0, 0]);
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the stamp lights are the shadows' pack's (since LW-6 the lighting worker's ShadowPack), with the floor scale its
+  // bind gives.
+  const pre = worker._shadowPack;
+  pre._floorScaleY = cameraFloorScaleY(worker.config);
   const savedActive = Query.queryActiveEntities;
   const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => Uint32Array.from([0, 1, 2, 3]);
@@ -89,11 +97,9 @@ test('the stamp range is shadowRange, or the radius when it is 0, whatever the C
     pre._stampLights = Array.from({ length: N }, () => ({
       id: 0, x: NaN, y: NaN, intensity: NaN, rangeSq: NaN, sqrtI: NaN, distSq: NaN, maxShadows: 0,
     }));
-    pre._frameCameraZoom = 1;
-    pre._frameCameraX = 0;
-    pre._frameCameraY = 0;
-    pre.canvasWidth = 800;
-    pre.canvasHeight = 600;
+    pre.input.camera.set([1, 0, 0, 0]);
+    pre.input.canvas[0] = 800;
+    pre.input.canvas[1] = 600;
     pre._collectStampLights();
     const range = {};
     for (const L of pre._stampLights.slice(0, pre._stampLightCount)) range[L.id] = Math.sqrt(L.rangeSq);
@@ -113,7 +119,11 @@ test('E-518: a light off the view casts for the stamp only when its shadows reac
   // 0: a reach of 160 (a headlight): its shadows end 840 px short of the view. 1: a reach of 1 100 reaches it.
   // 2: shadowRange 0, the radius. 3: in the view.
   LightEmitter.shadowRange.set([160, 1100, 0, 160]);
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the stamp lights are the shadows' pack's (since LW-6 the lighting worker's ShadowPack), with the floor scale its
+  // bind gives.
+  const pre = worker._shadowPack;
+  pre._floorScaleY = cameraFloorScaleY(worker.config);
   const savedActive = Query.queryActiveEntities;
   const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => Uint32Array.from([0, 1, 2, 3]);
@@ -123,11 +133,9 @@ test('E-518: a light off the view casts for the stamp only when its shadows reac
     pre._stampLights = Array.from({ length: N }, () => ({
       id: 0, x: NaN, y: NaN, intensity: NaN, rangeSq: NaN, sqrtI: NaN, distSq: NaN, maxShadows: 0,
     }));
-    pre._frameCameraZoom = 1;
-    pre._frameCameraX = 0;
-    pre._frameCameraY = 0;
-    pre.canvasWidth = 800;
-    pre.canvasHeight = 600;
+    pre.input.camera.set([1, 0, 0, 0]);
+    pre.input.canvas[0] = 800;
+    pre.input.canvas[1] = 600;
     pre._collectStampLights();
     const ids = pre._stampLights.slice(0, pre._stampLightCount).map((L) => L.id).sort();
     assert.deepEqual(ids, [1, 2, 3]);

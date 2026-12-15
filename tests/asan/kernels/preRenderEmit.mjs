@@ -202,7 +202,7 @@ async function setup(ctx, S, o) {
       renderQueueLayout: layout,
       renderQueue: {
         maxItems,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: buffer,
         dataAByte: layout.queueAByte,
         dataB: buffer,
@@ -678,7 +678,7 @@ async function pieceSetup(ctx, S, P, o) {
       renderQueueLayout: layout,
       renderQueue: {
         maxItems,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: buffer,
         dataAByte: layout.queueAByte,
         dataB: buffer,

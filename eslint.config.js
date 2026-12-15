@@ -22,8 +22,12 @@ export default [
     },
   },
   {
-    // Worker classes and the renderer's subsystems: per-frame objects.
-    files: ['src/workers/*.js', 'src/render/pixi/*.js'],
+    // Worker classes and the renderer's subsystems: per-frame objects (LW-2: and the light pass's two classes; LW-6: the
+    // list of lights in view).
+    files: [
+      'src/workers/*.js', 'src/render/pixi/*.js', 'src/render/shadowPack.js', 'src/render/visibility/wallRowsPass.js',
+      'src/render/visibleLights.js',
+    ],
     plugins: { weed },
     rules: {
       'weed/fields-in-constructor': [
@@ -39,12 +43,12 @@ export default [
             ParticleWorker: ['visibleDecorationsData'],
             LogicWorker: ['_tickAllScratch'],
           },
-          // Fields a method writes by name (`this[key] = …`): PW-8's keyed columns, the lathe casters' two passes, the
-          // pre-render warnings that fire once.
+          // Fields a method writes by name (`this[key] = …`): PW-8's keyed columns, the lathe casters' two passes, the walls'
+          // sweep's warnings that fire once.
           writtenByName: {
             PixiShadowMaps: ['sunMapKeyedColumns', 'lampMapKeyedColumns'],
             PixiLatheCasters: ['_sun', '_lamp'],
-            PreRenderWorker: ['_warnedVisibleLightsCap', '_warnedVisibilityGatherColumns', '_warnedVisibilityPolygonOccluderCap', '_warnedVisibilityPolygonLightCap'],
+            WallRowsPass: ['_warnedVisibilityGatherColumns', '_warnedVisibilityPolygonOccluderCap', '_warnedVisibilityPolygonLightCap'],
           },
         },
       ],

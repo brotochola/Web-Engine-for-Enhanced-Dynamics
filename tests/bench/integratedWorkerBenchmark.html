@@ -461,6 +461,15 @@
           SceneClass.config[key] = { ...(SceneClass.config[key] || {}), fixedFps: sceneFixedFps };
         }
       }
+      // ?frameChain=0 turns E-198's frame chain off in any scene (physics.waitForLogic, preRender.waitForPose and
+      // renderer.waitForQueue false): each stage takes the newest its upstream published, of a vsync before at most, and
+      // waits for nothing. To time the stages as a pipeline against the chain: the input lag, each worker's work, the
+      // capacity.
+      if (new URLSearchParams(location.search).get('frameChain') === '0') {
+        SceneClass.config.physics = { ...(SceneClass.config.physics || {}), waitForLogic: false };
+        SceneClass.config.preRender = { ...(SceneClass.config.preRender || {}), waitForPose: false };
+        SceneClass.config.renderer = { ...(SceneClass.config.renderer || {}), waitForQueue: false };
+      }
 
       await cleanupCurrentGame();
 
@@ -535,6 +544,9 @@
       }
       stopSampling();
       session.startSnapshot = session.reader.snapshot(performance.now(), { totals: true });
+      // HOW_WE_MEASURE tool 9: the runner reads the browser's process CPU at the window's start and end (a binding it
+      // exposes on Chromium; absent elsewhere). Not awaited: the read lands a few ms into the window.
+      if (typeof globalThis.__weedProcessCpuMark === 'function') globalThis.__weedProcessCpuMark('begin');
       session.sampleSnapshots = [];
       session.sampleTimer = setInterval(() => {
         if (!session) return;
@@ -550,6 +562,7 @@
       }
       stopSampling();
       stopSeries();
+      if (typeof globalThis.__weedProcessCpuMark === 'function') await globalThis.__weedProcessCpuMark('end');
 
       const endSnapshot = session.reader.snapshot(performance.now(), { totals: true });
       const startSnapshot = session.startSnapshot || endSnapshot;

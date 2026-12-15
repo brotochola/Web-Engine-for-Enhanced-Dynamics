@@ -8,6 +8,8 @@ import {
   createStatsReader,
   createMultiWorkerStatsReaderArray,
 } from '../../src/util/workersUtils.js';
+// LW-5: a namespace import, so a revision older than the lighting worker (no LIGHTING_STATS) still links this module.
+import * as workersUtils from '../../src/util/workersUtils.js';
 import { frameClockSlot } from '../../src/util/frameClock.js';
 import { totalsWindow } from './frameTotalsWindow.mjs';
 
@@ -61,6 +63,8 @@ export function getWorkerFrameRateLayout({
   spatialWorkerCount = 0,
   logicWorkerCount = 0,
   preRenderWorkerCount = 1,
+  customWorkerCount = 0,
+  lightingWorker = false,
   physicsEnabled = true,
 } = {}) {
   const layout = [];
@@ -120,6 +124,16 @@ export function getWorkerFrameRateLayout({
     });
   }
 
+  // LW-5: the lighting worker's row follows the custom workers' (which this layout does not list).
+  if (lightingWorker) {
+    layout.push({
+      id: 'lighting',
+      type: 'lighting',
+      workerIndex: 0,
+      frameRateIndex: preStart + preCount + (customWorkerCount > 0 ? customWorkerCount : 0),
+    });
+  }
+
   return layout;
 }
 
@@ -130,6 +144,8 @@ function getSceneWorkerCounts(scene) {
     preRenderWorkerCount: scene?.numberOfPreRenderWorkers
       ?? scene?.config?.preRender?.numberOfPreRenderWorkers
       ?? 1,
+    customWorkerCount: scene?.customWorkerCopies?.length || 0,
+    lightingWorker: !!scene?.buffers?.lightingStats,
     physicsEnabled: scene?._physicsEnabled !== false,
   };
 }
@@ -156,6 +172,7 @@ function buildWorkerReaders(scene) {
     physics: buffers.physicsStats ? createStatsReader(buffers.physicsStats, PHYSICS_STATS) : null,
     renderer: buffers.rendererStats ? createStatsReader(buffers.rendererStats, RENDERER_STATS) : null,
     particle: buffers.particleStats ? createStatsReader(buffers.particleStats, PARTICLE_STATS) : null,
+    lighting: buffers.lightingStats ? createStatsReader(buffers.lightingStats, workersUtils.LIGHTING_STATS) : null,
   };
   const preRenderCount = counts.preRenderWorkerCount > 0 ? counts.preRenderWorkerCount : 1;
   const multiReaders = {
@@ -192,6 +209,9 @@ function buildWorkerReaders(scene) {
     } else if (entry.type === 'preRender') {
       statsView = multiReaders.preRender[entry.workerIndex] || null;
       statsSchema = PRE_RENDER_STATS;
+    } else if (entry.type === 'lighting') {
+      statsView = singleReaders.lighting;
+      statsSchema = workersUtils.LIGHTING_STATS;
     }
 
     return {

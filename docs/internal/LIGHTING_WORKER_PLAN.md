@@ -2,8 +2,11 @@
 
 Status: started 2026-12-15 on branch `lighting-worker`. LW-0 measured (R-2850: the pass is 15 to 43 % of pre-render's
 own step in the heavy Predator cases, go). LW-1 done (the scenes' knobs). LW-4 kept on its own (E-658, R-2851:
-pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 because it stands alone. LW-2 and LW-5 in
-progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 because it stands alone. LW-5 built
+(the worker kind, empty). LW-2 built (the pass as `ShadowPack` and `WallRowsPass`, golden byte for byte); LW-2
+and LW-5 kept as hygiene (R-2852). LW-3 built and checked (R-2855: 16 captures of 16 byte for byte, Predator neutral at
+intervals 1 and 2). LW-6 built and checked in the browser (R-2856: 16 captures of 16 byte for byte). LW-7 kept (R-2857: the renderer's part after pre-render's publish −9 to −13 %). LW-8 passed (R-2858: no shadow rows
+older than 2 frames, after two fixes). LW-12 (each light on its own frame of the interval, the owner's idea) parked on its premise (R-2861: no frame lost to the light's every-other-frame work on either GPU). LW-9 kept (R-2862: pre-render's own step −21 to −40 % in Predator's heavy cases). LW-10 done, and the final trace pass. Next: the merge to main. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
 record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
@@ -191,7 +194,8 @@ Each point was checked in the code. The design is built on these.
    last ones. With rows two frames old, the maps can be drawn before the queue arrives.
 10. **The reason the sprites go before the shadows stops applying.** E-191's order makes the statics this frame's
     for rows of this frame. Rows of F − 2 point at statics Pixi uploaded when it drew F − 2 or F − 1. The rule
-    that replaces the order: the early maps draw only rows no newer than the last queue frame Pixi drew.
+    that replaces the order: the early maps draw only rows no newer than the last queue frame Pixi drew (LW-8: no newer
+    than the frame after it, which the renderer's next frame takes or passes).
 11. **Work before the queue wait has been tried once.** The decal tiles went up before the wait (E-339) and were
     moved back (N-518): the upload ran while the particle worker stamped the same tiles, and both paid. The flush
     alone cost nothing. The lesson for this plan: what Pixi does early must not touch memory another worker is
@@ -213,7 +217,9 @@ Each point was checked in the code. The design is built on these.
 - **Pre-render** does no light work. It publishes F as soon as the sprites' pack is done.
 - **The lighting worker** steps on `requestAnimationFrame`. At the start of vsync V it takes the newest published
   frame, V − 1, reads that slot and live components, and writes one **light frame** into its own buffers. It waits
-  for nobody and nobody notifies it.
+  for nobody and nobody notifies it. *(LW-8 changed the wake: on its own vsync it missed a scheduled frame now and
+  then, so it steps on each publish instead, woken by the notify pre-render already sends every waiter. It still
+  blocks nobody and holds no thread waiting.)*
 - **Pixi** takes the newest complete light frame at the start of its frame, before its wait for the queue. During
   the wait it uploads the rows, packs the light data, plans the lamps' map and draws the shadow maps. After the
   queue arrives it draws the sprites, bins the light tiles and runs the light pass.
@@ -260,7 +266,7 @@ At Pixi's frame F, in the steady state:
 - **A guard for the torn read.** `renderQueueSync` gains one word: the frame pre-render has begun to write. The
   worker checks it after the scan. If pre-render began to rewrite the slot (the worker ran over), the pack is thrown
   away and counted, and the last light frame stays.
-- **Pixi's early part draws only rows no newer than the last queue frame it drew** (point 10). Otherwise the maps
+- **Pixi's early part draws only rows no newer than the last queue frame it drew** (point 10; LW-8: the frame after it). Otherwise the maps
   wait until after the sprites, where they are today.
 - **A camera jump** past `LIGHT_FOLLOW_MAX_PX` is seen only after the queue arrives. That frame redraws the maps
   after the sprites with the frame's camera, as today. It is the rare path and keeps today's code.
@@ -464,7 +470,7 @@ read for this plan. Costs are Predator's on record (R-2497, R-2507) where one ex
   the vsync's start and holds its thread for 1 to 4 ms, up to 2 ms of it inside one kernel call
   (`stamp_light_range`). One thread cannot be on time for both.
 - **Their clocks differ.** The MiscWorker is woken by logic's bell (E-657's LTP-1) and by navigation requests. The
-  lighting worker steps with the display and waits for nothing.
+  lighting worker steps on pre-render's publish (since LW-8) and blocks nobody.
 - **Their memory differs.** The lighting worker binds the render queue's memory and the light kernels. The MiscWorker
   binds the lists, the navigation grids and the bullets' pool. Nothing is shared.
 - **Their tolerance differs.** The lists must be bit-identical and on time. The light may be two frames late and
@@ -481,7 +487,7 @@ No hard reason was found to put light work back in the particle worker.
 3. LW-0 and E-657's LTP-0 use the same tools and three of the same scenes (Predator calm, fight, and by night). One
    sitting, two records.
 4. The particle worker's late start (16 ms late on 37 % of Predator's frames, R-2507) matters to E-657 only. The
-   lighting worker is a plain `requestAnimationFrame` worker.
+   lighting worker steps on pre-render's publish (since LW-8), not on a late display frame.
 
 ### One plan or two
 
@@ -573,7 +579,28 @@ with E-657's LTP-0.
 - **Drop** if the move costs 3 % or more and the cause cannot be removed: the code stays where it is and the plan
   stops.
 
+**Built and kept 2026-12-15** (R-2852, with LW-5): pre-render 5 426 → 3 600 lines; the golden
+(`tests/node/lightPassGolden.test.js`) passes with the hashes it recorded before the move. The sun's frames from the
+slot's columns went to the kernel instead (`gpuPack.c`: a row's type from the queue's type column, a sprite row's entity
+from its key without the flag bits), merged as LW-6's first part.
+
 ### LW-3: the rows leave the queue slots, pre-render still writes them
+
+**Started 2026-12-15.** `src/render/lightSlots.js` holds the state word (bit 0 the newest slot, bits 1 and 2 the
+reader's holds, bits 3 and up the publish's number) and a slot's layout (a header of 16 words: the counts, the flags, the
+frame the rows were made from, the version; the camera in doubles; then the GPU queue's shadow regions by the same
+names, so the kernels and the maps read them unchanged). Its test walks every interleaving of three writer and three
+reader cycles and runs two real threads. **How Pixi picks a slot in LW-3**, while pre-render is still the writer: the
+newest if it was made from a frame no newer than the one Pixi draws, else the other one. That is today's pick exactly
+(the pack of the frame, or at an interval above 1 the last pack before it), and the queue's backpressure keeps the other
+slot from being rewritten while Pixi draws, as it kept the walls' buffers before E-658. The holds start with LW-6, when
+the writer no longer waits for the queue.
+
+**Built and checked 2026-12-15** (merge 327163d8, R-2855). As built: the slots live in the render-queue memory
+(`renderQueueMemory.js`: `lightState`, `lightSlotA`, `lightSlotB`), pre-render packs into `lightSlotToWrite` and
+publishes, Pixi takes `lightSlotForFrame`. The retired header words and flags of the GPU queue keep their indices,
+unused. Checks: 4 still scenes × both GPUs × WebGL and WebGPU, every target, 0 texels differ against 2684ee43;
+Predator heavy at intervals 1 and 2 neutral (pre-render 5.88 → 5.78 and 6.03 → 5.80 ms).
 
 - **What changes.** Where the rows live, not who writes them or when. The two light slots with their header, the
   state words, the queue header's split and `GPU_QUEUE_VERSION` 10. The slot's header grows (camera in doubles, the
@@ -620,6 +647,15 @@ number (`newestWallRows`); the next sweep writes the other one. LW-6's worker re
 
 ### LW-5: the worker kind, empty
 
+**Built 2026-12-15** (merge f4b93142). As built: the rule is `sceneUsesLightingWorker` (`src/util/lightingWorkerRule.js`,
+the resolved `shadows || walls`), read once in the Scene's constructor. The worker steps on its own
+requestAnimationFrame and reads no `fixedFps` or `noLimitFPS` (`AbstractWorker._frameRateConfigSection` returns null
+for it). Its frame-clock slot is 29, after the custom workers' slots, so no slot moved. It loads the game's scripts at
+init as every engine worker does. Where the appendix did not match the code: `src/core/sceneBridge.js` does not exist
+(`SceneWorkers` is only in `types/weed.d.ts`), and the error handlers and boot messages have no lists of their own.
+For LW-9: the A/B gate reads a side without the worker as 0, below its floor, so it reports the lighting kind and does
+not judge it; the claim compares pre-render plus the lighting worker by hand.
+
 - **What changes.** `src/workers/lightingWorker.js`, a worker that steps and does nothing, made by the rule of "When
   the engine uses the worker". Every list of the appendix. Its stats block; the pass's sub-timers
   (`SHADOW_Q_MS`, `STAMP_LIGHTS_MS`, `VISIBILITY_MS`) will move to it in LW-6.
@@ -631,6 +667,15 @@ number (`newestWallRows`); the next sweep writes the other one. LW-6's worker re
   and after (DX-STARTUP's measure). It stays unless a worker is 3 % worse or the start is slower past its noise.
 
 ### LW-6: the pass in the lighting worker
+
+**Found while building LW-2 (2026-12-15), for this item.** The sun's frames cannot read the collector's two arrays from
+the worker (pre-render's next collect overwrites them in the vsync the worker reads the slot), and LW-2 found that the
+slot's `key` column is not the entity as it stands: the emit ORs its change flags (`KEY_CHANGED`, `KEY_TEX_ONLY`) into
+a changed row's key. The kernel already strips them: `gpuPack.c`'s keyed caster scan computes `s = key[i] & ~KEY_FLAGS`
+(a sprite row's entity) a few lines before it reads `rowEntity[i]`, and its sun-frames pass can do the same. So the
+change is in the kernel (the entity from the masked key, the row's type from the slot's `type` column, the two inputs
+`KS_TYPES` and `KS_ENTITIES` gone), with a parity test of the rows against today's and a rebuild of engine.wasm; no
+per-slot copies.
 
 - **What changes.** The worker's step: the newest published frame, the guard word, the schedule of "The tick's
   schedule", the request word, the counters. It binds the render queue's memory, the kernels and the scratch.
@@ -655,6 +700,17 @@ number (`newestWallRows`); the next sweep writes the other one. LW-6's worker re
   - Release: the worker's views and kernel instances are dropped at the scene's end.
 - **Measure.** None yet: LW-9 is its sitting.
 
+**Built 2026-12-15** (merge 67a5ae30; checked in the browser, R-2856). As built: the "begun to write" word is
+`renderQueueSync` word 2 (a scene with walls and no shadows has no light state line); the queue slot's camera block
+carries the pass's inputs (`QUEUE_LIGHT`: zoom, position, rotation, canvas, the pieces); the worker's step and bind are
+`lightingWorker.js` and `lightingWorkerBind.js`, the queue's reader `lightQueueSlots.js`, the walls' pose
+`wallPoseLatch.js`; Pixi asks for a pack out of schedule through `LightingControl` word 4 (LIGHT_REQUEST). A lamp is held
+dark until a sweep has looked at it (one swept with no wall in reach is drawn). LW-2's golden kept every hash but the
+sun's, re-recorded once: with the `collectedRows` gate gone, frame 9's one row over the collect gets its frames.
+Pictures: 16 of 16 still captures byte for byte against afab107d. First look at interval 1 (2 pairs): pre-render 6.93 →
+4.42 ms, the pass 3.77 ms beside it. Found: the renderer held the slot for its whole frame, so the worker skipped about
+6 % of its packs at interval 1 (LW-7 shortens the hold).
+
 ### LW-7: Pixi's light preparation before its wait
 
 - **What changes.** Pixi's early part: take the light frame; upload the rows and the walls; the list of lights and
@@ -674,6 +730,16 @@ number (`newestWallRows`); the next sweep writes the other one. LW-6's worker re
   draws, in the new order.
 - **Drop** if Pixi does not end sooner, or another worker pays. LW-6 stands without it.
 
+**Built and kept 2026-12-15** (merge e41303c4, R-2857). As built: `_lightBeforeQueue` plans the frame after the last one
+drawn from the last camera (`PixiLightTick.plan`), takes the slot, draws the maps only from a pack newer than the last
+maps' and from rows no newer than the last frame drawn, and gives the slot back at once, keeping a copy of the header,
+camera and stamp ids for a redraw; the light data is packed early, its upload and the tiles stay after the queue. A
+jump redraws early maps after the sprites from the copy; maps the early part could not draw are drawn late (MAPS_LATE).
+The walls' lamps and the early light list reach LIGHT_FOLLOW_MAX_PX past the view. Measured: the renderer's end in
+the frame −4.5 % (median of 5 pairs, 3 of 5 at 3 % or more), its part after pre-render's publish −9 to −13 % in 5 of 5;
+no worker worse with matched loads; packs skipped on a held slot gone (2 in a run, from about 6 %); the same draws; the
+sun map 11 % larger (its follow margin on every early frame), the GPU not busier.
+
 ### LW-8: the picture
 
 - Byte for byte, against the revision before LW-6, on scenes where nothing moves (the four of LW-3), both GPUs, both
@@ -683,6 +749,16 @@ number (`newestWallRows`); the next sweep writes the other one. LW-6's worker re
 - One `soak.mjs` run.
 - **Stop** if the rows' age is over 2 on more than 1 % of frames at 60 Hz in the heavy case on the GTX 1650, or if
   the owner rejects the films and no listed fix helps.
+
+**Passed 2026-12-15** (R-2858). The films beside the revision before LW-6 (D:/tmp/films/lw8/): mostly the same or fewer
+jumps; more small ones in Predator's heavy case at interval 1 (a shadow two frames behind its mover), with the owner to
+see. The first counters crossed the stop rule: Predator heavy at interval 2 drew 46 of 1852 map frames from rows older
+than 2 frames, since the worker stepped on its own requestAnimationFrame and now and then missed the frame its schedule
+packs. Two fixes: the worker steps on each publish of the render queue (2c0a5a1f: a wait on the ready word pre-render
+notifies to every waiter), and the renderer's early maps take rows from the frame after the last one drawn too
+(a33c9773: that frame is out, and the renderer takes it or a newer one). After both: 0 of 1859 map frames at interval
+2, 0 of 3667 at 1; maps drawn after the sprites fewer than on LW-7 in three of the four scenes (heavy i2 the exception: 59 on LW-7,
+82 now; i1 84 → 42; lightMotion walls 2797 → 6; lampShadow 267 → 3). The soak, again on the wake: nothing grew.
 
 ### LW-9: the sitting
 
@@ -704,12 +780,42 @@ number (`newestWallRows`); the next sweep writes the other one. LW-6's worker re
 - **Drop** if no light-heavy scene reaches the bar, or a guard fails. Then pre-render calls the classes again (the
   state after LW-4), and LW-2 to LW-4 stay: they stand on their own measurements.
 
+**Kept 2026-12-15** (R-2862).
+
+- **The claim.** Pre-render's own step fell in Predator's heavy case:
+  - interval 2: 8.74 → 5.27 ms (−39.8 %);
+  - interval 1: 7.64 → 4.98 (−35.1 %, 6 of 6 pairs);
+  - with walls: −23.2 % at interval 2 and −38.3 % at interval 1;
+  - on the Radeon: −21.0 % (5 of 6 pairs);
+  - on WebGPU: −9.4 %.
+  
+  The lighting worker took 1.4 to 3.5 ms beside it. Presented frames held at 60, and the Radeon drew 4 % more.
+- **Pixi's own time read 0.2 to 1.1 ms higher.** CPU traces of both sides show the same work outside its queue wait
+  (611 against 611 ms/s), so the rise is not work.
+- **Four cores.** Physics and spatial read about 10 to 15 % worse there, after the session's A/A shift (N-674: side
+  B played a busier battle from the same save, physics +17 % on identical code). That goes to the owner.
+
 ### LW-10: the documents
 
 - `docs/guide/` (the lighting page and `WORKERS_ARCHITECTURE.md`: the worker, the rule, the ages), `types/weed.d.ts`
   if the worker shows in `SceneWorkers` (an open decision below), `NEXT_RELEASE.md`, `DEVLOG.md`, the register's
   record, a note in `PHONE_PLAN.md` for its governor.
 - About 6 files, 150 lines.
+
+**Done 2026-12-15.**
+
+- The bible: the worker's row, the warnings, the shadows' age and what it shows.
+- `WORKERS_ARCHITECTURE.md`: kept up with LW-6 to LW-8. `types/weed.d.ts`: since LW-5.
+- `PHYSICS.md`: the pose's readers.
+- `PHONE_PLAN.md`, `NEXT_RELEASE.md`, `DEVLOG.md`, the README.
+
+**The final trace pass** (CPU traces of both sides, Predator heavy at interval 1, two rounds each):
+
+- The lighting worker spends its time in kernels already tuned: `stamp_light_range` 53 %, the keyed caster scan 22 %,
+  `lamp_frames` 9 % and `radix_select` 8 %.
+- Pixi does the same work as before (611 ms/s).
+- Pre-render went from 818 to 528 ms/s busy.
+- Nothing new to take. The candidates stay in LW-11, each on its own measurement.
 
 ### LW-11: later, each on its own measurement
 
@@ -719,6 +825,48 @@ number (`newestWallRows`); the next sweep writes the other one. LW-6's worker re
 - LiquidFun's light slabs in world space, in the worker, if LW-0 found a cost.
 - The walls with a fresher pose: the worker waits for this vsync's pose, as pre-render does (physics would have to
   notify every waiter, not one).
+
+### LW-12: each light on its own frame of the interval (the owner's idea, E-662): parked on its premise
+
+**The idea (owner, 2026-12-15).** At `lighting.updateInterval` 2 the worker packs every lamp's shadows on one frame
+and idles on the other. Pixi draws every lamp's map on one frame and the light pass on the next (DX-LIGHTTICK's two
+halves, `lightTick.js`). Instead, half the lamps would update on even frames and half on odd frames. Each lamp would
+still update every N frames, but the work would be the same on every frame.
+
+**The premise, measured before any code (R-2861).** Predator by night, interval 2:
+
+- **The worker (CPU), heavy case (GTX run).**
+  - It packs 3.91 ms on the pack frames (p50) and 0.02 ms on the others.
+  - A lamp half needs the keyed caster scan on every frame (about a third of the pack, 1.3 ms). Its peak would fall
+    to about 2.6 ms and its total would rise by about a third.
+  - The worker is off the frame's critical path: it finishes at 9.8 ms p50 into the vsync, and its rows are drawn
+    two frames later. So no frame gets faster.
+- **The GPU, heavy case (`glFrameRecorder --gpu-passes`).** The figures are upper bounds: a pass's time counts its
+  idle gaps.
+  - GTX: the lamps' map costs about 6.3 ms on its frame. The light pass (0.9 ms) and the face map (1.2 ms) go on
+    the next frame, so the two halves are about 6.3 against 2.1 ms. The GPU is 41 % busy.
+  - Radeon: the lamps' map costs about 5.6 ms on its frame, and the light pass (about 4.1 ms) and the face map
+    (about 3.0 ms) about 7.1 on the other. The halves are already about even.
+- **Frames lost to that unevenness: none seen.**
+  - GTX, heavy: the renderer's step is the same on both kinds of frame (10.55 against 10.74 ms p50).
+  - Radeon, normal load: Pixi takes 7.1 against 6.3 ms on the two kinds of frame and ends at 10.4 ms p95 on the
+    longer; 5 frames of 298 are over the budget, and the main frame's interval is 16.67 ms p50 and 17.35 p95.
+  - Radeon, heavy: every frame is over the budget (about 30 fps), map frame or not.
+
+**What it would take.** Three parts, all needed for the gain:
+
+- The worker's lamps in N groups.
+- A lamps' map per group.
+- A light target per group, summed where the light is drawn.
+
+The light pass and the face map would also run every frame, each light pass over its group's lights (at interval 2
+they run on one frame of two). That is more GPU work in all (about +0.6 ms a frame on the GTX and +1.5 on the
+Radeon, averaged) to lower the peak. The gain is evenness, not throughput: it pays only for a scene whose map frames miss the vsync while the average fits. No measured scene is in
+that band.
+
+**Parked**, to reopen when a scene loses frames to the map frames. The likeliest is a phone's tiled GPU (DX-ANDROID,
+`PHONE_PLAN.md`): its governor raises the interval, and a peak every N frames is what it would see. The measure that
+reopens it is the drawn frames by parity at the governor's interval.
 
 ### The engine's rules that bite here
 
@@ -809,7 +957,8 @@ Also decided that day: one or two frames of delay are fine for lights, shading a
 10. **The MiscWorker.** Two plans, two workers, one shared first sitting, as in "One plan or two".
     `LOGIC_TO_PARTICLE_WORKER_PLAN.md` (E-657) carries the MiscWorker's side.
 
-Still open: the MiscWorker's name (E-657's plan, "A question for the owner").
+Decided 2026-12-15: the name is `MiscWorker` (R-2854), and E-657's plan starts right after this one is done (R-2853).
+The films of LW-4 (E-658) were seen and approved by the owner the same day.
 
 ## What was verified in code, and what is inferred
 
@@ -860,7 +1009,8 @@ From the first plan's list, checked against today's names where this plan read t
 - **The frame clock** (`src/util/frameClock.js`): a fixed slot **after** the custom workers' slots, so `SLOT_COUNT`
   and `FRAME_CLOCK_BYTES` grow and no index moves (`tests/node/frameClock.test.js` pins logic's and spatial's).
 - **Its frame rate.** The base worker reads `fixedFps` and `noLimitFPS` from the config section named after its
-  class. The lighting worker reads neither: it steps with the display, and a key for it would be a public knob.
+  class. The lighting worker reads neither: it steps on pre-render's publish (LW-8), and a key for it would be a public
+  knob.
 - **Stats:** a stats block, `WORKER_ROW_ORDER` and `WORKER_DISPLAY_CONFIG` (`src/util/workersUtils.js`), the stats
   collector, the performance panel's schema and CSS, `scene.readWorkerStepMs`.
 - **Bench:** `workerBenchmarkMetrics.js`, `runIntegratedWorkerBenchmark.mjs`, the worker kinds in

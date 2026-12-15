@@ -1,4 +1,4 @@
-// The WASM compound-solid raster (E-76 W1): loads solidSegments.wasm onto pre-render's visibility memory
+// The WASM compound-solid raster (E-76 W1): loads solidSegments.wasm onto the lighting worker's visibility memory
 // (src/util/visibilityMemory.js), where the polar bins are (angularSweep.js binds them there: bindPolarBins),
 // and rasters one (light, compound solid) pair per call as collectSolidSegments does (wasm/solidSegments.c).
 //
@@ -9,7 +9,7 @@
 // epoch moves on) and the solids copy themselves again as they are next rastered. A solid larger than the
 // whole region rasters in JS on the same bins.
 //
-// Pre-render passes the doubles through SOLID_ARGS, not as arguments: a call TurboFan leaves out boxes every
+// The lighting worker passes the doubles through SOLID_ARGS, not as arguments: a call TurboFan leaves out boxes every
 // double it passes (E-85). collectSolidJs is the same call to the shipped JS, for wasm.solidSegments false.
 
 import { loadWasmKernel } from '../../util/wasmKernel.js';
@@ -34,7 +34,7 @@ const EMPTY_F32 = new Float32Array(0);
 // Every binding's copies are of its own memory: a new binding starts a new epoch.
 let epochCounter = 0;
 
-/** The bound kernel, one per worker (pre-render), every field set here. */
+/** The bound kernel, one per worker (the lighting worker), every field set here. */
 const S = {
   fn: null,
   ctxByte: 0,
@@ -112,12 +112,12 @@ export function solidSegmentsStats() {
   return { bound: S.fn !== null, copies: S.copies, resets: S.resets, refused: S.refused };
 }
 
-/** A compound solid the kernel cannot raster: it casts no shadow, and pre-render says why once. */
+/** A compound solid the kernel cannot raster: it casts no shadow, and the lighting worker says why once. */
 function refuseSolid(reason) {
   S.refused++;
   if (S.refusedWarned) return;
   S.refusedWarned = true;
-  console.error(`[PRE_RENDER] solidSegments.wasm cannot raster a compound solid (${reason}): it casts no shadow`);
+  console.error(`[LIGHTING] solidSegments.wasm cannot raster a compound solid (${reason}): it casts no shadow`);
 }
 
 /**

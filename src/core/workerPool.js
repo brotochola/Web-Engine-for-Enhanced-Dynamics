@@ -6,9 +6,12 @@
 
 /**
  * The worker scripts a scene change keeps: every engine worker but physics (Box2D's memory) and the game's custom
- * workers. The renderer keeps its code and makes a new Pixi application on the next scene's canvas.
+ * workers. The renderer keeps its code and makes a new Pixi application on the next scene's canvas. The lighting worker
+ * (LW-5) waits like the others; a next scene without one terminates it with the rest it does not take.
  */
-export const KEPT_WORKER_SCRIPTS = Object.freeze(['spatialWorker', 'logicWorker', 'particleWorker', 'preRenderWorker', 'pixiWorker']);
+export const KEPT_WORKER_SCRIPTS = Object.freeze([
+  'spatialWorker', 'logicWorker', 'particleWorker', 'preRenderWorker', 'lightingWorker', 'pixiWorker',
+]);
 
 /** How long a worker may take to reset before it is terminated instead (it was busy, or failed). */
 export const WORKER_RESET_TIMEOUT_MS = 5000;

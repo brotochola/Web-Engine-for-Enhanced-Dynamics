@@ -97,6 +97,11 @@ import {
   POSE_BLOCKS,
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
+import {
+  LIGHT_HDR_FRAME, LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, keepLightSlot, keptLightSlotViews,
+  lightSlotAcquire, lightSlotOf, lightSlotRelease, lightSlotSerial,
+} from '../render/lightSlots.js';
+import { VisibleLights } from '../render/visibleLights.js';
 import { stashResizeWhileHidden, takePendingResize } from '../util/utils.js';
 import { bindMeshPoseList, takeMeshPoseList, MESH_POSE_FLOATS } from '../util/meshPoseList.js';
 import { bindParentPoseList } from '../util/parentPoseList.js';
@@ -540,6 +545,34 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueBuffers = [null, null];
     this.gpuQueueBuffers = [null, null];
     this._gpuQueueRead = null;
+    /**
+     * LW-3, LW-6, LW-7: the light slots the lighting worker packs the shadow rows into (lightSlots.js createLightSlotViews,
+     * regions of the render-queue memory: renderQueueLayout.lightSlots), their state word (word 0 of their state line),
+     * the empty slot read before the first publish (and in a scene without them), the slot this frame's maps read (the
+     * newest, held only while read: _takeLightSlot, _giveLightSlotBack; then the copy kept of it, _lightKept; never null),
+     * the word it was taken as (0: none held), the queue frame its rows were made from (0: none taken this frame), the
+     * rows' age, the queue frame drawn minus that one (RENDERER_STATS.LIGHT_ROWS_AGE), and the publish number of the pack
+     * the maps were last drawn from (-1: none; the early part draws them only from a newer one).
+     */
+    this._lightEmpty = emptyLightSlotViews();
+    this._lightSlotViews = [this._lightEmpty, this._lightEmpty];
+    this._lightState = new Int32Array(LIGHT_STATE_WORDS);
+    this._lightRead = this._lightEmpty;
+    this._lightKept = keptLightSlotViews();
+    this._lightTaken = 0;
+    this._lightRowsFrame = 0;
+    this._lightRowsAge = 0;
+    this._lightMapsSerial = -1;
+    /** LW-8: frames that drew the shadow maps from a light slot, and those whose rows were older than 2 (RENDERER_STATS). */
+    this._lightMapFrames = 0;
+    this._lightRowsOld = 0;
+    /**
+     * LW-6: the lights in view, this worker's own list (lighting.visibleLightsData, [count, entity...]), made at the start
+     * of a frame that computes the light from the queue frame's camera ([zoom, x, y, rotation]) with preRender.cullingRatio's
+     * margin (_collectVisibleLights).
+     */
+    this._visibleLights = new VisibleLights();
+    this._lightCamera = new Float64Array(4);
     this._sortKeyU32ByBuf = [null, null];
     this._sortKeyU32 = null;
     this.renderQueueCameraBuffers = [null, null];
@@ -1074,6 +1107,14 @@ class PixiRenderer extends AbstractWorker {
       }
       if (this.stats.length > RENDERER_STATS.QUALITY_LEVEL) {
         this.stats[RENDERER_STATS.QUALITY_LEVEL] = this.renderQuality.governor.level;
+      }
+      if (this.stats.length > RENDERER_STATS.MAPS_LATE) {
+        this.stats[RENDERER_STATS.LIGHT_ROWS_AGE] = this._lightRowsAge;
+        this.stats[RENDERER_STATS.MAPS_LATE] = this.lightTick.mapsLate;
+      }
+      if (this.stats.length > RENDERER_STATS.LIGHT_ROWS_OLD) {
+        this.stats[RENDERER_STATS.LIGHT_MAP_FRAMES] = this._lightMapFrames;
+        this.stats[RENDERER_STATS.LIGHT_ROWS_OLD] = this._lightRowsOld;
       }
       this.stats[RENDERER_STATS.GPU_FPS] = this.currentFPS;
     }
@@ -2649,6 +2690,110 @@ class PixiRenderer extends AbstractWorker {
     return consumedNewFrame;
   }
 
+  /**
+   * LW-6: the light frame this frame draws: the newest light slot the lighting worker published, held (lightSlotAcquire)
+   * so the worker writes the other one, until _giveLightSlotBack (LW-7: as soon as the reads are done; never held across
+   * frames). The rows' age is the queue frame drawn minus the one the slot was made from. The empty slot before the first
+   * publish.
+   */
+  _takeLightSlot() {
+    if (this._lightTaken !== 0) this._giveLightSlotBack();
+    const taken = lightSlotAcquire(this._lightState, 0);
+    this._lightTaken = taken;
+    if (taken === 0) {
+      this._lightRead = this._lightEmpty;
+      this._lightRowsFrame = 0;
+      this._lightRowsAge = 0;
+      return;
+    }
+    const read = this._lightSlotViews[lightSlotOf(taken)];
+    this._lightRead = read;
+    this._lightRowsFrame = read.header[LIGHT_HDR_FRAME];
+    this._lightRowsAge = this.lastReadFrame - this._lightRowsFrame;
+  }
+
+  /**
+   * LW-6: the light slot this frame held goes back to the lighting worker. LW-7: what a redraw of the maps after the
+   * sprites reads of it (the header, the stamp lights) is kept first, and read from then on (_lightKept); its rows stay in
+   * the GPU buffers the maps' draw filled.
+   */
+  _giveLightSlotBack() {
+    const taken = this._lightTaken;
+    if (taken === 0) return;
+    this._lightTaken = 0;
+    keepLightSlot(this._lightKept, this._lightRead);
+    this._lightRead = this._lightKept;
+    lightSlotRelease(this._lightState, 0, lightSlotOf(taken));
+  }
+
+  /**
+   * LW-7: the light's work before the wait for the queue (consumeNextRenderQueue), on the camera last drawn: this frame's
+   * halves planned (lightTick.plan, for the queue frame after the last one drawn). On a maps' frame the light slot is
+   * taken, and when it holds a pack the maps were not drawn from yet, made from a queue frame no newer than the one after
+   * the last one drawn (the order rule, lightTick.takeMapsEarly: the frame to draw is not known yet, but it is that one or
+   * newer), the lamps' tiles are planned and the maps drawn (fitted
+   * around that camera with the follow margin), then the slot given back; otherwise it goes back at once and the maps
+   * wait until after the sprites. On a light's frame whose maps stand, the lights in view and their data are packed
+   * (prepareLightEarly). A lockstep step, a scene without a queue, and the frames before the first camera do all of it
+   * after the queue, as before.
+   */
+  _lightBeforeQueue(resuming) {
+    this._lightRowsFrame = 0;
+    if (!this.lightingEnabled) return;
+    const lighting = this.lighting;
+    lighting.lightPrepared = false;
+    const tick = this.lightTick;
+    tick.plan(this.lastReadFrame + 1, resuming);
+    if (this._injectedDeltaTime > 0 || !this.renderQueueSync || !this._cameraInitialized) return;
+    if (tick.planMaps) {
+      if (!this.shadowsEnabled) {
+        // No maps to draw: done.
+        tick.takeMapsEarly(0, this.lastReadFrame);
+      } else {
+        // The casted-shadows layer hidden: the late part clears the maps (shadowMaps.update), as before.
+        if (!this.shadowMaps.drawsEarly()) return;
+        this._takeLightSlot();
+        const fresh = lightSlotSerial(this._lightTaken) !== this._lightMapsSerial;
+        if (!fresh || !tick.takeMapsEarly(this._lightRowsFrame, this.lastReadFrame)) {
+          this._giveLightSlotBack();
+          return;
+        }
+        this._lightMapsSerial = lightSlotSerial(this._lightTaken);
+        this.uploadTextureLookupIfNeeded();
+        if (lighting.lightingShader !== null && this._lampMapOn) {
+          const started = this.collectDetailedStats ? performance.now() : 0;
+          this.lampMap.readTiles();
+          if (started) this.lightsTimeThisFrame += performance.now() - started;
+        }
+        this.drawFrameShadows(true, true, false);
+        this._giveLightSlotBack();
+      }
+    }
+    if (tick.planLight) {
+      const started = this.collectDetailedStats ? performance.now() : 0;
+      lighting.prepareLightEarly();
+      if (started) this.lightsTimeThisFrame += performance.now() - started;
+    }
+  }
+
+  /**
+   * LW-6: this frame's lights in view into the light's list (lighting.visibleLightsData), from the queue frame's camera
+   * with preRender.cullingRatio's margin (VisibleLights: pre-render's list, made here); with walls, without the lamps the
+   * lighting worker has not swept yet (PixiLighting.holdUnsweptLamps: held dark until their walls are known).
+   * @param {number} [marginPx] world px past the view on each side (LW-7: the early part's, from the last camera drawn)
+   */
+  _collectVisibleLights(marginPx = 0) {
+    const list = this.lighting.visibleLightsData;
+    if (list === null) return;
+    const camera = this._lightCamera;
+    camera[0] = this._renderZoom;
+    camera[1] = this._renderCameraX;
+    camera[2] = this._renderCameraY;
+    camera[3] = this._renderCameraRot || 0;
+    this._visibleLights.collect(list, camera, this.canvasWidth, this.canvasHeight, this.cameraData !== null, null, marginPx);
+    if (this.lighting.wallRowsOn) this.lighting.holdUnsweptLamps(list);
+  }
+
   shouldDrawFrameLockedPasses(consumedNewFrame, resuming) {
     return consumedNewFrame || resuming || this.lastReadFrame <= 0 || !this.renderQueueSync;
   }
@@ -2789,10 +2934,15 @@ class PixiRenderer extends AbstractWorker {
     if (started) this.miscTimeThisFrame += performance.now() - started;
   }
 
-  drawFrameShadows(drawMaps = true) {
+  /**
+   * The frame's shadow maps (shadowMaps.update). LW-7: `early`, drawn before the queue wait around the camera last drawn;
+   * `again`, drawn after the sprites a second time this frame (the camera left the early one), from the copy kept of the
+   * light slot and the rows the first draw sent to the GPU.
+   */
+  drawFrameShadows(drawMaps = true, early = false, again = false) {
     const started = this.collectDetailedStats ? performance.now() : 0;
-    this.shadowMaps.update(drawMaps);
-    if (started) this.shadowsTimeThisFrame = performance.now() - started;
+    this.shadowMaps.update(drawMaps, early, again);
+    if (started) this.shadowsTimeThisFrame += performance.now() - started;
   }
 
   drawFrameSprites() {
@@ -3139,9 +3289,7 @@ class PixiRenderer extends AbstractWorker {
       this._newQueueThisFrame = 0;
       return;
     }
-    const consumedNewFrame = this.consumeNextRenderQueue();
-    this._newQueueThisFrame = consumedNewFrame ? 1 : 0;
-
+    this._newQueueThisFrame = 0;
     this.lightsTimeThisFrame = 0;
     this.shadowsTimeThisFrame = 0;
     this.spritesTimeThisFrame = 0;
@@ -3159,6 +3307,11 @@ class PixiRenderer extends AbstractWorker {
     // the frame throws, in the finally.
     this._frameEncoder.beginFrame();
     try {
+      // LW-7: the light's work that needs no queue frame (the maps from the light slot, the lights' data), before the wait
+      // for one; the slot goes back as soon as it is read (the finally below gives back one a throw left held).
+      this._lightBeforeQueue(resuming);
+      const consumedNewFrame = this.consumeNextRenderQueue();
+      this._newQueueThisFrame = consumedNewFrame ? 1 : 0;
       // E-595: renderer.atlasMipmapFilter written while the game runs (Scene.config): the atlas restyled for this frame.
       const atlasMipmapFilter = RendererControl.atlasMipmapFilter;
       if (atlasMipmapFilter !== null && atlasMipmapFilter !== this.atlasMipmapFilter) {
@@ -3180,12 +3333,40 @@ class PixiRenderer extends AbstractWorker {
         // DX-LIGHTTICK: which halves of the light this frame does (lighting.updateInterval: both every frame at 1).
         const tick = this.lightTick;
         tick.begin(this.lastReadFrame, resuming);
+        // LW-7: the maps after the sprites (drawMapsLate): those the early part did not draw, from the slot taken now, as
+        // LW-6 did; and those it drew around a camera this frame left, drawn again from the copy kept of the slot and the
+        // rows the GPU holds (no take).
+        let mapsLate = tick.drawMaps && tick.drawMapsLate;
+        const again = mapsLate && tick.drawMapsAgain;
+        if (mapsLate && !again) {
+          this._takeLightSlot();
+          if (this._lightRowsFrame > this.lastReadFrame) {
+            // The order rule: rows made from a queue frame newer than this one (the lighting worker packed the next while
+            // this frame ran) are not drawn with its sprites: the maps it has stand, and the next frame draws both.
+            this._giveLightSlotBack();
+            this._lightRowsFrame = 0;
+            mapsLate = false;
+            tick.forceNext();
+          } else {
+            this._lightMapsSerial = lightSlotSerial(this._lightTaken);
+          }
+        }
+        // LW-8: the maps drawn from rows older than the two frames the lighting worker runs behind.
+        if (tick.drawMaps && this._lightRowsFrame > 0) {
+          this._lightRowsAge = this.lastReadFrame - this._lightRowsFrame;
+          this._lightMapFrames++;
+          if (this._lightRowsAge > 2) this._lightRowsOld++;
+        }
         this._lightComputedThisFrame = tick.drawLight && this.lightingEnabled ? 1 : 0;
-        this.lighting.drawFrameLights(tick.drawLight, tick.drawMaps);
+        // The light data the early part packed stands when the maps stand and the camera stayed within the margin.
+        const prepared = this.lighting.lightPrepared && !mapsLate && !tick.earlyLeft;
+        this.lighting.drawFrameLights(tick.drawLight, mapsLate, prepared);
         // E-191: the sprites first, so a keyed frame's statics texture and instances are this frame's when the sun's
         // shadow pass draws them.
         this.drawFrameSprites();
-        this.drawFrameShadows(tick.drawMaps);
+        // LW-7: drawn early, the maps stand (their counts kept); drawn late, the slot goes back right after.
+        this.drawFrameShadows(mapsLate, false, again);
+        this._giveLightSlotBack();
         this.drawFrameCustomLayers();
         this.lighting.renderLightingToTexture(tick);
         this.glowLayer.draw();
@@ -3198,6 +3379,7 @@ class PixiRenderer extends AbstractWorker {
       if (paced) this._framePacer.submitted();
     } finally {
       this._frameEncoder.endFrame();
+      this._giveLightSlotBack();
       this.releaseRenderQueueIfHeld();
     }
   }
@@ -4462,6 +4644,26 @@ UPDATE LIGHTING (NO ZOOM SCALING)
           createGpuQueueViews(data.gpuQueue.dataB, caps, data.gpuQueue.dataBByte | 0),
         ];
         this._gpuQueueRead = this.gpuQueueBuffers[0];
+        // LW-3: the light slots the shadow rows come in (with shadows; the empty slot names the caps, which the lamps'
+        // map plans by, and is read until the first publish).
+        this._lightEmpty = emptyLightSlotViews(caps);
+        const at = data.renderQueueLayout ? data.renderQueueLayout.lightSlots || null : null;
+        const memory = data.renderQueueMemory || null;
+        this._lightSlotViews = at !== null && memory !== null
+          ? [createLightSlotViews(memory.buffer, caps, at.aByte), createLightSlotViews(memory.buffer, caps, at.bByte)]
+          : [this._lightEmpty, this._lightEmpty];
+        this._lightState = at !== null && memory !== null
+          ? new Int32Array(memory.buffer, at.stateByte, LIGHT_STATE_WORDS)
+          : new Int32Array(LIGHT_STATE_WORDS);
+        this._lightRead = this._lightEmpty;
+        // LW-7: the copy of a slot given back, sized as the slots' stamp lights.
+        this._lightKept = keptLightSlotViews(caps);
+        this._lightTaken = 0;
+        this._lightRowsFrame = 0;
+        this._lightRowsAge = 0;
+        this._lightMapsSerial = -1;
+        this._lightMapFrames = 0;
+        this._lightRowsOld = 0;
         debugWorkerLog(`PIXI WORKER: GPU queues ready (sprites ${caps.maxSprites}, stamp ${caps.maxStamp})`);
       }
 
@@ -4552,9 +4754,15 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this.lightingEnabled = true;
       this._groundScaleY = cameraFloorScaleY(this.config);
       this._groundInvScaleY = 1 / this._groundScaleY;
-      this.lighting.visibleLightsData = data.buffers.visibleLightsData
-        ? new Uint32Array(data.buffers.visibleLightsData)
-        : null;
+      // LW-6: the lights in view are this worker's own list ([count, entity...], lighting.maxLights of them).
+      const listCap = Math.max(1, lightingConfig.maxLights | 0);
+      this._visibleLights.bind({
+        cap: listCap,
+        query: [LightEmitter],
+        cullingRatio: this.config.preRender?.cullingRatio ?? PRE_RENDER_DEFAULTS.cullingRatio,
+        warnLabel: '[RENDERER]',
+      });
+      this.lighting.visibleLightsData = new Uint32Array(listCap + 1);
       this.lightingResolution = lightingConfig.resolution || 1.0;
       this._configLightingResolution = this.lightingResolution;
       // DX-BARRIOS: a px of height rises the camera's heightScaleY; faces have no switch: the light pass reads the face map
@@ -4599,7 +4807,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this._facesOn = true;
         if (this.entitiesBatch) this.entitiesBatch.floorCoverOn = true;
       }
-      // OL-4: walls (lighting.walls) read by this pass: pre-render's rows and their texture, and the G-buffer, since a
+      // OL-4: walls (lighting.walls) read by this pass: the lighting worker's rows and their texture, and the G-buffer, since a
       // wall's own pixels are told by their entity's id.
       const wallRows = data.visibilityPolygons;
       if (wallRows && wallRows.enabled && wallRows.rowsA && wallRows.rowsB) {

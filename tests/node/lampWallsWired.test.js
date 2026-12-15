@@ -1,4 +1,4 @@
-// OL-4: the walls' rows, from a real pre-render worker to what the light pass will read. The worker (tests/helpers/
+// OL-4: the walls' rows, from a real lighting worker (LW-6; pre-render's sweep until then) to what the light pass will read. The worker (tests/helpers/
 // visibilityWired.mjs) gathers each light's walls, sweeps them in visibilitySweep.wasm and publishes a row a lamp
 // (src/render/visibility/lampWallRow.js) where the old pass drew the sweep's polygon as a fan. OL-15: the worker
 // publishes no polygon now, so the truth is the JS light loop's (tests/reference: each light's polygon and the walls
@@ -13,7 +13,7 @@ import { WALL_VERT0 } from '../../src/render/visibility/lampWallRow.js';
 import { WALL_UMBRA, wallRowLight } from '../reference/wallRowJs.mjs';
 import { mulberry32 } from '../bench/benchMath.js';
 import {
-  bootPreRenderGather, makeScene, onPolarRay, runFrame, runFrameJs, writeFrame,
+  bootWallsGather, makeScene, onPolarRay, runFrame, runFrameJs, writeFrame,
 } from '../helpers/visibilityWired.mjs';
 import { visibilityGatherJs } from '../reference/visibilityGatherJs.mjs';
 
@@ -195,16 +195,16 @@ const boundY = (e, t) => Math.fround(bounce(e.y, e.vy, t, 20, 1800 - 20));
 
 test('the rows say what the polygons say (the gather\'s JS twin)', async (t) => {
   await compare(t, async (sc) => {
-    const worker = await bootPreRenderGather(sc, { maxNeighbors: 512 });
-    worker.pre._visGather = visibilityGatherJs(worker.pre);
+    const worker = await bootWallsGather(sc, { maxNeighbors: 512 });
+    worker.driver._wallRows._visGather = visibilityGatherJs(worker.driver);
     return worker;
   });
 });
 
 test('the rows say what the polygons say (the gather in visibilityGather.wasm)', async (t) => {
   await compare(t, async (sc) => {
-    const worker = await bootPreRenderGather(sc, { maxNeighbors: 512 });
-    assert.ok(worker.pre._visGather, 'the gather kernel is bound');
+    const worker = await bootWallsGather(sc, { maxNeighbors: 512 });
+    assert.ok(worker.driver._wallRows._visGather, 'the gather kernel is bound');
     return worker;
   });
 });

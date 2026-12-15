@@ -177,6 +177,53 @@ test('the spec: with physics the collect asks for the body variant, which needs 
   assert.equal(renderQueueMemorySpec(scene(false)).collect.rigidBodyBytes, 0, 'without physics, the Weed pose variant');
 });
 
+// LW-3: with shadows on, the stamp spec carries the light slots' bytes (from the GPU queue's caps), so the render-queue
+// part of the block Box2D reserves, sized from the same spec, holds the two light slots and their state line; LW-6: and
+// the lighting worker's column tables and results for the pack kernel after them.
+test('the spec: with shadows the stamp spec carries the light slots, and the block\'s render-queue part holds them', async () => {
+  const { renderQueueMemorySpec, renderQueueBlockBytes } = await import('../../src/util/sceneSharedBuffers.js');
+  const { computeLightSlotBytes } = await import('../../src/render/lightSlots.js');
+  const { LIGHT_PACK_RESULTS_BYTES, LIGHT_PACK_TABLE_SLOTS } = await import('../../src/util/renderQueueMemory.js');
+  const { GPU_PACK_COLUMNS } = await import('../../src/render/gpuPackClient.js');
+  const line = (bytes) => Math.ceil(bytes / 64) * 64;
+  const { Transform } = await import('../../src/components/transform.js');
+  const { SpriteRenderer } = await import('../../src/components/spriteRenderer.js');
+  const scene = (shadows) => ({
+    _physicsEnabled: false,
+    totalEntityCount: 1000,
+    componentPools: { Transform: { ComponentClass: Transform }, SpriteRenderer: { ComponentClass: SpriteRenderer } },
+    config: {
+      physics: { enabled: false, wasmMemoryMB: 64 },
+      wasm: {},
+      renderer: { maxVisibleRenderables: 500 },
+      lighting: { enabled: true, shadows, maxLights: 16, maxShadowCastingLights: 6, maxShadowsPerLight: 24 },
+      decoration: { maxDecorations: 0 },
+      particle: {},
+      preRender: {},
+    },
+  });
+  const on = renderQueueMemorySpec(scene(true));
+  const stamp = on.args[4];
+  assert.ok(stamp && stamp.lightSlotBytes > 0, 'the stamp spec names the light slots\' bytes');
+  assert.equal(stamp.lightSlotBytes, computeLightSlotBytes(on.gpuCaps), 'from the GPU queue\'s caps');
+  assert.equal(renderQueueMemorySpec(scene(false)).args[4], null, 'no shadows, no stamp spec, no light slots');
+  const a = on.args;
+  const bytesWithout = renderQueueMemoryBytes(a[0], a[1], a[2], a[3], { ...stamp, lightSlotBytes: 0 }, a[5], on.collect,
+    on.painter);
+  assert.equal(renderQueueBlockBytes(scene(true)), line(bytesWithout) + 64 + 2 * stamp.lightSlotBytes
+    + line(LIGHT_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4) + line(LIGHT_PACK_RESULTS_BYTES),
+  'the block holds the state line, both slots and the lighting worker\'s pack tables and results past the rest');
+  // Placed in a block, the light slots shift with every other region.
+  const own = createRenderQueueMemory(...a, on.collect, on.painter);
+  const memory = new WebAssembly.Memory({ initial: own.memory.buffer.byteLength / 65536 + 2, maximum: 1024, shared: true });
+  const placed = createRenderQueueMemory(...a, on.collect, on.painter, { memory, baseByte: 65536 });
+  assert.ok(placed && own.layout.lightSlots);
+  for (const key of ['stateByte', 'aByte', 'bByte', 'packTableByte', 'packResultsByte']) {
+    assert.equal(placed.layout.lightSlots[key], own.layout.lightSlots[key] + 65536, key);
+  }
+  assert.equal(placed.layout.lightSlots.bytes, stamp.lightSlotBytes);
+});
+
 test('the spatial publish regions sit in the block after the render-queue part, every region shifted', async () => {
   const { createSpatialPublishMemory, spatialPublishMemoryBytes } = await import('../../src/util/spatialPublishMemory.js');
   const { box2dBlockParts } = await import('../../src/util/box2dEngineBlock.js');
