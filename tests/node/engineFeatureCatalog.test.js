@@ -44,7 +44,6 @@ const REQUIRED = [
   'gameObjectAccess',
   'shadowStamp',
   'gpuQueuePack',
-  'decalPremultiply',
   'painterRadix',
   'publishPose',
   'preRenderWorker',

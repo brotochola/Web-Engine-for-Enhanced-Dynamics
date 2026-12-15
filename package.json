@@ -1,6 +1,6 @@
 {
   "name": "@weed.js/engine",
-  "version": "0.19.51",
+  "version": "0.19.52",
   "description": "A multi-threaded 2D web game engine for high-entity-count browser games",
   "type": "module",
   "main": "dist/weed.prod.bundle.min.js",
@@ -110,7 +110,6 @@
     "bench:feature:ray-vs-box2d:box2d:idle": "node tests/bench/runIntegratedWorkerBenchmark.mjs --scene /tests/bench/stressScenes/rayVsBox2dStressScene.js --scene-export RayVsBox2dBoxIdleScene --output tests/results/ray-vs-box2d-box-idle.json",
     "bench:feature:ray-vs-box2d:box2d:busy": "node tests/bench/runIntegratedWorkerBenchmark.mjs --scene /tests/bench/stressScenes/rayVsBox2dStressScene.js --scene-export RayVsBox2dBoxBusyScene --output tests/results/ray-vs-box2d-box-busy.json",
     "bench:feature:ray:predator": "node tests/bench/runIntegratedWorkerBenchmark.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene --output tests/results/ray-predator.json",
-    "bench:micro:decal": "node tests/bench/decalMicrobench.mjs",
     "bench:feature:decal": "node tests/bench/runIntegratedWorkerBenchmark.mjs --scene /tests/bench/stressScenes/decalStampStressScene.js --scene-export DecalStampStressScene --output tests/results/decal-stress.json",
     "bench:micro:particle-ease": "node tests/bench/particleEaseMicrobench.mjs",
     "bench:micro:bullets": "node tests/bench/bulletTickWasmMicrobench.mjs",
@@ -137,7 +136,6 @@
     "bench:micro:sr-flags": "node tests/bench/srFlagsMicrobench.mjs",
     "bench:micro:compute-pack": "node tests/bench/computePackMicrobench.mjs",
     "bench:micro:collider-fill-pack": "node tests/bench/colliderFillPackMicrobench.mjs",
-    "bench:micro:decal-blit": "node tests/bench/decalBlitPackMicrobench.mjs",
     "bench:micro:scenery-cam": "node tests/bench/sceneryCamMicrobench.mjs",
     "bench:micro:mesh-camera": "node tests/bench/meshCameraUniformMicrobench.mjs",
     "bench:micro:mesh-api": "node tests/bench/meshApiMicrobench.mjs",

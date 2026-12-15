@@ -49,9 +49,9 @@ export const ENGINE_FEATURES = [
   {
     id: 'decals',
     name: 'Decal stamp',
-    // The stamp is decalStamp.wasm only (the JS one is tests/reference/decalStamp.mjs): the kernel's microbench, wasm.
-    module: 'src/workers/decalStampClient.js',
-    kernel: { script: 'tests/bench/decalStampWasmMicrobench.mjs', opsKey: 'cases.stamp.opsPerSec' },
+    // DX-GPUDECALS: the renderer stamps on the GPU (no kernel, no CPU stamp): the scene's Pixi worker is the one to read.
+    module: 'src/core/decal.js',
+    kernel: null,
     scene: {
       key: 'decalStamp',
       path: '/tests/bench/stressScenes/decalStampStressScene.js',
@@ -59,11 +59,11 @@ export const ENGINE_FEATURES = [
       headed: false,
       kind: 'stress',
     },
-    primary: ['particle_STEP_MS'],
-    // Stamp-grid changes how many particle stamps land; tiles uploaded is the work the scene forces.
+    primary: ['pixi_STEP_MS'],
+    // The ring records the renderer draws a frame is the work the scene forces.
     load: ['DECAL_TILES_UPLOADED'],
     protocolCeiling:
-      'Decal.stamp flood: tiles uploaded match; main particle step stays <3 ms (cv 78% this sitting)',
+      'Decal.stamp flood: the stamps drawn match (DECAL_STAMPS); the renderer carries them now, its step ceiling is read at the first sitting (DX-GPUDECALS)',
   },
   {
     id: 'emit',
@@ -444,14 +444,9 @@ export const ENGINE_FEATURES = [
   },
   {
     id: 'decalBlit',
-    name: 'Decal tile blit',
-    module: 'src/workers/pixiWorker.js', // the decal tiles' upload; the kernel times tests/reference/decalBlitPack.mjs
-    kernel: {
-      script: 'tests/bench/decalBlitPackMicrobench.mjs',
-      opsKey: 'packDecalBlit.opsPerSec',
-      // INSTANCED_SPRITE_FLOATS 15→16; do not score kernel vs main. Scene pixi is the product.
-      informational: true,
-    },
+    name: 'Decal tile draw',
+    module: 'src/workers/pixiWorker.js', // the decal tiles' stamp passes and draw (DX-GPUDECALS): no kernel
+    kernel: null,
     scene: {
       key: 'decalBlit',
       path: '/tests/bench/stressScenes/decalBlitStressScene.js',
@@ -709,16 +704,6 @@ export const ENGINE_FEATURES = [
     name: 'GPU queue instance pack',
     module: 'src/render/gpuQueueLayout.js',
     kernel: { script: 'tests/bench/gpuQueuePackMicrobench.mjs', opsKey: 'cases.sprites.opsPerSec' },
-    scene: null,
-    primary: ['pixi_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'decalPremultiply',
-    name: 'Decal tile premultiply',
-    // decalPremultiply.wasm only (the JS one is tests/reference/decalPremultiply.mjs): the kernel's microbench, wasm.
-    module: 'src/render/decalPremultiplyClient.js',
-    kernel: { script: 'tests/bench/decalPremultiplyWasmMicrobench.mjs', opsKey: 'cases.premultiply.opsPerSec' },
     scene: null,
     primary: ['pixi_STEP_MS'],
     load: [],
