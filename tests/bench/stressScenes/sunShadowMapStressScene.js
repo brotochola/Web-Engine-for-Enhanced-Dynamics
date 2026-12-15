@@ -40,6 +40,7 @@ const { Scene, Camera, Sun, LAYER_KIND } = WEED;
  * - `?hour=` (default 16, as the light bench; 13 with a day cycle), `?backend=webgl|webgpu` (default webgl).
  * - `?lamps=` (E-386 c; default 0): that many raised lamps on a grid, casting into the lamps' map over the same renders, each through its columns or card as `?kind=` says; with `?hour=22` the night, the
  *   lamps alone. `?lampElevation=` their height (default 110 px). Left at 0, the scene is as its sittings ran it.
+ * - `?lightInterval=` lighting.updateInterval (default 1, the engine's): the light and the shadow maps every N frames.
  */
 const W = 3840;
 const H = 2160;
@@ -64,6 +65,8 @@ export const HOUR = paramNumber('hour', DAY_CYCLE > 0 ? 13 : 16);
 export const BACKEND = paramBackend();
 export const LAMPS = paramCount('lamps', 0, 0, 256);
 export const LAMP_ELEVATION = Math.max(1, paramNumber('lampElevation', 110));
+/** `?lightInterval=` (lighting.updateInterval, default 1 as the engine's): the light and the shadow maps every N frames. */
+export const LIGHT_INTERVAL = paramCount('lightInterval', 1, 1, 60);
 
 export const stressSceneConfig = {
   requested: {
@@ -78,6 +81,7 @@ export const stressSceneConfig = {
     backend: BACKEND,
     lamps: LAMPS,
     lampElevation: LAMP_ELEVATION,
+    lightInterval: LIGHT_INTERVAL,
   },
 };
 
@@ -90,6 +94,7 @@ const lighting = {
   resolution: 0.5,
   shadowResolution: MAP_RES,
   shadows: true,
+  updateInterval: LIGHT_INTERVAL,
   // Shadows as dark as the light bench's (the owner approved them): a strong alpha.
   sun: {
     enabled: true,

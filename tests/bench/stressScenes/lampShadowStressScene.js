@@ -47,11 +47,13 @@ export const VOLUMES = Math.max(0, Math.floor(queryNumber('volumes', 0)));
 export const PER_ENTITY = Math.max(0, Math.floor(queryNumber('perEntity', 0)));
 /** N-185: `?ids32=1` binds 32-bit entity ids (config.entityIdWidth), as a scene past 65 535 entities does: the wide G-buffer ids. */
 export const IDS32 = queryNumber('ids32', 0) === 1;
+/** `?lightInterval=` (lighting.updateInterval, default 1 as the engine's): the light and the shadow maps every N frames. */
+export const LIGHT_INTERVAL = Math.max(1, Math.floor(queryNumber('lightInterval', 1)));
 
 export const stressSceneConfig = {
   requested: {
     lamps: LAMPS, walkers: WALKERS, tile: TILE, sway: SWAY ? 1 : 0, elevation: ELEVATION, backend: BACKEND,
-    still: STILL ? 1 : 0, volumes: VOLUMES, perEntity: PER_ENTITY, reach: REACH,
+    still: STILL ? 1 : 0, volumes: VOLUMES, perEntity: PER_ENTITY, reach: REACH, lightInterval: LIGHT_INTERVAL,
   },
 };
 
@@ -77,6 +79,7 @@ export class LampShadowStressScene extends Scene {
       maxLights: Math.max(64, LAMPS),
       maxShadowCastingLights: LAMPS,
       lampShadowTile: TILE,
+      updateInterval: LIGHT_INTERVAL,
       ...(PER_ENTITY > 0 ? { maxShadowsPerEntity: PER_ENTITY } : {}),
       ...(VOLUMES > 0 ? { maxVolumes: VOLUMES + 16 } : {}),
       sun: { enabled: false },
