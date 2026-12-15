@@ -16,6 +16,12 @@
 // (scatterPosesGpu): a record's POSE_BLOCKS vec4<u32>, one a block.
 // N-521: the tint updates (KEYED_TINT_WORDS: a key's row, then its packed tint word, S1.y) by a third dispatch in the
 // statics' pass, after the other two.
+// DX-GPUDECO: a scatter writes its updates and parameters into a staging set (buffers and bind groups) no scatter of the
+// frame's open submit has used: the frame's next one takes the next set, from the first again after each submit. With
+// one set, a frame's second scatter (the decorations' statics, then the entities' pack's; another layer's batch) wrote
+// over what the first one's pass reads, which submits the frame first (frameEncoder.js): Buenos Aires on WebGPU drew 3
+// submits a frame, 2 without decorations' statics. The sets live as long as the state: as many as a frame's scatters
+// between two submits, each the size of the largest it took.
 
 import {
   GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
@@ -99,7 +105,7 @@ const USAGE = {
 };
 
 /**
- * The scatter's pipelines and buffers on `device`, the update buffers grown on demand.
+ * The scatter's pipelines on `device`, and its staging sets, made as a frame first needs them.
  * @param {GPUDevice} device
  */
 export function createStaticsScatterGpu(device) {
@@ -108,47 +114,88 @@ export function createStaticsScatterGpu(device) {
     layout: 'auto',
     compute: { module: device.createShaderModule({ code, label }), entryPoint: 'main' },
   });
-  const params = (label) => device.createBuffer({ label, size: 16, usage: USAGE.UNIFORM | USAGE.COPY_DST });
   return {
     device,
     rows: pipeline(ROWS_WGSL, 'weed-statics-scatter-rows'),
     tex: pipeline(TEX_WGSL, 'weed-statics-scatter-tex'),
-    rowParams: params('weed-statics-scatter-rows-params'),
-    texParams: params('weed-statics-scatter-tex-params'),
-    rowUpdates: null,
-    texUpdates: null,
-    // N-521: the tint updates' pipeline, parameters, buffer and bind group.
+    // N-521: the tint updates' pipeline.
     tint: pipeline(TINT_WGSL, 'weed-statics-scatter-tint'),
-    tintParams: params('weed-statics-scatter-tint-params'),
-    tintUpdates: null,
-    tintGroup: null,
-    // DX-ONEPATH: the pose scatter's pipeline, parameters, records' buffer and bind group (for the pose buffer it was
-    // made over), and what its pass reads and writes for a frame's encoder.
+    // DX-ONEPATH: the pose scatter's pipeline.
     poses: pipeline(POSES_WGSL, 'weed-poses-scatter'),
-    poseParams: params('weed-poses-scatter-params'),
-    poseRecords: null,
-    poseGroup: null,
-    groupPoses: null,
-    poseUses: [null, null, null],
-    // The bind groups, for the statics buffer and update buffers they were made over.
-    rowGroup: null,
-    texGroup: null,
-    groupStatics: null,
+    /** The statics scatter's staging sets (staticsStaging), and the pose scatter's (posesStaging). */
+    staticsSets: [],
+    posesSets: [],
+    /** The frame window (frameEncoder.js) the sets taken so far belong to, and how many of each were taken in it. */
+    window: -1,
+    staticsTaken: 0,
+    posesTaken: 0,
     count: new Uint32Array(4),
     submit: [null],
+  };
+}
+
+function params(device, label) {
+  return device.createBuffer({ label, size: 16, usage: USAGE.UNIFORM | USAGE.COPY_DST });
+}
+
+/** The statics scatter's updates and parameters, and its bind groups for the statics buffer they were made over. */
+function staticsStaging(device) {
+  return {
+    rowParams: params(device, 'weed-statics-scatter-rows-params'),
+    texParams: params(device, 'weed-statics-scatter-tex-params'),
+    tintParams: params(device, 'weed-statics-scatter-tint-params'),
+    rowUpdates: null,
+    texUpdates: null,
+    tintUpdates: null,
+    rowGroup: null,
+    texGroup: null,
+    tintGroup: null,
+    groupStatics: null,
     // E-464b: what the pass reads and writes, for a frame's encoder (scatterStaticsGpu's `frame`).
     uses: [null, null, null, null, null, null, null],
   };
 }
 
-function grow(state, current, bytes, label) {
+/** The pose scatter's records and parameters, and its bind group for the pose buffer it was made over. */
+function posesStaging(device) {
+  return {
+    poseParams: params(device, 'weed-poses-scatter-params'),
+    poseRecords: null,
+    poseGroup: null,
+    groupPoses: null,
+    poseUses: [null, null, null],
+  };
+}
+
+/**
+ * The staging set a scatter writes: with a frame open, one no scatter of its open submit has taken (the first again
+ * once the frame has submitted since the last); else the first, whose last scatter was submitted when it was made.
+ * @param {ReturnType<typeof createStaticsScatterGpu>} state
+ * @param {{ active: boolean, window: number }|null} frame
+ * @param {boolean} poses
+ */
+function takeStaging(state, frame, poses) {
+  let k = 0;
+  if (frame !== null && frame.active) {
+    if (state.window !== frame.window) {
+      state.window = frame.window;
+      state.staticsTaken = 0;
+      state.posesTaken = 0;
+    }
+    k = poses ? state.posesTaken++ : state.staticsTaken++;
+  }
+  const sets = poses ? state.posesSets : state.staticsSets;
+  while (sets.length <= k) sets.push(poses ? posesStaging(state.device) : staticsStaging(state.device));
+  return sets[k];
+}
+
+/** `current` when it holds `bytes`, else a new buffer that does (the old one destroyed). */
+function grow(device, current, bytes, label) {
   if (current !== null && current.size >= bytes) return current;
   if (current !== null) current.destroy();
   let size = 256;
   while (size < bytes) size *= 2;
-  state.groupStatics = null;
-  state.groupPoses = null;
-  return state.device.createBuffer({ label, size, usage: USAGE.STORAGE | USAGE.COPY_DST });
+  return device.createBuffer({ label, size, usage: USAGE.STORAGE | USAGE.COPY_DST });
 }
 
 /**
@@ -161,44 +208,46 @@ function grow(state, current, bytes, label) {
  * @param {Uint32Array} records
  * @param {number} count
  * @param {number} block
- * @param {{ encoderFor(resources: GPUBuffer[]): GPUCommandEncoder|null }|null} [frame]
+ * @param {{ active: boolean, window: number, encoderFor(resources: GPUBuffer[]): GPUCommandEncoder|null }|null} [frame]
  */
 export function scatterPosesGpu(state, poses, records, count, block, frame = null) {
   const n = count > 0 ? count | 0 : 0;
   if (n === 0) return;
   const { device } = state;
   const queue = device.queue;
-  state.poseRecords = grow(state, state.poseRecords, n * GPU_KEYED_POSE_RECORD_WORDS * 4, 'weed-poses-records');
-  if (state.groupPoses !== poses) {
-    state.groupPoses = poses;
-    state.poseGroup = device.createBindGroup({
+  const set = takeStaging(state, frame, true);
+  const records0 = set.poseRecords;
+  set.poseRecords = grow(device, records0, n * GPU_KEYED_POSE_RECORD_WORDS * 4, 'weed-poses-records');
+  if (set.groupPoses !== poses || set.poseRecords !== records0) {
+    set.groupPoses = poses;
+    set.poseGroup = device.createBindGroup({
       layout: state.poses.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: poses } },
-        { binding: 1, resource: { buffer: state.poseRecords } },
-        { binding: 2, resource: { buffer: state.poseParams } },
+        { binding: 1, resource: { buffer: set.poseRecords } },
+        { binding: 2, resource: { buffer: set.poseParams } },
       ],
     });
   }
-  queue.writeBuffer(state.poseRecords, 0, records.buffer, records.byteOffset, n * GPU_KEYED_POSE_RECORD_WORDS * 4);
+  queue.writeBuffer(set.poseRecords, 0, records.buffer, records.byteOffset, n * GPU_KEYED_POSE_RECORD_WORDS * 4);
   const c = state.count;
   c[0] = n;
   c[1] = (block >>> 2) >>> 0;
   c[2] = 0;
   c[3] = 0;
-  queue.writeBuffer(state.poseParams, 0, c.buffer, 0, 16);
+  queue.writeBuffer(set.poseParams, 0, c.buffer, 0, 16);
   let shared = null;
   if (frame !== null) {
-    const uses = state.poseUses;
+    const uses = set.poseUses;
     uses[0] = poses;
-    uses[1] = state.poseRecords;
-    uses[2] = state.poseParams;
+    uses[1] = set.poseRecords;
+    uses[2] = set.poseParams;
     shared = frame.encoderFor(uses);
   }
   const encoder = shared !== null ? shared : device.createCommandEncoder({ label: 'weed-poses-scatter' });
   const pass = encoder.beginComputePass({ label: 'weed-poses-scatter' });
   pass.setPipeline(state.poses);
-  pass.setBindGroup(0, state.poseGroup);
+  pass.setBindGroup(0, set.poseGroup);
   pass.dispatchWorkgroups(Math.ceil(n / WORKGROUP));
   pass.end();
   if (shared !== null) return;
@@ -217,7 +266,7 @@ export function scatterPosesGpu(state, poses, records, count, block, frame = nul
  * @param {number} count
  * @param {Uint32Array|null} texUpdates
  * @param {number} texCount
- * @param {{ encoderFor(resources: GPUBuffer[]): GPUCommandEncoder|null }|null} [frame]
+ * @param {{ active: boolean, window: number, encoderFor(resources: GPUBuffer[]): GPUCommandEncoder|null }|null} [frame]
  * @param {Uint32Array|null} [tintUpdates]
  * @param {number} [tintCount]
  */
@@ -229,79 +278,83 @@ export function scatterStaticsGpu(state, statics, updates, count, texUpdates = n
   if (n === 0 && nt === 0 && nw === 0) return;
   const { device } = state;
   const queue = device.queue;
-  state.rowUpdates = grow(state, state.rowUpdates, Math.max(n, 1) * GPU_KEYED_ROW_WORDS * 4, 'weed-statics-updates');
-  state.texUpdates = grow(state, state.texUpdates, Math.max(nt, 1) * GPU_KEYED_TEX_WORDS * 4, 'weed-statics-tex-updates');
-  state.tintUpdates = grow(state, state.tintUpdates, Math.max(nw, 1) * GPU_KEYED_TINT_WORDS * 4, 'weed-statics-tint-updates');
-  if (state.groupStatics !== statics) {
-    state.groupStatics = statics;
-    state.rowGroup = device.createBindGroup({
+  const set = takeStaging(state, frame, false);
+  const rows = grow(device, set.rowUpdates, Math.max(n, 1) * GPU_KEYED_ROW_WORDS * 4, 'weed-statics-updates');
+  const tex = grow(device, set.texUpdates, Math.max(nt, 1) * GPU_KEYED_TEX_WORDS * 4, 'weed-statics-tex-updates');
+  const tint = grow(device, set.tintUpdates, Math.max(nw, 1) * GPU_KEYED_TINT_WORDS * 4, 'weed-statics-tint-updates');
+  if (set.groupStatics !== statics || rows !== set.rowUpdates || tex !== set.texUpdates || tint !== set.tintUpdates) {
+    set.rowUpdates = rows;
+    set.texUpdates = tex;
+    set.tintUpdates = tint;
+    set.groupStatics = statics;
+    set.rowGroup = device.createBindGroup({
       layout: state.rows.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: statics } },
-        { binding: 1, resource: { buffer: state.rowUpdates } },
-        { binding: 2, resource: { buffer: state.rowParams } },
+        { binding: 1, resource: { buffer: set.rowUpdates } },
+        { binding: 2, resource: { buffer: set.rowParams } },
       ],
     });
-    state.texGroup = device.createBindGroup({
+    set.texGroup = device.createBindGroup({
       layout: state.tex.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: statics } },
-        { binding: 1, resource: { buffer: state.texUpdates } },
-        { binding: 2, resource: { buffer: state.texParams } },
+        { binding: 1, resource: { buffer: set.texUpdates } },
+        { binding: 2, resource: { buffer: set.texParams } },
       ],
     });
-    state.tintGroup = device.createBindGroup({
+    set.tintGroup = device.createBindGroup({
       layout: state.tint.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: statics } },
-        { binding: 1, resource: { buffer: state.tintUpdates } },
-        { binding: 2, resource: { buffer: state.tintParams } },
+        { binding: 1, resource: { buffer: set.tintUpdates } },
+        { binding: 2, resource: { buffer: set.tintParams } },
       ],
     });
   }
   const c = state.count;
   if (n > 0) {
-    queue.writeBuffer(state.rowUpdates, 0, updates.buffer, updates.byteOffset, n * GPU_KEYED_ROW_WORDS * 4);
+    queue.writeBuffer(set.rowUpdates, 0, updates.buffer, updates.byteOffset, n * GPU_KEYED_ROW_WORDS * 4);
     c[0] = n;
-    queue.writeBuffer(state.rowParams, 0, c.buffer, 0, 16);
+    queue.writeBuffer(set.rowParams, 0, c.buffer, 0, 16);
   }
   if (nt > 0) {
-    queue.writeBuffer(state.texUpdates, 0, texUpdates.buffer, texUpdates.byteOffset, nt * GPU_KEYED_TEX_WORDS * 4);
+    queue.writeBuffer(set.texUpdates, 0, texUpdates.buffer, texUpdates.byteOffset, nt * GPU_KEYED_TEX_WORDS * 4);
     c[0] = nt;
-    queue.writeBuffer(state.texParams, 0, c.buffer, 0, 16);
+    queue.writeBuffer(set.texParams, 0, c.buffer, 0, 16);
   }
   if (nw > 0) {
-    queue.writeBuffer(state.tintUpdates, 0, tintUpdates.buffer, tintUpdates.byteOffset, nw * GPU_KEYED_TINT_WORDS * 4);
+    queue.writeBuffer(set.tintUpdates, 0, tintUpdates.buffer, tintUpdates.byteOffset, nw * GPU_KEYED_TINT_WORDS * 4);
     c[0] = nw;
-    queue.writeBuffer(state.tintParams, 0, c.buffer, 0, 16);
+    queue.writeBuffer(set.tintParams, 0, c.buffer, 0, 16);
   }
   let shared = null;
   if (frame !== null) {
-    const uses = state.uses;
+    const uses = set.uses;
     uses[0] = statics;
-    uses[1] = state.rowUpdates;
-    uses[2] = state.rowParams;
-    uses[3] = state.texUpdates;
-    uses[4] = state.texParams;
-    uses[5] = state.tintUpdates;
-    uses[6] = state.tintParams;
+    uses[1] = set.rowUpdates;
+    uses[2] = set.rowParams;
+    uses[3] = set.texUpdates;
+    uses[4] = set.texParams;
+    uses[5] = set.tintUpdates;
+    uses[6] = set.tintParams;
     shared = frame.encoderFor(uses);
   }
   const encoder = shared !== null ? shared : device.createCommandEncoder({ label: 'weed-statics-scatter' });
   const pass = encoder.beginComputePass({ label: 'weed-statics-scatter' });
   if (n > 0) {
     pass.setPipeline(state.rows);
-    pass.setBindGroup(0, state.rowGroup);
+    pass.setBindGroup(0, set.rowGroup);
     pass.dispatchWorkgroups(Math.ceil(n / WORKGROUP));
   }
   if (nt > 0) {
     pass.setPipeline(state.tex);
-    pass.setBindGroup(0, state.texGroup);
+    pass.setBindGroup(0, set.texGroup);
     pass.dispatchWorkgroups(Math.ceil(nt / WORKGROUP));
   }
   if (nw > 0) {
     pass.setPipeline(state.tint);
-    pass.setBindGroup(0, state.tintGroup);
+    pass.setBindGroup(0, set.tintGroup);
     pass.dispatchWorkgroups(Math.ceil(nw / WORKGROUP));
   }
   pass.end();

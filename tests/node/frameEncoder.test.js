@@ -80,6 +80,15 @@ class FakeEncoder {
   beginRenderPass(desc) {
     return new FakePass(this, desc);
   }
+  beginComputePass(desc) {
+    const ops = this.ops;
+    return {
+      setPipeline: (p) => ops.push(`${desc.label} ${p.label}`),
+      setBindGroup: (i, g) => ops.push(`group ${g.label}`),
+      dispatchWorkgroups: () => {},
+      end: () => {},
+    };
+  }
   finish() {
     return { n: this.n, ops: this.ops };
   }
@@ -105,7 +114,16 @@ const { FrameEncoder, SUBMIT_AFTER_PASSES } = await import('../../src/render/web
 /** A WebGPU renderer of fakes around Pixi's own encoder system and uniform batch. */
 function makeRenderer() {
   let encoders = 0;
-  const device = { queue: new FakeQueue(), createCommandEncoder: () => new FakeEncoder(++encoders) };
+  let groups = 0;
+  const device = {
+    queue: new FakeQueue(),
+    createCommandEncoder: () => new FakeEncoder(++encoders),
+    // The statics scatter's (staticsScatterGpu.js): its pipelines, staging buffers and bind groups.
+    createShaderModule: () => ({}),
+    createComputePipeline: (desc) => ({ label: desc.label, getBindGroupLayout: () => ({}) }),
+    createBuffer: (desc) => Object.assign(new GPUBuffer(desc.label, desc.size), { usage: desc.usage }),
+    createBindGroup: (desc) => ({ label: `${desc.entries[1].resource.buffer.label}#${++groups}` }),
+  };
   const gpuBuffers = new Map();
   const renderer = {
     uid: 1,
@@ -397,4 +415,40 @@ test('another encoder\'s submit and a destroy of what the frame used submit the 
   queue.submit([{ n: 'early', ops: [] }]);
   r.frame.endFrame();
   assert.deepEqual(log, ['submit early: ']);
+});
+
+test('a frame\'s scatters take a staging set each: no submit between them; after a submit, the first set again', async () => {
+  // DX-GPUDECO: the decorations' statics, then the entities' pack's, then a by-row batch's poses twice, in one frame.
+  // Each scatter's updates are written into a set no scatter of the open submit read, so none submits the frame first.
+  const { createStaticsScatterGpu, scatterStaticsGpu, scatterPosesGpu } = await import('../../src/render/webgpu/staticsScatterGpu.js');
+  const r = makeRenderer();
+  const geo = geometry('quad');
+  const prog = program('sprites');
+  const state = createStaticsScatterGpu(r.renderer.gpu.device);
+  const statics = new GPUBuffer('statics');
+  const poses = new GPUBuffer('poses');
+  const words = new Uint32Array(64);
+  const frame = () => {
+    r.frame.beginFrame();
+    scatterStaticsGpu(state, statics, words, 2, null, 0, r.frame);
+    scatterStaticsGpu(state, statics, words, 3, words, 1, r.frame);
+    scatterPosesGpu(state, poses, words, 1, 16, r.frame);
+    scatterPosesGpu(state, poses, words, 2, 16, r.frame);
+    renderCall(r, [meshDraw(r, geo, prog, [null, null, null])]);
+    r.frame.endFrame();
+  };
+  log.length = 0;
+  frame();
+  assert.equal(r.frame.flushes, 0, 'no write landed on what the frame had used');
+  const submits = log.filter((l) => l.startsWith('submit'));
+  assert.equal(submits.length, 1);
+  assert.match(submits[0], /weed-statics-updates#1, .*weed-statics-updates#4, .*weed-poses-records#7, .*weed-poses-records#8, begin rt clear/);
+  frame();
+  assert.equal(r.frame.flushes, 0);
+  assert.equal(state.staticsSets.length, 2, 'the next frame took the same two sets');
+  assert.equal(state.posesSets.length, 2);
+  // Outside a frame every scatter submits at once: the first set serves them all.
+  scatterStaticsGpu(state, statics, words, 2, null, 0, null);
+  scatterStaticsGpu(state, statics, words, 2, null, 0, null);
+  assert.equal(state.staticsSets.length, 2);
 });
