@@ -74,6 +74,15 @@ const STUCK_SPEED = 15;
 const STUCK_MS = 1200;
 const BACK_UP_MS = 900;
 
+/**
+ * Roadblocks: from ROADBLOCK_STARS, with the player driving faster than ROADBLOCK_SPEED (px/s), a patrol car parked
+ * across a street ROADBLOCK_AHEAD px ahead of it (out of view), its two officers out, every ROADBLOCK_EVERY_MS.
+ */
+const ROADBLOCK_STARS = 4;
+const ROADBLOCK_SPEED = 150;
+const ROADBLOCK_AHEAD = { min: 700, max: 1100 };
+const ROADBLOCK_EVERY_MS = 6000;
+
 /** The police come from this far past the edge of the view (px), and go home past DESPAWN_PX from the player. */
 const SPAWN_MARGIN = 90;
 const DESPAWN_PX = 1900;
@@ -301,6 +310,8 @@ export class Patrullero extends Auto {
     PatrulleroState.phase[index] = 0;
     PatrulleroState.stuckMs[index] = 0;
     PatrulleroState.backUpMs[index] = 0;
+    // A roadblock: parked across the street, its officers out already.
+    if (config.roadblock) this.letOut();
   }
 
   tick(dtRatio, deltaTime) {
@@ -386,6 +397,8 @@ export class Comisaria extends GameObject {
     PartidaState.patrols[i] = 0;
     PartidaState.homeX[i] = x;
     PartidaState.homeY[i] = y;
+    PartidaState.money[i] = 0;
+    PartidaState.roadblockAtMs[i] = 0;
   }
 
   tick(dtRatio, deltaTime) {
@@ -442,9 +455,38 @@ export class Comisaria extends GameObject {
 
     // More of them, one at a time, from out of view.
     if (target < 0 || playerHealth() <= 0) return;
+    if (stars >= ROADBLOCK_STARS && patrols < MAX_PATROLS && AutoState.car[target] === 1 && Time.simNowMs >= PartidaState.roadblockAtMs[p]) {
+      if (roadblock(target)) PartidaState.roadblockAtMs[p] = Time.simNowMs + ROADBLOCK_EVERY_MS;
+    }
     if (officers < OFFICERS_BY_STAR[stars]) spawnOutOfView(Policia, px, py, false);
     else if (patrols < PATROLS_BY_STAR[stars]) spawnOutOfView(Patrullero, px, py, true);
   }
+}
+
+/**
+ * A roadblock ahead of the player's car (it drives faster than ROADBLOCK_SPEED): a patrol car across a street, out of
+ * view, along the way it goes. False when it goes slower or no street was found this time.
+ */
+function roadblock(car) {
+  const vx = RigidBody.vx[car];
+  const vy = RigidBody.vy[car];
+  const speed = Math.sqrt(vx * vx + vy * vy);
+  if (speed < ROADBLOCK_SPEED) return false;
+  const ux = vx / speed;
+  const uy = vy / speed;
+  for (let tries = 0; tries < 12; tries++) {
+    const ahead = ROADBLOCK_AHEAD.min + rng() * (ROADBLOCK_AHEAD.max - ROADBLOCK_AHEAD.min);
+    const side = (rng() - 0.5) * 120;
+    const x = Transform.x[car] + ux * ahead - uy * side;
+    const y = Transform.y[car] + uy * ahead + ux * side;
+    if (x < 0 || y < 0 || x > META.WW || y > META.WH || inView(x, y, 40)) continue;
+    NavGrid.requestVectorFromStaticFlowfield('calles', x, y, _way);
+    if (_way.x === 0 && _way.y === 0) continue;
+    // Across the lane.
+    const rotation = Math.atan2(_way.y, _way.x) + Math.PI / 2;
+    return !!Patrullero.spawn({ x, y, rotation, roadblock: true });
+  }
+  return false;
 }
 
 /** Whether (x, y) is in the camera's view, grown by `margin` px. */

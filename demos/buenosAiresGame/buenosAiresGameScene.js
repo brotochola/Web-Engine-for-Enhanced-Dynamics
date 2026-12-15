@@ -22,6 +22,7 @@ import { PEOPLE_SHEETS } from '../buenosAiresScene/walkers.js';
 import { Llamas } from './quemados.js';
 import { Plata } from './plata.js';
 import { Vuelo } from './vuelos.js';
+import { Central, Marcador } from './misiones.js';
 import { Civil, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS } from './civil.js';
 import { Comisaria, Policia, Patrullero, POLICE_ACTIONS, MAX_OFFICERS, MAX_PATROLS } from './policia.js';
 import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
@@ -34,6 +35,7 @@ import { bigBlastLayers, bigBlastTextures } from '../bigBlastScene/bigBlast.js';
 import { goreLayers } from '../lpcBlastScene/gore.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
 import { Hud } from './hud.js';
+import { Minimapa } from './minimapa.js';
 import { Poblacion } from './poblacion.js';
 
 const { Camera, Mouse, NavGrid } = WEED;
@@ -141,6 +143,9 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Plata, 160],
     // People a blast throws through the air (vuelos.js): a flight each.
     [Vuelo, 64],
+    // The garage and the missions (misiones.js), and their lights.
+    [Central, 1],
+    [Marcador, 4],
     [AutoQuemado, 64],
     // The police (policia.js): the station that runs them, officers on foot, patrol cars.
     [Comisaria, 1],
@@ -158,6 +163,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
   /** The HUD (hud.js), null until create(); and when it next reads the game's state. */
   hud = null;
   nextHud = 0;
+  /** The minimap (minimapa.js), null until create(); drawn once the houses block the grid. */
+  minimap = null;
   /** The page's own keydown listener for Shift+S (shiftS), null until create(). */
   shiftKeys = null;
 
@@ -194,6 +201,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     this.focusY = y;
     // The station first: the player's home and state are in it.
     Comisaria.spawn({ x, y });
+    Central.spawn({ x, y });
     Poblacion.spawn({ x, y });
     Jugador.spawn({ x, y });
   }
@@ -208,7 +216,10 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     // The demo's panel stays (H shows it), hidden from the start.
     this.panel?.toggle();
     this.showHelp();
-    if (typeof document !== 'undefined') this.hud = new Hud();
+    if (typeof document !== 'undefined') {
+      this.hud = new Hud();
+      this.minimap = new Minimapa();
+    }
     this.letShiftSThrough();
   }
 
@@ -219,6 +230,10 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     if (this.hud && now >= this.nextHud) {
       this.nextHud = now + 100;
       this.hud.update();
+      if (this.minimap) {
+        if (!this.minimap.base && this.housesBlocked) this.minimap.build();
+        this.minimap.update();
+      }
     }
   }
 
@@ -284,6 +299,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     this.help = null;
     this.hud?.remove();
     this.hud = null;
+    this.minimap?.remove();
+    this.minimap = null;
     if (this.shiftKeys) window.removeEventListener('keydown', this.shiftKeys);
     this.shiftKeys = null;
     await super.destroy();

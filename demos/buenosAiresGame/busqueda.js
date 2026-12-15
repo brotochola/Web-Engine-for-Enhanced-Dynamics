@@ -42,6 +42,8 @@ export class PartidaState extends Component {
     homeY: Float32Array,
     /** The player's money ($). */
     money: Uint32Array,
+    /** When the police may set up their next roadblock (Time.simNowMs). */
+    roadblockAtMs: Float32Array,
   };
 }
 

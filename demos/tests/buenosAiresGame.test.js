@@ -24,6 +24,9 @@ const { POLICE_CHARACTERS, PEOPLE, CivilFSM, CivilState } = await import('../bue
 const { Poblacion, POPULATION_EVERY, FAR_PX, ON_SCREEN, peopleWanted } = await import('../buenosAiresGame/poblacion.js');
 const { CIVIL_EVERY, STYLE, BURNT_TINT, SCARE } = await import('../buenosAiresGame/civil.js');
 const { Llamas, ignite } = await import('../buenosAiresGame/quemados.js');
+const { Vuelo, throwCivil } = await import('../buenosAiresGame/vuelos.js');
+const { Plata, dropMoney } = await import('../buenosAiresGame/plata.js');
+const { Central, Marcador, MISSION, MISSION_NAMES, MisionState, TALLER_COST } = await import('../buenosAiresGame/misiones.js');
 
 test('the game keeps every pool of the demo, each as the game\'s class, and adds the player on foot and at the wheel', () => {
   const demo = new Map(BuenosAiresScene.entities);
@@ -225,4 +228,32 @@ test('people catch fire: a fire rides each, the burnt are stamped dark', () => {
   assert.equal(typeof ignite, 'function');
   assert.ok(SCARE.BURNING);
   assert.ok((BURNT_TINT & 0xff) < 0x80, 'dark');
+});
+
+test('a blast throws people through the air on Transform.z, with LPC Blast\'s actions', () => {
+  const game = new Map(BuenosAiresGameScene.entities);
+  assert.ok(game.get(Vuelo) >= 16);
+  assert.equal(typeof throwCivil, 'function');
+  for (const action of ['blast_launch', 'blast_fly', 'blast_land']) assert.ok(CIVILIAN_ACTIONS.includes(action), action);
+  for (const column of ['flying', 'vz']) assert.ok(CivilState.ARRAY_SCHEMA[column], column);
+});
+
+test('the dead leave money, the player has it', () => {
+  const game = new Map(BuenosAiresGameScene.entities);
+  assert.ok(game.get(Plata) >= 32);
+  assert.equal(typeof dropMoney, 'function');
+  assert.ok(PartidaState.ARRAY_SCHEMA.money);
+  assert.ok(BuenosAiresGameScene.assets.textures.money);
+});
+
+test('one entity runs the garage and four missions, each with a name, and their lights', () => {
+  const game = new Map(BuenosAiresGameScene.entities);
+  assert.equal(game.get(Central), 1);
+  assert.ok(game.get(Marcador) >= 4);
+  assert.equal(Central.holdsMisiones, true);
+  assert.deepEqual(Object.keys(MISSION), ['NONE', 'LLEVAR', 'ROBAR', 'ESCAPAR', 'AJUSTE']);
+  for (let kind = 1; kind <= 4; kind++) assert.ok(MISSION_NAMES[kind], `mission ${kind} has a name`);
+  for (const column of ['tallerX', 'kind', 'offerX', 'goalX', 'target', 'endsAtMs', 'notice']) assert.ok(MisionState.ARRAY_SCHEMA[column], column);
+  assert.ok(TALLER_COST > 0);
+  assert.ok(CivilState.ARRAY_SCHEMA.keep, 'a mission\'s person is not sent home by the crowd');
 });

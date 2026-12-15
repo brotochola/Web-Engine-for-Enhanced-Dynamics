@@ -107,6 +107,18 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   they come into the view too. Driving cars and wrecks farther than 2 000 px from the view's middle are gone, and new
   cars (on a lane, facing its way) come in between the view's edge and 2 000 px, as many as the first look found
   (about 20 in Parque Chas; `?autos=`). The rest of the barrio's 2 000 people never tick.
+- Places and missions (`misiones.js`, one entity, `Central`). The garage (an orange light on a street some blocks from
+  home): stop a car in it and for $150 it is mended and repainted, and if no officer sees the player then, the stars go
+  to 0. Home is the hospital: the player comes back there after dying. One mission is on offer at a time, a yellow light
+  on a sidewalk near the player; reaching it starts it: LLEVAR (take the package to the other light, $300), ROBAR (get
+  in the marked parked car and drive it to the garage, not too broken, $500), ESCAPAR (three stars at once: lose them,
+  $400), AJUSTE (kill the marked man, with three bodyguards that fight, $600). Each has a time; the HUD shows it up in
+  the middle, with the way and the distance, and a notice when it is won or lost.
+- The minimap (`minimapa.js`, down on the left): the barrio round the player, drawn once from the navigation grid (a
+  pixel a 32 px cell: houses dark, streets light), the police near (flashing), home (H), the garage (T) and the
+  mission (M, its goal, its target), held at the edge when far.
+- Roadblocks: from 4 stars, with the player driving faster than 150 px/s, a patrol car parked across a street 700 to
+  1 100 px ahead (out of view), its two officers out, every 6 s.
 - Shift+S reaches the scene although the engine's debug panel takes Shift+S for itself (the scene listens to the window).
 - The barrio's cars brake for the player as for anyone in their lane (it carries `PersonaState`).
 
@@ -129,6 +141,8 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
 - `quemados.js`: people on fire (`ignite`, `Llamas`).
 - `vuelos.js`: people thrown through the air by a blast (`throwCivil`, `Vuelo`).
 - `plata.js`: the money the dead leave (`Plata`, `dropMoney`).
+- `misiones.js`: the garage and the missions (`Central`, `Marcador`).
+- `minimapa.js`: the minimap (main thread).
 - `policia.js`: the station that runs the police (`Comisaria`), the officers (`Policia`) and the patrol cars (`Patrullero`).
 
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).
