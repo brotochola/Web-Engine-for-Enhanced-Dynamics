@@ -174,8 +174,11 @@ test('the publish number wraps past 0 to 1, keeping the held bits', () => {
 test('two threads: the reader never sees a slot torn by the writer', async () => {
   const WORDS = 256;
   const ROUNDS = 20000;
-  // [0] the state word, [1] the writer's skips, [2] the reads, [3] torn reads; then two slots of WORDS.
-  const sab = new SharedArrayBuffer((4 + 2 * WORDS) * 4);
+  // [0] the state word, [1] the writer's skips, [2] the reads, [3] torn reads, [4] the writer is done; then two slots of
+  // WORDS. The reader reads until the writer is done, and once more: a reader that ran a fixed number of rounds could
+  // finish before the writer's first publish (the suite runs files side by side) and read nothing.
+  const HEAD = 8;
+  const sab = new SharedArrayBuffer((HEAD + 2 * WORDS) * 4);
   const url = new URL('../../src/render/lightSlots.js', import.meta.url).href;
   const writer = `
     const { workerData, parentPort } = require('node:worker_threads');
@@ -185,30 +188,33 @@ test('two threads: the reader never sees a slot torn by the writer', async () =>
         const slot = L.lightSlotToWrite(a, 0);
         if (slot === -1) { Atomics.add(a, 1, 1); continue; }
         const serial = L.lightSlotSerial(Atomics.load(a, 0)) + 1;
-        const base = 4 + slot * workerData.words;
+        const base = workerData.head + slot * workerData.words;
         for (let i = 0; i < workerData.words; i++) a[base + i] = serial;
         L.lightSlotPublish(a, 0, slot);
       }
+      Atomics.store(a, 4, 1);
       parentPort.postMessage(1);
     });`;
   const reader = `
     const { workerData, parentPort } = require('node:worker_threads');
     import(workerData.url).then((L) => {
       const a = new Int32Array(workerData.sab);
-      for (let r = 0; r < workerData.rounds; r++) {
+      for (;;) {
+        const done = Atomics.load(a, 4) !== 0;
         const taken = L.lightSlotAcquire(a, 0);
         if (taken === 0) continue;
         const serial = L.lightSlotSerial(taken);
-        const base = 4 + L.lightSlotOf(taken) * workerData.words;
+        const base = workerData.head + L.lightSlotOf(taken) * workerData.words;
         let torn = 0;
         for (let i = 0; i < workerData.words; i++) if (a[base + i] !== serial) torn = 1;
         L.lightSlotRelease(a, 0, L.lightSlotOf(taken));
         Atomics.add(a, 2, 1);
         if (torn) Atomics.add(a, 3, 1);
+        if (done) break;
       }
       parentPort.postMessage(1);
     });`;
-  const data = { url, sab, words: WORDS, rounds: ROUNDS };
+  const data = { url, sab, words: WORDS, rounds: ROUNDS, head: HEAD };
   const threads = [new Worker(writer, { eval: true, workerData: data }), new Worker(reader, { eval: true, workerData: data })];
   await Promise.all(threads.map((t) => new Promise((resolve, reject) => {
     t.once('message', resolve);
