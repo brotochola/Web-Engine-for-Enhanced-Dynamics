@@ -6,7 +6,11 @@ import { Worker } from 'node:worker_threads';
 import {
   LIGHT_SLOT_HELD_0, LIGHT_SLOT_SERIAL_SHIFT, lightSlotAcquire, lightSlotOf, lightSlotPublish, lightSlotPublished,
   lightSlotRelease, lightSlotSerial, lightSlotToWrite, lightSlotTryAcquire,
+  computeLightSlotBytes, createLightSlotViews, LIGHT_CAMERA_DOUBLES, LIGHT_HEADER_INTS,
 } from '../../src/render/lightSlots.js';
+import {
+  GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuQueueCaps,
+} from '../../src/render/gpuQueueLayout.js';
 
 /**
  * A world: the state word, each slot's contents (the publish number its rows were packed for, or 'writing'), the
@@ -215,4 +219,42 @@ test('two threads: the reader never sees a slot torn by the writer', async () =>
   assert.equal(a[3], 0, `torn reads: ${a[3]} of ${a[2]}`);
   assert.ok(a[2] > 0, 'the reader read');
   assert.ok(lightSlotSerial(a[0]) > 0, 'the writer published');
+});
+
+test('a light slot\'s regions lie inside its bytes, one after another, the camera on doubles', () => {
+  const caps = gpuQueueCaps(5000, { enabled: true, shadows: true, maxLights: 64, maxShadowCastingLights: 48, maxShadowsPerLight: 512 });
+  assert.ok(caps.maxSun > 0 && caps.maxStamp > 0 && caps.maxStampLights > 0, 'a scene with shadows');
+  const bytes = computeLightSlotBytes(caps);
+  assert.equal(bytes % 64, 0, 'whole cache lines');
+  const sab = new SharedArrayBuffer(64 + 2 * bytes);
+  const a = createLightSlotViews(sab, caps, 64);
+  const b = createLightSlotViews(sab, caps, 64 + bytes);
+  assert.ok(a.byteLength <= bytes, 'slot A fits');
+  assert.equal(a.header.length, LIGHT_HEADER_INTS);
+  assert.equal(a.camera.length, LIGHT_CAMERA_DOUBLES);
+  assert.equal(a.sun.length, caps.maxSun * GPU_KEYED_CASTER_FLOATS);
+  assert.equal(a.sunWays.length, caps.maxSun * GPU_CASTER_WAY_UPDATE_WORDS);
+  assert.equal(a.stamp.length, caps.maxStamp * GPU_KEYED_STAMP_FLOATS);
+  assert.equal(a.stampLightIdx.length, caps.maxStamp);
+  assert.equal(a.stampLightIds.length, caps.maxStampLights);
+  assert.equal(a.stampLightFade.length, caps.maxStampLights);
+  // Each region ends before the next begins: write each region's last element in A and see it nowhere else.
+  const views = [a.header, a.camera, a.sun, a.sunWaysFrame, a.sunWays, a.stamp, a.stampLightIdx, a.stampLightIds, a.stampLightFade];
+  for (let i = 1; i < views.length; i++) {
+    const prev = views[i - 1];
+    const cur = views[i];
+    assert.ok(prev.byteOffset + prev.byteLength <= cur.byteOffset, `region ${i} starts after region ${i - 1} ends`);
+  }
+  const last = a.stampLightFade;
+  assert.ok(last.byteOffset + last.byteLength <= b.header.byteOffset, 'slot A ends before slot B');
+  a.stampLightFade[a.stampLightFade.length - 1] = 0.5;
+  assert.equal(b.header[0], 0, 'B untouched');
+});
+
+test('a scene without shadows has empty light slots', () => {
+  const caps = gpuQueueCaps(5000, { enabled: true, shadows: false, maxLights: 64 });
+  const bytes = computeLightSlotBytes(caps);
+  const v = createLightSlotViews(new SharedArrayBuffer(bytes), caps, 0);
+  assert.equal(v.sun.length + v.stamp.length + v.stampLightIds.length + v.sunWays.length, 0);
+  assert.ok(bytes <= 128, 'a header and a camera');
 });

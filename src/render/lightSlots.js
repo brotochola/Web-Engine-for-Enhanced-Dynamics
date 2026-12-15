@@ -13,7 +13,104 @@
  *   newest instead.
  *
  * One writer and one reader. The plan's margin makes them meet only when the reader runs a whole period late.
+ *
+ * A slot (createLightSlotViews) holds one shadow pack: a header (LIGHT_HDR_*), the camera the rows were made for, then the
+ * regions the GPU queue held up to version 9, with the same names, so the pack's kernels and the maps read them as they
+ * did: the sun's keyed rows, the scan's frame number and its casters' ways, the stamp rows, each stamp row's light, and
+ * the stamp lights' entities and fades.
  */
+
+import {
+  GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuSunRegionWords,
+} from './gpuQueueLayout.js';
+
+/** The header's int32 words: a cache line. */
+export const LIGHT_HEADER_INTS = 16;
+/** The sun's keyed rows. */
+export const LIGHT_HDR_SUN = 0;
+/** The stamp rows. */
+export const LIGHT_HDR_STAMP = 1;
+/** The casters' ways updates the scan listed (in the sun region, after its rows and its frame number). */
+export const LIGHT_HDR_CASTER_WAYS = 2;
+/** The lights the stamp went to (stampLightIds, stampLightFade). */
+export const LIGHT_HDR_STAMP_LIGHTS = 3;
+/** LIGHT_FLAG_*. */
+export const LIGHT_HDR_FLAGS = 4;
+/** The queue frame the rows were made from. */
+export const LIGHT_HDR_FRAME = 5;
+/** LIGHT_SLOT_VERSION. */
+export const LIGHT_HDR_VERSION = 6;
+/** The rows are keyed caster rows (a pose, a key, the shadow terms; gpuQueueLayout's GPU_FLAG_KEYED_CASTERS). */
+export const LIGHT_FLAG_KEYED_CASTERS = 1;
+/** Piece roots' codes among them, which the maps' commit expands (GPU_FLAG_PIECE_CASTERS). */
+export const LIGHT_FLAG_PIECE_CASTERS = 2;
+export const LIGHT_SLOT_VERSION = 1;
+/** The camera the rows were made for, in doubles after the header: zoom, x, y, rotation. */
+export const LIGHT_CAMERA_DOUBLES = 4;
+const LIGHT_CAMERA_BYTE = LIGHT_HEADER_INTS * 4;
+const LIGHT_ROWS_BYTE = LIGHT_CAMERA_BYTE + LIGHT_CAMERA_DOUBLES * 8;
+
+function align4(n) {
+  return (n + 3) & ~3;
+}
+
+/** A slot's bytes for `caps` (gpuQueueCaps' maxSun, maxStamp, maxStampLights), on whole cache lines. */
+export function computeLightSlotBytes(caps) {
+  const sunN = caps ? caps.maxSun | 0 : 0;
+  const stampN = caps ? caps.maxStamp | 0 : 0;
+  const lightN = caps ? caps.maxStampLights | 0 : 0;
+  let offset = LIGHT_ROWS_BYTE;
+  offset += gpuSunRegionWords(sunN) * 4;
+  offset += stampN * GPU_KEYED_STAMP_FLOATS * 4;
+  offset = align4(offset + stampN * 2);
+  offset += lightN * 4 * 2;
+  return (offset + 63) & ~63;
+}
+
+/**
+ * A slot's views on `sab` from byte `base` (on a cache line): the header, the camera, and the regions by the GPU queue's
+ * names (sun, sunU32, sunWaysFrame, sunWays, stamp, stampU32, stampLightIdx, stampLightIds, stampLightFade).
+ */
+export function createLightSlotViews(sab, caps, base) {
+  const start = base | 0;
+  const sunN = caps ? caps.maxSun | 0 : 0;
+  const stampN = caps ? caps.maxStamp | 0 : 0;
+  const lightN = caps ? caps.maxStampLights | 0 : 0;
+  const header = new Int32Array(sab, start, LIGHT_HEADER_INTS);
+  const camera = new Float64Array(sab, start + LIGHT_CAMERA_BYTE, LIGHT_CAMERA_DOUBLES);
+  let offset = start + LIGHT_ROWS_BYTE;
+  const sunFloats = sunN * GPU_KEYED_CASTER_FLOATS;
+  const sun = new Float32Array(sab, offset, sunFloats);
+  const sunU32 = new Uint32Array(sab, offset, sunFloats);
+  const waysByte = offset + sunFloats * 4;
+  const sunWaysFrame = sunN > 0 ? new Uint32Array(sab, waysByte, 1) : new Uint32Array(0);
+  const sunWays = sunN > 0 ? new Uint32Array(sab, waysByte + 4, sunN * GPU_CASTER_WAY_UPDATE_WORDS) : new Uint32Array(0);
+  offset += gpuSunRegionWords(sunN) * 4;
+  const stamp = new Float32Array(sab, offset, stampN * GPU_KEYED_STAMP_FLOATS);
+  const stampU32 = new Uint32Array(sab, offset, stampN * GPU_KEYED_STAMP_FLOATS);
+  offset += stampN * GPU_KEYED_STAMP_FLOATS * 4;
+  const stampLightIdx = new Uint16Array(sab, offset, stampN);
+  offset = align4(offset + stampN * 2);
+  const stampLightIds = new Uint32Array(sab, offset, lightN);
+  offset += lightN * 4;
+  const stampLightFade = new Float32Array(sab, offset, lightN);
+  offset += lightN * 4;
+  return {
+    header,
+    camera,
+    sun,
+    sunU32,
+    sunWaysFrame,
+    sunWays,
+    stamp,
+    stampU32,
+    stampLightIdx,
+    stampLightIds,
+    stampLightFade,
+    caps,
+    byteLength: offset - start,
+  };
+}
 
 /** The newest complete slot's bit. */
 export const LIGHT_SLOT_NEWEST = 1;

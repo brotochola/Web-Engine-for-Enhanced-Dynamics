@@ -310,7 +310,7 @@ const GPU_IXUP_TEX_WORDS = 3;
  * the pack's frame number and room for an update of the casters' ways a row (GPU_CASTER_WAY_UPDATE_WORDS each: a scan
  * lists one a caster row it wrote at most, gpuPack.c caster_ways_rows, and one past its room goes in a later frame).
  */
-function gpuSunRegionWords(maxSun) {
+export function gpuSunRegionWords(maxSun) {
   const n = maxSun | 0;
   return n > 0 ? n * GPU_KEYED_CASTER_FLOATS + 1 + n * GPU_CASTER_WAY_UPDATE_WORDS : 0;
 }
