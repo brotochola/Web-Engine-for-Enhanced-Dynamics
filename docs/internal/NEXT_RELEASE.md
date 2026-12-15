@@ -3,7 +3,23 @@
 What a game built on the last release may see differently. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.19.0):
+In v0.20.0 (since v0.19.0):
+
+**In short.** The floor's decals live on the GPU: the renderer stamps every `Decal.stamp` into pages of tiles in GPU
+memory, and a `stayOnTheFloor` particle is stamped by its own shader on the frame it lands. The particle worker does no
+decal work (LPC Blast with 500 characters: 5.4 ms a frame to none, the renderer 4.7 to 3.5 ms), nothing is uploaded, a
+landed drop no longer waits 16 frames for its stain, and `particle.decalsMaxMegabytes` caps the floor in a big world.
+Every decoration is drawn by one path on the GPU, the ones attached to an entity too, with their parent's scale and flip.
+
+**What a game must change** (each in its item below):
+- `Decal.getColor` is gone: a game that needs to know where it stamped keeps its own points.
+- `renderer.maxDecalTileUploadsPerFrame` is gone (nothing uploads).
+- Saves of v0.19.0 and earlier do not load (format 12).
+- The decal stats: `PARTICLES_STAMPED`, `DECAL_STAMP_MS`, `DECAL_TILES_DIRTY` and `DECAL_TILES_UPLOADED` are gone; the
+  renderer's `DECAL_*` keys replace them.
+- A decoration attached to a stretched sprite takes its parent's scale: divide the stretch out of its `localX`,
+  `localY` and scale.
+- `Decoration.spawn({ parent })` past `decoration.maxAttachedDecorationsPerEntity` returns -1.
 
 - **Every decoration is drawn by one path on the GPU, the attached ones too** (DX-GPUDECO). The GPU places an attached
   decoration on its parent's pose of the frame, and sways it, as it already did for world decorations; no worker places

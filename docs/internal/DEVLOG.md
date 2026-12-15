@@ -6,6 +6,20 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 15 December 2026 — v0.20.0: The Floor and the Decorations on the GPU
+
+**A day after v0.19.0.** That release took the particles off the CPU. This one takes the last two things the particle
+worker still drew for: the floor's stains and the decorations hung from entities. Each is one path on the GPU now, with
+no fallback. In LPC Blast with 500 characters the particle worker went from 5.4 ms a frame to nothing and the renderer
+from 4.7 to 3.5 ms; in Buenos Aires the particle worker's decorations went from 0.96 to 0.02 ms a frame.
+
+**What a game must change is short.** `Decal.getColor` is gone, saves of v0.19.0 do not load, the decal stats changed,
+and a decoration on a stretched parent takes its scale. The release notes (`NEXT_RELEASE.md`, "In v0.20.0") have each
+item.
+
+**What comes next.** The light's CPU work moves to a worker of its own, one or two frames behind the sprites
+(`LIGHTING_WORKER_PLAN.md`).
+
 ## Tuesday 15 December 2026 — Blood That Lands Is Stamped by the GPU, the Frame It Lands
 
 **The floor's stains live on the GPU now** (DX-GPUDECALS). Until today a stain was made on the CPU and copied to the
