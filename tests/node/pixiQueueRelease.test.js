@@ -88,13 +88,18 @@ function makeContext({ sync, gpuLive, presenting = true, backpressure = true }) 
     renderQuality: { frame() {} },
     rememberDeltaTime() {},
     _setReadBuffer() {},
-    // LW-6: the light slot held for the frame (taken at its start, given back in its finally), counted.
+    // LW-6, LW-7: the light slot a frame takes, counted; giving back what is not held does nothing (as the real one).
     lightSlotsTaken: 0,
     lightSlotsGiven: 0,
+    _lightTaken: 0,
     _takeLightSlot() {
+      if (this._lightTaken !== 0) this._giveLightSlotBack();
+      this._lightTaken = 1;
       this.lightSlotsTaken++;
     },
     _giveLightSlotBack() {
+      if (this._lightTaken === 0) return;
+      this._lightTaken = 0;
       this.lightSlotsGiven++;
     },
     _latchPose() {},
@@ -105,7 +110,7 @@ function makeContext({ sync, gpuLive, presenting = true, backpressure = true }) 
 // The three methods under test come from the real prototype, not from a stub.
 function withRealMethods(ctx) {
   const P = PixiRenderer.prototype;
-  for (const name of ['consumeNextRenderQueue', 'releaseRenderQueueIfHeld', 'gpuIsAvailable']) {
+  for (const name of ['consumeNextRenderQueue', 'releaseRenderQueueIfHeld', 'gpuIsAvailable', '_lightBeforeQueue']) {
     assert.equal(typeof P[name], 'function', `${name} must exist on PixiRenderer.prototype`);
     ctx[name] = P[name];
   }
@@ -377,73 +382,157 @@ test('DX-GPUDECALS: the same order on WebGPU, and none of it without decals', { 
   assert.deepEqual(off.order, ['queue', 'camera', 'particles', 'present']);
 });
 
-// LW-6: Pixi holds the light slot it reads from the frame's start to its end: taken (the real _takeLightSlot: the newest
-// the lighting worker published, lightSlotAcquire) right after the queue frame, kept through the lights, the maps and the
-// present, and given back (_giveLightSlotBack) in the frame's finally, before the queue frame is; the worker writes the
-// other slot meanwhile. A frame that throws gives it back too.
-test('LW-6: the light slot is taken after the queue frame and given back after the maps and the present', { concurrency: false }, async () => {
-  const { LIGHT_HDR_FRAME, LIGHT_HEADER_INTS, LIGHT_STATE_WORDS, lightSlotPublish, lightSlotToWrite } =
-    await import('../../src/render/lightSlots.js');
-  for (const throws of [false, true]) {
-    const { ctx, order } = decalOrderContext({ webgpu: false, decals: false });
-    const slot = () => ({ header: new Int32Array(LIGHT_HEADER_INTS) });
-    ctx._lightSlotViews = [slot(), slot()];
-    ctx._lightEmpty = slot();
-    ctx._lightRead = ctx._lightEmpty;
-    ctx._lightTaken = 0;
-    ctx._lightRowsAge = 0;
-    ctx._lightState = new Int32Array(LIGHT_STATE_WORDS);
-    // The lighting worker published queue frame 1's pack into its first slot.
-    const written = lightSlotToWrite(ctx._lightState, 0);
-    ctx._lightSlotViews[written].header[LIGHT_HDR_FRAME] = 1;
-    lightSlotPublish(ctx._lightState, 0, written);
-    const held = () => (Atomics.load(ctx._lightState, 0) >> 1) & 3;
-    ctx._takeLightSlot = function takeLightSlot() {
-      PixiRenderer.prototype._takeLightSlot.call(this);
-      order.push(held() !== 0 ? 'take' : 'take-nothing');
-    };
-    ctx._giveLightSlotBack = function giveLightSlotBack() {
-      PixiRenderer.prototype._giveLightSlotBack.call(this);
-      order.push(held() === 0 ? 'give' : 'give-kept');
-    };
-    ctx.lightSlotsTaken = 0;
-    ctx.lightSlotsGiven = 0;
-    const realRelease = ctx.releaseRenderQueueIfHeld;
-    ctx.shouldDrawFrameLockedPasses = () => true;
-    ctx.syncLayerResolutionFromSharedState = () => {};
-    ctx.uploadTextureLookupIfNeeded = () => {};
-    ctx._facesUsed = true;
-    ctx.lightingEnabled = true;
-    ctx.lightTick = { drawLight: true, drawMaps: true, begin() {} };
-    ctx.lighting = {
-      drawFrameLights() {
-        order.push(ctx._lightRead === ctx._lightSlotViews[written] ? 'lights' : 'lights-other-slot');
-      },
-      renderLightingToTexture() { order.push('light'); },
-    };
-    ctx.drawFrameSprites = () => order.push('sprites');
-    ctx.drawFrameShadows = () => {
-      order.push('maps');
-      if (throws) throw new Error('a frame that throws');
-    };
-    ctx.drawFrameCustomLayers = () => {};
-    ctx.glowLayer = { draw() {} };
-    withRealMethods(ctx);
-    ctx.releaseRenderQueueIfHeld = function release() {
-      order.push('release-queue');
-      return realRelease === undefined ? PixiRenderer.prototype.releaseRenderQueueIfHeld.call(this) : realRelease.call(this);
-    };
-    if (throws) {
-      assert.throws(() => PixiRenderer.prototype.update.call(ctx, 16.67, 1, false), /a frame that throws/);
-      assert.deepEqual(order, ['queue', 'take', 'camera', 'particles', 'lights', 'sprites', 'maps', 'give', 'release-queue']);
-    } else {
-      PixiRenderer.prototype.update.call(ctx, 16.67, 1, false);
-      assert.deepEqual(order, [
-        'queue', 'take', 'camera', 'particles', 'lights', 'sprites', 'maps', 'light', 'present', 'give', 'release-queue',
-      ]);
-      assert.equal(ctx._lightRowsAge, 0, 'the rows are queue frame 1\'s, the frame drawn');
-    }
-    assert.equal(held(), 0, 'nothing held after the frame');
-    assert.equal(ctx._lightTaken, 0);
-  }
+// LW-6, LW-7: Pixi holds the light slot only while it reads it. Before its wait for the queue (the real
+// _lightBeforeQueue, the real lightTick, the real _takeLightSlot and _giveLightSlotBack on the light slots' state word)
+// it takes the newest slot, and when its rows are no newer than the last queue frame drawn plans the lamps' tiles, draws
+// the maps and gives it back; then it packs the light data. After the queue, maps it did not draw are drawn after the
+// sprites from the slot taken then (given back right after them); maps drawn around a camera the frame left are drawn
+// again from the copy kept of it, without a take. A frame that throws gives back what it holds.
+async function lightFrameContext({ rowsFrame, cameraX = 0 }) {
+  const lightSlots = await import('../../src/render/lightSlots.js');
+  const { PixiLightTick } = await import('../../src/render/pixi/lightTick.js');
+  const { ctx, order } = decalOrderContext({ webgpu: false, decals: false });
+  // Queue frame 5 comes; 4 was the last drawn.
+  ctx.lastReadFrame = 4;
+  Atomics.store(ctx.renderQueueSync, 0, 5);
+  ctx.renderQueueCamera = Float32Array.of(1, cameraX, 0, 0);
+  ctx._cameraInitialized = true;
+  ctx.canvasWidth = 800;
+  ctx.canvasHeight = 600;
+  ctx._lightSlotViews = [lightSlots.emptyLightSlotViews(), lightSlots.emptyLightSlotViews()];
+  ctx._lightEmpty = lightSlots.emptyLightSlotViews();
+  ctx._lightKept = lightSlots.keptLightSlotViews();
+  ctx._lightRead = ctx._lightEmpty;
+  ctx._lightTaken = 0;
+  ctx._lightRowsFrame = 0;
+  ctx._lightRowsAge = 0;
+  ctx._lightMapsSerial = -1;
+  ctx._lightMapFrames = 0;
+  ctx._lightRowsOld = 0;
+  ctx._lightState = new Int32Array(lightSlots.LIGHT_STATE_WORDS);
+  // The lighting worker published a pack made from queue frame `rowsFrame`.
+  const written = lightSlots.lightSlotToWrite(ctx._lightState, 0);
+  ctx._lightSlotViews[written].header[lightSlots.LIGHT_HDR_FRAME] = rowsFrame;
+  lightSlots.lightSlotPublish(ctx._lightState, 0, written);
+  const held = () => (Atomics.load(ctx._lightState, 0) >> 1) & 3;
+  ctx._takeLightSlot = function takeLightSlot() {
+    PixiRenderer.prototype._takeLightSlot.call(this);
+    order.push(held() !== 0 ? 'take' : 'take-nothing');
+  };
+  ctx._giveLightSlotBack = function giveLightSlotBack() {
+    const had = this._lightTaken !== 0;
+    PixiRenderer.prototype._giveLightSlotBack.call(this);
+    if (had) order.push(held() === 0 ? 'give' : 'give-kept');
+  };
+  ctx._lightBeforeQueue = PixiRenderer.prototype._lightBeforeQueue;
+  ctx.shouldDrawFrameLockedPasses = () => true;
+  ctx.syncLayerResolutionFromSharedState = () => {};
+  ctx.uploadTextureLookupIfNeeded = () => {};
+  ctx._facesUsed = true;
+  ctx.lightingEnabled = true;
+  ctx.shadowsEnabled = true;
+  ctx._lampMapOn = true;
+  ctx.shadowMaps = { drawsEarly: () => true };
+  ctx.lampMap = { readTiles() { order.push(held() !== 0 ? 'tiles' : 'tiles-from-copy'); } };
+  ctx.lighting = {
+    lightingShader: {},
+    lightingRT: null,
+    lightPrepared: false,
+    prepareLightEarly() {
+      this.lightPrepared = true;
+      order.push('prepare');
+    },
+    drawFrameLights(light, maps, prepared) {
+      order.push(prepared ? 'lights-prepared' : maps ? 'lights+tiles' : 'lights');
+      if (maps) ctx.lampMap.readTiles();
+    },
+    renderLightingToTexture() { order.push('light'); },
+  };
+  ctx.lightTick = new PixiLightTick(ctx);
+  ctx.drawFrameSprites = () => order.push('sprites');
+  ctx.drawFrameShadows = (drawMaps, early, again) => {
+    const what = !drawMaps ? 'maps-stand' : early ? 'maps-early' : again ? 'maps-again' : 'maps';
+    order.push(drawMaps && !again && held() === 0 ? `${what}-unheld` : what);
+  };
+  ctx.drawFrameCustomLayers = () => {};
+  ctx.glowLayer = { draw() {} };
+  withRealMethods(ctx);
+  const realRelease = ctx.releaseRenderQueueIfHeld;
+  ctx.releaseRenderQueueIfHeld = function release() {
+    order.push('release-queue');
+    return realRelease.call(this);
+  };
+  return { ctx, order, held };
+}
+
+test('LW-7: rows no newer than the last frame drawn: the maps drawn and the slot given back before the queue wait', { concurrency: false }, async () => {
+  const { ctx, order, held } = await lightFrameContext({ rowsFrame: 3 });
+  PixiRenderer.prototype.update.call(ctx, 16.67, 1, false);
+  assert.deepEqual(order, [
+    'take', 'tiles', 'maps-early', 'give', 'prepare',
+    'queue', 'camera', 'particles', 'lights-prepared', 'sprites', 'maps-stand', 'light', 'present', 'release-queue',
+  ]);
+  assert.equal(held(), 0);
+  assert.equal(ctx._lightTaken, 0);
+  assert.equal(ctx._lightRowsAge, 2, 'rows from queue frame 3 drawn with frame 5');
+  assert.equal(ctx._lightMapFrames, 1);
+  assert.equal(ctx.lightTick.mapsLate, 0);
+});
+
+test('LW-7: rows newer than the last frame drawn wait for the queue: taken again then, the maps after the sprites, given back after them', { concurrency: false }, async () => {
+  const { ctx, order, held } = await lightFrameContext({ rowsFrame: 5 });
+  PixiRenderer.prototype.update.call(ctx, 16.67, 1, false);
+  assert.deepEqual(order, [
+    'take', 'give',
+    'queue', 'camera', 'particles', 'take', 'lights+tiles', 'tiles', 'sprites', 'maps', 'give', 'light', 'present', 'release-queue',
+  ]);
+  assert.equal(held(), 0);
+  assert.equal(ctx._lightRowsAge, 0);
+  assert.equal(ctx.lightTick.mapsLate, 1, 'counted');
+});
+
+test('LW-7: rows newer than the frame drawn even after the queue: the maps stand, the next frame draws both', { concurrency: false }, async () => {
+  const { ctx, order, held } = await lightFrameContext({ rowsFrame: 6 });
+  PixiRenderer.prototype.update.call(ctx, 16.67, 1, false);
+  assert.deepEqual(order, [
+    'take', 'give',
+    'queue', 'camera', 'particles', 'take', 'give', 'lights', 'sprites', 'maps-stand', 'light', 'present', 'release-queue',
+  ]);
+  assert.equal(held(), 0);
+  assert.equal(ctx._lightMapFrames, 0, 'no maps drawn from a slot');
+  assert.equal(ctx.lightTick.forced, true, 'the next frame draws both');
+});
+
+test('LW-7: a camera jump past the margin: the maps drawn again after the sprites from the copy kept of the slot, no take', { concurrency: false }, async () => {
+  const { ctx, order, held } = await lightFrameContext({ rowsFrame: 4, cameraX: 100 });
+  PixiRenderer.prototype.update.call(ctx, 16.67, 1, false);
+  assert.deepEqual(order, [
+    'take', 'tiles', 'maps-early', 'give', 'prepare',
+    'queue', 'camera', 'particles', 'lights+tiles', 'tiles-from-copy', 'sprites', 'maps-again', 'light', 'present', 'release-queue',
+  ]);
+  assert.equal(held(), 0);
+  assert.equal(ctx._lightRead, ctx._lightKept, 'the copy');
+  assert.equal(ctx.lightTick.mapsLate, 1);
+});
+
+test('LW-7: a frame that throws after a late take gives the slot back', { concurrency: false }, async () => {
+  const { ctx, order, held } = await lightFrameContext({ rowsFrame: 5 });
+  ctx.drawFrameSprites = () => {
+    order.push('sprites');
+    throw new Error('a frame that throws');
+  };
+  assert.throws(() => PixiRenderer.prototype.update.call(ctx, 16.67, 1, false), /a frame that throws/);
+  assert.deepEqual(order, ['take', 'give', 'queue', 'camera', 'particles', 'take', 'lights+tiles', 'tiles', 'sprites', 'give', 'release-queue']);
+  assert.equal(held(), 0, 'nothing held after the frame');
+  assert.equal(ctx._lightTaken, 0);
+});
+
+test('LW-7: a lockstep step does the light\'s work after the queue, as LW-6 did', { concurrency: false }, async () => {
+  const { ctx, order, held } = await lightFrameContext({ rowsFrame: 5 });
+  ctx._injectedDeltaTime = 16.67;
+  PixiRenderer.prototype.update.call(ctx, 16.67, 1, false);
+  assert.deepEqual(order, [
+    'queue', 'camera', 'particles', 'take', 'lights+tiles', 'tiles', 'sprites', 'maps', 'give', 'light', 'present', 'release-queue',
+  ]);
+  assert.equal(held(), 0);
 });

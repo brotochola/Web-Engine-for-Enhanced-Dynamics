@@ -23,7 +23,7 @@
 
 import { AbstractWorker } from './abstractWorker.js';
 import { LIGHTING_STATS, createStatsWriter } from '../util/workersUtils.js';
-import { LightingControl } from '../core/lightingControl.js';
+import { LIGHT_FOLLOW_MAX_PX, LightingControl } from '../core/lightingControl.js';
 import { LightQueueSlots } from '../render/lightQueueSlots.js';
 import { ShadowPack } from '../render/shadowPack.js';
 import { WallRowsPass, WALLS_PUBLISHED, WALLS_TORN } from '../render/visibility/wallRowsPass.js';
@@ -186,6 +186,11 @@ class LightingWorker extends AbstractWorker {
   /**
    * The walls from the lights in view of queue frame `frame`'s camera, at the newest physics pose, when the schedule says
    * or forced (as _packShadows). A sweep whose poses physics rewrote while it ran publishes nothing: counted, owed.
+   *
+   * LW-7: the list reaches LIGHT_FOLLOW_MAX_PX canvas px past the view (world px at the slot's zoom). The renderer draws
+   * the rows a frame or two later, with a camera that much further on at most before it computes the light again, and it
+   * holds a lamp no sweep looked at dark (PixiLighting.holdUnsweptLamps): without the margin a lamp scrolling into its view
+   * stayed dark for the frames until the worker's camera caught up.
    */
   _sweepWalls(frame, schedule, interval, asked, torn) {
     const walls = this._wallRows;
@@ -198,7 +203,9 @@ class LightingWorker extends AbstractWorker {
     }
     const input = this._shadowPack.input;
     const canvas = input.canvas;
-    this._visibleLights.collect(this._wallLights, input.camera, canvas[0], canvas[1], this._hasCamera, null, 0);
+    const camera = input.camera;
+    const zoom = this._hasCamera && camera[0] > 0 ? camera[0] : 1;
+    this._visibleLights.collect(this._wallLights, camera, canvas[0], canvas[1], this._hasCamera, null, LIGHT_FOLLOW_MAX_PX / zoom);
     this._poses.latch();
     const code = walls.run(this._wallLights, schedule, interval, force);
     if (code === WALLS_TORN) {

@@ -76,6 +76,9 @@ export class KeyedCasterRows {
     this._pieceRing = 0;
     // The rows the last commit wrote (`data`, or the expanded rows), which the keyed columns pass reads.
     this.rowsData = this.data;
+    // LW-7: one up each time a larger piece array replaced the one both piece ring buffers send (_ensurePieceRows): the
+    // rows an earlier commit left in a ring buffer's GPU copy are gone then, and a draw of them again must not read it.
+    this.generation = 0;
   }
 
   /** The atlas the maps' programs sample: for the programs made after (the ones made keep the source they took). */
@@ -180,6 +183,7 @@ export class KeyedCasterRows {
     }
     // A larger array: Pixi makes each buffer's GPU copy again, and the geometries over them stay.
     for (let r = 0; r < this._pieceBuffers.length; r++) this._pieceBuffers[r].data = this._pieceData;
+    this.generation++;
   }
 
   /** A ring slot's geometry for keyed caster rows (the stamps' with `light`), made on first use. */
