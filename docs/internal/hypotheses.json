@@ -11288,7 +11288,8 @@
         "R-0927",
         "R-1218",
         "R-1270",
-        "R-2859"
+        "R-2859",
+        "R-2860"
       ]
     },
     {
@@ -26583,7 +26584,8 @@
         "R-2855",
         "R-2856",
         "R-2857",
-        "R-2858"
+        "R-2858",
+        "R-2860"
       ],
       "result": "",
       "next": "LW-9 (the sitting: pre-LW-6 against post-LW-8, with the 4-core run and the CPU a frame), LW-10 (the documents), the final trace pass; the owner to see LW-8's films (D:/tmp/films/lw8/).",
@@ -31146,7 +31148,8 @@
       "records": [
         "R-2835",
         "R-2853",
-        "R-2854"
+        "R-2854",
+        "R-2860"
       ],
       "result": "",
       "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); the particle worker starts about 16 ms late on a third of Predator's frames (R-2507) and must be woken by logic's bell.",
@@ -31311,6 +31314,28 @@
       "records": [
         "R-2838"
       ]
+    },
+    {
+      "id": "E-661",
+      "kind": "speed",
+      "area": "workers",
+      "status": "open",
+      "date": "2026-12-15",
+      "title": "The simulation of frame N+1 overlapping the drawing of frame N: the frame chain's input lag with a free-running pipe's capacity (the owner's parallel architecture)",
+      "aliases": [
+        "model 3",
+        "overlapped stages",
+        "simulation overlaps presentation",
+        "parallel architecture",
+        "workers never wait"
+      ],
+      "refs": [],
+      "records": [
+        "R-2860"
+      ],
+      "result": "",
+      "statusText": "The owner's question, 2026-12-15: workers that wait for each other are bad architecture; the engine must really work in parallel. R-2859 measured the frame chain (E-198) against a free-running pipe: the chain wins input lag (5 against 36 ms in Predator by night) and CPU (about 6 ms a frame), the pipe holds about 15 % more people at the edge (one search a side), and past the edge physics' own step misses frames in both. The design to plan: the simulation (logic, physics, spatial) of frame N+1 runs while the presentation (pre-render, lighting, Pixi) draws frame N, with the camera latched late, so the frame chain's lag stays and physics gets the whole vsync. The owner's decisions (2026-12-15): input lag as low as possible (no more than the chain gives today), and this plan before E-657 (the MiscWorker), right after E-563 (the lighting worker).",
+      "next": "Write the plan (docs/internal/ after E-563 is merged): what overlaps, where each wait goes, the lag budget against R-2859, and the measurement first (capacity searched again on both sides)."
     }
   ],
   "records": [
@@ -57588,6 +57613,15 @@
       "title": "Chain against a free-running pipe (owner's question): the chain wins input lag (5 against 36 ms normal) and CPU, the pipe holds about 15 % more people at the edge (one search a side); past the edge physics' own step misses frames in both",
       "verdict": "note",
       "text": "The owner asked whether the frame chain's waits are bad architecture, and whether a free-running pipe (each worker on its own clock, no waits) would work more in parallel. Measured on lighting-worker 6a7d7de1 (v0.20.41), Predator by night (light3d=1&hour=22), GTX 1650, headless Chromium, --src; the pipe is the bench page's new ?frameChain=0 (physics.waitForLogic, preRender.waitForPose and renderer.waitForQueue all false).\n\nFrame phases (runFramePhase, 300 frames, the critical path's end in ms after the vsync, p50 / p95 / p99, frames over 16.7 ms):\n- normal (crowd 1): chain 6.47 / 9.31 / 16.52, 3 over; pipe 4.87 / 16.08 / 17.51, 4 over.\n- heavy (crowd=3.5, zoom=0.01): chain 15.71 / 28.97 / 33.35, 110 of 300 over, physics gates 83 % of frames; pipe 27.18 / 42.00 / 50.98, 226 of 300 over.\n\nInput lag (INPUT_LAG_MS, --input-every 50, 30 s, two runs a side): normal chain 5.2 and 5.6 ms, pipe 36.5 and 35.9; heavy chain 28.3 and 28.5, pipe 42.3 and 38.8.\n\nProcess CPU a presented frame: normal chain 22.0 and 23.6 ms, pipe 30.1 and 28.3 (the pipe spends more); heavy chain 107.5 and 110.4, pipe 110.4 and 111.3 (equal).\n\nHeavy physics' own work: 15.4-16.4 ms a step in both modes (Load 94-98 %), 57-59.5 fps; the waits are not what makes the heavy case miss frames, physics' own step is.\n\nCapacity (runCapacity predatorNight, one search a side, p99 <= 16.7 ms on every worker and >= 59 fps): chain crowd 2.4 (38 400 people; breaks at 2.5, physics p99 27.39 ms); pipe crowd 2.75 (44 000; breaks at 2.85, physics p99 18.5). The pipe holds about 15 % more, from one search a side.\n\nReading: under normal load the chain costs nothing (the frame ends at 6.5 ms of 16.7) and buys input lag (5 ms against 36) and CPU (about 6 ms a frame less). At the edge the pipe lets physics use the whole vsync and holds about 15 % more people (one search a side, to repeat before any change rests on it). Past the edge both miss frames on physics' own step, and the pipe adds lag. The owner's question becomes: a design that keeps the chain's lag and gets the pipe's capacity (the simulation of frame N+1 overlapping the drawing of frame N); the owner to choose the lag he accepts and the priority against E-657 (the MiscWorker)."
+    },
+    {
+      "id": "R-2860",
+      "date": "2026-12-15",
+      "time": "14:30",
+      "timeFrom": "recorded",
+      "title": "Owner: input lag as low as possible; E-661 (the simulation overlapping the drawing) is planned before E-657 (the MiscWorker), right after the lighting worker",
+      "verdict": "note",
+      "text": "The owner's two answers after R-2859 (2026-12-15), on the parallel architecture (E-661: the simulation of frame N+1 overlapping the drawing of frame N):\n\n1. Input lag: \"cuanto menos tiempo mejor\" (the less the better). A design that parallelizes the workers may not give up the frame chain's lag (R-2859: 5 ms in Predator by night, 28 ms heavy); the free-running pipe's 36 to 42 ms is out.\n2. The order: E-661's plan comes before E-657 (the MiscWorker), right after E-563 (the lighting worker) is merged. The order of R-2853 (the MiscWorker right after the lighting worker) changes accordingly."
     }
   ],
   "leads": [
