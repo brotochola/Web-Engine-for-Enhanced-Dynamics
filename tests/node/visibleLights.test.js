@@ -1,9 +1,11 @@
 // LW-6 (LIGHTING_WORKER_PLAN.md): VisibleLights (src/render/visibleLights.js), the list of lights in view as code of its
-// own, makes the list pre-render's _collectVisibleLights makes, element for element, on the same frames: the real
-// pre-render worker (initialized with LightEmitter, FlashComponent and visibleLightsData, as a scene with lights has
-// them) runs its method, and the class runs on the same components and camera, once with the screen bounds pre-render
-// made for the frame and once making them itself (as Pixi and the lighting worker will). Then the margin (Pixi's
-// LIGHT_FOLLOW_MAX_PX later), against a reference of the rule written here, and the class's shape after its frames.
+// own, makes the list pre-render's _collectVisibleLights made, element for element, on the same frames. Pre-render no
+// longer makes it (Pixi and the lighting worker run the class): its method, copied line for line, is the oracle
+// (tests/reference/collectVisibleLightsJs.mjs), run on the real pre-render worker's frame (initialized with LightEmitter
+// and FlashComponent, as a scene with lights has them), and the class runs on the same components and camera, once with
+// the screen bounds pre-render made for the frame and once making them itself (as Pixi and the lighting worker do).
+// Then the margin (Pixi's LIGHT_FOLLOW_MAX_PX), against a reference of the rule written here, and the class's shape
+// after its frames.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -15,13 +17,17 @@ import { Query } from '../../src/core/query.js';
 import { calculateCameraScreenBounds, screenBoundsToWorldBounds } from '../../src/util/utils.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { mulberry32 } from '../bench/benchMath.js';
+import { PreRenderLightList } from '../reference/collectVisibleLightsJs.mjs';
 
 const N = 640; // entities
-const CAP = 48; // lighting.maxLights: visibleLightsData holds [count, 48 ids]
+const CAP = 48; // lighting.maxLights: the list holds [count, 48 ids]
 const CANVAS_W = 1280; // initWorker's canvas
 const CANVAS_H = 720;
 const CULLING_RATIO = 0.1; // preRender.cullingRatio (its default)
 const LABEL = '[PRE_RENDER]';
+
+/** Pre-render's list as its method made it (the oracle): made anew at each boot. */
+let oracle = new PreRenderLightList(CAP, [LightEmitter]);
 
 /** Pre-render, initialized for a scene with lights and flashes. */
 async function bootPreRender() {
@@ -40,21 +46,18 @@ async function bootPreRender() {
         LightEmitter: new SharedArrayBuffer(LightEmitter.getBufferSize(N)),
         FlashComponent: new SharedArrayBuffer(FlashComponent.getBufferSize(N)),
       },
-      visibleLightsData: new SharedArrayBuffer(4 + CAP * 4),
     },
   });
   bindPoseColumns(N);
-  // The query an init with a render queue makes (pre-render's [LightEmitter]); this one lays out no queue.
-  pre._queryLightEmitter = [LightEmitter];
-  // loadWorker hands out one instance a process: a cap warning an earlier test said is said again here.
-  pre._warnedVisibleLightsCap = false;
+  // A new oracle a boot: a cap warning an earlier test said is said again here.
+  oracle = new PreRenderLightList(CAP, [LightEmitter]);
   return pre;
 }
 
-/** A VisibleLights bound as pre-render's would be: its cap, its query, its culling ratio. */
-function boundLike(pre, cap = pre.visibleLightsData.length - 1) {
+/** A VisibleLights bound as pre-render's list was: its cap, its query, its culling ratio. */
+function boundLike(pre, cap = CAP) {
   const lights = new VisibleLights();
-  lights.bind({ cap, query: pre._queryLightEmitter, cullingRatio: pre.cullingRatio, warnLabel: LABEL });
+  lights.bind({ cap, query: oracle._queryLightEmitter, cullingRatio: pre.cullingRatio, warnLabel: LABEL });
   return lights;
 }
 
@@ -97,7 +100,7 @@ async function withQuery(state, fn) {
 /**
  * Pre-render's frame camera, as latchCamera and resetFrameCounters leave it: `cam` [zoom, x, y, rot], or no camera
  * (cameraData null: the zoom and place are not read, the rotation is). `boundsValid` false: a frame whose bounds were
- * not made yet (pre-render makes them in _collectVisibleLights).
+ * not made yet (pre-render's method made them, and the oracle does).
  */
 function setCamera(pre, cam, hasCamera, boundsValid = true) {
   pre.cameraData = hasCamera ? new Float32Array(8) : null;
@@ -110,16 +113,16 @@ function setCamera(pre, cam, hasCamera, boundsValid = true) {
 }
 
 /**
- * Pre-render's list and the class's on the frame set up: pre-render's method, then `lights` given pre-render's bounds
+ * Pre-render's list and the class's on the frame set up: the oracle, then `lights` given pre-render's bounds
  * (when it has them for the frame) and `own` making them. Asserts the three alike and returns the entities.
  */
 function runBoth(pre, lights, own, label, margin = 0) {
   const camera = Float64Array.of(pre._frameCameraZoom, pre._frameCameraX, pre._frameCameraY, pre._frameCameraRot);
   const hasCamera = pre.cameraData !== null;
   const bounds = pre._frameCameraBoundsValid ? pre._cameraBounds : null;
-  pre._collectVisibleLights();
-  const want = Array.from(pre.visibleLightsData.subarray(0, 1 + pre.visibleLightsData[0]));
-  const out = new Uint32Array(pre.visibleLightsData.length);
+  oracle.collect(pre);
+  const want = Array.from(oracle.visibleLightsData.subarray(0, 1 + oracle.visibleLightsData[0]));
+  const out = new Uint32Array(oracle.visibleLightsData.length);
   const n = lights.collect(out, camera, pre.canvasWidth, pre.canvasHeight, hasCamera, bounds, margin);
   assert.equal(n, out[0], `${label}: collect returns the count`);
   assert.deepEqual(Array.from(out.subarray(0, 1 + n)), want, `${label}: given pre-render's bounds`);
@@ -223,8 +226,7 @@ test('LW-6: VisibleLights makes pre-render\'s list of lights in view, element fo
     console.warn = warn;
   }
   for (const [what, n] of Object.entries(seen)) assert.ok(n >= 5, `${what}: ${n} frames`);
-  assert.ok(lights._persist.length >= 600 && lights._nearDist.length === Transform.x.length, 'the lists grew as pre-render\'s');
-  // The full list is said once by each: pre-render, then the two classes, on the first full frame.
+  assert.ok(lights._persist.length >= 600 && lights._nearDist.length === Transform.x.length, 'the lists grew as pre-render\'s');  // The full list is said once by each: the oracle (pre-render's method), then the two classes, on the first full frame.
   const message = `${LABEL} visible light list full (${CAP}). Increase lighting.maxLights or reduce visible lights.`;
   assert.equal(warns.length, 3, warns.map((w) => w[1]).join('\n'));
   assert.ok(warns.every(([k, m]) => k === warns[0][0] && m === message), JSON.stringify(warns));

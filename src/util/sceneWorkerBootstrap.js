@@ -196,7 +196,6 @@ export function buildSceneSharedBuffers(scene) {
   return {
     neighborData: scene.buffers.neighborData,
     activeEntitiesData: scene.buffers.activeEntitiesData,
-    visibleLightsData: scene.buffers.visibleLightsData || null,
     // DX-LIGHTTICK: the lighting's live controls (lightingControl.js: lighting.updateInterval).
     lightingControl: scene.buffers.lightingControl || null,
     // E-595: the renderer's live controls (rendererControl.js: renderer.atlasMipmapFilter).
@@ -499,7 +498,8 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
           maxRenderItems: scene.maxShadowRenderItems,
         }
       : null,
-    // OL-4: the walls' sweep (lighting.walls): pre-render publishes a row a lamp (rowsA / rowsB), the light pass reads it.
+    // OL-4: the walls' sweep (lighting.walls): the lighting worker publishes a row a lamp (rowsA / rowsB), the light pass
+    // reads it.
     visibilityPolygons: scene.config.lighting.walls
       ? {
           enabled: true,
@@ -702,8 +702,6 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     },
     frameRateIndex: preRenderStart,
     frameClockSlot: frameClockSlot('preRender'),
-    // DX-SHADOW3D: the sheets' direction tables by sheet id, for the frame the sun sees (DirectionalSprite).
-    directionTables: directionTablesById(),
   });
 
   // DX-CUSTOMWORKER: each custom worker copy, its frame-rate row after pre-render's and its clock slot after the
@@ -738,12 +736,14 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
   }
 
   // LW-5: the lighting worker, when the scene has one: its frame-rate row after the custom workers' and its clock slot
-  // after theirs (so no other row or slot moves). No ports: nothing posts to it yet.
+  // after theirs (so no other row or slot moves). No ports: nothing posts to it. LW-6: the sheets' direction tables
+  // by sheet id, for the frame the sun sees (DirectionalSprite: the shadows' pack is its).
   if (scene.workers.lighting) {
     debugWorkerLog('[Scene]   → Initializing lighting worker...');
     postWorkerInitMessage(scene.workers.lighting, initData, {
       frameRateIndex: preRenderStart + 1 + customWorkers.length,
       frameClockSlot: frameClockSlot('lighting'),
+      directionTables: directionTablesById(),
     });
   }
 

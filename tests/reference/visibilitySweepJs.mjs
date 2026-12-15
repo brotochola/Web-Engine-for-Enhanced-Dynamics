@@ -1202,7 +1202,8 @@ export function rasterBoundarySegment(x0, y0, x1, y1, lx, ly, owner = -1) {
 /**
  * buildVisibilityPolygons' JS light loop, as pre-render ran it with no visibility kernel: the gather, the sweep
  * (buildVisibilityPolygon), the compound raster (collectSolidSegments), the clip and the seen owners (dropUnseenJs),
- * on `pre`'s scratch. The kernels' wired parity tests run it on the same worker as their reference.
+ * on `driver`'s scratch (LW-6: the lighting worker's walls' sweep, as tests/helpers/visibilityWired.mjs WallsDriver
+ * names it). The kernels' wired parity tests run it on the same worker as their reference.
  *
  * OL-15: what it publishes goes to `out`, the caller's: pre-render held these fields while it published each light's
  * polygon and the self-lit list for the fan pass (it publishes the walls' rows alone now), and they keep its names:
@@ -1213,8 +1214,8 @@ export function rasterBoundarySegment(x0, y0, x1, y1, lx, ly, owner = -1) {
  * after them are not written (LightOccluder.maskMode went with the fill). _vpMerged, if given, takes a byte a light:
  * 1 where its polygon is the polar merge's.
  */
-export function buildVisibilityPolygonsJs(pre, out) {
-    if (!pre.visibilityPolygonsEnabled) return;
+export function buildVisibilityPolygonsJs(driver, out) {
+    if (!driver.visibilityPolygonsEnabled) return;
     const buf = out._vpWriteBuffer;
     if (!buf) { return; }
 
@@ -1259,7 +1260,7 @@ export function buildVisibilityPolygonsJs(pre, out) {
     const stride = Grid._stride;
 
     // LW-2: the scratch and the one-shot warnings are the walls' sweep's (WallRowsPass), the poses and lights the worker's.
-    const walls = pre._wallRows;
+    const walls = driver._wallRows;
     const maxVerts = walls._vpMaxVerts;
     const maxLts = walls._vpMaxLights;
     const slotBytes = out._vpSlotBytes;
@@ -1286,7 +1287,7 @@ export function buildVisibilityPolygonsJs(pre, out) {
     const selfLitSolid = out._selfLitSolid;
     const selfLitOcc = out._selfLitOcc;
 
-    const visibleLights = pre.visibleLightsData;
+    const visibleLights = driver.visibleLightsData;
     if (!visibleLights) { buf.header[0] = 0; return; }
 
     const lightCount = visibleLights[0];
@@ -1308,7 +1309,7 @@ export function buildVisibilityPolygonsJs(pre, out) {
         if (!(influenceRadius > 0)) continue;
 
         // Same display pose as sprites (post-step publish), not live Transform
-        pre._displayPose(lightIdx, pose);
+        driver._displayPose(lightIdx, pose);
         const lx = pose[0];
         const ly = pose[1];
 
@@ -1333,7 +1334,7 @@ export function buildVisibilityPolygonsJs(pre, out) {
                 if (!transformActive[nIdx] || !occluderActive[nIdx] || !colliderActive[nIdx]) continue;
                 if (occluderBlock && !(occluderBlock[nIdx] > 0)) continue;
 
-                pre._displayPose(nIdx, pose);
+                driver._displayPose(nIdx, pose);
                 const wx = pose[0];
                 const wy = pose[1];
                 const c = pose[2];

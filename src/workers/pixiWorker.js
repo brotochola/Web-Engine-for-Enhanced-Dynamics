@@ -98,8 +98,10 @@ import {
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
 import {
-  LIGHT_HDR_FRAME, LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, lightSlotForFrame,
+  LIGHT_HDR_FRAME, LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, lightSlotAcquire, lightSlotOf,
+  lightSlotRelease,
 } from '../render/lightSlots.js';
+import { VisibleLights } from '../render/visibleLights.js';
 import { stashResizeWhileHidden, takePendingResize } from '../util/utils.js';
 import { bindMeshPoseList, takeMeshPoseList, MESH_POSE_FLOATS } from '../util/meshPoseList.js';
 import { bindParentPoseList } from '../util/parentPoseList.js';
@@ -544,17 +546,25 @@ class PixiRenderer extends AbstractWorker {
     this.gpuQueueBuffers = [null, null];
     this._gpuQueueRead = null;
     /**
-     * LW-3: the light slots pre-render packs the shadow rows into (lightSlots.js createLightSlotViews, regions of the
-     * render-queue memory: renderQueueLayout.lightSlots), their state word (word 0 of their state line), the empty slot
-     * read before the first publish (and in a scene without them), the slot this frame's maps read (_pickLightSlot, when
-     * a queue frame is taken: never null), and the rows' age, the queue frame taken minus the one they were made from
-     * (0 at lighting.updateInterval 1; LW-6 publishes it as a stat).
+     * LW-3, LW-6: the light slots the lighting worker packs the shadow rows into (lightSlots.js createLightSlotViews,
+     * regions of the render-queue memory: renderQueueLayout.lightSlots), their state word (word 0 of their state line),
+     * the empty slot read before the first publish (and in a scene without them), the slot this frame's maps read (the
+     * newest, held from the frame's start to its end: _takeLightSlot; never null), the word it was taken as (0: none
+     * held), and the rows' age, the queue frame drawn minus the one they were made from (RENDERER_STATS.LIGHT_ROWS_AGE).
      */
     this._lightEmpty = emptyLightSlotViews();
     this._lightSlotViews = [this._lightEmpty, this._lightEmpty];
     this._lightState = new Int32Array(LIGHT_STATE_WORDS);
     this._lightRead = this._lightEmpty;
+    this._lightTaken = 0;
     this._lightRowsAge = 0;
+    /**
+     * LW-6: the lights in view, this worker's own list (lighting.visibleLightsData, [count, entity...]), made at the start
+     * of a frame that computes the light from the queue frame's camera ([zoom, x, y, rotation]) with preRender.cullingRatio's
+     * margin (_collectVisibleLights).
+     */
+    this._visibleLights = new VisibleLights();
+    this._lightCamera = new Float64Array(4);
     this._sortKeyU32ByBuf = [null, null];
     this._sortKeyU32 = null;
     this.renderQueueCameraBuffers = [null, null];
@@ -1089,6 +1099,10 @@ class PixiRenderer extends AbstractWorker {
       }
       if (this.stats.length > RENDERER_STATS.QUALITY_LEVEL) {
         this.stats[RENDERER_STATS.QUALITY_LEVEL] = this.renderQuality.governor.level;
+      }
+      if (this.stats.length > RENDERER_STATS.MAPS_LATE) {
+        this.stats[RENDERER_STATS.LIGHT_ROWS_AGE] = this._lightRowsAge;
+        this.stats[RENDERER_STATS.MAPS_LATE] = this.lightTick.mapsLate;
       }
       this.stats[RENDERER_STATS.GPU_FPS] = this.currentFPS;
     }
@@ -2629,7 +2643,6 @@ class PixiRenderer extends AbstractWorker {
       consumedNewFrame = true;
       const readBufferIndex = (readyFrame - 1) & 1;
       this._setReadBuffer(readBufferIndex);
-      this._pickLightSlot(readyFrame);
       for (let i = 0; i < this.customLayers.list.length; i++) {
         const layer = this.customLayers.list[i];
         if (layer.buffers) layer.readRef = layer.buffers[readBufferIndex];
@@ -2666,18 +2679,46 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * LW-3: the light slot whose shadow rows go with queue frame `frame` (lightSlotForFrame): the newest if pre-render made it
-   * from a frame no newer than `frame`, else the other one (pre-render may have packed `frame` + 1 already; the queue's
-   * backpressure keeps it off the other slot until this frame is given back, after its present). The pack of `frame`, or
-   * at lighting.updateInterval above 1 the last pack before it; the empty slot before the first publish. Once a taken
-   * frame, a few loads. Holds start with LW-6.
+   * LW-6: the light frame this frame draws: the newest light slot the lighting worker published, held (lightSlotAcquire)
+   * so the worker writes the other one, until the frame ends (_giveLightSlotBack: never held across frames). The rows'
+   * age is the queue frame drawn minus the one the slot was made from. The empty slot before the first publish.
    */
-  _pickLightSlot(frame) {
-    const slots = this._lightSlotViews;
-    const pick = lightSlotForFrame(this._lightState, 0, slots[0].header, slots[1].header, frame);
-    const read = pick < 0 ? this._lightEmpty : slots[pick];
+  _takeLightSlot() {
+    const taken = lightSlotAcquire(this._lightState, 0);
+    this._lightTaken = taken;
+    if (taken === 0) {
+      this._lightRead = this._lightEmpty;
+      this._lightRowsAge = 0;
+      return;
+    }
+    const read = this._lightSlotViews[lightSlotOf(taken)];
     this._lightRead = read;
-    this._lightRowsAge = pick < 0 ? 0 : frame - read.header[LIGHT_HDR_FRAME];
+    this._lightRowsAge = this.lastReadFrame - read.header[LIGHT_HDR_FRAME];
+  }
+
+  /** LW-6: the light slot this frame held goes back to the lighting worker. */
+  _giveLightSlotBack() {
+    const taken = this._lightTaken;
+    if (taken === 0) return;
+    this._lightTaken = 0;
+    lightSlotRelease(this._lightState, 0, lightSlotOf(taken));
+  }
+
+  /**
+   * LW-6: this frame's lights in view into the light's list (lighting.visibleLightsData), from the queue frame's camera
+   * with preRender.cullingRatio's margin (VisibleLights: pre-render's list, made here); with walls, without the lamps the
+   * lighting worker has not swept yet (PixiLighting.holdUnsweptLamps: held dark until their walls are known).
+   */
+  _collectVisibleLights() {
+    const list = this.lighting.visibleLightsData;
+    if (list === null) return;
+    const camera = this._lightCamera;
+    camera[0] = this._renderZoom;
+    camera[1] = this._renderCameraX;
+    camera[2] = this._renderCameraY;
+    camera[3] = this._renderCameraRot || 0;
+    this._visibleLights.collect(list, camera, this.canvasWidth, this.canvasHeight, this.cameraData !== null, null, 0);
+    if (this.lighting.wallRowsOn) this.lighting.holdUnsweptLamps(list);
   }
 
   shouldDrawFrameLockedPasses(consumedNewFrame, resuming) {
@@ -3190,6 +3231,8 @@ class PixiRenderer extends AbstractWorker {
     // the frame throws, in the finally.
     this._frameEncoder.beginFrame();
     try {
+      // LW-6: the light frame, held until the frame ends (the finally below gives it back).
+      this._takeLightSlot();
       // E-595: renderer.atlasMipmapFilter written while the game runs (Scene.config): the atlas restyled for this frame.
       const atlasMipmapFilter = RendererControl.atlasMipmapFilter;
       if (atlasMipmapFilter !== null && atlasMipmapFilter !== this.atlasMipmapFilter) {
@@ -3229,6 +3272,7 @@ class PixiRenderer extends AbstractWorker {
       if (paced) this._framePacer.submitted();
     } finally {
       this._frameEncoder.endFrame();
+      this._giveLightSlotBack();
       this.releaseRenderQueueIfHeld();
     }
   }
@@ -4505,6 +4549,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
           ? new Int32Array(memory.buffer, at.stateByte, LIGHT_STATE_WORDS)
           : new Int32Array(LIGHT_STATE_WORDS);
         this._lightRead = this._lightEmpty;
+        this._lightTaken = 0;
         this._lightRowsAge = 0;
         debugWorkerLog(`PIXI WORKER: GPU queues ready (sprites ${caps.maxSprites}, stamp ${caps.maxStamp})`);
       }
@@ -4596,9 +4641,15 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this.lightingEnabled = true;
       this._groundScaleY = cameraFloorScaleY(this.config);
       this._groundInvScaleY = 1 / this._groundScaleY;
-      this.lighting.visibleLightsData = data.buffers.visibleLightsData
-        ? new Uint32Array(data.buffers.visibleLightsData)
-        : null;
+      // LW-6: the lights in view are this worker's own list ([count, entity...], lighting.maxLights of them).
+      const listCap = Math.max(1, lightingConfig.maxLights | 0);
+      this._visibleLights.bind({
+        cap: listCap,
+        query: [LightEmitter],
+        cullingRatio: this.config.preRender?.cullingRatio ?? PRE_RENDER_DEFAULTS.cullingRatio,
+        warnLabel: '[RENDERER]',
+      });
+      this.lighting.visibleLightsData = new Uint32Array(listCap + 1);
       this.lightingResolution = lightingConfig.resolution || 1.0;
       this._configLightingResolution = this.lightingResolution;
       // DX-BARRIOS: a px of height rises the camera's heightScaleY; faces have no switch: the light pass reads the face map
@@ -4643,7 +4694,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this._facesOn = true;
         if (this.entitiesBatch) this.entitiesBatch.floorCoverOn = true;
       }
-      // OL-4: walls (lighting.walls) read by this pass: pre-render's rows and their texture, and the G-buffer, since a
+      // OL-4: walls (lighting.walls) read by this pass: the lighting worker's rows and their texture, and the G-buffer, since a
       // wall's own pixels are told by their entity's id.
       const wallRows = data.visibilityPolygons;
       if (wallRows && wallRows.enabled && wallRows.rowsA && wallRows.rowsB) {

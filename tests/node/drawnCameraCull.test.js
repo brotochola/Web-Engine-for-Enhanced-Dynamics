@@ -25,7 +25,7 @@ function setupCamera() {
 
 function makePose() {
   const bytes = N * 16;
-  return { sync: new SharedArrayBuffer(8), dataA: new SharedArrayBuffer(bytes), dataB: new SharedArrayBuffer(bytes), capacity: N };
+  return { sync: new SharedArrayBuffer(12), dataA: new SharedArrayBuffer(bytes), dataB: new SharedArrayBuffer(bytes), capacity: N };
 }
 
 function poseViews(pose, ready) {

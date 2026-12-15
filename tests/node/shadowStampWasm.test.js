@@ -62,10 +62,11 @@ test('a call the regions cannot hold is an error', async () => {
   assert.equal(stampLightRangeWasm(b, { ...spec, sunN: 0 }), spec.stampBase | 0, 'no casters: the early return');
 });
 
-test('pre-render binds the stamp kernel and its stamp is the one the JS made', async () => {
+test('the lighting worker binds the stamp kernel and its stamp is the one the JS made', async () => {
   const { RENDER_QUEUE_CAMERA_BYTES } = await import('../../src/render/renderQueueLayout.js');
   const { ShadowCaster } = await import('../../src/components/shadowCaster.js');
   const { coreComponentData, emitSpec, emitSpriteBuffers, initWorker, loadWorker } = await import('../bench/workerHarness.mjs');
+  const { bootLightingBeside } = await import('../helpers/lightingWorkerBoot.mjs');
   const N = 2000;
   const lighting = { enabled: true, shadows: true, maxShadowCastingLights: LIGHTS, maxShadowsPerLight: 64, maxShadowsPerEntity: PER_ENTITY, maxLights: 64 };
   const caps = gpuQueueCaps(MAX, lighting);
@@ -75,8 +76,8 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
     componentData: { ...coreComponentData(N), ...emitSpriteBuffers(m).componentData, ShadowCaster: new SharedArrayBuffer(ShadowCaster.getBufferSize(N)) },
     componentDataByte: emitSpriteBuffers(m).componentDataByte,
   };
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  await initWorker(worker, {
+  const preRender = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const data = await initWorker(preRender, {
     config: { worldWidth: 4000, worldHeight: 3000, lighting },
     globalEntityCount: N,
     buffers,
@@ -86,7 +87,7 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
       renderQueueLayout: m.layout,
       renderQueue: {
         maxItems: MAX,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: m.buffer,
         dataAByte: m.layout.queueAByte,
         dataB: m.buffer,
@@ -98,23 +99,25 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
       gpuQueue: { dataA: m.buffer, dataAByte: m.layout.gpuAByte, dataB: m.buffer, dataBByte: m.layout.gpuBByte, caps },
     },
   });
-  // LW-2: the stamp is the shadows' pack's (pre-render's ShadowPack), bound at the worker's init.
+  // LW-6: the lighting worker, on the init data pre-render took (as the scene hands both); the stamp is its shadows'
+  // pack's (LW-2: a ShadowPack), bound at its init.
+  const worker = await bootLightingBeside(data);
   const pack = worker._shadowPack;
   const bound = pack._stampWasm;
   assert.ok(bound, 'the worker bound the stamp kernel');
-  // LW-3: the shadow rows go into pre-render's light slots (they left the GPU queue).
+  // LW-3: the shadow rows go into the light slots (they left the GPU queue), the lighting worker's since LW-6.
   const dst = worker._lightSlotViews[0];
   assert.equal(dst.sun.buffer, m.buffer, 'the sun rows are in the memory');
   const r = rng(0xfa11);
   for (let k = 0; k < 12; k++) {
-    // DX-ONEPATH 4b: pre-render's sun rows are keyed caster rows (the stamp's only rows).
+    // DX-ONEPATH 4b: the sun rows are keyed caster rows (the stamp's only rows).
     const f = frame(r, k, caps, dst, GPU_KEYED_CASTER_FLOATS);
     pack._collectStampLights = function collectTestLights() {
       this._stampLights = f.lights.map((L) => (L ? { ...L } : L));
       this._stampLightCount = f.lights.length;
     };
     const stampBytes = new Uint8Array(dst.stamp.buffer, dst.stamp.byteOffset, dst.stamp.byteLength);
-    // The JS stamp the engine shipped, on the spec pre-render builds (with the keyed layout the reference takes as
+    // The JS stamp the engine shipped, on the spec the worker builds (with the keyed layout the reference takes as
     // arguments), in place of its kernel call.
     const keyed = { sunFloats: GPU_KEYED_CASTER_FLOATS, stampFloats: GPU_KEYED_STAMP_FLOATS, lightFloat: GPU_KEYED_CASTER_FLOATS };
     pack._stampRange = (spec, sunN, stampBase) => ((sunN | 0) > 0 ? stampLightRange({ ...spec, ...keyed }) : stampBase);

@@ -199,7 +199,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
       renderQueueLayout: m.layout,
       renderQueue: {
         maxItems,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: m.buffer,
         dataAByte: m.layout.queueAByte,
         dataB: m.buffer,

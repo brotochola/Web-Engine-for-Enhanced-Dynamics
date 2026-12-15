@@ -1,7 +1,8 @@
 // OL-5: a lamp's tile in the lamps' map came from the ids pre-render publishes, and it published them only in a frame with
 // a stamp row (a sprite caster stamped for some lamp). A scene whose only casters in the lamps' reach are volumes (a
 // street of houses with nobody near) gave no lamp a tile, and the houses cast no lamp shadow at all. On real workers:
-// pre-render names and orders the casting lamps without a stamp row; Pixi gives them tiles when a stamp row or a casting
+// the shadows' pack (pre-render's until LW-6, the lighting worker's since) names and orders the casting lamps without a
+// stamp row; Pixi gives them tiles when a stamp row or a casting
 // volume is there, and no tile with neither (an empty tile is read by every pixel of its lamp).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,11 +48,12 @@ function queue() {
 }
 
 /**
- * Pre-render's shadows' pack (LW-2: its ShadowPack) ready to choose its casting lamps: what its bind gives it from a scene
+ * The lighting worker's shadows' pack (LW-2: a ShadowPack; pre-render's until LW-6) ready to choose its casting lamps: what
+ * its bind gives it from a scene
  * with shadows (no lighting.shadowResolution: 0.25), and a frame's camera and canvas.
  */
 async function preRender() {
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
   const pre = worker._shadowPack;
   pre._floorScaleY = cameraFloorScaleY({ ...(worker.config || {}), lighting: {} });
   pre._shadowResolution = 0.25;
@@ -80,7 +82,7 @@ async function withLights(run) {
   }
 }
 
-test('OL-5: pre-render names the casting lamps in a frame with no stamp row, the nearest first', async () => {
+test('OL-5: the shadows\' pack names the casting lamps in a frame with no stamp row, the nearest first', async () => {
   world();
   await withLights(async () => {
     const pre = await preRender();
@@ -133,7 +135,7 @@ test('OL-5: Pixi gives the named lamps tiles for a stamp row or a casting volume
   assert.equal(px.lighting.lampTileOf[1], -1);
   assert.equal(px.lighting.lampTileOf[2], -1);
 
-  // A volumes' layer with triangles (a house): each named lamp takes its tile, in pre-render's order.
+  // A volumes' layer with triangles (a house): each named lamp takes its tile, in the shadows' pack's order.
   const volumes = { sunProjected: true, uvFillBatch: { geometry: { instanceCount: 1 } } };
   px.customLayers.list = [volumes];
   px.lampMap.readTiles();

@@ -231,7 +231,7 @@ export const ENGINE_FEATURES = [
       headed: true,
       kind: 'stress',
     },
-    primary: ['preRender_STEP_MS', 'VISIBILITY_MS'],
+    primary: ['lighting_STEP_MS', 'VISIBILITY_MS'],
     load: ['BODY_COUNT'],
   },
   {
@@ -251,7 +251,7 @@ export const ENGINE_FEATURES = [
       headed: true,
       kind: 'gameplay',
     },
-    primary: ['preRender_STEP_MS', 'VISIBILITY_MS'],
+    primary: ['lighting_STEP_MS', 'VISIBILITY_MS'],
     load: ['BODY_COUNT'],
   },
   {

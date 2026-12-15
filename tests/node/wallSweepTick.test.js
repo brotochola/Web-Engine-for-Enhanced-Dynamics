@@ -1,22 +1,22 @@
 // E-658 (LIGHTING_WORKER_PLAN.md LW-4): the walls' sweep follows lighting.updateInterval (DX-LIGHTTICK). The renderer
-// reads the walls' rows on its light frames only (lightTick.js: a frame number one past a multiple of N), so pre-render
-// sweeps on those frames, into the buffer that does not hold the newest rows, and numbers each sweep in the buffer's
-// header; the reader takes the buffer with the larger number (newestWallRows). On a real pre-render worker
+// reads the walls' rows on its light frames only (lightTick.js: a frame number one past a multiple of N), so the walls' sweep
+// (the lighting worker's since LW-6) runs on those frames, into the buffer that does not hold the newest rows, and numbers each sweep in the buffer's
+// header; the reader takes the buffer with the larger number (newestWallRows). On a real lighting worker
 // (tests/helpers/visibilityWired.mjs) with the scene moving between frames.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { LightingControl } from '../../src/core/lightingControl.js';
 import { WALL_VERT0, newestWallRows } from '../../src/render/visibility/lampWallRow.js';
-import { bootPreRender, makeScene, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
+import { bootWalls, makeScene, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
 
 const SCENE = { lights: 12, boxes: 60, circles: 20, polygons: 10, rings: 2 };
 
 /** The rows a buffer holds, as bits: each row's lamp and its floats in use (past them a row keeps an older sweep's). */
-function rowsOf(pre, b) {
-  const rows = pre._wallRows._wallRowBuffers[b];
+function rowsOf(driver, b) {
+  const rows = driver._wallRows._wallRowBuffers[b];
   const count = rows.header[0];
-  const rowFloats = pre._wallRows._wallRowFloats;
+  const rowFloats = driver._wallRows._wallRowFloats;
   const out = [];
   for (let r = 0; r < count; r++) {
     const o = r * rowFloats;
@@ -27,9 +27,9 @@ function rowsOf(pre, b) {
 }
 
 /** The buffer the renderer would read now, by the sweeps' numbers. */
-function newest(pre) {
-  const [a, b] = pre._wallRows._wallRowBuffers;
-  return newestWallRows(a.header, b.header, pre._wallRows._wallSerialAt);
+function newest(driver) {
+  const [a, b] = driver._wallRows._wallRowBuffers;
+  return newestWallRows(a.header, b.header, driver._wallRows._wallSerialAt);
 }
 
 /**
@@ -39,8 +39,8 @@ function newest(pre) {
  */
 async function play(intervals) {
   const scene = makeScene(0x658, SCENE);
-  const boot = await bootPreRender(scene, { maxNeighbors: 512 });
-  const { pre } = boot;
+  const boot = await bootWalls(scene, { maxNeighbors: 512 });
+  const { driver } = boot;
   // After the boot: a worker's init lets go of the last scene's statics.
   LightingControl.bind(new SharedArrayBuffer(LightingControl.BYTE_LENGTH));
   try {
@@ -48,12 +48,12 @@ async function play(intervals) {
     for (let f = 0; f < intervals.length; f++) {
       LightingControl.updateInterval = intervals[f];
       writeFrame(boot, f * 0.25);
-      // The frame pre-render builds is renderQueueFrame + 1 (its publish counts it), as in the frame loop.
-      pre.renderQueueFrame = f;
-      const before = pre._wallRows._wallSweepSerial;
+      // The sweep's frame is renderQueueFrame + 1, the queue frame pre-render published (the worker's lockstep step).
+      driver.renderQueueFrame = f;
+      const before = driver._wallRows._wallSweepSerial;
       runFrame(boot);
-      const b = newest(pre);
-      out.push({ swept: pre._wallRows._wallSweepSerial !== before, newest: b, rows: rowsOf(pre, b) });
+      const b = newest(driver);
+      out.push({ swept: driver._wallRows._wallSweepSerial !== before, newest: b, rows: rowsOf(driver, b) });
     }
     return out;
   } finally {

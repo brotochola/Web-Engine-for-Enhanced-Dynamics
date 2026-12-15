@@ -3,8 +3,9 @@
  * frame draws the shadow maps and computes the light, as before the knob, and nothing here runs past begin()'s first test.
  * With N above 1 the work is cut in two halves on two frames, so a frame carries about half of it:
  *
- * - The maps' frame (a frame number that is a multiple of N, the frame pre-render packs the casters' rows on): the sun's
- *   and the lamps' shadow maps drawn, the lamps' tiles planned for them (lampMap.readTiles).
+ * - The maps' frame (a frame number that is a multiple of N, the frame whose casters' rows the lighting worker packed,
+ *   two queue frames before it free running): the sun's and the lamps' shadow maps drawn, the lamps' tiles planned for
+ *   them (lampMap.readTiles).
  * - The light's frame (the next one): the lights' data packed and uploaded, the G-buffer, the light pass and the particle
  *   and LiquidFun lights into the light's target. It reads the maps the frame before drew: the lamps' map is the world's
  *   (each tile around its lamp, as planned with it), the sun's is the screen's, so its rect follows the camera's move
@@ -47,6 +48,11 @@ export class PixiLightTick {
     this.drawLight = true;
     // The next frame computes both whatever its number (forceNext).
     this.forced = true;
+    /**
+     * LW-6: the frames since the scene started whose maps were drawn out of the schedule at an interval above 1 (the
+     * branch below that draws both: a jump, a resize, a new interval, a resume; RENDERER_STATS.MAPS_LATE).
+     */
+    this.mapsLate = 0;
     // The frame numbers (the render queue's) the maps were last drawn on and the light last computed on.
     this.mapsFrame = 0;
     this.lightFrame = 0;
@@ -88,6 +94,10 @@ export class PixiLightTick {
     if (n === 1 || changed || resuming || this.forced || frame <= 0 || this.worker.lighting.lightingRT === null || this._cameraJumped()) {
       // No target, no copy to show between computations: a frame without a light target draws the light on the stage.
       this.forced = false;
+      // LW-6: the lighting worker packs the shadows and sweeps the walls at its next step whatever the schedule (this
+      // frame's maps take the rows it made last).
+      LightingControl.requestLightPack();
+      if (n > 1) this.mapsLate++;
       this.drawMaps = true;
       this.drawLight = true;
       this.mapsFrame = frame;

@@ -2,14 +2,14 @@
 // caster scan in gpuPack.wasm, with the directional sprites' sun frames and the casters' ways), the lamps' stamp rows
 // against them (shadowStamp.wasm, with the lamps' frames), and the lights' ids and fades, into a light slot (LW-3,
 // lightSlots.js), on the frames lighting.updateInterval asks for (DX-LIGHTTICK; the frames between pack nothing, and the
-// slot packed last stays the one read). It was pre-render's code; pre-render still runs it, in the same place of its frame
-// (preRenderWorker.js _packGpuShadows, which writes the slot's header and publishes it), and the lighting worker is to run
-// it later (LW-6).
+// slot packed last stays the one read). It was pre-render's code; LW-6 moved it to the lighting worker
+// (lightingWorker.js _packShadows, which writes the slot's header and publishes it), which runs it on the newest published
+// render-queue slot.
 //
 // Its inputs are explicit: what a scene binds once (bind: the kernels and their regions, the keyed header, the direction
 // tables, the texture metadata, the light caps, the config values it reads), and what each frame refills (`input`: the
-// light slot and the render-queue slot's rows, the frame number and interval, the camera, the canvas, the entities'
-// frames, the collector's rows, the piece roots' flag, the detail flag). The components' columns are their classes'
+// light slot and the render-queue slot's rows, the frame number and interval, whether the pack is forced, the camera, the
+// canvas, the entities' frames, the piece roots' flag, the detail flag). The components' columns are their classes'
 // statics, as everywhere. Its output is the result object pack() returns and the stamp lights' timer
 // (stampLightsTimeThisFrame).
 
@@ -98,7 +98,7 @@ export function sunFrameTables(byId) {
         // DX-ONEPATH (the owner's decision 1 of 2026-12-06): a fixed card shows its front; a table with none (a start, step
         // or angles that are not numbers) is a load error, not casters left to another path.
         if (!(entry.front < entry.count)) {
-            throw new Error(`[PRE_RENDER] sheet ${id}'s direction table has no direction facing the camera (a fixed card's `
+            throw new Error(`[LIGHTING] sheet ${id}'s direction table has no direction facing the camera (a fixed card's `
                 + 'front): its start, step or angles are not numbers');
         }
         lampTurnGeometry(entry);
@@ -224,7 +224,7 @@ export function syncKeyedSunTables(sun, tables) {
     const pool = sun.pool;
     const words = keyedSunPoolWords(tables);
     if (words > pool.length) {
-        throw new Error(`[PRE_RENDER] the sun frames' pool holds ${pool.length} words where the direction tables take ${words}`);
+        throw new Error(`[LIGHTING] the sun frames' pool holds ${pool.length} words where the direction tables take ${words}`);
     }
     // DX-ONEPATH decision 2: the sheet table at the pool's start, a descriptor a sheet id up to the last table.
     const n = tables.length;
@@ -263,7 +263,7 @@ export function syncKeyedSunTables(sun, tables) {
         // (sunFrameTables): an engine bug otherwise.
         if (!(size > 0 && t.front < t.count && t.frameAt.length >= size && (!t.uniform || t.frameOf.length >= size)
             && t.angles.length >= t.count && at + need <= pool.length)) {
-            throw new Error(`[PRE_RENDER] sheet ${sheet}'s direction table is not built for the sun frames' region`);
+            throw new Error(`[LIGHTING] sheet ${sheet}'s direction table is not built for the sun frames' region`);
         }
         desc[w + KEYED_SUN_SHEET.FRAME_AT] = sun.poolByte + at * 4;
         for (let k = 0; k < size; k++) pool[at + k] = t.frameAt[k];
@@ -316,13 +316,13 @@ export function syncKeyedSunTables(sun, tables) {
 export function assertKeyedSunRegionFits(region, tables, proxy, starts, counts, lights) {
     if (region === null) return;
     if ((lights | 0) > region.lightCap) {
-        throw new Error(`[PRE_RENDER] the sun frames' light table holds ${region.lightCap} lights for ${lights | 0}`);
+        throw new Error(`[LIGHTING] the sun frames' light table holds ${region.lightCap} lights for ${lights | 0}`);
     }
     if (tables === null) return;
     if (proxy && starts && counts) prepareLampFrames(tables, proxy, starts, counts);
     const need = keyedSunPoolWords(tables);
     if (need > region.pool.length) {
-        throw new Error(`[PRE_RENDER] the sun frames' pool holds ${region.pool.length} words where the direction tables take ${need}`);
+        throw new Error(`[LIGHTING] the sun frames' pool holds ${region.pool.length} words where the direction tables take ${need}`);
     }
 }
 
@@ -526,14 +526,13 @@ export function keyedCastersLive(keyedFrames, keyedKeyBase, keyedHeader) {
 }
 
 /**
- * The shadows' pack (see the top of this file). Pre-render makes one and binds it at init (bind); each frame it fills
- * `input` and calls pack().
+ * The shadows' pack (see the top of this file). The lighting worker makes one and binds it at init (bind); each step that
+ * packs fills `input` and calls pack().
  */
 export class ShadowPack {
     constructor() {
-        // ---- What bind gives (a scene's, once; an init without a block keeps what the last one bound, as pre-render's
-        // fields did).
-        /** Whether the scene's shadows are on (data.shadows with ShadowCaster: pre-render's shadowsEnabled). */
+        // ---- What bind gives (a scene's, once; an init without a block keeps what the last one bound).
+        /** Whether the scene's shadows are on (data.shadows with ShadowCaster). */
         this.shadowsEnabled = false;
         /** The GPU queue's caps (gpuQueueLayout.js gpuQueueCaps), null without a GPU queue. */
         this.gpuQueueCaps = null;
@@ -563,7 +562,7 @@ export class ShadowPack {
         this._floorScaleY = NaN;
         /** lighting.shadowResolution (0.25 unset): the lamps' map's texels a world px, for the stamp's budget zoomed out. */
         this._shadowResolution = NaN;
-        /** The LightEmitter query (pre-render's [LightEmitter]), null until a scene with a render queue binds one. */
+        /** The LightEmitter query (the lighting worker's [LightEmitter]), null until a scene with a render queue binds one. */
         this._queryLightEmitter = null;
 
         // ---- What each frame gives (filled before each pack(), never made again).
@@ -574,21 +573,22 @@ export class ShadowPack {
              */
             dst: null,
             q: null,
-            /** The frame number the rows are for (pre-render's renderQueueFrame + 1), and lighting's frame interval. */
+            /**
+             * The frame number lighting.updateInterval's schedule reads (the lighting worker's: the queue frame the rows are
+             * made from plus the frames until Pixi draws them), and lighting's frame interval.
+             */
             frame: 0,
             interval: 1,
-            /** The frame's camera [zoom, x, y, rotation] (pre-render's _frameCamera*), and the canvas [width, height]. */
+            /** LW-6: pack whatever the schedule says (Pixi's request, a pack thrown away or skipped before). */
+            force: false,
+            /** The frame's camera [zoom, x, y, rotation] (the queue slot's), and the canvas [width, height]. */
             camera: new Float64Array([1, 0, 0, 0]),
             canvas: new Float64Array(2),
-            /** Each entity's frame of its animation (pre-render's entityFrameIndex; empty: none). */
+            /** Each entity's frame of its animation (the emit's entityFrameIndex; empty: none). */
             entityFrames: EMPTY_U16,
-            /** The rows the slot's collect held, and each one's collector type and entity (the sun frames read them). */
-            collectedRows: 0,
-            rowTypes: EMPTY_U8,
-            rowEntities: EMPTY_I32,
             /** Whether this frame's emit left piece roots to the GPU (their rows hold the roots' codes). */
             pieces: false,
-            /** Pre-render's collectDetailedStats: the stamp lights' timer runs. */
+            /** The worker's collectDetailedStats: the stamp lights' timer runs. */
             collectDetailedStats: false,
         };
         /** STAMP_LIGHTS_MS: the time this frame's pack took choosing the stamp's lights (with `input.collectDetailedStats`), else 0. */
@@ -602,8 +602,6 @@ export class ShadowPack {
         // E-372: the columns the keyed caster scan reads for the keyed rows' sun frames (packKeyedCastersScanWasm's `sun`,
         // bound by _keyedSunFrames), and whether the scan wrote them.
         this._keyedSun = {
-            types: EMPTY_U8,
-            entities: EMPTY_I32,
             active: EMPTY_U8,
             mode: EMPTY_U8,
             dirs: EMPTY_U16,
@@ -704,7 +702,7 @@ export class ShadowPack {
     }
 
     /**
-     * A scene's inputs, at pre-render's init. The keyed header, the kernel, the caps, the texture metadata, the light query
+     * A scene's inputs, at the lighting worker's init. The keyed header, the kernel, the caps, the texture metadata, the light query
      * and the config values every init; `queue` (the stamp's kernel and the scratch for the queue's rows) only with a GPU
      * queue, `shadows` (the direction tables and the light caps) only with shadows, `lightCap` (the stamp lights' slots,
      * the light list's capacity) only with a light list: an init without one keeps what the last bound.
@@ -1010,7 +1008,7 @@ export class ShadowPack {
     _casterWaysMissing() {
         if (this._casterWaysWarned) return;
         this._casterWaysWarned = true;
-        console.error('[PRE_RENDER] Keyed shadow casters without their ShadowCaster records (the columns are outside the '
+        console.error('[LIGHTING] Keyed shadow casters without their ShadowCaster records (the columns are outside the '
             + 'render-queue memory): kinds, opacity, own frames and bases are not drawn. This is an engine bug, report it.');
     }
 
@@ -1021,7 +1019,7 @@ export class ShadowPack {
     _keyedScanDeclined() {
         if (this._keyedScanDeclinedWarned) return;
         this._keyedScanDeclinedWarned = true;
-        console.error('[PRE_RENDER] The keyed caster scan declined a frame (a caster without an entity key, or a column '
+        console.error('[LIGHTING] The keyed caster scan declined a frame (a caster without an entity key, or a column '
             + 'outside the render-queue memory): its shadows stay as they were. This is an engine bug, report it.');
     }
 
@@ -1079,7 +1077,7 @@ export class ShadowPack {
         }
         if (!this._lampFramesDeclinedWarned) {
             this._lampFramesDeclinedWarned = true;
-            console.error('[PRE_RENDER] The lamps\' frames\' kernel declined a frame (no sun frames\' region, or a column '
+            console.error('[LIGHTING] The lamps\' frames\' kernel declined a frame (no sun frames\' region, or a column '
                 + 'outside the render-queue memory): directional casters show the lamps their own frame. This is an engine '
                 + 'bug, report it.');
         }
@@ -1097,13 +1095,12 @@ export class ShadowPack {
      */
     _keyedSunFrames(q) {
         const input = this.input;
-        if (this._sunFrameTables === null || !DirectionalSprite.active || (q.count | 0) !== input.collectedRows || !q.shadowH
-            || !this._prepareSunFrames()) {
+        if (this._sunFrameTables === null || !DirectionalSprite.active || !q.shadowH || !this._prepareSunFrames()) {
             return null;
         }
+        // LW-6: a row's type and entity come from the queue slot itself (the kernel reads its type column and a sprite
+        // row's masked key), so any slot's rows get their frames.
         const sun = this._keyedSun;
-        sun.types = input.rowTypes;
-        sun.entities = input.rowEntities;
         sun.active = DirectionalSprite.active;
         sun.mode = DirectionalSprite.mode;
         sun.dirs = DirectionalSprite.directionIndex;
@@ -1131,7 +1128,7 @@ export class ShadowPack {
     _keyedSunUnframed() {
         if (this._keyedSunUnframedWarned) return;
         this._keyedSunUnframedWarned = true;
-        console.error('[PRE_RENDER] The keyed caster scan wrote no sun frame (no sun frames\' region, or a column outside '
+        console.error('[LIGHTING] The keyed caster scan wrote no sun frame (no sun frames\' region, or a column outside '
             + 'the render-queue memory): directional casters show the sun their own frame. This is an engine bug, report it.');
     }
 
@@ -1261,6 +1258,28 @@ export class ShadowPack {
     }
 
     /**
+     * DX-LIGHTTICK: whether pack() packs for `input`'s frame, interval and force: with lighting.updateInterval N above 1,
+     * on a frame number that is a multiple of N, on the first frame at a new N, when N frames passed since the last pack
+     * (a scheduled frame was missed), and when forced; every frame at N = 1. Changes nothing.
+     */
+    due() {
+        const input = this.input;
+        const interval = input.interval;
+        const frame = input.frame;
+        return input.force || !(interval > 1 && interval === this._shadowPackInterval && this._shadowsPacked
+            && frame % interval !== 0 && frame - this._shadowPackFrame < interval);
+    }
+
+    /**
+     * Whether pack() packs nothing whatever `input` holds: the shadows are off (or the GPU queue has no room for sun
+     * rows), and each pack is an empty one, published so the maps stop drawing, whatever lighting.updateInterval says.
+     */
+    packsEmpty() {
+        const caps = this.gpuQueueCaps;
+        return !this.shadowsEnabled || !caps || !(caps.maxSun > 0);
+    }
+
+    /**
      * The frame's shadow rows (what `input` holds) into input.dst: the sun's keyed caster rows, the stamp rows, the lights'
      * ids and fades, and the casters' ways. LW-3: `packed` says whether the slot holds a pack to publish: false on a frame
      * lighting.updateInterval skips and on one whose keyed scan declined (nothing to publish: the slot packed last stays the
@@ -1279,7 +1298,7 @@ export class ShadowPack {
             || (this._gpuShadowsResult = {
                 sun: 0, stamp: 0, keyed: false, pieces: false, stampLights: 0, ways: 0, packed: false,
             });
-        if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) {
+        if (this.packsEmpty()) {
             res.sun = 0;
             res.stamp = 0;
             res.keyed = false;
@@ -1293,11 +1312,9 @@ export class ShadowPack {
         // the shadow maps from (a frame number that is a multiple of N: lightTick.js), and on the first frame at a new N; the
         // frames between pack nothing, and the reader takes the last pack (the renderer draws no map from them unless a
         // camera jump or a resize makes it, and then the last pack is at most N - 1 frames old).
-        const interval = input.interval;
         const frame = input.frame;
-        const skip = interval > 1 && interval === this._shadowPackInterval && this._shadowsPacked
-            && frame % interval !== 0 && frame - this._shadowPackFrame < interval;
-        this._shadowPackInterval = interval;
+        const skip = !this.due();
+        this._shadowPackInterval = input.interval;
         if (skip) {
             res.packed = false;
             return res;

@@ -120,7 +120,7 @@ export class PixiShadowMaps {
 
   /**
    * E-531: the shadows' state, made once with shadows on: lighting's shadow keys and the keyed caster rows' copy, whose
-   * geometries the sun's and the lamps' maps draw (pre-render's sun and stamp rows).
+   * geometries the sun's and the lamps' maps draw (the lighting worker's sun and stamp rows).
    */
   create() {
     const lightingConfig = this.worker.config.lighting || {};
@@ -156,7 +156,7 @@ export class PixiShadowMaps {
   }
 
   /**
-   * A frame's shadows: the sun's and the lamps' maps drawn from pre-render's rows, or cleared once while the casted-shadows
+   * A frame's shadows: the sun's and the lamps' maps drawn from the lighting worker's rows, or cleared once while the casted-shadows
    * layer is hidden.
    * @param {boolean} [drawMaps] whether this frame draws them (DX-LIGHTTICK: lighting.updateInterval above 1 draws them
    *   one frame of N, lightTick.js); the others keep the last ones drawn
@@ -205,18 +205,19 @@ export class PixiShadowMaps {
     const batch = this.worker.gpuCasterBatch;
     if (!batch || !this.shadowSourcesLoaded()) return;
 
-    // LW-3: this frame's light slot (the worker's pick when it took the queue frame: _pickLightSlot), never null.
+    // LW-6: this frame's light slot (the newest the lighting worker published, held for the frame: _takeLightSlot), never
+    // null.
     const slot = this.worker._lightRead;
     const header = slot.header;
-    // DBG-1: the sun and stamp rows are the entities' (pre-render takes them from the render queue), so a hidden entities
+    // DBG-1: the sun and stamp rows are the entities' (the lighting worker takes them from the render queue), so a hidden entities
     // layer casts nothing. Volumes cast on their own.
     const castersShown = layerIsVisible(Layer.entitiesId);
     const sunN = castersShown ? (header[LIGHT_HDR_SUN] | 0) : 0;
     const stampN = castersShown ? (header[LIGHT_HDR_STAMP] | 0) : 0;
-    // E-191 step 2: pre-render's sun and stamp rows are keyed caster rows (a pose, a key, the shadow terms; a stamp's
+    // E-191 step 2: the sun and stamp rows are keyed caster rows (a pose, a key, the shadow terms; a stamp's
     // light) when it found Pixi's statics recent.
     const keyedRows = ((header[LIGHT_HDR_FLAGS] | 0) & LIGHT_FLAG_KEYED_CASTERS) !== 0;
-    // DX-ONEPATH item 4: the casters' own ways pre-render listed with them, into the entity batch's records by key
+    // DX-ONEPATH item 4: the casters' own ways the lighting worker listed with them, into the entity batch's records by key
     // (casterWays.js), which the keyed programs and the keyed columns' pick read. A scan's list is taken once.
     if (keyedRows && this.worker.entitiesBatch) {
       this.worker.entitiesBatch.takeCasterWays(slot.sunWaysFrame[0] >>> 0, slot.sunWays, header[LIGHT_HDR_CASTER_WAYS] | 0);
@@ -255,9 +256,9 @@ export class PixiShadowMaps {
 
   /**
    * E-191 step 2, DX-ONEPATH step 2: at load, once the entity batch is made (before the first frame), whether the maps draw
-   * pre-render's keyed caster rows. With the entity batch's keyed frames (and, where the atlas has height maps, its copy
+   * the lighting worker's keyed caster rows. With the entity batch's keyed frames (and, where the atlas has height maps, its copy
    * of the slots' statics, which the columns over keyed rows pick their rows by: enableStaticsMirror) and the shadow
-   * programs' sources, the entity batch registers them (its header's LIVE word), and pre-render writes such rows from its first
+   * programs' sources, the entity batch registers them (its header's LIVE word), and the lighting worker writes such rows from its first
    * frame on; the maps' keyed programs (_drawSunMap, lampMap.js draw) read them. They used to register on the first
    * frame the maps drew, so a scene's first frames, and every frame while the casted-shadows layer was hidden at load,
    * took the full rows (and expanded its piece roots on the CPU).
@@ -392,7 +393,7 @@ export class PixiShadowMaps {
   }
 
   /**
-   * DX-SHADOW3D: this frame's sun rows drawn into the sun's map (a depth test keeps the highest point): pre-render's keyed
+   * DX-SHADOW3D: this frame's sun rows drawn into the sun's map (a depth test keeps the highest point): the keyed
    * caster rows through the map's keyed program (_sunMapKeyedMeshFor), the rows that cast columns through the keyed
    * columns pass, the lathes' (latheCasters.js), then the volumes. `slot`: this frame's light slot (LW-3).
    * @returns {boolean} whether it drew
@@ -407,7 +408,7 @@ export class PixiShadowMaps {
     if (this.sunMapUniforms === null) this._makeSunMapPasses();
     // N-190: with no sprite caster's row this frame the volumes still cast (a scene of boxes alone): the cards' and the
     // columns' passes are left out, the map is cleared by the first of what draws. A frame without keyed rows has no
-    // caster row (pre-render sends none until Pixi's maps registered them: DX-ONEPATH 4b).
+    // caster row (the lighting worker sends none until Pixi's maps registered them: DX-ONEPATH 4b).
     // E-395: keyed rows (7 floats a caster, the statics by key) through the keyed program.
     let rows = 0;
     if (keyedRows && sunN > 0) {

@@ -2,8 +2,9 @@
 // casters_keyed_scan) takes a row's type from the queue's type column and a sprite row's entity from its key without the
 // emit's marks (KEY_CHANGED, KEY_TEX_ONLY), not from pre-render's collector arrays (_renderableType, _renderableIndex),
 // which pre-render's next collect overwrites in the vsync the lighting worker reads the slot. LW-2's golden frames
-// (tests/helpers/lightPassShadowFrames.mjs) run with those arrays scrambled after the queue is written and before the
-// pack, and the pass writes the golden's rows byte for byte; the frames' keys carry both marks on rows the sun frames.
+// (tests/helpers/lightPassShadowFrames.mjs) run with those arrays scrambled after pre-render published the frame and
+// before the lighting worker's pack, and the pass writes the golden's rows byte for byte; the frames' keys carry both
+// marks on rows the sun frames.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,13 +12,16 @@ import { GPU_KEYED_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { KEY_CHANGED, KEY_TEX_ONLY, LIGHTS, N, runShadowFrames } from '../helpers/lightPassShadowFrames.mjs';
 
 // LW-2's golden (lightPassGolden.test.js SHADOW_GOLDEN): each frame's counts (sun/stamp/ways/lights; its flags left
-// out) and the rows' hashes.
+// out) and the rows' hashes. LW-6 re-recorded `sun` alone: frame 9's queue was not the collector's rows (its count one
+// over pre-render's collect), and the scan took no sun frames from the collector's arrays then; it reads the queue's
+// columns now, and frame 9's 18 caster rows take the sun's frames (with their own frame words put back, the hash is
+// LW-2's 0x1d5e284f).
 const GOLDEN = {
   counts: '0:66/51/53/6 1:66/49/53/6 2:66/49/53/6 3:66/54/3/6 4:66/53/3/6 5:66/53/3/6 6:66/54/1/6 7:66/50/53/6 '
     + '8:66/50/53/6 9:66/49/2/6 10:66/49/2/6 11:66/46/2/6 12:66/46/2/6 13:66/45/53/6 14:66/42/53/6 15:66/42/53/6 '
     + '16:66/42/53/6 17:66/32/53/6 18:66/32/53/6 19:66/32/53/6 20:66/26/53/6 21:66/25/53/6 22:66/23/53/6 23:66/22/53/5 '
     + '24:66/21/53/5 25:66/19/53/5',
-  sun: '0x1d5e284f',
+  sun: '0xe221040f',
   ways: '0xa5be917b',
   stamp: '0xc872420d',
   stampIdx: '0x71aba9ac',

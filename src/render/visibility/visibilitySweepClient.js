@@ -1,5 +1,5 @@
-// The WASM visibility sweep (E-76 W2a): loads visibilitySweep.wasm onto pre-render's visibility memory
-// (src/util/visibilityMemory.js) and writes its table once. Pre-render's gather packs a light's occluders into
+// The WASM visibility sweep (E-76 W2a): loads visibilitySweep.wasm onto the lighting worker's visibility memory
+// (src/util/visibilityMemory.js) and writes its table once. The lighting worker's gather packs a light's occluders into
 // the memory's regions (its _vp* scratch are views on them), calls the export once per light, and reads the
 // polygon from the output regions; buildVisibilityPolygon, clipVisibilityToPolar and markSeenPolarOwners run
 // inside the call (wasm/visibilitySweep.c). The polar bins are the memory's, bound into angularSweep.js
@@ -40,9 +40,9 @@ export const SWEEP_RESULTS = [
 ];
 if (SWEEP_RESULTS.length !== VISIBILITY_SWEEP_RESULT_WORDS) throw new Error('visibilitySweep: the results and their region disagree');
 
-/** Table slots pre-render writes per light. */
+/** Table slots the lighting worker writes per light. */
 export const SWEEP_OWNER_SEEN = SWEEP_SLOTS.indexOf('ownerSeen');
-/** Result words pre-render reads after a call. */
+/** Result words the lighting worker reads after a call. */
 export const SWEEP_R_SEEN_VALID = SWEEP_RESULTS.indexOf('seenValid');
 export const SWEEP_R_EVENT_OVERFLOW = SWEEP_RESULTS.indexOf('eventOverflow');
 
@@ -73,7 +73,7 @@ export async function bindVisibilitySweep(vm, { maxVerts }) {
     maxActive,
     fullSegs: fullCircleSegs,
     polarBins: POLAR_BINS,
-    // Pre-render points this at the seen stamps for a light whose solids it must tell apart (N-19).
+    // The lighting worker points this at the seen stamps for a light whose solids it must tell apart (N-19).
     ownerSeen: 0,
     ownerSeenCap: L.entities,
     ownerStamp: 0,

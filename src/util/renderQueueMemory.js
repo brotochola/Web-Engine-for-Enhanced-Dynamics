@@ -28,11 +28,15 @@ const WASM_MAX_PAGES = 32768;
 
 /** Column tables the pack keeps: the two queue buffers, with room to spare. */
 export const GPU_PACK_TABLE_SLOTS = 4;
+/** LW-6: the lighting worker's column tables for the pack kernel: one for each render-queue slot it reads. */
+export const LIGHT_PACK_TABLE_SLOTS = 2;
+/** LW-6: its pack results (bindGpuPack's results and params: 144 bytes, as pre-render's packResults). */
+export const LIGHT_PACK_RESULTS_BYTES = 144;
 
 /**
  * E-372: with emit.directionalBytes (the scene has DirectionalSprite), renderQueueMemoryRegions' regions and after them
  * DirectionalSprite's block (Component.initializeArrays at the region's byte, in every worker and on the main thread, as
- * the emit's component blocks) and pre-render's sun frames' region (gpuPackClient.js keyedSunViews), where the keyed caster
+ * the emit's component blocks) and the sun frames' region (gpuPackClient.js keyedSunViews; LW-6: the lighting worker's), where the keyed caster
  * scan reads the DirectionalSprite columns and the sun frames' tables. Laid past the others, whose places they leave as
  * they are, each on a line as layoutRegions lays them. DX-ONEPATH decision 1: the region's light table holds
  * emit.keyedSunLights lights (lighting's maxShadowCastingLights) and, with emit.keyedSunPoolWords 0 or more (the words
@@ -52,7 +56,7 @@ function withSunFrameRegions(map, emit) {
     regions: {
       ...map.regions,
       directionalSprite: { byte: directionalByte, bytes, owner: 'every worker (DirectionalSprite)' },
-      keyedSun: { byte: sunByte, bytes: sunBytes, owner: 'pre-render' },
+      keyedSun: { byte: sunByte, bytes: sunBytes, owner: 'lighting worker' },
     },
     bytes: end,
     pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
@@ -128,7 +132,7 @@ function withKeyedPoseRegions(map, pixiExtra, rows) {
 
 /**
  * DX-ONEPATH item 4: with emit.casterWays (the scene's entities, in a keyed scene whose shadows are on and which pools
- * ShadowCaster), the layout `map` (withKeyedPoseRegions') and after every region of it pre-render's caster ways
+ * ShadowCaster), the layout `map` (withKeyedPoseRegions') and after every region of it the caster ways (LW-6: the lighting worker's)
  * (gpuPackClient.js casterWaysViews: the keyed caster scan's block, the records it holds by entity and the frames they
  * moved in), so no other region moves for them. An empty region at the map's end otherwise.
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
@@ -138,7 +142,7 @@ function withCasterWaysRegion(map, emit) {
   const byte = alignToLine(map.bytes);
   const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
   return {
-    regions: { ...map.regions, casterWays: { byte, bytes, owner: 'pre-render' } },
+    regions: { ...map.regions, casterWays: { byte, bytes, owner: 'lighting worker' } },
     bytes: end,
     pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
   };
@@ -179,15 +183,17 @@ function withRayTableRegion(map, collect) {
   };
 }
 
-/** LW-3: the light slots' state line: one cache line (word 0 the state word of lightSlots.js; LW-6 takes word 1). */
+/** LW-3: the light slots' state line: one cache line (word 0 the state word of lightSlots.js; the others free). */
 export const LIGHT_STATE_BYTES = LIGHT_STATE_WORDS * 4;
 
 /**
  * LW-3 (LIGHTING_WORKER_PLAN.md, "The light slots"): with stamp.lightSlotBytes (a scene whose shadows are on:
  * lightSlots.js computeLightSlotBytes of its GPU queue's caps), the layout `map` (withRayTableRegion's) and after every
  * region of it the light slots' state line (lightState) and the two light slots (lightSlotA, lightSlotB), each on a line,
- * so no other region moves for them. The shadow rows live there: pre-render writes the slot the state word names and
- * publishes it, Pixi reads the one it picks. Nothing at the map's end otherwise.
+ * so no other region moves for them. The shadow rows live there: the lighting worker (LW-6) writes the slot the state word
+ * names and publishes it, Pixi holds the newest while it reads it. LW-6: and the lighting worker's own column tables and
+ * results for the pack kernel (lightPackTables, lightPackResults: its caster scan and lamps' frames on the slot it reads,
+ * beside pre-render's sprite pack on its own). Nothing at the map's end otherwise.
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
  */
 function withLightSlotRegions(map, stamp) {
@@ -196,14 +202,19 @@ function withLightSlotRegions(map, stamp) {
   const stateByte = alignToLine(map.bytes);
   const aByte = alignToLine(stateByte + LIGHT_STATE_BYTES);
   const bByte = alignToLine(aByte + bytes);
-  const end = alignToLine(bByte + bytes);
-  const owner = 'pre-render writes (LW-6: the lighting worker), Pixi reads';
+  const tableBytes = LIGHT_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
+  const tablesByte = alignToLine(bByte + bytes);
+  const resultsByte = alignToLine(tablesByte + tableBytes);
+  const end = alignToLine(resultsByte + LIGHT_PACK_RESULTS_BYTES);
+  const owner = 'lighting worker writes, Pixi reads';
   return {
     regions: {
       ...map.regions,
       lightState: { byte: stateByte, bytes: LIGHT_STATE_BYTES, owner },
       lightSlotA: { byte: aByte, bytes, owner },
       lightSlotB: { byte: bByte, bytes, owner },
+      lightPackTables: { byte: tablesByte, bytes: tableBytes, owner: 'lighting worker' },
+      lightPackResults: { byte: resultsByte, bytes: LIGHT_PACK_RESULTS_BYTES, owner: 'lighting worker' },
     },
     bytes: end,
     pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
@@ -328,9 +339,14 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         preRenderPainter: painter?.preRender ? painterStateLayout(r, 'preRenderPainter', n) : null,
         pixiPainter: painter?.pixi ? painterStateLayout(r, 'pixiPainter', n) : null,
         // LW-3: the light slots' state line and the two slots (lightSlots.js createLightSlotViews, `bytes` each), null
-        // without shadows.
+        // without shadows; LW-6: the lighting worker's column tables (packTableSlots of them) and results for the pack
+        // kernel.
         lightSlots: r.lightState
-          ? { stateByte: r.lightState.byte, aByte: r.lightSlotA.byte, bByte: r.lightSlotB.byte, bytes: r.lightSlotA.bytes }
+          ? {
+            stateByte: r.lightState.byte, aByte: r.lightSlotA.byte, bByte: r.lightSlotB.byte, bytes: r.lightSlotA.bytes,
+            packTableByte: r.lightPackTables.byte, packTableSlots: LIGHT_PACK_TABLE_SLOTS,
+            packResultsByte: r.lightPackResults.byte,
+          }
           : null,
       },
     };

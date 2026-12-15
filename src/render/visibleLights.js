@@ -48,13 +48,13 @@ function lightNearOrder(a, b) {
 export class VisibleLights {
     constructor() {
         // ---- What bind gives.
-        /** The most lights the list holds (lighting.maxLights: pre-render's visibleLightsData.length - 1). */
+        /** The most lights the list holds (lighting.maxLights: lighting.visibleLightsData.length - 1). */
         this.cap = 0;
-        /** The LightEmitter query (pre-render's [LightEmitter]); null: the list is empty. */
+        /** The LightEmitter query ([LightEmitter]); null: the list is empty. */
         this._query = null;
         /** preRender.cullingRatio: the view grows by this share of the canvas on each side (zoomed out, times the zoom). */
         this._cullingRatio = NaN;
-        /** Who says the full list's warning ('[PRE_RENDER]'). */
+        /** Who says the full list's warning ('[RENDERER]' in Pixi, '[LIGHTING]' in the lighting worker). */
         this._warnLabel = '';
 
         // ---- Its scratch, never made again on a steady frame.
@@ -105,13 +105,13 @@ export class VisibleLights {
 
     /**
      * This frame's lights in view into `out`: [count, entity...], at most the cap (and out's room); returns the count.
-     * @param {Uint32Array} out the list (pre-render's visibleLightsData): room for cap + 1 words
-     * @param {Float64Array} camera [zoom, x, y, rotation] (pre-render's _frameCamera*)
+     * @param {Uint32Array} out the list (Pixi's lighting.visibleLightsData, the lighting worker's own): room for cap + 1 words
+     * @param {Float64Array} camera [zoom, x, y, rotation] (Pixi's drawn camera, the queue slot's in the lighting worker)
      * @param {number} canvasWidth
      * @param {number} canvasHeight
-     * @param {boolean} hasCamera false: zoom 1 at 0, 0 (the rotation is still camera[3]), as pre-render without cameraData
+     * @param {boolean} hasCamera false: zoom 1 at 0, 0 (the rotation is still camera[3]), as a scene without cameraData
      * @param {object|null} screenBounds the view on the screen the caller made for this camera, canvas and culling ratio
-     *   (calculateCameraScreenBounds' shape: pre-render's _cameraBounds when _frameCameraBoundsValid); null: made here
+     *   (calculateCameraScreenBounds' shape); null: made here
      * @param {number} marginPx world px added around the view on each side (0: the view as it is culled)
      */
     collect(out, camera, canvasWidth, canvasHeight, hasCamera, screenBounds, marginPx) {

@@ -1,4 +1,5 @@
-// DX-LIGHTAPI A3 (N-149) and A4: LightEmitter.castShadows and shadowRange on a real pre-render worker. A light that
+// DX-LIGHTAPI A3 (N-149) and A4: LightEmitter.castShadows and shadowRange on the real lighting worker's shadows' pack
+// (pre-render's until LW-6). A light that
 // casts no shadow is not among the shadow stamp's lights (no casters, no tile), and Flash.spawn({ castShadows: false })
 // reaches it: it used to write FlashComponent.castShadows, which nothing read. A light's stamp range is its shadowRange,
 // or its radius when that is 0, whatever its Collider's visualRange.
@@ -44,8 +45,9 @@ async function flashSpawned(config) {
 
 test('a light with castShadows 0 is not one of the shadow stamp\'s lights', async () => {
   bind();
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // LW-2: the stamp lights are the shadows' pack's (pre-render's ShadowPack), with the floor scale its bind gives.
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the stamp lights are the shadows' pack's (since LW-6 the lighting worker's ShadowPack), with the floor scale its
+  // bind gives.
   const pre = worker._shadowPack;
   pre._floorScaleY = cameraFloorScaleY(worker.config);
   const savedActive = Query.queryActiveEntities;
@@ -81,8 +83,9 @@ test('the stamp range is shadowRange, or the radius when it is 0, whatever the C
   LightEmitter.castShadows.fill(1);
   LightEmitter.shadowRange.set([0, 120, 0, 900]);
   Collider.visualRange.set([50, 50, 0, 0]);
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // LW-2: the stamp lights are the shadows' pack's (pre-render's ShadowPack), with the floor scale its bind gives.
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the stamp lights are the shadows' pack's (since LW-6 the lighting worker's ShadowPack), with the floor scale its
+  // bind gives.
   const pre = worker._shadowPack;
   pre._floorScaleY = cameraFloorScaleY(worker.config);
   const savedActive = Query.queryActiveEntities;
@@ -116,8 +119,9 @@ test('E-518: a light off the view casts for the stamp only when its shadows reac
   // 0: a reach of 160 (a headlight): its shadows end 840 px short of the view. 1: a reach of 1 100 reaches it.
   // 2: shadowRange 0, the radius. 3: in the view.
   LightEmitter.shadowRange.set([160, 1100, 0, 160]);
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // LW-2: the stamp lights are the shadows' pack's (pre-render's ShadowPack), with the floor scale its bind gives.
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the stamp lights are the shadows' pack's (since LW-6 the lighting worker's ShadowPack), with the floor scale its
+  // bind gives.
   const pre = worker._shadowPack;
   pre._floorScaleY = cameraFloorScaleY(worker.config);
   const savedActive = Query.queryActiveEntities;

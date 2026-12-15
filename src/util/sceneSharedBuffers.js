@@ -51,7 +51,9 @@ import { Sun } from '../core/sun.js';
 import { LightingControl } from '../core/lightingControl.js';
 import { RendererControl } from '../core/rendererControl.js';
 import { Layer } from '../core/layer.js';
-import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
+import {
+  computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES, RENDER_QUEUE_SYNC_BYTES,
+} from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
 import { computeLightSlotBytes } from '../render/lightSlots.js';
 import {
@@ -944,9 +946,6 @@ function initializeLightingAndRenderBuffers(scene) {
 
   const maxLights = config.lighting.maxLights;
   if (config.lighting.enabled) {
-    // [count, light ids…] as Uint32: a light's entity id passes 65 535 in a scene of more entities.
-    buffers.visibleLightsData = new SharedArrayBuffer(4 + maxLights * 4);
-    new Uint32Array(buffers.visibleLightsData)[0] = 0;
     // DX-LIGHTTICK: the lighting's live controls (lightingControl.js), lighting.updateInterval to start with.
     buffers.lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
     LightingControl.bind(buffers.lightingControl);
@@ -1010,9 +1009,8 @@ function initializeLightingAndRenderBuffers(scene) {
   buffers.renderQueueDataBByte = rqm ? rqm.layout.queueBByte : 0;
   buffers.renderQueueCameraA = new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES);
   buffers.renderQueueCameraB = new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES);
-  buffers.renderQueueSync = new SharedArrayBuffer(8);
-  new Int32Array(buffers.renderQueueSync)[0] = 0;
-  new Int32Array(buffers.renderQueueSync)[1] = 0;
+  // [ready, given back, LW-6: begun] (renderQueueLayout.js RENDER_QUEUE_SYNC_*).
+  buffers.renderQueueSync = new SharedArrayBuffer(RENDER_QUEUE_SYNC_BYTES);
 
   buffers.gpuQueueDataA = rqm ? rqm.buffer : new SharedArrayBuffer(gpuQueueBufferSize);
   buffers.gpuQueueDataB = rqm ? rqm.buffer : new SharedArrayBuffer(gpuQueueBufferSize);

@@ -218,11 +218,14 @@ export function extractMetrics(report) {
   const particleW = pick((w) => w.id === 'particle' || w.type === 'particle');
   const preRenderW = pick((w) => w.id === 'preRender' || w.type === 'preRender');
   const pixiW = pick((w) => w.id === 'renderer' || w.type === 'pixi' || w.id === 'pixi' || w.type === 'renderer');
+  // LW-6: the lighting worker (a scene with shadows or walls): the shadows' pack and the walls' sweep are its.
+  const lightingW = pick((w) => w.id === 'lighting' || w.type === 'lighting');
   const physics = avgOf(physicsW);
   const logic0 = avgOf(logic0W);
   const particle = avgOf(particleW);
   const preRender = avgOf(preRenderW);
   const pixi = avgOf(pixiW);
+  const lighting = avgOf(lightingW);
   // M4. WAIT_MS is the largest per-worker value: pre-render never blocks on a
   // sibling, so its own WAIT_MS (what this read before) is 0 by construction.
   // Logic waits in query claims and results, physics between burst queries.
@@ -260,15 +263,19 @@ export function extractMetrics(report) {
     logic0_RAYCAST_COUNT: logic0.RAYCAST_COUNT ?? 0,
     particle_STEP_MS: ownWorkMs(particle),
     preRender_STEP_MS: ownWorkMs(preRender),
-    VISIBILITY_MS: preRender.VISIBILITY_MS ?? 0,
+    lighting_STEP_MS: lightingW ? ownWorkMs(lighting) : 0,
+    // LW-6: the light's timers are the lighting worker's; a revision before it (an A/B across LW-6) had them in pre-render.
+    VISIBILITY_MS: lighting.VISIBILITY_MS ?? preRender.VISIBILITY_MS ?? 0,
     COLLECT_MS: preRender.COLLECT_MS ?? 0,
     EMIT_MS: preRender.EMIT_MS ?? 0,
     SORT_MS: preRender.SORT_MS ?? 0,
     SPRITE_PACK_MS: preRender.SPRITE_PACK_MS ?? 0,
-    SHADOW_Q_MS: preRender.SHADOW_Q_MS ?? 0,
+    SHADOW_Q_MS: lighting.SHADOW_Q_MS ?? preRender.SHADOW_Q_MS ?? 0,
     // E-29. STAMP_LIGHTS_MS is contained in SHADOW_Q_MS; do not sum them.
-    STAMP_LIGHTS_MS: preRender.STAMP_LIGHTS_MS ?? 0,
-    VISIBLE_LIGHTS_MS: preRender.VISIBLE_LIGHTS_MS ?? 0,
+    STAMP_LIGHTS_MS: lighting.STAMP_LIGHTS_MS ?? preRender.STAMP_LIGHTS_MS ?? 0,
+    // LW-6: the lighting worker's packs thrown away (a slot rewritten under the scan) and the rows' age the renderer drew.
+    PACKS_DROPPED: lighting.PACKS_DROPPED ?? 0,
+    LIGHT_ROWS_AGE: pixi.LIGHT_ROWS_AGE ?? 0,
     // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate. Both are needed: the
     // miss count alone makes a warm cache look free.
     FLOWFIELDS_COMPUTED: particle.FLOWFIELDS_COMPUTED ?? 0,
@@ -595,6 +602,7 @@ export function sceneMetricKeys(feature, scenePair) {
     'particle_STEP_MS',
     'spatialMax_STEP_MS',
     'preRender_STEP_MS',
+    'lighting_STEP_MS',
     'COLLECT_MS',
     'EMIT_MS',
     'VISIBILITY_MS',

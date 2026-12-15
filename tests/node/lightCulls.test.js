@@ -1,6 +1,8 @@
-// DX-LIGHTAPI A5 on a real pre-render worker: N-151, over lighting.maxLights the visible lights kept are the nearest
-// to the view's centre (they were the top of the screen's); N-150, a light's glow is culled by its own size (0.85 of
-// its radius), so a big glow on a light whose entity is off screen is still drawn where it reaches the view.
+// DX-LIGHTAPI A5: N-151, over lighting.maxLights the visible lights kept are the nearest to the view's centre (they
+// were the top of the screen's), on the list of lights in view (pre-render's _collectVisibleLights until LW-6, now
+// VisibleLights, which Pixi and the lighting worker run); N-150, on a real pre-render worker, a light's glow is culled by
+// its own size (0.85 of its radius), so a big glow on a light whose entity is off screen is still drawn where it reaches
+// the view.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,6 +13,7 @@ import { FlashComponent } from '../../src/components/flashComponent.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Query } from '../../src/core/query.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { VisibleLights } from '../../src/render/visibleLights.js';
 import { DECORATION_Y_SORT_SCALE, ENTITY_GLOW_SORT_BIAS } from '../../src/util/configDefaults.js';
 import { spriteYSortKey } from '../../src/util/sortIndexByKey.js';
 
@@ -30,6 +33,24 @@ function bind(xs, ys) {
   FlashComponent.active = new Uint8Array(N);
 }
 
+/**
+ * The list of lights in view with room for two, bound as a scene with lighting.maxLights 2 binds it (its lists the cap's
+ * size: more visible lights make them grow), run without a camera on an 800 x 600 canvas: [count, ids...].
+ */
+function twoNearest() {
+  const lights = new VisibleLights();
+  lights.bind({ cap: 2, query: [LightEmitter], cullingRatio: 1, warnLabel: '[TEST]' });
+  const out = new Uint32Array(3); // [count, two lights]
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    lights.collect(out, Float64Array.of(1, 0, 0, 0), 800, 600, false, null, 0);
+  } finally {
+    console.warn = warn;
+  }
+  return out;
+}
+
 async function withLights(ids, fn) {
   const savedActive = Query.queryActiveEntities;
   const savedFrame = Query.queryPublishedFrame;
@@ -47,27 +68,10 @@ test('N-151: over maxLights, the lights nearest the view\'s centre are kept, wha
   // The view is 0..800 x 0..600 (centre 400, 300). Lights 0 and 1 sit at the top of the screen, far to the sides;
   // lights 2 and 3 near the centre, lower down.
   bind([20, 780, 410, 380, 0, 0], [10, 20, 320, 280, 0, 0]);
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   await withLights([0, 1, 2, 3], async () => {
-    pre._queryLightEmitter = 1;
-    pre.visibleLightsData = new Uint32Array(3); // [count, two lights]
-    // Lists the size of the light cap, as initialize makes them: the four visible lights make them grow.
-    pre._sortedLightEntities = new Uint32Array(2);
-    pre._lightPersistScratch = new Uint32Array(2);
-    pre._lightFlashScratch = new Uint32Array(2);
-    pre.cameraData = null;
-    pre.canvasWidth = 800;
-    pre.canvasHeight = 600;
-    pre.cullingRatio = 1;
-    const warn = console.warn;
-    console.warn = () => {};
-    try {
-      pre._collectVisibleLights();
-    } finally {
-      console.warn = warn;
-    }
-    assert.equal(pre.visibleLightsData[0], 2);
-    assert.deepEqual(Array.from(pre.visibleLightsData.subarray(1)).sort(), [2, 3]);
+    const list = twoNearest();
+    assert.equal(list[0], 2);
+    assert.deepEqual(Array.from(list.subarray(1)).sort(), [2, 3]);
   });
 });
 
@@ -76,25 +80,8 @@ test('N-151: the nearest are measured from where the light is, its offset includ
   // 600 px ahead of it (an arm's lamp, a headlight), at the centre: it is kept, light 1 (farther) is not.
   bind([300, 600, -200, 0, 0, 0], [300, 300, 300, 0, 0, 0]);
   LightEmitter.offsetX[2] = 600;
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   await withLights([0, 1, 2], async () => {
-    pre._queryLightEmitter = 1;
-    pre.visibleLightsData = new Uint32Array(3);
-    pre._sortedLightEntities = new Uint32Array(2);
-    pre._lightPersistScratch = new Uint32Array(2);
-    pre._lightFlashScratch = new Uint32Array(2);
-    pre.cameraData = null;
-    pre.canvasWidth = 800;
-    pre.canvasHeight = 600;
-    pre.cullingRatio = 1;
-    const warn = console.warn;
-    console.warn = () => {};
-    try {
-      pre._collectVisibleLights();
-    } finally {
-      console.warn = warn;
-    }
-    assert.deepEqual(Array.from(pre.visibleLightsData.subarray(1)).sort(), [0, 2]);
+    assert.deepEqual(Array.from(twoNearest().subarray(1)).sort(), [0, 2]);
   });
 });
 

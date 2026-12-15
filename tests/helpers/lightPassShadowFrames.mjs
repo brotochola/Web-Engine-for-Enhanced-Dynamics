@@ -1,13 +1,15 @@
 // The recorded frames of LW-2's shadow golden (tests/node/lightPassGolden.test.js), as a runner other tests can drive:
-// the real pre-render class in Node on a keyed render-queue memory with shadows, the sun frames' region, the stamp and
-// the casters' ways; 26 frames of a scene of 10 lights and 86 casters (three sheets' direction tables, cones, a light
-// past maxShadowCastingLights, lighting.updateInterval 1, 2 and 3, a frame the keyed scan declines, a frame whose queue
-// is not the collector's rows), each folded into the golden's FNV-1a hashes of the rows the pass writes. The scene, the
-// queue and the frames are the golden's, line for line (the golden keeps its own copy: LW-3 rewrites how it reads the
-// rows), so the same run gives the golden's hashes. `hooks.beforePack(pre, f, rows)` runs after a frame's queue and the
-// collector's arrays are written and before the pack; `hooks.afterPack(pre, f, rows, got)` after it, with the frame's
-// rows (frameRows). Pre-render is one instance a process: one run a process starts from the golden's state.
-// Users: tests/node/sunFramesQueueKeys.test.js.
+// the real pre-render and lighting worker classes in Node on a keyed render-queue memory with shadows, the sun frames'
+// region, the stamp and the casters' ways; 26 frames of a scene of 10 lights and 86 casters (three sheets' direction
+// tables, cones, a light past maxShadowCastingLights, lighting.updateInterval 1, 2 and 3, a frame the keyed scan
+// declines), each folded into the golden's FNV-1a hashes of the rows the pass writes. LW-6: pre-render writes and
+// publishes each queue frame, and the lighting worker packs it at its lockstep step (tests/helpers/lightingWorkerBoot.mjs).
+// The scene, the queue and the frames are the golden's, line for line (the golden keeps its own copy), so the same run
+// gives the golden's hashes. `hooks.beforePack(pre, f, rows, lighting)` runs after pre-render published a frame (its
+// queue and the collector's arrays written) and before the lighting worker's step; `hooks.afterPack(pre, f, rows, got,
+// lighting)` after it, with the frame's rows (frameRows). Each worker is one instance a process: one run a process
+// starts from the golden's state.
+// Users: tests/node/sunFramesQueueKeys.test.js, lightTimers.test.js.
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { DirectionalSprite, MODE_GROUP, MODE_PINNED } from '../../src/components/directionalSprite.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
@@ -23,13 +25,14 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import {
   LIGHT_HDR_CASTER_WAYS, LIGHT_HDR_STAMP, LIGHT_HDR_STAMP_LIGHTS, LIGHT_HDR_SUN, LIGHT_STATE_WORDS, computeLightSlotBytes,
-  createLightSlotViews, lightSlotForFrame,
+  createLightSlotViews,
 } from '../../src/render/lightSlots.js';
 import { keyedSunPoolWords, keyedSunTableSizes } from '../../src/render/gpuPackClient.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from '../bench/benchMath.js';
-import { bindPoseColumns, coreComponentData, emitSpec, initWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { coreComponentData, emitSpec, initWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { bootLightingBeside, newestLightSlot, stepLighting } from './lightingWorkerBoot.mjs';
 
 export const KEY_CHANGED = 0x80000000;
 export const KEY_TEX_ONLY = 0x40000000;
@@ -106,7 +109,10 @@ function sheets() {
   return { directionTables, textureMetadata, frames: frame };
 }
 
-/** The pre-render worker on a keyed render-queue memory with shadows, the sun's frames' region, the stamp and the ways. */
+/**
+ * The pre-render worker on a keyed render-queue memory with shadows, the sun's frames' region, the stamp and the ways, and
+ * the lighting worker beside it on the same init data.
+ */
 async function bootShadows() {
   const { directionTables, textureMetadata, frames } = sheets();
   const caps = gpuQueueCaps(MAX, LIGHTING);
@@ -125,7 +131,7 @@ async function bootShadows() {
   for (const C of [Transform, SpriteRenderer, ShadowCaster, DirectionalSprite, LightEmitter]) C.clearArrays();
   const lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
   const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  await initWorker(worker, {
+  const data = await initWorker(worker, {
     config: { worldWidth: 2000, worldHeight: 1500, lighting: LIGHTING, camera: { floorScaleY: 0.8 } },
     globalEntityCount: N,
     buffers: {
@@ -141,7 +147,6 @@ async function bootShadows() {
         ShadowCaster: e.shadowCasterByte,
         DirectionalSprite: e.directionalSpriteByte,
       },
-      visibleLightsData: new SharedArrayBuffer(4 + LIGHTING.maxLights * 4),
       lightingControl,
     },
     extra: {
@@ -158,7 +163,7 @@ async function bootShadows() {
       renderQueueLayout: m.layout,
       renderQueue: {
         maxItems: MAX,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: m.buffer,
         dataAByte: m.layout.queueAByte,
         dataB: m.buffer,
@@ -171,7 +176,7 @@ async function bootShadows() {
       gpuQueue: { dataA: m.buffer, dataAByte: m.layout.gpuAByte, dataB: m.buffer, dataBByte: m.layout.gpuBByte, caps },
     },
   });
-  bindPoseColumns(N);
+  const lighting = await bootLightingBeside(data, N);
   LightingControl.bind(lightingControl);
   const views = [createGpuQueueViews(m.buffer, caps, m.layout.gpuAByte), createGpuQueueViews(m.buffer, caps, m.layout.gpuBByte)];
   const keyed = new Uint32Array(m.buffer, e.keyHeaderByte, PIXI_KEYED_HEADER_WORDS);
@@ -179,7 +184,7 @@ async function bootShadows() {
   const at = m.layout.lightSlots;
   const slots = [createLightSlotViews(m.buffer, caps, at.aByte), createLightSlotViews(m.buffer, caps, at.bByte)];
   const lightState = new Int32Array(m.buffer, at.stateByte, LIGHT_STATE_WORDS);
-  return { worker, m, caps, views, keyed, frames, slots, lightState };
+  return { worker, lighting, m, caps, views, keyed, frames, slots, lightState };
 }
 
 /** The scene's entities: lights 0..9 (cones, a leaning one, one off, one on the floor, one far away), casters after. */
@@ -280,10 +285,10 @@ function writeShadowComponents(s, k, r) {
 /**
  * The frame's queue rows as the emit leaves them (a row a caster in entity order, its key its entity, KEY_CHANGED and
  * KEY_TEX_ONLY on some; a glow row among them) and the collector's arrays beside them. `decline`: one row's key is no
- * entity's (the keyed scan declines the frame); `rowsOff`: the collector holds one row fewer than the queue.
+ * entity's (the keyed scan declines the frame).
  * @returns {number} the rows
  */
-function writeShadowQueue(pre, s, k, { decline = false, rowsOff = false } = {}) {
+function writeShadowQueue(pre, s, k, { decline = false } = {}) {
   let n = 0;
   const textureOf = (c) => (c.sheet === 0 ? 0 : (c.sheet - 1) * 16 + c.anim * 4 + c.frame);
   for (const c of s.casters) {
@@ -331,7 +336,6 @@ function writeShadowQueue(pre, s, k, { decline = false, rowsOff = false } = {}) 
     pre.renderQueueKey[5] = 0x3ffffff0;
   }
   pre.renderQueueCount[0] = n;
-  pre._collectedRows = rowsOff ? n - 1 : n;
   return n;
 }
 
@@ -343,20 +347,22 @@ export function shadowFrames() {
     const zoom = [1, 1, 0.8, 0.4, 1.5, 1][k % 6];
     out.push({
       k, interval, zoom, camX: -40 + 6 * k, camY: -20 + 3 * k, rot: k % 9 === 4 ? 0.2 : 0,
-      decline: k === 2, rowsOff: k === 9, pieces: k % 5 === 4, waysDrawn: k % 8 === 7 ? 0 : Math.max(0, k - 2),
+      decline: k === 2, pieces: k % 5 === 4, waysDrawn: k % 8 === 7 ? 0 : Math.max(0, k - 2),
     });
   }
   return out;
 }
 
 /**
- * A frame's rows where the golden reads them: the light slot Pixi picks for the queue frame pre-render built
- * (lightSlotForFrame, LW-3), its header's counts (sun, stamp, ways, lights) and the row columns.
+ * A frame's rows where the golden reads them: the newest light slot the lighting worker published (Pixi's take, LW-6),
+ * made from queue frame `frame` or, when the frame packed nothing, an older one; its header's counts (sun, stamp, ways,
+ * lights) and the row columns.
  */
 function frameRows(slots, lightState, frame) {
-  const pick = lightSlotForFrame(lightState, 0, slots[0].header, slots[1].header, frame);
-  if (pick < 0) throw new Error(`no light slot published for frame ${frame}`);
-  const dst = slots[pick];
+  const newest = newestLightSlot(slots, lightState);
+  if (newest.index < 0) throw new Error(`no light slot published by frame ${frame}`);
+  if (newest.frame > frame) throw new Error(`the newest light slot was made from frame ${newest.frame}, after ${frame}`);
+  const dst = newest.slot;
   const hd = dst.header;
   return {
     sun: hd[LIGHT_HDR_SUN], stamp: hd[LIGHT_HDR_STAMP], ways: hd[LIGHT_HDR_CASTER_WAYS], ids: hd[LIGHT_HDR_STAMP_LIGHTS],
@@ -371,7 +377,7 @@ function frameRows(slots, lightState, frame) {
  *   (sun/stamp/ways/lights) and the golden's row hashes (sun, ways, stamp, stampIdx, ids, fades) as hex
  */
 export async function runShadowFrames(hooks = {}) {
-  const { worker: pre, keyed, slots, lightState } = await bootShadows();
+  const { worker: pre, lighting, keyed, slots, lightState } = await bootShadows();
   const r = mulberry32(0x1b2c3d);
   const s = shadowScene(r);
   // The sun from the south-west, its shadows to the north-east.
@@ -404,10 +410,12 @@ export async function runShadowFrames(hooks = {}) {
       pre._frameCameraY = f.camY;
       pre._frameCameraRot = f.rot;
       keyed[PIXI_KEYED_HEADER.WAYS_DRAWN] = f.waysDrawn;
-      if (hooks.beforePack) hooks.beforePack(pre, f, rows);
       pre.packSpriteAndShadowQueues();
-      const got = frameRows(slots, lightState, pre.renderQueueFrame + 1);
-      if (hooks.afterPack) hooks.afterPack(pre, f, rows, got);
+      pre.publishFrame();
+      if (hooks.beforePack) hooks.beforePack(pre, f, rows, lighting);
+      stepLighting(lighting);
+      const got = frameRows(slots, lightState, pre.renderQueueFrame);
+      if (hooks.afterPack) hooks.afterPack(pre, f, rows, got, lighting);
       counts.push(`${f.k}:${got.sun}/${got.stamp}/${got.ways}/${got.ids}`);
       totals.sun += got.sun;
       totals.stamp += got.stamp;
@@ -420,7 +428,6 @@ export async function runShadowFrames(hooks = {}) {
       h.stampIdx = fnv(h.stampIdx, bytesOf(got.stampLightIdx, got.stamp));
       h.ids = fnv(h.ids, bytesOf(got.stampLightIds, got.ids));
       h.fades = fnv(h.fades, bytesOf(got.stampLightFade, got.ids));
-      pre.publishFrame();
     }
   } finally {
     Query.queryActiveEntities = savedActive;

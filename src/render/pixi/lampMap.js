@@ -160,8 +160,8 @@ export class PixiLampMap {
   }
 
   /**
-   * DX-SHADOW3D (F7): this frame's lamps with a tile in the lamps' map, read before the light data is packed: pre-render's
-   * stamp lights (this frame's light slot's stampLightIds, a stamp row's stampLightIdx counts them; LW-3: the worker's
+   * DX-SHADOW3D (F7): this frame's lamps with a tile in the lamps' map, read before the light data is packed: the lighting
+   * worker's stamp lights (this frame's light slot's stampLightIds, a stamp row's stampLightIdx counts them; the renderer's
    * _lightRead), each one's tile its index. The light pack tags their first row (_lampTileOf); the tiles' texture holds
    * each lamp's floor point, height and reach (lampShadowMap.js writeLampTile), which the map's programs read.
    */
@@ -169,7 +169,7 @@ export class PixiLampMap {
     const slot = this.worker._lightRead;
     const ids = slot.stampLightIds;
     let n = Math.min(slot.header[LIGHT_HDR_STAMP_LIGHTS] | 0, ids.length);
-    // OL-5: pre-render names the casting lamps in a frame with no stamp row too. They take tiles then only when volumes
+    // OL-5: the lighting worker names the casting lamps in a frame with no stamp row too. They take tiles then only when volumes
     // are there to draw into them: every pixel of a lamp reads its tile, and an empty one is read for nothing.
     if (n > 0 && (slot.header[LIGHT_HDR_STAMP] | 0) <= 0 && !this.worker.shadowMaps._volumesCast()) n = 0;
     const entities = Transform.x ? Transform.x.length : 0;
@@ -179,7 +179,7 @@ export class PixiLampMap {
     const fadeOf = this.worker.lighting.lampFadeOf;
     if (this.worker.lighting.lampSpanOf.length !== entities) this.worker.lighting.lampSpanOf = new Uint8Array(entities);
     const spanOf = this.worker.lighting.lampSpanOf;
-    // N-212: pre-render's fades beside the ids (a slot without them: none fade).
+    // N-212: the lighting worker's fades beside the ids (a slot without them: none fade).
     const fades = slot.stampLightFade.length >= n ? slot.stampLightFade : null;
     const last = this.tileIds;
     for (let i = 0; i < this.tileCount; i++) {
@@ -555,7 +555,7 @@ export class PixiLampMap {
    * tile (a depth test keeps the highest point landing at each texel), their light's z the tile + 1
    * (KeyedCasterRows.commit), the cards' strip over the caster rows' ring geometry (one a ring slot, made once), the
    * two halves' keyed programs (lampMapVertex over spriteIndexedVertex's keyed stamp rows), the rows that cast columns
-   * towards their lamp, then the volumes. A frame without keyed rows has no stamp row (pre-render sends none until Pixi's
+   * towards their lamp, then the volumes. A frame without keyed rows has no stamp row (the lighting worker sends none until Pixi's
    * maps registered them: DX-ONEPATH 4b). `slot`: this frame's light slot (LW-3).
    * @returns {boolean} whether it drew
    */

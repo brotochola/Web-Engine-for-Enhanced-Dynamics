@@ -101,12 +101,12 @@ async function renderer() {
 }
 
 /**
- * Pre-render with its shadow pack recorded: each frame says whether it packed the casters or published nothing (the last
- * pack's light slot stands). (LW-2: the pack is pre-render's ShadowPack, which _packGpuShadows runs; LW-3: into its two
- * light slots.)
+ * The lighting worker with its shadow pack recorded: each frame says whether it packed the casters or published nothing
+ * (the last pack's light slot stands). (LW-2: the pack is a ShadowPack; LW-6: the lighting worker's, which its
+ * _packShadows runs on the queue frame it steps on, lockstep here; LW-3: into its two light slots.)
  */
-async function preRender() {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+async function lightingWorker() {
+  const pre = await loadWorker('lightingWorker.js', 'lightingWorker');
   const pack = pre._shadowPack;
   pack.shadowsEnabled = true;
   pack.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
@@ -131,13 +131,14 @@ async function preRender() {
     sunWays: new Uint32Array(4 * GPU_CASTER_WAY_UPDATE_WORDS),
   }));
   pre._lightState = new Int32Array(LIGHT_STATE_WORDS);
+  // Its render queue stands in: a slot of no rows, never rewritten.
+  pre._queue = { rows: () => ({}), torn: () => false };
   const published = () => lightSlotSerial(Atomics.load(pre._lightState, 0));
   /** One frame (the render queue's frame number): 'P' packed (and published), '-' published nothing. */
   pre.frame = (frame) => {
     const before = pre.packed;
     const serial = published();
-    pre.renderQueueFrame = frame - 1; // writing frame `frame`
-    pre._packGpuShadows({});
+    pre._packShadows(frame, frame, LightingControl.frameInterval, false, false, false);
     const packed = pre.packed > before;
     assert.equal(published(), serial + (packed ? 1 : 0), `frame ${frame}: a light slot published on a pack only`);
     return packed ? 'P' : '-';
@@ -145,9 +146,9 @@ async function preRender() {
   return pre;
 }
 
-test('lighting.updateInterval set while the game runs: the renderer and pre-render follow it from their next frame', async () => {
+test('lighting.updateInterval set while the game runs: the renderer and the lighting worker follow it from their next frame', async () => {
   const px = await renderer();
-  const pre = await preRender();
+  const pre = await lightingWorker();
   await withLightingControl(async () => {
     const config = liveSceneConfig(resolved());
     LightingControl.updateInterval = 1; // the scene's start, lighting.updateInterval 1
