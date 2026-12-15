@@ -381,8 +381,6 @@ class Scene extends SceneCore {
     this.box2dHotFields = null;
     /** @type {object|null} Weed pose SAB when physics.enabled === false (5 float channels). */
     this.weedPose = null;
-    /** W26: the decal memory (decalMemory.js) when the tiles live in one, else null. */
-    this.decalMemory = null;
     /** Phase 4: the block of Box2D's memory the render-queue regions live in ({ memory, byte, bytes }), or null. */
     this.box2dBlock = null;
 
@@ -3040,7 +3038,6 @@ class Scene extends SceneCore {
     this.loadedTilemaps = {};
     this.loadedFloorPictures = {};
     this.decalTextureData = null;
-    this.decalMemory = null;
     this.box2dBlock = null;
     this.bigAtlasInspect = null;
     this.bigAtlasInspectMaps = null;

@@ -22,7 +22,6 @@ import { loadMark } from './loadMarks.js';
 import { GameObject } from '../core/gameObject.js';
 import { box2dMemoryPages } from '../box2d/box2dMemory.js';
 import { GpuParticles } from '../core/gpuParticles.js';
-import { installDecalMemory } from './decalMemory.js';
 import { compileEngineWasm, engineWasmModuleNow } from './engineWasmPage.js';
 import { box2dBlockError, box2dBlockParts, box2dBlockPlan, requestBox2dBlock, standaloneBlock } from './box2dEngineBlock.js';
 import { keyedSunPoolWords, keyedSunTableSizes } from '../render/gpuPackClient.js';
@@ -255,7 +254,6 @@ export function buildSceneSharedBuffers(scene) {
     // DX-GPUDECO: the parents' poses pre-render writes with each queue frame and Pixi puts into the decorations' copy.
     parentPoseLists: scene.buffers.parentPoseLists || null,
     parentPoseCapacity: scene.buffers.parentPoseCapacity | 0,
-    decalsTilesRGBA: scene.buffers.decalsTilesRGBA || null,
     perTypeActiveLists: scene.buffers.perTypeActiveLists,
     entityFreeLists: scene.buffers.entityFreeLists,
     entityFreeListTops: scene.buffers.entityFreeListTops,
@@ -476,16 +474,9 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
           tilesX: scene.decalsTilesX,
           tilesY: scene.decalsTilesY,
           totalTiles: scene.decalsTotalTiles,
-          tilesRGBA: scene.buffers.decalsTilesRGBA,
-          tilesDirty: scene.buffers.decalsTilesDirty,
-          tilesRect: scene.buffers.decalsTilesRect,
-          stampRing: scene.buffers.decalStampRing,
-          // SST-10: each decal texture's size only: its pixels are in the decal memory (W26), and a copy of every
-          // frame's RGBA was structured-cloned into every worker's init.
-          textures: decalTextureSizes(scene.decalTextureData),
-          // W26: the decal memory (the tiles are its buffer) and its regions, or none.
-          memory: scene.decalMemory ? scene.decalMemory.memory : null,
-          memoryLayout: scene.decalMemory ? scene.decalMemory.layout : null,
+          // DX-GPUDECALS: the GPU memory the tiles may take, MB (0: no cap). Only the renderer reads this: the tiles
+          // live in its decal pages, and the ring of stamps is in buffers.decalStampRing like every worker's.
+          maxMegabytes: scene.config.particle.decalsMaxMegabytes,
         }
       : null,
     shadows: scene.config.lighting.shadows
@@ -779,14 +770,6 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
   debugWorkerLog('[Scene] ✅ All init messages sent to workers');
 }
 
-/** SST-10: { id: { width, height } } of the decal textures (their pixels stay on the page and in the decal memory). */
-function decalTextureSizes(textures) {
-  if (!textures) return null;
-  const out = {};
-  for (const id in textures) out[id] = { width: textures[id].width, height: textures[id].height };
-  return out;
-}
-
 function attachSceneWorkerRuntimeHandlers(scene) {
   const allWorkers = scene.getAllWorkers();
 
@@ -1014,9 +997,6 @@ export async function createSceneWorkers(scene) {
   await installSceneAssets(scene);
   // The piece characters sized the shared buffers (emitBlocks) and are in their registry: the scene lets them go.
   scene._pieceCharacters = {};
-  // W26: the decal tiles in a memory of their own, with the stamp kernel's scratch and the decal textures, now
-  // that the textures are loaded and before any worker binds the tiles.
-  installDecalMemory(scene);
   injectLoadedShaderSources(scene);
   // DX-ONEPATH decision 1: the sun frames' pool, in Box2D's block a block of its own now that the atlas is in; decision 2:
   // the emit's texture tables likewise (both asked at once: the physics worker answers each part on its own).

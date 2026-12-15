@@ -561,21 +561,6 @@ export class AbstractWorker {
     bindStaticTypes(data.registeredClasses);
     Decal.bindStampRing(data.buffers?.decalStampRing || null);
     bindSpawnCommandRing(data.buffers?.spawnCommandRing || null);
-    {
-      const p = data.config?.particle;
-      if (data.buffers?.decalsTilesRGBA && p?.decals) {
-        const tileSize = p.decalsTileSize;
-        Decal.bindAtlas({
-          tilesSab: data.buffers.decalsTilesRGBA,
-          tileSize,
-          tilePixelSize: p.decalsTilePixelSize,
-          tilesX: Math.ceil(data.config.worldWidth / tileSize),
-          tilesY: Math.ceil(data.config.worldHeight / tileSize),
-        });
-      } else {
-        Decal.bindAtlas(null);
-      }
-    }
 
     // Store config for worker access
     this.config = data.config || {};
