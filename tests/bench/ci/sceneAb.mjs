@@ -14,8 +14,8 @@
  * are not here. --set all: every scene both revisions have (sceneList.mjs), instead of the eight below. --mode: how Chromium
  * is started (runScene; frameProbe found no difference once nothing is drawn). --channel chrome: the installed Chrome (on a
  * laptop with two GPUs Playwright's Chromium may take the integrated one). Each run says the frames each worker ran: a
- * worker that ran a few, cold, has no time to read. --bundle <file>: each side runs its own revision's dist/<file> (what
- * it shipped) instead of its sources, its rows named <scene>@bundle (N-172: a bundle's build can cost what its sources do
+ * worker that ran a few, cold, has no time to read. One run of each side is thrown away first (a VM's first runs are
+ * cold). --bundle <file>: each side runs its own revision's dist/<file> (what it shipped) instead of its sources, its rows named <scene>@bundle (N-172: a bundle's build can cost what its sources do
  * not); with --bundle-side, that side alone (rows <scene>@bundle-a or -b), so one revision's bundle runs against its sources.
  * --profile: each run under Chrome's CPU profiler, its threads' hottest functions in the run's `profile` (the profiler's
  * cost is in its times too, the same on both sides).
@@ -128,16 +128,21 @@ function main() {
   // --bundle-side a|b: that side alone runs its bundle, the other its sources (--a and --b one revision: what its build
   // costs against its own sources, in the same VM).
   const bundleSide = args['bundle-side'] === 'a' || args['bundle-side'] === 'b' ? args['bundle-side'] : null;
+  const bundleFrom = {};
   if (typeof args.bundle === 'string') {
     // N-164: no revision holds dist/ in git; a released one's bundles come from npm, as they shipped.
     for (const [label, side] of Object.entries(sides)) {
       if (bundleSide && label !== bundleSide) continue;
-      if (fs.existsSync(path.join(side.root, 'dist', args.bundle))) continue;
+      if (fs.existsSync(path.join(side.root, 'dist', args.bundle))) {
+        bundleFrom[label] = 'tree';
+        continue;
+      }
       const version = JSON.parse(fs.readFileSync(path.join(side.root, 'package.json'), 'utf8')).version;
       const dist = path.join(side.root, 'dist');
       if (!publishedDist(version, dist)) {
         throw new Error(`sceneAb: ${side.sha.slice(0, 8)} has no dist/${args.bundle} and npm has no ${version}`);
       }
+      bundleFrom[label] = `npm ${version}`;
       // The runner's guard asks dist/ which sources built it. The release built this version's package from this
       // revision's sources (every commit bumps the version), so the stamp is their hash, and the version the page checks.
       fs.writeFileSync(path.join(dist, BUILD_INPUTS_FILE), `${bundleInputsHash(side.root)}\n`);
@@ -155,9 +160,20 @@ function main() {
   }
   const tmp = path.join(repoRoot, 'tests/results/ci-scenes');
   fs.mkdirSync(tmp, { recursive: true });
-  const out = { kind: 'sceneAb', a: sides.a.sha, b: sides.b.sha, pairs: o.pairs, mode: o.mode, draw: o.draw, channel: o.channel, durationMs: o.durationMs, rows: [] };
+  const out = { kind: 'sceneAb', a: sides.a.sha, b: sides.b.sha, pairs: o.pairs, mode: o.mode, draw: o.draw, channel: o.channel, durationMs: o.durationMs, bundleFrom, rows: [] };
   const write = () => fs.writeFileSync(path.resolve(String(args.output ?? 'scene-ab.json')), `${JSON.stringify(out, null, 1)}\n`);
   const t0 = performance.now();
+  // A VM's first runs are cold (2026-12-14, R-2829: the first read 17 % above the same side's others in 48 of 52 jobs), and
+  // pair 0 of the first scene always starts with a: one run of each side is thrown away first. --throwaway false skips it.
+  if (scenes.length && args.throwaway !== 'false') {
+    const first = scenes[0];
+    for (const label of ['a', 'b']) {
+      let side = label === 'a' && first.exportNameA ? { ...first, exportName: first.exportNameA } : first;
+      if (label === bundleSide) side = { ...side, query: first.bundleQuery };
+      runScene(sides[label].root, side, { ...o, profile: false }, path.join(tmp, `throwaway-${label}.json`));
+    }
+    out.throwaway = true;
+  }
   for (const [index, scene] of scenes.entries()) {
     const row = { scene: scene.key, query: scene.query, changed: scene.changed, a: [], b: [] };
     for (let p = 0; p < o.pairs && !row.error; p++) {
