@@ -21,6 +21,7 @@ const { Auto } = await import('../buenosAiresScene/cars.js');
 const { Comisaria, Policia, Patrullero, POLICE_ACTIONS, OFFICERS_BY_STAR, PATROLS_BY_STAR, MAX_OFFICERS, MAX_PATROLS } = await import('../buenosAiresGame/policia.js');
 const { PartidaState, STAR_HEAT, starsOf } = await import('../buenosAiresGame/busqueda.js');
 const { POLICE_CHARACTERS, PEOPLE } = await import('../buenosAiresGame/civil.js');
+const { Poblacion, POPULATION_EVERY, FAR_PX } = await import('../buenosAiresGame/poblacion.js');
 
 test('the game keeps every pool of the demo, each as the game\'s class, and adds the player on foot and at the wheel', () => {
   const demo = new Map(BuenosAiresScene.entities);
@@ -164,4 +165,12 @@ test('the police: a station holding the game, officers (people who die as anyone
   // The player dies too.
   assert.ok(PLAYER_ACTIONS.includes('die_shot_gut'));
   assert.ok(!lpc[PLAYER_CHARACTER].excludedActions.includes('die_shot_gut'));
+});
+
+test('one entity keeps the crowd round the camera, now and then, past the view', () => {
+  const game = new Map(BuenosAiresGameScene.entities);
+  assert.equal(game.get(Poblacion), 1);
+  assert.equal(Poblacion.tickInterval, POPULATION_EVERY);
+  assert.ok(POPULATION_EVERY >= 10, 'not every frame');
+  assert.ok(FAR_PX >= 1500, 'well past any view at zoom 0.5 on a 1080p screen');
 });

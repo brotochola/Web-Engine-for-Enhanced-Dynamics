@@ -19,7 +19,7 @@ Open it from the demo menu (Buenos Aires: el juego), or `demos/index.html?scene=
 | Wheel | zoom |
 | J, N, H | the demo's: jump the hour, the night's light, its panel |
 
-URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `focus=x,y`: where the player starts), and
+URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `focus=x,y`: where the player starts), and
 `zoom` (2; the wheel goes from 0.5 to 2) and `decalResolution` (0.5).
 
 ## What it does
@@ -72,6 +72,10 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
   stars, the health, the car's health at the wheel, the weapon and the kills; "Te mataron" while the player lies dead.
 - Only what the player does counts: a car the player shot or rammed blows up as the player's doing, one the police
   shot or that ran into the player on foot does not (`DanoState.byPlayer`), and so do its blast's dead.
+- The crowd follows the camera (`poblacion.js`, one entity, every 30 frames): people, driving cars and wrecks farther
+  than 2 000 px from the view's middle are gone, and new people (on a sidewalk) and cars (on a lane, facing its way)
+  come in between the view's edge and 2 000 px, as many as the first look found round the start (about 270 people and
+  20 cars in Parque Chas; `?gente=` and `?autos=` set them). The rest of the barrio's 2 000 people never tick.
 - Shift+S reaches the scene although the engine's debug panel takes Shift+S for itself (the scene listens to the window).
 - The barrio's cars brake for the player as for anyone in their lane (it carries `PersonaState`).
 
@@ -90,6 +94,7 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 - `explosion.js`: a blast (Big Blast's particles, a flash, Box2D's push, the dead).
 - `busqueda.js`: the game's state (`PartidaState`): heat and stars, the player's health, who the player is.
 - `hud.js`: the HUD.
+- `poblacion.js`: the crowd round the camera (`Poblacion`).
 - `policia.js`: the station that runs the police (`Comisaria`), the officers (`Policia`) and the patrol cars (`Patrullero`).
 
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).

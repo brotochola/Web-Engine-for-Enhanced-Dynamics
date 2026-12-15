@@ -9,6 +9,7 @@
 //   effects.js   the shot, its flash, the blood
 //   policia.js   the police after the player by its stars (busqueda.js: the game's state)
 //   hud.js       the stars, the health, the weapon and the kills on the screen
+//   poblacion.js people and cars far from the view go, new ones come in just out of view
 //
 // URL: what the Buenos Aires demo reads (?hour, ?people, ?resolution, ?backend=webgpu, ?focus=x,y: where the player
 // starts, ...), and ?zoom (2 by default, 0.5 to 2),
@@ -30,6 +31,7 @@ import { bigBlastLayers, bigBlastTextures } from '../bigBlastScene/bigBlast.js';
 import { goreLayers } from '../lpcBlastScene/gore.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
 import { Hud } from './hud.js';
+import { Poblacion } from './poblacion.js';
 
 const { Camera, Mouse, NavGrid } = WEED;
 
@@ -134,6 +136,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Comisaria, 1],
     [Policia, MAX_OFFICERS],
     [Patrullero, MAX_PATROLS],
+    // The crowd round the camera (poblacion.js).
+    [Poblacion, 1],
   ];
 
   zoomTarget = START_ZOOM;
@@ -180,6 +184,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     this.focusY = y;
     // The station first: the player's home and state are in it.
     Comisaria.spawn({ x, y });
+    Poblacion.spawn({ x, y });
     Jugador.spawn({ x, y });
   }
 
