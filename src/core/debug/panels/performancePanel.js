@@ -16,6 +16,7 @@ import {
   LOGIC_STATS,
   PRE_RENDER_STATS,
   CUSTOM_STATS,
+  LIGHTING_STATS,
   WORKER_DISPLAY_CONFIG,
   WORKER_ROW_ORDER,
   workerLoadPct,
@@ -33,6 +34,7 @@ const SCHEMA_BY_TYPE = {
   spatial: SPATIAL_STATS,
   logic: LOGIC_STATS,
   preRender: PRE_RENDER_STATS,
+  lighting: LIGHTING_STATS,
   custom: CUSTOM_STATS,
 };
 

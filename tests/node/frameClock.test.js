@@ -62,6 +62,32 @@ test('layout and slots', () => {
   assert.equal(frameClockSlot('spatial', 8), -1);
 });
 
+// LW-5: the lighting worker's slot comes after the custom workers', so no slot an older worker had moved, and the
+// last custom copy cannot reach it.
+test('the lighting worker has the last slot and moves no other', () => {
+  assert.deepEqual(
+    [FRAME_CLOCK_SLOTS.main, FRAME_CLOCK_SLOTS.physics, FRAME_CLOCK_SLOTS.renderer, FRAME_CLOCK_SLOTS.particle, FRAME_CLOCK_SLOTS.preRender],
+    [0, 1, 2, 3, 4],
+  );
+  assert.equal(frameClockSlot('logic', 7), 12);
+  assert.equal(frameClockSlot('spatial', 7), 20);
+  assert.equal(frameClockSlot('custom', 0), 21);
+  assert.equal(frameClockSlot('custom', 7), 28);
+  assert.equal(frameClockSlot('custom', 8), -1, 'a ninth custom copy does not take the lighting slot');
+  assert.equal(frameClockSlot('lighting'), 29);
+  assert.equal(SLOT_COUNT, 30);
+  assert.equal(FRAME_CLOCK_BYTES, 992);
+
+  const view = bindFrameClock(createFrameClockBuffer());
+  const abs = 1_700_000_000_000;
+  publishFrame(view, abs);
+  stampStep(view, frameClockSlot('lighting'), Float64Array.of(abs + 2, abs + 2.5));
+  const lighting = readPhaseSample(view).slots.find((s) => s.name === 'lighting');
+  assert.ok(lighting, 'the sample names the slot');
+  assert.equal(lighting.start, abs + 2);
+  assert.equal(lighting.end, abs + 2.5);
+});
+
 test('publish and stamp round-trip on one buffer', () => {
   const view = bindFrameClock(createFrameClockBuffer());
   const abs = 1_700_000_000_000;

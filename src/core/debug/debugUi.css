@@ -152,6 +152,9 @@
 .debug-ui-stat.preRender {
   color: #c084fc;
 }
+.debug-ui-stat.lighting {
+  color: #f472b6;
+}
 .debug-ui-stat.custom {
   color: #a3e635;
 }
@@ -238,6 +241,9 @@
 }
 .debug-ui-worker-row.audio {
   border-left-color: #38bdf8;
+}
+.debug-ui-worker-row.lighting {
+  border-left-color: #f472b6;
 }
 .debug-ui-worker-row.custom {
   border-left-color: #a3e635;
@@ -362,6 +368,9 @@
 }
 .debug-ui-worker-row.particle .debug-ui-worker-load-fill {
   color: #fb923c;
+}
+.debug-ui-worker-row.lighting .debug-ui-worker-load-fill {
+  color: #f472b6;
 }
 .debug-ui-worker-row.custom .debug-ui-worker-load-fill {
   color: #a3e635;

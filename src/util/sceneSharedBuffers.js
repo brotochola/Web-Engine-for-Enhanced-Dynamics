@@ -70,6 +70,7 @@ import {
   LOGIC_STATS,
   CUSTOM_STATS,
   PRE_RENDER_STATS,
+  LIGHTING_STATS,
 } from './workersUtils.js';
 import { createFrameClockBuffer } from './frameClock.js';
 import { createFrameTotalsBuffer } from './frameTotals.js';
@@ -1370,9 +1371,11 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   DebugDraw.initialize(buffers.debugDrawData, maxDebugDrawEntries);
 
   const numberOfSpatialWorkers = config.spatial.numberOfSpatialWorkers;
-  // +1 preRender; DX-CUSTOMWORKER: the custom worker copies after it (no engine row moves).
+  // +1 preRender; DX-CUSTOMWORKER: the custom worker copies after it (no engine row moves); LW-5: the lighting worker's
+  // row last, when the scene has it.
   const customCopies = scene.customWorkerCopies ? scene.customWorkerCopies.length : 0;
-  const maxWorkers = numberOfSpatialWorkers + 3 + scene.numberOfLogicWorkers + 1 + customCopies;
+  const lightingRows = scene._usesLightingWorker ? 1 : 0;
+  const maxWorkers = numberOfSpatialWorkers + 3 + scene.numberOfLogicWorkers + 1 + customCopies + lightingRows;
   const frameRateStrideFloats = 16;
   buffers.frameRateData = new SharedArrayBuffer(maxWorkers * frameRateStrideFloats * 4);
   views.frameRate = new Float32Array(buffers.frameRateData);
@@ -1472,6 +1475,8 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   // choice of copy for RoutingWorker.send reads them: customWorkerRoutes.js). None without custom workers.
   buffers.customStats = customCopies > 0 ? new SharedArrayBuffer(CUSTOM_STATS.BUFFER_SIZE_PER_WORKER * customCopies) : null;
   buffers.customWorkerCounters = customCopies > 0 ? new SharedArrayBuffer(4 * customCopies) : null;
+  // LW-5: the lighting worker's stats, only in a scene that has it (the performance panel shows its row when they exist).
+  buffers.lightingStats = lightingRows > 0 ? new SharedArrayBuffer(LIGHTING_STATS.BUFFER_SIZE) : null;
   // E-24. One absolute clock for every worker's step start/end. Not a stats
   // slot: Float32 cannot hold an epoch millisecond, and the benchmark average
   // would erase the phase the buffer exists to show.

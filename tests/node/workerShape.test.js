@@ -53,6 +53,7 @@ const FRACTION_FIELDS = [
 const FRACTION_FIELDS_BY_CLASS = {};
 for (const [file, selfKey, className] of [
   ['preRenderWorker.js', 'preRenderWorker', 'PreRenderWorker'],
+  ['lightingWorker.js', 'lightingWorker', 'LightingWorker'],
   ['pixiWorker.js', 'pixiRenderer', 'PixiRenderer'],
   ['spatialWorker.js', 'spatialWorker', 'SpatialWorker'],
   ['particleWorker.js', 'particleWorker', 'ParticleWorker'],
