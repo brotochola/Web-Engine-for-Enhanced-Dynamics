@@ -558,4 +558,3 @@ function stampLayout(r, stamp) {
     tableByte: r.stampTable.byte,
   };
 }
-
