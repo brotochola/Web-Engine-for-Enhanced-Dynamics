@@ -173,8 +173,10 @@ entity messages, screen enter and exit, spawn and despawn.
 7. Run `tick(dtRatio)` on this worker's share of each type's active list, then the screen enter and exit hooks.
 8. `Mouse.snapshotPreviousFrame()`, for the next frame's deltas.
 
-**Entity partition:** `for (idx = myIndex; idx < count; idx += totalWorkers)` over each type's active list; a type
-pinned with `forceProcessOnLogicWorker` ticks on its worker.
+**Entity partition:** each worker ticks one contiguous block of each type's active list (`logicBlockRange`: the list
+cut into `totalWorkers` runs in order, the first `count % totalWorkers` of them one longer). While a type has a live
+entity pinned with `forceProcessOnLogicWorker` (the class's or the spawn field), the pinned ones tick on their worker
+and the rest by stride, slot `idx` on worker `idx % totalWorkers`.
 
 **Collision set:** every logic worker records every physics pair (normalized `min,max` key) so `isCollidingWith()` works
 during `tick()` on any worker. Pairs the worker fires callbacks for are checked against the bodies' generations and

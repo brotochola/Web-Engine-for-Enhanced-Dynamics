@@ -1915,7 +1915,6 @@ export declare class Component {
   static componentId: number | null;
   static ARRAY_SCHEMA: Record<string, ComponentColumn>;
   index: number;
-  owner?: GameObject;
   /** `byteOffset`: the block's start in `buffer`, a multiple of 8 (default 0). */
   static initializeArrays(buffer: SharedArrayBuffer, count: number, byteOffset?: number): void;
 }
@@ -1953,7 +1952,6 @@ export declare class SharedResource {
   static scriptUrl?: string | null;
   static sharedBuffer: SharedArrayBuffer | null;
   static initialize(buffer: SharedArrayBuffer, schema: Record<string, unknown>): void;
-  static schemaFor(schema: Record<string, unknown>): Record<string, unknown>;
   static bindFromInit(
     entries: Array<{ className?: string; scriptUrl?: string; buffer: SharedArrayBuffer; schema: Record<string, unknown> }>,
     scope?: unknown,
@@ -2258,8 +2256,9 @@ export declare class GameObject {
   setPosition(x: number, y: number): this;
   get angularVelocity(): number;
   set angularVelocity(value: number);
-  get fixedRotation(): boolean;
-  set fixedRotation(value: boolean);
+  /** 1 while the body's rotation is locked, 0 when free (0 without a RigidBody); set it with true / false or 1 / 0. */
+  get fixedRotation(): number;
+  set fixedRotation(value: boolean | number);
   setFixedRotation(flag: boolean | number): this;
   /** Unit vector the entity faces (rotation). */
   get forwardX(): number;
@@ -2439,13 +2438,14 @@ export declare class GameObject {
   static getAllActive(): ArrayLike<number>;
   /** Their instances, on any thread (allocates an array). */
   static getAllActiveInstances<T extends typeof GameObject>(this: T): InstanceType<T>[];
-  static getFirstActiveIndex(): number;
+  /** The index of one live entity of this class; null when none is live. */
+  static getFirstActiveIndex(): number | null;
   static getFirstActiveInstance<T extends typeof GameObject>(this: T): InstanceType<T> | null;
   static getPoolStats(EntityClass?: typeof GameObject): { total: number; active: number; available: number; dropped: number };
   /** Despawn every live entity of the class. */
   static despawnAll(): void;
-  /** Writes [forwardX, forwardY, rightX, rightY] of entity `index` into `out`. */
-  static getHeadingAxes(index: number, out: Float32Array | Float64Array | number[]): void;
+  /** Writes entity `index`'s unit axes into `out`'s frontX, frontY, rightX and rightY (reuse one object: no allocation); returns `out`. */
+  static getHeadingAxes<T extends { frontX?: number; frontY?: number; rightX?: number; rightY?: number }>(index: number, out: T): T;
   /** Entity class per entity type id (main thread and logic workers). */
   static classByType: Array<typeof GameObject>;
   /** True when the entity at index (e.g. a collision callback's other) is EntityClass or a subclass of it. */
@@ -2506,10 +2506,11 @@ export declare class GameEngine {
   /** The scenes the debug overlay's Scene tab offers, one button each; any time, before or after the overlay loads. */
   registerScenes(scenes: DebugSceneEntry[]): void;
   /**
-   * data: handed to the scene as scene.data and as the argument of preload / create / createNewGame. Resolves once the scene
-   * runs (false: another load was under way); rejects when the scene or one of its workers fails before that.
+   * data: handed to the scene as scene.data and as the argument of preload / create / createNewGame. params: what
+   * WEED.params reads on every thread, in place of the page's query. Resolves once the scene runs (false: another load was
+   * under way); rejects when the scene or one of its workers fails before that.
    */
-  loadScene(source: string | typeof Scene, options?: { data?: unknown; onProgress?: (done: number, total: number, stage: string) => void; restorePayload?: object; restoreSlot?: string; export?: string; scriptUrl?: string }): Promise<boolean>;
+  loadScene(source: string | typeof Scene, options?: { data?: unknown; params?: string | URLSearchParams | Record<string, string>; onProgress?: (done: number, total: number, stage: string) => void; restorePayload?: object; restoreSlot?: string; export?: string; scriptUrl?: string }): Promise<boolean>;
   readonly presenting: boolean;
   setPresenting(on: boolean): void;
   rebindSurface(): void;
@@ -3513,6 +3514,10 @@ export declare class NavGrid {
   ): void;
   static reset(): void;
 
+  /**
+   * outVec gets the flowfield's vector toward (tx, ty) at (cx, cy): each axis -1..1, not normalized (the 3 x 3 cells'
+   * steps averaged). 0, 0 while the field is being computed (it is asked for), at the target or off the grid.
+   */
   static requestVector(cx: number, cy: number, tx: number, ty: number, outVec: Vec2Mutable): void;
   static getNextAStarPosition(
     fromX: number,
@@ -3951,7 +3956,10 @@ export interface LayerSceneConfigEntry {
 
 /** One pass of a layer's look (`shader.passes`). */
 export interface LayerLookPass {
-  /** A shader asset's name, a path, or a path a backend. */
+  /**
+   * An `assets.shaders` name, or `{ webgl, webgpu }`: a path for each backend. A path given as a string is not
+   * fetched: the load throws that the shader was not loaded (name it in `assets.shaders`).
+   */
   fragment: string | { webgl?: string; webgpu?: string };
   /** Its target's size over the layer's, over 0 and up to 1 (default 1): a blur at half size. Not on the last pass. */
   resolution?: number;
@@ -4446,10 +4454,12 @@ export function saveGame(
    */
   options?: { allEntities?: boolean; instanceFields?: boolean },
 ): Promise<{ meta: SaveMeta; bytes: number; entityCount: number; particleCount: number }>;
+/** Remounts the scene (a class or a module URL) from a slot; options: loadScene's data and params for it. */
 export function loadGame(
   gameEngine: GameEngine,
-  SceneClass: typeof Scene,
+  SceneClassOrUrl: typeof Scene | string,
   slotId: string,
+  options?: { data?: unknown; params?: string | URLSearchParams },
 ): Promise<unknown>;
 /**
  * One entity type's saved entities (save format 6, E-539): their indices when saved, and for each component one typed
@@ -4589,7 +4599,7 @@ export declare class Transform extends Component {
 }
 
 export declare class RigidBody extends Component {
-  /** SoA — `vx`/`vy`/`angularVelocity`/`sleeping` are HEAP-bound, not in schema. */
+  /** SoA — `vx`/`vy`/`angularVelocity`/`sleeping`/`speed` are HEAP-bound, not in schema. */
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
     static: typeof Uint8Array;
@@ -4606,7 +4616,6 @@ export declare class RigidBody extends Component {
     linearDamping: typeof Float32Array;
     angularDamping: typeof Float32Array;
     fixedRotation: typeof Uint8Array;
-    speed: typeof Float32Array;
     sleepThreshold: typeof Float32Array;
     kinematic: typeof Uint8Array;
   };
@@ -4636,6 +4645,10 @@ export declare class RigidBody extends Component {
   static linearDamping: Float32Array;
   static angularDamping: Float32Array;
   static fixedRotation: Uint8Array;
+  /**
+   * HEAP-bound after `box2dReady` (zeros with physics off): px/s, sqrt(vx² + vy²), written by Box2D when a registered
+   * type sets `static deriveSpeed = true`, else 0.
+   */
   static speed: Float32Array;
   /** HEAP-bound after `box2dReady`. */
   static sleeping: Uint8Array;
@@ -5308,7 +5321,7 @@ export declare class LightEmitter extends Component {
    * entity's sprite (over it, under what stands in front) and unshaded: the night does not darken it.
    */
   static glow: Float32Array;
-  /** DX-GLOWRADIUS: the halo's radius in px; 0 (the default) is 0.85 of the light's radius. */
+  /** DX-GLOWRADIUS: the halo's radius in px; 0 (the default) is about 0.14 of the light's radius. */
   static glowRadius: Float32Array;
   /** Screen px from the light to its halo; negative is up (put the halo on the bulb). */
   static glowOffsetY: Float32Array;
@@ -6165,9 +6178,10 @@ export declare class LiquidFun {
   /** Viscous scale on particles `[first, last)` (last exclusive, half-open); a scale of 0 or less means 1. */
   static setViscousScaleRange(first: number, last: number, scale: number): void;
   static getGroups(): unknown[];
-  static emit(options: Record<string, unknown>): number;
-  static createParticleBox(options: Record<string, unknown>): number;
-  static createParticleCircle(options: Record<string, unknown>): number;
+  /** A box (`shape: 'box'`) or circle particle group, queued to the physics worker; nothing comes back (no group id). */
+  static emit(options: Record<string, unknown>): void;
+  static createParticleBox(options: Record<string, unknown>): void;
+  static createParticleCircle(options: Record<string, unknown>): void;
   static destroyGroup(groupId: number, systemId?: number): void;
   static destroySystem(systemId?: number): void;
   static clear(systemId?: number): void;

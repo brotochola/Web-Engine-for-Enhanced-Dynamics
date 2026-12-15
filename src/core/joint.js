@@ -377,7 +377,7 @@ export class Joint extends SharedAtomicPool {
 
   /**
    * Distance joint between two entities. Returns pool index, or -1 if exhausted.
-   * @param {{entityA:number, entityB:number, length?:number, enableSpring?:boolean, hertz?:number, dampingRatio?:number, forceThreshold?:number, torqueThreshold?:number, ax?:number, ay?:number, bx?:number, by?:number}} [opts]
+   * @param {{entityA:number, entityB:number, length?:number, enableSpring?:boolean, hertz?:number, dampingRatio?:number, forceThreshold?:number, torqueThreshold?:number, localAnchorAX?:number, localAnchorAY?:number, localAnchorBX?:number, localAnchorBY?:number, worldAnchorX?:number, worldAnchorY?:number}} [opts]
    * @returns {number}
    */
   static addDistance(opts = {}) {

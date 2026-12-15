@@ -60,7 +60,7 @@ Emit: `groupFlags` packed in `SET_LIQUIDFUN_EMIT` (bits 17–20). Demo: **Y** ic
 
 ## Units
 
-Weed default: pixels as units (`lengthUnitsPerMeter: 100`, gravity `{x:0,y:980}`). Native sibling demos use meters (`radius ≈ 0.05`, gravity `-10`). Both work if radius, positions, and gravity use one unit system.
+Weed default: pixels as units (`lengthUnitsPerMeter: 100`), and no gravity (`{x:0,y:0}`): a scene that wants it sets `gravity` (or `physics.gravity`), e.g. `{x:0,y:980}` (9.8 m/s² at 100 px a metre). Native sibling demos use meters (`radius ≈ 0.05`, gravity `-10`). Both work if radius, positions, and gravity use one unit system.
 
 ---
 

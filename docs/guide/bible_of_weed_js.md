@@ -125,7 +125,7 @@ Do **not** branch on `_restorePayload` inside `create()`. Use `createNewGame` / 
 
 **When a load fails.** The promise of `loadScene` rejects when the scene or one of its workers fails before the scene runs (a sheet that is not there, a `create` that throws), and the engine can load another: `try { await game.loadScene(level); } catch (error) { await game.loadScene(menu); }`. The red notice on the page goes with the next load.
 
-**Loading screen.** `onLoadProgress(done, total, stage)` runs on the main thread once per finished boot step: `audio`, `scripts`, `buffers`, `adobe`, `atlas`, `tilemaps`, `flowfields`, `shaders`, `sounds` (the asset steps finish in any order), `workers`, `world` (last, right before the first frame). Drive an HTML bar from it; when the menu owns the bar, pass the same callback as `loadScene(url, { onProgress })`. A throw in it is logged and loading goes on.
+**Loading screen.** `onLoadProgress(done, total, stage)` runs on the main thread once per finished boot step: `audio`, `scripts`, `buffers`, `adobe`, `atlas`, `tilemaps`, `flowfields`, `files`, `shaders`, `sounds` (the asset steps finish in any order), `workers`, `world` (last, right before the first frame). Drive an HTML bar from it; when the menu owns the bar, pass the same callback as `loadScene(url, { onProgress })`. A throw in it is logged and loading goes on.
 
 ```javascript
 onLoadProgress(done, total, stage) {
@@ -1521,7 +1521,7 @@ this.setFeedBits(1); // scene bit 0 (burning boxes ignite); engine ORs static on
 
 
 
-A scene that does not set `config.renderer.backend` draws with WebGL, unless it needs WebGPU: a layer with a compute shader, or a layer's look shader with only a WGSL version (a `.wgsl` path, or a `{ webgl, webgpu }` map without `webgl`). Then it draws with WebGPU, and one console line says why. `'webgl'` and `'webgpu'` choose one. `'auto'` draws with WebGPU where the browser gives an adapter and every layer's look shader has a WGSL version, and with WebGL otherwise (one console warning says why); `scene.gpu.backend` says which. Look shaders must match the backend (`.frag` / GLSL on WebGL, `.wgsl` on WebGPU). Compute layers require WebGPU: `'webgl'` with one throws. Mismatches throw `WeedJS:` errors at scene load. Missing GPU device throws at Pixi init when the scene draws with WebGPU.
+A scene that does not set `config.renderer.backend` draws with WebGL, unless it needs WebGPU: a layer with a compute shader, or a layer's look shader with only a WGSL version (a `.wgsl` path, or a `{ webgl, webgpu }` map without `webgl`). Then it draws with WebGPU, and one console line says why. `'webgl'` and `'webgpu'` choose one; any other value (`'auto'` too) throws at scene load. `scene.gpu.backend` says which. Look shaders must match the backend (`.frag` / GLSL on WebGL, `.wgsl` on WebGPU). Compute layers require WebGPU: `'webgl'` with one throws. Mismatches throw `WeedJS:` errors at scene load. Missing GPU device throws at Pixi init when the scene draws with WebGPU.
 
 ### Buffer density example
 
@@ -1980,7 +1980,7 @@ assets: {
   tilemaps: {
     myTilemap: {
       json: '/assets/maps/overworld.json',
-      tileset: '/assets/maps/overworld_tileset.png',
+      png: '/assets/maps/overworld_tileset.png', // the tileset picture
     },
   },
 }

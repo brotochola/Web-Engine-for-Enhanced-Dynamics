@@ -610,7 +610,8 @@ export class NavGrid {
    * @param {number} ty - Target world Y position
    * @param {Object} outVec - Output vector {x, y} to fill
    *
-   * If flowfield exists: outVec = normalized direction vector (-1, 0, or 1 per axis)
+   * If flowfield exists: outVec = the cell's vector, each axis -1..1 (not normalized): the average of the 3 x 3
+   * cells' steps (-1, 0 or 1 per axis) around it; on a wall cell, its own step toward the nearest walkable neighbour
    * If flowfield not ready: outVec = {x: 0, y: 0}, requests calculation
    *
    * @example
