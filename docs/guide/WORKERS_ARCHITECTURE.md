@@ -19,7 +19,7 @@ writer, so the hot paths take no locks.
 | `spatialWorker`            |  0..N | No             | The spatial hash grid and each entity's neighbor list. **0** makes no grid                |
 | `physics`                  |  0..1 | No             | Box2D 3.2 and LiquidFun (WebAssembly): steps the world, contacts, joints, the published pose. **0** when `physics.enabled` is `false` |
 | `logicWorker`              |  1..N | **Yes**        | `tick()`, hooks, collision callbacks, entity messages; logic 0 also keeps the active lists |
-| `particleWorker`           |     1 | No             | Bullets' flight and hits, decal stamps, attached and swaying decorations, navigation, cell sleeping |
+| `particleWorker`           |     1 | No             | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
 | `preRenderWorker`          |     1 | No             | Culling and the render queues: sprite rows, animation records, shadow casters, lights in view, wall polygons |
 | `pixiWorker` (the renderer) |    1 | No             | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU                        |
 | `audioMixerProcessor`      |     1 | No             | An AudioWorklet on the browser's audio thread that mixes the sounds                       |
@@ -75,7 +75,8 @@ What each thread hands to the others:
 | Logic                        | particle                        | path and flowfield requests                       | one request ring per logic worker               |
 | Particle                     | logic                           | bullet impacts                                    | the impact ring                                 |
 | Particle                     | pre-render                      | the decorations the CPU draws, in view            | a published list                                |
-| Particle                     | renderer                        | decal tiles, the bullets' ends                    | the decal tiles and their dirty flags, the table of ends |
+| Particle                     | renderer                        | the bullets' ends                                 | the table of ends                               |
+| Any thread                   | renderer                        | `Decal.stamp` calls                               | the decal stamp ring                            |
 | Pre-render                   | renderer                        | the render queues, the camera, lights, wall polygons | two buffers and `renderQueueSync`            |
 | Any thread                   | audio thread                    | sounds to play                                    | the sound slots                                 |
 
@@ -239,19 +240,15 @@ side jobs that need no game code.
    grid. A hit writes an impact (target, damage, point, shooter) into the impact ring, then publishes the ring's count
    for the logic workers (`onGotShot`). A bullet that hit, ran out its lifespan, left the world or was despawned ends,
    and its end goes into the table the renderer reads: the bullet itself is drawn as a GPU particle.
-3. **Decals.** From the particle rings it works out where and how each `stayOnTheFloor` particle lands (the same recipe
-   the GPU draws it from), and stamps it, with the `Decal.stamp` calls of every thread, into the decal tiles in one
-   WebAssembly call, marking the tiles it changed for the renderer.
-4. **Sway** of the decorations the CPU draws.
-5. **Navigation.** The logic workers' path and flowfield requests (a ring per logic worker; a message when the sender
+3. **Sway** of the decorations the CPU draws.
+4. **Navigation.** The logic workers' path and flowfield requests (a ring per logic worker; a message when the sender
    has no ring or it is full) are computed into `navigationData`: flowfields in WebAssembly, A\* paths. Walkability is
    rebuilt on request (`REBUILD_FROM_INDICES`).
-6. **Cell sleeping** flags, when `spatial.cellSleeping` is on.
+5. **Cell sleeping** flags, when `spatial.cellSleeping` is on.
 
 It reads the pose snapshot (without marking it taken: that is pre-render's), `DecorationComponent`, `BulletComponent`,
 `Transform`, `Collider`, the grid, the particle rings and the camera. It writes the visible decorations' list, the
-impact ring, the bullets' table of ends, `decalsTilesRGBA` and `decalsTilesDirty`, `navigationData`,
-`cellSleepingBuffer`, `particleStats` and its frame-rate slot. Its cull uses the same camera pre-render draws (a follow
+impact ring, the bullets' table of ends, `navigationData`, `cellSleepingBuffer`, `particleStats` and its frame-rate slot. Its cull uses the same camera pre-render draws (a follow
 snapped to the latched pose) and the same `preRender.cullingRatio` margin.
 
 ---
@@ -326,8 +323,9 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
    read it.
 3. **Every frame:** apply the renderer's live controls (`renderer.renderScale`, `renderer.autoQuality`,
    `renderer.atlasMipmapFilter`), move the camera, read the GPU particles of every thread's ring and the bullets' ends,
-   apply the layers' alpha, blend and z changes (each a dirty flag it clears), and upload the decal tiles the particle
-   worker marked dirty.
+   apply the layers' alpha, blend and z changes (each a dirty flag it clears), and keep the floor's decals: it drains
+   the decal stamp ring, works out where each `stayOnTheFloor` particle lands (the GPU does, from the same recipe it
+   draws the particle from) and draws both into its pages of decal tiles, on the GPU, before the passes that draw them.
 4. **On a new queue** (or on resume, or before the first one): the layers' resolution, the texture lookup, then the
    lights (`lighting.updateInterval` may spread them over frames), the sprites, the shadows, the custom layers, the
    lighting into its texture and the glows. A frame with no new queue skips this work, which would draw the same pixels.
@@ -355,7 +353,7 @@ drawn the same way, their heads stopped where the particle worker says they ende
 - the `SpriteRenderer.zIndex` and `DecorationComponent.owner` columns (the painter, the lighting's entity ids);
 - the decorations' dirty marks and `DecorationComponent`, for its copy of the world's decorations;
 - the particle rings of every thread and the bullets' table of ends;
-- the decal tiles and their dirty flags;
+- the decal stamp ring (the floor itself lives on the GPU, in its own pages);
 - LiquidFun's particles (density layers, the liquid's light);
 - `visibleLightsData`, the wall rows, the sun, the lighting and renderer controls, the layers' config and shader
   uniforms (each with a dirty flag);
@@ -385,7 +383,7 @@ particle worker keep stepping while the tab is merely hidden; pre-render builds 
 renderer took, so it idles until the canvas presents again.
 
 On the renderer, `presenting: false` stops the ticker (unless `pause()` already did); the current `update()` returns
-before taking a queue or doing any GPU work: compute layers, lighting targets, decal uploads, the present. The
+before taking a queue or doing any GPU work: compute layers, lighting targets, the decal stamps, the present. The
 presenting flag stops the clock; it does not `unconfigure`. The presenting message is what releases the swapchain.
 Skipping only the present is not enough: a WebGPU fluid dispatch in a background tab will reset the GPU process.
 `presenting: true` sends `{ msg: 'rebindSurface' }` first (WebGPU `configure`; WebGL nothing), then starts the ticker if

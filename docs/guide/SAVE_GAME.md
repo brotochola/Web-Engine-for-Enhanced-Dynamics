@@ -95,9 +95,9 @@ Save code lives under `src/core/save/`:
 | IndexedDB (`weed-saves`) | Compressed save blobs |
 | `localStorage` (`weed.save.catalog`) | Slot metadata only (`id`, `scene`, `savedAt`, `bytes`, `engineVersion`, `entityCount`) |
 
-## Wire format (`SAVE_FORMAT_VERSION = 11`)
+## Wire format (`SAVE_FORMAT_VERSION = 12`)
 
-`SAVE_FORMAT_VERSION` lives in `src/core/save/entitySaveSnapshot.js`. The current value is **11** (11: LiquidFun particles' lifespans and viscous scales, the pins spawn configs gave, `Transform.z` and `localZ`, `.lpc` ids in declaration order, no LPC direction column, the names of everything a save holds by its place in a list; 10: a sprite's sheet and animation ids 16 bits, 65 535 of each, and the sprite names' ids with them; 9: META without the layout hint; 8: the sim clock; 7: decal tiles deflated; 6: entities by columns). Decode throws on any other version, naming it: a save made by another build does not load.
+`SAVE_FORMAT_VERSION` lives in `src/core/save/entitySaveSnapshot.js`. The current value is **12** (12: decal tiles premultiplied RGBA8, read back from the GPU; 11: LiquidFun particles' lifespans and viscous scales, the pins spawn configs gave, `Transform.z` and `localZ`, `.lpc` ids in declaration order, no LPC direction column, the names of everything a save holds by its place in a list; 10: a sprite's sheet and animation ids 16 bits, 65 535 of each, and the sprite names' ids with them; 9: META without the layout hint; 8: the sim clock; 7: decal tiles deflated; 6: entities by columns). Decode throws on any other version, naming it: a save made by another build does not load.
 
 Outer file (little-endian):
 
@@ -123,7 +123,7 @@ repeat:
 | 4 | ENTITIES | u8 layout, then one table per entity type: its indices, then per component its fingerprint and per field its kind, elements per entity, entity-id flag and values (see below) |
 | 5 | JOINTS | packed joint records |
 | 6 | LIQUIDFUN | typed particle (lifespans included), group, pair and render buffers |
-| 7 | DECALS | sparse tiles, each its RGBA bytes deflated (deflate-raw) or raw |
+| 7 | DECALS | sparse tiles, each its premultiplied RGBA8 bytes deflated (deflate-raw) or raw; empty tiles are left out |
 | 12 | NAV | walkability bytes plus grid width, height, and cell size |
 | 13 | TIME | `Time.scale` (f32), then `Time.simNowMs` (f64); NaN for one the save did not have |
 | 15 | TWEENS2 | u8 layout version, then active tween slots with a u32 entity (entityIdWidth 32) |
@@ -209,7 +209,7 @@ A save that fails reloads without state, with a warning. If the saved state is g
 
 ## When the GPU is lost
 
-A driver reset (Windows restarts a GPU that hangs), a laptop switching GPUs, too many WebGL contexts in one browser or a phone sending the tab to the background can take the GPU from the page. The simulation does not live on the GPU, so the engine keeps the game: it saves the running world in memory, the way a hot reload does (every entity at its own index, plain instance fields, joints, LiquidFun, decals, `onSaveGame`), and loads the same scene again from that save with the same `data`. On WebGPU that happens at once and the new renderer asks for a new device; on WebGL it waits for the browser to give the context back (up to 10 s). `onLoadGame(payload)` runs as after a hot reload, with `payload.allEntitiesRestored === true` and `payload.restartReason === 'gpuLost'`. If the browser does not give the GPU back, or it is lost again within 10 s of the restart, the engine shows its error instead.
+A driver reset (Windows restarts a GPU that hangs), a laptop switching GPUs, too many WebGL contexts in one browser or a phone sending the tab to the background can take the GPU from the page. The simulation does not live on the GPU, so the engine keeps the game: it saves the running world in memory, the way a hot reload does (every entity at its own index, plain instance fields, joints, LiquidFun, `onSaveGame`; not the decals: the floor lived on the GPU, so the restart comes back with a clean floor), and loads the same scene again from that save with the same `data`. On WebGPU that happens at once and the new renderer asks for a new device; on WebGL it waits for the browser to give the context back (up to 10 s). `onLoadGame(payload)` runs as after a hot reload, with `payload.allEntitiesRestored === true` and `payload.restartReason === 'gpuLost'`. If the browser does not give the GPU back, or it is lost again within 10 s of the restart, the engine shows its error instead.
 
 ## Debug UI
 
@@ -227,7 +227,7 @@ Logical payload (after decode) includes:
 - `entities[]` — one table per entity type: `typeName`, `indices` (a Uint32Array of the entities' indices when saved, which joints, entity-id fields and camera follow are remapped from) and `components[]`, each with its `name`, `fingerprint` and `fields[]` (`name`, `length` elements per entity, `entityId`, and `values`, a typed array of the field's own kind). Plain data: a table crosses `postMessage` as it is, and its arrays are transferable
 - `joints[]` — full SoA dump via `Joint.serializeActive()`, recreated after entity spawn
 - `liquidFun` — typed-array snapshot from the physics worker; `null` when the scene has no LiquidFun
-- `decals` — optional sparse DECALS tilemap (`tiles[]` with `fmt: 'deflate'|'raw'` + `bytes: Uint8Array`)
+- `decals` — optional sparse DECALS tilemap (`tiles[]` with `fmt: 'deflate'|'raw'` + `bytes: Uint8Array`), premultiplied RGBA8 read back from the GPU through the Pixi worker, empty tiles left out. A save made by a GPU-loss restart, or while the GPU is lost, carries no decals (warned once)
 
 A load copies what it sends to the workers, so the payload stays whole: a checkpoint kept in memory can be loaded as many times as the game likes.
 
@@ -237,7 +237,7 @@ LiquidFun WASM source: the sibling `Box2d_3.2_C_-_liquidfun` tree (`wasm_wrapper
 
 - **Joints:** the active Weed joint pool is saved and restored (distance, revolute, prismatic, weld) with entity-index remapping. A Box2D contact manifold dump is not saved.
 - **LiquidFun:** particle pos/vel/flags, lifespans (after a load a particle dies when it would have died anyway, and a fading one goes on from the alpha it had), each particle's viscous scale, render tint/texture/scale/alpha, plus group slots, per-particle `groupIndex` / elastic `restOffset`, and spring/barrier pair graphs.
-- **Decals:** sparse non-empty DECALS tiles, each tile's RGBA bytes deflated (the browser's CompressionStream, exact, several tiles at a time); a save kept in memory (`decalsCompressed: false`) keeps them raw; layout mismatch skips restore.
+- **Decals:** sparse non-empty DECALS tiles, each tile's premultiplied RGBA8 bytes read back from the GPU through the Pixi worker (empty tiles left out) and deflated (the browser's CompressionStream, exact, several tiles at a time); a save kept in memory (`decalsCompressed: false`) keeps them raw; layout mismatch skips restore. A GPU-loss save, or one made while the GPU is lost, carries no decals, and the restart comes back with a clean floor (warned once).
 - **Shared resources:** the whole SAB for each bound class. A missing name or a different byte length skips that resource. Applied before logic0 restores the entities (so restore-time `onDespawned` / `onSpawned` hooks read the saved values) and again after it, so the load ends on exactly the saved bytes whatever those hooks wrote (a kill counter in `onDespawned` does not drift on every load).
 - **Chains, extra fixtures, custom meshes:** only for entities that are in the save. Restore writes them onto the new entity index. A saved entity with no chain, no extra fixtures, or no custom mesh has that data cleared, so an `onSpawned` default does not survive a save that removed it.
 - **Nav:** walkability only. Flow fields and paths are caches and are invalidated. A width, height, or cell-size mismatch skips the grid. Applied before and again after the entity restore, like shared resources. A `REBUILD_FROM_INDICES` posted from `create()` has already run; one posted from `onLoadGame` replaces the restored grid.
