@@ -385,6 +385,8 @@ export function createGlBackend(canvas) {
       indexCount,
       vertexCount: perVertex.count,
       instanceCount,
+      // spec.points: `instances.count` points, one vertex each (gl_VertexID), not instanced quads.
+      points: Boolean(spec.points),
       blend: spec.blend || ['none'],
       clear: spec.clear || null,
       depth: Boolean(spec.depthTarget),
@@ -419,7 +421,8 @@ export function createGlBackend(canvas) {
       gl.bindTexture(h.units[u].target, h.units[u].tex);
     }
     gl.bindVertexArray(h.vao);
-    if (h.indexCount > 0) gl.drawElementsInstanced(gl.TRIANGLES, h.indexCount, gl.UNSIGNED_SHORT, 0, h.instanceCount);
+    if (h.points) gl.drawArrays(gl.POINTS, 0, h.instanceCount);
+    else if (h.indexCount > 0) gl.drawElementsInstanced(gl.TRIANGLES, h.indexCount, gl.UNSIGNED_SHORT, 0, h.instanceCount);
     else gl.drawArraysInstanced(gl.TRIANGLES, 0, h.vertexCount, h.instanceCount);
     gl.bindVertexArray(null);
   }

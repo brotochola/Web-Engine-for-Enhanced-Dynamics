@@ -62,6 +62,9 @@ export function readLandingParams(search) {
     tilesWide: Math.max(64, Math.ceil(num('tilesWide', 64) / 64) * 64),
     tilesHigh: Math.max(1, Math.floor(num('tilesHigh', 64))),
     pageRead: q.get('pageRead') === 'late' ? 'late' : 'always',
+    // prim=points (WebGL only): one point a candidate's quadrant (gl_VertexID, gl_PointSize the stamp's side, the uv
+    // from gl_PointCoord) in place of an instanced quad of four vertices.
+    prim: q.get('prim') === 'points' ? 'points' : 'quads',
     samples: Math.max(3, Math.floor(num('samples', 12))),
     targetMs: Math.max(2, num('targetMs', 25)),
     maxK: Math.max(1, Math.floor(num('maxK', 512))),
@@ -119,8 +122,66 @@ function stampTexture() {
   return { data, width: size, height: size };
 }
 
+/** The pass as points in GLSL (WebGL 2): one vertex a candidate's quadrant. */
+function glslPoints(p) {
+  const k = Math.round(Math.sqrt(p.quadrants));
+  const late = p.pageRead === 'late';
+  const vertex = `
+in vec2 aQuad;
+uniform highp sampler2D uLanding;
+uniform highp usampler2D uPageTable;
+uniform vec2 uWindow;
+uniform vec4 uPage;
+uniform vec4 uTiles;
+flat out vec4 vSlot;
+const int QUADRANTS = ${p.quadrants};
+const int K = ${k};
+void main() {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  gl_PointSize = 0.0;
+  vSlot = vec4(0.0);
+  int candidate = gl_VertexID / QUADRANTS;
+  int quadrant = gl_VertexID - candidate * QUADRANTS;
+  vec4 row = texelFetch(uLanding, ivec2(candidate & 2047, candidate >> 11), 0);
+  float tile = uTiles.x;
+  bool lands = row.x > uWindow.x && row.x <= uWindow.y;
+  ivec2 base = ivec2(floor(row.yz / tile - 0.5 * float(K - 1)));
+  ivec2 t = clamp(base + ivec2(quadrant % K, quadrant / K), ivec2(0), ivec2(int(uTiles.y) - 1, int(uTiles.z) - 1));
+  uint word = 0u;
+  ${late ? 'if (lands) ' : ''}word = texelFetch(uPageTable, t, 0).r;
+  float half_ = 0.5 * uPage.w * tile / uPage.y;
+  vec2 origin = vec2(t) * tile;
+  bool reaches = row.y + half_ > origin.x && row.y - half_ < origin.x + tile && row.z + half_ > origin.y && row.z - half_ < origin.y + tile;
+  if (!lands || word == 0u || !reaches) return;
+  int slot = int(word & 0xffffu) - 1;
+  int slots = int(uPage.z);
+  vec2 slotOrigin = vec2(float(slot % slots), float(slot / slots)) * uPage.y;
+  vec2 inSlot = (row.yz - origin) * (uPage.y / tile);
+  vec2 pos = slotOrigin + inSlot;
+  gl_Position = vec4(pos / uPage.x * 2.0 - 1.0, 0.0, 1.0);
+  gl_PointSize = uPage.w;
+  vSlot = vec4(slotOrigin, slotOrigin + uPage.y);
+}
+`;
+  const fragment = `#version 300 es
+precision highp float;
+flat in vec4 vSlot;
+uniform sampler2D uStamp;
+out vec4 finalColor;
+void main() {
+  vec4 t = texture(uStamp, gl_PointCoord);
+  vec2 at = gl_FragCoord.xy;
+  if (at.x < vSlot.x || at.y < vSlot.y || at.x >= vSlot.z || at.y >= vSlot.w) discard;
+  float a = t.a * 0.8;
+  finalColor = vec4(t.rgb * vec3(0.8, 0.05, 0.05) * a, a);
+}
+`;
+  return { vertex, fragment };
+}
+
 /** The pass in GLSL (WebGL 2). */
 export function glsl(p) {
+  if (p.prim === 'points') return glslPoints(p);
   const k = Math.round(Math.sqrt(p.quadrants));
   const late = p.pageRead === 'late';
   const vertex = `
@@ -337,6 +398,7 @@ async function run() {
             wgsl: { code: wgslCode, vertexEntry: 'mainVert', fragmentEntry: 'mainFrag' },
             vertex: quad,
             instances: { count: n * p.quadrants },
+            points: p.prim === 'points',
             textures: { uLanding: key, uPageTable: 'pageTable', uStamp: 'stamp' },
             uniforms: {
               uWindow: [PREV_NOW, NOW],
