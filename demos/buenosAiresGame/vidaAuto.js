@@ -2,14 +2,16 @@
 // (explosion.js) can hurt cars without importing danos.js, which imports explosion.js.
 
 import { AutoState } from '../buenosAiresScene/town.js';
+import { playerIndex } from './busqueda.js';
 
 const { Component, Transform } = WEED;
 
-/** A car's health, 0 to 1, and whether it burns. */
+/** A car's health, 0 to 1, whether it burns, and whether the player has hurt it (its blast is the player's doing then). */
 export class DanoState extends Component {
   static ARRAY_SCHEMA = {
     health: Float32Array,
     burning: Uint8Array,
+    byPlayer: Uint8Array,
   };
 }
 
@@ -23,9 +25,20 @@ export const BURN_PER_S = 0.06;
 /** A car's blast. */
 export const CAR_BLAST = { radius: 30, particles: 1000 };
 
-/** Take `amount` of car `index`'s health (not below 0). */
-export function damageCar(index, amount) {
+/** Whether a bullet or a rocket of `ownerId` is the player's. */
+export function fromPlayer(ownerId) {
+  return ownerId >= 0 && ownerId === playerIndex();
+}
+
+/** Whether `other`, what a car crashed into, is the player's car (a player on foot run over is not the player's doing). */
+export function rammedByPlayer(other) {
+  return other >= 0 && other === playerIndex() && AutoState.car[other] === 1;
+}
+
+/** Take `amount` of car `index`'s health (not below 0); `byPlayer` when the player did it. */
+export function damageCar(index, amount, byPlayer = false) {
   if (AutoState.car[index] !== 1 || Transform.active[index] !== 1) return;
+  if (byPlayer) DanoState.byPlayer[index] = 1;
   const health = DanoState.health[index] - amount;
   DanoState.health[index] = health > 0 ? health : 0;
 }

@@ -14,6 +14,7 @@
 import { PersonaState } from '../buenosAiresScene/town.js';
 import { MUZZLE_FLASH } from './effects.js';
 import { explosion } from './explosion.js';
+import { playerIndex } from './busqueda.js';
 
 const {
   GameObject, Component, RigidBody, Collider, CollisionListener, SpriteRenderer, Transform, BulletPool, Flash, ParticleEmitter, rng,
@@ -160,7 +161,7 @@ export class Cohete extends GameObject {
     const i = this.index;
     if (CoheteState.exploded[i] === 1) return;
     CoheteState.exploded[i] = 1;
-    explosion(this.x, this.y, ROCKET_BLAST.radius, ROCKET_BLAST.particles);
+    explosion(this.x, this.y, ROCKET_BLAST.radius, ROCKET_BLAST.particles, CoheteState.owner[i] === playerIndex());
     this.despawn();
   }
 }

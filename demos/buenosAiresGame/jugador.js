@@ -14,6 +14,7 @@ import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import { hitCar, hitPerson } from './effects.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
+import { fromPlayer } from './vidaAuto.js';
 import { Civil, DEATH, killCivil, stampLyingBody } from './civil.js';
 import { RESPAWN_MS, WANTED_FOR, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, startOver, wanted } from './busqueda.js';
 import { WEAPONS, fire } from './armas.js';
@@ -394,7 +395,7 @@ export class AutoJugador extends Auto {
   /** A bullet in a car the player left: sparks and glass, as any car's. */
   static onGotShot(i, damage, hitX, hitY, ownerId) {
     hitCar(hitX, hitY, ownerId);
-    damageCar(i, BULLET_DAMAGE);
+    damageCar(i, BULLET_DAMAGE, fromPlayer(ownerId));
   }
 
   onSpawned(config = {}) {
@@ -406,6 +407,7 @@ export class AutoJugador extends Auto {
     this.conduccionState.weapon = config.weapon || 0;
     DanoState.health[this.index] = config.health ?? 1;
     DanoState.burning[this.index] = 0;
+    DanoState.byPlayer[this.index] = 0;
     if (config.vx || config.vy) {
       this.rigidBody.vx = config.vx || 0;
       this.rigidBody.vy = config.vy || 0;
@@ -450,9 +452,10 @@ export class AutoJugador extends Auto {
     const dvy = RigidBody.vy[other] - RigidBody.vy[index];
     const damage = crashDamage(Math.sqrt(dvx * dvx + dvy * dvy));
     if (damage <= 0) return;
-    damageCar(index, damage);
+    const byPlayer = AutoState.drives[index] === 1;
+    damageCar(index, damage, byPlayer);
     // A parked car hears no collisions: it is hurt from here. A driving one hurts itself (AutoIAJuego).
-    if (AutoState.car[other] === 1 && !GameObject.is(other, AutoIA) && !GameObject.is(other, AutoJugador)) damageCar(other, damage);
+    if (AutoState.car[other] === 1 && !GameObject.is(other, AutoIA) && !GameObject.is(other, AutoJugador)) damageCar(other, damage, byPlayer);
   }
 
   onCollisionStay(other) {

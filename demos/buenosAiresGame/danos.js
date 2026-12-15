@@ -12,7 +12,8 @@
 import { AutoState, META } from '../buenosAiresScene/town.js';
 import { CARS } from '../img/autos/index.js';
 import { explosion } from './explosion.js';
-import { DanoState, BULLET_DAMAGE, SMOKES_UNDER, BURNS_UNDER, BURN_PER_S, CAR_BLAST, damageCar } from './vidaAuto.js';
+import { DanoState, BULLET_DAMAGE, SMOKES_UNDER, BURNS_UNDER, BURN_PER_S, CAR_BLAST, damageCar, fromPlayer } from './vidaAuto.js';
+import { WANTED_FOR, wanted } from './busqueda.js';
 
 export { DanoState, BULLET_DAMAGE, SMOKES_UNDER, BURNS_UNDER, BURN_PER_S, CAR_BLAST, damageCar };
 
@@ -117,9 +118,12 @@ export function blowUp(index) {
   const sheet = wreckOf(WEED.SpriteRenderer.getSpritesheetName(index));
   const vx = RigidBody.vx[index];
   const vy = RigidBody.vy[index];
+  // The player's doing when the player hurt it (shot, rammed, blown); then the police want them more.
+  const byPlayer = DanoState.byPlayer[index] === 1;
+  if (byPlayer) wanted(AutoState.police[index] === 1 ? WANTED_FOR.PATROL_CAR : WANTED_FOR.CAR);
   GameObject.despawn(index);
   AutoQuemado.spawn({ x, y, rotation, sheet, vx, vy });
-  explosion(x, y, CAR_BLAST.radius, CAR_BLAST.particles);
+  explosion(x, y, CAR_BLAST.radius, CAR_BLAST.particles, byPlayer);
 }
 
 // ---- the wrecks ----

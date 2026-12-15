@@ -27,8 +27,11 @@ const CAR_HURT_AT_MIDDLE = 1.1;
 /** Box2D's push: a share of a body's width a px of it (a person at the middle takes about 400 px/s). */
 const IMPULSE_PER_LENGTH = 3000;
 
-/** Set off a blast at (x, y) on the floor: its fireball `radius` px, `particles` particles. From a logic worker. */
-export function explosion(x, y, radius, particles) {
+/**
+ * Set off a blast at (x, y) on the floor: its fireball `radius` px, `particles` particles. From a logic worker.
+ * `byPlayer`: its dead and the cars it hurts are the player's doing (a car the police blew up: not).
+ */
+export function explosion(x, y, radius, particles, byPlayer = true) {
   bigBlast(x, y, { particles, radius });
   Flash.spawnPreset(BLAST_FLASH, x, y, 20);
   const kills = radius * KILL_REACH;
@@ -43,7 +46,7 @@ export function explosion(x, y, radius, particles) {
     if (AutoState.car[i] === 1) {
       // The car's middle may be off the blast by half its length: it is hurt as if it were that much nearer.
       const reached = Math.max(0, distance - AutoState.floorHalfLength[i] * 0.5);
-      if (reached < hurtsCars) damageCar(i, CAR_HURT_AT_MIDDLE * (1 - reached / hurtsCars));
+      if (reached < hurtsCars) damageCar(i, CAR_HURT_AT_MIDDLE * (1 - reached / hurtsCars), byPlayer);
       continue;
     }
     if (i === player) {
@@ -55,9 +58,9 @@ export function explosion(x, y, radius, particles) {
     if (distance < radius * BURST_REACH) {
       // The nearer, the harder the kick: from twice the threshold at the middle to the threshold at the edge.
       const kick = GIB_KICK * (2 - distance / (radius * BURST_REACH));
-      burstCivil(i, (dx / distance) * kick, (dy / distance) * kick);
+      burstCivil(i, (dx / distance) * kick, (dy / distance) * kick, byPlayer);
     } else {
-      killCivil(i, (dx / distance) * 400, (dy / distance) * 400, DEATH.PUSHED);
+      killCivil(i, (dx / distance) * 400, (dy / distance) * 400, DEATH.PUSHED, byPlayer);
     }
   }
   Box2d.explode({ x, y, radius: radius * PUSH_REACH, impulsePerLength: IMPULSE_PER_LENGTH });

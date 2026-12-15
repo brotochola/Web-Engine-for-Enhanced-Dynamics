@@ -66,7 +66,10 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
   stays on the floor and it starts over where it started, healthy and wanted by nobody. In a car the car takes the
   bullets (and the player jumps out before it blows up).
 - The game's state (heat, stars, health, kills, which entity the player is) is in `PartidaState`, on one entity (the
-  police station, `Comisaria`) that every thread finds once: the HUD will read it there.
+  police station, `Comisaria`) that every thread finds once. The HUD (`hud.js`, up on the left) reads it there: the
+  stars, the health, the car's health at the wheel, the weapon and the kills; "Te mataron" while the player lies dead.
+- Only what the player does counts: a car the player shot or rammed blows up as the player's doing, one the police
+  shot or that ran into the player on foot does not (`DanoState.byPlayer`), and so do its blast's dead.
 - Shift+S reaches the scene although the engine's debug panel takes Shift+S for itself (the scene listens to the window).
 - The barrio's cars brake for the player as for anyone in their lane (it carries `PersonaState`).
 
@@ -84,6 +87,7 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 - `danos.js` and `vidaAuto.js`: the cars' health, smoke, fire, blast and wreck.
 - `explosion.js`: a blast (Big Blast's particles, a flash, Box2D's push, the dead).
 - `busqueda.js`: the game's state (`PartidaState`): heat and stars, the player's health, who the player is.
+- `hud.js`: the HUD.
 - `policia.js`: the station that runs the police (`Comisaria`), the officers (`Policia`) and the patrol cars (`Patrullero`).
 
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).

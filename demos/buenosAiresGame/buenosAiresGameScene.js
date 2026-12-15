@@ -8,6 +8,7 @@
 //   targets.js   the barrio's houses, trees, cars and objects, with what flies off them when shot
 //   effects.js   the shot, its flash, the blood
 //   policia.js   the police after the player by its stars (busqueda.js: the game's state)
+//   hud.js       the stars, the health, the weapon and the kills on the screen
 //
 // URL: what the Buenos Aires demo reads (?hour, ?people, ?resolution, ?backend=webgpu, ?focus=x,y: where the player
 // starts, ...), and ?zoom (2 by default, 0.5 to 2),
@@ -28,6 +29,7 @@ import { Granada, Molotov, Fuego } from './arrojables.js';
 import { bigBlastLayers, bigBlastTextures } from '../bigBlastScene/bigBlast.js';
 import { goreLayers } from '../lpcBlastScene/gore.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
+import { Hud } from './hud.js';
 
 const { Camera, Mouse, NavGrid } = WEED;
 
@@ -139,6 +141,9 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
   housesSeen = 0;
   housesBlocked = false;
   help = null;
+  /** The HUD (hud.js), null until create(); and when it next reads the game's state. */
+  hud = null;
+  nextHud = 0;
   /** The page's own keydown listener for Shift+S (shiftS), null until create(). */
   shiftKeys = null;
 
@@ -188,12 +193,18 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     // The demo's panel stays (H shows it), hidden from the start.
     this.panel?.toggle();
     this.showHelp();
+    if (typeof document !== 'undefined') this.hud = new Hud();
     this.letShiftSThrough();
   }
 
   update(dtRatio = 1) {
     super.update(dtRatio);
     this.blockHouses();
+    const now = performance.now();
+    if (this.hud && now >= this.nextHud) {
+      this.nextHud = now + 100;
+      this.hud.update();
+    }
   }
 
   /**
@@ -256,6 +267,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
   async destroy() {
     this.help?.remove();
     this.help = null;
+    this.hud?.remove();
+    this.hud = null;
     if (this.shiftKeys) window.removeEventListener('keydown', this.shiftKeys);
     this.shiftKeys = null;
     await super.destroy();

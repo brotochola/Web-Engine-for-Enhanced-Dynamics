@@ -11,6 +11,7 @@ import { Casa, Arbol, Prop, Semaforo, Fuente } from '../buenosAiresScene/townObj
 import { AutoIA, AutoEstacionado } from '../buenosAiresScene/cars.js';
 import { hitWall, hitCar, hitTree, hitMetal, hitThing } from './effects.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
+import { fromPlayer, rammedByPlayer } from './vidaAuto.js';
 
 const { RigidBody, Transform } = WEED;
 
@@ -51,6 +52,7 @@ export class FuenteJuego extends Fuente {
 function spawnHealthy(index, config) {
   DanoState.health[index] = config.health ?? 1;
   DanoState.burning[index] = 0;
+  DanoState.byPlayer[index] = 0;
 }
 
 function hurtTick(entity, deltaTime) {
@@ -72,7 +74,7 @@ export class AutoIAJuego extends AutoIA {
 
   static onGotShot(i, damage, hitX, hitY, ownerId) {
     hitCar(hitX, hitY, ownerId);
-    damageCar(i, BULLET_DAMAGE);
+    damageCar(i, BULLET_DAMAGE, fromPlayer(ownerId));
   }
 
   /** A crash hurts it by how fast the two met. */
@@ -80,7 +82,7 @@ export class AutoIAJuego extends AutoIA {
     super.onCollisionEnter(other);
     const dvx = RigidBody.vx[other] - RigidBody.vx[this.index];
     const dvy = RigidBody.vy[other] - RigidBody.vy[this.index];
-    damageCar(this.index, crashDamage(Math.sqrt(dvx * dvx + dvy * dvy)));
+    damageCar(this.index, crashDamage(Math.sqrt(dvx * dvx + dvy * dvy)), rammedByPlayer(other));
   }
 }
 
@@ -99,6 +101,6 @@ export class AutoEstacionadoJuego extends AutoEstacionado {
 
   static onGotShot(i, damage, hitX, hitY, ownerId) {
     hitCar(hitX, hitY, ownerId);
-    damageCar(i, BULLET_DAMAGE);
+    damageCar(i, BULLET_DAMAGE, fromPlayer(ownerId));
   }
 }

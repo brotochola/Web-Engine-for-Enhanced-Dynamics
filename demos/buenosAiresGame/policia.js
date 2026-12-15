@@ -20,6 +20,7 @@ import { AnimFsm, actionsOf } from './animacion.js';
 import { WEAPONS, fire } from './armas.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { hitCar } from './effects.js';
+import { fromPlayer, rammedByPlayer } from './vidaAuto.js';
 import { driveCar, handleLikeCarScene, rollToStop } from './jugador.js';
 import {
   PartidaState, SIGHT_PX, STAR_HEAT, UNSEEN_MS, partida, playerHealth, playerIndex, starsOf,
@@ -198,7 +199,7 @@ export class Patrullero extends Auto {
 
   static onGotShot(i, damage, hitX, hitY, ownerId) {
     hitCar(hitX, hitY, ownerId);
-    damageCar(i, BULLET_DAMAGE);
+    damageCar(i, BULLET_DAMAGE, fromPlayer(ownerId));
   }
 
   onSpawned(config = {}) {
@@ -209,6 +210,7 @@ export class Patrullero extends Auto {
     this.collider.visualRange = 0;
     DanoState.health[index] = 1;
     DanoState.burning[index] = 0;
+    DanoState.byPlayer[index] = 0;
     PatrulleroState.phase[index] = 0;
     PatrulleroState.stuckMs[index] = 0;
     PatrulleroState.backUpMs[index] = 0;
@@ -270,7 +272,7 @@ export class Patrullero extends Auto {
     const dvx = RigidBody.vx[other] - RigidBody.vx[index];
     const dvy = RigidBody.vy[other] - RigidBody.vy[index];
     const damage = crashDamage(Math.sqrt(dvx * dvx + dvy * dvy));
-    if (damage > 0) damageCar(index, damage);
+    if (damage > 0) damageCar(index, damage, rammedByPlayer(other));
   }
 }
 
