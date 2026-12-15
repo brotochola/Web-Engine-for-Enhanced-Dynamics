@@ -1,41 +1,40 @@
-# The simulation of frame N+1 beside the drawing of frame N (E-661): a plan
+# A pipeline across the workers (E-661): a plan
 
-Status: plan only, 2026-12-15, read on main `70c20153`. Nothing built or measured for it. FO-0 comes first and can
-stop the plan.
+Status: plan only, 2026-12-15, read on main `814d5ae0`. Rewritten for the owner's direction of R-2865. Nothing built
+or measured for it. FO-0 comes first, across every kind of scene, and can narrow or stop the plan.
 
 The frame chain (E-198, kept 2026-11-12, R-0927) makes each stage wait for this vsync's output of the stage before it.
-It wins input lag and CPU under normal load. At the edge it holds about 15 % fewer people than a free-running pipe (one
-capacity search a side, R-2859). This plan keeps the chain's order and its lag, and lets the stages run past the
-vsync: physics starts on logic's bell instead of the vsync, pre-render on physics' publish. The presentation of frame
-N then runs while logic and physics run frame N+1.
+It wins input lag and CPU under normal load; at the edge Predator holds about 15 % fewer people than a free-running pipe
+(one capacity search a side, R-2859). This plan turns the chain into a pipeline: each stage wakes on its predecessor's
+publish and works on its own frame, so a loaded frame costs its slowest stage, not the sum of the stages. Under normal
+load the stages still run one after another inside the vsync, as the chain does.
 
-**The owner's decisions (R-2860, 2026-12-15):** the engine must really work in parallel; this plan before E-657 (the
-MiscWorker), right after E-563 (the lighting worker, merged 2026-12-15). **The lag he accepts** (R-2864, later the same
-day, after reading this plan): one frame of input lag when everything fits the vsync, two at the edge, as in any
-engine (16.7 and 33.3 ms at 60 Hz). That replaces R-2860's "no more than the chain gives today". The pipe's 36 ms
-under normal load is still over it.
+**The owner's decisions.** R-2860: the engine must really work in parallel; this plan before E-657 (the MiscWorker),
+right after E-563 (the lighting worker, merged). R-2864 (one frame of lag, two at the edge) is replaced by **R-2865**:
+lag is no gate. Up to three frames (50 ms at 60 Hz) of input lag, of shadows behind sprites, or of physics behind the
+render is fine: measured and reported, three frames the ceiling. The goal is the most work in parallel, judged on every
+kind of scene (stress scenes, `bench:scoreboard`, measure:all, kernels), not on Predator alone.
 
-Related: [`HOW_WE_MEASURE.md`](./HOW_WE_MEASURE.md), [`ENGINE_CODE_RULES.md`](./ENGINE_CODE_RULES.md),
-[`LIGHTING_WORKER_PLAN.md`](./LIGHTING_WORKER_PLAN.md) (a worker that already steps on a publish),
-[`LOGIC_TO_PARTICLE_WORKER_PLAN.md`](./LOGIC_TO_PARTICLE_WORKER_PLAN.md) (E-657),
+Related: [`HOW_WE_MEASURE.md`](./HOW_WE_MEASURE.md), [`LIGHTING_WORKER_PLAN.md`](./LIGHTING_WORKER_PLAN.md) (a stage
+that steps on a publish), [`LOGIC_TO_PARTICLE_WORKER_PLAN.md`](./LOGIC_TO_PARTICLE_WORKER_PLAN.md) (E-657),
 [`../guide/WORKERS_ARCHITECTURE.md`](../guide/WORKERS_ARCHITECTURE.md) ("How a Frame Flows").
 
 ## In short
 
-- **What starts a frame.** Logic stays on the vsync and reads this vsync's input, as today. Physics starts when every
-  logic worker has finished (logic's bell). Pre-render starts when physics publishes the pose. The lighting worker
-  already starts on pre-render's publish. Pixi stays on its vsync and its queue wait.
-- **What overlaps.** When the four stages do not fit in a vsync, they no longer drop to last vsync's data. Physics' step
-  may run past the next vsync while logic's next frame starts on time. Pre-render and Pixi of N run beside logic and
-  physics of N+1. Physics gets a whole vsync for one step (the pipe's limit); the input's path stays the chain's.
-- **The capture.** Physics, at its wake, copies the frame's positions (every entity's Transform pose, the activity
-  bytes, the spawn generation, the camera, the clock) into the pose slot it will publish. The presentation reads
-  positions only from there. About 26 bytes an entity, 1.5 MB a frame in Predator heavy. Sprite statics stay live:
-  their dirty marks already tolerate a setter racing the emit (N-459), and a copy of them would be about 7 MB.
-- **Lag.** Normal load: today's timeline plus the capture, 5.2 to 5.9 ms predicted (5.2 and 5.6 on record). Heavy: 27
-  to 29 ms predicted on both paths, against 28.3 and 28.5 on record for the faster path only.
-- **Frame rate.** Heavy: physics' own step (15.4 to 16.4 ms) limits every model; 57 to 59.5 fps as today. The gain is
-  at the edge: the pipe's capacity (crowd 2.75 on record) with the chain's lag.
+- **Stages and their frames at load:** logic N+2 (on the vsync, this vsync's input), physics N+1 (wakes on logic's
+  bell), pre-render N (wakes on the pose's publish), Pixi N (or N−1 if it becomes its own stage), lighting's casters
+  N−1 or N−2 (as today). Spatial and the particle worker (bullets, navigation; later the MiscWorker) run beside the
+  path, waited for by nobody. Frames are merged, never queued. Under normal load every stage is on N in one vsync.
+- **Tear-free reads:** the last logic worker to finish copies the frame's positions into a ring of five capture slots
+  (about 24 bytes an entity: 0.4 MB a frame in Predator normal, 1.3 MB heavy).
+- **The pipe's waste is not repeated:** a stage runs only on a new input, and under normal load the wakes keep the
+  stages in sequence, as the chain does (the pipe's ~6 ms more CPU a frame looks like every worker contending on
+  the same vsync; FO-0 attributes it).
+- **Particles and bullets are a freedom:** emits are drawn by age from their birth stamp, so Pixi needs no order
+  against the same frame's sprites; drawn at the drawn frame's clock, a burst shows with its own frame's sprites.
+- **Where it pays:** where the path's stages sum past a vsync while each fits one: physics-bound gameplay (Predator
+  crowd 2.5: sum 21.7 ms, largest 10.4), render-bound scenes at their edge. Logic-, spatial-, lighting- and GPU-bound
+  scenes gain little; FO-0 shows that none loses.
 
 ## What is on record
 
@@ -49,323 +48,374 @@ Predator by night (`light3d=1&hour=22`), GTX 1650, headless Chromium, `--src` (R
 | INPUT_LAG_MS (an input every 50 ms), normal / heavy | 5.2, 5.6 / 28.3, 28.5 ms | 36.5, 35.9 / 42.3, 38.8 ms |
 | Process CPU a presented frame, normal | 22.0, 23.6 ms | 30.1, 28.3 ms |
 | Physics' own step, heavy | 15.4 to 16.4 ms, 57 to 59.5 fps | the same |
-| Capacity (`runCapacity` predatorNight, one search a side) | crowd 2.4; at 2.5 physics p99 27.39 ms | crowd 2.75; at 2.85 physics p99 18.5 |
+| Capacity (`runCapacity` predatorNight, one search a side) | crowd 2.4 | crowd 2.75 |
 
-- **At crowd 2.5 physics does not wait for logic** (R-1104): its budget is below zero; it starts on the vsync and
-  publishes about 14 ms in. **Heavy, after LW-9** (R-2862): pre-render's own step 4.98 ms, lighting 2.80, Pixi 4.09.
-  Logic's own step at crowd 2.5: 2.04 ms (R-2497).
-- **N-674** (side B of a Predator sitting played a busier battle), kept 2026-12-15 (16698549, R-2863): the fight drifts
-  from the save (physics' awake bodies 2 660 to 13 596 in one A/A), so the ABAB runner reports physics and spatial, not
-  judged, when the two sides' battles differ by more than 25 %. Physics' own step is judged on a physics stress scene.
+- **R-0927** (the chain's keep): chained, each worker's own step fell 20 to 36 % (spatial 3.75 to 2.90 ms, physics 4.40
+  to 3.24, pre-render 2.88 to 1.80, Pixi −30.5 %, logic −27.4 %): the same work costs more when every worker runs at once.
+- **At crowd 2.5 physics does not wait for logic** (R-1104): its budget is below zero; it starts on the vsync, steps
+  logic's previous forces and publishes about 14 ms in. **Heavy, after LW-9** (R-2862): pre-render 4.98 ms, lighting
+  2.80, Pixi 4.09. Logic at crowd 2.5: 2.04 ms (R-2497).
+- **N-674** (16698549, R-2863): the ABAB runner leaves Predator's physics and spatial unjudged when the two sides'
+  battles differ by more than 25 %; physics is judged on physics stress scenes.
 
 ## The frame today
 
-### Who starts each frame
+- **Every worker runs on its own `requestAnimationFrame`** (`AbstractWorker.scheduleNextFrame`; the physics host's
+  `gameLoop`; Pixi through Pixi's ticker; main through `Scene.startMainLoop`), within 0.1 to 0.2 ms of each other
+  (R-0927, R-1218). The lighting worker steps on pre-render's publish (`Atomics.waitAsync`, LW-8, `FREE_RUNNING_LAG` 2).
+- **No fixed timestep.** Logic's dt is its wall time since its last frame, 0 to 100 ms. Physics' dt is its own wall
+  delta, capped at 1/20 s, split into steps of at most 1/30 s (`splitFrameDt`; one step once a step costs over 16.7 ms,
+  N-264). The sim clock (`Time.simNowMs`) moves at main's frame.
+- **The waits:** logic up to `min(period / 8, ~0.95 ms)` for main's input (E-219); its frame end adds to
+  `frameChain[0]` and rings the bell `frameChain[2]`; physics waits for every logic worker (`waitForLogic`, answering
+  sync queries meanwhile), pre-render for the pose, Pixi for the queue, each on a budget whose overrun turns the wait off
+  for a while. Spatial and the particle worker wait for nobody (the particle worker starts about 16 ms late on a third
+  of Predator's frames, R-2507). On Windows a timed wait of 1 ms or more that nobody notifies sleeps about 15 ms.
 
-- **Every worker runs on its own `requestAnimationFrame`**: `AbstractWorker.scheduleNextFrame` (logic, spatial,
-  pre-render, particle), the physics host's `gameLoop` (`physicsHostImpl.js`), Pixi through Pixi's ticker
-  (`onCustomSchedulerStart`), main through `Scene.startMainLoop`. They fire within 0.1 to 0.2 ms of each other (R-0927,
-  R-1218). `fixedFps` and `noLimitFPS` replace the rAF with a timer; Predator uses neither.
-- **The exception:** the lighting worker steps on pre-render's publish (`LightingWorker.scheduleNextFrame`,
-  `Atomics.waitAsync`, LW-8).
-- **No fixed timestep.** Logic's dt is its wall time since its last frame, 0 to 100 ms (`updateFrameTiming`).
-  Physics' dt is its own wall delta, capped at 1/20 s and split into steps of at most 1/30 s (`splitFrameDt`, B7; one
-  step once a step costs over 16.7 ms, N-264). After a missed vsync the next frame steps a double dt. The sim clock
-  (`Time.simNowMs`) moves at main's frame (`Time._stepSimFrame`).
+What the presentation reads, and what tears once it runs beside the next frame's logic:
 
-### The waits, in order
-
-1. **Logic waits for main's frame** (`LogicWorker.beforeUpdate`, E-219): at most `min(period / 8, about 0.95 ms)` on
-   `frameChain[1]`. Chrome dispatches pointer events just before main's rAF.
-2. **Logic's frame end** (`afterUpdate`): `frameChain[0]` plus one, and the bell `frameChain[2]` rings.
-3. **Physics waits for every logic worker** (`waitForLogic`, `weedjsPost.js`): asleep on the bell, answering sync
-   queries between rings (`serviceChainQueries`). Budget `min(period − step − 6, 0.4 · period)`, none under 0.5 ms; a
-   timeout turns it off for 120 steps.
-4. **Pre-render waits for the pose** (`PreRenderWorker._waitForPose`): budget `min(period − step − 4, 0.6 · period)`;
-   it marks the pose out consumed first; a timeout turns it off for 120 frames. Before it, `pixiIsMoreThanOneFrameBehind`
-   may skip the frame.
-5. **Pixi waits for the queue** (`PixiRenderer._waitForQueue`): budget `period − step − 1`, at most 0.75 of the period;
-   a timeout turns it off for 2 frames, doubling, up to `QUEUE_WAIT_OFF_MAX`.
-6. **Spatial** starts on the vsync, or on logic's bell (`spatial.startOn: 'logicDone'`, E-328); logic reads its rows
-   `TYPED_NEIGHBOR_LEAD` (2) frames later. **The particle worker** waits for nobody.
-
-On Windows a timed `Atomics.wait` of 1 ms or more that nobody notifies sleeps to the timer's period, about 15 ms. A
-budget that runs out can cost a vsync. A frame that runs past the vsync misses the next rAF.
-
-### What the presentation reads, and how it is buffered
-
-| Data | Written by | Read by | Buffering | Under the overlap |
+| Data | Written by | Read by | Buffering today | In the pipeline |
 | --- | --- | --- | --- | --- |
-| Bodies' pose | physics (`publishPose`) | pre-render, Pixi, logic, lighting | two slots; physics skips a publish while the last is unconsumed (`posePublishBlocked`) | safe |
-| The slot before (interpolation) | physics | pre-render with `preRender.interpolation` (off by default) | the same two slots | rewritten under it |
-| Transform pose of bodiless entities | logic, particle (bullets) | the collect and the emit | live | torn |
-| Transform of bodies (Box2D's heap) | physics, at each step | the emit's glow rows (`tX`, `tY`), `collectVisibleLights`, Pixi's meshes (`liveX`), the lighting worker's children | live | torn |
-| LiquidFun particles (`lf.x`, `lf.y`) | physics | pre-render, Pixi | live | torn |
-| Activity bytes, slot reuse | logic0 (spawns, despawns) | the collect | live | a reborn slot drawn at the old place |
-| Sprite statics, lights, casters, Adobe and LPC columns, meshes | logic | the emit, Pixi | live; dirty marks taken by atomic exchange, with the late mark (N-459) | a frame early |
-| The precomputed queries | logic0 | pre-render | a ring of 3 snapshots | safe |
-| The camera | logic or the page | pre-render (`latchCamera`) | a sequence lock | a frame newer than the positions |
-| The sim clock | main | pre-render (the animation clock) | a sequence lock | a frame newer |
-| The render queue | pre-render | Pixi, lighting | two slots and backpressure | safe |
-| Decal stamps, GPU particle bursts | any thread | Pixi | rings | a frame early |
+| Bodies' pose | physics (`publishPose`) | pre-render, Pixi, lighting | two slots; physics skips a publish while the last is unconsumed | two slots; a third if Pixi trails pre-render |
+| Transform of bodiless entities | logic | the collect, the emit | live | the capture ring |
+| Transform of bodies (Box2D's heap) | physics, each step | glow rows, `collectVisibleLights`, Pixi's meshes, the lighting worker's children | live | the pose slot |
+| LiquidFun positions | physics | pre-render, Pixi | live | a published pair beside the pose |
+| Activity bytes, slot reuse | logic0 | the collect | live | the capture (with `spawnGen`) |
+| Statics, lights, casters, meshes | logic | the emit, Pixi | live; dirty marks by atomic exchange (N-459) | live (decided, R-2864) |
+| The precomputed queries | logic0 | pre-render | a ring of 3 (`QUERY_SNAPSHOT_COUNT`) | a ring of 4 |
+| The camera, the sim clock | logic or the page; main | pre-render | sequence locks | the capture's header |
+| The render queue | pre-render | Pixi, lighting | two slots and backpressure | the same |
+| Particle and decal emits | any thread | Pixi | rings | rings, drawn by age |
 
-In the chain's normal case nothing tears: the stages run one after another inside the vsync. The same rows tear in
-the pipe and whenever a chain wait runs out. Until E-198 every worker woke together, so the engine tolerates these
-races; the overlap would make them routine at the edge.
+## Why the pipe spends about 6 ms more CPU a frame
 
-## What the code says about the first reading
+The pipe (`?frameChain=0`) is every worker on its own rAF with no wait: all of them start on the same vsync and read
+whatever the stage before last published. Under normal load it burnt 30.1 and 28.3 ms of process CPU a presented
+frame against the chain's 22.0 and 23.6 (R-2859). What the code and the records point at, for FO-0 to weigh:
 
-1. **Confirmed:** every worker starts on its own rAF and nothing fixes dt. No new clock is needed; physics can take its
-   dt from logic's frame.
-2. **Not as stated: "the simulation of N+1 starts when the presentation takes its snapshot."** Pointer events are
-   dispatched aligned to Chrome's frame (R-0925, E-219): an earlier logic reads nothing newer, and when both stages fit
-   in a vsync it would run the simulation ahead of the display. Logic stays on the vsync.
-3. **What gives physics the whole vsync is its start on logic's bell instead of the vsync.** It steps this frame's
-   forces as soon as logic is done, and its step may cross the next vsync. The path stays logic, physics, pre-render,
-   Pixi.
-4. **At the edge the chain already does not wait for logic** (R-1104): physics starts on the vsync and steps the forces
-   of logic's previous frame. The chain's body path is a frame longer there, and its 15 % loss is not physics waiting
-   for logic. Where it goes is FO-0's question.
-5. **The meter follows the faster path.** `latchPhysicsPose` gives the queue the newer of logic's stamp and the pose's.
-   At heavy load the chain draws logic's live state a vsync after logic, without waiting for physics: 28 ms is
-   logic's path. An input that moves a body through forces takes longer, and nothing measures it.
-6. **The camera is latched at pre-render's start already.** In the overlap that start can fall after logic's next frame
-   began: the camera would be a frame ahead of the positions, and the world would jitter under a camera that follows a
-   bodiless entity. The camera goes into the capture instead.
-7. **One frame in flight already holds** between physics and pre-render (two slots, the consume gate) and between
-   pre-render and Pixi (two slots, backpressure), except for interpolation's slot.
+1. **Contention.** Seven workers plus Box2D's pool threads start together. R-0927 read each worker's own step 20 to 36 %
+   cheaper chained: spatial, physics and pre-render alone 3.1 ms, plus logic's and Pixi's shares (an older build).
+2. **The pool's spin.** With `physics.stepSpin` 'auto' (E-426) the pool threads spin through a step wherever every
+   engine thread has a logical CPU; in the pipe that spin runs beside the other workers instead of while they sleep.
+3. **Work on a stale input** (inferred): a stage that wakes on its rAF and finds nothing new may still build. Pixi skips
+   its frame-locked passes without a new queue (`shouldDrawFrameLockedPasses`); pre-render's and spatial's behaviour on
+   an unchanged input is FO-0's to read.
 
-## The design
+**How the pipeline avoids it:** a stage wakes only on a publish, so it never runs on a stale input; under normal load
+the stages then run in sequence inside the vsync and pay the chain's own times. They overlap only when a frame's stages
+do not fit a vsync, where the overlap buys frames. No wait spins; every wait on the path ends on a notify. FO-0 checks
+that the excess is contention and staleness, not something the pipeline keeps (a wake's cost, the capture).
+
+## The pipeline
 
 ```
-        vsync k                          vsync k+1                        vsync k+2
-logic   |[L N]                           |[L N+1]                         |[L N+2]
-physics      [capture][step N ............ ]  [capture][step N+1 ..........]
-pre-render                                 [pre-render N]                   [pre-render N+1]
-Pixi                                     |  wait  [draw N]                |  wait  [draw N+1]
-lighting                                          [pass, behind]                   [pass]
+          vsync k                    vsync k+1                  vsync k+2
+logic     |[L N][cap]                |[L N+1][cap]              |[L N+2][cap]
+physics          [step N ..................][step N+1 ..............][step N+2 ...
+pre-render                                  [pre-render N]             [pre-render N+1]
+Pixi                                        |   [draw N]                    [draw N+1]
+lighting                                            [casters N−1 or N−2]
+spatial, particle worker: on logic's bell, beside the path; nobody waits for them
 ```
 
-At the edge physics' step crosses the vsync; logic N+1 starts on time; physics N+1 starts at logic N+1's end, or at
-physics N's end if later. Under normal load every bracket ends inside its vsync, as today.
+### The stages and the frame each works on
 
-### Where each wait goes
-
-- **logic.waitForInput (E-219)** stays.
-- **New: logic's capture guard.** Logic waits at its frame's start while physics copies, one bounded wait under 1 ms
-  (the Windows rule). Under normal load it never waits.
-- **physics.waitForLogic becomes physics' wake**: `Atomics.waitAsync` on the bell. No budget, no 120-step switch;
-  sync queries are answered by the query wake (`pumpQueryWake`), as between steps.
-- **preRender.waitForPose becomes pre-render's wake**, on `poseSync[0]`; without physics, on logic's bell. The
-  backpressure skip becomes a wait on Pixi's release word (`renderQueueSync[1]`), then the newest pose.
-- **renderer.waitForQueue** stays until FO-6. **posePublishBlocked** stays: physics skips a publish, never waits.
-- Every wait left on the path ends on a notify. Timeouts are safety nets of LW-8's kind (500 ms).
-
-### Pacing: one frame in flight per link
-
-- **Logic** runs once a vsync: the simulation never runs ahead of real time.
-- **Physics** steps once per logic frame, with that frame's dt (logic0's frame starts, from the frame clock). If
-  logic's next frame ends during a step, the next step takes the newest finished frame and the time since the last
-  step (`splitFrameDt`, N-264's cut). Forces are state and commands a ring, so nothing queues: today's missed vsync.
-- **Pre-render** takes the newest pose; physics publishes N+2 only after pre-render latched N+1. **Pixi** takes the
-  next queue.
-
-### The capture
-
-Physics wakes on the bell, checks the guard, and copies into the slot it will publish (`poseFrame & 1`, held by no
-reader):
-
-- Transform's x, y, rotC, rotS of every entity into the slot's four channels, and z (DX-WORLD3D) into a fifth. The
-  layout is mirrored by hand in `physicsHostImpl.js`: the channel is appended.
-- `Transform.active`, `SpriteRenderer.active` and `Messages.spawnGen`: the collect drops a row whose generation changed,
-  so a slot reborn in N+1 is not drawn at N's place.
-- In the slot's header: the camera (with the follow snapshot), logic0's frame time (the animation clock), logic's
-  latency stamp.
-- The step's `publishPose` writes the bodies' rows over it, as today. E-327's skipped rotations stay right: the
-  capture wrote the newer values.
-- LiquidFun's positions go into a published pair beside the pose, about 8 bytes a particle.
-- Without physics, pre-render makes the same capture at its wake into a pair of its own: one function, two callers.
-
-**The guard:** two words of the frame chain, logic's frames begun and "capturing". Physics sets the flag, then compares
-begun with done; if a logic frame runs (overload), it clears the flag and takes the next ring. Logic adds to begun,
-then reads the flag. Both sequentially consistent.
-
-**Readers:** the collect reads every row's position from the latched slot, not only the bodies'; so do the glow rows,
-`collectVisibleLights`, Pixi's meshes and the lighting worker's children. `latchCamera` and the animation clock read
-the header. **Interpolation** needs a third slot, or the consume mark moved to the end of the reads: FO-3 picks.
-
-**Cost:** about 26 bytes an entity. Predator normal, about 16 000 people: 0.4 MB. Heavy, about 56 000: 1.5 MB.
-Estimated 0.05 to 0.5 ms; FO-0 measures it.
-
-### What a game sees
-
-Input, tick order, dt, `Time` and the page's reads of positions are unchanged. The camera and the animation clock are
-logic N's, from the capture.
-
-1. **Under normal load: nothing.** Every stage ends inside the vsync, as today.
-2. **When physics' step crosses the next vsync:** logic's next frame sees bodies at N−1 until physics' finalize, then at
-   N; that step's collision callbacks come a frame later; its Box2D sync queries wait for the step's end. Today at the
-   edge logic always runs during physics' step, so this is less than today.
-3. **When the presentation of N runs after logic N+1 began:** statics or light settings set in N+1 can show on N's
-   positions; a decal or a GPU particle burst stamped in N+1 can show with N. The pipe does this today.
-4. **The pointer's world position and `isOnScreen`** use the newest drawn frame: at the edge a frame older than today.
-
-## The lag budget
-
-ms after the vsync in which the input is read. On record: R-2859, R-2862, R-2497. Predicted: the design's arithmetic,
-which FO-0's numbers replace.
-
-| Stage | normal, today | normal, overlap | heavy, today | heavy, overlap |
+| Stage | Wakes on | Works on, at load | Reads | Publishes |
 | --- | --- | --- | --- | --- |
-| Main's frame, logic's input wait | under 1 | the same | under 1 | the same |
-| Logic's own step | FO-0 | the same | FO-0 (2.04 at crowd 2.5) | the same |
-| The capture | none | 0.05 to 0.1 | none | 0.15 to 0.5 |
-| Physics | after logic | on logic's bell, the same place | on the vsync, logic's previous forces, 15.4 to 16.4 | on logic's bell, this frame's forces |
-| Pre-render | after the pose | on the publish | on its vsync, the last pose, about 5.0 | on the publish, about 5.0 |
-| Pixi | waits for the queue | the same | 4.1 | the queue about 8 ms into its vsync, inside its budget (about 11.6), 4.1 |
-| Path's end | 6.47 p50, 9.31 p95 | the same plus the capture | 15.71 p50, 28.97 p95 | about 29, across a vsync by design |
-| INPUT_LAG_MS | 5.2, 5.6 | 5.2 to 5.9 | 28.3, 28.5 (logic's path) | 27 to 29, both paths |
-| The body's path (FO-1) | as above | as above | about two vsyncs more (est.) | 27 to 29 |
+| Main | its rAF | input k | the pointer | `frameChain[1]`, the sim clock |
+| Logic (every worker) | the vsync, then E-219's bounded wait | N+2 | input k; live state; contacts of physics' last finished step (N); spatial rows of N | its Transforms, commands, emits; the last one the capture, then the bell |
+| Physics | logic's bell, once its last step is done | N+1 (merges: the newest finished logic frame) | commands and forces up to N+1 | the pose of N+1, its LiquidFun pair, contacts |
+| Pre-render | the pose's publish (without physics: the bell) | N | pose N, capture N, query snapshot N, statics live | queue N |
+| Pixi | its rAF, then the queue (today's wait); FO-6 may make it a stage of its own | N (or N−1) | queue N, pose slot of N, particle rings | the frame |
+| Lighting | the queue's publish | casters of N−1 or N−2 | queue, its own caster history | its pass |
+| Spatial | the vsync (default) or logic's bell (E-328) | rows logic reads two frames later | live; the capture (FO-2) | its rows |
+| Particle worker, later the MiscWorker | logic's bell | N+1 or N+2: bullets' ends, navigation | the capture slot, its rings | bullets' ends, impacts |
 
-- **Heavy, the arithmetic:** logic done at about 3.5 ms; the capture to 3.8; physics' step to 19.7; pre-render done at
-  24.9, 8.2 ms into the next vsync; Pixi waits 8.2 and draws 4.1: 29.0. The meter read about 1.2 ms under the path's
-  end under normal load: 27 to 29.
-- **The frame rate heavy:** 57 to 59.5 fps, as both today; no presentation frame lost to a wait that runs out.
-  `runFramePhase`'s "frames over 16.7" no longer means a lost frame: frames presented and each stage's own step judge.
-- **The edge (crowd 2.4 to 2.75):** physics' step, 12 to 16 ms, fits a vsync; the path is about 26 ms. Capacity
-  predicted at the pipe's, if FO-0 finds the chain's loss where this design removes it.
-- **Heavy is inside the owner's limit** (two frames, 33.3 ms, R-2864) by about 4 ms; normal load inside one frame by
-  about 11 ms.
+**Frames are merged, never queued.** Physics takes the newest finished logic frame and the time since its last step
+(`splitFrameDt`; commands are a ring, forces are state, so two logic frames step as one, as after a missed vsync
+today). Pre-render takes the newest pose; Pixi the newest queue. So the frames in flight never exceed the stages on
+the path, and each stage runs once per new input.
+
+**Pacing to real time.** Logic runs once a vsync, so the simulation never runs ahead of the clock; physics steps one
+logic frame's dt. Logic's E-219 wait stays bounded under 1 ms; every other wait on the path ends on a notify, with
+timeouts as safety nets of LW-8's kind (500 ms).
+
+### Which stages split, and which stay together
+
+- **Split:** logic | physics (physics steps N+1 while logic computes N+2); physics | pre-render; pre-render | Pixi
+  (already two queue slots); pre-render | lighting (already); spatial and the particle worker (already off the path).
+- **Together, by the code:**
+  - **The logic workers among themselves:** one frame, modulo entity ownership, Messages between them.
+  - **Logic and Box2D's sync queries** (`queryAabb`, `overlapCircle`, `rayCast`, LiquidFun's query): physics answers
+    only between steps (`Box2dSyncSlot`, `pumpQueryWake`), so a logic frame that queries waits for the step in flight.
+    In a scene that queries Box2D every tick, logic and physics stay one stage. Predator's rays are the grid's.
+  - **Box2D's pool threads** inside a step; **pre-render's collect and emit**; **Pixi and its GPU submission**.
+- **How old logic's reads are at three frames in flight** (logic on N+2): input, fresh; contacts and collision
+  callbacks, physics' last finished step: N (two frames; the chain at the edge gives the same, R-1104), never older,
+  since physics merges; bodies' positions, live from Box2D's heap: N, or N+1 once physics' finalize ran (as today at
+  the edge); spatial rows: N; bullets' impacts: one or two frames; the pointer's world position and `isOnScreen`: the
+  newest drawn frame, up to three frames old.
+
+### The capture: tear-free positions
+
+The pose already carries the bodies. The rest of the positions are written by logic, which starts N+1 while pre-render
+may still be on N−1. The old plan's capture at physics' wake no longer works: physics may still be stepping when the
+next logic frame starts. So **the last logic worker to finish** (the one whose `frameChain[0]` add completes the count)
+copies, then rings the bell:
+
+- Transform's x, y, rotC, rotS and z of every entity in use, `Transform.active`, `SpriteRenderer.active` and
+  `Messages.spawnGen`: about 24 bytes an entity. The collect drops a row whose generation changed, so a slot reborn
+  later is not drawn at the old place.
+- In the slot's header: the frame number, the camera (with the follow snapshot), logic0's sim time (the animation clock
+  and the particles' clock), logic's latency stamp.
+- **A ring of five slots:** the one being written, the one physics is stepping, the one whose pose is published and not
+  yet latched, the one pre-render reads, one free. Each is a pinned frame number; the writer takes the oldest unpinned.
+  65 536 entities: 1.6 MB a slot, 7.9 MB in all. The copy is of the rows in use: Predator normal (about 16 000) 0.4 MB,
+  heavy (about 56 000) 1.3 MB, an estimated 0.05 to 0.4 ms (FO-1's kernel measures it).
+- **The guard:** logic workers wait at their frame's start while a capture runs (one bounded wait under 1 ms; never
+  under normal load, where logic ends well before the vsync).
+- **Readers:** the collect, the glow rows, `collectVisibleLights`, Pixi's meshes and the lighting worker's children read
+  positions from capture N and pose N; `latchCamera` and the animation clock read the header. Spatial and the particle
+  worker may read the newest slot instead of live rows (a tear fix, not needed for the pipeline).
+- **Other rings:** the pose stays two slots while Pixi draws what pre-render just built; a third slot (16 bytes a body)
+  if FO-6 lets Pixi trail pre-render, or interpolation's slot before (`preRender.interpolation`). The query snapshot
+  ring grows from 3 to 4 (pre-render may trail logic by three frames). The render queue stays two slots.
+
+### Particles and bullets: drawn by age, never waited for
+
+Since 662431cc there is one `ParticleEmitter.emit` (and `define`, `emitPreset`): the emitting thread (the page or a logic
+worker) writes the emit once into its layer's ring, a call row stamped with its birth (`Time.readSimNowInto` minus the
+ring's epoch) and published with `Atomics.store` on the ring's `CALLS`; the GPU computes every particle from its age
+each frame, and the shader skips an age under 0 or past the life (`gpuParticleLandings.js`). The particle worker keeps
+bullets (their ends) and navigation.
+
+**What ties a ring's new emits to the frame they were written in today: nothing but the birth stamp.** Pixi reads
+every call published since its last read (`RingCalls._look`) at the start of its update, and draws at its own clock:
+`ParticleLayers.update` reads `Time.readSimNowInto` there, not the drawn queue's clock (pre-render's animation clock,
+`renderQueueAnimClockBuffers`). So at the edge and in the pipe a burst emitted during logic N+1 already shows with N's
+sprites, and a burst read a frame late shows aged by a frame, at the right place in time. Three things to keep in mind:
+
+- **The clock.** In the pipeline the drawn sprites trail the sim clock by up to three frames, and bursts drawn at
+  Pixi's clock would run ahead of them (a muzzle flash before the gun reaches it). FO-5 draws the particle layers and
+  the decal landings at the drawn frame's clock (the capture's sim time, carried in the queue): a burst emitted in logic
+  N+2 is unborn (age under 0) while Pixi draws N, and shows with N+2's sprites. No order is needed, whenever it is read.
+- **The ring's room.** A reader late by k frames needs k frames of calls in the ring; older ones are "written over" and
+  skipped. A ring holds about half its capacity in calls (`gpuCallRows`), so only a layer taking that many emits in a
+  frame or two would lose calls; FO-5 reads the overflow stats.
+- **Bullets' ends.** The particle worker writes a bullet's end (ms after its birth) and lists the slot; Pixi uploads the
+  rows listed since its last frame (`GpuParticleEnds.update`). An end that arrives after Pixi's clock passed it draws the
+  head past the hit until it lands (inferred). Drawing at the drawn frame's clock gives the particle worker the
+  pipeline's depth as slack.
+
+**What it frees.** The emitting threads never wait for anyone (already). The particle worker (bullets, navigation;
+later the MiscWorker) becomes a stage nobody waits for and that waits for nobody: it wakes on logic's bell (E-657 wants
+that) and may run across the vsync; impacts reach logic through the impact ring, read each logic frame (N-129), one or
+two frames after the hit, inside the ceiling. Pixi never orders emits against sprites. **On the GPU, little:** the
+upload is a row per emit, not per particle, and each live particle is drawn from its age every frame, so moving a
+burst's upload to a lighter frame saves almost nothing; the GPU's cost is the live particles, wherever they came from.
+
+### Lighting, and Pixi as a stage of its own
+
+- **Lighting** stays its own stage behind the sprites, on the queue's publish with casters one or two frames old
+  (`FREE_RUNNING_LAG` 2): under N's sprites the shadows are N−1's or N−2's, whatever the depth upstream. Its children's
+  positions move from live Transform to their frame's pose and capture, to match its casters.
+- **Pixi as a separate stage from pre-render pays only where pre-render and Pixi together pass a vsync**: render-bound
+  scenes at their edge (keyedPack: pre-render p99 10.4 to 10.9 ms at 275 000, R-1824; bunnyMark; `preRender`,
+  `meshFill`). In physics-bound scenes they fit one vsync together (Predator heavy: 4.98 + 4.09 ms), and a split only
+  adds lag. Two forms: Pixi woken by the queue's publish (no added lag, but drawing outside rAF must prove its pacing,
+  the OffscreenCanvas commit), or Pixi on its rAF taking the newest queue without waiting (up to one frame more).
+  FO-6 is conditional on FO-0 finding such a scene.
+
+## Lag: measured and reported, three frames the ceiling
+
+The pipeline adds no lag of its own beyond the capture: the path is still logic, physics, pre-render, Pixi, each
+starting as soon as its input is published. **No arrangement beats the sum of the stages' own steps on the path**: a
+scene whose stages sum past three vsyncs has more than three frames of lag under the chain too (the chain drops frames
+instead). The pipeline reports it; the fix there is a cheaper stage.
+
+| | normal, chain (R-2859) | normal, pipeline | heavy, chain | heavy, pipeline |
+| --- | --- | --- | --- | --- |
+| Logic, the capture | under 1; logic's step | plus 0.05 to 0.1 | logic 2 to 3.5 | plus 0.15 to 0.4 |
+| Physics | after logic | on the bell, the same place | on the vsync, logic's previous forces, 15.4 to 16.4 | on the bell, this frame's forces |
+| Pre-render, Pixi | waits, then 5 to 9 | on the publish | about 5.0 and 4.1 | about 5.0 and 4.1 |
+| INPUT_LAG_MS, logic's path | 5.2, 5.6 | 5.3 to 5.8 | 28.3, 28.5 | 27 to 29 |
+| The body's path (FO-1) | as above | as above | about two vsyncs more (est.) | 27 to 29; up to 45 if Pixi trails |
+
+All rows but R-2859's are the arrangement's arithmetic, replaced by FO-0's numbers. Physics' step bounds the frame rate
+heavy (57 to 59.5 fps either way); the gain is at the edge, where each stage gets a whole vsync.
+
+## Where it pays, by bottleneck
+
+Own-step medians from measure:all on the GTX 1650 (main 3a75ddb0, 2026-12-14, before the lighting worker), ms. "Path"
+is logic + physics + pre-render + Pixi; spatial and the particle worker are off the path. The ratio path ÷ largest
+stage bounds the capacity gain at the scene's edge if the stages grow together; R-2859 shows it loose (Predator: 2.1
+bound, +15 % found, as the chain's waits already give up at the edge).
+
+| Kind | Scene | Own steps | Path | Largest | Bound | On record |
+| --- | --- | --- | --- | --- | --- | --- |
+| Physics, gameplay | predatorCrowd (2.5) | L 1.79, Ph 10.39, PR 5.97, Px 3.59, Sp 8.36 | 21.7 | Ph 10.4 | 2.1 | +15 % capacity (R-2859, one search) |
+| Physics, stress | balls; scoreboard `box2d`, `liquidfun` | Ph 5.17, the rest ≤ 0.46 | 6.3 | Ph 5.2 | 1.2 | FO-0 |
+| Spatial + logic | littleCity | L 2.34, Ph 2.73, Sp 3.47 | 5.8 | Sp 3.5 | 1.7 | FO-0 |
+| Spatial | boids; scoreboard `spatial` | Sp 5.80, Ph 4.21, PR 1.53 | 6.9 | Sp 5.8 | 1.2 | FO-0 (spatial already off the path) |
+| Gameplay, normal | predator (0.4) | Sp 1.86, Ph 1.22, PR 0.99 | 3.5 | Sp 1.9 | fits | lag and CPU guard only |
+| Logic | ray; `spawn`, `emit`, `contactDrain` | L 2.29, the rest ≤ 0.2 | 2.7 | L 2.3 | 1.2 | logic does not split |
+| Logic + Box2D queries | `liquidfunQuery`, `queryAabb`, `box2dRayJs` | logic waits for the step | | | about 1 | guard: no loss |
+| Render CPU | bunnyMark 60 000; `preRender`, `meshFill` | Px 1.71, L 0.68, PR 0.65 | 3.0 | Px 1.7 | 1.8 | FO-0; FO-6's case |
+| Render, GPU | keyedPack 275 000 | PR p99 10.4 to 10.9 | | | GPU-limited (R-1824) | FO-0 |
+| Particle | decals; `bullets`, `nav` | particle 2.06, off the path | 1.4 | | none | nobody waits on it |
+| Lighting | `visPoly`, `flashlights` | lighting off the path (E-563) | | | none | no change |
+| GPU | `sunShadowMap`, `depthSort`, `selfShadow` | the GPU | | | none | guard: no loss |
+
+At measure:all's loads only predatorCrowd's path passes a vsync; every other gain is at the scene's edge load, which
+FO-0 sets per scene.
+
+## What in the code limits how far the pipeline goes
+
+1. **Box2D's sync queries** are answered only between steps: a scene that queries every tick keeps logic and physics
+   one stage, and the wait grows with the step.
+2. **Bodies' Transform is Box2D's heap** (Phase 4): game code reads bodies live, so a logic frame during a step sees
+   N's or N+1's positions depending on the finalize, as today at the edge. A copy would cost per body per frame.
+3. **Fixed ring depths:** the pose's two slots and its publish gate, the query ring of 3, the queue's two slots,
+   spatial's lead of 2 frames: each bounds how far its two stages may drift. The plan grows the query ring and the
+   capture ring; a third pose slot only if Pixi trails pre-render.
+4. **Pixi's frame is tied to its rAF** and the OffscreenCanvas commit; drawing on a publish is unproven (FO-6).
+5. **Windows waits:** any timed wait of 1 ms or more that nobody notifies costs a timer period; each `Atomics.waitAsync`
+   makes a promise (an allocation a frame per stage; FO-7's heap trace checks).
+6. **Cores:** about 14 engine threads plus the pool; more overlap is more contention (R-0927), and on 4-core machines
+   (the CI's VMs, the phone) the pool's spin is already off. Measured there, not assumed.
+7. **Lag's floor** is the sum of the stages' own steps (above).
 
 ## Work items
 
-One change a commit. The rules that bite: no per-frame allocation (each `Atomics.waitAsync` makes a promise; the
-lighting worker took one a frame, FO-5's heap trace checks); waits on Windows never in sub-ms slices; worker fields
-declared in the constructor with their final type (`workerShape.test.js`).
+One change a commit. The rules that bite: no per-frame allocation; waits on Windows never in sub-ms slices; worker
+fields declared in the constructor with their final type (`workerShape.test.js`).
 
-### FO-0: measure before any code
+### FO-0: measure across scenes before any code
 
 No code but FO-1's tools. One record. Installed Chrome on the GTX 1650, WebGL, `--src`, AC power, `SITTING.lock`.
-Chain against pipe is one tree with `?frameChain=0`, so N-674 does not apply.
+Chain against pipe is one tree, `?frameChain=0` on one side (`runPredatorAbab.mjs --vs HEAD --query-a frameChain=0
+--scene … --owner …`), 4+4 pairs, more only near a verdict.
 
-- **Capacity again:** `runCapacity` predatorNight, three searches a side, alternated.
-- **Where the chain loses at the edge:** `runFramePhase` at crowd 2.4, 2.6 and 2.75, both modes: each worker's start and
-  end against the vsync; physics' steps a frame (FO-1); E-581's wait totals (waits past their budget, by 1 ms or more);
-  frames presented. Timed waits overrunning on Windows, double steps after a missed vsync, or contention?
-- **The lag on both paths** (FO-1's meter), `--input-every 50`, 30 s, two runs a side: normal, crowd 2.6, heavy.
-- **The timeline:** each worker's own step, p50 and p95, at crowd 1, 2.4 and 3.5; the share of frames where logic +
-  physics exceeds the vsync, and where physics + pre-render does.
-- **The capture's cost:** FO-1's kernel at Predator's entity counts (crowd 1, 2.4, 3.5, the pool), full columns against
-  bodiless rows only.
-- **The wake:** `Atomics.waitAsync` notify to callback, p50 and p99 (the lighting worker's frame start after
-  pre-render's publish, from the frame clock).
-- **Go:** the pipe beats the chain by 8 % or more in all three pairs; the capture 0.3 ms or less (p95) heavy; the wake
-  0.3 ms or less (p99). **Stop:** under 5 %: the chain stays and E-661 closes with the numbers. **If one timed wait's
-  overrun explains the loss**, that fix goes first as its own row, then FO-0 again.
+- **Scenes:** measure:all's nine (bunnyMark, predator, predatorCrowd, boids, balls, littleCity, particleEmit, decals,
+  ray); `runCapacity`'s five (predator, predatorNight, boids, bunnyMark, keyedPack), two searches a side; the
+  scoreboard's rows of kinds those miss: `liquidfunQuery` and `queryAabb` (sync queries), `liquidfun`, `bullets`,
+  `nav`, `steadyCombat`, `preRender`, `spotLights`, `visPoly`, `sunShadowMap`, one `meshFill`, `depthSort`.
+- **Two loads a scene:** the catalog's (does the pipe cost CPU or lag where everything fits?) and an edge load, the one
+  where the owner stage's own step reads 12 to 15 ms (does it present more frames?).
+- **Per run:** every stage's own step, p50 and p95; frames presented; process CPU a frame; both lag paths; for
+  `runFramePhase` scenes, each stage's start and end against the vsync. **Eligible** for a pipeline gain: the path's
+  stages sum past a vsync at the edge load and the second-largest is 3 ms or more.
+- **The pipe's CPU:** at the catalog load, each worker's own step chain against pipe, the pool's spin on and off
+  (`physics.stepSpin`), and whether pre-render and spatial build on an unchanged input. Which of the three causes it is.
+- **Kernels:** the capture's copy (FO-1's microbench) at 16 000, 56 000 and 65 536 entities; `Atomics.waitAsync` notify
+  to callback, p50 and p99 (the lighting worker's start after pre-render's publish).
+- **Go:** the pipe presents 5 % more frames at the edge load, or holds 8 % more in `runCapacity`, in at least two
+  bottleneck kinds beyond Predator's; the capture 0.3 ms or less (p95) at 56 000; the wake 0.3 ms or less (p99).
+  **Narrow:** only physics-bound scenes gain: the plan stops after FO-3. **Stop:** no scene beyond Predator gains 5 %:
+  the chain stays and E-661 closes with the numbers. **Every scene where the pipe loses 3 % or more** is listed with its
+  cause; the pipeline must not repeat it (FO-7 gates on it).
 
 ### FO-1: the measurement tools (their own commits)
 
-The body's path lag (a second `LagMeter` on the pose's stamp, `INPUT_LAG_POSE_*`); physics' steps a frame and frames
-with more than one; frames whose pre-render reads ran after logic's next frame began;
+The body's path lag (a second `LagMeter` on the pose's stamp, `INPUT_LAG_POSE_*`); each stage's frame number and the
+frames in flight; physics' steps a frame and merges; frames whose pre-render read ran after logic's next frame began;
 `tests/bench/framePositionsCaptureMicrobench.mjs`. Files: `latencyStamp.js`, `pixiWorker.js`, `physicsHostImpl.js`,
 the stats schemas, the runners. Tests: the meter's unit test, the counters under `workerHarness.mjs`.
 
-### FO-2: physics steps on logic's bell
+### FO-2: the capture ring
 
-- The physics host's `gameLoop` is scheduled by `Atomics.waitAsync` on `frameChain[2]` until `frameChain[0]` reaches
-  the logic workers' count; dt from logic0's frame start; overload as in "Pacing". `waitForLogic` and
-  `serviceChainQueries` go. Lockstep (`stepOnce`), `fixedFps` and a scene without logic workers keep today's clock.
+- As in "The capture": the copy by the last logic worker and its guard, the header, the ring's pins, the readers, the
+  query ring of 4, LiquidFun's pair; without physics, the same capture feeds pre-render.
+- Files: `logicWorker.js`, `sceneSharedBuffers.js`, `preRenderWorker.js`, `preRenderCollectClient.js`,
+  `preRenderEmitClient.js`, `wasm/preRenderCollect.c` (the generation's drop), `pixiWorker.js`, `wallPoseLatch.js`,
+  `querySystem.js`.
+- Tests: **the scribble test**: under `workerHarness.mjs`, after the capture a second thread writes sentinels into every
+  Transform pose column and LiquidFun's positions; pre-render's queue is byte-identical to the one built without them.
+  A reborn slot is not drawn; the ring never hands out a pinned slot; the guard holds against a racing logic frame.
+- Measure (`--early`): Predator normal and heavy, bunnyMark. Gate: the capture 0.3 ms or less (p95) heavy; lag and CPU
+  within the A/A band at the catalog load.
+
+### FO-3: physics on its own frame
+
+- The physics host's `gameLoop` is scheduled by `Atomics.waitAsync` on the bell once `frameChain[0]` reaches the logic
+  workers' count; dt from logic0's frame; merges as in "The pipeline". `waitForLogic` and `serviceChainQueries` go;
+  sync queries are answered by the query wake between steps. Lockstep (`stepOnce`), `fixedFps` and a scene without
+  logic workers keep today's clock.
 - Files: `physicsHostImpl.js`, `weedjsPost.js`, `box2dSyncSlotImpl.js`, `logicWorker.js`.
 - Tests: `physicsChainWait.test.js` rewritten: one step per logic frame with its dt; never two for one logic frame; a
   frame that ends during a step starts the next at once; pause and resume; a sync query during the wait answered.
-- Measure (`--early`): Predator normal and `liquidFunQueryStressScene` (sync queries every tick). Gate: lag and
-  physics' own step within the A/A band, no double steps. The edge is not judged alone: pre-render still waits.
+- Measure: balls, `liquidfun`, `liquidfunQuery`, predatorCrowd at their edge loads. Gate: frames presented up, physics'
+  own step within the A/A band, no double steps, `liquidfunQuery` not worse.
 
-### FO-3: the capture
+### FO-4: pre-render on the pose's publish
 
-- As in "The capture": the copy and its guard, z's channel, the header, LiquidFun's pair, the readers, interpolation's
-  slot; without physics, pre-render captures.
-- Files: `weedjsPost.js` (`pose_publish.c` if a C copy is faster), `physicsHostImpl.js`, `preRenderWorker.js`,
-  `preRenderCollectClient.js`, `preRenderEmitClient.js`, `wasm/preRenderCollect.c` (the generation's drop),
-  `pixiWorker.js`, `wallPoseLatch.js`, `sceneSharedBuffers.js`.
-- Tests: **the scribble test.** Under `workerHarness.mjs`, after the capture a second thread writes sentinels into every
-  Transform pose column and LiquidFun's positions; pre-render's queue (collector, emit rows, glow rows) is byte-identical
-  to the one built without them. A reborn slot is not drawn. The guard holds against a racing logic frame.
-- Measure: the capture's time, Predator normal and heavy. Gate: 0.3 ms or less (p95) heavy; normal lag within 0.1 ms of
-  FO-2's.
+- `PreRenderWorker.scheduleNextFrame` waits on `poseSync[0]` as the lighting worker waits on the queue (one
+  `AbstractWorker` helper for both, if it stays small); the backpressure skip becomes a wait on Pixi's release word.
+  `_waitForPose` and its switch go.
+- Tests: `frameChainWait.test.js` rewritten: one frame per publish, never a stale pose, the capture matching the pose's
+  frame, Pixi's release waited for, pause and resume, the scene's end lets the wait go.
+- Measure: `preRender`, keyedPack, Predator heavy. Gate as FO-3's.
 
-### FO-4: pre-render steps on the publish
+### FO-5: particles at the drawn frame's clock; the particle worker on the bell
 
-- `PreRenderWorker.scheduleNextFrame` waits on `poseSync[0]` as `LightingWorker.scheduleNextFrame` waits on the queue
-  (one `AbstractWorker` helper for both, if it stays small). `_waitForPose` and its switch go.
-- Tests: `frameChainWait.test.js` rewritten for pre-render: one frame per publish, never a stale pose, Pixi's release
-  waited for, pause and resume, the scene's end lets the wait go.
+- `ParticleLayers.update` and the decal landings take the queue's clock instead of `Time.readSimNowInto`; the particle
+  worker wakes on logic's bell (as E-657's plan wants) and is waited for by nobody.
+- Tests: a burst emitted two frames ahead of the drawn frame is unborn in the call list; a call read three frames late
+  draws aged; impacts reach logic within three frames (a counter under `workerHarness.mjs`).
+- Measure: `bullets`, `nav`, particleEmit, decals; films in motion of a muzzle flash and a hit, old and new.
 
-### FO-5: the sitting
+### FO-6: Pixi as its own stage (only if FO-0 found a scene for it)
 
-FO-2 to FO-4 against main: ABAB, both sides from worktrees, `--src`. Predator's physics and spatial are judged only
-when the two sides' battles match (N-674's check); physics' own step is judged on `liquidFunQueryStressScene` and a
-physics stress scene.
+On the queue's publish, or on its rAF taking the newest queue; the pose's third slot. Gated by `glFrameRecorder`
+(frames presented, pacing) on both GPUs and both backends, `compareCaptures`, films in motion.
 
-- Predator by night, normal and heavy: both lag paths, every worker's `STEP_MS − WAIT_MS`, frames presented, CPU a
-  frame; a heap trace of pre-render and physics.
-- `runCapacity` predatorNight, three searches a side. `liquidFunQueryStressScene`; BoidsScene (R-0927's spatial gain
-  holds).
-- **Keep:** lag within one frame (16.7 ms) under normal load and two (33.3 ms) heavy, on both paths (R-2864); capacity 8 % or more above main's;
-  no worker 3 % or more worse; frames presented not fewer. **Stop:** lag above main's after the knobs are tried.
+### FO-7: the sitting
 
-### FO-6: Pixi's wait
+FO-2 to FO-6 against main: ABAB, both sides from worktrees, `--src`, every FO-0 scene at both loads, plus
+`bench:scoreboard` and measure:all. Predator's physics and spatial judged only when the battles match (N-674).
+**Keep:** no scene worse (the owner stage's own step 3 % or more worse, fewer frames presented, or CPU a frame 3 % more
+at the catalog load); frames presented or capacity up by 5 % or 8 % where FO-0 found the pipe's gain; a heap trace
+of pre-render, physics and Pixi flat. **Reported, not gated:** both lag paths per scene, with every scene past three
+frames named and its stage sum.
 
-The queue now reaches Pixi at any phase of its vsync. If FO-5 shows Pixi's waits running out: its budget first, then
-Pixi on the publish. That draws outside rAF (OffscreenCanvas commits at the task's end), so it goes only with
-`glFrameRecorder` (frames presented, pacing) on both GPUs and both backends, `compareCaptures` and films in motion.
+### FO-8: the documents and the record
 
-### FO-7: the documents and the record
-
-`WORKERS_ARCHITECTURE.md` ("How a Frame Flows": four waits become a guard and three wakes), `configDefaults.js` and
-`types/weed.d.ts` as the owner decides, `DEVLOG.md`, the register.
+`WORKERS_ARCHITECTURE.md` ("How a Frame Flows": waits become wakes), `configDefaults.js` and `types/weed.d.ts` as the
+owner decides, `DEVLOG.md`, the register.
 
 ## Risks, and what stops the work
 
-- **The capacity gap is noise** (one search a side so far): FO-0 stops the plan under 5 %. **Or it is elsewhere**: if
-  one wait's Windows overrun takes the 15 %, a small fix gets most of it first.
-- **The capture eats the gain** or adds lag under normal load: bodiless rows only, then the copy beside physics' step
-  in another worker (below), then stop.
-- **Heavy lag over two frames (33.3 ms).** Predicted 27 to 29; today's meter follows logic's path only. FO-5 reads both.
-- **Sync queries serialize.** A logic frame that queries Box2D while physics' step crosses the vsync waits for the step;
-  physics' next start moves later. Predator's rays are the grid's (`Ray`); `liquidFunQueryStressScene` is the test.
-- **More overlap, more contention.** On 4 cores (R-2862 read physics and spatial worse beside the lighting worker, but
-  on Predator's drifting battle: not firm, R-2863) and on the phone it is measured, not assumed.
-- **`waitAsync` wake latency** on Windows: two wakes on the path; FO-0's p99 gates.
-- **Torn statics** stay at the edge, as the pipe has them. If films show them, the copy grows (about 120 bytes an
-  entity).
+- **The gain is Predator's alone,** or noise (one search a side so far), or **contention eats it** at the edge (R-0927's
+  20 to 36 %): FO-0's edge loads read both before any code, and narrow or stop the plan.
+- **The capture costs more than estimated:** a C copy (`pose_publish.c`), then the copy on the MiscWorker, then stop.
+- **Sync-query scenes serialize** (`liquidfunQuery`, `queryAabb` guard it); **`waitAsync` wakes** on Windows, three on
+  the path (FO-0's p99 gates); **torn statics** at the edge (accepted, R-2864; if films show them, the copy grows to
+  about 120 bytes an entity); **bursts ahead of the sprites** if FO-5 is skipped.
 
 ## The MiscWorker (E-657) afterwards
 
-- Logic stays on the vsync, so the MiscWorker's window (logic's bell to the next logic frame) is unchanged.
-- **The bell changes owner.** Physics wakes on logic's bell and syncs bodies first (`syncBodies`). Once the list merge
-  leaves logic0, physics (and pre-render without physics) must wake on "logic done and lists merged": the MiscWorker
-  rings the bell. E-657's plan takes this.
-- **The capture can move to it.** If the copy costs too much on physics' path, the MiscWorker copies beside physics'
-  step, in its own window: physics writes Transform only at its step's end. The lighting worker stays as it is.
+- Logic stays on the vsync, so the MiscWorker's window (logic's bell to the next logic frame) is unchanged; it is the
+  particle worker's stage grown. **The bell changes owner:** once the list merge leaves logic0, physics and pre-render
+  wake on "logic done and lists merged", rung by the MiscWorker (E-657's plan takes this).
+- **The capture can move to it,** off logic's path, if FO-2's copy costs too much there.
 
 ## Decisions for the owner
 
 1. **The three wait keys** (`physics.waitForLogic`, `preRender.waitForPose`, `renderer.waitForQueue`) and the bench
-   page's `?frameChain=0`. After FO-2 and FO-4 the first two mean nothing. Proposed: remove them, one path. They are
-   config keys in the guide: an API change.
-2. **Statics live: decided** (R-2864): a change set in N+1 may show on N's positions at the edge, as in the pipe today;
-   a frame or two of that is fine. The alternative copied about 7 MB a frame heavy.
-3. **The lag measure: decided** (R-2864): both paths measured from FO-1 on, judged against one frame under normal load
-   and two at the edge.
+   page's `?frameChain=0`. After FO-3 and FO-4 the first two mean nothing. Proposed: remove them when the steps land,
+   one path. They are config keys in the guide: an API change. Not answered yet.
+2. **Statics live: decided** (R-2864), and it holds under R-2865: a change set in N+2 may show on N's positions.
+3. **Lag: decided** (R-2865): both paths measured from FO-1 on and reported, three frames the ceiling, no gate.
+4. **Proposed: particles drawn at the drawn frame's clock** (FO-5): a burst shows with its own frame's sprites, up to
+   three frames after the emit in wall time, instead of ahead of them.
 
 ## What was verified in code, and what is inferred
 
-- **Read in the code:** the rAF scheduling of every worker and the lighting worker's publish wake; physics' dt
-  (`gameLoop`, `splitFrameDt`) and logic's (`updateFrameTiming`); the waits, their budgets and switches; the pose
-  publish, its gate and latch; the collect's columns (`writeCollectColumns`) and the emit's (`EMIT_SLOTS`); the dirty
-  marks' atomic exchange (`preRenderEmit.c`); the query snapshot ring; the camera's latch; the meter's stamp
-  (`latchPhysicsPose`); main's input publish and sim clock step.
-- **Inferred:** that the pose slots are indexed by entity for every entity (FO-3 checks); the byte counts and copy
-  times; Pixi's live reads beyond meshes, G-buffer flags and the decorations' owner (the scribble test finds the rest);
-  that Predator's logic makes no Box2D sync query; the lag arithmetic.
+- **Read in the code:** the workers' rAF and the lighting worker's wake; both dt; the waits and their switches; the pose
+  publish, gate and latch; the collect's and emit's columns; the dirty marks; the query ring; the camera's latch; the
+  meter's stamp; logic's entity split (index modulo the workers); sync queries answered between steps; `stepSpinPays`;
+  the particle rings (birth stamp, `CALLS`, `RingCalls._look`, the age test, `gpuCallRows`), Pixi's particle clock and
+  the queue's animation clock (`_queueAnimClock`), the bullets' ends and their upload.
+- **Inferred:** the pipe's CPU causes; pre-render and spatial building on an unchanged input; the byte counts and copy
+  times; a late bullet end drawn past the hit; Pixi's live reads beyond meshes and the lighting worker's children (the
+  scribble test finds the rest); no Box2D sync query in Predator's logic; the lag arithmetic and every scene's gain.
