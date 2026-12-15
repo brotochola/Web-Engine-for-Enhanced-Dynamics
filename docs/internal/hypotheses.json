@@ -31162,7 +31162,10 @@
         "decals on the GPU"
       ],
       "statusText": "Asked for by the owner, 2026-12-14, in a talk on what the particle worker still does: \"no quiero plan B, un unico path, q ande bien. y super optimizado\"; Decal.getColor may go (a game keeps its own points); tiles made on demand with 2-3 spare. Reopens E-202 (parked only because getColor and saves read the CPU tiles) and retires N-667 (the hold goes). Plan only: steps 0 to 7 in GPU_DECALS_PLAN.md; the API (getColor gone, decalsMaxMegabytes, save format 12, decals lost with the context, lighter soft edges) waits for the owner's OK before the merge.",
-      "next": "Step 0 (premise on main: the owners on both GPUs and backends, the landing draw's ns a candidate in gpuPassBench, stampHoldProbe as the baseline) when the owner says it starts."
+      "next": "Step 0 (premise on main: the owners on both GPUs and backends, the landing draw's ns a candidate in gpuPassBench, stampHoldProbe as the baseline) when the owner says it starts.",
+      "records": [
+        "R-2837"
+      ]
     },
     {
       "date": "2026-12-14",
@@ -57397,6 +57400,15 @@
         "be2d0784",
         "b445cc9a"
       ]
+    },
+    {
+      "id": "R-2837",
+      "date": "2026-12-14",
+      "time": "23:11",
+      "timeFrom": "recorded",
+      "title": "Step 0: the landing draw costs 12-13 ns a candidate on the GTX's WebGL at four quadrants (2.9 at one), and LPC Blast mega lists 148 000 candidates: the gate is missed, the first-landing bound and k per call join step 3",
+      "verdict": "screened",
+      "text": "Step 0's gate (GPU_DECALS_PLAN.md design 6), measured 2026-12-14 on this PC, AC power, no other bench running. The landing draw alone, `gpuPassBench.mjs --landing` (N candidates, 1 % passing the window, 16-px stamps into a 2048 page): ns a candidate.\n\n| GPU, backend | k² = 4 quads | k² = 1 quad | k² = 4 points |\n|---|---|---|---|\n| GTX 1650 (installed Chrome 158), WebGL (ANGLE D3D11) | 12.0–13.1 | 2.9 | 7.7 (6.9 with the page table read late) |\n| GTX 1650, WebGPU | 2.9–3.0 | — | — |\n| Radeon iGPU (Playwright Chromium 151), WebGL | 29.6 | 7.7 | 12.3 |\n| Radeon iGPU, WebGPU | 10.6 | 2.7 | — |\n\nThe cost goes with the primitives (an instance's quad or a point), not the vertices or the second texel read.\n\nCounts, `gpuDecalCounts.mjs` on main's code (3a6b153b + the tools), LPC Blast `crowd=200&autoblast=400&mega=1`, installed Chrome, 30 s: live STAY particles (candidates) mean 148 018, p99 202 792; landings 3 861 a frame (231 622 a second); STAY calls live 9 029, 18.2 particles a call (most 176); first landing ~522 ms after the call (most 1 517), a call's landings span ~161 ms; listed only from the first landing on (the exact bound) mean 71 888, p50 29 164, p99 172 438; a call's box 3.7 tiles (most 36), 5.7 % of boxed tiles never landed on; widest stamp 40 px; 88 tiles in the world.\n\nVerdict: the design as written misses its gate. At k² = 4, mega costs ~1.9 ms of GPU on the GTX's WebGL (p99 2.6), ~4.4 ms on the Radeon's; the gate is 0.5 ms. So the first-landing bound joins step 3 (as the plan said it would), and k goes per call (1 where a call's box lies in one tile). Even the exact bound leaves 0.86 ms at k² = 4 on the GTX's WebGL: the lever that remains is k² = 1 for every stamp that fits (a gutter in each slot, or a per-call landing window read back from the GPU), decided on the built path's own numbers in the final pass. The stamp-hold baseline (`stampHoldTable.mjs`) reproduces R-2819 on main: 33.5 % of followed drops blink at 400 000 drops 30/30 Hz, 65.2 % with the particle worker at 7.5 Hz."
     }
   ],
   "leads": [
