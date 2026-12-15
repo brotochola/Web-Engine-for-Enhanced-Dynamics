@@ -9,9 +9,11 @@ capacity search a side, R-2859). This plan keeps the chain's order and its lag, 
 vsync: physics starts on logic's bell instead of the vsync, pre-render on physics' publish. The presentation of frame
 N then runs while logic and physics run frame N+1.
 
-**The owner's decisions (R-2860, 2026-12-15):** the engine must really work in parallel; input lag as low as possible
-and no more than the chain gives today (5 ms in Predator by night, 28 ms heavy; the pipe's 36 to 42 ms is out); this
-plan before E-657 (the MiscWorker), right after E-563 (the lighting worker, merged 2026-12-15).
+**The owner's decisions (R-2860, 2026-12-15):** the engine must really work in parallel; this plan before E-657 (the
+MiscWorker), right after E-563 (the lighting worker, merged 2026-12-15). **The lag he accepts** (R-2864, later the same
+day, after reading this plan): one frame of input lag when everything fits the vsync, two at the edge, as in any
+engine (16.7 and 33.3 ms at 60 Hz). That replaces R-2860's "no more than the chain gives today". The pipe's 36 ms
+under normal load is still over it.
 
 Related: [`HOW_WE_MEASURE.md`](./HOW_WE_MEASURE.md), [`ENGINE_CODE_RULES.md`](./ENGINE_CODE_RULES.md),
 [`LIGHTING_WORKER_PLAN.md`](./LIGHTING_WORKER_PLAN.md) (a worker that already steps on a publish),
@@ -232,7 +234,8 @@ which FO-0's numbers replace.
   `runFramePhase`'s "frames over 16.7" no longer means a lost frame: frames presented and each stage's own step judge.
 - **The edge (crowd 2.4 to 2.75):** physics' step, 12 to 16 ms, fits a vsync; the path is about 26 ms. Capacity
   predicted at the pipe's, if FO-0 finds the chain's loss where this design removes it.
-- **Heavy is at the owner's limit, within about 1 ms.** The capture and physics' wake are the knobs; FO-5 decides.
+- **Heavy is inside the owner's limit** (two frames, 33.3 ms, R-2864) by about 4 ms; normal load inside one frame by
+  about 11 ms.
 
 ## Work items
 
@@ -308,7 +311,7 @@ physics stress scene.
   frame; a heap trace of pre-render and physics.
 - `runCapacity` predatorNight, three searches a side. `liquidFunQueryStressScene`; BoidsScene (R-0927's spatial gain
   holds).
-- **Keep:** lag no more than main's within the session's A/A band, normal and heavy; capacity 8 % or more above main's;
+- **Keep:** lag within one frame (16.7 ms) under normal load and two (33.3 ms) heavy, on both paths (R-2864); capacity 8 % or more above main's;
   no worker 3 % or more worse; frames presented not fewer. **Stop:** lag above main's after the knobs are tried.
 
 ### FO-6: Pixi's wait
@@ -328,7 +331,7 @@ Pixi on the publish. That draws outside rAF (OffscreenCanvas commits at the task
   one wait's Windows overrun takes the 15 %, a small fix gets most of it first.
 - **The capture eats the gain** or adds lag under normal load: bodiless rows only, then the copy beside physics' step
   in another worker (below), then stop.
-- **Heavy lag over 28.** Predicted 27 to 29; today's meter follows logic's path only. FO-5 reads both.
+- **Heavy lag over two frames (33.3 ms).** Predicted 27 to 29; today's meter follows logic's path only. FO-5 reads both.
 - **Sync queries serialize.** A logic frame that queries Box2D while physics' step crosses the vsync waits for the step;
   physics' next start moves later. Predator's rays are the grid's (`Ray`); `liquidFunQueryStressScene` is the test.
 - **More overlap, more contention.** On 4 cores (R-2862 read physics and spatial worse beside the lighting worker, but
@@ -351,9 +354,10 @@ Pixi on the publish. That draws outside rAF (OffscreenCanvas commits at the task
 1. **The three wait keys** (`physics.waitForLogic`, `preRender.waitForPose`, `renderer.waitForQueue`) and the bench
    page's `?frameChain=0`. After FO-2 and FO-4 the first two mean nothing. Proposed: remove them, one path. They are
    config keys in the guide: an API change.
-2. **Statics live**: a change set in N+1 may show on N's positions at the edge, as in the pipe today. The alternative
-   copies about 7 MB a frame heavy.
-3. **The lag measure**: INPUT_LAG_MS follows the faster path. Proposed: judge both paths from FO-1 on.
+2. **Statics live: decided** (R-2864): a change set in N+1 may show on N's positions at the edge, as in the pipe today;
+   a frame or two of that is fine. The alternative copied about 7 MB a frame heavy.
+3. **The lag measure: decided** (R-2864): both paths measured from FO-1 on, judged against one frame under normal load
+   and two at the edge.
 
 ## What was verified in code, and what is inferred
 
