@@ -216,9 +216,10 @@ test('the clip table: the clock that picks a step\'s layers picks its ground cod
 
 /**
  * The fixture's steps and how many are turned poses (characters.lpc a0c072acfe, 2026-12-09, document version 4): the
- * same 126 steps the layers' guess found in the version 3 export, now said by the file.
+ * same 126 steps the layers' guess found in the version 3 export, now said by the file. The export of 2026-12-14 adds
+ * 376 steps (every gun raised and lowered, the bazooka, the throw), none of them turned.
  */
-const FIXTURE_STEPS = { steps: 2375, turned: 126 };
+const FIXTURE_STEPS = { steps: 2751, turned: 126 };
 
 test('the fixture: each step is what its frame says, a tilt\'s code, a turned pose on the ground row, or none', async () => {
   // A version 4 export (demos/img/lpc's w01): every frame rests on its action's anchor and a turned pose says its turn,

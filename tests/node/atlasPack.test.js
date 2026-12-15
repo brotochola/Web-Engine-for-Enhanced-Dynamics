@@ -192,7 +192,9 @@ test('packAtlasImages: many small frames spread over a large bin are packed agai
   }
   const got = packAtlasImages(images, 4096, 4096, 2, 'best-short-side');
   assertPacked(images, got, 2);
-  assert.ok(got.width * got.height < 0.6 * w * h, `${got.width} x ${got.height} against ${w} x ${h}`);
+  // The w01 fixture of 2026-12-09 packed again into 0.6 of the first bin's area, the one of 2026-12-14 (more actions,
+  // more small pieces) into 0.64.
+  assert.ok(got.width * got.height < 0.7 * w * h, `${got.width} x ${got.height} against ${w} x ${h}`);
 });
 
 test('packAtlasImages: the second bin grows until all fit, stays within the maximum, and an image too large still throws', () => {
