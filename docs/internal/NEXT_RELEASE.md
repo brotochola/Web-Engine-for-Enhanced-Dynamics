@@ -3,6 +3,12 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
+In the next release (since v0.20.0):
+
+- **With `lighting.updateInterval` at 2 or more, pre-render sweeps the walls only on the frames the light is drawn**
+  (E-658). A light frame drawn in between (a camera jump, a resize) uses the last sweep, at most N − 1 frames old, as
+  the shadow maps already did. visPolyStressScene at interval 2: pre-render 6.00 to 3.10 ms a frame.
+
 In v0.20.0 (since v0.19.0):
 
 **In short.** The floor's decals live on the GPU: the renderer stamps every `Decal.stamp` into pages of tiles in GPU

@@ -6,6 +6,19 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 15 December 2026 — The Walls Swept Only When the Light Reads Them
+
+**The first step toward the lighting worker** (E-658, `LIGHTING_WORKER_PLAN.md` LW-4). With `lighting.updateInterval`
+at 2 or more, the renderer has drawn the light only every Nth frame since DX-LIGHTTICK, but pre-render still swept every
+lamp's walls on every frame: at 2, half of those sweeps were never read. Now pre-render sweeps on the light frames only,
+into the buffer that does not hold the newest rows, and numbers each sweep; the renderer and the debug canvas read the
+buffer with the larger number. A light frame drawn in between (a camera jump, a resize) uses the last sweep, at most
+N − 1 frames old, as the shadow maps already are.
+
+**What it bought.** In visPolyStressScene (800 lamps circling among 700 walls) at interval 2, pre-render went from 6.00
+to 3.10 ms a frame, −48 %; its median frame fell under 1 ms, the frames between sweeps doing nothing. At interval 1
+nothing changes. Filmed side by side, the light jumps no more than before.
+
 ## Tuesday 15 December 2026 — v0.20.0: The Floor and the Decorations on the GPU
 
 **A day after v0.19.0.** That release took the particles off the CPU. This one takes the last two things the particle

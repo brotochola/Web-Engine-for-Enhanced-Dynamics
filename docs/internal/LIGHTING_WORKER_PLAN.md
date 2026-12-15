@@ -1,8 +1,10 @@
 # The lighting worker: the light's CPU work one or two frames late (E-563): a plan
 
-Status: a plan, rewritten 2026-12-14 after the owner's decisions of that day. Nothing in it is built or measured.
-Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing record)
-and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
+Status: started 2026-12-15 on branch `lighting-worker`. LW-0 measured (R-2850: the pass is 15 to 43 % of pre-render's
+own step in the heavy Predator cases, go). LW-1 done (the scenes' knobs). LW-4 kept on its own (E-658, R-2851:
+pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 because it stands alone. LW-2 and LW-5 in
+progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
 pre-render's emit, and Pixi waited for it. This plan drops both waits. The lighting worker reads a render queue that
@@ -599,6 +601,11 @@ with E-657's LTP-0.
 ### LW-4: the walls follow the tick
 
 Its own register row, E-658 (the walls' sweep follows DX-LIGHTTICK): the owner decided it ships without the worker.
+
+**Built and kept 2026-12-15** (d207fc5c, R-2851: pre-render 6.00 → 3.10 ms in visPolyStressScene
+`lights=800&move=40&lightInterval=2`). As built, the walls' state word is a word in each buffer's header: the number
+of the sweep that wrote it (`wallRowsLayout`'s `serialAt`), stored last. The reader takes the buffer with the larger
+number (`newestWallRows`); the next sweep writes the other one. LW-6's worker reuses it as it is.
 
 - **What changes.** The sweep runs only on the frame whose rows a light frame reads. Pixi reads the buffer swept
   last (the walls' state word), so a forced frame draws the newest rows. It ships on its own, and the worker's
