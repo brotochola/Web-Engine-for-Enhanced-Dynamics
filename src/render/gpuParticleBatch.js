@@ -30,6 +30,7 @@ import {
 } from './gpuParticleDepth.js';
 import { PARTICLE_LIGHT_ENTRY, PARTICLE_LIGHT_FRAGMENT, particleLightVertex, particleLightWgsl } from './gpuParticleLights.js';
 import { GpuRingArray, RECIPES_SHAPE, WORDS_SHAPE } from './gpuRingArray.js';
+import { releasePixiBindGroupsOnResource } from './releasePixiBindGroups.js';
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './webgpu/pixiMeshWgsl.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import {
@@ -244,6 +245,12 @@ class RingDraw {
       shader.destroy();
     }
     this.geometry.destroy(true);
+    // DX-GPUDECALS: its followers (the landings' draws, which gpuParticleLandings.js lets go of the next frame) bind its
+    // recipes and slots too: their bind groups go first (N-475: a buffer destroyed while bound warns).
+    if (this.followers.length > 0) {
+      releasePixiBindGroupsOnResource(this.recipes.source);
+      releasePixiBindGroupsOnResource(this.slots.source);
+    }
     this.words.destroy();
     this.recipes.destroy();
     this.slots.destroy();
@@ -494,7 +501,12 @@ export class GpuParticleLayerBatch {
     for (const r of this.rings) r.destroy();
     this.rings.length = 0;
     for (const pass of this.passes) pass.container.destroy({ children: false });
-    if (this._ownEnds !== null) this._ownEnds.destroy();
+    // DX-GPUDECALS: the landings' draws of its rings may bind these still (see RingDraw.destroy).
+    if (this._ownEnds !== null) {
+      releasePixiBindGroupsOnResource(this._ownEnds.source);
+      this._ownEnds.destroy();
+    }
+    releasePixiBindGroupsOnResource(this._noLandings);
     this._noLandings.destroy();
   }
 }
