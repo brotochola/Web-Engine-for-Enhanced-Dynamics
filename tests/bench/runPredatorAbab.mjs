@@ -301,6 +301,18 @@ const LOAD_GATE_BAND_PCT = 5;
  */
 const LOAD_GATE_BAND_PCT_BY_KEY = { DECAL_STAMPS: 25 };
 const LOAD_CV_FAIL = 0.5;
+/**
+ * N-674: the battle's own load, and the kinds it drives. Predator's sittings start from one save, but the fight
+ * drifts from it: physics' awake bodies read 2 660 to 13 596 in one A/A of identical code (2026-12-15), and physics'
+ * own step followed them (4.2 to 7.8 ms). Side B woke more bodies in 4 of 4 pairs of two A/As and 3 of 4 of a third,
+ * which read physics 15 to 17 % worse on B for that alone. Each key is collected per pair; when the two sides' medians
+ * differ by more than BATTLE_BAND_PCT, the kinds it drives are reported, not judged. The sitting is not failed: every
+ * other kind's verdict stands. A physics claim belongs on a physics stress scene anyway (HOW_WE_MEASURE).
+ */
+const BATTLE_KEYS = { AWAKE_COUNT: ['physics', 'spatial'] };
+const BATTLE_BAND_PCT = 25;
+/** What each pair's metrics carry beyond the step times: the load keys and the battle keys. */
+const COLLECTED_KEYS = [...LOAD_KEYS, ...Object.keys(BATTLE_KEYS)];
 
 /**
  * A worker's primary over the window from its running totals (src/util/frameTotals.js): STEP_MS minus WAIT_MS,
@@ -362,11 +374,11 @@ export function predatorMetrics(report) {
     const kind = w.type === 'pixi' ? 'renderer' : w.type;
     const key = `${kind}_STEP_MS_SAMPLED`;
     if (key in out && (avg.STEP_MS ?? 0) > out[key]) out[key] = avg.STEP_MS;
-    for (const lk of LOAD_KEYS) {
+    for (const lk of COLLECTED_KEYS) {
       if (lk in avg) published[lk] = Math.max(published[lk] ?? 0, avg[lk]);
     }
   }
-  for (const lk of LOAD_KEYS) if (lk in published) out[lk] = published[lk];
+  for (const lk of COLLECTED_KEYS) if (lk in published) out[lk] = published[lk];
   for (const kind of KINDS) {
     const exact = out[`${kind}_STEP_MS_EXACT`];
     out[`${kind}_STEP_MS`] = Number.isFinite(exact) ? exact : out[`${kind}_STEP_MS_SAMPLED`];
@@ -615,7 +627,8 @@ export function detectionLimits(aaPairs, nPairs) {
   const root = Math.sqrt(Math.max(1, nPairs));
   const limits = {};
   for (const [kind, k] of Object.entries(d.kinds)) {
-    if (!k.interpretable) continue;
+    // A kind muted for the battle's drift still has a limit: that drift is the A/A's spread, which the limit is for.
+    if (!k.interpretable && !k.battle) continue;
     const raw = spread(k.deltas);
     if (raw === null) continue;
     const rel = k.againstOthers ? spread(k.againstOthers.deltas) : null;
@@ -678,7 +691,25 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
       interpretable,
       belowFloorPct: interpretable ? null : ((baseMedian / STEP_MS_FLOOR) * 100).toFixed(1),
       againstOthers: null,
+      battle: null,
     };
+  }
+  // N-674: a kind whose load is the battle's own chance is not judged when the two sides' battles differ.
+  const battle = {};
+  for (const [key, driven] of Object.entries(BATTLE_KEYS)) {
+    if (!pairs.length || !pairs.every((p) => Number.isFinite(p.A?.[key]) && Number.isFinite(p.B?.[key]))) continue;
+    const base = median(pairs.map((p) => p.A[key]));
+    const hyp = median(pairs.map((p) => p.B[key]));
+    const deltaPct = base > 0 ? pctDelta(hyp, base) : hyp > 0 ? null : 0;
+    const differs = deltaPct === null || Math.abs(deltaPct) > BATTLE_BAND_PCT;
+    battle[key] = { base, hyp, deltaPct, bandPct: BATTLE_BAND_PCT, differs, driven };
+    if (!differs) continue;
+    const said = `${key} ${deltaPct === null ? `0 -> ${hyp}` : `${deltaPct >= 0 ? '+' : ''}${deltaPct.toFixed(1)}%`}`;
+    for (const kind of driven) {
+      if (!kinds[kind]?.interpretable) continue;
+      kinds[kind].interpretable = false;
+      kinds[kind].battle = said;
+    }
   }
   // Each judged kind against the median of the other judged kinds in the same pair (HOW_WE_MEASURE's drift
   // rule, read per pair). The session's A/A of 2026-10-24 swung every worker 5–15 % together from run to run;
@@ -768,9 +799,9 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
     // `spatial` at -21.0 % on a 0.238 ms base read as a candidate win, and 21 %
     // of 0.238 ms is 0.05 ms of work in a 16.7 ms frame - noise with a sign.
     if (!k.interpretable) {
-      belowFloor.push(
-        `${kind} ${k.baseMedian.toFixed(3)} ms base, below the ${STEP_MS_FLOOR} ms floor - reported, not judged`,
-      );
+      belowFloor.push(k.battle
+        ? `${kind} ${k.baseMedian.toFixed(3)} → ${k.hypMedian.toFixed(3)} ms, the battles differ (${k.battle}, band ±${BATTLE_BAND_PCT}%) - reported, not judged`
+        : `${kind} ${k.baseMedian.toFixed(3)} ms base, below the ${STEP_MS_FLOOR} ms floor - reported, not judged`);
       continue;
     }
     if (!(k.pairedDeltaPct >= 3)) continue;
@@ -856,7 +887,7 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
   // the honest verdict is NEUTRAL-with-reasons rather than a keep.
   const ownerJudged = o && o.interpretable;
   if (reasons.length) verdict = 'FAIL (load)';
-  else if (!ownerJudged && o) verdict = 'NEUTRAL (below floor)';
+  else if (!ownerJudged && o) verdict = o.battle ? 'NEUTRAL (the battles differ)' : 'NEUTRAL (below floor)';
   else if (regress.length) verdict = 'REGRESSION';
   else if (ownerJudged && o.pairedDeltaPct <= -3 && 1 - o.worseFraction >= CONSISTENT) {
     verdict = limits && !clearsLimit(o, o.limit, -1) ? 'NEUTRAL (within the detection limit)' : 'KEPT (product)';
@@ -899,7 +930,7 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
     }
   }
 
-  return { verdict, owner, ownerJudged, metric, attributed, kinds, presented, presentedOther, processCpu, throughput, load, reasons, muted, regress, noisy, belowFloor };
+  return { verdict, owner, ownerJudged, metric, attributed, kinds, presented, presentedOther, processCpu, throughput, load, battle, reasons, muted, regress, noisy, belowFloor };
 }
 
 async function main() {
@@ -1173,7 +1204,8 @@ export function printDecision(name, decision) {
     // and withhold the percent.
     if (!k.interpretable) {
       console.log(
-        `${kind.padEnd(10)} ${k.baseMedian.toFixed(3)} → ${k.hypMedian.toFixed(3)} ms  below the ${STEP_MS_FLOOR} ms floor, not judged`,
+        `${kind.padEnd(10)} ${k.baseMedian.toFixed(3)} → ${k.hypMedian.toFixed(3)} ms  ` +
+          (k.battle ? `the battles differ (${k.battle}), not judged` : `below the ${STEP_MS_FLOOR} ms floor, not judged`),
       );
       continue;
     }
@@ -1238,6 +1270,14 @@ export function printDecision(name, decision) {
       `${key.padEnd(18)} ${fmt(l.base)} → ${fmt(l.hyp)} ` +
         `(${l.deltaPct == null ? 'n/a' : l.deltaPct.toFixed(1) + '%'})` +
         `cv ${(l.cvBase * 100).toFixed(0)}/${(l.cvHyp * 100).toFixed(0)}%${note}`,
+    );
+  }
+  // N-674: the battle's own load, and whether it muted the kinds it drives.
+  for (const [key, b] of Object.entries(decision.battle || {})) {
+    console.log(
+      `${key.padEnd(18)} ${b.base.toFixed(0)} → ${b.hyp.toFixed(0)} ` +
+        `(${b.deltaPct == null ? 'n/a' : b.deltaPct.toFixed(1) + '%'}) the battle's own load: ` +
+        (b.differs ? `${b.driven.join(', ')} not judged (band ±${b.bandPct}%)` : `within ±${b.bandPct}%`),
     );
   }
   for (const r of [...decision.reasons, ...decision.muted, ...decision.regress, ...decision.noisy]) console.log(`- ${r}`);

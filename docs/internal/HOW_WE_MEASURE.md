@@ -135,7 +135,10 @@ GPU process, the load waterfall and the frame's critical path each opened a run 
    (E-210, the runner's default `--restore auto`): every run plays the same moment of one battle. Two A/As of the
    mixed battle on 2026-11-21 read up to 7.0 % and 3.6 % on a worker from fresh battles, 1.6 % from one save (the
    load matched: NEUTRAL). `--fresh` is for a change to the scene's start or to spawning; the save is a later
-   phase of the fight, lighter than its first seconds.
+   phase of the fight, lighter than its first seconds. The fight still drifts from the save: physics' awake bodies
+   read 2 660 to 13 596 in one A/A of identical code (N-674, 2026-12-15) and physics' own step followed them. The
+   runner reads `AWAKE_COUNT` per pair; when the two sides' medians are more than 25 % apart, physics and spatial
+   are reported, not judged ("the battles differ"), and the other workers keep their verdict.
 6. **Speed keep:** the owner's median paired delta at least 3 % cheaper, at least 75 % of the pairs on that
    side, nothing regressed. **Tie:** under 3 %, on a sitting that could have seen 3 %. **Worse:** at least
    3 % more expensive: revert. **Hygiene keep:** a fix or dead-code removal stays unless a primary worker
