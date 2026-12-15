@@ -24,6 +24,34 @@ In the next release (since v0.19.0):
   attachment order (before: in pool order). Where two such overlap, a few pixels can change.
 - **Fixed:** a decoration attached to an entity on one worker while another despawned it no longer follows the next
   entity spawned into that slot.
+- **The floor's decals are stamped and kept on the GPU** (DX-GPUDECALS). The renderer keeps them in pages of tiles in GPU
+  memory and stamps into them: the `Decal.stamp` calls of every thread, and each `stayOnTheFloor` particle on the frame
+  it lands (the GPU works out where from the recipe it draws the particle from). The particle worker does no decal work,
+  and no copy of the floor stays on the CPU: the stamp kernel, the tile memory in the shared WebAssembly memory and the
+  CPU copies of the atlas frames are gone. What a game sees:
+
+  | Before | Now |
+  |---|---|
+  | `Decal.getColor(x, y)` | gone |
+  | `Decal.bindStampApply`, `Decal.bindAtlas` (typed, engine internals) | gone |
+  | `renderer.maxDecalTileUploadsPerFrame` (32) | gone: nothing uploads; a scene that sets it gets the unknown-key warning |
+  | none | `particle.decalsMaxMegabytes` (128; 0 for no cap): past it a new tile takes the place of the farthest tile out of view, and with none to take the stamp is dropped (warned once) |
+  | `stayOnTheFloor`: held still for 16 frames after it lands | stamped on the frame it lands, gone the next |
+  | `Decal.stamp` in the particle worker: applied at once | queued like every thread's |
+  | A stamp from logic: drawn after the particle worker's next tick and an upload | drawn by the renderer's next frame |
+  | Stamp textures: a CPU copy of every atlas frame | the atlas, any frame |
+  | Save format 11, straight-alpha tiles | 12, premultiplied tiles read back from the GPU: saves of v0.19.0 and earlier do not load |
+  | Decals in a GPU-loss restart: kept | lost: the restart comes back with a clean floor, and a save made then carries none |
+
+  `Decal.stamp` keeps its keys and still returns the stamps queued. A tile wider than 2 048 pixels (`decalsTileSize` times
+  `decalsResolution`) is an error at load. Stamps sample the atlas the way particles do (its filter and mips) where the
+  kernel took the nearest texel, and the edge of a soft stamp comes out lighter (the right value for premultiplied
+  blending; the CPU path darkened it).
+- **The decal stats changed** (DX-GPUDECALS). Gone: the particle worker's `PARTICLES_STAMPED` and `DECAL_STAMP_MS`, the
+  renderer's `DECAL_TILES_DIRTY` and `DECAL_TILES_UPLOADED`. New, all the renderer's: `DECAL_STAMPS`,
+  `DECAL_LANDING_CANDIDATES`, `DECAL_PAGES`, `DECAL_PAGES_STAMPED`, `DECAL_PAGES_IN_FRAME`, `DECAL_TILES`,
+  `DECAL_TILES_DRAWN`, `DECAL_TILES_RECYCLED`, `DECAL_MB` and `DECAL_STAMPS_DROPPED`. The Performance tab's GPU row shows
+  three of them, and the bench tools that read the old ones follow.
 
 In v0.19.0 (since v0.18.0):
 

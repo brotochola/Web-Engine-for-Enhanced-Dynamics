@@ -495,6 +495,11 @@ export const PARTICLE_DEFAULTS = Object.freeze({
   decals: false,
   decalsTileSize: 256,
   decalsResolution: 0.5,
+  /**
+   * DX-GPUDECALS: the GPU memory the floor's decal tiles may take, in MB (0: no cap). Past it a new tile takes the slot of the
+   * tile farthest from the camera that is out of view; with none to take, the stamp is dropped (warned once).
+   */
+  decalsMaxMegabytes: 128,
   /** The zenithal curve: in a view where height points at the camera, a particle's height makes it larger and fainter. */
   zenithalMaxHeight: 50,
   zenithalScaleFactor: 0.5,
@@ -616,7 +621,6 @@ export const RENDERER_DEFAULTS = Object.freeze({
    * the three).
    */
   pixelDepth: null,
-  maxDecalTileUploadsPerFrame: 32,
   /**
    * Pixi ImageSource mip chain for atlases/textures/tilesets. null: on with a linear atlas (E-204: zoomed out, a sprite
    * reads a small level, not level 0 scattered; Predator's people drew in half the GPU time at crowd 2.5, 2.48 -> 1.26 ms on

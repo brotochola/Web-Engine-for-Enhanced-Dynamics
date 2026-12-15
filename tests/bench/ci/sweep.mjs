@@ -5,7 +5,7 @@
  *
  *   { "id": "E-338", "type": "commit", "commit": "<full sha>", "kernel": "tests/bench/painterRadixWasmMicrobench.mjs", "args": "" }
  *     the kernel as it was at that commit, src/ from the commit's parent (A) against the commit's own (B)
- *   { "id": "simd decalStamp", "type": "variant", "kernel": "tests/bench/decalStampWasmMicrobench.mjs", "variants": ["js", "wasm"] }
+ *   { "id": "simd painter", "type": "variant", "kernel": "tests/bench/painterRadixWasmMicrobench.mjs", "variants": ["base", "simd"] }
  *     this tree's kernel, --variant of the first (A) against each other one (B)
  *   { "id": "setter", "type": "dump", "kernel": "tests/bench/setterMicrobench.mjs" }
  *     this tree's kernel alone: its rates (a kernel's cases against each other, on this machine)
@@ -30,7 +30,7 @@ import { repoRoot } from '../revWorktree.mjs';
 import { reachesEngine, shippedArgs } from './shipped.mjs';
 
 const RUN_TIMEOUT_MS = 120000;
-// demos/img/blood.png: the decal kernels' stamp (decalStampWasmMicrobench.mjs decodes it).
+// demos/img/blood.png: the decal stamp kernel's picture (a revision before DX-GPUDECALS has decalStampWasmMicrobench.mjs, which decodes it).
 const PARTS = ['src', 'tests', 'wasm', 'scripts', 'demos/tests', 'demos/**/*.js', 'demos/**/*.json', 'demos/img/blood.png', 'package.json'];
 const treesDir = path.join(path.dirname(repoRoot), 'weed-sweep');
 

@@ -21,7 +21,7 @@ const { Decal } = await import('../../src/core/decal.js');
 const { resetWarnOnce } = await import('../../src/util/dxWarn.js');
 const { checkFirstInstance } = await import('../../src/core/debug/devChecks.js');
 const { LAYER_KIND } = await import('../../src/util/configDefaults.js');
-const { GPU_FRAME_MS, GPU_STAMP_HOLD_FRAMES, gpuLayerLayout, gpuRingCapacity } =
+const { GPU_FRAME_MS, gpuLayerLayout, gpuRingCapacity } =
   await import('../../src/util/gpuParticleLayout.js');
 const { PX_S, PX_S2 } = await import('../../tests/helpers/particleUnits.mjs');
 
@@ -413,7 +413,8 @@ test('every gore emit has a height, goes into the gore layer, stays on the floor
       // A hard landing: the hardest splash.
       bleedOnLanding({ x: 0, y: 0, vx: 200, vy: 0, impactSpeed: 2000, amount: blood });
     });
-    const holdMs = GPU_STAMP_HOLD_FRAMES * FRAME_MS;
+    // DX-GPUDECALS: it is stamped on the frame it lands and gone the next, so it must still be alive one frame past it.
+    const stampMs = FRAME_MS;
     assert.ok(emits.length > 0);
     for (const cfg of emits) {
       const what = `${cfg.texture} from ${topOf(cfg).toFixed(0)} px up`;
@@ -423,7 +424,7 @@ test('every gore emit has a height, goes into the gore layer, stays on the floor
       assert.equal(cfg.lifespan, GORE_LIFESPAN_MS, `${what}: one lifespan for all`);
       const { gravity, bounces = 0, bounciness = 0 } = cfg;
       const landing = landingFrame(topOf(cfg), highest(cfg.vz), gravity, bounces, bounciness);
-      const needed = landing * FRAME_MS + holdMs;
+      const needed = landing * FRAME_MS + stampMs;
       assert.ok(cfg.lifespan >= needed, `${what} lands on frame ${landing}: needs ${needed} ms, lives ${cfg.lifespan}`);
     }
   });

@@ -315,6 +315,39 @@ test('E-417: with every float unit held, a new texture takes the one used longes
   assert.equal(units[12], 0);
 });
 
+test('DX-GPUDECALS: a program with more integer textures than the top units puts no float sampler on the unit one of them took', () => {
+  const calls = [];
+  const programs = new Map();
+  const renderer = sharedRenderer(calls, programs);
+  const integer = (label) => Object.assign(new TextureSource({ width: 1, height: 1, format: 'r32uint' }), { label });
+  // Floats on units 16 to 26, one program each: 27 is the float unit used longest ago.
+  for (let k = 0; k < 11; k++) {
+    const glProgram = {};
+    programs.set(glProgram, program(['uA']));
+    syncShader(renderer, { glProgram, groups: { 0: new UpstreamBindGroup({ 0: texture('f' + k) }) }, _uniformBindMap: { 0: { 0: 'uA' } } },
+      { textureCount: 0 });
+  }
+  // The GPU particles' stamps: six integer textures, then a float one (uAnimStart), as on the Radeon in LPC Blast.
+  const names = ['u0', 'u1', 'u2', 'u3', 'u4', 'u5', 'u6'];
+  const glProgram = {};
+  programs.set(glProgram, program(names));
+  const resources = {
+    0: integer('words'), 1: integer('recipes'), 2: integer('ends'), 3: integer('slots'), 4: integer('landings'), 5: integer('pageTable'),
+    6: texture('animStart'),
+  };
+  const shader = { glProgram, groups: { 0: new UpstreamBindGroup(resources) }, _uniformBindMap: { 0: Object.fromEntries(names.map((n, k) => [k, n])) } };
+  for (let round = 0; round < 3; round++) {
+    calls.length = 0;
+    syncShader(renderer, shader, { textureCount: 0 });
+    const data = programs.get(glProgram).uniformData;
+    const units = names.map((n) => data[n].value);
+    assert.equal(new Set(units).size, names.length, `every sampler on a unit of its own (round ${round}): ${units}`);
+    assert.deepEqual(units.slice(0, 4), [31, 30, 29, 28], 'the top units first');
+    assert.ok(units.slice(4, 6).every((u) => u >= 16 && u < 28), `the two past them above the batcher's units: ${units}`);
+    if (round > 0) assert.deepEqual(calls.filter((c) => c[0] === 'uniform1i'), [], 'nothing moves the next time');
+  }
+});
+
 test('E-417: integer textures of two programs keep their own top units instead of taking turns on the last one', () => {
   const calls = [];
   const programs = new Map();

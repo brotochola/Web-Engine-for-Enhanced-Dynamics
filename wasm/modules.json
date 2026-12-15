@@ -20,7 +20,6 @@
         "wasm/gpuPack.c",
         "wasm/preRenderEmit.c",
         "wasm/shadowStamp.c",
-        "wasm/decalStamp.c",
         "wasm/meshCorners.c",
         "wasm/navFlowfield.c",
         "wasm/preRenderCollect.c",
@@ -30,7 +29,6 @@
         "wasm/visibilitySweep.c",
         "wasm/solidSegments.c",
         "wasm/visibilityGather.c",
-        "wasm/decalPremultiply.c",
         "wasm/atlasPack.c",
         "wasm/atlasFrameScan.c"
       ],
@@ -69,7 +67,6 @@
         "persist_seen",
         "persist_plain",
         "stamp_light_range",
-        "stamp_tiles",
         "rewrite_corners",
         "rewrite_corners_u32",
         "rewrite_verts",
@@ -102,7 +99,6 @@
         "gather_light_u32",
         "gather_light_cone",
         "gather_light_cone_u32",
-        "premultiply_simd",
         "atlas_open",
         "atlas_place",
         "atlas_pack",
@@ -232,17 +228,6 @@
       "output": "tests/fixtures/wasm/shadowStamp.wasm",
       "exports": [
         "stamp_light_range"
-      ],
-      "maxMemoryPages": 32768,
-      "test": true,
-      "engine": true
-    },
-    {
-      "name": "decalStamp",
-      "source": "wasm/decalStamp.c",
-      "output": "tests/fixtures/wasm/decalStamp.wasm",
-      "exports": [
-        "stamp_tiles"
       ],
       "maxMemoryPages": 32768,
       "test": true,
@@ -421,18 +406,6 @@
         "gather_light_u32",
         "gather_light_cone",
         "gather_light_cone_u32"
-      ],
-      "maxMemoryPages": 32768,
-      "test": true,
-      "engine": true
-    },
-    {
-      "name": "decalPremultiply",
-      "source": "wasm/test/decalPremultiplyVariants.c",
-      "output": "tests/fixtures/wasm/decalPremultiply.wasm",
-      "exports": [
-        "premultiply_scalar",
-        "premultiply_simd"
       ],
       "maxMemoryPages": 32768,
       "test": true,

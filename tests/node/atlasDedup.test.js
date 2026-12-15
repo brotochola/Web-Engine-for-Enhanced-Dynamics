@@ -10,7 +10,7 @@ import { mipAlignedSide } from '../../src/core/atlas/atlasPlacement.js';
 import { atlasSourcesOf } from '../../src/core/atlas/atlasSources.js';
 import { packedFrame } from '../helpers/atlas.mjs';
 import {
-  MemCacheStorage, MemCanvas, MemImage, builtinsDrawn, decalHashes, hashBytes, hashJson, memPng, packByName, rng, withFetch, withMemCanvas,
+  MemCacheStorage, MemCanvas, MemImage, builtinsDrawn, hashBytes, hashJson, memPng, packByName, rng, withFetch, withMemCanvas,
 } from './startupAtlasFixtures.mjs';
 
 const OPTIONS = { maxAtlasWidth: 1024, maxAtlasHeight: 1024, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
@@ -353,10 +353,9 @@ test('the atlas cache: an atlas whose frames share rectangles comes back from a 
   const storage = new MemCacheStorage();
   const run = () => packAtlas({
     sources,
-    options: { ...OPTIONS, decals: true },
+    options: OPTIONS,
     builtins: builtinsDrawn(),
     cache: { enabled: true, bundle: true },
-    makeCanvas: (w, h) => new MemCanvas(w, h),
     cacheEnv: { storage, origin: 'http://game.test' },
     cacheKeyOptions: { version: '1.0.0' },
   }, () => {});
@@ -377,6 +376,5 @@ test('the atlas cache: an atlas whose frames share rectangles comes back from a 
     assert.equal(hit.result.cache, 'hit');
     assert.deepEqual(atlasJsonOf(hit.result.atlas), json, 'the same tables, shared rectangles and all');
     assert.equal(pixelsOf(hit.result.imageBitmaps[0]), pixelsOf(miss.result.imageBitmaps[0]), 'the same texels');
-    assert.deepEqual(decalHashes(hit.result.decals), decalHashes(miss.result.decals), 'the same decal textures');
   }));
 });

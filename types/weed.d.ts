@@ -606,6 +606,11 @@ export type SceneConfig = Record<string, unknown> & {
     decalsTileSize?: number;
     /** Decal pixels for each world px (default 0.5). */
     decalsResolution?: number;
+    /**
+     * GPU memory the floor's decal tiles may take, MB (default 128; 0: no cap). Past it a new tile takes the slot of the
+     * farthest tile out of view; with none, the stamp is dropped (warned once).
+     */
+    decalsMaxMegabytes?: number;
   };
   /** Scene lighting; the 3D light mode's keys are typed in {@link SceneLightingConfig}. */
   lighting?: SceneLightingConfig;
@@ -2681,22 +2686,15 @@ export declare class Box2d {
 }
 
 export declare class Decal {
-  static bindStampApply(fn: ((...args: number[]) => void) | null): void;
-  static bindAtlas(opts: {
-    tilesSab: SharedArrayBuffer;
-    tileSize: number;
-    tilePixelSize: number;
-    tilesX: number;
-    tilesY: number;
-  } | null): void;
-  static getColor(x: number, y: number): number;
   /**
    * A floor stamp: the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` /
    * `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`, radians about its centre (clockwise on screen, as a
    * sprite's; a number or a `{ min, max }` drawn per stamp; upright when left out). `rotC` and `rotS`, both given, win
    * over `rotation`, as emit's: the turn's cosine and sine as they are (e.g. an entity's `forwardX` / `forwardY`), no trig.
+   * Drawn into the floor by the renderer's next frame, from any thread, the particle worker's too. Returns the stamps
+   * queued (0 with decals off or the queue full).
    */
-  static stamp(config: Record<string, unknown>): void;
+  static stamp(config: Record<string, unknown>): number;
 }
 
 /** The GPU a scene draws on ({@link Scene.gpu}). */

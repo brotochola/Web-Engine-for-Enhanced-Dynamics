@@ -109,7 +109,11 @@ export const PROBES = {
   'H-13': {
     id: 'H-13',
     worker: 'renderer',
-    key: 'DECAL_TILES_DIRTY',
+    key: 'DECAL_TILES_DRAWN',
+    // DX-GPUDECALS retired DECAL_TILES_DIRTY for the decal page keys. The probe reads them by name and takes the first the
+    // run's stats carry, so one probe serves a run of main (DECAL_TILES_DIRTY) and of the branch after the merge
+    // (DECAL_TILES_DRAWN, then DECAL_STAMPS); a stats object with none of them is still KEY_NOT_PUBLISHED.
+    keys: ['DECAL_TILES_DRAWN', 'DECAL_STAMPS', 'DECAL_TILES_DIRTY'],
     floor: 0.0,
     why: 'H-13 is about the tile sweep, which runs regardless of dirty count - this key only proves the path is reached',
   },
@@ -150,19 +154,21 @@ export function checkProbe(id, stats, expected) {
   }
 
   const s = stats || {};
+  // A probe may name several keys, for a stat the engine renamed: the first one the stats carry is the one it reads.
+  const key = probe.keys ? (probe.keys.find((k) => k in s) ?? probe.key) : probe.key;
   // Review D3. A key the stats do not carry says nothing about the path: H-12's
   // ACTIVE_AUDIO_SLOTS was never collected, so every H-12 sitting was refused as
   // "the code did not run". Still a refusal, now with the real reason.
-  if (!(probe.key in s)) {
+  if (!(key in s)) {
     return {
       ok: false,
       code: 'KEY_NOT_PUBLISHED',
       detail:
-        `${probe.key} is not in the stats this run collected, so nothing shows whether ` +
+        `${probe.keys ? probe.keys.join(' / ') : key} is not in the stats this run collected, so nothing shows whether ` +
         `${id}'s path ran. Collect it (the ${probe.worker} worker's report) before sitting ${id}.`,
     };
   }
-  const value = Number(s[probe.key]) || 0;
+  const value = Number(s[key]) || 0;
 
   // `floor: 0` means the key is NOT a proof of liveness for this hypothesis.
   //
@@ -179,7 +185,7 @@ export function checkProbe(id, stats, expected) {
       ok: false,
       code: 'PATH_NOT_RUN',
       detail:
-        `${probe.key} is ${value} for ${id}; ${probe.why}. The hypothesis's code did not run, ` +
+        `${key} is ${value} for ${id}; ${probe.why}. The hypothesis's code did not run, ` +
         'so any verdict taken from it measures something else.',
     };
   }
@@ -192,7 +198,7 @@ export function checkProbe(id, stats, expected) {
         ok: false,
         code: 'PATH_UNDERFED',
         detail:
-          `${probe.key} is ${value} against a requested ${want} (${(share * 100).toFixed(1)}% < ` +
+          `${key} is ${value} against a requested ${want} (${(share * 100).toFixed(1)}% < ` +
           `${(probe.floor * 100).toFixed(0)}% floor) for ${id}; ${probe.why}.`,
       };
     }
@@ -206,10 +212,68 @@ export function checkProbe(id, stats, expected) {
     // sub-timer this change actually lives in, instead of only on STEP_MS.
     metric: probe.metric ?? null,
     detail:
-      `${id}: ${probe.key} = ${value}${want ? ` of ${want} requested` : ''}` +
+      `${id}: ${key} = ${value}${want ? ` of ${want} requested` : ''}` +
       (probe.floor === 0
         ? ' - WEAK PROBE: this key cannot establish that the path ran (floor 0). ' +
           'It only shows the worker publishes the key. This hypothesis needs its own evidence.'
+        : ''),
+  };
+}
+
+/**
+ * DX-GPUDECALS step 0: the same refusal for a run of gpuDecalCounts.mjs, which counts what a scene would feed the
+ * design's landing draw from the GPU particle rings. A run of a scene whose particles never stay on the floor, or whose
+ * calls the counter lost, prints zeros or low numbers that read as a premise ("the candidates are few") and are only a run
+ * that did not exercise the path: the lesson of this file, for a counter in place of a load key.
+ *
+ * @param {object} summary DecalCounter.summary()'s result (tests/bench/gpuDecalCounter.mjs)
+ * @param {{ decals?: boolean }} [run] what the page says of the scene (config.particle.decals)
+ * @returns {{ok: boolean, code: string, weak?: boolean, detail: string}}
+ */
+export function checkDecalCounts(summary, run = {}) {
+  const calls = summary?.calls;
+  if (!calls) return { ok: false, code: 'NO_SUMMARY', detail: 'no counts: the counter returned no summary' };
+  if (run.decals === false) {
+    return {
+      ok: false,
+      code: 'DECALS_OFF',
+      detail: 'config.particle.decals is off: a stayOnTheFloor particle despawns at the floor, so there is nothing to stamp and nothing to count',
+    };
+  }
+  if (calls.stayCallsRead === 0) {
+    return {
+      ok: false,
+      code: 'NO_STAY_CALLS',
+      detail: 'no stayOnTheFloor call was read since the scene began: its candidates are 0 because nothing emitted one, not because the design needs few',
+    };
+  }
+  if (calls.missed > 0 || calls.lapped > 0) {
+    return {
+      ok: false,
+      code: 'CALLS_LOST',
+      detail:
+        `${calls.missed} calls were overwritten before the counter read them and ${calls.lapped} were lapped while it read: the counts are low by those. ` +
+        'Read the rings more often or give the reads more of the main thread (--poll-ms, --budget-ms).',
+    };
+  }
+  if (summary.landings.framesOver0 === 0) {
+    return {
+      ok: false,
+      code: 'NO_LANDINGS',
+      detail:
+        `${calls.stayCallsRead} STAY calls were read, but none lands in the ${summary.window.frames} frames reported: the burst came before the window, ` +
+        'or every particle ends in the air. Move --warmup-ms or --window-ms to where the scene emits them.',
+    };
+  }
+  const unknown = calls.stampsOfUnknownTexture;
+  return {
+    ok: true,
+    code: 'OK',
+    weak: unknown > 0,
+    detail:
+      `${calls.stayCallsRead} STAY calls read, ${summary.landings.framesOver0} of ${summary.window.frames} frames with a landing` +
+      (unknown > 0
+        ? ` - WEAK: ${unknown} stamps are of a texture whose size the page did not know (32 px stood in): the tiles and k x k are estimates`
         : ''),
   };
 }

@@ -1,6 +1,6 @@
 // SST-6: the packed atlas kept in Cache Storage by a hash of everything that decides it. The key misses on a changed
 // byte of a source, a changed option, a changed built-in mark, a new engine version or engine code; a hit loads the same
-// tables, characters, pixels, twin page and decal textures the pack made; a miss hands the atlas over and writes after, replacing the
+// tables, characters, pixels and twin page the pack made; a miss hands the atlas over and writes after, replacing the
 // same atlas's older entries; a scene can turn it off.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,11 +15,11 @@ import { AssetWorker } from '../../src/core/assetWorkerClient.js';
 import { runAtlasJob } from '../../src/workers/atlasWorker.js';
 import { lpcFixtureBytes } from '../helpers/lpcFixture.mjs';
 import {
-  MemCacheStorage, MemCanvas, MemImage, decalHashes, hashBytes, memPng, packScene, randomImage, readBytes, rng, withFetch, withMemCanvas,
+  MemCacheStorage, MemCanvas, MemImage, hashBytes, memPng, packScene, randomImage, readBytes, rng, withFetch, withMemCanvas,
 } from './startupAtlasFixtures.mjs';
 
 const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
-const packOptions = (extra = {}) => ({ ...OPTIONS, decals: true, ...extra });
+const packOptions = (extra = {}) => ({ ...OPTIONS, ...extra });
 
 /** The fetch withFetch installed, for the key's hashing (a bundle's key: no code to fetch). */
 const keyOf = (sources, { options = packOptions(), builtins = [{ name: '_lightGradient', unshaded: false }], version = '1.0.0' } = {}) =>
@@ -36,7 +36,6 @@ test('the key: the same inputs the same key; a changed byte, option, built-in ma
     assert.notEqual((await keyOf(sources, { options: packOptions({ sceneHeightScaleY: 0.7 }) })).key, base.key, 'another camera');
     assert.notEqual((await keyOf(sources, { options: packOptions({ lit: true }) })).key, base.key, 'lit: the characters\' normals too');
     assert.notEqual((await keyOf(sources, { builtins: [{ name: '_lightGradient', unshaded: true }] })).key, base.key, 'unshaded glows');
-    assert.equal((await keyOf(sources, { options: packOptions({ decals: false }) })).key, base.key, 'decals are not in the atlas');
     const sheet = { ...sources.spritesheets.walkerA, excludeAnimations: [] };
     const other = await keyOf({ ...sources, spritesheets: { ...sources.spritesheets, walkerA: sheet } });
     assert.notEqual(other.key, base.key, 'a changed assets entry');
@@ -92,7 +91,6 @@ async function run(sources, storage, { version = '1.0.0', enabled = true, extra 
     options: packOptions(extra),
     builtins,
     cache: { enabled, bundle: true },
-    makeCanvas: (w, h) => new MemCanvas(w, h),
     cacheEnv: { storage, origin: 'http://game.test' },
     cacheKeyOptions: { version },
   }, (characters) => { heard = characters; });
@@ -103,7 +101,6 @@ const summary = (r) => ({
   tables: r.atlas.data,
   pixels: r.imageBitmaps.map((b) => hashBytes(toStraight(b))).join(','),
   maps: r.mapsBitmap ? hashBytes(r.mapsBitmap.data) : null,
-  decals: decalHashes(r.decals),
 });
 
 /** A bitmap's pixels as a canvas holding it reads them (what the GPU gets after its premultiply). */
@@ -130,7 +127,7 @@ test('a miss packs and writes after; a hit is the same atlas; a changed byte mis
     const hit = await run(sources, storage);
     assert.equal(hit.result.cache, 'hit');
     assert.equal(hit.background, null);
-    assert.deepEqual(summary(hit.result), summary(miss.result), 'the same tables, pixels, twin page and decal textures');
+    assert.deepEqual(summary(hit.result), summary(miss.result), 'the same tables, pixels and twin page');
 
     // Another engine version: a miss, whose entry replaces the old one (the same atlas, the same slot).
     const next = await run(sources, storage, { version: '1.0.1' });

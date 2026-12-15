@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyParticleSnap, applyPixelSnap, particleSnapGlsl, particleSnapWgsl, pixelSnapGlsl, pixelSnapWgsl } from '../../src/render/pixelSnap.js';
+import {
+  applyParticleSnap, applyPixelSnap, particleSnapGlsl, particleSnapWgsl, particleUnsnapGlsl, particleUnsnapWgsl, pixelSnapGlsl, pixelSnapWgsl,
+} from '../../src/render/pixelSnap.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const read = readEngineShader;
@@ -32,6 +34,17 @@ test('the particles snap as the sprites do: the corners of an unturned one, the 
   assert.equal(count(wgsl, 'fn weedSnapXY('), 1);
   assert.ok(wgsl.includes(`let world = weedSnapWorld(center, vec2<f32>(${corner}), abs(s) < 1e-4, 0.5);`));
   assert.ok(particleSnapGlsl(read('gpuParticle.vert.glsl'), false).includes(`vec2(${corner}), false, 0.5);`), 'pixelSnapCorners false');
+});
+
+test('DX-GPUDECALS: the particles\' snap undone gives back the source as it was, either way of corners; a source without it is kept', () => {
+  const vert = read('gpuParticle.vert.glsl');
+  const wgsl = read('gpuParticle.wgsl');
+  for (const corners of [true, false]) {
+    assert.equal(particleUnsnapGlsl(particleSnapGlsl(vert, corners)), vert);
+    assert.equal(particleUnsnapWgsl(particleSnapWgsl(wgsl, corners)), wgsl);
+  }
+  assert.equal(particleUnsnapGlsl(vert), vert);
+  assert.equal(particleUnsnapWgsl(wgsl), wgsl);
 });
 
 test('N-271: applyPixelSnap changes the backend\'s sprite and particle sources once', () => {

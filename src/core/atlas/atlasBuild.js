@@ -10,7 +10,6 @@ import { debugWorkerLog } from '../../util/debugLog.js';
 import { loadMark } from '../../util/loadMarks.js';
 import { markSharedPictures } from './atlasDedup.js';
 import { AtlasSheet, builtinFrame } from './packedFrame.js';
-import { decalTexturesOfPages } from './atlasFrames.js';
 import { releaseAtlasKernels, takeAtlasKernels } from './atlasKernels.js';
 import { mipAlignedSide, packAtlasImages } from './atlasPlacement.js';
 import { makeCanvas2d, readImagePixels } from './canvas2d.js';
@@ -19,7 +18,7 @@ import { shareNormalsAngle } from './sharedNormals.js';
 import { readSheet, readTexture } from './sourceFrames.js';
 import { paintMapsPage, twinFormatFor } from './twinPage.js';
 
-const DEFAULTS = { ...ASSETS_DEFAULTS, sceneHeightScaleY: NaN, sceneFloorScaleY: NaN, builtins: [], decals: false };
+const DEFAULTS = { ...ASSETS_DEFAULTS, sceneHeightScaleY: NaN, sceneFloorScaleY: NaN, builtins: [] };
 
 /**
  * Pack an atlas.
@@ -33,9 +32,8 @@ const DEFAULTS = { ...ASSETS_DEFAULTS, sceneHeightScaleY: NaN, sceneFloorScaleY:
  * @param {Array<{ name: string, image: CanvasImageSource & { width: number, height: number }, unshaded?: boolean }>}
  *   [options.builtins] the built-in textures (atlasBuiltins.js drawBuiltinTextures, as canvases or their ImageBitmaps), in
  *   their order
- * @param {boolean} [options.decals] also read every frame's pixels for the decal textures (atlasFrames.js)
  * @returns {Promise<{ canvases: Array<HTMLCanvasElement | OffscreenCanvas>, mapsTexels: Uint8ClampedArray | null,
- *   atlas: import('./atlasTables.js').AtlasTables, decals: Record<number, object> | null }>} canvases: a page each
+ *   atlas: import('./atlasTables.js').AtlasTables }>} canvases: a page each
  *   (DX-ONEPATH step 5); mapsTexels: the twin page's (atlas.mapsSize), null when no sheet has maps
  */
 export async function buildBigAtlas(assets, options = {}) {
@@ -89,11 +87,10 @@ async function buildWithKernels(assets, options) {
     mapsFormat: twin !== null ? mapsFormat : 'heightAndNormal',
     individualTextures: textures,
   });
-  const decals = options.decals ? decalTexturesOfPages(atlas, contexts) : null;
   loadMark('atlas built');
   debugWorkerLog(`✅ BigAtlas: ${size.w}x${size.h}, ${pages.length} pages, ${atlas.animationCount} animations, ${frames.length} frames `
     + `of ${pictures.length} pictures (~${Math.round(shared.texels * 4 / 1024)} KB shared)`);
-  return { canvases: contexts.map((context) => context.canvas), mapsTexels: twin !== null ? twin.texels : null, atlas, decals };
+  return { canvases: contexts.map((context) => context.canvas), mapsTexels: twin !== null ? twin.texels : null, atlas };
 }
 
 /**
@@ -133,7 +130,7 @@ async function readSources({ spritesheets = {}, ...rest }, options) {
   };
 }
 
-/** A page of the atlas: each picture drawn from its source at its rectangle. Its context, which the decal textures read back. */
+/** A page of the atlas: each picture drawn from its source at its rectangle. Its context is CPU-backed (willReadFrequently): the page is read back whole, for the bitmaps and the cache's PNGs. */
 function drawPage({ w, h }, pictures) {
   const context = makeCanvas2d(w, h).getContext('2d', { willReadFrequently: true });
   for (const { sourceImg, sourceRect, rect } of pictures) {

@@ -980,26 +980,15 @@ function initializeLightingAndRenderBuffers(scene) {
   }
 
   if (config.particle.decals) {
+    // DX-GPUDECALS: the tiles live on the GPU (Pixi's decal pages); the CPU holds none. What is shared is the ring
+    // of Decal.stamp records every thread writes and the renderer drains.
     const tileSize = config.particle.decalsTileSize;
-    const tilePixelSize = config.particle.decalsTilePixelSize;
     const tilesX = Math.ceil(config.worldWidth / tileSize);
     const tilesY = Math.ceil(config.worldHeight / tileSize);
     const totalTiles = tilesX * tilesY;
-    const bytesPerTile = tilePixelSize * tilePixelSize * 4;
 
-    buffers.decalsTilesRGBA = new SharedArrayBuffer(totalTiles * bytesPerTile);
-    buffers.decalsTilesDirty = new SharedArrayBuffer(totalTiles);
-    // E-202b: each tile's rectangle changed since Pixi's last upload of it (decalTileRects.js).
-    buffers.decalsTilesRect = new SharedArrayBuffer(totalTiles * 4);
     buffers.decalStampRing = Decal.createStampRingSab();
     Decal.bindStampRing(buffers.decalStampRing);
-    Decal.bindAtlas({
-      tilesSab: buffers.decalsTilesRGBA,
-      tileSize,
-      tilePixelSize,
-      tilesX,
-      tilesY,
-    });
     scene.decalsTilesX = tilesX;
     scene.decalsTilesY = tilesY;
     scene.decalsTotalTiles = totalTiles;

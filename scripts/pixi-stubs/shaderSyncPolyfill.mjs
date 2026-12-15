@@ -246,6 +246,39 @@ function integerUnitOf(state, bound, source, tick) {
   return best;
 }
 
+/**
+ * An integer texture past the top units (a program with more than INTEGER_UNITS of them: the GPU particles' draws with
+ * their landings, DX-GPUDECALS): a unit of the float range past the batcher's, found and taken as a float's is, so no float
+ * sampler of this sync lands on it too (WebGL2 drops a draw two of whose samplers of different types share a unit: "Two
+ * textures of different types use the same sampler location"), and the least recently used float unit goes to the next
+ * program's textures before it does. The highest on a tie; -1 when this sync took them all.
+ */
+function overflowUnit(state, bound, source, tick) {
+  const first = state.floatFirst;
+  const lastUse = state.lastUse;
+  const taken = state.taken;
+  for (let u = state.floatEnd - 1; u >= first; u--) {
+    if (bound[u] === source) {
+      lastUse[u] = tick;
+      taken[u] = tick;
+      return u;
+    }
+  }
+  let best = -1;
+  let bestUse = Infinity;
+  for (let u = state.floatEnd - 1; u >= first; u--) {
+    if (taken[u] !== tick && lastUse[u] < bestUse) {
+      bestUse = lastUse[u];
+      best = u;
+    }
+  }
+  if (best >= 0) {
+    lastUse[best] = tick;
+    taken[best] = tick;
+  }
+  return best;
+}
+
 /** A texture sampled as integers: a `…uint` or `…sint` format (no other format ends in "int"). */
 function isIntegerTexture(resource) {
   const format = resource.source.format;
@@ -294,9 +327,11 @@ function syncShader(renderer, shader, syncData) {
       let unit;
       if (integer) {
         unit = integerUnitOf(units, bound, resource.source, tick);
-        // More integer textures than the top units: below them, counting down as N-109 did.
+        // More integer textures than the top units: a float unit past the batcher's, taken for this sync.
+        if (unit < 0) unit = overflowUnit(units, bound, resource.source, tick);
+        // Every one of those taken too: below them, counting down as N-109 did.
         if (unit < 0) {
-          if (integerUnit < 0) integerUnit = units.floatEnd - 1;
+          if (integerUnit < 0) integerUnit = units.floatFirst - 1;
           unit = integerUnit;
         }
       } else {

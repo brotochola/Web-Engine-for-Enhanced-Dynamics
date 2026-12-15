@@ -1,6 +1,6 @@
 # Decals stamped and kept on the GPU (DX-GPUDECALS)
 
-**Filed 2026-12-14 at the owner's request. Plan only: nothing is built.** It reopens E-202 (Decals stamped on the GPU), which was dropped, under the owner's decision of today. It also retires N-667 (a landed particle held until its decal is uploaded), which is parked on branch fable/f6. The API below removes `Decal.getColor` and changes public keys, so the owner's OK comes before the merge.
+**Built 2026-12-14/15 on dx-gpudecals and measured (R-2838): the particle worker does no decal work, the GPU is about level where scenes play. Open beside it: E-659 (Predator's renderer +0.16 ms), E-660 (WebGPU's first landing). Filed 2026-12-14 at the owner's request.** It reopens E-202 (Decals stamped on the GPU), which was dropped, under the owner's decision of today. It also retires N-667 (a landed particle held until its decal is uploaded), which is parked on branch fable/f6. The API below removes `Decal.getColor` and changes public keys, so the owner's OK comes before the merge.
 
 ## What the owner asked for (2026-12-14)
 
@@ -222,11 +222,11 @@ decalsMaxMegabytes?: number; // new
 | Save format 11, straight-alpha tiles | 12, premultiplied tiles read back from the GPU |
 | Decals in a GPU-loss restart: kept | lost |
 
-**Open for the owner:**
+**Open for the owner** (answered 2026-12-15):
 
-1. The cap's default (128 MB) and the farthest-first rule.
-2. Decals lost on a lost context.
-3. The picture: lighter soft edges and the atlas's filtering. Today's darker edge can be kept by outputting f × a² for normal (one line), but it is not right.
+1. The cap's default (128 MB) and the farthest-first rule. **The owner: "ok".**
+2. Decals lost on a lost context. **The owner: "ok, se pierden"** (they are lost).
+3. The picture: lighter soft edges and the atlas's filtering. Today's darker edge can be kept by outputting f × a² for normal (one line), but it is not right. **The owner** saw a pale border round the blood stains in the captures and asked why both sides have it: it is `demos/img/blood.png`'s own white matte (its soft edge is white at low alpha), which both paths draw texel for texel; the capture scene's random tints and multiply stamps make it show. Cleaning the PNG (and re-baking the atlases that hold it) is asked of the owner, not done.
 
 ## What goes
 
@@ -264,11 +264,10 @@ decalsMaxMegabytes?: number; // new
 ## What the particle worker keeps
 
 - the bullets' tick in C (rays, impacts, `onGotShot`);
-- the decorations: parenting, the screen test and sway (until DX-GPUDECO, [GPU_DECORATIONS_PLAN.md](./GPU_DECORATIONS_PLAN.md), moves them to the GPU too);
 - navigation: flowfields and paths;
 - cell sleeping.
 
-In LPC Blast mega that is what is left of its 3.6 ms after the stamp's 1.3 ms and the landings' 0.2 ms (R-2721). The particle worker stays (the owner, 2026-12-14): with its decal and decoration work gone it keeps the bullets and navigation, and takes logic0's entity-list work (E-657).
+DX-GPUDECO (merged 2026-12-14, c784fe85) already took the decorations to the GPU. In LPC Blast mega that is what is left of its 3.6 ms after the stamp's 1.3 ms and the landings' 0.2 ms (R-2721). The particle worker stays (the owner, 2026-12-14): with its decal and decoration work gone it keeps the bullets and navigation, and takes logic0's entity-list work (E-657).
 
 ## Steps
 
@@ -333,6 +332,11 @@ Every GPU number names the GPU, the backend, the canvas and the channel: the ins
        - The blink test: a frame after the landing that shows neither the particle nor its stain.
        - The cases, all of R-2819's: 200 000 and 400 000 drops at 60/60 and at 30/30 Hz, the particle worker at 20 and at 7.5 Hz, and 500 000 at 30/30.
        - The bar: 0 blinks in every case, and the particle drawn over its stain for exactly one frame.
+       - **As built:** the proof is a Node test instead (`gpuParticleLandings.test.js`, "each landing is stamped in one
+         frame"): the real batch and landings over a ring that emit fills, the shaders' mains as JS, at 60 and 20 Hz with
+         bursts at 7.5 Hz, every landing checked frame by frame. The drop counts of R-2819's cases measured the old
+         path's upload budget, which is gone: the windows tile time whatever the count. stampHoldProbe and
+         stampHoldTable measured the old path only (they load its stamp and upload code) and went with it.
      - **Films:**
        - Scenes: landingDecalsScene (`drops=200000`, `together=1`, `bounces=2`) and LPC Blast mega.
        - Tools: `filmScene.mjs --keep-frames` and `filmJumps.mjs` count spots that show, go and show again. There must be none.
@@ -408,6 +412,60 @@ No plan in progress holds these files. DX-GPUBULLETS (bullets as GPU particles) 
 
 - **Before step 0:** read main's head (the particle shaders, `gpuParticleBatch.js`, `gpuParticleCalls.js`, `decalTiles.js`, `pixiWorker.js`'s frame) and fit steps 1 to 3 to it.
 - **fable/f6** stays unmerged. Its probe and landingDecalsScene's `?particleHz=` come over in step 0, and the watermark does not.
+
+## Build (started 2026-12-14, the owner's word: "hace el plan DX-GPUDECALS", agents in parallel)
+
+Branch `dx-gpudecals` in the main folder. Steps 1 to 6 are built at once by five agents, each in its own worktree and
+on its own files, and merge together; so step 1's feed from the CPU tiles and step 2's landings as ring records (both
+only there to keep each step whole alone) are not built. Step 0 keeps the tools and the gate (the landing draw's ns a
+candidate, which decides the first-landing bound); today's owners are measured in the final pass, main against the
+branch, both sides from worktrees.
+
+| Agent | Writes (nobody else touches these) |
+|---|---|
+| PAGES (steps 1, 2, 6, readback) | `src/render/pixi/decalPages.js`, `src/render/pixi/decalStamps.js` (new); `src/render/pixi/decalTiles.js` (deleted); `src/shaders/decalTile.*`, `src/shaders/decalStamp.*` (new); `src/render/engineShaderFiles.js`; `src/render/webgpu/pinGpuTexture.js`; their tests |
+| LANDINGS (step 3) | `src/shaders/gpuParticle.*`, `src/render/gpuParticleBatch.js`, `src/render/gpuParticleCalls.js`, `src/render/gpuParticleDepth.js`, `src/render/gpuParticleLights.js`, `src/render/gpuParticleLandings.js` (new), `src/util/gpuParticleLayout.js`, `src/core/gpuCallRow.js`, `src/util/gpuParticleRecord.js`, `src/render/pixi/particleLayers.js`, `tests/helpers/gpuParticleShaderRun.mjs`; their tests |
+| DELETE (step 4) | everything in *What goes* but `decal.js` and `decalTiles.js`; `particleWorker.js`, `abstractWorker.js`, `sceneSharedBuffers.js`, `wasmMemoryMap.js`, `wasm/`, the atlas files, `configDefaults.js`, the stats' keys, `types/weed.d.ts`, the guide, `NEXT_RELEASE.md`, the bench tools that read the stats |
+| SAVES (step 5) | `src/core/decal.js`, `src/core/save/*`, `src/core/gameEngine.js`, `src/render/pixi/decalSaveMessages.js` (new), `tests/bench/chrome/decalSnapshotParity.mjs`; their tests |
+| TOOLS (step 0) | `tests/bench/stampHoldProbe.mjs`, `tests/bench/stressScenes/landingDecalsScene.js`, `tests/bench/hypothesisProbes.mjs`, `tests/bench/gpuPassBench.mjs` |
+| me | `src/workers/pixiWorker.js` (init, frame order, stats, messages), the merges, the suites, the sittings |
+
+**The contract between them.**
+
+- **Pixi's init** gets `data.decals = { enabled, tileSize, tilePixelSize, resolution, tilesX, tilesY, totalTiles,
+  maxMegabytes }` and the stamp ring in `data.buffers.decalStampRing` (AbstractWorker binds it, as in every worker).
+- **A page** (`DecalPages.pages[p]`): square, `slotsPerSide` 2, 4, 8, 16, … with `slotsPerSide × tilePx ≤ 2048`, then
+  more of the largest. Slot `s` sits at column `s % slotsPerSide`, row `s / slotsPerSide`, `tilePx` texels a side. A
+  page has `renderTexture` (drawn into and sampled) and `stampRoot`, a Container rendered into it, clear off, on each
+  frame the page is marked. Its children, in order: the landings' mesh (LANDINGS), then the ring's stamps' mesh (PAGES).
+  `pages.onPageCreated(fn)` lets each add its mesh to a new page.
+- **The page table:** `pages.tileWord`, a Uint32Array of `tilesX × tilesY` (`tx + ty × tilesX`) holding
+  `page << 16 | slot + 1`, 0 for none; mirrored to `pages.pageTableSource`, an R32UI texture of the same size, its words
+  sent by `pages.flush()`.
+- **Claims:** `pages.claimTile(tileIndex, hintPage) → word` (0: dropped at the cap); `pages.claimBox(boxes, b,
+  hintPage, pin) → page`, the box `boxes`' four numbers from `b` (min x, min y, max x, max y) in world px, with `pin`
+  adding one to the pin count of every tile in the box, which the cap never recycles; `pages.releaseBox(boxes, b)` takes
+  the pin off. (Built with four doubles; they boxed a heap number each per call, so the box is read where it lies.) `pages.mark(p)` asks for page p's
+  stamp render this frame.
+- **Page space in the shaders:** a stamp's or a landing's vertex outputs `uProjectionMatrix * uWorldTransformMatrix *
+  uTransformMatrix * vec3(pagePos, 1.0)`, `pagePos` in the page's texels, so Pixi's render-target projection does the
+  flip on both backends. Each page's draws get `uPage = vec4(page index, slotsPerSide, tilePx, page size in texels)`.
+- **The stamp fragment** (PAGES writes it, LANDINGS uses it as is): `decalStamp.frag.glsl` and `decalStampFrag.wgsl`
+  (a struct `DecalStampOut` and the entry `mainStampFrag`, no bindings: the text it is joined to declares `uTexture`
+  and `uSampler` at `@group(2) @binding(0/1)`, the atlas as GPU particles bind it). Its inputs:
+  location 0 `uv` (the atlas uv, vec2); 1 `page` (the atlas layer, flat); 2 `color` (tint rgb, alpha); 3 `mode` (0
+  normal, 1 multiply, flat); 4 `pagePos` (vec2, page texels); 5 `slot` (x0, y0, x1, y1 in page texels, flat). GLSL
+  names: `vUv`, `vPage`, `vColor`, `vMode`, `vPagePos`, `vSlot`. It discards outside the slot and writes premultiplied:
+  normal `(t.rgb × tint × a, a)` with `a = t.a × alpha`, multiply `(0, 0, 0, e)`, e as `decalStamp.c` computes it.
+  Blend ONE, ONE_MINUS_SRC_ALPHA.
+- **The frame in Pixi** (mine): `particleLayers.update()`, then `decalStamps.drain()`, `decalLandings.update(clock)`
+  (fresh STAY calls read, their boxes claimed, the landing table pass), `decalPages.flush()`,
+  `decalPages.renderStamps()`; the tile draw's cull with the camera; `decalPages.afterPresent()` after the present.
+- **Saves:** the page posts `{ type: 'decalReadback', id }` and gets `{ type: 'decalReadbackDone', id, indices:
+  Uint32Array, bytes: ArrayBuffer }` (premultiplied RGBA8 tiles back to back, empty ones left out); a load posts
+  `{ type: 'decalUpload', id, indices, bytes }` and gets `{ type: 'decalUploadDone', id, restored }`.
+  `decalSaveMessages.js` answers both with `pages.readTiles()` and `pages.writeTiles(indices, bytes)`.
+- **Stats** (DELETE adds the keys): each module keeps its counts in number fields; Pixi copies them a frame.
 
 ### Critical Files for Implementation
 

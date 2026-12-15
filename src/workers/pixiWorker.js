@@ -169,7 +169,6 @@ function makeBatchViews() {
   };
 }
 
-import { bindDecalPremultiply } from '../render/decalPremultiplyClient.js';
 import {
   normalizeRendererBackend,
   errorPixiTypeMismatch,
@@ -202,7 +201,10 @@ import { PixiLampMap } from '../render/pixi/lampMap.js';
 import { PixiLatheCasters } from '../render/pixi/latheCasters.js';
 import { PixiLighting } from '../render/pixi/lighting.js';
 import { PixiLightTick } from '../render/pixi/lightTick.js';
-import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
+import { DecalPages } from '../render/pixi/decalPages.js';
+import { DecalStampPass } from '../render/pixi/decalStamps.js';
+import { onDecalSaveMessage } from '../render/pixi/decalSaveMessages.js';
+import { GpuParticleLandings } from '../render/gpuParticleLandings.js';
 import { PixiScreenLayers } from '../render/pixi/screenLayers.js';
 import { PixiParticleLayers } from '../render/pixi/particleLayers.js';
 import { PixiSortedParticles } from '../render/pixi/sortedParticles.js';
@@ -587,32 +589,24 @@ class PixiRenderer extends AbstractWorker {
     // FLAT TEXTURE LOOKUP (Zero-cost texture resolution)
 
     // ========================================
-    // BLOOD DECAL SPLAT GRID (SAB tiles, not TileMap background)
+    // DECALS (DX-GPUDECALS): stamped and kept on the GPU only
     // ========================================
-    // ========================================
-    // Renders decal splats stamped by particle_worker onto tile sprites
+    // The floor's grid of tiles: world px a tile, texels a tile, texels a world px, the grid's size, and the GPU memory
+    // its pages may take (particle.decalsMaxMegabytes, 0: no cap).
     this.decalsEnabled = false;
-    this.decalsTileSize = 256; // World units each tile covers
-    this.decalsTilePixelSize = 256; // Actual texture pixel size
-    this.decalsResolution = 1.0; // Resolution multiplier
+    this.decalsTileSize = 256;
+    this.decalsTilePixelSize = 256;
+    this.decalsResolution = 1.0;
     this.decalsTilesX = 0;
     this.decalsTilesY = 0;
     this.decalsTotalTiles = 0;
-    this.maxDecalTileUploadsPerFrame = RENDERER_DEFAULTS.maxDecalTileUploadsPerFrame;
-    // N-256 PW-10: the decal grid's tiles: their draws, cull and uploads (src/render/pixi/decalTiles.js).
-    this.decalTiles = new PixiDecalTiles(this);
-    this._decalTilesDirtyThisFrame = 0;
-    this._decalTilesUploadedThisFrame = 0;
-
-    // SharedArrayBuffer views (shared with particle_worker)
-    this.decalsTilesDirty = null; // Uint8Array - dirty flags (0=clean, 1=modified)
-    // E-272: the same flags four to a word, for the frame's count (an empty array of its class until decals bind).
-    this._decalDirtyWords = new Uint32Array(0);
-    /** E-202b: each tile's rectangle changed since its last upload (decalTileRects.js), taken when the tile is claimed. */
-    this.decalsTilesRect = new Int32Array(0);
-
-    // PIXI rendering
-    this.decalTileContainer = null; // Container for the decal tiles' meshes
+    this.decalsMaxMegabytes = 0;
+    // The tiles' pages, their table, slots and draw (decalPages.js); the stamp ring's records drawn into them
+    // (decalStamps.js); the GPU particles that land, stamped on the frame they land (gpuParticleLandings.js).
+    this.decalPages = new DecalPages(this);
+    this.decalStamps = new DecalStampPass(this, this.decalPages);
+    this.decalLandings = new GpuParticleLandings(this, this.decalPages);
+    this.decalTileContainer = null; // the tile draw's meshes, between the background and the entities
 
     // ========================================
     // LIGHTING SYSTEM
@@ -825,8 +819,6 @@ class PixiRenderer extends AbstractWorker {
     this._painter = null;
     this._lastDt = 1 / 60;
     this._deferredRenderQueueRelease = 0;
-    /** W21c: the decal premultiply kernel, on the decal memory the tiles live in. */
-    this._decalPremultiply = null;
     this.gpuCasterBatch = null;
   }
 
@@ -1031,8 +1023,7 @@ class PixiRenderer extends AbstractWorker {
       // The renderer never blocks on a sibling (it has no sync query API), so
       // WAIT_MS is 0 by construction; IDLE_MS is the real number.
       this._writeFrameMeters(RENDERER_STATS);
-      this.stats[RENDERER_STATS.DECAL_TILES_DIRTY] = this._decalTilesDirtyThisFrame;
-      this.stats[RENDERER_STATS.DECAL_TILES_UPLOADED] = this._decalTilesUploadedThisFrame;
+      if (this.decalsEnabled) this._writeDecalStats();
       let sceneryN = 0;
       const sc = this.scenery.layers;
       if (sc) {
@@ -1237,7 +1228,7 @@ class PixiRenderer extends AbstractWorker {
 
     if (this.decalTileContainer) {
       this._placeWorldCamera(this.decalTileContainer, zoom, cameraX, cameraY, rot);
-      this.decalTiles.cull(zoom, cameraX, cameraY, rot);
+      this.decalPages.cull(zoom, cameraX, cameraY, rot);
     }
 
     // Apply camera to custom layer meshes (non-shader layers only).
@@ -1818,6 +1809,7 @@ class PixiRenderer extends AbstractWorker {
       if (cl.uvFillBatch) cl.uvFillBatch.setAtlasSource(src);
     }
     this.particleLayers.setTextures(src);
+    if (this.decalsEnabled) this.decalStamps.setTextures(src);
     this._bindLutToBatches();
   }
 
@@ -3150,8 +3142,6 @@ class PixiRenderer extends AbstractWorker {
     const consumedNewFrame = this.consumeNextRenderQueue();
     this._newQueueThisFrame = consumedNewFrame ? 1 : 0;
 
-    this._decalTilesDirtyThisFrame = 0;
-    this._decalTilesUploadedThisFrame = 0;
     this.lightsTimeThisFrame = 0;
     this.shadowsTimeThisFrame = 0;
     this.spritesTimeThisFrame = 0;
@@ -3181,10 +3171,7 @@ class PixiRenderer extends AbstractWorker {
       this.particleLayers.update();
       this.syncLayerAlphaFromSharedState();
       this.syncLayerPresentationFromSharedState();
-      // N-518: the decal tiles go up after the queue wait. Before it (E-339, with a flush) the scan and the claims ran
-      // while the particle worker stamped the tiles, and both paid: decals stress renderer 0.93 -> 1.10 ms and particle
-      // 1.98 -> 2.10 ms, drawn on the GTX 1650 (the flush alone cost nothing).
-      this.decalTiles.update();
+      if (this.decalsEnabled) this._drawDecals();
       if (this.shouldDrawFrameLockedPasses(consumedNewFrame, resuming)) {
         this.syncLayerResolutionFromSharedState();
         this.uploadTextureLookupIfNeeded();
@@ -3206,11 +3193,43 @@ class PixiRenderer extends AbstractWorker {
       this.applyLayerVisibility();
       this.presentStage();
       this._frameEncoder.endFrame();
+      // DX-GPUDECALS: the margin's next page, made after the present so no frame waits on it.
+      if (this.decalsEnabled) this.decalPages.afterPresent();
       if (paced) this._framePacer.submitted();
     } finally {
       this._frameEncoder.endFrame();
       this.releaseRenderQueueIfHeld();
     }
+  }
+
+  /**
+   * DX-GPUDECALS: the frame's decals, before any pass draws the floor: the stamp ring drained into the pages' instances,
+   * the GPU particles' landings read (their calls' tiles claimed, the landing table written), the page table's new words
+   * sent, then each page with stamps drawn into (its landings, then the ring's stamps), and a save's readback advanced.
+   */
+  _drawDecals() {
+    this.decalStamps.drain();
+    this.decalLandings.update(this.particleLayers._clock);
+    this.decalPages.flush();
+    this.decalPages.renderStamps();
+    this.decalPages.poll();
+  }
+
+  /** DX-GPUDECALS: the decals' counts of the last frame into the renderer's stats. */
+  _writeDecalStats() {
+    const stats = this.stats;
+    const pages = this.decalPages;
+    const stamps = this.decalStamps;
+    stats[RENDERER_STATS.DECAL_STAMPS] = stamps.stampsDrawn;
+    stats[RENDERER_STATS.DECAL_STAMPS_DROPPED] = stamps.stampsDropped;
+    stats[RENDERER_STATS.DECAL_LANDING_CANDIDATES] = this.decalLandings.candidates;
+    stats[RENDERER_STATS.DECAL_PAGES] = pages.pageCount;
+    stats[RENDERER_STATS.DECAL_PAGES_STAMPED] = pages.pagesStamped;
+    stats[RENDERER_STATS.DECAL_PAGES_IN_FRAME] = pages.pagesMadeInFrame;
+    stats[RENDERER_STATS.DECAL_TILES] = pages.tileCount;
+    stats[RENDERER_STATS.DECAL_TILES_DRAWN] = pages.tilesDrawn;
+    stats[RENDERER_STATS.DECAL_TILES_RECYCLED] = pages.tilesRecycled;
+    stats[RENDERER_STATS.DECAL_MB] = pages.megabytes;
   }
 
   /**
@@ -3461,6 +3480,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       return;
     }
     if (msg === 'liquidFunCleared') return;
+    // DX-GPUDECALS: a save's readback of the decal pages, a load's tiles into them.
+    if (onDecalSaveMessage(this, data)) return;
     if (msg === 'loseGpuForTest') {
       this._loseGpuForTest(data.restoreAfterMs);
       return;
@@ -4075,6 +4096,12 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     const shaders = this._engineShaders;
     // E-177: the keyed statics scatter's program (_scatterStaticsGl; compiled and linked here, as on its first call).
     if (batch !== null && batch.keyed && renderer.gl) this._staticsScatterGl = createStaticsScatterGl(renderer.gl);
+    // DX-GPUDECALS: the landings' programs (gpuParticleLandings.js), which the first call that stays on the floor made:
+    // Predator's renderer waited for their link in play.
+    if (this.decalsEnabled && this.particleLayers.batches.length > 0) {
+      this.decalLandings.landingProgram();
+      this.decalLandings.stampProgram();
+    }
     // DX-FACES, DX-GBUF, DX-UNSHADED: the light's passes over the entities (_renderFaceMap, _renderUnshaded).
     if (batch !== null && this.lightingEnabled) {
       const maps = this.assets.atlasMapsSource ?? this.lighting.emptyMapsSource();
@@ -4212,10 +4239,10 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this._readRendererConfig(data);
     this._bindRendererViews(data);
     this._loadAssets(data);
-    const decalBind = this._initDecals(data);
+    this._initDecals(data);
     this._initRenderQueue(data);
     this._initCastedShadows(data);
-    await this._bindKernels(data, decalBind);
+    await this._bindKernels(data);
     this._initEntitiesLayer();
     this._initLighting(data);
     this._initSun();
@@ -4303,11 +4330,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
 
     // mipmaps, atlasScaleMode and N-271's pixel snap: read at boot, before any program or atlas source was made.
 
-    const maxDecalUploads = rendererConfig.maxDecalTileUploadsPerFrame;
-    this.maxDecalTileUploadsPerFrame =
-      Number.isFinite(maxDecalUploads) && maxDecalUploads > 0
-        ? maxDecalUploads
-        : RENDERER_DEFAULTS.maxDecalTileUploadsPerFrame;
   }
 
   /**
@@ -4369,50 +4391,30 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /**
-   * N-256 PW-2, initialize's step: the blood decal grid (SAB tiles): its views and sprites. @returns {Promise|null} its
-   * premultiply kernel's bind
+   * N-256 PW-2, initialize's step: the decals (DX-GPUDECALS): the grid's numbers, the tile draw's container, the pages
+   * (made as stamps need them), the stamp pass over the ring AbstractWorker bound, and the landings.
    */
   _initDecals(data) {
-    // ========================================
-    // BLOOD DECAL SPLAT GRID - Initialize (SAB tiles, not TileMap background)
-    // ========================================
-    // Its kernel binds with the others, below.
-    let decalBind = null;
-    if (data.decals && data.decals.enabled) {
-      this.decalsEnabled = true;
-      this.decalsTileSize = data.decals.tileSize; // World units per tile
-      this.decalsTilePixelSize = data.decals.tilePixelSize; // Actual texture pixels
-      this.decalsResolution = data.decals.resolution; // Resolution multiplier
-      this.decalsTilesX = data.decals.tilesX;
-      this.decalsTilesY = data.decals.tilesY;
-      this.decalsTotalTiles = data.decals.totalTiles;
-
-      // Create typed array views over SharedArrayBuffers
-      // W21c: dirty tiles premultiplied by decalPremultiply.wasm, on the decal memory the tiles live in.
-      if (!data.decals.memory || !data.decals.memoryLayout) throw new Error('decals without the decal memory (installDecalMemory)');
-      decalBind = bindDecalPremultiply(data.decals.memory, data.decals.memoryLayout).then((kernel) => {
-        this._decalPremultiply = kernel;
-      });
-      this.decalsTilesDirty = new Uint8Array(data.decals.tilesDirty);
-      this._decalDirtyWords = new Uint32Array(data.decals.tilesDirty, 0, data.decals.tilesDirty.byteLength >> 2);
-      this.decalsTilesRect = new Int32Array(data.decals.tilesRect);
-
-      // Create decal tile container (renders between background and entities). E-175: a render group, so the camera
-      // moving it each frame moves the group's transform, not every tile's, and its batches are kept until a tile changes.
-      this.decalTileContainer = new PIXI.Container({ isRenderGroup: true });
-      this._registerLayerDisplayObject('decals', this.decalTileContainer);
-
-      // E-552: the tiles' program and their slots (the chunks come with the first stamped tiles)
-      this.decalTiles.create();
-
-      // Add decal tile container to stage
-      this.pixiApp.stage.addChild(this.decalTileContainer);
-
-      debugWorkerLog(
-        `PIXI WORKER: decal decals enabled - ${this.decalsTilesX}×${this.decalsTilesY} tiles (${this.decalsTileSize}px world, ${this.decalsTilePixelSize}px texture @ ${this.decalsResolution}x)`
-      );
-    }
-    return decalBind;
+    const decals = data.decals;
+    if (!decals || !decals.enabled) return;
+    this.decalsEnabled = true;
+    this.decalsTileSize = decals.tileSize;
+    this.decalsTilePixelSize = decals.tilePixelSize;
+    this.decalsResolution = decals.resolution;
+    this.decalsTilesX = decals.tilesX;
+    this.decalsTilesY = decals.tilesY;
+    this.decalsTotalTiles = decals.totalTiles;
+    this.decalsMaxMegabytes = Number.isFinite(decals.maxMegabytes) && decals.maxMegabytes > 0 ? decals.maxMegabytes : 0;
+    // E-175: a render group, so the camera moving it each frame moves the group's transform, not every tile's. It is
+    // drawn between the background and the entities.
+    this.decalTileContainer = new PIXI.Container({ isRenderGroup: true });
+    this._registerLayerDisplayObject('decals', this.decalTileContainer);
+    this.decalPages.create();
+    this.decalStamps.create();
+    this.pixiApp.stage.addChild(this.decalTileContainer);
+    debugWorkerLog(
+      `PIXI WORKER: decals on the GPU - ${this.decalsTilesX}×${this.decalsTilesY} tiles (${this.decalsTileSize}px world, ${this.decalsTilePixelSize}px texels @ ${this.decalsResolution}x)`
+    );
   }
 
   /**
@@ -4489,12 +4491,11 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /** N-256 PW-2, initialize's step: the worker's kernels, bound together (SST-2). */
-  async _bindKernels(data, decalBind) {
-    // The worker's kernels, which do not depend on each other, bound together (SST-2): the decals' premultiply, the entity
-    // batch's pack and sort, the MESH layers' corners (initializeCustomLayers takes this bind). loadMark: each bind's
-    // 'kernel' marks come from wasmKernel.js.
+  async _bindKernels(data) {
+    // The worker's kernels, which do not depend on each other, bound together (SST-2): the entity batch's pack and sort,
+    // the MESH layers' corners (initializeCustomLayers takes this bind). loadMark: each bind's 'kernel' marks come from
+    // wasmKernel.js.
     await Promise.all([
-      decalBind,
       this.renderQueueEnabled ? this._bindPixiGpuPack(data) : null,
       this.renderQueueEnabled ? this._bindPainterRadix(data) : null,
       this.meshLayers.bindMemory(data),
@@ -4747,6 +4748,11 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this.pixiApp = null;
     PIXI.GlProgram.weedMade = null;
     setTwinFormat(undefined);
+    // DX-GPUDECALS: the pages, the page table, the stamps' and the landings' buffers and targets, while the renderer
+    // that made them is still there.
+    this.decalLandings.destroy();
+    this.decalStamps.destroy();
+    this.decalPages.destroy();
     if (app !== null) app.destroy(false, { children: true });
   }
 

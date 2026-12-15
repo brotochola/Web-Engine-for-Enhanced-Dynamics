@@ -1,5 +1,6 @@
-// particle_worker.js - Dedicated worker for bullets, decals and navigation
-// Handles: bullet physics, blood decals, flowfields, A*, walkability, cell sleeping
+// particle_worker.js - Dedicated worker for bullets and navigation
+// Handles: bullet physics, flowfields, A*, walkability, cell sleeping. No decal work (DX-GPUDECALS): Decal.stamp from
+// this worker queues into the ring like every thread's, and the renderer draws it.
 
 import { DecorationPool as DecorationPoolImport } from '../core/decorationPool.js';
 import { BulletPool as BulletPoolImport } from '../core/bulletPool.js';
@@ -12,7 +13,6 @@ import { AbstractWorker } from './abstractWorker.js';
 import { Query as QueryImport } from '../core/query.js';
 import { Grid as GridImport } from '../core/grid.js';
 import { NavGrid as NavGridImport } from '../core/navGrid.js';
-import { Decal as DecalImport } from '../core/decal.js';
 import { IMPACT_FLOATS, bindImpactRing, publishImpacts } from '../util/impactRing.js';
 import { PARTICLE_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { NAVIGATION_DEFAULTS } from '../util/configDefaults.js';
@@ -20,8 +20,6 @@ import { bindBulletTick } from '../core/bulletTickClient.js';
 import { bindBulletEnds } from '../util/bulletEnds.js';
 import { bindNavFlowfield } from './navFlowfieldClient.js';
 import { bindNavRequestRings, drainNavRequests, NAV_REQUEST_FLOWFIELD } from '../util/navRequestRing.js';
-import { bindDecalStamp, flushDecalStamps } from './decalStampClient.js';
-import { GpuDecalStamps } from './gpuDecalStamps.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import {
   getColliderBounds as getColliderBoundsImport,
@@ -43,7 +41,6 @@ const SpriteRenderer = SpriteRendererImport;
 const Query = QueryImport;
 const Grid = GridImport;
 const NavGrid = NavGridImport;
-const Decal = DecalImport;
 const getColliderBounds = getColliderBoundsImport;
 const getCellRange = getCellRangeImport;
 const _boundsResult = _boundsResultImport;
@@ -229,36 +226,22 @@ class PathRequestQueue {
 }
 
 /**
- * ParticleWorker - Handles bullets, decals, navigation, and derived properties
+ * ParticleWorker - Handles bullets, navigation, and derived properties
  *
  * Responsibilities:
  * 1. Bullet physics
- * 2. Blood decal stamping (the GPU particles' landings among them)
- * 3. Navigation (flowfields, A*, walkability grid)
- * 4. Derived properties (speed) — sleeping owned by Box2D
- * 5. Cell sleeping state updates (reads RigidBody.sleeping from Box2D HEAP)
+ * 2. Navigation (flowfields, A*, walkability grid)
+ * 3. Derived properties (speed) — sleeping owned by Box2D
+ * 4. Cell sleeping state updates (reads RigidBody.sleeping from Box2D HEAP)
+ *
+ * DX-GPUDECALS: it stamps no decals. A Decal.stamp made here queues into the ring like every thread's, and the
+ * renderer draws it (so do the landings of GPU particles).
  */
 class ParticleWorker extends AbstractWorker {
   constructor(selfRef) {
     super(selfRef);
 
     this.needsGameScripts = false;
-
-    // Blood decals
-    this.particlesStampedThisFrame = 0;
-    this.decalStampTimeThisFrame = 0;
-    this.decalsEnabled = false;
-    this.decalsTileSize = 256;
-    this.decalsTilePixelSize = 256;
-    this.decalsResolution = 1.0;
-    this.decalsTilesX = 0;
-    this.decalsTilesY = 0;
-    this.decalsTotalTiles = 0;
-    this.decalsTilesRGBA = null;
-    this.decalsTilesDirty = null;
-    /** E-202b: each tile's changed rectangle, grown before its dirty flag is set (decalTileRects.js). */
-    this.decalsTilesRect = new Int32Array(0);
-    this.decalTextures = {};
 
     // The decorations' pool size (AbstractWorker writes it at init): the GPU places, culls and sways every decoration
     // (DX-GPUDECO), and this worker publishes the pool's count only.
@@ -275,10 +258,6 @@ class ParticleWorker extends AbstractWorker {
     this._navRings = [];
     this._onNavRingRecord = (a, b) => this._onNavRecord(a, b);
     this.flowfieldRequests = null;
-    /** W26: the decal stamp kernel, on the decal memory the tiles live in; stamps queue as records. */
-    this._decalWasm = null;
-    /** The decals GPU particles leave where they land. */
-    this._gpuDecalStamps = new GpuDecalStamps(this);
     this.pathRequests = null;
     this._pathRequestTmp = { key: 0, fromCell: 0, toCell: 0 };
     this.gridWidth = 0;
@@ -314,8 +293,6 @@ class ParticleWorker extends AbstractWorker {
     // DX-CONFIGCHECK: a frame filled the impact cap (said once: past it a hit still kills its bullet but loses its impact).
     this._impactCapWarned = false;
     this._impactRing = null;
-    /** Decal textures the decal memory does not hold, warned about once each (stampParticleToTile). */
-    this._decalTexturesMissing = new Set();
   }
 
   /**
@@ -359,52 +336,6 @@ class ParticleWorker extends AbstractWorker {
       kernelBinds.push(bindBulletTick(data.renderQueueMemory, bulletLayout).then((tick) => {
         BulletPoolImport._wasm = tick;
       }));
-    }
-
-    // ========================================
-    // BLOOD DECAL SPLAT GRID - Initialize SABs (not TileMap background)
-    // ========================================
-    if (data.decals && data.decals.enabled) {
-      // console.log('[PARTICLE WORKER] Initializing decals system...');
-      this.decalsEnabled = true;
-      this.decalsTileSize = data.decals.tileSize;
-      this.decalsTilePixelSize = data.decals.tilePixelSize;
-      this.decalsResolution = data.decals.resolution;
-      this.decalsTilesX = data.decals.tilesX;
-      this.decalsTilesY = data.decals.tilesY;
-      this.decalsTotalTiles = data.decals.totalTiles;
-
-      // The tiles' bytes only: with W26 their buffer is the decal memory, the kernel's scratch after them.
-      this.decalsTilesRGBA = new Uint8ClampedArray(
-        data.decals.tilesRGBA, 0, data.decals.totalTiles * data.decals.tilePixelSize * data.decals.tilePixelSize * 4);
-      this.decalsTilesDirty = new Uint8Array(data.decals.tilesDirty);
-      this.decalsTilesRect = new Int32Array(data.decals.tilesRect);
-      Decal.bindStampRing(data.decals.stampRing || data.buffers?.decalStampRing || null);
-      Decal.bindStampApply(this.stampParticleToTile.bind(this));
-      this._gpuDecalStamps.bind(GpuParticles.layers);
-
-      if (data.decals.textures) {
-        for (const [textureId, textureData] of Object.entries(data.decals.textures)) {
-          this.decalTextures[textureId] = {
-            width: textureData.width,
-            height: textureData.height,
-            // W26: the texture's copy in the decal memory, -1 without one.
-            wasmByte: -1,
-          };
-        }
-      }
-      // W26: the stamps through decalStamp.wasm, on the decal memory the tiles live in (installDecalMemory).
-      if (!data.decals.memory || !data.decals.memoryLayout) throw new Error('decals without the decal memory (installDecalMemory)');
-      kernelBinds.push(bindDecalStamp(data.decals.memory, data.decals.memoryLayout, this.decalsTilesX, this.decalsTilesY).then((stamp) => {
-        this._decalWasm = stamp;
-        for (const [textureId, placed] of Object.entries(stamp.textures)) {
-          const texture = this.decalTextures[textureId];
-          if (texture) texture.wasmByte = placed.byte;
-        }
-      }));
-      // console.log('[PARTICLE WORKER] Decals system initialized');
-    } else {
-      Decal.bindStampApply(null);
     }
 
     // ========================================
@@ -495,31 +426,16 @@ class ParticleWorker extends AbstractWorker {
    */
   update(deltaTime, dtRatio) {
     // Reset stats
-    this.particlesStampedThisFrame = 0;
     this.flowfieldsComputedThisFrame = 0;
     this.pathsComputedThisFrame = 0;
     // E-37. New: the denominator for the flowfield miss rate. Paired with the per-frame
     // reset below so a frame that services nothing publishes 0 rather than the last
     // frame's count.
     this.flowfieldsServicedThisFrame = 0;
-    this.decalStampTimeThisFrame = 0;
 
     // Bullet physics + raycast + impact events
     if (this.maxBullets > 0) {
       this.tickAllBullets(deltaTime, dtRatio);
-    }
-
-    // Stamp the decals of this frame's landings onto their tiles
-    const shouldProfile = this.collectDetailedStats;
-    const startTime = shouldProfile ? performance.now() : 0;
-    this.particlesStampedThisFrame += this._gpuDecalStamps.update();
-    // E-351: the method and this worker, not an arrow over them: that was a context and a closure every frame.
-    const ringStamps = Decal.drainStampRing(this.stampParticleToTile, this);
-    // W26: the frame's stamps, queued as records, in one kernel call.
-    this.flushDecalStamps();
-    this.particlesStampedThisFrame += ringStamps;
-    if (shouldProfile) {
-      this.decalStampTimeThisFrame += performance.now() - startTime;
     }
 
     // Process navigation requests
@@ -587,56 +503,6 @@ class ParticleWorker extends AbstractWorker {
       BulletPool.endLive(activeData, false);
     }
     BulletPool.publishEnds();
-  }
-
-  // ========================================
-  // BLOOD DECAL STAMPING
-  // ========================================
-
-  /** A decal texture the decal memory left out (no pixels to stamp): its stamps are skipped, with one warning. */
-  _decalTextureNotInMemory(textureId) {
-    if (!this._decalTexturesMissing.has(textureId)) {
-      this._decalTexturesMissing.add(textureId);
-      console.warn(`[PARTICLE WORKER] decal texture ${textureId} is not in the decal memory (no pixels?); its stamps are skipped`);
-    }
-  }
-
-  stampParticleToTile(worldX, worldY, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) {
-    const texture = this.decalTextures[textureId];
-    if (!texture) return;
-    // W26: a record for decalStamp.wasm (written here, so no double crosses a call), stamped at the flush.
-    // waitingStamps.js writes the same record inline: a change here goes there too.
-    const b = this._decalWasm;
-    if (b === null) return;
-    // The memory holds every well-formed texture (createDecalMemory): one it left out has no pixels to stamp.
-    if (texture.wasmByte < 0) {
-      this._decalTextureNotInMemory(textureId);
-      return;
-    }
-    if (b.count === b.maxStamps) this.flushDecalStamps();
-    const n = b.count;
-    const f = n * 9;
-    const u = n * 18;
-    b.f64[f] = worldX;
-    b.f64[f + 1] = worldY;
-    b.f64[f + 2] = scaleX;
-    b.f64[f + 3] = scaleY;
-    b.f64[f + 4] = alpha > 1 ? 1 : alpha;
-    b.u32[u + 10] = tint;
-    b.u32[u + 11] = blendMode === 1 ? 1 : 0;
-    b.u32[u + 12] = texture.wasmByte;
-    b.u32[u + 13] = texture.width;
-    b.u32[u + 14] = texture.height;
-    b.f32[u + 15] = rotC;
-    b.f32[u + 16] = rotS;
-    b.count = n + 1;
-  }
-
-  /** W26: stamp the records queued since the last flush (stampParticleToTile) and set their tiles dirty. */
-  flushDecalStamps() {
-    const b = this._decalWasm;
-    if (b === null || b.count === 0) return 0;
-    return flushDecalStamps(b, this.decalsTilesDirty, this.decalsTilesRect, this.decalsTileSize, this.decalsResolution);
   }
 
   // ========================================
@@ -940,7 +806,6 @@ class ParticleWorker extends AbstractWorker {
   reportFPS() {
     if (!this.stats) return;
     this._writeFrameMeters(PARTICLE_STATS);
-    this.stats[PARTICLE_STATS.PARTICLES_STAMPED] = this.particlesStampedThisFrame;
     this.stats[PARTICLE_STATS.ACTIVE_BULLETS] = this.activeBulletsData ? this.activeBulletsData[0] : 0;
     // DX-GPUDECO: the pool's count (this worker no longer copies its list), so a sitting's load keys match.
     this.stats[PARTICLE_STATS.ACTIVE_DECORATIONS] = DecorationPool.getActiveCount();
@@ -953,8 +818,6 @@ class ParticleWorker extends AbstractWorker {
     this.stats[PARTICLE_STATS.FLOWFIELDS_SERVICED] = this.flowfieldsServicedThisFrame;
     this.stats[PARTICLE_STATS.PATHS_COMPUTED] = this.pathsComputedThisFrame;
     if (!this.collectDetailedStats) return;
-    this.stats[PARTICLE_STATS.PARTICLES_STAMPED] = this.particlesStampedThisFrame;
-    this.stats[PARTICLE_STATS.DECAL_STAMP_MS] = this.decalStampTimeThisFrame;
     this.stats[PARTICLE_STATS.FLASHES_UPDATED] = 0; // Flash.tick runs on logic workers
     this.stats[PARTICLE_STATS.ACTIVE_ENTITIES] = this.activeEntitiesData ? this.activeEntitiesData[0] : 0;
     this.stats[PARTICLE_STATS.TOTAL_ENTITIES] = this.globalEntityCount || 0;

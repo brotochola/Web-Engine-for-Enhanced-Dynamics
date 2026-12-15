@@ -27,13 +27,12 @@ import {
   GPU_RECIPE_WORDS,
   GPU_RECORD_FLOATS,
   GPU_RING,
-  GPU_STAMP_HOLD_FRAMES,
   gpuCallRows,
   gpuLayerLayout,
   gpuRingCapacity,
   gpuWriterCount,
 } from '../../src/util/gpuParticleLayout.js';
-import { evaluateGpuParticle, gpuTravel } from '../reference/gpuParticleEval.mjs';
+import { evaluateGpuParticle, gpuLanding, gpuTravel } from '../reference/gpuParticleEval.mjs';
 import { SteppedParticles } from '../reference/steppedParticles.mjs';
 import { DEG, DEG_MS, PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 
@@ -665,7 +664,7 @@ test('a heighted GPU particle rises like a CPU one, lands, and rests where it la
   }
 });
 
-test('a heighted particle that stays on the floor or despawns there is drawn until it lands, and a few frames more', { concurrency: false }, () => {
+test('a heighted particle that despawns at the floor is drawn until it lands; one that stays, until a frame stamps its landing', { concurrency: false }, () => {
   const restore = setup();
   try {
     const fall = { flat: false, x: 0, y: 300, z: 20, vz: 0, gravity: 0.2 * PX_S2, lifespan: 10000 };
@@ -681,10 +680,18 @@ test('a heighted particle that stays on the floor or despawns there is drawn unt
     }
     assert.ok(landing >= 13 && landing <= 15, `it lands after ${landing} frames`);
     const stay = drawn(0, 0);
-    evaluateGpuParticle(stay, 0, (landing + GPU_STAMP_HOLD_FRAMES - 1) * GPU_FRAME_MS, out);
-    assert.ok(out.alive, 'drawn as it landed for the frames the decal takes to show');
-    evaluateGpuParticle(stay, 0, (landing + GPU_STAMP_HOLD_FRAMES + 1) * GPU_FRAME_MS, out);
+    // DX-GPUDECALS: it lands the frame after it came to rest (gpuLanding: the landing pass's numbers), and the frame whose
+    // window holds that stamps it: it is drawn as it landed in that frame, and gone from the next one on.
+    const { at } = gpuLanding(stay, 0);
+    assert.ok(Math.abs(at - stay[GPU_REC.BIRTH] - (landing + 1) * GPU_FRAME_MS) < 1e-3, `it lands at ${at} ms`);
+    evaluateGpuParticle(stay, 0, at, out);
+    assert.ok(out.alive && out.rest >= 0, 'drawn as it landed in the frame that stamps it');
+    evaluateGpuParticle(stay, 0, at + GPU_FRAME_MS, out);
     assert.equal(out.alive, false, 'then gone');
+    evaluateGpuParticle(stay, 0, at + 100 * GPU_FRAME_MS, out, 1, undefined, -Infinity);
+    assert.ok(out.alive, 'drawn as long as no frame stamps it');
+    evaluateGpuParticle(stay, 0, (landing + 1) * GPU_FRAME_MS, out, 1, undefined, null);
+    assert.equal(out.alive, false, 'with particle.decals off, gone as one that despawns');
     evaluateGpuParticle(drawn(1, 0), 0, (landing + 1) * GPU_FRAME_MS, out);
     assert.equal(out.alive, false, 'a despawning one is gone as it lands');
     const fading = drawn(2, 0);

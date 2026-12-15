@@ -15,8 +15,8 @@ export const WASM_MAX_PAGES = 32768;
 
 /**
  * A kernel memory of `pages` pages, shared, or an error that says what was asked (N-303 CR-21: one copy of the cap, the
- * try/catch and the texts). `what` names the memory ("decal memory"), `holds` what made it that big ("(1200 tiles of
- * 128x128 px)") and `advice`, if any, how to make it smaller.
+ * try/catch and the texts). `what` names the memory ("navigation memory"), `holds` what made it that big ("(40000 cells)") and `advice`, if any,
+ * how to make it smaller.
  * @param {number} pages
  * @param {string} what
  * @param {string} holds
@@ -733,38 +733,4 @@ function neighborAggregateRegions(count, spec) {
     );
   }
   return regions;
-}
-
-/**
- * A stamp record of decalStamp.wasm: f64 x, y, scaleX, scaleY, alpha; u32 tint, blendMode, texture byte, width, height;
- * f32 the cosine and sine of its turn; a pad.
- */
-export const DECAL_STAMP_BYTES = 72;
-/** The stamps one flush holds; a frame with more flushes when the records are full. */
-export const DECAL_MAX_STAMPS = 4096;
-/** Room for the stamp kernel's column table (decalStampClient.js DECAL_SLOTS). */
-export const DECAL_TABLE_SLOTS = 16;
-
-/**
- * The decal memory (E-76 W26, decalMemory.js): the RGBA tiles at byte 0, where every worker views them (as it
- * viewed the tiles' own SharedArrayBuffer), then the stamp kernel's scratch. `touched` is a u32 per tile, the
- * rectangle the kernel's stamps changed there (decalTileRects.js, 0: none); the particle worker publishes those as the
- * tiles' rectangles and dirty flags after the call (E-202b).
- * @param {number} tileBytes the tiles' bytes
- * @param {number} totalTiles
- * @param {number} textureBytes every decal texture's RGBA, each from a 64-byte line
- * @param {number} tilePixels a tile's side in pixels (the widest clip the column map holds)
- */
-export function decalMemoryRegions(tileBytes, totalTiles, textureBytes, tilePixels) {
-  return layoutRegions([
-    { name: 'tiles', owner: 'particle writes; Pixi, main and logic read', bytes: tileBytes },
-    { name: 'touched', owner: 'particle', bytes: totalTiles * 4 },
-    { name: 'textures', owner: 'particle, read only', bytes: textureBytes },
-    { name: 'stamps', owner: 'particle', bytes: DECAL_MAX_STAMPS * DECAL_STAMP_BYTES },
-    // decalStamp.c's column map: two arrays of column_stride(tilePixels) u32.
-    { name: 'columns', owner: 'particle', bytes: ((tilePixels + 6) & ~3) * 4 * 2 },
-    { name: 'table', owner: 'particle', bytes: DECAL_TABLE_SLOTS * 4 },
-    // W21c: the premultiply kernel's output, one tile, which Pixi copies into the tile's own array.
-    { name: 'premultiplied', owner: 'Pixi', bytes: tilePixels * tilePixels * 4 },
-  ]);
 }

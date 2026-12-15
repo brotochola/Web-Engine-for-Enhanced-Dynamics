@@ -30,7 +30,7 @@ const quadProgram = () =>
 
 /** The GPU particle layer's WebGPU program as the batch makes it where its rings fit a storage buffer. */
 const particleProgram = () =>
-  gpuParticleGpuProgram(GpuProgram, readEngineShader('gpuParticle.wgsl'), 'mainFrag', 'n470-particles', true);
+  gpuParticleGpuProgram(GpuProgram, readEngineShader('gpuParticle.wgsl'), 'mainFrag', 'n470-particles');
 
 /** A geometry of one float32x2 attribute, 8 bytes a vertex, as the screen quads and the particles' stand-in mesh are. */
 const oneAttribute = (name, label) =>
