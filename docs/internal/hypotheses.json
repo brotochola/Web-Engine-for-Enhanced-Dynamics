@@ -31333,13 +31333,15 @@
         "parallel architecture",
         "workers never wait"
       ],
-      "refs": [],
+      "refs": [
+        "FRAME_OVERLAP_PLAN.md"
+      ],
       "records": [
         "R-2860"
       ],
       "result": "",
       "statusText": "The owner's question, 2026-12-15: workers that wait for each other are bad architecture; the engine must really work in parallel. R-2859 measured the frame chain (E-198) against a free-running pipe: the chain wins input lag (5 against 36 ms in Predator by night) and CPU (about 6 ms a frame), the pipe holds about 15 % more people at the edge (one search a side), and past the edge physics' own step misses frames in both. The design to plan: the simulation (logic, physics, spatial) of frame N+1 runs while the presentation (pre-render, lighting, Pixi) draws frame N, with the camera latched late, so the frame chain's lag stays and physics gets the whole vsync. The owner's decisions (2026-12-15): input lag as low as possible (no more than the chain gives today), and this plan before E-657 (the MiscWorker), right after E-563 (the lighting worker).",
-      "next": "Write the plan (docs/internal/ after E-563 is merged): what overlaps, where each wait goes, the lag budget against R-2859, and the measurement first (capacity searched again on both sides)."
+      "next": "The plan is written (FRAME_OVERLAP_PLAN.md, 2026-12-15): logic on the vsync, physics on logic's bell, pre-render on physics' publish, a capture of the frame's positions. It waits for the owner's word and his three decisions (the wait keys removed, statics live, both lag paths judged); then FO-0 (capacity searched again, three a side; stop under 5 %)."
     },
     {
       "id": "E-662",
