@@ -350,13 +350,18 @@ export class DecalPages {
   }
 
   /**
-   * Slots for every tile the box (world px) reaches, a call's tiles on one page when they fit: the page that holds the
-   * box's other tiles, or `hintPage`, or a page made for it, or the page with the most room. `pin` adds one to each
-   * tile's pin count (the cap never takes a pinned tile; releaseBox takes it off). Returns the page the box's new tiles
-   * went to (or the page of its tiles when none was new); -1 when the box is off the grid.
+   * Slots for every tile the box reaches (`boxes`' four numbers from `b`: min x, min y, max x, max y, world px; read
+   * where they lie, not passed), a call's tiles on one page when they fit: the page that holds the box's other tiles, or
+   * `hintPage`, or a page made for it, or the page with the most room. `pin` adds one to each tile's pin count (the cap
+   * never takes a pinned tile; releaseBox takes it off). Returns the page the box's new tiles went to (or the page of
+   * its tiles when none was new); -1 when the box is off the grid.
    */
-  claimBox(minX, minY, maxX, maxY, hintPage, pin) {
+  claimBox(boxes, b, hintPage, pin) {
     const size = this.tileSize;
+    const minX = boxes[b];
+    const minY = boxes[b + 1];
+    const maxX = boxes[b + 2];
+    const maxY = boxes[b + 3];
     if (!this.created || !(minX <= maxX && minY <= maxY)) return -1;
     const tx0 = Math.max(0, Math.floor(minX / size));
     const ty0 = Math.max(0, Math.floor(minY / size));
@@ -402,9 +407,13 @@ export class DecalPages {
     return target;
   }
 
-  /** One pin off every tile of the box (world px), as claimBox put them on. */
-  releaseBox(minX, minY, maxX, maxY) {
+  /** One pin off every tile of the box (`boxes`' four numbers from `b`, world px), as claimBox put them on. */
+  releaseBox(boxes, b) {
     const size = this.tileSize;
+    const minX = boxes[b];
+    const minY = boxes[b + 1];
+    const maxX = boxes[b + 2];
+    const maxY = boxes[b + 3];
     if (!this.created || !(minX <= maxX && minY <= maxY)) return;
     const tx0 = Math.max(0, Math.floor(minX / size));
     const ty0 = Math.max(0, Math.floor(minY / size));

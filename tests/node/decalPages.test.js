@@ -416,27 +416,27 @@ test('the hint page takes a tile while it has room; a box goes whole to one page
   // The hint, page 1, has room: the tile goes there though page 1 is the only one with room anyway.
   assert.equal(pages.claimTile(40, 1) >>> 16, 1);
   // A 4 x 4 box of new tiles (16) fits no page (page 1 has 13 free): page 2 (8 x 8) is made for it, and all go there.
-  const page = pages.claimBox(10 * 64, 10 * 64, 14 * 64, 14 * 64, 1, false);
+  const page = pages.claimBox(Float32Array.of(10 * 64, 10 * 64, 14 * 64, 14 * 64), 0, 1, false);
   assert.equal(page, 2);
   for (let ty = 10; ty < 14; ty++) for (let tx = 10; tx < 14; tx++) assert.equal(pages.tileWord[tx + ty * 32] >>> 16, 2);
   // A box over tiles of page 2 and new ones: the new go to page 2, which holds the others.
-  assert.equal(pages.claimBox(13 * 64 + 1, 13 * 64 + 1, 15 * 64 - 1, 15 * 64 - 1, 1, false), 2);
+  assert.equal(pages.claimBox(Float32Array.of(13 * 64 + 1, 13 * 64 + 1, 15 * 64 - 1, 15 * 64 - 1), 0, 1, false), 2);
   assert.equal(pages.tileWord[14 + 14 * 32] >>> 16, 2);
   // A box past the grid: its tiles in it only; wholly off: -1.
-  assert.equal(pages.claimBox(-500, -500, -100, -100, -1, false), -1);
-  assert.equal(pages.claimBox(31 * 64 + 5, 0, 40 * 64, 10, -1, false) >= 0, true);
+  assert.equal(pages.claimBox(Float32Array.of(-500, -500, -100, -100), 0, -1, false), -1);
+  assert.equal(pages.claimBox(Float32Array.of(31 * 64 + 5, 0, 40 * 64, 10), 0, -1, false) >= 0, true);
   assert.notEqual(pages.tileWord[31], 0);
 });
 
 test('pins: claimBox with pin counts each tile once a call, releaseBox takes one off', () => {
   const { pages } = makePages({ tileSize: 64, tilesX: 8, tilesY: 8 });
-  pages.claimBox(0, 0, 127, 63, -1, true);
-  pages.claimBox(64, 0, 127, 63, -1, true);
+  pages.claimBox(Float32Array.of(0, 0, 127, 63), 0, -1, true);
+  pages.claimBox(Float32Array.of(64, 0, 127, 63), 0, -1, true);
   assert.deepEqual([...pages._pins.subarray(0, 3)], [1, 2, 0]);
-  pages.releaseBox(0, 0, 127, 63);
+  pages.releaseBox(Float32Array.of(0, 0, 127, 63), 0);
   assert.deepEqual([...pages._pins.subarray(0, 3)], [0, 1, 0]);
-  pages.releaseBox(0, 0, 127, 63);
-  pages.releaseBox(0, 0, 127, 63);
+  pages.releaseBox(Float32Array.of(0, 0, 127, 63), 0);
+  pages.releaseBox(Float32Array.of(0, 0, 127, 63), 0);
   assert.deepEqual([...pages._pins.subarray(0, 3)], [0, 0, 0]);
 });
 
@@ -468,7 +468,7 @@ test('the cap: a new tile takes the slot of the farthest tile out of view, not p
   assert.equal(pages.freeSlots, 0);
   pages.afterPresent();
   assert.equal(pages.pages.length, 4, 'no page past the cap');
-  pages.claimBox(15 * 64 + 1, row * 64 + 1, 16 * 64 - 1, (row + 1) * 64 - 1, -1, true); // (15, 10) pinned
+  pages.claimBox(Float32Array.of(15 * 64 + 1, row * 64 + 1, 16 * 64 - 1, (row + 1) * 64 - 1), 0, -1, true); // (15, 10) pinned
   pages.claimTile(14 + row * 16, -1); // (14, 10) used this frame
   const victimWord = pages.tileWord[13 + row * 16];
   const fresh = 0 + 15 * 16;
@@ -495,7 +495,7 @@ test('the cap: a new tile takes the slot of the farthest tile out of view, not p
     // In view: they take the slots of the farthest four, (14, 10), (0, 15), (12, 10) and (11, 10).
     for (let tx = 0; tx < 4; tx++) pages.claimTile(tx, -1);
     assert.deepEqual([14 + row * 16, 15 * 16, 12 + row * 16, 11 + row * 16].map((t) => pages.tileWord[t]), [0, 0, 0, 0]);
-    pages.claimBox(0, row * 64 + 1, 11 * 64 - 1, (row + 1) * 64 - 1, -1, true); // (0..10, 10) pinned, (15, 10) already
+    pages.claimBox(Float32Array.of(0, row * 64 + 1, 11 * 64 - 1, (row + 1) * 64 - 1), 0, -1, true); // (0..10, 10) pinned, (15, 10) already
     pages.afterPresent();
     assert.equal(pages.claimTile(5 + 5 * 16, -1), 0);
     assert.equal(pages.claimTile(6 + 5 * 16, -1), 0);

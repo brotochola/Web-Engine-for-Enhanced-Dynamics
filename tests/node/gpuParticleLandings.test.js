@@ -205,6 +205,13 @@ function landingsOf(ring, row, samples, rng) {
   return at.sort((a, b) => a - b);
 }
 
+/** firstLandingBound's bound of the call at recipe word `r`, as it writes it. */
+function boundOf(ring, r) {
+  const out = new Float64Array(1);
+  firstLandingBound(ring.recipes, ring.recipeBits, r, out, 0);
+  return out[0];
+}
+
 test('firstLandingBound: no particle of a call lands before it, over recipes at random; and how near it is', () => {
   const rng = seededRandom(4242, 'bound');
   const ring = memory(64);
@@ -216,7 +223,7 @@ test('firstLandingBound: no particle of a call lands before it, over recipes at 
     const row = n & 63;
     stayRecipe(ring, row, rng, someHas(rng));
     const r = row * GPU_RECIPE_WORDS;
-    const bound = firstLandingBound(ring.recipes, ring.recipeBits, r);
+    const bound = boundOf(ring, r);
     const landings = landingsOf(ring, row, 128, rng);
     const where = `recipe ${n}: bound ${bound}, first ${landings[0]}`;
     for (const at of landings) assert.ok(!(at < bound), where);
@@ -256,7 +263,7 @@ test('firstLandingBound: the cases it answers in a word, and those with nothing 
     set(GPU_RECIPE.EASES, GPU_FLAG.HEIGHTED);
     set(GPU_RECIPE.FLOOR, GPU_FLOOR.STAY);
   };
-  const bound = () => firstLandingBound(ring.recipes, ring.recipeBits, 0);
+  const bound = () => boundOf(ring, 0);
   base();
   ring.recipes[GPU_RECIPE.GRAVITY_F] = 0.2;
   set(GPU_RECIPE.Z, range(20));
@@ -310,15 +317,27 @@ test('a nearest atlas\'s pixel snap: the stamps are made from the particles\' so
   }
 });
 
+/** stampSide of a box and reach given as numbers. */
+function sideOf(minX, minY, maxX, maxY, reach, tile) {
+  return stampSide(Float64Array.of(minX, minY, maxX, maxY), 0, Float64Array.of(reach), 0, tile);
+}
+
 test('stampSide: one tile where the box is in one, else the round a picture needs, 2 at least and 8 at most', () => {
-  assert.equal(stampSide(10, 10, 100, 100, 40, 128), 1);
-  assert.equal(stampSide(10, 10, 130, 100, 40, 128), 2, 'across a tile edge');
-  assert.equal(stampSide(-10, 10, 100, 100, 40, 128), 2, 'across zero');
-  assert.equal(stampSide(0, 0, 1000, 1000, 64, 128), 2, 'a picture up to a tile wide');
-  assert.equal(stampSide(0, 0, 1000, 1000, 65, 128), 3);
-  assert.equal(stampSide(0, 0, 1000, 1000, 200, 128), 5);
-  assert.equal(stampSide(0, 0, 1000, 1000, Infinity, 128), MOST_STAMP_SIDE, 'a streak');
+  assert.equal(sideOf(10, 10, 100, 100, 40, 128), 1);
+  assert.equal(sideOf(10, 10, 130, 100, 40, 128), 2, 'across a tile edge');
+  assert.equal(sideOf(-10, 10, 100, 100, 40, 128), 2, 'across zero');
+  assert.equal(sideOf(0, 0, 1000, 1000, 64, 128), 2, 'a picture up to a tile wide');
+  assert.equal(sideOf(0, 0, 1000, 1000, 65, 128), 3);
+  assert.equal(sideOf(0, 0, 1000, 1000, 200, 128), 5);
+  assert.equal(sideOf(0, 0, 1000, 1000, Infinity, 128), MOST_STAMP_SIDE, 'a streak');
 });
+
+/** stampReach's reach of the call at recipe word 0, as it writes it. */
+function reachOf(bits, lut, animStart) {
+  const out = new Float64Array(1);
+  stampReach(bits, 0, lut, animStart, out, 0);
+  return out[0];
+}
 
 test('stampReach: half the largest frame\'s diagonal at the largest scale; a streak, everywhere', () => {
   const ring = memory(1);
@@ -332,16 +351,16 @@ test('stampReach: half the largest frame\'s diagonal at the largest scale; a str
   animStart[7 * 4] = 5;
   bits[GPU_RECIPE.FRAME_0_HAS] = 2;
   bits[GPU_RECIPE.SCALE_X] = range(0.5, 2);
-  assert.equal(stampReach(bits, 0, lut, animStart), 25 * 2);
+  assert.equal(reachOf(bits, lut, animStart), 25 * 2);
   bits[GPU_RECIPE.FRAME_0_HAS] = ((HAS.SCALE_Y | HAS.FRAMES) << 16) | 2;
   bits[GPU_RECIPE.SCALE_Y] = range(-3, 1);
   bits[GPU_RECIPE.EASES] = 1 << GPU_FLAG.FRAMES_SHIFT;
   bits[GPU_RECIPE.FRAME_1] = 7;
-  assert.equal(stampReach(bits, 0, lut, animStart), 50 * 3, 'the larger frame, the larger scale, its size whatever its sign');
+  assert.equal(reachOf(bits, lut, animStart), 50 * 3, 'the larger frame, the larger scale, its size whatever its sign');
   bits[GPU_RECIPE.FRAME_1] = 20;
-  assert.equal(stampReach(bits, 0, lut, animStart), 32 * 3, 'an animation the lookup does not have: 32 px');
+  assert.equal(reachOf(bits, lut, animStart), 32 * 3, 'an animation the lookup does not have: 32 px');
   bits[GPU_RECIPE.FRAME_0_HAS] = (HAS.STREAK << 16) | 2;
-  assert.equal(stampReach(bits, 0, lut, animStart), Infinity);
+  assert.equal(reachOf(bits, lut, animStart), Infinity);
 });
 
 /** The landing pass run for the particle of `words[slot]`, written into `landing.table` as the GPU writes it. */
@@ -484,11 +503,11 @@ const TILES = 32;
 function fakePages() {
   const tileWord = new Uint32Array(TILES * TILES);
   const claims = new Int32Array(TILES * TILES);
-  const each = (minX, minY, maxX, maxY, f) => {
-    const x0 = Math.max(0, Math.floor(minX / TILE));
-    const y0 = Math.max(0, Math.floor(minY / TILE));
-    const x1 = Math.min(TILES - 1, Math.floor(maxX / TILE));
-    const y1 = Math.min(TILES - 1, Math.floor(maxY / TILE));
+  const each = (boxes, b, f) => {
+    const x0 = Math.max(0, Math.floor(boxes[b] / TILE));
+    const y0 = Math.max(0, Math.floor(boxes[b + 1] / TILE));
+    const x1 = Math.min(TILES - 1, Math.floor(boxes[b + 2] / TILE));
+    const y1 = Math.min(TILES - 1, Math.floor(boxes[b + 3] / TILE));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) f(x + y * TILES);
   };
   return {
@@ -497,14 +516,14 @@ function fakePages() {
     pageTableSource: Texture.WHITE.source,
     onPageCreated(hook) { this.hooks.push(hook); },
     offPageCreated(hook) { this.hooks.splice(this.hooks.indexOf(hook), 1); },
-    claimBox(minX, minY, maxX, maxY) {
-      each(minX, minY, maxX, maxY, (t) => {
+    claimBox(boxes, b) {
+      each(boxes, b, (t) => {
         claims[t]++;
         tileWord[t] = t + 1; // page 0, slot t
       });
       return 0;
     },
-    releaseBox(minX, minY, maxX, maxY) { each(minX, minY, maxX, maxY, (t) => { claims[t]--; }); },
+    releaseBox(boxes, b) { each(boxes, b, (t) => { claims[t]--; }); },
     mark(page) { this.marked.add(page); },
   };
 }

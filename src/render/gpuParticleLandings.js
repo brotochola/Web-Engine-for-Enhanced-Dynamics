@@ -413,8 +413,24 @@ function rangeMostSize(word) {
   return Math.max(Math.abs(rangeLeast(word)), Math.abs(rangeMost(word)));
 }
 
-/** The shaders' flightFrames (gpuParticle.vert.glsl), in doubles. */
-function flightFrames(z0, vz, g, d) {
+/**
+ * A flight's numbers, kept here rather than passed: a double passed to a call TurboFan does not inline, or returned from
+ * one, is a heap number made each call (the bound is worked out for every call that stays).
+ */
+const FLIGHT = new Float64Array(4);
+/** A call's reach, as stampReach writes it and stampSide reads it. */
+const REACH = new Float64Array(1);
+const FLIGHT_Z0 = 0;
+const FLIGHT_VZ = 1;
+const FLIGHT_G = 2;
+const FLIGHT_D = 3;
+
+/** The shaders' flightFrames (gpuParticle.vert.glsl), in doubles, of FLIGHT's numbers: whole frames. */
+function flightFrames() {
+  const z0 = FLIGHT[FLIGHT_Z0];
+  const vz = FLIGHT[FLIGHT_VZ];
+  const g = FLIGHT[FLIGHT_G];
+  const d = FLIGHT[FLIGHT_D];
   const dragged = d >= GPU_FLIGHT.DRAG_MIN;
   const rise = dragged ? vz : vz - 0.5 * g;
   const under = rise * rise + 2 * g * z0;
@@ -444,9 +460,14 @@ const REBOUND_MARGIN = 0.999;
  * comes down the first time at least as fast as the slowest fall, from the lowest height `z0` thrown nearest to level
  * (its speed g·n + g - vz is at least sqrt(rise² + 2·g·z0) + g/2, rise = vz - g/2, n its whole frames). A faster
  * rebound flies longer and comes down faster, so a chain from the least speeds is the shortest; a flight from the floor
- * at r + g is 2·r/g + 1 frames, whole, and comes down at r + g at least.
+ * at r + g is 2·r/g + 1 frames, whole, and comes down at r + g at least. `z0` and `g` are FLIGHT's; the words, the
+ * recipe's at `r`.
  */
-function reboundFrames(z0, vzWord, g, floor) {
+function reboundFrames(recipeBits, r) {
+  const z0 = FLIGHT[FLIGHT_Z0];
+  const g = FLIGHT[FLIGHT_G];
+  const vzWord = recipeBits[r + GPU_RECIPE.VZ];
+  const floor = recipeBits[r + GPU_RECIPE.FLOOR];
   const bounces = (floor >>> GPU_FLOOR.BOUNCES_SHIFT) & GPU_FLOOR.MAX_BOUNCES;
   const bounciness = ((floor >>> GPU_FLOOR.BOUNCINESS_SHIFT) & GPU_FLOOR.SHARE_MASK) / GPU_FLOOR.SHARE_ONE;
   if (bounces === 0 || !(bounciness > 0)) return 0;
@@ -475,74 +496,97 @@ function reboundFrames(z0, vzWord, g, floor) {
  * @param {Float32Array} recipes the ring's recipes as floats
  * @param {Uint32Array} recipeBits the same words
  * @param {number} r the call's first recipe word
+ * @param {Float32Array|Float64Array} out where the bound is written, at `at`
+ * @param {number} at
  */
-export function firstLandingBound(recipes, recipeBits, r) {
+export function firstLandingBound(recipes, recipeBits, r, out, at) {
   const g = recipes[r + GPU_RECIPE.GRAVITY_F];
-  const z0 = Math.max(rangeLeast(recipeBits[r + GPU_RECIPE.Z]), 0);
   const vz = rangeLeast(recipeBits[r + GPU_RECIPE.VZ]);
   const drag = recipeBits[r + GPU_RECIPE.DRAG];
+  FLIGHT[FLIGHT_Z0] = Math.max(rangeLeast(recipeBits[r + GPU_RECIPE.Z]), 0);
+  FLIGHT[FLIGHT_G] = g;
   let frames = 0;
   if (!(rangeMost(drag) >= GPU_FLIGHT.DRAG_MIN)) {
-    frames = flightFrames(z0, vz, g, 0);
-    if (g > 0 && frames < GPU_FLIGHT.NEVER) frames += reboundFrames(z0, recipeBits[r + GPU_RECIPE.VZ], g, recipeBits[r + GPU_RECIPE.FLOOR]);
+    FLIGHT[FLIGHT_VZ] = vz;
+    FLIGHT[FLIGHT_D] = 0;
+    frames = flightFrames();
+    if (g > 0 && frames < GPU_FLIGHT.NEVER) frames += reboundFrames(recipeBits, r);
   } else if (g > 0) {
     const least = rangeLeast(drag);
-    frames = flightFrames(z0, Math.min(vz, 0), g, least >= GPU_FLIGHT.DRAG_MIN ? least : 0);
+    FLIGHT[FLIGHT_VZ] = Math.min(vz, 0);
+    FLIGHT[FLIGHT_D] = least >= GPU_FLIGHT.DRAG_MIN ? least : 0;
+    frames = flightFrames();
   } else {
-    return -INF;
+    out[at] = -INF;
+    return;
   }
-  if (frames >= GPU_FLIGHT.NEVER) return INF;
+  if (frames >= GPU_FLIGHT.NEVER) {
+    out[at] = INF;
+    return;
+  }
   const delay = Math.max(rangeLeast(recipeBits[r + GPU_RECIPE.DELAY]), 0) * GPU_RECIPE_UNIT.LIFE_MS;
-  return recipes[r + GPU_RECIPE.BIRTH_F] + delay + frames * GPU_FRAME_MS - BOUND_SLACK_MS;
-}
-
-/** Half the diagonal of animation `anim`'s first frame (assets' lookups), px. */
-function halfDiagonal(anim, lut, animStart) {
-  const at = anim * 4;
-  const id = at < animStart.length ? Math.round(animStart[at]) : -1;
-  if (!(id >= 0) || (id + 1) * LUT_FLOATS > lut.length) return UNKNOWN_HALF_PX;
-  const w = lut[id * LUT_FLOATS];
-  const h = lut[id * LUT_FLOATS + 1];
-  return 0.5 * Math.sqrt(w * w + h * h);
+  out[at] = recipes[r + GPU_RECIPE.BIRTH_F] + delay + frames * GPU_FRAME_MS - BOUND_SLACK_MS;
 }
 
 /**
  * How far a picture of the call at recipe word `r` reaches from where it lands, px: half the diagonal of its largest
- * frame at its largest scale; Infinity for a streak, which is stretched along its flight.
+ * frame (each animation's first frame in the assets' lookups; 32 px for one they do not have) at its largest scale;
+ * Infinity for a streak, which is stretched along its flight.
  * @param {Uint32Array} recipeBits
  * @param {number} r
  * @param {Float32Array} lut the texture lookup (assets.texLut)
  * @param {Float32Array} animStart the anim-start lookup (assets.gpuAnimStartRgba)
+ * @param {Float32Array|Float64Array} out where the reach is written, at `at`
+ * @param {number} at
  */
-export function stampReach(recipeBits, r, lut, animStart) {
+export function stampReach(recipeBits, r, lut, animStart, out, at) {
   const frame0 = recipeBits[r + GPU_RECIPE.FRAME_0_HAS];
   const has = frame0 >>> 16;
-  if ((has & GPU_RECIPE_HAS.STREAK) !== 0) return INF;
+  if ((has & GPU_RECIPE_HAS.STREAK) !== 0) {
+    out[at] = INF;
+    return;
+  }
   let scale = rangeMostSize(recipeBits[r + GPU_RECIPE.SCALE_X]);
   if ((has & GPU_RECIPE_HAS.SCALE_X_TO) !== 0) scale = Math.max(scale, rangeMostSize(recipeBits[r + GPU_RECIPE.SCALE_X_TO]));
   if ((has & GPU_RECIPE_HAS.SCALE_Y) !== 0) scale = Math.max(scale, rangeMostSize(recipeBits[r + GPU_RECIPE.SCALE_Y]));
   if ((has & GPU_RECIPE_HAS.SCALE_Y_TO) !== 0) scale = Math.max(scale, rangeMostSize(recipeBits[r + GPU_RECIPE.SCALE_Y_TO]));
   const frames = ((recipeBits[r + GPU_RECIPE.EASES] & GPU_FLAG.FRAMES_MASK) >>> GPU_FLAG.FRAMES_SHIFT) + 1;
-  let half = halfDiagonal(frame0 & 0xffff, lut, animStart);
-  for (let f = 1; f < frames; f++) {
-    let anim = recipeBits[r + GPU_RECIPE.FRAME_1];
-    if (f > 1) {
+  let half = -INF;
+  for (let f = 0; f < frames; f++) {
+    let anim = frame0 & 0xffff;
+    if (f === 1) anim = recipeBits[r + GPU_RECIPE.FRAME_1];
+    else if (f > 1) {
       const pair = recipeBits[r + GPU_RECIPE.FRAMES_23 + ((f - 2) >> 1)];
       anim = (f & 1) !== 0 ? pair >>> 16 : pair & 0xffff;
     }
-    half = Math.max(half, halfDiagonal(anim, lut, animStart));
+    // Half its first frame's diagonal, here rather than in a call that returns a double.
+    const a = anim * 4;
+    const id = a < animStart.length ? Math.round(animStart[a]) : -1;
+    let frameHalf = UNKNOWN_HALF_PX;
+    if (id >= 0 && (id + 1) * LUT_FLOATS <= lut.length) {
+      const w = lut[id * LUT_FLOATS];
+      const h = lut[id * LUT_FLOATS + 1];
+      frameHalf = 0.5 * Math.sqrt(w * w + h * h);
+    }
+    half = Math.max(half, frameHalf);
   }
-  return half * scale;
+  out[at] = half * scale;
 }
 
 /**
  * The tiles a side of the round of candidates of a call's particles: 1 where its box lies in one tile (the box holds
  * every picture of the call: writeGpuCall grows it by the largest), else enough that a picture reaching `reach` px from
- * where it lands is inside the round (2 up to a tile wide), at most MOST_STAMP_SIDE.
+ * where it lands is inside the round (2 up to a tile wide), at most MOST_STAMP_SIDE. The box is `boxes`' four numbers
+ * from `b` (min x, min y, max x, max y), the reach `reaches[at]`: numbers read where they lie, not passed.
+ * @param {Float32Array|Float64Array} boxes
+ * @param {number} b
+ * @param {Float32Array|Float64Array} reaches
+ * @param {number} at
+ * @param {number} tile the tiles' side, px
  */
-export function stampSide(minX, minY, maxX, maxY, reach, tile) {
-  if (Math.floor(minX / tile) === Math.floor(maxX / tile) && Math.floor(minY / tile) === Math.floor(maxY / tile)) return 1;
-  return Math.max(2, Math.min(MOST_STAMP_SIDE, Math.ceil((2 * reach) / tile) + 1));
+export function stampSide(boxes, b, reaches, at, tile) {
+  if (Math.floor(boxes[b] / tile) === Math.floor(boxes[b + 2] / tile) && Math.floor(boxes[b + 1] / tile) === Math.floor(boxes[b + 3] / tile)) return 1;
+  return Math.max(2, Math.min(MOST_STAMP_SIDE, Math.ceil((2 * reaches[at]) / tile) + 1));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -872,14 +916,14 @@ class RingLandings {
     boxes[b + 2] = floats[c + GPU_CALL.MAX_X_F];
     boxes[b + 3] = floats[c + GPU_CALL.MAX_Y_F];
     this.liveCalls[k] = call;
-    this.liveWaits[k] = firstLandingBound(recipes, recipeBits, r);
-    const reach = stampReach(recipeBits, r, landings.lut(), landings.animStart());
-    this.liveSides[k] = stampSide(boxes[b], boxes[b + 1], boxes[b + 2], boxes[b + 3], reach, landings.tileSize);
+    firstLandingBound(recipes, recipeBits, r, this.liveWaits, k);
+    stampReach(recipeBits, r, landings.lut(), landings.animStart(), REACH, 0);
+    this.liveSides[k] = stampSide(boxes, b, REACH, 0, landings.tileSize);
     this.liveListed[k] = 0;
     this.liveSeen[k] = this.hasSeen && ((call - this.seen) | 0) < 0 ? 1 : 0;
     this.liveCount++;
     // One whose particles never come down stamps nothing: it holds no tile.
-    if (this.liveWaits[k] < INF) landings.claim(boxes[b], boxes[b + 1], boxes[b + 2], boxes[b + 3]);
+    if (this.liveWaits[k] < INF) landings.claim(boxes, b);
   }
 
   /**
@@ -901,7 +945,7 @@ class RingLandings {
       const b = k * 4;
       if (((published - call) >>> 0) > readableCalls || ((call - cleared) | 0) < 0
         || callBits[c + GPU_CALL.EPOCH_GEN] !== epochGen || floats[c + GPU_CALL.END_F] <= prevNow) {
-        if (liveWaits[k] < INF) landings.release(liveBoxes[b], liveBoxes[b + 1], liveBoxes[b + 2], liveBoxes[b + 3]);
+        if (liveWaits[k] < INF) landings.release(liveBoxes, b);
         if (liveListed[k] !== 0 && rowCall[row] === call) rowOn[row] = 0;
         continue;
       }
@@ -1035,7 +1079,7 @@ class RingLandings {
     if (pages) {
       const boxes = this.liveBoxes;
       for (let k = 0; k < this.liveCount; k++) {
-        if (this.liveWaits[k] < INF) this.landings.release(boxes[k * 4], boxes[k * 4 + 1], boxes[k * 4 + 2], boxes[k * 4 + 3]);
+        if (this.liveWaits[k] < INF) this.landings.release(boxes, k * 4);
       }
     }
     this.liveCount = 0;
@@ -1190,14 +1234,14 @@ export class GpuParticleLandings {
     return host;
   }
 
-  /** A call's box's tiles claimed and pinned while it is listed or waits. */
-  claim(minX, minY, maxX, maxY) {
-    const page = this.pages.claimBox(minX, minY, maxX, maxY, this._hint, true);
+  /** A call's box (`boxes`' four numbers from `b`): its tiles claimed and pinned while it is listed or waits. */
+  claim(boxes, b) {
+    const page = this.pages.claimBox(boxes, b, this._hint, true);
     if (page >= 0) this._hint = page;
   }
 
-  release(minX, minY, maxX, maxY) {
-    this.pages.releaseBox(minX, minY, maxX, maxY);
+  release(boxes, b) {
+    this.pages.releaseBox(boxes, b);
   }
 
   landingProgram() {
