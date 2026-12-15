@@ -652,6 +652,15 @@ not judge it; the claim compares pre-render plus the lighting worker by hand.
 
 ### LW-6: the pass in the lighting worker
 
+**Found while building LW-2 (2026-12-15), for this item.** The sun's frames cannot read the collector's two arrays from
+the worker (pre-render's next collect overwrites them in the vsync the worker reads the slot), and LW-2 found that the
+slot's `key` column is not the entity as it stands: the emit ORs its change flags (`KEY_CHANGED`, `KEY_TEX_ONLY`) into
+a changed row's key. The kernel already strips them: `gpuPack.c`'s keyed caster scan computes `s = key[i] & ~KEY_FLAGS`
+(a sprite row's entity) a few lines before it reads `rowEntity[i]`, and its sun-frames pass can do the same. So the
+change is in the kernel (the entity from the masked key, the row's type from the slot's `type` column, the two inputs
+`KS_TYPES` and `KS_ENTITIES` gone), with a parity test of the rows against today's and a rebuild of engine.wasm; no
+per-slot copies.
+
 - **What changes.** The worker's step: the newest published frame, the guard word, the schedule of "The tick's
   schedule", the request word, the counters. It binds the render queue's memory, the kernels and the scratch.
   Pre-render's light code is deleted: `collectVisibleLights`, the call of the pack, the call of the sweep,
