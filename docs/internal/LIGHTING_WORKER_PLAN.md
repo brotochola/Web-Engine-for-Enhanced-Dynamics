@@ -5,7 +5,7 @@ own step in the heavy Predator cases, go). LW-1 done (the scenes' knobs). LW-4 k
 pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 because it stands alone. LW-5 built
 (the worker kind, empty). LW-2 built (the pass as `ShadowPack` and `WallRowsPass`, golden byte for byte); LW-2
 and LW-5 kept as hygiene (R-2852). LW-3 built and checked (R-2855: 16 captures of 16 byte for byte, Predator neutral at
-intervals 1 and 2). LW-6 built and checked in the browser (R-2856: 16 captures of 16 byte for byte); LW-7 in progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+intervals 1 and 2). LW-6 built and checked in the browser (R-2856: 16 captures of 16 byte for byte). LW-7 kept (R-2857: the renderer's part after pre-render's publish −9 to −13 %). LW-8 in progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
 record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
@@ -725,6 +725,16 @@ Pictures: 16 of 16 still captures byte for byte against afab107d. First look at 
   recording of the frame's draws a backend (`glFrameRecorder.mjs --gpu-draws`, `webgpuFrameRecorder.mjs`): the same
   draws, in the new order.
 - **Drop** if Pixi does not end sooner, or another worker pays. LW-6 stands without it.
+
+**Built and kept 2026-12-15** (merge e41303c4, R-2857). As built: `_lightBeforeQueue` plans the frame after the last one
+drawn from the last camera (`PixiLightTick.plan`), takes the slot, draws the maps only from a pack newer than the last
+maps' and from rows no newer than the last frame drawn, and gives the slot back at once, keeping a copy of the header,
+camera and stamp ids for a redraw; the light data is packed early, its upload and the tiles stay after the queue. A
+jump redraws early maps after the sprites from the copy; maps the early part could not draw are drawn late (MAPS_LATE).
+The walls' lamps and the early light list reach LIGHT_FOLLOW_MAX_PX past the view. Measured: the renderer's end in
+the frame −4.5 % (median of 5 pairs, 3 of 5 at 3 % or more), its part after pre-render's publish −9 to −13 % in 5 of 5;
+no worker worse with matched loads; packs skipped on a held slot gone (2 in a run, from about 6 %); the same draws; the
+sun map 11 % larger (its follow margin on every early frame), the GPU not busier.
 
 ### LW-8: the picture
 
