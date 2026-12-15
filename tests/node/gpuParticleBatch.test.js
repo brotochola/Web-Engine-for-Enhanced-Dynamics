@@ -213,7 +213,8 @@ test('WebGL: the ring\'s arrays are textures, sent the same pieces', { concurren
     assert.deepEqual(Object.keys(draw.geometry.attributes), ['aQuad'], 'the corner is the only attribute');
   } finally {
     restore();
-    assert.ok(textures.made.length === 4 && textures.made.every((source) => source.destroyed), 'the two textures of the two rings go with the layer');
+    // DX-GPUDECALS: each ring's landing slots too, and the layer's placeholder table.
+    assert.ok(textures.made.length === 7 && textures.made.every((source) => source.destroyed), 'the three textures of the two rings and the layer\'s go with it');
   }
 });
 
@@ -242,6 +243,48 @@ test('a ring\'s clock is now on its own epoch', { concurrency: false }, () => {
     Time._advanceSimNow(400); // 650 ms: the last particle dies at 600
     frame();
     assert.equal(drawn(draw), 0);
+  } finally {
+    restore();
+  }
+});
+
+test('DX-GPUDECALS: with decals, each frame\'s window is on the ring\'s epoch, and a call is drawn until the last frame\'s clock is past its end', { concurrency: false }, () => {
+  for (const decals of [true, false]) {
+    const { batch, draw, frame, restore } = setup({ decals });
+    try {
+      const landing = draw.uniforms.uniforms.uLanding;
+      assert.deepEqual([...landing.subarray(0, 3)], [-Infinity, decals ? 1 : 0, draw.ring.capacity - 1], 'the last frame\'s now, the switch, the slot mask');
+      Time._advanceSimNow(1000);
+      emit(4, 96);
+      frame();
+      assert.deepEqual([...draw.clocks], [-Infinity, 0], 'the first frame\'s window: (-inf, now]');
+      Time._advanceSimNow(50);
+      frame();
+      assert.deepEqual([...draw.clocks], [0, 50]);
+      assert.equal(landing[0], 0, 'the shaders\' prevNow: the last frame\'s now, the same float');
+      Time._advanceSimNow(150); // 200 ms: the call ended at 97
+      frame();
+      assert.equal(drawn(draw), decals ? 4 : 0, decals ? 'drawn once more: the last frame was before its end' : 'gone at its end');
+      frame();
+      assert.equal(drawn(draw), 0, 'then gone');
+      assert.equal(batch.rings[1].clocks[1], 1200 - batch.rings[1].ring.epoch[0], 'a ring with no call has its window too');
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('DX-GPUDECALS: the landing table every draw of a ring binds: its own, then none again', { concurrency: false }, () => {
+  const { draw, restore } = setup({ sorted: true });
+  try {
+    const none = draw.noLandings;
+    assert.ok(draw.meshes.every((mesh) => mesh.shader.resources.uLandings === none), 'the layer\'s placeholder');
+    const table = TextureSource.from({ resource: new Uint32Array(4), width: 1, height: 1, format: 'rgba32uint' });
+    draw.setLandingTable(table);
+    assert.ok(draw.meshes.every((mesh) => mesh.shader.resources.uLandings === table) && draw.landings === table);
+    draw.setLandingTable(none);
+    assert.ok(draw.meshes.every((mesh) => mesh.shader.resources.uLandings === none));
+    table.destroy();
   } finally {
     restore();
   }
@@ -329,4 +372,23 @@ test('E-570: the WebGPU shader finds an animation in the anim-start lookup by th
   const shift = Math.log2(GPU_ANIM_LUT_WIDTH);
   assert.ok(Number.isInteger(shift), 'the row width is a power of two');
   assert.ok(WGSL.includes(`vec2<u32>(anim & ${GPU_ANIM_LUT_WIDTH - 1}u, anim >> ${shift}u)`), 'the WGSL reads the row width the JS packs');
+});
+
+test('DX-GPUDECALS: a batch made again starts its first window at the last frame\'s clock (lastFrameMs); a clock that went back has none', { concurrency: false }, () => {
+  const { draw, frame, restore } = setup({ decals: true, lastFrameMs: 700 });
+  try {
+    Time._advanceSimNow(1000);
+    frame();
+    const epoch = draw.ring.epoch[0];
+    assert.deepEqual([...draw.clocks], [Math.fround(700 - epoch), Math.fround(Time.simNowMs - epoch)]);
+  } finally {
+    restore();
+  }
+  const later = setup({ decals: true, lastFrameMs: 1e9 });
+  try {
+    later.frame();
+    assert.equal(later.draw.clocks[0], -Infinity, 'another scene\'s clock');
+  } finally {
+    later.restore();
+  }
 });

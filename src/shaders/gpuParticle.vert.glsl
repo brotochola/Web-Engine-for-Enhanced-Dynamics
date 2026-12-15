@@ -19,6 +19,12 @@ uniform vec4 uGpuParticles; // x: now (ms on this ring's epoch), y: pixel snap, 
 // Where height points at the camera: how much larger (x) and fainter (y) a px of it makes a particle. 0 elsewhere.
 // z: the floor's y scale, for the particles' lights (gpuParticleLights.js).
 uniform vec4 uTowardsCamera;
+// DX-GPUDECALS: where the particles that stay on the floor land (gpuParticleLayout.js GPU_LANDING_TABLE): a call row's
+// first slot in the ring, 1024 rows a texture row, and a texel a slot, 2048 a row (gpuParticleLandings.js writes it).
+uniform highp usampler2D uLandingSlots;
+uniform highp usampler2D uLandings;
+// x: the last frame's now on this ring's epoch (prevNow), y: 1 with particle.decals on, z: the ring's capacity - 1.
+uniform vec4 uLanding;
 
 out vec2 vLocal;
 out vec4 vColor;
@@ -112,7 +118,7 @@ float travel(float p0, float v0, float a, float d, float t) {
 }
 
 // The floor of a heighted particle, from its birth and its age: the numbers are gpuParticleLayout.js GPU_FLOOR and
-// GPU_FLIGHT, and gpuParticleLanding.js walks the same flights for the decals.
+// GPU_FLIGHT, and the landing pass (gpuParticleLandings.js) walks the same flights to where each one stays.
 //
 // The whole frames a flight takes from height z0 at speed vz to the floor; 1e9: it does not come down. Without drag,
 // the root of travel(); with it, Newton from the sooner of two bounds: the flight without drag, and the line it falls
@@ -264,16 +270,25 @@ void main() {
       x = x0 + vx * walk.x;
       y = y0 + vy * walk.x;
       z = walk.y;
-      // It lands the frame after it came to rest. Then it is gone (despawnOnGroundContact); or holds
-      // still for 16 frames, until its decal is in its place (stayOnTheFloor); or fades (fadeOnTheFloor); or lies
-      // there.
+      // It lands the frame after it came to rest. Then it is gone (despawnOnGroundContact); or lies still until the
+      // frame whose window holds its landing stamps it into the floor, and is gone from the next one on (stayOnTheFloor,
+      // gpuParticleLandings.js; with particle.decals off it is gone as one that despawns); or fades (fadeOnTheFloor); or
+      // lies there.
       float landed = min(age, (t - walk.z + 1.0) * 16.67);
       float drawn = 1e9;
       if ((floorBits & 0x80000000u) != 0u) {
         drawn = 1.0;
       } else if ((floorBits & 0x800000u) != 0u) {
-        drawn = 17.0;
-        if (walk.z >= 0.0) { age = landed; lp = age / life; alphaLp = lp; }
+        drawn = uLanding.y > 0.5 ? 1e9 : 1.0;
+        if (walk.z >= 0.0) {
+          age = landed; lp = age / life; alphaLp = lp;
+          if (uLanding.y > 0.5) {
+            // Stamped by an earlier frame: its landing is at or before that frame's now, and the texel is its own.
+            uint landingSlot = (texelFetch(uLandingSlots, ivec2(call & 1023, call >> 10), 0).r + (particle & 4095u)) & uint(uLanding.z);
+            uvec4 landing = texelFetch(uLandings, ivec2(landingSlot & 2047u, landingSlot >> 11u), 0);
+            if (landing.w == base && uintBitsToFloat(landing.x) <= uLanding.x) drawn = 0.0;
+          }
+        }
       } else if ((floorBits & 4095u) != 0u) {
         drawn = float(floorBits & 4095u) * 16.0 / 16.67;
         if (walk.z >= 0.0) { alphaLp = landed / life; lit = 1.0 - walk.z / drawn; }

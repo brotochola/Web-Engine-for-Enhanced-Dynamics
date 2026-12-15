@@ -8,6 +8,9 @@ struct GpuParticleUniforms {
   // Where height points at the camera: how much larger (x) and fainter (y) a px of it makes a particle. 0 elsewhere.
   // z: the floor's y scale, for the particles' lights (gpuParticleLights.js).
   uTowardsCamera: vec4<f32>,
+  // DX-GPUDECALS: x: the last frame's now on this ring's epoch (prevNow), y: 1 with particle.decals on, z: the ring's
+  // capacity - 1.
+  uLanding: vec4<f32>,
 }
 @group(2) @binding(0) var uTexture: texture_2d_array<f32>;
 @group(2) @binding(1) var uSampler: sampler;
@@ -31,6 +34,10 @@ struct GpuRecipe {
 @group(2) @binding(6) var<storage, read> uRecipes: array<GpuRecipe>; // a call's row
 // DX-GPUBULLETS: the bullets' ends (GPU_ENDS), two words a bullet slot: its generation, its end.
 @group(2) @binding(7) var<storage, read> uEnds: array<u32>;
+// DX-GPUDECALS: where the particles that stay on the floor land (see gpuParticle.vert.glsl): a call row's first slot in
+// the ring, and the landing table, a texel a slot, 2048 a row.
+@group(2) @binding(8) var<storage, read> uLandingSlots: array<u32>;
+@group(2) @binding(9) var uLandings: texture_2d<u32>;
 
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
@@ -283,16 +290,24 @@ fn mainVert(
       x = x0 + vx * walk.x;
       y = y0 + vy * walk.x;
       z = walk.y;
-      // It lands the frame after it came to rest. Then it is gone (despawnOnGroundContact); or holds
-      // still for 16 frames, until its decal is in its place (stayOnTheFloor); or fades (fadeOnTheFloor); or lies
-      // there.
+      // It lands the frame after it came to rest. Then it is gone (despawnOnGroundContact); or lies still until the
+      // frame whose window holds its landing stamps it (stayOnTheFloor: see gpuParticle.vert.glsl); or fades
+      // (fadeOnTheFloor); or lies there.
       let landed = min(age, (t - walk.z + 1.0) * 16.67);
       var drawn = 1e9;
       if ((floorBits & 0x80000000u) != 0u) {
         drawn = 1.0;
       } else if ((floorBits & 0x800000u) != 0u) {
-        drawn = 17.0;
-        if (walk.z >= 0.0) { age = landed; lp = age / life; alphaLp = lp; }
+        drawn = select(1.0, 1e9, uniforms.uLanding.y > 0.5);
+        if (walk.z >= 0.0) {
+          age = landed; lp = age / life; alphaLp = lp;
+          if (uniforms.uLanding.y > 0.5) {
+            // Stamped by an earlier frame: its landing is at or before that frame's now, and the texel is its own.
+            let landingSlot = (uLandingSlots[call] + (particle & 4095u)) & u32(uniforms.uLanding.z);
+            let landing = textureLoad(uLandings, vec2<u32>(landingSlot & 2047u, landingSlot >> 11u), 0);
+            if (landing.w == base && bitcast<f32>(landing.x) <= uniforms.uLanding.x) { drawn = 0.0; }
+          }
+        }
       } else if ((floorBits & 4095u) != 0u) {
         drawn = f32(floorBits & 4095u) * 16.0 / 16.67;
         if (walk.z >= 0.0) { alphaLp = landed / life; lit = 1.0 - walk.z / drawn; }

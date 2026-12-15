@@ -28,8 +28,9 @@ const { fround } = Math;
 /** The most particles one call of gpuParticleRecords draws. */
 export const GPU_RECORDS_MOST = 128;
 
-/** Half floats of 16 bits to their value, made once: a lookup a half. */
-const HALF = new Float32Array(1 << 16);
+/** Half floats of 16 bits to their value, made once: a lookup a half (gpuParticleLandings.js reads the ranges too). */
+export const GPU_HALF_VALUES = new Float32Array(1 << 16);
+const HALF = GPU_HALF_VALUES;
 for (let bits = 0; bits < HALF.length; bits++) {
   const exponent = (bits >> 10) & 31;
   const mantissa = bits & 1023;
