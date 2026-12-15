@@ -26,6 +26,11 @@ frame's second copy overwrote what the first one's pass reads, and the frame was
 of a frame now has its own set. Buenos Aires went from 3 submits a frame to 2, and the frame's time on the GPU from 4.0
 to 3.3 ms on the GTX 1650 and from 5.3 to 4.9 ms on the Radeon.
 
+**A fade costs a word.** In Buenos Aires the renderer was 0.22 ms slower than main where the police cars drive: their
+beacons fade and get placed every frame, and each change sent the decoration's whole row. A change of alpha or tint now
+sends only the color word, 8 bytes, and a setter given the value the decoration already holds sends nothing. The
+decorations sent a frame went from 618 to 310, and the renderer is level with main again.
+
 **Bugs on the way.** Parque Chas's mirrored trees were mirrored twice, once by the scene file and once by the loader:
 they came out unmirrored. Fixed in the scene file and in the barrio editor's export. A decoration hung from an entity
 that a slot's next entity reused came back attached to the new one: it now goes with the old one.

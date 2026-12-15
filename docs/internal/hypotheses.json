@@ -31180,7 +31180,8 @@
         "R-2826",
         "R-2830",
         "R-2831",
-        "R-2832"
+        "R-2832",
+        "R-2833"
       ]
     },
     {
@@ -57326,6 +57327,15 @@
         "5d9e101b",
         "1db069a0"
       ]
+    },
+    {
+      "id": "R-2833",
+      "date": "2026-12-14",
+      "time": "21:58",
+      "timeFrom": "recorded",
+      "title": "Alpha and tint go as the tint word alone; setters mark only a change: BA renderer +0.22 ms over main gone (1.208 vs 1.213 ms), marks 618 → 310 a frame",
+      "verdict": "kept",
+      "text": "A decoration's alpha or tint set alone goes to the GPU as its statics tint word (an N-521 tint update, 8 bytes): DecorationMarks keeps a second set, the tint marks, and the renderer's draw sends the key and the word (InstancedSpriteBatch.writeDecorationTints drops a word the held words hold). No copy row, refiling or statics row. Every setter compares what its column holds after the write and marks nothing when it is the same, but the moves, shears, sway switches and kicks and face normals, whose write does more than its columns (787ee0e3).\n\nBuenos Aires at the mirrored trees' spot (focus=11500,1500 zoom=1.6), installed Chrome, ABAB 4 pairs, renderer STEP − WAIT:\n- A = dc2fd3fd's src/, B = the change: 1.313 → 1.190 ms (−9 %, 4 of 4 pairs).\n- A = main d0bd274d, B = 787ee0e3, whole revisions (as R-2830's +0.22 ms sitting): 1.208 → 1.213 ms, pairs 2 of 4 (a tie). The rest of the frame keeps DX-GPUDECO's gains: particle 1.003 → 0.018, preRender 0.756 → 0.656, spatial 2.282 → 1.942, logic 1.515 → 1.448 ms; render queue 693 → 190.\n\nMarks probe, Buenos Aires (headless Chromium): the slots the renderer takes as changed 618 → 310 a frame; with no column changed 64 → 27.5 (values set and set back between two of the renderer's frames).\n\nOpen: a changed local position alone still owes the statics row, which holds no position (150 a frame there, 177 locals changed)."
     }
   ],
   "leads": [

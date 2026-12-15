@@ -497,11 +497,14 @@ L3, L2, L4, runs both suites, then the captures, the sittings and the GPU draws 
   5.0 ms (R-2832).
 - **WebGPU's early submit.** The decorations' statics and the entities' shared the scatter's staging buffers, so the
   frame was submitted before the second scatter: each scatter of a frame now takes its own set (R-2831).
+- **Alpha and tint, and unchanged values.** At the mirrored trees' spot the renderer was 0.22 ms over main: about 618
+  attached slots a frame reached it as changed (the cars' beacons and halos), 202 for an alpha alone and 64 for a
+  value the slot held. An alpha or a tint now marks the slot's tint word alone (DecorationMarks' tint marks, sent as
+  N-521 tint updates), and a setter that writes the value its column holds marks nothing. The renderer ties main
+  there (1.208 vs 1.213 ms) and 310 slots a frame are marked (R-2833).
 - **Open, measured or watched:**
-  - Decoration setters mark a slot even when they write the value it holds (Buenos Aires: 64 of about 618 changed
-    attached slots a frame, the cars' beacons), and a changed local position owes the statics row again though the row
-    holds no position (179 a frame there). Small in Buenos Aires; a game that sets every decoration each tick pays it in
-    full.
+  - A changed local position owes the statics row again though the row holds no position (150 a frame in Buenos
+    Aires). Small there; a game that moves every attached decoration each tick pays it in full.
   - Followers in a custom layer are merged again every frame, and a custom layer's parent is held one frame apart
     from the main queue's.
   - Custom layers cull their parents with the main camera's view.
