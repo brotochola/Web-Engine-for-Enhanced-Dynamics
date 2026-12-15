@@ -5,7 +5,8 @@ own step in the heavy Predator cases, go). LW-1 done (the scenes' knobs). LW-4 k
 pre-render −48.4 % in visPolyStressScene at interval 2), done before LW-2 because it stands alone. LW-5 built
 (the worker kind, empty). LW-2 built (the pass as `ShadowPack` and `WallRowsPass`, golden byte for byte); LW-2
 and LW-5 kept as hygiene (R-2852). LW-3 built and checked (R-2855: 16 captures of 16 byte for byte, Predator neutral at
-intervals 1 and 2). LW-6 built and checked in the browser (R-2856: 16 captures of 16 byte for byte). LW-7 kept (R-2857: the renderer's part after pre-render's publish −9 to −13 %). LW-8 in progress. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
+intervals 1 and 2). LW-6 built and checked in the browser (R-2856: 16 captures of 16 byte for byte). LW-7 kept (R-2857: the renderer's part after pre-render's publish −9 to −13 %). LW-8 passed (R-2858: no shadow rows
+older than 2 frames, after two fixes). LW-9 next. Register row E-563 (a lighting worker of its own) was closed "not done" on 2026-12-13 (R-2722, the closing
 record) and reopened by the owner on 2026-12-14 (R-2834) with the decisions below.
 
 The first plan (2026-11-28) put the light's CPU work in a worker that ran **in the same frame**: it waited for
@@ -748,6 +749,16 @@ sun map 11 % larger (its follow margin on every early frame), the GPU not busier
 - One `soak.mjs` run.
 - **Stop** if the rows' age is over 2 on more than 1 % of frames at 60 Hz in the heavy case on the GTX 1650, or if
   the owner rejects the films and no listed fix helps.
+
+**Passed 2026-12-15** (R-2858). The films beside the revision before LW-6 (D:/tmp/films/lw8/): mostly the same or fewer
+jumps; more small ones in Predator's heavy case at interval 1 (a shadow two frames behind its mover), with the owner to
+see. The first counters crossed the stop rule: Predator heavy at interval 2 drew 46 of 1852 map frames from rows older
+than 2 frames, since the worker stepped on its own requestAnimationFrame and now and then missed the frame its schedule
+packs. Two fixes: the worker steps on each publish of the render queue (2c0a5a1f: a wait on the ready word pre-render
+notifies to every waiter), and the renderer's early maps take rows from the frame after the last one drawn too
+(a33c9773: that frame is out, and the renderer takes it or a newer one). After both: 0 of 1859 map frames at interval
+2, 0 of 3667 at 1; maps drawn after the sprites fewer than on LW-7 in three of the four scenes (heavy i2 the exception: 59 on LW-7,
+82 now; i1 84 → 42; lightMotion walls 2797 → 6; lampShadow 267 → 3). The soak, again on the wake: nothing grew.
 
 ### LW-9: the sitting
 
