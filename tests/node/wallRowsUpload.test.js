@@ -1,6 +1,6 @@
-// OL-10: pre-render signs a frame's rows (its lamps in order and the signature each row was written from) in the rows'
+// OL-10: the walls' sweep (the lighting worker's since LW-6) signs a frame's rows (its lamps in order and the signature each row was written from) in the rows'
 // header; Pixi neither copies nor uploads a frame whose signature is that of the rows it sent last. On real workers:
-// pre-render's signature is the same for two still frames in the two buffers, changes when a wall or a lamp moves, and
+// the sweep's signature is the same for two still frames in the two buffers, changes when a wall or a lamp moves, and
 // says nothing when a row has no signature (a lamp that moved, the cache off); Pixi uploads once for frames that sign
 // alike, again when the signature changes, and always when there is none.
 import test from 'node:test';
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { Transform } from '../../src/components/transform.js';
 import { WALL_VERT0, wallRowsLayout } from '../../src/render/visibility/lampWallRow.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
-import { bootPreRender, makeScene, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
+import { bootWalls, makeScene, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
 
 const SCENE = { lights: 12, boxes: 80, circles: 20, polygons: 10, rings: 0, blockHalf: 0.25 };
 
@@ -25,17 +25,17 @@ function stillScene(seed) {
 
 /** A frame on the worker, into the buffer whose turn it is; the signature it left in the header. */
 function frame(boot, f) {
-  const { pre } = boot;
+  const { driver } = boot;
   writeFrame(boot, 0);
-  pre._wallRows._wallRowsWrite = pre._wallRows._wallRowBuffers[f & 1];
+  driver._wallRows._wallRowsWrite = driver._wallRows._wallRowBuffers[f & 1];
   runFrame(boot);
-  const at = pre._wallRows._wallSignatureAt;
-  return [pre._wallRows._wallRowsWrite.header[at], pre._wallRows._wallRowsWrite.header[at + 1]];
+  const at = driver._wallRows._wallSignatureAt;
+  return [driver._wallRows._wallRowsWrite.header[at], driver._wallRows._wallRowsWrite.header[at + 1]];
 }
 
-test('OL-10: pre-render signs still frames alike in both buffers, and a moved wall or lamp changes the signature', async () => {
+test('OL-10: the sweep signs still frames alike in both buffers, and a moved wall or lamp changes the signature', async () => {
   const scene = stillScene(0x1010);
-  const boot = await bootPreRender(scene, { maxNeighbors: 512 });
+  const boot = await bootWalls(scene, { maxNeighbors: 512 });
   const sigs = [];
   for (let f = 0; f < 6; f++) sigs.push(frame(boot, f));
   // Frame 0's lamps have no frame before them to stand still against: no signature (second word 0).
@@ -72,7 +72,7 @@ test('OL-10: pre-render signs still frames alike in both buffers, and a moved wa
 });
 
 test('OL-10: with lighting.wallCache off no frame is signed, and no two unsigned frames read alike', async () => {
-  const boot = await bootPreRender(stillScene(0x1011), { maxNeighbors: 512, wallCache: false });
+  const boot = await bootWalls(stillScene(0x1011), { maxNeighbors: 512, wallCache: false });
   const seen = new Set();
   for (let f = 0; f < 5; f++) {
     const sig = frame(boot, f);
@@ -124,7 +124,7 @@ function publish(buffers, layout, b, lamps, sig) {
   header[layout.signatureAt + 1] = sig[1];
 }
 
-/** Pixi reads the rows pre-render swept into buffer `b`. */
+/** Pixi reads the rows the lighting worker swept into buffer `b`. */
 let sweeps = 0;
 function read(px, b) {
   // E-658: buffer `b` holds the newest sweep (its number is the larger), whatever the queue frame.

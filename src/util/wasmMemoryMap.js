@@ -224,29 +224,29 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     const sun = stamp.maxSun | 0;
     const near = sun * stampNearPairs(stamp.maxPerEntity);
     regions.push(
-      { name: 'stampTmpIdx', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampDist', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampOrder', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampKeep', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampGridCounts', owner: 'pre-render', bytes: STAMP_GRID_CELLS * 4 },
-      { name: 'stampGridStarts', owner: 'pre-render', bytes: (STAMP_GRID_CELLS + 1) * 4 },
-      { name: 'stampGridItems', owner: 'pre-render', bytes: sun * 4 },
+      { name: 'stampTmpIdx', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampDist', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampOrder', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampKeep', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampGridCounts', owner: 'lighting worker', bytes: STAMP_GRID_CELLS * 4 },
+      { name: 'stampGridStarts', owner: 'lighting worker', bytes: (STAMP_GRID_CELLS + 1) * 4 },
+      { name: 'stampGridItems', owner: 'lighting worker', bytes: sun * 4 },
       // E-358: each caster's nearest lights as one record, 8 bytes a pair (wasm/shadowStamp.c note_nearest), one pair past
       // maxPerEntity (N-330: the next light, which fades the last one shown).
-      { name: 'stampNear', owner: 'pre-render', bytes: near * 8 },
-      { name: 'stampNearCount', owner: 'pre-render', bytes: sun },
+      { name: 'stampNear', owner: 'lighting worker', bytes: near * 8 },
+      { name: 'stampNearCount', owner: 'lighting worker', bytes: sun },
       // E-160: the grid's packed x and y, each caster's cell, and the candidates' double distances.
-      { name: 'stampPackedX', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampPackedY', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampCellOf', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampDist64', owner: 'pre-render', bytes: sun * 8 },
-      // E-331: the casters' x and y and their bounds as pre-render's caster scan writes them (pack_casters_keyed_scan_xy):
+      { name: 'stampPackedX', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampPackedY', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampCellOf', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampDist64', owner: 'lighting worker', bytes: sun * 8 },
+      // E-331: the casters' x and y and their bounds as the lighting worker's caster scan writes them (pack_casters_keyed_scan_xy):
       // minX, minY, maxX, maxY, a NaN flag, the row count (STAMP_SCAN_BOUNDS_DOUBLES).
-      { name: 'stampScanX', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampScanY', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampScanBounds', owner: 'pre-render', bytes: STAMP_SCAN_BOUNDS_DOUBLES * 8 },
-      { name: 'stampLights', owner: 'pre-render', bytes: (stamp.maxLights | 0) * STAMP_LIGHT_DOUBLES * 8 },
-      { name: 'stampTable', owner: 'pre-render', bytes: STAMP_TABLE_SLOTS * 4 },
+      { name: 'stampScanX', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampScanY', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampScanBounds', owner: 'lighting worker', bytes: STAMP_SCAN_BOUNDS_DOUBLES * 8 },
+      { name: 'stampLights', owner: 'lighting worker', bytes: (stamp.maxLights | 0) * STAMP_LIGHT_DOUBLES * 8 },
+      { name: 'stampTable', owner: 'lighting worker', bytes: STAMP_TABLE_SLOTS * 4 },
     );
   }
   if ((pixiRows | 0) > 0 || pixiExtra) {
@@ -310,17 +310,17 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'colliderFixtures', owner: 'logic writes; every worker reads (ColliderFixture)', bytes: collect.fixtureBytes | 0 },
       { name: 'chainPoints', owner: 'logic writes; every worker reads (ChainPoints)', bytes: collect.chainBytes | 0 },
     );
-    // W2b: with physics and walls (lighting.walls), LightOccluder's block, pre-render's visibility regions (W2a's
+    // W2b: with physics and walls (lighting.walls), LightOccluder's block, the lighting worker's visibility regions (W2a's
     // memory, placed here: visibilityMemory.js) and the gather kernel's table, results and event records
     // (visibilityGatherClient.js), so the gather reads every column it needs in this memory.
     const v = collect.visibility;
     if (v) {
       regions.push(
         { name: 'lightOccluder', owner: 'every worker (LightOccluder)', bytes: v.occluderBytes | 0 },
-        { name: 'visibility', owner: 'pre-render (visibilityMemory.js)', bytes: v.bytes | 0 },
-        { name: 'gatherTable', owner: 'pre-render', bytes: GATHER_TABLE_SLOTS * 4 },
-        { name: 'gatherResults', owner: 'pre-render', bytes: 16 },
-        { name: 'gatherEvents', owner: 'pre-render', bytes: (v.events | 0) * GATHER_EVENT_BYTES },
+        { name: 'visibility', owner: 'lighting worker (visibilityMemory.js)', bytes: v.bytes | 0 },
+        { name: 'gatherTable', owner: 'lighting worker', bytes: GATHER_TABLE_SLOTS * 4 },
+        { name: 'gatherResults', owner: 'lighting worker', bytes: 16 },
+        { name: 'gatherEvents', owner: 'lighting worker', bytes: (v.events | 0) * GATHER_EVENT_BYTES },
       );
     }
   }

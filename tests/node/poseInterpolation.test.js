@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 
 import { AbstractWorker } from '../../src/workers/abstractWorker.js';
 import {
+  QUEUE_LIGHT,
   RENDER_QUEUE_CAMERA_BYTES,
+  RENDER_QUEUE_LIGHT_INPUTS_OFFSET,
   RENDER_QUEUE_POSE_READY_OFFSET,
   createRenderQueueCameraViews,
 } from '../../src/render/renderQueueLayout.js';
@@ -95,8 +97,10 @@ test('_latchPose readyOverride pins that generation even if poseSync moved', () 
   assert.equal(ctx._poseX[0], 20);
 });
 
-test('render queue camera SAB is 28 bytes with Int32 poseReady at offset 16 (E-197\'s stamp at 20, DX-GPUANIM\'s clock at 24)', () => {
-  assert.equal(RENDER_QUEUE_CAMERA_BYTES, 28);
+test('render queue camera SAB is 88 bytes with Int32 poseReady at offset 16 (E-197\'s stamp at 20, DX-GPUANIM\'s clock at 24, LW-6\'s light inputs at 32)', () => {
+  // LW-6 put the light pass's inputs after the clock, in doubles at 32 (7 of them): the camera block grew 28 -> 88.
+  assert.equal(RENDER_QUEUE_CAMERA_BYTES, 88);
+  assert.equal(RENDER_QUEUE_LIGHT_INPUTS_OFFSET, 32);
   assert.equal(RENDER_QUEUE_POSE_READY_OFFSET, 16);
   const sab = new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES);
   const views = createRenderQueueCameraViews(sab);
@@ -107,4 +111,12 @@ test('render queue camera SAB is 28 bytes with Int32 poseReady at offset 16 (E-1
   assert.equal(views.poseReady[0], 0x1000000, 'poseFrame can pass 2^24');
   assert.equal(views.camera[0], 1.5);
   assert.equal(new Int32Array(sab, RENDER_QUEUE_POSE_READY_OFFSET, 1)[0], 0x1000000);
+  // The light inputs: doubles, apart from the float32 camera before them.
+  views.lightInputs[QUEUE_LIGHT.X] = 10.000001;
+  views.lightInputs[QUEUE_LIGHT.PIECES] = 3;
+  assert.equal(new Float64Array(sab, RENDER_QUEUE_LIGHT_INPUTS_OFFSET, 7)[QUEUE_LIGHT.X], 10.000001);
+  assert.equal(views.lightInputs[QUEUE_LIGHT.PIECES], 3);
+  assert.equal(views.camera[1], 10, 'the float32 camera untouched');
+  // A block of the size before LW-6 has no light inputs (the lighting worker binds no queue on it).
+  assert.equal(createRenderQueueCameraViews(new SharedArrayBuffer(28)).lightInputs, null);
 });

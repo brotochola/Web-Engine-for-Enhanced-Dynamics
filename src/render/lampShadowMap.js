@@ -13,7 +13,7 @@
  * lamp is in its shadow when something lower than it lands where its own mirrored ray does. A landing R from the lamp goes
  * into its half linearly to LAMP_PANO_INNER of the half's radius within the reach, and the rest of the world, out to the
  * horizon, into the ring left (lampPanoUv): no stretch cap, a point at the lamp's height lands at the half's edge. The
- * casters are pre-render's stamp rows, already picked for each lamp.
+ * casters are the lighting worker's stamp rows, already picked for each lamp.
  */
 
 import { CASTER_ID_GLSL, CASTER_ID_WGSL, FIRST_LINE, MAP_TEXEL_WGSL } from './sunShadowMap.js';

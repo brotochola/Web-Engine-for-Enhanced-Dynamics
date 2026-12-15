@@ -2,8 +2,8 @@
  * DX-LIGHTTICK: the lighting's live controls, one word each in a small SharedArrayBuffer the scene makes with the
  * lighting (scene.buffers.lightingControl). The scene writes the config's values into it when it starts; a running
  * scene's config changes them (N-508: Scene.config.lighting.updateInterval, Scene.config.lighting.sun.dayCycle's keys,
- * from any thread, through sceneConfig.js), and so does the debug UI's Light tab, through the same path. Pre-render and
- * the renderer read the interval at every frame, the page the day cycle at every frame, so the next frame of each follows
+ * from any thread, through sceneConfig.js), and so does the debug UI's Light tab, through the same path. The lighting
+ * worker and the renderer read the interval at every frame, the page the day cycle at every frame, so the next frame of each follows
  * without the scene loading again. Not public API: games write Scene.config.
  *
  * Kept apart from Sun's buffer on purpose: a save holds the sun's words by index and puts them back, and a save made at
@@ -14,8 +14,8 @@ import { lightUpdateIntervalOf } from '../util/configDefaults.js';
 import { onSceneResetStatics } from '../util/sceneReset.js';
 
 export class LightingControl {
-  /** Bytes of the buffer: four words. */
-  static BYTE_LENGTH = 16;
+  /** Bytes of the buffer: five words. */
+  static BYTE_LENGTH = 20;
 
   /** The words. */
   static WORDS = Object.freeze({
@@ -30,6 +30,12 @@ export class LightingControl {
      * the larger of it and UPDATE_INTERVAL (frameInterval). The renderer writes it. Int32.
      */
     QUALITY_INTERVAL: 3,
+    /**
+     * LW-6: 1 when the renderer forced a frame of the light (lightTick.js: a camera jump, a resize, a new interval, a
+     * resume) and asks the lighting worker for its shadows and walls at its next step whatever the schedule. The renderer
+     * sets it; the worker takes it (and clears it) when it packs. Int32.
+     */
+    LIGHT_REQUEST: 4,
   });
 
   /** The words' views, or null where no scene with lighting bound one (every frame computes the light). */
@@ -118,6 +124,19 @@ export class LightingControl {
     const f = this._f32;
     if (f === null) return;
     f[LightingControl.WORDS.DAY_MINUTES] = v;
+  }
+
+  /** LW-6: the renderer asks the lighting worker for a pack out of schedule (LIGHT_REQUEST); nothing with no buffer bound. */
+  static requestLightPack() {
+    const w = this._i32;
+    if (w === null) return;
+    Atomics.store(w, LightingControl.WORDS.LIGHT_REQUEST, 1);
+  }
+
+  /** LW-6: whether the renderer asked for a pack since the last take, cleared by the take (false with no buffer bound). */
+  static takeLightRequest() {
+    const w = this._i32;
+    return w !== null && Atomics.exchange(w, LightingControl.WORDS.LIGHT_REQUEST, 0) !== 0;
   }
 }
 

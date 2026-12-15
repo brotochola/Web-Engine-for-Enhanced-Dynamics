@@ -242,7 +242,6 @@ const SUB_TIMERS = [
   // report. STAMP_LIGHTS_MS is contained in SHADOW_Q_MS - naming it as a metric is
   // fine, reading the two as additive is not.
   'STAMP_LIGHTS_MS',
-  'VISIBLE_LIGHTS_MS',
   'SORT_MS',
   'SHADOW_Q_MS',
   'CUSTOM_LAYER_MS',

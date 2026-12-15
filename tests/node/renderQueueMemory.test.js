@@ -6,7 +6,9 @@ import {
   computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, GPU_KEYED_CASTER_FLOATS,
 } from '../../src/render/gpuQueueLayout.js';
 import { computeLightSlotBytes, createLightSlotViews } from '../../src/render/lightSlots.js';
-import { createRenderQueueMemory, keyedPoseRecordCap, renderQueueMemoryBytes } from '../../src/util/renderQueueMemory.js';
+import {
+  LIGHT_PACK_RESULTS_BYTES, LIGHT_PACK_TABLE_SLOTS, createRenderQueueMemory, keyedPoseRecordCap, renderQueueMemoryBytes,
+} from '../../src/util/renderQueueMemory.js';
 import {
   GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../../src/render/gpuPackClient.js';
@@ -272,7 +274,8 @@ test('with the stamp spec, the shadow stamp scratch and light table are regions 
 
 // LW-3: with the stamp spec's lightSlotBytes (a scene whose shadows are on), the light slots' state line and the two
 // slots come after every other region, so the regions laid before them stay where they were without them; a slot's views
-// stay in its region, and the state word starts at 0 (nothing published).
+// stay in its region, and the state word starts at 0 (nothing published). LW-6: the lighting worker's column tables and
+// results for the pack kernel come after the two slots, each on a line.
 test('LW-3: with stamp.lightSlotBytes, the light slots\' state line and two slots come after every other region', () => {
   const caps = gpuQueueCaps(MAX, { enabled: true, shadows: true, maxShadowCastingLights: 8 });
   const queueBytes = computeBufferSize(MAX);
@@ -295,7 +298,10 @@ test('LW-3: with stamp.lightSlotBytes, the light slots\' state line and two slot
   assert.equal(L.preRenderPainter.tableByte, without.layout.preRenderPainter.tableByte);
   assert.ok(S.stateByte >= renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, stamp, true, null,
     { preRender: true, pixi: false }), 'past every other region');
-  const spans = [['state', S.stateByte, 64], ['slotA', S.aByte, slotBytes], ['slotB', S.bByte, slotBytes]];
+  assert.equal(S.packTableSlots, LIGHT_PACK_TABLE_SLOTS);
+  const tableBytes = S.packTableSlots * GPU_PACK_COLUMNS.length * 4;
+  const spans = [['state', S.stateByte, 64], ['slotA', S.aByte, slotBytes], ['slotB', S.bByte, slotBytes],
+    ['packTables', S.packTableByte, tableBytes], ['packResults', S.packResultsByte, LIGHT_PACK_RESULTS_BYTES]];
   for (let k = 0; k < spans.length; k++) {
     const [name, at, bytes] = spans[k];
     assert.equal(at % 64, 0, `${name} starts on a line`);
@@ -303,7 +309,8 @@ test('LW-3: with stamp.lightSlotBytes, the light slots\' state line and two slot
     if (k > 0) assert.ok(at >= spans[k - 1][1] + spans[k - 1][2], `${name} overlaps ${spans[k - 1][0]}`);
   }
   assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, { ...stamp, lightSlotBytes: slotBytes }, true, null,
-    { preRender: true, pixi: false }), S.bByte + slotBytes, 'the block a scene reserves holds them (Box2D\'s, Phase 4)');
+    { preRender: true, pixi: false }), Math.ceil((S.packResultsByte + LIGHT_PACK_RESULTS_BYTES) / 64) * 64,
+  'the block a scene reserves holds them (Box2D\'s, Phase 4)');
   for (const [at, name] of [[S.aByte, 'slotA'], [S.bByte, 'slotB']]) {
     const v = createLightSlotViews(m.buffer, caps, at);
     const [lo, hi] = viewsRange(v);

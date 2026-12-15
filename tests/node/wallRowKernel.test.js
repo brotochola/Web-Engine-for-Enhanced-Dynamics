@@ -108,16 +108,16 @@ test('OL-11: vertices that share rays, a full row, three vertices, every ray fre
   for (const n of [0, 1, 2]) assertKernelRow(b, { ...writePolygon(rng, views, 3), n }, `n ${n}`);
 });
 
-// On a real pre-render worker (tests/helpers/visibilityWired.mjs), both gathers: the same moving frames with the kernel
+// On a real lighting worker (tests/helpers/visibilityWired.mjs; pre-render's sweep until LW-6), both gathers: the same moving frames with the kernel
 // writing the rows (the default) and with the row writer off (every row written in JS), the cache off so every lamp is
 // swept every frame. The same lamps, the same rows, bit for bit; and the kernel is what wrote them where it may.
 const SCENE = { lights: 24, boxes: 150, circles: 50, polygons: 30, rings: 5, blockHalf: 0.25 };
 
 async function playFrames(bootWorker, wallRow, frames) {
-  const { bootPreRender, bootPreRenderGather, makeScene, runFrame, writeFrame } = await import('../helpers/visibilityWired.mjs');
-  const boot = bootWorker === 'gather' ? bootPreRenderGather : bootPreRender;
+  const { bootWalls, bootWallsGather, makeScene, runFrame, writeFrame } = await import('../helpers/visibilityWired.mjs');
+  const boot = bootWorker === 'gather' ? bootWallsGather : bootWalls;
   const b = await boot(makeScene(0x0a11, SCENE), { wallCache: false, maxNeighbors: 512, wallRow });
-  const kernel = b.pre._wallRows._visSweep;
+  const kernel = b.driver._wallRows._visSweep;
   const row = kernel.row;
   let calls = 0;
   kernel.row = (...args) => {
@@ -127,7 +127,7 @@ async function playFrames(bootWorker, wallRow, frames) {
   const out = [];
   for (let f = 0; f < frames; f++) {
     writeFrame(b, f * 0.05);
-    b.pre._wallRows._wallRowsWrite = b.pre._wallRows._wallRowBuffers[f & 1];
+    b.driver._wallRows._wallRowsWrite = b.driver._wallRows._wallRowBuffers[f & 1];
     const rows = runFrame(b);
     out.push(rows.lamps.map((lamp, r) => {
       const o = r * rows.rowFloats;
@@ -158,10 +158,10 @@ for (const gather of ['js', 'gather']) {
 }
 
 // OL-12: with the walls' rows the gather's kernel writes each packed occluder's code itself (its entity's G-buffer id
-// and its opacity), where the JS gather names the entity and pre-render works the code out. The same frames on a worker
+// and its opacity), where the JS gather names the entity and the sweep works the code out. The same frames on a worker
 // that gathers in JS and on one that gathers in visibilityGather.wasm: every row names the same wall, of the same
 // opacity, on every edge.
-test('OL-12: the gather kernel\'s codes are the ones pre-render works out from the JS gather', async () => {
+test('OL-12: the gather kernel\'s codes are the ones the sweep works out from the JS gather', async () => {
   const js = await playFrames('js', true, 8);
   const wasm = await playFrames('gather', true, 8);
   let edges = 0;

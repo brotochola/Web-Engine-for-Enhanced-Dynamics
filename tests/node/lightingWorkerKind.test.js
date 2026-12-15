@@ -1,7 +1,7 @@
 // LW-5 (LIGHTING_WORKER_PLAN.md): the lighting worker, a worker kind a scene runs when its light is on with shadows or
-// walls (the owner's decision 8), read once from the resolved config. It steps with the display and does nothing yet.
-// These run the real rule on real Scenes, the real bootstrap with workers that record what they are sent, the real
-// lockstep order, the real release paths (killWorkers, the worker pool) and the real worker module in the harness.
+// walls (the owner's decision 8), read once from the resolved config. It steps with the display (what its steps do, LW-6:
+// lightingWorkerPass.test.js, lampWallsSeen.test.js). These run the real rule on real Scenes, the real bootstrap with
+// workers that record what they are sent, the real lockstep order, the real release paths (killWorkers, the worker pool) and the real worker module in the harness.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

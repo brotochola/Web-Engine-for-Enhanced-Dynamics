@@ -105,7 +105,12 @@ kept('render/sharedCopy.js', `${REALM_CACHE} (the copy kernel)`, 'copyModule');
 kept('render/sharedTextureUpload.js', SCRATCH, 'scratchBuf');
 kept('render/visibility/angularSweep.js', SCRATCH, '_solids', '_edgeQ', '_edgeN', '_edgeXY', '_edgeSlot', '_edgeMask', '_edgeCount',
   '_chainHead', '_chainNext', '_chainUsed', '_polarDist', '_polarOwner', '_polarActive');
+// LW-6: the lighting worker lets the walls' kernels go at a scene's end (WallRowsPass.unbind: the polar bins back to the
+// module's own, cleared; the solids' binding dropped), as pre-render did at its init.
+kept('render/visibility/angularSweep.js', `${SCRATCH}; every bindPolarBins clears them`, '_ownPolarDist', '_ownPolarOwner');
 kept('render/visibility/solidSegmentsClient.js', COUNTER, 'epochCounter');
+kept('render/visibility/solidSegmentsClient.js', 'the binding: no kernel between scenes, and its epoch the counter\'s last, so '
+  + 'no copy an old binding made is taken for the next', 'S');
 kept('render/visibleLights.js', 'the sort\'s keys, set before each sort that reads them', 'LIGHT_NEAR_DIST');
 kept('render/webgpu/frameEncoder.js', 'the wrappers stay on the GPU prototypes, once a realm', 'prototypesWrapped');
 kept('render/webgpu/pinGpuTexture.js', SCRATCH, '_padBuf');
@@ -117,7 +122,6 @@ kept('util/engineWasmPage.js', `${REALM_CACHE} (the page's engine module)`, 'eng
 kept('util/wasmKernel.js', `${REALM_CACHE} (compiled modules; instances by memory, weakly)`, 'compiled', 'instances');
 kept('workers/abstractWorker.js', 'the worker global\'s own keys at load: what a reset leaves on it', 'workerGlobalKeys');
 kept('workers/pixiWorker.js', `${REALM_CACHE} (the bundle's shader sources)`, 'embeddedEngineShaders');
-kept('workers/preRenderWorker.js', 'the sort\'s keys, set before each sort that reads them', 'LIGHT_NEAR_DIST');
 
 /**
  * What a scene leaves that no marker shows (sceneResetCycle.test.js runs one): the content of a module's constant

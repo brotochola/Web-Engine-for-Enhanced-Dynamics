@@ -195,10 +195,10 @@ export function ensureCompoundSolid(
       revision: -1,
       seg: new Float32Array(64),
       segCount: 0,
-      // Pre-render's walk order over seg (E-61), built on its first use.
+      // The sweep's walk order over seg (E-61), built on its first use.
       chain: new Int32Array(64),
       chainValid: false,
-      // W1: where pre-render's solid raster kernel has its copy of seg and chain (solidSegmentsClient.js):
+      // W1: where the lighting worker's solid raster kernel has its copy of seg and chain (solidSegmentsClient.js):
       // the byte offsets, the edges the slot holds, and the revision and memory epoch it was copied at.
       wasmSegByte: 0,
       wasmChainByte: 0,
@@ -347,7 +347,7 @@ for (let m = 0; m <= POLAR_BINS * 2; m++) {
   _polarCos[m] = Math.cos(ang);
   _polarSin[m] = Math.sin(ang);
 }
-// The bins are the module's own arrays, or views on pre-render's visibility memory while its kernels run
+// The bins are the module's own arrays, or views on the lighting worker's visibility memory while its kernels run
 // (bindPolarBins: W2a, W1), so the kernels (and the JS reference) read and write the same bytes.
 const _ownPolarDist = new Float32Array(POLAR_BINS);
 // N-19: who stamped each bin's nearest hit (-1: nothing), so the caller can
@@ -394,7 +394,7 @@ export function polarCentreTables() {
 
 /**
  * W2a, W1. Raster and merge into `dist` (Float32Array) and `owner` (Int32Array) of POLAR_BINS each, views on
- * pre-render's visibility memory where its kernels read and write the bins; null puts the module's own
+ * the lighting worker's visibility memory where its kernels read and write the bins; null puts the module's own
  * arrays back (a scene on the JS path). The bins are cleared either way.
  */
 export function bindPolarBins(dist, owner) {

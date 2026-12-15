@@ -8,8 +8,9 @@ import { PRE_RENDER_DEFAULTS } from '../../src/util/configDefaults.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const preRender = readFileSync(join(root, 'src/workers/preRenderWorker.js'), 'utf8');
-// LW-2: pre-render's shadows' pack (ShadowPack), which its _packGpuShadows runs.
+// LW-2: the shadows' pack (ShadowPack), which the lighting worker's _packShadows runs since LW-6.
 const shadowPack = readFileSync(join(root, 'src/render/shadowPack.js'), 'utf8');
+const lightingWorker = readFileSync(join(root, 'src/workers/lightingWorker.js'), 'utf8');
 const renderQueue = readFileSync(join(root, 'tests/bench/stressScenes/renderQueueStressScene.js'), 'utf8');
 const catalogRenderQueue = renderQueue.slice(
   0,
@@ -19,7 +20,8 @@ const catalogRenderQueue = renderQueue.slice(
 test('sun casters pack from sprite shadowH, not a fused CPU queue', () => {
   assert.doesNotMatch(preRender, /_writeFusedSunShadow\(/);
   assert.match(shadowPack, /packKeyedCastersScanWasm\(/);
-  assert.match(preRender, /_packGpuShadows\(/);
+  assert.match(lightingWorker, /_packShadows\(/);
+  assert.doesNotMatch(preRender, /_packGpuShadows\(/);
 });
 
 test('skipCull defaults null (automatic: by the world and the cull box); the render-queue catalog scene leaves it off', () => {

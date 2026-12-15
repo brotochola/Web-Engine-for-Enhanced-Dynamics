@@ -14,10 +14,10 @@
  *
  * One writer and one reader. The plan's margin makes them meet only when the reader runs a whole period late.
  *
- * LW-3, as built: pre-render is the writer, in its frame (preRenderWorker.js _packGpuShadows: lightSlotToWrite, the pack,
- * writeLightSlotHeader, lightSlotPublish), and Pixi holds no slot: it picks the one that goes with the queue frame it
- * takes (lightSlotForFrame), which the queue's backpressure keeps unwritten until it gives that frame back. The takes and
- * releases (lightSlotAcquire, lightSlotRelease) start with LW-6, when the writer no longer waits for the queue.
+ * LW-6: the lighting worker is the writer (lightingWorker.js _packShadows: lightSlotToWrite, the pack,
+ * writeLightSlotHeader, lightSlotPublish, on the newest queue frame pre-render published), and Pixi the reader: it takes
+ * the newest slot when it takes a queue frame and gives it back after the frame's maps (pixiWorker.js _takeLightSlot,
+ * _giveLightSlotBack). A slot Pixi holds is skipped (the worker counts it: LIGHTING_STATS.PACKS_HELD).
  *
  * A slot (createLightSlotViews) holds one shadow pack: a header (LIGHT_HDR_*), the camera the rows were made for, then the
  * regions the GPU queue held up to version 9, with the same names, so the pack's kernels and the maps read them as they
@@ -123,7 +123,7 @@ export function createLightSlotViews(sab, caps, base) {
   };
 }
 
-/** The state line's int32 words, a cache line of its own: word 0 the state word (LW-6 takes word 1). */
+/** The state line's int32 words, a cache line of its own: word 0 the state word, the rest unused. */
 export const LIGHT_STATE_WORDS = 16;
 /** The newest complete slot's bit. */
 export const LIGHT_SLOT_NEWEST = 1;
@@ -222,19 +222,4 @@ export function writeLightSlotHeader(slot, res, frame, camera) {
   c[1] = camera[1];
   c[2] = camera[2];
   c[3] = camera[3];
-}
-
-/**
- * LW-3's pick, while pre-render still writes the slots in its frame (no holds): the slot whose rows go with queue frame
- * `frame`. The newest if it was made from a frame no newer than `frame` (LIGHT_HDR_FRAME), else the other one: the writer
- * may already have packed `frame` + 1, and the queue's backpressure keeps it off the other slot until the reader gives
- * `frame` back. That is the pack of `frame` or, at lighting.updateInterval above 1, the last pack before it. -1 before
- * the first publish (no rows). `headerA`, `headerB`: slot 0's and slot 1's headers.
- */
-export function lightSlotForFrame(state, at, headerA, headerB, frame) {
-  const s = Atomics.load(state, at);
-  if ((s >>> LIGHT_SLOT_SERIAL_SHIFT) === 0) return -1;
-  const newest = s & LIGHT_SLOT_NEWEST;
-  const made = (newest === 0 ? headerA : headerB)[LIGHT_HDR_FRAME];
-  return made <= frame ? newest : newest ^ 1;
 }

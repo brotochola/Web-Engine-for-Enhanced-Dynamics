@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 async function load() {
-  await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  await loadWorker('lightingWorker.js', 'lightingWorker');
   return import('../../src/render/shadowPack.js');
 }
 
@@ -60,9 +60,9 @@ test('N-212: a light moving across the cut fades continuously', async () => {
   assert.ok(swapped[1].fade < 0.06, `the light coming in starts near 0, got ${swapped[1].fade}`);
 });
 
-test('N-212: pre-render publishes each stamp light\'s fade beside its id', async () => {
-  // LW-2: the stamp lights are the shadows' pack's (pre-render's ShadowPack).
-  const pr = (await loadWorker('preRenderWorker.js', 'preRenderWorker'))._shadowPack;
+test('N-212: the shadows\' pack publishes each stamp light\'s fade beside its id', async () => {
+  // LW-2: the stamp lights are the shadows' pack's (since LW-6 the lighting worker's ShadowPack).
+  const pr = (await loadWorker('lightingWorker.js', 'lightingWorker'))._shadowPack;
   const { gpuQueueCaps } = await import('../../src/render/gpuQueueLayout.js');
   // LW-3: into a light slot (the stamp lights' ids and fades left the GPU queue with the rest of the shadow rows).
   const { computeLightSlotBytes, createLightSlotViews } = await import('../../src/render/lightSlots.js');

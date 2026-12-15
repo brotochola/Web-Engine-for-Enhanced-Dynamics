@@ -242,11 +242,19 @@ export class PixiLighting {
     this.wallSentLo = 0;
     this.wallSentHi = 0;
     this.wallRowsSkipped = 0;
+    // LW-6: the lamps the lighting worker's newest sweep looked at (its buffer's seen list), marked by entity (1: seen),
+    // the list as marked (to clear it), and the sweep's number it was marked from (0: none yet).
+    this.wallSeenOf = new Uint8Array(0);
+    this.wallSeenLamps = new Int32Array(0);
+    this.wallSeenCount = 0;
+    this.wallSeenSerial = 0;
     // lighting.wallDepth and lighting.lightBehindWalls, in the light pass's uWalls (x, y).
     this.wallTerms = new Float32Array(4);
     // NaN: a double, and falsy until the first viewport, like the missing field was.
     this.lightingPixelScale = NaN;
-    this.visibleLightsData = null; // _initLighting binds the visible lights' ids (a Uint32Array view), when lighting is on
+    // LW-6: the lights in view ([count, entity...]), the renderer's own list (pixiWorker.js _collectVisibleLights), made
+    // when lighting is on.
+    this.visibleLightsData = null;
   }
 
   createLightingSystem() {
@@ -621,6 +629,7 @@ export class PixiLighting {
   drawFrameLights(light = true, maps = true) {
     const started = this.worker.collectDetailedStats ? performance.now() : 0;
     if (light) {
+      this.worker._collectVisibleLights();
       this.computeVisibleLights();
       this.updateLighting(maps);
     } else if (maps && this.worker.lightingEnabled && this.lightingShader && this.worker._lampMapOn) {
@@ -1103,7 +1112,7 @@ export class PixiLighting {
   }
 
   /**
-   * OL-4: the walls' rows pre-render published for this frame (lampWallRow.js: a row a lamp with walls in its reach) and
+   * OL-4: the walls' rows the lighting worker published for this frame (lampWallRow.js: a row a lamp with walls in its reach) and
    * their texture. Rows a frame does not use are left as they were: no lamp's tag points at them.
    * @param {{ maxLights: number, maxPolygonVertices: number, rowsA: SharedArrayBuffer, rowsB: SharedArrayBuffer }} vp
    */
@@ -1117,8 +1126,13 @@ export class PixiLighting {
         // OL-13: each row as views of 512, 1024, 2048 ... floats (a row's width at most), made the first time a row of
         // that length is read: a row is copied out with one set() of the shortest that holds it.
         views: [],
+        // LW-6: the lamps the sweep that wrote this buffer looked at (lampWallRow.js writeSeenLamps).
+        seen: new Int32Array(sabs[b], layout.seenByte, layout.seenInts),
       };
     }
+    this.wallSeenLamps = new Int32Array(layout.lights);
+    this.wallSeenCount = 0;
+    this.wallSeenSerial = 0;
     this.wallSignatureAt = layout.signatureAt;
     this.wallSerialAt = layout.serialAt;
     this.wallSentLo = 0;
@@ -1133,16 +1147,62 @@ export class PixiLighting {
   }
 
   /**
+   * LW-6: with walls, the lamps in `list` ([count, entity...]) the lighting worker's newest sweep has not looked at, taken
+   * out of it: they are held dark until their walls are known (a lamp that came into view since that sweep, or every lamp
+   * before the first). The sweep's seen list is marked by entity again only when a newer sweep is published.
+   */
+  holdUnsweptLamps(list) {
+    const buffers = this.wallRowBuffers;
+    if (buffers[0] === null || buffers[1] === null) return;
+    const buf = buffers[newestWallRows(buffers[0].header, buffers[1].header, this.wallSerialAt)];
+    const serial = buf.header[this.wallSerialAt];
+    const entities = Transform.x ? Transform.x.length : 0;
+    if (serial !== this.wallSeenSerial || this.wallSeenOf.length !== entities) this._markSeenLamps(buf.seen, serial, entities);
+    const seen = this.wallSeenOf;
+    const n = list[0];
+    let kept = 0;
+    for (let k = 1; k <= n; k++) {
+      const id = list[k];
+      if (id < entities && seen[id] !== 0) list[1 + kept++] = id;
+    }
+    list[0] = kept;
+  }
+
+  /** LW-6: the seen list of the sweep numbered `serial` marked by entity, the last marks cleared. */
+  _markSeenLamps(seenList, serial, entities) {
+    if (this.wallSeenOf.length !== entities) {
+      this.wallSeenOf = new Uint8Array(entities);
+      this.wallSeenCount = 0;
+    }
+    const marks = this.wallSeenOf;
+    const lamps = this.wallSeenLamps;
+    for (let i = 0; i < this.wallSeenCount; i++) marks[lamps[i]] = 0;
+    let n = seenList[0] | 0;
+    if (n > lamps.length) n = lamps.length;
+    if (n > seenList.length - 1) n = seenList.length - 1;
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      const lamp = seenList[1 + i];
+      if (lamp < 0 || lamp >= entities) continue;
+      marks[lamp] = 1;
+      lamps[count++] = lamp;
+    }
+    this.wallSeenCount = count;
+    this.wallSeenSerial = serial;
+  }
+
+  /**
    * OL-4: this frame's rows: which lamp has which (for _packLightData's tags), and the rows in use copied and sent up.
    */
   readWallRows() {
-    // E-658: the rows of the newest sweep. Pre-render sweeps on the frames whose light reads the rows, so a light frame
-    // forced in between (a camera jump, a resize) reads the last ones, up to lighting.updateInterval - 1 frames old.
+    // E-658: the rows of the newest sweep. The lighting worker sweeps for the frames whose light reads the rows, so a
+    // light frame forced in between (a camera jump, a resize) reads the last ones, up to lighting.updateInterval - 1
+    // frames older (LW-6: and asks for a sweep at its next step).
     const buffers = this.wallRowBuffers;
     if (buffers[0] === null || buffers[1] === null) return;
     const buf = buffers[newestWallRows(buffers[0].header, buffers[1].header, this.wallSerialAt)];
     const entities = Transform.x ? Transform.x.length : 0;
-    // OL-10: pre-render signs a frame's rows (its lamps in order, each row's inputs). The same signature as the rows
+    // OL-10: the lighting worker signs a frame's rows (its lamps in order, each row's inputs). The same signature as the rows
     // last sent up: the same lamps hold the same rows, the texture has them and the lamps' tags stand. A second word
     // of 0 is no signature (a lamp moved).
     const sigLo = buf.header[this.wallSignatureAt];

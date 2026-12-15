@@ -1,6 +1,8 @@
 // E-531: a light at brightness 0 is off. Its colour, its glow and its shadow's strength are all its brightness, so it
-// shows nothing; pre-render now leaves it out of the shadow stamp's lights (no tile in the lamps' map, no slot of
-// maxShadowCastingLights) and out of the light pass's list. A light at any other brightness is kept as before.
+// shows nothing; the shadows' pack now leaves it out of the shadow stamp's lights (no tile in the lamps' map, no slot of
+// maxShadowCastingLights) and the list of lights in view out of the light pass's list. A light at any other brightness is
+// kept as before. Both were pre-render's; since LW-6 they are the lighting worker's ShadowPack and VisibleLights (which
+// Pixi and the lighting worker run).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,6 +13,7 @@ import { FlashComponent } from '../../src/components/flashComponent.js';
 import { Query } from '../../src/core/query.js';
 import { cameraFloorScaleY } from '../../src/util/cameraView.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { VisibleLights } from '../../src/render/visibleLights.js';
 
 const N = 4;
 
@@ -48,8 +51,9 @@ async function withLights(fn) {
 
 test('a light at brightness 0 is not one of the shadow stamp\'s lights; the others keep their shade', async () => {
   bind();
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // LW-2: the stamp lights are the shadows' pack's (pre-render's ShadowPack), with the floor scale its bind gives.
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the stamp lights are the shadows' pack's (since LW-6 the lighting worker's ShadowPack), with the floor scale its
+  // bind gives.
   const pre = worker._shadowPack;
   pre._floorScaleY = cameraFloorScaleY(worker.config);
   await withLights(async () => {
@@ -71,19 +75,13 @@ test('a light at brightness 0 is not one of the shadow stamp\'s lights; the othe
 
 test('a light at brightness 0 takes no slot of the light pass', async () => {
   bind();
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const lights = new VisibleLights();
+  lights.bind({ cap: N, query: [LightEmitter], cullingRatio: 1, warnLabel: '[TEST]' });
+  const list = new Uint32Array(1 + N);
   await withLights(async () => {
-    pre._queryLightEmitter = 1;
-    pre.visibleLightsData = new Uint32Array(1 + N);
-    pre._sortedLightEntities = new Array(N);
-    pre._lightPersistScratch = new Array(N);
-    pre._lightFlashScratch = new Array(N);
-    pre.cameraData = null;
-    pre.canvasWidth = 800;
-    pre.canvasHeight = 600;
-    pre.cullingRatio = 1;
-    pre._collectVisibleLights();
-    assert.equal(pre.visibleLightsData[0], 3);
-    assert.deepEqual(Array.from(pre.visibleLightsData.subarray(1, 4)).sort(), [0, 2, 3]);
+    // No camera, an 800 x 600 canvas.
+    lights.collect(list, Float64Array.of(1, 0, 0, 0), 800, 600, false, null, 0);
+    assert.equal(list[0], 3);
+    assert.deepEqual(Array.from(list.subarray(1, 4)).sort(), [0, 2, 3]);
   });
 });

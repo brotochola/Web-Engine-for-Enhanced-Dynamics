@@ -247,7 +247,7 @@ async function setup({
         renderQueueLayout: m.layout,
         renderQueue: {
           maxItems,
-          sync: new SharedArrayBuffer(8),
+          sync: new SharedArrayBuffer(12),
           dataA: m.buffer,
           dataAByte: m.layout.queueAByte,
           dataB: m.buffer,

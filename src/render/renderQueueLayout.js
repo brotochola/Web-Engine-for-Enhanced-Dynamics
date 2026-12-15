@@ -74,24 +74,51 @@ const FIELDS = [
 /**
  * Sibling SAB: Float32 zoom/x/y/rotation + Int32 poseReady (not stuffed in a float) + Int32 E-197 latency stamp + Uint32
  * DX-GPUANIM phase 4 animation clock (the clock time the frame's sprite frames were picked at: the GPU picks a keyed
- * sprite's frame at the same one).
+ * sprite's frame at the same one), then (LW-6) the light pass's inputs in doubles (QUEUE_LIGHT).
  */
-export const RENDER_QUEUE_CAMERA_BYTES = 28;
 export const RENDER_QUEUE_POSE_READY_OFFSET = 16;
 const RENDER_QUEUE_STAMP_OFFSET = 20;
 export const RENDER_QUEUE_ANIM_CLOCK_OFFSET = 24;
+/** LW-6: where the light pass's inputs start (a double's place: 32). */
+export const RENDER_QUEUE_LIGHT_INPUTS_OFFSET = 32;
+/**
+ * LW-6: the light pass's inputs a queue slot carries for the lighting worker, which reads them from the newest published
+ * slot (pre-render writes them with the slot, preRenderWorker.js _writeLightInputs): the camera the frame was built with
+ * (pre-render's _frameCamera*, in doubles: the stamp's view of the lamps and the light slot's header take it as it was),
+ * the canvas, and the piece roots' instances the frame's emit left to the GPU (their caster rows hold the roots' codes).
+ */
+export const QUEUE_LIGHT = Object.freeze({ ZOOM: 0, X: 1, Y: 2, ROTATION: 3, CANVAS_W: 4, CANVAS_H: 5, PIECES: 6 });
+export const RENDER_QUEUE_LIGHT_INPUT_DOUBLES = 7;
+export const RENDER_QUEUE_CAMERA_BYTES = RENDER_QUEUE_LIGHT_INPUTS_OFFSET + RENDER_QUEUE_LIGHT_INPUT_DOUBLES * 8;
+
+/**
+ * renderQueueSync's int32 words: [0] the newest published frame, [1] the frame Pixi gave back last, [2] (LW-6) the frame
+ * pre-render has begun to write. Pre-render stores [2] when it picks the frame's slot (selectWriteBuffers), before it
+ * writes any of it; the lighting worker, which reads frame P's slot while pre-render goes on, finds the slot rewritten when
+ * [2] reached P + 2 after its reads (P's slot is the one frame P + 2 writes).
+ */
+export const RENDER_QUEUE_SYNC_READY = 0;
+export const RENDER_QUEUE_SYNC_GIVEN_BACK = 1;
+export const RENDER_QUEUE_SYNC_BEGUN = 2;
+export const RENDER_QUEUE_SYNC_INTS = 3;
+export const RENDER_QUEUE_SYNC_BYTES = RENDER_QUEUE_SYNC_INTS * 4;
 
 /**
  * @param {SharedArrayBuffer|null|undefined} sab
- * @returns {{ camera: Float32Array, poseReady: Int32Array }|null}
+ * @returns {{ camera: Float32Array, poseReady: Int32Array, stamp: Int32Array|null, animClock: Uint32Array|null,
+ *   lightInputs: Float64Array|null }|null}
  */
 export function createRenderQueueCameraViews(sab) {
     if (!sab) return null;
+    const lightEnd = RENDER_QUEUE_LIGHT_INPUTS_OFFSET + RENDER_QUEUE_LIGHT_INPUT_DOUBLES * 8;
     return {
         camera: new Float32Array(sab, 0, 4),
         poseReady: new Int32Array(sab, RENDER_QUEUE_POSE_READY_OFFSET, 1),
         stamp: sab.byteLength >= RENDER_QUEUE_STAMP_OFFSET + 4 ? new Int32Array(sab, RENDER_QUEUE_STAMP_OFFSET, 1) : null,
         animClock: sab.byteLength >= RENDER_QUEUE_ANIM_CLOCK_OFFSET + 4 ? new Uint32Array(sab, RENDER_QUEUE_ANIM_CLOCK_OFFSET, 1) : null,
+        lightInputs: sab.byteLength >= lightEnd
+            ? new Float64Array(sab, RENDER_QUEUE_LIGHT_INPUTS_OFFSET, RENDER_QUEUE_LIGHT_INPUT_DOUBLES)
+            : null,
     };
 }
 

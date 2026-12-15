@@ -21,14 +21,11 @@ import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
 import { gbufWanted } from '../render/gbufWord.js';
 import { Camera } from '../core/camera.js';
-import { Query as QueryImport } from '../core/query.js';
-import { WallRowsPass } from '../render/visibility/wallRowsPass.js';
-import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
 import { Sun } from '../core/sun.js';
-import { LightingControl } from '../core/lightingControl.js';
+import { Query as QueryImport } from '../core/query.js';
+import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
 import {
     calculateCameraScreenBounds,
-    screenBoundsToWorldBounds,
     LIGHT_GLOW_EXTENT,
     LIGHT_GLOW_COMPACT_SPAN,
 } from '../util/utils.js';
@@ -44,15 +41,13 @@ import {
 } from '../util/configDefaults.js';
 import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_SPRITES_PRERENDER } from '../render/rendererBackend.js';
 import { Layer } from '../core/layer.js';
-import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
+import {
+    QUEUE_LIGHT, RENDER_QUEUE_SYNC_BEGUN, RENDER_QUEUE_SYNC_INTS,
+    createViews as createRenderQueueViews, createRenderQueueCameraViews,
+} from '../render/renderQueueLayout.js';
 import { bindGpuPack, packKeyedAllByRowWasm } from '../render/gpuPackClient.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
-import { bindShadowStamp } from '../render/shadowStampClient.js';
-import { ShadowPack, assertKeyedSunRegionFits, keyedCastersLive, sunFrameTables } from '../render/shadowPack.js';
-import {
-    LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, lightSlotPublish, lightSlotToWrite, writeLightSlotHeader,
-} from '../render/lightSlots.js';
-import { PrefixSort } from '../util/sortPrefix.js';
+import { keyedCastersLive } from '../render/shadowPack.js';
 import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeRootColumns } from './preRenderCollectClient.js';
 import {
     bindEmitAdobe,
@@ -125,12 +120,10 @@ const AdobeAnimComponent = AdobeAnimComponentImport;
 const LpcAnimComponent = LpcAnimComponentImport;
 const ShadowCaster = ShadowCasterImport;
 
-const FlashComponent = FlashComponentImport;
 const Query = QueryImport;
 
 // No frame (preRenderEmit.c INVALID_TEXTURE): a frame id is under the atlas's frames, and 2^24 - 1 is exact as a float.
 const INVALID_TEXTURE_ID = 0xFFFFFF;
-const EMPTY_OWNED_IDS = new Uint32Array(0);
 /** DX-ONEPATH step 2: the frames in a row piece roots are held back (_pieceRootsGate) before pre-render says so. */
 const PIECES_HELD_WARN = 120;
 // Placeholders for render-queue columns until initialize() binds the real views.
@@ -141,8 +134,6 @@ const EMPTY_U32 = new Uint32Array(0);
 const EMPTY_I32 = new Int32Array(0);
 const EMPTY_F64 = new Float64Array(0);
 const EMPTY_I16 = new Int16Array(0);
-/** LW-3: the light slots' placeholder until initialize() binds the scene's (no rows, never written). */
-const EMPTY_LIGHT_SLOT = emptyLightSlotViews();
 
 /**
  * E-07. Kinds of animation-row source, as numeric tags.
@@ -160,24 +151,6 @@ const ANIM_LABEL_TAG = Object.freeze({
     LIQUID_FUN: 0,
 });
 const ANIM_LABEL_NAMES = Object.freeze(['liquidFun']);
-
-// Light sort orders (E-66). A comparator's double result is boxed on its way
-// back to the sort, and Chrome made a heap number per comparison. ±1 has the
-// same sign; ±0 and NaN come back as they are, so Array.prototype.sort and
-// every `> 0` / `<= 0` test in PrefixSort.sort read the order `a - b` gave.
-function lightYOrder(a, b) {
-    const d = Transform.y[a] - Transform.y[b];
-    return d > 0 ? 1 : d < 0 ? -1 : d;
-}
-
-/** N-151: the squared distance of each candidate light to the view's centre, by entity, for lightNearOrder. */
-let LIGHT_NEAR_DIST = new Float32Array(0);
-
-/** Nearest the view's centre first (LIGHT_NEAR_DIST), then by id: a sign, not a difference. */
-function lightNearOrder(a, b) {
-    const d = LIGHT_NEAR_DIST[a] - LIGHT_NEAR_DIST[b];
-    return d > 0 ? 1 : d < 0 ? -1 : a > b ? 1 : a < b ? -1 : 0;
-}
 
 /**
  * Build the diagnostic label. Only ever called on a warn path.
@@ -227,14 +200,7 @@ class PreRenderWorker extends AbstractWorker {
         this.emitTimeThisFrame = 0;
         this.customLayerTimeThisFrame = 0;
         this.spritePackTimeThisFrame = 0;
-        this.shadowQTimeThisFrame = 0;
-        this.visibilityTimeThisFrame = 0;
         this.adobeTimeThisFrame = 0;
-        // E-29. The two phases that had no timer. See the PRE_RENDER_STATS comments:
-        // VISIBLE_LIGHTS_MS is a peer of the others, STAMP_LIGHTS_MS is a sub-timer of
-        // SHADOW_Q_MS.
-        this.visibleLightsTimeThisFrame = 0;
-        this.stampLightsTimeThisFrame = 0;
 
         // Entity and particle counts
         this.globalEntityCount = 0;
@@ -266,7 +232,6 @@ class PreRenderWorker extends AbstractWorker {
             minY: 0,
             maxY: 0,
         };
-        this._worldBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
 
         // ========================================
         // RENDER QUEUE SYSTEM (DOUBLE BUFFERED)
@@ -287,8 +252,10 @@ class PreRenderWorker extends AbstractWorker {
         // DX-GPUANIM phase 4: each queue slot's animation clock (renderQueueLayout's RENDER_QUEUE_ANIM_CLOCK_OFFSET).
         this.renderQueueAnimClockBuffers = [null, null];
         this.renderQueueAnimClock = null;
+        // LW-6: each queue slot's light pass inputs for the lighting worker (QUEUE_LIGHT doubles; empty: none).
+        this.renderQueueLightInputBuffers = [EMPTY_F64, EMPTY_F64];
 
-        // Sync buffer for coordination: [readyFrame, consumedFrame]
+        // Sync buffer for coordination: [readyFrame, consumedFrame, begun frame (LW-6)]
         this.renderQueueSync = null;
         this.renderQueueFrame = 0; // Current frame counter (increments each update)
         this._queueBuf = 0; // Write buffer. Flips next to renderQueueFrame++. Matches frame & 1.
@@ -347,7 +314,6 @@ class PreRenderWorker extends AbstractWorker {
         // DX-GBUF (plan §6.4): the sprite rows' G-buffer words go with the GPU queue (gbufWord.js): a lit scene whose Pixi
         // worker runs the G-buffer pass (faces, a sheet with maps, a shadow map).
         this._gbufOn = false;
-        this._collectedRows = 0; // the rows the last sprite queue's collect held
         /** E-177: the keyed frames' resync header (wasmMemoryMap.js PIXI_KEYED_HEADER), empty without them. */
         this._keyedHeader = EMPTY_U32;
         /**
@@ -553,33 +519,9 @@ class PreRenderWorker extends AbstractWorker {
         // Per-frame cached camera bounds (avoids redundant calculateCameraBounds calls)
         this._frameCameraBoundsValid = false;
 
-        // Visible lights SAB: written here, read by pixi (avoids duplicate query)
-        this.visibleLightsData = null;
-
+        // Whether the scene's shadows are on (data.shadows with ShadowCaster): the casters' cull reads it, and the piece
+        // roots' gate (_piecesCastKeyed). The shadows' pack is the lighting worker's (LW-6).
         this.shadowsEnabled = false;
-        // LW-2: the shadows' pack (the sun's and the lamps' casters, the stamp lights), bound at init (ShadowPack.bind) and
-        // run by _packGpuShadows with this frame's inputs.
-        this._shadowPack = new ShadowPack();
-        // LW-3: the two light slots its rows go to (lightSlots.js createLightSlotViews, regions of the render-queue memory:
-        // renderQueueLayout.lightSlots), the state word (word 0 of their state line), whether the scene has them
-        // (_bindLightSlots), and the frames the reader held the slot to write (none before LW-6: Pixi holds no slot yet).
-        this._lightSlotViews = [EMPTY_LIGHT_SLOT, EMPTY_LIGHT_SLOT];
-        this._lightState = new Int32Array(LIGHT_STATE_WORDS);
-        this._lightSlotsOn = false;
-        this._lightSlotHeldFrames = 0;
-
-        // GC OPTIMIZATION: Pre-allocated buffer for Y-sorted light indices
-        // Entity ids as Uint32, visibleLightsData's type, so their map never changes (as arrays, buenosaires showed 124
-        // "wrong map" deopts in 10 s of play at the copy of the persistent lights). _growLightLists sizes them.
-        this._sortedLightEntities = new Uint32Array(0);
-        this._lightPersistScratch = new Uint32Array(0);
-        this._lightFlashScratch = new Uint32Array(0);
-        this._lightYComparator = lightYOrder;
-        this._lightNearComparator = lightNearOrder;
-        /** N-151: each light's squared distance to the view's centre, by entity, on the overflow path only. */
-        this._lightNearDist = new Float32Array(0);
-        // The visible lights' sorts (_collectVisibleLights), with their own merge scratch (PrefixSort).
-        this._lightSort = new PrefixSort();
 
         // Stats tracking
         this.shadowsUpdatedThisFrame = 0;
@@ -587,19 +529,7 @@ class PreRenderWorker extends AbstractWorker {
         this.visibleParticlesCount = 0;
         this.skippedFramesThisFrame = 0;
 
-        // ========================================
-        // SUN / DIRECTIONAL LIGHT
-        // ========================================
-        // Sun provides parallel shadows (all shadows same direction)
-        // and modulates point light shadow visibility (uses static Sun class)
-        this.sunEnabled = false;
-
-        // Sun shadow values are computed centrally in the Sun class. This worker reads the shadows' direction
-        // (Sun.shadowDirX, Sun.shadowDirY: a caster row's turn towards the sun); their length is the sun map's, from
-        // Sun.elevation and Sun.shadowMaxLengthRatio (Sun.shadowLengthRatio reports it).
-
         // One-shot cap warnings. These are only checked on truncation paths.
-        this._warnedVisibleLightsCap = false;
         this._renderQueueOverflowWarned = false;
         this._missingTextureWarns = null;
 
@@ -620,8 +550,6 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueTileOffsetV = EMPTY_U32;
         this.renderQueueTileMulX = EMPTY_F32;
         this.renderQueueTileMulY = EMPTY_F32;
-        // LW-2: the walls' sweep (src/render/visibility/wallRowsPass.js), bound at init, run by buildVisibilityPolygons.
-        this._wallRows = new WallRowsPass();
         this._decorationZoomAlpha = 1;
         this._emitWriteCount = 0;
         /** E-216: the glow rows (type 3) this frame's collect put in the queue. */
@@ -643,12 +571,6 @@ class PreRenderWorker extends AbstractWorker {
         this._writePackedGlow = null;
         this._packDst = null;
         this._packQ = null;
-    }
-
-    _warnOnce(flagName, message) {
-        if (this[flagName]) return;
-        this[flagName] = true;
-        console.warn(message);
     }
 
     /** Deduped warn for missing anim / texture resolution (avoids per-frame spam). */
@@ -847,12 +769,6 @@ class PreRenderWorker extends AbstractWorker {
         this._zBand = zSortBand(this.config.worldHeight || 0);
         this._glowLayerAlpha = 1;
 
-        // LW-2: what the shadows' pack binds below (ShadowPack.bind): the GPU queue's stamp and scratch sizes, the
-        // shadows' tables and caps, the stamp lights' slots (null, null, 0: this init leaves the last scene's).
-        let packQueue = null;
-        let packShadows = null;
-        let packLightCap = 0;
-
         // ========================================
         // RENDER QUEUE - Initialize (DOUBLE BUFFERED)
         // ========================================
@@ -862,6 +778,11 @@ class PreRenderWorker extends AbstractWorker {
 
             // Initialize sync buffer for coordination with pixi_worker
             this.renderQueueSync = new Int32Array(data.renderQueue.sync);
+            // LW-6: [ready, given back, begun]: the lighting worker reads a slot behind this worker and checks the begun word.
+            if (this.renderQueueSync.length < RENDER_QUEUE_SYNC_INTS) {
+                throw new Error(`[PRE_RENDER] the render queue's sync holds ${this.renderQueueSync.length} words, not `
+                    + `${RENDER_QUEUE_SYNC_INTS} (ready, given back, begun: renderQueueLayout.js RENDER_QUEUE_SYNC_BYTES)`);
+            }
             this.renderQueueFrame = 0;
             this._queueBuf = 0;
 
@@ -879,6 +800,7 @@ class PreRenderWorker extends AbstractWorker {
                 this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
                 this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
                 this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
+                this.renderQueueLightInputBuffers[bufIdx] = camViews && camViews.lightInputs ? camViews.lightInputs : EMPTY_F64;
             }
 
             // Set initial write buffer (will be updated each frame)
@@ -928,7 +850,7 @@ class PreRenderWorker extends AbstractWorker {
             }
             // SST-2: every kernel on the render-queue memory bound side by side (none needs another's), each one's
             // result taken below where it was awaited alone: the emit, the sprite collect (W4b), and with a GPU queue
-            // the painter sort (W10), the pack (E-76 W9) and the shadow stamp (E-114).
+            // the painter sort (W10) and the pack (E-76 W9).
             const collectLayout = data.renderQueueLayout?.collect || null;
             const gpuQueueOn = !!(data.gpuQueue && data.gpuQueue.dataA && data.gpuQueue.dataB && data.gpuQueue.caps);
             const painterLayout = gpuQueueOn ? data.renderQueueLayout?.preRenderPainter || null : null;
@@ -937,14 +859,12 @@ class PreRenderWorker extends AbstractWorker {
                 throw new Error(`[PRE_RENDER] the painter state holds ${painterLayout.rows} rows for a queue of ${maxItems}`);
             }
             const packOn = gpuQueueOn && !!data.renderQueueMemory && !!data.renderQueueLayout;
-            const stampOn = packOn && !!data.renderQueueLayout.stamp;
             // The binders and loadWasmKernel name the kernel in every error they throw (N-303 CR-21).
-            const [emitBound, collectBound, painterBound, packBound, stampBound] = await Promise.all([
+            const [emitBound, collectBound, painterBound, packBound] = await Promise.all([
                 bindPreRenderEmit(data.renderQueueMemory, emitLayout),
                 collectLayout ? bindPreRenderCollect(data.renderQueueMemory, collectLayout) : null,
                 painterOn ? bindPainterRadix(data.renderQueueMemory, painterLayout) : null,
                 packOn ? bindGpuPack(data.renderQueueMemory, data.renderQueueLayout) : null,
-                stampOn ? bindShadowStamp(data.renderQueueMemory, data.renderQueueLayout.stamp) : null,
             ]);
             this._emitWasm = emitBound;
             this._keyedFrames = emitLayout.keyHeaderByte >= 0;
@@ -1047,9 +967,6 @@ class PreRenderWorker extends AbstractWorker {
                     throw new Error('[PRE_RENDER] preRender.packGpuSprites \'preRender\' packs keyed frames, and this scene\'s '
                         + 'render-queue memory has no keyed regions (the keyed header and marks).');
                 }
-                // E-114: the shadow stamp in WASM, where its scratch and light table are stamp regions (made with
-                // shadows and sun casters; without them nothing is stamped). The shadows' pack holds it.
-                packQueue = { maxItems, stamp: stampBound };
                 this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 };
                 this._gpuPainter = this._ySort && this._gpuPainterWasm ? createWasmPainterState(this._gpuPainterWasm) : null;
             }
@@ -1128,124 +1045,9 @@ class PreRenderWorker extends AbstractWorker {
         this._spriteSortArrays = null;
         this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.atlas ?? null);
 
-        if (
-            data.shadows &&
-            data.shadows.enabled &&
-            data.buffers?.componentData?.ShadowCaster
-        ) {
-            this.shadowsEnabled = true;
-            const tables = sunFrameTables(data.directionTables);
-            assertKeyedSunRegionFits(this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null, tables,
-                this.proxyToGlobalAnim, this.animationFrameStart, this.animationFrameCount, data.shadows.maxShadowCastingLights);
-            packShadows = {
-                tables,
-                maxShadowCastingLights: data.shadows.maxShadowCastingLights,
-                maxShadowsPerLight: data.shadows.maxShadowsPerLight,
-                maxShadowsPerEntity: data.shadows.maxShadowsPerEntity || 0,
-            };
-        }
-
-        // ========================================
-        // VISIBLE LIGHTS BUFFER - Initialize
-        // ========================================
-        // Written here, read by pixi (avoids duplicate queryActiveEntities)
-        if (data.buffers?.visibleLightsData) {
-            this.visibleLightsData = new Uint32Array(data.buffers.visibleLightsData);
-            const lightCap = Math.max(1, this.visibleLightsData.length - 1);
-            this._sortedLightEntities = new Uint32Array(lightCap);
-            this._lightPersistScratch = new Uint32Array(lightCap);
-            this._lightFlashScratch = new Uint32Array(lightCap);
-            packLightCap = lightCap;
-        }
-
-        // LW-3: the light slots its rows go to (an init without them lets go of the last scene's).
-        this._bindLightSlots(data);
-
-        // LW-2: the shadows' pack takes this scene's inputs (what an init without a block leaves stays bound).
-        this._shadowPack.bind({
-            shadowsEnabled: this.shadowsEnabled,
-            caps: this.gpuQueueCaps,
-            gpuPack: this._gpuPackWasm,
-            keyedFrames: this._keyedFrames,
-            keyedHeader: this._keyedHeader,
-            keyedKeyBase: this._keyedKeyBase,
-            proxyToGlobalAnim: this.proxyToGlobalAnim,
-            animationFrameStart: this.animationFrameStart,
-            animationFrameCount: this.animationFrameCount,
-            query: this._queryLightEmitter,
-            floorScaleY: cameraFloorScaleY(this.config),
-            shadowResolution: this.config.lighting?.shadowResolution || 0.25,
-            queue: packQueue,
-            shadows: packShadows,
-            lightCap: packLightCap,
-        });
-
-        // ========================================
-        // SUN SYSTEM - Initialize
-        // ========================================
-        // Note: Sun static class is initialized by AbstractWorker.initializeCommonBuffers()
-        // Shadow values are precomputed in Sun.setTimeOfDay (Scene advances time)
-        if (Sun.isInitialized) {
-            this.sunEnabled = Sun.enabled;
-        }
-
-        // ========================================
-        // VISIBILITY POLYGONS - Initialize (the walls' sweep: lighting.walls)
-        // ========================================
-        this.visibilityPolygonsEnabled = false;
-        // LW-2: the walls' sweep (WallRowsPass) lets the last scene's memory and kernels go, then binds this one's.
-        this._wallRows.unbind();
-        if (
-            data.visibilityPolygons &&
-            data.visibilityPolygons.enabled &&
-            data.visibilityPolygons.rowsA &&
-            data.visibilityPolygons.rowsB &&
-            data.buffers?.componentData?.LightOccluder
-        ) {
-            this.visibilityPolygonsEnabled = true;
-            await this._wallRows.bind({
-                maxLights: data.visibilityPolygons.maxLights,
-                maxVerts: data.visibilityPolygons.maxPolygonVertices,
-                rowsA: data.visibilityPolygons.rowsA,
-                rowsB: data.visibilityPolygons.rowsB,
-                entities: this.globalEntityCount,
-                memory: data.renderQueueMemory || null,
-                visibility: data.renderQueueLayout?.collect?.visibility || null,
-                floorScaleY: cameraFloorScaleY(this.config),
-                poses: this,
-            });
-        }
-    }
-
-    /**
-     * LW-3: the two light slots' views (sized by the GPU queue's caps: they hold its shadow regions up to its version 9)
-     * and their state word, from the render-queue memory's layout.lightSlots, which a scene with shadows has (laid out with
-     * the stamp). A scene without them lets go of the last scene's. A scene that asks for shadows (data.shadows) with a GPU
-     * queue that has room for sun rows (the stamp spec's condition) and no light slots: an error, the rows would have
-     * nowhere to go.
-     */
-    _bindLightSlots(data) {
-        const at = data.renderQueueLayout ? data.renderQueueLayout.lightSlots || null : null;
-        const gpu = data.gpuQueue;
-        const gpuQueueOn = !!(gpu && gpu.dataA && gpu.dataB && gpu.caps);
-        if (at === null || !gpuQueueOn || !data.renderQueueMemory) {
-            if (data.shadows && data.shadows.enabled && gpuQueueOn && (gpu.caps.maxSun | 0) > 0) {
-                throw new Error('[PRE_RENDER] shadows are on, and the render-queue memory has no light slots '
-                    + '(renderQueueLayout.lightSlots, from the stamp spec\'s lightSlotBytes): the shadow rows have nowhere to go');
-            }
-            this._lightSlotViews = [EMPTY_LIGHT_SLOT, EMPTY_LIGHT_SLOT];
-            this._lightState = new Int32Array(LIGHT_STATE_WORDS);
-            this._lightSlotsOn = false;
-            return;
-        }
-        const buffer = data.renderQueueMemory.buffer;
-        this._lightSlotViews = [
-            createLightSlotViews(buffer, gpu.caps, at.aByte),
-            createLightSlotViews(buffer, gpu.caps, at.bByte),
-        ];
-        this._lightState = new Int32Array(buffer, at.stateByte, LIGHT_STATE_WORDS);
-        this._lightSlotsOn = true;
-        this._lightSlotHeldFrames = 0;
+        // The casters' cull and the piece roots' gate read whether the shadows are on (their pack is the lighting
+        // worker's, LW-6).
+        this.shadowsEnabled = !!(data.shadows && data.shadows.enabled && data.buffers?.componentData?.ShadowCaster);
     }
 
     /**
@@ -1365,10 +1167,6 @@ class PreRenderWorker extends AbstractWorker {
         }
     }
 
-    collectVisibleLights() {
-        this._collectVisibleLights();
-    }
-
     pixiIsMoreThanOneFrameBehind() {
         if (!this.backpressure || !this.renderQueueSync || this.renderQueueFrame <= 0) return false;
         const consumedFrame = Atomics.load(this.renderQueueSync, 1);
@@ -1378,6 +1176,9 @@ class PreRenderWorker extends AbstractWorker {
     selectWriteBuffers() {
         if (!this.renderQueueEnabled) return;
         const writeBufferIndex = this._queueBuf;
+        // LW-6: the frame this one writes, begun, before any of its slot is: the lighting worker, which reads the slot of
+        // the frame two before, throws away what it read when it sees this reach that frame + 2 after its reads.
+        Atomics.store(this.renderQueueSync, RENDER_QUEUE_SYNC_BEGUN, this.renderQueueFrame + 1);
         this._setWriteBuffer(writeBufferIndex);
     }
 
@@ -1415,17 +1216,30 @@ class PreRenderWorker extends AbstractWorker {
         this.emitTimeThisFrame = 0;
         this.customLayerTimeThisFrame = 0;
         this.spritePackTimeThisFrame = 0;
-        this.shadowQTimeThisFrame = 0;
-        this.visibilityTimeThisFrame = 0;
         this.adobeTimeThisFrame = 0;
-        // E-29.
-        this.visibleLightsTimeThisFrame = 0;
-        this.stampLightsTimeThisFrame = 0;
     }
 
     packSpriteAndShadowQueues() {
+        this._writeLightInputs();
         if (!this.gpuQueueBuffers) return;
         this._packGpuQueues(this.gpuQueueBuffers[this._queueBuf]);
+    }
+
+    /**
+     * LW-6: the light pass's inputs into this frame's queue slot (renderQueueLayout.js QUEUE_LIGHT), for the lighting
+     * worker, which reads them from the newest published slot: the camera the frame was built with (in doubles), the
+     * canvas, and the piece roots' instances its emit left to the GPU.
+     */
+    _writeLightInputs() {
+        const v = this.renderQueueLightInputBuffers[this._queueBuf];
+        if (v.length === 0) return;
+        v[QUEUE_LIGHT.ZOOM] = this._frameCameraZoom;
+        v[QUEUE_LIGHT.X] = this._frameCameraX;
+        v[QUEUE_LIGHT.Y] = this._frameCameraY;
+        v[QUEUE_LIGHT.ROTATION] = this._frameCameraRot;
+        v[QUEUE_LIGHT.CANVAS_W] = this.canvasWidth;
+        v[QUEUE_LIGHT.CANVAS_H] = this.canvasHeight;
+        v[QUEUE_LIGHT.PIECES] = this._emitPieceInstances;
     }
 
     publishFrame() {
@@ -1487,24 +1301,7 @@ class PreRenderWorker extends AbstractWorker {
         this.buildCustomLayerQueues(deltaTime);
         if (detail) this.customLayerTimeThisFrame = performance.now() - started;
 
-        // E-29. This call had no timer and belonged to no existing one. It runs after
-        // `buildCustomLayerQueues` (whose COLLECT/CUSTOM_LAYER_MS windows both closed at
-        // the line above) and before `buildVisibilityPolygons` (whose VISIBILITY_MS window
-        // opens below), so its cost landed in a gap that no published stat covered. On a
-        // frame where the light list is long that gap was real money, and there was no way
-        // to see it. Gated on `detail` like every other sub-timer: two performance.now()
-        // calls per frame is not free when you only want them when someone is looking.
-        const detailLights = this.collectDetailedStats;
-        let tLights = 0;
-        if (detailLights) tLights = performance.now();
-        this.collectVisibleLights();
-        if (detailLights) this.visibleLightsTimeThisFrame = performance.now() - tLights;
-
         this.packSpriteAndShadowQueues();
-
-        if (detail) started = performance.now();
-        this.buildVisibilityPolygons();
-        if (detail) this.visibilityTimeThisFrame = performance.now() - started;
 
         this.publishFrame();
     }
@@ -2671,7 +2468,6 @@ class PreRenderWorker extends AbstractWorker {
         }
 
         const count = this._renderableCount;
-        this._collectedRows = count;
         const hasOrder = this._queueHasOrder();
         // DX-STATICSGEN (debug checks): sprite statics changed without their marks, read before the emit takes the marks.
         const checkRows = count < this.renderQueueMaxItems ? count : this.renderQueueMaxItems;
@@ -3258,52 +3054,6 @@ class PreRenderWorker extends AbstractWorker {
             + 'Both are said at load: this is an engine bug, report it.');
     }
 
-    /**
-     * LW-2: the shadows' pack (src/render/shadowPack.js) on this frame's inputs: the render-queue slot's rows, the frame
-     * number and lighting's interval, the camera and the canvas, the entities' frames, the collector's rows, the piece roots'
-     * flag and the detail flag. Its stamp lights' timer is STAMP_LIGHTS_MS. LW-3: into the light slot that is not the newest
-     * (lightSlotToWrite), and after a pack the slot's header (the counts and flags, the queue frame this frame builds, the
-     * camera) and its publish, the header first. A frame the pack skips (lighting.updateInterval) or whose keyed scan
-     * declined publishes nothing: the newest slot keeps the last pack, which Pixi picks. A slot the reader holds is not
-     * written (no reader holds one before LW-6): nothing packed, counted in _lightSlotHeldFrames.
-     * @returns {object|null} ShadowPack.pack's result; null when the slot was held
-     */
-    _packGpuShadows(q) {
-        const state = this._lightState;
-        const slot = lightSlotToWrite(state, 0);
-        if (slot < 0) {
-            this._lightSlotHeldFrames++;
-            return null;
-        }
-        const dst = this._lightSlotViews[slot];
-        const pack = this._shadowPack;
-        const input = pack.input;
-        input.dst = dst;
-        input.q = q;
-        input.frame = this.renderQueueFrame + 1;
-        input.interval = LightingControl.frameInterval;
-        const camera = input.camera;
-        camera[0] = this._frameCameraZoom;
-        camera[1] = this._frameCameraX;
-        camera[2] = this._frameCameraY;
-        camera[3] = this._frameCameraRot;
-        input.canvas[0] = this.canvasWidth;
-        input.canvas[1] = this.canvasHeight;
-        input.entityFrames = this.entityFrameIndex || EMPTY_U16;
-        input.collectedRows = this._collectedRows;
-        input.rowTypes = this._renderableType || EMPTY_U8;
-        input.rowEntities = this._renderableIndex || EMPTY_I32;
-        input.pieces = this._emitPieceInstances > 0;
-        input.collectDetailedStats = this.collectDetailedStats;
-        const res = pack.pack();
-        this.stampLightsTimeThisFrame = pack.stampLightsTimeThisFrame;
-        if (res.packed) {
-            writeLightSlotHeader(dst, res, input.frame, camera);
-            lightSlotPublish(state, 0, slot);
-        }
-        return res;
-    }
-
     _allowGpuPainter() {
         return this._packGpuSpritesOn === PACK_GPU_SPRITES_PRERENDER
             && this._sortSprites === SORT_SPRITES_PRERENDER;
@@ -3464,10 +3214,8 @@ class PreRenderWorker extends AbstractWorker {
             if (sortDelta > 0) ms -= sortDelta;
             this.spritePackTimeThisFrame = ms > 0 ? ms : 0;
         }
-        const tShadows = detail ? performance.now() : 0;
-        // LW-3: the shadow rows go to a light slot of their own (_packGpuShadows publishes it), not into this buffer: its
-        // header holds the sprites' words alone.
-        if (this._lightSlotsOn) this._packGpuShadows(q);
+        // LW-6: the shadow rows are the lighting worker's (a light slot of their own): this buffer's header holds the
+        // sprites' words alone.
         const counts = this._gpuCounts || (this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 });
         counts.sprite = sprites.sprite | 0;
         counts.glow = sprites.glow | 0;
@@ -3478,139 +3226,6 @@ class PreRenderWorker extends AbstractWorker {
         counts.ixUpdates = keyed ? this._packKeyedUpdates : -1;
         counts.ixTexUpdates = keyed ? this._packKeyedTexUpdates : 0;
         writeGpuQueueHeader(dst.header, counts, counts.flags);
-        if (detail) this.shadowQTimeThisFrame = performance.now() - tShadows;
-    }
-
-    /** The visible-light lists hold n ids or more; they grow only when the scene holds more lights than ever. */
-    _growLightLists(n) {
-        let cap = this._lightPersistScratch.length || 64;
-        while (cap < n) cap *= 2;
-        this._sortedLightEntities = new Uint32Array(cap);
-        this._lightPersistScratch = new Uint32Array(cap);
-        this._lightFlashScratch = new Uint32Array(cap);
-    }
-
-    /**
-     * LightEmitter list → visibleLightsData SAB (shadows not required).
-     * Independent of the shadow casters' rows (the walls' sweep still needs this).
-     */
-    _collectVisibleLights() {
-        let lightEntities = this._sortedLightEntities;
-        let written = 0;
-
-        const lightEnabled = LightEmitter.active;
-        if (lightEnabled && this._queryLightEmitter) {
-            const worldX = Transform.x;
-            const worldY = Transform.y;
-            const offsetX = LightEmitter.offsetX;
-            const offsetY = LightEmitter.offsetY;
-            const rotC = Transform.rotC;
-            const rotS = Transform.rotS;
-            const lightRadius = LightEmitter.radius;
-            const lightBrightness = LightEmitter.brightness;
-            const flashActive = FlashComponent.active;
-            const zoom = this.cameraData ? this._frameCameraZoom : 1;
-            const camX = this.cameraData ? this._frameCameraX : 0;
-            const camY = this.cameraData ? this._frameCameraY : 0;
-            const screenBounds = this._frameCameraBoundsValid
-                ? this._cameraBounds
-                : calculateCameraScreenBounds(
-                    zoom, camX, camY, this.canvasWidth, this.canvasHeight, this.cullingRatio, this._cameraBounds,
-                    this._frameCameraRot
-                );
-            const worldBounds = screenBoundsToWorldBounds(screenBounds, 0, 0, this._worldBounds);
-            const viewMinX = worldBounds.minX;
-            const viewMaxX = worldBounds.maxX;
-            const viewMinY = worldBounds.minY;
-            const viewMaxY = worldBounds.maxY;
-
-            const lightEntitiesRaw = Query.queryPublishedFrame(this._queryLightEmitter) === -1
-                ? EMPTY_OWNED_IDS
-                : Query.queryActiveEntities(this._queryLightEmitter);
-            // Every visible light fits, past the light cap too: the full list's cut below picks the nearest of them.
-            if (this._lightPersistScratch.length < lightEntitiesRaw.length) {
-                this._growLightLists(lightEntitiesRaw.length);
-                lightEntities = this._sortedLightEntities;
-            }
-            const persistScratch = this._lightPersistScratch;
-            const flashScratch = this._lightFlashScratch;
-            let persistN = 0;
-            let flashN = 0;
-            for (let i = 0; i < lightEntitiesRaw.length; i++) {
-                const lightIdx = lightEntitiesRaw[i];
-                if (!lightEnabled[lightIdx]) continue;
-
-                const lightInfluenceR = lightRadius[lightIdx];
-                if (!(lightInfluenceR > 0)) continue;
-                // E-531: brightness 0 scales its colour to nothing; it takes no slot of the light pass or its culling.
-                if (lightBrightness[lightIdx] === 0) continue;
-
-                const ox = offsetX[lightIdx];
-                const oy = offsetY[lightIdx];
-                const lightX = worldX[lightIdx] + ox * rotC[lightIdx] - oy * rotS[lightIdx];
-                const lightY = worldY[lightIdx] + ox * rotS[lightIdx] + oy * rotC[lightIdx];
-                if (lightX + lightInfluenceR < viewMinX || lightX - lightInfluenceR > viewMaxX ||
-                    lightY + lightInfluenceR < viewMinY || lightY - lightInfluenceR > viewMaxY) {
-                    continue;
-                }
-
-                const isFlash = flashActive ? flashActive[lightIdx] === 1 : false;
-                if (isFlash) flashScratch[flashN++] = lightIdx;
-                else persistScratch[persistN++] = lightIdx;
-            }
-            const maxWrite = this.visibleLightsData
-                ? this.visibleLightsData.length - 1
-                : persistN + flashN;
-
-            if (persistN + flashN > maxWrite) {
-                // E-482: the message is built only the once it is said (a template each frame over the cap is garbage).
-                if (!this._warnedVisibleLightsCap) this._warnOnce(
-                    '_warnedVisibleLightsCap',
-                    `[PRE_RENDER] visible light list full (${maxWrite}). Increase lighting.maxLights or reduce visible lights.`
-                );
-                // N-151: keep the lights nearest the view's centre (it kept the top of the screen's), persistent first,
-                // measured from where each light is (its offset turned with the entity), as the cull above.
-                if (this._lightNearDist.length < Transform.x.length) this._lightNearDist = new Float32Array(Transform.x.length);
-                const near = this._lightNearDist;
-                const cx = (viewMinX + viewMaxX) * 0.5;
-                const cy = (viewMinY + viewMaxY) * 0.5;
-                for (let k = 0; k < persistN; k++) {
-                    const id = persistScratch[k];
-                    const dx = worldX[id] + offsetX[id] * rotC[id] - offsetY[id] * rotS[id] - cx;
-                    const dy = worldY[id] + offsetX[id] * rotS[id] + offsetY[id] * rotC[id] - cy;
-                    near[id] = dx * dx + dy * dy;
-                }
-                for (let k = 0; k < flashN; k++) {
-                    const id = flashScratch[k];
-                    const dx = worldX[id] + offsetX[id] * rotC[id] - offsetY[id] * rotS[id] - cx;
-                    const dy = worldY[id] + offsetX[id] * rotS[id] + offsetY[id] * rotC[id] - cy;
-                    near[id] = dx * dx + dy * dy;
-                }
-                LIGHT_NEAR_DIST = near;
-                this._lightSort.sort(persistScratch, persistN, this._lightNearComparator);
-                this._lightSort.sort(flashScratch, flashN, this._lightNearComparator);
-                const persistTake = Math.min(persistN, maxWrite);
-                for (let i = 0; i < persistTake; i++) lightEntities[written++] = persistScratch[i];
-                const flashTake = Math.min(flashN, maxWrite - written);
-                for (let i = 0; i < flashTake; i++) lightEntities[written++] = flashScratch[i];
-            } else {
-                for (let i = 0; i < persistN; i++) lightEntities[written++] = persistScratch[i];
-                for (let i = 0; i < flashN; i++) lightEntities[written++] = flashScratch[i];
-            }
-            this._lightSort.sort(lightEntities, written, this._lightYComparator);
-        }
-
-        if (this.visibleLightsData) {
-            this.visibleLightsData[0] = written;
-            for (let w = 0; w < written; w++) this.visibleLightsData[1 + w] = lightEntities[w];
-        }
-    }
-
-    buildVisibilityPolygons() {
-        if (!this.visibilityPolygonsEnabled) return;
-        // LW-2: the walls' sweep is its own class (src/render/visibility/wallRowsPass.js), bound at init; this frame's
-        // lights, its number and lighting.updateInterval are its inputs.
-        this._wallRows.run(this.visibleLightsData, this.renderQueueFrame + 1, LightingControl.frameInterval);
     }
 
     /**
@@ -3643,11 +3258,6 @@ class PreRenderWorker extends AbstractWorker {
         this.stats[PRE_RENDER_STATS.EMIT_MS] = this.emitTimeThisFrame;
         this.stats[PRE_RENDER_STATS.CUSTOM_LAYER_MS] = this.customLayerTimeThisFrame;
         this.stats[PRE_RENDER_STATS.SPRITE_PACK_MS] = this.spritePackTimeThisFrame;
-        this.stats[PRE_RENDER_STATS.SHADOW_Q_MS] = this.shadowQTimeThisFrame;
-        // E-29. STAMP_LIGHTS_MS is contained in SHADOW_Q_MS above; do not add them.
-        this.stats[PRE_RENDER_STATS.STAMP_LIGHTS_MS] = this.stampLightsTimeThisFrame;
-        this.stats[PRE_RENDER_STATS.VISIBLE_LIGHTS_MS] = this.visibleLightsTimeThisFrame;
-        this.stats[PRE_RENDER_STATS.VISIBILITY_MS] = this.visibilityTimeThisFrame;
         this.stats[PRE_RENDER_STATS.ADOBE_MS] = this.adobeTimeThisFrame;
     }
 }

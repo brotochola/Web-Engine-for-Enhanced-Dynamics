@@ -1,14 +1,14 @@
 // The walls' rows (LW-2, LIGHTING_WORKER_PLAN.md): each casting lamp's walls gathered in visibilityGather.wasm, swept in
 // visibilitySweep.wasm (with the compound solids' raster in solidSegments.wasm), and the lamp's row for the light pass
 // (lampWallRow.js) written into the one of the two row buffers that does not hold the newest rows, numbered, on the
-// frames lighting.updateInterval asks for (E-658). It was pre-render's code; pre-render still runs it, in the same place
-// of its frame (preRenderWorker.js buildVisibilityPolygons), and the lighting worker is to run it later (LW-6).
+// frames lighting.updateInterval asks for (E-658). It was pre-render's code; LW-6 moved it to the lighting worker
+// (lightingWorker.js _sweepWalls), which runs it last in its step.
 //
 // Its inputs are explicit: what a scene binds once (bind: the light and vertex caps, the row buffers, the entity count,
 // the engine memory and the gather's layout, camera.floorScaleY, the pose source), and what each run gives (run: the
-// lights to sweep, the frame number, lighting.updateInterval). The components' columns are their classes' statics, as
-// everywhere. Its output is the row buffers (each header's count, lamps, signature and serial; the rows) and, for tests
-// and tools, `_wallRowsWrite`, the buffer the last sweep wrote.
+// lights to sweep, the frame number, lighting.updateInterval, whether it is forced). The components' columns are their
+// classes' statics, as everywhere. Its output is the row buffers (each header's count, lamps, signature and serial; the
+// rows; LW-6: the lamps it looked at) and, for tests and tools, `_wallRowsWrite`, the buffer the last sweep wrote.
 
 import { Transform as TransformImport } from '../../components/transform.js';
 import { Collider as ColliderImport } from '../../components/collider.js';
@@ -17,7 +17,7 @@ import { LightEmitter as LightEmitterImport } from '../../components/lightEmitte
 import { LightOccluder as LightOccluderImport } from '../../components/lightOccluder.js';
 import { Grid as GridImport } from '../../core/grid.js';
 import { gbufIdLow } from '../gbufWord.js';
-import { WALL_ROW_ARGS, WALL_VERT0, wallEdgeCode, wallRowsLayout, writeWallRow } from './lampWallRow.js';
+import { WALL_ROW_ARGS, WALL_VERT0, wallEdgeCode, wallRowsLayout, writeSeenLamps, writeWallRow } from './lampWallRow.js';
 import { WALL_SIG, WALL_SIG_F64, bindWallSignature, wallInputsSignature } from './wallRowCache.js';
 import {
     bindPolarBins,
@@ -66,29 +66,36 @@ const EMPTY_U32 = new Uint32Array(0);
 const EMPTY_I32 = new Int32Array(0);
 
 /**
- * Where the walls' sweep reads the drawn poses: pre-render (its fields, as its sprite collect reads them), or another
- * worker that latches the same columns. writeGatherColumns (visibilityGatherClient.js) puts the pose columns in the
+ * Where the walls' sweep reads the drawn poses (LW-6: the lighting worker's WallPoseLatch, wallPoseLatch.js; pre-render's
+ * fields were one). writeGatherColumns (visibilityGatherClient.js) puts the pose columns in the
  * gather's table; _displayPose gives a lamp's drawn pose. Every field either of them reads:
  * @typedef {object} WallPoseSource
- * @property {Float32Array|null} _poseX physics' published pose (null without physics): x by entity
- * @property {Float32Array|null} _poseY y by entity
- * @property {Float32Array|null} _poseRotC the rotation's cosine by entity
- * @property {Float32Array|null} _poseRotS its sine by entity
- * @property {Float32Array|null} _prevPoseX the publish before it (null until the second): x by entity
- * @property {Float32Array|null} _prevPoseY y by entity
- * @property {Float32Array|null} _prevPoseRotC the rotation's cosine by entity
- * @property {Float32Array|null} _prevPoseRotS its sine by entity
- * @property {Uint8Array|null} _rbActive the bodies physics publishes (RigidBody.active), null without physics
+ * @property {Float32Array} _poseX physics' published pose (empty without physics): x by entity
+ * @property {Float32Array} _poseY y by entity
+ * @property {Float32Array} _poseRotC the rotation's cosine by entity
+ * @property {Float32Array} _poseRotS its sine by entity
+ * @property {Float32Array} _prevPoseX the publish before it (empty until the second): x by entity
+ * @property {Float32Array} _prevPoseY y by entity
+ * @property {Float32Array} _prevPoseRotC the rotation's cosine by entity
+ * @property {Float32Array} _prevPoseRotS its sine by entity
+ * @property {Uint8Array} _rbActive the bodies physics publishes (RigidBody.active), empty without physics
  * @property {boolean} interpolatePhysicsPose whether the drawn pose is interpolated between the two publishes
  * @property {number} _poseAlpha this frame's progress from the publish before to the last (0..1)
  * @property {Uint8Array} _childMark DX-PARENT: 1 where an entity is a child drawn where its parent is
  * @property {Float64Array} _childPose DX-PARENT: those children's [x, y, rotC, rotS] by entity
  * @property {(idx: number, out: Float64Array) => void} _displayPose the drawn [x, y, rotC, rotS] of entity idx, into out
+ * @property {() => boolean} _posesTorn LW-6: whether the published poses the sweep read may have been rewritten since they
+ *   were latched (the sweep's rows are then not published)
  */
 
+/** LW-6: what run() did: swept nothing (not due, or no sweep bound), published its rows, or threw them away (torn poses). */
+export const WALLS_SKIPPED = 0;
+export const WALLS_PUBLISHED = 1;
+export const WALLS_TORN = -1;
+
 /**
- * The walls' sweep (see the top of this file). Pre-render makes one; its init binds it when the scene has walls
- * (bind), and unbinds it first on every init (unbind); each frame it calls run().
+ * The walls' sweep (see the top of this file). The lighting worker makes one; its init binds it when the scene has walls
+ * (bind), and unbinds it first on every init and at the scene's end (unbind); its step calls run().
  */
 export class WallRowsPass {
     constructor() {
@@ -149,10 +156,10 @@ export class WallRowsPass {
         this._wallSignatureAt = 0;
         this._wallFrameNonce = 0;
         // W2a: the per-light sweep in visibilitySweep.wasm (bindVisibilitySweep's binding), on the visibility
-        // memory pre-render makes for it; null before an init with walls (lighting.walls).
+        // memory the lighting worker makes for it; null before an init with walls (lighting.walls).
         this._visSweep = null;
         this._visMemory = null;
-        // run (pre-render's buildVisibilityPolygons) said the sweep is missing.
+        // run said the sweep is missing.
         this._visRefusedWarned = false;
         // W1: the swept light loop's compound raster, solidSegments.wasm (collectSolidWasm); without a fixture pool
         // no compound solid comes, and collectSolidRefused says so if one does.
@@ -180,6 +187,7 @@ export class WallRowsPass {
      * kernels go, and the polar bins are angularSweep.js' own until the next binds them.
      */
     unbind() {
+        this._poses = null;
         this._visSweep = null;
         this._visMemory = null;
         this._visCollectSolid = collectSolidRefused;
@@ -238,6 +246,8 @@ export class WallRowsPass {
             this._wallRowBuffers[b] = {
                 header: new Int32Array(rowSabs[b], 0, rows.headerInts),
                 f32: new Float32Array(rowSabs[b], rows.rowsByte, rows.lights * rows.rowFloats),
+                // LW-6: the lamps the sweep that wrote this buffer looked at.
+                seen: new Int32Array(rowSabs[b], rows.seenByte, rows.seenInts),
                 sigLo: new Uint32Array(lampSlots),
                 sigHi: new Uint32Array(lampSlots),
                 place: new Int32Array(lampSlots).fill(-1),
@@ -297,12 +307,12 @@ export class WallRowsPass {
         if (!vm && place) {
             place = null;
             vm = createVisibilityMemory(opts, null);
-            console.warn('[PRE_RENDER] walls: the visibility memory could not be placed in the engine memory, so no wall casts a shadow. This is an engine bug: please report it.');
+            console.warn('[LIGHTING] walls: the visibility memory could not be placed in the engine memory, so no wall casts a shadow. This is an engine bug: please report it.');
         } else if (v && !place) {
-            console.warn('[PRE_RENDER] walls: the scene laid out the visibility gather for other options than pre-render\'s, so no wall casts a shadow. This is an engine bug: please report it.');
+            console.warn('[LIGHTING] walls: the scene laid out the visibility gather for other options than the lighting worker\'s, so no wall casts a shadow. This is an engine bug: please report it.');
         }
         if (!vm) {
-            throw new Error('[PRE_RENDER] the visibility memory could not be made (a shared WebAssembly.Memory was refused): '
+            throw new Error('[LIGHTING] the visibility memory could not be made (a shared WebAssembly.Memory was refused): '
                 + 'lighting.walls needs it');
         }
         // SST-2: the sweep, the solids' raster and the gather bound side by side (none needs another's); their errors
@@ -321,39 +331,59 @@ export class WallRowsPass {
     }
 
     /**
-     * One frame's sweep (pre-render's buildVisibilityPolygons), on the frames lighting.updateInterval asks for.
-     * @param {Uint32Array|null} lights the lights to sweep: [count, entity...] (pre-render's visibleLightsData)
-     * @param {number} frame the render queue's frame being written (pre-render's renderQueueFrame + 1)
+     * E-658 (DX-LIGHTTICK): whether run() sweeps for `frame` and `interval` (changes nothing). The rows are read on the
+     * renderer's light frames only (lightTick.js: a frame number one past a multiple of lighting.updateInterval N), so
+     * above 1 the other frames sweep nothing; the first frame at a new N sweeps, and so does one N frames after the last
+     * sweep (a scheduled frame missed) and a forced one (LW-6: the renderer's request, a sweep thrown away before).
+     * @param {number} frame the frame number the schedule reads (the lighting worker's: the queue frame plus the frames
+     *   until Pixi draws it)
      * @param {number} interval lighting.updateInterval (LightingControl.frameInterval)
+     * @param {boolean} force
      */
-    run(lights, frame, interval) {
+    due(frame, interval, force) {
+        return force || !(interval > 1 && interval === this._wallSweepInterval && this._wallSweepSerial !== 0
+            && frame % interval !== 1 && frame - this._wallSweepFrame < interval);
+    }
+
+    /**
+     * One step's sweep, on the frames lighting.updateInterval asks for (due).
+     * @param {Uint32Array|null} lights the lights to sweep: [count, entity...] (the lighting worker's list)
+     * @param {number} frame the frame number the schedule reads (due)
+     * @param {number} interval lighting.updateInterval (LightingControl.frameInterval)
+     * @param {boolean} [force] sweep whatever the schedule says
+     * @returns {number} WALLS_SKIPPED, WALLS_PUBLISHED, or WALLS_TORN (swept, and the poses it read were rewritten
+     *   meanwhile: its rows are not published, the newest stay)
+     */
+    run(lights, frame, interval, force = false) {
         // W2a: the sweep runs only in visibilitySweep.wasm (close-out group B), which init binds whenever the scene has
         // walls. The JS sweep it replaced is tests/reference/visibilitySweepJs.mjs.
         if (this._visSweep === null) {
             if (!this._visRefusedWarned) {
                 this._visRefusedWarned = true;
-                console.error('[PRE_RENDER] lighting.walls has no visibility sweep bound: the lamps get no row, and no wall stops them');
+                console.error('[LIGHTING] lighting.walls has no visibility sweep bound: the lamps get no row, and no wall stops them');
             }
-            return;
+            return WALLS_SKIPPED;
         }
-        // E-658 (DX-LIGHTTICK): the rows are read on the renderer's light frames only (lightTick.js: a frame number one
-        // past a multiple of lighting.updateInterval N, or N frames after the last), so above 1 the other frames sweep
-        // nothing. The first frame at a new N sweeps. A light frame the renderer forces in between (a camera jump, a
-        // resize) reads the last rows, at most N - 1 frames old, as the shadow maps' rows already are.
-        const skip = interval > 1 && interval === this._wallSweepInterval && this._wallSweepSerial !== 0
-            && frame % interval !== 1 && frame - this._wallSweepFrame < interval;
+        // E-658: a light frame the renderer forces in between (a camera jump, a resize) reads the last rows, as the shadow
+        // maps' rows are; LW-6: and asks for a sweep at the worker's next step (force).
+        const skip = !this.due(frame, interval, force);
         this._wallSweepInterval = interval;
-        if (skip) return;
+        if (skip) return WALLS_SKIPPED;
         // Into the buffer that does not hold the newest rows; its number goes in last, so the reader takes it whole
         // (newestWallRows).
         const serial = (this._wallSweepSerial + 1) | 0;
         const rows = this._wallRowBuffers[(serial - 1) & 1];
-        if (rows === null) return;
+        if (rows === null) return WALLS_SKIPPED;
         this._wallSweepFrame = frame;
         this._wallRowsWrite = rows;
+        writeSeenLamps(rows.seen, lights);
         this._buildVisibilityPolygonsSwept(lights);
+        // LW-6: the poses it read were rewritten meanwhile (physics published twice during the sweep): the buffer keeps the
+        // rows unpublished, and the next sweep writes it again.
+        if (this._poses._posesTorn()) return WALLS_TORN;
         Atomics.store(rows.header, this._wallSerialAt, serial);
         this._wallSweepSerial = serial;
+        return WALLS_PUBLISHED;
     }
 
     /**
@@ -451,14 +481,14 @@ export class WallRowsPass {
         // this frame (the published pose generations move); the compound solids come back as events, in neighbour
         // order, and the kernel writes each packed occluder's code itself (OL-12).
         const gk = this._visGather;
-        // CR-38: the kernel's gather is the only one (pre-render's JS gather went). A scene that lays out no gather has
+        // CR-38: the kernel's gather is the only one (the JS gather went). A scene that lays out no gather has
         // no wall to stop a lamp (no LightOccluder: the return above; no spatial worker: no neighbour rows), so it
         // publishes no row. A column outside the engine memory is an engine bug, said once: no wall stops a lamp then.
         if (gk === null) return;
         if (!writeGatherColumns(gk, poses, Grid, Transform, Collider, LightOccluder, ColliderFixture, false, this._wallOccCodeByte)) {
             this._warnOnce(
                 '_warnedVisibilityGatherColumns',
-                '[PRE_RENDER] walls: a column the visibility gather reads is not in the engine memory, so no wall casts a shadow. This is an engine bug: please report it.'
+                '[LIGHTING] walls: a column the visibility gather reads is not in the engine memory, so no wall casts a shadow. This is an engine bug: please report it.'
             );
             return;
         }
@@ -569,7 +599,7 @@ export class WallRowsPass {
             if (occluderLimitHit && !this._warnedVisibilityPolygonOccluderCap) {
                 this._warnOnce(
                     '_warnedVisibilityPolygonOccluderCap',
-                    `[PRE_RENDER] visibility polygon occluder cap reached (${maxOccluders} per light). Reduce occluder density or raise the internal cap.`
+                    `[LIGHTING] visibility polygon occluder cap reached (${maxOccluders} per light). Reduce occluder density or raise the internal cap.`
                 );
             }
 
@@ -709,7 +739,7 @@ export class WallRowsPass {
             // The rows ran out with lamps left: those get none, and no wall stops them this frame.
             this._warnOnce(
                 '_warnedVisibilityPolygonLightCap',
-                `[PRE_RENDER] walls: every row is taken (${maxLts}, lighting.maxLights) and lamps are left without one: no wall stops them. Raise lighting.maxLights or have fewer lamps with walls in view.`
+                `[LIGHTING] walls: every row is taken (${maxLts}, lighting.maxLights) and lamps are left without one: no wall stops them. Raise lighting.maxLights or have fewer lamps with walls in view.`
             );
         }
         if (frameSigned) {

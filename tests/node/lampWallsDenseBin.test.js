@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { WALL_BINS, WALL_VERT0, wallAngle } from '../../src/render/visibility/lampWallRow.js';
 import { WALL_UMBRA, WALL_WALK, wallRowLight } from '../reference/wallRowJs.mjs';
 import { mulberry32 } from '../bench/benchMath.js';
-import { bootPreRender, polarRayVertices, ringTriangles, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
+import { bootWalls, polarRayVertices, ringTriangles, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
 
 const LX = 1200;
 const LY = 900;
@@ -102,7 +102,7 @@ function mostSteps(rows, o) {
 for (const [withSolid, maxVerts] of [[false, 512], [true, 512], [true, 5000]]) {
   test(`a fence of thin posts, ${withSolid ? `near a compound solid (the polar merge), maxVerts ${maxVerts}` : 'the sweep alone'}: the walk reaches every direction's edge, and every point reads what the polygon says`, async (t) => {
     const sc = fenceScene(withSolid);
-    const worker = await bootPreRender(sc, { maxVerts, maxNeighbors: 64 });
+    const worker = await bootWalls(sc, { maxVerts, maxNeighbors: 64 });
     writeFrame(worker, 0);
     const out = runFrame(worker);
     const r = out.lamps.indexOf(0);

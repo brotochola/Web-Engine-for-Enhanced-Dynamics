@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { loadWorker } from '../bench/workerHarness.mjs';
+import { VisibleLights } from '../../src/render/visibleLights.js';
+import { ShadowPack } from '../../src/render/shadowPack.js';
 import { Transform } from '../../src/components/transform.js';
 import { mulberry32 } from '../bench/benchMath.js';
 
@@ -10,7 +11,8 @@ import { mulberry32 } from '../bench/benchMath.js';
 // return ±1, or the difference itself when it is ±0 or NaN. Same sign for every
 // pair, so the order is the same, NaN keys and ties included, through
 // Array.prototype.sort and through PrefixSort.sort's insertion and merge paths (pre-render's _lightSort; LW-2 moved the
-// stamp lights' order to its ShadowPack).
+// stamp lights' order to its ShadowPack, LW-6 the y order to VisibleLights, the list of lights in view Pixi and the
+// lighting worker make).
 
 const oldY = (a, b) => Transform.y[a] - Transform.y[b];
 const oldStamp = (a, b) => a.distSq - b.distSq || a.id - b.id;
@@ -25,7 +27,7 @@ function key(rng) {
 }
 
 test('the light Y order sorts exactly as the old comparator', async () => {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const lights = new VisibleLights();
   const rng = mulberry32(0xe66);
   Transform.y = new Float32Array(4096);
   for (const n of [2, 5, 40, 64, 65, 200, 900]) {
@@ -37,8 +39,8 @@ test('the light Y order sorts exactly as the old comparator', async () => {
       for (const pooled of [false, true]) {
         const a = pooled ? [...ids, -1, -2] : [...ids];
         const b = [...a];
-        pre._lightSort.sort(a, n, pre._lightYComparator);
-        pre._lightSort.sort(b, n, oldY);
+        lights._sort.sort(a, n, lights._yOrder);
+        lights._sort.sort(b, n, oldY);
         assert.deepEqual(a, b, `n ${n} trial ${trial} pooled ${pooled}`);
       }
     }
@@ -46,7 +48,7 @@ test('the light Y order sorts exactly as the old comparator', async () => {
 });
 
 test('the stamp light order sorts exactly as the old comparator', async () => {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const pack = new ShadowPack();
   const rng = mulberry32(0x66e);
   for (const n of [2, 7, 64, 65, 300]) {
     for (let trial = 0; trial < 6; trial++) {
@@ -54,8 +56,8 @@ test('the stamp light order sorts exactly as the old comparator', async () => {
       for (const pooled of [false, true]) {
         const a = pooled ? [...lights, { id: -1, distSq: 0 }] : [...lights];
         const b = [...a];
-        pre._lightSort.sort(a, n, pre._shadowPack._stampLightCmp);
-        pre._lightSort.sort(b, n, oldStamp);
+        pack._stampSort.sort(a, n, pack._stampLightCmp);
+        pack._stampSort.sort(b, n, oldStamp);
         assert.deepEqual(a.map((l) => l.id), b.map((l) => l.id), `n ${n} trial ${trial} pooled ${pooled}`);
       }
     }
@@ -63,11 +65,12 @@ test('the stamp light order sorts exactly as the old comparator', async () => {
 });
 
 test('the light orders return small integers for distinct keys', async () => {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const lights = new VisibleLights();
+  const pack = new ShadowPack();
   Transform.y = Float32Array.of(1.25, 3.5, 3.5);
-  assert.equal(pre._lightYComparator(0, 1), -1);
-  assert.equal(pre._lightYComparator(1, 0), 1);
-  assert.equal(pre._lightYComparator(1, 2), 0);
-  assert.equal(pre._shadowPack._stampLightCmp({ id: 4, distSq: 2.5 }, { id: 1, distSq: 0.75 }), 1);
-  assert.equal(pre._shadowPack._stampLightCmp({ id: 4, distSq: 2.5 }, { id: 1, distSq: 2.5 }), 3);
+  assert.equal(lights._yOrder(0, 1), -1);
+  assert.equal(lights._yOrder(1, 0), 1);
+  assert.equal(lights._yOrder(1, 2), 0);
+  assert.equal(pack._stampLightCmp({ id: 4, distSq: 2.5 }, { id: 1, distSq: 0.75 }), 1);
+  assert.equal(pack._stampLightCmp({ id: 4, distSq: 2.5 }, { id: 1, distSq: 2.5 }), 3);
 });

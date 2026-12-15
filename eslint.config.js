@@ -43,12 +43,11 @@ export default [
             ParticleWorker: ['visibleDecorationsData'],
             LogicWorker: ['_tickAllScratch'],
           },
-          // Fields a method writes by name (`this[key] = …`): PW-8's keyed columns, the lathe casters' two passes, the
-          // pre-render's and the walls' sweep's warnings that fire once.
+          // Fields a method writes by name (`this[key] = …`): PW-8's keyed columns, the lathe casters' two passes, the walls'
+          // sweep's warnings that fire once.
           writtenByName: {
             PixiShadowMaps: ['sunMapKeyedColumns', 'lampMapKeyedColumns'],
             PixiLatheCasters: ['_sun', '_lamp'],
-            PreRenderWorker: ['_warnedVisibleLightsCap'],
             WallRowsPass: ['_warnedVisibilityGatherColumns', '_warnedVisibilityPolygonOccluderCap', '_warnedVisibilityPolygonLightCap'],
           },
         },

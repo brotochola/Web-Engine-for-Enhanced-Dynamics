@@ -7,12 +7,12 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import {
   LIGHT_CAMERA_DOUBLES, LIGHT_FLAG_KEYED_CASTERS, LIGHT_HDR_CASTER_WAYS, LIGHT_HDR_FLAGS, LIGHT_HDR_FRAME, LIGHT_HDR_STAMP,
-  LIGHT_HDR_SUN, LIGHT_HEADER_INTS, LIGHT_STATE_WORDS, lightSlotForFrame, lightSlotSerial,
+  LIGHT_HDR_SUN, LIGHT_HEADER_INTS, LIGHT_SLOT_NEWEST, LIGHT_STATE_WORDS, lightSlotSerial,
 } from '../../src/render/lightSlots.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { LightingControl } from '../../src/core/lightingControl.js';
 
-/** lighting.updateInterval at n (LightingControl's word, which pre-render reads each frame) while fn runs. */
+/** lighting.updateInterval at n (LightingControl's word, which the lighting worker reads each step) while fn runs. */
 async function atInterval(n, fn) {
   LightingControl.bind(new SharedArrayBuffer(LightingControl.BYTE_LENGTH));
   LightingControl.updateInterval = n;
@@ -29,7 +29,8 @@ async function atInterval(n, fn) {
 // pack, or none (interval 2 always packs into the same buffer), so shadows
 // drew garbage every other frame. A skipped frame then copied the last pack in.
 // LW-3: the rows live in two light slots of their own; a skipped frame publishes nothing, and Pixi's pick for it is the
-// slot of the last pack (no copy). These tests check that pick.
+// slot of the last pack (no copy). LW-6: the lighting worker packs (its _packShadows, on the queue frame it steps on), and
+// Pixi reads the newest slot it published. These tests check that slot.
 
 /** A light slot's regions (lightSlots.js createLightSlotViews' names), small. */
 function buffer() {
@@ -68,18 +69,38 @@ function sharedBuffers() {
   return [at(0), at(1 << 15)];
 }
 
-/** LW-3: pre-render's two light slots are `bufs`, its state word new (nothing published). */
+/** LW-3: the lighting worker's two light slots are `bufs`, its state word new (nothing published). */
 function bindSlots(worker, bufs) {
   worker._lightSlotViews = bufs;
   worker._lightState = new Int32Array(LIGHT_STATE_WORDS);
   return bufs;
 }
 
-/** The light slot Pixi reads for queue frame `frame` (pixiWorker.js _pickLightSlot), null before the first publish. */
-function picked(worker, frame) {
-  const slots = worker._lightSlotViews;
-  const pick = lightSlotForFrame(worker._lightState, 0, slots[0].header, slots[1].header, frame);
-  return pick < 0 ? null : slots[pick];
+/** LW-6: the light slot Pixi reads (pixiWorker.js _takeLightSlot: the newest published), null before the first publish. */
+function picked(worker) {
+  const state = Atomics.load(worker._lightState, 0);
+  return lightSlotSerial(state) === 0 ? null : worker._lightSlotViews[state & LIGHT_SLOT_NEWEST];
+}
+
+/**
+ * LW-6: the lighting worker's step on queue frame `frame` (lockstep: the schedule's frame is the queue frame), its queue
+ * standing in with rows `q`, never rewritten: the pack's result, or null when the step ran no pack (not its turn).
+ */
+function stepPack(worker, frame, q = {}) {
+  const pack = worker._shadowPack;
+  const run = pack.pack;
+  let res = null;
+  pack.pack = function packOnce() {
+    res = run.call(this);
+    return res;
+  };
+  worker._queue = { rows: () => q, torn: () => false };
+  try {
+    worker._packShadows(frame, frame, LightingControl.frameInterval, false, false, false);
+  } finally {
+    delete pack.pack;
+  }
+  return res;
 }
 
 /** The light slots' publish number (0: nothing published). */
@@ -87,8 +108,8 @@ const published = (worker) => lightSlotSerial(Atomics.load(worker._lightState, 0
 
 for (const [layout, makeBuffers] of [['two buffers', () => [buffer(), buffer()]], ['one memory', sharedBuffers]]) {
 test(`every frame's light slot holds the rows its counts describe, a skipped frame's the last pack's (${layout})`, () => atInterval(2, async () => {
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the pack is a ShadowPack; LW-6: the lighting worker's, whose _packShadows fills its inputs and runs it.
   const pre = worker._shadowPack;
   pre.shadowsEnabled = true;
   pre.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
@@ -108,15 +129,14 @@ test(`every frame's light slot holds the rows its counts describe, a skipped fra
 
   bindSlots(worker, makeBuffers());
   for (frame = 0; frame < 6; frame++) {
-    worker.renderQueueFrame = frame + 1; // writing frame frame + 2
     const before = published(worker);
-    const res = worker._packGpuShadows({});
+    const res = stepPack(worker, frame + 2); // queue frame frame + 2
     const packedFrame = frame - (frame % 2); // interval 2: packs on even frame numbers (the renderer's maps' frames)
     const packs = frame % 2 === 0;
-    assert.equal(res.packed, packs, `frame ${frame}: packed on its turn only`);
+    assert.equal(res !== null && res.packed, packs, `frame ${frame}: packed on its turn only`);
     assert.equal(published(worker), before + (packs ? 1 : 0), `frame ${frame}: a slot published on a pack only`);
-    assert.equal(res.sun, 3);
-    const dst = picked(worker, frame + 2);
+    if (packs) assert.equal(res.sun, 3);
+    const dst = picked(worker);
     assert.equal(dst.header[LIGHT_HDR_FRAME], packedFrame + 2, `frame ${frame}: the pick is the last pack's slot`);
     assert.equal(dst.header[LIGHT_HDR_SUN], 3);
     assert.equal(dst.header[LIGHT_HDR_STAMP], 2);
@@ -130,12 +150,12 @@ test(`every frame's light slot holds the rows its counts describe, a skipped fra
 }));
 }
 
-// DX-LIGHTTICK: pre-render packs the casters' rows on the frames the renderer draws the shadow maps on (a multiple of the
+// DX-LIGHTTICK: the shadows' pack (the lighting worker's since LW-6) packs the casters' rows on the frames the renderer draws the shadow maps on (a multiple of the
 // interval: lightTick.js), on the first frame at a new interval, and on a frame N or more after the last pack; the frames
 // between publish nothing (LW-3: the reader keeps the last pack's light slot).
 test('lighting.updateInterval: the casters packed on its multiples, at a new interval, and N frames after the last pack', async () => {
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the pack is a ShadowPack; LW-6: the lighting worker's, whose _packShadows fills its inputs and runs it.
   const pre = worker._shadowPack;
   pre.shadowsEnabled = true;
   pre.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
@@ -145,7 +165,7 @@ test('lighting.updateInterval: the casters packed on its multiples, at a new int
   pre._shadowPackFrame = 0;
   const packed = [];
   pre._packGpuSun = (dst) => {
-    packed.push(worker.renderQueueFrame + 1);
+    packed.push(pre.input.frame);
     pre._gpuSunKeyed = true;
     dst.sun.fill(1, 0, GPU_KEYED_CASTER_FLOATS);
     return 1;
@@ -153,10 +173,7 @@ test('lighting.updateInterval: the casters packed on its multiples, at a new int
   pre._stampAgainstSun = () => 0;
   bindSlots(worker, [buffer(), buffer()]);
   const run = (frames) => {
-    for (const f of frames) {
-      worker.renderQueueFrame = f - 1;
-      worker._packGpuShadows({});
-    }
+    for (const f of frames) stepPack(worker, f);
   };
   LightingControl.bind(new SharedArrayBuffer(LightingControl.BYTE_LENGTH));
   try {
@@ -187,15 +204,14 @@ test('lighting.updateInterval: the casters packed on its multiples, at a new int
 // DX-ONEPATH item 4: a caster casting a frame of its own (N-188) keeps them keyed (its record goes by key). DX-ONEPATH 4b:
 // no rows go full. LW-3: a skipped frame publishes nothing, and its pick is the keyed pack's slot, whole.
 test('keyed caster rows follow the registered LIVE word, and a skipped frame\'s pick is their pack', () => atInterval(2, async () => {
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the pack is a ShadowPack; LW-6: the lighting worker's, whose _packShadows fills its inputs and runs it.
   const pre = worker._shadowPack;
   const header = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
   pre._keyedFrames = true;
   pre._keyedHeader = header;
   pre._keyedKeyBase = 100;
   pre._shadowFramesOn = false;
-  worker.renderQueueFrame = 40; // writing frame 41
   const live = (w) => {
     header[PIXI_KEYED_HEADER.LIVE] = w;
     return pre._keyedCastersLive();
@@ -231,15 +247,13 @@ test('keyed caster rows follow the registered LIVE word, and a skipped frame\'s 
   };
   bindSlots(worker, [buffer(), buffer()]);
   header[PIXI_KEYED_HEADER.LIVE] = 41;
-  let res = worker._packGpuShadows({});
+  const res = stepPack(worker, 41);
   assert.equal(res.keyed, true);
   assert.equal(published(worker), 1);
-  res = worker._packGpuShadows({});
+  assert.equal(stepPack(worker, 41), null, 'the skipped frame ran no pack');
   assert.equal(packs, 1, 'the skipped frame packed nothing');
-  assert.equal(res.packed, false);
   assert.equal(published(worker), 1, 'and published nothing');
-  assert.equal(res.keyed, true);
-  const dst = picked(worker, 41);
+  const dst = picked(worker);
   assert.equal(dst.header[LIGHT_HDR_FLAGS] & LIGHT_FLAG_KEYED_CASTERS, LIGHT_FLAG_KEYED_CASTERS, 'the pick: the keyed pack');
   assert.equal(dst.sun[3 * GPU_KEYED_CASTER_FLOATS - 1], 1, 'the keyed sun rows, all of them');
   assert.equal(dst.sun[3 * GPU_KEYED_CASTER_FLOATS], 0, 'and no more');
@@ -253,18 +267,18 @@ test('keyed caster rows follow the registered LIVE word, and a skipped frame\'s 
 
   // Frame 41 again (interval 2, packed on it): not its turn, so it publishes nothing.
   header[PIXI_KEYED_HEADER.DRAWN] = 30; // Pixi kept its frames since 30: its casters are still registered
-  res = worker._packGpuShadows({});
+  assert.equal(stepPack(worker, 41), null);
   assert.equal(packs, 1, 'frames kept: the keyed pack stands');
   assert.equal(published(worker), 1);
-  assert.equal(picked(worker, 41), dst);
+  assert.equal(picked(worker), dst);
   header[PIXI_KEYED_HEADER.LIVE] = 1;
 }));
 
 // DX-ONEPATH 4b: a keyed scan that declines (a caster without an entity key: no full rows take the frame any more) keeps
 // last frame's shadows, and says so once. LW-3: it publishes nothing; the pick is last frame's slot.
 test('a frame whose keyed caster scan declines keeps last frame\'s shadows, said once', async () => {
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the pack is a ShadowPack; LW-6: the lighting worker's, whose _packShadows fills its inputs and runs it.
   const pre = worker._shadowPack;
   delete pre._packGpuSun;
   delete pre._stampAgainstSun;
@@ -297,20 +311,21 @@ test('a frame whose keyed caster scan declines keeps last frame\'s shadows, said
   const error = console.error;
   console.error = (...a) => errors.push(a.join(' '));
   try {
-    let res = worker._packGpuShadows({ count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) });
+    const q = { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) };
+    let res = stepPack(worker, 41, q);
     assert.equal(res.sun, 2);
     assert.equal(published(worker), 1);
     // No key column: the scan declines.
-    res = worker._packGpuShadows({ count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) });
+    res = stepPack(worker, 42, q);
     assert.equal(res.packed, false);
     assert.equal(published(worker), 1, 'nothing published');
     assert.equal(res.sun, 2, 'last frame\'s counts');
     assert.equal(res.keyed, true);
-    const dst = picked(worker, worker.renderQueueFrame + 1);
+    const dst = picked(worker);
     assert.equal(dst.header[LIGHT_HDR_SUN], 2, 'the pick: last frame\'s slot');
     assert.equal(dst.sun[2 * GPU_KEYED_CASTER_FLOATS - 1], 4, 'last frame\'s rows');
     assert.equal(dst.stamp[GPU_KEYED_STAMP_FLOATS - 1], 5);
-    worker._packGpuShadows({ count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7) });
+    stepPack(worker, 43, q);
   } finally {
     console.error = error;
     delete pre._packGpuSun;
@@ -339,8 +354,8 @@ test('the GPU pack\'s view of the main queue carries its keys', async () => {
 // DX-ONEPATH 4b: until Pixi's shadow maps register the keyed casters (LIVE 0: at load, before the workers start, so no
 // scene's frame meets it), a frame waits: no caster rows, not the full rows (the lamps' lights are still gathered).
 test('a frame before Pixi registers the keyed casters sends no caster rows', async () => {
-  const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // LW-2: the pack is pre-render's ShadowPack; pre-render's _packGpuShadows fills its inputs and runs it.
+  const worker = await loadWorker('lightingWorker.js', 'lightingWorker');
+  // LW-2: the pack is a ShadowPack; LW-6: the lighting worker's, whose _packShadows fills its inputs and runs it.
   const pre = worker._shadowPack;
   delete pre._packGpuSun; // the tests above stood in for it
   const header = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
@@ -362,10 +377,10 @@ test('a frame before Pixi registers the keyed casters sends no caster rows', asy
   const q = { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7), key: Uint32Array.of(0, 1, 2) };
   const slots = bindSlots(worker, [buffer(), buffer()]);
   for (const slot of slots) slot.sun.fill(-1);
-  const res = worker._packGpuShadows(q);
+  const res = stepPack(worker, 41, q);
   assert.equal(res.sun, 0, 'no sun rows');
   assert.equal(res.keyed, false);
   assert.equal(stamped, 0, 'the stamp still gathers the lamps\' lights, with no caster');
   assert.ok(slots.every((slot) => slot.sun.every((v) => v === -1)), 'nothing written');
-  assert.equal(picked(worker, worker.renderQueueFrame + 1).header[LIGHT_HDR_SUN], 0, 'a slot with no sun rows published');
+  assert.equal(picked(worker).header[LIGHT_HDR_SUN], 0, 'a slot with no sun rows published');
 });

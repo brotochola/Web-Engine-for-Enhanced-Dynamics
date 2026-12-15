@@ -62,8 +62,11 @@ test('RENDERER_STATS peel load keys sit inside the stride', () => {
   assert.equal(RENDERER_STATS.DECAL_TILES_RECYCLED, 51);
   assert.equal(RENDERER_STATS.DECAL_MB, 52);
   assert.equal(RENDERER_STATS.DECAL_STAMPS_DROPPED, 53);
-  assert.equal(RENDERER_STATS.STRIDE_FLOATS, 54);
-  assert.equal(RENDERER_STATS.BUFFER_SIZE, 54 * 4);
+  // LW-6 took 54 (LIGHT_ROWS_AGE) and 55 (MAPS_LATE), so the stride moved 54 -> 56.
+  assert.equal(RENDERER_STATS.LIGHT_ROWS_AGE, 54);
+  assert.equal(RENDERER_STATS.MAPS_LATE, 55);
+  assert.equal(RENDERER_STATS.STRIDE_FLOATS, 56);
+  assert.equal(RENDERER_STATS.BUFFER_SIZE, 56 * 4);
   const buffer = new SharedArrayBuffer(RENDERER_STATS.BUFFER_SIZE);
   const writer = createStatsWriter(buffer, RENDERER_STATS);
   const reader = createStatsReader(buffer, RENDERER_STATS);
@@ -111,10 +114,14 @@ test('PRE_RENDER_STATS sprite pack sits past the old stride', () => {
   // E-29 took 19 and 20 (VISIBLE_LIGHTS_MS, STAMP_LIGHTS_MS), so the stride moved
   // 19 -> 21. Appending rather than renumbering is the point: slots 0-18 keep their
   // indices, so a saved sitting's sub-timer still means what it meant when it was
-  // recorded. `preRenderLightTimers.test.js` pins that explicitly.
-  assert.equal(PRE_RENDER_STATS.VISIBLE_LIGHTS_MS, 19);
-  assert.equal(PRE_RENDER_STATS.STAMP_LIGHTS_MS, 20);
-  assert.equal(PRE_RENDER_STATS.STRIDE_FLOATS, 21);
-  assert.equal(PRE_RENDER_STATS.BUFFER_SIZE, 21 * 4);
-  assert.equal(PRE_RENDER_STATS.BUFFER_SIZE_PER_WORKER, 21 * 4);
+  // recorded. `lightTimers.test.js` pins that explicitly.
+  // LW-6 moved the light's timers to the lighting worker (LIGHTING_STATS): 13 (SHADOW_Q_MS) and 14 (VISIBILITY_MS) are
+  // retired, no key claims them and nothing else moved into them; 19 and 20 went with the stride, which is 19 again.
+  for (const key of ['SHADOW_Q_MS', 'VISIBILITY_MS', 'VISIBLE_LIGHTS_MS', 'STAMP_LIGHTS_MS']) {
+    assert.equal(PRE_RENDER_STATS[key], undefined, key);
+  }
+  for (const slot of [13, 14]) assert.ok(!Object.values(PRE_RENDER_STATS).includes(slot), `slot ${slot} retired`);
+  assert.equal(PRE_RENDER_STATS.STRIDE_FLOATS, 19);
+  assert.equal(PRE_RENDER_STATS.BUFFER_SIZE, 19 * 4);
+  assert.equal(PRE_RENDER_STATS.BUFFER_SIZE_PER_WORKER, 19 * 4);
 });

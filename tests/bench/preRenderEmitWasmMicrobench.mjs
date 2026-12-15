@@ -249,7 +249,7 @@ export async function setupEmitKernel(opts = {}) {
       renderQueueLayout: boot.layout,
       renderQueue: {
         maxItems: MAX_ITEMS,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: buffer,
         dataAByte: regions.queueA.byte,
         dataB: buffer,

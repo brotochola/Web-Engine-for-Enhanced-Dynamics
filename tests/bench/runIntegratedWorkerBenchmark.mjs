@@ -53,13 +53,19 @@ function formatWorkerConsoleLine(worker) {
     if (avg.EMIT_MS != null) line += ` | EMIT_MS ${Number(avg.EMIT_MS).toFixed(3)}`;
     if (avg.SORT_MS != null) line += ` | SORT_MS ${Number(avg.SORT_MS).toFixed(3)}`;
     if (avg.SPRITE_PACK_MS != null) line += ` | SPRITE_PACK_MS ${Number(avg.SPRITE_PACK_MS).toFixed(3)}`;
-    // E-29. VISIBLE_LIGHTS_MS is a peer of the other rows. STAMP_LIGHTS_MS is a
-    // SUB-TIMER of SHADOW_Q_MS, so it is printed after it and flagged.
-    if (avg.VISIBLE_LIGHTS_MS != null) line += ` | VISIBLE_LIGHTS_MS ${Number(avg.VISIBLE_LIGHTS_MS).toFixed(3)}`;
-    if (avg.STAMP_LIGHTS_MS != null) line += ` | STAMP_LIGHTS_MS ${Number(avg.STAMP_LIGHTS_MS).toFixed(3)} (in SHADOW_Q_MS)`;
-    if (avg.SHADOW_Q_MS != null) line += ` | SHADOW_Q_MS ${Number(avg.SHADOW_Q_MS).toFixed(3)}`;
     if (avg.WAIT_MS != null) line += ` | WAIT_MS ${Number(avg.WAIT_MS).toFixed(3)}`;
     if (avg.RENDER_QUEUE_SIZE != null) line += ` | QUEUE ${Number(avg.RENDER_QUEUE_SIZE).toFixed(0)}`;
+  }
+  // LW-6: the lighting worker's pack and sweep. STAMP_LIGHTS_MS is a SUB-TIMER of SHADOW_Q_MS, so it is printed after it
+  // and flagged; the counters are since the scene started.
+  if (worker.type === 'lighting' || worker.id === 'lighting') {
+    if (avg.SHADOW_Q_MS != null) line += ` | SHADOW_Q_MS ${Number(avg.SHADOW_Q_MS).toFixed(3)}`;
+    if (avg.STAMP_LIGHTS_MS != null) line += ` | STAMP_LIGHTS_MS ${Number(avg.STAMP_LIGHTS_MS).toFixed(3)} (in SHADOW_Q_MS)`;
+    if (avg.VISIBILITY_MS != null) line += ` | VISIBILITY_MS ${Number(avg.VISIBILITY_MS).toFixed(3)}`;
+    if (avg.PACKS_DROPPED != null) line += ` | dropped ${Number(avg.PACKS_DROPPED).toFixed(0)}`;
+    if (avg.PACKS_HELD != null) line += ` | held ${Number(avg.PACKS_HELD).toFixed(0)}`;
+    if (avg.PACKS_FORCED != null) line += ` | forced ${Number(avg.PACKS_FORCED).toFixed(0)}`;
+    if (avg.SWEEPS_DROPPED != null) line += ` | sweeps dropped ${Number(avg.SWEEPS_DROPPED).toFixed(0)}`;
   }
   if (worker.type === 'particle' || worker.id === 'particle') {
     // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate and is the number that

@@ -680,12 +680,13 @@ test('the keyed rows that cast columns are the ones the full rows with the same 
   assert.ok(plain > 0);
 });
 
-// Pre-render asks the scan for records only while the kinds and frames scan finds a caster asking for its own way (main's
-// keyed rows carried no record and its full rows every one), or while Pixi still holds records to take back to the
-// default: some held one is not the default, or one moved after the frame Pixi took.
-test('pre-render works out records while a caster asks for a way, or until Pixi holds every one as the default', async () => {
-  // LW-2: the records are the shadows' pack's (pre-render's ShadowPack).
-  const pre = (await loadWorker('preRenderWorker.js', 'preRenderWorker'))._shadowPack;
+// The shadows' pack (pre-render's until LW-6, the lighting worker's since) asks the scan for records only while the kinds
+// and frames scan finds a caster asking for its own way (main's keyed rows carried no record and its full rows every
+// one), or while Pixi still holds records to take back to the default: some held one is not the default, or one moved
+// after the frame Pixi took.
+test('the shadows\' pack works out records while a caster asks for a way, or until Pixi holds every one as the default', async () => {
+  // LW-2: the records are the shadows' pack's (since LW-6 the lighting worker's ShadowPack).
+  const pre = (await loadWorker('lightingWorker.js', 'lightingWorker'))._shadowPack;
   const sm = await waysMemory();
   const B = sm.b.casterWays.block;
   const header = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
