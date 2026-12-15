@@ -37,6 +37,24 @@ decal work (LPC Blast with 500 characters: 5.4 ms a frame to none, the renderer 
 landed drop no longer waits 16 frames for its stain, and `particle.decalsMaxMegabytes` caps the floor in a big world.
 Every decoration is drawn by one path on the GPU, the ones attached to an entity too, with their parent's scale and flip.
 
+**Measured against v0.19.0** (measure:all on GitHub's machines, 2026-12-15; each worker's own ms a frame, nothing drawn;
+Linux x64 / Linux ARM; - is better; the decals scene changed with the release). The whole of it:
+`measures/2026-12-15-measure-v0-19-0-v0-20-0.json`.
+
+| | v0.19.0 | v0.20.0 | |
+|---|---|---|---|
+| decals*, particle | 1.52 / 1.32 ms | 0.01 / 0.01 ms | -99.6 / -99.6 % |
+| decals*, renderer | 0.89 / 0.84 ms | 0.52 / 0.54 ms | -41 / -39 % |
+| Predator crowd, physics | 11.91 / 6.43 ms | 11.31 / 6.14 ms | -4.7 / -1.5 % |
+| Predator, renderer | 0.83 / 0.91 ms | 0.97 / 1.08 ms | +17 / +13 % |
+| littleCity, renderer | 0.52 / 0.63 ms | 0.56 / 0.72 ms | +12 / +12 % |
+| Predator crowd, renderer | 3.32 / 2.12 ms | 3.50 / 2.24 ms | +3 / +8 % |
+| engine.wasm | 388.6 KB | 355.7 KB | -8.5 % |
+| production bundle (ESM) | 1671 KB (gzip 1255) | 1673 KB (gzip 1256) | +0.1 % |
+
+Of 114 kernels none moved on two machines (the median of all 0.0 %). What the renderer added in Predator and littleCity is
+open (E-659).
+
 - **Every decoration is drawn by one path on the GPU, the attached ones too** (DX-GPUDECO). The GPU places an attached
   decoration on its parent's pose of the frame, and sways it, as it already did for world decorations; no worker places
   or sways a decoration any more (the particle worker keeps the pool's count only). A decoration in a custom layer sways
