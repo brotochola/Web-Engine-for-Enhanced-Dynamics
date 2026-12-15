@@ -4,7 +4,7 @@
 // fixed card and its axis, opacity) in its depth, ShadowCaster.baseRadius in its tile offset, N-188's frame of its own in
 // its texture, scale and anchor. A keyed caster row is 7 floats and its statics are the sprite's, so those ways go by key:
 // pre-render's keyed scan works out each caster's record (gpuPack.c caster_way, gpuQueueLayout.js CASTER_WAY_*) and lists
-// the ones that moved since Pixi last took them (the keyed header's WAYS_DRAWN) after the GPU queue buffer's sun rows; the
+// the ones that moved since Pixi last took them (the keyed header's WAYS_DRAWN) after the light slot's sun rows; the
 // entity batch takes them into this table (a texel a key: an RGBA32UI texture on WebGL, a storage buffer on WebGPU) and
 // the shadow maps' keyed programs read it (spriteIndexed.js), the keyed columns' pick on the CPU too (sunShadowMap.js
 // compactKeyedColumnRows). A record changes when a game calls ShadowCaster's setters: a few a frame at most, so a frame
@@ -46,7 +46,7 @@ export class CasterWayTable {
 
   /**
    * Scan `frame`'s `count` updates from `list` (GPU_CASTER_WAY_UPDATE_WORDS u32 each: the key, then the record), unless
-   * it took that scan's already (a GPU queue buffer read again, or republished on a skipped shadow frame). A key past
+   * it took that scan's already (a light slot read again: LW-3, the same slot on frames the shadows skip). A key past
    * the table is left out.
    * @param {number} frame
    * @param {Uint32Array} list

@@ -316,9 +316,40 @@ Entities are routed to a layer's queue when `SpriteRenderer.layerMask` includes 
 | ------------------------------------------------- | ------ |
 | Pre_render (`readyFrame`), pixi (`consumedFrame`) | Both   |
 
-### Shadows
+### GPU queue (A / B, in the render-queue memory)
 
-There is no separate shadow queue. A sprite casts a shadow when its main-queue row has `shadowH > 0` (`shadowOffX` / `shadowOffY` are its anchor offsets, from `ShadowCaster`). Pre-render compacts those rows into the GPU caster lists, and Pixi draws sun shadows as a second pass over the same sprites.
+The rows pre-render packs for the GPU: two buffers, written and read on the main queue's double buffer (`renderQueueSync`), as regions of the render-queue memory (the shared `WebAssembly.Memory` the emit and pack kernels run on; `layout.gpuAByte` / `layout.gpuBByte`). Layout: `src/render/gpuQueueLayout.js` (`createGpuQueueViews`, `computeGpuQueueBufferSize`), version `GPU_QUEUE_VERSION` 10.
+
+| Region | Type | Holds |
+| ------ | ---- | ----- |
+| `header` | Int32 × 18 | `GPU_HDR_SPRITE`, `GPU_HDR_GLOW` (counts), `GPU_HDR_FLAGS` (`GPU_FLAG_*`), `GPU_HDR_VERSION`, `GPU_HDR_STATIC_GEN`, the indexed frame's words (`GPU_HDR_INDEXED_ROWS`, `GPU_HDR_SLOTS_GEN`) and its update lists' counts and bases (words 12 to 17). Words 2, 3, 4 and 11 are reserved (the shadow counts up to version 9), word 5 is unused; flags 8 and 64 are reserved (the shadow flags up to version 9) |
+| `sprites` | Float32 | the sprites' rows, or an indexed frame's poses, slots and statics |
+| `glow` | Float32 | the glows' rows |
+| `spriteGbuf` | Float32 | the sprites' G-buffer words (with a G-buffer) |
+| `spriteIxUpdates`, `spriteIxTexUpdates` | Uint32 | the indexed statics' update lists |
+
+| Writer            | Reader      |
+| ----------------- | ----------- |
+| Pre_render worker | Pixi worker |
+
+### Light slots (`lightState`, `lightSlotA`, `lightSlotB`, in the render-queue memory)
+
+The shadow rows, since version 10 of the GPU queue: one pack of them per slot, two slots. There is no shadow queue of entities: a sprite casts a shadow when its main-queue row has `shadowH > 0` (`shadowOffX` / `shadowOffY` are its anchor offsets, from `ShadowCaster`), and pre-render packs those rows into a slot as keyed caster rows. The regions exist when the scene has shadows (the stamp spec's `lightSlotBytes`, `computeLightSlotBytes` of the GPU queue's caps); they come after every other region of the memory, each on a cache line, and `layout.lightSlots` gives `{ stateByte, aByte, bByte, bytes }` (null without them). Layout: `src/render/lightSlots.js` (`createLightSlotViews`).
+
+| Region | Size | Layout |
+| ------ | ---- | ------ |
+| `lightState` | 64 bytes | Int32 × 16. Word 0 is the state word: bit 0 the newest complete slot, bits 1 and 2 the reader's holds on slots 0 and 1, bits 3 and up the number of the last publish (0: nothing published; it wraps past 0 to 1). The other words are free |
+| `lightSlotA`, `lightSlotB` | `computeLightSlotBytes(caps)` each, whole cache lines | `header` (Int32 × 16: `LIGHT_HDR_SUN`, `LIGHT_HDR_STAMP`, `LIGHT_HDR_CASTER_WAYS`, `LIGHT_HDR_STAMP_LIGHTS` (counts), `LIGHT_HDR_FLAGS` (`LIGHT_FLAG_KEYED_CASTERS`, `LIGHT_FLAG_PIECE_CASTERS`), `LIGHT_HDR_FRAME` (the queue frame the rows were made from), `LIGHT_HDR_VERSION`), `camera` (Float64 × 4: zoom, x, y, rotation), then the rows under the names the GPU queue had for them: `sun` (the sun's keyed caster rows), `sunWaysFrame` and `sunWays` (the keyed scan's number and its casters' ways updates), `stamp` (the lamps' stamp rows), `stampLightIdx` (Uint16: each stamp row's light), `stampLightIds` and `stampLightFade` (the stamp lights' entities and fades) |
+
+**Protocol:**
+
+1. Pre_render, in its frame, asks for the slot that is not the newest (`lightSlotToWrite`), packs into it, writes its header (`LIGHT_HDR_FRAME` = the queue frame it is building) and then publishes it (`lightSlotPublish`, a compare-exchange on the state word). A frame `lighting.updateInterval` skips, or whose keyed caster scan declined, publishes nothing: the newest slot keeps the last pack. With shadows off it publishes an empty pack (counts 0).
+2. Pixi, when it takes queue frame F, picks its slot (`lightSlotForFrame`): the newest if its `LIGHT_HDR_FRAME` is F or older, else the other one (pre-render may already have packed F + 1). Before the first publish it reads an empty slot. It holds no slot: the queue's backpressure keeps pre-render from building F + 2, which would write F's slot, until Pixi gives F back after its present.
+3. The holds (`lightSlotAcquire` / `lightSlotRelease`) are for a writer that does not wait on the queue (the lighting worker's plan, LW-6); nothing takes them yet.
+
+| Writer            | Reader      |
+| ----------------- | ----------- |
+| Pre_render worker | Pixi worker |
 
 ### `entityTextureData`
 
@@ -732,6 +763,8 @@ The big picture. Who writes what, who reads what.
 | Render queues (main + custom layers)          | Pre_render worker                                                                            | Pixi worker                                  |
 | Custom layer render queues                    | Pre_render worker                                                                            | Pixi worker                                  |
 | Render queue sync                             | Pre_render + pixi (Atomics)                                                                  | Both                                         |
+| GPU queue (A / B)                             | Pre_render worker                                                                            | Pixi worker                                  |
+| Light slots (shadow rows) and their state word | Pre_render worker (the slots and their publish)                                            | Pixi worker                                  |
 | Entity texture data                           | Pre_render worker                                                                            | Pixi worker                                  |
 | Layer config SAB                              | Main thread (once at init); any thread (`layer.alpha`)                                       | All workers; pixi (alpha dirty poll)         |
 | Layer uniform SABs                            | Any thread (`setUniform`)                                                                    | Pixi worker                                  |

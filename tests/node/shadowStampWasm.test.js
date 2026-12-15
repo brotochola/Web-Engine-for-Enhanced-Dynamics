@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 
 import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { computeBufferSize } from '../../src/render/renderQueueLayout.js';
+import { computeLightSlotBytes } from '../../src/render/lightSlots.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { stampLightRangeWasm } from '../../src/render/shadowStampClient.js';
@@ -69,7 +70,7 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
   const lighting = { enabled: true, shadows: true, maxShadowCastingLights: LIGHTS, maxShadowsPerLight: 64, maxShadowsPerEntity: PER_ENTITY, maxLights: 64 };
   const caps = gpuQueueCaps(MAX, lighting);
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(N),
-    { maxSun: caps.maxSun, maxPerEntity: PER_ENTITY, maxLights: LIGHTS });
+    { maxSun: caps.maxSun, maxPerEntity: PER_ENTITY, maxLights: LIGHTS, lightSlotBytes: computeLightSlotBytes(caps) });
   const buffers = {
     componentData: { ...coreComponentData(N), ...emitSpriteBuffers(m).componentData, ShadowCaster: new SharedArrayBuffer(ShadowCaster.getBufferSize(N)) },
     componentDataByte: emitSpriteBuffers(m).componentDataByte,
@@ -101,7 +102,8 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
   const pack = worker._shadowPack;
   const bound = pack._stampWasm;
   assert.ok(bound, 'the worker bound the stamp kernel');
-  const dst = worker.gpuQueueBuffers[0];
+  // LW-3: the shadow rows go into pre-render's light slots (they left the GPU queue).
+  const dst = worker._lightSlotViews[0];
   assert.equal(dst.sun.buffer, m.buffer, 'the sun rows are in the memory');
   const r = rng(0xfa11);
   for (let k = 0; k < 12; k++) {

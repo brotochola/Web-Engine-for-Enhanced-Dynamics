@@ -1,6 +1,6 @@
 // The WASM shadow-caster stamp (E-76 W23, E-114): loads shadowStamp.wasm onto the render-queue memory and runs
 // the stamp there with the bits of the JS one it replaced (stampLightRange, now tests/reference/shadowStamp.mjs). The
-// sun rows and the stamp output are the GPU queue's regions of that memory, and the scratch and a light table are
+// sun rows and the stamp output are a light slot's regions of that memory (LW-3), and the scratch and a light table are
 // its stamp regions (renderQueueMemoryRegions). It is pre-render's only stamp: a call it cannot take (an array
 // elsewhere, or more casters, lights or slots per entity than the regions were made for) is an error. It stamps the
 // rows pre-render writes, keyed caster rows (gpuQueueLayout.js GPU_KEYED_CASTER_FLOATS) into keyed stamp rows

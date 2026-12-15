@@ -1,5 +1,5 @@
 // N-212: a lamp near the cut of maxShadowCastingLights fades its map shadow too. Pre-render publishes each stamp light's
-// fade beside its id (the GPU queue's stampLightFade); a real Pixi worker reads it with the lamp's tile and writes it in
+// fade beside its id (a light slot's stampLightFade); a real Pixi worker reads it with the lamp's tile and writes it in
 // the light data's fourth row (1 for every other light), which lightingBasic's lampVisibility takes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,9 +8,10 @@ import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { lightDataTextureFloatCount } from '../../src/util/utils.js';
+import { gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import {
-  computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, GPU_HDR_STAMP, GPU_HDR_STAMP_LIGHTS,
-} from '../../src/render/gpuQueueLayout.js';
+  LIGHT_HDR_STAMP, LIGHT_HDR_STAMP_LIGHTS, computeLightSlotBytes, createLightSlotViews,
+} from '../../src/render/lightSlots.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { LAMP_SPAN_SPARE, lampRectCode, lampSpan, lampSpanStep } from '../../src/render/lampShadowMap.js';
 
@@ -37,14 +38,15 @@ function world() {
   LightEmitter.elevation.set([80, 80, 0, 0]);
 }
 
-test('N-212: the GPU queue holds a fade a stamp light, after every other region', () => {
+// LW-3: the stamp lights' ids and fades left the GPU queue with the rest of the shadow rows, for a light slot.
+test('N-212: a light slot holds a fade a stamp light, after every other region', () => {
   const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 8 });
-  const bytes = computeGpuQueueBufferSize(caps);
-  const views = createGpuQueueViews(new SharedArrayBuffer(bytes), caps);
+  const bytes = computeLightSlotBytes(caps);
+  const views = createLightSlotViews(new SharedArrayBuffer(bytes), caps, 0);
   assert.equal(views.stampLightFade.length, 8);
-  assert.equal(views.byteLength, bytes);
+  assert.equal(bytes, (views.byteLength + 63) & ~63, 'the slot\'s regions, on whole cache lines');
   const fadeEnd = views.stampLightFade.byteOffset + views.stampLightFade.byteLength;
-  assert.equal(fadeEnd, bytes, 'last, so the regions before it stay where they were');
+  assert.equal(fadeEnd, views.byteLength, 'last, so the regions before it stay where they were');
 });
 
 test('N-212: Pixi writes a lamp\'s fade in its fourth row, 1 for a light without a tile', async () => {
@@ -57,13 +59,13 @@ test('N-212: Pixi writes a lamp\'s fade in its fourth row, 1 for a light without
   px.lighting.faceIdsOn = false;
   // Pre-render's stamp lights this frame: light 1 has tile 0 and fades at 0.25.
   const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 4 });
-  const gpu = createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps);
-  gpu.stampLightIds[0] = 1;
-  gpu.stampLightFade[0] = 0.25;
-  gpu.header[GPU_HDR_STAMP_LIGHTS] = 1;
+  const slot = createLightSlotViews(new SharedArrayBuffer(computeLightSlotBytes(caps)), caps, 0);
+  slot.stampLightIds[0] = 1;
+  slot.stampLightFade[0] = 0.25;
+  slot.header[LIGHT_HDR_STAMP_LIGHTS] = 1;
   // A caster stamped for it (OL-5: without a stamp row or a volume a lamp takes no tile).
-  gpu.header[GPU_HDR_STAMP] = 1;
-  px._gpuQueueRead = gpu;
+  slot.header[LIGHT_HDR_STAMP] = 1;
+  px._lightRead = slot;
   px.lampMap._uploadTiles = () => {};
   px.lampMap.readTiles();
   assert.equal(px.lighting.lampTileOf[1], 0);
@@ -97,7 +99,7 @@ test('N-212: Pixi writes a lamp\'s fade in its fourth row, 1 for a light without
   LightEmitter.shadowRange[1] = 0;
 
   // The next frame, the lamp out of the cut's band: back to 1.
-  gpu.stampLightFade[0] = 1;
+  slot.stampLightFade[0] = 1;
   px.lampMap.readTiles();
   px.lighting.updateLighting();
   assert.equal(d[MAX_LIGHTS * 12 + lamp * 4], 1);
@@ -105,7 +107,7 @@ test('N-212: Pixi writes a lamp\'s fade in its fourth row, 1 for a light without
   // lighting.lampShadowAlpha: its shadows take out that share of its light (the fade times it); a light without a tile
   // keeps 1.
   px.lighting.lampShadowAlpha = 0.6;
-  gpu.stampLightFade[0] = 0.5;
+  slot.stampLightFade[0] = 0.5;
   px.lampMap.readTiles();
   px.lighting.updateLighting();
   assert.equal(d[MAX_LIGHTS * 12 + lamp * 4], Math.fround(0.5 * 0.6));
@@ -116,17 +118,17 @@ test('N-212: a light that loses its tile goes back to fade 1', async () => {
   world();
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
   const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 4 });
-  const gpu = createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps);
-  gpu.stampLightIds[0] = 1;
-  gpu.stampLightFade[0] = 0.5;
-  gpu.header[GPU_HDR_STAMP_LIGHTS] = 1;
-  gpu.header[GPU_HDR_STAMP] = 1;
-  px._gpuQueueRead = gpu;
+  const slot = createLightSlotViews(new SharedArrayBuffer(computeLightSlotBytes(caps)), caps, 0);
+  slot.stampLightIds[0] = 1;
+  slot.stampLightFade[0] = 0.5;
+  slot.header[LIGHT_HDR_STAMP_LIGHTS] = 1;
+  slot.header[LIGHT_HDR_STAMP] = 1;
+  px._lightRead = slot;
   px.lampMap._uploadTiles = () => {};
   px.lampMap.readTiles();
   assert.equal(px.lighting.lampFadeOf[1], 0.5);
-  gpu.stampLightIds[0] = 0;
-  gpu.stampLightFade[0] = 0.75;
+  slot.stampLightIds[0] = 0;
+  slot.stampLightFade[0] = 0.75;
   px.lampMap.readTiles();
   assert.equal(px.lighting.lampTileOf[1], -1);
   assert.equal(px.lighting.lampFadeOf[1], 1);
@@ -164,12 +166,12 @@ test('E-593: a lamp whose reach is much wider than the view spans the floor in v
   px._renderCameraY = 0;
   px._groundInvScaleY = 1;
   const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 4 });
-  const gpu = createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps);
-  gpu.stampLightIds.set([1, 0]);
-  gpu.stampLightFade.set([0.5, 1]);
-  gpu.header[GPU_HDR_STAMP_LIGHTS] = 2;
-  gpu.header[GPU_HDR_STAMP] = 1;
-  px._gpuQueueRead = gpu;
+  const slot = createLightSlotViews(new SharedArrayBuffer(computeLightSlotBytes(caps)), caps, 0);
+  slot.stampLightIds.set([1, 0]);
+  slot.stampLightFade.set([0.5, 1]);
+  slot.header[LIGHT_HDR_STAMP_LIGHTS] = 2;
+  slot.header[LIGHT_HDR_STAMP] = 1;
+  px._lightRead = slot;
   px.lampMap._uploadTiles = () => {};
   px.lampMap.readTiles();
   const step = px.lighting.lampSpanOf[1];

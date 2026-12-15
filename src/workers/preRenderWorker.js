@@ -49,6 +49,9 @@ import { bindGpuPack, packKeyedAllByRowWasm } from '../render/gpuPackClient.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
 import { bindShadowStamp } from '../render/shadowStampClient.js';
 import { ShadowPack, assertKeyedSunRegionFits, keyedCastersLive, sunFrameTables } from '../render/shadowPack.js';
+import {
+    LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, lightSlotPublish, lightSlotToWrite, writeLightSlotHeader,
+} from '../render/lightSlots.js';
 import { PrefixSort } from '../util/sortPrefix.js';
 import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeRootColumns } from './preRenderCollectClient.js';
 import {
@@ -83,9 +86,7 @@ import { ANIM_CLIP_MAX } from '../render/animRecord.js';
 import {
     GPU_SPACE_WORLD,
     GPU_FLAG_SORTED,
-    GPU_FLAG_KEYED_CASTERS,
     GPU_FLAG_GBUF,
-    GPU_FLAG_PIECE_CASTERS,
     GPU_FLAG_KEYED,
     GPU_FLAG_KEYED_DECLINED,
     GPU_FLAG_GBUF_STATICS,
@@ -140,6 +141,8 @@ const EMPTY_U32 = new Uint32Array(0);
 const EMPTY_I32 = new Int32Array(0);
 const EMPTY_F64 = new Float64Array(0);
 const EMPTY_I16 = new Int16Array(0);
+/** LW-3: the light slots' placeholder until initialize() binds the scene's (no rows, never written). */
+const EMPTY_LIGHT_SLOT = emptyLightSlotViews();
 
 /**
  * E-07. Kinds of animation-row source, as numeric tags.
@@ -554,9 +557,16 @@ class PreRenderWorker extends AbstractWorker {
         this.visibleLightsData = null;
 
         this.shadowsEnabled = false;
-        // LW-2: the shadows' pack (the sun's and the lamps' casters into the GPU queue, the stamp lights), bound at init
-        // (ShadowPack.bind) and run by _packGpuShadows with this frame's inputs.
+        // LW-2: the shadows' pack (the sun's and the lamps' casters, the stamp lights), bound at init (ShadowPack.bind) and
+        // run by _packGpuShadows with this frame's inputs.
         this._shadowPack = new ShadowPack();
+        // LW-3: the two light slots its rows go to (lightSlots.js createLightSlotViews, regions of the render-queue memory:
+        // renderQueueLayout.lightSlots), the state word (word 0 of their state line), whether the scene has them
+        // (_bindLightSlots), and the frames the reader held the slot to write (none before LW-6: Pixi holds no slot yet).
+        this._lightSlotViews = [EMPTY_LIGHT_SLOT, EMPTY_LIGHT_SLOT];
+        this._lightState = new Int32Array(LIGHT_STATE_WORDS);
+        this._lightSlotsOn = false;
+        this._lightSlotHeldFrames = 0;
 
         // GC OPTIMIZATION: Pre-allocated buffer for Y-sorted light indices
         // Entity ids as Uint32, visibleLightsData's type, so their map never changes (as arrays, buenosaires showed 124
@@ -1040,7 +1050,7 @@ class PreRenderWorker extends AbstractWorker {
                 // E-114: the shadow stamp in WASM, where its scratch and light table are stamp regions (made with
                 // shadows and sun casters; without them nothing is stamped). The shadows' pack holds it.
                 packQueue = { maxItems, stamp: stampBound };
-                this._gpuCounts = { sprite: 0, glow: 0, sun: 0, stamp: 0 };
+                this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 };
                 this._gpuPainter = this._ySort && this._gpuPainterWasm ? createWasmPainterState(this._gpuPainterWasm) : null;
             }
 
@@ -1148,6 +1158,9 @@ class PreRenderWorker extends AbstractWorker {
             packLightCap = lightCap;
         }
 
+        // LW-3: the light slots its rows go to (an init without them lets go of the last scene's).
+        this._bindLightSlots(data);
+
         // LW-2: the shadows' pack takes this scene's inputs (what an init without a block leaves stays bound).
         this._shadowPack.bind({
             shadowsEnabled: this.shadowsEnabled,
@@ -1202,6 +1215,37 @@ class PreRenderWorker extends AbstractWorker {
                 poses: this,
             });
         }
+    }
+
+    /**
+     * LW-3: the two light slots' views (sized by the GPU queue's caps: they hold its shadow regions up to its version 9)
+     * and their state word, from the render-queue memory's layout.lightSlots, which a scene with shadows has (laid out with
+     * the stamp). A scene without them lets go of the last scene's. A scene that asks for shadows (data.shadows) with a GPU
+     * queue that has room for sun rows (the stamp spec's condition) and no light slots: an error, the rows would have
+     * nowhere to go.
+     */
+    _bindLightSlots(data) {
+        const at = data.renderQueueLayout ? data.renderQueueLayout.lightSlots || null : null;
+        const gpu = data.gpuQueue;
+        const gpuQueueOn = !!(gpu && gpu.dataA && gpu.dataB && gpu.caps);
+        if (at === null || !gpuQueueOn || !data.renderQueueMemory) {
+            if (data.shadows && data.shadows.enabled && gpuQueueOn && (gpu.caps.maxSun | 0) > 0) {
+                throw new Error('[PRE_RENDER] shadows are on, and the render-queue memory has no light slots '
+                    + '(renderQueueLayout.lightSlots, from the stamp spec\'s lightSlotBytes): the shadow rows have nowhere to go');
+            }
+            this._lightSlotViews = [EMPTY_LIGHT_SLOT, EMPTY_LIGHT_SLOT];
+            this._lightState = new Int32Array(LIGHT_STATE_WORDS);
+            this._lightSlotsOn = false;
+            return;
+        }
+        const buffer = data.renderQueueMemory.buffer;
+        this._lightSlotViews = [
+            createLightSlotViews(buffer, gpu.caps, at.aByte),
+            createLightSlotViews(buffer, gpu.caps, at.bByte),
+        ];
+        this._lightState = new Int32Array(buffer, at.stateByte, LIGHT_STATE_WORDS);
+        this._lightSlotsOn = true;
+        this._lightSlotHeldFrames = 0;
     }
 
     /**
@@ -3215,12 +3259,23 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * LW-2: the shadows' pack (src/render/shadowPack.js) on this frame's inputs: the GPU queue buffer and the slot's rows,
-     * the frame number and lighting's interval, the camera and the canvas, the entities' frames, the collector's rows, the
-     * piece roots' flag and the detail flag. Its stamp lights' timer is STAMP_LIGHTS_MS.
-     * @returns {object} ShadowPack.pack's result
+     * LW-2: the shadows' pack (src/render/shadowPack.js) on this frame's inputs: the render-queue slot's rows, the frame
+     * number and lighting's interval, the camera and the canvas, the entities' frames, the collector's rows, the piece roots'
+     * flag and the detail flag. Its stamp lights' timer is STAMP_LIGHTS_MS. LW-3: into the light slot that is not the newest
+     * (lightSlotToWrite), and after a pack the slot's header (the counts and flags, the queue frame this frame builds, the
+     * camera) and its publish, the header first. A frame the pack skips (lighting.updateInterval) or whose keyed scan
+     * declined publishes nothing: the newest slot keeps the last pack, which Pixi picks. A slot the reader holds is not
+     * written (no reader holds one before LW-6): nothing packed, counted in _lightSlotHeldFrames.
+     * @returns {object|null} ShadowPack.pack's result; null when the slot was held
      */
-    _packGpuShadows(dst, q) {
+    _packGpuShadows(q) {
+        const state = this._lightState;
+        const slot = lightSlotToWrite(state, 0);
+        if (slot < 0) {
+            this._lightSlotHeldFrames++;
+            return null;
+        }
+        const dst = this._lightSlotViews[slot];
         const pack = this._shadowPack;
         const input = pack.input;
         input.dst = dst;
@@ -3242,6 +3297,10 @@ class PreRenderWorker extends AbstractWorker {
         input.collectDetailedStats = this.collectDetailedStats;
         const res = pack.pack();
         this.stampLightsTimeThisFrame = pack.stampLightsTimeThisFrame;
+        if (res.packed) {
+            writeLightSlotHeader(dst, res, input.frame, camera);
+            lightSlotPublish(state, 0, slot);
+        }
         return res;
     }
 
@@ -3406,17 +3465,14 @@ class PreRenderWorker extends AbstractWorker {
             this.spritePackTimeThisFrame = ms > 0 ? ms : 0;
         }
         const tShadows = detail ? performance.now() : 0;
-        const shadows = this._packGpuShadows(dst, q);
-        const counts = this._gpuCounts || (this._gpuCounts = {});
+        // LW-3: the shadow rows go to a light slot of their own (_packGpuShadows publishes it), not into this buffer: its
+        // header holds the sprites' words alone.
+        if (this._lightSlotsOn) this._packGpuShadows(q);
+        const counts = this._gpuCounts || (this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 });
         counts.sprite = sprites.sprite | 0;
         counts.glow = sprites.glow | 0;
-        counts.sun = shadows.sun | 0;
-        counts.stamp = shadows.stamp | 0;
-        counts.stampLights = shadows.stampLights | 0;
-        counts.casterWays = shadows.ways | 0;
-        counts.flags = (sprites.flags | 0) | (shadows.keyed ? GPU_FLAG_KEYED_CASTERS : 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
-            (this._gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0) |
-            (shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
+        counts.flags = (sprites.flags | 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
+            (this._gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0);
         // DX-ONEPATH step 1(c): a keyed frame's updates and texture updates.
         const keyed = this._packKeyedUsed;
         counts.ixUpdates = keyed ? this._packKeyedUpdates : -1;

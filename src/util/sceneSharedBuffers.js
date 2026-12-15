@@ -53,6 +53,7 @@ import { RendererControl } from '../core/rendererControl.js';
 import { Layer } from '../core/layer.js';
 import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
+import { computeLightSlotBytes } from '../render/lightSlots.js';
 import {
   SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, keyedStaticsNeed,
   preRenderKeyedPack,
@@ -616,13 +617,15 @@ export function renderQueueMemorySpec(scene) {
     && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null));
   const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed, keyedPack);
   const emit = emitBlocks(scene);
-  // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config.
+  // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config. LW-3: and the two light
+  // slots the shadow rows go to, sized by the GPU queue's caps (maxSun, maxStamp, maxStampLights).
   const lighting = config.lighting || {};
   const stamp = lighting.shadows && (gpuCaps.maxSun | 0) > 0
     ? {
         maxSun: gpuCaps.maxSun | 0,
         maxPerEntity: lighting.maxShadowsPerEntity | 0,
         maxLights: lighting.maxShadowCastingLights | 0,
+        lightSlotBytes: computeLightSlotBytes(gpuCaps),
       }
     : null;
   // W9d: Pixi packs the sprite rows itself (packGpuSprites 'pixi'), with the pack kernel, on rows of its own in this

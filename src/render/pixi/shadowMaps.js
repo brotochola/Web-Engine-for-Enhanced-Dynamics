@@ -28,16 +28,10 @@ import {
   State,
   UniformGroup,
 } from '../../vendor/pixi.min.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../gpuQueueLayout.js';
 import {
-  GPU_FLAG_KEYED_CASTERS,
-  GPU_FLAG_PIECE_CASTERS,
-  GPU_HDR_FLAGS,
-  GPU_HDR_STAMP,
-  GPU_HDR_SUN,
-  GPU_HDR_CASTER_WAYS,
-  GPU_KEYED_CASTER_FLOATS,
-  GPU_KEYED_STAMP_FLOATS,
-} from '../gpuQueueLayout.js';
+  LIGHT_FLAG_KEYED_CASTERS, LIGHT_FLAG_PIECE_CASTERS, LIGHT_HDR_CASTER_WAYS, LIGHT_HDR_FLAGS, LIGHT_HDR_STAMP, LIGHT_HDR_SUN,
+} from '../lightSlots.js';
 import { rtPixelSize } from '../gpuShadowCasters.js';
 import { TEX_LUT_FLOATS } from '../instancedSpriteBatch.js';
 import { KeyedCasterRows, keyedRowsTallestZ } from '../keyedCasterRows.js';
@@ -211,22 +205,24 @@ export class PixiShadowMaps {
     const batch = this.worker.gpuCasterBatch;
     if (!batch || !this.shadowSourcesLoaded()) return;
 
-    const gpu = this.worker._gpuQueueRead;
+    // LW-3: this frame's light slot (the worker's pick when it took the queue frame: _pickLightSlot), never null.
+    const slot = this.worker._lightRead;
+    const header = slot.header;
     // DBG-1: the sun and stamp rows are the entities' (pre-render takes them from the render queue), so a hidden entities
     // layer casts nothing. Volumes cast on their own.
-    const castersShown = !!(gpu && gpu.header) && layerIsVisible(Layer.entitiesId);
-    const sunN = castersShown ? (gpu.header[GPU_HDR_SUN] | 0) : 0;
-    const stampN = castersShown ? (gpu.header[GPU_HDR_STAMP] | 0) : 0;
+    const castersShown = layerIsVisible(Layer.entitiesId);
+    const sunN = castersShown ? (header[LIGHT_HDR_SUN] | 0) : 0;
+    const stampN = castersShown ? (header[LIGHT_HDR_STAMP] | 0) : 0;
     // E-191 step 2: pre-render's sun and stamp rows are keyed caster rows (a pose, a key, the shadow terms; a stamp's
     // light) when it found Pixi's statics recent.
-    const keyedRows = gpu && gpu.header ? ((gpu.header[GPU_HDR_FLAGS] | 0) & GPU_FLAG_KEYED_CASTERS) !== 0 : false;
+    const keyedRows = ((header[LIGHT_HDR_FLAGS] | 0) & LIGHT_FLAG_KEYED_CASTERS) !== 0;
     // DX-ONEPATH item 4: the casters' own ways pre-render listed with them, into the entity batch's records by key
     // (casterWays.js), which the keyed programs and the keyed columns' pick read. A scan's list is taken once.
     if (keyedRows && this.worker.entitiesBatch) {
-      this.worker.entitiesBatch.takeCasterWays(gpu.sunWaysFrame[0] >>> 0, gpu.sunWays, gpu.header[GPU_HDR_CASTER_WAYS] | 0);
+      this.worker.entitiesBatch.takeCasterWays(slot.sunWaysFrame[0] >>> 0, slot.sunWays, header[LIGHT_HDR_CASTER_WAYS] | 0);
     }
     // DX-GPUANIM phase 6 step 7: and piece roots among them, which the keyed commit expands into their layers' rows.
-    const pieceRows = gpu && gpu.header ? ((gpu.header[GPU_HDR_FLAGS] | 0) & GPU_FLAG_PIECE_CASTERS) !== 0 : false;
+    const pieceRows = ((header[LIGHT_HDR_FLAGS] | 0) & LIGHT_FLAG_PIECE_CASTERS) !== 0;
     this.worker._gpuCastersThisFrame = sunN;
 
     const screenScale = (this.worker._renderZoom || 1) * this.worker.lighting.shadowPixelScale();
@@ -235,7 +231,7 @@ export class PixiShadowMaps {
     const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > Sun.SHADOW_MIN_INTENSITY && Sun.shadowAlpha > 0;
     this.sunMapDrew = false;
     if (this.worker._sunMapOn) {
-      if (sunOn && (sunN > 0 || this._volumesCast()) && this._drawSunMap(batch, gpu, sunN, screenScale, keyedRows, pieceRows)) {
+      if (sunOn && (sunN > 0 || this._volumesCast()) && this._drawSunMap(batch, slot, sunN, screenScale, keyedRows, pieceRows)) {
         this.sunMapDrew = true;
       }
       this._clearSunMapIfEmpty();
@@ -247,10 +243,10 @@ export class PixiShadowMaps {
       if (stampN > 0) {
         // DX-SHADOW3D (F7): each lamp's casters into its tile of the lamps' map; the light pass takes each lamp out alone.
         // E-395: keyed stamp rows too.
-        lampMap.mapDrew = lampMap.draw(gpu, stampN, keyedRows, pieceRows);
+        lampMap.mapDrew = lampMap.draw(slot, stampN, keyedRows, pieceRows);
       } else if ((lampMap.tileCount | 0) > 0) {
         // OL-5: lamps with tiles and no stamp row (no sprite caster in any lamp's reach): the volumes alone.
-        lampMap.mapDrew = lampMap.drawVolumes(gpu);
+        lampMap.mapDrew = lampMap.drawVolumes(slot);
       }
       if (!lampMap.mapDrew) lampMap.clearIfEmpty();
       this.worker._gpuShadowLightsThisFrame = lampMap.tileCount | 0;
@@ -398,16 +394,16 @@ export class PixiShadowMaps {
   /**
    * DX-SHADOW3D: this frame's sun rows drawn into the sun's map (a depth test keeps the highest point): pre-render's keyed
    * caster rows through the map's keyed program (_sunMapKeyedMeshFor), the rows that cast columns through the keyed
-   * columns pass, the lathes' (latheCasters.js), then the volumes.
+   * columns pass, the lathes' (latheCasters.js), then the volumes. `slot`: this frame's light slot (LW-3).
    * @returns {boolean} whether it drew
    */
-  _drawSunMap(batch, gpu, sunN, screenScale, keyedRows = false, pieceRows = false) {
+  _drawSunMap(batch, slot, sunN, screenScale, keyedRows = false, pieceRows = false) {
     const shaders = this.worker._engineShaders;
     if (!(this.worker._useWebGpu ? shaders?.shadowWgsl : shaders?.shadowVert && shaders?.sunMapFrag)) return false;
     // Made here, to the margins the sun asks for now.
     this.worker.lighting.writeFaceSun();
     sunMapTerms(this.worker.lighting.faceSun, this.sunMapTerms, Sun.shadowMaxLengthRatio);
-    this._fitSunMap(screenScale, keyedRows && sunN > 0 ? keyedRowsTallestZ(gpu.sun, sunN) : 0);
+    this._fitSunMap(screenScale, keyedRows && sunN > 0 ? keyedRowsTallestZ(slot.sun, sunN) : 0);
     if (this.sunMapUniforms === null) this._makeSunMapPasses();
     // N-190: with no sprite caster's row this frame the volumes still cast (a scene of boxes alone): the cards' and the
     // columns' passes are left out, the map is cleared by the first of what draws. A frame without keyed rows has no
@@ -417,7 +413,7 @@ export class PixiShadowMaps {
     if (keyedRows && sunN > 0) {
       const keyedMesh = this._sunMapKeyedMeshFor(batch);
       if (keyedMesh === null) return false;
-      const geometry = batch.commit(gpu.sun, sunN, GPU_KEYED_CASTER_FLOATS, null, pieceRows);
+      const geometry = batch.commit(slot.sun, sunN, GPU_KEYED_CASTER_FLOATS, null, pieceRows);
       if (geometry !== null) {
         keyedMesh.geometry = geometry;
         rows = geometry.instanceCount | 0;

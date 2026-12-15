@@ -279,8 +279,9 @@ pre-render worker.
    `layerMask` bits pick: the entities' queue, another sprite-queue layer's own
    queue, or none (density layers). A main queue that overflows warns once (raise `renderer.maxVisibleRenderables`).
 6. Build the custom layers' queues (the same layout, sized by `config.layers[name].maxItems`; an overflow warns once).
-7. List the lights in view (`visibleLightsData`) and pack the GPU queue: the shadow casters for the sun and the lamps
-   and, when `preRender.packGpuSprites` is `'preRender'`, the sprites' rows (by default the renderer packs those).
+7. List the lights in view (`visibleLightsData`), pack the shadow casters for the sun and the lamps into a light slot
+   and publish it (on the frames `lighting.updateInterval` packs them), and, when `preRender.packGpuSprites` is
+   `'preRender'`, pack the sprites' rows into the GPU queue (by default the renderer packs those).
 8. With `lighting.walls`, sweep each light's walls into a visibility polygon and publish it as a row the light pass
    reads. The sweep's pools are bounded: an overflow gives that light full-circle visibility (no wall stops it), with a
    one-time warning, instead of a corrupt polygon.
@@ -303,7 +304,7 @@ It reads the pose snapshot and marks it taken (`poseSync`), the component column
 `SpriteRenderer`, `Collider`, `ShadowCaster`, `LightEmitter`, `DecorationComponent`, the character and mesh
 components), the particle worker's visible decorations, LiquidFun's particles, `cameraData`, the sun, the lighting
 controls and the layers' config. It writes the render queues (`renderQueueDataA/B` with their camera, the main and each
-custom layer's), the GPU queue, `visibleLightsData`, the wall rows, the mesh poses, `entityTextureData`,
+custom layer's), the GPU queue, the light slots, `visibleLightsData`, the wall rows, the mesh poses, `entityTextureData`,
 `renderQueueSync` (frame published), `preRenderStats` and its frame-rate slot.
 
 ---
@@ -334,9 +335,9 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
 2. **Take the next queue.** With `renderer.waitForQueue` (default on) it waits for the queue pre-render publishes this
    refresh. It takes the oldest unread queue, not the newest (pre-render publishes inside the same refresh, and
    jumping to the newest would skip one queue and repeat the next), and with it the matching camera, the pose snapshot
-   pre-render built that queue from, and the mesh poses. The world decorations that changed since (their dirty marks,
-   which it clears) are copied into its copy of them on the GPU. The queue goes back to pre-render once the frame has
-   read it.
+   pre-render built that queue from, the mesh poses, and the light slot whose shadow rows go with it. The world
+   decorations that changed since (their dirty marks, which it clears) are copied into its copy of them on the GPU. The
+   queue goes back to pre-render once the frame has read it.
 3. **Every frame:** apply the renderer's live controls (`renderer.renderScale`, `renderer.autoQuality`,
    `renderer.atlasMipmapFilter`), move the camera, read the GPU particles of every thread's ring and the bullets' ends,
    apply the layers' alpha, blend and z changes (each a dirty flag it clears), and keep the floor's decals: it drains

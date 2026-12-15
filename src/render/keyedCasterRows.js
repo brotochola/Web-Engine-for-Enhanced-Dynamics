@@ -94,8 +94,8 @@ export class KeyedCasterRows {
    * `count` keyed caster rows of `floats` floats (GPU_KEYED_CASTER_FLOATS, or GPU_KEYED_STAMP_FLOATS with the light) from
    * `src` into the next ring slot, and their geometry (the maps' keyed programs' attributes over them), or null for none
    * or more than it holds. E-395: `tiles`, a stamp row's lamp's tile (stampLightIdx), goes into its light's z + 1, which
-   * the lamps' programs read as the tile. `pieces` (the header's GPU_FLAG_PIECE_CASTERS) when piece roots' rows are among
-   * them.
+   * the lamps' programs read as the tile. `pieces` (the light slot's LIGHT_FLAG_PIECE_CASTERS) when piece roots'
+   * rows are among them.
    * @returns {Geometry|null}
    */
   commit(src, count, floats, tiles = null, pieces = false) {

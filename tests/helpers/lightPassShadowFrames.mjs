@@ -18,9 +18,13 @@ import { Query } from '../../src/core/query.js';
 import { LightingControl } from '../../src/core/lightingControl.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import {
-  GPU_CASTER_WAY_UPDATE_WORDS, GPU_HDR_CASTER_WAYS, GPU_HDR_STAMP, GPU_HDR_STAMP_LIGHTS, GPU_HDR_SUN,
+  GPU_CASTER_WAY_UPDATE_WORDS,
   GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps,
 } from '../../src/render/gpuQueueLayout.js';
+import {
+  LIGHT_HDR_CASTER_WAYS, LIGHT_HDR_STAMP, LIGHT_HDR_STAMP_LIGHTS, LIGHT_HDR_SUN, LIGHT_STATE_WORDS, computeLightSlotBytes,
+  createLightSlotViews, lightSlotForFrame,
+} from '../../src/render/lightSlots.js';
 import { keyedSunPoolWords, keyedSunTableSizes } from '../../src/render/gpuPackClient.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
@@ -115,7 +119,8 @@ async function bootShadows() {
     keyedSunPoolWords: poolWords,
     casterWays: N,
     pixiKeyed: true,
-  }), { maxSun: caps.maxSun, maxPerEntity: LIGHTING.maxShadowsPerEntity, maxLights: LIGHTING.maxShadowCastingLights });
+  }), { maxSun: caps.maxSun, maxPerEntity: LIGHTING.maxShadowsPerEntity, maxLights: LIGHTING.maxShadowCastingLights,
+    lightSlotBytes: computeLightSlotBytes(caps) });
   const e = m.layout.emit;
   for (const C of [Transform, SpriteRenderer, ShadowCaster, DirectionalSprite, LightEmitter]) C.clearArrays();
   const lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
@@ -170,7 +175,11 @@ async function bootShadows() {
   LightingControl.bind(lightingControl);
   const views = [createGpuQueueViews(m.buffer, caps, m.layout.gpuAByte), createGpuQueueViews(m.buffer, caps, m.layout.gpuBByte)];
   const keyed = new Uint32Array(m.buffer, e.keyHeaderByte, PIXI_KEYED_HEADER_WORDS);
-  return { worker, m, caps, views, keyed, frames };
+  // LW-3: the light slots, as Pixi views them (the shadow rows' place since the GPU queue's version 10).
+  const at = m.layout.lightSlots;
+  const slots = [createLightSlotViews(m.buffer, caps, at.aByte), createLightSlotViews(m.buffer, caps, at.bByte)];
+  const lightState = new Int32Array(m.buffer, at.stateByte, LIGHT_STATE_WORDS);
+  return { worker, m, caps, views, keyed, frames, slots, lightState };
 }
 
 /** The scene's entities: lights 0..9 (cones, a leaning one, one off, one on the floor, one far away), casters after. */
@@ -341,14 +350,16 @@ export function shadowFrames() {
 }
 
 /**
- * A frame's rows where the golden reads them: the GPU queue buffer the frame wrote, its header's counts (sun, stamp,
- * ways, lights) and the row columns. LW-3 moves the rows to the light slots (the golden then reads the slot Pixi picks
- * for the frame): this is the one place that changes with it.
+ * A frame's rows where the golden reads them: the light slot Pixi picks for the queue frame pre-render built
+ * (lightSlotForFrame, LW-3), its header's counts (sun, stamp, ways, lights) and the row columns.
  */
-function frameRows(dst) {
+function frameRows(slots, lightState, frame) {
+  const pick = lightSlotForFrame(lightState, 0, slots[0].header, slots[1].header, frame);
+  if (pick < 0) throw new Error(`no light slot published for frame ${frame}`);
+  const dst = slots[pick];
   const hd = dst.header;
   return {
-    sun: hd[GPU_HDR_SUN], stamp: hd[GPU_HDR_STAMP], ways: hd[GPU_HDR_CASTER_WAYS], ids: hd[GPU_HDR_STAMP_LIGHTS],
+    sun: hd[LIGHT_HDR_SUN], stamp: hd[LIGHT_HDR_STAMP], ways: hd[LIGHT_HDR_CASTER_WAYS], ids: hd[LIGHT_HDR_STAMP_LIGHTS],
     sunRows: dst.sun, sunWaysFrame: dst.sunWaysFrame, sunWays: dst.sunWays, stampRows: dst.stamp,
     stampLightIdx: dst.stampLightIdx, stampLightIds: dst.stampLightIds, stampLightFade: dst.stampLightFade,
   };
@@ -360,7 +371,7 @@ function frameRows(dst) {
  *   (sun/stamp/ways/lights) and the golden's row hashes (sun, ways, stamp, stampIdx, ids, fades) as hex
  */
 export async function runShadowFrames(hooks = {}) {
-  const { worker: pre, views, keyed } = await bootShadows();
+  const { worker: pre, keyed, slots, lightState } = await bootShadows();
   const r = mulberry32(0x1b2c3d);
   const s = shadowScene(r);
   // The sun from the south-west, its shadows to the north-east.
@@ -393,10 +404,9 @@ export async function runShadowFrames(hooks = {}) {
       pre._frameCameraY = f.camY;
       pre._frameCameraRot = f.rot;
       keyed[PIXI_KEYED_HEADER.WAYS_DRAWN] = f.waysDrawn;
-      const dst = views[pre._queueBuf];
       if (hooks.beforePack) hooks.beforePack(pre, f, rows);
       pre.packSpriteAndShadowQueues();
-      const got = frameRows(dst);
+      const got = frameRows(slots, lightState, pre.renderQueueFrame + 1);
       if (hooks.afterPack) hooks.afterPack(pre, f, rows, got);
       counts.push(`${f.k}:${got.sun}/${got.stamp}/${got.ways}/${got.ids}`);
       totals.sun += got.sun;

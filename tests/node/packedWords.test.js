@@ -23,6 +23,7 @@ import {
 import * as queue from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_CHANGED, GPU_KEYED_TEX_ONLY } from '../../src/render/gpuPackClient.js';
 import { LAMP_RECT_UNIT, lampRectCode } from '../../src/render/lampShadowMap.js';
+import * as lightSlots from '../../src/render/lightSlots.js';
 import * as maps from '../../src/render/mapsTable.js';
 import * as piece from '../../src/render/pieceClipTable.js';
 import { ROW_LAYER_SHIFT } from '../../src/render/spriteIndexed.js';
@@ -232,8 +233,13 @@ test('the renderer\'s flag words: each flag a bit of its own', () => {
   const flags = (module, prefix, but = []) => Object.fromEntries(Object.entries(module)
     .filter(([name, value]) => name.startsWith(prefix) && typeof value === 'number' && !but.includes(name)));
   const header = flags(queue, 'GPU_FLAG_');
-  assert.ok(Object.keys(header).length >= 9);
+  // LW-3: two of the nine went to the light slot's header (LIGHT_FLAG_*); their bits, 8 and 64, stay reserved.
+  assert.ok(Object.keys(header).length >= 7);
+  assert.equal(Object.values(header).some((bit) => bit === 8 || bit === 64), false, 'the reserved flags');
   checkFlags('GPU queue flags', 31, header);
+  const light = flags(lightSlots, 'LIGHT_FLAG_');
+  assert.ok(Object.keys(light).length >= 2);
+  checkFlags('a light slot\'s flags', 31, light);
   checkFlags('a frame\'s alpha kinds', frameBase.TEX_LUT_FLAG_BITS, flags(frameBase, 'FRAME_'));
   checkFlags('a frame\'s maps', 24, flags(maps, 'MAPS_', ['MAPS_TABLE_MAX_ROWS']));
 });

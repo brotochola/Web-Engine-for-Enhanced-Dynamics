@@ -13,11 +13,8 @@ import { Transform } from '../../components/transform.js';
 import {
   Buffer, BufferUsage, Container, Geometry, GlProgram, GpuProgram, Mesh, RenderTexture, Shader, UniformGroup,
 } from '../../vendor/pixi.min.js';
-import {
-  GPU_HDR_STAMP,
-  GPU_HDR_STAMP_LIGHTS,
-  GPU_KEYED_STAMP_FLOATS,
-} from '../gpuQueueLayout.js';
+import { GPU_KEYED_STAMP_FLOATS } from '../gpuQueueLayout.js';
+import { LIGHT_HDR_STAMP, LIGHT_HDR_STAMP_LIGHTS } from '../lightSlots.js';
 import {
   LAMP_MAP_COLUMNS,
   LAMP_MAP_MAX_TEXELS,
@@ -164,17 +161,17 @@ export class PixiLampMap {
 
   /**
    * DX-SHADOW3D (F7): this frame's lamps with a tile in the lamps' map, read before the light data is packed: pre-render's
-   * stamp lights (the GPU queue's stampLightIds, a stamp row's stampLightIdx counts them), each one's tile its index. The
-   * light pack tags their first row (_lampTileOf); the tiles' texture holds each lamp's floor point, height and reach
-   * (lampShadowMap.js writeLampTile), which the map's programs read.
+   * stamp lights (this frame's light slot's stampLightIds, a stamp row's stampLightIdx counts them; LW-3: the worker's
+   * _lightRead), each one's tile its index. The light pack tags their first row (_lampTileOf); the tiles' texture holds
+   * each lamp's floor point, height and reach (lampShadowMap.js writeLampTile), which the map's programs read.
    */
   readTiles() {
-    const gpu = this.worker._gpuQueueRead;
-    const ids = gpu && gpu.stampLightIds ? gpu.stampLightIds : null;
-    let n = ids && gpu.header ? Math.min(gpu.header[GPU_HDR_STAMP_LIGHTS] | 0, ids.length) : 0;
+    const slot = this.worker._lightRead;
+    const ids = slot.stampLightIds;
+    let n = Math.min(slot.header[LIGHT_HDR_STAMP_LIGHTS] | 0, ids.length);
     // OL-5: pre-render names the casting lamps in a frame with no stamp row too. They take tiles then only when volumes
     // are there to draw into them: every pixel of a lamp reads its tile, and an empty one is read for nothing.
-    if (n > 0 && (gpu.header[GPU_HDR_STAMP] | 0) <= 0 && !this.worker.shadowMaps._volumesCast()) n = 0;
+    if (n > 0 && (slot.header[LIGHT_HDR_STAMP] | 0) <= 0 && !this.worker.shadowMaps._volumesCast()) n = 0;
     const entities = Transform.x ? Transform.x.length : 0;
     if (this.worker.lighting.lampTileOf.length !== entities) this.worker.lighting.lampTileOf = new Int16Array(entities).fill(-1);
     if (this.worker.lighting.lampFadeOf.length !== entities) this.worker.lighting.lampFadeOf = new Float32Array(entities).fill(1);
@@ -182,8 +179,8 @@ export class PixiLampMap {
     const fadeOf = this.worker.lighting.lampFadeOf;
     if (this.worker.lighting.lampSpanOf.length !== entities) this.worker.lighting.lampSpanOf = new Uint8Array(entities);
     const spanOf = this.worker.lighting.lampSpanOf;
-    // N-212: pre-render's fades beside the ids (a queue without them: none fade).
-    const fades = gpu && gpu.stampLightFade && gpu.stampLightFade.length >= n ? gpu.stampLightFade : null;
+    // N-212: pre-render's fades beside the ids (a slot without them: none fade).
+    const fades = slot.stampLightFade.length >= n ? slot.stampLightFade : null;
     const last = this.tileIds;
     for (let i = 0; i < this.tileCount; i++) {
       const id = last[i];
@@ -192,7 +189,7 @@ export class PixiLampMap {
         fadeOf[id] = 1;
       }
     }
-    const cap = Math.max(1, ids ? ids.length : 1);
+    const cap = Math.max(1, ids.length);
     if (this.tileIds.length < cap) this.tileIds = new Uint32Array(cap);
     if (this.tileData.length < cap * 4 * LAMP_TILE_ROWS) this.tileData = new Float32Array(cap * 4 * LAMP_TILE_ROWS);
     const data = this.tileData;
@@ -253,7 +250,7 @@ export class PixiLampMap {
     // (lampRectCode) and the map's programs from row 1 are those of the map drawn later this frame (_ensureMap).
     if (this.tileRects.length < cap * 3) this.tileRects = new Float32Array(cap * 3);
     if (this.packOrder.length < cap) this.packOrder = new Int32Array(cap);
-    this._planLayout(gpu, n);
+    this._planLayout(slot, n);
     const rects = this.tileRects;
     const lighting = this.worker.lighting;
     if (lighting.lampRectCodes.length < cap) lighting.lampRectCodes = new Float64Array(cap);
@@ -318,11 +315,11 @@ export class PixiLampMap {
    * DX-SHADOW3D (F7), E-551: this frame's lamps' map layout, an atlas of a square tile a stamp light (lampTileLayout), for
    * the most lights the queue's stamps can go to, at the fixed side or the largest one whose rows fit 4096 texels; planned
    * in readTiles, before the light data is packed (the decision _ensureMap made until E-551), and made by _ensureMap.
-   * @param {object|null} gpu this frame's GPU queue (its caps: the most stamp lights)
+   * @param {object|null} slot this frame's light slot (its caps, the GPU queue's: the most stamp lights)
    * @param {number} count this frame's tiles
    */
-  _planLayout(gpu, count) {
-    const most = Math.max(1, (gpu && gpu.caps && gpu.caps.maxStampLights) | 0);
+  _planLayout(slot, count) {
+    const most = Math.max(1, (slot && slot.caps && slot.caps.maxStampLights) | 0);
     let lights = most;
     let size = this.worker._lampTileSize;
     if (this.worker._lampTileAuto) {
@@ -467,8 +464,8 @@ export class PixiLampMap {
    * plan changed.
    * @returns {boolean}
    */
-  _ensureMap(gpu) {
-    if (this.planLights === 0) this._planLayout(gpu, this.tileCount);
+  _ensureMap(slot) {
+    if (this.planLights === 0) this._planLayout(slot, this.tileCount);
     const lights = this.planLights;
     const size = this.planSize;
     if (this.worker.lighting.lampMapRT !== null && this.mapWidth === this.planWidth && this.mapHeight === this.planHeight
@@ -559,13 +556,13 @@ export class PixiLampMap {
    * (KeyedCasterRows.commit), the cards' strip over the caster rows' ring geometry (one a ring slot, made once), the
    * two halves' keyed programs (lampMapVertex over spriteIndexedVertex's keyed stamp rows), the rows that cast columns
    * towards their lamp, then the volumes. A frame without keyed rows has no stamp row (pre-render sends none until Pixi's
-   * maps registered them: DX-ONEPATH 4b).
+   * maps registered them: DX-ONEPATH 4b). `slot`: this frame's light slot (LW-3).
    * @returns {boolean} whether it drew
    */
-  draw(gpu, stampN, keyedRows = false, pieceRows = false) {
+  draw(slot, stampN, keyedRows = false, pieceRows = false) {
     const shaders = this.worker._engineShaders;
     if (!(this.worker._useWebGpu ? shaders?.shadowWgsl : shaders?.shadowVert && shaders?.sunMapFrag)) return false;
-    if (!keyedRows || !gpu.stampLightIdx || !this._ensureMap(gpu)) return false;
+    if (!keyedRows || !slot.stampLightIdx || !this._ensureMap(slot)) return false;
     if (this.tileSource === null) this._uploadTiles();
     if (this.uniforms === null) this._makePasses();
     const entities = this.worker.entitiesBatch;
@@ -598,7 +595,7 @@ export class PixiLampMap {
       this.keyedHost.addChild(this.keyedMeshCeil);
     }
     // DX-GPUANIM phase 6 step 7: piece roots' rows expanded into their layers' (pieceRows).
-    const rows = casters.commit(gpu.stamp, stampN, GPU_KEYED_STAMP_FLOATS, gpu.stampLightIdx, pieceRows);
+    const rows = casters.commit(slot.stamp, stampN, GPU_KEYED_STAMP_FLOATS, slot.stampLightIdx, pieceRows);
     if (rows === null) return false;
     const keep = rows.instanceCount | 0;
     const strip = this._keyedStripFor(rows);
@@ -664,8 +661,8 @@ export class PixiLampMap {
    * shadow at all: the map was drawn only in a frame with a sprite caster in some lamp's reach.
    * @returns {boolean} whether it drew
    */
-  drawVolumes(gpu) {
-    if (!this.worker.shadowMaps._volumesCast() || !this._ensureMap(gpu)) return false;
+  drawVolumes(slot) {
+    if (!this.worker.shadowMaps._volumesCast() || !this._ensureMap(slot)) return false;
     if (this.tileSource === null) this._uploadTiles();
     const rtOpts = this.worker._rtRenderOpts;
     rtOpts.container = this.worker._rtEmptyContainer;

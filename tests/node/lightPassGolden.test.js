@@ -5,12 +5,17 @@
 // queue's columns and the collector's arrays it reads), and the bytes the pass writes are folded into FNV-1a hashes:
 // - the shadows: the sun's keyed caster rows (with the directional sprites' sun frames), the casters' ways updates and
 //   the scan's number, the stamp rows (with the lamps' frames), the stamp rows' light index, the lights' ids and fades,
-//   and the GPU queue header's counts and flags; at lighting.updateInterval 1, 2 and 3 (frames the tick skips republish
-//   the last pack), lamps with cones (level and leaning), a light past maxShadowCastingLights, a frame whose queue is
-//   not the collector's rows, a frame the keyed scan declines;
+//   and their counts and flags; at lighting.updateInterval 1, 2 and 3 (frames the tick skips republished the last pack;
+//   LW-3: they publish nothing, and the reader's pick names the last pack), lamps with cones (level and leaning), a light
+//   past maxShadowCastingLights, a frame whose queue is not the collector's rows, a frame the keyed scan declines;
 // - the walls: both row buffers whole (their headers, the frame's signature, the serial, the rows), at interval 1 and 2,
 //   cones, compound solids, and frames that stand still so the row cache (OL-9) keeps rows.
 // A frame's counts are listed in plain text too, so a change shows where it starts.
+// LW-3: the shadow rows left the GPU queue for the two light slots (src/render/lightSlots.js). Each frame reads them where
+// Pixi would for the queue frame pre-render built (lightSlotForFrame, Pixi's pick): the rows' hashes and the counts are
+// the ones LW-2 recorded, byte for byte; the header's hash, the GPU queue's header and the slot's (its counts, flags,
+// frame, version and camera), was recorded again once, when the header moved. The LW-3 tests at the end run the same
+// pre-render and scene with a real Pixi worker's pick: a frame the tick skips, pre-render a frame ahead, shadows off.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -24,14 +29,19 @@ import { Query } from '../../src/core/query.js';
 import { LightingControl } from '../../src/core/lightingControl.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import {
-  GPU_CASTER_WAY_UPDATE_WORDS, GPU_HDR_CASTER_WAYS, GPU_HDR_STAMP, GPU_HDR_STAMP_LIGHTS, GPU_HDR_SUN, GPU_HDR_FLAGS,
+  GPU_CASTER_WAY_UPDATE_WORDS, GPU_HDR_FLAGS,
   GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps,
 } from '../../src/render/gpuQueueLayout.js';
+import {
+  LIGHT_FLAG_KEYED_CASTERS, LIGHT_FLAG_PIECE_CASTERS, LIGHT_HDR_CASTER_WAYS, LIGHT_HDR_FLAGS, LIGHT_HDR_FRAME, LIGHT_HDR_STAMP,
+  LIGHT_HDR_STAMP_LIGHTS, LIGHT_HDR_SUN, LIGHT_SLOT_NEWEST, LIGHT_STATE_WORDS, computeLightSlotBytes, createLightSlotViews,
+  emptyLightSlotViews, lightSlotForFrame, lightSlotSerial,
+} from '../../src/render/lightSlots.js';
 import { keyedSunPoolWords, keyedSunTableSizes } from '../../src/render/gpuPackClient.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from '../bench/benchMath.js';
-import { bindPoseColumns, coreComponentData, emitSpec, initWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { bindPoseColumns, cloneWorker, coreComponentData, emitSpec, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { wallRowsLayout } from '../../src/render/visibility/lampWallRow.js';
 import { bootPreRenderGather, makeScene, writeFrame } from '../helpers/visibilityWired.mjs';
 
@@ -113,8 +123,11 @@ function sheets() {
   return { directionTables, textureMetadata, frames: frame };
 }
 
-/** The pre-render worker on a keyed render-queue memory with shadows, the sun's frames' region, the stamp and the ways. */
-async function bootShadows() {
+/**
+ * The pre-render worker on a keyed render-queue memory with shadows, the sun's frames' region, the stamp and the ways.
+ * `lightSlots` false: a memory laid out without the light slots (a stamp spec without lightSlotBytes).
+ */
+async function bootShadows({ lightSlots = true } = {}) {
   const { directionTables, textureMetadata, frames } = sheets();
   const caps = gpuQueueCaps(MAX, LIGHTING);
   const poolWords = keyedSunPoolWords(keyedSunTableSizes(directionTables, textureMetadata.proxyToGlobalAnim,
@@ -126,7 +139,8 @@ async function bootShadows() {
     keyedSunPoolWords: poolWords,
     casterWays: N,
     pixiKeyed: true,
-  }), { maxSun: caps.maxSun, maxPerEntity: LIGHTING.maxShadowsPerEntity, maxLights: LIGHTING.maxShadowCastingLights });
+  }), { maxSun: caps.maxSun, maxPerEntity: LIGHTING.maxShadowsPerEntity, maxLights: LIGHTING.maxShadowCastingLights,
+    lightSlotBytes: lightSlots ? computeLightSlotBytes(caps) : 0 });
   const e = m.layout.emit;
   for (const C of [Transform, SpriteRenderer, ShadowCaster, DirectionalSprite, LightEmitter]) C.clearArrays();
   const lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
@@ -181,7 +195,26 @@ async function bootShadows() {
   LightingControl.bind(lightingControl);
   const views = [createGpuQueueViews(m.buffer, caps, m.layout.gpuAByte), createGpuQueueViews(m.buffer, caps, m.layout.gpuBByte)];
   const keyed = new Uint32Array(m.buffer, e.keyHeaderByte, PIXI_KEYED_HEADER_WORDS);
-  return { worker, m, caps, views, keyed, frames };
+  // LW-3: the light slots, as Pixi views them (the shadow rows' place since the GPU queue's version 10).
+  const at = m.layout.lightSlots;
+  const slots = [createLightSlotViews(m.buffer, caps, at.aByte), createLightSlotViews(m.buffer, caps, at.bByte)];
+  const lightState = new Int32Array(m.buffer, at.stateByte, LIGHT_STATE_WORDS);
+  return { worker, m, caps, views, keyed, frames, slots, lightState };
+}
+
+/** LW-3: the light slot Pixi reads for queue frame `frame` (pixiWorker.js _pickLightSlot), null before the first publish. */
+function slotFor(slots, lightState, frame) {
+  const pick = lightSlotForFrame(lightState, 0, slots[0].header, slots[1].header, frame);
+  return pick < 0 ? null : slots[pick];
+}
+
+/**
+ * The GPU queue's flags up to its version 9 (GPU_FLAG_KEYED_CASTERS 8, GPU_FLAG_PIECE_CASTERS 64, reserved since): the
+ * light slot's flags in the bits they had, beside the GPU queue header's own, so the golden's flag column keeps its values.
+ */
+function flagsAsBefore(gpuFlags, lightFlags) {
+  return (gpuFlags | 0) | ((lightFlags & LIGHT_FLAG_KEYED_CASTERS) !== 0 ? 8 : 0)
+    | ((lightFlags & LIGHT_FLAG_PIECE_CASTERS) !== 0 ? 64 : 0);
 }
 
 /** The scene's entities: lights 0..9 (cones, a leaning one, one off, one on the floor, one far away), casters after. */
@@ -351,13 +384,14 @@ function shadowFrames() {
   return out;
 }
 
-// The golden's values, recorded on the pass in preRenderWorker.js (before LW-2's move).
+// The golden's values, recorded on the pass in preRenderWorker.js (before LW-2's move); the header's hash recorded again
+// at LW-3 (the GPU queue's header without the shadows' words, version 10, and the light slot's header and camera).
 const SHADOW_GOLDEN = {
   counts: '0:66/51/53/6/8 1:66/49/53/6/8 2:66/49/53/6/8 3:66/54/3/6/8 4:66/53/3/6/72 5:66/53/3/6/8 6:66/54/1/6/8 '
     + '7:66/50/53/6/8 8:66/50/53/6/8 9:66/49/2/6/72 10:66/49/2/6/72 11:66/46/2/6/8 12:66/46/2/6/8 13:66/45/53/6/8 '
     + '14:66/42/53/6/72 15:66/42/53/6/72 16:66/42/53/6/72 17:66/32/53/6/8 18:66/32/53/6/8 19:66/32/53/6/8 '
     + '20:66/26/53/6/8 21:66/25/53/6/8 22:66/23/53/6/8 23:66/22/53/5/8 24:66/21/53/5/72 25:66/19/53/5/8',
-  header: 0x1d72b354,
+  header: 0x8136bee6,
   sun: 0x1d5e284f,
   ways: 0xa5be917b,
   stamp: 0xc872420d,
@@ -367,7 +401,7 @@ const SHADOW_GOLDEN = {
 };
 
 test('LW-2 golden: the shadows\' pack writes the bytes it wrote before the move', async (t) => {
-  const { worker: pre, views, keyed } = await bootShadows();
+  const { worker: pre, views, keyed, slots, lightState } = await bootShadows();
   const r = mulberry32(0x1b2c3d);
   const s = shadowScene(r);
   // The sun from the south-west, its shadows to the north-east.
@@ -399,19 +433,22 @@ test('LW-2 golden: the shadows\' pack writes the bytes it wrote before the move'
       pre._frameCameraY = f.camY;
       pre._frameCameraRot = f.rot;
       keyed[PIXI_KEYED_HEADER.WAYS_DRAWN] = f.waysDrawn;
-      const dst = views[pre._queueBuf];
+      const gpu = views[pre._queueBuf];
       pre.packSpriteAndShadowQueues();
+      // LW-3: what Pixi reads for the queue frame this frame builds.
+      const dst = slotFor(slots, lightState, pre.renderQueueFrame + 1);
+      assert.ok(dst, `frame ${f.k}: a light slot published`);
       const hd = dst.header;
-      const sun = hd[GPU_HDR_SUN];
-      const stamp = hd[GPU_HDR_STAMP];
-      const ways = hd[GPU_HDR_CASTER_WAYS];
-      const ids = hd[GPU_HDR_STAMP_LIGHTS];
-      counts.push(`${f.k}:${sun}/${stamp}/${ways}/${ids}/${hd[GPU_HDR_FLAGS]}`);
+      const sun = hd[LIGHT_HDR_SUN];
+      const stamp = hd[LIGHT_HDR_STAMP];
+      const ways = hd[LIGHT_HDR_CASTER_WAYS];
+      const ids = hd[LIGHT_HDR_STAMP_LIGHTS];
+      counts.push(`${f.k}:${sun}/${stamp}/${ways}/${ids}/${flagsAsBefore(gpu.header[GPU_HDR_FLAGS], hd[LIGHT_HDR_FLAGS])}`);
       totals.sun += sun;
       totals.stamp += stamp;
       totals.ways += ways;
       totals.ids += ids;
-      h.header = fnv(h.header, bytesOf(hd));
+      h.header = fnv(fnv(fnv(h.header, bytesOf(gpu.header)), bytesOf(hd)), bytesOf(dst.camera));
       h.sun = fnv(h.sun, bytesOf(dst.sun, sun * GPU_KEYED_CASTER_FLOATS));
       h.ways = fnv(fnv(h.ways, bytesOf(dst.sunWaysFrame)), bytesOf(dst.sunWays, ways * GPU_CASTER_WAY_UPDATE_WORDS));
       h.stamp = fnv(h.stamp, bytesOf(dst.stamp, stamp * GPU_KEYED_STAMP_FLOATS));
@@ -488,4 +525,174 @@ test('LW-2 golden: the walls\' sweep writes the rows it wrote before the move', 
   t.diagnostic(JSON.stringify(got));
   assert.equal(got.counts, WALL_GOLDEN.counts, 'each frame\'s rows and serials in buffers A and B');
   assert.equal(got.rows, hex(WALL_GOLDEN.rows), 'both row buffers\' bytes');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// LW-3: the light slots, on the same pre-render, memory and scene: what pre-render publishes, and what Pixi's pick
+// (pixiWorker.js _pickLightSlot, the real method) reads for each queue frame.
+
+/** A Pixi worker (a copy for this test) with no light slot bound yet. */
+async function pixiWorker() {
+  return cloneWorker(await loadWorker('pixiWorker.js', 'pixiRenderer'));
+}
+
+/** Pixi's light slots as its _initRenderQueue binds them: the memory's two slots, its state word, the empty slot. */
+function bindPixiSlots(px, { m, caps }) {
+  const at = m.layout.lightSlots;
+  px._lightEmpty = emptyLightSlotViews(caps);
+  px._lightSlotViews = [createLightSlotViews(m.buffer, caps, at.aByte), createLightSlotViews(m.buffer, caps, at.bByte)];
+  px._lightState = new Int32Array(m.buffer, at.stateByte, LIGHT_STATE_WORDS);
+  px._lightRead = px._lightEmpty;
+  px._lightRowsAge = 0;
+}
+
+/** Light slot `which`'s bytes (its header, camera and rows), folded. */
+function slotHash({ m }, which) {
+  const at = m.layout.lightSlots;
+  return fnv(0x811c9dc5, new Uint8Array(m.buffer, which === 0 ? at.aByte : at.bByte, at.bytes));
+}
+
+/** What a shadow frame reads beside the worker (the sun's direction, the lights' query) while `fn` runs. */
+async function withShadowStatics(keyed, fn) {
+  Sun._float32[Sun.F32.SHADOW_DIR_X] = Math.cos(-0.9);
+  Sun._float32[Sun.F32.SHADOW_DIR_Y] = Math.sin(-0.9);
+  keyed[PIXI_KEYED_HEADER.LIVE] = 1;
+  const savedActive = Query.queryActiveEntities;
+  const savedFrame = Query.queryPublishedFrame;
+  const lightIds = Uint32Array.from({ length: LIGHTS }, (_, i) => i);
+  Query.queryActiveEntities = () => lightIds;
+  Query.queryPublishedFrame = () => 1;
+  try {
+    return await fn();
+  } finally {
+    Query.queryActiveEntities = savedActive;
+    Query.queryPublishedFrame = savedFrame;
+    LightingControl.unbind();
+  }
+}
+
+/**
+ * Pre-render's frame k, as the golden runs one: its inputs, the sprites' and shadows' pack, the publish.
+ * @returns {number} the queue frame it built (a light slot packed in it carries it in LIGHT_HDR_FRAME)
+ */
+function shadowFrame(pre, s, k, r, keyed) {
+  pre.selectWriteBuffers();
+  writeShadowComponents(s, k, r);
+  writeShadowQueue(pre, s, k);
+  for (let e = LIGHTS; e < N; e++) pre.entityFrameIndex[e] = s.casters[e - LIGHTS].frame;
+  pre._emitWriteCount = 0;
+  pre._emitPieceInstances = 0;
+  pre._frameCameraZoom = 1;
+  pre._frameCameraX = -40 + 6 * k;
+  pre._frameCameraY = -20 + 3 * k;
+  pre._frameCameraRot = 0;
+  keyed[PIXI_KEYED_HEADER.WAYS_DRAWN] = Math.max(0, k - 2);
+  const frame = pre.renderQueueFrame + 1;
+  pre.packSpriteAndShadowQueues();
+  pre.publishFrame();
+  return frame;
+}
+
+test('LW-3: at lighting.updateInterval 2 a frame the tick skips publishes nothing, and Pixi\'s pick for it is the last pack', async () => {
+  const px = await pixiWorker();
+  const boot = await bootShadows();
+  const { worker: pre, keyed, lightState } = boot;
+  bindPixiSlots(px, boot);
+  const r = mulberry32(0x2c3d4e);
+  const s = shadowScene(r);
+  await withShadowStatics(keyed, () => {
+    LightingControl.updateInterval = 2;
+    let lastPack = -1;
+    let skipped = 0;
+    for (let k = 0; k < 8; k++) {
+      const state = Atomics.load(lightState, 0);
+      const bytes = [slotHash(boot, 0), slotHash(boot, 1)];
+      const frame = shadowFrame(pre, s, k, r, keyed);
+      // The first frame at the interval packs, then the even ones (lightTick.js: the frames the renderer draws maps on).
+      if (k === 0 || frame % 2 === 0) {
+        assert.equal(lightSlotSerial(Atomics.load(lightState, 0)), lightSlotSerial(state) + 1, `frame ${frame}: published`);
+        lastPack = frame;
+      } else {
+        skipped++;
+        assert.equal(Atomics.load(lightState, 0), state, `frame ${frame}: the tick skips it, nothing published`);
+        assert.deepEqual([slotHash(boot, 0), slotHash(boot, 1)], bytes, `frame ${frame}: neither slot written`);
+      }
+      px._pickLightSlot(frame);
+      const read = px._lightRead;
+      assert.equal(read.header[LIGHT_HDR_FRAME], lastPack, `frame ${frame}: Pixi's pick is the last pack's slot`);
+      assert.equal(px._lightRowsAge, frame - lastPack, `frame ${frame}: the rows' age`);
+      assert.ok(read.header[LIGHT_HDR_SUN] > 0, `frame ${frame}: with its rows`);
+    }
+    assert.ok(skipped >= 3, `frames skipped: ${skipped}`);
+  });
+});
+
+test('LW-3: pre-render a frame ahead: Pixi\'s pick for F is F\'s slot, which F + 1 leaves alone and F + 2 takes once F is back', async () => {
+  const px = await pixiWorker();
+  const boot = await bootShadows();
+  const { worker: pre, keyed, lightState } = boot;
+  bindPixiSlots(px, boot);
+  const r = mulberry32(0x3d4e5f);
+  const s = shadowScene(r);
+  await withShadowStatics(keyed, () => {
+    LightingControl.updateInterval = 1;
+    shadowFrame(pre, s, 0, r, keyed); // a first pack: both slots have held one by F + 1
+    const F = shadowFrame(pre, s, 1, r, keyed);
+    const slotF = Atomics.load(lightState, 0) & LIGHT_SLOT_NEWEST;
+    const bytesF = slotHash(boot, slotF);
+    // Pixi has not taken F yet, and the render queue lets pre-render build F + 1 meanwhile.
+    const F1 = shadowFrame(pre, s, 2, r, keyed);
+    assert.equal(F1, F + 1);
+    const slotF1 = Atomics.load(lightState, 0) & LIGHT_SLOT_NEWEST;
+    assert.equal(slotF1, slotF ^ 1, 'F + 1 went into the other slot');
+    px._pickLightSlot(F);
+    assert.equal(px._lightRead, px._lightSlotViews[slotF], 'Pixi\'s pick for F: F\'s slot, though F + 1\'s is the newest');
+    assert.equal(px._lightRead.header[LIGHT_HDR_FRAME], F);
+    assert.equal(px._lightRowsAge, 0);
+    assert.equal(slotHash(boot, slotF), bytesF, 'F\'s slot\'s bytes as F published them');
+    // Pixi draws F and gives it back (the queue holds pre-render's F + 2 until then: renderQueueFrame > consumed + 1).
+    const bytesF1 = slotHash(boot, slotF1);
+    const F2 = shadowFrame(pre, s, 3, r, keyed);
+    assert.equal(Atomics.load(lightState, 0) & LIGHT_SLOT_NEWEST, slotF, 'F + 2 took F\'s slot, F given back');
+    assert.equal(px._lightSlotViews[slotF].header[LIGHT_HDR_FRAME], F2);
+    px._pickLightSlot(F1);
+    assert.equal(px._lightRead, px._lightSlotViews[slotF1], 'Pixi\'s pick for F + 1: its slot');
+    assert.equal(px._lightRead.header[LIGHT_HDR_FRAME], F1);
+    assert.equal(slotHash(boot, slotF1), bytesF1, 'F + 1\'s slot\'s bytes, F + 2 written beside them');
+  });
+});
+
+test('LW-3: shadows switched off at run time: Pixi\'s next pick has no rows', async () => {
+  const px = await pixiWorker();
+  const boot = await bootShadows();
+  const { worker: pre, keyed } = boot;
+  bindPixiSlots(px, boot);
+  const r = mulberry32(0x4e5f60);
+  const s = shadowScene(r);
+  const pack = pre._shadowPack;
+  await withShadowStatics(keyed, () => {
+    LightingControl.updateInterval = 2;
+    const on = shadowFrame(pre, s, 0, r, keyed);
+    px._pickLightSlot(on);
+    assert.ok(px._lightRead.header[LIGHT_HDR_SUN] > 0 && px._lightRead.header[LIGHT_HDR_STAMP] > 0, 'rows while on');
+    // Off: the flag the pack's early return reads (counts 0, published as an empty pack whatever the interval).
+    pack.shadowsEnabled = false;
+    try {
+      const off = shadowFrame(pre, s, 1, r, keyed);
+      px._pickLightSlot(off);
+      const h = px._lightRead.header;
+      assert.equal(h[LIGHT_HDR_FRAME], off, 'an empty pack published for the frame');
+      for (const [what, word] of [['sun rows', LIGHT_HDR_SUN], ['stamp rows', LIGHT_HDR_STAMP], ['ways', LIGHT_HDR_CASTER_WAYS],
+        ['lights', LIGHT_HDR_STAMP_LIGHTS], ['flags', LIGHT_HDR_FLAGS]]) {
+        assert.equal(h[word], 0, `no ${what}`);
+      }
+    } finally {
+      pack.shadowsEnabled = true;
+    }
+  });
+});
+
+// Last in the file: the init it runs fails half way.
+test('LW-3: pre-render\'s init with shadows on and a memory without the light slots is an error', async () => {
+  await assert.rejects(bootShadows({ lightSlots: false }), /no light slots/);
 });

@@ -9,6 +9,7 @@
 // W27: with emit.adobe, the AdobeAnimComponent block, the collector's pose stash and the Adobe assets' tables.
 // E-372: with emit.directionalBytes, the DirectionalSprite block and pre-render's sun frames' region (withSunFrameRegions).
 // DX-ONEPATH item 4: with emit.casterWays, pre-render's caster ways (withCasterWaysRegion).
+// LW-3: with stamp.lightSlotBytes, the two light slots that hold the shadow rows and their state line (withLightSlotRegions).
 
 import {
   alignToLine, EMIT_KEYED_RECORD_BYTES, painterStateLayout, RAY_TABLE_BYTES, renderQueueMemoryRegions,
@@ -19,6 +20,7 @@ import {
   GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../render/gpuPackClient.js';
 import { POSE_BLOCKS, gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
+import { LIGHT_STATE_WORDS } from '../render/lightSlots.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
@@ -177,6 +179,37 @@ function withRayTableRegion(map, collect) {
   };
 }
 
+/** LW-3: the light slots' state line: one cache line (word 0 the state word of lightSlots.js; LW-6 takes word 1). */
+export const LIGHT_STATE_BYTES = LIGHT_STATE_WORDS * 4;
+
+/**
+ * LW-3 (LIGHTING_WORKER_PLAN.md, "The light slots"): with stamp.lightSlotBytes (a scene whose shadows are on:
+ * lightSlots.js computeLightSlotBytes of its GPU queue's caps), the layout `map` (withRayTableRegion's) and after every
+ * region of it the light slots' state line (lightState) and the two light slots (lightSlotA, lightSlotB), each on a line,
+ * so no other region moves for them. The shadow rows live there: pre-render writes the slot the state word names and
+ * publishes it, Pixi reads the one it picks. Nothing at the map's end otherwise.
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withLightSlotRegions(map, stamp) {
+  const bytes = stamp ? stamp.lightSlotBytes | 0 : 0;
+  if (bytes <= 0) return map;
+  const stateByte = alignToLine(map.bytes);
+  const aByte = alignToLine(stateByte + LIGHT_STATE_BYTES);
+  const bByte = alignToLine(aByte + bytes);
+  const end = alignToLine(bByte + bytes);
+  const owner = 'pre-render writes (LW-6: the lighting worker), Pixi reads';
+  return {
+    regions: {
+      ...map.regions,
+      lightState: { byte: stateByte, bytes: LIGHT_STATE_BYTES, owner },
+      lightSlotA: { byte: aByte, bytes, owner },
+      lightSlotB: { byte: bByte, bytes, owner },
+    },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
 /** DX-ONEPATH: the pose records a queue of `rows` rows can need (gpuPack.c keyed_pose_diff: one a quad of rows). */
 export function keyedPoseRecordCap(rows) {
   return (Math.max(0, rows | 0) + 3) >>> 2;
@@ -192,7 +225,8 @@ export function keyedPoseRecordCap(rows) {
  *   adobe?: null | { animBytes: number, tableBytes: number }, directionalBytes?: number }} [emit]
  *   the emit's regions too (renderQueueMemoryRegions; DirectionalSprite's and the sun frames', withSunFrameRegions); a
  *   component with 0 bytes gets no block (byte -1)
- * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number }} [stamp] the stamp's regions too
+ * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number, lightSlotBytes?: number }} [stamp] the
+ *   stamp's regions too, and with lightSlotBytes (LW-3) the light slots' (withLightSlotRegions)
  * @param {boolean} [pixiPack] Pixi's sprite rows and pack scratch too (W9d), one row (15 floats) per queue row
  * @param {null | { entities: number, transformBytes: number, colliderBytes: number, rigidBodyBytes?: number }} [collect]
  *   the sprite collect's blocks too (W4b): Transform, its pose, Collider and the kernel's scratch; with
@@ -293,6 +327,11 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         // W10: each sorting worker's painter state (null: that worker sorts in JS on arrays of its own).
         preRenderPainter: painter?.preRender ? painterStateLayout(r, 'preRenderPainter', n) : null,
         pixiPainter: painter?.pixi ? painterStateLayout(r, 'pixiPainter', n) : null,
+        // LW-3: the light slots' state line and the two slots (lightSlots.js createLightSlotViews, `bytes` each), null
+        // without shadows.
+        lightSlots: r.lightState
+          ? { stateByte: r.lightState.byte, aByte: r.lightSlotA.byte, bByte: r.lightSlotB.byte, bytes: r.lightSlotA.bytes }
+          : null,
       },
     };
   } catch {
@@ -483,7 +522,7 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
  * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
  * added after them (sun frames, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
  * poses, pose records and keyed results, its item 4's caster ways, the emit's texture tables,
- * E-607's ray table). The ASan cases place
+ * E-607's ray table, LW-3's light slots). The ASan cases place
  * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
  * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
  */
@@ -491,7 +530,7 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withRayTableRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, pixiPack ? n : 0, collect, painter, pixiExtra), emit), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), collect);
+  return withLightSlotRegions(withRayTableRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, pixiPack ? n : 0, collect, painter, pixiExtra), emit), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), collect), stamp);
 }
 
 function stampLayout(r, stamp) {

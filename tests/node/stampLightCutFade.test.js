@@ -63,9 +63,11 @@ test('N-212: a light moving across the cut fades continuously', async () => {
 test('N-212: pre-render publishes each stamp light\'s fade beside its id', async () => {
   // LW-2: the stamp lights are the shadows' pack's (pre-render's ShadowPack).
   const pr = (await loadWorker('preRenderWorker.js', 'preRenderWorker'))._shadowPack;
-  const { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps } = await import('../../src/render/gpuQueueLayout.js');
+  const { gpuQueueCaps } = await import('../../src/render/gpuQueueLayout.js');
+  // LW-3: into a light slot (the stamp lights' ids and fades left the GPU queue with the rest of the shadow rows).
+  const { computeLightSlotBytes, createLightSlotViews } = await import('../../src/render/lightSlots.js');
   const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 3 });
-  const dst = createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps);
+  const dst = createLightSlotViews(new SharedArrayBuffer(computeLightSlotBytes(caps)), caps, 0);
   pr._stampLights = [{ id: 7, fade: 1 }, { id: 3, fade: 0.5 }, { id: 9, fade: 0 }, { id: 2, fade: 1 }];
   pr._stampLightCount = 4;
   const n = pr._writeStampLightIds(dst, 10);
