@@ -8,8 +8,9 @@
 // gives the golden's hashes. `hooks.beforePack(pre, f, rows, lighting)` runs after pre-render published a frame (its
 // queue and the collector's arrays written) and before the lighting worker's step; `hooks.afterPack(pre, f, rows, got,
 // lighting)` after it, with the frame's rows (frameRows). Each worker is one instance a process: one run a process
-// starts from the golden's state.
-// Users: tests/node/sunFramesQueueKeys.test.js, lightTimers.test.js.
+// starts from the golden's state. shadowSceneWorkers gives the same workers, memory and scene to a test that steps them
+// itself.
+// Users: tests/node/sunFramesQueueKeys.test.js, lightTimers.test.js, lightingWorkerPass.test.js.
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { DirectionalSprite, MODE_GROUP, MODE_PINNED } from '../../src/components/directionalSprite.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
@@ -28,7 +29,7 @@ import {
   createLightSlotViews,
 } from '../../src/render/lightSlots.js';
 import { keyedSunPoolWords, keyedSunTableSizes } from '../../src/render/gpuPackClient.js';
-import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
+import { createRenderQueueMemory, renderQueueMemoryMap } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from '../bench/benchMath.js';
 import { coreComponentData, emitSpec, initWorker, loadWorker } from '../bench/workerHarness.mjs';
@@ -111,22 +112,26 @@ function sheets() {
 
 /**
  * The pre-render worker on a keyed render-queue memory with shadows, the sun's frames' region, the stamp and the ways, and
- * the lighting worker beside it on the same init data.
+ * the lighting worker beside it on the same init data. `map`: the memory's regions with their owners
+ * (renderQueueMemoryMap, the same arguments).
  */
 async function bootShadows() {
   const { directionTables, textureMetadata, frames } = sheets();
   const caps = gpuQueueCaps(MAX, LIGHTING);
   const poolWords = keyedSunPoolWords(keyedSunTableSizes(directionTables, textureMetadata.proxyToGlobalAnim,
     textureMetadata.animationFrameCount));
-  const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(N, {
+  const emit = emitSpec(N, {
     casterBytes: ShadowCaster.getBufferSize(N),
     directionalBytes: DirectionalSprite.getBufferSize(N),
     keyedSunLights: LIGHTING.maxShadowCastingLights,
     keyedSunPoolWords: poolWords,
     casterWays: N,
     pixiKeyed: true,
-  }), { maxSun: caps.maxSun, maxPerEntity: LIGHTING.maxShadowsPerEntity, maxLights: LIGHTING.maxShadowCastingLights,
-    lightSlotBytes: computeLightSlotBytes(caps) });
+  });
+  const stamp = { maxSun: caps.maxSun, maxPerEntity: LIGHTING.maxShadowsPerEntity, maxLights: LIGHTING.maxShadowCastingLights,
+    lightSlotBytes: computeLightSlotBytes(caps) };
+  const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emit, stamp);
+  const map = renderQueueMemoryMap(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emit, stamp);
   const e = m.layout.emit;
   for (const C of [Transform, SpriteRenderer, ShadowCaster, DirectionalSprite, LightEmitter]) C.clearArrays();
   const lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
@@ -184,7 +189,7 @@ async function bootShadows() {
   const at = m.layout.lightSlots;
   const slots = [createLightSlotViews(m.buffer, caps, at.aByte), createLightSlotViews(m.buffer, caps, at.bByte)];
   const lightState = new Int32Array(m.buffer, at.stateByte, LIGHT_STATE_WORDS);
-  return { worker, lighting, m, caps, views, keyed, frames, slots, lightState };
+  return { worker, lighting, m, map, caps, views, keyed, frames, slots, lightState };
 }
 
 /** The scene's entities: lights 0..9 (cones, a leaning one, one off, one on the floor, one far away), casters after. */
@@ -337,6 +342,51 @@ function writeShadowQueue(pre, s, k, { decline = false } = {}) {
   }
   pre.renderQueueCount[0] = n;
   return n;
+}
+
+/**
+ * LW-6: the golden's workers, memory and scene for a test that steps them itself (bootShadows' fields): the sun and the
+ * lights' query set as the golden's run sets them, lighting.updateInterval 1. `publish(k, camera)` runs pre-render's
+ * frame k (the golden's components and queue, its camera [zoom, x, y, rotation] given or the golden's, `pieces` its
+ * emit's piece instances) and publishes it, and returns the queue frame; the lighting worker does not step. `close()`
+ * puts back what it set. Each worker is one instance a process: a later call boots them on a new scene.
+ */
+export async function shadowSceneWorkers(seed = 0x1b2c3d) {
+  const boot = await bootShadows();
+  const { worker: pre, keyed } = boot;
+  const r = mulberry32(seed);
+  const s = shadowScene(r);
+  Sun._float32[Sun.F32.SHADOW_DIR_X] = Math.cos(-0.9);
+  Sun._float32[Sun.F32.SHADOW_DIR_Y] = Math.sin(-0.9);
+  keyed[PIXI_KEYED_HEADER.LIVE] = 1;
+  LightingControl.updateInterval = 1;
+  const savedActive = Query.queryActiveEntities;
+  const savedFrame = Query.queryPublishedFrame;
+  const lightIds = Uint32Array.from({ length: LIGHTS }, (_, i) => i);
+  Query.queryActiveEntities = () => lightIds;
+  Query.queryPublishedFrame = () => 1;
+  const publish = (k, { camera = [1, -40 + 6 * k, -20 + 3 * k, 0], pieces = 0 } = {}) => {
+    pre.selectWriteBuffers();
+    writeShadowComponents(s, k, r);
+    writeShadowQueue(pre, s, k);
+    for (let e = LIGHTS; e < N; e++) pre.entityFrameIndex[e] = s.casters[e - LIGHTS].frame;
+    pre._emitWriteCount = 0;
+    pre._emitPieceInstances = pieces;
+    pre._frameCameraZoom = camera[0];
+    pre._frameCameraX = camera[1];
+    pre._frameCameraY = camera[2];
+    pre._frameCameraRot = camera[3];
+    keyed[PIXI_KEYED_HEADER.WAYS_DRAWN] = Math.max(0, k - 2);
+    pre.packSpriteAndShadowQueues();
+    pre.publishFrame();
+    return pre.renderQueueFrame;
+  };
+  const close = () => {
+    Query.queryActiveEntities = savedActive;
+    Query.queryPublishedFrame = savedFrame;
+    LightingControl.unbind();
+  };
+  return { ...boot, s, publish, close };
 }
 
 /** The frames: (interval, camera zoom, x, y, rotation), and the ones whose queue is odd. */
