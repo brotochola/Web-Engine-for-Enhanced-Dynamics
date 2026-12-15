@@ -26397,7 +26397,8 @@
         "R-2799",
         "R-2827",
         "R-2828",
-        "R-2829"
+        "R-2829",
+        "R-2836"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -30692,7 +30693,8 @@
       "refs": [],
       "records": [
         "R-2803",
-        "R-2805"
+        "R-2805",
+        "R-2836"
       ],
       "result": "",
       "statusText": "Found by the external review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F1), probed there on transformBlobScript and collectBlobScriptDeps, and confirmed by reading src/util/utils.js (rewriteBlobImports, transformBlobScript, collectBlobScriptDeps, loadSingleScript). In the bundle every worker is a blob worker: a game's scene and entity files are fetched as text and rewritten into a new Function body. With --src the same files load as native modules, so only the bundle sees this. Breaks: `export const A = 1, B = 2` loses B; `export const { a, b } = o`, `export { x } from` and `export * from` do not compile; `import * as H` is deleted, so H.x() throws when called; import or export text inside a string is rewritten; only ./, /demos/ and /tests/ specifiers are followed. Every export goes onto one global namespace a worker (two files exporting one name collide), and the load order is found by throwing and retrying, so a module's top-level code before the throw can run twice.",
@@ -57381,6 +57383,20 @@
       "title": "Owner's decisions: two plans, the lighting worker (E-563) and the MiscWorker (E-657); LW-4 on its own as E-658; the worker's rule and its place in SceneWorkers",
       "verdict": "note",
       "text": "**The owner, 2026-12-14, after reading the rewritten LIGHTING_WORKER_PLAN.md: he takes its recommendations.**\n\n- **Two plans, two workers.** E-563 (the lighting worker, LIGHTING_WORKER_PLAN.md) takes the light's CPU work: the shadows' pack and the walls' sweep, one or two frames behind the sprites. E-657 (LOGIC_TO_PARTICLE_WORKER_PLAN.md) is the MiscWorker's plan: the entity lists' merge and the queries' publish, bullets, navigation, cell sleeping; the contact ring's split only if LTP-0 shows it. Nothing of the light or the render queue goes to the MiscWorker (E-646's \"a part of pre-render\" candidate is the lighting worker's). One worker cannot serve both deadlines: the lists are due between logic's bell and the next logic frame, the light pass holds its thread 1 to 4 ms from the vsync's start.\n- **Shared:** one first sitting (LW-0 and LTP-0), LW-5 (the new worker kind) before the rename to MiscWorker, one final run with both on 4 cores and on the phone.\n- **LW-4 ships on its own**, filed as E-658 (the walls' sweep follows DX-LIGHTTICK).\n- **The rule:** the lighting worker exists when the config has lighting.enabled and lighting.shadows or lighting.walls, read at load, no machine test. It is listed in SceneWorkers (types/weed.d.ts) and the performance panel.\n- **The picture** is decided from LW-8's films; new lamps among walls stay dark until the worker has seen them. Two light slots, no extra memory.\n- Still open: the MiscWorker's name. Neither plan is started; the owner will start them later."
+    },
+    {
+      "id": "R-2836",
+      "date": "2026-12-14",
+      "time": "23:02",
+      "timeFrom": "recorded",
+      "title": "The v0.19.0 bundle costs nothing over its sources, and the global WEED (N-657) nothing over the import; R-2829's +16 % was the bundle's renderer drawing on SwiftShader (--no-draw missed a bundle, fixed)",
+      "verdict": "answered",
+      "text": "The owner asked, 2026-12-14: measure well the bundle's new way of loading (WEED a global in every worker, game files imported natively, N-657), on GitHub's machines only.\n- A tool finding first, which corrects R-2829: --no-draw's block was appended by the server to /src/workers/pixiWorker.js only. A bundle's renderer is a Blob worker made from its embedded source and never got it, so on GitHub's GPU-less VMs every @bundle row drew on SwiftShader on the 4 cores the workers are timed on. predatorCrowd's bundle side drew 2-3 renderer frames in 8 s where its sources drew 477; balls' physics read +92..+126 % bundle over its own sources in both releases. Contaminated: R-2829's bundle-over-sources numbers (and the visible-entity drop it saw) and the @bundle rows of the measure:all runs (both sides drew, with unequal draw loads). Fixed in c9993915: the page's init script wraps Blob, so every JavaScript Blob of strings ends with the no-draw block; the bundle side then runs 478-480 renderer frames.\n- Rerun clean (request bundle-nodraw, 32 jobs; Linux x64 and ARM, 4 VMs each, 4 pairs, one thrown-away run a side first, be2d0784). STEP_MS less WAIT_MS, mean of the VMs' medians, x64 / ARM:\n  - Each release's npm bundle against its own sources: v0.19.0 predatorCrowd spatial -1.0 / -1.0 %, physics -1.4 / -2.5 %, logic -7.5 / -8.7 % (the bundle faster); v0.18.0 spatial -2.5 / -0.6 %. Every other worker and scene within 5 %, but two renderers under 0.6 ms (v0.19.0 boids +15 %, littleCity +21 %, x64 only).\n  - N-657 in bundles built on the VM (0dbb7238 against 1af8af3d, both steps): predatorCrowd spatial +0.6 / +1.5 %, logic +4.0 / +2.6 % (3 and 2 VMs of 4), littleCity logic -6.9 / -12.6 %, the rest within 2 %. The first run (request bundle-weed-global, 52 jobs, both sides drawing) had each step alone: step 1 (e7171f82) spatial within 1 %, step 2 (1af8af3d) logic -5..-13 % in littleCity and predatorCrowd. From sources (no-draw working there): within 3 %, all scenes. CPU profiles of the bundles (2 VMs a machine): no WEED lookup in any worker's top 20.\n  - The npm bundles v0.18.0 against v0.19.0, clean: predatorCrowd spatial -1.4 / +8.0 % with 10 % more visible entities (34.7 K -> 38.2 K), so per entity -10 / -2 %; logic -71 / -69 %, particle -92 / -87 %, renderer -50 / -43 %, pre-render -25 / -22 %. Predator logic -30 / -21 %, physics -14 / -9 %, spatial -2.0 / +14.6 % (4 of 4 on ARM, 1.06 ms; R-2827's sources read +11 % there). Boids spatial -8 / -10 %, physics -10 / -10 %, pre-render -39 / -37 %; littleCity spatial -9 / -11 %; bunnyMark pre-render -67 / -63 %; balls spatial +5 / +2 % (0.48 ms).\n- So the measure:all's predatorCrowd spatial +18 % on ARM was +8 % from 10 % more visible entities and about 10 points of SwiftShader drawing beside the workers. The bundle costs nothing over its sources, and the global WEED nothing over the import. Left: Predator's spatial on ARM, +11..15 % of 1.05 ms, small; noted.\n- Seen in the profiles: during predatorCrowd, Box2D's 4 pthreads are each busy 1000 ms/s on the 4-thread VMs (they spin while waiting), so every crowd number on these VMs shares its cores with them.",
+      "commits": [
+        "c9993915",
+        "be2d0784",
+        "b445cc9a"
+      ]
     }
   ],
   "leads": [
