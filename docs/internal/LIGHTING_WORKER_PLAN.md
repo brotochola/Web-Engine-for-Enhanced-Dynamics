@@ -798,10 +798,10 @@ notifies to every waiter), and the renderer's early maps take rows from the fram
 
 ### LW-12: each light on its own frame of the interval (the owner's idea, E-662): parked on its premise
 
-**The idea (owner, 2026-12-15).** At `lighting.updateInterval` 2 the light's work runs on one frame of two: the worker
-packs every lamp's shadows on one frame and idles on the other, and Pixi draws every lamp's map and the light pass on
-one frame of two. Instead, half the lamps would update on even frames and half on odd frames. Each lamp would still
-update every N frames, but the work would be the same on every frame.
+**The idea (owner, 2026-12-15).** At `lighting.updateInterval` 2 the worker packs every lamp's shadows on one frame
+and idles on the other. Pixi draws every lamp's map on one frame and the light pass on the next (DX-LIGHTTICK's two
+halves, `lightTick.js`). Instead, half the lamps would update on even frames and half on odd frames. Each lamp would
+still update every N frames, but the work would be the same on every frame.
 
 **The premise, measured before any code (R-2861).** Predator by night, interval 2:
 
@@ -813,13 +813,14 @@ update every N frames, but the work would be the same on every frame.
     two frames later. So no frame gets faster.
 - **The GPU, heavy case (`glFrameRecorder --gpu-passes`).** The figures are upper bounds: a pass's time counts its
   idle gaps.
-  - GTX: the lamps' map costs about 6.3 ms on the frames that draw it. Those frames also carry the light pass
-    (0.9 ms), the face map (1.2 ms) and a 2048² pass (1.4 ms). The GPU is 41 % busy.
-  - Radeon: the lamps' map costs about 5.6 ms and the light pass about 4.1 ms, a frame that draws them.
+  - GTX: the lamps' map costs about 6.3 ms on its frame. The light pass (0.9 ms) and the face map (1.2 ms) go on
+    the next frame, so the two halves are about 6.3 against 2.1 ms. The GPU is 41 % busy.
+  - Radeon: the lamps' map costs about 5.6 ms on its frame, and the light pass (about 4.1 ms) and the face map
+    (about 3.0 ms) about 7.1 on the other. The halves are already about even.
 - **Frames lost to that unevenness: none seen.**
   - GTX, heavy: the renderer's step is the same on both kinds of frame (10.55 against 10.74 ms p50).
-  - Radeon, normal load: Pixi takes 7.1 against 6.3 ms and ends at 10.4 ms p95 on the map frames; 5 frames of 298
-    are over the budget, and the main frame's interval is 16.67 ms p50 and 17.35 p95.
+  - Radeon, normal load: Pixi takes 7.1 against 6.3 ms on the two kinds of frame and ends at 10.4 ms p95 on the
+    longer; 5 frames of 298 are over the budget, and the main frame's interval is 16.67 ms p50 and 17.35 p95.
   - Radeon, heavy: every frame is over the budget (about 30 fps), map frame or not.
 
 **What it would take.** Three parts, all needed for the gain:
@@ -828,9 +829,9 @@ update every N frames, but the work would be the same on every frame.
 - A lamps' map per group.
 - A light target per group, summed where the light is drawn.
 
-The face map would also be drawn every frame (at interval 2 it is drawn on one frame of two). That is more GPU work in
-all (about +0.6 ms a frame on the GTX and +1.5 on the Radeon, averaged) to lower the peak. The gain is evenness, not
-throughput: it pays only for a scene whose map frames miss the vsync while the average fits. No measured scene is in
+The light pass and the face map would also run every frame, each light pass over its group's lights (at interval 2
+they run on one frame of two). That is more GPU work in all (about +0.6 ms a frame on the GTX and +1.5 on the
+Radeon, averaged) to lower the peak. The gain is evenness, not throughput: it pays only for a scene whose map frames miss the vsync while the average fits. No measured scene is in
 that band.
 
 **Parked**, to reopen when a scene loses frames to the map frames. The likeliest is a phone's tiled GPU (DX-ANDROID,
