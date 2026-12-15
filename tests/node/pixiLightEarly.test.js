@@ -320,31 +320,34 @@ test('LW-7: the order rule on the real workers: no maps from rows newer than the
       w.publish(k, { camera: sceneCamera(k, k >= jumpAt ? 100 : 0) });
       stepLightingFree(lighting);
     };
-    // Rows R + 1 are newer than the frame drawn last (R): the maps wait for the queue, which brings R + 1 (and the light
-    // data, packed from the tiles planned with them).
+    // Rows R + 1, from the frame after the one drawn last (R): drawn before the queue wait (LW-8: R + 1 is out, and the
+    // queue brings it or a newer one).
     takes = R + 1;
-    assert.deepEqual(steps(frame(R)), ['wait', 'lights', `tiles:${R + 1}`, 'sprites', `maps:${R + 1}`]);
+    assert.deepEqual(steps(frame(R)), [`tiles:${R + 1}`, `maps-early:${R + 1}`, 'prepare', 'wait', 'lights', 'sprites']);
     // No new pack: the same rows again, after the queue (as LW-6), and the one packed while Pixi waits is the one drawn.
     w.publish(2);
     during = () => stepLightingFree(lighting);
     takes = R + 2;
     assert.deepEqual(steps(frame(R + 1)), ['wait', 'lights', `tiles:${R + 2}`, 'sprites', `maps:${R + 2}`]);
-    // Packed while Pixi waits, rows newer than the queue frame it takes (R + 4 with R + 3): the maps stand, the next
-    // frame draws both.
-    step(3);
-    w.publish(4);
+    // No new pack before the wait, and one packed while Pixi waits from rows newer than the queue frame it takes (R + 4
+    // with R + 3): the maps stand, the next frame draws both.
+    w.publish(3);
+    during = () => {
+      w.publish(4);
+      stepLightingFree(lighting);
+    };
     takes = R + 3;
     assert.deepEqual(steps(frame(R + 2)), ['wait', 'lights', 'sprites']);
     assert.equal(px.lightTick.forced, true);
     during = () => {};
     takes = R + 4;
-    assert.deepEqual(steps(frame(R + 3)), ['wait', 'lights', `tiles:${R + 4}`, 'sprites', `maps:${R + 4}`]);
-    // The worker behind Pixi: rows R + 5 drawn with queue frame R + 6, after the queue; then rows R + 6, no newer than
-    // the frame drawn last, before it.
+    assert.deepEqual(steps(frame(R + 3)), [`tiles:${R + 4}`, `maps-early:${R + 4}`, 'prepare', 'wait', 'lights', 'sprites']);
+    // The worker behind Pixi: rows R + 5 drawn with queue frame R + 6; then rows R + 6, no newer than the frame drawn
+    // last; both before the wait.
     step(5);
     w.publish(6);
     takes = R + 6;
-    assert.deepEqual(steps(frame(R + 4)), ['wait', 'lights', `tiles:${R + 5}`, 'sprites', `maps:${R + 5}`]);
+    assert.deepEqual(steps(frame(R + 4)), [`tiles:${R + 5}`, `maps-early:${R + 5}`, 'prepare', 'wait', 'lights', 'sprites']);
     stepLightingFree(lighting);
     during = () => step(7);
     takes = R + 7;
@@ -370,7 +373,7 @@ test('LW-7: the order rule on the real workers: no maps from rows newer than the
     assert.deepEqual(again.camera, early.camera, 'its camera');
     assert.deepEqual(again.lights, early.lights, 'its stamp lights');
     assert.equal(lighting.packsHeld - heldBefore, 0, 'none skipped for a slot Pixi held');
-    assert.equal(px.lightTick.mapsLate, 6, 'every maps\' frame but the early one drew after the sprites');
+    assert.equal(px.lightTick.mapsLate, 3, 'after the sprites: no fresh pack before the wait (twice), and the jump');
   } finally {
     w.close();
   }

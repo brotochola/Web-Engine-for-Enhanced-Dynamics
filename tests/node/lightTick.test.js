@@ -314,7 +314,8 @@ test("a frame that keeps the maps reports the casters and lamps' tiles of the fr
 });
 
 // LW-7: the renderer plans the halves before its queue wait (plan), draws the maps there when the rows are no newer than
-// the last frame drawn (takeMapsEarly: the order rule), and begin keeps them unless the camera left theirs.
+// the frame after the last one drawn (takeMapsEarly: the order rule, LW-8's), and begin keeps them unless the camera left
+// theirs.
 
 /** One frame of the renderer as it runs the tick: its plan for the frame after `drawn`, then begin on `frame`. */
 function earlyFrame(tick, drawn, rowsFrame, frame = drawn + 1, move = null) {
@@ -325,7 +326,7 @@ function earlyFrame(tick, drawn, rowsFrame, frame = drawn + 1, move = null) {
   return { early, maps: tick.drawMaps, late: tick.drawMaps && tick.drawMapsLate, light: tick.drawLight };
 }
 
-test('LW-7: the maps drawn before the queue wait stand; rows newer than the last frame drawn wait until after the sprites', async () => {
+test('LW-7, LW-8: the maps drawn before the queue wait stand; rows newer than the frame after the last one drawn wait until after the sprites', async () => {
   const px = await pixi();
   px.lightingEnabled = true;
   px.lighting.lightingRT = RenderTexture.create({ width: 64, height: 36 });
@@ -337,13 +338,17 @@ test('LW-7: the maps drawn before the queue wait stand; rows newer than the last
     assert.deepEqual(Array.from(tick.mapsCamera), [0, 0, 1, 0], 'the maps\' half done around the early camera');
     // Rows from the last frame drawn: still no newer than the frame to draw, whichever comes.
     assert.deepEqual(earlyFrame(tick, 10, 10), { early: true, maps: true, late: false, light: true });
-    // Rows from frame 12 with 11 the last drawn: the frame to draw may be 11 again (no new queue), so they wait.
-    assert.deepEqual(earlyFrame(tick, 11, 12), { early: false, maps: true, late: true, light: true });
+    // LW-8: rows from frame 12 with 11 the last drawn: the lighting worker packs only a published frame, so 12 is out,
+    // and the queue brings it or a newer one.
+    assert.deepEqual(earlyFrame(tick, 11, 12), { early: true, maps: true, late: false, light: true });
+    assert.equal(tick.mapsLate, 0);
+    // Rows from frame 14 with 12 the last drawn: the queue may bring 13, so they wait.
+    assert.deepEqual(earlyFrame(tick, 12, 14), { early: false, maps: true, late: true, light: true });
     assert.equal(tick.mapsLate, 1, 'counted (RENDERER_STATS.MAPS_LATE)');
     assert.equal(tick.drawMapsAgain, false, 'drawn once, after the sprites');
     // No early part at all (a lockstep step: begin alone): after the sprites, as before.
-    tick.plan(13, false);
-    tick.begin(13, false);
+    tick.plan(14, false);
+    tick.begin(14, false);
     assert.equal(tick.drawMapsLate, true);
     assert.equal(tick.mapsLate, 2);
   });

@@ -2729,8 +2729,9 @@ class PixiRenderer extends AbstractWorker {
   /**
    * LW-7: the light's work before the wait for the queue (consumeNextRenderQueue), on the camera last drawn: this frame's
    * halves planned (lightTick.plan, for the queue frame after the last one drawn). On a maps' frame the light slot is
-   * taken, and when it holds a pack the maps were not drawn from yet, made from a queue frame no newer than the last one
-   * drawn (the order rule: the frame to draw is not known yet), the lamps' tiles are planned and the maps drawn (fitted
+   * taken, and when it holds a pack the maps were not drawn from yet, made from a queue frame no newer than the one after
+   * the last one drawn (the order rule, lightTick.takeMapsEarly: the frame to draw is not known yet, but it is that one or
+   * newer), the lamps' tiles are planned and the maps drawn (fitted
    * around that camera with the follow margin), then the slot given back; otherwise it goes back at once and the maps
    * wait until after the sprites. On a light's frame whose maps stand, the lights in view and their data are packed
    * (prepareLightEarly). A lockstep step, a scene without a queue, and the frames before the first camera do all of it

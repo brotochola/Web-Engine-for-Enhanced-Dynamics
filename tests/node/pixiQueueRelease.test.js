@@ -388,13 +388,14 @@ test('DX-GPUDECALS: the same order on WebGPU, and none of it without decals', { 
 // the maps and gives it back; then it packs the light data. After the queue, maps it did not draw are drawn after the
 // sprites from the slot taken then (given back right after them); maps drawn around a camera the frame left are drawn
 // again from the copy kept of it, without a take. A frame that throws gives back what it holds.
-async function lightFrameContext({ rowsFrame, cameraX = 0 }) {
+async function lightFrameContext({ rowsFrame, cameraX = 0, queueFrame = 5, backpressure = true }) {
   const lightSlots = await import('../../src/render/lightSlots.js');
   const { PixiLightTick } = await import('../../src/render/pixi/lightTick.js');
   const { ctx, order } = decalOrderContext({ webgpu: false, decals: false });
-  // Queue frame 5 comes; 4 was the last drawn.
+  // Queue frame 5 comes (or `queueFrame`, the newest published, taken whole without backpressure); 4 was the last drawn.
   ctx.lastReadFrame = 4;
-  Atomics.store(ctx.renderQueueSync, 0, 5);
+  ctx._queueBackpressure = backpressure;
+  Atomics.store(ctx.renderQueueSync, 0, queueFrame);
   ctx.renderQueueCamera = Float32Array.of(1, cameraX, 0, 0);
   ctx._cameraInitialized = true;
   ctx.canvasWidth = 800;
@@ -479,8 +480,20 @@ test('LW-7: rows no newer than the last frame drawn: the maps drawn and the slot
   assert.equal(ctx.lightTick.mapsLate, 0);
 });
 
-test('LW-7: rows newer than the last frame drawn wait for the queue: taken again then, the maps after the sprites, given back after them', { concurrency: false }, async () => {
+test('LW-8: rows from the frame after the last one drawn: the maps drawn before the queue wait too (that frame is out)', { concurrency: false }, async () => {
   const { ctx, order, held } = await lightFrameContext({ rowsFrame: 5 });
+  PixiRenderer.prototype.update.call(ctx, 16.67, 1, false);
+  assert.deepEqual(order, [
+    'take', 'tiles', 'maps-early', 'give', 'prepare',
+    'queue', 'camera', 'particles', 'lights-prepared', 'sprites', 'maps-stand', 'light', 'present', 'release-queue',
+  ]);
+  assert.equal(held(), 0);
+  assert.equal(ctx._lightRowsAge, 0, 'rows from queue frame 5 drawn with frame 5');
+  assert.equal(ctx.lightTick.mapsLate, 0);
+});
+
+test('LW-7, LW-8: rows newer than the frame after the last one drawn wait for the queue: taken again with a queue that brings them, the maps after the sprites, given back after them', { concurrency: false }, async () => {
+  const { ctx, order, held } = await lightFrameContext({ rowsFrame: 6, queueFrame: 6, backpressure: false });
   PixiRenderer.prototype.update.call(ctx, 16.67, 1, false);
   assert.deepEqual(order, [
     'take', 'give',
@@ -516,7 +529,7 @@ test('LW-7: a camera jump past the margin: the maps drawn again after the sprite
 });
 
 test('LW-7: a frame that throws after a late take gives the slot back', { concurrency: false }, async () => {
-  const { ctx, order, held } = await lightFrameContext({ rowsFrame: 5 });
+  const { ctx, order, held } = await lightFrameContext({ rowsFrame: 6, queueFrame: 6, backpressure: false });
   ctx.drawFrameSprites = () => {
     order.push('sprites');
     throw new Error('a frame that throws');

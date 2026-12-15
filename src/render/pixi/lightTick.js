@@ -27,9 +27,9 @@
  * its turn comes or when N frames passed since it was last done.
  *
  * LW-7: the renderer plans the halves before its wait for the queue (plan), for the frame after the last one drawn, from
- * the camera it drew with last, and draws the maps there (takeMapsEarly) when their rows are no newer than the last queue
- * frame drawn: it does not know yet which frame it draws, and rows newer than that frame are never drawn with its older
- * sprites. The rest of the frame's work is begin's: maps drawn early stand unless the camera moved past LIGHT_FOLLOW_MAX_PX
+ * the camera it drew with last, and draws the maps there (takeMapsEarly) when their rows are no newer than the frame after
+ * the last queue frame drawn: it does not know yet which frame it draws, but it is that one or a newer one, and rows newer
+ * than the frame drawn are never drawn with its older sprites. The rest of the frame's work is begin's: maps drawn early stand unless the camera moved past LIGHT_FOLLOW_MAX_PX
  * from that one or the canvas changed; then, or when they were not drawn early, the maps are drawn after the sprites
  * (drawMapsLate; RENDERER_STATS.MAPS_LATE counts those frames).
  */
@@ -51,7 +51,7 @@ export class PixiLightTick {
     this.forced = true;
     /**
      * LW-6, LW-7: the frames since the scene started whose maps were drawn after the sprites, not in the renderer's early
-     * part (RENDERER_STATS.MAPS_LATE): a camera jump or a resize since it, rows newer than the last frame drawn or no pack
+     * part (RENDERER_STATS.MAPS_LATE): a camera jump or a resize since it, rows newer than the frame after the last one drawn or no pack
      * newer than the last maps' (pixiWorker.js _lightBeforeQueue), a frame whose maps the plan did not foresee (a jump at
      * an interval above 1), and every frame in lockstep. A frame whose slot after the queue holds rows newer than the
      * frame it draws counts too: its maps stand (the order rule) and the next frame draws them.
@@ -124,13 +124,15 @@ export class PixiLightTick {
 
   /**
    * LW-7, the order rule: whether the early part draws the planned maps from rows made from queue frame `rowsFrame` (0:
-   * none yet) when `drawn` is the last queue frame drawn. Rows newer than that may be newer than the frame this one draws
-   * (the early part does not know it yet): they wait for the queue, and the maps are drawn after the sprites. Maps drawn
-   * here are the maps' half done around the early camera.
+   * none yet) when `drawn` is the last queue frame drawn. The frame this one draws is not known yet, but it is the one
+   * after `drawn` or newer (LW-8): the lighting worker packs only a published queue frame, so rows from `drawn` + 1 say
+   * that frame is out, and the renderer's next frame takes it or a newer one (consumeNextRenderQueue, which draws no frame
+   * again once a newer one is out). Rows newer than that may be newer than the frame drawn: they wait for the queue, and the
+   * maps are drawn after the sprites. Maps drawn here are the maps' half done around the early camera.
    * @returns {boolean}
    */
   takeMapsEarly(rowsFrame, drawn) {
-    this.mapsEarly = this.planMaps && rowsFrame <= drawn;
+    this.mapsEarly = this.planMaps && rowsFrame <= drawn + 1;
     if (this.mapsEarly) this.mapsCamera.set(this.earlyCamera);
     return this.mapsEarly;
   }
