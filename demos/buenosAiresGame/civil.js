@@ -15,6 +15,7 @@ import { metresPerWorldPx } from '../buenosAiresScene/traffic.js';
 import { blownParts, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { DEATH_BLOOD, DEATH_DROPS, DROP_SCALE, hitPerson } from './effects.js';
 import { hurtPlayer, killed, playerHealth, playerIndex } from './busqueda.js';
+import { dropMoney } from './plata.js';
 
 const {
   Collider, Component, Decal, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, ParticleEmitter, RigidBody,
@@ -34,10 +35,11 @@ export const PEOPLE = [...CIVILIANS, ...POLICE_CHARACTERS];
 /** The actions they play: the rest of their files' take no room in the atlas. */
 export const CIVILIAN_ACTIONS = [
   'idle', 'walk', 'panic_run', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin', 'fall_forward', 'fall_backward',
+  'blast_launch', 'blast_fly', 'blast_land',
 ];
 
 /** How it dies, by what killed it (killCivil's `cause`). */
-export const DEATH = { SHOT: 0, PUSHED: 1, BURNT: 2 };
+export const DEATH = { SHOT: 0, PUSHED: 1, BURNT: 2, THROWN: 3 };
 const SHOT_DEATHS = ['die_shot_gut', 'die_shot_knockback', 'die_shot_spin'];
 /** A death on its last frame is stamped, or after this long at the most (ms), whatever the action does. */
 const DYING_MAX_MS = 2500;
@@ -91,6 +93,11 @@ export class CivilState extends Component {
     /** 1 while it burns (quemados.js's Llamas runs it then, not its machine); 1 once burnt, for its dark body. */
     burning: Uint8Array,
     burnt: Uint8Array,
+    /** 1 for a mission's person (misiones.js): the crowd does not send it home. */
+    keep: Uint8Array,
+    /** 1 while a blast throws it through the air (vuelos.js's Vuelo flies it: Transform.z, and vz px of height/s). */
+    flying: Uint8Array,
+    vz: Float32Array,
   };
 }
 
@@ -142,9 +149,13 @@ export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size, tint
 export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT, byPlayer = true) {
   if (PersonaState.person[index] !== 1 || Transform.active[index] !== 1) return false;
   PersonaState.person[index] = 0;
+  // Its last steering stops pushing it (a person that ticks every CIVIL_EVERY frames keeps its push till then).
+  RigidBody.ax[index] = 0;
+  RigidBody.ay[index] = 0;
   if (byPlayer) killed(CivilState.officer[index] === 1);
   const x = Transform.x[index];
   const y = Transform.y[index];
+  dropMoney(x, y, CivilState.officer[index] === 1);
   // Those round it see it.
   scare(x, y, SCARE.DEATH, byPlayer);
   CivilState.burning[index] = 0;
@@ -182,8 +193,9 @@ export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT, byPlaye
   fallX /= length;
   fallY /= length;
   // It falls back, away from what hit it, mostly; now and then forward, on its face.
-  const forward = cause !== DEATH.SHOT && rng() < 0.25;
-  const action = cause === DEATH.SHOT ? SHOT_DEATHS[Math.floor(rng() * SHOT_DEATHS.length)] : forward ? 'fall_forward' : 'fall_backward';
+  const forward = cause !== DEATH.SHOT && cause !== DEATH.THROWN && rng() < 0.25;
+  const action = cause === DEATH.SHOT ? SHOT_DEATHS[Math.floor(rng() * SHOT_DEATHS.length)]
+    : cause === DEATH.THROWN ? 'blast_launch' : forward ? 'fall_forward' : 'fall_backward';
   CivilState.dying[index] = 1;
   CivilState.dyingMs[index] = 0;
   CivilState.fallX[index] = fallX;
@@ -209,6 +221,7 @@ export function burstCivil(index, kickX, kickY, byPlayer = true) {
   if (PersonaState.person[index] !== 1 || Transform.active[index] !== 1) return false;
   PersonaState.person[index] = 0;
   if (byPlayer) killed(CivilState.officer[index] === 1);
+  dropMoney(Transform.x[index], Transform.y[index], CivilState.officer[index] === 1);
   burstIntoGibs({
     x: Transform.x[index],
     y: Transform.y[index],
@@ -840,7 +853,11 @@ export class CivilFSM extends FSM {
  * goes to the floor and the entity to the pool.
  */
 export function dyingStep(i, ms) {
-  RigidBody.addAcceleration(i, -RigidBody.vx[i] * 4, -RigidBody.vy[i] * 4);
+  // In the air, its flight runs it (vuelos.js). On the floor the damping stops its slide: no push of its own (a push
+  // held for a decimated tick's 30 frames overshoots and sends it back and forth).
+  if (CivilState.flying[i] === 1) return;
+  RigidBody.ax[i] = 0;
+  RigidBody.ay[i] = 0;
   CivilState.dyingMs[i] += ms;
   const done = LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i);
   if (done || CivilState.dyingMs[i] >= DYING_MAX_MS) endOfDeath(i);
@@ -892,6 +909,10 @@ export function bornAs(i, character, size) {
   CivilState.coverCar[i] = -1;
   CivilState.burning[i] = 0;
   CivilState.burnt[i] = 0;
+  CivilState.keep[i] = 0;
+  CivilState.flying[i] = 0;
+  CivilState.vz[i] = 0;
+  Transform.setZ(i, 0);
   LpcAnimComponent.tint[i] = 0xffffff;
   // What it does when terrified: the fast run, the brave hide, the timid give up or cower.
   const fast = (CivilState.maxSpeed[i] - 60) / 60;

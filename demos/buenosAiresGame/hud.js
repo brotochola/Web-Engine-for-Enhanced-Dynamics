@@ -1,5 +1,5 @@
 // The game's HUD, on the main thread, over the canvas: the stars, the player's health (and its car's, at the wheel), the
-// weapon in hand and the kills, up on the left; "Te mataron" in the middle while the player lies dead. It reads the
+// money, the weapon in hand and the kills, up on the left; "Te mataron" in the middle while the player lies dead. It reads the
 // game's state where the logic workers write it (busqueda.js's PartidaState, the player's JugadorState or its car's
 // ConduccionState and DanoState) and touches the page only when something it shows changed.
 
@@ -35,7 +35,7 @@ function bar(parent, label, color) {
 
 export class Hud {
   /** What it shows now, so it writes the page only on a change (NaN: nothing shown yet). */
-  shown = { stars: NaN, health: NaN, car: NaN, weapon: NaN, kills: NaN, dead: NaN };
+  shown = { stars: NaN, health: NaN, car: NaN, weapon: NaN, kills: NaN, dead: NaN, money: NaN };
 
   constructor() {
     const box = document.createElement('div');
@@ -60,7 +60,9 @@ export class Hud {
     this.car.row.style.display = 'none';
     this.weapon = document.createElement('div');
     this.kills = document.createElement('div');
-    for (const line of [this.weapon, this.kills]) {
+    this.money = document.createElement('div');
+    Object.assign(this.money.style, { color: '#7ee07e', fontWeight: 'bold', fontSize: '16px' });
+    for (const line of [this.money, this.weapon, this.kills]) {
       line.style.marginTop = '6px';
       box.appendChild(line);
     }
@@ -118,6 +120,11 @@ export class Hud {
     if (kills !== shown.kills) {
       shown.kills = kills;
       this.kills.textContent = `Muertos: ${kills}`;
+    }
+    const money = PartidaState.money[p];
+    if (money !== shown.money) {
+      shown.money = money;
+      this.money.textContent = `$ ${money.toLocaleString('es-AR')}`;
     }
   }
 

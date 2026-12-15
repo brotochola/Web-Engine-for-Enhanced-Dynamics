@@ -70,6 +70,14 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   (RENDIRSE: `hands_up`, or `kneel_hands_up` the most timid); or crouches and covers its head (AGACHARSE, `cower`); or
   runs behind a stopped car, on its far side from the threat, and crouches there (REFUGIARSE). Once the fear eases
   they get up and run.
+- A blast throws the people past the torn apart through the air (`vuelos.js`, LPC Blast's flight): the body slides
+  along the push while it flies on its `Transform.z` (gravity 960 px/s², up at 0.94 × the kick), plays `blast_launch`
+  and `blast_fly`, bleeds a streak, and lands dead (`blast_land`, a splash), stamped on its last frame. A `Vuelo` (one
+  entity a flight) flies it every frame: the people tick only every 30. A dying body on the floor slides to a stop on its
+  damping alone, with no push of its own (held for 30 frames, a push sent it back and forth).
+- The dead leave money (`plata.js`, Predator's bill): a civilian now and then ($5 to $60), an officer always ($40 to
+  $120). Walking or driving over it picks it up; it fades after a minute. The HUD shows the money. Dying costs 10 % of
+  it (the hospital).
 - People catch fire (`quemados.js`): in a molotov's fire, or out past a blast's dead (to 3.3 fireball radii, one in
   two). A fire (`Llamas`, one entity each, every frame) rides on the person: flames, smoke, a light and black soot that
   falls and stays on the floor. It runs about in a panic (`panic_run`), turning now and then and from walls, darker the
@@ -119,6 +127,8 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
 - `hud.js`: the HUD.
 - `poblacion.js`: the crowd round the camera (`Poblacion`).
 - `quemados.js`: people on fire (`ignite`, `Llamas`).
+- `vuelos.js`: people thrown through the air by a blast (`throwCivil`, `Vuelo`).
+- `plata.js`: the money the dead leave (`Plata`, `dropMoney`).
 - `policia.js`: the station that runs the police (`Comisaria`), the officers (`Policia`) and the patrol cars (`Patrullero`).
 
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).

@@ -20,6 +20,8 @@ import { BuenosAiresScene } from '../buenosAiresScene/buenosAiresScene.js';
 import { META, param } from '../buenosAiresScene/town.js';
 import { PEOPLE_SHEETS } from '../buenosAiresScene/walkers.js';
 import { Llamas } from './quemados.js';
+import { Plata } from './plata.js';
+import { Vuelo } from './vuelos.js';
 import { Civil, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS } from './civil.js';
 import { Comisaria, Policia, Patrullero, POLICE_ACTIONS, MAX_OFFICERS, MAX_PATROLS } from './policia.js';
 import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
@@ -109,6 +111,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     textures: {
       ...(BuenosAiresScene.assets.textures || {}),
       blood: '/demos/img/blood.png',
+      money: '/demos/img/drops/money.png',
       square: '/demos/img/10_10_square.png',
       smoke: '/demos/img/smoke.png',
       ...bigBlastTextures,
@@ -134,6 +137,10 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Fuego, 24],
     // People on fire (quemados.js): a fire each.
     [Llamas, 48],
+    // Money the dead leave (plata.js).
+    [Plata, 160],
+    // People a blast throws through the air (vuelos.js): a flight each.
+    [Vuelo, 64],
     [AutoQuemado, 64],
     // The police (policia.js): the station that runs them, officers on foot, patrol cars.
     [Comisaria, 1],

@@ -116,7 +116,7 @@ export class Poblacion extends GameObject {
           ? x < minX - PEOPLE_FAR || x > maxX + PEOPLE_FAR || y < minY - PEOPLE_FAR || y > maxY + PEOPLE_FAR
           : (x - cx) * (x - cx) + (y - cy) * (y - cy) > farSq;
         if (out) {
-          if (CivilState.dying[i] !== 1 && CivilState.burning[i] !== 1) GameObject.despawn(i);
+          if (CivilState.dying[i] !== 1 && CivilState.burning[i] !== 1 && CivilState.keep[i] !== 1) GameObject.despawn(i);
           continue;
         }
         if (PersonaState.person[i] === 1 && inView(x, y, PEOPLE_RING)) people++;

@@ -1,14 +1,15 @@
 // A blast in the barrio (a rocket, a grenade, a car): Big Blast's fire, smoke, dust and clods (bigBlastScene/bigBlast.js),
 // a flash of the engine's light, Box2D's push on every body in reach, the people near enough dead (the nearest blown
-// apart, LPC Blast's gore), and the cars in
+// apart, LPC Blast's gore; the rest thrown through the air: vuelos.js), and the cars in
 // reach hurt by how near they are (danos.js).
 
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { damageCar } from './vidaAuto.js';
 import { hurtPlayer, playerIndex } from './busqueda.js';
-import { Civil, DEATH, GIB_KICK, SCARE, burstCivil, killCivil, scare } from './civil.js';
+import { Civil, GIB_KICK, SCARE, burstCivil, scare } from './civil.js';
 import { ignite } from './quemados.js';
+import { throwCivil } from './vuelos.js';
 
 const { Box2d, Flash, Grid, GameObject, Transform, rng } = WEED;
 
@@ -24,6 +25,8 @@ const BURST_REACH = 1.3;
 /** Past the dead, out to this many radii, the blast sets one in IGNITE_SHARE alight (quemados.js). */
 const IGNITE_REACH = 3.3;
 const IGNITE_SHARE = 0.5;
+/** The kick (px/s) that throws a person past the torn apart: this × (1.4 − its share of KILL_REACH). */
+const THROW_KICK = 420;
 const PUSH_REACH = 4;
 /** Cars are hurt this many fireball radii out, the most at the middle (a car at the middle loses CAR_HURT_AT_MIDDLE). */
 const CAR_REACH = 4;
@@ -68,7 +71,9 @@ export function explosion(x, y, radius, particles, byPlayer = true) {
       const kick = GIB_KICK * (2 - distance / (radius * BURST_REACH));
       burstCivil(i, (dx / distance) * kick, (dy / distance) * kick, byPlayer);
     } else {
-      killCivil(i, (dx / distance) * 400, (dy / distance) * 400, DEATH.PUSHED, byPlayer);
+      // Thrown through the air (vuelos.js), harder the nearer.
+      const kick = THROW_KICK * (1.4 - distance / kills);
+      throwCivil(i, (dx / distance) * kick, (dy / distance) * kick, byPlayer);
     }
   }
   scare(x, y, SCARE.BLAST, byPlayer);

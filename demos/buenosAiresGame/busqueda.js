@@ -40,8 +40,13 @@ export class PartidaState extends Component {
     /** Where the player starts and comes back after dying. */
     homeX: Float32Array,
     homeY: Float32Array,
+    /** The player's money ($). */
+    money: Uint32Array,
   };
 }
+
+/** Coming back after dying costs this share of the money (the hospital's bill). */
+export const HOSPITAL_SHARE = 0.1;
 
 let station = -1;
 let stationType = -1;
@@ -117,10 +122,26 @@ export function hurtPlayer(damage) {
   return health;
 }
 
-/** The player comes back: full health, nobody after them. */
+/** The player's money (0 with no station yet). */
+export function money() {
+  const p = partida();
+  return p < 0 ? 0 : PartidaState.money[p];
+}
+
+/** `amount` $ more (or less, never under 0): the money after it. */
+export function addMoney(amount) {
+  const p = partida();
+  if (p < 0) return 0;
+  const after = Math.max(0, Math.round(PartidaState.money[p] + amount));
+  PartidaState.money[p] = after;
+  return after;
+}
+
+/** The player comes back (from the hospital: HOSPITAL_SHARE of the money): full health, nobody after them. */
 export function startOver() {
   const p = partida();
   if (p < 0) return;
+  PartidaState.money[p] = Math.floor(PartidaState.money[p] * (1 - HOSPITAL_SHARE));
   PartidaState.health[p] = 1;
   PartidaState.heat[p] = 0;
   PartidaState.stars[p] = 0;
