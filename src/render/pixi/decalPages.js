@@ -12,8 +12,8 @@
  * the first time something may stamp it (claimTile, claimBox); the slot is kept for good, but for the cap
  * (decalsMaxMegabytes): past it a new tile takes the slot of the tile farthest from the camera that is out of view, not
  * under a live call's box (pinned) and not used this frame, its texels erased first. After each present, a page more is
- * made when fewer slots are free than the most one frame took in the last seconds (the margin), so a burst rarely makes
- * its page inside the frame.
+ * made when fewer slots are free than the most one frame took in the last 240 or so frames (the margin), so a burst
+ * rarely makes its page inside the frame.
  *
  * Each frame (pixiWorker.js's order): cull (the view's tiles), the stamp pass and the landings claim and fill their
  * per-page meshes (decalStamps.js, gpuParticleLandings.js) and mark their pages, flush (the table, and the tile draw's
@@ -46,9 +46,14 @@ const SLOTS_SIDE_MAX = 128;
 const PAGES_MAX = 16384;
 /** The margin: at least this many slots free after a present. */
 const MARGIN_MIN = 3;
-/** The margin's window: the most tiles one frame took in this many seconds (a bucket a second, one more for the edge). */
-const MARGIN_SECONDS = 4;
-const MARGIN_BUCKETS = MARGIN_SECONDS + 1;
+/**
+ * The margin's window: the most tiles one frame took in the last MARGIN_SPAN buckets of MARGIN_BUCKET_FRAMES frames (about
+ * four seconds at 60 frames a second), one bucket more for the edge. Counted in frames, not read from a clock: a clock
+ * read each frame made a heap number each frame.
+ */
+const MARGIN_BUCKET_FRAMES = 60;
+const MARGIN_SPAN = 4;
+const MARGIN_BUCKETS = MARGIN_SPAN + 1;
 /** A tile draw's instance: the tile's corner (world px) and its slot. */
 const TILE_FLOATS = 3;
 /** An erase's instance: the slot's corner (page texels). */
@@ -234,8 +239,8 @@ export class DecalPages {
     this._pagesStampedThisFrame = 0;
     this._pagesMadeThisFrame = 0;
     this._recycledThisFrame = 0;
-    // The margin: by second (its number, -1 none), the most tiles one frame took.
-    this._bucketSecond = new Float64Array(MARGIN_BUCKETS).fill(-1);
+    // The margin: by bucket of frames (its number, -1 none), the most tiles one frame took.
+    this._bucketId = new Float64Array(MARGIN_BUCKETS).fill(-1);
     this._bucketMost = new Int32Array(MARGIN_BUCKETS);
     this._capWarned = false;
     // Readbacks waiting (WebGL: their fences, polled by poll() and by a timer of their own while frames are away).
@@ -871,23 +876,23 @@ export class DecalPages {
     this.frame = (this.frame + 1) >>> 0 || 1;
   }
 
-  /** The margin's buckets: this frame's new tiles into its second's. */
+  /** The margin's buckets: this frame's new tiles into its bucket's. */
   _noteFrameTiles(tiles) {
-    const second = Math.floor(performance.now() / 1000);
-    const b = second % MARGIN_BUCKETS;
-    if (this._bucketSecond[b] !== second) {
-      this._bucketSecond[b] = second;
+    const bucket = (this.frame / MARGIN_BUCKET_FRAMES) | 0;
+    const b = bucket % MARGIN_BUCKETS;
+    if (this._bucketId[b] !== bucket) {
+      this._bucketId[b] = bucket;
       this._bucketMost[b] = 0;
     }
     if (tiles > this._bucketMost[b]) this._bucketMost[b] = tiles;
   }
 
-  /** The most tiles one frame took in the last MARGIN_SECONDS. */
+  /** The most tiles one frame took in the window (this bucket and the MARGIN_SPAN before it). */
   _recentMostTiles() {
-    const second = Math.floor(performance.now() / 1000);
+    const bucket = (this.frame / MARGIN_BUCKET_FRAMES) | 0;
     let most = 0;
     for (let b = 0; b < MARGIN_BUCKETS; b++) {
-      if (second - this._bucketSecond[b] <= MARGIN_SECONDS && this._bucketMost[b] > most) most = this._bucketMost[b];
+      if (bucket - this._bucketId[b] <= MARGIN_SPAN && this._bucketMost[b] > most) most = this._bucketMost[b];
     }
     return most;
   }
