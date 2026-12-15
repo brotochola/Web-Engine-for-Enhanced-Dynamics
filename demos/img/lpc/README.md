@@ -7,7 +7,7 @@ at commit c599a8148b (every fall ends with the body lying over the anchor, so `g
 frames LPC and the generators drew off the floor, a run's stride, a jump, a climb, the blast's flight, came down onto it)
 and at commit 874e7faa21 (a frame gone over or turned 45 degrees or more says `"shadow": { "view": "fromCamera" }`: it
 casts as drawn, not as the light's side; nothing else changed, byte for byte), and on 2026-12-14 from the branch
-`claude/lpc-apuntar-bazooka-lanzar` ([PR 1](https://github.com/brotochola/characters.lpc/pull/1)): every gun raised to
+`claude/lpc-apuntar-bazooka-lanzar` ([PR 1](https://github.com/brotochola/characters.lpc/pull/1), commit ac652f053): every gun raised to
 the aim and lowered (`<gun>_raise`, event `ready`; `<gun>_lower`, event `lowered`), the bazooka (`bazooka_walk`, `_run`,
 `_aim`, `_aim_walk`, `_aim_back`, `_shoot` with `fire` and the points `muzzle` and `backblast`, `_raise`,
 `_lower`) and `throw` (LPC frames only; every frame gives the point `hand`, the throw fires `release`: the game spawns
