@@ -31393,6 +31393,25 @@
       "result": "kept-hygiene 2026-12-15 (16698549): physics and spatial muted when the battles differ (LW-9's A/A: AWAKE_COUNT +36.8 %, muted; the A/A without pools: -0.3 %, judged)",
       "statusText": "kept 2026-12-15 (16698549, R-2863): the side bias is the battle's drift from the save. From one save physics' awake bodies read 2 660 to 13 596 in one sitting, and physics' own step follows them; the two pool trees are identical file by file. runPredatorAbab now reports physics and spatial, not judged, when the sides' AWAKE_COUNT medians differ by more than 25 %.",
       "next": "Done. Whether side B leans busier is not settled (13 of 20 pairs); it no longer reaches a verdict. A physics claim goes on a physics stress scene."
+    },
+    {
+      "id": "N-675",
+      "kind": "docs bug",
+      "area": "docs",
+      "status": "open",
+      "date": "2026-12-15",
+      "title": "The guide and the types disagree with the code in about fifteen places (found refreshing the weedjs skill to v0.20.0)",
+      "aliases": [
+        "DOC≠CODE",
+        "guide wrong",
+        "types wrong",
+        "skill refresh findings"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found by the seven agents that rewrote the weedjs skill from the code of v0.20.0 (2026-12-15); each checked against src/. The bible: backend 'auto' described (it throws); the load steps leave out 'files'; TileMap's key is `png`, not `tileset:`. types/weed.d.ts: glowRadius's comment says 0.85 (code 0.14); `LayerLookPass.fragment` says a path works (a load error); `loadScene`'s `params` and `loadGame`'s 4th argument missing; `LiquidFun.emit` typed `number`, returns nothing; `addDistance`'s JSDoc names the anchors ax/ay/bx/by; `getFirstActiveIndex` returns null when none is active; `getHeadingAxes` writes object properties, not an array; `fixedRotation` is 0/1, not a boolean; `Component.owner` and `SharedResource.schemaFor` do not exist; `RigidBody.speed` is a heap view, not a schema column. SAVE_GAME.md says format 11 (code 12). LIQUIDFUN.md's default gravity. The flowfield's JSDoc says a vector is -1/0/1 per axis (it is a 3x3 average). WORKERS_ARCHITECTURE.md's entity partition says a stride (the code gives contiguous blocks).",
+      "next": "Fix the guide and the types to the code, one commit (docs only), checked again against src/ first."
     }
   ],
   "records": [
