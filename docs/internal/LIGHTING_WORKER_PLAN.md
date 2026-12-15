@@ -838,7 +838,8 @@ Also decided that day: one or two frames of delay are fine for lights, shading a
 10. **The MiscWorker.** Two plans, two workers, one shared first sitting, as in "One plan or two".
     `LOGIC_TO_PARTICLE_WORKER_PLAN.md` (E-657) carries the MiscWorker's side.
 
-Still open: the MiscWorker's name (E-657's plan, "A question for the owner").
+Decided 2026-12-15: the name is `MiscWorker` (R-2854), and E-657's plan starts right after this one is done (R-2853).
+The films of LW-4 (E-658) were seen and approved by the owner the same day.
 
 ## What was verified in code, and what is inferred
 
