@@ -31369,7 +31369,7 @@
       "id": "N-674",
       "kind": "bench bug",
       "area": "bench",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-15",
       "title": "Predator sittings from one save: side B (pool-b) plays a busier battle than side A at the same revision (awake bodies higher in 4 of 4 pairs), so physics and spatial read 9 to 17 % worse on B in an A/A",
       "aliases": [
@@ -31382,11 +31382,12 @@
         "HOW_WE_MEASURE.md"
       ],
       "records": [
-        "R-2862"
+        "R-2862",
+        "R-2863"
       ],
-      "result": "",
-      "statusText": "Two A/As of de844589 against itself on 2026-12-15 (LW-9's, Predator crowd=3.5&light3d=1&hour=22&zoom=0.01&lightInterval=2, 4 pairs each, ABBA order, both from tests/results/restore/predator-082ac1472806.weedsave): physics +17.1 and +16.8 %, spatial +7.8 and +9.3 %, the browser's CPU a frame +13.1 and +11.2 %, every one 4 of 4 pairs worse on B. In the second, side A's CPU a frame held at 59.1 to 59.9 ms while B's rose 62.3, 65.5, 67.0, 70.9; physics' awake bodies on B 5339, 8411, 5587, 7738 against A's 4708, 4284, 5424, 5035, BODY_COUNT equal. The same morning LW-7's A/A (R-2857) read no side (2 of 4). Both pools' Playwright, node_modules junction and ignored files are the same; the runner launches both sides alike. Every sitting since puts its hypothesis on B, so its physics and spatial read worse than they are.",
-      "next": "Swap the pools (the same A/A with pool-a and pool-b's roles exchanged) to tell a folder from a slot; then the restore's moment on each side (does B's page apply the save later, or a different one?)."
+      "result": "kept-hygiene 2026-12-15 (16698549): physics and spatial muted when the battles differ (LW-9's A/A: AWAKE_COUNT +36.8 %, muted; the A/A without pools: -0.3 %, judged)",
+      "statusText": "kept 2026-12-15 (16698549, R-2863): the side bias is the battle's drift from the save. From one save physics' awake bodies read 2 660 to 13 596 in one sitting, and physics' own step follows them; the two pool trees are identical file by file. runPredatorAbab now reports physics and spatial, not judged, when the sides' AWAKE_COUNT medians differ by more than 25 %.",
+      "next": "Done. Whether side B leans busier is not settled (13 of 20 pairs); it no longer reaches a verdict. A physics claim goes on a physics stress scene."
     }
   ],
   "records": [
@@ -57706,6 +57707,18 @@
       "commits": [
         "fde07987",
         "5150c420"
+      ]
+    },
+    {
+      "id": "R-2863",
+      "date": "2026-12-15",
+      "time": "16:03",
+      "timeFrom": "recorded",
+      "title": "N-674: the side bias is the battle's drift from the save (awake bodies 2 660 to 13 596 from one save); the runner reports physics and spatial, not judged, when the sides' battles differ by more than 25 %",
+      "verdict": "kept-hygiene",
+      "text": "**N-674: the side bias is the battle's drift from the save, and the runner no longer judges physics or spatial on battles that differ (16698549).**\n\n- **A/A with pool-b made again** (main 70c20153 against itself, `--pool`, 4 pairs ABBA, Predator `crowd=3.5&light3d=1&hour=22&zoom=0.01&lightInterval=2`, both from predator-082ac1472806.weedsave): physics' awake bodies A 2661, 6252, 3473, 3636 against B 4376, 13596, 2660, 6141; physics' own step A 4.83, 4.96, 4.35, 4.32 against B 5.62, 7.75, 4.18, 4.89 ms (B worse 3 of 4, the three where its battle woke more bodies); the browser's CPU a frame +6.9 % (4 of 4).\n- **The two pool trees are identical** file by file (md5 of every file outside .git and node_modules; only pool-a's older saves and .weed-ab.json differ). The runner launches both sides alike (each from its own tree, a fresh profile, the same save copied into both).\n- **The five A/As on disk**, pairs where B's battle woke more bodies: LW7-aa-i2 2 of 4 (A more in two pairs by 2x), LW9-aa-i2 4 of 4, LW9-aa2-i2 4 of 4, N674-aa-nopool 1 of 4, N674-aa-newpool 3 of 4. In every one physics' own step follows the awake count (2660 → 4.18 ms, 13596 → 7.75 ms).\n- **Reading:** from one save, the fight drifts by run: awake bodies 2 660 to 13 596 in one sitting. Four pairs of Predator measure that drift on physics and spatial, not the code. Whether side B leans busier is not settled (13 of 20 pairs, 11 of 12 in LW-9's two and this one); it no longer matters to a verdict.\n- **The fix (16698549):** runPredatorAbab collects AWAKE_COUNT per pair; when the two sides' medians are more than 25 % apart, physics and spatial are reported, not judged (\"the battles differ\"); the other kinds keep their verdict and the sitting is not failed; a physics owner gets NEUTRAL (the battles differ). Re-decided: LW9-aa2-i2 AWAKE_COUNT +36.8 % (physics and spatial muted), N674-aa-nopool -0.3 % (judged as before). HOW_WE_MEASURE rule 5 says so. Node 4954 of 4954.\n- **What it takes back:** R-2862's four-core reading (physics +28.7 %, spatial +25.1 %, then \"about 10-15 % after N-674's bias\") rested on Predator's physics: it is not firm either way. A four-core physics cost is measured on a physics stress scene.",
+      "commits": [
+        "16698549"
       ]
     }
   ],
