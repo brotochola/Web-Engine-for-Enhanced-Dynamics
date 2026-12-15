@@ -18,9 +18,10 @@ import { Sun } from '../../src/core/sun.js';
 import { Query } from '../../src/core/query.js';
 import { LightingControl } from '../../src/core/lightingControl.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
+import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import {
-  GPU_HDR_STAMP, GPU_HDR_SUN, computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps,
-} from '../../src/render/gpuQueueLayout.js';
+  LIGHT_HDR_STAMP, LIGHT_HDR_SUN, LIGHT_STATE_WORDS, computeLightSlotBytes, createLightSlotViews, lightSlotForFrame,
+} from '../../src/render/lightSlots.js';
 import { keyedSunPoolWords, keyedSunTableSizes } from '../../src/render/gpuPackClient.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
@@ -113,7 +114,8 @@ async function bootShadows() {
     keyedSunPoolWords: poolWords,
     casterWays: N,
     pixiKeyed: true,
-  }), { maxSun: caps.maxSun, maxPerEntity: LIGHTING.maxShadowsPerEntity, maxLights: LIGHTING.maxShadowCastingLights });
+  }), { maxSun: caps.maxSun, maxPerEntity: LIGHTING.maxShadowsPerEntity, maxLights: LIGHTING.maxShadowCastingLights,
+    lightSlotBytes: computeLightSlotBytes(caps) });
   const e = m.layout.emit;
   for (const C of [Transform, SpriteRenderer, ShadowCaster, DirectionalSprite, LightEmitter]) C.clearArrays();
   const lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
@@ -164,9 +166,12 @@ async function bootShadows() {
   });
   bindPoseColumns(N);
   LightingControl.bind(lightingControl);
-  const views = [createGpuQueueViews(m.buffer, caps, m.layout.gpuAByte), createGpuQueueViews(m.buffer, caps, m.layout.gpuBByte)];
+  // LW-3: the shadow rows' light slots, as Pixi views them.
+  const at = m.layout.lightSlots;
+  const slots = [createLightSlotViews(m.buffer, caps, at.aByte), createLightSlotViews(m.buffer, caps, at.bByte)];
+  const lightState = new Int32Array(m.buffer, at.stateByte, LIGHT_STATE_WORDS);
   const keyed = new Uint32Array(m.buffer, e.keyHeaderByte, PIXI_KEYED_HEADER_WORDS);
-  return { pre, views, keyed };
+  return { pre, slots, lightState, keyed };
 }
 
 /** Frame k's lights (a cone among them) and casters (walking, turning), and the queue rows the emit would leave. */
@@ -235,7 +240,7 @@ function writeShadowFrame(pre, k) {
 
 test('LW-2: ShadowPack keeps its constructor\'s shape through pre-render\'s bind and frames at intervals 1 and 2', async () => {
   const born = new ShadowPack();
-  const { pre, views, keyed } = await bootShadows();
+  const { pre, slots, lightState, keyed } = await bootShadows();
   Sun._float32[Sun.F32.SHADOW_DIR_X] = Math.cos(-0.9);
   Sun._float32[Sun.F32.SHADOW_DIR_Y] = Math.sin(-0.9);
   keyed[PIXI_KEYED_HEADER.LIVE] = 1;
@@ -260,10 +265,11 @@ test('LW-2: ShadowPack keeps its constructor\'s shape through pre-render\'s bind
       pre._frameCameraY = -10 + 2 * k;
       pre._frameCameraRot = 0;
       keyed[PIXI_KEYED_HEADER.WAYS_DRAWN] = k;
-      const dst = views[pre._queueBuf];
       pre.packSpriteAndShadowQueues();
-      sun += dst.header[GPU_HDR_SUN];
-      stamp += dst.header[GPU_HDR_STAMP];
+      // LW-3: the slot Pixi reads for the queue frame this frame builds (pixiWorker.js _pickLightSlot).
+      const dst = slots[lightSlotForFrame(lightState, 0, slots[0].header, slots[1].header, pre.renderQueueFrame + 1)];
+      sun += dst.header[LIGHT_HDR_SUN];
+      stamp += dst.header[LIGHT_HDR_STAMP];
       pre.publishFrame();
     }
   } finally {

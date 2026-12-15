@@ -16,6 +16,7 @@ import { Sun } from '../../src/core/sun.js';
 import { SUN_DEFAULTS } from '../../src/util/configDefaults.js';
 import { PixiLightTick } from '../../src/render/pixi/lightTick.js';
 import { GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { LIGHT_CAMERA_DOUBLES, LIGHT_HEADER_INTS, LIGHT_STATE_WORDS, lightSlotSerial } from '../../src/render/lightSlots.js';
 import { RenderTexture } from '../../src/vendor/pixi.min.js';
 
 /** A resolved config as a scene with lighting and a sun holds it (the keys these tests touch). */
@@ -100,15 +101,16 @@ async function renderer() {
 }
 
 /**
- * Pre-render with its shadow pack recorded: each frame says whether it packed the casters or published the last pack.
- * (LW-2: the pack is pre-render's ShadowPack, which _packGpuShadows runs.)
+ * Pre-render with its shadow pack recorded: each frame says whether it packed the casters or published nothing (the last
+ * pack's light slot stands). (LW-2: the pack is pre-render's ShadowPack, which _packGpuShadows runs; LW-3: into its two
+ * light slots.)
  */
 async function preRender() {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const pack = pre._shadowPack;
   pack.shadowsEnabled = true;
   pack.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
-  pack._gpuShadowsFrom = null;
+  pack._shadowsPacked = false;
   pack._gpuShadowsResult = null;
   pack._shadowPackInterval = 1;
   pre.packed = 0;
@@ -119,19 +121,26 @@ async function preRender() {
     return 1;
   };
   pack._stampAgainstSun = () => 0;
-  const buffers = [0, 1].map(() => ({
+  pre._lightSlotViews = [0, 1].map(() => ({
+    header: new Int32Array(LIGHT_HEADER_INTS),
+    camera: new Float64Array(LIGHT_CAMERA_DOUBLES),
     sun: new Float32Array(8 * GPU_KEYED_CASTER_FLOATS),
     stamp: new Float32Array(8 * GPU_KEYED_STAMP_FLOATS),
     stampLightIdx: new Uint16Array(8),
     sunWaysFrame: new Uint32Array(1),
     sunWays: new Uint32Array(4 * GPU_CASTER_WAY_UPDATE_WORDS),
   }));
-  /** One frame (the render queue's frame number): 'P' packed, '-' published the last pack. */
+  pre._lightState = new Int32Array(LIGHT_STATE_WORDS);
+  const published = () => lightSlotSerial(Atomics.load(pre._lightState, 0));
+  /** One frame (the render queue's frame number): 'P' packed (and published), '-' published nothing. */
   pre.frame = (frame) => {
     const before = pre.packed;
+    const serial = published();
     pre.renderQueueFrame = frame - 1; // writing frame `frame`
-    pre._packGpuShadows(buffers[frame & 1], {});
-    return pre.packed > before ? 'P' : '-';
+    pre._packGpuShadows({});
+    const packed = pre.packed > before;
+    assert.equal(published(), serial + (packed ? 1 : 0), `frame ${frame}: a light slot published on a pack only`);
+    return packed ? 'P' : '-';
   };
   return pre;
 }

@@ -20,6 +20,7 @@ import {
   GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../render/gpuPackClient.js';
 import { POSE_BLOCKS, gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
+import { LIGHT_STATE_WORDS } from '../render/lightSlots.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
@@ -179,7 +180,7 @@ function withRayTableRegion(map, collect) {
 }
 
 /** LW-3: the light slots' state line: one cache line (word 0 the state word of lightSlots.js; LW-6 takes word 1). */
-export const LIGHT_STATE_BYTES = 64;
+export const LIGHT_STATE_BYTES = LIGHT_STATE_WORDS * 4;
 
 /**
  * LW-3 (LIGHTING_WORKER_PLAN.md, "The light slots"): with stamp.lightSlotBytes (a scene whose shadows are on:

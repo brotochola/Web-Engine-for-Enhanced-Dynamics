@@ -88,6 +88,8 @@ function makeContext({ sync, gpuLive, presenting = true, backpressure = true }) 
     renderQuality: { frame() {} },
     rememberDeltaTime() {},
     _setReadBuffer() {},
+    // LW-3: the light slot that goes with the frame taken.
+    _pickLightSlot() {},
     _latchPose() {},
     _notePosePublish() {},
   };

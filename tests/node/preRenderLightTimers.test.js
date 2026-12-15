@@ -206,7 +206,7 @@ test('STAMP_LIGHTS_MS is documented as contained in SHADOW_Q_MS, and it is', () 
 
   // The window that claims to contain it.
   const pack = src.slice(src.indexOf('const tShadows = detail ? performance.now() : 0;'));
-  assert.match(pack, /_packGpuShadows\(dst, q\)/, 'the SHADOW_Q_MS window no longer calls _packGpuShadows');
+  assert.match(pack, /_packGpuShadows\(q\)/, 'the SHADOW_Q_MS window no longer calls _packGpuShadows');
   assert.match(pack, /shadowQTimeThisFrame = performance\.now\(\) - tShadows/, 'the SHADOW_Q_MS window no longer closes');
 
   // And the warning has to exist in both places a reader would look: the schema and

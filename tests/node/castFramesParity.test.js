@@ -33,6 +33,7 @@ import { PICK_ARGS, pickDirection, pickDirectionArgs, wrapAngle } from '../../sr
 import { mulberry32 } from '../bench/benchMath.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
+import { LIGHT_CAMERA_DOUBLES, LIGHT_HEADER_INTS, LIGHT_STATE_WORDS } from '../../src/render/lightSlots.js';
 import * as oracle from '../helpers/castFrameOracle.mjs';
 
 /**
@@ -776,6 +777,18 @@ test('E-372: a lamp all around a caster of each uniform table: every direction a
   }
 });
 
+/**
+ * LW-3: pre-render's _packGpuShadows into `dst`: both its light slots are `dst` (with a light slot's header and camera
+ * added), so whichever slot it writes, the rows land there. The caller puts back pre._lightSlotViews and pre._lightState.
+ */
+function packShadowsInto(pre, dst) {
+  dst.header = new Int32Array(LIGHT_HEADER_INTS);
+  dst.camera = new Float64Array(LIGHT_CAMERA_DOUBLES);
+  pre._lightSlotViews = [dst, dst];
+  pre._lightState = new Int32Array(LIGHT_STATE_WORDS);
+  return pre._packGpuShadows({});
+}
+
 test('E-370: _packGpuShadows on the real worker (sun pack and stamp stood in for), no lamps\' kernel: own rows dropped, said once', async () => {
   const m = await worker();
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
@@ -810,6 +823,7 @@ test('E-370: _packGpuShadows on the real worker (sun pack and stamp stood in for
   const floats = GPU_KEYED_STAMP_FLOATS;
   const errors = [];
   const error = console.error;
+  const { _lightSlotViews: slotViews, _lightState: lightState } = pre;
   console.error = (...args) => errors.push(args.join(' '));
   pack._lampFramesDeclinedWarned = false;
   try {
@@ -842,7 +856,7 @@ test('E-370: _packGpuShadows on the real worker (sun pack and stamp stood in for
         stamp: new Float32Array(stampN * floats),
         stampLightIdx: new Uint8Array(stampN),
       };
-      const res = pre._packGpuShadows(dst, {});
+      const res = packShadowsInto(pre, dst);
       assert.equal(res.stamp, stampN, `case ${c}: the stamp rows`);
       const ref = stamped.slice();
       refDropOwnKeyedStampsInto(ref, stampN, lightIdx, lights);
@@ -851,6 +865,7 @@ test('E-370: _packGpuShadows on the real worker (sun pack and stamp stood in for
     }
   } finally {
     console.error = error;
+    Object.assign(pre, { _lightSlotViews: slotViews, _lightState: lightState });
   }
   const said = errors.filter((x) => /lamps' frames' kernel declined/.test(x));
   assert.equal(said.length, 1, `the engine bug said once (${errors.join(' | ')})`);
@@ -1572,6 +1587,7 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
   const floats = GPU_KEYED_STAMP_FLOATS;
   const errors = [];
   const error = console.error;
+  const { _lightSlotViews: slotViews, _lightState: lightState } = pre;
   console.error = (...args) => errors.push(args.join(' '));
   pack._lampFramesDeclinedWarned = false;
   try {
@@ -1628,7 +1644,7 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
         stamp: lm.mem.rows,
         stampLightIdx: k.lightIdxOut ? new Uint16Array(stampN) : lm.mem.lightIdx,
       };
-      const res = pre._packGpuShadows(dst, {});
+      const res = packShadowsInto(pre, dst);
       assert.equal(res.stamp, stampN, `${k.what}: the stamp rows`);
       assert.equal(calls > 0, k.kernel, `${k.what}: the kernel ran or not`);
       // The reference: the drop of each lamp's own entity, then (the kernel's call) the frames' pass as it was.
@@ -1646,6 +1662,7 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
     assert.equal(said.length, 1, `the engine bug said once (${errors.join(' | ')})`);
   } finally {
     console.error = error;
+    Object.assign(pre, { _lightSlotViews: slotViews, _lightState: lightState });
     // The worker is the module's one instance: later tests run its pack's own methods.
     delete pack._stampAgainstSun;
     delete pack._packGpuSun;

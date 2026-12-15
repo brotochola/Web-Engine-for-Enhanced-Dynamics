@@ -97,6 +97,9 @@ import {
   POSE_BLOCKS,
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
+import {
+  LIGHT_HDR_FRAME, LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, lightSlotForFrame,
+} from '../render/lightSlots.js';
 import { stashResizeWhileHidden, takePendingResize } from '../util/utils.js';
 import { bindMeshPoseList, takeMeshPoseList, MESH_POSE_FLOATS } from '../util/meshPoseList.js';
 import { bindParentPoseList } from '../util/parentPoseList.js';
@@ -540,6 +543,18 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueBuffers = [null, null];
     this.gpuQueueBuffers = [null, null];
     this._gpuQueueRead = null;
+    /**
+     * LW-3: the light slots pre-render packs the shadow rows into (lightSlots.js createLightSlotViews, regions of the
+     * render-queue memory: renderQueueLayout.lightSlots), their state word (word 0 of their state line), the empty slot
+     * read before the first publish (and in a scene without them), the slot this frame's maps read (_pickLightSlot, when
+     * a queue frame is taken: never null), and the rows' age, the queue frame taken minus the one they were made from
+     * (0 at lighting.updateInterval 1; LW-6 publishes it as a stat).
+     */
+    this._lightEmpty = emptyLightSlotViews();
+    this._lightSlotViews = [this._lightEmpty, this._lightEmpty];
+    this._lightState = new Int32Array(LIGHT_STATE_WORDS);
+    this._lightRead = this._lightEmpty;
+    this._lightRowsAge = 0;
     this._sortKeyU32ByBuf = [null, null];
     this._sortKeyU32 = null;
     this.renderQueueCameraBuffers = [null, null];
@@ -2614,6 +2629,7 @@ class PixiRenderer extends AbstractWorker {
       consumedNewFrame = true;
       const readBufferIndex = (readyFrame - 1) & 1;
       this._setReadBuffer(readBufferIndex);
+      this._pickLightSlot(readyFrame);
       for (let i = 0; i < this.customLayers.list.length; i++) {
         const layer = this.customLayers.list[i];
         if (layer.buffers) layer.readRef = layer.buffers[readBufferIndex];
@@ -2647,6 +2663,21 @@ class PixiRenderer extends AbstractWorker {
     }
     if (started) this.queueTimeThisFrame = performance.now() - started;
     return consumedNewFrame;
+  }
+
+  /**
+   * LW-3: the light slot whose shadow rows go with queue frame `frame` (lightSlotForFrame): the newest if pre-render made it
+   * from a frame no newer than `frame`, else the other one (pre-render may have packed `frame` + 1 already; the queue's
+   * backpressure keeps it off the other slot until this frame is given back, after its present). The pack of `frame`, or
+   * at lighting.updateInterval above 1 the last pack before it; the empty slot before the first publish. Once a taken
+   * frame, a few loads. Holds start with LW-6.
+   */
+  _pickLightSlot(frame) {
+    const slots = this._lightSlotViews;
+    const pick = lightSlotForFrame(this._lightState, 0, slots[0].header, slots[1].header, frame);
+    const read = pick < 0 ? this._lightEmpty : slots[pick];
+    this._lightRead = read;
+    this._lightRowsAge = pick < 0 ? 0 : frame - read.header[LIGHT_HDR_FRAME];
   }
 
   shouldDrawFrameLockedPasses(consumedNewFrame, resuming) {
@@ -4462,6 +4493,19 @@ UPDATE LIGHTING (NO ZOOM SCALING)
           createGpuQueueViews(data.gpuQueue.dataB, caps, data.gpuQueue.dataBByte | 0),
         ];
         this._gpuQueueRead = this.gpuQueueBuffers[0];
+        // LW-3: the light slots the shadow rows come in (with shadows; the empty slot names the caps, which the lamps'
+        // map plans by, and is read until the first publish).
+        this._lightEmpty = emptyLightSlotViews(caps);
+        const at = data.renderQueueLayout ? data.renderQueueLayout.lightSlots || null : null;
+        const memory = data.renderQueueMemory || null;
+        this._lightSlotViews = at !== null && memory !== null
+          ? [createLightSlotViews(memory.buffer, caps, at.aByte), createLightSlotViews(memory.buffer, caps, at.bByte)]
+          : [this._lightEmpty, this._lightEmpty];
+        this._lightState = at !== null && memory !== null
+          ? new Int32Array(memory.buffer, at.stateByte, LIGHT_STATE_WORDS)
+          : new Int32Array(LIGHT_STATE_WORDS);
+        this._lightRead = this._lightEmpty;
+        this._lightRowsAge = 0;
         debugWorkerLog(`PIXI WORKER: GPU queues ready (sprites ${caps.maxSprites}, stamp ${caps.maxStamp})`);
       }
 

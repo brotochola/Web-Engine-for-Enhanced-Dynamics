@@ -1,15 +1,17 @@
 // The shadows' pack (LW-2, LIGHTING_WORKER_PLAN.md): the sun's keyed caster rows from a render-queue slot's rows (the keyed
 // caster scan in gpuPack.wasm, with the directional sprites' sun frames and the casters' ways), the lamps' stamp rows
-// against them (shadowStamp.wasm, with the lamps' frames), and the lights' ids and fades, into a GPU queue buffer, on the
-// frames lighting.updateInterval asks for (DX-LIGHTTICK; the frames between publish the last pack again). It was
-// pre-render's code; pre-render still runs it, in the same place of its frame (preRenderWorker.js _packGpuShadows), and
-// the lighting worker is to run it on its own slot later (LW-6).
+// against them (shadowStamp.wasm, with the lamps' frames), and the lights' ids and fades, into a light slot (LW-3,
+// lightSlots.js), on the frames lighting.updateInterval asks for (DX-LIGHTTICK; the frames between pack nothing, and the
+// slot packed last stays the one read). It was pre-render's code; pre-render still runs it, in the same place of its frame
+// (preRenderWorker.js _packGpuShadows, which writes the slot's header and publishes it), and the lighting worker is to run
+// it later (LW-6).
 //
 // Its inputs are explicit: what a scene binds once (bind: the kernels and their regions, the keyed header, the direction
-// tables, the texture metadata, the light caps, the config values it reads), and what each frame refills (`input`: the GPU
-// queue buffer and the slot's rows, the frame number and interval, the camera, the canvas, the entities' frames, the
-// collector's rows, the piece roots' flag, the detail flag). The components' columns are their classes' statics, as
-// everywhere. Its output is the result object pack() returns and the stamp lights' timer (stampLightsTimeThisFrame).
+// tables, the texture metadata, the light caps, the config values it reads), and what each frame refills (`input`: the
+// light slot and the render-queue slot's rows, the frame number and interval, the camera, the canvas, the entities'
+// frames, the collector's rows, the piece roots' flag, the detail flag). The components' columns are their classes'
+// statics, as everywhere. Its output is the result object pack() returns and the stamp lights' timer
+// (stampLightsTimeThisFrame).
 
 import { LightEmitter as LightEmitterImport } from '../components/lightEmitter.js';
 import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRenderer.js';
@@ -28,7 +30,7 @@ import {
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from './gpuPackClient.js';
 import { stampLightRangeWasm, stampScanTarget } from './shadowStampClient.js';
-import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, GPU_CASTER_WAY_UPDATE_WORDS } from './gpuQueueLayout.js';
+import { GPU_KEYED_STAMP_FLOATS } from './gpuQueueLayout.js';
 
 // Hot code reads these as module consts, not imports (preRenderWorker.js says why).
 const LightEmitter = LightEmitterImport;
@@ -473,23 +475,6 @@ export function applyLampFramesWasm(b, rows, stampN, lightIdx, lights, lightCoun
     return lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, cols);
 }
 
-/**
- * Copy the first n elements of src into dst, two views of one class (copies run per skipped shadow frame), with no view
- * made: one copyWithin over `bytes` (a byte view of their buffer from byte 0) when both lie in it, as both GPU queue
- * buffers lie in the render-queue memory; else a plain loop. The loop cost Predator's pre-render 2.5 % of its busy time
- * by night with light3d (R-2348).
- */
-function copyRows(bytes, dst, src, n) {
-    if (!(n > 0)) return;
-    const buf = bytes.buffer;
-    if (src.buffer === buf && dst.buffer === buf) {
-        const from = src.byteOffset;
-        bytes.copyWithin(dst.byteOffset, from, from + n * src.BYTES_PER_ELEMENT);
-        return;
-    }
-    for (let i = 0; i < n; i++) dst[i] = src[i];
-}
-
 /** Nearest first, then id: `a.distSq - b.distSq || a.id - b.id`, unboxed. */
 function stampLightOrder(a, b) {
     const d = a.distSq - b.distSq;
@@ -583,7 +568,10 @@ export class ShadowPack {
 
         // ---- What each frame gives (filled before each pack(), never made again).
         this.input = {
-            /** The GPU queue buffer this frame's rows go to (createGpuQueueViews), and the slot's rows (the SoA q). */
+            /**
+             * The light slot this frame's rows go to (lightSlots.js createLightSlotViews: the GPU queue's shadow regions up
+             * to its version 9, by the same names), and the render-queue slot's rows (the SoA q).
+             */
             dst: null,
             q: null,
             /** The frame number the rows are for (pre-render's renderQueueFrame + 1), and lighting's frame interval. */
@@ -657,7 +645,7 @@ export class ShadowPack {
         /**
          * DX-ONEPATH item 4: the keyed caster scan's records by key (packKeyedCastersScanWasm's `ways`: ShadowCaster's,
          * DirectionalSprite's and SpriteRenderer's columns, the sun frames' sheet table, the scan's frame number and the
-         * frame Pixi last took, the GPU queue buffer's update list, whether every record goes as the default), the number
+         * frame Pixi last took, the light slot's update list, whether every record goes as the default), the number
          * of the last scan with records (from 1), the updates this frame's scan listed, and whether a scan that could work
          * out no record was said. A scan works out records only while the kinds and frames scan (every 30 frames) finds a
          * caster asking for its own way, or while records Pixi holds are still to go back to the default (main's keyed
@@ -684,10 +672,11 @@ export class ShadowPack {
         this._gpuSunKeyed = false;
         /** E-331: whether this frame's keyed caster scan also wrote the casters' x, y and bounds for the stamp. */
         this._gpuSunScanXY = false;
-        /** GPU queue buffer that holds the last shadow pack (see _republishGpuShadows). */
-        this._gpuShadowsFrom = null;
-        /** A byte view of the GPU queue buffers' memory, for _republishGpuShadows' copies (copyRows). */
-        this._gpuQueueBytes = new Uint8Array(0);
+        /**
+         * LW-3: whether a pack ran since the scene bound (a frame lighting.updateInterval skips then packs nothing: the
+         * light slot packed last stays the newest, which the reader picks; it was copied into each frame's GPU queue buffer).
+         */
+        this._shadowsPacked = false;
         // DX-LIGHTTICK: the lighting.updateInterval the last shadow pack ran at, and the frame it packed (pack).
         this._shadowPackInterval = 1;
         this._shadowPackFrame = 0;
@@ -763,6 +752,7 @@ export class ShadowPack {
             this.maxShadowsPerEntity = shadows.maxShadowsPerEntity;
             this._shadowPackInterval = 1;
             this._shadowPackFrame = 0;
+            this._shadowsPacked = false;
         }
         const lightCap = b.lightCap | 0;
         if (lightCap > 0) {
@@ -916,7 +906,7 @@ export class ShadowPack {
      * columns, DirectionalSprite's for a fixed card's axis, SpriteRenderer's sheet and the sun frames' sheet table when it
      * holds this scene's tables (syncKeyedSunTables writes each direction's axis code there; else the facing gives it),
      * the scan's number, the frame whose records Pixi last took (the keyed header's WAYS_DRAWN: every record that moved
-     * after it is listed, so a buffer Pixi skips loses none; 0 after a restart of the count) and the GPU queue buffer's
+     * after it is listed, so a buffer Pixi skips loses none; 0 after a restart of the count) and the light slot's
      * update list. Null when no caster asks for its own way (the kinds and frames scan) and Pixi holds every record as
      * the default (none held otherwise, none moved after the frame it took); while some are still to go back, every
      * record goes as the default (`defaults`).
@@ -1272,9 +1262,12 @@ export class ShadowPack {
 
     /**
      * The frame's shadow rows (what `input` holds) into input.dst: the sun's keyed caster rows, the stamp rows, the lights'
-     * ids and fades, and the casters' ways; on a frame lighting.updateInterval skips, the last pack's again.
-     * @returns {{ sun: number, stamp: number, keyed: boolean, pieces: boolean, stampLights: number, ways: number }} the
-     *   counts and flags for the GPU queue's header (one object, written again each call)
+     * ids and fades, and the casters' ways. LW-3: `packed` says whether the slot holds a pack to publish: false on a frame
+     * lighting.updateInterval skips and on one whose keyed scan declined (nothing to publish: the slot packed last stays the
+     * newest, its counts the ones `res` keeps); true with zero counts when the shadows are off (an empty pack, so the maps
+     * stop drawing).
+     * @returns {{ sun: number, stamp: number, keyed: boolean, pieces: boolean, stampLights: number, ways: number,
+     *   packed: boolean }} the counts and flags for the light slot's header (one object, written again each call)
      */
     pack() {
         const input = this.input;
@@ -1283,7 +1276,9 @@ export class ShadowPack {
         this.stampLightsTimeThisFrame = 0;
         const caps = this.gpuQueueCaps;
         const res = this._gpuShadowsResult
-            || (this._gpuShadowsResult = { sun: 0, stamp: 0, keyed: false, pieces: false, stampLights: 0, ways: 0 });
+            || (this._gpuShadowsResult = {
+                sun: 0, stamp: 0, keyed: false, pieces: false, stampLights: 0, ways: 0, packed: false,
+            });
         if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) {
             res.sun = 0;
             res.stamp = 0;
@@ -1291,19 +1286,20 @@ export class ShadowPack {
             res.pieces = false;
             res.stampLights = 0;
             res.ways = 0;
+            res.packed = true;
             return res;
         }
         // DX-LIGHTTICK: with lighting.updateInterval N above 1, the casters' rows are packed on the frames the renderer draws
         // the shadow maps from (a frame number that is a multiple of N: lightTick.js), and on the first frame at a new N; the
-        // frames between publish the last pack again (the renderer draws no map from them unless a camera jump or a resize
-        // makes it, and then the last pack is at most N - 1 frames old).
+        // frames between pack nothing, and the reader takes the last pack (the renderer draws no map from them unless a
+        // camera jump or a resize makes it, and then the last pack is at most N - 1 frames old).
         const interval = input.interval;
         const frame = input.frame;
-        const skip = interval > 1 && interval === this._shadowPackInterval && this._gpuShadowsFrom !== null
+        const skip = interval > 1 && interval === this._shadowPackInterval && this._shadowsPacked
             && frame % interval !== 0 && frame - this._shadowPackFrame < interval;
         this._shadowPackInterval = interval;
         if (skip) {
-            this._republishGpuShadows(dst, res);
+            res.packed = false;
             return res;
         }
         this._shadowPackFrame = frame;
@@ -1311,7 +1307,7 @@ export class ShadowPack {
         // DX-ONEPATH 4b: a keyed scan that declined (no full rows to take its frame): last frame's shadows stand, said once.
         if (sunN < 0) {
             this._keyedScanDeclined();
-            this._republishGpuShadows(dst, res);
+            res.packed = false;
             return res;
         }
         const roots = input.pieces;
@@ -1328,12 +1324,13 @@ export class ShadowPack {
         res.sun = sunN;
         res.stamp = stamp;
         res.keyed = this._gpuSunKeyed;
-        // DX-GPUANIM phase 6 step 7: the rows hold piece roots' codes (GPU_FLAG_PIECE_CASTERS: Pixi expands them).
+        // DX-GPUANIM phase 6 step 7: the rows hold piece roots' codes (LIGHT_FLAG_PIECE_CASTERS: Pixi expands them).
         res.pieces = roots && this._gpuSunKeyed;
         res.stampLights = this._writeStampLightIds(dst, stamp);
-        // DX-ONEPATH item 4: the casters' records this frame's keyed scan listed (in the buffer's sun region, after the rows).
+        // DX-ONEPATH item 4: the casters' records this frame's keyed scan listed (in the slot's sun region, after the rows).
         res.ways = this._gpuSunKeyed ? this._gpuSunWays : 0;
-        this._gpuShadowsFrom = dst;
+        res.packed = true;
+        this._shadowsPacked = true;
         return res;
     }
 
@@ -1356,28 +1353,4 @@ export class ShadowPack {
         return n;
     }
 
-    /**
-     * A skipped shadow frame (lighting.updateInterval > 1) reports the last
-     * pack's counts, but the queue buffer alternates every frame: this one
-     * holds rows from an older pack, or none (interval 2 always packs into the
-     * same buffer). Copy the last pack's rows in (copyRows: a memmove, no per-frame view).
-     */
-    _republishGpuShadows(dst, res) {
-        const src = this._gpuShadowsFrom;
-        if (!src || src === dst) return;
-        let bytes = this._gpuQueueBytes;
-        if (bytes.buffer !== dst.sun.buffer) bytes = this._gpuQueueBytes = new Uint8Array(dst.sun.buffer);
-        const stampN = res.stamp | 0;
-        const lightN = res.stampLights | 0;
-        copyRows(bytes, dst.sun, src.sun, (res.sun | 0) * GPU_KEYED_CASTER_FLOATS);
-        copyRows(bytes, dst.stamp, src.stamp, stampN * GPU_KEYED_STAMP_FLOATS);
-        copyRows(bytes, dst.stampLightIdx, src.stampLightIdx, stampN);
-        copyRows(bytes, dst.stampLightIds, src.stampLightIds, lightN);
-        if (dst.stampLightFade && src.stampLightFade) copyRows(bytes, dst.stampLightFade, src.stampLightFade, lightN);
-        // DX-ONEPATH item 4: and the casters' records that pack listed, under its scan's number (Pixi takes a number once).
-        if (res.keyed) {
-            dst.sunWaysFrame[0] = src.sunWaysFrame[0];
-            copyRows(bytes, dst.sunWays, src.sunWays, (res.ways | 0) * GPU_CASTER_WAY_UPDATE_WORDS);
-        }
-    }
 }

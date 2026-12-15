@@ -117,7 +117,7 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  *   (`emit.adobe.tableBytes`, sized from the compiled assets: emitAdobeTablesBytes); an asset that does not fit is not
  *   drawn (one error).
  * With `stamp` (E-114, the shadow stamp `shadowStamp.wasm`, which reads the sun rows and writes the stamp
- * rows where the GPU queues hold them), its scratch: the candidates, their distances, order and the kept
+ * rows where the light slots hold them: LW-3, renderQueueMemory.js withLightSlotRegions), its scratch: the candidates, their distances, order and the kept
  * list (one entry per sun caster each), the stamp grid's counts, starts and items, the nearest lights per
  * caster (E-358: one record a caster, its maxShadowsPerEntity (float distance, int32 light) pairs side by side) and
  * their counts, the light table (STAMP_LIGHT_DOUBLES a light) and its column table.
@@ -525,7 +525,7 @@ const PIXI_KEYED_HELD_BYTES = 48;
 // E-201; 0 before), which pre-render's piece roots wait for. A batch made stores it and DRAWN 0 (its statics are new). DX-ONEPATH step 2: LAYER_ROOTS0 /
 // LAYER_ROOTS1, the piece instances of the custom layers' queues in that buffer (0: none, their pieces columns stale),
 // which Pixi's layer batches expand. DX-ONEPATH item 4: WAYS_DRAWN, the frame number of the last caster ways' updates
-// Pixi's ways table took (a GPU queue buffer's sunWaysFrame; 0: none, or its table is new); pre-render's keyed caster
+// Pixi's ways table took (a light slot's sunWaysFrame; 0: none, or its table is new); pre-render's keyed caster
 // scan lists every record that moved after it (gpuPack.c caster_way_mark), so a buffer Pixi skips loses no change.
 export const PIXI_KEYED_HEADER = Object.freeze({
   LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, PIECES: 4, ROOTS0: 5, ROOTS1: 6, SAME0: 7, SAME1: 8, FORM: 9, LAYER_ROOTS0: 10,

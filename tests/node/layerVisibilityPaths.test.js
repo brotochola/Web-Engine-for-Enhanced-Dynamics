@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { loadWorker, cloneWorker } from '../bench/workerHarness.mjs';
 import { Layer } from '../../src/core/layer.js';
 import { LightingControl } from '../../src/core/lightingControl.js';
-import { GPU_HDR_STAMP, GPU_HDR_SUN, GPU_HEADER_INTS } from '../../src/render/gpuQueueLayout.js';
+import { LIGHT_HDR_STAMP, LIGHT_HDR_SUN, LIGHT_HEADER_INTS } from '../../src/render/lightSlots.js';
 
 const IDS = { entities: 0, castedShadows: 1, lighting: 2, floor: 3 };
 
@@ -103,14 +103,17 @@ test('castedShadows hidden: the sun and lamp maps cleared once, drawn again the 
   }
 });
 
-/** A Pixi worker whose shadow pass runs with lamp maps on and sun off, with these sun and stamp rows and lamp tiles. */
+/**
+ * A Pixi worker whose shadow pass runs with lamp maps on and sun off, with these sun and stamp rows (LW-3: in the light
+ * slot it picked) and lamp tiles.
+ */
 async function shadowPass(counts) {
   const px = await pixi();
   const lampDraws = [];
-  const header = new Int32Array(GPU_HEADER_INTS);
-  header[GPU_HDR_SUN] = counts.sun;
-  header[GPU_HDR_STAMP] = counts.stamp;
-  px._gpuQueueRead = { header, sun: null, stamp: null };
+  const header = new Int32Array(LIGHT_HEADER_INTS);
+  header[LIGHT_HDR_SUN] = counts.sun;
+  header[LIGHT_HDR_STAMP] = counts.stamp;
+  px._lightRead = { header, sun: null, stamp: null };
   px.gpuCasterBatch = {};
   px._useWebGpu = false;
   px._engineShaders = { shadowVert: 'void main() {}' };

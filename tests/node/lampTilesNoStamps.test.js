@@ -10,9 +10,10 @@ import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Query } from '../../src/core/query.js';
+import { gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import {
-  computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, GPU_HDR_STAMP, GPU_HDR_STAMP_LIGHTS,
-} from '../../src/render/gpuQueueLayout.js';
+  LIGHT_HDR_STAMP, LIGHT_HDR_STAMP_LIGHTS, computeLightSlotBytes, createLightSlotViews,
+} from '../../src/render/lightSlots.js';
 import { cameraFloorScaleY } from '../../src/util/cameraView.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
@@ -39,9 +40,10 @@ function world() {
   LightEmitter.elevation.set([80, 80, 80, 0]);
 }
 
+/** LW-3: a light slot (the shadow rows' place since they left the GPU queue) for this scene's caps. */
 function queue() {
   const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: CAST_LIGHTS });
-  return { caps, views: createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps) };
+  return { caps, views: createLightSlotViews(new SharedArrayBuffer(computeLightSlotBytes(caps)), caps, 0) };
 }
 
 /**
@@ -115,13 +117,13 @@ test('OL-5: a lamp near the cut fades in a frame with no stamp row too', async (
 test('OL-5: Pixi gives the named lamps tiles for a stamp row or a casting volume, and none with neither', async () => {
   world();
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const { views: gpu } = queue();
-  gpu.stampLightIds[0] = 1;
-  gpu.stampLightIds[1] = 2;
-  gpu.stampLightFade[0] = 1;
-  gpu.stampLightFade[1] = 1;
-  gpu.header[GPU_HDR_STAMP_LIGHTS] = 2;
-  px._gpuQueueRead = gpu;
+  const { views: slot } = queue();
+  slot.stampLightIds[0] = 1;
+  slot.stampLightIds[1] = 2;
+  slot.stampLightFade[0] = 1;
+  slot.stampLightFade[1] = 1;
+  slot.header[LIGHT_HDR_STAMP_LIGHTS] = 2;
+  px._lightRead = slot;
   px._groundInvScaleY = 1;
   px.lampMap._uploadTiles = () => {};
 
@@ -147,7 +149,7 @@ test('OL-5: Pixi gives the named lamps tiles for a stamp row or a casting volume
   assert.equal(px.lighting.lampTileOf[1], -1);
 
   // A stamp row alone, as ever.
-  gpu.header[GPU_HDR_STAMP] = 3;
+  slot.header[LIGHT_HDR_STAMP] = 3;
   px.lampMap.readTiles();
   assert.equal(px.lampMap.tileCount, 2);
   assert.equal(px.lighting.lampTileOf[2], 1);
