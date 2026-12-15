@@ -30,7 +30,7 @@ import {
 } from './busqueda.js';
 
 const {
-  Camera, Component, FSM, FSMState, GameObject, LpcAnimComponent, NavGrid, RigidBody, Time, Transform, rng,
+  Camera, Component, FSM, FSMState, GameObject, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
 } = WEED;
 
 /** The actions an officer plays: a civilian's (its deaths) and the pistol's poses. */
@@ -56,6 +56,14 @@ const SHOT_EVERY_MORE_MS = 700;
 const AIM_ERROR = 0.12;
 const GUN_HEIGHT = 20;
 const PISTOL = WEAPONS[0];
+/**
+ * It shoots only along a clear line to the player (Ray.hasLineOfSight: no car, house, tree, other officer or anyone else
+ * in between). Without one this long (ms) it stops aiming and moves to find one: round the side (FLANK_SIDE of its
+ * speed, the rest toward the player along the grid), changing sides every FLANK_SWAP_MS.
+ */
+const BLOCKED_MS = 250;
+const FLANK_SIDE = 0.8;
+const FLANK_SWAP_MS = 1600;
 /** An officer's size, of a 64 px LPC frame: a little taller than most. */
 const OFFICER_SIZE = 0.6;
 
@@ -98,11 +106,26 @@ const P_AIM = ACTIONS.push('pistol_aim') - 1;
 const P_SHOOT = ACTIONS.push('pistol_shoot') - 1;
 const P_WALK = ACTIONS.indexOf('walk');
 
-/** Each officer's next shot (Time.simNowMs). */
+/**
+ * Each officer's next shot (Time.simNowMs); how long its line to the player has been blocked (ms) and the side (-1 or 1)
+ * it goes round to find a clear one.
+ */
 export class PoliciaState extends Component {
   static ARRAY_SCHEMA = {
     nextShotMs: Float32Array,
+    blockedMs: Float32Array,
+    side: Float32Array,
   };
+}
+
+/** Whether officer i has a clear line to `target`; it adds up (or clears) how long it has had none. */
+function clearShot(i, target, dtRatio) {
+  if (Ray.hasLineOfSight(i, target)) {
+    PoliciaState.blockedMs[i] = 0;
+    return true;
+  }
+  PoliciaState.blockedMs[i] += 16.67 * dtRatio;
+  return false;
 }
 
 /** Whether anyone is wanted now, and the player to go for (-1 none, or dead). */
@@ -113,16 +136,23 @@ function quarry() {
   return target >= 0 && playerHealth() > 0 ? target : -1;
 }
 
-/** It runs to the player round the houses (the navigation grid), until in range. */
+/**
+ * It runs to the player round the houses (the navigation grid), until in range with a clear line; in range with none (a
+ * car, a house or another officer in the way) it goes round the side to find one.
+ */
 class Perseguir extends FSMState {
-  static onUpdate(i) {
+  static onUpdate(i, dtRatio) {
     const target = quarry();
     if (target === -2) return this.fsm.changeState(i, this.fsm.states.IRSE);
     if (target < 0) return standStill(i);
     const dx = Transform.x[target] - Transform.x[i];
     const dy = Transform.y[target] - Transform.y[i];
-    if (dx * dx + dy * dy < SHOOT_PX * SHOOT_PX) return this.fsm.changeState(i, this.fsm.states.DISPARAR);
+    const distanceSq = dx * dx + dy * dy;
     wayTo(Transform.x[i], Transform.y[i], Transform.x[target], Transform.y[target], _way);
+    if (distanceSq < SHOOT_PX * SHOOT_PX) {
+      if (clearShot(i, target, dtRatio)) return this.fsm.changeState(i, this.fsm.states.DISPARAR);
+      flank(i, dx, dy, Math.sqrt(distanceSq) || 1);
+    }
     RigidBody.addAcceleration(i, (_way.x * OFFICER_SPEED - RigidBody.vx[i]) * OFFICER_GRIP, (_way.y * OFFICER_SPEED * META.SYN - RigidBody.vy[i]) * OFFICER_GRIP);
     RigidBody.sleeping[i] = 0;
     LpcAnimComponent.setFacing(i, Math.atan2(_way.y, _way.x));
@@ -130,9 +160,9 @@ class Perseguir extends FSMState {
   }
 }
 
-/** In range: it stands, aims at the player and fires its pistol now and then. */
+/** In range with a clear line: it stands, aims at the player and fires its pistol now and then. */
 class Disparar extends FSMState {
-  static onUpdate(i) {
+  static onUpdate(i, dtRatio) {
     const target = quarry();
     if (target === -2) return this.fsm.changeState(i, this.fsm.states.IRSE);
     if (target < 0) return standStill(i);
@@ -140,10 +170,12 @@ class Disparar extends FSMState {
     const dy = Transform.y[target] - Transform.y[i];
     const distance = Math.sqrt(dx * dx + dy * dy) || 1;
     if (distance > SHOOT_PX * 1.3) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
+    const clear = clearShot(i, target, dtRatio);
+    if (!clear && PoliciaState.blockedMs[i] >= BLOCKED_MS) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
     RigidBody.addAcceleration(i, -RigidBody.vx[i] * OFFICER_GRIP, -RigidBody.vy[i] * OFFICER_GRIP);
     LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
     const now = Time.simNowMs;
-    if (now >= PoliciaState.nextShotMs[i]) {
+    if (clear && now >= PoliciaState.nextShotMs[i]) {
       PoliciaState.nextShotMs[i] = now + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
       shoot(i, dx / distance, dy / distance);
       CivilState.action[i] = 0; // the shot plays from its first frame
@@ -168,6 +200,24 @@ class Irse extends FSMState {
     LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
     playAction(i, P_WALK);
   }
+}
+
+/**
+ * _way turned to go round the side of the line to the player (dx, dy, distance long): mostly across it, on the officer's
+ * side, a little toward the player; the side changes after FLANK_SWAP_MS blocked, then again after as long.
+ */
+function flank(i, dx, dy, distance) {
+  if (PoliciaState.side[i] === 0) PoliciaState.side[i] = rng() < 0.5 ? -1 : 1;
+  if (PoliciaState.blockedMs[i] >= FLANK_SWAP_MS) {
+    PoliciaState.side[i] = -PoliciaState.side[i];
+    PoliciaState.blockedMs[i] = BLOCKED_MS;
+  }
+  const side = PoliciaState.side[i];
+  let wx = (-dy / distance) * side * FLANK_SIDE + _way.x * (1 - FLANK_SIDE);
+  let wy = (dx / distance) * side * FLANK_SIDE + _way.y * (1 - FLANK_SIDE);
+  const length = Math.sqrt(wx * wx + wy * wy) || 1;
+  _way.x = wx / length;
+  _way.y = wy / length;
 }
 
 function standStill(i) {
@@ -209,6 +259,8 @@ export class Policia extends Civil {
     // Not scared, not a civilian's behaviour: scare() and the people's FSM leave it be.
     CivilState.courage[i] = 1;
     PoliciaState.nextShotMs[i] = Time.simNowMs + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
+    PoliciaState.blockedMs[i] = 0;
+    PoliciaState.side[i] = 0;
   }
 
   /** Every officer of this worker: the dying die (as anyone), the living run the police's machine alone. */
@@ -364,7 +416,8 @@ export class Comisaria extends GameObject {
       if (type === officerType) {
         if (CivilState.dying[i] === 1) continue;
         officers++;
-        if (distanceSq < SIGHT_PX * SIGHT_PX) seen = true;
+        // Seen: near, with nothing in between (hidden behind a house or a car, the player is not).
+        if (!seen && target >= 0 && distanceSq < SIGHT_PX * SIGHT_PX && Ray.hasLineOfSight(i, target)) seen = true;
       } else {
         patrols++;
       }
