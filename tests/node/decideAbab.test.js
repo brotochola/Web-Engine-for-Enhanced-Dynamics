@@ -14,7 +14,7 @@ import { STEP_MS_FLOOR } from '../../tests/bench/benchmarkDefaults.mjs';
  *     own output said `decorations=65000`.
  */
 
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender'];
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender', 'lighting'];
 
 /** Build `pairs` so one worker has the requested step times and the rest idle. */
 function pairsWith(kind, aVals, bVals, extra = {}) {
@@ -149,6 +149,24 @@ test('multiple workers publishing the same key do not clobber each other', () =>
 test('a report with no workers yields zeros, not a crash', () => {
   const m = predatorMetrics({});
   for (const k of KINDS) assert.equal(m[`${k}_STEP_MS`], 0);
+});
+
+// LW-5: a side without the lighting worker (a scene without lighting.shadows or lighting.walls, a revision before the
+// worker) has no lighting row: the kind reads 0 there, under the floor, so it is reported and not judged.
+test('a side without the lighting worker reads lighting 0: reported, not judged', () => {
+  const without = predatorMetrics({ workers: [{ type: 'preRender', statsSamplesAverage: { STEP_MS: 8 } }] });
+  const withIt = predatorMetrics({
+    workers: [
+      { type: 'preRender', statsSamplesAverage: { STEP_MS: 6 } },
+      { type: 'lighting', statsSamplesAverage: { STEP_MS: 2.5 } },
+    ],
+  });
+  assert.equal(without.lighting_STEP_MS, 0);
+  assert.equal(withIt.lighting_STEP_MS, 2.5);
+  const d = decideAbab([0, 1, 2, 3].map(() => ({ A: { ...without }, B: { ...withIt } })), 'preRender');
+  assert.equal(d.kinds.lighting.baseMedian, 0);
+  assert.equal(d.kinds.lighting.interpretable, false);
+  assert.equal(d.kinds.preRender.interpretable, true);
 });
 test('fewer presented frames is a regression even when the owner wins (E-82)', () => {
   // The E-82 sitting: Pixi 13.6 -> 3.2 ms while the page went from ~55 to ~44 fps.

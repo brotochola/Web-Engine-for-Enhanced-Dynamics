@@ -341,6 +341,23 @@ export const CUSTOM_STATS = Object.freeze({
 });
 
 /**
+ * LW-5: the lighting worker (one, in a scene with lighting.shadows or lighting.walls). Its step does nothing yet: the
+ * light pass's own timers come with the pass (LIGHTING_WORKER_PLAN.md LW-6).
+ */
+export const LIGHTING_STATS = Object.freeze({
+  FPS: 0,
+  STEP_MS: 1,
+  /** Wall ms blocked on a sibling inside the step. See E-01. */
+  WAIT_MS: 2,
+  /** Wall ms between the end of the previous frame and the start of this one. See E-01/E-06. */
+  IDLE_MS: 3,
+  /** Wall ms handling messages since the last frame. Written only when collectDetailedStats. */
+  MSG_MS: 4,
+  STRIDE_FLOATS: 5,
+  BUFFER_SIZE: 5 * 4,
+});
+
+/**
  * Display configuration for worker stats
  * Defines which stats to show in DebugUI and how to format them
  */
@@ -351,6 +368,8 @@ export const WORKER_ROW_ORDER = Object.freeze([
   'logic',
   'physics',
   'preRender',
+  // LW-5: a row only in a scene with the lighting worker (lighting.shadows or lighting.walls).
+  'lighting',
   'renderer',
   'spatial',
   'particle',
@@ -613,6 +632,20 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'SKIPPED_FRAMES', label: 'Skipped', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'VISIBLE_ENTITIES', label: 'Visible', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'SHADOWS_UPDATED', label: 'Shadows', format: fmtNum, kind: STAT_KIND.COUNT },
+    ],
+  },
+  // LW-5: the lighting worker. Its step does nothing yet; the light pass's timers come with the pass (LW-6).
+  lighting: {
+    label: 'Lighting',
+    color: 'lighting',
+    stats: [
+      { key: 'STEP_MS', label: 'Step', format: fmtMs },
+      LOAD_STAT,
+      { key: 'FPS', label: 'Fps', format: fmtFps },
+      { key: 'WAIT_MS', label: 'Wait', format: fmtMs, kind: STAT_KIND.TIME },
+      REST_STAT,
+      { key: 'MSG_MS', label: 'Msg', format: fmtMs, kind: STAT_KIND.OUTSIDE },
+      { key: 'IDLE_MS', label: 'Idle', format: fmtMs, kind: STAT_KIND.OUTSIDE },
     ],
   },
   // DX-CUSTOMWORKER: each row is titled with its class (WeatherWorker, RoutingWorker #1).

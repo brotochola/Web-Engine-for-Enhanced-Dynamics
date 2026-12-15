@@ -260,6 +260,11 @@ export interface SceneWorkers {
   renderer: Worker | null;
   particle: Worker | null;
   preRender: Worker | null;
+  /**
+   * LW-5: the lighting worker, present when the resolved config has `lighting.shadows` or `lighting.walls`
+   * (read once at load); null otherwise.
+   */
+  lighting: Worker | null;
   /** DX-CUSTOMWORKER: a worker per copy of each `static customWorkers` class, in declaration order. */
   customWorkers: Worker[];
 }
@@ -288,6 +293,8 @@ export interface SceneBuffers {
   physicsStats: SharedArrayBuffer | null;
   spatialStats: SharedArrayBuffer | null;
   logicStats: SharedArrayBuffer | null;
+  /** LW-5: the lighting worker's stats block; null in a scene without the lighting worker. */
+  lightingStats: SharedArrayBuffer | null;
   queryResults: SharedArrayBuffer | null;
   queryVersion: SharedArrayBuffer | null;
   bodyDirtyFlags: SharedArrayBuffer | null;
@@ -2868,6 +2875,8 @@ export declare class Scene {
     particle: number;
     renderer: number;
     preRender: number;
+    /** LW-5: 0 in a scene without the lighting worker. */
+    lighting: number;
     spatial: number;
     logic: number;
     main: number;

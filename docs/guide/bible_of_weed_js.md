@@ -998,6 +998,7 @@ Add it to `static components` and use `Query.query([MyTag])` to find entities. N
 | `logicWorker` | 1..N | The game's code: `tick()`, hooks, collision callbacks, entity messages, spawn and despawn. Logic 0 also keeps the active lists |
 | `particleWorker` | 1 | Not the particles (the GPU moves and draws those): bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
 | `preRenderWorker` | 1 | Culling and the render queues: sprite rows, shadow casters, lights in view, wall polygons. A sprite's row carries its animation, not a frame: the GPU works the frame out from the scene's clock. One writer; there is no `numberOfPreRenderWorkers` |
+| `lightingWorker` | 0..1 | The light's worker: a scene has one when its light is on with shadows or walls (`lighting.shadows`, `lighting.walls`). For now it steps with the display and does nothing |
 | `pixiWorker` | 1 | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU: sprites, GPU particles and bullets, decals, lighting. Runs no game code, but reads several feeds beside pre-render's queues |
 | `customWorkerHost` | 0..8 | A game's own worker class (`static customWorkers`), off the frame chain: no frame waits for it |
 | `AudioMixerProcessor` (worklet) | 1 | Real-time PCM mixing on the audio thread via SAB |

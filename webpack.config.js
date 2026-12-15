@@ -24,6 +24,8 @@ const workerEntries = {
     'workers/spatialWorker': './src/workers/spatialWorker.js',
     'workers/particleWorker': './src/workers/particleWorker.js',
     'workers/preRenderWorker': './src/workers/preRenderWorker.js',
+    // LW-5: a scene with lighting.shadows or lighting.walls starts it (src/util/lightingWorkerRule.js).
+    'workers/lightingWorker': './src/workers/lightingWorker.js',
     // DX-CUSTOMWORKER: the host that runs a game's own worker class (one blob, however many custom workers a scene has).
     'workers/customWorkerHost': './src/workers/customWorkerHost.js',
     // The asset workers (src/core/assetWorkerClient.js): short-lived, each one file of its own (see workerCommon).

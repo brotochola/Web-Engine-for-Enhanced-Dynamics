@@ -242,6 +242,7 @@ export const WRITERS = {
   'sab.particleStats': { w: [c('particle', 'frame')], r: [c('main', 'frame')] },
   'sab.physicsStats': { w: [c('physics', 'frame', 'src/box2d/weedjsPost.js:2860')], r: [c('main', 'frame')] },
   'sab.preRenderStats': { w: [c('preRender', 'frame')], r: [c('main', 'frame')] },
+  'sab.lightingStats': { what: 'LW-5: only in a scene with the lighting worker', w: [c('lighting', 'frame')], r: [c('main', 'frame')] },
   'sab.frameClock': { what: '32-B header, then a 32-B slot per worker (b)', w: [c('*', 'frame', 'src/util/frameClock.js:153', 'stampStep once a frame, each worker its slot'), c('main', 'frame', 'src/util/frameClock.js:109')], r: [c('*', 'frame', 'src/util/frameClock.js:133', 'readGen of the header')] },
   'sab.frameTotals': { w: [c('*', 'frame', 'src/util/frameTotals.js:57', 'each worker its own 4160-B slot')], r: [c('main', 'frame')] },
   'sab.spawnCommandRing': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B slots', w: [c('main', 'event', 'src/util/spawnCommandRing.js:81', 'CAS on WRITE'), c('logic', 'frame', 'src/util/spawnCommandRing.js:122', 'logic0 consumes, stores READ')], r: [] },

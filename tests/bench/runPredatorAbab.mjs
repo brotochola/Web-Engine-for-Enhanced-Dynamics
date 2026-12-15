@@ -184,7 +184,9 @@ import { checkProbe } from './hypothesisProbes.mjs';
 // broken branch had never been executed by a real sitting.
 import { STEP_MS_FLOOR } from './benchmarkDefaults.mjs';
 
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender'];
+// LW-5: 'lighting' is 0 on a side without the lighting worker (a scene without shadows or walls, a revision before
+// it), so its base median is under STEP_MS_FLOOR there and it is reported, not judged.
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender', 'lighting'];
 const LOAD_KEYS = [
   'BODY_COUNT',
   'GPU_CASTERS',

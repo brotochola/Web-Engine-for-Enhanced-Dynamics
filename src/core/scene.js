@@ -129,7 +129,9 @@ import {
   LOGIC_STATS,
   PRE_RENDER_STATS,
   CUSTOM_STATS,
+  LIGHTING_STATS,
 } from '../util/workersUtils.js';
+import { sceneUsesLightingWorker } from '../util/lightingWorkerRule.js';
 import { CustomWorker } from './customWorker.js';
 import { parseCustomWorkers } from './customWorkerRoutes.js';
 import { ParticleEmitter } from './particleEmitter.js';
@@ -249,6 +251,8 @@ class Scene extends SceneCore {
     // PARTICLE: numberOfSpatialWorkers + 2
     // LOGIC_START: numberOfSpatialWorkers + 3
     // PRE_RENDER_START: numberOfSpatialWorkers + 3 + numberOfLogicWorkers
+    // CUSTOM_START: PRE_RENDER_START + 1 (one row per custom worker copy)
+    // LIGHTING: CUSTOM_START + the custom worker copies (LW-5: a scene with the lighting worker)
   };
 
   // Static declarations - override these in subclasses (static config too: Scene.config itself is the running scene's,
@@ -402,6 +406,8 @@ class Scene extends SceneCore {
       renderer: null,
       particle: null,
       preRenderWorkers: [],
+      // LW-5: the lighting worker, in a scene whose light is on with shadows or walls (_usesLightingWorker); else null.
+      lighting: null,
       // DX-CUSTOMWORKER: the game's own workers (static customWorkers), a copy each, in declaration order.
       customWorkers: [],
     };
@@ -476,12 +482,19 @@ class Scene extends SceneCore {
 
     this.workerReadyStates.preRender = false;
 
+    // LW-5 (the owner's decision 8): the lighting worker, when the light is on with shadows or walls, read once here from
+    // the resolved config (_applyConfigDefaults) and kept for the scene's life: its workers, buffers and stats follow it.
+    /** Whether this scene runs the lighting worker (lightingWorkerRule.js). */
+    this._usesLightingWorker = sceneUsesLightingWorker(this.config.lighting);
+    if (this._usesLightingWorker) this.workerReadyStates.lighting = false;
+
     this.totalWorkers =
       3 +
       this.numberOfSpatialWorkers +
       numberOfLogicWorkers +
       1 +
-      this.customWorkerCopies.length;
+      this.customWorkerCopies.length +
+      (this._usesLightingWorker ? 1 : 0);
 
     // Boot only: false skips box2dWasm.js. Hot loops bind pose once and do not re-read this.
     this._physicsEnabled = this.config.physics.enabled !== false;
@@ -526,6 +539,8 @@ class Scene extends SceneCore {
       // DX-CUSTOMWORKER: a stride per custom worker copy (CUSTOM_STATS), and its unfinished-message counters.
       customStats: null,
       customWorkerCounters: null,
+      // LW-5: the lighting worker's (LIGHTING_STATS), only in a scene that has it.
+      lightingStats: null,
       // Query system SABs (for component-based entity queries)
       queryResults: null,
       queryVersion: null,
@@ -2507,8 +2522,9 @@ class Scene extends SceneCore {
    * what the next one draws, and only the floor was seen until resume().
    */
   async _drawPausedStart() {
-    const { particle, preRenderWorkers, renderer } = this.workers;
-    for (const group of [[particle], preRenderWorkers, [renderer]]) {
+    // LW-5: the lighting worker (when the scene has one) between pre-render and the renderer, as in stepFrame.
+    const { particle, preRenderWorkers, lighting, renderer } = this.workers;
+    for (const group of [[particle], preRenderWorkers, [lighting], [renderer]]) {
       if (!this.state.pause) return;
       await this._stepWorkerGroup(group, NO_TIME_MS);
     }
@@ -2536,6 +2552,8 @@ class Scene extends SceneCore {
     await this._stepWorkerGroup(this.workers.spatialWorkers, dt);
     await this._stepWorkerGroup(this.workers.particle ? [this.workers.particle] : [], dt);
     await this._stepWorkerGroup(this.workers.preRenderWorkers, dt);
+    // LW-5: the lighting worker after pre-render, before Pixi (none without it).
+    await this._stepWorkerGroup(this.workers.lighting ? [this.workers.lighting] : [], dt);
     await this._stepWorkerGroup(this.workers.renderer ? [this.workers.renderer] : [], dt);
     // DX-CUSTOMWORKER: off the frame chain, after it: a step runs a copy's update and the messages it has waiting.
     await this._stepWorkerGroup(this.workers.customWorkers, dt);
@@ -2670,6 +2688,8 @@ class Scene extends SceneCore {
       particle: one(this.buffers.particleStats, PARTICLE_STATS.STEP_MS),
       renderer: one(this.buffers.rendererStats, RENDERER_STATS.STEP_MS),
       preRender: one(this.buffers.preRenderStats, PRE_RENDER_STATS.STEP_MS),
+      // LW-5: 0 in a scene without the lighting worker.
+      lighting: one(this.buffers.lightingStats, LIGHTING_STATS.STEP_MS),
       spatial: multi(this.buffers.spatialStats, SPATIAL_STATS, this.numberOfSpatialWorkers),
       logic: multi(this.buffers.logicStats, LOGIC_STATS, logicCount),
       custom: multi(this.buffers.customStats, CUSTOM_STATS, this.customWorkerCopies.length),
@@ -3010,11 +3030,13 @@ class Scene extends SceneCore {
     for (const worker of w.logicWorkers) kept.push(['logicWorker', worker]);
     if (w.particle) kept.push(['particleWorker', w.particle]);
     for (const worker of w.preRenderWorkers) kept.push(['preRenderWorker', worker]);
+    if (w.lighting) kept.push(['lightingWorker', w.lighting]);
     if (w.renderer) kept.push(['pixiWorker', w.renderer]);
     w.spatialWorkers = [];
     w.logicWorkers = [];
     w.particle = null;
     w.preRenderWorkers = [];
+    w.lighting = null;
     w.renderer = null;
     const reset = await Promise.all(kept.map(([, worker]) => resetWorkerForPool(worker)));
     for (let i = 0; i < kept.length; i++) {

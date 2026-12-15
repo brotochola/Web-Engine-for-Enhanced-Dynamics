@@ -21,6 +21,7 @@ writer, so the hot paths take no locks.
 | `logicWorker`              |  1..N | **Yes**        | `tick()`, hooks, collision callbacks, entity messages; logic 0 also keeps the active lists |
 | `particleWorker`           |     1 | No             | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
 | `preRenderWorker`          |     1 | No             | Culling and the render queues: sprite rows, animation records, shadow casters, lights in view, wall polygons |
+| `lightingWorker`           |  0..1 | No             | The light's worker, in a scene whose light is on with shadows or walls. For now it steps and does nothing |
 | `pixiWorker` (the renderer) |    1 | No             | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU                        |
 | `audioMixerProcessor`      |     1 | No             | An AudioWorklet on the browser's audio thread that mixes the sounds                       |
 | `customWorkerHost`         |  0..8 | **Yes**        | A game's own worker class (`static customWorkers`), off the frame chain                   |
@@ -307,6 +308,21 @@ custom layer's), the GPU queue, `visibleLightsData`, the wall rows, the mesh pos
 
 ---
 
+### Lighting Worker (0..1)
+
+`src/workers/lightingWorker.js`. A scene has one when, once its config is resolved, its light is on with shadows or
+walls: `lighting.enabled` with `lighting.shadows`, or `lighting.enabled` with `lighting.walls` (`sceneUsesLightingWorker`,
+`src/util/lightingWorkerRule.js`). The scene reads that once, when it is made. There is no setting for it: a scene
+without shadows or walls starts no thread for it, and `scene.workers.lighting` is `null` there.
+
+It is where the light's CPU work will run, one or two frames behind the sprites. None of that work has moved yet: the
+worker boots, inits, runs a frame on each display refresh (`requestAnimationFrame`; no key sets its rate, and the
+`lighting` section's keys are the light's, not this worker's) and does nothing in it. A lockstep `step` runs it after
+pre-render and before the renderer. It writes `lightingStats` (frame time, wait, idle, message time), its frame-rate
+slot and its frame-clock slot; the Performance tab shows its row.
+
+---
+
 ### Pixi Worker (the renderer, 1)
 
 Draws the frame on the OffscreenCanvas, with WebGL or WebGPU. It runs no game code, but it is where every visual feed
@@ -546,7 +562,7 @@ Frame rates are not messages: each worker writes its own slot of `frameRateData`
 
 ### Single-Instance Workers
 
-The particle worker, pre-render and the renderer are one each. `createSceneWorkerInstances` makes one
+The particle worker, pre-render and the renderer are one each; the lighting worker is one or none. `createSceneWorkerInstances` makes one
 `preRenderWorker`, `Scene.numberOfPreRenderWorkers` returns `1`, and there is no setting for more.
 
 ---
@@ -564,8 +580,9 @@ Each worker gets a slot in `frameRateData` for the FPS monitor:
 | `N+3 .. N+2+L` | Logic workers                              |
 | `N+3+L`        | Pre-render                                 |
 | `N+4+L ..`     | Custom worker copies, in declaration order |
+| `N+4+L+C`      | The lighting worker, when the scene has one |
 
-Where `N = numberOfSpatialWorkers` and `L = numberOfLogicWorkers`. The bootstrap assigns these indexes in
+Where `N = numberOfSpatialWorkers`, `L = numberOfLogicWorkers` and `C` the custom worker copies. The bootstrap assigns these indexes in
 `initializeSceneWorkers`.
 
 ---
@@ -573,8 +590,9 @@ Where `N = numberOfSpatialWorkers` and `L = numberOfLogicWorkers`. The bootstrap
 ## Scene and Engine Teardown
 
 **Scene `destroy()`** (also runs when switching scenes via `loadScene`): terminates the workers. On a scene change with
-`keepWorkers` (the default) the spatial, logic, particle, pre-render and renderer workers are reset instead and wait in
-the engine's pool (`core/workerPool.js`) for the next scene's boot: `AbstractWorker._resetForNextScene` releases the
+`keepWorkers` (the default) the spatial, logic, particle, pre-render, lighting and renderer workers are reset instead
+and wait in the engine's pool (`core/workerPool.js`) for the next scene's boot, which terminates those it does not take
+(a lighting worker, when the next scene has none): `AbstractWorker._resetForNextScene` releases the
 scene, clears the engine's module state (`util/engineModuleReset.js`, the same function the page's teardown runs: it
 runs the reset each engine module registered beside its own state, `util/sceneReset.js`) and the names the scene put on
 the worker global, and a new instance of the worker class takes the global's messages. The

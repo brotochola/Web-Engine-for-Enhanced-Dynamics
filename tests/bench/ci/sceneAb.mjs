@@ -51,7 +51,7 @@ export const SCENES = Object.freeze([
   { key: 'decals', path: '/tests/bench/stressScenes/decalStampStressScene.js', exportName: 'DecalStampStressScene', query: '' },
   { key: 'ray', path: '/tests/bench/stressScenes/rayStressScene.js', exportName: 'RayStressScene', query: '' },
 ]);
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender'];
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender', 'lighting'];
 
 /**
  * One run of `scene` of the tree at `root` (o: mode, warmupMs, durationMs, draw): each worker's own ms a frame and

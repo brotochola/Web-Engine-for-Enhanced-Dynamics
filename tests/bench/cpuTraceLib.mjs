@@ -24,6 +24,7 @@ const WORKER_KIND = {
   'logicWorker.js': 'logic',
   'spatialWorker.js': 'spatial',
   'preRenderWorker.js': 'preRender',
+  'lightingWorker.js': 'lighting',
   'pixiWorker.js': 'pixi',
   'particleWorker.js': 'particle',
 };

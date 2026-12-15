@@ -82,6 +82,11 @@ function createSceneWorkerInstances(scene, makeWorker) {
   const preRenderWorker = makeWorker('preRenderWorker');
   preRenderWorker.name = 'preRender';
   scene.workers.preRenderWorkers.push(preRenderWorker);
+  // LW-5: the lighting worker, when the scene's rule says so (Scene._usesLightingWorker, lightingWorkerRule.js).
+  if (scene._usesLightingWorker) {
+    scene.workers.lighting = makeWorker('lightingWorker');
+    scene.workers.lighting.name = 'lighting';
+  }
 
   scene.workers.renderer.name = 'renderer';
   scene.workers.particle.name = 'particle';
@@ -225,6 +230,8 @@ export function buildSceneSharedBuffers(scene) {
     spatialStats: scene.buffers.spatialStats,
     logicStats: scene.buffers.logicStats,
     customStats: scene.buffers.customStats || null,
+    // LW-5: the lighting worker's, null without it.
+    lightingStats: scene.buffers.lightingStats || null,
     navigationData: scene.buffers.navigationData || null,
     nextTickData: scene.buffers.nextTickData || null,
     screenVisibilityData: scene.buffers.screenVisibilityData || null,
@@ -305,7 +312,9 @@ function bundleEngineShaders() {
 /** The engine workers a 'boot' message goes to (all but physics, a classic script with a path of its own). */
 function bootedWorkers(scene) {
   const w = scene.workers;
-  return [...w.spatialWorkers, ...w.logicWorkers, w.renderer, w.particle, ...w.preRenderWorkers, ...(w.customWorkers || [])].filter(Boolean);
+  return [
+    ...w.spatialWorkers, ...w.logicWorkers, w.renderer, w.particle, ...w.preRenderWorkers, w.lighting, ...(w.customWorkers || []),
+  ].filter(Boolean);
 }
 
 /**
@@ -726,6 +735,16 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
         ...(copyPorts ? [...customPortsOf(copyPorts.to), ...copyPorts.heard] : []),
       ],
     );
+  }
+
+  // LW-5: the lighting worker, when the scene has one: its frame-rate row after the custom workers' and its clock slot
+  // after theirs (so no other row or slot moves). No ports: nothing posts to it yet.
+  if (scene.workers.lighting) {
+    debugWorkerLog('[Scene]   → Initializing lighting worker...');
+    postWorkerInitMessage(scene.workers.lighting, initData, {
+      frameRateIndex: preRenderStart + 1 + customWorkers.length,
+      frameClockSlot: frameClockSlot('lighting'),
+    });
   }
 
   debugWorkerLog('[Scene]   → Initializing renderer worker...');

@@ -542,9 +542,9 @@ Pops and pushes retry a `compareExchange` on the packed head; the 16-bit tag is 
 
 Every worker family writes its own stats SAB. Main thread reads them for DebugUI. Main itself does not use a stats SAB: `Scene.mainStepMs` / `Scene.mainFPS` feed the Performance tab. Audio worklet writes `processMs` into a tiny SAB (`SoundManager._processMsSab`).
 
-Performance rows (aligned columns **Step · Fps · Msg · Details**): Main → Logic → Physics → PreRender → Render → Spatial → Particles → Audio.
+Performance rows (aligned columns **Step · Fps · Msg · Details**): Main → Logic → Physics → PreRender → Lighting (a scene with the lighting worker) → Render → Spatial → Particles → Audio.
 
-All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 43, particle 15, physics 51, spatial 17, logic 18, pre-render 21 floats per worker slot.
+All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 43, particle 15, physics 51, spatial 17, logic 18, pre-render 21, lighting 5 floats per worker slot.
 
 Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`**. DebugUI Performance tab shows **Step**, then **FPS**, then worker-specific fields. With capped FPS (~60), Step is the load signal. Every worker also writes `WAIT_MS` (wall ms blocked on a sibling inside the step; always 0 on the renderer) and `IDLE_MS` (wall ms between the end of the previous frame and the start of this one, not part of `STEP_MS`).
 
@@ -556,6 +556,7 @@ Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`
 | `spatialStats`    | N (1 per spatial worker) | FPS, …, MSG_MS, NEIGHBORS_REUSED, **STEP_MS**; NEIGHBOR_CHECKS, GRID_CELLS_CHECKED, ENTITIES_PROCESSED, REBUILD_MS, NEIGHBOR_MS                    |
 | `logicStats`      | N (1 per logic worker)   | FPS, ENTITIES_PROCESSED, SYSTEMS_EXECUTED, MSG_MS, **STEP_MS**; PAIR_COUNT (all tracked pairs, the same on every worker), PAIR_OWN (this worker's)        |
 | `preRenderStats`  | 1                        | FPS, …, MSG_MS, SKIPPED_FRAMES, **STEP_MS**; VISIBLE_*, SHADOWS_UPDATED, RENDER_QUEUE_SIZE                                                          |
+| `lightingStats`   | 0..1 (`null` without the lighting worker) | FPS, **STEP_MS**, WAIT_MS, IDLE_MS, MSG_MS                                                                                         |
 | `frameRateData`   | `maxWorkers`             | 1 `Float32` per worker (aggregate FPS)                                                                                                              |
 
 | Writer                          | Reader                |
@@ -572,8 +573,8 @@ Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`
 | -------------- | ----- | --------------------------------------------------------- |
 | `HEADER_BYTES` | 32    | Header size                                               |
 | `SLOT_BYTES`   | 32    | One slot per worker                                       |
-| `SLOT_COUNT`   | 21    | 5 fixed + `MAX_LOGIC` (8) + `MAX_SPATIAL` (8)               |
-| total          | 704   | `FRAME_CLOCK_BYTES` = 32 + 21 x 32                        |
+| `SLOT_COUNT`   | 30    | 5 fixed + `MAX_LOGIC` (8) + `MAX_SPATIAL` (8) + `MAX_CUSTOM` (8) + the lighting worker (1) |
+| total          | 992   | `FRAME_CLOCK_BYTES` = 32 + 30 x 32                        |
 
 **Header (32 bytes)**
 
@@ -592,7 +593,7 @@ Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`
 | 16     | i32  | `gen`      | Main-thread `gen` the worker observed when it stamped                      |
 | 20     | i32  | `seq`      | Per-slot seqlock: even = the fields above are a finished step              |
 
-`frameClockSlot(kind, index?)` gives the slot: `main` 0, `physics` 1, `renderer` 2, `particle` 3, `preRender` 4, `logic` i = 5 + i, `spatial` i = 13 + i. It returns `-1` for an unknown kind or an index of 8 or more (such a worker is not stamped).
+`frameClockSlot(kind, index?)` gives the slot: `main` 0, `physics` 1, `renderer` 2, `particle` 3, `preRender` 4, `logic` i = 5 + i, `spatial` i = 13 + i, `custom` i = 21 + i, `lighting` 29 (the last, so no other slot moved when it came). It returns `-1` for an unknown kind or an index of 8 or more (such a worker is not stamped).
 
 | Writer                                                                                                                      | Reader                                                                                  |
 | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |

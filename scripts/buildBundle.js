@@ -46,6 +46,7 @@ export const SCENE_WORKER_NAMES = [
     'pixiWorker',
     'particleWorker',
     'preRenderWorker',
+    'lightingWorker',
     'customWorkerHost',
 ];
 /**

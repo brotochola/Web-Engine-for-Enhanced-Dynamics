@@ -69,6 +69,8 @@ export async function stepOverTime(opts) {
           particle: one(b.particleStats, U.PARTICLE_STATS),
           renderer: one(b.rendererStats, U.RENDERER_STATS),
           preRender: one(b.preRenderStats, U.PRE_RENDER_STATS),
+          // LW-5: null in a scene without the lighting worker.
+          lighting: one(b.lightingStats, U.LIGHTING_STATS),
           spatial: multi(b.spatialStats, U.SPATIAL_STATS, s.numberOfSpatialWorkers),
           logic: multi(b.logicStats, U.LOGIC_STATS, s.config.logic?.numberOfLogicWorkers || 1),
         };
