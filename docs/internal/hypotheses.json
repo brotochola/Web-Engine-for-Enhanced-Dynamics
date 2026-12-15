@@ -31337,7 +31337,8 @@
         "FRAME_OVERLAP_PLAN.md"
       ],
       "records": [
-        "R-2860"
+        "R-2860",
+        "R-2864"
       ],
       "result": "",
       "statusText": "The owner's question, 2026-12-15: workers that wait for each other are bad architecture; the engine must really work in parallel. R-2859 measured the frame chain (E-198) against a free-running pipe: the chain wins input lag (5 against 36 ms in Predator by night) and CPU (about 6 ms a frame), the pipe holds about 15 % more people at the edge (one search a side), and past the edge physics' own step misses frames in both. The design to plan: the simulation (logic, physics, spatial) of frame N+1 runs while the presentation (pre-render, lighting, Pixi) draws frame N, with the camera latched late, so the frame chain's lag stays and physics gets the whole vsync. The owner's decisions (2026-12-15): input lag as low as possible (no more than the chain gives today), and this plan before E-657 (the MiscWorker), right after E-563 (the lighting worker).",
@@ -57722,6 +57723,15 @@
       "commits": [
         "16698549"
       ]
+    },
+    {
+      "id": "R-2864",
+      "date": "2026-12-15",
+      "time": "16:25",
+      "timeFrom": "recorded",
+      "title": "Owner: one frame of input lag when all fits, two at the edge, is normal (replaces R-2860's limit); sprite statics stay live; both lag paths measured",
+      "verdict": "note",
+      "text": "The owner, 2026-12-15, after reading FRAME_OVERLAP_PLAN.md (E-661: the simulation of frame N+1 overlapping the drawing of frame N):\n\n- **The lag he accepts:** \"si hay tantos personajes y estamos al limite de lo q la compu puede procesar, tiene sentido q desde q tocas una tecla o el mouse haya 2 frames de delay. es normal. y si va todo bien 1 frame, tambien es normal y esperable por mi y por los devs q pudieren usar weedjs.\" One frame (16.7 ms at 60 Hz) when everything fits the vsync, two (33.3 ms) at the edge, as in any engine. This replaces R-2860's \"no more than the chain gives today\" (5 ms normal, 28 ms heavy). The plan's prediction (5.2 to 5.9 ms normal, 27 to 29 heavy) is inside it; the free-running pipe's 36 ms under normal load is still over one frame.\n- **Sprite statics live** (the plan's decision 2): \"uno o dos frames de delay no pasa nada\": not copied; a change set in N+1 may show on N's positions at the edge.\n- **The lag measure** (decision 3): both paths (logic's, and a body moved through physics) are measured from FO-1 on and judged against one frame normal, two at the edge.\n- **Still open:** decision 1, the three wait keys (`physics.waitForLogic`, `preRender.waitForPose`, `renderer.waitForQueue`): he asked what turning them off does in Predator (R-2859: same frame rate, about 6 ms more CPU a frame under normal load, lag 36 ms; about 15 % more people at the edge from one search a side)."
     }
   ],
   "leads": [
