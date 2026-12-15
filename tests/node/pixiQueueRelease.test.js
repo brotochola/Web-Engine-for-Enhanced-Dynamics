@@ -132,7 +132,6 @@ test('B-01: release happens on the normal (GPU available) path too', { concurren
   ctx.particleLayers = { update() {} };
   ctx.syncLayerAlphaFromSharedState = () => {};
   ctx.syncLayerPresentationFromSharedState = () => {};
-  ctx.decalTiles = { update() {} };
   ctx.shouldDrawFrameLockedPasses = () => false;
   ctx.applyLayerVisibility = () => {};
   ctx.presentStage = () => {};
@@ -166,7 +165,6 @@ test('B-01: not presenting releases immediately inside consumeNextRenderQueue', 
   ctx.particleLayers = { update() {} };
   ctx.syncLayerAlphaFromSharedState = () => {};
   ctx.syncLayerPresentationFromSharedState = () => {};
-  ctx.decalTiles = { update() {} };
   ctx.shouldDrawFrameLockedPasses = () => false;
   ctx.applyLayerVisibility = () => {};
   ctx.presentStage = () => {};
@@ -199,7 +197,6 @@ test('B-01: catch-up after an outage walks forward one frame at a time', { concu
     ctx.particleLayers = { update() {} };
     ctx.syncLayerAlphaFromSharedState = () => {};
     ctx.syncLayerPresentationFromSharedState = () => {};
-    ctx.decalTiles = { update() {} };
     ctx.shouldDrawFrameLockedPasses = () => false;
     ctx.applyLayerVisibility = () => {};
     ctx.presentStage = () => {};
@@ -253,7 +250,6 @@ function drawableContext(sync) {
   ctx.particleLayers = { update() {} };
   ctx.syncLayerAlphaFromSharedState = () => {};
   ctx.syncLayerPresentationFromSharedState = () => {};
-  ctx.decalTiles = { update() {} };
   ctx.shouldDrawFrameLockedPasses = () => false;
   ctx.applyLayerVisibility = () => {};
   ctx.presents = 0;
@@ -319,52 +315,53 @@ test('E-97: a paced tick publishes no stats', { concurrency: false }, () => {
 });
 
 /**
- * N-518: the decal tiles go up after the queue is taken (E-339 had them before it, flushed, which cost the renderer and
- * the particle worker in the decals stress scene), with no flush. The stats the upload writes survive the rest of the
- * frame.
+ * DX-GPUDECALS: the decals are drawn after the queue is taken, the camera placed and the particle layers read (their
+ * calls are what the landings read), in this order: the ring drained, the landings, the page table, the pages' stamps,
+ * a save's readback; and the margin's page after the present. A scene without decals runs none of it.
  */
-function decalOrderContext({ webgpu, uploaded }) {
+function decalOrderContext({ webgpu, decals }) {
   const sync = makeSync();
   Atomics.store(sync, 0, 1);
   const ctx = makeContext({ sync, gpuLive: true });
   const order = [];
   ctx._useWebGpu = webgpu;
-  ctx._decalTilesDirtyThisFrame = 0;
-  ctx._decalTilesUploadedThisFrame = 0;
-  ctx.decalTiles = {
-    update() {
-      order.push('decals');
-      ctx._decalTilesDirtyThisFrame = uploaded;
-      ctx._decalTilesUploadedThisFrame = uploaded;
-    },
+  ctx.decalsEnabled = decals;
+  ctx._drawDecals = PixiRenderer.prototype._drawDecals;
+  ctx.decalStamps = { drain() { order.push('drain'); } };
+  ctx.decalLandings = { update(clock) { order.push(clock === ctx.particleLayers._clock ? 'landings' : 'landings-other-clock'); } };
+  ctx.decalPages = {
+    flush() { order.push('flush'); },
+    renderStamps() { order.push('stamps'); },
+    poll() { order.push('poll'); },
+    afterPresent() { order.push('margin'); },
   };
-  ctx.pixiApp = { renderer: { gl: { flush() { order.push('flush'); } } } };
+  ctx.pixiApp = { renderer: { gl: { flush() { order.push('gl-flush'); } } } };
   ctx._setReadBuffer = () => { order.push('queue'); };
   ctx.ensureCameraBeforeFirstFrame = () => {};
   ctx.updateCameraTransform = () => { order.push('camera'); };
-  ctx.particleLayers = { update() {} };
+  ctx.particleLayers = { _clock: new Float64Array(1), update() { order.push('particles'); } };
   ctx.syncLayerAlphaFromSharedState = () => {};
   ctx.syncLayerPresentationFromSharedState = () => {};
   ctx.shouldDrawFrameLockedPasses = () => false;
   ctx.applyLayerVisibility = () => {};
-  ctx.presentStage = () => {};
+  ctx.presentStage = () => { order.push('present'); };
   return { ctx, order };
 }
 
-test('N-518: decal tiles go up after the queue is taken, not flushed (WebGL)', { concurrency: false }, () => {
-  const { ctx, order } = decalOrderContext({ webgpu: false, uploaded: 3 });
+const DECAL_FRAME = ['queue', 'camera', 'particles', 'drain', 'landings', 'flush', 'stamps', 'poll', 'present', 'margin'];
+
+test('DX-GPUDECALS: a frame draws its decals after the queue, the camera and the particles (WebGL)', { concurrency: false }, () => {
+  const { ctx, order } = decalOrderContext({ webgpu: false, decals: true });
   update(ctx);
-  assert.deepEqual(order, ['queue', 'camera', 'decals']);
-  assert.equal(ctx._decalTilesUploadedThisFrame, 3, 'the frame keeps the upload count');
-  assert.equal(ctx._decalTilesDirtyThisFrame, 3);
+  assert.deepEqual(order, DECAL_FRAME);
   assert.equal(Atomics.load(ctx.renderQueueSync, 1), 1, 'the frame is still released');
 });
 
-test('N-518: the same order without an upload and on WebGPU', { concurrency: false }, () => {
-  const idle = decalOrderContext({ webgpu: false, uploaded: 0 });
-  update(idle.ctx);
-  assert.deepEqual(idle.order, ['queue', 'camera', 'decals']);
-  const gpu = decalOrderContext({ webgpu: true, uploaded: 2 });
+test('DX-GPUDECALS: the same order on WebGPU, and none of it without decals', { concurrency: false }, () => {
+  const gpu = decalOrderContext({ webgpu: true, decals: true });
   update(gpu.ctx);
-  assert.deepEqual(gpu.order, ['queue', 'camera', 'decals']);
+  assert.deepEqual(gpu.order, DECAL_FRAME);
+  const off = decalOrderContext({ webgpu: false, decals: false });
+  update(off.ctx);
+  assert.deepEqual(off.order, ['queue', 'camera', 'particles', 'present']);
 });

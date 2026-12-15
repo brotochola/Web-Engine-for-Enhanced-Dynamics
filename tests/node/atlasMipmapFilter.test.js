@@ -140,7 +140,6 @@ test('renderer.atlasMipmapFilter: resolved as the scene loads; anything but line
 function frame(px) {
   px.presentationIsActive = () => true;
   px.gpuIsAvailable = () => true;
-  px.decalTiles = { update() {} };
   px.consumeNextRenderQueue = () => false;
   px.releaseRenderQueueIfHeld = () => {};
   px.ensureCameraBeforeFirstFrame = () => {};
