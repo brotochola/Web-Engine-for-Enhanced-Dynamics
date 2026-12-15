@@ -1,6 +1,6 @@
 # Changes in behaviour for the next release
 
-What a game built on the last release may see differently. Whoever writes the release's notes reads this file, then
+What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
 In v0.20.0 (since v0.19.0):
@@ -11,26 +11,15 @@ decal work (LPC Blast with 500 characters: 5.4 ms a frame to none, the renderer 
 landed drop no longer waits 16 frames for its stain, and `particle.decalsMaxMegabytes` caps the floor in a big world.
 Every decoration is drawn by one path on the GPU, the ones attached to an entity too, with their parent's scale and flip.
 
-**What a game must change** (each in its item below):
-- `Decal.getColor` is gone: a game that needs to know where it stamped keeps its own points.
-- `renderer.maxDecalTileUploadsPerFrame` is gone (nothing uploads).
-- Saves of v0.19.0 and earlier do not load (format 12).
-- The decal stats: `PARTICLES_STAMPED`, `DECAL_STAMP_MS`, `DECAL_TILES_DIRTY` and `DECAL_TILES_UPLOADED` are gone; the
-  renderer's `DECAL_*` keys replace them.
-- A decoration attached to a stretched sprite takes its parent's scale: divide the stretch out of its `localX`,
-  `localY` and scale.
-- `Decoration.spawn({ parent })` past `decoration.maxAttachedDecorationsPerEntity` returns -1.
-
 - **Every decoration is drawn by one path on the GPU, the attached ones too** (DX-GPUDECO). The GPU places an attached
   decoration on its parent's pose of the frame, and sways it, as it already did for world decorations; no worker places
   or sways a decoration any more (the particle worker keeps the pool's count only). A decoration in a custom layer sways
   on the GPU too, and an impulse starts when it is called, on screen or off.
 - **A parent's scale and flip reach its attached decorations**, their place and their picture: a flipped house keeps its
   graffiti where it was on the wall. The scale is the parent's drawn one: its sprite's `scaleX`/`scaleY`, else an
-  `.lpc` or Adobe Animate character's, the flip being its sign. A game whose parent is a stretched sprite divides the
-  stretch out of its decorations' `localX`/`localY` and scale (the procedural tree's branches, a `_white` square
-  stretched to the branch: `localY = -8 * along` follows the branch as it grows). Buenos Aires' trees no longer bake a
-  mirrored tree's sign into their branches. A person's shadow in carScene is as small as the person now.
+  `.lpc` or Adobe Animate character's, the flip being its sign. Buenos Aires' procedural trees (a
+  `_white` square stretched to each branch) place their decorations in the branch's stretched frame, `localY = -8 *
+  along` following the branch as it grows, and no longer bake a mirrored tree's sign into their branches. A person's shadow in carScene is as small as the person now.
 - **An attached decoration's `x` and `y` are worked out when read**: the parent's position plus the local scaled,
   mirrored and turned with it, without the offset. Its `rotation` is the parent's turn times its own facing, never with
   the sway (a world decoration's `rotation` has never had the sway).
@@ -44,19 +33,19 @@ Every decoration is drawn by one path on the GPU, the ones attached to an entity
   memory and stamps into them: the `Decal.stamp` calls of every thread, and each `stayOnTheFloor` particle on the frame
   it lands (the GPU works out where from the recipe it draws the particle from). The particle worker does no decal work,
   and no copy of the floor stays on the CPU: the stamp kernel, the tile memory in the shared WebAssembly memory and the
-  CPU copies of the atlas frames are gone. What a game sees:
+  CPU copies of the atlas frames are gone. What changed:
 
   | Before | Now |
   |---|---|
   | `Decal.getColor(x, y)` | gone |
   | `Decal.bindStampApply`, `Decal.bindAtlas` (typed, engine internals) | gone |
-  | `renderer.maxDecalTileUploadsPerFrame` (32) | gone: nothing uploads; a scene that sets it gets the unknown-key warning |
+  | `renderer.maxDecalTileUploadsPerFrame` (32) | gone: nothing uploads |
   | none | `particle.decalsMaxMegabytes` (128; 0 for no cap): past it a new tile takes the place of the farthest tile out of view, and with none to take the stamp is dropped (warned once) |
   | `stayOnTheFloor`: held still for 16 frames after it lands | stamped on the frame it lands, gone the next |
   | `Decal.stamp` in the particle worker: applied at once | queued like every thread's |
   | A stamp from logic: drawn after the particle worker's next tick and an upload | drawn by the renderer's next frame |
   | Stamp textures: a CPU copy of every atlas frame | the atlas, any frame |
-  | Save format 11, straight-alpha tiles | 12, premultiplied tiles read back from the GPU: saves of v0.19.0 and earlier do not load |
+  | Save format 11, straight-alpha tiles | 12, premultiplied tiles read back from the GPU |
   | Decals in a GPU-loss restart: kept | lost: the restart comes back with a clean floor, and a save made then carries none |
 
   `Decal.stamp` keeps its keys and still returns the stamps queued. A tile wider than 2 048 pixels (`decalsTileSize` times
@@ -83,26 +72,6 @@ faults (spawns, despawns, loads, rays, bullets, queries, joints, the camera, pau
 scene that inherited the last one's state), angles that
 never reached Box2D, small casters' shadows on WebGL, lamps whose shadows came out in blocks, the lines at a repeated
 texture's repeats, an `.lpc` character's layers out of order, a long sound that drifted at a pitch other than 1. One unit set across the API: px, ms, px/s, px/s², radians.
-
-**What a game must change** (each in its item below):
-- Particles: one `ParticleEmitter.emit` (`emitGpu`, `emitFlat` and `emitZenithal` are gone); speeds in px/s, gravity
-  in px/s² (default 540), angles in radians, spin in rad/s; `maxParticles` is `maxParticlesPerThread`; a key `emit`
-  does not know throws.
-- Every angle is in radians: the camera's pitch, the sun, `Decal.stamp`'s rotation, a directional sheet's keys and
-  `startAngle`; `assets.shareNormalsWithinDegrees` is `shareNormalsWithinAngle`.
-- Sounds: `static audios` is `name: url` or `name: { src, channel, volume, pitch, loop }`, and
-  `SoundManager.play(name, x, y, z)` replaces the nine-argument `play`; a bus is a channel
-  (`DEFAULT_CHANNEL_COMPRESSOR`).
-- A decoration changes only through `Decoration`'s setters; `DecorationComponent` is no longer part of `WEED`.
-- `isItOnScreen` is gone from `Transform`, `SpriteRenderer`, `AdobeAnimComponent` and `LpcAnimComponent`: ask
-  `Camera.isOnScreen(x, y)` or listen with `onScreenEnter` and `onScreenExit`.
-- A baked atlas must be baked again (`assets.bigAtlas` is `{ data, image }`).
-- Saves of v0.18.0 and earlier do not load (format 11).
-- A game's files are ES modules that read the global `WEED`; a classic script by URL is not loaded any more.
-- The workers stay across a scene change, and with them the module state of the game's own files: reset it in
-  `create()`, or pass `new GameEngine({ keepWorkers: false })`.
-- Gone: the loader's own pieces of `SpriteSheetRegistry` and `Scene` (listed in their item), `GpuParticles` and
-  seven engine internals from `WEED`.
 
 **Measured against v0.18.0** (measure:all on GitHub's machines, 2026-12-14; each worker's own ms a frame, nothing drawn;
 Linux x64 / Linux ARM; - is better; scenes marked * changed with the release, their particles above all). The whole of
@@ -682,15 +651,6 @@ bundles carry the engine once: the production bundle is 1.56 MB instead of 2.4. 
 with sorted GPU particles keeps its sprites on WebGL, the bigAtlas packs the same on every load, tree crowns take their
 owner's light again.
 
-**What a game must change** (each in its item below):
-- `.lpc` files must be document version 4, every frame with its `tilt`: export them again from the generator.
-- An `assets.LpcCharacters` entry is an object, `{ url, excludedActions? }`.
-- `LpcAnimComponent.setDirection` is gone, and `play` and `setAsset` take no direction (`facing`, `facingFrom`,
-  `lookAt`). Saves holding its columns change.
-- Particles' `z` and `vz` are px of height, positive up: negate them, and divide by heightScaleY when it is not 1.
-- `Flash`'s `z` is a height, no longer a screen lift.
-- `Camera.worldToScreen` takes `z` third, so `out` is the fourth argument.
-
 **Measured against v0.17.0** (measure:all on GitHub's machines, 2026-12-10; each worker's own ms a frame, nothing drawn;
 Linux x64 / Linux ARM / Windows x64; - is better). The whole of it: `measures/2026-12-10-measure-v0-17-0-v0-18-0.json`.
 
@@ -825,15 +785,6 @@ and atlases of up to 1 048 575 frames on several pages. Faster: sprite and Adobe
 light every N frames (`lighting.updateInterval`), WebGPU's opaque pass and fewer uploads, Box2D's tree rebuild and step,
 far less garbage in the renderer and spatial. Pixi 8.23; three bundles instead of eight; WebGL the default backend; the
 bundles are built, no longer in git.
-
-**What a game must change** (each in its item below): animation frames follow a clock (`setAnimation` to another
-animation starts at frame 0; writing `animationSpeed` or `playbackRate` columns no longer changes speed;
-`AdobeAnimComponent.time` and `SpriteRenderer.animationFrame` are gone); `particle.deriveSpeed` moved with
-`RigidBody.speed`; the bundle file names (three bundles); the rendering keys DX-ONEPATH removed, renamed or turned into load
-errors, and `Sun.shadowAngleOffset` in degrees; saves are format 10 (earlier saves do not load); `Tween.to`'s
-`onComplete` is gone (`onTweenEnd`); `sendTo`, `emit`, `static messages` and message names are gone (`send`,
-`sendFast`); `lighting.shadowUpdateInterval` is `lighting.updateInterval`; `transform.parent` set at run time keeps the
-child where it is; `heightMap: { png, gray }` is `{ png, maxHeight }`.
 
 - **Sprite animations follow a clock** (DX-GPUANIM phase 1). A sprite's frame comes from the sim time since its
   animation started (`SpriteRenderer.animationStart`) at its rate (`animationRate`, frames a ms).

@@ -13,10 +13,6 @@ worker still drew for: the floor's stains and the decorations hung from entities
 no fallback. In LPC Blast with 500 characters the particle worker went from 5.4 ms a frame to nothing and the renderer
 from 4.7 to 3.5 ms; in Buenos Aires the particle worker's decorations went from 0.96 to 0.02 ms a frame.
 
-**What a game must change is short.** `Decal.getColor` is gone, saves of v0.19.0 do not load, the decal stats changed,
-and a decoration on a stretched parent takes its scale. The release notes (`NEXT_RELEASE.md`, "In v0.20.0") have each
-item.
-
 **What comes next.** The light's CPU work moves to a worker of its own, one or two frames behind the sprites
 (`LIGHTING_WORKER_PLAN.md`).
 
@@ -107,11 +103,6 @@ Predator's opening fight sounded like an engine.
 afternoon, and the owner chose the API fixes: every unit across the API is px, ms, px/s, px/s² or radians, converted
 once, never per frame. A scene after a scene change now starts as a fresh page would. Locks sleep instead of spinning. CI
 opens a browser.
-
-**What a game must change is longer this time.** Particles take px/s and radians, and three emit calls became one. Every
-angle in the config is radians. Sounds are declared by name. Decorations change only through their setters. A baked atlas
-is baked again, and old saves do not load. The release notes (`NEXT_RELEASE.md`, "In v0.19.0") have each item, with a
-before and after table where a key changed.
 
 **What comes next was decided the same night.** Decals and every decoration go fully to the GPU, one path each, no
 fallback (`GPU_DECALS_PLAN.md`, `GPU_DECORATIONS_PLAN.md`). The particle worker stays, with the bullets, navigation and
@@ -785,10 +776,6 @@ building it shows. A sprite's shadow now stands where its anchor says.
 lit by its normal maps, casts the side each light sees, and loads only the actions a game keeps. Its pieces are lit and
 sorted on its feet, not each on its own. The crowd demo shows 47 of them at once.
 
-**What a game must change is a short list.** `.lpc` files must be exported again (version 4). An `LpcCharacters` entry is
-an object. `setDirection` is gone. Particles' z points up. `worldToScreen` takes z before `out`. The release notes
-(`NEXT_RELEASE.md`, "In v0.18.0") have each item.
-
 **The release's own checks caught one thing.** The debug bundle's guard test still looked for the particle warning as
 it was worded before z pointed up. Only the bundle tests read that text, so the everyday suite never saw it.
 
@@ -1275,8 +1262,8 @@ the owner chose the name that answers the question: `maxHeight: 4` means white i
 an object without `maxHeight` (the old key included) fails at load and names the new one, and `npm run maps` takes
 `--max-height`. The 16-bit format, a plain URL, is unchanged.
 
-**And the release is ready to cut.** v0.17.0's notes open with a summary and the list of what a game must change since
-v0.16.0. Thirty-two items written after v0.16.0 had been appended under its heading; they are under v0.17.0 now.
+**And the release is ready to cut.** v0.17.0's notes open with a summary. Thirty-two items written after v0.16.0 had been
+appended under its heading; they are under v0.17.0 now.
 
 ## Monday 7 December 2026 (night) — A Repository That Holds Only What We Write
 
