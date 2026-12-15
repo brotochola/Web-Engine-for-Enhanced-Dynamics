@@ -86,6 +86,13 @@ A strong PC never steps down; a laptop's integrated GPU loses pixels; a phone lo
 
 - **The light at 30 as a governor step:** it exists (level 2, `lighting.updateInterval`); it stays, after the rate and
   the pixels, because in Predator it buys least.
+  - The lighting worker (E-563, `LIGHTING_WORKER_PLAN.md`) changes what that step saves. The shadows' and walls' CPU
+    work no longer runs in pre-render: a thread of its own does it, one or two frames behind the sprites. So on a
+    phone the step saves that thread's work and the GPU's.
+  - A shadow at interval N is up to N + 1 frames old: 3 at the step's 2.
+  - The renderer draws the lamps' map on one frame of N and the light pass on the next. Measure the phone's drawn
+    frames by their parity at the governor's interval. A loss on the map frames reopens E-662 (each light on its own
+    frame of the interval, LW-12).
 - **The farthest zoom on phones:** 0.5 to play by touch, 0.35 at most to follow action, 0.25 for an overview. Zooming out
   costs no frame rate; the guide says it, the engine does not impose it.
 - **The whole scene at 30:** yes, as the governor's first step when the CPU limits, after N-661.
