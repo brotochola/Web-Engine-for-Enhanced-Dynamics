@@ -115,6 +115,33 @@ export function setWaitTotals(view, slot, totals) {
 }
 
 /**
+ * One slot's frames and STEP_MS sum into `out` ([frames, stepSum]), read stable, with no histogram copied: the debug
+ * panel's window (performancePanel.js StepWindows), a read a refresh per worker row.
+ * @param {Float64Array} out
+ * @returns {boolean} whether the slot is in range and settled
+ */
+export function readStepTotals(view, slot, out) {
+  if (!view || slot < 0 || slot >= SLOT_COUNT) return false;
+  const i32 = view.i32;
+  const f64 = view.f64;
+  const f0 = (slot * SLOT_BYTES) >> 3;
+  const seq = (slot * SLOT_BYTES) >> 2;
+  for (let spin = 0; spin < 64; spin++) {
+    const s1 = Atomics.load(i32, seq + SEQ);
+    if (s1 & 1) continue;
+    const frames = f64[f0 + FRAMES];
+    const stepSum = f64[f0 + STEP];
+    memoryFence();
+    if (Atomics.load(i32, seq + SEQ) === s1) {
+      out[0] = frames;
+      out[1] = stepSum;
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * A stable copy of one slot's totals, or null when the slot is out of range or never settled.
  * @returns {null | { frames: number, stepSum: number, waitSum: number, extraSum: number, waits: number,
  *   overruns: number, overrunSum: number, bigOverruns: number, hist: Uint32Array }}
