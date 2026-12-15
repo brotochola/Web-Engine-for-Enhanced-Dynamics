@@ -9,13 +9,15 @@
 //   nothing is held;
 // - a sweep whose poses physics rewrote while it ran publishes nothing (its lamps stay held), is counted and owed, and
 //   the next step sweeps off the schedule.
+// LW-7: the worker's list reaches LIGHT_FOLLOW_MAX_PX past its camera's view, so a lamp scrolling into Pixi's view (a
+// camera a frame or two on) was swept already and is drawn lit on its first frame there.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
-import { LightingControl } from '../../src/core/lightingControl.js';
+import { LIGHT_FOLLOW_MAX_PX, LightingControl } from '../../src/core/lightingControl.js';
 import { Query } from '../../src/core/query.js';
 import { VisibleLights } from '../../src/render/visibleLights.js';
 import { newestWallRows, wallRowsLayout } from '../../src/render/visibility/lampWallRow.js';
@@ -226,6 +228,76 @@ test('LW-6: a sweep whose poses physics rewrote while it ran publishes nothing, 
     assert.equal(newest().header[layout.serialAt], serial + 2);
   } finally {
     delete walls._buildVisibilityPolygonsSwept;
+    RigidBody.active = savedActive;
+    worker._poses.unbind();
+    restore();
+    LightingControl.unbind();
+  }
+});
+
+test('LW-7: the worker sweeps the lamps LIGHT_FOLLOW_MAX_PX past its view, and Pixi draws one lit on the frame it enters its view', async () => {
+  const scene = makeScene(0x5ee4, SCENE);
+  const boot = await bootWalls(scene, { maxNeighbors: 256 });
+  LightingControl.bind(new SharedArrayBuffer(LightingControl.BYTE_LENGTH));
+  const worker = boot.worker;
+  const all = Array.from(lightIds(scene));
+  const restore = stubLightQuery(() => Uint32Array.from(all));
+  const savedActive = RigidBody.active;
+  RigidBody.active = new Uint8Array(0);
+  const N = scene.entities;
+  const poseSync = new Int32Array(new SharedArrayBuffer(4));
+  const pose = () => ({ x: Transform.x, y: Transform.y, rotC: Transform.rotC, rotS: Transform.rotS });
+  worker._poses.bind(poseSync, [pose(), pose()], N);
+  Atomics.store(poseSync, 0, 1);
+  // The worker's list with no culling margin of its own, its camera zoom 1 at 0, 0 on an 800 x 600 canvas: its view is
+  // x 0..800 in world px. A lamp whose reach starts 16 px past its right edge (`near`), one 40 px past it (`far`).
+  const savedHasCamera = worker._hasCamera;
+  const savedRatio = worker._visibleLights._cullingRatio;
+  worker._visibleLights.bind({ cap: scene.lights, query: [LightEmitter], cullingRatio: 0, warnLabel: '[LIGHTING]' });
+  worker._hasCamera = true;
+  const W = 800;
+  const H = 600;
+  const near = all[3];
+  const far = all[4];
+  const placeOutside = (id, px) => {
+    LightEmitter.offsetX[id] = 0;
+    LightEmitter.offsetY[id] = 0;
+    Transform.x[id] = W + LightEmitter.radius[id] + px;
+    Transform.y[id] = H * 0.5;
+  };
+  try {
+    assert.ok(16 < LIGHT_FOLLOW_MAX_PX && 40 > LIGHT_FOLLOW_MAX_PX, 'the margin lies between the two lamps');
+    const layout = wallRowsLayout(scene.lights, MAX_VERTS);
+    const views = rowViews(boot.rowSabs, layout);
+    const newest = () => views[newestWallRows(views[0].header, views[1].header, layout.serialAt)];
+    const input = worker._shadowPack.input;
+    input.camera.set([1, 0, 0, 0]);
+    input.canvas.set([W, H]);
+    writeFrame(boot, 0);
+    placeOutside(near, 16);
+    placeOutside(far, 40);
+    worker._sweepWalls(1, 1, 1, false, false);
+    const seen = seenOf(newest());
+    assert.ok(seen.includes(near), 'the lamp 16 px past the view is swept');
+    assert.ok(!seen.includes(far), 'one 40 px past it is not');
+    // Pixi a frame on, its camera 20 px right: `near` is in its view and drawn at once, not held dark.
+    const px = await pixiOnRows(boot);
+    px.cameraData = new Float32Array(4);
+    px.canvasWidth = W;
+    px.canvasHeight = H;
+    px._renderZoom = 1;
+    px._renderCameraX = 20;
+    px._renderCameraY = 0;
+    px._renderCameraRot = 0;
+    assert.ok(pixiLights(px).includes(near), 'in Pixi\'s view on its first frame there, and drawn');
+    // 45 px right, `far` is in Pixi's view too: past the margin, no sweep looked at it, so it is held (LW-6).
+    px._renderCameraX = 45;
+    const lit = pixiLights(px);
+    assert.ok(lit.includes(near));
+    assert.ok(!lit.includes(far), 'a lamp past the margin waits for the sweep');
+  } finally {
+    worker._visibleLights.bind({ cap: scene.lights, query: [LightEmitter], cullingRatio: savedRatio, warnLabel: '[LIGHTING]' });
+    worker._hasCamera = savedHasCamera;
     RigidBody.active = savedActive;
     worker._poses.unbind();
     restore();

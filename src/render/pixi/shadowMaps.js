@@ -11,7 +11,7 @@
 
 import { Layer } from '../../core/layer.js';
 import { Sun } from '../../core/sun.js';
-import { LightingControl } from '../../core/lightingControl.js';
+import { LIGHT_FOLLOW_MAX_PX, LightingControl } from '../../core/lightingControl.js';
 import { LIGHTING_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import {
@@ -37,7 +37,6 @@ import { TEX_LUT_FLOATS } from '../instancedSpriteBatch.js';
 import { KeyedCasterRows, keyedRowsTallestZ } from '../keyedCasterRows.js';
 import { lampMapColumnsVertex, lampMapColumnsWgsl, lampMapFragment } from '../lampShadowMap.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
-import { LIGHT_FOLLOW_MAX_PX } from './lightTick.js';
 import { spriteIndexedVertex, spriteIndexedWgsl } from '../spriteIndexed.js';
 import {
   SUN_MAP_COLUMNS,

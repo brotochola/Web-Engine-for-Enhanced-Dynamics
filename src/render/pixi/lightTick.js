@@ -27,15 +27,9 @@
  * its turn comes or when N frames passed since it was last done.
  */
 
-import { LightingControl } from '../../core/lightingControl.js';
+import { LIGHT_FOLLOW_MAX_PX, LightingControl } from '../../core/lightingControl.js';
 import { Container, Geometry, GlProgram, GpuProgram, Mesh, RenderTexture, Shader, State, Texture, UniformGroup } from '../../vendor/pixi.min.js';
 import { LIGHT_SHIFT_FRAG, LIGHT_SHIFT_QUAD, LIGHT_SHIFT_VERT, lightShiftGpuProgram, lightShiftOf } from '../lightShift.js';
-
-/**
- * A camera move, or a zoom that moves the screen's far corner, past this many canvas px since the maps or the light were done
- * computes both at once (a jump).
- */
-export const LIGHT_FOLLOW_MAX_PX = 32;
 
 export class PixiLightTick {
   /** @param {object} worker the PixiRenderer that owns this (its camera, lighting, render options and frame) */

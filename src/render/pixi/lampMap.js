@@ -10,6 +10,7 @@
 
 import { LightEmitter } from '../../components/lightEmitter.js';
 import { Transform } from '../../components/transform.js';
+import { LIGHT_FOLLOW_MAX_PX } from '../../core/lightingControl.js';
 import {
   Buffer, BufferUsage, Container, Geometry, GlProgram, GpuProgram, Mesh, RenderTexture, Shader, UniformGroup,
 } from '../../vendor/pixi.min.js';
@@ -60,7 +61,6 @@ import {
 import { glProgramFrom } from '../webgl/glProgram.js';
 import { sunShadowGpuProgram } from '../webgpu/instancedSpriteWgsl.js';
 import { rgba32FloatSource } from '../dataTexture.js';
-import { LIGHT_FOLLOW_MAX_PX } from './lightTick.js';
 import { mapDepthState } from './shadowMaps.js';
 import { mapTexelIds } from '../sunShadowMap.js';
 

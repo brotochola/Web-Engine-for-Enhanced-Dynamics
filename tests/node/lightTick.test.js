@@ -15,8 +15,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadWorker, cloneWorker } from '../bench/workerHarness.mjs';
-import { LightingControl } from '../../src/core/lightingControl.js';
-import { LIGHT_FOLLOW_MAX_PX, PixiLightTick } from '../../src/render/pixi/lightTick.js';
+import { LIGHT_FOLLOW_MAX_PX, LightingControl } from '../../src/core/lightingControl.js';
+import { PixiLightTick } from '../../src/render/pixi/lightTick.js';
 import { lightShiftOf } from '../../src/render/lightShift.js';
 import { LIGHT_UPDATE_INTERVAL_MAX, lightUpdateIntervalOf } from '../../src/util/configDefaults.js';
 import { RenderTexture } from '../../src/vendor/pixi.min.js';

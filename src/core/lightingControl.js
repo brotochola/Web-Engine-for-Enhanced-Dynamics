@@ -13,6 +13,15 @@
 import { lightUpdateIntervalOf } from '../util/configDefaults.js';
 import { onSceneResetStatics } from '../util/sceneReset.js';
 
+/**
+ * A camera move, or a zoom that moves the screen's far corner, past this many canvas px since the maps or the light were
+ * done computes both at once (a jump: src/render/pixi/lightTick.js); under it the light's frames follow the camera. LW-7:
+ * the lighting worker's list of the lamps it sweeps the walls for reaches this much past its camera's view, a frame or two
+ * older than the renderer's (lightingWorker.js _sweepWalls). Here, not in lightTick.js, so the lighting worker reads it
+ * without Pixi.
+ */
+export const LIGHT_FOLLOW_MAX_PX = 32;
+
 export class LightingControl {
   /** Bytes of the buffer: five words. */
   static BYTE_LENGTH = 20;
