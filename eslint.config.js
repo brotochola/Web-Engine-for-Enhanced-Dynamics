@@ -22,8 +22,12 @@ export default [
     },
   },
   {
-    // Worker classes and the renderer's subsystems: per-frame objects (LW-2: and the light pass's two classes).
-    files: ['src/workers/*.js', 'src/render/pixi/*.js', 'src/render/shadowPack.js', 'src/render/visibility/wallRowsPass.js'],
+    // Worker classes and the renderer's subsystems: per-frame objects (LW-2: and the light pass's two classes; LW-6: the
+    // list of lights in view).
+    files: [
+      'src/workers/*.js', 'src/render/pixi/*.js', 'src/render/shadowPack.js', 'src/render/visibility/wallRowsPass.js',
+      'src/render/visibleLights.js',
+    ],
     plugins: { weed },
     rules: {
       'weed/fields-in-constructor': [

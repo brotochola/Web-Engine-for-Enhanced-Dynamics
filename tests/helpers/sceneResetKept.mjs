@@ -106,6 +106,7 @@ kept('render/sharedTextureUpload.js', SCRATCH, 'scratchBuf');
 kept('render/visibility/angularSweep.js', SCRATCH, '_solids', '_edgeQ', '_edgeN', '_edgeXY', '_edgeSlot', '_edgeMask', '_edgeCount',
   '_chainHead', '_chainNext', '_chainUsed', '_polarDist', '_polarOwner', '_polarActive');
 kept('render/visibility/solidSegmentsClient.js', COUNTER, 'epochCounter');
+kept('render/visibleLights.js', 'the sort\'s keys, set before each sort that reads them', 'LIGHT_NEAR_DIST');
 kept('render/webgpu/frameEncoder.js', 'the wrappers stay on the GPU prototypes, once a realm', 'prototypesWrapped');
 kept('render/webgpu/pinGpuTexture.js', SCRATCH, '_padBuf');
 kept('render/webgpu/pinGpuTexture.js', COUNTER, '_pinCacheId');
