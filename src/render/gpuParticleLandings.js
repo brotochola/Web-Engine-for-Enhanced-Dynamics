@@ -1071,9 +1071,9 @@ class RingLandings {
  */
 export class GpuParticleLandings {
   /**
-   * @param {object} worker the PixiRenderer: its particleLayers, assets, engine shaders, decal sizes and _submitRender
-   * @param {object|null} pages the decal pages (DecalPages): pages, tileWord, pageTableSource, onPageCreated, claimBox,
-   *   releaseBox, mark
+   * @param {object} worker the PixiRenderer: its particleLayers, assets, engine shaders and _submitRender
+   * @param {object|null} pages the decal pages (DecalPages): created, tileSize, tilePx, tilesX, tilesY, pages, tileWord,
+   *   pageTableSource, onPageCreated, claimBox, releaseBox, mark; nothing is drawn until they are created
    */
   constructor(worker, pages) {
     this.worker = worker;
@@ -1099,7 +1099,7 @@ export class GpuParticleLandings {
     this._landingProgram = null;
     /** @type {GlProgram|GpuProgram|null} */
     this._stampProgram = null;
-    /** The decal tiles' sizes and the scene's, from the worker (read at the first update: _initDecals sets them). */
+    /** The decal tiles' sizes and the grid's, the pages' (read at the first update after they are made). */
     this.tileSize = 0;
     this.tilePx = 0;
     this.tilesX = 0;
@@ -1129,7 +1129,7 @@ export class GpuParticleLandings {
     this.candidates = 0;
     this.listed = 0;
     const pages = this.pages;
-    if (pages === null) return;
+    if (pages === null || pages.created === false) return;
     if (!this._watching) this._start();
     this._followBatches();
     const rings = this._rings;
@@ -1144,11 +1144,11 @@ export class GpuParticleLandings {
   }
 
   _start() {
-    const { worker, pages } = this;
-    this.tileSize = worker.decalsTileSize;
-    this.tilePx = worker.decalsTilePixelSize;
-    this.tilesX = worker.decalsTilesX;
-    this.tilesY = worker.decalsTilesY;
+    const { pages } = this;
+    this.tileSize = pages.tileSize;
+    this.tilePx = pages.tilePx;
+    this.tilesX = pages.tilesX;
+    this.tilesY = pages.tilesY;
     pages.onPageCreated((page) => (typeof page === 'number' ? this.hostOf(page) : this.hostOf(page.index, page.stampRoot)));
     this._watching = true;
   }

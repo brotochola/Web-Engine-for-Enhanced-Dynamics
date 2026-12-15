@@ -477,7 +477,7 @@ function fakePages() {
   };
   return {
     pages: [{ index: 0, slotsPerSide: TILES, sizePx: TILES * TILE, stampRoot: new Container() }],
-    tileWord, claims, marked: new Set(), hooks: [],
+    created: true, tileSize: TILE, tilePx: TILE, tilesX: TILES, tilesY: TILES, tileWord, claims, marked: new Set(), hooks: [],
     pageTableSource: Texture.WHITE.source,
     onPageCreated(hook) { this.hooks.push(hook); },
     claimBox(minX, minY, maxX, maxY) {
@@ -518,7 +518,6 @@ function scene({ maxParticles = 8192 } = {}) {
       submitted.push(options);
       return true;
     },
-    decalsTileSize: TILE, decalsTilePixelSize: TILE, decalsTilesX: TILES, decalsTilesY: TILES,
     assets: null,
   };
   const landings = new GpuParticleLandings(worker, pages);
@@ -698,6 +697,11 @@ test('the landings let go of what they made with the scene: the table, the pass,
   try {
     empty.landings.destroy(); // never updated
     ParticleEmitter.emit({ layer: 'smoke', flat: false, count: 4, x: 500, y: 500, z: 10, gravity: 0.2 * PX_S2, lifespan: 500, despawnOnGroundContact: true });
+    empty.pages.created = false;
+    Time._advanceSimNow(16);
+    empty.frame();
+    assert.deepEqual([empty.landings._rings.length, empty.pages.hooks.length], [0, 0], 'nothing before the pages are made');
+    empty.pages.created = true;
     Time._advanceSimNow(16);
     empty.frame();
     assert.equal(empty.landings._rings[0].table, null, 'no call that stays: no table');
