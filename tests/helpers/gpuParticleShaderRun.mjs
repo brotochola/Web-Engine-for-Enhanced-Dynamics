@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import {
   GPU_ENDS, GPU_LANDING_TABLE, GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_TEXELS, GPU_RECIPE_WORDS, GPU_WORD_ROW_SHIFT,
 } from '../../src/util/gpuParticleLayout.js';
+import { landingVertex, landingWgsl, stampVertex, stampWgsl } from '../../src/render/gpuParticleLandings.js';
 import { readEngineShader } from '../node/engineShaderSources.mjs';
 
 const float = new Float32Array(1);
@@ -79,6 +80,33 @@ function statements(text) {
     .replace(/\breturn out;/g, 'return;');
 }
 
+
+/**
+ * DX-GPUDECALS: the landing pass's main (gpuParticleLandings.js landingVertex / landingWgsl), whole: `run` gives
+ * { position, landing }, its point (the table's texel + 0.5: the matrices are the identity here) and its four words.
+ */
+export const LANDING_MAIN = Object.freeze({
+  edit: (text, wgsl) => (wgsl ? landingWgsl(text) : landingVertex(text)),
+  start: ') -> LandingOut {\n',
+  until: /^(?: {2}return out;\n)?\}$/m,
+  returns: (wgsl) => (wgsl ? '{ position: out.position, landing: out.landing }' : '{ position: gl_Position, landing: vLanding }'),
+});
+
+/**
+ * DX-GPUDECALS: a landing stamp's main (stampVertex / stampWgsl) up to its particle's look: `run` gives { tile, origin,
+ * at, particle } for a candidate that is drawn (its tile, its slot's corner on the page, its landing), null for one that
+ * is not.
+ * @param {string} fragment the decal stamp fragment, GLSL
+ * @param {string} fragmentWgsl the same, WGSL
+ */
+export function stampMain(fragment, fragmentWgsl) {
+  return {
+    edit: (text, wgsl) => (wgsl ? stampWgsl(text, fragmentWgsl) : stampVertex(text, fragment)),
+    start: ') -> DecalStampOut {\n',
+    until: /^ {2}(?:float|var) age = stampL - birth;/m,
+    returns: () => '{ tile: stampTile, origin: slotOrigin, at: stampL, particle }',
+  };
+}
 
 /** Particle colour main's end (null), the lights' (a function), or one of the variants above. */
 function variantOf(variant, wgsl) {
