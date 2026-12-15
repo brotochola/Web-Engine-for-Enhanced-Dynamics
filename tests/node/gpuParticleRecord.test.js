@@ -166,7 +166,8 @@ for (const [name, shader] of SHADERS) {
         for (const share of [-0.1, 0, rng(), rng(), 1.1]) {
           const now = birth + share * (life === Infinity ? 20000 : life);
           const at = shader.run(ring, words, slot, now, towards);
-          evaluateGpuParticle(rec, 0, now, out, 1, towards);
+          // DX-GPUDECALS: the run binds no landing table, so a particle that stays is never stamped.
+          evaluateGpuParticle(rec, 0, now, out, 1, towards, -Infinity);
           const where = `HAS ${has.toString(2)}, age ${now - birth} of ${life}, row ${row}, index ${index}`;
           for (const draw of shader.draws.keys()) drawn.add(draw);
           assert.equal(at !== null, out.alive, `drawn or not: ${where}`);

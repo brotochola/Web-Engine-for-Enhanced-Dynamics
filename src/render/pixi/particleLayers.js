@@ -73,6 +73,8 @@ export class PixiParticleLayers {
       pixelSnap,
       look,
       lightsScaleY: GpuParticles.lights ? worker._groundScaleY : null,
+      // DX-GPUDECALS: a particle that stays on the floor is drawn until it is stamped (gpuParticleLandings.js).
+      decals: worker.decalsEnabled === true,
       label,
     });
     batch.container.blendMode = blend;
