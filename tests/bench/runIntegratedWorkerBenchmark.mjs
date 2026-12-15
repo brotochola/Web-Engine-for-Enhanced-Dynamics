@@ -11,7 +11,7 @@ import { chromium, firefox } from 'playwright';
 import { workerLoadPct } from '../../src/util/workersUtils.js';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { createStockFirefox, stockFirefoxExe } from './stockFirefox.mjs';
-import { NO_DRAW_SOURCE } from './noDrawSource.mjs';
+import { NO_DRAW_BUNDLE_INIT, NO_DRAW_SOURCE } from './noDrawSource.mjs';
 import { benchWindowArgs, rememberBenchWindow } from './benchWindow.mjs';
 import { BOOT_FAILURE_EXIT, BOOT_FAILURE_PATTERN } from './bootWatch.mjs';
 import { assertDistFreshForRun } from '../../scripts/distVersion.js';
@@ -661,6 +661,8 @@ async function main() {
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(180000);
+    // --no-draw on a bundle: its renderer is a Blob worker the server's append never reaches (noDrawSource.mjs).
+    if (cliArgs['no-draw'] && !srcModules && !stockFirefox) await page.addInitScript(NO_DRAW_BUNDLE_INIT);
     // A headed run starts with its window up. A browser launched from a background process can open its
     // first window minimized, and a minimized window is throttled (watchWindowState): put it back before
     // anything loads.
