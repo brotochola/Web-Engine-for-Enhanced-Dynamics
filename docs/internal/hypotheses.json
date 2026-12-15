@@ -26579,10 +26579,11 @@
         "R-2850",
         "R-2852",
         "R-2853",
-        "R-2855"
+        "R-2855",
+        "R-2856"
       ],
       "result": "",
-      "next": "LW-3: the shadow rows leave the GPU queue's slots for two light slots (src/render/lightSlots.js), pre-render still writing them; then LW-6, the pass in the lighting worker.",
+      "next": "LW-7: the renderer's light preparation before its queue wait, holding the light slot only while it reads it (being built); then LW-8 (the films beside the revision before LW-6, the counters, a soak run), LW-9 (the sitting: pre-LW-6 against post-LW-7), LW-10 (the documents).",
       "id": "E-563",
       "kind": "speed",
       "area": "render",
@@ -57536,6 +57537,18 @@
       "text": "LW-3 (the shadow rows leave the GPU queue for two light slots), checked 2026-12-15 04:08–04:22 on this PC, `--src`,\nside A = `src/` of 2684ee43 (the commit before LW-3), side B = 327163d8 / 7284b6d2.\n\nPictures, `compareCaptures.mjs --targets all --min-drawn 1000`, 4 still scenes × installed Chrome (GTX 1650) and\nPlaywright's Chromium (Radeon) × WebGL and WebGPU: 16 of 16 PASS, 0 pixels and 0 texels differ on every target\n(canvas, face, ids, sun, lamp, light, unshaded, volumeShadows). Scenes: LampShadowStressScene still=1,\nSpotLightStressScene still=1, WallShadowScene, HouseLightScene.\n\nHygiene ABAB, Predator heavy (`crowd=3.5&light3d=1&hour=22&zoom=0.01`), owner pre-render, 4 pairs, pool:\n- lightInterval=1: NEUTRAL (below floor). pre-render 5.880 → 5.778 ms, spatial 6.883 → 6.787 ms (−2.9 %, worse 1/4),\n  renderer 2.502 → 2.551 ms (not judged). Load keys equal.\n- lightInterval=2: NEUTRAL. pre-render 6.034 → 5.803 ms (paired −7.1 %, worse 2/4, cv 12/8 %), spatial −0.7 %,\n  renderer 2.482 → 2.688 ms (+8 %, below the 6 ms floor, not judged). GPU_CASTERS −1.0 % (cv 3 %).\n\nVerdict: kept as hygiene. The pictures are the same and no primary worker is worse. Pixi's +0.2 ms at\ninterval 2 is below the floor and inside its noise; LW-7 measures Pixi's end of frame anyway.",
       "commits": [
         "327163d8"
+      ]
+    },
+    {
+      "id": "R-2856",
+      "date": "2026-12-15",
+      "time": "06:05",
+      "timeFrom": "recorded",
+      "title": "LW-6 in the browser: 16 of 16 captures byte for byte; first look at interval 1, pre-render -36 % with the pass beside it",
+      "verdict": "passed",
+      "text": "LW-6 (the light pass in the lighting worker; merge 67a5ae30), its first browser runs, 2026-12-15 05:52–06:05 on this PC, `--src`.\n\nPictures, `compareCaptures.mjs --vs afab107d` (the revision before LW-6) `--targets all --min-drawn 1000`, 4 still scenes\n(LampShadowStressScene still=1, SpotLightStressScene still=1, WallShadowScene, HouseLightScene) × installed Chrome\n(GTX 1650) and Playwright's Chromium (Radeon) × WebGL and WebGPU: 16 of 16 PASS, 0 pixels and 0 texels differ on every\ntarget. Three of them (HouseLight WebGL on both GPUs, WallShadow WebGL on the Radeon) first drew nothing on both sides\nwhile the node suite ran beside them; run again alone at 06:04–06:05 they pass.\n\nFree running, headless (detailed stats on; a smoke run, not a comparison): every scene draws, no page error. Lighting\nworker in Predator heavy (`crowd=3.5&light3d=1&hour=22&zoom=0.01`) at interval 2: 3.59 ms (SHADOW_Q_MS 3.56), 0 packs\nthrown away, 3 skipped on a held slot; at interval 1 with `walls=1`: 5.92 ms, 0 thrown away, 34 skipped on a held slot\n(the counts are averages of a running count: about 6 % of its packs), 0 sweeps thrown away. lightMotionScene walls=1\nand visPolyStressScene: 0 thrown away, 0 held.\n\nFirst look (not LW-9's sitting), `runPredatorAbab.mjs --vs afab107d --hyp-rev 435bdc9d --owner preRender --pairs 2 --pool`,\nPredator heavy, headed:\n- interval 1: pre-render 6.932 → 4.422 ms (−36.3 %, 2 of 2), lighting worker 0.004 → 3.770 ms, renderer 2.558 → 2.567 ms,\n  spatial +2.5 %, presented 60.0 both. Load keys equal.\n- interval 2: pre-render 7.550 → 5.351 ms (−29.3 %), lighting worker 2.186 ms; physics −25 % and spatial −10 % on the\n  same pairs (cv up to 20 %): the load moved, so this pair is not read as a number.\n\nFound: the slot held by the renderer for its whole frame makes the worker skip a pack about 6 % of the time at interval 1\n(each one draws the next maps one frame older). LW-7 holds the slot only while it reads it. The counters for LW-8's\nstop rule (RENDERER_STATS LIGHT_MAP_FRAMES and LIGHT_ROWS_OLD, 4768de3a) count it from now on.",
+      "commits": [
+        "67a5ae30"
       ]
     }
   ],
