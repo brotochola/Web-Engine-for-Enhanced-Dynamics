@@ -42,6 +42,11 @@ it. In Predator's heavy case pre-render's step fell 35 to 40 % (21 % on the Rade
     worker wait for physics's step when asked during it. `Ray` and the neighbour lists wait for nothing.
 - **Fixed: a teleport could be lost.** `this.x = a; this.y = b` sent the second command with the x read back from a
   column physics may just have written; each setter now sends only what it changed.
+- **Fixed: a velocity set during physics's step could undo that step.** `this.vx = v` sent the vy read back from its
+  column, and `addVelocity` and `scaleVelocity` a sum of those columns, which physics writes as it steps: setting vx
+  every frame lost the step's gravity on vy. `vx` and `vy` now send their own axis, and `addVelocity` and
+  `scaleVelocity` a change physics applies to the body's velocity when it takes the command. `this.vx = this.vx * 0.9`
+  still reads a velocity physics may replace: `scaleVelocity(0.9)` does not.
 
 In v0.20.0 (since v0.19.0):
 
