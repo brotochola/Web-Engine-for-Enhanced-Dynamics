@@ -6,6 +6,39 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 16 December 2026 (morning) — What Nobody Waiting Costs, Measured Whole
+
+The night after v0.21.0 went to measuring it every way the tools allow: the scoreboard, measure:all on 64 of GitHub's
+machines twice, CPU, deopt, heap and code sweeps of 97 scenes on both versions, the GPU on both cards, d8's machine
+code, a soak, the capacity runner, and Windows' own counters (WPR) for the processor's caches and the scheduler.
+
+**Every worker got slower, and none of them does more.** With no waits, Pixi's and pre-render's work a frame grew 20 %
+on GitHub's machines, and every function in them read 1.5 to 4 times the milliseconds in the CPU sweeps, Pixi's own
+`bind` and `draw` too. WPR settled why. Each function runs the same instructions as in v0.20.0, within a few percent,
+and runs 10 to 50 % fewer of them a microsecond. No thread waits for a free core (the 99th percentile from ready to
+running is 31 µs). What changed is where they run: all at once, on cores whose other thread is busy, and moving
+between the processor's two halves 78 % more often. Pixi's sprite pack reads rows other workers wrote moments before:
+it takes four times the cache lines from another core's cache, at about 180 ns each, and that is all of its growth.
+Chrome's GPU process pays the same way. The lever is fewer threads at once (E-663).
+
+**What it bought, measured last.** At 60 fps, bunnyMark holds 570 000 bunnies against 510 000 (+11.8 %) and keyedPack
+420 000 to 440 000 sprites against 370 000; Predator, Predator at night and boids hold exactly as many as before. GC
+and memory did not move, and the GPU draws the same.
+
+**Three fixes on the way.**
+
+- **A wait read as work.** Physics' `QUERY_WAKE_MS` counted the time a burst of queries spun waiting for the caller's
+  next one: box2dRayJs showed physics at 3.75 ms a frame where it worked about 0.35. Yesterday's entry blamed the
+  queries for physics' growth there; most of it was the meter.
+- **A deopt at every frame.** The bullets were ended right after the loop that found them. V8 runs that loop's
+  on-stack-replacement code until the whole function is optimized, and when the code after the loop meets something it
+  has never seen, V8 deopts but keeps the loop's code, so the next call deopts again: 322 times in 14 s of
+  bulletStressScene. Now the loops only count, and a function with no loop ends the bullets. It is a rule for the
+  engine now: nothing rare after a hot loop in the same function.
+- **A test that only Node 22 failed.** The decal pages divided the frame count once a frame; on Node 22 that code was
+  still unoptimized when the test counted allocations, and each division, like each read of the buckets' numbers from
+  a Float64Array, made a heap number. The pages count their bucket instead, and keep the numbers as int32.
+
 ## Wednesday 16 December 2026 — Nobody Waits
 
 **Every worker gets the whole frame** (E-661, R-2869). Since November (E-198) the frame was a relay: physics waited for
