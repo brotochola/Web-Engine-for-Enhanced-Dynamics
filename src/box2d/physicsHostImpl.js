@@ -814,15 +814,17 @@
       contactSpeed: s.contactSpeed,
       maximumLinearSpeed: s.maximumLinearSpeed,
       numberOfPhysicsWorkers: s.numberOfPhysicsWorkers,
-      // E-298: the pool spins through a step only where each engine thread has a logical CPU: the spatial and logic
-      // workers, the renderer, particle and pre-render workers, the game's custom workers (DX-CUSTOMWORKER), and Box2D's
-      // threads (this one and its pool). E-426: physics.stepSpin true or false forces it.
+      // E-298: with physics.stepSpin 'auto', the pool spins through a step only where each engine thread has a logical
+      // CPU: the spatial and logic workers, the renderer, particle and pre-render workers, the lighting worker where the
+      // scene runs one (lightingWorkerRule.js: shadows or walls), the game's custom workers (DX-CUSTOMWORKER), and Box2D's
+      // threads (this one and its pool). True or false forces it (E-426).
       stepSpin: s.stepSpin === true || s.stepSpin === false
         ? s.stepSpin
         : PhysicsConfig.stepSpinPays(
           (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) | 0,
           ((state.config.spatial && state.config.spatial.numberOfSpatialWorkers) || 1) +
             ((state.config.logic && state.config.logic.numberOfLogicWorkers) || 1) + 3 + (s.numberOfPhysicsWorkers | 0) +
+            (state.config.lighting && (state.config.lighting.shadows === true || state.config.lighting.walls === true) ? 1 : 0) +
             (state.customWorkerThreads | 0),
         ),
       // E-322: Box2D's awake bodies back in body id order every this many steps (0: never).
