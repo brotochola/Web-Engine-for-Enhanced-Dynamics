@@ -31773,7 +31773,8 @@
         "R-2905",
         "R-2906",
         "R-2907",
-        "R-2908"
+        "R-2908",
+        "R-2914"
       ],
       "result": "Kept and merged (d2e52f00, R-2908): GpuFramePacer keeps three frames in flight (WebGL goes to two while more than a third of its ticks are held, back to three under a quarter); GTX 1650 bunnyMark capacity +45 000-75 000 bunnies, sun shadows drawn +3.3 %, the full Radeon unchanged on WebGL and +11-21 % on WebGPU.",
       "statusText": "Measured 2026-12-16 (R-2904..R-2908). The edge was ticks the pacer held: Pixi's long frames (14 ms) meeting the GPU side's 19-20 ms with two frames in flight. Three end them where the GPU keeps up; on a full GPU (the Radeon) WebGL's third frame drew nothing more and cost every worker time (Pixi +23-43 %), not through the sprite rings (R-2907: three buffers changed nothing), so WebGL drops to two there. WebGPU keeps three always.",
@@ -58633,6 +58634,15 @@
       "commits": [
         "7e1c539f"
       ]
+    },
+    {
+      "id": "R-2914",
+      "date": "2026-12-16",
+      "time": "20:08",
+      "timeFrom": "recorded",
+      "title": "measure:all v0.21.0 against v0.22.0 on GitHub: nothing moved past its limit, tests green; bodyForceCall's -9.9 % is noise (same code and wasm)",
+      "verdict": "answered",
+      "text": "**answered: v0.22.0 (c8a2a990) moves nothing on GitHub's machines against v0.21.0 (fadaab8b); tests green.** measure:all on GitHub, 73 jobs, 64 VMs; saved as docs/internal/measures/2026-12-16-measure-v0-21-0-v0-22-0.json (124 kernels, 18 scenes). BACKLOG_END_PLAN.md stage 0.3's last row.\n\n- Scenes (STEP_MS - WAIT_MS, nothing drawn, 4 VMs a machine, source and bundle): no worker of bunnyMark, predator, predatorCrowd, boids, decals, particleEmit or ray past its limit. The largest moves stay inside it: boids logic -12.9 % (limit 14.8, 0 of 4 VMs slower), predator physics -9.5 % (limit 48.4), predator logic +6.9 % (limit 26.2), bunnyMark renderer -4.1 % (limit 7.0, 0 of 4).\n- Kernels (`measures.mjs compare :a :b`, 621 cases): one case moved on most machines, bodyForceCall's call loop -9.9 % (-23.2, -0.7, -16.7, -30.3, +10.4 % by CPU). Noise: its code (tests/bench/bodyForceCallMicrobench.mjs and its libs) and the box2dWasm.wasm/.js it loads are byte-identical on both sides (no wasm or src/box2d glue change between the tags; physicsHostImpl.js, which changed, is not loaded by it). waitSpinNotify's p99 latencies swing as in every earlier measure:all.\n- Tests: node 4 961 of 4 965 passed (4 skipped), 0 failed, on Linux x64, Linux ARM, Windows x64 and Windows ARM; demos 228/228. Race stress: no engine case bad on any machine (controls as always).\n- Demos on SwiftShader (health job, before 7e1c539f's WebGL route): badPiggiesScene and burningBoxesScene 0 fps again (E-671; neither can draw with WebGL).\n- ciMeasure.mjs `wait` extracted the results and then failed to delete its results.tar (ENOENT on Windows, the tar already gone): the fetch worked; the ref was deleted by hand."
     }
   ],
   "leads": [
