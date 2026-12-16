@@ -29,11 +29,17 @@
  * pixels: how many times the queue's quads cover the screen, the floor and the full-screen passes left out. A quad's
  * clear texels count: the fragment runs on them. And `drawn`: the same with each frame's trimmed rectangle, the part of
  * the frame the sprite programs draw (the texture LUT's trim in Pixi's worker).
+ * With --upload-hashes (BACKLOG_END_PLAN stage 2.0, question 3), each buffer and texture the window uploads: the KB a
+ * frame, the frames it was uploaded in, and how many of them sent the same bytes as the frame before (a hash of each
+ * frame's bytes per object, glUploadHashes.mjs; any object's bytes of the frame before count, so a ring that sends the
+ * same rows to its other slot shows) and as its own last upload; labelled by id, Pixi's label, size, the attributes
+ * that read it and the engine code that uploaded it. The hashing (some 15 MB a frame in bunnyMark) runs inside the
+ * wrapped calls, in the Pixi worker: the GPU times and the scene's speed of that run are not a measurement.
  *
  *   node tests/bench/glFrameRecorder.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--record-ms 3000] [--gpu-passes | --gpu-draws [--probe-scissor re]]
- *     [--overdraw] [--output gl.json] [--viewport WxH] [--channel chrome|chromium] (chrome: the installed Chrome, the discrete GPU here;
- *     chromium: Playwright's, the integrated one)
+ *     [--upload-hashes] [--overdraw] [--output gl.json] [--viewport WxH] [--channel chrome|chromium] (chrome: the
+ *     installed Chrome, the discrete GPU here; chromium: Playwright's, the integrated one)
  * From Git Bash set MSYS_NO_PATHCONV=1. Headed Chrome (a headless one draws on a software path). The wrappers add a
  * little time to each call, so the scene's speed during the window is not a measurement; the counts are. The WebGPU
  * backend's side is webgpuFrameRecorder.mjs.
@@ -47,11 +53,15 @@ import { chromium } from 'playwright';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { isCli, parseArgs } from './microbenchHelpers.mjs';
 import { benchWindowArgs, rememberBenchWindow } from './benchWindow.mjs';
+import { formatUploadHashes, uploadHashKit } from './glUploadHashes.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** Runs in the Pixi worker: wrap the context, record `ms`, unwrap, return the totals (atlasFormatProbe.mjs runs it too). */
-export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
+/**
+ * Runs in the Pixi worker: wrap the context, record `ms`, unwrap, return the totals (atlasFormatProbe.mjs runs it too).
+ * `uploadKit`: glUploadHashes.mjs's uploadHashKit as source text (--upload-hashes), or null.
+ */
+export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, uploadKit = null }) {
   const px = self.pixiRenderer;
   const gl = px?.pixiApp?.renderer?.gl;
   if (!gl) return { error: 'no WebGL context in the Pixi worker (a WebGPU backend? webgpuFrameRecorder.mjs records that one)' };
@@ -225,15 +235,36 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) 
   // ring slot a draw reads, which buffer an upload writes), from Pixi's own records (renderer.buffer and
   // renderer.geometry). Looked up again at most once a frame for an object it has no name for.
   const glNames = new WeakMap();
+  // --upload-hashes' labels: a buffer's bytes (a number) or a texture's size ('WxH'), and the attributes that read a
+  // buffer, from the same records (a texture's: Pixi's texture system's sources).
+  const glSizes = new WeakMap();
+  const glAttributes = new WeakMap();
   let namesFrame = -1;
   const refreshGlNames = () => {
     const r = px.pixiApp.renderer;
     const uid = r.uid;
     for (const b of Object.values(r.buffer?._managedBuffers?.items || {})) {
       const g = b && b._gpuData ? b._gpuData[uid] : null;
-      if (g && g.buffer) glNames.set(g.buffer, b.descriptor?.label || '');
+      if (g && g.buffer) {
+        glNames.set(g.buffer, b.descriptor?.label || '');
+        if (g.byteLength > 0) glSizes.set(g.buffer, g.byteLength);
+      }
+    }
+    for (const s of r.texture?.managedTextures || []) {
+      const g = s && s._gpuData ? s._gpuData[uid] : null;
+      if (g && g.texture) {
+        glNames.set(g.texture, String(s.label || '').split('/').pop());
+        if (s.pixelWidth > 0) glSizes.set(g.texture, `${s.pixelWidth}x${s.pixelHeight}`);
+      }
     }
     for (const geo of Object.values(r.geometry?._managedGeometries?.items || {})) {
+      for (const [attribute, at] of Object.entries(geo?.attributes || {})) {
+        const gb = at?.buffer?._gpuData?.[uid]?.buffer;
+        if (!gb) continue;
+        const names = glAttributes.get(gb) || new Set();
+        names.add(attribute);
+        glAttributes.set(gb, names);
+      }
       const g = geo && geo._gpuData ? geo._gpuData[uid] : null;
       if (!g || !g.vaoCache) continue;
       // Pixi keeps a Buffer's label in its descriptor; the quads and index arrays a geometry wraps itself have none.
@@ -259,6 +290,41 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) 
     return c * b;
   };
   const viewBytes = (v) => (v && typeof v.byteLength === 'number' ? v.byteLength : 0);
+  // The object an upload to `target` writes: the one the window saw bound, or, bound before it opened, the context's
+  // answer (a binding query, which Blink answers without the GPU process: N-233), kept as if bound in the window. A cube
+  // face's texture is the cube map's.
+  const BUFFER_BINDING = { 0x8892: 0x8894, 0x8893: 0x8895, 0x88eb: 0x88ed, 0x88ec: 0x88ef, 0x8a11: 0x8a28, 0x8f36: 0x8f36, 0x8f37: 0x8f37, 0x8c8e: 0x8c8f };
+  const TEXTURE_BINDING = { 0x0de1: 0x8069, 0x806f: 0x806a, 0x8c1a: 0x8c1d, 0x8513: 0x8514 };
+  const boundBuffer = (target) => {
+    let o = bound.buf.get(target);
+    if (o === undefined && BUFFER_BINDING[target]) bound.buf.set(target, (o = qParamGl.call(gl, BUFFER_BINDING[target])));
+    return o;
+  };
+  const boundTexture = (target) => {
+    const t = target >= 0x8515 && target <= 0x851a ? 0x8513 : target;
+    const k = `${bound.unit}:${t}`;
+    let o = bound.tex.get(k);
+    if (o === undefined && TEXTURE_BINDING[t]) bound.tex.set(k, (o = qParamGl.call(gl, TEXTURE_BINDING[t])));
+    return o;
+  };
+  // --upload-hashes: each upload's bytes hashed, per GL object and frame (glUploadHashes.mjs, rebuilt here from its
+  // source), to tell the uploads that send the frame before's bytes again. The hashing runs inside the calls.
+  const kit = uploadKit ? (0, eval)(`(${uploadKit})`)() : null;
+  const tally = kit ? kit.createUploadTally(px.frameNumber | 0) : null;
+  const uploadSites = new Map(); // object -> { kind, site }: the engine code of its first upload in the window
+  let unpackRowLength = kit ? qParamGl.call(gl, 0x0cf2) | 0 : 0; // UNPACK_ROW_LENGTH
+  const hashUpload = (name, a, obj, kind, bytes) => {
+    const region = kit.uploadRegion(name, a, unpackRowLength, bpp);
+    if (region.unhashed === 'alloc') return;
+    if (!uploadSites.has(obj)) {
+      const limit = Error.stackTraceLimit;
+      Error.stackTraceLimit = 40;
+      uploadSites.set(obj, { kind, site: kit.callSite(new Error().stack) });
+      Error.stackTraceLimit = limit;
+    }
+    if (region.unhashed) tally.add(obj, px.frameNumber | 0, bytes, NaN, 0);
+    else tally.add(obj, px.frameNumber | 0, region.bytes, kit.hashRegion(region), region.dst);
+  };
   const wrapped = [];
   const wrap = (name, before, after) => {
     // The descriptor's value: reading proto[name] runs a getter (canvas, drawingBufferWidth) on the prototype and throws.
@@ -345,9 +411,26 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) 
       };
     }
     else if (name === 'bindRenderbuffer') hook = (a) => { if (bound.rbo === a[1]) redo(name); bound.rbo = a[1]; };
-    else if (name === 'bufferData') hook = (a) => { const b = typeof a[1] === 'number' ? a[1] : viewBytes(a[1]); bytesBuffer += b; const o = bound.buf.get(a[0]); note(`bufferData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b); };
-    else if (name === 'bufferSubData') hook = (a) => { const b = a[4] ? (a[4] | 0) * (a[2].BYTES_PER_ELEMENT || 1) : viewBytes(a[2]); bytesBuffer += b; const o = bound.buf.get(a[0]); note(`bufferSubData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b); };
-    else if (name === 'texImage2D' || name === 'texSubImage2D' || name === 'texImage3D' || name === 'texSubImage3D') {
+    else if (name === 'bufferData') {
+      hook = (a) => {
+        const b = typeof a[1] === 'number' ? a[1] : viewBytes(a[1]);
+        bytesBuffer += b;
+        const o = boundBuffer(a[0]);
+        note(`bufferData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b);
+        if (tally) {
+          if (o) glSizes.set(o, b);
+          hashUpload(name, a, o, 'buffer', b);
+        }
+      };
+    } else if (name === 'bufferSubData') {
+      hook = (a) => {
+        const b = a[4] ? (a[4] | 0) * (a[2].BYTES_PER_ELEMENT || 1) : viewBytes(a[2]);
+        bytesBuffer += b;
+        const o = boundBuffer(a[0]);
+        note(`bufferSubData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b);
+        if (tally) hashUpload(name, a, o, 'buffer', b);
+      };
+    } else if (name === 'texImage2D' || name === 'texSubImage2D' || name === 'texImage3D' || name === 'texSubImage3D') {
       hook = (a) => {
         // N-216: the region the call names (width x height [x depth] x bytes a texel), not the source view: a call that
         // passes a sub-range of a large view (srcOffset) uploads only its region.
@@ -361,7 +444,12 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) 
         else if (view) bytesTexture += view.byteLength;
         else if (a[a.length - 1] && a[a.length - 1].width) bytesTexture += a[a.length - 1].width * a[a.length - 1].height * 4;
         const dims = name === 'texSubImage2D' ? `${a[4]}x${a[5]}` : name === 'texImage2D' ? `${a[3]}x${a[4]}` : '';
-        note(`${name} texture#${idOf(bound.tex.get(`${bound.unit}:${a[0]}`))} ${dims} format ${a[name === 'texSubImage2D' ? 6 : 6]} type ${a[7]}`, bytesTexture - before);
+        const tex = boundTexture(a[0]);
+        note(`${name} texture#${idOf(tex)} ${dims} format ${a[name === 'texSubImage2D' ? 6 : 6]} type ${a[7]}`, bytesTexture - before);
+        if (tally) {
+          if (tex && name === 'texImage2D' && a.length >= 9) glSizes.set(tex, dims);
+          hashUpload(name, a, tex, 'texture', bytesTexture - before);
+        }
       };
     } else if (name === 'uniform1i' || name === 'uniform1f') {
       hook = (a) => {
@@ -379,6 +467,7 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) 
         const val = name === 'enable' ? 1 : name === 'disable' ? 0 : a.join(',');
         if (state.get(key) === val) redo(name);
         state.set(key, val);
+        if (name === 'pixelStorei' && a[0] === 0x0cf2) unpackRowLength = a[1] | 0;
       };
     }
     const timed = name === 'drawElements' || name === 'drawArrays' || name === 'drawElementsInstanced' || name === 'drawArraysInstanced'
@@ -421,11 +510,33 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) 
   }
   const per = (v) => Math.round((v / Math.max(1, frames)) * 10) / 10;
   const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, perFrame: per(n), redundantPerFrame: per(redundant[name] || 0) }));
+  // --upload-hashes: each object's uploads over the frames compared, labelled from Pixi's records as they are now.
+  let uploadHashes = null;
+  if (tally) {
+    try { refreshGlNames(); } catch { /* ids alone */ }
+    const t = tally.finish();
+    uploadHashes = {
+      framesCompared: t.frames,
+      rows: t.rows.map((r) => {
+        const o = r.key;
+        const { kind, site } = uploadSites.get(o) || { kind: '?', site: '' };
+        const size = o ? glSizes.get(o) : undefined;
+        const attributes = o ? glAttributes.get(o) : undefined;
+        return {
+          label: `${kind}#${idOf(o)}`, name: (o && glNames.get(o)) || '', sizeBytes: typeof size === 'number' ? size : 0,
+          dims: typeof size === 'string' ? size : '', attributes: attributes ? [...attributes].join(',') : '', site,
+          framesUploaded: r.frames, calls: r.calls, bytes: r.bytes, kbPerFrame: r.bytes / 1024 / Math.max(1, frames),
+          sameAsFrameBefore: r.samePrev, sameAsOwnLast: r.sameOwn, unread: r.unknown,
+        };
+      }).sort((x, y) => y.bytes - x.bytes),
+    };
+  }
   return {
     frames,
     ms: Math.round(elapsed),
     timerQuery: Boolean(timer),
     gpu,
+    uploadHashes,
     perFrame: {
       calls: per(Object.values(counts).reduce((s, n) => s + n, 0)),
       draws: per(draws),
@@ -571,24 +682,34 @@ async function sampleQueueCover(page, done) {
   };
 }
 
+/**
+ * The bench page (sources, not the bundle) on `opts.scene` (`sceneExport`, `query`, `width` x `height`) in a new page of
+ * `browser`, served on `port`, run for `opts.warmupMs`: the page and its Pixi worker (angleHlslDump.mjs opens it too).
+ */
+export async function openBenchScene(browser, port, opts) {
+  const page = await browser.newPage({ viewport: { width: opts.width ?? 1280, height: opts.height ?? 720 } });
+  page.on('pageerror', (e) => console.error('[page error]', e.message));
+  await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1${opts.query ? `&${opts.query}` : ''}`);
+  await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__));
+  await page.evaluate(({ m, e }) => window.__WEED_BENCHMARK__.prepare({ warmupMs: 600000, durationMs: 600000, sampleIntervalMs: 1000,
+    sceneModule: m, sceneExport: e, collectDetailedStats: false, collectGpuStats: false }), { m: opts.scene, e: opts.sceneExport });
+  await page.waitForTimeout(opts.warmupMs);
+  const worker = page.workers().find((w) => w.url().includes('pixiWorker'));
+  if (!worker) throw new Error('no Pixi worker');
+  return { page, worker };
+}
+
 export async function recordGlFrames(opts) {
   const server = await createStaticBenchmarkServer(repoRoot);
   const browser = await chromium.launch({ headless: false, channel: opts.channel ?? 'chrome', args: ['--mute-audio', ...benchWindowArgs()] });
   try {
-    const page = await browser.newPage({ viewport: { width: opts.width ?? 1280, height: opts.height ?? 720 } });
-    page.on('pageerror', (e) => console.error('[page error]', e.message));
-    await page.goto(`http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html?src=1${opts.query ? `&${opts.query}` : ''}`);
-    await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__));
-    await page.evaluate(({ m, e }) => window.__WEED_BENCHMARK__.prepare({ warmupMs: 600000, durationMs: 600000, sampleIntervalMs: 1000,
-      sceneModule: m, sceneExport: e, collectDetailedStats: false, collectGpuStats: false }), { m: opts.scene, e: opts.sceneExport });
-    await page.waitForTimeout(opts.warmupMs);
-    const worker = page.workers().find((w) => w.url().includes('pixiWorker'));
-    if (!worker) throw new Error('no Pixi worker');
+    const { page, worker } = await openBenchScene(browser, server.port, opts);
     // E-400: the queue's cover sampled through the window, beside the recording.
     let recording = true;
     const cover = opts.overdraw ? sampleQueueCover(page, () => !recording) : null;
     const { result, clocks } = await withGpuClocks(() => worker.evaluate(recordInWorker,
-      { ms: opts.recordMs, gpuPasses: !!opts.gpuPasses, gpuDraws: !!opts.gpuDraws, probeScissor: opts.probeScissor || null }))
+      { ms: opts.recordMs, gpuPasses: !!opts.gpuPasses, gpuDraws: !!opts.gpuDraws, probeScissor: opts.probeScissor || null,
+        uploadKit: opts.uploadHashes ? uploadHashKit.toString() : null }))
       .finally(() => { recording = false; });
     if (result && !result.error) result.gpuClocks = clocks;
     if (result && !result.error && cover) result.queueCover = await cover;
@@ -601,7 +722,7 @@ export async function recordGlFrames(opts) {
 }
 
 /** `--viewport WxH` (default 1280x720): the page's size, so the canvas's (runIntegratedWorkerBenchmark draws 1920x1080). */
-function viewportArg(v) {
+export function viewportArg(v) {
   const m = typeof v === 'string' ? /^(\d+)x(\d+)$/.exec(v) : null;
   return m ? { width: Number(m[1]), height: Number(m[2]) } : {};
 }
@@ -609,7 +730,10 @@ function viewportArg(v) {
 async function main() {
   const args = parseArgs();
   if (!args.scene || !args['scene-export']) {
-    console.error('usage: glFrameRecorder.mjs --scene <module> --scene-export <Class> [--query k=v] [--warmup-ms N] [--record-ms N] [--output file]');
+    console.error('usage: glFrameRecorder.mjs --scene <module> --scene-export <Class> [--query k=v] [--warmup-ms N] [--record-ms N] ' +
+      '[--gpu-passes | --gpu-draws [--probe-scissor re]] [--upload-hashes] [--overdraw] [--output file] [--viewport WxH] ' +
+      '[--channel chrome|chromium]\n  --upload-hashes: per buffer and texture, whether each frame uploads the bytes of the frame before ' +
+      '(the hashing runs inside the calls: that run\'s GPU times and speed are not a measurement)');
     process.exit(2);
   }
   const r = await recordGlFrames({
@@ -622,6 +746,7 @@ async function main() {
     gpuPasses: !!args['gpu-passes'],
     gpuDraws: !!args['gpu-draws'],
     probeScissor: typeof args['probe-scissor'] === 'string' ? args['probe-scissor'] : null,
+    uploadHashes: !!args['upload-hashes'],
     overdraw: !!args.overdraw,
     ...viewportArg(args.viewport),
   });
@@ -636,6 +761,7 @@ async function main() {
   for (const row of r.top.slice(0, 30)) console.log(`  ${String(row.perFrame).padStart(7)}  ${row.name}${row.redundantPerFrame ? `  (${row.redundantPerFrame} redundant)` : ''}`);
   console.log('uploads and queries, per frame:');
   for (const row of r.detail.slice(0, 20)) console.log(`  ${String(row.perFrame).padStart(6)} calls ${String(row.kbPerFrame).padStart(7)} KB  ${row.key}`);
+  if (r.uploadHashes) for (const line of formatUploadHashes(r.uploadHashes)) console.log(line);
   if (r.gpu?.perDraw) {
     console.log(`GPU time in draws (a timer query per draw, ${r.gpu.disjoint} disjoint, ${r.gpu.lost} unread): ${r.gpu.msPerFrame.toFixed(3)} ms a frame; by pass:`);
     for (const row of r.gpu.drawPasses.slice(0, 20)) {

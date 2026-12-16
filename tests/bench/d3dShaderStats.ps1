@@ -2,7 +2,8 @@
 # tests/bench/angleHlslDump.mjs wrote (its "COMPILER INPUT HLSL" section, the text ANGLE gives D3DCompile) with the
 # system's d3dcompiler_47.dll (ps_5_0, entry main), disassembles the bytecode and reports the instruction slots, the temp
 # registers (dcl_temps: the register pressure that caps how many warps the GPU keeps in flight), the texture fetches
-# (sample*, ld*, gather*) and the loops. Writes <name>.asm next to each file.
+# (sample*, ld*, gather*) and the loops. Writes <name>.asm next to each file. A <name>.vs.hlsl (a vertex shader's, which
+# angleHlslDump.mjs writes for a scene's programs) compiles as vs_5_0, the rest as ps_5_0.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tests/bench/d3dShaderStats.ps1 -Dir tests/results/angle-hlsl [-Level 3]
 param([string]$Dir = 'tests/results/angle-hlsl', [int]$Level = 3)
 
@@ -32,10 +33,10 @@ public static class D3DC {
     return Encoding.ASCII.GetString(bytes).TrimEnd('\0');
   }
 
-  public static string Compile(string source, uint flags, out string errors) {
+  public static string Compile(string source, string target, uint flags, out string errors) {
     byte[] src = Encoding.ASCII.GetBytes(source);
     ID3DBlob code, err;
-    int hr = D3DCompile(src, (UIntPtr)src.Length, "angle", IntPtr.Zero, IntPtr.Zero, "main", "ps_5_0", flags, 0, out code, out err);
+    int hr = D3DCompile(src, (UIntPtr)src.Length, "angle", IntPtr.Zero, IntPtr.Zero, "main", target, flags, 0, out code, out err);
     errors = Text(err);
     if (hr < 0 || code == null) return null;
     ID3DBlob asm;
@@ -54,7 +55,8 @@ foreach ($f in $files) {
   $m = [regex]::Match($all, '// COMPILER INPUT HLSL BEGIN\r?\n([\s\S]*?)// COMPILER INPUT HLSL END')
   if (-not $m.Success) { Write-Output ("{0}: no COMPILER INPUT HLSL section" -f $f.BaseName); continue }
   $errors = ''
-  $asm = [D3DC]::Compile($m.Groups[1].Value, $flags, [ref]$errors)
+  $target = if ($f.Name -like '*.vs.hlsl') { 'vs_5_0' } else { 'ps_5_0' }
+  $asm = [D3DC]::Compile($m.Groups[1].Value, $target, $flags, [ref]$errors)
   if ($null -eq $asm) { Write-Output ("{0}: compile failed: {1}" -f $f.BaseName, (($errors -split "`n" | Select-Object -First 3) -join ' | ')); continue }
   $asmPath = [IO.Path]::ChangeExtension($f.FullName, '.asm')
   Set-Content -Path $asmPath -Value $asm -Encoding utf8
@@ -69,5 +71,5 @@ foreach ($f in $files) {
   $ifs = & $count '(?m)^\s*if_'
   $divs = & $count '(?m)^\s*(div|rcp)\b'
   $roots = & $count '(?m)^\s*(sqrt|rsq)\b'
-  Write-Output ("{0,-18} slots {1,5}  temps {2,3}  indexable {3,-8}  sample {4,3}  ld {5,3}  loops {6,2}  ifs {7,3}  div/rcp {8,3}  sqrt/rsq {9,3}" -f $f.BaseName, $slots, $temps, $idx, $sample, $ld, $loops, $ifs, $divs, $roots)
+  Write-Output ("{0,-30} slots {1,5}  temps {2,3}  indexable {3,-8}  sample {4,3}  ld {5,3}  loops {6,2}  ifs {7,3}  div/rcp {8,3}  sqrt/rsq {9,3}" -f $f.BaseName, $slots, $temps, $idx, $sample, $ld, $loops, $ifs, $divs, $roots)
 }
