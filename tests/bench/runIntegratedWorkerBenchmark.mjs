@@ -720,7 +720,11 @@ async function main() {
         text.includes('[bench]') ||
         // The physics host's own warnings (a body Box2D would not create, a full pool): a run that hits them is not
         // the scene it was asked to be.
-        text.includes('[weedjs-box2d]')
+        text.includes('[weedjs-box2d]') ||
+        // The engine's own warnings (a full pool, a sprite whose animation its sheet lacks: N-671): once each per
+        // worker, and a run that shows one says so.
+        text.startsWith('WeedJS:') ||
+        text.startsWith('[PRE_RENDER]')
       ) {
         console.log(`[page ${msg.type()}] ${text}`);
       }

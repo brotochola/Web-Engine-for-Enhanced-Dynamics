@@ -336,6 +336,8 @@
           neighborRows: neighborRowsCheck(scene),
           // A stress scene's own probe (what its code path did: messageStormScene's deliveries and road), or null.
           sceneProbe: typeof scene.benchProbe === 'function' ? scene.benchProbe() : null,
+          // The GPU the renderer drew on ({ backend, name, vendor, kind }): runCapacity's summary names it.
+          gpu: scene.gpu ? { ...scene.gpu } : null,
           worldWidth: config.worldWidth,
           worldHeight: config.worldHeight,
           warmupMs: config.warmupMs,
