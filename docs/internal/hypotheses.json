@@ -31364,7 +31364,8 @@
         "R-2894",
         "R-2895",
         "R-2896",
-        "R-2897"
+        "R-2897",
+        "R-2899"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -31698,6 +31699,23 @@
       "records": [],
       "statusText": "The deopt pass of 2026-12-16 (v0.21.0, 97 scenes) counted them in buenosAiresScene, floorReliefScene, lightBenchScene, sunShadowMapStressScene and selfShadowStressScene: texture preparation (twin pages of heightAndNormal maps, outlines, normals from heights, contacts) on the main thread, still going in the window. None of these functions is 2 % of any worker's time there: load time, not a frame's. Same mechanism as tilemapGid's (N-466, R-2060: nested pixel loops, the inner one OSR-compiled and left once a row).",
       "next": "Time the bake of those scenes (the twin pages' build, ms); if it is more than a few hundred ms, one loop over the pixels per pass (x wraps to the next row) as in tilemapGid, with a parity test on a real atlas."
+    },
+    {
+      "id": "E-673",
+      "kind": "js",
+      "area": "workers",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "Per-frame engine garbage the heap pass of 2026-12-16 found (R-2894): a few KB a frame at most, no measurable GC, the candidates in one list",
+      "aliases": [
+        "per-frame garbage",
+        "heap numbers a frame",
+        "boxed doubles a frame"
+      ],
+      "refs": [],
+      "records": [],
+      "statusText": "R-2894: no engine worker spends 0.5 ms a second on GC; the sites, by bytes a frame: sunStreetScene's lights on Pixi (binLightTiles 2.6 KB, visibleLights.collect 2.0, lampMap.readTiles 1.8, computeVisibleLights 1.5, packLightData 1.4) and on the lighting worker (visibleLights.collect 2.0 KB); retimeAnimationAt from setAnimationSpeed 13 KB in littleCity (a heap number a call: the speed crosses a call Maglev does not inline); bodyPoseMovedAt's enqueueSetTransform (182 B in sunStreet, the setter's doubles across a call, as enqueuePoseOf did before E-661); pre-render's _collectVisibleEntitiesWasm 300-420 B in every scene; every worker's frame bookkeeping (_runFrame, updateFrameTiming, addFrame, _writeFrameMeters) 60-150 B each, in Maglev.",
+      "next": "One at a time, each with its site gone in the heap pass and the owning worker not slower (ENGINE_CODE_RULES: doubles across a call TurboFan may leave out go through a typed array; reused buffers for per-frame lists). Speed gain is not expected: hygiene, judged as such."
     }
   ],
   "records": [
@@ -58388,6 +58406,18 @@
       "title": "WPR, Predator: v0.21.0 runs the same instructions at 10-50 % fewer a unit of time (Pixi's sprite pack -47/-51 %); no thread waits for a core; cross-CCX moves +78 %",
       "verdict": "answered",
       "text": "**answered: E-669 is instructions running slower, not more of them and not threads waiting for a core.** WPR on this PC (Ryzen 7 4800H: 8 cores, 16 threads, two 4-core CCX), Predator crowd 2.5, installed Chrome on the GTX 1650, 6 s warm-up then an 8 s capture, v0.20.0 against v0.21.0 (fadaab8b), 2026-12-16 09:17-09:34.\n\nScheduling (CSwitch + ReadyThread, Chrome's threads busy 20 ms a second or more), v0.20.0 → v0.21.0:\n- On CPU 3 168 → 3 478 ms a second (+10 %); context switches 5 532 → 6 564 a second; preemptions 94 → 87.\n- Ready to running, weighted by switches: p50 5.7 → 5.1 µs, p90 17.8 → 13.3, p99 45 → 31: no thread waits for a free core.\n- Moves to another CPU 2 542 → 3 734 a second, to the other CCX 965 → 1 721 (+78 %): the physics threads 21 → 59 a second each, waking 80 → 210 times a second (stepSpin off, R-2879).\n\nInstructions (TotalIssues) against time (timer samples) per function, same capture: Chrome's instructions 998 567 → 933 982 samples (-6.5 %: the Box2D pool's spin, wasm-function[308], 76 382 → 13 414; every other function within a few % of v0.20.0's count), its time +4 %. Instructions per unit of time: pack_sprites_keyed_rows_gbuf_statics -47 % (0.43 → 0.83 ms a frame for the same instructions), emit_rows -31 %, collect_sprites_aloft -25 %, tickOneFsm -26 %, _scanOwnedEntities -19 %, rebuildOwnedRows -12 %, gather_batch -10 %, Box2D's solver functions -11 to -22 %.\n\nData cache refills from another core's cache (DCRefillFromSystemShared, a sample each 20 000): Chrome 10 447 → 11 031 samples (+5.6 %; the capture of v0.21.0 also caught Defender and the system, so its whole-machine total reads +57 %). The spin's 935 → 103; gather_batch 1 818 → 2 146; pack_sprites_keyed_rows_gbuf_statics 12 → 52: about 2 200 refills a frame more, at 150-200 ns across the CCX that is its whole growth (0.4 ms a frame). Pixi packs rows and poses that pre-render and spatial wrote on other cores moments before; with every worker running at once those lines come from the other CCX more often.\n\nLevers, none of them tonight: fewer threads at once (E-663), less data crossing from writer to Pixi a frame, or keeping a writer and its reader on one CCX (browsers give no thread affinity).\n\nThe other pair of captures (TotalIssues each 20 000 with timer samples, 09:18-09:24) agrees: pack_sprites_keyed_rows_gbuf_statics -51 % instructions a unit of time, emit_rows -17 %, _scanOwnedEntities -14 %, gather_batch -12 %, rebuildOwnedRows -12 %, the same instructions within 4 %."
+    },
+    {
+      "id": "R-2899",
+      "date": "2026-12-16",
+      "time": "10:29",
+      "timeFrom": "recorded",
+      "title": "Capacity v0.20.0 against main (v0.21.0 + the night's fixes): bunnyMark +11.8 %, keyedPack +13.5/+18.9 %, Predator, predatorNight and boids even",
+      "verdict": "kept",
+      "text": "**kept: more capacity where drawing bounds the scene, the same where physics does.** tests/bench/runCapacity.mjs (the most of a scene's knob at 60 fps drawn and every worker's p99 under 16.7 ms), v0.20.0 (fde07987) against main at 44484d24 (v0.21.0 with the night's fixes: E-665, E-668, E-670), each side in its own worktree, this PC, installed Chrome on the GTX 1650, 2026-12-16 09:40-10:36, sides alternating (boids's second pair main first):\n\n| scene (knob) | v0.20.0 | main | what stops it at the edge |\n|---|---|---|---|\n| bunnyMark (bunnies) | 510 000, 510 000 | 570 000, 570 000 (+11.8 %) | drawn fps (renderer) both sides |\n| keyedPack (sprites) | 370 000, 370 000 | 420 000, 440 000 (+13.5 / +18.9 %) | drawn fps before; pre-render's p99 now |\n| predator (crowd) | 2.85, 2.65 | 2.75, 2.75 (even) | physics' p99 both sides |\n| predatorNight (crowd) | 2.9 | 2.9 (even) | physics' p99 |\n| boids (boids) | 87 000, 83 000 | 83 000, 83 000 (even: 87 000 fails by spatial's p99 17.2-18.2 ms on both) | spatial's p99 |\n\nCritical path at the edge: bunnyMark's renderer 8.5 → 10.7 ms mean at the higher count; keyedPack's pre-render 10.4 → 12.6-13.2 ms. E-661's trade as planned (R-2865): the drawing workers take more of each frame because the others no longer hold them, so a drawing-bound scene draws more; a physics- or spatial-bound one stays where its own worker sets it, with E-669's slower instructions (R-2898) not costing a step of capacity.",
+      "commits": [
+        "44484d24"
+      ]
     }
   ],
   "leads": [
