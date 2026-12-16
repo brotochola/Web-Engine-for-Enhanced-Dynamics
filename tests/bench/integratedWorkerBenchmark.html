@@ -461,23 +461,17 @@
           SceneClass.config[key] = { ...(SceneClass.config[key] || {}), fixedFps: sceneFixedFps };
         }
       }
-      // ?frameChain=0 turns E-198's frame chain off in any scene (physics.waitForLogic and preRender.waitForPose false;
-      // Pixi's wait for the queue is gone, R-2869): each stage takes the newest its upstream published, of a vsync before
-      // at most, and waits for nothing. To time the stages as a pipeline against the chain: the input lag, each worker's
-      // work, the capacity.
+      // ?frameChain=0 turns E-198's frame chain off in any scene (preRender.waitForPose false; physics's and Pixi's waits
+      // are gone, R-2869): each stage takes the newest its upstream published, of a vsync before at most, and waits for
+      // nothing. ?waitForPose=0 is the same now.
       if (new URLSearchParams(location.search).get('frameChain') === '0') {
-        SceneClass.config.physics = { ...(SceneClass.config.physics || {}), waitForLogic: false };
         SceneClass.config.preRender = { ...(SceneClass.config.preRender || {}), waitForPose: false };
       }
-      // ?waitForLogic=0 turns off only physics's wait for the logic workers' frame (physics.waitForLogic false) and
-      // ?waitForPose=0 only pre-render's wait for physics's pose (preRender.waitForPose false): to weigh each wait alone
-      // before it goes (R-2869). ?physicsWorkers=<n> sets physics.numberOfPhysicsWorkers (Box2D's solver threads, the
+      // ?waitForPose=0 turns off pre-render's wait for physics's pose (preRender.waitForPose false), to weigh it before it
+      // goes (R-2869). ?physicsWorkers=<n> sets physics.numberOfPhysicsWorkers (Box2D's solver threads, the
       // physics worker among them) and ?spatialWorkers=<n> spatial.numberOfSpatialWorkers, over the scene's own: fewer
       // engine threads than cores, to see whether the workers that start together on the vsync share cores (R-2869).
       const chainQuery = new URLSearchParams(location.search);
-      if (chainQuery.get('waitForLogic') === '0') {
-        SceneClass.config.physics = { ...(SceneClass.config.physics || {}), waitForLogic: false };
-      }
       if (chainQuery.get('waitForPose') === '0') {
         SceneClass.config.preRender = { ...(SceneClass.config.preRender || {}), waitForPose: false };
       }

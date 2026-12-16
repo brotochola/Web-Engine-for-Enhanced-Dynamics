@@ -322,12 +322,6 @@ export const BOX2D_MAX_WORKERS = SIM_MAX_WORKERS;
 
 export const PHYSICS_DEFAULTS = Object.freeze({
   /**
-   * E-198: physics waits for the logic workers to finish this vsync's frame before it steps (up to the frame less its
-   * own step and room for pre-render and Pixi), so the forces and teleports logic wrote are stepped the same vsync,
-   * not the next: a frame less from an input to the screen. A wait that times out turns the waits off for two seconds.
-   */
-  waitForLogic: true,
-  /**
    * Default true. false = do not create box2dWasm.js; Transform pose binds to a Weed SAB.
    * RigidBody vel, Collider, Joint, LiquidFun, and Box2d query/explode APIs need true.
    */

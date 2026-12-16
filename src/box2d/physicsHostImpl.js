@@ -121,25 +121,6 @@
     Atomics.add(i32, seq, 1);
   }
 
-  // src/util/frameTotals.js setWaitTotals, copied the same way (E-581): weedjsPost's wait for logic keeps its totals on
-  // global.__weedWaitTotals (waitMeter.js's layout); none yet, nothing to copy.
-  function ftWaits(state) {
-    var slot = state.fcSlot;
-    var totals = global.__weedWaitTotals;
-    if (!state.ftI32 || slot < 0 || !totals) return;
-    var i32 = state.ftI32;
-    var f64 = state.ftF64;
-    var f0 = (slot * FT_SLOT) >> 3;
-    var seq = (slot * FT_SLOT) >> 2;
-    Atomics.add(i32, seq, 1);
-    Atomics.add(ftFence, 0, 0);
-    f64[f0 + 5] = totals[0];
-    f64[f0 + 6] = totals[1];
-    f64[f0 + 7] = totals[2];
-    state.ftU32[seq + 1] = totals[3];
-    Atomics.add(i32, seq, 1);
-  }
-
   // Mirrors Transform / RigidBody ARRAY_SCHEMA (pose/vel/sleeping/speed = HEAP only).
   var TRANSFORM_SCHEMA = {
     active: Uint8Array,
@@ -608,7 +589,7 @@
     box2dReady: false,
     isPaused: true,
     lastFrameTime: 0,
-    // N-264: the last frame's own time a step (its wait for logic left out), for the next frame's catch-up (NaN: none yet).
+    // N-264: the last frame's own time a step (its waits left out), for the next frame's catch-up (NaN: none yet).
     ownStepMs: NaN,
     frameNumber: 0,
     currentFPS: 0,
@@ -879,8 +860,6 @@
           dataBByte: state.posePublish.dataBByte | 0,
           sync: state.posePublish.sync,
           latency: state.posePublish.latency || null,
-          chain: state.posePublish.chain || null,
-          logicWorkers: state.posePublish.logicWorkers | 0,
           capacity: state.posePublish.capacity | 0,
         }
         : null,
@@ -1373,7 +1352,6 @@
         state.stats[PS.WAIT_MS] = WAIT_METER.ms;
         state.stats[PS.QUERY_WAKE_MS] = queryWakeMs;
         ftAdd(state, stepMs, WAIT_METER.ms, queryWakeMs);
-        ftWaits(state);
         queryWakeMs = 0;
       }
     }
@@ -1445,7 +1423,6 @@
         state.stats[PS.WAIT_MS] = WAIT_METER.ms;
         state.stats[PS.QUERY_WAKE_MS] = queryWakeMs;
         ftAdd(state, stepMs, WAIT_METER.ms, queryWakeMs);
-        ftWaits(state);
         queryWakeMs = 0;
       }
     }

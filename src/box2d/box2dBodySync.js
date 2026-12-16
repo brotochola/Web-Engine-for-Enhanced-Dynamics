@@ -248,7 +248,7 @@ function unlistPublished(i) {
  * E-487: the start's drain of the spawn ring (logic0's drainSpawnCommands message, before the physics and spatial
  * primes) keeps every spawn's marks, LIFECYCLE included, until flushBodyDirtyBatch, which publishes each slot's flags
  * once and each run of slots in a half-word with one Atomics.or: no physics step makes a body before the prime. A
- * frame does not batch: a physics step that runs while logic's frame does (its wait for logic timed out) would see
+ * frame does not batch: a physics step that runs while logic's frame does (it waits for no logic frame, R-2869) would see
  * the spawns' bodies a step later, or remake the properties of one it made from a despawn's mark, and the battle that
  * follows changes (a Predator crowd 2.5 gate read a third more bodies moved, 4 pairs of 4). Other marks (a despawn's, a setter's outside a
  * spawn) go out at once in a batch too, with any the slot holds. A batch a throw left open is flushed by the next one.

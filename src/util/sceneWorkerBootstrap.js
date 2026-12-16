@@ -467,9 +467,6 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
       sync: scene.buffers.poseSync,
       // E-197: logic's stamp, carried into the pose slot physics writes.
       latency: scene.buffers.latencyStamp || null,
-      // E-198: physics waits for the logic workers' frame (physics.waitForLogic) through the frame chain.
-      chain: scene.config.physics?.waitForLogic === false ? null : scene.buffers.frameChain || null,
-      logicWorkers: scene.numberOfLogicWorkers | 0,
       capacity: scene.poseCapacity || scene.totalEntityCount,
     },
     textureMetadata: scene.textureMetadata,

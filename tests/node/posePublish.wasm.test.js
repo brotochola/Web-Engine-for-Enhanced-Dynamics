@@ -30,7 +30,7 @@ function loadBlock(env) {
   return new Function(
     'env',
     `const { Module, views, aliasesHeap, poseGenEpoch, bodyDirtyWords, bodyGeneration, seenBodyGeneration, hasBody } = env;
-    let poseSync = null, latencyI32 = null, poseStamp = 0, chainI32 = null, chainLogicWorkers = 0, chainSeen = 0;
+    let poseSync = null, latencyI32 = null, poseStamp = 0;
     let poseBuffers = [null, null], rotationEpoch = null;
     const poseRotationSince = new Int32Array(2);
     let poseFrame = 0, seenPoseGenEpoch = 0;

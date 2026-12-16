@@ -663,7 +663,7 @@ class SpatialWorker extends AbstractWorker {
    * (R-1035). The rows this frame publishes are read TYPED_NEIGHBOR_LEAD logic frames later and Box2D rewrites Transform
    * only at its finalize, so the search loses nothing by starting once logic's frame of this vsync has ended, when the
    * cores are free (from about 7 to 16.7 ms at crowd 2.5). It sleeps on the frame chain's bell ([2]), which each logic
-   * worker rings at its frame's end (and at each sync query it posts), until the chain's count of logic frames done
+   * worker rings at its frame's end, until the chain's count of logic frames done
    * ([0]) has risen by the logic workers that had not finished this vsync's frame when this frame began (the frame
    * clock's stamps: a frame kept off the cores may begin after logic's). The wait ends at the latest at the frame's end
    * less this worker's own step and LOGIC_WAIT_MARGIN_MS (at most LOGIC_WAIT_MAX_SHARE of the frame); then the frame
