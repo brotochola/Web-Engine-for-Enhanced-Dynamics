@@ -1,21 +1,38 @@
 /**
- * Y-sort painter (reinsert). Copy of the render-queue stress row with a higher N.
- * Catalog scene stays at 16k. Physics off: Box2D caps bodies at 65535.
- * skipCull keeps every sprite in the queue so Pixi sees N.
- * ?backend=webgpu|webgl (default webgl).
+ * Y-sort painter (reinsert): still sprites on a 400-column grid, sorted by Y. A copy of the render-queue stress row
+ * with a higher count (the catalog's scene stays at 16k). Physics off: nothing here collides.
+ * skipCull keeps every sprite in the queue, so Pixi sees them all.
+ *
+ * `?sprites=N` (default 300 000): the sprites, every one queued. Rows are 22 px apart, so past about 254 000 they run
+ * below the world's 14 000 px, as the default's already do: skipCull culls nothing, and the Y key stays exact to
+ * 131 071 px (about 2.4 million sprites). The engine's ceiling is 1 048 575 entities (32-bit ids).
+ * `?backend=webgpu|webgl` (default webgl).
+ *
+ * Primary: preRender STEP_MS (the painter's order) and the renderer's (Pixi draws every row). Load: RENDER_QUEUE_SIZE
+ * and VISIBLE_ENTITIES, both the sprites.
  */
 import { RenderQueueStressEntity } from './renderQueue/renderQueueStressEntity.js';
 
 const { Scene, Camera } = WEED;
-
-const N = 300000;
-const COLS = 400;
 
 function queryParam(name) {
   const search = globalThis.location && globalThis.location.search;
   if (typeof search !== 'string') return null;
   return new URLSearchParams(search).get(name);
 }
+
+/** `?sprites=`: a positive whole number, or the default 300 000. */
+function spriteCount() {
+  const n = Math.floor(Number(queryParam('sprites')));
+  return n > 0 ? n : 300000;
+}
+
+export const SPRITES = spriteCount();
+const COLS = 400;
+
+export const stressSceneConfig = {
+  requested: { sprites: SPRITES },
+};
 
 function sortBackend() {
   const q = queryParam('backend');
@@ -53,7 +70,7 @@ export class PainterSortStressScene extends Scene {
       backend: sortBackend(),
       noLimitFPS: false,
       ySort: true,
-      maxVisibleRenderables: N,
+      maxVisibleRenderables: SPRITES,
     },
     preRender: {
       noLimitFPS: false,
@@ -70,11 +87,11 @@ export class PainterSortStressScene extends Scene {
     },
   };
 
-  static entities = [[RenderQueueStressEntity, N]];
+  static entities = [[RenderQueueStressEntity, SPRITES]];
 
   create() {
     const palette = [0xffffff, 0xffd166, 0x06d6a0, 0x118ab2, 0xef476f];
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < SPRITES; i++) {
       const col = i % COLS;
       const row = (i / COLS) | 0;
       RenderQueueStressEntity.spawn({

@@ -2,6 +2,7 @@
 const { GameObject, Decal, enums } = WEED;
 const { DECAL_STAMPS_BLEND_MODE } = enums;
 
+/** The stamps a tick when the spawn names none (decalStampStressScene's default). */
 const STAMPS_PER_TICK = 768;
 const WORLD_W = 1920;
 const WORLD_H = 1080;
@@ -14,11 +15,12 @@ const WORLD_H = 1080;
 export class DecalStampDriver extends GameObject {
   static components = [];
 
-  onSpawned({ seed = 0xdec411 } = {}) {
+  onSpawned({ seed = 0xdec411, stampsPerTick = STAMPS_PER_TICK } = {}) {
     this.x = -10000;
     this.y = -10000;
     this._a = seed >>> 0;
     this._sink = 0;
+    this._stampsPerTick = stampsPerTick | 0;
   }
 
   _rng() {
@@ -33,8 +35,9 @@ export class DecalStampDriver extends GameObject {
 
   tick() {
     let sink = this._sink;
+    const stamps = this._stampsPerTick;
 
-    for (let i = 0; i < STAMPS_PER_TICK; i++) {
+    for (let i = 0; i < stamps; i++) {
       const x = this._rng() * WORLD_W;
       const y = this._rng() * WORLD_H;
       const scale = 0.4 + this._rng() * 1.6;

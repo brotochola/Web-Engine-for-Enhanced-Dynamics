@@ -1,12 +1,20 @@
 /**
  * Moving Y-sort painter. Not the catalog row.
- * 10% of sprites cross a neighbor every swing. Physics off (Box2D cap).
- * skipCull so Pixi sees N. ySort uses reinsert.
+ * 10% of sprites cross a neighbor every swing. Physics off: nothing here collides.
+ * skipCull keeps every sprite in the queue, so Pixi sees them all. ySort uses reinsert.
+ *
+ * `?sprites=N` (default 300 000): the sprites on a 400-column grid, every one queued and every one ticked (one in ten
+ * swings). Rows are 22 px apart, so past about 363 000 they run below the world's 20 000 px: skipCull culls nothing,
+ * and the Y key stays exact to 131 071 px (about 2.4 million sprites). The engine's ceiling is 1 048 575 entities
+ * (32-bit ids).
+ * `?ySort=0|cpu` (default on: reinsert), `?backend=webgpu|webgl` (default webgl).
+ *
+ * Primary: preRender STEP_MS (the painter's order as sprites cross) and the renderer's (Pixi draws every row); logic0's
+ * ticks the swings. Load: RENDER_QUEUE_SIZE and VISIBLE_ENTITIES, both the sprites.
  */
 
 const { Scene, Camera, GameObject, SpriteRenderer } = WEED;
 
-const N = 300000;
 const COLS = 400;
 const MOVE_EVERY = 10;
 const ROW = 22;
@@ -42,6 +50,18 @@ function queryParam(name) {
   if (typeof search !== 'string') return null;
   return new URLSearchParams(search).get(name);
 }
+
+/** `?sprites=`: a positive whole number, or the default 300 000. */
+function spriteCount() {
+  const n = Math.floor(Number(queryParam('sprites')));
+  return n > 0 ? n : 300000;
+}
+
+export const SPRITES = spriteCount();
+
+export const stressSceneConfig = {
+  requested: { sprites: SPRITES },
+};
 
 function painterYSort() {
   const q = queryParam('ySort');
@@ -87,7 +107,7 @@ function painterMoveConfig() {
       backend: painterBackend(),
       noLimitFPS: false,
       ySort: painterYSort(),
-      maxVisibleRenderables: N,
+      maxVisibleRenderables: SPRITES,
     },
     preRender: {
       noLimitFPS: false,
@@ -101,7 +121,7 @@ function painterMoveConfig() {
 
 function spawn(scene) {
   const palette = [0xffffff, 0xffd166, 0x06d6a0, 0x118ab2, 0xef476f];
-  for (let i = 0; i < N; i++) {
+  for (let i = 0; i < SPRITES; i++) {
     const col = i % COLS;
     const row = (i / COLS) | 0;
     PainterMoveEntity.spawn({
@@ -120,7 +140,7 @@ class PainterMoveBase extends Scene {
   static assets = {
     textures: { ball: '/demos/img/bola.png' },
   };
-  static entities = [[PainterMoveEntity, N]];
+  static entities = [[PainterMoveEntity, SPRITES]];
   create() {
     spawn(this);
   }

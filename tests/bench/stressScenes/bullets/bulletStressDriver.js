@@ -11,11 +11,19 @@ const MARGIN = 200;
 /**
  * Fires a fixed-rate bullet burst from cycling origins toward random unit dirs.
  * Instance fields are per-worker: spawn/onSpawned only runs on logic0, so tick
- * lazy-inits from `this.index` + static defaults on the other logic workers.
+ * lazy-inits from `this.index` + the class's spawnPerTick on the other logic workers.
  */
 export class BulletStressDriver extends GameObject {
   static components = [];
-  static spawnPerTick = DEFAULT_SPAWN_PER_TICK;
+
+  /**
+   * Each driver's shots a tick: bulletStressScene's own config key (`bulletStress.spawnPerTick`, which its ?bullets=
+   * scales), 280 without it. The config is the same on every logic worker, so the drivers whose tick lands on a worker
+   * that did not run their onSpawned fire at the scene's rate too, not at this default.
+   */
+  static get spawnPerTick() {
+    return GameObject.config?.bulletStress?.spawnPerTick ?? DEFAULT_SPAWN_PER_TICK;
+  }
 
   onSpawned({ seed, spawnPerTick } = {}) {
     this.x = -10000;
@@ -76,5 +84,12 @@ export class BulletStressDriver extends GameObject {
 }
 
 export class BulletStormDriver extends BulletStressDriver {
-  static spawnPerTick = 80;
+  /**
+   * Each shooter's shots a tick: bulletStormScene's own config key (`bulletStorm.spawnPerTick`, its ?spawnPerTick=),
+   * 80 without it. The config is the same on every logic worker, so the drivers whose tick lands on a worker that did
+   * not run their onSpawned fire at the scene's rate too, not at a default.
+   */
+  static get spawnPerTick() {
+    return GameObject.config?.bulletStorm?.spawnPerTick ?? 80;
+  }
 }
