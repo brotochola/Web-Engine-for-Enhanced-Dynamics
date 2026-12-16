@@ -470,6 +470,11 @@
         SceneClass.config.preRender = { ...(SceneClass.config.preRender || {}), waitForPose: false };
         SceneClass.config.renderer = { ...(SceneClass.config.renderer || {}), waitForQueue: false };
       }
+      // ?waitForQueue=0 turns off only Pixi's wait for this vsync's render queue (renderer.waitForQueue false; the
+      // physics and pre-render waits stay): Pixi draws the newest queue out at once. To weigh that one wait alone (R-2867).
+      if (new URLSearchParams(location.search).get('waitForQueue') === '0') {
+        SceneClass.config.renderer = { ...(SceneClass.config.renderer || {}), waitForQueue: false };
+      }
 
       await cleanupCurrentGame();
 
