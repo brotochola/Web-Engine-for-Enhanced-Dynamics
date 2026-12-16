@@ -8,14 +8,21 @@
  * Pixi step and 55 with a 14 ms one, the slower CPU being the only thing that paced it. Paced, 60.
  * WebGPU did the same (43 presented with a 2.5 ms Pixi step).
  *
- * The frame before last must be finished before a tick submits another. Two frames in flight keep
- * the GPU fed (a WebGL sync's status changes only between tasks, so waiting on the last frame would
- * idle the GPU every other tick).
- * - WebGL2: a fence after each frame, read two frames later.
+ * The frame submitted FRAMES_IN_FLIGHT ticks back must be finished before a tick submits another.
+ * More than one frame in flight keeps the GPU fed (a WebGL sync's status changes only between
+ * tasks, so waiting on the last frame would idle the GPU every other tick).
+ * - WebGL2: a fence after each frame, read FRAMES_IN_FLIGHT frames later.
  * - WebGPU: `queue.onSubmittedWorkDone()` after each frame. Its promises resolve in submission
  *   order, so frames finished is the count of resolutions, and one bound callback serves them all.
  */
 
+/**
+ * E-675: three frames in flight, about 50 ms from a frame's tick to the tick that needs it finished. With two (33 ms)
+ * a GPU that kept up still held ticks: one of Pixi's long frames (14 ms) met the GPU side's 19-20 ms (Chrome's command
+ * decoding, the uploads, the draws) and the tick waited, in bursts (bunnyMark 590 000 on a GTX 1650 busy 55-64 %:
+ * 39-116 held ticks in 10 s, none with three; R-2904, R-2905). A GPU that is full draws as many frames either way.
+ */
+const FRAMES_IN_FLIGHT = 3;
 // gl.UNSIGNALED. A lost context answers null, which is not a reason to wait.
 const UNSIGNALED = 0x9118;
 // A frame that never reports done (a driver bug, a lost device) must not stop drawing for good:
@@ -27,7 +34,8 @@ export class GpuFramePacer {
     /** True once bound to a context or device that can be paced. */
     this.enabled = false;
     this._gl = null;
-    this._fences = [null, null];
+    // One fence a frame in flight, the oldest at _slot.
+    this._fences = Array.from({ length: FRAMES_IN_FLIGHT }, () => null);
     this._slot = 0;
     this._queue = null;
     this._submitted = 0;
@@ -57,10 +65,10 @@ export class GpuFramePacer {
     this.enabled = this._queue !== null;
   }
 
-  /** True while the GPU still holds the frame submitted two frames ago: submit nothing now. */
+  /** True while the GPU still holds the frame submitted FRAMES_IN_FLIGHT frames ago: submit nothing now. */
   busy() {
     if (this._gl !== null) return this._glBusy(this._gl);
-    if (this._queue === null || this._submitted - this._completed < 2) return false;
+    if (this._queue === null || this._submitted - this._completed < FRAMES_IN_FLIGHT) return false;
     if (this._skips < MAX_SKIPS) {
       this._skips++;
       this.skipped++;
@@ -90,7 +98,7 @@ export class GpuFramePacer {
     const gl = this._gl;
     if (gl !== null) {
       this._fences[this._slot] = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      this._slot ^= 1;
+      this._slot = this._slot + 1 === FRAMES_IN_FLIGHT ? 0 : this._slot + 1;
       return;
     }
     if (this._queue === null) return;
@@ -101,8 +109,7 @@ export class GpuFramePacer {
 
   /** The context or device was lost or restored: what it had in flight is gone. */
   reset() {
-    this._fences[0] = null;
-    this._fences[1] = null;
+    this._fences.fill(null);
     this._slot = 0;
     this._completed = this._submitted;
     this._skips = 0;

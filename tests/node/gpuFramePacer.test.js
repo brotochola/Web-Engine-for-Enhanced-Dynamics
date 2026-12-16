@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { GpuFramePacer } from '../../src/render/gpuFramePacer.js';
 
-// E-97. Pixi submits a frame only when the GPU has finished the frame before last.
+// E-97, E-675. Pixi submits a frame only when the GPU has finished the third frame back it submitted.
 // Fake WebGL2 contexts whose fences, and WebGPU devices whose queues, the test completes by hand.
 
 function fakeGl() {
@@ -53,28 +53,31 @@ test('a GPU that keeps up is never waited on', () => {
     gl.fences[i].done = true; // finished within the vsync
   }
   assert.equal(pacer.skipped, 0);
-  assert.equal(gl.deleted, 8, 'every fence read two frames later is freed');
+  assert.equal(gl.deleted, 7, 'every fence read three frames later is freed');
 });
 
-test('two frames in flight: the third waits for the first, not the second', () => {
+test('three frames in flight: the fourth waits for the first, not the second or the third', () => {
   const gl = fakeGl();
   const pacer = glPacer(gl);
   assert.equal(tick(pacer), true); // frame 0
   assert.equal(tick(pacer), true); // frame 1, frame 0 still on the GPU
+  assert.equal(tick(pacer), true, 'frame 2: a third frame in flight (E-675)');
   assert.equal(tick(pacer), false, 'frame 0 unfinished: nothing submitted');
   assert.equal(tick(pacer), false);
   gl.fences[0].done = true;
-  assert.equal(tick(pacer), true, 'frame 2 goes once frame 0 is done, with frame 1 still running');
-  assert.equal(gl.fences.length, 3);
+  assert.equal(tick(pacer), true, 'frame 3 goes once frame 0 is done, with frames 1 and 2 still running');
+  assert.equal(gl.fences.length, 4);
   assert.equal(pacer.skipped, 2);
-  assert.equal(tick(pacer), false, 'frame 3 waits for frame 1');
+  assert.equal(tick(pacer), false, 'frame 4 waits for frame 1');
   gl.fences[1].done = true;
   assert.equal(tick(pacer), true);
+  assert.equal(gl.deleted, 2, 'each fence read done is freed');
 });
 
 test('a lost context is not a reason to wait', () => {
   const gl = fakeGl();
   const pacer = glPacer(gl);
+  tick(pacer);
   tick(pacer);
   tick(pacer);
   gl.lost = true; // getSyncParameter answers null, fenceSync null
@@ -86,6 +89,7 @@ test('a fence that never signals stops the waiting after eight ticks', () => {
   const pacer = glPacer(gl);
   tick(pacer);
   tick(pacer);
+  tick(pacer);
   let skipped = 0;
   while (!tick(pacer)) skipped++;
   assert.equal(skipped, 8);
@@ -94,6 +98,7 @@ test('a fence that never signals stops the waiting after eight ticks', () => {
 test('reset forgets the fences of a context that is gone', () => {
   const gl = fakeGl();
   const pacer = glPacer(gl);
+  tick(pacer);
   tick(pacer);
   tick(pacer);
   assert.equal(pacer.busy(), true);
@@ -117,18 +122,19 @@ function fakeDevice() {
 
 const settle = () => new Promise((r) => setImmediate(r));
 
-test('WebGPU: two frames in flight, the third waits for the first', async () => {
+test('WebGPU: three frames in flight, the fourth waits for the first', async () => {
   const device = fakeDevice();
   const pacer = new GpuFramePacer();
   pacer.bindDevice(device);
   assert.equal(pacer.enabled, true);
   assert.equal(tick(pacer), true);
   assert.equal(tick(pacer), true);
+  assert.equal(tick(pacer), true);
   assert.equal(tick(pacer), false, 'frame 0 unfinished');
   device.resolvers[0]();
   await settle();
-  assert.equal(tick(pacer), true, 'frame 2 goes once frame 0 is done');
-  assert.equal(tick(pacer), false, 'frame 3 waits for frame 1');
+  assert.equal(tick(pacer), true, 'frame 3 goes once frame 0 is done');
+  assert.equal(tick(pacer), false, 'frame 4 waits for frame 1');
   device.resolvers[1]();
   device.resolvers[2]();
   await settle();
@@ -139,6 +145,7 @@ test('WebGPU: two frames in flight, the third waits for the first', async () => 
 test('WebGPU: a queue that never reports stops the waiting after eight ticks', () => {
   const pacer = new GpuFramePacer();
   pacer.bindDevice(fakeDevice());
+  tick(pacer);
   tick(pacer);
   tick(pacer);
   let skipped = 0;
@@ -152,13 +159,16 @@ test('WebGPU: completions from before a reset do not loosen the pacing', async (
   pacer.bindDevice(device);
   tick(pacer);
   tick(pacer);
+  tick(pacer);
   pacer.reset();
   device.resolvers[0]();
   device.resolvers[1]();
+  device.resolvers[2]();
   await settle();
   assert.equal(tick(pacer), true);
   assert.equal(tick(pacer), true);
-  assert.equal(tick(pacer), false, 'the two new frames are both still in flight');
+  assert.equal(tick(pacer), true);
+  assert.equal(tick(pacer), false, 'the three new frames are all still in flight');
 });
 
 test('nothing to pace: no fenceSync, no device', () => {
