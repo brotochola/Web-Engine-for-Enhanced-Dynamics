@@ -6,7 +6,7 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
-## Wednesday 16 December 2026 (evening) — v0.21.1: Three Frames in Flight, and the Night's Fixes
+## Wednesday 16 December 2026 (evening) — v0.22.0: Three Frames in Flight, and the Night's Fixes
 
 A small release on top of v0.21.0, cut the same day. Its main change is the entry below: the renderer keeps three
 frames in flight on a GPU that keeps up, and two on WebGL when the GPU is full. On the GTX 1650 bunnyMark holds

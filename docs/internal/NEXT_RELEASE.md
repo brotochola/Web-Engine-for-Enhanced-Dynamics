@@ -3,11 +3,11 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.21.1):
+In the next release (since v0.22.0):
 
 - Nothing yet.
 
-In v0.21.1 (since v0.21.0):
+In v0.22.0 (since v0.21.0):
 
 **In short.** The renderer keeps up to three frames on the GPU instead of two where the GPU keeps up, so a scene whose
 frames take long to reach the GPU draws every frame: bunnyMark holds about 10 to 15 % more bunnies on a GTX 1650. A
