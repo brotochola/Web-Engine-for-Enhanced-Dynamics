@@ -8191,7 +8191,8 @@
       "records": [
         "R-0676",
         "R-0690",
-        "R-0697"
+        "R-0697",
+        "R-2887"
       ],
       "id": "E-136",
       "title": "Spatial does not republish the rows of all-static neighbourhoods",
@@ -26589,7 +26590,8 @@
         "R-2858",
         "R-2860",
         "R-2861",
-        "R-2862"
+        "R-2862",
+        "R-2886"
       ],
       "result": "Merged to main 2026-12-15 (a309d73e): the lighting worker packs the shadows and sweeps the walls a frame or two behind the sprites; pre-render's own step -21 to -40 % in Predator's heavy cases (R-2862); four cores cost physics and spatial about 10-15 %.",
       "next": "Done. Later, each on its own measurement: LW-11 (a mover's shadow corrected by its velocity, the light tiles binned early, LiquidFun's slabs, the walls on a fresher pose); E-662 (LW-12) parked.",
@@ -31354,7 +31356,11 @@
         "R-2879",
         "R-2881",
         "R-2882",
-        "R-2883"
+        "R-2883",
+        "R-2884",
+        "R-2885",
+        "R-2886",
+        "R-2888"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -31520,6 +31526,147 @@
       "result": "",
       "statusText": "Pixi still runs _lightBeforeQueue before consumeNextRenderQueue: the maps drawn around the last camera with the follow margin, drawn again after the sprites when the camera moved past it (drawMapsAgain), a copy of the slot kept for that. With no wait to fill, it is only an order of the same work plus the redraws, and the code that keeps it right (lightTick plan/takeMapsEarly/earlyLeft, keepLightSlot). R-2876: parked; the early part still gives the light slot back before the sprites (packs held 0-3 in 30 s of Predator heavy against LW-6's ~6 %), and draws the maps early on 97 % of map frames.",
       "next": "Only if the early part gets in the way of other light work: an internal knob for the late-only path, then ABAB on PACKS_HELD, LIGHT_ROWS_OLD and the renderer's step."
+    },
+    {
+      "id": "E-665",
+      "kind": "bench bug",
+      "area": "physics",
+      "status": "kept-hygiene",
+      "date": "2026-12-16",
+      "title": "Physics' query wake counted as its own work the time its bursts spun for the caller's next request (box2dRayJs physics 0.15 → 3.75 ms a frame against v0.20.0)",
+      "aliases": [
+        "wake meter",
+        "QUERY_WAKE_MS spin",
+        "query wake counts waits"
+      ],
+      "refs": [],
+      "records": [
+        "R-2884",
+        "R-2889"
+      ],
+      "result": "",
+      "statusText": "Fixed in 26be0119: the wake takes out of QUERY_WAKE_MS what the slot metered as a wait during its service.",
+      "next": "Read box2dRayJs's scoreboard row again with the next scoreboard: physics back near v0.20.0's 0.15 ms."
+    },
+    {
+      "id": "E-666",
+      "kind": "speed",
+      "area": "physics",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "A sync query that lands while physics steps waits for the whole step: liquidfunQuery logic waits 5.34 ms a frame against 1.28 ms in v0.20.0",
+      "aliases": [
+        "sync query latency",
+        "query mid-step",
+        "service points in the step"
+      ],
+      "refs": [],
+      "records": [
+        "R-2884"
+      ],
+      "result": "",
+      "statusText": "With physics.waitForLogic gone (E-661), logic's sync queries meet physics anywhere in its step; one that lands during world.step (one wasm call) waits for its end. No demo sends sync queries (waitDoneSync 0 in every demo); liquidfunQuery and box2dRayJs do.",
+      "next": "For the owner: service points inside the Box2D step (the fork's solver calls back between its stages, a C change), or a query answered from the last published state (async, a frame late), or nothing (the guide's warning stands)."
+    },
+    {
+      "id": "E-667",
+      "kind": "speed",
+      "area": "spatial",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "E-136's global pose generation republishes every skin-reused row whenever any pose moved: littleCity rebuilds 969 rows and publishes 3 916, publish_batch about 2.5-3 ms a frame",
+      "aliases": [
+        "poseGen republish",
+        "rowPoseGen",
+        "skin reuse republish"
+      ],
+      "refs": [],
+      "records": [
+        "R-2887"
+      ],
+      "result": "",
+      "statusText": "Found by the night of 2026-12-16 (e1 insert, R-2887): the same in v0.20.0, c11baa93 and v0.21.0, not from E-661.",
+      "next": "Per-row pose stamps (the row's own skins' pose generation) so a reused row republishes only when one of its bodies moved; measure littleCity and movedBodiesMixedScene (spatial STEP_MS)."
+    },
+    {
+      "id": "E-668",
+      "kind": "js",
+      "area": "workers",
+      "status": "running",
+      "date": "2026-12-16",
+      "title": "Bullet ends in the misc worker's loops: V8 kept OSR code after each deopt outside its loop, so every end left it again (322 deopts in bulletStressScene's 14 s)",
+      "aliases": [
+        "bullet end deopt loop",
+        "endLive deopt",
+        "OSR deopt loop",
+        "_findSpent"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "4aa765c4: three find passes with no rarely taken path, ends made from a function with no loop.",
+      "next": "ABAB bulletStressScene (misc), then the rule in ENGINE_CODE_RULES: no rare path after a hot loop in the same function."
+    },
+    {
+      "id": "E-669",
+      "kind": "speed",
+      "area": "renderer",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "Pixi's own work a frame grew with E-661 (+20 % in Predator and predatorCrowd, +60 % in littleCity on CI) and pre-render's +12 %: the same calls cost 2.6 to 5.8 times the ms a second",
+      "aliases": [
+        "renderer growth E-661",
+        "pack_sprites_keyed_rows cost",
+        "emit_rows cost",
+        "cross-core lines"
+      ],
+      "refs": [],
+      "records": [
+        "R-2884",
+        "R-2885",
+        "R-2886",
+        "R-2888"
+      ],
+      "result": "",
+      "statusText": "CI bisection (R-2886): E-563 moved work from pre-render to Pixi (+23 / -17 %), E-661 added about 20 % more to Pixi. Same functions, same counts, more ms a call: memory another core wrote is the first suspect.",
+      "next": "WPR's cache counters (lines from another core) in Pixi and pre-render, v0.20.0 against main; then which removed wait (waitForQueue, waitForPose) brings it."
+    },
+    {
+      "id": "E-670",
+      "kind": "tests",
+      "area": "ci",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "decalStamps.test.js \"allocate nothing a stamp\" fails on every CI machine (Node 22: 0.14-0.87 B a stamp); it passes on Node 24 here",
+      "aliases": [
+        "decalStamps allocation Node 22"
+      ],
+      "refs": [],
+      "records": [
+        "R-2885"
+      ],
+      "result": "",
+      "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885): every machine.",
+      "next": "Run it under Node 22 here: an engine allocation Node 24 optimizes away, or a test that needs a margin on 22."
+    },
+    {
+      "id": "E-671",
+      "kind": "bench bug",
+      "area": "ci",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "SwiftShader's WebGPU device is lost on CI in destructibleTerrain, gearChain and ySortOverlay: 0 fps on a side, measure:all reads nothing there",
+      "aliases": [
+        "SwiftShader device lost",
+        "CI WebGPU zero fps"
+      ],
+      "refs": [],
+      "records": [
+        "R-2885"
+      ],
+      "result": "",
+      "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885).",
+      "next": "Run those three with ?renderer=webgl on CI, or find what loses the device (a texture over the software limits)."
     }
   ],
   "records": [
@@ -58050,6 +58197,75 @@
       "text": "**The pose ring of six (bf39b8f1): the platformer skips 3.8 / 4.7 % of its pose publishes (33 % with four, 2.7 % with two, main 2.0 %), the film's jumps are main's (121 jump frames, 18 of 300 px or more, against main's 152 / 9 in the same sitting and 118-152 over three sittings), and Predator's pairs against the ring of four are neutral. The ring stays at six.**\n\nInstalled Chrome headed, GTX 1650. Sitting 04:05-04:13 (scratchpad ring6/run.sh).\n\nFilm: `filmScene.mjs --scene /tests/bench/stressScenes/meshBodyMotionScene.js --vs c11baa93 --hyp-rev bf39b8f1 --full-rev --seconds 8 --overlay-a <the scene>`:\n\n| side | frames | jump frames | of 300 px or more | jump size p50 / p90 | where the big ones are |\n| --- | --- | --- | --- | --- | --- |\n| main c11baa93 (the waits) | 479 | 152 | 9 | 52 / 114 px | seconds 0, 2, 6, 7 (2, 2, 4, 1) |\n| the ring of six bf39b8f1 | 479 | 121 | 18 | 73 / 391 px | seconds 4, 5, 6 (8, 8, 2) |\n\nMain over three sittings: 118 / 15 (R-2877), 120 / 14 (R-2882), 152 / 9. The worst frame of the ring's side (#415, 1136 px) is a hitch, not a tear: the frame repeats the one before nearly whole and the next moves everything on, as main's do; R-2877's two slots tore in every second (323 / 201).\n\nPose publishes skipped (physics's POSE_SKIP_TOTAL over POSE_PUBLISH_TOTAL, `runIntegratedWorkerBenchmark.mjs --src`, 10 s after 10 s, working tree = bf39b8f1, stepSpin off):\n\n| scene | main (R-2878) | two slots (R-2878) | four (R-2882) | six |\n| --- | --- | --- | --- | --- |\n| platformer | 1.99 / 1.99 % | 2.65 / 2.82 % | 33.03 / 32.59 % | 3.80 / 4.72 % |\n| Predator crowd=2.5 | 4.30 / 4.37 % | 4.05 / 3.62 % | 3.62 / 4.54 % | 6.39 / 4.65 % |\n| balls | 0.17 / 0.33 % | 0.08 / 0.08 % | 0.17 / 0.08 % | 0.17 / 0.08 % |\n\nThe platformer's 1-2 points above the two slots are probably publishes where the renderer was four frames behind (a missed rAF): the skip counter does not say which guard skipped.\n\nPairs: `runPredatorAbab.mjs --name ring6-vs-ring4 --vs a7fb4723 --hyp-rev bf39b8f1 --full-rev --pool --owner presented --pairs 4 --query crowd=2.5 --input-every 50` (both sides stepSpin off): NEUTRAL. Presented and drawn 60.0 = 60.0; physics 5.52 -> 5.50 ms, pre-render 4.46 -> 4.67, renderer 3.73 -> 3.88, logic 1.35 -> 1.47 (all under the 6 ms floor); spatial 6.60 -> 7.00 not judged: the battles drifted (awake bodies 1175 -> 1480, +25.9 %, the band's edge); CPU a frame 45.7 -> 47.8 ms (paired +3.5 %, with the bigger battles). Pre-render and the renderer read a little higher on the side with more slots in both ring sittings (R-2882 +0.4 / +0.3 ms, here +0.2 / +0.15 ms with 26 % more awake bodies), under the floor each time; a gameplay scene with a primary above the floor would be needed to say more.\n\nMemory: Box2D's block holds six pose slots, 96 bytes an entity of capacity (32 on main): Predator's 60 161 entities 5.8 MB (1.9 MB on main).",
       "commits": [
         "bf39b8f1"
+      ]
+    },
+    {
+      "id": "R-2884",
+      "date": "2026-12-16",
+      "time": "06:40",
+      "timeFrom": "recorded",
+      "title": "Scoreboard against `v0.20.0` (full, 53 rows): 22 FAIL or WORSE, none a new loss once read",
+      "verdict": "answered",
+      "text": "**answered: 22 of 53 rows FAIL or WORSE against `v0.20.0`; none a new loss once read.** `npm run bench:scoreboard -- --vs v0.20.0` on fadaab8b (v0.21.0, E-661's waits removed, the lighting worker, the MiscWorker name), this PC, the night of 2026-12-16. (Written first into the release tree's register as R-2884; kept here.)\n\n- WORSE: `box2d` (ballsScene) physics +8.7 %: `physics.stepSpin` off by default (R-2879, accepted: CPU -11 % a frame, same capacity). `steadyCombat`: µs-level, under the floor. `gpuQueuePack` kernel -5.9 % (kernel noise band; no product path changed).\n- FAIL rows are mostly under the 6 ms floor (the scoreboard does not judge them). The two read: `box2dRayJs` physics 0.152 → 3.745 ms: the query wake's spin for the caller's next request counted as work (E-665, fixed in 26be0119). `liquidfunQuery` physics 3.197 → 5.589 ms with logic waiting 5.34 ms a frame against 1.28: sync queries landing mid-step wait for the whole step (E-666).\n- Pixi +12 to +44 % in many stress rows: the per-frame growth of E-669.",
+      "commits": [
+        "fadaab8b"
+      ]
+    },
+    {
+      "id": "R-2885",
+      "date": "2026-12-16",
+      "time": "05:46",
+      "timeFrom": "recorded",
+      "title": "measure:all `v0.20.0` against `v0.21.0` on GitHub: kernels flat, renderer +11 to +54 % where physics or lights run, pre-render -7 to -18 %",
+      "verdict": "answered",
+      "text": "**answered: measure:all `v0.20.0` against `v0.21.0` on GitHub's machines (73 jobs, 64 VMs; saved as docs/internal/measures/2026-12-16-measure-v0-20-0-v0-21-0.json).**\n\n- Kernels: 123 cases, none faster or slower on two machines or more.\n- Scenes (STEP_MS - WAIT_MS, nothing drawn): renderer up where physics or lights run: predator +36.9 % on Linux x64 (0.90 → 1.31 ms), predatorCrowd +53.5 % x64 (2.54 → 4.04) and +29.8 % ARM, littleCity +35 to +68 %; bunnyMark renderer +11.0 % x64, flat on ARM. Pre-render down: predatorCrowd -7.2 % x64, -17.9 % ARM. predatorCrowd physics +7.5 % on ARM (stepSpin off, R-2879). Bisection: R-2886 (E-669).\n- Health: decalStamps.test.js \"allocate nothing a stamp\" fails on every CI machine (Node 22; 0.14-0.87 B a stamp; passes on Node 24 here) (E-670). destructibleTerrain, gearChain and ySortOverlay drew 0 fps on a side: SwiftShader's WebGPU device lost (E-671). spatialOwnership failed once on Windows (once in 64: watched, not filed).\n- v0.21.0's bundle sizes read \"-\": npm has no 0.21.0 yet (the publish waits for the owner's 2FA).",
+      "commits": [
+        "fde07987",
+        "fadaab8b"
+      ]
+    },
+    {
+      "id": "R-2886",
+      "date": "2026-12-16",
+      "time": "07:23",
+      "timeFrom": "recorded",
+      "title": "CI bisection of the renderer: E-563 moved work from pre-render to Pixi (+23 / -17 %), E-661 added about 20 % more",
+      "verdict": "answered",
+      "text": "**answered: the renderer's growth is two steps: the lighting worker (E-563) moved work from pre-render into Pixi, and E-661 added about 20 % more.** CI bisection (ci/bisect-renderer-021, 4 VMs a step, sceneAb STEP_MS - WAIT_MS, nothing drawn):\n\n- `v0.20.0` → a309d73e (E-563, the lighting worker): Predator renderer +23 % (past the limit), pre-render -17 / -21 %: the lights' sprite work moved from one worker to the other.\n- a309d73e → c11baa93: no change.\n- c11baa93 → 009a03c6 (E-661 merged): renderer +20 % in Predator and predatorCrowd (4 of 4 VMs), +60 % in littleCity (0.45 → 0.70 ms); pre-render +12 %.\n\nOn this PC (CPU sweeps of 97 scenes, one 20 s run a side) Predator at equal fps: Pixi's pack_sprites_keyed_rows_gbuf_statics 9 → 24 ms a second, scatterStaticsGl 1.5 → 8.3, keyed_pose_take_flat 1.4 → 5.7; pre-render's emit_rows 35 → 102. The same functions, the same counts: the cost a call rose, which points at memory (lines another core wrote) more than at work. Next: WPR's cache counters on both sides (E-669).",
+      "commits": [
+        "a309d73e",
+        "c11baa93",
+        "009a03c6"
+      ]
+    },
+    {
+      "id": "R-2887",
+      "date": "2026-12-16",
+      "time": "07:46",
+      "timeFrom": "recorded",
+      "title": "movedBodiesMixed publishes 22 000 rows a frame in v0.20.0, before E-661 and after: no regression; E-136 republishes every reused row on any pose",
+      "verdict": "answered",
+      "text": "**answered: no regression in the spatial publish; a standing cost found (E-667).** The CPU sweep read movedBodiesMixedScene publishing 1 588 → 22 000 rows a frame. Run again (night insert e1, 2 runs a side, 6 s warm-up, 8 s measured): `v0.20.0`, c11baa93 (before E-661) and v0.21.0 all publish about 22 000, spatial step about 6.2 ms each: the sweep's 1 588 was one odd run. Own step, renderer 0.25 / 0.30 / 0.34 ms, pre-render 0.29 / 0.39 / 0.39.\n\nThe standing cost: E-136's skin reuse republishes every reused row whenever the global pose generation moved (any body's pose), so littleCity rebuilds 969 rows and publishes 3 916, publish_batch about 2.5-3 ms a frame."
+    },
+    {
+      "id": "R-2888",
+      "date": "2026-12-16",
+      "time": "07:12",
+      "timeFrom": "recorded",
+      "title": "CPU sweeps of 97 scenes, v0.20.0 against v0.21.0: logic +30-50 % in littleCity and Predator with no logic change (contention); Pixi and pre-render calls cost more",
+      "verdict": "answered",
+      "text": "**answered: with no waits, the workers run at once and each runs slower: game code too.** profileSceneSweep's cpu pass on 97 scenes, `v0.20.0` (night/sw-v020) against v0.21.0 (night/sw-main), one 20 s run a scene, self ms a second by worker kind with the waits taken out (Atomics.wait, the Box2D pool's wait, _waitFor*, waitForPublish, waitForNextRequest).\n\n- Logic in littleCity and Predator +30 to +50 % across its functions, the scene's own code included: nothing in logic changed, the work did not grow; the same work ran while more cores were busy (one core's two threads, lower clocks, shared caches). Read as contention, expected from E-661's design.\n- Pixi and pre-render in Predator at equal fps: E-669's functions (2.6 to 5.8 times the ms a second).\n- Single runs: rows under 1 ms a frame swing ±30 % from run to run; no verdict from one row alone."
+    },
+    {
+      "id": "R-2889",
+      "date": "2026-12-16",
+      "time": "07:46",
+      "timeFrom": "recorded",
+      "title": "The query wake counts its own work: box2dRayJs's 3.6 ms of spin was a wait",
+      "verdict": "kept-hygiene",
+      "text": "**kept (hygiene): physics' query wake counts its own work only.** 26be0119. The wake (Atomics.waitAsync → weedjsServiceQueries between steps) added to QUERY_WAKE_MS the whole time it ran, and its bursts spin up to WAKE_SPIN_LOADS for the caller's next request: in box2dRayJs that spin read as 3.6 ms of physics work a frame (the scoreboard's physics 0.152 → 3.745 ms, R-2884). The wake now takes out what the slot metered as a wait (the step zeroes the meter, so the wake reads it around its own service). queryWake.test.js: a service that works 1 ms and waits 8 counts 0.9-5 ms (the unfixed host counted 9). Suite 4962/4962. Its box2dRayJs row is read again with the next scoreboard.",
+      "commits": [
+        "26be0119"
       ]
     }
   ],
