@@ -19202,7 +19202,8 @@
         "R-1244",
         "R-1250",
         "R-1252",
-        "R-1519"
+        "R-1519",
+        "R-2879"
       ]
     },
     {
@@ -31349,7 +31350,8 @@
         "R-2872",
         "R-2874",
         "R-2877",
-        "R-2878"
+        "R-2878",
+        "R-2879"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -57991,6 +57993,18 @@
       "title": "Fable's step 3: the branch skips pose publishes about as often as main (Predator 3.6-4.1 % vs 4.3 %, balls 0.1 vs 0.2-0.3 %, platformer 2.7 vs 2.0 %); the cadence does not require the pose ring, the film still does",
       "verdict": "note",
       "text": "**Fable's step 3: physics skips about as many pose publishes on the branch as on main (Predator calm 3.6-4.1 % vs 4.3 %, balls 0.1 % vs 0.2-0.3 %, platformer 2.7-2.8 % vs 2.0 %). Fable's rule asked for the pose ring only if the branch skipped where main did not; it does not, so this step does not require it. The film (R-2877) still does.**\n\nQuestion (Fable's plan, step 3): with no waits, does physics publish its pose less often at light load, which would make readers interpolate across a skipped pose? Rule: the branch over 1 % where main is near 0 means the ring of pose slots (2b) is required before the merge.\n\nSitting 01:59-02:04, installed Chrome headed, GTX 1650, `runIntegratedWorkerBenchmark.mjs --src --warmup-ms 10000 --duration-ms 10000 --no-collect-detailed-stats`; A = c11baa93 (main at the branch point, the waits on) from the pool worktree, B = the branch (c5c8dfdc), alternated, 2 pairs. Ratio = physics statsEnd POSE_SKIP_TOTAL / POSE_PUBLISH_TOTAL (whole run, warmup included).\n\n| scene | main (A1, A2) | branch (B1, B2) |\n|---|---|---|\n| Predator `crowd=2.5` | 4.30 %, 4.37 % (51/1186, 52/1189) | 4.05 %, 3.62 % (48/1186, 43/1187) |\n| ballsScene | 0.17 %, 0.33 % (2, 4 of 1207) | 0.08 %, 0.08 % (1 of 1206) |\n| platformerGameScene | 1.99 %, 1.99 % (24/1209) | 2.65 %, 2.82 % (32/1208, 34/1205) |\n\nAll 60 fps. Physics's step: balls 5.46 / 5.22 ms, platformer 0.34 / 0.15 ms (A / B, the A side's figure includes its wait). Main skips too: the guard (posePublishBlocked) existed before the branch, and pre-render's own frame decides when it takes a pose on both sides. The platformer's +0.7 points is within what a 2-pair sitting can tell apart.\n\nSo the cadence is not what the film saw. Its jumps come from physics writing the slot a reader holds as its previous (R-2877, posePublish.wasm.test.js), which happens with no change in how often physics publishes."
+    },
+    {
+      "id": "R-2879",
+      "date": "2026-12-16",
+      "time": "02:20",
+      "timeFrom": "recorded",
+      "title": "Fable's step 4: with no waits, Box2D's pool spin buys nothing here: spin off keeps Predator's capacity 2.75 (2 searches a side), physics p99 equal or lower at the failing loads, CPU a frame -11 % at matched load; a default without it goes to the owner",
+      "verdict": "note",
+      "text": "**Fable's step 4: with no waits, Box2D's pool spinning through a step buys nothing on this PC. Spin off (`?physicsSpin=0`) keeps Predator's capacity at 2.75 (two searches a side: 2.75, 2.75 / 2.75, 2.75), physics's p99 at the failing loads equal or lower, and the CPU a frame 11 % lower at the same load. The rule Fable set (CPU -10 %, no worker +3 % at matched load, capacity 2.65-2.85) passes: a default without the spin goes to the owner (physics.stepSpin is a config value).**\n\nBranch 1f7e8b72 (the knob in its own commit), installed Chrome headed, GTX 1650, 16 logical CPUs (E-298's stepSpinPays spins here: 'auto' = on). Sitting 02:05-02:20.\n\nPairs: `runPredatorAbab.mjs --name spin-nowaits --vs 1f7e8b72 --full-rev --pool --owner presented --pairs 4 --query crowd=2.5 --query-b physicsSpin=0 --input-every 50`. Presented 60.0 = 60.0, drawn 60.0 = 60.0; CPU a frame 44.16 -> 40.90 ms (paired -11.2 %, 3 of 4 pairs). Medians of each worker's STEP_MS rose (logic 1.19 -> 1.31, physics 4.25 -> 4.44, renderer 3.17 -> 3.30, spatial 5.47 -> 5.61; pre-render 4.13 -> 4.04), but the battles' loads did not match: awake bodies per run A 746, 1023, 1962, 435 and B 1133, 228, 1323, 1417 (mean +39 %). With no waits the restore save no longer replays one battle: physics's timing decides which frame logic's commands land in, so runs drift apart (a tool note for every no-waits sitting on Predator). Read against awake bodies (a line through each side's four runs): CPU a frame about 39.4 + 0.0049 x awake on A and 34.8 + 0.0050 x awake on B (about 4.5 ms less at any load); physics, logic and the renderer on the same line within 0.1 ms at 1 000 to 1 400 awake.\n\nCapacity: `runCapacity.mjs --scene predator --rev 1f7e8b72 --pool capacity --start 2.4 --growth 1.15`, query `zoom=0.216` (on) and `zoom=0.216&physicsSpin=0` (off), alternated on, off, on, off. All four 2.75, each breaking first on physics p99:\n- on: 2.85 17.88 / 17.75 ms, 2.95 18.88 / 21.63, 3.15 21.19 / 20.0;\n- off: 2.85 17.81 / 16.81 ms, 2.95 17.25 / 20.38, 3.15 19.38 / 19.25.\nAt 2.75, physics p99 on 15.81 / 15.29, off 14.31 / 15.62.\n\nWhy it can pay: 8 cores, 16 logical CPUs; Box2D's 3 pool threads spinning through a 4-9 ms step share cores with spatial, pre-render and the renderer; the wake they save (~1.5 ms on Windows, E-298) is a small part of a long step. Fable's proposal was 'auto' spinning only while physics's step is long; these runs show no step length on this PC where the spin paid (at the edge, 2.85-3.15, its p99 was no lower with it). For the owner: stepSpin false by default, or 'auto' by step length (E-426's key stays either way). Fable's other note stands: stepSpinPays's thread count (\"+ 3\") leaves the lighting worker out.",
+      "commits": [
+        "1f7e8b72"
+      ]
     }
   ],
   "leads": [
