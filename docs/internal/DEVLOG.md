@@ -6,6 +6,19 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 16 December 2026 (evening) — v0.21.1: Three Frames in Flight, and the Night's Fixes
+
+A small release on top of v0.21.0, cut the same day. Its main change is the entry below: the renderer keeps three
+frames in flight on a GPU that keeps up, and two on WebGL when the GPU is full. On the GTX 1650 bunnyMark holds
+570 000-595 000 bunnies instead of 520 000-545 000. It also carries three fixes found when v0.21.0 was measured that
+night:
+
+- A bullet's end no longer throws the misc worker's bullet loop out of its optimized code.
+- The animation clock no longer makes 13 KB of garbage a frame in littleCity.
+- The decal pages no longer make garbage on Node 22.
+
+Physics' query wake also counts only its own work now. Nothing in the API changed.
+
 ## Wednesday 16 December 2026 (afternoon) — More Bunnies: A Third Frame on a GPU That Keeps Up
 
 bunnyMark stopped at about 570 000 bunnies on the GTX 1650, and nothing was full. The GPU drew a frame in 7.6 ms and

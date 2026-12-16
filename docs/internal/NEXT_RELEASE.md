@@ -3,11 +3,40 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.21.0):
+In the next release (since v0.21.1):
 
+- Nothing yet.
+
+In v0.21.1 (since v0.21.0):
+
+**In short.** The renderer keeps up to three frames on the GPU instead of two where the GPU keeps up, so a scene whose
+frames take long to reach the GPU draws every frame: bunnyMark holds about 10 to 15 % more bunnies on a GTX 1650. A
+full GPU keeps two on WebGL and draws what it drew. Three fixes from the measures of v0.21.0 come with it.
+
+- **Up to three frames in flight on the GPU** (E-675). The renderer used to submit a frame only once the GPU had
+  finished the one from two frames before. One long frame of the renderer on top of the GPU side's 19-20 ms then made
+  it skip a tick, in bursts, with neither the CPU nor the GPU full. It now waits on the frame from three before.
+  - On WebGL it counts its held ticks over two seconds. With three in flight, more than a third held means the GPU
+    itself is full, and it goes back to two. Fewer than a quarter held with two, and it goes back to three. On a
+    full integrated Radeon a third WebGL frame drew nothing more and slowed every worker.
+  - WebGPU keeps three.
+  - GTX 1650: bunnyMark holds 570 000-595 000 bunnies (520 000-545 000 before), and its limit is now the renderer's
+    own frame. The sun-shadow stress scene draws 3.3 % more frames.
+  - The full Radeon: unchanged on WebGL (bunnyMark 250 000 at 33.7 frames a second, the heavy Predator at 37.5). WebGPU
+    draws 11-21 % more frames.
+  - An input reaches the screen no later, and sooner where ticks were held: 47 instead of 51 ms in the sun-shadow
+    scene.
 - **Physics' `QUERY_WAKE_MS` counts only its own work** (E-665). The time a burst of queries answered between steps
   spends waiting for the caller's next request is a wait now, as it is inside the step: a scene that casts many sync
   rays reads physics near its real cost (box2dRayJs 3.75 ms a frame in v0.21.0, about 0.35 ms of it physics' own).
+- **Fixed: ending a bullet threw the misc worker's bullet loop out of its optimized code** (E-668). The end was made
+  right after a loop over every live bullet, and V8 dropped that loop's optimized code at every call: 322 times in 14 s
+  of bulletStressScene. The loops now only count the ends, and a function with no loop makes them. The same bullets
+  end in the same order.
+- **Fixed: the animation clock made garbage every frame** (E-673). Setting an animation's speed boxed each rate it
+  capped: 13 KB a frame in littleCity, whose walkers set it every frame. None now.
+- **Fixed: the decal pages made garbage once a frame on Node 22** (E-670). They count the frame's bucket as an integer
+  each frame instead of dividing the frame count.
 
 In v0.21.0 (since v0.20.0):
 
