@@ -12,6 +12,7 @@ import { GPU_KEYED_CHANGED, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, bindGpuPac
 import { writeGbufWords } from '../../src/render/gbufWord.js';
 import { spriteGlslShaders } from './engineShaderSources.mjs';
 import { GBUF_STATICS_MARK } from '../../src/render/spriteIndexed.js';
+import { FRAMES_IN_FLIGHT } from '../../src/render/gpuFramePacer.js';
 
 /** Runs `fn` with console.warn silenced (a declined pack says so once); returns what it returns and the warnings. */
 function quietly(fn) {
@@ -256,7 +257,13 @@ test('a keyed batch sends unchanged words to each ring slot once, and changed on
   const entity = s.q.key[row] & 0x3fffffff;
   for (const [form, extra] of [['by queue row', { gbuf: true }]]) {
     const batch = s.make(extra);
-    const sent = [0, 0];
+    // One buffer a frame in flight (E-675).
+    const sent = new Array(FRAMES_IN_FLIGHT).fill(0);
+    const each = (k) => sent.map(() => k);
+    const total = () => sent.reduce((a, b) => a + b, 0);
+    const ringFrames = () => {
+      for (let f = 0; f < FRAMES_IN_FLIGHT; f++) frame();
+    };
     batch._gbufBuffers.forEach((b, r) => {
       b.update = () => {
         sent[r]++;
@@ -270,24 +277,22 @@ test('a keyed batch sends unchanged words to each ring slot once, and changed on
       return n;
     };
     const check = (label, n = N) => assertWords(`${form}, ${label}`, batch.gbufData, n, order, s.q.key, s.flags, s.selfShadow, s.zIndex);
-    frame();
-    frame();
-    assert.deepEqual(sent, [1, 1], `${form}: each ring slot sent the words once`);
+    ringFrames();
+    assert.deepEqual(sent, each(1), `${form}: each ring slot sent the words once`);
     for (let f = 0; f < 4; f++) frame();
     assert.equal(batch._keyedPack.gbufChanged, false, `${form}: the pack found the words in place`);
-    assert.deepEqual(sent, [1, 1], `${form}: unchanged words are not sent again`);
+    assert.deepEqual(sent, each(1), `${form}: unchanged words are not sent again`);
     check('unchanged');
     // A drawn entity's flags change: its word does, and each slot is sent the words again.
     s.flags[entity] ^= 1;
     frame();
     assert.equal(batch._keyedPack.gbufChanged, true, `${form}: a flag changed`);
-    frame();
-    assert.deepEqual(sent, [2, 2], `${form}: a changed word goes to both slots`);
+    for (let f = 1; f < FRAMES_IN_FLIGHT; f++) frame();
+    assert.deepEqual(sent, each(2), `${form}: a changed word goes to every slot`);
     check('a flag changed');
     s.flags[entity] ^= 1;
-    frame();
-    frame();
-    assert.deepEqual(sent, [3, 3], `${form}: and back`);
+    ringFrames();
+    assert.deepEqual(sent, each(3), `${form}: and back`);
     // A frame the kernel declines (no key column) keeps the frame before, its words with it (DX-ONEPATH step 2); the
     // keyed frames after it find them in place.
     const key = s.q.key;
@@ -298,18 +303,16 @@ test('a keyed batch sends unchanged words to each ring slot once, and changed on
     batch.commitGbuf(batch.packedGbuf, m);
     s.q.key = key;
     check('the frame kept');
-    frame();
-    frame();
+    ringFrames();
     check('keyed after a frame kept');
-    const afterKept = sent[0] + sent[1];
-    frame();
-    frame();
-    assert.equal(sent[0] + sent[1], afterKept, `${form}: then kept again`);
+    const afterKept = total();
+    ringFrames();
+    assert.equal(total(), afterKept, `${form}: then kept again`);
     // Fewer rows: a commit of another count copies and sends them.
-    const before = sent[0] + sent[1];
+    const before = total();
     const n = frame(N - 100);
     assert.equal(n, N - 100);
-    assert.ok(sent[0] + sent[1] > before, `${form}: fewer rows are sent`);
+    assert.ok(total() > before, `${form}: fewer rows are sent`);
     check('fewer rows', N - 100);
   }
 });

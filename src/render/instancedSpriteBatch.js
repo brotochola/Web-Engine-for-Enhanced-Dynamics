@@ -96,6 +96,7 @@ import { PlaceMark } from './placeMark.js';
 import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 import { CASTER_WAYS_TEX_ROW, CasterWayTable } from './casterWays.js';
 import { whiteAtlasSource } from './atlasPages.js';
+import { FRAMES_IN_FLIGHT } from './gpuFramePacer.js';
 import { decorationPlaces, placeOpaqueRows, writeMergedGbuf, writeMergedStream } from './decorationStreamMerge.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
@@ -662,8 +663,8 @@ export class InstancedSpriteBatch {
     this._gbufPackedSerial = -1;
     this._gbufCount = 0;
     this._gbufGen = 1;
-    this._ringGbufGen = new Int32Array(2);
-    this._ringGbufCount = new Int32Array(2);
+    this._ringGbufGen = new Int32Array(FRAMES_IN_FLIGHT);
+    this._ringGbufCount = new Int32Array(FRAMES_IN_FLIGHT);
     // The ring slot the last upload drew from: its gbuf buffer is the one this frame's words go to.
     this._lastRing = 0;
     // E-162: a split batch's frames are indexed: the poses, a slot stream (each instance's statics row) and the statics by
@@ -889,7 +890,7 @@ export class InstancedSpriteBatch {
     // render-queue memory's rows and slots are the last by-row frame's (the pack compares its new ones with them), and how
     // many that frame drew.
     this._rowsVersion = 0;
-    this._ringRowsVersion = new Int32Array([-1, -1]);
+    this._ringRowsVersion = new Int32Array(FRAMES_IN_FLIGHT).fill(-1);
     this._keyStreamValid = false;
     this._keyStreamCount = -1;
     // E-203: the world's decorations this frame draws from their copy on the GPU (decorationGpuDraw.js: its gather, null:
@@ -1033,7 +1034,7 @@ export class InstancedSpriteBatch {
     this.pieceFrameRows = 0;
     // The slot pairs' CPU copy's version, and each ring slot's GPU copy's (-1: none).
     this._slotsVersion = 0;
-    this._ringSlotsVersion = [-1, -1];
+    this._ringSlotsVersion = new Int32Array(FRAMES_IN_FLIGHT).fill(-1);
     this._quad = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
     this._index = [0, 1, 2, 0, 2, 3];
     const labelName = label || 'instanced-sprites';
@@ -1275,10 +1276,7 @@ export class InstancedSpriteBatch {
    * too for the streams WebGPU's opaque pass reads).
    */
   _ringBuffers(data, label, usage = this._vertexUsage) {
-    return [
-      new Buffer({ data, usage, label }),
-      new Buffer({ data, usage, label: label + '-ring' }),
-    ];
+    return Array.from({ length: FRAMES_IN_FLIGHT }, (_, r) => new Buffer({ data, usage, label: r === 0 ? label : `${label}-ring${r}` }));
   }
 
   /**
@@ -2081,7 +2079,7 @@ export class InstancedSpriteBatch {
   _makeOpaqueKeyedRows(name, floats, label) {
     this._opKeyedRows = new Float32Array(this.capacity * floats);
     const keyedBuffer = (suffix) => new Buffer({ data: this._opKeyedRows, usage: this._vertexUsage, label: `${name}${label}${suffix}` });
-    this._opKeyedBuffers = [keyedBuffer(''), keyedBuffer('-ring')];
+    this._opKeyedBuffers = Array.from({ length: FRAMES_IN_FLIGHT }, (_, r) => keyedBuffer(r === 0 ? '' : `-ring${r}`));
     const ks = floats * 4;
     this._opKeyedGeometries = this._opKeyedBuffers.map((buf) => {
       const attributes = floats === OPAQUE_KEYED_ROW_FLOATS
@@ -2507,7 +2505,7 @@ export class InstancedSpriteBatch {
     }
     this._show(true);
     const ring = this._ring;
-    this._ring = ring ^ 1;
+    this._ring = ring + 1 === FRAMES_IN_FLIGHT ? 0 : ring + 1;
     this._lastRing = ring;
     const geometry = byRow ? this._rowGeometries[ring] : this._geometries[ring];
     if (!byRow) {

@@ -14,6 +14,7 @@ import {
   frameWordFloat,
 } from './gpuQueueLayout.js';
 import { dummyLutSource } from './instancedSpriteBatch.js';
+import { FRAMES_IN_FLIGHT } from './gpuFramePacer.js';
 
 /** A piece root's frame word's layers (PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L: L), 0 for any other word. */
 function rootLayers(word) {
@@ -114,7 +115,7 @@ export class KeyedCasterRows {
       for (let k = 0, at = GPU_KEYED_CASTER_FLOATS + 2; k < keep; k++, at += f) data[at] = tiles[k] + 1;
     }
     const ring = this._ring;
-    this._ring = ring ^ 1;
+    this._ring = ring + 1 === FRAMES_IN_FLIGHT ? 0 : ring + 1;
     this._buffers[ring].update(keep * f * 4);
     const geometry = this.geometry(f > GPU_KEYED_CASTER_FLOATS, ring);
     geometry.instanceCount = keep;
@@ -160,7 +161,7 @@ export class KeyedCasterRows {
     }
     this.rowsData = data;
     const ring = this._pieceRing;
-    this._pieceRing = ring ^ 1;
+    this._pieceRing = ring + 1 === FRAMES_IN_FLIGHT ? 0 : ring + 1;
     this._pieceBuffers[ring].update(w * 4);
     const geometry = this._pieceGeometries[ring][f > GPU_KEYED_CASTER_FLOATS ? 1 : 0];
     geometry.instanceCount = rows;
@@ -194,7 +195,7 @@ export class KeyedCasterRows {
         this._geometryFor(buf, GPU_KEYED_STAMP_FLOATS, true),
       ]);
     }
-    return this._geometries[ring & 1][light ? 1 : 0];
+    return this._geometries[ring][light ? 1 : 0];
   }
 
   /**
@@ -219,10 +220,7 @@ export class KeyedCasterRows {
   }
 
   _ringBuffers(data, label) {
-    return [
-      new Buffer({ data, usage: this._vertexUsage, label }),
-      new Buffer({ data, usage: this._vertexUsage, label: label + '-ring' }),
-    ];
+    return Array.from({ length: FRAMES_IN_FLIGHT }, (_, r) => new Buffer({ data, usage: this._vertexUsage, label: r === 0 ? label : `${label}-ring${r}` }));
   }
 
   /**

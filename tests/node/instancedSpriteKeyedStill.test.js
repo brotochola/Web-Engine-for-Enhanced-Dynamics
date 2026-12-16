@@ -23,6 +23,7 @@ import {
 import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { keyedPoseRecordCap } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
+import { FRAMES_IN_FLIGHT } from '../../src/render/gpuFramePacer.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
@@ -338,7 +339,7 @@ function checkDrawn(s, label) {
 for (const webgpu of [false, true]) {
   const backend = webgpu ? 'WebGPU' : 'WebGL';
 
-  test(`still frames send nothing once both ring slots hold the stream (${backend})`, async () => {
+  test(`still frames send nothing once every ring slot holds the stream (${backend})`, async () => {
     const s = await setup(webgpu);
     const w = makeWorld(11);
     const view = Array.from({ length: 8000 }, (_, i) => i * 2);
@@ -353,8 +354,8 @@ for (const webgpu of [false, true]) {
       writeQueue(s, w, view, 500);
       got = draw(s, list);
       checkDrawn(s, `frame ${f}`);
-      // Frame 2 fills the other ring slot; from frame 3 nothing at all goes up.
-      const want = f === 2 ? 2 : 0;
+      // Frames 2 .. FRAMES_IN_FLIGHT fill the other ring slots (one a frame in flight, E-675); after them nothing goes up.
+      const want = f <= FRAMES_IN_FLIGHT ? 2 : 0;
       assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [want, 0, 0, 0, 0],
         `frame ${f}: what went up`);
     }
@@ -555,7 +556,7 @@ for (const webgpu of [false, true]) {
         roots += 4;
       }
     };
-    for (let f = 1; f <= 4; f++) {
+    for (let f = 1; f <= FRAMES_IN_FLIGHT + 2; f++) {
       write();
       takeMarks(w, view);
       Atomics.store(s.header, PIXI_KEYED_HEADER.ROOTS0 + (f & 1 ? 0 : 1), roots);
@@ -564,7 +565,7 @@ for (const webgpu of [false, true]) {
       const ring = s.batch._lastRing;
       const words = s.ringCopies.get(s.batch._buffers[ring]);
       assert.deepEqual(Array.from(words.subarray(0, 6)), [0, 1 << 24, 2 << 24, 3 << 24, 1, 2], `frame ${f}: the row words`);
-      if (f >= 3) assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0, 0]);
+      if (f > FRAMES_IN_FLIGHT) assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0, 0]);
     }
   });
 }
