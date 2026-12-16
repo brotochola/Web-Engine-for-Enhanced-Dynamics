@@ -31363,7 +31363,8 @@
         "R-2888",
         "R-2894",
         "R-2895",
-        "R-2896"
+        "R-2896",
+        "R-2897"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -31500,7 +31501,8 @@
       ],
       "records": [
         "R-2871",
-        "R-2873"
+        "R-2873",
+        "R-2898"
       ],
       "result": "",
       "statusText": "R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869). R-2873 (f674fc39, capacity): Predator 2.4 with the defaults, 2.15 with 2 physics threads, 1.85 with 2 physics threads and 1 spatial worker: at the edge the solver needs its threads.",
@@ -31616,7 +31618,7 @@
       "id": "E-669",
       "kind": "speed",
       "area": "renderer",
-      "status": "open",
+      "status": "answered",
       "date": "2026-12-16",
       "title": "Pixi's own work a frame grew with E-661 (+20 % in Predator and predatorCrowd, +60 % in littleCity on CI) and pre-render's +12 %: the same calls cost 2.6 to 5.8 times the ms a second",
       "aliases": [
@@ -31632,11 +31634,12 @@
         "R-2886",
         "R-2888",
         "R-2893",
-        "R-2895"
+        "R-2895",
+        "R-2898"
       ],
       "result": "",
-      "statusText": "R-2893: Predator with detailed stats: every part of every worker slower for the same work (renderer 1.17 -> 2.3 ms, pre-render 1.41 -> 2.15, spatial 3.7 -> 4.7, physics 2.2 -> 3.8), as in FO-0 (R-2867). CI bisection (R-2886): E-563 moved work from pre-render to Pixi (+23 / -17 %), E-661 added about 20 % more to Pixi. Same functions, same counts, more ms a call: memory another core wrote is the first suspect.",
-      "next": "The WPR pass of 12-16 (cache counters: lines from another core; the scheduler's switches and ready times), v0.20.0 against main, tells shared memory from shared cores. If it is the cores, the lever is E-663."
+      "statusText": "R-2898 (WPR): the same instructions per function, 10-50 % fewer a unit of time; Pixi's sprite pack -47/-51 % with 4x the lines from another core; ready-to-running p99 31 µs (no waiting for a core); cross-CCX moves +78 %. R-2893: Predator with detailed stats: every part of every worker slower for the same work (renderer 1.17 -> 2.3 ms, pre-render 1.41 -> 2.15, spatial 3.7 -> 4.7, physics 2.2 -> 3.8), as in FO-0 (R-2867). CI bisection (R-2886): E-563 moved work from pre-render to Pixi (+23 / -17 %), E-661 added about 20 % more to Pixi. Same functions, same counts, more ms a call: memory another core wrote is the first suspect.",
+      "next": "Levers belong to other rows: fewer threads at once (E-663), less data crossing from its writer to Pixi a frame (the poses and rows pack_sprites_keyed_rows_gbuf_statics reads), or a writer and its reader on one CCX (no thread affinity in browsers)."
     },
     {
       "id": "E-670",
@@ -58367,6 +58370,24 @@
       "commits": [
         "7ae260a3"
       ]
+    },
+    {
+      "id": "R-2897",
+      "date": "2026-12-16",
+      "time": "09:32",
+      "timeFrom": "recorded",
+      "title": "Soak of v0.21.0 (play, 60 resizes, 12 kept-worker switches): nothing grew; Pixi's switch growth as in R-2710",
+      "verdict": "passed",
+      "text": "**passed: nothing grows in v0.21.0.** tests/bench/soak.mjs on v0.21.0 (fadaab8b), this PC, installed Chrome on the GTX 1650 (WebGL), 2026-12-16 09:24-09:32: Predator 1 minute of play (101 s), 60 resizes (57 s), 12 switches Predator <> balls with the workers kept (5 of 8 kept each cycle, 2 warm-up cycles first): \"OK: nothing grew\" in each phase. Over the switches: page heap 6.06 → 6.75 MB, workers 40.5 → 43.4 MB (220 KB a cycle, Pixi 12.4 → 14.4 MB of it), buffers 65.7 MB flat, 66 WebGL textures every cycle, GPU dedicated 197.6 → 197.7 MB, shared 38.6 → 38.0 MB. Pixi's growth is R-2710's (11.2 → 13.4 MB in 20 cycles, slowing): type feedback and code, not a resource. The lighting worker (new) 4.20 → 4.20 MB."
+    },
+    {
+      "id": "R-2898",
+      "date": "2026-12-16",
+      "time": "09:34",
+      "timeFrom": "recorded",
+      "title": "WPR, Predator: v0.21.0 runs the same instructions at 10-50 % fewer a unit of time (Pixi's sprite pack -47/-51 %); no thread waits for a core; cross-CCX moves +78 %",
+      "verdict": "answered",
+      "text": "**answered: E-669 is instructions running slower, not more of them and not threads waiting for a core.** WPR on this PC (Ryzen 7 4800H: 8 cores, 16 threads, two 4-core CCX), Predator crowd 2.5, installed Chrome on the GTX 1650, 6 s warm-up then an 8 s capture, v0.20.0 against v0.21.0 (fadaab8b), 2026-12-16 09:17-09:34.\n\nScheduling (CSwitch + ReadyThread, Chrome's threads busy 20 ms a second or more), v0.20.0 → v0.21.0:\n- On CPU 3 168 → 3 478 ms a second (+10 %); context switches 5 532 → 6 564 a second; preemptions 94 → 87.\n- Ready to running, weighted by switches: p50 5.7 → 5.1 µs, p90 17.8 → 13.3, p99 45 → 31: no thread waits for a free core.\n- Moves to another CPU 2 542 → 3 734 a second, to the other CCX 965 → 1 721 (+78 %): the physics threads 21 → 59 a second each, waking 80 → 210 times a second (stepSpin off, R-2879).\n\nInstructions (TotalIssues) against time (timer samples) per function, same capture: Chrome's instructions 998 567 → 933 982 samples (-6.5 %: the Box2D pool's spin, wasm-function[308], 76 382 → 13 414; every other function within a few % of v0.20.0's count), its time +4 %. Instructions per unit of time: pack_sprites_keyed_rows_gbuf_statics -47 % (0.43 → 0.83 ms a frame for the same instructions), emit_rows -31 %, collect_sprites_aloft -25 %, tickOneFsm -26 %, _scanOwnedEntities -19 %, rebuildOwnedRows -12 %, gather_batch -10 %, Box2D's solver functions -11 to -22 %.\n\nData cache refills from another core's cache (DCRefillFromSystemShared, a sample each 20 000): Chrome 10 447 → 11 031 samples (+5.6 %; the capture of v0.21.0 also caught Defender and the system, so its whole-machine total reads +57 %). The spin's 935 → 103; gather_batch 1 818 → 2 146; pack_sprites_keyed_rows_gbuf_statics 12 → 52: about 2 200 refills a frame more, at 150-200 ns across the CCX that is its whole growth (0.4 ms a frame). Pixi packs rows and poses that pre-render and spatial wrote on other cores moments before; with every worker running at once those lines come from the other CCX more often.\n\nLevers, none of them tonight: fewer threads at once (E-663), less data crossing from writer to Pixi a frame, or keeping a writer and its reader on one CCX (browsers give no thread affinity).\n\nThe other pair of captures (TotalIssues each 20 000 with timer samples, 09:18-09:24) agrees: pack_sprites_keyed_rows_gbuf_statics -51 % instructions a unit of time, emit_rows -17 %, _scanOwnedEntities -14 %, gather_batch -12 %, rebuildOwnedRows -12 %, the same instructions within 4 %."
     }
   ],
   "leads": [
