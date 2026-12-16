@@ -31122,12 +31122,14 @@
     {
       "date": "2026-12-14",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2915"
+      ],
       "result": "",
       "id": "N-671",
       "kind": "bug",
       "area": "rendering",
-      "status": "open",
+      "status": "kept",
       "title": "Predator once warned '[PRE_RENDER] no global anim for sheetId=1 animState=31 entity=40500; using INVALID textureId' beside 'the Flash pool is full': a sprite drawn one frame with an animation its sheet does not have",
       "aliases": [
         "no global anim",
@@ -31783,12 +31785,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2916"
+      ],
       "result": "",
       "id": "N-676",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "title": "A sync physics query on a worker whose own ...Async call of the same query is unread never returns: claimSync waits on a DONE slot that only that worker's event loop can release",
       "aliases": [
         "sync async same slot deadlock",
@@ -31797,6 +31801,43 @@
       ],
       "statusText": "Found 2026-12-16 by the E-666 guide agent and reproduced in Node with src/box2d/box2dSyncSlotImpl.js and a worker thread playing physics: the mixed case hung until killed, the sequential case finished. claimSync (box2dSyncSlotImpl.js) CASes IDLE to CLAIMED and Atomics.waits with no timeout while the slot is DONE; the slot goes IDLE only when the async continuation reads it, which needs the blocked worker's event loop. Slots shared: castRayClosest, castRayClosestBatch and castRayClosestAsync share one; all four LiquidFun queries share one. The guide (4173f8d6) tells users to use one form per query on a worker.",
       "next": "A thread-local count of this thread's unread async claims per slot; claimSync throws a clear Error naming both calls when it is non-zero (no hang), with a node test using the same reproduction. Off the hot path: the suites and liquidFunQueryStressScene only."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-677",
+      "kind": "bug",
+      "area": "rendering",
+      "status": "open",
+      "title": "A slot recycled between pre-render's collect and its emit draws the new entity for one frame at the old one's collected position (the other half of N-671's race)",
+      "aliases": [
+        "slot recycle one frame",
+        "spawnGen",
+        "collect emit generation",
+        "new entity old position"
+      ],
+      "statusText": "Found 2026-12-16 by N-671's code reading: pre-render's collect stashes each listed sprite's position, and the emit kernel reads the sheet and animation live with no generation check. When logic despawns an entity and a spawn finishes in the same slot (the LIFO free list makes reuse common) between the two, the row draws the new entity's sprite at the old entity's position for one frame. Since E-661 (v0.21.0) logic and pre-render overlap every frame. FRAME_OVERLAP_PLAN.md's FO-2 (a capture with spawnGen) was not built. Not seen on screen yet.",
+      "next": "BACKLOG_END_PLAN stage 0.1: a film that can show it (spawnStormScene or bulletStorm churn, filmScene --jumps at 60 and 30 Hz); then a per-slot spawn generation the collect stashes and the emit checks (the rare case to its own path), with a harness test that recycles a slot between collect and emit, and the owner scene's ABAB on pre-render."
+    },
+    {
+      "id": "E-676",
+      "kind": "speed",
+      "area": "renderer",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "bunnyMark 595 000, still camera: the opaque pass's rows (6.8 MB, a ring of two buffers) are uploaded every frame, and 121 of 137 uploads equal the frame before's: send them only when they change (BACKLOG_END_PLAN 2.1, lever B1)",
+      "aliases": [
+        "opaque rows upload unchanged",
+        "B1",
+        "opaque rows version check"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Seen 2026-12-16 20:24 with glFrameRecorder --upload-hashes (47d193e3) on bunnyMark ?bunnies=595000, installed Chrome, GTX 1650 (P0, 1785 MHz), 20 s warm-up: buffer entities-instanced-opaque-rows 3 144.5 KB a frame (69 of 137 frames; 61 equal to the frame before, 68 to its own last) and entities-instanced-opaque-rows-ring 3 099.0 KB (68 frames; 60 equal to the frame before, 67 to its own last), both from InstancedSpriteBatch._commitOpaqueRows; the poses texture (1024 x 730) 8 130.9 KB a frame, changed in every frame. So about 6.2 of 14.4 MB a frame are bytes the GPU already has, in the still case. A hashing run: no timing from it. Not known yet: the moving camera (bunnyMarkRoamStressScene, ySort 0 and 1), where the rows follow the draw order.",
+      "next": "BACKLOG_END_PLAN 2.0 first (the kit on bunnyMark and on bunnyMarkRoam ySort 0/1: are the rows unchanged once the camera moves? what share of Pixi's 12.8 ms is this upload, in the GL call and in Chrome's GPU process?), then 2.1: skip the upload when the kernel's rows equal the ring slot's last ones (a version or a cheap compare), golden test bit for bit; capacity three runs a side on bunnyMark and both roam rows, ABAB at 595 000."
     }
   ],
   "records": [
@@ -58643,6 +58684,24 @@
       "title": "measure:all v0.21.0 against v0.22.0 on GitHub: nothing moved past its limit, tests green; bodyForceCall's -9.9 % is noise (same code and wasm)",
       "verdict": "answered",
       "text": "**answered: v0.22.0 (c8a2a990) moves nothing on GitHub's machines against v0.21.0 (fadaab8b); tests green.** measure:all on GitHub, 73 jobs, 64 VMs; saved as docs/internal/measures/2026-12-16-measure-v0-21-0-v0-22-0.json (124 kernels, 18 scenes). BACKLOG_END_PLAN.md stage 0.3's last row.\n\n- Scenes (STEP_MS - WAIT_MS, nothing drawn, 4 VMs a machine, source and bundle): no worker of bunnyMark, predator, predatorCrowd, boids, decals, particleEmit or ray past its limit. The largest moves stay inside it: boids logic -12.9 % (limit 14.8, 0 of 4 VMs slower), predator physics -9.5 % (limit 48.4), predator logic +6.9 % (limit 26.2), bunnyMark renderer -4.1 % (limit 7.0, 0 of 4).\n- Kernels (`measures.mjs compare :a :b`, 621 cases): one case moved on most machines, bodyForceCall's call loop -9.9 % (-23.2, -0.7, -16.7, -30.3, +10.4 % by CPU). Noise: its code (tests/bench/bodyForceCallMicrobench.mjs and its libs) and the box2dWasm.wasm/.js it loads are byte-identical on both sides (no wasm or src/box2d glue change between the tags; physicsHostImpl.js, which changed, is not loaded by it). waitSpinNotify's p99 latencies swing as in every earlier measure:all.\n- Tests: node 4 961 of 4 965 passed (4 skipped), 0 failed, on Linux x64, Linux ARM, Windows x64 and Windows ARM; demos 228/228. Race stress: no engine case bad on any machine (controls as always).\n- Demos on SwiftShader (health job, before 7e1c539f's WebGL route): badPiggiesScene and burningBoxesScene 0 fps again (E-671; neither can draw with WebGL).\n- ciMeasure.mjs `wait` extracted the results and then failed to delete its results.tar (ENOENT on Windows, the tar already gone): the fetch worked; the ref was deleted by hand."
+    },
+    {
+      "id": "R-2915",
+      "date": "2026-12-16",
+      "time": "20:22",
+      "timeFrom": "recorded",
+      "title": "N-671 fixed: a slot recycled between pre-render's collect and emit, the warning re-read the finished pair; it now warns only a live, still-broken pair; 0 of 20 Predator runs at crowd 2.5",
+      "verdict": "kept",
+      "text": "**kept (fixed, the warning); the race behind it explained, its other half filed as N-677.** BACKLOG_END_PLAN.md stage 0.2.\n\nThe code reading (read-only agent, 2026-12-16): entity 40500 at crowd 1 is DropMoney's slot 975 (pools in registration order: Flash 0-1023, House, TallLight, Civilian, Tree, Barrel, Rock, Fire, Explosion, MySoldier, Destination, then DropMoney 39525-40524; the free list's interleave of 8 makes 975 the 4th money ever spawned). Sheet 1 is bigAtlas and its animation 31 is 'money' (decoded from demos/img/baked/PredatorScene/bigAtlas.bin): the pair every DropMoney has, so (1, 31) can never fail the lookup. The kernel failed on (1, 65535): logic recycled the slot while pre-render built its frame. Pre-render's collect listed the money lying there; a soldier picked it up (despawn: the slot on top of the LIFO free list) and a death dropped money into the same slot; the spawn's reset writes animationState 65535, then setSprite writes the sheet before the animation (spriteRenderer.js setSpriteAt), and the emit kernel (preRenderEmit.c sprite_row, which reads both columns live and trusts the collect's list) read the row between the two stores. `_emitWarn` then read the columns again, after setSprite had finished, and printed the good pair. The row drew nothing that frame, which is right for a slot whose collect and emit saw two entities. E-661 did not lengthen the window; since v0.21.0 the overlap of logic and pre-render happens every frame instead of only when a frame overran (the warning itself predates it: 2958802c, 12-14).\n\nThe fix (src/workers/preRenderWorker.js `_emitWarn`, the rare path only): the missing-animation warning fires only when the slot is live (Transform.active 1), its sheet is set, and the live pair still has no animation. A real broken pair still warns and names the entity. Test: tests/node/spriteSlotRecycleDuringEmit.test.js (bootEmitWorker, the real collect, queue, kernel and _emitWarn; logic's writes put between the collect and the emit and inside the kernel's call): on the old code it fails exactly like Predator ('sheetId=1 animState=1 entity=2', a valid pair), and shows the kernel listed the warning and the row drew nothing; with the fix it passes. preRenderEmitWasm.test.js's setup now marks its entities live (Transform.active.fill(1)).\n\nThe runs: 20 Predator runs at `crowd=2.5` (installed Chrome, GTX 1650, headed, 15 s warm-up + 45 s, main 9f87d919, before the fix, 19:53-20:16): the warning in 0 of 20; 'the Flash pool is full' in 20 of 20 (and 'bullet.maxImpactsPerFrame' reached). The race is rare (setSprite's window is tens to hundreds of ns): 0 in 20 fits the reading. The 60-minute soak (soak.mjs now counts pre-render's warnings) runs at the end of the evening's queue; with the fix, any such warning there is a real broken pair and reopens the row.\n\nNot fixed here: the other half of the same race, N-677."
+    },
+    {
+      "id": "R-2916",
+      "date": "2026-12-16",
+      "time": "20:22",
+      "timeFrom": "recorded",
+      "title": "N-676 fixed: a sync claim beside this thread's own unread Async claim throws instead of waiting forever",
+      "verdict": "kept",
+      "text": "**kept (fixed).** src/box2d/box2dSyncSlotImpl.js: a WeakSet of the slots this thread's own `...Async` calls hold (added at claimAsync's claim, removed at release); claimSync, on its slow path only (the slot not IDLE), throws a WeedJS error naming the rule (\"use one form per query on a thread\", the shared slots listed) instead of an Atomics.wait that could never end. The fast path (slot IDLE) is unchanged; release does one WeakSet.delete per query, off any per-entity loop. tests/node/box2dSyncAsyncSameSlot.test.js runs the case in a worker thread: on the old code it hung (the test's 3 s timeout), now it throws and the slot works again once the async call has read its answer. The guide and the JSDoc now say \"throws\" where 4173f8d6 said \"never returns\". sceneResetKept.mjs names the WeakSet (an entry goes with its slot's memory when a scene change cuts an async call off). Suites: node and demos green."
     }
   ],
   "leads": [
