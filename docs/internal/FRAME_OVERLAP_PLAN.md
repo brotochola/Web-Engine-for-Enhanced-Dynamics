@@ -1,5 +1,15 @@
 # A pipeline across the workers (E-661): a plan
 
+**Where it ended (2026-12-15 night, R-2867 to R-2872; the register is ahead of this file).** FO-0 is done (R-2867): the
+free pipe gains only where pre-render and Pixi limit (keyedPack +18 % capacity), and physics-, spatial- and GPU-bound
+scenes hold the same. The owner's decision (R-2869): each worker on the frame's path gets the whole vsync, so the waits
+go instead of building the pipeline. All three are removed on branch `e661-remove-waits` (not merged until the owner
+says): `renderer.waitForQueue` (11a01cb1), `physics.waitForLogic` (433ad2ab) and `preRender.waitForPose`
+(cf0e5584), each measured alone first (R-2868, R-2871); the pose setters send only the axes they wrote (24fac202), or a
+step's export between two setters lost a teleport. Box2D's sync queries stay, with a warning in the guide (DX-QUERYHOOK
+and DX-GRIDQUERY are their follow-ups). FO-2 to FO-8 (the capture ring, the staged stages) are not built. The rest of
+this file is the plan as written before FO-0.
+
 Status: plan only, 2026-12-15, read on main `814d5ae0`. Rewritten for the owner's direction of R-2865. Nothing built
 or measured for it. FO-0 comes first, across every kind of scene, and can narrow or stop the plan.
 

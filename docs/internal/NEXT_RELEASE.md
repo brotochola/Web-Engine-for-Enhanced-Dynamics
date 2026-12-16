@@ -28,6 +28,20 @@ it. In Predator's heavy case pre-render's step fell 35 to 40 % (21 % on the Rade
   sweep in pre-render went from 6.00 to 3.10 ms a frame; the lighting worker now does it.
 - **The performance panel shows each worker's mean step over the frames since its last refresh**, not the last
   frame's: a worker that works every other frame no longer reads 0.01 ms.
+- **No worker waits for another inside a frame** (R-2869). Physics, pre-render and the renderer each have the whole
+  refresh for their own work: physics steps what the logic workers wrote by the time it starts, pre-render draws the
+  newest pose, the renderer the newest queue. The config keys `physics.waitForLogic`, `preRender.waitForPose` and
+  `renderer.waitForQueue` are gone.
+  - An input reaches the screen about a frame later: 33 to 39 ms in the scenes measured.
+  - Where pre-render and the renderer together did not fit a frame, it now draws 60: keyedPack holds 18 % more sprites
+    (345 000-370 000 to 415 000-430 000), and at 400 000 draws 60 frames a second instead of 58.7.
+  - Elsewhere the frames are the same and Predator holds as many people, but the workers now run at the same time and
+    share the cores: in Predator with 38 000 entities each worker's own step grows (physics 3.3 to 4.3 ms) and the CPU
+    a frame 13 to 18 %.
+  - Box2D's synchronous queries (`Box2d.queryAABB`, `overlapCircle`, the ray casts, LiquidFun's) make the logic
+    worker wait for physics's step when asked during it. `Ray` and the neighbour lists wait for nothing.
+- **Fixed: a teleport could be lost.** `this.x = a; this.y = b` sent the second command with the x read back from a
+  column physics may just have written; each setter now sends only what it changed.
 
 In v0.20.0 (since v0.19.0):
 
