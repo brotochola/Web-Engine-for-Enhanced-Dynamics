@@ -31361,7 +31361,9 @@
         "R-2885",
         "R-2886",
         "R-2888",
-        "R-2894"
+        "R-2894",
+        "R-2895",
+        "R-2896"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -31629,7 +31631,8 @@
         "R-2885",
         "R-2886",
         "R-2888",
-        "R-2893"
+        "R-2893",
+        "R-2895"
       ],
       "result": "",
       "statusText": "R-2893: Predator with detailed stats: every part of every worker slower for the same work (renderer 1.17 -> 2.3 ms, pre-render 1.41 -> 2.15, spatial 3.7 -> 4.7, physics 2.2 -> 3.8), as in FO-0 (R-2867). CI bisection (R-2886): E-563 moved work from pre-render to Pixi (+23 / -17 %), E-661 added about 20 % more to Pixi. Same functions, same counts, more ms a call: memory another core wrote is the first suspect.",
@@ -31648,7 +31651,8 @@
       "refs": [],
       "records": [
         "R-2885",
-        "R-2891"
+        "R-2891",
+        "R-2896"
       ],
       "result": "",
       "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885): every machine.",
@@ -31668,7 +31672,8 @@
       "refs": [],
       "records": [
         "R-2885",
-        "R-2892"
+        "R-2892",
+        "R-2896"
       ],
       "result": "",
       "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885).",
@@ -58341,6 +58346,27 @@
       "title": "Heap pass of 97 scenes and 70 s heap on 6, v0.20.0 against v0.21.0: no engine worker spends on GC, the same or fewer bytes a frame",
       "verdict": "answered",
       "text": "**answered: no engine worker spends on GC.** profileSceneSweep's heap pass (sampling heap profiler, 97 scenes, v0.21.0 at fadaab8b, this PC, 2026-12-16 08:30-08:56): every scene ran. GC time a second (the CPU pass's column): at most 2.2 ms/s (buenosAiresScene's main thread while it spawns), every engine worker under 0.5 ms/s except logic in buenosAires, littleCity, Predator and bunnyMark (0.7-1.2 ms/s, mostly the scenes' own code: littleCity's cityPerson.tick alone 121 KB a frame); v0.20.0's sweep reads the same (1.9 ms/s at most).\n\nThe engine's own sites, summed over the scenes:\n- Every worker's frame bookkeeping (_runFrame, updateFrameTiming, addFrame, _writeFrameMeters): 60-150 B a frame each, in every scene: heap numbers from code that runs once a frame and stays in Maglev.\n- Pre-render's _collectVisibleEntitiesWasm: 300-420 B a frame (248 KB/s in mamushkaDig).\n- sunStreetScene's lights: binLightTiles 2.6 KB a frame, visibleLights.collect 2.0 KB on Pixi and 2.0 KB on the lighting worker, lampMap.readTiles 1.8 KB, computeVisibleLights 1.5 KB, packLightData 1.4 KB.\n- retimeAnimationAt (setAnimationSpeed from a game's tick): 13 KB a frame in littleCity (788 KB/s), a heap number a call.\n- buenosAiresScene was still spawning in the window (decorationChunks' sort 3.1 MB/s, convexHull3D 3.0 MB/s, spatial's rebuilt rows 0.5 MB/s): load, not steady.\nNone of these is a measurable share of a frame; they stay as candidates for a pass on per-frame garbage, not a fix tonight.\n\nAfter 70 s of warm-up (6 scenes, v0.20.0 against v0.21.0, 08:56-09:12), bytes a frame by worker, v0.20.0 → v0.21.0: the same or less in every worker of every scene. Predator: Pixi 1 394 → 1 040, physics 633 → 456, pre-render 598 → 590, logic 921 → 1 011, spatial 196 → 217, misc (particle) 158 → 135, lighting (new) 275. lpcBlast: pre-render 576 → 165 with the lighting worker's 508. littleCity's logic 132 KB a frame both sides (the scene's own code). No growth from E-661 or the lighting worker."
+    },
+    {
+      "id": "R-2895",
+      "date": "2026-12-16",
+      "time": "09:17",
+      "timeFrom": "recorded",
+      "title": "GPU stage: the GPU draws the same in v0.21.0 (GTX and Radeon); Chrome's GPU process main thread 200 -> 342 ms a second for the same calls",
+      "verdict": "answered",
+      "text": "**answered: the GPU draws the same; Chrome's GPU process spends more CPU on it.** The night's GPU stage (2026-12-16 09:12-09:17, one run a side, v0.20.0 against v0.21.0 at fadaab8b):\n\nglFrameRecorder --gpu-draws, GPU time in draws a frame (timer query a draw), v0.20.0 → v0.21.0:\n- Installed Chrome on the GTX 1650 (WebGL, the card at P3, 510-540 MHz): Predator crowd 2.5 4.886 → 5.176 ms (21.7 draws a frame against 19.1: the screen pass drew 14.0 against 11.8 in this run), bunnyMark 4.991 → 4.980, littleCity 2.656 → 2.461, lightBench 3.830 → 3.526, sunStreet 3.594 → 3.598.\n- Playwright's Chromium on the Radeon: Predator 5.000 → 4.982 (13.5 draws against 18.3: the run-to-run spread of the screen pass goes both ways), bunnyMark 15.77 → 15.86.\n- Uploads a frame the same (Predator 905 KB of buffers, 836 KB of textures both sides); GL calls a frame the same within the draws' spread.\n\ngpuProcessTrace (Predator crowd 2.5, installed Chrome): the GPU process's main thread 200 → 342 ms a second, CommandBufferService:PutChanged (running Pixi's GL commands) 127.5 → 238.0 ms/s for 199 → 233 flushes a second, SwapBuffers 30.8 → 43.9, the compositor thread 55 → 74, the IO thread 25 → 36 for the same 1 730-1 757 messages. The same calls costing more, as in every worker (E-669): the GPU process shares the cores with the engine's threads, now all at once. 5.7 ms a frame on its main thread, far from the frame's 16.7."
+    },
+    {
+      "id": "R-2896",
+      "date": "2026-12-16",
+      "time": "09:40",
+      "timeFrom": "recorded",
+      "title": "measure:all v0.21.0 against main (the night's fixes) on GitHub: nothing moved, tests green on Node 22",
+      "verdict": "answered",
+      "text": "**answered: the night's fixes move nothing on GitHub's machines; the tests pass on Node 22.** measure:all v0.21.0 (fadaab8b) against main at 44484d24 (E-665's wake meter, E-668's bullet ends, E-670's decal buckets), 73 jobs, 64 VMs; saved as docs/internal/measures/2026-12-16-measure-v0-21-0-main-12-16.json.\n- Kernels: 116 on both sides, none faster or slower on any machine (medians -0.1 to +0.0 %).\n- Scenes (STEP_MS - WAIT_MS, nothing drawn, 4 VMs a machine): no worker of bunnyMark, predator, predatorCrowd, decals, particleEmit or ray past its limit, from the source or the bundle.\n- Tests: node 4 959 of 4 963 passed (4 skipped), 0 failed, on Linux x64, Linux ARM, Windows x64 and Windows ARM; demos 228/228. decalStamps passes on Node 22 now (E-670).\n- Scenes on SwiftShader: badPiggiesScene and burningBoxesScene drew 0 fps this time (\"A valid external Instance reference no longer exists\", then createBuffer with mappedAtCreation refused), gearChain and ySortOverlay drew (6 fps), destructibleTerrain 0 again: the same E-671, and which WebGPU scene loses its device changes from run to run.",
+      "commits": [
+        "7ae260a3"
+      ]
     }
   ],
   "leads": [
