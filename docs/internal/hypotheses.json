@@ -31360,7 +31360,8 @@
         "R-2884",
         "R-2885",
         "R-2886",
-        "R-2888"
+        "R-2888",
+        "R-2894"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -31672,6 +31673,23 @@
       "result": "",
       "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885).",
       "next": "Run those three with ?renderer=webgl on CI, or find what loses the device (a texture over the software limits)."
+    },
+    {
+      "id": "E-672",
+      "kind": "js",
+      "area": "loading",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "Bake-time OSR exits still in the sweep's last seconds: spriteMaps (fixOutline :151, normalsFromHeight :199), frameBase (:101, :144, :155), floorNormals :154 (174 a run), twinPage (:78, :83, :169)",
+      "aliases": [
+        "bake OSR exits",
+        "twin page deopts",
+        "spriteMaps deopts"
+      ],
+      "refs": [],
+      "records": [],
+      "statusText": "The deopt pass of 2026-12-16 (v0.21.0, 97 scenes) counted them in buenosAiresScene, floorReliefScene, lightBenchScene, sunShadowMapStressScene and selfShadowStressScene: texture preparation (twin pages of heightAndNormal maps, outlines, normals from heights, contacts) on the main thread, still going in the window. None of these functions is 2 % of any worker's time there: load time, not a frame's. Same mechanism as tilemapGid's (N-466, R-2060: nested pixel loops, the inner one OSR-compiled and left once a row).",
+      "next": "Time the bake of those scenes (the twin pages' build, ms); if it is more than a few hundred ms, one loop over the pixels per pass (x wraps to the next row) as in tilemapGid, with a parity test on a real atlas."
     }
   ],
   "records": [
@@ -58314,6 +58332,15 @@
       "title": "Predator's per-frame growth in v0.21.0 is contention: every part of every worker slower, same work",
       "verdict": "answered",
       "text": "**answered: contention, not new code.** Predator (crowd 2.5) with the renderers' detailed stats, two runs a side, v0.20.0 against v0.21.0, own time a frame (STEP_MS − WAIT_MS and its parts):\n- renderer 1.17 → 2.25-2.35 ms: SPRITES_MS 0.30 → 0.69, PRESENT 0.125 → 0.23;\n- pre-render 1.41 → 2.15 ms: COLLECT 0.64 → 1.09, EMIT 0.485 → 0.98;\n- spatial 3.7 → 4.7 ms with the same NEIGHBOR_CHECKS;\n- physics 2.2 → 3.8 ms (BOX2D 1.75 → 3.05; awake bodies 5 740 → 6 830, stepSpin off);\n- logic 0.65 → 0.9 ms.\nThe same visible sprites and entities both sides. The CPU sweep's detail shows nearly every Pixi function 1.5-4× slower, Pixi's own bind and draw included, with no new code on their path; Pixi with no new queue does not repack (shouldDrawFrameLockedPasses). FO-0 (R-2867) saw the same with only the waits off (predatorCrowd pre-render 2.34 → 4.39). Every worker now runs at once on the 8 cores / 16 threads (SMT siblings, clocks, the shared L3), so each one's work takes longer. The lever is E-663 (worker threads by the cores' count); that is the owner's decision."
+    },
+    {
+      "id": "R-2894",
+      "date": "2026-12-16",
+      "time": "09:12",
+      "timeFrom": "recorded",
+      "title": "Heap pass of 97 scenes and 70 s heap on 6, v0.20.0 against v0.21.0: no engine worker spends on GC, the same or fewer bytes a frame",
+      "verdict": "answered",
+      "text": "**answered: no engine worker spends on GC.** profileSceneSweep's heap pass (sampling heap profiler, 97 scenes, v0.21.0 at fadaab8b, this PC, 2026-12-16 08:30-08:56): every scene ran. GC time a second (the CPU pass's column): at most 2.2 ms/s (buenosAiresScene's main thread while it spawns), every engine worker under 0.5 ms/s except logic in buenosAires, littleCity, Predator and bunnyMark (0.7-1.2 ms/s, mostly the scenes' own code: littleCity's cityPerson.tick alone 121 KB a frame); v0.20.0's sweep reads the same (1.9 ms/s at most).\n\nThe engine's own sites, summed over the scenes:\n- Every worker's frame bookkeeping (_runFrame, updateFrameTiming, addFrame, _writeFrameMeters): 60-150 B a frame each, in every scene: heap numbers from code that runs once a frame and stays in Maglev.\n- Pre-render's _collectVisibleEntitiesWasm: 300-420 B a frame (248 KB/s in mamushkaDig).\n- sunStreetScene's lights: binLightTiles 2.6 KB a frame, visibleLights.collect 2.0 KB on Pixi and 2.0 KB on the lighting worker, lampMap.readTiles 1.8 KB, computeVisibleLights 1.5 KB, packLightData 1.4 KB.\n- retimeAnimationAt (setAnimationSpeed from a game's tick): 13 KB a frame in littleCity (788 KB/s), a heap number a call.\n- buenosAiresScene was still spawning in the window (decorationChunks' sort 3.1 MB/s, convexHull3D 3.0 MB/s, spatial's rebuilt rows 0.5 MB/s): load, not steady.\nNone of these is a measurable share of a frame; they stay as candidates for a pass on per-frame garbage, not a fix tonight.\n\nAfter 70 s of warm-up (6 scenes, v0.20.0 against v0.21.0, 08:56-09:12), bytes a frame by worker, v0.20.0 → v0.21.0: the same or less in every worker of every scene. Predator: Pixi 1 394 → 1 040, physics 633 → 456, pre-render 598 → 590, logic 921 → 1 011, spatial 196 → 217, misc (particle) 158 → 135, lighting (new) 275. lpcBlast: pre-render 576 → 165 with the lighting worker's 508. littleCity's logic 132 KB a frame both sides (the scene's own code). No growth from E-661 or the lighting worker."
     }
   ],
   "leads": [
