@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15",
+  "updated": "2026-12-16",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -31343,7 +31343,9 @@
         "R-2866",
         "R-2867",
         "R-2868",
-        "R-2869"
+        "R-2869",
+        "R-2871",
+        "R-2872"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -57856,6 +57858,30 @@
       "text": "Fixed in 79769fb9: the guide and types now say what the code does in the fifteen places listed (two of the seventeen findings were already right). JSDoc only in src/core (joint.js, navGrid.js, flash.js). Left: the 0.85 comments in preRenderWorker.js and inspectorFormat.js, logicWorker.js \"DETERMINISTIC MODULO\", getHeadingAxes JSDoc angle.",
       "commits": [
         "79769fb9"
+      ]
+    },
+    {
+      "id": "R-2871",
+      "date": "2026-12-15",
+      "time": "23:47",
+      "timeFrom": "recorded",
+      "title": "Physics's and pre-render's waits alone: frames and Predator's capacity equal (2.75 / 2.75 / 2.65), CPU a frame +13 % and +18 % in predatorCrowd; fewer threads cut the free pipe's CPU 26 %",
+      "verdict": "answered",
+      "text": "Each wait left of E-198's chain off alone, R-2869's follow-up. Branch e661-remove-waits at a324dc1e (Pixi's wait for the queue already removed, 11a01cb1), one build both sides, --pool, --src, --full-rev, --input-every 50, 4 pairs each; A = the waits on (today), B = the knob off.\n\npredatorCrowd (crowd 2.5), B = ?waitForLogic=0 (physics does not wait for logic): presented 60.1 = 60.1, drawn 60.1 = 60.1. Each worker's own step (STEP_MS - WAIT_MS) up: logic 1.13 -> 1.53 ms, physics 3.28 -> 4.31, renderer 2.90 -> 3.34, spatial 5.36 -> 5.92, pre-render 2.34 -> 2.46; CPU a frame 40.2 -> 45.4 ms (+12.9 %, 4/4). Awake bodies within 25 %.\n\npredatorCrowd, B = ?waitForPose=0 (pre-render does not wait for the pose): presented and drawn 60 = 60. Pre-render 2.36 -> 3.87 ms, renderer 2.98 -> 3.39, logic 1.21 -> 1.37; CPU a frame 40.6 -> 47.7 ms (+17.6 %, 4/4). B's battle had 53 % more awake bodies (2190 -> 3359): physics and spatial not judged, and part of the CPU is that.\n\nliquidfunQuery (catalog load), B = ?waitForLogic=0: 60 = 60 fps; physics's own step 3.42 -> 5.88 ms (it now answers logic's queries inside its step, where before it answered them while it waited); logic 0.15 = 0.14; CPU +9.0 % (4/4).\n\nnav (catalog load), B = ?waitForLogic=0: equal (particle 3.98 -> 4.02 ms, CPU +2.6 %, 2/4).\n\nThe owner's thread test (R-2869), predatorCrowd with no waits (A = ?frameChain=0: 4 physics threads, 2 spatial workers) against the same with fewer threads (B = &physicsWorkers=2&spatialWorkers=1): CPU a frame 50.3 -> 37.5 ms (-25.6 %, 4/4); physics 4.91 -> 4.61 ms with half the solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (+38 %, one worker instead of two). The runner calls it FAIL (load) only because one spatial worker counts its entities differently (ENTITIES_PROCESSED). Reading: the engine asks for more threads than the machine runs at once (8 cores, 16 logical); with every worker starting on the vsync they share cores, and fewer threads make each faster. Still above the chain's (physics 2.62, pre-render 2.34 in R-2867): not all of the pipe's cost.\n\nCapacity, Predator (runCapacity, zoom=0.216, one search a side, the same build): waits on 2.75 (2.85 fails on physics p99 21 ms); ?waitForLogic=0 2.75 (2.85 fails, physics p99 21 ms); ?waitForPose=0 2.65 (2.75 failed its retest on physics p99 18.0 ms). R-2867's two searches of one side read 2.9 and 2.8: the -4 % of the pose wait is within that spread.\n\nVerdict: neither wait changes the frames presented or Predator's capacity; without them each worker's own step and the CPU a frame grow (+13 % and +18 % in predatorCrowd) because more threads run at once, and fewer engine threads take most of that back. By the owner's rule (R-2869) both waits go."
+    },
+    {
+      "id": "R-2872",
+      "date": "2026-12-16",
+      "time": "00:03",
+      "timeFrom": "recorded",
+      "title": "The three waits removed on branch e661-remove-waits (11a01cb1, 433ad2ab, cf0e5584); the pose setters' lost-teleport race fixed first (24fac202)",
+      "verdict": "note",
+      "text": "R-2869's removals, on branch e661-remove-waits (the owner: no merge to main until he says), suites green (node 4952, demos 228):\n- 11a01cb1: renderer.waitForQueue removed (Pixi draws the queue pre-render published a vsync earlier; R-2868 measured it).\n- 24fac202: the pose setters send only the axes they wrote (NaN for the rest, which physics takes from the body). Found while removing physics's wait: set x, set y, setPosition and tweens sent the whole pose read back from the columns they had just written, and those columns are Box2D's export channels; with physics stepping beside logic's frame, an export between `this.x = a` and `this.y = b` made the second command carry physics's x and undo the first (a teleport lost; physicsStepMidLogic.test.js shows the old command losing it, the new one keeping both). set rotation sent its columns read back too; it sends the cos and sin it computed. set x stays at 67 bytes of bytecode (poseXMovedAt and poseYMovedAt, named to sort under gameObject.js's 128th import cell).\n- 433ad2ab: physics.waitForLogic removed (R-2871: frames and capacity equal; each worker's own step and the CPU a frame up). The frame chain's bell is spatial's alone (spatial.startOn 'logicDone'); a query post no longer rings it. Box2D's sync queries stay; PHYSICS.md says a query asked while physics steps waits for the step, and points at Ray and the neighbour lists.\n- cf0e5584: preRender.waitForPose removed (R-2871: frames equal, capacity 2.75 -> 2.65 within the searches' spread).\nLogic's wait for the page's frame (logic.waitForInput, under 1 ms) and spatial's startOn 'logicDone' are the waits left; neither is on the frame's path between two workers' outputs.\nOpen, for the owner: R-2871's thread test (fewer engine threads cut the free pipe's CPU a frame 26 % in predatorCrowd) suggests default thread counts below the cores' count; not filed as a row yet.",
+      "commits": [
+        "11a01cb1",
+        "24fac202",
+        "433ad2ab",
+        "cf0e5584"
       ]
     }
   ],
