@@ -393,11 +393,11 @@ export const OTHER_FINDINGS = [
   {
     id: 'subMsWaits', title: 'Atomics.wait under 1 ms (V8 spins a whole core on Windows)',
     evidence: 'logic beforeUpdate waits on frameChain[1] with min(T/8, 0.95) ms, sub-ms by design (logicWorker.js:1085-1089, E-341); '
-      + 'pre-render _waitForPose runs when budget > 0.5 ms, so a 0.5-1 ms budget spins (preRenderWorker.js:2284-2289; '
-      + 'Pixi\'s _waitForQueue and physics\' bell loop, which waited `left` ms, under 1 ms near its end, did too until R-2869 took them out). '
+      + 'pre-render _waitForPose and Pixi _waitForQueue, which ran when budget > 0.5 ms, and physics\' bell loop, which waited `left` ms, '
+      + 'under 1 ms near its end, spun the same way until R-2869 took them out. '
       + 'Per E-341 (not verified) the spin loops on SleepConditionVariableSRW(0) and may retake V8\'s process-wide waiter mutex, which the notifier needs too; it does not reread the word, so it is CPU, not line traffic.',
     confirm: 'cswitchStats.mjs on a CSwitch/ReadyThread capture: CPU ms/s of the waiting thread while it waits; WAIT_MS against the band',
-    fix: 'pre-render: wait only when budget >= 1 ms or not at all (skip the 0.5-1 band); logic: E-341',
+    fix: 'logic: E-341 (the other three waits are gone, R-2869)',
   },
   {
     id: 'spinLocks', title: 'CAS spin locks and lap waits with no Atomics.pause and no bound',

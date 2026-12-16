@@ -1057,12 +1057,6 @@ export const LAYER_DEFAULTS = Object.freeze({
 // ============================================================================
 
 export const PRE_RENDER_DEFAULTS = Object.freeze({
-  /**
-   * E-198: when the physics pose of this vsync is not out yet as a frame starts, pre-render waits for it (up to the
-   * frame less its own work and room for Pixi) instead of drawing the one physics published a vsync earlier: a frame
-   * less from an input to the screen in a scene with bodies. A wait that times out turns the waits off for two seconds.
-   */
-  waitForPose: true,
   noLimitFPS: false,
   fixedFps: 0,
   /**
