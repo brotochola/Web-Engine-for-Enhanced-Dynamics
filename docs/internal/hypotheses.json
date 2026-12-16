@@ -31487,6 +31487,9 @@
         "ray parity",
         "weedjs queries instead of box2d",
         "queryAABB grid"
+      ],
+      "records": [
+        "R-2917"
       ]
     },
     {
@@ -31857,6 +31860,43 @@
       ],
       "statusText": "Seen 2026-12-16 20:23 in two stills of the new inputsTogetherScene (a93e5e13) at 1920x1080, installed Chrome, GTX 1650, WebGL, workers at 60 Hz, main 7564532a. follow=circle (movers moved by Transform): the circle mover's cyan decoration at (+19, +42) from its sprite instead of (0, +48) and its halo at (+67, -6) instead of (+48, 0), both shifted the same ~20 px along the motion; the line mover's decoration at (0, +28) and halo at (+48, -20), 20 px along its motion (up). Mesh (0, -48), trail (-48, 0) and the camera (the followed sprite at the canvas centre) agree with the sprite. kinematic=1 (poses from physics): decorations at (0, +48) on both, the halo still ~20 px ahead. Stills only: the film (filmScene, offsets per frame, 60 and 30 Hz, both GPUs and backends) decides whether the offset is constant, and a film --vs v0.20.0 whether E-661 brought it.",
       "next": "Film inputsTogetherScene (offsets.mjs per frame); read where an attached decoration and a light's halo take their parent's pose (which frame) against the sprite's pose; fix so all of an entity's drawn parts come from one frame, with a test; the lighting worker's pool may stay 1-2 frames late by design (E-563), the halo is drawn with the sprites."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-679",
+      "kind": "bug",
+      "area": "spatial",
+      "status": "open",
+      "title": "Ray disagrees with itself and with Box2D at the edges: Ray.cast and castWithInfo answer the same ray differently for a body outside the world rectangle; a ray starting inside a polygon hits at 0 and cast returns -1; a polygon's skin (Collider.radius) is ignored",
+      "aliases": [
+        "ray outside world",
+        "ray starts inside",
+        "polygon skin ray",
+        "castWithInfo maxDist"
+      ],
+      "statusText": "Found 2026-12-16 by DX-GRIDQUERY's parity test (f7e920af, todo cases 3 to 5 with their numbers): outside the world rectangle cast, linecast and castAll miss 5 of 6 probe rays Box2D hits, castWithInfo hits 2 of those 5 (its entry test uses maxDist, Infinity by default, instead of the ray's length); a ray starting inside a polygon or compound hits at 0 and Ray.cast returns -1 (the wall behind never seen), a turned box is hit on its far side at 43.4 px, Box2D passes over the start shape; a 6 px polygon skin: 31 of 41 rays hit up to 5.5 px late, 4 missed.",
+      "next": "Decide each with the owner where it is a behaviour choice (a start inside a shape: pass over it as Box2D does?); fix the plain inconsistency first (cast and castWithInfo use the same entry test, the ray's length), turning the parity test's todo into a pass; Ray's JS walk and the C kernel (rayWasm.test.js) together."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-680",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "title": "A compound body re-shaped at run time (replacePolygons) may lose its layer, mask and group in Box2D: its new shapes get b2DefaultShapeDef and the filter is re-applied only when the FILTER flag is set",
+      "aliases": [
+        "replacePolygons filter",
+        "reshape loses filter",
+        "compound filter lost"
+      ],
+      "statusText": "Read in the code 2026-12-16 by DX-GRIDQUERY's agent, not run: body_add_shape_polygon/box/circle create shapes with b2DefaultShapeDef (category 1, mask all, no sensor); weedjsPost re-applies the entity's filter only with the FILTER flag, and replacePolygons marks GEOMETRY|MASS only.",
+      "next": "A node test on the shipped wasm (queryParityWorld.mjs builds bodies as weedjsPost does): a body on layer 3 with a mask, replacePolygons, then a query or contact that should be filtered; if it is lost, set FILTER with GEOMETRY (or re-apply the filter on any re-shape), keeping both Box2D builds."
     }
   ],
   "records": [
@@ -58721,6 +58761,18 @@
       "title": "N-676 fixed: a sync claim beside this thread's own unread Async claim throws instead of waiting forever",
       "verdict": "kept",
       "text": "**kept (fixed).** src/box2d/box2dSyncSlotImpl.js: a WeakSet of the slots this thread's own `...Async` calls hold (added at claimAsync's claim, removed at release); claimSync, on its slow path only (the slot not IDLE), throws a WeedJS error naming the rule (\"use one form per query on a thread\", the shared slots listed) instead of an Atomics.wait that could never end. The fast path (slot IDLE) is unchanged; release does one WeakSet.delete per query, off any per-entity loop. tests/node/box2dSyncAsyncSameSlot.test.js runs the case in a worker thread: on the old code it hung (the test's 3 s timeout), now it throws and the slot works again once the async call has read its answer. The guide and the JSDoc now say \"throws\" where 4173f8d6 said \"never returns\". sceneResetKept.mjs names the WeakSet (an entry goes with its slot's memory when a scene change cuts an async call off). Suites: node and demos green."
+    },
+    {
+      "id": "R-2917",
+      "date": "2026-12-16",
+      "time": "20:40",
+      "timeFrom": "recorded",
+      "title": "DX-GRIDQUERY: parity test of Ray and the Grid against Box2D (closest hit within 0.0008 px on 8 000 rays); 8 gaps listed for the owner",
+      "verdict": "answered",
+      "text": "**answered (the parity test and the list of gaps; the box query waits for the owner's word on its shape, API_PROPOSALS_2026-12.md section 2).** f7e920af: tests/node/gridQueryParity.test.js builds one world twice (WeedJS: real Collider.makePolygon, replacePolygons, setChain, binned into the Grid; Box2D: bodies as weedjsPost.js makes them on the shipped wasm, the same float32 poses), 4 pass, 8 todo with their numbers.\n\nParity holds: Ray.castWithInfo against castRayClosest over 8 000 rays (circles, offset circles, boxes, turned and offset polygons, compound L shapes, open and loop chains, long walls): same entity, distance and point, largest error 0.0008 px; castAll against castRayAll on 2 000 rays (same entities, same nearest distance); Ray's layer mask against Box2D's maskBits on 5 masks x 1 500 rays; triggers hit on both.\n\nGaps (each a todo):\n1. No box query on the Grid. Box2D's queryAABB tests fat-tree boxes (over 1 000 random boxes it listed 1 694 bodies, 266 with no part in the box); overlap_box tests exact shapes.\n2. Grid.getEntitiesInRadius tests the entity's position, not its shape: 976 of 1 500 random circles disagree with overlapCircle (1 695 bodies missed, up to 341 px outside; 10 listed whose shape misses), and it takes no layer mask.\n3. Ray ignores a polygon's skin (Collider.radius): with 6 px, 31 of 41 rays hit up to 5.5 px late, 4 missed.\n4. A ray starting inside a shape: Box2D's closest cast passes over it; Ray hits a turned box's far side (43.4 px), a polygon or compound at 0 (Ray.cast then returns -1 and the wall behind is never seen); castAll leaves out a circle Box2D lists at fraction 0.\n5. Bodies outside the world rectangle: cast, linecast and castAll miss them on 5 of 6 probe rays Box2D hits; castWithInfo hits 2 of those 5 (its entry test uses maxDist, Infinity by default, not the ray's length): cast and castWithInfo disagree on the same ray.\n6. No target-side filter in Ray (Box2D also needs the body's mask to include the query's category): 340 of 1 500 rays differ with a third of the bodies off layer 0.\n7. Mask 0: Box2D's wrapper reads it as every category, Ray's hits nothing (423 of 500 rays differ).\n8. No hit normal in Ray (Box2d.castRayClosest's wrapper drops Box2D's too).\nNot a defect, a different answer shape: castRayAll gives one hit a shape in tree order (527 of 1 339 multi-hit rays unsorted, 493 name an entity twice or more, up to 64 hits); Ray.castAll one a entity, nearest first, 10 by default.\n\nFiled from it: N-679 (Ray's own inconsistencies, gaps 3 to 5) and N-680 (a compound body re-shaped at run time may lose its Box2D filter, read in the code).",
+      "commits": [
+        "f7e920af"
+      ]
     }
   ],
   "leads": [
