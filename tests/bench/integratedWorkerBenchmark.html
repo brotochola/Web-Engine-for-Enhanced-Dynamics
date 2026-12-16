@@ -461,19 +461,13 @@
           SceneClass.config[key] = { ...(SceneClass.config[key] || {}), fixedFps: sceneFixedFps };
         }
       }
-      // ?frameChain=0 turns E-198's frame chain off in any scene (physics.waitForLogic, preRender.waitForPose and
-      // renderer.waitForQueue false): each stage takes the newest its upstream published, of a vsync before at most, and
-      // waits for nothing. To time the stages as a pipeline against the chain: the input lag, each worker's work, the
-      // capacity.
+      // ?frameChain=0 turns E-198's frame chain off in any scene (physics.waitForLogic and preRender.waitForPose false;
+      // Pixi's wait for the queue is gone, R-2869): each stage takes the newest its upstream published, of a vsync before
+      // at most, and waits for nothing. To time the stages as a pipeline against the chain: the input lag, each worker's
+      // work, the capacity.
       if (new URLSearchParams(location.search).get('frameChain') === '0') {
         SceneClass.config.physics = { ...(SceneClass.config.physics || {}), waitForLogic: false };
         SceneClass.config.preRender = { ...(SceneClass.config.preRender || {}), waitForPose: false };
-        SceneClass.config.renderer = { ...(SceneClass.config.renderer || {}), waitForQueue: false };
-      }
-      // ?waitForQueue=0 turns off only Pixi's wait for this vsync's render queue (renderer.waitForQueue false; the
-      // physics and pre-render waits stay): Pixi draws the newest queue out at once. To weigh that one wait alone (R-2867).
-      if (new URLSearchParams(location.search).get('waitForQueue') === '0') {
-        SceneClass.config.renderer = { ...(SceneClass.config.renderer || {}), waitForQueue: false };
       }
 
       await cleanupCurrentGame();

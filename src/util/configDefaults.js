@@ -673,12 +673,6 @@ export const RENDERER_DEFAULTS = Object.freeze({
   /** DX-AUTOQUALITY: the frames a second under which autoQuality lowers the quality, 10 to 240. Live. */
   autoQualityMinFps: 55,
   /**
-   * E-198: when this vsync's render queue is not out yet as a frame starts, Pixi waits for it (up to the frame less
-   * its own work) instead of drawing the one pre-render published a vsync earlier: a frame less from an input to the
-   * screen. A wait that times out turns the waits off for two seconds. false draws the newest queue out at once.
-   */
-  waitForQueue: true,
-  /**
    * Explicit MeshRenderer vertex arena (local x,y). 0 = off. Up to 65535 the vertex counts and
    * triangle indices are Uint16; past that they are Uint32, up to 1048576 (2^20). One mesh may
    * take the whole arena.

@@ -48,13 +48,15 @@ Layout: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md) §1b.
 
 Every worker runs its own loop, woken on the display's refresh (or at its `fixedFps`). Left alone, each stage would
 read what the stage before it published one refresh earlier, and an input would take about three frames to reach the
-screen. Four short waits chain the stages inside one refresh instead:
+screen. Three short waits chain the first stages inside one refresh instead:
 
 1. each logic worker waits for the page's frame, so it reads the input of this refresh (`logic.waitForInput`);
 2. physics waits for every logic worker to finish its frame before it steps (`physics.waitForLogic`), and answers
    their synchronous queries while it waits;
-3. pre-render waits for the pose physics publishes (`preRender.waitForPose`);
-4. the renderer waits for the queue pre-render publishes (`renderer.waitForQueue`).
+3. pre-render waits for the pose physics publishes (`preRender.waitForPose`).
+
+The renderer waits for nothing: it draws the queue pre-render published a refresh earlier, so it has the whole refresh
+for its own work.
 
 Each wait lasts at most what is left of the frame once the stage's own work and the stages after it are counted. A
 wait that runs out turns that stage's waits off for a while (up to 120 frames), so a chain that does not fit in a frame
@@ -384,13 +386,12 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
    packs only a published queue, so that one is out and the next queue the renderer takes is it or a newer one: shadow
    rows are never drawn with sprites older than they are), it lays out the lamps' tiles and draws the shadow maps around that camera, the sun's
    map reaching the follow margin (32 screen px) further each way. Then it keeps a copy of what it read besides the
-   rows (the slot's header, camera and lamps) and gives the slot back, before the wait, so the lighting worker may
-   write either slot while the renderer waits. Any other pack goes back at once, and the maps wait until after the
+   rows (the slot's header, camera and lamps) and gives the slot back at once, so the lighting worker may write either
+   slot while the renderer draws. Any other pack goes back at once, and the maps wait until after the
    sprites. On a light's frame whose maps stand it also makes its list of lights in view (with the same margin) and
    packs their data. A lockstep step, a scene without a queue and the frames before the first camera do all of this
    after the queue instead.
-3. **Take the next queue.** With `renderer.waitForQueue` (default on) it waits for the queue pre-render publishes this
-   refresh. It takes the oldest unread queue, not the newest (pre-render publishes inside the same refresh, and
+3. **Take the next queue.** It does not wait for one. It takes the oldest unread queue, not the newest (pre-render publishes inside the same refresh, and
    jumping to the newest would skip one queue and repeat the next), and with it the matching camera, the pose snapshot
    pre-render built that queue from and the mesh poses. The world decorations that changed since (their dirty marks,
    which it clears) are copied into its copy of them on the GPU. The queue goes back to pre-render once the frame has

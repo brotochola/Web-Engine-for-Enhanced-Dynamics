@@ -18,7 +18,7 @@
  * writeLightSlotHeader, lightSlotPublish, on the newest queue frame pre-render published), and Pixi the reader: it takes
  * the newest slot when it takes a queue frame and gives it back after the frame's maps (pixiWorker.js _takeLightSlot,
  * _giveLightSlotBack). A slot Pixi holds is skipped (the worker counts it: LIGHTING_STATS.PACKS_HELD).
- * LW-7: Pixi holds it only while it reads it: in its early part before its queue wait while it draws the maps, or after
+ * LW-7: Pixi holds it only while it reads it: in its early part before it takes a queue while it draws the maps, or after
  * the queue when the maps wait for it; it keeps a copy of the header and the stamp lights (keepLightSlot) for a frame that
  * draws the maps again after the sprites.
  *

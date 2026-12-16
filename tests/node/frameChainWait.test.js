@@ -7,22 +7,10 @@ import { loadWorker } from '../bench/workerHarness.mjs';
 import { wallMs, waitedUntil } from '../helpers/wallClockWait.mjs';
 
 // E-198: every worker wakes on the vsync together (runFramePhase: within 0.2 ms), so what a stage finds at its frame's
-// start is its upstream's output of a vsync earlier, and an input took 3 frames to reach the screen. Pixi now waits for
-// pre-render's queue of this vsync and pre-render for physics's pose (physics for every logic worker: weedjsPost's
-// waitForLogic), each within a budget (the frame less its own step and room downstream), counted in WAIT_MS; a timeout
-// turns the stage's waits off (Pixi: 2 frames, doubling to 120; the others 120). E-219: logic waits for main's frame of this vsync (its inputs in).
-
-const previousSelf = globalThis.self;
-const previousPostMessage = globalThis.postMessage;
-globalThis.self = globalThis;
-globalThis.postMessage = () => {};
-await import('../../src/workers/pixiWorker.js');
-const PixiRenderer = globalThis.pixiRenderer.constructor;
-
-test.after(() => {
-  globalThis.self = previousSelf;
-  globalThis.postMessage = previousPostMessage;
-});
+// start is its upstream's output of a vsync earlier. Pre-render waits for physics's pose of this vsync (physics for every
+// logic worker: weedjsPost's waitForLogic), within a budget (the frame less its own step and room downstream), counted in
+// WAIT_MS; a timeout turns its waits off for 120 frames. Pixi waits for nothing (R-2869: its wait for the queue is gone).
+// E-219: logic waits for main's frame of this vsync (its inputs in).
 
 // A thread that stores `value` at `index` at a wall-clock time it is given, and notifies. The time is given 2 ms
 // ahead: a hand-off between threads here can take over a millisecond, longer than logic's sub-ms budget. Each test
@@ -54,77 +42,6 @@ async function publisherAt(sab, index, value) {
   };
 }
 
-function pixi() {
-  const r = Object.create(PixiRenderer.prototype);
-  r.renderQueueSync = new Int32Array(new SharedArrayBuffer(8));
-  r.frameNumber = 10;
-  r._queueWaitOffUntil = 0;
-  r._queueWaitBackoff = 0;
-  r._queueWaitStepMs = 1;
-  r._queueWaitPeriodMs = 40; // a long frame: room for a slow test machine
-  r._queueWaitLastStart = NaN;
-  return r;
-}
-
-test('Pixi waits for the queue pre-render publishes this vsync, and counts the wait', async () => {
-  let r = null;
-  let ready = 0;
-  let waited = 0;
-  let untilPublish = false;
-  for (let attempt = 0; attempt < 6; attempt++) {
-    r = pixi();
-    Atomics.store(r.renderQueueSync, 0, 7);
-    const p = await publisherAt(r.renderQueueSync.buffer, 0, 8);
-    resetWaitMeter();
-    const at = p.publishIn(4);
-    const begun = wallMs();
-    ready = r._waitForQueue(7);
-    await p.stop();
-    waited = waitMeterMs();
-    untilPublish = waitedUntil(at, begun, waited);
-    if (ready === 8 && untilPublish) break;
-  }
-  assert.equal(ready, 8, 'the queue published during the wait');
-  assert.ok(untilPublish, `the wait is in WAIT_MS (${waited.toFixed(2)} ms)`);
-  assert.equal(r._queueWaitOffUntil, 0, 'not turned off');
-});
-
-test('a wait that runs out turns Pixi\'s waits off for 2 frames, twice as many after each timeout in a row, at most 120', () => {
-  const r = pixi();
-  r._queueWaitStepMs = 34; // a budget of about 5 ms
-  Atomics.store(r.renderQueueSync, 0, 7);
-  assert.equal(r._waitForQueue(7), 7, 'nothing published');
-  assert.equal(r._queueWaitOffUntil, r.frameNumber + 2);
-  resetWaitMeter();
-  r.frameNumber += 1;
-  assert.equal(r._waitForQueue(7), 7);
-  assert.equal(waitMeterMs(), 0, 'off: no wait');
-  const offs = [];
-  for (let k = 0; k < 7; k++) {
-    r.frameNumber = r._queueWaitOffUntil;
-    r._queueWaitLastStart = NaN; // no gap: the period stays a long frame
-    r._queueWaitPeriodMs = 40;
-    r._waitForQueue(7);
-    offs.push(r._queueWaitOffUntil - r.frameNumber);
-  }
-  assert.deepEqual(offs, [4, 8, 16, 32, 64, 120, 120]);
-  // A queue in time: the next timeout turns them off for 2 again.
-  r.frameNumber = r._queueWaitOffUntil;
-  r._queueWaitLastStart = NaN;
-  r._queueWaitPeriodMs = 40;
-  Atomics.store(r.renderQueueSync, 0, 8);
-  r._waitForQueue(7);
-  assert.equal(r._queueWaitBackoff, 0);
-});
-
-test('no budget (Pixi\'s own step fills the frame): no wait', () => {
-  const r = pixi();
-  r._queueWaitStepMs = 39;
-  resetWaitMeter();
-  assert.equal(r._waitForQueue(0), 0);
-  assert.equal(waitMeterMs(), 0);
-});
-
 /**
  * N-171: the period a wait budgets from, after a frame gap of `gap` ms on a period of `period`, read from `wait` (the
  * worker's wait, its waits off so it returns before waiting: the period moves first).
@@ -136,16 +53,13 @@ function periodAfterGap(target, field, lastField, period, gap, wait) {
   return target[field];
 }
 
-test('a frame gap of two or three vsyncs keeps Pixi\'s and pre-render\'s wait period at one vsync (N-171)', async () => {
-  const r = pixi();
-  r._queueWaitOffUntil = r.frameNumber + 10;
+test('a frame gap of two or three vsyncs keeps pre-render\'s wait period at one vsync (N-171)', async () => {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   pre.poseSync = new Int32Array(new SharedArrayBuffer(16));
   pre.frameNumber = 3;
   pre._poseWaitLatched = 0; // no pose latched yet: the wait returns before waiting
   const P = 1000 / 60;
   for (const [name, read] of [
-    ['Pixi', (gap) => periodAfterGap(r, '_queueWaitPeriodMs', '_queueWaitLastStart', P, gap, () => r._waitForQueue(0))],
     ['pre-render', (gap) => periodAfterGap(pre, '_poseWaitPeriodMs', '_poseWaitLastStart', P, gap, () => pre._waitForPose())],
   ]) {
     // A lost frame (two vsyncs) or two: averaged whole, the period read 18.3 or 20 ms and the budget grew with it.
