@@ -20619,7 +20619,7 @@
     {
       "id": "E-478",
       "title": "The collider batch's explicit meshes and fixture fans could take E-453's indexed form: an 8-gon fan is 18 corners for 8 vertices",
-      "status": "parked",
+      "status": "rejected",
       "statusText": "found 2026-11-16 by the E-452/E-453 agent (opt/fill-attrs)",
       "date": "2026-11-16",
       "area": "render",
@@ -20635,7 +20635,8 @@
         "R-2593",
         "R-2615",
         "R-2751",
-        "R-2764"
+        "R-2764",
+        "R-2911"
       ]
     },
     {
@@ -24088,7 +24089,7 @@
     {
       "id": "E-524",
       "title": "No sitting in the register on a tile-based phone GPU: Chrome on Android (Mali, Adreno), where Phaser's history shows the upload patterns WeedJS uses collapsing (the Mac sitting comes later; Safari is not supported)",
-      "status": "open",
+      "status": "answered",
       "statusText": "proposed 2026-11-18 from reading Phaser 4.2.1's and three.js's histories (R-1422, R-1428); the owner the same day: Safari is not supported, the Mac sitting comes later; left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-18",
       "result": "",
@@ -24109,7 +24110,8 @@
         "R-1428",
         "R-1890",
         "R-2768",
-        "R-2790"
+        "R-2790",
+        "R-2910"
       ]
     },
     {
@@ -29597,7 +29599,7 @@
       "id": "E-606",
       "kind": "speed",
       "area": "render",
-      "status": "parked",
+      "status": "rejected",
       "date": "2026-12-10",
       "title": "The GPU clip table's layers as a piece index and a placement index, to save video memory",
       "aliases": [
@@ -29606,7 +29608,8 @@
       "refs": [],
       "records": [
         "R-2761",
-        "R-2765"
+        "R-2765",
+        "R-2911"
       ],
       "result": "",
       "statusText": "About 8 MB of video memory for LPC Crowd's 656 422 layers (16 bytes each), against one to three more reads of the table a vertex (9 to 19 today). docs/internal/LPC_ATLAS_PLAN.md, step 1.",
@@ -31283,7 +31286,7 @@
       "id": "E-659",
       "kind": "speed",
       "area": "render",
-      "status": "parked",
+      "status": "rejected",
       "date": "2026-12-15",
       "title": "Predator's renderer pays about 0.16 ms a frame for the GPU decals (STEP_MS - WAIT_MS 1.08 → 1.25 ms, 3 pairs of 4): each frame draws the floor's tiles in one instanced draw a page (4 in Predator) and renders the landings' stamp lists into their pages (a Pixi render into a target each, 2 there, a few instances)",
       "statusText": "Parked on its premise (R-2903): Predator's _drawDecals is 0.156 ms a frame, 0.096 of it 1.64 Pixi renders into pages (about 0.06 ms each, Pixi's own binding and render start), 0.056 the landings' lists. The first suspect cannot be known on the CPU (it knows a call's soonest landing and end, not each particle's); the tile draws are not in this cost; one render for all pages or one stamp list a page would save at most 0.05-0.08 ms on a renderer at 1.25 ms.",
@@ -31300,7 +31303,8 @@
       "records": [
         "R-2838",
         "R-2839",
-        "R-2903"
+        "R-2903",
+        "R-2911"
       ]
     },
     {
@@ -58567,6 +58571,24 @@
       "title": "The owner's choice on E-666: no service points in Box2D's step; the guide says how long a sync query waits; a no-wait answer only through DX-QUERYHOOK",
       "verdict": "note",
       "text": "**decided: the owner, 2026-12-16 (evening), on E-666's three options.** Option 1 (service points inside Box2D's step, a C change in the fork) rejected: \"no, dejalo así\". Option 2 (an answer with no wait, from the last published state, a frame late) only \"si es fácil y barato\": that is DX-QUERYHOOK's design (the answer a frame later through a method of the entity, nothing allocated), so it goes there, with the hook's shape approved first. Option 3 chosen (\"esa me gusta\"): the guide and the sync calls' JSDoc say, with numbers, how long a sync query can wait (up to a whole physics step: liquidfunQuery's logic waits 5.34 ms a frame against 1.28 ms in v0.20.0, R-2884), and point to the `...Async` calls. Then E-666 closes. Order and measures: docs/internal/BACKLOG_END_PLAN.md, stage 0 and stage 5."
+    },
+    {
+      "id": "R-2910",
+      "date": "2026-12-16",
+      "time": "19:52",
+      "timeFrom": "recorded",
+      "title": "E-524 closed: DX-ANDROID's Moto g84 sittings were the tile-based phone sitting it asked for",
+      "verdict": "answered",
+      "text": "**answered: the sitting it asked for happened.** BACKLOG_END_PLAN.md stage 0.3 (2026-12-16): E-524 asked for one sitting on a tile-based phone GPU (Chrome on Android, WebGL and WebGPU, bunnyMark and Predator). DX-ANDROID's sittings on the owner's Moto g84 (Adreno 619) did it, R-2774 to R-2806; what they found is in PHONE_PLAN.md's rows (N-661, N-662, DX-PHONEFPS, E-653 to E-656, E-523). The upload patterns this row listed from Phaser's history are read there per pass. The phone's own map of edges (stage 8, the phone plan) may file new rows; it does not reopen this one."
+    },
+    {
+      "id": "R-2911",
+      "date": "2026-12-16",
+      "time": "19:52",
+      "timeFrom": "recorded",
+      "title": "E-659, E-606 and E-478 closed on the PC: no edge is limited by them (BACKLOG_END_PLAN rule 2)",
+      "verdict": "rejected",
+      "text": "**rejected for the PC, by BACKLOG_END_PLAN.md's rule 2 (stage 0.3, 2026-12-16): no edge is limited by any of them; each reopens on the event named.**\n\n- **E-659** (Predator's renderer pays about 0.16 ms a frame for the GPU decals' page renders): 0.16 ms in a renderer at 1.25 ms, far under its 16.7 ms budget (R-2903: at most 0.05-0.08 ms to save). Reopens if the phone's map (stage 8) shows the renderer as its limit with the decals' page renders a share of it. The lists' upkeep where decals do cost (LPC Blast mega) stays E-674.\n- **E-606** (the GPU clip table as a piece index and a placement index): it saves about 8 MB of video memory for one to three more reads a vertex (R-2761); no scene on this PC runs short of video memory. Reopens if a phone does.\n- **E-478** (the collider batch's fans and explicit meshes in E-453's indexed form): it draws the collider fill batch, which is no scene's limit on the map of 2026-12-16 (bunnyMark, keyedPack, LPC Blast, heavy Predator, Misty Field). Reopens if a scene of collider fills is ever an edge."
     }
   ],
   "leads": [
