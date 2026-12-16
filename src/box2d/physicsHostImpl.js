@@ -1200,8 +1200,11 @@
   ];
   var wakeArmed = Object.create(null);
   var wakeDepth = 0;
-  // Time spent answering in the wake since the last published frame.
+  // Time spent answering in the wake since the last published frame, less the time its bursts spun waiting for the
+  // caller's next request: that is a wait, as it is inside the step (the step zeroes the meter, so the wake's own
+  // reading of it is the only place it can be taken out).
   var queryWakeMs = 0;
+  var WAKE_WAIT_METER = global.__weedWaitMeter || (global.__weedWaitMeter = { ms: 0 });
 
   function pumpQueryWake() {
     for (var k = 0; k < WAKE_KINDS.length; k++) armQueryWake(WAKE_KINDS[k]);
@@ -1223,13 +1226,15 @@
       var slot = global.Box2dSyncSlot;
       try {
         var t0 = performance.now();
+        var waited0 = WAKE_WAIT_METER.ms;
         if (slot) slot.setWakeService(true);
         try {
           globalThis.weedjsServiceQueries();
         } finally {
           if (slot) slot.setWakeService(false);
         }
-        queryWakeMs += performance.now() - t0;
+        var own = performance.now() - t0 - (WAKE_WAIT_METER.ms - waited0);
+        if (own > 0) queryWakeMs += own;
         armQueryWake(kind);
       } finally {
         wakeDepth--;

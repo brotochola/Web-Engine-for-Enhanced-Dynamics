@@ -110,7 +110,7 @@ function loadWakeLoop(state, serviceQueries) {
     'globalThis',
     `${src.slice(start, end)}\nreturn { pumpQueryWake: pumpQueryWake, wakeMs: function () { return queryWakeMs; } };`,
   )(global, state, { weedjsServiceQueries: serviceQueries });
-  return { host, fakes };
+  return { host, fakes, global };
 }
 
 test('the physics host arms one wake per query kind, once', () => {
@@ -129,6 +129,28 @@ test('a wake answers the queries and arms that kind again', () => {
   assert.equal(fakes.Box2dRayCast.arms, 2);
   assert.equal(fakes.LiquidFunQuery.arms, 1);
   assert.ok(host.wakeMs() >= 0);
+});
+
+test('a wake counts its own work: the time its bursts spun for the next request is a wait', () => {
+  // The step zeroes the wait meter, so a wake that left its spin in QUERY_WAKE_MS read as physics' own work: a ray
+  // stream answered between steps showed physics at 3.8 ms a frame where it worked 0.35 (R-2884, box2dRayJs).
+  let meter = null;
+  const burn = (ms) => {
+    const t = performance.now();
+    while (performance.now() - t < ms);
+  };
+  const { host, fakes, global } = loadWakeLoop({ _inStep: false, box2dReady: true }, () => {
+    burn(1);
+    const t = performance.now();
+    burn(8);
+    meter.ms += performance.now() - t;
+  });
+  meter = global.__weedWaitMeter;
+  assert.ok(meter && meter.ms === 0, 'the wake block did not find or make the shared wait meter');
+  host.pumpQueryWake();
+  fakes.Box2dRayCast.onPending();
+  const ms = host.wakeMs();
+  assert.ok(ms >= 0.9 && ms < 5, `the wake counted ${ms.toFixed(2)} ms: about 1 is its work, 8 more its wait`);
 });
 
 test('a wake while not ready or mid-step leaves it to the end-of-frame pump', () => {
