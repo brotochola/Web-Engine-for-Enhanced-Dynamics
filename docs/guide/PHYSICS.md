@@ -341,11 +341,11 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
 | Caller               | API                                                 | Blocking                                                 |
 | -------------------- | --------------------------------------------------- | -------------------------------------------------------- |
 | Logic / `GameObject` | `Box2d.queryAABB(x0, y0, x1, y1, out, filter?)`     | Sync (`Atomics.wait`)                                    |
-| Scene (main)         | `Box2d.queryAABBAsync(...)` → Promise               | Async (`Atomics.waitAsync`)                              |
+| Scene (main), logic  | `Box2d.queryAABBAsync(...)` → Promise               | Async (`Atomics.waitAsync`)                              |
 | Logic                | `Box2d.overlapCircle(cx, cy, radius, out, filter?)` | Sync (`Atomics.wait`)                                    |
-| Scene (main)         | `Box2d.overlapCircleAsync(...)`                     | Async                                                    |
+| Scene (main), logic  | `Box2d.overlapCircleAsync(...)`                     | Async                                                    |
 | Logic                | `Box2d.castRayAll(ox, oy, dx, dy, out?, filter?)`   | Sync; borrowed `{ entityIndex, fraction, hitX, hitY }[]` |
-| Scene (main)         | `Box2d.castRayAllAsync(...)`                        | Async                                                    |
+| Scene (main), logic  | `Box2d.castRayAllAsync(...)`                        | Async                                                    |
 
 - `out` must be `Int32Array` (`queryAABB` / `overlapCircle`). Each entity appears once, however many of its shapes overlap. Return value = entities found; written slots = `min(count, out.length)`.
 - The WASM collects at most 512 bodies per query (`get_query_capacity`) and stops looking once it has them. A query that reaches it warns once, and the bodies past it are not listed: query a smaller area. `castRayAll` reports one hit per shape the ray crosses, so a compound body can appear more than once.
@@ -354,16 +354,56 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
 - Physics services pending queries in `doStep` after command drain (and when `dt==0` so paused worlds still answer), and between steps: every query kind arms a wake, so a request posted after the step's service point is answered as soon as physics is idle instead of at the next frame. That time is the physics stat `QUERY_WAKE_MS`, outside `STEP_MS`; the time a burst of queries spends waiting for the caller's next one is a wait, not part of it.
 - A burst of sync queries is drained in one go. In the step, after each answer physics spins, then sleeps up to 2 ms for the caller's next request, so one caller's stream of casts stays one burst (up to 1024 requests). In the wake it only spins about 0.1 ms; a later request is the next wake's. Many rays per tick: use `castRayClosestBatch`, one round trip for up to 4096.
 - Optional `filter`: `{ categoryBits, maskBits }` (defaults match `physics-api` overlap filters).
-- **A sync query makes logic wait for physics.** Physics answers between its steps and at one point inside each, never
-  in the middle of the solver, and it does not wait for logic: a logic worker that asks while physics steps waits for
-  the step to end, up to physics's whole step. In a stress scene that queries LiquidFun every tick, logic's frame went
-  from about 2 ms to about 8 ms that way. For queries every frame, prefer WeedJS's own, which run on the calling thread
+- **A sync query makes logic wait for physics.** Since v0.21.0 physics steps while logic runs and does not wait for
+  logic's frame. It answers between its steps and at one point inside each, never in the middle of the solver: a logic
+  worker that asks while physics steps waits for the step to end, up to about one physics step a frame. In
+  `liquidFunQueryStressScene` (48 LiquidFun queries a tick on a fluid) logic waited 5.34 ms a frame, against 1.28 ms in
+  v0.20.0, when physics still waited for logic. With many queries a frame, or a heavy physics step, ask with the
+  `...Async` form instead (`queryAABBAsync`, `overlapCircleAsync`, `castRayClosestAsync`, `castRayAllAsync`, LiquidFun's
+  `queryAABBAsync` and `rayCastAsync`): it returns a Promise at once, on the main thread and on logic workers alike,
+  and the answer comes when physics gives it, for a later tick (example below). On one worker, use one form per query:
+  a sync call made while the same worker's `...Async` call of that query is unanswered never returns (only that
+  worker can free the slot). `castRayClosest`, `castRayClosestBatch` and `castRayClosestAsync` are one query here;
+  so are all four of LiquidFun's. For queries every frame, prefer WeedJS's own, which run on the calling thread
   and wait for no worker: `Ray` ([RAYCASTING.md](./RAYCASTING.md)) casts against the colliders' shapes on the spatial
   grid, with a layer mask, and the neighbour lists (`this.getNeighbor(k)`, `Grid.getNeighbor(i, k)`:
   [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)) say who is near an entity. Keep Box2D's for what those do not cover
   (LiquidFun's particles, a query by box or circle).
 - `Box2d.queryAABB` is Box2D fixtures. `Query.query` is ECS component bitmasks. Different systems.
 - Demo self-check: [`demos/box2dQueryAabbScene/box2dQueryAabbScene.js`](../../demos/box2dQueryAabbScene/box2dQueryAabbScene.js).
+
+```javascript
+import { GameObject, Box2d } from '@weed.js/engine';
+
+// Sync: the answer now. If physics is mid-step, this logic worker waits for the step to end.
+export class Mine extends GameObject {
+  onSpawned() {
+    this.near = new Int32Array(32);
+  }
+
+  tick() {
+    if (Box2d.overlapCircle(this.x, this.y, 40, this.near) > 0) this.despawn();
+  }
+}
+
+// Async: logic goes on; `near` and `nearCount` change when physics answers, read in a later tick.
+export class Radar extends GameObject {
+  onSpawned() {
+    this.near = new Int32Array(64);
+    this.nearCount = 0;
+    this.asking = false;
+  }
+
+  tick() {
+    if (this.asking) return; // one question in flight at a time
+    this.asking = true;
+    Box2d.queryAABBAsync(this.x - 300, this.y - 300, this.x + 300, this.y + 300, this.near).then((count) => {
+      this.nearCount = count;
+      this.asking = false;
+    });
+  }
+}
+```
 
 ### LiquidFun QueryAABB / RayCast
 

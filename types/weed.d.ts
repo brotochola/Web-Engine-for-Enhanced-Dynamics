@@ -2642,13 +2642,26 @@ export declare class Box2d {
   static physicsWorkerAbsent: boolean;
   static beginFrame(): void;
   static consumeStats(): { ms: number; count: number };
-  /** Sync (logic workers): fills `out` with the entities found, each once, and returns how many (may exceed `out.length`). */
+  /**
+   * Sync (logic workers): fills `out` with the entities found, each once, and returns how many (may exceed `out.length`).
+   * Physics steps while logic runs: a call that lands mid-step waits for the step to end, up to about one physics step a
+   * frame (liquidFunQueryStressScene's logic waited 5.34 ms a frame for its queries, 1.28 ms in v0.20.0). With many
+   * queries a frame or a heavy physics step, use {@link Box2d.queryAABBAsync}. On one worker, a sync call made while that
+   * worker's own async call of the same query is unanswered never returns.
+   */
   static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array, filter?: Box2dFilter): number;
+  /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
   static queryAABBAsync(x0: number, y0: number, x1: number, y1: number, out: Int32Array, filter?: Box2dFilter): Promise<number>;
+  /** Sync (logic workers): as {@link Box2d.queryAABB}, for a circle, and waits as it does; no wait: {@link Box2d.overlapCircleAsync}. */
   static overlapCircle(cx: number, cy: number, radius: number, out: Int32Array, filter?: Box2dFilter): number;
+  /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
   static overlapCircleAsync(cx: number, cy: number, radius: number, out: Int32Array, filter?: Box2dFilter): Promise<number>;
-  /** `dx, dy` is a displacement, not a point. Returns `out` (or a new object). */
+  /**
+   * Sync (logic workers): `dx, dy` is a displacement, not a point. Returns `out` (or a new object). Waits for a physics
+   * step as {@link Box2d.queryAABB} does; no wait: {@link Box2d.castRayClosestAsync}.
+   */
   static castRayClosest(ox: number, oy: number, dx: number, dy: number, out?: Box2dRayHit | null, filter?: Box2dFilter): Box2dRayHit;
+  /** No wait (main thread and logic workers): resolves with `out`, filled, when physics answers. Same query as `castRayClosest` and the batch. */
   static castRayClosestAsync(
     ox: number,
     oy: number,
@@ -2657,10 +2670,17 @@ export declare class Box2d {
     out?: Box2dRayHit | null,
     filter?: Box2dFilter,
   ): Promise<Box2dRayHit>;
-  /** `count` rays (at most 4096) in one round trip: `rays` is interleaved ox, oy, dx, dy; `entities[i]` gets the hit id or -1. Returns how many were cast. */
+  /**
+   * Sync (logic workers): `count` rays (at most 4096) in one round trip: `rays` is interleaved ox, oy, dx, dy; `entities[i]`
+   * gets the hit id or -1. Returns how many were cast. One wait for them all, as {@link Box2d.queryAABB}'s.
+   */
   static castRayClosestBatch(count: number, rays: ArrayLike<number>, entities: Int32Array, filter?: Box2dFilter): number;
-  /** Fills `out` (or a new array) with one entry per shape crossed; entries already in `out` are reused. */
+  /**
+   * Sync (logic workers): fills `out` (or a new array) with one entry per shape crossed; entries already in `out` are
+   * reused. Waits for a physics step as {@link Box2d.queryAABB} does; no wait: {@link Box2d.castRayAllAsync}.
+   */
   static castRayAll(ox: number, oy: number, dx: number, dy: number, out?: Box2dRayAllHit[] | null, filter?: Box2dFilter): Box2dRayAllHit[];
+  /** No wait (main thread and logic workers): resolves with `out`, filled, when physics answers. */
   static castRayAllAsync(
     ox: number,
     oy: number,
@@ -6185,9 +6205,19 @@ export declare class LiquidFun {
   static destroyGroup(groupId: number, systemId?: number): void;
   static destroySystem(systemId?: number): void;
   static clear(systemId?: number): void;
+  /**
+   * Sync (logic workers): fills `out` (an Int32Array) with particle indices and returns how many, at most 4096. Physics
+   * steps while logic runs: a call that lands mid-step waits for the step to end, up to about one physics step a frame
+   * (liquidFunQueryStressScene's logic waited 5.34 ms a frame, 1.28 ms in v0.20.0). With many queries a frame or a heavy
+   * fluid, use {@link LiquidFun.queryAABBAsync}. The four queries share one slot: on one worker, a sync call made while
+   * that worker's own async query is unanswered never returns.
+   */
   static queryAABB(x0: number, y0: number, x1: number, y1: number, out?: unknown): unknown;
+  /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
   static queryAABBAsync(x0: number, y0: number, x1: number, y1: number, out?: unknown): Promise<unknown>;
+  /** Sync (logic workers): the particles the segment crosses, as {@link LiquidFun.queryAABB}, and waits as it does; no wait: {@link LiquidFun.rayCastAsync}. */
   static rayCast(x1: number, y1: number, x2: number, y2: number, out?: unknown): unknown;
+  /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
   static rayCastAsync(x1: number, y1: number, x2: number, y2: number, out?: unknown): Promise<unknown>;
   /** Packed user-data bits on one particle. */
   static setUserData(index: number, bits: number): void;

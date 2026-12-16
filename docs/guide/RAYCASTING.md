@@ -138,7 +138,7 @@ Same as `linecastBetweenEntities` -- returns `{ blocked, entityIndex, distance }
 
 ## Box2D ray and overlap queries (`Box2d`)
 
-These ask the physics worker (Box2D fixtures), not the spatial grid. The sync forms block with `Atomics.wait` and run on logic workers; the `Async` forms return a Promise and are for the Scene on the main thread. `dx, dy` is a **displacement** from the origin, not an end point. `filter` is `{ categoryBits?, maskBits? }`; it is **not** the `Ray` layer `mask`.
+These ask the physics worker (Box2D fixtures), not the spatial grid. The sync forms block with `Atomics.wait` and run on logic workers; the `Async` forms return a Promise and run on the main thread (the Scene) and on logic workers. Physics steps while logic runs, so a sync call that lands mid-step waits for the step to end: up to about one physics step a frame (a LiquidFun stress scene's logic waited 5.34 ms a frame for its queries, against 1.28 ms in v0.20.0). With many casts a frame, or a heavy physics step, use `castRayClosestBatch` (one wait for up to 4096 rays), an `Async` form (no wait; the hit comes in a later tick) or `Ray` above, which waits for no worker. [Physics](./PHYSICS.md#gameplay-queryaabb) has the rules, among them one form per query on a worker. `dx, dy` is a **displacement** from the origin, not an end point. `filter` is `{ categoryBits?, maskBits? }`; it is **not** the `Ray` layer `mask`.
 
 | Call | Returns |
 | --- | --- |
@@ -156,6 +156,15 @@ A `castRayAll` `out` that is not an array throws. See [Physics](./PHYSICS.md) fo
 const out = { hit: false, entityIndex: -1, fraction: 0, hitX: 0, hitY: 0 };
 const r = Box2d.castRayClosest(x, y, 200, 0, out);
 if (r.hit) damageEntity(r.entityIndex);
+```
+
+The same cast without the wait, on a worker that does not also call `castRayClosest` or `castRayClosestBatch`:
+
+```javascript
+const out = { hit: false, entityIndex: -1, fraction: 0, hitX: 0, hitY: 0 };
+Box2d.castRayClosestAsync(x, y, 200, 0, out).then((r) => {
+  if (r.hit) damageEntity(r.entityIndex);
+});
 ```
 
 ---

@@ -302,7 +302,7 @@ LiquidFun.applyForce(i, fx, fy); // next step, first sub-step only (dt / subStep
 LiquidFun.groupApplyLinearImpulse(id, ix, iy);
 LiquidFun.setRadialGravity(x, y, accel); // every particle pulled toward (x, y), px/s², each step; 0 = off
 
-// Logic — sync (Atomics.wait). Main — async (Atomics.waitAsync).
+// Sync (Atomics.wait): logic workers. Async (Atomics.waitAsync): the main thread and logic workers.
 LiquidFun.queryAABB(x0, y0, x1, y1, out); // out: Int32Array particle indices
 LiquidFun.rayCast(x1, y1, x2, y2, out);
 await LiquidFun.queryAABBAsync(x0, y0, x1, y1, out);
@@ -310,6 +310,26 @@ await LiquidFun.rayCastAsync(x1, y1, x2, y2, out);
 ```
 
 Single-flight SAB (`liquidFunQuery` / `liquidFunExtract`), same pattern as body `Box2d.queryAABB`. Physics **burst-drains** pending queries/extracts in `doStep` (including paused/`dt==0`) so many sync callers in one logic tick do not stall a frame each. Extract index cap is **4096** (matches C `g_extract_indices`). `queryAABB` / `rayCast` stop at **4096** hits too (C `MAX_PARTICLE_QUERY_HITS`); the count they return is never larger. Particle indices are **unstable** after zombie compact, join, split, or extract — query every tick. No `ParticleHandle` this pass. Gameplay heat/melt: walk `getGroupViews()` slabs, do not `queryAABB` per entity. Range setters are C `[first, last)`.
+
+A sync query waits for physics: physics steps while logic runs (since v0.21.0), and a query that lands mid-step waits for the step to end, up to about one physics step a frame. `liquidFunQueryStressScene` (48 queries a tick) made logic wait 5.34 ms a frame, against 1.28 ms in v0.20.0. With many queries a frame, or a heavy fluid, use `queryAABBAsync` / `rayCastAsync`: no wait, and the answer lands in `out` for a later tick. On one worker do not mix them with the sync pair: the four share one slot, and a sync call made while that worker's own async query is unanswered never returns. The rest of the rules: [Physics](./PHYSICS.md#gameplay-queryaabb).
+
+```javascript
+// A GameObject on a logic worker: one question in flight, the count read in later ticks.
+onSpawned() {
+  this.wet = new Int32Array(256);
+  this.wetCount = 0;
+  this.asking = false;
+}
+
+tick() {
+  if (this.asking) return;
+  this.asking = true;
+  LiquidFun.queryAABBAsync(this.x - 50, this.y - 50, this.x + 50, this.y + 50, this.wet).then((count) => {
+    this.wetCount = count;
+    this.asking = false;
+  });
+}
+```
 
 Compute pack (`LfParticle`) is 8 floats / 32 bytes: `x,y,vx,vy` + `userData: u32` + pad. Scene shaders read `particles[i].userData`, not an engine `heat` field.
 
