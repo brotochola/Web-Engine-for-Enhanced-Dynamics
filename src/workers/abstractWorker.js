@@ -197,7 +197,7 @@ export class AbstractWorker {
 
     // Published physics pose (a ring of POSE_SLOTS slots, src/util/poseSlots.js). Latch via _latchPose().
     this.poseSync = null;
-    this.poseBuffers = [null, null, null, null];
+    this.poseBuffers = [null, null, null, null, null, null];
     this.poseCapacity = 0;
     // Phase 4: Box2D's memory's buffer when the render-queue regions are a block of it, so Transform's pose
     // (Box2D's heap) is bound on the same buffer as the regions and a kernel finds both in one memory.
@@ -1192,7 +1192,7 @@ export class AbstractWorker {
    */
   _bindPosePublish(pose) {
     this.poseSync = null;
-    this.poseBuffers = [null, null, null, null];
+    this.poseBuffers = [null, null, null, null, null, null];
     this.poseCapacity = 0;
     if (!pose?.sync || !pose.data || pose.data.length !== POSE_SLOTS) {
       bindPoseSlotBuffers(null);

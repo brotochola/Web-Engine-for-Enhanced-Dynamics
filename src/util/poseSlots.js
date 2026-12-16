@@ -1,24 +1,27 @@
 /**
- * E-661: the published physics pose is a ring of four slots (x, y, rotC, rotS each, a float a slot of the scene).
+ * E-661: the published physics pose is a ring of six slots (x, y, rotC, rotS each, a float a slot of the scene).
  *
- * Physics publishes frame f into slot (f - 1) & 3 (weedjsPost.js publishPose, which mirrors these numbers: it is a
- * classic script). With no wait between the workers, each reader holds two frames for as long as it draws them:
+ * Physics publishes frame f into slot (f - 1) % POSE_SLOTS (weedjsPost.js publishPose, which mirrors these numbers: it
+ * is a classic script). With no wait between the workers, each reader holds two frames for as long as it draws them:
  * pre-render the newest it took (poseSync CONSUMED) and the one before, which it interpolates between; the renderer the
  * frame pre-render stamped into the queue frame it draws (its mesh-only bodies, the compute layers' copy) and the one
- * before (RENDERER_HELD). Physics writes the slot of frame f - 3 when it publishes f + 1, so it skips a publish while
- * pre-render has not taken the newest frame or the renderer still holds frame f - 3 or f - 2 (posePublishBlocked):
- * two slots were one too few for pre-render alone (the slot it held as the previous one was the next written) and the
- * renderer's frame went unguarded (R-2877's film).
+ * before (RENDERER_HELD). Physics writes the slot of frame f - 5 when it publishes f + 1, so it skips a publish while
+ * pre-render has not taken the newest frame or the renderer still holds frame f - 5 or f - 4 (posePublishBlocked).
+ *
+ * Why six: the renderer draws what pre-render latched the vsync before, which physics published the vsync before that,
+ * so when physics's step ends before the renderer takes its queue frame the renderer holds frame f - 2 (and f - 3) while
+ * physics publishes f + 1; six slots leave it one frame more (R-2865: up to three frames between the workers). Two slots
+ * were one too few for pre-render alone and left the renderer's frame unguarded (R-2877's film); four skipped a third of
+ * the platformer's publishes, whose physics ends early in the vsync (R-2882).
  *
  * The other readers (the lighting worker's walls, logic's camera, the debug canvas) take the newest frame without
- * holding it: the lighting worker drops its rows when physics published POSE_SLOTS frames past the one it latched.
+ * holding it: the lighting worker drops its rows when physics published POSE_SLOTS - 1 frames past the one it latched.
  */
-export const POSE_SLOTS = 4;
-const POSE_SLOT_MASK = POSE_SLOTS - 1;
+export const POSE_SLOTS = 6;
 
 /**
  * poseSync's Int32 words. Appended, never moved: weedjsPost.js writes them by number.
- * READY the newest frame published, CONSUMED the newest pre-render took, STAMP_0..3 each slot's E-197 input stamp,
+ * READY the newest frame published, CONSUMED the newest pre-render took, STAMP_0..5 each slot's E-197 input stamp,
  * HIGH_WATER one past the highest entity slot that ever held a body (E-491), RENDERER_HELD the frame the renderer draws
  * from (0: none).
  */
@@ -31,15 +34,18 @@ export const POSE_SYNC = Object.freeze({
   STAMP_2: 5,
   STAMP_3: 6,
   RENDERER_HELD: 7,
+  STAMP_4: 8,
+  STAMP_5: 9,
 });
-export const POSE_SYNC_BYTES = 32;
+export const POSE_SYNC_BYTES = 40;
 
 /** The slot frame `frame` (1, 2, …) was published into. */
 export function poseSlotOf(frame) {
-  return (frame - 1) & POSE_SLOT_MASK;
+  return (frame - 1) % POSE_SLOTS;
 }
 
 /** poseSync's word for a slot's input stamp. */
 export function poseStampWord(slot) {
-  return slot < 2 ? POSE_SYNC.STAMP_0 + slot : POSE_SYNC.STAMP_2 + slot - 2;
+  if (slot < 2) return POSE_SYNC.STAMP_0 + slot;
+  return slot < 4 ? POSE_SYNC.STAMP_2 + slot - 2 : POSE_SYNC.STAMP_4 + slot - 4;
 }

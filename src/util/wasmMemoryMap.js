@@ -274,7 +274,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     // W4b: Transform's state block, Collider, and the collect kernel's list, table and results, so the kernel
     // reads every column the sprite collect reads. In a scene without physics Transform's pose too (the Weed
     // pose buffer: x, y, rotation, rotC, rotS). With physics (Phase 4: the regions are a block of Box2D's
-    // memory, where Transform's pose already is), RigidBody's block and the published pose's ring of four slots
+    // memory, where Transform's pose already is), RigidBody's block and the published pose's ring of six slots
     // instead (x, y, rotC, rotS each, the physics host's publishPose; src/util/poseSlots.js).
     const e = collect.entities | 0;
     const bodies = (collect.rigidBodyBytes | 0) > 0;
@@ -286,6 +286,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'bodyPoseB', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
       { name: 'bodyPoseC', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
       { name: 'bodyPoseD', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
+      { name: 'bodyPoseE', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
+      { name: 'bodyPoseF', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
       { name: 'collider', owner: 'every worker (Collider)', bytes: collect.colliderBytes | 0 },
       { name: 'collectList', owner: 'pre-render', bytes: e * 4 },
       // E-618: the ids of that list the cull's screen keeps.

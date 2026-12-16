@@ -39,7 +39,7 @@ export class DebugCanvas {
     // The render-queue frame this draw took (readDrawnQueueCamera: the one Pixi draws), and its pose generation.
     this._queueFrame = 0;
     this._queuePoseReady = 0;
-    this._poseBuffers = [null, null, null, null];
+    this._poseBuffers = [null, null, null, null, null, null];
     this._poseX = null;
     this._poseY = null;
     this._poseRotC = null;

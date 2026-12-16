@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 
 import { resetWaitMeter, waitMeterMs } from '../../src/util/waitMeter.js';
+import { POSE_SLOTS, POSE_SYNC_BYTES } from '../../src/util/poseSlots.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { wallMs, waitedUntil } from '../helpers/wallClockWait.mjs';
 
@@ -44,8 +45,8 @@ async function publisherAt(sab, index, value) {
 test('pre-render takes the newest pose out without waiting and marks it consumed, so physics may publish the next', async () => {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const slot = () => ({ x: new Float32Array(1), y: new Float32Array(1), rotC: new Float32Array(1), rotS: new Float32Array(1) });
-  pre.poseBuffers = [slot(), slot(), slot(), slot()];
-  pre.poseSync = new Int32Array(new SharedArrayBuffer(32));
+  pre.poseBuffers = Array.from({ length: POSE_SLOTS }, slot);
+  pre.poseSync = new Int32Array(new SharedArrayBuffer(POSE_SYNC_BYTES));
   Atomics.store(pre.poseSync, 0, 6); // physics published pose 6
   Atomics.store(pre.poseSync, 1, 5); // and holds pose 7 until 6 is consumed (weedjsPost's posePublishBlocked)
   resetWaitMeter();

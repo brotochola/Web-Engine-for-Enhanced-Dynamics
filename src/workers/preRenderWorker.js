@@ -1111,7 +1111,7 @@ class PreRenderWorker extends AbstractWorker {
         if (this.renderQueueStamp && this._latency !== null) {
             const sync = this.poseSync;
             const ready = this._poseReadyFrame;
-            const pose = sync && sync.length > POSE_SYNC.STAMP_3 && ready > 0 ? sync[poseStampWord(poseSlotOf(ready))] : 0;
+            const pose = sync && sync.length > POSE_SYNC.STAMP_5 && ready > 0 ? sync[poseStampWord(poseSlotOf(ready))] : 0;
             const logic = Atomics.load(this._latency.i32, 3);
             this.renderQueueStamp[0] = pose > logic ? pose : logic;
         }

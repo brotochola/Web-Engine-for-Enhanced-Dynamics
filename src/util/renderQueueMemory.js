@@ -487,7 +487,9 @@ function collectLayout(r, collect) {
     poseByte: block(r.transformPose),
     rigidBodyByte: block(r.rigidBody),
     // The pose ring's slots (src/util/poseSlots.js), in order.
-    bodyPoseBytes: [block(r.bodyPoseA), block(r.bodyPoseB), block(r.bodyPoseC), block(r.bodyPoseD)],
+    bodyPoseBytes: [
+      block(r.bodyPoseA), block(r.bodyPoseB), block(r.bodyPoseC), block(r.bodyPoseD), block(r.bodyPoseE), block(r.bodyPoseF),
+    ],
     colliderByte: block(r.collider),
     // ColliderFixture's and ChainPoints' columns, -1 in a scene without the pool.
     fixtureByte: block(r.colliderFixtures),

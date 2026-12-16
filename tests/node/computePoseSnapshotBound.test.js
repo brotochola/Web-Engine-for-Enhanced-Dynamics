@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { PixiCustomLayers } from '../../src/render/pixi/customLayers.js';
+import { POSE_SLOTS, POSE_SYNC_BYTES, poseSlotOf } from '../../src/util/poseSlots.js';
 
 // E-491: the compute layers' pose snapshot copies only the slots below physics' body high-water (the pose sync's word
 // 4) and still holds, every frame, what a copy of every slot held: the slots past the high-water were never published.
 
 function makeWorld(n) {
-  // The pose ring's four slots (src/util/poseSlots.js).
-  const sab = new SharedArrayBuffer(4 * n * 16);
-  const poseBuffers = [0, 1, 2, 3].map((b) => {
+  // The pose ring's slots (src/util/poseSlots.js).
+  const sab = new SharedArrayBuffer(POSE_SLOTS * n * 16);
+  const poseBuffers = Array.from({ length: POSE_SLOTS }, (_, b) => {
     const at = b * n * 16;
     return {
       x: new Float32Array(sab, at, n),
@@ -21,7 +22,7 @@ function makeWorld(n) {
   const worker = {
     poseCapacity: n,
     poseBuffers,
-    poseSync: new Int32Array(new SharedArrayBuffer(32)),
+    poseSync: new Int32Array(new SharedArrayBuffer(POSE_SYNC_BYTES)),
     _poseX: null, _poseY: null, _poseRotC: null, _poseRotS: null,
     _prevPoseX: null, _prevPoseY: null, _prevPoseRotC: null, _prevPoseRotS: null,
   };
@@ -30,7 +31,7 @@ function makeWorld(n) {
 
 /** What physics' publish of `frame` does: every body slot's pose into the frame's buffer, then the frame number. */
 function publish(worker, frame, bodies, seed) {
-  const buf = worker.poseBuffers[(frame - 1) & 3];
+  const buf = worker.poseBuffers[poseSlotOf(frame)];
   let s = seed;
   for (const i of bodies) {
     s = (s * 1103515245 + 12345) >>> 0;
@@ -44,9 +45,9 @@ function publish(worker, frame, bodies, seed) {
 
 /** AbstractWorker._latchPose for a ready frame. */
 function latch(worker, ready) {
-  const cur = worker.poseBuffers[(ready - 1) & 3];
+  const cur = worker.poseBuffers[poseSlotOf(ready)];
   worker._poseX = cur.x; worker._poseY = cur.y; worker._poseRotC = cur.rotC; worker._poseRotS = cur.rotS;
-  const prev = ready >= 2 ? worker.poseBuffers[(ready - 2) & 3] : null;
+  const prev = ready >= 2 ? worker.poseBuffers[poseSlotOf(ready - 1)] : null;
   worker._prevPoseX = prev ? prev.x : null;
   worker._prevPoseY = prev ? prev.y : null;
   worker._prevPoseRotC = prev ? prev.rotC : null;

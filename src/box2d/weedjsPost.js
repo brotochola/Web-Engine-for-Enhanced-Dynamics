@@ -216,19 +216,20 @@
   let collectDetailedStats = false;
   let publishContactRing = true;
 
-  // The published pose: a ring of four slots (src/util/poseSlots.js, whose numbers this classic script mirrors).
+  // The published pose: a ring of POSE_SLOTS slots (src/util/poseSlots.js, whose numbers this classic script mirrors).
   // Int32Array [readyFrame, consumedFrame, E-197 stamp of slot 0, of slot 1, E-491 body high-water, stamp of slot 2,
-  // of slot 3, the frame the renderer draws from] (POSE_SYNC).
+  // of slot 3, the frame the renderer draws from, stamp of slot 4, of slot 5] (POSE_SYNC).
+  const POSE_SLOTS = 6;
   let poseSync = null;
   // E-197: the latency stamp buffer (logic's word, index 3) and the stamp the next published pose carries.
   let latencyI32 = null;
   let poseStamp = 0;
   // Each published buffer: its byte in Box2D's memory (x, y, rotC, rotS, a float a slot each) and views of its rotations.
-  let poseBuffers = [null, null, null, null];
+  let poseBuffers = [null, null, null, null, null, null];
   // E-327: the epoch Box2D stamps a block of slots with when an export writes a rotation in it (publishPose advances it),
   // and the epoch each pose buffer was last published at (-1: copy every rotation).
   let rotationEpoch = new Int32Array(1);
-  const poseRotationSince = new Int32Array([-1, -1, -1, -1]);
+  const poseRotationSince = new Int32Array(POSE_SLOTS).fill(-1);
   let poseFrame = 0;
   let posePublishTotal = 0;
   let poseSkipTotal = 0;
@@ -425,13 +426,13 @@
   function bindPosePublish(pose) {
     poseSync = null;
     poseRotationSince.fill(-1);
-    poseBuffers = [null, null, null, null];
+    poseBuffers = [null, null, null, null, null, null];
     poseFrame = 0;
     // The wrapper writes every slot through bytes of its own memory, where every physics scene has them
     // (box2dEngineBlock.js).
     const heap = Module.HEAPF32.buffer;
     if (!aliasesHeap(views.px.buffer, heap)) throw new Error('[weedjs-box2d] RigidBody.px is not in the memory of Box2D');
-    if (!pose || !pose.sync || !pose.data || pose.data.length !== 4) return;
+    if (!pose || !pose.sync || !pose.data || pose.data.length !== POSE_SLOTS) return;
     const n = pose.capacity | 0;
     if (!(n > 0)) return;
     if (!pose.data.every((sab) => aliasesHeap(sab, heap)) || n !== Module._get_body_capacity()) {
@@ -471,7 +472,7 @@
   function publishPose() {
     if (!poseSync) return;
     // The ring's slot of the frame this publish makes, poseFrame + 1 (poseSlotOf).
-    const writeIdx = poseFrame & 3;
+    const writeIdx = poseFrame % POSE_SLOTS;
     const buf = poseBuffers[writeIdx];
     const epochNow = rotationEpoch[0] | 0;
     Module._publish_pose(buf.byte, poseRotationSince[writeIdx]);
@@ -483,8 +484,8 @@
     poseRotationSince[writeIdx] = epochNow;
     rotationEpoch[0] = (epochNow + 1) | 0;
     // E-197: the slot's stamp before the frame that makes it readable (POSE_SYNC.STAMP_0, _1, then _2, _3 past the
-    // high-water word: poseStampWord).
-    if (poseSync.length > 6) poseSync[writeIdx < 2 ? 2 + writeIdx : 3 + writeIdx] = poseStamp;
+    // high-water word, _4, _5 past the renderer's: poseStampWord).
+    if (poseSync.length > 9) poseSync[writeIdx < 2 ? 2 + writeIdx : writeIdx < 4 ? 3 + writeIdx : 4 + writeIdx] = poseStamp;
     poseFrame++;
     Atomics.store(poseSync, 0, poseFrame);
     Atomics.notify(poseSync, 0, 1);
@@ -518,14 +519,14 @@
   /**
    * The next publish would overwrite a frame a reader still holds (src/util/poseSlots.js): pre-render has not taken the
    * newest frame (it holds the one it took and the one before), or the renderer draws from the frame the next slot holds
-   * (poseFrame - 3) or the one after it (RENDERER_HELD at or below poseFrame - 2; 0 before its first frame).
+   * (poseFrame - 5) or the one after it (RENDERER_HELD at or below poseFrame - 4; 0 before its first frame).
    * Never skip world.step, only the publish: the next one publishes the newest pose (a skip forward, no rewind).
    */
   function posePublishBlocked() {
     if (!poseSync) return false;
     if (poseFrame > Atomics.load(poseSync, 1)) return true;
     const held = poseSync.length > 7 ? Atomics.load(poseSync, 7) : 0;
-    return held > 0 && held <= poseFrame - 2;
+    return held > 0 && held <= poseFrame - (POSE_SLOTS - 2);
   }
 
   function notePosePublishStats() {

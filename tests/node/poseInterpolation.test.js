@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { AbstractWorker } from '../../src/workers/abstractWorker.js';
+import { POSE_SLOTS, POSE_SYNC_BYTES, poseSlotOf } from '../../src/util/poseSlots.js';
 import {
   QUEUE_LIGHT,
   RENDER_QUEUE_CAMERA_BYTES,
@@ -24,7 +25,7 @@ function makePoseSab(n) {
 
 test('_bindPosePublish reads the 4-channel layout (x,y,rotC,rotS)', () => {
   const n = 8;
-  const data = [0, 1, 2, 3].map(() => makePoseSab(n));
+  const data = Array.from({ length: POSE_SLOTS }, () => makePoseSab(n));
   const dataA = data[0];
   const sync = new SharedArrayBuffer(8);
 
@@ -37,7 +38,7 @@ test('_bindPosePublish reads the 4-channel layout (x,y,rotC,rotS)', () => {
   view[3 * n + 3] = 0.25; // rotS[3]
 
   const ctx = {};
-  AbstractWorker.prototype._bindPosePublish.call(ctx, { sync, data, dataByte: [0, 0, 0, 0], capacity: n });
+  AbstractWorker.prototype._bindPosePublish.call(ctx, { sync, data, dataByte: data.map(() => 0), capacity: n });
 
   assert.equal(ctx.poseCapacity, n);
   const buf = ctx.poseBuffers[0];
@@ -50,13 +51,13 @@ test('_bindPosePublish reads the 4-channel layout (x,y,rotC,rotS)', () => {
 
 test('_latchPose gates the previous-frame slot on readyFrame >= 2 (for interpolate blending)', () => {
   const n = 4;
-  const data = [0, 1, 2, 3].map(() => makePoseSab(n));
+  const data = Array.from({ length: POSE_SLOTS }, () => makePoseSab(n));
   const dataA = data[0];
   const sync = new SharedArrayBuffer(8);
   const syncView = new Int32Array(sync);
 
   const ctx = {};
-  AbstractWorker.prototype._bindPosePublish.call(ctx, { sync, data, dataByte: [0, 0, 0, 0], capacity: n });
+  AbstractWorker.prototype._bindPosePublish.call(ctx, { sync, data, dataByte: data.map(() => 0), capacity: n });
 
   // Frame 1: publish into buffer A (writeIdx 0), readyFrame = 1.
   ctx.poseBuffers[0].x[0] = 10;
@@ -73,15 +74,15 @@ test('_latchPose gates the previous-frame slot on readyFrame >= 2 (for interpola
   assert.equal(ctx._prevPoseX[0], 10, 'previous pose is the prior frame, for interpolate blending');
 });
 
-test('_latchPose reads the ring: frame f from slot (f - 1) & 3, its previous from the slot before', () => {
+test('_latchPose reads the ring: frame f from slot (f - 1) % POSE_SLOTS, its previous from the slot before', () => {
   const n = 4;
-  const data = [0, 1, 2, 3].map(() => makePoseSab(n));
-  const sync = new SharedArrayBuffer(32);
+  const data = Array.from({ length: POSE_SLOTS }, () => makePoseSab(n));
+  const sync = new SharedArrayBuffer(POSE_SYNC_BYTES);
   const syncView = new Int32Array(sync);
   const ctx = {};
-  AbstractWorker.prototype._bindPosePublish.call(ctx, { sync, data, dataByte: [0, 0, 0, 0], capacity: n });
-  for (let f = 1; f <= 9; f++) {
-    ctx.poseBuffers[(f - 1) & 3].x[0] = f * 10;
+  AbstractWorker.prototype._bindPosePublish.call(ctx, { sync, data, dataByte: data.map(() => 0), capacity: n });
+  for (let f = 1; f <= 2 * POSE_SLOTS + 1; f++) {
+    ctx.poseBuffers[poseSlotOf(f)].x[0] = f * 10;
     Atomics.store(syncView, 0, f);
     AbstractWorker.prototype._latchPose.call(ctx, false);
     assert.equal(ctx._poseX[0], f * 10, `frame ${f}`);
@@ -91,13 +92,13 @@ test('_latchPose reads the ring: frame f from slot (f - 1) & 3, its previous fro
 
 test('_latchPose readyOverride pins that generation even if poseSync moved', () => {
   const n = 4;
-  const data = [0, 1, 2, 3].map(() => makePoseSab(n));
+  const data = Array.from({ length: POSE_SLOTS }, () => makePoseSab(n));
   const dataA = data[0];
   const sync = new SharedArrayBuffer(8);
   const syncView = new Int32Array(sync);
 
   const ctx = {};
-  AbstractWorker.prototype._bindPosePublish.call(ctx, { sync, data, dataByte: [0, 0, 0, 0], capacity: n });
+  AbstractWorker.prototype._bindPosePublish.call(ctx, { sync, data, dataByte: data.map(() => 0), capacity: n });
 
   ctx.poseBuffers[0].x[0] = 10;
   ctx.poseBuffers[1].x[0] = 20;

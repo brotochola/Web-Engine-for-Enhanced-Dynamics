@@ -856,7 +856,7 @@
       collectDetailedStats: !!state.collectDetailedStats,
       posePublish: state.posePublish
         ? {
-          // The ring's four slots (src/util/poseSlots.js) and each one's byte.
+          // The ring's slots (src/util/poseSlots.js) and each one's byte.
           data: state.posePublish.data,
           dataByte: state.posePublish.dataByte,
           sync: state.posePublish.sync,

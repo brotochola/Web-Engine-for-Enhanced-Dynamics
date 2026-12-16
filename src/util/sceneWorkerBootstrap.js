@@ -459,7 +459,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
         }
       : null,
     posePublish: {
-      // The ring's four slots (src/util/poseSlots.js); each one's byte: a region of Box2D's block (Phase 4), else 0.
+      // The ring's slots (src/util/poseSlots.js); each one's byte: a region of Box2D's block (Phase 4), else 0.
       data: scene.buffers.poseData,
       dataByte: scene.buffers.poseDataByte,
       sync: scene.buffers.poseSync,

@@ -3,9 +3,9 @@
 // draws nothing between two publishes, and the walls' rows are a frame or two old anyway); a body-less entity, a child
 // among them, at its live Transform. The sweep holds no slot of the pose's ring (src/util/poseSlots.js): physics writes
 // the slot it latched when it publishes POSE_SLOTS frames past it (weedjsPost.js publishPose copies into slot
-// `(frame - 1) & 3`, then stores the new frame), and starts that copy only once the frame before it is stored. So the
-// sweep's poses held still if the published frame moved fewer than POSE_SLOTS - 1 past the latched one by the end of
-// the sweep (_posesTorn): else its rows are not published, which takes three publishes during one sweep.
+// `(frame - 1) % POSE_SLOTS`, then stores the new frame), and starts that copy only once the frame before it is stored.
+// So the sweep's poses held still if the published frame moved fewer than POSE_SLOTS - 1 past the latched one by the
+// end of the sweep (_posesTorn): else its rows are not published, which takes five publishes during one sweep.
 
 import { Transform as TransformImport } from '../../components/transform.js';
 import { RigidBody } from '../../components/rigidBody.js';
@@ -24,7 +24,7 @@ export class WallPoseLatch {
     constructor() {
         // ---- The published pose (AbstractWorker's poseSync and poseBuffers: [x, y, rotC, rotS] views), bound at init.
         this._sync = EMPTY_I32;
-        this._buffers = [null, null, null, null];
+        this._buffers = [null, null, null, null, null, null];
         // ---- WallPoseSource (wallRowsPass.js): the latched publish, empty without physics or before its first publish.
         this._poseX = EMPTY_F32;
         this._poseY = EMPTY_F32;
@@ -62,7 +62,7 @@ export class WallPoseLatch {
     /** The scene's end: its views go. */
     unbind() {
         this._sync = EMPTY_I32;
-        this._buffers = [null, null, null, null];
+        this._buffers = [null, null, null, null, null, null];
         this._childMark = new Uint8Array(0);
         this.unlatch();
     }
