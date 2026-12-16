@@ -24,7 +24,7 @@ writer, so the hot paths take no locks.
 | `lightingWorker`           |  0..1 | No             | In a scene whose light is on with shadows or walls: packs the shadow casters and sweeps the walls from the newest queue |
 | `pixiWorker` (the renderer) |    1 | No             | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU                        |
 | `audioMixerProcessor`      |     1 | No             | An AudioWorklet on the browser's audio thread that mixes the sounds                       |
-| `customWorkerHost`         |  0..8 | **Yes**        | A game's own worker class (`static customWorkers`), off the frame chain                   |
+| `customWorkerHost`         |  0..8 | **Yes**        | A game's own worker class (`static customWorkers`), off the frame's path                   |
 
 Box2D splits each step over `physics.numberOfPhysicsWorkers` threads (default 4, the physics worker among them); the
 others only solve. Short-lived workers also run while a scene loads (the atlas worker packs the atlas, a tilemap worker
@@ -515,7 +515,7 @@ and copy (`HeatWorker0`, `SlowMathWorker1`); the guide is [CUSTOM_WORKERS.md](./
 (slots after pre-render's). After init has loaded the scene module it finds the game's class by name, makes it, awaits
 its `create()` (after `box2dReady` when physics is on) and reports ready.
 
-**Off the frame chain.** Nothing waits for it. Its frames run at the declaration's pace (`fixedFps`, `noLimitFPS`, else
+**Off the frame's path.** Nothing waits for it. Its frames run at the declaration's pace (`fixedFps`, `noLimitFPS`, else
 `requestAnimationFrame`); a class without `update` runs no frames and wakes only for messages.
 
 **Messages.** `MyWorker.send(data, workerIndex?)` posts `{ msg: 'weedCustomSend', data }` on a `MessagePort` to the

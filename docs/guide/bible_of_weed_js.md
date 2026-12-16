@@ -42,7 +42,7 @@ Every scene defines:
 - `static entities = [[EntityClass, poolSize], ...]`
 - `static queries = [[ComponentClass, ...], ...]` (optional hot active query combinations)
 - `static sharedResources = [[SharedResourceClass, schema], ...]` (optional world blobs — not SoA × entityCount)
-- `static customWorkers = [[WorkerClass, { count, fixedFps, noLimitFPS }], ...]` (optional: the game's own workers, off the frame chain; [CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md))
+- `static customWorkers = [[WorkerClass, { count, fixedFps, noLimitFPS }], ...]` (optional: the game's own workers, off the frame's path; [CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md))
 
 ```javascript
 class MyScene extends WEED.Scene {
@@ -907,7 +907,7 @@ Import `WorldGrid` from the scene module (`game.loadScene('/path/to/digScene.js'
 ### Custom workers (the game's own threads)
 
 A class that extends `WEED.CustomWorker`, listed in `static customWorkers`, runs each copy in a worker of its own,
-off the frame chain: no frame waits for it. `create()` (awaited before the scene starts), `update(dtRatio, deltaTime)`
+off the frame's path: no frame waits for it. `create()` (awaited before the scene starts), `update(dtRatio, deltaTime)`
 at its own pace (none: it runs on messages alone), `onMessage(data)`; `this.workerIndex` / `this.workerCount`.
 `HeatWorker.send(data, workerIndex?)` works on the page, in entities and in other copies; with no index, the copy with
 the fewest unfinished messages. It answers with `Dot.send` / `Dot.sendFast` and `Scene.send`, and shares
@@ -1000,7 +1000,7 @@ Add it to `static components` and use `Query.query([MyTag])` to find entities. N
 | `preRenderWorker` | 1 | Culling and the render queues: sprite rows, shadow casters, lights in view, wall polygons. A sprite's row carries its animation, not a frame: the GPU works the frame out from the scene's clock. One writer; there is no `numberOfPreRenderWorkers` |
 | `lightingWorker` | 0..1 | The light's CPU work, a frame or two behind the sprites: the shadow casters' rows for the sun and the lamps, and the walls' sweep, from the newest render queue pre-render published (it steps on each publish). Nobody waits for it: the renderer draws the light it finished the frame before. A scene has one when its light is on with shadows or walls (`lighting.shadows`, `lighting.walls`); there is no setting for it |
 | `pixiWorker` | 1 | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU: sprites, GPU particles and bullets, decals, lighting. Runs no game code, but reads several feeds beside pre-render's queues |
-| `customWorkerHost` | 0..8 | A game's own worker class (`static customWorkers`), off the frame chain: no frame waits for it |
+| `customWorkerHost` | 0..8 | A game's own worker class (`static customWorkers`), off the frame's path: no frame waits for it |
 | `AudioMixerProcessor` (worklet) | 1 | Real-time PCM mixing on the audio thread via SAB |
 
 Box2D spreads each step over `physics.numberOfPhysicsWorkers` threads (default 4, the physics worker among them). How a

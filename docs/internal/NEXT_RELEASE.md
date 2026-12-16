@@ -3,6 +3,12 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
+In the next release (since v0.21.0):
+
+- **Physics' `QUERY_WAKE_MS` counts only its own work** (E-665). The time a burst of queries answered between steps
+  spends waiting for the caller's next request is a wait now, as it is inside the step: a scene that casts many sync
+  rays reads physics near its real cost (box2dRayJs 3.75 ms a frame in v0.21.0, about 0.35 ms of it physics' own).
+
 In v0.21.0 (since v0.20.0):
 
 **In short.** No worker waits for another inside a frame any more: physics, pre-render, the light and the renderer each

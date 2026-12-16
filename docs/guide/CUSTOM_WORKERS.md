@@ -1,9 +1,10 @@
 # Custom workers
 
 A game can run workers of its own next to the engine's: a class that extends `WEED.CustomWorker`, listed on the scene.
-Each copy runs in a worker of its own, **off the frame chain**: no frame waits for it, so a step that takes 200 ms there
-leaves the game at 60 fps. Logic workers are in the chain (physics waits for every one of them on every frame), so a
-long job in an entity's `tick` holds up the whole frame; in a custom worker it does not.
+Each copy runs in a worker of its own, **off the frame's path**: no frame waits for it, so a step that takes 200 ms there
+leaves the game at 60 fps. Logic workers are on the path: nothing waits for them either, but a long job in an entity's
+`tick` holds up that logic worker's frame, so every entity it runs moves and reacts less often until it ends; in a
+custom worker it does not.
 
 Good uses: a weather or economy simulation that steps a few times a second, a path or route service that answers
 requests, a level generator, anything slow that can answer later.
