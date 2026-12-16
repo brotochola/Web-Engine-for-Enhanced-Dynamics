@@ -21,6 +21,13 @@ The rules for code in `src/`, each with the measurement behind it. CLAUDE.md kee
   take or return doubles (a non-inlined call boxes them: E-59). Before a release and after touching
   one, `node tests/bench/functionSizes.mjs --vs <rev>` (12 s, no browser) lists what crossed the limit since `rev`
   (N-548: the facing pass went over it in v0.18.0 and no suite said so).
+- **Nothing rare after a hot loop in the same function.** Until a function has optimized code of its own, each call
+  enters its hot loop's OSR code from the interpreter, and V8 keeps that OSR code after a deopt that falls outside the
+  loop (one inside it throws the code away). A call, a store or a property load after the loop that had not run when
+  the OSR code was compiled has no feedback and deopts at every call that reaches it: the bullets' ends 322 times in
+  bulletStressScene's 14 s (E-668), spatial's rebuilt rows 246 to 285 times a worker (N-466). Let the loop write each
+  item's slot unconditionally and count it only when kept (no store waits on a path that rarely runs), return the
+  count, and do the rare work from a caller with no loop (BulletPool's `_findSpent` and `_endFound`).
 - **No doubles across a call TurboFan may leave out.** Inlining is transitive and has a budget
   (920 bytecode bytes per function), so splitting a callee into small integer-argument functions
   only moves the boxed call deeper. On a hot path, write the doubles into a module `Float64Array`
