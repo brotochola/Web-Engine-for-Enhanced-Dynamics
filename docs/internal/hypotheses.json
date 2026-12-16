@@ -31140,7 +31140,7 @@
       "area": "logic",
       "status": "open",
       "date": "2026-12-14",
-      "title": "Logic0's entity lists kept by the particle worker: the merge of every logic worker's spawns and despawns, and the queries' publish, in one place, after the logic workers' frame",
+      "title": "Logic0's entity lists kept by the MiscWorker (the particle worker until v0.21.0): the merge of every logic worker's spawns and despawns, and the queries' publish, in one place, after the logic workers' frame",
       "aliases": [
         "logic to particle worker",
         "lists in the particle worker",
@@ -31160,7 +31160,7 @@
       ],
       "result": "",
       "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); R-2507 read the particle worker as starting about 16 ms late on a third of Predator's frames; R-2875 found that to be the critical-path tool's. R-2875 (LTP-0, no waits, 2026-12-16): the merge is 6.3 / 10.8 / 7.1 % of logic0's step in Predator calm / fight / night (0.15-0.54 ms a frame), over the 3 % bar; the particle worker starts on the vsync (R-2507's late start was criticalPath.mjs's slack, fixed 19e90e64), so LTP-1 is dropped.",
-      "next": "The owner chooses how the merged lists reach logic with no wait inside the vsync (R-2869): (a) a bounded wait at F+1 for the particle worker's word, (b) no wait, the lists a frame later (a spawn of F ticks at F+2), (c) park with R-2875. Then LTP-2."
+      "next": "The owner chooses how the merged lists reach logic with no wait inside the vsync (R-2869; E-661 is merged and released in v0.21.0, and the worker is named MiscWorker since 13b3dd71): (a) a bounded wait at F+1 for the MiscWorker's word, (b) no wait, the lists a frame later (a spawn of F ticks at F+2), (c) park with R-2875. Then LTP-2."
     },
     {
       "date": "2026-12-14",
@@ -31193,11 +31193,11 @@
       "refs": [
         "GPU_DECORATIONS_PLAN.md"
       ],
-      "result": "",
+      "result": "Merged 2026-12-14 (c784fe85) with the owner's word, released in v0.20.0: every decoration drawn on the GPU from one copy and one path, the attached ones too; the particle worker's attached path gone (Buenos Aires 0.957 → 0.018 ms, R-2830), the renderer level after the tint word (R-2833).",
       "id": "DX-GPUDECO",
       "kind": "dx",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "title": "Every decoration through one GPU path: attached and custom-layer ones drawn from E-203's copy, placed in the vertex shader from a parents' pose table pre-render fills; the particle worker's decoration passes and the sway kernel deleted",
       "aliases": [
         "attached decorations on the GPU",
@@ -31206,7 +31206,7 @@
         "resolveAttachedDecorations removed"
       ],
       "statusText": "Asked for by the owner, 2026-12-14: one path for every decoration, no fallback; an attached one updates its place from its parent on the GPU. Supersedes E-203's \"decorations with a parent stay on today's path\" and GPU_BULLETS_PLAN's line on them. Plan only: steps 0 to 8 in GPU_DECORATIONS_PLAN.md; four API points and six open questions for the owner's OK.",
-      "next": "Step 0 (the ?attached knobs, attachedGpuMicrobench, today's numbers) when the owner says it starts; the bug rows filed with it go first.",
+      "next": "Done.",
       "records": [
         "R-2826",
         "R-2830",
@@ -31327,7 +31327,7 @@
       "id": "E-661",
       "kind": "speed",
       "area": "workers",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-15",
       "title": "The simulation of frame N+1 overlapping the drawing of frame N: the frame chain's input lag with a free-running pipe's capacity (the owner's parallel architecture)",
       "aliases": [
@@ -31367,9 +31367,9 @@
         "R-2897",
         "R-2899"
       ],
-      "result": "",
+      "result": "Merged 2026-12-16 (009a03c6) as \"remove the waits\", released in v0.21.0: no worker waits for another inside a frame; the pose a ring of six slots, physics.stepSpin off. Capacity bunnyMark +11.8 %, keyedPack +13.5 to +18.9 %, Predator, predatorNight and boids even (R-2899); every worker runs the same instructions slower with all of them at once (E-669, R-2898).",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
-      "next": "1. Remove renderer.waitForQueue (config key, Pixi's wait, types, guide, tests). 2. Remove physics.waitForLogic, the guide's warning on sync queries; measure at the edge (predatorCrowd, nav, liquidfunQuery) and try ?physicsWorkers=2 / ?spatialWorkers=1 without the waits. 3. preRender.waitForPose alone at the edge, then removed. Then E-657 (the MiscWorker), beside the path like lighting."
+      "next": "Done. What it left: E-663 (thread counts by the cores, the lever for E-669), E-666 (sync queries that land mid-step), E-657 (the MiscWorker's lists, the owner's choice), DX-QUERYHOOK and DX-GRIDQUERY (queries with no wait on physics)."
     },
     {
       "id": "E-662",
@@ -31447,7 +31447,7 @@
       "statusText": "Owner, 2026-12-15 night (\"SI! me gusta!\"): the entity asks Box2D a query and, when physics answers (the same or the next frame), the engine calls a method of the entity with the result in a reused array; no promise, no stored function, nothing allocated per query. The sync queries stay (the owner, same night) with a guide warning that they make logic wait for physics once physics.waitForLogic is gone; the promise versions (queryAABBAsync, overlapCircleAsync, castRayClosestAsync, castRayAllAsync, LiquidFun queryAABBAsync, rayCastAsync, extractAsync) exist and allocate a promise per call.",
       "date": "2026-12-15",
       "result": "",
-      "next": "A design for the owner (the hook name, whether it needs a tag component like CollisionListener, the request id, the result buffer), after physics.waitForLogic is removed (E-661). An API addition: the owner approves the shape before code.",
+      "next": "physics.waitForLogic is gone (E-661, v0.21.0): a design for the owner (the hook name, whether it needs a tag component like CollisionListener, the request id, the result buffer). An API addition: the owner approves the shape before code. E-666 (a sync query mid-step waits for the whole step) is its reason.",
       "area": "physics",
       "kind": "dx",
       "refs": [
@@ -31506,7 +31506,7 @@
         "R-2898"
       ],
       "result": "",
-      "statusText": "R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869). R-2873 (f674fc39, capacity): Predator 2.4 with the defaults, 2.15 with 2 physics threads, 1.85 with 2 physics threads and 1 spatial worker: at the edge the solver needs its threads.",
+      "statusText": "R-2898 (WPR, v0.21.0): with every worker running at once the same instructions run 10-50 % slower (Pixi's sprite pack -47/-51 %), no thread waits for a core, cross-CCX moves +78 %: fewer threads at once is the lever for E-669. R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869). R-2873 (f674fc39, capacity): Predator 2.4 with the defaults, 2.15 with 2 physics threads, 1.85 with 2 physics threads and 1 spatial worker: at the edge the solver needs its threads.",
       "next": "A fixed lower count is ruled out (R-2873). Left: a thread count by load (fewer solver threads while the step is short, all of them near the edge); not designed, the owner decides whether it is worth the work."
     },
     {
