@@ -294,6 +294,8 @@ export class PredatorScene extends WEED.Scene {
       ...(predatorSearchParam('awakeReorder') != null
         ? { awakeReorderInterval: Math.max(0, Math.trunc(predatorNumberParam('awakeReorder', 30))) }
         : {}),
+      // E-426: `?physicsSpin=0|1` forces whether Box2D's pool threads spin through a step (without it, 'auto').
+      ...(predatorSearchParam('physicsSpin') != null ? { stepSpin: predatorSearchParam('physicsSpin') !== '0' } : {}),
       noLimitFPS: predatorNoLimitFPS,
       // A crowd past 1.5 (scaling runs) needs more than Box2D's default memory for its bodies (predatorBox2dMemoryMB).
       ...(PREDATOR_BOX2D_MEMORY_MB > 0 ? { wasmMemoryMB: PREDATOR_BOX2D_MEMORY_MB } : {}),
