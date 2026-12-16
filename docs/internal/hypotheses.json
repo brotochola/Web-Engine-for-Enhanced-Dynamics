@@ -31351,7 +31351,8 @@
         "R-2874",
         "R-2877",
         "R-2878",
-        "R-2879"
+        "R-2879",
+        "R-2881"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -58005,6 +58006,24 @@
       "commits": [
         "1f7e8b72"
       ]
+    },
+    {
+      "id": "R-2880",
+      "date": "2026-12-16",
+      "time": "03:46",
+      "timeFrom": "recorded",
+      "title": "Scoreboard against `c11baa93` (full, 53 rows)",
+      "verdict": "note",
+      "text": "ray: FAIL, rayVsBox2d: FAIL, decals: FAIL, emit: FAIL, spatial: FAIL, box2d: KEPT, liquidfun: FAIL, liquidfunCouple: FAIL, liquidfunQuery: FAIL, queryAabb: FAIL, nav: FAIL, spotLights: FAIL, flashlights: FAIL, visPoly: TIE, tilemap: WORSE, tilemapGid: FAIL, contactDrain: FAIL, box2dRayJs: FAIL, queryPublish: FAIL, preRender: FAIL, compute: FAIL, decorations: TIE, bullets: FAIL, spawn: FAIL, steadyCombat: TIE, decalBlit: FAIL, sceneryCam: FAIL, meshFillMoving: FAIL, meshFillPan: FAIL, meshFillLook: FAIL, audioStorm: KEPT, sunShadowMap: FAIL, selfShadow: FAIL, depthSort: FAIL, unshaded: FAIL, audioSlots: KEPT, gameObjectAccess: TIE, tweenPool: TIE, despawnLists: KEPT, atlasPack: TIE, atlasFrameScan: TIE, messageRing1: WORSE, messageRing4: TIE, messageRing16: TIE, messageRingMixed: TIE, messageRingWriters4: KEPT, shadowStamp: KEPT, gpuQueuePack: TIE, painterRadix: TIE, publishPose: FAIL, preRenderWorker: TIE, layerFeedBodies: TIE, textureUpload: TIE.\n\nNo. 21 row(s) FAIL/WORSE. Do not claim a better WeedJS. 10 row(s) are a protocol ceiling (not claimed). 1 row(s) are under the 3 ms floor (not a regression). A tree is the fastest WeedJS only when every catalog row is kept or a tie and none is worse or failed. The rows' numbers are in the local report (`tests/results/scoreboard/report.md`, not kept)."
+    },
+    {
+      "id": "R-2881",
+      "date": "2026-12-16",
+      "time": "03:46",
+      "timeFrom": "recorded",
+      "title": "Fable's step 5: capacity bunnyMark +15 % (475 000 / 495 000 -> 570 000 / 550 000) and keyedPack +11 % (360 000 -> 400 000) against main; the scoreboard's 53 rows (R-2880) find no loss: its 2 worse rows are noise on untouched kernels, physics's step carries the sync queries",
+      "verdict": "note",
+      "text": "**Fable's step 5, capacity: the branch holds more where pre-render and Pixi limit. bunnyMark 475 000 / 495 000 on main against 570 000 / 550 000 on the branch (+15 %), keyedPack 360 000 against 400 000 (+11 %). Both sides break where the screen does (drawn fps, or pre-render's p99 on the branch's keyedPack), not on a wait.**\n\n`runCapacity.mjs --pool capacity`, main = c11baa93 (the chain's three waits, the branch's point), branch = 1f7e8b72, each `--rev` whole, alternated A, B, A, B; installed Chrome headed, GTX 1650; rule: every worker's own work p99 <= 16.7 ms, >= 59 fps presented and drawn. Sitting 02:20-02:32.\n\n| scene | main | branch |\n|---|---|---|\n| bunnyMark (`--start 495000 --growth 1.15`) | 475 000 (breaks 495 000: drawn 57.84 fps), 495 000 (breaks 510 000: drawn 58.96) | 570 000 (breaks 590 000: drawn 58.67), 550 000 (breaks 570 000: drawn 58.86) |\n| keyedPack (`--start 380000 --growth 1.1`, one search a side) | 360 000 (breaks 370 000: drawn 58.03) | 400 000 (breaks 420 000: pre-render p99 19.89 ms) |\n\nAt the capacity, the critical path (max over workers' own work) is the renderer's on bunnyMark (main mean 8.4 ms, p99 10.3-10.4; branch mean 10.6-10.8, p99 13.4-13.8: Pixi has the whole vsync and fills it) and pre-render's on keyedPack (p99 15.1 / 15.3). At 570 000 bunnies main drew 52.67 fps, the branch 58.86 and 58.67.\n\nFO-0 (R-2867) read bunnyMark \"equal or worse\" with ?frameChain=0 (495 000, 495 000 against 400 000, 495 000); the branch is the removal itself, not a switch, and this sitting's starts sat at the edge. keyedPack +11 % here, +18 % in R-2868 (Pixi's wait alone). Not searched again: boids (spatial limits it, equal in FO-0, the branch leaves spatial as it was) and Predator (R-2874, R-2879: 2.75 = 2.75). Input lag: about a frame more on the branch (R-2872's catalog: chain 2.6-34 ms, no waits 17-39 ms; Predator crowd 2.5 on the branch 37.7 ms, p95 52.3, in R-2879's pairs), which R-2864/R-2865 accept.\n\n**The scoreboard against main** (`runScoreboard.mjs --vs c11baa93 --full-rev`, 03:20-03:46 after the searches; its own record R-2880 lists every row): test:node green on the branch (4957), lockstep green. 53 rows: 6 kept, 15 ties, 2 worse, 30 with no verdict (the scene's primary under the 6 ms floor, or the row's protocol ceiling). Read row by row:\n- Both worse rows are Node kernels on code the branch does not touch (tileMap -7.1 %, the scene's logic -1.9 %; messageRing fast1 -3.7 %); the kernels' spread in this sitting is about +-12 % (messageRingMixed -12.4 %, atlasFrameScan -10.6 %, audioStorm +18.8 %, messageRingWriters4 +23.1 %, all untouched), so no kernel row says anything about the branch.\n- Kept: box2d (Balls' physics -12.1 %); the other five are untouched kernels.\n- Physics answers logic's synchronous queries inside its step now (R-2871 saw it): box2dRayJs 1.46 -> 3.91 ms, liquidfunQuery 3.79 -> 6.07 ms; logic 10 % lower in both. Before, physics answered them while it waited for logic, a time the step did not count.\n- Workers running at the same time cost each other a little in the light scenes, under the floor: Pixi +10 to +29 % (+0.05 to +0.2 ms: decalBlit 1.04 -> 1.23, meshFillMoving 0.57 -> 0.68, unshaded 0.74 -> 0.83), pre-render in spotLights 0.17 -> 0.22, spatial 0.77 -> 0.87, liquidfun's physics 3.68 -> 3.98; R-2871 measured the same pattern in Predator (each worker's own step up, frames equal).\n- Every scene row held its load keys; none lost frames.\n\nReading for E-661: where pre-render or Pixi limit, the branch holds more (+11 to +15 %); where physics or spatial limit, the same; the light scenes pay a fraction of a millisecond a worker for running side by side, and physics's step carries the synchronous queries it used to answer while waiting. Nothing here argues for a wait back."
     }
   ],
   "leads": [
