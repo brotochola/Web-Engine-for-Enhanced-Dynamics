@@ -15,7 +15,7 @@ frame; one to three frames between them is fine. The three waits are gone, and e
 the one before it published.
 
 **What it bought.** Where two stages together did not fit a frame, they now do: keyedPack, all pre-render and renderer,
-went from 345 000-370 000 sprites at 60 to 415 000-430 000 (+18 %). Everywhere else the frames were already 60 and stay
+went from 345 000-370 000 sprites at 60 to 415 000-430 000 (+18 %; +11 % in a second sitting). Everywhere else the frames were already 60 and stay
 60, and Predator holds as many people (2.75 with or without the waits).
 
 **What it cost.**
@@ -32,6 +32,38 @@ went from 345 000-370 000 sprites at 60 to 415 000-430 000 (+18 %). Everywhere e
 Those columns are where Box2D writes its pose after each step. With physics stepping during logic's frame, a step could
 land between the two lines, and the second command carried physics's x: the teleport was lost. Each setter now sends
 only what it changed, and physics fills in the rest from the body.
+
+**Two more holes, found by reading.** I asked Fable 5.2 to read the branch and every number before the merge. It said
+not to merge yet and not to bring any wait back: the waits had also been the engine's meeting points, and two things
+they kept safe were now open.
+
+- **The velocity setters had the teleport's bug.** `this.vx = v` sent vy read back from its column, which physics
+  writes as it steps: setting vx every frame ate the step's gravity, and a ball fell at a sixth of its speed. Each
+  axis now goes alone, and `addVelocity` and `scaleVelocity` send a change physics applies when it takes the command.
+- **The pictures tore.** Physics published its pose into two slots, and the relay made sure nobody read a slot while
+  physics wrote it. Without the relay, physics wrote over the slot pre-render kept as its previous pose, and over the
+  one the renderer was drawing mesh bodies from. Nothing measured motion, so I made a scene of 24 stars bouncing fast
+  and filmed it: with the waits, 118 frames with a jump, most in one hitch; without them, 323, in every second, some
+  3 000 px wide.
+
+**A ring of six poses.** Physics now keeps the last six poses it published. Pre-render and the renderer each mark the
+two they draw from, and physics skips a publish rather than write over one of them. Four slots fixed the film and were
+enough for Predator, but the platformer skipped a third of its publishes. Its physics step is short, so physics
+publishes before the renderer has taken its next frame, and at that moment the renderer is drawing a pose two frames
+old. Six slots let it fall three frames behind, the owner's limit. Filmed again, the stars jump as often as on main (121
+frames against 118 to 152), and only in hitches, the frame repeated whole and then everything moved on; the platformer
+skips 4 % of its publishes against main's 2 %. The price is memory: 96 bytes for each entity the scene can hold, against
+32.
+
+**Spinning threads.** Box2D's pool threads used to spin through a step on a machine with a CPU for each of them. That
+paid when physics waited for logic: the step started at a known moment and the threads were ready for it. Now every
+worker runs at the same time, and a spinning thread takes a core another worker needs. Without the spin Predator spends
+11 % less CPU a frame at the same load and holds as many people, so `physics.stepSpin` is off by default.
+
+**And the rest of the catalogue.** bunnyMark, all renderer, holds 15 % more bunnies (475 000-495 000 to
+550 000-570 000). The scoreboard's 53 rows against main found nothing worse. Physics answers Box2D's synchronous queries
+inside its step now, so its own time grows in the scenes that ask many (box2dRayJs 1.5 to 3.9 ms) while logic's falls
+10 %.
 
 ## Tuesday 15 December 2026 — The Light Leaves Pre-Render
 
