@@ -31592,7 +31592,7 @@
       "id": "E-668",
       "kind": "js",
       "area": "workers",
-      "status": "running",
+      "status": "kept-hygiene",
       "date": "2026-12-16",
       "title": "Bullet ends in the misc worker's loops: V8 kept OSR code after each deopt outside its loop, so every end left it again (322 deopts in bulletStressScene's 14 s)",
       "aliases": [
@@ -31602,7 +31602,9 @@
         "_findSpent"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2890"
+      ],
       "result": "",
       "statusText": "4aa765c4: three find passes with no rarely taken path, ends made from a function with no loop.",
       "next": "ABAB bulletStressScene (misc), then the rule in ENGINE_CODE_RULES: no rare path after a hot loop in the same function."
@@ -31625,17 +31627,18 @@
         "R-2884",
         "R-2885",
         "R-2886",
-        "R-2888"
+        "R-2888",
+        "R-2893"
       ],
       "result": "",
-      "statusText": "CI bisection (R-2886): E-563 moved work from pre-render to Pixi (+23 / -17 %), E-661 added about 20 % more to Pixi. Same functions, same counts, more ms a call: memory another core wrote is the first suspect.",
-      "next": "WPR's cache counters (lines from another core) in Pixi and pre-render, v0.20.0 against main; then which removed wait (waitForQueue, waitForPose) brings it."
+      "statusText": "R-2893: Predator with detailed stats: every part of every worker slower for the same work (renderer 1.17 -> 2.3 ms, pre-render 1.41 -> 2.15, spatial 3.7 -> 4.7, physics 2.2 -> 3.8), as in FO-0 (R-2867). CI bisection (R-2886): E-563 moved work from pre-render to Pixi (+23 / -17 %), E-661 added about 20 % more to Pixi. Same functions, same counts, more ms a call: memory another core wrote is the first suspect.",
+      "next": "The WPR pass of 12-16 (cache counters: lines from another core; the scheduler's switches and ready times), v0.20.0 against main, tells shared memory from shared cores. If it is the cores, the lever is E-663."
     },
     {
       "id": "E-670",
       "kind": "tests",
       "area": "ci",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-16",
       "title": "decalStamps.test.js \"allocate nothing a stamp\" fails on every CI machine (Node 22: 0.14-0.87 B a stamp); it passes on Node 24 here",
       "aliases": [
@@ -31643,7 +31646,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2885"
+        "R-2885",
+        "R-2891"
       ],
       "result": "",
       "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885): every machine.",
@@ -31662,7 +31666,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2885"
+        "R-2885",
+        "R-2892"
       ],
       "result": "",
       "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885).",
@@ -58267,6 +58272,48 @@
       "commits": [
         "26be0119"
       ]
+    },
+    {
+      "id": "R-2890",
+      "date": "2026-12-16",
+      "time": "08:30",
+      "timeFrom": "recorded",
+      "title": "Bullet ends found in loops with no rare path, ended from a function with no loop: 322 deopts a run gone",
+      "verdict": "kept-hygiene",
+      "text": "**kept (hygiene): 4aa765c4.** The misc worker's bullet ends were made inside or right after its loops over every live bullet. The deopt pass (Chrome, 14 s of bulletStressScene) counted 322 deopts at bulletPool.js:345, \"Insufficient type feedback for generic named access\", 40 of them in the last 8 s. A Node reproduction (the real misc worker, 40 000 bullets, one end every 12 frames, --trace-opt --trace-deopt) showed why: tickAllBullets lived on its OSR code (its own out-of-world loop), the inlined end after that loop had no feedback when the OSR code was compiled, and V8 kept that OSR code after each deopt (the deopt fell outside its loop): the same code object (one opt id) deopted 22 to 49 times a run. A first rewrite that ended the bullets right after the find loop in the same function moved the loop there (204 deopts of one OSR code).\n\nThe change: _findAsked, _findGone and _findSpent write every live bullet's slot to _found and count it only when it ends, return the count, and tickAllBullets (no loop left) calls _endFound. Same ends in the same order (a test lists them).\n- Node reproduction: 0 to 1 deopts (one OSR entry) a run instead of 30 to 50.\n- d8 (V8 16 debug, --print-opt-code): the passes' TurboFan code has no call and no allocation on its hot path; the loop keeps only Smi overflow checks.\n- ABAB bulletStressScene (4 pairs, 26be0119 against 4aa765c4, --fresh): misc 3.738 → 3.679 ms (-1.6 %), under the 6 ms floor, not judged; no worker worse; presented 60 fps both sides.\n- Suites: node 4963/4963, demos 228/228.\n- Chrome deopt pass again (profileSceneSweep's deopt pass, the same 14 s): bulletStressScene 468 → 142 deopts, none left at bulletPool.js:345 (322 before); what remains of BulletPool is :220 twice, the pool-exhausted warning at warm-up. bulletStormScene: only :220, three times.",
+      "commits": [
+        "4aa765c4"
+      ]
+    },
+    {
+      "id": "R-2891",
+      "date": "2026-12-16",
+      "time": "08:14",
+      "timeFrom": "recorded",
+      "title": "decalStamps on Node 22: the bucket counted each frame and kept as int32",
+      "verdict": "kept-hygiene",
+      "text": "**kept (hygiene): fixed in 44484d24.** decalStamps.test.js \"the stamp pass and the pages allocate nothing a stamp, nor a frame, once optimized\" failed on every CI machine (Node 22). Reproduced here with Node 22.16 (pnpm's): 0.16 B a stamp in the file's run, 0.55-0.88 B with the test alone. The heap sampler's sites were DecalPages._noteFrameTiles and _recentMostTiles (it names a function by its first line): once-a-frame calls that Node 22 left unoptimized within the test's 700 frames, where `(this.frame / 60) | 0` and each read of the Float64Array of bucket numbers made a heap number. afterPresent now counts the bucket (the same numbers for 2^32 frames) and the bucket numbers are an Int32Array: the test alone 3 of 3 with no site, decal tests 51/51 on Node 22 and Node 24, suite 4963/4963, demos 228/228.",
+      "commits": [
+        "44484d24"
+      ]
+    },
+    {
+      "id": "R-2892",
+      "date": "2026-12-16",
+      "time": "07:40",
+      "timeFrom": "recorded",
+      "title": "The three WebGPU scenes at 0 fps on CI: SwiftShader's WebGPU, older than v0.21.0",
+      "verdict": "answered",
+      "text": "**answered: older than v0.21.0, a CI environment matter.** The three scenes that drew 0 fps on CI (destructibleTerrainScene, gearChainScene, ySortOverlayScene) ask for `backend: 'webgpu'`; on CI's SwiftShader Dawn logs \"A valid external Instance reference no longer exists\" and then refuses createBuffer with mappedAtCreation (\"size (32) is too large for the implementation\"). measure:all of 2026-12-14 (v0.18.0 against main) already had destructibleTerrain and gearChain at \"0 *\": not from E-661 or the lighting worker. Next stays: those demos with ?backend=webgl on CI, or a CI Chromium flag for SwiftShader's WebGPU."
+    },
+    {
+      "id": "R-2893",
+      "date": "2026-12-16",
+      "time": "08:29",
+      "timeFrom": "recorded",
+      "title": "Predator's per-frame growth in v0.21.0 is contention: every part of every worker slower, same work",
+      "verdict": "answered",
+      "text": "**answered: contention, not new code.** Predator (crowd 2.5) with the renderers' detailed stats, two runs a side, v0.20.0 against v0.21.0, own time a frame (STEP_MS − WAIT_MS and its parts):\n- renderer 1.17 → 2.25-2.35 ms: SPRITES_MS 0.30 → 0.69, PRESENT 0.125 → 0.23;\n- pre-render 1.41 → 2.15 ms: COLLECT 0.64 → 1.09, EMIT 0.485 → 0.98;\n- spatial 3.7 → 4.7 ms with the same NEIGHBOR_CHECKS;\n- physics 2.2 → 3.8 ms (BOX2D 1.75 → 3.05; awake bodies 5 740 → 6 830, stepSpin off);\n- logic 0.65 → 0.9 ms.\nThe same visible sprites and entities both sides. The CPU sweep's detail shows nearly every Pixi function 1.5-4× slower, Pixi's own bind and draw included, with no new code on their path; Pixi with no new queue does not repack (shouldDrawFrameLockedPasses). FO-0 (R-2867) saw the same with only the waits off (predatorCrowd pre-render 2.34 → 4.39). Every worker now runs at once on the 8 cores / 16 threads (SMT siblings, clocks, the shared L3), so each one's work takes longer. The lever is E-663 (worker threads by the cores' count); that is the owner's decision."
     }
   ],
   "leads": [
