@@ -31578,7 +31578,7 @@
       "id": "E-667",
       "kind": "speed",
       "area": "spatial",
-      "status": "open",
+      "status": "screened",
       "date": "2026-12-16",
       "title": "E-136's global pose generation republishes every skin-reused row whenever any pose moved: littleCity rebuilds 969 rows and publishes 3 916, publish_batch about 2.5-3 ms a frame",
       "aliases": [
@@ -31588,9 +31588,10 @@
       ],
       "refs": [],
       "records": [
-        "R-2887"
+        "R-2887",
+        "R-2900"
       ],
-      "result": "",
+      "result": "Screened 2026-12-16: in littleCity 99 % of the reused rows republished had their own entity moved (per-row stamps would skip about 5 of 4 000); movedBodiesMixed's 16 % of still rows cost more to find than to publish (JS check +10.9 %, 4/4).",
       "statusText": "Found by the night of 2026-12-16 (e1 insert, R-2887): the same in v0.20.0, c11baa93 and v0.21.0, not from E-661.",
       "next": "Per-row pose stamps (the row's own skins' pose generation) so a reused row republishes only when one of its bodies moved; measure littleCity and movedBodiesMixedScene (spatial STEP_MS)."
     },
@@ -31704,7 +31705,7 @@
       "id": "E-673",
       "kind": "js",
       "area": "workers",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-16",
       "title": "Per-frame engine garbage the heap pass of 2026-12-16 found (R-2894): a few KB a frame at most, no measurable GC, the candidates in one list",
       "aliases": [
@@ -31713,9 +31714,13 @@
         "boxed doubles a frame"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2901",
+        "R-2902"
+      ],
       "statusText": "R-2894: no engine worker spends 0.5 ms a second on GC; the sites, by bytes a frame: sunStreetScene's lights on Pixi (binLightTiles 2.6 KB, visibleLights.collect 2.0, lampMap.readTiles 1.8, computeVisibleLights 1.5, packLightData 1.4) and on the lighting worker (visibleLights.collect 2.0 KB); retimeAnimationAt from setAnimationSpeed 13 KB in littleCity (a heap number a call: the speed crosses a call Maglev does not inline); bodyPoseMovedAt's enqueueSetTransform (182 B in sunStreet, the setter's doubles across a call, as enqueuePoseOf did before E-661); pre-render's _collectVisibleEntitiesWasm 300-420 B in every scene; every worker's frame bookkeeping (_runFrame, updateFrameTiming, addFrame, _writeFrameMeters) 60-150 B each, in Maglev.",
-      "next": "One at a time, each with its site gone in the heap pass and the owning worker not slower (ENGINE_CODE_RULES: doubles across a call TurboFan may leave out go through a typed array; reused buffers for per-frame lists). Speed gain is not expected: hygiene, judged as such."
+      "next": "Done. Reopen for a site that stays after a minute of warm-up and costs more than once-a-frame code (heapSampleWorkers with --warmup-ms 60000; R-2894's 6 s sweep counts warm-up).",
+      "result": "Kept-hygiene 2026-12-16 (6e1bb6d3): clockRateInto's cap with a module const of its own, retimeAnimationAt's 13 KB a frame gone in littleCity (R-2901). The rest dropped (R-2902): sunStreet's lights and bodyPoseMovedAt are warm-up garbage, gone after 60 s; _collectVisibleEntitiesWasm (373 B a frame) and the frame bookkeeping are once-a-frame Maglev code."
     }
   ],
   "records": [
@@ -58418,6 +58423,36 @@
       "commits": [
         "44484d24"
       ]
+    },
+    {
+      "id": "R-2900",
+      "date": "2026-12-16",
+      "time": "10:58",
+      "timeFrom": "recorded",
+      "title": "E-667 screened: littleCity's republished rows had their own entity moved (2 932 to 3 121 of about 3 000 a worker); movedBodiesMixed's still rows 16 %, the check +10.9 %",
+      "verdict": "screened",
+      "text": "**screened: per-row pose stamps would skip almost nothing where the cost is, and the check costs more than it saves.** The premise was read first, with a counter put in a scratch copy of the spatial worker (never committed): each reused row queued for the publish was sorted by whether its own entity, one of its candidates, or nothing it reads had moved since the worker's last publish (a copy of the poses taken after each publish). Headed, `--src`, detailed stats off, 8 s warm-up, 6 s measured, base b531b81b.\n\n- **littleCity** (2 spatial workers): spatial `STEP_MS` 4.33 ms (exact, 600 frames; no `WAIT_MS`), publish_batch 35.8 % of spatial's busy time in a CPU trace (about 1.55 ms a frame a worker), gather_batch 39.2 %. A worker rebuilds about 920 rows and republishes about 3 000 reused ones a frame, and of those 3 000, **2 932 and 3 121 had their own entity moved** (the people walk inside the skin, so the row must be published again), 9 to 15 had a candidate moved, and 0 to 5 had nothing moved. Per-row stamps would skip about 5 rows of 4 000: nothing.\n- **movedBodiesMixedScene** (1 worker): spatial 7.2 to 7.8 ms, publish_batch 61.8 % of its busy time. Of 20 420 reused rows, 720 had their entity moved, 16 165 a candidate, and 3 536 (16 % of the 22 000 published) nothing: a ceiling of about 10 % of spatial if the check were free.\n- **The check, screened in that scene:** the same scratch copy dropped the rows with nothing moved before the publish (the candidate test in JS against the pose copy, exact with one worker). 4 pairs ABAB from one worktree, same build otherwise: spatial 6.52 → 7.23 ms (**+10.9 %, 4 of 4 worse**), 1 451 to 2 956 rows skipped a frame; physics 2.21 / 2.23 ms (even). A test per candidate (C, one stamp load each) would cost about a quarter of the JS one, which still leaves a gain near 1 % here and none in littleCity.\n\nWhy: E-136's global generation only republishes rows whose poses could have changed, and where the publish costs (littleCity) the row's own entity did move; the rows a finer stamp could skip are few and each costs a read of its whole candidate list to find out, which R-0690 had already priced at about the publish itself. Nothing built; the next lever in littleCity's spatial is the publish's own cost per row (gather 39 %, publish 36 %), not how many rows it publishes."
+    },
+    {
+      "id": "R-2901",
+      "date": "2026-12-16",
+      "time": "11:34",
+      "timeFrom": "recorded",
+      "title": "E-673 retimeAnimationAt: the exported CLOCK_RATE_MAX in clockRateInto's cap boxed every rate; a module const of its own, 13 KB a frame gone in littleCity, logic -1.35 % (below the floor)",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene: retimeAnimationAt's heap number a call is gone; no worker slower (logic −1.35 %, below the floor).** The cause was not the speed crossing a call, as R-2894 guessed: `clockRateInto` capped the rate with `r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX`, and `CLOCK_RATE_MAX` is exported. TurboFan reads an exported module const through its export cell (a tagged load and a hole check) and does not fold it, so the ternary's phi was tagged and every rate it kept was boxed. Node's printed code for clockRateInto (`--print-opt-code --code-comments`) showed the `<Cell value= 4>` load and an inline HeapNumber allocation; six elimination builds before it (the arguments through a Float64Array, a call with no argument, the units and ms math inlined, a write with no phi) all left the site. The fix (6e1bb6d3) caps with a module const of its own (`RATE_CAP = 4`, not exported); `CLOCK_RATE_MAX` stays exported for its readers.\n\n- **Heap, Chrome** (heapSampleWorkers, littleCity, logic worker, headed, `--src`, 15 s warm-up, 8 s sampled): retimeAnimationAt 12 989 B a frame (761 KB/s) → not in the list. At 60 s warm-up before the fix it still read 8 710 B a frame: steady, not warm-up.\n- **Heap, Node** (heapSampleNode on setterMicrobench `--cases walking`): clockRateInto 24.5 MB → 0, retimeAnimationAt 13.3 → 0.8 MB.\n- **Sitting** (runPredatorAbab, littleCity, `--vs b531b81b --hyp-rev 6e1bb6d3 --owner logic`, 4 pairs ABAB, both sides from worktrees, `--src`, AC): logic 3.133 → 3.046 ms (paired −1.35 %; pairs −2.0, −7.0, +0.9, −0.7 %; 1 of 4 worse), spatial 4.011 → 3.982 (−0.56 %), physics 3.701 → 3.665, renderer 0.620 → 0.629, pre-render 0.431 → 0.424; every worker under the 6 ms floor, so not judged for speed. cpu/frame 32.57 → 31.91 ms (−1.9 %). Loads the same (BODY_COUNT 9 608, Moved 8 253-8 274 both sides). No A/A: no worker came near +3 %, so it could not change a hygiene verdict.\n- Suites: test:node 4 959 pass, 0 fail; test:demos 228/228.\n\nThe same pattern elsewhere in `src/` (an exported numeric const in a ternary with a double on the other side): none on a per-entity path; the others are config-time or once a frame (timeScale's step clamp, resolveGroundScaleY).",
+      "commits": [
+        "6e1bb6d3"
+      ]
+    },
+    {
+      "id": "R-2902",
+      "date": "2026-12-16",
+      "time": "11:34",
+      "timeFrom": "recorded",
+      "title": "E-673's other sites: sunStreet's lights and bodyPoseMovedAt are warm-up (gone after 60 s); _collectVisibleEntitiesWasm 373 B and the frame bookkeeping stay, once-a-frame Maglev, not worth a kernel signature change",
+      "verdict": "dropped",
+      "text": "**dropped: the rest of E-673's list is warm-up garbage, or once-a-frame code whose fix would cost more than its bytes.** sunStreetScene, heapSampleWorkers on logic, Pixi, pre-render, lighting and physics, headed, `--src`, 8 s sampled, base 6e1bb6d3; the same scene after 10 s and after 60 s of warm-up. Bytes a frame by worker, 10 s → 60 s: Pixi 14 202 → 2 296, lighting 2 941 → 475, physics 1 736 → 428, pre-render 1 165 → 587, logic 847 → 244.\n\n- **sunStreet's lights** (R-2894's biggest list): on Pixi readTiles 1 782 B a frame, binLightTiles 1 700, visibleLights.collect 1 285, computeVisibleLights 1 236, packLightData 1 197 at 10 s; none of them in the list at 60 s. On the lighting worker visibleLights.collect 1 409 → 45 B. These are functions still in Maglev or before it (which box every double); TurboFan's code makes none. Nothing to fix.\n- **bodyPoseMovedAt's enqueueSetTransform** (logic): 191 B a frame at 10 s, not in the list at 60 s; physics' drainCommandRing 844 B → not in the list. Warm-up.\n- **pre-render's _collectVisibleEntitiesWasm**: 445 → 373 B a frame, steady (about 23 heap numbers a frame). It runs once a frame and stays in Maglev, which boxes the doubles it hands the collect kernels (about 20 camera and sun numbers a call through the generic JS-to-wasm wrapper). Removing them means passing the numbers through kernel memory (a change to every collect kernel's signature) for 22 KB/s: not worth it.\n- **Every worker's frame bookkeeping** (_runFrame, updateFrameTiming, _writeFrameMeters, addFrame): 13-41 B a frame each at 60 s, once-a-frame Maglev code. Not worth a change.\n- **Left at 60 s, not on R-2894's list:** Pixi's subarray in customLayers.update 469 B a frame (typed-array views made each frame), the lighting worker's scheduleNextFrame 144 B (a promise and its callback a frame, by design of LW-8's wait). Both small; noted, not fixed.\n\nWhy: R-2894's sweep sampled after 6 s of warm-up (profileSceneSweep's default), where code not yet in TurboFan boxes its doubles; after a minute only retimeAnimationAt (fixed, R-2901) and a few hundred bytes of once-a-frame code remain, and no worker spends a measurable share on GC."
     }
   ],
   "leads": [
