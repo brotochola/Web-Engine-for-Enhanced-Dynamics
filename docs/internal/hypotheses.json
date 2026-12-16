@@ -31342,11 +31342,12 @@
         "R-2865",
         "R-2866",
         "R-2867",
-        "R-2868"
+        "R-2868",
+        "R-2869"
       ],
       "result": "",
-      "statusText": "The owner's question, 2026-12-15: workers that wait for each other are bad architecture; the engine must really work in parallel. R-2859 measured the frame chain (E-198) against a free-running pipe: the chain wins input lag (5 against 36 ms in Predator by night) and CPU (about 6 ms a frame), the pipe holds about 15 % more people at the edge (one search a side), and past the edge physics' own step misses frames in both. The design to plan: the simulation (logic, physics, spatial) of frame N+1 runs while the presentation (pre-render, lighting, Pixi) draws frame N, with the camera latched late, so the frame chain's lag stays and physics gets the whole vsync. The owner's decisions (2026-12-15): input lag as low as possible (no more than the chain gives today), and this plan before E-657 (the MiscWorker), right after E-563 (the lighting worker).",
-      "next": "The plan is written (FRAME_OVERLAP_PLAN.md, 2026-12-15): logic on the vsync, physics on logic's bell, pre-render on physics' publish, a capture of the frame's positions. It waits for the owner's word and his three decisions (the wait keys removed, statics live, both lag paths judged); then FO-0 (capacity searched again, three a side; stop under 5 %)."
+      "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
+      "next": "1. Remove renderer.waitForQueue (config key, Pixi's wait, types, guide, tests). 2. Remove physics.waitForLogic, the guide's warning on sync queries; measure at the edge (predatorCrowd, nav, liquidfunQuery) and try ?physicsWorkers=2 / ?spatialWorkers=1 without the waits. 3. preRender.waitForPose alone at the edge, then removed. Then E-657 (the MiscWorker), beside the path like lighting."
     },
     {
       "id": "E-662",
@@ -31400,7 +31401,7 @@
       "id": "N-675",
       "kind": "docs bug",
       "area": "docs",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-15",
       "title": "The guide and the types disagree with the code in about fifteen places (found refreshing the weedjs skill to v0.20.0)",
       "aliases": [
@@ -31410,10 +31411,54 @@
         "skill refresh findings"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2870"
+      ],
       "result": "",
       "statusText": "Found by the seven agents that rewrote the weedjs skill from the code of v0.20.0 (2026-12-15); each checked against src/. The bible: backend 'auto' described (it throws); the load steps leave out 'files'; TileMap's key is `png`, not `tileset:`. types/weed.d.ts: glowRadius's comment says 0.85 (code 0.14); `LayerLookPass.fragment` says a path works (a load error); `loadScene`'s `params` and `loadGame`'s 4th argument missing; `LiquidFun.emit` typed `number`, returns nothing; `addDistance`'s JSDoc names the anchors ax/ay/bx/by; `getFirstActiveIndex` returns null when none is active; `getHeadingAxes` writes object properties, not an array; `fixedRotation` is 0/1, not a boolean; `Component.owner` and `SharedResource.schemaFor` do not exist; `RigidBody.speed` is a heap view, not a schema column. SAVE_GAME.md says format 11 (code 12). LIQUIDFUN.md's default gravity. The flowfield's JSDoc says a vector is -1/0/1 per axis (it is a 3x3 average). WORKERS_ARCHITECTURE.md's entity partition says a stride (the code gives contiguous blocks).",
       "next": "Fix the guide and the types to the code, one commit (docs only), checked again against src/ first."
+    },
+    {
+      "id": "DX-QUERYHOOK",
+      "title": "Box2D's queries answered next frame through a hook on the entity (like onCollisionEnter), with no garbage",
+      "status": "open",
+      "statusText": "Owner, 2026-12-15 night (\"SI! me gusta!\"): the entity asks Box2D a query and, when physics answers (the same or the next frame), the engine calls a method of the entity with the result in a reused array; no promise, no stored function, nothing allocated per query. The sync queries stay (the owner, same night) with a guide warning that they make logic wait for physics once physics.waitForLogic is gone; the promise versions (queryAABBAsync, overlapCircleAsync, castRayClosestAsync, castRayAllAsync, LiquidFun queryAABBAsync, rayCastAsync, extractAsync) exist and allocate a promise per call.",
+      "date": "2026-12-15",
+      "result": "",
+      "next": "A design for the owner (the hook name, whether it needs a tag component like CollisionListener, the request id, the result buffer), after physics.waitForLogic is removed (E-661). An API addition: the owner approves the shape before code.",
+      "area": "physics",
+      "kind": "dx",
+      "refs": [
+        "FRAME_OVERLAP_PLAN.md"
+      ],
+      "aliases": [
+        "query hook",
+        "async box2d query",
+        "onPhysicsQuery",
+        "next-frame query",
+        "query callback"
+      ]
+    },
+    {
+      "id": "DX-GRIDQUERY",
+      "title": "WeedJS's own queries as good as Box2D's: a box query on the Grid beside getEntitiesInRadius, and Ray checked against Box2D's casts",
+      "status": "open",
+      "statusText": "Owner, 2026-12-15 night: leave Box2D alone and recommend WeedJS's own queries, which run in the calling logic worker (in parallel, no wait on physics); they must have Box2D's features, ray casting at least. Checked in src: Ray handles circles, turned boxes (the ray is turned into the box's frame, ray.js _boxRayDistance), polygons and chains, with a collisionLayer mask; Grid has getEntitiesInRadius and neighbours. Missing: a box (AABB) query on the Grid. Not checked yet: Ray's polygon and chain paths against turned bodies, and the filter (Box2D: category, mask and group; Ray: a layer mask). Ray and Grid read spatial's grid, one or two frames behind physics (the owner accepts the lag).",
+      "date": "2026-12-15",
+      "result": "",
+      "next": "Compare Ray and Grid with Box2d.castRayClosest/castRayAll/queryAABB/overlapCircle on the same bodies (a parity test), list the gaps for the owner, then the Grid box query (an API addition: the owner approves the name and signature).",
+      "area": "engine",
+      "kind": "dx",
+      "refs": [
+        "FRAME_OVERLAP_PLAN.md"
+      ],
+      "aliases": [
+        "grid aabb query",
+        "grid box query",
+        "ray parity",
+        "weedjs queries instead of box2d",
+        "queryAABB grid"
+      ]
     }
   ],
   "records": [
@@ -57791,6 +57836,27 @@
       "title": "Pixi's wait for the queue alone: keyedPack drawn 58.7 -> 60 fps at 400 000 (capacity +18 %), CPU 0 to +8 % in the catalog scenes; most of the pipe's CPU was the other two waits",
       "verdict": "answered",
       "text": "Pixi's wait for the render queue alone (renderer.waitForQueue), R-2867's follow-up: A = every wait on (today), B = ?waitForQueue=0 (90afef5d; physics' and pre-render's waits stay). One build, main 90afef5d, --pool, --src, --input-every 50.\n\nkeyedPack at n=400 000 (past the chain's capacity, 4 pairs): drawn 58.7 -> 60.0 fps (+2.3 %), presented 60.1 -> 60.0; pre-render's own step 12.03 -> 13.21 ms (+6.0 %, 3/4 pairs), Pixi's own 4.13 -> 5.02; CPU a frame 30.2 -> 32.2 ms (+3.6 %); input lag 34.3 -> 38.6 ms. With R-2867's capacity (keyedPack has no physics, so frameChain=0 there was this wait alone): 345 000 and 370 000 against 415 000 and 430 000, +18 %.\n\nEvery catalog scene (22, 2 pairs): presented and drawn 60 on both sides in all. CPU a frame within +-0.5 ms in 15; more in predatorCrowd 37.4 -> 40.4 ms (+8 %, Pixi's own 2.68 -> 3.28), visPoly 11.4 -> 13.3 (+16 %, no worker's own step moved: the browser's other processes), littleCity +1.3 (+5 %), keyedPack +1.15 (+6 %), bullets +0.9 (+5 %), steadyCombat +0.6. With all three waits off (R-2867) predatorCrowd cost +16.8 ms and littleCity +8.4: most of the pipe's CPU came from the physics and pre-render waits, not Pixi's. Input lag about one frame more (chain 2.6-34 ms, B 17-39).\n\nReading: Pixi not waiting for the queue gives Pixi and pre-render a vsync each where the two together do not fit (keyedPack: drawn frames back to 60, capacity +18 %), at a small CPU cost elsewhere (0 to +8 %, visPoly +16 % outside the workers) and a frame of lag the owner accepts. For the owner: remove renderer.waitForQueue (an API change)."
+    },
+    {
+      "id": "R-2869",
+      "date": "2026-12-15",
+      "time": "23:08",
+      "timeFrom": "recorded",
+      "title": "Owner: each worker gets the whole vsync; renderer.waitForQueue and physics.waitForLogic go, sync queries stay with a warning, preRender.waitForPose measured alone first, FO-2 to FO-8 not built",
+      "verdict": "note",
+      "text": "The owner's decisions, 2026-12-15 night, after R-2867 and R-2868:\n- The goal, in his words: every worker on the frame's path (logic, physics, pre-render, lighting, Pixi, the MiscWorker; spatial runs beside) has the whole 16.67 ms for its own work; no two workers hand off inside one vsync; one to three frames between them is fine. Judged on heavy cases (many entities, heavy logic, many decorations), not where the CPU has room.\n- renderer.waitForQueue is removed (R-2868: keyedPack drawn 58.7 -> 60 fps, capacity +18 %, small CPU cost elsewhere).\n- physics.waitForLogic is removed (this replaces the \"keep it\" of the same evening). Box2D's sync queries stay: the guide says they make logic wait for physics once the wait is gone, and recommends WeedJS's own Ray and Grid, which must match Box2D's features (DX-GRIDQUERY). A next-frame query answered through a hook on the entity, with no garbage, is approved as an idea (DX-QUERYHOOK).\n- preRender.waitForPose goes by the same rule; it is measured alone at the edge first.\n- E-661's staged pipeline (the capture ring, FO-2 to FO-8) is not built: removing the waits gives each worker its vsync.\n- No job stealing, no job system (only to talk about).\n- The owner's reading of the pipe's extra cost: Predator asks for about 13 engine threads on 8 cores (16 logical), so workers that start together share cores; to test with ?physicsWorkers=2 and ?spatialWorkers=1 at the edge without the waits."
+    },
+    {
+      "id": "R-2870",
+      "date": "2026-12-15",
+      "time": "23:08",
+      "timeFrom": "recorded",
+      "title": "Guide and types fixed (79769fb9)",
+      "verdict": "kept-hygiene",
+      "text": "Fixed in 79769fb9: the guide and types now say what the code does in the fifteen places listed (two of the seventeen findings were already right). JSDoc only in src/core (joint.js, navGrid.js, flash.js). Left: the 0.85 comments in preRenderWorker.js and inspectorFormat.js, logicWorker.js \"DETERMINISTIC MODULO\", getHeadingAxes JSDoc angle.",
+      "commits": [
+        "79769fb9"
+      ]
     }
   ],
   "leads": [
