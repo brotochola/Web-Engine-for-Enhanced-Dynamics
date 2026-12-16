@@ -31838,6 +31838,25 @@
       "result": "",
       "statusText": "Seen 2026-12-16 20:24 with glFrameRecorder --upload-hashes (47d193e3) on bunnyMark ?bunnies=595000, installed Chrome, GTX 1650 (P0, 1785 MHz), 20 s warm-up: buffer entities-instanced-opaque-rows 3 144.5 KB a frame (69 of 137 frames; 61 equal to the frame before, 68 to its own last) and entities-instanced-opaque-rows-ring 3 099.0 KB (68 frames; 60 equal to the frame before, 67 to its own last), both from InstancedSpriteBatch._commitOpaqueRows; the poses texture (1024 x 730) 8 130.9 KB a frame, changed in every frame. So about 6.2 of 14.4 MB a frame are bytes the GPU already has, in the still case. A hashing run: no timing from it. Not known yet: the moving camera (bunnyMarkRoamStressScene, ySort 0 and 1), where the rows follow the draw order.",
       "next": "BACKLOG_END_PLAN 2.0 first (the kit on bunnyMark and on bunnyMarkRoam ySort 0/1: are the rows unchanged once the camera moves? what share of Pixi's 12.8 ms is this upload, in the GL call and in Chrome's GPU process?), then 2.1: skip the upload when the kernel's rows equal the ring slot's last ones (a version or a cheap compare), golden test bit for bit; capacity three runs a side on bunnyMark and both roam rows, ABAB at 595 000."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-678",
+      "kind": "bug",
+      "area": "rendering",
+      "status": "open",
+      "title": "An attached decoration (entity moved by Transform from logic) and a light's halo are drawn about one frame ahead of their sprite: 20 px at 1 200 px/s (inputsTogetherScene, BACKLOG_END_PLAN 0.1)",
+      "aliases": [
+        "inputs together",
+        "decoration one frame ahead",
+        "halo one frame ahead",
+        "renderer inputs frame"
+      ],
+      "statusText": "Seen 2026-12-16 20:23 in two stills of the new inputsTogetherScene (a93e5e13) at 1920x1080, installed Chrome, GTX 1650, WebGL, workers at 60 Hz, main 7564532a. follow=circle (movers moved by Transform): the circle mover's cyan decoration at (+19, +42) from its sprite instead of (0, +48) and its halo at (+67, -6) instead of (+48, 0), both shifted the same ~20 px along the motion; the line mover's decoration at (0, +28) and halo at (+48, -20), 20 px along its motion (up). Mesh (0, -48), trail (-48, 0) and the camera (the followed sprite at the canvas centre) agree with the sprite. kinematic=1 (poses from physics): decorations at (0, +48) on both, the halo still ~20 px ahead. Stills only: the film (filmScene, offsets per frame, 60 and 30 Hz, both GPUs and backends) decides whether the offset is constant, and a film --vs v0.20.0 whether E-661 brought it.",
+      "next": "Film inputsTogetherScene (offsets.mjs per frame); read where an attached decoration and a light's halo take their parent's pose (which frame) against the sprite's pose; fix so all of an entity's drawn parts come from one frame, with a test; the lighting worker's pool may stay 1-2 frames late by design (E-563), the halo is drawn with the sprites."
     }
   ],
   "records": [
