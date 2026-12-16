@@ -6,6 +6,12 @@ tried, what is planned, and the journal of building the engine. They are not the
 
 ## Current priorities (as of 2026-12-16)
 
+**Released 2026-12-16 (evening): v0.22.0** (c8a2a990, tagged and pushed; the npm publish waits for the owner's one-time
+code, from `../weed-ab/rel022`, after v0.21.0's from `../weed-ab/rel021`). `E-675` (the renderer's frames in flight)
+kept: three on a GPU that keeps up, two on WebGL while it is full (R-2904 to R-2908; bunnyMark 520 000-545 000 to
+570 000-595 000 on the GTX 1650, its limit now Pixi's own frame), with the night's fixes `E-665`, `E-668`, `E-670` and
+`E-673`. Next for bunnyMark: a profile of Pixi at 595 000, and the opaque pass's rows sent every frame unchanged.
+
 **Released 2026-12-16: v0.21.0** (tagged; the npm publish waits for the owner's one-time code). `E-661` (the simulation
 of frame N+1 overlapping the drawing of frame N) ended as "remove the waits" and is merged (009a03c6): no worker waits
 for another inside a frame (`renderer.waitForQueue`, `physics.waitForLogic` and `preRender.waitForPose` are gone), the
@@ -67,7 +73,7 @@ ones, and nothing is running or blocked. What is open, by who it waits for:
    `E-523` (every render pass stores its depth and stencil, which a tiled GPU pays for).
 4. **Every release:** measure:all against the one before it (`DX-MEASURES` (every release's measures kept as data)),
    the notes of [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), a [`DEVLOG.md`](./DEVLOG.md) entry. The owner cuts it; the
-   next is v0.22.0.
+   next is v0.23.0.
 
 **Parked (not reopened until the owner says so):** `AU-9` (Predator's sound set on the new calls, and a crowd's steps as one loop in LPC Crowd), `N-303` (less code in `src/` without losing speed: the owner
 reopened it on 2026-12-13 though its row still reads parked; next `CR-17`, the engine shaders' fetch table, and
