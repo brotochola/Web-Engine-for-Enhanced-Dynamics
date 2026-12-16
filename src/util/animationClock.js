@@ -32,6 +32,12 @@ const CLOCK_RESTEP = 64;
  * without a re-anchor (it held 12 at 1). Sprites and Adobe clips count frames, far slower.
  */
 export const CLOCK_RATE_MAX = 4;
+/**
+ * E-673: the same cap as a module const of its own, for clockRateInto. TurboFan folds a module const but reads an exported
+ * one through its export cell, a tagged value, and the cap's ternary there boxed every rate it kept (a heap number a
+ * call: 13 KB a frame of littleCity's walkers).
+ */
+const RATE_CAP = 4;
 /** animationSpeed's unit, frames per 1/60 s, in frames a ms: the f32 the rate is multiplied from. */
 const SPEED_TO_RATE = Math.fround(0.06);
 /** An Adobe clip's unit, frames a second, in frames a ms. */
@@ -109,7 +115,7 @@ export function clockRateInto(raw) {
     RATE[0] = 0;
     return;
   }
-  const v = r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX;
+  const v = r < RATE_CAP ? r : RATE_CAP;
   if (v < HALF_MIN_NORMAL) {
     RATE[0] = fromHalf(toHalf(v));
     return;

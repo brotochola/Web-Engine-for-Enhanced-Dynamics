@@ -36,7 +36,10 @@ The rules for code in `src/`, each with the measurement behind it. CLAUDE.md kee
   TurboFan then boxed the double the other branch stored in the same variable: use a module
   `const INF = Infinity`. A loop variable seeded from a parameter that was never used as a number
   (`let min = maxRadius`) is typed any value, and each double assigned to it is boxed: seed it
-  with `+maxRadius` (E-95). `tests/bench/heapSampleNode.mjs` shows these in Node; run the kernel
+  with `+maxRadius` (E-95). An exported module const is not folded: TurboFan loads it from its export cell (a
+  tagged value and a hole check), so `r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX` made a tagged phi and boxed every
+  `r` it kept (13 KB a frame of littleCity's walkers, E-673): cap with a module const that is not exported.
+  `tests/bench/heapSampleNode.mjs` shows these in Node; run the kernel
   long enough that warm-up (which boxes everything) does not dominate.
 - **Waits between workers (Windows):** when nobody notifies, Chrome 158 ends an `Atomics.wait` on its next 1 ms tick
   (0.4 to 1.1 ms past its budget, R-2171). Node is not Chrome here: 22 spins a wait under 1 ms and sleeps a longer one

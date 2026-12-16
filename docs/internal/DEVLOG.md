@@ -6,6 +6,31 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 16 December 2026 (noon) — Three Small Leads After the Waits, Checked
+
+Three leftovers from the night's measures, each read before any code was written.
+
+**The spatial publish skips enough already.** The idea was to give each neighbour row its own pose stamp, so a row
+whose entity and neighbours stood still would not be published again. A counter in a scratch copy of the spatial
+worker said no. In littleCity, about 3 000 reused rows a worker are published again each frame, and in 2 932 to 3 121
+of them the row's own person had moved: the people walk inside their skin. Only 0 to 5 rows had nothing moved. In
+movedBodiesMixedScene, 16 % of the rows had nothing moved, but checking every candidate made spatial 10.9 % slower.
+Nothing was built.
+
+**An exported constant made garbage.** littleCity's walkers set their animation speed every frame, and each call made
+a heap number: 13 KB a frame. The speed was not to blame. The rate's cap was `r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX`,
+and `CLOCK_RATE_MAX` is exported. V8's optimizing compiler reads an exported constant from its export cell, as an
+untyped value, and does not fold it in, so the ternary's result was untyped too, and every rate it kept was boxed. A
+constant of the module's own fixed it. The garbage is gone, and the logic worker is not slower (-1.35 %, 4 pairs).
+That is a rule now. The rest of the night's garbage list was warm-up: after a minute of play, sunStreet's lights and
+the physics setter's doubles make nothing.
+
+**The decals' cost in Predator is Pixi's price per render.** Predator's renderer pays 0.16 ms a frame for the GPU
+decals: 1.6 renders into decal pages a frame at about 0.06 ms each, plus the landing lists' upkeep. Nothing there is
+worth a change. The trace of LPC Blast at its heaviest found the real cost: there the landing lists' upkeep takes about
+1.5 ms of the renderer's frame. Every call that ends makes the whole list be written and sent to the GPU again, and
+each live call is read from shared memory every frame. That is filed as the next lead (E-674).
+
 ## Wednesday 16 December 2026 (morning) — What Nobody Waiting Costs, Measured Whole
 
 The night after v0.21.0 went to measuring it every way the tools allow: the scoreboard, measure:all on 64 of GitHub's
