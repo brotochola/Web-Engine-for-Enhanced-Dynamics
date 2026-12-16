@@ -362,7 +362,7 @@ class PixiRenderer extends AbstractWorker {
     this._presenting = true;
     this._presentingFlag = null;
     // E-97, E-675. Frames in flight on the GPU: a tick submits nothing while the third frame back it submitted is
-    // unfinished. Bound to the WebGL2 context or the WebGPU device once the renderer exists;
+    // unfinished (on WebGL the second while the GPU is full). Bound to the WebGL2 context or the WebGPU device once the renderer exists;
     // _pacedTick marks a tick that submitted nothing, which publishes no stats.
     this._framePacer = new GpuFramePacer();
     this._pacedTick = false;
