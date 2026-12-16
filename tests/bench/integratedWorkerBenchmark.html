@@ -469,6 +469,26 @@
         SceneClass.config.physics = { ...(SceneClass.config.physics || {}), waitForLogic: false };
         SceneClass.config.preRender = { ...(SceneClass.config.preRender || {}), waitForPose: false };
       }
+      // ?waitForLogic=0 turns off only physics's wait for the logic workers' frame (physics.waitForLogic false) and
+      // ?waitForPose=0 only pre-render's wait for physics's pose (preRender.waitForPose false): to weigh each wait alone
+      // before it goes (R-2869). ?physicsWorkers=<n> sets physics.numberOfPhysicsWorkers (Box2D's solver threads, the
+      // physics worker among them) and ?spatialWorkers=<n> spatial.numberOfSpatialWorkers, over the scene's own: fewer
+      // engine threads than cores, to see whether the workers that start together on the vsync share cores (R-2869).
+      const chainQuery = new URLSearchParams(location.search);
+      if (chainQuery.get('waitForLogic') === '0') {
+        SceneClass.config.physics = { ...(SceneClass.config.physics || {}), waitForLogic: false };
+      }
+      if (chainQuery.get('waitForPose') === '0') {
+        SceneClass.config.preRender = { ...(SceneClass.config.preRender || {}), waitForPose: false };
+      }
+      const physicsWorkersKey = Number(chainQuery.get('physicsWorkers'));
+      if (physicsWorkersKey > 0) {
+        SceneClass.config.physics = { ...(SceneClass.config.physics || {}), numberOfPhysicsWorkers: physicsWorkersKey | 0 };
+      }
+      const spatialWorkersKey = Number(chainQuery.get('spatialWorkers'));
+      if (spatialWorkersKey > 0) {
+        SceneClass.config.spatial = { ...(SceneClass.config.spatial || {}), numberOfSpatialWorkers: spatialWorkersKey | 0 };
+      }
 
       await cleanupCurrentGame();
 
