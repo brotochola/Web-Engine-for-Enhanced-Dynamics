@@ -4,7 +4,6 @@
 
 import { DecorationPool as DecorationPoolImport } from '../core/decorationPool.js';
 import { BulletPool as BulletPoolImport } from '../core/bulletPool.js';
-import { BulletComponent as BulletComponentImport } from '../components/bulletComponent.js';
 import { Transform as TransformImport } from '../components/transform.js';
 import { RigidBody as RigidBodyImport } from '../components/rigidBody.js';
 import { Collider as ColliderImport } from '../components/collider.js';
@@ -33,7 +32,6 @@ import {
 // at run time. See HOW_WE_MEASURE, "Imports in hot code".
 const DecorationPool = DecorationPoolImport;
 const BulletPool = BulletPoolImport;
-const BulletComponent = BulletComponentImport;
 const Transform = TransformImport;
 const RigidBody = RigidBodyImport;
 const Collider = ColliderImport;
@@ -458,8 +456,9 @@ class MiscWorker extends AbstractWorker {
   tickAllBullets(deltaTime, dtRatio) {
     if (BulletPool._ends === null && GpuParticles.bulletEnds !== null) BulletPool._ends = bindBulletEnds(GpuParticles.bulletEnds);
     const activeData = this.activeBulletsData;
-    // A bullet another thread despawned hits nothing more: ended before the tick moves it.
-    if (activeData) BulletPool.endLive(activeData, true);
+    // A bullet another thread despawned hits nothing more: ended before the tick moves it. (BulletPool's passes find
+    // the ends, a function with no loop ends them: BulletPool._endFound.)
+    if (activeData) BulletPool._endFound(BulletPool._findAsked(activeData));
 
     const { activeCount } = BulletPool.tick(
       dtRatio,
@@ -482,25 +481,10 @@ class MiscWorker extends AbstractWorker {
       // Where a bullet's ray ends: the grid's edge (whole cells, so it can reach past the world's) or the world's.
       const endX = Math.max(this.config.worldWidth, Grid.gridWidth * Grid.cellSize);
       const endY = Math.max(this.config.worldHeight, Grid.gridHeight * Grid.cellSize);
-      const x = BulletComponent.x;
-      const y = BulletComponent.y;
-      const vx = BulletComponent.vx;
-      const vy = BulletComponent.vy;
-      for (let idx = 0; idx < activeCount; idx++) {
-        const i = activeData[1 + idx];
-        const bx = x[i];
-        const by = y[i];
-        if (
-          (bx < 0 && vx[i] < 0) || (bx > endX && vx[i] > 0) || (by < 0 && vy[i] < 0) || (by > endY && vy[i] > 0) ||
-          bx !== bx || by !== by
-        ) {
-          // Nothing to hit from here on: a miss kept its slot for good, until the pool ran out. (The last two: a bullet
-          // at NaN, a direction normalised from 0, 0.)
-          BulletPool.despawn(i);
-        }
-      }
+      // Nothing to hit from here on: a miss kept its slot for good, until the pool ran out.
+      BulletPool._endFound(BulletPool._findGone(activeData, activeCount, endX, endY));
       // Its lifespan ran out, or a thread despawned it since.
-      BulletPool.endLive(activeData, false);
+      BulletPool._endFound(BulletPool._findSpent(activeData));
     }
     BulletPool.publishEnds();
   }

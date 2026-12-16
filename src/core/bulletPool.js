@@ -126,6 +126,8 @@ export class BulletPool extends SharedAtomicPool {
   static _wasm = null;
   /** DX-GPUBULLETS: the table of ends (bindBulletEnds), bound where it is written: the misc worker. Null elsewhere. */
   static _ends = null;
+  /** The slots a find pass found (_findAsked, _findGone, _findSpent): the pool's size, made in the misc worker. */
+  static _found = new Uint32Array(0);
   /** The engine's bullet, every default: Predator's tracer. */
   static DEFAULT = 0;
 
@@ -319,35 +321,101 @@ export class BulletPool extends SharedAtomicPool {
     writeBulletEnd(ends, i, bc.generation[i], ms);
   }
 
+  // Ending bullets, the misc worker's, each frame: three passes find them, each over every live bullet, and _endFound
+  // ends what one found. A pass writes each live bullet's slot to _found and keeps it (counts it) only when it ends, so
+  // its loop has no rarely taken path, and the misc worker ends them from a function with no loop. An end in or after
+  // the loop sat on code V8 had no feedback for, compiled before a bullet ended there: it left for the interpreter at
+  // each end, and kept doing so in OSR code, which V8 keeps after a deopt outside its loop (322 times in
+  // bulletStressScene's 14 s).
+
   /**
-   * The misc worker's, each frame, over the live bullets (`activeData`, [count, index, ...]): those a lifespan or a
-   * despawn ended (`asked`: only despawns, before the tick moves them), told to the GPU and freed. Returns how many it
-   * freed. The list is not compacted: the next tick builds it again.
+   * Over the live bullets (`activeData`, [count, index, ...]), before the tick: those another thread despawned since.
+   * Returns how many, for _endFound. The list is not compacted: the tick builds it again.
    */
-  static endLive(activeData, asked) {
-    const bc = BulletComponent;
-    const active = bc.active;
-    const x = bc.x;
-    const y = bc.y;
+  static _findAsked(activeData) {
+    const active = BulletComponent.active;
+    const asked = BulletComponent.despawnAsked;
     const n = activeData[0];
-    let freed = 0;
+    if (this._found.length < n) this._found = new Uint32Array(this.maxCount);
+    const found = this._found;
+    let count = 0;
     for (let k = 1; k <= n; k++) {
       const i = activeData[k];
-      if (active[i] === 0) continue;
-      let end = bc.despawnAsked[i] !== 0;
-      if (!end && !asked) {
-        const dx = x[i] - bc.startX[i];
-        const dy = y[i] - bc.startY[i];
-        const reach = bc.reach[i];
-        end = dx * dx + dy * dy >= reach * reach;
-      }
-      if (!end) continue;
-      this._end(i, x[i], y[i]);
-      active[i] = 0;
-      this.returnToPool(i);
-      freed++;
+      found[count] = i;
+      count += active[i] !== 0 && asked[i] !== 0 ? 1 : 0;
     }
-    return freed;
+    return count;
+  }
+
+  /**
+   * Over the tick's `count` live bullets in `activeData`: those that can hit nothing any more, past the edge (endX,
+   * endY) and still going away, or at no position at all. Returns how many, for _endFound.
+   */
+  static _findGone(activeData, count, endX, endY) {
+    const bc = BulletComponent;
+    const x = bc.x;
+    const y = bc.y;
+    const vx = bc.vx;
+    const vy = bc.vy;
+    if (this._found.length < count) this._found = new Uint32Array(this.maxCount);
+    const found = this._found;
+    let gone = 0;
+    for (let k = 1; k <= count; k++) {
+      const i = activeData[k];
+      const bx = x[i];
+      const by = y[i];
+      found[gone] = i;
+      // The last two: a bullet at NaN, a direction normalised from 0, 0.
+      gone +=
+        (bx < 0 && vx[i] < 0) || (bx > endX && vx[i] > 0) || (by < 0 && vy[i] < 0) || (by > endY && vy[i] > 0) ||
+        bx !== bx || by !== by
+          ? 1
+          : 0;
+    }
+    return gone;
+  }
+
+  /**
+   * Over the live bullets (`activeData`, [count, index, ...]), after the tick and _findGone's ends: those past their
+   * lifespan's reach, or a thread despawned since. Returns how many, for _endFound.
+   */
+  static _findSpent(activeData) {
+    const bc = BulletComponent;
+    const active = bc.active;
+    const asked = bc.despawnAsked;
+    const x = bc.x;
+    const y = bc.y;
+    const startX = bc.startX;
+    const startY = bc.startY;
+    const reach = bc.reach;
+    const n = activeData[0];
+    if (this._found.length < n) this._found = new Uint32Array(this.maxCount);
+    const found = this._found;
+    let count = 0;
+    for (let k = 1; k <= n; k++) {
+      const i = activeData[k];
+      // _findGone's, this frame.
+      if (active[i] === 0) continue;
+      const dx = x[i] - startX[i];
+      const dy = y[i] - startY[i];
+      const r = reach[i];
+      found[count] = i;
+      count += asked[i] !== 0 || dx * dx + dy * dy >= r * r ? 1 : 0;
+    }
+    return count;
+  }
+
+  /** The `count` bullets a pass found end, in its order: told to the GPU and freed. Returns `count`. */
+  static _endFound(count) {
+    const found = this._found;
+    const bc = BulletComponent;
+    for (let e = 0; e < count; e++) {
+      const i = found[e];
+      this._end(i, bc.x[i], bc.y[i]);
+      bc.active[i] = 0;
+      this.returnToPool(i);
+    }
+    return count;
   }
 
   /**
@@ -414,6 +482,7 @@ export class BulletPool extends SharedAtomicPool {
     super.reset();
     this._wasm = null;
     this._ends = null;
+    this._found = new Uint32Array(0);
     this._warnedPoolExhausted = false;
   }
 }
