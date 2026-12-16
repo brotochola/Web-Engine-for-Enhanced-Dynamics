@@ -8,7 +8,8 @@
  *
  *   node tests/bench/gpuProcessTrace.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--trace-ms 3000] [--categories a,b,...] [--decoder] [--output dir] [--raw]
- *     [--channel chrome|chromium]
+ *     [--channel chrome|chromium] [--viewport WxH]
+ * --viewport as glFrameRecorder's (default 1280x720; runIntegratedWorkerBenchmark and runCapacity draw 1920x1080).
  * --decoder starts Chrome with --enable-gpu-service-tracing: the decoder's per-command slices. --channel as
  * glFrameRecorder's: chrome (the default) is the installed Chrome, the discrete GPU here; chromium Playwright's, the
  * integrated one.
@@ -102,7 +103,7 @@ export async function traceGpuProcess(opts) {
   if (opts.decoder) flags.push('--enable-gpu-service-tracing');
   const browser = await chromium.launch({ headless: false, channel: opts.channel ?? 'chrome', args: flags });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const page = await browser.newPage({ viewport: { width: opts.width ?? 1280, height: opts.height ?? 720 } });
     page.on('pageerror', (e) => console.error('[page error]', e.message));
     await page.goto(`http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html?src=1${opts.query ? `&${opts.query}` : ''}`);
     await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__));
@@ -133,6 +134,12 @@ export async function traceGpuProcess(opts) {
   }
 }
 
+/** `--viewport WxH` (default 1280x720): the page's size, so the canvas's (runIntegratedWorkerBenchmark draws 1920x1080). */
+function viewportArg(v) {
+  const m = typeof v === 'string' ? /^(\d+)x(\d+)$/.exec(v) : null;
+  return m ? { width: Number(m[1]), height: Number(m[2]) } : {};
+}
+
 async function main() {
   const args = parseArgs();
   if (!args.scene || !args['scene-export']) {
@@ -149,6 +156,7 @@ async function main() {
     categories,
     decoder: !!args.decoder,
     channel: typeof args.channel === 'string' ? args.channel : 'chrome',
+    ...viewportArg(args.viewport),
   });
   const summary = summariseTrace(events);
   console.log(`${events.length} events over ${summary.spanS.toFixed(2)} s; GPU process threads by busy time:`);
