@@ -31461,6 +31461,53 @@
         "weedjs queries instead of box2d",
         "queryAABB grid"
       ]
+    },
+    {
+      "id": "E-663",
+      "kind": "speed",
+      "area": "workers",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "Engine thread counts under the cores' count: with no waits between workers (R-2869) they all start on the vsync and share the cores; fewer physics and spatial threads cut predatorCrowd's CPU a frame 26 %",
+      "aliases": [
+        "thread counts",
+        "fewer threads",
+        "oversubscription",
+        "physicsWorkers 2",
+        "spatialWorkers 1",
+        "cores shared"
+      ],
+      "refs": [
+        "FRAME_OVERLAP_PLAN.md"
+      ],
+      "records": [
+        "R-2871"
+      ],
+      "result": "",
+      "statusText": "R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869).",
+      "next": "Capacity at the edge with fewer threads (runCapacity predator ?physicsWorkers=2, &spatialWorkers=1; running 2026-12-16 on f674fc39), then the same on boids (spatial-bound) and liquidfun (physics-bound): if capacity holds or grows, defaults from navigator.hardwareConcurrency (the defaults are API: the owner decides)."
+    },
+    {
+      "id": "E-664",
+      "kind": "refactor",
+      "area": "lighting",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "LW-7's early light part in Pixi lost its reason: it drew the shadow maps before Pixi's wait for the queue to fill the wait, and the wait is gone (11a01cb1)",
+      "aliases": [
+        "LW-7 early part",
+        "light before the queue",
+        "takeMapsEarly",
+        "drawMapsAgain",
+        "early maps"
+      ],
+      "refs": [
+        "LIGHTING_WORKER_PLAN.md"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Pixi still runs _lightBeforeQueue before consumeNextRenderQueue: the maps drawn around the last camera with the follow margin, drawn again after the sprites when the camera moved past it (drawMapsAgain), a copy of the slot kept for that. With no wait to fill, it is only an order of the same work plus the redraws, and the code that keeps it right (lightTick plan/takeMapsEarly/earlyLeft, keepLightSlot).",
+      "next": "Count drawMapsAgain frames in a moving-camera scene (Predator following, headlights) and the GPU time of the early maps: if the early part only adds redraws, draw the maps once after the queue (LW-6's order) and drop the early path; pixiLightEarly.test.js goes with it."
     }
   ],
   "records": [
