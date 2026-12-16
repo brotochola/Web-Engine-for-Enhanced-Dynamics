@@ -2768,12 +2768,21 @@ class PreRenderWorker extends AbstractWorker {
         return written;
     }
 
-    /** E-112. A missing texture the kernel met, warned under the key and text the JS emit uses. */
+    /**
+     * E-112. A missing texture the kernel met, warned under the key and text the JS emit uses. N-671: a sprite with no
+     * animation is warned only when its slot is live and its sheet still has no such animation now. Logic recycles a
+     * slot while pre-render builds its frame: the collect lists the entity, the next one's spawn starts in the slot, and
+     * the kernel reads its row between setSprite's sheet and its animation (the spawn's reset, 65535). Its row drew
+     * nothing that frame, rightly; the columns read again here hold the spawn's finished pair, a good one (Predator's
+     * DropMoney named bigAtlas's 'money'), or a slot not yet active.
+     */
     _emitWarn(idx, kind) {
         if (kind === EMIT_WARN_NO_ANIM || kind === EMIT_WARN_NO_START) {
             const sheetId = SpriteRenderer.spritesheetId[idx];
             const animState = SpriteRenderer.animationState[idx];
             if (kind === EMIT_WARN_NO_ANIM) {
+                if (Transform.active[idx] !== 1 || sheetId === 0
+                    || this.proxyToGlobalAnim?.[sheetId]?.[animState] !== undefined) return;
                 this._warnMissingTexture(
                     `sprite:${sheetId}:${animState}`,
                     `[PRE_RENDER] no global anim for sheetId=${sheetId} animState=${animState} entity=${idx}; using INVALID textureId`

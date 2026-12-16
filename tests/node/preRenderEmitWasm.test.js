@@ -212,6 +212,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     },
   });
   bindPoseColumns(N);
+  // Every entity live: the worker warns a sprite with no animation only in a live slot (N-671).
+  Transform.active.fill(1);
   if (lights) {
     // Transform's pose where a scene without physics keeps it: the collect's pose block (x, y, rotation, rotC, rotS).
     const pose = m.layout.collect.poseByte;
