@@ -44,8 +44,8 @@ async function publisherAt(sab, index, value) {
 test('pre-render takes the newest pose out without waiting and marks it consumed, so physics may publish the next', async () => {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const slot = () => ({ x: new Float32Array(1), y: new Float32Array(1), rotC: new Float32Array(1), rotS: new Float32Array(1) });
-  pre.poseBuffers = [slot(), slot()];
-  pre.poseSync = new Int32Array(new SharedArrayBuffer(16));
+  pre.poseBuffers = [slot(), slot(), slot(), slot()];
+  pre.poseSync = new Int32Array(new SharedArrayBuffer(32));
   Atomics.store(pre.poseSync, 0, 6); // physics published pose 6
   Atomics.store(pre.poseSync, 1, 5); // and holds pose 7 until 6 is consumed (weedjsPost's posePublishBlocked)
   resetWaitMeter();

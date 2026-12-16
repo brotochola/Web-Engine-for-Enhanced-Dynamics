@@ -67,12 +67,15 @@ try {
     const n = scene.poseCapacity || scene.totalEntityCount;
     const sync = new Int32Array(scene.buffers.poseSync);
     const ready = Atomics.load(sync, 0);
-    const sab = ((ready - 1) & 1) === 0 ? scene.buffers.poseDataA : scene.buffers.poseDataB;
+    // The pose ring's slot of the newest frame (src/util/poseSlots.js), at its byte in the scene's block.
+    const slot = (ready - 1) & 3;
+    const sab = scene.buffers.poseData[slot];
+    const at = scene.buffers.poseDataByte[slot] | 0;
     const copy = (arr, len) => (arr ? Array.from(arr.subarray(0, len)) : null);
-    const x = Array.from(new Float32Array(sab, 0, n));
-    const y = Array.from(new Float32Array(sab, n * 4, n));
-    const rotC = Array.from(new Float32Array(sab, n * 8, n));
-    const rotS = Array.from(new Float32Array(sab, n * 12, n));
+    const x = Array.from(new Float32Array(sab, at, n));
+    const y = Array.from(new Float32Array(sab, at + n * 4, n));
+    const rotC = Array.from(new Float32Array(sab, at + n * 8, n));
+    const rotS = Array.from(new Float32Array(sab, at + n * 12, n));
     let audioPlaying = 0;
     const maxSlots = SoundManager._maxSlots | 0;
     if (SoundManager._i32) {

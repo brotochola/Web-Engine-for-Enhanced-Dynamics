@@ -277,6 +277,7 @@ function drawnBlendMode(container) {
 import { RENDERER_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
+import { POSE_SYNC } from '../util/poseSlots.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
 
 // Import PixiJS 8 library (ES6 module with named exports)
@@ -2588,6 +2589,11 @@ class PixiRenderer extends AbstractWorker {
         if (layer.sortKeyU32ByBuf) layer.sortKeyU32 = layer.sortKeyU32ByBuf[readBufferIndex];
       }
       this._latchPose(false, this.renderQueuePoseReady ? this.renderQueuePoseReady[0] : 0);
+      // E-661: the pose frame this queue frame draws from (and the one before it) stays Pixi's until the next queue
+      // frame: physics skips a publish into its slots (posePublishBlocked, src/util/poseSlots.js).
+      if (this._poseReadyFrame > 0 && this.poseSync !== null && this.poseSync.length > POSE_SYNC.RENDERER_HELD) {
+        Atomics.store(this.poseSync, POSE_SYNC.RENDERER_HELD, this._poseReadyFrame);
+      }
       // N-138: before the buffer goes back to pre-render.
       if (this._meshPoseLists.length !== 0) {
         takeMeshPoseList(this._meshPoseLists[readBufferIndex], readyFrame, this._meshQueueStamp, this._meshQueuePose);

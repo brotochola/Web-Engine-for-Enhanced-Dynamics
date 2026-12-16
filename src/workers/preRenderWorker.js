@@ -101,6 +101,7 @@ import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
 import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
+import { POSE_SYNC, poseSlotOf, poseStampWord } from '../util/poseSlots.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
@@ -1098,7 +1099,8 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * The newest pose physics has published, taken as the frame starts. Pre-render waits for no worker (R-2869: each has
      * the whole vsync for its own work), so this is mostly physics's pose of a vsync earlier. _latchPose marks it
-     * consumed (poseSync[1]), which lets physics publish the next one (posePublishBlocked).
+     * consumed (poseSync[1]), which lets physics publish the next one (posePublishBlocked) into a slot of the ring that
+     * neither this frame nor its previous one is in (src/util/poseSlots.js).
      */
     latchPhysicsPose() {
         this._latchPose();
@@ -1109,7 +1111,7 @@ class PreRenderWorker extends AbstractWorker {
         if (this.renderQueueStamp && this._latency !== null) {
             const sync = this.poseSync;
             const ready = this._poseReadyFrame;
-            const pose = sync && sync.length >= 4 && ready > 0 ? sync[2 + ((ready - 1) & 1)] : 0;
+            const pose = sync && sync.length > POSE_SYNC.STAMP_3 && ready > 0 ? sync[poseStampWord(poseSlotOf(ready))] : 0;
             const logic = Atomics.load(this._latency.i32, 3);
             this.renderQueueStamp[0] = pose > logic ? pose : logic;
         }

@@ -104,6 +104,7 @@ import { setDevChecks } from '../core/debug/devChecks.js';
 import { delayTo, nextFixedDeadline } from '../util/fixedRate.js';
 import { bindLatencyStamp } from '../util/latencyStamp.js';
 import { resetEngineModules } from '../util/engineModuleReset.js';
+import { POSE_SLOTS, poseSlotOf } from '../util/poseSlots.js';
 
 // SST-0: the engine's modules are evaluated (this one runs after everything it imports).
 loadMark('modules');
@@ -194,9 +195,9 @@ export class AbstractWorker {
     this.frameRateIndex = -1; // Index into frameRateData array (different from workerIndex used by logic workers!)
     this.frameRateStride = 1; // Float stride between worker FPS slots in frameRateData
 
-    // Published physics pose (double-buffer SAB). Latch via _latchPose().
+    // Published physics pose (a ring of POSE_SLOTS slots, src/util/poseSlots.js). Latch via _latchPose().
     this.poseSync = null;
-    this.poseBuffers = [null, null];
+    this.poseBuffers = [null, null, null, null];
     this.poseCapacity = 0;
     // Phase 4: Box2D's memory's buffer when the render-queue regions are a block of it, so Transform's pose
     // (Box2D's heap) is bound on the same buffer as the regions and a kernel finds both in one memory.
@@ -1186,14 +1187,14 @@ export class AbstractWorker {
   }
 
   /**
-   * Bind published physics pose double-buffer (all workers; same SAB).
-   * @param {{ sync: SharedArrayBuffer, dataA: SharedArrayBuffer, dataB: SharedArrayBuffer, capacity: number }|null|undefined} pose
+   * Bind the published physics pose's ring (all workers; same SABs).
+   * @param {{ sync: SharedArrayBuffer, data: SharedArrayBuffer[], dataByte: number[], capacity: number }|null|undefined} pose
    */
   _bindPosePublish(pose) {
     this.poseSync = null;
-    this.poseBuffers = [null, null];
+    this.poseBuffers = [null, null, null, null];
     this.poseCapacity = 0;
-    if (!pose?.sync || !pose.dataA || !pose.dataB) {
+    if (!pose?.sync || !pose.data || pose.data.length !== POSE_SLOTS) {
       bindPoseSlotBuffers(null);
       return;
     }
@@ -1204,13 +1205,11 @@ export class AbstractWorker {
     }
     this.poseCapacity = n;
     this.poseSync = new Int32Array(pose.sync);
-    const sabs = [pose.dataA, pose.dataB];
-    const bytes = [pose.dataAByte | 0, pose.dataBByte | 0];
     // 4 channels: x,y,rotC,rotS - must mirror weedjsPost.js bindPosePublish
     // (physics-worker-side writer of this same SAB layout), from each buffer's byte.
-    for (let i = 0; i < 2; i++) {
-      const sab = sabs[i];
-      const at = bytes[i];
+    for (let i = 0; i < POSE_SLOTS; i++) {
+      const sab = pose.data[i];
+      const at = pose.dataByte[i] | 0;
       this.poseBuffers[i] = {
         x: new Float32Array(sab, at, n),
         y: new Float32Array(sab, at + n * 4, n),
@@ -1238,15 +1237,14 @@ export class AbstractWorker {
       ? readyOverride | 0
       : (this.poseSync ? Atomics.load(this.poseSync, 0) : 0);
     if (!(ready > 0)) return;
-    const curIdx = (ready - 1) & 1;
-    const buf = this.poseBuffers[curIdx];
+    const buf = this.poseBuffers[poseSlotOf(ready)];
     this._poseX = buf.x;
     this._poseY = buf.y;
     this._poseRotC = buf.rotC;
     this._poseRotS = buf.rotS;
     this._poseReadyFrame = ready;
     if (ready >= 2) {
-      const prevBuf = this.poseBuffers[1 - curIdx];
+      const prevBuf = this.poseBuffers[poseSlotOf(ready - 1)];
       this._prevPoseX = prevBuf.x;
       this._prevPoseY = prevBuf.y;
       this._prevPoseRotC = prevBuf.rotC;

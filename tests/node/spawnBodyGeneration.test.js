@@ -37,14 +37,14 @@ function setup() {
     bodyDirtyWords: new SharedArrayBuffer(4),
     bodyGeneration: new SharedArrayBuffer(N * 4),
     bodyGenEpoch: new SharedArrayBuffer(4),
-    poseDataA: new SharedArrayBuffer(N * 16),
-    poseDataB: new SharedArrayBuffer(N * 16),
+    poseData: [0, 1, 2, 3].map(() => new SharedArrayBuffer(N * 16)),
+    poseDataByte: [0, 0, 0, 0],
   };
   bindBodySyncBuffers(buffers);
   return {
     flags: new Int32Array(buffers.bodyDirtyFlags),
     generation: new Int32Array(buffers.bodyGeneration),
-    rotC: new Float32Array(buffers.poseDataA, N * 8, N),
+    rotC: new Float32Array(buffers.poseData[0], N * 8, N),
   };
 }
 

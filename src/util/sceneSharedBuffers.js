@@ -6,6 +6,7 @@ import { createRenderQueueMemory, renderQueueMemoryBytes } from './renderQueueMe
 import { createNavigationMemory } from './navigationMemory.js';
 import { createMeshPoseLists, meshPoseCapacity } from './meshPoseList.js';
 import { createParentPoseLists, parentPoseCapacity } from './parentPoseList.js';
+import { POSE_SLOTS, POSE_SYNC_BYTES } from './poseSlots.js';
 import { createNavRequestRings } from './navRequestRing.js';
 import { GameObject } from '../core/gameObject.js';
 import { Transform } from '../components/transform.js';
@@ -1017,26 +1018,28 @@ function initializeLightingAndRenderBuffers(scene) {
   buffers.gpuQueueDataAByte = rqm ? rqm.layout.gpuAByte : 0;
   buffers.gpuQueueDataBByte = rqm ? rqm.layout.gpuBByte : 0;
 
-  // Physics pose publish (post-step snapshot for visuals) — SoA x,y,rotC,rotS × 2 buffers. Phase 4: two
-  // regions of Box2D's block when the collect's body variant is there (each with its byte), else buffers.
+  // Physics pose publish (post-step snapshot for visuals): a ring of POSE_SLOTS slots, SoA x, y, rotC, rotS each
+  // (src/util/poseSlots.js). Phase 4: regions of Box2D's block when the collect's body variant is there (each with its
+  // byte), else buffers.
   const poseN = scene.totalEntityCount;
   const poseBufBytes = poseN * 4 * 4;
   const posePlace = rqm?.layout.collect;
-  if (posePlace && posePlace.bodyPoseAByte >= 0 && posePlace.bodyPoseBByte >= 0) {
-    buffers.poseDataA = rqm.buffer;
-    buffers.poseDataB = rqm.buffer;
-    buffers.poseDataAByte = posePlace.bodyPoseAByte;
-    buffers.poseDataBByte = posePlace.bodyPoseBByte;
+  const poseBytes = posePlace ? posePlace.bodyPoseBytes : null;
+  if (poseBytes && poseBytes.length === POSE_SLOTS && poseBytes.every((at) => at >= 0)) {
+    buffers.poseData = poseBytes.map(() => rqm.buffer);
+    buffers.poseDataByte = poseBytes.slice();
   } else {
-    buffers.poseDataA = new SharedArrayBuffer(Math.max(poseBufBytes, 12));
-    buffers.poseDataB = new SharedArrayBuffer(Math.max(poseBufBytes, 12));
-    buffers.poseDataAByte = 0;
-    buffers.poseDataBByte = 0;
+    buffers.poseData = [];
+    buffers.poseDataByte = [];
+    for (let s = 0; s < POSE_SLOTS; s++) {
+      buffers.poseData.push(new SharedArrayBuffer(Math.max(poseBufBytes, 12)));
+      buffers.poseDataByte.push(0);
+    }
   }
   buffers.poseCapacity = poseN;
-  // [readyFrame, consumedFrame, E-197's stamp of slot 0, of slot 1, E-491's body high-water: one past the highest slot
-  // that ever held a body, so the slots past it were never published]
-  buffers.poseSync = new SharedArrayBuffer(20);
+  // POSE_SYNC's words: the newest frame, the one pre-render took, each slot's E-197 stamp, E-491's body high-water (one
+  // past the highest slot that ever held a body, so the slots past it were never published), the renderer's frame.
+  buffers.poseSync = new SharedArrayBuffer(POSE_SYNC_BYTES);
   new Int32Array(buffers.poseSync)[0] = 0;
   new Int32Array(buffers.poseSync)[1] = 0;
   scene.poseCapacity = poseN;

@@ -216,17 +216,19 @@
   let collectDetailedStats = false;
   let publishContactRing = true;
 
-  // Published pose double-buffer (render-queue style): visuals read post-step snapshot
-  let poseSync = null; // Int32Array [readyFrame, consumedFrame, E-197 stamp of slot 0, of slot 1, E-491 body high-water]
+  // The published pose: a ring of four slots (src/util/poseSlots.js, whose numbers this classic script mirrors).
+  // Int32Array [readyFrame, consumedFrame, E-197 stamp of slot 0, of slot 1, E-491 body high-water, stamp of slot 2,
+  // of slot 3, the frame the renderer draws from] (POSE_SYNC).
+  let poseSync = null;
   // E-197: the latency stamp buffer (logic's word, index 3) and the stamp the next published pose carries.
   let latencyI32 = null;
   let poseStamp = 0;
   // Each published buffer: its byte in Box2D's memory (x, y, rotC, rotS, a float a slot each) and views of its rotations.
-  let poseBuffers = [null, null];
+  let poseBuffers = [null, null, null, null];
   // E-327: the epoch Box2D stamps a block of slots with when an export writes a rotation in it (publishPose advances it),
   // and the epoch each pose buffer was last published at (-1: copy every rotation).
   let rotationEpoch = new Int32Array(1);
-  const poseRotationSince = new Int32Array([-1, -1]);
+  const poseRotationSince = new Int32Array([-1, -1, -1, -1]);
   let poseFrame = 0;
   let posePublishTotal = 0;
   let poseSkipTotal = 0;
@@ -423,24 +425,24 @@
   function bindPosePublish(pose) {
     poseSync = null;
     poseRotationSince.fill(-1);
-    poseBuffers = [null, null];
+    poseBuffers = [null, null, null, null];
     poseFrame = 0;
-    // The wrapper writes both through bytes of its own memory, where every physics scene has them (box2dEngineBlock.js).
+    // The wrapper writes every slot through bytes of its own memory, where every physics scene has them
+    // (box2dEngineBlock.js).
     const heap = Module.HEAPF32.buffer;
     if (!aliasesHeap(views.px.buffer, heap)) throw new Error('[weedjs-box2d] RigidBody.px is not in the memory of Box2D');
-    if (!pose || !pose.sync || !pose.dataA || !pose.dataB) return;
+    if (!pose || !pose.sync || !pose.data || pose.data.length !== 4) return;
     const n = pose.capacity | 0;
     if (!(n > 0)) return;
-    if (!aliasesHeap(pose.dataA, heap) || !aliasesHeap(pose.dataB, heap) || n !== Module._get_body_capacity()) {
+    if (!pose.data.every((sab) => aliasesHeap(sab, heap)) || n !== Module._get_body_capacity()) {
       throw new Error('[weedjs-box2d] the pose buffers are not in the memory of Box2D, a slot a body');
     }
     poseSync = new Int32Array(pose.sync);
     latencyI32 = pose.latency && pose.latency.byteLength >= 16 ? new Int32Array(pose.latency, 0, 4) : null;
-    poseBuffers = [pose.dataAByte | 0, pose.dataBByte | 0].map((byte) => ({
-      byte,
-      rotC: new Float32Array(heap, byte + n * 8, n),
-      rotS: new Float32Array(heap, byte + n * 12, n),
-    }));
+    poseBuffers = pose.dataByte.map((at) => {
+      const byte = at | 0;
+      return { byte, rotC: new Float32Array(heap, byte + n * 8, n), rotS: new Float32Array(heap, byte + n * 12, n) };
+    });
   }
 
   function seedPrevPose(count) {
@@ -468,7 +470,8 @@
    */
   function publishPose() {
     if (!poseSync) return;
-    const writeIdx = poseFrame & 1;
+    // The ring's slot of the frame this publish makes, poseFrame + 1 (poseSlotOf).
+    const writeIdx = poseFrame & 3;
     const buf = poseBuffers[writeIdx];
     const epochNow = rotationEpoch[0] | 0;
     Module._publish_pose(buf.byte, poseRotationSince[writeIdx]);
@@ -479,8 +482,9 @@
     // E-327: stamps from here on carry the next epoch, after the one this buffer now holds everything up to.
     poseRotationSince[writeIdx] = epochNow;
     rotationEpoch[0] = (epochNow + 1) | 0;
-    // E-197: the slot's stamp before the frame that makes it readable.
-    if (poseSync.length >= 4) poseSync[2 + writeIdx] = poseStamp;
+    // E-197: the slot's stamp before the frame that makes it readable (POSE_SYNC.STAMP_0, _1, then _2, _3 past the
+    // high-water word: poseStampWord).
+    if (poseSync.length > 6) poseSync[writeIdx < 2 ? 2 + writeIdx : 3 + writeIdx] = poseStamp;
     poseFrame++;
     Atomics.store(poseSync, 0, poseFrame);
     Atomics.notify(poseSync, 0, 1);
@@ -512,13 +516,16 @@
   // pose-publish-end
 
   /**
-   * Next pose write would overwrite the slot pre_render is still reading.
-   * Never skip world.step — only skip publish. HEAP keeps moving; next free
-   * slot gets the latest pose (forward skip, not rewind, no sim hitch).
+   * The next publish would overwrite a frame a reader still holds (src/util/poseSlots.js): pre-render has not taken the
+   * newest frame (it holds the one it took and the one before), or the renderer draws from the frame the next slot holds
+   * (poseFrame - 3) or the one after it (RENDERER_HELD at or below poseFrame - 2; 0 before its first frame).
+   * Never skip world.step, only the publish: the next one publishes the newest pose (a skip forward, no rewind).
    */
   function posePublishBlocked() {
     if (!poseSync) return false;
-    return poseFrame > Atomics.load(poseSync, 1);
+    if (poseFrame > Atomics.load(poseSync, 1)) return true;
+    const held = poseSync.length > 7 ? Atomics.load(poseSync, 7) : 0;
+    return held > 0 && held <= poseFrame - 2;
   }
 
   function notePosePublishStats() {
