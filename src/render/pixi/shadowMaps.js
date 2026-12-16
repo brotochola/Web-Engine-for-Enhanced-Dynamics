@@ -59,7 +59,6 @@ import {
 } from '../sunShadowMap.js';
 import { volumeMapGpuProgram, volumeMapWgsl } from '../volumeShadowMap.js';
 import { glProgramFrom } from '../webgl/glProgram.js';
-import { FRAMES_IN_FLIGHT } from '../gpuFramePacer.js';
 import { sunShadowGpuProgram } from '../webgpu/instancedSpriteWgsl.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
@@ -803,10 +802,10 @@ export class PixiShadowMaps {
       ceiling = partitionLampCeilingRows(columns.rows, columns.blocks, n, F, columns.scratchRows, columns.scratchBlocks);
     }
     if (columns.slots.length === 0) {
-      for (let k = 0; k < FRAMES_IN_FLIGHT; k++) columns.slots.push(this._columnsSlot(columns, k));
+      for (let k = 0; k < 2; k++) columns.slots.push(this._columnsSlot(columns, k));
     }
     const slot = columns.slots[columns.ring];
-    columns.ring = columns.ring + 1 === FRAMES_IN_FLIGHT ? 0 : columns.ring + 1;
+    columns.ring ^= 1;
     slot.rowBuffer.update(n * F * 4);
     slot.blockBuffer.update(n * 16);
     slot.mesh.geometry.instanceCount = n;

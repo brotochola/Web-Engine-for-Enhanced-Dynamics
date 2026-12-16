@@ -19,7 +19,6 @@ import { glProgramFrom } from '../webgl/glProgram.js';
 import { sunShadowGpuProgram } from '../webgpu/instancedSpriteWgsl.js';
 import { mapDepthState } from './shadowMaps.js';
 import { mapTexelIds } from '../sunShadowMap.js';
-import { FRAMES_IN_FLIGHT } from '../gpuFramePacer.js';
 
 /** The lathe casters' passes for one renderer worker. */
 export class PixiLatheCasters {
@@ -60,10 +59,10 @@ export class PixiLatheCasters {
     }
     if (n <= 0) return null;
     if (pass.slots.length === 0) {
-      for (let k = 0; k < FRAMES_IN_FLIGHT; k++) pass.slots.push(this._slot(pass, k));
+      for (let k = 0; k < 2; k++) pass.slots.push(this._slot(pass, k));
     }
     const slot = pass.slots[pass.ring];
-    pass.ring = pass.ring + 1 === FRAMES_IN_FLIGHT ? 0 : pass.ring + 1;
+    pass.ring ^= 1;
     slot.rowBuffer.update(n * F * 4);
     slot.mesh.geometry.instanceCount = n;
     return slot.host;

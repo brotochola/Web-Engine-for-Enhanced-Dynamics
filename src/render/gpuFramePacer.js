@@ -22,7 +22,7 @@
  * decoding, the uploads, the draws) and the tick waited, in bursts (bunnyMark 590 000 on a GTX 1650 busy 55-64 %:
  * 39-116 held ticks in 10 s, none with three; R-2904, R-2905). A GPU that is full draws as many frames either way.
  */
-export const FRAMES_IN_FLIGHT = 3;
+const FRAMES_IN_FLIGHT = 3;
 // gl.UNSIGNALED. A lost context answers null, which is not a reason to wait.
 const UNSIGNALED = 0x9118;
 // A frame that never reports done (a driver bug, a lost device) must not stop drawing for good:
