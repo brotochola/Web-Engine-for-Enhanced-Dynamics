@@ -65,6 +65,10 @@ worker runs at the same time, and a spinning thread takes a core another worker 
 inside its step now, so its own time grows in the scenes that ask many (box2dRayJs 1.5 to 3.9 ms) while logic's falls
 10 %.
 
+**A name.** The particle worker has not touched a particle since the decals and the decorations moved to the GPU: it
+runs the bullets and the navigation. It is the misc worker now, the name the owner chose for it (R-2854), and it ships
+so in v0.21.0 with the rest of this day.
+
 ## Tuesday 15 December 2026 — The Light Leaves Pre-Render
 
 **The light's CPU work has a worker of its own** (E-563, `LIGHTING_WORKER_PLAN.md`). Until today pre-render did it every

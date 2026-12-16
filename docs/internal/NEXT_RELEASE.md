@@ -3,10 +3,17 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.20.0):
+In v0.21.0 (since v0.20.0):
 
-**In short.** The light's CPU work runs in a worker of its own, a frame or two behind the sprites, and nobody waits for
-it. In Predator's heavy case pre-render's step fell 35 to 40 % (21 % on the Radeon).
+**In short.** No worker waits for another inside a frame any more: physics, pre-render, the light and the renderer each
+get the whole refresh and work on the newest thing the one before published, one to three frames apart. Where two
+stages did not fit a frame together they now do (bunnyMark holds 15 % more bunnies, keyedPack 11 to 18 % more sprites);
+an input reaches the screen about a frame later. The light's CPU work runs in a worker of its own: in Predator's heavy
+case pre-render's step fell 35 to 40 % (21 % on the Radeon). The particle worker is called the misc worker.
+
+- **The particle worker is the misc worker** (`src/workers/miscWorker.js`, `scene.workers.misc`, the performance
+  panel's Misc row). Only the name changed: it still runs the bullets and the navigation (flow fields, paths,
+  walkability).
 
 - **A lighting worker** (E-563, `src/workers/lightingWorker.js`). A scene whose light is on with shadows or walls
   (`lighting.shadows`, `lighting.walls`) starts one; there is no setting for it.
@@ -30,8 +37,7 @@ it. In Predator's heavy case pre-render's step fell 35 to 40 % (21 % on the Rade
   frame's: a worker that works every other frame no longer reads 0.01 ms.
 - **No worker waits for another inside a frame** (R-2869). Physics, pre-render and the renderer each have the whole
   refresh for their own work: physics steps what the logic workers wrote by the time it starts, pre-render draws the
-  newest pose, the renderer the newest queue. The config keys `physics.waitForLogic`, `preRender.waitForPose` and
-  `renderer.waitForQueue` are gone.
+  newest pose, the renderer the newest queue.
   - An input reaches the screen about a frame later: 33 to 39 ms in the scenes measured.
   - Where pre-render and the renderer together did not fit a frame, it now draws 60: keyedPack holds 11 to 18 % more
     sprites (345 000-370 000 to 400 000-430 000, two sittings), bunnyMark 15 % more bunnies (475 000-495 000 to
