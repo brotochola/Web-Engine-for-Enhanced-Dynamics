@@ -196,7 +196,7 @@ export class PixiLighting {
     this.lightDataLive = -1;
     /**
      * LW-7: the light data packed (prepareLightData) and not sent up yet: the lights and the cone lights packed, and the
-     * texture's columns to send (E-511); lightPrepared, packed by the renderer's early part before its queue wait
+     * texture's columns to send (E-511); lightPrepared, packed by the renderer's early part before it takes the queue
      * (prepareLightEarly), for this frame's light pass to take (drawFrameLights).
      */
     this.lightsPacked = 0;
@@ -564,7 +564,7 @@ export class PixiLighting {
    * LW-7: updateLighting's second half: the light pass's uniforms for this frame's camera, the packed light data sent up
    * (prepareLightData), the lights binned into the tiles for that camera, the sun's terms.
    * @param {boolean} followSunMap the sun's map was drawn around another camera (an earlier frame's, or the one before the
-   *   queue wait: lightTick.js): its rect follows the camera now
+   *   renderer took the queue: lightTick.js): its rect follows the camera now
    */
   writeLightPassUniforms(followSunMap) {
     const uniformGroup = this.lightingShader.resources.uniforms;
@@ -678,7 +678,7 @@ export class PixiLighting {
   }
 
   /**
-   * LW-7: the light's inputs the renderer's early part makes before its queue wait, from the camera it drew with last:
+   * LW-7: the light's inputs the renderer's early part makes before it takes the queue, from the camera it drew with last:
    * the lights in view LIGHT_FOLLOW_MAX_PX canvas px past it (the frame's camera may have moved that much, more is a jump
    * that collects them again: lightTick.js), and their data packed (prepareLightData). Read after this frame's maps' lamp
    * tiles, which the pack tags. The frame's light pass takes them (drawFrameLights' `prepared`).

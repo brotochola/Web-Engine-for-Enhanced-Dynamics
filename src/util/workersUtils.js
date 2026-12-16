@@ -127,7 +127,7 @@ export const RENDERER_STATS = Object.freeze({
   LIGHT_ROWS_AGE: 54,
   /**
    * LW-6, LW-7: frames since the scene started whose shadow maps were drawn after the sprites, not in Pixi's early part
-   * before its queue wait (lightTick.js): a camera jump past the follow margin or a resize since it, rows newer than the
+   * before it takes the queue (lightTick.js): a camera jump past the follow margin or a resize since it, rows newer than the
    * last queue frame drawn or no newer pack, a frame the plan did not foresee maps on, and every frame in lockstep; and
    * the frames whose slot after the queue held rows newer than the frame drawn (their maps stand until the next frame).
    */

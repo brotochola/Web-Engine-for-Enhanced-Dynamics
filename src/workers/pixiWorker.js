@@ -2862,7 +2862,7 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * The frame's shadow maps (shadowMaps.update). LW-7: `early`, drawn before the queue wait around the camera last drawn;
+   * The frame's shadow maps (shadowMaps.update). LW-7: `early`, drawn before the queue is taken, around the camera last drawn;
    * `again`, drawn after the sprites a second time this frame (the camera left the early one), from the copy kept of the
    * light slot and the rows the first draw sent to the GPU.
    */
