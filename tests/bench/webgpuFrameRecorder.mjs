@@ -163,7 +163,7 @@ export function printResult(r) {
         `${Number.isFinite(t.busyShare) ? (t.busyShare * 100).toFixed(1) : '?'} % of it in passes`);
       const q = (xs) => (xs?.length ? xs.map((v) => v.toFixed(2)).join(' / ') : '?');
       console.log(`    before the first pass, min / 10 % / 25 % / median / 75 % / 90 % / max: ${q(t.beforeMsQuantiles)} ms`);
-      console.log(`    the worker: from the frame before last reported done to the first submit ${q(t.reactMsQuantiles)} ms (mean ` +
+      console.log(`    the worker: from the frame the pacer waited on reported done to the first submit ${q(t.reactMsQuantiles)} ms (mean ` +
         `${f(t.reactMsMean)}); first to last submit, median ${f(t.recordMsMedian)} ms`);
       for (const s of t.bySubmit.slice(0, 6)) {
         console.log(`    submit ${s.submit} of the frame (${s.frames} frames): ${f(s.gapMsMean)} ms before its first pass, ${f(s.kbMedian)} KB written before it`);
