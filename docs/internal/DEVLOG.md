@@ -6,6 +6,47 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 16 December 2026 (afternoon) — More Bunnies: A Third Frame on a GPU That Keeps Up
+
+bunnyMark stopped at about 570 000 bunnies on the GTX 1650, and nothing was full. The GPU drew a frame in 7.6 ms and
+was busy 55-64 % of the time at full clocks. Chrome's GPU thread was busy 36 % and Pixi took 12 ms. The lost frames
+were ticks the frame pacer (E-97) held back. A tick waits while the frame from two ticks before is still on the GPU,
+and a frame's trip, from Pixi through Chrome to the end of its draws, takes about 33 ms. One of Pixi's long frames
+(14 ms) on top of the GPU side's 19-20 ms runs over, and the next tick waits. These came in bursts, and garbage
+collection had nothing to do with them.
+
+A third frame in flight gives each frame about 50 ms, and the held ticks were gone (E-675). It was not free
+everywhere. On the Radeon, which is integrated and already full, WebGL drew 3-8 % fewer frames with three, and every
+worker got slower: Pixi took 23-43 % longer. The first guess was Pixi's two alternating sprite buffers, with a frame
+writing one that the GPU was still reading. Three buffers changed nothing (7.06 ms both ways), so they were taken out
+again. What is left is Chrome's GPU process falling behind, or an integrated GPU taking memory and power from the CPU.
+On the same Radeon, WebGPU drew 11-21 % more frames with three.
+
+So the pacer now decides for itself. WebGPU always keeps three. WebGL counts its held ticks over two seconds. If more
+than a third are held with three, the GPU itself is short, and it goes back to two. If fewer than a quarter are held
+with two, it goes back to three. Here is how it lands:
+
+| Scene | GPU | Frames in flight |
+|---|---|---|
+| bunnyMark, the sun shadows, the heavy Predator | GTX | three |
+| LPC Blast at its heaviest | GTX | two |
+| bunnyMark and Predator | Radeon | two |
+
+No scene switched back and forth. What changed:
+
+- **bunnyMark on the GTX:** holds 570 000-595 000 bunnies instead of 520 000-545 000. Now it breaks on Pixi's own
+  frame, not on held ticks.
+- **The sun-shadow stress scene on the GTX:** draws 3.3 % more frames.
+- **The full Radeon:** draws what it drew before on WebGL.
+- **Input lag:** no worse anywhere.
+
+The Predator gate read 7-11 % worse twice. Neither pacer held a single tick there in 30 s, so they made the same
+choice on every frame, and an A/A run right after swung as far. It was the session's noise.
+
+Fourteen scenes were measured, not only Predator: Misty Field, a Predator at full light and shadow resolution with
+96 shadowed lights, LPC Blast with 500 people and 24 lamps (new `?lamps=` and `?shadowsPerLight=` knobs), and the
+stress scenes.
+
 ## Wednesday 16 December 2026 (noon) — Three Small Leads After the Waits, Checked
 
 Three leftovers from the night's measures, each read before any code was written.
