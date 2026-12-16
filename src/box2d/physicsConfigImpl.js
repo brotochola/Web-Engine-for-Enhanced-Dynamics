@@ -27,8 +27,10 @@
     commandRingCapacity: 4096,
     sleeping: true,
     hitEventThreshold: 0,
-    // E-426: whether Box2D's pool threads spin through a step: 'auto' (E-298's rule, stepSpinPays), true or false.
-    stepSpin: 'auto',
+    // E-426: whether Box2D's pool threads spin through a step: false, 'auto' (E-298's rule, stepSpinPays) or true. False
+    // since R-2879: with no wait between the workers the spin bought nothing on a 16-thread PC (Predator's capacity
+    // 2.75 either way, physics's p99 no lower with it) and cost 11 % of the CPU a frame.
+    stepSpin: false,
     // E-322: every this many steps Box2D puts the awake bodies back in body id order (0: never). Predator crowd 2.5:
     // physics -11.9 % at 30, its p95 and p99 lower too (the reorder spread over steps on the workers).
     awakeReorderInterval: 30,
