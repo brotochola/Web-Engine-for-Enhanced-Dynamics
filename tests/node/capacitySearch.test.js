@@ -1,17 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { mulberry32 } from '../../tests/bench/benchMath.js';
 import { MAX_ENTITIES_U32 } from '../../src/util/entityIdWidth.js';
 import {
   CAPACITY_SCENES,
   REFERENCE_SET,
+  describeRanOn,
+  formatCapacity,
   judgeRun,
+  resolveReach,
   sceneQuery,
   searchCapacity,
   snapLoad,
   summarizeSearch,
 } from '../../tests/bench/runCapacity.mjs';
+import { repoRoot } from '../../tests/bench/measureLib.mjs';
 
 // runCapacity's search finds the largest load a scene holds at 60 fps with every worker's frame tail in budget. The
 // oracle is a scene run, and a run is noisy: these tests drive the search with a scripted oracle (a true capacity C,
@@ -277,6 +283,81 @@ test('the reference set names catalogued scenes, and a run query carries the fix
     assert.ok(def.min > 0 && def.max >= def.min && def.start >= def.min && def.start <= def.max, def.key);
     assert.ok(def.entities(def.max) <= MAX_ENTITIES_U32, `${def.key}: the engine holds ${MAX_ENTITIES_U32} entities at most`);
   }
+});
+
+test('every catalogued scene is a file that exports its class, under its own key', () => {
+  for (const [key, def] of Object.entries(CAPACITY_SCENES)) {
+    assert.equal(def.key, key);
+    const file = path.join(repoRoot, def.path);
+    assert.ok(fs.existsSync(file), `${key}: ${def.path} does not exist`);
+    const exported = new RegExp(`export\\s+class\\s+${def.exportName}\\b`);
+    assert.match(fs.readFileSync(file, 'utf8'), exported, `${key}: ${def.exportName}`);
+  }
+});
+
+test("the shadow entries are heavy Predator's lights at crowd 2, their knob the one left out", () => {
+  const keys = (q) => Object.fromEntries(new URLSearchParams(q));
+  const heavy = keys(CAPACITY_SCENES.predatorHeavy.query);
+  for (const key of ['predatorShadows', 'predatorShadowLights']) {
+    const def = CAPACITY_SCENES[key];
+    const want = { ...heavy, crowd: '2' };
+    delete want[def.knob];
+    assert.deepEqual(keys(def.query), want, key);
+  }
+});
+
+test('--channel and --backend: checked, the backend in every run as the scene knob and the page override', () => {
+  assert.deepEqual(resolveReach({}), { channel: null, backend: null });
+  assert.deepEqual(resolveReach({ channel: 'chromium', backend: 'webgpu' }), { channel: 'chromium', backend: 'webgpu' });
+  assert.throws(() => resolveReach({ channel: 'firefox' }), /--channel firefox/);
+  assert.throws(() => resolveReach({ backend: true }), /--backend true/);
+  assert.equal(
+    sceneQuery(CAPACITY_SCENES.predator, 1.85, { backend: 'webgpu' }),
+    'zoom=0.216&backend=webgpu&rendererBackend=webgpu&crowd=1.85',
+  );
+  assert.equal(sceneQuery(CAPACITY_SCENES.bunnyMark, 250000, { backend: null }), 'bunnies=250000');
+  // A backend in the fixed part gives way to the one asked for.
+  const def = { knob: 'n', query: 'backend=webgl&a=1&rendererBackend=webgl' };
+  assert.equal(sceneQuery(def, 5, { backend: 'webgpu' }), 'a=1&backend=webgpu&rendererBackend=webgpu&n=5');
+  assert.equal(sceneQuery(def, 5), 'backend=webgl&a=1&rendererBackend=webgl&n=5');
+});
+
+test('the summary names the GPU the runs drew on, and says when they did not all draw on one', async () => {
+  const gtx = 'ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 (0x00001F91) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+  const radeon = 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001636) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+  const run = (name, channel, backend = 'webgl') => {
+    const r = report({ workers: HEALTHY });
+    r.metadata = { ...r.metadata, browserChannel: channel, gpu: { backend, name, vendor: 'x', kind: 'discrete' } };
+    return judgeRun(r);
+  };
+  const j = run(gtx, 'chrome');
+  assert.deepEqual(j.ranOn, { channel: 'chrome', backend: 'webgl', gpu: gtx, gpuKind: 'discrete' });
+  assert.deepEqual(judgeRun(report({ workers: HEALTHY })).ranOn, { channel: null, backend: null, gpu: null, gpuKind: null });
+
+  const def = { ...CAPACITY_SCENES.boids };
+  const search = async (judgementAt) => searchCapacity({
+    min: def.min, max: def.max, start: 40000, step: def.step,
+    oracle: (load, { index }) => {
+      const judgement = judgementAt(index);
+      return { pass: load <= 50000, judgement: { ...judgement, pass: load <= 50000 } };
+    },
+  });
+  const one = summarizeSearch(def, await search(() => j), { channel: 'chrome', backend: 'webgl' });
+  assert.equal(one.ranOn.gpu, gtx);
+  assert.equal(one.ranOnMixed, false);
+  assert.match(formatCapacity(one), /drew on ANGLE \(NVIDIA, NVIDIA GeForce GTX 1650 .*\(discrete\), webgl, browser chrome\n/);
+
+  // Chrome did not start once: the runner fell back to Chromium, another GPU.
+  const fellBack = summarizeSearch(def, await search((i) => (i === 1 ? run(radeon, 'chromium') : j)), { channel: 'chrome' });
+  assert.equal(fellBack.ranOnMixed, true);
+  assert.match(describeRanOn(fellBack), /NOT one GPU/);
+  // A WebGPU run whose renderer drew on WebGL says so.
+  assert.match(describeRanOn({ ranOn: j.ranOn, backend: 'webgpu' }), /NOT the webgpu asked for/);
+  // A tree whose bench page records no GPU: the browser and the backend asked for, and that the GPU is not named.
+  assert.match(
+    describeRanOn({ ranOn: { channel: 'chromium' }, backend: 'webgpu' }),
+    /did not name.*webgpu \(asked\), browser chromium/,
+  );
 });
 
 test('nightlyCapacity: power from Win32_Battery, a seeded start from the last comparable line, the change against it', async () => {

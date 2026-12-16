@@ -420,7 +420,8 @@ export const ENGINE_FEATURES = [
       key: 'spawnStorm',
       path: '/tests/bench/stressScenes/spawnStormScene.js',
       exportName: 'SpawnStormScene',
-      loadKnob: { key: 'storm', base: 1800, max: 6000 },
+      // The scene's cap: 40 000 a tick since its pool grows with the storm (6 000 while the pool was 8 192).
+      loadKnob: { key: 'storm', base: 1800, max: 40000 },
       headed: false,
       kind: 'stress',
     },

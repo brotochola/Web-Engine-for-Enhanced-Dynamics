@@ -27,10 +27,21 @@
  *       --min 1000 --max 500000 [--step 1000] [--query "a=1&b=2"]
  *   node tests/bench/runCapacity.mjs --list
  *
+ * The GPU and the backend (the four cells of a map's row; on the owner's PC the installed Chrome draws on the GTX 1650
+ * and Playwright's Chromium on the Radeon iGPU):
+ *   node tests/bench/runCapacity.mjs --scene bunnyMark                                   GTX, WebGL
+ *   node tests/bench/runCapacity.mjs --scene bunnyMark --backend webgpu                  GTX, WebGPU
+ *   node tests/bench/runCapacity.mjs --scene bunnyMark --channel chromium                Radeon, WebGL
+ *   node tests/bench/runCapacity.mjs --scene bunnyMark --channel chromium --backend webgpu   Radeon, WebGPU
+ *
  * Options: --rev <rev> measures that revision whole (its src, scenes and runner) in a worktree of its own
  * (revWorktree.mjs; --pool <name> reuses ../weed-ab/pool-<name> instead of making and removing one); without it, this
- * tree. --warmup-ms, --duration-ms; --budget-ms (16.7), --fps-min (59), --tail p99|p95; --start, --min, --max, --step,
- * --growth (2), --resolution (0.05), --confirm (1), --max-trials (16); --json <file> (default
+ * tree. --channel chrome|chromium: the browser every run starts (the runner's default: chrome, the installed one).
+ * --backend webgl|webgpu: every run's query gets the scene's own ?backend= (where it has one) and the bench page's
+ * ?rendererBackend= (renderer.backend in any scene); without it, the scene's own. The summary names the GPU the runs
+ * drew on (the bench page's metadata.gpu: scene.gpu), the backend and the browser, and says so when the runs did not
+ * all draw on the same one. --warmup-ms, --duration-ms; --budget-ms (16.7), --fps-min (59), --tail p99|p95; --start,
+ * --min, --max, --step, --growth (2), --resolution (0.05), --confirm (1), --max-trials (16); --json <file> (default
  * tests/results/capacity-runs/<stamp>/<scene>.json, beside each run's own JSON; raw results are not kept).
  * scripts/nightlyCapacity.mjs runs the reference set and keeps one line a scene in a history file.
  */
@@ -52,45 +63,55 @@ export const DEFAULT_RULE = Object.freeze({ budgetMs: 16.7, fpsMin: 59, tail: 'p
 export const DEFAULT_WARMUP_MS = 9000;
 export const DEFAULT_DURATION_MS = 10000;
 
+/** The catalog's entries, each with its key and, unless it says otherwise, no fixed query and a load counted in the
+ * knob's own units. */
+function catalog(entries) {
+  const out = {};
+  for (const [key, def] of Object.entries(entries)) out[key] = { key, query: '', entities: (n) => n, ...def };
+  return Object.freeze(out);
+}
+
+const PREDATOR = { path: '/demos/predatorScene/predatorScene.js', exportName: 'PredatorScene' };
+/** Predator's civilians and soldiers at a crowd (predatorScene.js: 10 000 and 6 000 a unit). */
+const predatorCrowd = (crowd) => Math.round(10000 * crowd) + Math.round(6000 * crowd);
+const BUNNY_ROAM = {
+  path: '/tests/bench/stressScenes/bunnyMarkRoamStressScene.js',
+  exportName: 'BunnyMarkRoamStressScene',
+};
+const BIG_WORLD = {
+  path: '/tests/bench/stressScenes/bigWorldCullStressScene.js',
+  exportName: 'BigWorldCullStressScene',
+};
+const LAMP_SHADOW = { path: '/tests/bench/stressScenes/lampShadowStressScene.js', exportName: 'LampShadowStressScene' };
+
 /**
  * The reference scenes and their load knobs. `entities(load)` is the population the knob spawns (the count the
  * capacity is quoted in); `query` is the fixed part of the page query; `start` is a cold search's first load.
  */
-export const CAPACITY_SCENES = Object.freeze({
+export const CAPACITY_SCENES = catalog({
   predator: {
-    key: 'predator',
     label: 'Predator',
     covers: 'physics (Box2D), spatial, logic: gameplay',
-    path: '/demos/predatorScene/predatorScene.js',
-    exportName: 'PredatorScene',
+    ...PREDATOR,
     knob: 'crowd',
     // The scene's crowd cap (PREDATOR_CROWD_MAX, predatorScene.js): crowd 5, 97 633 entities, 32-bit ids from crowd 3
     // (E-546); the camera pinned as the Predator sittings pin it.
-    min: 0.25,
-    max: 5,
-    start: 1.5,
-    step: 0.05,
+    min: 0.25, max: 5, start: 1.5, step: 0.05,
     query: 'zoom=0.216',
-    entities: (crowd) => Math.round(10000 * crowd) + Math.round(6000 * crowd),
+    entities: predatorCrowd,
     entitiesNote: 'civilians and soldiers',
   },
   predatorNight: {
-    key: 'predatorNight',
     label: 'Predator by night (light3d)',
     covers: 'physics, spatial, logic, pre-render lamps',
-    path: '/demos/predatorScene/predatorScene.js',
-    exportName: 'PredatorScene',
+    ...PREDATOR,
     knob: 'crowd',
-    min: 0.25,
-    max: 5,
-    start: 1.5,
-    step: 0.05,
+    min: 0.25, max: 5, start: 1.5, step: 0.05,
     query: 'zoom=0.216&light3d=1&hour=22',
-    entities: (crowd) => Math.round(10000 * crowd) + Math.round(6000 * crowd),
+    entities: predatorCrowd,
     entitiesNote: 'civilians and soldiers',
   },
   boids: {
-    key: 'boids',
     label: 'Boids',
     covers: 'spatial (2 workers), logic (4 workers)',
     path: '/demos/boidsScene/boidsScene.js',
@@ -98,16 +119,10 @@ export const CAPACITY_SCENES = Object.freeze({
     knob: 'boids',
     // N-253: physics scenes take up to 1 048 575 entities (Box2D's tables sized from the scene), and `?boids=` past
     // 65 000 grows the scene's pool and Box2D's memory; 65 000 held 60 fps with every p99 under 12.4 ms on 2026-11-16.
-    min: 5000,
-    max: 400000,
-    start: 40000,
-    step: 1000,
-    query: '',
-    entities: (n) => n,
+    min: 5000, max: 400000, start: 40000, step: 1000,
     entitiesNote: 'boids',
   },
   bunnyMark: {
-    key: 'bunnyMark',
     label: 'BunnyMark',
     covers: 'render (pre-render, Pixi, GPU), logic',
     path: '/demos/bunnyMarkScene/bunnyMarkScene.js',
@@ -115,29 +130,370 @@ export const CAPACITY_SCENES = Object.freeze({
     knob: 'bunnies',
     // The engine's ceiling is 1 048 575 entities (32-bit ids, src/util/entityIdWidth.js MAX_ENTITIES_U32; 500 000 until
     // DX-ENT1M), and the spawner is one of them. 499 999 held (R-1240), so the search starts at 500 000.
-    min: 10000,
-    max: MAX_ENTITIES_U32 - 1,
-    start: 500000,
-    step: 5000,
-    query: '',
-    entities: (n) => n,
+    min: 10000, max: MAX_ENTITIES_U32 - 1, start: 500000, step: 5000,
     entitiesNote: 'bunnies',
   },
   keyedPack: {
-    key: 'keyedPack',
     label: 'Keyed pack stress',
     covers: "Pixi's keyed pack, logic",
     path: '/tests/bench/stressScenes/keyedPackStressScene.js',
     exportName: 'KeyedPackStressScene',
     knob: 'n',
     // The scene's cap, 1 048 573 (the engine's 1 048 575 less two entities a mix can add: DX-ENT1M).
-    min: 10000,
-    max: 1048573,
-    start: 150000,
-    step: 5000,
-    query: '',
-    entities: (n) => n,
+    min: 10000, max: 1048573, start: 150000, step: 5000,
     entitiesNote: 'sprites',
+  },
+
+  // BACKLOG_END_PLAN.md's map of edges (stage 1.1), in its table's order. The starts come from the plan's edge table,
+  // R-2906 and the scenes' defaults: cold searches, which the stage-1 sittings move to the edges they find. A max is
+  // the scene's own cap where it has one (past it the scene would run its cap).
+  bunnyMarkRoam: {
+    label: 'BunnyMark roaming',
+    covers: 'render (pre-render cull, Pixi, GPU), logic: a moving camera over a world several views large',
+    ...BUNNY_ROAM,
+    knob: 'bunnies',
+    // The view covers a quarter of the world (?view=, default 0.25) and pans a view a second (?panSpeed=): pre-render's
+    // VISIBLE_ENTITIES, the load key, is about bunnies x view x 1.44. The scene's cap is 1 048 574 bunnies; a camera
+    // driver is the one more entity.
+    min: 10000, max: MAX_ENTITIES_U32 - 1, start: 500000, step: 5000,
+    query: 'ySort=0',
+    entities: (n) => n + 1,
+    entitiesNote: 'bunnies and the camera driver',
+  },
+  bunnyMarkRoamSorted: {
+    label: 'BunnyMark roaming, sorted by Y',
+    covers: 'render (pre-render cull and Y sort, Pixi, GPU), logic: the draw order changes every frame',
+    ...BUNNY_ROAM,
+    knob: 'bunnies',
+    min: 10000, max: MAX_ENTITIES_U32 - 1, start: 300000, step: 5000,
+    query: 'ySort=1',
+    entities: (n) => n + 1,
+    entitiesNote: 'bunnies and the camera driver',
+  },
+  bigWorldCull: {
+    label: 'Big-world cull',
+    covers: "pre-render's linear cull over every sprite of a world 20 views large",
+    ...BIG_WORLD,
+    knob: 'sprites',
+    // 500 000 sprites, 2.5 % in view: pre-render 4.2 ms (E-127). The props are the scene's only entities.
+    min: 50000, max: MAX_ENTITIES_U32, start: 500000, step: 5000,
+    query: 'view=0.05',
+    entitiesNote: 'sprites (5 % in view)',
+  },
+  bigWorldCullStatic: {
+    label: 'Big-world cull, static props',
+    covers: "pre-render's cull by the cells in view (static isStatic)",
+    ...BIG_WORLD,
+    knob: 'sprites',
+    // The same 500 000 with static=1: pre-render 1.35 ms (E-127).
+    min: 50000, max: MAX_ENTITIES_U32, start: 800000, step: 5000,
+    query: 'view=0.05&static=1',
+    entitiesNote: 'static sprites (5 % in view)',
+  },
+  animatedSprite: {
+    label: 'Animated sprites',
+    covers: "pre-render's persist path with a frame change a sprite, Pixi",
+    path: '/tests/bench/stressScenes/animatedSpriteStressScene.js',
+    exportName: 'AnimatedSpriteStressScene',
+    knob: 'sprites',
+    // 100 000: pre-render 4.6 ms.
+    min: 10000, max: 500000, start: 250000, step: 5000,
+    entitiesNote: 'animated sprites',
+  },
+  painterSort: {
+    label: 'Y-sort painter, still sprites',
+    covers: "pre-render's Y sort (reinsert) of still sprites, Pixi drawing every row",
+    path: '/tests/bench/stressScenes/painterSortStressScene.js',
+    exportName: 'PainterSortStressScene',
+    knob: 'sprites',
+    // The default is 300 000; skipCull keeps every sprite in the queue. The sprites are the scene's only entities.
+    min: 50000, max: MAX_ENTITIES_U32, start: 300000, step: 5000,
+    entitiesNote: 'sprites',
+  },
+  painterMove: {
+    label: 'Y-sort painter, moving sprites',
+    covers: "pre-render's Y sort (reinsert) as one sprite in ten crosses a neighbour, Pixi, logic0's ticks",
+    path: '/tests/bench/stressScenes/painterMoveStressScene.js',
+    exportName: 'PainterMoveReinsertScene',
+    knob: 'sprites',
+    // The module's only scene (the sweep's too); the default is 300 000, every sprite ticked.
+    min: 50000, max: MAX_ENTITIES_U32, start: 300000, step: 5000,
+    entitiesNote: 'sprites (a tenth moving)',
+  },
+  lpcCrowd: {
+    label: 'LPC crowd, 8 characters',
+    covers: 'characters of layers: pre-render, Pixi (keyed frames), GPU',
+    path: '/tests/bench/stressScenes/lpcCrowdScene.js',
+    exportName: 'LpcCrowdScene',
+    knob: 'characters',
+    min: 500, max: 200000, start: 20000, step: 500,
+    query: 'variety=8',
+    entitiesNote: 'characters',
+  },
+  neighborAggregates: {
+    label: 'Neighbour aggregates',
+    covers: 'spatial: neighbour lists and their aggregates (about 78 neighbours each)',
+    path: '/tests/bench/stressScenes/neighborAggregatesStressScene.js',
+    exportName: 'NeighborAggregatesStressScene',
+    knob: 'entities',
+    // 8 000 (the default): spatial 3.8 to 4.9 ms on GitHub's machines.
+    min: 1000, max: 500000, start: 16000, step: 500,
+    entitiesNote: 'flockers',
+  },
+  stationarySpatialWide: {
+    label: 'Stationary spatial, wide',
+    covers: "spatial's 32-bit publish and gather (two workers)",
+    path: '/tests/bench/stressScenes/stationarySpatialWideScene.js',
+    exportName: 'StationarySpatialWideScene',
+    knob: 'entities',
+    // 145 000: spatial 4.5 to 7.4 ms.
+    min: 10000, max: MAX_ENTITIES_U32, start: 200000, step: 5000,
+    entitiesNote: 'entities',
+  },
+  freeBodies: {
+    label: 'Free bodies',
+    covers: "physics: bodies that all move and never touch (the step's integration, exports, published pose)",
+    path: '/tests/bench/stressScenes/freeBodiesStressScene.js',
+    exportName: 'FreeBodiesStressScene',
+    knob: 'bodies',
+    // The pool is 1.6 times the bodies, inside the engine's 1 048 575 entities; 40 000: physics 5.5 ms.
+    min: 5000, max: 600000, start: 100000, step: 1000,
+    entitiesNote: 'bodies',
+  },
+  ballsHeavy: {
+    label: 'Balls, heavy',
+    covers: 'physics: balls falling into a pile (contacts), the view holding about the default 12 000',
+    path: '/tests/bench/stressScenes/ballsHeavyStressScene.js',
+    exportName: 'BallsHeavyStressScene',
+    knob: 'balls',
+    // The world widens past 12 000 (the default), with the pool, Box2D's command ring and its memory.
+    min: 2000, max: 40000, start: 16000, step: 500,
+    entitiesNote: 'balls',
+  },
+  liquidFun: {
+    label: 'LiquidFun',
+    covers: "physics: LiquidFun's particle step",
+    path: '/tests/bench/stressScenes/liquidFunStressScene.js',
+    exportName: 'LiquidFunStressScene',
+    knob: 'water',
+    // The water block's height and LiquidFun's maxCount times the knob: 1 runs physics 5.5 ms, 1.5 7.3 ms.
+    min: 0.25, max: 8, start: 2.5, step: 0.05,
+    // About 10 200 water particles a unit of the knob, and about 2 500 that do not grow with it.
+    entities: (w) => Math.round(10200 * w) + 2500,
+    entitiesNote: 'particles (about)',
+  },
+  spawnStorm: {
+    label: 'Spawn storm',
+    covers: "logic0's spawns, despawns and active lists, physics' body sync, the spatial grid",
+    path: '/tests/bench/stressScenes/spawnStormScene.js',
+    exportName: 'SpawnStormScene',
+    knob: 'storm',
+    // The scene's cap is 40 000 a tick (the pool, the rows, the grid's cells and Box2D's memory grow with it); the
+    // default is 1 800, one logic worker.
+    min: 500, max: 40000, start: 6000, step: 100,
+    entitiesNote: 'entities despawned and spawned a tick',
+  },
+  bulletStorm: {
+    label: 'Bullet storm',
+    covers: "misc: the bullets' flight and hits; three logic workers' shots",
+    path: '/tests/bench/stressScenes/bulletStormScene.js',
+    // The three-logic-worker variant, the one the sweeps run (BulletStormScene1W is the other).
+    exportName: 'BulletStormScene3W',
+    knob: 'bullets',
+    // bullet.maxBullets, the bullets alive (the shooters keep the pool full; the shots a tick grow with it). The
+    // default is 8 192; load key ACTIVE_BULLETS.
+    min: 2048, max: 150000, start: 32768, step: 1024,
+    entitiesNote: 'bullets alive',
+  },
+  nav: {
+    label: 'Navigation',
+    covers: 'navigation (flowfields, paths), logic',
+    path: '/tests/bench/stressScenes/navStressScene.js',
+    exportName: 'NavStressScene',
+    knob: 'agents',
+    // 6 144 agents: logic 3.0 ms.
+    min: 256, max: 200000, start: 16000, step: 256,
+    entitiesNote: 'agents',
+  },
+  tilemap: {
+    label: 'Tilemap queries',
+    covers: "logic0's getTileId (16 500 a querier a tick) on today's 64 x 64 map",
+    path: '/tests/bench/stressScenes/tilemapStressScene.js',
+    exportName: 'TilemapStressScene',
+    knob: 'queriers',
+    // The default is 64 (1 056 000 queries a tick).
+    min: 8, max: 1024, start: 256, step: 8,
+    entitiesNote: 'queriers (16 500 queries a tick each)',
+  },
+  tilemapMap: {
+    label: "Tilemap queries, the map's size",
+    covers: "logic0's getTileId as the map outgrows the caches (64 queriers)",
+    path: '/tests/bench/stressScenes/tilemapStressScene.js',
+    exportName: 'TilemapStressScene',
+    knob: 'mapTiles',
+    // The map's side in tiles, at most 4 096 (64 MB). The load a tick stays 64 queriers' 1 056 000 queries: a search
+    // that holds the max says the cache misses alone do not reach the budget.
+    min: 64, max: 4096, start: 1024, step: 64,
+    entitiesNote: 'tiles a side',
+  },
+  particleEmit: {
+    label: 'Particle emits',
+    covers: "the particle worker's emit path (Predator's shots), Pixi",
+    path: '/tests/bench/stressScenes/particleEmitStressScene.js',
+    exportName: 'ParticleEmitStressScene',
+    knob: 'shots',
+    // 1 100 shots a tick: about 47 000 particles alive. The pool of 65 535 fills near 1 500, past which the load stops
+    // growing: a capacity at the max says the pool, not a worker, stopped it.
+    min: 25, max: 1500, start: 800, step: 25,
+    entitiesNote: "shots a tick (Predator's: 2 muzzle sprites and 10 to 19 sparks each)",
+  },
+  gpuParticles: {
+    label: 'GPU particles',
+    covers: 'GPU particle layers (smoke, fire) sorted with the entities: renderer, GPU',
+    path: '/tests/bench/stressScenes/gpuParticlesStressScene.js',
+    exportName: 'GpuParticlesStressScene',
+    knob: 'count',
+    // Six columns a second of `count` smoke particles living about 3 s (and a quarter as many fire): about 18 alive a
+    // unit of the knob, against the smoke layer's 120 000 a thread. The default is 400.
+    min: 100, max: 6000, start: 2000, step: 50,
+    query: 'columns=6',
+    entities: (n) => n * 6,
+    entitiesNote: 'smoke particles started a second',
+  },
+  decalStamp: {
+    label: 'Decal stamps',
+    covers: "logic0's stamps, the renderer's decal pages (premultiply and upload at resolution 1)",
+    path: '/tests/bench/stressScenes/decalStampStressScene.js',
+    exportName: 'DecalStampStressScene',
+    knob: 'stamps',
+    // The stamps a tick, at most 8 192: the engine's stamp ring is fixed at 8 192 records (src/core/decal.js,
+    // STAMP_RING_DEFAULT_CAPACITY, no config key), and the stamps past what it holds between two of the renderer's
+    // drains are dropped, so DECAL_STAMPS (the load key) stops growing. The default is 768.
+    min: 128, max: 8192, start: 2048, step: 64,
+    query: 'resolution=1',
+    entitiesNote: 'stamps a tick',
+  },
+  predatorHeavy: {
+    label: 'Heavy Predator by night',
+    covers: 'physics, spatial, logic, pre-render, lighting, renderer: 96 lights with shadows at full resolution',
+    ...PREDATOR,
+    knob: 'crowd',
+    // R-2906's heavy light query: crowd 2 draws 60 on the GTX with no worker at its limit (spatial 4.8 ms), 37 on the
+    // Radeon. The camera is the scene's own (no pinned zoom), as R-2906 ran it.
+    min: 0.25, max: 5, start: 2.5, step: 0.05,
+    query: 'light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&shadowsPerLight=1024&lightInterval=1',
+    entities: predatorCrowd,
+    entitiesNote: 'civilians and soldiers',
+  },
+  predatorShadows: {
+    label: 'Predator, shadows a light',
+    covers: "the shadow stamps and their maps (pre-render, lighting, renderer, GPU): the owner's ask (stage 3.2)",
+    ...PREDATOR,
+    knob: 'shadowsPerLight',
+    // predatorHeavy at crowd 2 with the shadows a light the knob: 1 024 draws 60 on the GTX. The stamps are also capped
+    // at 3 an entity (maxShadowsPerEntity), so past some value the load stops growing: GPU_CASTERS says where.
+    min: 64, max: 8192, start: 2048, step: 64,
+    query: 'crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1',
+    entitiesNote: 'shadows a light at most (96 lights with shadows, crowd 2)',
+  },
+  predatorShadowLights: {
+    label: 'Predator, lights with shadows',
+    covers: "the lamps' shadow maps (pre-render, lighting, renderer, GPU)",
+    ...PREDATOR,
+    knob: 'shadowLights',
+    // predatorHeavy at crowd 2 with the lights with shadows the knob: 96 draws 60 on the GTX. Lights past those the
+    // night has in view cast nothing more: GPU_SHADOW_LIGHTS says how many cast.
+    min: 8, max: 256, start: 128, step: 8,
+    query: 'crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowsPerLight=1024&lightInterval=1',
+    entitiesNote: 'lights with shadows at most (1 024 shadows a light, crowd 2)',
+  },
+  lampShadow: {
+    label: "Lamps' shadow maps, walkers",
+    covers: "the lamps' shadow maps over a crowd (pre-render, renderer, GPU)",
+    ...LAMP_SHADOW,
+    knob: 'walkers',
+    // The walkers' pool is 20 000; 48 lamps (the default).
+    min: 500, max: 20000, start: 8000, step: 250,
+    entitiesNote: 'walkers',
+  },
+  lampShadowLamps: {
+    label: "Lamps' shadow maps, lamps",
+    covers: "the lamps' shadow maps: a tile a lamp (renderer, GPU)",
+    ...LAMP_SHADOW,
+    knob: 'lamps',
+    // The lamps' pool is 256; 2 000 walkers (the default).
+    min: 4, max: 256, start: 96, step: 4,
+    entitiesNote: 'lamps with shadows',
+  },
+  sunShadowMap: {
+    label: "The sun's shadow map",
+    covers: "the sun's shadow map (pre-render's sun rows, Pixi, GPU)",
+    path: '/tests/bench/stressScenes/sunShadowMapStressScene.js',
+    exportName: 'SunShadowMapStressScene',
+    knob: 'casters',
+    // The default 3 000 draws 48 to 50 frames on the GTX (R-2907).
+    min: 100, max: 60000, start: 1500, step: 100,
+    query: 'mapRes=1',
+    entities: (n) => n + Math.round(n / 8),
+    entitiesNote: 'still renders and cars (an eighth as many)',
+  },
+  selfShadow: {
+    label: 'Self shadow',
+    covers: "self-shadow's steps in the light pass towards the sun and 24 lamps (GPU)",
+    path: '/tests/bench/stressScenes/selfShadowStressScene.js',
+    exportName: 'SelfShadowStressScene',
+    knob: 'n',
+    // Past covering the view (about the default 600) more renders only overlap.
+    min: 50, max: 20000, start: 600, step: 50,
+    query: 'lamps=24&shadows=1',
+    entitiesNote: 'renders with height maps',
+  },
+  spotLight: {
+    label: 'Cones of light',
+    covers: 'headlights as cones with shadows (pre-render, renderer, GPU)',
+    path: '/tests/bench/stressScenes/spotLightStressScene.js',
+    exportName: 'SpotLightStressScene',
+    knob: 'cars',
+    // The cars' pool is 256; the lights with shadows are at most the cars.
+    min: 8, max: 256, start: 128, step: 8,
+    query: 'shadowLights=192&cone=1',
+    entitiesNote: 'cars (a headlight each)',
+  },
+  depthSort: {
+    label: 'Depth per pixel',
+    covers: "renderer.pixelDepth: the entity pass's depth written from the shader (GPU fill), pre-render's painter",
+    path: '/tests/bench/stressScenes/depthSortStressScene.js',
+    exportName: 'DepthSortStressScene',
+    knob: 'people',
+    min: 200, max: 60000, start: 4800, step: 200,
+    query: 'tables=3600',
+    entities: (n) => n + 3600,
+    entitiesNote: 'people and tables',
+  },
+  lpcBlast: {
+    label: 'LPC Blast, heavy',
+    covers: 'characters of layers, blasts, landings, 24 lamps with shadows: the GPU',
+    path: '/demos/lpcBlastScene/lpcBlastScene.js',
+    exportName: 'LpcBlastScene',
+    knob: 'crowd',
+    // 500 people (the scene's cap) draw 38 frames on the GTX (the GPU) and 12.5 on the Radeon.
+    min: 10, max: 500, start: 250, step: 5,
+    query: 'autoblast=400&mega=1&zoom=1&lamps=24&shadowsPerLight=192',
+    entitiesNote: 'people',
+  },
+  mistyField: {
+    label: 'Misty Field',
+    covers: 'characters of layers, mist puffs, grass tufts (renderer, logic)',
+    path: '/demos/mistyFieldScene/mistyFieldScene.js',
+    exportName: 'MistyFieldScene',
+    // `people` for now: stage 1 must first find which of people, mist and grass stresses this scene (at 4 000 people,
+    // 100 000 puffs and 150 000 tufts nothing is above 2.3 ms). The scene caps `people` at 4 000 without a word,
+    // today's load, so a search on it reads "holds the max" or a capacity below it; `mist` goes to 1 048 576, `grass`
+    // to 300 000.
+    knob: 'people',
+    min: 100, max: 4000, start: 4000, step: 100,
+    query: 'mist=100000&grass=150000&zoom=1',
+    entitiesNote: 'people',
   },
 });
 
@@ -155,10 +511,40 @@ export function snapLoad(x, { min, max, step = 0 }) {
   return Math.min(max, Math.max(min, v));
 }
 
-/** The page query of one run: the scene's fixed part, then the knob. */
-export function sceneQuery(def, load) {
+/** --channel's browsers: the installed Chrome (the GTX 1650 on the owner's PC), Playwright's Chromium (the Radeon). */
+export const CHANNELS = Object.freeze(['chrome', 'chromium']);
+export const BACKENDS = Object.freeze(['webgl', 'webgpu']);
+/** The query keys that choose the backend: a scene's own knob, and the bench page's override for any scene. */
+const BACKEND_KEYS = new Set(['backend', 'rendererBackend']);
+
+/**
+ * Where the runs draw, from --channel and --backend (null: the runner's default browser, the scene's own backend).
+ * @returns {{ channel: string|null, backend: string|null }}
+ */
+export function resolveReach(args) {
+  const channel = args.channel === undefined ? null : String(args.channel);
+  if (channel !== null && !CHANNELS.includes(channel)) {
+    throw new Error(`--channel ${channel}: one of ${CHANNELS.join(', ')}`);
+  }
+  const backend = args.backend === undefined ? null : String(args.backend);
+  if (backend !== null && !BACKENDS.includes(backend)) {
+    throw new Error(`--backend ${backend}: one of ${BACKENDS.join(', ')}`);
+  }
+  return { channel, backend };
+}
+
+/**
+ * The page query of one run: the scene's fixed part, the backend asked for, then the knob. A backend goes in twice: as
+ * the scene's own `?backend=` (a scene that has the knob may choose more than renderer.backend with it, a shader's
+ * file) and as the bench page's `?rendererBackend=` (renderer.backend in any scene); either key in the fixed part gives
+ * way.
+ */
+export function sceneQuery(def, load, { backend = null } = {}) {
   const parts = [];
-  if (def.query) parts.push(String(def.query).replace(/^\?/, ''));
+  for (const pair of String(def.query || '').replace(/^\?/, '').split('&')) {
+    if (pair && !(backend && BACKEND_KEYS.has(pair.split('=')[0]))) parts.push(pair);
+  }
+  if (backend) parts.push(`backend=${backend}`, `rendererBackend=${backend}`);
   parts.push(`${def.knob}=${load}`);
   return parts.join('&');
 }
@@ -187,6 +573,24 @@ function workerRow(id, type, ex, seconds) {
     p99Ms: r2(ex.p99Ms),
     maxMs: r2(ex.maxMs),
     longFrames: ex.longFrames ?? null,
+  };
+}
+
+/**
+ * Where a run drew: the browser the runner started (metadata.browserChannel; it falls back to Chromium when Chrome does
+ * not start) and the GPU and backend the renderer worker got (metadata.gpu, the scene's scene.gpu: { backend, name,
+ * vendor, kind }; absent where the tree that ran has a bench page that does not record it). Pure.
+ * @returns {{ channel: string|null, backend: string|null, gpu: string|null, gpuKind: string|null }}
+ */
+export function ranOnOf(report) {
+  const md = report?.metadata || {};
+  const gpu = md.gpu && typeof md.gpu === 'object' ? md.gpu : null;
+  const text = (v) => (typeof v === 'string' && v !== '' ? v : null);
+  return {
+    channel: text(md.browserChannel),
+    backend: text(gpu?.backend),
+    gpu: text(gpu?.name),
+    gpuKind: text(gpu?.kind),
   };
 }
 
@@ -283,6 +687,7 @@ export function judgeRun(report, rule = DEFAULT_RULE) {
     tightest,
     fatalError,
     loadKeys,
+    ranOn: ranOnOf(report),
   };
 }
 
@@ -433,22 +838,26 @@ export function localStamp(d = new Date()) {
  * Run one scene's search for real: each load is one headed runIntegratedWorkerBenchmark from `root`.
  * @param {object} def a CAPACITY_SCENES entry (or one built from --scene-path)
  * @param {{ root?: string, runDir: string, rule?: object, warmupMs?: number, durationMs?: number, start?: number,
- *   growth?: number, resolution?: number, confirm?: number, maxTrials?: number, log?: (s: string) => void }} opts
+ *   growth?: number, resolution?: number, confirm?: number, maxTrials?: number, channel?: string|null,
+ *   backend?: string|null, log?: (s: string) => void }} opts
  */
 export async function measureCapacity(def, opts) {
   const rule = { ...DEFAULT_RULE, ...(opts.rule || {}) };
   const root = opts.root || repoRoot;
   const warmupMs = opts.warmupMs ?? DEFAULT_WARMUP_MS;
   const durationMs = opts.durationMs ?? DEFAULT_DURATION_MS;
+  const reach = resolveReach({ channel: opts.channel ?? undefined, backend: opts.backend ?? undefined });
   const log = opts.log || ((s) => console.log(s));
   const t0 = Date.now();
   fs.mkdirSync(opts.runDir, { recursive: true });
   const stamp = () => new Date().toTimeString().slice(0, 8);
   log(`=== ${stamp()} capacity ${def.key}: ${def.knob} in [${fmtLoad(def.min)}, ${fmtLoad(def.max)}], ` +
-    `${rule.tail} <= ${rule.budgetMs} ms, >= ${rule.fpsMin} fps; warm-up ${warmupMs} ms, window ${durationMs} ms`);
+    `${rule.tail} <= ${rule.budgetMs} ms, >= ${rule.fpsMin} fps; warm-up ${warmupMs} ms, window ${durationMs} ms; ` +
+    `browser ${reach.channel || "the runner's default (chrome)"}, backend ${reach.backend || "the scene's own"}`);
 
+  let lastRanOn = '';
   const oracle = async (load, { index, purpose }) => {
-    const query = sceneQuery(def, load);
+    const query = sceneQuery(def, load, { backend: reach.backend });
     const out = path.join(opts.runDir, `${def.key}-t${String(index).padStart(2, '0')}-${def.knob}${load}.json`);
     log(`--- ${stamp()} ${def.key} run ${index} (${purpose}): ${query}`);
     const res = runIntegratedWithRetry({ path: def.path, exportName: def.exportName }, out, {
@@ -458,12 +867,17 @@ export async function measureCapacity(def, opts) {
       headed: true,
       detailedStats: false,
       query,
+      ...(reach.channel ? { extraArgs: ['--channel', reach.channel] } : {}),
     });
     if (!res.ok) {
       log(`[capacity] ${def.key} ${def.knob}=${fmtLoad(load)}: FAIL (run error: ${res.error})`);
       return { pass: false, error: res.error, judgement: null };
     }
     const j = judgeRun(res.report, rule);
+    // Where the runs draw: said at the first run, and again whenever a run drew somewhere else.
+    const ranOn = describeRanOn({ ranOn: j.ranOn, channel: reach.channel, backend: reach.backend });
+    if (ranOn !== lastRanOn) log(`[capacity] ${lastRanOn ? 'NOW ' : ''}${ranOn}`);
+    lastRanOn = ranOn;
     log(`[capacity] ${def.key} ${def.knob}=${fmtLoad(load)} (${fmtLoad(def.entities(load))} ${def.entitiesNote}): ` +
       describeJudgement(j));
     return { pass: j.pass, judgement: j };
@@ -480,11 +894,17 @@ export async function measureCapacity(def, opts) {
     maxTrials: opts.maxTrials ?? 16,
     oracle,
   });
-  return summarizeSearch(def, s, { rule, warmupMs, durationMs, minutes: (Date.now() - t0) / 60000 });
+  return summarizeSearch(def, s, { rule, warmupMs, durationMs, minutes: (Date.now() - t0) / 60000, ...reach });
 }
 
+const ranOnKey = (r) => `${r.channel}|${r.backend}|${r.gpu}`;
+
 /** The search's outcome as the record nightlyCapacity keeps: capacity, who breaks first, the edge's workers. Pure. */
-export function summarizeSearch(def, s, { rule = DEFAULT_RULE, warmupMs = null, durationMs = null, minutes = null } = {}) {
+export function summarizeSearch(
+  def,
+  s,
+  { rule = DEFAULT_RULE, warmupMs = null, durationMs = null, minutes = null, channel = null, backend = null } = {},
+) {
   const at = (load) => s.trials.filter((t) => t.load === load);
   const edgeRuns = s.capacity != null ? at(s.capacity) : [];
   const edge = edgeRuns.length ? edgeRuns[edgeRuns.length - 1].result?.judgement || null : null;
@@ -502,6 +922,10 @@ export function summarizeSearch(def, s, { rule = DEFAULT_RULE, warmupMs = null, 
     byLoad.set(t.load, (byLoad.get(t.load) ?? true) && ok);
   }
   for (const [load, ok] of byLoad) if (ok && (p95Held === null || load > p95Held)) p95Held = load;
+  // Where the runs drew: the edge's run, else the first that reported; mixed when two runs drew on different GPUs,
+  // browsers or backends (a Chrome that did not start, a WebGPU adapter refused): then it is not one measure.
+  const ranOns = s.trials.map((t) => t.result?.judgement?.ranOn).filter(Boolean);
+  const ranOn = edge?.ranOn || ranOns[0] || null;
   return {
     scene: def.key,
     label: def.label,
@@ -509,6 +933,10 @@ export function summarizeSearch(def, s, { rule = DEFAULT_RULE, warmupMs = null, 
     exportName: def.exportName,
     knob: def.knob,
     query: def.query || '',
+    channel,
+    backend,
+    ranOn,
+    ranOnMixed: new Set(ranOns.map(ranOnKey)).size > 1,
     range: { min: def.min, max: def.max, step: def.step },
     rule: { budgetMs: rule.budgetMs, fpsMin: rule.fpsMin, tail: rule.tail },
     capacity: s.capacity,
@@ -550,12 +978,31 @@ export function summarizeSearch(def, s, { rule = DEFAULT_RULE, warmupMs = null, 
   };
 }
 
+/**
+ * Where the runs drew, for people: the GPU, the backend and the browser; what was asked for where a run drew elsewhere.
+ * @param {{ ranOn?: object|null, ranOnMixed?: boolean, channel?: string|null, backend?: string|null }} sum
+ */
+export function describeRanOn(sum) {
+  const r = sum.ranOn || {};
+  const gpu = r.gpu
+    ? `${r.gpu}${r.gpuKind ? ` (${r.gpuKind})` : ''}`
+    : 'a GPU the runs did not name (the bench page that ran records no metadata.gpu)';
+  const backend = r.backend || (sum.backend ? `${sum.backend} (asked)` : "the scene's own backend");
+  const channel = r.channel || sum.channel || 'chrome';
+  let s = `drew on ${gpu}, ${backend}, browser ${channel}`;
+  if (sum.backend && r.backend && r.backend !== sum.backend) s += ` (NOT the ${sum.backend} asked for)`;
+  if (sum.channel && r.channel && r.channel !== sum.channel) s += ` (NOT the ${sum.channel} asked for)`;
+  if (sum.ranOnMixed) s += '; NOT one GPU: the runs drew on different GPUs, browsers or backends';
+  return s;
+}
+
 /** The search's outcome for people: the capacity, who breaks, the edge's worker table, every run. */
 export function formatCapacity(sum) {
   const lines = [];
   const unit = `${sum.knob}`;
   lines.push(`=== Capacity of ${sum.label} (${sum.scene}): ${sum.rule.tail} <= ${sum.rule.budgetMs} ms on every worker, ` +
     `>= ${sum.rule.fpsMin} fps presented and drawn`);
+  lines.push(describeRanOn(sum));
   if (sum.capacity == null) {
     lines.push(`not even ${unit}=${fmtLoad(sum.range.min)} holds (${sum.limitingText})`);
   } else {
@@ -636,12 +1083,13 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.list) {
     for (const d of Object.values(CAPACITY_SCENES)) {
-      console.log(`${d.key.padEnd(14)} ${d.knob}=[${fmtLoad(d.min)}..${fmtLoad(d.max)}] start ${fmtLoad(d.start)} ` +
+      console.log(`${d.key.padEnd(22)} ${d.knob}=[${fmtLoad(d.min)}..${fmtLoad(d.max)}] start ${fmtLoad(d.start)} ` +
         `${d.query ? `+ ${d.query} ` : ''}| ${d.covers}${REFERENCE_SET.includes(d.key) ? ' (reference)' : ''}`);
     }
     return;
   }
   const def = resolveCapacityScene(args);
+  const reach = resolveReach(args);
   const rule = {
     budgetMs: args['budget-ms'] !== undefined ? Number(args['budget-ms']) : DEFAULT_RULE.budgetMs,
     fpsMin: args['fps-min'] !== undefined ? Number(args['fps-min']) : DEFAULT_RULE.fpsMin,
@@ -661,6 +1109,7 @@ async function main() {
     resolution: args.resolution !== undefined ? Number(args.resolution) : undefined,
     confirm: args.confirm !== undefined ? Number(args.confirm) : undefined,
     maxTrials: args['max-trials'] !== undefined ? Number(args['max-trials']) : undefined,
+    ...reach,
   });
   const record = { date: new Date().toISOString(), sha: tree.sha, dirty: tree.dirty, rev: tree.rev, ...sum };
   const out = args.json ? path.resolve(String(args.json)) : path.join(runDir, `${def.key}.json`);

@@ -74,6 +74,9 @@ export const STRESS = [
   'ballsHeavyStressScene', 'tweenStressScene', 'audioStormScene', 'steadyCombatScene', 'textureUploadStressScene',
   'sceneryCamStressScene', 'particleEmitStressScene', 'movedBodiesMixedScene', 'freeBodiesStressScene', 'computeStressScene',
   'cmdSamePoseStressScene', 'bigWorldCullStressScene',
+  // The map of edges' sprite and particle scenes (BACKLOG_END_PLAN.md stage 1.1): bunnyMark's bunnies under a moving
+  // camera, animated sprites, GPU particles.
+  'bunnyMarkRoamStressScene', 'animatedSpriteStressScene', 'gpuParticlesStressScene',
   // The lights' and shadows' scenes (DX-LIGHT3D and before).
   'lampShadowStressScene', 'sunShadowMapStressScene', 'selfShadowStressScene', 'depthSortStressScene',
   'unshadedStressScene', 'spriteMapsStressScene', 'directionalSpriteStressScene', 'volumeStressScene',
