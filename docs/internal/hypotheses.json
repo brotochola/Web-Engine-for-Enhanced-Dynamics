@@ -31563,7 +31563,7 @@
       "id": "E-666",
       "kind": "speed",
       "area": "physics",
-      "status": "open",
+      "status": "answered",
       "date": "2026-12-16",
       "title": "A sync query that lands while physics steps waits for the whole step: liquidfunQuery logic waits 5.34 ms a frame against 1.28 ms in v0.20.0",
       "aliases": [
@@ -31574,7 +31574,8 @@
       "refs": [],
       "records": [
         "R-2884",
-        "R-2909"
+        "R-2909",
+        "R-2912"
       ],
       "result": "",
       "statusText": "With physics.waitForLogic gone (E-661), logic's sync queries meet physics anywhere in its step; one that lands during world.step (one wasm call) waits for its end. No demo sends sync queries (waitDoneSync 0 in every demo); liquidfunQuery and box2dRayJs do.",
@@ -31684,7 +31685,8 @@
       "records": [
         "R-2885",
         "R-2892",
-        "R-2896"
+        "R-2896",
+        "R-2913"
       ],
       "result": "",
       "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885).",
@@ -31776,6 +31778,24 @@
       "result": "Kept and merged (d2e52f00, R-2908): GpuFramePacer keeps three frames in flight (WebGL goes to two while more than a third of its ticks are held, back to three under a quarter); GTX 1650 bunnyMark capacity +45 000-75 000 bunnies, sun shadows drawn +3.3 %, the full Radeon unchanged on WebGL and +11-21 % on WebGPU.",
       "statusText": "Measured 2026-12-16 (R-2904..R-2908). The edge was ticks the pacer held: Pixi's long frames (14 ms) meeting the GPU side's 19-20 ms with two frames in flight. Three end them where the GPU keeps up; on a full GPU (the Radeon) WebGL's third frame drew nothing more and cost every worker time (Pixi +23-43 %), not through the sprite rings (R-2907: three buffers changed nothing), so WebGL drops to two there. WebGPU keeps three always.",
       "next": "Past the pacer bunnyMark breaks on Pixi's own p99 (595 000: 15-16 ms): a shorter Pixi step at this load and fewer bytes a bunny uploaded are the next levers. The Radeon WebGL cost of a third frame is not explained (Chrome's GPU process behind, or the shared memory and power of an integrated GPU)."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-676",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "title": "A sync physics query on a worker whose own ...Async call of the same query is unread never returns: claimSync waits on a DONE slot that only that worker's event loop can release",
+      "aliases": [
+        "sync async same slot deadlock",
+        "claimSync hang",
+        "query slot deadlock"
+      ],
+      "statusText": "Found 2026-12-16 by the E-666 guide agent and reproduced in Node with src/box2d/box2dSyncSlotImpl.js and a worker thread playing physics: the mixed case hung until killed, the sequential case finished. claimSync (box2dSyncSlotImpl.js) CASes IDLE to CLAIMED and Atomics.waits with no timeout while the slot is DONE; the slot goes IDLE only when the async continuation reads it, which needs the blocked worker's event loop. Slots shared: castRayClosest, castRayClosestBatch and castRayClosestAsync share one; all four LiquidFun queries share one. The guide (4173f8d6) tells users to use one form per query on a worker.",
+      "next": "A thread-local count of this thread's unread async claims per slot; claimSync throws a clear Error naming both calls when it is non-zero (no hang), with a node test using the same reproduction. Off the hot path: the suites and liquidFunQueryStressScene only."
     }
   ],
   "records": [
@@ -58589,6 +58609,30 @@
       "title": "E-659, E-606 and E-478 closed on the PC: no edge is limited by them (BACKLOG_END_PLAN rule 2)",
       "verdict": "rejected",
       "text": "**rejected for the PC, by BACKLOG_END_PLAN.md's rule 2 (stage 0.3, 2026-12-16): no edge is limited by any of them; each reopens on the event named.**\n\n- **E-659** (Predator's renderer pays about 0.16 ms a frame for the GPU decals' page renders): 0.16 ms in a renderer at 1.25 ms, far under its 16.7 ms budget (R-2903: at most 0.05-0.08 ms to save). Reopens if the phone's map (stage 8) shows the renderer as its limit with the decals' page renders a share of it. The lists' upkeep where decals do cost (LPC Blast mega) stays E-674.\n- **E-606** (the GPU clip table as a piece index and a placement index): it saves about 8 MB of video memory for one to three more reads a vertex (R-2761); no scene on this PC runs short of video memory. Reopens if a phone does.\n- **E-478** (the collider batch's fans and explicit meshes in E-453's indexed form): it draws the collider fill batch, which is no scene's limit on the map of 2026-12-16 (bunnyMark, keyedPack, LPC Blast, heavy Predator, Misty Field). Reopens if a scene of collider fills is ever an edge."
+    },
+    {
+      "id": "R-2912",
+      "date": "2026-12-16",
+      "time": "20:01",
+      "timeFrom": "recorded",
+      "title": "E-666 closed: the guide says how long a sync query waits (up to a physics step; 5.34 ms a frame in liquidFunQueryStressScene) and points to the Async forms",
+      "verdict": "answered",
+      "text": "**answered: the owner's option 3 is written (4173f8d6); E-666 closes.** The guide (PHYSICS.md, RAYCASTING.md, LIQUIDFUN.md) and the JSDoc of the sync queries in types/weed.d.ts now say that since v0.21.0 a sync query asked while physics steps waits for the step to end, up to about one physics step a frame, with the number on record (liquidFunQueryStressScene: logic waited 5.34 ms a frame against 1.28 ms in v0.20.0, R-2884), and point to the `...Async` forms (they work on logic workers as well as the main thread) with a running example of each. Checked: guideExamples.test.js 4/4, checkGuideExamples.mjs 260 fragments, tsc on the types, checkTypesDrift. Option 1 (service points inside Box2D's step) is rejected (R-2909); option 2 (an answer a frame later with nothing to wait for) is DX-QUERYHOOK, BACKLOG_END_PLAN stage 5.\n\nFound while writing it: a sync call on a worker whose own `...Async` call of the same slot is unread never returns. Filed as N-676; the guide says to use one form per query on a worker until it is fixed.",
+      "commits": [
+        "4173f8d6"
+      ]
+    },
+    {
+      "id": "R-2913",
+      "date": "2026-12-16",
+      "time": "20:01",
+      "timeFrom": "recorded",
+      "title": "E-671: measure:all's demos job draws destructibleTerrain, gearChain and ySortOverlay with WebGL; badPiggies and burningBoxes cannot",
+      "verdict": "kept",
+      "text": "**kept, the measure is the next measure:all (7e1c539f).** measure:all's health \"demos\" job (tests/bench/ci/sceneSmoke.mjs --set demos) now draws destructibleTerrainScene, gearChainScene and ySortOverlayScene with WebGL: sceneSmoke has a `--webgl a,b` knob that adds the bench page's `?rendererBackend=webgl` (the page merges it over the scene's own renderer config, so gearChain's hard-coded backend is overridden too). ciScenes.test.js and measureAll.test.js pass. badPiggiesScene and burningBoxesScene, which lost their device once too (R-2896), cannot draw with WebGL (a compute fire layer; WGSL-only look shaders: rendererBackend.js refuses both at boot): for them the other route stays, a CI Chromium flag for SwiftShader's WebGPU or what loses the device. The row closes when a measure:all reads the three scenes on both sides.",
+      "commits": [
+        "7e1c539f"
+      ]
     }
   ],
   "leads": [
