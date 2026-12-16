@@ -212,7 +212,7 @@ test('Transform.setX and setY: what set x and set y write, send and count, every
     });
   }
   const crate = twin('x', 'crate', null, (e) => (e.x = 10.1), (i) => Transform.setX(i, 10.1));
-  assert.deepEqual(crate.sent, [['setTransform', 'E', f(10.1), -2, f(f(Math.cos(0.25))), f(f(Math.sin(0.25)))]]);
+  assert.deepEqual(crate.sent, [['setTransform', 'E', f(10.1), NaN, NaN, NaN]]);
   assert.equal(twin('x', 'prop', null, (e) => (e.x = 10.1), (i) => Transform.setX(i, 10.1)).scenery, 1);
   assert.equal(twin('x, child', 'walker', linkChild, (e) => (e.x = 9), (i) => Transform.setX(i, 9)).warned.length, 1);
 });
@@ -283,7 +283,7 @@ test('a pose written in the entity\'s own spawn on this worker sends its body no
   assert.deepEqual(drain(B), []);
   assert.equal(Transform.x[B], 8);
   Transform.setX(B, 10);
-  assert.deepEqual(drain(B), [['setTransform', 'E', 10, 9, f(Math.cos(0.25)), f(Math.sin(0.25))]]);
+  assert.deepEqual(drain(B), [['setTransform', 'E', 10, NaN, NaN, NaN]]);
 });
 
 test('Transform.setParent and transform.parent = v run the same link policy', () => {

@@ -270,10 +270,11 @@
     return true;
   }
 
+  /** R-2869: NaN in x, y or rotC is an axis the setter did not write: physics keeps the body's (weedjsPost setTransform). */
   function enqueueSetTransform(entity, x, y, rotC, rotS) {
     var c = rotC == null ? 1 : rotC;
     var s = rotS == null ? 0 : rotS;
-    checkRotCS(c, s);
+    if (c === c) checkRotCS(c, s);
     return enqueue(BOX2D_CMD.SET_TRANSFORM, entity, x, y, c, s);
   }
 

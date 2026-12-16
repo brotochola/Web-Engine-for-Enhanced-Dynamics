@@ -2128,13 +2128,17 @@
       if (!hasBody[entity]) return;
       // SST-17: made in this sync from the columns this command's setter had written (a spawn's position setters).
       if (bornPastCommand(entity, position)) return;
-      let c = rotC;
-      let s = rotS;
+      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition): the body's, from the channels
+      // (body_set_transform exports the pose it sets, so the body's next command in this drain reads this one's).
+      const px = x === x ? x : pxChan[entity];
+      const py = y === y ? y : pyChan[entity];
+      let c = rotC === rotC ? rotC : views.rotC[entity];
+      let s = rotC === rotC ? rotS : views.rotS[entity];
       if (isFixedRotation(entity)) {
         c = 1;
         s = 0;
       }
-      bodySetTransformFn(entity, x, y, c, s);
+      bodySetTransformFn(entity, px, py, c, s);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },
