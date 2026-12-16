@@ -1666,7 +1666,7 @@ class PreRenderWorker extends AbstractWorker {
                         const sy = (y[i] + ox * glowRotS[i] + oy * glowRotC[i] + (glowScreenY[i] || 0) - glowZ[i] * glowLift) * camZoom - cameraOffsetY;
                         // N-150: the halo's own size (it was the sprite's, or the visualRange: a big halo on a small
                         // sprite popped in at the screen's edge), at least the sprite's. DX-GLOWRADIUS: its glowRadius,
-                        // or 0.85 of the light's radius.
+                        // or LIGHT_GLOW_EXTENT x LIGHT_GLOW_COMPACT_SPAN of the light's radius (about 0.14, E-547).
                         const ownRadius = leGlowRadius[i];
                         // E-547: without one, the compact glow's quad (LIGHT_GLOW_COMPACT_SPAN of the wide one).
                         let halfExtent = ownRadius > 0 ? ownRadius : leRadius[i] * LIGHT_GLOW_EXTENT * LIGHT_GLOW_COMPACT_SPAN;

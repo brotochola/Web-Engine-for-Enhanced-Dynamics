@@ -1896,7 +1896,7 @@ export class GameObject {
   /**
    * Fill out with heading axes for entity index (zero alloc if out reused).
    * @param {number} index
-   * @param {{ angle?: number, frontX?: number, frontY?: number, rightX?: number, rightY?: number }} out
+   * @param {{ frontX?: number, frontY?: number, rightX?: number, rightY?: number }} out
    * @returns {typeof out}
    */
   static getHeadingAxes(index, out) {

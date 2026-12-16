@@ -1477,8 +1477,8 @@ class LogicWorker extends AbstractWorker {
     // Count active entities while processing
     let activeCount = 0;
 
-    // DETERMINISTIC MODULO: Each worker processes entities where (idx % totalWorkers === workerIndex)
-    // Applied per-type to maintain fair load distribution
+    // Each logic worker ticks its own block of each type's active list (logicBlockRange: contiguous, disjoint, the
+    // whole list between them), type by type so the load splits evenly.
     const totalWorkers = this.totalLogicWorkers;
     const myIndex = this.workerIndex;
 

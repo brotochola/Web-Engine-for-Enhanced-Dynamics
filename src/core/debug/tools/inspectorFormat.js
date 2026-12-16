@@ -63,7 +63,7 @@ export const INSPECTOR_FORMATTERS = Object.freeze({
     radius: px,
     elevation: px,
     shadowRange: (v) => (v > 0 ? px(v) : 'its radius'),
-    glowRadius: (v) => (v > 0 ? px(v) : '0.85 of its radius'),
+    glowRadius: (v) => (v > 0 ? px(v) : 'about 0.14 of its radius'),
     // π (or more) means no cone: the light shines all round.
     coneHalf: (v) => (v >= Math.PI - 1e-4 ? 'no cone' : `${degrees(2 * v)} aperture`),
     coneSoftness: share,
