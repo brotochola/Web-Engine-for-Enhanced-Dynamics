@@ -142,7 +142,9 @@ function requestOf(o, shaA, shaB, health) {
   if (health) {
     jobs.push({ task: 'tests', machines: ['linux', 'linuxArm', 'win', 'winArm'] });
     jobs.push({ task: 'race', machines: ['linux', 'linuxArm', 'winArm'], args: { seconds: 15, rounds: 2 } });
-    jobs.push({ task: 'scenes', machines: ['linux'], shards: 2, label: 'demos', args: { browser: 'chromium', set: 'demos', seconds: 4 } });
+    // E-671: these ask for WebGPU and SwiftShader's WebGPU device is lost on CI (0 fps); they draw with WebGL here.
+    jobs.push({ task: 'scenes', machines: ['linux'], shards: 2, label: 'demos',
+      args: { browser: 'chromium', set: 'demos', seconds: 4, webgl: 'destructibleTerrainScene,gearChainScene,ySortOverlayScene' } });
   }
   return { name: o.name, plan: { revs: { a: shaA, b: shaB } }, jobs };
 }
