@@ -240,8 +240,13 @@ export class DecalPages {
     this._pagesMadeThisFrame = 0;
     this._recycledThisFrame = 0;
     // The margin: by bucket of frames (its number, -1 none), the most tiles one frame took.
-    this._bucketId = new Float64Array(MARGIN_BUCKETS).fill(-1);
+    this._bucketId = new Int32Array(MARGIN_BUCKETS).fill(-1);
     this._bucketMost = new Int32Array(MARGIN_BUCKETS);
+    // The frame's bucket (frame / MARGIN_BUCKET_FRAMES) and its frame in it, counted by afterPresent, and the buckets'
+    // numbers as int32: a division a frame and a Float64Array's reads made heap numbers wherever these once-a-frame
+    // calls ran unoptimized (Node 22's tests, E-670).
+    this._bucket = 0;
+    this._bucketFrame = 1;
     this._capWarned = false;
     // Readbacks waiting (WebGL: their fences, polled by poll() and by a timer of their own while frames are away).
     /** @type {DecalReadback[]} */
@@ -885,11 +890,15 @@ export class DecalPages {
     this._pagesMadeThisFrame = 0;
     this._recycledThisFrame = 0;
     this.frame = (this.frame + 1) >>> 0 || 1;
+    if (++this._bucketFrame === MARGIN_BUCKET_FRAMES) {
+      this._bucketFrame = 0;
+      this._bucket++;
+    }
   }
 
   /** The margin's buckets: this frame's new tiles into its bucket's. */
   _noteFrameTiles(tiles) {
-    const bucket = (this.frame / MARGIN_BUCKET_FRAMES) | 0;
+    const bucket = this._bucket;
     const b = bucket % MARGIN_BUCKETS;
     if (this._bucketId[b] !== bucket) {
       this._bucketId[b] = bucket;
@@ -900,7 +909,7 @@ export class DecalPages {
 
   /** The most tiles one frame took in the window (this bucket and the MARGIN_SPAN before it). */
   _recentMostTiles() {
-    const bucket = (this.frame / MARGIN_BUCKET_FRAMES) | 0;
+    const bucket = this._bucket;
     let most = 0;
     for (let b = 0; b < MARGIN_BUCKETS; b++) {
       if (bucket - this._bucketId[b] <= MARGIN_SPAN && this._bucketMost[b] > most) most = this._bucketMost[b];
