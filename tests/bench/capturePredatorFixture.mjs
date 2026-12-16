@@ -57,18 +57,19 @@ try {
 
   const snap = await page.evaluate(async () => {
     const scene = window.__WEED_BENCHMARK__.getScene();
-    const [{ Transform }, { Collider }, { ShadowCaster }, { LightEmitter }, { SoundManager }] = await Promise.all([
+    const [{ Transform }, { Collider }, { ShadowCaster }, { LightEmitter }, { SoundManager }, { poseSlotOf }] = await Promise.all([
       import('/src/components/transform.js'),
       import('/src/components/collider.js'),
       import('/src/components/shadowCaster.js'),
       import('/src/components/lightEmitter.js'),
       import('/src/core/soundManager.js'),
+      import('/src/util/poseSlots.js'),
     ]);
     const n = scene.poseCapacity || scene.totalEntityCount;
     const sync = new Int32Array(scene.buffers.poseSync);
     const ready = Atomics.load(sync, 0);
     // The pose ring's slot of the newest frame (src/util/poseSlots.js), at its byte in the scene's block.
-    const slot = (ready - 1) & 3;
+    const slot = poseSlotOf(ready);
     const sab = scene.buffers.poseData[slot];
     const at = scene.buffers.poseDataByte[slot] | 0;
     const copy = (arr, len) => (arr ? Array.from(arr.subarray(0, len)) : null);
