@@ -16,8 +16,12 @@ slower with all of them at once (`E-669`, answered by WPR in R-2898: no thread w
 longer), GC and memory unchanged (R-2894, R-2897), the GPU's work unchanged (R-2895). Fixed that night: `E-665`
 (physics' query wake counted a wait as work), `E-668` (the bullets' ends deopted at every call: the new rule "nothing
 rare after a hot loop" in [ENGINE_CODE_RULES.md](./ENGINE_CODE_RULES.md)) and `E-670` (a decal test failed on Node 22).
-Filed: `E-666` (a sync query that lands mid-step waits for the whole step), `E-667` (spatial republishes reused rows
-on any pose), `E-671` (SwiftShader's WebGPU on CI), `E-672` (bake-time deopts), `E-673` (per-frame garbage, a list).
+Filed: `E-666` (a sync query that lands mid-step waits for the whole step), `E-671` (SwiftShader's WebGPU on CI),
+`E-672` (bake-time deopts). The optimization pass after it (2026-12-16, merged 3e846036): `E-673` kept as hygiene (the
+animation clock's exported cap boxed every rate: 13 KB a frame of littleCity gone, R-2901; the other sites were warm-up,
+R-2902), `E-667` screened (littleCity's republished rows really moved; the check cost spatial +10.9 %, R-2900),
+`E-659` parked (Predator's 0.16 ms is Pixi's renders into the decal pages, R-2903), and `E-674` filed (LPC Blast mega's
+renderer keeps the landing lists for about 1.5 ms a frame: the lever, its renderer under 6 ms first).
 **Waiting for the owner:** `E-663` (engine threads under the cores' count: the lever for E-669), `E-666`'s options,
 `E-657` (the MiscWorker's lists: a bounded wait, a frame later, or parked; LTP-0 in R-2875), `DX-QUERYHOOK` and
 `DX-GRIDQUERY` (queries with no wait on physics: designs he approves first).
