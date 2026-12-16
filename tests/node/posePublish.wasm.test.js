@@ -27,6 +27,10 @@ function loadBlock(env) {
   const s = src.indexOf('// pose-publish-start');
   const e = src.indexOf('// pose-publish-end');
   assert.ok(s >= 0 && e > s, 'the pose-publish block is missing in weedjsPost.js');
+  // The publish's guard (maybePublishPose skips a publish while it says so), as shipped.
+  const gs = src.indexOf('function posePublishBlocked()');
+  const ge = src.indexOf('function notePosePublishStats()', gs);
+  assert.ok(gs >= 0 && ge > gs, 'posePublishBlocked is missing in weedjsPost.js');
   return new Function(
     'env',
     `const { Module, views, aliasesHeap, poseGenEpoch, bodyDirtyWords, bodyGeneration, seenBodyGeneration, hasBody } = env;
@@ -35,7 +39,8 @@ function loadBlock(env) {
     const poseRotationSince = new Int32Array(2);
     let poseFrame = 0, seenPoseGenEpoch = 0;
     ${src.slice(s, e)}
-    return { bindRotationEpoch, bindPosePublish, snapshotPrevPose, publishPose };`,
+    ${src.slice(gs, ge)}
+    return { bindRotationEpoch, bindPosePublish, snapshotPrevPose, publishPose, posePublishBlocked };`,
   )(env);
 }
 
@@ -245,4 +250,36 @@ test('pose buffers outside the memory of Box2D, or of another size, are refused'
   const inside = { ...pose, dataA: w.state.x.buffer, dataB: w.state.x.buffer, dataAByte: w.out[0].byte, dataBByte: w.out[1].byte };
   assert.throws(() => w.glue.bindPosePublish({ ...inside, capacity: N - 1 }), /a slot a body/);
   w.glue.bindPosePublish(inside);
+});
+
+// Fable's review (2026-12-16): the guard holds only the newest pose: physics publishes once the reader has latched the
+// newest, into the other slot, which is the one the reader latched as its previous (abstractWorker.js _latchPose:
+// pre-render's interpolation reads it; Pixi pins the slot of the queue frame it draws). With E-198's chain the reader's
+// frame ended before physics's next publish; with no waits (R-2869) a reader's frame can span it. This pins down that
+// the previous slot is rewritten while the reader holds it, so a change to the slots shows here.
+test('the guard holds only the newest pose: the slot a reader latched as its previous is the next one physics writes', () => {
+  const w = makeWorld((i) => i < 8);
+  const latch = () => {
+    const ready = w.poseSync[0];
+    Atomics.store(w.poseSync, 1, ready); // pre-render's _latchPose(true)
+    return { cur: w.out[(ready - 1) & 1].column(0), prev: w.out[ready & 1].column(0) };
+  };
+  w.step();
+  assert.equal(w.glue.posePublishBlocked(), false);
+  w.publish('1');
+  latch();
+  w.step();
+  assert.equal(w.glue.posePublishBlocked(), false, 'the reader took the newest: physics may publish');
+  w.publish('2');
+  const held = latch();
+  const prevBefore = held.prev.slice(0, 8);
+  const curBefore = held.cur.slice(0, 8);
+  // The reader's frame goes on with pose 2 and its previous, pose 1; physics steps and publishes 3 meanwhile.
+  w.step();
+  assert.equal(w.glue.posePublishBlocked(), false, 'nothing holds the previous slot');
+  w.publish('3');
+  assert.deepEqual(Array.from(held.cur.slice(0, 8)), Array.from(curBefore), 'the newest slot the reader holds stays');
+  assert.notDeepEqual(Array.from(held.prev.slice(0, 8)), Array.from(prevBefore), 'its previous slot now holds pose 3');
+  w.step();
+  assert.equal(w.glue.posePublishBlocked(), true, 'pose 3 not latched yet: the next publish waits');
 });
