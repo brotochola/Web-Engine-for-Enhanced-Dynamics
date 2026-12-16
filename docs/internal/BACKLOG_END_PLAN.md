@@ -138,9 +138,9 @@ Collected here so no stage stops to ask. Each can be answered at any time before
 
 | Decision | Needed by | Until he answers |
 |---|---|---|
-| DX-QUERYHOOK's shape: the hook's name, a tag component or not, the request id, the result buffer | Stage 5 | A written proposal with two shapes; no code |
-| DX-GRIDQUERY: the box query's name and signature on the Grid | Stage 5 | The parity test and the list of gaps are done; the query waits |
-| F10's four API changes (the emitter's `with*` chain as arguments, one name for a sound's `channel` and the messages' "bus", `maxParticles` per thread, a direct write to a world decoration's columns) | Stage 6.8 | A proposal each; no code |
+| DX-QUERYHOOK's shape: the hook's name, a tag component or not, the request id, the result buffer | Stage 5 | Proposed in API_PROPOSALS_2026-12.md, section 1; no code |
+| DX-GRIDQUERY: the box query's name and signature on the Grid | Stage 5 | Proposed in API_PROPOSALS_2026-12.md, section 2; the parity test and the list of gaps first; the query waits |
+| F10's leftovers: keep the emitter's `with*` chain (its leak was fixed on 12-14, 5d225769) or make it arguments; take `DecorationPool` out of `WEED` and the types (`channel`, `maxParticlesPerThread` and private decoration columns were done by DX-APIUNITS, R-2816) | Stage 6.8 | Proposed in API_PROPOSALS_2026-12.md, section 3; no code |
 | WebGPU alone? (the review's question 2) | After stage 1, with the phone's data | Both backends stay; on record against it: E-656 (WebGPU costs Predator 2.5 times WebGL's GPU cycles on the Adreno 619) |
 | Code for a GPU edge that only the Radeon has | After stage 1 | Written in the map; no code (rule 7) |
 | E-657 (logic0's lists kept by the MiscWorker) if logic0 is no scene's limit | After stage 1 | Parked, his option (c) |
@@ -487,10 +487,11 @@ or not it is an edge.
    DX-PIXIUPSTREAM is looked at after.
 7. **F12, tests on source text.** The ones that read `src/` become ESLint rules on the syntax tree or behavioural
    tests; the ones that pin a comment or a deletion go.
-8. **F10, the API left (each needs the owner's word; the decisions' table).** The emitter's `with*` chain, whose state
-   leaks into the next emit when a branch skips one, becomes explicit arguments; a sound's `channel` and the messages'
-   "bus" get one name; `maxParticles` says it is per thread; a direct write to a world decoration's columns either
-   draws or is not possible (checked first after DX-GPUDECO).
+8. **F10, the API left (each needs the owner's word; the decisions' table).** Mostly done by DX-APIUNITS on 12-14
+   (R-2816): the `with*` chain's leak fixed and tested (5d225769), `channel` everywhere a developer sees,
+   `maxParticlesPerThread` (c7917b3c), a world decoration's columns private (only its setters change it). Left, in
+   API_PROPOSALS_2026-12.md section 3: the chain kept or made arguments (recommended: kept), "bus" swept out of about
+   170 internal lines (mechanical), `DecorationPool` out of `WEED` and the types.
 
 N-303 (less code) takes what is left of it into 3 to 6 (CR-17's shader fetch table, CR-5's and CR-21's pre-render
 pieces, CR-39). E-406 (the light3d pass's register use): reopened only if 3.2 shows that pass as a GPU edge, otherwise
