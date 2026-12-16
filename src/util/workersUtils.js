@@ -298,13 +298,10 @@ export const PRE_RENDER_STATS = Object.freeze({
    */
   ADOBE_MS: 15,
   /**
-   * Wall ms blocked on Pixi inside the step.
-   *
-   * This slot used to be assigned `0` from two places and never incremented
-   * anywhere in `src/`, so the debug panel showed a hardcoded zero for every
-   * session. The pre-render worker's only wait on a sibling is the backpressure
-   * skip, which is counted separately as SKIPPED_FRAMES; the scheduler idle is
-   * IDLE_MS below. E-01 in docs/internal/EXECUTION_PLAN.md.
+   * Wall ms blocked on a sibling inside the step: 0 since R-2872, when pre-render stopped waiting for physics's pose. The
+   * frame loop still writes it for every worker (the benches read STEP_MS − WAIT_MS); the panel shows no row for it.
+   * The backpressure skip is SKIPPED_FRAMES; the scheduler idle is IDLE_MS below. E-01 in
+   * docs/internal/EXECUTION_PLAN.md.
    */
   WAIT_MS: 16,
   /** Sprite-queue instance rows. Sort time stays in SORT_MS. */
@@ -345,7 +342,10 @@ export const CUSTOM_STATS = Object.freeze({
 export const LIGHTING_STATS = Object.freeze({
   FPS: 0,
   STEP_MS: 1,
-  /** Wall ms blocked on a sibling inside the step. See E-01. */
+  /**
+   * Wall ms blocked on a sibling inside the step: 0, the lighting worker waits for pre-render's publish between its
+   * frames (LW-8), not in them. Written by the frame loop for the benches; the panel shows no row for it. See E-01.
+   */
   WAIT_MS: 2,
   /** Wall ms between the end of the previous frame and the start of this one. See E-01/E-06. */
   IDLE_MS: 3,
@@ -639,7 +639,6 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'EMIT_MS', label: 'Emit', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'CUSTOM_LAYER_MS', label: 'Custom', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'SPRITE_PACK_MS', label: 'SpritePack', format: fmtMs, kind: STAT_KIND.TIME },
-      { key: 'WAIT_MS', label: 'Wait', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'IDLE_MS', label: 'Idle', format: fmtMs, kind: STAT_KIND.OUTSIDE },
       REST_STAT,
       { key: 'RENDER_QUEUE_SIZE', label: 'Queue', format: fmtNum, kind: STAT_KIND.COUNT },
@@ -662,7 +661,6 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       // above is the mistake the schema comment warns about.
       { key: 'STAMP_LIGHTS_MS', label: 'StampLights', format: fmtMs, kind: STAT_KIND.NESTED },
       { key: 'VISIBILITY_MS', label: 'Vis', format: fmtMs, kind: STAT_KIND.TIME },
-      { key: 'WAIT_MS', label: 'Wait', format: fmtMs, kind: STAT_KIND.TIME },
       REST_STAT,
       { key: 'MSG_MS', label: 'Msg', format: fmtMs, kind: STAT_KIND.OUTSIDE },
       { key: 'IDLE_MS', label: 'Idle', format: fmtMs, kind: STAT_KIND.OUTSIDE },
