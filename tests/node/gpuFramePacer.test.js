@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 import { GpuFramePacer } from '../../src/render/gpuFramePacer.js';
 
-// E-97. Pixi submits a frame only when the GPU has finished the frame before last.
+// E-97, E-675. Pixi submits a frame only when the GPU has finished the third frame back it submitted (on WebGL the
+// second while the GPU is full).
 // Fake WebGL2 contexts whose fences, and WebGPU devices whose queues, the test completes by hand.
 
 function fakeGl() {
@@ -53,28 +54,31 @@ test('a GPU that keeps up is never waited on', () => {
     gl.fences[i].done = true; // finished within the vsync
   }
   assert.equal(pacer.skipped, 0);
-  assert.equal(gl.deleted, 8, 'every fence read two frames later is freed');
+  assert.equal(gl.deleted, 7, 'every fence read three frames later is freed');
 });
 
-test('two frames in flight: the third waits for the first, not the second', () => {
+test('three frames in flight: the fourth waits for the first, not the second or the third', () => {
   const gl = fakeGl();
   const pacer = glPacer(gl);
   assert.equal(tick(pacer), true); // frame 0
   assert.equal(tick(pacer), true); // frame 1, frame 0 still on the GPU
+  assert.equal(tick(pacer), true, 'frame 2: a third frame in flight (E-675)');
   assert.equal(tick(pacer), false, 'frame 0 unfinished: nothing submitted');
   assert.equal(tick(pacer), false);
   gl.fences[0].done = true;
-  assert.equal(tick(pacer), true, 'frame 2 goes once frame 0 is done, with frame 1 still running');
-  assert.equal(gl.fences.length, 3);
+  assert.equal(tick(pacer), true, 'frame 3 goes once frame 0 is done, with frames 1 and 2 still running');
+  assert.equal(gl.fences.length, 4);
   assert.equal(pacer.skipped, 2);
-  assert.equal(tick(pacer), false, 'frame 3 waits for frame 1');
+  assert.equal(tick(pacer), false, 'frame 4 waits for frame 1');
   gl.fences[1].done = true;
   assert.equal(tick(pacer), true);
+  assert.equal(gl.deleted, 2, 'each fence read done is freed');
 });
 
 test('a lost context is not a reason to wait', () => {
   const gl = fakeGl();
   const pacer = glPacer(gl);
+  tick(pacer);
   tick(pacer);
   tick(pacer);
   gl.lost = true; // getSyncParameter answers null, fenceSync null
@@ -84,6 +88,7 @@ test('a lost context is not a reason to wait', () => {
 test('a fence that never signals stops the waiting after eight ticks', () => {
   const gl = fakeGl();
   const pacer = glPacer(gl);
+  tick(pacer);
   tick(pacer);
   tick(pacer);
   let skipped = 0;
@@ -96,10 +101,57 @@ test('reset forgets the fences of a context that is gone', () => {
   const pacer = glPacer(gl);
   tick(pacer);
   tick(pacer);
+  tick(pacer);
   assert.equal(pacer.busy(), true);
   pacer.reset();
   assert.equal(pacer.busy(), false);
   assert.equal(pacer.busy(), false);
+});
+
+// E-675. A GPU that finishes one frame each `ticksPerFrame` ticks, the oldest first (1: it keeps up; 2: it is full and
+// draws half the ticks). Returns the frames drawn.
+function runGpu(gl, pacer, ticks, ticksPerFrame) {
+  let drawn = 0;
+  for (let t = 0; t < ticks; t++) {
+    if (t % ticksPerFrame === 0) {
+      const next = gl.fences.find((f) => !f.done);
+      if (next) next.done = true;
+    }
+    if (tick(pacer)) drawn++;
+  }
+  return drawn;
+}
+
+test('WebGL: a full GPU gets two frames in flight, one that keeps up three again (E-675)', () => {
+  const gl = fakeGl();
+  const pacer = glPacer(gl);
+  assert.equal(pacer.glFramesInFlight, 3);
+  const drawn = runGpu(gl, pacer, 120, 2);
+  assert.ok(drawn >= 58 && drawn <= 63, `half the ticks drawn (${drawn})`);
+  assert.equal(pacer.glFramesInFlight, 2, 'more than a third of 120 ticks held with three: two');
+  runGpu(gl, pacer, 120, 2);
+  assert.equal(pacer.glFramesInFlight, 2, 'two hold as many: still two');
+  // With two the frame two back is the one waited on.
+  for (const f of gl.fences) f.done = true;
+  assert.equal(tick(pacer), true);
+  assert.equal(tick(pacer), true);
+  assert.equal(tick(pacer), false, 'the frame two back unfinished: nothing submitted');
+  gl.fences[gl.fences.length - 2].done = true;
+  assert.equal(tick(pacer), true);
+  runGpu(gl, pacer, 240, 1);
+  assert.equal(pacer.glFramesInFlight, 3, 'fewer than a quarter held with two: three again');
+  assert.ok(gl.deleted >= gl.fences.length - 3, `every fence but the last three freed (${gl.deleted} of ${gl.fences.length})`);
+});
+
+test('WebGL: a GPU that keeps up stays at three frames in flight; reset goes back to three (E-675)', () => {
+  const gl = fakeGl();
+  const pacer = glPacer(gl);
+  assert.equal(runGpu(gl, pacer, 360, 1), 360);
+  assert.equal(pacer.glFramesInFlight, 3);
+  runGpu(gl, pacer, 120, 2);
+  assert.equal(pacer.glFramesInFlight, 2);
+  pacer.reset();
+  assert.equal(pacer.glFramesInFlight, 3);
 });
 
 // E-97b. A WebGPU queue: each onSubmittedWorkDone() resolves when the test says, in order.
@@ -117,18 +169,19 @@ function fakeDevice() {
 
 const settle = () => new Promise((r) => setImmediate(r));
 
-test('WebGPU: two frames in flight, the third waits for the first', async () => {
+test('WebGPU: three frames in flight, the fourth waits for the first', async () => {
   const device = fakeDevice();
   const pacer = new GpuFramePacer();
   pacer.bindDevice(device);
   assert.equal(pacer.enabled, true);
   assert.equal(tick(pacer), true);
   assert.equal(tick(pacer), true);
+  assert.equal(tick(pacer), true);
   assert.equal(tick(pacer), false, 'frame 0 unfinished');
   device.resolvers[0]();
   await settle();
-  assert.equal(tick(pacer), true, 'frame 2 goes once frame 0 is done');
-  assert.equal(tick(pacer), false, 'frame 3 waits for frame 1');
+  assert.equal(tick(pacer), true, 'frame 3 goes once frame 0 is done');
+  assert.equal(tick(pacer), false, 'frame 4 waits for frame 1');
   device.resolvers[1]();
   device.resolvers[2]();
   await settle();
@@ -139,6 +192,7 @@ test('WebGPU: two frames in flight, the third waits for the first', async () => 
 test('WebGPU: a queue that never reports stops the waiting after eight ticks', () => {
   const pacer = new GpuFramePacer();
   pacer.bindDevice(fakeDevice());
+  tick(pacer);
   tick(pacer);
   tick(pacer);
   let skipped = 0;
@@ -152,13 +206,16 @@ test('WebGPU: completions from before a reset do not loosen the pacing', async (
   pacer.bindDevice(device);
   tick(pacer);
   tick(pacer);
+  tick(pacer);
   pacer.reset();
   device.resolvers[0]();
   device.resolvers[1]();
+  device.resolvers[2]();
   await settle();
   assert.equal(tick(pacer), true);
   assert.equal(tick(pacer), true);
-  assert.equal(tick(pacer), false, 'the two new frames are both still in flight');
+  assert.equal(tick(pacer), true);
+  assert.equal(tick(pacer), false, 'the three new frames are all still in flight');
 });
 
 test('nothing to pace: no fenceSync, no device', () => {

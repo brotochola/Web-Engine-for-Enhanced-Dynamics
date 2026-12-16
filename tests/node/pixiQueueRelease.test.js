@@ -279,27 +279,27 @@ test('E-97: a paced tick takes no queue and strands nothing; the next free tick 
   const gl = busyGl();
   ctx._framePacer.bindGl(gl);
 
-  Atomics.store(sync, 0, 1);
-  update(ctx);
-  Atomics.store(sync, 0, 2);
-  update(ctx);
-  assert.equal(ctx.presents, 2, 'two frames in flight');
-  assert.equal(ctx.lastReadFrame, 2);
+  for (let f = 1; f <= 3; f++) {
+    Atomics.store(sync, 0, f);
+    update(ctx);
+  }
+  assert.equal(ctx.presents, 3, 'three frames in flight (E-675)');
+  assert.equal(ctx.lastReadFrame, 3);
 
-  Atomics.store(sync, 0, 3);
+  Atomics.store(sync, 0, 4);
   update(ctx); // frame 1 still on the GPU
   assert.equal(ctx._pacedTick, true);
-  assert.equal(ctx.presents, 2, 'nothing submitted');
-  assert.equal(ctx.lastReadFrame, 2, 'queue 3 is not taken');
-  assert.equal(Atomics.load(sync, 1), 2, 'and nothing is held');
+  assert.equal(ctx.presents, 3, 'nothing submitted');
+  assert.equal(ctx.lastReadFrame, 3, 'queue 4 is not taken');
+  assert.equal(Atomics.load(sync, 1), 3, 'and nothing is held');
   assert.equal(ctx._deferredRenderQueueRelease, 0);
 
   gl.fences[0].done = true;
   update(ctx);
   assert.equal(ctx._pacedTick, false);
-  assert.equal(ctx.presents, 3);
-  assert.equal(ctx.lastReadFrame, 3);
-  assert.equal(Atomics.load(sync, 1), 3);
+  assert.equal(ctx.presents, 4);
+  assert.equal(ctx.lastReadFrame, 4);
+  assert.equal(Atomics.load(sync, 1), 4);
 });
 
 test('E-97: a lockstep step draws while the GPU is busy', { concurrency: false }, () => {
