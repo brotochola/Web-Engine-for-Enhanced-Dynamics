@@ -31345,7 +31345,8 @@
         "R-2868",
         "R-2869",
         "R-2871",
-        "R-2872"
+        "R-2872",
+        "R-2874"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -31481,11 +31482,12 @@
         "FRAME_OVERLAP_PLAN.md"
       ],
       "records": [
-        "R-2871"
+        "R-2871",
+        "R-2873"
       ],
       "result": "",
-      "statusText": "R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869).",
-      "next": "Capacity at the edge with fewer threads (runCapacity predator ?physicsWorkers=2, &spatialWorkers=1; running 2026-12-16 on f674fc39), then the same on boids (spatial-bound) and liquidfun (physics-bound): if capacity holds or grows, defaults from navigator.hardwareConcurrency (the defaults are API: the owner decides)."
+      "statusText": "R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869). R-2873 (f674fc39, capacity): Predator 2.4 with the defaults, 2.15 with 2 physics threads, 1.85 with 2 physics threads and 1 spatial worker: at the edge the solver needs its threads.",
+      "next": "A fixed lower count is ruled out (R-2873). Left: a thread count by load (fewer solver threads while the step is short, all of them near the edge); not designed, the owner decides whether it is worth the work."
     },
     {
       "id": "E-664",
@@ -57930,6 +57932,24 @@
         "433ad2ab",
         "cf0e5584"
       ]
+    },
+    {
+      "id": "R-2873",
+      "date": "2026-12-16",
+      "time": "00:12",
+      "timeFrom": "recorded",
+      "title": "Fewer engine threads lower Predator's capacity: 2 physics threads 2.15 (-10 %), 2 physics + 1 spatial 1.85 (-23 %), defaults 2.4; a fixed lower count is not a default",
+      "verdict": "note",
+      "text": "**Fewer engine threads cost Predator's capacity: 2 physics threads 2.15 (-10 %), 2 physics threads and 1 spatial worker 1.85 (-23 %), against 2.4 with the defaults (4 and 2). A fixed lower thread count is not a default: it trades the top for CPU at light load.**\n\nrunCapacity, Predator `zoom=0.216` (the rule: every worker's own step p99 <= 16.7 ms and >= 59 fps), branch e661-remove-waits at f674fc39 (no waits between workers), `--pool capacity --start 2.4 --growth 1.15`, one search each, 2026-12-16 00:04-00:12, installed Chrome, GTX 1650.\n\n| | capacity | limited by | physics own step at capacity, mean (p99) | per load unit |\n| --- | --- | --- | --- | --- |\n| defaults (4 physics threads, 2 spatial workers) | 2.4 | physics p99 20.8 ms at 2.45 | 7.40 (14.37) ms | 3.08 |\n| `physicsWorkers=2` | 2.15 | physics p99 16.75 ms at 2.25 | 9.80 (16.62) ms | 4.56 |\n| `physicsWorkers=2&spatialWorkers=1` | 1.85 | physics p99 17.1 ms at 1.95 | 9.10 (13.37) ms | 4.92 |\n\nSpatial with one worker: 7.92 ms at 1.85 (two workers: 7.43 and 6.99 at 2.4).\n\n**Read:** R-2871's thread test (CPU a frame -26 %, physics 4.91 -> 4.61 ms with half its threads) ran at `crowd=2.5`, a light load where Box2D's task overhead is a large part of the step. At the edge the solver needs its threads: physics's step per load unit is 48 % longer with 2 than with 4. One spatial worker made physics no faster (4.92 per unit). So a lower count as the default loses the top, and the CPU it saves is at loads that already hold 60 fps.\n\n**What is left of E-663:** a thread count by load (fewer solver threads while the step is short, all of them near the edge), not a lower fixed default. Not designed; the owner decides whether it is worth a row's work."
+    },
+    {
+      "id": "R-2874",
+      "date": "2026-12-16",
+      "time": "00:23",
+      "timeFrom": "recorded",
+      "title": "No waits between workers: Predator's capacity 2.75 = the chain's 2.75 in alternating repeats; the first search's 2.4 was physics p99's spread at the edge",
+      "verdict": "note",
+      "text": "**With no waits between workers Predator's capacity is the chain's: 2.75 on both sides in the alternating repeats (chain 2.75, 2.75; no waits 2.75, 2.75). The first search with no waits read 2.4 because 2.75 failed its retest on physics's p99; that is the edge's spread, not a loss.**\n\nrunCapacity, Predator `zoom=0.216` (the rule: every worker's own step p99 <= 16.7 ms and >= 59 fps), `--pool capacity --start 2.4 --growth 1.15`, installed Chrome, GTX 1650, 2026-12-16 00:04-00:23. Chain = e661-remove-waits at a324dc1e (physics's and pre-render's waits on; Pixi's already gone); no waits = f674fc39 (all three removed).\n\n| search | side | capacity | runs |\n| --- | --- | --- | --- |\n| 1 (00:04) | no waits | 2.4 | 2.75 pass, 2.85 fail, 2.75 fail again (physics p99 22.4 ms), 2.55 / 2.45 fail (physics p99 21-22 ms) |\n| 2 (00:12) | chain | 2.75 | 2.85 fail (physics p99 18.4 ms), 2.75 pass again |\n| 3 (00:15) | no waits | 2.75 | 2.85 pass, 2.85 fail again (physics p99 17.2 ms), 2.75 pass again |\n| 4 (00:18) | chain | 2.75 | 2.85 pass, 2.85 fail again (physics p99 16.75 ms), 2.75 pass again |\n| 5 (00:21) | no waits | 2.75 | 2.85 fail (physics p99 19.9 ms), 2.75 pass again |\n\nR-2871's chain search (a324dc1e, the evening before) also read 2.75. Every failure on both sides is physics's own step p99 (one long Box2D frame in a hundred); the line between 2.75 and 2.85 is inside that tail's spread.\n\n**Verdict:** removing the three waits (R-2872) does not lower Predator's capacity; E-661 ends as \"remove the waits\" with the frames and the top unchanged and the CPU a frame higher at light load (R-2871)."
     }
   ],
   "leads": [
