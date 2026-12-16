@@ -34,14 +34,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 const code = (rel) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
-const worker = 'src/workers/particleWorker.js';
+const worker = 'src/workers/miscWorker.js';
 
 // ---------------------------------------------------------------------------
 // 1. The slots
 // ---------------------------------------------------------------------------
 
 test('the nav stat slots exist and the stride accounts for them', async () => {
-  const { PARTICLE_STATS: S } = await import('../../src/util/workersUtils.js');
+  const { MISC_STATS: S } = await import('../../src/util/workersUtils.js');
   assert.equal(S.FLOWFIELDS_COMPUTED, 12);
   assert.equal(S.PATHS_COMPUTED, 13);
   assert.equal(S.FLOWFIELDS_SERVICED, 14);
@@ -50,7 +50,7 @@ test('the nav stat slots exist and the stride accounts for them', async () => {
 });
 
 test('every particle stat slot is distinct, integer, and inside the stride', async () => {
-  const { PARTICLE_STATS: S } = await import('../../src/util/workersUtils.js');
+  const { MISC_STATS: S } = await import('../../src/util/workersUtils.js');
   const DERIVED = new Set(['STRIDE_FLOATS', 'BUFFER_SIZE']);
   const slots = Object.entries(S).filter(([k]) => !DERIVED.has(k) && typeof S[k] === 'number');
   const seen = new Map();
@@ -70,7 +70,7 @@ test('every particle stat slot is distinct, integer, and inside the stride', asy
 
 test('no pre-existing particle stat moved when the three slots were added or two were retired', async () => {
   // Renumbering would silently change what a saved sitting's sub-timer means.
-  const { PARTICLE_STATS: S } = await import('../../src/util/workersUtils.js');
+  const { MISC_STATS: S } = await import('../../src/util/workersUtils.js');
   const expected = {
     FPS: 0, FLASHES_UPDATED: 2,
     ACTIVE_ENTITIES: 4, TOTAL_ENTITIES: 5, MSG_MS: 6, STEP_MS: 7,
@@ -145,17 +145,17 @@ test('the counters are published, and before the detailed-stats gate', () => {
   const src = code(worker);
   const block = src.slice(src.indexOf('reportFPS() {'), src.indexOf('reportFPS() {') + 8192);
   for (const k of ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED']) {
-    assert.match(block, new RegExp(`stats\\[PARTICLE_STATS\\.${k}\\]`), `${k} is never published`);
+    assert.match(block, new RegExp(`stats\\[MISC_STATS\\.${k}\\]`), `${k} is never published`);
   }
   const gate = block.indexOf('if (!this.collectDetailedStats) return;');
   assert.ok(gate > 0, 'the detailed-stats gate is missing from reportFPS');
   for (const k of ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED']) {
-    assert.ok(block.indexOf(`stats[PARTICLE_STATS.${k}]`) < gate, `${k} is published after the detailed gate`);
+    assert.ok(block.indexOf(`stats[MISC_STATS.${k}]`) < gate, `${k} is published after the detailed gate`);
   }
 });
 
 test('the nav counters reach the A/B load gate', () => {
-  // A nav hypothesis changes only what the particle worker does with flowfields. Without
+  // A nav hypothesis changes only what the misc worker does with flowfields. Without
   // these load keys the gate cannot distinguish "my code ran" from "the cache was warm",
   // which is the same blind spot VISIBLE_ENTITIES was added for.
   const abab = read('tests/bench/runPredatorAbab.mjs');
@@ -164,7 +164,7 @@ test('the nav counters reach the A/B load gate', () => {
   }
   const ml = read('tests/bench/measureLib.mjs');
   for (const k of ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED']) {
-    assert.match(ml, new RegExp(`${k}: particle\\.${k}`), `measureLib does not collect ${k}`);
+    assert.match(ml, new RegExp(`${k}: misc\\.${k}`), `measureLib does not collect ${k}`);
   }
 });
 

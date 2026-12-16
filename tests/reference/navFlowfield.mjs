@@ -1,4 +1,4 @@
-// The flowfield search in JavaScript: ParticleWorker.computeFlowfield as it ran until navFlowfield.wasm (E-76 W14)
+// The flowfield search in JavaScript: MiscWorker.computeFlowfield as it ran until navFlowfield.wasm (E-76 W14)
 // became the only search, with its bucket queue and the scratch it searched in (NavScratch's flowfield arrays).
 // Kept as the parity reference the kernel is tested against (WASM_HYPOTHESES L12); the engine does not use it.
 

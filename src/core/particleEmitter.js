@@ -202,7 +202,7 @@ export class ParticleEmitter {
   /**
    * DX-GPCLEAR: every particle of a layer is gone at once, those still in the air and those resting on the floor, on every
    * thread's ring (a level restart without a scene reload). Emits after it, on this thread, are drawn as usual. The decals
-   * that already landed stay: they are the floor's (Decal). Any thread can call it, the physics and particle workers too.
+   * that already landed stay: they are the floor's (Decal). Any thread can call it, the physics and misc workers too.
    * @param {string|number} [layer] the layer's name or id; the entities' particles when left out
    * @returns {boolean} false when the scene has no such layer of particles (warned once)
    */

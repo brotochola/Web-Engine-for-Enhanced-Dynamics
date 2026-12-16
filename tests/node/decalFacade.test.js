@@ -62,7 +62,7 @@ test('Decal.stamp enqueues each field as configured', { concurrency: false }, ()
   Decal.bindStampRing(null);
 });
 
-// E-351: the particle worker drains with its stampParticleToTile and itself (thisArg) instead of a closure a frame.
+// E-351: the misc worker drains with its stampParticleToTile and itself (thisArg) instead of a closure a frame.
 test('Decal.drainStampRing calls onStamp with thisArg as this, each stamp as enqueued', { concurrency: false }, () => {
   Decal.bindStampRing(Decal.createStampRingSab(16));
   assert.equal(enqueueStamp(10.5, 20.25, 3, 1.5, 2, 0x80ff00, 0.5, 1), true);

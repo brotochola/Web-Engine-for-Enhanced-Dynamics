@@ -330,7 +330,7 @@ export function barelyMet(world, rng, size, reach, span, level = false) {
 export const BULLET_TICK_VARIANTS = ['bullet_tick', 'bullet_tick_hoist', 'bullet_tick_nostamp', 'bullet_tick_lean'];
 const VARIANTS_URL = new URL('../fixtures/wasm/bulletTick.wasm', import.meta.url);
 
-/** The kernel on that world, as the particle worker binds it: the engine's tick, or a variant from the test module. */
+/** The kernel on that world, as the misc worker binds it: the engine's tick, or a variant from the test module. */
 export function bindBullets(w, variant) {
   if (variant === undefined || variant === 'bullet_tick_lean') return bindBulletTick(w.memory, w.layout, variant);
   if (!BULLET_TICK_VARIANTS.includes(variant)) throw new Error(`bulletTick: no variant ${variant}`);

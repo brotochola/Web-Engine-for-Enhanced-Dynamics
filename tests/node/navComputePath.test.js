@@ -5,7 +5,7 @@ import { NavGrid } from '../../src/core/navGrid.js';
 import { createNavigationMemory } from '../../src/util/navigationMemory.js';
 import { initWorker, loadWorker, quietly } from '../bench/workerHarness.mjs';
 
-// N-137: the particle worker's computePath, on the grid where the old open-set rule wrote a path 62 long instead of
+// N-137: the misc worker's computePath, on the grid where the old open-set rule wrote a path 62 long instead of
 // the shortest, 54, into the path slot the logic workers read. Its search is navFlowfield.wasm's since E-207, on a
 // navigation memory as a scene makes it.
 const ROWS = ['...#..', '....#T', 'S....#', '....#.'];
@@ -13,7 +13,7 @@ const W = ROWS[0].length;
 const H = ROWS.length;
 const CONFIG = { enabled: true, cellSize: 1, maxFlowfields: 2, maxPaths: 4, maxPathLength: 32, maxProcessingMsPerFrame: 8 };
 
-test("the particle worker writes the shortest A* path into the path slot", { concurrency: false }, async () => {
+test("the misc worker writes the shortest A* path into the path slot", { concurrency: false }, async () => {
   const nm = createNavigationMemory(NavGrid.calculateSABSize(CONFIG, W, H), W * H);
   NavGrid.writeHeader(nm.buffer, CONFIG, W, H);
   const walk = new Uint8Array(nm.buffer, NavGrid._HEADER_SIZE, W * H);
@@ -28,7 +28,7 @@ test("the particle worker writes the shortest A* path into the path slot", { con
     }
   }
 
-  const pw = await loadWorker('particleWorker.js', 'particleWorker');
+  const pw = await loadWorker('miscWorker.js', 'miscWorker');
   await quietly(() =>
     initWorker(pw, {
       config: { worldWidth: W, worldHeight: H, navigation: CONFIG, particle: { maxParticlesPerThread: 0, decals: false } },

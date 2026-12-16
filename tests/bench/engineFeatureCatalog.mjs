@@ -199,11 +199,11 @@ export const ENGINE_FEATURES = [
       headed: false,
       kind: 'stress',
     },
-    // Dijkstra / flowfields run on the particle worker, not logic0.
-    primary: ['particle_STEP_MS'],
+    // Dijkstra / flowfields run on the misc worker, not logic0.
+    primary: ['misc_STEP_MS'],
     load: ['ENTITIES_PROCESSED'],
     protocolCeiling:
-      'dijkstra is the kernel; NavGrid.requestVector does not run flowfields on particle (~0.013 ms)',
+      'dijkstra is the kernel; NavGrid.requestVector does not run flowfields on the misc worker (~0.013 ms)',
   },
   {
     id: 'spotLights',
@@ -408,7 +408,7 @@ export const ENGINE_FEATURES = [
       headed: false,
       kind: 'stress',
     },
-    primary: ['particle_STEP_MS'],
+    primary: ['misc_STEP_MS'],
     load: ['ACTIVE_BULLETS'],
   },
   {
@@ -430,7 +430,7 @@ export const ENGINE_FEATURES = [
   {
     id: 'steadyCombat',
     name: 'Steady combat load',
-    module: 'src/workers/particleWorker.js',
+    module: 'src/workers/miscWorker.js',
     kernel: null,
     scene: {
       key: 'steadyCombat',
@@ -439,7 +439,7 @@ export const ENGINE_FEATURES = [
       headed: true,
       kind: 'gameplay',
     },
-    primary: ['particle_STEP_MS', 'spatialMax_STEP_MS', 'logic0_STEP_MS'],
+    primary: ['misc_STEP_MS', 'spatialMax_STEP_MS', 'logic0_STEP_MS'],
     load: ['BODY_COUNT', 'VISIBLE_PARTICLES'],
   },
   {

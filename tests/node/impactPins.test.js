@@ -11,7 +11,7 @@ import { IMPACT_FLOATS, bindImpactRing, impactRingBytes, publishImpacts } from '
 
 // N-129: processImpacts sent each impact to the logic worker targetId % workers, where ticks and collision callbacks
 // honour GameObject.forceProcessOnLogicWorker: a pinned entity was shot on a worker that does not tick it. And the
-// impacts were one batch the particle worker overwrote each frame: a logic worker that missed a particle frame lost
+// impacts were one batch the misc worker overwrote each frame: a logic worker that missed a particle frame lost
 // its impacts. Now a ring (impactRing.js) each logic worker reads from where it stopped.
 
 const MAX_IMPACTS = 64;
@@ -37,7 +37,7 @@ async function ringWorker() {
   return { worker, ring: bindRing(worker) };
 }
 
-/** A particle frame's impacts on `targets` (damage 10 + k), published as the particle worker publishes them. */
+/** A particle frame's impacts on `targets` (damage 10 + k), published as the misc worker publishes them. */
 function particleFrame(ring, targets, damage0 = 10) {
   const src = new Float32Array(targets.length * IMPACT_FLOATS);
   targets.forEach((id, k) => src.set([id, damage0 + k, 1, 2, 99, 3], k * IMPACT_FLOATS));
@@ -207,8 +207,8 @@ test('an entity spawned in the slot of one that died since it was hit is not sho
   }
   const { logic } = await buildSaveWorld([{ class: Enemy, pool: 4, live: 1 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
   const [i] = liveIndicesOf(Enemy);
-  // The particle worker's frame, while logic's runs: its bullet tick (one hit, on i) and what it publishes of it...
-  const particles = await loadWorker('particleWorker.js', 'particleWorker');
+  // The misc worker's frame, while logic's runs: its bullet tick (one hit, on i) and what it publishes of it...
+  const particles = await loadWorker('miscWorker.js', 'miscWorker');
   particles._impactRing = bindRing(logic);
   particles._impactHeader = Int32Array.of(1, 1);
   particles._impactData = Float32Array.of(i, 10, 1, 2, 99, 3);

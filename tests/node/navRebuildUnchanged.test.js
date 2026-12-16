@@ -6,7 +6,7 @@ import { createNavigationMemory } from '../../src/util/navigationMemory.js';
 import { initWorker, loadWorker, quietly } from '../bench/workerHarness.mjs';
 
 // E-347: a scene that rebuilds the walkability on a timer (Predator: every 300 frames) with its obstacles where they
-// were cleared every flowfield and path, so every requester computed its field again. The particle worker's rebuild
+// were cleared every flowfield and path, so every requester computed its field again. The misc worker's rebuild
 // now builds apart, and invalidates and writes only when the walkability differs from the shared one.
 const W = 8;
 const H = 4;
@@ -19,7 +19,7 @@ test('a rebuild to the same walkability keeps the flowfields; one that changes i
   walk.fill(1);
   walk[3] = 0; // a wall no obstacle entity makes: the first rebuild (no obstacles) changes the grid
 
-  const pw = await loadWorker('particleWorker.js', 'particleWorker');
+  const pw = await loadWorker('miscWorker.js', 'miscWorker');
   await quietly(() =>
     initWorker(pw, {
       config: { worldWidth: W, worldHeight: H, navigation: CONFIG, particle: { maxParticlesPerThread: 0, decals: false } },

@@ -144,10 +144,10 @@ export const RENDERER_STATS = Object.freeze({
 });
 
 /**
- * Particle Worker Stats Schema
- * Single particle worker. GPU particles are counted where they are drawn: RENDERER_STATS.VISIBLE_PARTICLES.
+ * Misc Worker Stats Schema
+ * Single misc worker. GPU particles are counted where they are drawn: RENDERER_STATS.VISIBLE_PARTICLES.
  */
-export const PARTICLE_STATS = Object.freeze({
+export const MISC_STATS = Object.freeze({
   FPS: 0,
   // 1 and 3 are retired (PARTICLES_STAMPED and DECAL_STAMP_MS: this worker stamps no decals, DX-GPUDECALS). Their slots stay
   // unused, so no other stat moves.
@@ -165,7 +165,7 @@ export const PARTICLE_STATS = Object.freeze({
   /**
    * E-37. Flowfields actually COMPUTED this frame, not requested.
    *
-   * `particleWorker.flowfieldsComputedThisFrame` has been incremented and zeroed every
+   * `miscWorker.flowfieldsComputedThisFrame` has been incremented and zeroed every
    * frame since the nav system landed and was **published nowhere**, so the single
    * number that decides whether E-11 is a real hypothesis or a cache that always hits
    * had no way out of the worker.
@@ -391,7 +391,7 @@ export const WORKER_ROW_ORDER = Object.freeze([
   'lighting',
   'renderer',
   'spatial',
-  'particle',
+  'misc',
   'custom',
 ]);
 
@@ -532,9 +532,9 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'INPUT_LAG_P95_MS', label: 'InputLag95', format: fmtMs },
     ],
   },
-  particle: {
-    label: 'Particles',
-    color: 'particle',
+  misc: {
+    label: 'Misc',
+    color: 'misc',
     stats: [
       { key: 'STEP_MS', label: 'Step', format: fmtMs },
       LOAD_STAT,

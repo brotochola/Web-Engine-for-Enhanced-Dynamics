@@ -70,23 +70,23 @@ test('a worker that stamps its start a hair before main publishes is in that fra
 });
 
 test('a worker whose start comes up to 3 ms before main\'s (main\'s frame landing late) is in that frame', () => {
-  // LTP-0 (2026-12-16): on 10-15 % of frames every worker starts 1 to 2.2 ms before main's t0. The particle worker's
+  // LTP-0 (2026-12-16): on 10-15 % of frames every worker starts 1 to 2.2 ms before main's t0. The misc worker's
   // 0.05 ms step also ends before it, so its stamped gen is the frame before: the start decides, not the gen.
   const samples = [];
   for (let f = 0; f < 3; f++) {
     const early = f === 1 ? -2.2 : -0.1;
     samples.push(sample(f, [
       { name: 'physics', gen: f + 1, start: at(f, early), end: at(f, 9) },
-      { name: 'particle', gen: f, start: at(f, early), end: at(f, early + 0.05) },
+      { name: 'misc', gen: f, start: at(f, early), end: at(f, early + 0.05) },
     ]));
   }
   const s = criticalPathSummary(samples);
   assert.equal(s.frames, 3);
   const physics = s.workers.find((w) => w.worker === 'physics');
-  const particle = s.workers.find((w) => w.worker === 'particle');
+  const misc = s.workers.find((w) => w.worker === 'misc');
   assert.equal(physics.skipped, 0);
-  assert.equal(particle.skipped, 0);
-  assert.equal(particle.gates, 0);
+  assert.equal(misc.skipped, 0);
+  assert.equal(misc.gates, 0);
   assert.equal(s.framesOverBudget, 0);
-  assert.ok(particle.finishP99Ms < 0, 'the particle worker ends before main\'s frame starts');
+  assert.ok(misc.finishP99Ms < 0, 'the misc worker ends before main\'s frame starts');
 });

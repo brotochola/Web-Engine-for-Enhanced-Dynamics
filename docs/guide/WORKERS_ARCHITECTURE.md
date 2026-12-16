@@ -19,7 +19,7 @@ writer, so the hot paths take no locks.
 | `spatialWorker`            |  0..N | No             | The spatial hash grid and each entity's neighbor list. **0** makes no grid                |
 | `physics`                  |  0..1 | No             | Box2D 3.2 and LiquidFun (WebAssembly): steps the world, contacts, joints, the published pose. **0** when `physics.enabled` is `false` |
 | `logicWorker`              |  1..N | **Yes**        | `tick()`, hooks, collision callbacks, entity messages; logic 0 also keeps the active lists |
-| `particleWorker`           |     1 | No             | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
+| `miscWorker`               |     1 | No             | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
 | `preRenderWorker`          |     1 | No             | Culling and the render queues: sprite rows with their shadow terms, animation records, the frame's light inputs |
 | `lightingWorker`           |  0..1 | No             | In a scene whose light is on with shadows or walls: packs the shadow casters and sweeps the walls from the newest queue |
 | `pixiWorker` (the renderer) |    1 | No             | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU                        |
@@ -64,14 +64,14 @@ What each thread hands to the others:
 | Page, logic, custom workers  | logic 0                         | spawns and despawns                               | the spawn ring (a message when it is full)      |
 | Logic, page                  | physics                         | forces, velocities, poses, joints                 | component columns and the command ring          |
 | Physics                      | logic                           | contacts, hits, joint breaks                      | the contact, hit and joint-break rings          |
-| Physics                      | pre-render, renderer, particle, lighting | the pose after each step                 | the pose snapshot (two buffers)                 |
+| Physics                      | pre-render, renderer, misc, lighting | the pose after each step                 | the pose snapshot (two buffers)                 |
 | Physics                      | pre-render, renderer            | LiquidFun's particles                             | LiquidFun's buffers                             |
-| Spatial                      | logic, particle                 | grid cells and neighbor lists                     | `gridBuffer`, `neighborData`                    |
-| Logic, page                  | renderer, particle              | particle emits and bullet shots                   | a particle ring per layer for each of these threads |
-| Logic                        | particle                        | path and flowfield requests                       | one request ring per logic worker               |
-| Particle                     | logic                           | bullet impacts                                    | the impact ring                                 |
-| Particle                     | pre-render                      | the decorations the CPU draws, in view            | a published list                                |
-| Particle                     | renderer                        | the bullets' ends                                 | the table of ends                               |
+| Spatial                      | logic, misc                     | grid cells and neighbor lists                     | `gridBuffer`, `neighborData`                    |
+| Logic, page                  | renderer, misc                  | particle emits and bullet shots                   | a particle ring per layer for each of these threads |
+| Logic                        | misc                            | path and flowfield requests                       | one request ring per logic worker               |
+| Misc                         | logic                           | bullet impacts                                    | the impact ring                                 |
+| Misc                         | pre-render                      | the decorations the CPU draws, in view            | a published list                                |
+| Misc                         | renderer                        | the bullets' ends                                 | the table of ends                               |
 | Any thread                   | renderer                        | `Decal.stamp` calls                               | the decal stamp ring                            |
 | Pre-render                   | renderer                        | the render queues, the camera                     | two buffers and `renderQueueSync`               |
 | Pre-render                   | lighting                        | the newest queue, its camera and light inputs; the frame it has begun | the same buffers, `renderQueueSync` |
@@ -159,7 +159,7 @@ entity messages, screen enter and exit, spawn and despawn.
 
 1. Run the tweens, and emit for the particle emitters that follow an entity (`ParticleEmitter.follow`) into this
    worker's particle ring.
-2. Read the bullet impacts the particle worker published since this worker's last read: a ring, so each impact is
+2. Read the bullet impacts the misc worker published since this worker's last read: a ring, so each impact is
    handled once however the two workers' frames fall (see [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md)).
 3. **(Logic 0 only)** Despawn the children physics found orphaned, drain the spawn ring and the other logic workers'
    list updates, then update the active lists (despawns first, spawns second) and publish the active-query snapshots.
@@ -228,9 +228,9 @@ before the workers look.
 
 ---
 
-### Particle Worker (1)
+### Misc Worker (1)
 
-Despite its name it does not move particles: the GPU does (see [PARTICLES.md](./PARTICLES.md)). It runs the engine's
+It does not move particles: the GPU does (see [PARTICLES.md](./PARTICLES.md)). It runs the engine's
 side jobs that need no game code.
 
 **Each frame:**
@@ -251,7 +251,7 @@ side jobs that need no game code.
 
 It reads the pose snapshot (without marking it taken: that is pre-render's), `DecorationComponent`, `BulletComponent`,
 `Transform`, `Collider`, the grid, the particle rings and the camera. It writes the visible decorations' list, the
-impact ring, the bullets' table of ends, `navigationData`, `cellSleepingBuffer`, `particleStats` and its frame-rate slot. Its cull uses the same camera pre-render draws (a follow
+impact ring, the bullets' table of ends, `navigationData`, `cellSleepingBuffer`, `miscStats` and its frame-rate slot. Its cull uses the same camera pre-render draws (a follow
 snapped to the latched pose) and the same `preRender.cullingRatio` margin.
 
 ---
@@ -277,7 +277,7 @@ publishes.
 4. Collect what is in view: LiquidFun particles; sprites (culled in WebAssembly against the view plus
    `preRender.cullingRatio`, against the box around the turned view when the camera turns; `preRender.skipCull`
    changes that); Adobe Animate and `.lpc` characters, one row each (the GPU expands their pieces); mesh poses; and
-   the decorations in the particle worker's list.
+   the decorations in the misc worker's list.
 5. Emit the main queue, in WebAssembly. Each row carries its pose, its look, a `sortKey` for the painter (nothing is
    sorted here) and its shadow terms. A sprite's row carries an animation record (which animation, when it started,
    its rate) instead of a frame: the GPU works the frame out from the scene's clock. Rows go to the queue their
@@ -304,7 +304,7 @@ game.loadScene('/game/menu.js', { params: { level: 3 } }); // instead of the pag
 
 It reads the pose snapshot and marks it taken (`poseSync`), the component columns it draws from (`Transform`,
 `SpriteRenderer`, `Collider`, `ShadowCaster`, `LightEmitter`, `DecorationComponent`, the character and mesh
-components), the particle worker's visible decorations, LiquidFun's particles, `cameraData`, the sun (a flying caster's
+components), the misc worker's visible decorations, LiquidFun's particles, `cameraData`, the sun (a flying caster's
 shadow can fall in view) and the layers' config. It writes the render queues (`renderQueueDataA/B` with their camera
 and light inputs, the main and each custom layer's), the GPU queue, the mesh poses, `entityTextureData`,
 `renderQueueSync` (frame begun, frame published), `preRenderStats` and its frame-rate slot.
@@ -428,7 +428,7 @@ reads.
 
 **Particles.** The renderer sends each emit's row to the GPU and a vertex shader works each particle out from it
 ([PARTICLES.md](./PARTICLES.md)); the ones that stand among the sprites test a depth the sprites leave. Bullets are
-drawn the same way, their heads stopped where the particle worker says they ended.
+drawn the same way, their heads stopped where the misc worker says they ended.
 
 **What it reads, beside pre-render's queues:**
 
@@ -465,7 +465,7 @@ the current frame. The `{ msg: 'presenting', value: false }` post is deferred on
 same turn, and `GPUCanvasContext.unconfigure()` on a busy compute queue hangs Chrome. If `pagehide` is a real unload
 (`persisted === false`), the engine terminates every worker synchronously and never unconfigures. `pagehide` into the
 back-forward cache (`persisted`) only stops presenting. Default `presentWhenHidden: false`. Physics, logic and the
-particle worker keep stepping while the tab is merely hidden; pre-render builds at most one queue past the last one the
+misc worker keep stepping while the tab is merely hidden; pre-render builds at most one queue past the last one the
 renderer took, so it idles until the canvas presents again.
 
 On the renderer, `presenting: false` stops the ticker (unless `pause()` already did); the current `update()` returns
@@ -605,8 +605,8 @@ Frame rates are not messages: each worker writes its own slot of `frameRateData`
 | Page, logic, custom      | Logic 0..N    | `weedSend`                                        | `Type.send(data, i)` to an entity, queued for the target worker's next frame |
 | Page, logic, custom      | Custom        | `weedCustomSend`                                  | `MyWorker.send(data, workerIndex?)`, to the copy's `onMessage(data)` |
 | Custom                   | Logic 0..N    | `spawn`, `despawn`, `despawnAll`                  | A custom worker's spawns and despawns, as the page posts them |
-| Logic, custom            | Particle      | `REQUEST_FLOWFIELD`, `REQUEST_PATH`               | A navigation request the sender's ring could not take (a custom worker has none) |
-| Logic, custom            | Particle      | `REBUILD_FROM_INDICES`                            | Rebuild walkability from these entities                    |
+| Logic, custom            | Misc          | `REQUEST_FLOWFIELD`, `REQUEST_PATH`               | A navigation request the sender's ring could not take (a custom worker has none) |
+| Logic, custom            | Misc          | `REBUILD_FROM_INDICES`                            | Rebuild walkability from these entities                    |
 
 ---
 
@@ -632,7 +632,7 @@ Frame rates are not messages: each worker writes its own slot of `frameRateData`
 
 ### Single-Instance Workers
 
-The particle worker, pre-render and the renderer are one each; the lighting worker is one or none. `createSceneWorkerInstances` makes one
+The misc worker, pre-render and the renderer are one each; the lighting worker is one or none. `createSceneWorkerInstances` makes one
 `preRenderWorker`, `Scene.numberOfPreRenderWorkers` returns `1`, and there is no setting for more.
 
 ---
@@ -646,7 +646,7 @@ Each worker gets a slot in `frameRateData` for the FPS monitor:
 | `0 .. N-1`     | Spatial workers                            |
 | `N`            | Physics                                    |
 | `N+1`          | Pixi (renderer)                            |
-| `N+2`          | Particle                                   |
+| `N+2`          | Misc                                       |
 | `N+3 .. N+2+L` | Logic workers                              |
 | `N+3+L`        | Pre-render                                 |
 | `N+4+L ..`     | Custom worker copies, in declaration order |
@@ -660,7 +660,7 @@ Where `N = numberOfSpatialWorkers`, `L = numberOfLogicWorkers` and `C` the custo
 ## Scene and Engine Teardown
 
 **Scene `destroy()`** (also runs when switching scenes via `loadScene`): terminates the workers. On a scene change with
-`keepWorkers` (the default) the spatial, logic, particle, pre-render, lighting and renderer workers are reset instead
+`keepWorkers` (the default) the spatial, logic, misc, pre-render, lighting and renderer workers are reset instead
 and wait in the engine's pool (`core/workerPool.js`) for the next scene's boot, which terminates those it does not take
 (a lighting worker, when the next scene has none): `AbstractWorker._resetForNextScene` releases the
 scene, clears the engine's module state (`util/engineModuleReset.js`, the same function the page's teardown runs: it
@@ -668,7 +668,7 @@ runs the reset each engine module registered beside its own state, `util/sceneRe
 the worker global, and a new instance of the worker class takes the global's messages. The
 renderer destroys its Pixi application, which loses its GPU context, and makes a new one on the next scene's canvas.
 Physics and the custom workers are always terminated. Then the scene runs `teardownSceneSharedState()`
-(`Layer.reset()`, pool resets, registry clears), `NavGrid.reset()` (closes the particle worker's port) and
+(`Layer.reset()`, pool resets, registry clears), `NavGrid.reset()` (closes the misc worker's port) and
 `_releaseBootAssets()` (closes transferred `ImageBitmap`s and drops atlas references). `SoundManager.reset()` clears the
 sound slots but keeps the `AudioContext` open.
 
@@ -687,7 +687,7 @@ Regression harness: `node tests/bench/sceneCycleSmoke.mjs`.
 - There is no global frame barrier: each worker runs its own loop and takes the newest its upstream published, so a
   slow stage makes the next one draw older data, never stall.
 - Atomics guard the places where workers share mutable coordination state: the render queues' double buffer
-  (pre-render ↔ renderer), the physics pose publish (physics ↔ pre-render; the particle worker reads it without marking
+  (pre-render ↔ renderer), the physics pose publish (physics ↔ pre-render; the misc worker reads it without marking
   it taken), the rings (spawns, list updates, contacts, impacts, navigation requests, entity messages), the free-list
   heads, the layers' dirty flags, the sound slots, the query snapshots, and assorted stats and debug fields. Component
   columns rely on single-writer ownership instead of per-field atomics.

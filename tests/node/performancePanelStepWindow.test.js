@@ -57,7 +57,7 @@ test('each row reads its own worker\'s slot; a row with no slot or no totals sho
   assert.equal(windows.stepMs(sab, 'logic', 0, 9), 1, 'logic #0');
   assert.equal(windows.stepMs(sab, 'renderer', 0, 9), 7, 'the renderer');
   assert.equal(windows.stepMs(sab, 'preRender', 1, 9), 9, 'a second pre-render has no slot: its last frame');
-  assert.equal(windows.stepMs(sab, 'particle', 0, 9), 9, 'no frame yet: the last frame');
+  assert.equal(windows.stepMs(sab, 'misc', 0, 9), 9, 'no frame yet: the last frame');
   assert.equal(windows.stepMs(null, 'renderer', 0, 4), 4, 'no totals: the last frame');
 });
 

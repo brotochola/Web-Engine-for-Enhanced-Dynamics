@@ -1,6 +1,6 @@
 // Kernel: the engine's cross-thread list locks (N-669), through their own code: SharedAtomicPool.acquireSpinLock /
 // releaseSpinLock (the joints' list lock) and DecorationSpatial._lockSpatial / _unlockSpatial (the decoration grid's,
-// which the particle worker takes once a row each frame). Imports src/; patches nothing, so it runs on both sides of a
+// which the misc worker takes once a row each frame). Imports src/; patches nothing, so it runs on both sides of a
 // change to the locks.
 //
 //   node tests/bench/spinLockMicrobench.mjs

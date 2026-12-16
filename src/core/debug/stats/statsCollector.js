@@ -2,7 +2,7 @@
 
 import {
   RENDERER_STATS,
-  PARTICLE_STATS,
+  MISC_STATS,
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
@@ -60,7 +60,7 @@ export class StatsCollector {
     this.fpsSmoothing = {
       renderer: this._createSmoother(),
       gpu: { values: new Array(60).fill(0), index: 0, sum: 0 },
-      particle: this._createSmoother(),
+      misc: this._createSmoother(),
       physics: this._createSmoother(),
       lighting: this._createSmoother(),
       preRender: [],
@@ -91,7 +91,7 @@ export class StatsCollector {
 
     this.workerStatViews = {
       renderer: buffers.rendererStats ? createStatsReader(buffers.rendererStats, RENDERER_STATS) : null,
-      particle: buffers.particleStats ? createStatsReader(buffers.particleStats, PARTICLE_STATS) : null,
+      misc: buffers.miscStats ? createStatsReader(buffers.miscStats, MISC_STATS) : null,
       physics: buffers.physicsStats ? createStatsReader(buffers.physicsStats, PHYSICS_STATS) : null,
       // LW-5: null in a scene without the lighting worker (the panel then has no row for it).
       lighting: buffers.lightingStats ? createStatsReader(buffers.lightingStats, LIGHTING_STATS) : null,

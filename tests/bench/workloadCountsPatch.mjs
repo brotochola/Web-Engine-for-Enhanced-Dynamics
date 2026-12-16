@@ -24,6 +24,9 @@ function patchRel(root, rel, fn) {
 }
 
 export function treeHasWorkloadCounts(root) {
+  // The misc worker was the particle worker until v0.20 (tests/bench/workerKinds.mjs): a tree with miscWorker.js is newer
+  // than every patch here, and only an older one has the file and the names (PARTICLE_STATS) the patches below look for.
+  if (fs.existsSync(path.join(root, 'src/workers/miscWorker.js'))) return true;
   const particle = fs.readFileSync(path.join(root, 'src/workers/particleWorker.js'), 'utf8');
   // DX-GPUDECALS: a tree after it has no PARTICLES_STAMPED at all (the particle worker stamps nothing), and its counts are on.
   return (

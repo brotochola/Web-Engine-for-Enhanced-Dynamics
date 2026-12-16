@@ -11,8 +11,8 @@
 // How it works:
 // 1. Entity calls NavGrid.requestVector(myX, myY, targetX, targetY, outVec)
 // 2. If flowfield for targetCell exists → returns direction vector immediately
-// 3. If flowfield doesn't exist → returns (0,0), sends request to particle_worker
-// 4. Particle worker computes flowfield using Dijkstra's algorithm
+// 3. If flowfield doesn't exist → returns (0,0), sends request to misc_worker
+// 4. Misc worker computes flowfield using Dijkstra's algorithm
 // 5. Next frame, entity gets the direction vector
 //
 // Key concepts:
@@ -59,12 +59,12 @@
 // - Logic workers: READ-ONLY - call requestVector(), receive directions
 //   (exception: they update the lastUsedFrame LRU hint on read hits -
 //   a benign aligned u32 store so hot slots are not evicted)
-// - Particle worker: READ+WRITE - computes flowfields, writes to SAB
+// - Misc worker: READ+WRITE - computes flowfields, writes to SAB
 //
 // Communication flow:
 // 1. Logic worker calls requestVector() → flowfield not found
-// 2. Logic worker sends REQUEST_FLOWFIELD message to particle_worker via MessagePort
-// 3. Particle worker computes Dijkstra, writes to slot, sets status = READY
+// 2. Logic worker sends REQUEST_FLOWFIELD message to misc_worker via MessagePort
+// 3. Misc worker computes Dijkstra, writes to slot, sets status = READY
 // 4. Next frame, logic worker finds flowfield and samples direction
 //
 // ============================================================================
@@ -132,7 +132,7 @@ const DIR_TO_VEC = Object.freeze([
  * Usage pattern:
  * - Call requestVector() or getNextAStarPosition() every frame
  * - If data not ready, returns fallback (0,0 or current position)
- * - Particle worker computes in background, next frame will have data
+ * - Misc worker computes in background, next frame will have data
  */
 import { debugWorkerLog } from '../util/debugLog.js';
 import { NAV_REQUEST_FLOWFIELD, pushNavRequest } from '../util/navRequestRing.js';
@@ -184,12 +184,12 @@ export class NavGrid {
   static _worldWidth = 0;
   static _worldHeight = 0;
 
-  // Communication port to particle worker (set by logic workers)
+  // Communication port to misc worker (set by logic workers)
   static _navWorkerPort = null;
   // E-213: this logic worker's request ring (navRequestRing.js); a request goes by message only when it is full or absent.
   static _navRing = null;
 
-  // Request deduplication (avoid spamming particle worker)
+  // Request deduplication (avoid spamming misc worker)
   // Maps store targetCell/key -> { version, requestedAt }
   // Allows re-requesting after grid invalidation and stale-request recovery.
   static _pendingFlowfieldRequests = new Map();
@@ -223,12 +223,12 @@ export class NavGrid {
   static _flowfieldSlotSize = 0; // 12-byte header + aligned vector data, interleaved
   static _pathHeadersOffset = 0;
   static _pathSlotSize = 0; // 20-byte header + maxPathLength*4 data, interleaved
-  // E-212: (fromCell, toCell) -> slot + 1 (0 empty), open addressing, after the path slots. The particle worker alone
+  // E-212: (fromCell, toCell) -> slot + 1 (0 empty), open addressing, after the path slots. The misc worker alone
   // writes it; readers check the slot's header, so a stale or moving entry is a miss, never a wrong path.
   static _pathIndexOffset = 0;
   static _pathIndex = new Int32Array(0);
   static _pathIndexMask = 0;
-  // E-214 (the particle worker's, which alone allocates): the slots never given a path since the last invalidate, as a
+  // E-214 (the misc worker's, which alone allocates): the slots never given a path since the last invalidate, as a
   // stack (slot 0 on top), and the hand the eviction samples from once they are gone.
   static _pathFree = new Int32Array(0);
   static _pathFreeCount = 0;
@@ -347,9 +347,9 @@ export class NavGrid {
   }
 
   /**
-   * Set the MessagePort for communication with particle worker (handles navigation)
+   * Set the MessagePort for communication with misc worker (handles navigation)
    * Called by logic workers during initialization
-   * @param {MessagePort} port - Port to particle worker
+   * @param {MessagePort} port - Port to misc worker
    */
   /** E-213: the logic worker's request ring, set at its init. */
   static setNavRequestRing(ring) {
@@ -547,7 +547,7 @@ export class NavGrid {
    * Clears port reference and pending requests so old buffers can be GC'd
    */
   static reset() {
-    // Close our end of the MessageChannel deterministically (the particle
+    // Close our end of the MessageChannel deterministically (the misc
     // worker's end died with worker.terminate()).
     if (this._navWorkerPort && typeof this._navWorkerPort.close === 'function') {
       this._navWorkerPort.close();
@@ -848,7 +848,7 @@ export class NavGrid {
   }
 
   // =========================================================
-  // Mutation / Rebuild (NOT hot path - only particle worker)
+  // Mutation / Rebuild (NOT hot path - only misc worker)
   // =========================================================
 
   /** The header's cell size: a float32 among its integers (a Uint32 cut 33.9 px to 33, and the grid fell short of the world). */
@@ -876,7 +876,7 @@ export class NavGrid {
   }
 
   /**
-   * Set walkability for a cell (called by particle worker during rebuild)
+   * Set walkability for a cell (called by misc worker during rebuild)
    * @param {number} cellId - Cell ID
    * @param {number} walkable - 0 = blocked, 1+ = walkable (cost)
    */
@@ -887,7 +887,7 @@ export class NavGrid {
   }
 
   /**
-   * Get walkability array reference (for particle worker bulk updates)
+   * Get walkability array reference (for misc worker bulk updates)
    * @returns {Uint8Array} - Walkability array
    */
   static getWalkabilityArray() {
@@ -895,7 +895,7 @@ export class NavGrid {
   }
 
   /**
-   * Request particle worker to rebuild walkability from entity indices
+   * Request misc worker to rebuild walkability from entity indices
    * Can be called from any worker that has NavGrid initialized.
    * When the walkability it builds differs from the current one, this invalidates ALL cached flowfields and paths;
    * the same walkability keeps them (E-347).
@@ -904,7 +904,7 @@ export class NavGrid {
    */
   static updateNavGrid(entityIndices) {
     if (!this._navWorkerPort) {
-      console.warn('NavGrid: No particle worker port set, cannot update grid');
+      console.warn('NavGrid: No misc worker port set, cannot update grid');
       return;
     }
 
@@ -1028,7 +1028,7 @@ export class NavGrid {
   }
 
   /**
-   * Request flowfield calculation from particle worker
+   * Request flowfield calculation from misc worker
    *
    * Uses version-aware deduplication plus a short retry timeout to avoid
    * spamming requests while still recovering from stale pending entries.
@@ -1097,7 +1097,7 @@ export class NavGrid {
     return h & this._pathIndexMask;
   }
 
-  /** E-212 (particle worker): the slot holding (from, to) whatever its status, by the index, or -1. */
+  /** E-212 (misc worker): the slot holding (from, to) whatever its status, by the index, or -1. */
   static _indexedPathSlot(fromCell, toCell) {
     const u32 = this._u32;
     const index = this._pathIndex;
@@ -1115,7 +1115,7 @@ export class NavGrid {
     return -1;
   }
 
-  /** E-212 (particle worker): list a slot under (from, to). Each slot has at most one entry. */
+  /** E-212 (misc worker): list a slot under (from, to). Each slot has at most one entry. */
   static _pathIndexInsert(fromCell, toCell, slot) {
     const index = this._pathIndex;
     const mask = this._pathIndexMask;
@@ -1132,7 +1132,7 @@ export class NavGrid {
   }
 
   /**
-   * E-212 (particle worker): take a slot's entry out under its old (from, to), and move the entries after it back
+   * E-212 (misc worker): take a slot's entry out under its old (from, to), and move the entries after it back
    * toward their homes (no tombstones). A reader probing meanwhile may miss an entry for a moment: a miss, never a
    * wrong slot. Every listed slot's header holds the key it was listed under, which gives each entry's home.
    */
@@ -1231,7 +1231,7 @@ export class NavGrid {
   }
 
   /**
-   * Request path calculation from particle worker
+   * Request path calculation from misc worker
    * @private
    */
   static _requestPath(fromCell, toCell) {
@@ -1255,11 +1255,11 @@ export class NavGrid {
   }
 
   // =========================================================
-  // Particle Worker specific methods (for writing results)
+  // Misc Worker specific methods (for writing results)
   // =========================================================
 
   /**
-   * Find or allocate a flowfield slot (particle worker only)
+   * Find or allocate a flowfield slot (misc worker only)
    *
    * Allocation strategy:
    * 1. If flowfield for targetCell already exists → return that slot
@@ -1319,7 +1319,7 @@ export class NavGrid {
   }
 
   /**
-   * Write flowfield data and mark as ready (particle worker only)
+   * Write flowfield data and mark as ready (misc worker only)
    *
    * @param {number} slotIndex - Slot to write to
    * @param {Int8Array} vectors - Vector data (2 bytes per cell: X, Y as Int8)
@@ -1340,7 +1340,7 @@ export class NavGrid {
   }
 
   /**
-   * Find or allocate a path slot (particle worker only)
+   * Find or allocate a path slot (misc worker only)
    * Uses LRU eviction if all slots are full
    * @returns {number} - Slot index
    */
@@ -1393,7 +1393,7 @@ export class NavGrid {
   }
 
   /**
-   * Write path data and mark as ready (particle worker only)
+   * Write path data and mark as ready (misc worker only)
    */
   static writePathData(slotIndex, pathCells, explicitLength = -1) {
     const u32 = this._u32;

@@ -435,7 +435,7 @@ export const SPATIAL_DEFAULTS = Object.freeze({
    */
   gatherCellOrder: true,
   /**
-   * Particle worker writes Grid.cellSleepingData each frame (Sleep Cells overlay).
+   * Misc worker writes Grid.cellSleepingData each frame (Sleep Cells overlay).
    * Production spatial does not read it. Off skips that full-grid scan.
    */
   cellSleeping: false,

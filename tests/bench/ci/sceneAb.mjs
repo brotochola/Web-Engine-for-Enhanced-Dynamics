@@ -41,7 +41,7 @@ const RUN_TIMEOUT_MS = 180000;
 export const SCENES = Object.freeze([
   { key: 'bunnyMark', path: '/demos/bunnyMarkScene/bunnyMarkScene.js', exportName: 'BunnyMarkScene', query: 'bunnies=60000' },
   { key: 'predator', path: '/demos/predatorScene/predatorScene.js', exportName: 'PredatorScene', query: 'crowd=0.4&lightInterval=1' },
-  // A crowd (about 57 000 entities): where the logic, spatial and particle workers' per-entity code is most of the frame
+  // A crowd (about 57 000 entities): where the logic, spatial and misc workers' per-entity code is most of the frame
   // (N-172's esbuild bundle read 26 % more logic there and level at crowd 0.4).
   { key: 'predatorCrowd', path: '/demos/predatorScene/predatorScene.js', exportName: 'PredatorScene', query: 'crowd=2.5&lightInterval=1' },
   { key: 'boids', path: '/demos/boidsScene/boidsScene.js', exportName: 'BoidsScene', query: '' },
@@ -51,7 +51,7 @@ export const SCENES = Object.freeze([
   { key: 'decals', path: '/tests/bench/stressScenes/decalStampStressScene.js', exportName: 'DecalStampStressScene', query: '' },
   { key: 'ray', path: '/tests/bench/stressScenes/rayStressScene.js', exportName: 'RayStressScene', query: '' },
 ]);
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender', 'lighting'];
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'misc', 'preRender', 'lighting'];
 
 /**
  * One run of `scene` of the tree at `root` (o: mode, warmupMs, durationMs, draw): each worker's own ms a frame and

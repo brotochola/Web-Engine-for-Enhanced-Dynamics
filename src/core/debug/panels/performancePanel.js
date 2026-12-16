@@ -12,7 +12,7 @@ import { frameClockSlot } from '../../../util/frameClock.js';
 import { bindFrameTotals, readStepTotals } from '../../../util/frameTotals.js';
 import {
   RENDERER_STATS,
-  PARTICLE_STATS,
+  MISC_STATS,
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
@@ -31,7 +31,7 @@ import { DebugPanel } from '../ui/debugPanel.js';
 const COMMON_KEYS = ['STEP_MS', 'LOAD', 'FPS'];
 const SCHEMA_BY_TYPE = {
   renderer: RENDERER_STATS,
-  particle: PARTICLE_STATS,
+  misc: MISC_STATS,
   physics: PHYSICS_STATS,
   spatial: SPATIAL_STATS,
   logic: LOGIC_STATS,
@@ -516,7 +516,7 @@ export class PerformancePanel extends DebugPanel {
 
   _updateSummary(stats, scene) {
     const pv = stats.prev;
-    const particleView = stats.workerStatViews?.particle;
+    const miscView = stats.workerStatViews?.misc;
     const preRenderViews = stats.workerStatViews?.preRender;
 
     const activeEntities = GameObject.activeEntitiesData;
@@ -567,8 +567,8 @@ export class PerformancePanel extends DebugPanel {
       this._listCount(this._activeBullets),
     );
 
-    if (particleView && this.elements.perfFlash) {
-      const flash = (particleView[PARTICLE_STATS.FLASHES_UPDATED] || 0) | 0;
+    if (miscView && this.elements.perfFlash) {
+      const flash = (miscView[MISC_STATS.FLASHES_UPDATED] || 0) | 0;
       if (flash !== pv.flashUpdated) {
         pv.flashUpdated = flash;
         const text = formatNumber(flash);

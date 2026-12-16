@@ -1,4 +1,4 @@
-// A scene's bullets and the real particle worker on them, for the tests of the pool and its tick: buildPoolScene without
+// A scene's bullets and the real misc worker on them, for the tests of the pool and its tick: buildPoolScene without
 // physics (the engine block is then a memory of the scene's own), the pose in it as Scene binds it, and the worker booted
 // with what Scene sends for the bullets, its kernel bound.
 import { createWeedPosePayload, initWeedPoseDefaults } from '../../src/box2d/box2dHotFields.js';
@@ -13,7 +13,7 @@ export function buildBulletScene(bullets, opts) {
   return buildPoolScene({ bullets, physics: false, ...opts });
 }
 
-/** What the particle worker's init takes for that scene's bullets (initWorker's options; a thread can be sent it). */
+/** What the misc worker's init takes for that scene's bullets (initWorker's options; a thread can be sent it). */
 export function bulletWorkerInit(scene) {
   const b = scene.buffers;
   const { memory, layout, buffer } = scene.renderQueueMemory;
@@ -41,7 +41,7 @@ export function bulletWorkerInit(scene) {
 }
 
 export async function bootBulletWorker(scene) {
-  const worker = await loadWorker('particleWorker.js', 'particleWorker');
+  const worker = await loadWorker('miscWorker.js', 'miscWorker');
   await initWorker(worker, bulletWorkerInit(scene));
   return worker;
 }

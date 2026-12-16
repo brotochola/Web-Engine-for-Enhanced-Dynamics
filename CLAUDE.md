@@ -1,7 +1,7 @@
 # WeedJS — notes for coding sessions
 
 WeedJS is a multithreaded 2D web game engine: logic, spatial, physics (Box2D 3 WASM + LiquidFun),
-particle, pre-render, lighting (with shadows or walls) and Pixi render workers sharing
+misc, pre-render, lighting (with shadows or walls) and Pixi render workers sharing
 SharedArrayBuffers. `src/` is the product;
 `demos/` exist to exercise, show and measure it. This file holds the rules most tasks need; the rest
 is in the files it points to (`docs/internal/README.md` indexes them all).

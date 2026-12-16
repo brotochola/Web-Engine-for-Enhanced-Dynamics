@@ -3,7 +3,7 @@
  *
  * WHY THIS EXISTS. The audit concluded "decoration sway has no headroom, keep the
  * shipped Math.sin" from a CPU trace of Predator. That conclusion was not a
- * measurement of sway. Predator's particle worker is 11 % of its frame and sway
+ * measurement of sway. Predator's misc worker is 11 % of its frame and sway
  * is 27 % of that, so the trace could only say sway is small *in Predator*, and
  * Predator is a scene with relatively few swaying decorations. Drawing a
  * conclusion about the algorithm from a scene that does not stress it is the
@@ -18,7 +18,7 @@
  *   - no physics, no spatial, no lighting, no entities. Every worker other than
  *     particle should be near idle, so anything that moves is sway.
  *
- * Secondary: particle_STEP_MS. Load: nothing in the catalog measures sway depth,
+ * Secondary: misc_STEP_MS. Load: nothing in the catalog measures sway depth,
  * which is finding F-04 - see the implementation log.
  */
 const { SWAY_LOOP, SWAY_LOOP_SKEW } = WEED;
@@ -94,7 +94,7 @@ export const SPAWN_ORDER = (() => {
 /**
  * `?attached=K` (E-196; default 0, world-owned): every decoration attached instead, each run of K of them in spawn
  * order to an anchor entity (1 to 255, the scene's decoration.maxAttachedDecorationsPerEntity), at the same cells
- * and with the same look. Attached decorations sway in the particle worker's resolveAttachedDecorations (JS), not
+ * and with the same look. Attached decorations sway in the misc worker's resolveAttachedDecorations (JS), not
  * in the sway kernel, which takes world-owned ones only.
  */
 export const ATTACHED_PER_ANCHOR = (() => {
@@ -170,7 +170,7 @@ export class DecorationSwayStressScene extends Scene {
     worldHeight: WORLD_H,
     seed: 0x5a7e,
 
-    // Nothing here should compete with the particle worker for the measurement.
+    // Nothing here should compete with the misc worker for the measurement.
     spatial: { numberOfSpatialWorkers: 1, cellSize: 400, maxEntitiesPerCell: 4, maxNeighbors: 2 },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1 },
     physics: { enabled: false },

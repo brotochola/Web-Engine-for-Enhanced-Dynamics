@@ -85,7 +85,7 @@ and in another custom worker:
   unfinished from `send` until the copy's `onMessage` returns, so a copy busy with a long request is passed over;
 - `SlowMathWorker.send(data, 1)` goes to copy 1. A `workerIndex` out of range throws;
 - messages from one sender to one copy arrive in order. They wait while the game is paused and before it starts;
-- `send` returns `false` and warns once on a thread with no way to the custom workers (the spatial, particle,
+- `send` returns `false` and warns once on a thread with no way to the custom workers (the spatial, misc,
   pre-render and renderer workers, which run no game code you write);
 - a class the running scene does not declare throws, naming the scene's `customWorkers`.
 

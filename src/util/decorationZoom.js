@@ -1,5 +1,5 @@
 // decorationZoom.js - How far the camera's zoom fades the decorations. Pre-render draws them with this alpha, and at 0 it
-// draws none, so the particle worker does not sway them (E-645): one rule for both.
+// draws none, so the misc worker does not sway them (E-645): one rule for both.
 
 /**
  * @param {number} zoom the drawn camera's

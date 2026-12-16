@@ -12,7 +12,7 @@ import { BULLET_ENDS, bindBulletEnds, createBulletEnds } from '../../src/util/bu
 import { GPU_ENDS } from '../../src/util/gpuParticleLayout.js';
 
 // BulletPool.spawn, a one-off shot from literal keys (a preset's and the shot's own), and how a bullet ends: a despawn on
-// the particle worker frees its slot at once and tells the GPU; one from another thread is asked for and done at that
+// the misc worker frees its slot at once and tells the GPU; one from another thread is asked for and done at that
 // worker's next tick (BulletPool.endLive), as a bullet past its lifespan's reach is.
 
 const COLUMNS = Object.keys(BulletComponent.ARRAY_SCHEMA);
@@ -85,14 +85,14 @@ test('spawn() reuses one preset for every one-off shot, its keys written again e
   }
 });
 
-test('a despawn from another thread is asked for, and the particle worker\'s next tick ends it where it is', () => {
+test('a despawn from another thread is asked for, and the misc worker\'s next tick ends it where it is', () => {
   setupPool(4, false);
   try {
     const i = BulletPool.spawnPreset(BulletPool.DEFAULT, 100, 50, 0, 1000, 0, -1);
     BulletPool.despawn(i);
-    assert.equal(BulletComponent.active[i], 1, 'no table of ends here: the slot stays until the particle worker frees it');
+    assert.equal(BulletComponent.active[i], 1, 'no table of ends here: the slot stays until the misc worker frees it');
     assert.equal(BulletComponent.despawnAsked[i], 1);
-    // The particle worker: it moved 30 px, then ends what was asked for.
+    // The misc worker: it moved 30 px, then ends what was asked for.
     const ends = bindBulletEnds(createBulletEnds(4));
     BulletPool._ends = ends;
     BulletComponent.x[i] = 130;

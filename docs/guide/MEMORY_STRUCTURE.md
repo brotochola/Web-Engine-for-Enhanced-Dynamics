@@ -39,7 +39,7 @@ all X values packed together, then all Y values, etc. No per-entity objects on t
 
 | Writer                                                                                                                          | Reader      |
 | ------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| Logic workers (entity `tick()`), physics (RigidBody/Collider), particle (DecorationComponent/BulletComponent) | All workers |
+| Logic workers (entity `tick()`), physics (RigidBody/Collider), misc (DecorationComponent/BulletComponent) | All workers |
 
 ---
 
@@ -80,7 +80,7 @@ The world is divided into cells. Each cell stores a count + entity indices.
 
 | Writer                                                                                              | Reader                   |
 | --------------------------------------------------------------------------------------------------- | ------------------------ |
-| Spatial workers (each owns one contiguous range of grid rows, its edges moved to split their work) | Physics, logic, particle |
+| Spatial workers (each owns one contiguous range of grid rows, its edges moved to split their work) | Physics, logic, misc     |
 
 ### `neighborData` -- Per-Entity Neighbor List
 
@@ -118,7 +118,7 @@ Every entity gets a visual-range neighbor list (Box2D owns contacts).
 
 | Writer          | Reader      |
 | --------------- | ----------- |
-| Particle worker | All workers |
+| Misc worker     | All workers |
 
 ---
 
@@ -130,13 +130,13 @@ Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `ent
 
 | Buffer                         | Size                               | Writer                           | Reader                        |
 | ------------------------------ | ---------------------------------- | -------------------------------- | ----------------------------- |
-| `activeEntitiesData`           | `(1 + totalEntityCount) * idBytes` | Logic worker 0 (spawn/despawn)   | Spatial, particle, pre_render |
+| `activeEntitiesData`           | `(1 + totalEntityCount) * idBytes` | Logic worker 0 (spawn/despawn)   | Spatial, misc, pre_render     |
 | `perTypeActiveLists[typeName]` | `(1 + poolSize) * idBytes` each    | Logic worker 0                   | All workers                   |
-| `activeDecorationsData`        | `(1 + maxDecorations) * slotBytes` | DecorationPool + particle worker | Pre_render                    |
-| `visibleDecorationsData`       | `(1 + maxDecorations) * slotBytes` | Particle worker                  | Pre_render                    |
+| `activeDecorationsData`        | `(1 + maxDecorations) * slotBytes` | DecorationPool + misc worker     | Pre_render                    |
+| `visibleDecorationsData`       | `(1 + maxDecorations) * slotBytes` | Misc worker                      | Pre_render                    |
 | `attachedDecorationCount`      | `totalEntityCount` bytes (`Uint8`)  | `addDecoration`, despawns        | Logic workers                 |
 | `attachedDecorationIndices`    | `totalEntityCount * maxAttachedDecorationsPerEntity * slotBytes` | `addDecoration`, despawns | Logic workers |
-| `activeBulletsData`            | `(1 + maxBullets) * slotBytes`     | Particle worker                  | Pre_render                    |
+| `activeBulletsData`            | `(1 + maxBullets) * slotBytes`     | Misc worker                      | Pre_render                    |
 
 ---
 
@@ -154,11 +154,11 @@ Box2D still writes begin/end into WASM HEAP buffers each step. Nested `weedjsPos
 | **Stride**       | 24 bytes (6 floats): `[targetId, damage, hitX, hitY, ownerId, shooterType + 256 * (the target's life & 0xffff)]`; an impact on a life that ended is skipped |
 | **Layout**       | A ring (`src/util/impactRing.js`): a 64-byte header whose word 0 counts the impacts ever published, then the records |
 | **Typed arrays** | `Int32Array` (the header), `Float32Array` (the records, at byte 64)           |
-| **Sync**         | The particle worker writes a frame's impacts after the last ones, then publishes the count (Atomics); each logic worker reads from where it stopped up to the count, so each impact is handled once whatever the two frame rates. One more than the ring behind loses the oldest, and warns |
+| **Sync**         | The misc worker writes a frame's impacts after the last ones, then publishes the count (Atomics); each logic worker reads from where it stopped up to the count, so each impact is handled once whatever the two frame rates. One more than the ring behind loses the oldest, and warns |
 
 | Writer          | Reader        |
 | --------------- | ------------- |
-| Particle worker | Logic workers |
+| Misc worker     | Logic workers |
 
 ### Entity message inboxes (`Messages.inboxI32` / `inboxF64`) and `spawnGen`
 
@@ -235,7 +235,7 @@ Explicit visual mesh, one span per entity. Off unless `renderer.maxMeshVerts` > 
 
 ### Physics pose publish (`poseDataA` / `poseDataB` + `poseSync`)
 
-Post-step display snapshot so pre_render / particle parent-follow never sample live HEAP mid-`world.step`. Same Atomics double-buffer idiom as the render queue.
+Post-step display snapshot so pre_render / the misc worker's parent-follow never sample live HEAP mid-`world.step`. Same Atomics double-buffer idiom as the render queue.
 
 | Buffer | Size | Layout |
 |--------|------|--------|
@@ -246,12 +246,12 @@ Post-step display snapshot so pre_render / particle parent-follow never sample l
 
 1. Physics writes the slots that hold a body into buffer `poseFrame % 2`, then `Atomics.store(poseSync, 0, ++poseFrame)` (+ optional notify) — **skip this write** when `poseFrame > consumedFrame` so the in-use slot is not overwritten (FPS-beat rewind). Still run `world.step`.
 2. Pre_render latches `(ready - 1) % 2` when `ready > 0`, then `Atomics.store(poseSync, 1, ready)` (consume)
-3. Particle parent-follow latches the same ready buffer **without** storing consumed (pre_render owns consume). Logic latches without consume for `Camera.followEntity`.
+3. The misc worker's parent-follow latches the same ready buffer **without** storing consumed (pre_render owns consume). Logic latches without consume for `Camera.followEntity`.
 4. The lighting worker's walls' sweep latches the newest ready buffer without consuming and reads it without interpolation (`WallPoseLatch`). After the sweep it reads `readyFrame` again: two past the frame it latched, physics may have written over that buffer, and the sweep's rows are not published.
 
 | Writer | Readers |
 |--------|---------|
-| Physics (`weedjsPost.publishPose`) | Pre_render (consume), particle and the lighting worker (latch only) |
+| Physics (`weedjsPost.publishPose`) | Pre_render (consume), misc and the lighting worker (latch only) |
 
 Allocated in `sceneSharedBuffers.js`; wired via `sceneWorkerBootstrap` `posePublish`.
 
@@ -524,7 +524,7 @@ All navigation state lives in one SAB. Size comes from `NavGrid.calculateSABSize
 
 | Writer                                                                | Reader                                                              |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Particle worker (computes flowfields, A\* paths, walkability updates) | Logic workers (via `NavGrid.requestVector`, `getNextAStarPosition`); they also write the `lastUsedFrame` LRU hint on read hits |
+| Misc worker (computes flowfields, A\* paths, walkability updates)     | Logic workers (via `NavGrid.requestVector`, `getNextAStarPosition`); they also write the `lastUsedFrame` LRU hint on read hits |
 
 ---
 
@@ -542,7 +542,7 @@ Persistent decals (blood, scorch marks, etc.) live on the GPU, in pages of tiles
 
 | Writer                                                                         | Reader                                                  |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| Any thread that calls `Decal.stamp` (page, logic workers, physics, particle worker), each claiming a slot with a compare-and-swap on the write count | Pixi worker (drains it each frame, draws the stamps into the pages) |
+| Any thread that calls `Decal.stamp` (page, logic workers, physics, misc worker), each claiming a slot with a compare-and-swap on the write count | Pixi worker (drains it each frame, draws the stamps into the pages) |
 
 A full ring drops the stamp and counts it (`DECAL_STAMPS_DROPPED`). A `stayOnTheFloor` particle is not in this ring: the renderer finds where it lands from the particle layer's own ring, on the GPU. The scene's tile grid (`tilesX`, `tilesY`, `totalTiles`, the tile size and its pixels, the resolution and `particle.decalsMaxMegabytes`) reaches the Pixi worker in its init data.
 
@@ -586,8 +586,8 @@ Pops and pushes retry a `compareExchange` on the packed head; the 16-bit tag is 
 | Pool                    | Free List Writer                                        | Free List Reader |
 | ----------------------- | ------------------------------------------------------- | ---------------- |
 | **Entities** (per type) | Logic workers (spawn/despawn)                           | Logic workers    |
-| **Decorations**         | Logic workers (spawn), particle worker                  | Logic, particle  |
-| **Bullets**             | Logic workers (spawn), particle worker (impact despawn) | Logic, particle  |
+| **Decorations**         | Logic workers (spawn), misc worker                      | Logic, misc      |
+| **Bullets**             | Logic workers (spawn), misc worker (impact despawn)     | Logic, misc      |
 | **Joints**         | Logic workers (create), physics worker (sync)           | Logic, physics   |
 
 ---
@@ -598,14 +598,14 @@ Every worker family writes its own stats SAB. Main thread reads them for DebugUI
 
 Performance rows (aligned columns **Step · Fps · Msg · Details**): Main → Logic → Physics → PreRender → Lighting (a scene with the lighting worker) → Render → Spatial → Particles → Audio.
 
-All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 56, particle 15, physics 51, spatial 17, logic 18, pre-render 19, lighting 12 floats per worker slot.
+All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 56, misc 15, physics 51, spatial 17, logic 18, pre-render 19, lighting 12 floats per worker slot.
 
 Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`**. DebugUI Performance tab shows **Step**, then **FPS**, then worker-specific fields. With capped FPS (~60), Step is the load signal. Every worker also writes `WAIT_MS` (wall ms blocked on a sibling inside the step; always 0 on the renderer) and `IDLE_MS` (wall ms between the end of the previous frame and the start of this one, not part of `STEP_MS`).
 
 | Buffer            | Slots                    | Fields                                                                                                                                              |
 | ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `rendererStats`   | 1                        | FPS, …, MSG_MS, **STEP_MS**; DRAW_CALLS, VISIBLE_*, SPRITES_CREATED, ACTIVE_DECORATIONS; LIGHT_ROWS_AGE (the queue frame drawn minus the light slot's), MAPS_LATE (light frames drawn out of turn) |
-| `particleStats`   | 1                        | FPS, FLASHES_UPDATED, MSG_MS, **STEP_MS**, WAIT_MS; active bullets & decorations, ACTIVE/TOTAL entities, navigation counts |
+| `miscStats`       | 1                        | FPS, FLASHES_UPDATED, MSG_MS, **STEP_MS**, WAIT_MS; active bullets & decorations, ACTIVE/TOTAL entities, navigation counts |
 | `physicsStats`    | 1                        | FPS, **STEP_MS**, MSG_MS, BODY_COUNT, JOINT_COUNT, CONTACT_*, SENSOR_*, WEED_JOINTS, subphase timings, HEAP_*, QUERY_WAKE_MS |
 | `spatialStats`    | N (1 per spatial worker) | FPS, …, MSG_MS, NEIGHBORS_REUSED, **STEP_MS**; NEIGHBOR_CHECKS, GRID_CELLS_CHECKED, ENTITIES_PROCESSED, REBUILD_MS, NEIGHBOR_MS                    |
 | `logicStats`      | N (1 per logic worker)   | FPS, ENTITIES_PROCESSED, SYSTEMS_EXECUTED, MSG_MS, **STEP_MS**; PAIR_COUNT (all tracked pairs, the same on every worker), PAIR_OWN (this worker's)        |
@@ -647,7 +647,7 @@ Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`
 | 16     | i32  | `gen`      | Main-thread `gen` the worker observed when it stamped                      |
 | 20     | i32  | `seq`      | Per-slot seqlock: even = the fields above are a finished step              |
 
-`frameClockSlot(kind, index?)` gives the slot: `main` 0, `physics` 1, `renderer` 2, `particle` 3, `preRender` 4, `logic` i = 5 + i, `spatial` i = 13 + i, `custom` i = 21 + i, `lighting` 29 (the last, so no other slot moved when it came). It returns `-1` for an unknown kind or an index of 8 or more (such a worker is not stamped).
+`frameClockSlot(kind, index?)` gives the slot: `main` 0, `physics` 1, `renderer` 2, `misc` 3, `preRender` 4, `logic` i = 5 + i, `spatial` i = 13 + i, `custom` i = 21 + i, `lighting` 29 (the last, so no other slot moved when it came). It returns `-1` for an unknown kind or an index of 8 or more (such a worker is not stamped).
 
 | Writer                                                                                                                      | Reader                                                                                  |
 | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -771,17 +771,17 @@ The big picture. Who writes what, who reads what.
 
 | Data Region                                   | Primary Writer                                                                               | Readers                                      |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Component arrays (Transform, RigidBody, etc.) | Logic workers (entity code), physics (RB/Collider), particle (decorations/bullets) | All workers                                  |
-| Spatial grid (`gridBuffer`)                   | Spatial workers (owned rows)                                                                 | Logic, particle, pre-render, `Ray`           |
+| Component arrays (Transform, RigidBody, etc.) | Logic workers (entity code), physics (RB/Collider), misc (decorations/bullets) | All workers                                  |
+| Spatial grid (`gridBuffer`)                   | Spatial workers (owned rows)                                                                 | Logic, misc, pre-render, `Ray`               |
 | Neighbor lists (`neighborData`)               | Spatial workers (owned entities)                                                             | Logic, the lighting worker (the walls' gather), `Ray` |
 | Position cache (`entityPosData`)              | Spatial workers                                                                              | Spatial workers                              |
-| Cell sleeping (`cellSleepingBuffer`)          | Particle worker                                                                              | All workers                                  |
-| Active entity lists                           | Logic worker 0                                                                               | Spatial, particle, pre_render                |
+| Cell sleeping (`cellSleepingBuffer`)          | Misc worker                                                                                  | All workers                                  |
+| Active entity lists                           | Logic worker 0                                                                               | Spatial, misc, pre_render                    |
 | Per-type active lists                         | Logic worker 0                                                                               | All workers                                  |
-| Active/visible decoration lists               | Particle worker + DecorationPool                                                             | Pre_render                                   |
-| Active/visible bullet lists                   | Logic (active), particle (visible)                                                           | Pre_render                                   |
+| Active/visible decoration lists               | Misc worker + DecorationPool                                                                 | Pre_render                                   |
+| Active/visible bullet lists                   | Logic (active), misc (visible)                                                               | Pre_render                                   |
 | Box2D contact/sensor events (HEAP → contact ring) | Nested Box2D WASM (`weedjsPost` publish) | Logic workers (`CollisionListener`) |
-| Impact buffer                                 | Particle worker                                                                              | Logic workers                                |
+| Impact buffer                                 | Misc worker                                                                                  | Logic workers                                |
 | Joint data                               | Logic workers (create), physics (sync)                                                    | Logic, physics                               |
 | Render queues (main + custom layers)          | Pre_render worker                                                                            | Pixi worker; the lighting worker (the main queue's rows and light inputs) |
 | Custom layer render queues                    | Pre_render worker                                                                            | Pixi worker                                  |
@@ -795,7 +795,7 @@ The big picture. Who writes what, who reads what.
 | TileMap SABs (per-tilemap tile data)          | Main thread (once at scene load)                                                             | All workers                                  |
 | Walls' rows (`rowsA`, `rowsB`) and their seen lists | Lighting worker                                                                        | Pixi worker                                  |
 | Lighting controls' request word (`LIGHT_REQUEST`) | Pixi worker (sets it); the lighting worker (takes and clears it, Atomics)                | Lighting worker                              |
-| Navigation (flowfields, A\*, walkability)     | Particle worker                                                                              | Logic workers                                |
+| Navigation (flowfields, A\*, walkability)     | Misc worker                                                                                  | Logic workers                                |
 | Decal stamp ring                              | Any thread that calls `Decal.stamp`                                                          | Pixi worker                                  |
 | Particle layers (a ring each per thread that emits: header, recipes, calls) | Any thread that emits, its own ring only (page, logic workers) | Pixi worker (draws, stamps the landings) |
 | Stats buffers                                 | Each worker (own slot)                                                                       | Main thread                                  |

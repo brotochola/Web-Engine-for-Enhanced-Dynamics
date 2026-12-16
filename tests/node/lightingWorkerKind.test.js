@@ -193,7 +193,7 @@ function fakeStepWorkers(scene, order) {
   scene.workers.logicWorkers = [w('logic0')];
   scene.workers.spatialWorkers = [];
   scene.workers.physics = null;
-  scene.workers.particle = w('particle');
+  scene.workers.misc = w('misc');
   scene.workers.preRenderWorkers = [w('preRender')];
   scene.workers.lighting = scene._usesLightingWorker ? w('lighting') : null;
   scene.workers.renderer = w('renderer');
@@ -208,7 +208,7 @@ test('lockstep: the lighting worker steps after pre-render and before Pixi, in s
     const order = [];
     fakeStepWorkers(scene, order);
     await scene.stepFrame(16);
-    const chain = lighting ? ['particle', 'preRender', 'lighting', 'renderer'] : ['particle', 'preRender', 'renderer'];
+    const chain = lighting ? ['misc', 'preRender', 'lighting', 'renderer'] : ['misc', 'preRender', 'renderer'];
     assert.deepEqual(order, ['logic0', ...chain], `stepFrame, lighting ${JSON.stringify(lighting)}`);
 
     order.length = 0;

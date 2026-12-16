@@ -54,7 +54,7 @@ export function engineModuleFiles() {
  */
 export async function loadEngineModules() {
   for (const [file, key] of [['spatialWorker.js', 'spatialWorker'], ['logicWorker.js', 'logicWorker'],
-    ['particleWorker.js', 'particleWorker'], ['preRenderWorker.js', 'preRenderWorker'], ['lightingWorker.js', 'lightingWorker'], ['pixiWorker.js', 'pixiRenderer']]) {
+    ['miscWorker.js', 'miscWorker'], ['preRenderWorker.js', 'preRenderWorker'], ['lightingWorker.js', 'lightingWorker'], ['pixiWorker.js', 'pixiRenderer']]) {
     await loadWorker(file, key);
   }
   const namespaces = new Map();

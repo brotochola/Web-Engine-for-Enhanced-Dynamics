@@ -24,7 +24,7 @@ import { Worker } from 'node:worker_threads';
 
 import {
   RENDERER_STATS,
-  PARTICLE_STATS,
+  MISC_STATS,
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
@@ -41,7 +41,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const SCHEMAS = [
   ['RENDERER_STATS', RENDERER_STATS],
-  ['PARTICLE_STATS', PARTICLE_STATS],
+  ['MISC_STATS', MISC_STATS],
   ['PHYSICS_STATS', PHYSICS_STATS],
   ['SPATIAL_STATS', SPATIAL_STATS],
   ['LOGIC_STATS', LOGIC_STATS],
@@ -85,7 +85,7 @@ test('multi-worker buffer sizes cover the stride', () => {
   // sceneSharedBuffers allocates BUFFER_SIZE / BUFFER_SIZE_PER_WORKER floats.
   // If those were left at the old stride the new fields would not be published.
   assert.equal(RENDERER_STATS.BUFFER_SIZE, RENDERER_STATS.STRIDE_FLOATS * 4);
-  assert.equal(PARTICLE_STATS.BUFFER_SIZE, PARTICLE_STATS.STRIDE_FLOATS * 4);
+  assert.equal(MISC_STATS.BUFFER_SIZE, MISC_STATS.STRIDE_FLOATS * 4);
   assert.equal(PHYSICS_STATS.BUFFER_SIZE, PHYSICS_STATS.STRIDE_FLOATS * 4);
   assert.equal(PRE_RENDER_STATS.BUFFER_SIZE, PRE_RENDER_STATS.STRIDE_FLOATS * 4);
   assert.equal(PRE_RENDER_STATS.BUFFER_SIZE_PER_WORKER, PRE_RENDER_STATS.STRIDE_FLOATS * 4);
@@ -279,7 +279,7 @@ test('every worker publishes its frame meters with detailed stats off', async ()
   for (const [file, key, schema] of [
     ['spatialWorker.js', 'spatialWorker', SPATIAL_STATS],
     ['logicWorker.js', 'logicWorker', LOGIC_STATS],
-    ['particleWorker.js', 'particleWorker', PARTICLE_STATS],
+    ['miscWorker.js', 'miscWorker', MISC_STATS],
     ['preRenderWorker.js', 'preRenderWorker', PRE_RENDER_STATS],
     ['lightingWorker.js', 'lightingWorker', LIGHTING_STATS],
   ]) {

@@ -13,8 +13,8 @@ import {
 } from '../../src/util/navRequestRing.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
-// E-213: NavGrid's path and flowfield requests go to the particle worker through a ring per logic worker instead of a
-// postMessage each (10 % of the particle worker in astarStressScene). A full ring leaves the request to the message.
+// E-213: NavGrid's path and flowfield requests go to the misc worker through a ring per logic worker instead of a
+// postMessage each (10 % of the misc worker in astarStressScene). A full ring leaves the request to the message.
 
 test('records come out in order, flowfields marked; a full ring refuses and keeps what it holds', () => {
   const buf = createNavRequestRings(2);
@@ -78,9 +78,9 @@ test("NavGrid's requests take the ring, and the message only when it is full", {
   }
 });
 
-test('the particle worker drains the rings into its queues at the start of its nav step', { concurrency: false }, async () => {
+test('the misc worker drains the rings into its queues at the start of its nav step', { concurrency: false }, async () => {
   makeGrid();
-  const pw = await loadWorker('particleWorker.js', 'particleWorker');
+  const pw = await loadWorker('miscWorker.js', 'miscWorker');
   const buf = createNavRequestRings(2);
   pw._navRings = bindNavRequestRings(buf);
   pw.navEnabled = true;

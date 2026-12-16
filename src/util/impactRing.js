@@ -1,13 +1,13 @@
-// impactRing.js — bullet impacts from the particle worker to the logic workers (N-129).
+// impactRing.js — bullet impacts from the misc worker to the logic workers (N-129).
 //
-// The particle worker ticks the bullets on its loop and each logic worker runs onGotShot on its own. They used to share
+// The misc worker ticks the bullets on its loop and each logic worker runs onGotShot on its own. They used to share
 // one batch: the tick wrote the frame's impacts over the last ones and moved a sequence number, and a logic worker took
 // the batch whose number it had not seen. A logic worker that missed a particle frame lost that frame's impacts, and one
 // reading while the next batch was written could read a mix of the two.
 //
 // Now a ring of impact records, IMPACT_FLOATS floats each (entity, damage, x, y, owner, then the shooter's type in 8 bits
 // and the low 16 of the entity's life above them: 24 bits, all that a float32 holds exactly), after a header
-// whose word 0 counts the impacts ever published (an int32 that wraps). The particle worker (its one writer) writes a
+// whose word 0 counts the impacts ever published (an int32 that wraps). The misc worker (its one writer) writes a
 // frame's impacts after the last ones and then publishes the count; each logic worker reads from where it stopped up to
 // the published count. The ring holds RING_FRAMES frames of the most impacts a frame keeps, so a logic worker up to that
 // many particle frames behind loses nothing; one further behind loses the oldest, and says so.

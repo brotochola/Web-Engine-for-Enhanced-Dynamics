@@ -40,7 +40,7 @@ export default [
           // E-250: typed arrays whose class follows the pool's or the entity id's width (Uint16Array or Uint32Array), so
           // they are born in initialize: declared earlier as null or a guessed class, V8 would type the field Any (E-71).
           bornInBoot: {
-            ParticleWorker: ['visibleDecorationsData'],
+            MiscWorker: ['visibleDecorationsData'],
             LogicWorker: ['_tickAllScratch'],
           },
           // Fields a method writes by name (`this[key] = …`): PW-8's keyed columns, the lathe casters' two passes, the walls'

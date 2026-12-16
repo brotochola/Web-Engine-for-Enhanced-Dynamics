@@ -9,7 +9,7 @@ import { loadWorker } from '../bench/workerHarness.mjs';
 // whole pause as idle (seconds), and every save pauses now (pauseAndSettle).
 
 test('the first frame after resume does not report the pause as idle', async () => {
-  const w = await loadWorker('particleWorker.js', 'particleWorker');
+  const w = await loadWorker('miscWorker.js', 'miscWorker');
   w.usesCustomScheduler = true; // resume() must not start a real loop here
   w.update = () => {};
   w.reportFPS = () => {};

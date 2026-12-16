@@ -68,7 +68,7 @@ test('a kernel that ran on one VM only has no limit and is not called moved; one
 });
 
 test('a scene\'s workers: the median of a VM\'s pairs, the VMs\' mean and limit; idle workers and failed scenes apart', () => {
-  const runs = (logic, pixi) => logic.map((v, i) => ({ ms: { logic: v, renderer: pixi[i], particle: 0.02 } }));
+  const runs = (logic, pixi) => logic.map((v, i) => ({ ms: { logic: v, renderer: pixi[i], misc: 0.02 } }));
   const scene = (b) => ({ scene: 'boids', query: '', a: runs([2, 2, 2], [1, 1, 1]), b: runs([b, b, 9], [1, 1.01, 0.99]) });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'weed-measure-'));
   try {
@@ -84,7 +84,7 @@ test('a scene\'s workers: the median of a VM\'s pairs, the VMs\' mean and limit;
     assert.ok(Math.abs(logic.medianPct - logic.meanPct) < 0.5, `median ${logic.medianPct}`);
     assert.ok(Math.abs(logic.log) > logic.limit);
     assert.ok(Math.abs(rows.find((r) => r.worker === 'renderer').meanPct) < 0.01);
-    assert.equal(rows.some((r) => r.worker === 'particle'), false, 'idle on both sides');
+    assert.equal(rows.some((r) => r.worker === 'misc'), false, 'idle on both sides');
     assert.deepEqual(failed, { 'linux|gone': 'a: exit 1' });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

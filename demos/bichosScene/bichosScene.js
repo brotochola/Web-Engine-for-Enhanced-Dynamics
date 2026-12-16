@@ -276,7 +276,7 @@ export class BichosScene extends WEED.Scene {
     }
     console.log(`Physics: ${getSmoothedFPS(smoothing.physics)} FPS`);
     console.log(`Renderer: ${getSmoothedFPS(smoothing.renderer)} FPS`);
-    console.log(`Particle: ${getSmoothedFPS(smoothing.particle)} FPS`);
+    console.log(`Misc: ${getSmoothedFPS(smoothing.misc)} FPS`);
     for (let i = 0; i < smoothing.logic.length; i++) {
       console.log(`Logic ${i}: ${getSmoothedFPS(smoothing.logic[i])} FPS`);
     }

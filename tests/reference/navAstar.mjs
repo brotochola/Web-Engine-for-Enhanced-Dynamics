@@ -3,7 +3,7 @@
  * (E-207) became the only search, with the scratch it searched in. Kept as the parity reference the kernel is tested
  * against (navAstarWasm.test.js, astarKernel.mjs); the engine does not use it.
  *
- * The A* search behind NavGrid paths (the particle worker's computePath): 8 directions, costs 10 and 14, the octile
+ * The A* search behind NavGrid paths (the misc worker's computePath): 8 directions, costs 10 and 14, the octile
  * heuristic, on the walkability grid. The flowfield searches in navFlowfield.wasm.
  *
  * N-137: the open set is a binary heap with a position per cell, so a cell whose cost falls while it waits moves up

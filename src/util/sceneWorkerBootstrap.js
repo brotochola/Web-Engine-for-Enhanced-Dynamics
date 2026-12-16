@@ -78,7 +78,7 @@ function createSceneWorkerInstances(scene, makeWorker) {
   }
 
   scene.workers.renderer = makeWorker('pixiWorker');
-  scene.workers.particle = makeWorker('particleWorker');
+  scene.workers.misc = makeWorker('miscWorker');
   const preRenderWorker = makeWorker('preRenderWorker');
   preRenderWorker.name = 'preRender';
   scene.workers.preRenderWorkers.push(preRenderWorker);
@@ -89,7 +89,7 @@ function createSceneWorkerInstances(scene, makeWorker) {
   }
 
   scene.workers.renderer.name = 'renderer';
-  scene.workers.particle.name = 'particle';
+  scene.workers.misc.name = 'misc';
 
   // DX-CUSTOMWORKER: a worker per copy of each static customWorkers class, every one running the host
   // (workers/customWorkerHost.js), named after its class and copy (WeatherWorker0).
@@ -224,7 +224,7 @@ export function buildSceneSharedBuffers(scene) {
     entityPosData: scene.buffers.entityPosData,
     spatialOwnership: scene.buffers.spatialOwnership || null,
     rendererStats: scene.buffers.rendererStats,
-    particleStats: scene.buffers.particleStats,
+    miscStats: scene.buffers.miscStats,
     physicsStats: scene.buffers.physicsStats,
     spatialStats: scene.buffers.spatialStats,
     logicStats: scene.buffers.logicStats,
@@ -312,7 +312,7 @@ function bundleEngineShaders() {
 function bootedWorkers(scene) {
   const w = scene.workers;
   return [
-    ...w.spatialWorkers, ...w.logicWorkers, w.renderer, w.particle, ...w.preRenderWorkers, w.lighting, ...(w.customWorkers || []),
+    ...w.spatialWorkers, ...w.logicWorkers, w.renderer, w.misc, ...w.preRenderWorkers, w.lighting, ...(w.customWorkers || []),
   ].filter(Boolean);
 }
 
@@ -576,7 +576,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     // E-76 W9: the render-queue memory, for pre-render's pack kernel.
     renderQueueMemory: scene.renderQueueMemory?.memory || null,
     renderQueueLayout: scene.renderQueueMemory?.layout || null,
-    // W14: the navigation memory (the nav buffer and the flowfield's scratch), for the particle worker.
+    // W14: the navigation memory (the nav buffer and the flowfield's scratch), for the misc worker.
     navigationMemory: scene.navigationMemory?.memory || null,
     navigationLayout: scene.navigationMemory?.layout || null,
   };
@@ -606,7 +606,7 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
   const numberOfSpatialWorkers = scene.config.spatial.numberOfSpatialWorkers;
   const physicsIndex = numberOfSpatialWorkers;
   const rendererIndex = numberOfSpatialWorkers + 1;
-  const particleIndex = numberOfSpatialWorkers + 2;
+  const miscIndex = numberOfSpatialWorkers + 2;
   const logicStartIndex = numberOfSpatialWorkers + 3;
   const spatialStartIndex = 0;
 
@@ -665,22 +665,22 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     );
   }
 
-  debugWorkerLog('[Scene]   → Initializing particle worker...');
-  const mainToParticleChannel = new MessageChannel();
-  const mainThreadNavPort = mainToParticleChannel.port1;
-  const particleWorkerNavPort = mainToParticleChannel.port2;
-  const particlePorts = workerPorts.particle || {};
-  particlePorts.mainThread = particleWorkerNavPort;
+  debugWorkerLog('[Scene]   → Initializing misc worker...');
+  const mainToMiscChannel = new MessageChannel();
+  const mainThreadNavPort = mainToMiscChannel.port1;
+  const miscWorkerNavPort = mainToMiscChannel.port2;
+  const miscPorts = workerPorts.misc || {};
+  miscPorts.mainThread = miscWorkerNavPort;
 
   postWorkerInitMessage(
-    scene.workers.particle,
+    scene.workers.misc,
     initData,
     {
-      workerPorts: particlePorts,
-      frameRateIndex: particleIndex,
-      frameClockSlot: frameClockSlot('particle'),
+      workerPorts: miscPorts,
+      frameRateIndex: miscIndex,
+      frameClockSlot: frameClockSlot('misc'),
     },
-    getPortTransferables(particlePorts)
+    getPortTransferables(miscPorts)
   );
 
   if (scene.config.navigation.enabled) {

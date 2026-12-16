@@ -68,7 +68,7 @@ import { Grid } from '../core/grid.js';
 import { DebugDraw } from '../core/debug/debugDraw.js';
 import {
   RENDERER_STATS,
-  PARTICLE_STATS,
+  MISC_STATS,
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
@@ -438,7 +438,7 @@ function initializeBulletBuffers(scene) {
   const BulletSlot = PoolSlotArray(maxBullets);
   buffers.activeBulletsData = new SharedArrayBuffer((1 + maxBullets) * BulletSlot.BYTES_PER_ELEMENT);
 
-  // N-129: the impacts go to the logic workers through a ring (impactRing.js): each reads what the particle worker
+  // N-129: the impacts go to the logic workers through a ring (impactRing.js): each reads what the misc worker
   // published since its last read, so a logic worker that misses a particle frame keeps that frame's impacts.
   buffers.impactBuffer = new SharedArrayBuffer(impactRingBytes(maxImpactsPerFrame));
 
@@ -1466,7 +1466,7 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   }
 
   buffers.rendererStats = new SharedArrayBuffer(RENDERER_STATS.BUFFER_SIZE);
-  buffers.particleStats = new SharedArrayBuffer(PARTICLE_STATS.BUFFER_SIZE);
+  buffers.miscStats = new SharedArrayBuffer(MISC_STATS.BUFFER_SIZE);
   buffers.physicsStats = new SharedArrayBuffer(PHYSICS_STATS.BUFFER_SIZE);
   buffers.spatialStats = new SharedArrayBuffer(
     SPATIAL_STATS.BUFFER_SIZE_PER_WORKER * numberOfSpatialWorkers

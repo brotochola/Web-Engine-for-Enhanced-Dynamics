@@ -6,7 +6,7 @@
 //
 // DX-GPUBULLETS: a bullet is drawn as a GPU particle, a call of one into the shooter's ring (GpuParticles._emitBullet):
 // a streak that grows out of the muzzle, keeps its length in flight and drains into where it ended. The hit test stays on
-// the CPU (the particle worker's tick, wasm/bulletTick.c, a ray from its last place to this one); the GPU is told only
+// the CPU (the misc worker's tick, wasm/bulletTick.c, a ray from its last place to this one); the GPU is told only
 // when a bullet ends, in the table of ends (bulletEnds.js): a hit, its lifespan, a despawn.
 
 import { BulletComponent } from '../components/bulletComponent.js';
@@ -122,9 +122,9 @@ export class BulletPool extends SharedAtomicPool {
   static slotIdsFromMax = true;
   static _warnedPoolExhausted = false;
   static _tickResult = { activeCount: 0, impactWrite: 0 };
-  /** W19: the bullet tick kernel (bulletTickClient.js), bound by the particle worker on the engine block. */
+  /** W19: the bullet tick kernel (bulletTickClient.js), bound by the misc worker on the engine block. */
   static _wasm = null;
-  /** DX-GPUBULLETS: the table of ends (bindBulletEnds), bound where it is written: the particle worker. Null elsewhere. */
+  /** DX-GPUBULLETS: the table of ends (bindBulletEnds), bound where it is written: the misc worker. Null elsewhere. */
   static _ends = null;
   /** The engine's bullet, every default: Predator's tracer. */
   static DEFAULT = 0;
@@ -287,8 +287,8 @@ export class BulletPool extends SharedAtomicPool {
   }
 
   /**
-   * End bullet `i` now: it hits nothing more, and the GPU drains its streak from where it is. From the particle worker
-   * at once; from any other thread at the particle worker's next tick (despawnAsked).
+   * End bullet `i` now: it hits nothing more, and the GPU drains its streak from where it is. From the misc worker
+   * at once; from any other thread at the misc worker's next tick (despawnAsked).
    */
   static despawn(i) {
     if (i < 0 || i >= this.maxCount) return;
@@ -304,7 +304,7 @@ export class BulletPool extends SharedAtomicPool {
   }
 
   /**
-   * The particle worker's: bullet `i` ended at (x, y), told to the GPU as ms after its birth (its distance from the
+   * The misc worker's: bullet `i` ended at (x, y), told to the GPU as ms after its birth (its distance from the
    * muzzle over its speed, so the drawn head stops there whatever the clocks did).
    * @private
    */
@@ -320,7 +320,7 @@ export class BulletPool extends SharedAtomicPool {
   }
 
   /**
-   * The particle worker's, each frame, over the live bullets (`activeData`, [count, index, ...]): those a lifespan or a
+   * The misc worker's, each frame, over the live bullets (`activeData`, [count, index, ...]): those a lifespan or a
    * despawn ended (`asked`: only despawns, before the tick moves them), told to the GPU and freed. Returns how many it
    * freed. The list is not compacted: the next tick builds it again.
    */
@@ -405,7 +405,7 @@ export class BulletPool extends SharedAtomicPool {
     return this._tickResult;
   }
 
-  /** The ends written this frame, to the renderer (the particle worker, after its tick). */
+  /** The ends written this frame, to the renderer (the misc worker, after its tick). */
   static publishEnds() {
     if (this._ends !== null) publishBulletEnds(this._ends);
   }

@@ -6,7 +6,7 @@ import '../../tests/helpers/registerWebRoot.mjs';
 
 // The LPC Blast demo (demos/lpcBlastScene): the people it loads (demos/img/lpc), only with the actions it plays, the
 // body parts a burst throws (their atlas frames and where they start on the body, from the real files), each part's
-// spin (the particle worker stamps it turned as it lands, after the blood), the guts (pink, a burst only) and the blood
+// spin (the GPU stamps it turned as it lands, after the blood), the guts (pink, a burst only) and the blood
 // and their heading, a burst in the air, the red bleeding in flight, on landing and on hits, the gore layer (every emit
 // goes into it with a lifespan past its flight, and its ring holds 300 people bursting at once) and the knobs' defaults
 // against the blasts' kicks. The flight, the push, the hits, the light and the stains are seen in Chromium.

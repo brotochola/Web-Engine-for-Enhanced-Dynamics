@@ -1,6 +1,6 @@
 # Decal stamp optimization hypotheses
 
-Falsifiable claims for speeding up blood-decal stamping — `src/util/decalStamp.js` (`stampParticleToTileBuffers`; since `426aa630` it is `Decal.stampToTileBuffers` in [`src/core/decal.js`](../../../src/core/decal.js)), [`src/workers/particleWorker.js`](../../../src/workers/particleWorker.js) (`stampCollectedParticles`), and [`src/core/particleEmitter.js`](../../../src/core/particleEmitter.js) (`stampDecal`). Test **headless only** with the three-layer protocol below (Wave A of [`FEATURE_HYP_PROGRAM.md`](./FEATURE_HYP_PROGRAM.md)).
+Falsifiable claims for speeding up blood-decal stamping — `src/util/decalStamp.js` (`stampParticleToTileBuffers`; since `426aa630` it is `Decal.stampToTileBuffers` in [`src/core/decal.js`](../../../src/core/decal.js)), [`src/workers/particleWorker.js`](../../../src/workers/miscWorker.js) (`stampCollectedParticles`), and [`src/core/particleEmitter.js`](../../../src/core/particleEmitter.js) (`stampDecal`). Test **headless only** with the three-layer protocol below (Wave A of [`FEATURE_HYP_PROGRAM.md`](./FEATURE_HYP_PROGRAM.md)).
 
 ## Protocol (always headless)
 

@@ -37,6 +37,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 
 import { normalizeUrl } from './cpuTraceLib.mjs';
+import { workerKind } from './workerKinds.mjs';
 import { isCli, parseArgs } from './microbenchHelpers.mjs';
 
 /** V8 16's defaults (d8 --help): what a callee may weigh to be inlined. */
@@ -281,8 +282,9 @@ export async function readIsolateLog(file) {
 export function isolateKind(iso) {
   const urls = [...iso.scripts.values()].map((s) => s.url);
   for (const u of urls) {
-    const w = /\/workers\/(logic|spatial|preRender|pixi|particle)Worker\.js$/.exec(u);
-    if (w) return w[1];
+    // particleWorker.js: the misc worker in a log of a revision before its rename (workerKinds.mjs).
+    const w = /\/workers\/(logic|spatial|preRender|pixi|misc|particle)Worker\.js$/.exec(u);
+    if (w) return workerKind(w[1]);
   }
   if (urls.some((u) => /\/box2d\/(weedjsPost|box2dWasm|physicsHostImpl)\.js$/.test(u))) return 'physics';
   if (urls.some((u) => u.startsWith('/src/'))) return 'main';

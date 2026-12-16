@@ -90,10 +90,10 @@ export class Grid {
   // SST-21: the spatial workers build a list for every entity with a visualRange (Collider.visualRange > 0), and with
   // walls (lighting.walls) for a light that casts on an entity without one; the rows of the others stay clear.
 
-  // ===== CELL SLEEPING STATE (Single Buffer - Written by particle_worker) =====
+  // ===== CELL SLEEPING STATE (Single Buffer - Written by misc_worker) =====
   // Layout: One Uint8 per cell (0 = awake, 1 = sleeping)
   // A cell is sleeping if ALL entities in it are either sleeping or static
-  // Written by particle_worker, read by all workers for optimization
+  // Written by misc_worker, read by all workers for optimization
   static _cellSleepingBuffer = null; // SharedArrayBuffer
   static _cellSleepingData = null; // Uint8Array view
 
@@ -502,7 +502,7 @@ export class Grid {
   }
 
   // =============================================================================
-  // CELL SLEEPING STATE ACCESS (Written by particle_worker, Read by all workers)
+  // CELL SLEEPING STATE ACCESS (Written by misc_worker, Read by all workers)
   // =============================================================================
 
   /**
@@ -526,7 +526,7 @@ export class Grid {
 
   /**
    * Set sleeping state of a cell
-   * IMPORTANT: Only particle_worker should write to this buffer
+   * IMPORTANT: Only misc_worker should write to this buffer
    * @param {number} cellIndex - Cell index
    * @param {number} sleeping - 0 = awake, 1 = sleeping
    */

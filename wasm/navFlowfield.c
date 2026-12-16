@@ -1,5 +1,5 @@
-/* The particle worker's flowfield (E-76 W14): ParticleWorker.computeFlowfield
-   (src/workers/particleWorker.js) for one target cell, from scratch.reset() to the smoothed vectors. The
+/* The misc worker's flowfield (E-76 W14): MiscWorker.computeFlowfield
+   (src/workers/miscWorker.js) for one target cell, from scratch.reset() to the smoothed vectors. The
    same search: Dijkstra over distance buckets (bucket min(distance, maxDistance), the last one a catch-all
    popped in list order), a cell joining a bucket at its head and leaving it from where it is, the head of
    the lowest bucket popped next, the eight neighbours in NAV_DX/NAV_DY order at cost 10 or 14, a strictly

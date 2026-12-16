@@ -98,7 +98,7 @@ export function getGameObjectWorkerContext() {
   if (typeof self === 'undefined') return null;
   return (
     self.logicWorker ||
-    self.particleWorker ||
+    self.miscWorker ||
     self.pixiRenderer ||
     self.physicsWorker ||
     self.spatialWorker ||

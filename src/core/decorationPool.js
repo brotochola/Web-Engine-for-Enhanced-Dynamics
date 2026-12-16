@@ -116,7 +116,7 @@ export class DecorationPool extends SharedAtomicPool {
   static slotIdsFromMax = true;
 
   // Compact list of active decoration indices [count, idx0, idx1, ...]
-  // Maintained incrementally by spawn/despawn (its count: getActiveCount, the particle worker's ACTIVE_DECORATIONS)
+  // Maintained incrementally by spawn/despawn (its count: getActiveCount, the misc worker's ACTIVE_DECORATIONS)
   // Uint16Array, or Uint32Array past 65 535 decorations (E-129), like the attachment table.
   static activeDecorationsData = null;
   static _activeListLock = null;

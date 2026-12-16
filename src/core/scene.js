@@ -123,7 +123,7 @@ import { Ray } from './ray.js';
 import { DebugDraw } from './debug/debugDraw.js';
 import {
   RENDERER_STATS,
-  PARTICLE_STATS,
+  MISC_STATS,
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
@@ -404,7 +404,7 @@ class Scene extends SceneCore {
       logicWorkers: [],
       physics: null,
       renderer: null,
-      particle: null,
+      misc: null,
       preRenderWorkers: [],
       // LW-5: the lighting worker, in a scene whose light is on with shadows or walls (_usesLightingWorker); else null.
       lighting: null,
@@ -477,8 +477,8 @@ class Scene extends SceneCore {
         this.workerReadyStates[workerName] = false;
       }
     }
-    // Particle worker always runs - it handles bullets, navigation, derived properties
-    this.workerReadyStates.particle = false;
+    // Misc worker always runs - it handles bullets, navigation, derived properties
+    this.workerReadyStates.misc = false;
 
     this.workerReadyStates.preRender = false;
 
@@ -532,7 +532,7 @@ class Scene extends SceneCore {
       gridCounts: null,
       // Worker stat buffers (strided SharedArrayBuffers for detailed metrics)
       rendererStats: null,
-      particleStats: null,
+      miscStats: null,
       physicsStats: null,
       spatialStats: null,
       logicStats: null,
@@ -628,7 +628,7 @@ class Scene extends SceneCore {
         visibleEntities: 0,
         visibleParticles: 0,
       },
-      particle: { fps: 0 },
+      misc: { fps: 0 },
     };
     // Initialize spatial worker stats
     for (let i = 0; i < this.numberOfSpatialWorkers; i++) {
@@ -1168,11 +1168,10 @@ class Scene extends SceneCore {
   }
 
   /**
-   * @returns {boolean} Whether the particle worker is needed
-   * Particle worker handles more than particles: lighting, shadows, flashes, entity visibility
+   * @returns {boolean} Whether the misc worker is needed
    */
-  get needsParticleWorker() {
-    return true; // Always run particle worker - it handles lighting, shadows, visibility, etc.
+  get needsMiscWorker() {
+    return true; // Always run misc worker - it handles lighting, shadows, visibility, etc.
   }
 
   /** @returns {boolean} Whether shadows are enabled */
@@ -2056,7 +2055,7 @@ class Scene extends SceneCore {
   }
 
   /**
-   * Build texture metadata for render queue system (atlas/textureMetadata.js): the tables particle_worker computes
+   * Build texture metadata for render queue system (atlas/textureMetadata.js): the tables misc_worker computes
    * globalTextureId with and pixi_worker finds a texture with.
    */
   buildTextureMetadata() {
@@ -2079,22 +2078,22 @@ class Scene extends SceneCore {
       connections.push({ from: `logic${i}`, to: 'logic0' });
     }
 
-    // Connect all logic workers to particle worker
-    // Logic workers send pathfinding requests, particle worker computes and writes to SAB
+    // Connect all logic workers to misc worker
+    // Logic workers send pathfinding requests, misc worker computes and writes to SAB
     for (let i = 0; i < this.numberOfLogicWorkers; i++) {
-      connections.push({ from: `logic${i}`, to: 'particle' });
+      connections.push({ from: `logic${i}`, to: 'misc' });
     }
 
-    // Connect particle worker to all logic workers for bullet impact events (each processes targetId % workers)
+    // Connect misc worker to all logic workers for bullet impact events (each processes targetId % workers)
     for (let i = 0; i < this.numberOfLogicWorkers; i++) {
-      connections.push({ from: 'particle', to: `logic${i}` });
+      connections.push({ from: 'misc', to: `logic${i}` });
     }
 
     // DX-CUSTOMWORKER: each custom worker copy reaches every logic worker, for its spawns and despawns (the messages the
-    // page posts for its own, on a port), and the particle worker, for NavGrid's requests as a logic worker sends them.
+    // page posts for its own, on a port), and the misc worker, for NavGrid's requests as a logic worker sends them.
     for (const { workerName } of this.customWorkerCopies) {
       for (let i = 0; i < this.numberOfLogicWorkers; i++) connections.push({ from: workerName, to: `logic${i}` });
-      connections.push({ from: workerName, to: 'particle' });
+      connections.push({ from: workerName, to: 'misc' });
     }
 
     return setupWorkerCommunication(connections);
@@ -2523,8 +2522,8 @@ class Scene extends SceneCore {
    */
   async _drawPausedStart() {
     // LW-5: the lighting worker (when the scene has one) between pre-render and the renderer, as in stepFrame.
-    const { particle, preRenderWorkers, lighting, renderer } = this.workers;
-    for (const group of [[particle], preRenderWorkers, [lighting], [renderer]]) {
+    const { misc, preRenderWorkers, lighting, renderer } = this.workers;
+    for (const group of [[misc], preRenderWorkers, [lighting], [renderer]]) {
       if (!this.state.pause) return;
       await this._stepWorkerGroup(group, NO_TIME_MS);
     }
@@ -2550,7 +2549,7 @@ class Scene extends SceneCore {
     await this._stepWorkerGroup(this.workers.logicWorkers, dt);
     await this._stepWorkerGroup(this.workers.physics ? [this.workers.physics] : [], dt);
     await this._stepWorkerGroup(this.workers.spatialWorkers, dt);
-    await this._stepWorkerGroup(this.workers.particle ? [this.workers.particle] : [], dt);
+    await this._stepWorkerGroup(this.workers.misc ? [this.workers.misc] : [], dt);
     await this._stepWorkerGroup(this.workers.preRenderWorkers, dt);
     // LW-5: the lighting worker after pre-render, before Pixi (none without it).
     await this._stepWorkerGroup(this.workers.lighting ? [this.workers.lighting] : [], dt);
@@ -2685,7 +2684,7 @@ class Scene extends SceneCore {
     const logicCount = this.config.logic?.numberOfLogicWorkers || 1;
     return {
       physics: one(this.buffers.physicsStats, PHYSICS_STATS.STEP_MS),
-      particle: one(this.buffers.particleStats, PARTICLE_STATS.STEP_MS),
+      misc: one(this.buffers.miscStats, MISC_STATS.STEP_MS),
       renderer: one(this.buffers.rendererStats, RENDERER_STATS.STEP_MS),
       preRender: one(this.buffers.preRenderStats, PRE_RENDER_STATS.STEP_MS),
       // LW-5: 0 in a scene without the lighting worker.
@@ -3028,13 +3027,13 @@ class Scene extends SceneCore {
     const kept = [];
     for (const worker of w.spatialWorkers) kept.push(['spatialWorker', worker]);
     for (const worker of w.logicWorkers) kept.push(['logicWorker', worker]);
-    if (w.particle) kept.push(['particleWorker', w.particle]);
+    if (w.misc) kept.push(['miscWorker', w.misc]);
     for (const worker of w.preRenderWorkers) kept.push(['preRenderWorker', worker]);
     if (w.lighting) kept.push(['lightingWorker', w.lighting]);
     if (w.renderer) kept.push(['pixiWorker', w.renderer]);
     w.spatialWorkers = [];
     w.logicWorkers = [];
-    w.particle = null;
+    w.misc = null;
     w.preRenderWorkers = [];
     w.lighting = null;
     w.renderer = null;

@@ -2768,7 +2768,7 @@ export class GameObject {
   }
 
   /**
-   * Attach a visual-only decoration to this entity (DecorationPool; resolved in particle_worker).
+   * Attach a visual-only decoration to this entity (DecorationPool; resolved in misc_worker).
    * @param {string} texture - bigAtlas texture name
    * @param {number} localX
    * @param {number} localY

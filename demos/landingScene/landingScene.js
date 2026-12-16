@@ -304,7 +304,7 @@ export class LandingScene extends Scene {
     const logicN = w.logicWorkers.length;
     const physicsN = w.physics ? this.config.physics.numberOfPhysicsWorkers : 0;
     const threads =
-      1 + logicN + w.spatialWorkers.length + w.preRenderWorkers.length + (w.particle ? 1 : 0) + (w.renderer ? 1 : 0) +
+      1 + logicN + w.spatialWorkers.length + w.preRenderWorkers.length + (w.misc ? 1 : 0) + (w.renderer ? 1 : 0) +
       physicsN;
     const fmt = (n) => n.toLocaleString('en-US');
     // [label, key in readWorkerStepMs, workers it sums]
@@ -312,7 +312,7 @@ export class LandingScene extends Scene {
       ['main thread', 'main', 1],
       [`logic ×${logicN}`, 'logic', logicN],
       [`physics ×${physicsN}`, 'physics', 1],
-      ['particles', 'particle', 1],
+      ['misc', 'misc', 1],
       ['pre-render', 'preRender', 1],
       ['renderer', 'renderer', 1],
     ];

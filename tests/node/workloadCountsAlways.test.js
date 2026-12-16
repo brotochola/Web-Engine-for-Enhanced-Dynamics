@@ -54,9 +54,9 @@ test('physics writes BODY_COUNT / AWAKE / MOVED before the detailed-stats gate',
 });
 
 test('particle writes ACTIVE_BULLETS and ACTIVE_DECORATIONS before the detailed-stats gate, and no decal stat', () => {
-  const block = reportBlock(readSrc('src/workers/particleWorker.js'), 'reportFPS() {');
-  const bullets = block.indexOf('PARTICLE_STATS.ACTIVE_BULLETS');
-  const decos = block.indexOf('PARTICLE_STATS.ACTIVE_DECORATIONS');
+  const block = reportBlock(readSrc('src/workers/miscWorker.js'), 'reportFPS() {');
+  const bullets = block.indexOf('MISC_STATS.ACTIVE_BULLETS');
+  const decos = block.indexOf('MISC_STATS.ACTIVE_DECORATIONS');
   const gate = block.indexOf('if (!this.collectDetailedStats) return;');
   assert.ok(bullets >= 0 && decos >= 0 && gate >= 0);
   assert.ok(bullets < gate && decos < gate);

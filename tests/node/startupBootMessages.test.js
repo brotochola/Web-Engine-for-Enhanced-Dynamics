@@ -170,7 +170,7 @@ test('the page: a boot to every engine worker at once (the canvas in the rendere
 
     const workers = RecordingWorker.made;
     const byName = Object.fromEntries(workers.map((w) => [w.name, w]));
-    assert.deepEqual(Object.keys(byName).sort(), ['logic0', 'logic1', 'particle', 'preRender', 'renderer', 'spatial0', 'spatial1']);
+    assert.deepEqual(Object.keys(byName).sort(), ['logic0', 'logic1', 'misc', 'preRender', 'renderer', 'spatial0', 'spatial1']);
     assert.equal(scene.workers.physics, null, 'no physics worker without physics');
     const scripts = collectWorkerScriptsToLoad(scene, '');
     for (const w of workers) {

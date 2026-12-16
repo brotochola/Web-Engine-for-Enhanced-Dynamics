@@ -191,7 +191,7 @@ of the worker whose hot path changed. Four cases replace that default:
 - **Physics with sync queries.** Physics answers sync queries inside the step and between steps, when a
   request wakes it (`QUERY_WAKE_MS`, not in `STEP_MS`). On a scene with sync queries the primary is
   `STEP_MS + QUERY_WAKE_MS`.
-- **A worker that runs against a deadline.** The particle worker's flowfield search fills a fixed budget,
+- **A worker that runs against a deadline.** The misc worker's flowfield search fills a fixed budget,
   so its step cannot fall: a faster search computes more. The claim is a throughput, higher is better:
   `--owner FLOWFIELDS_COMPUTED` (the keys that move with it, such as `FLOWFIELDS_SERVICED`, are muted
   from the load check).

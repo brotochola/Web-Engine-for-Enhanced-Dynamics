@@ -8,7 +8,7 @@
  *
  * A stamp's size, centre and turn are wasm/decalStamp.c's: the frame's packed (trimmed) picture, w × h px times scaleX,
  * scaleY, centred on (x, y), turned by (rotC, rotS) clockwise on screen, mirrored by a negative scale; the tiles reached
- * are those its turned box overlaps. Alpha is held at 1 at most, as the particle worker held it, and a stamp of alpha 0
+ * are those its turned box overlaps. Alpha is held at 1 at most, as the misc worker held it, and a stamp of alpha 0
  * or of no size draws nothing. The picture is the atlas's, sampled as the atlas samples (decalStamp.frag.glsl).
  *
  * Each page's instances are a Float32Array reused frame after frame and grown by doubling, so a stamp writes numbers

@@ -178,7 +178,7 @@ const PARENT_SORT_KEY = new Float64Array(2);
  * PreRenderWorker - Handles all visual pre-calculations before rendering
  *
  * Responsibilities:
- * 1. Entity visibility; consume decoration/bullet visible lists from particle_worker
+ * 1. Entity visibility; consume decoration/bullet visible lists from misc_worker
  * 2. Animation frame advancement for entities
  * 3. Building main render queue (sortKey for the CPU painter)
  * 4. Building the shadow casters' rows (the sun's, and the stamps for each casting lamp's tile)

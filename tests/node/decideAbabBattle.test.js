@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import { decideAbab, detectionLimits, predatorMetrics } from '../../tests/bench/runPredatorAbab.mjs';
 
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender', 'lighting'];
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'misc', 'preRender', 'lighting'];
 
 /** Pairs where every kind takes `steps[kind]` (A then B per pair) and the battle woke `awakeA`/`awakeB` bodies. */
 function pairsOf(steps, awakeA, awakeB) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// L1: 8-dir bucket Dijkstra matching particle_worker flowfield costs (Wave E).
+// L1: 8-dir bucket Dijkstra matching misc_worker flowfield costs (Wave E).
 //
 //   node tests/bench/navGridMicrobench.mjs
 

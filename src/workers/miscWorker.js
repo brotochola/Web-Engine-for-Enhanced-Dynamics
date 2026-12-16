@@ -1,4 +1,4 @@
-// particle_worker.js - Dedicated worker for bullets and navigation
+// miscWorker.js - Dedicated worker for bullets and navigation
 // Handles: bullet physics, flowfields, A*, walkability, cell sleeping. No decal work (DX-GPUDECALS): Decal.stamp from
 // this worker queues into the ring like every thread's, and the renderer draws it.
 
@@ -14,7 +14,7 @@ import { Query as QueryImport } from '../core/query.js';
 import { Grid as GridImport } from '../core/grid.js';
 import { NavGrid as NavGridImport } from '../core/navGrid.js';
 import { IMPACT_FLOATS, bindImpactRing, publishImpacts } from '../util/impactRing.js';
-import { PARTICLE_STATS, createStatsWriter } from '../util/workersUtils.js';
+import { MISC_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { NAVIGATION_DEFAULTS } from '../util/configDefaults.js';
 import { bindBulletTick } from '../core/bulletTickClient.js';
 import { bindBulletEnds } from '../util/bulletEnds.js';
@@ -226,7 +226,7 @@ class PathRequestQueue {
 }
 
 /**
- * ParticleWorker - Handles bullets, navigation, and derived properties
+ * MiscWorker - Handles bullets, navigation, and derived properties
  *
  * Responsibilities:
  * 1. Bullet physics
@@ -237,7 +237,7 @@ class PathRequestQueue {
  * DX-GPUDECALS: it stamps no decals. A Decal.stamp made here queues into the ring like every thread's, and the
  * renderer draws it (so do the landings of GPU particles).
  */
-class ParticleWorker extends AbstractWorker {
+class MiscWorker extends AbstractWorker {
   constructor(selfRef) {
     super(selfRef);
 
@@ -296,13 +296,13 @@ class ParticleWorker extends AbstractWorker {
   }
 
   /**
-   * Initialize the particle worker
+   * Initialize the misc worker
    */
   async initialize(data) {
-    // console.log('[PARTICLE WORKER] Starting initialize()...');
+    // console.log('[MISC WORKER] Starting initialize()...');
     // Initialize stats buffer
-    if (data.buffers.particleStats) {
-      this.stats = createStatsWriter(data.buffers.particleStats, PARTICLE_STATS);
+    if (data.buffers.miscStats) {
+      this.stats = createStatsWriter(data.buffers.miscStats, MISC_STATS);
     }
 
     this.maxBullets = data.maxBullets || 0;
@@ -317,7 +317,7 @@ class ParticleWorker extends AbstractWorker {
       this._impactRing = bindImpactRing(data.impactBuffer, maxImpacts);
     }
 
-    // console.log(`[PARTICLE WORKER] Decorations: ${this.maxDecorations}, Entities: ${this.globalEntityCount}`);
+    // console.log(`[MISC WORKER] Decorations: ${this.maxDecorations}, Entities: ${this.globalEntityCount}`);
 
     // SST-2: the kernels bind side by side (none needs another's), awaited together at the end of initialize; each
     // one's result is taken where it lands.
@@ -387,13 +387,13 @@ class ParticleWorker extends AbstractWorker {
       // GC OPTIMIZATION: Pre-allocate DataView for nav header reads
       this._navDataView = new DataView(NavGrid._sab);
 
-      // console.log(`[PARTICLE WORKER] Navigation initialized: ${this.gridWidth}x${this.gridHeight} grid`);
+      // console.log(`[MISC WORKER] Navigation initialized: ${this.gridWidth}x${this.gridHeight} grid`);
     }
 
     this.cellSleeping = data.config?.spatial?.cellSleeping === true;
 
     await Promise.all(kernelBinds);
-    // console.log('[PARTICLE WORKER] ✅ Initialize() completed!');
+    // console.log('[MISC WORKER] ✅ Initialize() completed!');
   }
 
   /**
@@ -401,7 +401,7 @@ class ParticleWorker extends AbstractWorker {
    */
   handleWorkerMessage(fromWorker, data) {
     const { type } = data;
-    // console.log(`[PARTICLE WORKER] Received message from ${fromWorker}: ${type}`);
+    // console.log(`[MISC WORKER] Received message from ${fromWorker}: ${type}`);
 
     switch (type) {
       case 'REQUEST_FLOWFIELD': {
@@ -805,25 +805,25 @@ class ParticleWorker extends AbstractWorker {
 
   reportFPS() {
     if (!this.stats) return;
-    this._writeFrameMeters(PARTICLE_STATS);
-    this.stats[PARTICLE_STATS.ACTIVE_BULLETS] = this.activeBulletsData ? this.activeBulletsData[0] : 0;
+    this._writeFrameMeters(MISC_STATS);
+    this.stats[MISC_STATS.ACTIVE_BULLETS] = this.activeBulletsData ? this.activeBulletsData[0] : 0;
     // DX-GPUDECO: the pool's count (this worker no longer copies its list), so a sitting's load keys match.
-    this.stats[PARTICLE_STATS.ACTIVE_DECORATIONS] = DecorationPool.getActiveCount();
+    this.stats[MISC_STATS.ACTIVE_DECORATIONS] = DecorationPool.getActiveCount();
     // E-37. Before the detailed gate, like STEP_MS/IDLE_MS/WAIT_MS: these are three
     // scalar writes, and the whole point is that the nav premises can be checked on a
     // lean run. Gating them would mean E-11, E-12 and E-14 each needed a second
     // detailed-stats sitting just to read a premise, which is exactly the cost this
     // instrument exists to remove.
-    this.stats[PARTICLE_STATS.FLOWFIELDS_COMPUTED] = this.flowfieldsComputedThisFrame;
-    this.stats[PARTICLE_STATS.FLOWFIELDS_SERVICED] = this.flowfieldsServicedThisFrame;
-    this.stats[PARTICLE_STATS.PATHS_COMPUTED] = this.pathsComputedThisFrame;
+    this.stats[MISC_STATS.FLOWFIELDS_COMPUTED] = this.flowfieldsComputedThisFrame;
+    this.stats[MISC_STATS.FLOWFIELDS_SERVICED] = this.flowfieldsServicedThisFrame;
+    this.stats[MISC_STATS.PATHS_COMPUTED] = this.pathsComputedThisFrame;
     if (!this.collectDetailedStats) return;
-    this.stats[PARTICLE_STATS.FLASHES_UPDATED] = 0; // Flash.tick runs on logic workers
-    this.stats[PARTICLE_STATS.ACTIVE_ENTITIES] = this.activeEntitiesData ? this.activeEntitiesData[0] : 0;
-    this.stats[PARTICLE_STATS.TOTAL_ENTITIES] = this.globalEntityCount || 0;
-    this.stats[PARTICLE_STATS.MSG_MS] = this.messageTimeThisFrame;
+    this.stats[MISC_STATS.FLASHES_UPDATED] = 0; // Flash.tick runs on logic workers
+    this.stats[MISC_STATS.ACTIVE_ENTITIES] = this.activeEntitiesData ? this.activeEntitiesData[0] : 0;
+    this.stats[MISC_STATS.TOTAL_ENTITIES] = this.globalEntityCount || 0;
+    this.stats[MISC_STATS.MSG_MS] = this.messageTimeThisFrame;
   }
 }
 
 // Create singleton instance
-self.particleWorker = new ParticleWorker(self);
+self.miscWorker = new MiscWorker(self);

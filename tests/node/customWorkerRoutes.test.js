@@ -141,7 +141,7 @@ test('send: the envelope, the counter of the copy it went to, a workerIndex chos
   assert.throws(() => routes.send(WeatherWorker, 1), /not in the running scene's static customWorkers/);
 });
 
-test('a thread without ports (spatial, particle, pre-render) warns once and sends nothing', () => {
+test('a thread without ports (spatial, misc, pre-render) warns once and sends nothing', () => {
   const rows = parseCustomWorkers([[WeatherWorker]], CustomWorker);
   const routes = new CustomWorkerRoutes();
   routes.bind(tableOf(rows), null);

@@ -185,7 +185,7 @@ export interface GameEngineConfig {
   /** Keep presenting to the canvas while the document is hidden. Default false. */
   presentWhenHidden?: boolean;
   /**
-   * A scene change keeps the engine's spatial, logic, particle, pre-render and renderer workers (their code, compiled
+   * A scene change keeps the engine's spatial, logic, misc, pre-render and renderer workers (their code, compiled
    * modules and kernels; the renderer makes a new Pixi application on the next scene's canvas) and configures them for
    * the next scene, instead of starting new ones. Default true. The engine resets
    * its own state; module-level state of the game's own files stays, in the workers as on the page. false: every
@@ -258,7 +258,7 @@ export interface SceneWorkers {
   logicWorkers: Worker[];
   physics: Worker | null;
   renderer: Worker | null;
-  particle: Worker | null;
+  misc: Worker | null;
   preRender: Worker | null;
   /**
    * LW-5: the lighting worker, present when the resolved config has `lighting.shadows` or `lighting.walls`
@@ -289,7 +289,7 @@ export interface SceneBuffers {
   gridEntities: SharedArrayBuffer | null;
   gridCounts: SharedArrayBuffer | null;
   rendererStats: SharedArrayBuffer | null;
-  particleStats: SharedArrayBuffer | null;
+  miscStats: SharedArrayBuffer | null;
   physicsStats: SharedArrayBuffer | null;
   spatialStats: SharedArrayBuffer | null;
   logicStats: SharedArrayBuffer | null;
@@ -2699,7 +2699,7 @@ export declare class Decal {
    * `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`, radians about its centre (clockwise on screen, as a
    * sprite's; a number or a `{ min, max }` drawn per stamp; upright when left out). `rotC` and `rotS`, both given, win
    * over `rotation`, as emit's: the turn's cosine and sine as they are (e.g. an entity's `forwardX` / `forwardY`), no trig.
-   * Drawn into the floor by the renderer's next frame, from any thread, the particle worker's too. Returns the stamps
+   * Drawn into the floor by the renderer's next frame, from any thread, the misc worker's too. Returns the stamps
    * queued (0 with decals off or the queue full).
    */
   static stamp(config: Record<string, unknown>): number;
@@ -2798,7 +2798,7 @@ export declare class Scene {
   get maxDecorations(): number;
   get hasBullets(): boolean;
   get maxBullets(): number;
-  get needsParticleWorker(): boolean;
+  get needsMiscWorker(): boolean;
   get shadowsEnabled(): boolean;
   get maxShadowCastingLights(): number;
   get maxShadowsPerLight(): number;
@@ -2873,7 +2873,7 @@ export declare class Scene {
   countActiveTransforms(): number;
   readWorkerStepMs(): {
     physics: number;
-    particle: number;
+    misc: number;
     renderer: number;
     preRender: number;
     /** LW-5: 0 in a scene without the lighting worker. */
@@ -5813,7 +5813,7 @@ export declare class BulletComponent extends Component {
   static generation: Uint32Array;
   /** How far it flies when it hits nothing, px: its speed times its lifespan. */
   static reach: Float32Array;
-  /** BulletPool.despawn from a thread that is not the particle worker: that worker ends it at its next tick. */
+  /** BulletPool.despawn from a thread that is not the misc worker: that worker ends it at its next tick. */
   static despawnAsked: Uint8Array;
   static bulletCount: number;
 }

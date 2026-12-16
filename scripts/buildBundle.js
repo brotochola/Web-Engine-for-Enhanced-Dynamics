@@ -44,7 +44,7 @@ export const SCENE_WORKER_NAMES = [
     'spatialWorker',
     'logicWorker',
     'pixiWorker',
-    'particleWorker',
+    'miscWorker',
     'preRenderWorker',
     'lightingWorker',
     'customWorkerHost',

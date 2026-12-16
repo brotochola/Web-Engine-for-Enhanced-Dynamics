@@ -83,8 +83,8 @@ export const PROBES = {
 
   'H-10': {
     id: 'H-10',
-    worker: 'particle',
-    // ACTIVE_DECORATIONS, the key the particle worker actually publishes - not
+    worker: 'misc',
+    // ACTIVE_DECORATIONS, the key the misc worker actually publishes - not
     // DECORATIONS_ACTIVE, which I wrote from the sound of it. Measured equal to
     // the request on every row of the corrected sweep (5 000/20 000/40 000/65 000),
     // so a probe on the wrong name would have failed every valid run with

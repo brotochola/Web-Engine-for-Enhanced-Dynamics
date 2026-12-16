@@ -1,5 +1,5 @@
 // DX-GPUDECO: an attached decoration placed from the GPU's copy (src/render/decorationGpuSway.js decoAttachedPose, the JS
-// form of the shaders' weedDecoPose) where the CPU placed it until now: the particle worker's facing
+// form of the shaders' weedDecoPose) where the CPU placed it until now: the misc worker's facing
 // (resolveAttachedDecorations: the parent's turn times the base facing, then the sway) and pre-render's place
 // (_decorationWorldXY: the parent's pose plus the local, turned or not, plus the offset), both ported below as they were
 // at ab5851fb. The columns go through the real copy (DecorationCopy.writeRow and writeParent); the parent's scale is 1
@@ -45,7 +45,7 @@ function rng(seed) {
 }
 
 /**
- * The particle worker's facing for attached decoration i under a parent turned (pc, ps), at sim time `now` (ms), as
+ * The misc worker's facing for attached decoration i under a parent turned (pc, ps), at sim time `now` (ms), as
  * resolveAttachedDecorations worked it out (at ab5851fb), stored as float32 (DecorationComponent.rotC and rotS). Its loop
  * angle is now · 0.002 · frequency; here at decoSwayRate(frequency), the float the row holds (as decorationGpuSway.test.js
  * takes it: 1e-7 off, which the clock bases keep from growing). Its impulse phase, which it advanced frame by frame from

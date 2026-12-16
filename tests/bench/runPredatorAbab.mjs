@@ -85,6 +85,7 @@ import { execFileSync } from 'node:child_process';
 import { DEFAULT_DURATION_MS, DEFAULT_WARMUP_MS } from './benchmarkDefaults.mjs';
 import { median, pctDelta, writeJson } from './featureTournamentLib.mjs';
 import { cv, repoRoot, runIntegratedWithRetry } from './measureLib.mjs';
+import { workerKind } from './workerKinds.mjs';
 import { isCli, parseArgs } from './microbenchHelpers.mjs';
 import { ensureOverlayWorktree, ensureRevWorktree, keepRevWorktrees, srcOnlyGapCheck } from './revWorktree.mjs';
 import { pruneTestResults } from './pruneTestResults.mjs';
@@ -186,7 +187,8 @@ import { STEP_MS_FLOOR } from './benchmarkDefaults.mjs';
 
 // LW-5: 'lighting' is 0 on a side without the lighting worker (a scene without shadows or walls, a revision before
 // it), so its base median is under STEP_MS_FLOOR there and it is reported, not judged.
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender', 'lighting'];
+// A report of a revision before the misc worker's rename names it 'particle': read as 'misc' (workerKinds.mjs).
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'misc', 'preRender', 'lighting'];
 const LOAD_KEYS = [
   'BODY_COUNT',
   'GPU_CASTERS',
@@ -201,7 +203,7 @@ const LOAD_KEYS = [
   // which is worse than having no probe at all.
   'VISIBLE_ENTITIES',
   'ENTITIES_PROCESSED',
-  // The key the particle worker actually publishes. DECORATIONS_ACTIVE, written
+  // The key the misc worker actually publishes. DECORATIONS_ACTIVE, written
   // from the sound of it, matched nothing and stayed listed beside this one
   // until review D3, looking gated and never gating.
   'ACTIVE_DECORATIONS',
@@ -339,7 +341,7 @@ export function predatorMetrics(report) {
   const exactWorst = {};
   const exactMissing = new Set();
   for (const w of report.workers || []) {
-    const kind = w.type === 'pixi' ? 'renderer' : w.type;
+    const kind = w.type === 'pixi' ? 'renderer' : workerKind(w.type);
     if (!KINDS.includes(kind)) continue;
     if (!w.exact) {
       exactMissing.add(kind);
@@ -361,7 +363,7 @@ export function predatorMetrics(report) {
   // extractor, so they read as undefined, became 0 through `?? 0`, and the H-10
   // probe refused the verdict with "ACTIVE_DECORATIONS is 0" - on a run whose own
   // output said `Scene parameters in effect: decorations=65000` and
-  // `particle: STEP_MS 1.362`. The refusal machinery worked; the data feeding it
+  // `particle: STEP_MS 1.362` (the misc worker's, by its old name). The refusal machinery worked; the data feeding it
   // did not exist.
   //
   // Extracting every LOAD_KEYS entry from the worker's own average means a key
@@ -371,7 +373,7 @@ export function predatorMetrics(report) {
   const published = {};
   for (const w of report.workers || []) {
     const avg = w.statsSamplesAverage || {};
-    const kind = w.type === 'pixi' ? 'renderer' : w.type;
+    const kind = w.type === 'pixi' ? 'renderer' : workerKind(w.type);
     const key = `${kind}_STEP_MS_SAMPLED`;
     if (key in out && (avg.STEP_MS ?? 0) > out[key]) out[key] = avg.STEP_MS;
     for (const lk of COLLECTED_KEYS) {
@@ -403,7 +405,7 @@ export function predatorMetrics(report) {
   // one without colliding (`preRender_EMIT_MS` is not `renderer_EMIT_MS`).
   for (const w of report.workers || []) {
     const avg = w.statsSamplesAverage || {};
-    const kind = w.type === 'pixi' ? 'renderer' : w.type;
+    const kind = w.type === 'pixi' ? 'renderer' : workerKind(w.type);
     for (const t of SUB_TIMERS) {
       if (t in avg) out[`${kind}_${t}`] = avg[t];
     }
@@ -937,7 +939,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   const rawOverrides = process.argv.flatMap((a, i, all) => (a === '--override' && all[i + 1] ? [all[i + 1]] : []));
   const name = String(args.name || 'hyp');
-  const owner = args.owner ? String(args.owner) : null;
+  const owner = args.owner ? workerKind(String(args.owner)) : null;
   const nPairs = Number(args.pairs ?? 4);
   const opts = {
     // --headless: no window (Chrome's headless mode draws on the GPU here: a GTX 1650 through D3D11 at 60 fps,
@@ -960,7 +962,7 @@ async function main() {
     // about an empty queue.
     //
     // H-10 escaped this only by luck: ACTIVE_DECORATIONS is published ABOVE the
-    // gate in particleWorker, so it survived. One worker's layout, not a rule.
+    // gate in miscWorker, so it survived. One worker's layout, not a rule.
     detailedStats: Boolean(args.hyp),
     warmupMs: Number(args['warmup-ms'] ?? DEFAULT_WARMUP_MS),
     durationMs: Number(args['duration-ms'] ?? DEFAULT_DURATION_MS),

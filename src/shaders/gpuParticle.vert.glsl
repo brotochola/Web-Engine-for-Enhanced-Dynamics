@@ -226,7 +226,7 @@ void main() {
     facing = vec2(vx, vy);
   }
   // DX-GPUBULLETS: a streak's words (GPU_STREAK). A bullet (HAS_ENDS) flies straight at its own float velocity, and its
-  // head stops where the particle worker says it ended (GPU_ENDS); its tail drains into it after.
+  // head stops where the misc worker says it ended (GPU_ENDS); its tail drains into it after.
   float streak = 0.0; // ms of flight from its tail to its head
   float head = t; // the frames of flight its head is at
   if ((has & (HAS_STREAK | HAS_ENDS)) != 0u) {

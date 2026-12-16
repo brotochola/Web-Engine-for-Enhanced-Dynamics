@@ -7,7 +7,7 @@ import { loadWorker } from '../bench/workerHarness.mjs';
 
 // A worker's loop is one requestAnimationFrame chain. A pause left the frame it had asked for pending, and a resume
 // within the same frame started a second chain beside it: the fast swap pauses and resumes in 2-6 ms, so each of the
-// editor's Stops (and a game's level change) added a loop to the logic, spatial, particle, pre-render and physics
+// editor's Stops (and a game's level change) added a loop to the logic, spatial, misc, pre-render and physics
 // workers (60, 121, 180, 237, 300 frames a second in Chrome), and each extra physics frame stepped the world 1/60 s.
 
 /** Display frames by hand: a callback asked for now runs at the next vsync(). */
@@ -40,7 +40,7 @@ test('a worker paused and resumed within one frame runs one loop', async () => {
   const frames = fakeFrames();
   globalThis.requestAnimationFrame = frames.requestAnimationFrame;
   globalThis.cancelAnimationFrame = frames.cancelAnimationFrame;
-  const w = await loadWorker('particleWorker.js', 'particleWorker');
+  const w = await loadWorker('miscWorker.js', 'miscWorker');
   let ran = 0;
   w.update = () => {
     ran++;

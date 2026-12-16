@@ -52,7 +52,7 @@ export const GPU_RECIPE_UNIT = Object.freeze({ LIFE_MS: 16, SPAN_PX: 16 });
 export const GPU_STREAK = Object.freeze({ STREAK_F: 28, SLOT: 29, VX_F: 30, VY_F: 31, GENERATION: 7 });
 
 /**
- * DX-GPUBULLETS: the table of ends the particle worker writes and the renderer uploads (BulletPool's ends). Per bullet
+ * DX-GPUBULLETS: the table of ends the misc worker writes and the renderer uploads (BulletPool's ends). Per bullet
  * slot, two words: the generation of the bullet that ended there, and when it ended, ms after its birth (a float). The
  * shaders read a slot's two: the same generation is that end, a newer one means the bullet is over, an older one that it
  * has not ended. Rows are a power of two (WebGL keeps them 1 << ROW_SHIFT a row, two R32UI texels each).
@@ -71,7 +71,7 @@ export const GPU_RECIPE_HAS = Object.freeze({
   // DX-GPUBULLETS: the picture is stretched from where the particle was STREAK_F ms ago to where it is, facing its
   // flight (the rotation's words are the streak's: a streak never turns). Its fields are in the eighth vec4.
   STREAK: 16384,
-  // A bullet (BulletPool): one particle on a straight flight whose end the particle worker tells (GPU_ENDS); vx and vy
+  // A bullet (BulletPool): one particle on a straight flight whose end the misc worker tells (GPU_ENDS); vx and vy
   // are floats in the eighth vec4, its generation in DIR. Never with AIMED, FACE or a floor.
   ENDS: 32768,
 });

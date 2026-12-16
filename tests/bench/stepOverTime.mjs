@@ -66,7 +66,7 @@ export async function stepOverTime(opts) {
         const b = s.buffers;
         return {
           physics: one(b.physicsStats, U.PHYSICS_STATS),
-          particle: one(b.particleStats, U.PARTICLE_STATS),
+          misc: one(b.miscStats, U.MISC_STATS),
           renderer: one(b.rendererStats, U.RENDERER_STATS),
           preRender: one(b.preRenderStats, U.PRE_RENDER_STATS),
           // LW-5: null in a scene without the lighting worker.

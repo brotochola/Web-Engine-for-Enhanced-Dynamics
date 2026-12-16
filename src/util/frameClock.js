@@ -62,7 +62,7 @@ export const FRAME_CLOCK_SLOTS = Object.freeze({
   main: 0,
   physics: 1,
   renderer: 2,
-  particle: 3,
+  misc: 3,
   preRender: 4,
   lighting: LIGHTING_SLOT,
 });
@@ -75,7 +75,7 @@ const SLOT_NAME = Object.freeze([
   'main',
   'physics',
   'renderer',
-  'particle',
+  'misc',
   'preRender',
   ...Array.from({ length: MAX_LOGIC }, (_, i) => `logic${i}`),
   ...Array.from({ length: MAX_SPATIAL }, (_, i) => `spatial${i}`),

@@ -52,7 +52,7 @@ test('ErrorReporter: distinct messages past the cap share one overflow row', () 
 });
 
 test('a worker frame that throws still schedules the next frame', async () => {
-  const w = await loadWorker('particleWorker.js', 'particleWorker');
+  const w = await loadWorker('miscWorker.js', 'miscWorker');
   let scheduled = 0;
   w.usesCustomScheduler = false;
   w.scheduleNextFrame = () => {

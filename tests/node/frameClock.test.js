@@ -66,7 +66,7 @@ test('layout and slots', () => {
 // last custom copy cannot reach it.
 test('the lighting worker has the last slot and moves no other', () => {
   assert.deepEqual(
-    [FRAME_CLOCK_SLOTS.main, FRAME_CLOCK_SLOTS.physics, FRAME_CLOCK_SLOTS.renderer, FRAME_CLOCK_SLOTS.particle, FRAME_CLOCK_SLOTS.preRender],
+    [FRAME_CLOCK_SLOTS.main, FRAME_CLOCK_SLOTS.physics, FRAME_CLOCK_SLOTS.renderer, FRAME_CLOCK_SLOTS.misc, FRAME_CLOCK_SLOTS.preRender],
     [0, 1, 2, 3, 4],
   );
   assert.equal(frameClockSlot('logic', 7), 12);
@@ -128,7 +128,7 @@ const REQUIRED_STARTS = [
   { name: 'main', at: 0, dur: 0.8 },
   { name: 'physics', at: 0.3, dur: 5 },
   { name: 'renderer', at: 0.4, dur: 3 },
-  { name: 'particle', at: 0.5, dur: 1 },
+  { name: 'misc', at: 0.5, dur: 1 },
   { name: 'preRender', at: 0.2, dur: 7 },
   { name: 'logic0', at: 0.6, dur: 4 },
   { name: 'spatial0', at: 0.35, dur: 6 },
@@ -161,9 +161,9 @@ test('a worker on a different epoch breaks the clock', () => {
 
 test('a stamp left from the previous frame is not a phase offset', () => {
   const samples = Array.from({ length: 40 }, (_, i) => {
-    const base = sampleAt(i, REQUIRED_STARTS.filter((s) => s.name !== 'particle'));
+    const base = sampleAt(i, REQUIRED_STARTS.filter((s) => s.name !== 'misc'));
     base.slots.push({
-      name: 'particle',
+      name: 'misc',
       gen: i,
       start: base.mainT0 - 16.6,
       end: base.mainT0 - 16.6 + 1,

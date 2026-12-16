@@ -7,7 +7,7 @@ import { earlyStop } from '../../tests/bench/runPredatorAbab.mjs';
 // (a regression), the owner at least -6 % in both with no other judged kind +3 % in both (the speed reading), or every
 // judged kind within ±2 % in both (a clean gate). Anything else runs the rest of the pairs.
 
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender'];
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'misc', 'preRender'];
 
 /** Pairs whose base is 10 ms for the listed kinds (judged) and idle for the rest; `pct` gives each pair's B. */
 function pairs(pct) {

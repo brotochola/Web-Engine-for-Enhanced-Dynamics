@@ -26,7 +26,9 @@ const WORKER_KIND = {
   'preRenderWorker.js': 'preRender',
   'lightingWorker.js': 'lighting',
   'pixiWorker.js': 'pixi',
-  'particleWorker.js': 'particle',
+  'miscWorker.js': 'misc',
+  // A trace of a revision before the misc worker's rename (workerKinds.mjs).
+  'particleWorker.js': 'misc',
 };
 
 export function normalizeUrl(url) {

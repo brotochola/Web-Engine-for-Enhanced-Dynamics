@@ -1,5 +1,5 @@
 // E-203: the sway worked out on the GPU (src/render/decorationGpuSway.js). Its JS form, which mirrors the shaders float
-// for float but for the sine, gives the facing the particle worker's sway gave (a loop sin(t · 0.002 · f + slot · 0.1) ·
+// for float but for the sine, gives the facing the misc worker's sway gave (a loop sin(t · 0.002 · f + slot · 0.1) ·
 // amp, an impulse the half sine from its start), composed the same way, within float steps; and it keeps doing so after
 // hours of play, through its clock bases, where one float clock would step by hundredths of a radian. The GLSL and WGSL
 // forms say the same operations (tests/bench/decoSwayParity.mjs runs them on a GPU against this form).
@@ -24,7 +24,7 @@ import { SKEW_C_MIN, SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKE
 import { readEngineShader } from './engineShaderSources.mjs';
 
 /**
- * The particle worker's facing for a decoration at sim time `now` (ms, double), its impulse from `start`, in double, at
+ * The misc worker's facing for a decoration at sim time `now` (ms, double), its impulse from `start`, in double, at
  * `rate` radians a ms (its 0.002 · frequency, as the row holds it: a float, 1e-7 off, which over hours moves the phase).
  */
 function cpuFacing(slot, mode, amp, rate, c, s, now, start) {
@@ -66,7 +66,7 @@ function rng(seed) {
   };
 }
 
-test('the GPU sway gives the particle worker\'s facing, every mode, within float steps', () => {
+test('the GPU sway gives the misc worker\'s facing, every mode, within float steps', () => {
   const r = rng(0x203);
   const out = [0, 0];
   const clocks = new Float32Array(2);

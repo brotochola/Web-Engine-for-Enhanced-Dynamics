@@ -55,7 +55,7 @@ const ROWS = [
       kind: 'gameplay',
     },
     // Hygiene: none of these 3% worse. Combat load is emergent — pair may FAIL.
-    primary: ['physics_STEP_MS', 'logic0_STEP_MS', 'particle_STEP_MS', 'spatialMax_STEP_MS', 'pixi_STEP_MS'],
+    primary: ['physics_STEP_MS', 'logic0_STEP_MS', 'misc_STEP_MS', 'spatialMax_STEP_MS', 'pixi_STEP_MS'],
     load: ['BODY_COUNT', 'VISIBLE_PARTICLES'],
   },
   {
@@ -94,7 +94,7 @@ const ROWS = [
       headed: true,
       kind: 'gameplay',
     },
-    primary: ['particle_STEP_MS', 'spatialMax_STEP_MS', 'logic0_STEP_MS'],
+    primary: ['misc_STEP_MS', 'spatialMax_STEP_MS', 'logic0_STEP_MS'],
     load: ['BODY_COUNT', 'VISIBLE_PARTICLES'],
   },
 ];

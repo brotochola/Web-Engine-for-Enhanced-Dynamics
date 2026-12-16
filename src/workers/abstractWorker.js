@@ -370,6 +370,8 @@ export class AbstractWorker {
     const configKeyAliases = {
       prerender: 'preRender',
       pixirenderer: 'renderer',
+      // The misc worker's frame rate is the particle section's (particle.fixedFps, particle.noLimitFPS).
+      misc: 'particle',
     };
     return configKeyAliases[workerType] || workerType;
   }
@@ -1045,7 +1047,7 @@ export class AbstractWorker {
     // ARCHITECTURE: Row-based partitioned spatial grid
     // - gridBuffer: SINGLE buffer, each spatial worker owns specific rows
     // - neighborData: SINGLE buffer, row ownership eliminates races
-    // - cellSleepingBuffer: SINGLE buffer, written by particle_worker, read by all
+    // - cellSleepingBuffer: SINGLE buffer, written by misc_worker, read by all
     // Row ownership: each spatial worker owns one contiguous range of rows (spatialOwnership.js, E-586)
     // No double buffering, no Atomics, no locks - pure deterministic memory.
     if (data.gridMetadata && data.buffers?.gridBuffer) {
@@ -1068,7 +1070,7 @@ export class AbstractWorker {
 
     // Initialize NavGrid system (if navigation enabled)
     // Navigation buffer is shared across all workers
-    // Logic workers read flowfields/paths, particle worker writes them
+    // Logic workers read flowfields/paths, misc worker writes them
     if (data.buffers?.navigationData && data.config?.navigation?.enabled) {
       debugWorkerLog(`[${this.constructor.name}] Initializing NavGrid with navigation buffer`);
       NavGrid.initialize(data.buffers.navigationData, {
@@ -1534,13 +1536,13 @@ export class AbstractWorker {
       };
     });
 
-    // If this worker has a port to the particle worker, configure NavGrid to use it
-    // Logic workers use this to send pathfinding requests to the particle worker
-    if (this.workerPorts.has('particle')) {
-      debugWorkerLog(`[${this.constructor.name}] Setting NavGrid port to particle worker`);
-      NavGrid.setNavWorkerPort(this.workerPorts.get('particle'));
+    // If this worker has a port to the misc worker, configure NavGrid to use it
+    // Logic workers use this to send pathfinding requests to the misc worker
+    if (this.workerPorts.has('misc')) {
+      debugWorkerLog(`[${this.constructor.name}] Setting NavGrid port to misc worker`);
+      NavGrid.setNavWorkerPort(this.workerPorts.get('misc'));
     } else {
-      debugWorkerLog(`[${this.constructor.name}] No particle port found. Available ports:`, Array.from(this.workerPorts.keys()));
+      debugWorkerLog(`[${this.constructor.name}] No misc port found. Available ports:`, Array.from(this.workerPorts.keys()));
     }
 
     // console.log(
@@ -1552,7 +1554,7 @@ export class AbstractWorker {
   /**
    * Send data directly to another worker via MessagePort
    * This bypasses the main thread for faster communication
-   * @param {string} workerName - Target worker name ('renderer', 'logic0', 'particle', 'physics', …)
+   * @param {string} workerName - Target worker name ('renderer', 'logic0', 'misc', 'physics', …)
    * @param {Object} data - Data to send
    * @returns {boolean} True when the message was posted, false when no port exists
    */

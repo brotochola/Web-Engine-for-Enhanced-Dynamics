@@ -7,12 +7,12 @@ import { initWorker, loadWorker, quietly } from '../bench/workerHarness.mjs';
 
 const CONFIG = { enabled: true, cellSize: 1, maxFlowfields: 2, maxPaths: 8, maxPathLength: 8, maxProcessingMsPerFrame: 8 };
 
-test("the particle worker's path queue stays clean however many paths went through it", { concurrency: false }, async () => {
+test("the misc worker's path queue stays clean however many paths went through it", { concurrency: false }, async () => {
   const W = 64;
   const H = 64;
   const nm = createNavigationMemory(NavGrid.calculateSABSize(CONFIG, W, H), W * H);
   NavGrid.writeHeader(nm.buffer, CONFIG, W, H);
-  const pw = await loadWorker('particleWorker.js', 'particleWorker');
+  const pw = await loadWorker('miscWorker.js', 'miscWorker');
   await quietly(() =>
     initWorker(pw, {
       config: { worldWidth: W, worldHeight: H, navigation: CONFIG, particle: { maxParticlesPerThread: 0, decals: false } },

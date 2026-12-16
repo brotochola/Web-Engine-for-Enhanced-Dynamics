@@ -35,7 +35,7 @@ export function summarizePhase(samples, opts = {}) {
     'main',
     'physics',
     'renderer',
-    'particle',
+    'misc',
     'preRender',
     'logic0',
     'spatial0',

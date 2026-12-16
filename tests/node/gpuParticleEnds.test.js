@@ -1,4 +1,4 @@
-// DX-GPUBULLETS: the bullets' ends, from the particle worker's table (bulletEnds.js) to the GPU (gpuParticleEnds.js):
+// DX-GPUBULLETS: the bullets' ends, from the misc worker's table (bulletEnds.js) to the GPU (gpuParticleEnds.js):
 // what a frame sends, and that the texture goes with it.
 import test from 'node:test';
 import assert from 'node:assert/strict';

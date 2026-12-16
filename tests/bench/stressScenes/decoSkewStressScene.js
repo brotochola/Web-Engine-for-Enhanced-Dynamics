@@ -11,7 +11,7 @@ const { Scene, Camera, Decoration } = WEED;
  * `?skew=` (default 1): 1 shears the pieces, 0 draws the same pieces unsheared (the baseline on any revision; a
  * revision without the shear ignores the keys and draws them unsheared too). `?n=` (default 40000) pieces;
  * `?zoom=` (default 1) the camera's zoom on the world's centre; `?backend=webgpu` the WGSL path. Work for pre-render (the collect) and Pixi (the
- * sprite shader's shear), not for the particle worker beyond the screen test (the pieces are still).
+ * sprite shader's shear), not for the misc worker beyond the screen test (the pieces are still).
  */
 const SEED = 0x5ce3;
 const WORLD_W = 4000;

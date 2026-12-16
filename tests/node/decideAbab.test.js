@@ -14,7 +14,7 @@ import { STEP_MS_FLOOR } from '../../tests/bench/benchmarkDefaults.mjs';
  *     own output said `decorations=65000`.
  */
 
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender', 'lighting'];
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'misc', 'preRender', 'lighting'];
 
 /** Build `pairs` so one worker has the requested step times and the rest idle. */
 function pairsWith(kind, aVals, bVals, extra = {}) {
@@ -46,12 +46,12 @@ test('the idle-worker case from H-14 is refused as a verdict', () => {
 test('a below-floor owner cannot earn KEPT even when it is clearly faster', () => {
   // A 40% improvement on a 1.4 ms base. Large, consistent, and unjudgeable:
   // docs/HOW_WE_MEASURE.md:79 forbids keeping on a sub-floor pair.
-  const pairs = pairsWith('particle', [1.4, 1.41, 1.39, 1.4], [0.84, 0.85, 0.83, 0.84]);
-  const d = decideAbab(pairs, 'particle');
+  const pairs = pairsWith('misc', [1.4, 1.41, 1.39, 1.4], [0.84, 0.85, 0.83, 0.84]);
+  const d = decideAbab(pairs, 'misc');
   assert.notEqual(d.verdict, 'KEPT (product)');
   assert.equal(d.verdict, 'NEUTRAL (below floor)');
   // The delta is still reported - hiding it would be worse than not judging it.
-  assert.ok(Math.abs(d.kinds.particle.pairedDeltaPct + 40) < 1);
+  assert.ok(Math.abs(d.kinds.misc.pairedDeltaPct + 40) < 1);
 });
 
 test('a deep owner with a real improvement is KEPT', () => {
@@ -115,7 +115,7 @@ test('every LOAD_KEY the workers publish is extracted, not a hand-picked few', (
   const report = {
     workers: [
       {
-        type: 'particle',
+        type: 'misc',
         statsSamplesAverage: { STEP_MS: 1.36, ACTIVE_DECORATIONS: 65000 },
       },
       {
@@ -132,6 +132,14 @@ test('every LOAD_KEY the workers publish is extracted, not a hand-picked few', (
   // Never published by any worker, so it must not appear at all.
   assert.equal('DECORATIONS_ACTIVE' in m, false);
   assert.equal('BODY_COUNT' in m, false);
+});
+
+test('a report of a revision before the misc worker\'s rename (its kind \'particle\') reads as the misc worker', () => {
+  const m = predatorMetrics({ workers: [{ type: 'particle', statsSamplesAverage: { STEP_MS: 1.36, ACTIVE_DECORATIONS: 65000 } }] });
+  assert.equal(m.misc_STEP_MS_SAMPLED, 1.36);
+  assert.equal(m.misc_STEP_MS, 1.36);
+  assert.equal(m.ACTIVE_DECORATIONS, 65000);
+  assert.equal(Object.keys(m).some((k) => k.startsWith('particle')), false);
 });
 
 test('multiple workers publishing the same key do not clobber each other', () => {
@@ -311,7 +319,7 @@ test('each judged kind is read against the median of the others in the same pair
     const A = {};
     const B = {};
     for (const k of KINDS) {
-      A[`${k}_STEP_MS`] = k === 'particle' ? 0.5 : STEP_MS_FLOOR + 2;
+      A[`${k}_STEP_MS`] = k === 'misc' ? 0.5 : STEP_MS_FLOOR + 2;
       B[`${k}_STEP_MS`] = A[`${k}_STEP_MS`] * swing * (k === 'renderer' ? 0.95 : 1);
     }
     return { A, B };
@@ -325,5 +333,5 @@ test('each judged kind is read against the median of the others in the same pair
   // The unreachable kinds read 0 against each other: the owner's move does not leak into them.
   for (const k of ['logic', 'spatial', 'physics', 'preRender']) assert.ok(Math.abs(d.kinds[k].againstOthers.medianPct) < 1e-9, k);
   // Below the floor: not judged, and not part of anyone's reference.
-  assert.equal(d.kinds.particle.againstOthers, null);
+  assert.equal(d.kinds.misc.againstOthers, null);
 });

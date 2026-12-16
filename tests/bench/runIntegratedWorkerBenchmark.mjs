@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatHistMs } from './frameTotalsWindow.mjs';
+import { workerKind } from './workerKinds.mjs';
 
 // N-320: "≥127.9" at the histogram's ceiling; an A/B side whose src/ predates it prints plain numbers.
 
@@ -69,7 +70,8 @@ function formatWorkerConsoleLine(worker) {
     if (end.PACKS_FORCED != null) line += ` | forced ${Number(end.PACKS_FORCED).toFixed(0)}`;
     if (end.SWEEPS_DROPPED != null) line += ` | sweeps dropped ${Number(end.SWEEPS_DROPPED).toFixed(0)}`;
   }
-  if (worker.type === 'particle' || worker.id === 'particle') {
+  // A page of a revision before the misc worker's rename names it 'particle' (workerKinds.mjs).
+  if (workerKind(worker.type) === 'misc' || workerKind(worker.id) === 'misc') {
     // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate and is the number that
     // decides whether E-11 is real. Printed as a ratio because the two counts are not
     // interpretable alone -- a scene that never requests a flowfield reads "0 computed",

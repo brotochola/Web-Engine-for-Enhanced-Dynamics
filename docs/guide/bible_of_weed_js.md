@@ -996,7 +996,7 @@ Add it to `static components` and use `Query.query([MyTag])` to find entities. N
 | `spatialWorker` | 0..N | The spatial hash grid and each entity's neighbor list. **0** (`spatial.numberOfSpatialWorkers: 0`) makes no grid |
 | `physics` (classic) | 0..1 | Box2D **3.2.0** and LiquidFun in WASM: steps the world, answers the synchronous queries, publishes the pose, the contacts, hits and joint breaks. **0** when `physics.enabled` is `false` |
 | `logicWorker` | 1..N | The game's code: `tick()`, hooks, collision callbacks, entity messages, spawn and despawn. Logic 0 also keeps the active lists |
-| `particleWorker` | 1 | Not the particles (the GPU moves and draws those): bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
+| `miscWorker` | 1 | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping (the particles are the GPU's: it moves and draws them) |
 | `preRenderWorker` | 1 | Culling and the render queues: sprite rows, shadow casters, lights in view, wall polygons. A sprite's row carries its animation, not a frame: the GPU works the frame out from the scene's clock. One writer; there is no `numberOfPreRenderWorkers` |
 | `lightingWorker` | 0..1 | The light's CPU work, a frame or two behind the sprites: the shadow casters' rows for the sun and the lamps, and the walls' sweep, from the newest render queue pre-render published (it steps on each publish). Nobody waits for it: the renderer draws the light it finished the frame before. A scene has one when its light is on with shadows or walls (`lighting.shadows`, `lighting.walls`); there is no setting for it |
 | `pixiWorker` | 1 | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU: sprites, GPU particles and bullets, decals, lighting. Runs no game code, but reads several feeds beside pre-render's queues |
@@ -3142,7 +3142,7 @@ A play on a paused channel returns -1 (one kept for later would burst at the res
 
 **Scene switch** (`game.loadScene('/path/to/nextScene.js')` or a Scene class): the previous scene's `destroy()` runs teardown — workers terminated, shared buffers released, `Layer.reset()`, `NavGrid.reset()` (MessageChannel port closed), sprite registries cleared, boot atlases/`ImageBitmap`s closed via `_releaseBootAssets()`. `SoundManager.reset()` clears slots but **does not** close the `AudioContext` (avoids needing a new user gesture for audio on the next scene).
 
-**Workers kept across scene changes** (`keepWorkers`, default `true`): the spatial, logic, particle, pre-render and
+**Workers kept across scene changes** (`keepWorkers`, default `true`): the spatial, logic, misc, pre-render and
 renderer workers are not terminated by a scene change. Each resets (the engine's state of the old scene let go: its classes'
 pools, registries, bindings, the names it put on the worker's global, a new worker object) and the next scene
 configures it again, so a menu → level or level → level change does not load and compile their code and kernels again.

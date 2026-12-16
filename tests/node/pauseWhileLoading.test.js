@@ -14,12 +14,12 @@ async function loadingScene() {
   let next = 1;
   globalThis.requestAnimationFrame = (fn) => { pending.set(next, fn); return next++; };
   globalThis.cancelAnimationFrame = (id) => pending.delete(id);
-  const worker = await loadWorker('particleWorker.js', 'particleWorker');
+  const worker = await loadWorker('miscWorker.js', 'miscWorker');
   worker.pause(); // as init leaves it
   worker.update = () => {};
   worker.reportFPS = () => {};
   const scene = new Scene({});
-  scene.workers = { particle: { postMessage: ({ msg }) => (msg === 'start' ? worker.startGameLoop() : worker[msg]()) } };
+  scene.workers = { misc: { postMessage: ({ msg }) => (msg === 'start' ? worker.startGameLoop() : worker[msg]()) } };
   return {
     scene,
     /** One display frame: how many frames the worker ran. */
@@ -45,7 +45,7 @@ test('a pause() while the scene loads holds when its workers start; resume() run
   assert.equal(vsync(), 0);
 });
 
-test('a game that opens paused draws its world once: particles, then pre-render, then the renderer, each after the last one answered', async () => {
+test('a game that opens paused draws its world once: the misc worker, then pre-render, then the renderer, each after the last one answered', async () => {
   const scene = new Scene({});
   const log = [];
   const answers = [];
@@ -59,12 +59,12 @@ test('a game that opens paused draws its world once: particles, then pre-render,
       }
     },
   });
-  scene.workers = { logicWorkers: [worker('logic0')], particle: worker('particle'), preRenderWorkers: [worker('pre0'), worker('pre1')], renderer: worker('renderer') };
+  scene.workers = { logicWorkers: [worker('logic0')], misc: worker('misc'), preRenderWorkers: [worker('pre0'), worker('pre1')], renderer: worker('renderer') };
   scene.pause();
   scene.startAllWorkers();
   const started = log.splice(0);
   assert.equal(started.filter((l) => l.endsWith(' start')).length, 5);
-  assert.deepEqual(started.slice(-1), ['particle step']);
+  assert.deepEqual(started.slice(-1), ['misc step']);
   const answer = async () => {
     for (const a of answers.splice(0)) a();
     await new Promise((resolve) => setTimeout(resolve, 0));

@@ -31,7 +31,7 @@ function setupPool(count) {
   BulletPool.reset();
   BulletPool.initialize(count);
   BulletPool.initializeFreeList(freeList.buffer, top.buffer);
-  // The particle worker's view: a despawn frees its slot at once.
+  // The misc worker's view: a despawn frees its slot at once.
   BulletPool._ends = bindBulletEnds(createBulletEnds(count));
   installAtlas({ animations: { _empty: 1, brick: 1, fire: 1, bullet: 1, sand: 1, tracer: 1 } });
   Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(ENTITIES)), ENTITIES);

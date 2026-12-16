@@ -8,7 +8,7 @@ const { Scene, GameObject, ParticleEmitter, Camera, SharedResource, LAYER_KIND, 
  *
  * `?drops=` (20000), `?perCall=` (8) particles an emit, `?bounces=` (0), `?zoom=` (1), `?again=` ms between bursts
  * (3000), `?together=1` (all fall straight down and land in the same frame), `?backend=webgpu`, `?particleHz=` (the
- * particle worker on a timer of its own at that rate, the others on the screen's: N-667's late stamps).
+ * misc worker on a timer of its own at that rate, the others on the screen's: N-667's late stamps).
  */
 const P = WEED.params;
 const num = (key, fallback) => {

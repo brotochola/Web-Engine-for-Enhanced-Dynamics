@@ -1997,7 +1997,7 @@ class PixiRenderer extends AbstractWorker {
 
   /**
    * E-203, DX-GPUDECO: the decorations of layer `layerId` (-1: none) for its keyed batch this frame: the world ones in
-   * view gathered from their chunks (the particle worker's screen test's bounds before: the view grown by the cull margin
+   * view gathered from their chunks (the misc worker's screen test's bounds before: the view grown by the cull margin
    * and the pool's reach, none while the zoom hides them) and its parents' runs, which its keyed frame merges into its
    * stream; `sorted`: the layer's stream is in the painter's order.
    * @param {object} batch

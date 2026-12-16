@@ -56,7 +56,7 @@ for (const [file, selfKey, className] of [
   ['lightingWorker.js', 'lightingWorker', 'LightingWorker'],
   ['pixiWorker.js', 'pixiRenderer', 'PixiRenderer'],
   ['spatialWorker.js', 'spatialWorker', 'SpatialWorker'],
-  ['particleWorker.js', 'particleWorker', 'ParticleWorker'],
+  ['miscWorker.js', 'miscWorker', 'MiscWorker'],
   ['logicWorker.js', 'logicWorker', 'LogicWorker'],
   ['customWorkerHost.js', 'customWorkerHost', 'CustomWorkerHost'],
 ]) {

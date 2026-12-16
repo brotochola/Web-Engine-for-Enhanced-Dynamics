@@ -594,7 +594,7 @@ class LogicWorker extends AbstractWorker {
     }
 
     if (data.impactBuffer) {
-      // N-129: the impacts the particle worker publishes (impactRing.js), read from where this worker stopped.
+      // N-129: the impacts the misc worker publishes (impactRing.js), read from where this worker stopped.
       const maxImpacts = data.config?.bullet?.maxImpactsPerFrame ?? 64;
       this._impactRing = bindImpactRing(data.impactBuffer, maxImpacts);
       this._impactData = this._impactRing.data;
@@ -1430,7 +1430,7 @@ class LogicWorker extends AbstractWorker {
       Box2d.beginFrame();
     }
 
-    // Bullet impacts from particle_worker (SAB poll, no message): every one published since this worker's last read,
+    // Bullet impacts from misc_worker (SAB poll, no message): every one published since this worker's last read,
     // each once, however the two workers' frames fall (N-129).
     if (this._impactRing !== null) this._pollImpacts();
 
@@ -2317,7 +2317,7 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * Process bullet impact events from particle_worker.
+   * Process bullet impact events from misc_worker.
    * Partitioned by targetId % totalWorkers - each worker processes impacts for its entities. N-129: an entity pinned
    * to a worker (forceProcessOnLogicWorker) is shot on that worker, the one that ticks it and runs its other callbacks
    * (_runsCallbacksOf); the modulo sent it to another, whose instance of it is not the one that ticks.
@@ -2335,7 +2335,7 @@ class LogicWorker extends AbstractWorker {
     if (pending > ring.slots || pending < 0) {
       if (!this._impactsLostWarned) {
         this._impactsLostWarned = true;
-        console.warn(`[logic] ${pending - ring.slots} bullet impacts lost: this worker fell more than ${ring.slots} impacts behind the particle worker`);
+        console.warn(`[logic] ${pending - ring.slots} bullet impacts lost: this worker fell more than ${ring.slots} impacts behind the misc worker`);
       }
       from = (end - ring.slots) | 0;
     }

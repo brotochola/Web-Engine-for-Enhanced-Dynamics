@@ -10,7 +10,7 @@
  * (LW-5) waits like the others; a next scene without one terminates it with the rest it does not take.
  */
 export const KEPT_WORKER_SCRIPTS = Object.freeze([
-  'spatialWorker', 'logicWorker', 'particleWorker', 'preRenderWorker', 'lightingWorker', 'pixiWorker',
+  'spatialWorker', 'logicWorker', 'miscWorker', 'preRenderWorker', 'lightingWorker', 'pixiWorker',
 ]);
 
 /** How long a worker may take to reset before it is terminated instead (it was busy, or failed). */

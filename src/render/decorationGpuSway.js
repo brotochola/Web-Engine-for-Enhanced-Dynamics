@@ -15,7 +15,7 @@
 // written again from it, a share a frame (decorationCopy.js); a row still on the old base draws right meanwhile.
 //
 // A loop's angle is RATE · (now − base) + PHASE, its sway sin(angle) · AMP; an impulse's angle RATE · (now − base − PHASE),
-// its sway sin(angle) · AMP from 0 to π and 0 outside. The particle worker's sway (decorationSway.wasm) gives the same
+// its sway sin(angle) · AMP from 0 to π and 0 outside. The misc worker's sway (decorationSway.wasm) gives the same
 // angles from its own clock: a loop sin(t · 0.002 · frequency + slot · 0.1) · amplitude, an impulse the same half sine.
 // The facing composes the sway onto the base facing as it did: a turn by it (1, sway) under SMALL_ANGLE, a shear
 // (SWAY_SKEW_C, sway) for a loop that shears.
@@ -82,9 +82,9 @@ export const DECO_SWAY_MODE_MASK = 3;
 export const DECO_SWAY_BASE_BIT = 4;
 /** A base older than this (ms) is replaced: 2^20 ms, 17.5 minutes; float32 holds (now − base) to 1/8 ms there. */
 export const DECO_SWAY_REBASE_MS = 1048576;
-/** Below this |sway| the facing turns by (1, sway): what the particle worker's sway did, to spare the cosine. */
+/** Below this |sway| the facing turns by (1, sway): what the misc worker's sway did, to spare the cosine. */
 const SMALL_ANGLE = 0.08;
-/** The phase step a pool slot adds to its loop: what the particle worker's sway used (slot · 0.1). */
+/** The phase step a pool slot adds to its loop: what the misc worker's sway used (slot · 0.1). */
 const SLOT_PHASE = 0.1;
 const TWO_PI = 2 * Math.PI;
 const PI = Math.PI;

@@ -32,9 +32,9 @@ function quietScene() {
 
 // ---- Scene ----
 
-test('Scene.needsParticleWorker is always true (the particle worker also does lighting and visibility)', () => {
+test('Scene.needsMiscWorker is always true (the misc worker also does lighting and visibility)', () => {
   const scene = quietScene();
-  assert.equal(scene.needsParticleWorker, true);
+  assert.equal(scene.needsMiscWorker, true);
 });
 
 test('Scene.numberOfPreRenderWorkers is always 1', () => {

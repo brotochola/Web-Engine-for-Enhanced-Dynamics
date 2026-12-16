@@ -12,7 +12,7 @@ const NOT_IN_GRID = -1;
 
 // The decoration pool's list header: its lock's buffer, 16 Int32 words on one cache line. Word 0 is the lock; the words
 // below, and 5 (faces in use, decorationPool.js). Words 1, 2, 6 and 7 held the list, move, sway and edge epochs of the
-// particle worker's passes (gone with DX-GPUDECO) and are free.
+// misc worker's passes (gone with DX-GPUDECO) and are free.
 
 /**
  * N-141: the largest reach (px, rounded up) any decoration of the pool has had from its position to the farthest

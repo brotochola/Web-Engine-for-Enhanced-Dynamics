@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Kernel (E-76 W14): the particle worker's flowfield in WASM (wasm/navFlowfield.c, in src/wasm/engine.wasm)
- * against the JS search the engine shipped (tests/reference/navFlowfield.mjs), on a real particle worker with
+ * Kernel (E-76 W14): the misc worker's flowfield in WASM (wasm/navFlowfield.c, in src/wasm/engine.wasm)
+ * against the JS search the engine shipped (tests/reference/navFlowfield.mjs), on a real misc worker with
  * navStressScene's grid: a 2048 × 2048 world in 32 px cells (64 × 64), no walls, 64 flowfield slots.
  *
  *   js    the reference: the search, the walls' pass and the smoothing in a FlowScratch (the worker's
  *         NavScratch as it was), then the slot (allocateFlowfieldSlot, writeFlowfieldData)
- *   wasm  ParticleWorker.computeFlowfield (shipped), the kernel the worker bound on this memory:
+ *   wasm  MiscWorker.computeFlowfield (shipped), the kernel the worker bound on this memory:
  *         compute_flowfield, then the slot. flowfieldWasm below is the same around a table of the caller's,
  *         for the warm-up and the test
  *
@@ -98,7 +98,7 @@ export function roomWalls(walk, gridWidth, gridHeight, size = 8) {
 }
 
 /**
- * A particle worker on a gridWidth × gridHeight nav grid whose buffer is the kernel's memory, and the
+ * A misc worker on a gridWidth × gridHeight nav grid whose buffer is the kernel's memory, and the
  * kernel bound to it. `walls(walk, gridWidth, gridHeight)` edits the walkability after the scene's fill
  * with 1.
  */
@@ -107,18 +107,18 @@ export async function setupFlowfieldKernel({ gridWidth, gridHeight, navigation =
   const layout = layoutRegions([
     // NavGrid reads its header at byte 0 of its buffer, so the nav buffer starts the memory. Its
     // walkability (at byte 32) and its slots are what both sides share; no table slot is 0.
-    { name: 'nav', owner: 'every worker (NavGrid); the particle worker writes the slots', bytes: NavGrid.calculateSABSize(navigation, gridWidth, gridHeight) },
-    { name: 'state', owner: 'particle', bytes: cells },
-    { name: 'dist', owner: 'particle', bytes: cells * 2 },
-    { name: 'dir', owner: 'particle', bytes: cells },
-    { name: 'next', owner: 'particle', bytes: cells * 4 },
-    { name: 'prev', owner: 'particle', bytes: cells * 4 },
-    { name: 'head', owner: 'particle', bytes: MAX_BUCKETS * 4 },
-    { name: 'sums', owner: 'particle', bytes: cells * 4 },
-    { name: 'quotient', owner: 'particle', bytes: QUOTIENT_BYTES },
-    { name: 'vectors', owner: 'particle', bytes: cells * 2 },
-    { name: 'table', owner: 'particle', bytes: FLOWFIELD_SLOTS.length * 4 },
-    { name: 'warmTable', owner: 'particle', bytes: FLOWFIELD_SLOTS.length * 4 },
+    { name: 'nav', owner: 'every worker (NavGrid); the misc worker writes the slots', bytes: NavGrid.calculateSABSize(navigation, gridWidth, gridHeight) },
+    { name: 'state', owner: 'misc', bytes: cells },
+    { name: 'dist', owner: 'misc', bytes: cells * 2 },
+    { name: 'dir', owner: 'misc', bytes: cells },
+    { name: 'next', owner: 'misc', bytes: cells * 4 },
+    { name: 'prev', owner: 'misc', bytes: cells * 4 },
+    { name: 'head', owner: 'misc', bytes: MAX_BUCKETS * 4 },
+    { name: 'sums', owner: 'misc', bytes: cells * 4 },
+    { name: 'quotient', owner: 'misc', bytes: QUOTIENT_BYTES },
+    { name: 'vectors', owner: 'misc', bytes: cells * 2 },
+    { name: 'table', owner: 'misc', bytes: FLOWFIELD_SLOTS.length * 4 },
+    { name: 'warmTable', owner: 'misc', bytes: FLOWFIELD_SLOTS.length * 4 },
   ]);
   const memory = new WebAssembly.Memory({ initial: layout.pages, maximum: layout.pages, shared: true });
   const buffer = memory.buffer;
@@ -128,7 +128,7 @@ export async function setupFlowfieldKernel({ gridWidth, gridHeight, navigation =
   const walk = new Uint8Array(buffer, NavGrid._HEADER_SIZE, cells).fill(1);
   if (walls) walls(walk, gridWidth, gridHeight);
 
-  const worker = await loadWorker('particleWorker.js', 'particleWorker');
+  const worker = await loadWorker('miscWorker.js', 'miscWorker');
   await initWorker(worker, {
     config: {
       worldWidth: gridWidth * navigation.cellSize,

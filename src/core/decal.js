@@ -1,5 +1,5 @@
 // Decal — the floor's stamp API and its saves. Not LiquidFun. Not ParticleEmitter.
-// Stamps: Decal.stamp from any thread (the particle worker's too) writes a record into the shared stamp ring; the Pixi
+// Stamps: Decal.stamp from any thread (the misc worker's too) writes a record into the shared stamp ring; the Pixi
 // worker drains it each frame (drainStampRing) and draws the stamps into its pages of tiles on the GPU. No thread but
 // the GPU holds the floor's pixels, so there is no getColor: the only reader is a save.
 // Saves: packSnapshot asks the Pixi worker to read the used tiles back from the GPU (premultiplied RGBA8) and deflates
@@ -270,7 +270,7 @@ export class Decal {
   }
 
   /**
-   * Floor stamp, from any thread (the particle worker's too): a record in the stamp ring, which the Pixi worker drains
+   * Floor stamp, from any thread (the misc worker's too): a record in the stamp ring, which the Pixi worker drains
    * and draws into the floor on its next frame.
    * `rotation` turns the stamp about its centre, in radians (clockwise on screen, as a sprite's or a particle's), a number
    * or a range drawn per stamp; 0 or left out, upright. `rotC` and `rotS`, both given, win over it, as emit's do: the

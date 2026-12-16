@@ -427,7 +427,7 @@ class Campfire extends GameObject {
 
 ## Bullets
 
-A `BulletPool` bullet is drawn as a particle of its preset's layer (the entities' by default), one emit per shot: a streak that grows out of the muzzle, keeps its length in flight and drains into the point where it ended. The hit test stays on the CPU (the particle worker casts each bullet's step every frame); the GPU hears only when a bullet ends, so the drawn head stops where it hit.
+A `BulletPool` bullet is drawn as a particle of its preset's layer (the entities' by default), one emit per shot: a streak that grows out of the muzzle, keeps its length in flight and drains into the point where it ended. The hit test stays on the CPU (the misc worker casts each bullet's step every frame); the GPU hears only when a bullet ends, so the drawn head stops where it hit.
 
 ```javascript
 const { BulletPool } = WEED;
@@ -448,7 +448,7 @@ BulletPool.spawnPreset(RIFLE, muzzleX, muzzleY, 30, aimX * 2000, aimY * 2000, th
 
 - **Keys.** `damage`, `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`, `lightRadius`, `layer`. The sprite keys of before (`trailWidth`, `anchorX`/`anchorY`, `rotation`, `spriteRotation`, `spriteRotC`/`spriteRotS`, `offsetY`, `layers`) throw, each saying what took its place.
 - **Capacity.** The entities' layer holds at least four times `bullet.maxBullets` emits (a shot's emit lives its lifespan, and a pool kept full fires again as its bullets hit); a bullet on a layer of its own counts against that layer's `maxParticlesPerThread`.
-- **Ending one.** `BulletPool.despawn(i)` from any thread: the particle worker ends it at its next frame, and its streak drains where it is.
+- **Ending one.** `BulletPool.despawn(i)` from any thread: the misc worker ends it at its next frame, and its streak drains where it is.
 
 ## Following an entity
 
@@ -502,7 +502,7 @@ function restartLevel() {
 }
 ```
 
-- **Any thread** can call it: the page, a logic worker, the physics or the particle worker. It costs a few atomic writes, whatever the layer holds.
+- **Any thread** can call it: the page, a logic worker, the physics or the misc worker. It costs a few atomic writes, whatever the layer holds.
 - **What comes after stays.** An emit made after the clear, on the same thread, is drawn. One another thread makes at the very same moment may fall on either side.
 - **Decals.** The stamps of particles still in the air are dropped with them; those already on the floor are the floor's and stay (`Decal`).
 - A name that is not a layer of particles warns once and returns `false`.
@@ -548,7 +548,7 @@ Particles with `stayOnTheFloor` stamp the floor where they land. The scene's `pa
 
 `Decal.stamp(config)` stamps the floor from game code, with no particle. It takes the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` / `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`: radians about the stamp's centre, clockwise on screen as a sprite's or a particle's, a number or a `{ min, max }` drawn per stamp. `Decal.stamp({ texture: 'scorch', x, y, rotation: 0.4 })` stamps the scorch turned 0.4 rad (23°); `rotation: { min: 0, max: 2 * Math.PI }` turns each of a `count` its own way. Where the turn is already at hand as a cosine and sine, pass `rotC` and `rotS` (both, as emit's; they win over `rotation`) and no trig runs: `Decal.stamp({ texture: 'scorch', x: e.x, y: e.y, rotC: e.forwardX, rotS: e.forwardY })` stamps along the way an entity faces (or `Transform.rotC[i]` / `Transform.rotS[i]`). The options literal costs nothing: `stamp` is small enough to be inlined into its caller, and the literal is then never built (no bytes allocated a call, turned or not). In a very long function that V8 does not inline into, keep one object and change its fields. A negative `scaleX` or `scaleY` stamps the picture mirrored, and a particle that is drawn flipped (`flipX`, `flipY`) lands flipped. A stamp samples the atlas the way a particle does (its filter and its mips), so any frame of any sheet can be stamped.
 
-`Decal.stamp` queues the stamp and returns how many it queued (0 with decals off or the queue full: a full queue drops the stamp). It can be called from any thread, the particle worker's included, and the renderer draws it into the floor on its next frame. There is no read of a floor pixel: nothing keeps a copy of the floor on the CPU.
+`Decal.stamp` queues the stamp and returns how many it queued (0 with decals off or the queue full: a full queue drops the stamp). It can be called from any thread, the misc worker's included, and the renderer draws it into the floor on its next frame. There is no read of a floor pixel: nothing keeps a copy of the floor on the CPU.
 
 The floor lives on the GPU, in pages of tiles made as stamps reach new ground, and `decalsMaxMegabytes` is the memory it may take (128 MB holds 2 048 tiles of 128 by 128 pixels, the default tile, or 512 of 256 by 256). Past it a new tile takes the place of the tile farthest from the camera that is out of view and not under a particle still to land, and that tile's stains are gone; when every tile is in view or under a particle in flight, the stamp is dropped and a warning is given once. Without a cap a long game grows GPU memory until the browser drops the context. The Performance tab's GPU row shows the stamps drawn a frame, the tiles drawn and the pages' memory (`DECAL_STAMPS`, `DECAL_TILES_DRAWN`, `DECAL_MB`).
 

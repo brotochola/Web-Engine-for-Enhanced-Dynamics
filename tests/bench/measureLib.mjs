@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { workerLoadPct } from '../../src/util/workersUtils.js';
+import { workerKind } from './workerKinds.mjs';
 import { DEFAULT_DURATION_MS, DEFAULT_WARMUP_MS, STEP_MS_FLOOR } from './benchmarkDefaults.mjs';
 import { BOOT_FAILURE_EXIT } from './bootWatch.mjs';
 import { median, pctDelta, writeJson } from './featureTournamentLib.mjs';
@@ -216,14 +217,15 @@ export function extractMetrics(report) {
   const pick = (pred) => workers.find(pred);
   const physicsW = pick((w) => w.id === 'physics' || w.type === 'physics');
   const logic0W = pick((w) => w.id === 'logic0');
-  const particleW = pick((w) => w.id === 'particle' || w.type === 'particle');
+  // A report of a revision before the misc worker's rename names it 'particle' (workerKinds.mjs).
+  const miscW = pick((w) => workerKind(w.id) === 'misc' || workerKind(w.type) === 'misc');
   const preRenderW = pick((w) => w.id === 'preRender' || w.type === 'preRender');
   const pixiW = pick((w) => w.id === 'renderer' || w.type === 'pixi' || w.id === 'pixi' || w.type === 'renderer');
   // LW-6: the lighting worker (a scene with shadows or walls): the shadows' pack and the walls' sweep are its.
   const lightingW = pick((w) => w.id === 'lighting' || w.type === 'lighting');
   const physics = avgOf(physicsW);
   const logic0 = avgOf(logic0W);
-  const particle = avgOf(particleW);
+  const misc = avgOf(miscW);
   const preRender = avgOf(preRenderW);
   const pixi = avgOf(pixiW);
   const lighting = avgOf(lightingW);
@@ -253,8 +255,8 @@ export function extractMetrics(report) {
     BODY_MOVED_COUNT: physics.BODY_MOVED_COUNT ?? 0,
     HEAP_USED_KB: physics.HEAP_USED_KB ?? 0,
     VISIBLE_PARTICLES: pixi.VISIBLE_PARTICLES ?? 0,
-    ACTIVE_BULLETS: particle.ACTIVE_BULLETS ?? 0,
-    ACTIVE_DECORATIONS: particle.ACTIVE_DECORATIONS ?? 0,
+    ACTIVE_BULLETS: misc.ACTIVE_BULLETS ?? 0,
+    ACTIVE_DECORATIONS: misc.ACTIVE_DECORATIONS ?? 0,
     ENTITIES_PROCESSED: logic0.ENTITIES_PROCESSED ?? 0,
     MARK_ACTIVE: logic0.MARK_ACTIVE ?? 0,
     NEIGHBORS_REUSED: spatialMax?.NEIGHBORS_REUSED ?? 0,
@@ -262,7 +264,7 @@ export function extractMetrics(report) {
     logic0_STEP_MS: ownWorkMs(logic0),
     logic0_RAYCAST_MS: logic0.RAYCAST_MS ?? 0,
     logic0_RAYCAST_COUNT: logic0.RAYCAST_COUNT ?? 0,
-    particle_STEP_MS: ownWorkMs(particle),
+    misc_STEP_MS: ownWorkMs(misc),
     preRender_STEP_MS: ownWorkMs(preRender),
     lighting_STEP_MS: lightingW ? ownWorkMs(lighting) : 0,
     // LW-6: the light's timers are the lighting worker's; a revision before it (an A/B across LW-6) had them in pre-render.
@@ -279,9 +281,9 @@ export function extractMetrics(report) {
     LIGHT_ROWS_AGE: pixi.LIGHT_ROWS_AGE ?? 0,
     // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate. Both are needed: the
     // miss count alone makes a warm cache look free.
-    FLOWFIELDS_COMPUTED: particle.FLOWFIELDS_COMPUTED ?? 0,
-    FLOWFIELDS_SERVICED: particle.FLOWFIELDS_SERVICED ?? 0,
-    PATHS_COMPUTED: particle.PATHS_COMPUTED ?? 0,
+    FLOWFIELDS_COMPUTED: misc.FLOWFIELDS_COMPUTED ?? 0,
+    FLOWFIELDS_SERVICED: misc.FLOWFIELDS_SERVICED ?? 0,
+    PATHS_COMPUTED: misc.PATHS_COMPUTED ?? 0,
     WAIT_MS: waitMax,
     physics_WAIT_MS: physics.WAIT_MS ?? 0,
     // E-56: sync queries answered between steps run outside physics STEP_MS.
@@ -311,7 +313,7 @@ export function extractMetrics(report) {
     // N-407: the primaries' exact-frame twins (rowEstimates reads them when both sides have them).
     physics_STEP_MS_EXACT: exactWorkMs(physicsW, true),
     logic0_STEP_MS_EXACT: exactWorkMs(logic0W),
-    particle_STEP_MS_EXACT: exactWorkMs(particleW),
+    misc_STEP_MS_EXACT: exactWorkMs(miscW),
     preRender_STEP_MS_EXACT: exactWorkMs(preRenderW),
     pixi_STEP_MS_EXACT: exactWorkMs(pixiW),
     spatialMax_STEP_MS_EXACT: spatialMax && Number.isFinite(spatialExact) ? spatialExact : NaN,
@@ -600,7 +602,7 @@ export function sceneMetricKeys(feature, scenePair) {
     'HEAP_USED_KB',
     'physics_STEP_MS',
     'logic0_STEP_MS',
-    'particle_STEP_MS',
+    'misc_STEP_MS',
     'spatialMax_STEP_MS',
     'preRender_STEP_MS',
     'lighting_STEP_MS',

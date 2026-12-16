@@ -92,7 +92,7 @@ const rel = (f) => path.relative(srcRoot, f).replace(/\\/g, '/');
 
 test('the hot modules alias their imports (this test checks something)', () => {
   const files = new Set(aliases().map((a) => rel(a.file)));
-  for (const f of ['workers/spatialWorker.js', 'workers/preRenderWorker.js', 'workers/particleWorker.js', 'util/colliderUtils.js']) {
+  for (const f of ['workers/spatialWorker.js', 'workers/preRenderWorker.js', 'workers/miscWorker.js', 'util/colliderUtils.js']) {
     assert.ok(files.has(f), `${f} has no import aliases`);
   }
 });

@@ -815,7 +815,7 @@
       maximumLinearSpeed: s.maximumLinearSpeed,
       numberOfPhysicsWorkers: s.numberOfPhysicsWorkers,
       // E-298: with physics.stepSpin 'auto', the pool spins through a step only where each engine thread has a logical
-      // CPU: the spatial and logic workers, the renderer, particle and pre-render workers, the lighting worker where the
+      // CPU: the spatial and logic workers, the renderer, misc and pre-render workers, the lighting worker where the
       // scene runs one (lightingWorkerRule.js: shadows or walls), the game's custom workers (DX-CUSTOMWORKER), and Box2D's
       // threads (this one and its pool). True or false forces it (E-426).
       stepSpin: s.stepSpin === true || s.stepSpin === false

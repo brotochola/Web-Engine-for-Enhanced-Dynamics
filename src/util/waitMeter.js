@@ -16,7 +16,7 @@
 // physics worker, so they have no ESM scope. They all receive `global` as their IIFE
 // argument, which is `globalThis`, so a single global object is the one construct both
 // module systems can reach. Each IIFE lazily creates it; this module is the ESM-side
-// accessor that logic/spatial/particle workers reset and publish from.
+// accessor that logic/spatial/misc workers reset and publish from.
 //
 // What this is NOT: it is not scheduler idle - that is `IDLE_MS`, measured
 // independently in `AbstractWorker._runFrame` - and it must never be folded into

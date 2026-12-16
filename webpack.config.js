@@ -22,7 +22,7 @@ const workerEntries = {
     'workers/logicWorker': './src/workers/logicWorker.js',
     'workers/pixiWorker': './src/workers/pixiWorker.js',
     'workers/spatialWorker': './src/workers/spatialWorker.js',
-    'workers/particleWorker': './src/workers/particleWorker.js',
+    'workers/miscWorker': './src/workers/miscWorker.js',
     'workers/preRenderWorker': './src/workers/preRenderWorker.js',
     // LW-5: a scene with lighting.shadows or lighting.walls starts it (src/util/lightingWorkerRule.js).
     'workers/lightingWorker': './src/workers/lightingWorker.js',

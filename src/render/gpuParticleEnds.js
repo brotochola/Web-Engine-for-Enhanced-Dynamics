@@ -1,5 +1,5 @@
 // DX-GPUBULLETS: the bullets' ends on the GPU (gpuParticleLayout.js GPU_ENDS), what the particle shaders read to stop a
-// bullet's head where it hit. The particle worker writes the table in shared memory (bulletEnds.js) and lists each slot
+// bullet's head where it hit. The misc worker writes the table in shared memory (bulletEnds.js) and lists each slot
 // it wrote in a ring; once a frame the renderer sends the rows the ring lists since the last frame, as one span (or the
 // whole table when it was away for longer than the ring holds). Every particle program binds it: a scene without bullets
 // binds a table of one slot that nothing reads.

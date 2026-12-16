@@ -302,11 +302,11 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       regions.push(
         { name: 'bulletComponent', owner: 'every worker (BulletComponent)', bytes: b.componentBytes | 0 },
         // The active list at the pool's slot width (u32 past 65 535 bullets).
-        { name: 'bulletActive', owner: 'particle', bytes: ((b.bullets | 0) + 1) * ((b.bullets | 0) > 65535 ? 4 : 2) },
-        { name: 'bulletImpacts', owner: 'particle', bytes: (b.impacts | 0) * 6 * 4 },
-        { name: 'bulletReturned', owner: 'particle', bytes: (b.bullets | 0) * 4 },
-        { name: 'bulletTable', owner: 'particle', bytes: BULLET_TABLE_SLOTS * 4 },
-        { name: 'bulletResults', owner: 'particle', bytes: 16 },
+        { name: 'bulletActive', owner: 'misc', bytes: ((b.bullets | 0) + 1) * ((b.bullets | 0) > 65535 ? 4 : 2) },
+        { name: 'bulletImpacts', owner: 'misc', bytes: (b.impacts | 0) * 6 * 4 },
+        { name: 'bulletReturned', owner: 'misc', bytes: (b.bullets | 0) * 4 },
+        { name: 'bulletTable', owner: 'misc', bytes: BULLET_TABLE_SLOTS * 4 },
+        { name: 'bulletResults', owner: 'misc', bytes: 16 },
       );
     }
     // The rest of the colliders' shapes, for the kernels that cast at them.
@@ -543,10 +543,10 @@ export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1 });
 /**
  * The navigation memory (W14 `navFlowfield.wasm`, created by navigationMemory.js). NavGrid reads its
  * header at byte 0 of the buffer it is given, so this memory starts with the nav buffer and has no guard
- * (no table slot is 0: the walkability is at byte 32). After it, the particle worker's flowfield scratch:
+ * (no table slot is 0: the walkability is at byte 32). After it, the misc worker's flowfield scratch:
  * - state: a byte per cell (wall, settled, grid edges), dist (u16) and dir (u8) per cell;
  * - next, prev: the distance buckets' lists (i32 per cell); head: the buckets' heads (i32, 65 536 at most:
- *   the particle worker's scratch.maxDistance is capped at 65 535);
+ *   the misc worker's scratch.maxDistance is capped at 65 535);
  * - sums: the smoothing's row sums (u32 per cell); quotient: its rounded quotients (NAV_QUOTIENT_BYTES);
  * - vectors: the smoothed Int8 pairs the slot is filled from; table: the kernel's column table;
  * - aG, aF, aCame, aGen, aHeap, aPos: astar_path's columns (E-207), u32 per cell; aPath: its path, u32 per cell (a
@@ -557,29 +557,29 @@ export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1 });
 export function navigationMemoryRegions(navBytes, cells) {
   const n = cells | 0;
   return layoutRegions([
-    { name: 'nav', owner: 'every worker (NavGrid); the particle worker writes the slots', bytes: navBytes | 0 },
-    { name: 'state', owner: 'particle', bytes: n },
-    { name: 'dist', owner: 'particle', bytes: n * 2 },
-    { name: 'dir', owner: 'particle', bytes: n },
-    { name: 'next', owner: 'particle', bytes: n * 4 },
-    { name: 'prev', owner: 'particle', bytes: n * 4 },
-    { name: 'head', owner: 'particle', bytes: NAV_MAX_BUCKETS * 4 },
-    { name: 'sums', owner: 'particle', bytes: n * 4 },
-    { name: 'quotient', owner: 'particle', bytes: NAV_QUOTIENT_BYTES },
-    { name: 'vectors', owner: 'particle', bytes: n * 2 },
-    { name: 'table', owner: 'particle', bytes: NAV_TABLE_SLOTS * 4 },
-    { name: 'aG', owner: 'particle', bytes: n * 4 },
-    { name: 'aF', owner: 'particle', bytes: n * 4 },
-    { name: 'aCame', owner: 'particle', bytes: n * 4 },
-    { name: 'aGen', owner: 'particle', bytes: n * 4 },
-    { name: 'aHeap', owner: 'particle', bytes: n * 4 },
-    { name: 'aPos', owner: 'particle', bytes: n * 4 },
-    { name: 'aPath', owner: 'particle', bytes: n * 4 },
-    { name: 'aKey', owner: 'particle', bytes: n * 4 },
+    { name: 'nav', owner: 'every worker (NavGrid); the misc worker writes the slots', bytes: navBytes | 0 },
+    { name: 'state', owner: 'misc', bytes: n },
+    { name: 'dist', owner: 'misc', bytes: n * 2 },
+    { name: 'dir', owner: 'misc', bytes: n },
+    { name: 'next', owner: 'misc', bytes: n * 4 },
+    { name: 'prev', owner: 'misc', bytes: n * 4 },
+    { name: 'head', owner: 'misc', bytes: NAV_MAX_BUCKETS * 4 },
+    { name: 'sums', owner: 'misc', bytes: n * 4 },
+    { name: 'quotient', owner: 'misc', bytes: NAV_QUOTIENT_BYTES },
+    { name: 'vectors', owner: 'misc', bytes: n * 2 },
+    { name: 'table', owner: 'misc', bytes: NAV_TABLE_SLOTS * 4 },
+    { name: 'aG', owner: 'misc', bytes: n * 4 },
+    { name: 'aF', owner: 'misc', bytes: n * 4 },
+    { name: 'aCame', owner: 'misc', bytes: n * 4 },
+    { name: 'aGen', owner: 'misc', bytes: n * 4 },
+    { name: 'aHeap', owner: 'misc', bytes: n * 4 },
+    { name: 'aPos', owner: 'misc', bytes: n * 4 },
+    { name: 'aPath', owner: 'misc', bytes: n * 4 },
+    { name: 'aKey', owner: 'misc', bytes: n * 4 },
   ]);
 }
 
-/** The flowfield's distance buckets: the particle worker's scratch.maxDistance + 1 at most. */
+/** The flowfield's distance buckets: the misc worker's scratch.maxDistance + 1 at most. */
 export const NAV_MAX_BUCKETS = 65536;
 /** navFlowfield.c's QUOTIENT_BYTES: the 19 x 10 (sum, count) pairs of the smoothing. */
 export const NAV_QUOTIENT_BYTES = 190;
