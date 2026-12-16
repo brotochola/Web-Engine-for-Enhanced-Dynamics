@@ -157,13 +157,21 @@ They map to Unity's `ForceMode.Acceleration`, `Force`, `VelocityChange` and `Imp
 
 **Every tick** means the value holds until that body's next `tick`: logic clears `ax`, `ay` and `angularAccel` just before it, and the physics worker applies them on every step in between, however many there are. So the push does not depend on how the logic and physics frame rates line up. `applyForce` and `applyTorque` write those same columns (force × `invMass`, torque × `invInertia`), and the physics worker turns them back into the force and torque you asked for. Call them from the body's own `tick`: to push **another** body, use an impulse, because the other body's next tick clears what you wrote.
 
-**Once** happens on the next physics step. `applyImpulse` and `applyAngularImpulse` go through the command ring to Box2D's own impulse functions, so several impulses on one body in the same frame add up, even from different workers, and a point impulse turns the body about Box2D's own centre of mass. `this.vx` / `this.vy` show the result after that step. `addVelocity` changes `this.vx` / `this.vy` at once and sends the new velocity; use it for a body only one place writes to (a jump, a dash).
+**Once** happens on the next physics step. `applyImpulse` and `applyAngularImpulse` go through the command ring to Box2D's own impulse functions, so several impulses on one body in the same frame add up, even from different workers, and a point impulse turns the body about Box2D's own centre of mass. `this.vx` / `this.vy` show the result after that step. `addVelocity` changes `this.vx` / `this.vy` at once and sends the change itself, applied to the body's velocity when physics takes it (`scaleVelocity` likewise); use it for a body only one place writes to (a jump, a dash).
 
 Do not fake a one-shot kick with `addAcceleration`: how long it stays applied depends on how many physics steps run before the next tick, so the same jump can be four times higher on a hitch. `angularAccel` is an angular acceleration in rad/s² (it is multiplied by the body's inertia, N-4).
 
 Units are WeedJS units: pixels, seconds, and the mass Box2D solves with (`RigidBody.mass`, from the collider area unless you set it). An impulse is mass × px/s, a force mass × px/s². `applyImpulse(0, -650 * this.rigidBody.mass)` is the same jump as `addVelocity(0, -650)`.
 
 Static bodies ignore all of these. `fixedRotation` bodies ignore the turning part.
+
+**Teleports.** `this.x`, `this.y`, `this.rotation` and `setPosition` write the columns and send the body there; the
+next physics step starts from it. Physics steps while logic runs, and at the end of each step it writes every moving
+body's pose over those columns: until it has applied your write, reading the value back in the same frame may give
+the body's newer pose from physics instead of yours. Each setter sends only what it changed (`this.x = a` keeps the
+body's y), so two setters in a row never undo each other. The velocity setters work the same way: `this.vx = a` keeps
+the body's vy (its gravity included). A write computed from a read, `this.vx = this.vx * 0.9`, reads a value physics
+may be replacing as you read it; `scaleVelocity(0.9)` and `addVelocity` apply the change to the body's own velocity.
 
 ---
 
@@ -346,6 +354,14 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
 - Physics services pending queries in `doStep` after command drain (and when `dt==0` so paused worlds still answer), and between steps: every query kind arms a wake, so a request posted after the step's service point is answered as soon as physics is idle instead of at the next frame. That time is the physics stat `QUERY_WAKE_MS`, outside `STEP_MS`.
 - A burst of sync queries is drained in one go. In the step, after each answer physics spins, then sleeps up to 2 ms for the caller's next request, so one caller's stream of casts stays one burst (up to 1024 requests). In the wake it only spins about 0.1 ms; a later request is the next wake's. Many rays per tick: use `castRayClosestBatch`, one round trip for up to 4096.
 - Optional `filter`: `{ categoryBits, maskBits }` (defaults match `physics-api` overlap filters).
+- **A sync query makes logic wait for physics.** Physics answers between its steps and at one point inside each, never
+  in the middle of the solver, and it does not wait for logic: a logic worker that asks while physics steps waits for
+  the step to end, up to physics's whole step. In a stress scene that queries LiquidFun every tick, logic's frame went
+  from about 2 ms to about 8 ms that way. For queries every frame, prefer WeedJS's own, which run on the calling thread
+  and wait for no worker: `Ray` ([RAYCASTING.md](./RAYCASTING.md)) casts against the colliders' shapes on the spatial
+  grid, with a layer mask, and the neighbour lists (`this.getNeighbor(k)`, `Grid.getNeighbor(i, k)`:
+  [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)) say who is near an entity. Keep Box2D's for what those do not cover
+  (LiquidFun's particles, a query by box or circle).
 - `Box2d.queryAABB` is Box2D fixtures. `Query.query` is ECS component bitmasks. Different systems.
 - Demo self-check: [`demos/box2dQueryAabbScene/box2dQueryAabbScene.js`](../../demos/box2dQueryAabbScene/box2dQueryAabbScene.js).
 

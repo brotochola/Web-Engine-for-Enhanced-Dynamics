@@ -184,6 +184,10 @@ export const WRITERS = {
   'block.custom*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:195')], r: [c('pixi', 'entity')] },
   'block.bodyPoseA': { what: 'published pose (x, y, rotC, rotS SoA)', w: [c('physics', 'entity', 'src/box2d/weedjsPost.js:626', 'publishPose, all dense bodies, alternate buffers'), c('logic', 'event', 'src/box2d/box2dBodySync.js:70', 'invalidatePoseSlot on a respawn')], r: [c('preRender', 'entity', 'src/workers/abstractWorker.js:1255'), c('pixi', 'entity')] },
   'block.bodyPoseB': { same: 'block.bodyPoseA' },
+  'block.bodyPoseC': { same: 'block.bodyPoseA' },
+  'block.bodyPoseD': { same: 'block.bodyPoseA' },
+  'block.bodyPoseE': { same: 'block.bodyPoseA' },
+  'block.bodyPoseF': { same: 'block.bodyPoseA' },
   'block.collect*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:293')], r: [] },
   'block.bullet*': { w: [c('particle', 'entity', 'src/util/wasmMemoryMap.js:304', 'the bullet tick\'s lists and records')], r: [c('logic', 'event')] },
   'block.preRenderPainter*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:328')], r: [] },
@@ -199,7 +203,7 @@ export const WRITERS = {
   'spatial.*': { w: [c('spatial', 'entity', 'src/util/wasmMemoryMap.js:620', 'one slice per spatial worker, line-aligned')], r: [] },
 
   // ---- SharedArrayBuffers of their own (keys of scene.buffers) ----
-  'sab.frameChain': { what: 'frame chain i32[4] (b: LINE_CASES)', w: [c('logic', 'frame', 'src/workers/logicWorker.js:1105'), c('main', 'frame', 'src/core/scene.js:2773')], r: [c('physics', 'frame', 'src/box2d/weedjsPost.js:3000')] },
+  'sab.frameChain': { what: 'frame chain i32[4] (b: LINE_CASES)', w: [c('logic', 'frame', 'src/workers/logicWorker.js:1105'), c('main', 'frame', 'src/core/scene.js:2773')], r: [c('spatial', 'frame', 'src/workers/spatialWorker.js:676', 'spatial.startOn logicDone; physics read it until R-2869')] },
   'sab.poseSync': { what: '[readyFrame, consumedFrame, stamp0, stamp1] (b)', w: [c('physics', 'frame', 'src/box2d/weedjsPost.js:680'), c('preRender', 'frame', 'src/workers/preRenderWorker.js:2288')], r: [c('preRender', 'frame'), c('physics', 'frame', 'src/box2d/weedjsPost.js:763')] },
   'sab.renderQueueSync': { what: '[readyFrame, consumedFrame, begun] (b)', w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2390, 1181'), c('pixi', 'frame', 'src/workers/pixiWorker.js:3064')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:3005'), c('preRender', 'frame', 'src/workers/preRenderWorker.js:2319'), c('lighting', 'frame', 'src/render/lightQueueSlots.js:80, 85', 'the newest frame, the begun word before and after its scan')] },
   'sab.latencyStamp': { what: 'f64 base, i32 input (main), i32 logic (logic0) (b)', w: [c('main', 'event', 'src/core/gameEngine.js:285'), c('logic', 'frame', 'src/workers/logicWorker.js:1101')], r: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2308')] },
@@ -393,11 +397,11 @@ export const OTHER_FINDINGS = [
   {
     id: 'subMsWaits', title: 'Atomics.wait under 1 ms (V8 spins a whole core on Windows)',
     evidence: 'logic beforeUpdate waits on frameChain[1] with min(T/8, 0.95) ms, sub-ms by design (logicWorker.js:1085-1089, E-341); '
-      + 'pre-render _waitForPose and Pixi _waitForQueue run when budget > 0.5 ms, so a 0.5-1 ms budget spins (preRenderWorker.js:2284-2289, '
-      + 'pixiWorker.js:3003-3005); physics\' bell loop waits `left` ms, under 1 ms near its end (weedjsPost.js:3016-3022). '
+      + 'pre-render _waitForPose and Pixi _waitForQueue, which ran when budget > 0.5 ms, and physics\' bell loop, which waited `left` ms, '
+      + 'under 1 ms near its end, spun the same way until R-2869 took them out. '
       + 'Per E-341 (not verified) the spin loops on SleepConditionVariableSRW(0) and may retake V8\'s process-wide waiter mutex, which the notifier needs too; it does not reread the word, so it is CPU, not line traffic.',
     confirm: 'cswitchStats.mjs on a CSwitch/ReadyThread capture: CPU ms/s of the waiting thread while it waits; WAIT_MS against the band',
-    fix: 'pre-render and Pixi: wait only when budget >= 1 ms or not at all (skip the 0.5-1 band); physics: end the loop when left < 1 ms; logic: E-341',
+    fix: 'logic: E-341 (the other three waits are gone, R-2869)',
   },
   {
     id: 'spinLocks', title: 'CAS spin locks and lap waits with no Atomics.pause and no bound',

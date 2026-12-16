@@ -85,6 +85,8 @@ function physicsOf(scene, logic) {
     bodyGeneration: new Int32Array(scene.buffers.bodyGeneration),
     seenBodyGeneration: new Int32Array(N),
     bodyDirtyFlags: dirtyFlags,
+    pxChan: Transform.x,
+    pyChan: Transform.y,
     bodyDirtyHalves: new Uint16Array(scene.buffers.bodyDirtyWords),
     world: { destroyBody: (i) => fn('destroy_body')(i) },
     // createBodyForEntity's choice of columns, for a body of one shape.

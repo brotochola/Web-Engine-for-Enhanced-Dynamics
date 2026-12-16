@@ -28,6 +28,36 @@ it. In Predator's heavy case pre-render's step fell 35 to 40 % (21 % on the Rade
   sweep in pre-render went from 6.00 to 3.10 ms a frame; the lighting worker now does it.
 - **The performance panel shows each worker's mean step over the frames since its last refresh**, not the last
   frame's: a worker that works every other frame no longer reads 0.01 ms.
+- **No worker waits for another inside a frame** (R-2869). Physics, pre-render and the renderer each have the whole
+  refresh for their own work: physics steps what the logic workers wrote by the time it starts, pre-render draws the
+  newest pose, the renderer the newest queue. The config keys `physics.waitForLogic`, `preRender.waitForPose` and
+  `renderer.waitForQueue` are gone.
+  - An input reaches the screen about a frame later: 33 to 39 ms in the scenes measured.
+  - Where pre-render and the renderer together did not fit a frame, it now draws 60: keyedPack holds 11 to 18 % more
+    sprites (345 000-370 000 to 400 000-430 000, two sittings), bunnyMark 15 % more bunnies (475 000-495 000 to
+    550 000-570 000), and at 400 000 keyed sprites it draws 60 frames a second instead of 58.7.
+  - Elsewhere the frames are the same and Predator holds as many people, but the workers now run at the same time and
+    share the cores: in Predator with 38 000 entities each worker's own step grows (physics 3.3 to 4.3 ms) and the CPU
+    a frame 13 to 18 % (measured with Box2D's threads spinning, which they no longer do by default: `physics.stepSpin`
+    below).
+  - Physics keeps the last six poses it published (two before). Pre-render and the renderer each hold two of them for
+    as long as they draw from them, the renderer up to three frames behind the newest, and physics skips a publish
+    rather than write over one. Bodies drawn as meshes no longer jump to a pose from another frame. The poses take 96
+    bytes for each entity the scene can hold, 64 more than before: 6.4 MB more at 100 000.
+  - Box2D's synchronous queries (`Box2d.queryAABB`, `overlapCircle`, the ray casts, LiquidFun's) make the logic
+    worker wait for physics's step when asked during it. `Ray` and the neighbour lists wait for nothing.
+- **`physics.stepSpin` is `false` by default** (it was `'auto'`). Box2D's pool threads sleep between their parts of a
+  step instead of spinning through it. With no worker waiting for another, a spinning thread takes a core another
+  worker needs: in Predator at the same load the CPU a frame is about 4.5 ms (11 %) lower without the spin, and as many
+  people fit (2.75 either way). `'auto'` still spins where every thread the engine starts has a CPU of its own, the
+  lighting worker's now counted; `true` always spins.
+- **Fixed: a teleport could be lost.** `this.x = a; this.y = b` sent the second command with the x read back from a
+  column physics may just have written; each setter now sends only what it changed.
+- **Fixed: a velocity set during physics's step could undo that step.** `this.vx = v` sent the vy read back from its
+  column, and `addVelocity` and `scaleVelocity` a sum of those columns, which physics writes as it steps: setting vx
+  every frame lost the step's gravity on vy. `vx` and `vy` now send their own axis, and `addVelocity` and
+  `scaleVelocity` a change physics applies to the body's velocity when it takes the command. `this.vx = this.vx * 0.9`
+  still reads a velocity physics may replace: `scaleVelocity(0.9)` does not.
 
 In v0.20.0 (since v0.19.0):
 

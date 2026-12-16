@@ -674,9 +674,9 @@ export type SceneConfig = Record<string, unknown> & {
     /** MPSC transform/velocity/rotation command ring capacity (boot-time only; default `4096`; rounded up to a power of two). */
     commandRingCapacity?: number;
     /**
-     * Whether Box2D's pool threads spin through a step instead of sleeping between its phases (E-298, E-426): 'auto'
-     * (the default) spins where every engine thread has a logical CPU of its own; true or false forces it. A spinner
-     * saves the ~1.5 ms a wake takes on Windows and holds its CPU meanwhile.
+     * Whether Box2D's pool threads spin through a step instead of sleeping between its phases (E-298, E-426): false
+     * (the default) sleeps; 'auto' spins where every engine thread has a logical CPU of its own; true forces it. A
+     * spinner saves the ~1.5 ms a wake takes on Windows and holds its CPU meanwhile.
      */
     stepSpin?: 'auto' | boolean;
   };

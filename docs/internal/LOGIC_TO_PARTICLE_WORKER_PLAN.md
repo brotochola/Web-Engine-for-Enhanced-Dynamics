@@ -1,7 +1,14 @@
 # Logic0's entity lists kept by the particle worker (E-657): a plan
 
-Status: a plan, not started (2026-12-14). Nothing in it is built or measured. Register row E-657. Its split with the
-lighting worker (E-563) was decided the same day: see "The MiscWorker and the lighting worker".
+Status: LTP-0 measured (2026-12-16, R-2875); nothing built. Register row E-657. Its split with the lighting worker
+(E-563) was decided on 2026-12-14: see "The MiscWorker and the lighting worker".
+
+**Where it stands (R-2875):** the merge is 6.3 / 10.8 / 7.1 % of logic0's step in Predator calm / fight / night (0.15,
+0.54 and 0.21 ms a frame), over the 3 % bar. The particle worker does not start late: it starts on the vsync, 0.1 ms
+before main's frame, and R-2507's "16 ms late" was `tests/bench/criticalPath.mjs` putting steps in the frame before
+(fixed). LTP-1 is dropped. Since R-2872 no worker waits for another inside a frame, and LTP-2 as written makes logic
+wait for the particle worker's merge: the owner chooses between that bounded wait, the lists a frame later with no
+wait (a spawn of F ticks at F+2), and parking the row.
 
 The owner's proposal (2026-12-14): the entity lists that logic0 keeps today could be kept by the particle worker.
 After DX-GPUDECALS (decals entirely on the GPU) and DX-GPUDECO (every decoration on one GPU path), the particle worker
@@ -28,8 +35,11 @@ Related:
 - **One path.** The particle worker always exists (`scene.js` connects it to every logic worker without a
   condition), so the lists have one writer, the particle worker, in every scene.
 - **What stands in the way.**
-  - The particle worker starts its frame about 16 ms late on a third of Predator's frames (R-2507): it must be woken
-    by logic's bell, as physics is.
+  - (Wrong, R-2875: it starts on the vsync; the tool misread it.) The particle worker starts its frame about 16 ms late
+    on a third of Predator's frames (R-2507): it must be woken
+    by logic's bell. Since R-2872 no worker sleeps on that bell by default (physics's `waitForLogic` is gone; only
+    `spatial.startOn: 'logicDone'` reads it), and a wake inside the vsync is the hand-off the owner's rule of R-2869
+    forbids: the wake needs his word first.
   - The writer of the lists moves: every path that merges today (the frame, `despawnAll`, `clearAll`, `restoreSave`,
     the start's spawns) has to go through the particle worker.
 - **Measure first (LTP-0).** On record, logic0 had all 4 of the 361 frames over 16.7 ms in Predator light3d by night
@@ -68,7 +78,8 @@ Readers of the lists: every logic worker reads the type lists in its ticks; spat
 1. Every logic worker, logic0 included, pushes its spawns and despawns of F through its own ring. Logic0 gets a ring
    like the others.
 2. It rings the frame chain's bell, as today (`afterUpdate`).
-3. The particle worker wakes on the bell once every logic worker is done (the count physics already reads).
+3. The particle worker wakes on the bell once every logic worker is done (the count `spatial.startOn: 'logicDone'`
+   reads).
 4. It drains every ring, merges (despawns, then spawns, the same sort and the same order rules), publishes the queries,
    and stores a "lists of F" word.
 
@@ -88,8 +99,10 @@ anywhere.
 
 - **The wake.** The particle worker starts about 16 ms late on 37 % of Predator's frames and on nearly all of Boids'
   (R-2507). Its wait was not read then.
-  - Physics already sleeps on logic's bell (the frame chain's `[2]`, `waitForLogic` in `src/box2d/weedjsPost.js`).
-  - The particle worker would wait on the same bell.
+  - Until R-2872 physics slept on logic's bell (the frame chain's `[2]`); the bell is now read only by
+    `spatial.startOn: 'logicDone'`, off by default.
+  - The particle worker would wait on the same bell: a worker handing off to another inside one vsync, which R-2869
+    rules out. The owner decides before LTP-1.
 - **When the lists are read.**
   - Today the merge of F's updates happens at the start of F+1. In `logicWorker.js` I found no wait between it and the
     other logic workers' ticks: they seem to start together. LTP-0 confirms this from the code.
@@ -126,9 +139,9 @@ anywhere.
 - **What it decides.** The plan goes ahead if the merge is a share of logic0's step that matters: 3 % or more on
   average, or 1 ms or more on its long frames. Otherwise the row closes with the numbers.
 
-### LTP-1: the particle worker woken by logic's bell
+### LTP-1: the particle worker woken by logic's bell (dropped, R-2875: it already starts on the vsync)
 
-- A change of its own: the particle worker starts its frame on the bell, as physics does.
+- A change of its own: the particle worker starts its frame on the bell, as `spatial.startOn: 'logicDone'` does.
 - `runFramePhase` shows it starting with the bell. It stays if no primary worker gets 3 % or more worse.
 
 ### LTP-2: the lists in the particle worker

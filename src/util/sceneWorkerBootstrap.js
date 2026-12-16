@@ -459,17 +459,12 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
         }
       : null,
     posePublish: {
-      dataA: scene.buffers.poseDataA,
-      dataB: scene.buffers.poseDataB,
-      // Each buffer's byte: a region of Box2D's block (Phase 4), else 0.
-      dataAByte: scene.buffers.poseDataAByte | 0,
-      dataBByte: scene.buffers.poseDataBByte | 0,
+      // The ring's slots (src/util/poseSlots.js); each one's byte: a region of Box2D's block (Phase 4), else 0.
+      data: scene.buffers.poseData,
+      dataByte: scene.buffers.poseDataByte,
       sync: scene.buffers.poseSync,
       // E-197: logic's stamp, carried into the pose slot physics writes.
       latency: scene.buffers.latencyStamp || null,
-      // E-198: physics waits for the logic workers' frame (physics.waitForLogic) through the frame chain.
-      chain: scene.config.physics?.waitForLogic === false ? null : scene.buffers.frameChain || null,
-      logicWorkers: scene.numberOfLogicWorkers | 0,
       capacity: scene.poseCapacity || scene.totalEntityCount,
     },
     textureMetadata: scene.textureMetadata,

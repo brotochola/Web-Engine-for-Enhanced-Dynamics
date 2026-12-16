@@ -44,6 +44,17 @@ export function turnBack(point, cos, sin) {
   return point;
 }
 
+/**
+ * A screen offset (in place) in the frame a decoration hung from the car is drawn in: the engine multiplies its place by
+ * the car's drawn scale (SpriteRenderer.scaleX and scaleY, -1 in x on a mirrored frame: DX-GPUDECO), so that scale is
+ * divided out here. A scale of 0 draws nothing: the offset is left as it is.
+ */
+export function inDrawnFrame(point, scaleX, scaleY) {
+  if (scaleX !== 0) point.x /= scaleX;
+  if (scaleY !== 0) point.y /= scaleY;
+  return point;
+}
+
 /** How much of a car's front faces the camera, drawn at the screen heading `angle`: 1 seen, 0 hidden behind the car. */
 export function frontSeen(angle) {
   const towardsCamera = Math.sin(Math.atan2(Math.sin(angle) / PICTURE_FLOOR_SCALE, Math.cos(angle)));

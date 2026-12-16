@@ -17,7 +17,7 @@ import { HAS_BODY, HAS_SPRITE } from '../../src/core/entityTypes.js';
 
 const f = Math.fround;
 
-test('a body moved by set x, set y and setPosition queues what its columns now hold, its rotation too', () => {
+test('a body moved by set x, set y and setPosition queues the axes it wrote, NaN for the body\'s own (R-2869)', () => {
   withWorld((w) => {
     Transform.rotC[1] = 0.6;
     Transform.rotS[1] = 0.8;
@@ -26,19 +26,19 @@ test('a body moved by set x, set y and setPosition queues what its columns now h
     body.y = -3.3;
     body.setPosition(5.5, 6.6);
     assert.deepEqual(w.sent().transform, [
-      [1, f(10.1), 0, f(0.6), f(0.8)],
-      [1, f(10.1), f(-3.3), f(0.6), f(0.8)],
-      [1, f(5.5), f(6.6), f(0.6), f(0.8)],
+      [1, f(10.1), NaN, NaN, NaN],
+      [1, NaN, f(-3.3), NaN, NaN],
+      [1, f(5.5), f(6.6), NaN, NaN],
     ]);
     assert.equal(Transform.x[1], f(5.5));
     assert.equal(Transform.y[1], f(6.6));
 
-    // A Collider alone is an implicit static body: it is told too. Without rotation columns: cos 1, sin 0.
+    // A Collider alone is an implicit static body: it is told too, without rotation columns as with them.
     Transform.rotC = null;
     Transform.rotS = null;
     const wall = entity(2, { Collider: true });
     wall.x = 1.5;
-    assert.deepEqual(w.sent().transform, [[2, 1.5, 0, 1, 0]]);
+    assert.deepEqual(w.sent().transform, [[2, 1.5, NaN, NaN, NaN]]);
   });
 });
 

@@ -71,9 +71,9 @@ test('a tween of a static body moves the body with the picture, each frame', () 
   Tween.to(WALL, { y: 150 }, 100);
   Tween.to(GHOST, { x: 100 }, 100);
   Tween.tick(50);
-  assert.deepEqual(bodyPoses(), [[DOOR, 50, 50], [WALL, 0, 100]]);
+  assert.deepEqual(bodyPoses(), [[DOOR, 50, NaN], [WALL, NaN, 100]]);
   Tween.tick(50);
-  assert.deepEqual(bodyPoses(), [[DOOR, 100, 50], [WALL, 0, 150]]);
+  assert.deepEqual(bodyPoses(), [[DOOR, 100, NaN], [WALL, NaN, 150]]);
   assert.equal(Transform.x[GHOST], 100);
   // With no time it is applied at once, to the body too.
   Tween.to(DOOR, { x: 7, y: 8 }, 0);

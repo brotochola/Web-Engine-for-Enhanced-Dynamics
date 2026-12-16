@@ -45,25 +45,16 @@ test('the physics host adds byte for byte what addFrame adds', () => {
   const start = host.indexOf('  var FT_HEADER = 64;');
   const end = host.indexOf('\n  // Mirrors Transform / RigidBody ARRAY_SCHEMA');
   assert.ok(start > 0 && end > start, 'frame totals block not found in physicsHostImpl.js');
-  const { ftAdd, ftWaits } = new Function(`${host.slice(start, end)}\nreturn { ftAdd: ftAdd, ftWaits: ftWaits };`)();
+  const { ftAdd } = new Function(`${host.slice(start, end)}\nreturn { ftAdd: ftAdd };`)();
   const ours = bindFrameTotals(createFrameTotalsBuffer());
   const hosts = bindFrameTotals(createFrameTotalsBuffer());
   const slot = frameClockSlot('physics');
   const state = { ftI32: hosts.i32, ftF64: hosts.f64, ftU32: hosts.u32, fcSlot: slot };
   const frames = [[7.31, 0, 0], [8.02, 1.5, 0.25], [0.04, 0, 0], [140, 0, 3], [6.5, 6.5, 0]];
-  // E-581: the wait totals the host copies are the thread's own (weedjsPost writes the global waitTotals reads).
-  const totals = waitTotals();
-  const before = Float64Array.from(totals);
-  try {
-    for (const [step, wait, wake] of frames) {
-      noteWaitEnd(wait, 1.2);
-      addFrame(ours, slot, step, wait, wake);
-      setWaitTotals(ours, slot, totals);
-      ftAdd(state, step, wait, wake);
-      ftWaits(state);
-    }
-  } finally {
-    totals.set(before);
+  // E-581's wait totals: physics has no bounded wait since R-2869 (its wait for logic went), so it copies none.
+  for (const [step, wait, wake] of frames) {
+    addFrame(ours, slot, step, wait, wake);
+    ftAdd(state, step, wait, wake);
   }
   assert.deepEqual(new Uint8Array(hosts.sab), new Uint8Array(ours.sab));
 });

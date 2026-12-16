@@ -216,28 +216,20 @@
   let collectDetailedStats = false;
   let publishContactRing = true;
 
-  // Published pose double-buffer (render-queue style): visuals read post-step snapshot
-  let poseSync = null; // Int32Array [readyFrame, consumedFrame, E-197 stamp of slot 0, of slot 1, E-491 body high-water]
+  // The published pose: a ring of POSE_SLOTS slots (src/util/poseSlots.js, whose numbers this classic script mirrors).
+  // Int32Array [readyFrame, consumedFrame, E-197 stamp of slot 0, of slot 1, E-491 body high-water, stamp of slot 2,
+  // of slot 3, the frame the renderer draws from, stamp of slot 4, of slot 5] (POSE_SYNC).
+  const POSE_SLOTS = 6;
+  let poseSync = null;
   // E-197: the latency stamp buffer (logic's word, index 3) and the stamp the next published pose carries.
   let latencyI32 = null;
   let poseStamp = 0;
-  // E-198: the frame chain ([0] the logic workers' frames done), how many logic workers add to it, the count seen at
-  // the last step, the step it may wait again from after a timeout, and this worker's step and frame period averages.
-  let chainI32 = null;
-  let chainLogicWorkers = 0;
-  let chainSeen = 0;
-  let chainOffUntil = 0;
-  let chainSteps = 0;
-  let chainStepMs = NaN;
-  let chainPeriodMs = NaN;
-  let chainLastStart = NaN;
-  let chainWaited = 0;
   // Each published buffer: its byte in Box2D's memory (x, y, rotC, rotS, a float a slot each) and views of its rotations.
-  let poseBuffers = [null, null];
+  let poseBuffers = [null, null, null, null, null, null];
   // E-327: the epoch Box2D stamps a block of slots with when an export writes a rotation in it (publishPose advances it),
   // and the epoch each pose buffer was last published at (-1: copy every rotation).
   let rotationEpoch = new Int32Array(1);
-  const poseRotationSince = new Int32Array([-1, -1]);
+  const poseRotationSince = new Int32Array(POSE_SLOTS).fill(-1);
   let poseFrame = 0;
   let posePublishTotal = 0;
   let poseSkipTotal = 0;
@@ -434,27 +426,24 @@
   function bindPosePublish(pose) {
     poseSync = null;
     poseRotationSince.fill(-1);
-    poseBuffers = [null, null];
+    poseBuffers = [null, null, null, null, null, null];
     poseFrame = 0;
-    // The wrapper writes both through bytes of its own memory, where every physics scene has them (box2dEngineBlock.js).
+    // The wrapper writes every slot through bytes of its own memory, where every physics scene has them
+    // (box2dEngineBlock.js).
     const heap = Module.HEAPF32.buffer;
     if (!aliasesHeap(views.px.buffer, heap)) throw new Error('[weedjs-box2d] RigidBody.px is not in the memory of Box2D');
-    if (!pose || !pose.sync || !pose.dataA || !pose.dataB) return;
+    if (!pose || !pose.sync || !pose.data || pose.data.length !== POSE_SLOTS) return;
     const n = pose.capacity | 0;
     if (!(n > 0)) return;
-    if (!aliasesHeap(pose.dataA, heap) || !aliasesHeap(pose.dataB, heap) || n !== Module._get_body_capacity()) {
+    if (!pose.data.every((sab) => aliasesHeap(sab, heap)) || n !== Module._get_body_capacity()) {
       throw new Error('[weedjs-box2d] the pose buffers are not in the memory of Box2D, a slot a body');
     }
     poseSync = new Int32Array(pose.sync);
     latencyI32 = pose.latency && pose.latency.byteLength >= 16 ? new Int32Array(pose.latency, 0, 4) : null;
-    chainI32 = pose.chain ? new Int32Array(pose.chain) : null;
-    chainLogicWorkers = pose.logicWorkers | 0;
-    chainSeen = chainI32 ? Atomics.load(chainI32, 0) : 0;
-    poseBuffers = [pose.dataAByte | 0, pose.dataBByte | 0].map((byte) => ({
-      byte,
-      rotC: new Float32Array(heap, byte + n * 8, n),
-      rotS: new Float32Array(heap, byte + n * 12, n),
-    }));
+    poseBuffers = pose.dataByte.map((at) => {
+      const byte = at | 0;
+      return { byte, rotC: new Float32Array(heap, byte + n * 8, n), rotS: new Float32Array(heap, byte + n * 12, n) };
+    });
   }
 
   function seedPrevPose(count) {
@@ -482,7 +471,8 @@
    */
   function publishPose() {
     if (!poseSync) return;
-    const writeIdx = poseFrame & 1;
+    // The ring's slot of the frame this publish makes, poseFrame + 1 (poseSlotOf).
+    const writeIdx = poseFrame % POSE_SLOTS;
     const buf = poseBuffers[writeIdx];
     const epochNow = rotationEpoch[0] | 0;
     Module._publish_pose(buf.byte, poseRotationSince[writeIdx]);
@@ -493,8 +483,9 @@
     // E-327: stamps from here on carry the next epoch, after the one this buffer now holds everything up to.
     poseRotationSince[writeIdx] = epochNow;
     rotationEpoch[0] = (epochNow + 1) | 0;
-    // E-197: the slot's stamp before the frame that makes it readable.
-    if (poseSync.length >= 4) poseSync[2 + writeIdx] = poseStamp;
+    // E-197: the slot's stamp before the frame that makes it readable (POSE_SYNC.STAMP_0, _1, then _2, _3 past the
+    // high-water word, _4, _5 past the renderer's: poseStampWord).
+    if (poseSync.length > 9) poseSync[writeIdx < 2 ? 2 + writeIdx : writeIdx < 4 ? 3 + writeIdx : 4 + writeIdx] = poseStamp;
     poseFrame++;
     Atomics.store(poseSync, 0, poseFrame);
     Atomics.notify(poseSync, 0, 1);
@@ -526,13 +517,16 @@
   // pose-publish-end
 
   /**
-   * Next pose write would overwrite the slot pre_render is still reading.
-   * Never skip world.step — only skip publish. HEAP keeps moving; next free
-   * slot gets the latest pose (forward skip, not rewind, no sim hitch).
+   * The next publish would overwrite a frame a reader still holds (src/util/poseSlots.js): pre-render has not taken the
+   * newest frame (it holds the one it took and the one before), or the renderer draws from the frame the next slot holds
+   * (poseFrame - 5) or the one after it (RENDERER_HELD at or below poseFrame - 4; 0 before its first frame).
+   * Never skip world.step, only the publish: the next one publishes the newest pose (a skip forward, no rewind).
    */
   function posePublishBlocked() {
     if (!poseSync) return false;
-    return poseFrame > Atomics.load(poseSync, 1);
+    if (poseFrame > Atomics.load(poseSync, 1)) return true;
+    const held = poseSync.length > 7 ? Atomics.load(poseSync, 7) : 0;
+    return held > 0 && held <= poseFrame - (POSE_SLOTS - 2);
   }
 
   function notePosePublishStats() {
@@ -2128,19 +2122,29 @@
       if (!hasBody[entity]) return;
       // SST-17: made in this sync from the columns this command's setter had written (a spawn's position setters).
       if (bornPastCommand(entity, position)) return;
-      let c = rotC;
-      let s = rotS;
+      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition): the body's, from the channels
+      // (body_set_transform exports the pose it sets, so the body's next command in this drain reads this one's).
+      const px = x === x ? x : pxChan[entity];
+      const py = y === y ? y : pyChan[entity];
+      let c = rotC === rotC ? rotC : views.rotC[entity];
+      let s = rotC === rotC ? rotS : views.rotS[entity];
       if (isFixedRotation(entity)) {
         c = 1;
         s = 0;
       }
-      bodySetTransformFn(entity, x, y, c, s);
+      bodySetTransformFn(entity, px, py, c, s);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },
     setVelocity(entity, vx, vy) {
       if (!hasBody[entity]) return;
-      bodySetLinearVelocityFn(entity, vx, vy);
+      // R-2869: NaN is an axis the setter did not write (set vx, set vy): the body's, from the channels
+      // (body_set_linear_velocity exports what it sets, so the body's next command in this drain reads this one's).
+      bodySetLinearVelocityFn(entity, vx === vx ? vx : vxChan[entity], vy === vy ? vy : vyChan[entity]);
+    },
+    adjustVelocity(entity, dvx, dvy, factor) {
+      if (!hasBody[entity]) return;
+      bodySetLinearVelocityFn(entity, vxChan[entity] * factor + dvx, vyChan[entity] * factor + dvy);
     },
     setRotCS(entity, rotC, rotS) {
       if (!hasBody[entity]) return;
@@ -3553,106 +3557,9 @@
     }
   }
 
-  // chain-wait-start (tests/node/physicsChainWait.test.js runs this block as shipped)
-  /**
-   * E-198: wait until every logic worker has finished a frame since the last step (each adds one to the chain at its
-   * frame's end), at most the frame period less this step's average and 6 ms for pre-render and Pixi. Physics starts
-   * on the same vsync as logic, so it stepped the forces logic wrote a vsync earlier; waiting the 2 or 3 ms logic
-   * takes steps them the same vsync. The wait goes into WAIT_MS. A timeout (logic slower than the frame allows, or
-   * paused) turns the waits off for 120 steps.
-   */
-  function waitForLogic() {
-    chainWaited = 0;
-    if (chainI32 === null || !(chainLogicWorkers > 0)) return;
-    const now = performance.now();
-    if (chainLastStart === chainLastStart) {
-      const gap = now - chainLastStart;
-      if (gap > 0 && gap < 100) chainPeriodMs = chainPeriodMs === chainPeriodMs ? chainPeriodMs * 0.9 + gap * 0.1 : gap;
-    }
-    chainLastStart = now;
-    chainSteps++;
-    // The workers wake together, so the logic frames done at this step's start are a vsync old: wait for each logic
-    // worker to finish this vsync's.
-    let cur = Atomics.load(chainI32, 0);
-    const target = cur + chainLogicWorkers;
-    if (cur < target && chainSteps >= chainOffUntil) {
-      const period = chainPeriodMs === chainPeriodMs ? chainPeriodMs : 1000 / 60;
-      const step = chainStepMs === chainStepMs ? chainStepMs : period;
-      const budget = Math.min(period - step - 6, period * 0.4);
-      if (budget > 0.5) {
-        const end = now + budget;
-        // N-146: asleep on the chain's bell ([2]), answering the sync queries each time it rings: a logic worker rings
-        // it at its frame's end and when it posts a query (a ray, an AABB: it finishes its frame only once physics
-        // answers, and the idle wake, Atomics.waitAsync, cannot run under this wait). The bell is read before each
-        // service pass, so a ring after it ends the next wait at once. This waited in 0.25 ms slices, and below 1 ms
-        // V8's Atomics.wait spins on Windows: physics burned a core for as long as it waited.
-        let bell = Atomics.load(chainI32, 2);
-        serviceChainQueries();
-        cur = Atomics.load(chainI32, 0);
-        let blocked = false;
-        while (cur < target) {
-          const left = end - performance.now();
-          if (!(left > 0)) break;
-          blocked = true;
-          Atomics.wait(chainI32, 2, bell, left);
-          bell = Atomics.load(chainI32, 2);
-          serviceChainQueries();
-          cur = Atomics.load(chainI32, 0);
-        }
-        // Past the budget: a timeout, or logic's ring during the time Windows adds to one (its timer rounds a wait of a
-        // millisecond or more up to its period, about 15 ms). Either way the chain did not fit the frame.
-        if (performance.now() > end) chainOffUntil = chainSteps + 120;
-        chainWaited = performance.now() - now;
-        const meter = globalThis.__weedWaitMeter || (globalThis.__weedWaitMeter = { ms: 0 });
-        meter.ms += chainWaited;
-        // E-581: waitMeter.js noteWaitEnd, by hand (this classic script cannot import it): a wait that blocked, and
-        // whether it ended past its budget (by more than 0.05 ms), by how much, and by 1 ms or more.
-        if (blocked) {
-          const t = globalThis.__weedWaitTotals || (globalThis.__weedWaitTotals = new Float64Array(4));
-          t[0] += 1;
-          const over = chainWaited - budget;
-          if (over > 0.05) {
-            t[1] += 1;
-            t[2] += over;
-            if (over >= 1) t[3] += 1;
-          }
-        }
-      }
-    }
-    chainSeen = cur;
-  }
-
-  /**
-   * N-146: the sync queries a logic worker may be blocked on while physics waits for its frame. Their bursts end on
-   * the short spin, as in the idle wake: the bell wakes this wait for a later request, and a step burst's timed wait for
-   * one more sleeps on the query's own word, through logic's ring (on Windows up to its timer period, about 15 ms).
-   */
-  function serviceChainQueries() {
-    const slot = globalThis.Box2dSyncSlot;
-    if (slot) slot.setWakeService(true);
-    try {
-      serviceQueryAabb();
-      serviceOverlapCircle();
-      serviceRayCast();
-      serviceCastRayAll();
-      serviceLiquidFunQuery();
-      serviceLiquidFunExtract();
-    } finally {
-      if (slot) slot.setWakeService(false);
-    }
-  }
-
-  // chain-wait-end
-
-  /** E-198: this step's own time (its wait for logic left out), for the next wait's budget. */
-  function noteChainStep(stepStart) {
-    const own = performance.now() - stepStart - chainWaited;
-    if (own > 0) chainStepMs = chainStepMs === chainStepMs ? chainStepMs * 0.9 + own * 0.1 : own;
-  }
-
   function doStep() {
-    const stepStart = performance.now();
-    waitForLogic();
+    // R-2869: no wait for the logic workers' frame (E-198's, removed): the step takes what logic wrote before the reads
+    // below; a write after them (a column, a command, a spawn) reaches the next step.
     // E-197: the newest input logic had acted on before this step reads its bodies.
     if (latencyI32 !== null) poseStamp = Atomics.load(latencyI32, 3);
     const entityCount = hostEntityCount | 0;
@@ -3694,7 +3601,6 @@
       writeChildPoses();
       maybePublishPose();
       afterStep();
-      noteChainStep(stepStart);
       writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
       return;
     }
@@ -3724,7 +3630,6 @@
     maybePublishPose();
     afterStep();
     const t6 = performance.now();
-    noteChainStep(stepStart);
     writePhysicsStats(
       t1 - t0,
       t3 - t2,

@@ -277,7 +277,7 @@ function drawnBlendMode(container) {
 import { RENDERER_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
-import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
+import { POSE_SYNC } from '../util/poseSlots.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
 
 // Import PixiJS 8 library (ES6 module with named exports)
@@ -312,9 +312,6 @@ import {
 // CRITICAL: Set the WebWorkerAdapter BEFORE any PixiJS operations
 // This enables OffscreenCanvas and WebGL support in web workers
 DOMAdapter.set(WebWorkerAdapter);
-
-// E-198 / E-563 step 0: the most frames a run of queue-wait timeouts turns the waits off for.
-const QUEUE_WAIT_OFF_MAX = 120;
 
 // Create PIXI-like namespace for compatibility with existing code patterns
 const PIXI = Object.freeze({
@@ -519,15 +516,6 @@ class PixiRenderer extends AbstractWorker {
     // pre_render skips a frame if >1 ahead (backpressure)
     this.renderQueueEnabled = false;
     this._queueBackpressure = true;
-    // E-198: whether Pixi waits for this vsync's queue (renderer.waitForQueue), the frame it may wait again from after a
-    // timeout, its own step without the wait (an average), and the wall time between its frames (an average).
-    this._queueWait = false;
-    this._queueWaitOffUntil = 0;
-    // E-563 step 0: the frames the last timeout turned the waits off for (0 after a wait that did not time out).
-    this._queueWaitBackoff = 0;
-    this._queueWaitStepMs = NaN;
-    this._queueWaitPeriodMs = NaN;
-    this._queueWaitLastStart = NaN;
     /** N-138: pre-render's lists of the poses its sprites that have a mesh were drawn at, one per queue buffer. */
     this._meshPoseLists = [];
     /**
@@ -1041,9 +1029,6 @@ class PixiRenderer extends AbstractWorker {
   reportFPS() {
     // A paced tick did no work; like a pre-render skip, it leaves the last drawn frame's meters.
     if (this._pacedTick) return;
-    // E-198: Pixi's own step (without its wait for the queue), for the next wait's budget.
-    const own = this.stepTimeThisFrame - waitMeterMs();
-    if (own > 0) this._queueWaitStepMs = this._queueWaitStepMs === this._queueWaitStepMs ? this._queueWaitStepMs * 0.9 + own * 0.1 : own;
     // E-197: this frame drew the queue it consumed; its stamp, if newer than any drawn, is an input reaching the screen.
     if (this._queueStamp > 0 && this._latency !== null) this._lagMeter.note(this._queueStamp, stampNow(this._latency));
     if (this.stats) {
@@ -2579,58 +2564,10 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * E-198: wait for pre-render's next queue (it notifies on publishFrame), at most the frame period less Pixi's own
-   * step and a millisecond, so the frame is still drawn on its vsync. Each frame drew the queue pre-render published a
-   * vsync earlier (Pixi starts before it publishes, about 2 ms in): waiting takes that frame off the input's way to the
-   * screen. The wait goes into WAIT_MS. A timeout (pre-render slower than the frame allows) turns the waits off for
-   * 2 frames, twice as many after each timeout in a row, at most QUEUE_WAIT_OFF_MAX (E-563 step 0: one late queue in
-   * Predator turned them off for 120, so 3 hiccups in 15 s drew 40 % of its frames a vsync late). Returns the ready
-   * frame after it.
-   */
-  _waitForQueue(readyFrame) {
-    const frame = this.frameNumber | 0;
-    const now = performance.now();
-    const last = this._queueWaitLastStart;
-    this._queueWaitLastStart = now;
-    if (last === last) {
-      const gap = now - last;
-      if (gap > 0 && gap < 100) {
-        const est = this._queueWaitPeriodMs;
-        // N-171: a gap that spans several vsyncs (a paced tick, a frame run long) is that many periods; averaged in
-        // whole it stretched the period, and the next budgets with it, after every lost frame.
-        const vsyncs = est === est ? (gap / est + 0.5) | 0 : 1;
-        this._queueWaitPeriodMs = est === est ? est * 0.9 + (gap / (vsyncs > 1 ? vsyncs : 1)) * 0.1 : gap;
-      }
-    }
-    if (frame < this._queueWaitOffUntil) return readyFrame;
-    const period = this._queueWaitPeriodMs === this._queueWaitPeriodMs ? this._queueWaitPeriodMs : 1000 / 60;
-    const step = this._queueWaitStepMs === this._queueWaitStepMs ? this._queueWaitStepMs : period;
-    const budget = period - step - 1;
-    if (!(budget > 0.5)) return readyFrame;
-    const timeout = budget > period * 0.75 ? period * 0.75 : budget;
-    const r = Atomics.wait(this.renderQueueSync, 0, readyFrame, timeout);
-    const waited = performance.now() - now;
-    addWaitMs(waited);
-    noteWaitEnd(waited, timeout);
-    // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period (about
-    // 15 ms), so a queue a little past the budget is taken: turning the waits off for it cost liquidFunQueryStressScene
-    // its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).
-    if (r === 'timed-out') {
-      const off = this._queueWaitBackoff > 0 ? this._queueWaitBackoff * 2 : 2;
-      this._queueWaitBackoff = off < QUEUE_WAIT_OFF_MAX ? off : QUEUE_WAIT_OFF_MAX;
-      this._queueWaitOffUntil = frame + this._queueWaitBackoff;
-    } else {
-      this._queueWaitBackoff = 0;
-    }
-    return Atomics.load(this.renderQueueSync, 0);
-  }
-
-  /**
-   * Swap to the oldest unread render queue. Pixi never waits (but see _waitForQueue, E-198).
-   * Pre-render publishes ~2 ms into the same vsync pixi reads in. Jumping to
-   * the newest skips a queue when it wins that race, then repeats one the next
-   * frame. Backpressure keeps pre-render at most one queue ahead, so the older
-   * slot is still intact.
+   * Swap to the oldest unread render queue. Pixi never waits for one (R-2869: each worker has the whole frame for its
+   * own work; Pixi draws the queue pre-render published a vsync earlier). Jumping to the newest skips a queue when
+   * pre-render wins the race of the same vsync, then repeats one the next frame. Backpressure keeps pre-render at most
+   * one queue ahead, so the older slot is still intact.
    * Returns whether a new frame was consumed.
    */
   consumeNextRenderQueue() {
@@ -2638,16 +2575,7 @@ class PixiRenderer extends AbstractWorker {
     if (!this.renderQueueSync) return false;
     const started = this.collectDetailedStats ? performance.now() : 0;
     let readyFrame = Atomics.load(this.renderQueueSync, 0);
-    // E-198: every worker wakes on the vsync together (runFramePhase: within 0.2 ms), so the queue out at this frame's
-    // start is the one pre-render published a vsync earlier. Wait for this vsync's, and draw it (the older one unread
-    // is skipped, once: from then on each frame draws the queue of its own vsync).
-    let waitedNew = false;
-    if (this._queueWait && this.lastReadFrame > 0) {
-      const after = this._waitForQueue(readyFrame);
-      waitedNew = after > readyFrame;
-      readyFrame = after;
-    }
-    if (!waitedNew && this._queueBackpressure && this.lastReadFrame > 0 && readyFrame > this.lastReadFrame + 1) {
+    if (this._queueBackpressure && this.lastReadFrame > 0 && readyFrame > this.lastReadFrame + 1) {
       readyFrame = this.lastReadFrame + 1;
     }
     let consumedNewFrame = false;
@@ -2661,6 +2589,11 @@ class PixiRenderer extends AbstractWorker {
         if (layer.sortKeyU32ByBuf) layer.sortKeyU32 = layer.sortKeyU32ByBuf[readBufferIndex];
       }
       this._latchPose(false, this.renderQueuePoseReady ? this.renderQueuePoseReady[0] : 0);
+      // E-661: the pose frame this queue frame draws from (and the one before it) stays Pixi's until the next queue
+      // frame: physics skips a publish into its slots (posePublishBlocked, src/util/poseSlots.js).
+      if (this._poseReadyFrame > 0 && this.poseSync !== null && this.poseSync.length > POSE_SYNC.RENDERER_HELD) {
+        Atomics.store(this.poseSync, POSE_SYNC.RENDERER_HELD, this._poseReadyFrame);
+      }
       // N-138: before the buffer goes back to pre-render.
       if (this._meshPoseLists.length !== 0) {
         takeMeshPoseList(this._meshPoseLists[readBufferIndex], readyFrame, this._meshQueueStamp, this._meshQueuePose);
@@ -2727,7 +2660,7 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * LW-7: the light's work before the wait for the queue (consumeNextRenderQueue), on the camera last drawn: this frame's
+   * LW-7: the light's work before Pixi takes the queue (consumeNextRenderQueue), on the camera last drawn: this frame's
    * halves planned (lightTick.plan, for the queue frame after the last one drawn). On a maps' frame the light slot is
    * taken, and when it holds a pack the maps were not drawn from yet, made from a queue frame no newer than the one after
    * the last one drawn (the order rule, lightTick.takeMapsEarly: the frame to draw is not known yet, but it is that one or
@@ -2935,7 +2868,7 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * The frame's shadow maps (shadowMaps.update). LW-7: `early`, drawn before the queue wait around the camera last drawn;
+   * The frame's shadow maps (shadowMaps.update). LW-7: `early`, drawn before the queue is taken, around the camera last drawn;
    * `again`, drawn after the sprites a second time this frame (the camera left the early one), from the copy kept of the
    * light slot and the rows the first draw sent to the GPU.
    */
@@ -3307,8 +3240,8 @@ class PixiRenderer extends AbstractWorker {
     // the frame throws, in the finally.
     this._frameEncoder.beginFrame();
     try {
-      // LW-7: the light's work that needs no queue frame (the maps from the light slot, the lights' data), before the wait
-      // for one; the slot goes back as soon as it is read (the finally below gives back one a throw left held).
+      // LW-7: the light's work that needs no queue frame (the maps from the light slot, the lights' data), before one is
+      // taken; the slot goes back as soon as it is read (the finally below gives back one a throw left held).
       this._lightBeforeQueue(resuming);
       const consumedNewFrame = this.consumeNextRenderQueue();
       this._newQueueThisFrame = consumedNewFrame ? 1 : 0;
@@ -4494,7 +4427,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this._ySort = ySortEnabled(this._ySortMode);
     const preCfg = this.config.preRender || {};
     this._queueBackpressure = this.config.debug?.preRenderBackpressure !== false;
-    this._queueWait = rendererConfig.waitForQueue !== false;
     const spritePipe = resolveSpritePipeline({
       ySort: this._ySortMode,
       packGpuSprites: preCfg.packGpuSprites,

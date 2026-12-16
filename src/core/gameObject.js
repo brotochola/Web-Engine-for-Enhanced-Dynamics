@@ -24,7 +24,7 @@ import {
   awakeAt,
   sendSpawnedMotion,
 } from '../components/rigidBody.js';
-import { poseMovedAt, positionAt, rotationAt, rotationCSAt } from '../components/transform.js';
+import { poseXMovedAt, poseYMovedAt, positionAt, rotationAt, rotationCSAt } from '../components/transform.js';
 import {
   enterSpawnHere,
   leaveSpawnHere,
@@ -662,8 +662,8 @@ export function relinkRestoredChild(i, hadParent) {
   }
 }
 
-// set x and set y: Transform's poseMovedAt (the static scenery counter, a body's SET_TRANSFORM unless in its spawn
-// here: SST-20; a child's pose put back), called straight: a wrapper between them took the caller's inlining budget.
+// set x and set y: Transform's poseXMovedAt and poseYMovedAt (the static scenery counter, a body's SET_TRANSFORM unless
+// in its spawn here: SST-20; a child's pose put back), called straight: a wrapper between them took the caller's inlining budget.
 
 /**
  * N-218: whether any entity has a parent (transform.parent). The pose writes read Transform.parent[i] only then: at
@@ -1713,7 +1713,7 @@ export class GameObject {
     const col = Transform.x;
     if (col[i] !== Math.fround(value)) {
       col[i] = value;
-      poseMovedAt(i, this._componentBits);
+      poseXMovedAt(i, this._componentBits);
     }
   }
 
@@ -1728,7 +1728,7 @@ export class GameObject {
     const col = Transform.y;
     if (col[i] !== Math.fround(value)) {
       col[i] = value;
-      poseMovedAt(i, this._componentBits);
+      poseYMovedAt(i, this._componentBits);
     }
   }
 
@@ -1788,7 +1788,7 @@ export class GameObject {
       const col = B.vx;
       if (col[i] !== fround(value)) {
         col[i] = value;
-        B._velocityStored(i);
+        B._vxStored(i);
       }
     }
   }
@@ -1805,7 +1805,7 @@ export class GameObject {
       const col = B.vy;
       if (col[i] !== fround(value)) {
         col[i] = value;
-        B._velocityStored(i);
+        B._vyStored(i);
       }
     }
   }
@@ -1896,7 +1896,7 @@ export class GameObject {
   /**
    * Fill out with heading axes for entity index (zero alloc if out reused).
    * @param {number} index
-   * @param {{ angle?: number, frontX?: number, frontY?: number, rightX?: number, rightY?: number }} out
+   * @param {{ frontX?: number, frontY?: number, rightX?: number, rightY?: number }} out
    * @returns {typeof out}
    */
   static getHeadingAxes(index, out) {

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15",
+  "updated": "2026-12-16",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -19202,7 +19202,8 @@
         "R-1244",
         "R-1250",
         "R-1252",
-        "R-1519"
+        "R-1519",
+        "R-2879"
       ]
     },
     {
@@ -31152,11 +31153,12 @@
         "R-2835",
         "R-2853",
         "R-2854",
-        "R-2860"
+        "R-2860",
+        "R-2875"
       ],
       "result": "",
-      "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); the particle worker starts about 16 ms late on a third of Predator's frames (R-2507) and must be woken by logic's bell.",
-      "next": "LTP-0 of the plan, measurement only: runFramePhase and a CPU trace of logic0 (the merge against the rest of its step, on average and on its long frames) in Predator calm, fight and light3d by night, spawnStormScene ?logicWorkers=2 and queryChurnScene; logic0's STEP_MS - WAIT_MS against logic1's. Goes ahead if the merge is 3 %+ of logic0's step on average or 1 ms+ on its long frames; otherwise closed with the numbers."
+      "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); R-2507 read the particle worker as starting about 16 ms late on a third of Predator's frames; R-2875 found that to be the critical-path tool's. R-2875 (LTP-0, no waits, 2026-12-16): the merge is 6.3 / 10.8 / 7.1 % of logic0's step in Predator calm / fight / night (0.15-0.54 ms a frame), over the 3 % bar; the particle worker starts on the vsync (R-2507's late start was criticalPath.mjs's slack, fixed 19e90e64), so LTP-1 is dropped.",
+      "next": "The owner chooses how the merged lists reach logic with no wait inside the vsync (R-2869): (a) a bounded wait at F+1 for the particle worker's word, (b) no wait, the lists a frame later (a spawn of F ticks at F+2), (c) park with R-2875. Then LTP-2."
     },
     {
       "date": "2026-12-14",
@@ -31343,7 +31345,16 @@
         "R-2866",
         "R-2867",
         "R-2868",
-        "R-2869"
+        "R-2869",
+        "R-2871",
+        "R-2872",
+        "R-2874",
+        "R-2877",
+        "R-2878",
+        "R-2879",
+        "R-2881",
+        "R-2882",
+        "R-2883"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-15: workers that wait for each other are bad architecture; every worker on the path (logic, physics, pre-render, lighting, Pixi, the MiscWorker) gets the whole vsync, one to three frames between them is fine, judged on heavy cases. FO-0 (R-2867): with the three waits off only the scene where pre-render and Pixi limit gains (keyedPack +18 % capacity); where one worker alone is over the vsync (physics in Predator, spatial in boids) nothing changes, and past the edge the chain already turns its waits off. Pixi's wait alone (R-2868): keyedPack back to 60 drawn frames, CPU 0 to +8 % elsewhere. Decisions (R-2869): renderer.waitForQueue and physics.waitForLogic removed, sync queries kept with a guide warning (DX-GRIDQUERY, DX-QUERYHOOK), preRender.waitForPose measured alone first, the staged pipeline (FO-2 to FO-8) not built.",
@@ -31459,6 +31470,56 @@
         "weedjs queries instead of box2d",
         "queryAABB grid"
       ]
+    },
+    {
+      "id": "E-663",
+      "kind": "speed",
+      "area": "workers",
+      "status": "open",
+      "date": "2026-12-16",
+      "title": "Engine thread counts under the cores' count: with no waits between workers (R-2869) they all start on the vsync and share the cores; fewer physics and spatial threads cut predatorCrowd's CPU a frame 26 %",
+      "aliases": [
+        "thread counts",
+        "fewer threads",
+        "oversubscription",
+        "physicsWorkers 2",
+        "spatialWorkers 1",
+        "cores shared"
+      ],
+      "refs": [
+        "FRAME_OVERLAP_PLAN.md"
+      ],
+      "records": [
+        "R-2871",
+        "R-2873"
+      ],
+      "result": "",
+      "statusText": "R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869). R-2873 (f674fc39, capacity): Predator 2.4 with the defaults, 2.15 with 2 physics threads, 1.85 with 2 physics threads and 1 spatial worker: at the edge the solver needs its threads.",
+      "next": "A fixed lower count is ruled out (R-2873). Left: a thread count by load (fewer solver threads while the step is short, all of them near the edge); not designed, the owner decides whether it is worth the work."
+    },
+    {
+      "id": "E-664",
+      "kind": "refactor",
+      "area": "lighting",
+      "status": "parked",
+      "date": "2026-12-16",
+      "title": "LW-7's early light part in Pixi lost its reason: it drew the shadow maps before Pixi's wait for the queue to fill the wait, and the wait is gone (11a01cb1)",
+      "aliases": [
+        "LW-7 early part",
+        "light before the queue",
+        "takeMapsEarly",
+        "drawMapsAgain",
+        "early maps"
+      ],
+      "refs": [
+        "LIGHTING_WORKER_PLAN.md"
+      ],
+      "records": [
+        "R-2876"
+      ],
+      "result": "",
+      "statusText": "Pixi still runs _lightBeforeQueue before consumeNextRenderQueue: the maps drawn around the last camera with the follow margin, drawn again after the sprites when the camera moved past it (drawMapsAgain), a copy of the slot kept for that. With no wait to fill, it is only an order of the same work plus the redraws, and the code that keeps it right (lightTick plan/takeMapsEarly/earlyLeft, keepLightSlot). R-2876: parked; the early part still gives the light slot back before the sprites (packs held 0-3 in 30 s of Predator heavy against LW-6's ~6 %), and draws the maps early on 97 % of map frames.",
+      "next": "Only if the early part gets in the way of other light work: an internal knob for the late-only path, then ABAB on PACKS_HELD, LIGHT_ROWS_OLD and the renderer's step."
     }
   ],
   "records": [
@@ -57856,6 +57917,139 @@
       "text": "Fixed in 79769fb9: the guide and types now say what the code does in the fifteen places listed (two of the seventeen findings were already right). JSDoc only in src/core (joint.js, navGrid.js, flash.js). Left: the 0.85 comments in preRenderWorker.js and inspectorFormat.js, logicWorker.js \"DETERMINISTIC MODULO\", getHeadingAxes JSDoc angle.",
       "commits": [
         "79769fb9"
+      ]
+    },
+    {
+      "id": "R-2871",
+      "date": "2026-12-15",
+      "time": "23:47",
+      "timeFrom": "recorded",
+      "title": "Physics's and pre-render's waits alone: frames and Predator's capacity equal (2.75 / 2.75 / 2.65), CPU a frame +13 % and +18 % in predatorCrowd; fewer threads cut the free pipe's CPU 26 %",
+      "verdict": "answered",
+      "text": "Each wait left of E-198's chain off alone, R-2869's follow-up. Branch e661-remove-waits at a324dc1e (Pixi's wait for the queue already removed, 11a01cb1), one build both sides, --pool, --src, --full-rev, --input-every 50, 4 pairs each; A = the waits on (today), B = the knob off.\n\npredatorCrowd (crowd 2.5), B = ?waitForLogic=0 (physics does not wait for logic): presented 60.1 = 60.1, drawn 60.1 = 60.1. Each worker's own step (STEP_MS - WAIT_MS) up: logic 1.13 -> 1.53 ms, physics 3.28 -> 4.31, renderer 2.90 -> 3.34, spatial 5.36 -> 5.92, pre-render 2.34 -> 2.46; CPU a frame 40.2 -> 45.4 ms (+12.9 %, 4/4). Awake bodies within 25 %.\n\npredatorCrowd, B = ?waitForPose=0 (pre-render does not wait for the pose): presented and drawn 60 = 60. Pre-render 2.36 -> 3.87 ms, renderer 2.98 -> 3.39, logic 1.21 -> 1.37; CPU a frame 40.6 -> 47.7 ms (+17.6 %, 4/4). B's battle had 53 % more awake bodies (2190 -> 3359): physics and spatial not judged, and part of the CPU is that.\n\nliquidfunQuery (catalog load), B = ?waitForLogic=0: 60 = 60 fps; physics's own step 3.42 -> 5.88 ms (it now answers logic's queries inside its step, where before it answered them while it waited); logic 0.15 = 0.14; CPU +9.0 % (4/4).\n\nnav (catalog load), B = ?waitForLogic=0: equal (particle 3.98 -> 4.02 ms, CPU +2.6 %, 2/4).\n\nThe owner's thread test (R-2869), predatorCrowd with no waits (A = ?frameChain=0: 4 physics threads, 2 spatial workers) against the same with fewer threads (B = &physicsWorkers=2&spatialWorkers=1): CPU a frame 50.3 -> 37.5 ms (-25.6 %, 4/4); physics 4.91 -> 4.61 ms with half the solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (+38 %, one worker instead of two). The runner calls it FAIL (load) only because one spatial worker counts its entities differently (ENTITIES_PROCESSED). Reading: the engine asks for more threads than the machine runs at once (8 cores, 16 logical); with every worker starting on the vsync they share cores, and fewer threads make each faster. Still above the chain's (physics 2.62, pre-render 2.34 in R-2867): not all of the pipe's cost.\n\nCapacity, Predator (runCapacity, zoom=0.216, one search a side, the same build): waits on 2.75 (2.85 fails on physics p99 21 ms); ?waitForLogic=0 2.75 (2.85 fails, physics p99 21 ms); ?waitForPose=0 2.65 (2.75 failed its retest on physics p99 18.0 ms). R-2867's two searches of one side read 2.9 and 2.8: the -4 % of the pose wait is within that spread.\n\nVerdict: neither wait changes the frames presented or Predator's capacity; without them each worker's own step and the CPU a frame grow (+13 % and +18 % in predatorCrowd) because more threads run at once, and fewer engine threads take most of that back. By the owner's rule (R-2869) both waits go."
+    },
+    {
+      "id": "R-2872",
+      "date": "2026-12-16",
+      "time": "00:03",
+      "timeFrom": "recorded",
+      "title": "The three waits removed on branch e661-remove-waits (11a01cb1, 433ad2ab, cf0e5584); the pose setters' lost-teleport race fixed first (24fac202)",
+      "verdict": "note",
+      "text": "R-2869's removals, on branch e661-remove-waits (the owner: no merge to main until he says), suites green (node 4952, demos 228):\n- 11a01cb1: renderer.waitForQueue removed (Pixi draws the queue pre-render published a vsync earlier; R-2868 measured it).\n- 24fac202: the pose setters send only the axes they wrote (NaN for the rest, which physics takes from the body). Found while removing physics's wait: set x, set y, setPosition and tweens sent the whole pose read back from the columns they had just written, and those columns are Box2D's export channels; with physics stepping beside logic's frame, an export between `this.x = a` and `this.y = b` made the second command carry physics's x and undo the first (a teleport lost; physicsStepMidLogic.test.js shows the old command losing it, the new one keeping both). set rotation sent its columns read back too; it sends the cos and sin it computed. set x stays at 67 bytes of bytecode (poseXMovedAt and poseYMovedAt, named to sort under gameObject.js's 128th import cell).\n- 433ad2ab: physics.waitForLogic removed (R-2871: frames and capacity equal; each worker's own step and the CPU a frame up). The frame chain's bell is spatial's alone (spatial.startOn 'logicDone'); a query post no longer rings it. Box2D's sync queries stay; PHYSICS.md says a query asked while physics steps waits for the step, and points at Ray and the neighbour lists.\n- cf0e5584: preRender.waitForPose removed (R-2871: frames equal, capacity 2.75 -> 2.65 within the searches' spread).\nLogic's wait for the page's frame (logic.waitForInput, under 1 ms) and spatial's startOn 'logicDone' are the waits left; neither is on the frame's path between two workers' outputs.\nOpen, for the owner: R-2871's thread test (fewer engine threads cut the free pipe's CPU a frame 26 % in predatorCrowd) suggests default thread counts below the cores' count; not filed as a row yet.",
+      "commits": [
+        "11a01cb1",
+        "24fac202",
+        "433ad2ab",
+        "cf0e5584"
+      ]
+    },
+    {
+      "id": "R-2873",
+      "date": "2026-12-16",
+      "time": "00:12",
+      "timeFrom": "recorded",
+      "title": "Fewer engine threads lower Predator's capacity: 2 physics threads 2.15 (-10 %), 2 physics + 1 spatial 1.85 (-23 %), defaults 2.4; a fixed lower count is not a default",
+      "verdict": "note",
+      "text": "**Fewer engine threads cost Predator's capacity: 2 physics threads 2.15 (-10 %), 2 physics threads and 1 spatial worker 1.85 (-23 %), against 2.4 with the defaults (4 and 2). A fixed lower thread count is not a default: it trades the top for CPU at light load.**\n\nrunCapacity, Predator `zoom=0.216` (the rule: every worker's own step p99 <= 16.7 ms and >= 59 fps), branch e661-remove-waits at f674fc39 (no waits between workers), `--pool capacity --start 2.4 --growth 1.15`, one search each, 2026-12-16 00:04-00:12, installed Chrome, GTX 1650.\n\n| | capacity | limited by | physics own step at capacity, mean (p99) | per load unit |\n| --- | --- | --- | --- | --- |\n| defaults (4 physics threads, 2 spatial workers) | 2.4 | physics p99 20.8 ms at 2.45 | 7.40 (14.37) ms | 3.08 |\n| `physicsWorkers=2` | 2.15 | physics p99 16.75 ms at 2.25 | 9.80 (16.62) ms | 4.56 |\n| `physicsWorkers=2&spatialWorkers=1` | 1.85 | physics p99 17.1 ms at 1.95 | 9.10 (13.37) ms | 4.92 |\n\nSpatial with one worker: 7.92 ms at 1.85 (two workers: 7.43 and 6.99 at 2.4).\n\n**Read:** R-2871's thread test (CPU a frame -26 %, physics 4.91 -> 4.61 ms with half its threads) ran at `crowd=2.5`, a light load where Box2D's task overhead is a large part of the step. At the edge the solver needs its threads: physics's step per load unit is 48 % longer with 2 than with 4. One spatial worker made physics no faster (4.92 per unit). So a lower count as the default loses the top, and the CPU it saves is at loads that already hold 60 fps.\n\n**What is left of E-663:** a thread count by load (fewer solver threads while the step is short, all of them near the edge), not a lower fixed default. Not designed; the owner decides whether it is worth a row's work."
+    },
+    {
+      "id": "R-2874",
+      "date": "2026-12-16",
+      "time": "00:23",
+      "timeFrom": "recorded",
+      "title": "No waits between workers: Predator's capacity 2.75 = the chain's 2.75 in alternating repeats; the first search's 2.4 was physics p99's spread at the edge",
+      "verdict": "note",
+      "text": "**With no waits between workers Predator's capacity is the chain's: 2.75 on both sides in the alternating repeats (chain 2.75, 2.75; no waits 2.75, 2.75). The first search with no waits read 2.4 because 2.75 failed its retest on physics's p99; that is the edge's spread, not a loss.**\n\nrunCapacity, Predator `zoom=0.216` (the rule: every worker's own step p99 <= 16.7 ms and >= 59 fps), `--pool capacity --start 2.4 --growth 1.15`, installed Chrome, GTX 1650, 2026-12-16 00:04-00:23. Chain = e661-remove-waits at a324dc1e (physics's and pre-render's waits on; Pixi's already gone); no waits = f674fc39 (all three removed).\n\n| search | side | capacity | runs |\n| --- | --- | --- | --- |\n| 1 (00:04) | no waits | 2.4 | 2.75 pass, 2.85 fail, 2.75 fail again (physics p99 22.4 ms), 2.55 / 2.45 fail (physics p99 21-22 ms) |\n| 2 (00:12) | chain | 2.75 | 2.85 fail (physics p99 18.4 ms), 2.75 pass again |\n| 3 (00:15) | no waits | 2.75 | 2.85 pass, 2.85 fail again (physics p99 17.2 ms), 2.75 pass again |\n| 4 (00:18) | chain | 2.75 | 2.85 pass, 2.85 fail again (physics p99 16.75 ms), 2.75 pass again |\n| 5 (00:21) | no waits | 2.75 | 2.85 fail (physics p99 19.9 ms), 2.75 pass again |\n\nR-2871's chain search (a324dc1e, the evening before) also read 2.75. Every failure on both sides is physics's own step p99 (one long Box2D frame in a hundred); the line between 2.75 and 2.85 is inside that tail's spread.\n\n**Verdict:** removing the three waits (R-2872) does not lower Predator's capacity; E-661 ends as \"remove the waits\" with the frames and the top unchanged and the CPU a frame higher at light load (R-2871)."
+    },
+    {
+      "id": "R-2875",
+      "date": "2026-12-16",
+      "time": "00:27",
+      "timeFrom": "recorded",
+      "title": "LTP-0: the lists' merge is 6-11 % of logic0's step in Predator (0.15-0.54 ms a frame), over the 3 % bar; the particle worker is on the vsync (R-2507's late start was the tool's); LTP-2 needs a wait or a frame of delay: the owner's choice",
+      "verdict": "note",
+      "text": "**LTP-0: the merge of the entity lists (`processListUpdates`, the queries' publish inside it) is 6.3 % of logic0's busy time in Predator calm, 10.8 % in the fight and 7.1 % by night (0.15, 0.54 and 0.21 ms a frame), over the plan's 3 % bar. Logic0 works 0.08 / 0.45 / 0.25 ms a frame more than logic1. The particle worker does not start late: R-2507's \"16 ms late on a third of the frames\" was the critical-path tool putting steps in the wrong frame (fixed, 19e90e64), so LTP-1's wake is not needed. With no waits between workers (R-2872) the plan's design, a wake on logic's bell and a bounded wait at F+1, is a hand-off inside the vsync, which R-2869 rules out: how the lists reach logic without it is the owner's choice before LTP-2.**\n\nBranch e661-remove-waits at f674fc39 (no waits), `--src`, installed Chrome, GTX 1650, 2026-12-16 00:23-00:27. Each scene: `runFramePhase` (10 s warm-up, 5 s captured, 301 frames) and a CPU trace (`--trace-cpu`, 10 s warm-up, 8 s; `summarizeChromeCpuTrace`, inclusive ms per thread).\n\n| scene | logic0 busy | merge (`processListUpdates`, inclusive) | of which the queries' publish | merge a frame | logic0 / logic1 own step (ms) | logic0 gates |\n| --- | --- | --- | --- | --- | --- | --- |\n| Predator `crowd=2.5` (calm) | 146 ms/s | 6.3 % | 3.5 % | 0.15 ms | 1.87 / 1.79 | 0 % |\n| Predator `crowd=2.5&mix=1` (fight) | 299 ms/s | 10.8 % | 5.0 % | 0.54 ms | 1.89 / 1.44 | 1 % |\n| Predator `crowd=2.5&light3d=1&hour=22` (night) | 179 ms/s | 7.1 % | 4.4 % | 0.21 ms | 2.03 / 1.78 | 0 % |\n| spawnStorm `logicWorkers=2` | 22 ms/s | 56 % of a 0.34 ms step | 13 % | 0.21 ms | 0.34 / 2.87 | 0 % (logic1 gates 97 %) |\n| queryChurn (one logic worker) | 22 ms/s | 22.6 % of a 0.41 ms step | 18.6 % | 0.08 ms | 0.41 / - | 4 % |\n\nLogic0's long frames (own step p99 5.15 / 3.09 / 5.54 ms in calm / fight / night) match logic1's (5.42 / 2.46 / 5.40): they are the machine's, not the merge's. Nothing reaches 1 ms of merge.\n\n**The critical path, re-read with the fix** (`criticalPath.mjs`, a step that starts up to 3 ms before main's frame belongs to it): p99 10.3 / 5.5 / 8.7 / 3.6 / 2.5 ms, no frame over 16.7 ms in any scene. Gates: calm spatial 92 %, physics 7 %; fight lighting 44 %, physics 41 %, renderer 11 %; night spatial 86 %, lighting 10 %; storm logic1 97 %; churn spatial 92 %, logic0 4 %. The old table (1 ms of slack) gave every worker \"skipped\" and \"over budget\" frames and critical-path p99s of 16-22 ms, all from steps put in the frame before.\n\n**Read in the code (the plan's two questions):**\n- The particle worker has no wait: its frame is `requestAnimationFrame` in the worker (`AbstractWorker.scheduleNextFrame`). It starts 0.10-0.14 ms (p50) before main's frame, on the vsync like the others. Its 0.05 ms step ends before main stamps the new generation, so the frame clock tags it with the previous one; the critical-path tool gave 1 ms of slack, and the 10-15 % of frames where main's `requestAnimationFrame` lands 1-2.2 ms late moved every worker a frame back, the particle worker most often.\n- The logic workers do not wait for logic0's merge: they tick their blocks while logic0 runs Phase 0.\n\n**Verdict:** the premise holds by the plan's rule (3 % or more of logic0's step), and logic0 would gate a logic-bound game with several logic workers: it does 0.1-0.5 ms a frame more than the others, most of it the merge. LTP-1 is dropped (the particle worker is on the vsync). LTP-2 as written needs logic to wait for the particle worker's merge within the frame; the owner chooses between (a) that bounded wait, (b) no wait, the lists one frame later (a spawn of F ticks at F+2, a frame later than today) and (c) parking E-657 with these numbers."
+    },
+    {
+      "id": "R-2876",
+      "date": "2026-12-16",
+      "time": "00:58",
+      "timeFrom": "recorded",
+      "title": "LW-7's early part keeps one reason: the light slot goes back before the sprites (packs held 0-3 in 30 s against LW-6's ~6 %); maps drawn early on 97 % of map frames; parked",
+      "verdict": "note",
+      "text": "**LW-7's early part still has one of its two reasons. With the queue wait gone it fills no wait, but it still gives the light slot back before the sprites: the renderer drew the shadow maps early on 97 % of map frames, and the lighting worker skipped 0 and 3 packs on a held slot in 30 s. LW-6, which took the slot after the queue and held it through the sprites, skipped about 6 % (R-2857). Dropping the early part would bring those skips back. Parked.**\n\nPredator heavy (`crowd=3.5&light3d=1&hour=22&zoom=0.01`), e661-remove-waits at 8d060cd9 (no waits), `--src`, installed Chrome, GTX 1650, WebGL, one run each, 10 s of warm-up and 20 s measured; the counters are from the scene's start (about 30 s), 2026-12-16 00:58.\n\n| | map frames (LIGHT_MAP_FRAMES) | maps drawn after the sprites (MAPS_LATE) | rows older than 2 frames (LIGHT_ROWS_OLD) | packs skipped on a held slot (PACKS_HELD) | renderer own step | lighting own step |\n| --- | --- | --- | --- | --- | --- | --- |\n| interval 2 (Predator's default) | 828 | 28 (3.4 %) | 0 | 0 | 5.04 ms | 1.79 ms |\n| interval 1 | 1631 | 48 (2.9 %) | 0 | 3 | 6.34 ms | 3.85 ms |\n\nMAPS_LATE covers both the maps the early part could not draw and the ones it drew around a camera the frame left (drawn again): at most 3.4 % of map frames, so the redraws the early part costs are few.\n\n**Read:** the late-only path (LW-6's order) was not measured on this tree: that takes an internal knob, and no config key starting with `_` is read anywhere yet. The ~6 % is LW-6's, with Pixi's queue wait still in place. Without the wait the slot would be held through the sprites (about 2-4 ms of the renderer's 5-6 ms step), as on LW-6. That is enough to keep the code.\n\n**Reopen if** the early part's code gets in the way of other light work. Then the knob and an ABAB on PACKS_HELD, LIGHT_ROWS_OLD (LW-8's 1 % rule) and the renderer's step."
+    },
+    {
+      "id": "R-2877",
+      "date": "2026-12-16",
+      "time": "01:57",
+      "timeFrom": "recorded",
+      "title": "Fable 5.2's review: the velocity setters lost a step's gravity (fixed, e2ce6aa4); physics rewrites the pose slot Pixi draws mesh-only bodies from (film: jumps on 35-60 % of frames on the branch); its fix waits for the owner",
+      "verdict": "note",
+      "text": "**Fable 5.2's review of the branch (its plan, steps 1 and 2): both holes it found by reading are real. (1) The velocity setters lost a step's gravity, as the pose setters lost teleports: fixed (e2ce6aa4). (2) Physics rewrites the pose slot Pixi draws mesh-only bodies from: on the branch they jump on 35-60 % of frames in a film, against one hitch's worth on main. The fix (a ring of pose slots, or Pixi taking those poses from the queue) waits for the owner. No merge before it.**\n\nFable 5.2 read the register (R-2867 to R-2876), the branch's diff and the code (2026-12-16) and answered: do not merge as is, bring no wait back; the physics and pose waits were also the engine's sync points, and two things they kept safe are exposed. Its plan, in order: 1 the velocity setters; 2 the pose's two slots; 3 the pose cadence at light load; 4 Box2D's spin with no waits; 5 the branch on every kind of scene; 6 the phone; 7 merge on the owner's word. E-657: park. E-663: do not design it, step 4 instead.\n\n**Step 1, the velocity setters.** set vx sent vy read back from its column (Box2D's export); addVelocity and scaleVelocity a sum and a product of those columns. Test (physicsStepMidLogic.test.js, real wasm, gravity 600 px/s²): a ball whose vx logic sets every frame while the world steps ended 12 steps on at vy 20 instead of 120; set vx, export, set vy lost vx; addVelocity during a step undid that step's gravity. All three red before e2ce6aa4, green after (set vx / set vy send NaN for the other axis; addVelocity / scaleVelocity send ADJUST_VELOCITY, applied to the body's velocity when physics takes it). Suites green (node 4956, demos 228). Main has it too whenever the chain's wait ran out.\n\n**Step 2, the pose slots.** Physics's guard (posePublishBlocked) holds only the newest pose: once pre-render latched it, physics publishes into the other slot, which is the one readers hold as the previous (pre-render's interpolation) and the one Pixi pins for the queue frame it draws (mesh-only bodies' poses, the compute layers' pose copy). posePublish.wasm.test.js now shows it on the shipped code (159d12a8). A film of meshBodyMotionScene (a68d9bda: 24 mesh-only stars at 500-900 px/s, physics's step 0.26 ms), `filmScene.mjs --vs c11baa93 --hyp-rev a68d9bda --full-rev --seconds 8`, installed Chrome, GTX 1650:\n\n| side | frames | jump frames | jumps of 300 px or more | jump size p50 / p90 |\n| --- | --- | --- | --- | --- |\n| main c11baa93 (the waits) | 478 | 118 | 15, 8 of them in one second (a hitch: the chain's waits turn off) | 48 / 551 px |\n| branch a68d9bda (no waits) | 480 | 323 | 201, 15-37 every second | 1147 / 3108 px |\n\nThe strips show the stars drawn ahead of the next frame: a pose two publishes newer than the queue's. Sprites read no pose slot in Pixi and are not touched; boidsScene (interpolation on) has no bodies. Fable's rule: jumps on the branch and not on main -> its 2b before the merge: the pose as a ring of 4 slots read in order (16 bytes a body a slot), or the cheaper half, Pixi reading no pose slot (meshes and compute layers take their pose from the queue, as N-138 did for meshes with sprites) plus 3 slots. Internal, no public API; the owner decides (it is the pose part of the capture ring R-2867 chose not to build)."
+    },
+    {
+      "id": "R-2878",
+      "date": "2026-12-16",
+      "time": "02:04",
+      "timeFrom": "recorded",
+      "title": "Fable's step 3: the branch skips pose publishes about as often as main (Predator 3.6-4.1 % vs 4.3 %, balls 0.1 vs 0.2-0.3 %, platformer 2.7 vs 2.0 %); the cadence does not require the pose ring, the film still does",
+      "verdict": "note",
+      "text": "**Fable's step 3: physics skips about as many pose publishes on the branch as on main (Predator calm 3.6-4.1 % vs 4.3 %, balls 0.1 % vs 0.2-0.3 %, platformer 2.7-2.8 % vs 2.0 %). Fable's rule asked for the pose ring only if the branch skipped where main did not; it does not, so this step does not require it. The film (R-2877) still does.**\n\nQuestion (Fable's plan, step 3): with no waits, does physics publish its pose less often at light load, which would make readers interpolate across a skipped pose? Rule: the branch over 1 % where main is near 0 means the ring of pose slots (2b) is required before the merge.\n\nSitting 01:59-02:04, installed Chrome headed, GTX 1650, `runIntegratedWorkerBenchmark.mjs --src --warmup-ms 10000 --duration-ms 10000 --no-collect-detailed-stats`; A = c11baa93 (main at the branch point, the waits on) from the pool worktree, B = the branch (c5c8dfdc), alternated, 2 pairs. Ratio = physics statsEnd POSE_SKIP_TOTAL / POSE_PUBLISH_TOTAL (whole run, warmup included).\n\n| scene | main (A1, A2) | branch (B1, B2) |\n|---|---|---|\n| Predator `crowd=2.5` | 4.30 %, 4.37 % (51/1186, 52/1189) | 4.05 %, 3.62 % (48/1186, 43/1187) |\n| ballsScene | 0.17 %, 0.33 % (2, 4 of 1207) | 0.08 %, 0.08 % (1 of 1206) |\n| platformerGameScene | 1.99 %, 1.99 % (24/1209) | 2.65 %, 2.82 % (32/1208, 34/1205) |\n\nAll 60 fps. Physics's step: balls 5.46 / 5.22 ms, platformer 0.34 / 0.15 ms (A / B, the A side's figure includes its wait). Main skips too: the guard (posePublishBlocked) existed before the branch, and pre-render's own frame decides when it takes a pose on both sides. The platformer's +0.7 points is within what a 2-pair sitting can tell apart.\n\nSo the cadence is not what the film saw. Its jumps come from physics writing the slot a reader holds as its previous (R-2877, posePublish.wasm.test.js), which happens with no change in how often physics publishes."
+    },
+    {
+      "id": "R-2879",
+      "date": "2026-12-16",
+      "time": "02:20",
+      "timeFrom": "recorded",
+      "title": "Fable's step 4: with no waits, Box2D's pool spin buys nothing here: spin off keeps Predator's capacity 2.75 (2 searches a side), physics p99 equal or lower at the failing loads, CPU a frame -11 % at matched load; a default without it goes to the owner",
+      "verdict": "note",
+      "text": "**Fable's step 4: with no waits, Box2D's pool spinning through a step buys nothing on this PC. Spin off (`?physicsSpin=0`) keeps Predator's capacity at 2.75 (two searches a side: 2.75, 2.75 / 2.75, 2.75), physics's p99 at the failing loads equal or lower, and the CPU a frame 11 % lower at the same load. The rule Fable set (CPU -10 %, no worker +3 % at matched load, capacity 2.65-2.85) passes: a default without the spin goes to the owner (physics.stepSpin is a config value).**\n\nBranch 1f7e8b72 (the knob in its own commit), installed Chrome headed, GTX 1650, 16 logical CPUs (E-298's stepSpinPays spins here: 'auto' = on). Sitting 02:05-02:20.\n\nPairs: `runPredatorAbab.mjs --name spin-nowaits --vs 1f7e8b72 --full-rev --pool --owner presented --pairs 4 --query crowd=2.5 --query-b physicsSpin=0 --input-every 50`. Presented 60.0 = 60.0, drawn 60.0 = 60.0; CPU a frame 44.16 -> 40.90 ms (paired -11.2 %, 3 of 4 pairs). Medians of each worker's STEP_MS rose (logic 1.19 -> 1.31, physics 4.25 -> 4.44, renderer 3.17 -> 3.30, spatial 5.47 -> 5.61; pre-render 4.13 -> 4.04), but the battles' loads did not match: awake bodies per run A 746, 1023, 1962, 435 and B 1133, 228, 1323, 1417 (mean +39 %). With no waits the restore save no longer replays one battle: physics's timing decides which frame logic's commands land in, so runs drift apart (a tool note for every no-waits sitting on Predator). Read against awake bodies (a line through each side's four runs): CPU a frame about 39.4 + 0.0049 x awake on A and 34.8 + 0.0050 x awake on B (about 4.5 ms less at any load); physics, logic and the renderer on the same line within 0.1 ms at 1 000 to 1 400 awake.\n\nCapacity: `runCapacity.mjs --scene predator --rev 1f7e8b72 --pool capacity --start 2.4 --growth 1.15`, query `zoom=0.216` (on) and `zoom=0.216&physicsSpin=0` (off), alternated on, off, on, off. All four 2.75, each breaking first on physics p99:\n- on: 2.85 17.88 / 17.75 ms, 2.95 18.88 / 21.63, 3.15 21.19 / 20.0;\n- off: 2.85 17.81 / 16.81 ms, 2.95 17.25 / 20.38, 3.15 19.38 / 19.25.\nAt 2.75, physics p99 on 15.81 / 15.29, off 14.31 / 15.62.\n\nWhy it can pay: 8 cores, 16 logical CPUs; Box2D's 3 pool threads spinning through a 4-9 ms step share cores with spatial, pre-render and the renderer; the wake they save (~1.5 ms on Windows, E-298) is a small part of a long step. Fable's proposal was 'auto' spinning only while physics's step is long; these runs show no step length on this PC where the spin paid (at the edge, 2.85-3.15, its p99 was no lower with it). For the owner: stepSpin false by default, or 'auto' by step length (E-426's key stays either way). Fable's other note stands: stepSpinPays's thread count (\"+ 3\") leaves the lighting worker out.",
+      "commits": [
+        "1f7e8b72"
+      ]
+    },
+    {
+      "id": "R-2880",
+      "date": "2026-12-16",
+      "time": "03:46",
+      "timeFrom": "recorded",
+      "title": "Scoreboard against `c11baa93` (full, 53 rows)",
+      "verdict": "note",
+      "text": "ray: FAIL, rayVsBox2d: FAIL, decals: FAIL, emit: FAIL, spatial: FAIL, box2d: KEPT, liquidfun: FAIL, liquidfunCouple: FAIL, liquidfunQuery: FAIL, queryAabb: FAIL, nav: FAIL, spotLights: FAIL, flashlights: FAIL, visPoly: TIE, tilemap: WORSE, tilemapGid: FAIL, contactDrain: FAIL, box2dRayJs: FAIL, queryPublish: FAIL, preRender: FAIL, compute: FAIL, decorations: TIE, bullets: FAIL, spawn: FAIL, steadyCombat: TIE, decalBlit: FAIL, sceneryCam: FAIL, meshFillMoving: FAIL, meshFillPan: FAIL, meshFillLook: FAIL, audioStorm: KEPT, sunShadowMap: FAIL, selfShadow: FAIL, depthSort: FAIL, unshaded: FAIL, audioSlots: KEPT, gameObjectAccess: TIE, tweenPool: TIE, despawnLists: KEPT, atlasPack: TIE, atlasFrameScan: TIE, messageRing1: WORSE, messageRing4: TIE, messageRing16: TIE, messageRingMixed: TIE, messageRingWriters4: KEPT, shadowStamp: KEPT, gpuQueuePack: TIE, painterRadix: TIE, publishPose: FAIL, preRenderWorker: TIE, layerFeedBodies: TIE, textureUpload: TIE.\n\nNo. 21 row(s) FAIL/WORSE. Do not claim a better WeedJS. 10 row(s) are a protocol ceiling (not claimed). 1 row(s) are under the 3 ms floor (not a regression). A tree is the fastest WeedJS only when every catalog row is kept or a tie and none is worse or failed. The rows' numbers are in the local report (`tests/results/scoreboard/report.md`, not kept)."
+    },
+    {
+      "id": "R-2881",
+      "date": "2026-12-16",
+      "time": "03:46",
+      "timeFrom": "recorded",
+      "title": "Fable's step 5: capacity bunnyMark +15 % (475 000 / 495 000 -> 570 000 / 550 000) and keyedPack +11 % (360 000 -> 400 000) against main; the scoreboard's 53 rows (R-2880) find no loss: its 2 worse rows are noise on untouched kernels, physics's step carries the sync queries",
+      "verdict": "note",
+      "text": "**Fable's step 5, capacity: the branch holds more where pre-render and Pixi limit. bunnyMark 475 000 / 495 000 on main against 570 000 / 550 000 on the branch (+15 %), keyedPack 360 000 against 400 000 (+11 %). Both sides break where the screen does (drawn fps, or pre-render's p99 on the branch's keyedPack), not on a wait.**\n\n`runCapacity.mjs --pool capacity`, main = c11baa93 (the chain's three waits, the branch's point), branch = 1f7e8b72, each `--rev` whole, alternated A, B, A, B; installed Chrome headed, GTX 1650; rule: every worker's own work p99 <= 16.7 ms, >= 59 fps presented and drawn. Sitting 02:20-02:32.\n\n| scene | main | branch |\n|---|---|---|\n| bunnyMark (`--start 495000 --growth 1.15`) | 475 000 (breaks 495 000: drawn 57.84 fps), 495 000 (breaks 510 000: drawn 58.96) | 570 000 (breaks 590 000: drawn 58.67), 550 000 (breaks 570 000: drawn 58.86) |\n| keyedPack (`--start 380000 --growth 1.1`, one search a side) | 360 000 (breaks 370 000: drawn 58.03) | 400 000 (breaks 420 000: pre-render p99 19.89 ms) |\n\nAt the capacity, the critical path (max over workers' own work) is the renderer's on bunnyMark (main mean 8.4 ms, p99 10.3-10.4; branch mean 10.6-10.8, p99 13.4-13.8: Pixi has the whole vsync and fills it) and pre-render's on keyedPack (p99 15.1 / 15.3). At 570 000 bunnies main drew 52.67 fps, the branch 58.86 and 58.67.\n\nFO-0 (R-2867) read bunnyMark \"equal or worse\" with ?frameChain=0 (495 000, 495 000 against 400 000, 495 000); the branch is the removal itself, not a switch, and this sitting's starts sat at the edge. keyedPack +11 % here, +18 % in R-2868 (Pixi's wait alone). Not searched again: boids (spatial limits it, equal in FO-0, the branch leaves spatial as it was) and Predator (R-2874, R-2879: 2.75 = 2.75). Input lag: about a frame more on the branch (R-2872's catalog: chain 2.6-34 ms, no waits 17-39 ms; Predator crowd 2.5 on the branch 37.7 ms, p95 52.3, in R-2879's pairs), which R-2864/R-2865 accept.\n\n**The scoreboard against main** (`runScoreboard.mjs --vs c11baa93 --full-rev`, 03:20-03:46 after the searches; its own record R-2880 lists every row): test:node green on the branch (4957), lockstep green. 53 rows: 6 kept, 15 ties, 2 worse, 30 with no verdict (the scene's primary under the 6 ms floor, or the row's protocol ceiling). Read row by row:\n- Both worse rows are Node kernels on code the branch does not touch (tileMap -7.1 %, the scene's logic -1.9 %; messageRing fast1 -3.7 %); the kernels' spread in this sitting is about +-12 % (messageRingMixed -12.4 %, atlasFrameScan -10.6 %, audioStorm +18.8 %, messageRingWriters4 +23.1 %, all untouched), so no kernel row says anything about the branch.\n- Kept: box2d (Balls' physics -12.1 %); the other five are untouched kernels.\n- Physics answers logic's synchronous queries inside its step now (R-2871 saw it): box2dRayJs 1.46 -> 3.91 ms, liquidfunQuery 3.79 -> 6.07 ms; logic 10 % lower in both. Before, physics answered them while it waited for logic, a time the step did not count.\n- Workers running at the same time cost each other a little in the light scenes, under the floor: Pixi +10 to +29 % (+0.05 to +0.2 ms: decalBlit 1.04 -> 1.23, meshFillMoving 0.57 -> 0.68, unshaded 0.74 -> 0.83), pre-render in spotLights 0.17 -> 0.22, spatial 0.77 -> 0.87, liquidfun's physics 3.68 -> 3.98; R-2871 measured the same pattern in Predator (each worker's own step up, frames equal).\n- Every scene row held its load keys; none lost frames.\n\nReading for E-661: where pre-render or Pixi limit, the branch holds more (+11 to +15 %); where physics or spatial limit, the same; the light scenes pay a fraction of a millisecond a worker for running side by side, and physics's step carries the synchronous queries it used to answer while waiting. Nothing here argues for a wait back."
+    },
+    {
+      "id": "R-2882",
+      "date": "2026-12-16",
+      "time": "04:01",
+      "timeFrom": "recorded",
+      "title": "The pose ring of four (f4794fcc): the film's steady tearing gone (149 jump frames, 32 of 300 px or more in bursts, against main's 120 / 14 and two slots' 323 / 201), Predator neutral against two slots; the platformer skipped 33 % of its pose publishes (2.7 % with two): the renderer holds a frame two behind, so six slots (bf39b8f1)",
+      "verdict": "note",
+      "text": "**The pose ring of four (f4794fcc) took the steady tearing out of the film: 149 jump frames, 32 of them 300 px or more and gathered in two seconds, against main's 120 / 14 and the two slots' 323 / 201 (R-2877). Predator against the two slots: neutral. But the platformer skipped a third of its pose publishes (33 % against 2.7 % with two slots): its physics ends early in the vsync, so the renderer still holds a frame two behind the newest when physics publishes, and four slots let it lag one. The ring goes to six slots.**\n\nInstalled Chrome headed, GTX 1650. Sitting 03:53-04:01 (the film again at 04:00-04:01: its first try took main's whole revision, which lacks the scene the branch added, so main's side now gets the scene laid over it with `--overlay-a`).\n\nFilm: `filmScene.mjs --scene /tests/bench/stressScenes/meshBodyMotionScene.js --vs c11baa93 --hyp-rev f4794fcc --full-rev --seconds 8 --overlay-a <the scene>` (24 mesh-only stars at 500-900 px/s, the scene of R-2877):\n\n| side | frames | jump frames | of 300 px or more | jump size p50 / p90 | where the big ones are |\n| --- | --- | --- | --- | --- | --- |\n| main c11baa93 (the waits) | 478 | 120 | 14 | 48 / 413 px | seconds 0, 2, 6 (6, 4, 4) |\n| the ring of four f4794fcc | 480 | 149 | 32 | 59 / 423 px | 22 in seconds 6-7, 10 in seconds 0-5 |\n| (R-2877: two slots a68d9bda) | 480 | 323 | 201 | 1147 / 3108 px | 15-37 every second |\n\nPose publishes skipped (physics's POSE_SKIP_TOTAL over POSE_PUBLISH_TOTAL, `runIntegratedWorkerBenchmark.mjs --src`, 10 s after 10 s of warm-up, branch HEAD 38539f99: the ring of four, stepSpin off), against R-2878's two slots and main:\n\n| scene | main (R-2878) | two slots (R-2878) | ring of four |\n| --- | --- | --- | --- |\n| Predator crowd=2.5 | 4.30 / 4.37 % | 4.05 / 3.62 % | 3.62 / 4.54 % |\n| balls | 0.17 / 0.33 % | 0.08 / 0.08 % | 0.17 / 0.08 % |\n| platformer | 1.99 / 1.99 % | 2.65 / 2.82 % | **33.03 / 32.59 %** |\n\nWhy the platformer: the renderer draws the queue frame pre-render published the vsync before, from the pose physics published the vsync before that. When physics's step ends before Pixi takes its queue frame (the platformer's physics is short), Pixi holds frame f - 2 (and f - 3) while physics wants to publish f + 1, which in four slots goes into f - 3's slot: posePublishBlocked skips it, and a skipped publish is a frame the bodies do not move on screen. Predator's physics step (5-6 ms) ends after Pixi took its frame, so there Pixi holds f - 1. Six slots let the renderer lag three frames (R-2865's limit) before physics skips: 96 bytes a body slot instead of 64 (main 32).\n\nPairs: `runPredatorAbab.mjs --name ring-vs-two --vs 7df22863 --hyp-rev f4794fcc --full-rev --pool --owner presented --pairs 4 --query crowd=2.5 --input-every 50` (both before stepSpin's default changed): NEUTRAL. Spatial 7.12 -> 7.50 ms (paired +2.7 %, worse 2 of 4), every other worker under the 6 ms floor (physics 5.92 -> 6.03, pre-render 4.73 -> 5.14, renderer 3.68 -> 3.99), presented and drawn 60.0 = 60.0, CPU a frame 56.1 -> 58.1 ms (paired -0.6 %), awake bodies 1541 -> 1619 (+5 %, inside the ±25 % band).",
+      "commits": [
+        "f4794fcc",
+        "bf39b8f1"
+      ]
+    },
+    {
+      "id": "R-2883",
+      "date": "2026-12-16",
+      "time": "04:13",
+      "timeFrom": "recorded",
+      "title": "The pose ring of six (bf39b8f1): the platformer skips 3.8 / 4.7 % of its pose publishes (33 % with four, main 2.0 %), the film's jumps are main's (121 jump frames, 18 of 300 px or more, against main's 152 / 9; hitches, not tears), Predator neutral against the ring of four; 96 bytes an entity of capacity",
+      "verdict": "note",
+      "text": "**The pose ring of six (bf39b8f1): the platformer skips 3.8 / 4.7 % of its pose publishes (33 % with four, 2.7 % with two, main 2.0 %), the film's jumps are main's (121 jump frames, 18 of 300 px or more, against main's 152 / 9 in the same sitting and 118-152 over three sittings), and Predator's pairs against the ring of four are neutral. The ring stays at six.**\n\nInstalled Chrome headed, GTX 1650. Sitting 04:05-04:13 (scratchpad ring6/run.sh).\n\nFilm: `filmScene.mjs --scene /tests/bench/stressScenes/meshBodyMotionScene.js --vs c11baa93 --hyp-rev bf39b8f1 --full-rev --seconds 8 --overlay-a <the scene>`:\n\n| side | frames | jump frames | of 300 px or more | jump size p50 / p90 | where the big ones are |\n| --- | --- | --- | --- | --- | --- |\n| main c11baa93 (the waits) | 479 | 152 | 9 | 52 / 114 px | seconds 0, 2, 6, 7 (2, 2, 4, 1) |\n| the ring of six bf39b8f1 | 479 | 121 | 18 | 73 / 391 px | seconds 4, 5, 6 (8, 8, 2) |\n\nMain over three sittings: 118 / 15 (R-2877), 120 / 14 (R-2882), 152 / 9. The worst frame of the ring's side (#415, 1136 px) is a hitch, not a tear: the frame repeats the one before nearly whole and the next moves everything on, as main's do; R-2877's two slots tore in every second (323 / 201).\n\nPose publishes skipped (physics's POSE_SKIP_TOTAL over POSE_PUBLISH_TOTAL, `runIntegratedWorkerBenchmark.mjs --src`, 10 s after 10 s, working tree = bf39b8f1, stepSpin off):\n\n| scene | main (R-2878) | two slots (R-2878) | four (R-2882) | six |\n| --- | --- | --- | --- | --- |\n| platformer | 1.99 / 1.99 % | 2.65 / 2.82 % | 33.03 / 32.59 % | 3.80 / 4.72 % |\n| Predator crowd=2.5 | 4.30 / 4.37 % | 4.05 / 3.62 % | 3.62 / 4.54 % | 6.39 / 4.65 % |\n| balls | 0.17 / 0.33 % | 0.08 / 0.08 % | 0.17 / 0.08 % | 0.17 / 0.08 % |\n\nThe platformer's 1-2 points above the two slots are probably publishes where the renderer was four frames behind (a missed rAF): the skip counter does not say which guard skipped.\n\nPairs: `runPredatorAbab.mjs --name ring6-vs-ring4 --vs a7fb4723 --hyp-rev bf39b8f1 --full-rev --pool --owner presented --pairs 4 --query crowd=2.5 --input-every 50` (both sides stepSpin off): NEUTRAL. Presented and drawn 60.0 = 60.0; physics 5.52 -> 5.50 ms, pre-render 4.46 -> 4.67, renderer 3.73 -> 3.88, logic 1.35 -> 1.47 (all under the 6 ms floor); spatial 6.60 -> 7.00 not judged: the battles drifted (awake bodies 1175 -> 1480, +25.9 %, the band's edge); CPU a frame 45.7 -> 47.8 ms (paired +3.5 %, with the bigger battles). Pre-render and the renderer read a little higher on the side with more slots in both ring sittings (R-2882 +0.4 / +0.3 ms, here +0.2 / +0.15 ms with 26 % more awake bodies), under the floor each time; a gameplay scene with a primary above the floor would be needed to say more.\n\nMemory: Box2D's block holds six pose slots, 96 bytes an entity of capacity (32 on main): Predator's 60 161 entities 5.8 MB (1.9 MB on main).",
+      "commits": [
+        "bf39b8f1"
       ]
     }
   ],

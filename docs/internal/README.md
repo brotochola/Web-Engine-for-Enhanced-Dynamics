@@ -4,7 +4,14 @@ These files are for the people building WeedJS: how a speed claim is kept or dro
 tried, what is planned, and the journal of building the engine. They are not the API; the user guide is
 [`../guide/`](../guide/README.md).
 
-## Current priorities (as of 2026-12-15)
+## Current priorities (as of 2026-12-16)
+
+**Done 2026-12-16, on branch `e661-remove-waits` (merged only on the owner's word):** `E-661` ends as "remove the
+waits": no worker waits for another inside a frame (`renderer.waitForQueue`, `physics.waitForLogic` and
+`preRender.waitForPose` are gone; R-2871, R-2872). Frames and Predator's capacity are unchanged (2.75 on both sides,
+R-2874); the CPU a frame is higher at light load, and fewer engine threads lower the capacity (R-2873, `E-663`). A
+teleport lost to physics's export between `x` and `y` was fixed on the way. `E-657`'s LTP-0 (R-2875): the lists'
+merge is 6-11 % of logic0's step in Predator, and its LTP-2 needs a wait or a frame of delay: the owner's choice.
 
 **Done 2026-12-15:** `E-563` (a lighting worker of its own: the light's CPU work one or two frames behind the sprites,
 [LIGHTING_WORKER_PLAN.md](./LIGHTING_WORKER_PLAN.md)), merged to main: pre-render's own step −21 to −40 % in

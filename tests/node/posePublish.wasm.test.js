@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { bindBodySyncBuffers, bumpBodyGeneration, markBodyDirty, BODY_DIRTY } from '../../src/box2d/box2dBodySync.js';
+import { POSE_SLOTS, POSE_SYNC, POSE_SYNC_BYTES, poseSlotOf } from '../../src/util/poseSlots.js';
 
 // Five blocks of 64 slots and 23 more, so the last word is a part of one.
 const N = 64 * 5 + 23;
@@ -20,6 +21,8 @@ const PUBLISHED = ['x', 'y', 'rotC', 'rotS'];
 
 const shared = (n) => new SharedArrayBuffer(n * 4);
 const bitsOf = (f) => new Int32Array(f.buffer, f.byteOffset, f.length);
+/** The ring's slots by letter: A, B, … */
+const RING = Array.from({ length: POSE_SLOTS }, (_, s) => String.fromCharCode(65 + s));
 
 /** weedjsPost.js's pose-publish block on `env`, as shipped. */
 function loadBlock(env) {
@@ -27,15 +30,24 @@ function loadBlock(env) {
   const s = src.indexOf('// pose-publish-start');
   const e = src.indexOf('// pose-publish-end');
   assert.ok(s >= 0 && e > s, 'the pose-publish block is missing in weedjsPost.js');
+  // The publish's guard (maybePublishPose skips a publish while it says so), as shipped.
+  const gs = src.indexOf('function posePublishBlocked()');
+  const ge = src.indexOf('function notePosePublishStats()', gs);
+  assert.ok(gs >= 0 && ge > gs, 'posePublishBlocked is missing in weedjsPost.js');
+  // The classic script mirrors src/util/poseSlots.js's ring.
+  const slots = /const POSE_SLOTS = (\d+);/.exec(src);
+  assert.equal(slots && Number(slots[1]), POSE_SLOTS, 'weedjsPost.js\'s POSE_SLOTS is poseSlots.js\'s');
   return new Function(
     'env',
     `const { Module, views, aliasesHeap, poseGenEpoch, bodyDirtyWords, bodyGeneration, seenBodyGeneration, hasBody } = env;
-    let poseSync = null, latencyI32 = null, poseStamp = 0, chainI32 = null, chainLogicWorkers = 0, chainSeen = 0;
-    let poseBuffers = [null, null], rotationEpoch = null;
-    const poseRotationSince = new Int32Array(2);
+    let poseSync = null, latencyI32 = null, poseStamp = 0;
+    const POSE_SLOTS = ${POSE_SLOTS};
+    let poseBuffers = new Array(POSE_SLOTS).fill(null), rotationEpoch = null;
+    const poseRotationSince = new Int32Array(POSE_SLOTS);
     let poseFrame = 0, seenPoseGenEpoch = 0;
     ${src.slice(s, e)}
-    return { bindRotationEpoch, bindPosePublish, snapshotPrevPose, publishPose };`,
+    ${src.slice(gs, ge)}
+    return { bindRotationEpoch, bindPosePublish, snapshotPrevPose, publishPose, posePublishBlocked };`,
   )(env);
 }
 
@@ -53,11 +65,14 @@ function makeWorld(isBody, { duringPublish = () => {} } = {}) {
     const whole = new Float32Array(memory.buffer, byte, count * N + 2 * GUARD).fill(SENTINEL);
     return { byte: byte + GUARD * 4, whole, column: (c) => new Float32Array(memory.buffer, byte + GUARD * 4 + c * N * 4, N) };
   };
-  const out = [columns(4), columns(4)];
+  // The pose ring's slots (src/util/poseSlots.js).
+  const out = RING.map(() => columns(4));
+  const heaps = out.map(() => memory.buffer);
+  const bytes = out.map((o) => o.byte);
   const prev = columns(2);
   const sync = {
     bodyDirtyFlags: shared(N), bodyDirtyWords: shared((N + 31) >> 5), bodyGeneration: shared(N), bodyGenEpoch: shared(1),
-    poseDataA: memory.buffer, poseDataB: memory.buffer, poseDataAByte: out[0].byte, poseDataBByte: out[1].byte, poseCapacity: N,
+    poseData: heaps, poseDataByte: bytes, poseCapacity: N,
   };
   bindBodySyncBuffers(sync);
   const env = {
@@ -80,8 +95,8 @@ function makeWorld(isBody, { duringPublish = () => {} } = {}) {
   };
   const glue = loadBlock(env);
   glue.bindRotationEpoch(memory.buffer, { rotationEpochByteOffset: fn('get_rotation_epoch_byte_offset')() });
-  const poseSync = new Int32Array(shared(4));
-  glue.bindPosePublish({ sync: poseSync.buffer, dataA: memory.buffer, dataB: memory.buffer, dataAByte: out[0].byte, dataBByte: out[1].byte, capacity: N });
+  const poseSync = new Int32Array(new SharedArrayBuffer(POSE_SYNC_BYTES));
+  glue.bindPosePublish({ sync: poseSync.buffer, data: heaps, dataByte: bytes, capacity: N });
 
   const w = { fn, state, out, prev, env, glue, poseSync };
   w.make = (i) => {
@@ -107,7 +122,7 @@ function makeWorld(isBody, { duringPublish = () => {} } = {}) {
   /** Publishes, and checks the buffer it wrote: `without`, slots whose rotation must read none. */
   w.publish = (label, without = []) => {
     glue.publishPose();
-    const buf = out[(poseSync[0] - 1) & 1];
+    const buf = out[poseSlotOf(poseSync[0])];
     PUBLISHED.forEach((name, c) => {
       const got = bitsOf(buf.column(c));
       const want = bitsOf(state[name]);
@@ -170,23 +185,25 @@ test('a body made or destroyed enters or leaves the walk', () => {
   w.lived.add(41);
   w.make(41);
   w.step();
-  w.publish('B');
-  w.step();
-  w.publish('A');
+  w.publish('slot 1');
+  for (let k = 2; k <= POSE_SLOTS; k++) {
+    w.step();
+    w.publish(`slot ${k % POSE_SLOTS}`);
+  }
   const held = w.out[1].column(0)[40];
   w.state.x[40] = 12345;
-  w.publish('B again');
+  w.publish('slot 1 again');
   assert.equal(w.out[1].column(0)[40], held, 'slot 40 is no longer read');
 });
 
-test('E-327: a turn reaches both buffers, each when it is next published, and a block nobody stamped is left alone', () => {
+test('E-327: a turn reaches every slot of the ring, each when it is next published, and a block nobody stamped is left alone', () => {
   const w = makeWorld((i) => i % 3 !== 0); // none of them spins
-  w.publish('first A');
-  w.publish('first B');
+  for (const slot of RING) w.publish(`first ${slot}`);
   w.fn('body_set_transform')(70, 1, 2, 0, 1);
   w.publish('turned A');
   w.fn('body_set_transform')(200, 3, 4, 0, -1);
   w.publish('turned B');
+  for (const slot of RING.slice(2)) w.publish(slot);
   w.publish('A again');
   // Written behind Box2D's back: no export, no stamp.
   const before = w.out[1].column(2)[10];
@@ -197,19 +214,17 @@ test('E-327: a turn reaches both buffers, each when it is next published, and a 
   assert.equal(w.out[1].column(0)[10], 99);
 });
 
-test('N-86: a slot despawned since the sync shows no rotation in either buffer until its new body is there', () => {
+test('N-86: a slot despawned since the sync shows no rotation in any slot of the ring until its new body is there', () => {
   const w = makeWorld(() => true);
-  w.publish('A');
-  w.publish('B');
+  const ring = RING;
+  for (const slot of ring) w.publish(slot);
   bumpBodyGeneration(12);
   bumpBodyGeneration(130);
   bumpBodyGeneration(N - 1);
   w.step(); // every block holds a body that turns, so every rotation is copied
-  w.publish('A, three old lives', [12, 130, N - 1]);
-  w.publish('B, three old lives', [12, 130, N - 1]);
+  for (const slot of ring) w.publish(`${slot}, three old lives`, [12, 130, N - 1]);
   w.sync(true);
-  w.publish('A, their new bodies');
-  w.publish('B, their new bodies');
+  for (const slot of ring) w.publish(`${slot}, their new bodies`);
 });
 
 test('N-86: a slot that changes life while the publish copies keeps its invalidation', () => {
@@ -218,15 +233,14 @@ test('N-86: a slot that changes life while the publish copies keeps its invalida
   /** The copy read the epoch before and wrote the old body's rotation after: what a bump half way leaves. */
   function bumpWhileCopied() {
     bumpBodyGeneration(respawn);
-    const buf = w.out[w.poseSync[0] & 1];
+    const buf = w.out[poseSlotOf(w.poseSync[0] + 1)];
     buf.column(2)[respawn] = w.state.rotC[respawn];
     buf.column(3)[respawn] = w.state.rotS[respawn];
     respawn = -1;
   }
   w.publish('A');
   respawn = 77;
-  w.publish('B, 77 respawned', [77]);
-  w.publish('A, 77 respawned', [77]);
+  for (const slot of [...RING.slice(1), 'A']) w.publish(`${slot}, 77 respawned`, [77]);
   w.sync(true);
   w.publish('B, its new body');
 });
@@ -240,9 +254,50 @@ test('a slot marked for something else, its body the same, is published', () => 
 
 test('pose buffers outside the memory of Box2D, or of another size, are refused', () => {
   const w = makeWorld((i) => i < 4);
-  const pose = { sync: shared(4), dataA: shared(N * 4), dataB: shared(N * 4), dataAByte: 0, dataBByte: 0, capacity: N };
+  const pose = {
+    sync: new SharedArrayBuffer(POSE_SYNC_BYTES), data: RING.map(() => shared(N * 4)), dataByte: RING.map(() => 0), capacity: N,
+  };
   assert.throws(() => w.glue.bindPosePublish(pose), /not in the memory of Box2D/);
-  const inside = { ...pose, dataA: w.state.x.buffer, dataB: w.state.x.buffer, dataAByte: w.out[0].byte, dataBByte: w.out[1].byte };
+  const inside = { ...pose, data: w.out.map(() => w.state.x.buffer), dataByte: w.out.map((o) => o.byte) };
   assert.throws(() => w.glue.bindPosePublish({ ...inside, capacity: N - 1 }), /a slot a body/);
   w.glue.bindPosePublish(inside);
+});
+
+// R-2877 (Fable's review): with two slots the guard held only the newest pose, and the next publish went into the slot a
+// reader had latched as its previous (pre-render's interpolation) or the renderer drew from. The ring (src/util/poseSlots.js)
+// keeps pre-render's two frames and the renderer's two (RENDERER_HELD, its queue frame's and the one before) for as long
+// as they hold them, the renderer's up to POSE_SLOTS - 2 frames behind the newest (four slots blocked it at two: R-2882).
+test('the ring keeps every frame a reader holds: pre-render\'s newest and previous, the renderer\'s and the one before it', () => {
+  const w = makeWorld((i) => i < 8);
+  const column = (f) => w.out[poseSlotOf(f)].column(0);
+  const snap = (f) => Array.from(column(f).slice(0, 8));
+  const take = () => Atomics.store(w.poseSync, POSE_SYNC.CONSUMED, w.poseSync[POSE_SYNC.READY]); // pre-render's _latchPose(true)
+  const draw = (f) => Atomics.store(w.poseSync, POSE_SYNC.RENDERER_HELD, f); // Pixi: the frame its queue frame carries
+  const publish = (label) => {
+    w.step();
+    assert.equal(w.glue.posePublishBlocked(), false, `${label}: not blocked`);
+    w.publish(label);
+  };
+  publish('1');
+  take();
+  publish('2');
+  take();
+  draw(2); // the renderer draws frame 2 (and 1); pre-render holds 2 and 1
+  publish('3, into a slot no frame used');
+  w.step();
+  assert.equal(w.glue.posePublishBlocked(), true, 'pre-render has not taken frame 3');
+  take(); // pre-render holds 3 and 2
+  // The renderer stays on frame 2 while physics publishes up to the ring's last slot: two, three, … frames behind.
+  for (let f = 4; f <= POSE_SLOTS; f++) {
+    publish(`${f}, the renderer ${f - 2} frames behind`);
+    take();
+  }
+  const kept = new Map(RING.map((_, s) => [s + 1, snap(s + 1)]));
+  w.step();
+  assert.equal(w.glue.posePublishBlocked(), true, `frame ${POSE_SLOTS + 1} would go into frame 1's slot, which the renderer still holds`);
+  for (const [f, xs] of kept) assert.deepEqual(snap(f), xs, `frame ${f} as published`);
+  draw(3); // the renderer's next queue frame carries frame 3 (and 2)
+  assert.equal(w.glue.posePublishBlocked(), false, 'frame 1 is nobody\'s now');
+  w.publish(`${POSE_SLOTS + 1}, into frame 1's slot`);
+  for (const [f, xs] of kept) if (f > 1) assert.deepEqual(snap(f), xs, `frame ${f} still as published`);
 });

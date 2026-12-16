@@ -22,8 +22,8 @@ test('set x and set y: the same value again sends no second SET_TRANSFORM', () =
     assert.deepEqual(
       sent.transform.map((t) => t.slice(0, 3)),
       [
-        [1, Math.fround(0.3), 0],
-        [1, Math.fround(0.3), Math.fround(0.7)],
+        [1, Math.fround(0.3), NaN],
+        [1, NaN, Math.fround(0.7)],
       ],
     );
     body.x = 0.3;
@@ -59,7 +59,7 @@ test('setPosition: the same pair again sends no second SET_TRANSFORM', () => {
   withWorld((w) => {
     const body = entity(1, { Collider: true });
     assert.equal(body.setPosition(100.3, -40.7), body);
-    assert.deepEqual(w.sent().transform, [[1, Math.fround(100.3), Math.fround(-40.7), 1, 0]]);
+    assert.deepEqual(w.sent().transform, [[1, Math.fround(100.3), Math.fround(-40.7), NaN, NaN]]);
     assert.equal(body.setPosition(100.3, -40.7), body);
     assert.equal(w.sent().transform.length, 0);
     body.setPosition(100.3, nextFloat32(-40.7));
@@ -74,9 +74,10 @@ test('velocity setters: the same value again sends no second SET_VELOCITY or SET
     body.vy = -2.2;
     body.angularVelocity = 0.3;
     let sent = w.sent();
+    // R-2869: each setter sends its axis, NaN for the other (the body's).
     assert.deepEqual(sent.velocity, [
-      [1, Math.fround(1.1), 0],
-      [1, Math.fround(1.1), Math.fround(-2.2)],
+      [1, Math.fround(1.1), NaN],
+      [1, NaN, Math.fround(-2.2)],
     ]);
     assert.deepEqual(sent.angular, [[1, Math.fround(0.3)]]);
 

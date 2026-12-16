@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
+import { POSE_SLOTS } from '../../src/util/poseSlots.js';
 import { LIGHT_FOLLOW_MAX_PX, LightingControl } from '../../src/core/lightingControl.js';
 import { Query } from '../../src/core/query.js';
 import { VisibleLights } from '../../src/render/visibleLights.js';
@@ -173,15 +174,16 @@ test('LW-6: a sweep whose poses physics rewrote while it ran publishes nothing, 
   const N = scene.entities;
   const poseSync = new Int32Array(new SharedArrayBuffer(4));
   const pose = () => ({ x: Transform.x, y: Transform.y, rotC: Transform.rotC, rotS: Transform.rotS });
-  worker._poses.bind(poseSync, [pose(), pose()], N);
+  worker._poses.bind(poseSync, Array.from({ length: POSE_SLOTS }, pose), N);
   Atomics.store(poseSync, 0, 1);
   let sweeps = 0;
   let tearOnce = false;
   walls._buildVisibilityPolygonsSwept = function sweepCounted(lights) {
     sweeps++;
     Object.getPrototypeOf(this)._buildVisibilityPolygonsSwept.call(this, lights);
-    // Physics publishes twice while it runs: the buffer it latched may have been rewritten.
-    if (tearOnce) Atomics.store(poseSync, 0, this._poses.latched + 2);
+    // Physics publishes POSE_SLOTS - 1 times while it runs: the next publish goes into the slot of the pose ring it
+    // latched, and may have begun (wallPoseLatch.js _posesTorn).
+    if (tearOnce) Atomics.store(poseSync, 0, this._poses.latched + POSE_SLOTS - 1);
     tearOnce = false;
   };
   try {
@@ -247,7 +249,7 @@ test('LW-7: the worker sweeps the lamps LIGHT_FOLLOW_MAX_PX past its view, and P
   const N = scene.entities;
   const poseSync = new Int32Array(new SharedArrayBuffer(4));
   const pose = () => ({ x: Transform.x, y: Transform.y, rotC: Transform.rotC, rotS: Transform.rotS });
-  worker._poses.bind(poseSync, [pose(), pose()], N);
+  worker._poses.bind(poseSync, Array.from({ length: POSE_SLOTS }, pose), N);
   Atomics.store(poseSync, 0, 1);
   // The worker's list with no culling margin of its own, its camera zoom 1 at 0, 0 on an 800 x 600 canvas: its view is
   // x 0..800 in world px. A lamp whose reach starts 16 px past its right edge (`near`), one 40 px past it (`far`).

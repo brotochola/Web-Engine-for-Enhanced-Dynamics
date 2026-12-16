@@ -155,7 +155,8 @@ function avgOf(worker) {
 
 /**
  * N-311: a worker's own work a frame from its sampled averages, HOW_WE_MEASURE's primary: STEP_MS less WAIT_MS (the
- * frame chain's and the queue's waits inside the step), plus QUERY_WAKE_MS on physics (sync queries answered between
+ * waits inside the step: logic's for input, spatial's for logic, physics's sync-query bursts; the frame chain's of
+ * physics, pre-render and Pixi until R-2869), plus QUERY_WAKE_MS on physics (sync queries answered between
  * steps). The raw STEP_MS read waits as cost: meshFillMoving's renderer and queryAabb's logic read as regressions
  * against v0.14.0 that were their waits (R-1472). A revision that publishes no WAIT_MS waited nowhere.
  */

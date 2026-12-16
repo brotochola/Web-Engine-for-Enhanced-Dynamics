@@ -1397,7 +1397,7 @@ class LogicWorker extends AbstractWorker {
 
   afterUpdate() {
     if (this.workerIndex === 0 && this._latency !== null) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
-    // E-198: this worker's frame is out; physics may be waiting for every logic worker's, asleep on the bell (N-146).
+    // E-198: this worker's frame is out; spatial may be waiting for every logic worker's, asleep on the bell (E-328).
     const chain = this._frameChain;
     if (chain !== null) {
       Atomics.add(chain, 0, 1);
@@ -1477,8 +1477,8 @@ class LogicWorker extends AbstractWorker {
     // Count active entities while processing
     let activeCount = 0;
 
-    // DETERMINISTIC MODULO: Each worker processes entities where (idx % totalWorkers === workerIndex)
-    // Applied per-type to maintain fair load distribution
+    // Each logic worker ticks its own block of each type's active list (logicBlockRange: contiguous, disjoint, the
+    // whole list between them), type by type so the load splits evenly.
     const totalWorkers = this.totalLogicWorkers;
     const myIndex = this.workerIndex;
 

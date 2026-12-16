@@ -1,17 +1,16 @@
 // LW-6 (LIGHTING_WORKER_PLAN.md): where the lighting worker's walls' sweep reads the drawn poses (wallRowsPass.js
 // WallPoseSource). The newest pose physics published, latched at the sweep's start with no interpolation (the worker
 // draws nothing between two publishes, and the walls' rows are a frame or two old anyway); a body-less entity, a child
-// among them, at its live Transform. Physics writes the buffer a reader latched only for the publish after the next
-// (weedjsPost.js publishPose copies into buffer `frame & 1`, then stores the new frame), so the sweep's poses held
-// still unless the published frame moved two past the latched one while it ran (_posesTorn): then its rows are not
-// published. The copy comes before its store: a check that falls inside that copy (tens of microseconds a publish, and
-// only after a first publish during the same sweep) does not see it, and some bodies read then are two physics frames
-// newer, no further off than the rows' own age. One publish past the latched one would close that window, at the cost
-// of a sweep thrown away whenever physics publishes during one.
+// among them, at its live Transform. The sweep holds no slot of the pose's ring (src/util/poseSlots.js): physics writes
+// the slot it latched when it publishes POSE_SLOTS frames past it (weedjsPost.js publishPose copies into slot
+// `(frame - 1) % POSE_SLOTS`, then stores the new frame), and starts that copy only once the frame before it is stored.
+// So the sweep's poses held still if the published frame moved fewer than POSE_SLOTS - 1 past the latched one by the
+// end of the sweep (_posesTorn): else its rows are not published, which takes five publishes during one sweep.
 
 import { Transform as TransformImport } from '../../components/transform.js';
 import { RigidBody } from '../../components/rigidBody.js';
 import { poseRotationLive } from '../../box2d/box2dBodySync.js';
+import { POSE_SLOTS, poseSlotOf } from '../../util/poseSlots.js';
 
 // Hot code reads these as module consts, not imports (preRenderWorker.js says why).
 const Transform = TransformImport;
@@ -25,7 +24,7 @@ export class WallPoseLatch {
     constructor() {
         // ---- The published pose (AbstractWorker's poseSync and poseBuffers: [x, y, rotC, rotS] views), bound at init.
         this._sync = EMPTY_I32;
-        this._buffers = [null, null];
+        this._buffers = [null, null, null, null, null, null];
         // ---- WallPoseSource (wallRowsPass.js): the latched publish, empty without physics or before its first publish.
         this._poseX = EMPTY_F32;
         this._poseY = EMPTY_F32;
@@ -55,7 +54,7 @@ export class WallPoseLatch {
      */
     bind(sync, buffers, entities) {
         this._sync = sync !== null && buffers[0] !== null ? sync : EMPTY_I32;
-        this._buffers = [buffers[0], buffers[1]];
+        this._buffers = buffers.slice(0, POSE_SLOTS);
         this._childMark = new Uint8Array(Math.max(0, entities | 0));
         this.unlatch();
     }
@@ -63,7 +62,7 @@ export class WallPoseLatch {
     /** The scene's end: its views go. */
     unbind() {
         this._sync = EMPTY_I32;
-        this._buffers = [null, null];
+        this._buffers = [null, null, null, null, null, null];
         this._childMark = new Uint8Array(0);
         this.unlatch();
     }
@@ -89,14 +88,14 @@ export class WallPoseLatch {
         if (sync.length === 0) return;
         const ready = Atomics.load(sync, 0);
         if (!(ready > 0)) return;
-        const buf = this._buffers[(ready - 1) & 1];
+        const buf = this._buffers[poseSlotOf(ready)];
         if (buf === null) return;
         this._poseX = buf.x;
         this._poseY = buf.y;
         this._poseRotC = buf.rotC;
         this._poseRotS = buf.rotS;
         if (ready >= 2) {
-            const prev = this._buffers[ready & 1];
+            const prev = this._buffers[poseSlotOf(ready - 1)];
             this._prevPoseX = prev.x;
             this._prevPoseY = prev.y;
             this._prevPoseRotC = prev.rotC;
@@ -106,10 +105,10 @@ export class WallPoseLatch {
         this.latched = ready;
     }
 
-    /** Whether physics may have rewritten the latched buffer since the latch: it published two frames past it. */
+    /** Whether physics may have begun rewriting the latched slot since the latch: it published POSE_SLOTS - 1 past it. */
     _posesTorn() {
         const latched = this.latched;
-        return latched > 0 && Atomics.load(this._sync, 0) - latched >= 2;
+        return latched > 0 && Atomics.load(this._sync, 0) - latched >= POSE_SLOTS - 1;
     }
 
     /** The drawn [x, y, rotC, rotS] of entity idx: its latched body pose, else its live Transform. */

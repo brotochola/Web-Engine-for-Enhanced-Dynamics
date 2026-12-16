@@ -26,7 +26,7 @@
  * A frame the renderer falls behind on (a frame number skipped) still gets each half within N frames: a half is done when
  * its turn comes or when N frames passed since it was last done.
  *
- * LW-7: the renderer plans the halves before its wait for the queue (plan), for the frame after the last one drawn, from
+ * LW-7: the renderer plans the halves before it takes the queue (plan), for the frame after the last one drawn, from
  * the camera it drew with last, and draws the maps there (takeMapsEarly) when their rows are no newer than the frame after
  * the last queue frame drawn: it does not know yet which frame it draws, but it is that one or a newer one, and rows newer
  * than the frame drawn are never drawn with its older sprites. The rest of the frame's work is begin's: maps drawn early stand unless the camera moved past LIGHT_FOLLOW_MAX_PX
@@ -99,7 +99,7 @@ export class PixiLightTick {
   }
 
   /**
-   * LW-7: the renderer's early part, before its wait for the queue: the halves it foresees (planMaps, planLight) for queue
+   * LW-7: the renderer's early part, before it takes the queue: the halves it foresees (planMaps, planLight) for queue
    * frame `frame`, the one after the last drawn (the queue that arrives may be another, or none), from the camera it drew
    * with last.
    * @param {number} frame

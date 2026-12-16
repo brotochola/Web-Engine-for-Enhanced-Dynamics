@@ -1569,8 +1569,8 @@ export class PixiCustomLayers {
   }
 
   /**
-   * Copy the latched pose before pre-render is woken. publishPose reuses that
-   * SAB slot once the next consume lands; the stamp must keep this frame's numbers.
+   * Copy the latched pose when the queue frame is taken, for the compute layers' frame (the ring's slots it came from
+   * stay Pixi's until its next queue frame: RENDERER_HELD, src/util/poseSlots.js).
    */
   snapshotComputePose() {
     const computePose = this.computePose;
@@ -1599,10 +1599,13 @@ export class PixiCustomLayers {
     const views = this._poseCopyViewsNow();
     const w = this.worker;
     const bufs = w.poseBuffers;
-    const cur = views === null ? -1 : w._poseX === bufs[0].x ? 0 : w._poseX === bufs[1].x ? 1 : -1;
+    let cur = -1;
+    for (let b = 0; views !== null && b < bufs.length; b++) if (w._poseX === bufs[b].x) cur = b;
+    // The ring's slot before the pinned one (src/util/poseSlots.js).
+    const before = (cur + bufs.length - 1) % bufs.length;
     // Every slot when the views were just made (the rows past the bound then match the buffers' for good, the previous
-    // pose's too once there is one), or when the pinned views are not the two buffers.
-    if (cur < 0 || this._poseCopyFresh || (w._prevPoseX && w._prevPoseX !== bufs[1 - cur].x)) {
+    // pose's too once there is one), or when the pinned views are not the ring's buffers.
+    if (cur < 0 || this._poseCopyFresh || (w._prevPoseX && w._prevPoseX !== bufs[before].x)) {
       if (w._prevPoseX) this._poseCopyFresh = false;
       this._copyWholePose();
       return;
@@ -1617,7 +1620,7 @@ export class PixiCustomLayers {
     computePose.poseRotC = this.poseSnapRotC;
     computePose.poseRotS = this.poseSnapRotS;
     if (w._prevPoseX) {
-      const p = (1 - cur) * 4;
+      const p = before * 4;
       this.poseSnapPrevX.set(views[p]);
       this.poseSnapPrevY.set(views[p + 1]);
       this.poseSnapPrevRotC.set(views[p + 2]);
@@ -1635,7 +1638,7 @@ export class PixiCustomLayers {
   }
 
   /**
-   * E-491: views of the two pose buffers up to physics' body high-water, or null when the worker has no such buffers.
+   * E-491: views of the pose ring's buffers up to physics' body high-water, or null when the worker has no such buffers.
    * A slot at or past the high-water never held a body this scene, so no publish wrote it: its row stays as the whole
    * copy made with the views left it (_poseCopyFresh). Without the word (an older sync buffer) the views are whole.
    * @returns {Float32Array[]|null}
@@ -1643,7 +1646,8 @@ export class PixiCustomLayers {
   _poseCopyViewsNow() {
     const w = this.worker;
     const bufs = w.poseBuffers;
-    if (!bufs || !bufs[0] || !bufs[1]) return null;
+    if (!bufs) return null;
+    for (let b = 0; b < bufs.length; b++) if (!bufs[b]) return null;
     const n = w.poseCapacity | 0;
     const sync = w.poseSync;
     let bound = n;
@@ -1653,7 +1657,7 @@ export class PixiCustomLayers {
     }
     if (bound !== this._poseCopyBound || this._poseCopyOf !== bufs[0].x) {
       const views = [];
-      for (let b = 0; b < 2; b++) {
+      for (let b = 0; b < bufs.length; b++) {
         const buf = bufs[b];
         views.push(buf.x.subarray(0, bound), buf.y.subarray(0, bound), buf.rotC.subarray(0, bound), buf.rotS.subarray(0, bound));
       }
@@ -1665,7 +1669,7 @@ export class PixiCustomLayers {
     return this._poseCopyViews;
   }
 
-  /** The latched pose, every slot: the frame the views are made, or for pinned views that are not the two buffers. */
+  /** The latched pose, every slot: the frame the views are made, or for pinned views that are not the ring's buffers. */
   _copyWholePose() {
     const w = this.worker;
     const computePose = this.computePose;

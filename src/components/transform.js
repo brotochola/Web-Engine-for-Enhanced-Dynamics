@@ -332,7 +332,7 @@ export class Transform extends Component {
     const col = TransformClass.x;
     if (col[i] !== Math.fround(x)) {
       col[i] = x;
-      poseMovedAt(i, componentBitsAt(i));
+      poseXMovedAt(i, componentBitsAt(i));
     }
   }
 
@@ -345,7 +345,7 @@ export class Transform extends Component {
     const col = TransformClass.y;
     if (col[i] !== Math.fround(y)) {
       col[i] = y;
-      poseMovedAt(i, componentBitsAt(i));
+      poseYMovedAt(i, componentBitsAt(i));
     }
   }
 
@@ -534,7 +534,12 @@ export function componentBitsAt(i) {
   return typeBitsOf(TransformClass.entityType[i]);
 }
 
-/** A body moved by a position setter: its SET_TRANSFORM from the columns just written (the ring stores float32). */
+/** The axes a pose setter wrote (poseMovedAt): x, y, both. */
+export const POSE_X = 1;
+export const POSE_Y = 2;
+export const POSE_XY = 3;
+
+/** A body's whole pose as a SET_TRANSFORM, from its columns (a spawn's: sendSpawnedMotion; the ring stores float32). */
 export function enqueuePoseOf(i) {
   const T = TransformClass;
   enqueueSetTransform(i, T.x[i], T.y[i], T.rotC ? T.rotC[i] : 1, T.rotS ? T.rotS[i] : 0);
@@ -552,16 +557,41 @@ function isLinkedChild(i) {
 
 /**
  * The work of set x and set y once their column changed (entity.x = v, Transform.setX): the static scenery counter, a
- * body's pose. SST-20: in its spawn on this worker (its config keys, onSpawned) the entity is not active yet and its
+ * body's pose (`axes`: POSE_X, POSE_Y or POSE_XY, the columns written). SST-20: in its spawn on this worker (its config keys, onSpawned) the entity is not active yet and its
  * body is made after it, from the columns the setter wrote: a SET_TRANSFORM then would move a body that is not there.
  * DX-PARENT: a child's pose is physics' (body-less entities only, a child has no body): put back, said once.
  * @param {number} i - entity index
  * @param {number} bits - its component bits (entityTypes.js)
+ * @param {number} axes - POSE_X, POSE_Y or POSE_XY
  */
-export function poseMovedAt(i, bits) {
+export function poseMovedAt(i, bits, axes) {
   staticSceneryChangedAt(i);
   // The two rarer cases in functions of their own: a caller's inlining budget pays for the common path only.
-  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i, axes);
+  else if (isLinkedChild(i)) childPoseWrittenAt(i);
+}
+
+/**
+ * set x's work: poseMovedAt's for x alone, a copy so set x calls it with two ints (its own bytecode stays under V8's
+ * heap-number inlining limit with a third argument out: setterBytecodeSize.test.js). The name sorts beside
+ * poseMovedAt's: V8 numbers a module's imports by name, and in gameObject.js one past the 127th takes a wide operand.
+ * @param {number} i - entity index
+ * @param {number} bits - its component bits
+ */
+export function poseXMovedAt(i, bits) {
+  staticSceneryChangedAt(i);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i, POSE_X);
+  else if (isLinkedChild(i)) childPoseWrittenAt(i);
+}
+
+/**
+ * set y's work: poseMovedAt's for y alone (poseXMovedAt's copy).
+ * @param {number} i - entity index
+ * @param {number} bits - its component bits
+ */
+export function poseYMovedAt(i, bits) {
+  staticSceneryChangedAt(i);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i, POSE_Y);
   else if (isLinkedChild(i)) childPoseWrittenAt(i);
 }
 
@@ -572,10 +602,15 @@ export function hasPoseWork(i) {
 
 /**
  * A body moved by a pose setter: its SET_TRANSFORM, unless in its spawn here (SST-20: its body is made after it), in a
- * slot with no body of its last entity (sendSpawnedMotion).
+ * slot with no body of its last entity (sendSpawnedMotion). R-2869: only the axes written; NaN for the rest, which
+ * physics takes from the body as it applies the command (weedjsPost.js setTransform). Physics steps beside logic's
+ * frame, so its export may write over these columns between two setters (this.x = a; this.y = b): a command that read
+ * the other axis back from its column could carry physics's pose and undo the setter before it.
  */
-function bodyPoseMovedAt(i) {
-  if (!isSpawningBodiless(i)) enqueuePoseOf(i);
+function bodyPoseMovedAt(i, axes) {
+  if (isSpawningBodiless(i)) return;
+  const T = TransformClass;
+  enqueueSetTransform(i, (axes & POSE_X) !== 0 ? T.x[i] : NaN, (axes & POSE_Y) !== 0 ? T.y[i] : NaN, NaN, NaN);
 }
 
 /** A pose setter wrote child i's column: its pose put back from its parent, and the warning. */
@@ -601,13 +636,14 @@ export function positionAt(i, bits) {
   T.x[i] = x;
   T.y[i] = y;
   staticSceneryChangedAt(i);
-  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueuePoseOf(i);
+  // R-2869: the rotation the body has (NaN), not the column's, which physics's export may be writing now.
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetTransform(i, x, y, NaN, NaN);
 }
 
 /**
  * set rotation's work, the angle in SETTER_ARGS64[0] (a double: its cos and sin are of the angle given, not of its
- * float32). The command goes to any body, an implicit static one too: set x and set y send the rotation they read, and
- * physics exports it back, so a body that was never told would keep handing out an old rotation (N-118).
+ * float32). The command goes to any body, an implicit static one too: physics exports the rotation it holds, so a body
+ * that was never told would keep handing out an old rotation (N-118).
  * @param {number} i - entity index
  * @param {number} bits - its component bits
  */
@@ -621,15 +657,16 @@ export function rotationAt(i, bits) {
     return;
   }
   if (rotation) rotation[i] = r;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
   const rotC = T.rotC;
   const rotS = T.rotS;
   if (rotC && rotS) {
-    rotC[i] = Math.cos(r);
-    rotS[i] = Math.sin(r);
+    rotC[i] = c;
+    rotS[i] = s;
   }
-  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) {
-    enqueueSetRotCS(i, rotC ? rotC[i] : Math.cos(r), rotS ? rotS[i] : Math.sin(r));
-  }
+  // R-2869: the values given, not the columns read back (physics's export may be writing them now).
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetRotCS(i, c, s);
 }
 
 /**

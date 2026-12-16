@@ -5,6 +5,7 @@ import { createRenderQueueMemory, renderQueueMemoryBytes } from '../../src/util/
 import { box2dBlockError, box2dBlockPlan } from '../../src/util/box2dEngineBlock.js';
 import { box2dMemoryPages } from '../../src/box2d/box2dMemory.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
+import { POSE_SLOTS } from '../../src/util/poseSlots.js';
 
 // Phase 4: with physics on, the render-queue regions are laid in a block of Box2D's memory. These check the
 // two halves that do not need a browser: the regions placed in a given memory at a byte, and the plan that sizes
@@ -95,19 +96,23 @@ test('in the block, the collect keeps RigidBody and the two published pose buffe
   assert.equal(placed.layout.inBox2dBlock, true);
   const c = placed.layout.collect;
   assert.equal(c.poseByte, -1, 'no Weed pose with physics');
-  for (const key of ['transformByte', 'rigidBodyByte', 'bodyPoseAByte', 'bodyPoseBByte', 'colliderByte']) {
+  for (const key of ['transformByte', 'rigidBodyByte', 'colliderByte']) {
     assert.ok(c[key] >= base && c[key] % 64 === 0, key);
   }
-  assert.ok(c.bodyPoseBByte >= c.bodyPoseAByte + entities * 16, 'pose buffer A holds x, y, rotC, rotS');
-  assert.ok(c.colliderByte >= c.bodyPoseBByte + entities * 16, 'pose buffer B holds x, y, rotC, rotS');
-  assert.ok(renderQueueMemoryBytes(...args, withBodies) > renderQueueMemoryBytes(...args, null) + 2 * entities * 16, 'the block is sized with them');
+  // The pose ring's slots (src/util/poseSlots.js), each x, y, rotC, rotS, in order and before Collider.
+  assert.equal(c.bodyPoseBytes.length, POSE_SLOTS);
+  c.bodyPoseBytes.forEach((at, s) => {
+    assert.ok(at >= base && at % 64 === 0, `pose slot ${s}`);
+    const next = s < POSE_SLOTS - 1 ? c.bodyPoseBytes[s + 1] : c.colliderByte;
+    assert.ok(next >= at + entities * 16, `pose slot ${s} holds x, y, rotC, rotS`);
+  });
+  assert.ok(renderQueueMemoryBytes(...args, withBodies) > renderQueueMemoryBytes(...args, null) + POSE_SLOTS * entities * 16, 'the block is sized with them');
 
   const own = createRenderQueueMemory(...args, { ...withBodies, rigidBodyBytes: 0 });
   assert.equal(own.layout.inBox2dBlock, false);
   assert.ok(own.layout.collect.poseByte > 0, 'without physics, the Weed pose');
   assert.equal(own.layout.collect.rigidBodyByte, -1);
-  assert.equal(own.layout.collect.bodyPoseAByte, -1);
-  assert.equal(own.layout.collect.bodyPoseBByte, -1);
+  assert.deepEqual(own.layout.collect.bodyPoseBytes, new Array(POSE_SLOTS).fill(-1));
 });
 
 test('the physics host views Transform, RigidBody and Collider where the engine lays them at a byte', async () => {

@@ -46,20 +46,15 @@ Layout: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md) §1b.
 
 ## How a Frame Flows
 
-Every worker runs its own loop, woken on the display's refresh (or at its `fixedFps`). Left alone, each stage would
-read what the stage before it published one refresh earlier, and an input would take about three frames to reach the
-screen. Four short waits chain the stages inside one refresh instead:
+Every worker runs its own loop, woken on the display's refresh (or at its `fixedFps`). Every worker on the frame's
+path has the whole refresh for its own work, and none waits for another inside it: physics steps what the logic
+workers wrote by the time it starts, pre-render draws the newest pose physics published, and the renderer the newest
+queue pre-render published, each up to a refresh earlier. An input takes about two frames to reach the screen (33 to
+39 ms in the scenes measured).
 
-1. each logic worker waits for the page's frame, so it reads the input of this refresh (`logic.waitForInput`);
-2. physics waits for every logic worker to finish its frame before it steps (`physics.waitForLogic`), and answers
-   their synchronous queries while it waits;
-3. pre-render waits for the pose physics publishes (`preRender.waitForPose`);
-4. the renderer waits for the queue pre-render publishes (`renderer.waitForQueue`).
-
-Each wait lasts at most what is left of the frame once the stage's own work and the stages after it are counted. A
-wait that runs out turns that stage's waits off for a while (up to 120 frames), so a chain that does not fit in a frame
-goes back to reading the previous refresh's data instead of missing frames. The time spent waiting is counted apart
-from the work in each worker's stats.
+One short wait stays: each logic worker waits for the page's frame, under a millisecond, so it reads the input of this
+refresh (`logic.waitForInput`). A wait that runs out four frames in a row turns itself off for 120 frames. The time
+spent waiting is counted apart from the work in each worker's stats.
 
 What each thread hands to the others:
 
@@ -127,19 +122,21 @@ memory (`bindBox2dHotFields`): every thread reads and writes those columns there
 
 **Each frame:**
 
-1. Wait for the logic workers' frame (`physics.waitForLogic`).
-2. Take what the game changed: new or changed bodies and colliders, the command ring (poses, velocities and rotations
-   set from any thread), `Joint` slots.
-3. Answer the queued synchronous queries (AABB, overlap, ray casts, LiquidFun queries).
-4. Prepare the step: a kinematic body with a `moveKinematicTo` target gets the velocity that reaches it by the step's
+1. Take what the game changed by now: new or changed bodies and colliders, the command ring (poses, velocities and
+   rotations set from any thread), `Joint` slots. It does not wait for the logic workers: what a logic frame still
+   running writes later is the next step's.
+2. Answer the queued synchronous queries (AABB, overlap, ray casts, LiquidFun queries). It answers them between steps
+   too, as soon as one is asked; a logic worker that asks while physics steps waits for the step to end (see
+   [PHYSICS.md, gameplay QueryAABB](./PHYSICS.md#gameplay-queryaabb)).
+3. Prepare the step: a kinematic body with a `moveKinematicTo` target gets the velocity that reaches it by the step's
    end; while any `transform.parent` link exists, each kinematic child gets the velocity that keeps it on its parent;
    the accelerations logic wrote (`RigidBody.ax`, `ay`, `angularAccel`) are applied.
-5. Step the world (`physics.subStepCount` sub-steps).
-6. Write each body-less child's pose from its parent's (parents before children, at any depth), and queue the children
+4. Step the world (`physics.subStepCount` sub-steps).
+5. Write each body-less child's pose from its parent's (parents before children, at any depth), and queue the children
    whose parent despawned for logic 0 to despawn.
-7. Publish the display pose (`poseDataA/B` + `poseSync`), unless pre-render has not taken the last one yet: then the
+6. Publish the display pose (`poseDataA/B` + `poseSync`), unless pre-render has not taken the last one yet: then the
    publish waits, never the step (see [PHYSICS.md, display pose](./PHYSICS.md#display-pose-publish)).
-8. Publish the contacts and sensor events, the hits and the joint breaks into their rings for the logic workers, and
+7. Publish the contacts and sensor events, the hits and the joint breaks into their rings for the logic workers, and
    LiquidFun's particles into the buffers pre-render and the renderer read.
 
 Spatial `neighborData` is visual-range only: Box2D does its own broad and narrow phase.
@@ -271,7 +268,7 @@ publishes.
    complete queue. Otherwise store the frame it begins (`renderQueueSync` word 2) before it writes any of the frame's
    buffers: the lighting worker reads a published queue in place and checks that word to tell when pre-render has
    begun to write over it.
-2. Wait for this refresh's pose (`preRender.waitForPose`) and latch it once: every sprite, shadow and attached
+2. Latch the newest pose physics published, once: every sprite, shadow and attached
    decoration of the frame is drawn from that snapshot (live `Transform` before physics' first publish). Children of a
    `transform.parent` link are then composed from their parent's drawn pose. `preRender.interpolation: true` blends the
    last two physics poses (the display then lags by up to one physics frame; it does not guess ahead).
@@ -376,7 +373,7 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
 **Each frame:**
 
 1. With no GPU (lost, or the canvas not presenting) it takes no queue and draws nothing.
-2. **The light, before the queue** (with lighting): the work that needs no new queue, done before it waits for one, on
+2. **The light, before the queue** (with lighting): the work that needs no new queue, done before it takes one, on
    the camera it drew with last. It works out which halves of the light (the shadow maps, the light itself) the next
    frame does (`lighting.updateInterval`). On a maps' frame it takes the newest light slot the lighting worker
    published (`lightSlotAcquire`, so the worker writes the other one); when that pack is newer than the one its maps
@@ -384,13 +381,12 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
    packs only a published queue, so that one is out and the next queue the renderer takes is it or a newer one: shadow
    rows are never drawn with sprites older than they are), it lays out the lamps' tiles and draws the shadow maps around that camera, the sun's
    map reaching the follow margin (32 screen px) further each way. Then it keeps a copy of what it read besides the
-   rows (the slot's header, camera and lamps) and gives the slot back, before the wait, so the lighting worker may
-   write either slot while the renderer waits. Any other pack goes back at once, and the maps wait until after the
+   rows (the slot's header, camera and lamps) and gives the slot back at once, so the lighting worker may write either
+   slot while the renderer draws. Any other pack goes back at once, and the maps wait until after the
    sprites. On a light's frame whose maps stand it also makes its list of lights in view (with the same margin) and
    packs their data. A lockstep step, a scene without a queue and the frames before the first camera do all of this
    after the queue instead.
-3. **Take the next queue.** With `renderer.waitForQueue` (default on) it waits for the queue pre-render publishes this
-   refresh. It takes the oldest unread queue, not the newest (pre-render publishes inside the same refresh, and
+3. **Take the next queue.** It does not wait for one. It takes the oldest unread queue, not the newest (pre-render publishes inside the same refresh, and
    jumping to the newest would skip one queue and repeat the next), and with it the matching camera, the pose snapshot
    pre-render built that queue from and the mesh poses. The world decorations that changed since (their dirty marks,
    which it clears) are copied into its copy of them on the GPU. The queue goes back to pre-render once the frame has
@@ -688,8 +684,8 @@ Regression harness: `node tests/bench/sceneCycleSmoke.mjs`.
 
 ## Performance Notes
 
-- There is no global frame barrier: each worker runs its own loop. The frame chain's waits are bounded and turn
-  themselves off when they do not fit, so a slow stage makes the next one draw older data, never stall.
+- There is no global frame barrier: each worker runs its own loop and takes the newest its upstream published, so a
+  slow stage makes the next one draw older data, never stall.
 - Atomics guard the places where workers share mutable coordination state: the render queues' double buffer
   (pre-render ↔ renderer), the physics pose publish (physics ↔ pre-render; the particle worker reads it without marking
   it taken), the rings (spawns, list updates, contacts, impacts, navigation requests, entity messages), the free-list

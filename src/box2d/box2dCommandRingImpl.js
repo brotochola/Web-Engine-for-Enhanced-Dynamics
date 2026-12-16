@@ -14,7 +14,7 @@
 (function (global) {
   var BOX2D_CMD = Object.freeze({
     SET_TRANSFORM: 1, // entity, x, y, rotC, rotS
-    SET_VELOCITY: 2, // entity, vx, vy
+    SET_VELOCITY: 2, // entity, vx, vy (NaN: an axis the setter did not write, the body's)
     SET_ROT_CS: 3, // entity, rotC, rotS
     SET_ANGULAR_VELOCITY: 4, // entity, w
     SET_FIXED_ROTATION: 5, // entity, flag (0|1)
@@ -59,6 +59,7 @@
     APPLY_IMPULSE: 44, // entity, ix, iy, px, py (mass·px/s; NaN point = centre of mass); wakes
     APPLY_ANGULAR_IMPULSE: 45, // entity, impulse; wakes
     MOVE_KINEMATIC: 46, // entity, x, y, rotC, rotS: a kinematic body's target for the next step (DX-KINEMATIC)
+    ADJUST_VELOCITY: 47, // entity, dvx, dvy, factor: the body's velocity, when physics takes it, times factor plus (dvx, dvy)
   });
 
   /** The commands for an entity's body (the others' entity word is a particle, a group, a system or a mask). */
@@ -74,6 +75,7 @@
     BOX2D_CMD.APPLY_IMPULSE,
     BOX2D_CMD.APPLY_ANGULAR_IMPULSE,
     BOX2D_CMD.MOVE_KINEMATIC,
+    BOX2D_CMD.ADJUST_VELOCITY,
   ].forEach(function (op) {
     BODY_COMMANDS[op] = 1;
   });
@@ -270,15 +272,25 @@
     return true;
   }
 
+  /** R-2869: NaN in x, y or rotC is an axis the setter did not write: physics keeps the body's (weedjsPost setTransform). */
   function enqueueSetTransform(entity, x, y, rotC, rotS) {
     var c = rotC == null ? 1 : rotC;
     var s = rotS == null ? 0 : rotS;
-    checkRotCS(c, s);
+    if (c === c) checkRotCS(c, s);
     return enqueue(BOX2D_CMD.SET_TRANSFORM, entity, x, y, c, s);
   }
 
+  /** R-2869: NaN in vx or vy is an axis the setter did not write: physics keeps the body's (weedjsPost setVelocity). */
   function enqueueSetVelocity(entity, vx, vy) {
     return enqueue(BOX2D_CMD.SET_VELOCITY, entity, vx, vy, 0, 0);
+  }
+
+  /**
+   * addVelocity and scaleVelocity: a change to the body's velocity as physics takes the command (times factor, plus
+   * (dvx, dvy)), not a velocity logic read from the columns a running step overwrites (R-2869).
+   */
+  function enqueueAdjustVelocity(entity, dvx, dvy, factor) {
+    return enqueue(BOX2D_CMD.ADJUST_VELOCITY, entity, dvx, dvy, factor, 0);
   }
 
   /** @param {number} rotC cosθ @param {number} rotS sinθ */
@@ -687,6 +699,9 @@
         case BOX2D_CMD.SET_VELOCITY:
           if (handlers.setVelocity) handlers.setVelocity(entity, a, b);
           break;
+        case BOX2D_CMD.ADJUST_VELOCITY:
+          if (handlers.adjustVelocity) handlers.adjustVelocity(entity, a, b, c);
+          break;
         case BOX2D_CMD.SET_ROT_CS:
           if (handlers.setRotCS) handlers.setRotCS(entity, a, b);
           break;
@@ -841,6 +856,7 @@
     setAssertRotCSUnit: setAssertRotCSUnit,
     enqueueSetTransform: enqueueSetTransform,
     enqueueSetVelocity: enqueueSetVelocity,
+    enqueueAdjustVelocity: enqueueAdjustVelocity,
     enqueueSetRotCS: enqueueSetRotCS,
     enqueueSetAngularVelocity: enqueueSetAngularVelocity,
     enqueueApplyImpulse: enqueueApplyImpulse,

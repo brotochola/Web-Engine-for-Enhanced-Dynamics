@@ -99,9 +99,9 @@ import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
 import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
-import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
+import { POSE_SYNC, poseSlotOf, poseStampWord } from '../util/poseSlots.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
@@ -468,15 +468,6 @@ class PreRenderWorker extends AbstractWorker {
         // preRender.skipCull: -1 by the world and the box (null), 1 always skip (true), 0 always cull (false).
         this._skipCullMode = -1;
         this._poseLastSeenReadyFrame = 0;
-        // E-198: whether pre-render waits for this vsync's pose (preRender.waitForPose), the frame it may wait again from
-        // after a timeout, its own step without the wait and the wall time between its frames (averages), and the pose
-        // frame it latched last.
-        this._poseWait = false;
-        this._poseWaitOffUntil = 0;
-        this._poseWaitStepMs = NaN;
-        this._poseWaitPeriodMs = NaN;
-        this._poseWaitLastStart = NaN;
-        this._poseWaitLatched = 0;
         this._poseLastChangeWallClock = 0;
         this._poseMeasuredIntervalMs = 0;
         this._poseAlpha = 1; // interpolate: 0..1 progress toward the latched frame
@@ -694,7 +685,6 @@ class PreRenderWorker extends AbstractWorker {
      */
     async initialize(data) {
         const preRenderConfig = this.config.preRender || {};
-        this._poseWait = preRenderConfig.waitForPose !== false;
 
         if (data.buffers.preRenderStats) {
             this.stats = createMultiWorkerStatsWriter(
@@ -1107,61 +1097,21 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * E-198: wait for physics's next pose (it notifies on publishPose), at most the frame period less pre-render's own
-     * step and 4 ms for Pixi, so the queue still goes out on this vsync. Pre-render starts its frame before physics
-     * publishes (about a physics step into the vsync), so each frame drew the pose of a vsync earlier: waiting takes
-     * that frame off the input's way to the screen. The wait goes into WAIT_MS. A timeout (physics slower than the
-     * frame allows, paused, or stepping at a lower rate) turns the waits off for 120 frames.
+     * The newest pose physics has published, taken as the frame starts. Pre-render waits for no worker (R-2869: each has
+     * the whole vsync for its own work), so this is mostly physics's pose of a vsync earlier. _latchPose marks it
+     * consumed (poseSync[1]), which lets physics publish the next one (posePublishBlocked) into a slot of the ring that
+     * neither this frame nor its previous one is in (src/util/poseSlots.js).
      */
-    _waitForPose() {
-        const sync = this.poseSync;
-        const frame = this.frameNumber | 0;
-        const now = performance.now();
-        const last = this._poseWaitLastStart;
-        this._poseWaitLastStart = now;
-        if (last === last) {
-            const gap = now - last;
-            if (gap > 0 && gap < 100) {
-                const est = this._poseWaitPeriodMs;
-                // N-171: a gap that spans several vsyncs (a backpressure skip, a frame run long) is that many periods;
-                // averaged in whole it stretched the period, and the next budgets with it, after every lost frame.
-                const vsyncs = est === est ? (gap / est + 0.5) | 0 : 1;
-                this._poseWaitPeriodMs = est === est ? est * 0.9 + (gap / (vsyncs > 1 ? vsyncs : 1)) * 0.1 : gap;
-            }
-        }
-        // The workers wake together, so the pose out at this frame's start is physics's of a vsync earlier: wait for
-        // the one it publishes this vsync.
-        const ready = Atomics.load(sync, 0);
-        if (this._poseWaitLatched === 0 || frame < this._poseWaitOffUntil) return;
-        const period = this._poseWaitPeriodMs === this._poseWaitPeriodMs ? this._poseWaitPeriodMs : 1000 / 60;
-        const step = this._poseWaitStepMs === this._poseWaitStepMs ? this._poseWaitStepMs : period;
-        const budget = Math.min(period - step - 4, period * 0.6);
-        if (!(budget > 0.5)) return;
-        // Physics publishes only once the last pose was consumed (posePublishBlocked): mark the one out now consumed, as
-        // _latchPose(true) would, or physics holds its publish and this wait runs out.
-        if (Atomics.load(sync, 1) < ready) Atomics.store(sync, 1, ready);
-        const r = Atomics.wait(sync, 0, ready, budget);
-        const waited = performance.now() - now;
-        addWaitMs(waited);
-        noteWaitEnd(waited, budget);
-        // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period
-        // (about 15 ms), so a pose a little past the budget is taken: turning the waits off for it cost
-        // liquidFunQueryStressScene its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).
-        if (r === 'timed-out') this._poseWaitOffUntil = frame + 120;
-    }
-
     latchPhysicsPose() {
-        if (this._poseWait && this.poseSync && this.poseBuffers[0]) this._waitForPose();
         this._latchPose();
         this._composeChildren();
-        if (this._poseReadyFrame > 0) this._poseWaitLatched = this._poseReadyFrame;
         if (this.renderQueuePoseReady) this.renderQueuePoseReady[0] = this._poseReadyFrame;
         // E-197: this queue shows the newer of the input logic has acted on (bodiless entities, read live) and the one
         // the latched pose was stepped with.
         if (this.renderQueueStamp && this._latency !== null) {
             const sync = this.poseSync;
             const ready = this._poseReadyFrame;
-            const pose = sync && sync.length >= 4 && ready > 0 ? sync[2 + ((ready - 1) & 1)] : 0;
+            const pose = sync && sync.length > POSE_SYNC.STAMP_5 && ready > 0 ? sync[poseStampWord(poseSlotOf(ready))] : 0;
             const logic = Atomics.load(this._latency.i32, 3);
             this.renderQueueStamp[0] = pose > logic ? pose : logic;
         }
@@ -1718,7 +1668,7 @@ class PreRenderWorker extends AbstractWorker {
                         const sy = (y[i] + ox * glowRotS[i] + oy * glowRotC[i] + (glowScreenY[i] || 0) - glowZ[i] * glowLift) * camZoom - cameraOffsetY;
                         // N-150: the halo's own size (it was the sprite's, or the visualRange: a big halo on a small
                         // sprite popped in at the screen's edge), at least the sprite's. DX-GLOWRADIUS: its glowRadius,
-                        // or 0.85 of the light's radius.
+                        // or LIGHT_GLOW_EXTENT x LIGHT_GLOW_COMPACT_SPAN of the light's radius (about 0.14, E-547).
                         const ownRadius = leGlowRadius[i];
                         // E-547: without one, the compact glow's quad (LIGHT_GLOW_COMPACT_SPAN of the wide one).
                         let halfExtent = ownRadius > 0 ? ownRadius : leRadius[i] * LIGHT_GLOW_EXTENT * LIGHT_GLOW_COMPACT_SPAN;
@@ -3241,9 +3191,6 @@ class PreRenderWorker extends AbstractWorker {
             if (this.collectDetailedStats) this.stats[PRE_RENDER_STATS.SKIPPED_FRAMES] = 1;
             return;
         }
-        // WAIT_MS: E-198's wait for this vsync's pose (the backpressure skip is counted as SKIPPED_FRAMES).
-        const own = this.stepTimeThisFrame - waitMeterMs();
-        if (own > 0) this._poseWaitStepMs = this._poseWaitStepMs === this._poseWaitStepMs ? this._poseWaitStepMs * 0.9 + own * 0.1 : own;
         this._writeFrameMeters(PRE_RENDER_STATS);
         this.stats[PRE_RENDER_STATS.VISIBLE_ENTITIES] = this.visibleEntitiesCount;
         // M1: a load key of the A/B gate, so it is published with detail off too.

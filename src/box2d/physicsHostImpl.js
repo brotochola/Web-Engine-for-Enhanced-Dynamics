@@ -121,25 +121,6 @@
     Atomics.add(i32, seq, 1);
   }
 
-  // src/util/frameTotals.js setWaitTotals, copied the same way (E-581): weedjsPost's wait for logic keeps its totals on
-  // global.__weedWaitTotals (waitMeter.js's layout); none yet, nothing to copy.
-  function ftWaits(state) {
-    var slot = state.fcSlot;
-    var totals = global.__weedWaitTotals;
-    if (!state.ftI32 || slot < 0 || !totals) return;
-    var i32 = state.ftI32;
-    var f64 = state.ftF64;
-    var f0 = (slot * FT_SLOT) >> 3;
-    var seq = (slot * FT_SLOT) >> 2;
-    Atomics.add(i32, seq, 1);
-    Atomics.add(ftFence, 0, 0);
-    f64[f0 + 5] = totals[0];
-    f64[f0 + 6] = totals[1];
-    f64[f0 + 7] = totals[2];
-    state.ftU32[seq + 1] = totals[3];
-    Atomics.add(i32, seq, 1);
-  }
-
   // Mirrors Transform / RigidBody ARRAY_SCHEMA (pose/vel/sleeping/speed = HEAP only).
   var TRANSFORM_SCHEMA = {
     active: Uint8Array,
@@ -608,7 +589,7 @@
     box2dReady: false,
     isPaused: true,
     lastFrameTime: 0,
-    // N-264: the last frame's own time a step (its wait for logic left out), for the next frame's catch-up (NaN: none yet).
+    // N-264: the last frame's own time a step (its waits left out), for the next frame's catch-up (NaN: none yet).
     ownStepMs: NaN,
     frameNumber: 0,
     currentFPS: 0,
@@ -833,15 +814,17 @@
       contactSpeed: s.contactSpeed,
       maximumLinearSpeed: s.maximumLinearSpeed,
       numberOfPhysicsWorkers: s.numberOfPhysicsWorkers,
-      // E-298: the pool spins through a step only where each engine thread has a logical CPU: the spatial and logic
-      // workers, the renderer, particle and pre-render workers, the game's custom workers (DX-CUSTOMWORKER), and Box2D's
-      // threads (this one and its pool). E-426: physics.stepSpin true or false forces it.
+      // E-298: with physics.stepSpin 'auto', the pool spins through a step only where each engine thread has a logical
+      // CPU: the spatial and logic workers, the renderer, particle and pre-render workers, the lighting worker where the
+      // scene runs one (lightingWorkerRule.js: shadows or walls), the game's custom workers (DX-CUSTOMWORKER), and Box2D's
+      // threads (this one and its pool). True or false forces it (E-426).
       stepSpin: s.stepSpin === true || s.stepSpin === false
         ? s.stepSpin
         : PhysicsConfig.stepSpinPays(
           (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) | 0,
           ((state.config.spatial && state.config.spatial.numberOfSpatialWorkers) || 1) +
             ((state.config.logic && state.config.logic.numberOfLogicWorkers) || 1) + 3 + (s.numberOfPhysicsWorkers | 0) +
+            (state.config.lighting && (state.config.lighting.shadows === true || state.config.lighting.walls === true) ? 1 : 0) +
             (state.customWorkerThreads | 0),
         ),
       // E-322: Box2D's awake bodies back in body id order every this many steps (0: never).
@@ -873,14 +856,11 @@
       collectDetailedStats: !!state.collectDetailedStats,
       posePublish: state.posePublish
         ? {
-          dataA: state.posePublish.dataA,
-          dataB: state.posePublish.dataB,
-          dataAByte: state.posePublish.dataAByte | 0,
-          dataBByte: state.posePublish.dataBByte | 0,
+          // The ring's slots (src/util/poseSlots.js) and each one's byte.
+          data: state.posePublish.data,
+          dataByte: state.posePublish.dataByte,
           sync: state.posePublish.sync,
           latency: state.posePublish.latency || null,
-          chain: state.posePublish.chain || null,
-          logicWorkers: state.posePublish.logicWorkers | 0,
           capacity: state.posePublish.capacity | 0,
         }
         : null,
@@ -1373,7 +1353,6 @@
         state.stats[PS.WAIT_MS] = WAIT_METER.ms;
         state.stats[PS.QUERY_WAKE_MS] = queryWakeMs;
         ftAdd(state, stepMs, WAIT_METER.ms, queryWakeMs);
-        ftWaits(state);
         queryWakeMs = 0;
       }
     }
@@ -1445,7 +1424,6 @@
         state.stats[PS.WAIT_MS] = WAIT_METER.ms;
         state.stats[PS.QUERY_WAKE_MS] = queryWakeMs;
         ftAdd(state, stepMs, WAIT_METER.ms, queryWakeMs);
-        ftWaits(state);
         queryWakeMs = 0;
       }
     }

@@ -16,6 +16,7 @@ import { SETTER_ARGS as SETTER_ARGSImport, SETTER_ARGS64 as SETTER_ARGS64Import 
 import { HAS_BODY as HAS_BODYImport, classNameOfType } from '../core/entityTypes.js';
 import { warnOnce } from '../util/dxWarn.js';
 import {
+  enqueueAdjustVelocity as enqueueAdjustVelocityImport,
   enqueueSetAngularVelocity as enqueueSetAngularVelocityImport,
   enqueueSetAwake as enqueueSetAwakeImport,
   enqueueSetFixedRotation as enqueueSetFixedRotationImport,
@@ -34,6 +35,7 @@ const componentBitsAt = componentBitsAtImport;
 const SETTER_ARGS = SETTER_ARGSImport;
 const SETTER_ARGS64 = SETTER_ARGS64Import;
 const HAS_BODY = HAS_BODYImport;
+const enqueueAdjustVelocity = enqueueAdjustVelocityImport;
 const enqueueSetAngularVelocity = enqueueSetAngularVelocityImport;
 const enqueueSetAwake = enqueueSetAwakeImport;
 const enqueueSetFixedRotation = enqueueSetFixedRotationImport;
@@ -478,14 +480,19 @@ export class RigidBody extends Component {
   }
 
   /**
-   * E-470: what follows set vx or set vy once the setter stored a new value in its column (the compare and the store
-   * are the setter's own, as set x's): the body's velocity to Box2D. A static, so the setter calls it through the
-   * class it already holds (a module function took a bundle's import slot more). Ints only.
+   * E-470: what follows set vx once the setter stored a new value in its column (the compare and the store are the
+   * setter's own, as set x's): that axis to Box2D. A static, so the setter calls it through the class it already holds
+   * (a module function took a bundle's import slot more). Ints only. R-2869: the other axis goes as NaN (the body's):
+   * read back from its column, which a running step overwrites, it undid that step's gravity on vy.
    * @param {number} i
    */
-  static _velocityStored(i) {
-    const B = RigidBodyClass;
-    if (isCommandRingBound()) enqueueSetVelocity(i, B.vx[i], B.vy[i]);
+  static _vxStored(i) {
+    if (isCommandRingBound()) enqueueSetVelocity(i, RigidBodyClass.vx[i], NaN);
+  }
+
+  /** E-470: set vy's, as _vxStored. @param {number} i */
+  static _vyStored(i) {
+    if (isCommandRingBound()) enqueueSetVelocity(i, NaN, RigidBodyClass.vy[i]);
   }
 
   /** E-470: what follows set angularVelocity once the setter stored a new value in its column. @param {number} i */
@@ -702,7 +709,8 @@ export function vxAt(i, bits) {
   const B = RigidBodyClass;
   if (B.vx[i] === vx) return;
   B.vx[i] = vx;
-  if (isCommandRingBound()) enqueueSetVelocity(i, vx, B.vy[i]);
+  // R-2869: NaN, the body's vy (see _vxStored).
+  if (isCommandRingBound()) enqueueSetVelocity(i, vx, NaN);
 }
 
 /** set vy's work, the velocity in SETTER_ARGS[0]. @param {number} i @param {number} bits */
@@ -712,7 +720,7 @@ export function vyAt(i, bits) {
   const B = RigidBodyClass;
   if (B.vy[i] === vy) return;
   B.vy[i] = vy;
-  if (isCommandRingBound()) enqueueSetVelocity(i, B.vx[i], vy);
+  if (isCommandRingBound()) enqueueSetVelocity(i, NaN, vy);
 }
 
 /** set angularVelocity's work, the velocity in SETTER_ARGS[0]. @param {number} i @param {number} bits */
@@ -760,7 +768,8 @@ export function addVelocityAt(i, bits) {
   const vy = RigidBodyClass.vy;
   vx[i] += dvx;
   vy[i] += dvy;
-  if (isCommandRingBound()) enqueueSetVelocity(i, vx[i], vy[i]);
+  // R-2869: the kick goes as a change to the body's velocity: the columns' sum is of a velocity a running step overwrites.
+  if (isCommandRingBound()) enqueueAdjustVelocity(i, dvx, dvy, 1);
 }
 
 /** scaleVelocity's work, the factor in SETTER_ARGS64[0]. @param {number} i @param {number} bits */
@@ -771,7 +780,7 @@ export function scaleVelocityAt(i, bits) {
   const vy = RigidBodyClass.vy;
   vx[i] *= factor;
   vy[i] *= factor;
-  if (isCommandRingBound()) enqueueSetVelocity(i, vx[i], vy[i]);
+  if (isCommandRingBound()) enqueueAdjustVelocity(i, 0, 0, factor);
 }
 
 /**
