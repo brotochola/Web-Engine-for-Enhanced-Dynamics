@@ -1,0 +1,447 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { Grid } from '../../src/core/grid.js';
+import { Ray } from '../../src/core/ray.js';
+import { mulberry32 } from '../bench/microbenchHelpers.mjs';
+import { buildTwinWorlds, convexPoints } from '../helpers/queryParityWorld.mjs';
+
+// DX-GRIDQUERY: are WeedJS's own queries (Ray and the Grid, which run in the calling worker over the spatial grid) as good
+// as Box2D's (castRayClosest, castRayAll, overlapCircle, queryAABB), on the same bodies? One world of circles, boxes,
+// turned polygons, compound bodies and chains, with offsets and layers, is built twice (tests/helpers/queryParityWorld.mjs)
+// and every query asked of both.
+//
+// A case where WeedJS answers as Box2D does is a plain test. A case where it answers differently is a `todo` test: it
+// asserts the parity it does not have yet, and its diagnostics give the measured difference. Each is a gap for the owner,
+// not a failure of the suite. The rays here run Ray's JavaScript walk; in the logic workers a C kernel runs the same walk
+// (rayWasm.test.js holds the two equal). The grid's lag behind physics (one or two frames) is outside this test.
+
+/** Box2D works in float32: a hit point or a distance may differ from Ray's float64 by this much in a 1536 px world. */
+const TOL = 0.02;
+const WORLD_W = 1536;
+const WORLD_H = 1024;
+const f = Math.fround;
+
+/** A jittered lattice of every shape kind, turned and offset, on layers 0..3, and two walls across many cells. */
+function latticeWorld(seed) {
+  const rng = mulberry32(seed);
+  const between = (lo, hi) => lo + rng() * (hi - lo);
+  const angle = () => between(-Math.PI, Math.PI);
+  const kinds = ['circle', 'box', 'turnedBox', 'polygon', 'compound', 'openChain', 'loopChain', 'offsetCircle'];
+  const specs = [];
+  let k = 0;
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 8; col++) {
+      const base = {
+        x: f(120 + col * 185 + between(-25, 25)),
+        y: f(120 + row * 195 + between(-25, 25)),
+        layer: (rng() * 4) | 0,
+        group: [0, 0, -1, 3][(rng() * 4) | 0], // queries use no group, on either side
+      };
+      const kind = kinds[k++ % kinds.length];
+      if (kind === 'circle') specs.push({ ...base, kind: 'circle', r: between(12, 60) });
+      else if (kind === 'box') specs.push({ ...base, kind: 'box', w: between(20, 140), h: between(12, 70) });
+      else if (kind === 'turnedBox') {
+        specs.push({ ...base, kind: 'box', w: between(20, 140), h: between(12, 70), angle: angle(), ox: between(-25, 25), oy: between(-25, 25) });
+      } else if (kind === 'polygon') {
+        const points = convexPoints(3 + ((rng() * 6) | 0), between(20, 60), angle());
+        specs.push({ ...base, kind: 'polygon', points, angle: angle(), ox: between(-20, 20), oy: between(-20, 20) });
+      } else if (kind === 'compound') {
+        // An L of two bars and a triangle inside its corner, around the body's origin.
+        const polys = [
+          [-35, -35, 35, -35, 35, -19, -35, -19],
+          [-35, -19, -19, -19, -19, 35, -35, 35],
+          [-12, -12, 28, -8, -8, 28],
+        ];
+        specs.push({ ...base, kind: 'compound', polys, angle: angle(), ox: between(-15, 15), oy: between(-15, 15) });
+      } else if (kind === 'openChain') {
+        // Ghost, five corners of a zigzag, ghost: four edges that collide from their right-hand side only.
+        const points = [];
+        for (let p = 0; p < 7; p++) points.push(-108 + p * 36, p % 2 ? between(15, 35) : -between(15, 35));
+        specs.push({ ...base, kind: 'chain', points, loop: false, angle: angle(), ox: between(-15, 15), oy: between(-15, 15) });
+      } else if (kind === 'loopChain') {
+        // A concave star, counter-clockwise: hit from outside, passed through from inside.
+        const points = [];
+        for (let p = 0; p < 10; p++) {
+          const a = (p * Math.PI) / 5;
+          const r = p % 2 ? 32 : 64;
+          points.push(r * Math.cos(a), r * Math.sin(a));
+        }
+        specs.push({ ...base, kind: 'chain', points, loop: true, angle: angle() });
+      } else {
+        specs.push({ ...base, kind: 'circle', r: between(10, 40), angle: angle(), ox: between(-40, 40), oy: between(-40, 40) });
+      }
+    }
+  }
+  specs.push({ kind: 'box', x: 768, y: 520, w: 700, h: 10, angle: 0.31, layer: 1 });
+  specs.push({ kind: 'box', x: 400, y: 300, w: 12, h: 500, angle: -0.2, ox: 20, layer: 2 });
+  return specs;
+}
+
+/**
+ * Rays that start in no shape (Box2D's overlap at the origin is empty: a ray that starts inside one is its own case).
+ * Most aim at an entity and go past it; some start outside the grid; some run along an axis.
+ */
+function freeRays(rng, world, count) {
+  const rays = [];
+  while (rays.length < count) {
+    const outside = rng() < 0.15;
+    let x0 = outside ? (rng() < 0.5 ? -rng() * 300 : WORLD_W + rng() * 300) : rng() * WORLD_W;
+    let y0 = rng() * WORLD_H;
+    if (outside && rng() < 0.5) [x0, y0] = [rng() * WORLD_W, rng() < 0.5 ? -rng() * 300 : WORLD_H + rng() * 300];
+    x0 = f(x0);
+    y0 = f(y0);
+    if (world.box2d.overlapCircle(x0, y0, 1).length > 0) continue;
+    let x1;
+    let y1;
+    if (rng() < 0.6) {
+      const aim = world.specs[(rng() * world.n) | 0];
+      const tx = aim.x + (rng() - 0.5) * 120;
+      const ty = aim.y + (rng() - 0.5) * 120;
+      const past = 1 + rng() * 0.8;
+      x1 = x0 + (tx - x0) * past;
+      y1 = y0 + (ty - y0) * past;
+    } else {
+      x1 = rng() * WORLD_W;
+      y1 = rng() * WORLD_H;
+    }
+    const axis = rng();
+    if (axis < 0.05) x1 = x0;
+    else if (axis < 0.1) y1 = y0;
+    x1 = f(x1);
+    y1 = f(y1);
+    if (x1 === x0 && y1 === y0) continue;
+    rays.push([x0, y0, x1, y1]);
+  }
+  return rays;
+}
+
+/**
+ * A ray that grazes a corner or a tangent, or ends on a boundary, may fall either way in float32 and float64: Box2D's
+ * answer for the ray moved 0.01 px to each side, or 0.01 px shorter or longer, is not the same.
+ */
+function grazes(box2d, [x0, y0, x1, y1], category, mask) {
+  const len = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2);
+  const nx = (-(y1 - y0) / len) * 0.01;
+  const ny = ((x1 - x0) / len) * 0.01;
+  const ex = ((x1 - x0) / len) * 0.01;
+  const ey = ((y1 - y0) / len) * 0.01;
+  const key = (h) => (h ? h.entity : -1);
+  const answers = new Set([
+    key(box2d.closest(x0 + nx, y0 + ny, x1 + nx, y1 + ny, category, mask)),
+    key(box2d.closest(x0 - nx, y0 - ny, x1 - nx, y1 - ny, category, mask)),
+    key(box2d.closest(x0, y0, x1 - ex, y1 - ey, category, mask)),
+    key(box2d.closest(x0, y0, x1 + ex, y1 + ey, category, mask)),
+  ]);
+  return answers.size > 1;
+}
+
+/** Ray's closest hit against Box2D's; returns '' when they agree, else what differs. */
+function closestDiff(box2d, ray, mask = 0xffffffff, category = 1) {
+  const [x0, y0, x1, y1] = ray;
+  const want = box2d.closest(x0, y0, x1, y1, category, mask);
+  const got = Ray.castWithInfo(x0, y0, x1, y1, Infinity, mask);
+  const cast = Ray.cast(x0, y0, x1, y1, Infinity, mask);
+  const line = Ray.linecast(x0, y0, x1, y1, null, mask);
+  if (!want) {
+    if (got.hit || cast !== -1 || line.blocked) return `Box2D misses, Ray hits ${got.entityIndex} at ${got.distance}`;
+    return '';
+  }
+  if (!got.hit) return `Box2D hits ${want.entity} at ${want.distance}, Ray misses`;
+  if (got.entityIndex !== want.entity && Math.abs(got.distance - want.distance) > TOL) {
+    return `Box2D hits ${want.entity} at ${want.distance}, Ray ${got.entityIndex} at ${got.distance}`;
+  }
+  if (Math.abs(got.distance - want.distance) > TOL) return `distance ${got.distance}, Box2D ${want.distance}`;
+  const pointOff = Math.sqrt((got.hitX - want.x) ** 2 + (got.hitY - want.y) ** 2);
+  if (pointOff > TOL) return `hit point ${got.hitX}, ${got.hitY}; Box2D ${want.x}, ${want.y}`;
+  if (cast !== got.entityIndex || line.entityIndex !== got.entityIndex) {
+    return `castWithInfo ${got.entityIndex}, cast ${cast}, linecast ${line.entityIndex}`;
+  }
+  return '';
+}
+
+/** Every ray: the answers that differ (grazing rays apart), how many hit, by kind, and the largest distance error. */
+function runClosest(world, rays, mask = 0xffffffff, category = 1) {
+  const differ = [];
+  const hitKinds = {};
+  let grazing = 0;
+  let worst = 0;
+  for (const ray of rays) {
+    const diff = closestDiff(world.box2d, ray, mask, category);
+    if (diff) {
+      if (grazes(world.box2d, ray, category, mask)) grazing++;
+      else differ.push(`ray ${ray.join(', ')}: ${diff}`);
+      continue;
+    }
+    const want = world.box2d.closest(...ray, category, mask);
+    if (!want) continue;
+    const spec = world.specs[want.entity];
+    const kind = spec.kind === 'box' && spec.angle ? 'turned box' : spec.kind === 'chain' ? (spec.loop ? 'loop chain' : 'open chain') : spec.kind;
+    hitKinds[kind] = (hitKinds[kind] ?? 0) + 1;
+    worst = Math.max(worst, Math.abs(Ray.castWithInfo(...ray, Infinity, mask).distance - want.distance));
+  }
+  return { differ, hitKinds, grazing, worst };
+}
+
+test('closest hit: Ray.castWithInfo, cast and linecast answer as Box2D castRayClosest, every shape kind turned and offset', (t) => {
+  for (const seed of [0x51ce, 0xb0c5]) {
+    const world = buildTwinWorlds(latticeWorld(seed));
+    const rays = freeRays(mulberry32(seed + 1), world, 4000);
+    const { differ, hitKinds, grazing, worst } = runClosest(world, rays);
+    t.diagnostic(`seed ${seed}: ${rays.length} rays, hits by kind ${JSON.stringify(hitKinds)}, grazing ${grazing}, largest distance error ${worst.toFixed(5)} px`);
+    assert.deepEqual(differ.slice(0, 5), [], `${differ.length} rays differ`);
+    assert.ok(grazing <= rays.length / 200, `${grazing} grazing rays`);
+    for (const kind of ['circle', 'box', 'turned box', 'polygon', 'compound', 'open chain', 'loop chain']) {
+      assert.ok((hitKinds[kind] ?? 0) > 40, `${kind}: ${hitKinds[kind] ?? 0} hits`);
+    }
+  }
+});
+
+test('every hit: Ray.castAll finds the entities Box2D castRayAll crosses, at the same distances, nearest first', (t) => {
+  const world = buildTwinWorlds(latticeWorld(0xa11));
+  const rays = freeRays(mulberry32(0xa12), world, 2000);
+  const differ = [];
+  let multi = 0;
+  let unsorted = 0;
+  let repeated = 0;
+  let mostShapesOfOne = 0;
+  let mostHits = 0;
+  for (const ray of rays) {
+    const raw = world.box2d.all(...ray);
+    assert.ok(raw.length < world.box2d.rayCapacity, 'Box2D kept every hit');
+    // Box2D reports a hit per shape crossed (a compound body or a chain once per piece), in its tree's order.
+    const nearest = new Map();
+    const shapes = new Map();
+    for (const h of raw) {
+      nearest.set(h.entity, Math.min(nearest.get(h.entity) ?? Infinity, h.distance));
+      shapes.set(h.entity, (shapes.get(h.entity) ?? 0) + 1);
+    }
+    if (raw.length > 1) multi++;
+    if (raw.some((h, k) => k > 0 && h.distance < raw[k - 1].distance)) unsorted++;
+    if (nearest.size < raw.length) repeated++;
+    mostShapesOfOne = Math.max(mostShapesOfOne, ...shapes.values(), 0);
+    mostHits = Math.max(mostHits, nearest.size);
+    const got = Ray.castAll(...ray, Infinity, 64);
+    for (let k = 1; k < got.length; k++) assert.ok(got[k].distance >= got[k - 1].distance, 'Ray.castAll nearest first');
+    const want = [...nearest].sort((a, b) => a[1] - b[1]);
+    const same = got.length === want.length && want.every(([entity, d]) => {
+      const hit = got.find((h) => h.entityIndex === entity);
+      return hit && Math.abs(hit.distance - d) <= TOL;
+    });
+    if (!same) {
+      const show = (list) => list.map(([e, d]) => `${e}@${d.toFixed(3)}`).join(' ');
+      differ.push(`ray ${ray.join(', ')}: Box2D ${show(want)}; Ray ${show(got.map((h) => [h.entityIndex, h.distance]))}`);
+    }
+  }
+  t.diagnostic(
+    `${rays.length} rays, ${multi} with 2+ Box2D hits: ${unsorted} of those come unsorted, ${repeated} name an entity more ` +
+    `than once (up to ${mostShapesOfOne} hits for one entity); up to ${mostHits} entities on one ray; ` +
+    `Box2D keeps ${world.box2d.rayCapacity} hits a cast, Ray.castAll 10 unless maxHits says more`,
+  );
+  // Differences on grazing rays would show here too; with these rays there are none.
+  assert.deepEqual(differ.slice(0, 5), [], `${differ.length} rays differ`);
+});
+
+test('layer filter: Ray\'s mask over collisionLayer picks what Box2D\'s query maskBits picks over the categories', (t) => {
+  const world = buildTwinWorlds(latticeWorld(0xf17));
+  const rays = freeRays(mulberry32(0xf18), world, 1500);
+  for (const mask of [0b0001, 0b0110, 0b1010, 0b0111, 0xfffffffe]) {
+    const { differ, hitKinds } = runClosest(world, rays, mask);
+    const hits = Object.values(hitKinds).reduce((a, b) => a + b, 0);
+    t.diagnostic(`mask ${mask.toString(2)}: ${hits} hits`);
+    assert.deepEqual(differ.slice(0, 5), [], `mask ${mask}: ${differ.length} rays differ`);
+    assert.ok(hits > 100, `mask ${mask}: ${hits} hits`);
+  }
+});
+
+// ---- The gaps: WeedJS answers differently, or has no query to answer with. ----
+
+/** A shape at (300, 300) and a wall beyond it at x 500; the ray starts at the shape's centre and goes right. */
+const INSIDE_CASES = {
+  circle: { kind: 'circle', r: 40 },
+  'turned box': { kind: 'box', w: 80, h: 60, angle: 0.4 },
+  polygon: { kind: 'polygon', points: convexPoints(6, 40) },
+  compound: { kind: 'compound', polys: [[-40, -40, 40, -40, 40, -10, -40, -10], [-40, -10, 40, -10, 40, 40, -40, 40]] },
+};
+
+test('a ray that starts inside a shape', {
+  todo: 'Box2D castRayClosest passes over the shape a ray starts in (castRayAll lists it at fraction 0); Ray stops at a box\'s far side, at 0 on a polygon (and Ray.cast then answers -1, the wall behind it unseen), and passes over a circle (castAll leaves it out)',
+}, (t) => {
+  const differ = [];
+  for (const [name, shape] of Object.entries(INSIDE_CASES)) {
+    const world = buildTwinWorlds([
+      { ...shape, x: 300, y: 300 },
+      { kind: 'box', x: 500, y: 300, w: 20, h: 200 },
+    ]);
+    const ray = [300, 300, 700, 300];
+    const closest = world.box2d.closest(...ray);
+    const all = world.box2d.all(...ray).sort((a, b) => a.distance - b.distance).map((h) => `${h.entity}@${h.distance.toFixed(2)}`).join(' ');
+    const info = Ray.castWithInfo(...ray);
+    const cast = Ray.cast(...ray);
+    const castAll = Ray.castAll(...ray).map((h) => `${h.entityIndex}@${h.distance.toFixed(2)}`).join(' ');
+    t.diagnostic(
+      `${name}: Box2D closest ${closest.entity}@${closest.distance.toFixed(2)}, all [${all}]; ` +
+      `Ray castWithInfo ${info.entityIndex}@${info.distance.toFixed(2)}, cast ${cast}, castAll [${castAll}]`,
+    );
+    if (info.entityIndex !== closest.entity || cast !== closest.entity || castAll !== all) {
+      differ.push(`${name}: Box2D ${closest.entity} [${all}], castWithInfo ${info.entityIndex}, cast ${cast}, castAll [${castAll}]`);
+    }
+  }
+  assert.deepEqual(differ, []);
+});
+
+test('a polygon\'s skin (Collider.radius on a polygon: Box2D\'s rounded border)', {
+  todo: 'Ray tests the polygon without its skin: it hits the skin\'s width late, and misses rays that pass through the skin only',
+}, (t) => {
+  const SKIN = 6;
+  const world = buildTwinWorlds([{ kind: 'polygon', x: 300, y: 300, points: [-30, -30, 30, -30, 30, 30, -30, 30], skin: SKIN }]);
+  let late = 0;
+  let missed = 0;
+  let worst = 0;
+  for (let y = 260; y <= 340; y += 2) {
+    const ray = [100, y, 500, y];
+    const want = world.box2d.closest(...ray);
+    const got = Ray.castWithInfo(...ray);
+    if (!want) continue;
+    if (!got.hit) missed++;
+    else if (got.distance - want.distance > TOL) {
+      late++;
+      worst = Math.max(worst, got.distance - want.distance);
+    }
+  }
+  t.diagnostic(`a 60 px square with a ${SKIN} px skin, 41 rays across it: ${late} hit late (up to ${worst.toFixed(2)} px), ${missed} that Box2D hits are missed`);
+  assert.equal(late + missed, 0);
+});
+
+test('a trigger (Collider.isTrigger, a Box2D sensor shape) stops a ray on both sides', () => {
+  // This Box2D build's casts and overlaps report sensor shapes; Ray has no trigger test, and hits it as a solid.
+  const world = buildTwinWorlds([
+    { kind: 'box', x: 300, y: 300, w: 60, h: 60, sensor: true },
+    { kind: 'box', x: 500, y: 300, w: 20, h: 200 },
+  ]);
+  const ray = [100, 300, 700, 300];
+  assert.equal(closestDiff(world.box2d, ray), '');
+  assert.equal(world.box2d.closest(...ray).entity, 0);
+  assert.deepEqual(world.box2d.overlapCircle(300, 300, 10), [0]);
+});
+
+test('a body whose collisionMask leaves out the query\'s category', {
+  todo: 'Box2D tests both ways (the shape\'s mask must take the query\'s categoryBits, 1 = layer 0 by default); Ray tests only the shape\'s layer against its mask, and has no category',
+}, (t) => {
+  const specs = latticeWorld(0xc47).map((s, i) => (i % 3 === 0 ? { ...s, mask: 0xfffffffe } : s));
+  const world = buildTwinWorlds(specs);
+  const rays = freeRays(mulberry32(0xc48), world, 1500);
+  const { differ } = runClosest(world, rays);
+  t.diagnostic(`a third of the bodies do not collide with layer 0: ${differ.length} of ${rays.length} rays differ (Box2D passes those bodies, Ray hits them)`);
+  assert.deepEqual(differ.slice(0, 3), []);
+});
+
+test('a query mask of 0', {
+  todo: 'Box2D\'s query reads maskBits 0 as "every category" (wasm_wrapper normalize_mask_bits); Ray\'s mask 0 hits nothing',
+}, (t) => {
+  const world = buildTwinWorlds(latticeWorld(0x0));
+  const rays = freeRays(mulberry32(0x1), world, 500);
+  const { differ } = runClosest(world, rays, 0);
+  t.diagnostic(`${differ.length} of ${rays.length} rays differ`);
+  assert.deepEqual(differ.slice(0, 3), []);
+});
+
+test('bodies outside the world rectangle', {
+  todo: 'Ray walks the grid\'s cells only (a body outside is listed in the border cells): a ray that never crosses the grid misses it, in cast, linecast and castAll; castWithInfo finds it when the ray\'s line, past its end, would enter the grid (its entry test uses maxDist, Infinity by default, not the ray\'s length)',
+}, (t) => {
+  const world = buildTwinWorlds([
+    { kind: 'box', x: -80, y: 300, w: 40, h: 40 },
+    { kind: 'circle', x: 800, y: WORLD_H + 60, r: 30 },
+  ]);
+  const rays = {
+    'left, toward the world, ending before it': [-300, 300, -10, 300],
+    'left, along the world\'s edge': [-80, 100, -80, 500],
+    'left, away from the world': [-10, 300, -300, 300],
+    'below, toward the world, ending before it': [800, WORLD_H + 300, 800, WORLD_H + 5],
+    'below, along the world\'s edge': [600, WORLD_H + 60, 1000, WORLD_H + 60],
+    'left, into the world past the box': [-300, 300, 200, 300],
+  };
+  const differ = [];
+  for (const [name, ray] of Object.entries(rays)) {
+    const want = world.box2d.closest(...ray);
+    const answers = {
+      box2d: want ? want.entity : -1,
+      castWithInfo: Ray.castWithInfo(...ray).entityIndex,
+      cast: Ray.cast(...ray),
+      linecast: Ray.linecast(...ray).entityIndex,
+      castAll: Ray.castAll(...ray).map((h) => h.entityIndex)[0] ?? -1,
+    };
+    t.diagnostic(`${name}: ${JSON.stringify(answers)}`);
+    if (Object.values(answers).some((e) => e !== answers.box2d)) differ.push(name);
+  }
+  assert.deepEqual(differ, []);
+});
+
+test('Grid.getEntitiesInRadius against Box2D overlapCircle', {
+  todo: 'the Grid lists entities whose position (Transform x, y) is in the circle, not shapes that touch it; and it takes no layer mask',
+}, (t) => {
+  const world = buildTwinWorlds(latticeWorld(0x6e1d));
+  const rng = mulberry32(0x6e1e);
+  let queries = 0;
+  let disagree = 0;
+  let missed = 0;
+  let extra = 0;
+  let deepest = 0;
+  for (let q = 0; q < 1500; q++) {
+    const cx = f(rng() * WORLD_W);
+    const cy = f(rng() * WORLD_H);
+    const radius = f(20 + rng() * 240);
+    const box2d = new Set(world.box2d.overlapCircle(cx, cy, radius));
+    const found = Grid.getEntitiesInRadius(cx, cy, radius);
+    const grid = new Set(found.entities.subarray(0, found.count));
+    queries++;
+    let differs = false;
+    for (const e of box2d) {
+      if (grid.has(e)) continue;
+      differs = true;
+      missed++;
+      const s = world.specs[e];
+      deepest = Math.max(deepest, Math.sqrt((s.x - cx) ** 2 + (s.y - cy) ** 2) - radius);
+    }
+    for (const e of grid) {
+      if (box2d.has(e)) continue;
+      differs = true;
+      extra++;
+    }
+    if (differs) disagree++;
+  }
+  t.diagnostic(
+    `${disagree} of ${queries} circles disagree: the Grid misses ${missed} entities Box2D lists (their position up to ` +
+    `${deepest.toFixed(1)} px outside the circle) and lists ${extra} whose shape does not touch it`,
+  );
+  assert.equal(disagree, 0);
+});
+
+test('a box (AABB) query on the Grid', {
+  todo: 'none yet: the Grid has getEntitiesInRadius and the neighbour lists; the box query waits for the owner\'s approval of its name and signature (DX-GRIDQUERY)',
+}, (t) => {
+  // What the Grid's box query will be held to. Box2D has two: queryAABB lists the bodies whose bounding box (the
+  // shape's, with Box2D's margin) touches the box, overlap_box the ones whose shape does.
+  const world = buildTwinWorlds(latticeWorld(0xaabb));
+  const rng = mulberry32(0xaabc);
+  let listed = 0;
+  let touching = 0;
+  let boxes = 0;
+  for (let q = 0; q < 1000; q++) {
+    const x0 = f(rng() * WORLD_W);
+    const y0 = f(rng() * WORLD_H);
+    const x1 = f(x0 + 10 + rng() * 300);
+    const y1 = f(y0 + 10 + rng() * 300);
+    const bounds = new Set(world.box2d.overlapAabb(x0, y0, x1, y1));
+    const exact = world.box2d.overlapBox((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, 0);
+    for (const e of exact) assert.ok(bounds.has(e), 'queryAABB lists every body overlap_box finds');
+    listed += bounds.size;
+    touching += exact.length;
+    boxes++;
+  }
+  t.diagnostic(`${boxes} boxes: Box2D queryAABB listed ${listed} bodies, ${listed - touching} of them with no part in the box (overlap_box: ${touching})`);
+  // Its name is the owner's to give: once it exists, this case compares it with queryAABB or overlap_box.
+  assert.fail('the Grid has no box query');
+});
+
+test.todo('the hit\'s surface normal: Box2D castRayClosest computes one; Ray gives none (and Box2d.castRayClosest drops Box2D\'s on the way to the game)');
