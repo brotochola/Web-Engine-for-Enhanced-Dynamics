@@ -2130,7 +2130,13 @@
     },
     setVelocity(entity, vx, vy) {
       if (!hasBody[entity]) return;
-      bodySetLinearVelocityFn(entity, vx, vy);
+      // R-2869: NaN is an axis the setter did not write (set vx, set vy): the body's, from the channels
+      // (body_set_linear_velocity exports what it sets, so the body's next command in this drain reads this one's).
+      bodySetLinearVelocityFn(entity, vx === vx ? vx : vxChan[entity], vy === vy ? vy : vyChan[entity]);
+    },
+    adjustVelocity(entity, dvx, dvy, factor) {
+      if (!hasBody[entity]) return;
+      bodySetLinearVelocityFn(entity, vxChan[entity] * factor + dvx, vyChan[entity] * factor + dvy);
     },
     setRotCS(entity, rotC, rotS) {
       if (!hasBody[entity]) return;

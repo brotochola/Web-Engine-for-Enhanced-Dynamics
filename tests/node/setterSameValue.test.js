@@ -74,9 +74,10 @@ test('velocity setters: the same value again sends no second SET_VELOCITY or SET
     body.vy = -2.2;
     body.angularVelocity = 0.3;
     let sent = w.sent();
+    // R-2869: each setter sends its axis, NaN for the other (the body's).
     assert.deepEqual(sent.velocity, [
-      [1, Math.fround(1.1), 0],
-      [1, Math.fround(1.1), Math.fround(-2.2)],
+      [1, Math.fround(1.1), NaN],
+      [1, NaN, Math.fround(-2.2)],
     ]);
     assert.deepEqual(sent.angular, [[1, Math.fround(0.3)]]);
 

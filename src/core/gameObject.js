@@ -1788,7 +1788,7 @@ export class GameObject {
       const col = B.vx;
       if (col[i] !== fround(value)) {
         col[i] = value;
-        B._velocityStored(i);
+        B._vxStored(i);
       }
     }
   }
@@ -1805,7 +1805,7 @@ export class GameObject {
       const col = B.vy;
       if (col[i] !== fround(value)) {
         col[i] = value;
-        B._velocityStored(i);
+        B._vyStored(i);
       }
     }
   }

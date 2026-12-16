@@ -49,11 +49,11 @@ class MidStepBall extends GameObject {
  * step, which ends by writing each moving body's pose and velocity over the columns. sync() takes what logic does
  * beside it: `bodies` runs when the walk makes its first body, `drain` when the drain takes its first command.
  */
-function physicsOf(scene, logic) {
+function physicsOf(scene, logic, gravityY = 0) {
   const { memory, fn } = instantiateBox2dWasm([
     'create_body_box', 'destroy_body', 'body_set_transform', 'body_set_linear_velocity', 'body_set_angular_velocity',
   ]);
-  const worldId = fn('create_world')(0, 0, 1, 30, 0.7, 3, 4000, 1);
+  const worldId = fn('create_world')(0, gravityY, 1, 30, 0.7, 3, 4000, 1);
   assert.ok(fn('bind_game_buffers')(64));
   fn('world_enable_sleeping')(worldId, 0);
   const capacity = fn('get_body_capacity')();
@@ -91,6 +91,8 @@ function physicsOf(scene, logic) {
     },
     pxChan: Transform.x,
     pyChan: Transform.y,
+    vxChan: RigidBody.vx,
+    vyChan: RigidBody.vy,
     hasBody: new Uint8Array(N),
     createFailed: new Uint8Array(N),
     bodyGeneration: new Int32Array(scene.buffers.bodyGeneration),
@@ -371,6 +373,88 @@ test('set rotation then set x in one frame keeps the rotation, also when the exp
     const [qx, qy] = wholeState(q);
     assert.ok(near(px, 120) && py === 0 && near(angleOf(p), 1), `p: ${px}, ${py}, ${angleOf(p)}`);
     assert.ok(near(qx, 220) && qy === 0 && near(angleOf(q), 1), `q: ${qx}, ${qy}, ${angleOf(q)}`);
+  } finally {
+    bindCommandRing(null);
+  }
+});
+
+// Fable's review (2026-12-16): the velocity setters had set x's race. set vx sent vy read back from its column, which is
+// Box2D's export: written while a step runs, the command carried the vy of the step before and undid that step's
+// gravity on vy when the next step applied it. addVelocity and scaleVelocity sent a sum and a product of the same
+// columns. Each now sends only what its caller gave: set vx its axis (NaN for the other, the body's), addVelocity and
+// scaleVelocity a change applied to the body's velocity when physics takes it.
+const G = 600; // px/s²: 10 px/s a step at 1/60 s
+const DV = G / 60;
+
+test('set vx every frame while the world steps under gravity: no step\'s gravity is lost on vy', async () => {
+  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
+  const physics = physicsOf(scene, logic, G);
+  try {
+    const i = spawnBall(50, 0);
+    physics.sync();
+    physics.step();
+    const steps = 10;
+    for (let k = 1; k <= steps; k++) {
+      physics.sync();
+      // Logic's frame, while Box2D steps: a new vx each frame (a game steering), vy left alone.
+      ballAt(i).vx = k;
+      physics.step();
+    }
+    physics.sync();
+    physics.step();
+    const vy = RigidBody.vy[i];
+    assert.ok(Math.abs(vy - (steps + 2) * DV) < 1e-2, `vy holds every step's gravity: ${vy}, want ${(steps + 2) * DV}`);
+    assert.equal(RigidBody.vx[i], steps, 'and the last vx');
+  } finally {
+    bindCommandRing(null);
+  }
+});
+
+test('set vx, then the step writes its velocity over the columns, then set vy: the body gets both', async () => {
+  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
+  const physics = physicsOf(scene, logic);
+  try {
+    const i = spawnBall(50, 0);
+    ballAt(i).setVelocity(60, 0);
+    physics.sync();
+    physics.step();
+
+    physics.sync();
+    ballAt(i).vx = -30;
+    physics.step();
+    assert.equal(RigidBody.vx[i], 60, 'the export landed between the two setters');
+    ballAt(i).vy = 45;
+
+    physics.sync();
+    physics.step();
+    assert.deepEqual(wholeState(i).slice(2), [-30, 45], 'set vx and set vy both reach the body');
+  } finally {
+    bindCommandRing(null);
+  }
+});
+
+test('addVelocity and scaleVelocity while the world steps under gravity: the change goes to the body\'s velocity as physics takes it', async () => {
+  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
+  const physics = physicsOf(scene, logic, G);
+  try {
+    const a = spawnBall(50, 0);
+    const b = spawnBall(150, 0);
+    ballAt(a).setVelocity(0, 0);
+    ballAt(b).setVelocity(0, 100);
+    physics.sync();
+    physics.step();
+    assert.ok(Math.abs(RigidBody.vy[a] - DV) < 1e-3 && Math.abs(RigidBody.vy[b] - (100 + DV)) < 1e-3);
+
+    physics.sync();
+    // Logic's frame, while Box2D steps: a kick up on a, b slowed to half.
+    ballAt(a).addVelocity(0, -50);
+    ballAt(b).scaleVelocity(0.5);
+    physics.step();
+    // The step ended on the old motion: a at 2 DV, b at 100 + 2 DV. The next step takes the change, then steps.
+    physics.sync();
+    physics.step();
+    assert.ok(Math.abs(RigidBody.vy[a] - (2 * DV - 50 + DV)) < 1e-2, `a: the kick on the body's velocity: ${RigidBody.vy[a]}`);
+    assert.ok(Math.abs(RigidBody.vy[b] - ((100 + 2 * DV) * 0.5 + DV)) < 1e-2, `b: halved from the body's velocity: ${RigidBody.vy[b]}`);
   } finally {
     bindCommandRing(null);
   }

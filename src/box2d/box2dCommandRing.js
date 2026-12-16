@@ -15,6 +15,7 @@ export const claimCommandRun = R.claimCommandRun;
 export const setAssertRotCSUnit = R.setAssertRotCSUnit;
 export const enqueueSetTransform = R.enqueueSetTransform;
 export const enqueueSetVelocity = R.enqueueSetVelocity;
+export const enqueueAdjustVelocity = R.enqueueAdjustVelocity;
 export const enqueueSetRotCS = R.enqueueSetRotCS;
 export const enqueueSetAngularVelocity = R.enqueueSetAngularVelocity;
 export const enqueueApplyImpulse = R.enqueueApplyImpulse;
