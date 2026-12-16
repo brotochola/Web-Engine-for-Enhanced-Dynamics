@@ -33,6 +33,11 @@
   // created lazily on the global. See src/util/waitMeter.js.
   var WAIT_METER = global.__weedWaitMeter || (global.__weedWaitMeter = { ms: 0 });
 
+  // N-676: the slots this thread's own ...Async calls hold (claimed, not yet released). A sync claim of one of them
+  // would wait forever: only this thread's event loop, which its Atomics.wait blocks, can release the slot. Weak: an
+  // async call a scene change cut off leaves its entry to go with the old slot's memory.
+  var asyncHeld = new WeakSet();
+
   // B-04: the sync calls block with Atomics.wait, which throws a TypeError on
   // the main thread and names neither the thread nor the variant that works.
   function assertWorkerThread(syncName, asyncName) {
@@ -51,6 +56,14 @@
     for (;;) {
       var prev = Atomics.compareExchange(i32, HDR_STATUS, STATUS_IDLE, STATUS_CLAIMED);
       if (prev === STATUS_IDLE) return;
+      if (asyncHeld.has(i32)) {
+        throw new Error(
+          'WeedJS: a sync physics query was asked on this thread while its own ...Async call of the same query is ' +
+            'unanswered, and would wait forever (only this thread can free the slot). Use one form per query on a ' +
+            'thread: castRayClosest, castRayClosestBatch and castRayClosestAsync are one query, so are the four ' +
+            'LiquidFun queries.',
+        );
+      }
       var tClaim = performance.now();
       Atomics.wait(i32, HDR_STATUS, prev);
       WAIT_METER.ms += performance.now() - tClaim;
@@ -62,6 +75,7 @@
     function claimLoop() {
       var prev = Atomics.compareExchange(i32, HDR_STATUS, STATUS_IDLE, STATUS_CLAIMED);
       if (prev === STATUS_IDLE) {
+        asyncHeld.add(i32);
         write();
         return Promise.resolve();
       }
@@ -113,6 +127,7 @@
 
   /** Request side: free the slot for the next caller. */
   function release(i32) {
+    asyncHeld.delete(i32);
     Atomics.store(i32, HDR_STATUS, STATUS_IDLE);
     Atomics.notify(i32, HDR_STATUS);
   }

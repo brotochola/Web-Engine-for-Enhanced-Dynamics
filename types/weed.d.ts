@@ -2647,7 +2647,7 @@ export declare class Box2d {
    * Physics steps while logic runs: a call that lands mid-step waits for the step to end, up to about one physics step a
    * frame (liquidFunQueryStressScene's logic waited 5.34 ms a frame for its queries, 1.28 ms in v0.20.0). With many
    * queries a frame or a heavy physics step, use {@link Box2d.queryAABBAsync}. On one worker, a sync call made while that
-   * worker's own async call of the same query is unanswered never returns.
+   * worker's own async call of the same query is unanswered throws (only that worker could free the slot).
    */
   static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array, filter?: Box2dFilter): number;
   /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
@@ -6210,7 +6210,7 @@ export declare class LiquidFun {
    * steps while logic runs: a call that lands mid-step waits for the step to end, up to about one physics step a frame
    * (liquidFunQueryStressScene's logic waited 5.34 ms a frame, 1.28 ms in v0.20.0). With many queries a frame or a heavy
    * fluid, use {@link LiquidFun.queryAABBAsync}. The four queries share one slot: on one worker, a sync call made while
-   * that worker's own async query is unanswered never returns.
+   * that worker's own async query is unanswered throws (only that worker could free the slot).
    */
   static queryAABB(x0: number, y0: number, x1: number, y1: number, out?: unknown): unknown;
   /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */

@@ -33,6 +33,7 @@ for (const file of ['box2dContactHitRingImpl.js', 'box2dContactRingImpl.js', 'bo
 kept('box2d/box2dMovedBodiesImpl.js', 'a fence word of its own (memoryFence.js\'s twin): its content means nothing', 'fence');
 kept('box2d/box2dQueryAabbImpl.js', PHYSICS, 'capacityWarned');
 kept('box2d/box2dSyncSlotImpl.js', PHYSICS, 'inWake');
+kept('box2d/box2dSyncSlotImpl.js', WEAK_BY_SCENE, 'asyncHeld');
 kept('box2d/physicsConfigImpl.js', 'a renamed key\'s warning, once a realm', 'warnedWorkerCountAlias');
 
 // Components.

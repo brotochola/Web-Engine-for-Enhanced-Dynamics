@@ -362,8 +362,8 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
   `...Async` form instead (`queryAABBAsync`, `overlapCircleAsync`, `castRayClosestAsync`, `castRayAllAsync`, LiquidFun's
   `queryAABBAsync` and `rayCastAsync`): it returns a Promise at once, on the main thread and on logic workers alike,
   and the answer comes when physics gives it, for a later tick (example below). On one worker, use one form per query:
-  a sync call made while the same worker's `...Async` call of that query is unanswered never returns (only that
-  worker can free the slot). `castRayClosest`, `castRayClosestBatch` and `castRayClosestAsync` are one query here;
+  a sync call made while the same worker's `...Async` call of that query is unanswered throws (it could never be
+  answered: only that worker can free the slot). `castRayClosest`, `castRayClosestBatch` and `castRayClosestAsync` are one query here;
   so are all four of LiquidFun's. For queries every frame, prefer WeedJS's own, which run on the calling thread
   and wait for no worker: `Ray` ([RAYCASTING.md](./RAYCASTING.md)) casts against the colliders' shapes on the spatial
   grid, with a layer mask, and the neighbour lists (`this.getNeighbor(k)`, `Grid.getNeighbor(i, k)`:
