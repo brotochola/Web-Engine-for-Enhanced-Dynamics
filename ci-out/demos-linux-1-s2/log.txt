@@ -1,0 +1,37 @@
+[static-bench] 404 /dist/weed.bundle.esm.min.js
+chromium 151.0.7922.34 {"isolated":true,"threads":4,"userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36","webgl":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)","maxTextureSize":8192,"timerQuery":false,"webgpu":"google / swiftshader","webgpuFallback":true,"webgpuTimestamps":true,"sharedIdentity":{"mainStable":true,"sameObject":true,"viewSameObject":true,"bufferStable":true,"aliased":true,"sabIsView":true,"plainSabSame":true},"bitmapAlpha":{"pngDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"pngPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"pngNone":{"unpackOn":"255,128","unpackOff":"255,128"},"canvasDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataNone":{"unpackOn":"255,128","unpackOff":"255,128"},"transferred":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasItself":{"unpackOn":"128,128","unpackOff":"255,128"}}}
+ok   bichosScene                    boot 3133 ms  fps {"spatial0":59.8,"spatial1":59.8,"physics":59.8,"renderer":3.5,"misc":59.8,"logic0":59.8,"preRender":3.7,"lighting":3.7}
+ok   ballsScene                     boot 1954 ms  fps {"spatial0":60.1,"physics":60.4,"renderer":33.9,"misc":60.1,"logic0":60.1,"preRender":34.4}
+ok   buenosAiresScene               boot 5199 ms  fps {"spatial0":60.2,"physics":59.9,"renderer":0.2,"misc":59.9,"logic0":59.9,"logic1":60.2,"preRender":0,"lighting":0}
+ok   boidsScene                     boot 5742 ms  fps {"spatial0":58.7,"spatial1":58.4,"physics":59.7,"renderer":23.5,"misc":60.2,"logic0":53.7,"logic1":60.2,"logic2":60.2,"logic3":60.2,"preRender":23.7}
+ok   bunnyMarkScene                 boot 1920 ms  fps {"renderer":0.2,"misc":60.2,"logic0":60.2,"preRender":0.5}
+ok   carScene                       boot 4973 ms  fps {"spatial0":59.8,"physics":59.8,"renderer":28.2,"misc":59.8,"logic0":59.8,"preRender":28.4}
+ok   customWorkerScene              boot 2361 ms  fps {"spatial0":60,"physics":60,"renderer":58.2,"misc":60,"logic0":60,"logic1":60,"preRender":58.5}
+ok   destructibleTerrainScene       boot 2734 ms  fps {"spatial0":60,"physics":60,"renderer":10,"misc":60,"logic0":60,"logic1":60,"preRender":20}
+       [page error] OperationError: A valid external Instance reference no longer exists. (x43)
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:33755/src/vendor/pixi.min.js:
+ok   gearChainScene                 boot 1606 ms  fps {"physics":59.9,"renderer":0.2,"misc":59.9,"logic0":59.9,"preRender":59.9}
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (491520) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:33755/src/vendor/pixi.min
+       [page error] OperationError: A valid external Instance reference no longer exists. (x2)
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (163840) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:33755/src/vendor/pixi.min
+ok   headlightsScene                boot 1845 ms  fps {"spatial0":60,"physics":60,"renderer":2.7,"misc":60,"logic0":60,"preRender":3,"lighting":3}
+ok   liquidFunDemoScene             boot 1906 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":21.2,"misc":59.9,"logic0":59.9,"preRender":21.2}
+ok   lightBenchScene                boot 3346 ms  fps {"spatial0":58.5,"physics":58.5,"renderer":3,"misc":58.5,"logic0":58.5,"preRender":3.2,"lighting":3.2}
+ok   lpcBlastScene                  boot 2732 ms  fps {"spatial0":60.1,"physics":60.1,"renderer":1.7,"misc":60.1,"logic0":60.1,"preRender":1.7,"lighting":1.7}
+ok   lpcCrowdScene                  boot 2146 ms  fps {"spatial0":60,"physics":60,"renderer":19.2,"misc":60,"logic0":60,"preRender":19.2}
+ok   mamushkaDigScene               boot 1926 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":8,"misc":59.9,"logic0":59.9,"preRender":8.2}
+ok   mistyFieldScene                boot 2693 ms  fps {"spatial0":59.9,"renderer":1,"misc":59.9,"logic0":59.9,"preRender":1.2,"lighting":1.2}
+ok   parentTreeScene                boot 1392 ms  fps {"physics":59.9,"renderer":22.7,"misc":59.9,"logic0":59.9,"preRender":23}
+ok   planetScene                    boot 1591 ms  fps {"spatial0":59.9,"renderer":15.2,"misc":59.9,"logic0":59.9,"preRender":15.2}
+ok   platformerGameScene            boot 1882 ms  fps {"spatial0":60.1,"physics":60.1,"renderer":4.5,"misc":60.1,"logic0":60.1,"preRender":4.5,"lighting":4.5}
+ok   predatorLpcScene               boot 3624 ms  fps {"spatial0":60,"physics":60,"renderer":1,"misc":60,"logic0":60,"logic1":60,"preRender":1.2,"lighting":1.2}
+ok   sunStreetScene                 boot 2426 ms  fps {"spatial0":47.2,"physics":47.2,"renderer":1.2,"misc":47.2,"logic0":47.2,"preRender":1.5,"lighting":1.5}
+ok   waterAndBoxesScene             boot 1969 ms  fps {"spatial0":60.1,"spatial1":60.1,"physics":59.8,"renderer":12.7,"misc":60.1,"logic0":60.1,"preRender":12.7}
+ok   ySortOverlayScene              boot 1576 ms  fps {"renderer":10,"misc":60,"logic0":60,"preRender":20}
+       [page error] OperationError: A valid external Instance reference no longer exists. (x43)
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:33755/src/vendor/pixi.min.js:
+23 of 23 booted

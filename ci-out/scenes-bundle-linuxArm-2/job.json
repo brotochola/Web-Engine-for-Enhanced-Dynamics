@@ -1,0 +1,28 @@
+{
+ "id": "scenes-bundle-linuxArm-2",
+ "task": "sceneAb",
+ "args": {
+  "a": "fadaab8b2400d9b7fa146fde53de01e17ddd5428",
+  "b": "c8a2a9903e9537cd10ecf6f713a4c4457bddc5bb",
+  "pairs": 3,
+  "bundle": "weed.prod.bundle.esm.min.js"
+ },
+ "machineKey": "linuxArm",
+ "machine": {
+  "platform": "linux",
+  "arch": "arm64",
+  "release": "7.0.0-1020-azure",
+  "cpu": "Neoverse-N2",
+  "threads": 4,
+  "memoryGB": 15.6,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "ubuntu24-arm64 20261207.207.1",
+  "sha": "12e4ced1ad89b356772223448f5fbb7d9db5d26c",
+  "threadsPerCore": 1,
+  "caches": "L1d 256 KiB (4 instances), L2 4 MiB (4 instances), L3 128 MiB (1 instance)"
+ },
+ "started": "2026-12-16T22:10:05.435Z",
+ "status": 0,
+ "minutes": 15.2
+}

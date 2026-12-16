@@ -1,0 +1,34 @@
+0.1 min  atlasFrameScan 2 rates, 2.2 s
+0.2 min  audioMixer 4 rates, 2.6 s
+0.5 min  bodyAccelerations 1 rates, 22.7 s
+0.9 min  bodyStep 0 rates, 20.5 s
+0.9 min  clearShapes 1 rates, 2.7 s
+1.1 min  componentField 2 rates, 8.9 s
+1.2 min  computePoseSnapshot 2 rates, 5.3 s
+1.4 min  directionalSprite 27 rates, 13.2 s
+1.5 min  fl4Head 4 rates, 9.6 s
+1.8 min  gameObjectAccess 2 rates, 16.3 s
+1.8 min  gpuPackKeyedCrossCore 1 rates, 1.3 s
+8.2 min  keyboardInput 3 rates, 380.7 s
+8.9 min  liquidFunBodyCouple 0 rates, 41.3 s
+9.6 min  liquidFunOverlapSubstep 0 rates, 42.1 s
+9.6 min  liquidFunSparseStep 0 rates, 2.7 s
+9.7 min  meshCornersWasm wasm 1 rates, 6.1 s
+9.8 min  navFlowfieldWasm 2 rates, 4.4 s
+9.9 min  opaqueKeyedRows 6 rates, 6.5 s
+10.2 min  particleEase 12 rates, 18.4 s
+11.5 min  preRenderCollectWasm wasm 16 rates, 79.7 s
+11.7 min  preRenderPersistWasm wasm 2 rates, 9.1 s
+11.8 min  querySnapshotRead 2 rates, 6.1 s
+12.1 min  rayVsBox2d 4 rates, 17.8 s
+13.8 min  saveRestore 0 rates, 103.9 s
+14.1 min  skipWork 6 rates, 17.3 s
+14.3 min  spatialGatherWasm ordered 1 rates, 13.6 s
+14.5 min  spatialPublishWasm 2 rates, 8.7 s
+14.5 min  spawnOptions 1 rates, 3.1 s
+14.6 min  spriteBounds 2 rates, 4 s
+14.6 min  textureUpload 1 rates, 1.2 s
+15.2 min  tilemapGid 2 rates, 33.3 s
+15.2 min  visibilityPolar 2 rates, 4.6 s
+15.2 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 0: 
+32 of 33 comparisons ran

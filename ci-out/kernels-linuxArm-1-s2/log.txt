@@ -1,0 +1,35 @@
+0.2 min  angularSweep 5 rates, 6.4 s
+0.9 min  attachedGpu 54 rates, 42.1 s
+1.1 min  audioSlot 6 rates, 10.8 s
+1.4 min  bodyForceCall 18 rates, 17.3 s
+1.7 min  bulletTickWasm wasm_lean 4 rates, 23.3 s
+1.8 min  colliderFixtureBounds 2 rates, 4.6 s
+2.3 min  compoundSolid 5 rates, 26.2 s
+2.3 min  decorationSpatial 1 rates, 1.2 s
+2.5 min  emitCall 2 rates, 15.5 s
+3.4 min  fsmTickAll 12 rates, 55.1 s
+3.5 min  glowSplit 12 rates, 4.5 s
+3.7 min  gpuQueuePack 3 rates, 10.3 s
+4.0 min  layerCollect 2 rates, 17.3 s
+4.3 min  liquidFunComputeDepth 1 rates, 18.8 s
+4.3 min  liquidFunReactive 0 rates, 1.2 s
+4.3 min  logicBlockRange 2 rates, 1.2 s
+4.4 min  mouseRead 1 rates, 1.6 s
+4.5 min  neighborAccess 3 rates, 6.1 s
+4.6 min  painterRadixWasm simd_inplace 5 rates, 7.1 s
+4.6 min  physicsImportCalls 1 rates, 2.3 s
+4.7 min  preRenderEmitWasm 1 rates, 4.9 s
+4.7 min  prismaticJoint 1 rates, 2 s
+4.9 min  rayLosCrowd 2 rates, 10.1 s
+4.9 min  replacePolygons 1 rates, 2.3 s
+5.0 min  setAnimation 2 rates, 5.8 s
+5.2 min  spatial 2 rates, 11.1 s
+5.4 min  spatialWorker 1 rates, 12.2 s
+5.8 min  spawnSoA 3 rates, 19.4 s
+5.8 min  staticFlowfieldSample 2 rates, 1.6 s
+5.9 min  tickLoop 2 rates, 6 s
+5.9 min  treiber 2 rates, 3 s
+9.1 min  waitSpinNotify 36 rates, 187.2 s
+9.1 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1:   if (!fs.existsSync(file)
+9.1 min  sortPrefix FAILED b: exit 1: TypeError: Cannot read properties of undefined (reading 'sort') || as it was at a: b: exit 1: TypeError: Cannot read properties of undefined (reading
+32 of 34 comparisons ran

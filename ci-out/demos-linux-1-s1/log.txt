@@ -1,0 +1,36 @@
+[static-bench] 404 /dist/weed.bundle.esm.min.js
+chromium 151.0.7922.34 {"isolated":true,"threads":4,"userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36","webgl":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)","maxTextureSize":8192,"timerQuery":false,"webgpu":"google / swiftshader","webgpuFallback":true,"webgpuTimestamps":true,"sharedIdentity":{"mainStable":true,"sameObject":true,"viewSameObject":true,"bufferStable":true,"aliased":true,"sabIsView":true,"plainSabSame":true},"bitmapAlpha":{"pngDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"pngPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"pngNone":{"unpackOn":"255,128","unpackOff":"255,128"},"canvasDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataNone":{"unpackOn":"255,128","unpackOff":"255,128"},"transferred":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasItself":{"unpackOn":"128,128","unpackOff":"255,128"}}}
+ok   adobeAnimateScene              boot 3204 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":6.7,"misc":60.2,"logic0":60.2,"preRender":7}
+ok   badPiggiesScene                boot 2709 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":0,"misc":60.2,"logic0":60.2,"preRender":0}
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (524280) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:34937/src/vendor/pixi.min
+ok   bigBlastScene                  boot 2986 ms  fps {"spatial0":54.9,"renderer":7.5,"misc":54.9,"logic0":54.9,"preRender":7.7}
+ok   blastforgeScene                boot 2449 ms  fps {"spatial0":60,"renderer":0.7,"misc":60,"logic0":60,"preRender":0.7}
+ok   box2dQueryAabbScene            boot 2284 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":58.5,"misc":60.2,"logic0":60.2,"preRender":58.5}
+ok   burningBoxesScene              boot 4002 ms  fps {"spatial0":60.2,"spatial1":60.2,"physics":60.2,"renderer":0,"misc":60.2,"logic0":60.2,"preRender":60.2,"lighting":60.2}
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (1622016) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:34937/src/vendor/pixi.mi
+       [page error] OperationError: A valid external Instance reference no longer exists.
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (409600) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:34937/src/vendor/pixi.min
+ok   constraintBoxScene             boot 2100 ms  fps {"spatial0":60.2,"physics":60.4,"renderer":44,"misc":60.2,"logic0":60.2,"preRender":44.2}
+ok   constraintsTestScene           boot 2295 ms  fps {"spatial0":60.1,"spatial1":60.1,"physics":60.1,"renderer":57.1,"misc":60.1,"logic0":60.1,"preRender":56.9}
+ok   floorReliefScene               boot 2500 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":1.7,"misc":59.9,"logic0":59.9,"preRender":2}
+ok   gpuGalaxyScene                 boot 2396 ms  fps {"renderer":0.2,"misc":60.1,"logic0":60.1,"logic1":60.1,"logic2":60.1,"logic3":60.1,"preRender":0.2}
+ok   isometricPrismScene            boot 6303 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":0.2,"misc":59.9,"logic0":59.9,"preRender":0.5,"lighting":0.5}
+ok   liquidFunStressScene           boot 2049 ms  fps {"spatial0":60.2,"physics":59.9,"renderer":4.2,"misc":60.2,"logic0":60.2,"preRender":4.7}
+ok   littleCityScene                boot 2921 ms  fps {"spatial0":60.1,"spatial1":60.1,"physics":59.9,"renderer":11.5,"misc":60.4,"logic0":59.6,"preRender":11.7}
+ok   lpcCrowdDemo                   boot 3118 ms  fps {"spatial0":56.7,"renderer":1.2,"misc":56.9,"logic0":56.4,"logic1":56.4,"logic2":56.7,"preRender":1.5}
+ok   lpcLightLabScene               boot 2864 ms  fps {"spatial0":60,"physics":60,"renderer":1.2,"misc":60,"logic0":60,"preRender":1.5,"lighting":1.5}
+ok   meshGalleryScene               boot 2510 ms  fps {"spatial0":60,"physics":60,"renderer":12,"misc":60,"logic0":60,"preRender":12}
+       [page error] OperationError: A valid external Instance reference no longer exists. (x51)
+ok   orientedBoxScene               boot 2136 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":46.5,"misc":60.2,"logic0":60.2,"preRender":46.7}
+ok   particleLabScene               boot 2088 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":60.2,"misc":60.2,"logic0":60.2,"preRender":60.2}
+ok   planetPhysicsScene             boot 4610 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":3.2,"misc":59.9,"logic0":59.9,"logic1":59.9,"preRender":3,"lighting":3}
+ok   predatorScene                  boot 3646 ms  fps {"spatial0":58.9,"physics":58.7,"renderer":0.5,"misc":59.9,"logic0":57.2,"logic1":57.7,"preRender":0.5,"lighting":0.5}
+       [warning] ParticleEmitter: "entities" has more particles alive in view than this ring draws (65536): the oldest are left out.
+ok   proceduralTreeScene            boot 8285 ms  fps {"physics":59.9,"renderer":5.2,"misc":59.9,"logic0":59.9,"preRender":5.5}
+ok   uChainScene                    boot 2128 ms  fps {"spatial0":60.1,"physics":60.1,"renderer":17.5,"misc":60.1,"logic0":60.1,"preRender":17.5}
+ok   weldBreakScene                 boot 2152 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":57.4,"misc":59.9,"logic0":59.9,"preRender":57.4}
+ok   zenithalParticleTestScene      boot 2444 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":2.7,"misc":60.2,"logic0":60.2,"preRender":3,"lighting":3}
+24 of 24 booted

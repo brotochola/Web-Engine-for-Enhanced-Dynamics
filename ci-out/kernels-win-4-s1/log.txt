@@ -1,0 +1,35 @@
+0.2 min  accessorTables 3 rates, 2.4 s
+0.2 min  atlasPack 2 rates, 1.3 s
+0.3 min  audioPanel 2 rates, 3.4 s
+0.6 min  bodyDirtyFlush 6 rates, 20.9 s
+0.8 min  colliderFillPack 9 rates, 12.5 s
+0.9 min  componentGetter 2 rates, 3.7 s
+1.0 min  contacts 2 rates, 6.3 s
+2.7 min  easeDispatch 15 rates, 103.6 s
+7.0 min  framePositionsCapture 48 rates, 257.4 s
+9.0 min  gpuPackKeyed 1 rates, 1.2 s
+9.0 min  liquidFunCapturePairs 1 rates, 1.1 s
+9.2 min  liquidFunPassProfile 16 rates, 11.4 s
+9.3 min  liquidFunStrictContact 0 rates, 3.1 s
+9.5 min  messageRing 5 rates, 10.1 s
+9.5 min  navGrid 1 rates, 2.6 s
+9.6 min  painterRadix 3 rates, 6.7 s
+9.7 min  particleShot 6 rates, 6.7 s
+9.9 min  preRenderEmitAdobe wasm 1 rates, 11.6 s
+10.1 min  preRenderPersistWasm keyed 1 rates, 12.9 s
+10.2 min  querySystem 4 rates, 6.8 s
+10.4 min  rebuildOwnedRows 3 rates, 8 s
+10.4 min  sceneryCam 2 rates, 1.6 s
+10.9 min  shadowStamp 6 rates, 29.1 s
+11.1 min  solidSegmentsWasm shipped 1 rates, 13.7 s
+12.2 min  spatialGridMovers auto 5 rates, 67.8 s
+12.5 min  spatialRebuildWasm 1 rates, 14.1 s
+12.6 min  spawnPath 6 rates, 6.9 s
+12.7 min  spriteNameRead 20 rates, 8.2 s
+14.0 min  tickAllInterval 18 rates, 78.2 s
+14.1 min  timeScale 1 rates, 1.4 s
+14.3 min  visibilitySweepWasm 2 rates, 11.5 s
+14.3 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 0: 
+16.3 min  gatherInstancedRows FAILED b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe ETIMEDOUT || as it was at a: b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe
+16.3 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+31 of 34 comparisons ran

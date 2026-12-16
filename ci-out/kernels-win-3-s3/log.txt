@@ -1,0 +1,35 @@
+0.8 min  astar 4 rates, 43.1 s
+0.9 min  audioMetrics 2 rates, 2.7 s
+1.1 min  auditFix 13 rates, 11.8 s
+1.2 min  bodyPack 1 rates, 3.9 s
+1.2 min  cameraDeadzone 1 rates, 3.3 s
+2.7 min  collisionHooks 28 rates, 89.9 s
+2.9 min  computePack 12 rates, 11 s
+3.0 min  despawnBatch 3 rates, 9.4 s
+3.2 min  entityInstanceBoot 2 rates, 7.5 s
+3.3 min  fsmTick 1 rates, 5 s
+3.3 min  gpuPackCastersKeyed 2 rates, 3 s
+3.4 min  layerFeed 1 rates, 3.4 s
+4.3 min  liquidFunExtract 3 rates, 55.1 s
+4.4 min  liquidFunRigidDamping 0 rates, 6.1 s
+4.5 min  moveExport 2 rates, 3.9 s
+5.7 min  neighborAggregates 4 rates, 71.7 s
+6.3 min  pairKeySmi 2 rates, 35.8 s
+6.6 min  preRenderEmitWasm wasmKeyedSkip 1 rates, 14.1 s
+6.6 min  publishPose 2 rates, 4.1 s
+7.3 min  ray 6 rates, 41.6 s
+7.4 min  saveEncode 4 rates, 4.4 s
+7.6 min  setter 5 rates, 9.7 s
+7.7 min  shadowStampWasm 1 rates, 10.1 s
+7.8 min  spatialPublishRecount 3 rates, 2.1 s
+7.8 min  spawnCommandRing 1 rates, 3.4 s
+8.0 min  spinLock 5 rates, 10.3 s
+8.1 min  tileMap 6 rates, 4.4 s
+8.1 min  tweenPool 2 rates, 4.2 s
+9.6 min  wallRow 6 rates, 90.2 s
+9.7 min  jointUpdate FAILED b: exit 0:   still   joints 0.000   step 0.335 || as it was at a: b: exit 0:   still   joints 0.000   step 0.336
+9.7 min  meshApi FAILED b: exit 0: Wrote D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\b\tests\results\mesh-api-trace\kernel.json || as it was at a: b: exit 0: Wrote D:\a\Web-Engine
+9.7 min  preRenderCollect FAILED b: exit 0:  || as it was at a: b: exit 0: 
+9.7 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+9.7 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+29 of 34 comparisons ran
