@@ -17,8 +17,14 @@ import { fileURLToPath } from 'node:url';
 
 /** Durations past this are torn reads (a slot whose end is from an older run), not frames. */
 const MAX_SLOT_MS = 200;
-/** A worker woken by the bell can stamp its start this much before main's own t0 (seen: 0.01 ms). */
-const START_SLACK_MS = 1;
+/**
+ * A worker on the vsync can start this much before main's own t0. Its start reads 0.1 ms early on most frames, and 1 to
+ * 2.2 ms early on 10-15 % of them, where main's requestAnimationFrame lands late (LTP-0, 2026-12-16: every worker on
+ * those frames, in five scenes). With 1 ms those steps went to the frame before: each worker read about 16 ms late and
+ * "skipped" on them, and a 0.05 ms step like the particle worker's read as gating (R-2507). A worker that truly starts
+ * more than 13.7 ms into a frame is put in the next one.
+ */
+const START_SLACK_MS = 3;
 
 function quantile(sorted, q) {
   if (sorted.length === 0) return null;
@@ -40,8 +46,8 @@ export function criticalPathSummary(samples, opts = {}) {
   const frameGens = [...t0Of.keys()].sort((a, b) => a - b);
   const frameT0 = frameGens.map((g) => t0Of.get(g));
   // A step belongs to the frame whose bell came last before it started (stampStep writes the generation seen when the
-  // step ended, which for a step longer than a frame is a later one). A worker wakes on the bell, so its start can read
-  // a hair before main's own t0: START_SLACK_MS.
+  // step ended, which for a step longer than a frame is a later one, and for a step that ends before main's frame starts an
+  // earlier one). A worker wakes on the vsync too, so its start can read before main's own t0: START_SLACK_MS.
   const frameOf = (start) => {
     let lo = 0;
     let hi = frameT0.length - 1;
