@@ -24432,7 +24432,8 @@
         "R-2681",
         "R-2684",
         "R-2950",
-        "R-2959"
+        "R-2959",
+        "R-2960"
       ]
     },
     {
@@ -59709,6 +59710,15 @@
       "commits": [
         "3b5ffd67"
       ]
+    },
+    {
+      "id": "R-2960",
+      "date": "2026-12-17",
+      "time": "18:58",
+      "timeFrom": "recorded",
+      "title": "N-303: CR-39 in the prod ESM bundle, ballsHeavy 8 pairs: physics +2.5 % median (5 of 8), no regression past the bar; noisy sitting",
+      "verdict": "note",
+      "text": "**note** (no regression past the bar; a noisy sitting). CR-39 (R-2959) in the shipped bundle: ballsHeavy (12 000 balls), weed.prod.bundle.esm.min.js built in each tree, main before CR-39 (8b4bf720) against main after (8bec7014), each tree serving its own dist/; runIntegratedWorkerBenchmark --headed, 10 s warm-up, 10 s window, installed Chrome on the GTX 1650, WebGL; 8 pairs, the order reversed for pairs 5 to 8. Physics step (exact mean, ms) A -> B per pair: 7.144 -> 7.124 (-0.3 %), 7.102 -> 7.422 (+4.5 %), 7.246 -> 7.766 (+7.2 %), 8.721 -> 7.946 (-8.9 %), 8.707 -> 8.809 (+1.2 %), 9.526 -> 8.472 (-11.1 %), 8.832 -> 9.351 (+5.9 %), 8.539 -> 8.872 (+3.9 %). Medians: exact +2.5 % (B slower in 5 of 8), sampled STEP_MS +1.5 %, the frames' p50 +0.1 %. Under the 3 % bar and short of 75 % of the pairs, so no regression by the rule. Weak evidence all the same: both sides drifted from about 7.1 ms in the first pairs to 8.5-9.5 ms in the last, and single pairs swung -11 % to +7 %. The source-mode sitting of the same scene read -0.8 % (R-2959). Presented 60 fps on both sides."
     }
   ],
   "leads": [
