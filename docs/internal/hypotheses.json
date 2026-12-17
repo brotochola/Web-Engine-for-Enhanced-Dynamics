@@ -32413,12 +32413,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2964"
+      ],
       "result": "",
       "id": "E-685",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "title": "E-676's opaque rows still go up whole (6.8 MB at bunnyMark 595 000) about every 16 frames, around the cover recheck, with a still camera",
       "aliases": [
         "opaque rows cover recheck upload",
@@ -59756,6 +59758,19 @@
       "commits": [
         "32c67075",
         "ebbf3605"
+      ]
+    },
+    {
+      "id": "R-2964",
+      "date": "2026-12-17",
+      "time": "19:50",
+      "timeFrom": "recorded",
+      "title": "E-685: the opaque rows' copy fits Pixi's arena again (tint words counted): bunnyMark 595 000 Pixi -4.1 % (GTX WebGL), the recheck's 6.8 MB uploads gone",
+      "verdict": "kept",
+      "text": "**kept** and merged (branch e685, 9c549b24). Cause: the size Pixi's worker gave the entities batch's private arena (W30) counted the update rows' texture words (E-189, the \"+ 3\" its comment called E-191's shadow stream) but not N-521's tint words, which the batch also takes from the arena. The opaque rows' copy (E-676 B1), taken last, had no room and fell back to a plain array; _takeOpaqueRows compares only in the arena, so at each cover recheck (one frame in 16, the only frames that still ran the kernel with a still camera) it copied every row and moved the version, and both ring slots sent their 6.8 MB. Seen with counters in the batch (a run, not committed): before, 15 kernel runs in 240 frames, all taking the no-compare path, 30 uploads, 204 MB; after, 15 of 15 compares find the rows the same and nothing goes up past the first frame. Fix: the size is batchArenaFloats in src/render/instancedSpriteBatch.js, beside the copies it counts, tint words included; Pixi's worker calls it. Test: tests/node/opaquePass.test.js sizes a keyed batch's arena by it (texture and tint updates on), counts the floats the batch asks of it and checks its opaque copy lives there (fails without the tint words: 59 556 asked, 58 556 sized).\n- ABAB against main a53de7d5, --src, installed Chrome, GTX 1650, WebGL, owner Pixi (renderer), 4 pairs: bunnyMark ?bunnies=595000 (still camera) Pixi STEP-WAIT 8.32 -> 7.98 ms (-4.1 %, lower 4/4, vs the other workers -3.3 % 4/4), pre-render -1.6 %, logic -0.1 %; Pixi's p99 by pair 16.00 -> 15.13, 13.38 -> 13.87, 14.75 -> 16.31, 15.17 -> 14.25 ms (mean 14.83 -> 14.89, lower 2/4): the gain is in the mean, not the p99 (Pixi's p99 there is set by other frames).\n- bunnyMarkRoam ?ySort=1&bunnies=390000 (moving camera, the rows change every frame and are compared and copied in the arena now): Pixi 8.60 -> 8.85 ms (+2.8 %, 4/4, under the 3 % regression bar; side A's cv 10 %), pre-render +1.9 % (3/4).\n- Pictures: compareCaptures bunnyMark ?bunnies=100000&still=1 (side A keeps the plain array, side B compares in the arena), 0 of 921 600 pixels differ on the GTX 1650 (installed Chrome) and on the Radeon iGPU (Playwright's Chromium), WebGL.\n- Suites on the branch: test:node 5072 pass, 0 fail; test:demos 227 pass.",
+      "commits": [
+        "9c549b24",
+        "8a287c28"
       ]
     }
   ],
