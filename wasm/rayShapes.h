@@ -7,7 +7,7 @@
 
 #define INLINE static inline __attribute__((always_inline))
 
-/* ShapeType (src/box2d/box2dConstantsImpl.js); the client checks these. */
+/* ShapeType (src/box2d/box2dConstants.js); the client checks these. */
 enum { SHAPE_BOX = 0, SHAPE_CIRCLE = 1, SHAPE_POLYGON = 2, SHAPE_CHAIN = 3 };
 #define MAX_POLYGON_VERTICES 8
 

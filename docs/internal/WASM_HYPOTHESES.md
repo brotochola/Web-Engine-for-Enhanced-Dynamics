@@ -488,7 +488,7 @@ rebuild in C still ties (+2.0 % / −2.2 %), and the loop's per-entity counter w
   twice and no worker waits on `box2dReady` before `start`. A scene whose block does not fit keeps today's
   separate memories and the JS paths.
 - *What the physics host must learn:* honour byte offsets for the pose buffers it writes (today plain SABs),
-  and keep its mirrored schemas (`physicsHostImpl.js`) reading Transform and Collider where
+  and keep the layouts it imports (`src/components/*Layout.js`) reading Transform and Collider where
   `componentDataByte` puts them, if those blocks move too.
 - *Unblocks:* W4b with bodies (Predator's collect, ~20 % of its pre-render), W19 (the bullet casts read
   Transform, Collider and the grid), W7, W18, W2b, W28.

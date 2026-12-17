@@ -98,7 +98,9 @@ is in the files it points to (`docs/internal/README.md` indexes them all).
 ## Where things are
 
 - Workers: `src/workers/` (`preRenderWorker.js`, `pixiWorker.js`, `logicWorker.js`, …).
-- Physics: `src/box2d/` (`physicsHostImpl.js` mirrors some SAB layouts by hand: append, don't move).
+- Physics: `src/box2d/` (ES modules; the physics worker is a module worker, `physicsWorker.js` its entry, and its host
+  `physicsHost.js` imports the layouts it shares with the components from `src/components/*Layout.js` and
+  `src/core/*Layout.js`: append columns, don't move them, and keep those modules free of engine imports).
 - Lighting/visibility: `src/render/visibility/angularSweep.js`; splats in `src/render/*Splat.js`.
 - User guide: `docs/guide/` (examples there are user-facing: they must run).
 - Public API: `src/index.js` (named exports and the default `WEED` object, both) and
