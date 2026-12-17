@@ -32394,12 +32394,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2965"
+      ],
       "result": "",
       "id": "N-695",
       "kind": "refactor",
       "area": "build",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "F4 (the review's): one schema per shared layout: a build step writes the JS constants, the C headers, the GLSL/WGSL blocks and the physics host's prelude from one file",
       "aliases": [
         "F4",
@@ -32428,6 +32430,24 @@
       ],
       "statusText": "Seen by the bunnyMark lane after E-676 B1 merged (R-2956, 2026-12-17): with all three stage-2 changes, bunnyMark sends ~5.3 MB a frame, the opaque rows ~0.85 MB on average, but one full 6.8 MB upload of unchanged rows about every 16 frames.",
       "next": "Find why the cover recheck re-sends unchanged rows; skip it when the stream and statics match; measure Pixi's p99 at bunnyMark 595 000 still (GTX WebGL)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-696",
+      "kind": "refactor",
+      "area": "build",
+      "status": "open",
+      "title": "F4's rest: the GPU particle shaders' inline layout numbers (offsets and shifts written as numbers in gpuParticle.vert.glsl and gpuParticle.wgsl) and the JS variant builders that match those lines, from gpuParticleLayout.js through the shader chunk as HAS_/DRAW_ are",
+      "aliases": [
+        "F4 rest",
+        "particle shader layout numbers",
+        "variant builders"
+      ],
+      "statusText": "N-695 (F4) merged 2026-12-17: kernel tables once (src/wasm/kernelTables.js, scripts/kernelHeaders.mjs) and the particle shaders' HAS_/DRAW_ constants from gpuParticleLayout.js (shaderChunks.js). Its row's next named this part, not started.",
+      "next": "List the numbers the two particle shaders write by hand that gpuParticleLayout.js holds; move them into the chunk; the JS that rewrites those shader lines for variants reads the same constants; packedWordCopies.test.js checks what is left by hand."
     }
   ],
   "records": [
@@ -59771,6 +59791,20 @@
       "commits": [
         "9c549b24",
         "8a287c28"
+      ]
+    },
+    {
+      "id": "R-2965",
+      "date": "2026-12-17",
+      "time": "20:05",
+      "timeFrom": "recorded",
+      "title": "N-695: F4 merged, the kernels' column tables written once and their C enums generated, same wasm bytes",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** F4 (the review's: one schema per shared layout), branch f4-schemas merged (a4e1673e, main merged in twice; 72 files, +737 -733). The kernels' 13 column tables are written once in src/wasm/kernelTables.js (imports nothing); scripts/kernelHeaders.mjs writes each kernel's C enum into wasm/gen/<kernel>Table.h (gitignored) for buildWasm.mjs and the ASan build; the GPU particle shaders' HAS_/DRAW_ constants come from gpuParticleLayout.js through a shader chunk. Merging main in: the ray table had gained cMask (N-689, the colliders' collision mask) in both of main's hand copies; it went into kernelTables.js's RAY_TABLE_COLUMNS, and the generated enum has C_MASK where main's had it. packedWordCopies.test.js left GPU_DRAW.LIGHT out because the shaders did not declare it (the particle lights came after the branch); the chunk writes every draw now, so the test expects GPU_DRAW whole (the light pass still writes its number inline: no second declaration). Checks on the merged tree: buildWasm.mjs --check builds engine.wasm and every test fixture byte-identical to the committed ones; test:node 5077 pass, 0 fail; test:demos 227 pass; test:bundle:build (the eight bundles, the new-game smoke) passes; Predator gate (runPredatorAbab, --vs cbc472e9 --hyp-rev 80b9eb73, installed Chrome, GTX 1650, 4 pairs) NEUTRAL, no page error, every worker under the 6 ms floor (pre-render 2.30 -> 2.33, spatial 3.99 -> 4.06, Pixi 2.18 -> 2.16 ms), load keys equal. No run-time code changes (the same wasm bytes, the same constants). The physics host's prelude, in F4's title, went with CR-39 (N-303: the host imports src/components/*Layout.js and src/core/*Layout.js). Left: the particle shaders' inline layout numbers and the JS variant builders that match those lines (filed as N-696).",
+      "commits": [
+        "a4e1673e",
+        "80b9eb73",
+        "704f5b85"
       ]
     }
   ],
