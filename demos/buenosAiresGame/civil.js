@@ -31,21 +31,27 @@ const NEAR_COVER = new Int32Array(1024);
 const NEAR_PUNCH = new Int32Array(64);
 
 const two = (k) => String(k).padStart(2, '0');
-/** demos/img/lpc's everyday people: 22 men and 21 women, a man and a woman in turn. */
-const ALL_CIVILIANS = Array.from({ length: 43 }, (_, k) => `${k % 2 ? 'w' : 'm'}${two((k >> 1) + 1)}`);
+/** The game's everyday people (demos/img/lpc): 15 men and 15 women, a man and a woman in turn. */
+// facu, 2026-12-17: the people wear no red (red is the player's side): c01 to c30, made for the game (characters.lpc).
+const ALL_CIVILIANS = Array.from({ length: 30 }, (_, k) => `c${two(k + 1)}`);
 const ASKED = Number.parseInt(String(WEED.params?.get('lpcPeople') ?? ''), 10);
-/** The characters the barrio's people are (?lpcPeople=1 to 43; 12 by default: each one loaded is about 1 MB). */
-export const CIVILIANS = ALL_CIVILIANS.slice(0, Number.isFinite(ASKED) ? Math.min(Math.max(ASKED, 1), 43) : 12);
+/** The characters the barrio's people are (?lpcPeople=1 to 30; 12 by default: each one loaded is about 1 MB). */
+export const CIVILIANS = ALL_CIVILIANS.slice(0, Number.isFinite(ASKED) ? Math.min(Math.max(ASKED, 1), ALL_CIVILIANS.length) : 12);
 /** The police's characters (policia.js's officers), after the civilians in PEOPLE. */
 export const POLICE_CHARACTERS = ['police-man', 'police-woman'];
+/** The riot police (policia.js, from 4 stars): helmet and armour, made for the game. After the police in PEOPLE. */
+export const RIOT_CHARACTERS = ['riot-man', 'riot-woman'];
 /**
  * The characters that carry guns (the armed civilians here, the player's allies in aliados.js): loaded as their own
  * assets, with the guns' poses (GUN_PEOPLE_ACTIONS), after the civilians and the police in PEOPLE.
  */
-export const GUN_CHARACTERS = ['m03', 'w03', 'm06', 'w06', 'm09', 'w09'];
+export const GUN_CHARACTERS = ['c05', 'c10', 'c17', 'c22'];
 export const GUN_ASSETS = GUN_CHARACTERS.map((name) => `armado-${name}`);
+/** The player's allies (aliados.js): all in red, as the player (red01 to red08). */
+export const RED_CHARACTERS = Array.from({ length: 8 }, (_, k) => `red${two(k + 1)}`);
+export const RED_ASSETS = RED_CHARACTERS.map((name) => `aliado-${name}`);
 /** Everyone a person can be: CivilState.character is an index in it. */
-export const PEOPLE = [...CIVILIANS, ...POLICE_CHARACTERS, ...GUN_ASSETS];
+export const PEOPLE = [...CIVILIANS, ...POLICE_CHARACTERS, ...RIOT_CHARACTERS, ...GUN_ASSETS, ...RED_ASSETS];
 /** The actions they play: the rest of their files' take no room in the atlas. */
 export const CIVILIAN_ACTIONS = [
   'idle', 'walk', 'panic_run', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin', 'fall_forward', 'fall_backward',

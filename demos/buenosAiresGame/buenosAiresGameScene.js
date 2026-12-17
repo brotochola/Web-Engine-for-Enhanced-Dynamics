@@ -26,7 +26,7 @@ import { Plata } from './plata.js';
 import { Flama } from './flamas.js';
 import { Vuelo } from './vuelos.js';
 import { Central, Marcador } from './misiones.js';
-import { Civil, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS } from './civil.js';
+import { Civil, CIVILIANS, CIVILIAN_ACTIONS, GUN_ASSETS, GUN_CHARACTERS, GUN_PEOPLE_ACTIONS, POLICE_CHARACTERS, RIOT_CHARACTERS } from './civil.js';
 import { Comisaria, Policia, Patrullero, POLICE_ACTIONS, MAX_OFFICERS, MAX_PATROLS } from './policia.js';
 import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
 import { Jugador, AutoJugador, PLAYER_CHARACTER, PLAYER_ACTIONS } from './jugador.js';
@@ -69,7 +69,12 @@ const CIVILIAN_ASSETS = Object.fromEntries(
 );
 /** The police's characters, with their pistol's poses too. */
 const POLICE_ASSETS = Object.fromEntries(
-  POLICE_CHARACTERS.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(POLICE_ACTIONS) }]),
+  [...POLICE_CHARACTERS, ...RIOT_CHARACTERS].map((name) => [name, { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(POLICE_ACTIONS) }]),
+);
+
+/** The armed civilians' characters, with the guns' poses (civil.js). */
+const ARMED_LPC = Object.fromEntries(
+  GUN_CHARACTERS.map((name, k) => [GUN_ASSETS[k], { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(GUN_PEOPLE_ACTIONS) }]),
 );
 
 /** The allies' characters, with the guns' poses and the punches (aliados.js). */
@@ -79,7 +84,8 @@ const ALLY_LPC = Object.fromEntries(
 
 /** The player's .lpc character (demos/img/lpc): ?personaje=m01 to w21, or a police one. */
 const PLAYER_ASKED = String(WEED.params?.get('personaje') ?? '');
-const PLAYER_FILE = /^(m\d\d|w\d\d|police(-classic)?-(man|woman))$/.test(PLAYER_ASKED) ? PLAYER_ASKED : 'm01';
+// In red, as the allies (facu, 2026-12-17): player-red, made for the game.
+const PLAYER_FILE = /^(m\d\d|w\d\d|c\d\d|red\d\d|riot-(man|woman)|police(-classic)?-(man|woman))$/.test(PLAYER_ASKED) ? PLAYER_ASKED : 'player-red';
 /** Particles the blasts (rockets, grenades) hold at once, between their three layers. */
 const BLAST_PARTICLES = 6000;
 
@@ -135,6 +141,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     LpcCharacters: {
       ...CIVILIAN_ASSETS,
       ...POLICE_ASSETS,
+      ...ARMED_LPC,
       ...ALLY_LPC,
       [PLAYER_CHARACTER]: { url: `/demos/img/lpc/${PLAYER_FILE}.lpc`, excludedActions: allActionsBut(PLAYER_ACTIONS) },
     },

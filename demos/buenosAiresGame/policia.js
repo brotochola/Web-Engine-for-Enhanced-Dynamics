@@ -16,7 +16,7 @@ import { POLICE_SHEET } from '../buenosAiresScene/carModels.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import {
-  Civil, CivilState, CIVILIANS, DEATH, GUN_PEOPLE_ACTIONS, POLICE_CHARACTERS, SCARE, actionId, bornAs, killCivil, livingCount,
+  Civil, CivilState, CIVILIANS, DEATH, GUN_PEOPLE_ACTIONS, POLICE_CHARACTERS, RIOT_CHARACTERS, SCARE, actionId, bornAs, killCivil, livingCount,
   livingOf, playAction, scare, setUpBody,
 } from './civil.js';
 import { hitPerson } from './effects.js';
@@ -50,10 +50,9 @@ export const GUNS_BY_STAR = Object.freeze([
 ]);
 export const RIOT_STARS = 4;
 const RIOT_SHARE = 0.6;
-/** A riot officer: a bullet takes this much of its health (three kill it), it runs a little slower and looks darker. */
+/** A riot officer: a bullet takes this much of its health (three kill it), and it runs a little slower. */
 const RIOT_BULLET = 0.34;
 const RIOT_SLOWER = 0.85;
-const RIOT_TINT = 0x8c96aa;
 
 /** Each gun in an officer's hands: how near it shoots (px), how often (ms, and as much more at random), how far off true. */
 const OFFICER_GUNS = [
@@ -307,21 +306,22 @@ export class Policia extends Civil {
   static tickInterval = 1;
 
   onSpawned() {
-    const k = Math.floor(rng() * POLICE_CHARACTERS.length);
-    setUpBody(this, POLICE_CHARACTERS[k], OFFICER_SIZE);
-    bornAs(this.index, CIVILIANS.length + k, OFFICER_SIZE);
     const i = this.index;
+    const p = partida();
+    const stars = p >= 0 ? PartidaState.stars[p] : 1;
+    // From RIOT_STARS maybe the riot police (helmet and armour: their own characters).
+    const riot = stars >= RIOT_STARS && rng() < RIOT_SHARE;
+    const characters = riot ? RIOT_CHARACTERS : POLICE_CHARACTERS;
+    const k = Math.floor(rng() * characters.length);
+    setUpBody(this, characters[k], OFFICER_SIZE);
+    bornAs(i, CIVILIANS.length + (riot ? POLICE_CHARACTERS.length : 0) + k, OFFICER_SIZE);
     CivilState.officer[i] = 1;
     // Not scared, not a civilian's behaviour: scare() and the people's FSM leave it be.
     CivilState.courage[i] = 1;
-    // Its gun by the stars now, and from RIOT_STARS maybe the riot police's armour.
-    const p = partida();
-    const stars = p >= 0 ? PartidaState.stars[p] : 1;
+    // Its gun by the stars now.
     const w = officerGun(stars, rng());
     PoliciaState.weapon[i] = w;
-    PoliciaState.riot[i] = stars >= RIOT_STARS && rng() < RIOT_SHARE ? 1 : 0;
-    // Riot police: their own characters are to come (facu's); till then the same ones, darker.
-    if (PoliciaState.riot[i] === 1) LpcAnimComponent.tint[i] = RIOT_TINT;
+    PoliciaState.riot[i] = riot ? 1 : 0;
     CivilState.armed[i] = w + 1;
     PoliciaState.nextShotMs[i] = Time.simNowMs + OFFICER_GUNS[w].everyMs + rng() * OFFICER_GUNS[w].moreMs;
     PoliciaState.blockedMs[i] = 0;

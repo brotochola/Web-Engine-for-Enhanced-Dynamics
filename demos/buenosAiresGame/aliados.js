@@ -18,7 +18,7 @@
 import { META, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import {
-  Civil, CivilState, GUN_ASSETS, GUN_CHARACTERS, GUN_PEOPLE_ACTIONS, PEOPLE, SCARE, actionId, bornAs, go, killCivil, livingCount,
+  Civil, CivilState, RED_ASSETS, RED_CHARACTERS, GUN_PEOPLE_ACTIONS, PEOPLE, SCARE, actionId, bornAs, go, killCivil, livingCount,
   livingOf, playAction, punchAt, scare, setUpBody, DEATH,
 } from './civil.js';
 import { PUNCHES } from './animacion.js';
@@ -31,9 +31,9 @@ import { Plata, PlataState } from './plata.js';
 
 const { Component, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng } = WEED;
 
-/** The characters an ally may be: civil.js's characters with guns (the armed civilians' too), with the guns' poses. */
-export const ALLY_CHARACTERS = GUN_CHARACTERS;
-export const ALLY_ASSETS = GUN_ASSETS;
+/** The characters an ally may be: in red, as the player (civil.js's RED_CHARACTERS), with the guns' poses. */
+export const ALLY_CHARACTERS = RED_CHARACTERS;
+export const ALLY_ASSETS = RED_ASSETS;
 /** The guns an ally may carry, by their LPC prefix (WEAPONS 0 to ALLY_WEAPONS - 1). */
 const ALLY_GUNS = WEAPONS.slice(0, ALLY_WEAPONS).map((weapon) => weapon.anim);
 /** Every action an ally plays: a civilian's (its deaths, its flight), the guns' poses and the punches. */
@@ -51,8 +51,6 @@ const GUN_SHOOT = ALLY_GUNS.map((gun) => actionId(`${gun}_shoot`));
 export const ALLY_EVERY = 3;
 /** Its size, of a 64 px LPC frame. */
 const ALLY_SIZE = 0.6;
-/** A faint green, so the player tells them from the crowd. */
-const ALLY_TINT = 0xd4ffd4;
 /** It runs this fast (px/s across the screen; the player runs 242), and walks this fast. */
 const RUN_SPEED = 230;
 const WALK_SPEED = 70;
@@ -461,7 +459,6 @@ export class Aliado extends Civil {
     CivilState.courage[i] = 1;
     CivilState.strength[i] = 1 + rng() * 0.5;
     CivilState.keep[i] = 1;
-    LpcAnimComponent.tint[i] = ALLY_TINT;
     const armed = weapon < ALLY_WEAPONS;
     AliadoState.weapon[i] = armed ? weapon : FISTS;
     AliadoState.ammo[i] = armed ? ammo : 0;

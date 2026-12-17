@@ -45,3 +45,17 @@ in characters.lpc, or, with the generator's dev server running (`npm run dev` th
 ```bash
 node scripts/lpcRandomCharacters.mjs --url http://localhost:5173/
 ```
+
+## The Buenos Aires game's characters (2026-12-17)
+
+Made for `demos/buenosAiresGame` with the generator at master (af1f5d16ab) from hashes, not listed in `index.json`:
+
+- `c01` to `c30`: everyday people, men and women in turn, the generator's random ones (seed 20261217) wearing no red,
+  orange or pink (red is the player's side).
+- `player-red`, `red01` to `red08`: the player and the allies, random ones in a red shirt (T-shirt, polo, long or short
+  sleeves).
+- `riot-man`, `riot-woman`: the riot police: the police presets' body and hair, black long sleeves, trousers and boots,
+  iron plate armour and the Xeon helmet.
+
+Each file's `character.json` holds its hash. The script that made them (a Vite dev server and headless Chromium calling the
+app's `?lpc-cli` hooks, as `npm run lpc` does) is kept in the project's files, `personajes/make-buenos-aires-characters.ts`.
