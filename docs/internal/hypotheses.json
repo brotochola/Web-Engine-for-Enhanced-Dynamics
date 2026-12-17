@@ -24373,7 +24373,7 @@
     {
       "id": "N-303",
       "title": "Less code in src/ without losing speed: about 5 000 to 6 500 of its 97 517 code lines go and about 1 000 test-only lines move to tests/; cold removals as hygiene keeps, hot copies measured, no backwards compatibility, the public API kept whole except its deprecated aliases",
-      "status": "parked",
+      "status": "open",
       "statusText": "Reopened by the owner on 2026-12-13 (\"less code\" back from the 2026-12-06 triage). Before: parked 2026-12-06 (R-2261) with 35 of its 40 items done.",
       "date": "2026-11-18",
       "area": "engine",
@@ -24430,7 +24430,8 @@
         "R-2645",
         "R-2671",
         "R-2681",
-        "R-2684"
+        "R-2684",
+        "R-2950"
       ]
     },
     {
@@ -31084,7 +31085,8 @@
       "date": "2026-12-14",
       "refs": [],
       "records": [
-        "R-2822"
+        "R-2822",
+        "R-2949"
       ],
       "result": "",
       "id": "N-669",
@@ -59496,6 +59498,24 @@
       "title": "N-687: the light's pool drawn at the pose pre-render drew its light at (it stood a frame ahead of its sprite: 17-19 px mean, now 0.2-0.3 px)",
       "verdict": "kept",
       "text": "**kept.** The light's pool stood a frame ahead of its sprite because Pixi centred it at the light's live Transform, which\nlogic (running beside the renderer since E-661, the simulation of frame N+1 overlapping the drawing of N) had already moved\nto the next tick. Pre-render now writes each active light's drawn pose (its sprite's collected pose, else the one it read:\n_drawnPose, N-678's) into a list per render-queue buffer (lightPoseLists, the mesh pose lists' layout); Pixi takes the list\nwith its queue frame (in the frame's early light part when the frame is out, else when it consumes it) and packLightData\nand computeVisibleLights read a listed light's pose there, a light not listed at its Transform. Films of\ninputsTogetherScene follow=circle (filmScene --keep-frames, main c16e953e beside the branch, the pool found by its\nbrightest grey; offset along the motion, frames moving >= 8 px): installed Chrome (GTX 1650, WebGL) 60 Hz pool ahead in\n220 of 262 frames, mean 17.0 px, p95 37.6 px -> in place in 262 of 262, mean 0.2 px, p95 1.9 px; at sceneFixedFps=30\n100 of 157 ahead, mean 19.0 px -> 0 ahead, mean 0.3 px; Playwright's Chromium (Radeon iGPU, WebGL) 228 of 264 ahead,\nmean 17.9 px -> 0, mean 0.3 px. The decoration and the halo stay in place on both sides. Cost: Predator ABAB (installed Chrome, GTX 1650, WebGL, 4 pairs, early stop, Pixi the owner) NEUTRAL, no worker worse: renderer 2.088 -> 2.057 ms, preRender 2.233 -> 2.203, lighting 0.493 -> 0.459 (all below the 6 ms floor). Tests:\npartsDrawnWithSprite (the list holds the collected pose though logic moved the light), lightOffset (a listed light is\npacked at its drawn pose, an unlisted one at its Transform). Suites: test:node 5053 pass, 0 fail, 1 todo, test:demos 227 pass, 0 fail, 0 todo."
+    },
+    {
+      "id": "R-2949",
+      "date": "2026-12-17",
+      "time": "14:31",
+      "timeFrom": "recorded",
+      "title": "N-669: F13 merged, the seqlock writers and the command rings' lap waits no longer spin without a bound",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**. F13 is merged: the spins that had no bound. The seqlock writers (timeScale.js `_lockSim`, layerTextureUpload.js `writeTextureUpload`) now go through `wordLock.js` `claimSeqWrite` / `releaseSeqWrite`: 2 048 bounded spins, then `Atomics.wait` on the odd generation. Each release adds and notifies, and the page's main thread, which cannot block, keeps spinning. The command rings' lap waits are gone (Box2D's `box2dCommandRingImpl.js` enqueue and claimSlot, `spawnCommandRing.js` tryPush, `decal.js`'s stamp claim) because they could never spin. A writer claims W only while W − READ < capacity, and the consumer stores the slot's free sequence before it stores READ + 1. Decal's drain now stops at a stamp that is claimed but not yet published.\n\nTest that a held lock sleeps: `tests/node/seqWriteClaim.test.js`. Six writers wait on a generation held for 300 ms and they sleep; the old spin burned 1 875 ms of CPU there. `tests/node/ringLapNoWait.test.js` covers the rings.\n\nKernel (Node 24, uncontended, 4 runs a side; the cost is the notify on a word written about once a frame):\n- `writeTextureUpload`: 146 / 159 / 151 / 161 ns → 249 / 239 / 220 / 196 ns.\n- `_lockSim` + `_unlockSim`: 47 / 82 / 53 / 56 ns → 130 / 110 / 119 / 157 ns.\n\nCapacities, base 116c3de9 against 936f1281, three runs a side, interleaved, installed Chrome, GTX 1650, WebGL:\n- Predator crowd: 2.1 / 1.65 / 2.0 → 2.0 / 1.75 / 2.5 (median 2.0 → 2.0). The limit is physics or spatial0.\n- bunnyMark bunnies: 370k / 310k / 480k → 310k / 355k / 440k (median 370k → 355k). The limit is the renderer's p99, and runs of the same build spread from 310k to 480k. The 4 % between the medians is inside that spread.\n\nPredator ABAB (4 pairs, owner logic): NEUTRAL, every worker below the 6 ms floor. Paired: logic 0.648 → 0.644 ms, physics 1.985 → 1.916, spatial 3.606 → 3.575, renderer 2.092 → 1.979, preRender 2.172 → 2.145. Load keys equal (bodies 17 474, entities 14 101).\n\nDecal stamp ABAB (decalStampStressScene, resolution 2.5, 8 192 stamps, 4 pairs, owner pixi, --full-rev): every worker below the 6 ms floor. Renderer 2.299 → 2.143 ms, logic 1.794 → 1.830 ms. The runner said FAIL (load) only because its DECAL_STAMPS key, a per-frame burst, sampled noisily on both sides (cv 76 %). Nothing there is a regression.\n\nNo worker is 3 % worse, so the hygiene change stays."
+    },
+    {
+      "id": "R-2950",
+      "date": "2026-12-17",
+      "time": "14:31",
+      "timeFrom": "recorded",
+      "title": "N-303: CR-39 trial answered (Box2D's glue runs as an ES module worker with its pthreads); branch cr39-module carried to the weekend, unmerged",
+      "verdict": "answered",
+      "text": "**answered** (the trial's question: yes), carried to the weekend, not merged. CR-39 (Box2D's emscripten glue as an ES module, the physics worker a module worker): the glue built with `-sEXPORT_ES6 -sMODULARIZE` runs in a module worker with its pthreads. A post-js (`wasm/weed_post.js` in the fork) starts each pthread as `new Worker(import.meta.url, {type: 'module'})`. Trial in Chrome, 3 000 bodies, ms per step over two rounds: module worker with the glue imported by URL, 1 thread 1.53 / 1.15 and 4 threads 1.12 / 1.37; glue imported from a blob (the single-file bundle's way) 1.36 / 1.27 and 1.38 / 1.35; the classic worker with `import()` of the glue 1.25 / 1.10 and 1.30 / 1.37. These are the same within the trial's noise; no ABAB was run.\n\nWhere it stands. The engine branch is `cr39-module` (worktree D:/xampp/htdocs/weed-cr39, fef5bf58, main merged at 0.22.57). The fork branch is `cr39-module` (2f6a281: CMakeLists and wasm/weed_post.js, on fork main 6c2eb3f). The `src/box2d/*Impl.js` classic twins and the host's hand-kept copies of the component schemas are gone, replaced by imports of `src/components/*Layout.js` and `src/core/*Layout.js`. `physicsHost.js` is the module host. `physicsWorker.js` is the entry, its own webpack entry in a bundle. The test helpers are ported to the module world (`tests/helpers/workerScope.mjs`, `physicsHostVm.mjs`, `physicsHostPayload.mjs`, `physicsWorkerVm.mjs`), and about 25 physics test files pass one by one.\n\nNot done:\n- The glue in the branch is built from fork f2a3c29 and its wasm is N-688's (6c2eb3f); the SIMD and no-SIMD rebuild from the fork's `cr39-module` has not run.\n- The full suites have not run since the merge.\n- `npm run test:bundle` (run once, under an installer's load): every bundle passed except `files/weed.bundle.min.js` (the debug UMD build in file mode), which started blob workers and no Box2D worker.\n- `npm run check:dist` failed only because dist/ was stale (it needs `npm run make_bundle`).\n- Not measured: physics STEP in Predator, ballsHeavy and liquidFun `?water=1.5`.\n\nCLAUDE.md's \"physicsHostImpl.js mirrors some SAB layouts by hand\" names a file the branch deletes; that line is the owner's to change when the branch merges."
     }
   ],
   "leads": [
