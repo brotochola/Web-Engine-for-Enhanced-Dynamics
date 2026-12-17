@@ -4,8 +4,9 @@
  * nearest key it may have meant (Scene._applyConfigDefaults).
  *
  * The schema is built from the defaults (configDefaults.js), so a key with a default is known without being listed
- * here; the lists below are the keys the engine reads that have no default. tests/node/configKeys.test.js checks both
- * ways: every default is known, and every `config.<section>.<key>` the engine's source reads is known.
+ * here; the lists below are the keys the engine reads that have no default. Both ways are checked: every default is
+ * known (tests/node/configKeys.test.js), and every `config.<section>.<key>` the engine's source reads is known (the
+ * lint's weed/known-config-keys).
  *
  * A node is an object of key → true (a value), another node (a section), or ANY (anything below is the game's: a
  * shader's uniforms, the sun's colour table). NAMED in a node means its keys are names the game chooses (layers, audio
