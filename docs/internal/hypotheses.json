@@ -31314,7 +31314,7 @@
       "id": "E-660",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-15",
       "title": "WebGPU builds the landings' pipelines (the landing pass, the stamp lists) on the first call that stays on the floor, not ahead with the frame's other pipelines: a likely hitch the first time something lands (WebGL links their programs ahead since 658eef23)",
       "statusText": "Filed 2026-12-15 from DX-GPUDECALS; not measured. The landing pass draws into the landing table, made with the ring's first call that stays, so _buildPipelinesAhead has no target to build it for.",
@@ -31329,7 +31329,8 @@
       ],
       "records": [
         "R-2838",
-        "R-2921"
+        "R-2921",
+        "R-2925"
       ]
     },
     {
@@ -58940,6 +58941,15 @@
       "title": "N-678: the films: the decoration a frame off in 2-10 % of frames, 0 with the branch; the halo a frame behind by E-563's design",
       "verdict": "answered",
       "text": "**answered (the films, BACKLOG_END_PLAN stage 0.1).** inputsTogetherScene filmed 6 s after a 3 s warm-up (filmScene --keep-frames), per frame the offset of each attached thing from its sprite found by hue (a scratch tool; the halo by its grey peak), main 11d42dfc, frames in place (< 10 px) / one frame off (10-30 px, a frame is 20 px at 1 200 px/s) / two: the mesh in place in every frame of every film. The decoration one frame off in 21/360 (circle, GTX WebGL), 24 (GTX WebGPU), 8 (Radeon WebGL), 13 (Radeon WebGPU), 36 (line), 0 with kinematic=1 and 0 at sceneFixedFps=30; with this row's branch (f3ede3f1) beside main in one film: 0/359 against 20/359, kinematic 0 both. The light's halo one frame behind in 85-95 % of frames on every GPU and backend, two frames in 2-10 % (kinematic: 38 %), always behind (along the late trail dot, 218 of 219 frames), and the same in v0.20.0 beside main (322/360 one frame behind): the lighting worker's designed lateness (E-563), not a regression and not what the branch changes (16/309/34 against 17/327/15). The trail's newest dot one frame late in 58-82 % of frames since v0.21.0: N-684. The camera within 3 px of its target. So the branch fixes the decoration's 2-10 % and nothing else visible; pre-render's cost at a load over the floor decides it (Predator night at today's load: pre-render 2.010 -> 2.185 ms, under the 6 ms floor, not judged)."
+    },
+    {
+      "id": "R-2925",
+      "date": "2026-12-16",
+      "time": "23:59",
+      "timeFrom": "recorded",
+      "title": "E-660: WebGPU's first landing burst loses no frame: five pipelines built ahead and the ring's buffer sends only its bytes",
+      "verdict": "kept",
+      "text": "**kept (fixed).** What WebGPU made at first use (the device's create calls logged, then a CPU trace): five pipelines with their shader modules, all by the synchronous createRenderPipeline: decal-tiles (the canvas) and gpu-particle-landings (the rgba32uint landing table) in the first burst's frame, gpu-particle-stamps (an rgba8unorm page) at the first landing (+780 ms), decal-erase and decal-stamps at the first erase and the first Decal.stamp; and the first bind of the GPU particle ring's buffers, which Pixi creates mapped and fills whole: the recipes buffer is 18 874 368 bytes at 524 288 particles a thread, createBuffer 8-10 ms and the copy 10-12 ms in the frame of the layer's first emit, on both GPUs (the 2 MB words buffer about 1 ms). Fix (merged 4e1e136c): d5707c7b builds the five pipelines ahead at init, async, into the canvas and one-texel stand-in targets that are destroyed after (tests/node/decalPipelinesAhead.test.js on the real worker: built async with the right format, depth and blend, every stand-in, geometry and temporary buffer destroyed, the first real draws make no new pipeline; gpuParticleLandings.test.js: the pipelines built ahead are the ones 90 frames of bursts use); 8475c605 patches Pixi (patchPixiSentRange, marked) so a buffer whose owner tracks the bytes it sent is created unmapped and gets one writeBuffer of that range, gpuRingArray tracks it on WebGPU, gpuParticleEnds sends its table when made (tests/node/ringBufferFirstBind.test.js on Pixi's real GpuBufferSystem). landingDecalsScene, WebGPU, 5 starts a GPU, frames lost from 0.25 to 2 s: GTX 1650 (Chrome) 22-25 -> 0, worst renderer frame 58.5-73.1 -> 11.3-16.0 ms, the 750 and 1 000 ms slices 3-7 -> 15 of 15 frames; Radeon (Chromium) 21-22 -> 0, worst 26.6-52.9 -> 11.1-15.6 ms. The pipelines alone: 1-3 frames lost (GTX), 1-2 (Radeon), worst still 26.6-70.1 ms; the buffer's first bind was the rest. After the burst 1.8-3.0 ms as before. WebGL (2 starts a GPU) unchanged: worst 16.1-19.9 ms, 0-1 lost (main 15.8-20.3, 0-1). Stills at 2 s and 5 s on both GPUs: drops and decals in place. Left: the landing table texture, the decal pages and the 64-512 KB buffers are still made at first use; none showed a cost."
     }
   ],
   "leads": [
