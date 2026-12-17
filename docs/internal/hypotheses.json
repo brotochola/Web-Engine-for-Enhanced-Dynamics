@@ -31123,7 +31123,8 @@
       "date": "2026-12-14",
       "refs": [],
       "records": [
-        "R-2915"
+        "R-2915",
+        "R-2918"
       ],
       "result": "",
       "id": "N-671",
@@ -31864,7 +31865,9 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2920"
+      ],
       "result": "",
       "id": "N-679",
       "kind": "bug",
@@ -31883,12 +31886,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2919"
+      ],
       "result": "",
       "id": "N-680",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "title": "A compound body re-shaped at run time (replacePolygons) may lose its layer, mask and group in Box2D: its new shapes get b2DefaultShapeDef and the filter is re-applied only when the FILTER flag is set",
       "aliases": [
         "replacePolygons filter",
@@ -31897,6 +31902,60 @@
       ],
       "statusText": "Read in the code 2026-12-16 by DX-GRIDQUERY's agent, not run: body_add_shape_polygon/box/circle create shapes with b2DefaultShapeDef (category 1, mask all, no sensor); weedjsPost re-applies the entity's filter only with the FILTER flag, and replacePolygons marks GEOMETRY|MASS only.",
       "next": "A node test on the shipped wasm (queryParityWorld.mjs builds bodies as weedjsPost does): a body on layer 3 with a mask, replacePolygons, then a query or contact that should be filtered; if it is lost, set FILTER with GEOMETRY (or re-apply the filter on any re-shape), keeping both Box2D builds."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-681",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "title": "A compound trigger is solid in Box2D: body_add_shape_polygon/box/circle make shapes with b2DefaultShapeDef (no sensor), and a shape cannot be made a sensor after it exists",
+      "aliases": [
+        "compound trigger solid",
+        "body_add_shape sensor",
+        "reshaped trigger solid"
+      ],
+      "statusText": "Measured 2026-12-16 by N-680's test (tests/node/reshapeFilter.wasm.test.js, its todo case): a box trigger pushes a crate 0 px; a compound trigger 0.892 px from its spawn; a box trigger turned compound 0 px, then 1.316 px. Also any trigger whose shapes are made again (Collider off and on with a RigidBody).",
+      "next": "wasm_wrapper.c in the Box2D fork: body_add_shape_* take the sensor flag, hit events, friction, restitution and the filter (as body_set_chain takes friction, restitution and the filter); addAllFixtures and syncBodyGeometry in weedjsPost.js pass them (that also drops N-680's proxy rebuild). Both Box2D builds (SIMD and no-SIMD), LiquidFun gate, the todo case turned pass."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-682",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "title": "A re-shaped body's friction and restitution go back to Box2D's 0.6 and 0 until a friction setter runs; compound bodies get 0.6 friction by default where single shapes get the Collider's 0",
+      "aliases": [
+        "reshape friction lost",
+        "compound default friction",
+        "restitution reshape"
+      ],
+      "statusText": "Found 2026-12-16 by N-680's agent reading weedjsPost.js and the fork's shape calls, not measured in a scene. Not re-applied on GEOMETRY because it would change every compound body's default friction from 0.6 to 0: a behaviour change for the owner.",
+      "next": "Owner's choice: the Collider's friction and restitution on every shape (compounds' default becomes 0, as single shapes), or keep compounds at 0.6 and document it. Then N-681's C change carries them."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-683",
+      "kind": "bug",
+      "area": "spatial",
+      "status": "open",
+      "title": "A hit exactly at the ray's end: Box2D, Ray.castWithInfo and castAll hit, Ray.cast and linecast miss",
+      "aliases": [
+        "ray end hit",
+        "hit at maxDist",
+        "cast endpoint inclusive"
+      ],
+      "statusText": "Found 2026-12-16 by N-679's agent with a ray ending exactly on a box's side; not in the parity test yet.",
+      "next": "A parity case (gridQueryParity.test.js) for a ray ending on a side, then one comparison (<= the length, as Box2D) in the JS walk and rayCast.c together (rayWasm.test.js)."
     }
   ],
   "records": [
@@ -58773,6 +58832,33 @@
       "commits": [
         "f7e920af"
       ]
+    },
+    {
+      "id": "R-2918",
+      "date": "2026-12-16",
+      "time": "21:45",
+      "timeFrom": "recorded",
+      "title": "N-671: the 60-minute soak, clean",
+      "verdict": "kept",
+      "text": "**kept (the soak, the plan's last check).** One 60-minute soak.mjs of Predator at crowd=2.5 (GTX 1650, installed Chrome, WebGL, main with abda7773), 20:33 to 21:42: play 60 minutes in 3 658 s, nothing grew; 60 resizes in 65 s, nothing grew; 12 scene switches Predator <> Balls with workers kept in 392 s, nothing grew (trend a cycle: workers' heap +257 KB, GPU dedicated +685 KB, inside the tool's limits). The soak counts every [PRE_RENDER] console warning as a problem (1f0814e7): none in the whole run. With R-2915's 20 runs (0 warnings) the row stays closed as fixed; the warning stays in the engine and names the entity, so seeing it again reopens it."
+    },
+    {
+      "id": "R-2919",
+      "date": "2026-12-16",
+      "time": "21:45",
+      "timeFrom": "recorded",
+      "title": "N-680: a re-shaped body keeps its Box2D filter (fixed, test on the shipped wasm)",
+      "verdict": "kept",
+      "text": "**kept (fixed).** The bug is real: tests/node/reshapeFilter.wasm.test.js runs weedjsPost.js's own sync functions (cut from the shipped file) on the shipped Box2D wasm, with the dirty flags the setters publish. A static wall on layer 2 (collides with every layer but 0) and a layer-0 crate overlapping it: after spawn all three walls filter right; after a re-shape (MASS|GEOMETRY only) the filter was gone: a layer-1 query for layer 2 missed the wall, a layer-0 query found it, and the wall pushed the crate 1.204 px (compound re-shaped with replacePolygons), 0.892 px (compound turned box) and 1.394 px (box turned compound) in 20 steps. Fix (src/box2d/weedjsPost.js): syncBodyProperties sets the entity's filter on FILTER or GEOMETRY, so every re-shape (replacePolygons, clearFixtures, setShapeType/setSize, Collider off and on, a loaded save) keeps it; Box2D returns at once when the filter is already right, so a shape changed in place costs nothing; a body with a non-default filter rebuilds its shapes' broadphase entry once a re-shape (off the hot path). After: all three filtered, the crate moves 0 px. Suites: node 4994 pass, 0 fail, 9 todo; demos 228/228. Left open (filed apart): compound triggers are solid (the shape calls make no sensors; a C change), and friction/restitution go back to Box2D's defaults on a re-shape (an owner choice)."
+    },
+    {
+      "id": "R-2920",
+      "date": "2026-12-16",
+      "time": "21:45",
+      "timeFrom": "recorded",
+      "title": "N-679: Ray's four casts enter the grid by the ray's length (the plain part fixed)",
+      "verdict": "kept",
+      "text": "**kept (fixed, the plain part).** Outside the world rectangle castWithInfo hit the body on 2 of the 6 probe rays (both end before the world: \"left, toward the world, ending before it\" on the box, \"below, ...\" on the circle) where cast, linecast and castAll missed: its entry test used maxDist (Infinity by default) instead of the ray's length. Fix: src/core/ray.js _traverseGrid enters the grid by the ray's length (castAll already did); wasm/rayCast.c walk passes the ray's length to its entry test instead of *closest; src/wasm/engine.wasm rebuilt (buildWasm --check identical). Nothing added inside the walk's loop (the entry is computed once a ray, only for rays starting outside the grid), so no microbench. After: the four casts agree on all six rays, in JS and in the kernel (gridQueryParity.test.js's new case, rayWasm.test.js's new kernel case). Suites: node 4996 pass, 0 fail, 9 todo; demos 228/228. Still open, the owner's choice: Box2D hits the body on all six rays (Ray sees only the world rectangle: document it, or walk the border cells for rays running outside); a ray starting inside a shape; the polygon skin. Found too: a hit exactly at the ray's end is a hit for Box2D, castWithInfo and castAll, a miss for cast and linecast (filed apart)."
     }
   ],
   "leads": [
