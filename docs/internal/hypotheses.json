@@ -32073,7 +32073,8 @@
       "date": "2026-12-17",
       "refs": [],
       "records": [
-        "R-2930"
+        "R-2930",
+        "R-2957"
       ],
       "result": "",
       "id": "E-679",
@@ -32285,7 +32286,9 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2958"
+      ],
       "result": "",
       "id": "N-692",
       "kind": "tests",
@@ -32381,6 +32384,42 @@
       ],
       "statusText": "Seen 2026-12-17 in the stage 2 lane's sittings (installed Chrome, GTX 1650, WebGL, --src, --pool, owner renderer): two A/As of main against main, 4 pairs each, both with side B worse on every judged or reported worker; the same day's A/B sittings showed side B up on workers the change could not touch (keyedPack logic +4.7 %, directionalSprite logic +4.0 %). N-674 explained Predator's side bias by its save; these scenes start fresh.",
       "next": "An A/A with the pools swapped (side A from pool-b) and one without --pool, on keyedPack 385 000: whether the bias follows the directory, the order, or is the day's noise; then the fix in revWorktree.mjs or runPredatorAbab.mjs."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-695",
+      "kind": "refactor",
+      "area": "build",
+      "status": "open",
+      "title": "F4 (the review's): one schema per shared layout: a build step writes the JS constants, the C headers, the GLSL/WGSL blocks and the physics host's prelude from one file",
+      "aliases": [
+        "F4",
+        "one schema per layout",
+        "kernelTables.js",
+        "kernelHeaders.mjs"
+      ],
+      "statusText": "2026-12-17: branch f4-schemas at a4e1673e (worktree D:/xampp/htdocs/weed-f4), not merged, not measured. 13 kernel tables written once in src/wasm/kernelTables.js; scripts/kernelHeaders.mjs writes each kernel's C enum into wasm/gen/ (gitignored) for buildWasm.mjs and the ASan build; every generated enum matches the old one name for name (a few C renames to the naming rule); the particle shaders' HAS_/DRAW_ constants come from gpuParticleLayout.js through a shader chunk; single test files pass.",
+      "next": "After CR-39 (N-303) merges, since it removes the physics host's hand-kept layouts: buildWasm.mjs --check gives the same engine.wasm bytes, suites, bundles, the Predator gate; then the particle shaders' inline layout numbers and the JS variant builders that match those lines."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-685",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "title": "E-676's opaque rows still go up whole (6.8 MB at bunnyMark 595 000) about every 16 frames, around the cover recheck, with a still camera",
+      "aliases": [
+        "opaque rows cover recheck upload",
+        "B1 wasted upload"
+      ],
+      "statusText": "Seen by the bunnyMark lane after E-676 B1 merged (R-2956, 2026-12-17): with all three stage-2 changes, bunnyMark sends ~5.3 MB a frame, the opaque rows ~0.85 MB on average, but one full 6.8 MB upload of unchanged rows about every 16 frames.",
+      "next": "Find why the cover recheck re-sends unchanged rows; skip it when the stream and statics match; measure Pixi's p99 at bunnyMark 595 000 still (GTX WebGL)."
     }
   ],
   "records": [
@@ -59639,6 +59678,24 @@
       "title": "E-676: B1 kept: the opaque rows built, copied and sent only when they change; bunnyMark 595 000 Pixi -21 to -30 % (WebGL), -21 % (WebGPU)",
       "verdict": "kept",
       "text": "**kept** and merged (B1, branch stage2-b1, 2788aedf). The opaque pass's rows are built, copied and sent only when they change:\nthe rows' copy lives in the batch's arena and is compared there with the kernel's (sharedCopy.js differs, 16 bytes a step;\ncopied from the first block that differs); each ring slot uploads only when it does not hold the copy's version; a frame whose\nstream is the last pack's and whose pack sent no statics reuses the rows built at the previous pack (opaque_keyed_rows does not\nrun; the cover's recheck every 15 frames and a change of the frames' texels still run it). Reaches keyed frames' opaque pass:\nplain sprites and DirectionalSprite (rows not pieces), WebGL and WebGPU (the opaque slots); the reuse needs no piece roots, so\nLPC/Adobe frames only get the compare and the ring's skip. Fix made while testing the WIP: the reuse test's batch gets the keyed\nresults' words (without them every pack reads as a new stream).\n\n- Scene ABAB against main ffc6e246 (E-683 and E-684 in), --src, installed Chrome, GTX 1650, owner renderer (Pixi):\n  bunnyMark 595 000 (still camera, the regime it is for) WebGL: 2 pairs Pixi 10.76 -> 8.42 ms (-21.3 %), then 4 pairs\n  11.17 -> 7.44 ms (-30.3 %, 0/4 worse); pre-render +15.0 % (2 pairs) and +4.5 % (4 pairs, cv 12-19 %, under the regression\n  rule's cv): bunnyMark's limit stays Pixi;\n  bunnyMark 595 000 WebGPU (4 pairs): Pixi 9.82 -> 7.66 ms (-21.2 %, 0/4 worse);\n  directionalSprite n=200 000: Pixi 4.77 -> 4.06 ms (under the floor), logic -5.4 %;\n  bunnyMarkRoam (moving camera, rows change every frame: the compare finds them changed at once): ySort=0 480 000 Pixi 5.58 ->\n  6.00 (4 pairs) and 5.03 -> 5.68 (6 pairs), under the 6 ms floor, pre-render (its limit) +1.0 % and +6.4 % (limit +/-12.5 %);\n  ySort=1 390 000 Pixi +5.4 % (3/4), pre-render +1.8 % (limit +/-15.3 %). An A/A of the roam ySort=0 at the same load (main\n  against main, 4 pairs) read Pixi 4.58 -> 5.43 (+18 %) and logic +10 % on side B with identical code: the moving case's rises are\n  inside that noise; its code path differs from before only by a 16-byte compare that stops at the first changed block and a\n  memory.copy in place of TypedArray.set.\n  keyedPack n=385 000 (churn: never reused): Pixi 3.39 -> 3.77 (under the floor), pre-render +9.0 % (its A/A: +2.3 %, limit\n  +/-7.4 %, side B +6-10 % on every worker that day).\n- Bytes (glFrameRecorder --upload-hashes, bunnyMark 595 000, GTX 1650, WebGL, the tree with E-683, E-684 and B1): poses 4.41 MB a\n  frame (stage 2.0: 7.1-8.3 MB), opaque rows 0.42 + 0.42 MB a frame on average (each ring slot uploads in 11 of 178 frames;\n  stage 2.0: 6.7 MB every frame): about 5.3 MB a frame against about 15 MB.\n- Pictures: bunnyMark still 250 000 (the reuse path itself) on the GTX WebGL, the Radeon WebGL and the GTX WebGPU, DxCaptureScene on\n  the GTX: 0 of 921 600 pixels differ each. Films (one-frame jumps): bunnyMark 20 000 on the GTX WebGL and WebGPU, roam ySort=1\n  60 000 at panSpeed 240: 0 jump frames on both sides.\n- Suites: node 5070 pass, 0 fail, 0 todo; demos 227 pass, 0 fail, 0 todo.\nOpen: the moving camera's cost is not resolved below the roam's noise (filed with the side-B drift row).\nWhy: with a still camera the opaque rows are the frame before's in about 9 frames of 10, so building, copying and sending them\nevery frame was a third of Pixi's step at bunnyMark's edge."
+    },
+    {
+      "id": "R-2957",
+      "date": "2026-12-17",
+      "time": "18:09",
+      "timeFrom": "recorded",
+      "title": "E-679: the map stopped at 17:47 (GTX WebGL 37/37, GTX WebGPU 28/37, Radeon 0); what is left",
+      "verdict": "note",
+      "text": "**note** State of the map at 2026-12-17 17:47, stopped on the owner's word (he restarts it at night). Searches done at the pinned rev f4fdfc19: GTX 1650 WebGL 37 of 37, GTX WebGPU 28 of 37, Radeon WebGL 0, Radeon WebGPU 0; the kit (trace items 1-4 and 8) done on GTX WebGL for animatedSprite, ballsHeavy, bigWorldCull, bigWorldCullStatic; sweep 3 scenes. The cut search (sunShadowMap, GTX WebGPU) is redone on resume. Every step now takes the lock with a guard (no other benchmark alive, CPU under 35 %). liquidFunStress' cells above water=1.33 draw at most 20 000 particles (N-693, the scene's cap): its physics edge stands, its renderer load is understated; redo those cells after N-693. lpcCrowd's edge (179 000 characters) is memory: Box2D plus the engine block pass 2 048 MB (N-685's error says so; E-678). Next: finish the cells, kit and sweep; the report reports/EDGE_MAP_2026-12.md; stage-4 rows for uncovered edges."
+    },
+    {
+      "id": "R-2958",
+      "date": "2026-12-17",
+      "time": "18:09",
+      "timeFrom": "recorded",
+      "title": "N-692: three behavioural tests written on branch n692, not merged",
+      "verdict": "note",
+      "text": "**note** Done on branch n692 at f9664fb8 (worktree D:/xampp/htdocs/weed-n692), not merged (the owner's 12-17 cut: close only what was near done). Three behavioural tests, each failing when its wiring is removed: keyedCustomLayersPixi.test.js (the empty render-target layer gets _rtEmptyContainer), meshLookAndSpawn.test.js (a look set at init flips V as the backend needs; tests/helpers/meshLayerScene.mjs takes a layer config and a before-init hook), new computeLayerInit.test.js (the compute look source is 'external' and not collected). Next: both suites, merge, record kept-hygiene, remove the worktree (its node_modules is a junction to the main folder's: rmdir it first)."
     }
   ],
   "leads": [
