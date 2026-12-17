@@ -26,8 +26,11 @@
  *   node tests/bench/profileSceneSweep.mjs [--pass cpu|deopt|heap|code|boot] [--set demos|stress|all]
  *        [--only name,name] [--warmup-ms 6000] [--duration-ms 8000] [--out tests/results/wasm-q1b]
  *        [--inventory-only] [--keep-traces] [--browser firefox] [--dist] [--query k=v&k=v] [--cpu-from <dir>]
+ *        [--channel chrome|chromium]
  *
  * --query goes to every scene of the run, after its own SCENE_ARGS (with --only, one scene's knob: Predator's crowd=2.5).
+ * --channel goes to the runner of the cpu, deopt and code passes: chrome (its default, the installed Chrome) draws on the
+ * GTX 1650 here, chromium (Playwright's) on the Radeon iGPU.
  *
  * The boot pass only starts each scene and checks it ran (exit status, page errors), in --browser's browser; with
  * --dist on the dist/ bundle (weed.bundle.esm.min.js, which must be fresh), not the source.
@@ -143,7 +146,7 @@ function runScene(file, dir, opts, extra = [], { traceCpu = true } = {}) {
     bench('runIntegratedWorkerBenchmark.mjs'), '--src', '--headed', ...(traceCpu ? ['--trace-cpu'] : []), '--no-collect-detailed-stats',
     '--scene', file, '--scene-export', sceneExport(file), '--warmup-ms', String(opts.warmupMs),
     '--duration-ms', String(opts.durationMs), '--output', path.join(dir, 'stress.json'),
-    ...sceneArgs(name, opts), ...extra,
+    ...(opts.channel ? ['--channel', opts.channel] : []), ...sceneArgs(name, opts), ...extra,
   ], opts);
   fs.writeFileSync(path.join(dir, 'run.log'), `${run.stdout || ''}\n${run.stderr || ''}`);
   return run;
@@ -385,6 +388,7 @@ function main() {
     timeoutMs: Number(args['timeout-ms'] ?? 180000),
     keepTraces: Boolean(args['keep-traces']),
     browser: args.browser ? String(args.browser) : '',
+    channel: args.channel ? String(args.channel) : '',
     dist: Boolean(args.dist),
     cpuFrom: '',
   };
