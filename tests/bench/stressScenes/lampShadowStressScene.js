@@ -91,9 +91,10 @@ export class LampShadowStressScene extends Scene {
       walker: '/demos/img/bola.png',
     },
   };
+  // The pools hold today's 256 lamps and 20 000 walkers, and grow with the knobs past them (the map of edges' searches).
   static entities = [
-    [StressLamp, 256],
-    [StressWalker, 20000],
+    [StressLamp, Math.max(256, LAMPS)],
+    [StressWalker, Math.max(20000, WALKERS)],
     [StressBlock, Math.max(1, VOLUMES)],
   ];
 

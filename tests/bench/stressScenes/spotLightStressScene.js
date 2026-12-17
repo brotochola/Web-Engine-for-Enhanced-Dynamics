@@ -99,8 +99,9 @@ export class SpotLightStressScene extends Scene {
       terrain: { json: '/demos/map_n_flowfield/tilemap.json', png: '/demos/img/tilemap/2.png' },
     },
   };
+  // The cars' pool holds today's 256 and grows with `?cars=` past it (the map of edges' searches).
   static entities = [
-    [SpotCar, 256],
+    [SpotCar, Math.max(256, CARS)],
     [SpotProp, 2048],
   ];
 

@@ -53,7 +53,7 @@ test('the host weighs a skinned polygon by the area Box2D uses', () => {
       const slot = fn('create_body')(worldId, 1, x, 0, 0, 0, 0, 0, 0, 0, 0, 1, -1);
       heap.fill(0);
       heap.set(verts);
-      fn('body_add_shape_polygon')(slot, ptr, verts.length / 2, 0, 0, r);
+      fn('body_add_shape_polygon')(slot, ptr, verts.length / 2, 0, 0, r, 0.6, 0, 0, 0, 1, 0xffffffff, 0);
       fn('body_set_density')(slot, 1);
       fn('body_apply_linear_impulse_center')(slot, 1000, 0, 1);
       cases.push({ name, r, slot, verts });

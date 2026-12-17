@@ -59,6 +59,8 @@ function makeSession(fn, memory) {
   const ptr = fn('malloc')(8 * 4);
   const heap = new Float32Array(memory.buffer, ptr, 8);
   const add = fn('body_add_shape_polygon');
+  // Box2D's default shape: friction 0.6, restitution 0, solid, no hit events, category 1, every mask bit, group 0.
+  const DEFAULT_MATERIAL = [0.6, 0, 0, 0, 1, 0xffffffff, 0];
   const clear = fn('body_clear_shapes');
   const step = fn('step_world');
   const counterOff = fn('get_counters_byte_offset')();
@@ -74,7 +76,7 @@ function makeSession(fn, memory) {
       heap[5] = 0.4;
       heap[6] = x;
       heap[7] = 0.4;
-      add(slot, ptr, 4, 0, 0, 0);
+      add(slot, ptr, 4, 0, 0, 0, ...DEFAULT_MATERIAL);
     }
   }
 

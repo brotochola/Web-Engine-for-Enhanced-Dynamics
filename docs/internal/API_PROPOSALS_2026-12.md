@@ -13,7 +13,7 @@ done and what is left; only 3a (keep the chain or not) and the tail of 3d ask fo
 
 | # | Decision | Recommendation |
 |---|---|---|
-| 1 | DX-QUERYHOOK | Shape A: one hook `onPhysicsQuery(requestId, count, hits)`, no tag component, the game's own request id, the hits in one reused buffer per worker |
+| 1 | DX-QUERYHOOK | Shape A: one hook `onPhysicsQuery(requestId, count, hits)`, no tag component, the game's own request id, the hits in one reused buffer per worker. **Built 2026-12-17 (shape A)** |
 | 2 | DX-GRIDQUERY | `Grid.queryAABB(x0, y0, x1, y1, out, mask)`: Box2d.queryAABB's name, corners and count |
 | 3a | The emitter's with* chain | Keep the chain as fixed on 12-14 |
 | 3b | `channel` or "bus" | `channel` (done); the inside's "bus" swept in one mechanical commit |
@@ -117,6 +117,29 @@ and the `'auto'` size can read whether any type defines the hook.
 
 **Recommendation: A**, because one hook covers every kind, the game's own constant tells two queries of one entity apart
 with no field to keep, and a tag would add a component that the engine has no use for.
+
+**Chosen and built, 2026-12-17: shape A** (the owner left the choice to us). The names above are the shipped ones;
+the guide's PHYSICS.md "Queries answered next frame" is the user's page. What differs from the text above:
+
+- The ring (`src/box2d/box2dQueryRingImpl.js`) is three banks a logic worker, each with its requests, their answers and
+  their hits, instead of a request region and an answer area: one bank filled, one posted, one answered and not yet
+  heard. A bank's state word hands it over, so each side writes only a bank it holds. Physics answers in
+  `weedjsPost.js`'s `query-ring` block, woken by `physicsHostImpl.js`'s query wake and its pump after each step; the
+  logic worker calls the hooks at the start of its next frame, after the collision hooks and before the ticks.
+- Hits: 8 a request (8 192 at the 1 024 requests of `'auto'`, about 540 KB a logic worker). A bank's requests share
+  them, each an even share of what the ones before it left, so one request alone may keep them all. `count` is the hits
+  kept, not the hits found.
+- The filter reaches Box2D as two int32 and the request's floats are read from the ring where Box2D's call takes them:
+  passed as arguments they were boxed (physics' service 362 → 17 B a frame for 48 requests, heapSampleWorkers).
+- A call returns false, warned once, when the frame's requests pass `physics.queryRingCapacity` or all three banks wait
+  for physics; the sittings saw one such warning in one run of eight, at a run's start.
+
+Measured on this PC (headed Chrome, one build, the sync forms against `?queries=nextFrame`, 4 pairs each):
+liquidFunQueryStressScene (48 LiquidFun queries a tick): logic0 waited 7.4-10.4 ms a frame with the sync forms and
+0.11-0.26 ms with the next-frame forms (its STEP_MS 7.4-10.2 → 0.15-0.28 ms); physics' step +2.1 % paired, 2 pairs of 4
+worse (cv 17 %: even). rayVsBox2dStressScene's RayVsBox2dBoxSingleHeavyScene (1 536 castRayClosest a tick): logic0
+STEP_MS 9.0-12.2 → 0.34-0.38 ms (its wait 6.9-9.7 → 0.12-0.14); physics' query wake 5.6-6.7 → 3.3-3.8 ms a frame
+(paired -41.9 %, 0 of 4 worse). heapSampleWorkers: logic allocates nothing for the queries.
 
 ## 2. DX-GRIDQUERY: a box query on WeedJS's own grid
 

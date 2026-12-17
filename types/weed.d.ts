@@ -671,6 +671,13 @@ export type SceneConfig = Record<string, unknown> & {
      * with the next power of two at or above it.
      */
     contactRingCapacity?: number | 'auto';
+    /**
+     * DX-QUERYHOOK: the physics queries each logic worker may ask a frame with the `...NextFrame` calls
+     * ({@link Box2d.queryAABBNextFrame} and the rest), answered through `onPhysicsQuery`. `'auto'` (default): `1024`
+     * when any entity type defines `onPhysicsQuery`, else `0` (no rings). A frame's requests share 8 hits a request:
+     * each keeps at most an even share of what the ones before it left. A call past the frame's capacity returns false.
+     */
+    queryRingCapacity?: number | 'auto';
     /** MPSC transform/velocity/rotation command ring capacity (boot-time only; default `4096`; rounded up to a power of two). */
     commandRingCapacity?: number;
     /**
@@ -2190,6 +2197,14 @@ export declare class GameObject {
   onJointBreak(jointIndex: number, entityA: number, entityB: number): void;
   static onJointBreak?(entityIndex: number, jointIndex: number, entityA: number, entityB: number): void;
   /**
+   * The answer to a query this entity asked with Box2d.queryAABBNextFrame, overlapCircleNextFrame,
+   * castRayClosestNextFrame, castRayAllNextFrame, LiquidFun.queryAABBNextFrame or rayCastNextFrame: the request id it
+   * gave, the hits found and kept, and the worker's reused hits (read them during the call). None after a despawn. Runs
+   * on the logic worker that asked, before the ticks, the frame after (two when physics' step outlasts a frame).
+   */
+  onPhysicsQuery(requestId: number, count: number, hits: PhysicsQueryHits): void;
+  static onPhysicsQuery?(entityIndex: number, requestId: number, count: number, hits: PhysicsQueryHits): void;
+  /**
    * Needs CameraInOutListener. The camera's view now holds the entity. Runs on a logic worker, after its tick (after
    * the ticks for a type without tick()).
    */
@@ -2626,6 +2641,21 @@ export interface Box2dRayHit {
   hitY: number;
 }
 
+/**
+ * DX-QUERYHOOK: the hits `onPhysicsQuery(requestId, count, hits)` gets: its logic worker's own, reused by every answer
+ * (read them during the call). The first `count` of each array hold the answer.
+ */
+export interface PhysicsQueryHits {
+  /** The entity of each hit (Box2D's queries); the particle's index (LiquidFun's). */
+  readonly index: Int32Array;
+  /** Rays only: where along the ray (0 at its origin, 1 at its end). */
+  readonly fraction: Float32Array;
+  /** Rays only: the hit point, px. */
+  readonly x: Float32Array;
+  /** Rays only: the hit point, px. */
+  readonly y: Float32Array;
+}
+
 /** One shape a `Box2d.castRayAll` ray crossed. */
 export interface Box2dRayAllHit {
   entityIndex: number;
@@ -2687,6 +2717,54 @@ export declare class Box2d {
     out?: Box2dRayAllHit[] | null,
     filter?: Box2dFilter,
   ): Promise<Box2dRayAllHit[]>;
+  /**
+   * No wait, nothing allocated (logic workers): the entities in the box come to entity `entityIndex`'s
+   * `onPhysicsQuery(requestId, count, hits)` in `hits.index`, on this logic worker before the ticks, the frame after (two
+   * when physics' step outlasts a frame). `requestId`: the game's own int32, handed back as given. Throws when the
+   * entity's class has no `onPhysicsQuery`, and on the main thread (use {@link Box2d.queryAABBAsync}). False when it
+   * could not be queued this frame (`physics.queryRingCapacity`, or physics two frames behind).
+   */
+  static queryAABBNextFrame(
+    entityIndex: number,
+    requestId: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    filter?: Box2dFilter,
+  ): boolean;
+  /** As {@link Box2d.queryAABBNextFrame}, for a circle. */
+  static overlapCircleNextFrame(
+    entityIndex: number,
+    requestId: number,
+    cx: number,
+    cy: number,
+    radius: number,
+    filter?: Box2dFilter,
+  ): boolean;
+  /**
+   * As {@link Box2d.queryAABBNextFrame}, for the closest shape along a ray (`dx, dy` a displacement): `count` 0 or 1;
+   * the hit's entity in `hits.index[0]`, its `fraction`, `x` and `y`.
+   */
+  static castRayClosestNextFrame(
+    entityIndex: number,
+    requestId: number,
+    ox: number,
+    oy: number,
+    dx: number,
+    dy: number,
+    filter?: Box2dFilter,
+  ): boolean;
+  /** As {@link Box2d.castRayClosestNextFrame}, every shape the ray crosses (in the order Box2D finds them). */
+  static castRayAllNextFrame(
+    entityIndex: number,
+    requestId: number,
+    ox: number,
+    oy: number,
+    dx: number,
+    dy: number,
+    filter?: Box2dFilter,
+  ): boolean;
   static explode(
     optsOrX:
       | {
@@ -6237,6 +6315,13 @@ export declare class LiquidFun {
   static rayCast(x1: number, y1: number, x2: number, y2: number, out?: unknown): unknown;
   /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
   static rayCastAsync(x1: number, y1: number, x2: number, y2: number, out?: unknown): Promise<unknown>;
+  /**
+   * No wait, nothing allocated (logic workers): the particles in the box (at most 4096) come to entity `entityIndex`'s
+   * `onPhysicsQuery(requestId, count, hits)` in `hits.index`, as {@link Box2d.queryAABBNextFrame}'s answer comes.
+   */
+  static queryAABBNextFrame(entityIndex: number, requestId: number, x0: number, y0: number, x1: number, y1: number): boolean;
+  /** As {@link LiquidFun.queryAABBNextFrame}, the particles the segment from (x1, y1) to (x2, y2) crosses. */
+  static rayCastNextFrame(entityIndex: number, requestId: number, x1: number, y1: number, x2: number, y2: number): boolean;
   /** Packed user-data bits on one particle. */
   static setUserData(index: number, bits: number): void;
   /** Fire-and-forget: add `add` to the low 8 bits of each of the first `count` indices (clamped at 255). One ring slot; overwrites a pending list not yet drained. False when nothing was queued. */

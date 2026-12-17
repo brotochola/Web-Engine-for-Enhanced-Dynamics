@@ -200,7 +200,7 @@ export class Mine extends GameObject {
 
 ## Box2D ray and overlap queries (`Box2d`)
 
-These ask the physics worker (Box2D fixtures), not the spatial grid. The sync forms block with `Atomics.wait` and run on logic workers; the `Async` forms return a Promise and run on the main thread (the Scene) and on logic workers. Physics steps while logic runs, so a sync call that lands mid-step waits for the step to end: up to about one physics step a frame (a LiquidFun stress scene's logic waited 5.34 ms a frame for its queries, against 1.28 ms in v0.20.0). With many casts a frame, or a heavy physics step, use `castRayClosestBatch` (one wait for up to 4096 rays), an `Async` form (no wait; the hit comes in a later tick) or `Ray` above, which waits for no worker. [Physics](./PHYSICS.md#gameplay-queryaabb) has the rules, among them one form per query on a worker. `dx, dy` is a **displacement** from the origin, not an end point. `filter` is `{ categoryBits?, maskBits? }`; it is **not** the `Ray` layer `mask`.
+These ask the physics worker (Box2D fixtures), not the spatial grid. The sync forms block with `Atomics.wait` and run on logic workers; the `Async` forms return a Promise and run on the main thread (the Scene) and on logic workers. Physics steps while logic runs, so a sync call that lands mid-step waits for the step to end: up to about one physics step a frame (a LiquidFun stress scene's logic waited 5.34 ms a frame for its queries, against 1.28 ms in v0.20.0). With many casts a frame, or a heavy physics step, use `castRayClosestBatch` (one wait for up to 4096 rays), an `Async` form (no wait; the hit comes in a later tick), a `NextFrame` form (no wait and nothing allocated: the hit comes to the entity's `onPhysicsQuery` the next frame, [Physics](./PHYSICS.md#queries-answered-next-frame-onphysicsquery)) or `Ray` above, which waits for no worker. [Physics](./PHYSICS.md#gameplay-queryaabb) has the rules, among them one form per query on a worker. `dx, dy` is a **displacement** from the origin, not an end point. `filter` is `{ categoryBits?, maskBits? }`; it is **not** the `Ray` layer `mask`.
 
 | Call | Returns |
 | --- | --- |
@@ -209,6 +209,8 @@ These ask the physics worker (Box2D fixtures), not the spatial grid. The sync fo
 | `Box2d.castRayClosestBatch(count, rays, entities, filter?)` | Casts `count` rays (at most 4096); `rays` is interleaved `ox, oy, dx, dy`; `entities[i]` gets the hit id or `-1`; returns how many were cast |
 | `Box2d.castRayAll(ox, oy, dx, dy, out?, filter?)` | `out` (an array, or a new one) filled with `{ entityIndex, fraction, hitX, hitY }`, one per shape crossed; objects already in `out` are reused |
 | `Box2d.castRayAllAsync(...)` | Promise of the same |
+| `Box2d.castRayClosestNextFrame(entity, id, ox, oy, dx, dy, filter?)` | No wait: 0 or 1 hit to the entity's `onPhysicsQuery(id, count, hits)` next frame (`hits.index`, `fraction`, `x`, `y`) |
+| `Box2d.castRayAllNextFrame(entity, id, ox, oy, dx, dy, filter?)` | The same, one hit per shape crossed |
 | `Box2d.queryAABB(x0, y0, x1, y1, out, filter?)` | Number of entities found; `out` must be an `Int32Array` |
 | `Box2d.overlapCircle(cx, cy, radius, out, filter?)` | Number of entities found; `out` must be an `Int32Array` |
 

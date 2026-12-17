@@ -74,7 +74,8 @@ const FIELDS = [
 /**
  * Sibling SAB: Float32 zoom/x/y/rotation + Int32 poseReady (not stuffed in a float) + Int32 E-197 latency stamp + Uint32
  * DX-GPUANIM phase 4 animation clock (the clock time the frame's sprite frames were picked at: the GPU picks a keyed
- * sprite's frame at the same one), then (LW-6) the light pass's inputs in doubles (QUEUE_LIGHT).
+ * sprite's frame at the same one), then (LW-6) the light pass's inputs in doubles (QUEUE_LIGHT), then (N-684) the frame's
+ * particle clock, a double.
  */
 export const RENDER_QUEUE_POSE_READY_OFFSET = 16;
 const RENDER_QUEUE_STAMP_OFFSET = 20;
@@ -89,7 +90,14 @@ export const RENDER_QUEUE_LIGHT_INPUTS_OFFSET = 32;
  */
 export const QUEUE_LIGHT = Object.freeze({ ZOOM: 0, X: 1, Y: 2, ROTATION: 3, CANVAS_W: 4, CANVAS_H: 5, PIECES: 6 });
 export const RENDER_QUEUE_LIGHT_INPUT_DOUBLES = 7;
-export const RENDER_QUEUE_CAMERA_BYTES = RENDER_QUEUE_LIGHT_INPUTS_OFFSET + RENDER_QUEUE_LIGHT_INPUT_DOUBLES * 8;
+/**
+ * N-684: the sim clock (ms) the frame's particles are drawn at: the clock of the logic frames whose poses its collect read
+ * (latencyStamp.js logicDone, the least of the logic workers'), so a particle emitted by a later logic frame, at a later
+ * place, is not born yet in it (the renderer draws a particle from its birth on). NaN: no logic frame out yet, or no
+ * logic worker: the renderer draws at its own clock.
+ */
+export const RENDER_QUEUE_PARTICLE_CLOCK_OFFSET = RENDER_QUEUE_LIGHT_INPUTS_OFFSET + RENDER_QUEUE_LIGHT_INPUT_DOUBLES * 8;
+export const RENDER_QUEUE_CAMERA_BYTES = RENDER_QUEUE_PARTICLE_CLOCK_OFFSET + 8;
 
 /**
  * renderQueueSync's int32 words: [0] the newest published frame, [1] the frame Pixi gave back last, [2] (LW-6) the frame
@@ -106,7 +114,7 @@ export const RENDER_QUEUE_SYNC_BYTES = RENDER_QUEUE_SYNC_INTS * 4;
 /**
  * @param {SharedArrayBuffer|null|undefined} sab
  * @returns {{ camera: Float32Array, poseReady: Int32Array, stamp: Int32Array|null, animClock: Uint32Array|null,
- *   lightInputs: Float64Array|null }|null}
+ *   lightInputs: Float64Array|null, particleClock: Float64Array|null }|null}
  */
 export function createRenderQueueCameraViews(sab) {
     if (!sab) return null;
@@ -118,6 +126,9 @@ export function createRenderQueueCameraViews(sab) {
         animClock: sab.byteLength >= RENDER_QUEUE_ANIM_CLOCK_OFFSET + 4 ? new Uint32Array(sab, RENDER_QUEUE_ANIM_CLOCK_OFFSET, 1) : null,
         lightInputs: sab.byteLength >= lightEnd
             ? new Float64Array(sab, RENDER_QUEUE_LIGHT_INPUTS_OFFSET, RENDER_QUEUE_LIGHT_INPUT_DOUBLES)
+            : null,
+        particleClock: sab.byteLength >= RENDER_QUEUE_PARTICLE_CLOCK_OFFSET + 8
+            ? new Float64Array(sab, RENDER_QUEUE_PARTICLE_CLOCK_OFFSET, 1)
             : null,
     };
 }

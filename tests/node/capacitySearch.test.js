@@ -298,9 +298,11 @@ test('every catalogued scene is a file that exports its class, under its own key
 test("the shadow entries are heavy Predator's lights at crowd 2, their knob the one left out", () => {
   const keys = (q) => Object.fromEntries(new URLSearchParams(q));
   const heavy = keys(CAPACITY_SCENES.predatorHeavy.query);
+  // predatorShadows lifts Predator's 3 shadows an entity, so its knob alone sets the stamps a light.
+  const extra = { predatorShadows: { shadowsPerEntity: '0' }, predatorShadowLights: {} };
   for (const key of ['predatorShadows', 'predatorShadowLights']) {
     const def = CAPACITY_SCENES[key];
-    const want = { ...heavy, crowd: '2' };
+    const want = { ...heavy, crowd: '2', ...extra[key] };
     delete want[def.knob];
     assert.deepEqual(keys(def.query), want, key);
   }

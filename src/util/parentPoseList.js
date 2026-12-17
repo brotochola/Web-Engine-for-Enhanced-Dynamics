@@ -86,8 +86,9 @@ export function listParents(counts, words, n, out) {
  * (`view[4]`: the screen px a px of height lifts it, in world px), fall in [view[0], view[2]] × [view[1], view[3]] (the
  * view grown by the cull margin and the attached reach `view[5]`; a parent drawn larger than 1 grows it by reach · (its
  * larger |scale| − 1), as its decorations reach that much farther), with its drawn pose and key from
- * `source._storeParentPose(p, out)` (out[KEY], X, Y, ROT_C, ROT_S and FOOT), its Transform.z, and its drawn scale: the
- * sprite's (cols.sActive), else a .lpc character's (cols.lpActive), else an Adobe Animate one's (cols.aaActive), else 1, 1.
+ * `source._storeParentPose(p, out)` (out[KEY], X, Y, ROT_C, ROT_S and FOOT; Z too, else its Transform.z), and its
+ * drawn scale: the sprite's (cols.sActive), else a .lpc character's (cols.lpActive), else an Adobe Animate one's
+ * (cols.aaActive), else 1, 1.
  * A parent without a sprite, or whose sprite is culled, hidden or on another layer, is listed all the same; an inactive
  * one is not. Every word is compared with what the buffer held (two queue frames ago): returns 1 when the list is the
  * same, word for word, else 0.
@@ -149,8 +150,9 @@ export function writeParentPoseList(list, parents, n, view, cols, source) {
     if (k >= cap) break;
     diff |= entity[k] ^ p;
     entity[k] = p;
-    source._storeParentPose(p, out);
+    // N-678: its Transform.z unless the source gives the z it was drawn at.
     out[5] = z;
+    source._storeParentPose(p, out);
     out[7] = sx;
     out[8] = sy;
     const o = k * PARENT_POSE_FLOATS;

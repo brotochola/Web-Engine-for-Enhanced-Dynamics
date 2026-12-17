@@ -9,7 +9,8 @@
  * before the workers start), so one atomic store or load carries it. 0 is no stamp. It covers 59 hours.
  *
  * The stamp buffer (LATENCY_STAMP_BYTES): f64 the base (wall ms) at byte 0, i32 the newest input at index
- * STAMP_INPUT, i32 the newest input logic has acted on at STAMP_LOGIC.
+ * STAMP_INPUT, i32 the newest input logic has acted on at STAMP_LOGIC; then (N-684) one f64 per logic worker, the
+ * frame clock of its last frame out (logicDone).
  */
 import { TIME_ORIGIN } from './frameClock.js';
 import { onSceneReset } from './sceneReset.js';
@@ -23,17 +24,33 @@ export function wallMs() {
   return TIME_ORIGIN + performance.now();
 }
 
-/** The scene's stamp buffer, its base the wall time now. */
-export function createLatencyStampBuffer() {
-  const sab = new SharedArrayBuffer(LATENCY_STAMP_BYTES);
+/**
+ * The scene's stamp buffer, its base the wall time now, and (N-684) a frame clock for each of its `logicWorkers` logic
+ * workers: NaN until that worker's first frame is out.
+ * @param {number} [logicWorkers]
+ */
+export function createLatencyStampBuffer(logicWorkers = 0) {
+  const n = logicWorkers > 0 ? logicWorkers | 0 : 0;
+  const sab = new SharedArrayBuffer(LATENCY_STAMP_BYTES + 8 * n);
   new Float64Array(sab, 0, 1)[0] = wallMs();
+  new Float64Array(sab, LATENCY_STAMP_BYTES, n).fill(NaN);
   return sab;
 }
 
-/** Views of a stamp buffer, or null. */
+/**
+ * Views of a stamp buffer, or null. N-684, `logicDone`: logic worker w's [w] is the sim clock (Time.simNowMs) its last
+ * frame ran at, written once that frame is out (its ticks have moved what they move and its followers have emitted
+ * there, logicWorker.js afterUpdate). The least of them is the clock of the poses logic has finished: pre-render, which
+ * reads it before its collect, draws its frame's particles at it (renderQueueLayout.js particleClock), so a particle
+ * born in a later logic frame, at a later place, waits for the frame that draws its entity there.
+ */
 export function bindLatencyStamp(sab) {
   if (!sab || sab.byteLength < LATENCY_STAMP_BYTES) return null;
-  return { base: new Float64Array(sab, 0, 1)[0], i32: new Int32Array(sab, 0, LATENCY_STAMP_BYTES >> 2) };
+  return {
+    base: new Float64Array(sab, 0, 1)[0],
+    i32: new Int32Array(sab, 0, LATENCY_STAMP_BYTES >> 2),
+    logicDone: new Float64Array(sab, LATENCY_STAMP_BYTES, (sab.byteLength - LATENCY_STAMP_BYTES) >> 3),
+  };
 }
 
 /** Now as a stamp (tenths of a ms since the base, at least 1). */

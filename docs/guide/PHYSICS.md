@@ -346,6 +346,9 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
 | Scene (main), logic  | `Box2d.overlapCircleAsync(...)`                     | Async                                                    |
 | Logic                | `Box2d.castRayAll(ox, oy, dx, dy, out?, filter?)`   | Sync; borrowed `{ entityIndex, fraction, hitX, hitY }[]` |
 | Scene (main), logic  | `Box2d.castRayAllAsync(...)`                        | Async                                                    |
+| Logic (an entity)    | `Box2d.queryAABBNextFrame(entity, id, x0, y0, x1, y1, filter?)` | No wait: the entity's `onPhysicsQuery`, next frame |
+| Logic (an entity)    | `Box2d.overlapCircleNextFrame(entity, id, cx, cy, radius, filter?)` | No wait, as above                          |
+| Logic (an entity)    | `Box2d.castRayClosestNextFrame` / `castRayAllNextFrame(entity, id, ox, oy, dx, dy, filter?)` | No wait, as above |
 
 - `out` must be `Int32Array` (`queryAABB` / `overlapCircle`). Each entity appears once, however many of its shapes overlap. Return value = entities found; written slots = `min(count, out.length)`.
 - The WASM collects at most 512 bodies per query (`get_query_capacity`) and stops looking once it has them. A query that reaches it warns once, and the bodies past it are not listed: query a smaller area. `castRayAll` reports one hit per shape the ray crosses, so a compound body can appear more than once.
@@ -364,7 +367,8 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
   and the answer comes when physics gives it, for a later tick (example below). On one worker, use one form per query:
   a sync call made while the same worker's `...Async` call of that query is unanswered throws (it could never be
   answered: only that worker can free the slot). `castRayClosest`, `castRayClosestBatch` and `castRayClosestAsync` are one query here;
-  so are all four of LiquidFun's. For queries every frame, prefer WeedJS's own, which run on the calling thread
+  so are all four of LiquidFun's. An entity that asks every frame is best served by the `...NextFrame` forms below:
+  no wait and nothing allocated. For queries every frame, WeedJS's own also run on the calling thread
   and wait for no worker: `Ray` ([RAYCASTING.md](./RAYCASTING.md)) casts against the colliders' shapes on the spatial
   grid, with a layer mask, and the neighbour lists (`this.getNeighbor(k)`, `Grid.getNeighbor(i, k)`:
   [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)) say who is near an entity, and `Grid.queryAABB` / `Grid.overlapCircle`
@@ -406,6 +410,67 @@ export class Radar extends GameObject {
 }
 ```
 
+### Queries answered next frame: `onPhysicsQuery`
+
+An entity asks with a `...NextFrame` form and goes on; physics answers between its steps, from the world it last
+published, and on the same logic worker, before the next frame's ticks (beside the collision hooks), the engine calls the
+entity's `onPhysicsQuery(requestId, count, hits)`. Nothing waits and nothing is allocated a query: the requests go in a
+ring of the worker's own, the answers come back in it, and `hits` is the worker's one reused buffer.
+
+| Call (logic workers)                                               | `hits` holds                                  |
+| ------------------------------------------------------------------ | --------------------------------------------- |
+| `Box2d.queryAABBNextFrame(entity, id, x0, y0, x1, y1, filter?)`    | `index`: the entities, each once                |
+| `Box2d.overlapCircleNextFrame(entity, id, cx, cy, radius, filter?)` | `index`: the entities, each once                |
+| `Box2d.castRayClosestNextFrame(entity, id, ox, oy, dx, dy, filter?)` | 0 or 1 hit: `index`, `fraction`, `x`, `y`       |
+| `Box2d.castRayAllNextFrame(entity, id, ox, oy, dx, dy, filter?)`   | one hit per shape crossed: `index`, `fraction`, `x`, `y` |
+| `LiquidFun.queryAABBNextFrame(entity, id, x0, y0, x1, y1)`         | `index`: the particles (at most 4096)          |
+| `LiquidFun.rayCastNextFrame(entity, id, x1, y1, x2, y2)`           | `index`: the particles the segment crosses      |
+
+- `entity` is the asking entity's index (`this.index`); its class must define `onPhysicsQuery` (a call for one that does
+  not throws, so a typo shows). `id` is the game's own int32, handed back as given: a constant per question, or a ray's
+  place in a fan. The static form `static onPhysicsQuery(entityIndex, requestId, count, hits)` needs no instance.
+- `count` is how many hits `hits` holds; read them during the call (the next answer reuses the arrays). `fraction` is
+  along the ray (0 at its origin, 1 at its end); `x`, `y` the hit point, px. The rays fill those three; the others only
+  `index`. A frame's requests share the worker's hits (8 a request at the capacity): each keeps at most an even share
+  of what the ones before it left, so a request asked alone may keep them all, and a box over a crowd keeps its share.
+- One frame late, two when physics' step outlasts a logic frame. An entity despawned (or its slot reused) before its
+  answer gets none. Requests are answered in the order they were asked.
+- `physics.queryRingCapacity`: the requests a logic worker may ask a frame, `'auto'` by default (1024 when a type
+  defines `onPhysicsQuery`, no rings otherwise: about 540 KB a logic worker, 8 hits a request on average). A call past
+  it, or while physics is two frames behind, returns false and warns once; ask again next frame.
+- The page (the Scene's own code on the main thread) has no entity to call back: there a `...NextFrame` call throws and
+  names the `...Async` form to use.
+
+```javascript
+import { GameObject, Box2d, LiquidFun, RigidBody, Collider } from '@weed.js/engine';
+
+const AHEAD = 0; // the game's own request ids
+const AROUND = 1;
+const WALLS = { categoryBits: 1, maskBits: 1 << 3 }; // made once, not per query
+
+export class Dog extends GameObject {
+  static components = [RigidBody, Collider];
+
+  onSpawned() {
+    this.wet = false;
+  }
+
+  tick() {
+    Box2d.castRayClosestNextFrame(this.index, AHEAD, this.x, this.y, this.vx * 0.5, this.vy * 0.5, WALLS);
+    LiquidFun.queryAABBNextFrame(this.index, AROUND, this.x - 20, this.y - 20, this.x + 20, this.y + 20);
+  }
+
+  // Before the ticks, the frame after. `hits` is the worker's, reused: read it during the call.
+  onPhysicsQuery(requestId, count, hits) {
+    if (requestId === AHEAD) {
+      if (count > 0 && hits.fraction[0] < 0.5) this.vx = -this.vx;
+    } else {
+      this.wet = count > 0;
+    }
+  }
+}
+```
+
 ### LiquidFun QueryAABB / RayCast
 
 Same single-flight SAB pattern for particle indices (`liquidFunQuerySab`).
@@ -414,6 +479,7 @@ Same single-flight SAB pattern for particle indices (`liquidFunQuerySab`).
 | ------ | ------------------------------------------- | --------------------------- |
 | Logic  | `LiquidFun.queryAABB` / `rayCast`           | Sync (`Atomics.wait`)       |
 | Main   | `LiquidFun.queryAABBAsync` / `rayCastAsync` | Async (`Atomics.waitAsync`) |
+| Logic (an entity) | `LiquidFun.queryAABBNextFrame` / `rayCastNextFrame` | No wait: the entity's `onPhysicsQuery`, next frame (above) |
 
 See [LiquidFun](./LIQUIDFUN.md). Demo: [`demos/liquidFunQueryScene`](../../demos/liquidFunQueryScene/liquidFunQueryScene.js).
 

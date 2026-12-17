@@ -570,6 +570,8 @@
     movedSab: null,
     hitSab: null,
     jointBreakSab: null,
+    // DX-QUERYHOOK: every logic worker's ring of the queries answered a frame later (null when no type asks).
+    queryRingSab: null,
     bodySyncViews: null,
     transform: null,
     // DX-PARENT: Transform's link region (bindTransformLinks) and its parent column's id width.
@@ -709,6 +711,7 @@
       movedSab: state.movedSab,
       hitSab: state.hitSab,
       jointBreakSab: state.jointBreakSab,
+      queryRingSab: state.queryRingSab,
       eventHeaderBaseIndex: ready.eventHeaderBaseIndex,
       contactBeginBaseIndex: ready.contactBeginBaseIndex,
       contactEndBaseIndex: ready.contactEndBaseIndex,
@@ -799,6 +802,12 @@
     state.jointBreakSab = Box2dJointBreakRing.createJointBreakRingSab(
       jointBreakRingCapacity(state.jointsEnabled ? state.maxJoints | 0 : 0),
     );
+    // DX-QUERYHOOK: a ring a logic worker, physics.queryRingCapacity requests a frame each (0: none, no buffer).
+    state.queryRingSab = Box2dQueryRing.createQueryRingSab(
+      (state.config.logic && state.config.logic.numberOfLogicWorkers) || 1,
+      state.settings.queryRingCapacity | 0,
+    );
+    Box2dQueryRing.bindQueryRingSab(state.queryRingSab, -1);
 
     var s = state.settings;
     var T = state.transform;
@@ -1208,6 +1217,35 @@
 
   function pumpQueryWake() {
     for (var k = 0; k < WAKE_KINDS.length; k++) armQueryWake(WAKE_KINDS[k]);
+    armQueryRingWake();
+  }
+
+  // DX-QUERYHOOK: the logic workers' rings (box2dQueryRingImpl.js), answered between steps: here, after each step (the
+  // pump), and whenever a logic worker posts a frame's requests while physics waits for its next frame.
+  var queryRingWakeArmed = false;
+
+  function armQueryRingWake() {
+    if (queryRingWakeArmed || !state.queryRingSab) return;
+    var rings = global.Box2dQueryRing;
+    // A bank posted since the last service is answered first; the wait is armed on what that service saw.
+    for (var tries = 0; tries < 4; tries++) {
+      if (rings.queryRingsPosted()) {
+        // Mid-step, or Box2D not ready: the pump after the step comes back.
+        if (state._inStep || !state.box2dReady || typeof globalThis.weedjsServiceQueryRings !== 'function') return;
+        var t0 = performance.now();
+        globalThis.weedjsServiceQueryRings();
+        queryWakeMs += performance.now() - t0;
+      }
+      if (rings.armQueryRingWake(onQueryRingPosted)) {
+        queryRingWakeArmed = true;
+        return;
+      }
+    }
+  }
+
+  function onQueryRingPosted() {
+    queryRingWakeArmed = false;
+    armQueryRingWake();
   }
 
   function armQueryWake(kind) {

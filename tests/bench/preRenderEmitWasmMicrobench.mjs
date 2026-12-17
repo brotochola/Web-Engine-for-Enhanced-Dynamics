@@ -204,6 +204,9 @@ function regionList(tex) {
   // E-312: each entity's change frames, statics and texture (bound only by wasmKeyedV2 and wasmKeyedSkip); N-238: and
   // the last frame it was emitted in, three u32 an entity (a kernel from before, two an entity, uses two thirds).
   col('kChange', Uint32Array, 3 * N);
+  // N-677: Transform.lifeEnd, the frame each slot's life last ended in (a tree whose emit checks it binds it, as a scene
+  // does).
+  if (SLOTS.includes('tLifeEnd')) col('tLifeEnd', Int32Array, N);
   return list.map((r) => ({ ...r, owner: 'preRender' }));
 }
 
@@ -273,6 +276,11 @@ export async function setupEmitKernel(opts = {}) {
   worker._renderableType = moved(buffer, regions, 'cType', worker._renderableType, MAX_ITEMS);
   worker._renderableIndex = moved(buffer, regions, 'cIndex', worker._renderableIndex, MAX_ITEMS);
   worker._renderableY = moved(buffer, regions, 'cY', worker._renderableY, MAX_ITEMS);
+  // N-677: no slot's life ended in the frame emitted (the column zeros, the frame 1): every row checked, none hidden.
+  if (SLOTS.includes('tLifeEnd')) {
+    Transform.lifeEnd = new Int32Array(buffer, regions.tLifeEnd.byte, N);
+    worker._drawFrame = 1;
+  }
 
   // Predator's mix.
   const rng = mulberry32(seed);
@@ -388,6 +396,10 @@ export async function setupEmitKernel(opts = {}) {
   at('stashY', qY.byteOffset);
   at('stashRc', qRotC.byteOffset);
   at('stashRs', qRotS.byteOffset);
+  if (SLOTS.includes('tLifeEnd')) {
+    at('tLifeEnd', regions.tLifeEnd.byte);
+    at('eDrawFrame', 1);
+  }
   if (textureSlots === null) {
     at('tSheets', tex.propSheet + 1);
     at('tAnims', nAnims);

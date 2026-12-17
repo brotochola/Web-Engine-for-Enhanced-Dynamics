@@ -50,6 +50,8 @@ function setup({ webgpu = false, lighting = { enabled: true, particleLights: tru
   const px = {
     _useWebGpu: webgpu, _engineShaders: SHADERS, _groundScaleY: 0.5, canvasWidth: 800, canvasHeight: 600,
     _renderZoom: 2, _renderCameraX: 0, _renderCameraY: 0, _renderCameraRot: 0,
+    // N-684: no queue frame's particle clock (the layers read the live one).
+    _queueParticleClock: NaN,
     pixiApp: { renderer: {} },
     assets: { gpuAnimStartSource: Texture.WHITE.source, texLutSource: Texture.WHITE.source, resolveAtlasSource: () => Texture.WHITE.source },
     sortedParticles: { takes: () => false },
