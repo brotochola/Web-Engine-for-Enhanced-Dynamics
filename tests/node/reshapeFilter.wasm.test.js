@@ -1,14 +1,15 @@
 /**
- * N-680: a body re-shaped at run time keeps its collision filter (Collider.collisionLayer, collisionMask,
- * collisionGroupIndex) in Box2D.
+ * N-680, N-681, N-682: a body re-shaped at run time keeps its Collider in Box2D: its filter (collisionLayer,
+ * collisionMask, collisionGroupIndex), its sensor flag (isTrigger), its friction and its restitution.
  *
  * Box2D shapes a compound body one piece at a time (body_add_shape_polygon), and a body that changes between one
- * shape and several gets its shapes cleared and added again (body_add_shape_*): every shape added so is made with
- * b2DefaultShapeDef (category 1, every mask bit, group 0). The entity's filter is set on the body's shapes by
- * body_set_filter. Here weedjsPost.js's body creation and property sync run as shipped, on the shipped wasm, with the
- * dirty flags the engine's own setters publish: a wall on layer 2 that collides with every layer but 0, and a layer 0
- * crate overlapping it, which it must neither stop nor be found by a layer 0 query, before and after the wall changes
- * shape. And a trigger, whose shapes Box2D must make as sensors.
+ * shape and several gets its shapes cleared and added again (body_add_shape_*). Each shape added so must be made with
+ * the entity's material, sensor flag and filter (Box2D cannot make a shape a sensor after it exists); before N-681 they
+ * were made with b2DefaultShapeDef (category 1, every mask bit, group 0, solid, friction 0.6, restitution 0). Here
+ * weedjsPost.js's body creation and property sync run as shipped, on the shipped wasm, with the dirty flags the
+ * engine's own setters publish: a wall on layer 2 that collides with every layer but 0, and a layer 0 crate overlapping
+ * it, which it must neither stop nor be found by a layer 0 query, before and after the wall changes shape; a trigger,
+ * whose shapes must be sensors; and a floor whose friction and restitution must hold after it changes shape.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,7 +55,7 @@ function shippedBodySync(env) {
  * n entities: the engine's columns, its dirty flags, one Box2D world, and `sync(i)`: what syncBodySlot does with the
  * flags the setters published for i (make the body if it has none, then sync its properties).
  */
-function physicsWorld(n) {
+function physicsWorld(n, { gravityY = 0 } = {}) {
   bindWeedColumns(n);
   // The flags word the setters publish to (box2dBodySync.js markBodyDirty), as physics reads it.
   const flagsBuffer = new SharedArrayBuffer(n * 4);
@@ -65,7 +66,7 @@ function physicsWorld(n) {
   });
   const dirtyFlags = new Int32Array(flagsBuffer);
   const { fn, memory } = instantiateBox2dWasm(['body_add_shape_polygon', 'body_set_filter', 'overlap_circle'], { pages: 512 });
-  const worldId = fn('create_world')(0, 0, 100, 30, 0.7, 3, 4000, 1);
+  const worldId = fn('create_world')(0, gravityY, 100, 30, 0.7, 3, 4000, 1);
   assert.ok(worldId, 'create_world failed');
   assert.ok(fn('bind_game_buffers')(n + 8, 0), 'bind_game_buffers failed');
   fn('world_enable_sleeping')(worldId, 0);
@@ -142,6 +143,7 @@ function physicsWorld(n) {
   const slotsByte = fn('get_query_slots_byte_offset')();
   return {
     rbActive,
+    views,
     /** syncBodySlot on i, with the flags the setters published since the last sync. */
     sync(i) {
       const flags = Atomics.exchange(dirtyFlags, i, 0);
@@ -263,11 +265,9 @@ test('a body on a layer, with a mask, keeps its Box2D filter when it changes sha
   assert.deepEqual(differ, []);
 });
 
-test('a trigger (Collider.isTrigger) is a sensor in Box2D as a compound, and after it changes shape', {
-  todo: 'needs a change in the Box2D wrapper (wasm_wrapper.c): body_add_shape_polygon, _box and _circle make each shape with ' +
-    'b2DefaultShapeDef (isSensor false), and Box2D cannot make a shape a sensor once it is made: a compound trigger is solid ' +
-    'from its spawn, and so is a trigger whose shapes are cleared and added again (a box turned compound)',
-}, (t) => {
+test('a trigger (Collider.isTrigger) is a sensor in Box2D as a compound, and after it changes shape', (t) => {
+  // Before N-681 a compound trigger pushed its crate 0.892 px from its spawn, and a box trigger turned compound 1.316 px
+  // after the re-shape: body_add_shape_* made solid shapes.
   const cases = {
     'a box trigger': { spawn: RESHAPES['a box turned into a compound'].spawn },
     'a compound trigger': { spawn: RESHAPES['a compound re-shaped (replacePolygons)'].spawn },
@@ -297,4 +297,101 @@ test('a trigger (Collider.isTrigger) is a sensor in Box2D as a compound, and aft
   });
   bindBodySyncBuffers(null);
   assert.deepEqual(pushed, []);
+});
+
+/** A 400 x 40 floor as two pieces split at `at` px from its centre. */
+const floorPieces = (at) => [[-200, -20, at, -20, at, 20, -200, 20], [at, -20, 200, -20, 200, 20, at, 20]];
+const floorBox = (i) => {
+  Collider.clearFixtures(i);
+  Collider.setShapeType(i, ShapeType.Box);
+  Collider.setSize(i, 400, 40);
+};
+const FLOORS = {
+  'a box (the reference)': { spawn: floorBox },
+  'a compound': { spawn: (i) => assert.ok(Collider.replacePolygons(i, floorPieces(0))) },
+  'a compound re-shaped (replacePolygons)': {
+    spawn: (i) => assert.ok(Collider.replacePolygons(i, floorPieces(0))),
+    reshape: (i) => assert.ok(Collider.replacePolygons(i, floorPieces(-100))),
+  },
+  'a compound turned into a box': {
+    spawn: (i) => assert.ok(Collider.replacePolygons(i, floorPieces(0))),
+    reshape: floorBox,
+  },
+  'a box turned into a compound': { spawn: floorBox, reshape: (i) => assert.ok(Collider.replacePolygons(i, floorPieces(-100))) },
+};
+
+test('a floor keeps its friction and restitution (Collider.friction, restitution) as a compound and after it changes shape', (t) => {
+  // N-682: before N-681 the shapes body_add_shape_* made had Box2D's 0.6 and 0 until a friction setter ran, so a re-shaped
+  // floor lost both, and a compound's default friction was 0.6 where a single shape's is the Collider's 0. Each floor
+  // (static, friction 0.1, restitution 0.5) gets a crate (friction 1) dropped 30 px onto it at 200 px/s after the floor's
+  // last re-shape, under 1000 px/s² of gravity: the crate bounces (restitution max(0, 0.5)) and slides (friction
+  // sqrt(1 x 0.1)) as it does on the plain box floor, made with its material from the start.
+  const names = Object.keys(FLOORS);
+  const n = names.length * 2;
+  const world = physicsWorld(n, { gravityY: 1000 });
+  const pairs = names.map((name, k) => {
+    const floor = 2 * k;
+    const crate = floor + 1;
+    const x = 300 + 600 * k;
+    Transform.active[floor] = 1;
+    Transform.x[floor] = x;
+    Transform.y[floor] = 300;
+    Collider.active[floor] = 1;
+    Collider.setCollisionLayer(floor, 0);
+    Collider.setCollisionMask(floor, ALL);
+    Collider.isTrigger[floor] = 0;
+    Collider.setFriction(floor, 0.1);
+    Collider.setRestitution(floor, 0.5);
+    FLOORS[name].spawn(floor);
+    return { name, floor, crate, x };
+  });
+  for (const { floor } of pairs) world.sync(floor);
+  for (const { name, floor } of pairs) {
+    if (!FLOORS[name].reshape) continue;
+    FLOORS[name].reshape(floor);
+    world.sync(floor);
+  }
+  for (const { crate, x } of pairs) {
+    Transform.active[crate] = 1;
+    Transform.x[crate] = x + 60;
+    Transform.y[crate] = 300 - 20 - 15 - 30; // 30 px over the floor's top
+    Collider.active[crate] = 1;
+    Collider.setCollisionLayer(crate, 0);
+    Collider.setCollisionMask(crate, ALL);
+    Collider.isTrigger[crate] = 0;
+    Collider.setShapeType(crate, ShapeType.Box);
+    Collider.setSize(crate, 30, 30);
+    Collider.setFriction(crate, 1);
+    Collider.setRestitution(crate, 0);
+    world.rbActive[crate] = 1;
+    world.views.vx[crate] = 200;
+    world.views.fixedRotation = world.views.fixedRotation ?? new Uint8Array(n);
+    world.views.fixedRotation[crate] = 1;
+    world.sync(crate);
+  }
+  // Where each crate is after 1/3 s (just after the bounce) and after 1 s (sliding), from its start.
+  const track = pairs.map(() => []);
+  const startX = pairs.map(({ crate }) => world.position(crate)[0]);
+  const startY = pairs.map(({ crate }) => world.position(crate)[1]);
+  for (const steps of [20, 40]) {
+    world.step(steps);
+    pairs.forEach(({ crate }, k) => {
+      const [px, py] = world.position(crate);
+      track[k].push([Number((px - startX[k]).toFixed(2)), Number((py - startY[k]).toFixed(2))]);
+    });
+  }
+  bindBodySyncBuffers(null);
+  const reference = track[0];
+  const differ = [];
+  pairs.forEach(({ name }, k) => {
+    t.diagnostic(`${name}: the crate moved ${JSON.stringify(track[k])} px`);
+    for (let s = 0; s < reference.length; s++) {
+      const dx = Math.abs(track[k][s][0] - reference[s][0]);
+      const dy = Math.abs(track[k][s][1] - reference[s][1]);
+      if (dx > 0.5 || dy > 0.5) differ.push(`${name}: ${JSON.stringify(track[k])} vs ${JSON.stringify(reference)}`);
+    }
+  });
+  // The reference does slow down: friction 0 would carry it 200 px in 1 s.
+  assert.ok(reference[1][0] < 100, `the crate on the box floor slid ${reference[1][0]} px`);
+  assert.deepEqual(differ, []);
 });

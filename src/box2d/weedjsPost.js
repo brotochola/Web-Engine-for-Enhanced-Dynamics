@@ -32,6 +32,7 @@
     'liquidFunQueryImpl.js',
     'liquidFunExtractImpl.js',
     'liquidFunUserDataListImpl.js',
+    'box2dQueryRingImpl.js',
   );
   self.__weedPhysicsLoadMarks.push('siblings loaded', PHYSICS_TIME_ORIGIN + performance.now());
   const drainBox2dCommandRing = Box2dCommandRing.drainCommandRing;
@@ -431,7 +432,12 @@
     // The wrapper writes every slot through bytes of its own memory, where every physics scene has them
     // (box2dEngineBlock.js).
     const heap = Module.HEAPF32.buffer;
-    if (!aliasesHeap(views.px.buffer, heap)) throw new Error('[weedjs-box2d] RigidBody.px is not in the memory of Box2D');
+    if (!aliasesHeap(views.px.buffer, heap)) {
+      // N-685: the engine block (box2dEngineBlock.js) was not placed in Box2D's memory, which the scene's start checks first.
+      throw new Error('[weedjs-box2d] RigidBody.px is not in the memory of Box2D: the engine block was not placed in it. '
+        + 'Box2D\'s memory (physics.wasmMemoryMB) and the block (the render queues and the components in them) must fit '
+        + '2048 MB together: lower physics.wasmMemoryMB or the scene\'s pools (renderer.maxVisibleRenderables, entities).');
+    }
     if (!pose || !pose.sync || !pose.data || pose.data.length !== POSE_SLOTS) return;
     const n = pose.capacity | 0;
     if (!(n > 0)) return;
@@ -1318,6 +1324,9 @@
     return r > 0 ? r : 0;
   }
 
+  // N-681, N-682: a shape added to a body that exists (a compound's pieces, the one shape of a body that had several or
+  // none) is made with the entity's Collider, as create_body_* make theirs: friction, restitution, sensor flag, hit
+  // events and filter. Box2D cannot make a shape a sensor after it exists.
   function addAllFixtures(entityIdx) {
     const F = fixtureViews;
     if (!F || !F.head || !bodyAddShapePolygonFn) return 0;
@@ -1327,13 +1336,25 @@
     let guard = 0;
     const ox = views.offsetX[entityIdx] || 0;
     const oy = views.offsetY[entityIdx] || 0;
+    const skin = polygonSkin(entityIdx);
+    const rawFriction = views.friction[entityIdx];
+    const friction = rawFriction >= 0 ? rawFriction : 0;
+    const restitution = views.restitution[entityIdx] || 0;
+    const sensor = views.isTrigger[entityIdx] !== 0 ? 1 : 0;
+    const hits = views.enableHitEvents[entityIdx] !== 0 ? 1 : 0;
+    const categoryBits = categoryBitsFor(entityIdx) >>> 0;
+    const maskBits = views.collisionMask[entityIdx] >>> 0;
+    const groupIndex = views.collisionGroupIndex[entityIdx] | 0;
     while (cur !== inv && guard++ < maxFixtures) {
       if (F.active[cur]) {
         const count = F.vertCount[cur] | 0;
         if (count >= 3) {
           const base = cur * MAX_POLY_VERTS;
           const ptr = writePolygonToHeapScratch(F.vertexX, F.vertexY, base, count);
-          bodyAddShapePolygonFn(entityIdx, ptr, count, ox, oy, polygonSkin(entityIdx));
+          bodyAddShapePolygonFn(
+            entityIdx, ptr, count, ox, oy, skin,
+            friction, restitution, sensor, hits, categoryBits, maskBits, groupIndex,
+          );
           n++;
         }
       }
@@ -1497,16 +1518,30 @@
     const shape = views.shapeType[i] | 0;
     const offsetX = views.offsetX[i];
     const offsetY = views.offsetY[i];
+    // A shape set in place keeps its own material, sensor flag and filter (their setters change them); one the body
+    // lacked (it had several or none) is made with the Collider's (N-681).
+    const rawFriction = views.friction[i];
+    const friction = rawFriction >= 0 ? rawFriction : 0;
+    const restitution = views.restitution[i] || 0;
+    const sensor = views.isTrigger[i] !== 0 ? 1 : 0;
+    const hits = views.enableHitEvents[i] !== 0 ? 1 : 0;
+    const categoryBits = categoryBitsFor(i) >>> 0;
+    const maskBits = views.collisionMask[i] >>> 0;
+    const groupIndex = views.collisionGroupIndex[i] | 0;
     if (shape === ShapeType.Circle) {
       const radius = views.radius[i];
       if (radius > 0) {
-        bodySetShapeCircleFn(i, radius, offsetX, offsetY);
+        bodySetShapeCircleFn(
+          i, radius, offsetX, offsetY, friction, restitution, sensor, hits, categoryBits, maskBits, groupIndex,
+        );
       }
     } else if (shape === ShapeType.Box) {
       const hx = views.width[i] * 0.5;
       const hy = views.height[i] * 0.5;
       if (hx > 0 && hy > 0) {
-        bodySetShapeBoxFn(i, hx, hy, offsetX, offsetY);
+        bodySetShapeBoxFn(
+          i, hx, hy, offsetX, offsetY, friction, restitution, sensor, hits, categoryBits, maskBits, groupIndex,
+        );
       }
     } else if (shape === ShapeType.Polygon) {
       const count = views.polyCount[i] | 0;
@@ -1516,7 +1551,10 @@
       }
       const base = i * MAX_POLY_VERTS;
       const ptr = writePolygonToHeapScratch(views.polyVertexX, views.polyVertexY, base, count);
-      bodySetShapePolygonFn(i, ptr, count, offsetX, offsetY, polygonSkin(i));
+      bodySetShapePolygonFn(
+        i, ptr, count, offsetX, offsetY, polygonSkin(i),
+        friction, restitution, sensor, hits, categoryBits, maskBits, groupIndex,
+      );
     }
   }
   // sync-body-geometry-end
@@ -1545,10 +1583,8 @@
         bodySetDensityFn(i, densityForEntity(i, views.shapeType[i] | 0));
       }
     }
-    // N-680: a geometry sync may make the shapes again (a compound's pieces; the one shape of a body that had several or
-    // none), and Box2D makes those with its default filter (body_add_shape_*): the entity's goes on again. A shape kept
-    // (body_set_shape_* in place) or made from the filter (a chain) has it already; body_set_filter then changes nothing.
-    if (col && flags & (BODY_DIRTY.FILTER | BODY_DIRTY.GEOMETRY)) {
+    // A shape a geometry sync makes again carries the filter (N-681); one kept in place has it already.
+    if (col && flags & BODY_DIRTY.FILTER) {
       bodySetFilterFn(
         i,
         categoryBitsFor(i) >>> 0,
@@ -2580,6 +2616,94 @@
     }
   }
   // query-services-end
+
+  // query-ring-start
+  // DX-QUERYHOOK: the requests of the logic workers' rings (box2dQueryRingImpl.js), answered between steps from the
+  // world physics last published. Each writes its hits straight into the ring: the entity (or particle) at word
+  // hitBase + k, and for a ray its fraction, x and y one, two and three hit capacities further. Nothing is allocated a
+  // request: the filter goes to Box2D as two int32, and the request's floats are read from the ring where Box2D's call
+  // takes them (passed to these functions, a double would be boxed).
+  var QUERY_RING = Box2dQueryRing;
+  var queryRingI32 = new Int32Array(0);
+  var queryRingF32 = new Float32Array(0);
+  var queryRingHitCap = 0;
+  /** Where a request's four floats start, from its first word (the ring's REQUEST_A). */
+  var QUERY_RING_A = QUERY_RING.REQUEST_A;
+
+  function answerQueryRingRequest(kind, at, categoryBits, maskBits, hitBase, room) {
+    if (kind === QUERY_RING.KIND_AABB || kind === QUERY_RING.KIND_OVERLAP_CIRCLE) {
+      return answerQueryRingSlots(kind, at + QUERY_RING_A, categoryBits, maskBits, hitBase, room);
+    }
+    if (kind === QUERY_RING.KIND_RAY_CLOSEST || kind === QUERY_RING.KIND_RAY_ALL) {
+      return answerQueryRingRay(kind, at + QUERY_RING_A, categoryBits, maskBits, hitBase, room);
+    }
+    return answerQueryRingParticles(kind, at + QUERY_RING_A, hitBase, room);
+  }
+
+  /** queryAABB and overlapCircle: the bodies' entities, each once (the query slots hold at most their length). */
+  function answerQueryRingSlots(kind, f, categoryBits, maskBits, hitBase, room) {
+    var args = queryRingF32;
+    var n = kind === QUERY_RING.KIND_AABB
+      ? world.overlapAABBBits(args[f], args[f + 1], args[f + 2], args[f + 3], categoryBits, maskBits)
+      : world.overlapCircleBits(args[f], args[f + 1], args[f + 2], categoryBits, maskBits);
+    var slots = world._querySlots;
+    if (n > slots.length) n = slots.length;
+    if (n > room) n = room;
+    var out = queryRingI32;
+    for (var k = 0; k < n; k++) out[hitBase + k] = slots[k];
+    return n;
+  }
+
+  /** castRayClosest (0 or 1 hit) and castRayAll: each hit's entity, fraction, x and y. */
+  function answerQueryRingRay(kind, f, categoryBits, maskBits, hitBase, room) {
+    var args = queryRingF32;
+    var n = kind === QUERY_RING.KIND_RAY_CLOSEST
+      ? world.castRayClosestBits(args[f], args[f + 1], args[f + 2], args[f + 3], categoryBits, maskBits)
+      : world.castRayAllBits(args[f], args[f + 1], args[f + 2], args[f + 3], categoryBits, maskBits);
+    var src = world._queryHits;
+    var stride = (world._queryHitStride | 0) || 8;
+    var max = (src.length / stride) | 0;
+    if (n > max) n = max;
+    if (n > room) n = room;
+    var i32 = queryRingI32;
+    var f32 = queryRingF32;
+    var cap = queryRingHitCap;
+    for (var h = 0; h < n; h++) {
+      var s = h * stride;
+      var at = hitBase + h;
+      i32[at] = src[s] | 0;
+      f32[at + cap] = src[s + 1];
+      f32[at + 2 * cap] = src[s + 2];
+      f32[at + 3 * cap] = src[s + 3];
+    }
+    return n;
+  }
+
+  /** LiquidFun's queryAABB and rayCast: the particles' indices (at most 4096). */
+  function answerQueryRingParticles(kind, f, hitBase, room) {
+    var args = queryRingF32;
+    var n = kind === QUERY_RING.KIND_PARTICLE_AABB
+      ? world.particleQueryAabbHits(args[f], args[f + 1], args[f + 2], args[f + 3])
+      : world.particleRayCastHits(args[f], args[f + 1], args[f + 2], args[f + 3]);
+    if (n > room) n = room;
+    var heap = Module.HEAP32;
+    var from = world.particleQueryHitsI32;
+    var out = queryRingI32;
+    for (var k = 0; k < n; k++) out[hitBase + k] = heap[from + k];
+    return n;
+  }
+
+  /** Physics host, between steps: every bank the logic workers posted. */
+  function serviceQueryRings() {
+    if (!world || !world._querySlots) return 0;
+    var views = QUERY_RING.views();
+    queryRingI32 = views.i32;
+    queryRingF32 = views.f32;
+    queryRingHitCap = views.hitCap;
+    if (queryRingHitCap === 0) return 0;
+    return QUERY_RING.serviceQueryRings(answerQueryRingRequest);
+  }
+  // query-ring-end
 
   /**
    * W28. The dense body list in Box2D's heap when the RigidBody columns are in Box2D's memory (the engine block,
@@ -3771,8 +3895,22 @@
       'number',
       'number',
       'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
     ]);
     bodySetShapeCircleFn = Module.cwrap('body_set_shape_circle', null, [
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
       'number',
       'number',
       'number',
@@ -3785,9 +3923,23 @@
       'number',
       'number',
       'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
     ]);
     ensurePolygonVertexScratch();
     bodyAddShapePolygonFn = Module.cwrap('body_add_shape_polygon', null, [
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
       'number',
       'number',
       'number',
@@ -4210,6 +4362,8 @@
     serviceLiquidFunQuery();
     serviceLiquidFunExtract();
   };
+  // DX-QUERYHOOK: between steps (the physics host's wake and its pump after each step), the logic workers' rings.
+  globalThis.weedjsServiceQueryRings = serviceQueryRings;
   globalThis.weedjsWhenModuleReady = weedjsWhenModuleReady;
   globalThis.weedjsHandleInit = handleInit;
   globalThis.weedjsApplyConfig = weedjsApplyConfig;

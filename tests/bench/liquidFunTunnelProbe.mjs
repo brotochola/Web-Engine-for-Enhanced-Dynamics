@@ -80,7 +80,8 @@ function run(skin) {
         heap[2 * v] = p[v].x;
         heap[2 * v + 1] = p[v].y;
       }
-      fn('body_add_shape_polygon')(slot, ptr, p.length, 0, 0, skin);
+      // Box2D's default shape: friction 0.6, restitution 0, solid, no hit events, category 1, every mask bit, group 0.
+      fn('body_add_shape_polygon')(slot, ptr, p.length, 0, 0, skin, 0.6, 0, 0, 0, 1, 0xffffffff, 0);
       fixtures++;
     }
   }
