@@ -52,38 +52,8 @@
 
 enum { MODE_SIMD, MODE_F32 };
 
-/* The table, one u32 per slot: byte offsets, then counts and capacities. Mirrored by SWEEP_SLOTS in
-   src/render/visibility/visibilitySweepClient.js. The edge terms are indexed like the vertex pool (edge i of
-   a polygon is vertex vertStart + i to the next), the circle terms like the occluders. */
-enum {
-  T_KIND, T_CX, T_CY, T_CR, T_VERT_START, T_VERT_COUNT, T_VERTS_X, T_VERTS_Y,
-  T_OUT_X, T_OUT_Y, T_MAX_VERTS,
-  T_EV_KEY, T_EV_C, T_EV_S, T_EV_OCC, T_EV_TYPE, T_SORT, T_MAX_EVENTS,
-  T_OCC_OPEN, T_OCC_CLOSE, T_OCC_VALID, T_SEEN, T_OCC_CACHE,
-  T_ACTIVE, T_MAX_ACTIVE,
-  T_CONSTS, T_FULL_C, T_FULL_S, T_FULL_SEGS,
-  T_POLAR_DIST, T_POLAR_OWNER, T_POLAR_COS, T_POLAR_SIN, T_POLAR_PSEUDO, T_POLAR_BINS,
-  T_RAY_ANG, T_RAY_COS, T_RAY_SIN, T_RAY_BEST,
-  T_OWNER_SEEN, T_OWNER_SEEN_CAP, T_OWNER_STAMP,
-  T_EDGE_FX, T_EDGE_FY, T_EDGE_EX, T_EDGE_EY, T_EDGE_TN,
-  T_EDGE32_FX, T_EDGE32_FY, T_EDGE32_EX, T_EDGE32_EY, T_EDGE32_TN,
-  T_CIRC_DX, T_CIRC_DY, T_CIRC_DD, T_CIRC_R2,
-  T_OCC_F32,
-  T_RESULTS,
-  /* OL-4: optional (0: not asked for). T_OUT_OCC: for each vertex of the polygon, what its ray hit: the occluder's index
-     in the light's list, -1 for a free ray (the vertex past the radius), -2 - entity for a compound solid's boundary
-     (the polar bins' owner). T_RAY_OCC: the merge's scratch for it, a word a ray. Last, so the slots before keep
-     their numbers. */
-  T_OUT_OCC,
-  T_RAY_OCC,
-  /* OL-11: wall_row's. T_OCC_CODE: each occluder of the light's list as the row names it (its entity's id and its
-     opacity: lampWallRow.js wallEdgeCode), an int32 each. T_ROW_OUT: the row, floats. T_ROW_MARKS: its scratch,
-     ROW_BINS + 1 int32. */
-  T_OCC_CODE,
-  T_ROW_OUT,
-  T_ROW_MARKS,
-  SLOT_COUNT
-};
+/* The column table: SWEEP_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/visibilitySweepTable.h"
 
 /* Doubles at T_CONSTS, as angularSweep.js computes them: 1 / Math.cos(MAX_FREE_GAP / 2), and the end
    direction Math.cos / Math.sin(Math.PI - EPSILON). Then (N-158) the light's doubles for the next call, which the caller

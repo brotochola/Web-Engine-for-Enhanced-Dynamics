@@ -9,29 +9,9 @@ import { loadWasmKernel } from '../../util/wasmKernel.js';
 import { VISIBILITY_SWEEP_RESULT_WORDS, VISIBILITY_SWEEP_TABLE_SLOTS } from '../../util/visibilityMemory.js';
 import { POLAR_BINS, SWEEP_CAPS, copySweepTables } from './angularSweep.js';
 import { engineWasmUrl } from '../../wasm/engine.js';
+import { SWEEP_SLOTS } from '../../wasm/kernelTables.js';
 
 
-/** wasm/visibilitySweep.c's table, slot for slot. */
-export const SWEEP_SLOTS = [
-  'kind', 'cx', 'cy', 'cr', 'vertStart', 'vertCount', 'vertsX', 'vertsY',
-  'outX', 'outY', 'maxVerts',
-  'evKey', 'evC', 'evS', 'evOcc', 'evType', 'sort', 'maxEvents',
-  'occOpen', 'occClose', 'occValid', 'seen', 'occCache',
-  'active', 'maxActive',
-  'consts', 'fullC', 'fullS', 'fullSegs',
-  'polarDist', 'polarOwner', 'polarCos', 'polarSin', 'polarPseudo', 'polarBins',
-  'rayAng', 'rayCos', 'raySin', 'rayBest',
-  'ownerSeen', 'ownerSeenCap', 'ownerStamp',
-  'edgeFx', 'edgeFy', 'edgeEx', 'edgeEy', 'edgeTn',
-  'edge32Fx', 'edge32Fy', 'edge32Ex', 'edge32Ey', 'edge32Tn',
-  'circDx', 'circDy', 'circDd', 'circR2',
-  'occF32',
-  'results',
-  // OL-4: what each vertex's ray hit (lampWallRow.js makes a lamp's row of it), and the merge's scratch for it.
-  'outOcc', 'rayOcc',
-  // OL-11: wall_row's: each occluder's code, the row it writes and its scratch.
-  'occCode', 'rowOut', 'rowMarks',
-];
 if (SWEEP_SLOTS.length !== VISIBILITY_SWEEP_TABLE_SLOTS) throw new Error('visibilitySweep: the table and its region disagree');
 /** wasm/visibilitySweep.c's result words. */
 export const SWEEP_RESULTS = [

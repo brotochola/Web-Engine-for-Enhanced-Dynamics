@@ -19,10 +19,10 @@
  * from the rows then).
  */
 import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
-import { STAMP_SLOTS } from '../../src/render/shadowStampClient.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { layoutRegions, NULL_GUARD_BYTES, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS, stampNearPairs } from '../../src/util/wasmMemoryMap.js';
 import { decodeStampCapture } from './stampCapture.mjs';
+import { STAMP_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const SLOT = Object.fromEntries(STAMP_SLOTS.map((name, k) => [name, k]));
 

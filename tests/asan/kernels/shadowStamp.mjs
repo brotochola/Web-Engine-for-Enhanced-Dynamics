@@ -35,7 +35,7 @@ async function imports(ctx) {
   ]);
   KF = gql.GPU_KEYED_CASTER_FLOATS;
   KS = gql.GPU_KEYED_STAMP_FLOATS;
-  const { GPU_PACK_COLUMNS } = await ctx.importRepo('src/render/gpuPackClient.js');
+  const { GPU_PACK_COLUMNS } = await ctx.importRepo('src/wasm/kernelTables.js');
   return { client, map, rqm, gql, frames, tableBytes: rqm.GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4 };
 }
 

@@ -1,0 +1,67 @@
+/**
+ * F4: the kernels' column tables as C (src/wasm/kernelTables.js is their one copy). Each kernel includes its table's
+ * enum from wasm/gen/<kernel>Table.h, which scripts/buildWasm.mjs writes before it compiles (and the ASan build,
+ * tests/asan/asanBuild.mjs, beside its copies of the sources). A slot's C name is the kernel's prefix and the JS name in
+ * UPPER_SNAKE ('bRotC' is B_ROT_C, 'edge32Fx' T_EDGE32_FX); the enum ends with the kernel's count.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** Each kernel's table: its header, the list in kernelTables.js, the C names' prefix, the count's name; values: #defines. */
+export const KERNEL_HEADERS = [
+  { header: 'bulletTickTable.h', list: 'BULLET_TICK_SLOTS', prefix: '', count: 'SLOT_COUNT' },
+  { header: 'rayCastTable.h', list: 'RAY_TABLE_COLUMNS', prefix: '', count: 'SLOT_COUNT' },
+  { header: 'meshCornersTable.h', list: 'MESH_CORNER_SLOTS', prefix: 'T_', count: 'SLOT_COUNT' },
+  { header: 'shadowStampTable.h', list: 'STAMP_SLOTS', prefix: 'T_', count: 'SLOT_COUNT' },
+  {
+    header: 'visibilityGatherTable.h', list: 'GATHER_SLOTS', prefix: '', count: 'SLOT_COUNT',
+    values: ['GATHER_ARGS_SLOT'],
+  },
+  { header: 'visibilitySweepTable.h', list: 'SWEEP_SLOTS', prefix: 'T_', count: 'SLOT_COUNT' },
+  { header: 'solidSegmentsTable.h', list: 'SOLID_CTX', prefix: 'C_', count: 'CTX_SLOTS' },
+  { header: 'preRenderCollectTable.h', list: 'COLLECT_SLOTS', prefix: '', count: 'SLOT_COUNT' },
+  { header: 'preRenderEmitTable.h', list: 'EMIT_SLOTS', prefix: '', count: 'SLOT_COUNT' },
+  { header: 'gpuPackTable.h', list: 'GPU_PACK_COLUMNS', prefix: 'COL_', count: 'COL_COUNT' },
+  { header: 'spatialPublishTable.h', list: 'AGGREGATE_SLOTS', prefix: 'AGG_', count: 'AGG_SLOT_COUNT' },
+  { header: 'painterRadixTable.h', list: 'PAINTER_SLOTS', prefix: 'P_', count: 'P_SLOT_COUNT' },
+  { header: 'navFlowfieldTable.h', list: 'FLOWFIELD_SLOTS', prefix: 'T_', count: 'T_SLOTS' },
+];
+
+/** A JS slot name as C: 'bRotC' -> 'B_ROT_C'. */
+export function cSlotName(prefix, name) {
+  return prefix + name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
+}
+
+/** One header's text, from `tables` (kernelTables.js's exports). */
+export function kernelHeaderText(spec, tables) {
+  const slots = tables[spec.list];
+  if (!Array.isArray(slots)) throw new Error(`kernelHeaders: kernelTables.js has no ${spec.list}`);
+  const names = [...slots.map((s) => cSlotName(spec.prefix, s)), spec.count];
+  if (new Set(names).size !== names.length) throw new Error(`kernelHeaders: ${spec.list} has a name twice`);
+  const lines = [];
+  let line = ' ';
+  for (const name of names) {
+    if (line.length + name.length + 2 > 118) {
+      lines.push(line.trimEnd());
+      line = ' ';
+    }
+    line += ` ${name},`;
+  }
+  lines.push(line.slice(0, -1));
+  const values = (spec.values || []).map((v) => {
+    if (!Number.isInteger(tables[v]) || tables[v] < 0) throw new Error(`kernelHeaders: ${v} is not a count`);
+    return `#define ${v} ${tables[v]}u\n`;
+  });
+  return `/* Written by scripts/kernelHeaders.mjs from src/wasm/kernelTables.js ${spec.list}: edit that list, not this. */\n`
+    + `enum {\n${lines.join('\n')}\n};\n${values.join('')}`;
+}
+
+/** Write every header into `dir` (made if missing); a header whose text is the same is left alone. */
+export function writeKernelHeaders(dir, tables) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const spec of KERNEL_HEADERS) {
+    const file = path.join(dir, spec.header);
+    const text = kernelHeaderText(spec, tables);
+    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) fs.writeFileSync(file, text);
+  }
+}

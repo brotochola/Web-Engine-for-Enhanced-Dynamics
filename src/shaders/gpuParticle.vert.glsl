@@ -32,17 +32,7 @@ out vec4 vAtlasUV;
 // DX-ONEPATH step 5: the frame's page of the atlas (atlasPages.js), over its trim x in the table.
 flat out float vPage;
 
-// GPU_RECIPE_HAS (its FRAMES is not read here: the count of frames, in the eases' bits, says as much)
-const uint HAS_AIMED = 1u, HAS_SCALE_X_TO = 2u, HAS_SCALE_Y = 4u, HAS_SCALE_Y_TO = 8u, HAS_ALPHA_TO = 16u;
-const uint HAS_MORE = 30u; // those four: their fields are in the sixth texel
-const uint HAS_TINT_TO = 32u, HAS_BOUNCE_SPANS = 64u, HAS_TURNS = 128u, HAS_ROT_TO = 256u, HAS_SPIN_TO = 512u;
-const uint HAS_FRAME_PICK = 2048u, HAS_LINE = 4096u, HAS_FACE = 8192u, HAS_STREAK = 16384u, HAS_ENDS = 32768u;
-// GPU_DRAW: which of a particle's draws each number is
-const uint DRAW_X = 0u, DRAW_Y = 1u, DRAW_SPEED = 2u, DRAW_TURN = 3u, DRAW_Z = 4u, DRAW_VZ = 5u, DRAW_DRAG = 6u;
-const uint DRAW_LIFE = 7u, DRAW_SCALE_X = 8u, DRAW_ALPHA = 9u, DRAW_TINT = 10u, DRAW_SCALE_X_TO = 11u;
-const uint DRAW_SCALE_Y = 12u, DRAW_SCALE_Y_TO = 13u, DRAW_ALPHA_TO = 14u, DRAW_TINT_TO = 15u, DRAW_ROT = 16u;
-const uint DRAW_ROT_TO = 17u, DRAW_SPIN = 18u, DRAW_SPIN_TO = 19u, DRAW_DELAY = 20u, DRAW_FRAME = 21u;
-const uint DRAW_BOUNCES = 22u, DRAW_BOUNCINESS = 23u, DRAW_FRICTION = 24u;
+// #include gpuParticleConstants.glsl
 
 uint stir(uint h, uint shift, uint factor) {
   return (h ^ (h >> shift)) * factor;

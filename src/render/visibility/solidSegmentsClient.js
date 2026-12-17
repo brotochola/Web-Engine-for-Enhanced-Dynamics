@@ -16,10 +16,9 @@ import { loadWasmKernel } from '../../util/wasmKernel.js';
 import { SOLID_CTX_SLOTS, SOLID_EDGE_BYTES } from '../../util/visibilityMemory.js';
 import { POLAR_BINS, ensureSolidChain, markPolarBinsActive, polarCentreTables } from './angularSweep.js';
 import { engineWasmUrl } from '../../wasm/engine.js';
+import { SOLID_CTX } from '../../wasm/kernelTables.js';
 
 
-/** wasm/solidSegments.c's context table, slot for slot. */
-const SOLID_CTX = ['dist', 'owner', 'active', 'cos', 'sin', 'cosF', 'sinF', 'tan'];
 if (SOLID_CTX.length !== SOLID_CTX_SLOTS) throw new Error('solidSegments: the context table and its region disagree');
 const F32_PAD = 4;
 

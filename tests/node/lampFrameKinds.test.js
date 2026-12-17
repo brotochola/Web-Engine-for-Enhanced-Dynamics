@@ -10,10 +10,11 @@ import assert from 'node:assert/strict';
 import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { keyedFrameOf } from '../reference/gpuPackJs.mjs';
 import {
-  GPU_PACK_COLUMNS, bindGpuPack, keyedSunPoolWords, keyedSunRegionBytes, keyedSunTableSizes,
+  bindGpuPack, keyedSunPoolWords, keyedSunRegionBytes, keyedSunTableSizes,
 } from '../../src/render/gpuPackClient.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 import * as oracle from '../helpers/castFrameOracle.mjs';
+import { GPU_PACK_COLUMNS } from '../../src/wasm/kernelTables.js';
 
 const DIRS = 4;
 const FRAMES = 2;

@@ -25,8 +25,7 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
 import {
-  GPU_PACK_COLUMNS, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack,
-  keyedSunPoolWords, keyedSunRegionBytes, keyedSunTableSizes, keyedSunViews, packKeyedCastersScanWasm,
+  KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack, keyedSunPoolWords, keyedSunRegionBytes, keyedSunTableSizes, keyedSunViews, packKeyedCastersScanWasm,
 } from '../../src/render/gpuPackClient.js';
 import { DirectionalSprite, NO_DIRECTION } from '../../src/components/directionalSprite.js';
 import { PICK_ARGS, pickDirection, pickDirectionArgs, wrapAngle } from '../../src/core/spriteDirections.js';
@@ -35,6 +34,7 @@ import { loadWorker } from '../bench/workerHarness.mjs';
 import { PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { LIGHT_CAMERA_DOUBLES, LIGHT_HEADER_INTS, LIGHT_STATE_WORDS } from '../../src/render/lightSlots.js';
 import * as oracle from '../helpers/castFrameOracle.mjs';
+import { GPU_PACK_COLUMNS } from '../../src/wasm/kernelTables.js';
 
 /**
  * DX-ONEPATH decision 1: the sun frames' region the tests' memories hold: its light table and its pool (the 65 536 words

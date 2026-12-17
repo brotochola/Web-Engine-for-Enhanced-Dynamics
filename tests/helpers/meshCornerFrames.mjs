@@ -6,8 +6,9 @@
 // options the frames are the ones they were before E-130.
 import { MeshGeometry } from '../../src/core/meshGeometry.js';
 import { COLLIDER_FILL_FLOATS } from '../../src/render/colliderFillBatch.js';
-import { bindMeshCorners, MESH_CORNER_SLOTS } from '../../src/render/meshCornersClient.js';
+import { bindMeshCorners } from '../../src/render/meshCornersClient.js';
 import { layoutRegions } from '../../src/util/wasmMemoryMap.js';
+import { MESH_CORNER_SLOTS } from '../../src/wasm/kernelTables.js';
 
 export const E = 48;
 export const GEN_EXTRA = 8;

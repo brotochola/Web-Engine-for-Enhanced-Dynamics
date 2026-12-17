@@ -112,8 +112,8 @@ INLINE int32_t rewrite_corners_with(uint32_t table, const int simd) {
   const int32_t *indexOffset = PTR(const int32_t, T_INDEX_OFFSET);
   const uint32_t *indexCount = PTR(const uint32_t, T_INDEX_COUNT);
   const uint32_t geomN = t[T_GEOM_N];
-  const float *vx = PTR(const float, T_VX);
-  const float *vy = PTR(const float, T_VY);
+  const float *vx = PTR(const float, T_VERTEX_X);
+  const float *vy = PTR(const float, T_VERTEX_Y);
   const uint32_t vertCap = t[T_VERT_CAP];
   const uint16_t *indices = PTR(const uint16_t, T_INDICES);
   const uint32_t indexCap = t[T_INDEX_CAP];

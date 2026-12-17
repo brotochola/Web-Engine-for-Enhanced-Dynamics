@@ -16,21 +16,8 @@
 #define INLINE static inline __attribute__((always_inline))
 
 /* Column table: byte offsets of the queue columns, one u32 each, in this order. */
-enum {
-  COL_X, COL_Y, COL_SCALE_X, COL_SCALE_Y, COL_ROT_C, COL_ROT_S, COL_ALPHA, COL_TINT, COL_TEXTURE,
-  COL_ANCHOR_X, COL_ANCHOR_Y, COL_TILE_MUL_X, COL_TILE_MUL_Y, COL_TILE_OFF_U, COL_TILE_OFF_V,
-  COL_SHADOW_H, COL_SHADOW_OFF_X, COL_SHADOW_OFF_Y,
-  /* DX-GPUANIM phase 4: the keyed queue's animation records (src/render/animRecord.js): a row whose ANIM word is non-zero
-     sends it as its statics' word 6 and its ANIM_START as word 4, and the GPU picks its frame. */
-  COL_ANIM_START, COL_ANIM_WORD,
-  /* DX-GPUANIM phase 6: the instances of a row the GPU expands (renderQueueLayout's pieces, u8: a piece root's layers, 0
-     for a plain row), which the by-row keyed pack reads only in a frame whose emit wrote it (its `pieces` argument). */
-  COL_PIECES,
-  /* DX-WORLD3D 1b: the rows' height above the floor (renderQueueLayout's z, px of height, positive up): the by-row pose
-     blocks' fifth, as the lift it draws (z times the camera's heightScaleY). */
-  COL_Z,
-  COL_COUNT
-};
+/* The column table: GPU_PACK_COLUMNS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/gpuPackTable.h"
 
 #define U8(t, c) ((const uint8_t *)(uintptr_t)(t)[c])
 #define F32(t, c) ((const float *)(uintptr_t)(t)[c])
@@ -427,9 +414,9 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
   c.TMX = F32(t, COL_TILE_MUL_X);
   c.TMY = F32(t, COL_TILE_MUL_Y);
   c.TINT = U32(t, COL_TINT);
-  c.TOU = U32(t, COL_TILE_OFF_U);
-  c.TOV = U32(t, COL_TILE_OFF_V);
-  c.TEX = U32(t, COL_TEXTURE);
+  c.TOU = U32(t, COL_TILE_OFFSET_U);
+  c.TOV = U32(t, COL_TILE_OFFSET_V);
+  c.TEX = U32(t, COL_TEXTURE_ID);
   c.AS = t[COL_ANIM_START] ? U32(t, COL_ANIM_START) : 0;
   c.AW = t[COL_ANIM_WORD] && t[COL_ANIM_START] ? U32(t, COL_ANIM_WORD) : 0;
   c.recordKeys = recordKeys;
@@ -1207,7 +1194,7 @@ uint32_t opaque_keyed_rows(uint32_t table, uint32_t rowsByte, uint32_t slotsByte
                            uint32_t coverByte) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   const float *A = F32(t, COL_ALPHA), *SX = F32(t, COL_SCALE_X), *SY = F32(t, COL_SCALE_Y);
-  const uint32_t *TX = U32(t, COL_TEXTURE);
+  const uint32_t *TX = U32(t, COL_TEXTURE_ID);
   /* DX-GPUANIM phase 6: a slot's row word is row | layer << 24; a piece root's instances stay out (its row's texture,
      PIECE_ROOT_TEXTURE in preRenderEmit.c, is no frame), and the word goes to the opaque row as it is. */
   const uint32_t *rows = (const uint32_t *)(uintptr_t)rowsByte;
@@ -1297,7 +1284,7 @@ uint32_t opaque_keyed_rows(uint32_t table, uint32_t rowsByte, uint32_t slotsByte
 INLINE uint32_t opaque_slots(const uint32_t *t, const uint32_t *idx, uint32_t n, const uint8_t *texels, uint32_t frames,
                              const float *area, uint32_t areas, uint32_t mask, float *out, uint32_t coverByte) {
   const float *A = F32(t, COL_ALPHA), *SX = F32(t, COL_SCALE_X), *SY = F32(t, COL_SCALE_Y);
-  const uint32_t *TX = U32(t, COL_TEXTURE);
+  const uint32_t *TX = U32(t, COL_TEXTURE_ID);
   float *const start = out;
   const v128_t limit = wasm_f32x4_const_splat(OPAQUE_ALPHA);
   double cover = 0.0;
@@ -2015,7 +2002,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
                                    float *ys, double *bounds, const int xy, uint32_t *W, const int ways) {
   const float *X = F32(t, COL_X), *Y = F32(t, COL_Y);
   const float *SH = F32(t, COL_SHADOW_H), *SOX = F32(t, COL_SHADOW_OFF_X), *SOY = F32(t, COL_SHADOW_OFF_Y);
-  const uint32_t *TEX = U32(t, COL_TEXTURE);
+  const uint32_t *TEX = U32(t, COL_TEXTURE_ID);
   const float *SX = F32(t, COL_SCALE_X);
   const float *Z = F32(t, COL_Z);
   /* Read only at a root's row (its texture says so): a frame without roots may leave the column stale or absent. */

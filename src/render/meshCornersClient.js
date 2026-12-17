@@ -16,53 +16,42 @@ import { loadWasmKernel } from '../util/wasmKernel.js';
 import { MESH_CORNER_TABLE_SLOTS } from '../util/wasmMemoryMap.js';
 import { COLLIDER_FILL_FLOATS, MESH_UV_VERT_FLOATS } from './colliderFillBatch.js';
 import { engineWasmUrl } from '../wasm/engine.js';
+import { MESH_CORNER_SLOTS } from '../wasm/kernelTables.js';
 
-/** wasm/meshCorners.c's column table, slot for slot. */
-export const MESH_CORNER_SLOTS = [
-  'out', 'count', 'step', 'entity', 'gen', 'genLen', 'last', 'lastLen',
-  'vertOffset', 'vertCount', 'indexOffset', 'indexCount', 'geomN',
-  'vertexX', 'vertexY', 'uvU', 'uvV', 'vertCap', 'indices', 'indexCap',
-  // rewrite_verts only: the UV generations captured and drawn (E-118).
-  'uvGen', 'uvGenLen', 'lastUv', 'lastUvLen',
-  // DX-MESHUPLOAD, written by the kernel: the rows the call rewrote, [firstRow, pastRow).
-  'firstRow', 'pastRow',
-  // E-453, rewrite_verts only: the UV batch's indices, its span table (2 u32 an entity) and the entities it covers;
-  // written by the kernel, the indices the call rewrote, [firstIndex, pastIndex).
-  'drawIndices', 'span', 'spanLen', 'firstIndex', 'pastIndex',
-];
 if (MESH_CORNER_SLOTS.length > MESH_CORNER_TABLE_SLOTS) throw new Error('meshCorners: the column table outgrew its region');
 
-const OUT = 0;
-const COUNT = 1;
-const STEP = 2;
-const ENTITY = 3;
-const GEN = 4;
-const GEN_LEN = 5;
-const LAST = 6;
-const LAST_LEN = 7;
-const VERT_OFFSET = 8;
-const VERT_COUNT = 9;
-const INDEX_OFFSET = 10;
-const INDEX_COUNT = 11;
-const GEOM_N = 12;
-const VERTEX_X = 13;
-const VERTEX_Y = 14;
-const UV_U = 15;
-const UV_V = 16;
-const VERT_CAP = 17;
-const INDICES = 18;
-const INDEX_CAP = 19;
-const UV_GEN = 20;
-const UV_GEN_LEN = 21;
-const LAST_UV = 22;
-const LAST_UV_LEN = 23;
-const FIRST_ROW = 24;
-const PAST_ROW = 25;
-const DRAW_INDICES = 26;
-const SPAN = 27;
-const SPAN_LEN = 28;
-const FIRST_INDEX = 29;
-const PAST_INDEX = 30;
+const SLOT = Object.fromEntries(MESH_CORNER_SLOTS.map((name, k) => [name, k]));
+const OUT = SLOT.out;
+const COUNT = SLOT.count;
+const STEP = SLOT.step;
+const ENTITY = SLOT.entity;
+const GEN = SLOT.gen;
+const GEN_LEN = SLOT.genLen;
+const LAST = SLOT.last;
+const LAST_LEN = SLOT.lastLen;
+const VERT_OFFSET = SLOT.vertOffset;
+const VERT_COUNT = SLOT.vertCount;
+const INDEX_OFFSET = SLOT.indexOffset;
+const INDEX_COUNT = SLOT.indexCount;
+const GEOM_N = SLOT.geomN;
+const VERTEX_X = SLOT.vertexX;
+const VERTEX_Y = SLOT.vertexY;
+const UV_U = SLOT.uvU;
+const UV_V = SLOT.uvV;
+const VERT_CAP = SLOT.vertCap;
+const INDICES = SLOT.indices;
+const INDEX_CAP = SLOT.indexCap;
+const UV_GEN = SLOT.uvGen;
+const UV_GEN_LEN = SLOT.uvGenLen;
+const LAST_UV = SLOT.lastUv;
+const LAST_UV_LEN = SLOT.lastUvLen;
+const FIRST_ROW = SLOT.firstRow;
+const PAST_ROW = SLOT.pastRow;
+const DRAW_INDICES = SLOT.drawIndices;
+const SPAN = SLOT.span;
+const SPAN_LEN = SLOT.spanLen;
+const FIRST_INDEX = SLOT.firstIndex;
+const PAST_INDEX = SLOT.pastIndex;
 
 /** The MeshGeometry columns the kernel reads, with the class each must have, in a 16-bit arena. */
 const GEOMETRY_COLUMNS = {

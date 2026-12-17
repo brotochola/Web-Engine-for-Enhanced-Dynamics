@@ -13,9 +13,10 @@
 // Chrome kernel module can load it.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
-import { PAINTER_HIST_WORDS, PAINTER_SLOTS } from '../util/wasmMemoryMap.js';
+import { PAINTER_HIST_WORDS } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 import { onSceneReset } from '../util/sceneReset.js';
+import { PAINTER_SLOTS } from '../wasm/kernelTables.js';
 
 /**
  * Is `state.order` (last frame's permutation) still a valid slot set for this
@@ -46,7 +47,7 @@ export function painterSameSet(state, idxE, ne) {
   return true;
 }
 
-export { PAINTER_HIST_WORDS, PAINTER_SLOTS };
+export { PAINTER_HIST_WORDS };
 /**
  * What the workers bind. Chrome chose simd's radix (predator-rebuild +247 %, stress-rebuild +163 %, stress-move
  * +54 %, reinsert +95 %; inplace's reinsert +102 %); simd_inplace is that radix with inplace's merge, which

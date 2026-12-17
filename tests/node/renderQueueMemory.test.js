@@ -10,13 +10,14 @@ import {
   LIGHT_PACK_RESULTS_BYTES, LIGHT_PACK_TABLE_SLOTS, createRenderQueueMemory, keyedPoseRecordCap, renderQueueMemoryBytes,
 } from '../../src/util/renderQueueMemory.js';
 import {
-  GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
+  GPU_KEYED_POSE_RECORD_WORDS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../../src/render/gpuPackClient.js';
 import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
-import { EMIT_TABLE_SLOTS, PAINTER_HIST_WORDS, PAINTER_SLOTS, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
+import { EMIT_TABLE_SLOTS, PAINTER_HIST_WORDS, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
+import { GPU_PACK_COLUMNS, PAINTER_SLOTS } from '../../src/wasm/kernelTables.js';
 
 // E-76 W9: the render queue's and the GPU queue's buffers as regions of one shared memory. Every
 // view a worker makes from the payload's (buffer, byte) pairs lies in its own region.

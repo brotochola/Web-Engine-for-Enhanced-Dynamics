@@ -72,8 +72,10 @@ async function runKernel(spec, log) {
   }
   const rev = kernel.workingTree ? null : spec.rev;
   const root = rev ? revisionRoot(rev) : repoRoot;
+  // F4: the column tables the kernel's C includes (gen/), from the revision's kernelTables.js (none before F4).
+  const tables = await importerFor(root)('src/wasm/kernelTables.js').catch(() => null);
   const build = buildAsanKernel({
-    name: kernel.name, sources: kernel.sources, exports: kernel.exports, rev,
+    name: kernel.name, sources: kernel.sources, exports: kernel.exports, rev, tables,
     log: (s) => console.log(`  ${s}`),
   });
   console.log(`\n${kernel.name}${kernel.workingTree ? '' : at}: ${kernel.sources.join(', ')} with ASan${build.built ? ' (built now)' : ''}`);

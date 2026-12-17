@@ -18,18 +18,8 @@ import { ColliderFixture } from './colliderFixture.js';
 import { Grid } from './grid.js';
 import { Ray } from './ray.js';
 import { onSceneReset } from '../util/sceneReset.js';
+import { RAY_TABLE_COLUMNS } from '../wasm/kernelTables.js';
 
-/** wasm/rayCast.c's column table, slot for slot. */
-export const RAY_TABLE_COLUMNS = [
-  'gInvCell', 'gInvCellHigh', 'gCell', 'gCellHigh', 'gSkinSlop', 'gSkinSlopHigh', 'gCols', 'gRows', 'gCellBytes', 'entities',
-  'gGrid',
-  'tActive', 'tX', 'tY', 'tRotC', 'tRotS',
-  'cActive', 'cShape', 'cLayer', 'cOffX', 'cOffY', 'cRadius', 'cWidth', 'cHeight',
-  'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny',
-  'fActive', 'fNext', 'fVertCount', 'fVx', 'fVy', 'fNx', 'fNy', 'fHead', 'fMax',
-  'pXY', 'pBegin', 'pCount', 'pLoop',
-  'cMask',
-];
 const SLOT = Object.fromEntries(RAY_TABLE_COLUMNS.map((name, k) => [name, k]));
 /** The table's last slot: how many workers took a lane. */
 const LANES_TAKEN = RAY_TABLE_SLOTS - 1;

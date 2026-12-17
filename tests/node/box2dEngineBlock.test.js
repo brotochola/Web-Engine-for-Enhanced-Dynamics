@@ -203,7 +203,7 @@ test('the spec: with shadows the stamp spec carries the light slots, and the blo
   const { renderQueueMemorySpec, renderQueueBlockBytes } = await import('../../src/util/sceneSharedBuffers.js');
   const { computeLightSlotBytes } = await import('../../src/render/lightSlots.js');
   const { LIGHT_PACK_RESULTS_BYTES, LIGHT_PACK_TABLE_SLOTS } = await import('../../src/util/renderQueueMemory.js');
-  const { GPU_PACK_COLUMNS } = await import('../../src/render/gpuPackClient.js');
+  const { GPU_PACK_COLUMNS } = await import('../../src/wasm/kernelTables.js');
   const line = (bytes) => Math.ceil(bytes / 64) * 64;
   const { Transform } = await import('../../src/components/transform.js');
   const { SpriteRenderer } = await import('../../src/components/spriteRenderer.js');

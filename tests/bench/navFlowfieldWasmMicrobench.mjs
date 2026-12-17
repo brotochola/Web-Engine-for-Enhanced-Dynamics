@@ -35,14 +35,13 @@ import { pathToFileURL } from 'node:url';
 import { NavGrid } from '../../src/core/navGrid.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { layoutRegions } from '../../src/util/wasmMemoryMap.js';
-import { FLOWFIELD_SLOTS } from '../../src/workers/navFlowfieldClient.js';
 import { computeFlowfieldReference, FlowScratch } from '../reference/navFlowfield.mjs';
 import { isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 import { initWorker, loadWorker } from './workerHarness.mjs';
 import { machineState, TIMING_MARKER, warmWasm } from './wasmKernelHelpers.mjs';
+import { FLOWFIELD_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const KERNEL_URL = pathToFileURL(path.resolve(import.meta.dirname, '../../src/wasm/engine.wasm'));
-export { FLOWFIELD_SLOTS };
 /** navFlowfield.c's QUOTIENT_BYTES. */
 const QUOTIENT_BYTES = 190;
 /** The bucket heads: scratch.maxDistance is at most 65535. */

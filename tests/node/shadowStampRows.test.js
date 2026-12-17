@@ -13,10 +13,11 @@ import assert from 'node:assert/strict';
 import {
   GPU_CASTER_FLOATS, GPU_CASTER_LIGHT_FLOAT, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, GPU_SPRITE_FLOATS,
 } from '../../src/render/gpuQueueLayout.js';
-import { STAMP_SLOTS, bindShadowStamp, stampLightRangeWasm } from '../../src/render/shadowStampClient.js';
+import { bindShadowStamp, stampLightRangeWasm } from '../../src/render/shadowStampClient.js';
 import { NULL_GUARD_BYTES, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS, layoutRegions, stampNearPairs } from '../../src/util/wasmMemoryMap.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { LIGHTS, frame, rng } from '../helpers/shadowStampFrames.mjs';
+import { STAMP_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const SF = GPU_CASTER_FLOATS;
 const KF = GPU_KEYED_CASTER_FLOATS;

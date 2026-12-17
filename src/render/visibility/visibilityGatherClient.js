@@ -11,26 +11,9 @@ import { GATHER_EVENT_BYTES, GATHER_TABLE_SLOTS } from '../../util/wasmMemoryMap
 import { ShapeType } from '../../box2d/box2dConstants.js';
 import { engineWasmUrl } from '../../wasm/engine.js';
 import { putColumn } from '../../util/wasmColumnTable.js';
+import { GATHER_ARGS_SLOT, GATHER_SLOTS } from '../../wasm/kernelTables.js';
 
-/** wasm/visibilityGather.c's column table, slot for slot. */
-export const GATHER_SLOTS = [
-  'nRows', 'nStride',
-  'tActive', 'tX', 'tY', 'tRotC', 'tRotS',
-  'oActive', 'oBlock',
-  'cActive', 'cShape', 'cRadius', 'cWidth', 'cHeight', 'cOffX', 'cOffY', 'cPolyCount', 'cPolyX', 'cPolyY',
-  'cCentroidX', 'cCentroidY', 'cFixtures',
-  'fHeads',
-  'bActive', 'pX', 'pY', 'pRotC', 'pRotS', 'qX', 'qY', 'qRotC', 'qRotS', 'bInterpolate',
-  'vKind', 'vCx', 'vCy', 'vCr', 'vVertStart', 'vVertCount', 'vVertsX', 'vVertsY', 'vMaxOccluders',
-  'eEvents', 'eSelfLit', 'results',
-  // OL-12: where each packed occluder's code for the walls' rows goes (0: not asked for).
-  'vOccCode',
-];
-/**
- * N-158: where the light's doubles go in the table (wasm/visibilityGather.c GATHER_ARGS_SLOT): lx, ly, radius, alpha, then
- * a cone's edges e1x, e1y, e2x, e2y, written before each gather call (the calls take integers only: E-85).
- */
-const GATHER_ARGS_SLOT = 48;
+/** N-158: the light's doubles in the table from GATHER_ARGS_SLOT (kernelTables.js): lx, ly, radius, alpha, e1x, e1y, e2x, e2y. */
 export const GATHER_ARGS = 8;
 if (GATHER_SLOTS.length > GATHER_ARGS_SLOT || GATHER_ARGS_SLOT + GATHER_ARGS * 2 > GATHER_TABLE_SLOTS) {
   throw new Error('visibilityGather: the column table outgrew its region');

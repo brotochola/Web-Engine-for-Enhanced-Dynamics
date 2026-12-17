@@ -13,9 +13,10 @@ import { Query } from '../../src/core/query.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 import { EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS } from '../../src/util/wasmMemoryMap.js';
-import { EMIT_SLOTS, emitAdobeTablesBytes, writeEmitAdobeAssets } from '../../src/workers/preRenderEmitClient.js';
+import { emitAdobeTablesBytes, writeEmitAdobeAssets } from '../../src/workers/preRenderEmitClient.js';
 import { sharePieceTables } from '../../src/core/pieceTables.js';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
+import { EMIT_SLOTS } from '../../src/wasm/kernelTables.js';
 
 class Walker extends GameObject {}
 Walker.components = [Transform, SpriteRenderer, LpcAnimComponent];

@@ -16,12 +16,12 @@ import {
   WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
 import {
-  casterWaysRegionBytes, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS,
-  GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
+  casterWaysRegionBytes, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../render/gpuPackClient.js';
 import { POSE_BLOCKS, gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
 import { LIGHT_STATE_WORDS } from '../render/lightSlots.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
+import { GPU_PACK_COLUMNS } from '../wasm/kernelTables.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
 const WASM_MAX_PAGES = 32768;

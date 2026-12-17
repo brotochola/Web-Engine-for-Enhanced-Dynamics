@@ -7,9 +7,10 @@ import { hasLineOfSightJs } from '../reference/lineOfSightJs.mjs';
 import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { Grid } from '../../src/core/grid.js';
-import { RAY_TABLE_COLUMNS, connectRayKernel, loadRayKernel } from '../../src/core/rayClient.js';
+import { connectRayKernel, loadRayKernel } from '../../src/core/rayClient.js';
 import { Ray } from '../../src/core/ray.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
+import { RAY_TABLE_COLUMNS } from '../../src/wasm/kernelTables.js';
 
 // Ray's casts in C (wasm/rayCast.c). Ray for ray, hasLineOfSight (E-607) must answer what the JavaScript before it did
 // (tests/reference/lineOfSightJs.mjs), which is also what Ray's linecast answers where the kernels are not connected; and

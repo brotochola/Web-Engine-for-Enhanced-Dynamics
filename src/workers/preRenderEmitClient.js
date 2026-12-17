@@ -22,65 +22,8 @@ import {
   EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PARAM_DOUBLES, EMIT_TABLE_SLOTS, emitTextureTablesLayout,
 } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
+import { EMIT_SLOTS } from '../wasm/kernelTables.js';
 
-/** wasm/preRenderEmit.c's column table, slot for slot. */
-export const EMIT_SLOTS = [
-  'cType', 'cIndex', 'cY', 'stashX', 'stashY', 'stashRc', 'stashRs',
-  'sScaleX', 'sScaleY', 'sAlpha', 'sTint', 'sAnchorX', 'sAnchorY', 'sInherit', 'sRotC', 'sRotS',
-  'sRepeatX', 'sRepeatY', 'sTileMode', 'sTileOffU', 'sTileOffV', 'sHalfW', 'sHalfH',
-  'sSheet', 'sAnim', 'sAnimated', 'sRate', 'sLoop', 'sZ',
-  'scActive', 'scH', 'scOffX', 'scOffY',
-  'aFrame', 'aLastTex',
-  'tSheetSpans', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames',
-  'qX', 'qY', 'qScaleX', 'qScaleY', 'qRotC', 'qRotS', 'qAlpha', 'qTint', 'qTexture', 'qAnchorX', 'qAnchorY',
-  'qType', 'qSortKey', 'qRepeatX', 'qRepeatY', 'qTileMode', 'qTileOffU', 'qTileOffV', 'qTileMulX',
-  'qTileMulY', 'qShadowH', 'qShadowOffX', 'qShadowOffY',
-  'rWarns', 'rForeign', 'rCounts',
-  'sDirty', 'pType', 'pEntity', 'pFrame', 'pAnim', 'aEntities',
-  'aaActive', 'aaStart', 'aaRate', 'aaLoop', 'aaAsset', 'aaClip',
-  'aaScaleX', 'aaScaleY', 'aaAnchorX', 'aaAnchorY', 'aaRotC', 'aaRotS', 'aaAlpha', 'aaTint',
-  'adDir', 'adAssets',
-  'lColor', 'lBrightness', 'lRadius', 'lGlowOffset', 'lGlow', 'tX', 'tY', 'lGlowTexture',
-  'lfWhiteTexture', 'eParams',
-  'lfX', 'lfY', 'lfScaleX', 'lfScaleY', 'lfAlpha', 'lfBaseAlpha', 'lfRotC', 'lfRotS', 'lfTint', 'lfTexture',
-  'lfPrevX', 'lfPrevY', 'lfPrevCount',
-  'qKey',
-  // E-177: SpriteRenderer.keyedDirty, the statics changes the keyed frames have not been told of.
-  'sKeyedDirty',
-  // E-188: the keyed records' epoch (a value).
-  'keyEpoch',
-  // DX-LIGHTOFFSET: the glow rows' light offset, and the light entity's facing that turns it.
-  'lOffsetX', 'lOffsetY', 'tRotC', 'tRotS',
-  // E-194: the keyed LiquidFun particles' records, the key of particle 0 and how many records there are.
-  'lfKeyed', 'lfKeyBase', 'lfKeyedCount',
-  // E-194 step 2: the compare epoch each particle's record was last checked at, and the current one (a value).
-  'lfChecked', 'lfCmpEpoch',
-  // E-312, keyed frames v2: the change frames (entities, keyed LiquidFun particles), the queue frame being written and
-  // the one Pixi last drew keyed (values).
-  'kChange', 'lfChange', 'kFrame', 'kSince',
-  // E-312 step 2: 1 when nothing reads an unmarked keyed sprite row's statics this frame (a value).
-  'kSkip',
-  // DX-GLOWRADIUS: the glow rows' halo radius (LightEmitter.glowRadius).
-  'lGlowRadius',
-  // DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; sRate above is animationRate) and the frame's
-  // clock time (a value: the worker's _clockNow). Phase 4: the keyed queue's animation records (renderQueueLayout's
-  // animStart and animWord), 0 where Pixi does not pick the frames.
-  'sStart', 'clockNow', 'qAnimStart', 'qAnimWord',
-  // DX-GPUANIM phase 5: LpcAnimComponent's columns (EMIT_LPC_COLUMNS), in the Adobe ones' order.
-  'lpActive', 'lpStart', 'lpRate', 'lpLoop', 'lpAsset', 'lpClip',
-  'lpScaleX', 'lpScaleY', 'lpAnchorX', 'lpAnchorY', 'lpRotC', 'lpRotS', 'lpAlpha', 'lpTint',
-  // DX-GPUANIM phase 6: the instance counts of a keyed queue whose piece roots the GPU expands (none: the roots have no
-  // row), SpriteRenderer.active and the roots' last emitted records.
-  'qPieces', 'sActive', 'rootKeyed',
-  // DX-ONEPATH decision 2: the sheet map, the global animation of each (sheet, state) from its sheet's span (tSheetSpans).
-  'tSheetMap',
-  // DX-WORLD3D: the collector's z column and the queue's (each row's height above the floor).
-  'stashZ', 'qZ',
-  // DX-WORLD3D 1d: Transform.z, for the glow rows (a halo rises with its entity).
-  'tZ',
-  // N-677: Transform.lifeEnd (the pre-render frame each entity's life last ended in), and this frame's number (a value).
-  'tLifeEnd', 'eDrawFrame',
-];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
 

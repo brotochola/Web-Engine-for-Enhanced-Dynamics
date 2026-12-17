@@ -84,6 +84,7 @@ function animationTables() {
  */
 async function scanMemory(rows, slots, keyed, floats = GPU_KEYED_CASTER_FLOATS) {
   const client = await import(pathToFileURL(path.resolve('src/render/gpuPackClient.js')).href);
+  const { GPU_PACK_COLUMNS } = await import(pathToFileURL(path.resolve('src/wasm/kernelTables.js')).href);
   const { proxy, counts } = animationTables();
   const sun = sunRegionOf(client, [directionTables(), proxy, counts]);
   const region = sun.bytes;
@@ -98,7 +99,7 @@ async function scanMemory(rows, slots, keyed, floats = GPU_KEYED_CASTER_FLOATS) 
     return at;
   };
   const alloc = (Ctor, n) => new Ctor(memory.buffer, place(n * Ctor.BYTES_PER_ELEMENT), n);
-  return { memory, client, region, sun, place, alloc };
+  return { memory, client, columns: GPU_PACK_COLUMNS, region, sun, place, alloc };
 }
 
 /**
@@ -227,7 +228,7 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
     const { client } = mem;
     const u16 = new Set(['textureId', 'tileOffsetU', 'tileOffsetV']);
     const q = { count, key: mem.alloc(Uint32Array, count), type: qType };
-    for (const c of client.GPU_PACK_COLUMNS) {
+    for (const c of mem.columns) {
       q[c] = c === 'shadowH' ? shadowH : mem.alloc(c === 'tint' ? Uint32Array : u16.has(c) ? Uint16Array : Float32Array, count);
     }
     for (let i = 0; i < count; i++) {
@@ -235,7 +236,7 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
       q.x[i] = rng() * 4000;
       q.y[i] = rng() * 3000;
     }
-    const tableByte = mem.place(4 * client.GPU_PACK_COLUMNS.length * 4);
+    const tableByte = mem.place(4 * mem.columns.length * 4);
     const indexByte = mem.place(count * 4);
     const resultsByte = mem.place(144);
     const keyedSunByte = mem.region > 0 ? mem.place(mem.region) : -1;

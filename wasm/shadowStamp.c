@@ -45,18 +45,8 @@
 #define STAMP_CELL 256.0
 #define STAMP_GRID_MAX_CELLS (128u * 128u)
 
-enum {
-  T_SUN, T_SUN_N, T_LIGHTS, T_LIGHT_BEGIN, T_LIGHT_END, T_LIGHT_STRIDE, T_MAX_PL, T_MAX_PE,
-  T_TMP_IDX, T_DIST, T_ORDER, T_KEEP, T_TMP_CAP,
-  T_GRID_COUNTS, T_GRID_STARTS, T_GRID_ITEMS, T_GRID_COUNTS_CAP, T_GRID_ITEMS_CAP,
-  T_STAMP, T_STAMP_CAP, T_STAMP_BASE, T_STAMP_LIGHT_IDX,
-  /* E-358: T_NEAR_DIST holds the casters' records (maxShadowsPerEntity pairs each, 8 bytes a pair); the stamp does
-     not read T_NEAR_SLOT (the float32 test module, wasm/test/shadowStampF32.c, keeps its own light slots there). */
-  T_NEAR_DIST, T_NEAR_SLOT, T_NEAR_COUNT,
-  T_PACKED_X, T_PACKED_Y, T_CELL_OF, T_DIST64,
-  T_SCAN_X, T_SCAN_Y, T_SCAN_BOUNDS,
-  SLOT_COUNT
-};
+/* The column table: STAMP_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/shadowStampTable.h"
 
 #define LIGHT_DOUBLES 12
 /* N-413: a light's nearest candidate left out at its maxShadowsPerLight cut, squared, as a float (infinity: none). */

@@ -9,23 +9,12 @@ import { BULLET_TABLE_SLOTS } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 import { putColliderColumns } from '../util/colliderColumns.js';
 import { putColumn } from '../util/wasmColumnTable.js';
+import { BULLET_TICK_SLOTS } from '../wasm/kernelTables.js';
 
 
 /** The shipped tick (hoisted, no ray stamps); its other variants are a test module (tests/bench/bulletTickKernel.mjs). */
 export const BULLET_TICK_VARIANT = 'bullet_tick_lean';
 
-/** wasm/bulletTick.c's column table, slot for slot. */
-export const BULLET_TICK_SLOTS = [
-  'bActive', 'bX', 'bY', 'bPrevX', 'bPrevY', 'bVx', 'bVy', 'bSpeed', 'bRotC', 'bRotS', 'bDamage', 'bOwner', 'bShooter',
-  'bOwnerLife',
-  'oActive', 'oImpacts', 'oReturned', 'results',
-  'tActive', 'tX', 'tY', 'tRotC', 'tRotS', 'tLife',
-  'cActive', 'cShape', 'cLayer', 'cOffX', 'cOffY', 'cRadius', 'cWidth', 'cHeight',
-  'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny', 'cTrigger',
-  'gGrid', 'gStamp', 'gGen',
-  'fActive', 'fNext', 'fVertCount', 'fVx', 'fVy', 'fNx', 'fNy', 'fHead', 'fMax',
-  'pXY', 'pBegin', 'pCount', 'pLoop',
-];
 const SLOT = Object.fromEntries(BULLET_TICK_SLOTS.map((name, k) => [name, k]));
 if (BULLET_TICK_SLOTS.length > BULLET_TABLE_SLOTS) throw new Error('bulletTick: the column table outgrew its region');
 

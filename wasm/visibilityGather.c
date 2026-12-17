@@ -17,26 +17,8 @@
 
 #define INLINE static inline __attribute__((always_inline))
 
-enum {
-  N_ROWS,        /* Grid's neighbour rows: the light's row is [count, ids...] at light * stride */
-  N_STRIDE,      /* a value: the row stride, in ids */
-  T_ACTIVE, T_X, T_Y, T_ROT_C, T_ROT_S,
-  O_ACTIVE, O_BLOCK,  /* LightOccluder */
-  C_ACTIVE, C_SHAPE, C_RADIUS, C_WIDTH, C_HEIGHT, C_OFF_X, C_OFF_Y, C_POLY_COUNT, C_POLY_X, C_POLY_Y,
-  C_CENTROID_X, C_CENTROID_Y, C_FIXTURES,
-  F_HEADS,       /* a value: ColliderFixture.head's length (0: no fixture pool); an entity past it has no solid */
-  B_ACTIVE, P_X, P_Y, P_ROT_C, P_ROT_S, Q_X, Q_Y, Q_ROT_C, Q_ROT_S,
-  B_INTERPOLATE, /* a value: 1 when pre-render interpolates the physics pose */
-  V_KIND, V_CX, V_CY, V_CR, V_VERT_START, V_VERT_COUNT, V_VERTS_X, V_VERTS_Y,  /* the gather scratch */
-  V_MAX_OCCLUDERS, /* a value: the scratch's occluder cap */
-  E_EVENTS,      /* the event records */
-  E_SELF_LIT,    /* a value: 1 when the light's packed occluders are self-lit candidates */
-  R_RESULTS,     /* i32: [0] occluders packed, [1] vertices packed, [2] events, [3] 1 when the cap stopped the walk */
-  W_OCC_CODE,    /* OL-12: optional (0: not asked for). An int32 a packed occluder: its code for the walls' rows
-                    (lampWallRow.js wallEdgeCode: its entity's G-buffer id and its opacity). Asked for, no occluder
-                    event is sent: the rows need nothing else of a packed occluder. */
-  SLOT_COUNT
-};
+/* The column table: GATHER_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/visibilityGatherTable.h"
 
 /* Collider.shapeType (src/box2d/box2dConstants.js ShapeType; visibilityGatherClient.js checks them). */
 enum { SHAPE_BOX = 0, SHAPE_CIRCLE = 1, SHAPE_POLYGON = 2, SHAPE_CHAIN = 3 };
@@ -130,8 +112,8 @@ INLINE cols_t columns(uint32_t table) {
   k.maxOccluders = t[V_MAX_OCCLUDERS];
   k.events = PTR(uint8_t, E_EVENTS);
   k.selfLit = t[E_SELF_LIT];
-  k.res = PTR(int32_t, R_RESULTS);
-  k.occCode = PTR(int32_t, W_OCC_CODE);
+  k.res = PTR(int32_t, RESULTS);
+  k.occCode = PTR(int32_t, V_OCC_CODE);
   return k;
 }
 
@@ -350,7 +332,6 @@ INLINE int32_t gather(uint32_t table, uint32_t light, double lx, double ly, doub
 /* N-158: the light's doubles, in the column table's args block from slot GATHER_ARGS_SLOT (8-byte aligned: the table
    is): lx, ly, radius, alpha, then a cone's edges e1x, e1y, e2x, e2y. Not call arguments: a JS-to-wasm call TurboFan
    does not inline boxes every double it passes (E-85), and pre-render calls this once a lamp a frame. */
-#define GATHER_ARGS_SLOT 48u
 
 static inline const double *gather_args(uint32_t table) {
   return (const double *)(uintptr_t)(table + GATHER_ARGS_SLOT * 4u);

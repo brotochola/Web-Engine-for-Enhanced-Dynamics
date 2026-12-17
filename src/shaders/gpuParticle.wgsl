@@ -48,20 +48,7 @@ struct VertexOut {
   @location(3) @interpolate(flat) vPage: f32,
 }
 
-// GPU_RECIPE_HAS (its FRAMES is not read here: the count of frames, in the eases' bits, says as much)
-const HAS_AIMED = 1u; const HAS_SCALE_X_TO = 2u; const HAS_SCALE_Y = 4u; const HAS_SCALE_Y_TO = 8u;
-const HAS_ALPHA_TO = 16u;
-const HAS_MORE = 30u; // those four: their fields are in `ends`
-const HAS_TINT_TO = 32u; const HAS_BOUNCE_SPANS = 64u; const HAS_TURNS = 128u; const HAS_ROT_TO = 256u;
-const HAS_SPIN_TO = 512u; const HAS_FRAME_PICK = 2048u; const HAS_LINE = 4096u; const HAS_FACE = 8192u;
-const HAS_STREAK = 16384u; const HAS_ENDS = 32768u;
-// GPU_DRAW: which of a particle's draws each number is
-const DRAW_X = 0u; const DRAW_Y = 1u; const DRAW_SPEED = 2u; const DRAW_TURN = 3u; const DRAW_Z = 4u;
-const DRAW_VZ = 5u; const DRAW_DRAG = 6u; const DRAW_LIFE = 7u; const DRAW_SCALE_X = 8u; const DRAW_ALPHA = 9u;
-const DRAW_TINT = 10u; const DRAW_SCALE_X_TO = 11u; const DRAW_SCALE_Y = 12u; const DRAW_SCALE_Y_TO = 13u;
-const DRAW_ALPHA_TO = 14u; const DRAW_TINT_TO = 15u; const DRAW_ROT = 16u; const DRAW_ROT_TO = 17u;
-const DRAW_SPIN = 18u; const DRAW_SPIN_TO = 19u; const DRAW_DELAY = 20u; const DRAW_FRAME = 21u;
-const DRAW_BOUNCES = 22u; const DRAW_BOUNCINESS = 23u; const DRAW_FRICTION = 24u;
+// #include gpuParticleConstants.wgsl
 
 // A particle's draws: see gpuParticle.vert.glsl.
 fn stir(h: u32, shift: u32, factor: u32) -> u32 {

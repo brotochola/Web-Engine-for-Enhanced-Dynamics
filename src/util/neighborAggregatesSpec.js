@@ -6,26 +6,31 @@
 //
 // This module resolves the classes' configs on the page (resolveNeighborAggregates), says which regions the spatial
 // publish memory needs (wasmMemoryMap.js), and writes the kernel's table (writeNeighborAggregateTable, each spatial
-// worker the same bytes). The table's words and a config's layout are the kernel's AGG_* defines.
+// worker the same bytes). The table's words are AGGREGATE_SLOTS (src/wasm/kernelTables.js); a config's layout is the
+// kernel's AGG_* defines.
 
-/** The table's u32 words (wasm/spatialPublish.c AGG_*). */
-const AGG_CLASS = 0;
-const AGG_CONFIGS = 1;
-const AGG_SEP_X = 2;
-const AGG_SEP_Y = 3;
-const AGG_SEP_N = 4;
-const AGG_COH_X = 5;
-const AGG_COH_Y = 6;
-const AGG_COH_N = 7;
-const AGG_VEL_X = 8;
-const AGG_VEL_Y = 9;
-const AGG_NEAR_ID = 10;
-const AGG_NEAR_D2 = 11;
-const AGG_NEAR_N = 12;
-const AGG_NEAR_SLOTS = 13;
+import { AGGREGATE_SLOTS } from '../wasm/kernelTables.js';
+
+/** The table's u32 words (AGGREGATE_SLOTS, src/wasm/kernelTables.js: wasm/spatialPublish.c's AGG_*). */
+const AGG = Object.fromEntries(AGGREGATE_SLOTS.map((name, k) => [name, k]));
+const AGG_CLASS = AGG.class;
+const AGG_CONFIGS = AGG.configs;
+const AGG_SEP_X = AGG.sepX;
+const AGG_SEP_Y = AGG.sepY;
+const AGG_SEP_N = AGG.sepN;
+const AGG_COH_X = AGG.cohX;
+const AGG_COH_Y = AGG.cohY;
+const AGG_COH_N = AGG.cohN;
+const AGG_VEL_X = AGG.velX;
+const AGG_VEL_Y = AGG.velY;
+const AGG_NEAR_ID = AGG.nearId;
+const AGG_NEAR_D2 = AGG.nearD2;
+const AGG_NEAR_N = AGG.nearN;
+const AGG_NEAR_SLOTS = AGG.nearSlots;
 /** The table's header (16 u32 words), then a config per type, AGG_CONFIG_BYTES each, from index 1 (0: no aggregates). */
 const AGG_HEADER_BYTES = 64;
 const AGG_CONFIG_BYTES = 64;
+if (AGGREGATE_SLOTS.length > AGG_HEADER_BYTES / 4) throw new Error('neighborAggregates: the table outgrew its header');
 /** A config's flags (its first u32, at byte 32). */
 export const AGG_F_SEPARATION = 1;
 export const AGG_F_COHESION = 2;

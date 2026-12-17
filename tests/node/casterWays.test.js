@@ -19,12 +19,12 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
 import {
-  CASTER_WAYS, GPU_PACK_COLUMNS, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack, casterWaysRegionBytes,
-  keyedSunRegionBytes, packKeyedCastersScanWasm,
+  CASTER_WAYS, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack, casterWaysRegionBytes, keyedSunRegionBytes, packKeyedCastersScanWasm,
 } from '../../src/render/gpuPackClient.js';
 import { CasterWayTable, halfToFloat } from '../../src/render/casterWays.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from '../bench/benchMath.js';
+import { GPU_PACK_COLUMNS } from '../../src/wasm/kernelTables.js';
 
 const N = 700; // entities
 const ROWS = 600;

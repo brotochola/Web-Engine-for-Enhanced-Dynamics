@@ -5,6 +5,8 @@
  * constants.
  */
 
+import { GPU_DRAW, GPU_RECIPE_HAS, GPU_RECIPE_HAS_MORE } from '../util/gpuParticleLayout.js';
+
 /**
  * Pixi's mesh groups as every engine WGSL mesh program declares them: group 0, the renderer's globals; group 1, the
  * mesh's transform, colour and rounding (pixiGroupsLayout in webgpu/pixiMeshWgsl.js lays them out).
@@ -102,6 +104,37 @@ export const WEED_REPEAT_WGSL = `fn weedRepeat(vAtlasUV: vec4<f32>, vRepeat: vec
   return textureSampleGrad(uTexture, uSampler, uv, weedPage(vRepeat), gx, gy);
 }`;
 
+/**
+ * F4: `[name, value]` pairs as constant declarations, a few to a line: GLSL's `const uint A = 1u, B = 2u;`, WGSL's
+ * `const A = 1u; const B = 2u;`.
+ */
+function uintConstants(pairs, wgsl) {
+  const lines = [];
+  let line = [];
+  const flush = () => {
+    if (!line.length) return;
+    lines.push(wgsl ? line.map((d) => `const ${d};`).join(' ') : `const uint ${line.join(', ')};`);
+    line = [];
+  };
+  for (const [name, value] of pairs) {
+    line.push(`${name} = ${value}u`);
+    if (line.length === 5) flush();
+  }
+  flush();
+  return lines.join('\n');
+}
+
+/**
+ * F4: the GPU particles' recipe bits and draw numbers, as gpuParticleLayout.js has them (GPU_RECIPE_HAS, with HAS_MORE:
+ * GPU_RECIPE_HAS_MORE, the bits whose fields are in the sixth texel; GPU_DRAW: which of a particle's draws each number
+ * is), for both particle shaders.
+ */
+function particleConstants(wgsl) {
+  const has = [...Object.entries(GPU_RECIPE_HAS).map(([k, v]) => [`HAS_${k}`, v]), ['HAS_MORE', GPU_RECIPE_HAS_MORE]];
+  const draw = Object.entries(GPU_DRAW).map(([k, v]) => [`DRAW_${k}`, v]);
+  return `// GPU_RECIPE_HAS and GPU_DRAW (src/util/gpuParticleLayout.js)\n${uintConstants(has, wgsl)}\n${uintConstants(draw, wgsl)}`;
+}
+
 /** The chunks a shader file can include, by the name its include line gives. */
 const SHADER_CHUNKS = {
   'pixiGroups.wgsl': PIXI_GROUPS_WGSL,
@@ -110,6 +143,8 @@ const SHADER_CHUNKS = {
   'weedUv.wgsl': WEED_UV_WGSL,
   'weedRepeat.glsl': WEED_REPEAT_GLSL,
   'weedRepeat.wgsl': WEED_REPEAT_WGSL,
+  'gpuParticleConstants.glsl': particleConstants(false),
+  'gpuParticleConstants.wgsl': particleConstants(true),
 };
 
 const INCLUDE_LINE = /^\/\/ #include ([\w.]+)$/gm;

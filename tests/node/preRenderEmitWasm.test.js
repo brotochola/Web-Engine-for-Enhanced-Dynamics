@@ -25,30 +25,13 @@ import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 import { liquidFunRenderByteSize } from '../../src/render/liquidFunRender.js';
 import {
-  bindPreRenderEmit,
-  EMIT_BOUNDS,
-  EMIT_DECLINED,
-  EMIT_OTHERS_ONLY,
-  EMIT_PERSIST_MISS,
-  EMIT_SORT_KEY,
-  EMIT_TILES_DIRTY,
-  EMIT_WARN_NO_ANIM,
-  EMIT_WARN_NO_START,
-  EMIT_WARN_LF_START,
-  EMIT_Y_SORT,
-  bumpEmitKeyEpoch,
-  writeEmitColumns,
-  writeEmitGlowColumns,
-  writeEmitLiquidFunColumns,
-  writeEmitTextures,
-  writePersistColumns,
-  setEmitKeyFrames,
-  EMIT_SLOTS,
+  bindPreRenderEmit, EMIT_BOUNDS, EMIT_DECLINED, EMIT_OTHERS_ONLY, EMIT_PERSIST_MISS, EMIT_SORT_KEY, EMIT_TILES_DIRTY, EMIT_WARN_NO_ANIM, EMIT_WARN_NO_START, EMIT_WARN_LF_START, EMIT_Y_SORT, bumpEmitKeyEpoch, writeEmitColumns, writeEmitGlowColumns, writeEmitLiquidFunColumns, writeEmitTextures, writePersistColumns, setEmitKeyFrames,
 } from '../../src/workers/preRenderEmitClient.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate } from '../../src/util/animationClock.js';
 import { animRecordTexture } from '../reference/animRecord.mjs';
+import { EMIT_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const N = 700;
 const DECOS = 300;

@@ -31,101 +31,8 @@
 #define DECLINED 0xffffffffu
 #define TILE_MODE_LOCAL 2u
 
-enum {
-  C_TYPE, C_INDEX, C_Y, C_STASH_X, C_STASH_Y, C_STASH_RC, C_STASH_RS,
-  S_SCALE_X, S_SCALE_Y, S_ALPHA, S_TINT, S_ANCHOR_X, S_ANCHOR_Y, S_INHERIT, S_ROT_C, S_ROT_S,
-  S_REPEAT_X, S_REPEAT_Y, S_TILE_MODE, S_TILE_OFF_U, S_TILE_OFF_V, S_HALF_W, S_HALF_H,
-  S_SHEET, S_ANIM, S_ANIMATED, S_RATE, S_LOOP, S_Z,
-  SC_ACTIVE, SC_H, SC_OFF_X, SC_OFF_Y,
-  A_FRAME, A_LAST_TEX,
-  T_SHEET_SPANS, T_SHEETS, T_FRAME_COUNT, T_FRAME_START, T_ANIMS, T_FRAME_W, T_FRAME_H, T_FRAMES,
-  Q_X, Q_Y, Q_SCALE_X, Q_SCALE_Y, Q_ROT_C, Q_ROT_S, Q_ALPHA, Q_TINT, Q_TEXTURE, Q_ANCHOR_X, Q_ANCHOR_Y,
-  Q_TYPE, Q_SORT_KEY, Q_REPEAT_X, Q_REPEAT_Y, Q_TILE_MODE, Q_TILE_OFF_U, Q_TILE_OFF_V, Q_TILE_MUL_X,
-  Q_TILE_MUL_Y, Q_SHADOW_H, Q_SHADOW_OFF_X, Q_SHADOW_OFF_Y,
-  R_WARNS, R_FOREIGN, R_COUNTS,
-  /* W4c: the sprites' dirty flags, the rows of the queue buffer being written as it last held them
-     (type, entity, frame, animation state) and the length of the frame column (a value, not an offset). */
-  S_DIRTY, P_TYPE, P_ENTITY, P_FRAME, P_ANIM, A_ENTITIES,
-  /* W27: AdobeAnimComponent's columns (DX-GPUANIM: its clock's start and rate); the asset directory (0: no Adobe
-     tables this frame, so a frame with a root is declined) and its records (a value). */
-  AA_ACTIVE, AA_START, AA_RATE, AA_LOOP, AA_ASSET, AA_CLIP,
-  AA_SCALE_X, AA_SCALE_Y, AA_ANCHOR_X, AA_ANCHOR_Y, AA_ROT_C, AA_ROT_S, AA_ALPHA, AA_TINT,
-  AD_DIR, AD_ASSETS,
-  /* The glow rows (type 3): LightEmitter's columns (L_COLOR 0: not in the memory, so they are listed for the JS),
-     the light entity's Transform x and y, and the halo's texture (a value: _resolveBuiltinTextureId('_lightHalo'),
-     E-498's compact glow, every halo's since E-547).
-     DX-LIGHTAPI: brightness, radius, glowOffsetY and glow, in the slots intensity, its root, the glow's height and
-     hasGlowSprite had (append, don't move). */
-  L_COLOR, L_BRIGHTNESS, L_RADIUS, L_GLOW_OFFSET, L_GLOW, T_X, T_Y, L_GLOW_TEX,
-  /* The LiquidFun rows (type 7): their default texture (a value: _resolveBuiltinTextureId('_whiteCircle')), the emit's
-     doubles (E_PARAMS[0]: the pose alpha), the render buffer's columns (LF_X 0: not in the memory, so a frame with one is
-     declined; x, y and alpha may be views of LiquidFun's heap in Box2D's memory; LF_BASE_ALPHA may be 0),
-     pre-render's previous positions and how many of them to interpolate from (a value, 0 without interpolation). */
-  LF_WHITE_TEX, E_PARAMS,
-  LF_X, LF_Y, LF_SCALE_X, LF_SCALE_Y, LF_ALPHA, LF_BASE_ALPHA, LF_ROT_C, LF_ROT_S, LF_TINT, LF_TEXTURE,
-  LF_PREV_X, LF_PREV_Y, LF_PREV_COUNT,
-  /* E-177: the queue's key column (0: a queue without one, or one whose frames are not keyed): a sprite row's entity,
-     KEY_CHANGED or-ed in when its statics changed since the emit before (E-189: with KEY_TEX_ONLY too when its texture
-     alone did); a keyed LiquidFun particle's (E-194) its own; KEY_NONE for every other row. */
-  Q_KEY,
-  /* E-177: SpriteRenderer.keyedDirty (set by whatever changes a sprite's statics; the emit clears it as it flags them).
-     E-189: bit 1 (KEYED_DIRTY_STATICS, what the setters write) any static, bit 2 (KEYED_DIRTY_TEXTURE, the persist
-     path's clock and repairs) the texture alone. */
-  S_KEYED_DIRTY,
-  /* E-188: the keyed records' epoch (a value, from 1: pre-render moves it when Pixi asks for every statics again, which
-     makes every record stale). */
-  KEY_EPOCH,
-  /* DX-LIGHTOFFSET: the glow rows' light offset (local px) and the light entity's facing that turns it. */
-  L_OFFSET_X, L_OFFSET_Y, T_ROT_C, T_ROT_S,
-  /* E-194: the keyed LiquidFun particles' records (KEYED_RECORD_WORDS u32 a particle index, under KEY_EPOCH; 0: LiquidFun
-     rows keyless), the key of particle 0 (a value: past the decorations' keys) and how many records (a value). */
-  LF_KEYED, LF_KEY_BASE, LF_KEYED_COUNT,
-  /* E-194 step 2: the compare epoch each particle's record was last checked at (u32 an index; 0: every record read)
-     and the current one (a value, from 1): no static can have changed since a record checked at it. */
-  LF_CHECKED, LF_CMP_EPOCH,
-  /* E-312, keyed frames v2: a keyed row's KEY_CHANGED says its statics changed in a queue frame after K_SINCE, the
-     frame Pixi last drew keyed (a value; 0: none yet, every keyed row marked), so a queue frame Pixi skips loses no
-     change. K_CHANGE: K_CHANGE_WORDS u32 an entity, the queue frame its statics last changed, the one its texture last
-     did and (N-238) the last one it was emitted in; LF_CHANGE: CHANGE_WORDS u32 a keyed LiquidFun particle, the frame
-     its record last changed and the last one it was emitted in (0 for each: the old marks, this frame's changes only). K_FRAME: the queue frame being written (a value). N-238: a key missing from the
-     queue frame before (it entered the view; the emitted frames start at 0, never) counts as changed in this one: a
-     mark it took in a frame Pixi never drew keyed, while it was out of view in the one Pixi then drew keyed, would
-     otherwise be lost, its statics never sent. */
-  K_CHANGE, LF_CHANGE, K_FRAME, K_SINCE,
-  /* E-312 step 2: 1 when nothing reads an unmarked keyed sprite row's statics this frame (a value): the emit leaves its
-     tint and anchor unwritten (Pixi's statics texture holds them by key). Its alpha and scale it writes every frame: the
-     per-row passes read them (sprite_row). */
-  K_SKIP,
-  /* DX-GLOWRADIUS: the glow rows' halo radius (LightEmitter.glowRadius, px; 0: 0.85 of the light's radius). */
-  L_GLOW_RADIUS,
-  /* DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; S_RATE above is animationRate) and the frame's
-     clock time (a value). */
-  S_START, CLOCK_NOW,
-  /* DX-GPUANIM phase 4: the keyed queue's animation records (0 in every other queue): a sprite whose frame the GPU picks
-     carries its clock there instead of its frame (Q_ANIM_START: start | loop << 30; Q_ANIM_WORD: ANIM_RECORD | clip << 16
-     | rate as an f16; 0 for a row that shows its texture). */
-  Q_ANIM_START, Q_ANIM_WORD,
-  /* DX-GPUANIM phase 5: LpcAnimComponent's columns, in AA_ACTIVE..AA_TINT's order (0 without the component). */
-  LP_ACTIVE, LP_START, LP_RATE, LP_LOOP, LP_ASSET, LP_CLIP,
-  LP_SCALE_X, LP_SCALE_Y, LP_ANCHOR_X, LP_ANCHOR_Y, LP_ROT_C, LP_ROT_S, LP_ALPHA, LP_TINT,
-  /* DX-GPUANIM phase 6: the keyed queue's instance counts (0 unless the GPU expands piece roots), SpriteRenderer.active
-     and the roots' last emitted records. DX-ONEPATH: without Q_PIECES a root has no row (held back: Pixi's by-row batch
-     has not yet said its clip table holds the piece clips, or its shadow maps that they draw keyed caster rows, both
-     told at load before the first frame); the emit never expands one into its layers. */
-  Q_PIECES, S_ACTIVE, ROOT_KEYED,
-  /* DX-ONEPATH decision 2: the sheet map (global_anim). */
-  T_SHEET_MAP,
-  /* DX-WORLD3D: the collector's z column (beside C_STASH_X..RS) and the queue's: each row's height above the floor, its
-     entity's, 0 for every row with no height. */
-  C_STASH_Z, Q_Z,
-  /* DX-WORLD3D 1d: Transform.z, a glow's entity's height (its halo drawn that much higher, as its light is). */
-  T_Z,
-  /* N-677: Transform.lifeEnd, the pre-render frame each entity's life last ended in (a despawn stamps it), and this
-     frame's number (a value, stamped before the collect): a slot whose life ended in this frame may have been recycled
-     between the collect and the emit. T_LIFE_END 0 where the lives are not in the memory: no row is checked. */
-  T_LIFE_END, E_DRAW_FRAME,
-  SLOT_COUNT
-};
+/* The column table: EMIT_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/preRenderEmitTable.h"
 
 /* E-177: the key of a row whose statics have no entity to stay with (rewritten every frame), and the bit of a sprite's key
    whose statics changed since the emit before (entities stay under 2^31 - 1, so a sprite's key never reads KEY_NONE). */
@@ -392,11 +299,11 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->cType = PTR(const uint8_t, C_TYPE);
   e->cIndex = PTR(const int32_t, C_INDEX);
   e->cY = PTR(const float, C_Y);
-  e->stX = PTR(const float, C_STASH_X);
-  e->stY = PTR(const float, C_STASH_Y);
-  e->stRc = PTR(const float, C_STASH_RC);
-  e->stRs = PTR(const float, C_STASH_RS);
-  e->stZ = PTR(const float, C_STASH_Z);
+  e->stX = PTR(const float, STASH_X);
+  e->stY = PTR(const float, STASH_Y);
+  e->stRc = PTR(const float, STASH_RC);
+  e->stRs = PTR(const float, STASH_RS);
+  e->stZ = PTR(const float, STASH_Z);
   e->sScaleX = PTR(const float, S_SCALE_X);
   e->sScaleY = PTR(const float, S_SCALE_Y);
   e->sAlpha = PTR(const float, S_ALPHA);
@@ -501,8 +408,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->tZ = PTR(const float, T_Z);
   e->tLifeEnd = PTR(const int32_t, T_LIFE_END);
   e->drawFrame = (int32_t)t[E_DRAW_FRAME];
-  e->lGlowTex = t[L_GLOW_TEX];
-  e->lfWhiteTex = t[LF_WHITE_TEX];
+  e->lGlowTex = t[L_GLOW_TEXTURE];
+  e->lfWhiteTex = t[LF_WHITE_TEXTURE];
   {
     const double *params = PTR(const double, E_PARAMS);
     e->poseAlpha = params ? params[0] : 0.0;
@@ -1373,11 +1280,11 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   const uint8_t *cType = PTR(const uint8_t, C_TYPE);
   const int32_t *cIndex = PTR(const int32_t, C_INDEX);
   const float *cY = PTR(const float, C_Y);
-  const float *stX = PTR(const float, C_STASH_X);
-  const float *stY = PTR(const float, C_STASH_Y);
-  const float *stRc = PTR(const float, C_STASH_RC);
-  const float *stRs = PTR(const float, C_STASH_RS);
-  const float *stZ = PTR(const float, C_STASH_Z);
+  const float *stX = PTR(const float, STASH_X);
+  const float *stY = PTR(const float, STASH_Y);
+  const float *stRc = PTR(const float, STASH_RC);
+  const float *stRs = PTR(const float, STASH_RS);
+  const float *stZ = PTR(const float, STASH_Z);
   const float *sScaleX = PTR(const float, S_SCALE_X);
   const float *sScaleY = PTR(const float, S_SCALE_Y);
   const uint8_t *sInherit = PTR(const uint8_t, S_INHERIT);
