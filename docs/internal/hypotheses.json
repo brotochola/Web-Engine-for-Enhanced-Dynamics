@@ -24373,12 +24373,12 @@
     {
       "id": "N-303",
       "title": "Less code in src/ without losing speed: about 5 000 to 6 500 of its 97 517 code lines go and about 1 000 test-only lines move to tests/; cold removals as hygiene keeps, hot copies measured, no backwards compatibility, the public API kept whole except its deprecated aliases",
-      "status": "open",
+      "status": "kept-hygiene",
       "statusText": "Reopened by the owner on 2026-12-13 (\"less code\" back from the 2026-12-06 triage). Before: parked 2026-12-06 (R-2261) with 35 of its 40 items done.",
       "date": "2026-11-18",
       "area": "engine",
       "kind": "refactor",
-      "result": "Phases A to D but the items left (R-1816 to R-1905), each batch through Predator, NEUTRAL; engine.wasm 356 323 -> 329 082 B with CR-11. src/ read 103 551 code lines at CR-0's baseline (2026-11-22) and 101 747 on 2026-11-25, with the features merged between",
+      "result": "Phases A to D, the items left (R-1816 to R-1905) and CR-39 (R-2950, merged 3b5ffd67: 17 files of src/ gone, src/ 122 349 -> 121 639 code lines, physics neutral in Predator, ballsHeavy and both LiquidFun scenes); each batch NEUTRAL; engine.wasm 356 323 -> 329 082 B with CR-11",
       "next": "After SST-9 merges: CR-17 shader fetch table (pixiWorker _fetchEngineShaders) and pre-render pieces of CR-5/CR-21. CR-39 on the PC (Box2D glue with -sEXPORT_ES6 in the sibling repository).",
       "refs": [
         "CODE_REDUCTION_PLAN.md",
@@ -24431,7 +24431,8 @@
         "R-2671",
         "R-2681",
         "R-2684",
-        "R-2950"
+        "R-2950",
+        "R-2959"
       ]
     },
     {
@@ -59696,6 +59697,18 @@
       "title": "N-692: three behavioural tests written on branch n692, not merged",
       "verdict": "note",
       "text": "**note** Done on branch n692 at f9664fb8 (worktree D:/xampp/htdocs/weed-n692), not merged (the owner's 12-17 cut: close only what was near done). Three behavioural tests, each failing when its wiring is removed: keyedCustomLayersPixi.test.js (the empty render-target layer gets _rtEmptyContainer), meshLookAndSpawn.test.js (a look set at init flips V as the backend needs; tests/helpers/meshLayerScene.mjs takes a layer config and a before-init hook), new computeLayerInit.test.js (the compute look source is 'external' and not collected). Next: both suites, merge, record kept-hygiene, remove the worktree (its node_modules is a junction to the main folder's: rmdir it first)."
+    },
+    {
+      "id": "R-2959",
+      "date": "2026-12-17",
+      "time": "18:44",
+      "timeFrom": "recorded",
+      "title": "N-303: CR-39 merged (Box2D's glue an ES module, the physics worker a module worker; 16 *Impl.js twins and the host's hand-kept layouts gone, src/ -710 code lines); physics neutral in 4 scenes",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**, merged (main 8b4bf720 + register). CR-39 (Box2D's emscripten glue as an ES module, the physics worker a module worker importing it) is done, and with it N-303's last open item.\n\n**What went.** 17 files of src/: the 16 `src/box2d/*Impl.js` classic twins (box2dCommandRingImpl 905 lines, box2dQueryRingImpl 411, box2dRayCastImpl 313, physicsConfigImpl 251, box2dMovedBodiesImpl 250, box2dSyncSlotImpl 247, box2dQueryAabbImpl 239, liquidFunQueryImpl 229, box2dConstantsImpl 208, box2dCastRayAllImpl 184, liquidFunExtractImpl 177, box2dOverlapCircleImpl 166, box2dContactRingImpl 153, box2dContactHitRingImpl 139, liquidFunUserDataListImpl 132, box2dJointBreakRingImpl 129; 4 133 lines) and `box2dWorkerEntry.js` (101), plus two tests of the classic path (box2dBundleSiblings, box2dWorkerEntry, 269 lines). `physicsHostImpl.js` became `physicsHost.js`, an ES module that imports the component layouts from `src/components/*Layout.js` and `src/core/*Layout.js` (6 new import-free modules) instead of copying them by hand. `physicsWorker.js` is the worker's entry. src/ by scripts/codeSize.mjs: 506 -> 498 files, 122 349 -> 121 639 code lines (-710), src/box2d 10 323 -> 9 593. The whole branch against main: 145 files, +6 288 / -7 173 lines.\n\n**Box2D fork.** Branch `cr39-module` (2f6a281: `-sEXPORT_ES6 -sMODULARIZE -sEXPORT_NAME=createBox2dModule`, `wasm/weed_post.js` starts the pthreads as module workers from the glue's own URL, the old pre-js goes), on fork main 6c2eb3f (N-688's wasm_wrapper filter). Rebuilt clean with `weedjs\\build_for_weed.bat`, SIMD and no-SIMD both built and checked (wasm-opt, the sse2_scalar check). The SIMD glue and wasm came out byte-identical to the ones the branch had committed; the SIMD wasm is byte-identical to main's (the ES module flags change the JS glue only).\n\n**Suites (worktree, after merging main).** test:node 5 072 / 5 072, test:demos 227 / 227. Two test files from today's main were written for the classic host and failed on the module one: physicsHostAbort (read `context.Module`) and reshapeFilter (N-680..N-682, re-shaped bodies keep their filter, sensor flag and material: it swapped a classic global to catch the worker's circle callback; it now asks the real query, box2dOverlapCircleAsync, and the worker's query service answers it). test:bundle: all 8 bundles pass. The earlier failure of `files/weed.bundle.min.js` was the smoke page's, not CR-39's, and on main too: `scripts/bundle-test/smoke.html` listed neither debug UMD bundle and loaded the debug ESM in place of any name it did not list, so the single-file debug UMD's smoke had run the ESM since e7992153 and the file mode's read \"Box2D worker missing\". Both are listed now and an unlisted name stops the page; the file mode's debug UMD, a classic script, loads its 21 files and starts the module physics worker. check:dist matches.\n\n**Physics, the owner worker (ABAB, runPredatorAbab --vs 8b4bf720 --hyp-rev 5fe6d643 --owner physics --pairs 4 --early, both sides in worktrees, source mode, installed Chrome on the GTX 1650, WebGL):** NEUTRAL in all four scenes, no physics delta near the 3 % bar.\n- Predator (from its save): physics STEP 2.086 -> 2.118 ms, below the 6 ms floor; pairs -4.6 / +2.4 / -0.7 / +6.3 % (median +0.9 %), the slower side in each pair the one that ran first.\n- ballsHeavy (12 000 balls): 6.984 -> 6.928 ms, pairs +0.2 / -1.8 % (stopped early, every judged kind within 2 %).\n- liquidFunStress ?water=1.5: 5.241 -> 5.239 ms, pairs +1.4 / +1.2 / -1.8 / -0.5 %.\n- liquidFunBodyCouple: 4.665 -> 4.707 ms, pairs +0.5 / +0.7 / +2.6 / +0.4 % (median +0.6 %).\nPresented 60.0 fps on both sides in all four.\n\n**Cold boot** (loadWaterfall, Predator from source, a cold visit per run, 6 per side interleaved A B, installed Chrome on the GTX 1650; ms after loadScene, medians): Box2D's module ready 998 -> 1 073 (+78 in median, later in 6 of 6 pairs, +18 to +112); physics ready 1 073 -> 1 136; page start 3 279 -> 3 320; first frame drawn 3 357 -> 3 391 (+34, pairs -65 to +181, inside the noise). Physics' module waits for the page's `init sent` (1 048 -> 1 113: the page loads more module files from source), and physics is not on the boot's critical path: the last worker ready is the renderer, at about 3 s. The bundles' boot was not compared (main's dist/ is stale); the single-file and file-mode bundles boot in test:bundle.\n\n**Why kept:** a hygiene change with no physics or boot loss past the noise, and one copy of every physics file: a component column no longer has to be mirrored by hand in the physics host. Older attempts superseded and removed: worktree D:/tmp/wt-cr39 (branch cr39-physics-module, uncommitted only) and fork branch cr39-es6 (worktree D:/tmp/wt-cr39-box2d, uncommitted only).",
+      "commits": [
+        "3b5ffd67"
+      ]
     }
   ],
   "leads": [
