@@ -32363,6 +32363,24 @@
       ],
       "statusText": "Premise, 2026-12-17 (stage 2.0 kit, GTX 1650, installed Chrome, WebGL, --src at c16e953e): at bunnyMark 595 000 keyed_pose_diff_flat is 16.1-16.9 % of Pixi's busy time (about 2.3 ms of a 13.6 ms step), with the lowest instructions per time sample of Pixi's kernels (45, against 101 for pack_sprites_keyed_rows: it waits on memory) and the second most fills from memory (606 samples, after pre-render's collect_plain); the poses texture goes up whole, 8.1 MB a frame, though rotC and rotS never change in bunnyMark (its bunnies do not turn). The plan's B2 (a smaller pose, 16 bytes to 6-8) reaches 8 bytes a bunny there without a new format: a block is sent only when it changed.",
       "next": "Kernels pose_block_take and pose_block_diff (one block, memcpy or compare) and block bits out of keyed_pose_diff(_flat); Pixi takes the blocks that moved last frame while a sample says they still move, compares the others alone, sends each changed block's span. Kernel bench (tests/bench/keyedPoseMicrobench.mjs), then bunnyMark ABAB at 595 000 on Pixi's STEP_MS - WAIT_MS, capacity, the roam rows, bytes a frame (glFrameRecorder --upload-hashes), pictures bit-identical on both GPUs."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-694",
+      "kind": "tooling",
+      "area": "bench",
+      "status": "open",
+      "title": "runPredatorAbab --pool: A/As of identical code in stress scenes read side B slower on every worker (2026-12-17: keyedPack 385 000 logic +6.6 %, Pixi +10 %; bunnyMarkRoam ySort=0 480 000 Pixi +18 %, logic +10 %), which inflates losses and hides gains in the scenes without a save",
+      "aliases": [
+        "side B drift",
+        "pool-b slower",
+        "A/A side bias stress scenes"
+      ],
+      "statusText": "Seen 2026-12-17 in the stage 2 lane's sittings (installed Chrome, GTX 1650, WebGL, --src, --pool, owner renderer): two A/As of main against main, 4 pairs each, both with side B worse on every judged or reported worker; the same day's A/B sittings showed side B up on workers the change could not touch (keyedPack logic +4.7 %, directionalSprite logic +4.0 %). N-674 explained Predator's side bias by its save; these scenes start fresh.",
+      "next": "An A/A with the pools swapped (side A from pool-b) and one without --pool, on keyedPack 385 000: whether the bias follows the directory, the order, or is the day's noise; then the fix in revWorktree.mjs or runPredatorAbab.mjs."
     }
   ],
   "records": [
