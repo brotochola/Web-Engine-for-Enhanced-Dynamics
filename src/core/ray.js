@@ -9,7 +9,7 @@ import { Grid } from './grid.js';
 import { rayPolygonIntersect, rayRoundedPolygonIntersect } from '../util/utils.js';
 import { MAX_POLYGON_VERTICES, ShapeType } from '../util/configDefaults.js';
 import { ChainPoints } from './chainPoints.js';
-import { NORMAL, hitNormal } from './rayNormal.js';
+import { NORMAL, surfaceNormal } from './rayNormal.js';
 import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 // The ray being traced, and the hits, live in typed arrays (E-85). _traverseGrid,
@@ -315,9 +315,9 @@ export class Ray {
    * @param {number} mask - Collision layer bitmask (default 0xFFFFFFFF = hit all layers)
    * @param {Object} [out] - Optional stable output object. Defaults to a borrowed static object.
    * @param {number} [excludeEntity=-1] - Entity index to ignore (shooter).
-   * @returns {Object} { hit, entityIndex, distance, hitX, hitY, fixtureIndex, normalX, normalY }
-   *   fixtureIndex is the closest ColliderFixture, or -1 if the hit is the primary shape. normalX, normalY: the unit
-   *   normal of the surface at the hit, out of the shape (Box2D's castRayClosest normal); 0, 0 on a miss.
+   * @returns {Object} { hit, entityIndex, distance, hitX, hitY, fixtureIndex }
+   *   fixtureIndex is the closest ColliderFixture, or -1 if the hit is the primary shape. The surface's normal at the hit:
+   *   Ray.hitNormal(result).
    *   Borrowed by default: consume immediately or pass `out` if you need to store it.
    *
    * @example
@@ -364,8 +364,6 @@ export class Ray {
     info.hitX = xTo;
     info.hitY = yTo;
     info.fixtureIndex = -1;
-    info.normalX = 0;
-    info.normalY = 0;
 
     // Calculate ray direction and length
     const dx = xTo - xFrom;
@@ -400,12 +398,35 @@ export class Ray {
       info.hitX = xFrom + dirX * distance;
       info.hitY = yFrom + dirY * distance;
       info.fixtureIndex = TRAVERSE_HIT[1];
-      hitNormal(hitE, info.fixtureIndex, info.hitX, info.hitY);
-      info.normalX = NORMAL[0];
-      info.normalY = NORMAL[1];
     }
 
     return info;
+  }
+
+  /**
+   * The unit normal of the surface at a castWithInfo hit, pointing out of the shape, as Box2D's castRayClosest gives it (a
+   * circle's radius, a box's or a polygon's side, a skin's rounded corner, a chain edge's outer side), into
+   * hit.normalX, hit.normalY; 0, 0 on a miss. Asked of the hit, not given by castWithInfo: working it out in every cast
+   * cost castWithInfo 16 to 24 % (DX-GRIDQUERY). Ask before the entity moves (the same tick).
+   * @param {Object} hit a castWithInfo result (its entityIndex, fixtureIndex, hitX, hitY)
+   * @returns {Object} hit, its normalX and normalY set
+   *
+   * @example
+   *   const r = Ray.castWithInfo(gun.x, gun.y, targetX, targetY);
+   *   if (r.hit) bounce(Ray.hitNormal(r).normalX, r.normalY);
+   */
+  static hitNormal(hit) {
+    if (hit.hit) {
+      NORMAL[0] = hit.hitX;
+      NORMAL[1] = hit.hitY;
+      surfaceNormal(hit.entityIndex, hit.fixtureIndex);
+      hit.normalX = NORMAL[0];
+      hit.normalY = NORMAL[1];
+    } else {
+      hit.normalX = 0;
+      hit.normalY = 0;
+    }
+    return hit;
   }
 
   /**

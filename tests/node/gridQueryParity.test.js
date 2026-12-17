@@ -744,7 +744,7 @@ test('the Grid\'s queries and the layer mask: Box2D\'s query maskBits over the c
   assert.ok(tally.listed > 1000);
 });
 
-test('the hit\'s surface normal: Ray.castWithInfo\'s normalX, normalY is Box2D castRayClosest\'s, every shape kind and a skin', (t) => {
+test('the hit\'s surface normal: Ray.hitNormal on a castWithInfo hit is Box2D castRayClosest\'s, every shape kind and a skin', (t) => {
   // A ray that meets a corner (or a skin's rounded corner where it joins a side) has a normal on either side of it,
   // in float32 and float64 alike: those are told apart by the normal of the ray moved 0.01 px to each side.
   const skinned = latticeWorld(0x40a1).map((s, i) => (s.kind === 'polygon' || s.kind === 'compound' ? { ...s, skin: [0, 1, 4, 9][i % 4] } : s));
@@ -756,6 +756,7 @@ test('the hit\'s surface normal: Ray.castWithInfo\'s normalX, normalY is Box2D c
       const want = world.box2d.closest(...ray);
       const got = Ray.castWithInfo(...ray);
       if (!want || !got.hit || want.entity !== got.entityIndex || Math.abs(got.distance - want.distance) > TOL) continue;
+      Ray.hitNormal(got);
       tally.compared++;
       assert.ok(Math.abs(got.normalX * got.normalX + got.normalY * got.normalY - 1) < 1e-5, 'a unit normal (the turn is float32)');
       const off = (a) => Math.sqrt((a.nx - got.normalX) ** 2 + (a.ny - got.normalY) ** 2);

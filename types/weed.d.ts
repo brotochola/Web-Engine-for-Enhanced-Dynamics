@@ -865,7 +865,7 @@ export interface RayHitInfo {
   hitY: number;
   /** ColliderFixture index, or −1 when the hit is the primary shape. */
   fixtureIndex?: number;
-  /** The unit normal of the surface at the hit, out of the shape (Box2D's castRayClosest normal); 0 on a miss. */
+  /** The unit normal of the surface at the hit, out of the shape (Box2D's castRayClosest normal), set by {@link Ray.hitNormal}; 0 on a miss. */
   normalX?: number;
   normalY?: number;
 }
@@ -3448,6 +3448,11 @@ export declare class Ray {
     out?: RayHitInfo | null,
     excludeEntity?: number
   ): RayHitInfo;
+  /**
+   * The unit normal of the surface at a {@link Ray.castWithInfo} hit, out of the shape (Box2D's castRayClosest normal), into
+   * `hit.normalX`, `hit.normalY` (0, 0 on a miss); returns `hit`. Asked of the hit: castWithInfo does not work it out.
+   */
+  static hitNormal<T extends RayHitInfo>(hit: T): T;
   static castAll(
     xFrom: number,
     yFrom: number,

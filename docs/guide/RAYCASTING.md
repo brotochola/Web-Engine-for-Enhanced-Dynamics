@@ -46,14 +46,15 @@ const hit = Ray.castDir(x, y, Math.cos(angle), Math.sin(angle), 500);
 
 ### `Ray.castWithInfo(xFrom, yFrom, xTo, yTo, maxDist?, mask?, out?, excludeEntity?)`
 
-`excludeEntity` (default `-1`, none) is one entity index to ignore, usually the shooter. Returns `{ hit, entityIndex, distance, hitX, hitY, fixtureIndex, normalX, normalY }`. `normalX`/`normalY` is the unit normal of the surface at the hit, pointing out of the shape, as Box2D's `castRayClosest` gives it: a circle's radius, a box's or a polygon's side, a skin's rounded corner, a chain edge's outer side. On a miss: `hit` is `false`, `entityIndex` and `fixtureIndex` are `-1`, `distance` is `Infinity`, `hitX`/`hitY` are the end point `xTo`/`yTo`, and the normal is `0, 0`. `fixtureIndex` is the closest `ColliderFixture` slot, or `-1` if the hit is the primary collider shape (or a miss). Without `out`, the object is reused on the next `Ray.castWithInfo()` call. Compound bodies: the DDA still keys the **entity**; the fixture walk picks the closest extra polygon when `Collider.fixtureCount > 0`.
+`excludeEntity` (default `-1`, none) is one entity index to ignore, usually the shooter. Returns `{ hit, entityIndex, distance, hitX, hitY, fixtureIndex }`. On a miss: `hit` is `false`, `entityIndex` and `fixtureIndex` are `-1`, `distance` is `Infinity`, `hitX`/`hitY` are the end point `xTo`/`yTo`. `fixtureIndex` is the closest `ColliderFixture` slot, or `-1` if the hit is the primary collider shape (or a miss). Without `out`, the object is reused on the next `Ray.castWithInfo()` call. Compound bodies: the DDA still keys the **entity**; the fixture walk picks the closest extra polygon when `Collider.fixtureCount > 0`.
 
 ```javascript
 const r = Ray.castWithInfo(gun.x, gun.y, targetX, targetY);
 if (r.hit) {
   spawnBulletHole(r.hitX, r.hitY);
   damageEntity(r.entityIndex);
-  // A bounce: the ray's direction mirrored on the surface.
+  // A bounce: the ray's direction mirrored on the surface (Ray.hitNormal, below).
+  Ray.hitNormal(r);
   const dx = targetX - gun.x;
   const dy = targetY - gun.y;
   const along = dx * r.normalX + dy * r.normalY;
@@ -65,6 +66,12 @@ if (r.hit) {
 const out = { hit: false, entityIndex: -1, distance: Infinity, hitX: 0, hitY: 0, fixtureIndex: -1, normalX: 0, normalY: 0 };
 Ray.castWithInfo(gun.x, gun.y, targetX, targetY, Infinity, 0xffffffff, out);
 ```
+
+---
+
+### `Ray.hitNormal(hit)`
+
+The unit normal of the surface at a `castWithInfo` hit, pointing out of the shape, as Box2D's `castRayClosest` gives it: a circle's radius, a box's or a polygon's side, a skin's rounded corner, a chain edge's outer side. Written into `hit.normalX`, `hit.normalY` (`0, 0` on a miss); returns `hit`. `castWithInfo` does not work it out (it would cost every cast about a fifth more): ask for it when the game uses it, in the same tick as the cast, before the entity moves.
 
 ---
 

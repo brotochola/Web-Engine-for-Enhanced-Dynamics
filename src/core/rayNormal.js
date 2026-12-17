@@ -1,6 +1,6 @@
-// The surface normal where a ray met a collider (Ray.castWithInfo's normalX, normalY): Box2D's castRayClosest gives one,
-// and so does Ray (DX-GRIDQUERY). Worked out once a cast after the walk, from the hit point, the entity and the piece the
-// walk found (the kernel's walk and the JavaScript's alike): a circle's radius through the point, a box's side, a
+// The surface normal where a ray met a collider (Ray.hitNormal, on a castWithInfo hit): Box2D's castRayClosest gives one,
+// and so does Ray (DX-GRIDQUERY). Worked out when the game asks, from the hit point, the entity and the piece the walk found
+// (the kernel's walk and the JavaScript's alike): not in castWithInfo, where it cost every cast 16 to 24 %: a circle's radius through the point, a box's side, a
 // polygon's side or, with a skin (Collider.radius), the rounded border's normal from the nearest point of the core, a
 // chain's edge on the side it is hit from. tests/node/gridQueryParity.test.js holds them to Box2D's.
 
@@ -10,16 +10,22 @@ import { ColliderFixture } from './colliderFixture.js';
 import { ChainPoints } from './chainPoints.js';
 import { MAX_POLYGON_VERTICES, ShapeType } from '../util/configDefaults.js';
 
-/** The answer: the unit normal (x, y), pointing out of the shape. */
+/**
+ * In: the hit point (x, y), which the caller writes before surfaceNormal. Out: the unit normal (x, y), pointing out of the
+ * shape. The point comes in here, not as arguments: surfaceNormal is too big to inline, and a call TurboFan does not inline
+ * boxes each double argument.
+ */
 export const NORMAL = new Float64Array(2);
 /** The hit point in the collider's frame, and the frame's turn. */
 const LOCAL = new Float64Array(4);
 
 /**
- * The normal at (x, y) on entity e's collider (`fixture`: the compound body's piece, -1 for none) into NORMAL; (0, 0)
- * when the shape has none there.
+ * The normal at the point in NORMAL on entity e's collider (`fixture`: the compound body's piece, -1 for none) into
+ * NORMAL; (0, 0) when the shape has none there.
  */
-export function hitNormal(e, fixture, x, y) {
+export function surfaceNormal(e, fixture) {
+  const x = NORMAL[0];
+  const y = NORMAL[1];
   const c = Transform.rotC ? Transform.rotC[e] : 1;
   const s = Transform.rotS ? Transform.rotS[e] : 0;
   const ox = Collider.offsetX[e] || 0;
