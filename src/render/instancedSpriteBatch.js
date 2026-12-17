@@ -115,6 +115,30 @@ export const BATCH_SPACE = Object.freeze({ WORLD: 0, SCREEN: 1 });
 export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
 
 /**
+ * W30: the floats of the private arena (sharedCopy.createPrivateArena) Pixi's worker gives a split batch of `maxItems`
+ * rows, every copy the constructor takes there counted: its instance stream (SPLIT_POSE_FLOATS a row); an indexed frame's
+ * slot stream and statics rows; a keyed one's slot stream, pose texture data (E-201), statics staged for a dense rewrite
+ * (DX-ONEPATH), pose records' copy, updates with their texture (E-189) and tint (N-521) words, and its opaque pass's rows
+ * (E-676: OPAQUE_KEYED_ROW_FLOATS a row on WebGL, fewer on WebGPU). E-685: a copy the arena has no room for is a plain
+ * array, and the opaque rows are compared only in the arena: without the tint words they went up whole at every recheck.
+ * @param {number} maxItems
+ * @param {object|null} keyed the batch's `keyed` option
+ * @param {boolean} indexed
+ * @returns {number}
+ */
+export function batchArenaFloats(maxItems, keyed, indexed) {
+  if (keyed !== null) {
+    return maxItems * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
+      + poseBlockFloats(maxItems) * POSE_BLOCKS
+      + Math.max(gpuIndexedStaticRows(maxItems), keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS
+      + (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS
+      + Math.max(maxItems, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS + GPU_KEYED_TINT_WORDS);
+  }
+  return maxItems * SPLIT_POSE_FLOATS
+    + (indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0);
+}
+
+/**
  * DX-FACES, DX-GBUF: the batch's passes over its own instances for the light (InstancedSpriteBatch._auxMesh): the face
  * map, the entity ids map, both in one pass (MRT), the unshaded colour (DX-UNSHADED). Their names and fragment entries
  * (WGSL).

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BATCH_SPACE, InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { BATCH_SPACE, InstancedSpriteBatch, SPLIT_POSE_FLOATS, batchArenaFloats } from '../../src/render/instancedSpriteBatch.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
-import { bindGpuPack, keyedExtraWords } from '../../src/render/gpuPackClient.js';
+import { GPU_KEYED_TINT_WORDS, bindGpuPack, keyedExtraWords } from '../../src/render/gpuPackClient.js';
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from '../../src/render/frameBase.js';
@@ -151,7 +151,8 @@ const opts = (q) => ({ space: BATCH_SPACE.WORLD, includeType: -1, excludeType0: 
  * A keyed batch drawn by queue row on WebGL over K queue rows (DX-ONEPATH step 3: the opaque pass draws keyed frames only):
  * the queue, the batch (its options over `extra`; the record texture helper its statics' and, unless `extra` names one, its
  * opaque pass's) and that helper. Row i: alpha 0.5 for every fifth, frame i % 7, an entity's key. `withArena`: its arrays in an
- * arena of the queue's memory (W30, as Pixi makes them).
+ * arena of the queue's memory (W30, as Pixi makes them); a function: the arena it returns, given the memory, the keyed
+ * option and the helper's allocator.
  */
 async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, withExtra = false) {
   const K = 500;
@@ -212,7 +213,8 @@ async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, w
   const batch = new InstancedSpriteBatch({
     capacity: K, label, useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics: textures,
     keyed, opaquePass: textures, depthTest: false, depthMask: false,
-    arena: withArena ? createPrivateArena(memory, 1 << 20) : null, ...extra,
+    arena: typeof withArena === 'function' ? withArena(memory, keyed, alloc) : withArena ? createPrivateArena(memory, 1 << 20) : null,
+    ...extra,
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._opKeyedBuffers ?? [])]) x.update = () => {};
   return { q, batch, textures, K };
@@ -275,6 +277,27 @@ test('a keyed batch draws its frames by queue row with the opaque pass, at the p
   assert.equal(batch.opaqueMesh.shader, batch._opInnerRowShader);
   assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length);
   assert.equal(batch._opInnerRowShader.resources.uOpRects, batch._opRectSource);
+});
+
+test('E-685: the arena Pixi sizes for a keyed batch holds every copy the batch takes there, its opaque rows last', async () => {
+  // With texture and tint updates (Pixi's entities batch has both): the tint words were left out of the arena, so the
+  // opaque rows' copy, taken last, was a plain array and every recheck sent all of them.
+  let asked = 0;
+  let room = 0;
+  const { batch } = await keyedBatch({}, 'e685', (memory, keyed, alloc) => {
+    keyed.tintUpdatesByte = alloc(Uint32Array, 500 * GPU_KEYED_TINT_WORDS).byteOffset;
+    room = batchArenaFloats(500, keyed, true);
+    const arena = createPrivateArena(memory, room * 4 + 4096);
+    const f32 = arena.f32;
+    arena.f32 = (length) => {
+      asked += length;
+      return f32(length);
+    };
+    return arena;
+  });
+  assert.equal(batch._keyTintUpdates.length, 500 * GPU_KEYED_TINT_WORDS, 'the batch takes the tint words');
+  assert.ok(asked > 0 && asked <= room, `the batch asked for ${asked} floats, the arena was sized for ${room}`);
+  assert.equal(batch._opKeyedRows.buffer, batch._arenaBuffer, 'the opaque rows\' copy lives in the arena');
 });
 
 test('E-676: the opaque rows go up only when the ring slot drawn from does not hold them, compared and copied in the arena', async () => {
