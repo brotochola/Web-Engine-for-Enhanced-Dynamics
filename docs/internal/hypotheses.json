@@ -18692,7 +18692,7 @@
     {
       "id": "E-406",
       "title": "Warps the SMs could hold sit unallocated (16 % in active SMs) while the light3d pixel work waits on fetches: the light pass's register use may cap how many warps hide that latency",
-      "status": "parked",
+      "status": "rejected",
       "statusText": "parked 2026-11-23 (R-1955): registers did not move, occupancy not re-measured",
       "date": "2026-11-16",
       "area": "render",
@@ -18707,7 +18707,8 @@
       "records": [
         "R-1175",
         "R-1177",
-        "R-1955"
+        "R-1955",
+        "R-2939"
       ]
     },
     {
@@ -31544,7 +31545,8 @@
         "LIGHTING_WORKER_PLAN.md"
       ],
       "records": [
-        "R-2876"
+        "R-2876",
+        "R-2940"
       ],
       "result": "",
       "statusText": "Pixi still runs _lightBeforeQueue before consumeNextRenderQueue: the maps drawn around the last camera with the follow margin, drawn again after the sprites when the camera moved past it (drawMapsAgain), a copy of the slot kept for that. With no wait to fill, it is only an order of the same work plus the redraws, and the code that keeps it right (lightTick plan/takeMapsEarly/earlyLeft, keepLightSlot). R-2876: parked; the early part still gives the light slot back before the sprites (packs held 0-3 in 30 s of Predator heavy against LW-6's ~6 %), and draws the maps early on 97 % of map frames.",
@@ -31748,7 +31750,7 @@
       "id": "E-674",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "rejected",
       "date": "2026-12-16",
       "title": "LPC Blast mega's renderer spends about 1.5 ms a frame keeping the GPU particles' landing lists: each live call's epoch and end read from the ring every frame, and each stamp list's words written and sent again from the first call that left",
       "aliases": [
@@ -31762,7 +31764,8 @@
         "GPU_DECALS_PLAN.md"
       ],
       "records": [
-        "R-2903"
+        "R-2903",
+        "R-2938"
       ],
       "result": "",
       "statusText": "Premise (R-2903, CPU trace, LPC Blast crowd=500&autoblast=400&mega=1, renderer STEP_MS 4.00 ms with the tracer): _drawDecals 1.74 ms a frame, the landings' update 1.49 of it. _leaveOrList 36.6 ms/s self, 41 % on the line reading callBits' EPOCH_GEN and the call's END_F for every live call (random rows of the shared ring); StampList.update 11.5 and _rewrite 16.5 ms/s self plus 20.5 ms/s sending (texRangeGl 8.0): calls leave oldest first, so the first change is near the list's start and the whole list is written and sent again on most frames (1.6 million candidates a frame). The ring draw's own list (gpuParticleCalls._list, 27.9 ms/s self) rewrites its words from the first change the same way. In Predator the same code costs 0.056 ms a frame (E-659).",
@@ -32134,6 +32137,50 @@
       ],
       "statusText": "Measured 2026-12-17 05:12 (CPU quiet), preRenderEmitWasmMicrobench, Predator's mix, 5 processes a side: the emit without keyed flags (packGpuSprites not 'pixi'/'preRender') -15.4 % with N-677's lifeEnd check (4e28ff5d) and -12.0 % with the first version's copy of lives (7ea85477), against 7bbfd964; keyed (the default) within the spread. Every row loads Transform.lifeEnd at a random entity. Only scenes that turn keyed frames off pay it.",
       "next": "A word every despawn stamps with the frame (like LINK_DRAW_FRAME's), read at the emit's start: no despawn since the stamp, no row checked; one during the emit, a pass over the written rows after it hides the slots whose life ended (the rows need their entity: the collector's index through the sort). Worth it only if a scene that keeps keyed frames off shows the cost in pre-render's STEP_MS."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2936"
+      ],
+      "result": "",
+      "id": "E-681",
+      "kind": "speed",
+      "area": "render",
+      "status": "parked",
+      "title": "LPC Blast's GPU edge is the explosions' field colour pass: some 107 000 soft puffs added into a 1920 x 1080 field (one texel a world px at the bench's zoom 1), 8.35 ms of the GTX's 17.6 ms frame (47 %) and 19.8 of the Radeon's 51.1 (39 %), all of it pixels",
+      "aliases": [
+        "field colour pass",
+        "explosionField colour",
+        "LPC Blast largest GPU pass",
+        "Blastforge field fill",
+        "stage 3.1"
+      ],
+      "statusText": "Premise (stage 3.1, 2026-12-17, rev 116c3de9, LPC Blast autoblast=400&mega=1&zoom=1&lamps=24&shadowsPerLight=192&crowd=155, the first load past its capacity of 150 on the GTX, 1920 x 1080, WebGL; glFrameRecorder --gpu-draws, per drawn frame): GTX 1650 17.6 ms of draws (57 drawn): gpu-particles-explosionField-colour 8.35 ms, the light pass (lighting-basic) 3.57, the rest under 1 each. Radeon 51.1 ms (about 19 drawn): field 19.8, light 10.9. Under a 1 px scissor (--probe-scissor) the field's draw is 0.17 ms on the GTX (its vertices and setup) and the frame with both passes probed 5.9 ms (GTX) and 17.5 (Radeon): the two passes' pixels are 66 % of the frame on both GPUs. ANGLE: the field's fragment shader is 7 instruction slots, 1 temp, 1 sample (nothing to cut); its texture (softCircle.png, 64 x 64 RGB, no alpha) is black on 25 % of its texels. WebGPU: not applicable (the scene's look shaders are GLSL only).",
+      "next": "Levers, none taken: (1) the field at a coarser resolution than one texel a world px, the scene's own config (Blastforge's explosionLayers resolution = 1 / pixelZoom: at the scene's default zoom 2 the field is already a quarter of these pixels); (2) the engine's: geometry fitted to round frames (a tight mesh a frame, as Unity's sprites), at most the 25 % of black texels on this texture and nothing to fit by with no alpha. Reopen if a game's own zoom makes a particle look layer the GPU's limit, or if the map's gpuParticles edge (also GPU-limited) turns out to be the same fill."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2937"
+      ],
+      "result": "",
+      "id": "E-682",
+      "kind": "speed",
+      "area": "lighting",
+      "status": "answered",
+      "title": "Predator with more shadows a light and more lights with shadows (the owner's ask, BACKLOG_END_PLAN stage 3.2): what breaks first on each knob, the lights' cost at their saturation on both GPUs and backends, the trace kit at that load",
+      "aliases": [
+        "Predator more shadows per light",
+        "shadowsPerLight ladder",
+        "shadowLights knob",
+        "stage 3.2",
+        "predatorShadows edge"
+      ],
+      "statusText": "Measured 2026-12-17 (see its record): with Predator's ?shadowsPerEntity=0 the stamps a light stop growing at about 1 024 (about 355 a light on average for crowd 2's 32 000 entities and 96 lights; 26 000 stamps a frame at 512, 34 000 at 8 192) and 128 of the night's lights cast; on the GTX the GPU frame stays 9.5-12.4 ms (the light pass 3.2 ms, the lamps' map 1.9) and physics breaks first, then the whole CPU; on the Radeon the light pass is the largest GPU pass (13.1 of 31.0 ms a drawn frame) with every worker over budget too.",
+      "next": "None on the PC: no light cost is a GTX edge. The Radeon's light pass is written in the map (rule 7: the quality governor is the phone plan's lever). Reopen if a scene can put more casters in a light's reach than Predator (a denser crowd once physics allows it)."
     }
   ],
   "records": [
@@ -59200,6 +59247,54 @@
       "title": "DX-QUERYHOOK on a quiet PC: logic's wait 5-7 ms -> 0.1 ms a frame, physics no worse (R-2929's sittings ran under load)",
       "verdict": "kept",
       "text": "**kept (confirmed on a quiet PC).** R-2929's sittings ran while an installer held the CPU at 86-100 %; these replace its numbers. One build (phys-lane 6b3ff3bf), the sync forms against ?queries=nextFrame, 4 pairs, headed Chrome, this PC, CPU under 35 % under the lock. liquidFunQueryStressScene (48 LiquidFun queries a tick): logic0 waited 6.5-7.1 ms a frame with the sync forms and 0.09-0.10 ms with the next-frame forms, its STEP_MS 6.6-7.1 → 0.15-0.17 ms; physics 6.345 → 6.141 ms (paired -3.2 %, 0 of 4 worse), its query wake 0.62-0.70 → 0.52-0.57 ms. RayVsBox2dBoxSingleHeavyScene (1 536 castRayClosest a tick): logic0 STEP_MS 6.7-7.1 → 0.31-0.33 ms (wait 5.2-5.6 → 0.09-0.10); physics with its wake 4.193 → 2.665 ms (wake 3.9-4.2 → 2.5-2.6 ms). No refusal warning in the eight runs. heapSampleWorkers' bytes (R-2929) do not depend on the load."
+    },
+    {
+      "id": "R-2936",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-681: LPC Blast's GPU frame at its edge (stage 3.1): the explosions' field colour pass 47 % of the GTX frame, 39 % of the Radeon's, all pixels; parked (the scene's field resolution)",
+      "verdict": "screened",
+      "text": "**parked: LPC Blast's GPU edge is the explosions' field colour pass (Blastforge's fire, smoke and dust puffs added into the field layer's picture), 47 % of the GTX frame and 39 % of the Radeon's, all of it pixels; the lever is the scene's field resolution, not engine code.** BACKLOG_END_PLAN stage 3.1, 2026-12-17 06:23-06:55 (the result files), rev 116c3de9 (main), `--src`, 1920 x 1080, headed, SITTING.lock held. Load `autoblast=400&mega=1&zoom=1&lamps=24&shadowsPerLight=192&crowd=155`: the first load past the GTX WebGL capacity (crowd 150; drawn 56.97 at 155, R-2930's column, E-679).\n\n**The GL frame (kit 8, glFrameRecorder --gpu-draws, 15 s warm-up, 4 s; per drawn frame):**\n\n| | GTX 1650, WebGL | Radeon, WebGL |\n|---|---|---|\n| drawn | 57 (0.93 of ticks) | about 19 (0.33) |\n| GPU in draws | 17.6 ms | 51.1 ms |\n| field colour (gpu-particles-explosionField-colour, ~107 000 puffs into 1920 x 1080) | 8.35 (47 %) | 19.8 (39 %) |\n| the light pass (lighting-basic, 24 lamps, the flashes) | 3.57 (20 %) | 10.9 (21 %) |\n| the ground's look (canvas, first draw) | 0.71 | 3.27 |\n| landing stamps (decal pages 1024 and 512) | 0.44 + 0.28 | 2.39 + 1.30 |\n| gore's particles on the canvas (2 draws, ~133 000) | 0.36 + 0.31 | 1.31 (the first of the two) |\n\n--gpu-passes reads the same (GTX 17.3 ms a drawn frame, the field 8.29). **--probe-scissor** on the field's and the light pass's draws (a 1 px scissor): the field's draw 0.17 ms on the GTX (its 107 000 puffs' vertices and setup), and the frame 5.9 ms (GTX) and 17.5 (Radeon): the two passes' pixels are 11.7 and 33.6 ms, 66 % of the frame on both GPUs. The GTX ran at P0, 1 695-1 710 MHz, 100 % busy.\n\n**ANGLE (kit 11, angleHlslDump on the scene + d3dShaderStats, ps_5_0/vs_5_0):** the field's colour program: fragment 7 slots, 1 temp, 1 sample; vertex 1 721 slots, 19 temps, 20 loads (the recipe evaluated a corner: the 0.17 ms above). lighting-basic: 853 slots, 22 temps, 6 samples, 18 loads, 2 loops, 51 div/rcp. explosionField (the look): 492 slots. lamp-map-keyed: fragment 27 slots, vertex 1 255. Nothing in the field's shader to cut: its cost is raster and blend. Its texture (softCircle.png) is 64 x 64 RGB with no alpha, black on 25 % of its texels.\n\n**Chrome's GPU process (kit 10, GTX):** CrGpuMain 970 ms/s, of it DXGISwapChainImageBacking::Present 741 ms/s self (waiting for the GPU) and CommandBufferService:PutChanged 177 ms/s (3 ms a frame): the GPU is the limit, the command stream is not.\n\n**WebGPU (kit 9): not applicable.** The scene's look shaders (blastGround, explosionField) are GLSL; on renderer.backend webgpu it stops at load (\"look shader is GLSL ... set renderer.backend to webgl\").\n\nWhy parked: the field is drawn at one texel a world pixel (Blastforge's `explosionLayers`, resolution = 1 / pixelZoom), and the bench's zoom 1 makes that every screen pixel; at the scene's default zoom 2 it is a quarter of these pixels. A coarser field is the scene's own config, and an engine lever (geometry fitted to round frames) would cut at most the 25 % of black texels on this texture, which has no alpha to fit by. Reopen if a game's own zoom makes a particle look layer the GPU's limit, or if the map's gpuParticles edge (GPU-limited too) is the same fill.",
+      "commits": [
+        "28767089"
+      ]
+    },
+    {
+      "id": "R-2937",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-682: Predator with more shadows a light (stage 3.2): the stamps saturate at about 1 024 a light, the GTX's GPU frame 9.5-12.4 ms, physics breaks first; the Radeon's largest pass is the light pass",
+      "verdict": "answered",
+      "text": "**answered: Predator's shadows a light stop growing at about 1 024 (every entity in a lamp's reach casts) and the night's lights with shadows at 128; on the GTX 1650 nothing of the lights breaks before physics, and the GPU frame stays at 9.5-12.4 ms; on the Radeon the light pass is the largest GPU pass (13.1 of 31.0 ms a drawn frame) where every worker is over budget too.** BACKLOG_END_PLAN stage 3.2, 2026-12-17 06:59-07:19 (the result files), rev 116c3de9 (main), `--src`, 1920 x 1080, headed, AC power, SITTING.lock held, the CPU under 35 % before each sitting. Base query `crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1&shadowsPerEntity=0` (Predator's `?shadowsPerEntity=0`, 92ad4065, lifts its 3 shadows an entity so `shadowsPerLight` alone sets the stamps). Each step: one runIntegratedWorkerBenchmark (9 s warm-up, 10 s window: STEP_MS mean / p99) and one glFrameRecorder --gpu-draws (12 s, 3 s).\n\n**The ladder, GTX 1650 (installed Chrome), WebGL** (`shadowsPerLight` 512 / 1 024 / 2 048 / 4 096 / 8 192): drawn 60.0-60.1 at every step; renderer 9.33 / 9.10 / 9.39 / 9.74 / 8.88 ms (p99 12.6-13.2); lighting 5.87 / 5.77 / 6.42 / 6.20 / 6.04 (p99 9.5-15.5); pre-render 5.5-6.3; physics 9.1-12.6 (p99 17.1-20.6, over the budget at every step: crowd 2's own); spatial0 8.8-9.5. GPU in draws 9.57 / 9.54 / 9.51 / 9.70 / 9.57 ms: the light pass (lighting-basic) 3.17-3.23, the lamps' map (lamp-map-keyed, 4096 x 768) 1.65 -> 1.88, the G-buffer 1.21-1.31. The lamps' map draws about 26 000 stamps a frame at 512 and 34 000 at 8 192 for some 32 000 entities and 96 lights: about 355 a light, so the knob past 1 024 adds nothing. The map's search (runCapacity predatorShadows, the same query, rev f4fdfc19) read the same: renderer 8.95-9.26 ms and lighting 5.85-6.15 from 8 192 to 16 384, and broke on physics' p99 (17.12 ms at 15 680). Against the scene's 3 shadows an entity (the first column, 8 192): renderer +2.0 ms, lighting +1.6 ms.\n\n**The Radeon (Playwright's Chromium), WebGL** (512 / 2 048 / 8 192): drawn 30.8 / 30.3 / 30.3; renderer 12.3-12.5 (p99 19-20), lighting 11.7-13.0 (p99 24-30), physics 15.8-17.4 (p99 30-32), spatial0 14.2-16.9 (p99 22-27): the CPU over budget everywhere. GPU 31.0 ms a drawn frame at 8 192: the light pass 13.1 (42 %), the G-buffer 2.7, the canvas' sprite draws 1.6-1.7 each.\n\n**WebGPU at 8 192** (webgpuFrameRecorder --gpu-draws): GTX 8.82 ms of passes a drawn frame, 60 drawn: lighting-basic 3.20 (36 %), the canvas 2.30, lamp-map-keyed 1.37 (67 769 instances in 2 draws), the G-buffer 1.22; 2.88 ms of gaps before the lamps' map's pass (913 KB written before its submit). Radeon 28.7 ms a drawn frame, 124 drawn of 183 ticks: lighting-basic about 10.5 (37 %), the canvas 8.8, the G-buffer 4.4, the lamps' map 2.5.\n\n**More entities in reach** (the crowd with `physicsWorkers=8`, shadowsPerLight 1 024; GTX WebGL; crowd 2 / 2.6 / 3.2 / 4): drawn 60.0 / 59.1 / 52.1 / 43.2; physics p99 18.5 / 33 / 40 / 46; at 2.6 the renderer (17.9), lighting (27.5), spatial0 (17.9) cross the budget together: 8 physics threads and the rest on 16 logical CPUs, the machine is full. GPU 10.0 / 10.6 / 11.0 / 12.4 ms: never the limit.\n\n**The trace kit at 8 192, GTX** (items 1-4): critical path p50 11.94 / p99 15.84 ms, the lighting worker last in 72 % of frames (finish p99 15.72; it runs behind pre-render by design, E-563), physics 28 %. The lighting worker's CPU (Chrome trace, 484 ms/s busy with the tracer): stamp_light_range 49.5 %, lamp_frames 22.6 %, quicksort_order 11.4 % (the index sort that runs only without a per-entity cap), pack_casters_keyed_scan_xy 9.9 %, all wasm; no JS function over 2 %, so item 5 (d8) has nothing to read; no steady-state deopt with CPU; 323 B a frame allocated (scheduleNextFrame 159 B). Chrome's GPU process (item 10): CrGpuMain 454 ms/s, CommandBufferService:PutChanged 339 ms/s (5.65 ms a frame, 268 flushes a second; E-412's 167 ms/s of 2026-11-23 was the lighter light3d), Present 14 ms/s: the GPU process keeps up. Radeon: PutChanged 362 ms/s, Present 132 ms/s (waits on the GPU). Items 6, 7 and 12 not run: no light worker or pass is the GTX's limit, so they cannot change this reading.\n\n**E-664 (the light's early part in Pixi)'s counters at these loads** (GTX, from the scene's start, about 25 s): rows older than 2 frames 5-53 of 963-1 002 map frames (0.5-5.5 %), maps drawn after the sprites 71-124 (7-12 %), packs held 26-66 (2.6-6.8 % of the map frames, against 0-3 in R-2876 at heavy Predator's own load, about LW-6's 6 %), dropped 7-26. Radeon: rows old 0-1 of about 400, maps late 87-116 (22-29 %), held 9-10. At crowd 2.6-4 (the machine full) maps late 25-42 %, held 133-190. At this load the early part no longer keeps the slot free; these edges do not move with it: its removal is stage 6.6's.\n\nVerdict: the owner's question is answered. On the GTX the lights are not an edge at any load Predator can make: the stamps saturate at its entities in reach, the GPU frame stays at 9.5-12.4 ms, and the crowd's physics breaks first (then the whole CPU). The Radeon is GPU-limited and CPU-limited at once at crowd 2, its largest GPU pass the light pass (rule 7: written in the map, no code; the quality governor is the phone plan's lever)."
+    },
+    {
+      "id": "R-2938",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-674 closed: LPC Blast's renderer is no cell's limit (GTX and Radeon WebGL, crowd 155 and 500: the GPU); the scene does not run on WebGPU",
+      "verdict": "rejected",
+      "text": "**rejected: closed. LPC Blast's renderer is not its limit on any cell it runs on: the GPU is, at every load.** BACKLOG_END_PLAN stage 3.3 does E-674 (the renderer's 1.5 ms of landing lists) only if the map shows LPC Blast's renderer as its limit at some load on some cell. 2026-12-17, rev 116c3de9, `--src`, 1920 x 1080, runIntegratedWorkerBenchmark (9 s warm-up, 10 s window), query `autoblast=400&mega=1&zoom=1&lamps=24&shadowsPerLight=192&crowd=<n>`:\n\n| cell | crowd 155 (the GTX edge) | crowd 500 (the scene's cap) |\n|---|---|---|\n| GTX 1650, WebGL | drawn 57.7, renderer 3.18 ms (p99 6.5) | drawn 39.2, renderer 5.48 (p99 14.1) |\n| Radeon, WebGL | drawn 20.2, renderer 3.74 (p99 9.3) | drawn 13.8, renderer 7.41 (p99 25.3) |\n\nThe map's capacity search (E-679, R-2930): crowd 150 on the GTX WebGL, broken at 155 by drawn 56.97 with the renderer at 2.77 ms (p99 6.3). WebGPU: the scene does not run there (its look shaders are GLSL). The Radeon's p99 at 500 is the renderer waiting inside GL calls behind a GPU that draws a frame in about 72 ms; its mean 7.4 ms would allow 135 frames. The GPU frame at the edge is the explosions' field (47 % on the GTX) and the light pass (20 %), stage 3.1's row; the landing stamps are 0.7 ms of 17.6 on the GTX. The lists' upkeep can come back if a scene makes the renderer its limit with them."
+    },
+    {
+      "id": "R-2939",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-406 closed on the PC: the light3d pass is heavy Predator's largest GPU pass (33-42 %) but no GTX edge; the Radeon's is rule 7's; 1 063 slots, 27 temps",
+      "verdict": "rejected",
+      "text": "**rejected: closed on the PC. Stage 3.2 does not show the light3d pass as a GTX edge: it is the largest GPU pass of heavy Predator on both GPUs and backends, but on the GTX the frame holds 60 with every shadow, and the Radeon, where the GPU is a limit, is GPU- and CPU-limited at once (rule 7: written in the map, no code).** BACKLOG_END_PLAN reopens E-406 (warps left unallocated while the light pass waits on fetches: its register use) only if 3.2 shows that pass as a GPU edge. 2026-12-17, rev 116c3de9, Predator `crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1&shadowsPerEntity=0&shadowsPerLight=8192` (every entity in a lamp's reach casts), 1920 x 1080:\n\n| | GPU frame (a drawn frame) | the light pass (lighting-basic) | drawn |\n|---|---|---|---|\n| GTX 1650, WebGL (glFrameRecorder --gpu-draws) | 9.57 ms | 3.17 (33 %) | 60 |\n| GTX 1650, WebGPU (webgpuFrameRecorder --gpu-draws) | 8.82 | 3.20 (36 %) | 60 |\n| Radeon, WebGL | 31.0 | 13.1 (42 %) | 30.3 |\n| Radeon, WebGPU | 28.7 | about 10.5 (37 %) | about 31 |\n\nOn the GTX the light pass stays 3.1-3.5 ms from 512 to 8 192 shadows a light and from crowd 2 to 4 (GPU frame 9.5-12.4 ms): the stamps saturate at the entities in reach and physics breaks first (stage 3.2's row). In LPC Blast's GTX edge (stage 3.1) it is the second pass, 3.57 of 17.6 ms (20 %), after the explosions' field (47 %).\n\nANGLE's HLSL for the pass as these scenes link it (angleHlslDump --scene, d3dShaderStats, ps_5_0, level 3): Predator's 1 063 instruction slots, 27 temps, 10 samples, 20 loads, 4 loops, 58 div/rcp; LPC Blast's (pixel art, no sun map) 853 slots, 22 temps. Against R-1177 (1 131 slots, 24 temps) and R-1955 (23 temps after E-408 and E-409). Whether those temps cap the warps in flight is what the hypothesis asks, and only Nsight's GPU trace (elevated) answers it; with no GTX edge in the pass, that trace cannot change this verdict. Reopen if the light pass becomes a GTX edge (a scene at 4K, more lights in view than Predator's 128) or on the phone plan's map."
+    },
+    {
+      "id": "R-2940",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-664 measured at Predator's shadow saturation: packs held 26-66 (2.6-6.8 % of map frames), maps late 7-12 %; no edge moves with it, removal stays stage 6.6's",
+      "verdict": "answered",
+      "text": "**measured: E-664's counters at Predator's shadow saturation (BACKLOG_END_PLAN stage 3.2); no edge moves with the early part, so its removal stays stage 6.6's.** 2026-12-17, rev 116c3de9, `crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1&shadowsPerEntity=0&shadowsPerLight=512..8192`, runIntegratedWorkerBenchmark (counters from the scene's start, about 25 s). GTX 1650 (WebGL): rows older than 2 frames (LIGHT_ROWS_OLD) 5-53 of 963-1 002 map frames (0.5-5.5 %), maps drawn after the sprites (MAPS_LATE) 71-124 (7-12 %), packs skipped on a held slot (PACKS_HELD) 26-66 (2.6-6.8 % of the map frames: R-2876 read 0-3 at heavy Predator's own load, LW-6 about 6 %), packs dropped 7-26. Radeon (WebGL, drawn 30): rows old 0-1 of about 400, maps late 87-116 (22-29 %), held 9-10. With the crowd at 2.6-4 and physicsWorkers=8 (the CPU full): maps late 25-42 %, held 133-190. At this load the early part no longer keeps the light slot free, which was R-2876's one reason left; the edges (physics on the GTX, the GPU and every worker on the Radeon) do not depend on it."
     }
   ],
   "leads": [
