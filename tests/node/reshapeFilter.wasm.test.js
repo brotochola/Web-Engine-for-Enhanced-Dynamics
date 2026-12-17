@@ -236,11 +236,10 @@ const flagNames = (flags) => Object.keys(BODY_DIRTY).filter((k) => flags & BODY_
 
 const FILTERED = { layer1FindsIt: true, layer0FindsIt: false, cratePushedPx: 0 };
 
-test('a body on a layer, with a mask, keeps its Box2D filter when it changes shape', {
-  todo: 'N-680: the shapes a re-shape makes again get Box2D\'s default filter (category 1, every mask bit, group 0), and ' +
-    'weedjsPost.js sets the entity\'s again only with the FILTER flag, where a re-shape marks MASS|GEOMETRY: after each ' +
-    're-shape a layer 1 query for layer 2 misses the wall, a layer 0 query finds it, and the wall pushes the crate 0.9 to 1.4 px',
-}, (t) => {
+test('a body on a layer, with a mask, keeps its Box2D filter when it changes shape', (t) => {
+  // Before N-680's fix the shapes a re-shape made again kept Box2D's default filter (category 1, every mask bit, group 0):
+  // after each re-shape a layer 1 query for layer 2 missed the wall, a layer 0 query found it, and the wall pushed the
+  // crate 0.9 to 1.4 px.
   const names = Object.keys(RESHAPES);
   const n = names.length * 2;
   const world = physicsWorld(n);

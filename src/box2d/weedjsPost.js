@@ -1545,7 +1545,10 @@
         bodySetDensityFn(i, densityForEntity(i, views.shapeType[i] | 0));
       }
     }
-    if (col && flags & BODY_DIRTY.FILTER) {
+    // N-680: a geometry sync may make the shapes again (a compound's pieces; the one shape of a body that had several or
+    // none), and Box2D makes those with its default filter (body_add_shape_*): the entity's goes on again. A shape kept
+    // (body_set_shape_* in place) or made from the filter (a chain) has it already; body_set_filter then changes nothing.
+    if (col && flags & (BODY_DIRTY.FILTER | BODY_DIRTY.GEOMETRY)) {
       bodySetFilterFn(
         i,
         categoryBitsFor(i) >>> 0,
