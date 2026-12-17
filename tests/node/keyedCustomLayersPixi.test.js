@@ -223,6 +223,41 @@ for (const turn of [0, 0.4]) {
   });
 }
 
+test('a render-target layer with no rows clears its target with the empty container, then draws its mesh once it has rows (N-692)', async () => {
+  const s = scene();
+  const { px } = await initPixi(s);
+  const cl = layerNamed(px, 'fx');
+  cl.resolution = 0.5;
+  cl.rt = rtTarget(400, 300);
+  cl.shaderBypass = true;
+  for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
+  px.customLayers.list = [cl];
+  px.canvasWidth = 800;
+  px.canvasHeight = 600;
+  px._renderZoom = 1;
+  px.lastReadFrame = 1;
+  const submits = [];
+  px._submitRender = (opts) => {
+    submits.push({ target: opts.target, container: opts.container, clear: opts.clear });
+    return true;
+  };
+  fillLayer(cl.readRef, 0, 0xe0);
+  px.customLayers.update();
+  const empty = submits.find((x) => x.target === cl.rt);
+  assert.ok(empty, 'the target is still drawn: last frame\'s rows must go');
+  assert.equal(cl.batch.geometry.instanceCount, 0);
+  // assert.ok: a failing equal would print both Pixi objects whole.
+  assert.ok(empty.container === px._rtEmptyContainer, 'an instanced mesh of no instances is not submitted');
+  assert.equal(empty.clear, true);
+  submits.length = 0;
+  px.lastReadFrame = 2;
+  fillLayer(cl.readRef, 40, 0xe1);
+  px.customLayers.update();
+  const drawn = submits.find((x) => x.target === cl.rt);
+  assert.equal(cl.batch.geometry.instanceCount, 40);
+  assert.ok(drawn.container === cl.batch.mesh, 'its batch\'s mesh, once it has rows');
+});
+
 test('the camera\'s transform puts each sprite where the screen-space pack put it before', async () => {
   const s = scene();
   const { px } = await initPixi(s);
