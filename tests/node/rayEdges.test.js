@@ -117,13 +117,17 @@ test('Grid.getCellIndex: a point outside the world has no cell, on every side', 
   }
 });
 
-test('Grid.getEntitiesInRadius finds an entity outside the world, in the border cell that lists it', () => {
+test('Grid.overlapCircle and queryAABB find an entity outside the world, in the border cell that lists it', () => {
   world([[300, 300, 20, 20]]);
   Transform.x[0] = -400;
   const row = 2;
   assert.ok(Grid.addEntityToCell(row * COLS, 0));
-  assert.equal(Grid.getEntitiesInRadius(-420, 300, 50).count, 1);
-  assert.equal(Grid.getEntitiesInRadius(-300, 300, 50).count, 0);
+  const out = new Int32Array(4);
+  assert.equal(Grid.overlapCircle(-420, 300, 50, out), 1);
+  assert.equal(out[0], 0);
+  assert.equal(Grid.overlapCircle(-300, 300, 50, out), 0);
+  assert.equal(Grid.queryAABB(-500, 250, -395, 350, out), 1);
+  assert.equal(Grid.queryAABB(-389, 250, -300, 350, out), 0);
 });
 
 test('a ray from outside the world reaches what is in it, however far off it starts', () => {

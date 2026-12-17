@@ -10,16 +10,24 @@
 // Usage:
 //   node tests/bench/rayMicrobench.mjs
 //   node tests/bench/rayMicrobench.mjs --entities 2000 --rays 200000 --cell-size 128 --seed 12648430 --output tests/results/ray-micro.json
+//   --js: Ray's JavaScript walk instead of the kernels (as on the page, and castAll everywhere)
+//   --polygons 0.3: that share of the entities are turned convex polygons (3 to 8 corners, as big as the circles), from
+//     their own random draws, so the rest of the world is the default one; --skin 6: their Collider.radius (Box2D's
+//     rounded border). The correctness check leaves out skinned polygons.
 
 import { Ray } from '../../src/core/ray.js';
 import { Grid } from '../../src/core/grid.js';
 import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
-import { rayCircleIntersect, rayBoxIntersect } from '../../src/util/utils.js';
+import { rayCircleIntersect, rayBoxIntersect, rayPolygonIntersect } from '../../src/util/utils.js';
+import { MAX_POLYGON_VERTICES, ShapeType } from '../../src/util/configDefaults.js';
 import { mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import { connectRays } from './rayKernelWorld.mjs';
 
 const args = parseArgs();
+const USE_JS = Boolean(args.js);
+const POLYGON_SHARE = Number(args.polygons ?? 0);
+const SKIN = Number(args.skin ?? 0);
 const WORLD_W = 4000;
 const WORLD_H = 3000;
 const CELL_SIZE = Number(args['cell-size'] ?? 128);
@@ -77,12 +85,54 @@ for (let i = 0; i < ENTITY_COUNT; i++) {
   Collider.collisionLayer[i] = (rng() * 8) | 0;
 }
 
+// --polygons: a share of the entities become turned convex polygons (their own draws: the others stay as above).
+const polygonBound = new Float32Array(ENTITY_COUNT);
+if (POLYGON_SHARE > 0) {
+  const polyRng = mulberry32((SEED ^ 0x9017) >>> 0);
+  Transform.rotC = new Float32Array(ENTITY_COUNT).fill(1);
+  Transform.rotS = new Float32Array(ENTITY_COUNT);
+  Collider.polyCount = new Uint8Array(ENTITY_COUNT);
+  Collider.fixtureCount = new Uint16Array(ENTITY_COUNT);
+  for (const name of ['polyVertexX', 'polyVertexY', 'polyNormalX', 'polyNormalY']) {
+    Collider[name] = new Float32Array(ENTITY_COUNT * MAX_POLYGON_VERTICES);
+  }
+  for (let i = 0; i < ENTITY_COUNT; i++) {
+    const pick = polyRng();
+    const corners = 3 + ((polyRng() * 6) | 0);
+    const size = 4 + polyRng() * 16;
+    const turn = polyRng() * 2 * Math.PI;
+    const start = polyRng() * 2 * Math.PI;
+    if (pick >= POLYGON_SHARE) continue;
+    Collider.shapeType[i] = ShapeType.Polygon;
+    Collider.radius[i] = SKIN;
+    Collider.polyCount[i] = corners;
+    Transform.rotC[i] = Math.cos(turn);
+    Transform.rotS[i] = Math.sin(turn);
+    const base = i * MAX_POLYGON_VERTICES;
+    for (let k = 0; k < corners; k++) {
+      const a = start + (k * 2 * Math.PI) / corners;
+      Collider.polyVertexX[base + k] = size * Math.cos(a);
+      Collider.polyVertexY[base + k] = size * Math.sin(a);
+    }
+    for (let k = 0; k < corners; k++) {
+      const ex = Collider.polyVertexX[base + ((k + 1) % corners)] - Collider.polyVertexX[base + k];
+      const ey = Collider.polyVertexY[base + ((k + 1) % corners)] - Collider.polyVertexY[base + k];
+      const len = Math.sqrt(ex * ex + ey * ey);
+      Collider.polyNormalX[base + k] = ey / len;
+      Collider.polyNormalY[base + k] = -ex / len;
+    }
+    polygonBound[i] = size + SKIN;
+  }
+}
+
 for (let i = 0; i < ENTITY_COUNT; i++) {
   const px = Transform.x[i];
   const py = Transform.y[i];
   let halfW;
   let halfH;
-  if (Collider.shapeType[i] === 1) {
+  if (Collider.shapeType[i] === ShapeType.Polygon) {
+    halfW = halfH = polygonBound[i];
+  } else if (Collider.shapeType[i] === 1) {
     halfW = halfH = Collider.radius[i];
   } else {
     halfW = Collider.width[i] * 0.5;
@@ -101,7 +151,7 @@ for (let i = 0; i < ENTITY_COUNT; i++) {
   }
 }
 
-await connectRays();
+if (!USE_JS) await connectRays();
 
 function bruteForceClosest(x1, y1, x2, y2, maxDist, mask, excludeA = -1, excludeB = -1) {
   const dx = x2 - x1;
@@ -119,12 +169,19 @@ function bruteForceClosest(x1, y1, x2, y2, maxDist, mask, excludeA = -1, exclude
     const ex = Transform.x[i] + Collider.offsetX[i];
     const ey = Transform.y[i] + Collider.offsetY[i];
     let d = -1;
-    if (Collider.shapeType[i] === 1) {
+    if (Collider.shapeType[i] === ShapeType.Polygon) {
+      d = rayPolygonIntersect(
+        x1, y1, dirX, dirY, Transform.x[i], Transform.y[i], Transform.rotC[i], Transform.rotS[i],
+        Collider.polyVertexX, Collider.polyVertexY, Collider.polyNormalX, Collider.polyNormalY,
+        Collider.polyCount[i], i * MAX_POLYGON_VERTICES, len,
+      );
+    } else if (Collider.shapeType[i] === 1) {
       d = rayCircleIntersect(x1, y1, dirX, dirY, ex, ey, Collider.radius[i], len);
     } else {
       d = rayBoxIntersect(x1, y1, dirX, dirY, ex, ey, Collider.width[i], Collider.height[i], len);
     }
-    if (d >= 0 && d < closestDist) {
+    // A shape met at 0 holds the ray's start: the closest casts pass over it (N-679).
+    if (d > 0 && d < closestDist) {
       closestDist = d;
       closestIndex = i;
     }
@@ -135,7 +192,8 @@ function bruteForceClosest(x1, y1, x2, y2, maxDist, mask, excludeA = -1, exclude
 const checkRng = mulberry32((SEED ^ 0xbeef) >>> 0);
 let mismatches = 0;
 
-for (let n = 0; n < CHECKS; n++) {
+// The reference has no skin: with skinned polygons the check is left out.
+for (let n = 0; n < (POLYGON_SHARE > 0 && SKIN > 0 ? 0 : CHECKS); n++) {
   const a = (checkRng() * ENTITY_COUNT) | 0;
   const b = (checkRng() * ENTITY_COUNT) | 0;
   if (a === b) continue;
@@ -167,7 +225,10 @@ if (mismatches > 0) {
   process.exit(1);
 }
 console.log(`CORRECTNESS: OK (${CHECKS} linecasts match brute force)`);
-console.log(`config: entities=${ENTITY_COUNT} cellSize=${CELL_SIZE} rays=${RAY_ITERS} seed=${SEED}`);
+console.log(
+  `config: entities=${ENTITY_COUNT} cellSize=${CELL_SIZE} rays=${RAY_ITERS} seed=${SEED} walk=${USE_JS ? 'js' : 'kernel'} ` +
+    `polygons=${POLYGON_SHARE} skin=${SKIN}`,
+);
 
 let sink = 0;
 
@@ -273,6 +334,9 @@ if (OUTPUT) {
     feature: 'ray',
     layer: 'L1',
     seed: SEED,
+    walk: USE_JS ? 'js' : 'kernel',
+    polygonShare: POLYGON_SHARE,
+    skin: SKIN,
     entityCount: ENTITY_COUNT,
     cellSize: CELL_SIZE,
     worldWidth: WORLD_W,

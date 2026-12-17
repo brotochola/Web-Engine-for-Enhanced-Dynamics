@@ -18692,7 +18692,7 @@
     {
       "id": "E-406",
       "title": "Warps the SMs could hold sit unallocated (16 % in active SMs) while the light3d pixel work waits on fetches: the light pass's register use may cap how many warps hide that latency",
-      "status": "parked",
+      "status": "rejected",
       "statusText": "parked 2026-11-23 (R-1955): registers did not move, occupancy not re-measured",
       "date": "2026-11-16",
       "area": "render",
@@ -18707,7 +18707,8 @@
       "records": [
         "R-1175",
         "R-1177",
-        "R-1955"
+        "R-1955",
+        "R-2939"
       ]
     },
     {
@@ -30904,7 +30905,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2816"
+        "R-2816",
+        "R-2944"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-14: \"quiero q sea linda api, buena dx, y por detras todo super optimo.. no quiero hacer cambios de unidad de medida todo el tiempo por detras, los devs son inteligentes y pueden convertir lo q necesiten ellos, pero el motor tiene q tener linda api.. asi q decidi vos\". Decided: distances px, durations ms, velocities px/s, accelerations px/s², angles radians, angular velocity rad/s (particles had px per frame, px per frame², degrees and degrees per ms; Decal.stamp, DirectionalSprite, the camera's pitch, the sun's shadowAngleOffset and the normal maps' angle had degrees), each converted to the engine's own units once (at define, at load or set, or once per literal emit), never per particle or per frame, rotC/rotS kept on hot calls; a literal emit throws on an unknown key as define does; ParticleEmitter.withX() starts a fresh chain and a direct emit ignores a chain that never emitted; channel in everything a developer sees; particle.maxParticles and a layer's maxParticles become maxParticlesPerThread; GpuParticles and seven other internals leave WEED (ParticleEmitter.stats in GpuParticles' place); decorations change only through setters, DecorationComponent's columns no longer public. One API, no compat. Built 12-14 by four agents (particles, angles, sound and WEED, decorations), before v0.19.0.",
@@ -31478,7 +31480,7 @@
     {
       "id": "DX-GRIDQUERY",
       "title": "WeedJS's own queries as good as Box2D's: a box query on the Grid beside getEntitiesInRadius, and Ray checked against Box2D's casts",
-      "status": "open",
+      "status": "kept",
       "statusText": "Owner, 2026-12-15 night: leave Box2D alone and recommend WeedJS's own queries, which run in the calling logic worker (in parallel, no wait on physics); they must have Box2D's features, ray casting at least. Checked in src: Ray handles circles, turned boxes (the ray is turned into the box's frame, ray.js _boxRayDistance), polygons and chains, with a collisionLayer mask; Grid has getEntitiesInRadius and neighbours. Missing: a box (AABB) query on the Grid. Not checked yet: Ray's polygon and chain paths against turned bodies, and the filter (Box2D: category, mask and group; Ray: a layer mask). Ray and Grid read spatial's grid, one or two frames behind physics (the owner accepts the lag).",
       "date": "2026-12-15",
       "result": "",
@@ -31496,7 +31498,8 @@
         "queryAABB grid"
       ],
       "records": [
-        "R-2917"
+        "R-2917",
+        "R-2942"
       ]
     },
     {
@@ -31544,7 +31547,8 @@
         "LIGHTING_WORKER_PLAN.md"
       ],
       "records": [
-        "R-2876"
+        "R-2876",
+        "R-2940"
       ],
       "result": "",
       "statusText": "Pixi still runs _lightBeforeQueue before consumeNextRenderQueue: the maps drawn around the last camera with the follow margin, drawn again after the sprites when the camera moved past it (drawMapsAgain), a copy of the slot kept for that. With no wait to fill, it is only an order of the same work plus the redraws, and the code that keeps it right (lightTick plan/takeMapsEarly/earlyLeft, keepLightSlot). R-2876: parked; the early part still gives the light slot back before the sprites (packs held 0-3 in 30 s of Predator heavy against LW-6's ~6 %), and draws the maps early on 97 % of map frames.",
@@ -31748,7 +31752,7 @@
       "id": "E-674",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "rejected",
       "date": "2026-12-16",
       "title": "LPC Blast mega's renderer spends about 1.5 ms a frame keeping the GPU particles' landing lists: each live call's epoch and end read from the ring every frame, and each stamp list's words written and sent again from the first call that left",
       "aliases": [
@@ -31762,7 +31766,8 @@
         "GPU_DECALS_PLAN.md"
       ],
       "records": [
-        "R-2903"
+        "R-2903",
+        "R-2938"
       ],
       "result": "",
       "statusText": "Premise (R-2903, CPU trace, LPC Blast crowd=500&autoblast=400&mega=1, renderer STEP_MS 4.00 ms with the tracer): _drawDecals 1.74 ms a frame, the landings' update 1.49 of it. _leaveOrList 36.6 ms/s self, 41 % on the line reading callBits' EPOCH_GEN and the call's END_F for every live call (random rows of the shared ring); StampList.update 11.5 and _rewrite 16.5 ms/s self plus 20.5 ms/s sending (texRangeGl 8.0): calls leave oldest first, so the first change is near the list's start and the whole list is written and sent again on most frames (1.6 million candidates a frame). The ring draw's own list (gpuParticleCalls._list, 27.9 ms/s self) rewrites its words from the first change the same way. In Predator the same code costs 0.056 ms a frame (E-659).",
@@ -31879,13 +31884,14 @@
       "date": "2026-12-16",
       "refs": [],
       "records": [
-        "R-2920"
+        "R-2920",
+        "R-2941"
       ],
       "result": "",
       "id": "N-679",
       "kind": "bug",
       "area": "spatial",
-      "status": "open",
+      "status": "kept",
       "title": "Ray disagrees with itself and with Box2D at the edges: Ray.cast and castWithInfo answer the same ray differently for a body outside the world rectangle; a ray starting inside a polygon hits at 0 and cast returns -1; a polygon's skin (Collider.radius) is ignored",
       "aliases": [
         "ray outside world",
@@ -32119,12 +32125,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2946"
+      ],
       "result": "",
       "id": "E-680",
       "kind": "speed",
       "area": "pre-render",
-      "status": "open",
+      "status": "answered",
       "title": "N-677's check of recycled slots costs the emit kernel 12-15 % on a queue without keyed flags (every row loads its entity's lifeEnd); keyed queues (the default) check only flagged rows",
       "aliases": [
         "lifeEnd check cost",
@@ -32134,6 +32142,151 @@
       ],
       "statusText": "Measured 2026-12-17 05:12 (CPU quiet), preRenderEmitWasmMicrobench, Predator's mix, 5 processes a side: the emit without keyed flags (packGpuSprites not 'pixi'/'preRender') -15.4 % with N-677's lifeEnd check (4e28ff5d) and -12.0 % with the first version's copy of lives (7ea85477), against 7bbfd964; keyed (the default) within the spread. Every row loads Transform.lifeEnd at a random entity. Only scenes that turn keyed frames off pay it.",
       "next": "A word every despawn stamps with the frame (like LINK_DRAW_FRAME's), read at the emit's start: no despawn since the stamp, no row checked; one during the emit, a pass over the written rows after it hides the slots whose life ended (the rows need their entity: the collector's index through the sort). Worth it only if a scene that keeps keyed frames off shows the cost in pre-render's STEP_MS."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2936"
+      ],
+      "result": "",
+      "id": "E-681",
+      "kind": "speed",
+      "area": "render",
+      "status": "parked",
+      "title": "LPC Blast's GPU edge is the explosions' field colour pass: some 107 000 soft puffs added into a 1920 x 1080 field (one texel a world px at the bench's zoom 1), 8.35 ms of the GTX's 17.6 ms frame (47 %) and 19.8 of the Radeon's 51.1 (39 %), all of it pixels",
+      "aliases": [
+        "field colour pass",
+        "explosionField colour",
+        "LPC Blast largest GPU pass",
+        "Blastforge field fill",
+        "stage 3.1"
+      ],
+      "statusText": "Premise (stage 3.1, 2026-12-17, rev 116c3de9, LPC Blast autoblast=400&mega=1&zoom=1&lamps=24&shadowsPerLight=192&crowd=155, the first load past its capacity of 150 on the GTX, 1920 x 1080, WebGL; glFrameRecorder --gpu-draws, per drawn frame): GTX 1650 17.6 ms of draws (57 drawn): gpu-particles-explosionField-colour 8.35 ms, the light pass (lighting-basic) 3.57, the rest under 1 each. Radeon 51.1 ms (about 19 drawn): field 19.8, light 10.9. Under a 1 px scissor (--probe-scissor) the field's draw is 0.17 ms on the GTX (its vertices and setup) and the frame with both passes probed 5.9 ms (GTX) and 17.5 (Radeon): the two passes' pixels are 66 % of the frame on both GPUs. ANGLE: the field's fragment shader is 7 instruction slots, 1 temp, 1 sample (nothing to cut); its texture (softCircle.png, 64 x 64 RGB, no alpha) is black on 25 % of its texels. WebGPU: not applicable (the scene's look shaders are GLSL only).",
+      "next": "Levers, none taken: (1) the field at a coarser resolution than one texel a world px, the scene's own config (Blastforge's explosionLayers resolution = 1 / pixelZoom: at the scene's default zoom 2 the field is already a quarter of these pixels); (2) the engine's: geometry fitted to round frames (a tight mesh a frame, as Unity's sprites), at most the 25 % of black texels on this texture and nothing to fit by with no alpha. Reopen if a game's own zoom makes a particle look layer the GPU's limit, or if the map's gpuParticles edge (also GPU-limited) turns out to be the same fill."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2937"
+      ],
+      "result": "",
+      "id": "E-682",
+      "kind": "speed",
+      "area": "lighting",
+      "status": "answered",
+      "title": "Predator with more shadows a light and more lights with shadows (the owner's ask, BACKLOG_END_PLAN stage 3.2): what breaks first on each knob, the lights' cost at their saturation on both GPUs and backends, the trace kit at that load",
+      "aliases": [
+        "Predator more shadows per light",
+        "shadowsPerLight ladder",
+        "shadowLights knob",
+        "stage 3.2",
+        "predatorShadows edge"
+      ],
+      "statusText": "Measured 2026-12-17 (see its record): with Predator's ?shadowsPerEntity=0 the stamps a light stop growing at about 1 024 (about 355 a light on average for crowd 2's 32 000 entities and 96 lights; 26 000 stamps a frame at 512, 34 000 at 8 192) and 128 of the night's lights cast; on the GTX the GPU frame stays 9.5-12.4 ms (the light pass 3.2 ms, the lamps' map 1.9) and physics breaks first, then the whole CPU; on the Radeon the light pass is the largest GPU pass (13.1 of 31.0 ms a drawn frame) with every worker over budget too.",
+      "next": "None on the PC: no light cost is a GTX edge. The Radeon's light pass is written in the map (rule 7: the quality governor is the phone plan's lever). Reopen if a scene can put more casters in a light's reach than Predator (a denser crowd once physics allows it)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2945"
+      ],
+      "result": "",
+      "id": "N-688",
+      "kind": "bug",
+      "area": "spatial",
+      "status": "kept",
+      "title": "A query mask of 0 means two things: Ray and the Grid's queries see no layer, Box2d's queries (castRayClosest, castRayAll, queryAABB, overlapCircle) see every layer",
+      "aliases": [
+        "mask 0",
+        "query mask zero",
+        "normalize_mask_bits",
+        "ray mask 0 box2d mask 0"
+      ],
+      "statusText": "Found 2026-12-16 by DX-GRIDQUERY's parity test (R-2917, gap 7): with mask 0, 423 of 500 rays differ between Ray.castWithInfo (hits nothing) and Box2d.castRayClosest (hits every layer). Box2D's wasm wrapper reads a query's 0 as B2_DEFAULT_MASK_BITS (normalize_mask_bits in the fork's wasm_wrapper.c), kept so for queries when N-97 (collider.collisionMask = 0 collided with every layer) made a body's 0 collide with nothing. Grid.queryAABB and Grid.overlapCircle (DX-GRIDQUERY) read 0 as Ray does: no layer. A game moving a query between Box2d and Ray or the Grid by one word gets the opposite answer for 0.",
+      "next": "One meaning for 0 across Ray, Grid and Box2d's queries (no layer, as a body's collisionMask = 0 since N-97, is the consistent one): change the wrapper's query path (Box2D fork, both SIMD builds, LiquidFun checked) and the types' docs; gridQueryParity.test.js's mask-0 case from todo to a test."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-689",
+      "kind": "bug",
+      "area": "spatial",
+      "status": "open",
+      "title": "Ray and the Grid's queries filter by the target's layer only; Box2D's also need the target's collisionMask to take the query's category (b2ShouldQueryCollide)",
+      "aliases": [
+        "target collisionMask",
+        "query category",
+        "two-sided filter",
+        "b2ShouldQueryCollide"
+      ],
+      "statusText": "Found 2026-12-16 by DX-GRIDQUERY's parity test (R-2917, gap 6; tests/node/gridQueryParity.test.js todo 'a body whose collisionMask leaves out the query's category'): Box2D's queries test both ways (the shape's category in the query's maskBits, and the query's categoryBits, 1 = layer 0 by default, in the shape's mask); Ray, Grid.queryAABB and Grid.overlapCircle test only the target's layer against the mask: 340 of 1 500 rays differ with a third of the bodies leaving layer 0 out of their collisionMask.",
+      "next": "Decide by a game's need and a microbench: add the second test (a query category, default layer 0, against Collider.collisionMask) to Ray's filters (JS walk and the kernel's) and the Grid's, if a hot cast loses < 1 %; else document that WeedJS's queries ignore the target's mask. The parity todo becomes a test either way."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2943"
+      ],
+      "result": "",
+      "id": "N-690",
+      "kind": "tests",
+      "area": "tests",
+      "status": "kept-hygiene",
+      "title": "Tests on source text become ESLint rules on the syntax tree or behavioural tests on the real code (the outside review's F12)",
+      "aliases": [
+        "F12",
+        "source-text tests",
+        "text pins",
+        "regex over source",
+        "lint rules"
+      ],
+      "statusText": "ARCHITECTURE_REVIEW_2026-12-14 F12: about 150 files read src/ or shader text; a narrow regex found 310 asserts on source text in 60 files; some pin a comment or a deletion; workerShape was a lint rule written as line regexes. BACKLOG_END_PLAN stage 6.7.",
+      "next": "Done on 2026-12-17 for src JS text (the shader text is N-row filed beside it)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-691",
+      "kind": "tests",
+      "area": "tests",
+      "status": "open",
+      "title": "Shader-text tests run the shaders instead of matching their lines: about 1 300 asserts in about 60 files pin WGSL and GLSL text",
+      "aliases": [
+        "shader text tests",
+        "WGSL pins",
+        "GLSL pins",
+        "Dawn in Node",
+        "webgpu npm"
+      ],
+      "statusText": "Left out of F12 on 2026-12-17: a shader cannot run in Node today, so these asserts (readEngineShader, src/shaders/*.wgsl|glsl) are the only Node check of a shader line; the browser capture comparisons (test:dualpath, N-668's CI) see the picture.",
+      "next": "Run the WGSL on Dawn in Node (the webgpu npm package) for the passes whose output a buffer can show, or reflect each shader's bindings and struct layout against the JS tables (F4's one schema makes them generated); then the line pins go."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-692",
+      "kind": "tests",
+      "area": "pixi",
+      "status": "open",
+      "title": "Three custom-layer wirings have no Node test since F12 removed their text pins: the empty-mesh RT branch, a look set at init on a MESH layer, the compute look source's 'external' upload id",
+      "aliases": [
+        "customLayers coverage",
+        "emptyInstancedMesh densityMesh",
+        "lookFlipV init",
+        "uploadMethodId external"
+      ],
+      "statusText": "F12 (2026-12-17) replaced the text pins in instancedSpriteBatchPma and colliderFillPack with behavioural tests except these three one-line wirings in src/render/pixi/customLayers.js: `emptyInstancedMesh(densityMesh) ? _rtEmptyContainer : densityMesh`, initialize's `makeMesh(cl.shader, isMesh && lookFlipV())` (the run-time look swap is tested), and the compute look source's `uploadMethodId = 'external'`.",
+      "next": "A behavioural test each through tests/helpers/meshLayerScene.mjs (a density layer with an empty mesh; a MESH layer whose look is set in its config; a compute look's source), when customLayers.js is next touched (N-256's split)."
     }
   ],
   "records": [
@@ -59200,6 +59353,108 @@
       "title": "DX-QUERYHOOK on a quiet PC: logic's wait 5-7 ms -> 0.1 ms a frame, physics no worse (R-2929's sittings ran under load)",
       "verdict": "kept",
       "text": "**kept (confirmed on a quiet PC).** R-2929's sittings ran while an installer held the CPU at 86-100 %; these replace its numbers. One build (phys-lane 6b3ff3bf), the sync forms against ?queries=nextFrame, 4 pairs, headed Chrome, this PC, CPU under 35 % under the lock. liquidFunQueryStressScene (48 LiquidFun queries a tick): logic0 waited 6.5-7.1 ms a frame with the sync forms and 0.09-0.10 ms with the next-frame forms, its STEP_MS 6.6-7.1 → 0.15-0.17 ms; physics 6.345 → 6.141 ms (paired -3.2 %, 0 of 4 worse), its query wake 0.62-0.70 → 0.52-0.57 ms. RayVsBox2dBoxSingleHeavyScene (1 536 castRayClosest a tick): logic0 STEP_MS 6.7-7.1 → 0.31-0.33 ms (wait 5.2-5.6 → 0.09-0.10); physics with its wake 4.193 → 2.665 ms (wake 3.9-4.2 → 2.5-2.6 ms). No refusal warning in the eight runs. heapSampleWorkers' bytes (R-2929) do not depend on the load."
+    },
+    {
+      "id": "R-2936",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-681: LPC Blast's GPU frame at its edge (stage 3.1): the explosions' field colour pass 47 % of the GTX frame, 39 % of the Radeon's, all pixels; parked (the scene's field resolution)",
+      "verdict": "screened",
+      "text": "**parked: LPC Blast's GPU edge is the explosions' field colour pass (Blastforge's fire, smoke and dust puffs added into the field layer's picture), 47 % of the GTX frame and 39 % of the Radeon's, all of it pixels; the lever is the scene's field resolution, not engine code.** BACKLOG_END_PLAN stage 3.1, 2026-12-17 06:23-06:55 (the result files), rev 116c3de9 (main), `--src`, 1920 x 1080, headed, SITTING.lock held. Load `autoblast=400&mega=1&zoom=1&lamps=24&shadowsPerLight=192&crowd=155`: the first load past the GTX WebGL capacity (crowd 150; drawn 56.97 at 155, R-2930's column, E-679).\n\n**The GL frame (kit 8, glFrameRecorder --gpu-draws, 15 s warm-up, 4 s; per drawn frame):**\n\n| | GTX 1650, WebGL | Radeon, WebGL |\n|---|---|---|\n| drawn | 57 (0.93 of ticks) | about 19 (0.33) |\n| GPU in draws | 17.6 ms | 51.1 ms |\n| field colour (gpu-particles-explosionField-colour, ~107 000 puffs into 1920 x 1080) | 8.35 (47 %) | 19.8 (39 %) |\n| the light pass (lighting-basic, 24 lamps, the flashes) | 3.57 (20 %) | 10.9 (21 %) |\n| the ground's look (canvas, first draw) | 0.71 | 3.27 |\n| landing stamps (decal pages 1024 and 512) | 0.44 + 0.28 | 2.39 + 1.30 |\n| gore's particles on the canvas (2 draws, ~133 000) | 0.36 + 0.31 | 1.31 (the first of the two) |\n\n--gpu-passes reads the same (GTX 17.3 ms a drawn frame, the field 8.29). **--probe-scissor** on the field's and the light pass's draws (a 1 px scissor): the field's draw 0.17 ms on the GTX (its 107 000 puffs' vertices and setup), and the frame 5.9 ms (GTX) and 17.5 (Radeon): the two passes' pixels are 11.7 and 33.6 ms, 66 % of the frame on both GPUs. The GTX ran at P0, 1 695-1 710 MHz, 100 % busy.\n\n**ANGLE (kit 11, angleHlslDump on the scene + d3dShaderStats, ps_5_0/vs_5_0):** the field's colour program: fragment 7 slots, 1 temp, 1 sample; vertex 1 721 slots, 19 temps, 20 loads (the recipe evaluated a corner: the 0.17 ms above). lighting-basic: 853 slots, 22 temps, 6 samples, 18 loads, 2 loops, 51 div/rcp. explosionField (the look): 492 slots. lamp-map-keyed: fragment 27 slots, vertex 1 255. Nothing in the field's shader to cut: its cost is raster and blend. Its texture (softCircle.png) is 64 x 64 RGB with no alpha, black on 25 % of its texels.\n\n**Chrome's GPU process (kit 10, GTX):** CrGpuMain 970 ms/s, of it DXGISwapChainImageBacking::Present 741 ms/s self (waiting for the GPU) and CommandBufferService:PutChanged 177 ms/s (3 ms a frame): the GPU is the limit, the command stream is not.\n\n**WebGPU (kit 9): not applicable.** The scene's look shaders (blastGround, explosionField) are GLSL; on renderer.backend webgpu it stops at load (\"look shader is GLSL ... set renderer.backend to webgl\").\n\nWhy parked: the field is drawn at one texel a world pixel (Blastforge's `explosionLayers`, resolution = 1 / pixelZoom), and the bench's zoom 1 makes that every screen pixel; at the scene's default zoom 2 it is a quarter of these pixels. A coarser field is the scene's own config, and an engine lever (geometry fitted to round frames) would cut at most the 25 % of black texels on this texture, which has no alpha to fit by. Reopen if a game's own zoom makes a particle look layer the GPU's limit, or if the map's gpuParticles edge (GPU-limited too) is the same fill.",
+      "commits": [
+        "28767089"
+      ]
+    },
+    {
+      "id": "R-2937",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-682: Predator with more shadows a light (stage 3.2): the stamps saturate at about 1 024 a light, the GTX's GPU frame 9.5-12.4 ms, physics breaks first; the Radeon's largest pass is the light pass",
+      "verdict": "answered",
+      "text": "**answered: Predator's shadows a light stop growing at about 1 024 (every entity in a lamp's reach casts) and the night's lights with shadows at 128; on the GTX 1650 nothing of the lights breaks before physics, and the GPU frame stays at 9.5-12.4 ms; on the Radeon the light pass is the largest GPU pass (13.1 of 31.0 ms a drawn frame) where every worker is over budget too.** BACKLOG_END_PLAN stage 3.2, 2026-12-17 06:59-07:19 (the result files), rev 116c3de9 (main), `--src`, 1920 x 1080, headed, AC power, SITTING.lock held, the CPU under 35 % before each sitting. Base query `crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1&shadowsPerEntity=0` (Predator's `?shadowsPerEntity=0`, 92ad4065, lifts its 3 shadows an entity so `shadowsPerLight` alone sets the stamps). Each step: one runIntegratedWorkerBenchmark (9 s warm-up, 10 s window: STEP_MS mean / p99) and one glFrameRecorder --gpu-draws (12 s, 3 s).\n\n**The ladder, GTX 1650 (installed Chrome), WebGL** (`shadowsPerLight` 512 / 1 024 / 2 048 / 4 096 / 8 192): drawn 60.0-60.1 at every step; renderer 9.33 / 9.10 / 9.39 / 9.74 / 8.88 ms (p99 12.6-13.2); lighting 5.87 / 5.77 / 6.42 / 6.20 / 6.04 (p99 9.5-15.5); pre-render 5.5-6.3; physics 9.1-12.6 (p99 17.1-20.6, over the budget at every step: crowd 2's own); spatial0 8.8-9.5. GPU in draws 9.57 / 9.54 / 9.51 / 9.70 / 9.57 ms: the light pass (lighting-basic) 3.17-3.23, the lamps' map (lamp-map-keyed, 4096 x 768) 1.65 -> 1.88, the G-buffer 1.21-1.31. The lamps' map draws about 26 000 stamps a frame at 512 and 34 000 at 8 192 for some 32 000 entities and 96 lights: about 355 a light, so the knob past 1 024 adds nothing. The map's search (runCapacity predatorShadows, the same query, rev f4fdfc19) read the same: renderer 8.95-9.26 ms and lighting 5.85-6.15 from 8 192 to 16 384, and broke on physics' p99 (17.12 ms at 15 680). Against the scene's 3 shadows an entity (the first column, 8 192): renderer +2.0 ms, lighting +1.6 ms.\n\n**The Radeon (Playwright's Chromium), WebGL** (512 / 2 048 / 8 192): drawn 30.8 / 30.3 / 30.3; renderer 12.3-12.5 (p99 19-20), lighting 11.7-13.0 (p99 24-30), physics 15.8-17.4 (p99 30-32), spatial0 14.2-16.9 (p99 22-27): the CPU over budget everywhere. GPU 31.0 ms a drawn frame at 8 192: the light pass 13.1 (42 %), the G-buffer 2.7, the canvas' sprite draws 1.6-1.7 each.\n\n**WebGPU at 8 192** (webgpuFrameRecorder --gpu-draws): GTX 8.82 ms of passes a drawn frame, 60 drawn: lighting-basic 3.20 (36 %), the canvas 2.30, lamp-map-keyed 1.37 (67 769 instances in 2 draws), the G-buffer 1.22; 2.88 ms of gaps before the lamps' map's pass (913 KB written before its submit). Radeon 28.7 ms a drawn frame, 124 drawn of 183 ticks: lighting-basic about 10.5 (37 %), the canvas 8.8, the G-buffer 4.4, the lamps' map 2.5.\n\n**More entities in reach** (the crowd with `physicsWorkers=8`, shadowsPerLight 1 024; GTX WebGL; crowd 2 / 2.6 / 3.2 / 4): drawn 60.0 / 59.1 / 52.1 / 43.2; physics p99 18.5 / 33 / 40 / 46; at 2.6 the renderer (17.9), lighting (27.5), spatial0 (17.9) cross the budget together: 8 physics threads and the rest on 16 logical CPUs, the machine is full. GPU 10.0 / 10.6 / 11.0 / 12.4 ms: never the limit.\n\n**The trace kit at 8 192, GTX** (items 1-4): critical path p50 11.94 / p99 15.84 ms, the lighting worker last in 72 % of frames (finish p99 15.72; it runs behind pre-render by design, E-563), physics 28 %. The lighting worker's CPU (Chrome trace, 484 ms/s busy with the tracer): stamp_light_range 49.5 %, lamp_frames 22.6 %, quicksort_order 11.4 % (the index sort that runs only without a per-entity cap), pack_casters_keyed_scan_xy 9.9 %, all wasm; no JS function over 2 %, so item 5 (d8) has nothing to read; no steady-state deopt with CPU; 323 B a frame allocated (scheduleNextFrame 159 B). Chrome's GPU process (item 10): CrGpuMain 454 ms/s, CommandBufferService:PutChanged 339 ms/s (5.65 ms a frame, 268 flushes a second; E-412's 167 ms/s of 2026-11-23 was the lighter light3d), Present 14 ms/s: the GPU process keeps up. Radeon: PutChanged 362 ms/s, Present 132 ms/s (waits on the GPU). Items 6, 7 and 12 not run: no light worker or pass is the GTX's limit, so they cannot change this reading.\n\n**E-664 (the light's early part in Pixi)'s counters at these loads** (GTX, from the scene's start, about 25 s): rows older than 2 frames 5-53 of 963-1 002 map frames (0.5-5.5 %), maps drawn after the sprites 71-124 (7-12 %), packs held 26-66 (2.6-6.8 % of the map frames, against 0-3 in R-2876 at heavy Predator's own load, about LW-6's 6 %), dropped 7-26. Radeon: rows old 0-1 of about 400, maps late 87-116 (22-29 %), held 9-10. At crowd 2.6-4 (the machine full) maps late 25-42 %, held 133-190. At this load the early part no longer keeps the slot free; these edges do not move with it: its removal is stage 6.6's.\n\nVerdict: the owner's question is answered. On the GTX the lights are not an edge at any load Predator can make: the stamps saturate at its entities in reach, the GPU frame stays at 9.5-12.4 ms, and the crowd's physics breaks first (then the whole CPU). The Radeon is GPU-limited and CPU-limited at once at crowd 2, its largest GPU pass the light pass (rule 7: written in the map, no code; the quality governor is the phone plan's lever)."
+    },
+    {
+      "id": "R-2938",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-674 closed: LPC Blast's renderer is no cell's limit (GTX and Radeon WebGL, crowd 155 and 500: the GPU); the scene does not run on WebGPU",
+      "verdict": "rejected",
+      "text": "**rejected: closed. LPC Blast's renderer is not its limit on any cell it runs on: the GPU is, at every load.** BACKLOG_END_PLAN stage 3.3 does E-674 (the renderer's 1.5 ms of landing lists) only if the map shows LPC Blast's renderer as its limit at some load on some cell. 2026-12-17, rev 116c3de9, `--src`, 1920 x 1080, runIntegratedWorkerBenchmark (9 s warm-up, 10 s window), query `autoblast=400&mega=1&zoom=1&lamps=24&shadowsPerLight=192&crowd=<n>`:\n\n| cell | crowd 155 (the GTX edge) | crowd 500 (the scene's cap) |\n|---|---|---|\n| GTX 1650, WebGL | drawn 57.7, renderer 3.18 ms (p99 6.5) | drawn 39.2, renderer 5.48 (p99 14.1) |\n| Radeon, WebGL | drawn 20.2, renderer 3.74 (p99 9.3) | drawn 13.8, renderer 7.41 (p99 25.3) |\n\nThe map's capacity search (E-679, R-2930): crowd 150 on the GTX WebGL, broken at 155 by drawn 56.97 with the renderer at 2.77 ms (p99 6.3). WebGPU: the scene does not run there (its look shaders are GLSL). The Radeon's p99 at 500 is the renderer waiting inside GL calls behind a GPU that draws a frame in about 72 ms; its mean 7.4 ms would allow 135 frames. The GPU frame at the edge is the explosions' field (47 % on the GTX) and the light pass (20 %), stage 3.1's row; the landing stamps are 0.7 ms of 17.6 on the GTX. The lists' upkeep can come back if a scene makes the renderer its limit with them."
+    },
+    {
+      "id": "R-2939",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-406 closed on the PC: the light3d pass is heavy Predator's largest GPU pass (33-42 %) but no GTX edge; the Radeon's is rule 7's; 1 063 slots, 27 temps",
+      "verdict": "rejected",
+      "text": "**rejected: closed on the PC. Stage 3.2 does not show the light3d pass as a GTX edge: it is the largest GPU pass of heavy Predator on both GPUs and backends, but on the GTX the frame holds 60 with every shadow, and the Radeon, where the GPU is a limit, is GPU- and CPU-limited at once (rule 7: written in the map, no code).** BACKLOG_END_PLAN reopens E-406 (warps left unallocated while the light pass waits on fetches: its register use) only if 3.2 shows that pass as a GPU edge. 2026-12-17, rev 116c3de9, Predator `crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1&shadowsPerEntity=0&shadowsPerLight=8192` (every entity in a lamp's reach casts), 1920 x 1080:\n\n| | GPU frame (a drawn frame) | the light pass (lighting-basic) | drawn |\n|---|---|---|---|\n| GTX 1650, WebGL (glFrameRecorder --gpu-draws) | 9.57 ms | 3.17 (33 %) | 60 |\n| GTX 1650, WebGPU (webgpuFrameRecorder --gpu-draws) | 8.82 | 3.20 (36 %) | 60 |\n| Radeon, WebGL | 31.0 | 13.1 (42 %) | 30.3 |\n| Radeon, WebGPU | 28.7 | about 10.5 (37 %) | about 31 |\n\nOn the GTX the light pass stays 3.1-3.5 ms from 512 to 8 192 shadows a light and from crowd 2 to 4 (GPU frame 9.5-12.4 ms): the stamps saturate at the entities in reach and physics breaks first (stage 3.2's row). In LPC Blast's GTX edge (stage 3.1) it is the second pass, 3.57 of 17.6 ms (20 %), after the explosions' field (47 %).\n\nANGLE's HLSL for the pass as these scenes link it (angleHlslDump --scene, d3dShaderStats, ps_5_0, level 3): Predator's 1 063 instruction slots, 27 temps, 10 samples, 20 loads, 4 loops, 58 div/rcp; LPC Blast's (pixel art, no sun map) 853 slots, 22 temps. Against R-1177 (1 131 slots, 24 temps) and R-1955 (23 temps after E-408 and E-409). Whether those temps cap the warps in flight is what the hypothesis asks, and only Nsight's GPU trace (elevated) answers it; with no GTX edge in the pass, that trace cannot change this verdict. Reopen if the light pass becomes a GTX edge (a scene at 4K, more lights in view than Predator's 128) or on the phone plan's map."
+    },
+    {
+      "id": "R-2940",
+      "date": "2026-12-17",
+      "time": "07:51",
+      "timeFrom": "recorded",
+      "title": "E-664 measured at Predator's shadow saturation: packs held 26-66 (2.6-6.8 % of map frames), maps late 7-12 %; no edge moves with it, removal stays stage 6.6's",
+      "verdict": "answered",
+      "text": "**measured: E-664's counters at Predator's shadow saturation (BACKLOG_END_PLAN stage 3.2); no edge moves with the early part, so its removal stays stage 6.6's.** 2026-12-17, rev 116c3de9, `crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1&shadowsPerEntity=0&shadowsPerLight=512..8192`, runIntegratedWorkerBenchmark (counters from the scene's start, about 25 s). GTX 1650 (WebGL): rows older than 2 frames (LIGHT_ROWS_OLD) 5-53 of 963-1 002 map frames (0.5-5.5 %), maps drawn after the sprites (MAPS_LATE) 71-124 (7-12 %), packs skipped on a held slot (PACKS_HELD) 26-66 (2.6-6.8 % of the map frames: R-2876 read 0-3 at heavy Predator's own load, LW-6 about 6 %), packs dropped 7-26. Radeon (WebGL, drawn 30): rows old 0-1 of about 400, maps late 87-116 (22-29 %), held 9-10. With the crowd at 2.6-4 and physicsWorkers=8 (the CPU full): maps late 25-42 %, held 133-190. At this load the early part no longer keeps the light slot free, which was R-2876's one reason left; the edges (physics on the GTX, the GPU and every worker on the Radeon) do not depend on it."
+    },
+    {
+      "id": "R-2941",
+      "date": "2026-12-17",
+      "time": "08:33",
+      "timeFrom": "recorded",
+      "title": "N-679: Ray takes Box2D's answer at the three edges (a shape holding the start passed over, a polygon's skin met, bodies outside the world walked to); no choice's code cost past the A/A, the skinned polygons' JS copy -10 to -15 %; rayStressScene logic +0.4 % (neutral)",
+      "verdict": "kept",
+      "text": "**kept (fixed: Ray takes Box2D's answer at all three edges; merged).** The owner's word (2026-12-17: decide, measured): each choice decided by its own number, parity with Box2D preferred.\n\nWhat changed (branch spatial-lane: e5172810, e6e5ad3a, a46bd250): (a) the DDA walk holds each cell to the grid, where the spatial workers list a body outside the world rectangle, so a ray outside or toward the world meets it as Box2D's casts do, and every cast gives one answer (castWithInfo's own entry is gone); (b) a polygon's skin (Collider.radius) is met as Box2D's ray meets it, at max(slop, radius - slop) from the core (slop = 0.005 m: Ray._skinSlop, the kernel's gSkinSlop); (c) a shape that holds the ray's start is met at 0 and passed over by the closest casts (cast, castDir, castWithInfo, the linecasts, hasLineOfSight), listed at 0 by castAll; a compound answers its nearest piece ahead. JavaScript walk and kernel (wasm/rayCast.c) alike. Parity (gridQueryParity.test.js, the three todos now tests): start inside 4 of 4 shapes as castRayClosest and castRayAll; skin 1394 to 1497 of 1500 rays per skin agree, the rest within Box2D's tolerance band, 0 differ; outside 6 of 6 probe rays and 3000 rays round the world, 0 differ.\n\nCost, rayMicrobench (Node, 2000 entities, CPU 12-21 %), told apart with three builds that each undo one choice (va: the old walk; vb: a box from inside met on its far side, the old answer; vc: the old start-inside code and answers):\n- Across processes (8 rounds over 6 builds, the order turned each round): identical code reads up to +-7 %; the one cost that repeats is the JavaScript walk's hasLineOfSight +7.4 % (1 of 8; the sitting before, +7.9 %, 0 of 8), and vb -> e5172810 puts it on (c)'s answer: +6.0 % (1 of 8), the walk's part -1.1 %.\n- In one process (both builds side by side, A B blocks alternating, 3 processes x 30 blocks, median), rays that start in no shape so every build walks the same cells: the harness's A/A (vb against e5172810, the same work) reads kernel -1.8 to +2.7 %, JavaScript -2.4 to +1.8 %. Code cost of all three, fd0fbf61 -> e5172810: kernel linecastBetweenEntities +2.6 %, cast +1.4, castWithInfo +1.1, hasLineOfSight +0.7, cast with a mask +1.1, castAll (JavaScript everywhere) +1.75; JavaScript walk +0.9 to +3.8. (a) alone: kernel -0.7 to +1.6 %, JavaScript -0.6 to +1.5. (c)'s code alone: kernel -2.8 to +1.4 %, JavaScript +0.1 to +3.8 (cast; the A/A's cast +1.6). No choice's code cost stands past the A/A spread; the 1 % bar is below what any of these instruments resolves (+-3 % in one process, +-7 % across processes), so each is decided by the scene below and by its answer.\n- (c)'s answer: of the microbench's random rays 9.3 % start in a shape; 117 of 4096 casts and 268 of 8192 entity linecasts change answer, every one starting inside a box, which used to stop on the box's far side (and a cast from a box-shaped player's centre hit the player) and now walks on to what lies beyond, as Box2D's does. With all starts (the answer's work in): kernel linecast +1.8 %, cast +2.4, castWithInfo 0.0, hasLineOfSight +2.8; JavaScript +2.8 to +6.1. Kept: that is the cost of the right answer, on rays that start inside an entity they do not exclude.\n- (b): plain polygons (30 % of the world, no skin): kernel -1.0 to +1.1 %, JavaScript +0.1 to +2.4 (no cost). Skinned (30 % polygons, 6 px): the kernel's casts -3.4 to -5.7 % (the skin meets rays earlier), but e5172810's JavaScript copy cost +20.7 to +27.1 % on every cast and castAll +18 % in a kernel world: it called rayRoundedPolygonIntersect with ten doubles and TurboFan would not inline it (each call boxed them). e6e5ad3a copies the math into Ray (_roundedPieceDistance, _roundedFromInside, _roundedCorner) on a typed array: -9.7 to -14.7 % on every JavaScript cast and castAll (24 to 30 of 30 blocks in every process), the same distances (rayShapeParity.test.js, 4000 skinned polygons, exact); left against fd0fbf61 (which ignores the skin) +1.5 to +7.4 %, the rounded shape's own work, only where a game gives a polygon a skin. a46bd250 moves the plain-doubles reference to tests/reference/roundedPolygonRay.mjs (only tests use it).\n\nScene: rayStressScene (?casts=12288 a tick: a quarter each of line of sight, entity linecast, cast and castAll), logic0 STEP_MS − WAIT_MS, fd0fbf61 → a46bd250 (both sides their full revisions, installed Chrome on the GTX 1650, WebGL, headed, 4 pairs, CPU 19 %): 9.148 → 9.192 ms, paired +0.4 %, worse in 2 of 4, cv 1/5 %: neutral; the other workers under the floor, presented 60.0 → 60.1 fps.\n\nDecisions: (a) the border walk: kept (Box2D's answer; its cost inside the A/A in both walks). (b) the skin: kept with Ray's own copy. (c) pass over the shape that holds the start: kept (Box2D's answer; code cost inside the A/A; the answer's extra walk only on rays that start inside a shape they do not exclude)."
+    },
+    {
+      "id": "R-2942",
+      "date": "2026-12-17",
+      "time": "08:33",
+      "timeFrom": "recorded",
+      "title": "DX-GRIDQUERY: Grid.queryAABB and Grid.overlapCircle by shape (0 differ from Box2D), Ray.hitNormal on demand (in every castWithInfo it cost +16 to +24 %); logic 1.29 against 12.6-13.3 ms at 256 box queries a tick",
+      "verdict": "kept",
+      "text": "**kept (built and merged: Grid.queryAABB, Grid.overlapCircle, Ray.hitNormal; getEntitiesInRadius gone).** The owner's word (2026-12-17: decide, measured) on API_PROPOSALS_2026-12.md section 2's shape A.\n\nWhat was built (branch spatial-lane, 4e28a76c and 19c67fba, merged with N-679 (Ray at the edges, Box2D's answers)): `Grid.queryAABB(x0, y0, x1, y1, out, mask)` and `Grid.overlapCircle(x, y, radius, out, mask)`, Box2d.queryAABB's and overlapCircle's form (an Int32Array the caller keeps, a count back that may exceed it, Ray's layer mask), on the calling thread from the spatial grid, nothing allocated a call. Each collider is tested by its shape as Box2D's overlap tests it (src/core/gridOverlap.js: circle, turned box, polygon with its skin, each piece of a compound, a chain's segments), an entity with no collider by its position, each entity once (a stamp per entity, released on scene reset). `Grid.getEntitiesInRadius` (centres only, a Set, a borrowed result) is removed; the debug picker and the tool manager ask overlapCircle. `Ray.hitNormal(hit)`: the surface normal at a castWithInfo hit (Box2D castRayClosest's), written into hit.normalX/normalY when asked.\n\nParity (tests/node/gridQueryParity.test.js against Box2D on the same bodies): overlapCircle 3000 circles, 0 differ (2 within Box2D's 0.05 px tolerance); queryAABB 3000 boxes, 0 differ from overlap_box (2 grazing), every answer in Box2D queryAABB's list; skinned polygons and compounds 4000 queries, 0 differ (4 grazing); layer masks 1500, 0 differ; hit normals 5148 hits, 0 differ (6 on a corner).\n\nSpeed, queryAabbStressScene (200 static boxes, the probe's ?queries a tick, ?via=; installed Chrome on the GTX 1650, WebGL, headed, --src, 2 pairs, CPU 13-15 %), logic0 a frame (exact frames: step, of it waiting):\n\n| queries a tick | via=grid | via=box2d (sync) |\n| --- | --- | --- |\n| 64 | 0.37 / 0.35 ms (wait 0.10 / 0.08) | 7.35 / 7.76 ms (wait 6.91 / 7.32) |\n| 256 | 1.29 / 1.29 ms (wait 0.08 / 0.08) | 12.63 / 13.33 ms (wait 11.28 / 12.01), logic drew 548 / 540 of 600 frames |\n\nAt 256 the grid costs logic about 4.7 µs a query against about 50 µs for Box2D's sync round trip (10x), and physics' query wake goes from 1.94 ms a frame to none. via=async at 64: 64.0 answers a tick (each tick's queries answered by the next), logic 0.26 ms, physics' query wake 0.65 ms.\n\nThe hit normal's cost decided its form: computed in every castWithInfo (4e28a76c) it cost castWithInfo +23.6 % on the kernel (rayMicrobench, 8 rounds over 6 builds, 279.2 -> 344.7 ns, faster in 0 of 8) and +10.6 % on the JavaScript walk (1 of 8); with the hit point passed in a typed array instead of double arguments still +16.5 % (in-process A/B, 0 of 40 blocks faster; the function is too big to inline). Over the 1 % bar, so it is asked of the hit (Ray.hitNormal, 19c67fba): castWithInfo against e5172810 then -2.3 % kernel, -0.1 % JavaScript (in-process A/B, 3 processes x 30 blocks; the harness's A/A spread is +-3 %).\n\nLeft out, filed with this record: N-688 (a query mask of 0: no layer for Ray and the Grid, every layer for Box2d's queries) and N-689 (the target's collisionMask, Box2D's two-sided filter, untested by Ray and the Grid). API_PROPOSALS_2026-12.md section 2 says what was built."
+    },
+    {
+      "id": "R-2943",
+      "date": "2026-12-17",
+      "time": "10:06",
+      "timeFrom": "recorded",
+      "title": "N-690: tests on source text become ESLint rules or behavioural tests (F12): done for src JS, five lint rules, the physics glue run whole",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**. F12 (tests on source text) done for src JS on branch health-lane: no test in tests/node or demos/tests asserts on the text of a src/**/*.js file any more. Six agents, one group each; every new behavioural test was mutation-checked (about 230 one-line breaks in src, each failing its test, each undone).\n\n- Asserts on src JS text, by group: renderer 148 (68 now run the real code, 74 went as comments, removed code or wiring a named behavioural test runs, 6 became a lint rule); lights, counters and other workers about 100 (mostly behavioural); the physics step 20 (17 behavioural, 3 gone); the frame loop 74 (67 / 6 / 1 lint); the physics host and Box2D glue: every text assert and every block cut out of weedjsPost.js, physicsHostImpl.js and box2dWasm.js by regex in 22 files now runs the whole files in a vm on the shipped wasm (physicsHostColliderSchema.test.js gone); whole-src scans: configKeys, floatTablePrecision and importAliases became rules.\n- Five ESLint rules on the syntax tree (scripts/eslint/, eslint.config.js, a planted case each in engineLint.test.js): weed/known-config-keys (the schema from src/util/configKeys.js; sees 11 reads the old regex missed and none of its 59 hits in comments and strings), weed/safe-import-alias (importAliases.test.js gone), weed/float-table-highp, weed/hoisted-loop-reads (H-19, configured for PreRenderWorker._collectEntityGlowRows), and no-restricted-syntax on Atomics.wait in the six sync-query impls. Linting src: 13.3 s (13.7 s before).\n- New helpers in tests/helpers/: physicsWorkerVm.mjs (the physics worker as the browser loads it, on the shipped wasm), physicsHostVm.mjs (the host with a fake clock, frames and timers), physicsHostPayload.mjs, physicsWorkerBodies.mjs, box2dGlueVm.mjs, weedjsPostFunctions.mjs. New test file meshLookAndSpawn.test.js.\n- Out of scope, filed: the shader-text asserts (about 1 300: N-691, the shader tests that would run the shaders) and three customLayers.js wirings left without a Node test (N-692, the custom-layer wirings without a Node test). Tests that read src to execute it (transformParent, frameTotals, frameClock slice and run marked blocks) assert nothing on the text.\n- Suites on the merged tree (main 7d6b8919 + the branch): npm run test:node 5 056 tests, 5 050 pass, 0 fail (4 skipped, 2 todo); npm run test:demos 227 of 227; npm run lint and npm run check:types green."
+    },
+    {
+      "id": "R-2944",
+      "date": "2026-12-17",
+      "time": "10:06",
+      "timeFrom": "recorded",
+      "title": "DX-APIUNITS: F10's leftovers decided: the with* chain kept, DecorationPool out of WEED and the types",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**. F10's leftovers (API_PROPOSALS_2026-12.md, section 3), decided under the owner's delegation of 2026-12-17: (3a) the emitter's with* chain is kept as fixed on 12-14 (5d225769; its leak test is gpuParticlePresets.test.js; the overrides-record shape would add a type for the kept-chain case only, trailing numbers break the 75-byte front particlePresetFronts.test.js holds); no code. (3d) DecorationPool leaves src/weedNames.js (so the named exports, the page's WEED and the workers' WEED) and types/weed.d.ts; no demo or guide called it, and Decoration has each of its public calls (spawn, spawnMany, despawn, despawnMany, despawnAll, isActive), which decorationFaceFacade.test.js checks beside the name's absence. npm run check:types green. Left: (3b) the inside's \"bus\" swept to \"channel\" (about 170 lines), scheduled last so it does not collide with the lanes running now."
+    },
+    {
+      "id": "R-2945",
+      "date": "2026-12-17",
+      "time": "10:13",
+      "timeFrom": "recorded",
+      "title": "N-688: a query mask of 0 sees no layer everywhere: Box2d's queries take the filter bit for bit, as Box2D, Ray and Grid",
+      "verdict": "kept",
+      "text": "**kept.** One rule now: a query mask of 0 sees no layer everywhere, as Box2D's own filter reads it (b2ShouldQueryCollide:\n`(shape.category & query.mask) && (shape.mask & query.category)`). Ray and Grid already read it so; the Box2D fork's wasm\nwrapper (box2d/src/wasm_wrapper.c make_query_filter) turned a query's mask or category of 0 into the default (every\nlayer, category 1), so `Box2d.queryAABB`/`overlapCircle`/`castRayClosest` with `maskBits: 0` found everything. The\nwrapper now passes the filter bit for bit (the JavaScript side still fills an absent filter with category 1 and mask\n0xFFFFFFFF); bodies keep their own normalize (a body's category 0 is still layer 0). No public doc promised the old\nreading; no demo passes a 0 mask to a query. Changed: wasm_wrapper.c (fork commit 6c2eb3f, both builds: SIMD and\nno-SIMD), src/box2d/box2dWasm.wasm, collisionMaskZero.wasm.test.js (a mask or category of 0 finds nothing),\ngridQueryParity.test.js (the mask-0 todo is a plain test: Ray, Grid and Box2d all find nothing), RAYCASTING.md,\nPHYSICS.md, types/weed.d.ts. A filter's read off every hot path: suites only (test:node 5051 pass, 0 fail, 1 todo, test:demos 227 pass, 0 fail, 0 todo),\nno ABAB; LiquidFun reads no query filter."
+    },
+    {
+      "id": "R-2946",
+      "date": "2026-12-17",
+      "time": "10:14",
+      "timeFrom": "recorded",
+      "title": "E-680: the emit's slot-life check on unkeyed sprite rows runs on no production path",
+      "verdict": "answered",
+      "text": "**answered (closed: on no production path).** The cost E-680 measured (preRenderEmitWasmMicrobench, Predator's mix: the emit\nwithout keyed flags 12-15 % slower with N-677's lifeEnd check) is only paid by a sprite queue bound without\nSpriteRenderer.keyedDirty (preRenderEmit.c sprite_row: `else if (!HAS(e->sKeyedDirty) && recycled(e, idx))`). No scene\nloaded through Scene binds one: the main queue is keyed whenever the scene has a SpriteRenderer pool and a renderer config\n(sceneSharedBuffers.js pixiKeyed = keyedSpritesEnabled(config)), config.renderer is always there (scene.js writes\nconfig.renderer.backend at load), and packGpuSprites can only be 'pixi' or 'preRender' (resolveSpritePipeline throws on\nanything else), both keyed; a custom layer's queue is keyed or the Pixi worker throws at load (\"the layout gave it no\nkeyed slots: an engine bug\", customLayers.js, DX-ONEPATH step 3). So the unkeyed sprite path runs only in Node benches\nand tests that bind the emit by hand (the microbench's \"without keyed flags\" case models a packGpuSprites value the engine\nno longer accepts). The light rows' and piece roots' recycled checks run on every queue, keyed or not, once a light or a\nroot, not once a sprite row: not this row's cost. Nothing changed; no measurement can move the verdict, so none was run."
     }
   ],
   "leads": [

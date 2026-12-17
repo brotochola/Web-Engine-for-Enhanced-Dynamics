@@ -14,11 +14,11 @@ done and what is left; only 3a (keep the chain or not) and the tail of 3d ask fo
 | # | Decision | Recommendation |
 |---|---|---|
 | 1 | DX-QUERYHOOK | Shape A: one hook `onPhysicsQuery(requestId, count, hits)`, no tag component, the game's own request id, the hits in one reused buffer per worker. **Built 2026-12-17 (shape A)** |
-| 2 | DX-GRIDQUERY | `Grid.queryAABB(x0, y0, x1, y1, out, mask)`: Box2d.queryAABB's name, corners and count |
-| 3a | The emitter's with* chain | Keep the chain as fixed on 12-14 |
+| 2 | DX-GRIDQUERY | `Grid.queryAABB(x0, y0, x1, y1, out, mask)`: Box2d.queryAABB's name, corners and count. **Built 2026-12-17 (shape A, with `Grid.overlapCircle` and `Ray.hitNormal`)** |
+| 3a | The emitter's with* chain | Keep the chain as fixed on 12-14. **Decided 2026-12-17: kept (A)** |
 | 3b | `channel` or "bus" | `channel` (done); the inside's "bus" swept in one mechanical commit |
 | 3c | `maxParticles` per thread | Done (`maxParticlesPerThread`); nothing to decide |
-| 3d | A decoration's columns | Done (not possible: setters only); `DecorationPool` leaves WEED's names |
+| 3d | A decoration's columns | Done (not possible: setters only); `DecorationPool` leaves WEED's names. **Done 2026-12-17 (A)** |
 
 ## 1. DX-QUERYHOOK: Box2D's queries answered a frame later through a method of the entity
 
@@ -196,6 +196,26 @@ follows in the same change as `Grid.overlapCircle(cx, cy, radius, out, mask)` *(
 box instead of its centre, and `getEntitiesInRadius` goes. Box2D's second filter test (the query's category in the
 shape's `collisionMask`) is left out unless the parity test finds a game that needs it.
 
+**Chosen and built, 2026-12-17: shape A** (the owner left the choice to us), with the radius query. The names above are
+the shipped ones; the guide's RAYCASTING.md "Area queries on the grid" is the user's page. What differs from the text above:
+
+- Each collider is tested by its **shape**, not its world box: as Box2D's overlap tests it (`src/core/gridOverlap.js`: a
+  circle, a turned box, a polygon with its skin, each piece of a compound body, a chain's segments); an entity with no
+  collider by its position. So `queryAABB` answers as Box2D's `overlap_box` (exact shapes); `Box2d.queryAABB` lists
+  the bodies whose fat tree box touches, a few more. Parity (`gridQueryParity.test.js`, against Box2D on the same
+  bodies): overlapCircle 3000 circles, queryAABB 3000 boxes, skinned polygons and compounds 4000, masks 1500: 0 differ.
+- `Grid.overlapCircle(x, y, radius, out, mask)` came with it; `getEntitiesInRadius` is gone (the debug picker and the
+  tool manager ask overlapCircle).
+- The hit normal, Box2D's castRayClosest gives one: `Ray.hitNormal(hit)` *(new)* writes `hit.normalX`, `hit.normalY`
+  on a `castWithInfo` hit when asked. Worked out in every `castWithInfo` it cost the cast 16 to 24 %.
+- A mask of 0 sees nothing (Ray's rule); `Box2d`'s queries read 0 as every layer, and the target's `collisionMask` is
+  not tested: both filed as rows, not changed here. N-688 then made `Box2d`'s 0 see nothing too.
+
+Measured on this PC (queryAabbStressScene, 200 static boxes, installed Chrome on the GTX 1650, WebGL, 2 pairs): at 256
+queries a tick logic0's frame is 1.29 ms with `Grid.queryAABB` against 12.6-13.3 ms with the sync `Box2d.queryAABB`
+(11.3-12.0 of them waiting for physics; logic drew 540-548 of 600 frames), about 4.7 µs a query against 50 µs; at 64,
+0.35-0.37 against 7.4-7.8 ms. Physics' query wake goes from 1.9 ms a frame to none.
+
 ## 3. F10's four
 
 ### 3a. The emitter's `with*` chain
@@ -226,6 +246,10 @@ and a second emit from it has none. The plan's line asks for explicit arguments 
 
 **Recommendation: A**: the review's bug is gone and tested, the chain reads as what it does, and B removes only the
 kept-chain case at the cost of one more type to learn.
+
+**Decided 2026-12-17 (the owner delegated it): A, the chain stays as it is.** Its one leak is fixed and held by
+`gpuParticlePresets.test.js`; B would add a type for the kept-chain case only, and C breaks the 75-byte front that
+`particlePresetFronts.test.js` holds. No code changes.
 
 ### 3b. A sound's `channel` and the messages' "bus"
 
@@ -262,3 +286,8 @@ draws every decoration from its copy row, so an unmarked write would not draw, a
 - **B.** It stays, its type cut to the calls `Decoration` has too (two names for one job).
 
 **Recommendation: A**: one name per job, and the pool's raw lists stop being public.
+
+**Done 2026-12-17 (A):** `DecorationPool` is out of `src/weedNames.js` (so out of the named exports, the page's `WEED` and
+the workers' `WEED`) and out of `types/weed.d.ts`. No demo or guide page called it; `Decoration` has each of its public
+calls (`spawn`, `spawnMany`, `despawn`, `despawnMany`, `despawnAll`, `isActive`), which `decorationFaceFacade.test.js`
+checks with the name's absence. The engine keeps importing it from `src/core/decorationPool.js`.

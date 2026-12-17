@@ -8,13 +8,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { readWasmStructure } from '../../scripts/wasmKernelRules.mjs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
+import { runBox2dGlue } from '../helpers/box2dGlueVm.mjs';
 
 const BOX2D_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/box2d');
-const glue = fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.js'), 'utf8');
 
 test('the module imports one shared memory of 256 to 32768 pages', () => {
   const { imports } = readWasmStructure(fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.wasm')));
@@ -39,11 +38,9 @@ test('a 64 MB memory links, and a world boots and steps in it', () => {
   assert.ok(peak > 0 && peak <= memory.buffer.byteLength, `peak ${peak}`);
 });
 
-// The glue from its first line through the pre-js, run as a worker would run it, with a fake
-// WebAssembly.Memory that records what it was asked for (nothing is committed).
-const preJsEnd = /\/\/ end include: [^\n]*weed_pre\.js/.exec(glue);
+// The glue run whole as a worker would run it (box2dGlueVm.mjs), with a fake WebAssembly.Memory that records
+// what it was asked for (nothing is committed); its fetch of the wasm never answers.
 function runGlueHead(workerName, { memoryThrows = false } = {}) {
-  assert.ok(preJsEnd, 'the glue has no weed_pre.js block - rebuild with weedjs\\build_for_weed.bat');
   const created = [];
   class FakeMemory {
     constructor(descriptor) {
@@ -53,13 +50,8 @@ function runGlueHead(workerName, { memoryThrows = false } = {}) {
       created.push(this.descriptor);
     }
   }
-  const context = vm.createContext({
-    name: workerName,
-    WorkerGlobalScope: function WorkerGlobalScope() {},
-    WebAssembly: { Memory: FakeMemory },
-  });
-  vm.runInContext(glue.slice(0, preJsEnd.index), context);
-  return { created, Module: context.Module };
+  const { Module } = runBox2dGlue({ name: workerName, Memory: FakeMemory });
+  return { created, Module };
 }
 
 test('the pre-js sizes the memory from the worker name, initial === maximum', () => {
@@ -86,9 +78,17 @@ test('a size out of range, or a memory the browser refuses, stops the worker wit
   );
 });
 
-test('the glue takes Module.wasmMemory, and running out aborts with "OOM" instead of returning NULL', () => {
-  assert.match(glue, /if \(Module\["wasmMemory"\]\) \{\s*wasmMemory = Module\["wasmMemory"\];/);
-  assert.match(glue, /var abortOnCannotGrowMemory = requestedSize => \{\s*abort\("OOM"\);/);
-  const resize = glue.slice(glue.indexOf('var _emscripten_resize_heap'));
-  assert.match(resize.slice(0, resize.indexOf('\n};')), /abortOnCannotGrowMemory\(requestedSize\);\s*$/);
+test('the glue takes Module.wasmMemory, and running out aborts with "OOM" instead of returning NULL', async () => {
+  // The glue run whole on the shipped module, in a 16 MB memory.
+  const { Module, instances, ready } = runBox2dGlue({ name: 'physics pages=256', instantiate: true });
+  await ready;
+  const memories = instances.flatMap(({ imports }) => Object.values(imports).flatMap((m) => Object.values(m)))
+    .filter((value) => value instanceof WebAssembly.Memory);
+  assert.deepEqual(memories, [Module.wasmMemory], 'Box2D runs in the memory the pre-js made');
+  assert.equal(Module.HEAPF32.buffer, Module.wasmMemory.buffer);
+  const aborts = [];
+  Module.onAbort = (what) => aborts.push(what);
+  assert.throws(() => Module._malloc(64 * 1024 * 1024), /Aborted\(OOM\)/, 'malloc past the memory aborts, no NULL');
+  assert.deepEqual(aborts, ['OOM'], 'and the abort says why');
+  assert.equal(Module.wasmMemory.buffer.byteLength, 16 * 1024 * 1024, 'the memory did not grow');
 });

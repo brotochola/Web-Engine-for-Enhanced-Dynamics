@@ -1,13 +1,15 @@
 /* Ray's casts (src/core/ray.js) in one call a ray: the closest collider on it (E-614, ray_cast), and whether any is between
    two entities (E-607, line_of_sight, which stops at the first). The walk over the spatial grid's cells, the filters and the
-   exact tests are the JavaScript's, in doubles (tests/node/rayWasm.test.js holds them equal); a ray that starts inside a
-   circle or a polygon misses it, and a trigger is met like any collider. Before the exact tests an f32x4 screen drops, four
-   at a time, the circles and boxes of a cell that are clearly off the ray (rayScreen.h): in a crowd, most.
+   exact tests are the JavaScript's, in doubles (tests/node/rayWasm.test.js holds them equal); a shape that holds the ray's
+   start is met at 0 and passed over, as Box2D's closest cast does (N-679), and a trigger is met like any collider. Before
+   the exact tests an f32x4 screen drops, four at a time, the circles and boxes of a cell that are clearly off the ray
+   (rayScreen.h): in a crowd, most.
    Every column is a byte offset into the engine block, from the table (src/core/rayClient.js). */
 
 enum {
   G_INV_CELL, G_INV_CELL_HIGH, /* a value, f64: 1 / the cell's size */
   G_CELL, G_CELL_HIGH,         /* a value, f64: the cell's size */
+  G_SKIN_SLOP, G_SKIN_SLOP_HIGH, /* a value, f64: Box2D's linear slop (Ray._skinSlop) */
   G_COLS, G_ROWS, G_CELL_BYTES, ENTITIES, /* values */
   G_GRID, /* the grid's first cell: [count:u8, pad:3, ids × maxEntitiesPerCell] per cell (u16, u32 with wideIds) */
   T_ACTIVE, T_X, T_Y, T_ROT_C, T_ROT_S,
@@ -46,13 +48,14 @@ INLINE double circle_distance(const uint32_t *t, uint32_t e, ray_t r, double max
   if (toX * toX + toY * toY > far * far) return -1;
   const double radiusSq = radius * radius;
   const double projection = toX * r.dx + toY * r.dy;
-  if (projection < 0) return -1;
+  /* Behind the ray, or holding its start: 0. */
+  if (projection < 0) return toX * toX + toY * toY < radiusSq ? 0 : -1;
   const double distX = circleX - (r.x + r.dx * projection);
   const double distY = circleY - (r.y + r.dy * projection);
   const double distSq = distX * distX + distY * distY;
   if (distSq > radiusSq) return -1;
   const double distance = projection - __builtin_sqrt(radiusSq - distSq);
-  return distance > max ? -1 : distance;
+  return distance > max ? -1 : distance < 0 ? 0 : distance;
 }
 
 /* Ray._boxRayDistance: a turned box is straight for the ray turned back about its entity. */
@@ -83,8 +86,129 @@ INLINE double box_distance(const uint32_t *t, uint32_t e, ray_t r, double max) {
   const double tmin = MAX(MIN(t1, t2), MIN(t3, t4));
   const double tmax = MIN(MAX(t1, t2), MAX(t3, t4));
   if (tmax < 0 || tmin > tmax) return -1;
-  const double distance = tmin >= 0 ? tmin : tmax;
+  /* 0 from inside; NaN (a ray along an edge) a miss. */
+  const double distance = tmin >= 0 ? tmin : tmax >= 0 ? 0 : -1;
   return distance > max ? -1 : distance;
+}
+
+/* rayCircleIntersect (src/util/utils.js) in a polygon's frame: a rounded polygon's corner. */
+INLINE double corner_arc(double ox, double oy, double dx, double dy, double cx, double cy, double radius, double max) {
+  const double toX = cx - ox;
+  const double toY = cy - oy;
+  const double toSq = toX * toX + toY * toY;
+  const double far = max + radius;
+  if (toSq > far * far) return -1;
+  const double radiusSq = radius * radius;
+  const double projection = toX * dx + toY * dy;
+  if (projection < 0) return toSq < radiusSq ? 0 : -1;
+  const double distX = cx - (ox + dx * projection);
+  const double distY = cy - (oy + dy * projection);
+  const double distSq = distX * distX + distY * distY;
+  if (distSq > radiusSq) return -1;
+  const double distance = projection - __builtin_sqrt(radiusSq - distSq);
+  return distance > max ? -1 : distance < 0 ? 0 : distance;
+}
+
+/* roundedPolygonFromInside (tests/reference/roundedPolygonRay.mjs): a ray that starts inside the polygon with its sides moved out by the skin. */
+static __attribute__((noinline)) double rounded_from_inside(double ox, double oy, double rdx, double rdy, const float *vx,
+                                                            const float *vy, const float *nx, const float *ny,
+                                                            uint32_t count, uint32_t base, double skin, double max) {
+  double nearestSq = -1;
+  for (uint32_t i = 0; i < count; i++) {
+    const uint32_t i0 = base + i;
+    const uint32_t i1 = base + (i + 1 < count ? i + 1 : 0);
+    if ((ox - vx[i0]) * nx[i0] + (oy - vy[i0]) * ny[i0] <= 0) continue;
+    const double ex = (double)vx[i1] - vx[i0];
+    const double ey = (double)vy[i1] - vy[i0];
+    const double lenSq = ex * ex + ey * ey;
+    double u = lenSq > 0 ? ((ox - vx[i0]) * ex + (oy - vy[i0]) * ey) / lenSq : 0;
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    const double px = ox - (vx[i0] + ex * u);
+    const double py = oy - (vy[i0] + ey * u);
+    const double dSq = px * px + py * py;
+    if (nearestSq < 0 || dSq < nearestSq) nearestSq = dSq;
+  }
+  if (nearestSq <= skin * skin) return 0;
+  double best = -1;
+  for (uint32_t i = 0; i < count; i++) {
+    const double d = corner_arc(ox, oy, rdx, rdy, vx[base + i], vy[base + i], skin, max);
+    if (d >= 0 && (best < 0 || d < best)) best = d;
+  }
+  return best;
+}
+
+/* rayRoundedPolygonIntersect (tests/reference/roundedPolygonRay.mjs): a polygon with its skin (Box2D's polygon radius), skin > 0. */
+INLINE double ray_rounded_polygon(const ray_t *r, double polyX, double polyY, double cs, double sn, const float *vx,
+                                  const float *vy, const float *nx, const float *ny, uint32_t count, uint32_t base,
+                                  double skin, double maxDist) {
+  if (count < 3) return -1;
+  const double dx = r->x - polyX;
+  const double dy = r->y - polyY;
+  const double ox = cs * dx + sn * dy;
+  const double oy = -sn * dx + cs * dy;
+  const double rdx = cs * r->dx + sn * r->dy;
+  const double rdy = -sn * r->dx + cs * r->dy;
+  double tEnter = 0;
+  double tExit = maxDist;
+  int32_t side = -1;
+  for (uint32_t i = 0; i < count; i++) {
+    const double nnx = nx[base + i];
+    const double nny = ny[base + i];
+    const double denom = rdx * nnx + rdy * nny;
+    const double numer = (ox - vx[base + i]) * nnx + (oy - vy[base + i]) * nny - skin;
+    if (denom > 1e-12) {
+      const double tt = -numer / denom;
+      if (tt < tExit) tExit = tt;
+    } else if (denom < -1e-12) {
+      const double tt = -numer / denom;
+      if (tt > tEnter) {
+        tEnter = tt;
+        side = (int32_t)i;
+      }
+    } else if (numer > 0) {
+      return -1;
+    }
+    if (tEnter > tExit) return -1;
+  }
+  if (side < 0) return rounded_from_inside(ox, oy, rdx, rdy, vx, vy, nx, ny, count, base, skin, maxDist);
+  const uint32_t i0 = base + (uint32_t)side;
+  const uint32_t i1 = base + ((uint32_t)side + 1 < count ? (uint32_t)side + 1 : 0);
+  const double ex = (double)vx[i1] - vx[i0];
+  const double ey = (double)vy[i1] - vy[i0];
+  const double along = (ox + rdx * tEnter - vx[i0]) * ex + (oy + rdy * tEnter - vy[i0]) * ey;
+  if (along >= 0 && along <= ex * ex + ey * ey) return tEnter;
+  const uint32_t corner = along < 0 ? i0 : i1;
+  return corner_arc(ox, oy, rdx, rdy, vx[corner], vy[corner], skin, maxDist);
+}
+
+/* A compound polygon for Ray (Ray._polygonRayDistance): the nearest piece met past the start, a piece that holds the start
+   (0) only when no other is met, as Box2D's closest cast passes each shape met at 0; each piece with the entity's skin.
+   Not rayShapes.h's compound_distance, which the bullets keep. */
+static __attribute__((noinline)) double pieces_distance(const uint32_t *t, uint32_t e, double x, double y, double dx,
+                                                        double dy, double polyX, double polyY, double c, double s,
+                                                        double skin, double maxDist) {
+  const uint8_t *active = PTR(const uint8_t, F_ACTIVE);
+  const uint16_t *next = PTR(const uint16_t, F_NEXT);
+  const uint8_t *vertCount = PTR(const uint8_t, F_VERT_COUNT);
+  const float *vx = PTR(const float, F_VX);
+  const float *vy = PTR(const float, F_VY);
+  const float *nx = PTR(const float, F_NX);
+  const float *ny = PTR(const float, F_NY);
+  const uint32_t max = t[F_MAX];
+  const ray_t r = { x, y, dx, dy, maxDist, 0, 0 };
+  double best = -1;
+  uint32_t fi = PTR(const uint16_t, F_HEAD)[e];
+  for (uint32_t guard = 0; fi != 0xffff && guard < max; guard++) {
+    if (active[fi] && vertCount[fi] >= 3) {
+      const uint32_t base = fi * MAX_POLYGON_VERTICES;
+      const double d = skin > 0
+                           ? ray_rounded_polygon(&r, polyX, polyY, c, s, vx, vy, nx, ny, vertCount[fi], base, skin, maxDist)
+                           : ray_polygon(&r, polyX, polyY, c, s, vx, vy, nx, ny, vertCount[fi], base, maxDist);
+      if (d > 0 ? best <= 0 || d < best : d == 0 && best < 0) best = d;
+    }
+    fi = next[fi];
+  }
+  return best;
 }
 
 /* Ray._polygonRayDistance and Ray._chainRayDistance. Apart, and with the ray by value: the cells' loop compiles without
@@ -98,10 +222,19 @@ static __attribute__((noinline)) double rare_distance(const uint32_t *t, uint32_
   const double atX = (double)PTR(const float, T_X)[e] + c * ox - s * oy;
   const double atY = (double)PTR(const float, T_Y)[e] + s * ox + c * oy;
   if (shape == SHAPE_CHAIN) return chain_distance(t, e, x, y, dx, dy, atX, atY, c, s, max);
+  /* The skin as Box2D's ray meets it: its linear slop inside, never less than the slop out (b2ShapeCast's target). */
+  const double radius = PTR(const float, C_RADIUS)[e];
+  const double slop = *(const double *)(t + G_SKIN_SLOP);
+  const double skin = radius > 0 ? (radius - slop > slop ? radius - slop : slop) : 0;
   if (PTR(const uint16_t, C_FIXTURE_COUNT)[e] > 0 && t[F_ACTIVE]) {
-    return compound_distance(t, e, x, y, dx, dy, atX, atY, c, s, max);
+    return pieces_distance(t, e, x, y, dx, dy, atX, atY, c, s, skin, max);
   }
   const ray_t r = { x, y, dx, dy, max, 0, 0 };
+  if (skin > 0) {
+    return ray_rounded_polygon(&r, atX, atY, c, s, PTR(const float, C_PVX), PTR(const float, C_PVY),
+                               PTR(const float, C_PNX), PTR(const float, C_PNY), PTR(const uint8_t, C_POLY_COUNT)[e],
+                               e * MAX_POLYGON_VERTICES, skin, max);
+  }
   return ray_polygon(&r, atX, atY, c, s, PTR(const float, C_PVX), PTR(const float, C_PVY), PTR(const float, C_PNX),
                      PTR(const float, C_PNY), PTR(const uint8_t, C_POLY_COUNT)[e], e * MAX_POLYGON_VERTICES, max);
 }
@@ -119,38 +252,13 @@ INLINE double entity_distance(const uint32_t *t, uint32_t e, ray_t r, uint32_t a
   return -1;
 }
 
-/* Ray._enterGrid: how far along its way a ray that starts outside the grid (0, 0)..(right, bottom) enters it; -1 when it
-   ends before it or passes it by. */
-static __attribute__((noinline)) double entry_distance(double x, double y, double dx, double dy, double len, double right,
-                                                       double bottom) {
-  double near = 0;
-  double far = len;
-  if (dx != 0) {
-    near = MAX(near, (dx > 0 ? -x : right - x) / dx);
-    far = MIN(far, (dx > 0 ? right - x : -x) / dx);
-  } else if (x < 0 || x >= right) {
-    return -1;
-  }
-  if (dy != 0) {
-    near = MAX(near, (dy > 0 ? -y : bottom - y) / dy);
-    far = MIN(far, (dy > 0 ? bottom - y : -y) / dy);
-  } else if (y < 0 || y >= bottom) {
-    return -1;
-  }
-  return near > far ? -1 : near;
-}
-
-/* The cell, of `count`, that holds `at`: held to the grid, at whose edge the rounding may fall on either side. */
+/* The cell, of `count`, that holds `at`, held to the grid: a body outside the world rectangle is listed in the border cells
+   its box is held to (the spatial workers'), so a ray outside the world walks the border cells along its way and meets it
+   there, as Box2D's casts do (N-679). NaN is cell 0. */
 INLINE int32_t cell_held(double at, double inv, int32_t count) {
   const double cell = __builtin_floor(at * inv);
   if (!(cell > 0)) return 0;
   return cell < count - 1 ? (int32_t)cell : count - 1;
-}
-
-/* An end cell can be anywhere: before the grid, past an i32 or nowhere (NaN) it is one that no walk reaches. */
-INLINE int32_t cell_of(double at, double inv) {
-  const double cell = __builtin_floor(at * inv);
-  return cell >= 0 ? __builtin_wasm_trunc_saturate_s_i32_f64(cell) : -1;
 }
 
 /* Ray._traverseGrid: the ray from its start to (xTo, yTo), over the cells it crosses. Returns the closest entity on it
@@ -162,27 +270,22 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
   const double cell = *(const double *)(t + G_CELL);
   const int32_t cols = (int32_t)t[G_COLS];
   const int32_t rows = (int32_t)t[G_ROWS];
-  int32_t cx = cell_of(r.x, inv);
-  int32_t cy = cell_of(r.y, inv);
-  if ((uint32_t)cx >= (uint32_t)cols || (uint32_t)cy >= (uint32_t)rows) {
-    /* By the ray's length, as Ray's walk enters: *closest is castWithInfo's maxDist (infinity by default), and by it a ray
-       that ends before the grid entered it past its end (N-679). */
-    const double near = entry_distance(r.x, r.y, r.dx, r.dy, r.len, cols * cell, rows * cell);
-    if (!(near >= 0)) return -1;
-    cx = cell_held(r.x + r.dx * near, inv, cols);
-    cy = cell_held(r.y + r.dy * near, inv, rows);
-  }
-  const int32_t endX = cell_of(xTo, inv);
-  const int32_t endY = cell_of(yTo, inv);
+  int32_t cx = cell_held(r.x, inv, cols);
+  int32_t cy = cell_held(r.y, inv, rows);
+  const int32_t endX = cell_held(xTo, inv, cols);
+  const int32_t endY = cell_held(yTo, inv, rows);
   const int32_t stepX = r.dx >= 0 ? 1 : -1;
   const int32_t stepY = r.dy >= 0 ? 1 : -1;
+  /* The grid's last column and row the way the ray goes: from there on that axis has no next cell (infinity). */
+  const int32_t lastX = stepX > 0 ? cols - 1 : 0;
+  const int32_t lastY = stepY > 0 ? rows - 1 : 0;
   double nextX = INF, nextY = INF, deltaX = INF, deltaY = INF;
   if (r.dx != 0) {
-    nextX = __builtin_fabs(((stepX > 0 ? cx + 1 : cx) * cell - r.x) / r.dx);
+    if (cx != lastX) nextX = __builtin_fabs(((stepX > 0 ? cx + 1 : cx) * cell - r.x) / r.dx);
     deltaX = cell / __builtin_fabs(r.dx);
   }
   if (r.dy != 0) {
-    nextY = __builtin_fabs(((stepY > 0 ? cy + 1 : cy) * cell - r.y) / r.dy);
+    if (cy != lastY) nextY = __builtin_fabs(((stepY > 0 ? cy + 1 : cy) * cell - r.y) / r.dy);
     deltaY = cell / __builtin_fabs(r.dy);
   }
 
@@ -209,7 +312,8 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
       for (; kept; kept &= kept - 1) {
         const uint32_t e = ID(k + (uint32_t)__builtin_ctz(kept));
         const double distance = entity_distance(t, e, r, a, b, mask, limit);
-        if (!(distance >= 0 && distance < *closest)) continue;
+        /* A shape met at 0 holds the ray's start: passed over. */
+        if (!(distance > 0 && distance < *closest)) continue;
         hit = (int32_t)e;
         if (any) return hit;
         *closest = limit = distance;
@@ -219,24 +323,22 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
     for (; k < count; k++) {
       const uint32_t e = ID(k);
       const double distance = entity_distance(t, e, r, a, b, mask, limit);
-      if (!(distance >= 0 && distance < *closest)) continue;
+      if (!(distance > 0 && distance < *closest)) continue;
       hit = (int32_t)e;
       if (any) return hit;
       *closest = limit = distance;
     }
 #undef ID
-    /* Every collider is in all the cells it covers: one farther on is past this cell's end. */
+    /* Every collider is in all the cells it covers: one farther on is past this cell's end. In the grid's last cell both
+       ways the end is infinity: nothing past it. */
     if (*closest <= (nextX < nextY ? nextX : nextY)) return hit;
     if (cx == endX && cy == endY) return hit;
-    /* A walk that leaves the grid does not come back to it. */
     if (nextX < nextY) {
       cx += stepX;
-      if ((uint32_t)cx >= (uint32_t)cols) return hit;
-      nextX += deltaX;
+      nextX = cx == lastX ? INF : nextX + deltaX;
     } else {
       cy += stepY;
-      if ((uint32_t)cy >= (uint32_t)rows) return hit;
-      nextY += deltaY;
+      nextY = cy == lastY ? INF : nextY + deltaY;
     }
   }
 }

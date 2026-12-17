@@ -4,12 +4,10 @@
 // Intel HD 620 about 4.5 % of its drawn frames), and a pixel on the screen's edge reads its neighbour inside.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { lightingSource } from '../../src/render/faceMap.js';
+import { PixiLighting } from '../../src/render/pixi/lighting.js';
 import { readEngineShader } from './engineShaderSources.mjs';
-
-const read = (path) => fs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 test('N-272: the light pass reads a pixel\'s own face and id a texel inside the edge ring, GLSL and WGSL', () => {
   const flags = { faces: true, sunMap: true, selfShadow: true, ids: true };
@@ -31,15 +29,27 @@ test('N-272: the self-shadow march has no edge code of its own (the ring does it
 });
 
 test('N-272: the face map pass draws inside a frame a texel in from each edge, its transform a texel back', () => {
-  // N-256 PW-6: the face map is the light pass's (src/render/pixi/lighting.js).
-  const src = read('src/render/pixi/lighting.js');
-  const create = src.slice(src.indexOf('  createFaceMap('), src.indexOf('  createFaceMap(') + 900);
-  assert.ok(create.includes('this.faceRtFrame.width = Math.max(1, this.faceRT.width - 2);'));
-  assert.ok(create.includes('this.faceRtFrame.height = Math.max(1, this.faceRT.height - 2);'));
-  assert.ok(src.includes('this.faceRtFrame = new PIXI.Rectangle(1, 1, 1, 1);'));
-  const pass = src.slice(src.indexOf('  _renderFaceMap() {'), src.indexOf('  ensureGbufTarget() {'));
-  assert.ok(/mx\.tx -= 1;\s+mx\.ty -= 1;/.test(pass), 'the transform moved a texel');
-  assert.ok(pass.includes('opts.frame = this.faceRtFrame;'));
-  // Both ways out of the pass hand the shared options back without the frame.
-  assert.equal(pass.split('opts.frame = null;').length - 1, 2);
+  // N-256 PW-6: the face map is the light pass's (src/render/pixi/lighting.js). The worker is a stand-in that records
+  // what each draw was given; the camera transform it writes sits at (5, 7).
+  for (const ids of [false, true]) {
+    const draws = [];
+    const worker = {
+      lightingResolution: 1, entitiesBatch: null, assets: { atlasMapsSource: {} },
+      _rtRenderOpts: {}, _rtEmptyContainer: {}, _clearTransparent: 0,
+      _renderCameraX: 10, _renderCameraY: 20, _renderZoom: 1, _renderCameraRot: 0,
+      _writeCameraRtTransform: (m) => m.set(1, 0, 0, 1, 5, 7),
+      _submitRender: (o) => draws.push({ frame: o.frame && { ...o.frame }, tx: o.transform.tx, ty: o.transform.ty }),
+    };
+    const lighting = new PixiLighting(worker);
+    lighting.faceIdsOn = ids;
+    lighting.createFaceMap(64, 32);
+    // DX-GBUF: with the ids map the pass draws both targets at once; the two-target target needs a renderer.
+    lighting.ensureGbufTarget = () => ({});
+    lighting._renderFaceMap();
+    assert.equal(draws.length, 1);
+    assert.deepEqual(draws[0], { frame: { type: 'rectangle', x: 1, y: 1, width: 62, height: 30 }, tx: 4, ty: 6 }, `ids ${ids}`);
+    // Both ways out of the pass hand the shared options back without the frame.
+    assert.equal(worker._rtRenderOpts.frame, null, `ids ${ids}`);
+    assert.equal(worker._rtRenderOpts.transform, null, `ids ${ids}`);
+  }
 });
