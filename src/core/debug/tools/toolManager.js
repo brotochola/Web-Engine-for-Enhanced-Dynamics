@@ -781,7 +781,8 @@ export class ToolManager {
   _pickEntity(mx, my, radius, cycle) {
     const reach = this._tallestLift() * 0.5;
     const entities = this._pickNear;
-    const found = Grid.overlapCircle(mx, my + reach, radius + reach, entities);
+    // Every layer, on every layer (N-689): a collider is found whatever its collisionMask, but 0.
+    const found = Grid.overlapCircle(mx, my + reach, radius + reach, entities, -1, -1);
     const count = found < entities.length ? found : entities.length;
     const hits = this._pickHits;
     let n = 0;

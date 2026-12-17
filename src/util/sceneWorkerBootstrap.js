@@ -257,6 +257,9 @@ export function buildSceneSharedBuffers(scene) {
     meshPoseLists: scene.buffers.meshPoseLists || null,
     navRequestRings: scene.buffers.navRequestRings || null,
     meshPoseCapacity: scene.buffers.meshPoseCapacity | 0,
+    // N-687: the lights' poses, written by pre-render with each queue frame, read by Pixi for the lights' pools.
+    lightPoseLists: scene.buffers.lightPoseLists || null,
+    lightPoseCapacity: scene.buffers.lightPoseCapacity | 0,
     // DX-GPUDECO: the parents' poses pre-render writes with each queue frame and Pixi puts into the decorations' copy.
     parentPoseLists: scene.buffers.parentPoseLists || null,
     parentPoseCapacity: scene.buffers.parentPoseCapacity | 0,

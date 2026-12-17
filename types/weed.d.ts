@@ -3508,13 +3508,19 @@ export declare class Ray {
   /** A borrowed `{ ms, count }`: read it before the next call. */
   static consumeStats(): { ms: number; count: number };
 
+  /**
+   * The distance to the first entity hit, -1 when none. `mask`: the layers it sees (bit `Collider.collisionLayer`, default
+   * every layer; 0 sees none). `category` (every Ray method and Grid query takes it last): the query's own layers, as
+   * Box2D's query filter: an entity whose `Collider.collisionMask` leaves them all out is passed over (default 1, layer 0).
+   */
   static cast(
     xFrom: number,
     yFrom: number,
     xTo: number,
     yTo: number,
     maxDist?: number,
-    mask?: number
+    mask?: number,
+    category?: number
   ): number;
   static castWithInfo(
     xFrom: number,
@@ -3524,7 +3530,8 @@ export declare class Ray {
     maxDist?: number,
     mask?: number,
     out?: RayHitInfo | null,
-    excludeEntity?: number
+    excludeEntity?: number,
+    category?: number
   ): RayHitInfo;
   /**
    * The unit normal of the surface at a {@link Ray.castWithInfo} hit, out of the shape (Box2D's castRayClosest normal), into
@@ -3539,7 +3546,8 @@ export declare class Ray {
     maxDist?: number,
     maxHits?: number,
     mask?: number,
-    out?: RayMultiHitEntry[] | null
+    out?: RayMultiHitEntry[] | null,
+    category?: number
   ): RayMultiHitEntry[];
   static linecast(
     x1: number,
@@ -3548,10 +3556,11 @@ export declare class Ray {
     y2: number,
     excludeEntities?: Set<number> | number[] | null,
     mask?: number,
-    out?: RayLinecastResult | null
+    out?: RayLinecastResult | null,
+    category?: number
   ): RayLinecastResult;
   /** Like {@link Ray.cast}, with a unit direction and a finite `maxDist` > 0 (skips a square root); -1 when `maxDist` is not finite or is 0. */
-  static castDir(x: number, y: number, dirX: number, dirY: number, maxDist: number, mask?: number): number;
+  static castDir(x: number, y: number, dirX: number, dirY: number, maxDist: number, mask?: number, category?: number): number;
   /** Like {@link Ray.linecast}, with a unit direction and a length (skips a square root); `excludeEntities` may also be one entity index. */
   static linecastDir(
     x1: number,
@@ -3561,20 +3570,23 @@ export declare class Ray {
     rayLength: number,
     excludeEntities?: Set<number> | number[] | number | null,
     mask?: number,
-    out?: RayLinecastResult | null
+    out?: RayLinecastResult | null,
+    category?: number
   ): RayLinecastResult;
   static linecastBetweenEntities(
     entityIndexA: number,
     entityIndexB: number,
     mask?: number,
-    out?: RayLinecastResult | null
+    out?: RayLinecastResult | null,
+    category?: number
   ): RayLinecastResult;
-  static hasLineOfSight(entityIndexA: number, entityIndexB: number, mask?: number): boolean;
+  static hasLineOfSight(entityIndexA: number, entityIndexB: number, mask?: number, category?: number): boolean;
   static getLineOfSightInfo(
     entityIndexA: number,
     entityIndexB: number,
     mask?: number,
-    out?: RayLinecastResult | null
+    out?: RayLinecastResult | null,
+    category?: number
   ): RayLinecastResult;
 }
 
@@ -3709,16 +3721,19 @@ export declare class Grid {
    * A collider is tested by its shape (Box2D's overlap with a box: a polygon's skin, a compound body's pieces, a chain's
    * segments); an entity without an active collider by its position. Nothing is allocated.
    * @param mask the collision layers it sees (bit `Collider.collisionLayer`, as Ray's mask; 0 sees none)
+   * @param category the query's own layers (default 1, layer 0): a collider whose `collisionMask` leaves them all out is
+   *   passed over, as Box2D's query filter does; an entity without an active collider is not
    * @returns how many entities touch the box (it may exceed `out.length`; the first `out.length` are written)
    */
-  static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array, mask?: number): number;
+  static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array, mask?: number, category?: number): number;
   /**
    * The entities whose shape touches the circle, each once, into `out`: Box2d.overlapCircle's form, answered as
    * {@link Grid.queryAABB} is.
    * @param mask the collision layers it sees (0 sees none)
+   * @param category the query's own layers (default 1), as {@link Grid.queryAABB}'s
    * @returns how many entities touch the circle (it may exceed `out.length`)
    */
-  static overlapCircle(x: number, y: number, radius: number, out: Int32Array, mask?: number): number;
+  static overlapCircle(x: number, y: number, radius: number, out: Int32Array, mask?: number, category?: number): number;
 
   static get cellSleepingData(): Uint8Array | null;
   static getCellSleeping(cellIndex: number): number;

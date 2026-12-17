@@ -25,9 +25,10 @@
  * N-484: WRITE, READ and the slot sequences are Int32 counts that wrap past 2^31 - 1 (a day or more of commands).
  * The slot is count & (capacity - 1), which a power-of-two capacity keeps in order across the wrap, and every
  * comparison of two counts goes through | 0, so the ring keeps working after it.
+ *
+ * A writer never waits for its slot (F13): it claims count W only while W - READ < capacity, so the slot's last
+ * command (W - capacity) is behind READ, and the consumer frees a slot (seq = W) before it moves READ past it.
  */
-
-import { spinPause } from './spinPause.js';
 import { onSceneReset } from './sceneReset.js';
 
 export const SPAWN_CMD_KIND = Object.freeze({
@@ -103,11 +104,8 @@ function tryPush(kind, typeId, entityIndex, x, y, owner) {
     if (Atomics.compareExchange(ringI32, HDR_WRITE, write, write + 1) !== write) {
       continue;
     }
+    // The slot is free (its last lap's command is behind READ: see the header).
     const base = SPAWN_CMD_HEADER_I32 + (write & (cap - 1)) * SPAWN_CMD_STRIDE_I32;
-    while (Atomics.load(ringI32, base) !== write) {
-      /* wait prior lap consumer / slower peer publish */
-      spinPause();
-    }
     ringI32[base + 1] = kind | 0;
     ringI32[base + 2] = typeId | 0;
     ringI32[base + 3] = entityIndex | 0;
