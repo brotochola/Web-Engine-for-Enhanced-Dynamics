@@ -208,10 +208,10 @@ function buildBox2dWorld(specs) {
             f32[(scratch >> 2) + v * 2] = ColliderFixture.vertexX[f * MAX_POLYGON_VERTICES + v];
             f32[(scratch >> 2) + v * 2 + 1] = ColliderFixture.vertexY[f * MAX_POLYGON_VERTICES + v];
           }
-          fn('body_add_shape_polygon')(slot, scratch, count, ox, oy, Collider.radius[i]);
+          fn('body_add_shape_polygon')(
+            slot, scratch, count, ox, oy, Collider.radius[i], material[1], material[2], sensor, 0, category, mask, group,
+          );
         }
-        // body_add_shape_polygon makes each piece with Box2D's default filter; the entity's comes with a FILTER sync.
-        fn('body_set_filter')(slot, category, mask, group);
       } else {
         const begin = ChainPoints.begin[i];
         const count = ChainPoints.count[i];

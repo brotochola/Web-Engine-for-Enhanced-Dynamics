@@ -1318,6 +1318,9 @@
     return r > 0 ? r : 0;
   }
 
+  // N-681, N-682: a shape added to a body that exists (a compound's pieces, the one shape of a body that had several or
+  // none) is made with the entity's Collider, as create_body_* make theirs: friction, restitution, sensor flag, hit
+  // events and filter. Box2D cannot make a shape a sensor after it exists.
   function addAllFixtures(entityIdx) {
     const F = fixtureViews;
     if (!F || !F.head || !bodyAddShapePolygonFn) return 0;
@@ -1327,13 +1330,25 @@
     let guard = 0;
     const ox = views.offsetX[entityIdx] || 0;
     const oy = views.offsetY[entityIdx] || 0;
+    const skin = polygonSkin(entityIdx);
+    const rawFriction = views.friction[entityIdx];
+    const friction = rawFriction >= 0 ? rawFriction : 0;
+    const restitution = views.restitution[entityIdx] || 0;
+    const sensor = views.isTrigger[entityIdx] !== 0 ? 1 : 0;
+    const hits = views.enableHitEvents[entityIdx] !== 0 ? 1 : 0;
+    const categoryBits = categoryBitsFor(entityIdx) >>> 0;
+    const maskBits = views.collisionMask[entityIdx] >>> 0;
+    const groupIndex = views.collisionGroupIndex[entityIdx] | 0;
     while (cur !== inv && guard++ < maxFixtures) {
       if (F.active[cur]) {
         const count = F.vertCount[cur] | 0;
         if (count >= 3) {
           const base = cur * MAX_POLY_VERTS;
           const ptr = writePolygonToHeapScratch(F.vertexX, F.vertexY, base, count);
-          bodyAddShapePolygonFn(entityIdx, ptr, count, ox, oy, polygonSkin(entityIdx));
+          bodyAddShapePolygonFn(
+            entityIdx, ptr, count, ox, oy, skin,
+            friction, restitution, sensor, hits, categoryBits, maskBits, groupIndex,
+          );
           n++;
         }
       }
@@ -1497,16 +1512,30 @@
     const shape = views.shapeType[i] | 0;
     const offsetX = views.offsetX[i];
     const offsetY = views.offsetY[i];
+    // A shape set in place keeps its own material, sensor flag and filter (their setters change them); one the body
+    // lacked (it had several or none) is made with the Collider's (N-681).
+    const rawFriction = views.friction[i];
+    const friction = rawFriction >= 0 ? rawFriction : 0;
+    const restitution = views.restitution[i] || 0;
+    const sensor = views.isTrigger[i] !== 0 ? 1 : 0;
+    const hits = views.enableHitEvents[i] !== 0 ? 1 : 0;
+    const categoryBits = categoryBitsFor(i) >>> 0;
+    const maskBits = views.collisionMask[i] >>> 0;
+    const groupIndex = views.collisionGroupIndex[i] | 0;
     if (shape === ShapeType.Circle) {
       const radius = views.radius[i];
       if (radius > 0) {
-        bodySetShapeCircleFn(i, radius, offsetX, offsetY);
+        bodySetShapeCircleFn(
+          i, radius, offsetX, offsetY, friction, restitution, sensor, hits, categoryBits, maskBits, groupIndex,
+        );
       }
     } else if (shape === ShapeType.Box) {
       const hx = views.width[i] * 0.5;
       const hy = views.height[i] * 0.5;
       if (hx > 0 && hy > 0) {
-        bodySetShapeBoxFn(i, hx, hy, offsetX, offsetY);
+        bodySetShapeBoxFn(
+          i, hx, hy, offsetX, offsetY, friction, restitution, sensor, hits, categoryBits, maskBits, groupIndex,
+        );
       }
     } else if (shape === ShapeType.Polygon) {
       const count = views.polyCount[i] | 0;
@@ -1516,7 +1545,10 @@
       }
       const base = i * MAX_POLY_VERTS;
       const ptr = writePolygonToHeapScratch(views.polyVertexX, views.polyVertexY, base, count);
-      bodySetShapePolygonFn(i, ptr, count, offsetX, offsetY, polygonSkin(i));
+      bodySetShapePolygonFn(
+        i, ptr, count, offsetX, offsetY, polygonSkin(i),
+        friction, restitution, sensor, hits, categoryBits, maskBits, groupIndex,
+      );
     }
   }
   // sync-body-geometry-end
@@ -1545,10 +1577,8 @@
         bodySetDensityFn(i, densityForEntity(i, views.shapeType[i] | 0));
       }
     }
-    // N-680: a geometry sync may make the shapes again (a compound's pieces; the one shape of a body that had several or
-    // none), and Box2D makes those with its default filter (body_add_shape_*): the entity's goes on again. A shape kept
-    // (body_set_shape_* in place) or made from the filter (a chain) has it already; body_set_filter then changes nothing.
-    if (col && flags & (BODY_DIRTY.FILTER | BODY_DIRTY.GEOMETRY)) {
+    // A shape a geometry sync makes again carries the filter (N-681); one kept in place has it already.
+    if (col && flags & BODY_DIRTY.FILTER) {
       bodySetFilterFn(
         i,
         categoryBitsFor(i) >>> 0,
@@ -3771,8 +3801,22 @@
       'number',
       'number',
       'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
     ]);
     bodySetShapeCircleFn = Module.cwrap('body_set_shape_circle', null, [
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
       'number',
       'number',
       'number',
@@ -3785,9 +3829,23 @@
       'number',
       'number',
       'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
     ]);
     ensurePolygonVertexScratch();
     bodyAddShapePolygonFn = Module.cwrap('body_add_shape_polygon', null, [
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
+      'number',
       'number',
       'number',
       'number',
