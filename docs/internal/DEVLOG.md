@@ -6,6 +6,34 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Thursday 17 December 2026 (evening) — One Copy of Every Physics File
+
+The physics worker was the last classic script in the engine. Box2D's emscripten glue could only be loaded with
+`importScripts`, so every file it needed was written twice: an ES module for the engine, and a classic `*Impl.js` twin
+for the physics worker. The physics host also copied the component layouts (Transform, RigidBody, Collider, joints,
+chains) by hand. Moving a column in a component meant moving it in the host too, and if one copy was missed nothing
+said so (CR-39, the last item of N-303, the "less code" campaign).
+
+**The glue became an ES module.** The Box2D fork now builds the glue with `-sEXPORT_ES6 -sMODULARIZE`. A small post-js
+starts each pthread as a module worker from the glue's own URL, so this also works when the bundle loads the glue
+from a blob. The physics worker is now a module worker with a real entry (`physicsWorker.js`) that imports the glue
+and the host. The host imports the layouts from small modules with no engine imports of their own
+(`src/components/*Layout.js`, `src/core/*Layout.js`), so the worker never loads the component graph.
+
+**What went.** Sixteen `*Impl.js` twins (4 133 lines), the old worker entry, and two tests of the classic path.
+`src/` went from 506 to 498 files and from 122 349 to 121 639 code lines.
+
+**What it cost.** Nothing that shows in physics. On the GTX 1650, physics stayed within about 1 % of main in all four
+scenes: Predator, ballsHeavy, liquidFunStress at `?water=1.5` and liquidFunBodyCouple. Loading from source, Box2D is
+ready about 80 ms later on a cold visit, because the page loads more module files before it sends the init. Physics is
+not what the boot waits for (the renderer is, at about 3 s), so the first frame moved by +34 ms in the median, inside
+the noise.
+
+**Found on the way.** The bundle smoke page silently loaded the debug ESM bundle in place of either debug UMD bundle.
+Neither was on its list, so the debug UMD had not really been tested since it came back. Both are on the list now, and
+an unknown name stops the page. All eight bundles pass, including a classic-script page that starts the module physics
+worker from files.
+
 ## Thursday 17 December 2026 — Closing the Backlog, Day Two: Everything Where It Was Drawn, and Bunnies a Third Lighter
 
 Several agents worked the plan in parallel today, each on its own branch, and measured one at a time.
