@@ -56,8 +56,6 @@ function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange
     ['oY', Float32Array, maxItems], ['oType', Uint8Array, maxItems], ['oIndex', Int32Array, maxItems],
     ['oX', Float32Array, maxItems], ['oPy', Float32Array, maxItems], ['oRc', Float32Array, maxItems], ['oRs', Float32Array, maxItems],
     ['oZ', Float32Array, maxItems],
-    // N-677: Transform.life and the lives the collect read.
-    ['life', Int32Array, n], ['lifeSeen', Int32Array, n],
   ];
   const v = {};
   for (const [name, Ctor, len] of parts) v[name] = len > 0 || name.startsWith('frame') ? session.alloc(Ctor, len, name) : null;
@@ -68,7 +66,6 @@ function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange
   Transform.rotC = v.rotC;
   Transform.rotS = v.rotS;
   Transform.z = v.z;
-  Transform.life = v.life;
   ShadowCaster.active = v.casts;
   SpriteRenderer.active = v.sActive;
   SpriteRenderer.renderVisible = v.sVisible;
@@ -94,7 +91,6 @@ function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange
   pre._collectRotC = v.oRc;
   pre._collectRotS = v.oRs;
   pre._collectZ = v.oZ;
-  pre._lifeSeen = v.lifeSeen;
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
   const layout = {
@@ -178,8 +174,6 @@ function fill(m, seed, { masked, Layer }) {
     v.z[i] = p < 0.3 ? rz() * 900 : p < 0.35 ? -rz() * 120 : p < 0.37 ? -0 : 0;
     v.casts[i] = i % 5 ? 1 : 0;
   }
-  // N-677: lives, from no stream (each entity's own).
-  for (let i = 0; i < n; i++) v.life[i] = Math.imul(i + seed, 0x9e3779b1) >> 8;
 }
 
 function camera(pre, { skipCull, rot }) {
@@ -352,7 +346,7 @@ function collectCase(S, c, k) {
       };
       const roots = Uint16Array.from({ length: n }, (_, i) => n - 1 - i);
       const v = m.views;
-      const outputs = [v.oY, v.oType, v.oIndex, v.oX, v.oPy, v.oRc, v.oRs, v.oZ, v.lifeSeen];
+      const outputs = [v.oY, v.oType, v.oIndex, v.oX, v.oPy, v.oRc, v.oRs, v.oZ];
       const run = (fns) => {
         for (const o of outputs) bytesOf(o).fill(0);
         bytesOf(kernel.results).fill(0xa5);

@@ -42,8 +42,6 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ['oY', Float32Array, maxItems], ['oType', Uint8Array, maxItems], ['oIndex', Int32Array, maxItems],
     ['oX', Float32Array, maxItems], ['oPy', Float32Array, maxItems], ['oRc', Float32Array, maxItems], ['oRs', Float32Array, maxItems],
     ['oZ', Float32Array, maxItems],
-    // N-677: Transform.life and the lives the collect read.
-    ['life', Int32Array, n], ['lifeSeen', Int32Array, n],
     ['results', Int32Array, 4], ['table', Uint32Array, COLLECT_TABLE_SLOTS],
     // A piece component's columns (rootComponent), after the rest, whose places the sprites' bench times.
     ['rActive', Uint8Array, n], ['rVisible', Uint8Array, n], ['rHalfW', Float32Array, n], ['rHalfH', Float32Array, n],
@@ -69,7 +67,6 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   Transform.rotC = v.rotC;
   Transform.rotS = v.rotS;
   Transform.z = v.z;
-  Transform.life = v.life;
   SpriteRenderer.active = v.sActive;
   SpriteRenderer.renderVisible = v.sVisible;
   SpriteRenderer.boundsHalfW = v.halfW;
@@ -95,7 +92,6 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   pre._collectRotC = v.oRc;
   pre._collectRotS = v.oRs;
   pre._collectZ = v.oZ;
-  pre._lifeSeen = v.lifeSeen;
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
   return { memory, views: v, offsets, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, tableByte: offsets.table, resultsByte: offsets.results } };

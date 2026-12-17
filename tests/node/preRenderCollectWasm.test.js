@@ -91,8 +91,6 @@ function fill(m, seed, { masked }) {
     v.z[i] = p < 0.3 ? rz() * 900 : p < 0.35 ? -rz() * 120 : p < 0.37 ? -0 : 0;
     v.casts[i] = i % 5 ? 1 : 0;
   }
-  // N-677: lives, from no stream (each entity's own).
-  for (let i = 0; i < N; i++) v.life[i] = Math.imul(i + seed, 0x9e3779b1) >> 8;
 }
 
 function camera(pre, { skipCull, rot }) {
@@ -119,7 +117,6 @@ function reset(pre, m, fx) {
   m.views.oType.fill(0);
   m.views.oIndex.fill(0);
   for (const a of [m.views.oX, m.views.oPy, m.views.oRc, m.views.oRs, m.views.oZ]) a.fill(0);
-  m.views.lifeSeen.fill(-1);
   pre._renderableCount = 0;
   pre.visibleEntitiesCount = 0;
   pre._renderQueueOverflowWarned = false;
@@ -140,8 +137,6 @@ function snapshot(pre, m, fx) {
     type: Array.from(v.oType.subarray(0, n)),
     index: Array.from(v.oIndex.subarray(0, n)),
     y: bits(v.oY), x: bits(v.oX), py: bits(v.oPy), rc: bits(v.oRc), rs: bits(v.oRs), z: bits(v.oZ),
-    // N-677: the life of each entity listed (the main collector's and a layer's), -1 for the others.
-    lifeSeen: Array.from(v.lifeSeen),
     fx: { count: c.count, index: Array.from(c.index.subarray(0, c.count)), y: Array.from(c.y.subarray(0, c.count)) },
   };
 }

@@ -178,12 +178,13 @@ function emitSpriteQueue(deltaTime, source) {
 
     let writeCount = 0;
     const stashPose = this._displayPoseOut;
-    // N-677: an entity whose life moved since the collect listed it (preRenderEmit.c recycled; the kernel finds it under
-    // the keyed flag the next spawn sets, or on every row of a queue without keyed flags).
-    const lifeSeen = this._lifeSeen;
-    // Both in the emit's memory, or no row is checked (preRenderEmitClient.js writeEmitColumns).
-    const life = Transform.life;
-    const lives = !!lifeSeen && lifeSeen.length > 0 && life.buffer === lifeSeen.buffer && life.length >= lifeSeen.length ? life : null;
+    // N-677: an entity whose life ended in this frame, after its number was stamped before the collect (preRenderEmit.c
+    // recycled; the kernel finds it under the keyed flag the next spawn sets, or on every row of a queue without keyed
+    // flags). Checked where Transform.lifeEnd is in the emit's memory (preRenderEmitClient.js writeEmitColumns).
+    const lifeEnd = Transform.lifeEnd;
+    const drawFrame = this._drawFrame | 0;
+    const ends = drawFrame !== 0 && lifeEnd.length > 0 && lifeEnd.length >= this.globalEntityCount && lifeEnd.buffer === rqX.buffer
+      ? lifeEnd : null;
     const writeSortKey = !!(rqSortKey && source.hasOrder);
     const ySort = !!source.ySort;
     // -1 when off: buffer 0 is a valid persist target (it used to read as false).
@@ -219,7 +220,7 @@ function emitSpriteQueue(deltaTime, source) {
         if (type === 6) continue;
 
         const out = writeCount++;
-        if (type === 0 && lives !== null && lives[idx] !== lifeSeen[idx]) {
+        if (type === 0 && ends !== null && ends[idx] === drawFrame) {
             // N-677: the row draws nothing this frame (preRenderEmit.c recycled_row).
             if (ref.key) ref.key[out] = 0xffffffff;
             rqAlpha[out] = 0;
@@ -412,7 +413,7 @@ function emitSpriteQueue(deltaTime, source) {
             const gs = stashPx ? stashRs[i] : entityRotS[idx];
             const gz = stashPx ? stashPz[i] : Transform.z[idx];
 
-            if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001 || (lives !== null && lives[idx] !== lifeSeen[idx])) {
+            if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001 || (ends !== null && ends[idx] === drawFrame)) {
                 rqAlpha[out] = 0;
                 rqScaleX[out] = 0;
                 rqScaleY[out] = 0;

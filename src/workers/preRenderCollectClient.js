@@ -25,8 +25,6 @@ export const COLLECT_SLOTS = [
   'tZ', 'oZ',
   // ShadowCaster.active, which the walks of a frame with something in the air read (collect_sprites_aloft).
   'cCasts',
-  // N-677: Transform.life, and the worker's _lifeSeen, where each entity listed gets its life as the collect read it.
-  'tLife', 'oLifeSeen',
 ];
 /** The kernel's mode bits: the bodies' published poses, the foot-line sort key. */
 const COLLECT_MODE_BODIES = 1;
@@ -102,11 +100,6 @@ export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collid
   ok &= putColumn(t, SLOT.oRotC, worker._collectRotC, true, buffer);
   ok &= putColumn(t, SLOT.oRotS, worker._collectRotS, true, buffer);
   ok &= putColumn(t, SLOT.oZ, worker._collectZ, true, buffer);
-  // N-677: the kernel writes every listed entity's life; where the lives are not in the memory it copies _lifeSeen onto
-  // itself, and the emit, which then has no lives either, checks no row.
-  ok &= putColumn(t, SLOT.oLifeSeen, worker._lifeSeen, true, buffer);
-  const life = Transform.life;
-  t[SLOT.tLife] = life && life.buffer === buffer && life.length >= worker._lifeSeen.length ? life.byteOffset : t[SLOT.oLifeSeen];
   let mode = 0;
   const bodies = worker._poseX && worker._rbActive ? worker._rbActive : null;
   const live = bodies !== null;

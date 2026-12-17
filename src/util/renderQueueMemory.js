@@ -434,8 +434,6 @@ function emitLayout(r, emit, rows, layerKeys = -1) {
     lfMaxCount: r.emitLfPrev.bytes / 8,
     frameByte: r.emitFrame.byte,
     lastTextureByte: r.emitLastTexture.byte,
-    // N-677: the lives the collect read (i32 an entity).
-    lifeSeenByte: r.emitLifeSeen.byte,
     collectorTypeByte: r.emitCollectorType.byte,
     collectorIndexByte: r.emitCollectorIndex.byte,
     collectorYByte: r.emitCollectorY.byte,

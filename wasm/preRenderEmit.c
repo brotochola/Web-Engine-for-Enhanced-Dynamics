@@ -120,10 +120,10 @@ enum {
   C_STASH_Z, Q_Z,
   /* DX-WORLD3D 1d: Transform.z, a glow's entity's height (its halo drawn that much higher, as its light is). */
   T_Z,
-  /* N-677: Transform.life (it moves when an entity despawns) and the life the collect read as it listed each entity
-     (preRenderCollect.c E_LIFE_SEEN): one that differs is a slot recycled between the collect and the emit. 0 for both
-     where the scene's lives are not in the memory: no row is checked. */
-  T_LIFE, E_LIFE_SEEN,
+  /* N-677: Transform.lifeEnd, the pre-render frame each entity's life last ended in (a despawn stamps it), and this
+     frame's number (a value, stamped before the collect): a slot whose life ended in this frame may have been recycled
+     between the collect and the emit. T_LIFE_END 0 where the lives are not in the memory: no row is checked. */
+  T_LIFE_END, E_DRAW_FRAME,
   SLOT_COUNT
 };
 
@@ -372,8 +372,9 @@ typedef struct {
   uint32_t nAssets;
   const uint32_t *lColor;
   const float *lBright, *lRadius, *lGlowOff, *lGlow, *tX, *tY, *lOffX, *lOffY, *tRc, *tRs, *lGlowRadius, *tZ;
-  /* N-677: both, or neither. */
-  const int32_t *tLife, *lifeSeen;
+  /* N-677: 0, or Transform.lifeEnd; this frame's number. */
+  const int32_t *tLifeEnd;
+  int32_t drawFrame;
   uint32_t lGlowTex;
   uint32_t lfWhiteTex;
   double poseAlpha;
@@ -498,9 +499,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->tRc = PTR(const float, T_ROT_C);
   e->tRs = PTR(const float, T_ROT_S);
   e->tZ = PTR(const float, T_Z);
-  e->lifeSeen = PTR(const int32_t, E_LIFE_SEEN);
-  e->tLife = e->lifeSeen ? PTR(const int32_t, T_LIFE) : 0;
-  if (!e->tLife) e->lifeSeen = 0;
+  e->tLifeEnd = PTR(const int32_t, T_LIFE_END);
+  e->drawFrame = (int32_t)t[E_DRAW_FRAME];
   e->lGlowTex = t[L_GLOW_TEX];
   e->lfWhiteTex = t[LF_WHITE_TEX];
   {
@@ -584,10 +584,11 @@ INLINE uint32_t sprite_record(const Emit *e, int32_t g, int32_t idx, uint32_t rx
 
 INLINE void hide_row(const Emit *e, uint32_t out);
 
-/* N-677: whether entity idx's slot was recycled after the collect listed it: its life moved (a despawn, and maybe the next
-   spawn, ran on logic's thread between the collect and this read). The row holds the pose the collect stashed for the
-   entity that is gone; the slot's columns are the next one's. */
-INLINE int recycled(const Emit *e, int32_t idx) { return e->lifeSeen != 0 && e->tLife[idx] != e->lifeSeen[idx]; }
+/* N-677: whether entity idx's slot may have been recycled after the collect listed it: its life ended in this frame (a
+   despawn, and maybe the next spawn, ran on logic's thread since the frame's number was stamped). The row may hold the
+   pose the collect stashed for the entity that is gone; the slot's columns are the next one's. (A slot recycled before
+   the collect read it is hidden too: the new entity is drawn a frame later.) */
+INLINE int recycled(const Emit *e, int32_t idx) { return e->tLifeEnd != 0 && e->tLifeEnd[idx] == e->drawFrame; }
 
 /* N-677: the sprite row of a recycled slot draws nothing this frame (hide_row, no texture, no shadow, type 0), and takes
    no keyed flag nor change frame: the next frame lists the new entity where it is and sends its statics in full. */

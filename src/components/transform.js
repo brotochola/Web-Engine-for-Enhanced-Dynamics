@@ -12,9 +12,9 @@
 // parent.xy + rotate(parent.rotation, local.xy), turned by parent.rotation + localRotation; a child with a kinematic
 // body (DX-KINEMATIC) is driven there by velocity before the step, so its contacts push what it meets. After the
 // columns, Transform's block holds the link region (linkRegionLayout): LINK_WORDS words, the life of its parent each
-// child was linked to, the child list physics publishes for pre-render, the orphan ring logic0 drains and each entity's
-// life. src/box2d/physicsHostImpl.js binds the same layout by hand (its transform-links block;
-// tests/node/transformParent.test.js compares the two).
+// child was linked to, the child list physics publishes for pre-render, the orphan ring logic0 drains, each entity's
+// life and the pre-render frame its life last ended in. src/box2d/physicsHostImpl.js binds the same layout by hand, up
+// to the lives (its transform-links block; tests/node/transformParent.test.js compares the two).
 
 import { Component } from '../core/component.js';
 import { EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
@@ -64,6 +64,11 @@ export const LINK_LIST_COUNT = 3;
 export const LINK_ORPHAN_HEAD = 4;
 /** Orphans logic0 took, ever (its cursor). */
 export const LINK_ORPHAN_TAIL = 5;
+/**
+ * N-677: pre-render's frame count (Atomics.store before each collect, never 0 once it ran): a despawn stamps it on its
+ * slot (Transform.lifeEnd), so the emit finds a slot recycled since its collect without a copy of every life.
+ */
+export const LINK_DRAW_FRAME = 6;
 export const LINK_WORDS = 8;
 /** The orphan ring's entries (a power of two). More orphans in one step wait for the next one. */
 export const LINK_ORPHAN_CAP = 1024;
@@ -81,7 +86,8 @@ function align8(n) {
 /**
  * The link region's parts for `count` entities, in bytes from the region's start (which is 8-aligned, after the
  * columns): the words, the life of each child's parent when it was linked (Int32), the published child list (Int32),
- * the orphan ring (Int32, LINK_ORPHAN_CAP) and each entity's life (Int32, appended last: physicsHostImpl.js mirrors it).
+ * the orphan ring (Int32, LINK_ORPHAN_CAP), each entity's life (Int32: physicsHostImpl.js mirrors the layout up to it) and
+ * the pre-render frame each entity's life last ended in (Int32, appended last; physics does not bind it).
  * @param {number} count
  */
 export function linkRegionLayout(count) {
@@ -90,7 +96,8 @@ export function linkRegionLayout(count) {
   const list = parentLife + n * 4;
   const orphans = list + n * 4;
   const life = orphans + LINK_ORPHAN_CAP * 4;
-  return { parentLife, list, orphans, life, bytes: life + n * 4 };
+  const lifeEnd = life + n * 4;
+  return { parentLife, list, orphans, life, lifeEnd, bytes: lifeEnd + n * 4 };
 }
 
 /** Whether entity i follows a parent. An unbound Transform (empty columns) reads no. */
@@ -132,6 +139,11 @@ export class Transform extends Component {
    * whose parent despawned is an orphan whoever takes the slot next (endLife).
    */
   static life = new Int32Array(0);
+  /**
+   * N-677: the pre-render frame (LINK_DRAW_FRAME) each entity's life last ended in (endLife), 0 before any. The emit
+   * draws nothing for a slot whose life ended in the frame it emits: its collect may have listed the entity that left.
+   */
+  static lifeEnd = new Int32Array(0);
   /** The child list physics publishes (LINK_LIST_COUNT entries, under LINK_LIST_SEQ), which pre-render composes. */
   static childList = new Int32Array(0);
   /** Children physics found orphaned (their parent despawned), for logic0 to despawn (LINK_ORPHAN_HEAD / TAIL). */
@@ -170,6 +182,7 @@ export class Transform extends Component {
     Transform.childList = new Int32Array(buffer, at + layout.list, count);
     Transform.orphans = new Int32Array(buffer, at + layout.orphans, LINK_ORPHAN_CAP);
     Transform.life = new Int32Array(buffer, at + layout.life, count);
+    Transform.lifeEnd = new Int32Array(buffer, at + layout.lifeEnd, count);
   }
 
   static clearArrays() {
@@ -190,6 +203,7 @@ export class Transform extends Component {
     Transform.childList = new Int32Array(0);
     Transform.orphans = new Int32Array(LINK_ORPHAN_CAP);
     Transform.life = new Int32Array(0);
+    Transform.lifeEnd = new Int32Array(0);
   }
 
   /**
@@ -215,11 +229,15 @@ export class Transform extends Component {
    * The end of entity i's life (its despawn, or its spawn undone): its life moves, so its children are orphans from now
    * on. Always, links or not: a link made on another worker while this despawn runs reads either the old life (and
    * physics finds it orphaned) or the new one with the entity not active (and logic refuses it), never a life that a
-   * later entity in the slot goes on with. One store per despawn.
+   * later entity in the slot goes on with. N-677: the pre-render frame it ended in, stamped before the slot is free
+   * (the free list's push, an atomic, comes after). Two stores and a load per despawn.
    */
   static endLife(i) {
     const life = Transform.life;
-    if (i < life.length) life[i] = (life[i] + 1) | 0;
+    if (i < life.length) {
+      life[i] = (life[i] + 1) | 0;
+      Transform.lifeEnd[i] = Transform.links[LINK_DRAW_FRAME];
+    }
   }
 
   /** Unlink child i (it stays where it is). False when it had no parent. */

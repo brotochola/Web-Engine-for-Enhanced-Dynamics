@@ -42,7 +42,7 @@ function metadata() {
 async function setup({ keyed = false } = {}) {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-  // Transform in the memory, as a scene keeps it: its lives are what the emit compares (N-677).
+  // Transform in the memory, as a scene keeps it: the frames its lives ended in are what the emit compares (N-677).
   const { worker: w } = await bootEmitWorker(N, { textureMetadata: metadata(), config: { debug: { checks: false } }, transform: true, keyed });
   for (let e = 0; e < N; e++) {
     Transform.active[e] = 1;
@@ -112,6 +112,7 @@ function frame(w, { between = null, afterKernel = null } = {}) {
     w.selectWriteBuffers();
     w._renderableCount = 0;
     w._bindCollectPoses();
+    w._stampDrawFrame();
     for (let e = 0; e < N; e++) w.collectRenderable(0, e);
     if (between !== null) between();
     w.buildRenderQueue(1000 / 60);
@@ -195,7 +196,8 @@ for (const keyed of [false, true]) {
     const w = await setup({ keyed });
     frame(w);
     const raced = frame(w, { between: () => recycleWhole(E) });
-    // It drew the new entity (animation 0's texture, scale 2) where the money lay (x 300) before the emit compared lives.
+    // It drew the new entity (animation 0's texture, scale 2) where the money lay (x 300) before the emit checked the
+    // frame the slot's life ended in.
     assert.equal(raced.texture, -1, 'nothing where the money lay');
     const r = rowOf(w, E);
     assert.ok(r >= 0, 'the collect listed the money');

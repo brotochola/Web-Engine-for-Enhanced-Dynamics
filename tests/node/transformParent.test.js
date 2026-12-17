@@ -275,9 +275,12 @@ test("Transform's link region: physics binds the same bytes (16- and 32-bit ids,
         assert.equal(mine.byteOffset, Transform[name].byteOffset, `${name} at the same byte (${width}-bit ids)`);
         assert.equal(mine.length, Transform[name].length, `${name} the same length`);
       }
-      const end = Transform.life.byteOffset + Transform.life.byteLength;
+      // N-677: the pre-render frame each life ended in, after the lives (physics does not bind it).
+      assert.equal(Transform.lifeEnd.byteOffset, Transform.life.byteOffset + Transform.life.byteLength, 'lifeEnd after life');
+      assert.equal(Transform.lifeEnd.length, n);
+      const end = Transform.lifeEnd.byteOffset + Transform.lifeEnd.byteLength;
       assert.equal(end, sab.byteLength, 'the region ends the block getBufferSize sized');
-      assert.equal(linkRegionLayout(n).bytes, LINK_WORDS * 4 + n * 12 + LINK_ORPHAN_CAP * 4);
+      assert.equal(linkRegionLayout(n).bytes, LINK_WORDS * 4 + n * 16 + LINK_ORPHAN_CAP * 4);
     }
   } finally {
     bindEntityIdWidth(16);
