@@ -47,7 +47,7 @@ is `docs/guide/COMMON_MISTAKES.md`.
 
 | # | The game's mistake | Today | Guard | Commit, test |
 | --- | --- | --- | --- | --- |
-| C1 | a config key the engine does not read (`ligthing`, `renderer.backed`, `particle.maxDecorations`, `renderer.tilemapCull`) | ignored | the path and the nearest key, where it belongs, or the section's keys; a retired key says so. The schema (`src/util/configKeys.js`) is built from the defaults plus the keys read without one; a test holds it to every `config.<section>.<key>` the source reads. Top-level keys that look like no engine key are the game's own data | `b3fdda52`, `configKeys.test.js` |
+| C1 | a config key the engine does not read (`ligthing`, `renderer.backed`, `particle.maxDecorations`, `renderer.tilemapCull`) | ignored | the path and the nearest key, where it belongs, or the section's keys; a retired key says so. The schema (`src/util/configKeys.js`) is built from the defaults plus the keys read without one; the lint (`weed/known-config-keys`) holds it to every `config.<section>.<key>` the source reads. Top-level keys that look like no engine key are the game's own data | `b3fdda52`, `configKeys.test.js` |
 | ~~C2~~ | a gated hook without its tag | already warned since DX 1.2 (`warnMissingListenerTags`) | — | `listenerTagWarnings.test.js` |
 | C3 | `static tickInterval > 1` without `logic.staggeredUpdates` | ticks every frame (no `nextTick`, the plain loop) | a warning | `acccbba5`, `classGuards.test.js` |
 | C4 | an empty `tick() {}` | the logic workers call it on every entity, every frame | a warning, naming the class that wrote it | `3703a181`, `classGuards.test.js` |

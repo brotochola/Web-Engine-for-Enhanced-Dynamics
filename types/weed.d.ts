@@ -6355,50 +6355,6 @@ export declare const SWAY_LOOP: 1;
 export declare const SWAY_IMPULSE: 2;
 export declare const SWAY_LOOP_SKEW: 3;
 
-export declare class DecorationPool extends SharedAtomicPool {
-  static poolName: string;
-  static activeDecorationsData: Uint16Array | null;
-  static _activeListLock: Int32Array | null;
-  static _attachedDecorationCount: Uint8Array | null;
-  static _attachedDecorationIndices: Uint16Array | null;
-  static _attachmentEntityCount: number;
-  static _maxAttachedPerEntity: number;
-  static getActiveCount(): number;
-  static copyActiveSnapshot(out: Uint16Array): number;
-  static initialize(maxDecorations: number): void;
-  static initializeAttachmentSlots(
-    sabCount: SharedArrayBuffer,
-    sabIndices: SharedArrayBuffer,
-    entityCount: number,
-    maxAttachedPerEntity: number
-  ): void;
-  static getAttachedCount(entityIdx: number): number;
-  static getAttachedDecorationIndex(entityIdx: number, slot: number): number;
-  static pushAttached(entityIdx: number, decoIdx: number): boolean;
-  static removeAttached(entityIdx: number, decoIdx: number): boolean;
-  static clearAttachedAndDespawnAll(entityIdx: number): void;
-  static spawn(config: DecorationSpawnConfig): number;
-  static spawnMany(config: DecorationSpawnManyConfig): number;
-  /**
-   * DX-BARRIOS: whether any decoration has carried a face's normal (faceNormalX…) since the scene started: faces are on,
-   * for good (the faces' G-buffer and pixel depth turn on by themselves). False before the pool is bound.
-   */
-  static facesInUse(): boolean;
-  static despawn(index: number): boolean;
-  /**
-   * Despawn the first `count` pool indices of `ids` (all by default) as that many despawn() calls would, each lock taken
-   * once for up to 1 024 of them. Indices that are not live (gone, repeated, out of range) are skipped. Returns how many
-   * were despawned.
-   */
-  static despawnMany(ids: ArrayLike<number>, count?: number): number;
-  static despawnAll(): void;
-  static initializeActiveList(
-    buffer: SharedArrayBuffer,
-    lockBuffer?: SharedArrayBuffer | null
-  ): void;
-  static reset(): void;
-}
-
 /**
  * A decoration (world-owned or attached to an entity) changes through these setters and nothing else: the facade's
  * (`Decoration.get(id).alpha = a`) or the same setter by pool index (`Decoration.setAlpha(id, a)`). Each marks what the
@@ -6778,7 +6734,6 @@ export interface WeedNamespace extends WeedEnums {
   Decal: typeof Decal;
   Query: typeof Query;
   Decoration: typeof Decoration;
-  DecorationPool: typeof DecorationPool;
   DecorationSpatial: typeof DecorationSpatial;
   SWAY_OFF: 0;
   SWAY_LOOP: 1;

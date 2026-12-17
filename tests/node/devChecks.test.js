@@ -10,6 +10,7 @@ import * as real from '../../src/core/debug/devChecks.js';
 import * as stub from '../../src/core/debug/stubs/devChecks.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Scene } from '../../src/core/scene.js';
+import { coreComponentData, initWorker, loadWorker, quietly } from '../bench/workerHarness.mjs';
 
 class Probe extends GameObject {}
 const sceneWith = (debug) => class Checked extends Scene {
@@ -52,9 +53,21 @@ test('the production bundle takes the stub, on the page and in the workers', asy
   }
 });
 
-test('every worker turns them on or off from the scene config', () => {
-  const worker = readFileSync(new URL('../../src/workers/abstractWorker.js', import.meta.url), 'utf8');
-  assert.match(worker, /this\.config = data\.config \|\| \{\};\n\s*setDevChecks\(this\.config\.debug\?\.checks !== false\);/);
+test('every worker turns them on or off from the scene config', async () => {
+  // A logic worker of its own (AbstractWorker's init, which every worker runs), on the smallest scene it takes.
+  const first = await loadWorker('logicWorker.js', 'logicWorker');
+  for (const [debug, on] of [[{ checks: false }, false], [{}, true], [{ checks: true }, true]]) {
+    real.setDevChecks(!on);
+    const worker = await quietly(() => new first.constructor(globalThis.self));
+    await initWorker(worker, {
+      config: { logic: { numberOfLogicWorkers: 1 }, debug },
+      globalEntityCount: 1,
+      buffers: { componentData: coreComponentData(1), bodyGeneration: new SharedArrayBuffer(4) },
+      extra: { workerIndex: 0 },
+    });
+    assert.equal(real.devChecksOn(), on, JSON.stringify(debug));
+  }
+  real.setDevChecks(true);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

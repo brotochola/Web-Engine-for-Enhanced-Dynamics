@@ -6,6 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { AbstractWorker } from '../../src/workers/abstractWorker.js';
+import { Scene, loadScenePage } from '../../src/core/scene.js';
+import { reserveBox2dBlock } from '../../src/util/sceneWorkerBootstrap.js';
+import { sceneEntitySlots } from '../../src/util/sceneSharedBuffers.js';
+import { PHYSICS_STATS } from '../../src/util/workersUtils.js';
+import { quietly } from '../bench/workerHarness.mjs';
+import { bootPhysicsHost } from '../helpers/physicsHostVm.mjs';
 import {
   CLOCK_BYTES,
   FRAME_WALL,
@@ -126,12 +132,20 @@ test("the physics host's readTimeScale is sanitizeTimeScale for every value (R7)
   assert.equal(readTimeScale(), 1, 'an unbound clock is real time');
 });
 
-test('physics host multiplies solver dt and still times STEP_MS with performance.now', () => {
-  const host = readFileSync(join(root, 'src/box2d/physicsHostImpl.js'), 'utf8');
-  assert.match(host, /dt \*= readTimeScale\(\)/);
-  assert.match(host, /\(deltaTimeMs \/ 1000\) \* readTimeScale\(\)/);
-  assert.match(host, /var stepMs = performance\.now\(\) - t0;\s*state\.stats\[PS\.STEP_MS\] = stepMs;/);
-  assert.doesNotMatch(host, /STEP_MS\] = dt/);
+test('physics host multiplies solver dt by Time.scale and still times STEP_MS on the wall clock', () => {
+  // The host as a scene runs it, on a fake clock, its time scale word at 0.5; each step takes 3 ms.
+  const host = bootPhysicsHost({ clockScale: 0.5, stepMs: 3 });
+  host.send('start');
+  host.clock.advance(17);
+  host.frames.vsync();
+  // Its loop: a frame 20 ms after the last, half of it simulated (over all of the frame's steps).
+  const simulated = () => host.steps.at(-1).dt * host.steps.at(-1).steps;
+  assert.ok(Math.abs(simulated() - 0.02 * 0.5) < 1e-12, `loop: ${simulated()} s`);
+  assert.equal(host.stats[PHYSICS_STATS.STEP_MS], 3, 'STEP_MS is the step\'s wall time, not its dt');
+  // Its manual step (lockstep): the frame's dt, scaled too.
+  host.send('step', { deltaTime: 40, id: 1 });
+  assert.ok(Math.abs(simulated() - 0.04 * 0.5) < 1e-12, `manual step: ${simulated()} s`);
+  assert.equal(host.stats[PHYSICS_STATS.STEP_MS], 3);
 });
 
 test('Time.simNowMs: the shared sim clock advances by scaled ms, read the same through any view', { concurrency: false }, () => {
@@ -174,13 +188,53 @@ test('a clock SAB without the sim clock reads 0 and ignores advances', { concurr
   }
 });
 
-test('the scene allocates the sim clock; the frame loop steps it, pause stops it, stepFrame advances it', () => {
-  const sharedBuffers = readFileSync(join(root, 'src/util/sceneSharedBuffers.js'), 'utf8');
-  assert.match(sharedBuffers, /buffers\.clockData = new SharedArrayBuffer\(CLOCK_BYTES\)/);
-  const scene = readFileSync(join(root, 'src/core/scene.js'), 'utf8');
-  assert.equal((scene.match(/Time\._advanceSimNow\(simClockStepMs\(/g) || []).length, 1, 'stepFrame');
-  assert.match(scene, /Time\._stepSimFrame\(frameAbs\);/, 'the frame loop steps it');
-  assert.match(scene, /pause\(\) \{\s*this\.state\.pause = true;\s*Time\._stopSimClock\(\);/, 'pause stops it');
+test('the scene allocates the sim clock; the frame loop steps it, pause stops it, stepFrame advances it', { concurrency: false }, async () => {
+  await loadScenePage();
+  class ClockScene extends Scene {
+    static config = { physics: { enabled: false }, logic: { numberOfLogicWorkers: 1 } };
+  }
+  const scene = await quietly(() => new ClockScene({ canvas: { width: 640, height: 360, transferControlToOffscreen: () => ({}) } }));
+  scene.config.canvasWidth = 640;
+  scene.config.canvasHeight = 360;
+  scene.totalEntityCount = sceneEntitySlots(scene.totalEntityCount);
+  await quietly(() => reserveBox2dBlock(scene));
+  const savedFrame = globalThis.requestAnimationFrame;
+  let frame = null;
+  globalThis.requestAnimationFrame = (fn) => {
+    frame = fn;
+    return 1;
+  };
+  try {
+    await quietly(() => scene.createSharedBuffers());
+    assert.equal(scene.buffers.clockData.byteLength, CLOCK_BYTES, 'room for the sim clock, not only the scale');
+    assert.equal(Time.scale, 1);
+    // The main loop's frames, without the game's update.
+    scene.updateInternal = () => {};
+    scene.state.pause = false;
+    scene.startMainLoop();
+    frame(performance.now());
+    assert.equal(Time._simRun[0], 1, 'the frame loop starts it');
+    const t0 = Time.simNowMs;
+    busy(20);
+    frame(performance.now());
+    assert.ok(Time.simNowMs - t0 >= 19 && Time.simNowMs - t0 < 60, `a 20 ms frame: ${Time.simNowMs - t0}`);
+    scene.pause();
+    assert.equal(Time._simRun[0], 0, 'pause stops it');
+    // A lockstep frame advances it by the frame's dt at Time.scale (no workers here).
+    scene.config.manualStep = true;
+    Object.assign(scene.workers, { logicWorkers: [], spatialWorkers: [], preRenderWorkers: [], customWorkers: [] });
+    Object.assign(scene.workers, { physics: null, misc: null, lighting: null, renderer: null });
+    const t1 = Time.simNowMs;
+    await scene.stepFrame(16);
+    assert.equal(Time.simNowMs - t1, 16);
+    Time.scale = 0.5;
+    await scene.stepFrame(16);
+    assert.equal(Time.simNowMs - t1, 24);
+  } finally {
+    if (savedFrame === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = savedFrame;
+    Time.unbind();
+  }
 });
 
 /** Spin for `ms` of wall time (the clock reads performance.now, so no timer may stand in for the wait). */
