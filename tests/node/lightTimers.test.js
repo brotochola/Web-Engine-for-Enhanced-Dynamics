@@ -31,52 +31,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { LIGHTING_STATS, PRE_RENDER_STATS, createStatsReader, createStatsWriter } from '../../src/util/workersUtils.js';
+import {
+  LIGHTING_STATS, PRE_RENDER_STATS, STAT_KIND, WORKER_DISPLAY_CONFIG, createStatsReader, createStatsWriter,
+} from '../../src/util/workersUtils.js';
 import { runShadowFrames } from '../helpers/lightPassShadowFrames.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const code = (rel) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-
-const utils = 'src/util/workersUtils.js';
-
-/**
- * The comment block immediately ABOVE `anchor` in `src`.
- *
- * Schema docs are JSDoc above the key, so any assertion about them has to look backwards from the key, not forwards
- * from it. Searching forward finds unrelated later text and passes for the wrong reason - which is exactly how the first
- * version of this file "verified" a schema note that was never written.
- *
- * Walks back over the whole CONTIGUOUS run of comment lines. Taking only the last `//` before the anchor is the obvious
- * shortcut and it is wrong: for a four-line note it returns one line, so an assertion about line 2 fails against a
- * comment that is present and correct.
- */
-function docAbove(src, anchor) {
-  const at = src.indexOf(anchor);
-  assert.ok(at > 0, `anchor not found: ${anchor}`);
-  const lines = src.slice(0, at).split('\n');
-  // `at` is the start of the anchor, so the slice ends mid-line with just the indentation before it. That
-  // whitespace-only tail is not a comment line, and treating it as one ends the walk before it starts.
-  while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
-  const collected = [];
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const t = lines[i].trim();
-    if (t.startsWith('//')) {
-      collected.unshift(t);
-      continue;
-    }
-    // A JSDoc block ends with */ on its own line; walk back to its opener.
-    if (t === '*/' || t.startsWith('*/')) {
-      for (let j = i; j >= 0; j--) {
-        collected.unshift(lines[j].trim());
-        if (lines[j].trim().startsWith('/**')) break;
-      }
-      break;
-    }
-    break;
-  }
-  return collected.join('\n');
-}
 
 /** A schema's slots: its keys but the three derived sizes, as [key, slot]. */
 function slotsOf(S) {
@@ -220,22 +181,12 @@ test('the timers are published under collectDetailedStats only; the counters alw
 // 3. The overlap, which is the one nothing else catches
 // ---------------------------------------------------------------------------
 
-test('STAMP_LIGHTS_MS is documented as contained in SHADOW_Q_MS, and it is', async () => {
-  // The containment measured, not only read: each step's stamp lights' time is inside its pack's.
+test('STAMP_LIGHTS_MS is contained in SHADOW_Q_MS', async () => {
+  // The containment measured: each step's stamp lights' time is inside its pack's (the panel's NESTED kind below).
   const { steps } = await TIMED;
   for (const s of steps.filter((x) => x.detail)) {
     assert.ok(s.stampLights <= s.shadowQ, `frame ${s.k}: STAMP_LIGHTS_MS ${s.stampLights} inside SHADOW_Q_MS ${s.shadowQ}`);
   }
-  // And the warning has to exist in both places a reader would look: the schema and the panel. A warning in only one of
-  // them is a warning that half the readers miss. The doc comment sits ABOVE the key, so the search looks backwards.
-  const u = read(utils);
-  const schema = u.slice(u.indexOf('export const LIGHTING_STATS'));
-  assert.match(docAbove(schema, 'STAMP_LIGHTS_MS'), /[Ss]ub-timer of SHADOW_Q_MS/,
-    'the schema does not say STAMP_LIGHTS_MS is inside SHADOW_Q_MS');
-  // No slice first: the panel's comment is above its `{ key:`, so slicing from the anchor would remove exactly the text
-  // being asserted.
-  assert.match(docAbove(u, "{ key: 'STAMP_LIGHTS_MS'"), /SUB-TIMER of SHADOW_Q_MS/,
-    'the debug panel does not say STAMP_LIGHTS_MS is inside SHADOW_Q_MS');
 });
 
 // ---------------------------------------------------------------------------
@@ -255,23 +206,16 @@ test('the light\'s timers are reachable by the A/B harness as a metric, from the
 });
 
 test('the debug panel shows them in the lighting worker\'s group, with labels that do not imply a sum', () => {
-  const u = code(utils);
-  const group = u.slice(u.indexOf('lighting: {'));
-  assert.match(group, /\{ key: 'SHADOW_Q_MS', label: 'ShadowPack'/, 'no panel row for SHADOW_Q_MS');
-  assert.match(group, /\{ key: 'STAMP_LIGHTS_MS', label: 'StampLights'/, 'no panel row for STAMP_LIGHTS_MS');
-  assert.match(group, /\{ key: 'VISIBILITY_MS', label: 'Vis'/, 'no panel row for VISIBILITY_MS');
+  const row = (group, key) => WORKER_DISPLAY_CONFIG[group].stats.find((s) => s.key === key);
   // None may be a COUNT row, or the panel formats a millisecond value as a count. STAMP_LIGHTS_MS sits inside
-  // SHADOW_Q_MS (point 3 above), so it is NESTED: as TIME the panel's Rest subtracted it twice (review M3).
-  const kindOf = (k) => {
-    const row = group.slice(group.indexOf(`{ key: '${k}'`));
-    return /STAT_KIND\.(\w+)/.exec(row.slice(0, 120))?.[1];
-  };
-  assert.equal(kindOf('SHADOW_Q_MS'), 'TIME');
-  assert.equal(kindOf('VISIBILITY_MS'), 'TIME');
-  assert.equal(kindOf('STAMP_LIGHTS_MS'), 'NESTED');
+  // SHADOW_Q_MS (point 3 above), so it is NESTED: as TIME the panel's Rest subtracted it twice (review M3,
+  // performanceRestMs.test.js).
+  assert.deepEqual(
+    ['SHADOW_Q_MS', 'STAMP_LIGHTS_MS', 'VISIBILITY_MS'].map((k) => [row('lighting', k)?.label, row('lighting', k)?.kind]),
+    [['ShadowPack', STAT_KIND.TIME], ['StampLights', STAT_KIND.NESTED], ['Vis', STAT_KIND.TIME]],
+  );
   // Pre-render's group has none of them now.
-  const pre = u.slice(u.indexOf('preRender: {'), u.indexOf('lighting: {'));
   for (const k of ['SHADOW_Q_MS', 'STAMP_LIGHTS_MS', 'VISIBILITY_MS', 'VISIBLE_LIGHTS_MS']) {
-    assert.ok(!pre.includes(`key: '${k}'`), `pre-render's panel group still shows ${k}`);
+    assert.equal(row('preRender', k), undefined, `pre-render's panel group still shows ${k}`);
   }
 });

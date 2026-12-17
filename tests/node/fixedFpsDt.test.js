@@ -1,21 +1,69 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 
-import { loadWorker } from '../bench/workerHarness.mjs';
+import { cloneWorker, loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { Time } from '../../src/core/timeScale.js';
+import { Scene, loadScenePage } from '../../src/core/scene.js';
+import { bootSceneWorkers } from '../../src/util/sceneWorkerBootstrap.js';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const abstractWorker = readFileSync(join(root, 'src/workers/abstractWorker.js'), 'utf8');
+/** A Worker that keeps what it is sent. */
+class KeepingWorker {
+  constructor() {
+    this.name = '';
+    this.posted = [];
+  }
+  postMessage(data) {
+    this.posted.push(data);
+  }
+  terminate() {}
+}
 
-test('pixi blob workers resolve engine shaders against pageOrigin', () => {
-  const pixi = readFileSync(join(root, 'src/workers/pixiWorker.js'), 'utf8');
-  const bootstrap = readFileSync(join(root, 'src/util/sceneWorkerBootstrap.js'), 'utf8');
-  assert.match(pixi, /self\.__weedPageOrigin/);
-  assert.match(abstractWorker, /self\.__weedPageOrigin = e\.data\.pageOrigin/);
-  assert.match(bootstrap, /pageOrigin:/);
+test('pixi blob workers resolve engine shaders against pageOrigin', async () => {
+  // A bundle's workers are blob workers, with an opaque origin where a root-relative /src/... is no URL: the page sends
+  // its origin at boot, and the renderer fetches the engine shaders from there.
+  const origin = 'https://game.example';
+  // The renderer as the harness loads it (this puts the workers' self on the global), its GPU part left out.
+  const pixi = cloneWorker(await loadWorker('pixiWorker.js', 'pixiRenderer'));
+  pixi._bootRenderer = async () => {};
+  await loadScenePage();
+  class OriginScene extends Scene {
+    static config = { physics: { enabled: false }, logic: { numberOfLogicWorkers: 1 } };
+  }
+  const scene = await quietly(() => new OriginScene({ canvas: { width: 640, height: 360, transferControlToOffscreen: () => ({}) } }));
+  scene.sceneScriptUrl = `${origin}/demos/origin/originScene.js`;
+  scene.config.canvasWidth = 640;
+  scene.config.canvasHeight = 360;
+  const saved = { Worker: globalThis.Worker, window: globalThis.window, fetch: globalThis.fetch, origin: self.__weedPageOrigin };
+  globalThis.Worker = KeepingWorker;
+  globalThis.window = { location: { origin } };
+  // The page's server: this repository (the boot also compiles engine.wasm from it).
+  const fetched = [];
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    if (!String(url).startsWith(origin)) return new Response('', { status: 404 });
+    return new Response(readFileSync(new URL(`../..${String(url).slice(origin.length)}`, import.meta.url)), { status: 200 });
+  };
+  try {
+    await quietly(() => bootSceneWorkers(scene));
+    const boots = scene.getAllWorkers().map((w) => w.posted[0]);
+    assert.ok(boots.length > 0 && boots.every((m) => m.msg === 'boot' && m.pageOrigin === origin), 'every boot carries the page\'s origin');
+
+    // The renderer's boot keeps it, and its shader fetches go there.
+    delete self.__weedPageOrigin;
+    await pixi.boot(scene.workers.renderer.posted[0]);
+    pixi._useWebGpu = false;
+    await pixi._fetchEngineShaders();
+    const shaders = fetched.filter((url) => url.includes('/src/shaders/'));
+    assert.ok(shaders.length > 0 && shaders.every((url) => url.startsWith(`${origin}/src/shaders/`)), shaders.join(', '));
+  } finally {
+    for (const key of ['Worker', 'window', 'fetch']) {
+      if (saved[key] === undefined) delete globalThis[key];
+      else globalThis[key] = saved[key];
+    }
+    if (saved.origin === undefined) delete self.__weedPageOrigin;
+    else self.__weedPageOrigin = saved.origin;
+  }
 });
 
 test('AbstractWorker updateFrameTiming freezes sim dt when fixedFps > 0', async () => {

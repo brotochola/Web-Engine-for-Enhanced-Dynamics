@@ -356,7 +356,7 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
 - Single-flight SAB (`box2dQueryAabb` / overlap / castAll): one outstanding query of each kind process-wide; concurrent callers serialize.
 - Physics services pending queries in `doStep` after command drain (and when `dt==0` so paused worlds still answer), and between steps: every query kind arms a wake, so a request posted after the step's service point is answered as soon as physics is idle instead of at the next frame. That time is the physics stat `QUERY_WAKE_MS`, outside `STEP_MS`; the time a burst of queries spends waiting for the caller's next one is a wait, not part of it.
 - A burst of sync queries is drained in one go. In the step, after each answer physics spins, then sleeps up to 2 ms for the caller's next request, so one caller's stream of casts stays one burst (up to 1024 requests). In the wake it only spins about 0.1 ms; a later request is the next wake's. Many rays per tick: use `castRayClosestBatch`, one round trip for up to 4096.
-- Optional `filter`: `{ categoryBits, maskBits }` (defaults match `physics-api` overlap filters).
+- Optional `filter`: `{ categoryBits, maskBits }`, Box2D's query filter: a shape is found when its category is in `maskBits` and its own mask holds `categoryBits`. Defaults `1` (layer 0) and `0xFFFFFFFF`; a `0` in either finds nothing, as in Box2D and `Ray`.
 - **A sync query makes logic wait for physics.** Since v0.21.0 physics steps while logic runs and does not wait for
   logic's frame. It answers between its steps and at one point inside each, never in the middle of the solver: a logic
   worker that asks while physics steps waits for the step to end, up to about one physics step a frame. In

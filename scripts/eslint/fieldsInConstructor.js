@@ -14,10 +14,9 @@
  *
  * Options: { bootMethods, bornInBoot, writtenByName }, each { [className]: string[] }.
  */
-import fs from 'node:fs';
 import path from 'node:path';
 
-import * as espree from 'espree';
+import { parseModule } from './modules.js';
 
 const ASSIGN_OPS = new Set(['=', '||=', '??=', '&&=']);
 
@@ -126,22 +125,6 @@ function constructorFields({ methods, fields }) {
   return declared;
 }
 
-const parsedFiles = new Map();
-
-/** A module's AST, parsed once per lint run (null when it cannot be read). */
-function parseFile(file) {
-  if (!parsedFiles.has(file)) {
-    let ast = null;
-    try {
-      ast = espree.parse(fs.readFileSync(file, 'utf8'), { ecmaVersion: 'latest', sourceType: 'module' });
-    } catch {
-      ast = null;
-    }
-    parsedFiles.set(file, ast);
-  }
-  return parsedFiles.get(file);
-}
-
 /** The class `name` declared at the top of a module (exported or not). */
 function findClass(ast, name) {
   for (const statement of ast.body) {
@@ -168,7 +151,7 @@ function superclassFields(ast, file, superClass, depth = 0) {
       const source = String(statement.source.value);
       if (!source.startsWith('.') || spec.type !== 'ImportSpecifier') return null;
       targetFile = path.resolve(path.dirname(file), source);
-      targetAst = parseFile(targetFile);
+      targetAst = parseModule(targetFile);
       if (!targetAst) return null;
       target = findClass(targetAst, spec.imported.name);
     }
