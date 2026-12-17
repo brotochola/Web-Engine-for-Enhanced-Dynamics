@@ -68,7 +68,8 @@ export function buildTwinWorlds(specs, { worldW = 1536, worldH = 1024, cellSize 
   return { n, specs, box2d };
 }
 
-function bindWeedColumns(n) {
+/** The component columns Ray, the Grid and the setters read, for n entities (no scene, no workers). */
+export function bindWeedColumns(n) {
   Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(n)), n);
   // The pose columns are bound apart from the component block in a scene (bindPoseColumns); here plain arrays.
   Transform.x = new Float32Array(n);
