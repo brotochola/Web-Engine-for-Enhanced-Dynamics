@@ -1247,7 +1247,7 @@ export class Ray {
     const entityY = Transform.y[entityIndex] + s * ox + c * oy;
     const radius = Collider.radius[entityIndex];
     const slop = Ray._skinSlop;
-    // The ray in the polygon's frame, as rayRoundedPolygonIntersect (util/utils.js) turns it: the same arithmetic, so the
+    // The ray in the polygon's frame, as rayRoundedPolygonIntersect (tests/reference/roundedPolygonRay.mjs) turns it: the same arithmetic, so the
     // same distances (rayShapeParity.test.js).
     const round = ROUND;
     const dx = rayX - entityX;
@@ -1304,7 +1304,7 @@ export class Ray {
   }
 
   /**
-   * rayRoundedPolygonIntersect (util/utils.js) on the ray in ROUND (the polygon's frame), its math copied: one convex
+   * rayRoundedPolygonIntersect (tests/reference/roundedPolygonRay.mjs) on the ray in ROUND (the polygon's frame), its math copied: one convex
    * piece (count >= 3 corners from base) with the skin, the distance to ROUND_HIT (-1: a miss).
    * @private
    */
@@ -1359,7 +1359,7 @@ export class Ray {
   }
 
   /**
-   * roundedPolygonFromInside (util/utils.js) on the ray in ROUND, its math copied: the start is inside the piece with its
+   * roundedPolygonFromInside (tests/reference/roundedPolygonRay.mjs) on the ray in ROUND, its math copied: the start is inside the piece with its
    * sides moved out by the skin; 0 within the skin of the piece, else the nearest corner's arc ahead, to ROUND_HIT.
    * @private
    */

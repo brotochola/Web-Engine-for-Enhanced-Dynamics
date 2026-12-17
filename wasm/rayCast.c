@@ -109,7 +109,7 @@ INLINE double corner_arc(double ox, double oy, double dx, double dy, double cx, 
   return distance > max ? -1 : distance < 0 ? 0 : distance;
 }
 
-/* roundedPolygonFromInside (src/util/utils.js): a ray that starts inside the polygon with its sides moved out by the skin. */
+/* roundedPolygonFromInside (tests/reference/roundedPolygonRay.mjs): a ray that starts inside the polygon with its sides moved out by the skin. */
 static __attribute__((noinline)) double rounded_from_inside(double ox, double oy, double rdx, double rdy, const float *vx,
                                                             const float *vy, const float *nx, const float *ny,
                                                             uint32_t count, uint32_t base, double skin, double max) {
@@ -137,7 +137,7 @@ static __attribute__((noinline)) double rounded_from_inside(double ox, double oy
   return best;
 }
 
-/* rayRoundedPolygonIntersect (src/util/utils.js): a polygon with its skin (Box2D's polygon radius), skin > 0. */
+/* rayRoundedPolygonIntersect (tests/reference/roundedPolygonRay.mjs): a polygon with its skin (Box2D's polygon radius), skin > 0. */
 INLINE double ray_rounded_polygon(const ray_t *r, double polyX, double polyY, double cs, double sn, const float *vx,
                                   const float *vy, const float *nx, const float *ny, uint32_t count, uint32_t base,
                                   double skin, double maxDist) {

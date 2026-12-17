@@ -6,7 +6,8 @@ import { Transform } from '../../src/components/transform.js';
 import { Grid } from '../../src/core/grid.js';
 import { Ray } from '../../src/core/ray.js';
 import { MAX_POLYGON_VERTICES, ShapeType } from '../../src/util/configDefaults.js';
-import { rayBoxIntersect, rayCircleIntersect, rayRoundedPolygonIntersect } from '../../src/util/utils.js';
+import { rayBoxIntersect, rayCircleIntersect } from '../../src/util/utils.js';
+import { rayRoundedPolygonIntersect } from '../reference/roundedPolygonRay.mjs';
 
 // Ray tests circles and boxes with its own copies of rayCircleIntersect and rayBoxIntersect, which
 // read the traced ray from a typed array (E-85: no call on the ray path takes a double). The copies

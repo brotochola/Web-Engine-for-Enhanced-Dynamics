@@ -15,9 +15,8 @@ import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { Grid } from '../../src/core/grid.js';
 import { Ray } from '../../src/core/ray.js';
 import { ShapeType } from '../../src/box2d/box2dConstants.js';
-import {
-  rayBoxIntersect, rayCircleIntersect, rayPolygonIntersect, rayRoundedPolygonIntersect,
-} from '../../src/util/utils.js';
+import { rayBoxIntersect, rayCircleIntersect, rayPolygonIntersect } from '../../src/util/utils.js';
+import { rayRoundedPolygonIntersect } from './roundedPolygonRay.mjs';
 
 const VERTS = 8;
 
