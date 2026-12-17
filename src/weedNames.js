@@ -73,7 +73,6 @@ export {
   SWAY_LOOP,
   SWAY_LOOP_SKEW,
   SWAY_IMPULSE,
-  DecorationPool,
 } from './core/decorationPool.js';
 export { Decoration } from './core/decoration.js';
 export { DecorationSpatial } from './core/decorationSpatial.js';

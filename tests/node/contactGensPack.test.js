@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { BOX2D_CONTACT_KIND, begin, createContactWorker, end, publishContactEvent } from '../bench/contactFlowHarness.mjs';
+
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
 /** Engine store after Hyp 6: two uint32 maps, never BigInt, never Float64. */
@@ -45,15 +47,28 @@ test('two uint32 maps distinguish swapped gens', () => {
   assert.equal(gensMatch(genA, genB, 7, 3, 9), true);
 });
 
-test('logicWorker contact gens are two uint32 columns, not BigInt or packed floats', () => {
-  const src = fs.readFileSync(path.join(root, 'src/workers/logicWorker.js'), 'utf8');
-  assert.match(src, /this\._pairGenMin = new Uint32Array\(0\)/);
-  assert.match(src, /this\._pairGenMax = new Uint32Array\(0\)/);
-  assert.doesNotMatch(src, /_packGens/);
-  assert.doesNotMatch(src, /_collisionGens/);
-  const packSlice = src.slice(src.indexOf('_growPairColumns'), src.indexOf('_onContactRingEvent'));
-  assert.doesNotMatch(packSlice, /BigInt/);
-  assert.doesNotMatch(packSlice, /Float64|Float64Array/);
+test('logicWorker contact gens are two uint32 columns, not BigInt or packed floats, over the whole uint32 range', async () => {
+  const log = [];
+  const { worker, gen } = await createContactWorker({ n: 4, workerIndex: 0, totalWorkers: 1, log });
+  // Body generations past 2^31 (negative as the int32 the ring carries): stored as uint32, they match again.
+  gen[1] = 0xfffffffe | 0;
+  gen[2] = 0x80000001 | 0;
+  begin(1, 2, gen);
+  worker.processCollisionCallbacks();
+  assert.deepEqual(log.sort(), ['enter 1 2', 'enter 2 1']);
+  log.length = 0;
+  // Box2D's order of the two bodies may change: the gens are read as (min, max).
+  end(2, 1, gen);
+  worker.processCollisionCallbacks();
+  assert.deepEqual(log.sort(), ['exit 1 2', 'exit 2 1']);
+  // Swapped gens are another pair's: no exit.
+  begin(1, 2, gen);
+  worker.processCollisionCallbacks();
+  log.length = 0;
+  publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_END, 1, 2, gen[2], gen[1]);
+  worker.processCollisionCallbacks();
+  assert.deepEqual(log, []);
+  for (const column of [worker._pairGenMin, worker._pairGenMax]) assert.equal(column.constructor, Uint32Array);
 });
 
 test('ContactDrainStressScene bodies use CollisionListener', () => {

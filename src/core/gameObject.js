@@ -136,8 +136,8 @@ import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 // E-474: the setters' hot reads as module consts, not imports. TurboFan folds a module const (and the typed arrays its
 // class holds); an import is a cell it loads and hole-checks at each use (R-1222: setXFromArgs, before E-459, did 6 cell
 // loads, 6 hole checks, 2 map checks and 2 pointer decodes). Only exporters outside this module's import cycle can be
-// aliased (importAliases.test.js): RigidBody, SpriteRenderer and MeshRenderer are in it. See HOW_WE_MEASURE, "Imports in
-// hot code".
+// aliased (the lint's weed/safe-import-alias): RigidBody, SpriteRenderer and MeshRenderer are in it. See
+// HOW_WE_MEASURE, "Imports in hot code".
 const Transform = TransformImport;
 const staticSceneryChangedAt = staticSceneryChangedAtImport;
 const isCommandRingBound = isCommandRingBoundImport;

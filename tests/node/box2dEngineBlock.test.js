@@ -121,43 +121,50 @@ test('in the block, the collect keeps RigidBody and the two published pose buffe
   assert.deepEqual(own.layout.collect.bodyPoseBytes, new Array(POSE_SLOTS).fill(-1));
 });
 
+// physicsHostImpl.js binds the three blocks by hand (a classic script cannot import the components); it runs whole
+// here and the views it hands Box2D at init are compared with the engine's own columns, laid at the same bytes.
 test('the physics host views Transform, RigidBody and Collider where the engine lays them at a byte', async () => {
-  const { readFileSync } = await import('node:fs');
   const { Transform } = await import('../../src/components/transform.js');
   const { RigidBody } = await import('../../src/components/rigidBody.js');
   const { Collider } = await import('../../src/components/collider.js');
-  const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
-  const piece = (from, to) => {
-    const start = host.indexOf(from);
-    const end = host.indexOf(to, start);
-    assert.ok(start >= 0 && end > start, from);
-    return host.slice(start, end + to.length);
-  };
-  const src = [
-    'var MAX_POLYGON_VERTICES = 8;',
-    piece('  var TRANSFORM_SCHEMA = {', '\n  };'),
-    piece('  var RIGIDBODY_SCHEMA = {', '\n  };'),
-    piece('  var COLLIDER_SCHEMA = {', '\n  };'),
-    piece('  function schemaEntry(', '\n  }\n'),
-    piece('  function bindSchema(', '\n  }\n'),
-  ].join('\n');
-  const h = new Function(`${src}\nreturn { bindSchema, TRANSFORM_SCHEMA, RIGIDBODY_SCHEMA, COLLIDER_SCHEMA };`)();
+  const { loadPhysicsHost, physicsInit } = await import('../helpers/physicsHostPayload.mjs');
   const n = 37;
-  const sab = new SharedArrayBuffer(1 << 20);
-  for (const [Component, schema, byte] of [
-    [Transform, h.TRANSFORM_SCHEMA, 64 * 5],
-    [RigidBody, h.RIGIDBODY_SCHEMA, 64 * 300],
-    [Collider, h.COLLIDER_SCHEMA, 64 * 900],
-  ]) {
-    Component.initializeArrays(sab, n, byte);
-    const views = h.bindSchema(sab, n, schema, byte);
-    for (const name of Object.keys(schema)) {
-      const engine = Component[name];
-      const mine = views[name];
-      assert.ok(engine && mine, `${Component.name}.${name}`);
-      assert.equal(mine.byteOffset, engine.byteOffset, `${Component.name}.${name} at the same byte`);
-      assert.equal(mine.length, engine.length, `${Component.name}.${name} the same length`);
-    }
+  const host = loadPhysicsHost();
+  host.send(physicsInit(n, { at: { Transform: 64 * 5, RigidBody: 64 * 300, Collider: 64 * 900 } }));
+  assert.equal(host.payloads.length, 1, 'the host booted Box2D');
+  const { views, links } = host.payloads[0];
+  const pairs = [
+    [views.entityActive, Transform.active, 'Transform.active'],
+    [views.rbActive, RigidBody.active, 'RigidBody.active'],
+    [views.rbStatic, RigidBody.static, 'RigidBody.static'],
+    [views.rbKinematic, RigidBody.kinematic, 'RigidBody.kinematic'],
+    [views.colActive, Collider.active, 'Collider.active'],
+    // DX-PARENT: the parent column and its link region, after Transform's columns.
+    [links.words, Transform.links, 'Transform.links'],
+    [links.parentLife, Transform.parentLife, 'Transform.parentLife'],
+    [links.list, Transform.childList, 'Transform.childList'],
+    [links.orphans, Transform.orphans, 'Transform.orphans'],
+    [links.life, Transform.life, 'Transform.life'],
+  ];
+  for (const name of ['parent', 'localX', 'localY', 'localRotation', 'z', 'localZ']) {
+    pairs.push([links[name], Transform[name], `Transform.${name}`]);
+  }
+  for (const name of ['ax', 'ay', 'px', 'py', 'pRotation', 'angularAccel', 'mass', 'inertia', 'linearDamping',
+    'angularDamping', 'fixedRotation', 'sleepThreshold']) {
+    pairs.push([views[name], RigidBody[name], `RigidBody.${name}`]);
+  }
+  // fixtureCount is the last column the host binds: a Collider column added, dropped or retyped before it moves it.
+  for (const name of ['offsetX', 'offsetY', 'shapeType', 'radius', 'width', 'height', 'isTrigger', 'collisionLayer',
+    'collisionMask', 'collisionGroupIndex', 'friction', 'restitution', 'enableHitEvents', 'polyCount', 'polyVertexX',
+    'polyVertexY', 'fixtureCount']) {
+    pairs.push([views[name], Collider[name], `Collider.${name}`]);
+  }
+  for (const [mine, engine, label] of pairs) {
+    assert.ok(mine && engine, label);
+    assert.equal(mine.buffer, engine.buffer, `${label} in the same buffer`);
+    assert.equal(mine.byteOffset, engine.byteOffset, `${label} at the same byte`);
+    assert.equal(mine.length, engine.length, `${label} the same length`);
+    assert.equal(mine.BYTES_PER_ELEMENT, engine.BYTES_PER_ELEMENT, `${label} the same type`);
   }
 });
 

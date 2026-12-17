@@ -14,7 +14,6 @@ import { BOX2D_MAX_WORKERS } from '../../src/util/configDefaults.js';
 // still works, with a warning.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const host = readFileSync(join(root, 'src/box2d/physicsHostImpl.js'), 'utf8');
 const implSource = readFileSync(join(root, 'src/box2d/physicsConfigImpl.js'), 'utf8');
 
 // N-15. The physics host and utils.js had one validatePhysicsConfig each, and
@@ -71,8 +70,6 @@ test('the host and the main side share one validator and one set of defaults', a
   assert.equal(merged.liquidFun.maxCount, 65535);
   // A partial update keeps the other gravity axis (the host's copy zeroed it).
   assert.deepEqual(validatePhysicsConfig(merged, { gravity: { x: 5 } }).gravity, { x: 5, y: 980 });
-  // The host keeps no copy of its own.
-  assert.doesNotMatch(host, /function validatePhysicsConfig|var PHYSICS_DEFAULTS = \{/);
 });
 
 // N-478. physics.contactRingCapacity defaults to 'auto': a Scene sizes it from its body pools before the physics

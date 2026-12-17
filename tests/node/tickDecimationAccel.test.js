@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { loadWorker } from '../bench/workerHarness.mjs';
+import { Transform } from '../../src/components/transform.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { GameObject } from '../../src/core/gameObject.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const weedjsPost = readFileSync(join(root, 'src/box2d/weedjsPost.js'), 'utf8');
-const logicWorker = readFileSync(join(root, 'src/workers/logicWorker.js'), 'utf8');
 
 // M8: the host's force pass, run (not read). angularMass (N-4) and the pass
 // are sliced out of weedjsPost.js and given fake views and recording WASM calls.
@@ -52,8 +55,54 @@ test('Box2D keeps dynamic ax after ApplyForce; static still zeros', () => {
   assert.deepEqual(Array.from(views.ax), [0, 3, 1], 'dynamic ax is kept for the next step');
 });
 
-test('logicWorker replaces ax on tick and does not scale by tickInterval', () => {
-  assert.doesNotMatch(logicWorker, /rbAx\[entityIndex\] \*= tickInterval/);
-  assert.doesNotMatch(logicWorker, /rbAy\[entityIndex\] \*= tickInterval/);
-  assert.match(logicWorker, /rbAx\[entityIndex\] = 0;/);
+// Physics applies the columns every step until the entity's next tick, so a type ticked once in four frames keeps what
+// its tick set, unscaled; and its next tick starts from 0, so what the tick adds (as applyForce does) is not summed.
+test('logicWorker replaces the accelerations on tick and does not scale them by tickInterval', async () => {
+  const N = 4;
+  Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(N)), N);
+  RigidBody.initializeArrays(new SharedArrayBuffer(RigidBody.getBufferSize(N)), N);
+  const w = await loadWorker('logicWorker.js', 'logicWorker');
+  Transform.active.fill(1);
+  let ticks = 0;
+  w.gameObjects = Array.from({ length: N }, (_, i) => ({
+    tick() {
+      ticks++;
+      RigidBody.ax[i] += 3;
+      RigidBody.ay[i] -= 2;
+      RigidBody.angularAccel[i] += 1;
+    },
+  }));
+  w.nonDecimatedTypes = [];
+  w.tickAllTypes = [];
+  w.totalLogicWorkers = 1;
+  w.workerIndex = 0;
+  w._drainSpawnCommandRing = () => {};
+  w.processListUpdates = () => {};
+  w._latchDisplayPose = () => {};
+  w.sendListUpdatesToLogic0 = () => {};
+  const savedNextTick = GameObject.nextTick;
+  try {
+    // The tick buckets (the default) and the countdown.
+    for (const logic of [{}, { tickBuckets: false }]) {
+      w.config = { logic };
+      w.decimatedTypes = [
+        { activeList: Uint16Array.of(N, 0, 1, 2, 3), tickInterval: 4, needsScreenCallbacks: false, entityType: 0, hasRigidBody: true },
+      ];
+      GameObject.nextTick = new Int32Array(N);
+      RigidBody.ax.fill(5); // what the tick before left
+      ticks = 0;
+      for (let f = 0; f < 8; f++) {
+        w.frameNumber = f;
+        w.update(16.67, 1, false);
+        if (f % 4 !== 3) continue;
+        const where = `${JSON.stringify(logic)}, frame ${f}`;
+        assert.equal(ticks, N * ((f + 1) / 4), `${where}: each entity ticked once in four frames`);
+        for (let i = 0; i < N; i++) {
+          assert.deepEqual([RigidBody.ax[i], RigidBody.ay[i], RigidBody.angularAccel[i]], [3, -2, 1], `${where}: entity ${i}`);
+        }
+      }
+    }
+  } finally {
+    GameObject.nextTick = savedNextTick;
+  }
 });

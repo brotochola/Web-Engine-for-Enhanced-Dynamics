@@ -1,8 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import {
   COVER_BG_DEFAULT_MARGIN,
@@ -11,6 +8,9 @@ import {
   coverBackgroundTransform,
   normalizeCoverBackgroundOptions,
 } from '../../src/render/coverBackground.js';
+import { Layer } from '../../src/core/layer.js';
+import { Texture, TextureSource } from '../../src/vendor/pixi.min.js';
+import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 
 function assertCovers(t, canvasW, canvasH, texW, texH) {
   const w = texW * t.scale;
@@ -114,16 +114,38 @@ test('coverBackgroundTransform: pan is linear in eased camera, covers at world e
   assertCovers(far, BASE.canvasW, BASE.canvasH, BASE.texW, BASE.texH);
 });
 
-test('pixi_worker: cover type + look RT transparent clear', () => {
-  const pixi = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '../../src/workers/pixiWorker.js'),
-    'utf8'
-  );
-  // N-256 PW-5: the scenery layers are src/render/pixi/scenery.js's.
-  const scenery = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../src/render/pixi/scenery.js'), 'utf8');
-  assert.match(pixi, /case 'cover':/);
-  assert.match(pixi, /this\.scenery\.createCover\(/);
-  assert.match(scenery, /_applyCoverTransform/);
-  assert.match(pixi, /_clearTransparent = \[0, 0, 0, 0\]/);
-  assert.match(pixi, /clearColor: this\._clearTransparent/);
+/** The Pixi worker's own copy for one test: the harness hands out one instance, and a stub would outlive the test. */
+const pixi = async () => cloneWorker(await loadWorker('pixiWorker.js', 'pixiRenderer'));
+
+test('pixi: a cover layer content is a sprite on the stage that covers the canvas', async () => {
+  const px = await pixi();
+  Layer.reset();
+  try {
+    Layer.initializeFromConfig({ sky: { zIndex: -10 } }, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
+    Object.assign(px, { canvasWidth: 800, canvasHeight: 600, worldWidth: 2000, worldHeight: 1000 });
+    Object.assign(px, { _renderZoom: 1, _renderCameraX: 0, _renderCameraY: 0 });
+    const stage = [];
+    px.pixiApp = { stage: { addChild: (child) => stage.push(child) } };
+    px.updateCameraTransform = () => {};
+    px._presentStage = () => {};
+    const texture = new Texture({ source: new TextureSource({ width: 200, height: 100 }) });
+    px.assets.standaloneTexture = () => texture;
+    const id = Layer.get('sky').id;
+    px.handleSetLayerContent({ type: 'cover', layerId: id, requestId: 1, textureId: 'sky', parallaxX: 0, parallaxY: 0 });
+    const entry = px.scenery.layers[id];
+    assert.equal(entry.kind, 'cover');
+    const sprite = entry.displayObject;
+    assert.deepEqual(stage, [sprite]);
+    assert.equal(px._layerRuntime.sky, sprite);
+    assertCovers({ scale: sprite.scale.x, x: sprite.x, y: sprite.y }, 800, 600, 200, 100);
+  } finally {
+    Layer.reset();
+  }
+});
+
+test('pixi: a layer\'s render target is cleared to transparent black', async () => {
+  const px = await pixi();
+  assert.deepEqual(px._clearTransparent, [0, 0, 0, 0]);
+  assert.equal(px._rtRenderOpts.clearColor, px._clearTransparent);
+  assert.equal(px._rtRenderOpts.clear, true);
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { loadPhysicsHost, physicsInit } from '../helpers/physicsHostPayload.mjs';
+import { PHYSICS_STATS } from '../../src/util/workersUtils.js';
 
 import '../../src/box2d/box2dQueryAabb.js';
 import '../../src/box2d/box2dOverlapCircle.js';
@@ -84,15 +85,11 @@ test('a burst in the host wake only spins; one in the step keeps its wait', asyn
   assert.ok((await burstSleeps(false)) >= 1, 'the step burst no longer waits for the next request');
 });
 
-// The host's wake loop, evaluated alone (as physicsWorkerCount.test.js does)
-// against fake query kinds.
-function loadWakeLoop(state, serviceQueries, rings = null, serviceRings = null) {
-  const src = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
-  const start = src.indexOf('  var WAKE_KINDS = [');
-  const end = src.indexOf('\n  // timeScale.js sanitizeTimeScale, copied');
-  assert.ok(start > 0 && end > start, 'wake block not found in physicsHostImpl.js');
+// The host's wake loop: physicsHostImpl.js run whole (physicsHostPayload.mjs), the query kinds and the logic workers'
+// rings stood in for by fakes that keep the wake they are armed with. Its clock and its display frames are the test's:
+// 'start' runs the first frame, `frame()` each next one; every frame pumps the wakes at its end.
+function bootWakeHost({ ready = true, serviceQueries = () => {}, rings = null, serviceRings = () => {}, onStep = () => {} } = {}) {
   const fakes = {};
-  const global = {};
   for (const { name } of KINDS) {
     const fake = { arms: 0, onPending: null, fireOnArm: false };
     fake.armPendingWake = (onPending) => {
@@ -101,83 +98,105 @@ function loadWakeLoop(state, serviceQueries, rings = null, serviceRings = null) 
       if (fake.fireOnArm) onPending();
       return true;
     };
-    fakes[name] = fake;
-    global[name] = fake;
+    // The rest of the kind (its buffer made and bound at init) does nothing.
+    fakes[name] = new Proxy(fake, { get: (target, key) => (key in target ? target[key] : () => null) });
   }
-  if (rings) global.Box2dQueryRing = rings;
-  const host = new Function(
-    'global',
-    'state',
-    'globalThis',
-    `${src.slice(start, end)}\nreturn { pumpQueryWake: pumpQueryWake, wakeMs: function () { return queryWakeMs; } };`,
-  )(global, state, { weedjsServiceQueries: serviceQueries, weedjsServiceQueryRings: serviceRings });
-  return { host, fakes, global };
+  const noRing = { createQueryRingSab: () => null, bindQueryRingSab() {}, queryRingsPosted: () => false, armQueryRingWake: () => false };
+  const clock = { t: 1000 };
+  const frames = [];
+  let host = null;
+  host = loadPhysicsHost({
+    stubs: {
+      ...fakes,
+      Box2dQueryRing: rings || noRing,
+      weedjsServiceQueries: serviceQueries,
+      weedjsServiceQueryRings: serviceRings,
+      weedjsDoStep: (...args) => onStep(...args),
+      weedjsHandleInit(payload) {
+        if (ready) host.context.weedjsOnReady({ bodyCapacity: payload.maxBodies });
+      },
+      performance: { now: () => clock.t, timeOrigin: 0 },
+      requestAnimationFrame: (fn) => frames.push(fn),
+    },
+  });
+  const stats = new SharedArrayBuffer(PHYSICS_STATS.BUFFER_SIZE);
+  host.send(physicsInit(4, { buffers: { physicsStats: stats } }));
+  host.send({ msg: 'start' });
+  const frame = () => {
+    clock.t += 16;
+    frames.shift()(clock.t);
+  };
+  return { host, fakes, clock, frame, stats: new Float32Array(stats) };
 }
 
 test('the physics host arms one wake per query kind, once', () => {
-  const { host, fakes } = loadWakeLoop({ _inStep: false, box2dReady: true }, () => {});
-  host.pumpQueryWake();
-  host.pumpQueryWake();
+  const { fakes, frame } = bootWakeHost();
+  frame();
   for (const { name } of KINDS) assert.equal(fakes[name].arms, 1, `${name} armed ${fakes[name].arms} times`);
 });
 
 test('a wake answers the queries and arms that kind again', () => {
   let serviced = 0;
-  const { host, fakes } = loadWakeLoop({ _inStep: false, box2dReady: true }, () => serviced++);
-  host.pumpQueryWake();
+  const { fakes } = bootWakeHost({ serviceQueries: () => serviced++ });
   fakes.Box2dRayCast.onPending();
   assert.equal(serviced, 1);
   assert.equal(fakes.Box2dRayCast.arms, 2);
   assert.equal(fakes.LiquidFunQuery.arms, 1);
-  assert.ok(host.wakeMs() >= 0);
 });
 
 test('a wake counts its own work: the time its bursts spun for the next request is a wait', () => {
   // The step zeroes the wait meter, so a wake that left its spin in QUERY_WAKE_MS read as physics' own work: a ray
   // stream answered between steps showed physics at 3.8 ms a frame where it worked 0.35 (R-2884, box2dRayJs).
-  let meter = null;
-  const burn = (ms) => {
-    const t = performance.now();
-    while (performance.now() - t < ms);
-  };
-  const { host, fakes, global } = loadWakeLoop({ _inStep: false, box2dReady: true }, () => {
-    burn(1);
-    const t = performance.now();
-    burn(8);
-    meter.ms += performance.now() - t;
+  let w = null;
+  w = bootWakeHost({
+    serviceQueries: () => {
+      w.clock.t += 1; // its work
+      w.clock.t += 8; // a burst spinning for the next request, metered as a wait
+      w.host.context.__weedWaitMeter.ms += 8;
+    },
   });
-  meter = global.__weedWaitMeter;
-  assert.ok(meter && meter.ms === 0, 'the wake block did not find or make the shared wait meter');
-  host.pumpQueryWake();
-  fakes.Box2dRayCast.onPending();
-  const ms = host.wakeMs();
-  assert.ok(ms >= 0.9 && ms < 5, `the wake counted ${ms.toFixed(2)} ms: about 1 is its work, 8 more its wait`);
+  w.fakes.Box2dRayCast.onPending();
+  w.frame();
+  assert.equal(w.stats[PHYSICS_STATS.QUERY_WAKE_MS], 1, 'about 1 ms is its work, 8 more its wait');
 });
 
 test('a wake while not ready or mid-step leaves it to the end-of-frame pump', () => {
-  for (const state of [{ _inStep: false, box2dReady: false }, { _inStep: true, box2dReady: true }]) {
-    let serviced = 0;
-    const { host, fakes } = loadWakeLoop(state, () => serviced++);
-    host.pumpQueryWake();
-    fakes.Box2dQueryAabb.onPending();
-    assert.equal(serviced, 0);
-    assert.equal(fakes.Box2dQueryAabb.arms, 1);
-    host.pumpQueryWake();
-    assert.equal(fakes.Box2dQueryAabb.arms, 2, 'the pump did not arm it again');
-  }
+  // Not ready: Box2D has not said so yet.
+  let serviced = 0;
+  const notReady = bootWakeHost({ ready: false, serviceQueries: () => serviced++ });
+  notReady.fakes.Box2dQueryAabb.onPending();
+  assert.equal(serviced, 0);
+  assert.equal(notReady.fakes.Box2dQueryAabb.arms, 1);
+  notReady.frame();
+  assert.equal(notReady.fakes.Box2dQueryAabb.arms, 2, 'the pump did not arm it again');
+
+  // Mid-step: a request lands while Box2D steps.
+  let fakes = null;
+  const midStep = bootWakeHost({
+    serviceQueries: () => serviced++,
+    onStep: () => fakes?.Box2dQueryAabb.onPending?.(),
+  });
+  fakes = midStep.fakes;
+  assert.equal(fakes.Box2dQueryAabb.arms, 1);
+  midStep.frame();
+  assert.equal(serviced, 0, 'not answered mid-step');
+  assert.equal(fakes.Box2dQueryAabb.arms, 2, 'the pump after the step armed it again');
 });
 
 test('a wake that keeps firing as it is armed stops instead of overflowing the stack', () => {
   let serviced = 0;
-  const { host, fakes } = loadWakeLoop({ _inStep: false, box2dReady: true }, () => serviced++);
+  const { fakes } = bootWakeHost({ serviceQueries: () => serviced++ });
+  // The ray kind's wake now fires as soon as it is armed: a request is always waiting.
   fakes.Box2dRayCast.fireOnArm = true;
-  host.pumpQueryWake();
+  fakes.Box2dRayCast.onPending();
   assert.ok(serviced > 0 && serviced <= 10, `serviced ${serviced} times in one synchronous chain`);
 });
 
 // DX-QUERYHOOK: the logic workers' rings of the queries answered next frame wake the host as the sync kinds do.
-function fakeRings() {
+function fakeRings(made = {}) {
   const rings = { posted: false, arms: 0, onPosted: null };
+  rings.createQueryRingSab = () => made;
+  rings.bindQueryRingSab = () => {};
   rings.queryRingsPosted = () => rings.posted;
   rings.armQueryRingWake = (onPosted) => {
     if (rings.posted) return false; // posted since the last service: serve first
@@ -191,32 +210,42 @@ function fakeRings() {
 test('the query rings: armed once, a post answered between steps, a post mid-step left to the pump', () => {
   const rings = fakeRings();
   let served = 0;
-  const state = { _inStep: false, box2dReady: true, queryRingSab: {} };
-  const { host } = loadWakeLoop(state, () => {}, rings, () => {
-    served++;
-    rings.posted = false;
+  let servedInStep = 0;
+  let midStep = false;
+  let stepping = false;
+  const w = bootWakeHost({
+    rings,
+    serviceRings: () => {
+      served++;
+      if (stepping) servedInStep++;
+      rings.posted = false;
+    },
+    onStep: () => {
+      if (!midStep) return;
+      stepping = true;
+      rings.posted = true;
+      rings.onPosted();
+      stepping = false;
+    },
   });
-  host.pumpQueryWake();
-  host.pumpQueryWake();
+  w.frame();
   assert.equal(rings.arms, 1, 'armed once');
   rings.posted = true;
   rings.onPosted();
   assert.equal(served, 1, 'the post was answered');
   assert.equal(rings.arms, 2, 'and the wake armed again');
 
-  state._inStep = true;
-  rings.posted = true;
-  rings.onPosted();
-  assert.equal(served, 1, 'not answered mid-step');
-  state._inStep = false;
-  host.pumpQueryWake();
-  assert.equal(served, 2, 'the pump after the step answered it');
+  midStep = true;
+  const servedBefore = served;
+  w.frame();
+  assert.equal(servedInStep, 0, 'not answered mid-step');
+  assert.equal(served, servedBefore + 1, 'the pump after the step answered it');
   assert.equal(rings.arms, 3);
 });
 
 test('no query ring (no type defines onPhysicsQuery): the pump arms nothing for it', () => {
-  const rings = fakeRings();
-  const { host } = loadWakeLoop({ _inStep: false, box2dReady: true, queryRingSab: null }, () => {}, rings, () => {});
-  host.pumpQueryWake();
+  const rings = fakeRings(null);
+  const w = bootWakeHost({ rings });
+  w.frame();
   assert.equal(rings.arms, 0);
 });

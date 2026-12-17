@@ -316,8 +316,8 @@ Two things change what a kernel measures, apart from the code under test:
   gap (MinimalTick: spatial −16 to −20 %, pre-render −16 to −23 % in source). Node 22's V8 does not show
   this; a claim about import forms needs Chrome. A `methodVariant.mjs` variant compiles a method with its
   imports as closure parameters, the bundle's form, so in Chrome it differs from the shipped source
-  before any edit. `tests/node/importAliases.test.js` holds the two limits (no alias inside an import
-  cycle, none of an export its module reassigns).
+  before any edit. The lint's `weed/safe-import-alias` (`scripts/eslint/`) holds the two limits (no alias
+  inside an import cycle, none of a `let` or `var` export).
 - **Merged copies inside hot loops.** Moving the setup of three packers into a shared helper cost the loops
   10 to 30 %, and a loop-invariant `if (turned)` cost 21.6 % with the other branch untouched (R8). Before
   merging copies inside a hot loop, time HEAD against the tree in one process (`kernelAb.mjs`).
