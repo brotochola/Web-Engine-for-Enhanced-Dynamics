@@ -9,6 +9,8 @@
 //   effects.js   the shot, its flash, the blood
 //   policia.js   the police after the player by its stars (busqueda.js: the game's state)
 //   hud.js       the stars, the health, the weapon and the kills on the screen
+//   tienda.js    the shop after dying: weapons, bullets and allies, bought with the money (all that a death leaves)
+//   aliados.js   the allies (Aliado), near the player: money first, then the police, then the people (Z close, X free)
 //   poblacion.js people and cars far from the view go, new ones come in just out of view
 //
 // URL: what the Buenos Aires demo reads (?hour, ?people, ?resolution, ?backend=webgpu, ?focus=x,y: where the player
@@ -36,6 +38,9 @@ import { bigBlastLayers, bigBlastTextures } from '../bigBlastScene/bigBlast.js';
 import { goreLayers } from '../lpcBlastScene/gore.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
 import { Hud } from './hud.js';
+import { Tienda } from './tienda.js';
+import { Aliado, ALLY_ACTIONS, ALLY_ASSETS, ALLY_CHARACTERS } from './aliados.js';
+import { MAX_ALLIES } from './armas.js';
 import { Minimapa } from './minimapa.js';
 import { Poblacion } from './poblacion.js';
 
@@ -66,6 +71,11 @@ const POLICE_ASSETS = Object.fromEntries(
   POLICE_CHARACTERS.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(POLICE_ACTIONS) }]),
 );
 
+/** The allies' characters, with the guns' poses and the punches (aliados.js). */
+const ALLY_LPC = Object.fromEntries(
+  ALLY_CHARACTERS.map((name, k) => [ALLY_ASSETS[k], { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(ALLY_ACTIONS) }]),
+);
+
 /** The player's .lpc character (demos/img/lpc): ?personaje=m01 to w21, or a police one. */
 const PLAYER_ASKED = String(WEED.params?.get('personaje') ?? '');
 const PLAYER_FILE = /^(m\d\d|w\d\d|police(-classic)?-(man|woman))$/.test(PLAYER_ASKED) ? PLAYER_ASKED : 'm01';
@@ -78,7 +88,7 @@ const NAV_CELL = 32;
 const GORE_PARTICLES = 32768;
 
 /** How the game's help line reads. */
-const HELP = 'WASD caminar · Shift correr · clic disparar o tirar · 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov · E subir o bajar de un auto · WASD o flechas manejar · Espacio freno de mano · rueda zoom';
+const HELP = 'WASD caminar · Shift correr · clic disparar, tirar o pegar · 0 piñas 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov (las que compraste) · Z aliados cerca · X aliados libres · E auto · Espacio freno de mano · rueda zoom';
 
 const _way = { x: 0, y: 0 };
 
@@ -123,6 +133,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     LpcCharacters: {
       ...CIVILIAN_ASSETS,
       ...POLICE_ASSETS,
+      ...ALLY_LPC,
       [PLAYER_CHARACTER]: { url: `/demos/img/lpc/${PLAYER_FILE}.lpc`, excludedActions: allActionsBut(PLAYER_ACTIONS) },
     },
   };
@@ -157,6 +168,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Patrullero, MAX_PATROLS],
     // The crowd round the camera (poblacion.js).
     [Poblacion, 1],
+    // The allies hired in the shop (aliados.js, tienda.js).
+    [Aliado, MAX_ALLIES],
   ];
 
   zoomTarget = START_ZOOM;
@@ -167,6 +180,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
   /** The HUD (hud.js), null until create(); and when it next reads the game's state. */
   hud = null;
   nextHud = 0;
+  /** The shop (tienda.js), null until create(). */
+  tienda = null;
   /** The minimap (minimapa.js), null until create(); drawn once the houses block the grid. */
   minimap = null;
   /** The page's own keydown listener for Shift+S (shiftS), null until create(). */
@@ -222,6 +237,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     this.showHelp();
     if (typeof document !== 'undefined') {
       this.hud = new Hud();
+      this.tienda = new Tienda();
       this.minimap = new Minimapa();
     }
     this.letShiftSThrough();
@@ -234,6 +250,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     if (this.hud && now >= this.nextHud) {
       this.nextHud = now + 100;
       this.hud.update();
+      this.tienda?.update();
       if (this.minimap) {
         if (!this.minimap.base && this.housesBlocked) this.minimap.build();
         this.minimap.update();
@@ -303,6 +320,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     this.help = null;
     this.hud?.remove();
     this.hud = null;
+    this.tienda?.remove();
+    this.tienda = null;
     this.minimap?.remove();
     this.minimap = null;
     if (this.shiftKeys) window.removeEventListener('keydown', this.shiftKeys);

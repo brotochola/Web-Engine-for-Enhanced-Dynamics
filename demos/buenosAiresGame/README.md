@@ -13,7 +13,9 @@ Open it from the demo menu (Buenos Aires: el juego), or `demos/index.html?scene=
 | WASD | walk; in a car (or the arrows), throttle, reverse and steer, as in Car Scene |
 | Shift | run (2.2 times the walk) |
 | Left button | shoot or throw where the pointer is (aim at the body: the shot goes to the floor under it) |
-| 1 to 7 | the weapon: pistol, AK-47, M16, shotgun, bazooka, grenade, molotov (all from the start, no end of bullets) |
+| 1 to 7 | the weapon: pistol, AK-47, M16, shotgun, bazooka, grenade, molotov (those bought this life; with no bullets, the fists) |
+| 0 | the fists (a jab and a cross: three punches kill) |
+| Z / X | the allies: close by and attacking nobody / free |
 | E | get in the nearest car (any: driving, parked, a police car); E again gets out by the driver's door |
 | Space | the hand brake |
 | Wheel | zoom |
@@ -76,8 +78,8 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   entity a flight) flies it every frame: the people tick only every 30. A dying body on the floor slides to a stop on its
   damping alone, with no push of its own (held for 30 frames, a push sent it back and forth).
 - The dead leave money (`plata.js`, Predator's bill): a civilian now and then ($5 to $60), an officer always ($40 to
-  $120). Walking or driving over it picks it up; it fades after a minute. The HUD shows the money. Dying costs 10 % of
-  it (the hospital).
+  $120). Walking or driving over it picks it up; it fades after a minute. The HUD shows the money. Dying loses everything
+  else (the weapons, the bullets, the allies), and the shop opens (below).
 - People catch fire (`quemados.js`): in a molotov's fire, or out past a blast's dead (to 3.3 fireball radii, one in
   two). A fire (`Llamas`, one entity each, every frame) rides on the person: flames, smoke, a light and black soot that
   falls and stays on the floor. It runs about in a panic (`panic_run`), turning now and then and from walls, darker the
@@ -148,3 +150,17 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).
 
 Test: `demos/tests/buenosAiresGame.test.js` (`npm run test:demos`).
+
+## The shop and the allies (tienda.js, aliados.js)
+
+A roguelite: each life starts bare-handed, and dying keeps only the money. After the death the shop opens (HTML over
+the game): a weapon comes with one pack of bullets, bullets are sold a pack at a time, a grenade or a bottle is one.
+Allies are hired by weapon (pistol, AK-47, M16, shotgun, bazooka, or bare-handed), up to 999, and their bullets bought a
+pack per ally. "Volver a la calle" lets the player out at home with the squad round them.
+
+An ally (Aliado, a person with its own AliadoFSM) keeps within its own room of the player (45 to 110 px), going back
+along the flowfield to the player that the police use, and steps away when too near. Free (X), it goes off for money
+on the floor first (the player's at once), then an officer, then a civilian, shooting from its weapon's reach along a
+clear line (round the side when blocked) or punching when out of bullets. The farther from the player, the likelier it
+goes back; past 560 px it surely does. Close (Z), it follows and attacks nobody. Its kills and blasts are the player's
+(the stars); the player's and the squad's bullets do not hurt it, four of anyone else's kill it.

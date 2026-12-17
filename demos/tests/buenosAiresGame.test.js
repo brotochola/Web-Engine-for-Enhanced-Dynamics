@@ -81,6 +81,7 @@ test('with a gun every pose plays that gun\'s action; with empty hands, the plai
     for (const pose of Object.values(POSE)) {
       const { action } = actionOf(weapon.anim, pose, out);
       if (pose === POSE.THROW) assert.equal(action, 'throw');
+      else if (pose === POSE.PUNCH) assert.equal(action, 'jab');
       else if (weapon.anim) assert.ok(action.startsWith(`${weapon.anim}_`), `${weapon.name}: ${action}`);
       else assert.ok(['idle', 'walk', 'run'].includes(action), `${weapon.name}: ${action}`);
       assert.ok(PLAYER_ACTIONS.includes(action), `the player loads ${action}`);
@@ -256,4 +257,57 @@ test('one entity runs the garage and four missions, each with a name, and their 
   for (const column of ['tallerX', 'kind', 'offerX', 'goalX', 'target', 'endsAtMs', 'notice']) assert.ok(MisionState.ARRAY_SCHEMA[column], column);
   assert.ok(TALLER_COST > 0);
   assert.ok(CivilState.ARRAY_SCHEMA.keep, 'a mission\'s person is not sent home by the crowd');
+});
+
+test('the shop after dying: weapons with a pack, bullets by the pack, allies by weapon up to 999, never past the money', async () => {
+  const { buyWeapon, buyAmmo, buyAllies, buyAllyAmmo, allyPrice, packPrice, squadSize } = await import('../buenosAiresGame/tienda.js');
+  const { FISTS, ALLY_WEAPONS, ALLY_PRICE, MAX_ALLIES } = await import('../buenosAiresGame/armas.js');
+  const { PartidaState: P } = await import('../buenosAiresGame/busqueda.js');
+  const saved = {};
+  for (const key of Object.keys(P.ARRAY_SCHEMA)) {
+    saved[key] = P[key];
+    P[key] = new P.ARRAY_SCHEMA[key](1);
+  }
+  try {
+    P.money[0] = 1000;
+    assert.equal(buyAmmo(0, 1), false, 'no bullets for a gun it lacks');
+    assert.ok(buyWeapon(0, 1), 'the AK-47');
+    assert.equal(P.ammo1[0], WEAPONS[1].pack);
+    assert.equal(P.money[0], 1000 - WEAPONS[1].price);
+    assert.equal(buyWeapon(0, 1), false, 'not twice');
+    assert.ok(buyAmmo(0, 5), 'a grenade, the weapon with it');
+    assert.ok((P.owned[0] & (1 << 5)) !== 0);
+    assert.equal(buyWeapon(0, 4), false, 'the bazooka costs more than is left');
+    const left = P.money[0];
+    assert.ok(buyAllies(0, FISTS, 1));
+    assert.equal(P.money[0], left - ALLY_PRICE);
+    assert.equal(allyPrice(0), ALLY_PRICE + WEAPONS[0].price + packPrice(0));
+    P.money[0] = 10_000_000;
+    assert.ok(buyAllies(0, 0, 10));
+    assert.equal(P.squad0[0], 10);
+    assert.equal(P.squadAmmo0[0], WEAPONS[0].pack);
+    assert.ok(buyAllyAmmo(0, 0));
+    assert.equal(P.squadAmmo0[0], WEAPONS[0].pack * 2, 'a pack more each');
+    assert.ok(buyAllies(0, ALLY_WEAPONS - 1, 5000), 'as many as fit');
+    assert.equal(squadSize(0), MAX_ALLIES);
+    assert.equal(buyAllies(0, FISTS, 1), false, 'no more than 999');
+  } finally {
+    for (const key of Object.keys(saved)) P[key] = saved[key];
+  }
+});
+
+test('the allies: their own class and state machine, on the player\'s side, with the guns\' poses and the punches', async () => {
+  const { Aliado, AliadoFSM, ALLY_ACTIONS, ALLY_ASSETS } = await import('../buenosAiresGame/aliados.js');
+  const { BandoState } = await import('../buenosAiresGame/busqueda.js');
+  const { MAX_ALLIES } = await import('../buenosAiresGame/armas.js');
+  assert.deepEqual(Object.keys(AliadoFSM.states).sort(), ['PELEAR', 'PLATA', 'SEGUIR', 'VOLVER']);
+  assert.ok(Aliado.components.includes(AliadoFSM) && Aliado.components.includes(BandoState));
+  assert.equal(typeof Aliado.tickAll, 'function');
+  assert.equal(new Map(BuenosAiresGameScene.entities).get(Aliado), MAX_ALLIES);
+  for (const action of ['jab', 'cross', 'pistol_aim', 'ak47_shoot', 'bazooka_run', 'die_shot_gut']) assert.ok(ALLY_ACTIONS.includes(action), action);
+  for (const asset of ALLY_ASSETS) {
+    assert.ok(BuenosAiresGameScene.assets.LpcCharacters[asset], asset);
+    assert.ok(PEOPLE.includes(asset), `${asset}'s body is one of PEOPLE`);
+  }
+  assert.ok(PLAYER_ACTIONS.includes('jab') && PLAYER_ACTIONS.includes('cross'), 'the player punches');
 });

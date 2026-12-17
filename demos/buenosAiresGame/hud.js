@@ -4,10 +4,11 @@
 // ConduccionState and DanoState) and touches the page only when something it shows changed.
 
 import { AutoState } from '../buenosAiresScene/town.js';
-import { PartidaState, partida } from './busqueda.js';
+import { ALLY_MODE, AMMO, PartidaState, partida } from './busqueda.js';
 import { JugadorState, ConduccionState } from './jugador.js';
 import { DanoState } from './vidaAuto.js';
-import { WEAPONS } from './armas.js';
+import { FISTS, WEAPONS } from './armas.js';
+import { alliesUp } from './aliados.js';
 import { MISSION, MISSION_NAMES, MisionState, NOTICE, misiones } from './misiones.js';
 
 const { Time, Transform } = WEED;
@@ -46,7 +47,7 @@ function bar(parent, label, color) {
 
 export class Hud {
   /** What it shows now, so it writes the page only on a change (NaN: nothing shown yet). */
-  shown = { stars: NaN, health: NaN, car: NaN, weapon: NaN, kills: NaN, dead: NaN, money: NaN, notice: '', mission: '' };
+  shown = { stars: NaN, health: NaN, car: NaN, weapon: '', kills: NaN, dead: NaN, money: NaN, allies: '', notice: '', mission: '' };
 
   constructor() {
     const box = document.createElement('div');
@@ -72,8 +73,9 @@ export class Hud {
     this.weapon = document.createElement('div');
     this.kills = document.createElement('div');
     this.money = document.createElement('div');
+    this.allies = document.createElement('div');
     Object.assign(this.money.style, { color: '#7ee07e', fontWeight: 'bold', fontSize: '16px' });
-    for (const line of [this.money, this.weapon, this.kills]) {
+    for (const line of [this.money, this.weapon, this.allies, this.kills]) {
       line.style.marginTop = '6px';
       box.appendChild(line);
     }
@@ -192,7 +194,7 @@ export class Hud {
       shown.health = health;
       this.health.fill.style.width = `${health}%`;
     }
-    const dead = health <= 0 ? 1 : 0;
+    const dead = health <= 0 && PartidaState.shop[p] !== 1 ? 1 : 0;
     if (dead !== shown.dead) {
       shown.dead = dead;
       this.dead.style.display = dead ? 'block' : 'none';
@@ -208,10 +210,19 @@ export class Hud {
     }
     if (alive) {
       const weapon = inCar ? ConduccionState.weapon[player] : JugadorState.weapon[player];
-      if (weapon !== shown.weapon && weapon < WEAPONS.length) {
-        shown.weapon = weapon;
-        this.weapon.textContent = `${weapon + 1} · ${WEAPONS[weapon].name}`;
+      const ammo = weapon < WEAPONS.length ? PartidaState[AMMO[weapon]][p] : 0;
+      const text = weapon >= FISTS ? '0 · piñas' : `${weapon + 1} · ${WEAPONS[weapon].name} · ${ammo > 0 ? `${ammo} balas` : 'sin balas: piñas'}`;
+      if (text !== shown.weapon) {
+        shown.weapon = text;
+        this.weapon.textContent = text;
       }
+    }
+    const up = alliesUp();
+    const allies = up > 0 ? `Aliados: ${up} · ${PartidaState.allyMode[p] === ALLY_MODE.CERCA ? 'cerca (Z)' : 'libres (X)'}` : '';
+    if (allies !== shown.allies) {
+      shown.allies = allies;
+      this.allies.textContent = allies;
+      this.allies.style.display = allies ? '' : 'none';
     }
     const kills = PartidaState.kills[p];
     if (kills !== shown.kills) {

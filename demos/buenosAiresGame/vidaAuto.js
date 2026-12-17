@@ -2,7 +2,7 @@
 // (explosion.js) can hurt cars without importing danos.js, which imports explosion.js.
 
 import { AutoState } from '../buenosAiresScene/town.js';
-import { playerIndex } from './busqueda.js';
+import { byPlayerSide, playerIndex } from './busqueda.js';
 
 const { Component, Transform } = WEED;
 
@@ -25,9 +25,9 @@ export const BURN_PER_S = 0.035;
 /** A car's blast. */
 export const CAR_BLAST = { radius: 30, particles: 1000 };
 
-/** Whether a bullet or a rocket of `ownerId` is the player's. */
+/** Whether a bullet or a rocket of `ownerId` is the player's (or an ally's: theirs is the player's doing). */
 export function fromPlayer(ownerId) {
-  return ownerId >= 0 && ownerId === playerIndex();
+  return byPlayerSide(ownerId);
 }
 
 /** Whether `other`, what a car crashed into, is the player's car (a player on foot run over is not the player's doing). */

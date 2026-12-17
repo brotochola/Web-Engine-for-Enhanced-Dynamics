@@ -44,11 +44,78 @@ export class PartidaState extends Component {
     money: Uint32Array,
     /** When the police may set up their next roadblock (Time.simNowMs). */
     roadblockAtMs: Float32Array,
+    // This life's things (tienda.js sells them; dying loses them all, the money stays): the weapons the player has (bit
+    // k: armas.js's WEAPONS[k]) and the bullets of each (a grenade or a bottle is one).
+    owned: Uint8Array,
+    ammo0: Uint32Array,
+    ammo1: Uint32Array,
+    ammo2: Uint32Array,
+    ammo3: Uint32Array,
+    ammo4: Uint32Array,
+    ammo5: Uint32Array,
+    ammo6: Uint32Array,
+    /** 1 while the shop is open (the player is dead and buying): the main thread's tienda.js shows it and closes it. */
+    shop: Uint8Array,
+    /** The allies' mode (ALLY_MODE), Z and X. */
+    allyMode: Uint8Array,
+    // The squad bought in the shop, by weapon (squad0..4 armas.js's WEAPONS 0 to 4, squadFists none) and the bullets
+    // each of them carries: they come out with the player when the shop closes (aliados.js's spawnSquad).
+    squad0: Uint16Array,
+    squad1: Uint16Array,
+    squad2: Uint16Array,
+    squad3: Uint16Array,
+    squad4: Uint16Array,
+    squadFists: Uint16Array,
+    squadAmmo0: Uint32Array,
+    squadAmmo1: Uint32Array,
+    squadAmmo2: Uint32Array,
+    squadAmmo3: Uint32Array,
+    squadAmmo4: Uint32Array,
   };
 }
 
-/** Coming back after dying costs this share of the money (the hospital's bill). */
-export const HOSPITAL_SHARE = 0.1;
+/** Whose side an entity is on: 1 for the player's allies (aliados.js's Aliado), whose doing is the player's. */
+export class BandoState extends Component {
+  static ARRAY_SCHEMA = {
+    ally: Uint8Array,
+  };
+}
+
+/** Whether `owner` (a bullet's or a rocket's) is the player or one of the player's allies. */
+export function byPlayerSide(owner) {
+  return owner >= 0 && (owner === playerIndex() || (BandoState.ally[owner] === 1 && Transform.active[owner] === 1));
+}
+
+/** The allies' modes (facu, 2026-12-17): free (money, then the police, then the people) or close by doing nothing. */
+export const ALLY_MODE = Object.freeze({ LIBRE: 0, CERCA: 1 });
+
+/** PartidaState's column of the bullets of weapon k. */
+export const AMMO = Object.freeze(['ammo0', 'ammo1', 'ammo2', 'ammo3', 'ammo4', 'ammo5', 'ammo6']);
+/** PartidaState's columns of the squad with weapon k (WEAPONS 0 to 4), and of the bullets each carries. */
+export const SQUAD = Object.freeze(['squad0', 'squad1', 'squad2', 'squad3', 'squad4']);
+export const SQUAD_AMMO = Object.freeze(['squadAmmo0', 'squadAmmo1', 'squadAmmo2', 'squadAmmo3', 'squadAmmo4']);
+
+/** Whether the player has weapon k this life. */
+export function hasWeapon(k) {
+  const p = partida();
+  return p >= 0 && (PartidaState.owned[p] & (1 << k)) !== 0;
+}
+
+/** Weapon k's bullets left. */
+export function ammoOf(k) {
+  const p = partida();
+  return p < 0 || k >= AMMO.length ? 0 : PartidaState[AMMO[k]][p];
+}
+
+/** One of weapon k's bullets is spent: false when there was none. */
+export function spendAmmo(k) {
+  const p = partida();
+  if (p < 0 || k >= AMMO.length) return false;
+  const column = PartidaState[AMMO[k]];
+  if (column[p] === 0) return false;
+  column[p]--;
+  return true;
+}
 
 let station = -1;
 let stationType = -1;
@@ -139,11 +206,18 @@ export function addMoney(amount) {
   return after;
 }
 
-/** The player comes back (from the hospital: HOSPITAL_SHARE of the money): full health, nobody after them. */
+/**
+ * The player died (facu, 2026-12-17: a roguelite): this life's weapons, bullets and squad are lost, the money stays;
+ * full health, nobody after them.
+ */
 export function startOver() {
   const p = partida();
   if (p < 0) return;
-  PartidaState.money[p] = Math.floor(PartidaState.money[p] * (1 - HOSPITAL_SHARE));
+  PartidaState.owned[p] = 0;
+  for (const column of AMMO) PartidaState[column][p] = 0;
+  for (const column of SQUAD) PartidaState[column][p] = 0;
+  for (const column of SQUAD_AMMO) PartidaState[column][p] = 0;
+  PartidaState.squadFists[p] = 0;
   PartidaState.health[p] = 1;
   PartidaState.heat[p] = 0;
   PartidaState.stars[p] = 0;

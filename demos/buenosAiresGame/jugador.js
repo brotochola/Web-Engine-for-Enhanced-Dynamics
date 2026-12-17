@@ -1,5 +1,5 @@
-// The player: on foot (Jugador), an .lpc character that walks with WASD, aims with the mouse, shoots or throws with its
-// left button and picks its weapon with the number keys (armas.js);
+// The player: on foot (Jugador), an .lpc character that walks with WASD, aims with the mouse, shoots, throws or punches
+// with its left button and picks its weapon with the number keys (armas.js: those it bought this life, 0 the fists);
 // at the wheel (AutoJugador), any car of the barrio. E next to a car gets in: the person is gone and the car is the
 // player's (a driving car or a parked one is taken out of the barrio and an AutoJugador put in its place, the same model at
 // the same pose and speed). E again gets out by the driver's door and leaves the car where it stopped; E next to it takes
@@ -15,11 +15,14 @@ import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import { crashSparks, hitCar, hitPerson } from './effects.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { fromPlayer } from './vidaAuto.js';
-import { Civil, DEATH, SCARE, killCivil, scare, stampLyingBody } from './civil.js';
-import { RESPAWN_MS, WANTED_FOR, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, startOver, wanted } from './busqueda.js';
-import { WEAPONS, fire } from './armas.js';
+import { Civil, DEATH, SCARE, killCivil, punchAt, scare, stampLyingBody } from './civil.js';
+import {
+  BandoState, RESPAWN_MS, WANTED_FOR, ammoOf, hasWeapon, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, spendAmmo, startOver, wanted,
+} from './busqueda.js';
+import { FISTS, WEAPONS, fire } from './armas.js';
 import { AnimFsm, POSE, actionsOf } from './animacion.js';
 import { throwAt, Granada, Molotov } from './arrojables.js';
+import { dismissSquad, readAllyKeys, spawnSquad } from './aliados.js';
 
 const {
   Component, GameObject, RigidBody, Collider, LpcAnimComponent, ShadowCaster, SpriteRenderer, Transform, Keyboard, Mouse,
@@ -55,6 +58,9 @@ const CHEST_TO_FEET = 16;
 const REACH_PX = 26;
 /** Where the driver gets out: this far beside the car's edge (px). */
 const DOOR_GAP = 10;
+/** The fists: a punch this often (ms), this much of a person's health (three punches kill). */
+const PUNCH_EVERY_MS = 420;
+const PUNCH_DAMAGE = 0.36;
 /** The camera's smoothing toward its target, on foot. */
 const FOLLOW_SMOOTH = 0.12;
 
@@ -88,6 +94,8 @@ const HANDBRAKE_SLOW_PER_FRAME = 0.97;
 const EMPTY_CAR_SLOW_PER_FRAME = 0.95;
 
 const _heading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
+/** The fists' poses: empty hands, no aim (animacion.js). */
+const FIST_POSES = { anim: '', thrown: 'fists' };
 const _doing = { moving: false, running: false, aiming: false, firing: false };
 
 /** The nearest car (AutoState.car) whose edge is within REACH_PX of (x, y), other than `except`: its index, or -1. */
@@ -150,8 +158,8 @@ export class Jugador extends GameObject {
   throwToY = 0;
   throwBy = 0;
 
-  /** spawnConfig.weapon: the weapon it holds (an index in WEAPONS; the pistol when none). */
-  onSpawned({ weapon = 0 } = {}) {
+  /** spawnConfig.weapon: the weapon it holds (an index in WEAPONS; the fists, FISTS, when none). */
+  onSpawned({ weapon = FISTS } = {}) {
     const index = this.index;
     LpcAnimComponent.setAsset(index, PLAYER_CHARACTER, 'idle');
     LpcAnimComponent.setFacingFrom(index, 'manual');
@@ -163,7 +171,7 @@ export class Jugador extends GameObject {
     this.collider.radius = PERSON_RADIUS;
     this.collider.visualRange = 0;
     this.personaState.person = 1;
-    JugadorState.weapon[index] = weapon < WEAPONS.length ? weapon : 0;
+    JugadorState.weapon[index] = weapon < WEAPONS.length ? weapon : FISTS;
     this.nextShot = 0;
     this.fired = false;
     this.deadMs = -1;
@@ -191,6 +199,7 @@ export class Jugador extends GameObject {
       Camera.followEntity(this.index, 0, FOLLOW_SMOOTH, dtRatio);
       return;
     }
+    readAllyKeys(Keyboard);
     if (Keyboard.isPressed('e') && this.getIn()) return;
     this.pickWeapon();
     const aiming = Mouse.isButton0Down;
@@ -218,26 +227,39 @@ export class Jugador extends GameObject {
     this.addAcceleration((wantX - RigidBody.vx[index]) * WALK_GRIP, (wantY - RigidBody.vy[index]) * WALK_GRIP);
   }
 
-  /** The number keys: 1 the first weapon of WEAPONS, 2 the second, and so on. */
+  /** The number keys: 1 the first weapon of WEAPONS, 2 the second, and so on, if it has it; 0 the fists. */
   pickWeapon() {
+    if (Keyboard.isPressed('0')) {
+      JugadorState.weapon[this.index] = FISTS;
+      return;
+    }
     for (let k = 0; k < WEAPONS.length; k++) {
-      if (!Keyboard.isPressed(String(k + 1))) continue;
+      if (!Keyboard.isPressed(String(k + 1)) || !hasWeapon(k)) continue;
       JugadorState.weapon[this.index] = k;
       this.nextShot = 0;
       return;
     }
   }
 
+  /** The weapon it uses now: the one in its hand while it has bullets, else its fists (FISTS). */
+  inHand() {
+    const k = JugadorState.weapon[this.index];
+    return k < WEAPONS.length && ammoOf(k) > 0 ? k : FISTS;
+  }
+
   /** Its weapon toward the floor under the body the pointer is on: a shot, a rocket or a throw, as often as it allows. */
   attack() {
     const now = performance.now();
     if (now < this.nextShot) return false;
-    const weapon = WEAPONS[JugadorState.weapon[this.index]];
-    // A gun fires once it is up (its raise played: animacion.js).
-    if (!weapon.thrown && !this.fsm.ready()) return false;
-    this.nextShot = now + weapon.everyMs;
+    const k = this.inHand();
     const toX = Mouse.x;
     const toY = Mouse.y + CHEST_TO_FEET;
+    if (k === FISTS) return this.punch(now, toX, toY);
+    const weapon = WEAPONS[k];
+    // A gun fires once it is up (its raise played: animacion.js).
+    if (!weapon.thrown && !this.fsm.ready()) return false;
+    if (!spendAmmo(k)) return false;
+    this.nextShot = now + weapon.everyMs;
     if (weapon.thrown) {
       // The throw plays; the grenade or the bottle leaves the hand at its `release` event (onAnimationEvent).
       this.throwing = weapon.thrown === 'granada' ? Granada : Molotov;
@@ -262,6 +284,17 @@ export class Jugador extends GameObject {
     return true;
   }
 
+  /** A punch toward (toX, toY): whoever is right there is hit (civil.js's punchAt). */
+  punch(now, toX, toY) {
+    this.nextShot = now + PUNCH_EVERY_MS;
+    const dx = toX - this.x;
+    const dy = toY - this.y;
+    const length = Math.sqrt(dx * dx + dy * dy) || 1;
+    this.fsm.punched(now);
+    if (punchAt(this.index, this.x, this.y, dx / length, dy / length, PUNCH_DAMAGE, true) >= 0) wanted(WANTED_FOR.SHOT);
+    return false;
+  }
+
   /** The throw's `release`: the grenade or the bottle leaves its hand. */
   onAnimationEvent(name) {
     if (name === 'release' && this.throwing) this.letGo();
@@ -273,8 +306,10 @@ export class Jugador extends GameObject {
   }
 
   /**
-   * Dead: it falls (its death plays once) and slides to a stop; RESPAWN_MS later its body stays on the floor and the
-   * player starts over at home, healthy and wanted by nobody.
+   * Dead: it falls (its death plays once) and slides to a stop. RESPAWN_MS later this life's things are lost (the weapons,
+   * the bullets, the allies: the money stays, busqueda.js's startOver) and the shop opens (tienda.js, on the main
+   * thread). Once it closes, its body stays on the floor and the player starts over at home, healthy and wanted by nobody,
+   * with what it bought and the squad it hired (aliados.js).
    */
   dead(deltaMs) {
     const index = this.index;
@@ -285,19 +320,29 @@ export class Jugador extends GameObject {
       LpcAnimComponent.play(index, PLAYER_DEATH, false);
     }
     this.addAcceleration(-RigidBody.vx[index] * 4, -RigidBody.vy[index] * 4);
+    const before = this.deadMs;
     this.deadMs += deltaMs;
     if (this.deadMs < RESPAWN_MS) return;
     const p = partida();
     if (p < 0) return;
+    if (before < RESPAWN_MS) {
+      startOver();
+      dismissSquad();
+      PartidaState.shop[p] = 1;
+      return;
+    }
+    if (PartidaState.shop[p] === 1) return;
     // Its body, lying on its back, back from where it faced.
     const side = LpcAnimComponent.directionName(index);
     const fallX = side === 'left' ? 1 : side === 'right' ? -1 : 0;
     const fallY = side === 'up' ? 1 : side === 'down' ? -1 : 0;
     stampLyingBody(PLAYER_CHARACTER, true, this.x, this.y, fallX, fallY || (fallX ? 0 : -1), PLAYER_SCALE);
-    startOver();
-    const weapon = JugadorState.weapon[index];
+    // The best weapon it bought in hand (the last of WEAPONS with bullets), else the fists.
+    let weapon = FISTS;
+    for (let k = 0; k < WEAPONS.length; k++) if (hasWeapon(k) && ammoOf(k) > 0 && !WEAPONS[k].thrown) weapon = k;
     this.despawn();
     Jugador.spawn({ x: PartidaState.homeX[p], y: PartidaState.homeY[p], weapon });
+    spawnSquad(PartidaState.homeX[p], PartidaState.homeY[p]);
   }
 
   /**
@@ -312,7 +357,8 @@ export class Jugador extends GameObject {
     const speed = Math.sqrt(vx * vx + vy * vy);
     const moving = speed > 4;
     const running = speed > WALK_SPEED * 1.3;
-    const weapon = WEAPONS[JugadorState.weapon[index]];
+    const k = this.inHand();
+    const weapon = k === FISTS ? FIST_POSES : WEAPONS[k];
     if (aiming) LpcAnimComponent.setFacing(index, Math.atan2((Mouse.y + CHEST_TO_FEET - this.y) / META.SYN, Mouse.x - this.x));
     else if (moving) LpcAnimComponent.setFacing(index, Math.atan2(vy / META.SYN, vx));
     _doing.moving = moving;
@@ -512,7 +558,8 @@ export class AutoJugador extends Auto {
     const index = this.index;
     const vx = RigidBody.vx[index];
     const vy = RigidBody.vy[index];
-    if (vx * vx + vy * vy >= RUN_OVER_SPEED * RUN_OVER_SPEED) {
+    // The player's allies are pushed, never run over.
+    if (vx * vx + vy * vy >= RUN_OVER_SPEED * RUN_OVER_SPEED && BandoState.ally[other] !== 1) {
       killCivil(other, vx, vy, DEATH.PUSHED);
     } else if (firstContact) {
       RigidBody.vx[other] += vx * PUSH_SHARE;
@@ -525,6 +572,7 @@ export class AutoJugador extends Auto {
     const index = this.index;
     let forward = 0;
     let turn = 0;
+    readAllyKeys(Keyboard);
     // Car Scene's controls: W or up throttle, S or down reverse at the same force, A/D or the arrows steer.
     const ahead = Keyboard.isDown('w') || Keyboard.isDown('arrowup');
     const back = Keyboard.isDown('s') || Keyboard.isDown('arrowdown');

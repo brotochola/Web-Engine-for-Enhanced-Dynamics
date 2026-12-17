@@ -14,7 +14,7 @@ import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { metresPerWorldPx } from '../buenosAiresScene/traffic.js';
 import { blownParts, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { DEATH_BLOOD, DEATH_DROPS, DROP_SCALE, hitPerson } from './effects.js';
-import { hurtPlayer, killed, playerHealth, playerIndex } from './busqueda.js';
+import { BandoState, hurtPlayer, killed, playerHealth, playerIndex } from './busqueda.js';
 import { dropMoney } from './plata.js';
 
 const {
@@ -25,6 +25,7 @@ const {
 const NEAR_SCARE = new Int32Array(1024);
 /** Ids out of Grid.overlapCircle (nothing allocated a call). */
 const NEAR_COVER = new Int32Array(1024);
+const NEAR_PUNCH = new Int32Array(64);
 
 const two = (k) => String(k).padStart(2, '0');
 /** demos/img/lpc's everyday people: 22 men and 21 women, a man and a woman in turn. */
@@ -418,6 +419,7 @@ export function scare(x, y, kind, byPlayer = true) {
     const i = near[k];
     if (PersonaState.person[i] !== 1 || CivilState.officer[i] === 1 || CivilState.dying[i] === 1) continue;
     if (!(CivilState.maxSpeed[i] > 0)) continue; // not one of ours (the player)
+    if (BandoState.ally[i] === 1) continue; // the player's allies are not scared (aliados.js)
     const dx = Transform.x[i] - x;
     const dy = Transform.y[i] - y;
     const closeness = 1 - Math.sqrt(dx * dx + dy * dy) / radius;
@@ -430,6 +432,50 @@ export function scare(x, y, kind, byPlayer = true) {
     CivilState.threatY[i] = y;
     CivilState.threatMs[i] = now;
   }
+}
+
+/** A punch reaches a body this far ahead of the puncher's feet (px), within PUNCH_REACH_RADIUS of that point. */
+const PUNCH_AHEAD = 9;
+const PUNCH_REACH_RADIUS = 9;
+
+/**
+ * Entity `puncher` at (x, y) punches along (ux, uy) (a unit vector on the screen): the first living person there (not the
+ * puncher, not on `spare`'s side: 1 spares the player's allies and the player, 0 no one) takes `damage` of its health
+ * (CivilState.health, 1 a person) and bleeds; at 0 it dies, thrown back the way of the punch. The player's or an ally's
+ * punch (`byPlayer`) angers who it hits. The one hit, or -1.
+ */
+export function punchAt(puncher, x, y, ux, uy, damage, byPlayer, spare = 1) {
+  const count = Math.min(NEAR_PUNCH.length, Grid.overlapCircle(x + ux * PUNCH_AHEAD, y + uy * PUNCH_AHEAD, PUNCH_REACH_RADIUS, NEAR_PUNCH));
+  const player = playerIndex();
+  for (let k = 0; k < count; k++) {
+    const i = NEAR_PUNCH[k];
+    if (i === puncher || PersonaState.person[i] !== 1 || CivilState.dying[i] === 1) continue;
+    if (i === player) {
+      if (spare === 1) continue;
+      hitPerson(Transform.x[i], Transform.y[i], puncher);
+      hurtPlayer(damage * 0.1);
+      return i;
+    }
+    if (!(CivilState.maxSpeed[i] > 0)) continue;
+    if (spare === 1 && BandoState.ally[i] === 1) continue;
+    hitPerson(Transform.x[i], Transform.y[i], puncher);
+    const health = CivilState.health[i] - damage;
+    CivilState.health[i] = health;
+    if (health <= 0) {
+      killCivil(i, ux, uy, DEATH.SHOT, byPlayer);
+      return i;
+    }
+    RigidBody.addVelocity(i, ux * 60, uy * 60);
+    if (byPlayer && BandoState.ally[i] !== 1) {
+      CivilState.rage[i] = Math.min(1, CivilState.rage[i] + 0.4 * CivilState.courage[i]);
+      CivilState.fear[i] = Math.min(1, CivilState.fear[i] + 0.5 * (1.25 - CivilState.courage[i]));
+      CivilState.threatX[i] = x;
+      CivilState.threatY[i] = y;
+      CivilState.threatMs[i] = Time.simNowMs;
+    }
+    return i;
+  }
+  return -1;
 }
 
 /** Fear, rage and breath for `seconds`; the way to the threat in _way (a unit vector), its distance returned. */

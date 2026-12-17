@@ -8,7 +8,8 @@
 //   AIM         <gun>_aim (standing, the button held)           idle
 //   AIM_WALK    <gun>_aim_walk (moving, aiming)                 walk
 //   SHOOT       <gun>_shoot (standing, firing)                  idle
-//   THROW       1h_slash, once                                  1h_slash, once
+//   THROW       throw, once                                     throw, once
+//   PUNCH       -                                               jab or cross, once (the fists)
 //
 // The poses move as a person would: a shot is from AIM; after the last shot it stays aiming a moment (AIM_HOLD_MS)
 // before it lowers the gun and walks or stands again; a throw is played to its end before anything else. When the
@@ -17,13 +18,16 @@
 
 const { LpcAnimComponent } = WEED;
 
-export const POSE = { IDLE: 0, WALK: 1, RUN: 2, AIM: 3, AIM_WALK: 4, SHOOT: 5, THROW: 6, RAISE: 7, LOWER: 8 };
+export const POSE = { IDLE: 0, WALK: 1, RUN: 2, AIM: 3, AIM_WALK: 4, SHOOT: 5, THROW: 6, RAISE: 7, LOWER: 8, PUNCH: 9 };
 
 /** After the button is let go, it keeps aiming this long (ms). */
 export const AIM_HOLD_MS = 450;
 /** A throw shows this long (ms) before the next pose. */
 export const THROW_MS = 660;
 const THROW_ACTION = 'throw';
+/** A punch shows this long (ms); the two punches, one after the other. */
+export const PUNCH_MS = 380;
+export const PUNCHES = Object.freeze(['jab', 'cross']);
 
 /** The action of `pose` with `gun` (an LPC weapon prefix, or '' for empty hands), and whether it is held still. */
 export function actionOf(gun, pose, out) {
@@ -31,6 +35,11 @@ export function actionOf(gun, pose, out) {
   out.loop = true;
   if (pose === POSE.THROW) {
     out.action = THROW_ACTION;
+    out.loop = false;
+    return out;
+  }
+  if (pose === POSE.PUNCH) {
+    out.action = PUNCHES[0];
     out.loop = false;
     return out;
   }
@@ -58,6 +67,7 @@ export function actionsOf(guns) {
   for (const gun of ['', ...guns]) {
     for (const pose of Object.values(POSE)) actions.add(actionOf(gun, pose, out).action);
   }
+  for (const punch of PUNCHES) actions.add(punch);
   return [...actions];
 }
 
@@ -70,6 +80,9 @@ export class AnimFsm {
   gun = '';
   aimUntil = 0;
   throwUntil = 0;
+  punchUntil = 0;
+  /** Punches thrown: they take turns (PUNCHES). */
+  punches = 0;
   action = '';
   out = { action: '', hold: false, loop: true };
 
@@ -78,7 +91,16 @@ export class AnimFsm {
     this.gun = '';
     this.aimUntil = 0;
     this.throwUntil = 0;
+    this.punchUntil = 0;
+    this.punches = 0;
     this.action = '';
+  }
+
+  /** It punched: the punch plays now (the other hand's after the last). */
+  punched(now) {
+    this.punchUntil = now + PUNCH_MS;
+    this.punches++;
+    this.pose = -1; // played again from its first frame, even right after the last one
   }
 
   /** Whether its gun is up (aiming or shooting): no shot while it raises it. */
@@ -98,6 +120,7 @@ export class AnimFsm {
   next(index, now, gun, { moving, running, aiming, firing }) {
     let pose;
     if (now < this.throwUntil) pose = POSE.THROW;
+    else if (now < this.punchUntil) pose = POSE.PUNCH;
     else {
       if (aiming) this.aimUntil = now + AIM_HOLD_MS;
       const stillAiming = aiming || now < this.aimUntil;
@@ -119,8 +142,9 @@ export class AnimFsm {
     if (pose === this.pose && gun === this.gun) return pose;
     this.pose = pose;
     this.gun = gun;
-    const { action, hold, loop } = actionOf(gun, pose, this.out);
-    if (action !== this.action || hold) {
+    const { hold, loop } = actionOf(gun, pose, this.out);
+    const action = pose === POSE.PUNCH ? PUNCHES[this.punches % PUNCHES.length] : this.out.action;
+    if (action !== this.action || hold || pose === POSE.PUNCH) {
       this.action = action;
       LpcAnimComponent.play(index, action, loop);
     }

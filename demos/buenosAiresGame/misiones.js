@@ -2,7 +2,7 @@
 //
 // Places: the garage (Taller), on a street some blocks from home: drive in and stop, and for TALLER_COST it mends and
 // repaints the car; if no officer sees the player then, the stars go to 0. The hospital is home: the player comes back
-// there after dying, and pays HOSPITAL_SHARE of the money (busqueda.js).
+// there after dying and the shop (tienda.js), with the money and nothing else (busqueda.js's startOver).
 //
 // Missions: one is on offer at a time, a yellow light on a sidewalk near the player; walking or driving into it starts
 // it. Each has an objective, a time and a reward:

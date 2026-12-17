@@ -1,4 +1,5 @@
-// The player's weapons, picked with the number keys: all of them from the start, with no end of bullets.
+// The player's weapons, picked with the number keys (0: the fists), those bought in the shop (tienda.js) this life,
+// each with its bullets: with none left, the player punches (as with no weapon at all).
 //
 //   1 pistola    one shot at a time, straight
 //   2 AK-47      fast, and it spreads a little
@@ -14,7 +15,7 @@
 import { PersonaState } from '../buenosAiresScene/town.js';
 import { MUZZLE_FLASH } from './effects.js';
 import { explosion } from './explosion.js';
-import { playerIndex } from './busqueda.js';
+import { byPlayerSide } from './busqueda.js';
 
 const {
   GameObject, Component, RigidBody, Collider, CollisionListener, SpriteRenderer, Transform, BulletPool, Flash, ParticleEmitter, rng,
@@ -25,16 +26,29 @@ export const RIFLE_BULLET = BulletPool.define({ damage: 1, lifespan: 900, speedF
 /** A shotgun's pellet: it flies 0.3 s (about 400 px). */
 export const PELLET = BulletPool.define({ damage: 1, lifespan: 300, speedFactor: { min: 0.8, max: 1.1 } });
 
-/** The weapons in their keys' order (key 1 is the first). */
+/**
+ * The weapons in their keys' order (key 1 is the first). In the shop (tienda.js, facu's prices of 2026-12-17): `price`
+ * the weapon (it comes with one `pack`), `bullet$` each bullet, sold `pack` at a time. A grenade or a bottle is its own
+ * bullet: buying one gives the weapon. An ally (aliados.js) carries one of the first ALLY_WEAPONS and shoots it from
+ * `reach` px.
+ */
 export const WEAPONS = [
-  { name: 'pistola', anim: 'pistol', everyMs: 320, pellets: 1, spread: 0.015, speed: 1400, bullet: RIFLE_BULLET },
-  { name: 'AK-47', anim: 'ak47', everyMs: 100, pellets: 1, spread: 0.07, speed: 1500, bullet: RIFLE_BULLET },
-  { name: 'M16', anim: 'm16', everyMs: 80, pellets: 1, spread: 0.035, speed: 1600, bullet: RIFLE_BULLET },
-  { name: 'escopeta', anim: 'shotgun', everyMs: 750, pellets: 9, spread: 0.3, speed: 1300, bullet: PELLET },
-  { name: 'bazooka', anim: 'bazooka', everyMs: 1100, rocket: true },
-  { name: 'granada', anim: '', everyMs: 700, thrown: 'granada' },
-  { name: 'molotov', anim: '', everyMs: 700, thrown: 'molotov' },
+  { name: 'pistola', anim: 'pistol', everyMs: 320, pellets: 1, spread: 0.015, speed: 1400, bullet: RIFLE_BULLET, price: 100, bullet$: 1, pack: 12, reach: 260 },
+  { name: 'AK-47', anim: 'ak47', everyMs: 100, pellets: 1, spread: 0.07, speed: 1500, bullet: RIFLE_BULLET, price: 600, bullet$: 2, pack: 30, reach: 300 },
+  { name: 'M16', anim: 'm16', everyMs: 80, pellets: 1, spread: 0.035, speed: 1600, bullet: RIFLE_BULLET, price: 700, bullet$: 2, pack: 30, reach: 320 },
+  { name: 'escopeta', anim: 'shotgun', everyMs: 750, pellets: 9, spread: 0.3, speed: 1300, bullet: PELLET, price: 300, bullet$: 3, pack: 8, reach: 150 },
+  { name: 'bazooka', anim: 'bazooka', everyMs: 1100, rocket: true, price: 1500, bullet$: 60, pack: 1, reach: 320 },
+  { name: 'granada', anim: '', everyMs: 700, thrown: 'granada', price: 0, bullet$: 40, pack: 1 },
+  { name: 'molotov', anim: '', everyMs: 700, thrown: 'molotov', price: 0, bullet$: 30, pack: 1 },
 ];
+/** No weapon (or none with bullets): the fists (JugadorState.weapon, an ally's weapon). Key 0. */
+export const FISTS = WEAPONS.length;
+/** The weapons an ally may carry: WEAPONS 0 to 4 (no grenade or bottle). */
+export const ALLY_WEAPONS = 5;
+/** An ally, bare-handed; its weapon is the weapon's price more. */
+export const ALLY_PRICE = 250;
+/** The most allies at once (facu, 2026-12-17). */
+export const MAX_ALLIES = 999;
 
 /**
  * Fire `weapon` from (fromX, fromY), `height` px over the floor, along the unit vector (ux, uy): its bullets, or its
@@ -161,7 +175,7 @@ export class Cohete extends GameObject {
     const i = this.index;
     if (CoheteState.exploded[i] === 1) return;
     CoheteState.exploded[i] = 1;
-    explosion(this.x, this.y, ROCKET_BLAST.radius, ROCKET_BLAST.particles, CoheteState.owner[i] === playerIndex());
+    explosion(this.x, this.y, ROCKET_BLAST.radius, ROCKET_BLAST.particles, byPlayerSide(CoheteState.owner[i]));
     this.despawn();
   }
 }
