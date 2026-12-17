@@ -46,18 +46,23 @@ const hit = Ray.castDir(x, y, Math.cos(angle), Math.sin(angle), 500);
 
 ### `Ray.castWithInfo(xFrom, yFrom, xTo, yTo, maxDist?, mask?, out?, excludeEntity?)`
 
-`excludeEntity` (default `-1`, none) is one entity index to ignore, usually the shooter. Returns `{ hit, entityIndex, distance, hitX, hitY, fixtureIndex }`. On a miss: `hit` is `false`, `entityIndex` and `fixtureIndex` are `-1`, `distance` is `Infinity`, and `hitX`/`hitY` are the end point `xTo`/`yTo`. `fixtureIndex` is the closest `ColliderFixture` slot, or `-1` if the hit is the primary collider shape (or a miss). Without `out`, the object is reused on the next `Ray.castWithInfo()` call. Compound bodies: the DDA still keys the **entity**; the fixture walk picks the closest extra polygon when `Collider.fixtureCount > 0`.
+`excludeEntity` (default `-1`, none) is one entity index to ignore, usually the shooter. Returns `{ hit, entityIndex, distance, hitX, hitY, fixtureIndex, normalX, normalY }`. `normalX`/`normalY` is the unit normal of the surface at the hit, pointing out of the shape, as Box2D's `castRayClosest` gives it: a circle's radius, a box's or a polygon's side, a skin's rounded corner, a chain edge's outer side. On a miss: `hit` is `false`, `entityIndex` and `fixtureIndex` are `-1`, `distance` is `Infinity`, `hitX`/`hitY` are the end point `xTo`/`yTo`, and the normal is `0, 0`. `fixtureIndex` is the closest `ColliderFixture` slot, or `-1` if the hit is the primary collider shape (or a miss). Without `out`, the object is reused on the next `Ray.castWithInfo()` call. Compound bodies: the DDA still keys the **entity**; the fixture walk picks the closest extra polygon when `Collider.fixtureCount > 0`.
 
 ```javascript
 const r = Ray.castWithInfo(gun.x, gun.y, targetX, targetY);
 if (r.hit) {
   spawnBulletHole(r.hitX, r.hitY);
   damageEntity(r.entityIndex);
+  // A bounce: the ray's direction mirrored on the surface.
+  const dx = targetX - gun.x;
+  const dy = targetY - gun.y;
+  const along = dx * r.normalX + dy * r.normalY;
+  bounceTo(r.hitX + dx - 2 * along * r.normalX, r.hitY + dy - 2 * along * r.normalY);
 }
 
 // Result storage you reuse. Create it once (module scope or onSpawned), never inside
 // tick(): a new object per call is the allocation `out` exists to avoid.
-const out = { hit: false, entityIndex: -1, distance: Infinity, hitX: 0, hitY: 0, fixtureIndex: -1 };
+const out = { hit: false, entityIndex: -1, distance: Infinity, hitX: 0, hitY: 0, fixtureIndex: -1, normalX: 0, normalY: 0 };
 Ray.castWithInfo(gun.x, gun.y, targetX, targetY, Infinity, 0xffffffff, out);
 ```
 
@@ -141,6 +146,48 @@ Same as `linecastBetweenEntities` -- returns `{ blocked, entityIndex, distance }
 - `Ray.SHAPE_BOX`, `Ray.SHAPE_CIRCLE`, `Ray.SHAPE_POLYGON`, `Ray.SHAPE_CHAIN`: the `ShapeType` values.
 - `Ray.assertRotCSUnit` (default `false`): warn when `castDir` / `linecastDir` get a non-unit direction.
 - `Ray.collectDetailedStats`, `Ray.beginFrame()`, `Ray.consumeStats()`: engine timing. `consumeStats()` returns a borrowed `{ ms, count }`.
+
+---
+
+## Area queries on the grid (`Grid.queryAABB`, `Grid.overlapCircle`)
+
+`Ray`'s siblings for areas: they read the spatial grid on the calling thread, as `Ray` does, and wait for no worker. They
+take `Box2d.queryAABB`'s and `Box2d.overlapCircle`'s form (an `Int32Array` the caller keeps, a count back), so a query
+moves between Box2D and the grid by one word.
+
+| Call | Returns |
+| --- | --- |
+| `Grid.queryAABB(x0, y0, x1, y1, out, mask?)` | How many entities touch the box (its corners in either order) |
+| `Grid.overlapCircle(x, y, radius, out, mask?)` | How many entities touch the circle |
+
+```javascript
+import { GameObject, Grid, layerMask } from '@weed.js/engine';
+
+const ENEMIES = layerMask([2]);
+
+export class Mine extends GameObject {
+  onSpawned() {
+    this.near = new Int32Array(32);
+  }
+
+  tick() {
+    const count = Grid.overlapCircle(this.x, this.y, 40, this.near, ENEMIES);
+    if (count > 0) this.despawn();
+  }
+}
+```
+
+- Each entity is listed once. The count may exceed `out.length`; the first `out.length` are written. Nothing is allocated.
+- A collider is tested by its **shape**, as Box2D's overlap tests it (`tests/node/gridQueryParity.test.js` checks the two
+  give the same list): a circle, a turned box, a polygon with its skin (`Collider.radius`), each piece of a compound body,
+  a chain's segments. Touching counts; a shape within 0.05 px of the edge (Box2D's tolerance) may go either way. An entity
+  without an active collider (a sprite, a boid) is tested by its position.
+- `queryAABB` lists the shapes in the box, as Box2D's `overlap_box` does. `Box2d.queryAABB` lists the bodies whose
+  bounding box (with Box2D's margin) touches it: those and a few more.
+- `mask` is `Ray`'s layer mask (bit `collisionLayer`, default every layer). A mask of `0` sees nothing, as in Box2D's own
+  filter; `Box2d`'s queries read `0` as every layer.
+- Not tested: the target's `collisionMask` (Box2D also skips a body whose mask leaves out the query's category, layer 0
+  by default; the grid's queries have no category), and the grid lags physics by one or two frames.
 
 ---
 

@@ -9,6 +9,7 @@ import { Grid } from './grid.js';
 import { rayPolygonIntersect, rayRoundedPolygonIntersect } from '../util/utils.js';
 import { MAX_POLYGON_VERTICES, ShapeType } from '../util/configDefaults.js';
 import { ChainPoints } from './chainPoints.js';
+import { NORMAL, hitNormal } from './rayNormal.js';
 import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 // The ray being traced, and the hits, live in typed arrays (E-85). _traverseGrid,
@@ -102,6 +103,8 @@ export class Ray {
     hitX: 0,
     hitY: 0,
     fixtureIndex: -1,
+    normalX: 0,
+    normalY: 0,
   };
   static _lastFixtureIndex = -1;
   static _tempLinecastResult = {
@@ -312,8 +315,9 @@ export class Ray {
    * @param {number} mask - Collision layer bitmask (default 0xFFFFFFFF = hit all layers)
    * @param {Object} [out] - Optional stable output object. Defaults to a borrowed static object.
    * @param {number} [excludeEntity=-1] - Entity index to ignore (shooter).
-   * @returns {Object} { hit, entityIndex, distance, hitX, hitY, fixtureIndex }
-   *   fixtureIndex is the closest ColliderFixture, or -1 if the hit is the primary shape.
+   * @returns {Object} { hit, entityIndex, distance, hitX, hitY, fixtureIndex, normalX, normalY }
+   *   fixtureIndex is the closest ColliderFixture, or -1 if the hit is the primary shape. normalX, normalY: the unit
+   *   normal of the surface at the hit, out of the shape (Box2D's castRayClosest normal); 0, 0 on a miss.
    *   Borrowed by default: consume immediately or pass `out` if you need to store it.
    *
    * @example
@@ -360,6 +364,8 @@ export class Ray {
     info.hitX = xTo;
     info.hitY = yTo;
     info.fixtureIndex = -1;
+    info.normalX = 0;
+    info.normalY = 0;
 
     // Calculate ray direction and length
     const dx = xTo - xFrom;
@@ -394,6 +400,9 @@ export class Ray {
       info.hitX = xFrom + dirX * distance;
       info.hitY = yFrom + dirY * distance;
       info.fixtureIndex = TRAVERSE_HIT[1];
+      hitNormal(hitE, info.fixtureIndex, info.hitX, info.hitY);
+      info.normalX = NORMAL[0];
+      info.normalY = NORMAL[1];
     }
 
     return info;
