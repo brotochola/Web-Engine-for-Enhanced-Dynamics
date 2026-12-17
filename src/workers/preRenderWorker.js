@@ -254,6 +254,10 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueAnimClock = null;
         // LW-6: each queue slot's light pass inputs for the lighting worker (QUEUE_LIGHT doubles; empty: none).
         this.renderQueueLightInputBuffers = [EMPTY_F64, EMPTY_F64];
+        // N-684: each queue slot's particle clock (renderQueueLayout's RENDER_QUEUE_PARTICLE_CLOCK_OFFSET; empty: none),
+        // and the one being written (_writeParticleClock).
+        this.renderQueueParticleClockBuffers = [EMPTY_F64, EMPTY_F64];
+        this.renderQueueParticleClock = EMPTY_F64;
 
         // Sync buffer for coordination: [readyFrame, consumedFrame, begun frame (LW-6)]
         this.renderQueueSync = null;
@@ -798,6 +802,7 @@ class PreRenderWorker extends AbstractWorker {
                 this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
                 this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
                 this.renderQueueLightInputBuffers[bufIdx] = camViews && camViews.lightInputs ? camViews.lightInputs : EMPTY_F64;
+                this.renderQueueParticleClockBuffers[bufIdx] = camViews && camViews.particleClock ? camViews.particleClock : EMPTY_F64;
             }
 
             // Set initial write buffer (will be updated each frame)
@@ -1091,6 +1096,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueuePoseReady = this.renderQueuePoseReadyBuffers[bufferIdx];
         this.renderQueueStamp = this.renderQueueStampBuffers[bufferIdx];
         this.renderQueueAnimClock = this.renderQueueAnimClockBuffers[bufferIdx];
+        this.renderQueueParticleClock = this.renderQueueParticleClockBuffers[bufferIdx];
 
         // Swap custom layer write buffers in sync
         const entries = this._customLayerEntries;
@@ -1200,6 +1206,32 @@ class PreRenderWorker extends AbstractWorker {
         v[QUEUE_LIGHT.PIECES] = this._emitPieceInstances;
     }
 
+    /**
+     * N-684. The frame's particle clock into its queue slot (renderQueueLayout.js RENDER_QUEUE_PARTICLE_CLOCK_OFFSET): the
+     * least of the logic workers' frame clocks (latencyStamp.js logicDone), read right before the collect reads the
+     * poses those frames wrote. The renderer draws the frame's particles at it, so the particles a follower (or a tick)
+     * emitted in a logic frame whose poses the collect did not read yet are not born in this frame: their entity is drawn
+     * where it was. The frame chain's count, loaded first, orders these reads after the logic frames' stores. NaN while a
+     * logic worker has no frame out, or with no logic worker: the renderer draws at its own clock.
+     */
+    _writeParticleClock() {
+        const out = this.renderQueueParticleClock;
+        if (out.length === 0) return;
+        const latency = this._latency;
+        if (latency === null || latency.logicDone.length === 0) {
+            out[0] = NaN;
+            return;
+        }
+        if (this._frameChain !== null) Atomics.load(this._frameChain, 0);
+        const done = latency.logicDone;
+        let least = done[0];
+        for (let w = 1; w < done.length; w++) {
+            const d = done[w];
+            if (d < least || d !== d) least = d;
+        }
+        out[0] = least;
+    }
+
     publishFrame() {
         if (!this.renderQueueSync) return;
         this.renderQueueFrame++;
@@ -1236,6 +1268,8 @@ class PreRenderWorker extends AbstractWorker {
             ? Query.queryActiveEntities(this._queryLpcAnim || [LpcAnimComponent])
             : (this._emptyAdobeEntities || (this._emptyAdobeEntities = []));
         this._bindCollectPoses();
+        // N-684: the clock of the logic frames whose poses the collect below reads, which the frame's particles are drawn at.
+        this._writeParticleClock();
 
         const detail = this.collectDetailedStats;
         let started = 0;
