@@ -72,7 +72,9 @@ export class SpotLightStressScene extends Scene {
     particle: { maxParticlesPerThread: 0, decals: false },
     // ?faces=1: room for its one face.
     ...(FACES ? { decoration: { maxDecorations: 8 } } : {}),
-    renderer: { backend: BACKEND, maxVisibleRenderables: 4000, ySort: false },
+    // N-693: a row for each car, its headlight's glow and each prop, with room for the rest (4 000 up to ~1 600 cars, as
+    // before): a fixed 4 000 left cars undrawn at the map's ?cars=4096.
+    renderer: { backend: BACKEND, maxVisibleRenderables: Math.max(4000, 2 * CARS + PROPS + 512), ySort: false },
     layers: {
       ground: { kind: LAYER_KIND.TILEMAP, tilemap: 'terrain', scale: 1, zIndex: 0.5 },
     },
