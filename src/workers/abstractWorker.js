@@ -599,6 +599,8 @@ export class AbstractWorker {
     Ray.collectDetailedStats = this.collectDetailedStats;
     Box2d.collectDetailedStats = this.collectDetailedStats;
     Ray.assertRotCSUnit = !!(this.config.debug?.assertRotCSUnit);
+    // Box2D's linear slop (0.005 m), where its ray meets a polygon's skin (N-679).
+    Ray._skinSlop = 0.005 * (this.config.physics?.lengthUnitsPerMeter || 100);
     setAssertRotCSUnit(!!this.config.debug?.assertRotCSUnit);
 
     this._bindPosePublish(data.posePublish);

@@ -8,6 +8,14 @@ If you need to keep a result after another `Ray` call, pass an optional `out` ob
 
 `maxDist` defaults to `Infinity` (no limit). `cast` and `castAll` clip the ray at `maxDist`. `castWithInfo` does not clip: if the distance from start to end is greater than `maxDist` it returns a miss without casting.
 
+What a ray meets is what Box2D's casts meet on the same bodies (`tests/node/gridQueryParity.test.js` checks it):
+
+- **A shape that holds the ray's start** is passed over by `cast`, `castDir`, `castWithInfo`, the linecasts and `hasLineOfSight`, which answer what lies beyond it (as `Box2d.castRayClosest`); `castAll` lists it first, at distance `0` (as `Box2d.castRayAll`). A shooter standing in a bush sees past the bush; a ray from inside a wall sees what is behind the wall.
+- **A ray's end counts**: a shape whose surface is exactly at the end is hit.
+- **Bodies outside the world rectangle** are found, from inside the world or from outside it: the spatial grid lists such a body in its border cells, and a ray's walk goes along them.
+- **A polygon's skin** (`Collider.radius` on a polygon or a compound body, Box2D's rounded border) is part of the shape: a ray meets the rounded outline where Box2D's ray does, Box2D's linear slop (0.005 m, 0.5 px at the default 100 px a metre) inside the skin.
+- A ray ending on a shape's edge, or grazing a corner, may land on either side in float32; the parity test holds those few apart.
+
 ---
 
 ## API
@@ -192,7 +200,8 @@ The ray checks `(1 << (entity.collisionLayer & 31)) & mask` per entity -- one bi
 
 ## Internals
 
-- **DDA grid traversal**: rays step through spatial grid cells, only testing entities in cells the ray actually crosses.
+- **DDA grid traversal**: rays step through spatial grid cells, only testing entities in cells the ray actually crosses. The cells are held to the grid: outside the world rectangle the walk goes along the border cells, where the spatial workers list the bodies outside it.
+- **Every shape test meets a shape that holds the ray's start at 0** (Box2D's initial overlap, and the bullets' rule): the closest casts take only hits past 0, `castAll` keeps them. A compound body's piece that holds the start is passed over for a farther piece of the same body.
 - **Cell-exit early-out**: once the closest hit distance is not past the current cell's DDA exit boundary (`min(tMaxX, tMaxY)`), traversal stops. Valid because spatial workers insert each entity into **every** cell its AABB overlaps — a closer hit cannot appear in a later cell. Used in `_traverseGrid` and the inlined `cast` loop.
 - **Two internal functions**: `_checkCellEntities` (finds closest hit per cell) and `_collectCellHitsTopN` (keeps the closest `maxHits` hits for `castAll`).
 - **The casts run in WebAssembly** in the logic workers and the custom workers (`wasm/rayCast.c`, connected by `src/core/rayClient.js`): the same walk, filters and shape tests, and before them a test that discards the circles and boxes that are clearly off the ray four at a time. `hasLineOfSight` stops at the first blocker, so it answers as `!linecastBetweenEntities(a, b, mask).blocked` does, sooner. JavaScript still walks the grid for `castAll`, for a `linecast` that leaves out a list of entities, on the page, and in a scene without a spatial grid; the answers are the same.

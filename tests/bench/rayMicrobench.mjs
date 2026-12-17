@@ -180,7 +180,8 @@ function bruteForceClosest(x1, y1, x2, y2, maxDist, mask, excludeA = -1, exclude
     } else {
       d = rayBoxIntersect(x1, y1, dirX, dirY, ex, ey, Collider.width[i], Collider.height[i], len);
     }
-    if (d >= 0 && d < closestDist) {
+    // A shape met at 0 holds the ray's start: the closest casts pass over it (N-679).
+    if (d > 0 && d < closestDist) {
       closestDist = d;
       closestIndex = i;
     }

@@ -6,7 +6,7 @@ import { Transform } from '../components/transform.js';
 import { Collider } from '../components/collider.js';
 import { ColliderFixture } from './colliderFixture.js';
 import { Grid } from './grid.js';
-import { rayPolygonIntersect } from '../util/utils.js';
+import { rayPolygonIntersect, rayRoundedPolygonIntersect } from '../util/utils.js';
 import { MAX_POLYGON_VERTICES, ShapeType } from '../util/configDefaults.js';
 import { ChainPoints } from './chainPoints.js';
 import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
@@ -42,8 +42,6 @@ const TRAVERSE_HIT = new Int32Array(2);
 const TRAVERSE_DIST = new Float64Array(1);
 const SHAPE_DIST = new Float64Array(1);
 const CIRCLE_CENTER = new Float64Array(2);
-// The grid cell a ray from outside the grid enters it in (_enterGrid).
-const ENTRY_CELL = new Int32Array(2);
 
 /** hasLineOfSight's linecast writes here, not in the borrowed result a game may be reading. */
 const SIGHT_RESULT = { blocked: false, entityIndex: -1, distance: Infinity };
@@ -117,6 +115,11 @@ export class Ray {
   static _castKernel = null;
   static _kernelTable = 0;
   static _kernelLane = new Float64Array(8);
+  /**
+   * Box2D's linear slop, px (0.005 m: physics.lengthUnitsPerMeter / 200; each worker sets it): its ray meets a polygon's
+   * skin (Collider.radius) this far inside, never less far out than this from the polygon (b2ShapeCast's target).
+   */
+  static _skinSlop = 0.5;
   static _tempHitsArray = []; // Reusable array for castAll
   /** castAll's result objects, kept across calls (the borrowed array is cut to each call's count). */
   static _tempHitSlots = [];
@@ -294,8 +297,7 @@ export class Ray {
   static _castUnitDir(mask) {
     RAY[RAY_MAX] = INF;
     Ray._closestHit(null, mask, -1, -1);
-    const hit = TRAVERSE_HIT[0];
-    return hit !== -1 && TRAVERSE_DIST[0] !== 0 ? hit : -1;
+    return TRAVERSE_HIT[0];
   }
 
   /**
@@ -746,55 +748,44 @@ export class Ray {
     const gridCols = Grid.gridWidth;
     const gridRows = Grid.gridHeight;
     const cellSize = Grid.cellSize;
+    const lastCol = gridCols - 1;
+    const lastRow = gridRows - 1;
 
-    let startCellX = Math.floor(xFrom * invCellSize);
-    let startCellY = Math.floor(yFrom * invCellSize);
-    if (startCellX < 0 || startCellX >= gridCols || startCellY < 0 || startCellY >= gridRows) {
-      if (Ray._enterGrid(rayLength)) {
-        startCellX = ENTRY_CELL[0];
-        startCellY = ENTRY_CELL[1];
-      }
-    }
-    const endCellX = Math.floor(xTo * invCellSize);
-    const endCellY = Math.floor(yTo * invCellSize);
+    // The walk keeps to the grid, as _traverseGrid's (N-679).
+    let currentCellX = Math.floor(xFrom * invCellSize);
+    let currentCellY = Math.floor(yFrom * invCellSize);
+    currentCellX = currentCellX > 0 ? (currentCellX < lastCol ? currentCellX : lastCol) : 0;
+    currentCellY = currentCellY > 0 ? (currentCellY < lastRow ? currentCellY : lastRow) : 0;
+    let endCellX = Math.floor(xTo * invCellSize);
+    let endCellY = Math.floor(yTo * invCellSize);
+    endCellX = endCellX > 0 ? (endCellX < lastCol ? endCellX : lastCol) : 0;
+    endCellY = endCellY > 0 ? (endCellY < lastRow ? endCellY : lastRow) : 0;
 
     const stepX = dirX >= 0 ? 1 : -1;
     const stepY = dirY >= 0 ? 1 : -1;
+    const lastX = stepX > 0 ? lastCol : 0;
+    const lastY = stepY > 0 ? lastRow : 0;
 
-    let tMaxX, tMaxY;
-    if (dirX !== 0) {
-      const nextBoundaryX = (stepX > 0 ? startCellX + 1 : startCellX) * cellSize;
+    let tMaxX = INF;
+    if (dirX !== 0 && currentCellX !== lastX) {
+      const nextBoundaryX = (stepX > 0 ? currentCellX + 1 : currentCellX) * cellSize;
       tMaxX = Math.abs((nextBoundaryX - xFrom) / dirX);
-    } else {
-      tMaxX = INF;
     }
-
-    if (dirY !== 0) {
-      const nextBoundaryY = (stepY > 0 ? startCellY + 1 : startCellY) * cellSize;
+    let tMaxY = INF;
+    if (dirY !== 0 && currentCellY !== lastY) {
+      const nextBoundaryY = (stepY > 0 ? currentCellY + 1 : currentCellY) * cellSize;
       tMaxY = Math.abs((nextBoundaryY - yFrom) / dirY);
-    } else {
-      tMaxY = INF;
     }
 
     const tDeltaX = dirX !== 0 ? cellSize / Math.abs(dirX) : INF;
     const tDeltaY = dirY !== 0 ? cellSize / Math.abs(dirY) : INF;
 
-    let currentCellX = startCellX;
-    let currentCellY = startCellY;
     const maxSteps = gridCols + gridRows;
     let steps = 0;
 
     // H1: keep at most hitCap closest hits; stop DDA once farthest kept <= cell exit.
     while (steps++ < maxSteps) {
-      if (
-        currentCellX >= 0 &&
-        currentCellX < gridCols &&
-        currentCellY >= 0 &&
-        currentCellY < gridRows
-      ) {
-        const cellIndex = currentCellY * gridCols + currentCellX;
-        Ray._collectCellHitsTopN(cellIndex, mask, hitCap);
-      }
+      Ray._collectCellHitsTopN(currentCellY * gridCols + currentCellX, mask, hitCap);
 
       const cellExit = tMaxX < tMaxY ? tMaxX : tMaxY;
       if (Ray._tempAllHitsCount >= hitCap && TOP_FAR[0] <= cellExit) {
@@ -804,13 +795,15 @@ export class Ray {
       if (currentCellX === endCellX && currentCellY === endCellY) {
         break;
       }
+      // The grid's last cell that way on both axes: nothing past it.
+      if (cellExit === INF) break;
 
       if (tMaxX < tMaxY) {
         currentCellX += stepX;
-        tMaxX += tDeltaX;
+        tMaxX = currentCellX === lastX ? INF : tMaxX + tDeltaX;
       } else {
         currentCellY += stepY;
-        tMaxY += tDeltaY;
+        tMaxY = currentCellY === lastY ? INF : tMaxY + tDeltaY;
       }
     }
 
@@ -851,40 +844,6 @@ export class Ray {
     outHits.length = count;
 
     return outHits;
-  }
-
-  /**
-   * Internal: the cell in which the ray in RAY, which starts outside the grid, enters it, into ENTRY_CELL. The walks
-   * begin there: their steps are as many as a ray inside can need, and cell by cell from far off they ran out on the way.
-   * @param {number} maxDist the ray's length
-   * @returns {boolean} false when it ends before the grid or passes it by: nothing in it to walk
-   * @private
-   */
-  static _enterGrid(maxDist) {
-    const cols = Grid.gridWidth;
-    const rows = Grid.gridHeight;
-    const x = RAY[RAY_X];
-    const y = RAY[RAY_Y];
-    const dirX = RAY[RAY_DIR_X];
-    const dirY = RAY[RAY_DIR_Y];
-    const right = cols * Grid.cellSize;
-    const bottom = rows * Grid.cellSize;
-    // The stretch of the ray inside the world's columns, and inside its rows.
-    let near = 0;
-    let far = maxDist;
-    if (dirX !== 0) {
-      near = Math.max(near, (dirX > 0 ? -x : right - x) / dirX);
-      far = Math.min(far, (dirX > 0 ? right - x : -x) / dirX);
-    } else if (x < 0 || x >= right) return false;
-    if (dirY !== 0) {
-      near = Math.max(near, (dirY > 0 ? -y : bottom - y) / dirY);
-      far = Math.min(far, (dirY > 0 ? bottom - y : -y) / dirY);
-    } else if (y < 0 || y >= bottom) return false;
-    if (near > far) return false;
-    // Held to the grid: at its edge the rounding may fall on either side.
-    ENTRY_CELL[0] = Math.min(cols - 1, Math.max(0, Math.floor((x + dirX * near) * Grid.invCellSize)));
-    ENTRY_CELL[1] = Math.min(rows - 1, Math.max(0, Math.floor((y + dirY * near) * Grid.invCellSize)));
-    return true;
   }
 
   /**
@@ -935,43 +894,40 @@ export class Ray {
     const gridCols = Grid.gridWidth;
     const gridRows = Grid.gridHeight;
     const cellSize = Grid.cellSize;
+    const lastCol = gridCols - 1;
+    const lastRow = gridRows - 1;
 
-    let startCellX = Math.floor(xFrom * invCellSize);
-    let startCellY = Math.floor(yFrom * invCellSize);
-    if (startCellX < 0 || startCellX >= gridCols || startCellY < 0 || startCellY >= gridRows) {
-      // By the ray's length, as castAll enters: RAY_MAX is castWithInfo's maxDist (Infinity by default), and by it a ray
-      // that ends before the grid entered it past its end, hitting a body outside that the other casts miss (N-679).
-      if (Ray._enterGrid(ray[RAY_LEN])) {
-        startCellX = ENTRY_CELL[0];
-        startCellY = ENTRY_CELL[1];
-      }
-    }
-    const endCellX = Math.floor(xTo * invCellSize);
-    const endCellY = Math.floor(yTo * invCellSize);
+    // The walk keeps to the grid. A body outside the world rectangle is listed in the border cells its box is held to (the
+    // spatial workers bin it so), so the cells of a ray's way held to the grid are the ones it can meet anything in: outside
+    // the world the walk goes along the border cells, and finds such a body as Box2D's casts do (N-679). NaN is cell 0.
+    let currentCellX = Math.floor(xFrom * invCellSize);
+    let currentCellY = Math.floor(yFrom * invCellSize);
+    currentCellX = currentCellX > 0 ? (currentCellX < lastCol ? currentCellX : lastCol) : 0;
+    currentCellY = currentCellY > 0 ? (currentCellY < lastRow ? currentCellY : lastRow) : 0;
+    let endCellX = Math.floor(xTo * invCellSize);
+    let endCellY = Math.floor(yTo * invCellSize);
+    endCellX = endCellX > 0 ? (endCellX < lastCol ? endCellX : lastCol) : 0;
+    endCellY = endCellY > 0 ? (endCellY < lastRow ? endCellY : lastRow) : 0;
 
     const stepX = dirX >= 0 ? 1 : -1;
     const stepY = dirY >= 0 ? 1 : -1;
+    // The grid's last column and row the way the ray goes: from there on that axis has no next cell (Infinity).
+    const lastX = stepX > 0 ? lastCol : 0;
+    const lastY = stepY > 0 ? lastRow : 0;
 
-    let tMaxX, tMaxY;
-    if (dirX !== 0) {
-      const nextBoundaryX = (stepX > 0 ? startCellX + 1 : startCellX) * cellSize;
+    let tMaxX = INF;
+    if (dirX !== 0 && currentCellX !== lastX) {
+      const nextBoundaryX = (stepX > 0 ? currentCellX + 1 : currentCellX) * cellSize;
       tMaxX = Math.abs((nextBoundaryX - xFrom) / dirX);
-    } else {
-      tMaxX = INF;
     }
-
-    if (dirY !== 0) {
-      const nextBoundaryY = (stepY > 0 ? startCellY + 1 : startCellY) * cellSize;
+    let tMaxY = INF;
+    if (dirY !== 0 && currentCellY !== lastY) {
+      const nextBoundaryY = (stepY > 0 ? currentCellY + 1 : currentCellY) * cellSize;
       tMaxY = Math.abs((nextBoundaryY - yFrom) / dirY);
-    } else {
-      tMaxY = INF;
     }
 
     const tDeltaX = dirX !== 0 ? cellSize / Math.abs(dirX) : INF;
     const tDeltaY = dirY !== 0 ? cellSize / Math.abs(dirY) : INF;
-
-    let currentCellX = startCellX;
-    let currentCellY = startCellY;
 
     let closestHit = -1;
     let closestDist = maxDist;
@@ -981,27 +937,19 @@ export class Ray {
     let steps = 0;
 
     while (steps++ < maxSteps) {
-      if (
-        currentCellX >= 0 &&
-        currentCellX < gridCols &&
-        currentCellY >= 0 &&
-        currentCellY < gridRows
-      ) {
-        const cellIndex = currentCellY * gridCols + currentCellX;
+      ray[RAY_MAX] = closestDist;
+      Ray._checkCellEntities(currentCellY * gridCols + currentCellX, excludeEntities, rayMask, excludeA, excludeB);
 
-        ray[RAY_MAX] = closestDist;
-        Ray._checkCellEntities(cellIndex, excludeEntities, rayMask, excludeA, excludeB);
-
-        const hitE = CELL_HIT[0];
-        if (hitE !== -1) {
-          closestHit = hitE;
-          closestDist = CELL_HIT_DIST[0];
-          closestFi = CELL_HIT[1];
-        }
+      const hitE = CELL_HIT[0];
+      if (hitE !== -1) {
+        closestHit = hitE;
+        closestDist = CELL_HIT_DIST[0];
+        closestFi = CELL_HIT[1];
       }
 
       // EARLY-OUT: spatial workers insert entities into every cell their AABB
-      // overlaps, so any hit at t < exit-of-current-cell is already found.
+      // overlaps, so any hit at t < exit-of-current-cell is already found. In the grid's last cell both ways, the exit is
+      // Infinity: nothing past it.
       if (closestDist <= (tMaxX < tMaxY ? tMaxX : tMaxY)) {
         break;
       }
@@ -1012,10 +960,10 @@ export class Ray {
 
       if (tMaxX < tMaxY) {
         currentCellX += stepX;
-        tMaxX += tDeltaX;
+        tMaxX = currentCellX === lastX ? INF : tMaxX + tDeltaX;
       } else {
         currentCellY += stepY;
-        tMaxY += tDeltaY;
+        tMaxY = currentCellY === lastY ? INF : tMaxY + tDeltaY;
       }
     }
 
@@ -1045,7 +993,8 @@ export class Ray {
 
   /**
    * _shapeRayDistance for a circle: rayCircleIntersect (util/utils.js) on the ray in RAY, its math
-   * copied here so no call takes the ray's doubles (rayShapeParity.test.js holds them equal).
+   * copied here so no call takes the ray's doubles (rayShapeParity.test.js holds them equal). A ray that starts inside
+   * meets the circle at 0, as every shape test: Box2D's initial overlap, which the closest casts pass over (N-679).
    * @private
    */
   static _circleRayDistance(entityIndex) {
@@ -1073,7 +1022,10 @@ export class Ray {
 
     const radiusSq = radius * radius;
     const projection = toCircleX * dirX + toCircleY * dirY;
-    if (projection < 0) return;
+    if (projection < 0) {
+      if (distToCircleSq < radiusSq) SHAPE_DIST[0] = 0;
+      return;
+    }
 
     const closestX = rayX + dirX * projection;
     const closestY = rayY + dirY * projection;
@@ -1083,8 +1035,8 @@ export class Ray {
     if (distSq > radiusSq) return;
 
     const distance = projection - Math.sqrt(radiusSq - distSq);
-    if (distance > maxDist || distance < 0) return;
-    SHAPE_DIST[0] = distance;
+    if (distance > maxDist) return;
+    SHAPE_DIST[0] = distance < 0 ? 0 : distance;
   }
 
   /**
@@ -1147,8 +1099,8 @@ export class Ray {
     const tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4));
     if (tmax < 0 || tmin > tmax) return;
 
-    // NaN (a ray along an edge) is neither: a miss.
-    const distance = tmin >= 0 ? tmin : tmax;
+    // 0 from inside; NaN (a ray along an edge) is neither: a miss.
+    const distance = tmin >= 0 ? tmin : tmax >= 0 ? 0 : -1;
     if (distance > maxDist || distance < 0) return;
     SHAPE_DIST[0] = distance;
   }
@@ -1161,8 +1113,17 @@ export class Ray {
     );
   }
 
-  /** @private _shapeRayDistance for a polygon, single or compound (one convex ColliderFixture each). */
+  /**
+   * _shapeRayDistance for a polygon, single or compound (one convex ColliderFixture each), with its skin (Collider.radius:
+   * Box2D's rounded border, which Box2D's ray meets its linear slop inside: _skinSlop). A compound body's piece that holds
+   * the ray's start is passed over for a farther piece, as Box2D's closest cast passes each shape met at 0 (N-679).
+   * @private
+   */
   static _polygonRayDistance(entityIndex) {
+    if (Collider.radius[entityIndex] > 0) {
+      Ray._roundedPolygonRayDistance(entityIndex);
+      return;
+    }
     const ray = RAY;
     const rayX = ray[RAY_X];
     const rayY = ray[RAY_Y];
@@ -1201,7 +1162,8 @@ export class Ray {
               vx, vy, nx, ny,
               count, base, rayLength
             );
-            if (d >= 0 && (best < 0 || d < best)) {
+            // The nearest piece met past the start; a piece that holds the start (0) only when no other is met.
+            if (d > 0 ? best <= 0 || d < best : d === 0 && best < 0) {
               best = d;
               bestFi = fi;
             }
@@ -1225,6 +1187,81 @@ export class Ray {
       Collider.polyVertexX, Collider.polyVertexY,
       Collider.polyNormalX, Collider.polyNormalY,
       count, base, rayLength
+    );
+  }
+  /**
+   * _polygonRayDistance for a polygon with a skin (Collider.radius: Box2D's rounded border), its own copy so the plain
+   * polygons' test stays as small as it was (N-679). Box2D's ray meets the border at max(slop, radius - slop) from the
+   * core (its shape cast's target), slop its linear slop (Ray._skinSlop).
+   * @private
+   */
+  static _roundedPolygonRayDistance(entityIndex) {
+    const ray = RAY;
+    const rayX = ray[RAY_X];
+    const rayY = ray[RAY_Y];
+    const dirX = ray[RAY_DIR_X];
+    const dirY = ray[RAY_DIR_Y];
+    const rayLength = ray[RAY_SHAPE_MAX];
+    const out = SHAPE_DIST;
+    const ox = Collider.offsetX[entityIndex] || 0;
+    const oy = Collider.offsetY[entityIndex] || 0;
+    const c = Transform.rotC ? Transform.rotC[entityIndex] : 1;
+    const s = Transform.rotS ? Transform.rotS[entityIndex] : 0;
+    const entityX = Transform.x[entityIndex] + c * ox - s * oy;
+    const entityY = Transform.y[entityIndex] + s * ox + c * oy;
+    const radius = Collider.radius[entityIndex];
+    const slop = Ray._skinSlop;
+    const skin = radius - slop > slop ? radius - slop : slop;
+    const fixtureCount = Collider.fixtureCount ? Collider.fixtureCount[entityIndex] : 0;
+    if (fixtureCount > 0 && ColliderFixture.active) {
+      let best = -1;
+      let bestFi = -1;
+      const fxActive = ColliderFixture.active;
+      const fxNext = ColliderFixture.next;
+      const fxVertCount = ColliderFixture.vertCount;
+      const vx = ColliderFixture.vertexX;
+      const vy = ColliderFixture.vertexY;
+      const nx = ColliderFixture.normalX;
+      const ny = ColliderFixture.normalY;
+      const fxMax = ColliderFixture.maxCount | 0;
+      let fi = ColliderFixture.headOf(entityIndex);
+      let guard = 0;
+      while (fi !== 0xffff && guard++ < fxMax) {
+        if (fxActive[fi]) {
+          const count = fxVertCount[fi] | 0;
+          if (count >= 3) {
+            const base = fi * MAX_POLYGON_VERTICES;
+            const d = rayRoundedPolygonIntersect(
+              rayX, rayY, dirX, dirY,
+              entityX, entityY, c, s,
+              vx, vy, nx, ny,
+              count, base, skin, rayLength
+            );
+            // The nearest piece met past the start; a piece that holds the start (0) only when no other is met.
+            if (d > 0 ? best <= 0 || d < best : d === 0 && best < 0) {
+              best = d;
+              bestFi = fi;
+            }
+          }
+        }
+        fi = fxNext[fi];
+      }
+      Ray._lastFixtureIndex = bestFi;
+      out[0] = best;
+      return;
+    }
+    const count = Collider.polyCount[entityIndex];
+    if (count < 3) {
+      out[0] = -1;
+      return;
+    }
+    const base = entityIndex * MAX_POLYGON_VERTICES;
+    out[0] = rayRoundedPolygonIntersect(
+      rayX, rayY, dirX, dirY,
+      entityX, entityY, c, s,
+      Collider.polyVertexX, Collider.polyVertexY,
+      Collider.polyNormalX, Collider.polyNormalY,
+      count, base, skin, rayLength
     );
   }
 
@@ -1359,8 +1396,9 @@ export class Ray {
       Ray._shapeRayDistance(entityIndex);
       const distance = SHAPE_DIST[0];
 
-      // Track closest hit in this cell
-      if (distance >= 0 && distance < closestDist) {
+      // Track closest hit in this cell. A shape met at 0 holds the ray's start: passed over, as Box2D's closest cast does
+      // (castAll lists it).
+      if (distance > 0 && distance < closestDist) {
         closestDist = distance;
         closestIndex = entityIndex;
         closestFi = Ray._lastFixtureIndex;

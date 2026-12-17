@@ -70,6 +70,7 @@ function check(shape, reference) {
   setupOneEntity();
   const rng = mulberry32(shape === ShapeType.Circle ? 0x51ced : 0xb0c5);
   let hits = 0;
+  let inside = 0;
   for (let k = 0; k < 4000; k++) {
     Transform.x[0] = 64 + rng() * (WORLD - 128);
     Transform.y[0] = 64 + rng() * (WORLD - 128);
@@ -86,15 +87,20 @@ function check(shape, reference) {
     if (len === 0) continue;
     const want = reference(x1, y1, dx / len, dy / len, len);
     const info = Ray.castWithInfo(x1, y1, x2, y2);
-    if (want >= 0) {
+    // A shape met at 0 holds the ray's start: castWithInfo passes over it, castAll lists it there (N-679).
+    const all = Ray.castAll(x1, y1, x2, y2);
+    if (want > 0) {
       hits++;
       assert.equal(info.hit, true, `case ${k}: the reference hit at ${want}`);
       assert.equal(info.distance, want, `case ${k}`);
     } else {
-      assert.equal(info.hit, false, `case ${k}: the reference missed`);
+      assert.equal(info.hit, false, `case ${k}: the reference missed, or met the shape at 0`);
     }
+    if (want === 0) inside++;
+    assert.deepEqual(all.map((h) => h.distance), want >= 0 ? [want] : [], `case ${k}: castAll`);
   }
   assert.ok(hits > 1000, `only ${hits} hits: the cases do not test much`);
+  assert.ok(inside > 20, `only ${inside} rays start inside the shape`);
 }
 
 test('circle hits match rayCircleIntersect exactly', () => {

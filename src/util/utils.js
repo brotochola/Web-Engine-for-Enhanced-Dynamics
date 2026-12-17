@@ -306,7 +306,8 @@ export function screenBoundsToWorldBounds(screenBounds, worldMarginX = 0, worldM
 
 /**
  * Ray-Circle intersection test
- * Returns distance to hit point, or -1 if no hit
+ * Returns distance to hit point, or -1 if no hit. A ray that starts inside the circle meets it at 0 (Box2D's initial
+ * overlap: Ray's closest casts pass over a shape met at 0, castAll lists it there).
  *
  * @param {number} rayX - Ray origin X
  * @param {number} rayY - Ray origin Y
@@ -334,9 +335,11 @@ export function rayCircleIntersect(rayX, rayY, dirX, dirY, circleX, circleY, rad
   // Project circle center onto ray
   const projection = toCircleX * dirX + toCircleY * dirY;
 
-  // If projection is negative, circle is behind ray
+  const radiusSq = radius * radius;
+
+  // If projection is negative, circle is behind ray (or holds its start)
   if (projection < 0) {
-    return -1;
+    return distToCircleSq < radiusSq ? 0 : -1;
   }
 
   // Find closest point on ray to circle center
@@ -347,7 +350,6 @@ export function rayCircleIntersect(rayX, rayY, dirX, dirY, circleX, circleY, rad
   const distX = circleX - closestX;
   const distY = circleY - closestY;
   const distSq = distX * distX + distY * distY;
-  const radiusSq = radius * radius;
 
   // Check if ray intersects circle
   if (distSq > radiusSq) {
@@ -358,17 +360,17 @@ export function rayCircleIntersect(rayX, rayY, dirX, dirY, circleX, circleY, rad
   const halfChord = Math.sqrt(radiusSq - distSq);
   const distance = projection - halfChord;
 
-  // Check if within max distance and not behind ray origin
-  if (distance > maxDist || distance < 0) {
+  // Check if within max distance; behind the origin, the origin is inside
+  if (distance > maxDist) {
     return -1;
   }
 
-  return distance;
+  return distance < 0 ? 0 : distance;
 }
 
 /**
  * Ray-Box (AABB) intersection test
- * Returns distance to hit point, or -1 if no hit
+ * Returns distance to hit point, or -1 if no hit. A ray that starts inside the box meets it at 0 (as rayCircleIntersect).
  *
  * @param {number} rayX - Ray origin X
  * @param {number} rayY - Ray origin Y
@@ -407,8 +409,8 @@ export function rayBoxIntersect(rayX, rayY, dirX, dirY, boxX, boxY, width, heigh
     return -1;
   }
 
-  // Distance to intersection
-  const distance = tmin >= 0 ? tmin : tmax;
+  // Distance to intersection: 0 from inside; NaN (a ray along an edge) is a miss
+  const distance = tmin >= 0 ? tmin : tmax >= 0 ? 0 : -1;
 
   // Check if within max distance and not behind ray origin
   if (distance > maxDist || distance < 0) {
@@ -612,6 +614,7 @@ export function mixTint(a, b, t) {
 
 /**
  * Ray vs convex polygon (local verts). Transform ray to local; clip against half-planes.
+ * A ray that starts inside (or on) the polygon meets it at 0, as rayCircleIntersect.
  * @returns {number} Distance along ray, or -1 if miss
  */
 export function rayPolygonIntersect(
@@ -653,14 +656,93 @@ export function rayPolygonIntersect(
     if (tEnter > tExit) return -1;
   }
 
-  if (tEnter < 0) {
-    // Starts inside — treat as miss (Box2D solid convention) or hit at 0?
-    // Match circle/box: no hit from inside for ray casts in this engine's circle path
-    // rayCircle returns miss if origin inside in some cases — check rayBox...
-    // For consistency with solid shapes: miss if start inside
-    return -1;
-  }
   return tEnter <= tExit ? tEnter : -1;
+}
+
+/**
+ * Ray vs a rounded convex polygon: the polygon grown by `skin` all round, its corners rounded (Box2D's polygon radius).
+ * The frame and arguments of rayPolygonIntersect, and the skin (> 0). The rounded shape lies inside the polygon whose sides
+ * are moved out by the skin, and touches each moved side along that side's own stretch: a ray that enters the moved polygon
+ * there has met the shape; one that enters it past a side's end is in a corner's spike, where it meets that corner's arc or
+ * nothing. A ray that starts inside the shape meets it at 0.
+ * @returns {number} Distance along ray, or -1 if miss
+ */
+export function rayRoundedPolygonIntersect(
+  rayX, rayY, dirX, dirY,
+  polyX, polyY, cos, sin,
+  vx, vy, nx, ny, count, base,
+  skin, maxDist
+) {
+  if (count < 3) return -1;
+  const dx = rayX - polyX;
+  const dy = rayY - polyY;
+  const ox = cos * dx + sin * dy;
+  const oy = -sin * dx + cos * dy;
+  const rdx = cos * dirX + sin * dirY;
+  const rdy = -sin * dirX + cos * dirY;
+
+  let tEnter = 0;
+  let tExit = maxDist;
+  let side = -1;
+  for (let i = 0; i < count; i++) {
+    const nnx = nx[base + i];
+    const nny = ny[base + i];
+    const denom = rdx * nnx + rdy * nny;
+    const numer = (ox - vx[base + i]) * nnx + (oy - vy[base + i]) * nny - skin;
+    if (denom > 1e-12) {
+      const t = -numer / denom;
+      if (t < tExit) tExit = t;
+    } else if (denom < -1e-12) {
+      const t = -numer / denom;
+      if (t > tEnter) {
+        tEnter = t;
+        side = i;
+      }
+    } else if (numer > 0) {
+      return -1;
+    }
+    if (tEnter > tExit) return -1;
+  }
+  if (side < 0) return roundedPolygonFromInside(ox, oy, rdx, rdy, vx, vy, nx, ny, count, base, skin, maxDist);
+
+  const i0 = base + side;
+  const i1 = base + (side + 1 < count ? side + 1 : 0);
+  const ex = vx[i1] - vx[i0];
+  const ey = vy[i1] - vy[i0];
+  const along = (ox + rdx * tEnter - vx[i0]) * ex + (oy + rdy * tEnter - vy[i0]) * ey;
+  if (along >= 0 && along <= ex * ex + ey * ey) return tEnter;
+  const corner = along < 0 ? i0 : i1;
+  return rayCircleIntersect(ox, oy, rdx, rdy, vx[corner], vy[corner], skin, maxDist);
+}
+
+/**
+ * rayRoundedPolygonIntersect for a ray that starts inside the polygon with its sides moved out (local frame): 0 when the start
+ * is within the skin of the polygon, else it is in a corner's spike and meets the nearest corner arc ahead, or nothing.
+ */
+function roundedPolygonFromInside(ox, oy, rdx, rdy, vx, vy, nx, ny, count, base, skin, maxDist) {
+  // The start's distance to the polygon: to the nearest side it is outside of (none, -1: it is in the polygon).
+  let nearestSq = -1;
+  for (let i = 0; i < count; i++) {
+    const i0 = base + i;
+    const i1 = base + (i + 1 < count ? i + 1 : 0);
+    if ((ox - vx[i0]) * nx[i0] + (oy - vy[i0]) * ny[i0] <= 0) continue;
+    const ex = vx[i1] - vx[i0];
+    const ey = vy[i1] - vy[i0];
+    const lenSq = ex * ex + ey * ey;
+    let u = lenSq > 0 ? ((ox - vx[i0]) * ex + (oy - vy[i0]) * ey) / lenSq : 0;
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    const px = ox - (vx[i0] + ex * u);
+    const py = oy - (vy[i0] + ey * u);
+    const dSq = px * px + py * py;
+    if (nearestSq < 0 || dSq < nearestSq) nearestSq = dSq;
+  }
+  if (nearestSq <= skin * skin) return 0;
+  let best = -1;
+  for (let i = 0; i < count; i++) {
+    const d = rayCircleIntersect(ox, oy, rdx, rdy, vx[base + i], vy[base + i], skin, maxDist);
+    if (d >= 0 && (best < 0 || d < best)) best = d;
+  }
+  return best;
 }
 
 // ============================================================================
