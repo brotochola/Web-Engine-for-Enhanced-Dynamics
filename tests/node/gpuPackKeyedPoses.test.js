@@ -15,7 +15,7 @@ import { GPU_INDEXED_SLOT_FLOATS, POSE_BLOCKS, makePackContext } from '../../src
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_EXTRA_STALE_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD,
   GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords,
-  keyedHeldMergeWasm, keyedMarksBytes, keyedPoseDiffWasm, keyedPoseTakeWasm, packKeyedRowsByRowWasm, poseZAnyWasm,
+  keyedHeldMergeWasm, keyedMarksBytes, keyedPoseDiffWasm, keyedPoseTakeWasm, packKeyedRowsByRowWasm, poseBlockWasm, poseZAnyWasm,
   resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
 import { POSE_ROW_FLOATS, poseBlockFloats } from '../../src/render/spriteIndexed.js';
@@ -366,4 +366,69 @@ test('pose_z_any finds a z anywhere (a -0 too); keyed_pose_diff_flat and keyed_p
   assert.ok(keyedPoseTakeWasm(floor.b, floor.q, N, floor.poses, true));
   assert.ok(keyedPoseTakeWasm(lifted.b, lifted.q, N, lifted.poses, false));
   assert.deepEqual(flatSnapshot(floor), flatSnapshot(lifted), 'take');
+});
+
+// E-684: the blocks a frame changed, and the blocks one at a time while some of them move.
+test('E-684: the diffs name the blocks their quads changed; a block alone, compared or taken, leaves what the four at once leave', async () => {
+  const s = await setup(9);
+  s.q.z.fill(0);
+  assert.ok(keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30, true));
+  assert.equal(s.poses.blocks, 0b1111, 'from zeros: the four');
+  for (const i of [5, 4001, N - 1]) s.q.y[i] += 1;
+  keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30, true);
+  assert.deepEqual([s.poses.changed, s.poses.blocks], [3, 0b10], 'y alone');
+  keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30, true);
+  assert.deepEqual([s.poses.changed, s.poses.blocks], [0, 0], 'still');
+  // The five-block diff names the lift too, and a take names every block it took.
+  const l = await setup(9);
+  keyedPoseDiffWasm(l.b, l.q, N, l.poses, 1 << 30, false);
+  assert.equal(l.poses.blocks, 0b11111);
+  l.q.z[8] += 1;
+  keyedPoseDiffWasm(l.b, l.q, N, l.poses, 1 << 30, false);
+  assert.deepEqual([l.poses.changed, l.poses.blocks], [1, 0b10000], 'a lift alone');
+  keyedPoseTakeWasm(l.b, l.q, N, l.poses, false);
+  assert.equal(l.poses.blocks, 0b11111);
+  keyedPoseTakeWasm(s.b, s.q, N, s.poses, true);
+  assert.equal(s.poses.blocks, 0b1111);
+  // One block at a time against the four at once: the same held poses each step; each block's quads that changed, the
+  // least and the greatest, as a reference counts them (a take reports every quad).
+  const one = await setup(5);
+  const four = await setup(5);
+  for (const t of [one, four]) t.q.z.fill(0);
+  const quads = (N + 3) >>> 2;
+  const heldOf = (t) => Array.from(new Uint32Array(t.heldPoses.buffer, t.heldPoses.byteOffset, t.block * 4));
+  const steps = [
+    ['from zeros', () => {}],
+    ['a run of x', (t) => { for (let i = 300; i < 2900; i++) t.q.x[i] += 0.5; }],
+    ['a few turn', (t) => { for (const i of [0, 1, 4097, N - 1]) { t.q.rotC[i] = -t.q.rotC[i]; t.q.rotS[i] = 0.25; } }],
+    ['every x and y', (t) => { for (let i = 0; i < N; i++) { t.q.x[i] += 1; t.q.y[i] -= 1; } }],
+    ['still', () => {}],
+  ];
+  for (const [name, step] of steps) {
+    const before = heldOf(one);
+    step(one);
+    step(four);
+    assert.ok(keyedPoseDiffWasm(four.b, four.q, N, four.poses, 1 << 30, true));
+    for (let b = 0; b < 4; b++) {
+      // x is taken whenever it changed in the step before (as a moving block would be); the others compared.
+      const take = b === 0 && name === 'every x and y';
+      assert.ok(poseBlockWasm(one.b, one.q, b, N, one.poses, take), `${name}: block ${b}`);
+      let changed = 0;
+      let lo = 4294967295;
+      let hi = 0;
+      for (let g = 0; g < quads; g++) {
+        let differs = take;
+        for (let j = 0; j < 4 && g * 4 + j < N; j++) differs ||= before[b * one.block + g * 4 + j] !== bitsOf(one.q[COLUMNS[b]][g * 4 + j]);
+        if (!differs) continue;
+        changed++;
+        lo = Math.min(lo, g);
+        hi = g;
+      }
+      assert.deepEqual([one.poses.changed, one.poses.quadMin, one.poses.quadMax, one.poses.written, one.poses.blocks],
+        [changed, lo, hi, 0, changed ? 1 << b : 0], `${name}: block ${b}'s quads`);
+    }
+    assert.deepEqual(heldOf(one), heldOf(four), `${name}: the held poses`);
+  }
+  // The lift is no block of these: refused, nothing done.
+  assert.equal(poseBlockWasm(one.b, one.q, 4, N, one.poses, false), false);
 });

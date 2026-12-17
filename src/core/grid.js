@@ -426,15 +426,17 @@ export class Grid {
    * @param {number} y1
    * @param {Int32Array} out the entity ids, as many as fit
    * @param {number} [mask=0xffffffff] the collision layers it sees (Ray's mask: bit `collisionLayer`; 0 sees none)
+   * @param {number} [category=1] the query's own layers (Box2D's categoryBits, Ray's category): an active collider is
+   *   listed only when its collisionMask takes one of them (N-689)
    * @returns {number} how many entities touch the box (it may exceed out.length)
    */
-  static queryAABB(x0, y0, x1, y1, out, mask = 0xffffffff) {
+  static queryAABB(x0, y0, x1, y1, out, mask = 0xffffffff, category = 1) {
     const area = AREA;
     area[0] = x0 < x1 ? x0 : x1;
     area[1] = y0 < y1 ? y0 : y1;
     area[2] = x0 < x1 ? x1 : x0;
     area[3] = y0 < y1 ? y1 : y0;
-    return Grid._queryBox(out, mask | 0);
+    return Grid._queryBox(out, mask | 0, category | 0);
   }
 
   /**
@@ -445,14 +447,15 @@ export class Grid {
    * @param {number} radius
    * @param {Int32Array} out the entity ids, as many as fit
    * @param {number} [mask=0xffffffff] the collision layers it sees (0 sees none)
+   * @param {number} [category=1] the query's own layers, as queryAABB's
    * @returns {number} how many entities touch the circle (it may exceed out.length)
    */
-  static overlapCircle(x, y, radius, out, mask = 0xffffffff) {
+  static overlapCircle(x, y, radius, out, mask = 0xffffffff, category = 1) {
     const area = AREA;
     area[0] = x;
     area[1] = y;
     area[2] = radius;
-    return Grid._queryCircle(out, mask | 0);
+    return Grid._queryCircle(out, mask | 0, category | 0);
   }
 
   /** The stamp for a new query, the stamps grown to the entities. */
@@ -469,7 +472,7 @@ export class Grid {
   }
 
   /** queryAABB's walk over the cells of the box in AREA (held to the grid: a body outside the world is in its border cells). */
-  static _queryBox(out, mask) {
+  static _queryBox(out, mask, category) {
     if (Grid._gridCounts === null || !Transform.active) return 0;
     const inv = Grid.invCellSize;
     const lastCol = Grid.gridWidth - 1;
@@ -492,6 +495,8 @@ export class Grid {
     const cols = Grid.gridWidth;
     const active = Transform.active;
     const layer = Collider.collisionLayer;
+    const colliderOn = Collider.active;
+    const targetMask = Collider.collisionMask;
     const room = out.length;
     let found = 0;
     for (let row = row0; row <= row1; row++) {
@@ -505,6 +510,8 @@ export class Grid {
           stamp[e] = gen;
           if (!active[e] || !((1 << (layer[e] & 31)) & mask)) continue;
           if (!touchesBox(e)) continue;
+          // N-689: a collider takes the query's category, as Box2D's do (one without is tested by its position only).
+          if (colliderOn[e] && !(targetMask[e] & category)) continue;
           if (found < room) out[found] = e;
           found++;
         }
@@ -514,7 +521,7 @@ export class Grid {
   }
 
   /** overlapCircle's walk over the cells of the circle's box, as _queryBox's. */
-  static _queryCircle(out, mask) {
+  static _queryCircle(out, mask, category) {
     if (Grid._gridCounts === null || !Transform.active) return 0;
     const inv = Grid.invCellSize;
     const lastCol = Grid.gridWidth - 1;
@@ -538,6 +545,8 @@ export class Grid {
     const cols = Grid.gridWidth;
     const active = Transform.active;
     const layer = Collider.collisionLayer;
+    const colliderOn = Collider.active;
+    const targetMask = Collider.collisionMask;
     const room = out.length;
     let found = 0;
     for (let row = row0; row <= row1; row++) {
@@ -551,6 +560,8 @@ export class Grid {
           stamp[e] = gen;
           if (!active[e] || !((1 << (layer[e] & 31)) & mask)) continue;
           if (!touchesCircle(e)) continue;
+          // N-689: a collider takes the query's category, as Box2D's do (one without is tested by its position only).
+          if (colliderOn[e] && !(targetMask[e] & category)) continue;
           if (found < room) out[found] = e;
           found++;
         }

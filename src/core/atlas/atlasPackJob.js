@@ -9,12 +9,17 @@ import { loadPieceAssets, resolvePieceTextures } from '../pieceAssets.js';
 import { buildBigAtlas } from './atlasBuild.js';
 import { atlasCacheHere, atlasCacheKey, atlasCacheSlot, readAtlasCacheSlot, writeAtlasCache } from './atlasCache.js';
 import { characterFiles } from './atlasSources.js';
-import { mapsBitmapOf, pageBitmaps } from './packedBitmaps.js';
+import { copiedPageBitmaps, mapsBitmapOf, pageBitmaps } from './packedBitmaps.js';
 
 /** A 2D canvas's PNG, its pixels as they are now (both encoders copy the bitmap when called, then encode in parallel). */
 function pngOf(canvas) {
   if (typeof canvas.convertToBlob === 'function') return canvas.convertToBlob({ type: 'image/png' });
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob gave nothing'))), 'image/png'));
+}
+
+/** A task after this one: the worker posts its answer (or the page takes its atlas) before what waits for it runs. */
+function afterHandOver() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /** A file reader that keeps the bytes of the `kept` files: the cache's key hashes them and, on a miss, the compile reads them. */
@@ -127,13 +132,20 @@ export async function packAtlas({ sources, options, builtins, cache, cacheEnv, c
   const packed = await buildAtlas({ sources, options, builtins, read }, onCharacters);
   // An atlas that lacks a character is not kept: the next load would miss it without a word.
   if (packed.failed > 0) entry = null;
-  const pngs = entry ? packed.canvases.map(pngOf) : null;
-  const { atlas, characters, mapsTexels: maps } = packed;
-  const [imageBitmaps, mapsBitmap] = await Promise.all([pageBitmaps(packed.canvases), mapsBitmapOf(maps, atlas.mapsSize)]);
+  const { atlas, characters, mapsTexels: maps, canvases } = packed;
+  // E-677: on a miss the pages are handed over as copies and the canvases kept for the cache's PNGs, made after the
+  // hand-over: convertToBlob reads a page back when called (250-290 ms of a cold load's atlas worker, before the renderer
+  // had its atlas). Without an entry to write, the canvases give their pixels up.
+  const [imageBitmaps, mapsBitmap] = await Promise.all([
+    entry ? copiedPageBitmaps(canvases) : pageBitmaps(canvases),
+    mapsBitmapOf(maps, atlas.mapsSize),
+  ]);
   const result = { atlas, imageBitmaps, mapsBitmap, cache: entry ? 'miss' : 'off' };
   const background = entry
     ? (async () => {
-      await writeAtlasCache(env.storage, env.origin, entry.slot, entry.key, { atlas, characters, pngs: await Promise.all(pngs), maps });
+      await afterHandOver();
+      const pngs = await Promise.all(canvases.map(pngOf));
+      await writeAtlasCache(env.storage, env.origin, entry.slot, entry.key, { atlas, characters, pngs, maps });
       loadMark('atlas cache written');
     })().catch((error) => debugWorkerLog(`[atlas cache] not written: ${error?.message ?? error}`))
     : null;

@@ -36,6 +36,29 @@ test('the arena copies out of the shared memory bit for bit, into arrays of an o
   assert.equal(createPrivateArena(null, 1024), null, 'no shared memory, no arena');
 });
 
+test('E-676: differs names the first 16 bytes at which an arena range and a shared one differ (of 4 in the last 16)', () => {
+  const shared = sharedMemory(2);
+  const arena = createPrivateArena(shared, 65536);
+  const a = arena.f32(1003);
+  const src = new Float32Array(shared.buffer, 4096, 1003);
+  const words = new Uint32Array(src.buffer, src.byteOffset, src.length);
+  for (let i = 0; i < words.length; i++) words[i] = Math.imul(i + 7, 2654435761) >>> 0;
+  const differs = (n) => arena.differs(a.byteOffset, src.byteOffset, n * 4);
+  assert.equal(differs(1003), 0, 'nothing copied yet');
+  arena.copy(a.byteOffset, src.byteOffset, src.byteLength);
+  assert.equal(differs(1003), 1003 * 4, 'the same: every byte');
+  assert.equal(differs(0), 0);
+  words[517] ^= 1;
+  assert.equal(differs(1003), 516 * 4, 'the 16 bytes holding word 517 (words 516 to 519)');
+  assert.equal(differs(517), 517 * 4, 'a range that stops before it is the same');
+  words[517] ^= 1;
+  // In the last 16 bytes (1003 words: 1000 in whole steps, then 3), word by word; a -0 against 0 differs.
+  words[1001] = 0x80000000;
+  new Uint32Array(a.buffer, a.byteOffset, a.length)[1001] = 0;
+  assert.equal(differs(1003), 1001 * 4);
+  assert.equal(differs(1001), 1001 * 4);
+});
+
 /** A split batch with or without an arena, and the pose stream of `n` rows in a shared memory. */
 function splitBatch(withArena, n) {
   const shared = sharedMemory(Math.ceil((n * 15 * 4 * 2) / 65536) + 2);

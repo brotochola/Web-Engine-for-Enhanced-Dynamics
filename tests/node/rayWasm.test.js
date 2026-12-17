@@ -191,6 +191,40 @@ test('every cast but castAll hits what the JavaScript hits, at the same distance
   }
 });
 
+test('a target whose collisionMask leaves out the query\'s category is passed over, by the kernel as by the JavaScript (N-689)', async () => {
+  const W = SIZE.cols * SIZE.cellSize;
+  const H = SIZE.rows * SIZE.cellSize;
+  const TARGET_MASKS = [0xfffffffe, 0x2, 0, 0x5];
+  const CATEGORIES = [1, 2, 0xffffffff, 4, 0];
+  for (const seed of [31, 32]) {
+    const rng = mulberry32(seed);
+    await connected(SIZE, (w) => {
+      fillColliders(w, rng, SIZE);
+      for (let e = 0; e < SIZE.entities; e += 3) Collider.collisionMask[e] = TARGET_MASKS[(e / 3) % TARGET_MASKS.length];
+    });
+    let passedOver = 0;
+    for (let k = 0; k < 3000; k++) {
+      const x = rng() * W;
+      const y = rng() * H;
+      const turn = rng() * 6.3;
+      const length = rng() * 2000;
+      const [toX, toY] = [x + Math.cos(turn) * length, y + Math.sin(turn) * length];
+      const category = CATEGORIES[k % CATEGORIES.length];
+      const one = (rng() * SIZE.entities) | 0;
+      const other = (rng() * SIZE.entities) | 0;
+      const say = `seed ${seed}, ray ${k}, category ${category}`;
+      const hit = sameCast(() => Ray.cast(x, y, toX, toY, Infinity, 0xffffffff, category), `${say}: cast`);
+      sameCast(() => Ray.castWithInfo(x, y, toX, toY, Infinity, 0xffffffff, null, -1, category), `${say}: castWithInfo`);
+      sameCast(() => Ray.linecast(x, y, toX, toY, null, 0xffffffff, null, category), `${say}: linecast`);
+      const line = sameCast(() => Ray.linecastBetweenEntities(one, other, 0xffffffff, null, category), `${say}: between entities`);
+      assert.equal(Ray.hasLineOfSight(one, other, 0xffffffff, category), !line.blocked, `${say}: hasLineOfSight`);
+      if (hit >= 0) assert.ok((Collider.collisionMask[hit] & category) !== 0, `${say}: ${hit} takes the category`);
+      if (hit !== Ray.cast(x, y, toX, toY, Infinity, 0xffffffff, 0xffffffff)) passedOver++;
+    }
+    assert.ok(passedOver > 100, `the category changed ${passedOver} answers`);
+  }
+});
+
 test('polygons with a skin, and rays that start inside a shape: every cast hits what the JavaScript hits', async () => {
   // N-679: a polygon's skin (Collider.radius) is Box2D's rounded border, held in Box2D's linear slop (Ray._skinSlop, the
   // kernel's G_SKIN_SLOP); a shape that holds the ray's start is passed over by the closest casts.

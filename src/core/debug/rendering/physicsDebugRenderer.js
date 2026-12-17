@@ -1332,7 +1332,8 @@ export class PhysicsDebugRenderer {
   /** The entity whose position is nearest the mouse among those whose shape touches the circle. */
   _findClosestEntity(mouseX, mouseY, searchRadius) {
     const entities = this._nearIds;
-    const found = Grid.overlapCircle(mouseX, mouseY, searchRadius, entities);
+    // Every layer, on every layer (N-689): a collider is found whatever its collisionMask, but 0.
+    const found = Grid.overlapCircle(mouseX, mouseY, searchRadius, entities, -1, -1);
     const count = found < entities.length ? found : entities.length;
     let closest = -1;
     let closestDist2 = Infinity;

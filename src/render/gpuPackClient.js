@@ -259,6 +259,7 @@ export async function bindGpuPack(memory, layout) {
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
     'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots',
     'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pose_z_any', 'keyed_pose_diff_flat', 'keyed_pose_take_flat',
+    'pose_block_diff', 'pose_block_take',
     'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
     'pack_sprites_keyed_rows_gbuf_statics_all',
   ]);
@@ -290,6 +291,9 @@ export async function bindGpuPack(memory, layout) {
     poseZAny: k.pose_z_any,
     keyedPoseDiffFlat: k.keyed_pose_diff_flat,
     keyedPoseTakeFlat: k.keyed_pose_take_flat,
+    // E-684: one pose block compared, or taken as it is (the blocks that move, frame after frame).
+    poseBlockDiff: k.pose_block_diff,
+    poseBlockTake: k.pose_block_take,
     // E-191, E-192: keyed caster rows (a pose, a key, the shadow terms) for the casters it finds in the queue itself.
     castersKeyedScan: k.pack_casters_keyed_scan,
     // E-331: the same, also writing the casters' x, y and bounds for the shadow stamp.
@@ -478,8 +482,9 @@ export const GPU_KEYED_HELD_WORDS = 12;
 /**
  * DX-ONEPATH: the u32 words of the keyed frames' results beyond the pack's own (`keyed.extraByte`) before the stale rows:
  * the keyed pack's (its instance stream changed, the least and the greatest key it sent, the sends past its records),
- * the records it may list (in), N-521's tint updates' byte (in) and count (out) and a spare, then the pose diff's four (gpuPack.c keyed_pose_diff: the quads that
- * changed, the least and the greatest of them, the records written) and four spare. From GPU_KEYED_EXTRA_STALE_WORD on,
+ * the records it may list (in), N-521's tint updates' byte (in) and count (out) and a spare, then the pose kernels' five
+ * (gpuPack.c keyed_pose_diff: the quads that changed, the least and the greatest of them, the records written, and
+ * E-684' blocks changed) and three spare. From GPU_KEYED_EXTRA_STALE_WORD on,
  * a bit a texture row of the statics (1024 keys) whose held words' texture words are stale (keyedExtraWords).
  */
 const GPU_KEYED_EXTRA_WORDS = 16;
@@ -765,18 +770,26 @@ export function keyedPoseDiffWasm(b, q, count, poses, limit, flat = false) {
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.recordsByte > 0) || !(poses.outByte > 0)) return false;
   const bytes = b.buffer.byteLength;
   if (poses.heldByte + block * 4 * POSE_BLOCKS > bytes || poses.recordsByte + (poses.recordCap >>> 0) * GPU_KEYED_POSE_RECORD_WORDS * 4 > bytes
-    || poses.outByte + 16 > bytes) return false;
+    || poses.outByte + POSE_OUT_WORDS * 4 > bytes) return false;
   const table = tableFor(b, q);
   if (table < 0) return false;
   const lim = Math.min(limit >>> 0, poses.recordCap >>> 0);
   if (flat) b.keyedPoseDiffFlat(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte);
   else b.keyedPoseDiff(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte, poses.lift);
+  readPoseOut(b, poses);
+  return true;
+}
+
+/** The pose kernels' out words (gpuPack.c): changed quads, the least and the greatest, records, the blocks changed. */
+const POSE_OUT_WORDS = 5;
+
+function readPoseOut(b, poses) {
   const o = poses.outByte >> 2;
   poses.changed = b.u32[o];
   poses.quadMin = b.u32[o + 1];
   poses.quadMax = b.u32[o + 2];
   poses.written = b.u32[o + 3];
-  return true;
+  poses.blocks = b.u32[o + 4];
 }
 
 /**
@@ -809,16 +822,38 @@ export function keyedPoseTakeWasm(b, q, count, poses, flat = false) {
   if (!b || !b.keyedPoseTake || !q) return false;
   const block = poses.block >>> 0;
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.outByte > 0)) return false;
-  if (poses.heldByte + block * 4 * POSE_BLOCKS > b.buffer.byteLength || poses.outByte + 16 > b.buffer.byteLength) return false;
+  if (poses.heldByte + block * 4 * POSE_BLOCKS > b.buffer.byteLength || poses.outByte + POSE_OUT_WORDS * 4 > b.buffer.byteLength) return false;
   const table = tableFor(b, q);
   if (table < 0) return false;
   if (flat) b.keyedPoseTakeFlat(table, count >>> 0, poses.heldByte, block, poses.outByte);
   else b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte, poses.lift);
-  const o = poses.outByte >> 2;
-  poses.changed = b.u32[o];
-  poses.quadMin = b.u32[o + 1];
-  poses.quadMax = b.u32[o + 2];
-  poses.written = b.u32[o + 3];
+  readPoseOut(b, poses);
+  return true;
+}
+
+/**
+ * E-684: pose block `block` (0 to 3: x, y, rotC, rotS; never the lift) of the queue's rows [0, count) alone, against
+ * the held block (gpuPack.c pose_block_diff: its quads that differ taken into it, no records), or with `take` copied into
+ * it as it is (pose_block_take: every quad reported). Sets `poses.changed`, `quadMin`, `quadMax`, `written` (0) and
+ * `blocks` (the block's bit where any changed). False, nothing done, as keyedPoseDiffWasm declines.
+ * @param {object} b
+ * @param {object} q
+ * @param {number} block
+ * @param {number} count
+ * @param {{ heldByte: number, block: number, outByte: number }} poses
+ * @param {boolean} take
+ * @returns {boolean}
+ */
+export function poseBlockWasm(b, q, block, count, poses, take) {
+  if (!b || !b.poseBlockDiff || !q || !((block >>> 0) < POSE_BLOCKS - 1)) return false;
+  const size = poses.block >>> 0;
+  if (size === 0 || (size & 3) !== 0 || !(poses.heldByte > 0) || !(poses.outByte > 0)) return false;
+  if (poses.heldByte + size * 4 * POSE_BLOCKS > b.buffer.byteLength || poses.outByte + POSE_OUT_WORDS * 4 > b.buffer.byteLength) return false;
+  const table = tableFor(b, q);
+  if (table < 0) return false;
+  if (take) b.poseBlockTake(table, block >>> 0, count >>> 0, poses.heldByte, size, poses.outByte);
+  else b.poseBlockDiff(table, block >>> 0, count >>> 0, poses.heldByte, size, poses.outByte);
+  readPoseOut(b, poses);
   return true;
 }
 

@@ -24,7 +24,7 @@ const TRIANGLE = [-12, -8, 14, -8, 0, 16];
 function place(shape, angle) {
   const one = (v) => Float32Array.of(v);
   const columns = {
-    active: Uint8Array.of(1), shapeType: Uint8Array.of(shape), collisionLayer: new Uint8Array(1),
+    active: Uint8Array.of(1), shapeType: Uint8Array.of(shape), collisionLayer: new Uint8Array(1), collisionMask: Uint32Array.of(0xffffffff),
     offsetX: one(OFFSET_X), offsetY: one(OFFSET_Y), radius: one(shape === ShapeType.Circle ? 14 : 0), width: one(40), height: one(12),
     polyCount: Uint8Array.of(3), polyVertexX: new Float32Array(8), polyVertexY: new Float32Array(8),
     polyNormalX: new Float32Array(8), polyNormalY: new Float32Array(8), fixtureCount: new Uint16Array(1),

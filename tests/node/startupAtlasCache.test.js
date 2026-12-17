@@ -146,6 +146,24 @@ test('a miss packs and writes after; a hit is the same atlas; a changed byte mis
   }));
 });
 
+test('E-677: a miss hands its pages over before it encodes the cache\'s PNGs, of the pixels handed over', async () => {
+  const { files, sources } = packScene(4);
+  const storage = new MemCacheStorage();
+  // An earlier test's miss left unawaited encodes its PNGs a task after its hand-over: that task runs first.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await withMemCanvas(() => withFetch(files, async () => {
+    const before = MemCanvas.pngsEncoded;
+    const miss = await run(sources, storage);
+    assert.equal(miss.result.cache, 'miss');
+    assert.equal(MemCanvas.pngsEncoded, before, 'no PNG read back before the hand-over');
+    await miss.background;
+    assert.equal(MemCanvas.pngsEncoded - before, miss.result.imageBitmaps.length, 'a PNG a page, after');
+    const hit = await run(sources, storage);
+    assert.equal(hit.result.cache, 'hit');
+    assert.deepEqual(summary(hit.result).pixels, summary(miss.result).pixels, 'the PNGs hold the pages handed over');
+  }));
+});
+
 test('the cache off: packed, nothing read or written; a cache that fails: packed', async () => {
   const { files, sources } = packScene(6);
   await withMemCanvas(() => withFetch(files, async () => {
