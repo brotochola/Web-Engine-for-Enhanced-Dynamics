@@ -24,9 +24,11 @@ const STAMP_STRIDE_I32 = 11;
 /**
  * The Decal.stamp calls the threads may make between two frames of the Pixi worker, 44 bytes each: one past them is
  * lost, with a warning. LPC Blast makes 1 200 in a tick when 300 people burst (four pools of blood each).
+ * N-686: 65 536 (2.9 MB), past what the renderer draws: decalStampStressScene holds 60 fps up to 34 048 stamps a tick on
+ * a GTX 1650 (WebGL), where its 8 192 dropped stamps the renderer had time for.
  * Particles that land do not come through here: the GPU stamps them where they land.
  */
-const STAMP_RING_DEFAULT_CAPACITY = 8192;
+const STAMP_RING_DEFAULT_CAPACITY = 65536;
 
 let stampRingI32 = null;
 let stampRingF32 = null;
