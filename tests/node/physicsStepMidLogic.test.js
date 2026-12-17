@@ -32,7 +32,7 @@ import {
 
 const N = 4;
 const BODY_DYNAMIC = 1;
-// box2dCommandRingImpl.js's header: [1] the count of commands the drain has taken.
+// box2dCommandRing.js's header: [1] the count of commands the drain has taken.
 const RING_READ = 1;
 const WORLD = { config: { logic: { numberOfLogicWorkers: 1 } } };
 

@@ -5,6 +5,10 @@
  * copied by Pixi when it takes the frame, before it hands the buffer back.
  *
  * Layout: Int32 count, 12 bytes of padding, Int32 entity[capacity], Float32 pose[capacity * 4] (x, y, rotC, rotS).
+ *
+ * N-687: the lights' poses go the same way, in lists of their own (sceneSharedBuffers.js lightPoseLists): pre-render writes
+ * the pose each light was drawn at (its sprite's, or the one it read for a light without one), and Pixi places the light's
+ * pool there, not at a Transform that logic already moved on to its next frame.
  */
 export const MESH_POSE_FLOATS = 4;
 const HEADER_BYTES = 16;

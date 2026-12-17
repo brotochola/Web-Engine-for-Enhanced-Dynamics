@@ -1,22 +1,25 @@
 /**
- * The physics host (src/box2d/physicsHostImpl.js, a classic worker script) run whole in a vm, as a scene's physics worker
- * runs it: the real file, constants and physics config, its messages sent through its own onmessage. What it calls of
- * weedjsPost.js, its ring modules and the glue are stand-ins: weedjsDoStep records each step, the module is ready at
- * once and its init makes Box2D ready. Its clock, display frames and timers are the test's: `clock.advance(ms)` moves
- * performance.now, `frames.vsync()` runs the frame it asked for, `timers.fire()` the timer it set.
+ * The physics host (src/box2d/physicsHost.js) started whole in this realm, as a scene's physics worker starts it: the
+ * real file, constants, physics config and ring modules, its messages sent through its own onmessage, in a worker scope
+ * of its own (workerScope.mjs). Its bridge to Box2D (weedjsPost.js) is a stand-in: weedjsDoStep records each step, the
+ * module is ready at once and its init makes Box2D ready. Its clock, display frames and timers are the test's:
+ * `clock.advance(ms)` moves performance.now, `frames.vsync()` runs the frame it asked for, `timers.fire()` the timer it
+ * set. Box2D's memory is a stand-in too (nothing is reserved).
  */
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-
 import { coreComponentData } from '../bench/workerHarness.mjs';
 import { PHYSICS_STATS } from '../../src/util/workersUtils.js';
+import { startPhysicsHost } from '../../src/box2d/physicsHost.js';
+import { workerConsole, workerScope } from './workerScope.mjs';
 
-const HOST = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
-const CONSTANTS = readFileSync(new URL('../../src/box2d/box2dConstantsImpl.js', import.meta.url), 'utf8');
-const CONFIG = readFileSync(new URL('../../src/box2d/physicsConfigImpl.js', import.meta.url), 'utf8');
-
-/** A classic sibling module (Box2dCommandRing, Box2dQueryAabb, …) whose every member is a function returning null. */
-const nullModule = () => new Proxy({}, { get: () => () => null });
+/** WebAssembly with a Memory that reserves nothing: the host sizes Box2D's memory from its name at start. */
+export const NO_MEMORY_WEBASSEMBLY = {
+  ...Object.fromEntries(Object.getOwnPropertyNames(WebAssembly).map((key) => [key, WebAssembly[key]])),
+  Memory: class StandInMemory {
+    constructor({ initial }) {
+      this.buffer = { byteLength: initial * 65536 };
+    }
+  },
+};
 
 /**
  * @param {{ physics?: object, entities?: number, clockScale?: number, stepMs?: number }} [options] `physics`: the scene's
@@ -32,67 +35,18 @@ export function bootPhysicsHost({ physics = {}, entities = 4, clockScale, stepMs
   };
   const pendingFrames = new Map();
   let nextFrame = 1;
-  const frames = {
-    get pending() {
-      return pendingFrames.size;
-    },
-    /** One display frame: the callbacks pending now run once. @returns {number} how many ran */
-    vsync() {
-      const due = [...pendingFrames.values()];
-      pendingFrames.clear();
-      for (const fn of due) fn(clock.t);
-      return due.length;
-    },
-  };
   const pendingTimers = new Map();
   let nextTimer = 1;
-  const timers = {
-    get pending() {
-      return [...pendingTimers.values()];
-    },
-    /** Run the timer set first (the test moves the clock). */
-    fire() {
-      const [id, timer] = pendingTimers.entries().next().value;
-      pendingTimers.delete(id);
-      timer.fn();
-    },
-  };
   const steps = [];
   const posted = [];
-  const context = vm.createContext({
+  const scope = workerScope({
     name: 'physics pages=1024',
-    Module: { HEAPF32: { buffer: { byteLength: 64 * 1048576 } }, _get_max_body_slots: () => 1 << 20 },
-    weedjsEnableHostMode() {},
-    weedjsDoStep(dt, subSteps, count) {
-      steps.push({ dt, subSteps, steps: count, at: clock.t });
-      clock.advance(stepMs);
-    },
-    weedjsSyncPaused() {
-      steps.push({ dt: 0, paused: true, at: clock.t });
-    },
-    weedjsWhenModuleReady: (fn) => fn(),
-    weedjsHandleInit() {
-      context.weedjsOnReady({});
-    },
-    weedjsApplyConfig() {},
-    Box2dCommandRing: nullModule(),
-    Box2dQueryAabb: nullModule(),
-    Box2dOverlapCircle: nullModule(),
-    Box2dRayCast: nullModule(),
-    Box2dCastRayAll: nullModule(),
-    LiquidFunQuery: nullModule(),
-    LiquidFunExtract: nullModule(),
-    LiquidFunUserDataList: nullModule(),
-    Box2dContactRing: nullModule(),
-    Box2dMovedBodies: nullModule(),
-    Box2dContactHitRing: nullModule(),
-    Box2dJointBreakRing: nullModule(),
-    Box2dQueryRing: nullModule(),
-    // A copy made in this realm: the vm context has its own Object.prototype.
+    // A copy: the host may reuse what it posts.
     postMessage: (message) => posted.push({ ...message }),
-    // Its own console: the host silences console.log at init.
-    console: Object.create(console),
+    console: workerConsole(),
     performance: { now: () => clock.t, timeOrigin: 0 },
+    navigator: { hardwareConcurrency: 8 },
+    WebAssembly: NO_MEMORY_WEBASSEMBLY,
     requestAnimationFrame(fn) {
       const id = nextFrame++;
       pendingFrames.set(id, fn);
@@ -114,11 +68,54 @@ export function bootPhysicsHost({ physics = {}, entities = 4, clockScale, stepMs
     },
     clearInterval() {},
   });
-  vm.runInContext('var self = globalThis;', context);
-  // The constants (PHYSICS_STATS among them) and the config the physics worker loads before the host (weedjsPost.js, CR-20).
-  vm.runInContext(CONSTANTS, context);
-  vm.runInContext(CONFIG, context);
-  vm.runInContext(HOST, context);
+  const frames = {
+    get pending() {
+      return pendingFrames.size;
+    },
+    /** One display frame: the callbacks pending now run once. @returns {number} how many ran */
+    vsync() {
+      const due = [...pendingFrames.values()];
+      pendingFrames.clear();
+      scope.run(() => {
+        for (const fn of due) fn(clock.t);
+      });
+      return due.length;
+    },
+  };
+  const timers = {
+    get pending() {
+      return [...pendingTimers.values()];
+    },
+    /** Run the timer set first (the test moves the clock). */
+    fire() {
+      const [id, timer] = pendingTimers.entries().next().value;
+      pendingTimers.delete(id);
+      scope.run(() => timer.fn());
+    },
+  };
+  const Module = { HEAPF32: { buffer: { byteLength: 64 * 1048576 } }, _get_max_body_slots: () => 1 << 20 };
+  const bridge = {
+    hooks: { onReady: null, onLiquidFunHeap: null, onLiquidFunCleared: null },
+    weedjsDoStep(dt, subSteps, count) {
+      steps.push({ dt, subSteps, steps: count, at: clock.t });
+      clock.advance(stepMs);
+    },
+    weedjsSyncPaused() {
+      steps.push({ dt: 0, paused: true, at: clock.t });
+    },
+    weedjsWhenModuleReady: (fn) => fn(),
+    weedjsHandleInit() {
+      bridge.hooks.onReady({});
+    },
+    weedjsApplyConfig() {},
+    weedjsPrime() {},
+    weedjsServiceQueries() {},
+    weedjsServiceQueryRings() {},
+    weedjsSnapshotLiquidFun: () => null,
+    weedjsRestoreLiquidFun: () => null,
+  };
+  // The glue never comes: the stand-in bridge is ready at once.
+  scope.run(() => startPhysicsHost(new Promise(() => {}), Module, [], bridge));
 
   const stats = new SharedArrayBuffer(PHYSICS_STATS.BUFFER_SIZE);
   const buffers = { componentData: coreComponentData(entities), physicsStats: stats };
@@ -126,10 +123,30 @@ export function bootPhysicsHost({ physics = {}, entities = 4, clockScale, stepMs
     buffers.clockData = new SharedArrayBuffer(4);
     new Float32Array(buffers.clockData)[0] = clockScale;
   }
-  const send = (msg, data = {}) => context.onmessage({ data: { msg, ...data } });
+  const send = (msg, data = {}) => scope.run(() => scope.globals.onmessage({ data: { msg, ...data } }));
   send('init', { config: { physics }, globalEntityCount: entities, buffers });
   if (!posted.some((m) => m.msg === 'workerReady')) {
     throw new Error(`the physics host did not get ready: ${JSON.stringify(posted.filter((m) => m.msg === 'error'))}`);
   }
   return { send, clock, frames, timers, steps, posted, stats: new Float32Array(stats) };
+}
+
+/**
+ * The worker as a test reaches into it: its bridge's entries (weedjsServiceQueries, weedjsSnapshotLiquidFun…, each run
+ * in the worker's scope; one set here replaces the bridge's, which the host calls through), `Module` (its functions run
+ * in the worker's scope too) and `onmessage`.
+ */
+export function hostContext(bridge, Module, scope) {
+  const onmessage = (event) => scope.run(() => scope.globals.onmessage(event));
+  // Each function read through it runs in the worker's scope (the glue calls Module.onAbort there).
+  const inScope = (target) => new Proxy(target, {
+    get(object, key) {
+      if (object === bridge && key === 'Module') return module;
+      if (object === bridge && key === 'onmessage') return onmessage;
+      const value = object[key];
+      return typeof value === 'function' ? (...args) => scope.run(() => value.apply(object, args)) : value;
+    },
+  });
+  const module = inScope(Module);
+  return inScope(bridge);
 }

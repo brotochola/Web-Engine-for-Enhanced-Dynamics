@@ -76,18 +76,18 @@ export default [
     },
   },
   {
-    // Review R3: the six sync query kinds share one slot protocol, and every wait on it lives in box2dSyncSlotImpl.js. A
+    // Review R3: the six sync query kinds share one slot protocol, and every wait on it lives in box2dSyncSlot.js. A
     // private copy of the wait is how the six files drifted before.
     files: [
-      'src/box2d/box2dCastRayAllImpl.js', 'src/box2d/box2dOverlapCircleImpl.js', 'src/box2d/box2dQueryAabbImpl.js',
-      'src/box2d/box2dRayCastImpl.js', 'src/box2d/liquidFunExtractImpl.js', 'src/box2d/liquidFunQueryImpl.js',
+      'src/box2d/box2dCastRayAll.js', 'src/box2d/box2dOverlapCircle.js', 'src/box2d/box2dQueryAabb.js',
+      'src/box2d/box2dRayCast.js', 'src/box2d/liquidFunExtract.js', 'src/box2d/liquidFunQuery.js',
     ],
     rules: {
       'no-restricted-syntax': [
         'error',
         {
           selector: "CallExpression[callee.object.name='Atomics'][callee.property.name=/^wait(Async)?$/]",
-          message: 'A sync query waits only through Box2dSyncSlot (box2dSyncSlotImpl.js), not on its own.',
+          message: 'A sync query waits only through box2dSyncSlot.js, not on its own.',
         },
       ],
     },

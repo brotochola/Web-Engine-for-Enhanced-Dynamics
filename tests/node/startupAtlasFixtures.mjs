@@ -34,6 +34,9 @@ export class MemImage {
  * Setting its width or height clears it to that size, as a browser's canvas does (the trim's reused canvas grows so).
  */
 export class MemCanvas {
+  /** How many PNGs the canvases encoded (convertToBlob calls), for a test of when the cache's PNG is made. */
+  static pngsEncoded = 0;
+
   constructor(width, height) {
     this._width = width;
     this._height = height;
@@ -150,15 +153,24 @@ export class MemCanvas {
     return ctx;
   }
 
-  transferToImageBitmap() {
+  /** Its pixels as an image, copied (createImageBitmap's and the PNG's). */
+  _snapshot() {
     const img = new MemImage(this.width, this.height);
     for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) img.data.set(this._straightAt(x, y), (y * this.width + x) * 4);
     return img;
   }
 
+  /** Its pixels given up, as a browser's: the canvas is left clear (a PNG of it after holds nothing). */
+  transferToImageBitmap() {
+    const img = this._snapshot();
+    this.store = new Uint8ClampedArray(this.width * this.height * 4);
+    return img;
+  }
+
   /** A PNG of it: its pixels as getImageData reads them (un-premultiplied), copied now. */
   convertToBlob() {
-    return Promise.resolve(memPng(this.transferToImageBitmap()));
+    MemCanvas.pngsEncoded++;
+    return Promise.resolve(memPng(this._snapshot()));
   }
 }
 
@@ -181,7 +193,7 @@ export async function memCreateImageBitmap(source) {
     if (!image) throw new Error(`memCreateImageBitmap: ${key} is not a memPng`);
     return new MemImage(image.width, image.height, image.data.slice());
   }
-  if (source instanceof MemCanvas) return source.transferToImageBitmap();
+  if (source instanceof MemCanvas) return source._snapshot();
   if (source instanceof MemImage) return new MemImage(source.width, source.height, source.data.slice());
   if (source && source.data && source.width) return new MemImage(source.width, source.height, new Uint8ClampedArray(source.data));
   throw new Error('memCreateImageBitmap: unknown source');

@@ -11,7 +11,7 @@ import { portsDeliver } from '../helpers/portsDeliver.mjs';
 // the same layer texture. Two writers merged into the pending rectangle at once
 // and the later store dropped the other's region (4 of 200 contended rounds in
 // a two-thread probe). A writer now claims the slot (GEN even -> odd, by CAS)
-// and waits while another writer holds it.
+// and waits while another writer holds it (a short spin, then asleep on GEN).
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const GEN = 0;
@@ -38,9 +38,10 @@ test('a writer waits while another writer holds the slot, then lands its rectang
     await wait(150);
     assert.equal(done, false, 'the writer must not run during another write');
     assert.equal(Atomics.load(view, GEN), 1);
-    // The other writer finishes: its rectangle, then an even generation.
+    // The other writer finishes: its rectangle, then an even generation, and a notify for a writer asleep on it.
     view.set([50, 50, 1, 1], 1); // X, Y, W, H
     Atomics.store(view, GEN, 2);
+    Atomics.notify(view, GEN);
     // The worker's message, awaited for up to 5 s (a start on a loaded VM can be late; this waited 1 s).
     await portsDeliver(() => done, 0);
     assert.equal(done, true);

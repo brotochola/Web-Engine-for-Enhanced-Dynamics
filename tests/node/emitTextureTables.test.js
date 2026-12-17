@@ -1,7 +1,7 @@
 // DX-ONEPATH (the owner's decision 2 of 2026-12-06): the emit's texture tables are a sheet's each (a span of the sheet
 // map, then the map), sized from the texture metadata with no cap: no fixed 256 states a sheet, no 256 sheets, no 65 536
 // animations or frames (B3). In a memory of the engine's own they are laid at its end; in Box2D's block, a block of their
-// own once the atlas is in (sceneWorkerBootstrap.js placeEmitTextures, physicsHostImpl.js part 'emitTextures').
+// own once the atlas is in (sceneWorkerBootstrap.js placeEmitTextures, physicsHost.js part 'emitTextures').
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -104,7 +104,7 @@ test('a memory of the engine\'s own lays the texture tables after every other re
   for (const key of ['tableByte', 'spriteRendererByte', 'warnsByte', 'resultsByte']) assert.equal(e[key], without.layout.emit[key], key);
 });
 
-/** A physics worker that answers 'reserveEngineBlock' as physicsHostImpl.js does: the part asked, a byte, or none. */
+/** A physics worker that answers 'reserveEngineBlock' as physicsHost.js does: the part asked, a byte, or none. */
 function fakePhysics(byteOf) {
   const w = new EventTarget();
   w.asked = [];

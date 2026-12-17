@@ -1122,7 +1122,7 @@ Store shake trigger parameters with an atomic generation stamp `IDX_SHAKE_GEN`. 
 ### I.1. Unbounded Time Scale Causing Physics Explosions
 
 #### Diagnosis & Concrete Mechanics
-In [`src/core/timeScale.js#L14-L18`](../../../src/core/timeScale.js#L14-L18) and [`src/box2d/physicsHostImpl.js#L1147-L1155`](../../../src/box2d/physicsHostImpl.js#L1147-L1155):
+In [`src/core/timeScale.js#L14-L18`](../../../src/core/timeScale.js#L14-L18) and `src/box2d/physicsHostImpl.js` lines 1147-1155 (now [`physicsHost.js`](../../../src/box2d/physicsHost.js)):
 ```javascript
 export function sanitizeTimeScale(scale) {
   if (typeof scale !== 'number' || !Number.isFinite(scale)) return 1;

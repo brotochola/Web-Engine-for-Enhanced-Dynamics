@@ -2,7 +2,7 @@
 
 `Ray` is a static class in `src/core/ray.js`. It casts rays against the spatial grid using DDA (Digital Differential Analyzer) traversal. Object and array return values are borrowed by default -- pre-allocated and reused for zero GC pressure.
 
-All methods accept an optional `mask` parameter (Uint32 bitmask, default `0xFFFFFFFF`). Only entities whose `collisionLayer` bit is set in the mask are considered. Rays do not use `collisionGroupIndex` (that filter is for entity–entity physics pairs only). See **Collision Filtering** in `bible_of_weed_js.md`.
+All methods accept an optional `mask` parameter (Uint32 bitmask, default `0xFFFFFFFF`). Only entities whose `collisionLayer` bit is set in the mask are considered. Each also takes a last, optional `category` (default `1`, layer 0): the query's own layers, as Box2D's query filter has them; an entity whose `Collider.collisionMask` leaves them all out is passed over, as Box2D passes over a body that does not collide with the query. Rays do not use `collisionGroupIndex` (that filter is for entity–entity physics pairs only). See **Collision Filtering** in `bible_of_weed_js.md`.
 
 If you need to keep a result after another `Ray` call, pass an optional `out` object/array (`castWithInfo`, `castAll`, `linecast`, `linecastDir`, `linecastBetweenEntities`, `getLineOfSightInfo`). Otherwise, consume the returned object immediately. `cast`, `castDir` and `hasLineOfSight` return a number or a boolean, so they have no `out`.
 
@@ -20,7 +20,7 @@ What a ray meets is what Box2D's casts meet on the same bodies (`tests/node/grid
 
 ## API
 
-### `Ray.cast(xFrom, yFrom, xTo, yTo, maxDist?, mask?)`
+### `Ray.cast(xFrom, yFrom, xTo, yTo, maxDist?, mask?, category?)`
 
 Returns the **entity index** of the first hit, or `-1`.
 
@@ -34,7 +34,7 @@ const hit = Ray.cast(x, y, tx, ty, Infinity, 1 << 4);
 
 ---
 
-### `Ray.castDir(x, y, dirX, dirY, maxDist, mask?)`
+### `Ray.castDir(x, y, dirX, dirY, maxDist, mask?, category?)`
 
 Same as `cast`, but you give a **unit** direction and a finite `maxDist > 0` (skips a square root). Returns the entity index or `-1`. `maxDist` is required: `Infinity`, `0` or a missing value returns `-1`. With `Ray.assertRotCSUnit = true` a non-unit direction logs a warning.
 
@@ -44,7 +44,7 @@ const hit = Ray.castDir(x, y, Math.cos(angle), Math.sin(angle), 500);
 
 ---
 
-### `Ray.castWithInfo(xFrom, yFrom, xTo, yTo, maxDist?, mask?, out?, excludeEntity?)`
+### `Ray.castWithInfo(xFrom, yFrom, xTo, yTo, maxDist?, mask?, out?, excludeEntity?, category?)`
 
 `excludeEntity` (default `-1`, none) is one entity index to ignore, usually the shooter. Returns `{ hit, entityIndex, distance, hitX, hitY, fixtureIndex }`. On a miss: `hit` is `false`, `entityIndex` and `fixtureIndex` are `-1`, `distance` is `Infinity`, `hitX`/`hitY` are the end point `xTo`/`yTo`. `fixtureIndex` is the closest `ColliderFixture` slot, or `-1` if the hit is the primary collider shape (or a miss). Without `out`, the object is reused on the next `Ray.castWithInfo()` call. Compound bodies: the DDA still keys the **entity**; the fixture walk picks the closest extra polygon when `Collider.fixtureCount > 0`.
 
@@ -75,7 +75,7 @@ The unit normal of the surface at a `castWithInfo` hit, pointing out of the shap
 
 ---
 
-### `Ray.castAll(xFrom, yFrom, xTo, yTo, maxDist?, maxHits?, mask?, out?)`
+### `Ray.castAll(xFrom, yFrom, xTo, yTo, maxDist?, maxHits?, mask?, out?, category?)`
 
 Returns the entities hit along the path, sorted by distance, at most `maxHits` of them (default `10`; the nearest are kept). Each element is `{ entityIndex, distance, hitX, hitY }` (no `fixtureIndex`). Without `out`, the returned array and hit objects are reused on the next `Ray.castAll()` call. With `out`, the hits are written into that array.
 
@@ -93,7 +93,7 @@ Ray.castAll(gun.x, gun.y, targetX, targetY, Infinity, 5, 0xffffffff, outHits);
 
 ---
 
-### `Ray.linecast(x1, y1, x2, y2, excludeEntities?, mask?, out?)`
+### `Ray.linecast(x1, y1, x2, y2, excludeEntities?, mask?, out?, category?)`
 
 Checks if the path between two points is blocked. Returns `{ blocked, entityIndex, distance }`. Without `out`, the object is reused on the next linecast call.
 
@@ -106,7 +106,7 @@ if (!los.blocked) enemy.shoot(player);
 
 ---
 
-### `Ray.linecastDir(x1, y1, dirX, dirY, rayLength, excludeEntities?, mask?, out?)`
+### `Ray.linecastDir(x1, y1, dirX, dirY, rayLength, excludeEntities?, mask?, out?, category?)`
 
 `linecast` with a **unit** direction and a length (skips a square root). `rayLength <= 0` returns not blocked. Here `excludeEntities` may also be a single entity index (number).
 
@@ -116,7 +116,7 @@ const los = Ray.linecastDir(x, y, dirX, dirY, 300, myIndex);
 
 ---
 
-### `Ray.linecastBetweenEntities(entityIndexA, entityIndexB, mask?, out?)`
+### `Ray.linecastBetweenEntities(entityIndexA, entityIndexB, mask?, out?, category?)`
 
 Like `linecast` but takes two entity indices. Both entities are automatically excluded from the check. Returns `{ blocked, entityIndex, distance }`.
 
@@ -127,7 +127,7 @@ if (!los.blocked) predator.chase(preyIdx);
 
 ---
 
-### `Ray.hasLineOfSight(entityIndexA, entityIndexB, mask?)`
+### `Ray.hasLineOfSight(entityIndexA, entityIndexB, mask?, category?)`
 
 Returns `true` if the path is clear (nothing blocking), `false` if blocked.
 
@@ -142,7 +142,7 @@ if (Ray.hasLineOfSight(enemy, player, ~(1 << 2))) { ... }
 
 ---
 
-### `Ray.getLineOfSightInfo(entityIndexA, entityIndexB, mask?, out?)`
+### `Ray.getLineOfSightInfo(entityIndexA, entityIndexB, mask?, out?, category?)`
 
 Same as `linecastBetweenEntities` -- returns `{ blocked, entityIndex, distance }`. Use when you need to know **what** blocked the line of sight.
 
@@ -164,8 +164,8 @@ moves between Box2D and the grid by one word.
 
 | Call | Returns |
 | --- | --- |
-| `Grid.queryAABB(x0, y0, x1, y1, out, mask?)` | How many entities touch the box (its corners in either order) |
-| `Grid.overlapCircle(x, y, radius, out, mask?)` | How many entities touch the circle |
+| `Grid.queryAABB(x0, y0, x1, y1, out, mask?, category?)` | How many entities touch the box (its corners in either order) |
+| `Grid.overlapCircle(x, y, radius, out, mask?, category?)` | How many entities touch the circle |
 
 ```javascript
 import { GameObject, Grid, layerMask } from '@weed.js/engine';
@@ -193,8 +193,9 @@ export class Mine extends GameObject {
   bounding box (with Box2D's margin) touches it: those and a few more.
 - `mask` is `Ray`'s layer mask (bit `collisionLayer`, default every layer). A mask of `0` sees nothing, as in Box2D's own
   filter and `Box2d`'s queries (`maskBits: 0`).
-- Not tested: the target's `collisionMask` (Box2D also skips a body whose mask leaves out the query's category, layer 0
-  by default; the grid's queries have no category), and the grid lags physics by one or two frames.
+- `category` is the query's own layers (default `1`, layer 0): a collider whose `collisionMask` leaves them all out is
+  passed over, as Box2D's filter does (`gridQueryParity.test.js` checks it on both sides); an entity without an active
+  collider is not. The grid lags physics by one or two frames.
 
 ---
 

@@ -17,6 +17,7 @@ enum {
   C_POLY_COUNT, C_FIXTURE_COUNT, C_PVX, C_PVY, C_PNX, C_PNY,
   F_ACTIVE, F_NEXT, F_VERT_COUNT, F_VX, F_VY, F_NX, F_NY, F_HEAD, F_MAX,
   P_XY, P_BEGIN, P_COUNT, P_LOOP,
+  C_MASK, /* Collider.collisionMask (N-689) */
   SLOT_COUNT
 };
 
@@ -262,9 +263,11 @@ INLINE int32_t cell_held(double at, double inv, int32_t count) {
 }
 
 /* Ray._traverseGrid: the ray from its start to (xTo, yTo), over the cells it crosses. Returns the closest entity on it
-   nearer than *closest, and its distance there; -1 for none. With `any`, the first one found. */
+   nearer than *closest, and its distance there; -1 for none. With `any`, the first one found. N-689: a hit counts only when
+   the target's collisionMask takes the query's category (Box2D's b2ShouldQueryCollide), tested on the hit: the mask is
+   loaded only for a shape the ray meets. */
 INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t a, uint32_t b, uint32_t mask,
-                    double *closest, const int wideIds, const int any) {
+                    uint32_t category, double *closest, const int wideIds, const int any) {
   /* The cell, the cell of the end, and how far along the ray the next column and row are. */
   const double inv = *(const double *)(t + G_INV_CELL);
   const double cell = *(const double *)(t + G_CELL);
@@ -295,6 +298,7 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
   const screen_t screen = screen_ray(r.x, r.y, r.dx, r.dy, r.len);
   v128_t past = screen_past(&screen, limit);
   const uint8_t *grid = PTR(const uint8_t, G_GRID);
+  const uint32_t *targetMask = PTR(const uint32_t, C_MASK);
   const uint32_t cellBytes = t[G_CELL_BYTES];
   int32_t hit = -1;
 
@@ -314,6 +318,7 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
         const double distance = entity_distance(t, e, r, a, b, mask, limit);
         /* A shape met at 0 holds the ray's start: passed over. */
         if (!(distance > 0 && distance < *closest)) continue;
+        if (!(targetMask[e] & category)) continue;
         hit = (int32_t)e;
         if (any) return hit;
         *closest = limit = distance;
@@ -324,6 +329,7 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
       const uint32_t e = ID(k);
       const double distance = entity_distance(t, e, r, a, b, mask, limit);
       if (!(distance > 0 && distance < *closest)) continue;
+      if (!(targetMask[e] & category)) continue;
       hit = (int32_t)e;
       if (any) return hit;
       *closest = limit = distance;
@@ -344,7 +350,7 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
 }
 
 /* 1 when no collider crosses the segment from entity a to entity b (both left out), 0 when one does. */
-INLINE int32_t sees(const uint32_t *t, uint32_t a, uint32_t b, uint32_t mask, const int wideIds) {
+INLINE int32_t sees(const uint32_t *t, uint32_t a, uint32_t b, uint32_t mask, uint32_t category, const int wideIds) {
   if (a >= t[ENTITIES] || b >= t[ENTITIES]) return 1;
   ray_t r = { PTR(const float, T_X)[a], PTR(const float, T_Y)[a], 0, 0, 0, 0, 0 };
   const double xTo = PTR(const float, T_X)[b];
@@ -359,29 +365,31 @@ INLINE int32_t sees(const uint32_t *t, uint32_t a, uint32_t b, uint32_t mask, co
   r.dy = wayY / r.len;
   /* No farther than the segment's length: the shape tests hold to it, inclusive, so a collider at the end blocks. */
   double closest = INF;
-  return walk(t, r, xTo, yTo, a, b, mask, &closest, wideIds, 1) < 0;
+  return walk(t, r, xTo, yTo, a, b, mask, category, &closest, wideIds, 1) < 0;
 }
 
 /* The closest entity on the ray that its caller wrote in `lane`, eight doubles in the order of Ray's RAY (its start, its
    direction, its length, its end, and the distance a hit must be nearer than: infinity for none beyond the ray's length, which
    the shape tests hold to, inclusive), entities a and b left out (-1: none); -1
    when there is none. The hit's distance goes to the last of them. Each worker has a lane of its own. */
-INLINE int32_t cast(const uint32_t *t, double *lane, uint32_t mask, uint32_t a, uint32_t b, const int wideIds) {
+INLINE int32_t cast(const uint32_t *t, double *lane, uint32_t mask, uint32_t a, uint32_t b, uint32_t category,
+                     const int wideIds) {
   const ray_t r = { lane[0], lane[1], lane[2], lane[3], lane[4], 0, 0 };
   double closest = lane[7];
-  const int32_t hit = walk(t, r, lane[5], lane[6], a, b, mask, &closest, wideIds, 0);
+  const int32_t hit = walk(t, r, lane[5], lane[6], a, b, mask, category, &closest, wideIds, 0);
   lane[7] = closest;
   return hit;
 }
 
 #define LINE_OF_SIGHT(name, wideIds)                                                                                   \
-  __attribute__((export_name(#name))) int32_t name(uint32_t table, uint32_t a, uint32_t b, uint32_t mask) {            \
-    return sees((const uint32_t *)(uintptr_t)table, a, b, mask, wideIds);                                              \
+  __attribute__((export_name(#name))) int32_t name(uint32_t table, uint32_t a, uint32_t b, uint32_t mask,              \
+                                                   uint32_t category) {                                                \
+    return sees((const uint32_t *)(uintptr_t)table, a, b, mask, category, wideIds);                                    \
   }
 #define RAY_CAST(name, wideIds)                                                                                        \
   __attribute__((export_name(#name))) int32_t name(uint32_t table, uint32_t lane, uint32_t mask, uint32_t a,           \
-                                                   uint32_t b) {                                                       \
-    return cast((const uint32_t *)(uintptr_t)table, (double *)(uintptr_t)lane, mask, a, b, wideIds);                   \
+                                                   uint32_t b, uint32_t category) {                                    \
+    return cast((const uint32_t *)(uintptr_t)table, (double *)(uintptr_t)lane, mask, a, b, category, wideIds);         \
   }
 
 /* Each for the grid's entity ids of 16 bits, and of 32. */

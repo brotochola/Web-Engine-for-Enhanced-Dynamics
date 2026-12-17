@@ -1,3 +1,10 @@
+// This code implements the `-sMODULARIZE` settings by taking the generated
+// JS program code (INNER_JS_CODE) and wrapping it in a factory function.
+
+// When targeting node and ES6 we use `await import ..` in the generated code
+// so the outer function needs to be marked as async.
+async function createBox2dModule(moduleArg = {}) {
+  var Module = moduleArg;
 // include: shell.js
 // include: minimum_runtime_check.js
 // end include: minimum_runtime_check.js
@@ -14,8 +21,6 @@
 // after the generated code, you will need to define   var Module = {};
 // before the code. Then that object will be used in the code, and you
 // can continue to use Module afterwards as well.
-var Module = typeof Module != "undefined" ? Module : {};
-
 // Determine the runtime environment we are in. You can customize this by
 // setting the ENVIRONMENT setting at compile time (see settings.js).
 // Attempt to auto-detect the environment
@@ -37,34 +42,6 @@ var ENVIRONMENT_IS_PTHREAD = ENVIRONMENT_IS_WORKER && globalThis.name == "em-pth
 
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
-// include: D:/xampp/htdocs/Box2d_3.2_C_-_liquidfun/wasm/../weedjs/weed_pre.js
-// Prepended to box2dWasm.js via --pre-js when building for WeedJS (wasm/CMakeLists.txt).
-// Sizes Box2D's memory for the scene. The engine creates the physics worker with the name
-// 'physics pages=N' (physics.wasmMemoryMB x 16); without one, 8192 pages (512 MB).
-// initial === maximum, so the memory never grows: every Weed worker binds views onto it once, at
-// boot, and growth would put new allocations in pages those views do not cover. When Box2D runs
-// out, its attempt to grow fails and ends in abort("OOM") (ABORTING_MALLOC).
-// Pthread helpers receive this memory by message and skip all of this.
-// A statement, not an IIFE: the glue line before this has no semicolon, and a leading "(" would
-// turn it into a call.
-if (!ENVIRONMENT_IS_PTHREAD) {
-  const weedMemoryMatch = /(?:^|\s)pages=(\d+)(?:\s|$)/.exec(globalThis.name || "");
-  const weedMemoryPages = weedMemoryMatch ? +weedMemoryMatch[1] : 8192;
-  if (!(weedMemoryPages >= 256 && weedMemoryPages <= 32768)) {
-    throw new Error("[weedjs-box2d] memory: " + weedMemoryPages + " pages is outside 256..32768 (physics.wasmMemoryMB 16..2048)");
-  }
-  try {
-    Module["wasmMemory"] = new WebAssembly.Memory({
-      initial: weedMemoryPages,
-      maximum: weedMemoryPages,
-      shared: true
-    });
-  } catch (e) {
-    throw new Error("[weedjs-box2d] Box2D could not reserve " + weedMemoryPages / 16 + " MB (physics.wasmMemoryMB): " + (e && e.message ? e.message : e));
-  }
-}
-
-// end include: D:/xampp/htdocs/Box2d_3.2_C_-_liquidfun/wasm/../weedjs/weed_pre.js
 var programArgs = [];
 
 var thisProgram = "./this.program";
@@ -73,13 +50,7 @@ var quit_ = (status, toThrow) => {
   throw toThrow;
 };
 
-// In MODULARIZE mode _scriptName needs to be captured already at the very top of the page immediately when the page is parsed, so it is generated there
-// before the page load. In non-MODULARIZE modes generate it here.
-var _scriptName = globalThis.document?.currentScript?.src;
-
-if (ENVIRONMENT_IS_WORKER) {
-  _scriptName = self.location.href;
-}
+var _scriptName = import.meta.url;
 
 // `/` should be present at the end if `scriptDirectory` is not empty
 var scriptDirectory = "";
@@ -394,7 +365,11 @@ function postRun() {
 var wasmBinaryFile;
 
 function findWasmBinary() {
-  return locateFile("box2dWasm.wasm");
+  if (Module["locateFile"]) {
+    return locateFile("box2dWasm.wasm");
+  }
+  // Use bundler-friendly `new URL(..., import.meta.url)` pattern; works in browsers too.
+  return new URL("box2dWasm.wasm", import.meta.url).href;
 }
 
 function getBinarySync(file) {
@@ -781,8 +756,14 @@ var PThread = {
   }),
   allocateUnusedWorker() {
     var worker;
-    var pthreadMainJs = _scriptName;
-    worker = new Worker(pthreadMainJs, {
+    // If we're using module output, use bundler-friendly pattern.
+    // We need to generate the URL with import.meta.url as the base URL of the JS file
+    // instead of just using new URL(import.meta.url) because bundlers only recognize
+    // the first case in their bundling step. The latter ends up producing an invalid
+    // URL to import from the server (e.g., for webpack the file:// path).
+    // See https://github.com/webpack/webpack/issues/12638
+    worker = new Worker(new URL("box2dWasm.js", import.meta.url), {
+      "type": "module",
       // This is the way that we signal to the Web Worker that it is hosting
       // a pthread.
       "name": "em-pthread"
@@ -1781,23 +1762,43 @@ var wasmExports;
 if ((!(ENVIRONMENT_IS_PTHREAD))) {
   // Call createWasm on startup if we are the main thread.
   // Worker threads call this once they receive the module via postMessage
-  // With async instantation wasmExports is assigned asynchronously when the
-  // instance is received.
-  createWasm().then(() => run());
+  // In modularize mode the generated code is within a factory function so we
+  // can use await here (since it's not top-level-await).
+  wasmExports = await createWasm();
+  await run();
 }
 
 // end include: postamble.js
-// include: D:/xampp/htdocs/Box2d_3.2_C_-_liquidfun/wasm/../weedjs/weed_post.js
-// Appended to box2dWasm.js via --post-js when building for WeedJS.
-// Worker entry is box2dWasm.js; Emscripten pthreads spawn _scriptName (this file).
-// Pthread pool workers (name "em-pthread") must NOT run app glue.
-// Weed loads weedjsPost.js then physicsHostImpl.js from the same directory
-// (engine src/box2d/). Host speaks Weed init/start and calls weedjsDoStep in-process.
-(function() {
-  if (self.name === "em-pthread") {
-    console.log("[physics] pthread worker — skip app glue");
-    return;
-  }
-  importScripts("weedjsPost.js");
-  importScripts("physicsHostImpl.js");
-})();
+// include: D:/tmp/wt-cr39-fork/wasm/weed_post.js
+// Appended to box2dWasm.js via --post-js when building for WeedJS (CMakeLists.txt, BOX2D_WEED_INTEGRATION). The glue
+// is an ES module (-sEXPORT_ES6 -sMODULARIZE): WeedJS's physics worker (src/box2d/physicsWorker.js) imports it and
+// calls its default export with the Module object its host fills (the memory, the abort handler, and in the
+// single-file bundle the wasm's bytes). This text runs inside that factory, on the physics worker and on every pthread.
+// weedPthreadFromOwnUrl: Emscripten starts a pthread with new Worker(new URL('box2dWasm.js', import.meta.url)), which
+// cannot resolve against a blob: URL (the single-file bundle imports the glue from one). A pthread starts from the
+// glue's own URL instead, whatever it is: a file, a blob, with its query. It runs the glue alone (name 'em-pthread',
+// the glue's own entry at its end), never WeedJS's code.
+PThread.allocateUnusedWorker = function weedPthreadFromOwnUrl() {
+  var worker = new Worker(import.meta.url, {
+    type: "module",
+    name: "em-pthread"
+  });
+  PThread.unusedWorkers.push(worker);
+  return worker;
+};
+
+
+  return Module;
+}
+
+// Export using a UMD style export, or ES6 exports if selected
+export default createBox2dModule;
+
+// Create code for detecting if we are running in a pthread.
+// Normally this detection is done when the module is itself run but
+// when running in MODULARIZE mode we need use this to know if we should
+// run the module constructor on startup (true only for pthreads).
+var isPthread = globalThis.name == 'em-pthread';
+
+isPthread && createBox2dModule();
+

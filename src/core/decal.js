@@ -9,7 +9,6 @@
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { randomRange, rng } from '../util/utils.js';
 import { resolveParticleOp, resolveParticleColorOp } from '../util/particleTween.js';
-import { spinPause } from '../util/spinPause.js';
 import { streamBytes } from '../util/streamBytes.js';
 import { onSceneReset } from '../util/sceneReset.js';
 
@@ -24,9 +23,11 @@ const STAMP_STRIDE_I32 = 11;
 /**
  * The Decal.stamp calls the threads may make between two frames of the Pixi worker, 44 bytes each: one past them is
  * lost, with a warning. LPC Blast makes 1 200 in a tick when 300 people burst (four pools of blood each).
+ * N-686: 65 536 (2.9 MB), past what the renderer draws: decalStampStressScene holds 60 fps up to 34 048 stamps a tick on
+ * a GTX 1650 (WebGL), where its 8 192 dropped stamps the renderer had time for.
  * Particles that land do not come through here: the GPU stamps them where they land.
  */
-const STAMP_RING_DEFAULT_CAPACITY = 8192;
+const STAMP_RING_DEFAULT_CAPACITY = 65536;
 
 let stampRingI32 = null;
 let stampRingF32 = null;
@@ -215,11 +216,9 @@ export class Decal {
       if (Atomics.compareExchange(stampRingI32, STAMP_HDR_WRITE, write, write + 1) !== write) {
         continue;
       }
+      // The slot is free (F13): this claim saw write - read < cap, so the slot's last stamp is behind READ, and the
+      // drain frees a slot before it moves READ past it.
       const base = STAMP_HEADER_I32 + (write & (cap - 1)) * STAMP_STRIDE_I32;
-      while (Atomics.load(stampRingI32, base) !== write) {
-        /* wait prior lap */
-        spinPause();
-      }
       stampRingI32[base + 1] = textureId | 0;
       stampRingI32[base + 2] = tint | 0;
       stampRingI32[base + 3] = blendMode | 0;
@@ -246,13 +245,10 @@ export class Decal {
     let n = 0;
     for (;;) {
       const read = Atomics.load(stampRingI32, STAMP_HDR_READ);
-      const write = Atomics.load(stampRingI32, STAMP_HDR_WRITE);
-      if (read === write) break;
       const base = STAMP_HEADER_I32 + (read & (cap - 1)) * STAMP_STRIDE_I32;
-      while (Atomics.load(stampRingI32, base) !== ((read + 1) | 0)) {
-        /* wait publish */
-        spinPause();
-      }
+      // Empty, or the next stamp claimed and not yet published: the rest waits for the next frame's drain (F13: a
+      // writer descheduled between its claim and its publish no longer holds the Pixi worker in a spin).
+      if (Atomics.load(stampRingI32, base) !== ((read + 1) | 0)) break;
       const out = STAMP_OUT;
       out[0] = stampRingF32[base + 4];
       out[1] = stampRingF32[base + 5];

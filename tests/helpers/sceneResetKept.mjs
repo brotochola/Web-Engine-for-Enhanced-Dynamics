@@ -22,19 +22,15 @@ function kept(file, reason, ...names) {
   for (const name of names) KEPT.set(`src/${file} ${name}`, reason);
 }
 
-// Classic scripts (box2d *Impl.js, loaded by the facades).
-for (const file of ['box2dCastRayAllImpl.js', 'box2dOverlapCircleImpl.js', 'box2dQueryAabbImpl.js', 'box2dRayCastImpl.js',
-  'liquidFunExtractImpl.js', 'liquidFunQueryImpl.js']) {
-  kept(`box2d/${file}`, `${LOAD_BINDING} (Box2dSyncSlot)`, 'Slot');
-}
-for (const file of ['box2dContactHitRingImpl.js', 'box2dContactRingImpl.js', 'box2dJointBreakRingImpl.js']) {
+// Box2D's modules (both sides import them).
+for (const file of ['box2dContactHitRing.js', 'box2dContactRing.js', 'box2dJointBreakRing.js']) {
   kept(`box2d/${file}`, SCRATCH, '_drainResult');
 }
-kept('box2d/box2dMovedBodiesImpl.js', 'a fence word of its own (memoryFence.js\'s twin): its content means nothing', 'fence');
-kept('box2d/box2dQueryAabbImpl.js', PHYSICS, 'capacityWarned');
-kept('box2d/box2dSyncSlotImpl.js', PHYSICS, 'inWake');
-kept('box2d/box2dSyncSlotImpl.js', WEAK_BY_SCENE, 'asyncHeld');
-kept('box2d/physicsConfigImpl.js', 'a renamed key\'s warning, once a realm', 'warnedWorkerCountAlias');
+kept('box2d/box2dQueryAabb.js', PHYSICS, 'capacityWarned');
+kept('box2d/box2dQueryRingCore.js', CONSTANT, 'views');
+kept('box2d/box2dSyncSlot.js', PHYSICS, 'inWake');
+kept('box2d/box2dSyncSlot.js', WEAK_BY_SCENE, 'asyncHeld');
+kept('box2d/physicsConfig.js', 'a renamed key\'s warning, once a realm', 'warnedWorkerCountAlias');
 
 // Components.
 kept('core/component.js', BASE_DEFAULT, 'Component.sharedBuffer', 'Component.sharedBufferByte', 'Component.globalEntityCount',

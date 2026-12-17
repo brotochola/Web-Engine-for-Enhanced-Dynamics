@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { loadPhysicsHost, physicsInit } from '../helpers/physicsHostPayload.mjs';
 
 // BM-6 (docs/internal/BOX2D_MEMORY_PLAN.md). Box2D's memory is sized from the physics worker's
-// name and must never grow. A glue built without its pre-js would make its own growable 16 MB
+// name and must never grow. A glue built without -sIMPORTED_MEMORY would make its own growable 16 MB
 // memory; the host compares the heap with the size the name asked for and refuses to start.
 
 const MB = 1024 * 1024;
@@ -31,7 +31,7 @@ test('a heap of the size the worker name asked for passes', () => {
   assert.equal(boot('physics pages=768 mb=16', 48), '');
 });
 
-test('without pages in the name the size is 512 MB, as the pre-js uses', () => {
+test('without pages in the name the size is 512 MB, as the host makes it', () => {
   assert.equal(boot('', 512), '');
   assert.equal(boot('physics', 512), '');
 });
@@ -39,6 +39,6 @@ test('without pages in the name the size is 512 MB, as the pre-js uses', () => {
 test('a glue that made its own 16 MB memory is refused, with the fix named', () => {
   const message = boot('physics pages=1024', 16);
   assert.match(message, /Box2D memory is 16 MB but the scene asked for 64 MB/);
-  assert.match(message, /weed_pre\.js/);
+  assert.match(message, /-sIMPORTED_MEMORY/);
   assert.match(boot('', 16), /asked for 512 MB/);
 });

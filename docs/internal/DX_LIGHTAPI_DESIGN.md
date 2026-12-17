@@ -91,7 +91,7 @@ Collider nor sprite becomes a search source without entering the cells, so no ga
 lighting no light list is built (N-153).
 
 **Particle and LiquidFun lights** take `lightRadius` at the API (emit configs, `LiquidFun.emit`); the group SAB columns
-behind them (mirrored by hand in `physicsHostImpl.js`) keep their internal names. A ranged `lightRadius: { min, max }`
+behind them (bound by `src/util/liquidFunGroups.js`, which the physics host imports) keep their internal names. A ranged `lightRadius: { min, max }`
 draws the radius uniformly, where `lightIntensity` drew I: no demo uses a range.
 
 **Glow culls today:** hidden under I = 50 (R ≈ 71) whatever `hasGlowSprite` says. With an explicit `glow` that rule

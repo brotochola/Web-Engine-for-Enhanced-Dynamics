@@ -1,15 +1,18 @@
 // DX-QUERYHOOK: the ring that carries Box2d.queryAABBNextFrame and the rest from a logic worker to physics and back.
-// Two copies of box2dQueryRingImpl.js stand for the two workers (each worker has its own copy of the module).
+// Two copies of box2dQueryRingCore.js stand for the two workers (each worker has its own copy of the module): each
+// import under a query of its own is a module instance of its own.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
-const SOURCE = fs.readFileSync(new URL('../../src/box2d/box2dQueryRingImpl.js', import.meta.url), 'utf8');
+const COPIES = await Promise.all(
+  Array.from({ length: 32 }, (_, k) => import(`../../src/box2d/box2dQueryRingCore.js?copy=${k}`)),
+);
+let copiesUsed = 0;
 
+/** A fresh copy of the ring module, as a worker of its own has it. */
 function loadRing() {
-  const scope = {};
-  new Function('globalThis', SOURCE)(scope);
-  return scope.Box2dQueryRing;
+  assert.ok(copiesUsed < COPIES.length, 'out of ring module copies: import more');
+  return COPIES[copiesUsed++];
 }
 
 function hitsFor(R) {

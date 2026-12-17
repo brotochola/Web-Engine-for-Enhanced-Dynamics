@@ -9,7 +9,7 @@ import { bootPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
 // runs weedjsPost.js's weedjsSyncPaused on such a frame: what a step does around stepping, with no step. These run the
 // host's manual step, its paused frame and the paused sync as shipped, against stand-ins that record the calls.
 
-const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
 
 function block(src, name) {
@@ -31,7 +31,7 @@ function functionSource(source, name) {
   throw new Error(`${name} has no end`);
 }
 
-/** The host's stepOnce and its paused frame, with a time scale and stand-ins for the two weedjsPost entries. */
+/** The host's stepOnce and its paused frame, with a time scale and a bridge of stand-ins for the two weedjsPost entries. */
 function hostFrame(timeScale) {
   const calls = [];
   const state = { box2dReady: true, frameNumber: 0, settings: { subStepCount: 4 }, stats: null, _inStep: false };
@@ -42,8 +42,10 @@ function hostFrame(timeScale) {
     function readTimeScale() { return ${timeScale}; }
     function splitFrameDt(dt) { return { dt: dt, steps: 1 }; }
     function writeFPS() {}
-    function weedjsDoStep(dt) { calls.push('step ' + dt.toFixed(4) + (state._inStep ? ' in step' : '')); }
-    function weedjsSyncPaused() { calls.push('sync paused' + (state._inStep ? ' in step' : '')); }
+    var post = {
+      weedjsDoStep(dt) { calls.push('step ' + dt.toFixed(4) + (state._inStep ? ' in step' : '')); },
+      weedjsSyncPaused() { calls.push('sync paused' + (state._inStep ? ' in step' : '')); },
+    };
     ${block(host, 'paused-frame')}
     ${functionSource(host, 'stepOnce')}
     return stepOnce;`,

@@ -24,9 +24,6 @@
 //   64  u32  hist[HIST_BINS]  frames by STEP_MS − WAIT_MS, HIST_BIN_MS wide; the last bin holds
 //                             everything from (HIST_BINS − 1) · HIST_BIN_MS up
 // The wait fields are the worker's own running totals (waitMeter.js waitTotals), copied once a frame.
-//
-// src/box2d/physicsHostImpl.js keeps a copy of addFrame and setWaitTotals (a classic script cannot
-// import this); tests/node/frameTotals.test.js compares the two byte for byte.
 
 import { SLOT_COUNT } from './frameClock.js';
 import { memoryFence } from './memoryFence.js';

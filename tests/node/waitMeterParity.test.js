@@ -20,7 +20,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
 import { Worker } from 'node:worker_threads';
 
 import {
@@ -32,9 +31,11 @@ import {
   PRE_RENDER_STATS,
   LIGHTING_STATS,
 } from '../../src/util/workersUtils.js';
-import { waitMeterMs, resetWaitMeter, WAIT_METER_GLOBAL_KEY } from '../../src/util/waitMeter.js';
+import { waitMeterMs, resetWaitMeter, WAIT_METER } from '../../src/util/waitMeter.js';
+import * as Box2dSyncSlot from '../../src/box2d/box2dSyncSlot.js';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { bootPhysicsHost } from '../helpers/physicsHostVm.mjs';
+import { workerScope } from '../helpers/workerScope.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -99,30 +100,22 @@ test('multi-worker buffer sizes cover the stride', () => {
 
 // ------------------------------------------------------------------ meter ---
 
-test('wait meter accumulates through the global and resets', () => {
-  // The query files add to the shared global, as here (addWaitMs, an ESM
+test('wait meter accumulates and resets', () => {
+  // The query modules add to this thread's meter, as here (addWaitMs, a
   // helper nothing in the engine called, was removed by review D4).
   resetWaitMeter();
   assert.equal(waitMeterMs(), 0);
-  globalThis[WAIT_METER_GLOBAL_KEY].ms += 5;
-  globalThis[WAIT_METER_GLOBAL_KEY].ms += 2.5;
+  WAIT_METER.ms += 5;
+  WAIT_METER.ms += 2.5;
   assert.equal(waitMeterMs(), 7.5);
   resetWaitMeter();
   assert.equal(waitMeterMs(), 0);
 });
 
-test('wait meter is reachable by the UMD impls that cannot import ESM', () => {
-  // The six box2d*/liquidFun* factories are loaded with importScripts, so they
-  // reach the counter only through the global. If this key drifts, WAIT_MS goes
-  // back to a silent zero with no error anywhere.
-  assert.equal(typeof globalThis[WAIT_METER_GLOBAL_KEY], 'object');
-  assert.equal(typeof globalThis[WAIT_METER_GLOBAL_KEY].ms, 'number');
-});
-
 // ------------------------------------------------------ the shared slot wait ---
 
 // Review R3: the six sync query kinds share one slot protocol, and every wait
-// on it lives in box2dSyncSlotImpl.js (no other query impl calls Atomics.wait:
+// on it lives in box2dSyncSlot.js (no other query impl calls Atomics.wait:
 // the lint's, eslint.config.js).
 
 const QUERY_KINDS = [
@@ -148,7 +141,9 @@ async function blockedWaitMs(kind) {
      (async () => {
        const m = await import(workerData.url);
        m[workerData.bind](workerData.sab);
-       const meter = () => globalThis.__weedWaitMeter.ms;
+       // This thread's meter: the instance of waitMeter.js the query module's wait imports.
+       const { WAIT_METER } = await import(workerData.meterUrl);
+       const meter = () => WAIT_METER.ms;
        const before = meter();
        ${kind.call};
        return meter() - before;
@@ -156,7 +151,7 @@ async function blockedWaitMs(kind) {
        (ms) => parentPort.postMessage({ ok: true, ms }),
        (e) => parentPort.postMessage({ ok: false, e: String((e && e.message) || e) }),
      );`,
-    { eval: true, workerData: { sab, url, bind: kind.bind } },
+    { eval: true, workerData: { sab, url, bind: kind.bind, meterUrl: new URL('../../src/util/waitMeter.js', import.meta.url).href } },
   );
   const reply = new Promise((r) => worker.once('message', r));
   try {
@@ -181,31 +176,37 @@ test('a sync query blocked on physics counts as wait, for every query kind', asy
 });
 
 /**
- * box2dSyncSlotImpl.js run in a vm whose Atomics and clock are the test's: loads and waits are counted, a wait is where
- * the physics worker answers (`answers`: the statuses it leaves, one a wait) while `waitMs` pass.
+ * box2dSyncSlot.js's wait run with the test's Atomics and clock in its scope: loads and waits are counted, a wait is
+ * where the physics worker answers (`answers`: the statuses it leaves, one a wait) while `waitMs` pass. `meter` is
+ * what the wait added to this thread's meter.
  */
 function slotWait({ answers, waitMs = 0 }) {
   const counts = { loads: 0, waits: 0, clockReads: 0 };
   let now = 1000;
-  const meter = { ms: 0 };
-  const atomics = Object.create(Atomics);
+  // The real ones: while the wait runs, the global Atomics is the test's.
+  const real = Atomics;
+  const atomics = Object.create(real);
   atomics.load = (a, i) => {
     counts.loads++;
-    return Atomics.load(a, i);
+    return real.load(a, i);
   };
   atomics.wait = (a, i) => {
     counts.waits++;
     now += waitMs;
-    Atomics.store(a, i, answers.shift());
+    real.store(a, i, answers.shift());
     return 'ok';
   };
-  const context = vm.createContext({
-    Atomics: atomics,
-    performance: { now: () => (counts.clockReads++, now) },
-    __weedWaitMeter: meter,
-  });
-  vm.runInContext(read('src/box2d/box2dSyncSlotImpl.js'), context);
-  return { slot: context.Box2dSyncSlot, counts, meter };
+  const scope = workerScope({ Atomics: atomics, performance: { now: () => (counts.clockReads++, now) } });
+  const meter = { ms: 0 };
+  const slot = {
+    ...Box2dSyncSlot,
+    waitDoneSync(i32) {
+      const before = WAIT_METER.ms;
+      scope.run(() => Box2dSyncSlot.waitDoneSync(i32));
+      meter.ms += WAIT_METER.ms - before;
+    },
+  };
+  return { slot, counts, meter };
 }
 
 test('the slot wait keeps the original load/check/wait order, and meters only a wait that blocks', () => {
@@ -234,7 +235,7 @@ test('the slot wait keeps the original load/check/wait order, and meters only a 
 });
 
 test('the physics host publishes IDLE_MS from its own loop', () => {
-  // physicsHostImpl.js is not an AbstractWorker, so it cannot inherit the idle measurement and has to do its own
+  // physicsHost.js is not an AbstractWorker, so it cannot inherit the idle measurement and has to do its own
   // bookkeeping. The host as a scene runs it, on a fake clock; each step takes 3 ms.
   const host = bootPhysicsHost({ stepMs: 3 });
   host.stats[PHYSICS_STATS.IDLE_MS] = -1;
@@ -289,9 +290,9 @@ test('the wait meter is reset before update, so a frame publishes its own waits'
   // Order matters twice: waits happen inside update(), and resetWaitMeter() after reportFPS() would publish the previous
   // frame's number.
   const f = await frameOnFakeClock(() => {
-    globalThis[WAIT_METER_GLOBAL_KEY].ms += 2.5;
+    WAIT_METER.ms += 2.5;
   });
-  globalThis[WAIT_METER_GLOBAL_KEY].ms = 99; // a wait outside any frame
+  WAIT_METER.ms = 99; // a wait outside any frame
   f.run();
   f.run();
   resetWaitMeter();
@@ -318,7 +319,7 @@ test('every worker publishes its frame meters with detailed stats off', async ()
     w.stepTimeThisFrame = 4.5;
     w.idleTimeThisFrame = 12.5;
     resetWaitMeter();
-    globalThis[WAIT_METER_GLOBAL_KEY].ms += 3;
+    WAIT_METER.ms += 3;
     w.reportFPS();
     assert.deepEqual(
       [w.stats[schema.FPS], w.stats[schema.STEP_MS], w.stats[schema.IDLE_MS], w.stats[schema.WAIT_MS]],
@@ -334,7 +335,7 @@ test('every worker publishes its frame meters with detailed stats off', async ()
   pixi.stepTimeThisFrame = 4.5;
   pixi.idleTimeThisFrame = 12.5;
   resetWaitMeter();
-  globalThis[WAIT_METER_GLOBAL_KEY].ms += 3;
+  WAIT_METER.ms += 3;
   pixi.reportFPS();
   resetWaitMeter();
   assert.deepEqual(

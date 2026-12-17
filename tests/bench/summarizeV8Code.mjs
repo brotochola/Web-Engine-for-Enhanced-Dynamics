@@ -286,7 +286,7 @@ export function isolateKind(iso) {
     const w = /\/workers\/(logic|spatial|preRender|pixi|misc|particle)Worker\.js$/.exec(u);
     if (w) return workerKind(w[1]);
   }
-  if (urls.some((u) => /\/box2d\/(weedjsPost|box2dWasm|physicsHostImpl)\.js$/.test(u))) return 'physics';
+  if (urls.some((u) => /\/box2d\/(physicsWorker|physicsHost|weedjsPost|box2dWasm)\.js$/.test(u))) return 'physics';
   if (urls.some((u) => u.startsWith('/src/'))) return 'main';
   return null;
 }

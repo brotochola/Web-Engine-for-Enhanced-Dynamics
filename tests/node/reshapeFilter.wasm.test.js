@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 
 import { BODY_DIRTY } from '../../src/box2d/box2dBodySync.js';
 import { ShapeType } from '../../src/box2d/box2dConstants.js';
+import { box2dOverlapCircleAsync } from '../../src/box2d/box2dOverlapCircle.js';
 import { Collider } from '../../src/components/collider.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
@@ -32,8 +33,8 @@ const TOP_BOTTOM = [[-40, -40, 40, -40, 40, 0, -40, 0], [-40, 0, 40, 0, 40, 40, 
 /**
  * The physics worker with n entities and a fixture pool (compound shapes), sleeping off (a crate resting by a wall
  * would sleep through its re-shape). `published(i)`: the dirty flags the setters published for i, which the next
- * `step()` reads; `overlap(...)`: the worker's own circle query callback (the one it hands Box2dOverlapCircle's
- * service), on the world of the moment.
+ * `step()` reads; `overlap(...)`: a circle query on the world of the moment, asked as a logic worker asks it
+ * (box2dOverlapCircleAsync; this realm's module is the worker's) and answered by the worker's query service.
  */
 function physicsWorld(n, { gravityY = 0 } = {}) {
   const maxFixtures = 32;
@@ -49,13 +50,6 @@ function physicsWorld(n, { gravityY = 0 } = {}) {
     fixtures: { enabled: true, maxFixturePoolSize: maxFixtures, entityIdWidth: 16, entityCount: n, data: fixtureData, dataByte: 0 },
   });
   const flags = new Int32Array(w.init.buffers.bodyDirtyFlags);
-  const handed = [];
-  const shipped = w.context.Box2dOverlapCircle;
-  w.context.Box2dOverlapCircle = { ...shipped, servicePendingOverlapCircle: (fn) => handed.push(fn) };
-  w.context.weedjsServiceQueries();
-  w.context.Box2dOverlapCircle = shipped;
-  assert.equal(handed.length, 1, 'the worker handed its circle service no callback');
-  const [circle] = handed;
   return {
     ...w,
     published: (i) => Atomics.load(flags, i),
@@ -64,10 +58,12 @@ function physicsWorld(n, { gravityY = 0 } = {}) {
     },
     position: (i) => [Transform.x[i], Transform.y[i]],
     /** The entities a circle query asking as `category` for `mask` finds. */
-    overlap(x, y, r, category, mask) {
+    async overlap(x, y, r, category, mask) {
       const out = new Int32Array(64);
-      const count = circle(x, y, r, category, mask, out, out.length);
-      return Array.from(out.subarray(0, count));
+      const asked = box2dOverlapCircleAsync(x, y, r, out, { categoryBits: category, maskBits: mask });
+      w.context.weedjsServiceQueries();
+      const count = await asked;
+      return Array.from(out.subarray(0, Math.min(count, out.length)));
     },
   };
 }
@@ -133,9 +129,9 @@ function spawnPair(world, k, shape, { trigger = false, layer = WALL_LAYER, mask 
  * What Box2D does with the wall: found by a layer 1 query for layer 2, by a layer 0 query, and how far its crate is
  * from `from` after 20 more steps (a third of a second).
  */
-function wallFilter(world, { wall, crate, x }, from) {
-  const layer1FindsIt = world.overlap(x - 20, 300, 5, 1 << 1, 1 << WALL_LAYER).includes(wall);
-  const layer0FindsIt = world.overlap(x - 20, 300, 5, 1, ALL).includes(wall);
+async function wallFilter(world, { wall, crate, x }, from) {
+  const layer1FindsIt = (await world.overlap(x - 20, 300, 5, 1 << 1, 1 << WALL_LAYER)).includes(wall);
+  const layer0FindsIt = (await world.overlap(x - 20, 300, 5, 1, ALL)).includes(wall);
   world.steps(20);
   return { layer1FindsIt, layer0FindsIt, cratePushedPx: distance(from, world.position(crate)) };
 }
@@ -144,7 +140,7 @@ const flagNames = (flags) => Object.keys(BODY_DIRTY).filter((k) => flags & BODY_
 
 const FILTERED = { layer1FindsIt: true, layer0FindsIt: false, cratePushedPx: 0 };
 
-test('a body on a layer, with a mask, keeps its Box2D filter when it changes shape', (t) => {
+test('a body on a layer, with a mask, keeps its Box2D filter when it changes shape', async (t) => {
   // Before N-680's fix the shapes a re-shape made again kept Box2D's default filter (category 1, every mask bit, group 0):
   // after each re-shape a layer 1 query for layer 2 missed the wall, a layer 0 query found it, and the wall pushed the
   // crate 0.9 to 1.4 px.
@@ -154,18 +150,18 @@ test('a body on a layer, with a mask, keeps its Box2D filter when it changes sha
     const pairs = names.map((name, k) => spawnPair(world, k, RESHAPES[name].spawn));
     world.step();
     const differ = [];
-    names.forEach((name, k) => {
+    for (const [k, name] of names.entries()) {
       const pair = pairs[k];
-      const spawned = wallFilter(world, pair, pair.placed);
+      const spawned = await wallFilter(world, pair, pair.placed);
       const from = world.position(pair.crate);
       RESHAPES[name].reshape(pair.wall);
       const published = world.published(pair.wall);
       world.step(); // the re-shape reaches Box2D
-      const reshaped = wallFilter(world, pair, from);
+      const reshaped = await wallFilter(world, pair, from);
       t.diagnostic(`${name}: spawned ${JSON.stringify(spawned)}; re-shaped (${flagNames(published)}) ${JSON.stringify(reshaped)}`);
       if (JSON.stringify(spawned) !== JSON.stringify(FILTERED)) differ.push(`${name}, spawned: ${JSON.stringify(spawned)}`);
       if (JSON.stringify(reshaped) !== JSON.stringify(FILTERED)) differ.push(`${name}, re-shaped: ${JSON.stringify(reshaped)}`);
-    });
+    }
     assert.deepEqual(differ, []);
   } finally {
     world.release();

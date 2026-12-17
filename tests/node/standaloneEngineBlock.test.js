@@ -132,6 +132,8 @@ test('a logic worker connects Ray\'s kernels on the scene\'s own buffers, shapes
   assert.equal(Ray._kernelTable, collect.rayTableByte);
   Transform.active.fill(1);
   Collider.active.fill(1);
+  // What a spawn gives a collider (GameObject._spawnAt): it collides with every layer.
+  Collider.collisionMask.fill(0xffffffff);
   Collider.shapeType.fill(1);
   Collider.radius.fill(10);
   Transform.x.set([100, 300, 200]);

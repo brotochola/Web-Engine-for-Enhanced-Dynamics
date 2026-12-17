@@ -41,6 +41,8 @@ import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavReq
   from '../../../src/util/navRequestRing.js';
 import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tryPushSpawn }
   from '../../../src/util/spawnCommandRing.js';
+import { LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_ORPHAN_HEAD, LINK_ORPHAN_TAIL, LINK_VERSION }
+  from '../../../src/components/transformLayout.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(SELF), '..', '..', '..');
@@ -63,9 +65,10 @@ function loop(stop, turn) {
 
 /**
  * weedjsPost's publishChildList as shipped. It lives in a closure and reads the child-links block's module variables
- * (linkFence, childKind, CHILD_BODYLESS, ...), so the whole block runs here, declarations and all, and the function is
- * called on the state the block holds. A variable the block does not declare is not guessed: the function body is
- * strict, so a read or an assignment of a name the block lacks throws a ReferenceError naming it.
+ * (childKind, CHILD_BODYLESS, ...), so the whole block runs here, declarations and all, with what weedjsPost.js imports
+ * for it (memoryFence, the link region's words), and the function is called on the state the block holds. A variable
+ * the block does not declare is not guessed: the function body is strict, so a read or an assignment of a name the
+ * block lacks throws a ReferenceError naming it.
  * Returns publish(list, queued, count): `entries` is the most the list holds, each of them a body-less child.
  */
 function shippedPublishChildList(words, published, entries) {
@@ -73,14 +76,15 @@ function shippedPublishChildList(words, published, entries) {
   const start = post.indexOf('// child-links-start');
   const end = post.indexOf('// child-links-end', start);
   if (start < 0 || end < 0) throw new Error('child-links block not found in weedjsPost.js');
-  return new Function('words', 'published', 'entries', `
+  const imported = { memoryFence, LINK_VERSION, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_ORPHAN_HEAD, LINK_ORPHAN_TAIL };
+  return new Function('words', 'published', 'entries', ...Object.keys(imported), `
     'use strict';
     ${post.slice(start, end)}
     linkWords = words;
     linkPublished = published;
     childKind = new Uint8Array(entries).fill(CHILD_BODYLESS);
     return (list, queued, count) => { childList = list; childQueued = queued; childCount = count; publishChildList(); };
-  `)(words, published, entries);
+  `)(words, published, entries, ...Object.values(imported));
 }
 
 const LIST_N = 2000;
