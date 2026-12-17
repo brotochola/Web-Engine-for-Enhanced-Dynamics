@@ -15,6 +15,7 @@
 
 import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
 import { PLACE_FLOATS } from '../core/pieceTables.js';
+import { Transform } from '../components/transform.js';
 import { pieceClipBases, pieceClipMaxLayers } from '../render/pieceClipTable.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
@@ -77,6 +78,8 @@ export const EMIT_SLOTS = [
   'stashZ', 'qZ',
   // DX-WORLD3D 1d: Transform.z, for the glow rows (a halo rises with its entity).
   'tZ',
+  // N-677: Transform.life, and the life the collect read as it listed each entity (the worker's _lifeSeen).
+  'tLife', 'eLifeSeen',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -518,6 +521,13 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, source) {
   b.table[SLOT.kSince] = keyed ? b.keySince >>> 0 : 0;
   // E-312 step 2: the main queue's alone; a layer's rows carry every statics (a frame Pixi draws split reads them).
   b.table[SLOT.kSkip] = keyed && main && b.keySince > 0 ? b.keySkip & 1 : 0;
+  // N-677: the lives and the ones the collect read, both in the memory or neither (no row is then checked; the collect
+  // copied its column onto itself: preRenderCollectClient.js).
+  const life = Transform.life;
+  const seen = w._lifeSeen;
+  const lives = !!seen && seen.length > 0 && seen.buffer === b.buffer && life.buffer === b.buffer && life.length >= seen.length;
+  b.table[SLOT.tLife] = lives ? life.byteOffset : 0;
+  b.table[SLOT.eLifeSeen] = lives ? seen.byteOffset : 0;
   return true;
 }
 

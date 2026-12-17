@@ -102,6 +102,8 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * - emitFrame: pre-render's animation frame (u16) per entity (DX-GPUANIM: taken from the sprite's clock,
  *   src/util/animationClock.js);
  * - emitLastTexture: the texture each entity last drew (u32), pre-render writes it, Pixi reads it;
+ * - emitLifeSeen: the Transform.life each entity had when pre-render's collect listed it this frame (i32, N-677: the
+ *   emit draws nothing for a slot whose life moved since, recycled in between);
  * - emitCollectorType, emitCollectorIndex, emitCollectorY: the main collector's rows (u8, i32, f32);
  * - emitProxy, emitFrameCount, emitFrameStart, emitFrameWidth, emitFrameHeight: the texture metadata as
  *   flat tables, written when it arrives (i32 per sheet and state, i32 and u16 per animation and frame);
@@ -166,6 +168,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'emitLfPrev', owner: 'pre-render', bytes: emit.liquidFun ? (emit.liquidFun.maxCount | 0) * 8 : 0 },
       { name: 'emitFrame', owner: 'pre-render', bytes: e * 2 },
       { name: 'emitLastTexture', owner: 'pre-render writes; Pixi reads', bytes: e * 4 },
+      { name: 'emitLifeSeen', owner: 'pre-render', bytes: e * 4 },
       { name: 'emitCollectorType', owner: 'pre-render', bytes: n },
       { name: 'emitCollectorIndex', owner: 'pre-render', bytes: n * 4 },
       { name: 'emitCollectorY', owner: 'pre-render', bytes: n * 4 },

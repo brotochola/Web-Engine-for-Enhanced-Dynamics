@@ -436,6 +436,8 @@ class PreRenderWorker extends AbstractWorker {
         // Animation frame tracking. DX-GPUANIM: the clock time this frame's sprite frames are taken at (Time.simNowMs as
         // src/util/animationClock.js clockTime counts it), read once a frame.
         this.entityFrameIndex = null;
+        /** N-677: the Transform.life each entity had when this frame's collect listed it (the emit's check of a recycled slot). */
+        this._lifeSeen = EMPTY_I32;
         this._clockNow = 0;
         this._clockSim = new Float64Array(1);
         // DX-STATICSGEN (debug checks on): sprite statics written without their marks, named by the entity's class.
@@ -834,6 +836,7 @@ class PreRenderWorker extends AbstractWorker {
             // Animation state buffers
             if (this.globalEntityCount > 0) {
                 this.entityFrameIndex = new Uint16Array(emitBuffer, emitLayout.frameByte, this.globalEntityCount);
+                this._lifeSeen = new Int32Array(emitBuffer, emitLayout.lifeSeenByte, this.globalEntityCount);
             }
             this._staticGrid.bindTypes(data.registeredClasses, this.globalEntityCount);
             this._registeredClassList = data.registeredClasses || [];
@@ -1841,6 +1844,7 @@ class PreRenderWorker extends AbstractWorker {
      * decoration and the halo drew a frame ahead of their sprite. For a body the latched pose, never Box2D's live heap.
      * @param {number} e
      * @param {Float64Array} out
+     * @returns {boolean} whether it is a row's pose (N-677: then the life that row's collect read stands for e)
      */
     _drawnPose(e, out) {
         if (this._renderableCount > this._rowsIndexedTo) this._indexRows();
@@ -1854,11 +1858,12 @@ class PreRenderWorker extends AbstractWorker {
                 out[2] = this._collectRotC[r];
                 out[3] = this._collectRotS[r];
                 out[4] = this._collectZ[r];
-                return;
+                return true;
             }
         }
         this._displayPose(e, out);
         out[4] = Transform.z[e];
+        return false;
     }
 
     /**
@@ -2175,6 +2180,10 @@ class PreRenderWorker extends AbstractWorker {
     /** One renderable into the main collector or a custom layer's; its sort key is COLLECT_Y[0]. */
     _writeRenderable(type, index, layerId) {
         const y = COLLECT_Y[0];
+        // N-677: a sprite's or piece root's row carries its entity's life as read now, which the emit compares
+        // (preRenderEmit.c recycled); a halo's, below, unless it took its sprite's row (that collect's life stands). Written
+        // listed or not: no emit reads the life of an entity it has no row of.
+        if (type === 0 || type === 6) this._lifeSeen[index] = Transform.life[index] | 0;
         if (this._customLayerCollectors && layerId !== Layer.entitiesId) {
             const collector = this._customLayerCollectors[layerId];
             if (collector) {
@@ -2198,7 +2207,7 @@ class PreRenderWorker extends AbstractWorker {
                     } else if (type === 3) {
                         // N-678: a halo stands where its light's entity is drawn this frame (preRenderEmit.c glow_row).
                         const pose = this._drawnPoseOut;
-                        this._drawnPose(index, pose);
+                        if (!this._drawnPose(index, pose)) this._lifeSeen[index] = Transform.life[index] | 0;
                         collector.stashX[wi] = pose[0];
                         collector.stashY[wi] = pose[1];
                         collector.stashRotC[wi] = pose[2];
@@ -2242,7 +2251,7 @@ class PreRenderWorker extends AbstractWorker {
             // N-678: a halo stands where its light's entity is drawn this frame, its sprite's collected pose
             // (_drawnPose), which the emit reads from this row (preRenderEmit.c glow_row), not Transform again.
             const pose = this._drawnPoseOut;
-            this._drawnPose(index, pose);
+            if (!this._drawnPose(index, pose)) this._lifeSeen[index] = Transform.life[index] | 0;
             this._collectPx[writeIdx] = pose[0];
             this._collectPy[writeIdx] = pose[1];
             this._collectRotC[writeIdx] = pose[2];

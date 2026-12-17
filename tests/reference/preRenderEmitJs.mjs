@@ -178,6 +178,12 @@ function emitSpriteQueue(deltaTime, source) {
 
     let writeCount = 0;
     const stashPose = this._displayPoseOut;
+    // N-677: an entity whose life moved since the collect listed it (preRenderEmit.c recycled; the kernel finds it under
+    // the keyed flag the next spawn sets, or on every row of a queue without keyed flags).
+    const lifeSeen = this._lifeSeen;
+    // Both in the emit's memory, or no row is checked (preRenderEmitClient.js writeEmitColumns).
+    const life = Transform.life;
+    const lives = !!lifeSeen && lifeSeen.length > 0 && life.buffer === lifeSeen.buffer && life.length >= lifeSeen.length ? life : null;
     const writeSortKey = !!(rqSortKey && source.hasOrder);
     const ySort = !!source.ySort;
     // -1 when off: buffer 0 is a valid persist target (it used to read as false).
@@ -213,6 +219,20 @@ function emitSpriteQueue(deltaTime, source) {
         if (type === 6) continue;
 
         const out = writeCount++;
+        if (type === 0 && lives !== null && lives[idx] !== lifeSeen[idx]) {
+            // N-677: the row draws nothing this frame (preRenderEmit.c recycled_row).
+            if (ref.key) ref.key[out] = 0xffffffff;
+            rqAlpha[out] = 0;
+            rqScaleX[out] = 0;
+            rqScaleY[out] = 0;
+            rqX[out] = -10000;
+            rqY[out] = -10000;
+            rqZ[out] = 0;
+            rqTextureId[out] = INVALID_TEXTURE_ID;
+            if (rqType) rqType[out] = 0;
+            clearQueueShadow(ref, out);
+            continue;
+        }
         if (writeSortKey) rqSortKey[out] = sk;
         if (type !== 0) {
             if (tilesDirty) {
@@ -392,7 +412,7 @@ function emitSpriteQueue(deltaTime, source) {
             const gs = stashPx ? stashRs[i] : entityRotS[idx];
             const gz = stashPx ? stashPz[i] : Transform.z[idx];
 
-            if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001) {
+            if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001 || (lives !== null && lives[idx] !== lifeSeen[idx])) {
                 rqAlpha[out] = 0;
                 rqScaleX[out] = 0;
                 rqScaleY[out] = 0;

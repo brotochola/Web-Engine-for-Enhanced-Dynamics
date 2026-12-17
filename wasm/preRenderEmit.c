@@ -120,6 +120,10 @@ enum {
   C_STASH_Z, Q_Z,
   /* DX-WORLD3D 1d: Transform.z, a glow's entity's height (its halo drawn that much higher, as its light is). */
   T_Z,
+  /* N-677: Transform.life (it moves when an entity despawns) and the life the collect read as it listed each entity
+     (preRenderCollect.c E_LIFE_SEEN): one that differs is a slot recycled between the collect and the emit. 0 for both
+     where the scene's lives are not in the memory: no row is checked. */
+  T_LIFE, E_LIFE_SEEN,
   SLOT_COUNT
 };
 
@@ -368,6 +372,8 @@ typedef struct {
   uint32_t nAssets;
   const uint32_t *lColor;
   const float *lBright, *lRadius, *lGlowOff, *lGlow, *tX, *tY, *lOffX, *lOffY, *tRc, *tRs, *lGlowRadius, *tZ;
+  /* N-677: both, or neither. */
+  const int32_t *tLife, *lifeSeen;
   uint32_t lGlowTex;
   uint32_t lfWhiteTex;
   double poseAlpha;
@@ -492,6 +498,9 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->tRc = PTR(const float, T_ROT_C);
   e->tRs = PTR(const float, T_ROT_S);
   e->tZ = PTR(const float, T_Z);
+  e->lifeSeen = PTR(const int32_t, E_LIFE_SEEN);
+  e->tLife = e->lifeSeen ? PTR(const int32_t, T_LIFE) : 0;
+  if (!e->tLife) e->lifeSeen = 0;
   e->lGlowTex = t[L_GLOW_TEX];
   e->lfWhiteTex = t[LF_WHITE_TEX];
   {
@@ -573,6 +582,24 @@ INLINE uint32_t sprite_record(const Emit *e, int32_t g, int32_t idx, uint32_t rx
          && e->frameCount[g] > 1 && rx == 0 && ry == 0;
 }
 
+INLINE void hide_row(const Emit *e, uint32_t out);
+
+/* N-677: whether entity idx's slot was recycled after the collect listed it: its life moved (a despawn, and maybe the next
+   spawn, ran on logic's thread between the collect and this read). The row holds the pose the collect stashed for the
+   entity that is gone; the slot's columns are the next one's. */
+INLINE int recycled(const Emit *e, int32_t idx) { return e->lifeSeen != 0 && e->tLife[idx] != e->lifeSeen[idx]; }
+
+/* N-677: the sprite row of a recycled slot draws nothing this frame (hide_row, no texture, no shadow, type 0), and takes
+   no keyed flag nor change frame: the next frame lists the new entity where it is and sends its statics in full. */
+INLINE void recycled_row(const Emit *e, uint32_t out) {
+  hide_row(e, out);
+  e->qTexture[out] = INVALID_TEXTURE;
+  if (e->qType) e->qType[out] = 0;
+  if (e->qShadowH) e->qShadowH[out] = 0.0f;
+  if (e->qShadowOffX) e->qShadowOffX[out] = 0.0f;
+  if (e->qShadowOffY) e->qShadowOffY[out] = 0.0f;
+}
+
 /* emitSpriteQueue's sprite branch: collector row i at queue row out. E-320: with `inq` (a constant) the stash is this
    queue's pose columns and out is i (E-98d), so the pose is already in the row: only a rotation of the sprite's own is
    written. */
@@ -588,10 +615,20 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
   uint32_t texMoved = 0;
   uint32_t texSet = 0;
   if (HAS(e->sKeyedDirty) && e->sKeyedDirty[idx]) {
+    /* N-677: a spawn sets the flag, so a slot recycled since the collect is found here, off the rows that changed
+       nothing. Before the flag is taken: it stays for the frame that draws the new entity. */
+    if (recycled(e, idx)) {
+      recycled_row(e, out);
+      return;
+    }
     const uint32_t d = __atomic_exchange_n(&e->sKeyedDirty[idx], (uint8_t)0, __ATOMIC_SEQ_CST);
     changed = (d & (KEYED_DIRTY_STATICS | KEYED_DIRTY_LATE)) != 0;
     texSet = (d & KEYED_DIRTY_TEXTURE) != 0;
     texMoved = texSet;
+  } else if (!HAS(e->sKeyedDirty) && recycled(e, idx)) {
+    /* A queue without keyed flags tests every row (none in the copy with every column). */
+    recycled_row(e, out);
+    return;
   }
   /* E-312: the frame this sprite's statics changed in, now; its key is marked for a change after K_SINCE. N-238: the
      frame it enters the view in too (missing from the queue frame before). */
@@ -799,7 +836,8 @@ INLINE void hide_row(const Emit *e, uint32_t out) {
    mode's alpha product is the stored alpha. N-678: the light's entity where it is drawn this frame, the pose the collect
    stashed in row i (preRenderWorker.js _drawnPose: its sprite's collected pose), not Transform read again: logic and
    physics run beside the emit, and a halo read from them stood a frame ahead of its sprite. Read before any column of
-   row out is written (out may be i, the stash this queue's own pose columns). */
+   row out is written (out may be i, the stash this queue's own pose columns). N-677: the light's slot recycled since the
+   collect hides it (recycled). */
 INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   const int32_t idx = e->cIndex[i];
   const double px = (double)e->stX[i];
@@ -823,7 +861,7 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   const double scale = ownRadius ? glowRadius / GRADIENT_RADIUS : wide * GLOW_COMPACT_SPAN;
   const double glowAlpha = (double)e->lGlow[idx] * (double)e->lBright[idx];
   double anchorY = 0.5;
-  if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001) {
+  if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001 || recycled(e, idx)) {
     hide_row(e, out);
   } else {
     const double ox = (double)e->lOffX[idx];
@@ -1012,6 +1050,8 @@ INLINE uint32_t root_key(const Emit *e, int32_t idx, uint32_t out) {
 INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
   if (!e->qPieces) return w;
   const int32_t idx = e->cIndex[i];
+  /* N-677: the slot recycled since the collect: no row this frame (held back, as below). */
+  if (recycled(e, idx)) return w;
   /* DX-GPUANIM phase 5: a .lpc character's root reads LpcAnimComponent's columns, an Adobe one AdobeAnimComponent's
      (field by field: a pointer to either struct would put the Emit on the shadow stack). */
   const int lpc = e->lp.active != 0 && e->lp.active[idx] != 0;

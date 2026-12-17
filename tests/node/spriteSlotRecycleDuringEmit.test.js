@@ -39,10 +39,11 @@ function metadata() {
   };
 }
 
-async function setup() {
+async function setup({ keyed = false } = {}) {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-  const { worker: w } = await bootEmitWorker(N, { textureMetadata: metadata(), config: { debug: { checks: false } } });
+  // Transform in the memory, as a scene keeps it: its lives are what the emit compares (N-677).
+  const { worker: w } = await bootEmitWorker(N, { textureMetadata: metadata(), config: { debug: { checks: false } }, transform: true, keyed });
   for (let e = 0; e < N; e++) {
     Transform.active[e] = 1;
     Transform.x[e] = 100 * (e + 1);
@@ -167,3 +168,51 @@ test('N-671: a live sprite whose sheet has no such animation still warns, naming
   ]);
   Layer.reset();
 });
+
+/**
+ * N-677, the other half of the race: the despawn and the whole next spawn land between the collect and the emit. The
+ * collect stashed the money's pose (x 300); the emit reads the sprite columns live, which are the new entity's by then.
+ */
+function recycleWhole(e) {
+  recycleUpToSetSpritesSheet(e);
+  Transform.endLife(e);
+  Transform.x[e] = 900;
+  SpriteRenderer.scaleX[e] = 2;
+  SpriteRenderer.animationState[e] = 0;
+  SpriteRenderer.renderDirty[e] = 1;
+  SpriteRenderer.keyedDirty[e] = 1;
+  Transform.active[e] = 1;
+}
+
+/** The queue row the collect gave entity e this frame (the full emit writes collector row i at queue row i). */
+function rowOf(w, e) {
+  for (let r = 0; r < w.renderQueueCount[0]; r++) if (w._renderableIndex[r] === e) return r;
+  return -1;
+}
+
+for (const keyed of [false, true]) {
+  test(`N-677: the row of a slot recycled whole between the collect and the emit draws nothing that frame (${keyed ? 'keyed' : 'not keyed'})`, async () => {
+    const w = await setup({ keyed });
+    frame(w);
+    const raced = frame(w, { between: () => recycleWhole(E) });
+    // It drew the new entity (animation 0's texture, scale 2) where the money lay (x 300) before the emit compared lives.
+    assert.equal(raced.texture, -1, 'nothing where the money lay');
+    const r = rowOf(w, E);
+    assert.ok(r >= 0, 'the collect listed the money');
+    assert.equal(w.renderQueueTextureId[r], INVALID_TEXTURE);
+    assert.equal(w.renderQueueAlpha[r], 0);
+    assert.equal(w.renderQueueScaleX[r], 0);
+    assert.equal(w.renderQueueX[r], -10000);
+    assert.equal(SpriteRenderer.keyedDirty[E], 1, 'its keyed flag stays for the frame that draws the new entity');
+    for (let e = 0; e < N; e++) {
+      if (e !== E) assert.equal(w.renderQueueTextureId[rowOf(w, e)], 0, `entity ${e} drawn as before`);
+    }
+    const next = frame(w);
+    assert.deepEqual(next.printed, []);
+    const n = rowOf(w, E);
+    assert.equal(w.renderQueueX[n], 900, 'the next frame draws the new entity where it is');
+    assert.equal(w.renderQueueTextureId[n], 0);
+    assert.equal(w.renderQueueScaleX[n], 2);
+    Layer.reset();
+  });
+}

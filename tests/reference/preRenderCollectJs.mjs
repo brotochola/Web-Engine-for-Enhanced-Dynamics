@@ -116,6 +116,9 @@ export function collectVisibleEntitiesJs(pre) {
     // DX-WORLD3D: each sprite's height, drawn liftK screen px higher a px of it (the cull keeps the span).
     const cZ = pre._collectZ;
     const tZ = Transform.z;
+    // N-677: each entity listed gets its life as read now (_writeRenderable).
+    const lifeSeen = pre._lifeSeen;
+    const life = Transform.life;
     const liftK = cameraHeightScaleY(pre.config) * camZoom;
     const pose = pre._displayPoseOut;
     const sortY = pre._entitySortY;
@@ -171,6 +174,7 @@ export function collectVisibleEntitiesJs(pre) {
                         rY[n] = keyY;
                         rType[n] = 0;
                         rIndex[n] = i;
+                        lifeSeen[i] = life[i] | 0;
                         if (bodyPoses !== null && bodyPoses[i]) {
                             pre._displayPose(i, pose);
                         } else {
@@ -231,6 +235,7 @@ export function collectVisibleEntitiesJs(pre) {
                     rY[n] = keyY;
                     rType[n] = 0;
                     rIndex[n] = i;
+                    lifeSeen[i] = life[i] | 0;
                     if (bodyPoses !== null && bodyPoses[i]) {
                         pre._displayPose(i, pose);
                     } else {

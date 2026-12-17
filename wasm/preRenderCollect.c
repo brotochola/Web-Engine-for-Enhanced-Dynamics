@@ -47,6 +47,10 @@ enum {
   T_Z, O_Z,
   /* ShadowCaster.active, which the aloft walks alone read (the JS takes them where the scene has casters). */
   C_CASTS,
+  /* N-677: Transform.life, and where each entity listed gets the life read as it was (the emit's E_LIFE_SEEN: a slot whose
+     life moved before the emit read its row was recycled in between). Both always there: the JS points T_LIFE at
+     O_LIFE_SEEN where the scene's lives are not in the memory. */
+  T_LIFE, O_LIFE_SEEN,
   SLOT_COUNT
 };
 
@@ -95,6 +99,8 @@ typedef struct {
   const uint16_t *frameW, *frameH;
   uint32_t frames;
   const uint8_t *casts;
+  const int32_t *life;
+  int32_t *lifeSeen;
 } cols_t;
 
 INLINE cols_t columns(uint32_t table) {
@@ -147,6 +153,8 @@ INLINE cols_t columns(uint32_t table) {
   k.frameH = PTR(const uint16_t, E_FRAME_H);
   k.frames = t[E_FRAMES];
   k.casts = PTR(const uint8_t, C_CASTS);
+  k.life = PTR(const int32_t, T_LIFE);
+  k.lifeSeen = PTR(int32_t, O_LIFE_SEEN);
   return k;
 }
 
@@ -291,6 +299,7 @@ INLINE int queue_sprite(const cols_t *k, uint32_t i, float keyY, uint32_t maxIte
     k->oY[n] = key;
     k->oType[n] = 0;
     k->oIndex[n] = (int32_t)i;
+    k->lifeSeen[i] = k->life[i];
     res[0] = n + 1;
   } else {
     res[2] = 1;
@@ -437,6 +446,7 @@ INLINE int queue_run(const cols_t *k, uint32_t idx, uint32_t n, float keyY, v128
   wasm_v128_store(k->oY + n, wasm_f32x4_splat(keyY));
   __builtin_memset(k->oType + n, 0, 4);
   wasm_v128_store(k->oIndex + n, ids);
+  wasm_v128_store(k->lifeSeen + i, wasm_v128_load(k->life + i));
   return 1;
 }
 
@@ -628,6 +638,7 @@ uint32_t collect_roots(uint32_t table, uint32_t from, uint32_t count, uint32_t m
       k.oY[n] = (float)(js_round(p.y) * sortK);
       k.oType[n] = 6;
       k.oIndex[n] = (int32_t)i;
+      k.lifeSeen[i] = k.life[i];
       res[0] = n + 1;
     } else {
       res[2] = 1;
