@@ -6,6 +6,60 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Thursday 17 December 2026 — Closing the Backlog, Day Two: Everything Where It Was Drawn, and Bunnies a Third Lighter
+
+Several agents worked the plan in parallel today, each on its own branch, and measured one at a time.
+
+**Things drawn where their sprite is.** Last night's films found four things a frame off their sprite. All four are now
+in place:
+- The decoration is never a frame off now. It was off in 19 frames before (N-678).
+- The trail's newest dot is in place in 293 of 360 frames on the GTX, against 124 before, and never ahead (N-684).
+- A recycled slot is no longer drawn for one frame where its last owner stood (N-677).
+- The "halo" that last night's entry called a frame behind was the light's pool, and it was a frame *ahead*. Pixi centred
+  it on the light's live Transform, which logic had already moved to the next tick. Pre-render now hands over the pose it
+  drew the light at. The pool sat 17 px ahead on average; now it sits 0.2 px off, on both GPUs (N-687).
+
+**Asking physics without waiting for it.**
+- `Box2d.queryAABBNextFrame` and its siblings answer through an `onPhysicsQuery(requestId, count, hits)` hook a frame
+  later. Logic used to wait 6.5-7 ms a frame for a sync query, and now waits 0.1 ms (DX-QUERYHOOK).
+- For questions about a zone, `Grid.queryAABB` and `Grid.overlapCircle` answer from the spatial grid in about 5 µs,
+  against about 50 µs for a sync Box2D query (DX-GRIDQUERY).
+- Ray and Grid now filter the way Box2D does: a category and mask of 0 see nothing, and a target whose mask leaves out the
+  query's category is passed over. 340 of 1 500 rays disagreed with Box2D before, and none do now (N-688, N-689).
+- A re-shaped body keeps its friction and restitution, and compound triggers stay triggers (N-681, N-682). A world past
+  2 GB says so at boot, instead of failing silently on a 32-bit overflow (N-685).
+
+**bunnyMark, a third lighter.** At 595 000 bunnies on the GTX 1650 the limit was the Pixi worker's own CPU work, about
+12.7 ms a frame. Three changes went in, each measured alone:
+- The keyed pack takes plain rows four at a time with SIMD. The kernel is 75 % shorter and Pixi 13.5 % shorter, and
+  DirectionalSprite's Pixi is 19.5 % shorter (E-683).
+- Only the pose blocks that changed go up. On WebGPU, Pixi went from 15.5 to 12.1 ms and bunnyMark from 49 to 60 fps
+  (E-684).
+- The opaque rows are built, copied and sent only when they change. With a still camera, Pixi goes from 11.2 to 7.4 ms
+  (E-676).
+
+The bytes sent a frame went from about 15 MB to 5.3 MB, and every picture is identical to the pixel on both GPUs. One
+open end: with a roaming, Y-sorted camera, the last change read Pixi 5 % worse in 3 pairs of 4. The A/A runs of that scene
+read just as far apart, so the ruler itself is under suspicion (N-694).
+
+**Smaller things that closed:**
+- Cold load no longer waits for the atlas pages' PNGs: the hand-over takes 220 → 32 ms in LightBench and 205 → 10 ms in
+  Buenos Aires (E-677).
+- The decal stamp ring went from 8 192 to 65 536. The renderer holds 60 fps up to 34 000 stamps a tick (N-686).
+- Threads waiting on a held word spin a little and then sleep, instead of spinning with no bound (F13, N-669).
+- Tests that read the source text became behavioural tests or lint rules (N-690).
+
+**Answered, not changed.** Predator with many more shadows still holds 60 fps on the GPU; physics breaks first. Box2D's
+glue runs as an ES module worker with its threads, so CR-39 can delete the `*Impl.js` twins. That work waits on a branch.
+
+**The map of edges** finished its first column: 37 scenes on the GTX with WebGL. lpcCrowd's edge is memory: past
+179 000 characters, Box2D and the engine block pass 2 GB. The owner spotted holes in LiquidFun's water at `?water=4`. The
+scene draws 20 000 particles of 60 000, because its cap does not grow with its knob (N-693).
+
+**What went wrong.** An internet outage killed four agents mid-work. An installer took every core twice, and everything
+measured under it was thrown away and measured again. One agent started a benchmark while another was running. Since
+then every heavy step holds the shared lock, and a small watchdog logs any moment with two benchmarks alive.
+
 ## Wednesday 16 December 2026 (night) — Closing the Backlog, Stage 0: Does Everything Stay With Its Sprite?
 
 BACKLOG_END_PLAN.md started tonight. Its first stage asks whether v0.22.0, which is published, draws right, before any
