@@ -32,7 +32,7 @@ import { RIGID_BODY_COLUMNS } from './rigidBodyLayout.js';
 
 // E-474: the setters' imports as module consts, which TurboFan folds (an import is a cell it loads and hole-checks at
 // each use). This module is in gameObject.js's import cycle (it imports utils.js, which imports gameObject.js); these
-// exporters are not (importAliases.test.js).
+// exporters are not (the lint's weed/safe-import-alias).
 const Transform = TransformImport;
 const componentBitsAt = componentBitsAtImport;
 const SETTER_ARGS = SETTER_ARGSImport;

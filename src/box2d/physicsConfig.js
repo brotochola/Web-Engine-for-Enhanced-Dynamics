@@ -4,16 +4,16 @@
 // copy, and they had drifted.
 
 /** Box2D B2_MAX_WORKERS. */
-var BOX2D_MAX_WORKERS = 32;
+const BOX2D_MAX_WORKERS = 32;
 /** Standalone fallback when validatePhysicsConfig runs outside a Scene. */
-var CONTACT_RING_FALLBACK_CAPACITY = 65536;
-var CONTACT_RING_MIN_CAPACITY = 256;
+const CONTACT_RING_FALLBACK_CAPACITY = 65536;
+const CONTACT_RING_MIN_CAPACITY = 256;
 
 /**
  * What the physics worker simulates with. configDefaults.js PHYSICS_DEFAULTS
  * documents these keys and adds the engine-side ones (enabled, pools, fps).
  */
-var PHYSICS_SIM_DEFAULTS = Object.freeze({
+const PHYSICS_SIM_DEFAULTS = Object.freeze({
   subStepCount: 4,
   contactHertz: 30,
   contactDampingRatio: 0.7,

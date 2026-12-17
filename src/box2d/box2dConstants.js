@@ -5,7 +5,7 @@
  * Collider shape — WASM C b2_game_shape_* numbers (single source for Weed + glue).
  * Box=0, Circle=1, Polygon=2, Chain=3.
  */
-var ShapeType = Object.freeze({
+const ShapeType = Object.freeze({
   Box: 0,
   Circle: 1,
   Polygon: 2,
@@ -18,18 +18,18 @@ var ShapeType = Object.freeze({
 });
 
 /** Box2D body motion class (not a shape) */
-var Box2dBodyType = Object.freeze({
+const Box2dBodyType = Object.freeze({
   STATIC: 0,
   DYNAMIC: 1,
   KINEMATIC: 2,
 });
 
-var META_FLAG = Object.freeze({
+const META_FLAG = Object.freeze({
   STATIC: 1,
   DISABLED: 2,
 });
 
-var STATE_CHANNELS = Object.freeze({
+const STATE_CHANNELS = Object.freeze({
   X: 0,
   Y: 1,
   ROTATION: 2,
@@ -43,9 +43,9 @@ var STATE_CHANNELS = Object.freeze({
   SPEED: 8,
 });
 
-var STATE_CHANNEL_COUNT = 9;
+const STATE_CHANNEL_COUNT = 9;
 
-var JOINT_TYPE = Object.freeze({
+const JOINT_TYPE = Object.freeze({
   DISTANCE: 0,
   PRISMATIC: 3,
   REVOLUTE: 4,
@@ -56,18 +56,18 @@ var JOINT_TYPE = Object.freeze({
  * N-558: Joint.revision. The low half counts the joints made in a slot and removed from it, the high half the changes
  * to a live one (Joint.update), so physics knows a joint to make again from one to change where it is.
  */
-var JOINT_REVISION = Object.freeze({
+const JOINT_REVISION = Object.freeze({
   MADE: 1,
   MADE_MASK: 0xffff,
   UPDATED: 0x10000,
 });
 
-var JOINT_FLAG = Object.freeze({
+const JOINT_FLAG = Object.freeze({
   ACTIVE: 1,
   DISABLED: 2,
 });
 
-var JOINT_LAYOUT = Object.freeze({
+const JOINT_LAYOUT = Object.freeze({
   TYPE: 0,
   FLAGS: 1,
   AX: 2,
@@ -78,7 +78,7 @@ var JOINT_LAYOUT = Object.freeze({
   ROT_S: 7,
 });
 
-var EVENT_HEADER = Object.freeze({
+const EVENT_HEADER = Object.freeze({
   OVERLAP_COUNT: 0,
   RAY_HIT_COUNT: 1,
   CONTACT_BEGIN_COUNT: 2,
@@ -97,13 +97,13 @@ var EVENT_HEADER = Object.freeze({
   JOINT_DROPPED_COUNT: 12,
 });
 
-var DEFAULT_FILTER_MASK = 0xffffffff;
+const DEFAULT_FILTER_MASK = 0xffffffff;
 
 /**
  * Max vertices on a convex Collider polygon (Box2D B2_MAX_POLYGON_VERTICES).
  * Changing this affects Collider SAB size even if you use fewer verts.
  */
-var MAX_POLYGON_VERTICES = 8;
+const MAX_POLYGON_VERTICES = 8;
 
 // CR-20: the physics worker's stats slots, one table for the host, weedjsPost.js and the page
 // (workersUtils.js re-exports it).
@@ -111,7 +111,7 @@ var MAX_POLYGON_VERTICES = 8;
  * Physics Worker Stats Schema (Box2D)
  * Outer worker writes FPS / STEP_MS / MSG_MS; nested weedjs writes body/joint/contact counts.
  */
-var PHYSICS_STATS = Object.freeze({
+const PHYSICS_STATS = Object.freeze({
   FPS: 0,
   STEP_MS: 1,
   MSG_MS: 2,

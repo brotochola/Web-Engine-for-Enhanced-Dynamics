@@ -121,25 +121,51 @@ test('in the block, the collect keeps RigidBody and the two published pose buffe
   assert.deepEqual(own.layout.collect.bodyPoseBytes, new Array(POSE_SLOTS).fill(-1));
 });
 
+// physicsHost.js binds the three blocks from the components' own layouts (transformLayout.js, rigidBodyLayout.js,
+// colliderLayout.js); it runs whole here and the views it hands Box2D at init are compared with the engine's own
+// columns, laid at the same bytes.
 test('the physics host views Transform, RigidBody and Collider where the engine lays them at a byte', async () => {
   const { Transform } = await import('../../src/components/transform.js');
   const { RigidBody } = await import('../../src/components/rigidBody.js');
   const { Collider } = await import('../../src/components/collider.js');
-  const { bindPhysicsComponents } = await import('../../src/box2d/physicsHost.js');
+  const { loadPhysicsHost, physicsInit } = await import('../helpers/physicsHostPayload.mjs');
   const n = 37;
-  const sab = new SharedArrayBuffer(1 << 20);
-  const bytes = { Transform: 64 * 5, RigidBody: 64 * 300, Collider: 64 * 900 };
-  for (const Component of [Transform, RigidBody, Collider]) Component.initializeArrays(sab, n, bytes[Component.name]);
-  const views = bindPhysicsComponents({ Transform: sab, RigidBody: sab, Collider: sab }, bytes, n, 16);
-  for (const [Component, mine] of [[Transform, views.transform], [RigidBody, views.rigidBody], [Collider, views.collider]]) {
-    assert.deepEqual(Object.keys(mine), Object.keys(Component.ARRAY_SCHEMA), `${Component.name}: every column`);
-    for (const name of Object.keys(mine)) {
-      const engine = Component[name];
-      assert.ok(engine, `${Component.name}.${name}`);
-      assert.equal(mine[name].constructor, engine.constructor, `${Component.name}.${name}'s type`);
-      assert.equal(mine[name].byteOffset, engine.byteOffset, `${Component.name}.${name} at the same byte`);
-      assert.equal(mine[name].length, engine.length, `${Component.name}.${name} the same length`);
-    }
+  const host = loadPhysicsHost();
+  host.send(physicsInit(n, { at: { Transform: 64 * 5, RigidBody: 64 * 300, Collider: 64 * 900 } }));
+  assert.equal(host.payloads.length, 1, 'the host booted Box2D');
+  const { views, links } = host.payloads[0];
+  const pairs = [
+    [views.entityActive, Transform.active, 'Transform.active'],
+    [views.rbActive, RigidBody.active, 'RigidBody.active'],
+    [views.rbStatic, RigidBody.static, 'RigidBody.static'],
+    [views.rbKinematic, RigidBody.kinematic, 'RigidBody.kinematic'],
+    [views.colActive, Collider.active, 'Collider.active'],
+    // DX-PARENT: the parent column and its link region, after Transform's columns.
+    [links.words, Transform.links, 'Transform.links'],
+    [links.parentLife, Transform.parentLife, 'Transform.parentLife'],
+    [links.list, Transform.childList, 'Transform.childList'],
+    [links.orphans, Transform.orphans, 'Transform.orphans'],
+    [links.life, Transform.life, 'Transform.life'],
+  ];
+  for (const name of ['parent', 'localX', 'localY', 'localRotation', 'z', 'localZ']) {
+    pairs.push([links[name], Transform[name], `Transform.${name}`]);
+  }
+  for (const name of ['ax', 'ay', 'px', 'py', 'pRotation', 'angularAccel', 'mass', 'inertia', 'linearDamping',
+    'angularDamping', 'fixedRotation', 'sleepThreshold']) {
+    pairs.push([views[name], RigidBody[name], `RigidBody.${name}`]);
+  }
+  // fixtureCount is the last column the host binds: a Collider column added, dropped or retyped before it moves it.
+  for (const name of ['offsetX', 'offsetY', 'shapeType', 'radius', 'width', 'height', 'isTrigger', 'collisionLayer',
+    'collisionMask', 'collisionGroupIndex', 'friction', 'restitution', 'enableHitEvents', 'polyCount', 'polyVertexX',
+    'polyVertexY', 'fixtureCount']) {
+    pairs.push([views[name], Collider[name], `Collider.${name}`]);
+  }
+  for (const [mine, engine, label] of pairs) {
+    assert.ok(mine && engine, label);
+    assert.equal(mine.buffer, engine.buffer, `${label} in the same buffer`);
+    assert.equal(mine.byteOffset, engine.byteOffset, `${label} at the same byte`);
+    assert.equal(mine.length, engine.length, `${label} the same length`);
+    assert.equal(mine.BYTES_PER_ELEMENT, engine.BYTES_PER_ELEMENT, `${label} the same type`);
   }
 });
 

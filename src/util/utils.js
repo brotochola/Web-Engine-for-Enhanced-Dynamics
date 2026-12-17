@@ -306,7 +306,8 @@ export function screenBoundsToWorldBounds(screenBounds, worldMarginX = 0, worldM
 
 /**
  * Ray-Circle intersection test
- * Returns distance to hit point, or -1 if no hit
+ * Returns distance to hit point, or -1 if no hit. A ray that starts inside the circle meets it at 0 (Box2D's initial
+ * overlap: Ray's closest casts pass over a shape met at 0, castAll lists it there).
  *
  * @param {number} rayX - Ray origin X
  * @param {number} rayY - Ray origin Y
@@ -334,9 +335,11 @@ export function rayCircleIntersect(rayX, rayY, dirX, dirY, circleX, circleY, rad
   // Project circle center onto ray
   const projection = toCircleX * dirX + toCircleY * dirY;
 
-  // If projection is negative, circle is behind ray
+  const radiusSq = radius * radius;
+
+  // If projection is negative, circle is behind ray (or holds its start)
   if (projection < 0) {
-    return -1;
+    return distToCircleSq < radiusSq ? 0 : -1;
   }
 
   // Find closest point on ray to circle center
@@ -347,7 +350,6 @@ export function rayCircleIntersect(rayX, rayY, dirX, dirY, circleX, circleY, rad
   const distX = circleX - closestX;
   const distY = circleY - closestY;
   const distSq = distX * distX + distY * distY;
-  const radiusSq = radius * radius;
 
   // Check if ray intersects circle
   if (distSq > radiusSq) {
@@ -358,17 +360,17 @@ export function rayCircleIntersect(rayX, rayY, dirX, dirY, circleX, circleY, rad
   const halfChord = Math.sqrt(radiusSq - distSq);
   const distance = projection - halfChord;
 
-  // Check if within max distance and not behind ray origin
-  if (distance > maxDist || distance < 0) {
+  // Check if within max distance; behind the origin, the origin is inside
+  if (distance > maxDist) {
     return -1;
   }
 
-  return distance;
+  return distance < 0 ? 0 : distance;
 }
 
 /**
  * Ray-Box (AABB) intersection test
- * Returns distance to hit point, or -1 if no hit
+ * Returns distance to hit point, or -1 if no hit. A ray that starts inside the box meets it at 0 (as rayCircleIntersect).
  *
  * @param {number} rayX - Ray origin X
  * @param {number} rayY - Ray origin Y
@@ -407,8 +409,8 @@ export function rayBoxIntersect(rayX, rayY, dirX, dirY, boxX, boxY, width, heigh
     return -1;
   }
 
-  // Distance to intersection
-  const distance = tmin >= 0 ? tmin : tmax;
+  // Distance to intersection: 0 from inside; NaN (a ray along an edge) is a miss
+  const distance = tmin >= 0 ? tmin : tmax >= 0 ? 0 : -1;
 
   // Check if within max distance and not behind ray origin
   if (distance > maxDist || distance < 0) {
@@ -612,6 +614,7 @@ export function mixTint(a, b, t) {
 
 /**
  * Ray vs convex polygon (local verts). Transform ray to local; clip against half-planes.
+ * A ray that starts inside (or on) the polygon meets it at 0, as rayCircleIntersect.
  * @returns {number} Distance along ray, or -1 if miss
  */
 export function rayPolygonIntersect(
@@ -653,13 +656,6 @@ export function rayPolygonIntersect(
     if (tEnter > tExit) return -1;
   }
 
-  if (tEnter < 0) {
-    // Starts inside — treat as miss (Box2D solid convention) or hit at 0?
-    // Match circle/box: no hit from inside for ray casts in this engine's circle path
-    // rayCircle returns miss if origin inside in some cases — check rayBox...
-    // For consistency with solid shapes: miss if start inside
-    return -1;
-  }
   return tEnter <= tExit ? tEnter : -1;
 }
 

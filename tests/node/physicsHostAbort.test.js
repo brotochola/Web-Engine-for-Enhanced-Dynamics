@@ -10,17 +10,23 @@ import { startHostInNode } from '../helpers/physicsHostInNode.mjs';
 
 const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 
+/** The fatal error's text when the glue aborts with `what` in a worker named `name` with a heap of `heapMB`. */
+function abortMessage(what, { name, heapMB }) {
+  const { context, posted } = loadHost({ name, heapMB });
+  context.Module.onAbort(what);
+  const errors = posted().filter((m) => m.msg === 'error');
+  assert.equal(errors.length, 1);
+  return errors[0].message;
+}
+
 test('the message names the key and the size for "OOM", and passes other aborts through', () => {
-  const start = host.indexOf('// bm8-abort-start');
-  const end = host.indexOf('// bm8-abort-end');
-  assert.ok(start > 0 && end > start, 'bm8-abort block missing');
-  const box2dAbortMessage = new Function(`${host.slice(start, end)}\nreturn box2dAbortMessage;`)();
-  assert.match(box2dAbortMessage('OOM', 64 * 1048576), /^Box2D ran out of memory: physics\.wasmMemoryMB is 64 MB\. Raise/);
+  assert.match(abortMessage('OOM', { name: 'physics pages=1024', heapMB: 64 }),
+    /^Box2D ran out of memory: physics\.wasmMemoryMB is 64 MB\. Raise/);
   // Phase 4: the memory holds the engine's block too, so it names the value the scene set (the worker's mb=).
-  assert.match(box2dAbortMessage('OOM', 48 * 1048576, 'physics pages=768 mb=16'),
+  assert.match(abortMessage('OOM', { name: 'physics pages=768 mb=16', heapMB: 48 }),
     /^Box2D ran out of memory: physics\.wasmMemoryMB is 16 MB \(48 MB with the engine's block in the same memory\)\. Raise/);
-  assert.match(box2dAbortMessage('OOM', 64 * 1048576, 'physics pages=1024 mb=64'), /physics\.wasmMemoryMB is 64 MB\. Raise/);
-  assert.equal(box2dAbortMessage('Assertion failed', 0), 'Box2D aborted: Assertion failed');
+  assert.match(abortMessage('OOM', { name: 'physics pages=1024 mb=64', heapMB: 64 }), /physics\.wasmMemoryMB is 64 MB\. Raise/);
+  assert.equal(abortMessage('Assertion failed', { name: 'physics pages=1024', heapMB: 64 }), 'Box2D aborted: Assertion failed');
 });
 
 /** The real physics host (physicsHost.js), Box2D never ready, its heap `heapMB` as the glue would show it. */

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import {
   createCommandRingSab,
@@ -8,11 +7,13 @@ import {
   drainCommandRing,
   enqueueSetRadialGravity,
 } from '../../src/box2d/box2dCommandRing.js';
+import { LiquidFun } from '../../src/core/liquidFun.js';
+import { bootLiquidFunWorker } from '../helpers/physicsWorkerBodies.mjs';
 
 // N-17. The planet's water pull sent one force command per particle per logic
 // tick: ~4000 of the ring's 4096 slots, tied to logic ticks instead of physics
 // steps. LiquidFun.setRadialGravity(x, y, accel) is one command; the physics
-// host keeps it and adds the pull to every particle's velocity before each step.
+// worker keeps it and adds the pull to every particle's velocity before each step.
 
 test('setRadialGravity reaches the host as one command', () => {
   const sab = createCommandRingSab(64);
@@ -26,35 +27,28 @@ test('setRadialGravity reaches the host as one command', () => {
   assert.deepEqual(seen, [[4500, 4400, 1800], [1, 2, 0]]);
 });
 
-test('the host pulls each particle toward the point by accel × dt', () => {
-  const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-  const start = post.indexOf('// radial-gravity-start');
-  const end = post.indexOf('// radial-gravity-end');
-  assert.ok(start > 0 && end > start, 'radial gravity block missing in weedjsPost.js');
-  // A fake WASM heap: the x, y, vx, vy columns of 3 particles start at floats
-  // 1, 9, 17 and 25 (offset 0 means "no buffer" to the host).
-  const X = 1, Y = 9, VX = 17, VY = 25;
-  const heap = new Float32Array(32);
-  heap.set([10, 0, 5], X);
-  heap.set([0, 10, 0], Y);
-  heap.set([1, 1, 1], VX);
-  const world = {
-    getParticleCount: () => 3,
-    getParticleXByteOffset: () => X * 4,
-    getParticleYByteOffset: () => Y * 4,
-    getParticleVxByteOffset: () => VX * 4,
-    getParticleVyByteOffset: () => VY * 4,
-  };
-  const apply = new Function(
-    'world', 'Module', 'radialGravityX', 'radialGravityY', 'radialGravityAccel',
-    `${post.slice(start, end)}\nreturn applyRadialGravity;`,
-  )(world, { HEAPF32: heap }, 5, 0, 100);
-  apply(0.5); // 100 px/s² for half a second: 50 px/s toward (5, 0)
-  const near = (i, vx, vy, msg) => {
-    assert.ok(Math.abs(heap[VX + i] - vx) < 1e-4 && Math.abs(heap[VY + i] - vy) < 1e-4,
-      `${msg}: got (${heap[VX + i]}, ${heap[VY + i]})`);
-  };
-  near(0, 1 - 50, 0, 'particle at (10, 0)');
-  near(1, 1 + 50 * (5 / Math.sqrt(125)), 50 * (-10 / Math.sqrt(125)), 'particle at (0, 10)');
-  near(2, 1, 0, 'a particle on the centre is left alone');
+test('the physics worker pulls each particle toward the point by accel × dt', () => {
+  // The physics worker on the shipped WASM, three lone particles (far apart: nothing else moves them).
+  const w = bootLiquidFunWorker();
+  try {
+    LiquidFun.createParticle({ x: 1100, y: 1000 });
+    LiquidFun.createParticle({ x: 1000, y: 1100 });
+    LiquidFun.createParticle({ x: 1000, y: 1000 });
+    w.step();
+    LiquidFun.setRadialGravity(1000, 1000, 600);
+    w.step(1000 / 60); // 600 px/s² for 1/60 s: 10 px/s toward (1000, 1000)
+    const views = LiquidFun.getViews();
+    assert.equal(views.count[0], 3);
+    for (let i = 0; i < 3; i++) {
+      const dx = 1000 - views.x[i];
+      const dy = 1000 - views.y[i];
+      const len = Math.sqrt(dx * dx + dy * dy);
+      // A particle on the centre is left alone (no direction to pull it in).
+      const want = len > 1 ? [(10 * dx) / len, (10 * dy) / len] : [0, 0];
+      assert.ok(Math.abs(views.vx[i] - want[0]) < 1e-3 && Math.abs(views.vy[i] - want[1]) < 1e-3,
+        `particle at (${views.x[i]}, ${views.y[i]}): velocity (${views.vx[i]}, ${views.vy[i]})`);
+    }
+  } finally {
+    w.release();
+  }
 });

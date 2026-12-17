@@ -5,7 +5,9 @@ const { Scene, Camera } = WEED;
 
 /**
  * Box2D's QueryAABB issued from a logic tick over 200 static boxes. `?queries=N` (DX-SCORELOAD): the probe's queries a
- * tick (default 1), each a round trip to physics, so logic0's cost grows with N.
+ * tick (default 1), each a round trip to physics, so logic0's cost grows with N. `?via=box2d|async|grid` (DX-GRIDQUERY):
+ * Box2D's sync call (default), its async call (a tick's queries go out once the last tick's are answered; the answers a
+ * tick are logged as a [bench] line), or the spatial grid's Grid.queryAABB, which waits for no worker.
  */
 const QUERIES = (() => {
   try {
@@ -16,7 +18,15 @@ const QUERIES = (() => {
   }
 })();
 
-export const stressSceneConfig = { requested: { queries: QUERIES } };
+const VIA = (() => {
+  try {
+    return new URLSearchParams(globalThis.location?.search || '').get('via') || 'box2d';
+  } catch {
+    return 'box2d';
+  }
+})();
+
+export const stressSceneConfig = { requested: { queries: QUERIES, via: VIA } };
 
 export class QueryAabbStressScene extends Scene {
   static config = {
@@ -65,7 +75,7 @@ export class QueryAabbStressScene extends Scene {
         size: 28,
       });
     }
-    QueryAabbChurnProbe.spawn({ x: cx, y: cy, queries: QUERIES });
+    QueryAabbChurnProbe.spawn({ x: cx, y: cy, queries: QUERIES, via: VIA });
     Camera.centerOn(cx, cy);
     Camera.setZoom(0.45);
   }

@@ -78,8 +78,9 @@ export function bindPhysicsComponents(componentData, componentByte, count, entit
  * @param {object} Module the module's settings so far (the single-file bundle's instantiateWasm); the host adds its
  *   memory, its abort handler and the step's hooks, and the factory fills it
  * @param {Array} entryMarks the entry's load marks ([name, ms, …])
+ * @param {object} [bridge] the bridge to Box2D, createWeedjsPost(Module) unless a test hands its own
  */
-export function startPhysicsHost(box2dFactory, Module, entryMarks) {
+export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
   // The query kinds woken between steps (review N-24), by name.
   var QUERY_KINDS = {
     Box2dQueryAabb: Box2dQueryAabb,
@@ -89,24 +90,15 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
     LiquidFunQuery: LiquidFunQuery,
     LiquidFunExtract: LiquidFunExtract,
   };
-  var post = createWeedjsPost(Module);
-  var weedjsDoStep = post.weedjsDoStep;
-  var weedjsPrime = post.weedjsPrime;
-  var weedjsSyncPaused = post.weedjsSyncPaused;
-  var weedjsServiceQueries = post.weedjsServiceQueries;
-  var weedjsServiceQueryRings = post.weedjsServiceQueryRings;
-  var weedjsWhenModuleReady = post.weedjsWhenModuleReady;
-  var weedjsHandleInit = post.weedjsHandleInit;
-  var weedjsApplyConfig = post.weedjsApplyConfig;
-  var weedjsSnapshotLiquidFun = post.weedjsSnapshotLiquidFun;
-  var weedjsRestoreLiquidFun = post.weedjsRestoreLiquidFun;
+  // The bridge to Box2D (weedjsPost.js), its entries called through it (a test hands a bridge of its own).
+  var post = bridge || createWeedjsPost(Module);
 
   // SST-15: the prime before the start ('prime'): the spawned world's bodies and, with final, its contacts (weedjsPost.js
   // weedjsPrime). N-318: once, after the spawns. SST-18 primed every millisecond while logic0 spawned, reading spawns
   // while they were written, and a scene's two runs no longer matched (the lockstep gate's balls and liquidfun).
   function primeOnce(final) {
     if (state.box2dReady && !state.box2dAborted) {
-      weedjsPrime(final === true);
+      post.weedjsPrime(final === true);
     }
   }
   // SST-0 / SST-12: this worker's load marks, on the clock every thread shares: posted with the engine block's answer
@@ -583,7 +575,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
       self.postMessage({ msg: 'liquidFunCleared' });
     };
 
-    weedjsHandleInit(initPayload);
+    post.weedjsHandleInit(initPayload);
   }
 
   function applyPhysicsConfig(partial) {
@@ -602,7 +594,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
         : PHYSICS_DEFAULTS.sleeping;
 
     if (state.box2dReady) {
-      weedjsApplyConfig({
+      post.weedjsApplyConfig({
         subSteps: state.settings.subStepCount,
         sleeping: state.sleepingEnabled !== false,
         hitEventThreshold: state.settings.hitEventThreshold,
@@ -763,7 +755,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
     initializeWorkerPorts(data.workerPorts);
     applyPhysicsConfig(physCfg);
 
-    weedjsWhenModuleReady(function () {
+    post.weedjsWhenModuleReady(function () {
       try {
         var heapBytes = Module.HEAPF32 ? Module.HEAPF32.buffer.byteLength : -1;
         var mismatch =
@@ -819,7 +811,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
         // Mid-step, or Box2D not ready: the pump after the step comes back.
         if (state._inStep || !state.box2dReady) return;
         var t0 = performance.now();
-        weedjsServiceQueryRings();
+        post.weedjsServiceQueryRings();
         queryWakeMs += performance.now() - t0;
       }
       if (rings.armQueryRingWake(onQueryRingPosted)) {
@@ -852,7 +844,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
         var waited0 = WAIT_METER.ms;
         setWakeService(true);
         try {
-          weedjsServiceQueries();
+          post.weedjsServiceQueries();
         } finally {
           setWakeService(false);
         }
@@ -959,7 +951,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
         var split = splitFrameDt(dt, state.fixedFps > 0 ? NaN : state.ownStepMs);
         state._inStep = true;
         try {
-          weedjsDoStep(split.dt, state.settings.subStepCount, split.steps);
+          post.weedjsDoStep(split.dt, state.settings.subStepCount, split.steps);
         } finally {
           state._inStep = false;
         }
@@ -1008,7 +1000,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
   function syncPausedFrame() {
     state._inStep = true;
     try {
-      weedjsSyncPaused();
+      post.weedjsSyncPaused();
     } finally {
       state._inStep = false;
     }
@@ -1028,7 +1020,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
       var split = splitFrameDt(dt);
       state._inStep = true;
       try {
-        weedjsDoStep(split.dt, state.settings.subStepCount, split.steps);
+        post.weedjsDoStep(split.dt, state.settings.subStepCount, split.steps);
       } finally {
         state._inStep = false;
       }
@@ -1069,7 +1061,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
   function reserveEngineBlock(bytes, part) {
     var key = part === 'keyedSunPool' ? 'keyedSunPoolRaw' : part === 'emitTextures' ? 'emitTexturesRaw' : 'engineBlockRaw';
     loadMark('block asked');
-    weedjsWhenModuleReady(function () {
+    post.weedjsWhenModuleReady(function () {
       loadMark('module ready');
       var memory = Module.wasmMemory;
       var raw = 0;
@@ -1147,7 +1139,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
       } else if (data.msg === 'updatePhysicsConfig') {
         applyPhysicsConfig(data.config || {});
       } else if (data.msg === 'snapshotLiquidFun') {
-        var snap = weedjsSnapshotLiquidFun();
+        var snap = post.weedjsSnapshotLiquidFun();
         var transfer = [];
         var pushBuf = function (a) {
           if (a && a.buffer) transfer.push(a.buffer);
@@ -1166,7 +1158,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks) {
         }
         self.postMessage({ msg: 'liquidFunSnapshot', requestId: data.requestId | 0, snapshot: snap }, transfer);
       } else if (data.msg === 'restoreLiquidFun') {
-        var result = weedjsRestoreLiquidFun(data.payload || null);
+        var result = post.weedjsRestoreLiquidFun(data.payload || null);
         self.postMessage({ msg: 'liquidFunRestoreComplete', requestId: data.requestId | 0, result: result });
       }
     } catch (err) {

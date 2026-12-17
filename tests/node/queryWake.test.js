@@ -88,7 +88,7 @@ test('a burst in the host wake only spins; one in the step keeps its wait', asyn
 });
 
 // The host's wake loop, evaluated alone against fake query kinds: its free names (the query kinds by name, the rings,
-// the step's service calls, the wait meter, the slot's wake flag) are handed in.
+// the bridge's service calls, the wait meter, the slot's wake flag) are handed in.
 function loadWakeLoop(state, serviceQueries, rings = null, serviceRings = null) {
   const src = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
   const start = src.indexOf('  var WAKE_KINDS = [');
@@ -111,12 +111,11 @@ function loadWakeLoop(state, serviceQueries, rings = null, serviceRings = null) 
     'QUERY_KINDS',
     'Box2dQueryRing',
     'state',
-    'weedjsServiceQueries',
-    'weedjsServiceQueryRings',
+    'post',
     'WAIT_METER',
     'setWakeService',
     `${src.slice(start, end)}\nreturn { pumpQueryWake: pumpQueryWake, wakeMs: function () { return queryWakeMs; } };`,
-  )(fakes, rings, state, serviceQueries, serviceRings, waitMeter, setWakeService);
+  )(fakes, rings, state, { weedjsServiceQueries: serviceQueries, weedjsServiceQueryRings: serviceRings }, waitMeter, setWakeService);
   return { host, fakes, waitMeter };
 }
 

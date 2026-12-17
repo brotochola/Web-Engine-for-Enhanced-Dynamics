@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
+import { bootPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
 import { validatePhysicsConfig, PHYSICS_SIM_DEFAULTS } from '../../src/box2d/physicsConfig.js';
 import { PHYSICS_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
@@ -103,9 +104,9 @@ test('a config update reaches the world: applyPhysicsConfig, then weedjsApplyCon
   )(fakeWorld);
   const state = { config: { physics: {} }, settings: null, box2dReady: true, sleepingEnabled: true };
   const applyPhysicsConfig = new Function(
-    'state', 'validatePhysicsConfig', 'PHYSICS_DEFAULTS', 'weedjsApplyConfig',
+    'state', 'validatePhysicsConfig', 'PHYSICS_DEFAULTS', 'post',
     `${functionSource(hostSource, 'applyPhysicsConfig')}\nreturn applyPhysicsConfig;`,
-  )(state, validatePhysicsConfig, PHYSICS_SIM_DEFAULTS, weedjsApplyConfig);
+  )(state, validatePhysicsConfig, PHYSICS_SIM_DEFAULTS, { weedjsApplyConfig });
 
   applyPhysicsConfig({ awakeReorderInterval: 30 });
   applyPhysicsConfig({ subStepCount: 2 });
@@ -114,8 +115,11 @@ test('a config update reaches the world: applyPhysicsConfig, then weedjsApplyCon
 });
 
 test('the world starts with the scene\'s interval: the host sends it in WEEDJS_INIT and handleInit sets it', () => {
-  // handleInit and the init payload need a whole physics worker; their two lines are checked where they are.
-  const init = functionSource(postSource, 'handleInit');
-  assert.match(init, /world\.setStepSpin\([^)]*\);\s*\/\/[^\n]*\n\s*world\.setAwakeReorderInterval\(data\.awakeReorderInterval \| 0\);/);
-  assert.match(hostSource, /type: 'WEEDJS_INIT',[\s\S]*?awakeReorderInterval: s\.awakeReorderInterval,[\s\S]*?maxBodies:/);
+  // The physics worker booted whole (physicsHost.js's init, then weedjsPost.js's handleInit, on the shipped module).
+  const atBoot = (physics) =>
+    bootPhysicsWorker({ config: { physics } }).wasmCalls
+      .filter(([name]) => name === 'world_set_awake_reorder_interval')
+      .map(([, , steps]) => steps);
+  assert.deepEqual(atBoot({ awakeReorderInterval: 7 }), [7]);
+  assert.deepEqual(atBoot({}), [30], 'the default');
 });

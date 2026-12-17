@@ -185,9 +185,54 @@ test('every cast but castAll hits what the JavaScript hits, at the same distance
       if (info.hit) seen.hits++;
       else seen.misses++;
       if (info.fixtureIndex >= 0) seen.pieces++;
-      if (info.distance === 0) seen.inside++;
+      if (Ray.castAll(x, y, toX, toY, far, 1, mask)[0]?.distance === 0) seen.inside++; // castAll has no kernel
     }
     for (const [what, count] of Object.entries(seen)) assert.ok(count > 5, `${what} occur (${JSON.stringify(seen)})`);
+  }
+});
+
+test('polygons with a skin, and rays that start inside a shape: every cast hits what the JavaScript hits', async () => {
+  // N-679: a polygon's skin (Collider.radius) is Box2D's rounded border, held in Box2D's linear slop (Ray._skinSlop, the
+  // kernel's G_SKIN_SLOP); a shape that holds the ray's start is passed over by the closest casts.
+  for (const seed of [31, 32]) {
+    const rng = mulberry32(seed);
+    let skinned = 0;
+    await connected(SIZE, (w) => {
+      fillColliders(w, rng, SIZE);
+      const v = w.views;
+      for (let e = 0; e < SIZE.entities; e++) {
+        if (v.cShape[e] === 2 && rng() < 0.8) {
+          v.cRadius[e] = [0.2, 0.5, 0.9, 3, 12][(rng() * 5) | 0];
+          skinned++;
+        }
+      }
+    });
+    assert.ok(skinned > 100, `${skinned} skinned polygons`);
+    let inside = 0;
+    for (let k = 0; k < 3000; k++) {
+      // Half from an entity's place (inside its shape, mostly), half from near one.
+      const at = (rng() * SIZE.entities) | 0;
+      const near = k % 2 ? 0 : 40;
+      const x = Transform.x[at] + (rng() - 0.5) * near;
+      const y = Transform.y[at] + (rng() - 0.5) * near;
+      const turn = rng() * 6.3;
+      const length = 20 + rng() * 600;
+      const [toX, toY] = [x + Math.cos(turn) * length, y + Math.sin(turn) * length];
+      const mask = MASKS[k % 3];
+      const say = `seed ${seed}, ray ${k}`;
+      sameCast(() => Ray.cast(x, y, toX, toY, Infinity, mask), `${say}: cast`);
+      sameCast(() => Ray.castWithInfo(x, y, toX, toY, Infinity, mask), `${say}: castWithInfo`);
+      sameCast(() => Ray.linecast(x, y, toX, toY, null, mask), `${say}: linecast`);
+      sameCast(() => Ray.castDir(x, y, Math.cos(turn), Math.sin(turn), length, mask), `${say}: castDir`);
+      if (Ray.castAll(x, y, toX, toY, Infinity, 1, mask)[0]?.distance === 0) inside++;
+    }
+    for (let k = 0; k < 1500; k++) {
+      const a = (rng() * SIZE.entities) | 0;
+      const b = k % 2 ? (rng() * SIZE.entities) | 0 : (a + 1 + ((rng() * 8) | 0)) % SIZE.entities;
+      const mask = MASKS[k % MASKS.length];
+      assert.equal(Ray.hasLineOfSight(a, b, mask), hasLineOfSightJs(a, b, mask), `seed ${seed}, ${a} -> ${b}: line of sight`);
+    }
+    assert.ok(inside > 300, `${inside} rays start inside a shape`);
   }
 });
 

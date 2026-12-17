@@ -42,7 +42,7 @@
 export const PACKAGE_FORMAT = 1;
 export const SCENE_FORMAT = 1;
 
-/** The arrays DecorationPool.spawnMany takes, one value per decoration (innerZ: DX-FACEDEPTH). */
+/** The arrays Decoration.spawnMany takes, one value per decoration (innerZ: DX-FACEDEPTH). */
 const SPAWN_MANY_KEYS = Object.freeze([
   'scaleX', 'scaleY', 'rotation', 'alpha', 'tint', 'sortOffsetY', 'skewX', 'skewY',
   'faceNormalX', 'faceNormalY', 'faceNormalZ', 'faceHeight', 'innerZ',

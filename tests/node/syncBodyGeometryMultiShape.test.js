@@ -55,6 +55,19 @@ function makeEnv() {
     enableHitEvents: new Uint8Array(n),
     collisionMask: new Uint32Array(n),
     collisionGroupIndex: new Int32Array(n),
+    // What a create reads besides.
+    rbActive: new Uint8Array(n),
+    colActive: new Uint8Array(n),
+    rbStatic: new Uint8Array(n),
+    rbKinematic: new Uint8Array(n),
+    x: new Float32Array(n),
+    y: new Float32Array(n),
+    rotation: new Float32Array(n),
+    vx: new Float32Array(n),
+    vy: new Float32Array(n),
+    angularVelocity: new Float32Array(n),
+    linearDamping: new Float32Array(n),
+    angularDamping: new Float32Array(n),
   };
   const env = { views, ShapeType, MAX_POLY_VERTS: 8, multiShape: new Uint8Array(n), calls: [] };
   return { env, views, sync: loadSyncBodyGeometry(env) };
@@ -105,8 +118,61 @@ test('a single-shape body is resized in place, never cleared', () => {
   assert.deepEqual(env.calls, ['setCircle', 'setCircle', 'setBox']);
 });
 
-test('body creation records how many shapes it made', () => {
-  const body = post.slice(post.indexOf('function createBodyForEntity'), post.indexOf('// sync-body-geometry-start'));
-  assert.match(body, /multiShape\[i\] = 0;\s*try \{/, 'reset before any create');
-  assert.match(body, /multiShape\[i\] = 1;\s*if \(!\(extras > 0 \? addAllFixtures\(i\) : syncChain\(i\)\)\)/);
+/** createBodyForEntity as shipped, on makeEnv's views, with creators that record their kind. */
+function loadCreateBody(env) {
+  const start = post.indexOf('  function createBodyForEntity(i) {');
+  const end = post.indexOf('// sync-body-geometry-start');
+  assert.ok(start >= 0 && end > start, 'createBodyForEntity missing in weedjsPost.js');
+  return new Function('env', `
+    const { views, ShapeType, MAX_POLY_VERTS, multiShape, calls } = env;
+    const Box2dBodyType = { STATIC: 0, DYNAMIC: 1, KINEMATIC: 2 };
+    const world = { worldId: 1, destroyBody: () => calls.push('destroy') };
+    const made = (kind) => () => { calls.push(kind); return 0; };
+    const bodyCreators = {
+      createBody: made('createBody'), createBodyCircle: made('createCircle'), createBodyBox: made('createBox'),
+      createBodyPolygon: made('createPolygon'),
+    };
+    const syncChain = (i) => { calls.push('chain'); return 1; };
+    const addAllFixtures = (i) => { calls.push('fixtures'); return 2; };
+    const isFixedRotation = () => false;
+    const densityForEntity = () => 1;
+    const categoryBitsFor = () => 1;
+    const polygonSkin = () => 0;
+    const writePolygonToHeapScratch = () => 0;
+    ${post.slice(start, end)}
+    return createBodyForEntity;
+  `)(env);
+}
+
+test('body creation records how many shapes it made, which the next geometry sync reads', () => {
+  const { env, views, sync } = makeEnv();
+  const create = loadCreateBody(env);
+  for (const i of [0, 1]) views.rbActive[i] = views.colActive[i] = 1;
+  // Compound: a shapeless body, then its fixtures. Back to one polygon, the sync clears them first.
+  views.shapeType[0] = ShapeType.Polygon;
+  views.fixtureCount[0] = 3;
+  assert.equal(create(0), true);
+  assert.deepEqual(env.calls, ['createBody', 'fixtures']);
+  assert.equal(env.multiShape[0], 1);
+  env.calls.length = 0;
+  views.fixtureCount[0] = 0;
+  views.polyCount[0] = 4;
+  sync(0);
+  assert.deepEqual(env.calls, ['clear', 'setPolygon']);
+
+  // A chain is many shapes too.
+  views.shapeType[1] = ShapeType.Chain;
+  env.calls.length = 0;
+  assert.equal(create(1), true);
+  assert.deepEqual(env.calls, ['createBody', 'chain']);
+  assert.equal(env.multiShape[1], 1);
+  // The slot's next life is one box: the count the chain left is reset, so a resize is in place.
+  views.shapeType[1] = ShapeType.Box;
+  views.width[1] = 10;
+  views.height[1] = 4;
+  env.calls.length = 0;
+  assert.equal(create(1), true);
+  assert.equal(env.multiShape[1], 0);
+  sync(1);
+  assert.deepEqual(env.calls, ['createBox', 'setBox']);
 });

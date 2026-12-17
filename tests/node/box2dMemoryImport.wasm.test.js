@@ -12,11 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { readWasmStructure } from '../../scripts/wasmKernelRules.mjs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { startHostInNode } from '../helpers/physicsHostInNode.mjs';
+import { loadPhysicsHost } from '../helpers/physicsHostPayload.mjs';
+import { NO_MEMORY_WEBASSEMBLY } from '../helpers/physicsHostVm.mjs';
 import createBox2dModule from '../../src/box2d/box2dWasm.js';
 
 const BOX2D_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/box2d');
 const glue = fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.js'), 'utf8');
-const host = fs.readFileSync(path.join(BOX2D_DIR, 'physicsHost.js'), 'utf8');
 
 test('the module imports one shared memory of 256 to 32768 pages', () => {
   const { imports } = readWasmStructure(fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.wasm')));
@@ -41,12 +42,11 @@ test('a 64 MB memory links, and a world boots and steps in it', () => {
   assert.ok(peak > 0 && peak <= memory.buffer.byteLength, `peak ${peak}`);
 });
 
-// The host's memory block (bm6-memory) as shipped, with a fake WebAssembly.Memory that records what it was asked for
-// (nothing is committed).
-function hostMemoryBlock({ memoryThrows = false } = {}) {
-  const start = host.indexOf('// bm6-memory-start');
-  const end = host.indexOf('// bm6-memory-end');
-  assert.ok(start > 0 && end > start, 'bm6-memory block missing in physicsHost.js');
+/**
+ * The physics host started under worker name `name` (physicsHostPayload.mjs), its WebAssembly.Memory a recorder that
+ * reserves nothing: what the host asked it for, and the host.
+ */
+function hostMemory(name, { memoryThrows = false } = {}) {
   const created = [];
   class FakeMemory {
     constructor(descriptor) {
@@ -55,22 +55,18 @@ function hostMemoryBlock({ memoryThrows = false } = {}) {
       created.push(descriptor);
     }
   }
-  const block = new Function(
-    'WebAssembly',
-    `${host.slice(start, end)}\nreturn { box2dMemoryPagesOf: box2dMemoryPagesOf, createBox2dMemory: createBox2dMemory };`,
-  )({ Memory: FakeMemory });
-  return { created, ...block };
+  const host = loadPhysicsHost({ name, globals: { WebAssembly: { ...NO_MEMORY_WEBASSEMBLY, Memory: FakeMemory } } });
+  return { created, host };
 }
 
 test('the host sizes the memory from the worker name, initial === maximum', () => {
-  const { created, createBox2dMemory, box2dMemoryPagesOf } = hostMemoryBlock();
-  assert.equal(createBox2dMemory('physics pages=1024').descriptor, created[0]);
+  const { created, host } = hostMemory('physics pages=1024');
   assert.deepEqual(created, [{ initial: 1024, maximum: 1024, shared: true }]);
+  assert.equal(host.Module.wasmMemory.descriptor, created[0], 'the glue is handed that memory');
   // Without pages in the name: 512 MB.
-  assert.equal(box2dMemoryPagesOf(''), 8192);
-  assert.equal(box2dMemoryPagesOf(undefined), 8192);
+  for (const name of ['', 'physics']) assert.deepEqual(hostMemory(name).created, [{ initial: 8192, maximum: 8192, shared: true }]);
   // createPhysicsWorker's name since the out-of-memory message names the set size: pages= is still the memory.
-  assert.equal(box2dMemoryPagesOf('physics pages=768 mb=16'), 768);
+  assert.deepEqual(hostMemory('physics pages=768 mb=16').created, [{ initial: 768, maximum: 768, shared: true }]);
 });
 
 test('the host hands the glue a shared memory of the size its name asks for, which cannot grow', () => {
@@ -95,10 +91,10 @@ test('a size out of range, or a memory the browser refuses, stops the worker wit
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(glueCalled, false, `${name}: Box2D started without its memory`);
   }
-  assert.throws(
-    () => hostMemoryBlock({ memoryThrows: true }).createBox2dMemory('physics pages=1024'),
-    /could not reserve 64 MB \(physics\.wasmMemoryMB\)/,
-  );
+  const refused = hostMemory('physics pages=1024', { memoryThrows: true }).host.messages('error');
+  assert.equal(refused.length, 1);
+  assert.equal(refused[0].title, 'Box2D memory');
+  assert.match(refused[0].message, /could not reserve 64 MB \(physics\.wasmMemoryMB\)/);
 });
 
 /** The glue's factory as the host calls it, the wasm instantiated by us: the imports it hands the module. */

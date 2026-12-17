@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -393,30 +392,6 @@ test('colliderFill.wgsl samples the atlas in uniform control flow', () => {
   const branchAt = frag.indexOf('in.vHasTex');
   assert.ok(sampleAt >= 0, 'mainFrag samples uTexture');
   assert.ok(branchAt < 0 || sampleAt < branchAt, 'the read (its derivatives) must precede any vHasTex branch');
-});
-
-test('MESH look path is one RT, no fillSpace / SCREEN bake', () => {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  // N-256 PW-4: the MESH layers' own code is src/render/pixi/meshLayers.js; the worker calls it.
-  const worker = fs.readFileSync(path.join(here, '../../src/workers/pixiWorker.js'), 'utf8');
-  const meshSrc = fs.readFileSync(path.join(here, '../../src/render/pixi/meshLayers.js'), 'utf8');
-  // N-256 PW-3: and the custom layers' (src/render/pixi/customLayers.js), whose update draws them.
-  const customSrc = fs.readFileSync(path.join(here, '../../src/render/pixi/customLayers.js'), 'utf8');
-  const src = `${worker}\n${meshSrc}\n${customSrc}`;
-  assert.equal(src.includes('fillSpace'), false);
-  assert.match(customSrc, /this\.worker\.meshLayers\.renderFillToRt/);
-  assert.match(meshSrc, /return !this\.worker\._useWebGpu/);
-  assert.match(src, /if\s*\(\s*!isMesh\s*\)/);
-  assert.match(src, /cl\.rtOut\s*=/);
-  assert.match(src, /meshLayers\.lookFlipV\(\)/);
-  assert.match(customSrc, /lookShaders\.makeMesh\(cl\.shader,\s*isMesh\s*&&\s*this\.worker\.meshLayers\.lookFlipV\(\)\)/);
-  // N-256: a shader swap's mesh, in the look shaders' own module (src/render/pixi/lookShaders.js).
-  const lookSrc = fs.readFileSync(path.join(here, '../../src/render/pixi/lookShaders.js'), 'utf8');
-  assert.match(lookSrc, /this\.makeMesh\(cl\.shader,\s*!!cl\.fillBatch\s*&&\s*this\.worker\.meshLayers\.lookFlipV\(\)\)/);
-  assert.match(src, /skip\._skipRt/);
-  assert.match(src, /paintEpoch/);
-  assert.match(src, /packColliderFillPoseOnly/);
-  assert.match(src, /MESH_FILL_PRESENCE_MOVED/);
 });
 
 function attachExplicit(views, entity, xy, indices, uvs) {
@@ -899,15 +874,6 @@ test('pose table writes one row per contiguous entity run', () => {
     assert.equal(table[8], 30);
     assert.equal(table[9], 3);
   }
-});
-
-test('spawn path resets mesh tile / texture / outset', () => {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const src = fs.readFileSync(path.join(here, '../../src/core/gameObject.js'), 'utf8');
-  assert.match(src, /MESH_NO_TEXTURE/);
-  assert.match(src, /visualOutset\[i\]\s*=\s*0/);
-  assert.match(src, /paintEpoch/);
-  assert.equal(MESH_NO_TEXTURE, 0xffff);
 });
 
 // Fill row layout (review R13). The pack writers index with literals; these

@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-
 import { loadWorker } from '../bench/workerHarness.mjs';
-import { startHostInNode } from '../helpers/physicsHostInNode.mjs';
+import { bootPhysicsHost } from '../helpers/physicsHostVm.mjs';
 import { nextFixedDeadline } from '../../src/util/fixedRate.js';
 
 // N-128: a worker's fixedFps scheduled setInterval(loop, 1000 / fps), and timers take whole milliseconds: 60 frames a
@@ -83,62 +82,24 @@ test('the next deadline is one period after the last, or one from now when there
   assert.equal(nextFixedDeadline(1000, P, 1100), 1100 + P);
 });
 
-test('the physics host at fixedFps 60 runs 60 frames a second, by deadline', () => {
-  // The host started in Node, its Box2D module never coming: a frame steps nothing but asks for the next one. The fake
-  // timers are runFixed's: whole ms, fired 0 to 3 ms late.
-  const host = startHostInNode();
-  host.send({
-    msg: 'init',
-    config: { physics: { fixedFps: 60 }, debug: { verboseWorkers: true } },
-    globalEntityCount: 1,
-    buffers: {
-      componentData: {
-        Transform: new SharedArrayBuffer(1 << 16),
-        RigidBody: new SharedArrayBuffer(1 << 16),
-        Collider: new SharedArrayBuffer(1 << 16),
-      },
-    },
-  });
-  assert.deepEqual(host.posted.filter((m) => m.msg === 'error'), []);
-  const realSetTimeout = globalThis.setTimeout;
-  const realClearTimeout = globalThis.clearTimeout;
-  const realSetInterval = globalThis.setInterval;
-  const realNow = performance.now;
-  let now = 1000;
-  let pending = null;
+test('the physics host schedules its fixed rate by deadline, not setInterval', () => {
+  // The host as a scene runs it, on a fake clock whose timers take whole ms and fire 0 to 3 ms late; its setInterval
+  // throws.
+  const host = bootPhysicsHost({ physics: { fixedFps: 60 } });
+  host.send('start');
+  const frames = 600;
+  const start = host.clock.t;
   let late = 0x2545f491;
-  globalThis.setTimeout = (fn, delay) => {
-    assert.equal(pending, null, 'one frame pending at a time');
-    pending = { fn, delay: Math.trunc(Number(delay) || 0) };
-    return 1;
-  };
-  globalThis.clearTimeout = () => {
-    pending = null;
-  };
-  globalThis.setInterval = () => {
-    throw new Error('fixedFps scheduled setInterval, which takes whole ms (N-128)');
-  };
-  performance.now = () => now;
-  try {
-    host.send({ msg: 'start' });
-    const start = now;
-    const frames = 600;
-    for (let f = 0; f < frames; f++) {
-      const timer = pending;
-      assert.ok(timer, `frame ${f}: a timer for the next frame`);
-      pending = null;
-      late = (Math.imul(late, 1103515245) + 12345) >>> 0;
-      now += timer.delay + (late % 4);
-      timer.fn();
-    }
-    const rate = (frames * 1000) / (now - start);
-    assert.ok(Math.abs(rate - 60) < 0.2, `${rate.toFixed(3)} frames a second`);
-    host.send({ msg: 'pause' });
-    assert.equal(pending, null, 'a pause leaves no frame pending');
-  } finally {
-    globalThis.setTimeout = realSetTimeout;
-    globalThis.clearTimeout = realClearTimeout;
-    globalThis.setInterval = realSetInterval;
-    performance.now = realNow;
+  for (let f = 0; f < frames; f++) {
+    const pending = host.timers.pending;
+    assert.equal(pending.length, 1, `frame ${f}: one timer for the next frame`);
+    late = (Math.imul(late, 1103515245) + 12345) >>> 0;
+    host.clock.advance(Math.trunc(pending[0].delay) + (late % 4));
+    host.timers.fire();
   }
+  const rate = (frames * 1000) / (host.clock.t - start);
+  assert.ok(Math.abs(rate - 60) < 0.2, `${rate.toFixed(3)} frames a second`);
+  assert.equal(host.frames.pending, 0, 'no display frame asked for');
+  assert.equal(host.steps.length, frames + 1);
+  assert.ok(host.steps.every((step) => step.dt === 1 / 60 && step.steps === 1), 'each frame one step of 1/60 s');
 });
