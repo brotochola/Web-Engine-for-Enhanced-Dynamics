@@ -22,6 +22,8 @@ function initSoA(maxFixtures = 16) {
 
   Collider.initializeArrays(new SharedArrayBuffer(Collider.getBufferSize(N)), N);
   Collider.active[0] = 1;
+  // What a spawn gives a collider (GameObject._spawnAt): it collides with every layer.
+  Collider.collisionMask[0] = 0xffffffff;
 
   const fSize = ColliderFixture.getBufferSize(maxFixtures, N);
   ColliderFixture.initializeArrays(new SharedArrayBuffer(fSize), maxFixtures, N);

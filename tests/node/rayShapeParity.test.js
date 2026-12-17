@@ -48,6 +48,7 @@ function setupOneEntity() {
   Collider.active = new Uint8Array([1]);
   Collider.shapeType = new Uint8Array(1);
   Collider.collisionLayer = new Uint8Array(1);
+  Collider.collisionMask = new Uint32Array(1).fill(0xffffffff);
   Collider.offsetX = new Float32Array(1);
   Collider.offsetY = new Float32Array(1);
   Collider.radius = new Float32Array(1);
