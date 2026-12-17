@@ -32091,12 +32091,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2952"
+      ],
       "result": "",
       "id": "N-686",
       "kind": "feature",
       "area": "decals",
-      "status": "open",
+      "status": "kept",
       "title": "The decal stamp ring is fixed at 8 192 records with no config key: stamps past it between two of the renderer's drains are dropped, and decalStampStressScene's stamps knob stops there with the renderer's p99 at 4.7 ms (GTX 1650, WebGL)",
       "aliases": [
         "stamp ring 8192",
@@ -59527,6 +59529,15 @@
       "title": "N-689: Ray and the Grid's queries pass over a target whose collisionMask leaves out the query's category, as Box2D's (a trailing category, default layer 0)",
       "verdict": "kept",
       "text": "**kept.** Ray and Grid now filter as Box2D's query filter does, both ways (b2ShouldQueryCollide): a target is passed over\nwhen its `Collider.collisionMask` leaves out the query's category. Every Ray method and `Grid.queryAABB`/`overlapCircle`\ntake a last `category` (default 1, layer 0: b2DefaultQueryFilter's; one API, no alias). The JavaScript walks and the\nrayCast.c kernel load the target's mask only for a shape the ray meets (a new cMask column in the kernel's table), so a\nray pays nothing per candidate; the Grid checks it after the shape test, for active colliders only (an entity without\none is tested by its position and has no mask). The debug pickers ask with every category. gridQueryParity's todo is a\nplain test: a third of the bodies take only some layers (0xFFFFFFFE, 0b10, 0, 0b101), 1 500 rays at categories 1, 2, 4\nand 0b110 and 1 200 Grid queries: 0 differ from Box2D (340 of 1 500 rays differed before); rayWasm checks the kernel\nagainst the JavaScript walk with target masks and categories. COST, in-process A/B (main's code against the branch's in\none Node process, 40 alternating blocks, rays from clear starts, 2 000 bodies): the kernel (the logic and custom\nworkers' path) within the run-to-run spread, two runs: cast +1.2 / -1.6 %, castWithInfo +1.7 / +1.3 %, hasLineOfSight\n+3.8 / +1.6 %, linecastBetweenEntities +1.2 / -5.4 %; the JavaScript walk (a scene whose colliders are not in the engine\nblock) +1 to +6 % (cast +2.3 / +3.5 %, hasLineOfSight +4.3 / +3.7 %); the Grid's queries, JavaScript only, +2.4 / +8.7 %\n(queryAABB) and +3.2 / +13.4 % (overlapCircle): two more loads for each entity a query lists. Kept for parity with Box2D,\nwhich the queries' answers now match; no scene's logic worker is near the 6 ms floor to judge a scene. No demo's Ray or\nGrid target has a collisionMask without layer 0 (Predator's boids, mask 0, have no active collider), so no scene's\nanswers change. Also fixed: the kernel's table rounds up to whole doubles (an odd column count made it 4 bytes short),\nand the test and bench worlds give their colliders the mask a spawn gives (every layer). Suites: test:node 5063 pass, 0 fail, 0 todo,\ntest:demos 227 pass, 0 fail, 0 todo."
+    },
+    {
+      "id": "R-2952",
+      "date": "2026-12-17",
+      "time": "15:06",
+      "timeFrom": "recorded",
+      "title": "N-686: the decal stamp ring holds 65 536 stamps, past the renderer's own edge (34 048 a tick on the GTX 1650, WebGL), was 8 192",
+      "verdict": "kept",
+      "text": "**kept.** The decal stamp ring (src/core/decal.js STAMP_RING_DEFAULT_CAPACITY) holds 65 536 stamps between two of the\nrenderer's drains, was 8 192, with no config key: sized past what the renderer draws, so the ring is no longer what\nstops a game first. Capacity search of decalStampStressScene's stamps a tick with the ring at 65 536 (installed Chrome,\nGTX 1650, WebGL, resolution 0.5, p99 rule): 34 048 stamps a tick held 60 fps in two runs (renderer p99 15.37 ms, mean\n7.02 ms; logic0, which makes them, p99 8.08 ms); it breaks at 35 584 (renderer p99 17.38 ms), 38 912 (27.16 ms), 65 536\n(87.44 ms). At 8 192 the ring dropped stamps a renderer with 4x the room would have drawn (the map read 2.0 ms mean,\n4.7 ms p99 there). Cost: 2.9 MB of shared memory in a scene with decals (was 360 KB), written once at load; the drain\nreads only what was written, so no frame pays for the size. The stress scene's stamps knob goes to 65 536 (its own\ncommit), so the decals' map entry can load by stamps past 8 192. Suites: test:node 5063 pass, 0 fail, 0 todo, test:demos 227 pass, 0 fail, 0 todo."
     }
   ],
   "leads": [
