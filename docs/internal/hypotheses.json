@@ -32125,12 +32125,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2946"
+      ],
       "result": "",
       "id": "E-680",
       "kind": "speed",
       "area": "pre-render",
-      "status": "open",
+      "status": "answered",
       "title": "N-677's check of recycled slots costs the emit kernel 12-15 % on a queue without keyed flags (every row loads its entity's lifeEnd); keyed queues (the default) check only flagged rows",
       "aliases": [
         "lifeEnd check cost",
@@ -32188,12 +32190,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2945"
+      ],
       "result": "",
       "id": "N-688",
       "kind": "bug",
       "area": "spatial",
-      "status": "open",
+      "status": "kept",
       "title": "A query mask of 0 means two things: Ray and the Grid's queries see no layer, Box2d's queries (castRayClosest, castRayAll, queryAABB, overlapCircle) see every layer",
       "aliases": [
         "mask 0",
@@ -59433,6 +59437,24 @@
       "title": "DX-APIUNITS: F10's leftovers decided: the with* chain kept, DecorationPool out of WEED and the types",
       "verdict": "kept-hygiene",
       "text": "**kept-hygiene**. F10's leftovers (API_PROPOSALS_2026-12.md, section 3), decided under the owner's delegation of 2026-12-17: (3a) the emitter's with* chain is kept as fixed on 12-14 (5d225769; its leak test is gpuParticlePresets.test.js; the overrides-record shape would add a type for the kept-chain case only, trailing numbers break the 75-byte front particlePresetFronts.test.js holds); no code. (3d) DecorationPool leaves src/weedNames.js (so the named exports, the page's WEED and the workers' WEED) and types/weed.d.ts; no demo or guide called it, and Decoration has each of its public calls (spawn, spawnMany, despawn, despawnMany, despawnAll, isActive), which decorationFaceFacade.test.js checks beside the name's absence. npm run check:types green. Left: (3b) the inside's \"bus\" swept to \"channel\" (about 170 lines), scheduled last so it does not collide with the lanes running now."
+    },
+    {
+      "id": "R-2945",
+      "date": "2026-12-17",
+      "time": "10:13",
+      "timeFrom": "recorded",
+      "title": "N-688: a query mask of 0 sees no layer everywhere: Box2d's queries take the filter bit for bit, as Box2D, Ray and Grid",
+      "verdict": "kept",
+      "text": "**kept.** One rule now: a query mask of 0 sees no layer everywhere, as Box2D's own filter reads it (b2ShouldQueryCollide:\n`(shape.category & query.mask) && (shape.mask & query.category)`). Ray and Grid already read it so; the Box2D fork's wasm\nwrapper (box2d/src/wasm_wrapper.c make_query_filter) turned a query's mask or category of 0 into the default (every\nlayer, category 1), so `Box2d.queryAABB`/`overlapCircle`/`castRayClosest` with `maskBits: 0` found everything. The\nwrapper now passes the filter bit for bit (the JavaScript side still fills an absent filter with category 1 and mask\n0xFFFFFFFF); bodies keep their own normalize (a body's category 0 is still layer 0). No public doc promised the old\nreading; no demo passes a 0 mask to a query. Changed: wasm_wrapper.c (fork commit 6c2eb3f, both builds: SIMD and\nno-SIMD), src/box2d/box2dWasm.wasm, collisionMaskZero.wasm.test.js (a mask or category of 0 finds nothing),\ngridQueryParity.test.js (the mask-0 todo is a plain test: Ray, Grid and Box2d all find nothing), RAYCASTING.md,\nPHYSICS.md, types/weed.d.ts. A filter's read off every hot path: suites only (test:node 5051 pass, 0 fail, 1 todo, test:demos 227 pass, 0 fail, 0 todo),\nno ABAB; LiquidFun reads no query filter."
+    },
+    {
+      "id": "R-2946",
+      "date": "2026-12-17",
+      "time": "10:14",
+      "timeFrom": "recorded",
+      "title": "E-680: the emit's slot-life check on unkeyed sprite rows runs on no production path",
+      "verdict": "answered",
+      "text": "**answered (closed: on no production path).** The cost E-680 measured (preRenderEmitWasmMicrobench, Predator's mix: the emit\nwithout keyed flags 12-15 % slower with N-677's lifeEnd check) is only paid by a sprite queue bound without\nSpriteRenderer.keyedDirty (preRenderEmit.c sprite_row: `else if (!HAS(e->sKeyedDirty) && recycled(e, idx))`). No scene\nloaded through Scene binds one: the main queue is keyed whenever the scene has a SpriteRenderer pool and a renderer config\n(sceneSharedBuffers.js pixiKeyed = keyedSpritesEnabled(config)), config.renderer is always there (scene.js writes\nconfig.renderer.backend at load), and packGpuSprites can only be 'pixi' or 'preRender' (resolveSpritePipeline throws on\nanything else), both keyed; a custom layer's queue is keyed or the Pixi worker throws at load (\"the layout gave it no\nkeyed slots: an engine bug\", customLayers.js, DX-ONEPATH step 3). So the unkeyed sprite path runs only in Node benches\nand tests that bind the emit by hand (the microbench's \"without keyed flags\" case models a packGpuSprites value the engine\nno longer accepts). The light rows' and piece roots' recycled checks run on every queue, keyed or not, once a light or a\nroot, not once a sprite row: not this row's cost. Nothing changed; no measurement can move the verdict, so none was run."
     }
   ],
   "leads": [
