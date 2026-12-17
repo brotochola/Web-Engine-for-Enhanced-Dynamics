@@ -6,6 +6,37 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 16 December 2026 (night) — Closing the Backlog, Stage 0: Does Everything Stay With Its Sprite?
+
+BACKLOG_END_PLAN.md started tonight. Its first stage asks whether v0.22.0, which is published, draws right, before any
+speed work.
+
+Since E-661 the simulation of the next frame runs while this one is drawn, and E-675 keeps up to three frames in flight.
+So does a mesh, a decoration, a particle trail or a light's halo still sit where it belongs on a sprite that moves? A new
+scene, inputsTogetherScene, moves two red squares at 1 200 px/s, so a frame late is 20 px. Each square carries a yellow
+mesh, a cyan decoration, a magenta trail and a white halo. A small tool finds each colour in every filmed frame. The mesh
+was always in place. The decoration was a frame off in 2-10 % of frames, and N-678's branch brings that to none. The halo is
+a frame behind almost always, and it already was in v0.20.0: the lighting worker is late on purpose (E-563). The trail is
+the real find. Its newest dot is a frame late in 58-82 % of frames, against 11 % in v0.20.0 (N-684). That one gets fixed
+before any speed work.
+
+The rest of the night closed what was small:
+
+- A sync physics query asked while the same thread's own `...Async` call of it is unanswered used to wait forever. It
+  now throws and says which forms share a slot (N-676).
+- The one-in-seven Predator warning about an animation a sheet lacks was a recycled slot read mid-write. It is fixed with
+  a test, then 20 runs and an hour's soak saw it no more (N-671).
+- The atlas bake's pixel loops run one loop a pass. LightBench's bake is 16-20 % shorter on both GPUs (E-672).
+- A body re-shaped while the game ran lost its Box2D layer and mask. Now it keeps them (N-680). Ray's four casts now
+  agree with each other outside the world, and with Box2D at the ray's end (N-679, N-683).
+- WebGPU lost about twenty frames the first time something landed, on both GPUs; WebGL lost none. Five pipelines were
+  made at first use, and Pixi copied the particles' 18 MB recipe buffer whole at its first bind. The pipelines are now
+  built ahead and the buffer sends only what was written, so the first burst loses no frame (E-660).
+
+The map of edges also started. It has 37 stress scenes, each run on both GPUs and both backends, and records what breaks
+first in each. Several scenes got their load as a knob for it, and two are new: bunnyMark's bunnies over a world the
+camera roams, and the inputs scene above.
+
 ## Wednesday 16 December 2026 (evening) — v0.22.0: Three Frames in Flight, and the Night's Fixes
 
 A small release on top of v0.21.0, cut the same day. Its main change is the entry below: the renderer keeps three
