@@ -1,10 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import { GameEngine } from '../../src/core/gameEngine.js';
 import { Scene } from '../../src/core/scene.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
@@ -13,6 +9,7 @@ import {
   stashResizeWhileHidden,
   takePendingResize,
 } from '../../src/util/utils.js';
+import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 
 function fakeScene() {
   const posts = [];
@@ -182,16 +179,26 @@ test('pagehide persisted only stops presenting', () => {
   assert.deepEqual(seen, [['post', false, 0]]);
 });
 
-test('pixi SAB hide stops the clock and does not unconfigure', () => {
-  const src = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '../../src/workers/pixiWorker.js'),
-    'utf8'
-  );
-  const start = src.indexOf('/** Main thread stores 0 on hide/unload.');
-  const gpuLive = src.slice(start, src.indexOf('_noteHidden()', start));
-  assert.match(gpuLive, /_stopGpuClock\(\)/);
-  assert.equal(/_unconfigureSurface/.test(gpuLive), false);
-  assert.match(src, /_noteHidden\(\) \{\s*this\._stopGpuClock\(\);\s*this\._unconfigureSurface\(\);/s);
+test('pixi SAB hide stops the clock and does not unconfigure; a hide notice does both', async () => {
+  const px = cloneWorker(await loadWorker('pixiWorker.js', 'pixiRenderer'));
+  const flag = new Int32Array(new SharedArrayBuffer(4));
+  let stops = 0;
+  let unconfigures = 0;
+  const context = { unconfigure() { unconfigures++; } };
+  px._presentingFlag = flag;
+  px._presenting = true;
+  px.pixiApp = {
+    ticker: { stop() { stops++; } },
+    renderer: { view: { renderTarget: { colorTextures: [{ source: { _gpuContext: context } }] } } },
+  };
+  // The main thread stored 0 (hide or unload): the next submit sees it.
+  assert.equal(px._gpuLive(), false);
+  assert.equal(px._presenting, false);
+  assert.equal(stops, 1, 'the clock stops');
+  assert.equal(unconfigures, 0, 'the surface stays configured: a show only stores 1 again');
+  px.setPresenting(false);
+  assert.equal(stops, 2);
+  assert.equal(unconfigures, 1, 'the hide message lets the surface go');
 });
 
 test('Scene.killWorkers terminates every worker once', () => {
