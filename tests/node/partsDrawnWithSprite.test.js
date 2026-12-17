@@ -18,6 +18,7 @@ import { Layer } from '../../src/core/layer.js';
 import { Query } from '../../src/core/query.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
+import { MESH_POSE_FLOATS, createMeshPoseLists } from '../../src/util/meshPoseList.js';
 import { PARENT_POSE, PARENT_POSE_FLOATS, createParentPoseLists } from '../../src/util/parentPoseList.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
@@ -73,6 +74,8 @@ async function setup() {
       componentDataByte: { SpriteRenderer: e.spriteRendererByte, LightEmitter: e.lightEmitterByte },
       parentPoseLists: createParentPoseLists(N),
       parentPoseCapacity: N,
+      lightPoseLists: createMeshPoseLists(N),
+      lightPoseCapacity: N,
     },
     extra: {
       textureMetadata: metadata(),
@@ -164,12 +167,15 @@ function frame(w, between) {
     between();
     w._collectEntityGlow(Transform.x, Transform.y, 1, 0, 0, 0, 1000, 0, 1000);
     w._writeParentPoses();
+    w._writeLightPoses();
     w.buildRenderQueue(1000 / 60);
   } finally {
     Query.queryActiveEntities = lights;
     DecorationPool._attachedDecorationCount = counts;
   }
   const list = w._parentPoseLists[w._queueBuf];
+  const lightList = w._lightPoseLists[w._queueBuf];
+  assert.deepEqual(Array.from(lightList.entity.subarray(0, lightList.count[0])), [E], 'the light, listed');
   assert.equal(w.renderQueueCount[0], 2, 'the sprite and its halo');
   assert.deepEqual([w.renderQueueType[0], w.renderQueueType[1]], [0, 3]);
   assert.deepEqual(Array.from(list.entity.subarray(0, list.count[0])), [E], 'the mover, a parent');
@@ -177,6 +183,7 @@ function frame(w, between) {
     sprite: { x: w.renderQueueX[0], y: w.renderQueueY[0], rotC: w.renderQueueRotC[0], rotS: w.renderQueueRotS[0], z: w.renderQueueZ[0] },
     halo: { x: w.renderQueueX[1], y: w.renderQueueY[1], z: w.renderQueueZ[1] },
     parent: Array.from(list.pose.subarray(0, PARENT_POSE_FLOATS)),
+    light: Array.from(lightList.pose.subarray(0, MESH_POSE_FLOATS)),
   };
 }
 
@@ -210,4 +217,15 @@ test('N-678: with nothing moving between the reads, the sprite, its halo and its
   assert.deepEqual([next.halo.x, next.halo.y, next.halo.z], [220, 210 + LIGHT_OFFSET_X, 4], 'turned a quarter: the offset points down');
   assert.deepEqual([next.parent[PARENT_POSE.X], next.parent[PARENT_POSE.Y], next.parent[PARENT_POSE.ROT_S], next.parent[PARENT_POSE.Z]],
     [220, 210, 1, 4]);
+});
+
+test('N-687: a light\'s pose for its pool is where its entity\'s sprite was collected, though logic moved it since', async () => {
+  // Pixi centres the light's pool at this pose (lighting.js packLightData), not at the Transform logic has moved on.
+  const w = await setup();
+  const { sprite, light } = frame(w, logicTick);
+  assert.deepEqual([sprite.x, sprite.y], [200, 200]);
+  assert.deepEqual(light, [200, 200, 1, 0], 'the sprite\'s pose, not logic\'s next tick (220, 210, turned)');
+  logicTick();
+  const next = frame(w, () => {});
+  assert.deepEqual(next.light, [240, 220, 0, 1], 'the next frame: where the sprite is drawn then');
 });

@@ -97,7 +97,7 @@ import { LiquidFun } from '../core/liquidFun.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
-import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
+import { bindMeshPoseList, MESH_POSE_FLOATS, writeMeshPoseList } from '../util/meshPoseList.js';
 import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
@@ -386,6 +386,8 @@ class PreRenderWorker extends AbstractWorker {
         this._collectTableWritten = false;
         /** N-138: per queue buffer, the poses of the sprites whose entity has a mesh (empty when no class has both). */
         this._meshPoseLists = [];
+        /** N-687: per queue buffer, the poses the lights were drawn at, for their pools (empty without lighting). */
+        this._lightPoseLists = [];
         /**
          * DX-GPUDECO (design 3): per queue buffer, the poses its parents (the entities with an attached decoration) were
          * drawn at, for the parents near the view (parentPoseList.js; empty when no entity can hold one). The parents, in
@@ -731,6 +733,11 @@ class PreRenderWorker extends AbstractWorker {
         if (meshPoses && meshPoses.length === 2) {
             const cap = data.buffers.meshPoseCapacity | 0;
             this._meshPoseLists = [bindMeshPoseList(meshPoses[0], cap), bindMeshPoseList(meshPoses[1], cap)];
+        }
+        const lightPoses = data.buffers?.lightPoseLists;
+        if (lightPoses && lightPoses.length === 2) {
+            const cap = data.buffers.lightPoseCapacity | 0;
+            this._lightPoseLists = [bindMeshPoseList(lightPoses[0], cap), bindMeshPoseList(lightPoses[1], cap)];
         }
         // DX-GPUDECO: the parents' pose lists, and room for every parent the scene can have.
         const parentPoses = data.buffers?.parentPoseLists;
@@ -1287,6 +1294,7 @@ class PreRenderWorker extends AbstractWorker {
         this.collectVisibleAdobeAnimations();
         if (detail) this.adobeTimeThisFrame = performance.now() - adobeStarted;
         if (this._meshPoseLists.length !== 0) this._writeMeshPoses(meshPoseFrom);
+        if (this._lightPoseLists.length !== 0) this._writeLightPoses();
         this._writeParentPoses();
         if (detail) this.collectTimeThisFrame = performance.now() - started;
 
@@ -1964,6 +1972,42 @@ class PreRenderWorker extends AbstractWorker {
         }
         writeMeshPoseList(list, from, this._renderableCount, this._renderableType, this._renderableIndex,
             MeshRenderer.active, this._collectPx, this._collectPy, this._collectRotC, this._collectRotS);
+    }
+
+    /**
+     * N-687. The pose each light was drawn at this frame (_drawnPose: its sprite's collected pose, else the one read for
+     * it now), into this queue buffer's list: Pixi centres the light's pool there. Pixi read Transform when it drew, and
+     * logic, which runs beside it (E-661), had moved the light to its next frame: the pool was drawn a frame ahead of its
+     * sprite. Every active light is listed, in view or not (Pixi culls by its own camera); after the collect, before the
+     * emit moves its rows.
+     */
+    _writeLightPoses() {
+        const list = this._lightPoseLists[this._queueBuf];
+        if (!list) return;
+        const active = LightEmitter.active;
+        if (!active || !this._queryLightEmitter) {
+            list.count[0] = 0;
+            return;
+        }
+        const lights = Query.queryActiveEntities(this._queryLightEmitter);
+        const cap = list.capacity;
+        const entity = list.entity;
+        const poses = list.pose;
+        const pose = this._drawnPoseOut;
+        let k = 0;
+        for (let li = 0; li < lights.length && k < cap; li++) {
+            const e = lights[li];
+            if (!active[e]) continue;
+            this._drawnPose(e, pose);
+            entity[k] = e;
+            const o = k * MESH_POSE_FLOATS;
+            poses[o] = pose[0];
+            poses[o + 1] = pose[1];
+            poses[o + 2] = pose[2];
+            poses[o + 3] = pose[3];
+            k++;
+        }
+        list.count[0] = k;
     }
 
     /**
