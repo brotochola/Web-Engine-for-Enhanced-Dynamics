@@ -17,6 +17,14 @@ const BOX2D_MAX_PAGES = 32768;
 /** Room for dlmalloc's chunk header and the 64-byte alignment of one large block. */
 const BLOCK_SLACK_BYTES = 1 << 20;
 
+/**
+ * The render-queue part of the block, 64-aligned, in doubles: past 2 GB an int32 alignment ((b + 63) & ~63) turned it
+ * negative, and a scene past Box2D's 2 GB then had neither a block nor the error that names why (N-685).
+ */
+function queueBlockBytes(scene) {
+  return Math.ceil(renderQueueBlockBytes(scene) / 64) * 64;
+}
+
 /** The pages Box2D's memory grows by for a block of `bytes` (with dlmalloc's room for one large chunk). */
 export function box2dBlockPages(bytes) {
   return Math.ceil((bytes + BLOCK_SLACK_BYTES) / 65536);
@@ -30,7 +38,7 @@ export function box2dBlockPages(bytes) {
  */
 export function box2dBlockPlan(scene) {
   if (!scene._physicsEnabled) return null;
-  const queueBytes = (renderQueueBlockBytes(scene) + 63) & ~63;
+  const queueBytes = queueBlockBytes(scene);
   const box2dPages = box2dMemoryPages(scene.config.physics);
   const pagesFor = (bytes) => box2dPages + box2dBlockPages(bytes);
   // A spatial part that would take the block past the limit (many neighbours: a row and a candidate list of
@@ -53,7 +61,7 @@ export function box2dBlockPlan(scene) {
  */
 export function standaloneBlock(scene) {
   if (scene._physicsEnabled) return null;
-  const queueBytes = (renderQueueBlockBytes(scene) + 63) & ~63;
+  const queueBytes = queueBlockBytes(scene);
   const base = NULL_GUARD_BYTES;
   const pagesFor = (bytes) => Math.ceil((base + bytes) / 65536);
   let spatialBytes = spatialBlockBytes(scene);
@@ -75,7 +83,7 @@ export function standaloneBlock(scene) {
  */
 export function box2dBlockError(scene) {
   if (!scene._physicsEnabled || box2dBlockPlan(scene)) return null;
-  const queueBytes = (renderQueueBlockBytes(scene) + 63) & ~63;
+  const queueBytes = queueBlockBytes(scene);
   if (!(queueBytes > 0)) return null;
   const mb = (pages) => Math.ceil((pages * 65536) / 1048576);
   const box2dMB = mb(box2dMemoryPages(scene.config.physics));

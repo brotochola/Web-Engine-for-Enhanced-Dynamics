@@ -431,7 +431,12 @@
     // The wrapper writes every slot through bytes of its own memory, where every physics scene has them
     // (box2dEngineBlock.js).
     const heap = Module.HEAPF32.buffer;
-    if (!aliasesHeap(views.px.buffer, heap)) throw new Error('[weedjs-box2d] RigidBody.px is not in the memory of Box2D');
+    if (!aliasesHeap(views.px.buffer, heap)) {
+      // N-685: the engine block (box2dEngineBlock.js) was not placed in Box2D's memory, which the scene's start checks first.
+      throw new Error('[weedjs-box2d] RigidBody.px is not in the memory of Box2D: the engine block was not placed in it. '
+        + 'Box2D\'s memory (physics.wasmMemoryMB) and the block (the render queues and the components in them) must fit '
+        + '2048 MB together: lower physics.wasmMemoryMB or the scene\'s pools (renderer.maxVisibleRenderables, entities).');
+    }
     if (!pose || !pose.sync || !pose.data || pose.data.length !== POSE_SLOTS) return;
     const n = pose.capacity | 0;
     if (!(n > 0)) return;
