@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Transform } from '../../src/components/transform.js';
+import { LINK_DRAW_FRAME, Transform } from '../../src/components/transform.js';
 import { GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
@@ -223,6 +223,9 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     Transform.rotS = new Float32Array(m.buffer, pose + 16 * N, N);
     // DX-WORLD3D 1d: its z, in Transform's own region (the glow rows read it).
     Transform.z = new Float32Array(m.buffer, m.layout.collect.transformByte, N);
+    // N-677: its lives there too, after z, and the frames they ended in (the emit hides a slot whose life ended in its frame).
+    Transform.life = new Int32Array(m.buffer, m.layout.collect.transformByte + 4 * N, N);
+    Transform.lifeEnd = new Int32Array(m.buffer, m.layout.collect.transformByte + 8 * N, N);
   }
   assert.equal(SpriteRenderer.scaleX.buffer, m.buffer, 'SpriteRenderer is in the memory');
   assert.equal(LightEmitter.color.buffer === m.buffer, lights, `LightEmitter is ${lights ? '' : 'not '}in the memory`);
@@ -480,8 +483,10 @@ function checkKeys(k, n, label, st) {
   let sprites = 0;
   let marked = 0;
   let texOnly = 0;
+  // N-677: a recycled slot's row has no key and draws nothing (runCase's `recycled`).
+  const hidden = (r) => k.recycled !== undefined && k.recycled.has(w._renderableIndex[r]) && keys[r] === 0xffffffff;
   for (let r = 0; r < n; r++) {
-    if (w._renderableType[r] !== 0) continue;
+    if (w._renderableType[r] !== 0 || hidden(r)) continue;
     sprites++;
     const raw = keys[r];
     const e = (raw & ~KEY_FLAGS) >>> 0;
@@ -517,7 +522,7 @@ function checkKeys(k, n, label, st) {
     }
   }
   for (let r = 0; r < n; r++) {
-    if (w._renderableType[r] !== 0) continue;
+    if (w._renderableType[r] !== 0 || hidden(r)) continue;
     const e = (keys[r] & ~KEY_FLAGS) >>> 0;
     const want = rowStatics(w, r, records);
     for (let j = 0; j < 12; j++) {
@@ -568,6 +573,20 @@ async function runCase(t, opts) {
   const k = await setup(opts);
   const { worker, b, source, types, count, maxItems } = k;
   const n = Math.min(count, maxItems);
+  if (opts.recycled) {
+    // N-677: one sprite or light in 29 whose slot was recycled since the collect (its life ended in this frame, whose
+    // number was stamped before the collect): no row draws it.
+    assert.equal(Transform.lifeEnd.buffer, b.buffer, 'the frames lives ended in are in the memory');
+    worker._drawFrame = 7;
+    Atomics.store(Transform.links, LINK_DRAW_FRAME, 7);
+    k.recycled = new Set();
+    for (let r = 0; r < n; r += 29) {
+      if (types[r] !== 0 && types[r] !== 3) continue;
+      k.recycled.add(k.indices[r]);
+      Transform.endLife(k.indices[r]);
+    }
+    assert.ok(k.recycled.size > 3);
+  }
   /** The rows the kernel writes: sprites, and glows with LightEmitter in the memory. */
   const ours = (type) => type === 0 || (k.lights && type === 3)
     || (k.liquidFun && type === 7);
@@ -1231,6 +1250,14 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
     }
     t.diagnostic(`${JSON.stringify(opts)}: ${n} rows, ${new Set(k.types.slice(0, n)).size} row types`);
   }
+});
+
+// N-677: a slot recycled between the collect and the emit (its life ended in the frame whose number was stamped before the
+// collect) draws nothing that frame, its sprite row and its halo alike: the JS reference and the kernel, keyed (found
+// under the keyed flag the spawn set: every flag is set here) and not.
+test('N-677: the rows of slots recycled since the collect draw nothing, in the kernel as in the JS', async (t) => {
+  await runCase(t, { ySort: true, lights: true, recycled: true, seed: 0x6771 });
+  await runCase(t, { ySort: false, lights: true, keyed: true, recycled: true, seed: 0x6772 });
 });
 
 test('the emit kernel fills a queue to its capacity', async (t) => {

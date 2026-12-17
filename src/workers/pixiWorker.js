@@ -343,6 +343,8 @@ const PIXI = Object.freeze({
 const LINK_AHEAD_WAIT_MS = 20000;
 /** N-458: how long the renderer's boot waits for a WebGL context lost while it ran. */
 const BOOT_RESTORE_WAIT_MS = 10000;
+/** N-684: a queue slot without a particle clock. */
+const EMPTY_F64 = new Float64Array(0);
 
 // Make PIXI namespace available globally (renderer-specific)
 self.PIXI = PIXI;
@@ -570,6 +572,10 @@ class PixiRenderer extends AbstractWorker {
     // DX-GPUANIM phase 4: each queue slot's animation clock, and the one of the frame read (_setReadBuffer).
     this.renderQueueAnimClockBuffers = [null, null];
     this._queueAnimClock = 0;
+    // N-684: each queue slot's particle clock (empty: none), and the one of the frame read: the sim ms its particles are
+    // drawn at (particleLayers.js update), NaN where the slot has none (the renderer's own clock then).
+    this.renderQueueParticleClockBuffers = [EMPTY_F64, EMPTY_F64];
+    this._queueParticleClock = NaN;
     this._queueStamp = 0;
     this._lagMeter = new LagMeter();
 
@@ -891,6 +897,9 @@ class PixiRenderer extends AbstractWorker {
     this._queueAnimClock = clockView ? clockView[0] : 0;
     // DX-GPUANIM phase 4: the GPU picks keyed sprites' frames at the clock this frame's were picked at.
     if (this._animClips !== null) this._animClips.setNow(this._queueAnimClock);
+    // N-684: the particles drawn with this frame's sprites are those its logic frames had emitted (particleLayers.js).
+    const particleClock = this.renderQueueParticleClockBuffers[bufferIdx];
+    this._queueParticleClock = particleClock.length !== 0 ? particleClock[0] : NaN;
     this._gpuQueueRead = this.gpuQueueBuffers ? this.gpuQueueBuffers[bufferIdx] : null;
   }
 
@@ -4576,6 +4585,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
         this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
         this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
+        this.renderQueueParticleClockBuffers[bufIdx] = camViews && camViews.particleClock ? camViews.particleClock : EMPTY_F64;
       }
 
       // Set initial read buffer (frame 0 uses buffer 0)

@@ -114,7 +114,13 @@ export class PixiParticleLayers {
     this.drawn = 0;
     if (batches.length === 0) return;
     if (this.ends !== null) this.ends.update();
-    Time.readSimNowInto(this._clock, 0);
+    // N-684: at the clock of the queue frame drawn (pre-render's particle clock: the logic frames whose poses it drew), so a
+    // particle emitted by a later logic frame, at its entity's later place, is not born yet beside the sprite drawn where
+    // the entity was. Read live it drew a follower's newest dot a frame ahead of its sprite in most frames since the
+    // simulation of the next frame runs while this one is drawn (E-661). NaN (no logic frame out, no logic worker): live.
+    const queued = worker._queueParticleClock;
+    if (queued === queued) this._clock[0] = queued;
+    else Time.readSimNowInto(this._clock, 0);
     this._framed = true;
     const zoom = worker._renderZoom || 1;
     const view = this._view;

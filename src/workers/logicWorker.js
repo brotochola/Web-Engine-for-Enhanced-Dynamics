@@ -46,6 +46,7 @@ import { FACING_FROM, FACING_MIN_SPEED } from '../core/facingColumns.js';
 import { Camera } from '../core/camera.js';
 import { Tween } from '../core/tween.js';
 import { GpuParticleFollow } from '../core/gpuParticleFollow.js';
+import { Time } from '../core/timeScale.js';
 import { applyChains, applyFixtures, applyMeshes, applyTweens } from '../core/save/worldBufferSave.js';
 import { EntityRestorePlan, rowRestore } from '../core/save/entitySaveSnapshot.js';
 import { spawnPinsByIndex } from '../core/save/spawnPins.js';
@@ -279,6 +280,8 @@ class LogicWorker extends AbstractWorker {
     super(selfRef);
     // E-197: the input stamp this frame acts on (published by afterUpdate, once the frame's work is out).
     this._latencyActing = 0;
+    // N-684: the sim clock this frame runs at (read as update starts), published by afterUpdate as logicDone.
+    this._frameSimMs = new Float64Array(1);
     // E-219: wait for main's frame of this vsync before reading inputs (logic.waitForInput; beforeUpdate).
     this._inputWait = false;
     this._inputWaitOffUntil = 0;
@@ -1405,7 +1408,13 @@ class LogicWorker extends AbstractWorker {
   }
 
   afterUpdate() {
-    if (this.workerIndex === 0 && this._latency !== null) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
+    if (this._latency !== null) {
+      if (this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
+      // N-684: this frame is out at the clock it ran at: what its ticks moved, and the particles its followers emitted
+      // there, are written (before the frame chain's add below, which orders them for a reader that loads it first).
+      const done = this._latency.logicDone;
+      if (this.workerIndex < done.length) done[this.workerIndex] = this._frameSimMs[0];
+    }
     // DX-QUERYHOOK: the physics queries this frame asked go to physics, which answers them between its steps.
     if (this.useQueryRing) postQueryRingFrame(this.frameNumber);
     // E-198: this worker's frame is out; spatial may be waiting for every logic worker's, asleep on the bell (E-328).
@@ -1420,9 +1429,9 @@ class LogicWorker extends AbstractWorker {
   update(deltaTime, dtRatio, resuming) {
     // DX-GUARDS E2 (debug build): once a second, a field first written after onSpawned.
     auditFields(firstActiveInstance);
+    // N-684: the clock this frame runs at (afterUpdate publishes it once the frame is out).
+    Time.readSimNowInto(this._frameSimMs, 0);
     Tween.tick(deltaTime, this.workerIndex, this.totalLogicWorkers);
-    // DX-GPFOLLOW: this worker's particle emitters that follow an entity (ParticleEmitter.follow), into its own ring.
-    GpuParticleFollow.tick();
     this._latchDisplayPose();
 
     // Reset stats for this frame
@@ -1742,6 +1751,12 @@ class LogicWorker extends AbstractWorker {
     if (this.entitiesProcessedThisFrame > 0) {
       this.systemsExecutedThisFrame++; // Entity tick system executed
     }
+
+    // DX-GPFOLLOW: this worker's particle emitters that follow an entity (ParticleEmitter.follow), into its own ring.
+    // N-684: after the ticks, at the place this frame moved each entity to and at this frame's clock, as the page's run
+    // after its update (at the frame's start they emitted at the last frame's place with this frame's clock); out before
+    // afterUpdate publishes the frame's clock, at which pre-render's frame that draws these poses draws them.
+    GpuParticleFollow.tick();
 
     // ========================================
     // PHASE 3: SEND LIST UPDATES TO LOGIC0 (non-logic0 workers)

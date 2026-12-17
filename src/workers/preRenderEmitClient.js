@@ -15,6 +15,7 @@
 
 import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
 import { PLACE_FLOATS } from '../core/pieceTables.js';
+import { Transform } from '../components/transform.js';
 import { pieceClipBases, pieceClipMaxLayers } from '../render/pieceClipTable.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
@@ -77,6 +78,8 @@ export const EMIT_SLOTS = [
   'stashZ', 'qZ',
   // DX-WORLD3D 1d: Transform.z, for the glow rows (a halo rises with its entity).
   'tZ',
+  // N-677: Transform.lifeEnd (the pre-render frame each entity's life last ended in), and this frame's number (a value).
+  'tLifeEnd', 'eDrawFrame',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -518,6 +521,12 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, source) {
   b.table[SLOT.kSince] = keyed ? b.keySince >>> 0 : 0;
   // E-312 step 2: the main queue's alone; a layer's rows carry every statics (a frame Pixi draws split reads them).
   b.table[SLOT.kSkip] = keyed && main && b.keySince > 0 ? b.keySkip & 1 : 0;
+  // N-677: where the frames lives ended in are in the memory, the emit draws nothing for a slot whose life ended since
+  // this frame's number was stamped (before the collect); elsewhere, or before any frame was stamped, it checks no row.
+  const lifeEnd = Transform.lifeEnd;
+  const ends = w._drawFrame !== 0 && lifeEnd.buffer === b.buffer && lifeEnd.length > 0 && lifeEnd.length >= w.globalEntityCount;
+  b.table[SLOT.tLifeEnd] = ends ? lifeEnd.byteOffset : 0;
+  b.table[SLOT.eDrawFrame] = w._drawFrame >>> 0;
   return true;
 }
 
