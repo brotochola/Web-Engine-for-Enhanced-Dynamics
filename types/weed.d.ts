@@ -2626,7 +2626,7 @@ export declare class Query {
   static queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
 }
 
-/** Box2D's collision filter for a query: only fixtures whose category passes `maskBits` and whose mask holds `categoryBits`. */
+/** Box2D's collision filter for a query: only fixtures whose category passes `maskBits` and whose mask holds `categoryBits` (defaults 1 and 0xFFFFFFFF; a 0 in either finds nothing, as Ray's mask 0). */
 export interface Box2dFilter {
   categoryBits?: number;
   maskBits?: number;

@@ -1,7 +1,7 @@
 /**
  * N-97: a body's collision mask of 0 collides with nothing, as in Box2D. The glue used to read 0 as the default mask
- * (every layer), so `collider.collisionMask = 0` collided with everything. Collider.collisionMask starts at 0xFFFFFFFF;
- * a query's mask of 0 still asks for the default.
+ * (every layer), so `collider.collisionMask = 0` collided with everything. Collider.collisionMask starts at 0xFFFFFFFF.
+ * N-688: a query's mask of 0 sees no layer too (it used to ask for the default), as Ray's and the Grid's mask of 0 does.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -59,10 +59,12 @@ test('body_set_filter with a mask of 0 stops the collision too', () => {
   assert.equal(none.vb, 0);
 });
 
-test('a query with a mask of 0 still asks for the default mask', () => {
+test('a query with a mask of 0 or a category of 0 sees no layer, as Box2D and Ray read it (N-688)', () => {
   const { memory, fn } = instantiateBox2dWasm();
   const { worldId } = makeWorld(fn, memory);
   box(fn, worldId, -3, ALL);
   box(fn, worldId, 3, ALL);
-  assert.equal(fn('overlap_circle')(worldId, 0, 0, 10, 1, 0), 2);
+  assert.equal(fn('overlap_circle')(worldId, 0, 0, 10, 1, ALL), 2);
+  assert.equal(fn('overlap_circle')(worldId, 0, 0, 10, 1, 0), 0);
+  assert.equal(fn('overlap_circle')(worldId, 0, 0, 10, 0, ALL), 0);
 });

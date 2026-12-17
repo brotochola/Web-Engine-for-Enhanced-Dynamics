@@ -209,7 +209,7 @@ the shipped ones; the guide's RAYCASTING.md "Area queries on the grid" is the us
 - The hit normal, Box2D's castRayClosest gives one: `Ray.hitNormal(hit)` *(new)* writes `hit.normalX`, `hit.normalY`
   on a `castWithInfo` hit when asked. Worked out in every `castWithInfo` it cost the cast 16 to 24 %.
 - A mask of 0 sees nothing (Ray's rule); `Box2d`'s queries read 0 as every layer, and the target's `collisionMask` is
-  not tested: both filed as rows, not changed here.
+  not tested: both filed as rows, not changed here. N-688 then made `Box2d`'s 0 see nothing too.
 
 Measured on this PC (queryAabbStressScene, 200 static boxes, installed Chrome on the GTX 1650, WebGL, 2 pairs): at 256
 queries a tick logic0's frame is 1.29 ms with `Grid.queryAABB` against 12.6-13.3 ms with the sync `Box2d.queryAABB`
