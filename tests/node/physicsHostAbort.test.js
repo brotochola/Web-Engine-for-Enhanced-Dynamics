@@ -12,8 +12,8 @@ const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.
 
 /** The fatal error's text when the glue aborts with `what` in a worker named `name` with a heap of `heapMB`. */
 function abortMessage(what, { name, heapMB }) {
-  const { context, posted } = loadHost({ name, heapMB });
-  context.Module.onAbort(what);
+  const { Module, posted } = loadHost({ name, heapMB });
+  Module.onAbort(what);
   const errors = posted().filter((m) => m.msg === 'error');
   assert.equal(errors.length, 1);
   return errors[0].message;
