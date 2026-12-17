@@ -7,6 +7,9 @@
 // Sequence-slot MPSC: HDR_WRITE/HDR_READ are monotonic claim counters.
 // Per-slot seq at base+0; payload at base+1..6; base+7 the life of the entity (bindCommandRing). Init seq[i]=i.
 // Publish stores claim+1; consumer frees with read+cap.
+// A writer never waits for its slot (F13): it claims count W only while W - READ < cap, so the slot's last command
+// (W - cap) is behind READ, and the consumer frees a slot (seq = W) before it moves READ past it. The consumer never
+// waits either: it stops at the first slot not yet published and takes it on its next drain.
 // N-484: the counters and sequences are Int32 and wrap past 2^31 - 1 (about 66 hours at Predator's 9 000 commands a
 // second). The capacity is a power of two, so the slot (count & (cap - 1)) stays in order across the wrap, and every
 // comparison of two counts goes through | 0.
@@ -172,11 +175,8 @@
       if (Atomics.compareExchange(ringI32, HDR_WRITE, write, write + 1) !== write) {
         continue;
       }
+      // The slot is free (its last lap's command is behind READ: see the header).
       var base = BOX2D_CMD_HEADER_I32 + (write & (cap - 1)) * BOX2D_CMD_STRIDE_I32;
-      // Slot free when seq == claim (producer owns after CAS).
-      while (Atomics.load(ringI32, base) !== write) {
-        /* wait prior lap consumer / slower peer publish */
-      }
       ringI32[base + 1] = opcode | 0;
       ringI32[base + 2] = entity | 0;
       ringF32[base + 3] = a;
@@ -243,11 +243,8 @@
       if (Atomics.compareExchange(ringI32, HDR_WRITE, write, write + 1) !== write) {
         continue;
       }
+      // The slot is free (its last lap's command is behind READ: see the header).
       var base = BOX2D_CMD_HEADER_I32 + (write & (cap - 1)) * BOX2D_CMD_STRIDE_I32;
-      // Slot free when seq == claim (producer owns after CAS).
-      while (Atomics.load(ringI32, base) !== write) {
-        /* wait prior lap consumer / slower peer publish */
-      }
       claimedSeq = write;
       return base;
     }

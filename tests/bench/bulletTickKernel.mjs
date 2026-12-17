@@ -46,7 +46,7 @@ export function bulletWorld({
     ['cFixtureCount', Uint16Array, entities],
     ['cPvx', Float32Array, entities * MAX_POLYGON_VERTICES], ['cPvy', Float32Array, entities * MAX_POLYGON_VERTICES],
     ['cPnx', Float32Array, entities * MAX_POLYGON_VERTICES], ['cPny', Float32Array, entities * MAX_POLYGON_VERTICES],
-    ['cTrigger', Uint8Array, entities],
+    ['cTrigger', Uint8Array, entities], ['cMask', Uint32Array, entities],
     ['fActive', Uint8Array, fixtures], ['fNext', Uint16Array, fixtures], ['fVertCount', Uint8Array, fixtures],
     ['fVx', Float32Array, fixtures * MAX_POLYGON_VERTICES], ['fVy', Float32Array, fixtures * MAX_POLYGON_VERTICES],
     ['fNx', Float32Array, fixtures * MAX_POLYGON_VERTICES], ['fNy', Float32Array, fixtures * MAX_POLYGON_VERTICES],
@@ -71,6 +71,7 @@ export function bulletWorld({
   const v = {};
   for (const [name, Ctor, len] of parts) v[name] = new Ctor(memory.buffer, offsets[name], len);
   v.fHead.fill(NO_FIXTURE);
+  v.cMask.fill(0xffffffff);
   v.pBegin.fill(-1);
 
   /** Point the components, the grid and the pool at this world (several worlds can share a page). */
@@ -111,6 +112,7 @@ export function bulletWorld({
     Collider.polyNormalX = v.cPnx;
     Collider.polyNormalY = v.cPny;
     Collider.isTrigger = v.cTrigger;
+    Collider.collisionMask = v.cMask;
     // A scene without a pool has none of its columns.
     const fx = fixtures > 0 ? v : {};
     ColliderFixture.active = fx.fActive ?? null;

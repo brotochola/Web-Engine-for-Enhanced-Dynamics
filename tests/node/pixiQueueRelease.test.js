@@ -64,6 +64,9 @@ function makeContext({ sync, gpuLive, presenting = true, backpressure = true }) 
     renderQueueCamera: null,
     renderQueuePoseReady: null,
     _meshPoseLists: [],
+    // N-687: no lights' pose lists (a scene without lighting).
+    _lightPoseLists: [],
+    _lightPoseFrame: 0,
     _parentPoseLists: [],
     _decoDraw: null,
     _newQueueThisFrame: 0,
@@ -107,10 +110,11 @@ function makeContext({ sync, gpuLive, presenting = true, backpressure = true }) 
   };
 }
 
-// The three methods under test come from the real prototype, not from a stub.
+// The methods under test come from the real prototype, not from a stub.
 function withRealMethods(ctx) {
   const P = PixiRenderer.prototype;
-  for (const name of ['consumeNextRenderQueue', 'releaseRenderQueueIfHeld', 'gpuIsAvailable', '_lightBeforeQueue']) {
+  for (const name of ['consumeNextRenderQueue', 'releaseRenderQueueIfHeld', 'gpuIsAvailable', '_lightBeforeQueue',
+    '_nextQueueFrame', '_takeLightPoses']) {
     assert.equal(typeof P[name], 'function', `${name} must exist on PixiRenderer.prototype`);
     ctx[name] = P[name];
   }
