@@ -15,10 +15,10 @@ done and what is left; only 3a (keep the chain or not) and the tail of 3d ask fo
 |---|---|---|
 | 1 | DX-QUERYHOOK | Shape A: one hook `onPhysicsQuery(requestId, count, hits)`, no tag component, the game's own request id, the hits in one reused buffer per worker. **Built 2026-12-17 (shape A)** |
 | 2 | DX-GRIDQUERY | `Grid.queryAABB(x0, y0, x1, y1, out, mask)`: Box2d.queryAABB's name, corners and count |
-| 3a | The emitter's with* chain | Keep the chain as fixed on 12-14 |
+| 3a | The emitter's with* chain | Keep the chain as fixed on 12-14. **Decided 2026-12-17: kept (A)** |
 | 3b | `channel` or "bus" | `channel` (done); the inside's "bus" swept in one mechanical commit |
 | 3c | `maxParticles` per thread | Done (`maxParticlesPerThread`); nothing to decide |
-| 3d | A decoration's columns | Done (not possible: setters only); `DecorationPool` leaves WEED's names |
+| 3d | A decoration's columns | Done (not possible: setters only); `DecorationPool` leaves WEED's names. **Done 2026-12-17 (A)** |
 
 ## 1. DX-QUERYHOOK: Box2D's queries answered a frame later through a method of the entity
 
@@ -227,6 +227,10 @@ and a second emit from it has none. The plan's line asks for explicit arguments 
 **Recommendation: A**: the review's bug is gone and tested, the chain reads as what it does, and B removes only the
 kept-chain case at the cost of one more type to learn.
 
+**Decided 2026-12-17 (the owner delegated it): A, the chain stays as it is.** Its one leak is fixed and held by
+`gpuParticlePresets.test.js`; B would add a type for the kept-chain case only, and C breaks the 75-byte front that
+`particlePresetFronts.test.js` holds. No code changes.
+
 ### 3b. A sound's `channel` and the messages' "bus"
 
 Done on 12-14 (R-2816): everything a developer sees says channel: a sound's `channel` key, `audio.channels`,
@@ -262,3 +266,8 @@ draws every decoration from its copy row, so an unmarked write would not draw, a
 - **B.** It stays, its type cut to the calls `Decoration` has too (two names for one job).
 
 **Recommendation: A**: one name per job, and the pool's raw lists stop being public.
+
+**Done 2026-12-17 (A):** `DecorationPool` is out of `src/weedNames.js` (so out of the named exports, the page's `WEED` and
+the workers' `WEED`) and out of `types/weed.d.ts`. No demo or guide page called it; `Decoration` has each of its public
+calls (`spawn`, `spawnMany`, `despawn`, `despawnMany`, `despawnAll`, `isActive`), which `decorationFaceFacade.test.js`
+checks with the name's absence. The engine keeps importing it from `src/core/decorationPool.js`.

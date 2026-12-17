@@ -50,9 +50,13 @@ test('setFaceNormal makes a face (turning faces on), getFaceNormal and faceHeigh
   assert.equal(DecorationPool.facesInUse(), true, 'faces stay on for good');
 });
 
-test('DecorationPool is part of the public API, named and on WEED', async () => {
+// F10 (API_PROPOSALS_2026-12.md, 3d): the pool is the engine's; a game spawns, changes and despawns through Decoration,
+// which has every call the pool's public statics had (spawn, spawnMany, despawn, despawnMany, despawnAll, isActive).
+test('DecorationPool is not public: neither a named export nor on WEED; Decoration has its calls', async () => {
   const api = await import('../../src/index.js');
-  assert.equal(api.DecorationPool, DecorationPool);
-  assert.equal(api.default.DecorationPool, DecorationPool);
-  assert.equal(typeof api.DecorationPool.facesInUse, 'function');
+  assert.equal('DecorationPool' in api, false);
+  assert.equal('DecorationPool' in api.default, false);
+  for (const name of ['spawn', 'spawnMany', 'despawn', 'despawnMany', 'despawnAll', 'isActive']) {
+    assert.equal(typeof api.Decoration[name], 'function', name);
+  }
 });
