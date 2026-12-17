@@ -2621,27 +2621,31 @@
   // DX-QUERYHOOK: the requests of the logic workers' rings (box2dQueryRingImpl.js), answered between steps from the
   // world physics last published. Each writes its hits straight into the ring: the entity (or particle) at word
   // hitBase + k, and for a ray its fraction, x and y one, two and three hit capacities further. Nothing is allocated a
-  // request: the filter goes to Box2D as two numbers.
+  // request: the filter goes to Box2D as two int32, and the request's floats are read from the ring where Box2D's call
+  // takes them (passed to these functions, a double would be boxed).
   var QUERY_RING = Box2dQueryRing;
   var queryRingI32 = new Int32Array(0);
   var queryRingF32 = new Float32Array(0);
   var queryRingHitCap = 0;
+  /** Where a request's four floats start, from its first word (the ring's REQUEST_A). */
+  var QUERY_RING_A = QUERY_RING.REQUEST_A;
 
-  function answerQueryRingRequest(kind, a, b, c, d, categoryBits, maskBits, hitBase, room) {
+  function answerQueryRingRequest(kind, at, categoryBits, maskBits, hitBase, room) {
     if (kind === QUERY_RING.KIND_AABB || kind === QUERY_RING.KIND_OVERLAP_CIRCLE) {
-      return answerQueryRingSlots(kind, a, b, c, d, categoryBits, maskBits, hitBase, room);
+      return answerQueryRingSlots(kind, at + QUERY_RING_A, categoryBits, maskBits, hitBase, room);
     }
     if (kind === QUERY_RING.KIND_RAY_CLOSEST || kind === QUERY_RING.KIND_RAY_ALL) {
-      return answerQueryRingRay(kind, a, b, c, d, categoryBits, maskBits, hitBase, room);
+      return answerQueryRingRay(kind, at + QUERY_RING_A, categoryBits, maskBits, hitBase, room);
     }
-    return answerQueryRingParticles(kind, a, b, c, d, hitBase, room);
+    return answerQueryRingParticles(kind, at + QUERY_RING_A, hitBase, room);
   }
 
   /** queryAABB and overlapCircle: the bodies' entities, each once (the query slots hold at most their length). */
-  function answerQueryRingSlots(kind, a, b, c, d, categoryBits, maskBits, hitBase, room) {
+  function answerQueryRingSlots(kind, f, categoryBits, maskBits, hitBase, room) {
+    var args = queryRingF32;
     var n = kind === QUERY_RING.KIND_AABB
-      ? world.overlapAABBBits(a, b, c, d, categoryBits, maskBits)
-      : world.overlapCircleBits(a, b, c, categoryBits, maskBits);
+      ? world.overlapAABBBits(args[f], args[f + 1], args[f + 2], args[f + 3], categoryBits, maskBits)
+      : world.overlapCircleBits(args[f], args[f + 1], args[f + 2], categoryBits, maskBits);
     var slots = world._querySlots;
     if (n > slots.length) n = slots.length;
     if (n > room) n = room;
@@ -2651,10 +2655,11 @@
   }
 
   /** castRayClosest (0 or 1 hit) and castRayAll: each hit's entity, fraction, x and y. */
-  function answerQueryRingRay(kind, a, b, c, d, categoryBits, maskBits, hitBase, room) {
+  function answerQueryRingRay(kind, f, categoryBits, maskBits, hitBase, room) {
+    var args = queryRingF32;
     var n = kind === QUERY_RING.KIND_RAY_CLOSEST
-      ? world.castRayClosestBits(a, b, c, d, categoryBits, maskBits)
-      : world.castRayAllBits(a, b, c, d, categoryBits, maskBits);
+      ? world.castRayClosestBits(args[f], args[f + 1], args[f + 2], args[f + 3], categoryBits, maskBits)
+      : world.castRayAllBits(args[f], args[f + 1], args[f + 2], args[f + 3], categoryBits, maskBits);
     var src = world._queryHits;
     var stride = (world._queryHitStride | 0) || 8;
     var max = (src.length / stride) | 0;
@@ -2675,10 +2680,11 @@
   }
 
   /** LiquidFun's queryAABB and rayCast: the particles' indices (at most 4096). */
-  function answerQueryRingParticles(kind, a, b, c, d, hitBase, room) {
+  function answerQueryRingParticles(kind, f, hitBase, room) {
+    var args = queryRingF32;
     var n = kind === QUERY_RING.KIND_PARTICLE_AABB
-      ? world.particleQueryAabbHits(a, b, c, d)
-      : world.particleRayCastHits(a, b, c, d);
+      ? world.particleQueryAabbHits(args[f], args[f + 1], args[f + 2], args[f + 3])
+      : world.particleRayCastHits(args[f], args[f + 1], args[f + 2], args[f + 3]);
     if (n > room) n = room;
     var heap = Module.HEAP32;
     var from = world.particleQueryHitsI32;

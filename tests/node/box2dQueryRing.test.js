@@ -17,10 +17,16 @@ function hitsFor(R) {
   return { index: new Int32Array(cap), fraction: new Float32Array(cap), x: new Float32Array(cap), y: new Float32Array(cap) };
 }
 
-/** A physics side whose answer to request kind k with a = n is n hits: index 100 + k, fraction k / 10, x = b, y = c. */
+/**
+ * A physics side whose answer to a request whose first float a = n is n hits: index 100 + k, fraction k / 10, x = b,
+ * y = c. Its callback reads the floats from the ring, as weedjsPost.js does.
+ */
 function fakeAnswer(R) {
   const { i32, f32, hitCap } = R.views();
-  return (kind, a, b, c, d, category, mask, hitBase, room) => {
+  return (kind, at, category, mask, hitBase, room) => {
+    const a = f32[at + R.REQUEST_A];
+    const b = f32[at + R.REQUEST_A + 1];
+    const c = f32[at + R.REQUEST_A + 2];
     const n = Math.min(a | 0, room);
     for (let k = 0; k < n; k++) {
       i32[hitBase + k] = 100 + k;
@@ -74,13 +80,13 @@ test('a frame of requests is answered in order, with its hits, the entity and it
   const answer = fakeAnswer(physics);
   const filters = [];
   assert.equal(
-    physics.serviceQueryRings((kind, a, b, c, d, category, mask, hitBase, room) => {
+    physics.serviceQueryRings((kind, at, category, mask, hitBase, room) => {
       filters.push([category, mask]);
-      return answer(kind, a, b, c, d, category, mask, hitBase, room);
+      return answer(kind, at, category, mask, hitBase, room);
     }),
     3,
   );
-  assert.deepEqual(filters, [[1, 0xffffffff], [2, 0x0f], [1, 0xffffffff]], 'filters reach physics unsigned');
+  assert.deepEqual(filters, [[1, -1], [2, 0x0f], [1, -1]], 'filters reach physics as int32 (no heap number)');
   assert.equal(physics.queryRingsPosted(), false);
   assert.equal(logic.hasAnswers(), true);
 
@@ -197,9 +203,9 @@ test('a bank\'s requests share its hits, each an even share of what is left; non
   logic.postFrame(1);
   const rooms = [];
   const answer = fakeAnswer(physics);
-  physics.serviceQueryRings((kind, a, b, c, d, cat, mask, hitBase, room) => {
+  physics.serviceQueryRings((kind, at, cat, mask, hitBase, room) => {
     rooms.push(room);
-    return answer(kind, a, b, c, d, cat, mask, hitBase, room);
+    return answer(kind, at, cat, mask, hitBase, room);
   });
   const share1 = (cap / 4) | 0;
   const share2 = ((cap - 1) / 3) | 0;
@@ -215,9 +221,9 @@ test('a bank\'s requests share its hits, each an even share of what is left; non
   logic.requestNextFrame(logic.KIND_RAY_ALL, 5, 0, 5, 1, -1, 500, 0, 0, 0);
   logic.postFrame(2);
   rooms.length = 0;
-  physics.serviceQueryRings((kind, a, b, c, d, cat, mask, hitBase, room) => {
+  physics.serviceQueryRings((kind, at, cat, mask, hitBase, room) => {
     rooms.push(room);
-    return answer(kind, a, b, c, d, cat, mask, hitBase, room);
+    return answer(kind, at, cat, mask, hitBase, room);
   });
   assert.deepEqual(rooms, [cap]);
 });

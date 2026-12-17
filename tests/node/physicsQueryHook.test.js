@@ -53,9 +53,10 @@ function physicsSide(sab) {
   R.bindQueryRingSab(sab, -1);
   const asked = [];
   /** Request a's hits: a of them, entities 100, 101...; a ray's x is b. */
-  const answer = (kind, a, b, c, d, category, mask, hitBase, room) => {
-    asked.push([kind, a, b, c, d, category, mask]);
+  const answer = (kind, at, category, mask, hitBase, room) => {
     const { i32, f32, hitCap } = R.views();
+    const [a, b, c, d] = f32.subarray(at + R.REQUEST_A, at + R.REQUEST_A + 4);
+    asked.push([kind, a, b, c, d, category, mask]);
     const n = Math.min(a | 0, room);
     for (let k = 0; k < n; k++) {
       i32[hitBase + k] = 100 + k;
@@ -136,9 +137,9 @@ test('a request is heard the frame physics answers it, before the ticks; method 
     heard = [];
     assert.equal(physics.serve(), 3);
     assert.deepEqual(physics.asked, [
-      [QUERY_KIND.RAY_CLOSEST, 1, 7.5, 0, 0, 1, 0xffffffff],
+      [QUERY_KIND.RAY_CLOSEST, 1, 7.5, 0, 0, 1, -1],
       [QUERY_KIND.AABB, 3, 0, 1, 1, 4, 8],
-      [QUERY_KIND.PARTICLE_AABB, 0, 0, 0, 0, 1, 0xffffffff],
+      [QUERY_KIND.PARTICLE_AABB, 0, 0, 0, 0, 1, -1],
     ]);
     frame(lw, 2);
     assert.deepEqual(heard, [

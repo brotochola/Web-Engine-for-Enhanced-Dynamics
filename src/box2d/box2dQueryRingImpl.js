@@ -323,9 +323,11 @@
   var servedSeq = 0;
 
   /**
-   * Physics, between steps: answer every posted bank of every worker. `answerOne(kind, a, b, c, d, categoryBits,
-   * maskBits, hitBase, room)` writes up to `room` hits from word `hitBase` (index at hitBase + k; fraction, x and y at
-   * hitBase + k + the hit capacity, twice, three times) and returns how many it kept. A bank's requests share its hits:
+   * Physics, between steps: answer every posted bank of every worker. `answerOne(kind, at, categoryBits, maskBits,
+   * hitBase, room)` reads the request's four floats at words at + REQUEST_A .. at + REQUEST_A + 3 of views().f32 (a
+   * double passed to a call that is not inlined is boxed: these stay in the buffer), writes up to `room` hits from word
+   * `hitBase` (index at hitBase + k; fraction, x and y at hitBase + k + the hit capacity, twice, three times) and returns
+   * how many it kept. The filter comes as int32 (mask 0xffffffff as -1: the same bits for Box2D, and no heap number). A bank's requests share its hits:
    * each may keep an even share of what the ones before it left (one request alone, all of them).
    * @returns {number} the requests answered
    */
@@ -343,8 +345,7 @@
           var at = base + requestsAt + r * REQUEST_WORDS;
           var room = ((hitCap - used) / (count - r)) | 0;
           var kept = answerOne(
-            i32[at + R_KIND] | 0, f32[at + R_A], f32[at + R_B], f32[at + R_C], f32[at + R_D],
-            i32[at + R_CATEGORY] >>> 0, i32[at + R_MASK] >>> 0, base + hitIndexAt + used, room,
+            i32[at + R_KIND] | 0, at, i32[at + R_CATEGORY] | 0, i32[at + R_MASK] | 0, base + hitIndexAt + used, room,
           ) | 0;
           var ans = base + answersAt + r * 2;
           i32[ans] = kept;
@@ -386,6 +387,8 @@
     KIND_PARTICLE_AABB: KIND_PARTICLE_AABB,
     KIND_PARTICLE_RAY: KIND_PARTICLE_RAY,
     AUTO_REQUEST_CAP: AUTO_REQUEST_CAP,
+    /** A request's first float (a), from its first word: b, c and d follow. */
+    REQUEST_A: R_A,
     BANKS: BANKS,
     HITS_PER_REQUEST: HITS_PER_REQUEST,
     queryRingBytes: queryRingBytes,
