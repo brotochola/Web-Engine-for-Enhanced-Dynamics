@@ -6,6 +6,25 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Thursday 17 December 2026 (night) — A Copy That Never Fit, and Tables Written Once
+
+**The bunnies' opaque rows went up for nothing.** This afternoon's opaque pass change (E-676) sends the opaque rows only
+when they change, by comparing them in a small private memory the batch copies into. At bunnyMark 595 000 the GPU
+still got 6.8 MB of unchanged rows every 16 frames. Counters in the batch showed that the compare never ran: the
+size Pixi's worker gave that memory forgot the tint updates added in N-521, so the rows' copy, taken last, did not
+fit and fell back to a plain array that is never compared. Now the size is worked out next to the copies it counts
+(E-685). On the GTX 1650 (WebGL) Pixi went from 8.32 to 7.98 ms (-4.1 %, 4 of 4 pairs) and the rechecks send nothing.
+The pictures are byte for byte the same on both GPUs.
+
+**One copy of every kernel table (F4, N-695).** Each WebAssembly kernel reads a table of column offsets that its
+client fills. Until now the table was written twice, as a JS list and as a C enum, kept in step by hand. Now
+`src/wasm/kernelTables.js` holds it once and the build writes the C enums from it. The particle shaders take their
+recipe constants from the same layout file. The new `engine.wasm` is byte-identical to the old one.
+
+**Bench scenes that drew less than they said (N-693).** liquidFunStress, spotLightStress and stationarySpatialWide
+had a fixed render-queue cap that their own load knob went past, so part of the load was never drawn. Their caps now
+grow with the knob. The capacity map's cells for those three scenes need to be taken again.
+
 ## Thursday 17 December 2026 (evening) — One Copy of Every Physics File
 
 The physics worker was the last classic script in the engine. Box2D's emscripten glue could only be loaded with
