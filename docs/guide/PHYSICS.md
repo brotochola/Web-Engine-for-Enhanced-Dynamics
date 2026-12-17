@@ -455,14 +455,14 @@ export class Dog extends GameObject {
   }
 
   tick() {
-    Box2d.castRayClosestNextFrame(this.index, AHEAD, this.x, this.y, this.rigidBody.vx * 0.5, this.rigidBody.vy * 0.5, WALLS);
+    Box2d.castRayClosestNextFrame(this.index, AHEAD, this.x, this.y, this.vx * 0.5, this.vy * 0.5, WALLS);
     LiquidFun.queryAABBNextFrame(this.index, AROUND, this.x - 20, this.y - 20, this.x + 20, this.y + 20);
   }
 
   // Before the ticks, the frame after. `hits` is the worker's, reused: read it during the call.
   onPhysicsQuery(requestId, count, hits) {
     if (requestId === AHEAD) {
-      if (count > 0 && hits.fraction[0] < 0.5) this.rigidBody.vx = -this.rigidBody.vx;
+      if (count > 0 && hits.fraction[0] < 0.5) this.vx = -this.vx;
     } else {
       this.wet = count > 0;
     }
