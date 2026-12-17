@@ -165,7 +165,9 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
   int32_t cx = cell_of(r.x, inv);
   int32_t cy = cell_of(r.y, inv);
   if ((uint32_t)cx >= (uint32_t)cols || (uint32_t)cy >= (uint32_t)rows) {
-    const double near = entry_distance(r.x, r.y, r.dx, r.dy, *closest, cols * cell, rows * cell);
+    /* By the ray's length, as Ray's walk enters: *closest is castWithInfo's maxDist (infinity by default), and by it a ray
+       that ends before the grid entered it past its end (N-679). */
+    const double near = entry_distance(r.x, r.y, r.dx, r.dy, r.len, cols * cell, rows * cell);
     if (!(near >= 0)) return -1;
     cx = cell_held(r.x + r.dx * near, inv, cols);
     cy = cell_held(r.y + r.dy * near, inv, rows);

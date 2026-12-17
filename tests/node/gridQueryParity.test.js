@@ -346,9 +346,11 @@ test('a query mask of 0', {
   assert.deepEqual(differ.slice(0, 3), []);
 });
 
-test('bodies outside the world rectangle', {
-  todo: 'Ray walks the grid\'s cells only (a body outside is listed in the border cells): a ray that never crosses the grid misses it, in cast, linecast and castAll; castWithInfo finds it when the ray\'s line, past its end, would enter the grid (its entry test uses maxDist, Infinity by default, not the ray\'s length)',
-}, (t) => {
+/**
+ * A box left of the world rectangle and a circle below it (the spatial workers list each in the border cells its box
+ * clamps to), and six rays by them: each ray's answer from Box2D and from each of Ray's casts (the entity, -1 for none).
+ */
+function outsideAnswers(t) {
   const world = buildTwinWorlds([
     { kind: 'box', x: -80, y: 300, w: 40, h: 40 },
     { kind: 'circle', x: 800, y: WORLD_H + 60, r: 30 },
@@ -361,8 +363,7 @@ test('bodies outside the world rectangle', {
     'below, along the world\'s edge': [600, WORLD_H + 60, 1000, WORLD_H + 60],
     'left, into the world past the box': [-300, 300, 200, 300],
   };
-  const differ = [];
-  for (const [name, ray] of Object.entries(rays)) {
+  return Object.entries(rays).map(([name, ray]) => {
     const want = world.box2d.closest(...ray);
     const answers = {
       box2d: want ? want.entity : -1,
@@ -372,8 +373,23 @@ test('bodies outside the world rectangle', {
       castAll: Ray.castAll(...ray).map((h) => h.entityIndex)[0] ?? -1,
     };
     t.diagnostic(`${name}: ${JSON.stringify(answers)}`);
-    if (Object.values(answers).some((e) => e !== answers.box2d)) differ.push(name);
-  }
+    return [name, answers];
+  });
+}
+
+test('bodies outside the world rectangle: cast, linecast, castAll and castWithInfo give one answer', (t) => {
+  // Before N-679's fix castWithInfo entered the grid by its maxDist (Infinity by default) where the others enter by the
+  // ray's length: it hit the body on the 2 rays that end before the world, which they miss.
+  const differ = outsideAnswers(t)
+    .filter(([, a]) => a.castWithInfo !== a.cast || a.linecast !== a.cast || a.castAll !== a.cast)
+    .map(([name]) => name);
+  assert.deepEqual(differ, []);
+});
+
+test('bodies outside the world rectangle', {
+  todo: 'Ray walks the grid\'s cells only (a body outside is listed in the border cells): a ray that does not cross the grid within its length misses it, in every cast (5 of these 6 rays, which Box2D hits); whether a ray finds a body outside the world rectangle is the owner\'s choice',
+}, (t) => {
+  const differ = outsideAnswers(t).filter(([, a]) => Object.values(a).some((e) => e !== a.box2d)).map(([name]) => name);
   assert.deepEqual(differ, []);
 });
 

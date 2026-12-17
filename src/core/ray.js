@@ -936,7 +936,9 @@ export class Ray {
     let startCellX = Math.floor(xFrom * invCellSize);
     let startCellY = Math.floor(yFrom * invCellSize);
     if (startCellX < 0 || startCellX >= gridCols || startCellY < 0 || startCellY >= gridRows) {
-      if (Ray._enterGrid(maxDist)) {
+      // By the ray's length, as castAll enters: RAY_MAX is castWithInfo's maxDist (Infinity by default), and by it a ray
+      // that ends before the grid entered it past its end, hitting a body outside that the other casts miss (N-679).
+      if (Ray._enterGrid(ray[RAY_LEN])) {
         startCellX = ENTRY_CELL[0];
         startCellY = ENTRY_CELL[1];
       }
