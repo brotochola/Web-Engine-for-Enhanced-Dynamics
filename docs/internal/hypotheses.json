@@ -31816,12 +31816,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2933"
+      ],
       "result": "",
       "id": "N-677",
       "kind": "bug",
       "area": "rendering",
-      "status": "open",
+      "status": "kept",
       "title": "A slot recycled between pre-render's collect and its emit draws the new entity for one frame at the old one's collected position (the other half of N-671's race)",
       "aliases": [
         "slot recycle one frame",
@@ -31854,13 +31856,14 @@
       "date": "2026-12-16",
       "refs": [],
       "records": [
-        "R-2924"
+        "R-2924",
+        "R-2931"
       ],
       "result": "",
       "id": "N-678",
       "kind": "bug",
       "area": "rendering",
-      "status": "open",
+      "status": "kept",
       "title": "An attached decoration (entity moved by Transform from logic) and a light's halo are drawn about one frame ahead of their sprite: 20 px at 1 200 px/s (inputsTogetherScene, BACKLOG_END_PLAN 0.1)",
       "aliases": [
         "inputs together",
@@ -31994,12 +31997,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2932"
+      ],
       "result": "",
       "id": "N-684",
       "kind": "bug",
       "area": "rendering",
-      "status": "open",
+      "status": "kept",
       "title": "A particle trail that follows its owner (follow) jumps a frame back and forth against its sprite since v0.21.0: 20 px at 1 200 px/s in 64-73 % of frames at 60 Hz, up to two frames with a kinematic body; v0.20.0 11 %; in place at 30 Hz",
       "aliases": [
         "trail follow jitter",
@@ -32089,6 +32094,44 @@
       ],
       "statusText": "Map of edges 2026-12-17 (GTX WebGL, rev 85dde271): decalStamp held 60 at 8 192 stamps a tick (the ring's size, src/core/decal.js createStampRingSab() with no argument from sceneSharedBuffers.js), renderer 2.0 ms mean, 4.7 ms p99, so no worker is near its budget when the ring is full. The map's decalStamp entry now loads the decals by decalsResolution at 8 192 stamps (92ad4065).",
       "next": "Only if a game needs more than 8 192 stamps between two renderer frames: a config key that sizes the ring (or the ring sized from the scene's decal settings); then the stamps knob past 8 192 reads the decals' own edge."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-687",
+      "kind": "bug",
+      "area": "lighting",
+      "status": "open",
+      "title": "The lighting worker's pool of light around a moving light is drawn about one frame ahead of its sprite (20 px at 1 200 px/s), on main, on v0.20.0 and at 30 Hz alike; R-2924 read it as a frame behind",
+      "aliases": [
+        "light pool one frame ahead",
+        "lighting worker ahead",
+        "light map ahead of sprite",
+        "pool ahead"
+      ],
+      "statusText": "Found 2026-12-17 while filming N-678 (an attached decoration and a light's halo a frame ahead) and N-684 (the follow trail a frame off): inputsTogetherScene follow=circle, filmScene --keep-frames, the pool found by its brightest grey along the motion. On every film the pool sits one frame along the motion (ahead), about 235-261 of 360 frames on main and on the prerender-lane branch alike, on the installed Chrome (GTX 1650, WebGL) and Playwright's Chromium (Radeon iGPU, WebGL), on v0.20.0 and at sceneFixedFps=30. R-2924 counted the same grey as the halo and called it 'behind by E-563's design': the sign was wrong and it is not the halo (the halo sprite follows its sprite since N-678's fix). Likely cause, unchecked: the lighting worker reads the light's Transform live, after logic of the next frame wrote it, as the decoration and the halo did before N-678.",
+      "next": "Read where the lighting worker takes a light's position (the light's Transform, or the pose pre-render collected); if live, give it the pose of the frame pre-render collected, as N-678 did for halos; film inputsTogetherScene again (the pool's offset from its sprite per frame)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-680",
+      "kind": "speed",
+      "area": "pre-render",
+      "status": "open",
+      "title": "N-677's check of recycled slots costs the emit kernel 12-15 % on a queue without keyed flags (every row loads its entity's lifeEnd); keyed queues (the default) check only flagged rows",
+      "aliases": [
+        "lifeEnd check cost",
+        "recycled check unkeyed",
+        "N-677 emit cost",
+        "non-keyed emit check"
+      ],
+      "statusText": "Measured 2026-12-17 05:12 (CPU quiet), preRenderEmitWasmMicrobench, Predator's mix, 5 processes a side: the emit without keyed flags (packGpuSprites not 'pixi'/'preRender') -15.4 % with N-677's lifeEnd check (4e28ff5d) and -12.0 % with the first version's copy of lives (7ea85477), against 7bbfd964; keyed (the default) within the spread. Every row loads Transform.lifeEnd at a random entity. Only scenes that turn keyed frames off pay it.",
+      "next": "A word every despawn stamps with the frame (like LINK_DRAW_FRAME's), read at the emit's start: no despawn since the stamp, no row checked; one during the emit, a pass over the written rows after it hides the slots whose life ended (the rows need their entity: the collector's index through the sort). Worth it only if a scene that keeps keyed frames off shows the cost in pre-render's STEP_MS."
     }
   ],
   "records": [
@@ -59099,6 +59142,44 @@
       "title": "E-679: the map of edges, GTX 1650 WebGL column at 85dde271 (24 edges found, 10 knobs held their max and were raised)",
       "verdict": "note",
       "text": "**note** The map of edges, GTX 1650 with WebGL (installed Chrome), rev 85dde271, 1920 x 1080, runCapacity one search a\nscene (p99 of every worker's own work <= 16.7 ms and >= 59 drawn frames), 2026-12-16 23:5x to 2026-12-17 01:48.\n\nCapacity, and what broke at the first load above it (mean / p99 ms of the top workers at the capacity):\n- Workers: boids 80 000 (spatial0 p99 20.6; spatial 11.9/15.4, physics 8.8); predator crowd 2.75 (physics p99 19.0;\n  physics 10.1/16.1, spatial 9.3); predatorNight 2.75 (physics 18.6); predatorHeavy 2.6 (physics 24.6); freeBodies\n  71 000 (physics 17.1); ballsHeavy 19 000 (physics 16.9); liquidFun water 4 (physics 16.9); neighborAggregates 18 000\n  (spatial0 18.3); stationarySpatialWide 160 000 (spatial1 19.1); spawnStorm 8 100 (logic0 18.4); nav 25 856 (logic0\n  17.1, misc 4.5/6.9); tilemap 96 queriers (logic0 17.6); bunnyMark 480 000 (renderer 20.3; renderer 10.1/12.4,\n  pre-render 4.7, logic0 4.2); bunnyMarkRoam 480 000 (pre-render 17.5; 12.1/16.7); bunnyMarkRoamSorted 390 000\n  (pre-render 18.6); keyedPack 340 000 (pre-render 16.9); animatedSprite 210 000 (pre-render 19.5); painterSort\n  290 000 (pre-render 17.1); painterMove 300 000 (renderer 17.3, pre-render 9.6/14.0).\n- The GPU (drawn frames under 59, every worker far under budget): gpuParticles 5 700 (57.8 drawn), lpcBlast 150\n  people (57.0; renderer 3.0/5.8), selfShadow 6 800 (58.4), sunShadowMap 8 100 casters (58.4).\n- Memory: lpcCrowd 179 000 characters (logic0 11.9/14.4), past which the scene does not load (E-678, lpcCrowd's edge\n  is memory; N-685, the physics boot's error past 2 GB).\n- The engine's entity cap: bigWorldCull and bigWorldCullStatic hold 1 048 575 sprites (pre-render 6.1/7.6 and\n  3.4/4.3): no edge below the cap.\n- Held their knob's max, edge unknown, measured again at the pin f4fdfc19 with knobs that reach past it (92ad4065):\n  bulletStorm 150 000 (misc 11.4/15.2), depthSort 60 000 (logic0 7.9/12.4), lampShadow 20 000 walkers (logic0 4.7),\n  lampShadowLamps 256 (renderer 1.5), spotLight 256 (renderer 1.3), particleEmit 1 500 shots (the pool full; renderer\n  3.0), predatorShadows 8 192 (physics 12.6: Predator's 3 shadows an entity stopped the stamps growing),\n  predatorShadowLights 256 (physics 14.8), decalStamp 8 192 stamps (the engine's fixed stamp ring, filed; renderer\n  4.7), mistyField 4 000 people (the demo's cap; renderer 3.1).\n- tilemapMap read nothing: a worker never bound TilemapStressQuerierAnyMap (fixed in e995365b, run again).\n\nFirst reading: a worker is the limit in 19 of the 24 scenes that broke (physics 6, pre-render 5, spatial 3, logic0 3,\nrenderer 2), the GPU in 4, memory in 1. The GTX WebGPU column started at 01:48; its freeBodies, ballsHeavy,\nliquidFun and spawnStorm (03:06-03:30) ran while an installer outside the bench took every core (CPU 86-100 % with no\nrun of ours, ballsHeavy failing even at 2 000 balls): set aside and measured again; the queues now wait for the CPU\nto be under 35 % before each sitting."
+    },
+    {
+      "id": "R-2931",
+      "date": "2026-12-17",
+      "time": "05:34",
+      "timeFrom": "recorded",
+      "title": "N-678: fixed: an attached decoration and a light's halo take the pose their sprite was collected at (halo in place 193 -> 357 of 359 frames); the lighting pool's frame ahead is N-687",
+      "verdict": "kept",
+      "text": "**kept (fixed).** Cause: pre-render collected each sprite's pose in its collect (the wasm collect kernel of DX-ONEPATH, the one draw path), then read Transform again for an attached decoration (`_writeParentPoses`) and a light's halo row (`_collectEntityGlow`); since E-661 (v0.21.0: workers do not wait for each other) logic's next frame has written Transform by then, so both were drawn a frame ahead of their sprite (20 px at 1 200 px/s). Fix (prerender-lane, commit b3b800b5, merged into main): both take the pose their sprite's row was collected at this frame (`_drawnPose`, src/util/parentPoseList.js; the emit kernel's glow row reads its row's stash), behavioural test tests/node/partsDrawnWithSprite.test.js.\n\nFilms (inputsTogetherScene follow=circle, 6 s after a 3 s warm-up, filmScene --keep-frames, offsets by hue; side a main 247d393f, side b the branch, both worktrees): the halo sprite itself (found by its dot, not by the brightest grey) in place 193/359 frames on main (166 one frame off) against 357/359 on the branch; the decoration one frame off 19 -> 0 (installed Chrome, GTX 1650, WebGL) and 26 -> 0 (Playwright Chromium, Radeon iGPU, WebGL). R-2924's (this row's films of stage 0.1) \"halo a frame behind\" measured the lighting worker's pool of light (the brightest grey), not the halo; that pool is one frame ahead, on main and on v0.20.0 and at 30 Hz alike: filed as N-687 (the lighting worker's pool of light a frame ahead of its sprite).\n\nABAB (runPredatorAbab, installed Chrome, GTX 1650, WebGL, 2026-12-17 05:31 with the CPU quiet, decoChurnStressScene1W attached=8&parents=20000&rows=600&moves=20000&drivers=0 (parents at their cap), 4 pairs, --vs 247d393f --hyp-rev b3b800b5): NEUTRAL below the floor; pre-render STEP-WAIT 2.601 -> 2.606 ms (under the 6 ms floor, not judged), renderer 11.665 -> 11.612 ms (worse in 2 of 4 pairs), drawn 59.5 -> 59.3 fps, load keys equal (20 000 entities, 160 000 decorations). An earlier pair at 03:30 ran beside an installer that held the CPU at 86-100 % (pre-render read 4.08 ms): void. No scene with attached decorations puts pre-render over 6 ms; a correctness fix with no worker 3 % worse stays.",
+      "commits": [
+        "b3b800b5"
+      ]
+    },
+    {
+      "id": "R-2932",
+      "date": "2026-12-16",
+      "time": "23:53",
+      "timeFrom": "recorded",
+      "title": "N-684: fixed: a frame's GPU particles drawn at the clock of the logic frames pre-render collected; the trail in place 124 -> 293 of 360 frames (GTX WebGL), 94 -> 328 (Radeon)",
+      "verdict": "kept",
+      "text": "**kept (fixed).** Cause: since E-661 (v0.21.0: workers do not wait for each other) the renderer drew GPU particles at the live simulation clock (Time.readSimNowInto in particleLayers.update), while the sprites it drew came from the queue pre-render collected one logic frame earlier; and a logic worker's GpuParticleFollow.tick ran before its entities' ticks, so a trail's newest dot was emitted at the owner's pose of the frame before. Fix (prerender-lane, commits c51a61cc and 7bbfd964, merged into main): each logic worker publishes the sim clock of the frame it finished (src/util/latencyStamp.js, one Float64 a logic worker, written at afterUpdate); pre-render writes the least of them into the queue's camera block when it collects (RENDER_QUEUE_PARTICLE_CLOCK_OFFSET 88, the block now 96 bytes); the renderer draws the frame's particles at that clock (live clock only before the first one); followers emit after the entity ticks. Test tests/node/followTrailWithSprite.test.js.\n\nFilms (inputsTogetherScene follow=circle, 6 s after a 3 s warm-up; side a main 247d393f, side b c51a61cc; trail dot in place / one frame off / two): installed Chrome, GTX 1650, WebGL 124/236/0 -> 293/61/6, its direction ahead 158 -> 0, behind 6 -> 44; kinematic=1 21/173/167 -> 341/19/0 (ahead 240 -> 3); Playwright Chromium, Radeon iGPU, WebGL 94/265/0 -> 328/31/1 (ahead 182 -> 0, behind 24). The frames left one frame behind come from the gap between pre-render's read of the logic clocks and its collect. Trade-off: particles now step at the queue's rate like the sprites (at sceneFixedFps=30 under a 60 Hz renderer they hold on the repeated frames as the sprites do).\n\nNo scene pair: off the hot path (a load per logic worker per pre-render frame, a store per logic frame); suites green.",
+      "commits": [
+        "c51a61cc",
+        "7bbfd964"
+      ]
+    },
+    {
+      "id": "R-2933",
+      "date": "2026-12-17",
+      "time": "05:38",
+      "timeFrom": "recorded",
+      "title": "N-677: fixed: a slot whose life ended in the frame emitted draws nothing that frame (a frame stamp; the first version's copy of every life cost the collect kernel 5-13 %)",
+      "verdict": "kept",
+      "text": "**kept (fixed).** Cause: pre-render's collect stashes each listed sprite's pose, and the emit kernel (preRenderEmit.c) reads the sprite's columns (sheet, animation, scale, tint) live; since E-661 (v0.21.0: workers do not wait for each other) logic runs beside it, so a despawn and the next spawn into the same slot landing between the two drew the new entity at the old one's place for one frame. Fix (prerender-lane: 4e28ff5d, after a first version 7ea85477): pre-render stamps its frame number in Transform's link words (LINK_DRAW_FRAME) before the collect; a despawn (Transform.endLife) stamps that number on its slot (Transform.lifeEnd, an Int32 column appended after the lives); the emit draws nothing for a row whose slot's life ended in the frame it emits (under the keyed flag the next spawn sets; on every row of a queue without keyed flags; glow rows and piece roots), and the next frame draws the new entity where it is. Tests: spriteSlotRecycleDuringEmit (the race through the real worker and kernels, keyed and not), preRenderEmitWasm (kernel against the JS reference).\n\nWhy not the first version: 7ea85477 had the collect copy every listed entity's life into the emit's memory each frame. Kernels (2026-12-17 05:12, the CPU quiet, 5 processes a side, medians, Node on this PC), preRenderCollectWasmMicrobench, 250 000 sprites, against 7bbfd964: bunny -8.3 % (0 of 25 round pairs won), holes -12.9 % (0/25), far10 -8.9 %, far10Holes -10.3 %, far10Bodies -10.4 %, far10Turned -11.2 %, all -5.2 %; the stamp leaves the collect as it was (-6 to +5 %, the spread between processes). The emit on Predator's mix: keyed (the default) the first version +2.6 %, the stamp -7.4 % (7 of 25, within the spread); without keyed flags every row is checked: -12.0 % and -15.4 % (filed as E-680, the check's cost on queues without keyed flags). Merged into main with prerender-lane.\n\nABAB (runPredatorAbab, installed Chrome, GTX 1650, WebGL, 05:35, the CPU quiet, BunnyMarkScene bunnies=550000, 4 pairs, --vs 7bbfd964 --hyp-rev 4e28ff5d): NEUTRAL; pre-render STEP-WAIT 6.566 -> 6.558 ms (+0.3 % paired, worse in 3 of 4, cv 1 %), renderer 12.285 -> 12.268 ms, logic 5.486 -> 5.465 ms, cpu a frame 38.19 -> 37.94 ms, load keys equal (550 000 queued). The first version's pair at 03:30 (bunnies=300000) ran beside an installer at 86-100 % CPU: void. No film: the race needs a despawn and a spawn in the same slot inside a 1-2 ms window, which no scene repeats on demand.",
+      "commits": [
+        "7ea85477",
+        "4e28ff5d"
+      ]
     }
   ],
   "leads": [
