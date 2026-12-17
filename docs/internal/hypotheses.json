@@ -31328,7 +31328,8 @@
         "WebGPU first landing hitch"
       ],
       "records": [
-        "R-2838"
+        "R-2838",
+        "R-2921"
       ]
     },
     {
@@ -58859,6 +58860,15 @@
       "title": "N-679: Ray's four casts enter the grid by the ray's length (the plain part fixed)",
       "verdict": "kept",
       "text": "**kept (fixed, the plain part).** Outside the world rectangle castWithInfo hit the body on 2 of the 6 probe rays (both end before the world: \"left, toward the world, ending before it\" on the box, \"below, ...\" on the circle) where cast, linecast and castAll missed: its entry test used maxDist (Infinity by default) instead of the ray's length. Fix: src/core/ray.js _traverseGrid enters the grid by the ray's length (castAll already did); wasm/rayCast.c walk passes the ray's length to its entry test instead of *closest; src/wasm/engine.wasm rebuilt (buildWasm --check identical). Nothing added inside the walk's loop (the entry is computed once a ray, only for rays starting outside the grid), so no microbench. After: the four casts agree on all six rays, in JS and in the kernel (gridQueryParity.test.js's new case, rayWasm.test.js's new kernel case). Suites: node 4996 pass, 0 fail, 9 todo; demos 228/228. Still open, the owner's choice: Box2D hits the body on all six rays (Ray sees only the world rectangle: document it, or walk the border cells for rays running outside); a ray starting inside a shape; the polygon skin. Found too: a hit exactly at the ray's end is a hit for Box2D, castWithInfo and castAll, a miss for cast and linecast (filed apart)."
+    },
+    {
+      "id": "R-2921",
+      "date": "2026-12-16",
+      "time": "21:50",
+      "timeFrom": "recorded",
+      "title": "E-660: WebGPU loses about 20 frames at the first landing burst, both GPUs; WebGL none",
+      "verdict": "answered",
+      "text": "**answered (measured: the hitch is there; the fix follows).** landingDecalsScene (20 000 drops thrown at 500 ms, then every 3 s) from its start (warm-up 1 ms), 10 s, the workers' series every 250 ms, 5 starts a cell, main 11d42dfc. WebGPU, GTX 1650 (installed Chrome): the renderer's worst frame 58.5 to 73.1 ms at the first burst (t = 500 ms), and the slices ending at 750 and 1 000 ms drew 3 to 7 frames of 15: about 20 frames lost in the first burst's half second, in all 5 starts. WebGPU, Radeon (Playwright's Chromium): worst frame 26.6 to 52.9 ms, 4 to 6 frames of 15 in the same slices, about 19 lost, all 5 starts. Later bursts (3.5, 6.5, 9.5 s): worst 2.0 to 4.6 ms, no slice short, on both. WebGL, both GPUs: worst 15.8 to 20.3 ms at the first burst and no slice short (658eef23 links its programs ahead). The drops start in the slice of the emit (12 to 13 frames) before any drop lands (the first at about 720 ms), so the cost comes with the first call that stays on the floor, as the row says. A hitch of about a third of a second: the row's fix is due (rule: fix if longer than a frame)."
     }
   ],
   "leads": [
