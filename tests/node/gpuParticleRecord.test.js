@@ -259,14 +259,11 @@ for (const [name, shader] of SHADERS) {
 test('both shaders hold the layout\'s numbers', () => {
   for (const name of NAMES) {
     const source = readEngineShader(name);
+    // F4: the HAS_ and DRAW_ constants are the layout's, written into both shaders (shaderChunks.js gpuParticleConstants).
     const constants = Object.fromEntries([...source.matchAll(/\b((?:HAS|DRAW)_\w+) = (\d+)u/g)].map((m) => [m[1], Number(m[2])]));
-    // LIGHT is the light pass's (gpuParticleLights.js).
-    for (const [key, k] of Object.entries(GPU_DRAW)) assert.equal(constants[`DRAW_${key}`], key === 'LIGHT' ? undefined : k, `${name}: DRAW_${key}`);
+    for (const [key, k] of Object.entries(GPU_DRAW)) assert.equal(constants[`DRAW_${key}`], k, `${name}: DRAW_${key}`);
     assert.equal(constants.HAS_MORE, GPU_RECIPE_HAS_MORE, name);
-    // FRAMES alone is not asked for: the count of frames says as much.
-    for (const [key, bit] of Object.entries(HAS)) assert.equal(constants[`HAS_${key}`], key === 'FRAMES' ? undefined : bit, `${name}: HAS_${key}`);
-    assert.equal(Object.keys(constants).length, Object.keys(GPU_DRAW).length - 1 + Object.keys(HAS).length, `${name}: no other`);
-    for (const key of Object.keys(constants)) assert.ok(source.split(new RegExp(`\\b${key}\\b`)).length > 2, `${name}: ${key} is read`);
+    for (const [key, bit] of Object.entries(HAS)) assert.equal(constants[`HAS_${key}`], bit, `${name}: HAS_${key}`);
 
     const has = (text) => assert.ok(source.includes(text), `${name}: ${text}`);
     has(`particle >> ${GPU_WORD_INDEX_BITS}u`);

@@ -2,7 +2,7 @@
    reinsertChangedSlots of src/util/sortIndexByKey.js, on arrays in the imported shared memory (the
    render-queue memory: src/render/painterRadixClient.js binds simd_inplace there). A painter state is a
    table of u32 byte offsets (P_*), one array per createPainterState field plus the histograms (the JS
-   module's radixHist4) and two ordinal buffers for the key-value variants (wasmMemoryMap.js PAINTER_SLOTS);
+   module's radixHist4) and two ordinal buffers for the key-value variants (kernelTables.js PAINTER_SLOTS);
    the sort keys are float32 bits by slot, passed by offset with each call. Offset 0 is the memory's null
    guard, so an idxE of 0 is the JS `null` (the dense [0, ne) layer queue).
 
@@ -36,21 +36,8 @@
 #define INLINE static inline __attribute__((always_inline))
 #define NOINLINE static __attribute__((noinline))
 
-/* u32 slots of a painter state's table (PAINTER_SLOTS in src/util/wasmMemoryMap.js). */
-enum {
-  P_ORDER,      /* u32 per row: the draw order (state.order) */
-  P_SCRATCH,    /* u32 per row: the radix's other id buffer (state.scratch) */
-  P_MOVED,      /* u32 per row: the changed slots (state.moved) */
-  P_MERGE,      /* u32 per row: the merge's output (state.merge) */
-  P_PREV_KEY,   /* u32 per slot: each slot's key when it was last placed (state.prevKey) */
-  P_SLOT_MOVED, /* u8 per slot: 1 while the slot is in the moved list (state.slotMoved) */
-  P_RUN_HEADS,  /* u32 per row: the runs' first slots (state.runHeads) */
-  P_RUN_LEN,    /* u32 per slot: each run's length by its first slot (state.runLen) */
-  P_HIST,       /* u32, HIST_WORDS: the histograms (radixHist4) */
-  P_ORDS_A,     /* u32 per row: the key-value variants' ordinals */
-  P_ORDS_B,     /* u32 per row: their other buffer */
-  P_SLOT_COUNT
-};
+/* The column table: PAINTER_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/painterRadixTable.h"
 
 /* The largest histogram set: three 11-bit digits (kv11, and adaptive at a span of 23 bits or more);
    wasmMemoryMap.js PAINTER_HIST_WORDS. */

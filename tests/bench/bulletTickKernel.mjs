@@ -16,8 +16,9 @@ import { Grid } from '../../src/core/grid.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { ChainPoints } from '../../src/core/chainPoints.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
-import { BULLET_TICK_SLOTS, bindBulletTick } from '../../src/core/bulletTickClient.js';
+import { bindBulletTick } from '../../src/core/bulletTickClient.js';
 import { RAY_TABLE_BYTES } from '../../src/util/wasmMemoryMap.js';
+import { BULLET_TICK_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const MAX_POLYGON_VERTICES = 8;
 const NO_FIXTURE = 0xffff;

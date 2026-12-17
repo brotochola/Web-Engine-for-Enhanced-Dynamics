@@ -27,19 +27,8 @@
 #define V_FLOATS 16u
 #define V_REACH 9u
 
-enum {
-  T_OUT, T_COUNT, T_STEP, T_ENTITY, T_GEN, T_GEN_LEN, T_LAST, T_LAST_LEN,
-  T_VERT_OFFSET, T_VERT_COUNT, T_INDEX_OFFSET, T_INDEX_COUNT, T_GEOM_N,
-  T_VX, T_VY, T_U, T_V, T_VERT_CAP, T_INDICES, T_INDEX_CAP,
-  /* E-118, rewrite_verts only: the UV generations captured this frame and drawn, and their lengths. */
-  T_UV_GEN, T_UV_GEN_LEN, T_LAST_UV, T_LAST_UV_LEN,
-  /* DX-MESHUPLOAD, written back: the rows this call rewrote, [first, past). first >= past: none. */
-  T_FIRST_ROW, T_PAST_ROW,
-  /* E-453, rewrite_verts only: the batch's indices, each entity's first index there and their count (2 u32 an
-     entity), the entities that table covers, and, written back, the indices the call rewrote, [first, past). */
-  T_DRAW_INDICES, T_SPAN, T_SPAN_LEN, T_FIRST_INDEX, T_PAST_INDEX,
-  SLOT_COUNT
-};
+/* The column table: MESH_CORNER_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/meshCornersTable.h"
 
 #define PTR(T, c) ((T *)(uintptr_t)t[c])
 
@@ -204,8 +193,8 @@ int32_t rewrite_corners(uint32_t table) {
   const int32_t *indexOffset = PTR(const int32_t, T_INDEX_OFFSET);
   const uint32_t *indexCount = PTR(const uint32_t, T_INDEX_COUNT);
   const uint32_t geomN = t[T_GEOM_N];
-  const uint32_t *vx = PTR(const uint32_t, T_VX);
-  const uint32_t *vy = PTR(const uint32_t, T_VY);
+  const uint32_t *vx = PTR(const uint32_t, T_VERTEX_X);
+  const uint32_t *vy = PTR(const uint32_t, T_VERTEX_Y);
   const uint32_t vertCap = t[T_VERT_CAP];
   const uint16_t *indices = PTR(const uint16_t, T_INDICES);
   const uint32_t indexCap = t[T_INDEX_CAP];
@@ -276,8 +265,8 @@ int32_t rewrite_corners_u32(uint32_t table) {
   const int32_t *indexOffset = PTR(const int32_t, T_INDEX_OFFSET);
   const uint32_t *indexCount = PTR(const uint32_t, T_INDEX_COUNT);
   const uint32_t geomN = t[T_GEOM_N];
-  const uint32_t *vx = PTR(const uint32_t, T_VX);
-  const uint32_t *vy = PTR(const uint32_t, T_VY);
+  const uint32_t *vx = PTR(const uint32_t, T_VERTEX_X);
+  const uint32_t *vy = PTR(const uint32_t, T_VERTEX_Y);
   const uint32_t vertCap = t[T_VERT_CAP];
   const uint32_t *indices = PTR(const uint32_t, T_INDICES);
   const uint32_t indexCap = t[T_INDEX_CAP];
@@ -386,10 +375,10 @@ INLINE int32_t verts_walk(uint32_t table, int wide) {
   const int32_t *indexOffset = PTR(const int32_t, T_INDEX_OFFSET);
   const uint32_t *indexCount = PTR(const uint32_t, T_INDEX_COUNT);
   const uint32_t geomN = t[T_GEOM_N];
-  const uint32_t *vx = PTR(const uint32_t, T_VX);
-  const uint32_t *vy = PTR(const uint32_t, T_VY);
-  const uint32_t *u = PTR(const uint32_t, T_U);
-  const uint32_t *v = PTR(const uint32_t, T_V);
+  const uint32_t *vx = PTR(const uint32_t, T_VERTEX_X);
+  const uint32_t *vy = PTR(const uint32_t, T_VERTEX_Y);
+  const uint32_t *u = PTR(const uint32_t, T_UV_U);
+  const uint32_t *v = PTR(const uint32_t, T_UV_V);
   const uint32_t vertCap = t[T_VERT_CAP];
   const void *indices = PTR(const void, T_INDICES);
   const uint32_t indexCap = t[T_INDEX_CAP];

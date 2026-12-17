@@ -28,27 +28,8 @@
 
 #include "idRuns.h"
 
-enum {
-  L_LIST,      /* the sprite query's entity list, or 0 for a scan of every index */
-  L_LIST_U32,  /* a value: 1 when the list holds 32-bit ids, 0 for 16-bit */
-  T_ACTIVE, T_X, T_Y, T_ROT_C, T_ROT_S,
-  S_ACTIVE, S_VISIBLE, S_HALF_W, S_HALF_H, S_SHEET, S_MASK,
-  C_VISUAL_RANGE,
-  O_Y, O_TYPE, O_INDEX, O_X, O_PY, O_ROT_C, O_ROT_S,
-  R_RESULTS,   /* i32: [0] the collector's count, [1] sprites queued or full, [2] 1 once the collector was full */
-  /* MODE_BODIES: RigidBody.active, the latched pose (x, y, rotC, rotS) and the one before it (0 when none) */
-  B_ACTIVE, P_X, P_Y, P_ROT_C, P_ROT_S, Q_X, Q_Y, Q_ROT_C, Q_ROT_S,
-  B_INTERPOLATE, /* a value: 1 when pre-render interpolates the physics pose */
-  /* MODE_SORT_Y: SpriteRenderer's anchor, scale and own facing, the last texture, the frame sizes */
-  S_ANCHOR_X, S_ANCHOR_Y, S_SCALE_X, S_SCALE_Y, S_INHERIT, S_FACE_C, S_FACE_S,
-  E_LAST_TEXTURE, E_FRAME_W, E_FRAME_H,
-  E_FRAMES,    /* a value: the frame sizes' length */
-  /* DX-WORLD3D: Transform.z (px of height above the floor) and the collector's z column (the queue's, as the pose's). */
-  T_Z, O_Z,
-  /* ShadowCaster.active, which the aloft walks alone read (the JS takes them where the scene has casters). */
-  C_CASTS,
-  SLOT_COUNT
-};
+/* The column table: COLLECT_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/preRenderCollectTable.h"
 
 enum { MODE_BODIES = 1, MODE_SORT_Y = 2 };
 
@@ -100,9 +81,9 @@ typedef struct {
 INLINE cols_t columns(uint32_t table) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   cols_t k;
-  k.list16 = PTR(const uint16_t, L_LIST);
-  k.list32 = PTR(const uint32_t, L_LIST);
-  k.wide = t[L_LIST_U32];
+  k.list16 = PTR(const uint16_t, LIST);
+  k.list32 = PTR(const uint32_t, LIST);
+  k.wide = t[LIST_U32];
   k.tActive = PTR(const uint8_t, T_ACTIVE);
   k.x = PTR(const float, T_X);
   k.y = PTR(const float, T_Y);
@@ -124,7 +105,7 @@ INLINE cols_t columns(uint32_t table) {
   k.oRc = PTR(float, O_ROT_C);
   k.oRs = PTR(float, O_ROT_S);
   k.oZ = PTR(float, O_Z);
-  k.res = PTR(int32_t, R_RESULTS);
+  k.res = PTR(int32_t, RESULTS);
   k.rb = PTR(const uint8_t, B_ACTIVE);
   k.px = PTR(const float, P_X);
   k.py = PTR(const float, P_Y);
@@ -241,7 +222,7 @@ INLINE double foot_y(const cols_t *k, uint32_t i, double poseY, double rc, doubl
 }
 
 /* DX-ONEPATH: collector row n's pose, its four words compared with the ones they overwrite, the bits that differ into
-   *differs (by bits; the walk writes R_RESULTS[3] |= 1 where any did when it stops). Where the collect writes the poses into the queue buffer itself (E-98d), those are the poses that
+   *differs (by bits; the walk writes RESULTS[3] |= 1 where any did when it stops). Where the collect writes the poses into the queue buffer itself (E-98d), those are the poses that
    buffer held two queue frames ago, so a frame whose rows and poses are all the same says so (pre-render then tells
    Pixi, which may keep its frame: instancedSpriteBatch.js). The old word is in the line the store writes. */
 INLINE uint32_t pose_word_differs(const float *at, float v) {

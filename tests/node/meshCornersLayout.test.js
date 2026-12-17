@@ -1,7 +1,7 @@
 // E-76 W11: what wasm/meshCorners.c hard-codes, tied to the JS layout it stands for. The kernel stores a row's
 // corners as three x, y pairs from float 0; it stores NAN_BITS where the JS stores undefined; it reads its arguments
-// from a table whose slots its enum names and the client fills by MESH_CORNER_SLOTS; and its vertex rewrite takes a
-// UV generation slot of 0 as "none". The mesh memory sizes the
+// from a table whose slots the client fills by MESH_CORNER_SLOTS (the kernel's enum is written from it); and its vertex
+// rewrite takes a UV generation slot of 0 as "none". The mesh memory sizes the
 // fill batch's rows with MESH_FILL_ROW_BYTES and the UV batch's vertex records (E-453) with MESH_UV_VERT_BYTES, which
 // wasmMemoryMap.js keeps as numbers of its own because colliderFillBatch.js loads Pixi and the main thread does not.
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ import {
   MESH_UV_VERT_FLOATS,
   MESH_UV_VERT_STRIDE,
 } from '../../src/render/colliderFillBatch.js';
-import { bindMeshCorners, MESH_CORNER_SLOTS, rewriteCornersWasm, rewriteVertsWasm } from '../../src/render/meshCornersClient.js';
+import { bindMeshCorners, rewriteCornersWasm, rewriteVertsWasm } from '../../src/render/meshCornersClient.js';
 import {
   layoutRegions,
   MESH_CORNER_TABLE_SLOTS,
@@ -24,6 +24,7 @@ import {
   MESH_UV_VERT_BYTES,
   meshMemoryRegions,
 } from '../../src/util/wasmMemoryMap.js';
+import { MESH_CORNER_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const C = fs.readFileSync(new URL('../../wasm/meshCorners.c', import.meta.url), 'utf8');
 
@@ -32,28 +33,6 @@ function define(name) {
   const m = C.match(new RegExp(`^#define ${name} (0x[0-9a-fA-F]+|\\d+)u?\\b`, 'm'));
   assert.ok(m, `wasm/meshCorners.c defines ${name} as a number`);
   return Number(m[1]);
-}
-
-/** The C's table enum, T_UV_GEN as 'uvGen', in order, without SLOT_COUNT. */
-function enumSlots() {
-  const m = C.match(/enum\s*\{([\s\S]*?)\};/);
-  assert.ok(m, 'wasm/meshCorners.c has its slot enum');
-  const names = m[1]
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  assert.equal(names.pop(), 'SLOT_COUNT', 'the enum ends with SLOT_COUNT');
-  // The C's short names for the MeshGeometry columns.
-  const column = { vx: 'vertexX', vy: 'vertexY', u: 'uvU', v: 'uvV' };
-  return names.map((n) => {
-    assert.match(n, /^T_[A-Z_]+$/, `slot ${n}`);
-    const camel = n
-      .slice(2)
-      .toLowerCase()
-      .replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-    return column[camel] || camel;
-  });
 }
 
 test('the kernel stores the corners at the floats the rows keep them in', () => {
@@ -103,8 +82,8 @@ test('the mesh memory sizes the rows and the vertex records as the batches do', 
   }
 });
 
-test('the table slots are the C enum, in order', () => {
-  assert.deepEqual(MESH_CORNER_SLOTS, enumSlots());
+// The kernel's enum is MESH_CORNER_SLOTS itself (scripts/kernelHeaders.mjs writes it: tests/node/kernelHeaders.test.js).
+test('the table fits its region', () => {
   assert.ok(MESH_CORNER_SLOTS.length <= MESH_CORNER_TABLE_SLOTS, 'the table fits its region');
 });
 

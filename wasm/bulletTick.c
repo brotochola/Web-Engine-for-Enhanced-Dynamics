@@ -10,26 +10,8 @@
    lean variant also comes in 32-bit forms (close-out group B): _ids32 when entity ids are 32-bit (the grid's ids and the
    owners), _slots32 past 65 535 bullets (the active list), _u32 both. */
 
-enum {
-  B_ACTIVE, B_X, B_Y, B_PREV_X, B_PREV_Y, B_VX, B_VY, B_SPEED, B_ROT_C, B_ROT_S, B_DAMAGE, B_OWNER, B_SHOOTER,
-  B_OWNER_LIFE, /* u16: the owner's life (T_LIFE's low 16 bits) at the shot */
-  O_ACTIVE,    /* the active list, u16 (u32 with wideSlots): [0] the count, then the bullets that stay */
-  O_IMPACTS,   /* f32 × 6 per impact: entity, damage, x, y, owner, shooter type + 256 × the owner's life */
-  O_RETURNED,  /* u32: the bullets that hit, in the walk's order, for returnToPool */
-  R_RESULTS,   /* i32: [0] the active list's next slot, [1] impacts written, [2] their cap, [3] returned */
-  T_ACTIVE, T_X, T_Y, T_ROT_C, T_ROT_S, T_LIFE,
-  C_ACTIVE, C_SHAPE, C_LAYER, C_OFF_X, C_OFF_Y, C_RADIUS, C_WIDTH, C_HEIGHT,
-  C_POLY_COUNT, C_FIXTURE_COUNT, C_PVX, C_PVY, C_PNX, C_PNY, C_TRIGGER,
-  G_GRID,      /* the grid's first cell: [count:u8, pad:3, ids × maxEntitiesPerCell] per cell (u16, u32 with wideIds) */
-  G_STAMP,     /* u32 per entity: the ray that last tested it (Ray._rayGenStamp's role) */
-  G_GEN,       /* a value: the last ray's number, kept here between calls */
-  /* ColliderFixture: a compound polygon's convex pieces, a list per entity from its head (0xffff ends it). */
-  F_ACTIVE, F_NEXT, F_VERT_COUNT, F_VX, F_VY, F_NX, F_NY, F_HEAD,
-  F_MAX,       /* a value: the pool's size, which bounds a walk whose list another worker is relinking */
-  /* ChainPoints: x, y pairs, and each entity's first point, count and whether the last joins the first. */
-  P_XY, P_BEGIN, P_COUNT, P_LOOP,
-  SLOT_COUNT
-};
+/* The column table: BULLET_TICK_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/bulletTickTable.h"
 
 #include "rayShapes.h"
 #include "rayScreen.h"
@@ -350,7 +332,7 @@ INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, 
   uint32_t *activeOut32 = PTR(uint32_t, O_ACTIVE);
   float *impacts = PTR(float, O_IMPACTS);
   uint32_t *returned = PTR(uint32_t, O_RETURNED);
-  int32_t *res = PTR(int32_t, R_RESULTS);
+  int32_t *res = PTR(int32_t, RESULTS);
   world_t w = world_of(t);
   w.rayMask = rayMask;
   w.invCellSize = invCellSize;

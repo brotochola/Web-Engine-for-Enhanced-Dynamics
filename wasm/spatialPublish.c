@@ -19,21 +19,8 @@
 
 #define INLINE static inline __attribute__((always_inline))
 
-/* The table's u32 words (aggByte): where each region is, and the nearest columns' slots per entity. */
-#define AGG_CLASS 0u
-#define AGG_CONFIGS 1u
-#define AGG_SEP_X 2u
-#define AGG_SEP_Y 3u
-#define AGG_SEP_N 4u
-#define AGG_COH_X 5u
-#define AGG_COH_Y 6u
-#define AGG_COH_N 7u
-#define AGG_VEL_X 8u
-#define AGG_VEL_Y 9u
-#define AGG_NEAR_ID 10u
-#define AGG_NEAR_D2 11u
-#define AGG_NEAR_N 12u
-#define AGG_NEAR_SLOTS 13u
+/* The table's u32 words (aggByte): AGGREGATE_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/spatialPublishTable.h"
 /* A type's config: four doubles, then eight u32. */
 #define AGG_CONFIG_BYTES 64u
 #define AGG_F_SEPARATION 1u

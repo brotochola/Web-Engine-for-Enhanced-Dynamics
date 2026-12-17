@@ -58,14 +58,16 @@ const U32_COLUMNS = new Set(['tint', 'textureId', 'animStart', 'animWord']);
 const U8_COLUMNS = new Set(['pieces']);
 
 async function imports(ctx) {
-  const [client, gql] = await Promise.all([ctx.importRepo('src/render/gpuPackClient.js'), ctx.importRepo('src/render/gpuQueueLayout.js')]);
-  return { client, gql, ctx };
+  const [client, gql, tables] = await Promise.all([
+    ctx.importRepo('src/render/gpuPackClient.js'), ctx.importRepo('src/render/gpuQueueLayout.js'), ctx.importRepo('src/wasm/kernelTables.js'),
+  ]);
+  return { client, gql, tables, ctx };
 }
 
 /** The queue's columns, each its own block of `rows` (the kernel's column table points at each). */
 function queueColumns(session, S, rows) {
   const q = { count: rows };
-  for (const c of S.client.GPU_PACK_COLUMNS) {
+  for (const c of S.tables.GPU_PACK_COLUMNS) {
     const Ctor = U32_COLUMNS.has(c) ? Uint32Array : U8_COLUMNS.has(c) ? Uint8Array : Float32Array;
     q[c] = session.alloc(Ctor, rows, `q.${c}`);
   }
@@ -151,7 +153,7 @@ function sunRegionLayout(session, C) {
  * the packResults region) each malloc'd; and the revision's sun frames' region when keyedSunByte is asked for. The shipped kernel's exports, and the ASan build's.
  */
 async function bindPack(session, S, { rows, indexCap = rows, keyedSun = false, ways = 0 }) {
-  const cols = S.client.GPU_PACK_COLUMNS.length;
+  const cols = S.tables.GPU_PACK_COLUMNS.length;
   const layout = {
     tableByte: session.malloc(4 * cols * 4, 'packTables'),
     tableSlots: 4,
@@ -1753,7 +1755,7 @@ export default {
       if (typeof S.client.casterWaysRegionBytes === 'function') groups.push(onFreshModule(casterWaysGroup(S, ctx.quick)));
     }
     // DX-GPUANIM phase 6 (a revision without the pieces column or the slots' kernel has no such cases).
-    if (S.client.GPU_PACK_COLUMNS.includes('pieces')) groups.push(onFreshModule(piecesGroup(S, ctx.quick)));
+    if (S.tables.GPU_PACK_COLUMNS.includes('pieces')) groups.push(onFreshModule(piecesGroup(S, ctx.quick)));
     if (typeof S.client.opaqueKeyedSlotsWasm === 'function') groups.push(onFreshModule(opaqueGroup(S, ctx.quick)));
     return groups;
   },

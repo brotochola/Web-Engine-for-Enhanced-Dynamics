@@ -75,6 +75,7 @@ function animationTables() {
  */
 async function lampMemory(stamps, floats, slots) {
   const client = await import(pathToFileURL(path.resolve('src/render/gpuPackClient.js')).href);
+  const { GPU_PACK_COLUMNS } = await import(pathToFileURL(path.resolve('src/wasm/kernelTables.js')).href);
   const { proxy, counts } = animationTables();
   const sun = sunRegionOf(client, [directionTables(), proxy, counts]);
   const region = sun.bytes;
@@ -89,7 +90,7 @@ async function lampMemory(stamps, floats, slots) {
     return at;
   };
   const alloc = (Ctor, n) => new Ctor(memory.buffer, place(n * Ctor.BYTES_PER_ELEMENT), n);
-  return { memory, client, region, sun, place, alloc };
+  return { memory, client, columns: GPU_PACK_COLUMNS, region, sun, place, alloc };
 }
 
 /**
@@ -186,7 +187,7 @@ export async function setup({ stamps = 20000, casters = 38000, change = 0.25, se
   // E-393: the shipped kernel path where the tree has it (the region and the columns in the memory, the kernel bound).
   let wasm = null;
   if (mem !== null && typeof applyLampFramesWasm === 'function') {
-    const tableByte = mem.place(4 * mem.client.GPU_PACK_COLUMNS.length * 4);
+    const tableByte = mem.place(4 * mem.columns.length * 4);
     const indexByte = mem.place(64);
     const resultsByte = mem.place(144);
     const keyedSunByte = mem.region > 0 ? mem.place(mem.region) : -1;

@@ -9,7 +9,7 @@ import {
     QUEUE_LIGHT, RENDER_QUEUE_SYNC_BEGUN, RENDER_QUEUE_SYNC_INTS, RENDER_QUEUE_SYNC_READY,
     createRenderQueueCameraViews, createViews,
 } from './renderQueueLayout.js';
-import { GPU_PACK_COLUMNS } from './gpuPackClient.js';
+import { GPU_PACK_COLUMNS } from '../wasm/kernelTables.js';
 
 const EMPTY_I32 = new Int32Array(0);
 const EMPTY_F64 = new Float64Array(0);

@@ -9,9 +9,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MESH_CORNER_SLOTS, rewriteCornersWasm } from '../../src/render/meshCornersClient.js';
+import { rewriteCornersWasm } from '../../src/render/meshCornersClient.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { FRAMES, frameCall, rng, setup } from '../helpers/meshCornerFrames.mjs';
+import { MESH_CORNER_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const KERNEL_URL = new URL('../fixtures/wasm/meshCornersF32.wasm', import.meta.url);
 const TOLERANCE_PX = 1e-3;

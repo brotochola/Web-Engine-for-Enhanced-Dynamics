@@ -10,23 +10,9 @@
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS, stampNearPairs } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
+import { STAMP_SLOTS } from '../wasm/kernelTables.js';
 
 
-/** wasm/shadowStamp.c's column table, slot for slot. */
-export const STAMP_SLOTS = [
-  'sun', 'sunN', 'lights', 'lightBegin', 'lightEnd', 'lightStride', 'maxPL', 'maxPE',
-  'tmpIdx', 'dist', 'order', 'keep', 'tmpCap',
-  'gridCounts', 'gridStarts', 'gridItems', 'gridCountsCap', 'gridItemsCap',
-  'stamp', 'stampCap', 'stampBase', 'stampLightIdx',
-  // E-358: 'nearDist' is the casters' records of nearest lights (maxPerEntity pairs of a float distance and an int32
-  // light, 8 bytes a pair); the stamp does not read 'nearSlot' (the float32 test module keeps its slots there).
-  'nearDist', 'nearSlot', 'nearCount',
-  // E-160: the casters' x and y packed in the grid's order, each caster's cell, the candidates' double distances.
-  'packedX', 'packedY', 'cellOf', 'dist64',
-  // E-331: the caster scan's x, y and bounds for this call's rows (pack_casters_keyed_scan_xy), 0 when the rows bring
-  // their own.
-  'scanX', 'scanY', 'scanBounds',
-];
 if (STAMP_SLOTS.length > STAMP_TABLE_SLOTS) throw new Error('shadowStamp: the column table outgrew its region');
 
 const SUN = 0;

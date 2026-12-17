@@ -39,17 +39,8 @@
    rounding of its products and sums (4 * 2^-24 relative each). */
 #define F32_MARGIN 1e-6
 
-enum {
-  C_DIST,   /* f32[512]: each bin's nearest hit (the JS's _polarDist) */
-  C_OWNER,  /* i32[512]: who stamped it (_polarOwner) */
-  C_ACTIVE, /* i32: set to 1 when a bin is stamped (_polarActive) */
-  C_COS,    /* f64[512]: cos of bin b's centre ray (the JS's _polarCos[2b + 1]) */
-  C_SIN,    /* f64[512]: sin of it (_polarSin[2b + 1]) */
-  C_COSF,   /* f32[516]: C_COS rounded to float, then [0..3] again (four-lane loads at bin 511) */
-  C_SINF,   /* f32[516] */
-  C_TAN,    /* f64[65]: tan(k pi / 256); [0] = 0, [64] = 1 */
-  CTX_SLOTS
-};
+/* The column table: SOLID_CTX in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/solidSegmentsTable.h"
 
 /* segmentDistSq */
 INLINE double seg_dist_sq(double px, double py, double ax, double ay, double bx, double by) {
@@ -214,8 +205,8 @@ int32_t collect_solid_f32x4(uint32_t ctxByte, uint32_t segByte, uint32_t chainBy
   int32_t *own = (int32_t *)(uintptr_t)ctx[C_OWNER];
   const double *cosC = (const double *)(uintptr_t)ctx[C_COS];
   const double *sinC = (const double *)(uintptr_t)ctx[C_SIN];
-  const float *cosF = (const float *)(uintptr_t)ctx[C_COSF];
-  const float *sinF = (const float *)(uintptr_t)ctx[C_SINF];
+  const float *cosF = (const float *)(uintptr_t)ctx[C_COS_F];
+  const float *sinF = (const float *)(uintptr_t)ctx[C_SIN_F];
   const double *tanK = (const double *)(uintptr_t)ctx[C_TAN];
   const double originX = entityX + rotC * offX - rotS * offY;
   const double originY = entityY + rotS * offX + rotC * offY;

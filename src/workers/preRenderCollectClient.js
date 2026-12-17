@@ -11,21 +11,9 @@ import { loadWasmKernel } from '../util/wasmKernel.js';
 import { COLLECT_TABLE_SLOTS } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 import { putColumn } from '../util/wasmColumnTable.js';
+import { COLLECT_SLOTS } from '../wasm/kernelTables.js';
 
 
-/** wasm/preRenderCollect.c's column table, slot for slot. */
-export const COLLECT_SLOTS = [
-  'list', 'listU32', 'tActive', 'tX', 'tY', 'tRotC', 'tRotS',
-  'sActive', 'sVisible', 'sHalfW', 'sHalfH', 'sSheet', 'sMask', 'cVisualRange',
-  'oY', 'oType', 'oIndex', 'oX', 'oPy', 'oRotC', 'oRotS', 'results',
-  'bActive', 'pX', 'pY', 'pRotC', 'pRotS', 'qX', 'qY', 'qRotC', 'qRotS', 'bInterpolate',
-  'sAnchorX', 'sAnchorY', 'sScaleX', 'sScaleY', 'sInherit', 'sFaceC', 'sFaceS',
-  'eLastTexture', 'eFrameW', 'eFrameH', 'eFrames',
-  // DX-WORLD3D: Transform.z and the collector's z column.
-  'tZ', 'oZ',
-  // ShadowCaster.active, which the walks of a frame with something in the air read (collect_sprites_aloft).
-  'cCasts',
-];
 /** The kernel's mode bits: the bodies' published poses, the foot-line sort key. */
 const COLLECT_MODE_BODIES = 1;
 const COLLECT_MODE_SORT_Y = 2;

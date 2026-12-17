@@ -7,6 +7,7 @@
 // workers still interleave (each spatial worker writes the rows of the entities it owns).
 
 import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
+import { PAINTER_SLOTS } from '../wasm/kernelTables.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -345,14 +346,6 @@ function keyedUpdateRows(pixiExtra, n) {
   return Math.max(n | 0, pixiExtra.updateRows | 0);
 }
 
-/**
- * A painter state's arrays (W10 `painterRadix.wasm`), in the order of the kernel's table (painterRadix.c P_*):
- * the JS painter state's order, scratch, moved, merge (u32 per row), prevKey (u32 per slot), slotMoved (u8 per
- * slot), runHeads (u32 per row) and runLen (u32 per slot) (createPainterState, tests/reference/painterJs.mjs), then
- * the kernel's histograms (PAINTER_HIST_WORDS u32, the JS radix's radixHist4) and its two ordinal buffers (u32 per
- * row).
- */
-export const PAINTER_SLOTS = ['order', 'scratch', 'moved', 'merge', 'prevKey', 'slotMoved', 'runHeads', 'runLen', 'hist', 'ordsA', 'ordsB'];
 /** painterRadix.c HIST_WORDS: three 11-bit histograms. */
 export const PAINTER_HIST_WORDS = 6144;
 

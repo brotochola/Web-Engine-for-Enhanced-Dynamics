@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { toolchainCandidates } from '../../scripts/buildWasm.mjs';
+import { KERNEL_HEADERS, kernelHeaderText } from '../../scripts/kernelHeaders.mjs';
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const asanResults = path.join(repoRoot, 'tests', 'results', 'asan');
@@ -96,19 +97,27 @@ function sourceText(source, rev) {
   return execFileSync('git', ['-C', repoRoot, 'show', `${rev}:${source}`], { encoding: 'utf8', maxBuffer: 64 << 20 });
 }
 
-/** The headers the sources include in quotes, and those that these include, as repo paths. */
+/**
+ * The headers the sources include in quotes, and those that these include, as repo paths; `generated`: the column
+ * tables' (gen/, which scripts/kernelHeaders.mjs writes and git does not hold), by name.
+ */
 function includedHeaders(sources, rev) {
   const found = [];
+  const generated = [];
   const read = [...sources];
   for (const source of read) {
     for (const [, name] of sourceText(source, rev).matchAll(/^#include "([^"]+)"/gm)) {
+      if (name.startsWith('gen/')) {
+        if (!generated.includes(name)) generated.push(name);
+        continue;
+      }
       const header = path.posix.join(path.posix.dirname(source), name);
       if (found.includes(header)) continue;
       found.push(header);
       read.push(header);
     }
   }
-  return found;
+  return { found, generated };
 }
 
 /** A revision's short hash (the build directory's name). */
@@ -118,13 +127,14 @@ export function revHash(rev) {
 
 /**
  * Build kernel `name` from `sources` (repo paths) at revision `rev` (null: the working tree) with ASan, unless the
- * build directory already holds a build of the same inputs. The headers the sources include are copied beside them.
- * @param {{ name: string, sources: string[], exports: string[], rev?: string | null,
+ * build directory already holds a build of the same inputs. The headers the sources include are copied beside them,
+ * and the column tables' written from `tables` (that revision's src/wasm/kernelTables.js) into gen/.
+ * @param {{ name: string, sources: string[], exports: string[], rev?: string | null, tables?: object | null,
  *   log?: (s: string) => void }} spec
  * @returns {{ name: string, dir: string, mjs: string, wasm: string, rev: string | null, srcDir: string, built: boolean,
  *   sources: Array<{ repoPath: string, file: string }> }}
  */
-export function buildAsanKernel({ name, sources, exports, rev = null, log = () => {} }) {
+export function buildAsanKernel({ name, sources, exports, rev = null, tables = null, log = () => {} }) {
   const tag = rev ? `${name}@${revHash(rev)}` : name;
   const dir = path.join(asanResults, tag);
   const srcDir = path.join(dir, 'src');
@@ -137,12 +147,18 @@ export function buildAsanKernel({ name, sources, exports, rev = null, log = () =
     if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) fs.writeFileSync(file, text);
     return { repoPath, file };
   });
-  const headerFiles = includedHeaders(sources, rev).map((repoPath) => {
-    const file = path.join(srcDir, path.basename(repoPath));
-    const text = sourceText(repoPath, rev);
+  const headers = includedHeaders(sources, rev);
+  const write = (file, text) => {
     if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) fs.writeFileSync(file, text);
     return file;
-  });
+  };
+  const headerFiles = headers.found.map((repoPath) => write(path.join(srcDir, path.basename(repoPath)), sourceText(repoPath, rev)));
+  if (headers.generated.length) fs.mkdirSync(path.join(srcDir, 'gen'), { recursive: true });
+  for (const name of headers.generated) {
+    const spec = KERNEL_HEADERS.find((h) => `gen/${h.header}` === name);
+    if (!spec || !tables) throw new Error(`asanBuild: ${name} needs scripts/kernelHeaders.mjs and the revision's kernelTables.js`);
+    headerFiles.push(write(path.join(srcDir, 'gen', spec.header), kernelHeaderText(spec, tables)));
+  }
   const tools = findEmsdk();
   // memalign: a region the product aligns to its cache line (a placed memory checks it) gets the same alignment here.
   const exported = ['_malloc', '_memalign', '_free', ...exports.map((e) => `_${e}`)];

@@ -13,7 +13,9 @@
  * pinned flags, wasm-ld links it with the shared memory imported, wasm-opt optimizes it and keeps
  * only the name section (so Chrome profiles name the functions). Every built module must pass the
  * kernel rules in scripts/wasmKernelRules.mjs: one import (the shared memory), only the listed
- * function exports, no start function, globals, data, tables or own memory.
+ * function exports, no start function, globals, data, tables or own memory. Before it compiles, it
+ * writes the kernels' column tables (src/wasm/kernelTables.js) as C into wasm/gen/
+ * (scripts/kernelHeaders.mjs; gitignored).
  *
  * The toolchain is the emsdk the Box2D build already uses, found the way
  * Box2d_3.2_C_-_liquidfun/weedjs/build_for_weed.bat finds it: the sibling repo's emsdk\, then
@@ -26,6 +28,8 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 import { kernelRuleProblems } from './wasmKernelRules.mjs';
+import { writeKernelHeaders } from './kernelHeaders.mjs';
+import * as kernelTables from '../src/wasm/kernelTables.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = path.join(root, 'wasm', 'modules.json');
@@ -151,6 +155,9 @@ function main() {
   console.log(`  ${versions.clangVersion}`);
   console.log(`  ${versions.optVersion}`);
   for (const w of versions.warnings) console.warn(`  warning: ${w} (bytes may differ)`);
+
+  // F4: the kernels' column tables, from src/wasm/kernelTables.js (wasm/gen/ is gitignored).
+  writeKernelHeaders(path.join(root, 'wasm', 'gen'), kernelTables);
 
   const workRoot = path.join(root, 'tests', 'results', 'wasm-build');
   let failed = 0;

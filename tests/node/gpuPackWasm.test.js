@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 import { GPU_KEYED_CASTER_FLOATS, frameWordFloat } from '../../src/render/gpuQueueLayout.js';
 import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
-import { bindGpuPack, GPU_PACK_COLUMNS, packKeyedCastersScanWasm } from '../../src/render/gpuPackClient.js';
+import { bindGpuPack, packKeyedCastersScanWasm } from '../../src/render/gpuPackClient.js';
+import { GPU_PACK_COLUMNS } from '../../src/wasm/kernelTables.js';
 
 // E-76 W9: the kernel reads the queue through a column table the client writes once per set of columns (tableFor), and
 // the client declines (-1) a call whose columns or destination are outside the memory. On the keyed caster scan:

@@ -10,20 +10,8 @@ import {
   CASTER_WAY_RECORD_WORDS, GPU_CASTER_WAY_UPDATE_WORDS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS, POSE_BLOCKS,
 } from './gpuQueueLayout.js';
 import { engineWasmUrl } from '../wasm/engine.js';
+import { GPU_PACK_COLUMNS } from '../wasm/kernelTables.js';
 
-/** The queue columns the kernel reads, in its column-table order (wasm/gpuPack.c). */
-export const GPU_PACK_COLUMNS = [
-  'x', 'y', 'scaleX', 'scaleY', 'rotC', 'rotS', 'alpha', 'tint', 'textureId', 'anchorX', 'anchorY',
-  'tileMulX', 'tileMulY', 'tileOffsetU', 'tileOffsetV', 'shadowH', 'shadowOffX', 'shadowOffY',
-  // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord), optional: a
-  // queue without them packs its textures.
-  'animStart', 'animWord',
-  // DX-GPUANIM phase 6: the instances of a row the GPU expands (renderQueueLayout's pieces), optional: the by-row keyed
-  // pack reads it only in a frame whose emit wrote it (keyed.pieces).
-  'pieces',
-  // DX-WORLD3D 1b: the rows' height above the floor (renderQueueLayout's z): the by-row poses' lift (keyed_pose_diff).
-  'z',
-];
 /** DX-GPUANIM phase 4: the columns a queue may lack (its table slot then 0). */
 const OPTIONAL_COLUMNS = new Set(['animStart', 'animWord', 'pieces']);
 

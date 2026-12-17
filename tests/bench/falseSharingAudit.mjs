@@ -545,7 +545,7 @@ async function renderQueueRegionMap(L) {
   const sb = await import(src('src/util/sceneSharedBuffers.js'));
   const mm = await import(src('src/util/wasmMemoryMap.js'));
   const { GPU_PACK_TABLE_SLOTS, LIGHT_STATE_BYTES, LIGHT_PACK_TABLE_SLOTS, LIGHT_PACK_RESULTS_BYTES } = await import(src('src/util/renderQueueMemory.js'));
-  const { GPU_PACK_COLUMNS } = await import(src('src/render/gpuPackClient.js'));
+  const { GPU_PACK_COLUMNS } = await import(src('src/wasm/kernelTables.js'));
   const { gpuIndexedStaticRows } = await import(src('src/render/gpuQueueLayout.js'));
   const restore = muteConsole();
   let spec;

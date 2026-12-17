@@ -8,10 +8,10 @@ import assert from 'node:assert/strict';
 import { NavGrid } from '../../src/core/navGrid.js';
 import { NavScratch, searchAstar } from '../reference/navAstar.mjs';
 import { createNavigationMemory } from '../../src/util/navigationMemory.js';
-import { FLOWFIELD_SLOTS } from '../../src/workers/navFlowfieldClient.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { initWorker, loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { buildMaze, COLS, ROWS } from '../bench/stressScenes/astarStress/astarMaze.js';
+import { FLOWFIELD_SLOTS } from '../../src/wasm/kernelTables.js';
 
 async function setup(gridWidth, gridHeight, walls, maxPathLength = 1024) {
   const navigation = { enabled: true, cellSize: 32, maxFlowfields: 1, maxPaths: 4, maxPathLength, maxProcessingMsPerFrame: 8 };

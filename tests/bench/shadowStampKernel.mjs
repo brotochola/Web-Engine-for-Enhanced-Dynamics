@@ -24,11 +24,12 @@
  */
 import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
-import { STAMP_SLOTS, writeStampLights } from '../../src/render/shadowStampClient.js';
+import { writeStampLights } from '../../src/render/shadowStampClient.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { layoutRegions, NULL_GUARD_BYTES, STAMP_LIGHT_DOUBLES, stampNearPairs } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from './benchMath.js';
 import { parsePredatorFixture } from './predatorFixtureParse.mjs';
+import { STAMP_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const SLOT = Object.fromEntries(STAMP_SLOTS.map((name, k) => [name, k]));
 

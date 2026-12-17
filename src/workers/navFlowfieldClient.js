@@ -7,12 +7,9 @@
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { NAV_MAX_BUCKETS, NAV_TABLE_SLOTS } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
+import { FLOWFIELD_SLOTS } from '../wasm/kernelTables.js';
 
 
-/** wasm/navFlowfield.c's column table, slot for slot. */
-export const FLOWFIELD_SLOTS = ['walk', 'width', 'height', 'maxDist', 'state', 'dist', 'dir', 'next', 'prev', 'head', 'sums', 'quotient', 'out',
-  // E-207: astar_path's
-  'aG', 'aF', 'aCame', 'aGen', 'aHeap', 'aPos', 'aPath', 'aPathMax', 'aSearch', 'aKey'];
 if (FLOWFIELD_SLOTS.length > NAV_TABLE_SLOTS) throw new Error('navFlowfield: the column table outgrew its region');
 const SLOT = Object.fromEntries(FLOWFIELD_SLOTS.map((name, k) => [name, k]));
 

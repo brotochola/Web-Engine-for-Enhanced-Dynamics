@@ -48,13 +48,13 @@ async function imports(ctx) {
     'src/components/decorationComponent.js', 'src/components/bulletComponent.js',
     'src/components/lightEmitter.js', 'src/core/layer.js', 'src/render/renderQueueLayout.js', 'src/render/gpuQueueLayout.js',
     'src/util/renderQueueMemory.js', 'src/util/wasmMemoryMap.js', 'src/render/liquidFunRender.js',
-    'src/workers/preRenderEmitClient.js', 'tests/bench/workerHarness.mjs', 'src/render/gpuPackClient.js',
+    'src/workers/preRenderEmitClient.js', 'tests/bench/workerHarness.mjs', 'src/wasm/kernelTables.js',
   ].map((p) => ctx.importRepo(p)));
-  const [tr, sr, sc, dc, bc, le, layer, rql, gql, rqm, map, lfr, client, harness, pack] = mods;
+  const [tr, sr, sc, dc, bc, le, layer, rql, gql, rqm, map, lfr, client, harness, tables] = mods;
   return {
     Transform: tr.Transform, SpriteRenderer: sr.SpriteRenderer, ShadowCaster: sc.ShadowCaster,
     DecorationComponent: dc.DecorationComponent, BulletComponent: bc.BulletComponent,
-    LightEmitter: le.LightEmitter, Layer: layer.Layer, rql, gql, rqm, map, lfr, client, harness, pack,
+    LightEmitter: le.LightEmitter, Layer: layer.Layer, rql, gql, rqm, map, lfr, client, harness, tables,
   };
 }
 
@@ -102,7 +102,7 @@ function pixiExtraSpec(S, emit, maxItems) {
   const keyRows = emit.pixiKeyed
     ? S.gql.gpuIndexedStaticRows((emit.entities | 0) + (emit.keyedDecorations | 0) + (emit.keyedLiquidFun | 0) + (maxItems | 0))
     : 0;
-  return { glowRows: emit.pixiGlowRows | 0, tableSlots, tableBytes: tableSlots * S.pack.GPU_PACK_COLUMNS.length * 4, keyRows };
+  return { glowRows: emit.pixiGlowRows | 0, tableSlots, tableBytes: tableSlots * S.tables.GPU_PACK_COLUMNS.length * 4, keyRows };
 }
 
 /** DX-ONEPATH decision 2: the bytes of textureMetadata()'s tables in the emit's region (-1 in a revision before it). */
@@ -146,7 +146,7 @@ async function setup(ctx, S, o) {
   const queueBytes = S.rql.computeBufferSize(maxItems);
   const gpuQueueBytes = S.gql.computeGpuQueueBufferSize(caps);
   const product = S.rqm.createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emitSpec, null, false, collect);
-  const tableBytes = S.rqm.GPU_PACK_TABLE_SLOTS * S.pack.GPU_PACK_COLUMNS.length * 4;
+  const tableBytes = S.rqm.GPU_PACK_TABLE_SLOTS * S.tables.GPU_PACK_COLUMNS.length * 4;
   // The product's whole map (its keyed marks and held textures too); a revision older than renderQueueMemoryMap, the
   // wasmMemoryMap regions alone.
   const map = S.rqm.renderQueueMemoryMap

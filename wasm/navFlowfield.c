@@ -18,34 +18,8 @@
 
 #define INLINE static inline __attribute__((always_inline))
 
-/* u32 slots of the table (FLOWFIELD_SLOTS in src/workers/navFlowfieldClient.js, in the same order). */
-enum {
-  T_WALK,     /* u8 per cell: NavGrid's walkability, 0 = blocked */
-  T_WIDTH,    /* gridWidth */
-  T_HEIGHT,   /* gridHeight */
-  T_MAX_DIST, /* scratch.maxDistance: the last bucket */
-  T_STATE,    /* u8 per cell: S_* */
-  T_DIST,     /* u16 per cell: scratch.distance */
-  T_DIR,      /* u8 per cell: scratch.direction (DIRECTION) */
-  T_NEXT,     /* i32 per cell: the bucket lists, toward the tail */
-  T_PREV,     /* i32 per cell: toward the head */
-  T_HEAD,     /* i32 per bucket, maxDistance + 1 */
-  T_SUMS,     /* u32 per cell: the smoothing's row sums */
-  T_QUOTIENT, /* i8, QUOTIENT_BYTES: the smoothing's rounded quotients */
-  T_OUT,      /* i8 pairs per cell: the smoothed vectors (scratch.smoothedVectors) */
-  /* E-207: astar_path's (navAstar.js's searchAstar) */
-  T_A_G,        /* u32 per cell: the cost from the start (heapGCost) */
-  T_A_F,        /* u32 per cell: g plus the octile estimate (heapFCost) */
-  T_A_CAME,     /* u32 per cell: the cell it was reached from (cameFrom) */
-  T_A_GEN,      /* u32 per cell: 2 * search open, 2 * search + 1 closed (stamp, inOpenSet) */
-  T_A_HEAP,     /* u32 per cell: the open set's heap (heapCell) */
-  T_A_POS,      /* u32 per cell: a cell's place in the heap (heapPos) */
-  T_A_PATH,     /* u32 per path cell: the path, origin first (pathResult) */
-  T_A_PATH_MAX, /* the path's room: maxPathLength */
-  T_A_SEARCH,   /* the search counter the generations come from (written here) */
-  T_A_KEY,      /* u32 per heap place: the f of the cell there, so the sifts compare without a second load */
-  T_SLOTS
-};
+/* The column table: FLOWFIELD_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/navFlowfieldTable.h"
 
 #define S_WALL 1u    /* walkability 0 */
 #define S_SETTLED 2u /* scratch.isVisited */

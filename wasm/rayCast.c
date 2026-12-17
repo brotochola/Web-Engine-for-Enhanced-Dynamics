@@ -6,19 +6,8 @@
    (rayScreen.h): in a crowd, most.
    Every column is a byte offset into the engine block, from the table (src/core/rayClient.js). */
 
-enum {
-  G_INV_CELL, G_INV_CELL_HIGH, /* a value, f64: 1 / the cell's size */
-  G_CELL, G_CELL_HIGH,         /* a value, f64: the cell's size */
-  G_SKIN_SLOP, G_SKIN_SLOP_HIGH, /* a value, f64: Box2D's linear slop (Ray._skinSlop) */
-  G_COLS, G_ROWS, G_CELL_BYTES, ENTITIES, /* values */
-  G_GRID, /* the grid's first cell: [count:u8, pad:3, ids × maxEntitiesPerCell] per cell (u16, u32 with wideIds) */
-  T_ACTIVE, T_X, T_Y, T_ROT_C, T_ROT_S,
-  C_ACTIVE, C_SHAPE, C_LAYER, C_OFF_X, C_OFF_Y, C_RADIUS, C_WIDTH, C_HEIGHT,
-  C_POLY_COUNT, C_FIXTURE_COUNT, C_PVX, C_PVY, C_PNX, C_PNY,
-  F_ACTIVE, F_NEXT, F_VERT_COUNT, F_VX, F_VY, F_NX, F_NY, F_HEAD, F_MAX,
-  P_XY, P_BEGIN, P_COUNT, P_LOOP,
-  SLOT_COUNT
-};
+/* The column table: RAY_TABLE_COLUMNS in src/wasm/kernelTables.js, each slot's meaning written there. */
+#include "gen/rayCastTable.h"
 
 #include "rayShapes.h"
 #include "rayScreen.h"

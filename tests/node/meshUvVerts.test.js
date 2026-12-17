@@ -25,13 +25,7 @@ import {
 import { MESH_UV_FILL_FLOATS, packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { MeshUvFillBatch } from '../../src/render/meshUvFillBatch.js';
 import {
-  bindMeshCorners,
-  MESH_CORNER_SLOTS,
-  rewriteVertsWasm,
-  rewrittenFirstIndex,
-  rewrittenFirstRow,
-  rewrittenPastIndex,
-  rewrittenPastRow,
+  bindMeshCorners, rewriteVertsWasm, rewrittenFirstIndex, rewrittenFirstRow, rewrittenPastIndex, rewrittenPastRow,
 } from '../../src/render/meshCornersClient.js';
 import { MESH_NO_TEXTURE } from '../../src/components/meshRenderer.js';
 import { SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
@@ -39,6 +33,7 @@ import { layoutRegions } from '../../src/util/wasmMemoryMap.js';
 import { expandMeshUvVerts, rewriteMeshUvVerts } from '../reference/meshUvVerts.mjs';
 import { rng } from '../helpers/meshCornerFrames.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { MESH_CORNER_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const shader = (name) => readEngineShader(name);
 const F = MESH_UV_VERT_FLOATS;

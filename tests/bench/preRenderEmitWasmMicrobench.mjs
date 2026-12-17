@@ -53,6 +53,7 @@ import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } 
 import { bindPoseColumns, coreComponentData, emitSpec, initWorker, loadWorker } from './workerHarness.mjs';
 import { machineState, warmWasm } from './wasmKernelHelpers.mjs';
 import * as emitClient from '../../src/workers/preRenderEmitClient.js';
+import { EMIT_SLOTS } from '../../src/wasm/kernelTables.js';
 import { clockRate } from '../../src/util/animationClock.js';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -89,7 +90,7 @@ const { layoutRegions, NULL_GUARD_BYTES } = memoryMap;
 const TEXTURE_REGION = typeof emitClient.placeEmitTextureTables === 'function';
 
 /** preRenderEmit.c's table, slot for slot. */
-const SLOTS = emitClient.EMIT_SLOTS;
+const SLOTS = EMIT_SLOTS;
 const F_SORT_KEY = 1;
 const F_Y_SORT = 2;
 const F_TILES_DIRTY = 4;
