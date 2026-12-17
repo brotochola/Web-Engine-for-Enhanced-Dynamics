@@ -191,11 +191,9 @@ test('every cast but castAll hits what the JavaScript hits, at the same distance
   }
 });
 
-test('by a body outside the world rectangle, every cast gives one answer, the kernel\'s the JavaScript\'s', {
-  todo: 'N-679: castWithInfo enters the grid by its maxDist (Infinity by default), not by the ray\'s length as the others ' +
-    'do, in the kernel as in the JavaScript: it hits a body outside on 2 rays that end before the world, where cast, ' +
-    'linecast and castAll miss',
-}, async (t) => {
+test('by a body outside the world rectangle, every cast gives one answer, the kernel\'s the JavaScript\'s', async (t) => {
+  // Before N-679's fix castWithInfo entered the grid by its maxDist (Infinity by default), in the kernel as in the
+  // JavaScript: it hit the body on the 2 rays that end before the world, which the other casts miss.
   const H = SIZE.rows * SIZE.cellSize;
   await connected({ ...SIZE, entities: 2, fixtures: 0, chainPoints: 0 }, (w) => {
     const v = w.views;

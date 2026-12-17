@@ -377,10 +377,9 @@ function outsideAnswers(t) {
   });
 }
 
-test('bodies outside the world rectangle: cast, linecast, castAll and castWithInfo give one answer', {
-  todo: 'N-679: castWithInfo enters the grid by its maxDist (Infinity by default), not by the ray\'s length as the others do: ' +
-    'it hits a body outside on 2 rays that end before the world, where cast, linecast and castAll miss',
-}, (t) => {
+test('bodies outside the world rectangle: cast, linecast, castAll and castWithInfo give one answer', (t) => {
+  // Before N-679's fix castWithInfo entered the grid by its maxDist (Infinity by default) where the others enter by the
+  // ray's length: it hit the body on the 2 rays that end before the world, which they miss.
   const differ = outsideAnswers(t)
     .filter(([, a]) => a.castWithInfo !== a.cast || a.linecast !== a.cast || a.castAll !== a.cast)
     .map(([name]) => name);
@@ -388,7 +387,7 @@ test('bodies outside the world rectangle: cast, linecast, castAll and castWithIn
 });
 
 test('bodies outside the world rectangle', {
-  todo: 'Ray walks the grid\'s cells only (a body outside is listed in the border cells): a ray that never crosses the grid misses it, in cast, linecast and castAll; castWithInfo finds it when the ray\'s line, past its end, would enter the grid (its entry test uses maxDist, Infinity by default, not the ray\'s length)',
+  todo: 'Ray walks the grid\'s cells only (a body outside is listed in the border cells): a ray that does not cross the grid within its length misses it, in every cast (5 of these 6 rays, which Box2D hits); whether a ray finds a body outside the world rectangle is the owner\'s choice',
 }, (t) => {
   const differ = outsideAnswers(t).filter(([, a]) => Object.values(a).some((e) => e !== a.box2d)).map(([name]) => name);
   assert.deepEqual(differ, []);
