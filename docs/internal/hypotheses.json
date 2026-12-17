@@ -32311,12 +32311,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2963"
+      ],
       "result": "",
       "id": "N-693",
       "kind": "correctness",
       "area": "bench-tools",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "liquidFunStressScene keeps renderer.maxVisibleRenderables at 20 000 while ?water=f scales LiquidFun's maxCount to 15 000 x f: at water=4 (the map's search) about two thirds of the particles are not drawn, so the renderer's load at that edge is understated (seen by the owner on the GTX WebGPU cell, 2026-12-17)",
       "aliases": [
         "liquidFun water cap",
@@ -59741,6 +59743,19 @@
       "text": "**kept-hygiene** Branch n692 (f9664fb8, main merged in) merged into main. Three behavioural tests through Pixi's real init and frame, each failing when its one-line wiring in src/render/pixi/customLayers.js is removed (checked on the branch, R-2958): tests/node/keyedCustomLayersPixi.test.js (a density layer whose mesh is empty gets _rtEmptyContainer), tests/node/meshLookAndSpawn.test.js (a look set at init on a MESH layer flips V as the backend needs; tests/helpers/meshLayerScene.mjs now takes a layer config and a before-init hook), new tests/node/computeLayerInit.test.js (the compute look source's uploadMethodId is 'external' and it is not collected). Suites on the merged tree: test:node 5071 pass, 0 fail (4 skipped); test:demos 227 pass. No run-time code changed: no measure needed.",
       "commits": [
         "66f10e4a"
+      ]
+    },
+    {
+      "id": "R-2963",
+      "date": "2026-12-17",
+      "time": "19:28",
+      "timeFrom": "recorded",
+      "title": "N-693: three map scenes size their render queue with their load knob (liquidFun, spotLight, stationarySpatialWide)",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** A tool fix (bench scenes only, no engine code). The capacity map's page logs (2026-12-17, GTX WebGL and WebGPU) show pre-render's \"Main render queue collector full\" in three map scenes, every one a fixed renderer.maxVisibleRenderables its load passes: liquidFunStress (20 000 at every water value searched; ?water=4 holds 60 000 particles), spotLightStress (4 000, at ?cars=4096) and stationarySpatialWide (8 000, at every value searched, 100 000 to 200 000: a 1920 x 1080 canvas sees ~21 000 of its grid at zoom 0.22, so the default 70 000 was clipped too). Now: liquidFun ceil(15 000 x water) + 5 000 (20 000 at water=1, as before), spotLight max(4 000, 2 x cars + props + 512) (4 000 at the default 48 cars), stationarySpatialWide entities + 64. After: one short run each (headless installed Chrome, 3 s warmup + 5 s, the runner forwards [PRE_RENDER] warnings) shows no \"collector full\" at water=4, cars=4096 (with shadowLights=4096&cone=1, the map's query) and entities=200000. Checked and left as they are: bulletStorm (12 000; bullets are not main-queue rows: no warning in its 7 map runs per backend, 75 000 to 150 000 bullets), particleEmit (60 000; particles are not queue rows: no warning in its map runs, 1 500 to 12 000 shots a tick), decoFixed (decorations are not queue rows since DX-GPUDECO, decorations drawn on the GPU; not a map scene), stationarySpatial (20 000; the camera at zoom 0.45 sees ~5 000 of its 100-column grid whatever ?entities is), queryChurn (no load knob). No other map scene logged the warning (lpcCrowd's page errors are the 2 048 MB engine-block limit, not this). The full suites were skipped (no test imports these scenes); the tests that scan tests/bench/stressScenes and ESLint pass. The map's cells for liquidFun, spotLight and stationarySpatialWide were taken with the clipped draw and are to be redone (the weekend session; the renderer's load at those edges was understated, the physics and spatial verdicts are not affected).",
+      "commits": [
+        "32c67075",
+        "ebbf3605"
       ]
     }
   ],
