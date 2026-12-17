@@ -226,7 +226,8 @@ import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import {
-  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, opaqueCanvasDepth16, opaqueFragmentsKept, opaquePassOn,
+  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, OPAQUE_KEYED_ROW_FLOATS, opaqueCanvasDepth16, opaqueFragmentsKept,
+  opaquePassOn,
 } from '../render/opaquePass.js';
 import {
   GPU_UNKNOWN, gpuClassOf, gpuVendorOf, offscreenWebglRendererName, webglRendererName, webgpuGpu,
@@ -2512,7 +2513,9 @@ class PixiRenderer extends AbstractWorker {
         // DX-ONEPATH: a keyed batch's statics as the GPU holds them, staged for a dense rewrite (a row a key), and its pose
         // records' copy for the scatter.
         + (keyed !== null ? (keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS : 0)
-        + (keyed !== null ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)),
+        + (keyed !== null ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)
+        // E-676: its opaque pass's rows (OPAQUE_KEYED_ROW_FLOATS a row on WebGL, fewer on WebGPU), copied and compared there.
+        + (keyed !== null ? maxItems * OPAQUE_KEYED_ROW_FLOATS : 0)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
