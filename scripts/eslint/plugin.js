@@ -4,6 +4,7 @@
  */
 import fieldsInConstructor from './fieldsInConstructor.js';
 import floatTableHighp from './floatTableHighp.js';
+import hoistedLoopReads from './hoistedLoopReads.js';
 import knownConfigKeys from './knownConfigKeys.js';
 import safeImportAlias from './safeImportAlias.js';
 
@@ -12,6 +13,7 @@ export default {
   rules: {
     'fields-in-constructor': fieldsInConstructor,
     'float-table-highp': floatTableHighp,
+    'hoisted-loop-reads': hoistedLoopReads,
     'known-config-keys': knownConfigKeys,
     'safe-import-alias': safeImportAlias,
   },

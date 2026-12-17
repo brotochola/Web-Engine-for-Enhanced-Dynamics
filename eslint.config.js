@@ -66,4 +66,30 @@ export default [
       ],
     },
   },
+  {
+    // H-19 (the collect hoist of the Math-allocation audit): these methods' loops read fields, static columns and optional
+    // chains from consts set before the loop.
+    files: ['src/workers/preRenderWorker.js'],
+    plugins: { weed },
+    rules: {
+      'weed/hoisted-loop-reads': ['error', { methods: { PreRenderWorker: ['_collectEntityGlowRows'] } }],
+    },
+  },
+  {
+    // Review R3: the six sync query kinds share one slot protocol, and every wait on it lives in box2dSyncSlotImpl.js. A
+    // private copy of the wait is how the six files drifted before.
+    files: [
+      'src/box2d/box2dCastRayAllImpl.js', 'src/box2d/box2dOverlapCircleImpl.js', 'src/box2d/box2dQueryAabbImpl.js',
+      'src/box2d/box2dRayCastImpl.js', 'src/box2d/liquidFunExtractImpl.js', 'src/box2d/liquidFunQueryImpl.js',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.object.name='Atomics'][callee.property.name=/^wait(Async)?$/]",
+          message: 'A sync query waits only through Box2dSyncSlot (box2dSyncSlotImpl.js), not on its own.',
+        },
+      ],
+    },
+  },
 ];

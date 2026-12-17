@@ -122,15 +122,8 @@ test('wait meter is reachable by the UMD impls that cannot import ESM', () => {
 // ------------------------------------------------------ the shared slot wait ---
 
 // Review R3: the six sync query kinds share one slot protocol, and every wait
-// on it lives in box2dSyncSlotImpl.js.
-const QUERY_IMPLS = [
-  'src/box2d/box2dCastRayAllImpl.js',
-  'src/box2d/box2dOverlapCircleImpl.js',
-  'src/box2d/box2dQueryAabbImpl.js',
-  'src/box2d/box2dRayCastImpl.js',
-  'src/box2d/liquidFunExtractImpl.js',
-  'src/box2d/liquidFunQueryImpl.js',
-];
+// on it lives in box2dSyncSlotImpl.js (no other query impl calls Atomics.wait:
+// the lint's, eslint.config.js).
 
 const QUERY_KINDS = [
   { facade: 'box2dQueryAabb.js', create: 'createQueryAabbSab', bind: 'bindQueryAabbSab', service: 'servicePendingQuery', call: 'm.box2dQueryAABB(0, 0, 1, 1, new Int32Array(4))', answer: () => 0 },
@@ -238,13 +231,6 @@ test('the slot wait keeps the original load/check/wait order, and meters only a 
   twice.slot.waitDoneSync(i32(STATUS_PENDING));
   assert.deepEqual(twice.counts, { loads: 3, waits: 2, clockReads: 2 });
   assert.equal(twice.meter.ms, 24);
-});
-
-test('only the slot waits: no query impl keeps a wait of its own', () => {
-  // A private copy of a wait is how the six files drifted before.
-  for (const impl of QUERY_IMPLS) {
-    assert.doesNotMatch(read(impl), /Atomics\.wait(Async)?\(/, `${impl} waits on its own; use Box2dSyncSlot`);
-  }
 });
 
 test('the physics host publishes IDLE_MS from its own loop', () => {

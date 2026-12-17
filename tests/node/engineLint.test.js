@@ -92,3 +92,48 @@ test('weed/safe-import-alias finds a cycle through other modules, and a let behi
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the config sends a read the glow collector\'s loop should hoist, and a query impl\'s own wait, to the lint', async () => {
+  const glow = [
+    "import { SpriteRenderer } from '../components/spriteRenderer.js';",
+    'export class PreRenderWorker {',
+    '  _collectEntityGlowRows(lights) {',
+    '    for (let li = 0; li < lights.length; li++) if (!this.skipCull && SpriteRenderer.boundsHalfW?.[lights[li]] > 0) this.collectRenderable(3, li);',
+    '  }',
+    '}',
+  ].join('\n');
+  const [hoist] = await eslint.lintText(glow, at('src/workers/preRenderWorker.js'));
+  assert.deepEqual(hoist.messages.map((m) => `${m.ruleId} ${m.messageId}`), [
+    'weed/hoisted-loop-reads field', 'weed/hoisted-loop-reads optional', 'weed/hoisted-loop-reads column',
+  ]);
+  const wait = 'function q(i32) { if (typeof Atomics.waitAsync !== \'function\') return; Atomics.wait(i32, 0, 0); }';
+  const [impl] = await eslint.lintText(wait, at('src/box2d/box2dRayCastImpl.js'));
+  // The call, not the test for waitAsync before it.
+  assert.deepEqual(impl.messages.map((m) => m.ruleId), ['no-restricted-syntax']);
+  // The slot itself waits.
+  const [slot] = await eslint.lintText(wait, at('src/box2d/box2dSyncSlotImpl.js'));
+  assert.deepEqual(slot.messages, []);
+});
+
+test('weed/hoisted-loop-reads lets a loop read what it writes, call methods, and read once in a for\'s init', async () => {
+  const lint = (code) => new ESLint({ cwd: root, overrideConfigFile: true, overrideConfig: [{ files: ['**/*.js'], plugins: { weed }, rules: { 'weed/hoisted-loop-reads': ['error', { methods: { W: ['walk', 'gone'] } }] } }] })
+    .lintText(code, at('src/planted.js'));
+  const code = [
+    'const TABLE = { k: 1 };',
+    'class W {',
+    '  walk(n) {',
+    '    for (let i = 0, end = this.count + TABLE.k; i < end; i++) {',
+    '      this.rows++;',
+    '      this.total += this.rows;',
+    '      this.emit(i, Math.max(i, n));',
+    '      const later = function () { return this.anything; };',
+    '      while (this.limit > i) i++;',
+    '      later();',
+    '    }',
+    '  }',
+    '}',
+  ].join('\n');
+  const [result] = await lint(code);
+  // this.limit is read by the inner loop and written by neither; 'gone' is not a method of W.
+  assert.deepEqual(result.messages.map((m) => `${m.line} ${m.messageId}`), ['2 missing', '9 field']);
+});

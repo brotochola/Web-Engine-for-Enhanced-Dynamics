@@ -9,7 +9,6 @@ import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { bootEmitWorker } from '../helpers/preRenderEmitBoot.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const preRender = readFileSync(join(root, 'src/workers/preRenderWorker.js'), 'utf8');
 const renderQueue = readFileSync(join(root, 'tests/bench/stressScenes/renderQueueStressScene.js'), 'utf8');
 const catalogRenderQueue = renderQueue.slice(
   0,
@@ -31,26 +30,8 @@ test('pre-render reads preRender.skipCull at init: unset is automatic, true alwa
   }
 });
 
-test('the glow collector reads skipCull and the bounds column once, outside its loop (H-19)', () => {
-  // Slice by the method DEFINITION, not a bare name: `collectVisibleAdobeAnimations(`
-  // also matches an earlier call site, and indexOf would then return an index before
-  // the start, producing an empty slice rather than a useful failure.
-  const glow = preRender.slice(
-    preRender.indexOf('_collectEntityGlow('),
-    preRender.indexOf('collectVisibleAdobeAnimations() {'),
-  );
-  assert.ok(glow.length > 0, 'glow collector slice must not be empty');
-  assert.match(glow, /const skipCull = this\.skipCull;/);
-  assert.match(glow, /const glowHalfW = SpriteRenderer\.boundsHalfW;/);
-  assert.match(glow, /glowHalfW\[i\]/);
-  // Against CODE, not prose. The H-19 comment quotes the removed
-  // `SpriteRenderer.boundsHalfW?.[i]` verbatim to explain what it replaced, and a
-  // naive doesNotMatch on the raw text flags that comment as a regression. The
-  // comment is worth keeping - so strip line comments and assert on what runs.
-  const glowCode = glow.replace(/^\s*\/\/.*$/gm, '');
-  assert.doesNotMatch(glowCode, /SpriteRenderer\.boundsHalfW\?\./);
-  assert.doesNotMatch(glowCode, /this\.skipCull\)/);
-});
+// That the glow collector reads skipCull and the bounds columns once, before its loop (H-19, the collect hoist), is the
+// lint's (weed/hoisted-loop-reads, eslint.config.js).
 
 test('gpu pack reuses one pack context', async () => {
   const pre = cloneWorker(await loadWorker('preRenderWorker.js', 'preRenderWorker'));
