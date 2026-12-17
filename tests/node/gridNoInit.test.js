@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { Grid } from '../../src/core/grid.js';
 
-test('getEntitiesInRadius returns empty when the grid was never initialized', { concurrency: false }, () => {
+test('Grid.overlapCircle and queryAABB find nothing when the grid was never initialized', { concurrency: false }, () => {
   const snapshot = {
     maxNeighbors: Grid.maxNeighbors,
     maxEntitiesPerCell: Grid.maxEntitiesPerCell,
@@ -13,9 +13,10 @@ test('getEntitiesInRadius returns empty when the grid was never initialized', { 
   };
   Grid.reset();
   try {
-    const box = Grid.getEntitiesInRadius(100, 100, 80);
-    assert.equal(box.count, 0);
-    assert.ok(box.entities);
+    const out = new Int32Array(8).fill(-7);
+    assert.equal(Grid.overlapCircle(100, 100, 80, out), 0);
+    assert.equal(Grid.queryAABB(0, 0, 100, 100, out), 0);
+    assert.deepEqual([...out], new Array(8).fill(-7), 'nothing written');
   } finally {
     Grid.maxNeighbors = snapshot.maxNeighbors;
     Grid.maxEntitiesPerCell = snapshot.maxEntitiesPerCell;

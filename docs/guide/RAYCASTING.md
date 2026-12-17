@@ -8,6 +8,14 @@ If you need to keep a result after another `Ray` call, pass an optional `out` ob
 
 `maxDist` defaults to `Infinity` (no limit). `cast` and `castAll` clip the ray at `maxDist`. `castWithInfo` does not clip: if the distance from start to end is greater than `maxDist` it returns a miss without casting.
 
+What a ray meets is what Box2D's casts meet on the same bodies (`tests/node/gridQueryParity.test.js` checks it):
+
+- **A shape that holds the ray's start** is passed over by `cast`, `castDir`, `castWithInfo`, the linecasts and `hasLineOfSight`, which answer what lies beyond it (as `Box2d.castRayClosest`); `castAll` lists it first, at distance `0` (as `Box2d.castRayAll`). A shooter standing in a bush sees past the bush; a ray from inside a wall sees what is behind the wall.
+- **A ray's end counts**: a shape whose surface is exactly at the end is hit.
+- **Bodies outside the world rectangle** are found, from inside the world or from outside it: the spatial grid lists such a body in its border cells, and a ray's walk goes along them.
+- **A polygon's skin** (`Collider.radius` on a polygon or a compound body, Box2D's rounded border) is part of the shape: a ray meets the rounded outline where Box2D's ray does, Box2D's linear slop (0.005 m, 0.5 px at the default 100 px a metre) inside the skin.
+- A ray ending on a shape's edge, or grazing a corner, may land on either side in float32; the parity test holds those few apart.
+
 ---
 
 ## API
@@ -38,20 +46,32 @@ const hit = Ray.castDir(x, y, Math.cos(angle), Math.sin(angle), 500);
 
 ### `Ray.castWithInfo(xFrom, yFrom, xTo, yTo, maxDist?, mask?, out?, excludeEntity?)`
 
-`excludeEntity` (default `-1`, none) is one entity index to ignore, usually the shooter. Returns `{ hit, entityIndex, distance, hitX, hitY, fixtureIndex }`. On a miss: `hit` is `false`, `entityIndex` and `fixtureIndex` are `-1`, `distance` is `Infinity`, and `hitX`/`hitY` are the end point `xTo`/`yTo`. `fixtureIndex` is the closest `ColliderFixture` slot, or `-1` if the hit is the primary collider shape (or a miss). Without `out`, the object is reused on the next `Ray.castWithInfo()` call. Compound bodies: the DDA still keys the **entity**; the fixture walk picks the closest extra polygon when `Collider.fixtureCount > 0`.
+`excludeEntity` (default `-1`, none) is one entity index to ignore, usually the shooter. Returns `{ hit, entityIndex, distance, hitX, hitY, fixtureIndex }`. On a miss: `hit` is `false`, `entityIndex` and `fixtureIndex` are `-1`, `distance` is `Infinity`, `hitX`/`hitY` are the end point `xTo`/`yTo`. `fixtureIndex` is the closest `ColliderFixture` slot, or `-1` if the hit is the primary collider shape (or a miss). Without `out`, the object is reused on the next `Ray.castWithInfo()` call. Compound bodies: the DDA still keys the **entity**; the fixture walk picks the closest extra polygon when `Collider.fixtureCount > 0`.
 
 ```javascript
 const r = Ray.castWithInfo(gun.x, gun.y, targetX, targetY);
 if (r.hit) {
   spawnBulletHole(r.hitX, r.hitY);
   damageEntity(r.entityIndex);
+  // A bounce: the ray's direction mirrored on the surface (Ray.hitNormal, below).
+  Ray.hitNormal(r);
+  const dx = targetX - gun.x;
+  const dy = targetY - gun.y;
+  const along = dx * r.normalX + dy * r.normalY;
+  bounceTo(r.hitX + dx - 2 * along * r.normalX, r.hitY + dy - 2 * along * r.normalY);
 }
 
 // Result storage you reuse. Create it once (module scope or onSpawned), never inside
 // tick(): a new object per call is the allocation `out` exists to avoid.
-const out = { hit: false, entityIndex: -1, distance: Infinity, hitX: 0, hitY: 0, fixtureIndex: -1 };
+const out = { hit: false, entityIndex: -1, distance: Infinity, hitX: 0, hitY: 0, fixtureIndex: -1, normalX: 0, normalY: 0 };
 Ray.castWithInfo(gun.x, gun.y, targetX, targetY, Infinity, 0xffffffff, out);
 ```
+
+---
+
+### `Ray.hitNormal(hit)`
+
+The unit normal of the surface at a `castWithInfo` hit, pointing out of the shape, as Box2D's `castRayClosest` gives it: a circle's radius, a box's or a polygon's side, a skin's rounded corner, a chain edge's outer side. Written into `hit.normalX`, `hit.normalY` (`0, 0` on a miss); returns `hit`. `castWithInfo` does not work it out (it would cost every cast about a fifth more): ask for it when the game uses it, in the same tick as the cast, before the entity moves.
 
 ---
 
@@ -136,6 +156,48 @@ Same as `linecastBetweenEntities` -- returns `{ blocked, entityIndex, distance }
 
 ---
 
+## Area queries on the grid (`Grid.queryAABB`, `Grid.overlapCircle`)
+
+`Ray`'s siblings for areas: they read the spatial grid on the calling thread, as `Ray` does, and wait for no worker. They
+take `Box2d.queryAABB`'s and `Box2d.overlapCircle`'s form (an `Int32Array` the caller keeps, a count back), so a query
+moves between Box2D and the grid by one word.
+
+| Call | Returns |
+| --- | --- |
+| `Grid.queryAABB(x0, y0, x1, y1, out, mask?)` | How many entities touch the box (its corners in either order) |
+| `Grid.overlapCircle(x, y, radius, out, mask?)` | How many entities touch the circle |
+
+```javascript
+import { GameObject, Grid, layerMask } from '@weed.js/engine';
+
+const ENEMIES = layerMask([2]);
+
+export class Mine extends GameObject {
+  onSpawned() {
+    this.near = new Int32Array(32);
+  }
+
+  tick() {
+    const count = Grid.overlapCircle(this.x, this.y, 40, this.near, ENEMIES);
+    if (count > 0) this.despawn();
+  }
+}
+```
+
+- Each entity is listed once. The count may exceed `out.length`; the first `out.length` are written. Nothing is allocated.
+- A collider is tested by its **shape**, as Box2D's overlap tests it (`tests/node/gridQueryParity.test.js` checks the two
+  give the same list): a circle, a turned box, a polygon with its skin (`Collider.radius`), each piece of a compound body,
+  a chain's segments. Touching counts; a shape within 0.05 px of the edge (Box2D's tolerance) may go either way. An entity
+  without an active collider (a sprite, a boid) is tested by its position.
+- `queryAABB` lists the shapes in the box, as Box2D's `overlap_box` does. `Box2d.queryAABB` lists the bodies whose
+  bounding box (with Box2D's margin) touches it: those and a few more.
+- `mask` is `Ray`'s layer mask (bit `collisionLayer`, default every layer). A mask of `0` sees nothing, as in Box2D's own
+  filter; `Box2d`'s queries read `0` as every layer.
+- Not tested: the target's `collisionMask` (Box2D also skips a body whose mask leaves out the query's category, layer 0
+  by default; the grid's queries have no category), and the grid lags physics by one or two frames.
+
+---
+
 ## Box2D ray and overlap queries (`Box2d`)
 
 These ask the physics worker (Box2D fixtures), not the spatial grid. The sync forms block with `Atomics.wait` and run on logic workers; the `Async` forms return a Promise and run on the main thread (the Scene) and on logic workers. Physics steps while logic runs, so a sync call that lands mid-step waits for the step to end: up to about one physics step a frame (a LiquidFun stress scene's logic waited 5.34 ms a frame for its queries, against 1.28 ms in v0.20.0). With many casts a frame, or a heavy physics step, use `castRayClosestBatch` (one wait for up to 4096 rays), an `Async` form (no wait; the hit comes in a later tick), a `NextFrame` form (no wait and nothing allocated: the hit comes to the entity's `onPhysicsQuery` the next frame, [Physics](./PHYSICS.md#queries-answered-next-frame-onphysicsquery)) or `Ray` above, which waits for no worker. [Physics](./PHYSICS.md#gameplay-queryaabb) has the rules, among them one form per query on a worker. `dx, dy` is a **displacement** from the origin, not an end point. `filter` is `{ categoryBits?, maskBits? }`; it is **not** the `Ray` layer `mask`.
@@ -194,7 +256,8 @@ The ray checks `(1 << (entity.collisionLayer & 31)) & mask` per entity -- one bi
 
 ## Internals
 
-- **DDA grid traversal**: rays step through spatial grid cells, only testing entities in cells the ray actually crosses.
+- **DDA grid traversal**: rays step through spatial grid cells, only testing entities in cells the ray actually crosses. The cells are held to the grid: outside the world rectangle the walk goes along the border cells, where the spatial workers list the bodies outside it.
+- **Every shape test meets a shape that holds the ray's start at 0** (Box2D's initial overlap, and the bullets' rule): the closest casts take only hits past 0, `castAll` keeps them. A compound body's piece that holds the start is passed over for a farther piece of the same body.
 - **Cell-exit early-out**: once the closest hit distance is not past the current cell's DDA exit boundary (`min(tMaxX, tMaxY)`), traversal stops. Valid because spatial workers insert each entity into **every** cell its AABB overlaps — a closer hit cannot appear in a later cell. Used in `_traverseGrid` and the inlined `cast` loop.
 - **Two internal functions**: `_checkCellEntities` (finds closest hit per cell) and `_collectCellHitsTopN` (keeps the closest `maxHits` hits for `castAll`).
 - **The casts run in WebAssembly** in the logic workers and the custom workers (`wasm/rayCast.c`, connected by `src/core/rayClient.js`): the same walk, filters and shape tests, and before them a test that discards the circles and boxes that are clearly off the ray four at a time. `hasLineOfSight` stops at the first blocker, so it answers as `!linecastBetweenEntities(a, b, mask).blocked` does, sooner. JavaScript still walks the grid for `castAll`, for a `linecast` that leaves out a list of entities, on the page, and in a scene without a spatial grid; the answers are the same.

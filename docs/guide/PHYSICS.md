@@ -371,8 +371,9 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
   no wait and nothing allocated. For queries every frame, WeedJS's own also run on the calling thread
   and wait for no worker: `Ray` ([RAYCASTING.md](./RAYCASTING.md)) casts against the colliders' shapes on the spatial
   grid, with a layer mask, and the neighbour lists (`this.getNeighbor(k)`, `Grid.getNeighbor(i, k)`:
-  [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)) say who is near an entity. Keep Box2D's for what those do not cover
-  (LiquidFun's particles, a query by box or circle).
+  [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)) say who is near an entity, and `Grid.queryAABB` / `Grid.overlapCircle`
+  (the same form as Box2d's, by the colliders' shapes: [RAYCASTING.md](./RAYCASTING.md#area-queries-on-the-grid-gridqueryaabb-gridoverlapcircle))
+  list who is in a box or a circle. Keep Box2D's for what those do not cover (LiquidFun's particles).
 - `Box2d.queryAABB` is Box2D fixtures. `Query.query` is ECS component bitmasks. Different systems.
 - Demo self-check: [`demos/box2dQueryAabbScene/box2dQueryAabbScene.js`](../../demos/box2dQueryAabbScene/box2dQueryAabbScene.js).
 

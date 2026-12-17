@@ -20,7 +20,8 @@ import { onSceneReset } from '../util/sceneReset.js';
 
 /** wasm/rayCast.c's column table, slot for slot. */
 export const RAY_TABLE_COLUMNS = [
-  'gInvCell', 'gInvCellHigh', 'gCell', 'gCellHigh', 'gCols', 'gRows', 'gCellBytes', 'entities', 'gGrid',
+  'gInvCell', 'gInvCellHigh', 'gCell', 'gCellHigh', 'gSkinSlop', 'gSkinSlopHigh', 'gCols', 'gRows', 'gCellBytes', 'entities',
+  'gGrid',
   'tActive', 'tX', 'tY', 'tRotC', 'tRotS',
   'cActive', 'cShape', 'cLayer', 'cOffX', 'cOffY', 'cRadius', 'cWidth', 'cHeight',
   'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny',
@@ -89,6 +90,7 @@ function columnTable(buffer) {
   const doubles = new Float64Array(t.buffer);
   doubles[SLOT.gInvCell / 2] = Grid.invCellSize;
   doubles[SLOT.gCell / 2] = Grid.cellSize;
+  doubles[SLOT.gSkinSlop / 2] = Ray._skinSlop;
   t[SLOT.gCols] = Grid.gridWidth;
   t[SLOT.gRows] = Grid.gridHeight;
   t[SLOT.gCellBytes] = Grid.cellByteSize;

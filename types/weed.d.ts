@@ -872,6 +872,9 @@ export interface RayHitInfo {
   hitY: number;
   /** ColliderFixture index, or −1 when the hit is the primary shape. */
   fixtureIndex?: number;
+  /** The unit normal of the surface at the hit, out of the shape (Box2D's castRayClosest normal), set by {@link Ray.hitNormal}; 0 on a miss. */
+  normalX?: number;
+  normalY?: number;
 }
 
 export interface RayLinecastResult {
@@ -964,11 +967,6 @@ export interface GridInitializeMetadata {
   maxNeighbors?: number;
   maxEntitiesPerCell?: number;
   rowsPerBlock?: number;
-}
-
-export interface GridRadiusQueryResult {
-  count: number;
-  entities: Uint16Array;
 }
 
 /**
@@ -3528,6 +3526,11 @@ export declare class Ray {
     out?: RayHitInfo | null,
     excludeEntity?: number
   ): RayHitInfo;
+  /**
+   * The unit normal of the surface at a {@link Ray.castWithInfo} hit, out of the shape (Box2D's castRayClosest normal), into
+   * `hit.normalX`, `hit.normalY` (0, 0 on a miss); returns `hit`. Asked of the hit: castWithInfo does not work it out.
+   */
+  static hitNormal<T extends RayHitInfo>(hit: T): T;
   static castAll(
     xFrom: number,
     yFrom: number,
@@ -3700,7 +3703,22 @@ export declare class Grid {
   static setNeighborCount(entityId: number, count: number): void;
   static setNeighbor(entityId: number, k: number, neighborId: number): void;
 
-  static getEntitiesInRadius(x: number, y: number, radius: number): GridRadiusQueryResult;
+  /**
+   * The entities whose shape touches the box (x0, y0)..(x1, y1) (either corners), each once, into `out`: Box2d.queryAABB's
+   * form, answered on the calling thread from the spatial grid (one or two frames behind physics), waiting for no worker.
+   * A collider is tested by its shape (Box2D's overlap with a box: a polygon's skin, a compound body's pieces, a chain's
+   * segments); an entity without an active collider by its position. Nothing is allocated.
+   * @param mask the collision layers it sees (bit `Collider.collisionLayer`, as Ray's mask; 0 sees none)
+   * @returns how many entities touch the box (it may exceed `out.length`; the first `out.length` are written)
+   */
+  static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array, mask?: number): number;
+  /**
+   * The entities whose shape touches the circle, each once, into `out`: Box2d.overlapCircle's form, answered as
+   * {@link Grid.queryAABB} is.
+   * @param mask the collision layers it sees (0 sees none)
+   * @returns how many entities touch the circle (it may exceed `out.length`)
+   */
+  static overlapCircle(x: number, y: number, radius: number, out: Int32Array, mask?: number): number;
 
   static get cellSleepingData(): Uint8Array | null;
   static getCellSleeping(cellIndex: number): number;
