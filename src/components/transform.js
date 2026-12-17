@@ -34,7 +34,7 @@ import {
 import { onSceneReset } from '../util/sceneReset.js';
 
 // E-474: the pose setters' imports as module consts, which TurboFan folds (an import is a cell it loads and hole-checks
-// at each use). Every one of these modules imports nothing that leads back here (importAliases.test.js).
+// at each use). Every one of these modules imports nothing that leads back here (the lint's weed/safe-import-alias).
 const SETTER_ARGS = SETTER_ARGSImport;
 const SETTER_ARGS64 = SETTER_ARGS64Import;
 const HAS_BODY = HAS_BODYImport;

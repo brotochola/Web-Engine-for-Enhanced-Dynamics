@@ -192,7 +192,7 @@ export class Mine extends GameObject {
 - `queryAABB` lists the shapes in the box, as Box2D's `overlap_box` does. `Box2d.queryAABB` lists the bodies whose
   bounding box (with Box2D's margin) touches it: those and a few more.
 - `mask` is `Ray`'s layer mask (bit `collisionLayer`, default every layer). A mask of `0` sees nothing, as in Box2D's own
-  filter; `Box2d`'s queries read `0` as every layer.
+  filter and `Box2d`'s queries (`maskBits: 0`).
 - Not tested: the target's `collisionMask` (Box2D also skips a body whose mask leaves out the query's category, layer 0
   by default; the grid's queries have no category), and the grid lags physics by one or two frames.
 
@@ -200,7 +200,7 @@ export class Mine extends GameObject {
 
 ## Box2D ray and overlap queries (`Box2d`)
 
-These ask the physics worker (Box2D fixtures), not the spatial grid. The sync forms block with `Atomics.wait` and run on logic workers; the `Async` forms return a Promise and run on the main thread (the Scene) and on logic workers. Physics steps while logic runs, so a sync call that lands mid-step waits for the step to end: up to about one physics step a frame (a LiquidFun stress scene's logic waited 5.34 ms a frame for its queries, against 1.28 ms in v0.20.0). With many casts a frame, or a heavy physics step, use `castRayClosestBatch` (one wait for up to 4096 rays), an `Async` form (no wait; the hit comes in a later tick), a `NextFrame` form (no wait and nothing allocated: the hit comes to the entity's `onPhysicsQuery` the next frame, [Physics](./PHYSICS.md#queries-answered-next-frame-onphysicsquery)) or `Ray` above, which waits for no worker. [Physics](./PHYSICS.md#gameplay-queryaabb) has the rules, among them one form per query on a worker. `dx, dy` is a **displacement** from the origin, not an end point. `filter` is `{ categoryBits?, maskBits? }`; it is **not** the `Ray` layer `mask`.
+These ask the physics worker (Box2D fixtures), not the spatial grid. The sync forms block with `Atomics.wait` and run on logic workers; the `Async` forms return a Promise and run on the main thread (the Scene) and on logic workers. Physics steps while logic runs, so a sync call that lands mid-step waits for the step to end: up to about one physics step a frame (a LiquidFun stress scene's logic waited 5.34 ms a frame for its queries, against 1.28 ms in v0.20.0). With many casts a frame, or a heavy physics step, use `castRayClosestBatch` (one wait for up to 4096 rays), an `Async` form (no wait; the hit comes in a later tick), a `NextFrame` form (no wait and nothing allocated: the hit comes to the entity's `onPhysicsQuery` the next frame, [Physics](./PHYSICS.md#queries-answered-next-frame-onphysicsquery)) or `Ray` above, which waits for no worker. [Physics](./PHYSICS.md#gameplay-queryaabb) has the rules, among them one form per query on a worker. `dx, dy` is a **displacement** from the origin, not an end point. `filter` is `{ categoryBits?, maskBits? }` (default `1` and `0xFFFFFFFF`; a `0` in either sees nothing, as Box2D reads it); it is **not** the `Ray` layer `mask`.
 
 | Call | Returns |
 | --- | --- |

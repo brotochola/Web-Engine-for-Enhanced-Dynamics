@@ -1,12 +1,13 @@
 /** DX-SUNNIGHT: the night's own light and the scene's hour-to-color table, on the real Sun and the shipped shaders. */
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { Sun } from '../../src/core/sun.js';
 import { shaderWithFlag } from '../../src/render/faceMap.js';
 import { Scene } from '../../src/core/scene.js';
 import { SUN_DEFAULTS } from '../../src/util/configDefaults.js';
+import { PixiLighting } from '../../src/render/pixi/lighting.js';
+import { Container, TextureSource } from '../../src/vendor/pixi.min.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const NIGHT = { intensity: 0.3, color: 0x5473f2, from: 0.4, to: 0.1 };
@@ -151,8 +152,6 @@ test('sun.maxElevation (radians) is how high the day cycle takes the sun; left o
 test('both lighting shaders add the night term, and the WGSL struct lists what the uniform group does, in order', () => {
   const glsl = readEngineShader('lightingBasic.frag.glsl');
   const wgsl = readEngineShader('lightingBasic.wgsl');
-  // N-256 PW-6: the light pass's uniforms are src/render/pixi/lighting.js's.
-  const pixi = fs.readFileSync(new URL('../../src/render/pixi/lighting.js', import.meta.url), 'utf8');
   assert.match(glsl, /totalLight \+= vec3\(uNightR, uNightG, uNightB\)/);
   assert.match(wgsl, /totalLight \+= vec3<f32>\(uniforms\.uNightR, uniforms\.uNightG, uniforms\.uNightB\)/);
   const fields = (source) => [...source.match(/struct LightingUniforms \{([^}]*)\}/)[1].matchAll(/^\s*(u\w+):/gm)].map((m) => m[1]);
@@ -168,15 +167,30 @@ test('both lighting shaders add the night term, and the WGSL struct lists what t
     fields(flags(wgsl, true)),
     [...names, 'uFaceLight', 'uFaceSun', 'uNormalShade', 'uSunMapK', 'uSunMapRect', 'uSelfShadow', 'uLampAtlas', 'uWalls', 'uFloorRelief'],
   );
-  const start = pixi.indexOf('uCameraPos:');
-  const end = pixi.indexOf('\n      },\n', start);
-  const declared = [...pixi.slice(start, end).matchAll(/^\s*(u\w+):/gm)].map((m) => m[1]);
-  assert.deepEqual(declared, names, 'Pixi lays the buffer out in the group order');
-  const added = ['uFaceLight', 'uFaceSun', 'uNormalShade', 'uSunMapK', 'uSunMapRect', 'uSelfShadow', 'uLampAtlas', 'uWalls', 'uFloorRelief'].map((name) =>
-    pixi.indexOf(`lightingResources.uniforms.${name} =`),
-  );
-  assert.ok(added.every((at, k) => at > end && (k === 0 || at > added[k - 1])), 'the worker adds the optional ones in that order');
+  // Pixi lays the uniform buffer out in the order the light pass (N-256 PW-6: src/render/pixi/lighting.js) declares it.
+  assert.deepEqual(lightPassUniforms(false, false), names, 'no option');
+  assert.deepEqual(lightPassUniforms(true, false), fields(facesOnly), 'faces');
+  assert.deepEqual(lightPassUniforms(true, true), fields(flags(wgsl, true)), 'every option');
 });
+
+/** The light pass's uniform names in order, made on a stand-in renderer: faces alone, or with every option after them. */
+function lightPassUniforms(faces, rest) {
+  const worker = {
+    config: { lighting: {} }, maxLights: 8, _useWebGpu: true, canvasWidth: 64, canvasHeight: 32, lightingResolution: 1,
+    baseAmbient: 0.2, _groundInvScaleY: 1, _heightScaleY: 1, _facesOn: faces, _sunMapOn: rest, _selfShadowOn: rest,
+    _lampMapOn: rest, entitiesBatch: { gbuf: rest }, pixiApp: { stage: new Container() }, liquidFunMaxCount: 0,
+    _engineShaders: { lightingFrag: readEngineShader('lightingBasic.wgsl') }, _registerLayerDisplayObject() {},
+  };
+  const lighting = new PixiLighting(worker);
+  if (rest) {
+    // OL-4's walls (their rows' texture) and DX-FLOORNORMALS' relief.
+    lighting.wallRowsOn = true;
+    lighting.wallRowsSource = TextureSource.from({ resource: new Float32Array(4), width: 1, height: 1, format: 'rgba32float' });
+    lighting.floorNormals.on = true;
+  }
+  lighting.createLightingSystem();
+  return Object.keys(lighting.lightingShader.resources.uniforms.uniformStructures);
+}
 
 // DX-BARRIOS: Sun.skyLight, the sun's share from the sky on every surface (was lighting.faces.sunDirect's complement).
 test('Sun.skyLight comes from lighting.sun.skyLight, 0.4 by default, within 0..1, and is published', () => {

@@ -1,18 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 
 import { lerpRgb, applyParticleEase } from '../../src/util/particleTween.js';
 import { PARTICLE_EASE } from '../../src/util/configDefaults.js';
+import { Tween, tweenBufferBytes } from '../../src/core/tween.js';
+import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 
 // B29 (tint tween wraps). Back and elastic eases overshoot: t leaves 0..1, so a
 // tint channel went past 255 or below 0. The entity tween masked it (a white
 // tint flashed near-black at the overshoot); the particle lerp did not, and the
 // overflow spilled into the next channel. One shared, clamped lerp now.
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const ch = (c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
 
 test('channels saturate instead of wrapping when the ease overshoots', () => {
@@ -42,8 +40,24 @@ test('a back.out tint stays between and at its endpoints', () => {
   }
 });
 
-test('entity and particle tweens use the same lerp', () => {
-  const tween = readFileSync(join(root, 'src/core/tween.js'), 'utf8');
-  assert.ok(!/function lerpRgb/.test(tween), 'no private copy');
-  assert.match(tween, /import \{ applyParticleEase, lerpRgb\b[^}]*\} from '\.\.\/util\/particleTween\.js'/);
+test('an entity tint tween saturates as the particle lerp does when the ease overshoots', () => {
+  const n = 2;
+  SpriteRenderer.active = new Uint8Array(n).fill(1);
+  SpriteRenderer.alpha = new Float32Array(n).fill(1);
+  SpriteRenderer.scaleX = new Float32Array(n).fill(1);
+  SpriteRenderer.scaleY = new Float32Array(n).fill(1);
+  SpriteRenderer.renderDirty = new Uint8Array(n);
+  SpriteRenderer.tint = Uint32Array.of(0xffffff, 0x000000);
+  Tween.bind(new SharedArrayBuffer(tweenBufferBytes(n)), n);
+  try {
+    Tween.to(0, { tint: 0x000000 }, 100, PARTICLE_EASE.BACK_OUT);
+    Tween.to(1, { tint: 0xffffff }, 100, PARTICLE_EASE.BACK_OUT);
+    // back.out peaks near 58 % of the way, about 10 % past its end.
+    assert.ok(applyParticleEase(0.58, PARTICLE_EASE.BACK_OUT) > 1.05);
+    Tween.tick(58);
+    assert.equal(SpriteRenderer.tint[0], 0x000000, 'white to black: black, not a wrapped colour');
+    assert.equal(SpriteRenderer.tint[1], 0xffffff, 'black to white: white');
+  } finally {
+    Tween.unbind();
+  }
 });
