@@ -35,6 +35,7 @@ function world(things) {
   Collider.active = Uint8Array.from(things, (t) => (t[2] > 0 ? 1 : 0));
   Collider.shapeType = new Uint8Array(n).fill(ShapeType.Box);
   Collider.collisionLayer = Uint8Array.from(things, (t) => t[3] ?? 0);
+  Collider.collisionMask = new Uint32Array(n).fill(0xffffffff);
   Collider.offsetX = new Float32Array(n);
   Collider.offsetY = new Float32Array(n);
   Collider.radius = new Float32Array(n);

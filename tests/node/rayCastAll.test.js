@@ -48,6 +48,7 @@ function setupWorld(rng) {
   Collider.active = new Uint8Array(N).fill(1);
   Collider.shapeType = new Uint8Array(N);
   Collider.collisionLayer = new Uint8Array(N);
+  Collider.collisionMask = new Uint32Array(N).fill(0xffffffff);
   Collider.offsetX = new Float32Array(N);
   Collider.offsetY = new Float32Array(N);
   Collider.radius = new Float32Array(N);

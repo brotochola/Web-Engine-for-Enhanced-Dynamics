@@ -72,6 +72,7 @@ Collider.radius = new Float32Array(ENTITY_COUNT);
 Collider.width = new Float32Array(ENTITY_COUNT);
 Collider.height = new Float32Array(ENTITY_COUNT);
 Collider.collisionLayer = new Uint8Array(ENTITY_COUNT);
+Collider.collisionMask = new Uint32Array(ENTITY_COUNT).fill(0xffffffff);
 
 const rng = mulberry32(SEED);
 

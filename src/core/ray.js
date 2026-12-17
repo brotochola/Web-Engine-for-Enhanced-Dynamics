@@ -57,10 +57,19 @@ const SIGHT_RESULT = { blocked: false, entityIndex: -1, distance: Infinity };
 const TOP_FAR = new Float64Array(1);
 
 /**
+ * N-689: the query's own layers (Box2D's categoryBits, default 1: layer 0), written by each public method: a hit counts only
+ * when the target's Collider.collisionMask takes one of them, as Box2D's queries test it (b2ShouldQueryCollide). Tested on
+ * a hit, not on each candidate: the walks and the kernel load the target's mask only for a shape the ray meets.
+ */
+const QUERY_CATEGORY = new Int32Array(1);
+
+/**
  * Ray - Static class for raycasting against entities in the spatial grid
  *
  * All methods accept an optional `mask` parameter (Uint32 bitmask, default 0xFFFFFFFF).
- * Only entities whose collisionLayer bit is set in the mask are considered.
+ * Only entities whose collisionLayer bit is set in the mask are considered. Each also takes, last, an optional `category`:
+ * the query's own layers (Box2D's categoryBits, default 1, layer 0). A collider is hit only when its collisionMask takes one
+ * of them, as Box2D's queries test both ways (N-689); 0 sees nothing, as a mask of 0 does.
  * Object/array-returning methods use borrowed static results by default; pass
  * the optional `out` argument when you need to keep a result across later Ray calls.
  *
@@ -208,7 +217,8 @@ export class Ray {
    * @param {number} mask - Collision layer bitmask (default 0xFFFFFFFF = hit all layers)
    * @returns {number} Entity index or -1
    */
-  static cast(xFrom, yFrom, xTo, yTo, maxDist = INF, mask = 0xFFFFFFFF) {
+  static cast(xFrom, yFrom, xTo, yTo, maxDist = INF, mask = 0xFFFFFFFF, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = xFrom;
     ray[RAY_Y] = yFrom;
@@ -231,7 +241,8 @@ export class Ray {
    * Cast with pre-normalized unit dir + length (skip sqrt).
    * @param {number} maxDist must be finite and > 0
    */
-  static castDir(x, y, dirX, dirY, maxDist, mask = 0xFFFFFFFF) {
+  static castDir(x, y, dirX, dirY, maxDist, mask = 0xFFFFFFFF, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = x;
     ray[RAY_Y] = y;
@@ -333,7 +344,8 @@ export class Ray {
    *     damageEntity(result.entityIndex);
    *   }
    */
-  static castWithInfo(xFrom, yFrom, xTo, yTo, maxDist = INF, mask = 0xFFFFFFFF, out = null, excludeEntity = -1) {
+  static castWithInfo(xFrom, yFrom, xTo, yTo, maxDist = INF, mask = 0xFFFFFFFF, out = null, excludeEntity = -1, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = xFrom;
     ray[RAY_Y] = yFrom;
@@ -456,7 +468,8 @@ export class Ray {
    *     enemy.shoot(player);
    *   }
    */
-  static linecast(x1, y1, x2, y2, excludeEntities = null, mask = 0xFFFFFFFF, out = null) {
+  static linecast(x1, y1, x2, y2, excludeEntities = null, mask = 0xFFFFFFFF, out = null, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = x1;
     ray[RAY_Y] = y1;
@@ -504,7 +517,8 @@ export class Ray {
    * Caller must pass unit (dirX,dirY) and rayLength > 0.
    * `excludeEntities` may be a Set, an array, or a single entity index (number).
    */
-  static linecastDir(x1, y1, dirX, dirY, rayLength, excludeEntities = null, mask = 0xFFFFFFFF, out = null) {
+  static linecastDir(x1, y1, dirX, dirY, rayLength, excludeEntities = null, mask = 0xFFFFFFFF, out = null, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = x1;
     ray[RAY_Y] = y1;
@@ -630,7 +644,8 @@ export class Ray {
     return result;
   }
 
-  static linecastBetweenEntities(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, out = null) {
+  static linecastBetweenEntities(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, out = null, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     // Small, like the casts (E-90): a try/finally here took inlining budget from the casts that
     // game code calls beside it.
     return Ray.collectDetailedStats
@@ -655,7 +670,8 @@ export class Ray {
    * @param {number} entityIndexB - Target entity index
    * @returns {boolean} true if clear line of sight, false if blocked
    */
-  static hasLineOfSight(entityIndexA, entityIndexB, mask = 0xFFFFFFFF) {
+  static hasLineOfSight(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     return Ray.collectDetailedStats
       ? Ray._hasLineOfSightTimed(entityIndexA, entityIndexB, mask | 0)
       : Ray._hasLineOfSightImpl(entityIndexA, entityIndexB, mask | 0);
@@ -678,7 +694,7 @@ export class Ray {
    */
   static _hasLineOfSightImpl(entityIndexA, entityIndexB, mask) {
     const kernel = Ray._sightKernel;
-    if (kernel !== null) return kernel(Ray._kernelTable, entityIndexA, entityIndexB, mask) !== 0;
+    if (kernel !== null) return kernel(Ray._kernelTable, entityIndexA, entityIndexB, mask, QUERY_CATEGORY[0]) !== 0;
     return !Ray._linecastBetweenEntitiesImpl(entityIndexA, entityIndexB, mask, SIGHT_RESULT).blocked;
   }
 
@@ -693,8 +709,8 @@ export class Ray {
    * @returns {Object} { blocked: boolean, entityIndex: number (-1 if clear), distance: number }
    *   Borrowed by default: consume immediately or pass `out` if you need to store it.
    */
-  static getLineOfSightInfo(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, out = null) {
-    return Ray.linecastBetweenEntities(entityIndexA, entityIndexB, mask, out);
+  static getLineOfSightInfo(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, out = null, category = 1) {
+    return Ray.linecastBetweenEntities(entityIndexA, entityIndexB, mask, out, category);
   }
 
   /**
@@ -720,7 +736,8 @@ export class Ray {
    *     spawnBulletHole(hit.hitX, hit.hitY);
    *   }
    */
-  static castAll(xFrom, yFrom, xTo, yTo, maxDist = INF, maxHits = 10, mask = 0xFFFFFFFF, out = null) {
+  static castAll(xFrom, yFrom, xTo, yTo, maxDist = INF, maxHits = 10, mask = 0xFFFFFFFF, out = null, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = xFrom;
     ray[RAY_Y] = yFrom;
@@ -897,7 +914,7 @@ export class Ray {
     }
     const lane = Ray._kernelLane;
     for (let k = 0; k <= RAY_MAX; k++) lane[k] = RAY[k];
-    const hit = kernel(Ray._kernelTable, lane.byteOffset, mask, excludeA, excludeB);
+    const hit = kernel(Ray._kernelTable, lane.byteOffset, mask, excludeA, excludeB, QUERY_CATEGORY[0]);
     TRAVERSE_HIT[0] = hit;
     TRAVERSE_DIST[0] = lane[RAY_MAX];
     TRAVERSE_HIT[1] = hit !== -1 && Collider.fixtureCount[hit] > 0 ? Ray._fixtureHit(hit) : -1;
@@ -1452,6 +1469,8 @@ export class Ray {
     const active = Transform.active;
     const colliderActive = Collider.active;
     const cCollisionLayer = Collider.collisionLayer;
+    const cCollisionMask = Collider.collisionMask;
+    const category = QUERY_CATEGORY[0];
     const stamp = Ray._rayGenStamp;
     const gen = Ray._rayGen;
     const topEntity = Ray._topEntity;
@@ -1474,6 +1493,7 @@ export class Ray {
       const distance = SHAPE_DIST[0];
       // NaN too: a ray along a box's side (0 times infinity), a miss for the other casts.
       if (!(distance >= 0)) continue;
+      if (!(cCollisionMask[entityIndex] & category)) continue;
 
       if (kept < maxHits) {
         topEntity[kept] = entityIndex;
@@ -1528,6 +1548,8 @@ export class Ray {
     const active = Transform.active;
     const colliderActive = Collider.active;
     const cCollisionLayer = Collider.collisionLayer;
+    const cCollisionMask = Collider.collisionMask;
+    const category = QUERY_CATEGORY[0];
 
     let closestIndex = -1;
     let closestDist = currentClosest;
@@ -1569,7 +1591,7 @@ export class Ray {
 
       // Track closest hit in this cell. A shape met at 0 holds the ray's start: passed over, as Box2D's closest cast does
       // (castAll lists it).
-      if (distance > 0 && distance < closestDist) {
+      if (distance > 0 && distance < closestDist && (cCollisionMask[entityIndex] & category) !== 0) {
         closestDist = distance;
         closestIndex = entityIndex;
         closestFi = Ray._lastFixtureIndex;
