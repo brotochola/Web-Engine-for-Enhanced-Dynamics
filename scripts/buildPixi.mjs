@@ -1019,6 +1019,47 @@ function patchPixiWebGpuPassGarbage() {
   };
 }
 
+/**
+ * E-660: a buffer whose owner says which bytes it has sent (`weedSent`, [first, end) in bytes; empty: Pixi's way) is made
+ * unmapped at its first bind and gets only those bytes. Pixi makes a buffer with data mapped and copies the whole array
+ * into it there: a GPU particle ring's recipes (18 MB at 524 288 particles a thread) cost the renderer about 20 ms at
+ * the layer's first emit, most of it never sent yet. Sends before that bind only bump the update id (no listener yet);
+ * after it they go out as Pixi's own ranges.
+ */
+function patchPixiSentRange() {
+  return {
+    name: 'patch-pixi-sent-range',
+    setup(build) {
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]shared[\\/]buffer[\\/]Buffer\.mjs$/, (src, file) => {
+        src = replaceOnce(src, '    this.shrinkToFit = shrinkToFit ?? true;\n  }\n',
+          '    this.shrinkToFit = shrinkToFit ?? true;\n    this.weedSent = WEED_UNTRACKED;\n  }\n', file);
+        return replaceOnce(src, 'class Buffer extends EventEmitter {\n',
+          '/** E-660: a buffer whose sent bytes nobody tracks (scripts/buildPixi.mjs patchPixiSentRange). */\n' +
+            'const WEED_UNTRACKED = new Uint32Array(0);\n' +
+            'class Buffer extends EventEmitter {\n', file);
+      });
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]buffer[\\/]GpuBufferSystem\.mjs$/, (src, file) =>
+        replaceOnce(src,
+          '  createGPUBuffer(buffer) {\n' +
+            '    const gpuBuffer = this._gpu.device.createBuffer(buffer.descriptor);\n' +
+            '    buffer._updateID = 0;\n' +
+            '    if (buffer.data) {\n',
+          '  createGPUBuffer(buffer) {\n' +
+            '    const sent = buffer.weedSent;\n' +
+            '    if (sent.length === 2) buffer.descriptor.mappedAtCreation = false;\n' +
+            '    const gpuBuffer = this._gpu.device.createBuffer(buffer.descriptor);\n' +
+            '    buffer._updateID = 0;\n' +
+            '    if (sent.length === 2) {\n' +
+            '      const data = buffer.data;\n' +
+            '      if (data && sent[1] > sent[0]) {\n' +
+            '        this._gpu.device.queue.writeBuffer(gpuBuffer, sent[0], data.buffer, data.byteOffset + sent[0], sent[1] - sent[0]);\n' +
+            '      }\n' +
+            '    } else if (buffer.data) {\n',
+          file));
+    },
+  };
+}
+
 const result = await esbuild.build({
   absWorkingDir: root,
   entryPoints: [path.join(root, 'scripts', 'buildPixiWorker.js')],
@@ -1028,7 +1069,7 @@ const result = await esbuild.build({
   outfile: path.join(root, 'src', 'vendor', 'pixi.min.js'),
   plugins: [
     stubPixiBackends(), patchPixiDrawGarbage(), patchPixiPassGarbage(), patchPixiParallelLinks(), patchPixiLostBoot(), patchPixiFrameEncoder(),
-    patchPixiDualSource(), patchPixiStencilMark(), patchPixiWebGpuPassGarbage(),
+    patchPixiDualSource(), patchPixiStencilMark(), patchPixiWebGpuPassGarbage(), patchPixiSentRange(),
   ],
   logLevel: 'info',
 });

@@ -57,6 +57,8 @@ import { GpuMeshAdapter } from '../node_modules/pixi.js/lib/scene/mesh/gpu/GpuMe
 // E-464b's (patchPixiFrameEncoder), for tests/node/frameEncoder.test.js.
 import { GpuEncoderSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/GpuEncoderSystem.mjs';
 import { GpuUniformBatchPipe } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/GpuUniformBatchPipe.mjs';
+// E-660's sent range (patchPixiSentRange), for tests/node/ringBufferFirstBind.test.js.
+import { GpuBufferSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/buffer/GpuBufferSystem.mjs';
 // The WebGL shader system scripts/buildPixi.mjs patches (patchPixiParallelLinks), for tests/node/pixiParallelLinks.test.js.
 import { GlShaderSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gl/shader/GlShaderSystem.mjs';
 // N-299's stencil mark (patchPixiStencilMark) on WebGL, for tests/node/pixiStencilMark.test.js.
@@ -102,6 +104,7 @@ export {
   GpuMeshAdapter,
   GpuEncoderSystem,
   GpuUniformBatchPipe,
+  GpuBufferSystem,
   GlShaderSystem,
   GlStencilSystem,
   GlStateSystem,

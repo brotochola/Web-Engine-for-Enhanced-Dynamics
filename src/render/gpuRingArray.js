@@ -121,6 +121,9 @@ export class GpuRingArray {
       : new Buffer({ data: bits, label, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
     // A layer that shows nothing for a minute keeps it: what it holds is not sent again.
     this.source.autoGarbageCollect = false;
+    // E-660: the buffer is made at its first bind with only the bytes sent so far, [first, end) (none: first past end),
+    // not the whole array mapped and copied (scripts/buildPixi.mjs patchPixiSentRange).
+    if (textures === null) this.source.weedSent = Uint32Array.of(0xffffffff, 0);
   }
 
   /** Items from absolute count `first` on, `n` of them, to the GPU: two pieces across the ring's end. */
@@ -142,7 +145,12 @@ export class GpuRingArray {
       return;
     }
     const bytes = this._itemWords * 4;
-    this.source.update(n * bytes, from * bytes);
+    const first = from * bytes;
+    const end = first + n * bytes;
+    const sent = this.source.weedSent;
+    if (first < sent[0]) sent[0] = first;
+    if (end > sent[1]) sent[1] = end;
+    this.source.update(n * bytes, first);
   }
 
   destroy() {
