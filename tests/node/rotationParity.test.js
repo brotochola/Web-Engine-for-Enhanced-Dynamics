@@ -18,8 +18,9 @@ import assert from 'node:assert/strict';
  * invisible in a screenshot and changes the sign of a zero rotation.
  */
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { DecorationComponent } from '../../src/components/decorationComponent.js';
+import { DecorationPool } from '../../src/core/decorationPool.js';
+import { bindDecorationPool } from '../helpers/decorationPoolWorld.mjs';
 
 /** The pre-H-11a expression pair. */
 function reference(a) {
@@ -106,22 +107,21 @@ test('2*PI and its multiples are exactly 1/-0 in BOTH paths', () => {
   }
 });
 
-test('the working tree really has the fast path, and only for the zero case', () => {
-  const src = readFileSync(
-    fileURLToPath(new URL('../../src/core/decorationPool.js', import.meta.url)),
-    'utf8',
-  );
-  const start = src.indexOf('const a = config.rotation ?? 0;');
-  assert.ok(start >= 0, 'the spawn rotation block must exist');
-  const block = src.slice(start, start + 400);
-  const code = block.replace(/^\s*\/\/.*$/gm, '');
-  assert.match(code, /const isPlusZero = Object\.is\(a, 0\);/);
-  assert.match(code, /const c = isPlusZero \? 1 : Math\.cos\(a\);/);
-  assert.match(code, /const s = isPlusZero \? 0 : Math\.sin\(a\);/);
-  // `a === 0` and `a !== 0` both mishandle -0: the first fast-paths it, the
-  // second does too. Object.is is the only one of the three that excludes it.
-  assert.doesNotMatch(code, /a === 0/);
-  assert.doesNotMatch(code, /a !== 0 \?/);
+test('DecorationPool.spawn writes the facing of every rotation bit for bit as the transcendentals, -0 included', () => {
+  // `a === 0` and `a !== 0` both mishandle -0: each fast-paths it to +0. Only
+  // Object.is excludes it. The columns are float32, so the reference is rounded.
+  bindDecorationPool(1);
+  const angles = [undefined, null, 0, -0, NaN, 0.5, -2.5, Math.PI, 2 * Math.PI, -4 * Math.PI, 1e-300, -1e-300];
+  for (const rotation of angles) {
+    const id = DecorationPool.spawn({ x: 150, y: 150, texture: '_white', rotation });
+    assert.ok(id >= 0);
+    const a = rotation ?? 0;
+    const c = DecorationComponent.baseRotC[id];
+    const s = DecorationComponent.baseRotS[id];
+    assert.ok(sameBits(c, Math.fround(Math.cos(a))), `cos(${Object.is(a, -0) ? '-0' : a}): ${c}`);
+    assert.ok(sameBits(s, Math.fround(Math.sin(a))), `sin(${Object.is(a, -0) ? '-0' : a}): ${s}`);
+    DecorationPool.despawn(id);
+  }
 });
 
 test('the fast path is a win only for zero, which is the common case', () => {
