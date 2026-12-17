@@ -26,7 +26,7 @@
 // will still get auto-generated accessors.
 
 import { markEngineAccessor } from './engineAccessors.js';
-import { laySchema } from '../util/schemaLayout.js';
+import { laySchema, schemaEntry } from '../util/schemaLayout.js';
 
 /** False once compiling an accessor has thrown (a CSP without 'unsafe-eval'): the shared closures from then on. */
 let compileAccessors = true;
@@ -84,21 +84,11 @@ export class Component {
   static ARRAY_SCHEMA = {};
 
   /**
-   * Resolve ARRAY_SCHEMA entry: TypedArray ctor, or `{ type, length, entityId }`
-   * for per-entity multi-element fields (e.g. polygon verts: length = 8).
-   * `entityId: true` marks a field SaveGame remaps through the restore id map.
-   * Empty is `entityIdNone`, not 0.
+   * Resolve ARRAY_SCHEMA entry (schemaLayout.js schemaEntry): TypedArray ctor, or `{ type, length, entityId }`.
    * @returns {{ type: Function, length: number, entityId: boolean }}
    */
   static _schemaEntry(typeOrSpec) {
-    if (typeOrSpec && typeof typeOrSpec === 'object' && typeOrSpec.type) {
-      return {
-        type: typeOrSpec.type,
-        length: typeOrSpec.length | 0 || 1,
-        entityId: typeOrSpec.entityId === true,
-      };
-    }
-    return { type: typeOrSpec, length: 1, entityId: false };
+    return schemaEntry(typeOrSpec);
   }
 
   /**

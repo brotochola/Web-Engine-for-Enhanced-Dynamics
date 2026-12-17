@@ -32,7 +32,7 @@ test('fillRayCastHit mutates the same out object', () => {
   assert.equal(out.hitY, 9);
 });
 
-test("the physics worker hands its ray service one cast function, which fills one scratch with Box2D's closest hit", () => {
+test("the physics worker answers a closest-ray request with Box2D's closest hit, its filter as bits", async () => {
   const w = bootPhysicsBodies(4, { physics: { gravity: { x: 0, y: 0 } } });
   try {
     // A static 40×40 box on collision layer 2 at (200, 100).
@@ -49,25 +49,20 @@ test("the physics worker hands its ray service one cast function, which fills on
       Transform.y[e] = 100;
     });
     w.step();
-    // No closure per service: the same function every time (it ran each frame, a garbage source).
-    const handed = [];
-    const shipped = w.context.Box2dRayCast;
-    w.context.Box2dRayCast = { ...shipped, servicePendingRayCastBurst: (castFn) => handed.push(castFn) };
-    w.context.weedjsServiceQueries();
-    w.context.weedjsServiceQueries();
-    w.context.Box2dRayCast = shipped;
-    assert.equal(handed.length, 2);
-    assert.equal(handed[0], handed[1]);
-    const cast = handed[0];
-    const hit = cast(0, 100, 400, 0, 1, 1 << 2);
+    // A logic worker's request (made here on the same ray module), answered when the worker services its queries.
+    // physicsQueryServices.test.js checks that a service call makes no callback (no garbage a frame).
+    const cast = (maskBits) => {
+      const answer = box2dCastRayClosestAsync(0, 100, 400, 0, null, { categoryBits: 1, maskBits });
+      w.context.weedjsServiceQueries();
+      return answer;
+    };
+    const hit = await cast(1 << 2);
     assert.equal(hit.hit, true);
     assert.equal(hit.entityIndex, 1);
     assert.ok(Math.abs(hit.hitX - 180) < 0.5 && Math.abs(hit.hitY - 100) < 0.5, `hit at (${hit.hitX}, ${hit.hitY})`);
     assert.ok(Math.abs(hit.fraction - 0.45) < 0.002, `fraction ${hit.fraction}`);
-    // The filter goes to Box2D as bits: a mask without layer 2 misses; the answer is the same object, refilled.
-    const miss = cast(0, 100, 400, 0, 1, 1 << 3);
-    assert.equal(miss, hit);
-    assert.deepEqual({ ...miss }, { hit: false, entityIndex: -1, fraction: 0, hitX: 0, hitY: 0 });
+    // The filter goes to Box2D as bits: a mask without layer 2 misses.
+    assert.deepEqual({ ...(await cast(1 << 3)) }, { hit: false, entityIndex: -1, fraction: 0, hitX: 0, hitY: 0 });
   } finally {
     w.release();
   }

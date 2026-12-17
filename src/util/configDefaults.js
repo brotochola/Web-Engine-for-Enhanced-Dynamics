@@ -11,16 +11,14 @@ import { BOX2D_MEMORY_MB_DEFAULT } from '../box2d/box2dMemory.js';
 // ============================================================================
 
 /**
- * Max vertices on a convex Collider polygon (Box2D B2_MAX_POLYGON_VERTICES).
- * Changing this affects Collider SAB size even if you use fewer verts.
+ * Collider shapes — Box=0, Circle=1, Polygon=2 (WASM C / Box2D language), and the most vertices a convex Collider
+ * polygon has (MAX_POLYGON_VERTICES, Box2D's B2_MAX_POLYGON_VERTICES).
  */
-export const MAX_POLYGON_VERTICES = 8;
-
-/** Collider shapes — Box=0, Circle=1, Polygon=2 (WASM C / Box2D language). */
 export {
   ShapeType,
   Box2dBodyType,
   STATE_CHANNELS,
+  MAX_POLYGON_VERTICES,
 } from '../box2d/box2dConstants.js';
 
 /**
@@ -326,8 +324,8 @@ export const PHYSICS_DEFAULTS = Object.freeze({
    * RigidBody vel, Collider, Joint, LiquidFun, and Box2d query/explode APIs need true.
    */
   enabled: true,
-  // The simulation values come from src/box2d/physicsConfigImpl.js, which the
-  // classic physics host loads as well (review N-15).
+  // The simulation values come from src/box2d/physicsConfig.js, which the
+  // physics host imports as well (review N-15).
   /** Solver steps per physics tick (maps to Box2D world.step subStep). */
   subStepCount: SIM.subStepCount,
   /** Soft contact spring frequency (Hz) → b2WorldDef.contactHertz. */
@@ -382,7 +380,7 @@ export const PHYSICS_DEFAULTS = Object.freeze({
    * front and never grown. Size it from the memory panel's Box2D peak.
    */
   wasmMemoryMB: BOX2D_MEMORY_MB_DEFAULT,
-  /** LiquidFun particle system; each key is documented in physicsConfigImpl.js. */
+  /** LiquidFun particle system; each key is documented in physicsConfig.js. */
   liquidFun: SIM.liquidFun,
 });
 

@@ -1,5 +1,5 @@
 // Box2D's memory size (physics.wasmMemoryMB), on the main thread. The physics worker's name carries
-// it as 64 KB pages ('physics pages=N'): the glue's pre-js (weedjs/weed_pre.js in the sibling build)
+// it as 64 KB pages ('physics pages=N'): the physics host (physicsHost.js, createBox2dMemory)
 // creates the memory from it, with initial === maximum, before any message can arrive, and the
 // physics host checks the heap against it (box2dMemoryMismatch). See docs/internal/BOX2D_MEMORY_PLAN.md.
 

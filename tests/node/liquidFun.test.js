@@ -857,9 +857,9 @@ test('bindSabs after bindHeapPose keeps HEAP userData and groupIndex', () => {
   }
 });
 
-test('physicsHostImpl group SAB layout matches util bindLiquidFunGroups', () => {
-  // The host binds the groups buffer by hand (a classic script); run whole, the views it hands Box2D at init are
-  // compared with the engine's.
+test('the physics host hands Box2D the engine\'s LiquidFun group views at init', () => {
+  // The host binds the groups buffer with the engine's bindLiquidFunGroups (CR-39: no copy by hand); run whole, the
+  // views it hands Box2D at init are compared with the engine's.
   const host = loadPhysicsHost();
   const groups = new SharedArrayBuffer(liquidFunGroupsByteSize());
   host.send(physicsInit(4, { buffers: { liquidFunGroups: groups } }));

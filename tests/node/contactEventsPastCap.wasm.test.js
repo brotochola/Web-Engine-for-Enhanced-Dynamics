@@ -9,7 +9,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { EVENT_HEADER } from '../../src/box2d/box2dConstants.js';
 import {
@@ -23,7 +23,6 @@ import {
 const STATIC = 0;
 const DYNAMIC = 1;
 const ALL = 0xffffffff;
-const apiSource = readFileSync(new URL('../../src/box2d/physicsApi.js', import.meta.url), 'utf8');
 
 /** More than the old 10 000 of a kind in one step. */
 const PAIRS = 10500;
@@ -32,7 +31,7 @@ const PAIRS = 10500;
 function makeWorld(maxBodies) {
   const { memory, fn } = instantiateBox2dWasm(['get_contact_event_capacity']);
   const Module = { cwrap: (name) => (...args) => fn(name)(...args), HEAPF32: new Float32Array(memory.buffer) };
-  const { PhysicsWorld } = new Function('Module', `${apiSource}\nreturn createPhysicsApi(Module);`)(Module);
+  const { PhysicsWorld } = createPhysicsApi(Module);
   const world = new PhysicsWorld(0, 0, { lengthUnitsPerMeter: 1, numberOfPhysicsWorkers: 1 });
   world.enableSleeping(false);
   world.bindBuffers(maxBodies, 0);

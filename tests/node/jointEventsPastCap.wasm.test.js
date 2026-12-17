@@ -5,17 +5,19 @@
  * buffer now grows to a step's events like the contact buffers (N-474), physicsApi.js rebinds its view when the event
  * header's buffer generation changes, and what still does not fit is counted (EVENT_HEADER.JOINT_DROPPED_COUNT). The
  * joint break ring the host hands logic held 1 024 events, a frame's 4 steps of 256: it now holds a whole joint pool
- * (physicsHostImpl.js jointBreakRingCapacity). These run the shipped module and physicsApi.js's PhysicsWorld, publish
+ * (physicsHost.js jointBreakRingCapacity). These run the shipped module and physicsApi.js's PhysicsWorld, publish
  * the step's breaks into the ring as the physics host does, and drain it in a real logic worker into a type's
  * onJointBreak.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 import { EVENT_HEADER } from '../../src/box2d/box2dConstants.js';
+import * as Box2dJointBreakRing from '../../src/box2d/box2dJointBreakRing.js';
 import {
   createJointBreakRingSab,
   bindJointBreakRing,
@@ -29,14 +31,16 @@ import { EntityIdArray } from '../../src/util/entityIdWidth.js';
 
 const DYNAMIC = 1;
 const ALL = 0xffffffff;
-const apiSource = readFileSync(new URL('../../src/box2d/physicsApi.js', import.meta.url), 'utf8');
 
-// physicsHostImpl.js's ring size, run as shipped (its physics-capacity block).
-const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+// physicsHost.js's ring size, run as shipped (its physics-capacity block, the ring module it imports handed in).
+const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 const capStart = host.indexOf('// physics-capacity-start');
 const capEnd = host.indexOf('// physics-capacity-end');
-assert.ok(capStart > 0 && capEnd > capStart, 'the physics-capacity block is missing in physicsHostImpl.js');
-const jointBreakRingCapacity = new Function(`${host.slice(capStart, capEnd)}\nreturn jointBreakRingCapacity;`)();
+assert.ok(capStart > 0 && capEnd > capStart, 'the physics-capacity block is missing in physicsHost.js');
+const jointBreakRingCapacity = new Function(
+  'Box2dJointBreakRing',
+  `${host.slice(capStart, capEnd)}\nreturn jointBreakRingCapacity;`,
+)(Box2dJointBreakRing);
 
 /** More than the old 256 a step, and more than the old ring's 1 024. Joint k holds entities 2k and 2k + 1. */
 const JOINTS = 1500;
@@ -48,7 +52,7 @@ const JOINTS = 1500;
 function makeWorld() {
   const { memory, fn } = instantiateBox2dWasm(['get_joint_event_capacity']);
   const Module = { cwrap: (name) => (...args) => fn(name)(...args), HEAPF32: new Float32Array(memory.buffer) };
-  const { PhysicsWorld } = new Function('Module', `${apiSource}\nreturn createPhysicsApi(Module);`)(Module);
+  const { PhysicsWorld } = createPhysicsApi(Module);
   const world = new PhysicsWorld(0, 0, { lengthUnitsPerMeter: 1, numberOfPhysicsWorkers: 1 });
   world.enableSleeping(false);
   world.bindBuffers(2 * JOINTS + 16, JOINTS);

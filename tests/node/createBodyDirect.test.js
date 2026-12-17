@@ -8,6 +8,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,6 @@ import { ShapeType, Box2dBodyType, DEFAULT_FILTER_MASK } from '../../src/box2d/b
 
 const BOX2D_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/box2d');
 const post = fs.readFileSync(path.join(BOX2D_DIR, 'weedjsPost.js'), 'utf8');
-const apiSource = fs.readFileSync(path.join(BOX2D_DIR, 'physicsApi.js'), 'utf8');
 
 const WORLD_ID = 7; // what the recording exports return, create_world's too
 const MAX_POLY_VERTS = 8;
@@ -28,7 +28,7 @@ function recordingApi() {
       return WORLD_ID;
     },
   };
-  const api = new Function('Module', `${apiSource}\nreturn createPhysicsApi(Module);`)(Module);
+  const api = createPhysicsApi(Module);
   calls.length = 0; // world creation and friends
   return { api, calls };
 }

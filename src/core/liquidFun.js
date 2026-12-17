@@ -1,6 +1,6 @@
 // LiquidFun.js — Box2D liquidfun-c particle physics API (not ParticleEmitter, whose particles have no bodies).
 
-import { Box2dCommandRing } from '../box2d/box2dCommandRing.js';
+import * as Box2dCommandRing from '../box2d/box2dCommandRing.js';
 import {
   liquidFunQueryAABB,
   liquidFunQueryAABBAsync,

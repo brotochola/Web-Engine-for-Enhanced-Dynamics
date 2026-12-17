@@ -1,40 +1,66 @@
-// WeedJS bridge — loaded by box2dWasm.js (always).
-// Owns Module; physicsHostImpl.js calls weedjsDoStep in-process.
-// Skip on em-pthread pool workers.
+// WeedJS bridge: the Box2D world, the sync of the engine's buffers into it, the command ring's drain and the step.
+// The physics host (physicsHost.js) makes it with the Module object the glue's factory fills (createWeedjsPost) and
+// calls it in-process (weedjsDoStep). Only the physics worker loads it: Box2D's pthreads run the glue alone.
 
-(function () {
-  if (self.name === 'em-pthread') {
-    return;
-  }
+import * as Box2dCommandRing from './box2dCommandRing.js';
+import * as Box2dContactRing from './box2dContactRing.js';
+import * as Box2dContactHitRing from './box2dContactHitRing.js';
+import * as Box2dJointBreakRing from './box2dJointBreakRing.js';
+import * as Box2dMovedBodies from './box2dMovedBodies.js';
+import * as Box2dQueryAabb from './box2dQueryAabb.js';
+import * as Box2dOverlapCircle from './box2dOverlapCircle.js';
+import * as Box2dRayCast from './box2dRayCast.js';
+import * as Box2dCastRayAll from './box2dCastRayAll.js';
+import * as LiquidFunQuery from './liquidFunQuery.js';
+import * as LiquidFunExtract from './liquidFunExtract.js';
+import * as LiquidFunUserDataList from './liquidFunUserDataList.js';
+import * as Box2dQueryRing from './box2dQueryRingCore.js';
+import {
+  Box2dBodyType,
+  EVENT_HEADER,
+  JOINT_REVISION,
+  JOINT_TYPE,
+  MAX_POLYGON_VERTICES,
+  PHYSICS_STATS,
+  ShapeType,
+  STATE_CHANNELS,
+} from './box2dConstants.js';
+import { PHYSICS_SIM_DEFAULTS } from './physicsConfig.js';
+import { createPhysicsApi } from './physicsApi.js';
+import { BODY_DIRTY as BODY_DIRTYImport } from './box2dBodySync.js';
+import { memoryFence } from '../util/memoryFence.js';
+import { STAMP_LOGIC, bindLatencyStamp } from '../util/latencyStamp.js';
+import {
+  POSE_SLOTS as POSE_SLOTSImport,
+  POSE_SYNC as POSE_SYNCImport,
+  poseStampWord as poseStampWordImport,
+} from '../util/poseSlots.js';
+import {
+  LINK_LIST_COUNT as LINK_LIST_COUNTImport,
+  LINK_LIST_SEQ as LINK_LIST_SEQImport,
+  LINK_ORPHAN_HEAD as LINK_ORPHAN_HEADImport,
+  LINK_ORPHAN_TAIL as LINK_ORPHAN_TAILImport,
+  LINK_VERSION as LINK_VERSIONImport,
+} from '../components/transformLayout.js';
 
-  // SST-12: this worker's first load marks, on the clock every thread shares (see physicsHostImpl.js, which posts
-  // them): the realm's creation, this file's start (after the glue was fetched and run) and its siblings loaded.
-  const PHYSICS_TIME_ORIGIN = performance.timeOrigin;
-  // A source build's entry (box2dWorkerEntry.js) left its own marks: they go after the origin.
-  self.__weedPhysicsLoadMarks = ['worker origin', PHYSICS_TIME_ORIGIN].concat(
-    self.__weedPhysicsLoadMarks || [],
-    ['post evaluated', PHYSICS_TIME_ORIGIN + performance.now()],
-  );
-  importScripts(
-    'box2dConstantsImpl.js',
-    'physicsConfigImpl.js',
-    'physicsApi.js',
-    'box2dCommandRingImpl.js',
-    'box2dContactRingImpl.js',
-    'box2dContactHitRingImpl.js',
-    'box2dJointBreakRingImpl.js',
-    'box2dMovedBodiesImpl.js',
-    'box2dSyncSlotImpl.js',
-    'box2dQueryAabbImpl.js',
-    'box2dOverlapCircleImpl.js',
-    'box2dRayCastImpl.js',
-    'box2dCastRayAllImpl.js',
-    'liquidFunQueryImpl.js',
-    'liquidFunExtractImpl.js',
-    'liquidFunUserDataListImpl.js',
-    'box2dQueryRingImpl.js',
-  );
-  self.__weedPhysicsLoadMarks.push('siblings loaded', PHYSICS_TIME_ORIGIN + performance.now());
+// E-474: what the step reads as module consts, which TurboFan folds (an import is a cell it loads and hole-checks at
+// each use): the body sync's dirty bits (box2dBodySync.js), the published pose's ring and words (poseSlots.js),
+// Transform's link words (transformLayout.js).
+const BODY_DIRTY = BODY_DIRTYImport;
+const POSE_SLOTS = POSE_SLOTSImport;
+const POSE_SYNC = POSE_SYNCImport;
+const poseStampWord = poseStampWordImport;
+const LINK_VERSION = LINK_VERSIONImport;
+const LINK_LIST_SEQ = LINK_LIST_SEQImport;
+const LINK_LIST_COUNT = LINK_LIST_COUNTImport;
+const LINK_ORPHAN_HEAD = LINK_ORPHAN_HEADImport;
+const LINK_ORPHAN_TAIL = LINK_ORPHAN_TAILImport;
+
+/**
+ * The bridge over one Box2D module.
+ * @param {object} Module the object the glue's factory (box2dWasm.js) fills: its exports, HEAP views and cwrap
+ */
+export function createWeedjsPost(Module) {
   const drainBox2dCommandRing = Box2dCommandRing.drainCommandRing;
   const readBox2dCommandRingOverflow = Box2dCommandRing.readCommandRingOverflow;
   const box2dCommandRingWritePosition = Box2dCommandRing.commandRingWritePosition;
@@ -45,28 +71,19 @@
   const publishMovedBodies = Box2dMovedBodies.publishMovedBodies;
   const bindMovedBodies = Box2dMovedBodies.bindMovedBodies;
 
-  const MAX_POLY_VERTS = 8;
-  const BODY_DIRTY = {
-    LIFECYCLE: 1,
-    BODY_TYPE: 1 << 1,
-    DAMPING: 1 << 2,
-    MASS: 1 << 3,
-    FILTER: 1 << 4,
-    FRICTION: 1 << 5,
-    GEOMETRY: 1 << 6,
-  };
+  const MAX_POLY_VERTS = MAX_POLYGON_VERTICES;
   // Units: px, px/s, px/s², rad, rad/s (Box2D native — no frame-unit scale).
 
   let world = null;
   /** createPhysicsApi's raw body creators (createBodyForEntity, E-91). */
   let bodyCreators = null;
   let verdletSubSteps = 4;
-  /** Set by physicsHostImpl before init (weedjsEnableHostMode). */
-  let hostMode = false;
+  /** The host's callbacks, set before init: the world's ready message, LiquidFun's heap and its clear. */
+  const hooks = { onReady: null, onLiquidFunHeap: null, onLiquidFunCleared: null };
   let hostEntityCount = 0;
   let hostSubSteps = 4;
   let hostDt = 0;
-  /** B7: ordinary steps of hostDt this frame (physicsHostImpl splits a long frame). */
+  /** B7: ordinary steps of hostDt this frame (physicsHost splits a long frame). */
   let hostSteps = 1;
   // N-17: LiquidFun.setRadialGravity, kept until the next call (accel 0 = off).
   let radialGravityX = 0;
@@ -156,7 +173,7 @@
     pending: false,
   };
   let pendingLiquidFunEmit = pendingLiquidFunEmitA;
-  // The particle system def's coefficients (lfParticleSystemDef), from physicsConfigImpl.js's defaults (CR-20: this
+  // The particle system def's coefficients (lfParticleSystemDef), from physicsConfig.js's defaults (CR-20: this
   // file had a copy of them).
   const LF_TUNING_KEYS = [
     'dampingStrength', 'pressureStrength', 'viscousStrength', 'tensileStrength', 'powderStrength', 'springStrength',
@@ -164,7 +181,7 @@
     'colorMixingStrength', 'repulsiveStrength',
   ];
   let pendingParticleTuning = {};
-  for (const key of LF_TUNING_KEYS) pendingParticleTuning[key] = WeedPhysicsConfig.PHYSICS_SIM_DEFAULTS.liquidFun[key];
+  for (const key of LF_TUNING_KEYS) pendingParticleTuning[key] = PHYSICS_SIM_DEFAULTS.liquidFun[key];
   let jointHandle = null; // Int32Array, -1 = none, -2 = broken, or refused by Box2D: none until the slot is made again
   let jointSeenRev = null; // Uint32Array — last synced Joint.revision
   let jointDense = null; // Uint16Array — indices with live WASM handles
@@ -217,12 +234,12 @@
   let collectDetailedStats = false;
   let publishContactRing = true;
 
-  // The published pose: a ring of POSE_SLOTS slots (src/util/poseSlots.js, whose numbers this classic script mirrors).
-  // Int32Array [readyFrame, consumedFrame, E-197 stamp of slot 0, of slot 1, E-491 body high-water, stamp of slot 2,
-  // of slot 3, the frame the renderer draws from, stamp of slot 4, of slot 5] (POSE_SYNC).
-  const POSE_SLOTS = 6;
+  // The published pose: a ring of POSE_SLOTS slots (src/util/poseSlots.js). Int32Array [readyFrame, consumedFrame, E-197
+  // stamp of slot 0, of slot 1, E-491 body high-water, stamp of slot 2, of slot 3, the frame the renderer draws from,
+  // stamp of slot 4, of slot 5] (POSE_SYNC).
   let poseSync = null;
-  // E-197: the latency stamp buffer (logic's word, index 3) and the stamp the next published pose carries.
+  // E-197: the latency stamp buffer (latencyStamp.js: logic's word, STAMP_LOGIC) and the stamp the next published pose
+  // carries.
   let latencyI32 = null;
   let poseStamp = 0;
   // Each published buffer: its byte in Box2D's memory (x, y, rotC, rotS, a float a slot each) and views of its rotations.
@@ -235,8 +252,8 @@
   let posePublishTotal = 0;
   let poseSkipTotal = 0;
 
-  // The stats slots (box2dConstantsImpl.js, loaded above: CR-20).
-  const PS = Box2dConstants.PHYSICS_STATS;
+  // The stats slots (box2dConstants.js: CR-20).
+  const PS = PHYSICS_STATS;
 
   let heapHighWaterKb = 0;
   // HEAP_USED_KB is mallinfo, which walks every chunk of the heap under its lock: read every HEAP_READ_STEPS
@@ -445,7 +462,8 @@
       throw new Error('[weedjs-box2d] the pose buffers are not in the memory of Box2D, a slot a body');
     }
     poseSync = new Int32Array(pose.sync);
-    latencyI32 = pose.latency && pose.latency.byteLength >= 16 ? new Int32Array(pose.latency, 0, 4) : null;
+    const latency = bindLatencyStamp(pose.latency);
+    latencyI32 = latency !== null ? latency.i32 : null;
     poseBuffers = pose.dataByte.map((at) => {
       const byte = at | 0;
       return { byte, rotC: new Float32Array(heap, byte + n * 8, n), rotS: new Float32Array(heap, byte + n * 12, n) };
@@ -491,10 +509,10 @@
     rotationEpoch[0] = (epochNow + 1) | 0;
     // E-197: the slot's stamp before the frame that makes it readable (POSE_SYNC.STAMP_0, _1, then _2, _3 past the
     // high-water word, _4, _5 past the renderer's: poseStampWord).
-    if (poseSync.length > 9) poseSync[writeIdx < 2 ? 2 + writeIdx : writeIdx < 4 ? 3 + writeIdx : 4 + writeIdx] = poseStamp;
+    if (poseSync.length > POSE_SYNC.STAMP_5) poseSync[poseStampWord(writeIdx)] = poseStamp;
     poseFrame++;
-    Atomics.store(poseSync, 0, poseFrame);
-    Atomics.notify(poseSync, 0, 1);
+    Atomics.store(poseSync, POSE_SYNC.READY, poseFrame);
+    Atomics.notify(poseSync, POSE_SYNC.READY, 1);
   }
 
   /**
@@ -530,8 +548,8 @@
    */
   function posePublishBlocked() {
     if (!poseSync) return false;
-    if (poseFrame > Atomics.load(poseSync, 1)) return true;
-    const held = poseSync.length > 7 ? Atomics.load(poseSync, 7) : 0;
+    if (poseFrame > Atomics.load(poseSync, POSE_SYNC.CONSUMED)) return true;
+    const held = poseSync.length > POSE_SYNC.RENDERER_HELD ? Atomics.load(poseSync, POSE_SYNC.RENDERER_HELD) : 0;
     return held > 0 && held <= poseFrame - (POSE_SLOTS - 2);
   }
 
@@ -552,7 +570,7 @@
     notePosePublishStats();
   }
 
-  /** DX-PARENT: Transform's link views from the init payload (physicsHostImpl's links), or none. */
+  /** DX-PARENT: Transform's link views from the init payload (physicsHost's links), or none. */
   function bindChildLinks(desc, entityCount) {
     if (!desc || !desc.words || !desc.parent) {
       useChildLinks(null, null, 0xffff, null, null, null, null, null, null, null, 0);
@@ -576,7 +594,6 @@
   }
 
   // child-links-start (tests/node/transformParent.test.js runs this block as shipped)
-  const linkFence = new Int32Array(typeof SharedArrayBuffer === 'function' ? new SharedArrayBuffer(4) : new ArrayBuffer(4));
   // DX-PARENT / DX-PARENTTREE: Transform.parent, entity trees of any depth, composed by physics once a frame, parents
   // before children. Any entity can be a parent: a body (its pose is Box2D's), a body-less entity (logic poses it before
   // physics steps), or another child. The child list is rebuilt from Transform.parent only when logic moves the link
@@ -608,7 +625,7 @@
   const DEPTH_UNKNOWN = -1;
   const DEPTH_WALKING = -2;
   const DEPTH_LOOP = -3;
-  // Transform's link words and columns (src/components/transform.js: LINK_* and the region after the columns).
+  // Transform's link words and columns (src/components/transformLayout.js: LINK_* and the region after the columns).
   let linkWords = null;
   let linkParent = null;
   let linkNone = 0xffff;
@@ -720,21 +737,21 @@
   function prepareChildLinks(T) {
     const words = linkWords;
     if (words === null) return;
-    const version = Atomics.load(words, 0);
+    const version = Atomics.load(words, LINK_VERSION);
     if (version !== childVersion) rebuildChildList(version);
     if (driveCount > 0) driveKinematicChildren(T);
   }
 
   /** Children to place, or a link made or cleared since the last walk. */
   function childLinksLive() {
-    return linkWords !== null && (childCount > 0 || Atomics.load(linkWords, 0) !== childVersion);
+    return linkWords !== null && (childCount > 0 || Atomics.load(linkWords, LINK_VERSION) !== childVersion);
   }
 
   /** After the step, before publishPose: every body-less child where its parent is. */
   function writeChildPoses() {
     const words = linkWords;
     if (words === null) return;
-    const version = Atomics.load(words, 0);
+    const version = Atomics.load(words, LINK_VERSION);
     if (version !== childVersion) rebuildChildList(version);
     const n = childCount;
     if (n > 0) {
@@ -1148,10 +1165,10 @@
     const words = linkWords;
     const ring = linkOrphans;
     // The head is this worker's own word; the tail is logic0's.
-    const head = words[4];
-    if (((head - Atomics.load(words, 5)) | 0) >= ring.length) return;
+    const head = words[LINK_ORPHAN_HEAD];
+    if (((head - Atomics.load(words, LINK_ORPHAN_TAIL)) | 0) >= ring.length) return;
     ring[head & (ring.length - 1)] = c;
-    Atomics.store(words, 4, (head + 1) | 0);
+    Atomics.store(words, LINK_ORPHAN_HEAD, (head + 1) | 0);
     childQueued[c] = 1;
     childPublishDue = true;
   }
@@ -1168,17 +1185,17 @@
     const kind = childKind;
     const queued = childQueued;
     const n = childCount;
-    const seq = words[2];
-    Atomics.store(words, 2, (seq + 1) | 0);
-    // N-452: the odd mark before the list on a weakly ordered CPU (src/util/memoryFence.js, copied).
-    Atomics.add(linkFence, 0, 0);
+    const seq = words[LINK_LIST_SEQ];
+    Atomics.store(words, LINK_LIST_SEQ, (seq + 1) | 0);
+    // N-452: the odd mark before the list on a weakly ordered CPU.
+    memoryFence();
     let m = 0;
     for (let k = 0; k < n; k++) {
       const c = list[k];
       if (queued[c] === 0 && kind[k] === CHILD_BODYLESS) out[m++] = c;
     }
-    Atomics.store(words, 3, m);
-    Atomics.store(words, 2, (seq + 2) | 0);
+    Atomics.store(words, LINK_LIST_COUNT, m);
+    Atomics.store(words, LINK_LIST_SEQ, (seq + 2) | 0);
   }
   // child-links-end
 
@@ -1606,7 +1623,9 @@
     // E-491: a new body's slot, before any publish that holds it (the seq-cst store of its frame orders the two).
     if (i >= bodySlotHighWater) {
       bodySlotHighWater = i + 1;
-      if (poseSync !== null && poseSync.length > 4) Atomics.store(poseSync, 4, bodySlotHighWater);
+      if (poseSync !== null && poseSync.length > POSE_SYNC.HIGH_WATER) {
+        Atomics.store(poseSync, POSE_SYNC.HIGH_WATER, bodySlotHighWater);
+      }
     }
   }
 
@@ -2618,7 +2637,7 @@
   // query-services-end
 
   // query-ring-start
-  // DX-QUERYHOOK: the requests of the logic workers' rings (box2dQueryRingImpl.js), answered between steps from the
+  // DX-QUERYHOOK: the requests of the logic workers' rings (box2dQueryRingCore.js), answered between steps from the
   // world physics last published. Each writes its hits straight into the ring: the entity (or particle) at word
   // hitBase + k, and for a ray its fraction, x and y one, two and three hit capacities further. Nothing is allocated a
   // request: the filter goes to Box2D as two int32, and the request's floats are read from the ring where Box2D's call
@@ -3215,11 +3234,7 @@
   }
 
   function publishLiquidFunCleared() {
-    if (typeof globalThis.weedjsOnLiquidFunCleared === 'function') {
-      globalThis.weedjsOnLiquidFunCleared();
-    } else if (typeof postMessage === 'function') {
-      postMessage({ type: 'LIQUIDFUN_CLEARED' });
-    }
+    if (typeof hooks.onLiquidFunCleared === 'function') hooks.onLiquidFunCleared();
   }
 
   function clearAllLiquidFunParticles() {
@@ -3306,11 +3321,7 @@
     const heap = buildLiquidFunHeap();
     if (!heap) return;
     bindLiquidFunUserDataHeap(heap);
-    if (typeof globalThis.weedjsOnLiquidFunHeap === 'function') {
-      globalThis.weedjsOnLiquidFunHeap(heap);
-    } else if (typeof postMessage === 'function') {
-      postMessage({ type: 'LIQUIDFUN_HEAP', liquidFunHeap: heap });
-    }
+    if (typeof hooks.onLiquidFunHeap === 'function') hooks.onLiquidFunHeap(heap);
   }
 
   function syncLiquidFunParticlesToSharedBuffers() {
@@ -3688,7 +3699,7 @@
     // R-2869: no wait for the logic workers' frame (E-198's, removed): the step takes what logic wrote before the reads
     // below; a write after them (a column, a command, a spawn) reaches the next step.
     // E-197: the newest input logic had acted on before this step reads its bodies.
-    if (latencyI32 !== null) poseStamp = Atomics.load(latencyI32, 3);
+    if (latencyI32 !== null) poseStamp = Atomics.load(latencyI32, STAMP_LOGIC);
     const entityCount = hostEntityCount | 0;
     // Honor scene physics.subStepCount (BallsScene = 4) — do not inflate
     const solverSteps = Math.max(1, hostSubSteps | 0);
@@ -4062,7 +4073,7 @@
     const entityCount = data.entityCount | 0;
     hasBody = new Uint8Array(entityCount);
     bodySlotHighWater = 0;
-    if (poseSync !== null && poseSync.length > 4) Atomics.store(poseSync, 4, 0);
+    if (poseSync !== null && poseSync.length > POSE_SYNC.HIGH_WATER) Atomics.store(poseSync, POSE_SYNC.HIGH_WATER, 0);
     multiShape = new Uint8Array(entityCount);
     createFailed = new Uint8Array(entityCount);
     denseList = allocDenseList(entityCount);
@@ -4099,11 +4110,7 @@
       movedSab: data.movedSab || null,
       liquidFunHeap,
     };
-    if (typeof globalThis.weedjsOnReady === 'function') {
-      globalThis.weedjsOnReady(readyMsg);
-    } else {
-      postMessage(readyMsg);
-    }
+    if (typeof hooks.onReady === 'function') hooks.onReady(readyMsg);
   }
 
   function notifyModuleReady() {
@@ -4115,7 +4122,7 @@
   }
 
   /**
-   * In-process step for classic physics host.
+   * In-process step for the physics host.
    * @param {number} dtSec
    * @param {number} [subSteps]
    */
@@ -4191,10 +4198,6 @@
     return changes;
   }
   // paused-sync-end
-
-  function weedjsEnableHostMode() {
-    hostMode = true;
-  }
 
   function weedjsWhenModuleReady(cb) {
     if (typeof cb !== 'function') return;
@@ -4347,61 +4350,28 @@
   }
 
 
-  globalThis.weedjsSnapshotLiquidFun = weedjsSnapshotLiquidFun;
-  globalThis.weedjsRestoreLiquidFun = weedjsRestoreLiquidFun;
-  globalThis.weedjsEnableHostMode = weedjsEnableHostMode;
-  globalThis.weedjsDoStep = weedjsDoStep;
-  globalThis.weedjsPrime = weedjsPrime;
-  globalThis.weedjsSyncPaused = weedjsSyncPaused;
-  // Between steps (the physics host's wake, review N-24): every sync kind.
-  globalThis.weedjsServiceQueries = function () {
-    serviceQueryAabb();
-    serviceOverlapCircle();
-    serviceRayCast();
-    serviceCastRayAll();
-    serviceLiquidFunQuery();
-    serviceLiquidFunExtract();
-  };
-  // DX-QUERYHOOK: between steps (the physics host's wake and its pump after each step), the logic workers' rings.
-  globalThis.weedjsServiceQueryRings = serviceQueryRings;
-  globalThis.weedjsWhenModuleReady = weedjsWhenModuleReady;
-  globalThis.weedjsHandleInit = handleInit;
-  globalThis.weedjsApplyConfig = weedjsApplyConfig;
-
-  const pending = [];
-  let inited = false;
-
-  self.onmessage = function (event) {
-    const data = event.data;
-    if (!data || !data.type) return;
-    if (!inited && data.type !== 'WEEDJS_INIT') {
-      pending.push(data);
-      return;
-    }
-    if (data.type === 'WEEDJS_INIT') {
-      try {
-        handleInit(data);
-        inited = true;
-        while (pending.length) {
-          self.onmessage({ data: pending.shift() });
-        }
-      } catch (err) {
-        console.error('[weedjs-box2d] init failed', err);
-        postMessage({
-          type: 'WEEDJS_ERROR',
-          message: err?.message ?? String(err),
-        });
-      }
-      return;
-    }
-    if (data.type === 'WEEDJS_CONFIG') {
-      weedjsApplyConfig(data);
-    }
-  };
-
   Module.onRuntimeInitialized = notifyModuleReady;
-  // Defer so weedjsPost can importScripts(physicsHostImpl) and set hostMode first.
-  if (typeof Module !== 'undefined' && Module.calledRun) {
-    setTimeout(notifyModuleReady, 0);
-  }
-})();
+
+  return {
+    hooks,
+    weedjsSnapshotLiquidFun,
+    weedjsRestoreLiquidFun,
+    weedjsDoStep,
+    weedjsPrime,
+    weedjsSyncPaused,
+    // Between steps (the physics host's wake, review N-24): every sync kind.
+    weedjsServiceQueries() {
+      serviceQueryAabb();
+      serviceOverlapCircle();
+      serviceRayCast();
+      serviceCastRayAll();
+      serviceLiquidFunQuery();
+      serviceLiquidFunExtract();
+    },
+    // DX-QUERYHOOK: between steps (the physics host's wake and its pump after each step), the logic workers' rings.
+    weedjsServiceQueryRings: serviceQueryRings,
+    weedjsWhenModuleReady,
+    weedjsHandleInit: handleInit,
+    weedjsApplyConfig,
+  };
+}

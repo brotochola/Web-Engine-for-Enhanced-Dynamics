@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { bootPhysicsHost } from '../helpers/physicsHostVm.mjs';
 
-// The physics host's loop (physicsHostImpl.js, run whole with Box2D stood in for): the time each frame hands Box2D,
+// The physics host's loop (physicsHost.js, run whole with Box2D stood in for): the time each frame hands Box2D,
 // after frames that came `walls` ms apart on the clock. With fixedFps (lockstep) the wall clock is ignored: every frame
 // is 1/fixedFps, however late or early it came. Without it a frame is the time since the last, capped at 1/20 s so one
 // hitch cannot hand Box2D / LiquidFun an unstable dt.

@@ -121,8 +121,9 @@ test('in the block, the collect keeps RigidBody and the two published pose buffe
   assert.deepEqual(own.layout.collect.bodyPoseBytes, new Array(POSE_SLOTS).fill(-1));
 });
 
-// physicsHostImpl.js binds the three blocks by hand (a classic script cannot import the components); it runs whole
-// here and the views it hands Box2D at init are compared with the engine's own columns, laid at the same bytes.
+// physicsHost.js binds the three blocks from the components' own layouts (transformLayout.js, rigidBodyLayout.js,
+// colliderLayout.js); it runs whole here and the views it hands Box2D at init are compared with the engine's own
+// columns, laid at the same bytes.
 test('the physics host views Transform, RigidBody and Collider where the engine lays them at a byte', async () => {
   const { Transform } = await import('../../src/components/transform.js');
   const { RigidBody } = await import('../../src/components/rigidBody.js');

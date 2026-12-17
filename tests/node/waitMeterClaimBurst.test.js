@@ -2,15 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 
-import { createRayCastSab, bindRayCastSab, box2dCastRayClosest, box2dCastRayClosestAsync } from '../../src/box2d/box2dRayCast.js';
+import {
+  createRayCastSab,
+  bindRayCastSab,
+  box2dCastRayClosest,
+  box2dCastRayClosestAsync,
+  servicePendingRayCastBurst,
+} from '../../src/box2d/box2dRayCast.js';
 import { waitedUntil, wallMs } from '../helpers/wallClockWait.mjs';
+import { WAIT_METER } from '../../src/util/waitMeter.js';
 
 // M4. WAIT_MS (E-01) metered only waitUntilDoneSync. Two other blocks on a
 // sibling were invisible: a logic worker waiting in the claim loop while
 // another worker holds the query slot, and the physics step spinning and
 // waiting for the next query of a burst. Both land in STEP_MS untagged.
 
-const meter = () => globalThis.__weedWaitMeter;
+const meter = () => WAIT_METER;
 const STATUS_IDLE = 0;
 const STATUS_PENDING = 1;
 const STATUS_DONE = 2;
@@ -85,7 +92,7 @@ test('the burst servicer waiting for the next query counts as wait', async () =>
     const pending = box2dCastRayClosestAsync(0, 0, 10, 0);
     await new Promise((r) => setImmediate(r)); // let the async claim write the request
     const before = meter().ms;
-    const served = globalThis.Box2dRayCast.servicePendingRayCastBurst(() => ({ hit: false }), 4);
+    const served = servicePendingRayCastBurst(() => ({ hit: false }), 4);
     const waited = meter().ms - before;
     await pending; // settle the client before any assertion can unbind the SAB
     assert.equal(served, 1);

@@ -107,11 +107,11 @@ test('the config sends a read the glow collector\'s loop should hoist, and a que
     'weed/hoisted-loop-reads field', 'weed/hoisted-loop-reads optional', 'weed/hoisted-loop-reads column',
   ]);
   const wait = 'function q(i32) { if (typeof Atomics.waitAsync !== \'function\') return; Atomics.wait(i32, 0, 0); }';
-  const [impl] = await eslint.lintText(wait, at('src/box2d/box2dRayCastImpl.js'));
+  const [impl] = await eslint.lintText(wait, at('src/box2d/box2dRayCast.js'));
   // The call, not the test for waitAsync before it.
   assert.deepEqual(impl.messages.map((m) => m.ruleId), ['no-restricted-syntax']);
   // The slot itself waits.
-  const [slot] = await eslint.lintText(wait, at('src/box2d/box2dSyncSlotImpl.js'));
+  const [slot] = await eslint.lintText(wait, at('src/box2d/box2dSyncSlot.js'));
   assert.deepEqual(slot.messages, []);
 });
 

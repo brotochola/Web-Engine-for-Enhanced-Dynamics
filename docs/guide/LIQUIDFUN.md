@@ -76,7 +76,7 @@ Scene.create
     ring CMD 9 / 10 CREATE           // next create consumes emit params
   Floor / RigidBody spawn            → body dirty → syncBodies
 
-physics worker (box2dWasm.js + weedjsPost.js + physicsHostImpl.js)
+physics worker (physicsWorker.js: box2dWasm.js + physicsHost.js + weedjsPost.js)
   syncBodies
   drainCommands          // create system / emit / groups (rare)
   world.step(dt)
@@ -91,7 +91,7 @@ pixiWorker
 
 `step_world` always steps particles when the system exists. No extra JS flag enables fixture contact.
 
-`physics.liquidFun` (merged and clamped by `validatePhysicsConfig`, `src/box2d/physicsConfigImpl.js`):
+`physics.liquidFun` (merged and clamped by `validatePhysicsConfig`, `src/box2d/physicsConfig.js`):
 
 ```javascript
 liquidFun: { enabled: false, radius: 10, maxCount: 10000, subSteps: 1, density: 1, strictContactCheck: false,
@@ -378,7 +378,8 @@ pnpm test:visual --scene liquidfun,lfstress
 |------|------|
 | [`tests/node/liquidFun.test.js`](../../tests/node/liquidFun.test.js) | Flags (including COLOR_MIXING / REPULSIVE / REACTIVE), AABB, `SET_LIQUIDFUN_EMIT` ring, opaque userData i32 opcodes, `physics.liquidFun` merge + maxCount clamp 65535, groups SAB 14-column bind (physics host matches util, including `groupFlags`) |
 | [`tests/node/liquidFunLightSplat.test.js`](../../tests/node/liquidFunLightSplat.test.js) | CPU pack of lit group slabs; `I > 0` with `sqrtI === 0` packs 0 |
-| [`tests/node/box2dBundleSiblings.test.js`](../../tests/node/box2dBundleSiblings.test.js) | Glue is `box2dWasm.js` only; `locateFile("box2dWasm.wasm")`; `importScripts` camelCase siblings |
+| [`tests/node/liquidFunHeapOnBlock.test.js`](../../tests/node/liquidFunHeapOnBlock.test.js) | The heap the physics worker posts (`WEEDJS_READY`, `liquidFunHeap`) names every particle column (user data, group, colour among them); a worker in the engine block views it through its own handle of the memory |
+| [`tests/node/physicsWorkerEntry.test.js`](../../tests/node/physicsWorkerEntry.test.js) | The physics worker imports the glue `box2dWasm.js` from beside it (from source, the file mode) or from the text in front of it (the single-file bundle, its wasm gzipped there) |
 | [`tests/node/liquidFun.wasm.test.js`](../../tests/node/liquidFun.wasm.test.js) | Y-down floor settle + `spanY`; no wall-climb **and** no centers inside the wall; water beside a thick box (`maxPen < radius`); **SOLID\|RIGID ice rests on a static floor** (no tunnel) **and** ice beside a thick box (`maxPen < radius`); overlapping ice bars eject and **do not nest** (`overlapX < 3 radius`); `sync_active_particle_groups` copies `groupFlags` at `stride * 11`; 10k create/step smoke; **1-particle point rest** on floor top (`|vy|` small); barrier smoke; staticPressure finite; deinterleaved `x`/`y` exactly match interleaved `pos`; `strictContactCheck` 5th-arg smoke |
 | [`tests/bench/runLockstepVisual.mjs`](../../tests/bench/runLockstepVisual.mjs) (`pnpm test:visual`) | Headed two-run lockstep. `liquidfun` + `lfstress` are `match: 'exact'` at 100 steps (CPU `hashLiquidFun` + PNG). Catalog: [`lockstepVisualScenes.mjs`](../../tests/bench/lockstepVisualScenes.mjs). `water` stays `not-black` (rigid metaball balls, not LiquidFun). |
 
