@@ -639,6 +639,32 @@ function pointGeometry() {
   return geometry;
 }
 
+/** The landing pass's state: an integer target, so the landing as it is (no blend). */
+function landingPassState() {
+  const state = new State();
+  state.blend = false;
+  state.depthTest = false;
+  state.culling = false;
+  return state;
+}
+
+/** A stamp list's state: premultiplied, ONE and ONE_MINUS_SRC_ALPHA (the stamp fragment's). */
+function stampListState() {
+  const state = new State();
+  state.blend = true;
+  state.blendMode = 'normal';
+  state.depthTest = false;
+  state.culling = false;
+  return state;
+}
+
+/** A ring's landing table, `width` × `height` texels (RGBA32UI, one a slot); one texel: buildPipelinesAhead's. */
+function landingTable(width, height, label) {
+  return RenderTexture.create({
+    width, height, format: 'rgba32uint', scaleMode: 'nearest', antialias: false, autoGenerateMipmaps: false, resolution: 1, label,
+  });
+}
+
 /** The resources of a ring's draws that its landings' draws bind as well. */
 function ringResources(draw) {
   const own = draw.meshes[0].shader.resources;
@@ -681,16 +707,11 @@ class StampList {
       uPage: { value: new Float32Array(4), type: 'vec4<f32>' },
       uStamp: { value: new Float32Array([landings.tileSize, landings.tilePx / landings.tileSize, side, 0]), type: 'vec4<f32>' },
     });
-    const state = new State();
-    state.blend = true;
-    state.blendMode = 'normal'; // premultiplied: ONE, ONE_MINUS_SRC_ALPHA (the stamp fragment's)
-    state.depthTest = false;
-    state.culling = false;
     this.geometry = quadGeometry();
     this.mesh = makeMesh(this.geometry, landings.stampProgram(), {
       ...ringResources(draw), uWords: this.array.source, uLandings: owner.table.source, uPageTable: landings.pages.pageTableSource,
       uniforms: this.uniforms,
-    }, landings.gpu, state);
+    }, landings.gpu, stampListState());
     this.mesh.label = label;
     draw.followers.push(this.mesh.shader);
     landings.hostOf(page).addChild(this.mesh);
@@ -1014,10 +1035,7 @@ class RingLandings {
   _makeTable() {
     const { ring, draw, landings } = this;
     const width = Math.min(ring.capacity, 1 << GPU_LANDING_TABLE.ROW_SHIFT);
-    const table = RenderTexture.create({
-      width, height: ring.capacity / width, format: 'rgba32uint', scaleMode: 'nearest', antialias: false, autoGenerateMipmaps: false,
-      resolution: 1, label: `${draw.label}-landings`,
-    });
+    const table = landingTable(width, ring.capacity / width, `${draw.label}-landings`);
     // Its texels are the landings drawn once: a texture collected while unused would lose them.
     table.source.autoGarbageCollect = false;
     this.table = table;
@@ -1027,10 +1045,6 @@ class RingLandings {
     this.passWords = words.bits;
     this.passArray = words.array;
     this.passGeometry = pointGeometry();
-    const state = new State();
-    state.blend = false; // an integer target: the landing as it is
-    state.depthTest = false;
-    state.culling = false;
     this.passMesh = makeMesh(this.passGeometry, landings.landingProgram(), {
       ...ringResources(draw), uWords: this.passArray.source, uLandings: draw.noLandings,
       uniforms: new UniformGroup({
@@ -1038,7 +1052,7 @@ class RingLandings {
         uTowardsCamera: { value: new Float32Array([0, 0, 1, 0]), type: 'vec4<f32>' },
         uLanding: { value: new Float32Array([-INF, 1, ring.capacity - 1, 0]), type: 'vec4<f32>' },
       }),
-    }, landings.gpu, state);
+    }, landings.gpu, landingPassState());
     this.passMesh.label = `${draw.label}-landing-pass`;
     this.passMesh.visible = true;
     draw.followers.push(this.passMesh.shader);
@@ -1263,6 +1277,30 @@ export class GpuParticleLandings {
       ? gpuParticleGpuProgram(GpuProgram, stampWgsl(particleUnsnapWgsl(shaders.gpuParticle), fragment), STAMP_FRAG_ENTRY, 'gpu-particle-stamps', STAMP_VERT_ENTRY, true)
       : GlProgram.from({ vertex: stampVertex(particleUnsnapGlsl(shaders.gpuParticleVert), fragment), fragment, name: 'gpu-particle-stamps' });
     return this._stampProgram;
+  }
+
+  /**
+   * E-660: WebGPU: the pipelines of the landing pass and of the stamp lists, built ahead with the frame's others (pixiWorker
+   * _buildPipelinesAhead), not in the frame of the first call that stays on the floor and of its first landing, which
+   * waited for their compile. Their targets come later (a ring's landing table, the decal pages): a one-texel landing
+   * table stands in for the tables, made and destroyed here, and `page` for the pages. The geometries and states are
+   * the draws' own kinds, made for this and let go here.
+   * @param {(geometry: Geometry, program: GpuProgram, state: State, surface: RenderTexture) => void} build asks for the
+   *   pipeline of a draw into `surface`
+   * @param {RenderTexture} page a decal page's stand-in (DecalPages.buildPipelinesAhead)
+   */
+  buildPipelinesAhead(build, page) {
+    const table = landingTable(1, 1, 'gpu-particle-landings-ahead');
+    const points = pointGeometry();
+    const quad = quadGeometry();
+    try {
+      build(points, this.landingProgram(), landingPassState(), table);
+      build(quad, this.stampProgram(), stampListState(), page);
+    } finally {
+      points.destroy(true);
+      quad.destroy(true);
+      table.destroy(true);
+    }
   }
 
   /** With the scene, before the pages go: what it made, and its calls' tiles let go. Works with nothing made. */

@@ -15,7 +15,7 @@ import { GpuParticleLayerBatch } from '../../src/render/gpuParticleBatch.js';
 import { GpuParticleEnds } from '../../src/render/gpuParticleEnds.js';
 import { applyParticleSnap } from '../../src/render/pixelSnap.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
-import { Container, Texture } from '../../src/vendor/pixi.min.js';
+import { Container, RenderTexture, Texture } from '../../src/vendor/pixi.min.js';
 import { PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 import {
   GPU_CALL, GPU_CALL_WORDS, GPU_FLAG, GPU_FLOOR, GPU_FRAME_MS, GPU_LANDING_TABLE, GPU_RECIPE, GPU_RECIPE_HAS, GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_UNIT,
@@ -29,6 +29,7 @@ import { TEX_LUT_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { LANDING_MAIN, particleShader, stampMain } from '../helpers/gpuParticleShaderRun.mjs';
+import { fakePipelineDevice, pipelinesMadeByDraw, pixiPipelineSystem, surfaceTargets } from '../helpers/pixiPipelinesAhead.mjs';
 import { evaluateGpuParticle, gpuLanding } from '../reference/gpuParticleEval.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -832,6 +833,67 @@ test('the layers made again: the old ring\'s landings go, the new one\'s table i
     assert.ok(landed > 100, `${landed} stamped`);
     s.landings.destroy();
     assert.deepEqual([...new Set(s.pages.claims)], [0], 'every claim let go');
+  } finally {
+    s.restore();
+  }
+});
+
+test("E-660: WebGPU: the landing pass's and the stamp lists' pipelines, built ahead into stand-ins, are those their first draws find; the stand-in table and the geometries let go", { concurrency: false }, async () => {
+  const s = scene();
+  try {
+    const device = fakePipelineDevice();
+    const system = pixiPipelineSystem(device);
+    const targets = surfaceTargets(null, null);
+    const builds = [];
+    const asked = [];
+    const build = (geometry, program, state, surface) => {
+      asked.push({ geometry, buffers: geometry.buffers.slice(), surface, source: surface.source });
+      const built = system.weedPipelineAhead(geometry, program, state, undefined, targets.getRenderTarget(surface));
+      if (built !== null) builds.push(built);
+    };
+    // A decal page's stand-in, as DecalPages.buildPipelinesAhead hands it.
+    const page = RenderTexture.create({ width: 1, height: 1, format: 'rgba8unorm', label: 'page-stand-in' });
+    s.landings.buildPipelinesAhead(build, page);
+    await Promise.all(builds);
+    assert.deepEqual(device.made.map((p) => [p.how, p.label, p.format, p.blend]), [
+      ['async', 'PIXI Pipeline (gpu-particle-landings)', 'rgba32uint', null],
+      ['async', 'PIXI Pipeline (gpu-particle-stamps)', 'rgba8unorm', 'normal'],
+    ]);
+    const [table, stamps] = asked;
+    assert.deepEqual([table.surface.width, table.surface.height, table.source.format], [1, 1, 'rgba32uint']);
+    assert.ok(table.surface.destroyed && table.source.destroyed && !targets.kept.has(table.source), 'the one-texel table let go');
+    assert.equal(stamps.surface, page, 'the stamps into the page given');
+    for (const { geometry, buffers } of asked) {
+      assert.equal(geometry.attributes, null, 'its geometry destroyed');
+      for (const buffer of buffers) assert.ok(buffer.destroyed, 'with its buffers');
+    }
+    page.destroy(true);
+
+    // The first calls that stay, their first landings: the pass into the ring's table, the lists into a page.
+    const pageTarget = targets.getRenderTarget(RenderTexture.create({ width: 64, height: 64, format: 'rgba8unorm' }));
+    const rng = seededRandom(11, 'ahead');
+    let passes = 0;
+    let lists = 0;
+    for (let f = 0; f < 90; f++) {
+      if (f % 6 === 0 && f < 45) stayBurst(rng, f % 12 === 0);
+      Time._advanceSimNow(1000 / 60);
+      s.frame();
+      for (const rl of s.landings._rings) {
+        if (s.submitted.some((options) => options.container === rl.passRoot)) {
+          passes++;
+          const pass = { geometry: rl.passGeometry, program: rl.passMesh.shader.gpuProgram, state: rl.passMesh.state, target: targets.getRenderTarget(rl.table), blendMode: 'normal' };
+          assert.deepEqual(pipelinesMadeByDraw(system, device, pass), [], 'the landing pass makes none');
+        }
+        for (const list of rl.lists) {
+          if (!list.mesh.visible) continue;
+          lists++;
+          const draw = { geometry: list.geometry, program: list.mesh.shader.gpuProgram, state: list.mesh.state, target: pageTarget, blendMode: 'normal' };
+          assert.deepEqual(pipelinesMadeByDraw(system, device, draw), [], `the stamps of k = ${list.side} make none`);
+        }
+      }
+    }
+    assert.ok(passes > 0 && lists > 0, `${passes} landing passes, ${lists} lists drawn`);
+    assert.equal(device.made.length, 2, 'no pipeline made in a frame');
   } finally {
     s.restore();
   }
