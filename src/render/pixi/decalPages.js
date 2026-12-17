@@ -31,7 +31,7 @@
  */
 
 import {
-  Buffer, BufferUsage, Container, Geometry, GlProgram, GpuProgram, Mesh, RenderTexture, Shader, TextureSource, UniformGroup,
+  Buffer, BufferUsage, Container, Geometry, GlProgram, GpuProgram, Mesh, RenderTexture, Shader, State, TextureSource, UniformGroup,
 } from '../../vendor/pixi.min.js';
 import { PIXI_GROUPS_WGSL } from '../shaderChunks.js';
 import { cameraViewBox } from '../viewBox.js';
@@ -113,6 +113,46 @@ export function decalPageMaxSide(tilePx) {
   let side = 1;
   while (side * 2 * tilePx <= DECAL_PAGE_MAX_PX && side * 2 <= SLOTS_SIDE_MAX) side *= 2;
   return side;
+}
+
+/** A page's render texture, `sizePx` texels a side (premultiplied RGBA8); one texel: buildPipelinesAhead's. */
+function pageTexture(sizePx, label) {
+  return RenderTexture.create({
+    width: sizePx,
+    height: sizePx,
+    format: 'rgba8unorm',
+    alphaMode: 'premultiplied-alpha',
+    scaleMode: 'linear',
+    addressMode: 'clamp-to-edge',
+    autoGenerateMipmaps: false,
+    label,
+  });
+}
+
+/** A page's tile draw's geometry: the quad, an instance a tile from `tileBuffer`. */
+function tileGeometry(quad, quadIndex, tileBuffer) {
+  const geometry = new Geometry({
+    attributes: {
+      aPosition: { buffer: quad, format: 'float32x2', stride: 8, offset: 0 },
+      aTile: { buffer: tileBuffer, format: 'float32x3', stride: TILE_FLOATS * 4, offset: 0, instance: true },
+    },
+    indexBuffer: quadIndex,
+  });
+  geometry.instanceCount = 0;
+  return geometry;
+}
+
+/** A page's erase draw's geometry: the quad, an instance a slot from `eraseBuffer`. */
+function eraseGeometry(quad, quadIndex, eraseBuffer) {
+  const geometry = new Geometry({
+    attributes: {
+      aPosition: { buffer: quad, format: 'float32x2', stride: 8, offset: 0 },
+      aSlot: { buffer: eraseBuffer, format: 'float32x2', stride: ERASE_FLOATS * 4, offset: 0, instance: true },
+    },
+    indexBuffer: quadIndex,
+  });
+  geometry.instanceCount = 0;
+  return geometry;
 }
 
 /** One page: its render texture, what renders into it (stampRoot), its tile draw and its erase draw. */
@@ -611,16 +651,7 @@ export class DecalPages {
     const tilePx = this.tilePx;
     const sizePx = side * tilePx;
     const webgpu = !!this.worker._useWebGpu;
-    const renderTexture = RenderTexture.create({
-      width: sizePx,
-      height: sizePx,
-      format: 'rgba8unorm',
-      alphaMode: 'premultiplied-alpha',
-      scaleMode: 'linear',
-      addressMode: 'clamp-to-edge',
-      autoGenerateMipmaps: false,
-      label: `weed-decal-page-${index}`,
-    });
+    const renderTexture = pageTexture(sizePx, `weed-decal-page-${index}`);
     renderTexture.source.autoGarbageCollect = false;
     const source = renderTexture.source;
     const uPage = new Float32Array([index, side, tilePx, sizePx]);
@@ -628,14 +659,7 @@ export class DecalPages {
     const tileInstances = new Float32Array(side * side * TILE_FLOATS);
     const tileBuffer = new Buffer({ data: tileInstances, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: 'weed-decal-page-tiles' });
     tileBuffer.autoGarbageCollect = false;
-    const tileGeometry = new Geometry({
-      attributes: {
-        aPosition: { buffer: this._quad, format: 'float32x2', stride: 8, offset: 0 },
-        aTile: { buffer: tileBuffer, format: 'float32x3', stride: TILE_FLOATS * 4, offset: 0, instance: true },
-      },
-      indexBuffer: this._quadIndex,
-    });
-    tileGeometry.instanceCount = 0;
+    const tiles = tileGeometry(this._quad, this._quadIndex, tileBuffer);
     const tileUniforms = new UniformGroup({
       uPage: { value: uPage, type: 'vec4<f32>' },
       uTileSize: { value: this.tileSize, type: 'f32' },
@@ -644,7 +668,7 @@ export class DecalPages {
       ...this._tileProgram,
       resources: webgpu ? { uTiles: source, uTilesSampler: source.style, uniforms: tileUniforms } : { uTiles: source, uniforms: tileUniforms },
     });
-    const tileMesh = new Mesh({ geometry: tileGeometry, shader: tileShader, label: `weed-decal-page-${index}-tiles` });
+    const tileMesh = new Mesh({ geometry: tiles, shader: tileShader, label: `weed-decal-page-${index}-tiles` });
     tileMesh.cullable = false;
     tileMesh.visible = false;
     // The erase draw: a quad a slot taken at the cap, first of the page's draws (zIndex: the landings' and the ring's
@@ -652,19 +676,12 @@ export class DecalPages {
     const eraseInstances = new Float32Array(ERASE_FLOATS * 4);
     const eraseBuffer = new Buffer({ data: eraseInstances, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: 'weed-decal-page-erase' });
     eraseBuffer.autoGarbageCollect = false;
-    const eraseGeometry = new Geometry({
-      attributes: {
-        aPosition: { buffer: this._quad, format: 'float32x2', stride: 8, offset: 0 },
-        aSlot: { buffer: eraseBuffer, format: 'float32x2', stride: ERASE_FLOATS * 4, offset: 0, instance: true },
-      },
-      indexBuffer: this._quadIndex,
-    });
-    eraseGeometry.instanceCount = 0;
+    const erases = eraseGeometry(this._quad, this._quadIndex, eraseBuffer);
     const eraseShader = new Shader({
       ...this._eraseProgram,
       resources: { uniforms: new UniformGroup({ uPage: { value: uPage, type: 'vec4<f32>' } }) },
     });
-    const eraseMesh = new Mesh({ geometry: eraseGeometry, shader: eraseShader, label: `weed-decal-page-${index}-erase` });
+    const eraseMesh = new Mesh({ geometry: erases, shader: eraseShader, label: `weed-decal-page-${index}-erase` });
     eraseMesh.blendMode = 'erase';
     eraseMesh.zIndex = -1;
     eraseMesh.cullable = false;
@@ -673,8 +690,8 @@ export class DecalPages {
     stampRoot.sortableChildren = true;
     stampRoot.addChild(eraseMesh);
     const page = new DecalPage(index, side, tilePx, {
-      uPage, renderTexture, stampRoot, tileInstances, tileBuffer, tileGeometry, tileShader, tileMesh,
-      eraseInstances, eraseBuffer, eraseGeometry, eraseShader, eraseMesh,
+      uPage, renderTexture, stampRoot, tileInstances, tileBuffer, tileGeometry: tiles, tileShader, tileMesh,
+      eraseInstances, eraseBuffer, eraseGeometry: erases, eraseShader, eraseMesh,
     });
     this.pages.push(page);
     const container = this.worker.decalTileContainer;
@@ -687,6 +704,43 @@ export class DecalPages {
     if (inFrame) this._pagesMadeThisFrame++;
     for (let i = 0; i < this._listeners.length; i++) this._listeners[i](page);
     return index;
+  }
+
+  /**
+   * E-660: WebGPU: the pipelines of the tile draw (into `canvas`, blended as `tileBlend`: its container's) and of the
+   * erase (into a page), built ahead with the frame's others (pixiWorker _buildPipelinesAhead), not in the frame of the
+   * first tile with a slot in view (the first decal) or of the first slot taken at the cap, which waited for their
+   * compile. The pages come later: a one-texel page stands in for them, handed to `intoPages` for the other draws into
+   * a page (decalStamps.js, gpuParticleLandings.js), and destroyed here with the geometries made for this. After create.
+   * @param {(geometry: Geometry, program: GpuProgram, state: State, surface: object) => void} build asks for the pipeline
+   *   of a draw into `surface`
+   * @param {object} canvas
+   * @param {string} tileBlend
+   * @param {(page: RenderTexture) => void} intoPages
+   */
+  buildPipelinesAhead(build, canvas, tileBlend, intoPages) {
+    if (!this.created || !this.worker._useWebGpu) return;
+    const page = pageTexture(1, 'weed-decal-page-ahead');
+    const tileBuffer = new Buffer({ data: new Float32Array(TILE_FLOATS), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: 'weed-decal-tiles-ahead' });
+    const eraseBuffer = new Buffer({ data: new Float32Array(ERASE_FLOATS), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: 'weed-decal-erase-ahead' });
+    const tiles = tileGeometry(this._quad, this._quadIndex, tileBuffer);
+    const erases = eraseGeometry(this._quad, this._quadIndex, eraseBuffer);
+    try {
+      // As _makePage's meshes draw: Pixi's 2D state, the blend their container gives (the erase's own).
+      const tileState = State.for2d();
+      tileState.blendMode = tileBlend;
+      build(tiles, this._tileProgram.gpuProgram, tileState, canvas);
+      const eraseState = State.for2d();
+      eraseState.blendMode = 'erase';
+      build(erases, this._eraseProgram.gpuProgram, eraseState, page);
+      intoPages(page);
+    } finally {
+      tiles.destroy();
+      erases.destroy();
+      tileBuffer.destroy();
+      eraseBuffer.destroy();
+      page.destroy(true);
+    }
   }
 
   // The frame.

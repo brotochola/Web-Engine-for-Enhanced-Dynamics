@@ -25,7 +25,8 @@ export class GpuParticleEnds {
     /** The ring's count this renderer has sent up to. */
     this._sent = 0;
     this._slots = table.length / GPU_ENDS.WORDS;
-    if (textures !== null) this.array.send(0, this._slots); // the texture's storage, and what it holds now
+    // What it holds now (and on WebGL the texture's storage); a WebGPU buffer gets only what was sent (E-660).
+    this.array.send(0, this._slots);
   }
 
   /** The rows written since the last frame, to the GPU. */
