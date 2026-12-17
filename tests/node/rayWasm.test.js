@@ -6,6 +6,7 @@ import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { hasLineOfSightJs } from '../reference/lineOfSightJs.mjs';
 import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
+import { Grid } from '../../src/core/grid.js';
 import { RAY_TABLE_COLUMNS, connectRayKernel, loadRayKernel } from '../../src/core/rayClient.js';
 import { Ray } from '../../src/core/ray.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
@@ -188,6 +189,52 @@ test('every cast but castAll hits what the JavaScript hits, at the same distance
     }
     for (const [what, count] of Object.entries(seen)) assert.ok(count > 5, `${what} occur (${JSON.stringify(seen)})`);
   }
+});
+
+test('by a body outside the world rectangle, every cast gives one answer, the kernel\'s the JavaScript\'s', {
+  todo: 'N-679: castWithInfo enters the grid by its maxDist (Infinity by default), not by the ray\'s length as the others ' +
+    'do, in the kernel as in the JavaScript: it hits a body outside on 2 rays that end before the world, where cast, ' +
+    'linecast and castAll miss',
+}, async (t) => {
+  const H = SIZE.rows * SIZE.cellSize;
+  await connected({ ...SIZE, entities: 2, fixtures: 0, chainPoints: 0 }, (w) => {
+    const v = w.views;
+    v.tActive.fill(1);
+    v.cActive.fill(1);
+    v.tRotC.fill(1);
+    // A 40 px box left of the world and a circle of 30 below it, each listed in the border cells its box clamps to, as
+    // the spatial workers list a body outside.
+    [v.tX[0], v.tY[0], v.cShape[0], v.cWidth[0], v.cHeight[0]] = [-80, 300, 0, 40, 40];
+    [v.tX[1], v.tY[1], v.cShape[1], v.cRadius[1]] = [800, H + 60, 1, 30];
+    const cell = (at, count) => Math.min(count - 1, Math.max(0, Math.floor(at / SIZE.cellSize)));
+    for (const [e, half] of [[0, 20], [1, 30]]) {
+      for (let row = cell(v.tY[e] - half, SIZE.rows); row <= cell(v.tY[e] + half, SIZE.rows); row++) {
+        for (let col = cell(v.tX[e] - half, SIZE.cols); col <= cell(v.tX[e] + half, SIZE.cols); col++) {
+          assert.ok(Grid.addEntityToCell(row * SIZE.cols + col, e));
+        }
+      }
+    }
+  });
+  const rays = {
+    'left, toward the world, ending before it': [-300, 300, -10, 300],
+    'left, along the world\'s edge': [-80, 100, -80, 500],
+    'left, away from the world': [-10, 300, -300, 300],
+    'below, toward the world, ending before it': [800, H + 300, 800, H + 5],
+    'below, along the world\'s edge': [600, H + 60, 1000, H + 60],
+    'left, into the world past the box': [-300, 300, 200, 300],
+  };
+  const differ = [];
+  for (const [name, ray] of Object.entries(rays)) {
+    const answers = {
+      castWithInfo: sameCast(() => Ray.castWithInfo(...ray), `${name}: castWithInfo`).entityIndex,
+      cast: sameCast(() => Ray.cast(...ray), `${name}: cast`),
+      linecast: sameCast(() => Ray.linecast(...ray), `${name}: linecast`).entityIndex,
+      castAll: Ray.castAll(...ray).map((h) => h.entityIndex)[0] ?? -1, // no kernel
+    };
+    t.diagnostic(`${name}: ${JSON.stringify(answers)}`);
+    if (Object.values(answers).some((e) => e !== answers.cast)) differ.push(name);
+  }
+  assert.deepEqual(differ, []);
 });
 
 test('the closest of colliders that the ray barely meets, or meets almost together, is the JavaScript\'s', async () => {
