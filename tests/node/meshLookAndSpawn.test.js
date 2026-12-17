@@ -51,6 +51,27 @@ test('a look on a plain MESH layer samples the fill RT on the stage (no second R
   }
 });
 
+test('a look set in a MESH layer\'s config at init gets the stage look\'s V flip where the backend needs it (N-692)', async () => {
+  for (const flip of [true, false]) {
+    const { px } = await silently(() => buildMeshLayerScene({
+      count: 2,
+      layers: ['shade'],
+      layerConfig: { shader: { fragment: 'look' } },
+      beforeInit(worker) {
+        worker.canvasWidth = 800;
+        worker.canvasHeight = 600;
+        // No look to compile in Node; the backend's flip stands in for WebGL's (true) and WebGPU's (false).
+        worker.lookShaders.create = () => ({ resources: {} });
+        worker.meshLayers.lookFlipV = () => flip;
+      },
+    }));
+    const cl = px.customLayers.byId[Layer.get('shade').id];
+    assert.equal(cl.meshLook, true, 'the look composes the MESH layer');
+    assert.deepEqual(Array.from(cl.shaderMesh.geometry.attributes.aUV.buffer.data), Array.from(meshLookFullscreenUvs(flip)),
+      flip ? 'flipped (WebGL)' : 'not flipped (WebGPU)');
+  }
+});
+
 class Slab extends GameObject {}
 Slab.components = [MeshRenderer];
 

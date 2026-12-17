@@ -21,12 +21,14 @@ class MeshEntity extends GameObject {}
 MeshEntity.components = [RigidBody, Collider, MeshRenderer];
 
 /**
- * @param {{ count: number, layers: string[] }} options
+ * @param {{ count: number, layers: string[], layerConfig?: object, beforeInit?: (px: object) => void }} options
+ *   `layerConfig`: more of each layer's config (a look: `{ shader: { fragment } }`); `beforeInit`: called with the Pixi
+ *   worker before customLayers.initialize (to stand in for what Node cannot compile).
  * @returns {Promise<{ px: object, entities: GameObject[], frame(): void, rows(layer: string): object[],
  *   drawnBox(layer: string, entity: number): object }>}
  *   `frame` runs Pixi's mesh pass; `rows` the triangles that layer drew last: entity, tint word, corners, tile.
  */
-export async function buildMeshLayerScene({ count, layers }) {
+export async function buildMeshLayerScene({ count, layers, layerConfig = {}, beforeInit = null }) {
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
   Query.reset();
   const scene = {
@@ -54,7 +56,7 @@ export async function buildMeshLayerScene({ count, layers }) {
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
       renderer: { maxVisibleRenderables: 100, maxMeshVerts: 1024, maxMeshIndices: 3072 },
-      layers: Object.fromEntries(layers.map((name, k) => [name, { kind: LAYER_KIND.MESH, zIndex: 2 + k }])),
+      layers: Object.fromEntries(layers.map((name, k) => [name, { kind: LAYER_KIND.MESH, zIndex: 2 + k, ...layerConfig }])),
       wasm: { ...WASM_DEFAULTS },
     },
     buffers: { componentData: {} },
@@ -75,6 +77,7 @@ export async function buildMeshLayerScene({ count, layers }) {
   px._useWebGpu = true;
   px._engineShaders = { colliderFill: readEngineShader('colliderFill.wgsl'), meshUvFill: readEngineShader('meshUvFill.wgsl') };
   px.pixiApp = { stage: { addChild() {}, sortChildren() {} }, renderer: null };
+  if (beforeInit) beforeInit(px);
   await px.customLayers.initialize({
     config: scene.config,
     layerData: Layer.getSerializableData(),
