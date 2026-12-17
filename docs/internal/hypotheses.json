@@ -32048,6 +32048,47 @@
       ],
       "statusText": "Map of edges 2026-12-17 (GTX WebGL, rev 85dde271): capacity 179 000 characters (logic0 p99 14.4-16.1 ms there), 184 000 fails to load: engine block 1 973 MB, 189 000: 2 026 MB. Not known: which columns and queues make the 10.7 KB (layers a character x the render queue's rows?), and whether a scene with fewer layers or no physics hits the same wall.",
       "next": "Stage 4 of BACKLOG_END_PLAN: the engine block's size by column at 100 000 characters (which pools scale with renderer.maxVisibleRenderables and entities), then whether the queues can be sized by what is visible or move out of Box2D's memory; capacity again."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2930"
+      ],
+      "result": "",
+      "id": "E-679",
+      "kind": "tools",
+      "area": "capacity map",
+      "status": "open",
+      "title": "The map of edges (BACKLOG_END_PLAN stage 1): every stress scene's capacity and what breaks first, on the GTX 1650 and the Radeon iGPU, WebGL and WebGPU, with the trace kit at each edge",
+      "aliases": [
+        "map of edges",
+        "edge map",
+        "EDGE_MAP_2026-12",
+        "capacity map four cells",
+        "stage 1 map"
+      ],
+      "statusText": "Started 2026-12-16 23:5x (queue of runCapacity searches, one a scene per cell, the lock per search). The GTX WebGL column first at rev 85dde271; ten scenes held their knob's max and were given knobs that reach past it (92ad4065), measured again with the rest at the pin f4fdfc19 (85dde271's engine with the map's tools only).",
+      "next": "The other three cells, the trace kit (items 1-4 and 8 or 9) at each edge, the STRESS list's other scenes swept once on both GPUs, then reports/EDGE_MAP_2026-12.md and a row for every edge no row covers."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-686",
+      "kind": "feature",
+      "area": "decals",
+      "status": "open",
+      "title": "The decal stamp ring is fixed at 8 192 records with no config key: stamps past it between two of the renderer's drains are dropped, and decalStampStressScene's stamps knob stops there with the renderer's p99 at 4.7 ms (GTX 1650, WebGL)",
+      "aliases": [
+        "stamp ring 8192",
+        "STAMP_RING_DEFAULT_CAPACITY",
+        "decal stamps dropped",
+        "decal ring size"
+      ],
+      "statusText": "Map of edges 2026-12-17 (GTX WebGL, rev 85dde271): decalStamp held 60 at 8 192 stamps a tick (the ring's size, src/core/decal.js createStampRingSab() with no argument from sceneSharedBuffers.js), renderer 2.0 ms mean, 4.7 ms p99, so no worker is near its budget when the ring is full. The map's decalStamp entry now loads the decals by decalsResolution at 8 192 stamps (92ad4065).",
+      "next": "Only if a game needs more than 8 192 stamps between two renderer frames: a config key that sizes the ring (or the ring sized from the scene's decal settings); then the stamps knob past 8 192 reads the decals' own edge."
     }
   ],
   "records": [
@@ -59049,6 +59090,15 @@
         "a7cbbfed",
         "5d1b8fab"
       ]
+    },
+    {
+      "id": "R-2930",
+      "date": "2026-12-17",
+      "time": "04:59",
+      "timeFrom": "recorded",
+      "title": "E-679: the map of edges, GTX 1650 WebGL column at 85dde271 (24 edges found, 10 knobs held their max and were raised)",
+      "verdict": "note",
+      "text": "**note** The map of edges, GTX 1650 with WebGL (installed Chrome), rev 85dde271, 1920 x 1080, runCapacity one search a\nscene (p99 of every worker's own work <= 16.7 ms and >= 59 drawn frames), 2026-12-16 23:5x to 2026-12-17 01:48.\n\nCapacity, and what broke at the first load above it (mean / p99 ms of the top workers at the capacity):\n- Workers: boids 80 000 (spatial0 p99 20.6; spatial 11.9/15.4, physics 8.8); predator crowd 2.75 (physics p99 19.0;\n  physics 10.1/16.1, spatial 9.3); predatorNight 2.75 (physics 18.6); predatorHeavy 2.6 (physics 24.6); freeBodies\n  71 000 (physics 17.1); ballsHeavy 19 000 (physics 16.9); liquidFun water 4 (physics 16.9); neighborAggregates 18 000\n  (spatial0 18.3); stationarySpatialWide 160 000 (spatial1 19.1); spawnStorm 8 100 (logic0 18.4); nav 25 856 (logic0\n  17.1, misc 4.5/6.9); tilemap 96 queriers (logic0 17.6); bunnyMark 480 000 (renderer 20.3; renderer 10.1/12.4,\n  pre-render 4.7, logic0 4.2); bunnyMarkRoam 480 000 (pre-render 17.5; 12.1/16.7); bunnyMarkRoamSorted 390 000\n  (pre-render 18.6); keyedPack 340 000 (pre-render 16.9); animatedSprite 210 000 (pre-render 19.5); painterSort\n  290 000 (pre-render 17.1); painterMove 300 000 (renderer 17.3, pre-render 9.6/14.0).\n- The GPU (drawn frames under 59, every worker far under budget): gpuParticles 5 700 (57.8 drawn), lpcBlast 150\n  people (57.0; renderer 3.0/5.8), selfShadow 6 800 (58.4), sunShadowMap 8 100 casters (58.4).\n- Memory: lpcCrowd 179 000 characters (logic0 11.9/14.4), past which the scene does not load (E-678, lpcCrowd's edge\n  is memory; N-685, the physics boot's error past 2 GB).\n- The engine's entity cap: bigWorldCull and bigWorldCullStatic hold 1 048 575 sprites (pre-render 6.1/7.6 and\n  3.4/4.3): no edge below the cap.\n- Held their knob's max, edge unknown, measured again at the pin f4fdfc19 with knobs that reach past it (92ad4065):\n  bulletStorm 150 000 (misc 11.4/15.2), depthSort 60 000 (logic0 7.9/12.4), lampShadow 20 000 walkers (logic0 4.7),\n  lampShadowLamps 256 (renderer 1.5), spotLight 256 (renderer 1.3), particleEmit 1 500 shots (the pool full; renderer\n  3.0), predatorShadows 8 192 (physics 12.6: Predator's 3 shadows an entity stopped the stamps growing),\n  predatorShadowLights 256 (physics 14.8), decalStamp 8 192 stamps (the engine's fixed stamp ring, filed; renderer\n  4.7), mistyField 4 000 people (the demo's cap; renderer 3.1).\n- tilemapMap read nothing: a worker never bound TilemapStressQuerierAnyMap (fixed in e995365b, run again).\n\nFirst reading: a worker is the limit in 19 of the 24 scenes that broke (physics 6, pre-render 5, spatial 3, logic0 3,\nrenderer 2), the GPU in 4, memory in 1. The GTX WebGPU column started at 01:48; its freeBodies, ballsHeavy,\nliquidFun and spawnStorm (03:06-03:30) ran while an installer outside the bench took every core (CPU 86-100 % with no\nrun of ours, ballsHeavy failing even at 2 000 balls): set aside and measured again; the queues now wait for the CPU\nto be under 35 % before each sitting."
     }
   ],
   "leads": [
