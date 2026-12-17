@@ -31703,7 +31703,7 @@
       "id": "E-672",
       "kind": "js",
       "area": "loading",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-16",
       "title": "Bake-time OSR exits still in the sweep's last seconds: spriteMaps (fixOutline :151, normalsFromHeight :199), frameBase (:101, :144, :155), floorNormals :154 (174 a run), twinPage (:78, :83, :169)",
       "aliases": [
@@ -31712,7 +31712,9 @@
         "spriteMaps deopts"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2922"
+      ],
       "statusText": "The deopt pass of 2026-12-16 (v0.21.0, 97 scenes) counted them in buenosAiresScene, floorReliefScene, lightBenchScene, sunShadowMapStressScene and selfShadowStressScene: texture preparation (twin pages of heightAndNormal maps, outlines, normals from heights, contacts) on the main thread, still going in the window. None of these functions is 2 % of any worker's time there: load time, not a frame's. Same mechanism as tilemapGid's (N-466, R-2060: nested pixel loops, the inner one OSR-compiled and left once a row).",
       "next": "Time the bake of those scenes (the twin pages' build, ms); if it is more than a few hundred ms, one loop over the pixels per pass (x wraps to the next row) as in tilemapGid, with a parity test on a real atlas."
     },
@@ -31957,6 +31959,44 @@
       ],
       "statusText": "Found 2026-12-16 by N-679's agent with a ray ending exactly on a box's side; not in the parity test yet.",
       "next": "A parity case (gridQueryParity.test.js) for a ray ending on a side, then one comparison (<= the length, as Box2D) in the JS walk and rayCast.c together (rayWasm.test.js)."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-677",
+      "kind": "speed",
+      "area": "load",
+      "status": "open",
+      "title": "A cold load's atlas worker spends 250-290 ms in pngOf (the atlas cache's PNG) and 210-230 ms in readImagePixels (the source images' decode) in LightBench and BuenosAires",
+      "aliases": [
+        "pngOf cold load",
+        "readImagePixels decode",
+        "atlas cache png write",
+        "cold load atlas worker"
+      ],
+      "statusText": "Measured 2026-12-16 with E-672's after runs (main 11d42dfc, CPU trace from navigation): LightBench self pngOf 292/273 ms, readImagePixels 219/229 ms (GTX/Radeon); BuenosAires pngOf 249, readImagePixels 213 ms; the atlas worker busy 1.2-1.5 s in all. Not known: which of them the first frame waits for (pngOf may run after the hand-over).",
+      "next": "Premise first: the first frame's time against the atlas worker's spans (a trace from navigation, the hand-over's mark): if the first frame does not wait for pngOf, the PNG goes after it or idle (close the row for it); readImagePixels: createImageBitmap/OffscreenCanvas decode against today's, on both GPUs. Load time only matters when a player waits for it (stage 0.3's rule)."
+    },
+    {
+      "date": "2026-12-16",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-684",
+      "kind": "bug",
+      "area": "rendering",
+      "status": "open",
+      "title": "A particle trail that follows its owner (follow) jumps a frame back and forth against its sprite since v0.21.0: 20 px at 1 200 px/s in 64-73 % of frames at 60 Hz, up to two frames with a kinematic body; v0.20.0 11 %; in place at 30 Hz",
+      "aliases": [
+        "trail follow jitter",
+        "particle follow lag",
+        "follow emitter frame off",
+        "trail jumps a frame"
+      ],
+      "statusText": "Filmed 2026-12-16 (BACKLOG_END_PLAN stage 0.1, inputsTogetherScene, filmScene --keep-frames, offsets per frame by hue): the magenta trail's distance from its place (-48, 0) is 0 or 20 px frame to frame (never between): followed mover 230/360 frames at 20 px on the GTX WebGL, 264/359 on the Radeon WebGPU, 264/359 with N-678's branch; kinematic=1: 133 at 20 px and 203 at 40 px of 360; sceneFixedFps=30: 0 of 181; v0.20.0 beside main in one film: 39/360 against 287/360. The sprite's mesh and decoration stay within 2-3 px in every film.",
+      "next": "Find which pose the particle worker reads for a follow emitter and which the sprite is drawn with (since E-661 logic writes frame N+1 while N is drawn); make both the same frame's (the pose pre-render collected, or the particle worker's read moved to the same point), with a behavioural test on workerHarness and the film again (0 frames at 20 px at 60 Hz, kinematic too); the owner scene's ABAB on the worker that changes."
     }
   ],
   "records": [
@@ -58869,6 +58909,15 @@
       "title": "E-660: WebGPU loses about 20 frames at the first landing burst, both GPUs; WebGL none",
       "verdict": "answered",
       "text": "**answered (measured: the hitch is there; the fix follows).** landingDecalsScene (20 000 drops thrown at 500 ms, then every 3 s) from its start (warm-up 1 ms), 10 s, the workers' series every 250 ms, 5 starts a cell, main 11d42dfc. WebGPU, GTX 1650 (installed Chrome): the renderer's worst frame 58.5 to 73.1 ms at the first burst (t = 500 ms), and the slices ending at 750 and 1 000 ms drew 3 to 7 frames of 15: about 20 frames lost in the first burst's half second, in all 5 starts. WebGPU, Radeon (Playwright's Chromium): worst frame 26.6 to 52.9 ms, 4 to 6 frames of 15 in the same slices, about 19 lost, all 5 starts. Later bursts (3.5, 6.5, 9.5 s): worst 2.0 to 4.6 ms, no slice short, on both. WebGL, both GPUs: worst 15.8 to 20.3 ms at the first burst and no slice short (658eef23 links its programs ahead). The drops start in the slice of the emit (12 to 13 frames) before any drop lands (the first at about 720 ms), so the cost comes with the first call that stays on the floor, as the row says. A hitch of about a third of a second: the row's fix is due (rule: fix if longer than a frame)."
+    },
+    {
+      "id": "R-2922",
+      "date": "2026-12-16",
+      "time": "22:16",
+      "timeFrom": "recorded",
+      "title": "E-672: the bake's pixel loops in one loop a pass: LightBench's bake -20 % (GTX) / -16 % (Radeon), fixOutline 179 -> 50 ms",
+      "verdict": "kept",
+      "text": "**kept.** The bake's pixel loops, one loop a pass with the frame's border apart (4121fa6a, its parity test bakeLoopsParity.test.js byte-identical on real atlases; microbench 3259f72a), merged to main in ac51bf36. Node (bakeLoopsMicrobench): lightBench's full bake 425.2 -> 309.1 ms, heights-only 686.6 -> 435.5 ms, fixOutline 165.7 -> 47.6 ms. In the browser, cold load, CPU trace from navigation (summarized from 0 ms), 3 loads a scene a GPU, before = main 7564532a (20:24-20:33), after = main 11d42dfc (21:50-21:59), medians: LightBench buildWithKernels 926 -> 743 ms on the GTX 1650 (installed Chrome) and 929 -> 782 ms on the Radeon (Playwright's Chromium), fixOutline 179 -> 50 ms, the atlas worker busy 1 567 -> 1 400 ms and 1 648 -> 1 467 ms (-11 %); BuenosAires buildWithKernels 574 -> 487 ms (Radeon), busy 1 353 -> 1 271 ms; SunShadowMap buildWithKernels 280 -> 254 ms (GTX), 299 -> 237 ms (Radeon), fixOutline 50 -> 15 ms; SelfShadow busy 532 -> 490 ms; FloorRelief unchanged (84 -> 83 ms). The rule (under 300 ms each, else one loop a pass) is met for the loops: what is left over 300 ms is not theirs: pngOf (the atlas cache's PNG, 250-290 ms self) and readImagePixels (the source images' decode, 213-229 ms self) in LightBench and BuenosAires, filed apart."
     }
   ],
   "leads": [
