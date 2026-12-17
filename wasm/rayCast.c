@@ -255,12 +255,14 @@ INLINE int32_t sees(const uint32_t *t, uint32_t a, uint32_t b, uint32_t mask, co
   r.len = __builtin_sqrt(lenSq);
   r.dx = wayX / r.len;
   r.dy = wayY / r.len;
-  double closest = r.len;
+  /* No farther than the segment's length: the shape tests hold to it, inclusive, so a collider at the end blocks. */
+  double closest = INF;
   return walk(t, r, xTo, yTo, a, b, mask, &closest, wideIds, 1) < 0;
 }
 
 /* The closest entity on the ray that its caller wrote in `lane`, eight doubles in the order of Ray's RAY (its start, its
-   direction, its length, its end, and the distance a hit must be nearer than), entities a and b left out (-1: none); -1
+   direction, its length, its end, and the distance a hit must be nearer than: infinity for none beyond the ray's length, which
+   the shape tests hold to, inclusive), entities a and b left out (-1: none); -1
    when there is none. The hit's distance goes to the last of them. Each worker has a lane of its own. */
 INLINE int32_t cast(const uint32_t *t, double *lane, uint32_t mask, uint32_t a, uint32_t b, const int wideIds) {
   const ray_t r = { lane[0], lane[1], lane[2], lane[3], lane[4], 0, 0 };

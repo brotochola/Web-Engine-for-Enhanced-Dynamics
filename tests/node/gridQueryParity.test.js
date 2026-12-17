@@ -254,6 +254,70 @@ test('layer filter: Ray\'s mask over collisionLayer picks what Box2D\'s query ma
   }
 });
 
+/**
+ * One shape and a ray along an axis that ends exactly on its surface (every number is exact in float32 and in float64, so
+ * the end is on the surface in both): in the middle of a cell, and on the line between two cells (the grid's cells are 128 px:
+ * 512 and 256 are lines), where the walk's end cell is not the cell the shape is in.
+ */
+const END_CASES = {
+  'a box side, inside a cell': { spec: { kind: 'box', x: 500, y: 300, w: 60, h: 60 }, ray: [100, 300, 470, 300] },
+  'a box side on a cell line, from the left': { spec: { kind: 'box', x: 540, y: 300, w: 56, h: 60 }, ray: [100, 300, 512, 300] },
+  'a box side on a cell line, from the right': { spec: { kind: 'box', x: 484, y: 300, w: 56, h: 60 }, ray: [900, 300, 512, 300] },
+  'a box top on a cell line, going down': { spec: { kind: 'box', x: 500, y: 286, w: 60, h: 60 }, ray: [500, 100, 500, 256] },
+  'a circle\'s edge, inside a cell': { spec: { kind: 'circle', x: 500, y: 300, r: 30 }, ray: [100, 300, 470, 300] },
+  'a circle\'s edge on a cell line': { spec: { kind: 'circle', x: 540, y: 300, r: 28 }, ray: [100, 300, 512, 300] },
+  'a polygon side, inside a cell': { spec: { kind: 'polygon', x: 500, y: 300, points: [-30, -30, 30, -30, 30, 30, -30, 30] }, ray: [100, 300, 470, 300] },
+};
+
+/** The ray's length, and the point `by` px along it from its end (negative: short of it). */
+function alongRay([x0, y0, x1, y1], by) {
+  const len = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2);
+  return [x0, y0, x1 + ((x1 - x0) / len) * by, y1 + ((y1 - y0) / len) * by];
+}
+
+/** Each of Ray's casts and Box2D's on one ray: the entity each hits, -1 for none. */
+function endAnswers(world, ray) {
+  const [x0, y0, x1, y1] = ray;
+  const len = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2);
+  const [, , farX, farY] = alongRay(ray, len);
+  const want = world.box2d.closest(...ray);
+  return {
+    box2d: want ? want.entity : -1,
+    castWithInfo: Ray.castWithInfo(...ray).entityIndex,
+    cast: Ray.cast(...ray),
+    linecast: Ray.linecast(...ray).entityIndex,
+    castAll: Ray.castAll(...ray).map((h) => h.entityIndex)[0] ?? -1,
+    // The ray of that length by the way of maxDist: a longer one stops there (cast, castAll), a longer one is a miss (castWithInfo).
+    'cast with maxDist': Ray.cast(x0, y0, farX, farY, len),
+    'castAll with maxDist': Ray.castAll(x0, y0, farX, farY, len).map((h) => h.entityIndex)[0] ?? -1,
+    'castWithInfo with maxDist': Ray.castWithInfo(x0, y0, x1, y1, len).entityIndex,
+  };
+}
+
+test('a ray that ends exactly on a shape\'s surface: cast, linecast, castAll and castWithInfo hit it, as Box2D does', (t) => {
+  // Box2D's end is inclusive (a hit at fraction 1). Before N-683's fix cast and linecast asked a hit to be nearer than the
+  // ray's length, and the walk stopped at a cell's exit that the length reached: they missed every case below, castWithInfo
+  // and castAll hit, and so did Ray.cast and castWithInfo with a maxDist that is the ray's length.
+  const differ = [];
+  for (const [name, { spec, ray }] of Object.entries(END_CASES)) {
+    const answers = endAnswers(buildTwinWorlds([spec]), ray);
+    t.diagnostic(`${name}: ${JSON.stringify(answers)}`);
+    const missed = Object.entries(answers).filter(([, e]) => e !== 0).map(([cast]) => cast);
+    if (missed.length) differ.push(`${name}: ${missed.join(', ')}`);
+  }
+  assert.deepEqual(differ, []);
+});
+
+test('a ray 1 px short of a shape misses it and one 1 px past it hits it, in every cast, as Box2D does', () => {
+  for (const [name, { spec, ray }] of Object.entries(END_CASES)) {
+    const world = buildTwinWorlds([spec]);
+    for (const [by, entity] of [[-1, -1], [1, 0]]) {
+      const answers = endAnswers(world, alongRay(ray, by));
+      assert.deepEqual(Object.entries(answers).filter(([, e]) => e !== entity), [], `${name}, ${by} px`);
+    }
+  }
+});
+
 // ---- The gaps: WeedJS answers differently, or has no query to answer with. ----
 
 /** A shape at (300, 300) and a wall beyond it at x 500; the ray starts at the shape's centre and goes right. */
