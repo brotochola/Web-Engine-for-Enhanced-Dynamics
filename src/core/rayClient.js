@@ -85,7 +85,7 @@ export function connectRayKernel() {
 
 /** The kernel's table for the columns as they are bound now; null when one of them is not in `buffer`. */
 function columnTable(buffer) {
-  const t = new Uint32Array(RAY_TABLE_COLUMNS.length + 1); // whole doubles
+  const t = new Uint32Array((RAY_TABLE_COLUMNS.length + 1) & ~1); // whole doubles
   const Ids = entityIdBytes() === 4 ? Uint32Array : Uint16Array;
   if (Grid._gridCounts.buffer !== buffer || !(Grid._gridEntities instanceof Ids)) return null;
   if (!putColliderColumns(t, SLOT, buffer, Transform, Collider, ColliderFixture, ChainPoints)) return null;
