@@ -26,6 +26,9 @@ function queryParam(name) {
 const BUSY_BALL_COUNT = parseInt(queryParam('busyBalls'), 10) > 0 ? parseInt(queryParam('busyBalls'), 10) : 800;
 const NEXT_FRAME = queryParam('queries') === 'nextFrame';
 const DRIVER = NEXT_FRAME ? RayStressDriverNextFrame : RayStressDriver;
+// Both drivers are exports of the scene module, so every worker binds both: a worker reads no page query, so its copy
+// of the module picks RayStressDriver whatever the page spawned.
+export { RayStressDriver, RayStressDriverNextFrame };
 
 /**
  * Shared L2 Ray vs Box2D stress scene.

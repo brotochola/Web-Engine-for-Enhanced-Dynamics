@@ -37,6 +37,9 @@ const CHURN = (() => {
     return LiquidFunQueryChurn;
   }
 })();
+// Both churns are exports of the scene module, so every worker binds both: a worker reads no page query, so its copy
+// of the module picks LiquidFunQueryChurn whatever the page spawned.
+export { LiquidFunQueryChurn, LiquidFunQueryChurnNextFrame };
 const LF_MAX = LF_COUNT > 0 ? LF_COUNT : 24000;
 // Every particle LiquidFun may hold: at 16 000 the box's last 3 656 were not drawn (00b1448f).
 const LF_ROWS = LF_COUNT > 0 ? LF_COUNT : 24000;
