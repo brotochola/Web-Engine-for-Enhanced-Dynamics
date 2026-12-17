@@ -31471,7 +31471,8 @@
         "query callback"
       ],
       "records": [
-        "R-2929"
+        "R-2929",
+        "R-2935"
       ]
     },
     {
@@ -31919,7 +31920,8 @@
       "date": "2026-12-16",
       "refs": [],
       "records": [
-        "R-2926"
+        "R-2926",
+        "R-2934"
       ],
       "result": "",
       "id": "N-681",
@@ -59180,6 +59182,24 @@
         "7ea85477",
         "4e28ff5d"
       ]
+    },
+    {
+      "id": "R-2934",
+      "date": "2026-12-17",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "N-681: physics no slower on a quiet PC (ballsHeavy -0.1 %, Predator, LiquidFun +0.0 %): R-2926's sittings ran under an installer's load",
+      "verdict": "kept",
+      "text": "**kept (confirmed on a quiet PC).** R-2926's sittings ran while an installer held the CPU at 86-100 % (ballsHeavy's physics read 15.6 ms there, 8.5 here); these replace them. Same sides (A 57394306, B 0d8143e1, --full-rev, --early, headed Chrome, this PC, CPU under 35 % under the lock before each): ballsHeavyStressScene physics 8.505 → 8.494 ms (paired -0.1 %, stopped clean after 2 pairs, cv 2/0 %); Predator neutral, physics 2.373 → 2.311 ms (under the floor, every worker within 2.5 %); LiquidFun gate liquidFunStressScene ?water=1.5 physics 6.248 → 6.276 ms (paired +0.0 %, worse 2 of 4, cv 1/2 %). No worker slower."
+    },
+    {
+      "id": "R-2935",
+      "date": "2026-12-17",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "DX-QUERYHOOK on a quiet PC: logic's wait 5-7 ms -> 0.1 ms a frame, physics no worse (R-2929's sittings ran under load)",
+      "verdict": "kept",
+      "text": "**kept (confirmed on a quiet PC).** R-2929's sittings ran while an installer held the CPU at 86-100 %; these replace its numbers. One build (phys-lane 6b3ff3bf), the sync forms against ?queries=nextFrame, 4 pairs, headed Chrome, this PC, CPU under 35 % under the lock. liquidFunQueryStressScene (48 LiquidFun queries a tick): logic0 waited 6.5-7.1 ms a frame with the sync forms and 0.09-0.10 ms with the next-frame forms, its STEP_MS 6.6-7.1 → 0.15-0.17 ms; physics 6.345 → 6.141 ms (paired -3.2 %, 0 of 4 worse), its query wake 0.62-0.70 → 0.52-0.57 ms. RayVsBox2dBoxSingleHeavyScene (1 536 castRayClosest a tick): logic0 STEP_MS 6.7-7.1 → 0.31-0.33 ms (wait 5.2-5.6 → 0.09-0.10); physics with its wake 4.193 → 2.665 ms (wake 3.9-4.2 → 2.5-2.6 ms). No refusal warning in the eight runs. heapSampleWorkers' bytes (R-2929) do not depend on the load."
     }
   ],
   "leads": [
