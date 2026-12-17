@@ -30,7 +30,7 @@ const H = VIEW_H;
 const SEED = 0xd3e7;
 
 export const TABLES = paramCount('tables', 900, 0, 30000);
-export const PEOPLE = paramCount('people', 2400, 0, 60000);
+export const PEOPLE = paramCount('people', 2400, 0, 400000);
 const DEPTH_RAW = param('depth');
 /** null: the knob was left out and the engine decides. */
 export const DEPTH = DEPTH_RAW === '1' ? true : DEPTH_RAW === '0' ? false : null;

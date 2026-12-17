@@ -7,7 +7,9 @@ const SEED = 0xc0ffee;
 /**
  * ?shots=N (E-589): each tick fires N of Predator's shots (two muzzle sprites and 10 to 19 sparks each, its presets)
  * instead of the flat burst: the emit path of Predator's fight (a texture list, a spread direction, a rotation drawn
- * per particle), at a load the knob sets. 0 or absent: the burst.
+ * per particle), at a load the knob sets. 0 or absent: the burst. About 43 particles of a shot are alive at once (1 100
+ * shots a tick, about 47 000 alive), so the pool holds 64 a shot past the burst's 65 535 (at most 2^24, the engine's
+ * most a thread): the load keeps growing with the knob instead of stopping at a full pool.
  */
 const SHOTS = (() => {
   try {
@@ -17,6 +19,8 @@ const SHOTS = (() => {
     return 0;
   }
 })();
+
+const PARTICLES_PER_THREAD = Math.min(1 << 24, Math.max(65535, SHOTS * 64));
 
 /** L2 intermediate bench: a fixed-rate burst of short-lived flat particles, what the emit costs its worker. No decals. */
 export class ParticleEmitStressScene extends Scene {
@@ -42,7 +46,7 @@ export class ParticleEmitStressScene extends Scene {
       gravity: { x: 0, y: 0 },
     },
     particle: {
-      maxParticlesPerThread: 65535,
+      maxParticlesPerThread: PARTICLES_PER_THREAD,
       decals: false,
     },
     renderer: {

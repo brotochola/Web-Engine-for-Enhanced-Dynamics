@@ -301,8 +301,9 @@ export const CAPACITY_SCENES = catalog({
     exportName: 'BulletStormScene3W',
     knob: 'bullets',
     // bullet.maxBullets, the bullets alive (the shooters keep the pool full; the shots a tick grow with it). The
-    // default is 8 192; load key ACTIVE_BULLETS.
-    min: 2048, max: 150000, start: 32768, step: 1024,
+    // default is 8 192; load key ACTIVE_BULLETS. 150 000 held 60 with misc's p99 at 15.2 ms (GTX, WebGL, 2026-12-17):
+    // the scene has no cap and the engine's bullets ring holds 4 million, so the max leaves the edge room.
+    min: 2048, max: 600000, start: 150000, step: 1024,
     entitiesNote: 'bullets alive',
   },
   nav: {
@@ -342,9 +343,9 @@ export const CAPACITY_SCENES = catalog({
     path: '/tests/bench/stressScenes/particleEmitStressScene.js',
     exportName: 'ParticleEmitStressScene',
     knob: 'shots',
-    // 1 100 shots a tick: about 47 000 particles alive. The pool of 65 535 fills near 1 500, past which the load stops
-    // growing: a capacity at the max says the pool, not a worker, stopped it.
-    min: 25, max: 1500, start: 800, step: 25,
+    // 1 100 shots a tick: about 47 000 particles alive. The pool grows with the knob (64 particles a shot past 65 535):
+    // 1 500, the old pool's fill, held 60 with the renderer's p99 at 3.0 ms (GTX, WebGL, 2026-12-17).
+    min: 25, max: 40000, start: 1500, step: 25,
     entitiesNote: "shots a tick (Predator's: 2 muzzle sprites and 10 to 19 sparks each)",
   },
   gpuParticles: {
@@ -365,13 +366,16 @@ export const CAPACITY_SCENES = catalog({
     covers: "logic0's stamps, the renderer's decal pages (premultiply and upload at resolution 1)",
     path: '/tests/bench/stressScenes/decalStampStressScene.js',
     exportName: 'DecalStampStressScene',
-    knob: 'stamps',
-    // The stamps a tick, at most 8 192: the engine's stamp ring is fixed at 8 192 records (src/core/decal.js,
-    // STAMP_RING_DEFAULT_CAPACITY, no config key), and the stamps past what it holds between two of the renderer's
-    // drains are dropped, so DECAL_STAMPS (the load key) stops growing. The default is 768.
-    min: 128, max: 8192, start: 2048, step: 64,
-    query: 'resolution=1',
-    entitiesNote: 'stamps a tick',
+    // The stamps a tick cannot carry the search: the engine's stamp ring is fixed at 8 192 records (src/core/decal.js,
+    // STAMP_RING_DEFAULT_CAPACITY, no config key), the stamps past what it holds between two of the renderer's drains are
+    // dropped, and 8 192 a tick held 60 with the renderer's p99 at 4.7 ms (GTX, WebGL, 2026-12-17). So the stamps stay
+    // at the ring's 8 192 and the knob is decalsResolution, the tile pixels a world unit: each stamp's pixels grow with
+    // its square. The decal pages' 128 MB (decalsMaxMegabytes) hold the 1 920 x 1 080 world's tiles up to about 3.4.
+    knob: 'resolution',
+    min: 0.25, max: 3.4, start: 1, step: 0.05,
+    query: 'stamps=8192',
+    entities: () => 8192,
+    entitiesNote: 'stamps a tick (the ring\'s 8 192), at this many tile pixels a world unit',
   },
   predatorHeavy: {
     label: 'Heavy Predator by night',
@@ -390,10 +394,13 @@ export const CAPACITY_SCENES = catalog({
     covers: "the shadow stamps and their maps (pre-render, lighting, renderer, GPU): the owner's ask (stage 3.2)",
     ...PREDATOR,
     knob: 'shadowsPerLight',
-    // predatorHeavy at crowd 2 with the shadows a light the knob: 1 024 draws 60 on the GTX. The stamps are also capped
-    // at 3 an entity (maxShadowsPerEntity), so past some value the load stops growing: GPU_CASTERS says where.
-    min: 64, max: 8192, start: 2048, step: 64,
-    query: 'crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1',
+    // predatorHeavy at crowd 2 with the shadows a light the knob: 1 024 draws 60 on the GTX. Predator caps each entity's
+    // shadows at its 3 nearest lights, so with that cap 8 192 held 60 (GTX, WebGL, 2026-12-17) with the stamps no longer
+    // growing; shadowsPerEntity=0 lifts it, so the knob alone sets the stamps a light.
+    // 16 384 a light is past the entities any light has in reach at crowd 2, and keeps the shadow queue (96 x the knob
+    // rows) to about 1.6 million.
+    min: 64, max: 16384, start: 8192, step: 64,
+    query: 'crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1&shadowsPerEntity=0',
     entitiesNote: 'shadows a light at most (96 lights with shadows, crowd 2)',
   },
   predatorShadowLights: {
@@ -402,8 +409,9 @@ export const CAPACITY_SCENES = catalog({
     ...PREDATOR,
     knob: 'shadowLights',
     // predatorHeavy at crowd 2 with the lights with shadows the knob: 96 draws 60 on the GTX. Lights past those the
-    // night has in view cast nothing more: GPU_SHADOW_LIGHTS says how many cast.
-    min: 8, max: 256, start: 128, step: 8,
+    // night has in view cast nothing more: GPU_SHADOW_LIGHTS says how many cast. 256 held 60 (GTX, WebGL, 2026-12-17)
+    // with physics' p99 at 14.8 ms (crowd 2's own) the tightest.
+    min: 8, max: 1024, start: 256, step: 8,
     query: 'crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowsPerLight=1024&lightInterval=1',
     entitiesNote: 'lights with shadows at most (1 024 shadows a light, crowd 2)',
   },
@@ -412,8 +420,9 @@ export const CAPACITY_SCENES = catalog({
     covers: "the lamps' shadow maps over a crowd (pre-render, renderer, GPU)",
     ...LAMP_SHADOW,
     knob: 'walkers',
-    // The walkers' pool is 20 000; 48 lamps (the default).
-    min: 500, max: 20000, start: 8000, step: 250,
+    // 48 lamps (the default). The walkers' pool grows with the knob past 20 000, which held 60 with logic0's p99 at
+    // 4.7 ms (GTX, WebGL, 2026-12-17).
+    min: 500, max: 200000, start: 20000, step: 250,
     entitiesNote: 'walkers',
   },
   lampShadowLamps: {
@@ -421,8 +430,9 @@ export const CAPACITY_SCENES = catalog({
     covers: "the lamps' shadow maps: a tile a lamp (renderer, GPU)",
     ...LAMP_SHADOW,
     knob: 'lamps',
-    // The lamps' pool is 256; 2 000 walkers (the default).
-    min: 4, max: 256, start: 96, step: 4,
+    // 2 000 walkers (the default). The lamps' pool grows with the knob past 256, which held 60 with the renderer's p99 at
+    // 1.5 ms (GTX, WebGL, 2026-12-17); past 256 tiles of 256 texels the map's 4 096 x 4 096 makes each lamp's tile smaller.
+    min: 4, max: 4096, start: 256, step: 4,
     entitiesNote: 'lamps with shadows',
   },
   sunShadowMap: {
@@ -454,9 +464,10 @@ export const CAPACITY_SCENES = catalog({
     path: '/tests/bench/stressScenes/spotLightStressScene.js',
     exportName: 'SpotLightStressScene',
     knob: 'cars',
-    // The cars' pool is 256; the lights with shadows are at most the cars.
-    min: 8, max: 256, start: 128, step: 8,
-    query: 'shadowLights=192&cone=1',
+    // Every car's cone casts (lighting.maxShadowCastingLights is the cars, at most 4 096). The cars' pool grows with the
+    // knob past 256, which held 60 with the renderer's p99 at 1.3 ms (GTX, WebGL, 2026-12-17, 192 of them casting).
+    min: 8, max: 4096, start: 256, step: 8,
+    query: 'shadowLights=4096&cone=1',
     entitiesNote: 'cars (a headlight each)',
   },
   depthSort: {
@@ -465,7 +476,8 @@ export const CAPACITY_SCENES = catalog({
     path: '/tests/bench/stressScenes/depthSortStressScene.js',
     exportName: 'DepthSortStressScene',
     knob: 'people',
-    min: 200, max: 60000, start: 4800, step: 200,
+    // 60 000 (the scene's cap until 2026-12-17) held 60 with logic0's p99 at 12.4 ms (GTX, WebGL).
+    min: 200, max: 400000, start: 60000, step: 200,
     query: 'tables=3600',
     entities: (n) => n + 3600,
     entitiesNote: 'people and tables',
@@ -486,14 +498,13 @@ export const CAPACITY_SCENES = catalog({
     covers: 'characters of layers, mist puffs, grass tufts (renderer, logic)',
     path: '/demos/mistyFieldScene/mistyFieldScene.js',
     exportName: 'MistyFieldScene',
-    // `people` for now: stage 1 must first find which of people, mist and grass stresses this scene (at 4 000 people,
-    // 100 000 puffs and 150 000 tufts nothing is above 2.3 ms). The scene caps `people` at 4 000 without a word,
-    // today's load, so a search on it reads "holds the max" or a capacity below it; `mist` goes to 1 048 576, `grass`
-    // to 300 000.
-    knob: 'people',
-    min: 100, max: 4000, start: 4000, step: 100,
-    query: 'mist=100000&grass=150000&zoom=1',
-    entitiesNote: 'people',
+    // The puffs of mist: the demo caps `people` at 4 000 (which held 60 with the renderer's p99 at 3.1 ms, GTX, WebGL,
+    // 2026-12-17, at 100 000 puffs and 150 000 tufts) and `grass` at 300 000, both taken at their caps here; `mist`
+    // goes to 1 048 576, the knob with the room.
+    knob: 'mist',
+    min: 10000, max: 1048000, start: 200000, step: 1000,
+    query: 'people=4000&grass=300000&zoom=1',
+    entitiesNote: 'puffs of mist (4 000 people, 300 000 tufts)',
   },
 });
 

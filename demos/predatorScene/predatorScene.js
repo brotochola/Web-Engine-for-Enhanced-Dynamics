@@ -360,7 +360,9 @@ export class PredatorScene extends WEED.Scene {
       pixelArt: true,
       maxShadowCastingLights: predatorNumberParam('shadowLights', 48),
       maxShadowsPerLight: predatorPositiveParam('shadowsPerLight', 512),
-      maxShadowsPerEntity: 3,
+      // Each entity's shadows from its 3 nearest lights. `?shadowsPerEntity=0` lifts that cap (the engine's default), so
+      // `?shadowsPerLight=` alone sets the stamps a light: with the cap the stamps stop growing at 3 an entity.
+      maxShadowsPerEntity: Math.max(0, Math.trunc(predatorNumberParam('shadowsPerEntity', 3))),
       // 32 was full at once at the battle's start and dropped about 1 800 spawns a second; the pool grows with the crowd
       // (N-331, PREDATOR_FLASH_POOL: 1 024 up to crowd 1, 2 560 at 2.5, 5 120 at 5).
       maxFlashes: PREDATOR_FLASH_POOL,
