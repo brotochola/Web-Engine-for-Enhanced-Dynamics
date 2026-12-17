@@ -24,6 +24,9 @@
     maximumLinearSpeed: 50000,
     numberOfPhysicsWorkers: 4,
     contactRingCapacity: 'auto',
+    // DX-QUERYHOOK: the physics queries a logic worker may ask a frame with the ...NextFrame calls ('auto': 1024 when a
+    // type defines onPhysicsQuery, else none; the scene resolves it).
+    queryRingCapacity: 'auto',
     commandRingCapacity: 4096,
     sleeping: true,
     hitEventThreshold: 0,
@@ -140,6 +143,20 @@
     return Math.ceil(target / step) * step;
   }
 
+  /**
+   * DX-QUERYHOOK: what physics.queryRingCapacity 'auto' becomes: 1024 requests a logic worker a frame when a registered
+   * type defines onPhysicsQuery (about 540 KB of rings a logic worker, 8 hits a request), none otherwise.
+   */
+  function defaultQueryRingCapacity(anyQueryHook) {
+    return anyQueryHook ? 1024 : 0;
+  }
+
+  /** A number of requests (0 or more, at most 1 << 20); 'auto' or anything else unresolved is none. */
+  function resolveQueryRingCapacity(v) {
+    if (typeof v === 'number' && v >= 0 && isFinite(v)) return Math.min(1 << 20, Math.floor(v));
+    return 0;
+  }
+
   function resolveContactRingCapacity(v, fallback) {
     if (v === 'auto' || v == null) return fallback;
     if (typeof v === 'number' && isFinite(v)) {
@@ -181,6 +198,7 @@
         pick(n.contactRingCapacity, base.contactRingCapacity, d.contactRingCapacity),
         ringFallback,
       ),
+      queryRingCapacity: resolveQueryRingCapacity(pick(n.queryRingCapacity, base.queryRingCapacity, d.queryRingCapacity)),
       commandRingCapacity: Math.max(64, pick(n.commandRingCapacity, base.commandRingCapacity, d.commandRingCapacity) | 0),
       sleeping: !!pick(n.sleeping, base.sleeping, d.sleeping),
       hitEventThreshold: Math.max(
@@ -224,6 +242,7 @@
     BOX2D_MAX_WORKERS: BOX2D_MAX_WORKERS,
     PHYSICS_SIM_DEFAULTS: PHYSICS_SIM_DEFAULTS,
     defaultContactRingCapacity: defaultContactRingCapacity,
+    defaultQueryRingCapacity: defaultQueryRingCapacity,
     physicsWorkerCount: physicsWorkerCount,
     stepSpinPays: stepSpinPays,
     stepSpinSetting: stepSpinSetting,

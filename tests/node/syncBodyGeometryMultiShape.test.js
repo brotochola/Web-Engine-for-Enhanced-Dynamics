@@ -30,6 +30,7 @@ function loadSyncBodyGeometry(env) {
     const bodySetShapePolygonFn = () => calls.push('setPolygon');
     const writePolygonToHeapScratch = () => 0;
     const polygonSkin = () => 0;
+    const categoryBitsFor = () => 1;
     ${post.slice(start, end)}
     return syncBodyGeometry;
   `)(env);
@@ -48,6 +49,12 @@ function makeEnv() {
     polyCount: new Uint8Array(n),
     polyVertexX: new Float32Array(n * 8),
     polyVertexY: new Float32Array(n * 8),
+    friction: new Float32Array(n),
+    restitution: new Float32Array(n),
+    isTrigger: new Uint8Array(n),
+    enableHitEvents: new Uint8Array(n),
+    collisionMask: new Uint32Array(n),
+    collisionGroupIndex: new Int32Array(n),
   };
   const env = { views, ShapeType, MAX_POLY_VERTS: 8, multiShape: new Uint8Array(n), calls: [] };
   return { env, views, sync: loadSyncBodyGeometry(env) };

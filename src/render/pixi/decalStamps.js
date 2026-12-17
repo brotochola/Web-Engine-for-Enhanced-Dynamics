@@ -17,7 +17,7 @@
  */
 
 import { Decal, STAMP_OUT } from '../../core/decal.js';
-import { Buffer, BufferUsage, Geometry, GlProgram, GpuProgram, Mesh, Shader, UniformGroup } from '../../vendor/pixi.min.js';
+import { Buffer, BufferUsage, Geometry, GlProgram, GpuProgram, Mesh, Shader, State, UniformGroup } from '../../vendor/pixi.min.js';
 import { whiteAtlasSource } from '../atlasPages.js';
 import { gpuProgramFromWgsl } from '../webgpu/pixiMeshWgsl.js';
 
@@ -34,6 +34,23 @@ const STAMPS_AT_FIRST = 64;
 const BOX_FLOATS = 2;
 const LOOK_FLOATS = 5;
 const INF = Infinity;
+
+/** A page's stamp draw's geometry: the quad, an instance a stamp from `buffer` (DECAL_STAMP_FLOATS each). */
+function stampGeometry(quad, quadIndex, buffer) {
+  const instance = (offset) => ({ buffer, format: 'float32x4', stride: STAMP_BYTES, offset, instance: true });
+  const geometry = new Geometry({
+    attributes: {
+      aPosition: { buffer: quad, format: 'float32x2', stride: 8, offset: 0 },
+      aStampPlace: instance(0),
+      aStampTurn: instance(16),
+      aStampUv: instance(32),
+      aStampLook: instance(48),
+    },
+    indexBuffer: quadIndex,
+  });
+  geometry.instanceCount = 0;
+  return geometry;
+}
 
 /** One page's ring stamps this frame: its instances, their buffer, its mesh in the page's stampRoot. */
 class PageStamps {
@@ -166,18 +183,7 @@ export class DecalStampPass {
     const instances = new Float32Array(STAMPS_AT_FIRST * DECAL_STAMP_FLOATS);
     const buffer = new Buffer({ data: instances, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: 'weed-decal-stamps' });
     buffer.autoGarbageCollect = false;
-    const instance = (offset) => ({ buffer, format: 'float32x4', stride: STAMP_BYTES, offset, instance: true });
-    const geometry = new Geometry({
-      attributes: {
-        aPosition: { buffer: this._quad, format: 'float32x2', stride: 8, offset: 0 },
-        aStampPlace: instance(0),
-        aStampTurn: instance(16),
-        aStampUv: instance(32),
-        aStampLook: instance(48),
-      },
-      indexBuffer: this._quadIndex,
-    });
-    geometry.instanceCount = 0;
+    const geometry = stampGeometry(this._quad, this._quadIndex, buffer);
     const uniforms = new UniformGroup({ uPage: { value: Float32Array.from(page.uPage), type: 'vec4<f32>' } });
     const atlas = this._atlasSource;
     const shader = new Shader({
@@ -191,6 +197,28 @@ export class DecalStampPass {
     mesh.visible = false;
     page.stampRoot.addChild(mesh);
     this._perPage[page.index] = new PageStamps(instances, buffer, geometry, shader, mesh);
+  }
+
+  /**
+   * E-660: WebGPU: the stamp draw's pipeline into a page (`page`: DecalPages.buildPipelinesAhead's stand-in), built ahead
+   * with the frame's others, not in the frame of the first Decal.stamp, which waited for its compile. Its geometry is a
+   * page's kind, made for this and let go here.
+   * @param {(geometry: Geometry, program: GpuProgram, state: State, surface: object) => void} build
+   * @param {object} page
+   */
+  buildPipelinesAhead(build, page) {
+    if (!this.created || !this._program?.gpuProgram) return;
+    const buffer = new Buffer({ data: new Float32Array(DECAL_STAMP_FLOATS), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: 'weed-decal-stamps-ahead' });
+    const geometry = stampGeometry(this._quad, this._quadIndex, buffer);
+    try {
+      // As _addPage's mesh draws: Pixi's 2D state, its own blend.
+      const state = State.for2d();
+      state.blendMode = 'normal';
+      build(geometry, this._program.gpuProgram, state, page);
+    } finally {
+      geometry.destroy();
+      buffer.destroy();
+    }
   }
 
   /**

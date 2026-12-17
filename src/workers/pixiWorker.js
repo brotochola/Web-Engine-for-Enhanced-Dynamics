@@ -4282,15 +4282,19 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     const pipelines = renderer.pipeline;
     if (!this._useWebGpu || typeof pipelines?.weedPipelineAhead !== 'function') return;
     const builds = [];
-    const ahead = (mesh, shader, geometry, surface, blendMode) => {
-      if (!mesh || !shader?.gpuProgram || !geometry || !surface) return;
+    /** The pipeline of a draw of `geometry` by `program` in `state` into `surface`. */
+    const build = (geometry, program, state, surface) => {
       const target = renderer.renderTarget.getRenderTarget(surface);
       // As a pass's start makes it (GpuRenderTargetAdaptor.startRenderPass): the depth is part of the pipeline's key.
       if ((target.stencil || target.depth) && !target.depthStencilAttachment) target.ensureDepthStencilTexture();
+      const built = pipelines.weedPipelineAhead(geometry, program, state, undefined, target);
+      if (built !== null) builds.push(built);
+    };
+    const ahead = (mesh, shader, geometry, surface, blendMode) => {
+      if (!mesh || !shader?.gpuProgram || !geometry || !surface) return;
       // Pixi's mesh pipe sets the state's blend mode from the mesh's (its parents' where it inherits) at each draw.
       mesh.state.blendMode = blendMode;
-      const built = pipelines.weedPipelineAhead(geometry, shader.gpuProgram, mesh.state, undefined, target);
-      if (built !== null) builds.push(built);
+      build(geometry, shader.gpuProgram, mesh.state, surface);
     };
     const canvas = renderer.view?.renderTarget ?? null;
     const glowOnCanvas = this._lightGlowAdd && this.spriteGlowMesh !== null && this.spriteGlowMesh.parent === this.pixiApp.stage;
@@ -4304,14 +4308,22 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       for (let i = 0; i < opaque.length; i++) {
         const v = opaque[i];
         if (!canvas || !v.shader?.gpuProgram) continue;
-        const target = renderer.renderTarget.getRenderTarget(canvas);
-        if ((target.stencil || target.depth) && !target.depthStencilAttachment) target.ensureDepthStencilTexture();
         if (v.state.blend) v.state.blendMode = blendMode;
-        const built = pipelines.weedPipelineAhead(v.geometry, v.shader.gpuProgram, v.state, undefined, target);
-        if (built !== null) builds.push(built);
+        build(v.geometry, v.shader.gpuProgram, v.state, canvas);
       }
     }
     this.particleLayers.buildPipelinesAhead(ahead, canvas, this.lighting.lightingRT);
+    // E-660: the decals' draws: the tiles on the canvas, and into the pages the erases, the ring's stamps and, with a GPU
+    // particle layer that leaves decals, the landings' (their pass into a ring's landing table, their stamp lists). The
+    // pages and the tables are made as the first decal and the first call that stays need them: stand-ins of their
+    // formats, released once the builds are asked for.
+    if (this.decalsEnabled && canvas) {
+      const landings = this.particleLayers.batches.some((batch) => batch.decals);
+      this.decalPages.buildPipelinesAhead(build, canvas, drawnBlendMode(this.decalTileContainer), (page) => {
+        this.decalStamps.buildPipelinesAhead(build, page);
+        if (landings) this.decalLandings.buildPipelinesAhead(build, page);
+      });
+    }
     // The light pass draws its mesh as the render's root (normal blending) into its target.
     if (this.lighting.lightingMesh && this.lighting.lightingRT) {
       ahead(this.lighting.lightingMesh, this.lighting.lightingMesh.shader, this.lighting.lightingMesh.geometry, this.lighting.lightingRT, 'normal');

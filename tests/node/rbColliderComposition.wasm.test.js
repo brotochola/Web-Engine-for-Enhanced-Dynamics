@@ -13,6 +13,8 @@ const BODY_STATIC = 0;
 const BODY_DYNAMIC = 1;
 const CONTACT_BEGIN_HEADER = 2;
 
+/** Box2D's default shape: friction 0.6, restitution 0, solid, no hit events, category 1, every mask bit, group 0. */
+const DEFAULT_MATERIAL = [0.6, 0, 0, 0, 1, 0xffffffff, 0];
 const instantiateBox2dWasm = () => instantiateShared(['create_world', 'create_body', 'body_add_shape_box', 'body_add_shape_polygon', 'body_clear_shapes']);
 
 function makeWorld(fn, memory) {
@@ -248,7 +250,7 @@ test('attach shape to shapeless body starts contacts; clearShapes stops them', (
   // Reset left of wall and attach a box shape.
   fn('body_set_transform')(ghost, 0, 0, 1, 0);
   setVel(ghost, 50, 0);
-  addShape(ghost, 0.5, 0.5, 0, 0);
+  addShape(ghost, 0.5, 0.5, 0, 0, ...DEFAULT_MATERIAL);
 
   contacts = 0;
   for (let i = 0; i < 90; i++) {
@@ -285,10 +287,10 @@ test('clearing one of two shapes leaves no leftover contact', () => {
     entityIndex: 0,
   });
   // Removed shape covers x=-7..-5. Kept shape covers x=5..7.
-  addShape(wall, 1, 2, -6, 0);
-  addShape(wall, 1, 2, 6, 0);
+  addShape(wall, 1, 2, -6, 0, ...DEFAULT_MATERIAL);
+  addShape(wall, 1, 2, 6, 0, ...DEFAULT_MATERIAL);
   clearShapes(wall);
-  addShape(wall, 1, 2, 6, 0);
+  addShape(wall, 1, 2, 6, 0, ...DEFAULT_MATERIAL);
 
   const ball = createBox(fn, worldId, {
     type: BODY_DYNAMIC,
@@ -325,7 +327,7 @@ function addPolygon(fn, memory, slot, verts) {
   const ptr = malloc(count * 8);
   assert.ok(ptr, 'malloc for polygon verts failed');
   new Float32Array(memory.buffer, ptr, count * 2).set(verts);
-  add(slot, ptr, count, 0, 0, 0);
+  add(slot, ptr, count, 0, 0, 0, ...DEFAULT_MATERIAL);
   free(ptr);
 }
 
@@ -364,7 +366,7 @@ test('three polygon fixtures on one body block a dynamic box', () => {
   assert.ok(bodyX(ball) < 10, `box should not pass compound wall (x=${bodyX(ball)})`);
 
   fn('body_clear_shapes')(wall);
-  fn('body_add_shape_box')(wall, 1, 6, 0, 0);
+  fn('body_add_shape_box')(wall, 1, 6, 0, 0, ...DEFAULT_MATERIAL);
   fn('body_set_transform')(ball, 0, 0, 1, 0);
   fn('body_set_linear_velocity')(ball, 40, 0);
   contacts = 0;
@@ -445,7 +447,7 @@ function fillSquares(fn, memory, slot, n) {
     heap[5] = 0.4;
     heap[6] = x;
     heap[7] = 0.4;
-    add(slot, ptr, 4, 0, 0, 0);
+    add(slot, ptr, 4, 0, 0, 0, ...DEFAULT_MATERIAL);
   }
   fn('free')(ptr);
 }

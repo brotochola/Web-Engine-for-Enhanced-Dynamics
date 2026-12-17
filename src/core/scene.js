@@ -28,7 +28,7 @@ import { bindLiquidFunQuerySab } from '../box2d/liquidFunQuery.js';
 import { bindLiquidFunExtractSab } from '../box2d/liquidFunExtract.js';
 import { bindLiquidFunUserDataListSab } from '../box2d/liquidFunUserDataList.js';
 import { bindMovedBodies } from '../box2d/box2dMovedBodies.js';
-import { defaultContactRingCapacity } from '../box2d/physicsConfig.js';
+import { defaultContactRingCapacity, defaultQueryRingCapacity } from '../box2d/physicsConfig.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
@@ -755,6 +755,11 @@ class Scene extends SceneCore {
         }
       }
       this.config.physics.contactRingCapacity = defaultContactRingCapacity(bodyPoolCount, this._anyCollisionListener);
+    }
+    // DX-QUERYHOOK: physics.queryRingCapacity 'auto' is rings only when a type defines onPhysicsQuery.
+    if (this.config.physics.queryRingCapacity === 'auto' || this.config.physics.queryRingCapacity == null) {
+      const anyQueryHook = this.registeredClasses.some((r) => definesHook(r.class, GameObject, 'onPhysicsQuery'));
+      this.config.physics.queryRingCapacity = defaultQueryRingCapacity(anyQueryHook);
     }
     // A hook without its tag never runs, silently: say so once, here.
     warnMissingListenerTags(this.registeredClasses, GameObject);
@@ -2160,6 +2165,7 @@ class Scene extends SceneCore {
         movedSab: e.data.movedSab || null,
         hitSab: e.data.hitSab || null,
         jointBreakSab: e.data.jointBreakSab || null,
+        queryRingSab: e.data.queryRingSab || null,
         eventHeaderBaseIndex: e.data.eventHeaderBaseIndex,
         contactBeginBaseIndex: e.data.contactBeginBaseIndex,
         contactEndBaseIndex: e.data.contactEndBaseIndex,

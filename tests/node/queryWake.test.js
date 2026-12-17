@@ -86,7 +86,7 @@ test('a burst in the host wake only spins; one in the step keeps its wait', asyn
 
 // The host's wake loop, evaluated alone (as physicsWorkerCount.test.js does)
 // against fake query kinds.
-function loadWakeLoop(state, serviceQueries) {
+function loadWakeLoop(state, serviceQueries, rings = null, serviceRings = null) {
   const src = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
   const start = src.indexOf('  var WAKE_KINDS = [');
   const end = src.indexOf('\n  // timeScale.js sanitizeTimeScale, copied');
@@ -104,12 +104,13 @@ function loadWakeLoop(state, serviceQueries) {
     fakes[name] = fake;
     global[name] = fake;
   }
+  if (rings) global.Box2dQueryRing = rings;
   const host = new Function(
     'global',
     'state',
     'globalThis',
     `${src.slice(start, end)}\nreturn { pumpQueryWake: pumpQueryWake, wakeMs: function () { return queryWakeMs; } };`,
-  )(global, state, { weedjsServiceQueries: serviceQueries });
+  )(global, state, { weedjsServiceQueries: serviceQueries, weedjsServiceQueryRings: serviceRings });
   return { host, fakes, global };
 }
 
@@ -172,4 +173,50 @@ test('a wake that keeps firing as it is armed stops instead of overflowing the s
   fakes.Box2dRayCast.fireOnArm = true;
   host.pumpQueryWake();
   assert.ok(serviced > 0 && serviced <= 10, `serviced ${serviced} times in one synchronous chain`);
+});
+
+// DX-QUERYHOOK: the logic workers' rings of the queries answered next frame wake the host as the sync kinds do.
+function fakeRings() {
+  const rings = { posted: false, arms: 0, onPosted: null };
+  rings.queryRingsPosted = () => rings.posted;
+  rings.armQueryRingWake = (onPosted) => {
+    if (rings.posted) return false; // posted since the last service: serve first
+    rings.arms++;
+    rings.onPosted = onPosted;
+    return true;
+  };
+  return rings;
+}
+
+test('the query rings: armed once, a post answered between steps, a post mid-step left to the pump', () => {
+  const rings = fakeRings();
+  let served = 0;
+  const state = { _inStep: false, box2dReady: true, queryRingSab: {} };
+  const { host } = loadWakeLoop(state, () => {}, rings, () => {
+    served++;
+    rings.posted = false;
+  });
+  host.pumpQueryWake();
+  host.pumpQueryWake();
+  assert.equal(rings.arms, 1, 'armed once');
+  rings.posted = true;
+  rings.onPosted();
+  assert.equal(served, 1, 'the post was answered');
+  assert.equal(rings.arms, 2, 'and the wake armed again');
+
+  state._inStep = true;
+  rings.posted = true;
+  rings.onPosted();
+  assert.equal(served, 1, 'not answered mid-step');
+  state._inStep = false;
+  host.pumpQueryWake();
+  assert.equal(served, 2, 'the pump after the step answered it');
+  assert.equal(rings.arms, 3);
+});
+
+test('no query ring (no type defines onPhysicsQuery): the pump arms nothing for it', () => {
+  const rings = fakeRings();
+  const { host } = loadWakeLoop({ _inStep: false, box2dReady: true, queryRingSab: null }, () => {}, rings, () => {});
+  host.pumpQueryWake();
+  assert.equal(rings.arms, 0);
 });

@@ -7,6 +7,7 @@ import { box2dOverlapCircle, box2dOverlapCircleAsync } from '../box2d/box2dOverl
 import { box2dCastRayClosest, box2dCastRayClosestAsync, box2dCastRayClosestBatch } from '../box2d/box2dRayCast.js';
 import { box2dCastRayAll, box2dCastRayAllAsync } from '../box2d/box2dCastRayAll.js';
 import { getMovedBodiesViews } from '../box2d/box2dMovedBodies.js';
+import { QUERY_KIND, requestNextFrame } from '../box2d/box2dQueryRing.js';
 import { onSceneResetStatics } from '../util/sceneReset.js';
 
 const EMPTY_MOVED = Object.freeze({
@@ -128,6 +129,49 @@ export class Box2d {
   static castRayAllAsync(ox, oy, dx, dy, out, filter) {
     this._assertPhysicsWorker();
     return box2dCastRayAllAsync(ox, oy, dx, dy, out, filter);
+  }
+
+  /**
+   * DX-QUERYHOOK: queryAABB with no wait. Physics answers between its steps; the entity's
+   * `onPhysicsQuery(requestId, count, hits)` gets the bodies' entities in `hits.index`, on this logic worker before the
+   * ticks, the frame after (two when physics' step outlasts a frame). `requestId`: the game's own int32, handed back.
+   * @returns {boolean} false when it could not be queued this frame (physics.queryRingCapacity, or physics behind)
+   */
+  static queryAABBNextFrame(entityIndex, requestId, x0, y0, x1, y1, filter) {
+    this._assertPhysicsWorker();
+    return requestNextFrame(
+      'Box2d.queryAABBNextFrame', 'Box2d.queryAABBAsync', QUERY_KIND.AABB, entityIndex, requestId, x0, y0, x1, y1, filter,
+    );
+  }
+
+  /** DX-QUERYHOOK: overlapCircle with no wait; the entities in `hits.index` of the entity's onPhysicsQuery. */
+  static overlapCircleNextFrame(entityIndex, requestId, cx, cy, radius, filter) {
+    this._assertPhysicsWorker();
+    return requestNextFrame(
+      'Box2d.overlapCircleNextFrame', 'Box2d.overlapCircleAsync', QUERY_KIND.OVERLAP_CIRCLE, entityIndex, requestId,
+      cx, cy, radius, 0, filter,
+    );
+  }
+
+  /**
+   * DX-QUERYHOOK: castRayClosest with no wait (`dx, dy` a displacement); onPhysicsQuery gets count 0 or 1, the hit's
+   * entity in `hits.index[0]`, its `fraction`, `x` and `y`.
+   */
+  static castRayClosestNextFrame(entityIndex, requestId, ox, oy, dx, dy, filter) {
+    this._assertPhysicsWorker();
+    return requestNextFrame(
+      'Box2d.castRayClosestNextFrame', 'Box2d.castRayClosestAsync', QUERY_KIND.RAY_CLOSEST, entityIndex, requestId,
+      ox, oy, dx, dy, filter,
+    );
+  }
+
+  /** DX-QUERYHOOK: castRayAll with no wait; each hit's entity, fraction, x and y in onPhysicsQuery's `hits`. */
+  static castRayAllNextFrame(entityIndex, requestId, ox, oy, dx, dy, filter) {
+    this._assertPhysicsWorker();
+    return requestNextFrame(
+      'Box2d.castRayAllNextFrame', 'Box2d.castRayAllAsync', QUERY_KIND.RAY_ALL, entityIndex, requestId,
+      ox, oy, dx, dy, filter,
+    );
   }
 
   /**

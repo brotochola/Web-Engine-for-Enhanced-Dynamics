@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-16",
+  "updated": "2026-12-17",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -31314,7 +31314,7 @@
       "id": "E-660",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-15",
       "title": "WebGPU builds the landings' pipelines (the landing pass, the stamp lists) on the first call that stays on the floor, not ahead with the frame's other pipelines: a likely hitch the first time something lands (WebGL links their programs ahead since 658eef23)",
       "statusText": "Filed 2026-12-15 from DX-GPUDECALS; not measured. The landing pass draws into the landing table, made with the ring's first call that stays, so _buildPipelinesAhead has no target to build it for.",
@@ -31329,7 +31329,8 @@
       ],
       "records": [
         "R-2838",
-        "R-2921"
+        "R-2921",
+        "R-2925"
       ]
     },
     {
@@ -31452,7 +31453,7 @@
     {
       "id": "DX-QUERYHOOK",
       "title": "Box2D's queries answered next frame through a hook on the entity (like onCollisionEnter), with no garbage",
-      "status": "open",
+      "status": "kept",
       "statusText": "Owner, 2026-12-15 night (\"SI! me gusta!\"): the entity asks Box2D a query and, when physics answers (the same or the next frame), the engine calls a method of the entity with the result in a reused array; no promise, no stored function, nothing allocated per query. The sync queries stay (the owner, same night) with a guide warning that they make logic wait for physics once physics.waitForLogic is gone; the promise versions (queryAABBAsync, overlapCircleAsync, castRayClosestAsync, castRayAllAsync, LiquidFun queryAABBAsync, rayCastAsync, extractAsync) exist and allocate a promise per call.",
       "date": "2026-12-15",
       "result": "",
@@ -31468,6 +31469,9 @@
         "onPhysicsQuery",
         "next-frame query",
         "query callback"
+      ],
+      "records": [
+        "R-2929"
       ]
     },
     {
@@ -31911,12 +31915,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2926"
+      ],
       "result": "",
       "id": "N-681",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "title": "A compound trigger is solid in Box2D: body_add_shape_polygon/box/circle make shapes with b2DefaultShapeDef (no sensor), and a shape cannot be made a sensor after it exists",
       "aliases": [
         "compound trigger solid",
@@ -31929,12 +31935,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2927"
+      ],
       "result": "",
       "id": "N-682",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "title": "A re-shaped body's friction and restitution go back to Box2D's 0.6 and 0 until a friction setter runs; compound bodies get 0.6 friction by default where single shapes get the Collider's 0",
       "aliases": [
         "reshape friction lost",
@@ -32001,6 +32009,86 @@
       ],
       "statusText": "Filmed 2026-12-16 (BACKLOG_END_PLAN stage 0.1, inputsTogetherScene, filmScene --keep-frames, offsets per frame by hue): the magenta trail's distance from its place (-48, 0) is 0 or 20 px frame to frame (never between): followed mover 230/360 frames at 20 px on the GTX WebGL, 264/359 on the Radeon WebGPU, 264/359 with N-678's branch; kinematic=1: 133 at 20 px and 203 at 40 px of 360; sceneFixedFps=30: 0 of 181; v0.20.0 beside main in one film: 39/360 against 287/360. The sprite's mesh and decoration stay within 2-3 px in every film.",
       "next": "Find which pose the particle worker reads for a follow emitter and which the sprite is drawn with (since E-661 logic writes frame N+1 while N is drawn); make both the same frame's (the pose pre-render collected, or the particle worker's read moved to the same point), with a behavioural test on workerHarness and the film again (0 frames at 20 px at 60 Hz, kinematic too); the owner scene's ABAB on the worker that changes."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2928"
+      ],
+      "result": "",
+      "id": "N-685",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept",
+      "title": "Past Box2D's 2 GB the physics boot fails with 'RigidBody.px is not in the memory of Box2D' before the memory check names the cause (lpcCrowdScene at 200 000 characters; 184 000-189 000 get the clear message)",
+      "aliases": [
+        "RigidBody.px not in the memory of Box2D",
+        "2 GB memory check order",
+        "engine block over 2048 MB"
+      ],
+      "statusText": "Seen 2026-12-17 by the map of edges (runCapacity lpcCrowd, GTX WebGL, rev 85dde271): at characters=184 000 and 189 000 the scene fails to load with the clear 'Box2D's memory (physics.wasmMemoryMB, 128 MB) and the engine block the kernels read (1973 MB ...) pass the 2048 MB ...' error; at 200 000 the physics host's boot throws '[weedjs-box2d] RigidBody.px is not in the memory of Box2D' first, a FATAL in the physics worker, and the scene fails with that.",
+      "next": "Run the memory check before the physics host binds the columns (or make the bind's error name the 2 GB sum), with a node test at a size past it; the message must name the knobs to lower."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-678",
+      "kind": "speed",
+      "area": "memory",
+      "status": "open",
+      "title": "lpcCrowdScene's edge is memory, not a worker: the engine block the kernels read grows 10.7 KB a character and with Box2D's 128 MB passes the 2 GB wasm32 limit at about 180 000 characters",
+      "aliases": [
+        "lpc character memory",
+        "engine block per character",
+        "2 GB wasm memory edge",
+        "lpcCrowd memory edge"
+      ],
+      "statusText": "Map of edges 2026-12-17 (GTX WebGL, rev 85dde271): capacity 179 000 characters (logic0 p99 14.4-16.1 ms there), 184 000 fails to load: engine block 1 973 MB, 189 000: 2 026 MB. Not known: which columns and queues make the 10.7 KB (layers a character x the render queue's rows?), and whether a scene with fewer layers or no physics hits the same wall.",
+      "next": "Stage 4 of BACKLOG_END_PLAN: the engine block's size by column at 100 000 characters (which pools scale with renderer.maxVisibleRenderables and entities), then whether the queues can be sized by what is visible or move out of Box2D's memory; capacity again."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2930"
+      ],
+      "result": "",
+      "id": "E-679",
+      "kind": "tools",
+      "area": "capacity map",
+      "status": "open",
+      "title": "The map of edges (BACKLOG_END_PLAN stage 1): every stress scene's capacity and what breaks first, on the GTX 1650 and the Radeon iGPU, WebGL and WebGPU, with the trace kit at each edge",
+      "aliases": [
+        "map of edges",
+        "edge map",
+        "EDGE_MAP_2026-12",
+        "capacity map four cells",
+        "stage 1 map"
+      ],
+      "statusText": "Started 2026-12-16 23:5x (queue of runCapacity searches, one a scene per cell, the lock per search). The GTX WebGL column first at rev 85dde271; ten scenes held their knob's max and were given knobs that reach past it (92ad4065), measured again with the rest at the pin f4fdfc19 (85dde271's engine with the map's tools only).",
+      "next": "The other three cells, the trace kit (items 1-4 and 8 or 9) at each edge, the STRESS list's other scenes swept once on both GPUs, then reports/EDGE_MAP_2026-12.md and a row for every edge no row covers."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-686",
+      "kind": "feature",
+      "area": "decals",
+      "status": "open",
+      "title": "The decal stamp ring is fixed at 8 192 records with no config key: stamps past it between two of the renderer's drains are dropped, and decalStampStressScene's stamps knob stops there with the renderer's p99 at 4.7 ms (GTX 1650, WebGL)",
+      "aliases": [
+        "stamp ring 8192",
+        "STAMP_RING_DEFAULT_CAPACITY",
+        "decal stamps dropped",
+        "decal ring size"
+      ],
+      "statusText": "Map of edges 2026-12-17 (GTX WebGL, rev 85dde271): decalStamp held 60 at 8 192 stamps a tick (the ring's size, src/core/decal.js createStampRingSab() with no argument from sceneSharedBuffers.js), renderer 2.0 ms mean, 4.7 ms p99, so no worker is near its budget when the ring is full. The map's decalStamp entry now loads the decals by decalsResolution at 8 192 stamps (92ad4065).",
+      "next": "Only if a game needs more than 8 192 stamps between two renderer frames: a config key that sizes the ring (or the ring sized from the scene's decal settings); then the stamps knob past 8 192 reads the decals' own edge."
     }
   ],
   "records": [
@@ -58940,6 +59028,77 @@
       "title": "N-678: the films: the decoration a frame off in 2-10 % of frames, 0 with the branch; the halo a frame behind by E-563's design",
       "verdict": "answered",
       "text": "**answered (the films, BACKLOG_END_PLAN stage 0.1).** inputsTogetherScene filmed 6 s after a 3 s warm-up (filmScene --keep-frames), per frame the offset of each attached thing from its sprite found by hue (a scratch tool; the halo by its grey peak), main 11d42dfc, frames in place (< 10 px) / one frame off (10-30 px, a frame is 20 px at 1 200 px/s) / two: the mesh in place in every frame of every film. The decoration one frame off in 21/360 (circle, GTX WebGL), 24 (GTX WebGPU), 8 (Radeon WebGL), 13 (Radeon WebGPU), 36 (line), 0 with kinematic=1 and 0 at sceneFixedFps=30; with this row's branch (f3ede3f1) beside main in one film: 0/359 against 20/359, kinematic 0 both. The light's halo one frame behind in 85-95 % of frames on every GPU and backend, two frames in 2-10 % (kinematic: 38 %), always behind (along the late trail dot, 218 of 219 frames), and the same in v0.20.0 beside main (322/360 one frame behind): the lighting worker's designed lateness (E-563), not a regression and not what the branch changes (16/309/34 against 17/327/15). The trail's newest dot one frame late in 58-82 % of frames since v0.21.0: N-684. The camera within 3 px of its target. So the branch fixes the decoration's 2-10 % and nothing else visible; pre-render's cost at a load over the floor decides it (Predator night at today's load: pre-render 2.010 -> 2.185 ms, under the 6 ms floor, not judged)."
+    },
+    {
+      "id": "R-2925",
+      "date": "2026-12-16",
+      "time": "23:59",
+      "timeFrom": "recorded",
+      "title": "E-660: WebGPU's first landing burst loses no frame: five pipelines built ahead and the ring's buffer sends only its bytes",
+      "verdict": "kept",
+      "text": "**kept (fixed).** What WebGPU made at first use (the device's create calls logged, then a CPU trace): five pipelines with their shader modules, all by the synchronous createRenderPipeline: decal-tiles (the canvas) and gpu-particle-landings (the rgba32uint landing table) in the first burst's frame, gpu-particle-stamps (an rgba8unorm page) at the first landing (+780 ms), decal-erase and decal-stamps at the first erase and the first Decal.stamp; and the first bind of the GPU particle ring's buffers, which Pixi creates mapped and fills whole: the recipes buffer is 18 874 368 bytes at 524 288 particles a thread, createBuffer 8-10 ms and the copy 10-12 ms in the frame of the layer's first emit, on both GPUs (the 2 MB words buffer about 1 ms). Fix (merged 4e1e136c): d5707c7b builds the five pipelines ahead at init, async, into the canvas and one-texel stand-in targets that are destroyed after (tests/node/decalPipelinesAhead.test.js on the real worker: built async with the right format, depth and blend, every stand-in, geometry and temporary buffer destroyed, the first real draws make no new pipeline; gpuParticleLandings.test.js: the pipelines built ahead are the ones 90 frames of bursts use); 8475c605 patches Pixi (patchPixiSentRange, marked) so a buffer whose owner tracks the bytes it sent is created unmapped and gets one writeBuffer of that range, gpuRingArray tracks it on WebGPU, gpuParticleEnds sends its table when made (tests/node/ringBufferFirstBind.test.js on Pixi's real GpuBufferSystem). landingDecalsScene, WebGPU, 5 starts a GPU, frames lost from 0.25 to 2 s: GTX 1650 (Chrome) 22-25 -> 0, worst renderer frame 58.5-73.1 -> 11.3-16.0 ms, the 750 and 1 000 ms slices 3-7 -> 15 of 15 frames; Radeon (Chromium) 21-22 -> 0, worst 26.6-52.9 -> 11.1-15.6 ms. The pipelines alone: 1-3 frames lost (GTX), 1-2 (Radeon), worst still 26.6-70.1 ms; the buffer's first bind was the rest. After the burst 1.8-3.0 ms as before. WebGL (2 starts a GPU) unchanged: worst 16.1-19.9 ms, 0-1 lost (main 15.8-20.3, 0-1). Stills at 2 s and 5 s on both GPUs: drops and decals in place. Left: the landing table texture, the decal pages and the 64-512 KB buffers are still made at first use; none showed a cost."
+    },
+    {
+      "id": "R-2926",
+      "date": "2026-12-17",
+      "time": "04:58",
+      "timeFrom": "recorded",
+      "title": "N-681: a compound trigger is a sensor in Box2D, and every shape added or made again takes its Collider's filter and material (fork f2a3c29)",
+      "verdict": "kept",
+      "text": "**kept (fixed).** The Box2D fork's wasm_wrapper (f2a3c29, branch n681-shape-def) makes the shapes added to a body that exists and the shapes made again (body_add_shape_* and body_set_shape_*) with the shape def their arguments give: friction, restitution, sensor flag, hit events and filter, from one function (entity_shape_def); before, b2DefaultShapeDef made them, and Box2D cannot make a shape a sensor after it exists. weedjsPost.js's addAllFixtures and syncBodyGeometry pass the Collider's values; N-680's filter re-apply after a geometry sync goes (the shapes made again carry the filter). WeedJS 0d8143e1; both builds (SIMD and no-SIMD with its SSE2 check) passed.\n\n- Correctness (tests/node/reshapeFilter.wasm.test.js on the shipped wasm): before, a compound trigger pushed a crate 0.892 px and a box trigger turned compound 1.316 px; the filter cases (layer 2 wall, layer 0 crate) failed in the three re-shape cases. Now all pass, the trigger case's todo removed.\n- Physics speed, ABAB 4 pairs, --early, A = 57394306, B = 0d8143e1, headed Chrome, this PC: ballsHeavyStressScene physics 15.580 → 15.141 ms (paired -3.9 %, worse 1 of 4, cv 19/20 %); Predator neutral, physics 3.351 → 3.225 ms (under the floor); LiquidFun gate liquidFunStressScene ?water=1.5 physics 9.268 → 9.922 ms (paired +5.2 %, worse 2 of 4, cv 8/11 %: pairs -0.1, +19.8, -15.9, +14.2 %) and liquidFunBodyCoupleStressScene 8.850 → 8.099 ms (paired -7.5 %, worse 2 of 4, cv 11/19 %). Even: the pairs split both ways, and the change runs only when a body's shapes are made.",
+      "commits": [
+        "0d8143e1",
+        "5d1b8fab"
+      ]
+    },
+    {
+      "id": "R-2927",
+      "date": "2026-12-17",
+      "time": "04:58",
+      "timeFrom": "recorded",
+      "title": "N-682: every shape takes the Collider's friction and restitution, compounds and re-made shapes included",
+      "verdict": "kept",
+      "text": "**kept (fixed).** Decision (the owner left it to us): every shape takes the Collider's friction and restitution, a compound's pieces and a re-made shape as the one shape a body is made with. A compound so defaults to Collider.friction's 0 where its pieces had Box2D's 0.6. Fixed by the same change as N-681 (fork f2a3c29, WeedJS 0d8143e1). Test (reshapeFilter.wasm.test.js, new case): a 400 px static floor with friction 0.1 and restitution 0.5, as a box, a compound, a compound re-shaped, a compound turned box and a box turned compound, under a 30 px crate (friction 1) sliding at 200 px/s; before, the re-shaped floors held the crate at once (x 50.01 after 20 and 40 steps where the box floor let it slide to 59.67 and 89.03) and lost the bounce; now every case is within 0.5 px of the box floor. The demos with compounds set their own friction (destructibleTerrainScene 0.5, proceduralTreeScene 1); npm run test:demos green.",
+      "commits": [
+        "0d8143e1",
+        "5d1b8fab"
+      ]
+    },
+    {
+      "id": "R-2928",
+      "date": "2026-12-17",
+      "time": "04:58",
+      "timeFrom": "recorded",
+      "title": "N-685: past 2 GB the engine block's check names the sum and the knobs (the int32 rounding went negative)",
+      "verdict": "kept",
+      "text": "**kept (fixed).** Cause: box2dEngineBlock.js rounded the render queue part to 64 bytes with an int32 mask, `(b + 63) & ~63`: past 2 GB it came out negative, so box2dBlockPlan made no plan and box2dBlockError, rounding the same way, saw nothing wrong; the boot went on and failed at the bind. A probe of a scene's entities and maxVisibleRenderables: 5 700 000 gave the clear error, 5 800 000 and more neither a plan nor an error. The three roundings are one function in doubles (queryBlockBytes); the bind's own error names the 2048 MB and the knobs (physics.wasmMemoryMB, the pools). WeedJS b5aaeedd; test tests/node/box2dEngineBlock.test.js (6 000 000 entities, 2146 MB: no plan and the named error).",
+      "commits": [
+        "b5aaeedd",
+        "5d1b8fab"
+      ]
+    },
+    {
+      "id": "R-2929",
+      "date": "2026-12-17",
+      "time": "04:58",
+      "timeFrom": "recorded",
+      "title": "DX-QUERYHOOK: shape A built; logic's wait 7-10 ms -> 0.1-0.3 ms a frame, physics no worse, logic allocates nothing",
+      "verdict": "kept",
+      "text": "**kept (built).** Shape A of API_PROPOSALS_2026-12.md section 1 (its recommendation; the owner left the choice to us): Box2d.queryAABBNextFrame, overlapCircleNextFrame, castRayClosestNextFrame, castRayAllNextFrame, LiquidFun.queryAABBNextFrame and rayCastNextFrame (entity, the game's own int32 id, then the sync form's arguments; false when not queued); the entity's onPhysicsQuery(requestId, count, hits) or its static form, on the logic worker that asked, before the ticks, the frame after (two when physics' step outlasts a frame); `hits` (index, fraction, x, y) one reused buffer a worker. Ring: three banks a logic worker in one SharedArrayBuffer (box2dQueryRingImpl.js), physics.queryRingCapacity 'auto' = 1024 requests when a type defines the hook (about 540 KB a worker), 8 hits a request shared evenly; answered between steps by physics' query wake and its pump. WeedJS 2f55c16f, a7cbbfed (no boxing), knobs 0bfd6163 and 20e32aee (`?queries=nextFrame`), proposal updated b5af7047. The answer to E-666's mid-step wait for games that can take a frame of latency.\n\nMeasured on this PC (headed Chrome, one build, sync forms against `?queries=nextFrame`, 4 pairs each): liquidFunQueryStressScene (48 LiquidFun queries a tick): logic0 wait 7.4-10.4 → 0.11-0.26 ms a frame, its STEP_MS 7.4-10.2 → 0.15-0.28 ms; physics' step +2.1 % paired, 2 of 4 worse (cv 17 %: even); its query wake 0.74-1.05 → 0.80-0.93 ms. RayVsBox2dBoxSingleHeavyScene (1 536 castRayClosest a tick): logic0 STEP_MS 9.0-12.2 → 0.34-0.38 ms (wait 6.9-9.7 → 0.12-0.14); physics' work with its wake 6.317 → 3.671 ms (paired -41.9 %, 0 of 4 worse). heapSampleWorkers (liquidFunQuery, 8 s): logic allocates nothing for the queries; physics' serviceQueryRings 362 → 17 B a frame once the request's floats stayed in the ring (the physics worker 1211 → 947 B a frame; the rest is the wake's promise, one a frame). One refusal warning (\"all banks wait for physics\") in one run of eight, at its start.",
+      "commits": [
+        "2f55c16f",
+        "a7cbbfed",
+        "5d1b8fab"
+      ]
+    },
+    {
+      "id": "R-2930",
+      "date": "2026-12-17",
+      "time": "04:59",
+      "timeFrom": "recorded",
+      "title": "E-679: the map of edges, GTX 1650 WebGL column at 85dde271 (24 edges found, 10 knobs held their max and were raised)",
+      "verdict": "note",
+      "text": "**note** The map of edges, GTX 1650 with WebGL (installed Chrome), rev 85dde271, 1920 x 1080, runCapacity one search a\nscene (p99 of every worker's own work <= 16.7 ms and >= 59 drawn frames), 2026-12-16 23:5x to 2026-12-17 01:48.\n\nCapacity, and what broke at the first load above it (mean / p99 ms of the top workers at the capacity):\n- Workers: boids 80 000 (spatial0 p99 20.6; spatial 11.9/15.4, physics 8.8); predator crowd 2.75 (physics p99 19.0;\n  physics 10.1/16.1, spatial 9.3); predatorNight 2.75 (physics 18.6); predatorHeavy 2.6 (physics 24.6); freeBodies\n  71 000 (physics 17.1); ballsHeavy 19 000 (physics 16.9); liquidFun water 4 (physics 16.9); neighborAggregates 18 000\n  (spatial0 18.3); stationarySpatialWide 160 000 (spatial1 19.1); spawnStorm 8 100 (logic0 18.4); nav 25 856 (logic0\n  17.1, misc 4.5/6.9); tilemap 96 queriers (logic0 17.6); bunnyMark 480 000 (renderer 20.3; renderer 10.1/12.4,\n  pre-render 4.7, logic0 4.2); bunnyMarkRoam 480 000 (pre-render 17.5; 12.1/16.7); bunnyMarkRoamSorted 390 000\n  (pre-render 18.6); keyedPack 340 000 (pre-render 16.9); animatedSprite 210 000 (pre-render 19.5); painterSort\n  290 000 (pre-render 17.1); painterMove 300 000 (renderer 17.3, pre-render 9.6/14.0).\n- The GPU (drawn frames under 59, every worker far under budget): gpuParticles 5 700 (57.8 drawn), lpcBlast 150\n  people (57.0; renderer 3.0/5.8), selfShadow 6 800 (58.4), sunShadowMap 8 100 casters (58.4).\n- Memory: lpcCrowd 179 000 characters (logic0 11.9/14.4), past which the scene does not load (E-678, lpcCrowd's edge\n  is memory; N-685, the physics boot's error past 2 GB).\n- The engine's entity cap: bigWorldCull and bigWorldCullStatic hold 1 048 575 sprites (pre-render 6.1/7.6 and\n  3.4/4.3): no edge below the cap.\n- Held their knob's max, edge unknown, measured again at the pin f4fdfc19 with knobs that reach past it (92ad4065):\n  bulletStorm 150 000 (misc 11.4/15.2), depthSort 60 000 (logic0 7.9/12.4), lampShadow 20 000 walkers (logic0 4.7),\n  lampShadowLamps 256 (renderer 1.5), spotLight 256 (renderer 1.3), particleEmit 1 500 shots (the pool full; renderer\n  3.0), predatorShadows 8 192 (physics 12.6: Predator's 3 shadows an entity stopped the stamps growing),\n  predatorShadowLights 256 (physics 14.8), decalStamp 8 192 stamps (the engine's fixed stamp ring, filed; renderer\n  4.7), mistyField 4 000 people (the demo's cap; renderer 3.1).\n- tilemapMap read nothing: a worker never bound TilemapStressQuerierAnyMap (fixed in e995365b, run again).\n\nFirst reading: a worker is the limit in 19 of the 24 scenes that broke (physics 6, pre-render 5, spatial 3, logic0 3,\nrenderer 2), the GPU in 4, memory in 1. The GTX WebGPU column started at 01:48; its freeBodies, ballsHeavy,\nliquidFun and spawnStorm (03:06-03:30) ran while an installer outside the bench took every core (CPU 86-100 % with no\nrun of ours, ballsHeavy failing even at 2 000 balls): set aside and measured again; the queues now wait for the CPU\nto be under 35 % before each sitting."
     }
   ],
   "leads": [
