@@ -294,9 +294,10 @@ function endAnswers(world, ray) {
   };
 }
 
-test('a ray that ends exactly on a shape\'s surface: cast, linecast, castAll and castWithInfo hit it, as Box2D does', {
-  todo: 'Box2D\'s end is inclusive (a hit at fraction 1) and so are castWithInfo and castAll; cast and linecast ask a hit to be nearer than the ray\'s length, and miss it (N-683)',
-}, (t) => {
+test('a ray that ends exactly on a shape\'s surface: cast, linecast, castAll and castWithInfo hit it, as Box2D does', (t) => {
+  // Box2D's end is inclusive (a hit at fraction 1). Before N-683's fix cast and linecast asked a hit to be nearer than the
+  // ray's length, and the walk stopped at a cell's exit that the length reached: they missed every case below, castWithInfo
+  // and castAll hit, and so did Ray.cast and castWithInfo with a maxDist that is the ray's length.
   const differ = [];
   for (const [name, { spec, ray }] of Object.entries(END_CASES)) {
     const answers = endAnswers(buildTwinWorlds([spec]), ray);

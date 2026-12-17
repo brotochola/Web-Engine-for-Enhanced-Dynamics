@@ -298,9 +298,10 @@ function endAnswers(w, e, by) {
   };
 }
 
-test('a ray that ends exactly on a shape\'s surface hits it in every cast, the kernel\'s and the JavaScript\'s', {
-  todo: 'cast, castDir, linecast, linecastDir, linecastBetweenEntities and hasLineOfSight ask a hit to be nearer than the ray\'s length, and miss it: the kernel as the JavaScript (N-683)',
-}, async (t) => {
+test('a ray that ends exactly on a shape\'s surface hits it in every cast, the kernel\'s and the JavaScript\'s', async (t) => {
+  // Before N-683's fix cast, castDir, linecast, linecastDir, linecastBetweenEntities and hasLineOfSight asked a hit to be
+  // nearer than the ray's length, and the walk stopped at a cell's exit that the length reached: the kernel as the
+  // JavaScript missed every case below; castWithInfo hit them (but not with a maxDist that is the ray's length).
   const w = await endWorld();
   const differ = [];
   for (let e = 0; e < END_SHAPES.length; e++) {

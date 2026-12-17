@@ -2,6 +2,8 @@
 // doubles: what wasm/rayCast.c must answer, ray for ray (tests/node/rayWasm.test.js).
 // Where these rules differ from the bullet tick's (bulletTickJs.mjs): a ray that starts inside a circle misses it, one that
 // starts inside a box meets its far side, and a trigger blocks like any collider.
+// Since N-683 a collider at the segment's end blocks (Box2D's cast ends inclusive): the walk ends in the end's cell, not by
+// the length reaching a cell's exit, which on a line between two cells stops before the cell the collider is in.
 
 import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
@@ -79,7 +81,7 @@ function cellBlocks(cell, a, b, mask, x, y, dirX, dirY, length) {
     if (e === a || e === b || !Transform.active[e] || !Collider.active[e]) continue;
     if (!((1 << (Collider.collisionLayer[e] & 31)) & mask)) continue;
     const distance = shapeDistance(e, x, y, dirX, dirY, length);
-    if (distance >= 0 && distance < length) return true;
+    if (distance >= 0 && distance <= length) return true;
   }
   return false;
 }
@@ -109,7 +111,6 @@ export function hasLineOfSightJs(a, b, mask = 0xffffffff) {
   for (let steps = 0; steps < cols + rows; steps++) {
     if (cx >= 0 && cx < cols && cy >= 0 && cy < rows
       && cellBlocks(cy * cols + cx, a, b, mask, x, y, dirX, dirY, length)) return false;
-    if (length <= Math.min(tMaxX, tMaxY)) break;
     if (cx === endX && cy === endY) break;
     if (tMaxX < tMaxY) {
       cx += stepX;

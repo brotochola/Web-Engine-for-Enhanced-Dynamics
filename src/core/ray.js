@@ -27,7 +27,9 @@ const RAY_DIR_Y = 3;
 const RAY_LEN = 4;
 const RAY_TO_X = 5; // where the traversal stops
 const RAY_TO_Y = 6;
-const RAY_MAX = 7; // _traverseGrid: farthest hit kept; _checkCellEntities: the closest hit so far
+// _traverseGrid: farthest hit kept (Infinity: the ray's length bounds the shape tests, which meet a hit at its end, as Box2D's
+// cast does: N-683); _checkCellEntities: the closest hit so far
+const RAY_MAX = 7;
 const RAY_SHAPE_MAX = 8; // the bound of one shape test
 // Infinity for the branches that almost never run (an axis-aligned ray). The global `Infinity` in a
 // branch that never ran is a load without feedback, and TurboFan then boxed the double the other
@@ -287,10 +289,10 @@ export class Ray {
 
   /**
    * The first entity on the ray in RAY (origin, unit direction, length, end), or -1: _closestHit with no exclusions,
-   * the farthest hit kept the ray's length (CR-25: the DDA walk written once).
+   * no farther hit kept than the ray's length, which each shape test holds to, inclusive (CR-25: the DDA walk written once).
    */
   static _castUnitDir(mask) {
-    RAY[RAY_MAX] = RAY[RAY_LEN];
+    RAY[RAY_MAX] = INF;
     Ray._closestHit(null, mask, -1, -1);
     const hit = TRAVERSE_HIT[0];
     return hit !== -1 && TRAVERSE_DIST[0] !== 0 ? hit : -1;
@@ -378,6 +380,7 @@ export class Ray {
     ray[RAY_DIR_X] = dirX;
     ray[RAY_DIR_Y] = dirY;
     ray[RAY_LEN] = rayLength;
+    ray[RAY_MAX] = INF; // not maxDist: a hit at its length (a ray as long as maxDist) is a hit
     Ray._closestHit(null, mask, excludeEntity ?? -1, -1);
 
     const hitE = TRAVERSE_HIT[0];
@@ -518,7 +521,7 @@ export class Ray {
    */
   static _linecastFromRay(excludeEntities, mask, result, excludeA, excludeB) {
     const ray = RAY;
-    ray[RAY_MAX] = ray[RAY_LEN];
+    ray[RAY_MAX] = INF;
     Ray._closestHit(excludeEntities, mask, excludeA, excludeB);
     const hitE = TRAVERSE_HIT[0];
     if (hitE !== -1) {
@@ -577,7 +580,7 @@ export class Ray {
     ray[RAY_LEN] = rayLength;
     ray[RAY_TO_X] = x2;
     ray[RAY_TO_Y] = y2;
-    ray[RAY_MAX] = rayLength;
+    ray[RAY_MAX] = INF;
     Ray._closestHit(null, mask, entityIndexA, entityIndexB);
 
     const hitE = TRAVERSE_HIT[0];
