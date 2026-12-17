@@ -1,4 +1,5 @@
 import { RayStressDriver } from './ray/rayStressDriver.js';
+import { RayStressDriverNextFrame } from './ray/rayStressDriverNextFrame.js';
 import { RayStressEntity } from './ray/rayStressEntity.js';
 import { RayStressBusyBall } from './ray/rayStressBusyBall.js';
 
@@ -12,7 +13,8 @@ const SEED = 0xc0ffee;
  * box2d-single scenes; `?physicsLoad=busy` adds the bouncing balls to any of them,
  * and `?busyBalls=N` how many (800), so the physics step has a baseline over the
  * protocol floors. `?casts=N` (DX-SCORELOAD) sets the batched casts per tick of the other scenes (the driver's
- * default without it), so a slower machine's scoreboard can raise their load over its floor.
+ * default without it), so a slower machine's scoreboard can raise their load over its floor. `?queries=nextFrame`
+ * (DX-QUERYHOOK): the box2d-single casts asked with Box2d.castRayClosestNextFrame and heard through onPhysicsQuery.
  */
 function queryParam(name) {
   try {
@@ -22,6 +24,8 @@ function queryParam(name) {
   }
 }
 const BUSY_BALL_COUNT = parseInt(queryParam('busyBalls'), 10) > 0 ? parseInt(queryParam('busyBalls'), 10) : 800;
+const NEXT_FRAME = queryParam('queries') === 'nextFrame';
+const DRIVER = NEXT_FRAME ? RayStressDriverNextFrame : RayStressDriver;
 
 /**
  * Shared L2 Ray vs Box2D stress scene.
@@ -51,6 +55,8 @@ export class RayVsBox2dStressScene extends Scene {
       subStepCount: 1,
       noLimitFPS: false,
       gravity: { x: 0, y: 0 },
+      // The heavy scene's 1 536 casts a tick, asked next frame.
+      ...(NEXT_FRAME ? { queryRingCapacity: 2048 } : {}),
     },
     particle: {
       maxParticlesPerThread: 0,
@@ -73,7 +79,7 @@ export class RayVsBox2dStressScene extends Scene {
   };
 
   static entities = [
-    [RayStressDriver, 1],
+    [DRIVER, 1],
     [RayStressEntity, OBSTACLE_COUNT],
     [RayStressBusyBall, BUSY_BALL_COUNT],
   ];
@@ -132,7 +138,7 @@ export class RayVsBox2dStressScene extends Scene {
     const castsKnob = parseInt(queryParam('singleCasts'), 10);
     const singleCasts = castsKnob > 0 ? castsKnob : this.constructor.singleCasts;
     const batchKnob = parseInt(queryParam('casts'), 10);
-    RayStressDriver.spawn({ seed: SEED, backend, singleCasts, ...(batchKnob > 0 ? { casts: batchKnob } : {}) });
+    DRIVER.spawn({ seed: SEED, backend, singleCasts, ...(batchKnob > 0 ? { casts: batchKnob } : {}) });
 
     Camera.centerOn(worldW * 0.5, worldH * 0.5);
     Camera.setZoom(0.45);

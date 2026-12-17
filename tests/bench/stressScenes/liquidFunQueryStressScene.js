@@ -1,7 +1,9 @@
-// LiquidFunQueryStressScene — dense fluid + per-frame sync QueryAABB/RayCast churn.
+// LiquidFunQueryStressScene — dense fluid + per-frame sync QueryAABB/RayCast churn. `?queries=nextFrame`: the same
+// queries asked with the ...NextFrame forms and answered through onPhysicsQuery (DX-QUERYHOOK).
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
 const { Camera } = WEED;
 import { LiquidFunQueryChurn } from './liquidFunQuery/liquidFunQueryChurn.js';
+import { LiquidFunQueryChurnNextFrame } from './liquidFunQuery/liquidFunQueryChurnNextFrame.js';
 
 const { LiquidFun, LIQUIDFUN_FLAGS } = WEED;
 
@@ -24,6 +26,15 @@ const BACKEND = (() => {
     return new URLSearchParams(globalThis.location?.search || '').get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
   } catch {
     return 'webgl';
+  }
+})();
+const CHURN = (() => {
+  try {
+    return new URLSearchParams(globalThis.location?.search || '').get('queries') === 'nextFrame'
+      ? LiquidFunQueryChurnNextFrame
+      : LiquidFunQueryChurn;
+  } catch {
+    return LiquidFunQueryChurn;
   }
 })();
 const LF_MAX = LF_COUNT > 0 ? LF_COUNT : 24000;
@@ -78,7 +89,7 @@ export class LiquidFunQueryStressScene extends WEED.Scene {
 
   static entities = [
     [Floor, 8],
-    [LiquidFunQueryChurn, 1],
+    [CHURN, 1],
   ];
 
   create() {
@@ -102,7 +113,7 @@ export class LiquidFunQueryStressScene extends WEED.Scene {
       texture: '_whiteCircle',
     });
 
-    LiquidFunQueryChurn.spawn({ x: 2000, y: 900 });
+    CHURN.spawn({ x: 2000, y: 900 });
 
     Camera.setWorldBounds(Infinity, Infinity);
     Camera.setZoom(0.25);
