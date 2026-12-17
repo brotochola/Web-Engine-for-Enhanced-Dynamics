@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-16",
+  "updated": "2026-12-17",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -31453,7 +31453,7 @@
     {
       "id": "DX-QUERYHOOK",
       "title": "Box2D's queries answered next frame through a hook on the entity (like onCollisionEnter), with no garbage",
-      "status": "open",
+      "status": "kept",
       "statusText": "Owner, 2026-12-15 night (\"SI! me gusta!\"): the entity asks Box2D a query and, when physics answers (the same or the next frame), the engine calls a method of the entity with the result in a reused array; no promise, no stored function, nothing allocated per query. The sync queries stay (the owner, same night) with a guide warning that they make logic wait for physics once physics.waitForLogic is gone; the promise versions (queryAABBAsync, overlapCircleAsync, castRayClosestAsync, castRayAllAsync, LiquidFun queryAABBAsync, rayCastAsync, extractAsync) exist and allocate a promise per call.",
       "date": "2026-12-15",
       "result": "",
@@ -31469,6 +31469,9 @@
         "onPhysicsQuery",
         "next-frame query",
         "query callback"
+      ],
+      "records": [
+        "R-2929"
       ]
     },
     {
@@ -31912,12 +31915,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2926"
+      ],
       "result": "",
       "id": "N-681",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "title": "A compound trigger is solid in Box2D: body_add_shape_polygon/box/circle make shapes with b2DefaultShapeDef (no sensor), and a shape cannot be made a sensor after it exists",
       "aliases": [
         "compound trigger solid",
@@ -31930,12 +31935,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2927"
+      ],
       "result": "",
       "id": "N-682",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "title": "A re-shaped body's friction and restitution go back to Box2D's 0.6 and 0 until a friction setter runs; compound bodies get 0.6 friction by default where single shapes get the Collider's 0",
       "aliases": [
         "reshape friction lost",
@@ -32006,12 +32013,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2928"
+      ],
       "result": "",
       "id": "N-685",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "title": "Past Box2D's 2 GB the physics boot fails with 'RigidBody.px is not in the memory of Box2D' before the memory check names the cause (lpcCrowdScene at 200 000 characters; 184 000-189 000 get the clear message)",
       "aliases": [
         "RigidBody.px not in the memory of Box2D",
@@ -58987,6 +58996,59 @@
       "title": "E-660: WebGPU's first landing burst loses no frame: five pipelines built ahead and the ring's buffer sends only its bytes",
       "verdict": "kept",
       "text": "**kept (fixed).** What WebGPU made at first use (the device's create calls logged, then a CPU trace): five pipelines with their shader modules, all by the synchronous createRenderPipeline: decal-tiles (the canvas) and gpu-particle-landings (the rgba32uint landing table) in the first burst's frame, gpu-particle-stamps (an rgba8unorm page) at the first landing (+780 ms), decal-erase and decal-stamps at the first erase and the first Decal.stamp; and the first bind of the GPU particle ring's buffers, which Pixi creates mapped and fills whole: the recipes buffer is 18 874 368 bytes at 524 288 particles a thread, createBuffer 8-10 ms and the copy 10-12 ms in the frame of the layer's first emit, on both GPUs (the 2 MB words buffer about 1 ms). Fix (merged 4e1e136c): d5707c7b builds the five pipelines ahead at init, async, into the canvas and one-texel stand-in targets that are destroyed after (tests/node/decalPipelinesAhead.test.js on the real worker: built async with the right format, depth and blend, every stand-in, geometry and temporary buffer destroyed, the first real draws make no new pipeline; gpuParticleLandings.test.js: the pipelines built ahead are the ones 90 frames of bursts use); 8475c605 patches Pixi (patchPixiSentRange, marked) so a buffer whose owner tracks the bytes it sent is created unmapped and gets one writeBuffer of that range, gpuRingArray tracks it on WebGPU, gpuParticleEnds sends its table when made (tests/node/ringBufferFirstBind.test.js on Pixi's real GpuBufferSystem). landingDecalsScene, WebGPU, 5 starts a GPU, frames lost from 0.25 to 2 s: GTX 1650 (Chrome) 22-25 -> 0, worst renderer frame 58.5-73.1 -> 11.3-16.0 ms, the 750 and 1 000 ms slices 3-7 -> 15 of 15 frames; Radeon (Chromium) 21-22 -> 0, worst 26.6-52.9 -> 11.1-15.6 ms. The pipelines alone: 1-3 frames lost (GTX), 1-2 (Radeon), worst still 26.6-70.1 ms; the buffer's first bind was the rest. After the burst 1.8-3.0 ms as before. WebGL (2 starts a GPU) unchanged: worst 16.1-19.9 ms, 0-1 lost (main 15.8-20.3, 0-1). Stills at 2 s and 5 s on both GPUs: drops and decals in place. Left: the landing table texture, the decal pages and the 64-512 KB buffers are still made at first use; none showed a cost."
+    },
+    {
+      "id": "R-2926",
+      "date": "2026-12-17",
+      "time": "04:58",
+      "timeFrom": "recorded",
+      "title": "N-681: a compound trigger is a sensor in Box2D, and every shape added or made again takes its Collider's filter and material (fork f2a3c29)",
+      "verdict": "kept",
+      "text": "**kept (fixed).** The Box2D fork's wasm_wrapper (f2a3c29, branch n681-shape-def) makes the shapes added to a body that exists and the shapes made again (body_add_shape_* and body_set_shape_*) with the shape def their arguments give: friction, restitution, sensor flag, hit events and filter, from one function (entity_shape_def); before, b2DefaultShapeDef made them, and Box2D cannot make a shape a sensor after it exists. weedjsPost.js's addAllFixtures and syncBodyGeometry pass the Collider's values; N-680's filter re-apply after a geometry sync goes (the shapes made again carry the filter). WeedJS 0d8143e1; both builds (SIMD and no-SIMD with its SSE2 check) passed.\n\n- Correctness (tests/node/reshapeFilter.wasm.test.js on the shipped wasm): before, a compound trigger pushed a crate 0.892 px and a box trigger turned compound 1.316 px; the filter cases (layer 2 wall, layer 0 crate) failed in the three re-shape cases. Now all pass, the trigger case's todo removed.\n- Physics speed, ABAB 4 pairs, --early, A = 57394306, B = 0d8143e1, headed Chrome, this PC: ballsHeavyStressScene physics 15.580 → 15.141 ms (paired -3.9 %, worse 1 of 4, cv 19/20 %); Predator neutral, physics 3.351 → 3.225 ms (under the floor); LiquidFun gate liquidFunStressScene ?water=1.5 physics 9.268 → 9.922 ms (paired +5.2 %, worse 2 of 4, cv 8/11 %: pairs -0.1, +19.8, -15.9, +14.2 %) and liquidFunBodyCoupleStressScene 8.850 → 8.099 ms (paired -7.5 %, worse 2 of 4, cv 11/19 %). Even: the pairs split both ways, and the change runs only when a body's shapes are made.",
+      "commits": [
+        "0d8143e1",
+        "5d1b8fab"
+      ]
+    },
+    {
+      "id": "R-2927",
+      "date": "2026-12-17",
+      "time": "04:58",
+      "timeFrom": "recorded",
+      "title": "N-682: every shape takes the Collider's friction and restitution, compounds and re-made shapes included",
+      "verdict": "kept",
+      "text": "**kept (fixed).** Decision (the owner left it to us): every shape takes the Collider's friction and restitution, a compound's pieces and a re-made shape as the one shape a body is made with. A compound so defaults to Collider.friction's 0 where its pieces had Box2D's 0.6. Fixed by the same change as N-681 (fork f2a3c29, WeedJS 0d8143e1). Test (reshapeFilter.wasm.test.js, new case): a 400 px static floor with friction 0.1 and restitution 0.5, as a box, a compound, a compound re-shaped, a compound turned box and a box turned compound, under a 30 px crate (friction 1) sliding at 200 px/s; before, the re-shaped floors held the crate at once (x 50.01 after 20 and 40 steps where the box floor let it slide to 59.67 and 89.03) and lost the bounce; now every case is within 0.5 px of the box floor. The demos with compounds set their own friction (destructibleTerrainScene 0.5, proceduralTreeScene 1); npm run test:demos green.",
+      "commits": [
+        "0d8143e1",
+        "5d1b8fab"
+      ]
+    },
+    {
+      "id": "R-2928",
+      "date": "2026-12-17",
+      "time": "04:58",
+      "timeFrom": "recorded",
+      "title": "N-685: past 2 GB the engine block's check names the sum and the knobs (the int32 rounding went negative)",
+      "verdict": "kept",
+      "text": "**kept (fixed).** Cause: box2dEngineBlock.js rounded the render queue part to 64 bytes with an int32 mask, `(b + 63) & ~63`: past 2 GB it came out negative, so box2dBlockPlan made no plan and box2dBlockError, rounding the same way, saw nothing wrong; the boot went on and failed at the bind. A probe of a scene's entities and maxVisibleRenderables: 5 700 000 gave the clear error, 5 800 000 and more neither a plan nor an error. The three roundings are one function in doubles (queryBlockBytes); the bind's own error names the 2048 MB and the knobs (physics.wasmMemoryMB, the pools). WeedJS b5aaeedd; test tests/node/box2dEngineBlock.test.js (6 000 000 entities, 2146 MB: no plan and the named error).",
+      "commits": [
+        "b5aaeedd",
+        "5d1b8fab"
+      ]
+    },
+    {
+      "id": "R-2929",
+      "date": "2026-12-17",
+      "time": "04:58",
+      "timeFrom": "recorded",
+      "title": "DX-QUERYHOOK: shape A built; logic's wait 7-10 ms -> 0.1-0.3 ms a frame, physics no worse, logic allocates nothing",
+      "verdict": "kept",
+      "text": "**kept (built).** Shape A of API_PROPOSALS_2026-12.md section 1 (its recommendation; the owner left the choice to us): Box2d.queryAABBNextFrame, overlapCircleNextFrame, castRayClosestNextFrame, castRayAllNextFrame, LiquidFun.queryAABBNextFrame and rayCastNextFrame (entity, the game's own int32 id, then the sync form's arguments; false when not queued); the entity's onPhysicsQuery(requestId, count, hits) or its static form, on the logic worker that asked, before the ticks, the frame after (two when physics' step outlasts a frame); `hits` (index, fraction, x, y) one reused buffer a worker. Ring: three banks a logic worker in one SharedArrayBuffer (box2dQueryRingImpl.js), physics.queryRingCapacity 'auto' = 1024 requests when a type defines the hook (about 540 KB a worker), 8 hits a request shared evenly; answered between steps by physics' query wake and its pump. WeedJS 2f55c16f, a7cbbfed (no boxing), knobs 0bfd6163 and 20e32aee (`?queries=nextFrame`), proposal updated b5af7047. The answer to E-666's mid-step wait for games that can take a frame of latency.\n\nMeasured on this PC (headed Chrome, one build, sync forms against `?queries=nextFrame`, 4 pairs each): liquidFunQueryStressScene (48 LiquidFun queries a tick): logic0 wait 7.4-10.4 → 0.11-0.26 ms a frame, its STEP_MS 7.4-10.2 → 0.15-0.28 ms; physics' step +2.1 % paired, 2 of 4 worse (cv 17 %: even); its query wake 0.74-1.05 → 0.80-0.93 ms. RayVsBox2dBoxSingleHeavyScene (1 536 castRayClosest a tick): logic0 STEP_MS 9.0-12.2 → 0.34-0.38 ms (wait 6.9-9.7 → 0.12-0.14); physics' work with its wake 6.317 → 3.671 ms (paired -41.9 %, 0 of 4 worse). heapSampleWorkers (liquidFunQuery, 8 s): logic allocates nothing for the queries; physics' serviceQueryRings 362 → 17 B a frame once the request's floats stayed in the ring (the physics worker 1211 → 947 B a frame; the rest is the wake's promise, one a frame). One refusal warning (\"all banks wait for physics\") in one run of eight, at its start.",
+      "commits": [
+        "2f55c16f",
+        "a7cbbfed",
+        "5d1b8fab"
+      ]
     }
   ],
   "leads": [
