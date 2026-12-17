@@ -3,6 +3,7 @@
 // either.
 
 import { memoryFence } from '../util/memoryFence.js';
+import { claimSeqWrite, releaseSeqWrite } from '../util/wordLock.js';
 import { onSceneReset } from '../util/sceneReset.js';
 
 /** Index of the scale inside `clockData`. */
@@ -216,22 +217,19 @@ export class Time {
 
   /**
    * Take the clock's sequence for a write (a main frame's step, a start, a stop, a scale, a manual step; any thread).
+   * A worker that finds another writer holding it spins a while, then sleeps until that writer lets go (F13).
    * @returns {boolean} false when the clock is unbound
    */
   static _lockSim() {
     const seq = this._simSeq;
     if (!seq) return false;
-    for (;;) {
-      const v = Atomics.load(seq, 0);
-      if ((v & 1) === 0 && Atomics.compareExchange(seq, 0, v, v + 1) === v) {
-        memoryFence();
-        return true;
-      }
-    }
+    claimSeqWrite(seq, 0);
+    memoryFence();
+    return true;
   }
 
   static _unlockSim() {
-    Atomics.add(this._simSeq, 0, 1);
+    releaseSeqWrite(this._simSeq, 0);
   }
 
   /** The base moved to `wall`, the time since the last stepped as a main frame steps it (the caller holds the lock). */
