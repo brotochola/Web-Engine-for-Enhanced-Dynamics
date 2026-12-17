@@ -492,14 +492,18 @@ test('a body whose collisionMask leaves out the query\'s category', {
   assert.deepEqual(differ.slice(0, 3), []);
 });
 
-test('a query mask of 0', {
-  todo: 'Box2D\'s query reads maskBits 0 as "every category" (wasm_wrapper normalize_mask_bits); Ray\'s mask 0 hits nothing',
-}, (t) => {
+test('a query mask of 0 sees no layer on both sides (N-688)', (t) => {
+  // Box2D's wasm wrapper read a query's maskBits 0 as the default (every layer) until N-688; Ray's mask 0 hits nothing.
   const world = buildTwinWorlds(latticeWorld(0x0));
   const rays = freeRays(mulberry32(0x1), world, 500);
   const { differ } = runClosest(world, rays, 0);
   t.diagnostic(`${differ.length} of ${rays.length} rays differ`);
   assert.deepEqual(differ.slice(0, 3), []);
+  assert.equal(rays.filter((r) => world.box2d.closest(...r, 1, 0)).length, 0, 'Box2D hits nothing with mask 0');
+  assert.deepEqual(world.box2d.overlapCircle(WORLD_W / 2, WORLD_H / 2, 400, 1, 0), []);
+  assert.deepEqual(world.box2d.overlapAabb(0, 0, WORLD_W, WORLD_H, 1, 0), []);
+  assert.equal(Grid.queryAABB(0, 0, WORLD_W, WORLD_H, new Int32Array(64), 0), 0);
+  assert.equal(Grid.overlapCircle(WORLD_W / 2, WORLD_H / 2, 400, new Int32Array(64), 0), 0);
 });
 
 /**
