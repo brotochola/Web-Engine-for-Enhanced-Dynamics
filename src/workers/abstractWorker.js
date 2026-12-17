@@ -95,7 +95,6 @@ import { FlashComponent } from '../components/flashComponent.js';
 import { LightOccluder } from '../components/lightOccluder.js';
 import { bindPoolExhaustion } from '../util/poolExhaustion.js';
 import { PoolSlotArray } from '../util/poolSlotWidth.js';
-import { bindPublishedList } from '../util/publishedList.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from '../core/messages.js';
 import { bindWorkerSceneClass, bindWorkerSceneConfig } from '../core/sceneCore.js';
@@ -105,6 +104,7 @@ import { setDevChecks } from '../core/debug/devChecks.js';
 import { delayTo, nextFixedDeadline } from '../util/fixedRate.js';
 import { bindLatencyStamp } from '../util/latencyStamp.js';
 import { resetEngineModules } from '../util/engineModuleReset.js';
+import { POSE_SLOTS, poseSlotOf } from '../util/poseSlots.js';
 
 // SST-0: the engine's modules are evaluated (this one runs after everything it imports).
 loadMark('modules');
@@ -195,9 +195,9 @@ export class AbstractWorker {
     this.frameRateIndex = -1; // Index into frameRateData array (different from workerIndex used by logic workers!)
     this.frameRateStride = 1; // Float stride between worker FPS slots in frameRateData
 
-    // Published physics pose (double-buffer SAB). Latch via _latchPose().
+    // Published physics pose (a ring of POSE_SLOTS slots, src/util/poseSlots.js). Latch via _latchPose().
     this.poseSync = null;
-    this.poseBuffers = [null, null];
+    this.poseBuffers = [null, null, null, null, null, null];
     this.poseCapacity = 0;
     // Phase 4: Box2D's memory's buffer when the render-queue regions are a block of it, so Transform's pose
     // (Box2D's heap) is bound on the same buffer as the regions and a kernel finds both in one memory.
@@ -356,6 +356,24 @@ export class AbstractWorker {
    */
   reportFPS() {
     // Subclasses write to SharedArrayBuffer stats
+  }
+
+  /**
+   * The config section whose fixedFps / noLimitFPS set this worker's frame rate (read at init): the one named after its
+   * class, pre-render's and the renderer's under their keys (N-303 CR-21: the renderer's class is PixiRenderer, so its
+   * alias was 'pixi' in name only and the Pixi worker read the key again itself). A worker that steps with the display
+   * and has no such key returns null (LW-5: the lighting worker; a key for it would be a public knob).
+   * @returns {string|null}
+   */
+  _frameRateConfigSection() {
+    const workerType = this.constructor.name.replace('Worker', '').toLowerCase();
+    const configKeyAliases = {
+      prerender: 'preRender',
+      pixirenderer: 'renderer',
+      // The misc worker's frame rate is the particle section's (particle.fixedFps, particle.noLimitFPS).
+      misc: 'particle',
+    };
+    return configKeyAliases[workerType] || workerType;
   }
 
   /**
@@ -562,21 +580,6 @@ export class AbstractWorker {
     bindStaticTypes(data.registeredClasses);
     Decal.bindStampRing(data.buffers?.decalStampRing || null);
     bindSpawnCommandRing(data.buffers?.spawnCommandRing || null);
-    {
-      const p = data.config?.particle;
-      if (data.buffers?.decalsTilesRGBA && p?.decals) {
-        const tileSize = p.decalsTileSize;
-        Decal.bindAtlas({
-          tilesSab: data.buffers.decalsTilesRGBA,
-          tileSize,
-          tilePixelSize: p.decalsTilePixelSize,
-          tilesX: Math.ceil(data.config.worldWidth / tileSize),
-          tilesY: Math.ceil(data.config.worldHeight / tileSize),
-        });
-      } else {
-        Decal.bindAtlas(null);
-      }
-    }
 
     // Store config for worker access
     this.config = data.config || {};
@@ -596,6 +599,8 @@ export class AbstractWorker {
     Ray.collectDetailedStats = this.collectDetailedStats;
     Box2d.collectDetailedStats = this.collectDetailedStats;
     Ray.assertRotCSUnit = !!(this.config.debug?.assertRotCSUnit);
+    // Box2D's linear slop (0.005 m), where its ray meets a polygon's skin (N-679).
+    Ray._skinSlop = 0.005 * (this.config.physics?.lengthUnitsPerMeter || 100);
     setAssertRotCSUnit(!!this.config.debug?.assertRotCSUnit);
 
     this._bindPosePublish(data.posePublish);
@@ -606,14 +611,9 @@ export class AbstractWorker {
     // Boot: query/explode throw if no WASM worker. Not a per-tick gate.
     Box2d.physicsWorkerAbsent = data.config?.physics?.enabled === false;
 
-    // Check nested config for fixedFps / noLimitFPS (class name → config key). N-303 CR-21: the renderer's class is
-    // PixiRenderer, so its alias was 'pixi' in name only and the Pixi worker read the key again itself.
-    const workerType = this.constructor.name.replace('Worker', '').toLowerCase();
-    const configKeyAliases = {
-      prerender: 'preRender',
-      pixirenderer: 'renderer',
-    };
-    const workerConfig = this.config[configKeyAliases[workerType] || workerType] || {};
+    // Check nested config for fixedFps / noLimitFPS (the section _frameRateConfigSection names).
+    const section = this._frameRateConfigSection();
+    const workerConfig = (section !== null && this.config[section]) || {};
     const fixedFps = Number(workerConfig.fixedFps);
     if (fixedFps > 0) {
       this.fixedFps = fixedFps;
@@ -692,22 +692,11 @@ export class AbstractWorker {
 
       // Initialize activeDecorationsData compact list (for optimized iteration)
       if (data.activeDecorationsData) {
-        DecorationPool.initializeActiveList(data.activeDecorationsData, data.activeDecorationsLock || null, data.activeDecorationsRing || null);
+        DecorationPool.initializeActiveList(data.activeDecorationsData, data.activeDecorationsLock || null);
         DecorationMarks.bind(data.decorationMarks || null, data.maxDecorations | 0);
         // E-129: u32 past 65 535 decorations.
         this.activeDecorationsData = new (PoolSlotArray(data.maxDecorations | 0))(data.activeDecorationsData);
         this.reportLog(`initialized DecorationPool activeDecorationsData`);
-      }
-
-      // The visible decorations, written by particle_worker, read by pre_render_worker: a published list of three
-      // copies (N-112), so pre-render never reads the one being written. visibleDecorationsData is the copy the
-      // particle worker wrote last; pre-render takes the published one each frame.
-      if (data.visibleDecorationsData) {
-        const visible = bindPublishedList(data.visibleDecorationsData, data.maxDecorations | 0);
-        this.visibleDecorationsCtl = visible.ctl;
-        this.visibleDecorationsCopies = visible.copies;
-        this.visibleDecorationsData = visible.copies[0];
-        this.reportLog(`initialized visibleDecorationsData`);
       }
 
       const maxAttached = data.maxAttachedDecorationsPerEntity | 0;
@@ -829,8 +818,6 @@ export class AbstractWorker {
 
     this._latency = bindLatencyStamp(data.buffers?.latencyStamp);
     this._frameChain = data.buffers?.frameChain ? new Int32Array(data.buffers.frameChain) : null;
-    // N-146: this worker's sync query posts ring the chain's bell (physics may be asleep on it, waiting for logic).
-    if (globalThis.Box2dSyncSlot) globalThis.Box2dSyncSlot.setChainBell(this._frameChain);
 
     // Initialize common shared buffers using Buffer->Data naming pattern
     if (data.buffers?.inputData) {
@@ -1062,7 +1049,7 @@ export class AbstractWorker {
     // ARCHITECTURE: Row-based partitioned spatial grid
     // - gridBuffer: SINGLE buffer, each spatial worker owns specific rows
     // - neighborData: SINGLE buffer, row ownership eliminates races
-    // - cellSleepingBuffer: SINGLE buffer, written by particle_worker, read by all
+    // - cellSleepingBuffer: SINGLE buffer, written by misc_worker, read by all
     // Row ownership: each spatial worker owns one contiguous range of rows (spatialOwnership.js, E-586)
     // No double buffering, no Atomics, no locks - pure deterministic memory.
     if (data.gridMetadata && data.buffers?.gridBuffer) {
@@ -1085,7 +1072,7 @@ export class AbstractWorker {
 
     // Initialize NavGrid system (if navigation enabled)
     // Navigation buffer is shared across all workers
-    // Logic workers read flowfields/paths, particle worker writes them
+    // Logic workers read flowfields/paths, misc worker writes them
     if (data.buffers?.navigationData && data.config?.navigation?.enabled) {
       debugWorkerLog(`[${this.constructor.name}] Initializing NavGrid with navigation buffer`);
       NavGrid.initialize(data.buffers.navigationData, {
@@ -1204,14 +1191,14 @@ export class AbstractWorker {
   }
 
   /**
-   * Bind published physics pose double-buffer (all workers; same SAB).
-   * @param {{ sync: SharedArrayBuffer, dataA: SharedArrayBuffer, dataB: SharedArrayBuffer, capacity: number }|null|undefined} pose
+   * Bind the published physics pose's ring (all workers; same SABs).
+   * @param {{ sync: SharedArrayBuffer, data: SharedArrayBuffer[], dataByte: number[], capacity: number }|null|undefined} pose
    */
   _bindPosePublish(pose) {
     this.poseSync = null;
-    this.poseBuffers = [null, null];
+    this.poseBuffers = [null, null, null, null, null, null];
     this.poseCapacity = 0;
-    if (!pose?.sync || !pose.dataA || !pose.dataB) {
+    if (!pose?.sync || !pose.data || pose.data.length !== POSE_SLOTS) {
       bindPoseSlotBuffers(null);
       return;
     }
@@ -1222,13 +1209,11 @@ export class AbstractWorker {
     }
     this.poseCapacity = n;
     this.poseSync = new Int32Array(pose.sync);
-    const sabs = [pose.dataA, pose.dataB];
-    const bytes = [pose.dataAByte | 0, pose.dataBByte | 0];
     // 4 channels: x,y,rotC,rotS - must mirror weedjsPost.js bindPosePublish
     // (physics-worker-side writer of this same SAB layout), from each buffer's byte.
-    for (let i = 0; i < 2; i++) {
-      const sab = sabs[i];
-      const at = bytes[i];
+    for (let i = 0; i < POSE_SLOTS; i++) {
+      const sab = pose.data[i];
+      const at = pose.dataByte[i] | 0;
       this.poseBuffers[i] = {
         x: new Float32Array(sab, at, n),
         y: new Float32Array(sab, at + n * 4, n),
@@ -1256,15 +1241,14 @@ export class AbstractWorker {
       ? readyOverride | 0
       : (this.poseSync ? Atomics.load(this.poseSync, 0) : 0);
     if (!(ready > 0)) return;
-    const curIdx = (ready - 1) & 1;
-    const buf = this.poseBuffers[curIdx];
+    const buf = this.poseBuffers[poseSlotOf(ready)];
     this._poseX = buf.x;
     this._poseY = buf.y;
     this._poseRotC = buf.rotC;
     this._poseRotS = buf.rotS;
     this._poseReadyFrame = ready;
     if (ready >= 2) {
-      const prevBuf = this.poseBuffers[1 - curIdx];
+      const prevBuf = this.poseBuffers[poseSlotOf(ready - 1)];
       this._prevPoseX = prevBuf.x;
       this._prevPoseY = prevBuf.y;
       this._prevPoseRotC = prevBuf.rotC;
@@ -1554,13 +1538,13 @@ export class AbstractWorker {
       };
     });
 
-    // If this worker has a port to the particle worker, configure NavGrid to use it
-    // Logic workers use this to send pathfinding requests to the particle worker
-    if (this.workerPorts.has('particle')) {
-      debugWorkerLog(`[${this.constructor.name}] Setting NavGrid port to particle worker`);
-      NavGrid.setNavWorkerPort(this.workerPorts.get('particle'));
+    // If this worker has a port to the misc worker, configure NavGrid to use it
+    // Logic workers use this to send pathfinding requests to the misc worker
+    if (this.workerPorts.has('misc')) {
+      debugWorkerLog(`[${this.constructor.name}] Setting NavGrid port to misc worker`);
+      NavGrid.setNavWorkerPort(this.workerPorts.get('misc'));
     } else {
-      debugWorkerLog(`[${this.constructor.name}] No particle port found. Available ports:`, Array.from(this.workerPorts.keys()));
+      debugWorkerLog(`[${this.constructor.name}] No misc port found. Available ports:`, Array.from(this.workerPorts.keys()));
     }
 
     // console.log(
@@ -1572,7 +1556,7 @@ export class AbstractWorker {
   /**
    * Send data directly to another worker via MessagePort
    * This bypasses the main thread for faster communication
-   * @param {string} workerName - Target worker name ('renderer', 'logic0', 'particle', 'physics', …)
+   * @param {string} workerName - Target worker name ('renderer', 'logic0', 'misc', 'physics', …)
    * @param {Object} data - Data to send
    * @returns {boolean} True when the message was posted, false when no port exists
    */

@@ -8,14 +8,18 @@ import { loadMark } from '../../util/loadMarks.js';
 import { loadPieceAssets, resolvePieceTextures } from '../pieceAssets.js';
 import { buildBigAtlas } from './atlasBuild.js';
 import { atlasCacheHere, atlasCacheKey, atlasCacheSlot, readAtlasCacheSlot, writeAtlasCache } from './atlasCache.js';
-import { decalTexturesOfImages } from './atlasFrames.js';
 import { characterFiles } from './atlasSources.js';
-import { mapsBitmapOf, pageBitmaps } from './packedBitmaps.js';
+import { copiedPageBitmaps, mapsBitmapOf, pageBitmaps } from './packedBitmaps.js';
 
 /** A 2D canvas's PNG, its pixels as they are now (both encoders copy the bitmap when called, then encode in parallel). */
 function pngOf(canvas) {
   if (typeof canvas.convertToBlob === 'function') return canvas.convertToBlob({ type: 'image/png' });
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob gave nothing'))), 'image/png'));
+}
+
+/** A task after this one: the worker posts its answer (or the page takes its atlas) before what waits for it runs. */
+function afterHandOver() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /** A file reader that keeps the bytes of the `kept` files: the cache's key hashes them and, on a miss, the compile reads them. */
@@ -55,15 +59,15 @@ export async function buildAtlas({ sources, options, builtins, read = fileReader
 
 /**
  * A cache entry's pictures as the page gets a packed atlas's: its PNGs decoded for the renderer, the twin page from its
- * texels (data), the decal textures read from the decoded atlas as the pack reads them from its canvases.
+ * texels (data).
  */
-async function picturesOf({ atlas, pngs, maps }, decals, makeCanvas) {
+async function picturesOf({ atlas, pngs, maps }) {
   const [imageBitmaps, mapsBitmap] = await Promise.all([
     Promise.all(pngs.map((png) => createImageBitmap(png))),
     mapsBitmapOf(maps, atlas.mapsSize),
   ]);
   loadMark('atlas cache decoded');
-  return { imageBitmaps, mapsBitmap, decals: decals ? decalTexturesOfImages(imageBitmaps, atlas, makeCanvas) : null };
+  return { imageBitmaps, mapsBitmap };
 }
 
 /** The pictures of an entry that turned out not to be the atlas asked for, let go. */
@@ -83,7 +87,6 @@ function dropPictures(pictures) {
  *   options: object,
  *   builtins: Array<{ name: string, image: CanvasImageSource & { width: number, height: number }, unshaded?: boolean }>,
  *   cache: { enabled: boolean, bundle: boolean } | null,
- *   makeCanvas: (w: number, h: number) => HTMLCanvasElement | OffscreenCanvas,
  *   cacheEnv?: { storage: CacheStorage, origin: string } | null,
  *   cacheKeyOptions?: object,
  * }} p sources: resolved (atlasSources.js withSourceUrls); options: buildAtlas's; cache.bundle: the
@@ -92,10 +95,10 @@ function dropPictures(pictures) {
  * @param {(characters: Record<string, object>) => void} onCharacters gets the piece characters as soon as they are known,
  *   their texture ids 0 until the atlas is (pieceAssets.js)
  * @returns {Promise<{ result: { atlas: import('./atlasTables.js').AtlasTables, imageBitmaps: ImageBitmap[],
- *   mapsBitmap: ImageBitmap | null, decals: Record<number, object> | null, cache: 'hit' | 'miss' | 'off' },
+ *   mapsBitmap: ImageBitmap | null, cache: 'hit' | 'miss' | 'off' },
  *   background: Promise<void> | null }>} imageBitmaps: a picture a page of the atlas (DX-ONEPATH step 5)
  */
-export async function packAtlas({ sources, options, builtins, cache, makeCanvas, cacheEnv, cacheKeyOptions = {} }, onCharacters) {
+export async function packAtlas({ sources, options, builtins, cache, cacheEnv, cacheKeyOptions = {} }, onCharacters) {
   const env = cache?.enabled ? (cacheEnv !== undefined ? cacheEnv : atlasCacheHere()) : null;
   const read = cacheKeyOptions.read ?? fileReader(characterFiles(sources));
   let entry = null;
@@ -107,7 +110,7 @@ export async function packAtlas({ sources, options, builtins, cache, makeCanvas,
       const guess = slot === null
         ? null
         : readAtlasCacheSlot(env.storage, env.origin, slot)
-          .then((found) => (found ? { ...found, pictures: picturesOf(found.hit, options.decals === true, makeCanvas) } : null))
+          .then((found) => (found ? { ...found, pictures: picturesOf(found.hit) } : null))
           // A cache that fails to read is no cache: the error goes to the catch below, after the key.
           .catch((error) => ({ error }));
       entry = await atlasCacheKey({ sources, options, builtins, bundle: cache.bundle === true, read, ...cacheKeyOptions });
@@ -129,13 +132,20 @@ export async function packAtlas({ sources, options, builtins, cache, makeCanvas,
   const packed = await buildAtlas({ sources, options, builtins, read }, onCharacters);
   // An atlas that lacks a character is not kept: the next load would miss it without a word.
   if (packed.failed > 0) entry = null;
-  const pngs = entry ? packed.canvases.map(pngOf) : null;
-  const { atlas, characters, mapsTexels: maps, decals } = packed;
-  const [imageBitmaps, mapsBitmap] = await Promise.all([pageBitmaps(packed.canvases), mapsBitmapOf(maps, atlas.mapsSize)]);
-  const result = { atlas, imageBitmaps, mapsBitmap, decals, cache: entry ? 'miss' : 'off' };
+  const { atlas, characters, mapsTexels: maps, canvases } = packed;
+  // E-677: on a miss the pages are handed over as copies and the canvases kept for the cache's PNGs, made after the
+  // hand-over: convertToBlob reads a page back when called (250-290 ms of a cold load's atlas worker, before the renderer
+  // had its atlas). Without an entry to write, the canvases give their pixels up.
+  const [imageBitmaps, mapsBitmap] = await Promise.all([
+    entry ? copiedPageBitmaps(canvases) : pageBitmaps(canvases),
+    mapsBitmapOf(maps, atlas.mapsSize),
+  ]);
+  const result = { atlas, imageBitmaps, mapsBitmap, cache: entry ? 'miss' : 'off' };
   const background = entry
     ? (async () => {
-      await writeAtlasCache(env.storage, env.origin, entry.slot, entry.key, { atlas, characters, pngs: await Promise.all(pngs), maps });
+      await afterHandOver();
+      const pngs = await Promise.all(canvases.map(pngOf));
+      await writeAtlasCache(env.storage, env.origin, entry.slot, entry.key, { atlas, characters, pngs, maps });
       loadMark('atlas cache written');
     })().catch((error) => debugWorkerLog(`[atlas cache] not written: ${error?.message ?? error}`))
     : null;

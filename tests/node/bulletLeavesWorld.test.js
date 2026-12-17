@@ -1,5 +1,5 @@
 // A shot that hits nothing: only a hit gave a bullet back to its pool, so every miss kept its slot for good and a game
-// fell silent once maxBullets shots had missed. The real particle worker on a scene's buffers: a bullet that can hit
+// fell silent once maxBullets shots had missed. The real misc worker on a scene's buffers: a bullet that can hit
 // nothing any more (past the world's edge and still going away, or at no position at all) gives its slot back, and
 // the others stay until their lifespan (DX-GPUBULLETS).
 import { test } from 'node:test';

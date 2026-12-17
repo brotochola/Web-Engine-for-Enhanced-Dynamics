@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { loadPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
 
 globalThis.window = globalThis.window || {};
 const { Scene } = await import('../../src/core/scene.js');
@@ -15,8 +12,6 @@ const { captureSavePayload, saveGame, SaveStore } = await import('../../src/core
 // particles and bodies from different frames. It now captures inside
 // Scene.pauseAndSettle(): pause, then a barrier each worker answers between
 // frames, so every worker is idle while the save reads.
-
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
 function fakeScene(replyDelays) {
   const log = [];
@@ -85,8 +80,10 @@ test('workers answer the barrier', async () => {
   }
   assert.deepEqual(posted.find((m) => m.msg === 'barrierDone'), { msg: 'barrierDone', id: 7 });
 
-  const host = readFileSync(join(root, 'src/box2d/physicsHostImpl.js'), 'utf8');
-  assert.match(host, /data\.msg === 'barrier'\) \{[\s\S]{0,200}msg: 'barrierDone', id: data\.id \| 0/);
+  // The physics worker (physicsHost.js on weedjsPost.js), loaded whole: a barrier needs no Box2D world.
+  const physics = loadPhysicsWorker();
+  physics.send({ msg: 'barrier', id: 9 });
+  assert.deepEqual(physics.posted.filter((m) => m.msg === 'barrierDone'), [{ msg: 'barrierDone', id: 9 }]);
 });
 
 test('saveGame reads the world only while it is settled, then resumes', async () => {

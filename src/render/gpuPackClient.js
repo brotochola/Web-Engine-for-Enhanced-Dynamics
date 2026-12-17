@@ -259,6 +259,7 @@ export async function bindGpuPack(memory, layout) {
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
     'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots',
     'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pose_z_any', 'keyed_pose_diff_flat', 'keyed_pose_take_flat',
+    'pose_block_diff', 'pose_block_take',
     'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
     'pack_sprites_keyed_rows_gbuf_statics_all',
   ]);
@@ -290,6 +291,9 @@ export async function bindGpuPack(memory, layout) {
     poseZAny: k.pose_z_any,
     keyedPoseDiffFlat: k.keyed_pose_diff_flat,
     keyedPoseTakeFlat: k.keyed_pose_take_flat,
+    // E-684: one pose block compared, or taken as it is (the blocks that move, frame after frame).
+    poseBlockDiff: k.pose_block_diff,
+    poseBlockTake: k.pose_block_take,
     // E-191, E-192: keyed caster rows (a pose, a key, the shadow terms) for the casters it finds in the queue itself.
     castersKeyedScan: k.pack_casters_keyed_scan,
     // E-331: the same, also writing the casters' x, y and bounds for the shadow stamp.
@@ -478,8 +482,9 @@ export const GPU_KEYED_HELD_WORDS = 12;
 /**
  * DX-ONEPATH: the u32 words of the keyed frames' results beyond the pack's own (`keyed.extraByte`) before the stale rows:
  * the keyed pack's (its instance stream changed, the least and the greatest key it sent, the sends past its records),
- * the records it may list (in), N-521's tint updates' byte (in) and count (out) and a spare, then the pose diff's four (gpuPack.c keyed_pose_diff: the quads that
- * changed, the least and the greatest of them, the records written) and four spare. From GPU_KEYED_EXTRA_STALE_WORD on,
+ * the records it may list (in), N-521's tint updates' byte (in) and count (out) and a spare, then the pose kernels' five
+ * (gpuPack.c keyed_pose_diff: the quads that changed, the least and the greatest of them, the records written, and
+ * E-684' blocks changed) and three spare. From GPU_KEYED_EXTRA_STALE_WORD on,
  * a bit a texture row of the statics (1024 keys) whose held words' texture words are stale (keyedExtraWords).
  */
 const GPU_KEYED_EXTRA_WORDS = 16;
@@ -765,18 +770,26 @@ export function keyedPoseDiffWasm(b, q, count, poses, limit, flat = false) {
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.recordsByte > 0) || !(poses.outByte > 0)) return false;
   const bytes = b.buffer.byteLength;
   if (poses.heldByte + block * 4 * POSE_BLOCKS > bytes || poses.recordsByte + (poses.recordCap >>> 0) * GPU_KEYED_POSE_RECORD_WORDS * 4 > bytes
-    || poses.outByte + 16 > bytes) return false;
+    || poses.outByte + POSE_OUT_WORDS * 4 > bytes) return false;
   const table = tableFor(b, q);
   if (table < 0) return false;
   const lim = Math.min(limit >>> 0, poses.recordCap >>> 0);
   if (flat) b.keyedPoseDiffFlat(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte);
   else b.keyedPoseDiff(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte, poses.lift);
+  readPoseOut(b, poses);
+  return true;
+}
+
+/** The pose kernels' out words (gpuPack.c): changed quads, the least and the greatest, records, the blocks changed. */
+const POSE_OUT_WORDS = 5;
+
+function readPoseOut(b, poses) {
   const o = poses.outByte >> 2;
   poses.changed = b.u32[o];
   poses.quadMin = b.u32[o + 1];
   poses.quadMax = b.u32[o + 2];
   poses.written = b.u32[o + 3];
-  return true;
+  poses.blocks = b.u32[o + 4];
 }
 
 /**
@@ -809,16 +822,38 @@ export function keyedPoseTakeWasm(b, q, count, poses, flat = false) {
   if (!b || !b.keyedPoseTake || !q) return false;
   const block = poses.block >>> 0;
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.outByte > 0)) return false;
-  if (poses.heldByte + block * 4 * POSE_BLOCKS > b.buffer.byteLength || poses.outByte + 16 > b.buffer.byteLength) return false;
+  if (poses.heldByte + block * 4 * POSE_BLOCKS > b.buffer.byteLength || poses.outByte + POSE_OUT_WORDS * 4 > b.buffer.byteLength) return false;
   const table = tableFor(b, q);
   if (table < 0) return false;
   if (flat) b.keyedPoseTakeFlat(table, count >>> 0, poses.heldByte, block, poses.outByte);
   else b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte, poses.lift);
-  const o = poses.outByte >> 2;
-  poses.changed = b.u32[o];
-  poses.quadMin = b.u32[o + 1];
-  poses.quadMax = b.u32[o + 2];
-  poses.written = b.u32[o + 3];
+  readPoseOut(b, poses);
+  return true;
+}
+
+/**
+ * E-684: pose block `block` (0 to 3: x, y, rotC, rotS; never the lift) of the queue's rows [0, count) alone, against
+ * the held block (gpuPack.c pose_block_diff: its quads that differ taken into it, no records), or with `take` copied into
+ * it as it is (pose_block_take: every quad reported). Sets `poses.changed`, `quadMin`, `quadMax`, `written` (0) and
+ * `blocks` (the block's bit where any changed). False, nothing done, as keyedPoseDiffWasm declines.
+ * @param {object} b
+ * @param {object} q
+ * @param {number} block
+ * @param {number} count
+ * @param {{ heldByte: number, block: number, outByte: number }} poses
+ * @param {boolean} take
+ * @returns {boolean}
+ */
+export function poseBlockWasm(b, q, block, count, poses, take) {
+  if (!b || !b.poseBlockDiff || !q || !((block >>> 0) < POSE_BLOCKS - 1)) return false;
+  const size = poses.block >>> 0;
+  if (size === 0 || (size & 3) !== 0 || !(poses.heldByte > 0) || !(poses.outByte > 0)) return false;
+  if (poses.heldByte + size * 4 * POSE_BLOCKS > b.buffer.byteLength || poses.outByte + POSE_OUT_WORDS * 4 > b.buffer.byteLength) return false;
+  const table = tableFor(b, q);
+  if (table < 0) return false;
+  if (take) b.poseBlockTake(table, block >>> 0, count >>> 0, poses.heldByte, size, poses.outByte);
+  else b.poseBlockDiff(table, block >>> 0, count >>> 0, poses.heldByte, size, poses.outByte);
+  readPoseOut(b, poses);
   return true;
 }
 
@@ -841,6 +876,8 @@ export function poseZAnyWasm(b, q, count) {
  * E-372: the sun frames' block's words (gpuPack.c KS_*), the first of the region's (keyedSunViews' `block`). DX-ONEPATH
  * 4b: DirectionalSprite's aimX, aimY, facingFrom and facing last, for the frames the uniform path does not give.
  */
+// LW-6: TYPES and ENTITIES (the collector's row types and entities) are no longer written: the kernel takes a row's type
+// from the queue's type column and a sprite row's entity from its key (gpuPack.c leaves the two words unread).
 const KEYED_SUN = Object.freeze({
   TYPES: 0, ENTITIES: 1, ENTITY_COUNT: 2, ACTIVE: 3, MODE: 4, DIRECTION: 5, ANIMATION: 6, CASTS: 7, ORIENT: 8, KIND: 9,
   SHEET: 10, FRAME: 11, SHEETS: 12, LIST: 13, LIST_CAP: 14, AIM_X: 15, AIM_Y: 16, FACING_FROM: 17, FACING: 18,
@@ -883,16 +920,15 @@ function kernelColumn(v, buffer, min) {
 /**
  * E-372: the sun frames' block (gpuPack.c KS_*) for `sun`'s columns, written in the region's first words: the region's
  * byte for the kernel, or 0 (no frame written) when there is no region or the kernel cannot read a column: one outside
- * the memory, a row column shorter than the `count` rows scanned, an entity column shorter than `sun.active` (or, for
- * the facing columns and the directions, u16, of another element size).
+ * the memory, an entity column shorter than `sun.active` (or, for the facing columns and the directions, u16, of another
+ * element size). LW-6: the rows' types and entities come from the queue itself (its type column, a row's masked key).
  */
-function keyedSunByte(b, sun, count) {
+function keyedSunByte(b, sun) {
   const region = b.keyedSun;
   if (region === null) return 0;
   const buf = b.buffer;
   if (!sun.active) return 0;
   const n = sun.active.length;
-  if (!kernelColumn(sun.types, buf, count) || !kernelColumn(sun.entities, buf, count)) return 0;
   if (!kernelColumn(sun.active, buf, n) || !kernelColumn(sun.mode, buf, n) || !lampColumn(sun.dirs, buf, n, 2)
     || !lampColumn(sun.anims, buf, n, 2) || !lampColumn(sun.sheets, buf, n, 2)) return 0;
   if (!facingColumns(sun, buf, n)) return 0;
@@ -903,8 +939,6 @@ function keyedSunByte(b, sun, count) {
   const views = sun.views ?? null;
   if (views !== null && !kernelColumn(views, buf, n)) return 0;
   const B = region.block;
-  B[KEYED_SUN.TYPES] = sun.types.byteOffset;
-  B[KEYED_SUN.ENTITIES] = sun.entities.byteOffset;
   B[KEYED_SUN.ENTITY_COUNT] = n;
   B[KEYED_SUN.ACTIVE] = sun.active.byteOffset;
   B[KEYED_SUN.MODE] = sun.mode.byteOffset;
@@ -946,7 +980,7 @@ function facingColumns(cols, buffer, n) {
  * E-372: with `sun` (null: none), each row's sun frame in its fourth float too (tests/helpers/castFrameOracle.mjs
  * sunFrameFor gives the same),
  * from the sun frames' region (b.keyedSun, its tables brought to this turn by syncKeyedSunTables) and `sun`'s columns:
- * `types` and `entities` (the collector's, by queue row), DirectionalSprite's `active`, `mode`, `dirs` (directionIndex)
+ * DirectionalSprite's `active`, `mode`, `dirs` (directionIndex)
  * and `anims` (animation), ShadowCaster's `casts` (active), `orients` and `kinds` (sunKind), SpriteRenderer's `sheets`
  * (spritesheetId) and the entities' `frames` (null for none of the last four); DX-ONEPATH 4b: and DirectionalSprite's
  * `aimX`, `aimY`, `facingFrom` and `facing`. It sets `sun.framed`, whether the kernel wrote them (else every row keeps
@@ -970,7 +1004,7 @@ export function packKeyedCastersScanWasm(b, q, count, dst, keyBase, capacity, su
   const table = tableFor(b, q);
   if (table < 0) return -1;
   if (scan !== null && (capacity >>> 0) > (scan.maxSun >>> 0)) throw new Error('gpuPack: the caster scan outruns the stamp\'s x and y');
-  const sunAt = sun !== null ? keyedSunByte(b, sun, count >>> 0) : 0;
+  const sunAt = sun !== null ? keyedSunByte(b, sun) : 0;
   const waysAt = ways !== null ? casterWaysByte(b, ways) : 0;
   const out = scan !== null
     ? b.castersKeyedScanXy(table, key.byteOffset, type ? type.byteOffset : 0, count >>> 0, capacity >>> 0,

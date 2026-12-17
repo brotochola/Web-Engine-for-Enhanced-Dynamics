@@ -26,7 +26,6 @@ import {
   GPU_RECIPE_HAS,
   GPU_RECIPE_UNIT,
   GPU_RECIPE_WORDS,
-  GPU_STAMP_HOLD_FRAMES,
 } from '../util/gpuParticleLayout.js';
 
 const AIMED = GPU_RECIPE_HAS.AIMED << 16;
@@ -206,8 +205,9 @@ export function writeGpuCall(effect, ring, row, info) {
   }
   if (info.lights) half = Math.max(half, box[BOX.LIGHT]);
 
-  // Those that leave at the floor are gone with the last flight; an endless life has no other end.
-  const end = effect.leaves ? Math.min(life, moving + GPU_STAMP_HOLD_FRAMES) : life;
+  // Those that leave at the floor are gone a frame after the last flight (DX-GPUDECALS: one that stays is stamped on the
+  // frame it lands, gpuParticleLandings.js); an endless life has no other end.
+  const end = effect.leaves ? Math.min(life, moving + 1) : life;
   const c = row * GPU_CALL_WORDS;
   calls[c + GPU_CALL.END_F] = high[RANGE.LIFE] < 65504 || end < life ? GPU_CALL_BIRTH[0] + box[BOX.DELAY] + end * GPU_FRAME_MS + 1 : Infinity;
   calls[c + GPU_CALL.MIN_X_F] = low[RANGE.X] + x - left * reach - half;

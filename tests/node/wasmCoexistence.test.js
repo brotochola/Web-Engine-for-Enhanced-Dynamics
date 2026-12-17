@@ -13,7 +13,7 @@ import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 // workers run all their jobs at the same time, the same number of times: the memory must end byte
 // for byte as the solo run left it.
 
-const ROLES = ['spatial0', 'spatial1', 'logic0', 'particle'];
+const ROLES = ['spatial0', 'spatial1', 'logic0', 'misc'];
 const COUNT = 2048;
 const MAX_N = 31;
 const SCALE_N = 1003;

@@ -4,9 +4,9 @@ import { buildMaze, COLS, NAV_CELL, ROWS } from './astarStress/astarMaze.js';
 const { Scene, Camera } = WEED;
 
 // A* paths under load (E-207, E-212, N-137): agents walk a maze of rooms by NavGrid.getNextAStarPosition, each to a
-// random cell and then another; every cell an agent enters is a new (from, to) pair, so the particle worker runs A*
+// random cell and then another; every cell an agent enters is a new (from, to) pair, so the misc worker runs A*
 // for it. Agents wait for their paths, so a faster search raises their demand: the fixed load comes from planners,
-// each asking for one new random pair a tick. PATHS_COMPUTED is the load key, the particle worker's STEP_MS the owner;
+// each asking for one new random pair a tick. PATHS_COMPUTED is the load key, the misc worker's STEP_MS the owner;
 // logic pays the path-slot lookups.
 //   ?agents=400  walking agents (0 for a load that is the planners' alone)
 //   ?plans=60    planners: new paths asked for each frame, whatever the answers (the load knob)

@@ -15,6 +15,10 @@ import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { lpcPieceAsset } from '../../src/core/animationClips.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
+import {
+  LIGHT_FLAG_KEYED_CASTERS, LIGHT_FLAG_PIECE_CASTERS, LIGHT_HDR_FLAGS, LIGHT_SLOT_NEWEST, LIGHT_STATE_WORDS,
+  computeLightSlotBytes, createLightSlotViews, lightSlotSerial,
+} from '../../src/render/lightSlots.js';
 import { ANIM_PIECE, ANIM_RECORD } from '../../src/render/animRecord.js';
 import { ANIM_LOOP } from '../reference/animRecord.mjs';
 import { pieceClipBases, pieceClipMaxLayers } from '../../src/render/pieceClipTable.js';
@@ -104,7 +108,7 @@ async function boot({ casters = false } = {}) {
       renderQueueLayout: m.layout,
       renderQueue: {
         maxItems: MAX,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: m.buffer,
         dataAByte: m.layout.queueAByte,
         dataB: m.buffer,
@@ -175,7 +179,7 @@ async function boot({ casters = false } = {}) {
     const b = worker._emitWasm;
     setEmitKeyFrames(b, frame, since);
     assert.ok(worker._writeEmitTable(source, 0), 'the kernel takes the columns');
-    const rows = b.emitRows(b.tableByte, entities.length, capacity, EMIT_BOUNDS, 1 / 60, 1, worker._zBand);
+    const rows = b.emitRows(b.tableByte, entities.length, capacity, EMIT_BOUNDS, 1 / 60, worker._zBand);
     assert.ok(rows >= 0, 'the kernel took the frame');
     return { rows, instances: b.results[0] };
   };
@@ -461,11 +465,10 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
   H[PIXI_KEYED_HEADER.LIVE] = 1;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'keyed caster rows: the roots on the GPU');
   // DX-ONEPATH item 4: a caster's own way (a kind, a frame of its own) goes by key: the rows stay keyed, the roots too.
-  w._casterKindsOn = true;
-  w._shadowFramesOn = true;
+  // (LW-2: the shadows' pack holds the scan's findings; LW-6: it is the lighting worker's, and pre-render holds none of
+  // it, so nothing the scan finds can reach the gate.)
+  assert.equal(w._shadowPack, undefined, 'pre-render holds no shadows\' pack');
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'a caster\'s own way: still a row a root');
-  w._casterKindsOn = false;
-  w._shadowFramesOn = false;
   w.gpuQueueCaps = caps;
   w.shadowsEnabled = false;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true });
@@ -513,9 +516,10 @@ test("step 2: a by-row batch's roots are held back until Pixi says its clips and
     assert.deepEqual(run(), heldBack, 'keyed casters not registered');
     H[PIXI_KEYED_HEADER.LIVE] = 1;
     assert.deepEqual(run(), onGpu, 'registered');
-    w._casterKindsOn = true;
+    // A caster's own way: the scan's findings are the lighting worker's shadows' pack's (LW-6), which pre-render does not
+    // hold: the gate is the same.
+    assert.equal(w._shadowPack, undefined, 'pre-render holds no shadows\' pack');
     assert.deepEqual(run(), onGpu, "a caster's own way: by key, a row a root");
-    w._casterKindsOn = false;
     H[PIXI_KEYED_HEADER.FORM] = 0;
     H[PIXI_KEYED_HEADER.PIECES] = 0;
     assert.deepEqual(run(), heldBack, 'no keyed batch made yet: held back too, never expanded');
@@ -578,56 +582,82 @@ test('a root the GPU expands casts from its one row: the ShadowCaster\'s height 
 });
 
 // DX-ONEPATH 4b: no full rows any more; a keyed scan that declines (a caster without an entity key) keeps last frame's
-// shadows, roots or not.
+// shadows, roots or not. LW-3: it publishes no light slot (the newest keeps the last pack, which Pixi reads).
 test('step 7: a frame with GPU roots whose keyed scan declined keeps last frame\'s shadows', async () => {
   const { worker: w } = await boot();
+  // LW-6: the shadows' pack (ShadowPack, which holds its own shadows flag and caps) is the lighting worker's: a step packs
+  // the newest queue slot, whose light inputs say whether pre-render's emit left roots to the GPU (QUEUE_LIGHT.PIECES).
+  const lighting = await loadWorker('lightingWorker.js', 'lightingWorker');
+  const pack = lighting._shadowPack;
   w.shadowsEnabled = true;
+  pack.shadowsEnabled = true;
   const caps = w.gpuQueueCaps;
+  const packCaps = pack.gpuQueueCaps;
   w.gpuQueueCaps = { ...(caps || {}), maxSun: 64 };
-  const calls = [];
-  const sun = w._packGpuSun;
-  const republish = w._republishGpuShadows;
-  const stamp = w._stampAgainstSun;
+  pack.gpuQueueCaps = w.gpuQueueCaps;
+  // LW-3: the two light slots, sized for these caps; each publish counts in the state word's serial. The render queue
+  // stands in: a slot of no rows, never rewritten.
+  const slotBytes = computeLightSlotBytes(w.gpuQueueCaps);
+  const slotMemory = new SharedArrayBuffer(2 * slotBytes);
+  const { _lightSlotViews: slots, _lightState: lightState, _queue: queue } = lighting;
+  lighting._lightSlotViews = [
+    createLightSlotViews(slotMemory, w.gpuQueueCaps, 0), createLightSlotViews(slotMemory, w.gpuQueueCaps, slotBytes),
+  ];
+  lighting._lightState = new Int32Array(LIGHT_STATE_WORDS);
+  lighting._queue = { rows: () => ({}), torn: () => false };
+  let frame = 0;
+  /** The worker's step on the next queue frame (every frame due), `pieces` its slot's flag: the pack's result. */
+  const packFrame = (pieces) => {
+    frame++;
+    lighting._packShadows(frame, frame, 1, false, pieces, false);
+    return pack._gpuShadowsResult;
+  };
+  const published = () => lightSlotSerial(Atomics.load(lighting._lightState, 0));
+  const newest = () => lighting._lightSlotViews[Atomics.load(lighting._lightState, 0) & LIGHT_SLOT_NEWEST];
+  const sun = pack._packGpuSun;
+  const stamp = pack._stampAgainstSun;
   let keyed = false;
-  w._packGpuSun = () => {
-    w._gpuSunKeyed = keyed;
+  pack._packGpuSun = () => {
+    pack._gpuSunKeyed = keyed;
     return keyed ? 3 : -1;
   };
-  w._keyedScanDeclinedWarned = false;
-  w._republishGpuShadows = () => calls.push('republish');
-  w._stampAgainstSun = () => 0;
+  pack._keyedScanDeclinedWarned = false;
+  pack._stampAgainstSun = () => 0;
   const said = [];
   const error = console.error;
   console.error = (msg) => said.push(String(msg));
   try {
-    w._emitPieceInstances = 12;
-    const res = w._packGpuShadows({}, {});
-    assert.deepEqual(calls, ['republish'], 'last frame\'s shadows');
+    const res = packFrame(true);
+    assert.equal(res.packed, false);
+    assert.equal(published(), 0, 'nothing published: last frame\'s shadows');
     assert.equal(said.length, 1, 'said, as an engine bug');
     assert.match(said[0], /without an entity key/);
     const live = w._keyedHeader[PIXI_KEYED_HEADER.LIVE];
     w._keyedHeader[PIXI_KEYED_HEADER.LIVE] = 1;
     assert.equal(w._piecesCastKeyed(), true, 'the roots stay on the GPU: no wait');
     w._keyedHeader[PIXI_KEYED_HEADER.LIVE] = live;
-    w._packGpuShadows({}, {});
-    assert.equal(calls.length, 2, 'and again');
+    packFrame(true);
+    assert.equal(published(), 0, 'and again');
     assert.equal(said.length, 1, 'said once');
     keyed = true;
-    const out = w._packGpuShadows({}, {});
-    assert.equal(calls.length, 2, 'keyed rows: no republish');
+    const out = packFrame(true);
+    assert.equal(published(), 1, 'keyed rows: published');
     assert.equal(out.keyed, true);
     assert.equal(out.pieces, true, 'the rows carry roots\' codes');
-    w._emitPieceInstances = 0;
-    const plain = w._packGpuShadows({}, {});
-    assert.equal(calls.length, 2, 'no roots: the keyed rows');
+    assert.equal(newest().header[LIGHT_HDR_FLAGS], LIGHT_FLAG_KEYED_CASTERS | LIGHT_FLAG_PIECE_CASTERS, 'the slot says so');
+    const plain = packFrame(false);
+    assert.equal(published(), 2, 'no roots: the keyed rows');
     assert.equal(plain.pieces, false);
+    assert.equal(newest().header[LIGHT_HDR_FLAGS], LIGHT_FLAG_KEYED_CASTERS);
     assert.equal(res, plain, 'one result object');
   } finally {
     console.error = error;
-    w._packGpuSun = sun;
-    w._republishGpuShadows = republish;
-    w._stampAgainstSun = stamp;
+    pack._packGpuSun = sun;
+    pack._stampAgainstSun = stamp;
+    Object.assign(lighting, { _lightSlotViews: slots, _lightState: lightState, _queue: queue });
     w.gpuQueueCaps = caps;
+    pack.gpuQueueCaps = packCaps;
     w.shadowsEnabled = false;
+    pack.shadowsEnabled = false;
   }
 });

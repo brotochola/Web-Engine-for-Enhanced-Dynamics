@@ -1,6 +1,6 @@
 // LiquidFun.js — Box2D liquidfun-c particle physics API (not ParticleEmitter, whose particles have no bodies).
 
-import { Box2dCommandRing } from '../box2d/box2dCommandRing.js';
+import * as Box2dCommandRing from '../box2d/box2dCommandRing.js';
 import {
   liquidFunQueryAABB,
   liquidFunQueryAABBAsync,
@@ -15,6 +15,7 @@ import {
   writeLiquidFunUserDataAdd,
   writeLiquidFunUserDataSet,
 } from '../box2d/liquidFunUserDataList.js';
+import { QUERY_KIND, requestNextFrame } from '../box2d/box2dQueryRing.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { bindLiquidFunGroups, LIQUIDFUN_GROUPS_MAX } from '../util/liquidFunGroups.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
@@ -574,6 +575,27 @@ export class LiquidFun {
   /** Async RayCast (main thread). */
   static rayCastAsync(x1, y1, x2, y2, out) {
     return liquidFunRayCastAsync(x1, y1, x2, y2, out);
+  }
+
+  /**
+   * DX-QUERYHOOK: queryAABB with no wait. Physics answers between its steps; the entity's
+   * `onPhysicsQuery(requestId, count, hits)` gets the particles' indices in `hits.index`, on this logic worker before the
+   * ticks, the frame after (two when physics' step outlasts a frame).
+   * @returns {boolean} false when it could not be queued this frame (physics.queryRingCapacity, or physics behind)
+   */
+  static queryAABBNextFrame(entityIndex, requestId, x0, y0, x1, y1) {
+    return requestNextFrame(
+      'LiquidFun.queryAABBNextFrame', 'LiquidFun.queryAABBAsync', QUERY_KIND.PARTICLE_AABB, entityIndex, requestId,
+      x0, y0, x1, y1, null,
+    );
+  }
+
+  /** DX-QUERYHOOK: rayCast with no wait, from (x1, y1) to (x2, y2); the particles' indices in onPhysicsQuery's `hits.index`. */
+  static rayCastNextFrame(entityIndex, requestId, x1, y1, x2, y2) {
+    return requestNextFrame(
+      'LiquidFun.rayCastNextFrame', 'LiquidFun.rayCastAsync', QUERY_KIND.PARTICLE_RAY, entityIndex, requestId,
+      x1, y1, x2, y2, null,
+    );
   }
 
   /** Packed userData bits on one particle. */

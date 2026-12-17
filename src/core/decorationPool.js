@@ -19,10 +19,9 @@ import { Layer } from './layer.js';
 import { evictDecorationFacade, clearAllDecorationFacades } from '../util/decorationFacades.js';
 import {
   DECORATION_ATTACHED_COUNT,
-  DECORATION_EDGE_EPOCH,
-  DECORATION_LIST_EPOCH,
+  DECORATION_ATTACHED_REACH,
   DECORATION_MAX_REACH,
-  DECORATION_MOVE_EPOCH,
+  DECORATION_PARENTS_EPOCH,
   DecorationSpatial,
 } from './decorationSpatial.js';
 import {
@@ -49,30 +48,7 @@ export {
  * once a decoration carries a face's normal: faces are in use, and the G-buffer turns on by itself (no lighting.faces).
  */
 const DECORATION_FACES_IN_USE = 5;
-/**
- * E-506: the word of the list header that moves (+1) each time a decoration starts swaying after its spawn (the facade's
- * sway = true, impulseSway): the particle worker lists the swaying decorations again then. A spawn moves the list's own
- * epoch, which does the same.
- */
-const DECORATION_SWAY_EPOCH = 6;
 
-/**
- * E-650: the active list's change ring: every change of the list writes a record here, under the list's lock, before
- * it moves the list epoch: change number e (the epoch it moved from) at record e & mask. A record is three words: the
- * list's count after the change, the row it wrote and the slot id it wrote there (a spawn: the new last row and its
- * decoration; a despawn: the row it emptied and the decoration it moved there from the last row, or that row itself
- * when it emptied the last one). A count of -1 is a clear (despawnAll). A reader that copied the list at epoch e0 and
- * finds it at e1, no more than the ring's records later and no clear between, replays e0..e1 instead of copying it.
- */
-export const DECORATION_RING_WORDS = 3;
-const DECORATION_RING_CLEAR = -1;
-/** E-650: the ring's records for a pool of `maxDecorations`: a sixteenth of the pool, at least 1 024, a power of two. */
-export function decorationRingRecords(maxDecorations) {
-  const want = Math.max(1024, Math.ceil(maxDecorations / 16));
-  let n = 1024;
-  while (n < want) n <<= 1;
-  return n;
-}
 
 /** Sentinel: decoration not parented. Width 16 = 0xffff; width 32 = 0xffffffff. */
 export function decorationNoParent() {
@@ -98,8 +74,7 @@ const isValueList = (value) => Array.isArray(value) || ArrayBuffer.isView(value)
 
 /**
  * E-650 step 3: a batch (spawnMany, despawnMany, an entity's attached decorations) goes in chunks of this many: their
- * slots popped in one go, each lock taken once a chunk (a chunk bounds how long the list's lock is held, and the ring
- * holds at least as many records).
+ * slots popped in one go, each lock taken once a chunk (a chunk bounds how long the list's lock is held).
  */
 const BATCH_CHUNK = 1024;
 const batchSlots = new Int32Array(BATCH_CHUNK);
@@ -110,6 +85,22 @@ function ownerSlot(owner) {
   if (owner === undefined || owner === null) return 0;
   const index = typeof owner === 'number' ? owner : owner.index;
   return Number.isInteger(index) && index >= 0 ? index + 1 : 0;
+}
+
+/** N-141: header word `word` raised to `v` (an integer) unless it holds as much already, against concurrent raises. */
+function raiseHeaderWord(lock, word, v) {
+  let cur = Atomics.load(lock, word);
+  while (v > cur) {
+    const seen = Atomics.compareExchange(lock, word, cur, v);
+    if (seen === cur) break;
+    cur = seen;
+  }
+}
+
+/** The entity a spawn's config attaches its decoration to (config.parent, an entity index), or -1: world-owned. */
+function spawnParent(config) {
+  const p = config.parent;
+  return typeof p === 'number' && p >= 0 && Number.isFinite(p) ? p | 0 : -1;
 }
 
 /** Whether a spawnMany config gives any key one value per decoration. */
@@ -125,14 +116,10 @@ export class DecorationPool extends SharedAtomicPool {
   static slotIdsFromMax = true;
 
   // Compact list of active decoration indices [count, idx0, idx1, ...]
-  // Maintained incrementally by spawn/despawn, read by particle_worker
+  // Maintained incrementally by spawn/despawn (its count: getActiveCount, the misc worker's ACTIVE_DECORATIONS)
   // Uint16Array, or Uint32Array past 65 535 decorations (E-129), like the attachment table.
   static activeDecorationsData = null;
   static _activeListLock = null;
-  /** E-650: the change ring (Int32Array, DECORATION_RING_WORDS a record), its record mask, and the epoch the last copy read. */
-  static _listRing = null;
-  static _listRingMask = 0;
-  static _copyEpoch = -1;
   /** N-141: bigAtlas frame sizes by decoration texture id (decorationReach). */
   static _textureSizes = new Map();
 
@@ -177,82 +164,6 @@ export class DecorationPool extends SharedAtomicPool {
     }
   }
 
-  /**
-   * E-179c: one more change of the active list, under its lock (a reader that saw the old count copies it again). E-650:
-   * the change's record into the ring first (`count` the list's count after it, `row` and `slot` what it wrote there).
-   */
-  static _countListChange(count, row, slot) {
-    const lock = this._activeListLock;
-    if (lock === null || lock.length <= DECORATION_LIST_EPOCH) return;
-    const ring = this._listRing;
-    if (ring !== null) {
-      const at = (lock[DECORATION_LIST_EPOCH] & this._listRingMask) * DECORATION_RING_WORDS;
-      ring[at] = count;
-      ring[at + 1] = row;
-      ring[at + 2] = slot;
-    }
-    Atomics.add(lock, DECORATION_LIST_EPOCH, 1);
-  }
-
-  /** E-650: how many records the change ring holds (0 without one). */
-  static listRingRecords() {
-    return this._listRing === null ? 0 : this._listRingMask + 1;
-  }
-
-  /**
-   * E-650: the list's changes since epoch `from`, copied into `out` (DECORATION_RING_WORDS a record, oldest first) under
-   * the list's lock. Returns the epoch they lead to; -1 when they cannot be replayed (no ring, no counters, more changes
-   * than the ring holds, or a clear among them): the reader copies the whole list then.
-   */
-  static takeListChanges(from, out) {
-    const lock = this._activeListLock;
-    const ring = this._listRing;
-    if (lock === null || ring === null || lock.length <= DECORATION_LIST_EPOCH || from < 0) return -1;
-    const mask = this._listRingMask;
-    this._lockActiveList();
-    try {
-      const now = lock[DECORATION_LIST_EPOCH];
-      const n = (now - from) | 0;
-      if (n < 0 || n > mask + 1 || n * DECORATION_RING_WORDS > out.length) return -1;
-      for (let k = 0; k < n; k++) {
-        const at = ((from + k) & mask) * DECORATION_RING_WORDS;
-        const count = ring[at];
-        if (count === DECORATION_RING_CLEAR) return -1;
-        const o = k * DECORATION_RING_WORDS;
-        out[o] = count;
-        out[o + 1] = ring[at + 1];
-        out[o + 2] = ring[at + 2];
-      }
-      return now;
-    } finally {
-      this._unlockActiveList();
-    }
-  }
-
-  /** E-650: how many moves took a world-owned decoration into or out of the grid; -1 without the word. */
-  static edgeEpoch() {
-    const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_EDGE_EPOCH ? Atomics.load(lock, DECORATION_EDGE_EPOCH) : -1;
-  }
-
-  /** E-179c: how many times the active list has changed; -1 without the counters (a lock buffer with no room). */
-  static listEpoch() {
-    const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_LIST_EPOCH ? Atomics.load(lock, DECORATION_LIST_EPOCH) : -1;
-  }
-
-  /** E-506: the sway epoch (DECORATION_SWAY_EPOCH), -1 without the word (the swaying list is then made every frame). */
-  static swayEpoch() {
-    const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_SWAY_EPOCH ? Atomics.load(lock, DECORATION_SWAY_EPOCH) : -1;
-  }
-
-  /** E-506: a decoration started swaying after its spawn. */
-  static _countSwayStart() {
-    const lock = this._activeListLock;
-    if (lock !== null && lock.length > DECORATION_SWAY_EPOCH) Atomics.add(lock, DECORATION_SWAY_EPOCH, 1);
-  }
-
   /** E-334: one more (+1) or one fewer (-1) attached decoration in the active list, under its lock. */
   static _countAttached(delta) {
     const lock = this._activeListLock;
@@ -284,19 +195,36 @@ export class DecorationPool extends SharedAtomicPool {
     return Math.sqrt(rx * rx + ry * ry) + Math.sqrt(ox * ox + oy * oy);
   }
 
-  /** N-141: raise the pool's largest reach to slot `i`'s (after a spawn, or a change of its size, anchor or offset). */
+  /**
+   * N-141: raise the pool's largest reach to slot `i`'s (after a spawn, or a change of its size, anchor or offset).
+   * DX-GPUDECO: an attached one also raises the attached reach (DECORATION_ATTACHED_REACH) to its |local| plus its own
+   * reach (the local's setters through noteLocal).
+   */
   static noteReach(i) {
     const lock = this._activeListLock;
     if (lock === null || lock.length <= DECORATION_MAX_REACH) return;
     const r = this.decorationReach(i);
-    if (!(r > 0)) return;
-    const v = Math.ceil(r);
-    let cur = Atomics.load(lock, DECORATION_MAX_REACH);
-    while (v > cur) {
-      const seen = Atomics.compareExchange(lock, DECORATION_MAX_REACH, cur, v);
-      if (seen === cur) break;
-      cur = seen;
-    }
+    if (r > 0) raiseHeaderWord(lock, DECORATION_MAX_REACH, Math.ceil(r));
+    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent() || lock.length <= DECORATION_ATTACHED_REACH) return;
+    const lx = DecorationComponent.localX[i];
+    const ly = DecorationComponent.localY[i];
+    const a = Math.sqrt(lx * lx + ly * ly) + (r > 0 ? r : 0);
+    if (a > 0) raiseHeaderWord(lock, DECORATION_ATTACHED_REACH, Math.ceil(a));
+  }
+
+  /**
+   * DX-GPUDECO: slot `i`'s local changed (a car's lights, every frame): the attached reach raised as noteReach raises
+   * it. Its own reach is read only when the pool's largest (no less than its own: noteReach raised it) could take its
+   * |local| past the word, so a local that moves inside it reads nothing more.
+   */
+  static noteLocal(i) {
+    const lock = this._activeListLock;
+    if (lock === null || lock.length <= DECORATION_ATTACHED_REACH) return;
+    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent()) return;
+    const lx = DecorationComponent.localX[i];
+    const ly = DecorationComponent.localY[i];
+    if (Math.sqrt(lx * lx + ly * ly) + Atomics.load(lock, DECORATION_MAX_REACH) <= Atomics.load(lock, DECORATION_ATTACHED_REACH)) return;
+    this.noteReach(i);
   }
 
   /** N-141: the pool's largest reach (px), 0 without the header word. */
@@ -305,28 +233,22 @@ export class DecorationPool extends SharedAtomicPool {
     return lock !== null && lock.length > DECORATION_MAX_REACH ? Atomics.load(lock, DECORATION_MAX_REACH) : 0;
   }
 
-  /** E-179c: how many times a world-owned decoration has moved; -1 without the counters. */
-  static moveEpoch() {
+  /** DX-GPUDECO (C3): the attached decorations' largest reach from their parent (px), 0 without the header word. */
+  static attachedReach() {
     const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_MOVE_EPOCH ? Atomics.load(lock, DECORATION_MOVE_EPOCH) : -1;
+    return lock !== null && lock.length > DECORATION_ATTACHED_REACH ? Atomics.load(lock, DECORATION_ATTACHED_REACH) : 0;
   }
 
-  static copyActiveSnapshot(out) {
-    const data = this.activeDecorationsData;
-    if (!data || !out) {
-      this._copyEpoch = -1;
-      return 0;
-    }
+  /** DX-GPUDECO (C3): how many times the entities with attached decorations changed; -1 without the header word. */
+  static parentsEpoch() {
+    const lock = this._activeListLock;
+    return lock !== null && lock.length > DECORATION_PARENTS_EPOCH ? Atomics.load(lock, DECORATION_PARENTS_EPOCH) : -1;
+  }
 
-    this._lockActiveList();
-    const count = Math.min(data[0], out.length);
-    for (let i = 0; i < count; i++) {
-      out[i] = data[1 + i];
-    }
-    // E-650: the epoch this copy is of (a change replayed on it later starts here).
-    this._copyEpoch = this.listEpoch();
-    this._unlockActiveList();
-    return count;
+  /** DX-GPUDECO (C3): an entity's attached count went from 0 to 1 or dropped to 0 (after it was written). */
+  static _countParentsChange() {
+    const lock = this._activeListLock;
+    if (lock !== null && lock.length > DECORATION_PARENTS_EPOCH) Atomics.add(lock, DECORATION_PARENTS_EPOCH, 1);
   }
 
   /**
@@ -392,28 +314,43 @@ export class DecorationPool extends SharedAtomicPool {
    * Whether entity `entityIdx` can take one more attached decoration. When it cannot (its row holds
    * maxAttachedDecorationsPerEntity already, or the scene has no attachment table) it says why, once per worker.
    * @param {number} entityIdx
-   * @param {string} [who] - the entity's class, for the message
+   * @param {string} [who] - the entity's class (or Decoration), for the message
+   * @param {string} [call] - what returns -1, for the message
    * @returns {boolean}
    */
-  static canAttach(entityIdx, who = 'entity') {
-    const countArr = this._attachedDecorationCount;
-    const maxA = this._maxAttachedPerEntity;
-    if (countArr && maxA > 0 && entityIdx >= 0 && entityIdx < this._attachmentEntityCount) {
-      if (countArr[entityIdx] < maxA) return true;
-      this._warnAttachRefused(
-        who,
-        `entity ${entityIdx} has ${maxA} attached decorations, as many as decoration.maxAttachedDecorationsPerEntity allows (raise it, up to 255)`
-      );
-      return false;
-    }
-    this._warnAttachRefused(who, `entity ${entityIdx} has no attachment row here (decoration.maxDecorations is 0?)`);
+  static canAttach(entityIdx, who = 'entity', call = 'addDecoration') {
+    if (this._attachRoom(entityIdx) > 0) return true;
+    this._warnAttachRefused(`${who}.${call} returned -1`, entityIdx);
     return false;
   }
 
-  static _warnAttachRefused(who, why) {
+  /** DX-GPUDECO: how many more decorations entity `entityIdx`'s attachment row takes (0 without a row). */
+  static _attachRoom(entityIdx) {
+    const countArr = this._attachedDecorationCount;
+    const maxA = this._maxAttachedPerEntity;
+    if (!countArr || maxA <= 0 || !(entityIdx >= 0 && entityIdx < this._attachmentEntityCount)) return 0;
+    return maxA - countArr[entityIdx];
+  }
+
+  /**
+   * DX-GPUDECO: how many of `want` decorations spawnMany attaches to `parent`: as many as its row takes, the rest
+   * refused (said once, as canAttach says it).
+   */
+  static _attachable(parent, want) {
+    const room = this._attachRoom(parent);
+    if (room >= want) return want;
+    this._warnAttachRefused(`Decoration.spawnMany({ parent }) spawned ${room} of ${want}`, parent);
+    return room;
+  }
+
+  /** A refused attachment, said once per worker: `what` happened, and why. */
+  static _warnAttachRefused(what, entityIdx) {
     if (this._attachRefusedWarned) return;
     this._attachRefusedWarned = true;
-    console.warn(`WeedJS: ${who}.addDecoration returned -1: ${why}.`);
+    const why = this._attachedDecorationCount && this._maxAttachedPerEntity > 0 && entityIdx >= 0 && entityIdx < this._attachmentEntityCount
+      ? `entity ${entityIdx} has ${this._maxAttachedPerEntity} attached decorations, as many as decoration.maxAttachedDecorationsPerEntity allows (raise it, up to 255)`
+      : `entity ${entityIdx} has no attachment row here (decoration.maxDecorations is 0?)`;
+    console.warn(`WeedJS: ${what}: ${why}.`);
   }
 
   static pushAttached(entityIdx, decoIdx) {
@@ -426,6 +363,8 @@ export class DecorationPool extends SharedAtomicPool {
     if (c >= maxA) return false;
     idxArr[entityIdx * maxA + c] = decoIdx;
     countArr[entityIdx] = c + 1;
+    // DX-GPUDECO: a new parent.
+    if (c === 0) this._countParentsChange();
     return true;
   }
 
@@ -442,6 +381,8 @@ export class DecorationPool extends SharedAtomicPool {
         idxArr[row + k] = idxArr[row + c - 1];
         idxArr[row + c - 1] = 0;
         countArr[entityIdx] = c - 1;
+        // DX-GPUDECO: a parent no more.
+        if (c === 1) this._countParentsChange();
         return;
       }
     }
@@ -459,7 +400,10 @@ export class DecorationPool extends SharedAtomicPool {
     if (entityIdx < 0 || entityIdx >= this._attachmentEntityCount) return;
     const row = entityIdx * maxA;
     const n = countArr[entityIdx];
+    if (n === 0) return;
     countArr[entityIdx] = 0;
+    // DX-GPUDECO: a parent no more.
+    this._countParentsChange();
     // E-650 step 3: they leave as one batch (each lock once), in the order the one-by-one despawns took.
     let got = 0;
     for (let k = 0; k < n; k++) {
@@ -490,7 +434,6 @@ export class DecorationPool extends SharedAtomicPool {
     if (DecorationComponent.active[index] === 0) return false;
     evictDecorationFacade(index);
     DecorationComponent.active[index] = 0;
-    DecorationComponent.isItOnScreen[index] = 0;
     DecorationMarks.mark(index);
     return true;
   }
@@ -498,7 +441,7 @@ export class DecorationPool extends SharedAtomicPool {
   /**
    * E-650 step 3: the second half of `n` despawns (_retire'd slots, `attached[k]` 1 where slot k had a parent): out of the
    * grid under its lock once, out of the active list under its lock once (each one's row taken as one despawn takes it,
-   * in order: the same list and ring records as one by one), then back to the free list in the same order.
+   * in order: the same list as one by one), then back to the free list in the same order.
    */
   static _unlistMany(slots, attached, n) {
     if (DecorationSpatial.head !== null && DecorationSpatial.cellOf !== null) {
@@ -521,8 +464,7 @@ export class DecorationPool extends SharedAtomicPool {
   }
 
   /**
-   * Slot `index`'s row out of the active list (the last row moved into it, E-273), its ring record written. The caller
-   * holds the list's lock.
+   * Slot `index`'s row out of the active list (the last row moved into it, E-273). The caller holds the list's lock.
    */
   static _unlistUnlocked(index, wasAttached) {
     const data = this.activeDecorationsData;
@@ -550,7 +492,6 @@ export class DecorationPool extends SharedAtomicPool {
         listPos[index] = 0;
       }
       if (wasAttached) this._countAttached(-1);
-      this._countListChange(last, at, moved);
     }
   }
 
@@ -573,7 +514,6 @@ export class DecorationPool extends SharedAtomicPool {
     DecorationSpatial.remove(index);
     evictDecorationFacade(index);
     DecorationComponent.active[index] = 0;
-    DecorationComponent.isItOnScreen[index] = 0;
     DecorationMarks.mark(index);
 
     if (this.activeDecorationsData) {
@@ -621,7 +561,9 @@ export class DecorationPool extends SharedAtomicPool {
    * @param {number} [config.swayFrequency=1.0] - Sway speed multiplier
    * @param {string|number} [config.layer] - Subscribe to one layer (same as layers: [layer])
    * @param {Array<string|number>} [config.layers] - Subscription list; omit = ENTITIES
-   * @returns {number} - Index of spawned decoration, or -1 if pool is full
+   * @param {number} [config.parent] - The entity it hangs from (its index): it is listed in that entity's attachment row
+   *   and despawns with it; at localX, localY from it, turned with it unless inheritParentRotation is false
+   * @returns {number} - Index of spawned decoration, or -1 if pool is full or the parent's attachment row is (said once)
    *
    * @example
    * // Spawn grass at random position with bottom anchor
@@ -636,6 +578,9 @@ export class DecorationPool extends SharedAtomicPool {
    * });
    */
   static spawn(config) {
+    // DX-GPUDECO: an attached one goes in its parent's attachment row; a full row refuses it before a slot is spent.
+    const parent = spawnParent(config);
+    if (parent >= 0 && !this.canAttach(parent, 'Decoration', 'spawn({ parent })')) return -1;
     // Acquire free index from pool (inherited from SharedAtomicPool)
     const i = this.acquireIndex();
     if (i < 0) {
@@ -664,9 +609,14 @@ export class DecorationPool extends SharedAtomicPool {
       }
     }
 
-    // World-owned only — parented decorations are resolved every frame and stay out of the hash
+    // World-owned only: an attached one is placed from its parent and stays out of the hash. It is listed in its parent's
+    // attachment row instead (DX-GPUDECO), which despawns it with its parent; a row another thread filled since the
+    // check refuses it.
     if (!hasParent) {
       DecorationSpatial.insert(i);
+    } else if (!this.pushAttached(parent, i)) {
+      this.despawn(i);
+      return -1;
     }
 
     return i;
@@ -686,8 +636,6 @@ export class DecorationPool extends SharedAtomicPool {
     const offsetY = DecorationComponent.offsetY;
     const scaleX = DecorationComponent.scaleX;
     const scaleY = DecorationComponent.scaleY;
-    const rotC = DecorationComponent.rotC;
-    const rotS = DecorationComponent.rotS;
     const baseRotC = DecorationComponent.baseRotC;
     const baseRotS = DecorationComponent.baseRotS;
     const alpha = DecorationComponent.alpha;
@@ -695,7 +643,6 @@ export class DecorationPool extends SharedAtomicPool {
     const anchorX = DecorationComponent.anchorX;
     const anchorY = DecorationComponent.anchorY;
     const decorationTextureId = DecorationComponent.textureId;
-    const isItOnScreen = DecorationComponent.isItOnScreen;
     const sway = DecorationComponent.sway;
     const swayAmplitude = DecorationComponent.swayAmplitude;
     const swayFrequency = DecorationComponent.swayFrequency;
@@ -715,13 +662,9 @@ export class DecorationPool extends SharedAtomicPool {
           ? DECORATION_INNER_Z_MAX
           : z;
 
-    const hasParent =
-      config.parent != null &&
-      typeof config.parent === 'number' &&
-      config.parent >= 0 &&
-      Number.isFinite(config.parent);
+    const parent = spawnParent(config);
+    const hasParent = parent >= 0;
     if (hasParent) {
-      const parent = config.parent | 0;
       parentEntityIndex[i] = parent;
       localX[i] = config.localX ?? 0;
       localY[i] = config.localY ?? 0;
@@ -760,7 +703,7 @@ export class DecorationPool extends SharedAtomicPool {
     }
     // N-273: the entity it is part of (a slot from the pool must not keep the last one's). N-275: an attached one is part
     // of its parent unless it says otherwise.
-    DecorationComponent.owner[i] = config.owner !== undefined ? ownerSlot(config.owner) : hasParent ? (config.parent | 0) + 1 : 0;
+    DecorationComponent.owner[i] = config.owner !== undefined ? ownerSlot(config.owner) : hasParent ? parent + 1 : 0;
 
     // Visual properties
     scaleX[i] = randomRange(config.scaleX, 1);
@@ -787,11 +730,9 @@ export class DecorationPool extends SharedAtomicPool {
       const s = isPlusZero ? 0 : Math.sin(a);
       baseRotC[i] = c;
       baseRotS[i] = s;
-      rotC[i] = c;
-      rotS[i] = s;
     }
     // DX-DECOSKEW: a sheared decoration's facing is its shear (skewMarkerC, skewX), not a rotation, and it hangs
-    // unturned (no parent rotation, no sway), so the attachment pass and the sway leave the facing as written here.
+    // unturned (no parent rotation, no sway): the GPU draws the facing as written here.
     const kx = config.skewX ?? 0;
     const ky = config.skewY ?? 0;
     DecorationComponent.skewX[i] = kx;
@@ -801,8 +742,6 @@ export class DecorationPool extends SharedAtomicPool {
       const c = skewMarkerC(kx, ky);
       baseRotC[i] = c;
       baseRotS[i] = kx;
-      rotC[i] = c;
-      rotS[i] = kx;
       inheritParentRotation[i] = 0;
     }
     alpha[i] = randomRange(config.alpha, 1);
@@ -816,12 +755,8 @@ export class DecorationPool extends SharedAtomicPool {
     sway[i] = sheared ? 0 : config.swaySkew ? SWAY_LOOP_SKEW : config.sway ? SWAY_LOOP : 0;
     swayAmplitude[i] = config.swayAmplitude ?? 0.025;
     swayFrequency[i] = config.swayFrequency ?? 1.0;
-    DecorationComponent.swayPhase[i] = 0;
 
     DecorationComponent.layerMask[i] = Layer.resolveSubscriptions(config);
-
-    // Initially off-screen (will be updated by culling)
-    isItOnScreen[i] = 0;
 
     DecorationComponent.swayStart[i] = 0;
 
@@ -832,7 +767,7 @@ export class DecorationPool extends SharedAtomicPool {
     return hasParent;
   }
 
-  /** Slot `i` appended to the active list, its ring record written. The caller holds the list's lock. */
+  /** Slot `i` appended to the active list. The caller holds the list's lock. */
   static _listUnlocked(i, hasParent) {
     const data = this.activeDecorationsData;
     const slot = data[0];
@@ -840,7 +775,6 @@ export class DecorationPool extends SharedAtomicPool {
     data[0] = slot + 1;
     if (DecorationComponent.listPos) DecorationComponent.listPos[i] = slot + 1;
     if (hasParent) this._countAttached(1);
-    this._countListChange(slot + 1, slot, i);
   }
 
   /**
@@ -855,7 +789,7 @@ export class DecorationPool extends SharedAtomicPool {
    * @param {Object} config - Same as spawn(), but spawns multiple
    * @param {number} [config.count=1] - Number of decorations to spawn
    * @param {Int32Array|Uint32Array|number[]} [config.out] - With per-decoration arrays: their pool indices, in order
-   * @returns {number} - Number of decorations actually spawned
+   * @returns {number} - Number of decorations actually spawned (with a parent, no more than its attachment row takes)
    *
    * @example
    * // Spawn 100 grass decorations
@@ -872,7 +806,8 @@ export class DecorationPool extends SharedAtomicPool {
    */
   static spawnMany(config) {
     if (hasPerDecorationValues(config)) return this._spawnManyPerDecoration(config);
-    const count = config.count ?? 1;
+    const parent = spawnParent(config);
+    const count = parent >= 0 ? this._attachable(parent, config.count ?? 1) : config.count ?? 1;
     // E-650 step 3: the texture resolved once; the slots popped, and each lock taken, once a chunk (_publishSpawned).
     let textureId = 0;
     if (config.texture) textureId = SpriteSheetRegistry.getAnimationIndex('bigAtlas', config.texture) ?? 0;
@@ -887,8 +822,7 @@ export class DecorationPool extends SharedAtomicPool {
         parented[k] = this._writeSpawned(i, config, textureId) ? 1 : 0;
         this.noteReach(i);
       }
-      this._publishSpawned(slots, parented, got);
-      spawned += got;
+      spawned += this._publishSpawned(slots, parented, got);
       if (got < want) {
         console.warn('DecorationPool: No free slots available');
         break;
@@ -908,7 +842,8 @@ export class DecorationPool extends SharedAtomicPool {
         lists.push(value);
       }
     }
-    const count = config.count ?? lists[0].length;
+    const parent = spawnParent(config);
+    const count = parent >= 0 ? this._attachable(parent, config.count ?? lists[0].length) : config.count ?? lists[0].length;
     const out = config.out;
     // One config for every decoration, its per-decoration keys written before each one's columns.
     const one = Object.assign({}, config);
@@ -931,8 +866,7 @@ export class DecorationPool extends SharedAtomicPool {
         this.noteReach(i);
         if (out) out[d] = i;
       }
-      this._publishSpawned(slots, parented, got);
-      spawned += got;
+      spawned += this._publishSpawned(slots, parented, got);
       if (got < want) {
         console.warn('DecorationPool: No free slots available');
         break;
@@ -943,11 +877,13 @@ export class DecorationPool extends SharedAtomicPool {
 
   /**
    * E-650 step 3: `n` decorations whose columns are written (_writeSpawned), shown: appended to the active list under its
-   * lock once, in order (the same rows and ring records as one spawn after another), then the world-owned ones
-   * (`parented[k]` 0) into the grid under its lock once.
+   * lock once, in order (the same rows as one spawn after another), then the world-owned ones
+   * (`parented[k]` 0) into the grid under its lock once, and (DX-GPUDECO) the attached ones into their parent's
+   * attachment row, in order. Returns how many stay: one whose row another thread filled since the caller's room was
+   * read is despawned.
    */
   static _publishSpawned(slots, parented, n) {
-    if (n <= 0) return;
+    if (n <= 0) return 0;
     if (this.activeDecorationsData) {
       this._lockActiveList();
       try {
@@ -964,6 +900,16 @@ export class DecorationPool extends SharedAtomicPool {
         DecorationSpatial._unlockSpatial();
       }
     }
+    let stay = n;
+    for (let k = 0; k < n; k++) {
+      if (parented[k] === 0) continue;
+      const i = slots[k];
+      if (!this.pushAttached(DecorationComponent.parentEntityIndex[i], i)) {
+        this.despawn(i);
+        stay--;
+      }
+    }
+    return stay;
   }
 
   /**
@@ -1049,6 +995,8 @@ export class DecorationPool extends SharedAtomicPool {
 
     if (this._attachedDecorationCount) {
       this._attachedDecorationCount.fill(0);
+      // DX-GPUDECO: no parent left.
+      this._countParentsChange();
     }
     if (this._attachedDecorationIndices) {
       this._attachedDecorationIndices.fill(0);
@@ -1056,11 +1004,9 @@ export class DecorationPool extends SharedAtomicPool {
 
     // Mark all as inactive
     const active = DecorationComponent.active;
-    const isItOnScreen = DecorationComponent.isItOnScreen;
     const parentEntityIndex = DecorationComponent.parentEntityIndex;
     for (let i = 0; i < this.maxCount; i++) {
       active[i] = 0;
-      isItOnScreen[i] = 0;
       parentEntityIndex[i] = decorationNoParent();
     }
     DecorationMarks.markAll();
@@ -1075,11 +1021,14 @@ export class DecorationPool extends SharedAtomicPool {
         if (this._activeListLock !== null && this._activeListLock.length > DECORATION_MAX_REACH) {
           Atomics.store(this._activeListLock, DECORATION_MAX_REACH, 0);
         }
+        // DX-GPUDECO: nor an attached one's.
+        if (this._activeListLock !== null && this._activeListLock.length > DECORATION_ATTACHED_REACH) {
+          Atomics.store(this._activeListLock, DECORATION_ATTACHED_REACH, 0);
+        }
         // E-334: none attached either.
         if (this._activeListLock !== null && this._activeListLock.length > DECORATION_ATTACHED_COUNT) {
           Atomics.store(this._activeListLock, DECORATION_ATTACHED_COUNT, 0);
         }
-        this._countListChange(DECORATION_RING_CLEAR, 0, 0);
       } finally {
         this._unlockActiveList();
       }
@@ -1096,19 +1045,11 @@ export class DecorationPool extends SharedAtomicPool {
    * Called by workers during initialization
    * @param {SharedArrayBuffer} buffer - The SAB for activeDecorationsData
    */
-  static initializeActiveList(buffer, lockBuffer = null, ringBuffer = null) {
+  static initializeActiveList(buffer, lockBuffer = null) {
     if (buffer) {
       this.activeDecorationsData = new (PoolSlotArray(this.maxCount))(buffer);
     }
     this._activeListLock = lockBuffer ? new Int32Array(lockBuffer) : null;
-    // E-650: the change ring, a whole number of records, a power of two of them.
-    const records = ringBuffer ? (ringBuffer.byteLength / (4 * DECORATION_RING_WORDS)) | 0 : 0;
-    const ringFits = records > 0 && (records & (records - 1)) === 0;
-    this._listRing = ringFits ? new Int32Array(ringBuffer, 0, records * DECORATION_RING_WORDS) : null;
-    this._listRingMask = ringFits ? records - 1 : 0;
-    // E-179c: moves count in the same header, when it has room for them.
-    const lock = this._activeListLock;
-    DecorationSpatial._epochs = lock !== null && lock.length > DECORATION_MOVE_EPOCH ? lock : null;
   }
 
   /**
@@ -1119,12 +1060,8 @@ export class DecorationPool extends SharedAtomicPool {
     super.reset();
     this.activeDecorationsData = null;
     this._activeListLock = null;
-    this._listRing = null;
-    this._listRingMask = 0;
-    this._copyEpoch = -1;
     this._textureSizes = new Map();
     DecorationMarks.reset();
-    DecorationSpatial._epochs = null;
     clearAllDecorationFacades();
     this._attachedDecorationCount = null;
     this._attachedDecorationIndices = null;

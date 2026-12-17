@@ -60,7 +60,7 @@ Emit: `groupFlags` packed in `SET_LIQUIDFUN_EMIT` (bits 17–20). Demo: **Y** ic
 
 ## Units
 
-Weed default: pixels as units (`lengthUnitsPerMeter: 100`, gravity `{x:0,y:980}`). Native sibling demos use meters (`radius ≈ 0.05`, gravity `-10`). Both work if radius, positions, and gravity use one unit system.
+Weed default: pixels as units (`lengthUnitsPerMeter: 100`), and no gravity (`{x:0,y:0}`): a scene that wants it sets `gravity` (or `physics.gravity`), e.g. `{x:0,y:980}` (9.8 m/s² at 100 px a metre). Native sibling demos use meters (`radius ≈ 0.05`, gravity `-10`). Both work if radius, positions, and gravity use one unit system.
 
 ---
 
@@ -76,7 +76,7 @@ Scene.create
     ring CMD 9 / 10 CREATE           // next create consumes emit params
   Floor / RigidBody spawn            → body dirty → syncBodies
 
-physics worker (box2dWasm.js + weedjsPost.js + physicsHostImpl.js)
+physics worker (physicsWorker.js: box2dWasm.js + physicsHost.js + weedjsPost.js)
   syncBodies
   drainCommands          // create system / emit / groups (rare)
   world.step(dt)
@@ -91,7 +91,7 @@ pixiWorker
 
 `step_world` always steps particles when the system exists. No extra JS flag enables fixture contact.
 
-`physics.liquidFun` (merged and clamped by `validatePhysicsConfig`, `src/box2d/physicsConfigImpl.js`):
+`physics.liquidFun` (merged and clamped by `validatePhysicsConfig`, `src/box2d/physicsConfig.js`):
 
 ```javascript
 liquidFun: { enabled: false, radius: 10, maxCount: 10000, subSteps: 1, density: 1, strictContactCheck: false,
@@ -302,7 +302,7 @@ LiquidFun.applyForce(i, fx, fy); // next step, first sub-step only (dt / subStep
 LiquidFun.groupApplyLinearImpulse(id, ix, iy);
 LiquidFun.setRadialGravity(x, y, accel); // every particle pulled toward (x, y), px/s², each step; 0 = off
 
-// Logic — sync (Atomics.wait). Main — async (Atomics.waitAsync).
+// Sync (Atomics.wait): logic workers. Async (Atomics.waitAsync): the main thread and logic workers.
 LiquidFun.queryAABB(x0, y0, x1, y1, out); // out: Int32Array particle indices
 LiquidFun.rayCast(x1, y1, x2, y2, out);
 await LiquidFun.queryAABBAsync(x0, y0, x1, y1, out);
@@ -310,6 +310,26 @@ await LiquidFun.rayCastAsync(x1, y1, x2, y2, out);
 ```
 
 Single-flight SAB (`liquidFunQuery` / `liquidFunExtract`), same pattern as body `Box2d.queryAABB`. Physics **burst-drains** pending queries/extracts in `doStep` (including paused/`dt==0`) so many sync callers in one logic tick do not stall a frame each. Extract index cap is **4096** (matches C `g_extract_indices`). `queryAABB` / `rayCast` stop at **4096** hits too (C `MAX_PARTICLE_QUERY_HITS`); the count they return is never larger. Particle indices are **unstable** after zombie compact, join, split, or extract — query every tick. No `ParticleHandle` this pass. Gameplay heat/melt: walk `getGroupViews()` slabs, do not `queryAABB` per entity. Range setters are C `[first, last)`.
+
+A sync query waits for physics: physics steps while logic runs (since v0.21.0), and a query that lands mid-step waits for the step to end, up to about one physics step a frame. `liquidFunQueryStressScene` (48 queries a tick) made logic wait 5.34 ms a frame, against 1.28 ms in v0.20.0. With many queries a frame, or a heavy fluid, use `queryAABBAsync` / `rayCastAsync`: no wait, and the answer lands in `out` for a later tick. An entity that asks every frame is best served by `LiquidFun.queryAABBNextFrame(this.index, id, x0, y0, x1, y1)` / `rayCastNextFrame(this.index, id, x1, y1, x2, y2)`: no wait, nothing allocated, and the particles come to its `onPhysicsQuery(id, count, hits)` in `hits.index` the next frame ([Physics](./PHYSICS.md#queries-answered-next-frame-onphysicsquery)). On one worker do not mix them with the sync pair: the four share one slot, and a sync call made while that worker's own async query is unanswered never returns. The rest of the rules: [Physics](./PHYSICS.md#gameplay-queryaabb).
+
+```javascript
+// A GameObject on a logic worker: one question in flight, the count read in later ticks.
+onSpawned() {
+  this.wet = new Int32Array(256);
+  this.wetCount = 0;
+  this.asking = false;
+}
+
+tick() {
+  if (this.asking) return;
+  this.asking = true;
+  LiquidFun.queryAABBAsync(this.x - 50, this.y - 50, this.x + 50, this.y + 50, this.wet).then((count) => {
+    this.wetCount = count;
+    this.asking = false;
+  });
+}
+```
 
 Compute pack (`LfParticle`) is 8 floats / 32 bytes: `x,y,vx,vy` + `userData: u32` + pad. Scene shaders read `particles[i].userData`, not an engine `heat` field.
 
@@ -358,7 +378,8 @@ pnpm test:visual --scene liquidfun,lfstress
 |------|------|
 | [`tests/node/liquidFun.test.js`](../../tests/node/liquidFun.test.js) | Flags (including COLOR_MIXING / REPULSIVE / REACTIVE), AABB, `SET_LIQUIDFUN_EMIT` ring, opaque userData i32 opcodes, `physics.liquidFun` merge + maxCount clamp 65535, groups SAB 14-column bind (physics host matches util, including `groupFlags`) |
 | [`tests/node/liquidFunLightSplat.test.js`](../../tests/node/liquidFunLightSplat.test.js) | CPU pack of lit group slabs; `I > 0` with `sqrtI === 0` packs 0 |
-| [`tests/node/box2dBundleSiblings.test.js`](../../tests/node/box2dBundleSiblings.test.js) | Glue is `box2dWasm.js` only; `locateFile("box2dWasm.wasm")`; `importScripts` camelCase siblings |
+| [`tests/node/liquidFunHeapOnBlock.test.js`](../../tests/node/liquidFunHeapOnBlock.test.js) | The heap the physics worker posts (`WEEDJS_READY`, `liquidFunHeap`) names every particle column (user data, group, colour among them); a worker in the engine block views it through its own handle of the memory |
+| [`tests/node/physicsWorkerEntry.test.js`](../../tests/node/physicsWorkerEntry.test.js) | The physics worker imports the glue `box2dWasm.js` from beside it (from source, the file mode) or from the text in front of it (the single-file bundle, its wasm gzipped there) |
 | [`tests/node/liquidFun.wasm.test.js`](../../tests/node/liquidFun.wasm.test.js) | Y-down floor settle + `spanY`; no wall-climb **and** no centers inside the wall; water beside a thick box (`maxPen < radius`); **SOLID\|RIGID ice rests on a static floor** (no tunnel) **and** ice beside a thick box (`maxPen < radius`); overlapping ice bars eject and **do not nest** (`overlapX < 3 radius`); `sync_active_particle_groups` copies `groupFlags` at `stride * 11`; 10k create/step smoke; **1-particle point rest** on floor top (`|vy|` small); barrier smoke; staticPressure finite; deinterleaved `x`/`y` exactly match interleaved `pos`; `strictContactCheck` 5th-arg smoke |
 | [`tests/bench/runLockstepVisual.mjs`](../../tests/bench/runLockstepVisual.mjs) (`pnpm test:visual`) | Headed two-run lockstep. `liquidfun` + `lfstress` are `match: 'exact'` at 100 steps (CPU `hashLiquidFun` + PNG). Catalog: [`lockstepVisualScenes.mjs`](../../tests/bench/lockstepVisualScenes.mjs). `water` stays `not-black` (rigid metaball balls, not LiquidFun). |
 

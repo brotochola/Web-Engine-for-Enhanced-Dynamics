@@ -1,7 +1,177 @@
 # Changes in behaviour for the next release
 
-What a game built on the last release may see differently. Whoever writes the release's notes reads this file, then
+What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
+
+In the next release (since v0.22.0):
+
+- Nothing yet.
+
+In v0.22.0 (since v0.21.0):
+
+**In short.** The renderer keeps up to three frames on the GPU instead of two where the GPU keeps up, so a scene whose
+frames take long to reach the GPU draws every frame: bunnyMark holds about 10 to 15 % more bunnies on a GTX 1650. A
+full GPU keeps two on WebGL and draws what it drew. Three fixes from the measures of v0.21.0 come with it.
+
+- **Up to three frames in flight on the GPU** (E-675). The renderer used to submit a frame only once the GPU had
+  finished the one from two frames before. One long frame of the renderer on top of the GPU side's 19-20 ms then made
+  it skip a tick, in bursts, with neither the CPU nor the GPU full. It now waits on the frame from three before.
+  - On WebGL it counts its held ticks over two seconds. With three in flight, more than a third held means the GPU
+    itself is full, and it goes back to two. Fewer than a quarter held with two, and it goes back to three. On a
+    full integrated Radeon a third WebGL frame drew nothing more and slowed every worker.
+  - WebGPU keeps three.
+  - GTX 1650: bunnyMark holds 570 000-595 000 bunnies (520 000-545 000 before), and its limit is now the renderer's
+    own frame. The sun-shadow stress scene draws 3.3 % more frames.
+  - The full Radeon: unchanged on WebGL (bunnyMark 250 000 at 33.7 frames a second, the heavy Predator at 37.5). WebGPU
+    draws 11-21 % more frames.
+  - An input reaches the screen no later, and sooner where ticks were held: 47 instead of 51 ms in the sun-shadow
+    scene.
+- **Physics' `QUERY_WAKE_MS` counts only its own work** (E-665). The time a burst of queries answered between steps
+  spends waiting for the caller's next request is a wait now, as it is inside the step: a scene that casts many sync
+  rays reads physics near its real cost (box2dRayJs 3.75 ms a frame in v0.21.0, about 0.35 ms of it physics' own).
+- **Fixed: ending a bullet threw the misc worker's bullet loop out of its optimized code** (E-668). The end was made
+  right after a loop over every live bullet, and V8 dropped that loop's optimized code at every call: 322 times in 14 s
+  of bulletStressScene. The loops now only count the ends, and a function with no loop makes them. The same bullets
+  end in the same order.
+- **Fixed: the animation clock made garbage every frame** (E-673). Setting an animation's speed boxed each rate it
+  capped: 13 KB a frame in littleCity, whose walkers set it every frame. None now.
+- **Fixed: the decal pages made garbage once a frame on Node 22** (E-670). They count the frame's bucket as an integer
+  each frame instead of dividing the frame count.
+
+In v0.21.0 (since v0.20.0):
+
+**In short.** No worker waits for another inside a frame any more: physics, pre-render, the light and the renderer each
+get the whole refresh and work on the newest thing the one before published, one to three frames apart. Where two
+stages did not fit a frame together they now do (bunnyMark holds 15 % more bunnies, keyedPack 11 to 18 % more sprites);
+an input reaches the screen about a frame later. The light's CPU work runs in a worker of its own: in Predator's heavy
+case pre-render's step fell 35 to 40 % (21 % on the Radeon). The particle worker is called the misc worker.
+
+- **The particle worker is the misc worker** (`src/workers/miscWorker.js`, `scene.workers.misc`, the performance
+  panel's Misc row). Only the name changed: it still runs the bullets and the navigation (flow fields, paths,
+  walkability).
+
+- **A lighting worker** (E-563, `src/workers/lightingWorker.js`). A scene whose light is on with shadows or walls
+  (`lighting.shadows`, `lighting.walls`) starts one; there is no setting for it.
+  - It packs the shadow casters for the sun and the lamps and sweeps the walls, from the newest render queue
+    pre-render published. It steps on each publish.
+  - The renderer draws the light it finished the frame before. Pre-render does no light work.
+  - `scene.workers.lighting` is the worker (`null` without one), and the performance panel has a Lighting row.
+  - Predator, about 50 000 entities in view and 48 lamps that cast: pre-render 8.74 → 5.27 ms a frame at interval 2,
+    7.64 → 4.98 at interval 1, 11.15 → 8.26 on the Radeon. The lighting worker takes 1.4 to 3.5 ms beside it.
+  - On a machine held to four cores, physics and spatial read about 10 to 15 % slower: the light's thread takes a core
+    they used.
+- **Shadows are cast from where the casters were two frames before.**
+  - A moving caster's shadow trails it by two frames: about 20 px at 600 px/s.
+  - At `lighting.updateInterval` N a shadow is up to N + 1 frames old (N − 1 before).
+  - With `lighting.walls`, a new lamp (a flash) shows a frame or two late, until its walls are swept.
+  - A camera cut shows the old view's shadows for two frames.
+- **The walls are swept only on the frames the light is drawn**, with `lighting.updateInterval` at 2 or more (E-658). A
+  light frame drawn in between (a camera jump, a resize) uses the last sweep. In visPolyStressScene at interval 2, the
+  sweep in pre-render went from 6.00 to 3.10 ms a frame; the lighting worker now does it.
+- **The performance panel shows each worker's mean step over the frames since its last refresh**, not the last
+  frame's: a worker that works every other frame no longer reads 0.01 ms.
+- **No worker waits for another inside a frame** (R-2869). Physics, pre-render and the renderer each have the whole
+  refresh for their own work: physics steps what the logic workers wrote by the time it starts, pre-render draws the
+  newest pose, the renderer the newest queue.
+  - An input reaches the screen about a frame later: 33 to 39 ms in the scenes measured.
+  - Where pre-render and the renderer together did not fit a frame, it now draws 60: keyedPack holds 11 to 18 % more
+    sprites (345 000-370 000 to 400 000-430 000, two sittings), bunnyMark 15 % more bunnies (475 000-495 000 to
+    550 000-570 000), and at 400 000 keyed sprites it draws 60 frames a second instead of 58.7.
+  - Elsewhere the frames are the same and Predator holds as many people, but the workers now run at the same time and
+    share the cores: in Predator with 38 000 entities each worker's own step grows (physics 3.3 to 4.3 ms) and the CPU
+    a frame 13 to 18 % (measured with Box2D's threads spinning, which they no longer do by default: `physics.stepSpin`
+    below).
+  - Physics keeps the last six poses it published (two before). Pre-render and the renderer each hold two of them for
+    as long as they draw from them, the renderer up to three frames behind the newest, and physics skips a publish
+    rather than write over one. Bodies drawn as meshes no longer jump to a pose from another frame. The poses take 96
+    bytes for each entity the scene can hold, 64 more than before: 6.4 MB more at 100 000.
+  - Box2D's synchronous queries (`Box2d.queryAABB`, `overlapCircle`, the ray casts, LiquidFun's) make the logic
+    worker wait for physics's step when asked during it. `Ray` and the neighbour lists wait for nothing.
+- **`physics.stepSpin` is `false` by default** (it was `'auto'`). Box2D's pool threads sleep between their parts of a
+  step instead of spinning through it. With no worker waiting for another, a spinning thread takes a core another
+  worker needs: in Predator at the same load the CPU a frame is about 4.5 ms (11 %) lower without the spin, and as many
+  people fit (2.75 either way). `'auto'` still spins where every thread the engine starts has a CPU of its own, the
+  lighting worker's now counted; `true` always spins.
+- **Fixed: a teleport could be lost.** `this.x = a; this.y = b` sent the second command with the x read back from a
+  column physics may just have written; each setter now sends only what it changed.
+- **Fixed: a velocity set during physics's step could undo that step.** `this.vx = v` sent the vy read back from its
+  column, and `addVelocity` and `scaleVelocity` a sum of those columns, which physics writes as it steps: setting vx
+  every frame lost the step's gravity on vy. `vx` and `vy` now send their own axis, and `addVelocity` and
+  `scaleVelocity` a change physics applies to the body's velocity when it takes the command. `this.vx = this.vx * 0.9`
+  still reads a velocity physics may replace: `scaleVelocity(0.9)` does not.
+
+In v0.20.0 (since v0.19.0):
+
+**In short.** The floor's decals live on the GPU: the renderer stamps every `Decal.stamp` into pages of tiles in GPU
+memory, and a `stayOnTheFloor` particle is stamped by its own shader on the frame it lands. The particle worker does no
+decal work (LPC Blast with 500 characters: 5.4 ms a frame to none, the renderer 4.7 to 3.5 ms), nothing is uploaded, a
+landed drop no longer waits 16 frames for its stain, and `particle.decalsMaxMegabytes` caps the floor in a big world.
+Every decoration is drawn by one path on the GPU, the ones attached to an entity too, with their parent's scale and flip.
+
+**Measured against v0.19.0** (measure:all on GitHub's machines, 2026-12-15; each worker's own ms a frame, nothing drawn;
+Linux x64 / Linux ARM; - is better; the decals scene changed with the release). The whole of it:
+`measures/2026-12-15-measure-v0-19-0-v0-20-0.json`.
+
+| | v0.19.0 | v0.20.0 | |
+|---|---|---|---|
+| decals*, particle | 1.52 / 1.32 ms | 0.01 / 0.01 ms | -99.6 / -99.6 % |
+| decals*, renderer | 0.89 / 0.84 ms | 0.52 / 0.54 ms | -41 / -39 % |
+| Predator crowd, physics | 11.91 / 6.43 ms | 11.31 / 6.14 ms | -4.7 / -1.5 % |
+| Predator, renderer | 0.83 / 0.91 ms | 0.97 / 1.08 ms | +17 / +13 % |
+| littleCity, renderer | 0.52 / 0.63 ms | 0.56 / 0.72 ms | +12 / +12 % |
+| Predator crowd, renderer | 3.32 / 2.12 ms | 3.50 / 2.24 ms | +3 / +8 % |
+| engine.wasm | 388.6 KB | 355.7 KB | -8.5 % |
+| production bundle (ESM) | 1671 KB (gzip 1255) | 1673 KB (gzip 1256) | +0.1 % |
+
+Of 114 kernels none moved on two machines (the median of all 0.0 %). What the renderer added in Predator and littleCity is
+open (E-659).
+
+- **Every decoration is drawn by one path on the GPU, the attached ones too** (DX-GPUDECO). The GPU places an attached
+  decoration on its parent's pose of the frame, and sways it, as it already did for world decorations; no worker places
+  or sways a decoration any more (the particle worker keeps the pool's count only). A decoration in a custom layer sways
+  on the GPU too, and an impulse starts when it is called, on screen or off.
+- **A parent's scale and flip reach its attached decorations**, their place and their picture: a flipped house keeps its
+  graffiti where it was on the wall. The scale is the parent's drawn one: its sprite's `scaleX`/`scaleY`, else an
+  `.lpc` or Adobe Animate character's, the flip being its sign. Buenos Aires' procedural trees (a
+  `_white` square stretched to each branch) place their decorations in the branch's stretched frame, `localY = -8 *
+  along` following the branch as it grows, and no longer bake a mirrored tree's sign into their branches. A person's shadow in carScene is as small as the person now.
+- **An attached decoration's `x` and `y` are worked out when read**: the parent's position plus the local scaled,
+  mirrored and turned with it, without the offset. Its `rotation` is the parent's turn times its own facing, never with
+  the sway (a world decoration's `rotation` has never had the sway).
+- **`Decoration.spawn({ parent })` past `decoration.maxAttachedDecorationsPerEntity` returns -1**, with
+  `addDecoration`'s warning, instead of spawning a decoration that follows nothing.
+- **Ties:** attached decorations with the same sort key and the same `innerZ` draw in their parents' order, then in
+  attachment order (before: in pool order). Where two such overlap, a few pixels can change.
+- **Fixed:** a decoration attached to an entity on one worker while another despawned it no longer follows the next
+  entity spawned into that slot.
+- **The floor's decals are stamped and kept on the GPU** (DX-GPUDECALS). The renderer keeps them in pages of tiles in GPU
+  memory and stamps into them: the `Decal.stamp` calls of every thread, and each `stayOnTheFloor` particle on the frame
+  it lands (the GPU works out where from the recipe it draws the particle from). The particle worker does no decal work,
+  and no copy of the floor stays on the CPU: the stamp kernel, the tile memory in the shared WebAssembly memory and the
+  CPU copies of the atlas frames are gone. What changed:
+
+  | Before | Now |
+  |---|---|
+  | `Decal.getColor(x, y)` | gone |
+  | `Decal.bindStampApply`, `Decal.bindAtlas` (typed, engine internals) | gone |
+  | `renderer.maxDecalTileUploadsPerFrame` (32) | gone: nothing uploads |
+  | none | `particle.decalsMaxMegabytes` (128; 0 for no cap): past it a new tile takes the place of the farthest tile out of view, and with none to take the stamp is dropped (warned once) |
+  | `stayOnTheFloor`: held still for 16 frames after it lands | stamped on the frame it lands, gone the next |
+  | `Decal.stamp` in the particle worker: applied at once | queued like every thread's |
+  | A stamp from logic: drawn after the particle worker's next tick and an upload | drawn by the renderer's next frame |
+  | Stamp textures: a CPU copy of every atlas frame | the atlas, any frame |
+  | Save format 11, straight-alpha tiles | 12, premultiplied tiles read back from the GPU |
+  | Decals in a GPU-loss restart: kept | lost: the restart comes back with a clean floor, and a save made then carries none |
+
+  `Decal.stamp` keeps its keys and still returns the stamps queued. A tile wider than 2 048 pixels (`decalsTileSize` times
+  `decalsResolution`) is an error at load. Stamps sample the atlas the way particles do (its filter and mips) where the
+  kernel took the nearest texel, and the edge of a soft stamp comes out lighter (the right value for premultiplied
+  blending; the CPU path darkened it).
+- **The decal stats changed** (DX-GPUDECALS). Gone: the particle worker's `PARTICLES_STAMPED` and `DECAL_STAMP_MS`, the
+  renderer's `DECAL_TILES_DIRTY` and `DECAL_TILES_UPLOADED`. New, all the renderer's: `DECAL_STAMPS`,
+  `DECAL_LANDING_CANDIDATES`, `DECAL_PAGES`, `DECAL_PAGES_STAMPED`, `DECAL_PAGES_IN_FRAME`, `DECAL_TILES`,
+  `DECAL_TILES_DRAWN`, `DECAL_TILES_RECYCLED`, `DECAL_MB` and `DECAL_STAMPS_DROPPED`. The Performance tab's GPU row shows
+  three of them, and the bench tools that read the old ones follow.
 
 In v0.19.0 (since v0.18.0):
 
@@ -17,26 +187,6 @@ faults (spawns, despawns, loads, rays, bullets, queries, joints, the camera, pau
 scene that inherited the last one's state), angles that
 never reached Box2D, small casters' shadows on WebGL, lamps whose shadows came out in blocks, the lines at a repeated
 texture's repeats, an `.lpc` character's layers out of order, a long sound that drifted at a pitch other than 1. One unit set across the API: px, ms, px/s, px/s², radians.
-
-**What a game must change** (each in its item below):
-- Particles: one `ParticleEmitter.emit` (`emitGpu`, `emitFlat` and `emitZenithal` are gone); speeds in px/s, gravity
-  in px/s² (default 540), angles in radians, spin in rad/s; `maxParticles` is `maxParticlesPerThread`; a key `emit`
-  does not know throws.
-- Every angle is in radians: the camera's pitch, the sun, `Decal.stamp`'s rotation, a directional sheet's keys and
-  `startAngle`; `assets.shareNormalsWithinDegrees` is `shareNormalsWithinAngle`.
-- Sounds: `static audios` is `name: url` or `name: { src, channel, volume, pitch, loop }`, and
-  `SoundManager.play(name, x, y, z)` replaces the nine-argument `play`; a bus is a channel
-  (`DEFAULT_CHANNEL_COMPRESSOR`).
-- A decoration changes only through `Decoration`'s setters; `DecorationComponent` is no longer part of `WEED`.
-- `isItOnScreen` is gone from `Transform`, `SpriteRenderer`, `AdobeAnimComponent` and `LpcAnimComponent`: ask
-  `Camera.isOnScreen(x, y)` or listen with `onScreenEnter` and `onScreenExit`.
-- A baked atlas must be baked again (`assets.bigAtlas` is `{ data, image }`).
-- Saves of v0.18.0 and earlier do not load (format 11).
-- A game's files are ES modules that read the global `WEED`; a classic script by URL is not loaded any more.
-- The workers stay across a scene change, and with them the module state of the game's own files: reset it in
-  `create()`, or pass `new GameEngine({ keepWorkers: false })`.
-- Gone: the loader's own pieces of `SpriteSheetRegistry` and `Scene` (listed in their item), `GpuParticles` and
-  seven engine internals from `WEED`.
 
 **Measured against v0.18.0** (measure:all on GitHub's machines, 2026-12-14; each worker's own ms a frame, nothing drawn;
 Linux x64 / Linux ARM; - is better; scenes marked * changed with the release, their particles above all). The whole of
@@ -616,15 +766,6 @@ bundles carry the engine once: the production bundle is 1.56 MB instead of 2.4. 
 with sorted GPU particles keeps its sprites on WebGL, the bigAtlas packs the same on every load, tree crowns take their
 owner's light again.
 
-**What a game must change** (each in its item below):
-- `.lpc` files must be document version 4, every frame with its `tilt`: export them again from the generator.
-- An `assets.LpcCharacters` entry is an object, `{ url, excludedActions? }`.
-- `LpcAnimComponent.setDirection` is gone, and `play` and `setAsset` take no direction (`facing`, `facingFrom`,
-  `lookAt`). Saves holding its columns change.
-- Particles' `z` and `vz` are px of height, positive up: negate them, and divide by heightScaleY when it is not 1.
-- `Flash`'s `z` is a height, no longer a screen lift.
-- `Camera.worldToScreen` takes `z` third, so `out` is the fourth argument.
-
 **Measured against v0.17.0** (measure:all on GitHub's machines, 2026-12-10; each worker's own ms a frame, nothing drawn;
 Linux x64 / Linux ARM / Windows x64; - is better). The whole of it: `measures/2026-12-10-measure-v0-17-0-v0-18-0.json`.
 
@@ -759,15 +900,6 @@ and atlases of up to 1 048 575 frames on several pages. Faster: sprite and Adobe
 light every N frames (`lighting.updateInterval`), WebGPU's opaque pass and fewer uploads, Box2D's tree rebuild and step,
 far less garbage in the renderer and spatial. Pixi 8.23; three bundles instead of eight; WebGL the default backend; the
 bundles are built, no longer in git.
-
-**What a game must change** (each in its item below): animation frames follow a clock (`setAnimation` to another
-animation starts at frame 0; writing `animationSpeed` or `playbackRate` columns no longer changes speed;
-`AdobeAnimComponent.time` and `SpriteRenderer.animationFrame` are gone); `particle.deriveSpeed` moved with
-`RigidBody.speed`; the bundle file names (three bundles); the rendering keys DX-ONEPATH removed, renamed or turned into load
-errors, and `Sun.shadowAngleOffset` in degrees; saves are format 10 (earlier saves do not load); `Tween.to`'s
-`onComplete` is gone (`onTweenEnd`); `sendTo`, `emit`, `static messages` and message names are gone (`send`,
-`sendFast`); `lighting.shadowUpdateInterval` is `lighting.updateInterval`; `transform.parent` set at run time keeps the
-child where it is; `heightMap: { png, gray }` is `{ png, maxHeight }`.
 
 - **Sprite animations follow a clock** (DX-GPUANIM phase 1). A sprite's frame comes from the sim time since its
   animation started (`SpriteRenderer.animationStart`) at its rate (`animationRate`, frames a ms).

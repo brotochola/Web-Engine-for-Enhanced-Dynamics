@@ -86,9 +86,9 @@ The engine splits work across specialized workers. Hot frame data lives in typed
 | Worker                | Count | Primary job                                                             |
 | --------------------- | ----- | ----------------------------------------------------------------------- |
 | `spatial_worker`      | 1..N  | Spatial hash rebuilds and neighbor lists                                |
-| `physics` (classic)   | 1     | Box2D 3.2 WASM host (`box2dWasm` + `physicsHostImpl`), contacts, joints |
+| `physics`             | 1     | Box2D 3.2 WASM host (`box2dWasm` + `physicsHost`), contacts, joints     |
 | `logic_worker`        | 1..N  | Entity `tick()`, lifecycle, collision callbacks                         |
-| `particle_worker`     | 1     | Bullets, decorations, decals, navigation, visibility lists              |
+| `misc_worker`         | 1     | Bullets, decorations, decals, navigation, visibility lists              |
 | `pre_render_worker`   | 1     | Animation, Y-sorting, render queue assembly                             |
 | `pixi_worker`         | 1     | WebGL / WebGPU rendering on `OffscreenCanvas` (custom instancing)       |
 | `AudioMixerProcessor` | 1     | Real-time audio mixing on an AudioWorklet thread                        |

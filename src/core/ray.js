@@ -9,6 +9,7 @@ import { Grid } from './grid.js';
 import { rayPolygonIntersect } from '../util/utils.js';
 import { MAX_POLYGON_VERTICES, ShapeType } from '../util/configDefaults.js';
 import { ChainPoints } from './chainPoints.js';
+import { NORMAL, surfaceNormal } from './rayNormal.js';
 import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 // The ray being traced, and the hits, live in typed arrays (E-85). _traverseGrid,
@@ -27,7 +28,9 @@ const RAY_DIR_Y = 3;
 const RAY_LEN = 4;
 const RAY_TO_X = 5; // where the traversal stops
 const RAY_TO_Y = 6;
-const RAY_MAX = 7; // _traverseGrid: farthest hit kept; _checkCellEntities: the closest hit so far
+// _traverseGrid: farthest hit kept (Infinity: the ray's length bounds the shape tests, which meet a hit at its end, as Box2D's
+// cast does: N-683); _checkCellEntities: the closest hit so far
+const RAY_MAX = 7;
 const RAY_SHAPE_MAX = 8; // the bound of one shape test
 // Infinity for the branches that almost never run (an axis-aligned ray). The global `Infinity` in a
 // branch that never ran is a load without feedback, and TurboFan then boxed the double the other
@@ -40,8 +43,12 @@ const TRAVERSE_HIT = new Int32Array(2);
 const TRAVERSE_DIST = new Float64Array(1);
 const SHAPE_DIST = new Float64Array(1);
 const CIRCLE_CENTER = new Float64Array(2);
-// The grid cell a ray from outside the grid enters it in (_enterGrid).
-const ENTRY_CELL = new Int32Array(2);
+// A skinned polygon's test (_roundedPolygonRayDistance): the ray in the polygon's frame (origin x, y, direction x, y), the
+// skin, the ray's length, written once an entity; the distance comes back in ROUND_HIT, a corner's in ROUND_ARC. No call
+// on its way takes a double: the test is too big to inline, and a call TurboFan does not inline boxes each double.
+const ROUND = new Float64Array(8);
+const ROUND_HIT = 6;
+const ROUND_ARC = 7;
 
 /** hasLineOfSight's linecast writes here, not in the borrowed result a game may be reading. */
 const SIGHT_RESULT = { blocked: false, entityIndex: -1, distance: Infinity };
@@ -50,10 +57,19 @@ const SIGHT_RESULT = { blocked: false, entityIndex: -1, distance: Infinity };
 const TOP_FAR = new Float64Array(1);
 
 /**
+ * N-689: the query's own layers (Box2D's categoryBits, default 1: layer 0), written by each public method: a hit counts only
+ * when the target's Collider.collisionMask takes one of them, as Box2D's queries test it (b2ShouldQueryCollide). Tested on
+ * a hit, not on each candidate: the walks and the kernel load the target's mask only for a shape the ray meets.
+ */
+const QUERY_CATEGORY = new Int32Array(1);
+
+/**
  * Ray - Static class for raycasting against entities in the spatial grid
  *
  * All methods accept an optional `mask` parameter (Uint32 bitmask, default 0xFFFFFFFF).
- * Only entities whose collisionLayer bit is set in the mask are considered.
+ * Only entities whose collisionLayer bit is set in the mask are considered. Each also takes, last, an optional `category`:
+ * the query's own layers (Box2D's categoryBits, default 1, layer 0). A collider is hit only when its collisionMask takes one
+ * of them, as Box2D's queries test both ways (N-689); 0 sees nothing, as a mask of 0 does.
  * Object/array-returning methods use borrowed static results by default; pass
  * the optional `out` argument when you need to keep a result across later Ray calls.
  *
@@ -102,6 +118,8 @@ export class Ray {
     hitX: 0,
     hitY: 0,
     fixtureIndex: -1,
+    normalX: 0,
+    normalY: 0,
   };
   static _lastFixtureIndex = -1;
   static _tempLinecastResult = {
@@ -115,6 +133,11 @@ export class Ray {
   static _castKernel = null;
   static _kernelTable = 0;
   static _kernelLane = new Float64Array(8);
+  /**
+   * Box2D's linear slop, px (0.005 m: physics.lengthUnitsPerMeter / 200; each worker sets it): its ray meets a polygon's
+   * skin (Collider.radius) this far inside, never less far out than this from the polygon (b2ShapeCast's target).
+   */
+  static _skinSlop = 0.5;
   static _tempHitsArray = []; // Reusable array for castAll
   /** castAll's result objects, kept across calls (the borrowed array is cut to each call's count). */
   static _tempHitSlots = [];
@@ -194,7 +217,8 @@ export class Ray {
    * @param {number} mask - Collision layer bitmask (default 0xFFFFFFFF = hit all layers)
    * @returns {number} Entity index or -1
    */
-  static cast(xFrom, yFrom, xTo, yTo, maxDist = INF, mask = 0xFFFFFFFF) {
+  static cast(xFrom, yFrom, xTo, yTo, maxDist = INF, mask = 0xFFFFFFFF, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = xFrom;
     ray[RAY_Y] = yFrom;
@@ -217,7 +241,8 @@ export class Ray {
    * Cast with pre-normalized unit dir + length (skip sqrt).
    * @param {number} maxDist must be finite and > 0
    */
-  static castDir(x, y, dirX, dirY, maxDist, mask = 0xFFFFFFFF) {
+  static castDir(x, y, dirX, dirY, maxDist, mask = 0xFFFFFFFF, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = x;
     ray[RAY_Y] = y;
@@ -287,13 +312,12 @@ export class Ray {
 
   /**
    * The first entity on the ray in RAY (origin, unit direction, length, end), or -1: _closestHit with no exclusions,
-   * the farthest hit kept the ray's length (CR-25: the DDA walk written once).
+   * no farther hit kept than the ray's length, which each shape test holds to, inclusive (CR-25: the DDA walk written once).
    */
   static _castUnitDir(mask) {
-    RAY[RAY_MAX] = RAY[RAY_LEN];
+    RAY[RAY_MAX] = INF;
     Ray._closestHit(null, mask, -1, -1);
-    const hit = TRAVERSE_HIT[0];
-    return hit !== -1 && TRAVERSE_DIST[0] !== 0 ? hit : -1;
+    return TRAVERSE_HIT[0];
   }
 
   /**
@@ -309,7 +333,8 @@ export class Ray {
    * @param {Object} [out] - Optional stable output object. Defaults to a borrowed static object.
    * @param {number} [excludeEntity=-1] - Entity index to ignore (shooter).
    * @returns {Object} { hit, entityIndex, distance, hitX, hitY, fixtureIndex }
-   *   fixtureIndex is the closest ColliderFixture, or -1 if the hit is the primary shape.
+   *   fixtureIndex is the closest ColliderFixture, or -1 if the hit is the primary shape. The surface's normal at the hit:
+   *   Ray.hitNormal(result).
    *   Borrowed by default: consume immediately or pass `out` if you need to store it.
    *
    * @example
@@ -319,7 +344,8 @@ export class Ray {
    *     damageEntity(result.entityIndex);
    *   }
    */
-  static castWithInfo(xFrom, yFrom, xTo, yTo, maxDist = INF, mask = 0xFFFFFFFF, out = null, excludeEntity = -1) {
+  static castWithInfo(xFrom, yFrom, xTo, yTo, maxDist = INF, mask = 0xFFFFFFFF, out = null, excludeEntity = -1, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = xFrom;
     ray[RAY_Y] = yFrom;
@@ -378,6 +404,7 @@ export class Ray {
     ray[RAY_DIR_X] = dirX;
     ray[RAY_DIR_Y] = dirY;
     ray[RAY_LEN] = rayLength;
+    ray[RAY_MAX] = INF; // not maxDist: a hit at its length (a ray as long as maxDist) is a hit
     Ray._closestHit(null, mask, excludeEntity ?? -1, -1);
 
     const hitE = TRAVERSE_HIT[0];
@@ -392,6 +419,32 @@ export class Ray {
     }
 
     return info;
+  }
+
+  /**
+   * The unit normal of the surface at a castWithInfo hit, pointing out of the shape, as Box2D's castRayClosest gives it (a
+   * circle's radius, a box's or a polygon's side, a skin's rounded corner, a chain edge's outer side), into
+   * hit.normalX, hit.normalY; 0, 0 on a miss. Asked of the hit, not given by castWithInfo: working it out in every cast
+   * cost castWithInfo 16 to 24 % (DX-GRIDQUERY). Ask before the entity moves (the same tick).
+   * @param {Object} hit a castWithInfo result (its entityIndex, fixtureIndex, hitX, hitY)
+   * @returns {Object} hit, its normalX and normalY set
+   *
+   * @example
+   *   const r = Ray.castWithInfo(gun.x, gun.y, targetX, targetY);
+   *   if (r.hit) bounce(Ray.hitNormal(r).normalX, r.normalY);
+   */
+  static hitNormal(hit) {
+    if (hit.hit) {
+      NORMAL[0] = hit.hitX;
+      NORMAL[1] = hit.hitY;
+      surfaceNormal(hit.entityIndex, hit.fixtureIndex);
+      hit.normalX = NORMAL[0];
+      hit.normalY = NORMAL[1];
+    } else {
+      hit.normalX = 0;
+      hit.normalY = 0;
+    }
+    return hit;
   }
 
   /**
@@ -415,7 +468,8 @@ export class Ray {
    *     enemy.shoot(player);
    *   }
    */
-  static linecast(x1, y1, x2, y2, excludeEntities = null, mask = 0xFFFFFFFF, out = null) {
+  static linecast(x1, y1, x2, y2, excludeEntities = null, mask = 0xFFFFFFFF, out = null, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = x1;
     ray[RAY_Y] = y1;
@@ -463,7 +517,8 @@ export class Ray {
    * Caller must pass unit (dirX,dirY) and rayLength > 0.
    * `excludeEntities` may be a Set, an array, or a single entity index (number).
    */
-  static linecastDir(x1, y1, dirX, dirY, rayLength, excludeEntities = null, mask = 0xFFFFFFFF, out = null) {
+  static linecastDir(x1, y1, dirX, dirY, rayLength, excludeEntities = null, mask = 0xFFFFFFFF, out = null, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = x1;
     ray[RAY_Y] = y1;
@@ -518,7 +573,7 @@ export class Ray {
    */
   static _linecastFromRay(excludeEntities, mask, result, excludeA, excludeB) {
     const ray = RAY;
-    ray[RAY_MAX] = ray[RAY_LEN];
+    ray[RAY_MAX] = INF;
     Ray._closestHit(excludeEntities, mask, excludeA, excludeB);
     const hitE = TRAVERSE_HIT[0];
     if (hitE !== -1) {
@@ -577,7 +632,7 @@ export class Ray {
     ray[RAY_LEN] = rayLength;
     ray[RAY_TO_X] = x2;
     ray[RAY_TO_Y] = y2;
-    ray[RAY_MAX] = rayLength;
+    ray[RAY_MAX] = INF;
     Ray._closestHit(null, mask, entityIndexA, entityIndexB);
 
     const hitE = TRAVERSE_HIT[0];
@@ -589,7 +644,8 @@ export class Ray {
     return result;
   }
 
-  static linecastBetweenEntities(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, out = null) {
+  static linecastBetweenEntities(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, out = null, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     // Small, like the casts (E-90): a try/finally here took inlining budget from the casts that
     // game code calls beside it.
     return Ray.collectDetailedStats
@@ -614,7 +670,8 @@ export class Ray {
    * @param {number} entityIndexB - Target entity index
    * @returns {boolean} true if clear line of sight, false if blocked
    */
-  static hasLineOfSight(entityIndexA, entityIndexB, mask = 0xFFFFFFFF) {
+  static hasLineOfSight(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     return Ray.collectDetailedStats
       ? Ray._hasLineOfSightTimed(entityIndexA, entityIndexB, mask | 0)
       : Ray._hasLineOfSightImpl(entityIndexA, entityIndexB, mask | 0);
@@ -637,7 +694,7 @@ export class Ray {
    */
   static _hasLineOfSightImpl(entityIndexA, entityIndexB, mask) {
     const kernel = Ray._sightKernel;
-    if (kernel !== null) return kernel(Ray._kernelTable, entityIndexA, entityIndexB, mask) !== 0;
+    if (kernel !== null) return kernel(Ray._kernelTable, entityIndexA, entityIndexB, mask, QUERY_CATEGORY[0]) !== 0;
     return !Ray._linecastBetweenEntitiesImpl(entityIndexA, entityIndexB, mask, SIGHT_RESULT).blocked;
   }
 
@@ -652,8 +709,8 @@ export class Ray {
    * @returns {Object} { blocked: boolean, entityIndex: number (-1 if clear), distance: number }
    *   Borrowed by default: consume immediately or pass `out` if you need to store it.
    */
-  static getLineOfSightInfo(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, out = null) {
-    return Ray.linecastBetweenEntities(entityIndexA, entityIndexB, mask, out);
+  static getLineOfSightInfo(entityIndexA, entityIndexB, mask = 0xFFFFFFFF, out = null, category = 1) {
+    return Ray.linecastBetweenEntities(entityIndexA, entityIndexB, mask, out, category);
   }
 
   /**
@@ -679,7 +736,8 @@ export class Ray {
    *     spawnBulletHole(hit.hitX, hit.hitY);
    *   }
    */
-  static castAll(xFrom, yFrom, xTo, yTo, maxDist = INF, maxHits = 10, mask = 0xFFFFFFFF, out = null) {
+  static castAll(xFrom, yFrom, xTo, yTo, maxDist = INF, maxHits = 10, mask = 0xFFFFFFFF, out = null, category = 1) {
+    QUERY_CATEGORY[0] = category | 0;
     const ray = RAY;
     ray[RAY_X] = xFrom;
     ray[RAY_Y] = yFrom;
@@ -743,55 +801,44 @@ export class Ray {
     const gridCols = Grid.gridWidth;
     const gridRows = Grid.gridHeight;
     const cellSize = Grid.cellSize;
+    const lastCol = gridCols - 1;
+    const lastRow = gridRows - 1;
 
-    let startCellX = Math.floor(xFrom * invCellSize);
-    let startCellY = Math.floor(yFrom * invCellSize);
-    if (startCellX < 0 || startCellX >= gridCols || startCellY < 0 || startCellY >= gridRows) {
-      if (Ray._enterGrid(rayLength)) {
-        startCellX = ENTRY_CELL[0];
-        startCellY = ENTRY_CELL[1];
-      }
-    }
-    const endCellX = Math.floor(xTo * invCellSize);
-    const endCellY = Math.floor(yTo * invCellSize);
+    // The walk keeps to the grid, as _traverseGrid's (N-679).
+    let currentCellX = Math.floor(xFrom * invCellSize);
+    let currentCellY = Math.floor(yFrom * invCellSize);
+    currentCellX = currentCellX > 0 ? (currentCellX < lastCol ? currentCellX : lastCol) : 0;
+    currentCellY = currentCellY > 0 ? (currentCellY < lastRow ? currentCellY : lastRow) : 0;
+    let endCellX = Math.floor(xTo * invCellSize);
+    let endCellY = Math.floor(yTo * invCellSize);
+    endCellX = endCellX > 0 ? (endCellX < lastCol ? endCellX : lastCol) : 0;
+    endCellY = endCellY > 0 ? (endCellY < lastRow ? endCellY : lastRow) : 0;
 
     const stepX = dirX >= 0 ? 1 : -1;
     const stepY = dirY >= 0 ? 1 : -1;
+    const lastX = stepX > 0 ? lastCol : 0;
+    const lastY = stepY > 0 ? lastRow : 0;
 
-    let tMaxX, tMaxY;
-    if (dirX !== 0) {
-      const nextBoundaryX = (stepX > 0 ? startCellX + 1 : startCellX) * cellSize;
+    let tMaxX = INF;
+    if (dirX !== 0 && currentCellX !== lastX) {
+      const nextBoundaryX = (stepX > 0 ? currentCellX + 1 : currentCellX) * cellSize;
       tMaxX = Math.abs((nextBoundaryX - xFrom) / dirX);
-    } else {
-      tMaxX = INF;
     }
-
-    if (dirY !== 0) {
-      const nextBoundaryY = (stepY > 0 ? startCellY + 1 : startCellY) * cellSize;
+    let tMaxY = INF;
+    if (dirY !== 0 && currentCellY !== lastY) {
+      const nextBoundaryY = (stepY > 0 ? currentCellY + 1 : currentCellY) * cellSize;
       tMaxY = Math.abs((nextBoundaryY - yFrom) / dirY);
-    } else {
-      tMaxY = INF;
     }
 
     const tDeltaX = dirX !== 0 ? cellSize / Math.abs(dirX) : INF;
     const tDeltaY = dirY !== 0 ? cellSize / Math.abs(dirY) : INF;
 
-    let currentCellX = startCellX;
-    let currentCellY = startCellY;
     const maxSteps = gridCols + gridRows;
     let steps = 0;
 
     // H1: keep at most hitCap closest hits; stop DDA once farthest kept <= cell exit.
     while (steps++ < maxSteps) {
-      if (
-        currentCellX >= 0 &&
-        currentCellX < gridCols &&
-        currentCellY >= 0 &&
-        currentCellY < gridRows
-      ) {
-        const cellIndex = currentCellY * gridCols + currentCellX;
-        Ray._collectCellHitsTopN(cellIndex, mask, hitCap);
-      }
+      Ray._collectCellHitsTopN(currentCellY * gridCols + currentCellX, mask, hitCap);
 
       const cellExit = tMaxX < tMaxY ? tMaxX : tMaxY;
       if (Ray._tempAllHitsCount >= hitCap && TOP_FAR[0] <= cellExit) {
@@ -801,13 +848,15 @@ export class Ray {
       if (currentCellX === endCellX && currentCellY === endCellY) {
         break;
       }
+      // The grid's last cell that way on both axes: nothing past it.
+      if (cellExit === INF) break;
 
       if (tMaxX < tMaxY) {
         currentCellX += stepX;
-        tMaxX += tDeltaX;
+        tMaxX = currentCellX === lastX ? INF : tMaxX + tDeltaX;
       } else {
         currentCellY += stepY;
-        tMaxY += tDeltaY;
+        tMaxY = currentCellY === lastY ? INF : tMaxY + tDeltaY;
       }
     }
 
@@ -851,40 +900,6 @@ export class Ray {
   }
 
   /**
-   * Internal: the cell in which the ray in RAY, which starts outside the grid, enters it, into ENTRY_CELL. The walks
-   * begin there: their steps are as many as a ray inside can need, and cell by cell from far off they ran out on the way.
-   * @param {number} maxDist the ray's length
-   * @returns {boolean} false when it ends before the grid or passes it by: nothing in it to walk
-   * @private
-   */
-  static _enterGrid(maxDist) {
-    const cols = Grid.gridWidth;
-    const rows = Grid.gridHeight;
-    const x = RAY[RAY_X];
-    const y = RAY[RAY_Y];
-    const dirX = RAY[RAY_DIR_X];
-    const dirY = RAY[RAY_DIR_Y];
-    const right = cols * Grid.cellSize;
-    const bottom = rows * Grid.cellSize;
-    // The stretch of the ray inside the world's columns, and inside its rows.
-    let near = 0;
-    let far = maxDist;
-    if (dirX !== 0) {
-      near = Math.max(near, (dirX > 0 ? -x : right - x) / dirX);
-      far = Math.min(far, (dirX > 0 ? right - x : -x) / dirX);
-    } else if (x < 0 || x >= right) return false;
-    if (dirY !== 0) {
-      near = Math.max(near, (dirY > 0 ? -y : bottom - y) / dirY);
-      far = Math.min(far, (dirY > 0 ? bottom - y : -y) / dirY);
-    } else if (y < 0 || y >= bottom) return false;
-    if (near > far) return false;
-    // Held to the grid: at its edge the rounding may fall on either side.
-    ENTRY_CELL[0] = Math.min(cols - 1, Math.max(0, Math.floor((x + dirX * near) * Grid.invCellSize)));
-    ENTRY_CELL[1] = Math.min(rows - 1, Math.max(0, Math.floor((y + dirY * near) * Grid.invCellSize)));
-    return true;
-  }
-
-  /**
    * The closest hit on the ray in RAY (origin, unit direction, length, end, and RAY_MAX, the farthest one kept), to
    * TRAVERSE_HIT and TRAVERSE_DIST: by the kernel (E-614, wasm/rayCast.c) where it is connected, in the logic workers and
    * the custom workers; by the same walk in JavaScript on the page, in a scene without a grid, and for a ray that leaves
@@ -899,7 +914,7 @@ export class Ray {
     }
     const lane = Ray._kernelLane;
     for (let k = 0; k <= RAY_MAX; k++) lane[k] = RAY[k];
-    const hit = kernel(Ray._kernelTable, lane.byteOffset, mask, excludeA, excludeB);
+    const hit = kernel(Ray._kernelTable, lane.byteOffset, mask, excludeA, excludeB, QUERY_CATEGORY[0]);
     TRAVERSE_HIT[0] = hit;
     TRAVERSE_DIST[0] = lane[RAY_MAX];
     TRAVERSE_HIT[1] = hit !== -1 && Collider.fixtureCount[hit] > 0 ? Ray._fixtureHit(hit) : -1;
@@ -932,41 +947,40 @@ export class Ray {
     const gridCols = Grid.gridWidth;
     const gridRows = Grid.gridHeight;
     const cellSize = Grid.cellSize;
+    const lastCol = gridCols - 1;
+    const lastRow = gridRows - 1;
 
-    let startCellX = Math.floor(xFrom * invCellSize);
-    let startCellY = Math.floor(yFrom * invCellSize);
-    if (startCellX < 0 || startCellX >= gridCols || startCellY < 0 || startCellY >= gridRows) {
-      if (Ray._enterGrid(maxDist)) {
-        startCellX = ENTRY_CELL[0];
-        startCellY = ENTRY_CELL[1];
-      }
-    }
-    const endCellX = Math.floor(xTo * invCellSize);
-    const endCellY = Math.floor(yTo * invCellSize);
+    // The walk keeps to the grid. A body outside the world rectangle is listed in the border cells its box is held to (the
+    // spatial workers bin it so), so the cells of a ray's way held to the grid are the ones it can meet anything in: outside
+    // the world the walk goes along the border cells, and finds such a body as Box2D's casts do (N-679). NaN is cell 0.
+    let currentCellX = Math.floor(xFrom * invCellSize);
+    let currentCellY = Math.floor(yFrom * invCellSize);
+    currentCellX = currentCellX > 0 ? (currentCellX < lastCol ? currentCellX : lastCol) : 0;
+    currentCellY = currentCellY > 0 ? (currentCellY < lastRow ? currentCellY : lastRow) : 0;
+    let endCellX = Math.floor(xTo * invCellSize);
+    let endCellY = Math.floor(yTo * invCellSize);
+    endCellX = endCellX > 0 ? (endCellX < lastCol ? endCellX : lastCol) : 0;
+    endCellY = endCellY > 0 ? (endCellY < lastRow ? endCellY : lastRow) : 0;
 
     const stepX = dirX >= 0 ? 1 : -1;
     const stepY = dirY >= 0 ? 1 : -1;
+    // The grid's last column and row the way the ray goes: from there on that axis has no next cell (Infinity).
+    const lastX = stepX > 0 ? lastCol : 0;
+    const lastY = stepY > 0 ? lastRow : 0;
 
-    let tMaxX, tMaxY;
-    if (dirX !== 0) {
-      const nextBoundaryX = (stepX > 0 ? startCellX + 1 : startCellX) * cellSize;
+    let tMaxX = INF;
+    if (dirX !== 0 && currentCellX !== lastX) {
+      const nextBoundaryX = (stepX > 0 ? currentCellX + 1 : currentCellX) * cellSize;
       tMaxX = Math.abs((nextBoundaryX - xFrom) / dirX);
-    } else {
-      tMaxX = INF;
     }
-
-    if (dirY !== 0) {
-      const nextBoundaryY = (stepY > 0 ? startCellY + 1 : startCellY) * cellSize;
+    let tMaxY = INF;
+    if (dirY !== 0 && currentCellY !== lastY) {
+      const nextBoundaryY = (stepY > 0 ? currentCellY + 1 : currentCellY) * cellSize;
       tMaxY = Math.abs((nextBoundaryY - yFrom) / dirY);
-    } else {
-      tMaxY = INF;
     }
 
     const tDeltaX = dirX !== 0 ? cellSize / Math.abs(dirX) : INF;
     const tDeltaY = dirY !== 0 ? cellSize / Math.abs(dirY) : INF;
-
-    let currentCellX = startCellX;
-    let currentCellY = startCellY;
 
     let closestHit = -1;
     let closestDist = maxDist;
@@ -976,27 +990,19 @@ export class Ray {
     let steps = 0;
 
     while (steps++ < maxSteps) {
-      if (
-        currentCellX >= 0 &&
-        currentCellX < gridCols &&
-        currentCellY >= 0 &&
-        currentCellY < gridRows
-      ) {
-        const cellIndex = currentCellY * gridCols + currentCellX;
+      ray[RAY_MAX] = closestDist;
+      Ray._checkCellEntities(currentCellY * gridCols + currentCellX, excludeEntities, rayMask, excludeA, excludeB);
 
-        ray[RAY_MAX] = closestDist;
-        Ray._checkCellEntities(cellIndex, excludeEntities, rayMask, excludeA, excludeB);
-
-        const hitE = CELL_HIT[0];
-        if (hitE !== -1) {
-          closestHit = hitE;
-          closestDist = CELL_HIT_DIST[0];
-          closestFi = CELL_HIT[1];
-        }
+      const hitE = CELL_HIT[0];
+      if (hitE !== -1) {
+        closestHit = hitE;
+        closestDist = CELL_HIT_DIST[0];
+        closestFi = CELL_HIT[1];
       }
 
       // EARLY-OUT: spatial workers insert entities into every cell their AABB
-      // overlaps, so any hit at t < exit-of-current-cell is already found.
+      // overlaps, so any hit at t < exit-of-current-cell is already found. In the grid's last cell both ways, the exit is
+      // Infinity: nothing past it.
       if (closestDist <= (tMaxX < tMaxY ? tMaxX : tMaxY)) {
         break;
       }
@@ -1007,10 +1013,10 @@ export class Ray {
 
       if (tMaxX < tMaxY) {
         currentCellX += stepX;
-        tMaxX += tDeltaX;
+        tMaxX = currentCellX === lastX ? INF : tMaxX + tDeltaX;
       } else {
         currentCellY += stepY;
-        tMaxY += tDeltaY;
+        tMaxY = currentCellY === lastY ? INF : tMaxY + tDeltaY;
       }
     }
 
@@ -1040,7 +1046,8 @@ export class Ray {
 
   /**
    * _shapeRayDistance for a circle: rayCircleIntersect (util/utils.js) on the ray in RAY, its math
-   * copied here so no call takes the ray's doubles (rayShapeParity.test.js holds them equal).
+   * copied here so no call takes the ray's doubles (rayShapeParity.test.js holds them equal). A ray that starts inside
+   * meets the circle at 0, as every shape test: Box2D's initial overlap, which the closest casts pass over (N-679).
    * @private
    */
   static _circleRayDistance(entityIndex) {
@@ -1068,7 +1075,10 @@ export class Ray {
 
     const radiusSq = radius * radius;
     const projection = toCircleX * dirX + toCircleY * dirY;
-    if (projection < 0) return;
+    if (projection < 0) {
+      if (distToCircleSq < radiusSq) SHAPE_DIST[0] = 0;
+      return;
+    }
 
     const closestX = rayX + dirX * projection;
     const closestY = rayY + dirY * projection;
@@ -1078,8 +1088,8 @@ export class Ray {
     if (distSq > radiusSq) return;
 
     const distance = projection - Math.sqrt(radiusSq - distSq);
-    if (distance > maxDist || distance < 0) return;
-    SHAPE_DIST[0] = distance;
+    if (distance > maxDist) return;
+    SHAPE_DIST[0] = distance < 0 ? 0 : distance;
   }
 
   /**
@@ -1142,8 +1152,8 @@ export class Ray {
     const tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4));
     if (tmax < 0 || tmin > tmax) return;
 
-    // NaN (a ray along an edge) is neither: a miss.
-    const distance = tmin >= 0 ? tmin : tmax;
+    // 0 from inside; NaN (a ray along an edge) is neither: a miss.
+    const distance = tmin >= 0 ? tmin : tmax >= 0 ? 0 : -1;
     if (distance > maxDist || distance < 0) return;
     SHAPE_DIST[0] = distance;
   }
@@ -1156,8 +1166,17 @@ export class Ray {
     );
   }
 
-  /** @private _shapeRayDistance for a polygon, single or compound (one convex ColliderFixture each). */
+  /**
+   * _shapeRayDistance for a polygon, single or compound (one convex ColliderFixture each), with its skin (Collider.radius:
+   * Box2D's rounded border, which Box2D's ray meets its linear slop inside: _skinSlop). A compound body's piece that holds
+   * the ray's start is passed over for a farther piece, as Box2D's closest cast passes each shape met at 0 (N-679).
+   * @private
+   */
   static _polygonRayDistance(entityIndex) {
+    if (Collider.radius[entityIndex] > 0) {
+      Ray._roundedPolygonRayDistance(entityIndex);
+      return;
+    }
     const ray = RAY;
     const rayX = ray[RAY_X];
     const rayY = ray[RAY_Y];
@@ -1196,7 +1215,8 @@ export class Ray {
               vx, vy, nx, ny,
               count, base, rayLength
             );
-            if (d >= 0 && (best < 0 || d < best)) {
+            // The nearest piece met past the start; a piece that holds the start (0) only when no other is met.
+            if (d > 0 ? best <= 0 || d < best : d === 0 && best < 0) {
               best = d;
               bestFi = fi;
             }
@@ -1222,6 +1242,216 @@ export class Ray {
       count, base, rayLength
     );
   }
+  /**
+   * _polygonRayDistance for a polygon with a skin (Collider.radius: Box2D's rounded border), its own copy so the plain
+   * polygons' test stays as small as it was (N-679). Box2D's ray meets the border at max(slop, radius - slop) from the
+   * core (its shape cast's target), slop its linear slop (Ray._skinSlop).
+   * @private
+   */
+  static _roundedPolygonRayDistance(entityIndex) {
+    const ray = RAY;
+    const rayX = ray[RAY_X];
+    const rayY = ray[RAY_Y];
+    const dirX = ray[RAY_DIR_X];
+    const dirY = ray[RAY_DIR_Y];
+    const rayLength = ray[RAY_SHAPE_MAX];
+    const out = SHAPE_DIST;
+    const ox = Collider.offsetX[entityIndex] || 0;
+    const oy = Collider.offsetY[entityIndex] || 0;
+    const c = Transform.rotC ? Transform.rotC[entityIndex] : 1;
+    const s = Transform.rotS ? Transform.rotS[entityIndex] : 0;
+    const entityX = Transform.x[entityIndex] + c * ox - s * oy;
+    const entityY = Transform.y[entityIndex] + s * ox + c * oy;
+    const radius = Collider.radius[entityIndex];
+    const slop = Ray._skinSlop;
+    // The ray in the polygon's frame, as rayRoundedPolygonIntersect (tests/reference/roundedPolygonRay.mjs) turns it: the same arithmetic, so the
+    // same distances (rayShapeParity.test.js).
+    const round = ROUND;
+    const dx = rayX - entityX;
+    const dy = rayY - entityY;
+    round[0] = c * dx + s * dy;
+    round[1] = -s * dx + c * dy;
+    round[2] = c * dirX + s * dirY;
+    round[3] = -s * dirX + c * dirY;
+    round[4] = radius - slop > slop ? radius - slop : slop;
+    round[5] = rayLength;
+    const fixtureCount = Collider.fixtureCount ? Collider.fixtureCount[entityIndex] : 0;
+    if (fixtureCount > 0 && ColliderFixture.active) {
+      let best = -1;
+      let bestFi = -1;
+      const fxActive = ColliderFixture.active;
+      const fxNext = ColliderFixture.next;
+      const fxVertCount = ColliderFixture.vertCount;
+      const vx = ColliderFixture.vertexX;
+      const vy = ColliderFixture.vertexY;
+      const nx = ColliderFixture.normalX;
+      const ny = ColliderFixture.normalY;
+      const fxMax = ColliderFixture.maxCount | 0;
+      let fi = ColliderFixture.headOf(entityIndex);
+      let guard = 0;
+      while (fi !== 0xffff && guard++ < fxMax) {
+        if (fxActive[fi]) {
+          const count = fxVertCount[fi] | 0;
+          if (count >= 3) {
+            Ray._roundedPieceDistance(vx, vy, nx, ny, count, fi * MAX_POLYGON_VERTICES);
+            const d = round[ROUND_HIT];
+            // The nearest piece met past the start; a piece that holds the start (0) only when no other is met.
+            if (d > 0 ? best <= 0 || d < best : d === 0 && best < 0) {
+              best = d;
+              bestFi = fi;
+            }
+          }
+        }
+        fi = fxNext[fi];
+      }
+      Ray._lastFixtureIndex = bestFi;
+      out[0] = best;
+      return;
+    }
+    const count = Collider.polyCount[entityIndex];
+    if (count < 3) {
+      out[0] = -1;
+      return;
+    }
+    Ray._roundedPieceDistance(
+      Collider.polyVertexX, Collider.polyVertexY, Collider.polyNormalX, Collider.polyNormalY,
+      count, entityIndex * MAX_POLYGON_VERTICES
+    );
+    out[0] = round[ROUND_HIT];
+  }
+
+  /**
+   * rayRoundedPolygonIntersect (tests/reference/roundedPolygonRay.mjs) on the ray in ROUND (the polygon's frame), its math copied: one convex
+   * piece (count >= 3 corners from base) with the skin, the distance to ROUND_HIT (-1: a miss).
+   * @private
+   */
+  static _roundedPieceDistance(vx, vy, nx, ny, count, base) {
+    const round = ROUND;
+    const ox = round[0];
+    const oy = round[1];
+    const rdx = round[2];
+    const rdy = round[3];
+    const skin = round[4];
+    let tEnter = 0;
+    let tExit = round[5];
+    let side = -1;
+    for (let i = 0; i < count; i++) {
+      const nnx = nx[base + i];
+      const nny = ny[base + i];
+      const denom = rdx * nnx + rdy * nny;
+      const numer = (ox - vx[base + i]) * nnx + (oy - vy[base + i]) * nny - skin;
+      if (denom > 1e-12) {
+        const t = -numer / denom;
+        if (t < tExit) tExit = t;
+      } else if (denom < -1e-12) {
+        const t = -numer / denom;
+        if (t > tEnter) {
+          tEnter = t;
+          side = i;
+        }
+      } else if (numer > 0) {
+        round[ROUND_HIT] = -1;
+        return;
+      }
+      if (tEnter > tExit) {
+        round[ROUND_HIT] = -1;
+        return;
+      }
+    }
+    if (side < 0) {
+      Ray._roundedFromInside(vx, vy, nx, ny, count, base);
+      return;
+    }
+    const i0 = base + side;
+    const i1 = base + (side + 1 < count ? side + 1 : 0);
+    const ex = vx[i1] - vx[i0];
+    const ey = vy[i1] - vy[i0];
+    const along = (ox + rdx * tEnter - vx[i0]) * ex + (oy + rdy * tEnter - vy[i0]) * ey;
+    if (along >= 0 && along <= ex * ex + ey * ey) {
+      round[ROUND_HIT] = tEnter;
+      return;
+    }
+    Ray._roundedCorner(vx, vy, along < 0 ? i0 : i1);
+    round[ROUND_HIT] = round[ROUND_ARC];
+  }
+
+  /**
+   * roundedPolygonFromInside (tests/reference/roundedPolygonRay.mjs) on the ray in ROUND, its math copied: the start is inside the piece with its
+   * sides moved out by the skin; 0 within the skin of the piece, else the nearest corner's arc ahead, to ROUND_HIT.
+   * @private
+   */
+  static _roundedFromInside(vx, vy, nx, ny, count, base) {
+    const round = ROUND;
+    const ox = round[0];
+    const oy = round[1];
+    const skin = round[4];
+    let nearestSq = -1;
+    for (let i = 0; i < count; i++) {
+      const i0 = base + i;
+      const i1 = base + (i + 1 < count ? i + 1 : 0);
+      if ((ox - vx[i0]) * nx[i0] + (oy - vy[i0]) * ny[i0] <= 0) continue;
+      const ex = vx[i1] - vx[i0];
+      const ey = vy[i1] - vy[i0];
+      const lenSq = ex * ex + ey * ey;
+      let u = lenSq > 0 ? ((ox - vx[i0]) * ex + (oy - vy[i0]) * ey) / lenSq : 0;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const px = ox - (vx[i0] + ex * u);
+      const py = oy - (vy[i0] + ey * u);
+      const dSq = px * px + py * py;
+      if (nearestSq < 0 || dSq < nearestSq) nearestSq = dSq;
+    }
+    if (nearestSq <= skin * skin) {
+      round[ROUND_HIT] = 0;
+      return;
+    }
+    let best = -1;
+    for (let i = 0; i < count; i++) {
+      Ray._roundedCorner(vx, vy, base + i);
+      const d = round[ROUND_ARC];
+      if (d >= 0 && (best < 0 || d < best)) best = d;
+    }
+    round[ROUND_HIT] = best;
+  }
+
+  /**
+   * rayCircleIntersect (util/utils.js) on the ray in ROUND against the corner (vx[i], vy[i]) rounded by the skin, its
+   * math copied, to ROUND_ARC.
+   * @private
+   */
+  static _roundedCorner(vx, vy, i) {
+    const round = ROUND;
+    const rayX = round[0];
+    const rayY = round[1];
+    const dirX = round[2];
+    const dirY = round[3];
+    const radius = round[4];
+    const maxDist = round[5];
+    const circleX = vx[i];
+    const circleY = vy[i];
+    const toCircleX = circleX - rayX;
+    const toCircleY = circleY - rayY;
+    const distToCircleSq = toCircleX * toCircleX + toCircleY * toCircleY;
+    const maxPossibleDist = maxDist + radius;
+    if (distToCircleSq > maxPossibleDist * maxPossibleDist) {
+      round[ROUND_ARC] = -1;
+      return;
+    }
+    const projection = toCircleX * dirX + toCircleY * dirY;
+    const radiusSq = radius * radius;
+    if (projection < 0) {
+      round[ROUND_ARC] = distToCircleSq < radiusSq ? 0 : -1;
+      return;
+    }
+    const distX = circleX - (rayX + dirX * projection);
+    const distY = circleY - (rayY + dirY * projection);
+    const distSq = distX * distX + distY * distY;
+    if (distSq > radiusSq) {
+      round[ROUND_ARC] = -1;
+      return;
+    }
+    const distance = projection - Math.sqrt(radiusSq - distSq);
+    round[ROUND_ARC] = distance > maxDist ? -1 : distance < 0 ? 0 : distance;
+  }
 
   /**
    * H1: Collect hits into the top-N buffer (_topEntity, _topDist: closest maxHits only), deduped
@@ -1239,6 +1469,8 @@ export class Ray {
     const active = Transform.active;
     const colliderActive = Collider.active;
     const cCollisionLayer = Collider.collisionLayer;
+    const cCollisionMask = Collider.collisionMask;
+    const category = QUERY_CATEGORY[0];
     const stamp = Ray._rayGenStamp;
     const gen = Ray._rayGen;
     const topEntity = Ray._topEntity;
@@ -1261,6 +1493,7 @@ export class Ray {
       const distance = SHAPE_DIST[0];
       // NaN too: a ray along a box's side (0 times infinity), a miss for the other casts.
       if (!(distance >= 0)) continue;
+      if (!(cCollisionMask[entityIndex] & category)) continue;
 
       if (kept < maxHits) {
         topEntity[kept] = entityIndex;
@@ -1315,6 +1548,8 @@ export class Ray {
     const active = Transform.active;
     const colliderActive = Collider.active;
     const cCollisionLayer = Collider.collisionLayer;
+    const cCollisionMask = Collider.collisionMask;
+    const category = QUERY_CATEGORY[0];
 
     let closestIndex = -1;
     let closestDist = currentClosest;
@@ -1354,8 +1589,9 @@ export class Ray {
       Ray._shapeRayDistance(entityIndex);
       const distance = SHAPE_DIST[0];
 
-      // Track closest hit in this cell
-      if (distance >= 0 && distance < closestDist) {
+      // Track closest hit in this cell. A shape met at 0 holds the ray's start: passed over, as Box2D's closest cast does
+      // (castAll lists it).
+      if (distance > 0 && distance < closestDist && (cCollisionMask[entityIndex] & category) !== 0) {
         closestDist = distance;
         closestIndex = entityIndex;
         closestFi = Ray._lastFixtureIndex;

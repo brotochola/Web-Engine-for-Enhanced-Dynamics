@@ -7,7 +7,8 @@ const { Scene, GameObject, ParticleEmitter, Camera, SharedResource, LAYER_KIND, 
  * (filmScene.mjs --keep-frames), a spot that shows, goes and shows again is a decal that came up late.
  *
  * `?drops=` (20000), `?perCall=` (8) particles an emit, `?bounces=` (0), `?zoom=` (1), `?again=` ms between bursts
- * (3000), `?together=1` (all fall straight down and land in the same frame), `?backend=webgpu`.
+ * (3000), `?together=1` (all fall straight down and land in the same frame), `?backend=webgpu`, `?particleHz=` (the
+ * misc worker on a timer of its own at that rate, the others on the screen's: N-667's late stamps).
  */
 const P = WEED.params;
 const num = (key, fallback) => {
@@ -69,7 +70,7 @@ export class LandingDecalsScene extends Scene {
     seed: 0x1a4d,
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { enabled: false },
-    particle: { maxParticlesPerThread: 0, decals: true, decalsResolution: 1 },
+    particle: { maxParticlesPerThread: 0, decals: true, decalsResolution: 1, ...(num('particleHz', 0) > 0 ? { fixedFps: num('particleHz', 0) } : {}) },
     renderer: { backend: P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl', ySort: true },
     lighting: { enabled: false },
     layers: {

@@ -1,7 +1,7 @@
 // workersUtils.js - Shared utilities and schemas for worker statistics
 // Single source of truth for stat buffer layouts across all workers
 
-// CR-20: the physics worker's stats slots live in box2dConstantsImpl.js, which the classic physics worker loads too.
+// CR-20: the physics worker's stats slots live in box2dConstants.js, which the physics worker imports too.
 import { PHYSICS_STATS } from '../box2d/box2dConstants.js';
 
 /**
@@ -37,10 +37,8 @@ export const RENDERER_STATS = Object.freeze({
   SPRITES_MS: 13,
   CUSTOM_LAYERS_MS: 14,
   MISC_MS: 15,
-  /** Dirty decal tiles seen this frame (always on). */
-  DECAL_TILES_DIRTY: 16,
-  /** Decal tile ImageBitmap uploads this frame (always on). */
-  DECAL_TILES_UPLOADED: 17,
+  // 16 and 17 are retired (DECAL_TILES_DIRTY and DECAL_TILES_UPLOADED: nothing uploads a decal tile, DX-GPUDECALS). Their
+  // slots stay unused, so no other stat moves.
   /** Live cover/static/tiling scenery display objects (always on). */
   SCENERY_COUNT: 18,
   /** Packed MESH fill instances last upload (always on). */
@@ -100,20 +98,60 @@ export const RENDERER_STATS = Object.freeze({
   LIGHT_FRAMES: 42,
   /** DX-AUTOQUALITY: the quality level the frame was drawn at (renderer.autoQuality; 0 as configured). */
   QUALITY_LEVEL: 43,
-  STRIDE_FLOATS: 44,
-  BUFFER_SIZE: 44 * 4,
+  // DX-GPUDECALS: the decals the renderer stamps and keeps on the GPU, all Pixi's, always on. A count is for the frame unless it
+  // says gauge. The GPU's own landings cannot be counted without a readback: DECAL_LANDING_CANDIDATES stands in for them.
+  /** Ring records (Decal.stamp) drawn into the pages this frame. */
+  DECAL_STAMPS: 44,
+  /** Landing instances drawn this frame: k x k for each live stayOnTheFloor particle with a tile on a page. */
+  DECAL_LANDING_CANDIDATES: 45,
+  /** Pages made (a gauge: they live as long as the scene). */
+  DECAL_PAGES: 46,
+  /** Pages that took a stamp pass this frame. */
+  DECAL_PAGES_STAMPED: 47,
+  /** Pages made inside the frame because the margin ahead was short (0 when the margin held). */
+  DECAL_PAGES_IN_FRAME: 48,
+  /** Tiles that hold a slot (a gauge). */
+  DECAL_TILES: 49,
+  /** Tiles drawn in the floor pass this frame. */
+  DECAL_TILES_DRAWN: 50,
+  /** Tiles whose slot was taken for another at the cap (particle.decalsMaxMegabytes) this frame. */
+  DECAL_TILES_RECYCLED: 51,
+  /** GPU memory of the pages, MB (a gauge). */
+  DECAL_MB: 52,
+  /** Stamps dropped this frame: the ring was full, or the cap left no slot to take. */
+  DECAL_STAMPS_DROPPED: 53,
+  /**
+   * LW-6: the shadow rows' age this frame: the queue frame drawn minus the one the lighting worker made its light slot
+   * from (2 in the steady state free running, 0 in lockstep; 0 before the first light slot).
+   */
+  LIGHT_ROWS_AGE: 54,
+  /**
+   * LW-6, LW-7: frames since the scene started whose shadow maps were drawn after the sprites, not in Pixi's early part
+   * before it takes the queue (lightTick.js): a camera jump past the follow margin or a resize since it, rows newer than the
+   * last queue frame drawn or no newer pack, a frame the plan did not foresee maps on, and every frame in lockstep; and
+   * the frames whose slot after the queue held rows newer than the frame drawn (their maps stand until the next frame).
+   */
+  MAPS_LATE: 55,
+  /**
+   * LW-8: frames since the scene started that drew the shadow maps from a light slot (lightTick.drawMaps), and of those
+   * the ones whose rows were older than the two frames the lighting worker runs behind (a pack skipped on a held slot,
+   * thrown away, or late). Their ratio is LIGHTING_WORKER_PLAN.md LW-8's stop rule.
+   */
+  LIGHT_MAP_FRAMES: 56,
+  LIGHT_ROWS_OLD: 57,
+  STRIDE_FLOATS: 58,
+  BUFFER_SIZE: 58 * 4,
 });
 
 /**
- * Particle Worker Stats Schema
- * Single particle worker. GPU particles are counted where they are drawn: RENDERER_STATS.VISIBLE_PARTICLES.
+ * Misc Worker Stats Schema
+ * Single misc worker. GPU particles are counted where they are drawn: RENDERER_STATS.VISIBLE_PARTICLES.
  */
-export const PARTICLE_STATS = Object.freeze({
+export const MISC_STATS = Object.freeze({
   FPS: 0,
-  /** Decals stamped this frame: the particles' that landed and the other threads' Decal.stamp calls. */
-  PARTICLES_STAMPED: 1,
+  // 1 and 3 are retired (PARTICLES_STAMPED and DECAL_STAMP_MS: this worker stamps no decals, DX-GPUDECALS). Their slots stay
+  // unused, so no other stat moves.
   FLASHES_UPDATED: 2,
-  DECAL_STAMP_MS: 3,
   ACTIVE_ENTITIES: 4,
   TOTAL_ENTITIES: 5,
   MSG_MS: 6,
@@ -127,7 +165,7 @@ export const PARTICLE_STATS = Object.freeze({
   /**
    * E-37. Flowfields actually COMPUTED this frame, not requested.
    *
-   * `particleWorker.flowfieldsComputedThisFrame` has been incremented and zeroed every
+   * `miscWorker.flowfieldsComputedThisFrame` has been incremented and zeroed every
    * frame since the nav system landed and was **published nowhere**, so the single
    * number that decides whether E-11 is a real hypothesis or a cache that always hits
    * had no way out of the worker.
@@ -251,53 +289,29 @@ export const PRE_RENDER_STATS = Object.freeze({
   SORT_MS: 10,
   EMIT_MS: 11,
   CUSTOM_LAYER_MS: 12,
-  /** Shadow instance rows only (sun, stamp). Sprite rows are SPRITE_PACK_MS. */
-  SHADOW_Q_MS: 13,
-  VISIBILITY_MS: 14,
+  // LW-6: pre-render does no light work: the shadows' and the walls' timers are LIGHTING_STATS'. Their slots here are
+  // retired (13 SHADOW_Q_MS, 14 VISIBILITY_MS; 19 VISIBLE_LIGHTS_MS and 20 STAMP_LIGHTS_MS, past the stride now), so no
+  // other slot moved and a saved sitting's sub-timer still means what it meant.
   /**
    * The Adobe Animate characters' cull and collect (collectVisibleAdobeAnimations), a part of COLLECT_MS. Until
    * DX-GPUANIM phase 3 it timed their clocks' advance, which the clock made unneeded.
    */
   ADOBE_MS: 15,
   /**
-   * Wall ms blocked on Pixi inside the step.
-   *
-   * This slot used to be assigned `0` from two places and never incremented
-   * anywhere in `src/`, so the debug panel showed a hardcoded zero for every
-   * session. The pre-render worker's only wait on a sibling is the backpressure
-   * skip, which is counted separately as SKIPPED_FRAMES; the scheduler idle is
-   * IDLE_MS below. E-01 in docs/internal/EXECUTION_PLAN.md.
+   * Wall ms blocked on a sibling inside the step: 0 since R-2872, when pre-render stopped waiting for physics's pose. The
+   * frame loop still writes it for every worker (the benches read STEP_MS − WAIT_MS); the panel shows no row for it.
+   * The backpressure skip is SKIPPED_FRAMES; the scheduler idle is IDLE_MS below. E-01 in
+   * docs/internal/EXECUTION_PLAN.md.
    */
   WAIT_MS: 16,
   /** Sprite-queue instance rows. Sort time stays in SORT_MS. */
   SPRITE_PACK_MS: 17,
   /** Wall ms between the end of the previous frame and the start of this one. See E-01/E-06. */
   IDLE_MS: 18,
-  /**
-   * E-29. `_collectVisibleLights` -- sort, screen-bounds test and persist for every
-   * visible light, plus its flash branch.
-   *
-   * **Not a sibling of COLLECT_MS.** It runs after `buildCustomLayerQueues` and before
-   * `buildVisibilityPolygons`, so it sits in the gap between COLLECT_MS + CUSTOM_LAYER_MS
-   * and VISIBILITY_MS and belongs to neither. That gap is exactly why it was invisible:
-   * every phase around it had a timer, and the one without a timer was the one nobody
-   * could name.
-   */
-  VISIBLE_LIGHTS_MS: 19,
-  /**
-   * E-29. `_collectStampLights` -- the light list for the shadow stamp pass.
-   *
-   * **A sub-timer of SHADOW_Q_MS, not a sibling.** It is called from `_stampAgainstSun`,
-   * which is inside `_packGpuShadows`, which is inside the window `SHADOW_Q_MS` measures.
-   * Summing the two double-counts. It is its own slot because the shadow work is the one
-   * thing on the critical path (E-33) and a caller had no way to separate "pick the
-   * lights" from "stamp against them".
-   */
-  STAMP_LIGHTS_MS: 20,
-  STRIDE_FLOATS: 21,
-  BUFFER_SIZE_PER_WORKER: 21 * 4,
+  STRIDE_FLOATS: 19,
+  BUFFER_SIZE_PER_WORKER: 19 * 4,
   /** One worker. Multi-worker buffers are BUFFER_SIZE_PER_WORKER * N. */
-  BUFFER_SIZE: 21 * 4,
+  BUFFER_SIZE: 19 * 4,
 });
 
 /**
@@ -322,6 +336,47 @@ export const CUSTOM_STATS = Object.freeze({
 });
 
 /**
+ * LW-5: the lighting worker (one, in a scene with lighting.shadows or lighting.walls). Its step does nothing yet: the
+ * light pass's own timers come with the pass (LIGHTING_WORKER_PLAN.md LW-6).
+ */
+export const LIGHTING_STATS = Object.freeze({
+  FPS: 0,
+  STEP_MS: 1,
+  /**
+   * Wall ms blocked on a sibling inside the step: 0, the lighting worker waits for pre-render's publish between its
+   * frames (LW-8), not in them. Written by the frame loop for the benches; the panel shows no row for it. See E-01.
+   */
+  WAIT_MS: 2,
+  /** Wall ms between the end of the previous frame and the start of this one. See E-01/E-06. */
+  IDLE_MS: 3,
+  /** Wall ms handling messages since the last frame. Written only when collectDetailedStats. */
+  MSG_MS: 4,
+  /**
+   * LW-6: the shadows' pack of the step (the keyed caster scan, the lamps' stamp, the lights' ids: shadowPack.js), with
+   * its light slot's header and publish. Written only when collectDetailedStats. It was pre-render's.
+   */
+  SHADOW_Q_MS: 5,
+  /**
+   * E-29: the stamp lights' pick (_collectStampLights), the light list for the shadow stamp pass.
+   * **A sub-timer of SHADOW_Q_MS, not a sibling**: it runs inside the pack, so summing the two double-counts. Written
+   * only when collectDetailedStats.
+   */
+  STAMP_LIGHTS_MS: 6,
+  /** LW-6: the walls' sweep of the step (its list of lights, the sweep: wallRowsPass.js). Only when collectDetailedStats. */
+  VISIBILITY_MS: 7,
+  /** LW-6: shadow packs thrown away since the scene started (pre-render began to rewrite the queue slot they read). */
+  PACKS_DROPPED: 8,
+  /** LW-6: shadow packs not made since the scene started because the renderer held the light slot to write. */
+  PACKS_HELD: 9,
+  /** LW-6: shadow packs made out of lighting.updateInterval's schedule since the scene started (asked, or owed). */
+  PACKS_FORCED: 10,
+  /** LW-6: walls' sweeps thrown away since the scene started (a torn pose or queue slot). */
+  SWEEPS_DROPPED: 11,
+  STRIDE_FLOATS: 12,
+  BUFFER_SIZE: 12 * 4,
+});
+
+/**
  * Display configuration for worker stats
  * Defines which stats to show in DebugUI and how to format them
  */
@@ -332,9 +387,11 @@ export const WORKER_ROW_ORDER = Object.freeze([
   'logic',
   'physics',
   'preRender',
+  // LW-5: a row only in a scene with the lighting worker (lighting.shadows or lighting.walls).
+  'lighting',
   'renderer',
   'spatial',
-  'particle',
+  'misc',
   'custom',
 ]);
 
@@ -456,33 +513,38 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'GPU_SHADOW_LIGHTS', label: 'ShadowLights', format: fmtNum, kind: STAT_KIND.COUNT },
       // DX-LIGHTTICK: the share of frames that computed the light (lighting.updateInterval).
       { key: 'LIGHT_FRAMES', label: 'LightFrames', format: fmtNum, kind: STAT_KIND.COUNT },
+      // LW-6: the shadow rows' age (the lighting worker's light frame), and the maps drawn out of schedule.
+      { key: 'LIGHT_ROWS_AGE', label: 'RowsAge', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'MAPS_LATE', label: 'MapsLate', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'LIGHT_MAP_FRAMES', label: 'MapFrames', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'LIGHT_ROWS_OLD', label: 'RowsOld', format: fmtNum, kind: STAT_KIND.COUNT },
       // DX-AUTOQUALITY: the level renderer.autoQuality draws at.
       { key: 'QUALITY_LEVEL', label: 'Quality', format: fmtNum, kind: STAT_KIND.COUNT },
       // DBG-11: the renderer's always-on counters (the Render row's chips need detailed stats).
       { key: 'MESH_FILL_INSTANCES', label: 'MeshFill', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'MESH_RT_DRAWS', label: 'MeshRT', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'SCENERY_COUNT', label: 'Scenery', format: fmtNum, kind: STAT_KIND.COUNT },
-      { key: 'DECAL_TILES_DIRTY', label: 'DecalDirty', format: fmtNum, kind: STAT_KIND.COUNT },
-      { key: 'DECAL_TILES_UPLOADED', label: 'DecalUp', format: fmtNum, kind: STAT_KIND.COUNT },
+      // DX-GPUDECALS: the decals on the GPU: stamps drawn a frame, tiles drawn, and the pages' memory.
+      { key: 'DECAL_STAMPS', label: 'DecalStamps', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'DECAL_TILES_DRAWN', label: 'DecalDrawn', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'DECAL_MB', label: 'DecalMB', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'INPUT_LAG_MS', label: 'InputLag', format: fmtMs },
       { key: 'INPUT_LAG_P95_MS', label: 'InputLag95', format: fmtMs },
     ],
   },
-  particle: {
-    label: 'Particles',
-    color: 'particle',
+  misc: {
+    label: 'Misc',
+    color: 'misc',
     stats: [
       { key: 'STEP_MS', label: 'Step', format: fmtMs },
       LOAD_STAT,
       { key: 'FPS', label: 'Fps', format: fmtFps },
-      { key: 'DECAL_STAMP_MS', label: 'Stamp', format: fmtMs, kind: STAT_KIND.TIME },
       // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate; the panel shows both
       // because either alone is not interpretable.
       { key: 'FLOWFIELDS_COMPUTED', label: 'FlowCalc', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'FLOWFIELDS_SERVICED', label: 'FlowReq', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'PATHS_COMPUTED', label: 'PathCalc', format: fmtNum, kind: STAT_KIND.COUNT },
       REST_STAT,
-      { key: 'PARTICLES_STAMPED', label: 'Stamped', format: fmtNum, kind: STAT_KIND.COUNT },
     ],
   },
   physics: {
@@ -577,23 +639,35 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'EMIT_MS', label: 'Emit', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'CUSTOM_LAYER_MS', label: 'Custom', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'SPRITE_PACK_MS', label: 'SpritePack', format: fmtMs, kind: STAT_KIND.TIME },
-      { key: 'SHADOW_Q_MS', label: 'ShadowPack', format: fmtMs, kind: STAT_KIND.TIME },
-      // E-29. Labeled "StampLights" and placed directly under ShadowPack because it is a
-      // SUB-TIMER of SHADOW_Q_MS, not a peer: reading this row as additive with the one
-      // above is the mistake the schema comment warns about. It sits last of the time
-      // rows so the panel's own ordering does not imply a sum.
-      { key: 'STAMP_LIGHTS_MS', label: 'StampLights', format: fmtMs, kind: STAT_KIND.NESTED },
-      // E-29. A peer of every row above: it is the one phase that falls between
-      // CUSTOM_LAYER_MS and VISIBILITY_MS rather than inside either.
-      { key: 'VISIBLE_LIGHTS_MS', label: 'VisLights', format: fmtMs, kind: STAT_KIND.TIME },
-      { key: 'VISIBILITY_MS', label: 'Vis', format: fmtMs, kind: STAT_KIND.TIME },
-      { key: 'WAIT_MS', label: 'Wait', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'IDLE_MS', label: 'Idle', format: fmtMs, kind: STAT_KIND.OUTSIDE },
       REST_STAT,
       { key: 'RENDER_QUEUE_SIZE', label: 'Queue', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'SKIPPED_FRAMES', label: 'Skipped', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'VISIBLE_ENTITIES', label: 'Visible', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'SHADOWS_UPDATED', label: 'Shadows', format: fmtNum, kind: STAT_KIND.COUNT },
+    ],
+  },
+  // LW-5, LW-6: the lighting worker: the shadows' pack and the walls' sweep, and what it threw away or could not do.
+  lighting: {
+    label: 'Lighting',
+    color: 'lighting',
+    stats: [
+      { key: 'STEP_MS', label: 'Step', format: fmtMs },
+      LOAD_STAT,
+      { key: 'FPS', label: 'Fps', format: fmtFps },
+      { key: 'SHADOW_Q_MS', label: 'ShadowPack', format: fmtMs, kind: STAT_KIND.TIME },
+      // E-29. Labeled "StampLights" and placed directly under ShadowPack because it is a
+      // SUB-TIMER of SHADOW_Q_MS, not a peer: reading this row as additive with the one
+      // above is the mistake the schema comment warns about.
+      { key: 'STAMP_LIGHTS_MS', label: 'StampLights', format: fmtMs, kind: STAT_KIND.NESTED },
+      { key: 'VISIBILITY_MS', label: 'Vis', format: fmtMs, kind: STAT_KIND.TIME },
+      REST_STAT,
+      { key: 'MSG_MS', label: 'Msg', format: fmtMs, kind: STAT_KIND.OUTSIDE },
+      { key: 'IDLE_MS', label: 'Idle', format: fmtMs, kind: STAT_KIND.OUTSIDE },
+      { key: 'PACKS_DROPPED', label: 'PacksDropped', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'PACKS_HELD', label: 'PacksHeld', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'PACKS_FORCED', label: 'PacksForced', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'SWEEPS_DROPPED', label: 'SweepsDropped', format: fmtNum, kind: STAT_KIND.COUNT },
     ],
   },
   // DX-CUSTOMWORKER: each row is titled with its class (WeatherWorker, RoutingWorker #1).

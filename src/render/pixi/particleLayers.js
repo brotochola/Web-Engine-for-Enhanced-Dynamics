@@ -33,6 +33,8 @@ export class PixiParticleLayers {
     /** How many particles the last frame drew. */
     this.drawn = 0;
     this._clock = new Float64Array(1);
+    /** Whether update() has read the clock: _clock is then the last frame's (a batch made again starts from it). */
+    this._framed = false;
     this._view = new Float32Array(4);
     /** WebGL's, for as long as the renderer lives. */
     this._textures = null;
@@ -73,6 +75,10 @@ export class PixiParticleLayers {
       pixelSnap,
       look,
       lightsScaleY: GpuParticles.lights ? worker._groundScaleY : null,
+      // DX-GPUDECALS: a particle that stays on the floor is drawn until it is stamped (gpuParticleLandings.js).
+      decals: worker.decalsEnabled === true,
+      // Its first frame's window from the last frame's clock, where the layers are made again (no landing stamped twice).
+      lastFrameMs: this._framed ? this._clock[0] : -Infinity,
       label,
     });
     batch.container.blendMode = blend;
@@ -108,7 +114,14 @@ export class PixiParticleLayers {
     this.drawn = 0;
     if (batches.length === 0) return;
     if (this.ends !== null) this.ends.update();
-    Time.readSimNowInto(this._clock, 0);
+    // N-684: at the clock of the queue frame drawn (pre-render's particle clock: the logic frames whose poses it drew), so a
+    // particle emitted by a later logic frame, at its entity's later place, is not born yet beside the sprite drawn where
+    // the entity was. Read live it drew a follower's newest dot a frame ahead of its sprite in most frames since the
+    // simulation of the next frame runs while this one is drawn (E-661). NaN (no logic frame out, no logic worker): live.
+    const queued = worker._queueParticleClock;
+    if (queued === queued) this._clock[0] = queued;
+    else Time.readSimNowInto(this._clock, 0);
+    this._framed = true;
     const zoom = worker._renderZoom || 1;
     const view = this._view;
     cameraViewBox(view, worker._renderCameraX, worker._renderCameraY, worker.canvasWidth / zoom, worker.canvasHeight / zoom, worker._renderCameraRot || 0);

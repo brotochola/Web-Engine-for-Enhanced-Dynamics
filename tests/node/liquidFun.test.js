@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { loadPhysicsHost, physicsInit } from '../helpers/physicsHostPayload.mjs';
+import { loadPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
+import { Transform } from '../../src/components/transform.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Collider } from '../../src/components/collider.js';
 import {
   createCommandRingSab,
   bindCommandRing,
@@ -783,20 +786,37 @@ test('liquidFun groups SAB fits bindLiquidFunGroups (first/last + pose + lightIn
   assert.ok(Math.abs(views.sqrtLightIntensity[7] - Math.sqrt(5000)) < 1e-6);
 });
 
-test('logic worker binds LiquidFun HEAP pose on box2dReady and liquidFunHeap', () => {
-  const src = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '../../src/workers/logicWorker.js'),
-    'utf8',
-  );
-  const base = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '../../src/workers/abstractWorker.js'),
-    'utf8',
-  );
+test('logic worker binds LiquidFun HEAP pose on box2dReady and liquidFunHeap', async () => {
   // N-303 CR-21: logic's box2dReady binds through AbstractWorker's handler (liquidFunHeap reaches it by the default
-  // case), which binds the pose on the worker's handle of the engine block when it has one (_liquidFunHeapPayload).
-  assert.match(src, /case 'box2dReady': \{[^}]*super\.handleCustomMessage\(data\);/);
-  assert.match(src, /default:\s*super\.handleCustomMessage\(data\);/);
-  assert.equal(base.split('LiquidFun.bindHeapPose(this._liquidFunHeapPayload(data.liquidFunHeap))').length - 1, 2);
+  // case). The real logic worker, its messages as physics posts them.
+  const logic = cloneWorker(await loadWorker('logicWorker.js', 'logicWorker'));
+  logic._gameObjectInstancesCreated = true; // box2dReady makes the pools only once; not this test's part
+  const n = 4;
+  const heapOf = (sab, x) => {
+    new Float32Array(sab, 16, n)[2] = x;
+    return { sab, maxCount: n, countByteOffset: 0, xByteOffset: 16, yByteOffset: 32, alphaByteOffset: 48 };
+  };
+  try {
+    LiquidFun.unbindSabs();
+    const ready = new SharedArrayBuffer(4096);
+    logic.handleCustomMessage({
+      msg: 'box2dReady',
+      sab: ready,
+      bodyCapacity: n,
+      channelOffsets: [64, 80, 96, 112, 128, 144, 160, 176, 192],
+      sleepingByteOffset: -1,
+      liquidFunHeap: heapOf(ready, 7),
+    });
+    assert.equal(LiquidFun.getViews().x.buffer, ready, 'box2dReady binds the heap pose');
+    assert.equal(LiquidFun.getViews().x[2], 7);
+    // A particle system made after the start posts its heap alone.
+    const later = new SharedArrayBuffer(64);
+    logic.handleCustomMessage({ msg: 'liquidFunHeap', liquidFunHeap: heapOf(later, 9) });
+    assert.equal(LiquidFun.getViews().x.buffer, later, 'liquidFunHeap binds it again');
+    assert.equal(LiquidFun.getViews().x[2], 9);
+  } finally {
+    LiquidFun.unbindSabs();
+  }
 });
 
 test('getParticleCount answers before physics is up and in a scene without LiquidFun', () => {
@@ -837,20 +857,61 @@ test('bindSabs after bindHeapPose keeps HEAP userData and groupIndex', () => {
   }
 });
 
-test('physicsHostImpl group SAB layout matches util bindLiquidFunGroups', () => {
-  const dir = join(dirname(fileURLToPath(import.meta.url)), '../../src/box2d');
-  const host = readFileSync(join(dir, 'physicsHostImpl.js'), 'utf8');
-  const post = readFileSync(join(dir, 'weedjsPost.js'), 'utf8');
-  const start = host.indexOf('function bindLiquidFunGroupsViews');
-  assert.ok(start >= 0, 'missing bindLiquidFunGroupsViews');
-  const bind = host.slice(start, host.indexOf('function schemaEntry', start));
-  assert.match(
-    bind,
-    /lastIndex[\s\S]*groupFlags[\s\S]*viscousScale[\s\S]*lightIntensity[\s\S]*sqrtLightIntensity/,
-  );
-  // CR-20: one realm, so the host hands its bound group views to the glue as they are.
-  assert.match(host, /initPayload\.liquidFunGroupsViews = state\.liquidFunGroups;/);
-  assert.match(post, /liquidFunGroupsViews = data\.liquidFunGroupsViews;/);
+test('the physics host hands Box2D the engine\'s LiquidFun group views at init', () => {
+  // The host binds the groups buffer with the engine's bindLiquidFunGroups (CR-39: no copy by hand); run whole, the
+  // views it hands Box2D at init are compared with the engine's.
+  const host = loadPhysicsHost();
+  const groups = new SharedArrayBuffer(liquidFunGroupsByteSize());
+  host.send(physicsInit(4, { buffers: { liquidFunGroups: groups } }));
+  const mine = host.payloads[0].liquidFunGroupsViews;
+  const engine = bindLiquidFunGroups(groups);
+  assert.equal(mine.maxGroups, LIQUIDFUN_GROUPS_MAX);
+  assert.equal(engine.maxGroups, LIQUIDFUN_GROUPS_MAX);
+  for (const [name, view] of Object.entries(engine)) {
+    if (!ArrayBuffer.isView(view)) continue;
+    assert.ok(mine[name], `the host binds ${name}`);
+    assert.equal(mine[name].buffer, groups, name);
+    assert.equal(mine[name].byteOffset, view.byteOffset, `${name} at the same byte`);
+    assert.equal(mine[name].length, view.length, `${name} the same length`);
+    assert.equal(mine[name].BYTES_PER_ELEMENT, view.BYTES_PER_ELEMENT, `${name} the same type`);
+  }
+});
+
+test('a tracked group reaches LiquidFun.getGroups through the views the host hands the glue', () => {
+  // CR-20: one realm, so the host hands its bound group views to weedjsPost.js as they are. The physics worker whole on
+  // the shipped WASM (physicsWorkerVm.mjs), the components in Box2D's memory as a scene places them.
+  const worker = loadPhysicsWorker();
+  const n = 4;
+  const malloc = worker.fn('malloc');
+  const at = {
+    Transform: malloc(Transform.getBufferSize(n)),
+    RigidBody: malloc(RigidBody.getBufferSize(n)),
+    Collider: malloc(Collider.getBufferSize(n)),
+  };
+  const maxCount = 2000;
+  const render = new SharedArrayBuffer(liquidFunRenderByteSize(maxCount));
+  const groups = new SharedArrayBuffer(liquidFunGroupsByteSize());
+  worker.send(physicsInit(n, {
+    at,
+    buffer: worker.memory.buffer,
+    physics: { gravity: { x: 0, y: 0 }, liquidFun: { enabled: true, maxCount, radius: 10 } },
+    buffers: { liquidFunRender: render, liquidFunGroups: groups },
+  }));
+  const ready = worker.posted.find((m) => m.msg === 'box2dReady');
+  assert.ok(ready, 'the worker booted');
+  try {
+    bindCommandRing(ready.commandSab);
+    LiquidFun.bindSabs({ groups, render, maxCount });
+    LiquidFun.createParticleBox({ posX: 100, posY: 200, halfWidth: 30, halfHeight: 30, trackGroup: true });
+    worker.send({ msg: 'step', deltaTime: 1000 / 60, id: 1 });
+    const made = LiquidFun.getGroups();
+    assert.equal(made.length, 1);
+    assert.ok(made[0].particleCount > 0);
+    assert.ok(Math.abs(made[0].x - 100) < 1 && Math.abs(made[0].y - 200) < 1, `the group at (${made[0].x}, ${made[0].y})`);
+  } finally {
+    LiquidFun.unbindSabs();
+    bindCommandRing(null);
+  }
 });
 
 test('LiquidFun mutators enqueue opaque userData on i32 slots', () => {

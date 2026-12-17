@@ -10,6 +10,11 @@ export function pageBitmaps(canvases) {
   return Promise.all(canvases.map(bitmapOf));
 }
 
+/** The bitmaps of a packed atlas's canvases, copied: the canvases keep their pixels for what reads them after. */
+export function copiedPageBitmaps(canvases) {
+  return Promise.all(canvases.map((canvas) => createImageBitmap(canvas)));
+}
+
 /** A picture that holds data, not colour: no premultiplied alpha (it would round a height under a low A) and no colour space. */
 export function dataBitmap(source) {
   return createImageBitmap(source, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });

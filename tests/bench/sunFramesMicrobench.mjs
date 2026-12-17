@@ -23,10 +23,11 @@
  * (--path full, E-394's full caster rows, went with them: DX-ONEPATH 4b. --path slots and keyed time JS passes that left
  * pre-render with DX-ONEPATH decision 1: a tree before it only.)
  *
- * Calls the shipped function (preRenderWorker.js export), checksums what it writes (the sum of the out column), warms up
+ * Calls the shipped function (preRenderWorker.js export; shadowPack.js since LW-2), checksums what it writes (the sum of the out column), warms up
  * through short calls so the timed code is a normal compile.
  */
 import { pathToFileURL } from 'node:url';
+import fs from 'node:fs';
 import path from 'node:path';
 
 import { GPU_KEYED_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
@@ -124,7 +125,11 @@ function sunRegionOf(client, sizes) {
 
 export async function setup({ slots = 57633, casters = 38000, others = 9000, change = 0.25, turnEvery = 600, seed = 0x5e11, path: mode = 'slots' } = {}) {
   await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  const mod = await import(pathToFileURL(path.resolve('src/workers/preRenderWorker.js')).href);
+  // LW-2 moved the shadows' pack and its module functions to src/render/shadowPack.js: the tree's, where it has one.
+  const packFile = path.resolve('src/render/shadowPack.js');
+  const mod = fs.existsSync(packFile)
+    ? { ...(await import(pathToFileURL(path.resolve('src/workers/preRenderWorker.js')).href)), ...(await import(pathToFileURL(packFile).href)) }
+    : await import(pathToFileURL(path.resolve('src/workers/preRenderWorker.js')).href);
   const { computeSunFramesInto, sunFrameTables, applyKeyedSunFramesInto, prepareSunFrames, applyKeyedSunFramesFor } = mod;
   const { syncKeyedSunTables, applyListedSunFramesFor } = mod;
   if (mode !== 'scan' && typeof computeSunFramesInto !== 'function') {

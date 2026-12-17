@@ -10,7 +10,7 @@ import { loadWorker } from '../bench/workerHarness.mjs';
 // 1. Requests are now counted where they arrive.
 
 test('serviced counts hits, coalesced repeats and misses; computed only misses', async () => {
-  const w = await loadWorker('particleWorker.js', 'particleWorker');
+  const w = await loadWorker('miscWorker.js', 'miscWorker');
   const cached = new Set([5]);
   const computed = [];
   w.totalCells = 64;

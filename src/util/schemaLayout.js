@@ -1,4 +1,21 @@
 /**
+ * An ARRAY_SCHEMA entry resolved: a TypedArray constructor, or `{ type, length, entityId }` for a column of several
+ * elements an entity (polygon vertices: length 8). `entityId: true` marks a column SaveGame remaps through the restore
+ * id map (empty is entityIdNone, not 0). Component._schemaEntry, and the physics host's binds of the components.
+ * @returns {{ type: Function, length: number, entityId: boolean }}
+ */
+export function schemaEntry(typeOrSpec) {
+  if (typeOrSpec && typeof typeOrSpec === 'object' && typeOrSpec.type) {
+    return {
+      type: typeOrSpec.type,
+      length: typeOrSpec.length | 0 || 1,
+      entityId: typeOrSpec.entityId === true,
+    };
+  }
+  return { type: typeOrSpec, length: 1, entityId: false };
+}
+
+/**
  * CR-19: an ARRAY_SCHEMA laid out in a buffer, the walk Component and SharedResource each wrote twice (once to size the
  * buffer, once to bind it). Each column starts at the next multiple of its element size and holds count * length
  * elements; with a buffer, bind(name, view, entry) receives each column's view.

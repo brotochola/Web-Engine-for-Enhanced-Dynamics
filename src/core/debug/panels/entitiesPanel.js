@@ -4,7 +4,7 @@ import { createPanel, createRow, createStat, elem } from '../ui/debugDom.js';
 import { formatNumber } from '../../../util/utils.js';
 import { getFreeListCount } from '../../../util/atomicFreeList.js';
 import { Transform } from '../../../components/transform.js';
-import { PARTICLE_STATS } from '../../../util/workersUtils.js';
+import { MISC_STATS } from '../../../util/workersUtils.js';
 import { DebugPanel } from '../ui/debugPanel.js';
 
 export class EntitiesPanel extends DebugPanel {
@@ -59,12 +59,12 @@ export class EntitiesPanel extends DebugPanel {
   _updateEntitiesSection() {
     const stats = this.debugUI.stats;
     const pv = stats.prev;
-    const particleView = stats.workerStatViews?.particle;
+    const miscView = stats.workerStatViews?.misc;
     const engine = this.debugUI.gameEngine;
 
-    if (this.elements.activeCount && particleView) {
-      const active = (particleView[PARTICLE_STATS.ACTIVE_ENTITIES] || 0) | 0;
-      const total = (particleView[PARTICLE_STATS.TOTAL_ENTITIES] || 0) | 0;
+    if (this.elements.activeCount && miscView) {
+      const active = (miscView[MISC_STATS.ACTIVE_ENTITIES] || 0) | 0;
+      const total = (miscView[MISC_STATS.TOTAL_ENTITIES] || 0) | 0;
       if (active !== pv.activeEntities || total !== pv.totalEntities) {
         pv.activeEntities = active;
         pv.totalEntities = total;

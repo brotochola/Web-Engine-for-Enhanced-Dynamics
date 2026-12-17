@@ -2,7 +2,7 @@
 // the render-queue memory laid out with the emit's Adobe regions and no keyed ones, the roots are held back (no pieces
 // column: no row; DX-ONEPATH, the CPU expansion is gone, and the GPU path's root row is preRenderEmitPieceRoots.test.js's),
 // and emitSpriteQueue with the kernel bound must leave the queue, the animation state and the persist state as the JS
-// loop leaves them, bit for bit, frame after frame, with sprites, decorations and rows of other types around the roots
+// loop leaves them, bit for bit, frame after frame, with sprites and rows of other types around the roots
 // (those after a root move up). The mix: synthetic assets, the demo's own (willian) and the .lpc fixture in the asset
 // directory, unregistered asset ids, clips past the last; shadow casters, a tiled sprite (the tile columns dirty after
 // it), sort keys with and without an order, Y-sort on and off.
@@ -201,7 +201,7 @@ async function setup({
     // and BulletComponent among the emit's blocks, Transform's pose in the collect's.
     lightBytes: LightEmitter.getBufferSize(N),
     bulletBytes: BulletComponent.getBufferSize(POOL),
-  }, null, null, false, {
+  }, null, false, {
     entities: N, transformBytes: Transform.getBufferSize(N), colliderBytes: 0, rigidBodyBytes: 0, bullets: null, visibility: null,
   }, { preRender: true, pixi: false });
   const e = m.layout.emit;
@@ -247,7 +247,7 @@ async function setup({
         renderQueueLayout: m.layout,
         renderQueue: {
           maxItems,
-          sync: new SharedArrayBuffer(8),
+          sync: new SharedArrayBuffer(12),
           dataA: m.buffer,
           dataAByte: m.layout.queueAByte,
           dataB: m.buffer,
@@ -276,7 +276,6 @@ async function setup({
   assert.equal(AdobeAnimComponent.scaleX.buffer, m.buffer, 'AdobeAnimComponent is in the memory');
   assert.equal(LpcAnimComponent.scaleX.buffer, m.buffer, 'LpcAnimComponent is in the memory');
   assert.ok(worker._emitWasm, 'the worker bound the kernel');
-  worker._decorationZoomAlpha = 0.6;
   worker._animEndByType = new Uint8Array(256).fill(1);
 
   const r = rng(seed);
@@ -367,17 +366,8 @@ async function setup({
     a.assetId[i] = 1;
     a.clipId[i] = 0;
   }
-  for (let d = 0; d < DECOS; d++) {
-    DecorationComponent.scaleX[d] = r();
-    DecorationComponent.scaleY[d] = r();
-    DecorationComponent.alpha[d] = r();
-    DecorationComponent.tint[d] = (r() * 0xffffff) >>> 0;
-    DecorationComponent.textureId[d] = d % 5;
-    DecorationComponent.anchorX[d] = r();
-    DecorationComponent.anchorY[d] = r();
-  }
 
-  // The collector: roots, sprites, decorations and rows of other types (a frame with roots), and its poses: in queue A's
+  // The collector: roots, sprites and rows of other types (a frame with roots), and its poses: in queue A's
   // own columns with `poses: 'queue'`, where the collect writes them (N-501); else apart, in queue B's.
   const types = [];
   const indices = [];
@@ -385,7 +375,6 @@ async function setup({
     const pick = r();
     if (pick < 0.3) { types.push(6); indices.push(Math.floor(r() * ROOTS)); }
     else if (pick < 0.6) { types.push(0); indices.push(ROOTS + Math.floor(r() * (N - ROOTS))); }
-    else if (pick < 0.85) { types.push(2); indices.push(Math.floor(r() * DECOS)); }
     else { types.push(3); indices.push(q % POOL); }
   }
   // The first rows: a sprite, then a root, so the root's rows follow it, and rows of other types after it.
@@ -644,5 +633,5 @@ test('a LiquidFun row still declines the frame', async () => {
   const b = k.worker._emitWasm;
   k.worker._renderableType[50] = 7;
   assert.ok(k.worker._writeEmitTable(k.source()));
-  assert.equal(b.emitRows(b.tableByte, k.count, k.maxItems, 0, DT / 1000, 1, k.worker._zBand), EMIT_DECLINED);
+  assert.equal(b.emitRows(b.tableByte, k.count, k.maxItems, 0, DT / 1000, k.worker._zBand), EMIT_DECLINED);
 });

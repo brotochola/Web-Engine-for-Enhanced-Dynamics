@@ -53,7 +53,8 @@
  *
  *   node tests/bench/webgpuFrameRecorder.mjs --scene /demos/gpuGalaxyScene/gpuGalaxyScene.js --scene-export GpuGalaxyScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--record-ms 3000] [--gpu-passes | --gpu-draws | --split-passes]
- *     [--no-dev-features | --chrome-args "<flags>"] [--output wgpu.json] [--channel chrome|chromium]
+ *     [--no-dev-features | --chrome-args "<flags>"] [--output wgpu.json] [--channel chrome|chromium] [--viewport WxH]
+ * --viewport as glFrameRecorder's (default 1280x720; runIntegratedWorkerBenchmark and runCapacity draw 1920x1080).
  * --channel as glFrameRecorder's: chrome (the default) is the installed Chrome, the discrete GPU here; chromium
  * Playwright's, the integrated one.
  * From Git Bash set MSYS_NO_PATHCONV=1. Headed Chrome. A scene whose backend is WebGL by default needs
@@ -65,7 +66,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
-import { withGpuClocks } from './glFrameRecorder.mjs';
+import { viewportArg, withGpuClocks } from './glFrameRecorder.mjs';
 import { installCreationHooks, recordInWorker } from './webgpuRecorderWorker.mjs';
 import { isCli, parseArgs } from './microbenchHelpers.mjs';
 import { benchWindowArgs, rememberBenchWindow } from './benchWindow.mjs';
@@ -80,7 +81,7 @@ export async function recordWebGpuFrames(opts) {
   const args = ['--mute-audio', ...flags, ...benchWindowArgs()];
   const browser = await chromium.launch({ headless: false, channel: opts.channel ?? 'chrome', args });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720, ...opts.viewport } });
     page.on('pageerror', (e) => console.error('[page error]', e.message));
     let hooks = null;
     page.on('worker', (w) => {
@@ -163,7 +164,7 @@ export function printResult(r) {
         `${Number.isFinite(t.busyShare) ? (t.busyShare * 100).toFixed(1) : '?'} % of it in passes`);
       const q = (xs) => (xs?.length ? xs.map((v) => v.toFixed(2)).join(' / ') : '?');
       console.log(`    before the first pass, min / 10 % / 25 % / median / 75 % / 90 % / max: ${q(t.beforeMsQuantiles)} ms`);
-      console.log(`    the worker: from the frame before last reported done to the first submit ${q(t.reactMsQuantiles)} ms (mean ` +
+      console.log(`    the worker: from the frame the pacer waited on reported done to the first submit ${q(t.reactMsQuantiles)} ms (mean ` +
         `${f(t.reactMsMean)}); first to last submit, median ${f(t.recordMsMedian)} ms`);
       for (const s of t.bySubmit.slice(0, 6)) {
         console.log(`    submit ${s.submit} of the frame (${s.frames} frames): ${f(s.gapMsMean)} ms before its first pass, ${f(s.kbMedian)} KB written before it`);
@@ -198,7 +199,7 @@ async function main() {
   const args = parseArgs();
   if (!args.scene || !args['scene-export']) {
     console.error('usage: webgpuFrameRecorder.mjs --scene <module> --scene-export <Class> [--query k=v] [--warmup-ms N] [--record-ms N] ' +
-      '[--gpu-passes | --gpu-draws | --split-passes] [--no-dev-features | --chrome-args "<flags>"] [--output file] [--channel chrome|chromium]');
+      '[--gpu-passes | --gpu-draws | --split-passes] [--no-dev-features | --chrome-args "<flags>"] [--output file] [--channel chrome|chromium] [--viewport WxH]');
     process.exit(2);
   }
   const r = await recordWebGpuFrames({
@@ -212,6 +213,7 @@ async function main() {
     // --chrome-args "<flags>": Chrome's WebGPU flags instead of the developer features and unsafe APIs.
     chromeArgs: typeof args['chrome-args'] === 'string' ? args['chrome-args'].split(/\s+/).filter(Boolean) : null,
     channel: typeof args.channel === 'string' ? args.channel : 'chrome',
+    viewport: viewportArg(args.viewport),
   });
   if (r.error) {
     console.error(r.error);

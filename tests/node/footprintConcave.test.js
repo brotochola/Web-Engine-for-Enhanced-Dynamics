@@ -235,7 +235,8 @@ test('in the shipped Box2D, a box pushed along each wall of an L slides past the
   for (let p = 1; p < pieces.pieces; p++) {
     heap.fill(0);
     heap.set(pieces.xy.subarray(at, at + pieces.counts[p] * 2));
-    fn('body_add_shape_polygon')(wall, vertices, pieces.counts[p], 0, 0, 0);
+    // The first piece's material and filter (rest): friction 0.6, restitution 0, solid, category 1, every mask bit.
+    fn('body_add_shape_polygon')(wall, vertices, pieces.counts[p], 0, 0, 0, 0.6, 0, 0, 0, 1, 0xffffffff, 0);
     at += pieces.counts[p] * 2;
   }
   // Each outer wall of the L (in its own px, twice the L's), walked from end to end 6 px out, pushed into it at 40 px/s.

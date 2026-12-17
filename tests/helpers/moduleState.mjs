@@ -19,10 +19,11 @@ export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /** src files that are no module of a realm a scene change keeps (workerPool.js KEPT_WORKER_SCRIPTS, and the page's). */
 export const NOT_KEPT_REALMS = {
-  'src/box2d/box2dWasm.js': "Emscripten's classic script: the physics worker's, which a scene change does not keep",
-  'src/box2d/box2dWorkerEntry.js': "the physics worker's classic entry",
-  'src/box2d/weedjsPost.js': 'a classic script of the physics worker',
-  'src/box2d/physicsHostImpl.js': 'a classic script of the physics worker',
+  'src/box2d/box2dWasm.js': "Emscripten's glue: the physics worker's, which a scene change does not keep",
+  'src/box2d/physicsWorker.js': "the physics worker's entry",
+  'src/box2d/physicsHost.js': 'a module only the physics worker imports',
+  'src/box2d/weedjsPost.js': 'a module only the physics worker imports',
+  'src/box2d/physicsApi.js': 'a module only the physics worker imports',
   'src/workers/audioMixerProcessor.js': "the audio worklet's module, in the worklet's own realm",
   'src/workers/isolationServiceWorker.js': "the service worker's script, in its own realm",
   'src/workers/atlasWorker.js': 'the atlas worker, ended when the atlas is built',
@@ -54,7 +55,7 @@ export function engineModuleFiles() {
  */
 export async function loadEngineModules() {
   for (const [file, key] of [['spatialWorker.js', 'spatialWorker'], ['logicWorker.js', 'logicWorker'],
-    ['particleWorker.js', 'particleWorker'], ['preRenderWorker.js', 'preRenderWorker'], ['pixiWorker.js', 'pixiRenderer']]) {
+    ['miscWorker.js', 'miscWorker'], ['preRenderWorker.js', 'preRenderWorker'], ['lightingWorker.js', 'lightingWorker'], ['pixiWorker.js', 'pixiRenderer']]) {
     await loadWorker(file, key);
   }
   const namespaces = new Map();
@@ -90,12 +91,13 @@ function importedNames(src) {
 
 /**
  * The names a module declares with `let` or `var` at its top level (column 0, as Prettier writes them), or, for a
- * classic script in an IIFE (the box2d *Impl.js files), at the IIFE's top level (two spaces): the bindings its code can
- * reassign. A `const` binding is not reassigned; what it holds is seen as a container.
+ * classic script in an IIFE, at the IIFE's top level (two spaces): the bindings its code can reassign. A `const` binding
+ * is not reassigned; what it holds is seen as a container. A `var` named in capitals is a constant too: the box2d
+ * modules (classic scripts until CR-39) declare theirs with `var`, as an IIFE's are.
  */
 function mutableNames(src, iife) {
   const names = new Set();
-  const head = iife ? /^ {2}(?:let|var)\s+/gm : /^(?:export\s+)?(?:let|var)\s+/gm;
+  const head = iife ? /^ {2}(let|var)\s+/gm : /^(?:export\s+)?(let|var)\s+/gm;
   for (const m of src.matchAll(head)) {
     let depth = 0;
     let start = m.index + m[0].length;
@@ -116,7 +118,7 @@ function mutableNames(src, iife) {
     }
     for (const part of parts) {
       const name = part.trim().match(IDENT);
-      if (name && !(iife && UPPER.test(name[0]))) names.add(name[0]);
+      if (name && !((iife || m[1] === 'var') && UPPER.test(name[0]))) names.add(name[0]);
     }
   }
   return names;
@@ -314,14 +316,14 @@ export class ModuleStateProbe {
     const kinds = list.map((s) => s.value && s.value.description);
     const m = kinds.indexOf('Module');
     if (m < 0) {
-      // A classic script's IIFE in a module with no binding of its own (the box2d *Impl.js files): V8 makes no module
-      // scope, and the IIFE's closure, the outermost, holds the state.
+      // A classic script's IIFE in a module with no binding of its own: V8 makes no module scope, and the IIFE's
+      // closure, the outermost, holds the state.
       let c = -1;
       for (let i = 0; i < kinds.length; i++) if (/^Closure/.test(kinds[i])) c = i;
       return c >= 0 ? { scope: list[c].value.objectId, kind: 'closure' } : null;
     }
-    // A classic script's IIFE (the box2d *Impl.js files): its closure, the one right inside the module scope, holds its
-    // state; the module scope itself is empty.
+    // A classic script's IIFE: its closure, the one right inside the module scope, holds its state; the module scope
+    // itself is empty.
     const own = this._post('Runtime.getProperties', { objectId: list[m].value.objectId, ownProperties: true }).result;
     if (own.length === 0 && m > 0 && /^Closure/.test(kinds[m - 1])) return { scope: list[m - 1].value.objectId, kind: 'closure' };
     return { scope: list[m].value.objectId, kind: 'module' };

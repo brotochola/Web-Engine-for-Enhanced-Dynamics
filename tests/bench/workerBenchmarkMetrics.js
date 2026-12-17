@@ -1,6 +1,5 @@
 import {
   RENDERER_STATS,
-  PARTICLE_STATS,
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
@@ -8,6 +7,9 @@ import {
   createStatsReader,
   createMultiWorkerStatsReaderArray,
 } from '../../src/util/workersUtils.js';
+// LW-5: a namespace import, so a revision older than the lighting worker (no LIGHTING_STATS) still links this module; so
+// does one older than the misc worker's rename (its PARTICLE_STATS, buffers.particleStats and frame clock slot 'particle').
+import * as workersUtils from '../../src/util/workersUtils.js';
 import { frameClockSlot } from '../../src/util/frameClock.js';
 import { totalsWindow } from './frameTotalsWindow.mjs';
 
@@ -61,6 +63,8 @@ export function getWorkerFrameRateLayout({
   spatialWorkerCount = 0,
   logicWorkerCount = 0,
   preRenderWorkerCount = 1,
+  customWorkerCount = 0,
+  lightingWorker = false,
   physicsEnabled = true,
 } = {}) {
   const layout = [];
@@ -76,7 +80,7 @@ export function getWorkerFrameRateLayout({
 
   const physicsIndex = spatialWorkerCount;
   const rendererIndex = spatialWorkerCount + 1;
-  const particleIndex = spatialWorkerCount + 2;
+  const miscIndex = spatialWorkerCount + 2;
   const logicStartIndex = spatialWorkerCount + 3;
 
   if (physicsEnabled !== false) {
@@ -94,10 +98,10 @@ export function getWorkerFrameRateLayout({
     frameRateIndex: rendererIndex,
   });
   layout.push({
-    id: 'particle',
-    type: 'particle',
+    id: 'misc',
+    type: 'misc',
     workerIndex: 0,
-    frameRateIndex: particleIndex,
+    frameRateIndex: miscIndex,
   });
 
   for (let i = 0; i < logicWorkerCount; i++) {
@@ -120,6 +124,16 @@ export function getWorkerFrameRateLayout({
     });
   }
 
+  // LW-5: the lighting worker's row follows the custom workers' (which this layout does not list).
+  if (lightingWorker) {
+    layout.push({
+      id: 'lighting',
+      type: 'lighting',
+      workerIndex: 0,
+      frameRateIndex: preStart + preCount + (customWorkerCount > 0 ? customWorkerCount : 0),
+    });
+  }
+
   return layout;
 }
 
@@ -130,6 +144,8 @@ function getSceneWorkerCounts(scene) {
     preRenderWorkerCount: scene?.numberOfPreRenderWorkers
       ?? scene?.config?.preRender?.numberOfPreRenderWorkers
       ?? 1,
+    customWorkerCount: scene?.customWorkerCopies?.length || 0,
+    lightingWorker: !!scene?.buffers?.lightingStats,
     physicsEnabled: scene?._physicsEnabled !== false,
   };
 }
@@ -144,6 +160,8 @@ function getFrameRateValue(scene, frameRateIndex) {
 function totalsSlotOf(entry) {
   if (entry.type === 'preRender') return entry.workerIndex === 0 ? frameClockSlot('preRender') : -1;
   if (entry.type === 'spatial' || entry.type === 'logic') return frameClockSlot(entry.type, entry.workerIndex);
+  // A revision before the misc worker's rename named its slot 'particle' (-1 for the name a revision does not have).
+  if (entry.type === 'misc') return Math.max(frameClockSlot('misc'), frameClockSlot('particle'));
   return frameClockSlot(entry.type);
 }
 
@@ -152,10 +170,13 @@ function buildWorkerReaders(scene) {
   const layout = getWorkerFrameRateLayout(counts);
   const buffers = scene?.buffers || {};
 
+  const miscStatsBuffer = buffers.miscStats || buffers.particleStats;
+  const miscSchema = workersUtils.MISC_STATS || workersUtils.PARTICLE_STATS;
   const singleReaders = {
     physics: buffers.physicsStats ? createStatsReader(buffers.physicsStats, PHYSICS_STATS) : null,
     renderer: buffers.rendererStats ? createStatsReader(buffers.rendererStats, RENDERER_STATS) : null,
-    particle: buffers.particleStats ? createStatsReader(buffers.particleStats, PARTICLE_STATS) : null,
+    misc: miscStatsBuffer ? createStatsReader(miscStatsBuffer, miscSchema) : null,
+    lighting: buffers.lightingStats ? createStatsReader(buffers.lightingStats, workersUtils.LIGHTING_STATS) : null,
   };
   const preRenderCount = counts.preRenderWorkerCount > 0 ? counts.preRenderWorkerCount : 1;
   const multiReaders = {
@@ -186,12 +207,15 @@ function buildWorkerReaders(scene) {
     } else if (entry.type === 'renderer') {
       statsView = singleReaders.renderer;
       statsSchema = RENDERER_STATS;
-    } else if (entry.type === 'particle') {
-      statsView = singleReaders.particle;
-      statsSchema = PARTICLE_STATS;
+    } else if (entry.type === 'misc') {
+      statsView = singleReaders.misc;
+      statsSchema = miscSchema;
     } else if (entry.type === 'preRender') {
       statsView = multiReaders.preRender[entry.workerIndex] || null;
       statsSchema = PRE_RENDER_STATS;
+    } else if (entry.type === 'lighting') {
+      statsView = singleReaders.lighting;
+      statsSchema = workersUtils.LIGHTING_STATS;
     }
 
     return {

@@ -33,18 +33,18 @@ test('usesStressStepFloor follows catalog kind', () => {
 });
 
 test('stepMsFloorOk fails when a ms primary is under the floor (6 ms)', () => {
-  const cheap = { particle_STEP_MS: { median: 0.277, cv: 0 } };
-  const okLoad = { particle_STEP_MS: { median: 7.2, cv: 0 } };
-  const miss = stepMsFloorOk(cheap, okLoad, ['particle_STEP_MS']);
+  const cheap = { misc_STEP_MS: { median: 0.277, cv: 0 } };
+  const okLoad = { misc_STEP_MS: { median: 7.2, cv: 0 } };
+  const miss = stepMsFloorOk(cheap, okLoad, ['misc_STEP_MS']);
   assert.equal(miss.ok, false);
   assert.match(miss.reason, /^step floor:/);
   assert.equal(miss.hits[0].side, 'baseline');
-  assert.equal(miss.hits[0].key, 'particle_STEP_MS');
+  assert.equal(miss.hits[0].key, 'misc_STEP_MS');
 
-  const bothOk = stepMsFloorOk(okLoad, { particle_STEP_MS: { median: 6, cv: 0 } }, ['particle_STEP_MS']);
+  const bothOk = stepMsFloorOk(okLoad, { misc_STEP_MS: { median: 6, cv: 0 } }, ['misc_STEP_MS']);
   assert.equal(bothOk.ok, true);
 
-  const winAteFloor = stepMsFloorOk(okLoad, { particle_STEP_MS: { median: 1.2, cv: 0 } }, ['particle_STEP_MS']);
+  const winAteFloor = stepMsFloorOk(okLoad, { misc_STEP_MS: { median: 1.2, cv: 0 } }, ['misc_STEP_MS']);
   assert.equal(winAteFloor.ok, true);
 
   const countsIgnored = stepMsFloorOk(

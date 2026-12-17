@@ -49,9 +49,9 @@ export const ENGINE_FEATURES = [
   {
     id: 'decals',
     name: 'Decal stamp',
-    // The stamp is decalStamp.wasm only (the JS one is tests/reference/decalStamp.mjs): the kernel's microbench, wasm.
-    module: 'src/workers/decalStampClient.js',
-    kernel: { script: 'tests/bench/decalStampWasmMicrobench.mjs', opsKey: 'cases.stamp.opsPerSec' },
+    // DX-GPUDECALS: the renderer stamps on the GPU (no kernel, no CPU stamp): the scene's Pixi worker is the one to read.
+    module: 'src/core/decal.js',
+    kernel: null,
     scene: {
       key: 'decalStamp',
       path: '/tests/bench/stressScenes/decalStampStressScene.js',
@@ -59,11 +59,11 @@ export const ENGINE_FEATURES = [
       headed: false,
       kind: 'stress',
     },
-    primary: ['particle_STEP_MS'],
-    // Stamp-grid changes how many particle stamps land; tiles uploaded is the work the scene forces.
-    load: ['DECAL_TILES_UPLOADED'],
+    primary: ['pixi_STEP_MS'],
+    // The ring records the renderer draws a frame is the work the scene forces.
+    load: ['DECAL_STAMPS'],
     protocolCeiling:
-      'Decal.stamp flood: tiles uploaded match; main particle step stays <3 ms (cv 78% this sitting)',
+      'Decal.stamp flood: the stamps drawn match (DECAL_STAMPS); the renderer carries them now, its step ceiling is read at the first sitting (DX-GPUDECALS)',
   },
   {
     id: 'emit',
@@ -199,11 +199,11 @@ export const ENGINE_FEATURES = [
       headed: false,
       kind: 'stress',
     },
-    // Dijkstra / flowfields run on the particle worker, not logic0.
-    primary: ['particle_STEP_MS'],
+    // Dijkstra / flowfields run on the misc worker, not logic0.
+    primary: ['misc_STEP_MS'],
     load: ['ENTITIES_PROCESSED'],
     protocolCeiling:
-      'dijkstra is the kernel; NavGrid.requestVector does not run flowfields on particle (~0.013 ms)',
+      'dijkstra is the kernel; NavGrid.requestVector does not run flowfields on the misc worker (~0.013 ms)',
   },
   {
     id: 'spotLights',
@@ -231,7 +231,7 @@ export const ENGINE_FEATURES = [
       headed: true,
       kind: 'stress',
     },
-    primary: ['preRender_STEP_MS', 'VISIBILITY_MS'],
+    primary: ['lighting_STEP_MS', 'VISIBILITY_MS'],
     load: ['BODY_COUNT'],
   },
   {
@@ -251,7 +251,7 @@ export const ENGINE_FEATURES = [
       headed: true,
       kind: 'gameplay',
     },
-    primary: ['preRender_STEP_MS', 'VISIBILITY_MS'],
+    primary: ['lighting_STEP_MS', 'VISIBILITY_MS'],
     load: ['BODY_COUNT'],
   },
   {
@@ -408,7 +408,7 @@ export const ENGINE_FEATURES = [
       headed: false,
       kind: 'stress',
     },
-    primary: ['particle_STEP_MS'],
+    primary: ['misc_STEP_MS'],
     load: ['ACTIVE_BULLETS'],
   },
   {
@@ -420,7 +420,8 @@ export const ENGINE_FEATURES = [
       key: 'spawnStorm',
       path: '/tests/bench/stressScenes/spawnStormScene.js',
       exportName: 'SpawnStormScene',
-      loadKnob: { key: 'storm', base: 1800, max: 6000 },
+      // The scene's cap: 40 000 a tick since its pool grows with the storm (6 000 while the pool was 8 192).
+      loadKnob: { key: 'storm', base: 1800, max: 40000 },
       headed: false,
       kind: 'stress',
     },
@@ -430,7 +431,7 @@ export const ENGINE_FEATURES = [
   {
     id: 'steadyCombat',
     name: 'Steady combat load',
-    module: 'src/workers/particleWorker.js',
+    module: 'src/workers/miscWorker.js',
     kernel: null,
     scene: {
       key: 'steadyCombat',
@@ -439,19 +440,14 @@ export const ENGINE_FEATURES = [
       headed: true,
       kind: 'gameplay',
     },
-    primary: ['particle_STEP_MS', 'spatialMax_STEP_MS', 'logic0_STEP_MS'],
+    primary: ['misc_STEP_MS', 'spatialMax_STEP_MS', 'logic0_STEP_MS'],
     load: ['BODY_COUNT', 'VISIBLE_PARTICLES'],
   },
   {
     id: 'decalBlit',
-    name: 'Decal tile blit',
-    module: 'src/workers/pixiWorker.js', // the decal tiles' upload; the kernel times tests/reference/decalBlitPack.mjs
-    kernel: {
-      script: 'tests/bench/decalBlitPackMicrobench.mjs',
-      opsKey: 'packDecalBlit.opsPerSec',
-      // INSTANCED_SPRITE_FLOATS 15→16; do not score kernel vs main. Scene pixi is the product.
-      informational: true,
-    },
+    name: 'Decal tile draw',
+    module: 'src/workers/pixiWorker.js', // the decal tiles' stamp passes and draw (DX-GPUDECALS): no kernel
+    kernel: null,
     scene: {
       key: 'decalBlit',
       path: '/tests/bench/stressScenes/decalBlitStressScene.js',
@@ -460,7 +456,7 @@ export const ENGINE_FEATURES = [
       kind: 'stress',
     },
     primary: ['pixi_STEP_MS'],
-    load: ['DECAL_TILES_UPLOADED'],
+    load: ['DECAL_TILES_DRAWN'],
   },
   {
     id: 'sceneryCam',
@@ -714,16 +710,6 @@ export const ENGINE_FEATURES = [
     load: [],
   },
   {
-    id: 'decalPremultiply',
-    name: 'Decal tile premultiply',
-    // decalPremultiply.wasm only (the JS one is tests/reference/decalPremultiply.mjs): the kernel's microbench, wasm.
-    module: 'src/render/decalPremultiplyClient.js',
-    kernel: { script: 'tests/bench/decalPremultiplyWasmMicrobench.mjs', opsKey: 'cases.premultiply.opsPerSec' },
-    scene: null,
-    primary: ['pixi_STEP_MS'],
-    load: [],
-  },
-  {
     id: 'painterRadix',
     name: 'Painter radix rebuild',
     module: 'src/util/sortIndexByKey.js',
@@ -767,58 +753,6 @@ export const ENGINE_FEATURES = [
     load: [],
   },
   {
-    id: 'decorationCollect',
-    name: 'Pre-render decoration collect',
-    module: 'src/workers/preRenderWorker.js',
-    // collectVisibleDecorations on a real worker: 40 000 visible, half attached, in no order.
-    kernel: { script: 'tests/bench/decorationCollectMicrobench.mjs', opsKey: 'cases.collect.opsPerSec' },
-    scene: null,
-    primary: ['preRender_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'decorationCollectYSort',
-    name: 'Pre-render decoration collect, Y-sorted',
-    module: 'src/workers/preRenderWorker.js',
-    // The same 40 000 with the entities layer y-sorting: parents with sprites, each one's decorations in a run.
-    kernel: { script: 'tests/bench/decorationCollectMicrobench.mjs', opsKey: 'cases.ysort.opsPerSec' },
-    scene: null,
-    primary: ['preRender_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'decorationCollectFaces',
-    name: 'Pre-render decoration collect, world-owned faces',
-    module: 'src/workers/preRenderWorker.js',
-    // E-520: 40 000 world-owned decorations, y-sorted, each with a sort offset and an innerZ, in spawn order (a barrio's
-    // house faces).
-    kernel: { script: 'tests/bench/decorationCollectMicrobench.mjs', opsKey: 'cases.faces.opsPerSec' },
-    scene: null,
-    primary: ['preRender_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'attachedSway',
-    name: 'Attached decorations placed and swayed',
-    module: 'src/workers/particleWorker.js',
-    // resolveAttachedDecorations on a real worker: 40 000 swaying leaves under 400 parents, a third in view.
-    kernel: { script: 'tests/bench/attachedSwayMicrobench.mjs', opsKey: 'cases.resolve.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'attachedWalls',
-    name: 'Attached wall pieces placed, half sheared',
-    module: 'src/workers/particleWorker.js',
-    // DX-DECOSKEW: the same pass over 40 000 still, unturned pieces, every other one sheared (skewY) where the columns
-    // exist; a rev without them places the same pieces unsheared.
-    kernel: { script: 'tests/bench/attachedSwayMicrobench.mjs', opsKey: 'cases.walls.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
     id: 'layerFeedBodies',
     name: 'Body feed lists, add and remove',
     module: 'src/util/layerFeed.js',
@@ -827,38 +761,6 @@ export const ENGINE_FEATURES = [
     kernel: { script: 'tests/bench/layerFeedMicrobench.mjs', opsKey: 'cases.bodies.opsPerSec' },
     scene: null,
     primary: ['logic0_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'decorationVisibilityGrid',
-    name: 'Decoration screen test, Predator view over a grid',
-    module: 'src/workers/particleWorker.js',
-    // E-335: updateDecorationScreen over Predator's 20 000 grass blades with DecorationSpatial's grid (cell 128) and
-    // the list header's counters, a 1920 x 1080 view mid-world (about 4 % on screen), each call a camera move.
-    kernel: { script: 'tests/bench/decorationVisibilityGridMicrobench.mjs', opsKey: 'opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'attachedScanNone',
-    name: 'Attached-decoration step, none attached',
-    module: 'src/workers/particleWorker.js',
-    // E-334: refreshActiveDecorationSnapshot and resolveAttachedDecorations over Predator's 20 000 grass decorations,
-    // none attached, the list unchanged from frame to frame (the header's counters).
-    kernel: { script: 'tests/bench/attachedDecorationScanMicrobench.mjs', opsKey: 'cases.none.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'attachedScanFew',
-    name: 'Attached-decoration step, 64 of 20 000 attached',
-    module: 'src/workers/particleWorker.js',
-    // E-334: the same step with 64 decorations hung from 16 stand-in parents, half of them swaying on screen.
-    kernel: { script: 'tests/bench/attachedDecorationScanMicrobench.mjs', opsKey: 'cases.few.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
     load: [],
   },
   {

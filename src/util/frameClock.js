@@ -29,7 +29,8 @@
 // gets no stamp on the extra workers (upgrade: size the table from the config).
 // DX-CUSTOMWORKER: a game's own workers (static customWorkers) take the MAX_CUSTOM
 // slots after the spatial ones, so no engine slot moves; the declaration refuses
-// more copies than that.
+// more copies than that. LW-5: the lighting worker's slot is the last, after the
+// custom workers', for the same reason.
 
 /**
  * This realm's performance.timeOrigin, read once: it never changes, and in Chrome each read makes a 12-byte heap number
@@ -46,20 +47,25 @@ export const MAX_SPATIAL = 8;
 /** A scene's custom worker copies, every class's together (customWorkerRoutes.js parseCustomWorkers checks it). */
 export const MAX_CUSTOM = 8;
 
-export const FRAME_CLOCK_SLOTS = Object.freeze({
-  main: 0,
-  physics: 1,
-  renderer: 2,
-  particle: 3,
-  preRender: 4,
-});
-
 export const LOGIC_SLOT0 = 5;
 export const SPATIAL_SLOT0 = LOGIC_SLOT0 + MAX_LOGIC;
 
 export const CUSTOM_SLOT0 = SPATIAL_SLOT0 + MAX_SPATIAL;
 
-export const SLOT_COUNT = CUSTOM_SLOT0 + MAX_CUSTOM;
+/** LW-5: the lighting worker's slot (a scene with lighting.shadows or lighting.walls has one), after every other. */
+export const LIGHTING_SLOT = CUSTOM_SLOT0 + MAX_CUSTOM;
+
+export const SLOT_COUNT = LIGHTING_SLOT + 1;
+
+/** The slots of the workers a scene has one of at most. */
+export const FRAME_CLOCK_SLOTS = Object.freeze({
+  main: 0,
+  physics: 1,
+  renderer: 2,
+  misc: 3,
+  preRender: 4,
+  lighting: LIGHTING_SLOT,
+});
 export const FRAME_CLOCK_BYTES = HEADER_BYTES + SLOT_COUNT * SLOT_BYTES;
 
 const HEADER_SEQ = 4;
@@ -69,11 +75,12 @@ const SLOT_NAME = Object.freeze([
   'main',
   'physics',
   'renderer',
-  'particle',
+  'misc',
   'preRender',
   ...Array.from({ length: MAX_LOGIC }, (_, i) => `logic${i}`),
   ...Array.from({ length: MAX_SPATIAL }, (_, i) => `spatial${i}`),
   ...Array.from({ length: MAX_CUSTOM }, (_, i) => `custom${i}`),
+  'lighting',
 ]);
 
 /** Slot for a worker kind, or -1 when the index does not fit the table. */
@@ -88,7 +95,7 @@ export function frameClockSlot(kind, index = 0) {
   }
   if (kind === 'custom') {
     const slot = CUSTOM_SLOT0 + (index | 0);
-    return slot < SLOT_COUNT ? slot : -1;
+    return slot < LIGHTING_SLOT ? slot : -1;
   }
   const fixed = FRAME_CLOCK_SLOTS[kind];
   return fixed === undefined ? -1 : fixed;

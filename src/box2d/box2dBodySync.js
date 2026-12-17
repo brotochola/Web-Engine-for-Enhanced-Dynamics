@@ -41,21 +41,20 @@ export function poseRotationLive(rotC, rotS) {
   return rotC * rotC + rotS * rotS > 0.25;
 }
 
+/** The pose ring's rotation views (src/util/poseSlots.js), where a respawn clears the slot's old life. */
 export function bindPoseSlotBuffers(pose) {
-  if (!pose?.dataA || !pose?.dataB) {
+  if (!pose?.data || pose.data.length === 0) {
     poseSlots = null;
     return;
   }
-  const sabs = [pose.dataA, pose.dataB];
-  const bytes = [pose.dataAByte | 0, pose.dataBByte | 0];
   const slots = [];
-  for (let i = 0; i < 2; i++) {
-    const sab = sabs[i];
-    const at = bytes[i];
-    // Each buffer names its own capacity. Production allocates both at
+  for (let i = 0; i < pose.data.length; i++) {
+    const sab = pose.data[i];
+    const at = pose.dataByte[i] | 0;
+    // Each buffer names its own capacity. Production allocates every one at
     // poseN * 16, so this matches the shared `pose.capacity`. A shorter first
-    // buffer must not shrink the view of the second: that is the case where
-    // `return` in invalidatePoseSlot skips a slot the longer buffer still holds.
+    // buffer must not shrink the view of another: that is the case where
+    // `return` in invalidatePoseSlot skips a slot a longer buffer still holds.
     // A region of a larger memory (its byte given, Phase 4) holds `pose.capacity`.
     const fromBytes = at > 0 ? 0 : (sab.byteLength / 16) | 0;
     const n = fromBytes > 0 ? fromBytes : (pose.capacity | 0);
@@ -76,8 +75,8 @@ function invalidatePoseSlot(i) {
   if (!slots || i < 0) return;
   for (let b = 0; b < slots.length; b++) {
     const slot = slots[b];
-    // continue, not return: the two pose buffers are allocated with the same
-    // capacity today, but a return here would leave the second one holding the
+    // continue, not return: the pose buffers are allocated with the same
+    // capacity today, but a return here would leave a later one holding the
     // previous life's rotation for this slot if they ever diverged.
     if (i >= slot.rotC.length) continue;
     slot.rotC[i] = 0;
@@ -117,15 +116,9 @@ export function bindBodySyncBuffers(buffers) {
   pendingOverflow = 0;
   batchOpen = false;
   poseSlots = null;
-  if (buffers.poseDataA && buffers.poseDataB) {
-    const n = buffers.poseDataAByte > 0 ? buffers.poseCapacity | 0 : (buffers.poseDataA.byteLength / 16) | 0;
-    bindPoseSlotBuffers({
-      dataA: buffers.poseDataA,
-      dataB: buffers.poseDataB,
-      dataAByte: buffers.poseDataAByte | 0,
-      dataBByte: buffers.poseDataBByte | 0,
-      capacity: n,
-    });
+  if (buffers.poseData && buffers.poseData.length > 0) {
+    const n = buffers.poseDataByte[0] > 0 ? buffers.poseCapacity | 0 : (buffers.poseData[0].byteLength / 16) | 0;
+    bindPoseSlotBuffers({ data: buffers.poseData, dataByte: buffers.poseDataByte, capacity: n });
   }
   return { dirtyFlags, dirtyWords, generation };
 }
@@ -248,7 +241,7 @@ function unlistPublished(i) {
  * E-487: the start's drain of the spawn ring (logic0's drainSpawnCommands message, before the physics and spatial
  * primes) keeps every spawn's marks, LIFECYCLE included, until flushBodyDirtyBatch, which publishes each slot's flags
  * once and each run of slots in a half-word with one Atomics.or: no physics step makes a body before the prime. A
- * frame does not batch: a physics step that runs while logic's frame does (its wait for logic timed out) would see
+ * frame does not batch: a physics step that runs while logic's frame does (it waits for no logic frame, R-2869) would see
  * the spawns' bodies a step later, or remake the properties of one it made from a despawn's mark, and the battle that
  * follows changes (a Predator crowd 2.5 gate read a third more bodies moved, 4 pairs of 4). Other marks (a despawn's, a setter's outside a
  * spawn) go out at once in a batch too, with any the slot holds. A batch a throw left open is flushed by the next one.

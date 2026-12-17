@@ -23,7 +23,7 @@ export class AstarWall extends GameObject {
 
 /**
  * Walks to a random walkable cell by NavGrid.getNextAStarPosition, then picks another. The position it asks from
- * changes cell every few ticks, and each (from, to) pair is a path of its own: the particle worker runs A* for it.
+ * changes cell every few ticks, and each (from, to) pair is a path of its own: the misc worker runs A* for it.
  */
 export class AstarAgent extends GameObject {
   static components = [SpriteRenderer];
@@ -86,7 +86,7 @@ export class AstarAgent extends GameObject {
 /**
  * The scene's fixed load: each tick it asks for the path between two new random walkable cells, whether or not the
  * last one came back. Every pair is new, so each is one A* search, and how many it asks for does not depend on how fast
- * the particle worker answers (the walkers wait for their paths, so theirs does).
+ * the misc worker answers (the walkers wait for their paths, so theirs does).
  */
 export class AstarPlanner extends GameObject {
   static components = [];

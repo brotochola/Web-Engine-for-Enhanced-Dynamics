@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Geometry, GpuProgram, PipelineSystem, State } from '../../src/vendor/pixi.min.js';
+import { Geometry, GpuProgram, State } from '../../src/vendor/pixi.min.js';
+import { fakePipelineDevice as fakeDevice, fakeTarget as target, pixiPipelineSystem as pipelineSystem } from '../helpers/pixiPipelinesAhead.mjs';
 
 const WGSL = `
 @vertex fn mainVert(@location(0) aPosition: vec2<f32>) -> @builtin(position) vec4<f32> {
@@ -15,46 +16,6 @@ const WGSL = `
   return vec4<f32>(1.0);
 }
 `;
-
-/** A WebGPU device that logs how each pipeline was made. */
-function fakeDevice() {
-  const made = [];
-  return {
-    made,
-    createShaderModule: (d) => ({ code: d.code }),
-    createRenderPipeline: (d) => {
-      const p = { how: 'sync', label: d.label, format: d.fragment.targets[0].format, depth: d.depthStencil?.format ?? null };
-      made.push(p);
-      return p;
-    },
-    createRenderPipelineAsync: async (d) => {
-      const p = { how: 'async', label: d.label, format: d.fragment.targets[0].format, depth: d.depthStencil?.format ?? null };
-      made.push(p);
-      return p;
-    },
-  };
-}
-
-/** A render target as Pixi's RenderTarget gives it to the pipeline system: its colour formats, depth, flip. */
-function target(format, depthFormat = null, depthReadOnly = false) {
-  return {
-    colorAttachments: [{ texture: { format, source: { antialias: false } } }],
-    depthStencilAttachment: depthFormat ? { texture: { format: depthFormat }, depthReadOnly } : undefined,
-    flipY: false,
-  };
-}
-
-function pipelineSystem(device) {
-  const renderer = {
-    state: { getColorTargets: (state, formats) => formats.map((format) => ({ format })) },
-    renderTarget: { isFrontFaceInverted: (renderTarget, flipY) => !!flipY },
-    shader: { getProgramData: () => ({ pipeline: 'layout' }) },
-    limits: { supportsOverrideConstants: true },
-  };
-  const system = new PipelineSystem(renderer);
-  system.contextChange({ device });
-  return system;
-}
 
 test("a pipeline built ahead for a target is the one Pixi's draw into it finds; none is made then", async () => {
   const device = fakeDevice();

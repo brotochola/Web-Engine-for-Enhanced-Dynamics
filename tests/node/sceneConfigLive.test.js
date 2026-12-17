@@ -16,6 +16,7 @@ import { Sun } from '../../src/core/sun.js';
 import { SUN_DEFAULTS } from '../../src/util/configDefaults.js';
 import { PixiLightTick } from '../../src/render/pixi/lightTick.js';
 import { GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { LIGHT_CAMERA_DOUBLES, LIGHT_HEADER_INTS, LIGHT_STATE_WORDS, lightSlotSerial } from '../../src/render/lightSlots.js';
 import { RenderTexture } from '../../src/vendor/pixi.min.js';
 
 /** A resolved config as a scene with lighting and a sun holds it (the keys these tests touch). */
@@ -99,42 +100,55 @@ async function renderer() {
   return px;
 }
 
-/** Pre-render with its shadow pack recorded: each frame says whether it packed the casters or published the last pack. */
-async function preRender() {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  pre.shadowsEnabled = true;
-  pre.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
-  pre._gpuShadowsFrom = null;
-  pre._gpuShadowsResult = null;
-  pre._shadowPackInterval = 1;
+/**
+ * The lighting worker with its shadow pack recorded: each frame says whether it packed the casters or published nothing
+ * (the last pack's light slot stands). (LW-2: the pack is a ShadowPack; LW-6: the lighting worker's, which its
+ * _packShadows runs on the queue frame it steps on, lockstep here; LW-3: into its two light slots.)
+ */
+async function lightingWorker() {
+  const pre = await loadWorker('lightingWorker.js', 'lightingWorker');
+  const pack = pre._shadowPack;
+  pack.shadowsEnabled = true;
+  pack.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
+  pack._shadowsPacked = false;
+  pack._gpuShadowsResult = null;
+  pack._shadowPackInterval = 1;
   pre.packed = 0;
-  pre._packGpuSun = (dst) => {
+  pack._packGpuSun = (dst) => {
     pre.packed++;
-    pre._gpuSunKeyed = true;
+    pack._gpuSunKeyed = true;
     dst.sun.fill(1, 0, GPU_KEYED_CASTER_FLOATS);
     return 1;
   };
-  pre._stampAgainstSun = () => 0;
-  const buffers = [0, 1].map(() => ({
+  pack._stampAgainstSun = () => 0;
+  pre._lightSlotViews = [0, 1].map(() => ({
+    header: new Int32Array(LIGHT_HEADER_INTS),
+    camera: new Float64Array(LIGHT_CAMERA_DOUBLES),
     sun: new Float32Array(8 * GPU_KEYED_CASTER_FLOATS),
     stamp: new Float32Array(8 * GPU_KEYED_STAMP_FLOATS),
     stampLightIdx: new Uint16Array(8),
     sunWaysFrame: new Uint32Array(1),
     sunWays: new Uint32Array(4 * GPU_CASTER_WAY_UPDATE_WORDS),
   }));
-  /** One frame (the render queue's frame number): 'P' packed, '-' published the last pack. */
+  pre._lightState = new Int32Array(LIGHT_STATE_WORDS);
+  // Its render queue stands in: a slot of no rows, never rewritten.
+  pre._queue = { rows: () => ({}), torn: () => false };
+  const published = () => lightSlotSerial(Atomics.load(pre._lightState, 0));
+  /** One frame (the render queue's frame number): 'P' packed (and published), '-' published nothing. */
   pre.frame = (frame) => {
     const before = pre.packed;
-    pre.renderQueueFrame = frame - 1; // writing frame `frame`
-    pre._packGpuShadows(buffers[frame & 1], {});
-    return pre.packed > before ? 'P' : '-';
+    const serial = published();
+    pre._packShadows(frame, frame, LightingControl.frameInterval, false, false, false);
+    const packed = pre.packed > before;
+    assert.equal(published(), serial + (packed ? 1 : 0), `frame ${frame}: a light slot published on a pack only`);
+    return packed ? 'P' : '-';
   };
   return pre;
 }
 
-test('lighting.updateInterval set while the game runs: the renderer and pre-render follow it from their next frame', async () => {
+test('lighting.updateInterval set while the game runs: the renderer and the lighting worker follow it from their next frame', async () => {
   const px = await renderer();
-  const pre = await preRender();
+  const pre = await lightingWorker();
   await withLightingControl(async () => {
     const config = liveSceneConfig(resolved());
     LightingControl.updateInterval = 1; // the scene's start, lighting.updateInterval 1

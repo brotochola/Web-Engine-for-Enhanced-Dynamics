@@ -1,12 +1,12 @@
 # Physics pipeline
 
-Weed runs **Box2D 3.2.0** (the real C library, WASM + SIMD + pthreads) as Scene’s physics worker when `config.physics.enabled` is not `false` (the default): classic `src/box2d/box2dWasm.js` + [`physicsHostImpl.js`](../../src/box2d/physicsHostImpl.js) + [`weedjsPost.js`](../../src/box2d/weedjsPost.js). After `box2dReady`, `bindBox2dHotFields` points `Transform.x/y/rotation/rotC/rotS` and `RigidBody.vx/vy/angularVelocity/sleeping` at WASM HEAP — those fields are not in Weed SoA. **Facing truth is `Transform.rotC` / `Transform.rotS`** (native `b2Rot`); `Transform.rotation` is a derived angle (atan2) for API convenience — hot paths must not `Math.cos/sin(rotation)`. The `GameObject.rotation` setter is the radians **write boundary** (`syncRotCSFromAngle` + cmd-ring `SET_ROT_CS`); the ring never takes radians. `setRotationCS(c, s)` is the same write from a unit direction, with no trig (an entity facing its velocity: `this.setRotationCS(vx / speed, vy / speed)`); for a body the angle follows after the next step. Visual consumers (pre_render, particle parent-follow) do **not** sample live HEAP mid-step; they latch a post-step **pose publish** SAB (`poseDataA/B` + `poseSync`).
+Weed runs **Box2D 3.2.0** (the real C library, WASM + SIMD + pthreads) as Scene’s physics worker when `config.physics.enabled` is not `false` (the default): its entry [`physicsWorker.js`](../../src/box2d/physicsWorker.js) imports the Emscripten glue `src/box2d/box2dWasm.js` (an ES module) and [`physicsHost.js`](../../src/box2d/physicsHost.js), which makes the bridge [`weedjsPost.js`](../../src/box2d/weedjsPost.js). After `box2dReady`, `bindBox2dHotFields` points `Transform.x/y/rotation/rotC/rotS` and `RigidBody.vx/vy/angularVelocity/sleeping` at WASM HEAP — those fields are not in Weed SoA. **Facing truth is `Transform.rotC` / `Transform.rotS`** (native `b2Rot`); `Transform.rotation` is a derived angle (atan2) for API convenience — hot paths must not `Math.cos/sin(rotation)`. The `GameObject.rotation` setter is the radians **write boundary** (`syncRotCSFromAngle` + cmd-ring `SET_ROT_CS`); the ring never takes radians. `setRotationCS(c, s)` is the same write from a unit direction, with no trig (an entity facing its velocity: `this.setRotationCS(vx / speed, vy / speed)`); for a body the angle follows after the next step. Visual consumers (pre_render, particle parent-follow) do **not** sample live HEAP mid-step; they latch a post-step **pose publish** SAB (`poseDataA/B` + `poseSync`).
 
 Scenes that never need a solver set `physics.enabled: false` and skip WASM entirely — see [Scenes without Box2D](#scenes-without-box2d). Pose still binds once onto `Transform.x`; hot loops do not branch on the flag.
 
-Bundle builds (`npm run make_bundle`) shove glue + `.wasm` + the `importScripts` siblings into `WEED.Box2dWorkerSource` so npm consumers don’t fetch a separate `dist/box2d/`. Rebuild notes: [src/box2d/README.md](../../src/box2d/README.md).
+Bundle builds (`npm run make_bundle`) put the physics worker, the glue and the gzipped `.wasm` into `WEED.Box2dWorkerSource`, so npm consumers don’t fetch a separate `dist/box2d/`. Rebuild notes: [src/box2d/README.md](../../src/box2d/README.md).
 
-This doc is about the **pipeline** (step, contacts, joints, invariants). Implementation: `src/box2d/physicsHostImpl.js`, `src/box2d/weedjsPost.js`, `src/components/rigidBody.js`, `src/core/gameObject.js`, `src/core/joint.js`.
+This doc is about the **pipeline** (step, contacts, joints, invariants). Implementation: `src/box2d/physicsHost.js`, `src/box2d/weedjsPost.js`, `src/components/rigidBody.js`, `src/core/gameObject.js`, `src/core/joint.js`.
 
 Related: [Spatial hashing & neighbors](./SPATIAL_HASHING.md), [Workers architecture](./WORKERS_ARCHITECTURE.md), [Memory structure](./MEMORY_STRUCTURE.md), [LiquidFun fluids](./LIQUIDFUN.md).
 
@@ -107,7 +107,7 @@ this.setLayer('scenery');
 
 A SharedResource (one writer per field) pins its owner with `forceProcessOnLogicWorker: 1` so only `logic1` runs that entity’s `tick` / callbacks / `onSpawned`.
 
-`physicsHostImpl.js` `COLLIDER_SCHEMA` must stay in lockstep with `Collider.ARRAY_SCHEMA` (including trailing `layerMask` / `feedBits` / `fixtureCount`). The host binds SoA by walking that list; a missing tail field makes `views.fixtureCount` null, so `createBody` treats a compound island as a 0-vert polygon and logs `createBody failed; wait for next dirty`.
+Collider's columns are one list, `COLLIDER_COLUMNS` in [`colliderLayout.js`](../../src/components/colliderLayout.js): `Collider.ARRAY_SCHEMA` is a copy of it and `physicsHost.js` binds the same bytes from it. A new column is appended there, never moved (the trailing `layerMask` / `feedBits` / `fixtureCount` included).
 
 Solid fill is a **render** component: `MeshRenderer` + a config layer with `kind: LAYER_KIND.MESH`. The packer reads `MeshRenderer.layerMask` (not `Collider.layerMask`). An explicit mesh (`setMesh` / `setPolygon` / `setPlane` / `setRope`) is the draw. Otherwise it fans fixtures, else the primary polygon / box (two tris) / display regular 8-gon for a physics circle. Circle physics stays a true circle. Tint multiplies an optional atlas tile (`setTexture` + `setTileWorld` / `setTileLocal`). `visualOutset` grows only the collider-fill fan. Per-vertex UVs ride a second instanced mesh; the collider-fill stride stays 18 floats. Look-shader MESH: one RT, world verts, camera on the RT transform — skip-pack still holds when the camera follows. Tint, alpha, texture, and tile bump `MeshRenderer.paintEpoch` (one Uint32). `visualOutset`, `setLayer` and a new size, shape or offset of the collider bump `outsetEpoch` and rebuild the fans. The fill stands where the collider does, its offset included. Same fixture revision, mesh topology revision, outset epoch, and presence: a pose-only frame uploads the pose table and does not walk geometry. A paint-only frame rewrites tint and tile on the resident tris (`packColliderFillPoseOnly`) and does not rebuild corners. `setVertices` and a same-size `setMesh` / `setRope` bump that entity's `vertGen` and a global `vertEpoch`; Pixi rewrites those triangles' corners and leaves every other mesh's corners in place. Look assets may be `{ webgl: '….frag', webgpu: '….wgsl' }`; `Scene` fetches the path for the active renderer backend.
 
@@ -157,13 +157,21 @@ They map to Unity's `ForceMode.Acceleration`, `Force`, `VelocityChange` and `Imp
 
 **Every tick** means the value holds until that body's next `tick`: logic clears `ax`, `ay` and `angularAccel` just before it, and the physics worker applies them on every step in between, however many there are. So the push does not depend on how the logic and physics frame rates line up. `applyForce` and `applyTorque` write those same columns (force × `invMass`, torque × `invInertia`), and the physics worker turns them back into the force and torque you asked for. Call them from the body's own `tick`: to push **another** body, use an impulse, because the other body's next tick clears what you wrote.
 
-**Once** happens on the next physics step. `applyImpulse` and `applyAngularImpulse` go through the command ring to Box2D's own impulse functions, so several impulses on one body in the same frame add up, even from different workers, and a point impulse turns the body about Box2D's own centre of mass. `this.vx` / `this.vy` show the result after that step. `addVelocity` changes `this.vx` / `this.vy` at once and sends the new velocity; use it for a body only one place writes to (a jump, a dash).
+**Once** happens on the next physics step. `applyImpulse` and `applyAngularImpulse` go through the command ring to Box2D's own impulse functions, so several impulses on one body in the same frame add up, even from different workers, and a point impulse turns the body about Box2D's own centre of mass. `this.vx` / `this.vy` show the result after that step. `addVelocity` changes `this.vx` / `this.vy` at once and sends the change itself, applied to the body's velocity when physics takes it (`scaleVelocity` likewise); use it for a body only one place writes to (a jump, a dash).
 
 Do not fake a one-shot kick with `addAcceleration`: how long it stays applied depends on how many physics steps run before the next tick, so the same jump can be four times higher on a hitch. `angularAccel` is an angular acceleration in rad/s² (it is multiplied by the body's inertia, N-4).
 
 Units are WeedJS units: pixels, seconds, and the mass Box2D solves with (`RigidBody.mass`, from the collider area unless you set it). An impulse is mass × px/s, a force mass × px/s². `applyImpulse(0, -650 * this.rigidBody.mass)` is the same jump as `addVelocity(0, -650)`.
 
 Static bodies ignore all of these. `fixedRotation` bodies ignore the turning part.
+
+**Teleports.** `this.x`, `this.y`, `this.rotation` and `setPosition` write the columns and send the body there; the
+next physics step starts from it. Physics steps while logic runs, and at the end of each step it writes every moving
+body's pose over those columns: until it has applied your write, reading the value back in the same frame may give
+the body's newer pose from physics instead of yours. Each setter sends only what it changed (`this.x = a` keeps the
+body's y), so two setters in a row never undo each other. The velocity setters work the same way: `this.vx = a` keeps
+the body's vy (its gravity included). A write computed from a read, `this.vx = this.vx * 0.9`, reads a value physics
+may be replacing as you read it; `scaleVelocity(0.9)` and `addVelocity` apply the change to the body's own velocity.
 
 ---
 
@@ -200,7 +208,7 @@ Live HEAP `Transform` mutates during solver substeps. Async readers must not sam
 | `poseSync`                | `Int32[2]` `[readyFrame, consumedFrame]`                                    | Writer stores ready; pre_render latches `(ready-1)%2` and stores consumed |
 
 - **Writer:** `weedjsPost.publishPose` after `world.step` (the Box2D module copies every slot that holds a body, x, y and the rotations that may have changed; no alloc).
-- **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes; `particleWorker` parent-follow latches without consume. Logic binds the same latch for `Camera.followEntity`. Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
+- **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes; `miscWorker` parent-follow latches without consume; so does `lightingWorker` for the walls' sweep (`wallPoseLatch.js`: the newest publish at the sweep's start, its rows dropped if physics published twice past it during the sweep). Logic binds the same latch for `Camera.followEntity`. Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
 - **Boot:** `readyFrame === 0` → fall back to live `Transform`.
 - **Not** soft interpolation / `averaged*` — one coherent post-step snapshot per publish.
 
@@ -224,7 +232,7 @@ Sprites use latched pose xy. `Camera.followEntity` used to add **live HEAP** `Ri
 
 A skipped publish freezes the sprite. If `followEntity` still eases the SAB camera toward that frozen xy, the tilemap (or MESH fill) slides under the car. Logic passes `poseReady` into `Camera.bindDisplayPose`. When that generation matches the last follow, `followEntity` stamps `followUsed` and **does not** call `_applyFollow`. Next publish, both move together. Tests: `followEntity holds pan when pose generation is unchanged` in `tests/node/cameraFreeZoom.test.js`.
 
-Logic and pre_render still latch `poseSync` independently. `followEntity` stamps the pose xy it used (`followUsed`) and writes look-ahead into `followTarget` (`pose + vel * lookAheadSec`). Pre_render **snaps** `renderQueueCamera` to `packedPose + (followTarget - followUsed) - halfViewport`. It does **not** add `(packed - followUsed)` onto the eased SAB cam - that double-hit (ease + slide) made MESH terrain hitch in Y when falling. `Camera.x/y` on the SAB may still ease; the drawn camera is the queue. `Camera.resolveDrawnCamera(poseX, poseY, out)` computes it (follow snap + world clamp, no shake): pre-render packs it and the particle worker culls decorations and bullets with it, so a fast follow does not cull its leading edge. The screen helpers (`isOnScreen`, `worldToScreen`, `screenToWorld`, `getViewportBounds`) answer for the same camera through a per-realm cache keyed on the camera lock counter, so `CameraInOutListener` enter/exit match what is drawn. `Camera.follow(x,y)` clears the stamp (HEAP follow stays a demo clock split). MESH fill in pixi uses the queue-stamped pose latch, not live HEAP.
+Logic and pre_render still latch `poseSync` independently. `followEntity` stamps the pose xy it used (`followUsed`) and writes look-ahead into `followTarget` (`pose + vel * lookAheadSec`). Pre_render **snaps** `renderQueueCamera` to `packedPose + (followTarget - followUsed) - halfViewport`. It does **not** add `(packed - followUsed)` onto the eased SAB cam - that double-hit (ease + slide) made MESH terrain hitch in Y when falling. `Camera.x/y` on the SAB may still ease; the drawn camera is the queue. `Camera.resolveDrawnCamera(poseX, poseY, out)` computes it (follow snap + world clamp, no shake): pre-render packs it and the misc worker culls decorations and bullets with it, so a fast follow does not cull its leading edge. The screen helpers (`isOnScreen`, `worldToScreen`, `screenToWorld`, `getViewportBounds`) answer for the same camera through a per-realm cache keyed on the camera lock counter, so `CameraInOutListener` enter/exit match what is drawn. `Camera.follow(x,y)` clears the stamp (HEAP follow stays a demo clock split). MESH fill in pixi uses the queue-stamped pose latch, not live HEAP.
 
 The follow snapshot (`followEntity`, `followUsed`, `followTarget`, plus the zoom and x/y of the same write) is guarded by a seqlock in `cameraData[16]`. Pre_render retries a torn read and otherwise reuses the last coherent snapshot; the lead is pose-relative, so pairing an older lead with a newer packed pose is safe. Without the lock, a read between the `followUsed` and `followTarget` writes stole exactly one pose frame from the lead - the periodic high-speed "ship a few pixels ahead" camera shift. Zoom is in the snapshot because the drawn camera both centers and packs with it: a zoom from one write centered with another moves the view by `cw/2·(1/z1 − 1/z2)` for a frame during a zoom ease. Every write of zoom, x/y or the follow fields takes the lock (`follow*`, the `zoom`/`x`/`y` setters, `centerOn`, `setPosition`, `clearFollowTarget`, size re-clamps, free-cam zoom, save load); nested writes only count depth. Nothing stores to the lock slot directly: a store landing during another thread's write would leave it odd for good.
 
@@ -333,21 +341,135 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
 | Caller               | API                                                 | Blocking                                                 |
 | -------------------- | --------------------------------------------------- | -------------------------------------------------------- |
 | Logic / `GameObject` | `Box2d.queryAABB(x0, y0, x1, y1, out, filter?)`     | Sync (`Atomics.wait`)                                    |
-| Scene (main)         | `Box2d.queryAABBAsync(...)` → Promise               | Async (`Atomics.waitAsync`)                              |
+| Scene (main), logic  | `Box2d.queryAABBAsync(...)` → Promise               | Async (`Atomics.waitAsync`)                              |
 | Logic                | `Box2d.overlapCircle(cx, cy, radius, out, filter?)` | Sync (`Atomics.wait`)                                    |
-| Scene (main)         | `Box2d.overlapCircleAsync(...)`                     | Async                                                    |
+| Scene (main), logic  | `Box2d.overlapCircleAsync(...)`                     | Async                                                    |
 | Logic                | `Box2d.castRayAll(ox, oy, dx, dy, out?, filter?)`   | Sync; borrowed `{ entityIndex, fraction, hitX, hitY }[]` |
-| Scene (main)         | `Box2d.castRayAllAsync(...)`                        | Async                                                    |
+| Scene (main), logic  | `Box2d.castRayAllAsync(...)`                        | Async                                                    |
+| Logic (an entity)    | `Box2d.queryAABBNextFrame(entity, id, x0, y0, x1, y1, filter?)` | No wait: the entity's `onPhysicsQuery`, next frame |
+| Logic (an entity)    | `Box2d.overlapCircleNextFrame(entity, id, cx, cy, radius, filter?)` | No wait, as above                          |
+| Logic (an entity)    | `Box2d.castRayClosestNextFrame` / `castRayAllNextFrame(entity, id, ox, oy, dx, dy, filter?)` | No wait, as above |
 
 - `out` must be `Int32Array` (`queryAABB` / `overlapCircle`). Each entity appears once, however many of its shapes overlap. Return value = entities found; written slots = `min(count, out.length)`.
 - The WASM collects at most 512 bodies per query (`get_query_capacity`) and stops looking once it has them. A query that reaches it warns once, and the bodies past it are not listed: query a smaller area. `castRayAll` reports one hit per shape the ray crosses, so a compound body can appear more than once.
 - `overlapCircle` / `castRayAll` fill the WASM query slots / hits (same buffers as closest ray). `castRayAll` copies the first four floats per hit (`entity`, `fraction`, `hitX`, `hitY`).
 - Single-flight SAB (`box2dQueryAabb` / overlap / castAll): one outstanding query of each kind process-wide; concurrent callers serialize.
-- Physics services pending queries in `doStep` after command drain (and when `dt==0` so paused worlds still answer), and between steps: every query kind arms a wake, so a request posted after the step's service point is answered as soon as physics is idle instead of at the next frame. That time is the physics stat `QUERY_WAKE_MS`, outside `STEP_MS`.
+- Physics services pending queries in `doStep` after command drain (and when `dt==0` so paused worlds still answer), and between steps: every query kind arms a wake, so a request posted after the step's service point is answered as soon as physics is idle instead of at the next frame. That time is the physics stat `QUERY_WAKE_MS`, outside `STEP_MS`; the time a burst of queries spends waiting for the caller's next one is a wait, not part of it.
 - A burst of sync queries is drained in one go. In the step, after each answer physics spins, then sleeps up to 2 ms for the caller's next request, so one caller's stream of casts stays one burst (up to 1024 requests). In the wake it only spins about 0.1 ms; a later request is the next wake's. Many rays per tick: use `castRayClosestBatch`, one round trip for up to 4096.
-- Optional `filter`: `{ categoryBits, maskBits }` (defaults match `physics-api` overlap filters).
+- Optional `filter`: `{ categoryBits, maskBits }`, Box2D's query filter: a shape is found when its category is in `maskBits` and its own mask holds `categoryBits`. Defaults `1` (layer 0) and `0xFFFFFFFF`; a `0` in either finds nothing, as in Box2D and `Ray`.
+- **A sync query makes logic wait for physics.** Since v0.21.0 physics steps while logic runs and does not wait for
+  logic's frame. It answers between its steps and at one point inside each, never in the middle of the solver: a logic
+  worker that asks while physics steps waits for the step to end, up to about one physics step a frame. In
+  `liquidFunQueryStressScene` (48 LiquidFun queries a tick on a fluid) logic waited 5.34 ms a frame, against 1.28 ms in
+  v0.20.0, when physics still waited for logic. With many queries a frame, or a heavy physics step, ask with the
+  `...Async` form instead (`queryAABBAsync`, `overlapCircleAsync`, `castRayClosestAsync`, `castRayAllAsync`, LiquidFun's
+  `queryAABBAsync` and `rayCastAsync`): it returns a Promise at once, on the main thread and on logic workers alike,
+  and the answer comes when physics gives it, for a later tick (example below). On one worker, use one form per query:
+  a sync call made while the same worker's `...Async` call of that query is unanswered throws (it could never be
+  answered: only that worker can free the slot). `castRayClosest`, `castRayClosestBatch` and `castRayClosestAsync` are one query here;
+  so are all four of LiquidFun's. An entity that asks every frame is best served by the `...NextFrame` forms below:
+  no wait and nothing allocated. For queries every frame, WeedJS's own also run on the calling thread
+  and wait for no worker: `Ray` ([RAYCASTING.md](./RAYCASTING.md)) casts against the colliders' shapes on the spatial
+  grid, with a layer mask, and the neighbour lists (`this.getNeighbor(k)`, `Grid.getNeighbor(i, k)`:
+  [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)) say who is near an entity, and `Grid.queryAABB` / `Grid.overlapCircle`
+  (the same form as Box2d's, by the colliders' shapes: [RAYCASTING.md](./RAYCASTING.md#area-queries-on-the-grid-gridqueryaabb-gridoverlapcircle))
+  list who is in a box or a circle. Keep Box2D's for what those do not cover (LiquidFun's particles).
 - `Box2d.queryAABB` is Box2D fixtures. `Query.query` is ECS component bitmasks. Different systems.
 - Demo self-check: [`demos/box2dQueryAabbScene/box2dQueryAabbScene.js`](../../demos/box2dQueryAabbScene/box2dQueryAabbScene.js).
+
+```javascript
+import { GameObject, Box2d } from '@weed.js/engine';
+
+// Sync: the answer now. If physics is mid-step, this logic worker waits for the step to end.
+export class Mine extends GameObject {
+  onSpawned() {
+    this.near = new Int32Array(32);
+  }
+
+  tick() {
+    if (Box2d.overlapCircle(this.x, this.y, 40, this.near) > 0) this.despawn();
+  }
+}
+
+// Async: logic goes on; `near` and `nearCount` change when physics answers, read in a later tick.
+export class Radar extends GameObject {
+  onSpawned() {
+    this.near = new Int32Array(64);
+    this.nearCount = 0;
+    this.asking = false;
+  }
+
+  tick() {
+    if (this.asking) return; // one question in flight at a time
+    this.asking = true;
+    Box2d.queryAABBAsync(this.x - 300, this.y - 300, this.x + 300, this.y + 300, this.near).then((count) => {
+      this.nearCount = count;
+      this.asking = false;
+    });
+  }
+}
+```
+
+### Queries answered next frame: `onPhysicsQuery`
+
+An entity asks with a `...NextFrame` form and goes on; physics answers between its steps, from the world it last
+published, and on the same logic worker, before the next frame's ticks (beside the collision hooks), the engine calls the
+entity's `onPhysicsQuery(requestId, count, hits)`. Nothing waits and nothing is allocated a query: the requests go in a
+ring of the worker's own, the answers come back in it, and `hits` is the worker's one reused buffer.
+
+| Call (logic workers)                                               | `hits` holds                                  |
+| ------------------------------------------------------------------ | --------------------------------------------- |
+| `Box2d.queryAABBNextFrame(entity, id, x0, y0, x1, y1, filter?)`    | `index`: the entities, each once                |
+| `Box2d.overlapCircleNextFrame(entity, id, cx, cy, radius, filter?)` | `index`: the entities, each once                |
+| `Box2d.castRayClosestNextFrame(entity, id, ox, oy, dx, dy, filter?)` | 0 or 1 hit: `index`, `fraction`, `x`, `y`       |
+| `Box2d.castRayAllNextFrame(entity, id, ox, oy, dx, dy, filter?)`   | one hit per shape crossed: `index`, `fraction`, `x`, `y` |
+| `LiquidFun.queryAABBNextFrame(entity, id, x0, y0, x1, y1)`         | `index`: the particles (at most 4096)          |
+| `LiquidFun.rayCastNextFrame(entity, id, x1, y1, x2, y2)`           | `index`: the particles the segment crosses      |
+
+- `entity` is the asking entity's index (`this.index`); its class must define `onPhysicsQuery` (a call for one that does
+  not throws, so a typo shows). `id` is the game's own int32, handed back as given: a constant per question, or a ray's
+  place in a fan. The static form `static onPhysicsQuery(entityIndex, requestId, count, hits)` needs no instance.
+- `count` is how many hits `hits` holds; read them during the call (the next answer reuses the arrays). `fraction` is
+  along the ray (0 at its origin, 1 at its end); `x`, `y` the hit point, px. The rays fill those three; the others only
+  `index`. A frame's requests share the worker's hits (8 a request at the capacity): each keeps at most an even share
+  of what the ones before it left, so a request asked alone may keep them all, and a box over a crowd keeps its share.
+- One frame late, two when physics' step outlasts a logic frame. An entity despawned (or its slot reused) before its
+  answer gets none. Requests are answered in the order they were asked.
+- `physics.queryRingCapacity`: the requests a logic worker may ask a frame, `'auto'` by default (1024 when a type
+  defines `onPhysicsQuery`, no rings otherwise: about 540 KB a logic worker, 8 hits a request on average). A call past
+  it, or while physics is two frames behind, returns false and warns once; ask again next frame.
+- The page (the Scene's own code on the main thread) has no entity to call back: there a `...NextFrame` call throws and
+  names the `...Async` form to use.
+
+```javascript
+import { GameObject, Box2d, LiquidFun, RigidBody, Collider } from '@weed.js/engine';
+
+const AHEAD = 0; // the game's own request ids
+const AROUND = 1;
+const WALLS = { categoryBits: 1, maskBits: 1 << 3 }; // made once, not per query
+
+export class Dog extends GameObject {
+  static components = [RigidBody, Collider];
+
+  onSpawned() {
+    this.wet = false;
+  }
+
+  tick() {
+    Box2d.castRayClosestNextFrame(this.index, AHEAD, this.x, this.y, this.vx * 0.5, this.vy * 0.5, WALLS);
+    LiquidFun.queryAABBNextFrame(this.index, AROUND, this.x - 20, this.y - 20, this.x + 20, this.y + 20);
+  }
+
+  // Before the ticks, the frame after. `hits` is the worker's, reused: read it during the call.
+  onPhysicsQuery(requestId, count, hits) {
+    if (requestId === AHEAD) {
+      if (count > 0 && hits.fraction[0] < 0.5) this.vx = -this.vx;
+    } else {
+      this.wet = count > 0;
+    }
+  }
+}
+```
 
 ### LiquidFun QueryAABB / RayCast
 
@@ -357,6 +479,7 @@ Same single-flight SAB pattern for particle indices (`liquidFunQuerySab`).
 | ------ | ------------------------------------------- | --------------------------- |
 | Logic  | `LiquidFun.queryAABB` / `rayCast`           | Sync (`Atomics.wait`)       |
 | Main   | `LiquidFun.queryAABBAsync` / `rayCastAsync` | Async (`Atomics.waitAsync`) |
+| Logic (an entity) | `LiquidFun.queryAABBNextFrame` / `rayCastNextFrame` | No wait: the entity's `onPhysicsQuery`, next frame (above) |
 
 See [LiquidFun](./LIQUIDFUN.md). Demo: [`demos/liquidFunQueryScene`](../../demos/liquidFunQueryScene/liquidFunQueryScene.js).
 

@@ -39,10 +39,10 @@ import { memoryFence } from '../../../src/util/memoryFence.js';
 import { createMessageInbox, createMessageViews, drainMessages, pushMessage } from '../../../src/util/messageRing.js';
 import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavRequest }
   from '../../../src/util/navRequestRing.js';
-import { backPublishedList, bindPublishedList, createPublishedList, publishList, takePublishedList }
-  from '../../../src/util/publishedList.js';
 import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tryPushSpawn }
   from '../../../src/util/spawnCommandRing.js';
+import { LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_ORPHAN_HEAD, LINK_ORPHAN_TAIL, LINK_VERSION }
+  from '../../../src/components/transformLayout.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(SELF), '..', '..', '..');
@@ -65,9 +65,10 @@ function loop(stop, turn) {
 
 /**
  * weedjsPost's publishChildList as shipped. It lives in a closure and reads the child-links block's module variables
- * (linkFence, childKind, CHILD_BODYLESS, ...), so the whole block runs here, declarations and all, and the function is
- * called on the state the block holds. A variable the block does not declare is not guessed: the function body is
- * strict, so a read or an assignment of a name the block lacks throws a ReferenceError naming it.
+ * (childKind, CHILD_BODYLESS, ...), so the whole block runs here, declarations and all, with what weedjsPost.js imports
+ * for it (memoryFence, the link region's words), and the function is called on the state the block holds. A variable
+ * the block does not declare is not guessed: the function body is strict, so a read or an assignment of a name the
+ * block lacks throws a ReferenceError naming it.
  * Returns publish(list, queued, count): `entries` is the most the list holds, each of them a body-less child.
  */
 function shippedPublishChildList(words, published, entries) {
@@ -75,14 +76,15 @@ function shippedPublishChildList(words, published, entries) {
   const start = post.indexOf('// child-links-start');
   const end = post.indexOf('// child-links-end', start);
   if (start < 0 || end < 0) throw new Error('child-links block not found in weedjsPost.js');
-  return new Function('words', 'published', 'entries', `
+  const imported = { memoryFence, LINK_VERSION, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_ORPHAN_HEAD, LINK_ORPHAN_TAIL };
+  return new Function('words', 'published', 'entries', ...Object.keys(imported), `
     'use strict';
     ${post.slice(start, end)}
     linkWords = words;
     linkPublished = published;
     childKind = new Uint8Array(entries).fill(CHILD_BODYLESS);
     return (list, queued, count) => { childList = list; childQueued = queued; childCount = count; publishChildList(); };
-  `)(words, published, entries);
+  `)(words, published, entries, ...Object.values(imported));
 }
 
 const LIST_N = 2000;
@@ -382,41 +384,6 @@ export const CASES = {
           if (Atomics.load(w, 2) !== seq) continue;
           accepted++;
           if (count !== LIST_N || !wholeParity(dst, LIST_N)) bad++;
-        }
-      }
-      return { reads, accepted, bad };
-    },
-  },
-  publishedList: {
-    kind: 'engine',
-    writers: 1,
-    setup: () => ({ sab: createPublishedList(LIST_N) }),
-    write({ sab }, stop) {
-      const { ctl, copies } = bindPublishedList(sab, LIST_N);
-      return loop(stop, (k) => {
-        const c = backPublishedList(ctl);
-        const list = copies[c];
-        const v = k & 0xfff;
-        list[0] = LIST_N;
-        for (let i = 1; i <= LIST_N; i++) list[i] = v;
-        publishList(ctl, c);
-      });
-    },
-    read({ sab }, until) {
-      const { ctl, copies } = bindPublishedList(sab, LIST_N);
-      let reads = 0;
-      let accepted = 0;
-      let bad = 0;
-      while (performance.now() < until) {
-        for (let i = 0; i < 64; i++) {
-          const list = copies[takePublishedList(ctl)];
-          reads++;
-          if (list[0] === 0) continue;
-          accepted++;
-          const v = list[1];
-          let same = list[0] === LIST_N;
-          for (let k = 2; k <= LIST_N; k++) if (list[k] !== v) same = false;
-          if (!same) bad++;
         }
       }
       return { reads, accepted, bad };

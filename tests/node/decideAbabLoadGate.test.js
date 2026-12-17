@@ -6,7 +6,7 @@
 //
 // Two sittings were lost to a count of about one dirty tile:
 //
-//   E-05: DECAL_TILES_DIRTY 0.8 -> 1.0  -> FAIL (load), 25 % "mismatch"
+//   E-05: DECAL_TILES_DIRTY 0.8 -> 1.0  -> FAIL (load), 25 % "mismatch" (the key is DECAL_STAMPS now, DX-GPUDECALS)
 //   E-17: DECAL_TILES_DIRTY 1.1 -> 0.8  -> FAIL (load), -27 % "mismatch"
 //
 // Neither was a load difference. The floor mutes a key only when BOTH medians
@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 
 import { decideAbab } from '../../tests/bench/runPredatorAbab.mjs';
 
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender'];
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'misc', 'preRender'];
 
 /**
  * Build `pairs` with one worker's step times and a per-side load key.
@@ -50,23 +50,23 @@ function pairsWithLoad(kind, aVals, bVals, loadKey, loadA, loadB, quiet = true) 
 // 1. The two real failures
 // ---------------------------------------------------------------------------
 
-test('E-17: DECAL_TILES_DIRTY 1.1 -> 0.8 no longer fails the sitting', () => {
-  // As shipped that run printed `- load DECAL_TILES_DIRTY -26.1%` and the verdict
+test('E-17: DECAL_STAMPS 1.1 -> 0.8 no longer fails the sitting', () => {
+  // As shipped that run printed `- load DECAL_STAMPS -26.1%` and the verdict
   // was FAIL (load). The pre-render number was +3.1 % worse, 3/4 pairs - the run
   // had a finding in it and the gate hid it.
   const pairs = pairsWithLoad(
     'preRender',
     [7.472, 7.50, 7.46, 7.48],
     [7.794, 7.80, 7.79, 7.78],
-    'DECAL_TILES_DIRTY',
+    'DECAL_STAMPS',
     [1.1, 1.2, 1.0, 1.1],
     [0.8, 0.9, 0.7, 0.8],
   );
   const d = decideAbab(pairs, 'preRender');
-  assert.equal(d.load.DECAL_TILES_DIRTY.mutedBy, 'floor', 'the key must be muted by its floor');
+  assert.equal(d.load.DECAL_STAMPS.mutedBy, 'floor', 'the key must be muted by its floor');
   assert.ok(
-    !d.reasons.some((r) => r.includes('DECAL_TILES_DIRTY')),
-    `DECAL_TILES_DIRTY must not invalidate the sitting, got ${JSON.stringify(d.reasons)}`,
+    !d.reasons.some((r) => r.includes('DECAL_STAMPS')),
+    `DECAL_STAMPS must not invalidate the sitting, got ${JSON.stringify(d.reasons)}`,
   );
   assert.notEqual(d.verdict, 'FAIL (load)');
   // And the underlying result must still be visible - the fix is to un-hide a
@@ -74,18 +74,18 @@ test('E-17: DECAL_TILES_DIRTY 1.1 -> 0.8 no longer fails the sitting', () => {
   assert.ok(d.regress.some((s) => s.includes('preRender')), `expected preRender to regress, got ${JSON.stringify(d.regress)}`);
 });
 
-test('E-05: DECAL_TILES_DIRTY 0.8 -> 1.0 no longer fails the sitting', () => {
+test('E-05: DECAL_STAMPS 0.8 -> 1.0 no longer fails the sitting', () => {
   const pairs = pairsWithLoad(
     'preRender',
     [6.475, 6.48, 6.47, 6.47],
     [7.412, 7.40, 7.41, 7.42],
-    'DECAL_TILES_DIRTY',
+    'DECAL_STAMPS',
     [0.8, 0.8, 0.9, 0.7],
     [1.0, 1.1, 0.9, 1.0],
   );
   const d = decideAbab(pairs, 'preRender');
   assert.notEqual(d.verdict, 'FAIL (load)');
-  assert.ok(!d.reasons.some((r) => r.includes('DECAL_TILES_DIRTY')));
+  assert.ok(!d.reasons.some((r) => r.includes('DECAL_STAMPS')));
 });
 
 // ---------------------------------------------------------------------------
@@ -356,10 +356,10 @@ test('a zero baseline against a non-zero hypothesis fails the sitting', () => {
 // A load key as the owner (E-122): a deadline-bound search computes more per frame, its STEP_MS holds
 
 test('a load key named as the owner is the claim: judged higher-is-better, out of the drift check', () => {
-  // navStress: the particle worker runs to its 8 ms deadline either way; the flowfields it fits rise 6x.
-  const pairs = pairsWithLoad('particle', [8.5, 8.6, 8.4, 8.5], [8.4, 8.5, 8.5, 8.4],
+  // navStress: the misc worker runs to its 8 ms deadline either way; the flowfields it fits rise 6x.
+  const pairs = pairsWithLoad('misc', [8.5, 8.6, 8.4, 8.5], [8.4, 8.5, 8.5, 8.4],
     'FLOWFIELDS_COMPUTED', [6.0, 6.1, 5.9, 6.0], [36.0, 37.5, 35.8, 36.4]);
-  const asLoad = decideAbab(pairs, 'particle');
+  const asLoad = decideAbab(pairs, 'misc');
   assert.equal(asLoad.verdict, 'FAIL (load)', 'with a worker as the owner the count is load, and it moved');
   const owned = decideAbab(pairs, 'FLOWFIELDS_COMPUTED');
   assert.equal(owned.verdict, 'KEPT (product)');
@@ -367,10 +367,10 @@ test('a load key named as the owner is the claim: judged higher-is-better, out o
   assert.equal(owned.throughput.higherFraction, 1);
   assert.equal(owned.load.FLOWFIELDS_COMPUTED.mutedBy, 'owner');
 
-  const fewer = pairsWithLoad('particle', [8.5, 8.6, 8.4, 8.5], [8.4, 8.5, 8.5, 8.4],
+  const fewer = pairsWithLoad('misc', [8.5, 8.6, 8.4, 8.5], [8.4, 8.5, 8.5, 8.4],
     'FLOWFIELDS_COMPUTED', [6.0, 6.1, 5.9, 6.0], [5.0, 5.1, 4.9, 5.2]);
   assert.equal(decideAbab(fewer, 'FLOWFIELDS_COMPUTED').verdict, 'REGRESSION', 'fewer flowfields a frame');
-  const flat = pairsWithLoad('particle', [8.5, 8.6, 8.4, 8.5], [8.4, 8.5, 8.5, 8.4],
+  const flat = pairsWithLoad('misc', [8.5, 8.6, 8.4, 8.5], [8.4, 8.5, 8.5, 8.4],
     'FLOWFIELDS_COMPUTED', [6.0, 6.1, 5.9, 6.0], [6.1, 6.0, 6.0, 6.1]);
   assert.equal(decideAbab(flat, 'FLOWFIELDS_COMPUTED').verdict, 'NEUTRAL');
 
@@ -382,5 +382,5 @@ test('a load key named as the owner is the claim: judged higher-is-better, out o
   const withFamily = decideAbab(serviced, 'FLOWFIELDS_COMPUTED');
   assert.equal(withFamily.verdict, 'KEPT (product)');
   assert.equal(withFamily.load.FLOWFIELDS_SERVICED.mutedBy, 'owner family');
-  assert.equal(decideAbab(serviced, 'particle').verdict, 'FAIL (load)', 'with a worker as the owner both are load');
+  assert.equal(decideAbab(serviced, 'misc').verdict, 'FAIL (load)', 'with a worker as the owner both are load');
 });

@@ -12,9 +12,9 @@
 // parent.xy + rotate(parent.rotation, local.xy), turned by parent.rotation + localRotation; a child with a kinematic
 // body (DX-KINEMATIC) is driven there by velocity before the step, so its contacts push what it meets. After the
 // columns, Transform's block holds the link region (linkRegionLayout): LINK_WORDS words, the life of its parent each
-// child was linked to, the child list physics publishes for pre-render, the orphan ring logic0 drains and each entity's
-// life. src/box2d/physicsHostImpl.js binds the same layout by hand (its transform-links block;
-// tests/node/transformParent.test.js compares the two).
+// child was linked to, the child list physics publishes for pre-render, the orphan ring logic0 drains, each entity's
+// life and the pre-render frame its life last ended in. The block's layout is transformLayout.js's, which the physics
+// host (src/box2d/physicsHost.js) binds too.
 
 import { Component } from '../core/component.js';
 import { EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
@@ -32,9 +32,33 @@ import {
   isCommandRingBound as isCommandRingBoundImport,
 } from '../box2d/box2dCommandRing.js';
 import { onSceneReset } from '../util/sceneReset.js';
+import {
+  LINK_COUNT as LINK_COUNTImport,
+  LINK_DRAW_FRAME as LINK_DRAW_FRAMEImport,
+  LINK_ORPHAN_CAP,
+  LINK_VERSION as LINK_VERSIONImport,
+  LINK_WORDS,
+  TRANSFORM_COLUMNS,
+  bindLinkRegion,
+  linkRegionLayout,
+} from './transformLayout.js';
+
+// The link region's words and layout, for the engine's importers.
+export {
+  LINK_VERSION,
+  LINK_COUNT,
+  LINK_LIST_SEQ,
+  LINK_LIST_COUNT,
+  LINK_ORPHAN_HEAD,
+  LINK_ORPHAN_TAIL,
+  LINK_DRAW_FRAME,
+  LINK_WORDS,
+  LINK_ORPHAN_CAP,
+  linkRegionLayout,
+} from './transformLayout.js';
 
 // E-474: the pose setters' imports as module consts, which TurboFan folds (an import is a cell it loads and hole-checks
-// at each use). Every one of these modules imports nothing that leads back here (importAliases.test.js).
+// at each use). Every one of these modules imports nothing that leads back here (the lint's weed/safe-import-alias).
 const SETTER_ARGS = SETTER_ARGSImport;
 const SETTER_ARGS64 = SETTER_ARGS64Import;
 const HAS_BODY = HAS_BODYImport;
@@ -45,28 +69,14 @@ const isSpawningBodiless = isSpawningBodilessImport;
 const enqueueSetRotCS = enqueueSetRotCSImport;
 const enqueueSetTransform = enqueueSetTransformImport;
 const isCommandRingBound = isCommandRingBoundImport;
+const LINK_COUNT = LINK_COUNTImport;
+const LINK_DRAW_FRAME = LINK_DRAW_FRAMEImport;
+const LINK_VERSION = LINK_VERSIONImport;
 /** An entity with a Box2D body to tell of a pose: a RigidBody, or a Collider alone (an implicit static body). */
 const BODY_BITS = HAS_BODY | HAS_COLLIDER;
 
 /** Transform.active while the despawn that claimed the slot runs (GameObject.despawn): neither alive nor free. */
 export const ACTIVE_DESPAWNING = 2;
-
-// The link region's words (Int32).
-/** Logic moves it (Atomics.add) at every link change; physics rebuilds its child list when it moved. */
-export const LINK_VERSION = 0;
-/** Live links (logic, Atomics.add and Atomics.sub): 0 = no entity follows another. */
-export const LINK_COUNT = 1;
-/** The published child list's seqlock (physics): odd while physics writes the list. */
-export const LINK_LIST_SEQ = 2;
-/** Entries in the published child list (physics). */
-export const LINK_LIST_COUNT = 3;
-/** Orphans physics queued, ever (its cursor, Int32 arithmetic). */
-export const LINK_ORPHAN_HEAD = 4;
-/** Orphans logic0 took, ever (its cursor). */
-export const LINK_ORPHAN_TAIL = 5;
-export const LINK_WORDS = 8;
-/** The orphan ring's entries (a power of two). More orphans in one step wait for the next one. */
-export const LINK_ORPHAN_CAP = 1024;
 
 const PI = Math.PI;
 const TWO_PI = 2 * Math.PI;
@@ -78,42 +88,14 @@ function align8(n) {
   return (n + 7) & ~7;
 }
 
-/**
- * The link region's parts for `count` entities, in bytes from the region's start (which is 8-aligned, after the
- * columns): the words, the life of each child's parent when it was linked (Int32), the published child list (Int32),
- * the orphan ring (Int32, LINK_ORPHAN_CAP) and each entity's life (Int32, appended last: physicsHostImpl.js mirrors it).
- * @param {number} count
- */
-export function linkRegionLayout(count) {
-  const n = count | 0;
-  const parentLife = LINK_WORDS * 4;
-  const list = parentLife + n * 4;
-  const orphans = list + n * 4;
-  const life = orphans + LINK_ORPHAN_CAP * 4;
-  return { parentLife, list, orphans, life, bytes: life + n * 4 };
-}
-
 /** Whether entity i follows a parent. An unbound Transform (empty columns) reads no. */
 export function hasParent(i) {
   return Transform.parent[i] < entityIdNone;
 }
 
 export class Transform extends Component {
-  static ARRAY_SCHEMA = {
-    active: Uint8Array, // 0 = inactive, 1 = active, ACTIVE_DESPAWNING while its despawn runs
-    entityType: Uint8Array, // Entity type ID (auto-assigned during registration)
-    // DX-PARENT: the entity this one follows (entityIdNone: none; a saved game remaps it), and where it sits in its
-    // parent's frame. Logic writes them; physics reads them each step.
-    parent: { type: Uint16Array, entityId: true }, // rebound to EntityIdArray() with the scene's id width
-    localX: Float32Array,
-    localY: Float32Array,
-    localRotation: Float32Array,
-    // DX-WORLD3D: height above the floor (px, positive up, 0 the floor). A root's is the game's; a child's is the
-    // engine's, its parent's z plus its localZ (physics composes it with the child's x and y), and read-only. Every pass
-    // that draws, lights or casts reads this one column: z = 0 is the flat picture.
-    z: Float32Array,
-    localZ: Float32Array,
-  };
+  // transformLayout.js's columns, in an object of its own: _bindParentWidth rewrites its parent entry.
+  static ARRAY_SCHEMA = { ...TRANSFORM_COLUMNS };
 
   // DX-PARENT. Unbound (a realm that never bound Transform, or after clearArrays): empty columns, which read as "no
   // parent" (hasParent), and words that read as "no link".
@@ -132,6 +114,11 @@ export class Transform extends Component {
    * whose parent despawned is an orphan whoever takes the slot next (endLife).
    */
   static life = new Int32Array(0);
+  /**
+   * N-677: the pre-render frame (LINK_DRAW_FRAME) each entity's life last ended in (endLife), 0 before any. The emit
+   * draws nothing for a slot whose life ended in the frame it emits: its collect may have listed the entity that left.
+   */
+  static lifeEnd = new Int32Array(0);
   /** The child list physics publishes (LINK_LIST_COUNT entries, under LINK_LIST_SEQ), which pre-render composes. */
   static childList = new Int32Array(0);
   /** Children physics found orphaned (their parent despawned), for logic0 to despawn (LINK_ORPHAN_HEAD / TAIL). */
@@ -163,13 +150,13 @@ export class Transform extends Component {
     // A fresh buffer is zeros, and 0 is an entity.
     Transform.parent.fill(entityIdNone);
     // byteOffset is a multiple of 8, so the columns lie as they do from 0 and the region starts 8-aligned.
-    const at = byteOffset + align8(super.getBufferSize(count));
-    const layout = linkRegionLayout(count);
-    Transform.links = new Int32Array(buffer, at, LINK_WORDS);
-    Transform.parentLife = new Int32Array(buffer, at + layout.parentLife, count);
-    Transform.childList = new Int32Array(buffer, at + layout.list, count);
-    Transform.orphans = new Int32Array(buffer, at + layout.orphans, LINK_ORPHAN_CAP);
-    Transform.life = new Int32Array(buffer, at + layout.life, count);
+    const links = bindLinkRegion(buffer, count, byteOffset, super.getBufferSize(count));
+    Transform.links = links.words;
+    Transform.parentLife = links.parentLife;
+    Transform.childList = links.list;
+    Transform.orphans = links.orphans;
+    Transform.life = links.life;
+    Transform.lifeEnd = links.lifeEnd;
   }
 
   static clearArrays() {
@@ -190,6 +177,7 @@ export class Transform extends Component {
     Transform.childList = new Int32Array(0);
     Transform.orphans = new Int32Array(LINK_ORPHAN_CAP);
     Transform.life = new Int32Array(0);
+    Transform.lifeEnd = new Int32Array(0);
   }
 
   /**
@@ -215,11 +203,15 @@ export class Transform extends Component {
    * The end of entity i's life (its despawn, or its spawn undone): its life moves, so its children are orphans from now
    * on. Always, links or not: a link made on another worker while this despawn runs reads either the old life (and
    * physics finds it orphaned) or the new one with the entity not active (and logic refuses it), never a life that a
-   * later entity in the slot goes on with. One store per despawn.
+   * later entity in the slot goes on with. N-677: the pre-render frame it ended in, stamped before the slot is free
+   * (the free list's push, an atomic, comes after). Two stores and a load per despawn.
    */
   static endLife(i) {
     const life = Transform.life;
-    if (i < life.length) life[i] = (life[i] + 1) | 0;
+    if (i < life.length) {
+      life[i] = (life[i] + 1) | 0;
+      Transform.lifeEnd[i] = Transform.links[LINK_DRAW_FRAME];
+    }
   }
 
   /** Unlink child i (it stays where it is). False when it had no parent. */
@@ -332,7 +324,7 @@ export class Transform extends Component {
     const col = TransformClass.x;
     if (col[i] !== Math.fround(x)) {
       col[i] = x;
-      poseMovedAt(i, componentBitsAt(i));
+      poseXMovedAt(i, componentBitsAt(i));
     }
   }
 
@@ -345,7 +337,7 @@ export class Transform extends Component {
     const col = TransformClass.y;
     if (col[i] !== Math.fround(y)) {
       col[i] = y;
-      poseMovedAt(i, componentBitsAt(i));
+      poseYMovedAt(i, componentBitsAt(i));
     }
   }
 
@@ -534,7 +526,12 @@ export function componentBitsAt(i) {
   return typeBitsOf(TransformClass.entityType[i]);
 }
 
-/** A body moved by a position setter: its SET_TRANSFORM from the columns just written (the ring stores float32). */
+/** The axes a pose setter wrote (poseMovedAt): x, y, both. */
+export const POSE_X = 1;
+export const POSE_Y = 2;
+export const POSE_XY = 3;
+
+/** A body's whole pose as a SET_TRANSFORM, from its columns (a spawn's: sendSpawnedMotion; the ring stores float32). */
 export function enqueuePoseOf(i) {
   const T = TransformClass;
   enqueueSetTransform(i, T.x[i], T.y[i], T.rotC ? T.rotC[i] : 1, T.rotS ? T.rotS[i] : 0);
@@ -552,16 +549,41 @@ function isLinkedChild(i) {
 
 /**
  * The work of set x and set y once their column changed (entity.x = v, Transform.setX): the static scenery counter, a
- * body's pose. SST-20: in its spawn on this worker (its config keys, onSpawned) the entity is not active yet and its
+ * body's pose (`axes`: POSE_X, POSE_Y or POSE_XY, the columns written). SST-20: in its spawn on this worker (its config keys, onSpawned) the entity is not active yet and its
  * body is made after it, from the columns the setter wrote: a SET_TRANSFORM then would move a body that is not there.
  * DX-PARENT: a child's pose is physics' (body-less entities only, a child has no body): put back, said once.
  * @param {number} i - entity index
  * @param {number} bits - its component bits (entityTypes.js)
+ * @param {number} axes - POSE_X, POSE_Y or POSE_XY
  */
-export function poseMovedAt(i, bits) {
+export function poseMovedAt(i, bits, axes) {
   staticSceneryChangedAt(i);
   // The two rarer cases in functions of their own: a caller's inlining budget pays for the common path only.
-  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i, axes);
+  else if (isLinkedChild(i)) childPoseWrittenAt(i);
+}
+
+/**
+ * set x's work: poseMovedAt's for x alone, a copy so set x calls it with two ints (its own bytecode stays under V8's
+ * heap-number inlining limit with a third argument out: setterBytecodeSize.test.js). The name sorts beside
+ * poseMovedAt's: V8 numbers a module's imports by name, and in gameObject.js one past the 127th takes a wide operand.
+ * @param {number} i - entity index
+ * @param {number} bits - its component bits
+ */
+export function poseXMovedAt(i, bits) {
+  staticSceneryChangedAt(i);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i, POSE_X);
+  else if (isLinkedChild(i)) childPoseWrittenAt(i);
+}
+
+/**
+ * set y's work: poseMovedAt's for y alone (poseXMovedAt's copy).
+ * @param {number} i - entity index
+ * @param {number} bits - its component bits
+ */
+export function poseYMovedAt(i, bits) {
+  staticSceneryChangedAt(i);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i, POSE_Y);
   else if (isLinkedChild(i)) childPoseWrittenAt(i);
 }
 
@@ -572,10 +594,15 @@ export function hasPoseWork(i) {
 
 /**
  * A body moved by a pose setter: its SET_TRANSFORM, unless in its spawn here (SST-20: its body is made after it), in a
- * slot with no body of its last entity (sendSpawnedMotion).
+ * slot with no body of its last entity (sendSpawnedMotion). R-2869: only the axes written; NaN for the rest, which
+ * physics takes from the body as it applies the command (weedjsPost.js setTransform). Physics steps beside logic's
+ * frame, so its export may write over these columns between two setters (this.x = a; this.y = b): a command that read
+ * the other axis back from its column could carry physics's pose and undo the setter before it.
  */
-function bodyPoseMovedAt(i) {
-  if (!isSpawningBodiless(i)) enqueuePoseOf(i);
+function bodyPoseMovedAt(i, axes) {
+  if (isSpawningBodiless(i)) return;
+  const T = TransformClass;
+  enqueueSetTransform(i, (axes & POSE_X) !== 0 ? T.x[i] : NaN, (axes & POSE_Y) !== 0 ? T.y[i] : NaN, NaN, NaN);
 }
 
 /** A pose setter wrote child i's column: its pose put back from its parent, and the warning. */
@@ -601,13 +628,14 @@ export function positionAt(i, bits) {
   T.x[i] = x;
   T.y[i] = y;
   staticSceneryChangedAt(i);
-  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueuePoseOf(i);
+  // R-2869: the rotation the body has (NaN), not the column's, which physics's export may be writing now.
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetTransform(i, x, y, NaN, NaN);
 }
 
 /**
  * set rotation's work, the angle in SETTER_ARGS64[0] (a double: its cos and sin are of the angle given, not of its
- * float32). The command goes to any body, an implicit static one too: set x and set y send the rotation they read, and
- * physics exports it back, so a body that was never told would keep handing out an old rotation (N-118).
+ * float32). The command goes to any body, an implicit static one too: physics exports the rotation it holds, so a body
+ * that was never told would keep handing out an old rotation (N-118).
  * @param {number} i - entity index
  * @param {number} bits - its component bits
  */
@@ -621,15 +649,16 @@ export function rotationAt(i, bits) {
     return;
   }
   if (rotation) rotation[i] = r;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
   const rotC = T.rotC;
   const rotS = T.rotS;
   if (rotC && rotS) {
-    rotC[i] = Math.cos(r);
-    rotS[i] = Math.sin(r);
+    rotC[i] = c;
+    rotS[i] = s;
   }
-  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) {
-    enqueueSetRotCS(i, rotC ? rotC[i] : Math.cos(r), rotS ? rotS[i] : Math.sin(r));
-  }
+  // R-2869: the values given, not the columns read back (physics's export may be writing them now).
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetRotCS(i, c, s);
 }
 
 /**

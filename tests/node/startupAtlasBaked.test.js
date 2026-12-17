@@ -1,13 +1,12 @@
 // N-566, N-567: a baked atlas is its data file (src/core/atlas/atlasFile.js) and its pictures: loadBakedAtlas fetches those
 // and nothing its scene declares beside them, gives the same atlas through the worker, on the page and when the worker
 // fails, warns when the declaration changed since the bake, and refuses a file of another version, a bake without one of the
-// engine's built-ins or the old { json, png }. SST-5 step 4: its decal textures are each frame's pixels on its page.
+// engine's built-ins or the old { json, png }.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cutPixels, decalTextureBuffers, decalTexturesFrom } from '../../src/core/atlas/atlasFrames.js';
+import { cutPixels } from '../../src/core/atlas/atlasFrames.js';
 import { ATLAS_FILE_VERSION, encodeAtlasFile } from '../../src/core/atlas/atlasFile.js';
-import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
 import { atlasSourcesOf, declarationHash } from '../../src/core/atlas/atlasSources.js';
 import { atlasTablesOf } from '../helpers/atlas.mjs';
 import { BUILTIN_TEXTURES, missingBuiltins } from '../../src/core/atlas/atlasBuiltins.js';
@@ -15,7 +14,7 @@ import { loadBakedAtlas, siblingAssetUrl } from '../../src/core/atlas/bakedAtlas
 import { AssetWorker, runJobOrHere } from '../../src/core/assetWorkerClient.js';
 import { runAtlasJob } from '../../src/workers/atlasWorker.js';
 import {
-  canvasOfImage, decalHashes, extractDecalTexturesReference, fakeWorker, hashBytes, memPng, randomImage, rng, withFetch, withMemCanvas,
+  canvasOfImage, fakeWorker, hashBytes, memPng, randomImage, rng, withFetch, withMemCanvas,
 } from './startupAtlasFixtures.mjs';
 
 /** A page: a random image and frames placed on it (some run past its right and bottom edges, where getImageData reads transparent). */
@@ -77,7 +76,7 @@ async function load(files, { sources = SOURCES, bake = BAKE, ...opts } = {}) {
         return serve(url);
       };
       return loadBakedAtlas(bake, sources, {
-        sceneName: 'Test', decals: true, worker: null, onCharacters: (characters) => { heard = characters; }, ...opts,
+        sceneName: 'Test', onCharacters: (characters) => { heard = characters; }, ...opts,
       });
     });
     return { loaded, asked, warned, heard };
@@ -97,40 +96,11 @@ test('cutPixels reads a rectangle as getImageData does: transparent outside the 
   }
 });
 
-test('the decal textures: an animation\'s first frame by its index, then every frame, each read once', () => {
-  for (let seed = 1; seed <= 6; seed++) {
-    const { images, atlas } = randomAtlas([seed]);
-    const canvas = canvasOfImage(images[0]);
-    const ctx = canvas.getContext('2d');
-    let reads = 0;
-    const got = decalTexturesFrom(atlas, (x, y, w, h) => {
-      reads++;
-      return ctx.getImageData(x, y, w, h).data;
-    });
-    assert.deepEqual(decalHashes(got), decalHashes(extractDecalTexturesReference([canvas], atlasJsonOf(atlas))), `seed ${seed}`);
-    assert.equal(reads, atlas.frameCount, 'one read a frame: an animation shares its first frame\'s');
-    const anim0 = atlas.animationOf('anim0');
-    assert.equal(got[anim0].rgba, got[atlas.animationCount + atlas.frameOf('f0')].rgba, 'one buffer under both ids');
-    const buffers = decalTextureBuffers(got);
-    assert.equal(buffers.length, new Set(buffers).size, 'listed once for a transfer');
-    assert.equal(buffers.length, atlas.frameCount);
-  }
-});
-
-test('the atlas worker\'s decals job decodes the pictures and returns what the page read before', async () => {
-  await withMemCanvas(async () => {
-    const { images, atlas } = randomAtlas([21]);
-    const want = extractDecalTexturesReference(images.map(canvasOfImage), atlasJsonOf(atlas));
-    const { message, transfer } = await runAtlasJob({ id: 4, job: 'decals', images: images.map(memPng), atlas: atlas.data });
-    assert.equal(message.ok, true, message.error?.message);
-    assert.equal(message.id, 4);
-    assert.deepEqual(decalHashes(message.result), decalHashes(want));
-    assert.equal(transfer.length, atlas.frameCount, 'each frame\'s buffer transferred once');
-    assert.deepEqual(message.marks.filter((_, i) => i % 2 === 0), ['atlas worker read']);
-    const bad = await runAtlasJob({ id: 5, job: 'nothing' });
-    assert.equal(bad.message.ok, false);
-    assert.match(bad.message.error.message, /no job "nothing"/);
-  });
+test('the atlas worker answers a job it does not know with an error', async () => {
+  const bad = await runAtlasJob({ id: 5, job: 'nothing' });
+  assert.equal(bad.message.ok, false);
+  assert.equal(bad.message.id, 5);
+  assert.match(bad.message.error.message, /no job "nothing"/);
 });
 
 test('a bake of three pages loads the same through the worker, on the page, and when the worker fails to load', async () => {
@@ -138,7 +108,6 @@ test('a bake of three pages loads the same through the worker, on the page, and 
     const baked = randomAtlas([41, 42, 43]);
     const characters = { hero: { pieceTextureId: Uint32Array.of(3, 9), clipNames: ['walk'] } };
     const files = await bakeFiles(baked, { characters });
-    const want = decalHashes(extractDecalTexturesReference(baked.images.map(canvasOfImage), atlasJsonOf(baked.atlas)));
     for (const kind of ['worker', 'page', 'broken']) {
       const raw = kind === 'page' ? null : fakeWorker({ loads: kind === 'worker' });
       const worker = raw ? new AssetWorker(raw) : null;
@@ -147,7 +116,6 @@ test('a bake of three pages loads the same through the worker, on the page, and 
       assert.deepEqual(heard, characters, `${kind}: its characters, told before the pictures`);
       assert.equal(loaded.characters, heard);
       assert.deepEqual(loaded.imageBitmaps.map((b) => hashBytes(b.data)), baked.images.map((i) => hashBytes(i.data)), `${kind}: a bitmap a page, as it is`);
-      assert.deepEqual(decalHashes(loaded.decals), want, `${kind}: each frame's decal from its page`);
       assert.equal(loaded.mapsBitmap, null);
       assert.deepEqual((await loaded.inspect()).map((c) => c.width), baked.images.map((i) => i.width), `${kind}: the inspector's pages`);
       assert.deepEqual(asked.sort(), Object.keys(files).sort(), 'the bake\'s files and none of its sources');
@@ -155,7 +123,6 @@ test('a bake of three pages loads the same through the worker, on the page, and 
       worker?.close();
       if (raw) assert.equal(raw.terminated, true);
     }
-    assert.equal((await load(files, { decals: false })).loaded.decals, null, 'a scene that stamps no decals reads none');
   });
 });
 

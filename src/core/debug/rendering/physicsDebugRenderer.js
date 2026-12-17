@@ -23,8 +23,11 @@ import { getColliderBounds, _boundsResult } from '../../../util/colliderUtils.js
 import { SpriteSheetRegistry } from '../../spriteSheetRegistry.js';
 
 import { decorationNoParent } from '../../decorationPool.js';
+import { decorationPose } from '../../decoration.js';
 import { strokeGridLines, visibleCells } from './gridDraw.js';
 const EMPTY_DASH = [];
+/** DX-GPUDECO: the selected decoration's place and facing (decorationPose: x, y, cos, sin). */
+const DECO_POSE = new Float64Array(4);
 /** The velocity and acceleration vectors' longest drawn length, in screen px. */
 const VECTOR_MAX_LEN = 80;
 const DASH_DECO_PARENT = [4, 3];
@@ -60,6 +63,8 @@ export class PhysicsDebugRenderer {
     this._jointFillCss = '';
     this._decoSize = { w: 20, h: 20 };
     this._decoSizeTex = -1;
+    /** Grid.overlapCircle's answers for the entity under the mouse. */
+    this._nearIds = new Int32Array(1024);
     this._decoSizeW = 20;
     this._decoSizeH = 20;
     this._quad = new Float32Array(8);
@@ -1232,15 +1237,17 @@ export class PhysicsDebugRenderer {
     let h = 16;
     if (kind === 'decoration') {
       if (!DecorationComponent.active || !DecorationComponent.active[index]) return;
-      x = DecorationComponent.x[index];
-      y = DecorationComponent.y[index];
+      // DX-GPUDECO: an attached one's place and facing are worked out from its parent (no column holds them).
+      decorationPose(index, DECO_POSE);
+      x = DECO_POSE[0];
+      y = DECO_POSE[1];
       const size = this._decorationTextureSize(index);
       w = size.w * Math.abs(DecorationComponent.scaleX[index] || 1);
       h = size.h * Math.abs(DecorationComponent.scaleY[index] || 1);
       const ax = DecorationComponent.anchorX ? DecorationComponent.anchorX[index] : 0.5;
       const ay = DecorationComponent.anchorY ? DecorationComponent.anchorY[index] : 0.5;
-      const c = DecorationComponent.rotC ? DecorationComponent.rotC[index] : 1;
-      const s = DecorationComponent.rotS ? DecorationComponent.rotS[index] : 0;
+      const c = DECO_POSE[2];
+      const s = DECO_POSE[3];
       const ox = (0.5 - ax) * w;
       const oy = (0.5 - ay) * h;
       const cx = x + c * ox - s * oy;
@@ -1322,8 +1329,12 @@ export class PhysicsDebugRenderer {
 
   // ------- internal helpers -------
 
+  /** The entity whose position is nearest the mouse among those whose shape touches the circle. */
   _findClosestEntity(mouseX, mouseY, searchRadius) {
-    const { count, entities } = Grid.getEntitiesInRadius(mouseX, mouseY, searchRadius);
+    const entities = this._nearIds;
+    // Every layer, on every layer (N-689): a collider is found whatever its collisionMask, but 0.
+    const found = Grid.overlapCircle(mouseX, mouseY, searchRadius, entities, -1, -1);
+    const count = found < entities.length ? found : entities.length;
     let closest = -1;
     let closestDist2 = Infinity;
 

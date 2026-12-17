@@ -1,15 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 
 import { Collider } from '../../src/components/collider.js';
 import { RigidBody, RIGID_BODY_CHAIN_STATIC } from '../../src/components/rigidBody.js';
 import { ChainPoints } from '../../src/core/chainPoints.js';
 import { ShapeType } from '../../src/util/configDefaults.js';
-
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+import { Transform } from '../../src/components/transform.js';
+import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
 
 test('a dynamic chain is stored as a static body', () => {
   const n = 1;
@@ -37,12 +34,6 @@ test('a dynamic chain is stored as a static body', () => {
   } finally {
     console.warn = orig;
   }
-
-  const post = readFileSync(join(root, 'src/box2d/weedjsPost.js'), 'utf8');
-  assert.match(post, /const chain = shape === ShapeType\.Chain;/);
-  assert.match(post, /const type = bodyTypeOf\(i, rb, chain\);/);
-  assert.match(post, /if \(!rb \|\| chain \|\| views\.rbStatic\[i\] !== 0\) return Box2dBodyType\.STATIC;/);
-  assert.match(post, /bodySetTypeFn\(i, bodyTypeOf\(i, rb, \(views\.shapeType\[i\] \| 0\) === ShapeType\.Chain\)\);/);
 });
 
 test('setChain warns once when the outline is too short', () => {
@@ -100,5 +91,59 @@ test('a body static only because of its chain is dynamic again without it', asyn
     assert.equal(RigidBody.invMass[1], 0);
   } finally {
     console.warn = orig;
+  }
+});
+
+test('the physics worker keeps a chain body static even while RigidBody.static still says dynamic', () => {
+  // Box2D 3 chains belong on static bodies. The logic side marks such a body static (above), but physics does not rely
+  // on that flag: a chain body is made static, and a body whose collider becomes a chain is switched to static.
+  const n = 4;
+  const maxChainPoints = 16;
+  const chainData = new SharedArrayBuffer(ChainPoints.getBufferSize(maxChainPoints, n));
+  ChainPoints.initializeArrays(chainData, maxChainPoints, n);
+  const w = bootPhysicsBodies(n, {
+    physics: { gravity: { x: 0, y: 1000 } },
+    chains: { enabled: true, maxChainPoints, entityCount: n, lengthUnitsPerMeter: 100, data: chainData, dataByte: 0 },
+  });
+  const outline = new Float32Array([-60, 0, -20, 0, 20, 0, 60, 0]);
+  const dynamicBox = (x) => (e) => {
+    RigidBody.active[e] = 1;
+    RigidBody.static[e] = 0;
+    RigidBody.mass[e] = 1;
+    Collider.active[e] = 1;
+    Collider.shapeType[e] = ShapeType.Box;
+    Collider.width[e] = 20;
+    Collider.height[e] = 20;
+    Collider.collisionMask[e] = 0xffffffff;
+    Transform.x[e] = x;
+    Transform.y[e] = 100;
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    w.spawn(0, dynamicBox(100));
+    w.spawn(1, (e) => {
+      dynamicBox(400)(e);
+      assert.equal(Collider.setChain(e, outline, 4, false), true);
+      RigidBody.static[e] = 0;
+      // Only its lifecycle marked: the body is made by the create rule alone, no type switch after.
+      new Int32Array(w.init.buffers.bodyDirtyFlags)[e] = 0;
+    });
+    w.spawn(2, dynamicBox(700));
+    w.step();
+    assert.ok(Transform.y[0] > 100, 'a dynamic box falls');
+    assert.ok(Transform.y[2] > 100, 'so does the box that becomes a chain, before it does');
+    // Its collider becomes a chain (setChain marks the geometry, the mass and the body type), the flag left dynamic.
+    assert.equal(Collider.setChain(2, outline, 4, false), true);
+    RigidBody.static[2] = 0;
+    w.step();
+    const yAtSwitch = Transform.y[2];
+    for (let s = 0; s < 10; s++) w.step();
+    assert.ok(Transform.y[0] > 110, 'the box keeps falling');
+    assert.equal(Transform.y[1], 100, 'a chain made on a dynamic RigidBody does not fall');
+    assert.equal(Transform.y[2], yAtSwitch, 'a body switched to a chain stops');
+  } finally {
+    console.warn = warn;
+    w.release();
   }
 });

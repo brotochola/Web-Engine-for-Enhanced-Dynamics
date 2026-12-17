@@ -36,7 +36,7 @@ export class BulletComponent extends Component {
     generation: Uint32Array,
     /** How far it flies when it hits nothing, px: its speed times its lifespan. */
     reach: Float32Array,
-    /** BulletPool.despawn from a thread that is not the particle worker: that worker ends it at its next tick. */
+    /** BulletPool.despawn from a thread that is not the misc worker: that worker ends it at its next tick. */
     despawnAsked: Uint8Array,
   };
 

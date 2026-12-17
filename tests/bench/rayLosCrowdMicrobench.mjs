@@ -63,6 +63,7 @@ export function buildCrowd({ soldiers = 6000, civilians = 3000, seed = 583 } = {
   Collider.active = new Uint8Array(n).fill(1);
   Collider.shapeType = new Uint8Array(n).fill(ShapeType.Circle);
   Collider.collisionLayer = new Uint8Array(n);
+  Collider.collisionMask = new Uint32Array(n).fill(0xffffffff);
   Collider.offsetX = new Float32Array(n);
   Collider.offsetY = new Float32Array(n);
   Collider.radius = new Float32Array(n);

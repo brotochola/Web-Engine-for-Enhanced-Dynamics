@@ -1202,7 +1202,8 @@ export function rasterBoundarySegment(x0, y0, x1, y1, lx, ly, owner = -1) {
 /**
  * buildVisibilityPolygons' JS light loop, as pre-render ran it with no visibility kernel: the gather, the sweep
  * (buildVisibilityPolygon), the compound raster (collectSolidSegments), the clip and the seen owners (dropUnseenJs),
- * on `pre`'s scratch. The kernels' wired parity tests run it on the same worker as their reference.
+ * on `driver`'s scratch (LW-6: the lighting worker's walls' sweep, as tests/helpers/visibilityWired.mjs WallsDriver
+ * names it). The kernels' wired parity tests run it on the same worker as their reference.
  *
  * OL-15: what it publishes goes to `out`, the caller's: pre-render held these fields while it published each light's
  * polygon and the self-lit list for the fan pass (it publishes the walls' rows alone now), and they keep its names:
@@ -1213,8 +1214,8 @@ export function rasterBoundarySegment(x0, y0, x1, y1, lx, ly, owner = -1) {
  * after them are not written (LightOccluder.maskMode went with the fill). _vpMerged, if given, takes a byte a light:
  * 1 where its polygon is the polar merge's.
  */
-export function buildVisibilityPolygonsJs(pre, out) {
-    if (!pre.visibilityPolygonsEnabled) return;
+export function buildVisibilityPolygonsJs(driver, out) {
+    if (!driver.visibilityPolygonsEnabled) return;
     const buf = out._vpWriteBuffer;
     if (!buf) { return; }
 
@@ -1258,23 +1259,25 @@ export function buildVisibilityPolygonsJs(pre, out) {
     const neighborData = Grid.neighborData;
     const stride = Grid._stride;
 
-    const maxVerts = pre._vpMaxVerts;
-    const maxLts = pre._vpMaxLights;
+    // LW-2: the scratch and the one-shot warnings are the walls' sweep's (WallRowsPass), the poses and lights the worker's.
+    const walls = driver._wallRows;
+    const maxVerts = walls._vpMaxVerts;
+    const maxLts = walls._vpMaxLights;
     const slotBytes = out._vpSlotBytes;
-    const kind = pre._vpOccKind;
-    const cX = pre._vpCircleX;
-    const cY = pre._vpCircleY;
-    const cR = pre._vpCircleR;
-    const vertStart = pre._vpVertStart;
-    const vertCountArr = pre._vpVertCount;
-    const vertsX = pre._vpVertsX;
-    const vertsY = pre._vpVertsY;
-    const maxOccluders = pre._vpMaxOccluders;
-    const outX = pre._vpOutX;
-    const outY = pre._vpOutY;
+    const kind = walls._vpOccKind;
+    const cX = walls._vpCircleX;
+    const cY = walls._vpCircleY;
+    const cR = walls._vpCircleR;
+    const vertStart = walls._vpVertStart;
+    const vertCountArr = walls._vpVertCount;
+    const vertsX = walls._vpVertsX;
+    const vertsY = walls._vpVertsY;
+    const maxOccluders = walls._vpMaxOccluders;
+    const outX = walls._vpOutX;
+    const outY = walls._vpOutY;
     const i32 = buf.i32;
     const f32 = buf.f32;
-    const pose = pre._displayPoseOut;
+    const pose = walls._displayPoseOut;
 
     const maxSelfLit = out._selfLitMax || 0;
     let selfLitCount = 0;
@@ -1284,13 +1287,13 @@ export function buildVisibilityPolygonsJs(pre, out) {
     const selfLitSolid = out._selfLitSolid;
     const selfLitOcc = out._selfLitOcc;
 
-    const visibleLights = pre.visibleLightsData;
+    const visibleLights = driver.visibleLightsData;
     if (!visibleLights) { buf.header[0] = 0; return; }
 
     const lightCount = visibleLights[0];
     if (lightCount === 0) { buf.header[0] = 0; return; }
     if (lightCount > maxLts) {
-        pre._warnOnce(
+        walls._warnOnce(
             '_warnedVisibilityPolygonLightCap',
             `[PRE_RENDER] visibility polygon light cap reached (${maxLts}). Increase lighting.maxLights or reduce the lights in view.`
         );
@@ -1306,7 +1309,7 @@ export function buildVisibilityPolygonsJs(pre, out) {
         if (!(influenceRadius > 0)) continue;
 
         // Same display pose as sprites (post-step publish), not live Transform
-        pre._displayPose(lightIdx, pose);
+        driver._displayPose(lightIdx, pose);
         const lx = pose[0];
         const ly = pose[1];
 
@@ -1331,7 +1334,7 @@ export function buildVisibilityPolygonsJs(pre, out) {
                 if (!transformActive[nIdx] || !occluderActive[nIdx] || !colliderActive[nIdx]) continue;
                 if (occluderBlock && !(occluderBlock[nIdx] > 0)) continue;
 
-                pre._displayPose(nIdx, pose);
+                driver._displayPose(nIdx, pose);
                 const wx = pose[0];
                 const wy = pose[1];
                 const c = pose[2];
@@ -1480,7 +1483,7 @@ export function buildVisibilityPolygonsJs(pre, out) {
             }
         }
         if (occluderLimitHit) {
-            pre._warnOnce(
+            walls._warnOnce(
                 '_warnedVisibilityPolygonOccluderCap',
                 `[PRE_RENDER] visibility polygon occluder cap reached (${maxOccluders} per light). Reduce occluder density or raise the internal cap.`
             );

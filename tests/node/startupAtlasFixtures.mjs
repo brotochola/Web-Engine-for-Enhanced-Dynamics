@@ -34,6 +34,9 @@ export class MemImage {
  * Setting its width or height clears it to that size, as a browser's canvas does (the trim's reused canvas grows so).
  */
 export class MemCanvas {
+  /** How many PNGs the canvases encoded (convertToBlob calls), for a test of when the cache's PNG is made. */
+  static pngsEncoded = 0;
+
   constructor(width, height) {
     this._width = width;
     this._height = height;
@@ -150,15 +153,24 @@ export class MemCanvas {
     return ctx;
   }
 
-  transferToImageBitmap() {
+  /** Its pixels as an image, copied (createImageBitmap's and the PNG's). */
+  _snapshot() {
     const img = new MemImage(this.width, this.height);
     for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) img.data.set(this._straightAt(x, y), (y * this.width + x) * 4);
     return img;
   }
 
+  /** Its pixels given up, as a browser's: the canvas is left clear (a PNG of it after holds nothing). */
+  transferToImageBitmap() {
+    const img = this._snapshot();
+    this.store = new Uint8ClampedArray(this.width * this.height * 4);
+    return img;
+  }
+
   /** A PNG of it: its pixels as getImageData reads them (un-premultiplied), copied now. */
   convertToBlob() {
-    return Promise.resolve(memPng(this.transferToImageBitmap()));
+    MemCanvas.pngsEncoded++;
+    return Promise.resolve(memPng(this._snapshot()));
   }
 }
 
@@ -181,7 +193,7 @@ export async function memCreateImageBitmap(source) {
     if (!image) throw new Error(`memCreateImageBitmap: ${key} is not a memPng`);
     return new MemImage(image.width, image.height, image.data.slice());
   }
-  if (source instanceof MemCanvas) return source.transferToImageBitmap();
+  if (source instanceof MemCanvas) return source._snapshot();
   if (source instanceof MemImage) return new MemImage(source.width, source.height, source.data.slice());
   if (source && source.data && source.width) return new MemImage(source.width, source.height, new Uint8ClampedArray(source.data));
   throw new Error('memCreateImageBitmap: unknown source');
@@ -231,7 +243,7 @@ export function rng(seed) {
   };
 }
 
-/** An image of w × h of random pixels: transparent, opaque and soft alphas mixed (decals and texels see them all). */
+/** An image of w × h of random pixels: transparent, opaque and soft alphas mixed (the texels see them all). */
 export function randomImage(r, w, h) {
   const data = new Uint8ClampedArray(w * h * 4);
   for (let p = 0; p < w * h; p++) {
@@ -257,25 +269,6 @@ export function hashJson(value) {
   return hashBytes(new TextEncoder().encode(JSON.stringify(value)));
 }
 
-/**
- * The decal textures as the page read them before SST-5 (the reference; Scene.extractDecalTextures, gone since N-502):
- * getImageData of a page's canvas a texture.
- * @param {MemCanvas[]} canvases a page each
- * @param {object} atlasJson the atlas's tables by name (atlasJsonOf: a frame's texture id is its place there)
- */
-export function extractDecalTexturesReference(canvases, atlasJson) {
-  const textures = {};
-  const read = ({ frame: { x, y, w, h }, page = 0 }) => ({ width: w, height: h, rgba: canvases[page].getContext('2d').getImageData(x, y, w, h).data.buffer });
-  const animationNames = Object.keys(atlasJson.animations);
-  for (let textureId = 0; textureId < animationNames.length; textureId++) {
-    const frameList = atlasJson.animations[animationNames[textureId]];
-    if (!frameList || frameList.length === 0) continue;
-    textures[textureId] = read(atlasJson.frames[frameList[0]]);
-  }
-  Object.values(atlasJson.frames).forEach((frameData, k) => { textures[animationNames.length + k] = read(frameData); });
-  return textures;
-}
-
 /** A file's bytes, as the atlas's readers take them (atlasPackJob.js fileReader). */
 export async function readBytes(url) {
   const response = await fetch(url);
@@ -288,12 +281,6 @@ export function canvasOfImage(image) {
   const canvas = new MemCanvas(image.width, image.height);
   canvas.getContext('2d').drawImage(image, 0, 0);
   return canvas;
-}
-
-export function decalHashes(decals) {
-  const out = {};
-  for (const [id, t] of Object.entries(decals)) out[id] = `${t.width}x${t.height}:${hashBytes(new Uint8Array(t.rgba))}`;
-  return out;
 }
 
 /** A Worker running the atlas worker module in this thread, a turn later, as postMessage does. */

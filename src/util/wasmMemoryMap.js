@@ -7,7 +7,6 @@
 // workers still interleave (each spatial worker writes the rows of the entities it owns).
 
 import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
-import { poolSlotBytes } from './poolSlotWidth.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -16,8 +15,8 @@ export const WASM_MAX_PAGES = 32768;
 
 /**
  * A kernel memory of `pages` pages, shared, or an error that says what was asked (N-303 CR-21: one copy of the cap, the
- * try/catch and the texts). `what` names the memory ("decal memory"), `holds` what made it that big ("(1200 tiles of
- * 128x128 px)") and `advice`, if any, how to make it smaller.
+ * try/catch and the texts). `what` names the memory ("navigation memory"), `holds` what made it that big ("(40000 cells)") and `advice`, if any,
+ * how to make it smaller.
  * @param {number} pages
  * @param {string} what
  * @param {string} holds
@@ -118,14 +117,10 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  *   (`emit.adobe.tableBytes`, sized from the compiled assets: emitAdobeTablesBytes); an asset that does not fit is not
  *   drawn (one error).
  * With `stamp` (E-114, the shadow stamp `shadowStamp.wasm`, which reads the sun rows and writes the stamp
- * rows where the GPU queues hold them), its scratch: the candidates, their distances, order and the kept
+ * rows where the light slots hold them: LW-3, renderQueueMemory.js withLightSlotRegions), its scratch: the candidates, their distances, order and the kept
  * list (one entry per sun caster each), the stamp grid's counts, starts and items, the nearest lights per
  * caster (E-358: one record a caster, its maxShadowsPerEntity (float distance, int32 light) pairs side by side) and
  * their counts, the light table (STAMP_LIGHT_DOUBLES a light) and its column table.
- * With `sway` (W22, the decoration sway `decorationSway.wasm`, which the particle worker runs on the
- * decorations block above), the particle worker's sway arrays: the frame's active snapshot (u16), the
- * kernel's chunk list (u16), its column table and the snapshot's swaying decorations (u16). E-129: past 65 535
- * decorations the snapshot and the lists are u32 (poolSlotBytes).
  * @param {number} queueBytes computeBufferSize(maxItems)
  * @param {number} gpuQueueBytes computeGpuQueueBufferSize(caps)
  * @param {number} maxItems the queue's rows
@@ -133,19 +128,17 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * @param {null | { entities: number, spriteBytes: number, casterBytes: number, decorationBytes: number,
  *   adobe?: null | { animBytes: number, tableBytes: number } }} [emit]
  * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number }} [stamp]
- * @param {null | { decorations: number }} [sway]
  * @param {number} [pixiRows] rows of Pixi's plain sprite batch when Pixi packs it with gpuPack.wasm (W9d), else 0
  * @param {null | { entities: number, transformBytes: number, colliderBytes: number, fixtureBytes?: number,
  *   chainBytes?: number }} [collect] the sprite collect's
  *   blocks (W4b, a scene without physics), with the colliders' fixtures and chain points; a component or a pool with 0
- *   bytes gets no block (E-520: the decoration collect's list, collect.decorations, is laid after every region:
- *   renderQueueMemory.js withDecorationListRegion)
+ *   bytes gets no block
  * @param {null | { preRender: boolean, pixi: boolean }} [painter] the painter sort's state (W10
  *   `painterRadix.wasm`) for each worker that sorts the main queue, one set each (painterStateRegions):
  *   `preRenderPainter*` owned by pre-render, `pixiPainter*` by Pixi, so the kernel reads the sort keys where
  *   pre-render wrote them and the two never share a state
  */
-export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, tableBytes, emit = null, stamp = null, sway = null, pixiRows = 0, collect = null, painter = null, pixiExtra = null) {
+export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, tableBytes, emit = null, stamp = null, pixiRows = 0, collect = null, painter = null, pixiExtra = null) {
   const n = maxItems | 0;
   const regions = [
     { name: 'guard', owner: 'nobody', bytes: NULL_GUARD_BYTES },
@@ -189,21 +182,18 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // E-177: the keyed frames' header on a line of its own (PIXI_KEYED_HEADER: Pixi's last keyed frame, pre-render's
       // frame each buffer's marks count from).
       { name: 'emitKeyHeader', owner: 'pre-render and Pixi', bytes: emit.pixiKeyed ? CACHE_LINE_BYTES : 0 },
-      // E-188: the keyed decorations' records (EMIT_DECO_KEYED_BYTES a decoration slot: the statics it last emitted).
-      { name: 'emitDecoKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedDecorations | 0) * EMIT_DECO_KEYED_BYTES : 0 },
-      // E-194: the keyed LiquidFun particles' records (EMIT_DECO_KEYED_BYTES a particle index, the same record).
-      { name: 'emitLfKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * EMIT_DECO_KEYED_BYTES : 0 },
+      // E-194: the keyed LiquidFun particles' records (EMIT_KEYED_RECORD_BYTES a particle index: the statics it last emitted).
+      { name: 'emitLfKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * EMIT_KEYED_RECORD_BYTES : 0 },
       // E-194: the compare epoch each LiquidFun particle's record was last checked at (u32 an index).
       { name: 'emitLfChecked', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 4 : 0 },
-      // E-312: the queue frame each entity's statics and its texture last changed in, and each keyed decoration slot's and
-      // LiquidFun particle's record, so a key stays marked until Pixi draws past it; N-238: then the last queue frame each
+      // E-312: the queue frame each entity's statics and its texture last changed in, and each keyed LiquidFun particle's
+      // record, so a key stays marked until Pixi draws past it; N-238: then the last queue frame each
       // was emitted in, so one entering the view is marked (preRenderEmit.c K_CHANGE_WORDS, CHANGE_WORDS: u32 each).
       { name: 'emitKeyChange', owner: 'pre-render', bytes: emit.pixiKeyed ? e * 12 : 0 },
       // DX-GPUANIM phase 6: what each entity's piece root last emitted as one keyed row (EMIT_ROOT_KEYED_BYTES: its
       // record's two words, its scale, alpha, tint and anchor, the frame it was last one row in), for a scene with
       // piece components.
       { name: 'emitRootKeyed', owner: 'pre-render', bytes: emit.pixiKeyed && emit.adobe ? e * EMIT_ROOT_KEYED_BYTES : 0 },
-      { name: 'emitDecoChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedDecorations | 0) * 8 : 0 },
       { name: 'emitLfChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 8 : 0 },
     );
     // Each custom sprite layer's two queue buffers (pre-render writes, Pixi reads) and its collector: y and index
@@ -234,40 +224,29 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     const sun = stamp.maxSun | 0;
     const near = sun * stampNearPairs(stamp.maxPerEntity);
     regions.push(
-      { name: 'stampTmpIdx', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampDist', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampOrder', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampKeep', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampGridCounts', owner: 'pre-render', bytes: STAMP_GRID_CELLS * 4 },
-      { name: 'stampGridStarts', owner: 'pre-render', bytes: (STAMP_GRID_CELLS + 1) * 4 },
-      { name: 'stampGridItems', owner: 'pre-render', bytes: sun * 4 },
+      { name: 'stampTmpIdx', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampDist', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampOrder', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampKeep', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampGridCounts', owner: 'lighting worker', bytes: STAMP_GRID_CELLS * 4 },
+      { name: 'stampGridStarts', owner: 'lighting worker', bytes: (STAMP_GRID_CELLS + 1) * 4 },
+      { name: 'stampGridItems', owner: 'lighting worker', bytes: sun * 4 },
       // E-358: each caster's nearest lights as one record, 8 bytes a pair (wasm/shadowStamp.c note_nearest), one pair past
       // maxPerEntity (N-330: the next light, which fades the last one shown).
-      { name: 'stampNear', owner: 'pre-render', bytes: near * 8 },
-      { name: 'stampNearCount', owner: 'pre-render', bytes: sun },
+      { name: 'stampNear', owner: 'lighting worker', bytes: near * 8 },
+      { name: 'stampNearCount', owner: 'lighting worker', bytes: sun },
       // E-160: the grid's packed x and y, each caster's cell, and the candidates' double distances.
-      { name: 'stampPackedX', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampPackedY', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampCellOf', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampDist64', owner: 'pre-render', bytes: sun * 8 },
-      // E-331: the casters' x and y and their bounds as pre-render's caster scan writes them (pack_casters_keyed_scan_xy):
+      { name: 'stampPackedX', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampPackedY', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampCellOf', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampDist64', owner: 'lighting worker', bytes: sun * 8 },
+      // E-331: the casters' x and y and their bounds as the lighting worker's caster scan writes them (pack_casters_keyed_scan_xy):
       // minX, minY, maxX, maxY, a NaN flag, the row count (STAMP_SCAN_BOUNDS_DOUBLES).
-      { name: 'stampScanX', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampScanY', owner: 'pre-render', bytes: sun * 4 },
-      { name: 'stampScanBounds', owner: 'pre-render', bytes: STAMP_SCAN_BOUNDS_DOUBLES * 8 },
-      { name: 'stampLights', owner: 'pre-render', bytes: (stamp.maxLights | 0) * STAMP_LIGHT_DOUBLES * 8 },
-      { name: 'stampTable', owner: 'pre-render', bytes: STAMP_TABLE_SLOTS * 4 },
-    );
-  }
-  if (sway) {
-    const d = sway.decorations | 0;
-    const s = poolSlotBytes(d);
-    regions.push(
-      { name: 'swaySnapshot', owner: 'particle', bytes: d * s },
-      { name: 'swayList', owner: 'particle', bytes: SWAY_LIST_CAP * s },
-      { name: 'swayTable', owner: 'particle', bytes: SWAY_TABLE_SLOTS * 4 },
-      // E-506: the snapshot's swaying decorations, the list the sway kernels walk.
-      { name: 'swaySwaying', owner: 'particle', bytes: d * s },
+      { name: 'stampScanX', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampScanY', owner: 'lighting worker', bytes: sun * 4 },
+      { name: 'stampScanBounds', owner: 'lighting worker', bytes: STAMP_SCAN_BOUNDS_DOUBLES * 8 },
+      { name: 'stampLights', owner: 'lighting worker', bytes: (stamp.maxLights | 0) * STAMP_LIGHT_DOUBLES * 8 },
+      { name: 'stampTable', owner: 'lighting worker', bytes: STAMP_TABLE_SLOTS * 4 },
     );
   }
   if ((pixiRows | 0) > 0 || pixiExtra) {
@@ -295,8 +274,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     // W4b: Transform's state block, Collider, and the collect kernel's list, table and results, so the kernel
     // reads every column the sprite collect reads. In a scene without physics Transform's pose too (the Weed
     // pose buffer: x, y, rotation, rotC, rotS). With physics (Phase 4: the regions are a block of Box2D's
-    // memory, where Transform's pose already is), RigidBody's block and the two published pose buffers instead
-    // (x, y, rotC, rotS each, the physics host's publishPose).
+    // memory, where Transform's pose already is), RigidBody's block and the published pose's ring of six slots
+    // instead (x, y, rotC, rotS each, the physics host's publishPose; src/util/poseSlots.js).
     const e = collect.entities | 0;
     const bodies = (collect.rigidBodyBytes | 0) > 0;
     regions.push(
@@ -305,6 +284,10 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'rigidBody', owner: 'every worker (RigidBody)', bytes: collect.rigidBodyBytes | 0 },
       { name: 'bodyPoseA', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
       { name: 'bodyPoseB', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
+      { name: 'bodyPoseC', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
+      { name: 'bodyPoseD', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
+      { name: 'bodyPoseE', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
+      { name: 'bodyPoseF', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
       { name: 'collider', owner: 'every worker (Collider)', bytes: collect.colliderBytes | 0 },
       { name: 'collectList', owner: 'pre-render', bytes: e * 4 },
       // E-618: the ids of that list the cull's screen keeps.
@@ -319,11 +302,11 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       regions.push(
         { name: 'bulletComponent', owner: 'every worker (BulletComponent)', bytes: b.componentBytes | 0 },
         // The active list at the pool's slot width (u32 past 65 535 bullets).
-        { name: 'bulletActive', owner: 'particle', bytes: ((b.bullets | 0) + 1) * ((b.bullets | 0) > 65535 ? 4 : 2) },
-        { name: 'bulletImpacts', owner: 'particle', bytes: (b.impacts | 0) * 6 * 4 },
-        { name: 'bulletReturned', owner: 'particle', bytes: (b.bullets | 0) * 4 },
-        { name: 'bulletTable', owner: 'particle', bytes: BULLET_TABLE_SLOTS * 4 },
-        { name: 'bulletResults', owner: 'particle', bytes: 16 },
+        { name: 'bulletActive', owner: 'misc', bytes: ((b.bullets | 0) + 1) * ((b.bullets | 0) > 65535 ? 4 : 2) },
+        { name: 'bulletImpacts', owner: 'misc', bytes: (b.impacts | 0) * 6 * 4 },
+        { name: 'bulletReturned', owner: 'misc', bytes: (b.bullets | 0) * 4 },
+        { name: 'bulletTable', owner: 'misc', bytes: BULLET_TABLE_SLOTS * 4 },
+        { name: 'bulletResults', owner: 'misc', bytes: 16 },
       );
     }
     // The rest of the colliders' shapes, for the kernels that cast at them.
@@ -331,17 +314,17 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'colliderFixtures', owner: 'logic writes; every worker reads (ColliderFixture)', bytes: collect.fixtureBytes | 0 },
       { name: 'chainPoints', owner: 'logic writes; every worker reads (ChainPoints)', bytes: collect.chainBytes | 0 },
     );
-    // W2b: with physics and walls (lighting.walls), LightOccluder's block, pre-render's visibility regions (W2a's
+    // W2b: with physics and walls (lighting.walls), LightOccluder's block, the lighting worker's visibility regions (W2a's
     // memory, placed here: visibilityMemory.js) and the gather kernel's table, results and event records
     // (visibilityGatherClient.js), so the gather reads every column it needs in this memory.
     const v = collect.visibility;
     if (v) {
       regions.push(
         { name: 'lightOccluder', owner: 'every worker (LightOccluder)', bytes: v.occluderBytes | 0 },
-        { name: 'visibility', owner: 'pre-render (visibilityMemory.js)', bytes: v.bytes | 0 },
-        { name: 'gatherTable', owner: 'pre-render', bytes: GATHER_TABLE_SLOTS * 4 },
-        { name: 'gatherResults', owner: 'pre-render', bytes: 16 },
-        { name: 'gatherEvents', owner: 'pre-render', bytes: (v.events | 0) * GATHER_EVENT_BYTES },
+        { name: 'visibility', owner: 'lighting worker (visibilityMemory.js)', bytes: v.bytes | 0 },
+        { name: 'gatherTable', owner: 'lighting worker', bytes: GATHER_TABLE_SLOTS * 4 },
+        { name: 'gatherResults', owner: 'lighting worker', bytes: 16 },
+        { name: 'gatherEvents', owner: 'lighting worker', bytes: (v.events | 0) * GATHER_EVENT_BYTES },
       );
     }
   }
@@ -431,11 +414,6 @@ export const GATHER_TABLE_SLOTS = 64;
 /** One gather event record: kind, entity, occluder slot, pad (i32 each), the display pose (four doubles). */
 export const GATHER_EVENT_BYTES = 48;
 
-/** The decorations the sway kernel lets through its early continues at a time (its chunk list). */
-export const SWAY_LIST_CAP = 1024;
-/** Room for the sway kernel's column table (decorationSwayClient.js SWAY_SLOTS). */
-export const SWAY_TABLE_SLOTS = 32;
-
 /** The stamp grid's cells: gpuShadowCasters.js's STAMP_GRID_MAX_CELLS, the length of its counts array. */
 export const STAMP_GRID_CELLS = 128 * 128;
 /**
@@ -511,8 +489,8 @@ const PIXI_KEYED_ROW_BYTES = 64;
 /** DX-GPUANIM phase 6: the bytes of a keyed piece root's record (preRenderEmit.c ROOT_KEYED_WORDS u32). */
 const EMIT_ROOT_KEYED_BYTES = 36;
 
-/** E-188: the bytes of a keyed decoration's record (preRenderEmit.c DECO_KEYED_WORDS u32). */
-export const EMIT_DECO_KEYED_BYTES = 32;
+/** E-188, E-194: the bytes of a keyed LiquidFun particle's record (preRenderEmit.c KEYED_RECORD_WORDS u32). */
+export const EMIT_KEYED_RECORD_BYTES = 32;
 
 /**
  * E-189: a keyed frame's texture update (gpuPack.c KEYED_TEX_WORDS u32: the statics row, then its words 4 and 6, DX-GPUANIM
@@ -551,7 +529,7 @@ const PIXI_KEYED_HELD_BYTES = 48;
 // E-201; 0 before), which pre-render's piece roots wait for. A batch made stores it and DRAWN 0 (its statics are new). DX-ONEPATH step 2: LAYER_ROOTS0 /
 // LAYER_ROOTS1, the piece instances of the custom layers' queues in that buffer (0: none, their pieces columns stale),
 // which Pixi's layer batches expand. DX-ONEPATH item 4: WAYS_DRAWN, the frame number of the last caster ways' updates
-// Pixi's ways table took (a GPU queue buffer's sunWaysFrame; 0: none, or its table is new); pre-render's keyed caster
+// Pixi's ways table took (a light slot's sunWaysFrame; 0: none, or its table is new); pre-render's keyed caster
 // scan lists every record that moved after it (gpuPack.c caster_way_mark), so a buffer Pixi skips loses no change.
 export const PIXI_KEYED_HEADER = Object.freeze({
   LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, PIECES: 4, ROOTS0: 5, ROOTS1: 6, SAME0: 7, SAME1: 8, FORM: 9, LAYER_ROOTS0: 10,
@@ -565,10 +543,10 @@ export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1 });
 /**
  * The navigation memory (W14 `navFlowfield.wasm`, created by navigationMemory.js). NavGrid reads its
  * header at byte 0 of the buffer it is given, so this memory starts with the nav buffer and has no guard
- * (no table slot is 0: the walkability is at byte 32). After it, the particle worker's flowfield scratch:
+ * (no table slot is 0: the walkability is at byte 32). After it, the misc worker's flowfield scratch:
  * - state: a byte per cell (wall, settled, grid edges), dist (u16) and dir (u8) per cell;
  * - next, prev: the distance buckets' lists (i32 per cell); head: the buckets' heads (i32, 65 536 at most:
- *   the particle worker's scratch.maxDistance is capped at 65 535);
+ *   the misc worker's scratch.maxDistance is capped at 65 535);
  * - sums: the smoothing's row sums (u32 per cell); quotient: its rounded quotients (NAV_QUOTIENT_BYTES);
  * - vectors: the smoothed Int8 pairs the slot is filled from; table: the kernel's column table;
  * - aG, aF, aCame, aGen, aHeap, aPos: astar_path's columns (E-207), u32 per cell; aPath: its path, u32 per cell (a
@@ -579,29 +557,29 @@ export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1 });
 export function navigationMemoryRegions(navBytes, cells) {
   const n = cells | 0;
   return layoutRegions([
-    { name: 'nav', owner: 'every worker (NavGrid); the particle worker writes the slots', bytes: navBytes | 0 },
-    { name: 'state', owner: 'particle', bytes: n },
-    { name: 'dist', owner: 'particle', bytes: n * 2 },
-    { name: 'dir', owner: 'particle', bytes: n },
-    { name: 'next', owner: 'particle', bytes: n * 4 },
-    { name: 'prev', owner: 'particle', bytes: n * 4 },
-    { name: 'head', owner: 'particle', bytes: NAV_MAX_BUCKETS * 4 },
-    { name: 'sums', owner: 'particle', bytes: n * 4 },
-    { name: 'quotient', owner: 'particle', bytes: NAV_QUOTIENT_BYTES },
-    { name: 'vectors', owner: 'particle', bytes: n * 2 },
-    { name: 'table', owner: 'particle', bytes: NAV_TABLE_SLOTS * 4 },
-    { name: 'aG', owner: 'particle', bytes: n * 4 },
-    { name: 'aF', owner: 'particle', bytes: n * 4 },
-    { name: 'aCame', owner: 'particle', bytes: n * 4 },
-    { name: 'aGen', owner: 'particle', bytes: n * 4 },
-    { name: 'aHeap', owner: 'particle', bytes: n * 4 },
-    { name: 'aPos', owner: 'particle', bytes: n * 4 },
-    { name: 'aPath', owner: 'particle', bytes: n * 4 },
-    { name: 'aKey', owner: 'particle', bytes: n * 4 },
+    { name: 'nav', owner: 'every worker (NavGrid); the misc worker writes the slots', bytes: navBytes | 0 },
+    { name: 'state', owner: 'misc', bytes: n },
+    { name: 'dist', owner: 'misc', bytes: n * 2 },
+    { name: 'dir', owner: 'misc', bytes: n },
+    { name: 'next', owner: 'misc', bytes: n * 4 },
+    { name: 'prev', owner: 'misc', bytes: n * 4 },
+    { name: 'head', owner: 'misc', bytes: NAV_MAX_BUCKETS * 4 },
+    { name: 'sums', owner: 'misc', bytes: n * 4 },
+    { name: 'quotient', owner: 'misc', bytes: NAV_QUOTIENT_BYTES },
+    { name: 'vectors', owner: 'misc', bytes: n * 2 },
+    { name: 'table', owner: 'misc', bytes: NAV_TABLE_SLOTS * 4 },
+    { name: 'aG', owner: 'misc', bytes: n * 4 },
+    { name: 'aF', owner: 'misc', bytes: n * 4 },
+    { name: 'aCame', owner: 'misc', bytes: n * 4 },
+    { name: 'aGen', owner: 'misc', bytes: n * 4 },
+    { name: 'aHeap', owner: 'misc', bytes: n * 4 },
+    { name: 'aPos', owner: 'misc', bytes: n * 4 },
+    { name: 'aPath', owner: 'misc', bytes: n * 4 },
+    { name: 'aKey', owner: 'misc', bytes: n * 4 },
   ]);
 }
 
-/** The flowfield's distance buckets: the particle worker's scratch.maxDistance + 1 at most. */
+/** The flowfield's distance buckets: the misc worker's scratch.maxDistance + 1 at most. */
 export const NAV_MAX_BUCKETS = 65536;
 /** navFlowfield.c's QUOTIENT_BYTES: the 19 x 10 (sum, count) pairs of the smoothing. */
 export const NAV_QUOTIENT_BYTES = 190;
@@ -759,38 +737,4 @@ function neighborAggregateRegions(count, spec) {
     );
   }
   return regions;
-}
-
-/**
- * A stamp record of decalStamp.wasm: f64 x, y, scaleX, scaleY, alpha; u32 tint, blendMode, texture byte, width, height;
- * f32 the cosine and sine of its turn; a pad.
- */
-export const DECAL_STAMP_BYTES = 72;
-/** The stamps one flush holds; a frame with more flushes when the records are full. */
-export const DECAL_MAX_STAMPS = 4096;
-/** Room for the stamp kernel's column table (decalStampClient.js DECAL_SLOTS). */
-export const DECAL_TABLE_SLOTS = 16;
-
-/**
- * The decal memory (E-76 W26, decalMemory.js): the RGBA tiles at byte 0, where every worker views them (as it
- * viewed the tiles' own SharedArrayBuffer), then the stamp kernel's scratch. `touched` is a u32 per tile, the
- * rectangle the kernel's stamps changed there (decalTileRects.js, 0: none); the particle worker publishes those as the
- * tiles' rectangles and dirty flags after the call (E-202b).
- * @param {number} tileBytes the tiles' bytes
- * @param {number} totalTiles
- * @param {number} textureBytes every decal texture's RGBA, each from a 64-byte line
- * @param {number} tilePixels a tile's side in pixels (the widest clip the column map holds)
- */
-export function decalMemoryRegions(tileBytes, totalTiles, textureBytes, tilePixels) {
-  return layoutRegions([
-    { name: 'tiles', owner: 'particle writes; Pixi, main and logic read', bytes: tileBytes },
-    { name: 'touched', owner: 'particle', bytes: totalTiles * 4 },
-    { name: 'textures', owner: 'particle, read only', bytes: textureBytes },
-    { name: 'stamps', owner: 'particle', bytes: DECAL_MAX_STAMPS * DECAL_STAMP_BYTES },
-    // decalStamp.c's column map: two arrays of column_stride(tilePixels) u32.
-    { name: 'columns', owner: 'particle', bytes: ((tilePixels + 6) & ~3) * 4 * 2 },
-    { name: 'table', owner: 'particle', bytes: DECAL_TABLE_SLOTS * 4 },
-    // W21c: the premultiply kernel's output, one tile, which Pixi copies into the tile's own array.
-    { name: 'premultiplied', owner: 'Pixi', bytes: tilePixels * tilePixels * 4 },
-  ]);
 }

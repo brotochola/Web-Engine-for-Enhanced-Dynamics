@@ -42,7 +42,7 @@ Every scene defines:
 - `static entities = [[EntityClass, poolSize], ...]`
 - `static queries = [[ComponentClass, ...], ...]` (optional hot active query combinations)
 - `static sharedResources = [[SharedResourceClass, schema], ...]` (optional world blobs — not SoA × entityCount)
-- `static customWorkers = [[WorkerClass, { count, fixedFps, noLimitFPS }], ...]` (optional: the game's own workers, off the frame chain; [CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md))
+- `static customWorkers = [[WorkerClass, { count, fixedFps, noLimitFPS }], ...]` (optional: the game's own workers, off the frame's path; [CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md))
 
 ```javascript
 class MyScene extends WEED.Scene {
@@ -125,7 +125,7 @@ Do **not** branch on `_restorePayload` inside `create()`. Use `createNewGame` / 
 
 **When a load fails.** The promise of `loadScene` rejects when the scene or one of its workers fails before the scene runs (a sheet that is not there, a `create` that throws), and the engine can load another: `try { await game.loadScene(level); } catch (error) { await game.loadScene(menu); }`. The red notice on the page goes with the next load.
 
-**Loading screen.** `onLoadProgress(done, total, stage)` runs on the main thread once per finished boot step: `audio`, `scripts`, `buffers`, `adobe`, `atlas`, `tilemaps`, `flowfields`, `shaders`, `sounds` (the asset steps finish in any order), `workers`, `world` (last, right before the first frame). Drive an HTML bar from it; when the menu owns the bar, pass the same callback as `loadScene(url, { onProgress })`. A throw in it is logged and loading goes on.
+**Loading screen.** `onLoadProgress(done, total, stage)` runs on the main thread once per finished boot step: `audio`, `scripts`, `buffers`, `adobe`, `atlas`, `tilemaps`, `flowfields`, `files`, `shaders`, `sounds` (the asset steps finish in any order), `workers`, `world` (last, right before the first frame). Drive an HTML bar from it; when the menu owns the bar, pass the same callback as `loadScene(url, { onProgress })`. A throw in it is logged and loading goes on.
 
 ```javascript
 onLoadProgress(done, total, stage) {
@@ -416,6 +416,7 @@ Each hook has two forms. The method runs on the entity's instance (`this`). The 
 | `onCollisionExit(otherIndex)` | `static onCollisionExit(entityIndex, otherIndex)` | `CollisionListener` | The first frame it no longer touches the other. Runs on a logic worker, before the ticks. |
 | `onCollisionHit(otherIndex, px, py, nx, ny, approachSpeed)` | `static onCollisionHit(entityIndex, otherIndex, px, py, nx, ny, approachSpeed)` | `CollisionListener` | A hard impact above the world's hit threshold (Collider.enableHitEvents on): the contact point, the normal from this entity to the other, the approach speed. Runs on a logic worker, before the ticks. |
 | `onJointBreak(jointIndex, entityA, entityB)` | `static onJointBreak(entityIndex, jointIndex, entityA, entityB)` | `JointBreakListener` | A joint on this entity went past its force or torque threshold and was destroyed. Runs on a logic worker, before the ticks. |
+| `onPhysicsQuery(requestId, count, hits)` | `static onPhysicsQuery(entityIndex, requestId, count, hits)` |  | The answer to a query this entity asked with Box2d.queryAABBNextFrame, overlapCircleNextFrame, castRayClosestNextFrame, castRayAllNextFrame, LiquidFun.queryAABBNextFrame or rayCastNextFrame: the request id it gave, the hits found and kept, and the worker's reused hits (read them during the call). None after a despawn. Runs on the logic worker that asked, before the ticks, the frame after (two when physics' step outlasts a frame). |
 | `onScreenEnter()` | `static onScreenEnter(entityIndex)` | `CameraInOutListener` | The camera's view now holds the entity. Runs on a logic worker, after its tick (after the ticks for a type without tick()). |
 | `onScreenExit()` | `static onScreenExit(entityIndex)` | `CameraInOutListener` | The camera's view no longer holds it. Runs on a logic worker, after its tick (after the ticks for a type without tick()). |
 | `onGotShot(damage, hitX, hitY, ownerId, shooterEntityType)` | `static onGotShot(entityIndex, damage, hitX, hitY, ownerId, shooterEntityType)` |  | A BulletPool bullet hit this entity: the damage, where, the shooter (-1 when the bullet had none, or it died since the shot) and its entity type. Runs on a logic worker, at the start of its frame. |
@@ -764,6 +765,8 @@ Decorations parented to an entity are tracked in a **shared attachment table** (
 - **innerZ** is signed, clamped to **`DECORATION_INNER_Z_MIN`..`DECORATION_INNER_Z_MAX`** (default scale **128** → **−127..126**). The entity sprite sorts at implicit **0**; **negative** `innerZ` draws **behind** the parent body. Under `renderer.ySort` an attached decoration takes its parent's own key: the parent sprite's foot line on the pose it is drawn at, rounded to a pixel, in its `zIndex` band (its drawn y when it has no sprite), so `innerZ` holds whatever the parent's anchor, sub-pixel position or physics interpolation. Without any layer that y-sorts, decorations get no key and draw in collect order. Constants live in `configDefaults.js` / `WEED` exports (`DECORATION_Y_SORT_SCALE`, `DECORATION_INNER_Z_*`). Light glow sprites use a **separate** render path and sort at `DECORATION_Y_SORT_SCALE − 1` (127 at the default scale), one above `DECORATION_INNER_Z_MAX`: the very top slot in the band is reserved for glow, not child decorations.
 - **sortOffsetY** (`extra.sortOffsetY`; any `Decoration.spawn` config too): world px added to the y the decoration sorts at, which is its parent's sort line when attached (the parent's y, rounded to a pixel, for a parent with no sprite or a feet-anchored one) and its own y when world-owned. It does not move where it is drawn (`localX`/`localY`, `offsetX`/`offsetY`) or the point it is culled at (its own position, parent + local, with the `preRender.cullingRatio` margin widened by the largest reach any decoration of the pool has from its position to a corner of its sprite, so a tall one shows while any part of it is on screen), and it does not turn with the parent. A tall sprite cut into pieces can sort each piece at its foot: hang each piece of a wall column at its centre (`anchorY: 0.5`) and give it `sortOffsetY` = the column's base y − the entity's y. Default 0 (sorts with its parent). `Decoration.get(i).sortOffsetY` reads or changes it; the next frame sorts by it.
 - **skewX / skewY** (`extra.skewX`, `extra.skewY`; any `Decoration.spawn` config too): a shear of the scaled sprite about its anchor, `x += skewX·y` and `y += skewY·x` in world px. `skewY` alone draws a flat picture as a wall seen at an angle: its vertical lines stay vertical and its horizontal ones slant, so one texture can stand for a wall at any heading (`scaleX` sets how wide it looks). Together with `scaleX`/`scaleY` (and a negative scale to mirror) they draw any parallelogram, such as a floor tile or a roof at a heading. A sheared decoration does not turn or sway: its `rotation` and its `sway` are left out, and attached it hangs at its parent's position plus `localX`/`localY`, unturned (spawn and `setSkew` turn `inheritParentRotation` off), since its shear is drawn where a facing would be (the sprite shader reads a facing whose cosine is past 1.005 as a shear, as it does for `swaySkew`). Where it is culled and sorted does not change (its position, as without a shear), so keep the anchor at the piece's centre if it is large. Default 0. `Decoration.get(i).skewX`, `.skewY` and `.setSkew(x, y)` read or change it; (0, 0) draws it unturned, and its rotation can be set again.
+- **Drawn with its parent:** the GPU places an attached decoration where its parent is drawn, from the parent's pose of the frame (no worker places it). Its `localX`/`localY` are scaled and mirrored by the parent's drawn scale (its sprite's `scaleX`/`scaleY`, else an `.lpc` or Adobe Animate character's, the flip being the sign), then turned with the parent when `inheritParentRotation` is on, and its picture is scaled and mirrored with it: a flipped house keeps its graffiti where it was on the wall. Offsets (`offsetX`/`offsetY`) stay in world px. A parent whose sprite is a stretched square (a branch drawn as `_white` at its width and length) stretches its decorations too, so give their place and size divided by the stretch (`localY = -8 * along` on a branch stretched to `length / 8`) and they follow the parent as it grows.
+- Read back, an attached decoration's `x`/`y` are worked out when read (the parent's position plus the scaled, turned local, without the offset), and its `rotation` is the parent's turn times its own facing, never with the sway.
 - `getAttachedDecorationCount()` → how many are attached to this entity.
 - `getAttachedDecorationIndex(slot)` → pool index at `slot` (`0` .. count−1), or `-1`.
 - `getAttachedDecoration(slot)` → `Decoration` facade for that slot, or `null` (same underlying data as `Decoration.get(poolIndex)`).
@@ -835,7 +838,7 @@ Decoration.despawnMany(stains, stainCount);
 stainCount = 0;
 ```
 
-Sway (`sway: true`) turns a decoration about its own anchor (`anchorX`/`anchorY`), on top of its `rotation` and, when attached with `inheritParentRotation`, its parent's: a branch anchored at its base sways about its base. `swaySkew: true` shears the sprite instead and ignores both rotations, so use `sway` for sprites drawn turned. `Decoration.get(i).sway = false` stops either, and `= true` starts the same one again. A world-owned decoration on the entities' layer sways on the GPU as the renderer draws it, from the scene's clock: nothing is computed for one off screen, and an impulse starts when it is called. The others sway only while on screen, in the particle worker: world-owned ones in a custom layer in its sway kernel (none at a zoom that hides them, `preRender.hideDecorationsAtZoom`), attached ones in its attachment pass, which still places the off-screen ones every frame (the cull needs where they are) but skips their sine. For those, an impulse waits off screen, and a decoration that comes on screen sways from its second frame there.
+Sway (`sway: true`) turns a decoration about its own anchor (`anchorX`/`anchorY`), on top of its `rotation` and, when attached with `inheritParentRotation`, its parent's: a branch anchored at its base sways about its base. `swaySkew: true` shears the sprite instead and ignores both rotations, so use `sway` for sprites drawn turned. `Decoration.get(i).sway = false` stops either, and `= true` starts the same one again. A world-owned decoration on the entities' layer sways on the GPU as the renderer draws it, from the scene's clock: nothing is computed for one off screen, and an impulse starts when it is called. Every other decoration does the same (DX-GPUDECO): one in a custom layer, and an attached one, which the GPU places on its parent as it draws it. No worker computes a sway, and none places an attached decoration.
 
 One-shot nudge (half sine 0→π, then settle): `Decoration.get(i).impulseSway(amplitude, frequency)` — same frequency scale as continuous sway (`dPhase/dt_ms = 0.002 * freq`). No-op if already looping or mid-impulse. Modes: `SWAY_OFF` / `SWAY_LOOP` / `SWAY_IMPULSE`.
 
@@ -905,7 +908,7 @@ Import `WorldGrid` from the scene module (`game.loadScene('/path/to/digScene.js'
 ### Custom workers (the game's own threads)
 
 A class that extends `WEED.CustomWorker`, listed in `static customWorkers`, runs each copy in a worker of its own,
-off the frame chain: no frame waits for it. `create()` (awaited before the scene starts), `update(dtRatio, deltaTime)`
+off the frame's path: no frame waits for it. `create()` (awaited before the scene starts), `update(dtRatio, deltaTime)`
 at its own pace (none: it runs on messages alone), `onMessage(data)`; `this.workerIndex` / `this.workerCount`.
 `HeatWorker.send(data, workerIndex?)` works on the page, in entities and in other copies; with no index, the copy with
 the fewest unfinished messages. It answers with `Dot.send` / `Dot.sendFast` and `Scene.send`, and shares
@@ -994,10 +997,11 @@ Add it to `static components` and use `Query.query([MyTag])` to find entities. N
 | `spatialWorker` | 0..N | The spatial hash grid and each entity's neighbor list. **0** (`spatial.numberOfSpatialWorkers: 0`) makes no grid |
 | `physics` (classic) | 0..1 | Box2D **3.2.0** and LiquidFun in WASM: steps the world, answers the synchronous queries, publishes the pose, the contacts, hits and joint breaks. **0** when `physics.enabled` is `false` |
 | `logicWorker` | 1..N | The game's code: `tick()`, hooks, collision callbacks, entity messages, spawn and despawn. Logic 0 also keeps the active lists |
-| `particleWorker` | 1 | Not the particles (the GPU moves and draws those): bullets' flight and hits, decal stamps, attached and swaying decorations, navigation, cell sleeping |
+| `miscWorker` | 1 | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping (the particles are the GPU's: it moves and draws them) |
 | `preRenderWorker` | 1 | Culling and the render queues: sprite rows, shadow casters, lights in view, wall polygons. A sprite's row carries its animation, not a frame: the GPU works the frame out from the scene's clock. One writer; there is no `numberOfPreRenderWorkers` |
+| `lightingWorker` | 0..1 | The light's CPU work, a frame or two behind the sprites: the shadow casters' rows for the sun and the lamps, and the walls' sweep, from the newest render queue pre-render published (it steps on each publish). Nobody waits for it: the renderer draws the light it finished the frame before. A scene has one when its light is on with shadows or walls (`lighting.shadows`, `lighting.walls`); there is no setting for it |
 | `pixiWorker` | 1 | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU: sprites, GPU particles and bullets, decals, lighting. Runs no game code, but reads several feeds beside pre-render's queues |
-| `customWorkerHost` | 0..8 | A game's own worker class (`static customWorkers`), off the frame chain: no frame waits for it |
+| `customWorkerHost` | 0..8 | A game's own worker class (`static customWorkers`), off the frame's path: no frame waits for it |
 | `AudioMixerProcessor` (worklet) | 1 | Real-time PCM mixing on the audio thread via SAB |
 
 Box2D spreads each step over `physics.numberOfPhysicsWorkers` threads (default 4, the physics worker among them). How a
@@ -1518,7 +1522,7 @@ this.setFeedBits(1); // scene bit 0 (burning boxes ignite); engine ORs static on
 
 
 
-A scene that does not set `config.renderer.backend` draws with WebGL, unless it needs WebGPU: a layer with a compute shader, or a layer's look shader with only a WGSL version (a `.wgsl` path, or a `{ webgl, webgpu }` map without `webgl`). Then it draws with WebGPU, and one console line says why. `'webgl'` and `'webgpu'` choose one. `'auto'` draws with WebGPU where the browser gives an adapter and every layer's look shader has a WGSL version, and with WebGL otherwise (one console warning says why); `scene.gpu.backend` says which. Look shaders must match the backend (`.frag` / GLSL on WebGL, `.wgsl` on WebGPU). Compute layers require WebGPU: `'webgl'` with one throws. Mismatches throw `WeedJS:` errors at scene load. Missing GPU device throws at Pixi init when the scene draws with WebGPU.
+A scene that does not set `config.renderer.backend` draws with WebGL, unless it needs WebGPU: a layer with a compute shader, or a layer's look shader with only a WGSL version (a `.wgsl` path, or a `{ webgl, webgpu }` map without `webgl`). Then it draws with WebGPU, and one console line says why. `'webgl'` and `'webgpu'` choose one; any other value (`'auto'` too) throws at scene load. `scene.gpu.backend` says which. Look shaders must match the backend (`.frag` / GLSL on WebGL, `.wgsl` on WebGPU). Compute layers require WebGPU: `'webgl'` with one throws. Mismatches throw `WeedJS:` errors at scene load. Missing GPU device throws at Pixi init when the scene draws with WebGPU.
 
 ### Buffer density example
 
@@ -1977,7 +1981,7 @@ assets: {
   tilemaps: {
     myTilemap: {
       json: '/assets/maps/overworld.json',
-      tileset: '/assets/maps/overworld_tileset.png',
+      png: '/assets/maps/overworld_tileset.png', // the tileset picture
     },
   },
 }
@@ -2314,6 +2318,14 @@ class StreetLamp extends GameObject {
   }
 }
 ```
+
+With shadows or walls on, the light's CPU work runs in a worker of its own (`lightingWorker`, [WORKERS_ARCHITECTURE.md](./WORKERS_ARCHITECTURE.md)). It runs a frame or two behind the sprites, and nothing waits for it. What that shows:
+- A moving caster's shadow trails it by two frames: about 20 px under a runner or a car at 600 px/s.
+- A lamp that moves lights from where it is now. The casters it picked to cast are one or two frames old, so a caster that just came into its reach casts a frame or two late.
+- A wall's shadow is cast from where its lamp was one or two frames before.
+- With `lighting.walls`, a new lamp (a flash) shows a frame or two late, until the worker has swept its walls; without walls it shows at once.
+- A camera cut shows the old view's shadows for two frames.
+- At `lighting.updateInterval` N, the oldest a shadow gets is N + 1 frames.
 
 ### The camera, and light pools on the floor: `config.camera` and `elevation`
 
@@ -3131,7 +3143,7 @@ A play on a paused channel returns -1 (one kept for later would burst at the res
 
 **Scene switch** (`game.loadScene('/path/to/nextScene.js')` or a Scene class): the previous scene's `destroy()` runs teardown — workers terminated, shared buffers released, `Layer.reset()`, `NavGrid.reset()` (MessageChannel port closed), sprite registries cleared, boot atlases/`ImageBitmap`s closed via `_releaseBootAssets()`. `SoundManager.reset()` clears slots but **does not** close the `AudioContext` (avoids needing a new user gesture for audio on the next scene).
 
-**Workers kept across scene changes** (`keepWorkers`, default `true`): the spatial, logic, particle, pre-render and
+**Workers kept across scene changes** (`keepWorkers`, default `true`): the spatial, logic, misc, pre-render and
 renderer workers are not terminated by a scene change. Each resets (the engine's state of the old scene let go: its classes'
 pools, registries, bindings, the names it put on the worker's global, a new worker object) and the next scene
 configures it again, so a menu → level or level → level change does not load and compile their code and kernels again.
@@ -3270,9 +3282,9 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
 - Bullet pools are finite. Exhaustion warnings are one-shot per scene/init; increase `bullet.maxBullets` when they appear. A particle layer's capacity is finite too: past it the oldest particles in view are left out, with one warning ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)). A bullet gives its slot back when it hits, when it has left the world going away, or when it has flown its preset's `lifespan` (1000 ms by default; one standing still ends at once).
 - Entity pools (`static entities`) and the joint pool are finite too. A spawn into a full pool returns `null` (a joint returns `-1`); the first one warns once per scene, from whichever thread hit it, and the rest are counted in `getPoolStats(Type).dropped`.
 - Flash pool is finite (`lighting.maxFlashes`). Flashes also compete for `lighting.maxLights`; persistent lights win when the list is capped. Short muzzle flashes should use `Flash.spawn({ castShadows: false })` so they light without point-shadow grid work.
-- Rendering caps are finite too. One-shot pre-render warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps mean the scene is truncating work. Tune `lighting.maxLights` (or leave it null: automatic), `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, or reduce light/wall density.
+- Rendering caps are finite too. One-shot warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps (from pre-render, the lighting worker or the renderer) mean the scene is truncating work. Tune `lighting.maxLights` (or leave it null: automatic), `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, or reduce light/wall density.
 - Tiled light culling: the light pass sorts its lights into screen tiles of 16 px, and each pixel loops over its tile's lights only. It is not a resolution: each tile lists every light that reaches it, so the picture is the same at any size and only the work changes (how sharp shadows are is `shadowResolution`, `lampShadowTile` and `shadowSamples`). The engine doubles the size by itself when the grid would not fit its texture. In Predator at night (big lamps, 1080p, the light at half the canvas, a GTX 1650) 8, 16 and 32 px drew the light pass in the same time within the noise (1.08 to 1.13 ms), so the size is fixed at 16.
-- The light at a lower rate: `lighting.updateInterval: 2` computes the light (the shadow maps, the light pass, the particle and LiquidFun lights) every second frame while sprites, physics and the rest draw every frame. The maps are drawn on one frame and the light pass on the next, so each frame carries about half of the light's GPU work; the frames between show the last light, moved with the camera. What moves on its own shows its light and shadows at that rate (headlights trail their car by up to N - 1 frames, a lamp switched on shows a frame later); a zoom, a turn or a jump of the camera, and a resize, compute it at once. 1 (the default) is every frame, as before. `Scene.config.lighting.updateInterval` changes it while the game runs, from any thread (a quality menu): every worker follows from its next frame, which computes the light at once. It takes an integer from 1 to 60 and throws a RangeError for anything else (the key in `static config` is clamped instead). The debug UI's Light tab ("Light every N frames") writes it the same way.
+- The light at a lower rate: `lighting.updateInterval: 2` computes the light (the shadow maps, the light pass, the particle and LiquidFun lights) every second frame while sprites, physics and the rest draw every frame. The maps are drawn on one frame and the light pass on the next, so each frame carries about half of the light's GPU work; the frames between show the last light, moved with the camera. What moves on its own shows its light and shadows at that rate (headlights trail their car by up to N - 1 frames, a lamp switched on shows a frame later); the shadows are cast from where the casters were two frames before (the lighting worker's delay), so at N the oldest a shadow gets is N + 1 frames; a zoom, a turn or a jump of the camera, and a resize, compute it at once. 1 (the default) is every frame, as before. `Scene.config.lighting.updateInterval` changes it while the game runs, from any thread (a quality menu): every worker follows from its next frame, which computes the light at once. It takes an integer from 1 to 60 and throws a RangeError for anything else (the key in `static config` is clamped instead). The debug UI's Light tab ("Light every N frames") writes it the same way.
   ```js
   lighting: { enabled: true, shadows: true, updateInterval: 2 },
   ```

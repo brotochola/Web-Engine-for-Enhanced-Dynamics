@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ENGINE_FEATURES, getFeature, filterFeatures } from '../bench/engineFeatureCatalog.mjs';
+import { weedjsPostFunctions } from '../helpers/weedjsPostFunctions.mjs';
+import { fillRayCastHit } from '../../src/box2d/box2dRayCast.js';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
@@ -44,18 +46,9 @@ const REQUIRED = [
   'gameObjectAccess',
   'shadowStamp',
   'gpuQueuePack',
-  'decalPremultiply',
   'painterRadix',
   'publishPose',
   'preRenderWorker',
-  'decorationCollect',
-  'decorationCollectYSort',
-  'decorationCollectFaces',
-  'attachedSway',
-  'attachedWalls',
-  'attachedScanNone',
-  'attachedScanFew',
-  'decorationVisibilityGrid',
   'layerFeedBodies',
   'textureUpload',
   // DX-LIGHT3D owner scenes (plan §10).
@@ -180,14 +173,8 @@ test('tilemapGid is a distinct scene from getTileId tilemap', () => {
     'utf8'
   );
   assert.match(driver, /Camera\.centerOn/);
-  const gidSrc = fs.readFileSync(path.join(root, 'src/render/tilemapGid.js'), 'utf8');
-  assert.match(gidSrc, /TILEMAP_GID_PAGE_TILES/);
-  assert.match(gidSrc, /packGidStacksRgba8/);
-  // N-256 PW-5: the tilemap's pages are the scenery's (src/render/pixi/scenery.js).
-  const scenery = fs.readFileSync(path.join(root, 'src/render/pixi/scenery.js'), 'utf8');
-  assert.match(scenery, /_fillTilemapPages/);
-  assert.match(scenery, /tilemapGid/);
-  assert.doesNotMatch(scenery, /CompositeTilemap/);
+  // The pages' code: tileMapGid.test.js; the renderer drawing a tilemap by them: Predator's TILEMAP layer in
+  // predatorPlaySmoke.mjs.
 });
 
 test('contactDrain scene uses CollisionListener pile', () => {
@@ -220,9 +207,17 @@ test('box2dRayJs uses BoxBusy scene and Box2d.castRayClosest', () => {
     'utf8'
   );
   assert.match(driver, /Box2d\.castRayClosest/);
-  const post = fs.readFileSync(path.join(root, 'src/box2d/weedjsPost.js'), 'utf8');
-  assert.match(post, /function serviceRayCastClosest\(/);
-  assert.match(post, /castRayClosestBits/);
+});
+
+test('box2dRayJs: physics answers Box2d.castRayClosest from the world\'s castRayClosestBits', () => {
+  // The service the row's physics_STEP_MS pays (weedjsPost.js serviceRayCastClosest, as shipped), on a stand-in world
+  // whose closest ray hits entity 17. The round trip to a logic worker: box2dQueryProtocol.test.js.
+  const asked = [];
+  const world = { _queryHits: new Float32Array([17, 0.25, 8, 9]), castRayClosestBits: (...args) => (asked.push(args), 1) };
+  const rayHitScratch = { hit: false, entityIndex: -1, fraction: 0, hitX: 0, hitY: 0 };
+  const { serviceRayCastClosest } = weedjsPostFunctions(['serviceRayCastClosest'], { world, rayHitScratch, Box2dRayCast: { fillRayCastHit } });
+  assert.deepEqual({ ...serviceRayCastClosest(1, 2, 30, 0, 4, 8) }, { hit: true, entityIndex: 17, fraction: 0.25, hitX: 8, hitY: 9 });
+  assert.deepEqual(asked, [[1, 2, 30, 0, 4, 8]], 'the ray and its filter bits, as asked');
 });
 // N-161: audioStorm's load key was BODY_COUNT in a scene with no bodies, 0 on both sides, so the row could never
 // decide. Every row's load keys must be ones the measurement publishes, and audioStorm's counts its drivers.

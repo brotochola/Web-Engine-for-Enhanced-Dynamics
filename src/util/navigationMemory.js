@@ -1,5 +1,5 @@
 // The navigation memory (E-76 W14): NavGrid's buffer at byte 0 of a shared WebAssembly.Memory, where every
-// worker views it as it views a plain SharedArrayBuffer, and the particle worker's flowfield scratch after
+// worker views it as it views a plain SharedArrayBuffer, and the misc worker's flowfield scratch after
 // it, so navFlowfield.wasm reads the walkability and writes its vectors in one memory. The flowfield runs only there,
 // so a scene with navigation always has one: past the 2 GB cap, or refused by the browser, is an error.
 

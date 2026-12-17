@@ -1,153 +1,168 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
+import { bootLiquidFunWorker } from '../helpers/physicsWorkerBodies.mjs';
+import { loadPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
+import { physicsInitInBox2d } from '../helpers/physicsHostPayload.mjs';
+import { LiquidFun } from '../../src/core/liquidFun.js';
+import { bindLiquidFunRender } from '../../src/render/liquidFunRender.js';
+import { Transform } from '../../src/components/transform.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Collider } from '../../src/components/collider.js';
+import { ShapeType } from '../../src/box2d/box2dConstants.js';
+import {
+  bindQueryAabbSab,
+  box2dQueryAABBAsync,
+  createQueryAabbSab,
+  servicePendingQuery,
+} from '../../src/box2d/box2dQueryAabb.js';
+import { isPending } from '../../src/box2d/box2dSyncSlot.js';
+import { box2dOverlapCircleAsync } from '../../src/box2d/box2dOverlapCircle.js';
+import { box2dCastRayAllAsync } from '../../src/box2d/box2dCastRayAll.js';
+import { liquidFunQueryAABBAsync, liquidFunRayCastAsync } from '../../src/box2d/liquidFunQuery.js';
+import { liquidFunExtractAsync } from '../../src/box2d/liquidFunExtract.js';
 
-// E-257: physics' query services (weedjsPost.js, query-services-start/end), run as shipped against a stand-in world
-// and stand-in query impls. Each service* call made its query callback, a closure (serviceLiquidFunQuery also a
+// E-257: physics' query services. Each service* call made its query callback, a closure (serviceLiquidFunQuery also a
 // context), before the impl found nothing pending: six a doStep, six a chain-query wake. The callbacks are made once
-// now: every call hands the impl the same function, which answers with the world of the moment and the request's
-// filter, as the closures did.
+// now, with the bridge (weedjsPost.js), and answer with the world of the moment and the request's filter, as the
+// closures did. These run the physics worker whole on the shipped WASM (physicsWorkerVm.mjs); the requests are a logic
+// worker's async ones, which this realm makes on the same query modules (one instance a process), answered when the
+// worker services its queries.
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const post = readFileSync(join(root, 'src/box2d/weedjsPost.js'), 'utf8');
+const ALL = 0xffffffff;
+/** Four static 20 px boxes along y = 1000 (entities 10..13 at x = 1000..1300; 13 in category 2), and particles at 1600. */
+function makeWorld() {
+  const w = bootLiquidFunWorker({ n: 16, maxCount: 2000, physics: { queryRingCapacity: 64 } });
+  for (let k = 0; k < 4; k++) {
+    w.spawn(10 + k, (e) => {
+      RigidBody.active[e] = 1;
+      RigidBody.static[e] = 1;
+      Collider.active[e] = 1;
+      Collider.shapeType[e] = ShapeType.Box;
+      Collider.width[e] = 20;
+      Collider.height[e] = 20;
+      Collider.collisionLayer[e] = k === 3 ? 1 : 0;
+      Collider.collisionMask[e] = ALL;
+      Transform.x[e] = 1000 + 100 * k;
+      Transform.y[e] = 1000;
+    });
+  }
+  LiquidFun.createParticleBox({ posX: 1600, posY: 1000, halfWidth: 20, halfHeight: 20, trackGroup: true });
+  w.step();
+  return w;
+}
 
-function loadServices(env) {
-  const start = post.indexOf('// query-services-start');
-  const end = post.indexOf('// query-services-end');
-  assert.ok(start >= 0 && end > start, 'the query services block is missing in weedjsPost.js');
-  return new Function('env', `
-    let world = env.world;
-    const { Box2dQueryAabb, Box2dOverlapCircle, Box2dCastRayAll, Box2dRayCast, LiquidFunQuery, LiquidFunExtract } = env;
-    const followLiquidFunReorder = env.followLiquidFunReorder;
-    const lightGroupAs = () => {};
-    ${post.slice(start, end)}
-    return {
-      setWorld(w) { world = w; },
-      serviceQueryAabb, serviceOverlapCircle, serviceCastRayAll, serviceRayCast, serviceLiquidFunQuery, serviceLiquidFunExtract,
+/** The particles a logic worker's ring request of this kind gets: another path to the same LiquidFun query. */
+let ringCopies = 0;
+async function ringParticles(w, kind, a, b, c, d) {
+  // Logic's side of the ring: a copy of the ring module of its own (box2dQueryRingCore.js), as a logic worker has.
+  const logic = await import(`../../src/box2d/box2dQueryRingCore.js?copy=${++ringCopies}`);
+  logic.bindQueryRingSab(w.ready.queryRingSab, 0);
+  logic.requestNextFrame(logic[kind], 1, 1, 0, 1, -1, a, b, c, d);
+  logic.postFrame(1);
+  w.context.weedjsServiceQueryRings();
+  const cap = logic.queryRingHitCapacity();
+  const hits = { index: new Int32Array(cap), fraction: new Float32Array(cap), x: new Float32Array(cap), y: new Float32Array(cap) };
+  let out = [];
+  logic.takeAnswers(hits, (entity, life, id, count) => { out = Array.from(hits.index.subarray(0, count)); }, null);
+  return out.sort((p, q) => p - q);
+}
+
+/** A logic worker's async request (`ask` posts it), answered by the worker's query services: what it resolves to. */
+function answered(w, ask) {
+  const answer = ask();
+  w.context.weedjsServiceQueries();
+  return answer;
+}
+
+/** The garbage collector, for a heap measure (V8's flag set at run time; the vm context of a new realm exposes it). */
+function exposedGc() {
+  v8.setFlagsFromString('--expose-gc');
+  return vm.runInNewContext('gc');
+}
+
+test('a service call with nothing pending makes nothing (E-257: no callback made a call)', () => {
+  const w = makeWorld();
+  try {
+    const service = w.bridge.weedjsServiceQueries;
+    const gc = exposedGc();
+    w.scope.run(() => {
+      for (let k = 0; k < 1000; k++) service();
+      gc();
+      const before = v8.getHeapStatistics().used_heap_size;
+      for (let k = 0; k < 20000; k++) service();
+      const grown = v8.getHeapStatistics().used_heap_size - before;
+      // Six closures a call made 20 000 calls grow the heap by megabytes.
+      assert.ok(grown < 256 * 1024, `20 000 service calls grew the heap ${grown} bytes`);
+    });
+  } finally {
+    w.release();
+  }
+});
+
+test('each callback answers with the world of the moment and the request\'s filter', async () => {
+  const w = makeWorld();
+  try {
+    // The box, the filter, the copy and the hits.
+    const results = new Int32Array(8);
+    const sorted = (n) => Array.from(results.subarray(0, n)).sort((p, q) => p - q);
+    const box = (x0, y0, x1, y1, maskBits) => answered(w, () => box2dQueryAABBAsync(x0, y0, x1, y1, results, { categoryBits: 1, maskBits }));
+    assert.deepEqual(sorted(await box(950, 980, 1150, 1020, ALL)), [10, 11]);
+    assert.deepEqual(sorted(await box(950, 980, 1350, 1020, 2)), [13], 'the mask keeps category 2');
+    const circle = await answered(w, () => box2dOverlapCircleAsync(1200, 1000, 30, results, { categoryBits: 1, maskBits: ALL }));
+    assert.deepEqual(sorted(circle), [12]);
+    const hits = await answered(w, () => box2dCastRayAllAsync(900, 1005, 500, 0, [], { categoryBits: 1, maskBits: 1 }));
+    assert.equal(hits.length, 3, 'the boxes of category 1');
+    for (const hit of hits) {
+      const face = 1000 + 100 * (hit.entityIndex - 10) - 10;
+      assert.ok(Math.abs(hit.hitX - face) < 0.5 && Math.abs(hit.hitY - 1005) < 0.5, `hit at (${hit.hitX}, ${hit.hitY})`);
+      assert.ok(Math.abs(hit.fraction - (face - 900) / 500) < 1e-3);
+    }
+    const particles = new Int32Array(4096);
+    const lf = async (ask) => {
+      const n = await answered(w, () => ask(particles));
+      return Array.from(particles.subarray(0, n)).sort((p, q) => p - q);
     };
-  `)(env);
-}
+    const inBox = await lf((out) => liquidFunQueryAABBAsync(1590, 990, 1610, 1010, out));
+    assert.ok(inBox.length > 0);
+    assert.deepEqual(inBox, await ringParticles(w, 'KIND_PARTICLE_AABB', 1590, 990, 1610, 1010));
+    const onRay = await lf((out) => liquidFunRayCastAsync(1550, 1000, 1650, 1000, out));
+    assert.ok(onRay.length > 0);
+    assert.deepEqual(onRay, await ringParticles(w, 'KIND_PARTICLE_RAY', 1550, 1000, 1650, 1000));
 
-/** A stand-in world: each query records what it was asked and answers from `tag`. */
-function fakeWorld(tag) {
-  const calls = [];
-  return {
-    tag,
-    calls,
-    _querySlots: new Int32Array([tag, tag + 1, tag + 1, tag + 2]),
-    _queryHits: new Float32Array([tag, 0.5, 3, 4, 9, 9, 9, 9]),
-    _queryHitStride: 8,
-    overlapAABB(x0, y0, x1, y1, slots, filter) {
-      calls.push(['aabb', x0, y0, x1, y1, filter.categoryBits, filter.maskBits]);
-      return 4;
-    },
-    overlapCircle(cx, cy, r, filter) {
-      calls.push(['circle', cx, cy, r, filter.categoryBits, filter.maskBits]);
-      return 4;
-    },
-    castRayAll(ox, oy, dx, dy, filter) {
-      calls.push(['rayAll', ox, oy, dx, dy, filter.categoryBits, filter.maskBits]);
-      return 1;
-    },
-    castRayClosestBits() {
-      return 1;
-    },
-    fillParticleQueryAabb(a, b, c, d, results) {
-      calls.push(['lfAabb', a, b, c, d]);
-      results[0] = tag;
-      return 1;
-    },
-    fillParticleRayCast(a, b, c, d, results) {
-      calls.push(['lfRay', a, b, c, d]);
-      results[0] = -tag;
-      return 1;
-    },
-    fillExtractIndices(indices, count) {
-      calls.push(['extractIndices', count]);
-    },
-    extractParticles(groupId, count) {
-      calls.push(['extract', groupId, count]);
-      return count + tag;
-    },
-  };
-}
+    // An extraction: a new group of the particles asked for, and the reorder it makes counted for the renderer.
+    const render = bindLiquidFunRender(w.init.buffers.liquidFunRender, 2000);
+    const reordersBefore = Atomics.load(render.reorders, 0);
+    const group = LiquidFun.getGroups()[0];
+    const picked = new Int32Array([group.lastIndex - 1, group.lastIndex - 2, group.lastIndex - 3]);
+    const made = await answered(w, () => liquidFunExtractAsync(group.id, picked, 3, { trackGroup: true }));
+    assert.ok(made >= 0 && made !== group.id, `a new group: ${made}`);
+    assert.equal(Atomics.load(render.reorders, 0), reordersBefore + 1);
+    w.step();
+    assert.equal(LiquidFun.getGroups().find((g) => g.id === made)?.particleCount, 3);
 
-/** Stand-in impls: each service hands over its callback; the test runs it as a pending request would. */
-function fakeImpls() {
-  const handed = { aabb: [], circle: [], rayAll: [], lfQuery: [], lfExtract: [] };
-  const copied = [];
-  return {
-    handed,
-    copied,
-    Box2dQueryAabb: {
-      servicePendingQuery(fn) { handed.aabb.push(fn); },
-      copyQuerySlots(slots, n, results, cap, label) {
-        copied.push([label, Array.from(slots.subarray(0, n))]);
-        return n;
-      },
-    },
-    Box2dOverlapCircle: { servicePendingOverlapCircle(fn) { handed.circle.push(fn); } },
-    Box2dCastRayAll: { servicePendingCastRayAll(fn) { handed.rayAll.push(fn); } },
-    Box2dRayCast: { servicePendingRayCastBurst() {}, fillRayCastHit() { return null; } },
-    LiquidFunQuery: { OP_AABB: 1, servicePendingLiquidFunQueryBurst(fn) { handed.lfQuery.push(fn); } },
-    LiquidFunExtract: { servicePendingLiquidFunExtractBurst(fn) { handed.lfExtract.push(fn); } },
-  };
-}
-
-test('every service call hands its impl the same callback, which answers with the world of the moment', () => {
-  const impls = fakeImpls();
-  let reorders = 0;
-  const first = fakeWorld(10);
-  const s = loadServices({ ...impls, world: first, followLiquidFunReorder: () => reorders++ });
-  for (let k = 0; k < 3; k++) {
-    s.serviceQueryAabb();
-    s.serviceOverlapCircle();
-    s.serviceCastRayAll();
-    s.serviceRayCast();
-    s.serviceLiquidFunQuery();
-    s.serviceLiquidFunExtract();
+    // A new world (a scene reload) answers through the same callbacks: no bodies in it yet.
+    w.send(physicsInitInBox2d(w, 16, { physics: { queryRingCapacity: 64 } }));
+    assert.equal(await box(950, 980, 1150, 1020, ALL), 0);
+  } finally {
+    w.release();
   }
-  for (const [kind, fns] of Object.entries(impls.handed)) {
-    assert.equal(fns.length, 3, `${kind}: one hand-over a call`);
-    assert.ok(fns.every((f) => f === fns[0]), `${kind}: the same function each time, not a new closure`);
+});
+
+test('no world: a request stays pending, unanswered, until there is one', async () => {
+  const w = loadPhysicsWorker();
+  const sab = createQueryAabbSab();
+  bindQueryAabbSab(sab);
+  try {
+    const results = new Int32Array(4);
+    const asked = box2dQueryAABBAsync(0, 0, 1, 1, results);
+    w.context.weedjsServiceQueries();
+    assert.equal(isPending(new Int32Array(sab)), true, 'answered with no world');
+    // Answered by hand, so the request ends.
+    servicePendingQuery(() => 0);
+    assert.equal(await asked, 0);
+  } finally {
+    bindQueryAabbSab(null);
   }
-
-  // The callbacks answer as the closures did: the box, the filter, the copy and the hits.
-  const results = new Int32Array(8);
-  assert.equal(impls.handed.aabb[0](1, 2, 3, 4, 0x2, 0xfffffffe, results, 8), 4);
-  assert.deepEqual(first.calls.at(-1), ['aabb', 1, 2, 3, 4, 0x2, 0xfffffffe]);
-  assert.deepEqual(impls.copied.at(-1), ['queryAABB', [10, 11, 11, 12]]);
-  assert.equal(impls.handed.circle[0](5, 6, 7, 0x4, 0x8, results, 8), 4);
-  assert.deepEqual(first.calls.at(-1), ['circle', 5, 6, 7, 0x4, 0x8]);
-  assert.deepEqual(impls.copied.at(-1), ['overlapCircle', [10, 11, 11, 12]]);
-  const hits = new Float32Array(8);
-  assert.equal(impls.handed.rayAll[0](0, 0, 1, 1, 0x1, 0x3, hits, 2), 1);
-  assert.deepEqual(first.calls.at(-1), ['rayAll', 0, 0, 1, 1, 0x1, 0x3]);
-  assert.deepEqual(Array.from(hits.subarray(0, 4)), [10, 0.5, 3, 4], 'stride 8 to stride 4');
-  assert.equal(impls.handed.lfQuery[0](1, 1, 2, 3, 4, results, 8), 1);
-  assert.deepEqual(first.calls.at(-1), ['lfAabb', 1, 2, 3, 4]);
-  assert.equal(results[0], 10);
-  impls.handed.lfQuery[0](0, 1, 2, 3, 4, results, 8);
-  assert.deepEqual(first.calls.at(-1), ['lfRay', 1, 2, 3, 4]);
-  assert.equal(results[0], -10);
-  assert.equal(impls.handed.lfExtract[0](7, new Int32Array(4), 3, 0, 1), 13);
-  assert.deepEqual(first.calls.slice(-2), [['extractIndices', 3], ['extract', 7, 3]]);
-  assert.equal(reorders, 1);
-
-  // A new world (a scene reload) answers through the same callbacks.
-  const second = fakeWorld(20);
-  s.setWorld(second);
-  impls.handed.aabb[0](0, 0, 1, 1, 0x1, 0x1, results, 8);
-  assert.deepEqual(second.calls.at(-1), ['aabb', 0, 0, 1, 1, 0x1, 0x1]);
-  assert.deepEqual(impls.copied.at(-1), ['queryAABB', [20, 21, 21, 22]]);
-  assert.equal(first.calls.filter((c) => c[0] === 'aabb').length, 1, 'the old world is not asked again');
-
-  // No world: no service hands anything over.
-  s.setWorld(null);
-  s.serviceQueryAabb();
-  s.serviceLiquidFunQuery();
-  assert.equal(impls.handed.aabb.length, 3);
-  assert.equal(impls.handed.lfQuery.length, 3);
 });

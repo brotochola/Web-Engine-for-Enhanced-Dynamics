@@ -29,7 +29,7 @@ const WALL_BIN_TEXELS = WALL_BINS / 4;
 export const WALL_VERT0 = 1 + WALL_BIN_TEXELS;
 /**
  * The most vertices a row holds, whatever lighting.maxPolygonVertices is (a scene may set that in the thousands, and a
- * row is as wide as its cap): a polygon with more is thinned to fit (pre-render keeps one vertex in every few). N-300:
+ * row is as wide as its cap): a polygon with more is thinned to fit (the lighting worker keeps one vertex in every few). N-300:
  * 1024, so a merged polygon (512 polar rays and the sweep's vertices kept among them, visibilitySweep.c MERGE_MAX_VERTS)
  * fits whole. The light pass's per-pixel walk is unchanged: a bin start, then 32 steps (WALL_WALK).
  */
@@ -52,9 +52,12 @@ export function wallRowTexels(maxVerts) {
 }
 
 /**
- * The shared buffer a scene's rows are published in (pre-render writes it, Pixi reads it): `headerInts` int32 (the rows
- * written, each row's lamp (its entity), and at `signatureAt` the frame's signature, two words: OL-10), then the rows'
- * floats from `rowsByte`. A signature whose second word is 0 says nothing (the frame is not known to be any other's).
+ * The shared buffer a scene's rows are published in (the lighting worker writes it, Pixi reads it): `headerInts` int32
+ * (the rows written, each row's lamp (its entity), at `signatureAt` the frame's signature, two words: OL-10, and at
+ * `serialAt` the number of the sweep that wrote them: E-658), then the rows' floats from `rowsByte`, then (LW-6) from
+ * `seenByte` the lamps the sweep looked at, `seenInts` int32 (their count, then each one's entity: a lamp seen with no
+ * row has no wall in its reach or casts no shadow; Pixi holds a lamp the newest sweep did not look at dark). A signature
+ * whose second word is 0 says nothing (the frame is not known to be any other's).
  * @param {number} maxLights rows it holds (lighting.maxLights)
  * @param {number} maxVerts lighting.maxPolygonVertices; a row holds at most WALL_ROW_MAX_VERTS of them (`rowVerts`)
  */
@@ -64,9 +67,43 @@ export function wallRowsLayout(maxLights, maxVerts) {
   const rowFloats = 4 * rowTexels;
   const lights = Math.max(1, maxLights | 0);
   const signatureAt = 1 + lights;
-  const headerInts = signatureAt + 2;
+  const serialAt = signatureAt + 2;
+  const headerInts = serialAt + 1;
   const rowsByte = (4 * headerInts + 15) & ~15;
-  return { rowVerts, rowTexels, rowFloats, lights, headerInts, signatureAt, rowsByte, bytes: rowsByte + lights * rowFloats * 4 };
+  const seenByte = rowsByte + lights * rowFloats * 4;
+  const seenInts = 1 + lights;
+  return {
+    rowVerts, rowTexels, rowFloats, lights, headerInts, signatureAt, serialAt, rowsByte, seenByte, seenInts,
+    bytes: seenByte + 4 * seenInts,
+  };
+}
+
+/**
+ * LW-6: a sweep's lamps (`lights`, [count, entity...]: the list it was given) as the lamps it looked at, into a buffer's
+ * seen list (wallRowsLayout's `seenByte`, `seenInts` words), as many as the list has room for. No lights: none.
+ * @param {Int32Array} seen the list
+ * @param {Uint32Array|null} lights
+ */
+export function writeSeenLamps(seen, lights) {
+  const room = seen.length - 1;
+  let n = lights !== null ? lights[0] | 0 : 0;
+  if (n > room) n = room;
+  if (n < 0) n = 0;
+  for (let k = 0; k < n; k++) seen[1 + k] = lights[1 + k];
+  seen[0] = n;
+}
+
+/**
+ * E-658: which of the two buffers holds the newest rows (0 or 1). The writer sweeps into the other one, and stores the
+ * sweep's number at `serialAt` once its rows are written, so the buffer with the larger number is whole. A sweep runs on
+ * the frames whose light reads it (lighting.updateInterval), not every frame, so the queue frame's parity does not say
+ * which buffer is newest.
+ * @param {Int32Array} headerA the first buffer's header
+ * @param {Int32Array} headerB the second's
+ * @param {number} serialAt wallRowsLayout's serialAt
+ */
+export function newestWallRows(headerA, headerB, serialAt) {
+  return ((Atomics.load(headerB, serialAt) - Atomics.load(headerA, serialAt)) | 0) > 0 ? 1 : 0;
 }
 
 /**

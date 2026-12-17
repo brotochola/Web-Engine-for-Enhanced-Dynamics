@@ -7,9 +7,10 @@ import { MeshDebugRenderer } from './meshDebugRenderer.js';
 import { World3dDebugRenderer } from './world3dDebugRenderer.js';
 import { bindBox2dHotFields, isBox2dHotFieldsBound } from '../../../box2d/box2dHotFields.js';
 import { createRenderQueueCameraViews, readDrawnQueueCamera } from '../../../render/renderQueueLayout.js';
-import { wallRowsLayout } from '../../../render/visibility/lampWallRow.js';
+import { newestWallRows, wallRowsLayout } from '../../../render/visibility/lampWallRow.js';
 import { cameraFloorScaleY } from '../../../util/cameraView.js';
 import { Mouse } from '../../mouse.js';
+import { POSE_SLOTS, poseSlotOf } from '../../../util/poseSlots.js';
 
 /** With no frame published for this long (a scene that publishes none, or a slow frame), the overlay draws anyway. */
 const WAKE_FALLBACK_MS = 34;
@@ -38,7 +39,7 @@ export class DebugCanvas {
     // The render-queue frame this draw took (readDrawnQueueCamera: the one Pixi draws), and its pose generation.
     this._queueFrame = 0;
     this._queuePoseReady = 0;
-    this._poseBuffers = [null, null];
+    this._poseBuffers = [null, null, null, null, null, null];
     this._poseX = null;
     this._poseY = null;
     this._poseRotC = null;
@@ -53,6 +54,7 @@ export class DebugCanvas {
     // The walls' rows (lighting.walls: a row a lamp, pre-render's, lampWallRow.js), for the lights' polygons.
     this._vpBuf = [null, null];
     this._vpRowFloats = 0;
+    this._vpSerialAt = 0;
     this._vpFloorScaleY = 1;
     this._visPolyScratch = { buf: null, lightCount: 0, rowFloats: 0, floorScaleY: 1 };
 
@@ -119,8 +121,7 @@ export class DebugCanvas {
     this._rqB = null;
     this._queueFrame = 0;
     this._queuePoseReady = 0;
-    this._poseBuffers[0] = null;
-    this._poseBuffers[1] = null;
+    this._poseBuffers.fill(null);
     this._poseX = null;
     this._poseY = null;
     this._poseRotC = null;
@@ -151,17 +152,14 @@ export class DebugCanvas {
   _bindDisplayPose(scene) {
     const buffers = scene?.buffers;
     const n = scene?.poseCapacity | 0;
-    if (!buffers?.poseSync || !buffers.poseDataA || !buffers.poseDataB || !(n > 0)) {
-      this._poseBuffers[0] = null;
-      this._poseBuffers[1] = null;
+    if (!buffers?.poseSync || !buffers.poseData || buffers.poseData.length !== POSE_SLOTS || !(n > 0)) {
+      this._poseBuffers.fill(null);
       return;
     }
-    const sabs = [buffers.poseDataA, buffers.poseDataB];
-    // Each buffer's byte: a region of Box2D's block (Phase 4), else 0.
-    const bytes = [buffers.poseDataAByte | 0, buffers.poseDataBByte | 0];
-    for (let i = 0; i < 2; i++) {
-      const sab = sabs[i];
-      const at = bytes[i];
+    // The ring's slots (src/util/poseSlots.js); each one's byte: a region of Box2D's block (Phase 4), else 0.
+    for (let i = 0; i < POSE_SLOTS; i++) {
+      const sab = buffers.poseData[i];
+      const at = buffers.poseDataByte[i] | 0;
       this._poseBuffers[i] = {
         x: new Float32Array(sab, at, n),
         y: new Float32Array(sab, at + n * 4, n),
@@ -186,8 +184,7 @@ export class DebugCanvas {
     pose.rotC = null;
     pose.rotS = null;
     if (!this._poseBuffers[0] || !(poseReady > 0)) return;
-    const curIdx = (poseReady - 1) & 1;
-    const buf = this._poseBuffers[curIdx];
+    const buf = this._poseBuffers[poseSlotOf(poseReady)];
     this._poseX = buf.x;
     this._poseY = buf.y;
     this._poseRotC = buf.rotC;
@@ -212,6 +209,7 @@ export class DebugCanvas {
     const maxVerts = scene.maxPolygonVertices || scene.config?.lighting?.maxPolygonVertices || 128;
     const rows = wallRowsLayout(scene.config?.lighting?.maxLights || 128, maxVerts);
     this._vpRowFloats = rows.rowFloats;
+    this._vpSerialAt = rows.serialAt;
     const views = (sab) => ({
       header: new Int32Array(sab, 0, rows.headerInts),
       f32: new Float32Array(sab, rows.rowsByte, rows.lights * rows.rowFloats),
@@ -453,12 +451,10 @@ export class DebugCanvas {
     scratch.lightCount = 0;
     scratch.rowFloats = this._vpRowFloats;
     scratch.floorScaleY = this._vpFloorScaleY;
-    // The walls' rows of the frame the camera was latched from.
-    const frame = this._queueFrame;
-    if (!this._vpBuf[0] || !(frame > 0)) return scratch;
-    const slot = (frame - 1) & 1;
-    const buf = this._vpBuf[slot];
-    if (!buf) return scratch;
+    // The walls' newest rows (E-658: a sweep runs on the frames whose light reads it, so they can be a frame or more older
+    // than the frame the camera was latched from, as the light pass's are).
+    if (!this._vpBuf[0] || !this._vpBuf[1] || !(this._queueFrame > 0)) return scratch;
+    const buf = this._vpBuf[newestWallRows(this._vpBuf[0].header, this._vpBuf[1].header, this._vpSerialAt)];
     scratch.buf = buf;
     scratch.lightCount = buf.header[0] | 0;
     return scratch;
@@ -544,7 +540,6 @@ export class DebugCanvas {
     this._rqSync = null;
     this._rqA = null;
     this._rqB = null;
-    this._poseBuffers[0] = null;
-    this._poseBuffers[1] = null;
+    this._poseBuffers.fill(null);
   }
 }

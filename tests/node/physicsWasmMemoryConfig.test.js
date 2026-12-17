@@ -10,8 +10,8 @@ import {
 import { createPhysicsWorker } from '../../src/util/sceneWorkerBootstrap.js';
 
 // BM-7 (docs/internal/BOX2D_MEMORY_PLAN.md). physics.wasmMemoryMB sizes Box2D's memory; the
-// physics worker's name carries it as pages of 64 KB, which the glue's pre-js reads before any
-// message can arrive.
+// physics worker's name carries it as pages of 64 KB, from which the physics host makes Box2D's
+// memory before any message can arrive.
 
 test('the default is 128 MB, which runs every scene the engine ships (BM-13)', () => {
   assert.equal(BOX2D_MEMORY_MB_DEFAULT, 128);
@@ -45,7 +45,7 @@ test('a size out of range or not whole is clamped and rounded, with one warning'
   assert.match(warnings[0], /physics\.wasmMemoryMB 8 is not a whole number of MB in 16\.\.2048; using 16/);
 });
 
-test('the physics worker is created with its size in its name, on the src and the bundle URL', () => {
+test('the physics worker is created with its size in its name, on the src (a module worker) and the bundle URL', () => {
   const OriginalWorker = globalThis.Worker;
   const hadWindow = 'window' in globalThis;
   const originalWindow = globalThis.window;
@@ -67,8 +67,8 @@ test('the physics worker is created with its size in its name, on the src and th
     else delete globalThis.window;
   }
   assert.deepEqual(created, [
-    { url: '/src/box2d/box2dWorkerEntry.js?v=1', options: { name: 'physics pages=1024 mb=64' } },
+    { url: '/src/box2d/physicsWorker.js?v=1', options: { type: 'module', name: 'physics pages=1024 mb=64' } },
     { url: 'blob:weed/box2d', options: { name: 'physics pages=2048 mb=128' } },
-    { url: '/src/box2d/box2dWorkerEntry.js', options: { name: 'physics pages=768 mb=16' } },
+    { url: '/src/box2d/physicsWorker.js', options: { type: 'module', name: 'physics pages=768 mb=16' } },
   ]);
 });

@@ -221,6 +221,9 @@ try {
     if (m.type() === 'error' && !/Failed to load resource|wasm streaming compile|ArrayBuffer instantiation/.test(m.text())) {
       problems.push(`console error: ${m.text()}`);
     }
+    // Pre-render's own warnings (a sprite whose animation its sheet lacks, N-671) are problems too: once each per
+    // worker, and a long session is where a rare one shows.
+    if (m.type() === 'warning' && m.text().startsWith('[PRE_RENDER]')) problems.push(`console warning: ${m.text()}`);
   });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');

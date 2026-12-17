@@ -1,19 +1,30 @@
 // E-203: the sway worked out on the GPU (src/render/decorationGpuSway.js). Its JS form, which mirrors the shaders float
-// for float but for the sine, gives the facing the particle worker's sway gave (a loop sin(t · 0.002 · f + slot · 0.1) ·
+// for float but for the sine, gives the facing the misc worker's sway gave (a loop sin(t · 0.002 · f + slot · 0.1) ·
 // amp, an impulse the half sine from its start), composed the same way, within float steps; and it keeps doing so after
 // hours of play, through its clock bases, where one float clock would step by hundredths of a radian. The GLSL and WGSL
 // forms say the same operations (tests/bench/decoSwayParity.mjs runs them on a GPU against this form).
+// DX-GPUDECO: weedDecoPose's attached branch reads the header's regions, the attach texel and the parent's two texels,
+// and every program that draws decoration rows (colour, pixel depth, G-buffer, opaque; WebGL and WebGPU) takes its
+// parent's scale into the row's, mirrors its face under a flip, and stands its depth and sort foot on its parent's foot
+// (decorationAttachedPose.test.js holds the JS form, decoAttachedPose, to the CPU's numbers).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  DECO_COPY, DECO_COPY_WORDS, DECO_SWAY_BASE_BIT, DECO_SWAY_GLSL, DECO_SWAY_REBASE_MS, DECO_SWAY_WGSL,
-  decoSwayAngle, decoSwayClocks, decoSwayFacing, decoSwayPhase, decoSwayRate,
+  DECO_ATTACHED, DECO_COPY, DECO_COPY_WORDS, DECO_HEAD, DECO_INHERIT, DECO_POSE_GLSL, DECO_POSE_WGSL, DECO_SWAY_BASE_BIT,
+  DECO_SWAY_GLSL, DECO_SWAY_REBASE_MS, DECO_SWAY_WGSL, decoSwayAngle, decoSwayClocks, decoSwayFacing, decoSwayPhase,
+  decoSwayRate,
 } from '../../src/render/decorationGpuSway.js';
-import { SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../../src/util/decorationSway.js';
+import { DECO_COPY_TEX_WIDTH } from '../../src/render/decorationCopy.js';
+import { FACE_OCT_MID, faceMapVertex, faceMapWgsl } from '../../src/render/faceMap.js';
+import { opaqueKeyedDepthWgsl, opaqueRowVertex, opaqueSlotsVertexWgsl } from '../../src/render/opaquePass.js';
+import { gbufDepthVertex, gbufDepthWgsl, pixelDepthVertex, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
+import { spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl } from '../../src/render/spriteIndexed.js';
+import { SKEW_C_MIN, SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../../src/util/decorationSway.js';
+import { readEngineShader } from './engineShaderSources.mjs';
 
 /**
- * The particle worker's facing for a decoration at sim time `now` (ms, double), its impulse from `start`, in double, at
+ * The misc worker's facing for a decoration at sim time `now` (ms, double), its impulse from `start`, in double, at
  * `rate` radians a ms (its 0.002 · frequency, as the row holds it: a float, 1e-7 off, which over hours moves the phase).
  */
 function cpuFacing(slot, mode, amp, rate, c, s, now, start) {
@@ -55,7 +66,7 @@ function rng(seed) {
   };
 }
 
-test('the GPU sway gives the particle worker\'s facing, every mode, within float steps', () => {
+test('the GPU sway gives the misc worker\'s facing, every mode, within float steps', () => {
   const r = rng(0x203);
   const out = [0, 0];
   const clocks = new Float32Array(2);
@@ -129,5 +140,88 @@ test('the GLSL and WGSL forms read the same words and constants', () => {
     assert.ok(src.includes('1.5'), 'the shear marker');
     assert.ok(src.includes('0.08'), 'the small angle');
     assert.ok(src.includes('3.14159'), 'the impulse end');
+  }
+});
+
+test('DX-GPUDECO: weedDecoPose reads an attached row\'s attach texel and its parent\'s two, in GLSL and WGSL', () => {
+  // The header's region words are texel 0's w and texel 1's x; the texture is DECO_COPY_TEX_WIDTH texels wide.
+  assert.deepEqual([DECO_HEAD.ATTACH_AT, DECO_HEAD.PARENTS_AT], [3, 4]);
+  assert.ok(DECO_POSE_GLSL.includes(`at & ${DECO_COPY_TEX_WIDTH - 1}u`) && DECO_POSE_GLSL.includes(`at >> ${Math.log2(DECO_COPY_TEX_WIDTH)}u`));
+  assert.ok(DECO_POSE_GLSL.includes('weedDecoTexel(h.w + slot)') && DECO_POSE_GLSL.includes('texelFetch(uDecoCopy, ivec2(1, 0), 0).x'));
+  assert.ok(DECO_POSE_WGSL.includes('uDecoCopy[h.w + slot]') && DECO_POSE_WGSL.includes('uDecoCopy[1].x'));
+  for (const src of [DECO_POSE_GLSL, DECO_POSE_WGSL]) {
+    assert.ok(src.includes(`& ${DECO_ATTACHED}u) != 0u`), 'the attached bit');
+    assert.ok(src.includes(`& ${DECO_INHERIT}u) != 0u`), 'the inherit bit');
+    assert.ok(src.includes('(a.x - 1u) * 2u'), 'parent + 1, two texels a parent');
+    assert.ok(src.includes('p.xy * q1.zw'), 'the local place scaled with the parent');
+    assert.ok(src.includes('(q1.z < 0.0) != (q1.w < 0.0)'), 'a flip: the scale\'s signs differ');
+    assert.ok(src.includes(`> ${SKEW_C_MIN}`), 'a shear marker is not turned');
+    assert.ok(src.includes('3.0 - r'), 'a shear marker mirrored');
+    assert.ok(src.includes(`${2 * FACE_OCT_MID}u - (code >> 12u)`), 'a face mirrored about FACE_OCT_MID');
+    assert.ok(src.includes('code < 4096u'), 'no face stays none');
+  }
+});
+
+/** Every program that draws decoration rows by queue row, as instancedSpriteBatch.js makes them. */
+function rowPrograms() {
+  const vert = readEngineShader('instancedSprite.vert.glsl');
+  const wgsl = readEngineShader('instancedSprite.wgsl');
+  const pb = { poseBlock: 4096 };
+  const depth = { gbuf: false, faces: true, cull: 'flat' };
+  const gbufDepth = { faces: true, split: 0 };
+  const colourDepthGl = pixelDepthVertex(spriteIndexedVertex(vert, pb), depth);
+  const colourDepthGpu = spriteRowsWgsl(pixelDepthWgsl(spriteIndexedWgsl(wgsl), depth), 4096);
+  return {
+    gl: {
+      colour: spriteIndexedVertex(vert, pb),
+      colourDepth: colourDepthGl,
+      opaque: opaqueRowVertex(colourDepthGl, false),
+      gbuf: spriteIndexedVertex(gbufDepthVertex(faceMapVertex(vert, { gbuf: true }), gbufDepth), pb),
+      faceMap: spriteIndexedVertex(faceMapVertex(vert, { gbuf: true }), pb),
+    },
+    gpu: {
+      colour: spriteRowsWgsl(spriteIndexedWgsl(wgsl), 4096),
+      colourDepth: colourDepthGpu,
+      opaque: opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(pixelDepthWgsl(spriteIndexedWgsl(wgsl), depth), true), pb),
+      gbuf: spriteRowsWgsl(gbufDepthWgsl(spriteIndexedWgsl(faceMapWgsl(wgsl, { gbuf: true })), gbufDepth), 4096),
+      faceMap: spriteRowsWgsl(spriteIndexedWgsl(faceMapWgsl(wgsl, { gbuf: true })), 4096),
+    },
+  };
+}
+
+test('DX-GPUDECO: every program drawing decoration rows takes the parent\'s scale, lift, face flip and foot', () => {
+  const { gl, gpu } = rowPrograms();
+  for (const [name, src] of Object.entries(gl)) {
+    assert.ok(src.includes('weedDecoPose(uint(weedPr), aInstXY, aInstRotCS, weedDecoFade, weedLift, weedDecoFootY, weedDecoScale, weedDecoOnParent);'),
+      `${name}: the pose with the parent's lift, foot and scale`);
+    assert.ok(src.includes('aInstScale = uintBitsToFloat(weedS0.xy) * weedDecoScale;'), `${name}: the parent's scale on the row's`);
+    const off = src.indexOf('  aInstTileOff = uintBitsToFloat(weedS2.yz);\n');
+    const mirror = src.indexOf('if (weedDecoScale.x < 0.0) aInstTileOff.x = weedDecoFaceMirror(aInstTileOff.x);');
+    assert.ok(off >= 0 && mirror > off, `${name}: the face mirrored after it is read`);
+    assert.ok(!src.includes('depthFootY += (float(dfFoot) - '), `${name}: no depth foot left on the drawn y alone`);
+    assert.ok(!src.includes('vFootY = aInstXY.y + (float(sortFoot) - '), `${name}: no sort foot left on the drawn y alone`);
+  }
+  for (const name of ['colourDepth', 'opaque', 'gbuf']) {
+    assert.ok(gl[name].includes('depthFootY = (weedDecoOnParent ? weedDecoFootY : depthFootY) + (float(dfFoot) - '), `${name}: the depth foot`);
+  }
+  for (const name of ['gbuf', 'faceMap']) {
+    assert.ok(gl[name].includes('vFootY = (weedDecoOnParent ? weedDecoFootY : aInstXY.y) + (float(sortFoot) - '), `${name}: the sort foot`);
+  }
+  for (const [name, src] of Object.entries(gpu)) {
+    assert.ok(src.includes('weedLift = weedDp.lift;') && src.includes('weedDecoScale = weedDp.scale;')
+      && src.includes('weedDecoFootY = weedDp.foot;') && src.includes('weedDecoOnParent = weedDp.onParent;'), `${name}: the pose's parent terms`);
+    // A `var` where pieces scale it again, a `let` elsewhere.
+    assert.match(src, /(let|var) aInstScale = bitcast<vec2<f32>>\(weedS0\.xy\) \* weedDecoScale;/, `${name}: the parent's scale on the row's`);
+    const off = src.indexOf('var aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);');
+    const mirror = src.indexOf('if (weedDecoScale.x < 0.0) { aInstTileOff.x = weedDecoFaceMirror(aInstTileOff.x); }');
+    assert.ok(off >= 0 && mirror > off, `${name}: the face mirrored after it is read`);
+    assert.ok(!src.includes('depthFootY += (f32(dfFoot) - '), `${name}: no depth foot left on the drawn y alone`);
+    assert.ok(!src.includes('out.vFootY = aInstXY.y + (f32(sortFoot) - '), `${name}: no sort foot left on the drawn y alone`);
+  }
+  for (const name of ['colourDepth', 'opaque', 'gbuf']) {
+    assert.ok(gpu[name].includes('depthFootY = select(depthFootY, weedDecoFootY, weedDecoOnParent) + (f32(dfFoot) - '), `${name}: the depth foot`);
+  }
+  for (const name of ['gbuf', 'faceMap']) {
+    assert.ok(gpu[name].includes('out.vFootY = select(aInstXY.y, weedDecoFootY, weedDecoOnParent) + (f32(sortFoot) - '), `${name}: the sort foot`);
   }
 });

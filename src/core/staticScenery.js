@@ -9,8 +9,8 @@ import { onSceneReset } from '../util/sceneReset.js';
 /**
  * The Transform class, which transform.js hands over as it loads (setSceneryTransform). Not an import: this module
  * imports nothing but sceneReset.js (which imports nothing), so transform.js's pose setters (Transform.setX, E-533) can
- * alias staticSceneryChangedAt as a module const, which importAliases.test.js allows only from outside the importer's
- * import cycle (E-474).
+ * alias staticSceneryChangedAt as a module const, which the lint (weed/safe-import-alias) allows only from outside the
+ * importer's import cycle (E-474).
  */
 let Transform = null;
 

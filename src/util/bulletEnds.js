@@ -1,4 +1,4 @@
-// DX-GPUBULLETS: the table of the bullets' ends, in shared memory. The particle worker is its one writer: when a bullet
+// DX-GPUBULLETS: the table of the bullets' ends, in shared memory. The misc worker is its one writer: when a bullet
 // ends (a hit, its lifespan, a despawn) it writes the slot's row (GPU_ENDS: the bullet's generation, then when it ended,
 // ms after its birth) and lists the slot in a ring; the renderer sends the rows the ring lists (gpuParticleEnds.js), and
 // the particle shaders stop the bullet's head there.

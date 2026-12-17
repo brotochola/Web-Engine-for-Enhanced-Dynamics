@@ -4,10 +4,11 @@
  * log, what does it draw (a small screenshot), and which GPU the page got.
  *
  *   node tests/bench/ci/sceneSmoke.mjs [--browser chromium|chrome|webkit|firefox] [--set demos|stress|boot] [--seconds 8]
- *        [--only a,b] [--query k=v] [--shots dir] [--shard 1/2] --output file.json
+ *        [--only a,b] [--query k=v] [--webgl a,b] [--shots dir] [--shard 1/2] --output file.json
  *
  * chromium is Playwright's full build in the new headless mode (channel 'chromium'): its default headless shell always
  * draws in software. chrome is the installed Google Chrome. --set boot: four scenes, for a browser's first check.
+ * --webgl a,b: those scenes draw with WebGL whatever backend they ask for (the bench page's ?rendererBackend=webgl).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -182,7 +183,7 @@ async function runScene(browser, port, { file, exportName }, opts) {
     page.on('console', (m) => {
       if (m.type() === 'error' || m.type() === 'warning') note(`[${m.type()}] ${m.text().slice(0, 300)}`);
     });
-    const query = opts.query ? `&${opts.query}` : '';
+    const query = [opts.query, opts.webgl.includes(name) ? 'rendererBackend=webgl' : ''].filter(Boolean).map((q) => `&${q}`).join('');
     await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1${query}`, { waitUntil: 'load', timeout: 60000 });
     await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 60000 });
     const prepared = page.evaluate((a) => window.__WEED_BENCHMARK__.prepare({
@@ -220,6 +221,9 @@ async function main() {
   const which = String(args.browser ?? 'chromium');
   const set = String(args.set ?? 'demos');
   let scenes = set === 'stress' ? stressScenes() : menuScenes(repoRoot);
+  for (const n of args.webgl ? String(args.webgl).split(',') : []) {
+    if (!scenes.some((s) => path.basename(s.file, '.js') === n)) console.warn(`--webgl ${n}: no such scene in --set ${set}`);
+  }
   if (set === 'boot') scenes = scenes.filter((s) => BOOT_SET.includes(path.basename(s.file, '.js')));
   if (args.only) scenes = scenes.filter((s) => String(args.only).split(',').includes(path.basename(s.file, '.js')));
   if (args.shard) {
@@ -229,10 +233,11 @@ async function main() {
   const opts = {
     seconds: Number(args.seconds ?? 8),
     query: args.query ? String(args.query) : '',
+    webgl: args.webgl ? String(args.webgl).split(',') : [],
     shots: args.shots ? path.resolve(String(args.shots)) : null,
   };
   const server = await createStaticBenchmarkServer(repoRoot);
-  const out = { kind: 'sceneSmoke', browser: which, set, query: opts.query, rows: [] };
+  const out = { kind: 'sceneSmoke', browser: which, set, query: opts.query, webgl: opts.webgl, rows: [] };
   const write = () => fs.writeFileSync(path.resolve(String(args.output ?? 'scene-smoke.json')), `${JSON.stringify(out, null, 1)}\n`);
   let browser = await launch(which);
   out.version = browser.version();

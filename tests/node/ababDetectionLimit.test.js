@@ -8,7 +8,7 @@ import { clearsLimit, decideAbab, detectionLimits } from '../../tests/bench/runP
 // keep or a regression must also clear it. Two A/As of Predator crowd=2.5 on 2026-11-14 read pre-render -6.3 % and +4.7 %
 // on identical code (one a KEPT, one a REGRESSION by the 3 % bars alone).
 
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender'];
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'misc', 'preRender'];
 
 /** Pairs whose base is 10 ms for the listed kinds (judged) and idle for the rest; pct[kind][i] is pair i's B delta in %. */
 function pairs(pct, n) {

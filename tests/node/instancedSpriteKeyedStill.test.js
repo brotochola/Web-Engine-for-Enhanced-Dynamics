@@ -131,7 +131,8 @@ async function setup(webgpu) {
   // The GPU: each texture or storage buffer's words (by its source), each ring buffer's words as its last update sent
   // them, and what went up this frame.
   const gpu = new Map();
-  const sent = { rings: 0, poses: 0, poseScatters: 0, statics: 0, staticsScatters: 0 };
+  // E-684: `blocks`, the pose blocks a dense send went to (a bit a block).
+  const sent = { rings: 0, poses: 0, poseScatters: 0, statics: 0, staticsScatters: 0, blocks: 0 };
   const applyUpdates = (data, updates, count, texUpdates, texCount) => {
     for (let u = 0; u < count; u++) {
       const at = u * GPU_KEYED_ROW_WORDS;
@@ -167,8 +168,12 @@ async function setup(webgpu) {
           assert.ok(!(data.buffer instanceof SharedArrayBuffer), 'a range goes up from a private copy');
           assert.equal(byteOffset % 4, 0);
           gpu.get(source).set(new Uint32Array(data.buffer, data.byteOffset + byteOffset, bytes / 4), byteOffset / 4);
-          if (isPoses(source)) sent.poses++;
-          else sent.statics++;
+          if (isPoses(source)) {
+            sent.poses++;
+            sent.blocks |= 1 << Math.floor(byteOffset / 4 / (gpu.get(source).length / POSE_BLOCKS));
+          } else {
+            sent.statics++;
+          }
         },
         scatterPoses(source, records, count, blk) {
           applyPoses(gpu.get(source), records, count, blk);
@@ -187,8 +192,12 @@ async function setup(webgpu) {
           assert.ok(!(bitsIn.buffer instanceof SharedArrayBuffer), 'rows go up from a private copy');
           const from = y0 * width * 4;
           gpu.get(source).set(bitsIn.subarray(from, from + count * width * 4), from);
-          if (isPoses(source)) sent.poses++;
-          else sent.statics++;
+          if (isPoses(source)) {
+            sent.poses++;
+            sent.blocks |= 1 << Math.floor(y0 / (height / POSE_BLOCKS));
+          } else {
+            sent.statics++;
+          }
         },
         scatter(source, updates, count, width, height, texUpdates, texCount) {
           applyUpdates(gpu.get(source), updates, count, texUpdates, texCount);
@@ -399,15 +408,78 @@ for (const webgpu of [false, true]) {
     writeQueue(s, w, view);
     got = draw(s, list);
     checkDrawn(s, 'a run');
-    assert.deepEqual([got.poseScatters, got.poses], [0, FLOOR_BLOCKS], 'one upload a block (no lifts: N-536)');
+    assert.deepEqual([got.poseScatters, got.poses, got.blocks], [0, 1, 0b10], 'one upload, of the y block (E-684; no lifts: N-536)');
     // Half of them, everywhere.
     for (let e = 0; e < N; e += 2) w.rotS[e] = -w.rotS[e];
     writeQueue(s, w, view);
     got = draw(s, list);
     checkDrawn(s, 'half');
-    assert.deepEqual([got.poseScatters, got.poses], [0, FLOOR_BLOCKS]);
+    assert.deepEqual([got.poseScatters, got.poses, got.blocks], [0, 1, 0b1000], 'the rotS block');
     assert.ok(s.batch.keyedCounts.streamKept >= 3, 'the rows and slots never moved');
     assert.deepEqual([s.batch.keyedCounts.posesScattered, s.batch.keyedCounts.posesDense], [1, 3]);
+  });
+
+  test(`E-684: sprites that move and never turn send x and y a block at a time, rotC and rotS compared and never sent (${backend})`, async () => {
+    const s = await setup(webgpu);
+    const w = makeWorld(21);
+    const view = Array.from({ length: N }, (_, i) => i);
+    const list = identity(N);
+    const frame = (label, dx, dy, rows = view) => {
+      for (const e of rows) {
+        w.x[e] += dx;
+        w.y[e] += dy;
+      }
+      writeQueue(s, w, rows);
+      takeMarks(w, rows);
+      const got = draw(s, rows === view ? list : identity(rows.length));
+      checkDrawn(s, label);
+      return got;
+    };
+    frame('frame 1', 0, 0);
+    // Every sprite moves: the four compared at once find x and y changed in every quad; those two move from then on.
+    let got = frame('all move', 1, 0.5);
+    assert.deepEqual([got.poseScatters, got.blocks, s.batch._posesMoving], [0, 0b11, 0b11]);
+    for (let f = 0; f < 4; f++) {
+      got = frame(`moving ${f}`, 0.25, -0.5);
+      assert.deepEqual([got.poses, got.blocks, s.batch._posesMoving], [2, 0b11, 0b11], `moving ${f}: x and y alone`);
+    }
+    // Frame 1 found every quad changed against the empty held poses, so 'all move' went a block at a time too.
+    assert.equal(s.batch.keyedCounts.posesBlocks, 5);
+    // One turns while they move: its rotC and rotS go up too (compared: the texture rows its quad spans), x and y taken.
+    w.rotC[77] = 0;
+    w.rotS[77] = 1;
+    got = frame('one turns', 0.25, 0.25);
+    assert.deepEqual([got.blocks, s.batch._posesMoving], [0b1111, 0b11]);
+    // x stops: the sample sees it, and x is compared (and not sent) from that frame on; y still moves.
+    got = frame('x stops', 0, 1);
+    assert.deepEqual([got.blocks, s.batch._posesMoving], [0b10, 0b10]);
+    got = frame('x still', 0, 1);
+    assert.deepEqual([got.poses, got.blocks], [1, 0b10]);
+    // Fewer rows, then all of them again, while y moves (the rows past the count keep what the GPU holds).
+    const fewer = view.slice(0, 5000);
+    frame('fewer rows', 0, 1, fewer);
+    frame('fewer rows again', 0, -1, fewer);
+    got = frame('all rows again', 0, 1);
+    assert.equal(s.batch._posesMoving, 0b10);
+    // A row leaves the floor while y moves: the five compared at once with the lifts, then back on the floor.
+    w.z[10] = 12;
+    got = frame('a lift', 0, 1);
+    assert.equal(s.batch._posesMoving, 0, 'a frame with a lift compares the five at once');
+    w.z[10] = 0;
+    frame('the lift lands', 0, 1);
+    frame('on the floor again', 0, 1);
+    // Every one stops: nothing goes up, and the four are compared at once again.
+    got = frame('all stop', 0, 0);
+    assert.deepEqual([got.poses, got.poseScatters, s.batch._posesMoving], [0, 0, 0]);
+    got = frame('still', 0, 0);
+    assert.deepEqual([got.poses, got.poseScatters], [0, 0]);
+    // A pan (rows shift) while they move: taken a block at a time from the frame after the four found most changed.
+    const shifted = view.slice(400).concat(view.slice(0, 400));
+    for (let f = 0; f < 4; f++) {
+      const rows = f % 2 === 0 ? shifted : view;
+      got = frame(`pan ${f}`, 1, 1, rows);
+    }
+    assert.ok(s.batch._posesMoving !== 0, 'the pan\'s blocks move');
   });
 
   test(`churn: past the cost the statics go up densely, and every key holds what a scatter leaves (${backend})`, async () => {
@@ -529,7 +601,9 @@ for (const webgpu of [false, true]) {
       takeMarks(w, view);
       checkDrawn(s, `pan frame ${f}${hidden >= 0 ? ' (one hidden)' : ''}`);
     }
-    assert.ok(s.batch.keyedCounts.posesTaken > 0, `a pan's shifted rows taken, not compared (${JSON.stringify(s.batch.keyedCounts)})`);
+    // E-684: whole (keyed_pose_take) or a block at a time (the blocks a pan changes move: pose_block_take).
+    assert.ok(s.batch.keyedCounts.posesTaken + s.batch.keyedCounts.posesBlocks > 0,
+      `a pan's shifted rows taken, not compared (${JSON.stringify(s.batch.keyedCounts)})`);
     // A view change (a resize): another part of the world, then back.
     for (const at of [12000, from]) {
       const view = viewAt(at, 5000);
@@ -586,8 +660,9 @@ for (const webgpu of [false, true]) {
     writeQueue(s, w, view);
     let got = draw(s, list, true);
     checkDrawn(s, 'one walker');
-    // WebGL: one record against a texture row of 1024 quads; WebGPU: one quad's 64 bytes a block written, no dispatch.
-    assert.deepEqual([got.poseScatters, got.poses], webgpu ? [0, FLOOR_BLOCKS] : [1, 0]);
+    // WebGL: one record against a texture row of 1024 quads; WebGPU: one quad's 16 bytes of the x block written (E-684: the
+    // block that changed alone), no dispatch.
+    assert.deepEqual([got.poseScatters, got.poses], webgpu ? [0, 1] : [1, 0]);
     // A cluster of 400 rows (100 quads) and the walker again: few for the texture rows (or quads) they span.
     for (let e = 0; e < 400; e++) w.y[e] += 1;
     w.x[8000] += 1;
@@ -774,7 +849,7 @@ for (const webgpu of [false, true]) {
 for (const webgpu of [false, true]) {
   const backend = webgpu ? 'WebGPU' : 'WebGL';
 
-  test(`N-536: lifts go up while a row has a z and once more as they land; then four blocks again (${backend})`, async () => {
+  test(`N-536: lifts go up while a row has a z and once more as they land; then no lift block (${backend})`, async () => {
     const s = await setup(webgpu);
     const w = makeWorld(19);
     const view = Array.from({ length: N }, (_, i) => i);
@@ -790,19 +865,19 @@ for (const webgpu of [false, true]) {
     writeQueue(s, w, view);
     let got = draw(s, list);
     checkDrawn(s, 'one row up');
-    assert.deepEqual([got.poseScatters, got.poses], [0, POSE_BLOCKS], 'the lift block too');
+    assert.deepEqual([got.poseScatters, got.poses], [0, 2], 'y and the lift block (E-684: the blocks that changed)');
     // It lands: the lifts go up once more, as zeros.
     run();
     w.z[5000] = 0;
     writeQueue(s, w, view);
     got = draw(s, list);
     checkDrawn(s, 'landed');
-    assert.deepEqual([got.poseScatters, got.poses], [0, POSE_BLOCKS], 'the zeros sent');
+    assert.deepEqual([got.poseScatters, got.poses], [0, 2], 'y and the zeros sent');
     // Everyone on the floor, the GPU's lifts zeros: four blocks.
     run();
     writeQueue(s, w, view);
     got = draw(s, list);
     checkDrawn(s, 'on the floor again');
-    assert.deepEqual([got.poseScatters, got.poses], [0, FLOOR_BLOCKS], 'no lift block');
+    assert.deepEqual([got.poseScatters, got.poses], [0, 1], 'no lift block: y alone');
   });
 }

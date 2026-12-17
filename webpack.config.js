@@ -22,15 +22,21 @@ const workerEntries = {
     'workers/logicWorker': './src/workers/logicWorker.js',
     'workers/pixiWorker': './src/workers/pixiWorker.js',
     'workers/spatialWorker': './src/workers/spatialWorker.js',
-    'workers/particleWorker': './src/workers/particleWorker.js',
+    'workers/miscWorker': './src/workers/miscWorker.js',
     'workers/preRenderWorker': './src/workers/preRenderWorker.js',
+    // LW-5: a scene with lighting.shadows or lighting.walls starts it (src/util/lightingWorkerRule.js).
+    'workers/lightingWorker': './src/workers/lightingWorker.js',
     // DX-CUSTOMWORKER: the host that runs a game's own worker class (one blob, however many custom workers a scene has).
     'workers/customWorkerHost': './src/workers/customWorkerHost.js',
     // The asset workers (src/core/assetWorkerClient.js): short-lived, each one file of its own (see workerCommon).
     'workers/atlasWorker': './src/workers/atlasWorker.js',
     'workers/tilemapWorker': './src/workers/tilemapWorker.js',
+    // CR-39: the physics worker, one file of its own too: it shares little with the scene workers, and it should not
+    // wait for their common code to start Box2D. buildBundle.js puts Box2D's glue and wasm beside it (never webpack).
+    'workers/physicsWorker': './src/box2d/physicsWorker.js',
 };
-const ASSET_WORKER_CHUNKS = new Set(['workers/atlasWorker', 'workers/tilemapWorker']);
+/** The entries that stay one file of their own, out of worker_common. */
+const OWN_FILE_CHUNKS = new Set(['workers/atlasWorker', 'workers/tilemapWorker', 'workers/physicsWorker']);
 
 // DX-BUNDLE: the page's code is built in the same pass as the workers', so a module both use is written once, in
 // worker_common, and the single-file bundle carries it once. The bundle evaluates worker_common and then this entry,
@@ -46,11 +52,11 @@ const pageEntry = {
     library: { type: 'var', name: '__weedPage' },
 };
 
-/** In how many scene workers' chunks (not the page's, not an asset worker's) a module is. */
+/** In how many scene workers' chunks (not the page's, not one of OWN_FILE_CHUNKS) a module is. */
 function sceneWorkerChunkCount(module, chunkGraph) {
     let count = 0;
     for (const chunk of chunkGraph.getModuleChunksIterable(module)) {
-        if (chunk.name && chunk.name !== PAGE_CHUNK && !ASSET_WORKER_CHUNKS.has(chunk.name)) count++;
+        if (chunk.name && chunk.name !== PAGE_CHUNK && !OWN_FILE_CHUNKS.has(chunk.name)) count++;
     }
     return count;
 }
@@ -220,9 +226,9 @@ const workersConfig = {
                     // page takes from worker_common every module that lands there.
                     test: (module, { chunkGraph }) =>
                         /[\\/]src[\\/]/.test(module.nameForCondition() || '') && sceneWorkerChunkCount(module, chunkGraph) >= 2,
-                    // The asset workers stay whole: an atlas pack or a tilemap parse should not start by loading
-                    // the scene workers' common code for the few modules it shares with them.
-                    chunks: (chunk) => !ASSET_WORKER_CHUNKS.has(chunk.name),
+                    // The asset workers and physics stay whole: an atlas pack, a tilemap parse or Box2D should not
+                    // start by loading the scene workers' common code for the few modules it shares with them.
+                    chunks: (chunk) => !OWN_FILE_CHUNKS.has(chunk.name),
                     minChunks: 1,
                     priority: 10,
                     reuseExistingChunk: true,

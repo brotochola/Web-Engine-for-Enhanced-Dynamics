@@ -17,8 +17,10 @@ import { Collider } from '../components/collider.js';
 import { ColliderFixture } from '../core/colliderFixture.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
-import { DecorationCopy } from '../render/decorationCopy.js';
-import { DecorationGpuDraw, decorationsOnGpu } from '../render/decorationGpuDraw.js';
+import {
+  DECO_COPY_ROW_BYTES, DecorationCopy, assertDecorationCopyFits, decorationCopyTexRows,
+} from '../render/decorationCopy.js';
+import { DecorationGpuDraw } from '../render/decorationGpuDraw.js';
 import { decorationFeetWanted } from '../render/decorationStatics.js';
 import { resolveFaces } from '../render/faceMap.js';
 import { calculateCameraScreenBounds } from '../util/utils.js';
@@ -95,8 +97,14 @@ import {
   POSE_BLOCKS,
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
+import {
+  LIGHT_HDR_FRAME, LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, keepLightSlot, keptLightSlotViews,
+  lightSlotAcquire, lightSlotOf, lightSlotRelease, lightSlotSerial,
+} from '../render/lightSlots.js';
+import { VisibleLights } from '../render/visibleLights.js';
 import { stashResizeWhileHidden, takePendingResize } from '../util/utils.js';
 import { bindMeshPoseList, takeMeshPoseList, MESH_POSE_FLOATS } from '../util/meshPoseList.js';
+import { bindParentPoseList } from '../util/parentPoseList.js';
 import {
   InstancedSpriteBatch,
   INSTANCED_SPRITE_FLOATS,
@@ -166,7 +174,6 @@ function makeBatchViews() {
   };
 }
 
-import { bindDecalPremultiply } from '../render/decalPremultiplyClient.js';
 import {
   normalizeRendererBackend,
   errorPixiTypeMismatch,
@@ -199,7 +206,10 @@ import { PixiLampMap } from '../render/pixi/lampMap.js';
 import { PixiLatheCasters } from '../render/pixi/latheCasters.js';
 import { PixiLighting } from '../render/pixi/lighting.js';
 import { PixiLightTick } from '../render/pixi/lightTick.js';
-import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
+import { DecalPages } from '../render/pixi/decalPages.js';
+import { DecalStampPass } from '../render/pixi/decalStamps.js';
+import { onDecalSaveMessage } from '../render/pixi/decalSaveMessages.js';
+import { GpuParticleLandings } from '../render/gpuParticleLandings.js';
 import { PixiScreenLayers } from '../render/pixi/screenLayers.js';
 import { PixiParticleLayers } from '../render/pixi/particleLayers.js';
 import { PixiSortedParticles } from '../render/pixi/sortedParticles.js';
@@ -216,7 +226,8 @@ import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import {
-  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, opaqueCanvasDepth16, opaqueFragmentsKept, opaquePassOn,
+  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, OPAQUE_KEYED_ROW_FLOATS, opaqueCanvasDepth16, opaqueFragmentsKept,
+  opaquePassOn,
 } from '../render/opaquePass.js';
 import {
   GPU_UNKNOWN, gpuClassOf, gpuVendorOf, offscreenWebglRendererName, webglRendererName, webgpuGpu,
@@ -267,7 +278,7 @@ function drawnBlendMode(container) {
 import { RENDERER_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
-import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
+import { POSE_SYNC } from '../util/poseSlots.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
 
 // Import PixiJS 8 library (ES6 module with named exports)
@@ -303,9 +314,6 @@ import {
 // This enables OffscreenCanvas and WebGL support in web workers
 DOMAdapter.set(WebWorkerAdapter);
 
-// E-198 / E-563 step 0: the most frames a run of queue-wait timeouts turns the waits off for.
-const QUEUE_WAIT_OFF_MAX = 120;
-
 // Create PIXI-like namespace for compatibility with existing code patterns
 const PIXI = Object.freeze({
   Application,
@@ -336,6 +344,8 @@ const PIXI = Object.freeze({
 const LINK_AHEAD_WAIT_MS = 20000;
 /** N-458: how long the renderer's boot waits for a WebGL context lost while it ran. */
 const BOOT_RESTORE_WAIT_MS = 10000;
+/** N-684: a queue slot without a particle clock. */
+const EMPTY_F64 = new Float64Array(0);
 
 // Make PIXI namespace available globally (renderer-specific)
 self.PIXI = PIXI;
@@ -354,8 +364,8 @@ class PixiRenderer extends AbstractWorker {
     this.usesCustomScheduler = true;
     this._presenting = true;
     this._presentingFlag = null;
-    // E-97. Frames in flight on the GPU: a tick submits nothing while the frame before last is
-    // unfinished. Bound to the WebGL2 context or the WebGPU device once the renderer exists;
+    // E-97, E-675. Frames in flight on the GPU: a tick submits nothing while the third frame back it submitted is
+    // unfinished (on WebGL the second while the GPU is full). Bound to the WebGL2 context or the WebGPU device once the renderer exists;
     // _pacedTick marks a tick that submitted nothing, which publishes no stats.
     this._framePacer = new GpuFramePacer();
     this._pacedTick = false;
@@ -432,9 +442,10 @@ class PixiRenderer extends AbstractWorker {
     this._animClips = null;
     // E-203: the decorations' copy on the GPU (decorationCopy.js), made with the batches that read it (_decorationCopy).
     this._decoCopy = null;
-    // E-203: the world's decorations drawn from that copy (decorationGpuDraw.js: their chunks, statics and this frame's
-    // gather; null: none drawn so), their first statics key (the entity count), the statics' terms and their signature
-    // (a change owes every slot's statics again), and the view's bounds the gather reads.
+    // DX-GPUDECO: every decoration drawn from that copy (decorationGpuDraw.js: each layer's chunks, the attached ones'
+    // runs, the statics and this frame's gathers; null: a scene without decorations), their first statics key (the entity
+    // count), the keyed statics' decoration keys (the layout's), the statics' terms and their signature (a change owes
+    // every slot's statics again), and the view's bounds the gathers read.
     this._decoDraw = null;
     this._decoKeyBase = 0;
     this._decoKeyedSlots = 0;
@@ -508,26 +519,60 @@ class PixiRenderer extends AbstractWorker {
     // pre_render skips a frame if >1 ahead (backpressure)
     this.renderQueueEnabled = false;
     this._queueBackpressure = true;
-    // E-198: whether Pixi waits for this vsync's queue (renderer.waitForQueue), the frame it may wait again from after a
-    // timeout, its own step without the wait (an average), and the wall time between its frames (an average).
-    this._queueWait = false;
-    this._queueWaitOffUntil = 0;
-    // E-563 step 0: the frames the last timeout turned the waits off for (0 after a wait that did not time out).
-    this._queueWaitBackoff = 0;
-    this._queueWaitStepMs = NaN;
-    this._queueWaitPeriodMs = NaN;
-    this._queueWaitLastStart = NaN;
     /** N-138: pre-render's lists of the poses its sprites that have a mesh were drawn at, one per queue buffer. */
     this._meshPoseLists = [];
+    /**
+     * DX-GPUDECO (C2): pre-render's lists of the parents of attached decorations near the view, one per queue buffer, and
+     * whether the frame taken last owes its parents' rows to the copy (written once the entities' batch draws it).
+     */
+    this._parentPoseLists = [];
+    this._parentsOwed = false;
     /** Per entity, the frame whose sprite pose _meshQueuePose holds (x, y, rotC, rotS); the mesh fill takes it. */
     this._meshQueueStamp = new Int32Array(0);
     this._meshQueuePose = new Float32Array(0);
+    /**
+     * N-687: pre-render's lists of the poses it drew the lights at, one per queue buffer; per entity, the queue frame whose
+     * pose _lightQueuePose holds (x, y, rotC, rotS); and the queue frame taken last (0: none). A light's pool is centred
+     * there (lighting.js packLightData), else at its Transform (a light that came after that frame's collect).
+     */
+    this._lightPoseLists = [];
+    this._lightQueueStamp = new Int32Array(0);
+    this._lightQueuePose = new Float32Array(0);
+    this._lightPoseFrame = 0;
     this.renderQueueMaxItems = 0;
 
     // Double buffer storage - views for both buffers
     this.renderQueueBuffers = [null, null];
     this.gpuQueueBuffers = [null, null];
     this._gpuQueueRead = null;
+    /**
+     * LW-3, LW-6, LW-7: the light slots the lighting worker packs the shadow rows into (lightSlots.js createLightSlotViews,
+     * regions of the render-queue memory: renderQueueLayout.lightSlots), their state word (word 0 of their state line),
+     * the empty slot read before the first publish (and in a scene without them), the slot this frame's maps read (the
+     * newest, held only while read: _takeLightSlot, _giveLightSlotBack; then the copy kept of it, _lightKept; never null),
+     * the word it was taken as (0: none held), the queue frame its rows were made from (0: none taken this frame), the
+     * rows' age, the queue frame drawn minus that one (RENDERER_STATS.LIGHT_ROWS_AGE), and the publish number of the pack
+     * the maps were last drawn from (-1: none; the early part draws them only from a newer one).
+     */
+    this._lightEmpty = emptyLightSlotViews();
+    this._lightSlotViews = [this._lightEmpty, this._lightEmpty];
+    this._lightState = new Int32Array(LIGHT_STATE_WORDS);
+    this._lightRead = this._lightEmpty;
+    this._lightKept = keptLightSlotViews();
+    this._lightTaken = 0;
+    this._lightRowsFrame = 0;
+    this._lightRowsAge = 0;
+    this._lightMapsSerial = -1;
+    /** LW-8: frames that drew the shadow maps from a light slot, and those whose rows were older than 2 (RENDERER_STATS). */
+    this._lightMapFrames = 0;
+    this._lightRowsOld = 0;
+    /**
+     * LW-6: the lights in view, this worker's own list (lighting.visibleLightsData, [count, entity...]), made at the start
+     * of a frame that computes the light from the queue frame's camera ([zoom, x, y, rotation]) with preRender.cullingRatio's
+     * margin (_collectVisibleLights).
+     */
+    this._visibleLights = new VisibleLights();
+    this._lightCamera = new Float64Array(4);
     this._sortKeyU32ByBuf = [null, null];
     this._sortKeyU32 = null;
     this.renderQueueCameraBuffers = [null, null];
@@ -537,6 +582,10 @@ class PixiRenderer extends AbstractWorker {
     // DX-GPUANIM phase 4: each queue slot's animation clock, and the one of the frame read (_setReadBuffer).
     this.renderQueueAnimClockBuffers = [null, null];
     this._queueAnimClock = 0;
+    // N-684: each queue slot's particle clock (empty: none), and the one of the frame read: the sim ms its particles are
+    // drawn at (particleLayers.js update), NaN where the slot has none (the renderer's own clock then).
+    this.renderQueueParticleClockBuffers = [EMPTY_F64, EMPTY_F64];
+    this._queueParticleClock = NaN;
     this._queueStamp = 0;
     this._lagMeter = new LagMeter();
 
@@ -577,32 +626,24 @@ class PixiRenderer extends AbstractWorker {
     // FLAT TEXTURE LOOKUP (Zero-cost texture resolution)
 
     // ========================================
-    // BLOOD DECAL SPLAT GRID (SAB tiles, not TileMap background)
+    // DECALS (DX-GPUDECALS): stamped and kept on the GPU only
     // ========================================
-    // ========================================
-    // Renders decal splats stamped by particle_worker onto tile sprites
+    // The floor's grid of tiles: world px a tile, texels a tile, texels a world px, the grid's size, and the GPU memory
+    // its pages may take (particle.decalsMaxMegabytes, 0: no cap).
     this.decalsEnabled = false;
-    this.decalsTileSize = 256; // World units each tile covers
-    this.decalsTilePixelSize = 256; // Actual texture pixel size
-    this.decalsResolution = 1.0; // Resolution multiplier
+    this.decalsTileSize = 256;
+    this.decalsTilePixelSize = 256;
+    this.decalsResolution = 1.0;
     this.decalsTilesX = 0;
     this.decalsTilesY = 0;
     this.decalsTotalTiles = 0;
-    this.maxDecalTileUploadsPerFrame = RENDERER_DEFAULTS.maxDecalTileUploadsPerFrame;
-    // N-256 PW-10: the decal grid's tiles: their draws, cull and uploads (src/render/pixi/decalTiles.js).
-    this.decalTiles = new PixiDecalTiles(this);
-    this._decalTilesDirtyThisFrame = 0;
-    this._decalTilesUploadedThisFrame = 0;
-
-    // SharedArrayBuffer views (shared with particle_worker)
-    this.decalsTilesDirty = null; // Uint8Array - dirty flags (0=clean, 1=modified)
-    // E-272: the same flags four to a word, for the frame's count (an empty array of its class until decals bind).
-    this._decalDirtyWords = new Uint32Array(0);
-    /** E-202b: each tile's rectangle changed since its last upload (decalTileRects.js), taken when the tile is claimed. */
-    this.decalsTilesRect = new Int32Array(0);
-
-    // PIXI rendering
-    this.decalTileContainer = null; // Container for the decal tiles' meshes
+    this.decalsMaxMegabytes = 0;
+    // The tiles' pages, their table, slots and draw (decalPages.js); the stamp ring's records drawn into them
+    // (decalStamps.js); the GPU particles that land, stamped on the frame they land (gpuParticleLandings.js).
+    this.decalPages = new DecalPages(this);
+    this.decalStamps = new DecalStampPass(this, this.decalPages);
+    this.decalLandings = new GpuParticleLandings(this, this.decalPages);
+    this.decalTileContainer = null; // the tile draw's meshes, between the background and the entities
 
     // ========================================
     // LIGHTING SYSTEM
@@ -815,8 +856,6 @@ class PixiRenderer extends AbstractWorker {
     this._painter = null;
     this._lastDt = 1 / 60;
     this._deferredRenderQueueRelease = 0;
-    /** W21c: the decal premultiply kernel, on the decal memory the tiles live in. */
-    this._decalPremultiply = null;
     this.gpuCasterBatch = null;
   }
 
@@ -868,6 +907,9 @@ class PixiRenderer extends AbstractWorker {
     this._queueAnimClock = clockView ? clockView[0] : 0;
     // DX-GPUANIM phase 4: the GPU picks keyed sprites' frames at the clock this frame's were picked at.
     if (this._animClips !== null) this._animClips.setNow(this._queueAnimClock);
+    // N-684: the particles drawn with this frame's sprites are those its logic frames had emitted (particleLayers.js).
+    const particleClock = this.renderQueueParticleClockBuffers[bufferIdx];
+    this._queueParticleClock = particleClock.length !== 0 ? particleClock[0] : NaN;
     this._gpuQueueRead = this.gpuQueueBuffers ? this.gpuQueueBuffers[bufferIdx] : null;
   }
 
@@ -1006,9 +1048,6 @@ class PixiRenderer extends AbstractWorker {
   reportFPS() {
     // A paced tick did no work; like a pre-render skip, it leaves the last drawn frame's meters.
     if (this._pacedTick) return;
-    // E-198: Pixi's own step (without its wait for the queue), for the next wait's budget.
-    const own = this.stepTimeThisFrame - waitMeterMs();
-    if (own > 0) this._queueWaitStepMs = this._queueWaitStepMs === this._queueWaitStepMs ? this._queueWaitStepMs * 0.9 + own * 0.1 : own;
     // E-197: this frame drew the queue it consumed; its stamp, if newer than any drawn, is an input reaching the screen.
     if (this._queueStamp > 0 && this._latency !== null) this._lagMeter.note(this._queueStamp, stampNow(this._latency));
     if (this.stats) {
@@ -1021,8 +1060,7 @@ class PixiRenderer extends AbstractWorker {
       // The renderer never blocks on a sibling (it has no sync query API), so
       // WAIT_MS is 0 by construction; IDLE_MS is the real number.
       this._writeFrameMeters(RENDERER_STATS);
-      this.stats[RENDERER_STATS.DECAL_TILES_DIRTY] = this._decalTilesDirtyThisFrame;
-      this.stats[RENDERER_STATS.DECAL_TILES_UPLOADED] = this._decalTilesUploadedThisFrame;
+      if (this.decalsEnabled) this._writeDecalStats();
       let sceneryN = 0;
       const sc = this.scenery.layers;
       if (sc) {
@@ -1034,6 +1072,9 @@ class PixiRenderer extends AbstractWorker {
       this.stats[RENDERER_STATS.MESH_FILL_INSTANCES] = this.customLayers.meshFillInstancesThisFrame;
       this.stats[RENDERER_STATS.MESH_RT_DRAWS] = this.customLayers.meshRtDrawsThisFrame;
       this.stats[RENDERER_STATS.VISIBLE_PARTICLES] = this.particleLayers.drawn;
+      // DX-GPUDECO: the decorations drawn (every layer's, from their copy), always on: the performance panel's count.
+      this.visibleDecorationCount = this._countVisibleDecorations();
+      this.stats[RENDERER_STATS.VISIBLE_DECORATIONS] = this.visibleDecorationCount;
       if (this.collectDetailedStats) {
         this.stats[RENDERER_STATS.DRAW_CALLS] = this.drawCallCount;
 
@@ -1047,7 +1088,6 @@ class PixiRenderer extends AbstractWorker {
         this.stats[RENDERER_STATS.SPRITES_CREATED] = instancedBatchCount;
         this.stats[RENDERER_STATS.VISIBLE_SPRITES] = totalVisibleSprites;
         this.stats[RENDERER_STATS.DECORATION_SPRITES] = instancedBatchCount;
-        this.stats[RENDERER_STATS.VISIBLE_DECORATIONS] = this.visibleDecorationCount;
         this.stats[RENDERER_STATS.VISIBLE_ENTITIES] = this.visibleEntityCount;
         this.stats[RENDERER_STATS.ACTIVE_DECORATIONS] = DecorationPool.getActiveCount();
         this.stats[RENDERER_STATS.MSG_MS] = this.messageTimeThisFrame;
@@ -1071,6 +1111,14 @@ class PixiRenderer extends AbstractWorker {
       }
       if (this.stats.length > RENDERER_STATS.QUALITY_LEVEL) {
         this.stats[RENDERER_STATS.QUALITY_LEVEL] = this.renderQuality.governor.level;
+      }
+      if (this.stats.length > RENDERER_STATS.MAPS_LATE) {
+        this.stats[RENDERER_STATS.LIGHT_ROWS_AGE] = this._lightRowsAge;
+        this.stats[RENDERER_STATS.MAPS_LATE] = this.lightTick.mapsLate;
+      }
+      if (this.stats.length > RENDERER_STATS.LIGHT_ROWS_OLD) {
+        this.stats[RENDERER_STATS.LIGHT_MAP_FRAMES] = this._lightMapFrames;
+        this.stats[RENDERER_STATS.LIGHT_ROWS_OLD] = this._lightRowsOld;
       }
       this.stats[RENDERER_STATS.GPU_FPS] = this.currentFPS;
     }
@@ -1225,7 +1273,7 @@ class PixiRenderer extends AbstractWorker {
 
     if (this.decalTileContainer) {
       this._placeWorldCamera(this.decalTileContainer, zoom, cameraX, cameraY, rot);
-      this.decalTiles.cull(zoom, cameraX, cameraY, rot);
+      this.decalPages.cull(zoom, cameraX, cameraY, rot);
     }
 
     // Apply camera to custom layer meshes (non-shader layers only).
@@ -1336,10 +1384,9 @@ class PixiRenderer extends AbstractWorker {
       // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
       if (this.entitiesBatch.gbuf && this.entitiesBatch.keyed) {
         this.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
-          this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null,
-          DecorationComponent.owner || null);
+          this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null);
       }
-      this._prepareDecorations(this.entitiesBatch);
+      this._prepareDecorations(this.entitiesBatch, Layer.entitiesId, this._painter !== null);
       return this.entitiesBatch.upload(this._packQ, packOpts);
     };
     this._writeEntityGlow = (packOpts) => {
@@ -1366,6 +1413,8 @@ class PixiRenderer extends AbstractWorker {
    */
   _uploadSortedSprites(batch, q, opts, painter, keysU32, idxE, ne) {
     this._bindPixiPackWriters();
+    // DX-GPUDECO (design 9): the layer's decorations, merged into its keyed frame.
+    if (this._decoDraw !== null) this._prepareLayerDecorations(batch, !!painter);
     this._packBatch = batch;
     this._packQ = q;
     const spec = this._pixiLayerPack;
@@ -1415,7 +1464,7 @@ class PixiRenderer extends AbstractWorker {
     this._bindRenderQueueTo(q, this.renderQueueCount[0]);
     batch.keyedFrame = this.lastReadFrame;
     batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-    this._prepareDecorations(batch);
+    this._prepareDecorations(batch, Layer.entitiesId, this._painter !== null);
     return batch.commitKeyed(q, gpu, count, gpu.header[GPU_HDR_IXUP] | 0, gpu.header[GPU_HDR_IXUP_TEX] | 0,
       this.renderQueueMaxItems);
   }
@@ -1635,7 +1684,7 @@ class PixiRenderer extends AbstractWorker {
     const sorted = this._painter !== null && SpriteRenderer.zIndexUsers() > 0;
     writeGbufWords(
       batch.gbufData, n, order || null, keys, flags.length, flags, ShadowCaster.selfShadow || null,
-      sorted ? SpriteRenderer.zIndex : null, DecorationComponent.owner || null,
+      sorted ? SpriteRenderer.zIndex : null,
     );
     batch.commitGbuf(batch.gbufData, n);
   }
@@ -1805,6 +1854,7 @@ class PixiRenderer extends AbstractWorker {
       if (cl.uvFillBatch) cl.uvFillBatch.setAtlasSource(src);
     }
     this.particleLayers.setTextures(src);
+    if (this.decalsEnabled) this.decalStamps.setTextures(src);
     this._bindLutToBatches();
   }
 
@@ -1835,7 +1885,14 @@ class PixiRenderer extends AbstractWorker {
    */
   /**
    * E-203: the decorations' copy on the GPU (decorationCopy.js), made once with its GPU source (its header at least, a
-   * scene without decorations too), which every by-row batch binds.
+   * scene without decorations too), which every by-row batch binds: its slot and attach rows by whole texture rows, its
+   * parents' rows (DX-GPUDECO) by the span of texels written in a texture row (WebGL: texSubImage2D; WebGPU: a buffer
+   * range). Its rows must fit what the GPU binds (a load error otherwise): MAX_TEXTURE_SIZE on WebGL, the storage
+   * binding's rows (maxStorageBufferBindingSize / DECO_COPY_ROW_BYTES) on WebGPU; a renderer that reports neither (a
+   * test's) is not checked.
+   * DX-GPUDECO: with it, every decoration it draws (decorationGpuDraw.js), filed whole (the copy's rows were all written)
+   * where the keyed statics have a key for every pool slot (pre-render's emit lays them out past the entities in every
+   * scene with decorations).
    * @returns {DecorationCopy}
    */
   _decorationCopy() {
@@ -1852,23 +1909,56 @@ class PixiRenderer extends AbstractWorker {
       : {
           make: (bits, width, rows, label) => this._gpuRecordTexture().make(bits, width, rows, label),
           upload: (source, bits, width, rows, y0, count) => this._gpuRecordRowsGl(source, bits, width, rows, y0, count),
+          uploadSpan: (source, bits, width, rows, y, x0, texels) =>
+            this._gpuRecordSpanGl(source, bits, width, rows, y, x0, texels),
         };
-    this._decoCopy = new DecorationCopy(this.maxDecorations | 0, ops);
-    this._decoCopy.writeAll();
-    this._decoCopy.upload();
-    // E-203: the decorations it draws, filed whole (the copy's rows were all written), where the keyed statics have their
-    // keys (pre-render's emit lays them out past the entities).
-    if ((this.maxDecorations | 0) > 0 && this._decoKeyedSlots >= (this.maxDecorations | 0)) {
-      this._decoDraw = new DecorationGpuDraw(this.maxDecorations | 0, this.config?.worldWidth || 0, this.config?.worldHeight || 0);
-      this._decoDraw.elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
+    const entities = this.globalEntityCount | 0;
+    const limits = limitsOfRenderer(this.pixiApp?.renderer, this._useWebGpu);
+    const limit = limits === null ? 0
+      : this._useWebGpu ? Math.floor(limits.maxStorageBytes / DECO_COPY_ROW_BYTES) : limits.maxTextureSize;
+    if (limit > 0) assertDecorationCopyFits(decorationCopyTexRows(this.maxDecorations | 0, entities), limit);
+    const copy = new DecorationCopy(this.maxDecorations | 0, entities, ops);
+    this._decoCopy = copy;
+    copy.writeAll();
+    copy.upload();
+    const slots = this.maxDecorations | 0;
+    if (slots > 0) {
+      if (this._decoKeyedSlots < slots) {
+        throw new Error(`[PIXI WORKER] the keyed statics hold ${this._decoKeyedSlots} decoration keys for a pool of ${slots}: `
+          + 'every decoration is drawn from its copy against the entities\' keyed statics. An engine bug: report it.');
+      }
+      this._decoDraw = new DecorationGpuDraw(copy, this.config?.worldWidth || 0, this.config?.worldHeight || 0,
+        this.globalEntityCount | 0, Layer._spriteQueueBits, Layer.entitiesId);
       this._decoDraw.takeAll();
     }
-    return this._decoCopy;
+    return copy;
+  }
+
+  /**
+   * DX-GPUDECO: texels [x0, x0 + texels) of row y of a record texture (`width` texels wide, `rows` high) from `bits`:
+   * the decorations' copy sends its parents' rows so (DecorationCopy ops.uploadSpan).
+   */
+  _gpuRecordSpanGl(source, bits, width, rows, y, x0, texels) {
+    const renderer = this.pixiApp?.renderer;
+    const gl = renderer?.gl;
+    const texSys = renderer?.texture;
+    if (!gl || !texSys || texels <= 0 || y < 0 || y >= rows) return;
+    texSys.bind(source, this._gpuRecordTextureOps.unit);
+    const glSource = texSys.getGlSource(source);
+    // N-94: the active unit's binding goes back after the upload (see _uploadRgba32FloatGl).
+    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y, texels, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits, (y * width + x0) * 4);
+    gl.bindTexture(gl.TEXTURE_2D, prev);
   }
 
   /**
    * E-203: the frame's marked decorations into the copy, its clocks (the queue frame's sim clock) and the zoom's fade
-   * (pre-render's decorationZoomAlpha at this frame's zoom) into its header, and what changed up to the GPU.
+   * (pre-render's decorationZoomAlpha at this frame's zoom) into its header, and what changed up to the GPU; the draw
+   * files them again (their chunks, their runs) and owes their statics.
    */
   _stepDecorationCopy() {
     const pre = this.config?.preRender;
@@ -1877,19 +1967,20 @@ class PixiRenderer extends AbstractWorker {
       pre?.hideDecorationsAtZoom ?? PRE_RENDER_DEFAULTS.hideDecorationsAtZoom);
     this._decoCopy.takeMarks(this._queueAnimClock, fade);
     this._decoCopy.upload();
-    if (this._decoDraw !== null) this._decoDraw.takeChanged(this._decoCopy.changed, this._decoCopy.changedCount);
+    if (this._decoDraw !== null) {
+      this._decoDraw.takeChanged();
+      this._decoDraw.takeTints();
+    }
   }
 
   /**
-   * E-203: the world's decorations for the entities' keyed batch this frame: the statics their marks owe, written into
-   * its statics, and those in view gathered from their chunks (the particle worker's screen test's bounds: the view
-   * grown by the cull margin and the pool's reach, none while the zoom hides them), which its keyed frame merges into
-   * its stream.
-   * @param {object} batch
+   * E-203, DX-GPUDECO: the statics the decorations' marks owe (every live slot's, attached ones too), written into the
+   * entities' keyed statics, which every layer's batch shares; before any batch merges a decoration this frame.
    */
-  _prepareDecorations(batch) {
+  _flushDecorationStatics() {
     const draw = this._decoDraw;
-    if (draw === null || !batch.keyed) return;
+    const batch = this.entitiesBatch;
+    if (draw === null || batch === null || !batch.keyed) return;
     const t = this._decoTerms;
     t.keyBase = this._decoKeyBase;
     t.entities = this._decoKeyBase;
@@ -1905,19 +1996,85 @@ class PixiRenderer extends AbstractWorker {
       draw.takeAll();
     }
     draw.flushStatics(batch, t);
+  }
+
+  /**
+   * DX-GPUDECO: the parents' rows of the frame taken last into the copy (design 4: only a parent whose words changed is
+   * sent), lifted as the entities' batch lifts a row (its _poseLift), once that batch has drawn the frame: a frame it
+   * held (`held`: the frame before stays on screen) sends nothing, and the next frame it draws sends its own, so a
+   * parent's sprite and its decorations never come from different frames. A kept frame (SAME) is drawn: its rows go.
+   * @param {boolean} held
+   */
+  _writeDecorationParents(held) {
+    if (!this._parentsOwed) return;
+    this._parentsOwed = false;
+    const draw = this._decoDraw;
+    if (held || draw === null || this._decoCopy === null) return;
+    const batch = this.entitiesBatch;
+    if (draw.writeParents(this._decoCopy, batch !== null ? batch._poseLift : 0) > 0) this._decoCopy.upload();
+  }
+
+  /**
+   * E-203, DX-GPUDECO: the decorations of layer `layerId` (-1: none) for its keyed batch this frame: the world ones in
+   * view gathered from their chunks (the misc worker's screen test's bounds before: the view grown by the cull margin
+   * and the pool's reach, none while the zoom hides them) and its parents' runs, which its keyed frame merges into its
+   * stream; `sorted`: the layer's stream is in the painter's order.
+   * @param {object} batch
+   * @param {number} layerId
+   * @param {boolean} sorted
+   */
+  _prepareDecorations(batch, layerId, sorted) {
+    const draw = this._decoDraw;
+    if (draw === null || !batch.keyed) return;
+    const layer = draw.layer(layerId);
+    if (layer === null) {
+      batch.setDecorations(null, this._decoKeyBase, sorted, DecorationComponent.owner);
+      return;
+    }
     const fade = this._decoCopy.fade;
     const zoom = this._renderZoom || 1;
     if (!(fade > 0)) {
-      draw.clearGather();
+      layer.clearGather();
     } else {
       const b = calculateCameraScreenBounds(zoom, this._renderCameraX, this._renderCameraY, this.canvasWidth,
         this.canvasHeight, this.config?.preRender?.cullingRatio ?? PRE_RENDER_DEFAULTS.cullingRatio, this._decoBounds,
         this._renderCameraRot || 0);
       const m = DecorationPool.maxReach() * zoom;
-      draw.gather((b.minX - m + b.cameraOffsetX) / zoom, (b.minY - m + b.cameraOffsetY) / zoom,
+      layer.gather((b.minX - m + b.cameraOffsetX) / zoom, (b.minY - m + b.cameraOffsetY) / zoom,
         (b.maxX + m + b.cameraOffsetX) / zoom, (b.maxY + m + b.cameraOffsetY) / zoom, batch.capacity | 0);
     }
-    batch.setDecorations(draw, this._decoKeyBase, this._painter !== null, DecorationComponent.owner);
+    batch.setDecorations(layer, this._decoKeyBase, sorted, DecorationComponent.owner);
+  }
+
+  /**
+   * DX-GPUDECO (design 9): a custom sprite layer's decorations for its batch (_uploadSortedSprites): the layer found by
+   * its batch, none while it is hidden.
+   * @param {object} batch
+   * @param {boolean} sorted
+   */
+  _prepareLayerDecorations(batch, sorted) {
+    const list = this.customLayers.list;
+    let layerId = -1;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].batch === batch) {
+        layerId = list[i].layerId;
+        break;
+      }
+    }
+    this._prepareDecorations(batch, layerId >= 0 && layerIsVisible(layerId) ? layerId : -1, sorted);
+  }
+
+  /** DX-GPUDECO: the decorations the entities' batch and the custom layers' drew this frame (VISIBLE_DECORATIONS). */
+  _countVisibleDecorations() {
+    let n = 0;
+    const batch = this.entitiesBatch;
+    if (batch !== null && batch.mesh.visible) n += batch.decorationsDrawn;
+    const list = this.customLayers.list;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i].batch;
+      if (b && b.mesh.visible && layerIsVisible(list[i].layerId)) n += b.decorationsDrawn;
+    }
+    return n;
   }
 
   _animClipTable() {
@@ -2148,7 +2305,7 @@ class PixiRenderer extends AbstractWorker {
     if (!memory || !layout || !(layout.pixiTableByte >= 0)) return;
     // E-203: the decorations' statics keys, past the entities' (pre-render's emit lays them out for a keyed scene).
     this._decoKeyBase = layout.emit ? layout.emit.entities | 0 : 0;
-    this._decoKeyedSlots = decorationsOnGpu(layout, data.maxDecorations | 0) ? layout.emit.keyedDecorations | 0 : 0;
+    this._decoKeyedSlots = layout.emit ? layout.emit.keyedDecorations | 0 : 0;
     this._pixiGpuPack = await bindGpuPack(memory, {
       tableByte: layout.pixiTableByte,
       tableSlots: layout.pixiTableSlots | 0 || layout.tableSlots,
@@ -2230,7 +2387,6 @@ class PixiRenderer extends AbstractWorker {
           sendAll: this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI,
           gbufFlags: owner.gbuf && SpriteRenderer.gbufFlags ? SpriteRenderer.gbufFlags : null,
           gbufSelf: owner.gbuf && ShadowCaster.selfShadow ? ShadowCaster.selfShadow : null,
-          gbufOwner: owner.gbuf ? DecorationComponent.owner || null : null,
         },
       },
       arena: this._batchArena(n * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS)
@@ -2357,7 +2513,9 @@ class PixiRenderer extends AbstractWorker {
         // DX-ONEPATH: a keyed batch's statics as the GPU holds them, staged for a dense rewrite (a row a key), and its pose
         // records' copy for the scatter.
         + (keyed !== null ? (keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS : 0)
-        + (keyed !== null ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)),
+        + (keyed !== null ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)
+        // E-676: its opaque pass's rows (OPAQUE_KEYED_ROW_FLOATS a row on WebGL, fewer on WebGPU), copied and compared there.
+        + (keyed !== null ? maxItems * OPAQUE_KEYED_ROW_FLOATS : 0)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
@@ -2427,79 +2585,43 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * E-198: wait for pre-render's next queue (it notifies on publishFrame), at most the frame period less Pixi's own
-   * step and a millisecond, so the frame is still drawn on its vsync. Each frame drew the queue pre-render published a
-   * vsync earlier (Pixi starts before it publishes, about 2 ms in): waiting takes that frame off the input's way to the
-   * screen. The wait goes into WAIT_MS. A timeout (pre-render slower than the frame allows) turns the waits off for
-   * 2 frames, twice as many after each timeout in a row, at most QUEUE_WAIT_OFF_MAX (E-563 step 0: one late queue in
-   * Predator turned them off for 120, so 3 hiccups in 15 s drew 40 % of its frames a vsync late). Returns the ready
-   * frame after it.
+   * Swap to the oldest unread render queue. Pixi never waits for one (R-2869: each worker has the whole frame for its
+   * own work; Pixi draws the queue pre-render published a vsync earlier). Jumping to the newest skips a queue when
+   * pre-render wins the race of the same vsync, then repeats one the next frame. Backpressure keeps pre-render at most
+   * one queue ahead, so the older slot is still intact.
+   * Returns whether a new frame was consumed.
    */
-  _waitForQueue(readyFrame) {
-    const frame = this.frameNumber | 0;
-    const now = performance.now();
-    const last = this._queueWaitLastStart;
-    this._queueWaitLastStart = now;
-    if (last === last) {
-      const gap = now - last;
-      if (gap > 0 && gap < 100) {
-        const est = this._queueWaitPeriodMs;
-        // N-171: a gap that spans several vsyncs (a paced tick, a frame run long) is that many periods; averaged in
-        // whole it stretched the period, and the next budgets with it, after every lost frame.
-        const vsyncs = est === est ? (gap / est + 0.5) | 0 : 1;
-        this._queueWaitPeriodMs = est === est ? est * 0.9 + (gap / (vsyncs > 1 ? vsyncs : 1)) * 0.1 : gap;
-      }
+  /**
+   * The queue frame consumeNextRenderQueue takes next: the newest pre-render published (with backpressure, the one after
+   * the last taken), or 0 when none is newer than the last taken.
+   * @returns {number}
+   */
+  _nextQueueFrame() {
+    let readyFrame = Atomics.load(this.renderQueueSync, 0);
+    if (this._queueBackpressure && this.lastReadFrame > 0 && readyFrame > this.lastReadFrame + 1) {
+      readyFrame = this.lastReadFrame + 1;
     }
-    if (frame < this._queueWaitOffUntil) return readyFrame;
-    const period = this._queueWaitPeriodMs === this._queueWaitPeriodMs ? this._queueWaitPeriodMs : 1000 / 60;
-    const step = this._queueWaitStepMs === this._queueWaitStepMs ? this._queueWaitStepMs : period;
-    const budget = period - step - 1;
-    if (!(budget > 0.5)) return readyFrame;
-    const timeout = budget > period * 0.75 ? period * 0.75 : budget;
-    const r = Atomics.wait(this.renderQueueSync, 0, readyFrame, timeout);
-    const waited = performance.now() - now;
-    addWaitMs(waited);
-    noteWaitEnd(waited, timeout);
-    // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period (about
-    // 15 ms), so a queue a little past the budget is taken: turning the waits off for it cost liquidFunQueryStressScene
-    // its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).
-    if (r === 'timed-out') {
-      const off = this._queueWaitBackoff > 0 ? this._queueWaitBackoff * 2 : 2;
-      this._queueWaitBackoff = off < QUEUE_WAIT_OFF_MAX ? off : QUEUE_WAIT_OFF_MAX;
-      this._queueWaitOffUntil = frame + this._queueWaitBackoff;
-    } else {
-      this._queueWaitBackoff = 0;
-    }
-    return Atomics.load(this.renderQueueSync, 0);
+    return readyFrame > this.lastReadFrame && readyFrame > 0 ? readyFrame : 0;
   }
 
   /**
-   * Swap to the oldest unread render queue. Pixi never waits (but see _waitForQueue, E-198).
-   * Pre-render publishes ~2 ms into the same vsync pixi reads in. Jumping to
-   * the newest skips a queue when it wins that race, then repeats one the next
-   * frame. Backpressure keeps pre-render at most one queue ahead, so the older
-   * slot is still intact.
-   * Returns whether a new frame was consumed.
+   * N-687: queue frame `frame`'s light poses (its buffer's list, which pre-render does not write again until the frame is
+   * taken and handed back) into the lights' columns, once a frame.
+   * @param {number} frame
    */
+  _takeLightPoses(frame) {
+    if (this._lightPoseLists.length === 0 || frame === this._lightPoseFrame) return;
+    takeMeshPoseList(this._lightPoseLists[(frame - 1) & 1], frame, this._lightQueueStamp, this._lightQueuePose);
+    this._lightPoseFrame = frame;
+  }
+
   consumeNextRenderQueue() {
     this._deferredRenderQueueRelease = 0;
     if (!this.renderQueueSync) return false;
     const started = this.collectDetailedStats ? performance.now() : 0;
-    let readyFrame = Atomics.load(this.renderQueueSync, 0);
-    // E-198: every worker wakes on the vsync together (runFramePhase: within 0.2 ms), so the queue out at this frame's
-    // start is the one pre-render published a vsync earlier. Wait for this vsync's, and draw it (the older one unread
-    // is skipped, once: from then on each frame draws the queue of its own vsync).
-    let waitedNew = false;
-    if (this._queueWait && this.lastReadFrame > 0) {
-      const after = this._waitForQueue(readyFrame);
-      waitedNew = after > readyFrame;
-      readyFrame = after;
-    }
-    if (!waitedNew && this._queueBackpressure && this.lastReadFrame > 0 && readyFrame > this.lastReadFrame + 1) {
-      readyFrame = this.lastReadFrame + 1;
-    }
+    const readyFrame = this._nextQueueFrame();
     let consumedNewFrame = false;
-    if (readyFrame > this.lastReadFrame && readyFrame > 0) {
+    if (readyFrame > 0) {
       consumedNewFrame = true;
       const readBufferIndex = (readyFrame - 1) & 1;
       this._setReadBuffer(readBufferIndex);
@@ -2509,9 +2631,21 @@ class PixiRenderer extends AbstractWorker {
         if (layer.sortKeyU32ByBuf) layer.sortKeyU32 = layer.sortKeyU32ByBuf[readBufferIndex];
       }
       this._latchPose(false, this.renderQueuePoseReady ? this.renderQueuePoseReady[0] : 0);
+      // E-661: the pose frame this queue frame draws from (and the one before it) stays Pixi's until the next queue
+      // frame: physics skips a publish into its slots (posePublishBlocked, src/util/poseSlots.js).
+      if (this._poseReadyFrame > 0 && this.poseSync !== null && this.poseSync.length > POSE_SYNC.RENDERER_HELD) {
+        Atomics.store(this.poseSync, POSE_SYNC.RENDERER_HELD, this._poseReadyFrame);
+      }
       // N-138: before the buffer goes back to pre-render.
       if (this._meshPoseLists.length !== 0) {
         takeMeshPoseList(this._meshPoseLists[readBufferIndex], readyFrame, this._meshQueueStamp, this._meshQueuePose);
+      }
+      // N-687: the lights' poses too, unless the early part of the frame took them already (_lightBeforeQueue).
+      this._takeLightPoses(readyFrame);
+      // DX-GPUDECO: and the parents of the attached decorations, whose rows go into the copy once the frame is drawn.
+      if (this._parentPoseLists.length !== 0 && this._decoDraw !== null) {
+        this._decoDraw.takeParents(this._parentPoseLists[readBufferIndex]);
+        this._parentsOwed = true;
       }
       this.customLayers.snapshotComputePose();
       this.lastReadFrame = readyFrame;
@@ -2531,6 +2665,114 @@ class PixiRenderer extends AbstractWorker {
     }
     if (started) this.queueTimeThisFrame = performance.now() - started;
     return consumedNewFrame;
+  }
+
+  /**
+   * LW-6: the light frame this frame draws: the newest light slot the lighting worker published, held (lightSlotAcquire)
+   * so the worker writes the other one, until _giveLightSlotBack (LW-7: as soon as the reads are done; never held across
+   * frames). The rows' age is the queue frame drawn minus the one the slot was made from. The empty slot before the first
+   * publish.
+   */
+  _takeLightSlot() {
+    if (this._lightTaken !== 0) this._giveLightSlotBack();
+    const taken = lightSlotAcquire(this._lightState, 0);
+    this._lightTaken = taken;
+    if (taken === 0) {
+      this._lightRead = this._lightEmpty;
+      this._lightRowsFrame = 0;
+      this._lightRowsAge = 0;
+      return;
+    }
+    const read = this._lightSlotViews[lightSlotOf(taken)];
+    this._lightRead = read;
+    this._lightRowsFrame = read.header[LIGHT_HDR_FRAME];
+    this._lightRowsAge = this.lastReadFrame - this._lightRowsFrame;
+  }
+
+  /**
+   * LW-6: the light slot this frame held goes back to the lighting worker. LW-7: what a redraw of the maps after the
+   * sprites reads of it (the header, the stamp lights) is kept first, and read from then on (_lightKept); its rows stay in
+   * the GPU buffers the maps' draw filled.
+   */
+  _giveLightSlotBack() {
+    const taken = this._lightTaken;
+    if (taken === 0) return;
+    this._lightTaken = 0;
+    keepLightSlot(this._lightKept, this._lightRead);
+    this._lightRead = this._lightKept;
+    lightSlotRelease(this._lightState, 0, lightSlotOf(taken));
+  }
+
+  /**
+   * LW-7: the light's work before Pixi takes the queue (consumeNextRenderQueue), on the camera last drawn: this frame's
+   * halves planned (lightTick.plan, for the queue frame after the last one drawn). On a maps' frame the light slot is
+   * taken, and when it holds a pack the maps were not drawn from yet, made from a queue frame no newer than the one after
+   * the last one drawn (the order rule, lightTick.takeMapsEarly: the frame to draw is not known yet, but it is that one or
+   * newer), the lamps' tiles are planned and the maps drawn (fitted
+   * around that camera with the follow margin), then the slot given back; otherwise it goes back at once and the maps
+   * wait until after the sprites. On a light's frame whose maps stand, the lights in view and their data are packed
+   * (prepareLightEarly). A lockstep step, a scene without a queue, and the frames before the first camera do all of it
+   * after the queue, as before.
+   */
+  _lightBeforeQueue(resuming) {
+    this._lightRowsFrame = 0;
+    if (!this.lightingEnabled) return;
+    const lighting = this.lighting;
+    lighting.lightPrepared = false;
+    const tick = this.lightTick;
+    tick.plan(this.lastReadFrame + 1, resuming);
+    if (this._injectedDeltaTime > 0 || !this.renderQueueSync || !this._cameraInitialized) return;
+    // N-687: the light poses of the queue frame this frame will take, when it is out already, for the light data packed
+    // here. One published after this is taken with the frame (a frame late here, never ahead).
+    const next = this._nextQueueFrame();
+    if (next > 0) this._takeLightPoses(next);
+    if (tick.planMaps) {
+      if (!this.shadowsEnabled) {
+        // No maps to draw: done.
+        tick.takeMapsEarly(0, this.lastReadFrame);
+      } else {
+        // The casted-shadows layer hidden: the late part clears the maps (shadowMaps.update), as before.
+        if (!this.shadowMaps.drawsEarly()) return;
+        this._takeLightSlot();
+        const fresh = lightSlotSerial(this._lightTaken) !== this._lightMapsSerial;
+        if (!fresh || !tick.takeMapsEarly(this._lightRowsFrame, this.lastReadFrame)) {
+          this._giveLightSlotBack();
+          return;
+        }
+        this._lightMapsSerial = lightSlotSerial(this._lightTaken);
+        this.uploadTextureLookupIfNeeded();
+        if (lighting.lightingShader !== null && this._lampMapOn) {
+          const started = this.collectDetailedStats ? performance.now() : 0;
+          this.lampMap.readTiles();
+          if (started) this.lightsTimeThisFrame += performance.now() - started;
+        }
+        this.drawFrameShadows(true, true, false);
+        this._giveLightSlotBack();
+      }
+    }
+    if (tick.planLight) {
+      const started = this.collectDetailedStats ? performance.now() : 0;
+      lighting.prepareLightEarly();
+      if (started) this.lightsTimeThisFrame += performance.now() - started;
+    }
+  }
+
+  /**
+   * LW-6: this frame's lights in view into the light's list (lighting.visibleLightsData), from the queue frame's camera
+   * with preRender.cullingRatio's margin (VisibleLights: pre-render's list, made here); with walls, without the lamps the
+   * lighting worker has not swept yet (PixiLighting.holdUnsweptLamps: held dark until their walls are known).
+   * @param {number} [marginPx] world px past the view on each side (LW-7: the early part's, from the last camera drawn)
+   */
+  _collectVisibleLights(marginPx = 0) {
+    const list = this.lighting.visibleLightsData;
+    if (list === null) return;
+    const camera = this._lightCamera;
+    camera[0] = this._renderZoom;
+    camera[1] = this._renderCameraX;
+    camera[2] = this._renderCameraY;
+    camera[3] = this._renderCameraRot || 0;
+    this._visibleLights.collect(list, camera, this.canvasWidth, this.canvasHeight, this.cameraData !== null, null, marginPx);
+    if (this.lighting.wallRowsOn) this.lighting.holdUnsweptLamps(list);
   }
 
   shouldDrawFrameLockedPasses(consumedNewFrame, resuming) {
@@ -2673,16 +2915,27 @@ class PixiRenderer extends AbstractWorker {
     if (started) this.miscTimeThisFrame += performance.now() - started;
   }
 
-  drawFrameShadows(drawMaps = true) {
+  /**
+   * The frame's shadow maps (shadowMaps.update). LW-7: `early`, drawn before the queue is taken, around the camera last drawn;
+   * `again`, drawn after the sprites a second time this frame (the camera left the early one), from the copy kept of the
+   * light slot and the rows the first draw sent to the GPU.
+   */
+  drawFrameShadows(drawMaps = true, early = false, again = false) {
     const started = this.collectDetailedStats ? performance.now() : 0;
-    this.shadowMaps.update(drawMaps);
-    if (started) this.shadowsTimeThisFrame = performance.now() - started;
+    this.shadowMaps.update(drawMaps, early, again);
+    if (started) this.shadowsTimeThisFrame += performance.now() - started;
   }
 
   drawFrameSprites() {
     const started = this.collectDetailedStats ? performance.now() : 0;
     const sortBefore = this.sortTimeThisFrame;
+    // DX-GPUDECO: the decorations' statics first (every layer's batch reads them), then the frame; the parents' rows of
+    // the frame go into the copy once the entities' batch has drawn it (a frame it held keeps the rows it drew with).
+    this._flushDecorationStatics();
+    const batch = this.entitiesBatch;
+    const heldBefore = batch !== null ? batch.keyedCounts.framesHeld : 0;
     this.updateSpritesFromRenderQueue();
+    this._writeDecorationParents(batch !== null && batch.keyedCounts.framesHeld !== heldBefore);
     if (started) {
       this.spritesTimeThisFrame = performance.now() - started - (this.sortTimeThisFrame - sortBefore);
       this._lastUploadMs = this.spritesTimeThisFrame;
@@ -3017,11 +3270,7 @@ class PixiRenderer extends AbstractWorker {
       this._newQueueThisFrame = 0;
       return;
     }
-    const consumedNewFrame = this.consumeNextRenderQueue();
-    this._newQueueThisFrame = consumedNewFrame ? 1 : 0;
-
-    this._decalTilesDirtyThisFrame = 0;
-    this._decalTilesUploadedThisFrame = 0;
+    this._newQueueThisFrame = 0;
     this.lightsTimeThisFrame = 0;
     this.shadowsTimeThisFrame = 0;
     this.spritesTimeThisFrame = 0;
@@ -3039,6 +3288,11 @@ class PixiRenderer extends AbstractWorker {
     // the frame throws, in the finally.
     this._frameEncoder.beginFrame();
     try {
+      // LW-7: the light's work that needs no queue frame (the maps from the light slot, the lights' data), before one is
+      // taken; the slot goes back as soon as it is read (the finally below gives back one a throw left held).
+      this._lightBeforeQueue(resuming);
+      const consumedNewFrame = this.consumeNextRenderQueue();
+      this._newQueueThisFrame = consumedNewFrame ? 1 : 0;
       // E-595: renderer.atlasMipmapFilter written while the game runs (Scene.config): the atlas restyled for this frame.
       const atlasMipmapFilter = RendererControl.atlasMipmapFilter;
       if (atlasMipmapFilter !== null && atlasMipmapFilter !== this.atlasMipmapFilter) {
@@ -3051,10 +3305,7 @@ class PixiRenderer extends AbstractWorker {
       this.particleLayers.update();
       this.syncLayerAlphaFromSharedState();
       this.syncLayerPresentationFromSharedState();
-      // N-518: the decal tiles go up after the queue wait. Before it (E-339, with a flush) the scan and the claims ran
-      // while the particle worker stamped the tiles, and both paid: decals stress renderer 0.93 -> 1.10 ms and particle
-      // 1.98 -> 2.10 ms, drawn on the GTX 1650 (the flush alone cost nothing).
-      this.decalTiles.update();
+      if (this.decalsEnabled) this._drawDecals();
       if (this.shouldDrawFrameLockedPasses(consumedNewFrame, resuming)) {
         this.syncLayerResolutionFromSharedState();
         this.uploadTextureLookupIfNeeded();
@@ -3063,12 +3314,40 @@ class PixiRenderer extends AbstractWorker {
         // DX-LIGHTTICK: which halves of the light this frame does (lighting.updateInterval: both every frame at 1).
         const tick = this.lightTick;
         tick.begin(this.lastReadFrame, resuming);
+        // LW-7: the maps after the sprites (drawMapsLate): those the early part did not draw, from the slot taken now, as
+        // LW-6 did; and those it drew around a camera this frame left, drawn again from the copy kept of the slot and the
+        // rows the GPU holds (no take).
+        let mapsLate = tick.drawMaps && tick.drawMapsLate;
+        const again = mapsLate && tick.drawMapsAgain;
+        if (mapsLate && !again) {
+          this._takeLightSlot();
+          if (this._lightRowsFrame > this.lastReadFrame) {
+            // The order rule: rows made from a queue frame newer than this one (the lighting worker packed the next while
+            // this frame ran) are not drawn with its sprites: the maps it has stand, and the next frame draws both.
+            this._giveLightSlotBack();
+            this._lightRowsFrame = 0;
+            mapsLate = false;
+            tick.forceNext();
+          } else {
+            this._lightMapsSerial = lightSlotSerial(this._lightTaken);
+          }
+        }
+        // LW-8: the maps drawn from rows older than the two frames the lighting worker runs behind.
+        if (tick.drawMaps && this._lightRowsFrame > 0) {
+          this._lightRowsAge = this.lastReadFrame - this._lightRowsFrame;
+          this._lightMapFrames++;
+          if (this._lightRowsAge > 2) this._lightRowsOld++;
+        }
         this._lightComputedThisFrame = tick.drawLight && this.lightingEnabled ? 1 : 0;
-        this.lighting.drawFrameLights(tick.drawLight, tick.drawMaps);
+        // The light data the early part packed stands when the maps stand and the camera stayed within the margin.
+        const prepared = this.lighting.lightPrepared && !mapsLate && !tick.earlyLeft;
+        this.lighting.drawFrameLights(tick.drawLight, mapsLate, prepared);
         // E-191: the sprites first, so a keyed frame's statics texture and instances are this frame's when the sun's
         // shadow pass draws them.
         this.drawFrameSprites();
-        this.drawFrameShadows(tick.drawMaps);
+        // LW-7: drawn early, the maps stand (their counts kept); drawn late, the slot goes back right after.
+        this.drawFrameShadows(mapsLate, false, again);
+        this._giveLightSlotBack();
         this.drawFrameCustomLayers();
         this.lighting.renderLightingToTexture(tick);
         this.glowLayer.draw();
@@ -3076,11 +3355,44 @@ class PixiRenderer extends AbstractWorker {
       this.applyLayerVisibility();
       this.presentStage();
       this._frameEncoder.endFrame();
+      // DX-GPUDECALS: the margin's next page, made after the present so no frame waits on it.
+      if (this.decalsEnabled) this.decalPages.afterPresent();
       if (paced) this._framePacer.submitted();
     } finally {
       this._frameEncoder.endFrame();
+      this._giveLightSlotBack();
       this.releaseRenderQueueIfHeld();
     }
+  }
+
+  /**
+   * DX-GPUDECALS: the frame's decals, before any pass draws the floor: the stamp ring drained into the pages' instances,
+   * the GPU particles' landings read (their calls' tiles claimed, the landing table written), the page table's new words
+   * sent, then each page with stamps drawn into (its landings, then the ring's stamps), and a save's readback advanced.
+   */
+  _drawDecals() {
+    this.decalStamps.drain();
+    this.decalLandings.update(this.particleLayers._clock);
+    this.decalPages.flush();
+    this.decalPages.renderStamps();
+    this.decalPages.poll();
+  }
+
+  /** DX-GPUDECALS: the decals' counts of the last frame into the renderer's stats. */
+  _writeDecalStats() {
+    const stats = this.stats;
+    const pages = this.decalPages;
+    const stamps = this.decalStamps;
+    stats[RENDERER_STATS.DECAL_STAMPS] = stamps.stampsDrawn;
+    stats[RENDERER_STATS.DECAL_STAMPS_DROPPED] = stamps.stampsDropped;
+    stats[RENDERER_STATS.DECAL_LANDING_CANDIDATES] = this.decalLandings.candidates;
+    stats[RENDERER_STATS.DECAL_PAGES] = pages.pageCount;
+    stats[RENDERER_STATS.DECAL_PAGES_STAMPED] = pages.pagesStamped;
+    stats[RENDERER_STATS.DECAL_PAGES_IN_FRAME] = pages.pagesMadeInFrame;
+    stats[RENDERER_STATS.DECAL_TILES] = pages.tileCount;
+    stats[RENDERER_STATS.DECAL_TILES_DRAWN] = pages.tilesDrawn;
+    stats[RENDERER_STATS.DECAL_TILES_RECYCLED] = pages.tilesRecycled;
+    stats[RENDERER_STATS.DECAL_MB] = pages.megabytes;
   }
 
   /**
@@ -3331,6 +3643,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       return;
     }
     if (msg === 'liquidFunCleared') return;
+    // DX-GPUDECALS: a save's readback of the decal pages, a load's tiles into them.
+    if (onDecalSaveMessage(this, data)) return;
     if (msg === 'loseGpuForTest') {
       this._loseGpuForTest(data.restoreAfterMs);
       return;
@@ -3945,6 +4259,12 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     const shaders = this._engineShaders;
     // E-177: the keyed statics scatter's program (_scatterStaticsGl; compiled and linked here, as on its first call).
     if (batch !== null && batch.keyed && renderer.gl) this._staticsScatterGl = createStaticsScatterGl(renderer.gl);
+    // DX-GPUDECALS: the landings' programs (gpuParticleLandings.js), which the first call that stays on the floor made:
+    // Predator's renderer waited for their link in play.
+    if (this.decalsEnabled && this.particleLayers.batches.length > 0) {
+      this.decalLandings.landingProgram();
+      this.decalLandings.stampProgram();
+    }
     // DX-FACES, DX-GBUF, DX-UNSHADED: the light's passes over the entities (_renderFaceMap, _renderUnshaded).
     if (batch !== null && this.lightingEnabled) {
       const maps = this.assets.atlasMapsSource ?? this.lighting.emptyMapsSource();
@@ -4001,15 +4321,19 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     const pipelines = renderer.pipeline;
     if (!this._useWebGpu || typeof pipelines?.weedPipelineAhead !== 'function') return;
     const builds = [];
-    const ahead = (mesh, shader, geometry, surface, blendMode) => {
-      if (!mesh || !shader?.gpuProgram || !geometry || !surface) return;
+    /** The pipeline of a draw of `geometry` by `program` in `state` into `surface`. */
+    const build = (geometry, program, state, surface) => {
       const target = renderer.renderTarget.getRenderTarget(surface);
       // As a pass's start makes it (GpuRenderTargetAdaptor.startRenderPass): the depth is part of the pipeline's key.
       if ((target.stencil || target.depth) && !target.depthStencilAttachment) target.ensureDepthStencilTexture();
+      const built = pipelines.weedPipelineAhead(geometry, program, state, undefined, target);
+      if (built !== null) builds.push(built);
+    };
+    const ahead = (mesh, shader, geometry, surface, blendMode) => {
+      if (!mesh || !shader?.gpuProgram || !geometry || !surface) return;
       // Pixi's mesh pipe sets the state's blend mode from the mesh's (its parents' where it inherits) at each draw.
       mesh.state.blendMode = blendMode;
-      const built = pipelines.weedPipelineAhead(geometry, shader.gpuProgram, mesh.state, undefined, target);
-      if (built !== null) builds.push(built);
+      build(geometry, shader.gpuProgram, mesh.state, surface);
     };
     const canvas = renderer.view?.renderTarget ?? null;
     const glowOnCanvas = this._lightGlowAdd && this.spriteGlowMesh !== null && this.spriteGlowMesh.parent === this.pixiApp.stage;
@@ -4023,14 +4347,22 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       for (let i = 0; i < opaque.length; i++) {
         const v = opaque[i];
         if (!canvas || !v.shader?.gpuProgram) continue;
-        const target = renderer.renderTarget.getRenderTarget(canvas);
-        if ((target.stencil || target.depth) && !target.depthStencilAttachment) target.ensureDepthStencilTexture();
         if (v.state.blend) v.state.blendMode = blendMode;
-        const built = pipelines.weedPipelineAhead(v.geometry, v.shader.gpuProgram, v.state, undefined, target);
-        if (built !== null) builds.push(built);
+        build(v.geometry, v.shader.gpuProgram, v.state, canvas);
       }
     }
     this.particleLayers.buildPipelinesAhead(ahead, canvas, this.lighting.lightingRT);
+    // E-660: the decals' draws: the tiles on the canvas, and into the pages the erases, the ring's stamps and, with a GPU
+    // particle layer that leaves decals, the landings' (their pass into a ring's landing table, their stamp lists). The
+    // pages and the tables are made as the first decal and the first call that stays need them: stand-ins of their
+    // formats, released once the builds are asked for.
+    if (this.decalsEnabled && canvas) {
+      const landings = this.particleLayers.batches.some((batch) => batch.decals);
+      this.decalPages.buildPipelinesAhead(build, canvas, drawnBlendMode(this.decalTileContainer), (page) => {
+        this.decalStamps.buildPipelinesAhead(build, page);
+        if (landings) this.decalLandings.buildPipelinesAhead(build, page);
+      });
+    }
     // The light pass draws its mesh as the render's root (normal blending) into its target.
     if (this.lighting.lightingMesh && this.lighting.lightingRT) {
       ahead(this.lighting.lightingMesh, this.lighting.lightingMesh.shader, this.lighting.lightingMesh.geometry, this.lighting.lightingRT, 'normal');
@@ -4082,10 +4414,10 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this._readRendererConfig(data);
     this._bindRendererViews(data);
     this._loadAssets(data);
-    const decalBind = this._initDecals(data);
+    this._initDecals(data);
     this._initRenderQueue(data);
     this._initCastedShadows(data);
-    await this._bindKernels(data, decalBind);
+    await this._bindKernels(data);
     this._initEntitiesLayer();
     this._initLighting(data);
     this._initSun();
@@ -4155,7 +4487,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this._ySort = ySortEnabled(this._ySortMode);
     const preCfg = this.config.preRender || {};
     this._queueBackpressure = this.config.debug?.preRenderBackpressure !== false;
-    this._queueWait = rendererConfig.waitForQueue !== false;
     const spritePipe = resolveSpritePipeline({
       ySort: this._ySortMode,
       packGpuSprites: preCfg.packGpuSprites,
@@ -4173,11 +4504,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
 
     // mipmaps, atlasScaleMode and N-271's pixel snap: read at boot, before any program or atlas source was made.
 
-    const maxDecalUploads = rendererConfig.maxDecalTileUploadsPerFrame;
-    this.maxDecalTileUploadsPerFrame =
-      Number.isFinite(maxDecalUploads) && maxDecalUploads > 0
-        ? maxDecalUploads
-        : RENDERER_DEFAULTS.maxDecalTileUploadsPerFrame;
   }
 
   /**
@@ -4195,6 +4521,20 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this._meshPoseLists = [bindMeshPoseList(meshPoses[0], cap), bindMeshPoseList(meshPoses[1], cap)];
       this._meshQueueStamp = new Int32Array(n);
       this._meshQueuePose = new Float32Array(n * MESH_POSE_FLOATS);
+    }
+    const lightPoses = data.buffers.lightPoseLists;
+    if (lightPoses && lightPoses.length === 2) {
+      const cap = data.buffers.lightPoseCapacity | 0;
+      const n = this.globalEntityCount | 0;
+      this._lightPoseLists = [bindMeshPoseList(lightPoses[0], cap), bindMeshPoseList(lightPoses[1], cap)];
+      this._lightQueueStamp = new Int32Array(n);
+      this._lightQueuePose = new Float32Array(n * MESH_POSE_FLOATS);
+    }
+    // DX-GPUDECO (C2): the parents' lists, taken with their queue frame as the mesh poses are.
+    const parentPoses = data.buffers.parentPoseLists;
+    if (parentPoses && parentPoses.length === 2) {
+      const cap = data.buffers.parentPoseCapacity | 0;
+      this._parentPoseLists = [bindParentPoseList(parentPoses[0], cap), bindParentPoseList(parentPoses[1], cap)];
     }
     // Note: DecorationComponent is automatically initialized by AbstractWorker.initializeCommonBuffers()
     this.maxDecorations = data.maxDecorations || 0;
@@ -4233,50 +4573,30 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /**
-   * N-256 PW-2, initialize's step: the blood decal grid (SAB tiles): its views and sprites. @returns {Promise|null} its
-   * premultiply kernel's bind
+   * N-256 PW-2, initialize's step: the decals (DX-GPUDECALS): the grid's numbers, the tile draw's container, the pages
+   * (made as stamps need them), the stamp pass over the ring AbstractWorker bound, and the landings.
    */
   _initDecals(data) {
-    // ========================================
-    // BLOOD DECAL SPLAT GRID - Initialize (SAB tiles, not TileMap background)
-    // ========================================
-    // Its kernel binds with the others, below.
-    let decalBind = null;
-    if (data.decals && data.decals.enabled) {
-      this.decalsEnabled = true;
-      this.decalsTileSize = data.decals.tileSize; // World units per tile
-      this.decalsTilePixelSize = data.decals.tilePixelSize; // Actual texture pixels
-      this.decalsResolution = data.decals.resolution; // Resolution multiplier
-      this.decalsTilesX = data.decals.tilesX;
-      this.decalsTilesY = data.decals.tilesY;
-      this.decalsTotalTiles = data.decals.totalTiles;
-
-      // Create typed array views over SharedArrayBuffers
-      // W21c: dirty tiles premultiplied by decalPremultiply.wasm, on the decal memory the tiles live in.
-      if (!data.decals.memory || !data.decals.memoryLayout) throw new Error('decals without the decal memory (installDecalMemory)');
-      decalBind = bindDecalPremultiply(data.decals.memory, data.decals.memoryLayout).then((kernel) => {
-        this._decalPremultiply = kernel;
-      });
-      this.decalsTilesDirty = new Uint8Array(data.decals.tilesDirty);
-      this._decalDirtyWords = new Uint32Array(data.decals.tilesDirty, 0, data.decals.tilesDirty.byteLength >> 2);
-      this.decalsTilesRect = new Int32Array(data.decals.tilesRect);
-
-      // Create decal tile container (renders between background and entities). E-175: a render group, so the camera
-      // moving it each frame moves the group's transform, not every tile's, and its batches are kept until a tile changes.
-      this.decalTileContainer = new PIXI.Container({ isRenderGroup: true });
-      this._registerLayerDisplayObject('decals', this.decalTileContainer);
-
-      // E-552: the tiles' program and their slots (the chunks come with the first stamped tiles)
-      this.decalTiles.create();
-
-      // Add decal tile container to stage
-      this.pixiApp.stage.addChild(this.decalTileContainer);
-
-      debugWorkerLog(
-        `PIXI WORKER: decal decals enabled - ${this.decalsTilesX}×${this.decalsTilesY} tiles (${this.decalsTileSize}px world, ${this.decalsTilePixelSize}px texture @ ${this.decalsResolution}x)`
-      );
-    }
-    return decalBind;
+    const decals = data.decals;
+    if (!decals || !decals.enabled) return;
+    this.decalsEnabled = true;
+    this.decalsTileSize = decals.tileSize;
+    this.decalsTilePixelSize = decals.tilePixelSize;
+    this.decalsResolution = decals.resolution;
+    this.decalsTilesX = decals.tilesX;
+    this.decalsTilesY = decals.tilesY;
+    this.decalsTotalTiles = decals.totalTiles;
+    this.decalsMaxMegabytes = Number.isFinite(decals.maxMegabytes) && decals.maxMegabytes > 0 ? decals.maxMegabytes : 0;
+    // E-175: a render group, so the camera moving it each frame moves the group's transform, not every tile's. It is
+    // drawn between the background and the entities.
+    this.decalTileContainer = new PIXI.Container({ isRenderGroup: true });
+    this._registerLayerDisplayObject('decals', this.decalTileContainer);
+    this.decalPages.create();
+    this.decalStamps.create();
+    this.pixiApp.stage.addChild(this.decalTileContainer);
+    debugWorkerLog(
+      `PIXI WORKER: decals on the GPU - ${this.decalsTilesX}×${this.decalsTilesY} tiles (${this.decalsTileSize}px world, ${this.decalsTilePixelSize}px texels @ ${this.decalsResolution}x)`
+    );
   }
 
   /**
@@ -4312,6 +4632,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
         this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
         this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
+        this.renderQueueParticleClockBuffers[bufIdx] = camViews && camViews.particleClock ? camViews.particleClock : EMPTY_F64;
       }
 
       // Set initial read buffer (frame 0 uses buffer 0)
@@ -4324,6 +4645,26 @@ UPDATE LIGHTING (NO ZOOM SCALING)
           createGpuQueueViews(data.gpuQueue.dataB, caps, data.gpuQueue.dataBByte | 0),
         ];
         this._gpuQueueRead = this.gpuQueueBuffers[0];
+        // LW-3: the light slots the shadow rows come in (with shadows; the empty slot names the caps, which the lamps'
+        // map plans by, and is read until the first publish).
+        this._lightEmpty = emptyLightSlotViews(caps);
+        const at = data.renderQueueLayout ? data.renderQueueLayout.lightSlots || null : null;
+        const memory = data.renderQueueMemory || null;
+        this._lightSlotViews = at !== null && memory !== null
+          ? [createLightSlotViews(memory.buffer, caps, at.aByte), createLightSlotViews(memory.buffer, caps, at.bByte)]
+          : [this._lightEmpty, this._lightEmpty];
+        this._lightState = at !== null && memory !== null
+          ? new Int32Array(memory.buffer, at.stateByte, LIGHT_STATE_WORDS)
+          : new Int32Array(LIGHT_STATE_WORDS);
+        this._lightRead = this._lightEmpty;
+        // LW-7: the copy of a slot given back, sized as the slots' stamp lights.
+        this._lightKept = keptLightSlotViews(caps);
+        this._lightTaken = 0;
+        this._lightRowsFrame = 0;
+        this._lightRowsAge = 0;
+        this._lightMapsSerial = -1;
+        this._lightMapFrames = 0;
+        this._lightRowsOld = 0;
         debugWorkerLog(`PIXI WORKER: GPU queues ready (sprites ${caps.maxSprites}, stamp ${caps.maxStamp})`);
       }
 
@@ -4353,12 +4694,11 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /** N-256 PW-2, initialize's step: the worker's kernels, bound together (SST-2). */
-  async _bindKernels(data, decalBind) {
-    // The worker's kernels, which do not depend on each other, bound together (SST-2): the decals' premultiply, the entity
-    // batch's pack and sort, the MESH layers' corners (initializeCustomLayers takes this bind). loadMark: each bind's
-    // 'kernel' marks come from wasmKernel.js.
+  async _bindKernels(data) {
+    // The worker's kernels, which do not depend on each other, bound together (SST-2): the entity batch's pack and sort,
+    // the MESH layers' corners (initializeCustomLayers takes this bind). loadMark: each bind's 'kernel' marks come from
+    // wasmKernel.js.
     await Promise.all([
-      decalBind,
       this.renderQueueEnabled ? this._bindPixiGpuPack(data) : null,
       this.renderQueueEnabled ? this._bindPainterRadix(data) : null,
       this.meshLayers.bindMemory(data),
@@ -4415,9 +4755,15 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this.lightingEnabled = true;
       this._groundScaleY = cameraFloorScaleY(this.config);
       this._groundInvScaleY = 1 / this._groundScaleY;
-      this.lighting.visibleLightsData = data.buffers.visibleLightsData
-        ? new Uint32Array(data.buffers.visibleLightsData)
-        : null;
+      // LW-6: the lights in view are this worker's own list ([count, entity...], lighting.maxLights of them).
+      const listCap = Math.max(1, lightingConfig.maxLights | 0);
+      this._visibleLights.bind({
+        cap: listCap,
+        query: [LightEmitter],
+        cullingRatio: this.config.preRender?.cullingRatio ?? PRE_RENDER_DEFAULTS.cullingRatio,
+        warnLabel: '[RENDERER]',
+      });
+      this.lighting.visibleLightsData = new Uint32Array(listCap + 1);
       this.lightingResolution = lightingConfig.resolution || 1.0;
       this._configLightingResolution = this.lightingResolution;
       // DX-BARRIOS: a px of height rises the camera's heightScaleY; faces have no switch: the light pass reads the face map
@@ -4462,7 +4808,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this._facesOn = true;
         if (this.entitiesBatch) this.entitiesBatch.floorCoverOn = true;
       }
-      // OL-4: walls (lighting.walls) read by this pass: pre-render's rows and their texture, and the G-buffer, since a
+      // OL-4: walls (lighting.walls) read by this pass: the lighting worker's rows and their texture, and the G-buffer, since a
       // wall's own pixels are told by their entity's id.
       const wallRows = data.visibilityPolygons;
       if (wallRows && wallRows.enabled && wallRows.rowsA && wallRows.rowsB) {
@@ -4611,6 +4957,11 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this.pixiApp = null;
     PIXI.GlProgram.weedMade = null;
     setTwinFormat(undefined);
+    // DX-GPUDECALS: the pages, the page table, the stamps' and the landings' buffers and targets, while the renderer
+    // that made them is still there.
+    this.decalLandings.destroy();
+    this.decalStamps.destroy();
+    this.decalPages.destroy();
     if (app !== null) app.destroy(false, { children: true });
   }
 

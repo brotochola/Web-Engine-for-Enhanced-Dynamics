@@ -46,6 +46,7 @@ import { FACING_FROM, FACING_MIN_SPEED } from '../core/facingColumns.js';
 import { Camera } from '../core/camera.js';
 import { Tween } from '../core/tween.js';
 import { GpuParticleFollow } from '../core/gpuParticleFollow.js';
+import { Time } from '../core/timeScale.js';
 import { applyChains, applyFixtures, applyMeshes, applyTweens } from '../core/save/worldBufferSave.js';
 import { EntityRestorePlan, rowRestore } from '../core/save/entitySaveSnapshot.js';
 import { spawnPinsByIndex } from '../core/save/spawnPins.js';
@@ -70,6 +71,9 @@ import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.
 import { Ray } from '../core/ray.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { Box2d } from '../core/box2d.js';
+import {
+  bindQueryRingSab, postQueryRingFrame, queryHookByType, queryRingHasAnswers, queryRingHits, takeQueryRingAnswers,
+} from '../box2d/box2dQueryRing.js';
 import { IMPACT_FLOATS, bindImpactRing } from '../util/impactRing.js';
 import {
   LIST_UPDATE_DESPAWN, bindListUpdateRing, listUpdateRecordOffset, listUpdatesPending, listUpdatesRead,
@@ -276,6 +280,8 @@ class LogicWorker extends AbstractWorker {
     super(selfRef);
     // E-197: the input stamp this frame acts on (published by afterUpdate, once the frame's work is out).
     this._latencyActing = 0;
+    // N-684: the sim clock this frame runs at (read as update starts), published by afterUpdate as logicDone.
+    this._frameSimMs = new Float64Array(1);
     // E-219: wait for main's frame of this vsync before reading inputs (logic.waitForInput; beforeUpdate).
     this._inputWait = false;
     this._inputWaitOffUntil = 0;
@@ -395,6 +401,7 @@ class LogicWorker extends AbstractWorker {
     this._onContactRingEvent = this._onContactRingEvent.bind(this);
     this._onHitRingEvent = this._onHitRingEvent.bind(this);
     this._onJointBreakRingEvent = this._onJointBreakRingEvent.bind(this);
+    this._onPhysicsQueryAnswer = this._onPhysicsQueryAnswer.bind(this);
     this._onMessageEvent = this._onMessageEvent.bind(this);
     // N-507: one held record of the hold's ring (its state is Messages', with this realm's send queue).
     this._onHeldFastEvent = this._onHeldFastEvent.bind(this);
@@ -413,6 +420,10 @@ class LogicWorker extends AbstractWorker {
     this.box2dJointBreakRingI32 = null;
     this.box2dJointBreakCursor = 0;
     this.useBox2dJointBreaks = false;
+    // DX-QUERYHOOK: this worker's ring of physics queries answered a frame later (msg box2dReady, when a type defines
+    // onPhysicsQuery), and the hits its answers hand the hook.
+    this.useQueryRing = false;
+    this._queryHits = queryRingHits();
 
     // Screen visibility tracking (for onScreenEnter/Exit lifecycle methods)
     // Track previous frame's visibility state to detect transitions
@@ -594,7 +605,7 @@ class LogicWorker extends AbstractWorker {
     }
 
     if (data.impactBuffer) {
-      // N-129: the impacts the particle worker publishes (impactRing.js), read from where this worker stopped.
+      // N-129: the impacts the misc worker publishes (impactRing.js), read from where this worker stopped.
       const maxImpacts = data.config?.bullet?.maxImpactsPerFrame ?? 64;
       this._impactRing = bindImpactRing(data.impactBuffer, maxImpacts);
       this._impactData = this._impactRing.data;
@@ -738,6 +749,7 @@ class LogicWorker extends AbstractWorker {
         resolveStaticHooks(this.staticHooks, EntityClass, entityType, GameObject);
         this.gotShotMethodByType[entityType] = definesMethodBelow(EntityClass, GameObject, 'onGotShot') ? 1 : 0;
         Tween.endHookByType[entityType] = definesHook(EntityClass, GameObject, 'onTweenEnd') ? 1 : 0;
+        queryHookByType[entityType] = definesHook(EntityClass, GameObject, 'onPhysicsQuery') ? 1 : 0;
 
         // Pre-computed typed array of all entity indices for this class
         // Uses Uint16 since max entities = 65535 (fits in 16 bits)
@@ -1396,8 +1408,16 @@ class LogicWorker extends AbstractWorker {
   }
 
   afterUpdate() {
-    if (this.workerIndex === 0 && this._latency !== null) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
-    // E-198: this worker's frame is out; physics may be waiting for every logic worker's, asleep on the bell (N-146).
+    if (this._latency !== null) {
+      if (this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
+      // N-684: this frame is out at the clock it ran at: what its ticks moved, and the particles its followers emitted
+      // there, are written (before the frame chain's add below, which orders them for a reader that loads it first).
+      const done = this._latency.logicDone;
+      if (this.workerIndex < done.length) done[this.workerIndex] = this._frameSimMs[0];
+    }
+    // DX-QUERYHOOK: the physics queries this frame asked go to physics, which answers them between its steps.
+    if (this.useQueryRing) postQueryRingFrame(this.frameNumber);
+    // E-198: this worker's frame is out; spatial may be waiting for every logic worker's, asleep on the bell (E-328).
     const chain = this._frameChain;
     if (chain !== null) {
       Atomics.add(chain, 0, 1);
@@ -1409,9 +1429,9 @@ class LogicWorker extends AbstractWorker {
   update(deltaTime, dtRatio, resuming) {
     // DX-GUARDS E2 (debug build): once a second, a field first written after onSpawned.
     auditFields(firstActiveInstance);
+    // N-684: the clock this frame runs at (afterUpdate publishes it once the frame is out).
+    Time.readSimNowInto(this._frameSimMs, 0);
     Tween.tick(deltaTime, this.workerIndex, this.totalLogicWorkers);
-    // DX-GPFOLLOW: this worker's particle emitters that follow an entity (ParticleEmitter.follow), into its own ring.
-    GpuParticleFollow.tick();
     this._latchDisplayPose();
 
     // Reset stats for this frame
@@ -1430,7 +1450,7 @@ class LogicWorker extends AbstractWorker {
       Box2d.beginFrame();
     }
 
-    // Bullet impacts from particle_worker (SAB poll, no message): every one published since this worker's last read,
+    // Bullet impacts from misc_worker (SAB poll, no message): every one published since this worker's last read,
     // each once, however the two workers' frames fall (N-129).
     if (this._impactRing !== null) this._pollImpacts();
 
@@ -1465,6 +1485,9 @@ class LogicWorker extends AbstractWorker {
       this.systemsExecutedThisFrame++;
     }
 
+    // DX-QUERYHOOK: the physics queries this worker asked a frame before (or two), each to its entity's onPhysicsQuery.
+    if (this.useQueryRing && queryRingHasAnswers()) takeQueryRingAnswers(this._onPhysicsQueryAnswer, this);
+
     // Entity messages sent since the last frame: sendFast's and the engine's records, then send()'s copies.
     if (Messages.enabled) {
       const w = this.workerIndex;
@@ -1477,8 +1500,8 @@ class LogicWorker extends AbstractWorker {
     // Count active entities while processing
     let activeCount = 0;
 
-    // DETERMINISTIC MODULO: Each worker processes entities where (idx % totalWorkers === workerIndex)
-    // Applied per-type to maintain fair load distribution
+    // Each logic worker ticks its own block of each type's active list (logicBlockRange: contiguous, disjoint, the
+    // whole list between them), type by type so the load splits evenly.
     const totalWorkers = this.totalLogicWorkers;
     const myIndex = this.workerIndex;
 
@@ -1728,6 +1751,12 @@ class LogicWorker extends AbstractWorker {
     if (this.entitiesProcessedThisFrame > 0) {
       this.systemsExecutedThisFrame++; // Entity tick system executed
     }
+
+    // DX-GPFOLLOW: this worker's particle emitters that follow an entity (ParticleEmitter.follow), into its own ring.
+    // N-684: after the ticks, at the place this frame moved each entity to and at this frame's clock, as the page's run
+    // after its update (at the frame's start they emitted at the last frame's place with this frame's clock); out before
+    // afterUpdate publishes the frame's clock, at which pre-render's frame that draws these poses draws them.
+    GpuParticleFollow.tick();
 
     // ========================================
     // PHASE 3: SEND LIST UPDATES TO LOGIC0 (non-logic0 workers)
@@ -2317,7 +2346,7 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * Process bullet impact events from particle_worker.
+   * Process bullet impact events from misc_worker.
    * Partitioned by targetId % totalWorkers - each worker processes impacts for its entities. N-129: an entity pinned
    * to a worker (forceProcessOnLogicWorker) is shot on that worker, the one that ticks it and runs its other callbacks
    * (_runsCallbacksOf); the modulo sent it to another, whose instance of it is not the one that ticks.
@@ -2335,7 +2364,7 @@ class LogicWorker extends AbstractWorker {
     if (pending > ring.slots || pending < 0) {
       if (!this._impactsLostWarned) {
         this._impactsLostWarned = true;
-        console.warn(`[logic] ${pending - ring.slots} bullet impacts lost: this worker fell more than ${ring.slots} impacts behind the particle worker`);
+        console.warn(`[logic] ${pending - ring.slots} bullet impacts lost: this worker fell more than ${ring.slots} impacts behind the misc worker`);
       }
       from = (end - ring.slots) | 0;
     }
@@ -2527,6 +2556,27 @@ class LogicWorker extends AbstractWorker {
       } catch (error) {
         this._entityThrew(error, entityB, 'onJointBreak');
       }
+    }
+  }
+
+  /**
+   * DX-QUERYHOOK: one answer of this worker's query ring (its hits already in this._queryHits): the entity's
+   * onPhysicsQuery(requestId, count, hits), the static form with no instance (E-528). None when the entity despawned
+   * (or its slot was reused) since it asked: its life moved.
+   */
+  _onPhysicsQueryAnswer(entity, life, requestId, count) {
+    if (Transform.active[entity] !== 1 || Transform.life[entity] !== life) return;
+    const type = Transform.entityType[entity];
+    const onPhysicsQuery = this.staticHooks.onPhysicsQuery[type];
+    try {
+      if (onPhysicsQuery !== null) {
+        onPhysicsQuery.call(this._entityClassByType[type], entity, requestId, count, this._queryHits);
+      } else {
+        const obj = this.gameObjects[entity] ?? this._makeInstance(entity);
+        if (obj) obj.onPhysicsQuery(requestId, count, this._queryHits);
+      }
+    } catch (error) {
+      this._entityThrew(error, entity, 'onPhysicsQuery');
     }
   }
 
@@ -4027,6 +4077,10 @@ class LogicWorker extends AbstractWorker {
           this.box2dHitRingF32 = null;
           this.useBox2dHits = false;
         }
+        // DX-QUERYHOOK: this worker's own ring of the physics queries answered a frame later.
+        bindQueryRingSab(data.queryRingSab || null, this.workerIndex);
+        this.useQueryRing = !!data.queryRingSab;
+        this._queryHits = queryRingHits();
         if (data.jointBreakSab) {
           bindJointBreakRing(data.jointBreakSab);
           this.box2dJointBreakRingI32 = new Int32Array(data.jointBreakSab);

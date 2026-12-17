@@ -329,13 +329,15 @@
           fatalError: fatalErrorText(),
           wasmRan: { spatialPublish: Boolean(scene.spatialPublish) },
           // Phase 4: the block of Box2D's memory the render-queue regions sit in, or null (separate memories).
-          box2dBlock: scene.box2dBlock ? { byte: scene.box2dBlock.byte, bytes: scene.box2dBlock.bytes, inBlock: scene.renderQueueMemory?.memory === scene.box2dBlock.memory, bodies: (scene.renderQueueMemory?.layout.collect?.bodyPoseAByte ?? -1) >= 0, spatial: Boolean(scene.spatialPublish) && scene.spatialPublish.memory === scene.box2dBlock.memory } : null,
+          box2dBlock: scene.box2dBlock ? { byte: scene.box2dBlock.byte, bytes: scene.box2dBlock.bytes, inBlock: scene.renderQueueMemory?.memory === scene.box2dBlock.memory, bodies: (scene.renderQueueMemory?.layout.collect?.bodyPoseBytes?.[0] ?? -1) >= 0, spatial: Boolean(scene.spatialPublish) && scene.spatialPublish.memory === scene.box2dBlock.memory } : null,
           // The published poses read back where they live: a body whose pose never lands reads as not live.
           publishedPose: publishedPoseCheck(scene),
           // Entities with a published neighbour row (spatial's output, where logic reads it).
           neighborRows: neighborRowsCheck(scene),
           // A stress scene's own probe (what its code path did: messageStormScene's deliveries and road), or null.
           sceneProbe: typeof scene.benchProbe === 'function' ? scene.benchProbe() : null,
+          // The GPU the renderer drew on ({ backend, name, vendor, kind }): runCapacity's summary names it.
+          gpu: scene.gpu ? { ...scene.gpu } : null,
           worldWidth: config.worldWidth,
           worldHeight: config.worldHeight,
           warmupMs: config.warmupMs,
@@ -461,6 +463,18 @@
           SceneClass.config[key] = { ...(SceneClass.config[key] || {}), fixedFps: sceneFixedFps };
         }
       }
+      // ?physicsWorkers=<n> sets physics.numberOfPhysicsWorkers (Box2D's solver threads, the
+      // physics worker among them) and ?spatialWorkers=<n> spatial.numberOfSpatialWorkers, over the scene's own: fewer
+      // engine threads than cores, to see whether the workers that start together on the vsync share cores (R-2869).
+      const chainQuery = new URLSearchParams(location.search);
+      const physicsWorkersKey = Number(chainQuery.get('physicsWorkers'));
+      if (physicsWorkersKey > 0) {
+        SceneClass.config.physics = { ...(SceneClass.config.physics || {}), numberOfPhysicsWorkers: physicsWorkersKey | 0 };
+      }
+      const spatialWorkersKey = Number(chainQuery.get('spatialWorkers'));
+      if (spatialWorkersKey > 0) {
+        SceneClass.config.spatial = { ...(SceneClass.config.spatial || {}), numberOfSpatialWorkers: spatialWorkersKey | 0 };
+      }
 
       await cleanupCurrentGame();
 
@@ -535,6 +549,9 @@
       }
       stopSampling();
       session.startSnapshot = session.reader.snapshot(performance.now(), { totals: true });
+      // HOW_WE_MEASURE tool 9: the runner reads the browser's process CPU at the window's start and end (a binding it
+      // exposes on Chromium; absent elsewhere). Not awaited: the read lands a few ms into the window.
+      if (typeof globalThis.__weedProcessCpuMark === 'function') globalThis.__weedProcessCpuMark('begin');
       session.sampleSnapshots = [];
       session.sampleTimer = setInterval(() => {
         if (!session) return;
@@ -550,6 +567,7 @@
       }
       stopSampling();
       stopSeries();
+      if (typeof globalThis.__weedProcessCpuMark === 'function') await globalThis.__weedProcessCpuMark('end');
 
       const endSnapshot = session.reader.snapshot(performance.now(), { totals: true });
       const startSnapshot = session.startSnapshot || endSnapshot;

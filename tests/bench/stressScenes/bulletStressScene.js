@@ -29,6 +29,9 @@ const BULLETS = (() => {
   }
 })();
 
+/** Each of the 8 drivers' shots a tick: 180 at the default 40 000, in proportion to the pool. */
+const SPAWN_PER_TICK = Math.round((180 * BULLETS) / 40000);
+
 /** ?props=N (default 240): the shapes inside the walls. 8 000 circles and boxes are a crowd, many in each grid cell. */
 const PROPS = (() => {
   try {
@@ -81,6 +84,10 @@ export class BulletStressScene extends Scene {
       maxVisibleRenderables: BULLETS + Math.max(2000, PROPS),
     },
     lighting: { enabled: false },
+    // The scene's own setting (a top-level key the engine does not read). Every logic worker reads its config, and a
+    // driver's tick moves between the three logic workers, where a spawn config reaches only the worker that set the
+    // spawn up: BulletStressDriver takes its rate from here.
+    bulletStress: { spawnPerTick: SPAWN_PER_TICK },
   };
 
   static assets = {
@@ -145,7 +152,7 @@ export class BulletStressScene extends Scene {
     }
 
     for (let s = 0; s < 8; s++) {
-      BulletStressDriver.spawn({ seed: SEED + s * 97, spawnPerTick: Math.round((180 * BULLETS) / 40000) });
+      BulletStressDriver.spawn({ seed: SEED + s * 97, spawnPerTick: SPAWN_PER_TICK });
     }
 
     Camera.centerOn(WORLD_W * 0.5, WORLD_H * 0.5);

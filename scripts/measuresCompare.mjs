@@ -65,11 +65,15 @@ function doubtOf(frames) {
 export function compareScenes(mx, sx, my, sy) {
   const rows = [];
   const same = mx.file !== undefined && mx.file === my.file;
+  // A measure of a revision before the misc worker's rename names it 'particle' (tests/bench/workerKinds.mjs; inlined:
+  // the page imports this file alone).
+  const workersOf = (s) => Object.fromEntries(Object.entries(s.workers).map(([worker, w]) => [worker === 'particle' ? 'misc' : worker, w]));
   for (const [scene, ax] of Object.entries(mx.scenes)) {
     const ay = my.scenes[scene];
     if (!ay) continue;
-    for (const [worker, wx] of Object.entries(ax.workers)) {
-      const wy = ay.workers[worker];
+    const yWorkers = workersOf(ay);
+    for (const [worker, wx] of Object.entries(workersOf(ax))) {
+      const wy = yWorkers[worker];
       if (!wy) continue;
       const kinds = new Set(Object.keys(wx).map((vm) => mx.vms[vm]?.machine));
       for (const machine of kinds) {

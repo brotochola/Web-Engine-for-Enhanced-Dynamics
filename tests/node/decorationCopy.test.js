@@ -3,6 +3,9 @@
 // every setter by pool id and on the facade; marks from several threads at once are each taken once; a frame without
 // changes writes and sends nothing; the copy goes up by texture row, a run of rows at a time, made on the first send and
 // released by destroy (and made again after it); the clock bases move rows to the newer base a share a frame.
+// DX-GPUDECO: the attach and parents regions each start on a texture row of their own, and the header names them; an
+// attached slot's row holds its local place and its flags, its attach texel its parent + 1 and its offset; writeParent
+// writes only what changed and the parents rows go up as spans (WebGL uploadSpan, WebGPU one range a run of rows).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
@@ -11,8 +14,14 @@ import { DecorationComponent } from '../../src/components/decorationComponent.js
 import { Decoration } from '../../src/core/decoration.js';
 import { DecorationMarks, decorationMarkWords } from '../../src/core/decorationMarks.js';
 import { DecorationPool } from '../../src/core/decorationPool.js';
-import { DECO_COPY_TEX_SLOTS, DECO_REBASE_SHARE, DecorationCopy } from '../../src/render/decorationCopy.js';
-import { DECO_COPY, DECO_COPY_WORDS, DECO_SWAY_BASE_BIT, DECO_SWAY_REBASE_MS, decoSwayFacing } from '../../src/render/decorationGpuSway.js';
+import {
+  DECO_COPY_ROW_BYTES, DECO_COPY_TEX_SLOTS, DECO_COPY_TEX_WIDTH, DECO_REBASE_SHARE, DecorationCopy, assertDecorationCopyFits,
+  decorationCopyTexRows,
+} from '../../src/render/decorationCopy.js';
+import {
+  DECO_ATTACH, DECO_ATTACHED, DECO_COPY, DECO_COPY_WORDS, DECO_HEAD, DECO_INHERIT, DECO_PARENT, DECO_SWAY_BASE_BIT,
+  DECO_SWAY_REBASE_MS, decoSwayFacing,
+} from '../../src/render/decorationGpuSway.js';
 import { SWAY_IMPULSE, SWAY_LOOP, SWAY_OFF } from '../../src/util/decorationSway.js';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 
@@ -30,8 +39,23 @@ function fakeOps() {
     upload(source, bits, width, rows, y0, count) {
       ops.sends.push([y0, count]);
     },
+    spans: [],
+    uploadSpan(source, bits, width, rows, y, x0, texels) {
+      ops.spans.push([y, x0, texels]);
+    },
   };
   return ops;
+}
+
+/** A WebGPU device's side of the copy: a storage buffer and the byte ranges written to it. */
+function fakeGpu() {
+  const gpu = { made: 0, released: 0, writes: [] };
+  gpu.makeBuffer = () => {
+    gpu.made++;
+    return { destroy: () => gpu.released++ };
+  };
+  gpu.writeRange = (source, bits, byteOffset, bytes) => gpu.writes.push([byteOffset, bytes]);
+  return gpu;
 }
 
 /** The row of slot i as the copy holds it, and its words checked against the columns. */
@@ -51,7 +75,7 @@ function assertRow(copy, i) {
 
 test('every change a game makes marks its slot, and the copy follows', () => {
   buildPoolScene({ decorations: 3000, world: [8000, 6000] });
-  const copy = new DecorationCopy(3000, null);
+  const copy = new DecorationCopy(3000);
   copy.takeMarks(1000);
   const taken = () => {
     copy.takeMarks(1000);
@@ -68,14 +92,13 @@ test('every change a game makes marks its slot, and the copy follows', () => {
   const setters = [
     (i) => Decoration.setPosition(i, 300, 400), (i) => Decoration.setX(i, 1), (i) => Decoration.setY(i, 2),
     (i) => Decoration.setScaleX(i, 2), (i) => Decoration.setScaleY(i, 2), (i) => Decoration.setScale(i, 3),
-    (i) => Decoration.setAlpha(i, 0.5), (i) => Decoration.setTint(i, 0xff0000), (i) => Decoration.setAnchorX(i, 0.2),
+    (i) => Decoration.setAnchorX(i, 0.2),
     (i) => Decoration.setAnchorY(i, 0.3), (i) => Decoration.setInnerZ(i, 3), (i) => Decoration.setFaceNormal(i, 0, 1, 0),
-    (i) => Decoration.setFaceHeight(i, 12), (i) => Decoration.setTextureId(i, 0), (i) => Decoration.setOffsetX(i, 4),
+    (i) => Decoration.setFaceHeight(i, 12), (i) => Decoration.setTextureId(i, 1), (i) => Decoration.setOffsetX(i, 4),
     (i) => Decoration.setOffsetY(i, 5), (i) => Decoration.setSortOffsetY(i, 6), (i) => Decoration.setSkew(i, 0, 0),
     (i) => Decoration.setSway(i, false), (i) => Decoration.setSwayAmplitude(i, 0.2), (i) => Decoration.setSwayFrequency(i, 3),
     (i) => Decoration.impulseSway(i, 0.3, 1), (i) => Decoration.setRotation(i, 0.5), (i) => Decoration.setBaseRotation(i, 0.6),
     (i) => Decoration.setBaseRotCS(i, 0, 1), (i) => Decoration.setLocalPosition(i, 1, 1),
-    (i) => { Decoration.get(i).alpha = 0.25; }, (i) => { Decoration.get(i).tint = 0x00ff00; },
     (i) => { Decoration.get(i).x = 50; }, (i) => { Decoration.get(i).scaleX = 1.5; }, (i) => { Decoration.get(i).rotation = 1; },
     (i) => { Decoration.get(i).sway = true; }, (i) => { Decoration.get(i).swayAmplitude = 0.05; },
     (i) => { Decoration.get(i).sortOffsetY = 2; }, (i) => Decoration.get(i).setSkew(0.1, 0), (i) => Decoration.get(i).setFaceNormal(1, 0, 0),
@@ -84,6 +107,22 @@ test('every change a game makes marks its slot, and the copy follows', () => {
     set(out[1]);
     assert.deepEqual(taken(), [out[1]], `setter ${k}: ${set}`);
     assertRow(copy, out[1]);
+  }
+  // DX-GPUDECO: an alpha or a tint alone marks the slot's tint word (DecorationMarks.takeTints), not its row; the value
+  // the column holds already marks nothing.
+  const tints = new Uint32Array(3000);
+  const tinted = () => Array.from(tints.subarray(0, DecorationMarks.takeTints(tints)));
+  const tintSetters = [
+    (i) => Decoration.setAlpha(i, 0.5), (i) => Decoration.setTint(i, 0xff0000),
+    (i) => { Decoration.get(i).alpha = 0.25; }, (i) => { Decoration.get(i).tint = 0x00ff00; },
+  ];
+  tinted();
+  for (const [k, set] of tintSetters.entries()) {
+    set(out[1]);
+    assert.deepEqual(taken(), [], `tint setter ${k}: no row`);
+    assert.deepEqual(tinted(), [out[1]], `tint setter ${k}: its tint word`);
+    set(out[1]);
+    assert.deepEqual(tinted(), [], `tint setter ${k} again, the same value: nothing`);
   }
 
   Decoration.despawn(out[0]);
@@ -103,7 +142,7 @@ test('every change a game makes marks its slot, and the copy follows', () => {
 
 test('an impulse starts on the sim clock; its row counts from the copy\'s base', () => {
   buildPoolScene({ decorations: 64 });
-  const copy = new DecorationCopy(64, null);
+  const copy = new DecorationCopy(64);
   copy.takeMarks(5000);
   const i = Decoration.spawn({ x: 1, y: 1 });
   Decoration.impulseSway(i, 0.3, 1);
@@ -153,7 +192,7 @@ test('the copy goes up by texture row, in runs, made on the first send and made 
   const slots = DECO_COPY_TEX_SLOTS * 6;
   buildPoolScene({ decorations: slots, world: [8000, 6000] });
   const ops = fakeOps();
-  const copy = new DecorationCopy(slots, ops);
+  const copy = new DecorationCopy(slots, 0, ops);
   copy.takeMarks(0);
   copy.upload();
   assert.equal(ops.made, 1, 'made with every row');
@@ -171,18 +210,161 @@ test('the copy goes up by texture row, in runs, made on the first send and made 
   assert.equal(ops.released, 2);
 
   // WebGPU: a storage buffer, its written rows' byte ranges.
-  const gpu = { made: 0, released: 0, writes: [] };
-  gpu.makeBuffer = () => {
-    gpu.made++;
-    return { destroy: () => gpu.released++ };
-  };
-  gpu.writeRange = (source, bits, byteOffset, bytes) => gpu.writes.push([byteOffset, bytes]);
-  const onGpu = new DecorationCopy(slots, gpu);
+  const gpu = fakeGpu();
+  const onGpu = new DecorationCopy(slots, 0, gpu);
   onGpu.upload();
   onGpu.writeRow(DECO_COPY_TEX_SLOTS * 2 + 3);
   onGpu.upload();
   const rowBytes = DECO_COPY_TEX_SLOTS * DECO_COPY_WORDS * 4;
+  assert.equal(rowBytes, DECO_COPY_ROW_BYTES);
   assert.deepEqual(gpu.writes, [[2 * rowBytes, rowBytes]]);
+  onGpu.destroy();
+  assert.deepEqual([gpu.made, gpu.released], [1, 1]);
+});
+
+test('DX-GPUDECO: the attach and parents regions each start on a texture row, and the header names them', () => {
+  // 3 000 slots: the header and slot rows 3 (3 001 rows of 1 024), the attach region 2 (3 000 texels of 2 048), the
+  // parents region 5 (5 000 entities, 10 000 texels).
+  assert.equal(decorationCopyTexRows(3000, 5000), 10);
+  assert.equal(decorationCopyTexRows(0, 0), 1, 'the header alone');
+  assert.equal(decorationCopyTexRows(1023, 1024), 1 + 1 + 1);
+  assert.equal(decorationCopyTexRows(1024, 1025), 2 + 1 + 2);
+  const copy = new DecorationCopy(3000, 5000);
+  assert.equal(copy.texRows, 10);
+  assert.equal(copy.u.length, 10 * DECO_COPY_TEX_WIDTH * 4);
+  assert.equal(copy.u[DECO_HEAD.ATTACH_AT], 3 * DECO_COPY_TEX_WIDTH, 'the attach region after the slot rows');
+  assert.equal(copy.u[DECO_HEAD.PARENTS_AT], 5 * DECO_COPY_TEX_WIDTH, 'the parents region after the attach rows');
+  assert.equal(copy.attachWordAt(7), (3 * DECO_COPY_TEX_WIDTH + 7) * 4);
+  assert.equal(copy.parentWordAt(7), (5 * DECO_COPY_TEX_WIDTH + 14) * 4);
+  // The header's clocks and fade leave the region words as they are.
+  copy.takeMarks(1234, 0.5);
+  assert.equal(copy.u[DECO_HEAD.ATTACH_AT], 3 * DECO_COPY_TEX_WIDTH);
+  assert.equal(copy.u[DECO_HEAD.PARENTS_AT], 5 * DECO_COPY_TEX_WIDTH);
+  assert.equal(copy.f[DECO_HEAD.FADE], 0.5);
+
+  assert.doesNotThrow(() => assertDecorationCopyFits(10, 16384));
+  assert.doesNotThrow(() => assertDecorationCopyFits(2048, 2048));
+  assert.throws(() => assertDecorationCopyFits(10, 8), /needs 10 texture rows of 2048 texels.*holds 8/);
+  assert.throws(() => assertDecorationCopyFits(1, 1024), /holds 1024/, 'narrower than a texture row');
+  // WebGPU: a storage buffer's binding size in texture rows.
+  assert.throws(() => assertDecorationCopyFits(10, (9 * DECO_COPY_ROW_BYTES) / DECO_COPY_ROW_BYTES), /holds 9/);
+});
+
+test('DX-GPUDECO: an attached slot holds its local place and flags, its attach texel its parent and offset', () => {
+  buildPoolScene({ decorations: 64, entities: 16, maxAttached: 4 });
+  const ops = fakeOps();
+  const copy = new DecorationCopy(64, 16, ops);
+  copy.takeMarks(1000);
+  copy.upload();
+  const a = Decoration.spawn({ parent: 3, localX: 5.5, localY: -6, offsetX: 1.5, offsetY: -2, rotation: 0.3, sway: true, swayAmplitude: 0.1 });
+  const b = Decoration.spawn({ parent: 7, localX: 1, localY: 2, inheritParentRotation: false });
+  const w = Decoration.spawn({ x: 100, y: 200, offsetX: 3, offsetY: 4 });
+  copy.takeMarks(1016);
+  const flags = (i) => copy.u[copy.rowAt(i) + DECO_COPY.FLAGS];
+  const texel = (i) => Array.from(copy.u.subarray(copy.attachWordAt(i), copy.attachWordAt(i) + 4));
+  assert.equal(copy.f[copy.rowAt(a) + DECO_COPY.X], 5.5, 'local x');
+  assert.equal(copy.f[copy.rowAt(a) + DECO_COPY.Y], -6, 'local y');
+  assert.equal(copy.f[copy.rowAt(a) + DECO_COPY.C], D.baseRotC[a]);
+  assert.equal(copy.f[copy.rowAt(a) + DECO_COPY.S], D.baseRotS[a]);
+  assert.equal(flags(a) & 3, SWAY_LOOP, 'its sway as a world slot\'s');
+  assert.equal(flags(a) & (DECO_ATTACHED | DECO_INHERIT), DECO_ATTACHED | DECO_INHERIT);
+  assert.equal(copy.u[copy.attachWordAt(a) + DECO_ATTACH.PARENT], 4, 'parent + 1');
+  assert.equal(copy.f[copy.attachWordAt(a) + DECO_ATTACH.OFFSET_X], 1.5);
+  assert.equal(copy.f[copy.attachWordAt(a) + DECO_ATTACH.OFFSET_Y], -2);
+  assert.equal(copy.u[copy.attachWordAt(a) + 3], 0);
+  assert.equal(flags(b) & (DECO_ATTACHED | DECO_INHERIT), DECO_ATTACHED, 'unturned: no DECO_INHERIT');
+  assert.equal(copy.u[copy.attachWordAt(b) + DECO_ATTACH.PARENT], 8);
+  assert.equal(flags(w) & (DECO_ATTACHED | DECO_INHERIT), 0, 'a world slot');
+  assert.equal(copy.f[copy.rowAt(w) + DECO_COPY.X], 103, 'drawn where it is, offset included');
+  assert.deepEqual(texel(w), [0, 0, 0, 0]);
+
+  // The slot rows (texture row 0) and the attach row (texture row 1) went up; then only what changed.
+  ops.sends.length = 0;
+  copy.upload();
+  assert.deepEqual(ops.sends, [[0, 2]]);
+  ops.sends.length = 0;
+  copy.writeRow(w);
+  copy.writeRow(b);
+  copy.upload();
+  assert.deepEqual(ops.sends, [[0, 1]], 'rows written again with the same attach texels: the attach row stays');
+  ops.sends.length = 0;
+  // The setter's mark (an attached slot's marks are the pool's: DX-GPUDECO step 1).
+  D.offsetX[b] = 9;
+  DecorationMarks.mark(b);
+  copy.takeMarks(1032);
+  assert.equal(copy.f[copy.attachWordAt(b) + DECO_ATTACH.OFFSET_X], 9);
+  copy.upload();
+  assert.deepEqual(ops.sends, [[0, 2]], 'a new offset sends the attach row');
+
+  // Not live: an empty row and attach texel. The slot used again as a world one keeps the texel empty.
+  Decoration.despawn(a);
+  copy.takeMarks(1048);
+  for (let k = 0; k < DECO_COPY_WORDS; k++) assert.equal(copy.u[copy.rowAt(a) + k], 0);
+  assert.deepEqual(texel(a), [0, 0, 0, 0]);
+  const again = Decoration.spawn({ x: 5, y: 5 });
+  assert.equal(again, a);
+  copy.takeMarks(1064);
+  assert.deepEqual(texel(a), [0, 0, 0, 0]);
+  assert.equal(flags(a) & DECO_ATTACHED, 0);
+  assert.equal(copy.f[copy.rowAt(a) + DECO_COPY.X], 5);
+});
+
+test('DX-GPUDECO: writeParent writes an entity\'s pose when a word changes, and the parents rows go up as spans', () => {
+  buildPoolScene({ decorations: 64, entities: 16 });
+  // 64 slots, 3 000 entities: the slot row 0, the attach row 1, the parents rows 2 to 4 (6 000 texels).
+  const ops = fakeOps();
+  const copy = new DecorationCopy(64, 3000, ops);
+  assert.equal(copy.parentsAt, 2 * DECO_COPY_TEX_WIDTH);
+  copy.upload();
+  assert.equal(ops.made, 1);
+  const pose = [10.5, -20.25, Math.fround(Math.cos(0.4)), Math.fround(Math.sin(0.4)), 3, 44.5, -1, 0.5];
+  assert.equal(copy.writeParent(5, ...pose), true, 'a new pose');
+  const at = copy.parentWordAt(5);
+  const words = ['X', 'Y', 'C', 'S', 'LIFT', 'FOOT', 'SCALE_X', 'SCALE_Y'];
+  for (const [k, name] of words.entries()) assert.equal(copy.f[at + DECO_PARENT[name]], pose[k], name);
+  assert.equal(copy.writeParent(5, ...pose), false, 'the same bits: no change');
+  assert.equal(copy.writeParent(5, 10.5, -20.25, pose[2], pose[3], 3, 44.5, -1, 0.50000001), false, 'the same as float32');
+  assert.equal(copy.writeParent(9, 1, 2, 1, 0, 0, 2, 1, 1), true);
+  // Entity 1 500: texel 2 048 · 2 + 3 000, row 3, 952 texels in.
+  assert.equal(copy.writeParent(1500, 1, 2, 1, 0, 0, 2, 1, 1), true);
+  copy.upload();
+  assert.deepEqual(ops.sends, [], 'no slot or attach row');
+  assert.deepEqual(ops.spans, [[2, 10, 10], [3, 952, 2]], 'entities 5 to 9 in one span on row 2; entity 1 500 on row 3');
+  ops.spans.length = 0;
+  copy.upload();
+  assert.equal(copy.writeParent(5, ...pose), false);
+  copy.upload();
+  assert.deepEqual(ops.spans, [], 'still parents send nothing');
+  assert.equal(copy.writeParent(5, 10.5, -20.25, pose[2], pose[3], 3, 44.5, 1, 0.5), true, 'a flip is a change');
+  copy.upload();
+  assert.deepEqual(ops.spans, [[2, 10, 2]]);
+
+  // destroy releases it; the next send makes it again with every word, and the spans start over.
+  ops.spans.length = 0;
+  copy.writeParent(6, 7, 7, 1, 0, 0, 7, 1, 1);
+  copy.destroy();
+  assert.equal(ops.released, 1);
+  copy.upload();
+  assert.equal(ops.made, 2);
+  assert.deepEqual(ops.spans, [], 'the new copy holds the pose already');
+  copy.writeParent(6, 8, 7, 1, 0, 0, 7, 1, 1);
+  copy.upload();
+  assert.deepEqual(ops.spans, [[2, 12, 2]]);
+  copy.destroy();
+  assert.equal(ops.released, 2);
+
+  // WebGPU: one byte range a run of rows with spans, from the first texel written to the last.
+  const gpu = fakeGpu();
+  const onGpu = new DecorationCopy(64, 3000, gpu);
+  onGpu.upload();
+  onGpu.writeParent(1023, 1, 1, 1, 0, 0, 1, 1, 1); // texels 6 142 and 6 143, the end of row 2
+  onGpu.writeParent(1024, 1, 1, 1, 0, 0, 1, 1, 1); // texels 6 144 and 6 145, the start of row 3
+  onGpu.upload();
+  assert.deepEqual(gpu.writes, [[6142 * 16, 4 * 16]]);
+  gpu.writes.length = 0;
+  onGpu.writeParent(2900, 2, 1, 1, 0, 0, 1, 1, 1); // texel 9 896, row 4
+  onGpu.upload();
+  assert.deepEqual(gpu.writes, [[9896 * 16, 2 * 16]]);
   onGpu.destroy();
   assert.deepEqual([gpu.made, gpu.released], [1, 1]);
 });
@@ -191,7 +373,7 @@ test('past the rebase period the rows move to the newer clock base, a share a fr
   const slots = DECO_REBASE_SHARE * 2 + 100;
   buildPoolScene({ decorations: slots, world: [8000, 6000] });
   DecorationPool.spawnMany({ count: slots, x: { min: 0, max: 8000 }, y: { min: 0, max: 6000 }, sway: true, swayAmplitude: 0.05, swayFrequency: 2 });
-  const copy = new DecorationCopy(slots, null);
+  const copy = new DecorationCopy(slots);
   copy.takeMarks(1000);
   const facing = (i, out) => decoSwayFacing(copy.f, copy.u, copy.rowAt(i), copy.clocks[0], copy.clocks[1], out);
   const now = 1000 + DECO_SWAY_REBASE_MS + 0.5;

@@ -29,6 +29,7 @@ import {
   verdictFromDiff,
 } from '../helpers/visualPngCompare.mjs';
 import { resolveLockstepScenes } from './lockstepVisualScenes.mjs';
+import { workerKind } from './workerKinds.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const resultsDir = path.join(repoRoot, 'tests', 'results');
@@ -140,7 +141,8 @@ function gateFail(spec, { black, hashMatch, pixelOkFlag }) {
 function roundStepMs(stepMs) {
   const out = {};
   for (const [k, v] of Object.entries(stepMs || {})) {
-    out[k] = Math.round((Number(v) || 0) * 100) / 100;
+    // A baseline saved on a revision before the misc worker's rename names it 'particle' (workerKinds.mjs).
+    out[workerKind(k)] = Math.round((Number(v) || 0) * 100) / 100;
   }
   return out;
 }
@@ -214,7 +216,7 @@ try {
       };
       report.scenes.push(row);
       console.log(
-        `  saved ${spec.id} hash=${a.snap.transforms.hash} lf=${a.snap.liquidFun.hash} nonBlack=${a.analysis.nonBlack} particleStepMs=${row.stepMs.particle}`,
+        `  saved ${spec.id} hash=${a.snap.transforms.hash} lf=${a.snap.liquidFun.hash} nonBlack=${a.analysis.nonBlack} miscStepMs=${row.stepMs.misc}`,
       );
       if (black) {
         console.error(`FAIL ${spec.id}: canvas black`);
@@ -269,7 +271,7 @@ try {
       console.log(
         `  ${spec.id} [${spec.match || 'exact'}] CPU ${hashMatch ? 'MATCH' : 'MISMATCH'} pixels ${verdict} ` +
           `differing=${diff.differing}/${diff.pixels} ` +
-          `particleStepMs ${row.baseline.stepMs.particle} -> ${row.now.stepMs.particle}`,
+          `miscStepMs ${row.baseline.stepMs.misc} -> ${row.now.stepMs.misc}`,
       );
       if (gateFail(spec, { black, hashMatch, pixelOkFlag })) {
         console.error(`FAIL ${spec.id}`);
@@ -295,7 +297,7 @@ try {
       report.scenes.push(row);
       console.log(
         `  ${spec.id} [not-black] hash=${a.snap.transforms.hash} lf=${a.snap.liquidFun.hash} ` +
-          `nonBlack=${a.analysis.nonBlack} particleStepMs=${row.stepMs.particle}`,
+          `nonBlack=${a.analysis.nonBlack} miscStepMs=${row.stepMs.misc}`,
       );
       if (black) {
         console.error(`FAIL ${spec.id}: canvas black`);
@@ -345,7 +347,7 @@ try {
       `  ${spec.id} CPU ${hashMatch ? 'MATCH' : 'MISMATCH'} pixels ${verdict} ` +
         `differing=${diff.differing}/${diff.pixels} ` +
         `nonBlack=${a.analysis.nonBlack}/${b.analysis.nonBlack} ` +
-        `particleStepMs=${row.runA.stepMs.particle}`,
+        `miscStepMs=${row.runA.stepMs.misc}`,
     );
     if (gateFail(spec, { black, hashMatch, pixelOkFlag })) {
       console.error(`FAIL ${spec.id}`);

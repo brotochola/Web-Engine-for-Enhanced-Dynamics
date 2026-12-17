@@ -11,16 +11,14 @@ import { BOX2D_MEMORY_MB_DEFAULT } from '../box2d/box2dMemory.js';
 // ============================================================================
 
 /**
- * Max vertices on a convex Collider polygon (Box2D B2_MAX_POLYGON_VERTICES).
- * Changing this affects Collider SAB size even if you use fewer verts.
+ * Collider shapes — Box=0, Circle=1, Polygon=2 (WASM C / Box2D language), and the most vertices a convex Collider
+ * polygon has (MAX_POLYGON_VERTICES, Box2D's B2_MAX_POLYGON_VERTICES).
  */
-export const MAX_POLYGON_VERTICES = 8;
-
-/** Collider shapes — Box=0, Circle=1, Polygon=2 (WASM C / Box2D language). */
 export {
   ShapeType,
   Box2dBodyType,
   STATE_CHANNELS,
+  MAX_POLYGON_VERTICES,
 } from '../box2d/box2dConstants.js';
 
 /**
@@ -322,18 +320,12 @@ export const BOX2D_MAX_WORKERS = SIM_MAX_WORKERS;
 
 export const PHYSICS_DEFAULTS = Object.freeze({
   /**
-   * E-198: physics waits for the logic workers to finish this vsync's frame before it steps (up to the frame less its
-   * own step and room for pre-render and Pixi), so the forces and teleports logic wrote are stepped the same vsync,
-   * not the next: a frame less from an input to the screen. A wait that times out turns the waits off for two seconds.
-   */
-  waitForLogic: true,
-  /**
    * Default true. false = do not create box2dWasm.js; Transform pose binds to a Weed SAB.
    * RigidBody vel, Collider, Joint, LiquidFun, and Box2d query/explode APIs need true.
    */
   enabled: true,
-  // The simulation values come from src/box2d/physicsConfigImpl.js, which the
-  // classic physics host loads as well (review N-15).
+  // The simulation values come from src/box2d/physicsConfig.js, which the
+  // physics host imports as well (review N-15).
   /** Solver steps per physics tick (maps to Box2D world.step subStep). */
   subStepCount: SIM.subStepCount,
   /** Soft contact spring frequency (Hz) → b2WorldDef.contactHertz. */
@@ -360,6 +352,12 @@ export const PHYSICS_DEFAULTS = Object.freeze({
    * body pools (4x bodies, rounded up, 8192 floor) when any entity has CollisionListener, or 256 without one.
    */
   contactRingCapacity: SIM.contactRingCapacity,
+  /**
+   * DX-QUERYHOOK: the physics queries a logic worker may ask a frame with Box2d's and LiquidFun's ...NextFrame calls
+   * (answered through onPhysicsQuery). 'auto' (default): 1024 when any entity type defines onPhysicsQuery, else 0 (no
+   * rings). A frame's requests share 8 hits a request, each an even share of what is left; a call past it returns false.
+   */
+  queryRingCapacity: SIM.queryRingCapacity,
   /** MPSC SET_TRANSFORM/VEL/ROT ring. Boot-time only; dense teleports need large. */
   commandRingCapacity: SIM.commandRingCapacity,
   /** Master switch: maps to b2World_EnableSleeping. When false, Box2D never sleeps dynamics. */
@@ -382,7 +380,7 @@ export const PHYSICS_DEFAULTS = Object.freeze({
    * front and never grown. Size it from the memory panel's Box2D peak.
    */
   wasmMemoryMB: BOX2D_MEMORY_MB_DEFAULT,
-  /** LiquidFun particle system; each key is documented in physicsConfigImpl.js. */
+  /** LiquidFun particle system; each key is documented in physicsConfig.js. */
   liquidFun: SIM.liquidFun,
 });
 
@@ -441,7 +439,7 @@ export const SPATIAL_DEFAULTS = Object.freeze({
    */
   gatherCellOrder: true,
   /**
-   * Particle worker writes Grid.cellSleepingData each frame (Sleep Cells overlay).
+   * Misc worker writes Grid.cellSleepingData each frame (Sleep Cells overlay).
    * Production spatial does not read it. Off skips that full-grid scan.
    */
   cellSleeping: false,
@@ -495,6 +493,11 @@ export const PARTICLE_DEFAULTS = Object.freeze({
   decals: false,
   decalsTileSize: 256,
   decalsResolution: 0.5,
+  /**
+   * DX-GPUDECALS: the GPU memory the floor's decal tiles may take, in MB (0: no cap). Past it a new tile takes the slot of the
+   * tile farthest from the camera that is out of view; with none to take, the stamp is dropped (warned once).
+   */
+  decalsMaxMegabytes: 128,
   /** The zenithal curve: in a view where height points at the camera, a particle's height makes it larger and fainter. */
   zenithalMaxHeight: 50,
   zenithalScaleFactor: 0.5,
@@ -616,7 +619,6 @@ export const RENDERER_DEFAULTS = Object.freeze({
    * the three).
    */
   pixelDepth: null,
-  maxDecalTileUploadsPerFrame: 32,
   /**
    * Pixi ImageSource mip chain for atlases/textures/tilesets. null: on with a linear atlas (E-204: zoomed out, a sprite
    * reads a small level, not level 0 scattered; Predator's people drew in half the GPU time at crowd 2.5, 2.48 -> 1.26 ms on
@@ -668,12 +670,6 @@ export const RENDERER_DEFAULTS = Object.freeze({
   autoQuality: false,
   /** DX-AUTOQUALITY: the frames a second under which autoQuality lowers the quality, 10 to 240. Live. */
   autoQualityMinFps: 55,
-  /**
-   * E-198: when this vsync's render queue is not out yet as a frame starts, Pixi waits for it (up to the frame less
-   * its own work) instead of drawing the one pre-render published a vsync earlier: a frame less from an input to the
-   * screen. A wait that times out turns the waits off for two seconds. false draws the newest queue out at once.
-   */
-  waitForQueue: true,
   /**
    * Explicit MeshRenderer vertex arena (local x,y). 0 = off. Up to 65535 the vertex counts and
    * triangle indices are Uint16; past that they are Uint32, up to 1048576 (2^20). One mesh may
@@ -864,9 +860,9 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   }),
   /**
    * OL-4: walls. true: an entity's `shadowCaster.setWall()` stops lamps and headlights at its Collider's outline, as tall
-   * as the world: each light sweeps the walls in its reach (the spatial worker's neighbour lists, pre-render's visibility
-   * sweep) and the light pass lights only what the light sees, the wall's own sprite included, whatever the camera. false
-   * (the default): no sweep, and setWall warns.
+   * as the world: each light sweeps the walls in its reach (the spatial worker's neighbour lists, the lighting worker's
+   * visibility sweep) and the light pass lights only what the light sees, the wall's own sprite included, whatever the
+   * camera. false (the default): no sweep, and setWall warns.
    */
   walls: false,
   /**
@@ -1065,12 +1061,6 @@ export const LAYER_DEFAULTS = Object.freeze({
 // ============================================================================
 
 export const PRE_RENDER_DEFAULTS = Object.freeze({
-  /**
-   * E-198: when the physics pose of this vsync is not out yet as a frame starts, pre-render waits for it (up to the
-   * frame less its own work and room for Pixi) instead of drawing the one physics published a vsync earlier: a frame
-   * less from an input to the screen in a scene with bodies. A wait that times out turns the waits off for two seconds.
-   */
-  waitForPose: true,
   noLimitFPS: false,
   fixedFps: 0,
   /**

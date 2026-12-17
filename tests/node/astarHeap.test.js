@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { NavScratch, searchAstar, NAV_DX, NAV_DY, NAV_COST } from '../reference/navAstar.mjs';
 import { mulberry32 } from '../bench/benchMath.js';
 
-// N-137. The particle worker's A* (navAstar.js since) lowered a waiting cell's f in place without moving it in the
+// N-137. The misc worker's A* (navAstar.js since) lowered a waiting cell's f in place without moving it in the
 // heap, so the heap's order broke and a path could come out longer than the shortest. The open set now keeps each
 // cell's heap position and sifts it up when its cost falls. These run the shipped search against an exact Dijkstra.
 

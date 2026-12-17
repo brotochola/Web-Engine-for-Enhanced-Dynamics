@@ -101,14 +101,14 @@ export function buildBigBlastPanel({ settings, maxParticles }) {
       panel.style.display = panel.style.display === 'none' ? '' : 'none';
     },
     /** Once a frame: it counts the frames, and now and then writes how long each worker's step takes. */
-    showTimes: ({ renderer, preRender, logic, particle }) => {
+    showTimes: ({ renderer, preRender, logic, misc }) => {
       frames++;
       const now = performance.now();
       const elapsed = now - shownAt;
       if (elapsed < READOUT_MS) return;
       const ms = (value) => `${value.toFixed(1).padStart(5)} ms`;
       times.textContent = `${Math.round((frames * 1000) / elapsed)} frames a second\n` +
-        `renderer ${ms(renderer)}   pre-render ${ms(preRender)}\nlogic    ${ms(logic)}   particle   ${ms(particle)}`;
+        `renderer ${ms(renderer)}   pre-render ${ms(preRender)}\nlogic    ${ms(logic)}   misc       ${ms(misc)}`;
       frames = 0;
       shownAt = now;
     },

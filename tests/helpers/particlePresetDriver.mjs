@@ -74,7 +74,7 @@ const bulletTop = new Int32Array(new SharedArrayBuffer(8));
 resetFreeList(bulletTop, bulletFreeList, BULLETS, 1);
 BulletPool.initialize(BULLETS);
 BulletPool.initializeFreeList(bulletFreeList.buffer, bulletTop.buffer);
-// DX-GPUBULLETS: the driver frees its bullets as the particle worker does, each end told in a table of ends.
+// DX-GPUBULLETS: the driver frees its bullets as the misc worker does, each end told in a table of ends.
 BulletPool._ends = bindBulletEnds(createBulletEnds(BULLETS));
 // E-542: the sound's slots and Predator's bus, and a camera over the shots (play's spatial path: pan and falloff).
 SoundManager.setEnabled(true);

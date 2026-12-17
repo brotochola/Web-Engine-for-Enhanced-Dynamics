@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { workerLoadPct } from '../../src/util/workersUtils.js';
+import { workerKind } from './workerKinds.mjs';
 import { DEFAULT_DURATION_MS, DEFAULT_WARMUP_MS, STEP_MS_FLOOR } from './benchmarkDefaults.mjs';
 import { BOOT_FAILURE_EXIT } from './bootWatch.mjs';
 import { median, pctDelta, writeJson } from './featureTournamentLib.mjs';
@@ -155,7 +156,8 @@ function avgOf(worker) {
 
 /**
  * N-311: a worker's own work a frame from its sampled averages, HOW_WE_MEASURE's primary: STEP_MS less WAIT_MS (the
- * frame chain's and the queue's waits inside the step), plus QUERY_WAKE_MS on physics (sync queries answered between
+ * waits inside the step: logic's for input, spatial's for logic, physics's sync-query bursts; the frame chain's of
+ * physics, pre-render and Pixi until R-2869), plus QUERY_WAKE_MS on physics (sync queries answered between
  * steps). The raw STEP_MS read waits as cost: meshFillMoving's renderer and queryAabb's logic read as regressions
  * against v0.14.0 that were their waits (R-1472). A revision that publishes no WAIT_MS waited nowhere.
  */
@@ -215,14 +217,18 @@ export function extractMetrics(report) {
   const pick = (pred) => workers.find(pred);
   const physicsW = pick((w) => w.id === 'physics' || w.type === 'physics');
   const logic0W = pick((w) => w.id === 'logic0');
-  const particleW = pick((w) => w.id === 'particle' || w.type === 'particle');
+  // A report of a revision before the misc worker's rename names it 'particle' (workerKinds.mjs).
+  const miscW = pick((w) => workerKind(w.id) === 'misc' || workerKind(w.type) === 'misc');
   const preRenderW = pick((w) => w.id === 'preRender' || w.type === 'preRender');
   const pixiW = pick((w) => w.id === 'renderer' || w.type === 'pixi' || w.id === 'pixi' || w.type === 'renderer');
+  // LW-6: the lighting worker (a scene with shadows or walls): the shadows' pack and the walls' sweep are its.
+  const lightingW = pick((w) => w.id === 'lighting' || w.type === 'lighting');
   const physics = avgOf(physicsW);
   const logic0 = avgOf(logic0W);
-  const particle = avgOf(particleW);
+  const misc = avgOf(miscW);
   const preRender = avgOf(preRenderW);
   const pixi = avgOf(pixiW);
+  const lighting = avgOf(lightingW);
   // M4. WAIT_MS is the largest per-worker value: pre-render never blocks on a
   // sibling, so its own WAIT_MS (what this read before) is 0 by construction.
   // Logic waits in query claims and results, physics between burst queries.
@@ -249,9 +255,8 @@ export function extractMetrics(report) {
     BODY_MOVED_COUNT: physics.BODY_MOVED_COUNT ?? 0,
     HEAP_USED_KB: physics.HEAP_USED_KB ?? 0,
     VISIBLE_PARTICLES: pixi.VISIBLE_PARTICLES ?? 0,
-    PARTICLES_STAMPED: particle.PARTICLES_STAMPED ?? 0,
-    ACTIVE_BULLETS: particle.ACTIVE_BULLETS ?? 0,
-    ACTIVE_DECORATIONS: particle.ACTIVE_DECORATIONS ?? 0,
+    ACTIVE_BULLETS: misc.ACTIVE_BULLETS ?? 0,
+    ACTIVE_DECORATIONS: misc.ACTIVE_DECORATIONS ?? 0,
     ENTITIES_PROCESSED: logic0.ENTITIES_PROCESSED ?? 0,
     MARK_ACTIVE: logic0.MARK_ACTIVE ?? 0,
     NEIGHBORS_REUSED: spatialMax?.NEIGHBORS_REUSED ?? 0,
@@ -259,22 +264,26 @@ export function extractMetrics(report) {
     logic0_STEP_MS: ownWorkMs(logic0),
     logic0_RAYCAST_MS: logic0.RAYCAST_MS ?? 0,
     logic0_RAYCAST_COUNT: logic0.RAYCAST_COUNT ?? 0,
-    particle_STEP_MS: ownWorkMs(particle),
+    misc_STEP_MS: ownWorkMs(misc),
     preRender_STEP_MS: ownWorkMs(preRender),
-    VISIBILITY_MS: preRender.VISIBILITY_MS ?? 0,
+    lighting_STEP_MS: lightingW ? ownWorkMs(lighting) : 0,
+    // LW-6: the light's timers are the lighting worker's; a revision before it (an A/B across LW-6) had them in pre-render.
+    VISIBILITY_MS: lighting.VISIBILITY_MS ?? preRender.VISIBILITY_MS ?? 0,
     COLLECT_MS: preRender.COLLECT_MS ?? 0,
     EMIT_MS: preRender.EMIT_MS ?? 0,
     SORT_MS: preRender.SORT_MS ?? 0,
     SPRITE_PACK_MS: preRender.SPRITE_PACK_MS ?? 0,
-    SHADOW_Q_MS: preRender.SHADOW_Q_MS ?? 0,
+    SHADOW_Q_MS: lighting.SHADOW_Q_MS ?? preRender.SHADOW_Q_MS ?? 0,
     // E-29. STAMP_LIGHTS_MS is contained in SHADOW_Q_MS; do not sum them.
-    STAMP_LIGHTS_MS: preRender.STAMP_LIGHTS_MS ?? 0,
-    VISIBLE_LIGHTS_MS: preRender.VISIBLE_LIGHTS_MS ?? 0,
+    STAMP_LIGHTS_MS: lighting.STAMP_LIGHTS_MS ?? preRender.STAMP_LIGHTS_MS ?? 0,
+    // LW-6: the lighting worker's packs thrown away (a slot rewritten under the scan) and the rows' age the renderer drew.
+    PACKS_DROPPED: lighting.PACKS_DROPPED ?? 0,
+    LIGHT_ROWS_AGE: pixi.LIGHT_ROWS_AGE ?? 0,
     // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate. Both are needed: the
     // miss count alone makes a warm cache look free.
-    FLOWFIELDS_COMPUTED: particle.FLOWFIELDS_COMPUTED ?? 0,
-    FLOWFIELDS_SERVICED: particle.FLOWFIELDS_SERVICED ?? 0,
-    PATHS_COMPUTED: particle.PATHS_COMPUTED ?? 0,
+    FLOWFIELDS_COMPUTED: misc.FLOWFIELDS_COMPUTED ?? 0,
+    FLOWFIELDS_SERVICED: misc.FLOWFIELDS_SERVICED ?? 0,
+    PATHS_COMPUTED: misc.PATHS_COMPUTED ?? 0,
     WAIT_MS: waitMax,
     physics_WAIT_MS: physics.WAIT_MS ?? 0,
     // E-56: sync queries answered between steps run outside physics STEP_MS.
@@ -286,8 +295,17 @@ export function extractMetrics(report) {
     // DX-LIGHT3D load keys of the shadow scenes (runPredatorAbab reads them already; the scoreboard skips a key it lacks).
     GPU_CASTERS: pixi.GPU_CASTERS ?? 0,
     GPU_SHADOW_LIGHTS: pixi.GPU_SHADOW_LIGHTS ?? 0,
-    DECAL_TILES_DIRTY: pixi.DECAL_TILES_DIRTY ?? 0,
-    DECAL_TILES_UPLOADED: pixi.DECAL_TILES_UPLOADED ?? 0,
+    // DX-GPUDECALS: the decals the renderer stamps and keeps (RENDERER_STATS).
+    DECAL_STAMPS: pixi.DECAL_STAMPS ?? 0,
+    DECAL_LANDING_CANDIDATES: pixi.DECAL_LANDING_CANDIDATES ?? 0,
+    DECAL_PAGES: pixi.DECAL_PAGES ?? 0,
+    DECAL_PAGES_STAMPED: pixi.DECAL_PAGES_STAMPED ?? 0,
+    DECAL_PAGES_IN_FRAME: pixi.DECAL_PAGES_IN_FRAME ?? 0,
+    DECAL_TILES: pixi.DECAL_TILES ?? 0,
+    DECAL_TILES_DRAWN: pixi.DECAL_TILES_DRAWN ?? 0,
+    DECAL_TILES_RECYCLED: pixi.DECAL_TILES_RECYCLED ?? 0,
+    DECAL_MB: pixi.DECAL_MB ?? 0,
+    DECAL_STAMPS_DROPPED: pixi.DECAL_STAMPS_DROPPED ?? 0,
     SCENERY_COUNT: pixi.SCENERY_COUNT ?? 0,
     MESH_FILL_INSTANCES: pixi.MESH_FILL_INSTANCES ?? 0,
     MESH_RT_DRAWS: pixi.MESH_RT_DRAWS ?? 0,
@@ -295,7 +313,7 @@ export function extractMetrics(report) {
     // N-407: the primaries' exact-frame twins (rowEstimates reads them when both sides have them).
     physics_STEP_MS_EXACT: exactWorkMs(physicsW, true),
     logic0_STEP_MS_EXACT: exactWorkMs(logic0W),
-    particle_STEP_MS_EXACT: exactWorkMs(particleW),
+    misc_STEP_MS_EXACT: exactWorkMs(miscW),
     preRender_STEP_MS_EXACT: exactWorkMs(preRenderW),
     pixi_STEP_MS_EXACT: exactWorkMs(pixiW),
     spatialMax_STEP_MS_EXACT: spatialMax && Number.isFinite(spatialExact) ? spatialExact : NaN,
@@ -485,7 +503,6 @@ const COUNT_KEYS = new Set([
   'AWAKE_COUNT',
   'BODY_MOVED_COUNT',
   'VISIBLE_PARTICLES',
-  'PARTICLES_STAMPED',
   'ACTIVE_BULLETS',
   'ACTIVE_DECORATIONS',
   'ENTITIES_PROCESSED',
@@ -495,8 +512,16 @@ const COUNT_KEYS = new Set([
   'NEIGHBORS_REUSED',
   'HEAP_USED_KB',
   'logic0_RAYCAST_COUNT',
-  'DECAL_TILES_DIRTY',
-  'DECAL_TILES_UPLOADED',
+  'DECAL_STAMPS',
+  'DECAL_LANDING_CANDIDATES',
+  'DECAL_PAGES',
+  'DECAL_PAGES_STAMPED',
+  'DECAL_PAGES_IN_FRAME',
+  'DECAL_TILES',
+  'DECAL_TILES_DRAWN',
+  'DECAL_TILES_RECYCLED',
+  'DECAL_MB', // MB, shown as a plain number
+  'DECAL_STAMPS_DROPPED',
   'MESH_FILL_INSTANCES',
   'MESH_RT_DRAWS',
 ]);
@@ -567,7 +592,6 @@ export function sceneMetricKeys(feature, scenePair) {
     'BODY_COUNT',
     'AWAKE_COUNT',
     'VISIBLE_PARTICLES',
-    'PARTICLES_STAMPED',
     'ACTIVE_BULLETS',
     'ACTIVE_DECORATIONS',
     'ENTITIES_PROCESSED',
@@ -578,15 +602,18 @@ export function sceneMetricKeys(feature, scenePair) {
     'HEAP_USED_KB',
     'physics_STEP_MS',
     'logic0_STEP_MS',
-    'particle_STEP_MS',
+    'misc_STEP_MS',
     'spatialMax_STEP_MS',
     'preRender_STEP_MS',
+    'lighting_STEP_MS',
     'COLLECT_MS',
     'EMIT_MS',
     'VISIBILITY_MS',
     'pixi_STEP_MS',
-    'DECAL_TILES_DIRTY',
-    'DECAL_TILES_UPLOADED',
+    'DECAL_STAMPS',
+    'DECAL_LANDING_CANDIDATES',
+    'DECAL_TILES_DRAWN',
+    'DECAL_MB',
     'SCENERY_COUNT',
     'MESH_FILL_INSTANCES',
     'MESH_RT_DRAWS',

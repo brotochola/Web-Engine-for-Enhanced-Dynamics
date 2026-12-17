@@ -5,6 +5,8 @@ import { resolveNeighborAggregates } from './neighborAggregatesSpec.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from './renderQueueMemory.js';
 import { createNavigationMemory } from './navigationMemory.js';
 import { createMeshPoseLists, meshPoseCapacity } from './meshPoseList.js';
+import { createParentPoseLists, parentPoseCapacity } from './parentPoseList.js';
+import { POSE_SLOTS, POSE_SYNC_BYTES } from './poseSlots.js';
 import { createNavRequestRings } from './navRequestRing.js';
 import { GameObject } from '../core/gameObject.js';
 import { Transform } from '../components/transform.js';
@@ -16,7 +18,7 @@ import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { BulletComponent } from '../components/bulletComponent.js';
-import { DECORATION_RING_WORDS, DecorationPool, decorationRingRecords } from '../core/decorationPool.js';
+import { DecorationPool } from '../core/decorationPool.js';
 import { DecorationMarks, decorationMarkWords } from '../core/decorationMarks.js';
 import { DecorationSpatial } from '../core/decorationSpatial.js';
 import { BulletPool } from '../core/bulletPool.js';
@@ -50,8 +52,11 @@ import { Sun } from '../core/sun.js';
 import { LightingControl } from '../core/lightingControl.js';
 import { RendererControl } from '../core/rendererControl.js';
 import { Layer } from '../core/layer.js';
-import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
+import {
+  computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES, RENDER_QUEUE_SYNC_BYTES,
+} from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
+import { computeLightSlotBytes } from '../render/lightSlots.js';
 import {
   SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, keyedStaticsNeed,
   preRenderKeyedPack,
@@ -63,12 +68,13 @@ import { Grid } from '../core/grid.js';
 import { DebugDraw } from '../core/debug/debugDraw.js';
 import {
   RENDERER_STATS,
-  PARTICLE_STATS,
+  MISC_STATS,
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
   CUSTOM_STATS,
   PRE_RENDER_STATS,
+  LIGHTING_STATS,
 } from './workersUtils.js';
 import { createFrameClockBuffer } from './frameClock.js';
 import { createFrameTotalsBuffer } from './frameTotals.js';
@@ -103,7 +109,6 @@ import { createListUpdateRings } from './listUpdateRing.js';
 import { poolExhaustionBytes, bindPoolExhaustion } from './poolExhaustion.js';
 import { MAX_POOL_SLOTS, PoolSlotArray, poolFreeListTopBytes, poolSlotBytes } from './poolSlotWidth.js';
 import { impactRingBytes } from './impactRing.js';
-import { createPublishedList } from './publishedList.js';
 import { visibilityMemoryBytes, visibilityMemoryOpts } from './visibilityMemory.js';
 import { wallRowsLayout } from '../render/visibility/lampWallRow.js';
 import { emitAdobeTablesBytes } from '../workers/preRenderEmitClient.js';
@@ -215,17 +220,6 @@ function createSlotFreeListBuffers(buffers, freeListKey, freeListTopKey, count) 
   };
 }
 
-/**
- * A slot pool's active list, and its visible list as a published list (N-112): three copies, so the reader never
- * reads the one the particle worker is writing.
- */
-function createActiveAndPublishedLists(buffers, activeKey, visibleKey, maxEntries) {
-  const Slot = PoolSlotArray(maxEntries);
-  buffers[activeKey] = new SharedArrayBuffer((1 + maxEntries) * Slot.BYTES_PER_ELEMENT);
-  new Slot(buffers[activeKey])[0] = 0;
-  buffers[visibleKey] = createPublishedList(maxEntries);
-}
-
 function clearActiveFlags(array, count) {
   if (!array) return;
   for (let i = 0; i < count; i++) {
@@ -244,11 +238,12 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   Gamepad.initialize(buffers.gamepadData);
 
   // E-197: the input-to-screen latency stamp (main stamps inputs into it; logic, physics, pre-render and Pixi carry it).
-  buffers.latencyStamp = createLatencyStampBuffer();
+  // N-684: with a frame clock for each logic worker (pre-render's particle clock).
+  buffers.latencyStamp = createLatencyStampBuffer(config.logic?.numberOfLogicWorkers | 0);
   // E-198: the frame chain: [0] the logic workers' frames done (each adds one at its frame's end); [1] (E-219) main's
   // frames with their inputs in (main adds one once Chrome has dispatched the frame's events and the gamepads are read);
-  // [2] (N-146) the bell physics's wait for the logic workers sleeps on (a logic worker rings it at its frame's end and
-  // when it posts a sync query).
+  // [2] (N-146) the bell spatial's wait for the logic workers sleeps on (spatial.startOn 'logicDone'; a logic worker
+  // rings it at its frame's end).
   buffers.frameChain = new SharedArrayBuffer(16);
   bindInputStamp(buffers.latencyStamp);
 
@@ -365,12 +360,14 @@ function initializeDecorationBuffers(scene) {
   DecorationPool.initialize(maxDecorations);
   DecorationPool.initializeFreeList(buffers.decorationFreeList, buffers.decorationFreeListTop);
 
-  createActiveAndPublishedLists(buffers, 'activeDecorationsData', 'visibleDecorationsData', maxDecorations);
+  // The active list: its count, then the live slots (E-129: u32 past 65 535). DX-GPUDECO: the decorations' copy draws
+  // every live one, so no worker publishes a visible list, and no change ring feeds a snapshot.
+  const Slot = PoolSlotArray(maxDecorations);
+  buffers.activeDecorationsData = new SharedArrayBuffer((1 + maxDecorations) * Slot.BYTES_PER_ELEMENT);
+  new Slot(buffers.activeDecorationsData)[0] = 0;
   // The list's lock and, past it on the same cache line, E-179c's change counts (decorationSpatial.js DECORATION_*_EPOCH).
   buffers.activeDecorationsLock = new SharedArrayBuffer(64);
-  // E-650: the list's change ring (decorationPool.js).
-  buffers.activeDecorationsRing = new SharedArrayBuffer(decorationRingRecords(maxDecorations) * DECORATION_RING_WORDS * 4);
-  DecorationPool.initializeActiveList(buffers.activeDecorationsData, buffers.activeDecorationsLock, buffers.activeDecorationsRing);
+  DecorationPool.initializeActiveList(buffers.activeDecorationsData, buffers.activeDecorationsLock);
   // E-203: the slots changed since the renderer copied them to the GPU (decorationMarks.js).
   buffers.decorationMarks = new SharedArrayBuffer(decorationMarkWords(maxDecorations) * 4);
   DecorationMarks.bind(buffers.decorationMarks, maxDecorations);
@@ -442,7 +439,7 @@ function initializeBulletBuffers(scene) {
   const BulletSlot = PoolSlotArray(maxBullets);
   buffers.activeBulletsData = new SharedArrayBuffer((1 + maxBullets) * BulletSlot.BYTES_PER_ELEMENT);
 
-  // N-129: the impacts go to the logic workers through a ring (impactRing.js): each reads what the particle worker
+  // N-129: the impacts go to the logic workers through a ring (impactRing.js): each reads what the misc worker
   // published since its last read, so a logic worker that misses a particle frame keeps that frame's impacts.
   buffers.impactBuffer = new SharedArrayBuffer(impactRingBytes(maxImpactsPerFrame));
 
@@ -549,6 +546,8 @@ export function computeAutoMaxVisibleRenderables(scene) {
     adobePieceBonus += (reg.count | 0) * (maxPieces - 1);
   }
 
+  // DX-GPUDECO: no decoration is a queue row, but this count is also the room of the entities' keyed batch, whose stream
+  // merges the decorations drawn from their copy (decorationGpuDraw.js): they are counted for that room.
   return (
     totalEntityCount +
     liquidFunMax +
@@ -622,17 +621,17 @@ export function renderQueueMemorySpec(scene) {
     && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null));
   const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed, keyedPack);
   const emit = emitBlocks(scene);
-  // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config.
+  // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config. LW-3: and the two light
+  // slots the shadow rows go to, sized by the GPU queue's caps (maxSun, maxStamp, maxStampLights).
   const lighting = config.lighting || {};
   const stamp = lighting.shadows && (gpuCaps.maxSun | 0) > 0
     ? {
         maxSun: gpuCaps.maxSun | 0,
         maxPerEntity: lighting.maxShadowsPerEntity | 0,
         maxLights: lighting.maxShadowCastingLights | 0,
+        lightSlotBytes: computeLightSlotBytes(gpuCaps),
       }
     : null;
-  // W22: the particle worker's decoration sway (sway_free_f32x4), on the decorations block (so only with the emit's).
-  const sway = emit && emit.decorationBytes > 0 ? { decorations: config.decoration.maxDecorations | 0 } : null;
   // W9d: Pixi packs the sprite rows itself (packGpuSprites 'pixi'), with the pack kernel, on rows of its own in this
   // memory, 15 floats a row.
   // DX-ONEPATH step 1(c): and where pre-render runs the keyed pack, so Pixi's keyed batch is made as it is where Pixi packs
@@ -660,8 +659,8 @@ export function renderQueueMemorySpec(scene) {
       }
     : null;
   // W2b: the visibility gather reads LightOccluder, Transform, Collider, the bodies' poses (with physics) and the
-  // neighbour rows in the engine block and packs into pre-render's visibility regions placed there (so it needs W2a's
-  // sweep): with walls (lighting.walls, OL-4).
+  // neighbour rows in the engine block and packs into the lighting worker's visibility regions placed there (so it
+  // needs W2a's sweep): with walls (lighting.walls, OL-4).
   const visibility = inBlock && lighting.enabled && lighting.walls
     && Boolean(pools.LightOccluder?.ComponentClass) && Boolean(pools.Collider?.ComponentClass)
     && spatialPublishSpec(scene) !== null
@@ -683,8 +682,6 @@ export function renderQueueMemorySpec(scene) {
         rigidBodyBytes: physics ? RigidBody.getBufferSize(n) : 0,
         bullets,
         visibility,
-        // E-520: the decoration collect's list, where DecorationComponent is among the emit's blocks.
-        decorations: emit && emit.decorationBytes > 0 ? config.decoration?.maxDecorations | 0 : 0,
       }
     : null;
   // W10: the painter sort's state for the worker that sorts the main queue (preRender.sortSprites, which the
@@ -698,7 +695,7 @@ export function renderQueueMemorySpec(scene) {
     gpuCaps,
     // The pack and the emit run only in their kernels: every scene with a render queue makes the memory.
     enabled: true,
-    args: [maxVisibleRenderables, computeRenderQueueBufferSize(maxVisibleRenderables), computeGpuQueueBufferSize(gpuCaps), emit, stamp, sway, pixiPack],
+    args: [maxVisibleRenderables, computeRenderQueueBufferSize(maxVisibleRenderables), computeGpuQueueBufferSize(gpuCaps), emit, stamp, pixiPack],
     collect,
     painter,
   };
@@ -951,9 +948,6 @@ function initializeLightingAndRenderBuffers(scene) {
 
   const maxLights = config.lighting.maxLights;
   if (config.lighting.enabled) {
-    // [count, light ids…] as Uint32: a light's entity id passes 65 535 in a scene of more entities.
-    buffers.visibleLightsData = new SharedArrayBuffer(4 + maxLights * 4);
-    new Uint32Array(buffers.visibleLightsData)[0] = 0;
     // DX-LIGHTTICK: the lighting's live controls (lightingControl.js), lighting.updateInterval to start with.
     buffers.lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
     LightingControl.bind(buffers.lightingControl);
@@ -991,26 +985,15 @@ function initializeLightingAndRenderBuffers(scene) {
   }
 
   if (config.particle.decals) {
+    // DX-GPUDECALS: the tiles live on the GPU (Pixi's decal pages); the CPU holds none. What is shared is the ring
+    // of Decal.stamp records every thread writes and the renderer drains.
     const tileSize = config.particle.decalsTileSize;
-    const tilePixelSize = config.particle.decalsTilePixelSize;
     const tilesX = Math.ceil(config.worldWidth / tileSize);
     const tilesY = Math.ceil(config.worldHeight / tileSize);
     const totalTiles = tilesX * tilesY;
-    const bytesPerTile = tilePixelSize * tilePixelSize * 4;
 
-    buffers.decalsTilesRGBA = new SharedArrayBuffer(totalTiles * bytesPerTile);
-    buffers.decalsTilesDirty = new SharedArrayBuffer(totalTiles);
-    // E-202b: each tile's rectangle changed since Pixi's last upload of it (decalTileRects.js).
-    buffers.decalsTilesRect = new SharedArrayBuffer(totalTiles * 4);
     buffers.decalStampRing = Decal.createStampRingSab();
     Decal.bindStampRing(buffers.decalStampRing);
-    Decal.bindAtlas({
-      tilesSab: buffers.decalsTilesRGBA,
-      tileSize,
-      tilePixelSize,
-      tilesX,
-      tilesY,
-    });
     scene.decalsTilesX = tilesX;
     scene.decalsTilesY = tilesY;
     scene.decalsTotalTiles = totalTiles;
@@ -1028,35 +1011,36 @@ function initializeLightingAndRenderBuffers(scene) {
   buffers.renderQueueDataBByte = rqm ? rqm.layout.queueBByte : 0;
   buffers.renderQueueCameraA = new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES);
   buffers.renderQueueCameraB = new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES);
-  buffers.renderQueueSync = new SharedArrayBuffer(8);
-  new Int32Array(buffers.renderQueueSync)[0] = 0;
-  new Int32Array(buffers.renderQueueSync)[1] = 0;
+  // [ready, given back, LW-6: begun] (renderQueueLayout.js RENDER_QUEUE_SYNC_*).
+  buffers.renderQueueSync = new SharedArrayBuffer(RENDER_QUEUE_SYNC_BYTES);
 
   buffers.gpuQueueDataA = rqm ? rqm.buffer : new SharedArrayBuffer(gpuQueueBufferSize);
   buffers.gpuQueueDataB = rqm ? rqm.buffer : new SharedArrayBuffer(gpuQueueBufferSize);
   buffers.gpuQueueDataAByte = rqm ? rqm.layout.gpuAByte : 0;
   buffers.gpuQueueDataBByte = rqm ? rqm.layout.gpuBByte : 0;
 
-  // Physics pose publish (post-step snapshot for visuals) — SoA x,y,rotC,rotS × 2 buffers. Phase 4: two
-  // regions of Box2D's block when the collect's body variant is there (each with its byte), else buffers.
+  // Physics pose publish (post-step snapshot for visuals): a ring of POSE_SLOTS slots, SoA x, y, rotC, rotS each
+  // (src/util/poseSlots.js). Phase 4: regions of Box2D's block when the collect's body variant is there (each with its
+  // byte), else buffers.
   const poseN = scene.totalEntityCount;
   const poseBufBytes = poseN * 4 * 4;
   const posePlace = rqm?.layout.collect;
-  if (posePlace && posePlace.bodyPoseAByte >= 0 && posePlace.bodyPoseBByte >= 0) {
-    buffers.poseDataA = rqm.buffer;
-    buffers.poseDataB = rqm.buffer;
-    buffers.poseDataAByte = posePlace.bodyPoseAByte;
-    buffers.poseDataBByte = posePlace.bodyPoseBByte;
+  const poseBytes = posePlace ? posePlace.bodyPoseBytes : null;
+  if (poseBytes && poseBytes.length === POSE_SLOTS && poseBytes.every((at) => at >= 0)) {
+    buffers.poseData = poseBytes.map(() => rqm.buffer);
+    buffers.poseDataByte = poseBytes.slice();
   } else {
-    buffers.poseDataA = new SharedArrayBuffer(Math.max(poseBufBytes, 12));
-    buffers.poseDataB = new SharedArrayBuffer(Math.max(poseBufBytes, 12));
-    buffers.poseDataAByte = 0;
-    buffers.poseDataBByte = 0;
+    buffers.poseData = [];
+    buffers.poseDataByte = [];
+    for (let s = 0; s < POSE_SLOTS; s++) {
+      buffers.poseData.push(new SharedArrayBuffer(Math.max(poseBufBytes, 12)));
+      buffers.poseDataByte.push(0);
+    }
   }
   buffers.poseCapacity = poseN;
-  // [readyFrame, consumedFrame, E-197's stamp of slot 0, of slot 1, E-491's body high-water: one past the highest slot
-  // that ever held a body, so the slots past it were never published]
-  buffers.poseSync = new SharedArrayBuffer(20);
+  // POSE_SYNC's words: the newest frame, the one pre-render took, each slot's E-197 stamp, E-491's body high-water (one
+  // past the highest slot that ever held a body, so the slots past it were never published), the renderer's frame.
+  buffers.poseSync = new SharedArrayBuffer(POSE_SYNC_BYTES);
   new Int32Array(buffers.poseSync)[0] = 0;
   new Int32Array(buffers.poseSync)[1] = 0;
   scene.poseCapacity = poseN;
@@ -1392,9 +1376,11 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   DebugDraw.initialize(buffers.debugDrawData, maxDebugDrawEntries);
 
   const numberOfSpatialWorkers = config.spatial.numberOfSpatialWorkers;
-  // +1 preRender; DX-CUSTOMWORKER: the custom worker copies after it (no engine row moves).
+  // +1 preRender; DX-CUSTOMWORKER: the custom worker copies after it (no engine row moves); LW-5: the lighting worker's
+  // row last, when the scene has it.
   const customCopies = scene.customWorkerCopies ? scene.customWorkerCopies.length : 0;
-  const maxWorkers = numberOfSpatialWorkers + 3 + scene.numberOfLogicWorkers + 1 + customCopies;
+  const lightingRows = scene._usesLightingWorker ? 1 : 0;
+  const maxWorkers = numberOfSpatialWorkers + 3 + scene.numberOfLogicWorkers + 1 + customCopies + lightingRows;
   const frameRateStrideFloats = 16;
   buffers.frameRateData = new SharedArrayBuffer(maxWorkers * frameRateStrideFloats * 4);
   views.frameRate = new Float32Array(buffers.frameRateData);
@@ -1481,7 +1467,7 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   }
 
   buffers.rendererStats = new SharedArrayBuffer(RENDERER_STATS.BUFFER_SIZE);
-  buffers.particleStats = new SharedArrayBuffer(PARTICLE_STATS.BUFFER_SIZE);
+  buffers.miscStats = new SharedArrayBuffer(MISC_STATS.BUFFER_SIZE);
   buffers.physicsStats = new SharedArrayBuffer(PHYSICS_STATS.BUFFER_SIZE);
   buffers.spatialStats = new SharedArrayBuffer(
     SPATIAL_STATS.BUFFER_SIZE_PER_WORKER * numberOfSpatialWorkers
@@ -1494,6 +1480,8 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   // choice of copy for RoutingWorker.send reads them: customWorkerRoutes.js). None without custom workers.
   buffers.customStats = customCopies > 0 ? new SharedArrayBuffer(CUSTOM_STATS.BUFFER_SIZE_PER_WORKER * customCopies) : null;
   buffers.customWorkerCounters = customCopies > 0 ? new SharedArrayBuffer(4 * customCopies) : null;
+  // LW-5: the lighting worker's stats, only in a scene that has it (the performance panel shows its row when they exist).
+  buffers.lightingStats = lightingRows > 0 ? new SharedArrayBuffer(LIGHTING_STATS.BUFFER_SIZE) : null;
   // E-24. One absolute clock for every worker's step start/end. Not a stats
   // slot: Float32 cannot hold an epoch millisecond, and the benchmark average
   // would erase the phase the buffer exists to show.
@@ -1544,6 +1532,16 @@ export function createSceneSharedBuffers(scene) {
   // ShadowCaster's volume is its entity's mesh too: a place for each volume the scene keeps room for.
   scene.buffers.meshPoseCapacity = meshPoseCapacity(scene.registeredClasses, SpriteRenderer, MeshRenderer) + volumePoseCapacity(scene);
   scene.buffers.meshPoseLists = createMeshPoseLists(scene.buffers.meshPoseCapacity);
+  // N-687: per render-queue buffer, the poses pre-render drew the lights at, where Pixi puts their pools (null without
+  // lighting or lights).
+  scene.buffers.lightPoseCapacity = scene.config?.lighting?.enabled ? lightEmitterSlots(scene) : 0;
+  scene.buffers.lightPoseLists = createMeshPoseLists(scene.buffers.lightPoseCapacity);
+  // DX-GPUDECO: per render-queue buffer, the poses pre-render drew the parents of attached decorations at, which Pixi
+  // writes into the decorations' copy (null when no entity can hold a decoration).
+  const decoration = scene.config.decoration;
+  scene.buffers.parentPoseCapacity = parentPoseCapacity(
+    (decoration.maxAttachedDecorationsPerEntity | 0) > 0 ? scene.totalEntityCount : 0, decoration.maxDecorations);
+  scene.buffers.parentPoseLists = createParentPoseLists(scene.buffers.parentPoseCapacity);
   // E-213: a nav request ring per logic worker, with navigation on.
   scene.buffers.navRequestRings = scene.config?.navigation?.enabled
     ? createNavRequestRings(scene.config?.logic?.numberOfLogicWorkers | 0)

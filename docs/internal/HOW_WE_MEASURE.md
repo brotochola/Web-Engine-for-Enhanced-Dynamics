@@ -130,12 +130,15 @@ GPU process, the load waterfall and the frame's critical path each opened a run 
    sitting but an A/A in ballsHeavy then read a false −8.7 % (cv 10/7 % against 3/2 % at 10 s, 2026-11-14), so by
    rule 7 they are not used.
 5. **The load must match:** every load key within 5 % and a coefficient of variation under 50 %, or the
-   pair does not exist. A count that is the battle's own chance has its own band (DECAL_TILES_DIRTY 25 %: two
+   pair does not exist. A count that is the battle's own chance has its own band (DECAL_STAMPS 25 %, it was DECAL_TILES_DIRTY before DX-GPUDECALS: two
    runs of identical code read it -24 % fresh and -11 % from one save, E-210). **Predator starts from a save**
    (E-210, the runner's default `--restore auto`): every run plays the same moment of one battle. Two A/As of the
    mixed battle on 2026-11-21 read up to 7.0 % and 3.6 % on a worker from fresh battles, 1.6 % from one save (the
    load matched: NEUTRAL). `--fresh` is for a change to the scene's start or to spawning; the save is a later
-   phase of the fight, lighter than its first seconds.
+   phase of the fight, lighter than its first seconds. The fight still drifts from the save: physics' awake bodies
+   read 2 660 to 13 596 in one A/A of identical code (N-674, 2026-12-15) and physics' own step followed them. The
+   runner reads `AWAKE_COUNT` per pair; when the two sides' medians are more than 25 % apart, physics and spatial
+   are reported, not judged ("the battles differ"), and the other workers keep their verdict.
 6. **Speed keep:** the owner's median paired delta at least 3 % cheaper, at least 75 % of the pairs on that
    side, nothing regressed. **Tie:** under 3 %, on a sitting that could have seen 3 %. **Worse:** at least
    3 % more expensive: revert. **Hygiene keep:** a fix or dead-code removal stays unless a primary worker
@@ -188,7 +191,7 @@ of the worker whose hot path changed. Four cases replace that default:
 - **Physics with sync queries.** Physics answers sync queries inside the step and between steps, when a
   request wakes it (`QUERY_WAKE_MS`, not in `STEP_MS`). On a scene with sync queries the primary is
   `STEP_MS + QUERY_WAKE_MS`.
-- **A worker that runs against a deadline.** The particle worker's flowfield search fills a fixed budget,
+- **A worker that runs against a deadline.** The misc worker's flowfield search fills a fixed budget,
   so its step cannot fall: a faster search computes more. The claim is a throughput, higher is better:
   `--owner FLOWFIELDS_COMPUTED` (the keys that move with it, such as `FLOWFIELDS_SERVICED`, are muted
   from the load check).
@@ -313,8 +316,8 @@ Two things change what a kernel measures, apart from the code under test:
   gap (MinimalTick: spatial −16 to −20 %, pre-render −16 to −23 % in source). Node 22's V8 does not show
   this; a claim about import forms needs Chrome. A `methodVariant.mjs` variant compiles a method with its
   imports as closure parameters, the bundle's form, so in Chrome it differs from the shipped source
-  before any edit. `tests/node/importAliases.test.js` holds the two limits (no alias inside an import
-  cycle, none of an export its module reassigns).
+  before any edit. The lint's `weed/safe-import-alias` (`scripts/eslint/`) holds the two limits (no alias
+  inside an import cycle, none of a `let` or `var` export).
 - **Merged copies inside hot loops.** Moving the setup of three packers into a shared helper cost the loops
   10 to 30 %, and a loop-invariant `if (turned)` cost 21.6 % with the other branch untouched (R8). Before
   merging copies inside a hot loop, time HEAD against the tree in one process (`kernelAb.mjs`).
@@ -408,7 +411,7 @@ If the load keys do not match, the pair does not exist and there is no speed ver
   `GPU_SHADOW_LIGHTS`, `ACTIVE_PARTICLES`, `VISIBLE_ENTITIES`, `RENDER_QUEUE_SIZE`, the decoration, decal
   and navigation counts): median within 5 %, coefficient of variation under 50 %. A key published in only
   some pairs fails the sitting, and so does a baseline of 0 against a non-zero hypothesis.
-  `ACTIVE_PARTICLES` (floor 1000) and `DECAL_TILES_DIRTY` (floor 8) are muted only when both medians are
+  `ACTIVE_PARTICLES` (floor 1000) and `DECAL_STAMPS` (floor 8) are muted only when both medians are
   under the floor.
 - Whenever the change collects, culls, sorts, packs or draws: `VISIBLE_ENTITIES` and `RENDER_QUEUE_SIZE`,
   and `GPU_CASTERS` with shadows on. `BODY_COUNT` can match while the queue or the casters collapse: that
@@ -512,7 +515,8 @@ adds.
 
 | Tool | What it reads | Mind |
 |---|---|---|
-| `glFrameRecorder.mjs` (WebGL) | The real frame, from inside the Pixi worker: draws, instances, binds, uniforms and uploads a frame, the calls that make the CPU wait for the GPU, and with `--gpu-passes` or `--gpu-draws` the GPU time of each pass or each draw. `--probe-scissor <regex>` draws the matching draws under a 1 px scissor: the difference is what their pixels cost. | A pass's range counts the GPU's idle gaps (commands the CPU had not sent yet): it is an upper bound, and the draws summed leave the gaps out. The wrappers slow the calls: the counts and the GPU times are the measurement, the scene's speed in the window is not. |
+| `glFrameRecorder.mjs` (WebGL) | The real frame, from inside the Pixi worker: draws, instances, binds, uniforms and uploads a frame, the calls that make the CPU wait for the GPU, and with `--gpu-passes` or `--gpu-draws` the GPU time of each pass or each draw. `--probe-scissor <regex>` draws the matching draws under a 1 px scissor: the difference is what their pixels cost. `--upload-hashes`: per buffer and texture (its id, Pixi's label, size, attributes and the engine code that uploads it), the KB a frame and how many frames sent the same bytes as the frame before (a ring's other slot counts) or as its own last upload. | A pass's range counts the GPU's idle gaps (commands the CPU had not sent yet): it is an upper bound, and the draws summed leave the gaps out. The wrappers slow the calls: the counts and the GPU times are the measurement, the scene's speed in the window is not. `--upload-hashes` hashes every upload inside the calls (about 7 ms for 15 MB): that run's GPU times are not a measurement either. |
+| `angleHlslDump.mjs`, then `d3dShaderStats.ps1` | The HLSL ANGLE writes for a WebGL program and what the D3D compiler makes of it: instruction slots, temporaries, texture fetches, loops. The light pass's variants (the default) or the sprite programs (`--program sprite`) built from `src/shaders`, or any program a running scene's Pixi worker holds, vertex shader included (`--scene … --scene-export … --program <regex>`, matched against Pixi's program name); `--list` prints what it can see. | The stats script is PowerShell: outside a sitting. A compiler's counts, not GPU time. |
 | `webgpuFrameRecorder.mjs` (WebGPU) | The same for the WebGPU backend, from timestamp queries: passes, draws (`--gpu-draws`, or `--split-passes` without the inside-passes feature), state calls, uploads, objects made. | It launches Chrome with developer features on for exact timestamps; a pass's time there is its own (a command buffer reaches the GPU whole). |
 | `gpuPassBench.mjs`, `gpuPassAbab.mjs` | One pass built outside the engine from `src/shaders`, drawn K times between two waits for the GPU; `gpuPassAbab` alternates two revisions' shaders from worktrees. An A/A of the light pass stayed inside 0.2 %, in about three minutes a sitting. | A pass alone, at the sizes the query names: the frame around it is not there. WebGL is timed by a 1 x 1 read back, never by `gl.finish()`, which only flushes in Chrome (N-193 rejected two hypotheses whose premise was that order effect). |
 | `gpuProcessTrace.mjs` | The CPU of Chrome's GPU process for the scene's command stream: validation, the translation to D3D11, uploads, shader compiles, in ms a second by event. | CPU on the GPU's side, not GPU time. The workers' profiles do not show it. |
@@ -641,6 +645,9 @@ Planned tools, each in its own commit before the measurements that use it:
    [`e34ProcessTreeCpu.ps1`](../../tests/bench/e34ProcessTreeCpu.ps1)), divided by the presented frames. A
    change that moves work between workers, adds a thread or changes how one waits declares it as a
    secondary: 3 % more in 75 % of the pairs is a regression.
+   **Built 2026-12-15, reported:** `runIntegratedWorkerBenchmark.mjs` reads every process of the browser through
+   CDP `SystemInfo.getProcessInfo` when the page's harness begins and ends the window and prints `Process CPU`;
+   `runPredatorAbab.mjs` prints the `cpu/frame` row (`PROCESS_CPU_MS_FRAME`), not judged yet. Chromium only.
 10. A frame stamp for input-to-present latency: an input's time travels with the frame through logic,
     pre-render and Pixi and is read at the present. **Built 2026-11-12** (E-197): `--input-every <ms>` moves the
     mouse through a run and the renderer reports `INPUT_LAG_MS` with its p95.
@@ -827,6 +834,10 @@ node tests/bench/replayWorker.mjs --replay <dir> --vs <base> --rev <rev> --pairs
 # GPU: the real frame's draws (WebGL, WebGPU), one pass between two revisions, Chrome's GPU process
 MSYS_NO_PATHCONV=1 node tests/bench/glFrameRecorder.mjs --scene /demos/predatorScene/predatorScene.js \
   --scene-export PredatorScene --query "light3d=1&hour=22" --gpu-draws [--channel chromium]
+MSYS_NO_PATHCONV=1 node tests/bench/glFrameRecorder.mjs --scene /demos/bunnyMarkScene/bunnyMarkScene.js \
+  --scene-export BunnyMarkScene --query bunnies=595000 --upload-hashes
+MSYS_NO_PATHCONV=1 node tests/bench/angleHlslDump.mjs --scene /demos/bunnyMarkScene/bunnyMarkScene.js \
+  --scene-export BunnyMarkScene --query bunnies=595000 --program opaque-rows [--list]
 MSYS_NO_PATHCONV=1 node tests/bench/webgpuFrameRecorder.mjs --scene … --scene-export … --query backend=webgpu --gpu-passes
 node tests/bench/gpuPassAbab.mjs --vs main --hyp-rev HEAD --passes light3d,light --query res=0.25
 MSYS_NO_PATHCONV=1 node tests/bench/gpuProcessTrace.mjs --scene … --scene-export …

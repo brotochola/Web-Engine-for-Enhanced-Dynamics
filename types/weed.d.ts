@@ -185,7 +185,7 @@ export interface GameEngineConfig {
   /** Keep presenting to the canvas while the document is hidden. Default false. */
   presentWhenHidden?: boolean;
   /**
-   * A scene change keeps the engine's spatial, logic, particle, pre-render and renderer workers (their code, compiled
+   * A scene change keeps the engine's spatial, logic, misc, pre-render and renderer workers (their code, compiled
    * modules and kernels; the renderer makes a new Pixi application on the next scene's canvas) and configures them for
    * the next scene, instead of starting new ones. Default true. The engine resets
    * its own state; module-level state of the game's own files stays, in the workers as on the page. false: every
@@ -258,8 +258,13 @@ export interface SceneWorkers {
   logicWorkers: Worker[];
   physics: Worker | null;
   renderer: Worker | null;
-  particle: Worker | null;
+  misc: Worker | null;
   preRender: Worker | null;
+  /**
+   * LW-5: the lighting worker, present when the resolved config has `lighting.shadows` or `lighting.walls`
+   * (read once at load); null otherwise.
+   */
+  lighting: Worker | null;
   /** DX-CUSTOMWORKER: a worker per copy of each `static customWorkers` class, in declaration order. */
   customWorkers: Worker[];
 }
@@ -284,10 +289,12 @@ export interface SceneBuffers {
   gridEntities: SharedArrayBuffer | null;
   gridCounts: SharedArrayBuffer | null;
   rendererStats: SharedArrayBuffer | null;
-  particleStats: SharedArrayBuffer | null;
+  miscStats: SharedArrayBuffer | null;
   physicsStats: SharedArrayBuffer | null;
   spatialStats: SharedArrayBuffer | null;
   logicStats: SharedArrayBuffer | null;
+  /** LW-5: the lighting worker's stats block; null in a scene without the lighting worker. */
+  lightingStats: SharedArrayBuffer | null;
   queryResults: SharedArrayBuffer | null;
   queryVersion: SharedArrayBuffer | null;
   bodyDirtyFlags: SharedArrayBuffer | null;
@@ -606,6 +613,11 @@ export type SceneConfig = Record<string, unknown> & {
     decalsTileSize?: number;
     /** Decal pixels for each world px (default 0.5). */
     decalsResolution?: number;
+    /**
+     * GPU memory the floor's decal tiles may take, MB (default 128; 0: no cap). Past it a new tile takes the slot of the
+     * farthest tile out of view; with none, the stamp is dropped (warned once).
+     */
+    decalsMaxMegabytes?: number;
   };
   /** Scene lighting; the 3D light mode's keys are typed in {@link SceneLightingConfig}. */
   lighting?: SceneLightingConfig;
@@ -659,12 +671,19 @@ export type SceneConfig = Record<string, unknown> & {
      * with the next power of two at or above it.
      */
     contactRingCapacity?: number | 'auto';
+    /**
+     * DX-QUERYHOOK: the physics queries each logic worker may ask a frame with the `...NextFrame` calls
+     * ({@link Box2d.queryAABBNextFrame} and the rest), answered through `onPhysicsQuery`. `'auto'` (default): `1024`
+     * when any entity type defines `onPhysicsQuery`, else `0` (no rings). A frame's requests share 8 hits a request:
+     * each keeps at most an even share of what the ones before it left. A call past the frame's capacity returns false.
+     */
+    queryRingCapacity?: number | 'auto';
     /** MPSC transform/velocity/rotation command ring capacity (boot-time only; default `4096`; rounded up to a power of two). */
     commandRingCapacity?: number;
     /**
-     * Whether Box2D's pool threads spin through a step instead of sleeping between its phases (E-298, E-426): 'auto'
-     * (the default) spins where every engine thread has a logical CPU of its own; true or false forces it. A spinner
-     * saves the ~1.5 ms a wake takes on Windows and holds its CPU meanwhile.
+     * Whether Box2D's pool threads spin through a step instead of sleeping between its phases (E-298, E-426): false
+     * (the default) sleeps; 'auto' spins where every engine thread has a logical CPU of its own; true forces it. A
+     * spinner saves the ~1.5 ms a wake takes on Windows and holds its CPU meanwhile.
      */
     stepSpin?: 'auto' | boolean;
   };
@@ -853,6 +872,9 @@ export interface RayHitInfo {
   hitY: number;
   /** ColliderFixture index, or −1 when the hit is the primary shape. */
   fixtureIndex?: number;
+  /** The unit normal of the surface at the hit, out of the shape (Box2D's castRayClosest normal), set by {@link Ray.hitNormal}; 0 on a miss. */
+  normalX?: number;
+  normalY?: number;
 }
 
 export interface RayLinecastResult {
@@ -945,11 +967,6 @@ export interface GridInitializeMetadata {
   maxNeighbors?: number;
   maxEntitiesPerCell?: number;
   rowsPerBlock?: number;
-}
-
-export interface GridRadiusQueryResult {
-  count: number;
-  entities: Uint16Array;
 }
 
 /**
@@ -1698,6 +1715,11 @@ export interface DecorationSpawnConfig {
    */
   innerZ?: number;
   zIndex?: number;
+  /**
+   * The entity it hangs from (DX-GPUDECO): drawn where the parent is drawn, its localX/localY scaled and mirrored by the
+   * parent's drawn scale and turned with it (inheritParentRotation), its picture scaled and mirrored with it. Past
+   * decoration.maxAttachedDecorationsPerEntity the spawn returns -1.
+   */
   parent?: number | null;
   localX?: number;
   localY?: number;
@@ -1898,7 +1920,6 @@ export declare class Component {
   static componentId: number | null;
   static ARRAY_SCHEMA: Record<string, ComponentColumn>;
   index: number;
-  owner?: GameObject;
   /** `byteOffset`: the block's start in `buffer`, a multiple of 8 (default 0). */
   static initializeArrays(buffer: SharedArrayBuffer, count: number, byteOffset?: number): void;
 }
@@ -1936,7 +1957,6 @@ export declare class SharedResource {
   static scriptUrl?: string | null;
   static sharedBuffer: SharedArrayBuffer | null;
   static initialize(buffer: SharedArrayBuffer, schema: Record<string, unknown>): void;
-  static schemaFor(schema: Record<string, unknown>): Record<string, unknown>;
   static bindFromInit(
     entries: Array<{ className?: string; scriptUrl?: string; buffer: SharedArrayBuffer; schema: Record<string, unknown> }>,
     scope?: unknown,
@@ -2177,6 +2197,14 @@ export declare class GameObject {
   onJointBreak(jointIndex: number, entityA: number, entityB: number): void;
   static onJointBreak?(entityIndex: number, jointIndex: number, entityA: number, entityB: number): void;
   /**
+   * The answer to a query this entity asked with Box2d.queryAABBNextFrame, overlapCircleNextFrame,
+   * castRayClosestNextFrame, castRayAllNextFrame, LiquidFun.queryAABBNextFrame or rayCastNextFrame: the request id it
+   * gave, the hits found and kept, and the worker's reused hits (read them during the call). None after a despawn. Runs
+   * on the logic worker that asked, before the ticks, the frame after (two when physics' step outlasts a frame).
+   */
+  onPhysicsQuery(requestId: number, count: number, hits: PhysicsQueryHits): void;
+  static onPhysicsQuery?(entityIndex: number, requestId: number, count: number, hits: PhysicsQueryHits): void;
+  /**
    * Needs CameraInOutListener. The camera's view now holds the entity. Runs on a logic worker, after its tick (after
    * the ticks for a type without tick()).
    */
@@ -2241,8 +2269,9 @@ export declare class GameObject {
   setPosition(x: number, y: number): this;
   get angularVelocity(): number;
   set angularVelocity(value: number);
-  get fixedRotation(): boolean;
-  set fixedRotation(value: boolean);
+  /** 1 while the body's rotation is locked, 0 when free (0 without a RigidBody); set it with true / false or 1 / 0. */
+  get fixedRotation(): number;
+  set fixedRotation(value: boolean | number);
   setFixedRotation(flag: boolean | number): this;
   /** Unit vector the entity faces (rotation). */
   get forwardX(): number;
@@ -2422,13 +2451,14 @@ export declare class GameObject {
   static getAllActive(): ArrayLike<number>;
   /** Their instances, on any thread (allocates an array). */
   static getAllActiveInstances<T extends typeof GameObject>(this: T): InstanceType<T>[];
-  static getFirstActiveIndex(): number;
+  /** The index of one live entity of this class; null when none is live. */
+  static getFirstActiveIndex(): number | null;
   static getFirstActiveInstance<T extends typeof GameObject>(this: T): InstanceType<T> | null;
   static getPoolStats(EntityClass?: typeof GameObject): { total: number; active: number; available: number; dropped: number };
   /** Despawn every live entity of the class. */
   static despawnAll(): void;
-  /** Writes [forwardX, forwardY, rightX, rightY] of entity `index` into `out`. */
-  static getHeadingAxes(index: number, out: Float32Array | Float64Array | number[]): void;
+  /** Writes entity `index`'s unit axes into `out`'s frontX, frontY, rightX and rightY (reuse one object: no allocation); returns `out`. */
+  static getHeadingAxes<T extends { frontX?: number; frontY?: number; rightX?: number; rightY?: number }>(index: number, out: T): T;
   /** Entity class per entity type id (main thread and logic workers). */
   static classByType: Array<typeof GameObject>;
   /** True when the entity at index (e.g. a collision callback's other) is EntityClass or a subclass of it. */
@@ -2489,10 +2519,11 @@ export declare class GameEngine {
   /** The scenes the debug overlay's Scene tab offers, one button each; any time, before or after the overlay loads. */
   registerScenes(scenes: DebugSceneEntry[]): void;
   /**
-   * data: handed to the scene as scene.data and as the argument of preload / create / createNewGame. Resolves once the scene
-   * runs (false: another load was under way); rejects when the scene or one of its workers fails before that.
+   * data: handed to the scene as scene.data and as the argument of preload / create / createNewGame. params: what
+   * WEED.params reads on every thread, in place of the page's query. Resolves once the scene runs (false: another load was
+   * under way); rejects when the scene or one of its workers fails before that.
    */
-  loadScene(source: string | typeof Scene, options?: { data?: unknown; onProgress?: (done: number, total: number, stage: string) => void; restorePayload?: object; restoreSlot?: string; export?: string; scriptUrl?: string }): Promise<boolean>;
+  loadScene(source: string | typeof Scene, options?: { data?: unknown; params?: string | URLSearchParams | Record<string, string>; onProgress?: (done: number, total: number, stage: string) => void; restorePayload?: object; restoreSlot?: string; export?: string; scriptUrl?: string }): Promise<boolean>;
   readonly presenting: boolean;
   setPresenting(on: boolean): void;
   rebindSurface(): void;
@@ -2595,7 +2626,7 @@ export declare class Query {
   static queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
 }
 
-/** Box2D's collision filter for a query: only fixtures whose category passes `maskBits` and whose mask holds `categoryBits`. */
+/** Box2D's collision filter for a query: only fixtures whose category passes `maskBits` and whose mask holds `categoryBits` (defaults 1 and 0xFFFFFFFF; a 0 in either finds nothing, as Ray's mask 0). */
 export interface Box2dFilter {
   categoryBits?: number;
   maskBits?: number;
@@ -2608,6 +2639,21 @@ export interface Box2dRayHit {
   fraction: number;
   hitX: number;
   hitY: number;
+}
+
+/**
+ * DX-QUERYHOOK: the hits `onPhysicsQuery(requestId, count, hits)` gets: its logic worker's own, reused by every answer
+ * (read them during the call). The first `count` of each array hold the answer.
+ */
+export interface PhysicsQueryHits {
+  /** The entity of each hit (Box2D's queries); the particle's index (LiquidFun's). */
+  readonly index: Int32Array;
+  /** Rays only: where along the ray (0 at its origin, 1 at its end). */
+  readonly fraction: Float32Array;
+  /** Rays only: the hit point, px. */
+  readonly x: Float32Array;
+  /** Rays only: the hit point, px. */
+  readonly y: Float32Array;
 }
 
 /** One shape a `Box2d.castRayAll` ray crossed. */
@@ -2624,13 +2670,26 @@ export declare class Box2d {
   static physicsWorkerAbsent: boolean;
   static beginFrame(): void;
   static consumeStats(): { ms: number; count: number };
-  /** Sync (logic workers): fills `out` with the entities found, each once, and returns how many (may exceed `out.length`). */
+  /**
+   * Sync (logic workers): fills `out` with the entities found, each once, and returns how many (may exceed `out.length`).
+   * Physics steps while logic runs: a call that lands mid-step waits for the step to end, up to about one physics step a
+   * frame (liquidFunQueryStressScene's logic waited 5.34 ms a frame for its queries, 1.28 ms in v0.20.0). With many
+   * queries a frame or a heavy physics step, use {@link Box2d.queryAABBAsync}. On one worker, a sync call made while that
+   * worker's own async call of the same query is unanswered throws (only that worker could free the slot).
+   */
   static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array, filter?: Box2dFilter): number;
+  /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
   static queryAABBAsync(x0: number, y0: number, x1: number, y1: number, out: Int32Array, filter?: Box2dFilter): Promise<number>;
+  /** Sync (logic workers): as {@link Box2d.queryAABB}, for a circle, and waits as it does; no wait: {@link Box2d.overlapCircleAsync}. */
   static overlapCircle(cx: number, cy: number, radius: number, out: Int32Array, filter?: Box2dFilter): number;
+  /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
   static overlapCircleAsync(cx: number, cy: number, radius: number, out: Int32Array, filter?: Box2dFilter): Promise<number>;
-  /** `dx, dy` is a displacement, not a point. Returns `out` (or a new object). */
+  /**
+   * Sync (logic workers): `dx, dy` is a displacement, not a point. Returns `out` (or a new object). Waits for a physics
+   * step as {@link Box2d.queryAABB} does; no wait: {@link Box2d.castRayClosestAsync}.
+   */
   static castRayClosest(ox: number, oy: number, dx: number, dy: number, out?: Box2dRayHit | null, filter?: Box2dFilter): Box2dRayHit;
+  /** No wait (main thread and logic workers): resolves with `out`, filled, when physics answers. Same query as `castRayClosest` and the batch. */
   static castRayClosestAsync(
     ox: number,
     oy: number,
@@ -2639,10 +2698,17 @@ export declare class Box2d {
     out?: Box2dRayHit | null,
     filter?: Box2dFilter,
   ): Promise<Box2dRayHit>;
-  /** `count` rays (at most 4096) in one round trip: `rays` is interleaved ox, oy, dx, dy; `entities[i]` gets the hit id or -1. Returns how many were cast. */
+  /**
+   * Sync (logic workers): `count` rays (at most 4096) in one round trip: `rays` is interleaved ox, oy, dx, dy; `entities[i]`
+   * gets the hit id or -1. Returns how many were cast. One wait for them all, as {@link Box2d.queryAABB}'s.
+   */
   static castRayClosestBatch(count: number, rays: ArrayLike<number>, entities: Int32Array, filter?: Box2dFilter): number;
-  /** Fills `out` (or a new array) with one entry per shape crossed; entries already in `out` are reused. */
+  /**
+   * Sync (logic workers): fills `out` (or a new array) with one entry per shape crossed; entries already in `out` are
+   * reused. Waits for a physics step as {@link Box2d.queryAABB} does; no wait: {@link Box2d.castRayAllAsync}.
+   */
   static castRayAll(ox: number, oy: number, dx: number, dy: number, out?: Box2dRayAllHit[] | null, filter?: Box2dFilter): Box2dRayAllHit[];
+  /** No wait (main thread and logic workers): resolves with `out`, filled, when physics answers. */
   static castRayAllAsync(
     ox: number,
     oy: number,
@@ -2651,6 +2717,54 @@ export declare class Box2d {
     out?: Box2dRayAllHit[] | null,
     filter?: Box2dFilter,
   ): Promise<Box2dRayAllHit[]>;
+  /**
+   * No wait, nothing allocated (logic workers): the entities in the box come to entity `entityIndex`'s
+   * `onPhysicsQuery(requestId, count, hits)` in `hits.index`, on this logic worker before the ticks, the frame after (two
+   * when physics' step outlasts a frame). `requestId`: the game's own int32, handed back as given. Throws when the
+   * entity's class has no `onPhysicsQuery`, and on the main thread (use {@link Box2d.queryAABBAsync}). False when it
+   * could not be queued this frame (`physics.queryRingCapacity`, or physics two frames behind).
+   */
+  static queryAABBNextFrame(
+    entityIndex: number,
+    requestId: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    filter?: Box2dFilter,
+  ): boolean;
+  /** As {@link Box2d.queryAABBNextFrame}, for a circle. */
+  static overlapCircleNextFrame(
+    entityIndex: number,
+    requestId: number,
+    cx: number,
+    cy: number,
+    radius: number,
+    filter?: Box2dFilter,
+  ): boolean;
+  /**
+   * As {@link Box2d.queryAABBNextFrame}, for the closest shape along a ray (`dx, dy` a displacement): `count` 0 or 1;
+   * the hit's entity in `hits.index[0]`, its `fraction`, `x` and `y`.
+   */
+  static castRayClosestNextFrame(
+    entityIndex: number,
+    requestId: number,
+    ox: number,
+    oy: number,
+    dx: number,
+    dy: number,
+    filter?: Box2dFilter,
+  ): boolean;
+  /** As {@link Box2d.castRayClosestNextFrame}, every shape the ray crosses (in the order Box2D finds them). */
+  static castRayAllNextFrame(
+    entityIndex: number,
+    requestId: number,
+    ox: number,
+    oy: number,
+    dx: number,
+    dy: number,
+    filter?: Box2dFilter,
+  ): boolean;
   static explode(
     optsOrX:
       | {
@@ -2676,22 +2790,15 @@ export declare class Box2d {
 }
 
 export declare class Decal {
-  static bindStampApply(fn: ((...args: number[]) => void) | null): void;
-  static bindAtlas(opts: {
-    tilesSab: SharedArrayBuffer;
-    tileSize: number;
-    tilePixelSize: number;
-    tilesX: number;
-    tilesY: number;
-  } | null): void;
-  static getColor(x: number, y: number): number;
   /**
    * A floor stamp: the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` /
    * `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`, radians about its centre (clockwise on screen, as a
    * sprite's; a number or a `{ min, max }` drawn per stamp; upright when left out). `rotC` and `rotS`, both given, win
    * over `rotation`, as emit's: the turn's cosine and sine as they are (e.g. an entity's `forwardX` / `forwardY`), no trig.
+   * Drawn into the floor by the renderer's next frame, from any thread, the misc worker's too. Returns the stamps
+   * queued (0 with decals off or the queue full).
    */
-  static stamp(config: Record<string, unknown>): void;
+  static stamp(config: Record<string, unknown>): number;
 }
 
 /** The GPU a scene draws on ({@link Scene.gpu}). */
@@ -2787,7 +2894,7 @@ export declare class Scene {
   get maxDecorations(): number;
   get hasBullets(): boolean;
   get maxBullets(): number;
-  get needsParticleWorker(): boolean;
+  get needsMiscWorker(): boolean;
   get shadowsEnabled(): boolean;
   get maxShadowCastingLights(): number;
   get maxShadowsPerLight(): number;
@@ -2862,9 +2969,11 @@ export declare class Scene {
   countActiveTransforms(): number;
   readWorkerStepMs(): {
     physics: number;
-    particle: number;
+    misc: number;
     renderer: number;
     preRender: number;
+    /** LW-5: 0 in a scene without the lighting worker. */
+    lighting: number;
     spatial: number;
     logic: number;
     main: number;
@@ -3399,13 +3508,19 @@ export declare class Ray {
   /** A borrowed `{ ms, count }`: read it before the next call. */
   static consumeStats(): { ms: number; count: number };
 
+  /**
+   * The distance to the first entity hit, -1 when none. `mask`: the layers it sees (bit `Collider.collisionLayer`, default
+   * every layer; 0 sees none). `category` (every Ray method and Grid query takes it last): the query's own layers, as
+   * Box2D's query filter: an entity whose `Collider.collisionMask` leaves them all out is passed over (default 1, layer 0).
+   */
   static cast(
     xFrom: number,
     yFrom: number,
     xTo: number,
     yTo: number,
     maxDist?: number,
-    mask?: number
+    mask?: number,
+    category?: number
   ): number;
   static castWithInfo(
     xFrom: number,
@@ -3415,8 +3530,14 @@ export declare class Ray {
     maxDist?: number,
     mask?: number,
     out?: RayHitInfo | null,
-    excludeEntity?: number
+    excludeEntity?: number,
+    category?: number
   ): RayHitInfo;
+  /**
+   * The unit normal of the surface at a {@link Ray.castWithInfo} hit, out of the shape (Box2D's castRayClosest normal), into
+   * `hit.normalX`, `hit.normalY` (0, 0 on a miss); returns `hit`. Asked of the hit: castWithInfo does not work it out.
+   */
+  static hitNormal<T extends RayHitInfo>(hit: T): T;
   static castAll(
     xFrom: number,
     yFrom: number,
@@ -3425,7 +3546,8 @@ export declare class Ray {
     maxDist?: number,
     maxHits?: number,
     mask?: number,
-    out?: RayMultiHitEntry[] | null
+    out?: RayMultiHitEntry[] | null,
+    category?: number
   ): RayMultiHitEntry[];
   static linecast(
     x1: number,
@@ -3434,10 +3556,11 @@ export declare class Ray {
     y2: number,
     excludeEntities?: Set<number> | number[] | null,
     mask?: number,
-    out?: RayLinecastResult | null
+    out?: RayLinecastResult | null,
+    category?: number
   ): RayLinecastResult;
   /** Like {@link Ray.cast}, with a unit direction and a finite `maxDist` > 0 (skips a square root); -1 when `maxDist` is not finite or is 0. */
-  static castDir(x: number, y: number, dirX: number, dirY: number, maxDist: number, mask?: number): number;
+  static castDir(x: number, y: number, dirX: number, dirY: number, maxDist: number, mask?: number, category?: number): number;
   /** Like {@link Ray.linecast}, with a unit direction and a length (skips a square root); `excludeEntities` may also be one entity index. */
   static linecastDir(
     x1: number,
@@ -3447,20 +3570,23 @@ export declare class Ray {
     rayLength: number,
     excludeEntities?: Set<number> | number[] | number | null,
     mask?: number,
-    out?: RayLinecastResult | null
+    out?: RayLinecastResult | null,
+    category?: number
   ): RayLinecastResult;
   static linecastBetweenEntities(
     entityIndexA: number,
     entityIndexB: number,
     mask?: number,
-    out?: RayLinecastResult | null
+    out?: RayLinecastResult | null,
+    category?: number
   ): RayLinecastResult;
-  static hasLineOfSight(entityIndexA: number, entityIndexB: number, mask?: number): boolean;
+  static hasLineOfSight(entityIndexA: number, entityIndexB: number, mask?: number, category?: number): boolean;
   static getLineOfSightInfo(
     entityIndexA: number,
     entityIndexB: number,
     mask?: number,
-    out?: RayLinecastResult | null
+    out?: RayLinecastResult | null,
+    category?: number
   ): RayLinecastResult;
 }
 
@@ -3501,6 +3627,10 @@ export declare class NavGrid {
   ): void;
   static reset(): void;
 
+  /**
+   * outVec gets the flowfield's vector toward (tx, ty) at (cx, cy): each axis -1..1, not normalized (the 3 x 3 cells'
+   * steps averaged). 0, 0 while the field is being computed (it is asked for), at the target or off the grid.
+   */
   static requestVector(cx: number, cy: number, tx: number, ty: number, outVec: Vec2Mutable): void;
   static getNextAStarPosition(
     fromX: number,
@@ -3585,7 +3715,25 @@ export declare class Grid {
   static setNeighborCount(entityId: number, count: number): void;
   static setNeighbor(entityId: number, k: number, neighborId: number): void;
 
-  static getEntitiesInRadius(x: number, y: number, radius: number): GridRadiusQueryResult;
+  /**
+   * The entities whose shape touches the box (x0, y0)..(x1, y1) (either corners), each once, into `out`: Box2d.queryAABB's
+   * form, answered on the calling thread from the spatial grid (one or two frames behind physics), waiting for no worker.
+   * A collider is tested by its shape (Box2D's overlap with a box: a polygon's skin, a compound body's pieces, a chain's
+   * segments); an entity without an active collider by its position. Nothing is allocated.
+   * @param mask the collision layers it sees (bit `Collider.collisionLayer`, as Ray's mask; 0 sees none)
+   * @param category the query's own layers (default 1, layer 0): a collider whose `collisionMask` leaves them all out is
+   *   passed over, as Box2D's query filter does; an entity without an active collider is not
+   * @returns how many entities touch the box (it may exceed `out.length`; the first `out.length` are written)
+   */
+  static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array, mask?: number, category?: number): number;
+  /**
+   * The entities whose shape touches the circle, each once, into `out`: Box2d.overlapCircle's form, answered as
+   * {@link Grid.queryAABB} is.
+   * @param mask the collision layers it sees (0 sees none)
+   * @param category the query's own layers (default 1), as {@link Grid.queryAABB}'s
+   * @returns how many entities touch the circle (it may exceed `out.length`)
+   */
+  static overlapCircle(x: number, y: number, radius: number, out: Int32Array, mask?: number, category?: number): number;
 
   static get cellSleepingData(): Uint8Array | null;
   static getCellSleeping(cellIndex: number): number;
@@ -3939,7 +4087,10 @@ export interface LayerSceneConfigEntry {
 
 /** One pass of a layer's look (`shader.passes`). */
 export interface LayerLookPass {
-  /** A shader asset's name, a path, or a path a backend. */
+  /**
+   * An `assets.shaders` name, or `{ webgl, webgpu }`: a path for each backend. A path given as a string is not
+   * fetched: the load throws that the shader was not loaded (name it in `assets.shaders`).
+   */
   fragment: string | { webgl?: string; webgpu?: string };
   /** Its target's size over the layer's, over 0 and up to 1 (default 1): a blur at half size. Not on the last pass. */
   resolution?: number;
@@ -4434,10 +4585,12 @@ export function saveGame(
    */
   options?: { allEntities?: boolean; instanceFields?: boolean },
 ): Promise<{ meta: SaveMeta; bytes: number; entityCount: number; particleCount: number }>;
+/** Remounts the scene (a class or a module URL) from a slot; options: loadScene's data and params for it. */
 export function loadGame(
   gameEngine: GameEngine,
-  SceneClass: typeof Scene,
+  SceneClassOrUrl: typeof Scene | string,
   slotId: string,
+  options?: { data?: unknown; params?: string | URLSearchParams },
 ): Promise<unknown>;
 /**
  * One entity type's saved entities (save format 6, E-539): their indices when saved, and for each component one typed
@@ -4577,7 +4730,7 @@ export declare class Transform extends Component {
 }
 
 export declare class RigidBody extends Component {
-  /** SoA — `vx`/`vy`/`angularVelocity`/`sleeping` are HEAP-bound, not in schema. */
+  /** SoA — `vx`/`vy`/`angularVelocity`/`sleeping`/`speed` are HEAP-bound, not in schema. */
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
     static: typeof Uint8Array;
@@ -4594,7 +4747,6 @@ export declare class RigidBody extends Component {
     linearDamping: typeof Float32Array;
     angularDamping: typeof Float32Array;
     fixedRotation: typeof Uint8Array;
-    speed: typeof Float32Array;
     sleepThreshold: typeof Float32Array;
     kinematic: typeof Uint8Array;
   };
@@ -4624,6 +4776,10 @@ export declare class RigidBody extends Component {
   static linearDamping: Float32Array;
   static angularDamping: Float32Array;
   static fixedRotation: Uint8Array;
+  /**
+   * HEAP-bound after `box2dReady` (zeros with physics off): px/s, sqrt(vx² + vy²), written by Box2D when a registered
+   * type sets `static deriveSpeed = true`, else 0.
+   */
   static speed: Float32Array;
   /** HEAP-bound after `box2dReady`. */
   static sleeping: Uint8Array;
@@ -5296,7 +5452,7 @@ export declare class LightEmitter extends Component {
    * entity's sprite (over it, under what stands in front) and unshaded: the night does not darken it.
    */
   static glow: Float32Array;
-  /** DX-GLOWRADIUS: the halo's radius in px; 0 (the default) is 0.85 of the light's radius. */
+  /** DX-GLOWRADIUS: the halo's radius in px; 0 (the default) is about 0.14 of the light's radius. */
   static glowRadius: Float32Array;
   /** Screen px from the light to its halo; negative is up (put the halo on the bulb). */
   static glowOffsetY: Float32Array;
@@ -5788,7 +5944,7 @@ export declare class BulletComponent extends Component {
   static generation: Uint32Array;
   /** How far it flies when it hits nothing, px: its speed times its lifespan. */
   static reach: Float32Array;
-  /** BulletPool.despawn from a thread that is not the particle worker: that worker ends it at its next tick. */
+  /** BulletPool.despawn from a thread that is not the misc worker: that worker ends it at its next tick. */
   static despawnAsked: Uint8Array;
   static bulletCount: number;
 }
@@ -6153,16 +6309,34 @@ export declare class LiquidFun {
   /** Viscous scale on particles `[first, last)` (last exclusive, half-open); a scale of 0 or less means 1. */
   static setViscousScaleRange(first: number, last: number, scale: number): void;
   static getGroups(): unknown[];
-  static emit(options: Record<string, unknown>): number;
-  static createParticleBox(options: Record<string, unknown>): number;
-  static createParticleCircle(options: Record<string, unknown>): number;
+  /** A box (`shape: 'box'`) or circle particle group, queued to the physics worker; nothing comes back (no group id). */
+  static emit(options: Record<string, unknown>): void;
+  static createParticleBox(options: Record<string, unknown>): void;
+  static createParticleCircle(options: Record<string, unknown>): void;
   static destroyGroup(groupId: number, systemId?: number): void;
   static destroySystem(systemId?: number): void;
   static clear(systemId?: number): void;
+  /**
+   * Sync (logic workers): fills `out` (an Int32Array) with particle indices and returns how many, at most 4096. Physics
+   * steps while logic runs: a call that lands mid-step waits for the step to end, up to about one physics step a frame
+   * (liquidFunQueryStressScene's logic waited 5.34 ms a frame, 1.28 ms in v0.20.0). With many queries a frame or a heavy
+   * fluid, use {@link LiquidFun.queryAABBAsync}. The four queries share one slot: on one worker, a sync call made while
+   * that worker's own async query is unanswered throws (only that worker could free the slot).
+   */
   static queryAABB(x0: number, y0: number, x1: number, y1: number, out?: unknown): unknown;
+  /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
   static queryAABBAsync(x0: number, y0: number, x1: number, y1: number, out?: unknown): Promise<unknown>;
+  /** Sync (logic workers): the particles the segment crosses, as {@link LiquidFun.queryAABB}, and waits as it does; no wait: {@link LiquidFun.rayCastAsync}. */
   static rayCast(x1: number, y1: number, x2: number, y2: number, out?: unknown): unknown;
+  /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
   static rayCastAsync(x1: number, y1: number, x2: number, y2: number, out?: unknown): Promise<unknown>;
+  /**
+   * No wait, nothing allocated (logic workers): the particles in the box (at most 4096) come to entity `entityIndex`'s
+   * `onPhysicsQuery(requestId, count, hits)` in `hits.index`, as {@link Box2d.queryAABBNextFrame}'s answer comes.
+   */
+  static queryAABBNextFrame(entityIndex: number, requestId: number, x0: number, y0: number, x1: number, y1: number): boolean;
+  /** As {@link LiquidFun.queryAABBNextFrame}, the particles the segment from (x1, y1) to (x2, y2) crosses. */
+  static rayCastNextFrame(entityIndex: number, requestId: number, x1: number, y1: number, x2: number, y2: number): boolean;
   /** Packed user-data bits on one particle. */
   static setUserData(index: number, bits: number): void;
   /** Fire-and-forget: add `add` to the low 8 bits of each of the first `count` indices (clamped at 255). One ring slot; overwrites a pending list not yet drained. False when nothing was queued. */
@@ -6195,50 +6369,6 @@ export declare const SWAY_OFF: 0;
 export declare const SWAY_LOOP: 1;
 export declare const SWAY_IMPULSE: 2;
 export declare const SWAY_LOOP_SKEW: 3;
-
-export declare class DecorationPool extends SharedAtomicPool {
-  static poolName: string;
-  static activeDecorationsData: Uint16Array | null;
-  static _activeListLock: Int32Array | null;
-  static _attachedDecorationCount: Uint8Array | null;
-  static _attachedDecorationIndices: Uint16Array | null;
-  static _attachmentEntityCount: number;
-  static _maxAttachedPerEntity: number;
-  static getActiveCount(): number;
-  static copyActiveSnapshot(out: Uint16Array): number;
-  static initialize(maxDecorations: number): void;
-  static initializeAttachmentSlots(
-    sabCount: SharedArrayBuffer,
-    sabIndices: SharedArrayBuffer,
-    entityCount: number,
-    maxAttachedPerEntity: number
-  ): void;
-  static getAttachedCount(entityIdx: number): number;
-  static getAttachedDecorationIndex(entityIdx: number, slot: number): number;
-  static pushAttached(entityIdx: number, decoIdx: number): boolean;
-  static removeAttached(entityIdx: number, decoIdx: number): boolean;
-  static clearAttachedAndDespawnAll(entityIdx: number): void;
-  static spawn(config: DecorationSpawnConfig): number;
-  static spawnMany(config: DecorationSpawnManyConfig): number;
-  /**
-   * DX-BARRIOS: whether any decoration has carried a face's normal (faceNormalX…) since the scene started: faces are on,
-   * for good (the faces' G-buffer and pixel depth turn on by themselves). False before the pool is bound.
-   */
-  static facesInUse(): boolean;
-  static despawn(index: number): boolean;
-  /**
-   * Despawn the first `count` pool indices of `ids` (all by default) as that many despawn() calls would, each lock taken
-   * once for up to 1 024 of them. Indices that are not live (gone, repeated, out of range) are skipped. Returns how many
-   * were despawned.
-   */
-  static despawnMany(ids: ArrayLike<number>, count?: number): number;
-  static despawnAll(): void;
-  static initializeActiveList(
-    buffer: SharedArrayBuffer,
-    lockBuffer?: SharedArrayBuffer | null
-  ): void;
-  static reset(): void;
-}
 
 /**
  * A decoration (world-owned or attached to an entity) changes through these setters and nothing else: the facade's
@@ -6305,6 +6435,7 @@ export declare class Decoration {
   static setBaseRotation(id: number, radians: number): void;
   static setBaseRotCS(id: number, c: number, s: number): void;
   get active(): boolean;
+  /** World x. An attached one's is worked out when read: its parent's, plus the local scaled and turned with it. */
   get x(): number;
   set x(v: number);
   get y(): number;
@@ -6371,6 +6502,7 @@ export declare class Decoration {
   set swayFrequency(v: number);
   /** One-shot half-sine (0→π) then settle; no-op while it sways (a loop, or an impulse not ended yet). */
   impulseSway(amplitude: number, frequency: number): void;
+  /** Radians, never with the sway; an attached one's includes its parent's turn and flip. */
   get rotation(): number;
   set rotation(v: number);
   get baseRotation(): number;
@@ -6617,7 +6749,6 @@ export interface WeedNamespace extends WeedEnums {
   Decal: typeof Decal;
   Query: typeof Query;
   Decoration: typeof Decoration;
-  DecorationPool: typeof DecorationPool;
   DecorationSpatial: typeof DecorationSpatial;
   SWAY_OFF: 0;
   SWAY_LOOP: 1;

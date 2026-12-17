@@ -1,7 +1,8 @@
-// physicsApi.js — thin ergonomic layer over wasm cwrap.
-// Requires: box2dWasm.js loaded first (Module global).
+// physicsApi.js — thin ergonomic layer over wasm cwrap, on the Module the Box2D glue's factory filled.
 
-function createPhysicsApi(Module) {
+import { DEFAULT_FILTER_MASK, STATE_CHANNEL_COUNT } from './box2dConstants.js';
+
+export function createPhysicsApi(Module) {
   // Every export takes and returns numbers, so cwrap hands back the raw export (no type lists: N-303 CR-1).
   const wrap = (name) => Module.cwrap(name);
 
@@ -171,7 +172,7 @@ function createPhysicsApi(Module) {
   }
 
   // N-474: the event header word that changes whenever the glue moves its event buffers (wasm_wrapper.c
-  // b2_event_buffer_generation; box2dConstantsImpl.js EVENT_HEADER.EVENT_BUFFER_GENERATION).
+  // b2_event_buffer_generation; box2dConstants.js EVENT_HEADER.EVENT_BUFFER_GENERATION).
   const EVENT_BUFFER_GENERATION = 11;
 
   /**
@@ -435,6 +436,25 @@ function createPhysicsApi(Module) {
         categoryBits,
         maskBits,
       );
+    }
+
+    /**
+     * DX-QUERYHOOK: overlapAABB into the query slots (this._querySlots) with the filter as two numbers, no object.
+     * @returns {number} the bodies found (the slots hold at most their length)
+     */
+    overlapAABBBits(x0, y0, x1, y1, categoryBits, maskBits) {
+      const slots = this._querySlots;
+      return overlapAabbIntoFn(this.worldId, x0, y0, x1, y1, categoryBits, maskBits, slots.byteOffset, slots.length);
+    }
+
+    /** DX-QUERYHOOK: overlapCircle with the filter as two numbers (the slots in this._querySlots). */
+    overlapCircleBits(cx, cy, radius, categoryBits, maskBits) {
+      return overlapCircleFn(this.worldId, cx, cy, radius, categoryBits, maskBits);
+    }
+
+    /** DX-QUERYHOOK: castRayAll with the filter as two numbers (the hits in this._queryHits). */
+    castRayAllBits(ox, oy, dx, dy, categoryBits, maskBits) {
+      return castRayAllFn(this.worldId, ox, oy, dx, dy, categoryBits, maskBits);
     }
 
     castRayAll(ox, oy, dx, dy, filter = {}) {
@@ -840,6 +860,24 @@ function createPhysicsApi(Module) {
 
     particleGroupApplyLinearImpulse(groupId, ix, iy) {
       particleGroupApplyLinearImpulse(groupId | 0, ix, iy);
+    }
+
+    /**
+     * DX-QUERYHOOK: the particles in a box, left in Box2D's memory from Int32 word particleQueryHitsI32 (at most 4096).
+     * @returns {number} how many
+     */
+    particleQueryAabbHits(x0, y0, x1, y1) {
+      return particleQueryAabb(x0, y0, x1, y1) | 0;
+    }
+
+    /** DX-QUERYHOOK: the particles a ray touches, left where particleQueryAabbHits leaves its own. */
+    particleRayCastHits(x1, y1, x2, y2) {
+      return particleRayCast(x1, y1, x2, y2) | 0;
+    }
+
+    /** Where the particle queries leave their indices, in Int32 words of Box2D's memory. */
+    get particleQueryHitsI32() {
+      return particleQueryHitsI32;
     }
 
     /** Fill Int32Array results without allocating; returns the hit count (the WASM stops at 4096). */

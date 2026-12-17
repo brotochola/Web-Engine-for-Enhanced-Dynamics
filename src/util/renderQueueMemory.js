@@ -5,14 +5,14 @@
 // E-112 (W4a): with an emit spec it also holds the SpriteRenderer, ShadowCaster and DecorationComponent
 // blocks and pre-render's emit state, so the emit kernel reads every column where the scene keeps it.
 // E-114 (W23): with a stamp spec, the shadow stamp's scratch and light table.
-// W22: with a sway spec, the particle worker's decoration sway arrays.
 // W10: with a painter spec, the painter sort's state of the worker that sorts (pre-render's, Pixi's, or both).
 // W27: with emit.adobe, the AdobeAnimComponent block, the collector's pose stash and the Adobe assets' tables.
 // E-372: with emit.directionalBytes, the DirectionalSprite block and pre-render's sun frames' region (withSunFrameRegions).
 // DX-ONEPATH item 4: with emit.casterWays, pre-render's caster ways (withCasterWaysRegion).
+// LW-3: with stamp.lightSlotBytes, the two light slots that hold the shadow rows and their state line (withLightSlotRegions).
 
 import {
-  alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, RAY_TABLE_BYTES, renderQueueMemoryRegions, SWAY_LIST_CAP,
+  alignToLine, EMIT_KEYED_RECORD_BYTES, painterStateLayout, RAY_TABLE_BYTES, renderQueueMemoryRegions,
   WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
 import {
@@ -20,6 +20,7 @@ import {
   GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../render/gpuPackClient.js';
 import { POSE_BLOCKS, gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
+import { LIGHT_STATE_WORDS } from '../render/lightSlots.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
@@ -27,11 +28,15 @@ const WASM_MAX_PAGES = 32768;
 
 /** Column tables the pack keeps: the two queue buffers, with room to spare. */
 export const GPU_PACK_TABLE_SLOTS = 4;
+/** LW-6: the lighting worker's column tables for the pack kernel: one for each render-queue slot it reads. */
+export const LIGHT_PACK_TABLE_SLOTS = 2;
+/** LW-6: its pack results (bindGpuPack's results and params: 144 bytes, as pre-render's packResults). */
+export const LIGHT_PACK_RESULTS_BYTES = 144;
 
 /**
  * E-372: with emit.directionalBytes (the scene has DirectionalSprite), renderQueueMemoryRegions' regions and after them
  * DirectionalSprite's block (Component.initializeArrays at the region's byte, in every worker and on the main thread, as
- * the emit's component blocks) and pre-render's sun frames' region (gpuPackClient.js keyedSunViews), where the keyed caster
+ * the emit's component blocks) and the sun frames' region (gpuPackClient.js keyedSunViews; LW-6: the lighting worker's), where the keyed caster
  * scan reads the DirectionalSprite columns and the sun frames' tables. Laid past the others, whose places they leave as
  * they are, each on a line as layoutRegions lays them. DX-ONEPATH decision 1: the region's light table holds
  * emit.keyedSunLights lights (lighting's maxShadowCastingLights) and, with emit.keyedSunPoolWords 0 or more (the words
@@ -51,7 +56,7 @@ function withSunFrameRegions(map, emit) {
     regions: {
       ...map.regions,
       directionalSprite: { byte: directionalByte, bytes, owner: 'every worker (DirectionalSprite)' },
-      keyedSun: { byte: sunByte, bytes: sunBytes, owner: 'pre-render' },
+      keyedSun: { byte: sunByte, bytes: sunBytes, owner: 'lighting worker' },
     },
     bytes: end,
     pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
@@ -59,25 +64,7 @@ function withSunFrameRegions(map, emit) {
 }
 
 /**
- * E-520: with collect.decorations (the decoration pool's size), the layout `map` (withSunFrameRegions') and after every
- * region of it the decoration collect's copy of the visible decorations' list (collectDecoList, 4 bytes an id: room for
- * either slot width), so no region of a scene without it moves (none of it is in the map's bytes). An empty region at the
- * map's end otherwise.
- * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
- */
-function withDecorationListRegion(map, collect) {
-  const bytes = collect ? (collect.decorations | 0) * 4 : 0;
-  const byte = alignToLine(map.bytes);
-  const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
-  return {
-    regions: { ...map.regions, collectDecoList: { byte, bytes, owner: 'pre-render' } },
-    bytes: end,
-    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
-  };
-}
-
-/**
- * E-193: with keyed frames (`pixiExtra.keyRows`), the layout `map` (withDecorationListRegion's) and after every region of
+ * E-193: with keyed frames (`pixiExtra.keyRows`), the layout `map` (withSunFrameRegions') and after every region of
  * it the keyed pack's marks (pixiKeyMarks, a bit a queue row of `rows`: gpuPackClient.js keyedMarksBytes), so no other
  * region moves for them (laid among Pixi's regions, they moved every region after those by their size, pre-render's
  * collect blocks among them). An empty region at the map's end otherwise.
@@ -145,7 +132,7 @@ function withKeyedPoseRegions(map, pixiExtra, rows) {
 
 /**
  * DX-ONEPATH item 4: with emit.casterWays (the scene's entities, in a keyed scene whose shadows are on and which pools
- * ShadowCaster), the layout `map` (withKeyedPoseRegions') and after every region of it pre-render's caster ways
+ * ShadowCaster), the layout `map` (withKeyedPoseRegions') and after every region of it the caster ways (LW-6: the lighting worker's)
  * (gpuPackClient.js casterWaysViews: the keyed caster scan's block, the records it holds by entity and the frames they
  * moved in), so no other region moves for them. An empty region at the map's end otherwise.
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
@@ -155,7 +142,7 @@ function withCasterWaysRegion(map, emit) {
   const byte = alignToLine(map.bytes);
   const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
   return {
-    regions: { ...map.regions, casterWays: { byte, bytes, owner: 'pre-render' } },
+    regions: { ...map.regions, casterWays: { byte, bytes, owner: 'lighting worker' } },
     bytes: end,
     pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
   };
@@ -196,6 +183,44 @@ function withRayTableRegion(map, collect) {
   };
 }
 
+/** LW-3: the light slots' state line: one cache line (word 0 the state word of lightSlots.js; the others free). */
+export const LIGHT_STATE_BYTES = LIGHT_STATE_WORDS * 4;
+
+/**
+ * LW-3 (LIGHTING_WORKER_PLAN.md, "The light slots"): with stamp.lightSlotBytes (a scene whose shadows are on:
+ * lightSlots.js computeLightSlotBytes of its GPU queue's caps), the layout `map` (withRayTableRegion's) and after every
+ * region of it the light slots' state line (lightState) and the two light slots (lightSlotA, lightSlotB), each on a line,
+ * so no other region moves for them. The shadow rows live there: the lighting worker (LW-6) writes the slot the state word
+ * names and publishes it, Pixi holds the newest while it reads it. LW-6: and the lighting worker's own column tables and
+ * results for the pack kernel (lightPackTables, lightPackResults: its caster scan and lamps' frames on the slot it reads,
+ * beside pre-render's sprite pack on its own). Nothing at the map's end otherwise.
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withLightSlotRegions(map, stamp) {
+  const bytes = stamp ? stamp.lightSlotBytes | 0 : 0;
+  if (bytes <= 0) return map;
+  const stateByte = alignToLine(map.bytes);
+  const aByte = alignToLine(stateByte + LIGHT_STATE_BYTES);
+  const bByte = alignToLine(aByte + bytes);
+  const tableBytes = LIGHT_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
+  const tablesByte = alignToLine(bByte + bytes);
+  const resultsByte = alignToLine(tablesByte + tableBytes);
+  const end = alignToLine(resultsByte + LIGHT_PACK_RESULTS_BYTES);
+  const owner = 'lighting worker writes, Pixi reads';
+  return {
+    regions: {
+      ...map.regions,
+      lightState: { byte: stateByte, bytes: LIGHT_STATE_BYTES, owner },
+      lightSlotA: { byte: aByte, bytes, owner },
+      lightSlotB: { byte: bByte, bytes, owner },
+      lightPackTables: { byte: tablesByte, bytes: tableBytes, owner: 'lighting worker' },
+      lightPackResults: { byte: resultsByte, bytes: LIGHT_PACK_RESULTS_BYTES, owner: 'lighting worker' },
+    },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
 /** DX-ONEPATH: the pose records a queue of `rows` rows can need (gpuPack.c keyed_pose_diff: one a quad of rows). */
 export function keyedPoseRecordCap(rows) {
   return (Math.max(0, rows | 0) + 3) >>> 2;
@@ -211,8 +236,8 @@ export function keyedPoseRecordCap(rows) {
  *   adobe?: null | { animBytes: number, tableBytes: number }, directionalBytes?: number }} [emit]
  *   the emit's regions too (renderQueueMemoryRegions; DirectionalSprite's and the sun frames', withSunFrameRegions); a
  *   component with 0 bytes gets no block (byte -1)
- * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number }} [stamp] the stamp's regions too
- * @param {null | { decorations: number }} [sway] the sway's regions too (with emit's decorations)
+ * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number, lightSlotBytes?: number }} [stamp] the
+ *   stamp's regions too, and with lightSlotBytes (LW-3) the light slots' (withLightSlotRegions)
  * @param {boolean} [pixiPack] Pixi's sprite rows and pack scratch too (W9d), one row (15 floats) per queue row
  * @param {null | { entities: number, transformBytes: number, colliderBytes: number, rigidBodyBytes?: number }} [collect]
  *   the sprite collect's blocks too (W4b): Transform, its pose, Collider and the kernel's scratch; with
@@ -223,12 +248,12 @@ export function keyedPoseRecordCap(rows) {
  *   baseByte (Phase 4: a block of Box2D's memory) instead of making a memory of their own
  * @returns {null | { memory: WebAssembly.Memory, buffer: SharedArrayBuffer, layout: Record<string, any> }}
  */
-export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emit = null, stamp = null, sway = null, pixiPack = false, collect = null, painter = null, place = null) {
+export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emit = null, stamp = null, pixiPack = false, collect = null, painter = null, place = null) {
   const n = maxItems | 0;
   if (n <= 0) return null;
   const pixiRows = pixiPack ? n : 0;
   const pixiExtra = pixiExtraSpec(emit, n);
-  const map = renderQueueMemoryMap(n, queueBytes, gpuQueueBytes, emit, stamp, sway, pixiPack, collect, painter);
+  const map = renderQueueMemoryMap(n, queueBytes, gpuQueueBytes, emit, stamp, pixiPack, collect, painter);
   const base = place ? place.baseByte | 0 : 0;
   if (place) {
     if ((base & 63) !== 0 || base + map.bytes > place.memory.buffer.byteLength) return null;
@@ -257,9 +282,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         resultsByte: r.packResults.byte,
         // Phase 4: the regions are a block of Box2D's memory, so Transform's pose in Box2D's heap is in it too.
         inBox2dBlock: Boolean(place),
-        emit: emit ? emitLayout(r, emit.entities | 0, n, emit.customLayers, keyed ? keyedKeys(emit) + n : -1) : null,
+        emit: emit ? emitLayout(r, emit, n, keyed ? keyedKeys(emit) + n : -1) : null,
         stamp: stamp ? stampLayout(r, stamp) : null,
-        sway: sway ? swayLayout(r, sway) : null,
         collect: collect ? collectLayout(r, collect) : null,
         // W9d: Pixi's instance rows (0 rows: Pixi does not pack the entities' plain rows here) and its pack scratch
         // (close-out group B: whenever the emit's regions are there, for Pixi's custom layers and glow batch), with
@@ -314,6 +338,16 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         // W10: each sorting worker's painter state (null: that worker sorts in JS on arrays of its own).
         preRenderPainter: painter?.preRender ? painterStateLayout(r, 'preRenderPainter', n) : null,
         pixiPainter: painter?.pixi ? painterStateLayout(r, 'pixiPainter', n) : null,
+        // LW-3: the light slots' state line and the two slots (lightSlots.js createLightSlotViews, `bytes` each), null
+        // without shadows; LW-6: the lighting worker's column tables (packTableSlots of them) and results for the pack
+        // kernel.
+        lightSlots: r.lightState
+          ? {
+            stateByte: r.lightState.byte, aByte: r.lightSlotA.byte, bByte: r.lightSlotB.byte, bytes: r.lightSlotA.bytes,
+            packTableByte: r.lightPackTables.byte, packTableSlots: LIGHT_PACK_TABLE_SLOTS,
+            packResultsByte: r.lightPackResults.byte,
+          }
+          : null,
       },
     };
   } catch {
@@ -359,7 +393,9 @@ function keyedKeys(emit) {
  * table's first slot past the entities' queue rows, from which each custom layer's keyless rows take theirs in
  * turn (-1: no keyed frames).
  */
-function emitLayout(r, entities, rows, customLayers, layerKeys = -1) {
+function emitLayout(r, emit, rows, layerKeys = -1) {
+  const entities = emit.entities | 0;
+  const customLayers = emit.customLayers;
   const block = (region) => (region.bytes > 0 ? region.byte : -1);
   let nextKey = layerKeys;
   const layerKeyBase = (c) => {
@@ -420,18 +456,17 @@ function emitLayout(r, entities, rows, customLayers, layerKeys = -1) {
     persistAnimByte: r.emitPersistAnim.byte,
     // E-177: the keyed frames' resync header, -1 without them.
     keyHeaderByte: r.emitKeyHeader.bytes > 0 ? r.emitKeyHeader.byte : -1,
-    // E-188: the keyed decorations' records and how many (-1 and 0: decoration rows keyless).
-    decoKeyedByte: r.emitDecoKeyed.bytes > 0 ? r.emitDecoKeyed.byte : -1,
-    keyedDecorations: r.emitDecoKeyed.bytes / EMIT_DECO_KEYED_BYTES,
+    // E-188: the keys of the decorations' slots, past the entities' (0: none, a scene whose frames are not keyed), which
+    // the decorations' copy draws (DX-GPUDECO).
+    keyedDecorations: emit.pixiKeyed ? emit.keyedDecorations | 0 : 0,
     // E-194: the keyed LiquidFun particles' records and how many (-1 and 0: LiquidFun rows keyless).
     lfKeyedByte: r.emitLfKeyed.bytes > 0 ? r.emitLfKeyed.byte : -1,
-    keyedLiquidFun: r.emitLfKeyed.bytes / EMIT_DECO_KEYED_BYTES,
+    keyedLiquidFun: r.emitLfKeyed.bytes / EMIT_KEYED_RECORD_BYTES,
     lfCheckedByte: r.emitLfChecked.bytes > 0 ? r.emitLfChecked.byte : -1,
-    // E-312: the change frames of the entities, keyed decorations and LiquidFun particles (-1: none).
+    // E-312: the change frames of the entities and keyed LiquidFun particles (-1: none).
     keyChangeByte: r.emitKeyChange.bytes > 0 ? r.emitKeyChange.byte : -1,
     // DX-GPUANIM phase 6: the keyed piece roots' records (-1: none).
     rootKeyedByte: r.emitRootKeyed.bytes > 0 ? r.emitRootKeyed.byte : -1,
-    decoChangeByte: r.emitDecoChange.bytes > 0 ? r.emitDecoChange.byte : -1,
     lfChangeByte: r.emitLfChange.bytes > 0 ? r.emitLfChange.byte : -1,
     // W27: the Adobe emit's regions, -1 without them (no AdobeAnimComponent).
     adobeAnimByte: r.adobeAnim ? block(r.adobeAnim) : -1,
@@ -451,8 +486,10 @@ function collectLayout(r, collect) {
     transformByte: block(r.transform),
     poseByte: block(r.transformPose),
     rigidBodyByte: block(r.rigidBody),
-    bodyPoseAByte: block(r.bodyPoseA),
-    bodyPoseBByte: block(r.bodyPoseB),
+    // The pose ring's slots (src/util/poseSlots.js), in order.
+    bodyPoseBytes: [
+      block(r.bodyPoseA), block(r.bodyPoseB), block(r.bodyPoseC), block(r.bodyPoseD), block(r.bodyPoseE), block(r.bodyPoseF),
+    ],
     colliderByte: block(r.collider),
     // ColliderFixture's and ChainPoints' columns, -1 in a scene without the pool.
     fixtureByte: block(r.colliderFixtures),
@@ -462,9 +499,6 @@ function collectLayout(r, collect) {
     keptByte: r.collectKept.byte,
     tableByte: r.collectTable.byte,
     resultsByte: r.collectResults.byte,
-    // E-520: the decoration collect's list, room for `decorations` ids (0 and -1: none).
-    decorations: r.collectDecoList.bytes > 0 ? collect.decorations | 0 : 0,
-    decoListByte: block(r.collectDecoList),
     // W19: the bullet tick's regions (bindBulletTick's layout), or null.
     bullets: collect.bullets
       ? {
@@ -497,24 +531,24 @@ function collectLayout(r, collect) {
 }
 
 /** The bytes createRenderQueueMemory's regions take, for a block reserved before the memory is made (Phase 4). */
-export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit = null, stamp = null, sway = null, pixiPack = false, collect = null, painter = null) {
+export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit = null, stamp = null, pixiPack = false, collect = null, painter = null) {
   if ((maxItems | 0) <= 0) return 0;
-  return renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit, stamp, sway, pixiPack, collect, painter).bytes;
+  return renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit, stamp, pixiPack, collect, painter).bytes;
 }
 
 /**
  * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
- * added after them (sun frames, the decoration list, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
+ * added after them (sun frames, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
  * poses, pose records and keyed results, its item 4's caster ways, the emit's texture tables,
- * E-607's ray table). The ASan cases place
+ * E-607's ray table, LW-3's light slots). The ASan cases place
  * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
  * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
  */
-export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit = null, stamp = null, sway = null, pixiPack = false, collect = null, painter = null) {
+export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit = null, stamp = null, pixiPack = false, collect = null, painter = null) {
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withRayTableRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), collect);
+  return withLightSlotRegions(withRayTableRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, pixiPack ? n : 0, collect, painter, pixiExtra), emit), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), collect), stamp);
 }
 
 function stampLayout(r, stamp) {
@@ -540,17 +574,5 @@ function stampLayout(r, stamp) {
     scanBoundsByte: r.stampScanBounds.byte,
     lightsByte: r.stampLights.byte,
     tableByte: r.stampTable.byte,
-  };
-}
-
-/** Byte offsets and capacities of the sway's regions. */
-function swayLayout(r, sway) {
-  return {
-    decorations: sway.decorations | 0,
-    listCap: SWAY_LIST_CAP,
-    snapshotByte: r.swaySnapshot.byte,
-    listByte: r.swayList.byte,
-    tableByte: r.swayTable.byte,
-    swayingByte: r.swaySwaying.byte,
   };
 }

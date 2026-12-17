@@ -1,10 +1,10 @@
 import weed from './scripts/eslint/plugin.js';
 
 /**
- * `npm run lint` (CI's checks, and tests/node/engineLint.test.js on src/) fails on an error. The engine's rules are
- * CLAUDE.md's engine code rules that a parse of the source can check (scripts/eslint/). The blank-line rule warns:
- * written for the formatting of January 2026 and not run since, it no longer holds in about 170 files, and its job is
- * Prettier's (npm run format).
+ * `npm run lint` (CI's checks, and tests/node/engineLint.test.js on src/) fails on an error. The engine's rules
+ * (scripts/eslint/) are CLAUDE.md's engine code rules, and the source's other guards, that a parse can check. The
+ * blank-line rule warns: written for the formatting of January 2026 and not run since, it no longer holds in about 170
+ * files, and its job is Prettier's (npm run format).
  */
 export default [
   { ignores: ['dist/**', 'src/vendor/**', 'tests/results/**'] },
@@ -22,8 +22,24 @@ export default [
     },
   },
   {
-    // Worker classes and the renderer's subsystems: per-frame objects.
-    files: ['src/workers/*.js', 'src/render/pixi/*.js'],
+    files: ['src/**/*.js'],
+    plugins: { weed },
+    rules: {
+      // DX-GUARDS C1 (a misspelt config key named at load): a key the engine reads is a key of src/util/configKeys.js.
+      'weed/known-config-keys': 'error',
+      // A float table (RGBA32F) read through a lowp sampler is 16-bit on a phone's GPU; desktops ignore the qualifier.
+      'weed/float-table-highp': 'error',
+      // A module-level copy of an import (HOW_WE_MEASURE, "Imports in hot code") runs at evaluation: no import cycle, no let.
+      'weed/safe-import-alias': 'error',
+    },
+  },
+  {
+    // Worker classes and the renderer's subsystems: per-frame objects (LW-2: and the light pass's two classes; LW-6: the
+    // list of lights in view).
+    files: [
+      'src/workers/*.js', 'src/render/pixi/*.js', 'src/render/shadowPack.js', 'src/render/visibility/wallRowsPass.js',
+      'src/render/visibleLights.js',
+    ],
     plugins: { weed },
     rules: {
       'weed/fields-in-constructor': [
@@ -36,16 +52,42 @@ export default [
           // E-250: typed arrays whose class follows the pool's or the entity id's width (Uint16Array or Uint32Array), so
           // they are born in initialize: declared earlier as null or a guessed class, V8 would type the field Any (E-71).
           bornInBoot: {
-            ParticleWorker: ['visibleDecorationsData'],
+            MiscWorker: ['visibleDecorationsData'],
             LogicWorker: ['_tickAllScratch'],
           },
-          // Fields a method writes by name (`this[key] = …`): PW-8's keyed columns, the lathe casters' two passes, the
-          // pre-render warnings that fire once.
+          // Fields a method writes by name (`this[key] = …`): PW-8's keyed columns, the lathe casters' two passes, the walls'
+          // sweep's warnings that fire once.
           writtenByName: {
             PixiShadowMaps: ['sunMapKeyedColumns', 'lampMapKeyedColumns'],
             PixiLatheCasters: ['_sun', '_lamp'],
-            PreRenderWorker: ['_warnedVisibleLightsCap', '_warnedVisibilityGatherColumns', '_warnedVisibilityPolygonOccluderCap', '_warnedVisibilityPolygonLightCap'],
+            WallRowsPass: ['_warnedVisibilityGatherColumns', '_warnedVisibilityPolygonOccluderCap', '_warnedVisibilityPolygonLightCap'],
           },
+        },
+      ],
+    },
+  },
+  {
+    // H-19 (the collect hoist of the Math-allocation audit): these methods' loops read fields, static columns and optional
+    // chains from consts set before the loop.
+    files: ['src/workers/preRenderWorker.js'],
+    plugins: { weed },
+    rules: {
+      'weed/hoisted-loop-reads': ['error', { methods: { PreRenderWorker: ['_collectEntityGlowRows'] } }],
+    },
+  },
+  {
+    // Review R3: the six sync query kinds share one slot protocol, and every wait on it lives in box2dSyncSlot.js. A
+    // private copy of the wait is how the six files drifted before.
+    files: [
+      'src/box2d/box2dCastRayAll.js', 'src/box2d/box2dOverlapCircle.js', 'src/box2d/box2dQueryAabb.js',
+      'src/box2d/box2dRayCast.js', 'src/box2d/liquidFunExtract.js', 'src/box2d/liquidFunQuery.js',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.object.name='Atomics'][callee.property.name=/^wait(Async)?$/]",
+          message: 'A sync query waits only through box2dSyncSlot.js, not on its own.',
         },
       ],
     },

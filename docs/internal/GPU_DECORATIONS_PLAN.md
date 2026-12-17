@@ -407,6 +407,108 @@ GPU time is read with `glFrameRecorder.mjs --gpu-draws` (WebGL) and `webgpuFrame
 6. **The attach region is allocated with the copy**, and lazily only if step 2's memory record in Predator calls for it
    (the lead).
 
+## Build: lanes and contracts (2026-12-14)
+
+The owner set the order on 2026-12-14: DX-GPUDECO first, then DX-GPUDECALS (rebased onto this plan's deletions), then
+E-657. Steps 2 to 7 are built at once by five agents, each on its own files and branch, against the contracts below; the
+measuring is done once on the merged result against main (the premise, step 0, is read on main meanwhile). Step 1 is
+done (N-672).
+
+**Lanes (who writes what; nobody else edits a lane's files):**
+
+| Lane | Steps | Files |
+| --- | --- | --- |
+| L1 copy and shaders | 2, 3, design 5–6 | `decorationCopy.js`, `decorationGpuSway.js`, `decorationStatics.js`, `spriteIndexed.js`, `opaquePass.js` and any shader source that reads a decoration row's lift, foot or face; their tests; `decoSwayParity.mjs`, `decoGpuDrawBench.mjs` |
+| L2 pre-render | 4 (pre-render), 7 (pre-render, wasm) | `src/util/parentPoseList.js` (new), `preRenderWorker.js`, `preRenderEmitClient.js`, `preRenderCollectClient.js`, `sceneSharedBuffers.js`, `renderQueueMemory.js`, `wasmMemoryMap.js`, `wasm/modules.json`, `wasm/preRenderEmit.c`, `wasm/preRenderCollect.c`, `wasm/decorationSway.c` and `wasm/test/decorationSwayDouble.c` (deleted), `src/wasm/engine.wasm` (rebuilt), `tests/fixtures/wasm/*` it changes; their tests |
+| L3 core and particle worker | 5 (pool), 7 (particle worker, pool), 8 (getters, impulse) | `decorationPool.js`, `decoration.js`, `decorationMarks.js`, `decorationSpatial.js`, `decorationComponent.js`, `decorationFacades.js`, `particleWorker.js`, `decorationSwayClient.js` (deleted), `physicsDebugRenderer.js`, `toolManager.js`; their tests; the retired benches |
+| L4 Pixi | 4 (Pixi), 5 (runs, merge), 6 | `decorationGpuDraw.js`, `decorationStreamMerge.js`, `decorationChunks.js`, `placeMark.js`, `pixiWorker.js`, `instancedSpriteBatch.js`, the performance panel's count; their tests |
+| L5 tools and demos | 0 (tools), 5 (loader) | `decoChurnStressScene.js` (`?attached=K`), `customLayerStressScene.js` (`?decorations=N`), `tests/bench/attachedGpuMicrobench.mjs` (new), `demos/buenosAiresScene/barrioLoader.js` and its test; the list of scenes with decorations and no sprite class |
+
+The lead writes `types/weed.d.ts`, the guide, `NEXT_RELEASE.md`, the DEVLOG and the register.
+
+**C1, the copy (L1 writes it, L4 calls it).**
+
+- `new DecorationCopy(maxDecorations, maxEntities, ops)`. The slot rows are as today (8 words a slot, copy row 0 the
+  header). The attach region (1 texel a slot) and the parents region (2 texels an entity) each start on a new texture
+  row of the same 2 048-texel width.
+- `DECO_HEAD` gains `ATTACH_AT` (3) and `PARENTS_AT` (4): each region's first texel, as u32.
+- FLAGS gains `DECO_ATTACHED` (32) and `DECO_INHERIT` (64), exported from `decorationGpuSway.js`.
+- `writeRow(i)` for a live attached slot: X and Y = localX and localY, C and S the base facing, the sway words as for a
+  world slot, FLAGS | ATTACHED | (inheritParentRotation ? INHERIT : 0); its attach texel = (parent + 1, offsetX, offsetY,
+  0) as bits. A slot that is not live empties both.
+- `writeParent(e, x, y, c, s, lift, foot, sx, sy)` writes entity e's two texels and returns whether a word changed (it
+  compares float32 bits); only a change marks the texture row, with the span of texels written in it.
+- `upload()` sends the slot and attach regions by whole texture rows, as today, and the parents region by spans:
+  WebGPU `writeRange` with the span's byte offset, WebGL `ops.uploadSpan(source, bits, width, rows, y, x0, texels)`
+  (L4 implements it in `pixiWorker.js` beside `ops.upload`).
+- `decoAttachedPose(u, f, slot, clocks, out)`, the oracle: out = x, y, rotC, rotS (the drawn facing, parent turn
+  included), lift, foot, scaleX, scaleY.
+- The shaders' `weedDecoPose` returns the lift and the foot too; the parent's scale and flip reach the corner as in
+  design 5. A flip in x is exact (mirror the scale's sign and the facing's sine); a uniform scale is exact; a non-uniform
+  parent scale scales the decoration along its own axes (exact when the decoration is not turned against its parent).
+
+**C2, the parents list (L2 writes it, L4 reads it).**
+
+- `src/util/parentPoseList.js`: `PARENT_POSE_FLOATS` = 9 (key, x, y, rotC, rotS, z, foot, scaleX, scaleY). Layout: Int32
+  count, 12 bytes of padding, Int32 entity[capacity], Float32 pose[capacity · 9]. `createParentPoseLists(capacity)`
+  (null at 0), `bindParentPoseList(buffer, capacity)`, `parentPoseCapacity(totalEntities, maxDecorations)` =
+  min(entities, maxDecorations).
+- `buffers.parentPoseLists` in `sceneSharedBuffers.js`, one list per render-queue buffer, reaching pre-render and Pixi
+  as `meshPoseLists` does.
+- Pre-render writes it before it publishes that buffer's frame; count 0 while the zoom hides decorations. key is the
+  float32 key the parent's sprite sorts at in the keyed stream (what `_storeAttachedParentKey` gives), foot its sort line
+  (N-450), z its composed Transform.z, scale its drawn scale with the flip as sign (1, 1 without a sprite).
+- Pixi takes it with the frame (before the buffer goes back), turns z into lift with the batch's `_poseLift` and writes
+  the rows with `writeParent`.
+
+**C3, the pool (L3 writes it, L2 and L4 read it).**
+
+- `decorationSpatial.js`: `DECORATION_PARENTS_EPOCH` = 8 and `DECORATION_ATTACHED_REACH` = 9 in the 16-word list header.
+  `DecorationPool.parentsEpoch()` and `DecorationPool.attachedReach()` read them.
+- The epoch moves when an entity's attached count goes 0 → 1 or drops to 0. The reach is raised by |local| plus the
+  decoration's own reach, at spawn and when local changes, as MAX_REACH is.
+- `DecorationPool._attachedDecorationCount` (a byte per entity) stays as it is.
+- `markDrawn` marks every live slot; `spawn({ parent })` registers in the attachment row and returns -1 past the limit.
+- The change ring, the list, move, edge and sway epochs, `copyActiveSnapshot`, `isItOnScreen`, `swayPhase`,
+  `depthFootDy` and the computed `rotC`/`rotS` go (L3 deletes the writers, L2 and L4 their readers).
+
+**Measuring.** None while building: agents run the node tests of their own files. The lead merges in the order L5, L1,
+L3, L2, L4, runs both suites, then the captures, the sittings and the GPU draws of *Steps* against main, and the films.
+
+## Built: what differs from the plan, and what stays open (2026-12-14)
+
+- **Tie order.** Attached decorations with the same key and the same innerZ draw in parent order, then attachment
+  order (before: pool order). The captures of decoChurn `?attached=8` differ in about 110 of 921 600 pixels, all where
+  two such decorations overlap; customLayerStressScene differs in 5 or 6 pixels by 1 (float steps).
+- **Stretched parents.** A parent's drawn scale reaching its decorations turned the procedural tree's leaves into
+  streaks (each branch is `_white` stretched to its width and length). `branch.js` now divides a leaf's px by the
+  stretch, as step 5 did for Buenos Aires. carScene's people scale 0.7 to 0.9, and their shadows with them now.
+- **Getters.** `decorationPose` takes the drawn scale as the parents list does (sprite, else .lpc, else Adobe).
+- **Cull of scaled parents.** A parent drawn at |scale| m > 1 grows its cull box by reach · (m − 1).
+- **A slot's leftovers.** Nothing despawns an attached decoration whose parent died (the particle worker's orphan pass
+  went), so a spawn that races its parent's despawn on another worker could follow the slot's next entity. The three
+  pops of an entity slot (a logic worker's, the page's, a custom worker's) despawn what the row still holds.
+- **Buenos Aires' mirrored trees** (`_espejo`, 1 141 of 2 196) were mirrored twice since the package came: the Editor de
+  Barrios turned their numbers over and also wrote `fl: 1`, which `Arbol` turns over again. The package's 53 such
+  prefabs lose `fl` and the editor stops writing it (its commit ca5eb4b); a demo test holds the package to it.
+- **The order of a crowd on one row.** The insertion pass cost a group's size squared when many parents share a key
+  and their decorations have different innerZ (decoChurn `?rows=20&parents=8000`: 88.7 ms of the renderer). Past
+  12 moves for each decoration passed (and 4 096 ahead) `expandRuns` radix-sorts the whole list to the same order:
+  5.0 ms (R-2832).
+- **WebGPU's early submit.** The decorations' statics and the entities' shared the scatter's staging buffers, so the
+  frame was submitted before the second scatter: each scatter of a frame now takes its own set (R-2831).
+- **Alpha and tint, and unchanged values.** At the mirrored trees' spot the renderer was 0.22 ms over main: about 618
+  attached slots a frame reached it as changed (the cars' beacons and halos), 202 for an alpha alone and 64 for a
+  value the slot held. An alpha or a tint now marks the slot's tint word alone (DecorationMarks' tint marks, sent as
+  N-521 tint updates), and a setter that writes the value its column holds marks nothing. The renderer ties main
+  there (1.208 vs 1.213 ms) and 310 slots a frame are marked (R-2833).
+- **Open, measured or watched:**
+  - A changed local position owes the statics row again though the row holds no position (150 a frame in Buenos
+    Aires). Small there; a game that moves every attached decoration each tick pays it in full.
+  - Followers in a custom layer are merged again every frame, and a custom layer's parent is held one frame apart
+    from the main queue's.
+  - Custom layers cull their parents with the main camera's view.
+
 ## Order
 
 - **Prerequisites:** none on main. E-203 and E-650 have landed.

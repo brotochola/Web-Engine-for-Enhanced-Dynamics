@@ -1,7 +1,32 @@
+/**
+ * Bullet storm: 8 shooters fire bullets from fixed origins in random directions inside a walled 4000 x 3000 world
+ * with 64 props. The bullets fly on the misc worker and die on a wall, a prop or at the end of their 1 s lifespan.
+ * Two variants: one logic worker (BulletStormScene1W) and three (BulletStormScene3W, the one the sweeps run).
+ *
+ * `?bullets=N` (default 8 192): bullet.maxBullets, the most bullets alive at once. The shooters ask for more than the
+ * pool holds (640 shots a tick, about 38 000 a second, for bullets that fly up to a second), so the pool stays full and
+ * N is the bullets alive. Without `spawnPerTick` the rate grows with N, so the pool stays as full as at the default.
+ * `?spawnPerTick=N` (default 80 x bullets / 8 192, so 80): each shooter's shots a tick (8 shooters: 640 a tick by
+ * default). A shooter stops for the tick at the first shot the full pool refuses.
+ *
+ * The bullets are GPU particles (DX-GPUBULLETS), not render-queue rows, so the renderer's 12 000 rows hold at any N.
+ *
+ * Primary: misc STEP_MS (the bullets' flight and hits); the logic workers' for the shots. Load: ACTIVE_BULLETS.
+ */
 import { RayStressEntity } from './ray/rayStressEntity.js';
 import { BulletStormDriver } from './bullets/bulletStressDriver.js';
 
 const { Scene, Camera } = WEED;
+
+/** A positive whole number from the page's query, or the fallback. */
+function countParam(name, fallback) {
+  try {
+    const n = Math.floor(Number(new URLSearchParams(globalThis.location?.search || '').get(name)));
+    return n > 0 ? n : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 const SEED = 0xb011e7;
 const INTERIOR = 64;
@@ -9,8 +34,18 @@ const WALL = 48;
 const WORLD_W = 4000;
 const WORLD_H = 3000;
 const SHOOTERS = 8;
-const SPAWN_PER_TICK = 80;
-const MAX_BULLETS = 8192;
+const DEFAULT_BULLETS = 8192;
+const DEFAULT_SPAWN_PER_TICK = 80;
+
+export const BULLETS = countParam('bullets', DEFAULT_BULLETS);
+export const SPAWN_PER_TICK = countParam(
+  'spawnPerTick',
+  Math.max(1, Math.round((DEFAULT_SPAWN_PER_TICK * BULLETS) / DEFAULT_BULLETS)),
+);
+
+export const stressSceneConfig = {
+  requested: { bullets: BULLETS, spawnPerTick: SPAWN_PER_TICK },
+};
 
 function stormConfig(numberOfLogicWorkers) {
   return {
@@ -35,13 +70,17 @@ function stormConfig(numberOfLogicWorkers) {
       gravity: { x: 0, y: 0 },
     },
     particle: { maxParticlesPerThread: 0, decals: false },
-    bullet: { maxBullets: MAX_BULLETS, maxImpactsPerFrame: 256 },
+    bullet: { maxBullets: BULLETS, maxImpactsPerFrame: 256 },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,
       maxVisibleRenderables: 12000,
     },
     lighting: { enabled: false },
+    // The scene's own setting (a top-level key the engine does not read). Every logic worker reads its config, and a
+    // shooter's tick moves between the three workers of BulletStormScene3W, where a spawn config reaches only the
+    // worker that set the spawn up: BulletStormDriver takes its rate from here.
+    bulletStorm: { spawnPerTick: SPAWN_PER_TICK },
   };
 }
 

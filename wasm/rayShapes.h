@@ -7,7 +7,7 @@
 
 #define INLINE static inline __attribute__((always_inline))
 
-/* ShapeType (src/box2d/box2dConstantsImpl.js); the client checks these. */
+/* ShapeType (src/box2d/box2dConstants.js); the client checks these. */
 enum { SHAPE_BOX = 0, SHAPE_CIRCLE = 1, SHAPE_POLYGON = 2, SHAPE_CHAIN = 3 };
 #define MAX_POLYGON_VERTICES 8
 
@@ -60,8 +60,9 @@ INLINE double ray_polygon(const ray_t *r, double polyX, double polyY, double cs,
 /* The two rare shapes, not inlined: their callers' loops compile without them. They read their columns from the table, and
    take the ray by value (a pointer to it would put it in memory for the common shapes too). */
 
-/* A compound polygon: the nearest of its fixtures (Ray._polygonRayDistance), or -1. */
-static __attribute__((noinline)) double compound_distance(const uint32_t *t, uint32_t e, double x, double y, double dx,
+/* A compound polygon: the nearest of its fixtures, or -1: the bullets' (rayCast.c has its own, with the skin and the
+   start inside, N-679: unused there). */
+static __attribute__((noinline, unused)) double compound_distance(const uint32_t *t, uint32_t e, double x, double y, double dx,
                                                           double dy, double polyX, double polyY, double c, double s,
                                                           double maxDist) {
   const uint8_t *active = PTR(const uint8_t, F_ACTIVE);

@@ -52,7 +52,7 @@ export const GPU_RECIPE_UNIT = Object.freeze({ LIFE_MS: 16, SPAN_PX: 16 });
 export const GPU_STREAK = Object.freeze({ STREAK_F: 28, SLOT: 29, VX_F: 30, VY_F: 31, GENERATION: 7 });
 
 /**
- * DX-GPUBULLETS: the table of ends the particle worker writes and the renderer uploads (BulletPool's ends). Per bullet
+ * DX-GPUBULLETS: the table of ends the misc worker writes and the renderer uploads (BulletPool's ends). Per bullet
  * slot, two words: the generation of the bullet that ended there, and when it ended, ms after its birth (a float). The
  * shaders read a slot's two: the same generation is that end, a newer one means the bullet is over, an older one that it
  * has not ended. Rows are a power of two (WebGL keeps them 1 << ROW_SHIFT a row, two R32UI texels each).
@@ -71,7 +71,7 @@ export const GPU_RECIPE_HAS = Object.freeze({
   // DX-GPUBULLETS: the picture is stretched from where the particle was STREAK_F ms ago to where it is, facing its
   // flight (the rotation's words are the streak's: a streak never turns). Its fields are in the eighth vec4.
   STREAK: 16384,
-  // A bullet (BulletPool): one particle on a straight flight whose end the particle worker tells (GPU_ENDS); vx and vy
+  // A bullet (BulletPool): one particle on a straight flight whose end the misc worker tells (GPU_ENDS); vx and vy
   // are floats in the eighth vec4, its generation in DIR. Never with AIMED, FACE or a floor.
   ENDS: 32768,
 });
@@ -128,7 +128,7 @@ export const GPU_FLAG = Object.freeze({
   FRAMES_SHIFT: 27, // 3 bits: frame count - 1 (1-8 frames, cycled over life)
   FRAMES_MASK: 7 << 27,
   UNSHADED: 1 << 30, // DX-GPUBULLETS: no light touches it (as SpriteRenderer.unshaded): drawn into the unshaded target too
-  DECAL_MULTIPLIES: 1 << 31, // the decal it leaves multiplies what the floor has (blendMode); the shaders do not read it
+  DECAL_MULTIPLIES: 1 << 31, // the decal it leaves multiplies what the floor has (blendMode): the landing stamp's mode
 });
 
 /**
@@ -150,7 +150,7 @@ export const GPU_FLOOR = Object.freeze({
 
 /**
  * The floor's rule, a stepped flight's in closed form (tests/reference/steppedParticles.mjs steps one):
- * gpuParticleLanding.js and both shaders hold these numbers. A flight ends on the first whole frame at the floor: a rebound's speed is
+ * both shaders and gpuParticleEval.mjs hold these numbers. A flight ends on the first whole frame at the floor: a rebound's speed is
  * gravity times that count of frames, so a fraction of one would change the height of the next bounce, and with it how
  * many there are.
  */
@@ -166,11 +166,14 @@ export const GPU_FLIGHT = Object.freeze({
 });
 
 /**
- * A particle that stays where it lands is drawn still for this many frames more, until its decal shows: the particle
- * worker stamps it within a tick or two, and the renderer sends the floor's tiles a few a frame, so a burst all over a
- * large view takes several. At 4 frames, 200 000 drops landing together left a tenth of them missing for 2 or 3.
+ * DX-GPUDECALS: where a ring's particles that stay on the floor (GPU_FLOOR.STAY) land, on the renderer
+ * (gpuParticleLandings.js). The landing table has an RGBA32UI texel a particle slot, 1 << ROW_SHIFT slots a row: when it
+ * lands (ms on the ring's epoch, its float's bits; Infinity: its life ends in the air), where (world px x and y, floats'
+ * bits) and its TAG, the particle's base draw (the shaders' `base`), so a texel left by an earlier particle of the slot
+ * is not taken for its own. A call's first slot (FIRST & (capacity - 1)) is in the ring's landing slots, a word a call row,
+ * 1 << SLOTS_ROW_SHIFT rows a texture row on WebGL. Both shaders hold these numbers.
  */
-export const GPU_STAMP_HOLD_FRAMES = 16;
+export const GPU_LANDING_TABLE = Object.freeze({ L: 0, X: 1, Y: 2, TAG: 3, ROW_SHIFT: 11, SLOTS_ROW_SHIFT: 10 });
 
 /** Most frames a GPU particle cycles through (texture ids packed two per float). */
 export const GPU_MAX_FRAMES = 8;

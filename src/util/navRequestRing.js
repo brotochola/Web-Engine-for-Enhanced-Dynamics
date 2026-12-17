@@ -1,11 +1,11 @@
-// navRequestRing.js — the path and flowfield requests a logic worker sends the particle worker (E-213).
+// navRequestRing.js — the path and flowfield requests a logic worker sends the misc worker (E-213).
 //
-// NavGrid's getNextAStarPosition, getPathAStar and requestVector ask the particle worker for a path or a flowfield it
+// NavGrid's getNextAStarPosition, getPathAStar and requestVector ask the misc worker for a path or a flowfield it
 // has not computed. Each request used to be a postMessage: a clone on the way and a message event on arrival, 10 % of
-// the particle worker in astarStressScene. Now each logic worker has a ring of its own in shared memory (one writer,
+// the misc worker in astarStressScene. Now each logic worker has a ring of its own in shared memory (one writer,
 // one reader): two words a record, a path's from and to cells, or a flowfield's target with the high bit set. The
-// particle worker drains every ring at the start of its nav step. A ring without room leaves the request to the
-// message, so nothing is dropped; the particle worker handles both roads the same way.
+// misc worker drains every ring at the start of its nav step. A ring without room leaves the request to the
+// message, so nothing is dropped; the misc worker handles both roads the same way.
 //
 // Each ring: a header of two cache lines, word 0 the writer's count of records written and word 16 the reader's count
 // of records read (int32 counts that wrap), then its records.
@@ -31,7 +31,7 @@ export function bindNavRequestRing(buffer, workerIndex) {
   return { i32: new Int32Array(buffer, (workerIndex | 0) * RING_I32 * 4, RING_I32), mask: NAV_REQUEST_SLOTS - 1 };
 }
 
-/** Every ring in `buffer`, for the particle worker. */
+/** Every ring in `buffer`, for the misc worker. */
 export function bindNavRequestRings(buffer) {
   const n = (buffer.byteLength / (RING_I32 * 4)) | 0;
   const out = [];

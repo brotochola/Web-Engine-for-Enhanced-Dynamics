@@ -10,6 +10,7 @@ import { ShapeType } from '../util/configDefaults.js';
 import { BODY_DIRTY, markBodyDirty } from '../box2d/box2dBodySync.js';
 import { Transform } from '../components/transform.js';
 import { onSceneResetStatics } from '../util/sceneReset.js';
+import { layChainPoints } from './chainPointsLayout.js';
 
 const PICK_SLOP = 4;
 const _local = { begin: 0, count: 0, loop: 0, c: 1, s: 0, x: 0, y: 0 };
@@ -29,46 +30,16 @@ export class ChainPoints {
   static lengthUnitsPerMeter = 100;
   static lastError = { code: '' };
 
+  /** The buffer's bytes (chainPointsLayout.js, which the physics host binds too). */
   static getBufferSize(maxPoints, entityCount) {
-    const n = maxPoints | 0;
-    const e = entityCount | 0;
-    const align4 = (o) => (o + 3) & ~3;
-    let offset = n * 2 * 4;
-    offset += e * 4;
-    offset = align4(offset + e * 2);
-    offset = align4(offset + e * 2);
-    offset = align4(offset + e);
-    offset += e * 4;
-    offset = align4(offset + e * 2);
-    offset += 8;
-    return offset;
+    return layChainPoints(null, null, maxPoints, entityCount, 0);
   }
 
   /** byteOffset: where the columns start when the buffer is the engine block (the bullet tick reads them there). */
   static initializeArrays(buffer, maxPoints, entityCount, byteOffset = 0) {
-    const n = maxPoints | 0;
-    const e = entityCount | 0;
-    const align4 = (o) => (o + 3) & ~3;
-    let offset = byteOffset;
-    this.maxPoints = n;
-    this.entityCount = e;
-    this.xy = new Float32Array(buffer, offset, n * 2);
-    offset += n * 2 * 4;
-    this.begin = new Int32Array(buffer, offset, e);
-    offset += e * 4;
-    this.count = new Uint16Array(buffer, offset, e);
-    offset = align4(offset + e * 2);
-    this.cap = new Uint16Array(buffer, offset, e);
-    offset = align4(offset + e * 2);
-    this.loop = new Uint8Array(buffer, offset, e);
-    offset = align4(offset + e);
-    this.freeBegin = new Int32Array(buffer, offset, e);
-    offset += e * 4;
-    this.freeCap = new Uint16Array(buffer, offset, e);
-    offset = align4(offset + e * 2);
-    this.freeTop = new Int32Array(buffer, offset, 1);
-    offset += 4;
-    this.bump = new Int32Array(buffer, offset, 1);
+    this.maxPoints = maxPoints | 0;
+    this.entityCount = entityCount | 0;
+    layChainPoints(this, buffer, this.maxPoints, this.entityCount, byteOffset);
     this.begin.fill(-1);
     this.count.fill(0);
     this.cap.fill(0);

@@ -110,6 +110,9 @@ export class Arbol extends GameObject {
     const silhouette = config.sil ? treeAtlasName(config.sil) : '';
     const [silAnchorX, silAnchorY] = pair(config.silAnchor, 0.5, 1);
     const [silScaleX, silScaleY] = pair(config.silScale, 1, 1);
+    // How the tree is drawn, for its branches: the engine scales and mirrors them with its sprite's scale (without a
+    // sprite, 1: the branches then carry the flip themselves).
+    const drawn = { mirror, scaleX: 1, scaleY: 1 };
     if (config.trunk) {
       this.setSprite(treeAtlasName(config.trunk));
       const [anchorX, anchorY] = pair(config.trunkAnchor, 0.5, 1);
@@ -117,6 +120,8 @@ export class Arbol extends GameObject {
       this.spriteRenderer.anchorX = anchorX;
       this.spriteRenderer.anchorY = anchorY;
       this.setScale(scaleX * mirror, scaleY);
+      drawn.scaleX = scaleX * mirror;
+      drawn.scaleY = scaleY;
       if (silhouette) {
         this.shadowCaster.setSprite({ frame: silhouette, anchorX: silAnchorX, anchorY: silAnchorY, scaleX: silScaleX * mirror, scaleY: silScaleY });
       }
@@ -125,11 +130,13 @@ export class Arbol extends GameObject {
       this.spriteRenderer.anchorX = silAnchorX;
       this.spriteRenderer.anchorY = silAnchorY;
       this.setScale(silScaleX * mirror, silScaleY);
+      drawn.scaleX = silScaleX * mirror;
+      drawn.scaleY = silScaleY;
       this.alpha = 0;
     }
     // The lathe of the frame the card casts: the silhouette, as a frame of its own or as the sprite.
     if (silhouette && LATHE_MODE > 0) this.shadowCaster.setLathe({ alphaCut: LATHE_MODE === 2 });
-    attachDecorations(this, config.decor, rng, mirror);
+    attachDecorations(this, config.decor, rng, drawn);
   }
 }
 

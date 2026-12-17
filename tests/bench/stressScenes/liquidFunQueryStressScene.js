@@ -1,7 +1,9 @@
-// LiquidFunQueryStressScene — dense fluid + per-frame sync QueryAABB/RayCast churn.
+// LiquidFunQueryStressScene — dense fluid + per-frame sync QueryAABB/RayCast churn. `?queries=nextFrame`: the same
+// queries asked with the ...NextFrame forms and answered through onPhysicsQuery (DX-QUERYHOOK).
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
 const { Camera } = WEED;
 import { LiquidFunQueryChurn } from './liquidFunQuery/liquidFunQueryChurn.js';
+import { LiquidFunQueryChurnNextFrame } from './liquidFunQuery/liquidFunQueryChurnNextFrame.js';
 
 const { LiquidFun, LIQUIDFUN_FLAGS } = WEED;
 
@@ -26,6 +28,18 @@ const BACKEND = (() => {
     return 'webgl';
   }
 })();
+const CHURN = (() => {
+  try {
+    return new URLSearchParams(globalThis.location?.search || '').get('queries') === 'nextFrame'
+      ? LiquidFunQueryChurnNextFrame
+      : LiquidFunQueryChurn;
+  } catch {
+    return LiquidFunQueryChurn;
+  }
+})();
+// Both churns are exports of the scene module, so every worker binds both: a worker reads no page query, so its copy
+// of the module picks LiquidFunQueryChurn whatever the page spawned.
+export { LiquidFunQueryChurn, LiquidFunQueryChurnNextFrame };
 const LF_MAX = LF_COUNT > 0 ? LF_COUNT : 24000;
 // Every particle LiquidFun may hold: at 16 000 the box's last 3 656 were not drawn (00b1448f).
 const LF_ROWS = LF_COUNT > 0 ? LF_COUNT : 24000;
@@ -78,7 +92,7 @@ export class LiquidFunQueryStressScene extends WEED.Scene {
 
   static entities = [
     [Floor, 8],
-    [LiquidFunQueryChurn, 1],
+    [CHURN, 1],
   ];
 
   create() {
@@ -102,7 +116,7 @@ export class LiquidFunQueryStressScene extends WEED.Scene {
       texture: '_whiteCircle',
     });
 
-    LiquidFunQueryChurn.spawn({ x: 2000, y: 900 });
+    CHURN.spawn({ x: 2000, y: 900 });
 
     Camera.setWorldBounds(Infinity, Infinity);
     Camera.setZoom(0.25);

@@ -22,7 +22,6 @@ import { loadMark } from './loadMarks.js';
 import { GameObject } from '../core/gameObject.js';
 import { box2dMemoryPages } from '../box2d/box2dMemory.js';
 import { GpuParticles } from '../core/gpuParticles.js';
-import { installDecalMemory } from './decalMemory.js';
 import { compileEngineWasm, engineWasmModuleNow } from './engineWasmPage.js';
 import { box2dBlockError, box2dBlockParts, box2dBlockPlan, requestBox2dBlock, standaloneBlock } from './box2dEngineBlock.js';
 import { keyedSunPoolWords, keyedSunTableSizes } from '../render/gpuPackClient.js';
@@ -45,9 +44,9 @@ function createSceneWorkerFactory(useInlineWorkers, cacheBust) {
 }
 
 /**
- * Classic Box2D worker (pthread entry). Bundle blob, or in a source build /src/box2d/box2dWorkerEntry.js (SST-12: it fetches the glue and its scripts at once) — no type:module.
- * The worker's name carries Box2D's memory size ('physics pages=N'): the glue creates the memory
- * while the script is evaluated, before any message can arrive. `pages` overrides the size Phase 4 grows by
+ * The physics worker (src/box2d/physicsWorker.js): from source a module worker, in a bundle the bundle's classic copy
+ * of it (WEED.getBox2dWorkerUrl). The worker's name carries Box2D's memory size ('physics pages=N'): the host creates
+ * the memory as it starts, before it handles any message. `pages` overrides the size Phase 4 grows by
  * the engine block; 'mb=M' is physics.wasmMemoryMB as the scene set it, for the out-of-memory message (the
  * block makes N more than M × 16). Exported for tests.
  */
@@ -59,8 +58,7 @@ export function createPhysicsWorker(useInlineWorkers, cacheBust, physicsConfig, 
     }
     return new Worker(window.WEED.getBox2dWorkerUrl(), options);
   }
-  // SST-12: a source build's entry fetches the physics scripts at once (box2dWorkerEntry.js), then runs the glue.
-  return new Worker(`/src/box2d/box2dWorkerEntry.js${cacheBust}`, options);
+  return new Worker(`/src/box2d/physicsWorker.js${cacheBust}`, { type: 'module', ...options });
 }
 
 /** The engine workers (every one but physics), made at once (SST-1). */
@@ -79,13 +77,18 @@ function createSceneWorkerInstances(scene, makeWorker) {
   }
 
   scene.workers.renderer = makeWorker('pixiWorker');
-  scene.workers.particle = makeWorker('particleWorker');
+  scene.workers.misc = makeWorker('miscWorker');
   const preRenderWorker = makeWorker('preRenderWorker');
   preRenderWorker.name = 'preRender';
   scene.workers.preRenderWorkers.push(preRenderWorker);
+  // LW-5: the lighting worker, when the scene's rule says so (Scene._usesLightingWorker, lightingWorkerRule.js).
+  if (scene._usesLightingWorker) {
+    scene.workers.lighting = makeWorker('lightingWorker');
+    scene.workers.lighting.name = 'lighting';
+  }
 
   scene.workers.renderer.name = 'renderer';
-  scene.workers.particle.name = 'particle';
+  scene.workers.misc.name = 'misc';
 
   // DX-CUSTOMWORKER: a worker per copy of each static customWorkers class, every one running the host
   // (workers/customWorkerHost.js), named after its class and copy (WeatherWorker0).
@@ -192,7 +195,6 @@ export function buildSceneSharedBuffers(scene) {
   return {
     neighborData: scene.buffers.neighborData,
     activeEntitiesData: scene.buffers.activeEntitiesData,
-    visibleLightsData: scene.buffers.visibleLightsData || null,
     // DX-LIGHTTICK: the lighting's live controls (lightingControl.js: lighting.updateInterval).
     lightingControl: scene.buffers.lightingControl || null,
     // E-595: the renderer's live controls (rendererControl.js: renderer.atlasMipmapFilter).
@@ -221,11 +223,13 @@ export function buildSceneSharedBuffers(scene) {
     entityPosData: scene.buffers.entityPosData,
     spatialOwnership: scene.buffers.spatialOwnership || null,
     rendererStats: scene.buffers.rendererStats,
-    particleStats: scene.buffers.particleStats,
+    miscStats: scene.buffers.miscStats,
     physicsStats: scene.buffers.physicsStats,
     spatialStats: scene.buffers.spatialStats,
     logicStats: scene.buffers.logicStats,
     customStats: scene.buffers.customStats || null,
+    // LW-5: the lighting worker's, null without it.
+    lightingStats: scene.buffers.lightingStats || null,
     navigationData: scene.buffers.navigationData || null,
     nextTickData: scene.buffers.nextTickData || null,
     screenVisibilityData: scene.buffers.screenVisibilityData || null,
@@ -252,7 +256,12 @@ export function buildSceneSharedBuffers(scene) {
     meshPoseLists: scene.buffers.meshPoseLists || null,
     navRequestRings: scene.buffers.navRequestRings || null,
     meshPoseCapacity: scene.buffers.meshPoseCapacity | 0,
-    decalsTilesRGBA: scene.buffers.decalsTilesRGBA || null,
+    // N-687: the lights' poses, written by pre-render with each queue frame, read by Pixi for the lights' pools.
+    lightPoseLists: scene.buffers.lightPoseLists || null,
+    lightPoseCapacity: scene.buffers.lightPoseCapacity | 0,
+    // DX-GPUDECO: the parents' poses pre-render writes with each queue frame and Pixi puts into the decorations' copy.
+    parentPoseLists: scene.buffers.parentPoseLists || null,
+    parentPoseCapacity: scene.buffers.parentPoseCapacity | 0,
     perTypeActiveLists: scene.buffers.perTypeActiveLists,
     entityFreeLists: scene.buffers.entityFreeLists,
     entityFreeListTops: scene.buffers.entityFreeListTops,
@@ -301,10 +310,12 @@ function bundleEngineShaders() {
   return window.WEED.EngineShaders || null;
 }
 
-/** The engine workers a 'boot' message goes to (all but physics, a classic script with a path of its own). */
+/** The engine workers a 'boot' message goes to (all but physics, which has a path of its own). */
 function bootedWorkers(scene) {
   const w = scene.workers;
-  return [...w.spatialWorkers, ...w.logicWorkers, w.renderer, w.particle, ...w.preRenderWorkers, ...(w.customWorkers || [])].filter(Boolean);
+  return [
+    ...w.spatialWorkers, ...w.logicWorkers, w.renderer, w.misc, ...w.preRenderWorkers, w.lighting, ...(w.customWorkers || []),
+  ].filter(Boolean);
 }
 
 /**
@@ -398,9 +409,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     decorationFreeListTop: scene.buffers.decorationFreeListTop || null,
     activeDecorationsData: scene.buffers.activeDecorationsData || null,
     activeDecorationsLock: scene.buffers.activeDecorationsLock || null,
-    activeDecorationsRing: scene.buffers.activeDecorationsRing || null,
     decorationMarks: scene.buffers.decorationMarks || null,
-    visibleDecorationsData: scene.buffers.visibleDecorationsData || null,
     attachedDecorationCount: scene.buffers.attachedDecorationCount || null,
     attachedDecorationIndices: scene.buffers.attachedDecorationIndices || null,
     decorationSpatialHead: scene.buffers.decorationSpatialHead || null,
@@ -452,17 +461,12 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
         }
       : null,
     posePublish: {
-      dataA: scene.buffers.poseDataA,
-      dataB: scene.buffers.poseDataB,
-      // Each buffer's byte: a region of Box2D's block (Phase 4), else 0.
-      dataAByte: scene.buffers.poseDataAByte | 0,
-      dataBByte: scene.buffers.poseDataBByte | 0,
+      // The ring's slots (src/util/poseSlots.js); each one's byte: a region of Box2D's block (Phase 4), else 0.
+      data: scene.buffers.poseData,
+      dataByte: scene.buffers.poseDataByte,
       sync: scene.buffers.poseSync,
       // E-197: logic's stamp, carried into the pose slot physics writes.
       latency: scene.buffers.latencyStamp || null,
-      // E-198: physics waits for the logic workers' frame (physics.waitForLogic) through the frame chain.
-      chain: scene.config.physics?.waitForLogic === false ? null : scene.buffers.frameChain || null,
-      logicWorkers: scene.numberOfLogicWorkers | 0,
       capacity: scene.poseCapacity || scene.totalEntityCount,
     },
     textureMetadata: scene.textureMetadata,
@@ -475,16 +479,9 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
           tilesX: scene.decalsTilesX,
           tilesY: scene.decalsTilesY,
           totalTiles: scene.decalsTotalTiles,
-          tilesRGBA: scene.buffers.decalsTilesRGBA,
-          tilesDirty: scene.buffers.decalsTilesDirty,
-          tilesRect: scene.buffers.decalsTilesRect,
-          stampRing: scene.buffers.decalStampRing,
-          // SST-10: each decal texture's size only: its pixels are in the decal memory (W26), and a copy of every
-          // frame's RGBA was structured-cloned into every worker's init.
-          textures: decalTextureSizes(scene.decalTextureData),
-          // W26: the decal memory (the tiles are its buffer) and its regions, or none.
-          memory: scene.decalMemory ? scene.decalMemory.memory : null,
-          memoryLayout: scene.decalMemory ? scene.decalMemory.layout : null,
+          // DX-GPUDECALS: the GPU memory the tiles may take, MB (0: no cap). Only the renderer reads this: the tiles
+          // live in its decal pages, and the ring of stamps is in buffers.decalStampRing like every worker's.
+          maxMegabytes: scene.config.particle.decalsMaxMegabytes,
         }
       : null,
     shadows: scene.config.lighting.shadows
@@ -498,7 +495,8 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
           maxRenderItems: scene.maxShadowRenderItems,
         }
       : null,
-    // OL-4: the walls' sweep (lighting.walls): pre-render publishes a row a lamp (rowsA / rowsB), the light pass reads it.
+    // OL-4: the walls' sweep (lighting.walls): the lighting worker publishes a row a lamp (rowsA / rowsB), the light pass
+    // reads it.
     visibilityPolygons: scene.config.lighting.walls
       ? {
           enabled: true,
@@ -580,7 +578,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     // E-76 W9: the render-queue memory, for pre-render's pack kernel.
     renderQueueMemory: scene.renderQueueMemory?.memory || null,
     renderQueueLayout: scene.renderQueueMemory?.layout || null,
-    // W14: the navigation memory (the nav buffer and the flowfield's scratch), for the particle worker.
+    // W14: the navigation memory (the nav buffer and the flowfield's scratch), for the misc worker.
     navigationMemory: scene.navigationMemory?.memory || null,
     navigationLayout: scene.navigationMemory?.layout || null,
   };
@@ -610,7 +608,7 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
   const numberOfSpatialWorkers = scene.config.spatial.numberOfSpatialWorkers;
   const physicsIndex = numberOfSpatialWorkers;
   const rendererIndex = numberOfSpatialWorkers + 1;
-  const particleIndex = numberOfSpatialWorkers + 2;
+  const miscIndex = numberOfSpatialWorkers + 2;
   const logicStartIndex = numberOfSpatialWorkers + 3;
   const spatialStartIndex = 0;
 
@@ -669,22 +667,22 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     );
   }
 
-  debugWorkerLog('[Scene]   → Initializing particle worker...');
-  const mainToParticleChannel = new MessageChannel();
-  const mainThreadNavPort = mainToParticleChannel.port1;
-  const particleWorkerNavPort = mainToParticleChannel.port2;
-  const particlePorts = workerPorts.particle || {};
-  particlePorts.mainThread = particleWorkerNavPort;
+  debugWorkerLog('[Scene]   → Initializing misc worker...');
+  const mainToMiscChannel = new MessageChannel();
+  const mainThreadNavPort = mainToMiscChannel.port1;
+  const miscWorkerNavPort = mainToMiscChannel.port2;
+  const miscPorts = workerPorts.misc || {};
+  miscPorts.mainThread = miscWorkerNavPort;
 
   postWorkerInitMessage(
-    scene.workers.particle,
+    scene.workers.misc,
     initData,
     {
-      workerPorts: particlePorts,
-      frameRateIndex: particleIndex,
-      frameClockSlot: frameClockSlot('particle'),
+      workerPorts: miscPorts,
+      frameRateIndex: miscIndex,
+      frameClockSlot: frameClockSlot('misc'),
     },
-    getPortTransferables(particlePorts)
+    getPortTransferables(miscPorts)
   );
 
   if (scene.config.navigation.enabled) {
@@ -701,8 +699,6 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     },
     frameRateIndex: preRenderStart,
     frameClockSlot: frameClockSlot('preRender'),
-    // DX-SHADOW3D: the sheets' direction tables by sheet id, for the frame the sun sees (DirectionalSprite).
-    directionTables: directionTablesById(),
   });
 
   // DX-CUSTOMWORKER: each custom worker copy, its frame-rate row after pre-render's and its clock slot after the
@@ -734,6 +730,18 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
         ...(copyPorts ? [...customPortsOf(copyPorts.to), ...copyPorts.heard] : []),
       ],
     );
+  }
+
+  // LW-5: the lighting worker, when the scene has one: its frame-rate row after the custom workers' and its clock slot
+  // after theirs (so no other row or slot moves). No ports: nothing posts to it. LW-6: the sheets' direction tables
+  // by sheet id, for the frame the sun sees (DirectionalSprite: the shadows' pack is its).
+  if (scene.workers.lighting) {
+    debugWorkerLog('[Scene]   → Initializing lighting worker...');
+    postWorkerInitMessage(scene.workers.lighting, initData, {
+      frameRateIndex: preRenderStart + 1 + customWorkers.length,
+      frameClockSlot: frameClockSlot('lighting'),
+      directionTables: directionTablesById(),
+    });
   }
 
   debugWorkerLog('[Scene]   → Initializing renderer worker...');
@@ -776,14 +784,6 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
   );
 
   debugWorkerLog('[Scene] ✅ All init messages sent to workers');
-}
-
-/** SST-10: { id: { width, height } } of the decal textures (their pixels stay on the page and in the decal memory). */
-function decalTextureSizes(textures) {
-  if (!textures) return null;
-  const out = {};
-  for (const id in textures) out[id] = { width: textures[id].width, height: textures[id].height };
-  return out;
 }
 
 function attachSceneWorkerRuntimeHandlers(scene) {
@@ -1013,9 +1013,6 @@ export async function createSceneWorkers(scene) {
   await installSceneAssets(scene);
   // The piece characters sized the shared buffers (emitBlocks) and are in their registry: the scene lets them go.
   scene._pieceCharacters = {};
-  // W26: the decal tiles in a memory of their own, with the stamp kernel's scratch and the decal textures, now
-  // that the textures are loaded and before any worker binds the tiles.
-  installDecalMemory(scene);
   injectLoadedShaderSources(scene);
   // DX-ONEPATH decision 1: the sun frames' pool, in Box2D's block a block of its own now that the atlas is in; decision 2:
   // the emit's texture tables likewise (both asked at once: the physics worker answers each part on its own).

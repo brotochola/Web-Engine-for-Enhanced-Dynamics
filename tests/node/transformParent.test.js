@@ -28,6 +28,8 @@ import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { Messages } from '../../src/core/messages.js';
+import { memoryFence } from '../../src/util/memoryFence.js';
+import { bindPhysicsComponents } from '../../src/box2d/physicsHost.js';
 
 // DX-PARENT / DX-PARENTTREE (Transform.parent): an entity follows another (a car's lights follow the car), in trees of
 // any depth, with a body or without one. Physics writes each body-less child's pose after its step, parents before
@@ -43,7 +45,6 @@ const NONE = 0xffff;
 const N = 10;
 
 const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
 
 function block(src, name) {
   const start = src.indexOf(`// ${name}-start`);
@@ -68,11 +69,19 @@ function physicsChildLinks(views) {
     bodySetAngularVelocityFn: (i, w) => sent.push(['angular', i, w]),
     markTeleportMoved: (i) => sent.push(['teleport', i]),
     console,
+    // What weedjsPost.js imports: the fence and the link region's words (transformLayout.js).
+    memoryFence,
+    LINK_VERSION,
+    LINK_LIST_SEQ,
+    LINK_LIST_COUNT,
+    LINK_ORPHAN_HEAD,
+    LINK_ORPHAN_TAIL,
   };
   const api = new Function(
     'env',
     `const { views, hasBody, pendingTeleportBits, bodySetTransformFn, bodySetLinearVelocityFn, bodySetAngularVelocityFn,
-      markTeleportMoved, console } = env;
+      markTeleportMoved, console, memoryFence, LINK_VERSION, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_ORPHAN_HEAD,
+      LINK_ORPHAN_TAIL } = env;
     const none = () => 0;
     const [syncBodies, drainCommands, syncJoints, driveKinematicTargets, snapshotPrevPose, maybePublishPose] = Array(6).fill(none);
     const [serviceQueryAabb, serviceOverlapCircle, serviceRayCast, serviceCastRayAll] = Array(4).fill(none);
@@ -242,16 +251,6 @@ function publishedList() {
 }
 
 test("Transform's link region: physics binds the same bytes (16- and 32-bit ids, at a byte offset)", () => {
-  const schemaStart = host.indexOf('  var TRANSFORM_SCHEMA = {');
-  const schemaEnd = host.indexOf('\n  };', schemaStart) + '\n  };'.length;
-  assert.ok(schemaStart >= 0 && schemaEnd > schemaStart, 'TRANSFORM_SCHEMA missing');
-  const h = new Function(
-    `${host.slice(schemaStart, schemaEnd)}
-    ${block(host, 'transform-links')}
-    return { transformSchema, bindTransformLinks, LINK_WORDS, LINK_ORPHAN_CAP };`,
-  )();
-  assert.equal(h.LINK_WORDS, LINK_WORDS);
-  assert.equal(h.LINK_ORPHAN_CAP, LINK_ORPHAN_CAP);
   try {
     for (const width of [16, 32]) {
       bindEntityIdWidth(width);
@@ -259,12 +258,22 @@ test("Transform's link region: physics binds the same bytes (16- and 32-bit ids,
       const byte = 64 * 5;
       const sab = new SharedArrayBuffer(byte + Transform.getBufferSize(n));
       Transform.initializeArrays(sab, n, byte);
-      const schema = h.transformSchema(width);
-      assert.deepEqual(Object.keys(schema), Object.keys(Transform.ARRAY_SCHEMA), 'the same columns');
-      assert.equal(schema.parent, width === 32 ? Uint32Array : Uint16Array);
-      assert.equal(Transform.parent.constructor, schema.parent);
+      // The physics host's binding (RigidBody's and Collider's columns on a buffer of their own).
+      const other = new SharedArrayBuffer(RigidBody.getBufferSize(n) + Collider.getBufferSize(n));
+      const { transform, transformLinks: links } = bindPhysicsComponents(
+        { Transform: sab, RigidBody: other, Collider: other },
+        { Transform: byte },
+        n,
+        width,
+      );
+      assert.deepEqual(Object.keys(transform), Object.keys(Transform.ARRAY_SCHEMA), 'the same columns');
+      for (const name of Object.keys(transform)) {
+        assert.equal(transform[name].constructor, Transform[name].constructor, `${name}'s type (${width}-bit ids)`);
+        assert.equal(transform[name].byteOffset, Transform[name].byteOffset, `${name} at the same byte`);
+        assert.equal(transform[name].length, Transform[name].length, `${name} the same length`);
+      }
+      assert.equal(transform.parent.constructor, width === 32 ? Uint32Array : Uint16Array);
       assert.equal(Transform.parent[0], width === 32 ? 0xffffffff : 0xffff, 'no parent at first');
-      const links = h.bindTransformLinks(sab, n, byte, schema);
       for (const [name, mine] of [
         ['links', links.words],
         ['parentLife', links.parentLife],
@@ -275,9 +284,12 @@ test("Transform's link region: physics binds the same bytes (16- and 32-bit ids,
         assert.equal(mine.byteOffset, Transform[name].byteOffset, `${name} at the same byte (${width}-bit ids)`);
         assert.equal(mine.length, Transform[name].length, `${name} the same length`);
       }
-      const end = Transform.life.byteOffset + Transform.life.byteLength;
+      // N-677: the pre-render frame each life ended in, after the lives (physics does not bind it).
+      assert.equal(Transform.lifeEnd.byteOffset, Transform.life.byteOffset + Transform.life.byteLength, 'lifeEnd after life');
+      assert.equal(Transform.lifeEnd.length, n);
+      const end = Transform.lifeEnd.byteOffset + Transform.lifeEnd.byteLength;
       assert.equal(end, sab.byteLength, 'the region ends the block getBufferSize sized');
-      assert.equal(linkRegionLayout(n).bytes, LINK_WORDS * 4 + n * 12 + LINK_ORPHAN_CAP * 4);
+      assert.equal(linkRegionLayout(n).bytes, LINK_WORDS * 4 + n * 16 + LINK_ORPHAN_CAP * 4);
     }
   } finally {
     bindEntityIdWidth(16);

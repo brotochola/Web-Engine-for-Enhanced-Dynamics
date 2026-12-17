@@ -66,8 +66,9 @@ test('overlap_circle writes entity ids into query slots', () => {
 /** A box body at (x, 0) with two more box shapes beside it: one body, three shapes. */
 function compound(fn, worldId, x, entityIndex) {
   const slot = createBox(fn, worldId, x, 0, entityIndex);
-  fn('body_add_shape_box')(slot, 5, 5, 20, 0);
-  fn('body_add_shape_box')(slot, 5, 5, 40, 0);
+  // Box2D's default shape: friction 0.6, restitution 0, solid, no hit events, category 1, every mask bit, group 0.
+  fn('body_add_shape_box')(slot, 5, 5, 20, 0, 0.6, 0, 0, 0, 1, 0xffffffff, 0);
+  fn('body_add_shape_box')(slot, 5, 5, 40, 0, 0.6, 0, 0, 0, 1, 0xffffffff, 0);
   return slot;
 }
 

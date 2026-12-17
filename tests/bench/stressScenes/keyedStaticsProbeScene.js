@@ -12,7 +12,7 @@ const { Scene, Camera, Decoration } = WEED;
  * `?walkers=N` (200), `?perTick=N` (3 bullets a tick),
  * `?sway=1` (the grass sways and skews as Predator's does), `?alphaChurn=1` (every decoration's alpha
  * changes every frame, 0.86 or 1, as a zoom in the fading range changes them all: each is marked every frame),
- * `?particles=1` (Predator's particle worker: 10 000 particles, decals, the sway in 100 frequency buckets), `?fill=N` (N more
+ * `?particles=1` (Predator's misc worker: 10 000 particles, decals, the sway in 100 frequency buckets), `?fill=N` (N more
  * swaying grass decorations outside the view, Predator's 20 000 with the grid's).
  */
 function q(key, fallback) {

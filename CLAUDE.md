@@ -1,7 +1,8 @@
 # WeedJS — notes for coding sessions
 
 WeedJS is a multithreaded 2D web game engine: logic, spatial, physics (Box2D 3 WASM + LiquidFun),
-particle, pre-render and Pixi render workers sharing SharedArrayBuffers. `src/` is the product;
+misc, pre-render, lighting (with shadows or walls) and Pixi render workers sharing
+SharedArrayBuffers. `src/` is the product;
 `demos/` exist to exercise, show and measure it. This file holds the rules most tasks need; the rest
 is in the files it points to (`docs/internal/README.md` indexes them all).
 
@@ -63,6 +64,8 @@ is in the files it points to (`docs/internal/README.md` indexes them all).
   (`tests/node/workerShape.test.js` enforces it for pre-render and Pixi).
 - Hot loops: no shared helper or loop-invariant branch merged in (it cost 10–30 %); send the rare case to
   its own copied loop. Keep hot callees that take or return doubles under TurboFan's 460-byte inline limit.
+- Nothing rare after a hot loop in the same function: V8 keeps OSR code after a deopt outside its loop, so it deopts
+  at every call (E-668). The loop counts what it found; a caller with no loop does the rare work.
 - Doubles on hot paths live in typed arrays (per-entity data, results, arguments across a call TurboFan may
   not inline), not in object fields or returned values. Use a module `const INF = Infinity`; seed a loop
   variable from a parameter with `+param`.
@@ -95,7 +98,9 @@ is in the files it points to (`docs/internal/README.md` indexes them all).
 ## Where things are
 
 - Workers: `src/workers/` (`preRenderWorker.js`, `pixiWorker.js`, `logicWorker.js`, …).
-- Physics: `src/box2d/` (`physicsHostImpl.js` mirrors some SAB layouts by hand: append, don't move).
+- Physics: `src/box2d/` (ES modules; the physics worker is a module worker, `physicsWorker.js` its entry, and its host
+  `physicsHost.js` imports the layouts it shares with the components from `src/components/*Layout.js` and
+  `src/core/*Layout.js`: append columns, don't move them, and keep those modules free of engine imports).
 - Lighting/visibility: `src/render/visibility/angularSweep.js`; splats in `src/render/*Splat.js`.
 - User guide: `docs/guide/` (examples there are user-facing: they must run).
 - Public API: `src/index.js` (named exports and the default `WEED` object, both) and

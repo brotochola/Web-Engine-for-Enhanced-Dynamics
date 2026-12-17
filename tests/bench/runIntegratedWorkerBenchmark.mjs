@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatHistMs } from './frameTotalsWindow.mjs';
+import { workerKind } from './workerKinds.mjs';
 
 // N-320: "≥127.9" at the histogram's ceiling; an A/B side whose src/ predates it prints plain numbers.
 
@@ -11,7 +12,7 @@ import { chromium, firefox } from 'playwright';
 import { workerLoadPct } from '../../src/util/workersUtils.js';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { createStockFirefox, stockFirefoxExe } from './stockFirefox.mjs';
-import { NO_DRAW_SOURCE } from './noDrawSource.mjs';
+import { NO_DRAW_BUNDLE_INIT, NO_DRAW_SOURCE } from './noDrawSource.mjs';
 import { benchWindowArgs, rememberBenchWindow } from './benchWindow.mjs';
 import { BOOT_FAILURE_EXIT, BOOT_FAILURE_PATTERN } from './bootWatch.mjs';
 import { assertDistFreshForRun } from '../../scripts/distVersion.js';
@@ -53,15 +54,24 @@ function formatWorkerConsoleLine(worker) {
     if (avg.EMIT_MS != null) line += ` | EMIT_MS ${Number(avg.EMIT_MS).toFixed(3)}`;
     if (avg.SORT_MS != null) line += ` | SORT_MS ${Number(avg.SORT_MS).toFixed(3)}`;
     if (avg.SPRITE_PACK_MS != null) line += ` | SPRITE_PACK_MS ${Number(avg.SPRITE_PACK_MS).toFixed(3)}`;
-    // E-29. VISIBLE_LIGHTS_MS is a peer of the other rows. STAMP_LIGHTS_MS is a
-    // SUB-TIMER of SHADOW_Q_MS, so it is printed after it and flagged.
-    if (avg.VISIBLE_LIGHTS_MS != null) line += ` | VISIBLE_LIGHTS_MS ${Number(avg.VISIBLE_LIGHTS_MS).toFixed(3)}`;
-    if (avg.STAMP_LIGHTS_MS != null) line += ` | STAMP_LIGHTS_MS ${Number(avg.STAMP_LIGHTS_MS).toFixed(3)} (in SHADOW_Q_MS)`;
-    if (avg.SHADOW_Q_MS != null) line += ` | SHADOW_Q_MS ${Number(avg.SHADOW_Q_MS).toFixed(3)}`;
     if (avg.WAIT_MS != null) line += ` | WAIT_MS ${Number(avg.WAIT_MS).toFixed(3)}`;
     if (avg.RENDER_QUEUE_SIZE != null) line += ` | QUEUE ${Number(avg.RENDER_QUEUE_SIZE).toFixed(0)}`;
   }
-  if (worker.type === 'particle' || worker.id === 'particle') {
+  // LW-6: the lighting worker's pack and sweep. STAMP_LIGHTS_MS is a SUB-TIMER of SHADOW_Q_MS, so it is printed after it
+  // and flagged; the counters are since the scene started.
+  if (worker.type === 'lighting' || worker.id === 'lighting') {
+    if (avg.SHADOW_Q_MS != null) line += ` | SHADOW_Q_MS ${Number(avg.SHADOW_Q_MS).toFixed(3)}`;
+    if (avg.STAMP_LIGHTS_MS != null) line += ` | STAMP_LIGHTS_MS ${Number(avg.STAMP_LIGHTS_MS).toFixed(3)} (in SHADOW_Q_MS)`;
+    if (avg.VISIBILITY_MS != null) line += ` | VISIBILITY_MS ${Number(avg.VISIBILITY_MS).toFixed(3)}`;
+    // The counts at the run's end (statsEnd), since the scene started: warmup included.
+    const end = worker.statsEnd || avg;
+    if (end.PACKS_DROPPED != null) line += ` | dropped ${Number(end.PACKS_DROPPED).toFixed(0)}`;
+    if (end.PACKS_HELD != null) line += ` | held ${Number(end.PACKS_HELD).toFixed(0)}`;
+    if (end.PACKS_FORCED != null) line += ` | forced ${Number(end.PACKS_FORCED).toFixed(0)}`;
+    if (end.SWEEPS_DROPPED != null) line += ` | sweeps dropped ${Number(end.SWEEPS_DROPPED).toFixed(0)}`;
+  }
+  // A page of a revision before the misc worker's rename names it 'particle' (workerKinds.mjs).
+  if (workerKind(worker.type) === 'misc' || workerKind(worker.id) === 'misc') {
     // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate and is the number that
     // decides whether E-11 is real. Printed as a ratio because the two counts are not
     // interpretable alone -- a scene that never requests a flowfield reads "0 computed",
@@ -112,6 +122,13 @@ function formatWorkerConsoleLine(worker) {
     if (avg.VISIBLE_ENTITIES != null) line += ` | VISIBLE_ENTITIES ${Number(avg.VISIBLE_ENTITIES).toFixed(0)}`;
     // DX-LIGHTTICK: the share of frames that computed the light (lighting.updateInterval: 1 every frame, about 1/N above).
     if (avg.LIGHT_FRAMES != null) line += ` | LIGHT_FRAMES ${Number(avg.LIGHT_FRAMES).toFixed(2)}`;
+    // LW-8: the maps drawn from rows older than 2 frames, of the frames that drew maps from a light slot, and the maps
+    // drawn out of schedule (counts at the run's end, since the scene started).
+    const lightEnd = worker.statsEnd || avg;
+    if (lightEnd.LIGHT_MAP_FRAMES > 0) {
+      line += ` | rows old ${Number(lightEnd.LIGHT_ROWS_OLD).toFixed(0)} of ${Number(lightEnd.LIGHT_MAP_FRAMES).toFixed(0)} map frames` +
+        ` | maps late ${Number(lightEnd.MAPS_LATE ?? 0).toFixed(0)}`;
+    }
     // E-197: input to screen (--input-every gives the inputs).
     if (Number(avg.INPUT_LAG_N) > 0) {
       line += ` | INPUT_LAG_MS ${Number(avg.INPUT_LAG_MS).toFixed(1)} (p95 ${Number(avg.INPUT_LAG_P95_MS).toFixed(1)}, ` +
@@ -661,10 +678,27 @@ async function main() {
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(180000);
+    // --no-draw on a bundle: its renderer is a Blob worker the server's append never reaches (noDrawSource.mjs).
+    if (cliArgs['no-draw'] && !srcModules && !stockFirefox) await page.addInitScript(NO_DRAW_BUNDLE_INIT);
     // A headed run starts with its window up. A browser launched from a background process can open its
     // first window minimized, and a minimized window is throttled (watchWindowState): put it back before
     // anything loads.
     if (headed) await restoreMinimizedWindow(page);
+
+    // HOW_WE_MEASURE tool 9: the CPU time of every process of this browser (CDP SystemInfo.getProcessInfo: the browser,
+    // GPU, renderer and utility processes) at the measure window's start and end, which the page's harness marks
+    // (__weedProcessCpuMark). Chromium only.
+    const processCpu = { begin: NaN, end: NaN, processes: 0 };
+    if (!stockFirefox && cliArgs.browser !== 'playwright-firefox') {
+      const browserCdp = await browser.newBrowserCDPSession();
+      await page.exposeFunction('__weedProcessCpuMark', async (tag) => {
+        const info = await browserCdp.send('SystemInfo.getProcessInfo');
+        let seconds = 0;
+        for (const p of info.processInfo) seconds += p.cpuTime;
+        processCpu[tag] = seconds;
+        processCpu.processes = info.processInfo.length;
+      });
+    }
 
     page.on('pageerror', (error) => {
       console.error('[benchmark page error]', error);
@@ -686,7 +720,11 @@ async function main() {
         text.includes('[bench]') ||
         // The physics host's own warnings (a body Box2D would not create, a full pool): a run that hits them is not
         // the scene it was asked to be.
-        text.includes('[weedjs-box2d]')
+        text.includes('[weedjs-box2d]') ||
+        // The engine's own warnings (a full pool, a sprite whose animation its sheet lacks: N-671): once each per
+        // worker, and a run that shows one says so.
+        text.startsWith('WeedJS:') ||
+        text.startsWith('[PRE_RENDER]')
       ) {
         console.log(`[page ${msg.type()}] ${text}`);
       }
@@ -784,7 +822,8 @@ async function main() {
     // number this run is about to produce describes a scene nobody asked for, so
     // stop before measuring rather than after.
     if (sceneDims.paramMismatch?.length) {
-      const { mismatchMessage } = await import('/tests/bench/sceneParams.mjs');
+      // Here in Node (the import above runs in the page, where '/tests/...' is a URL): this file's neighbour.
+      const { mismatchMessage } = await import('./sceneParams.mjs');
       throw new Error(mismatchMessage(sceneDims.paramMismatch));
     }
     if (sceneDims.sceneParams) {
@@ -901,6 +940,9 @@ async function main() {
       console.warn(`WARNING: the window was minimized for about ${windowState.minimizedMs} ms during this run: these numbers are not the scene's`);
     }
 
+    if (Number.isFinite(processCpu.begin) && Number.isFinite(processCpu.end)) {
+      result.processCpu = { cpuMs: (processCpu.end - processCpu.begin) * 1000, processes: processCpu.processes };
+    }
     result.metadata = {
       ...result.metadata,
       windowState,
@@ -940,6 +982,14 @@ async function main() {
       }
     }
     console.log(`Main thread average FPS: ${result.mainThread.averageFPS.toFixed(2)}`);
+    if (result.processCpu) {
+      const fps = result.mainThread.exactFPS ?? result.mainThread.averageFPS;
+      const frames = fps * (result.measurementDurationMs / 1000);
+      console.log(
+        `Process CPU: ${result.processCpu.cpuMs.toFixed(0)} ms over the window (${result.processCpu.processes} processes)` +
+          (frames > 0 ? `, ${(result.processCpu.cpuMs / frames).toFixed(2)} ms a presented frame` : ''),
+      );
+    }
     // Name the scene that actually ran, next to the number it produced.
     // A wrong-scene run is otherwise indistinguishable from a right one: the
     // same 60.00 FPS, the same worker lines, exit 0.

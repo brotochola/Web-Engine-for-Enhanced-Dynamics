@@ -6,6 +6,433 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Thursday 17 December 2026 (evening) — One Copy of Every Physics File
+
+The physics worker was the last classic script in the engine. Box2D's emscripten glue could only be loaded with
+`importScripts`, so every file it needed was written twice: an ES module for the engine, and a classic `*Impl.js` twin
+for the physics worker. The physics host also copied the component layouts (Transform, RigidBody, Collider, joints,
+chains) by hand. Moving a column in a component meant moving it in the host too, and if one copy was missed nothing
+said so (CR-39, the last item of N-303, the "less code" campaign).
+
+**The glue became an ES module.** The Box2D fork now builds the glue with `-sEXPORT_ES6 -sMODULARIZE`. A small post-js
+starts each pthread as a module worker from the glue's own URL, so this also works when the bundle loads the glue
+from a blob. The physics worker is now a module worker with a real entry (`physicsWorker.js`) that imports the glue
+and the host. The host imports the layouts from small modules with no engine imports of their own
+(`src/components/*Layout.js`, `src/core/*Layout.js`), so the worker never loads the component graph.
+
+**What went.** Sixteen `*Impl.js` twins (4 133 lines), the old worker entry, and two tests of the classic path.
+`src/` went from 506 to 498 files and from 122 349 to 121 639 code lines.
+
+**What it cost.** Nothing that shows in physics. On the GTX 1650, physics stayed within about 1 % of main in all four
+scenes: Predator, ballsHeavy, liquidFunStress at `?water=1.5` and liquidFunBodyCouple. Loading from source, Box2D is
+ready about 80 ms later on a cold visit, because the page loads more module files before it sends the init. Physics is
+not what the boot waits for (the renderer is, at about 3 s), so the first frame moved by +34 ms in the median, inside
+the noise.
+
+**Found on the way.** The bundle smoke page silently loaded the debug ESM bundle in place of either debug UMD bundle.
+Neither was on its list, so the debug UMD had not really been tested since it came back. Both are on the list now, and
+an unknown name stops the page. All eight bundles pass, including a classic-script page that starts the module physics
+worker from files.
+
+## Thursday 17 December 2026 — Closing the Backlog, Day Two: Everything Where It Was Drawn, and Bunnies a Third Lighter
+
+Several agents worked the plan in parallel today, each on its own branch, and measured one at a time.
+
+**Things drawn where their sprite is.** Last night's films found four things a frame off their sprite. All four are now
+in place:
+- The decoration is never a frame off now. It was off in 19 frames before (N-678).
+- The trail's newest dot is in place in 293 of 360 frames on the GTX, against 124 before, and never ahead (N-684).
+- A recycled slot is no longer drawn for one frame where its last owner stood (N-677).
+- The "halo" that last night's entry called a frame behind was the light's pool, and it was a frame *ahead*. Pixi centred
+  it on the light's live Transform, which logic had already moved to the next tick. Pre-render now hands over the pose it
+  drew the light at. The pool sat 17 px ahead on average; now it sits 0.2 px off, on both GPUs (N-687).
+
+**Asking physics without waiting for it.**
+- `Box2d.queryAABBNextFrame` and its siblings answer through an `onPhysicsQuery(requestId, count, hits)` hook a frame
+  later. Logic used to wait 6.5-7 ms a frame for a sync query, and now waits 0.1 ms (DX-QUERYHOOK).
+- For questions about a zone, `Grid.queryAABB` and `Grid.overlapCircle` answer from the spatial grid in about 5 µs,
+  against about 50 µs for a sync Box2D query (DX-GRIDQUERY).
+- Ray and Grid now filter the way Box2D does: a category and mask of 0 see nothing, and a target whose mask leaves out the
+  query's category is passed over. 340 of 1 500 rays disagreed with Box2D before, and none do now (N-688, N-689).
+- A re-shaped body keeps its friction and restitution, and compound triggers stay triggers (N-681, N-682). A world past
+  2 GB says so at boot, instead of failing silently on a 32-bit overflow (N-685).
+
+**bunnyMark, a third lighter.** At 595 000 bunnies on the GTX 1650 the limit was the Pixi worker's own CPU work, about
+12.7 ms a frame. Three changes went in, each measured alone:
+- The keyed pack takes plain rows four at a time with SIMD. The kernel is 75 % shorter and Pixi 13.5 % shorter, and
+  DirectionalSprite's Pixi is 19.5 % shorter (E-683).
+- Only the pose blocks that changed go up. On WebGPU, Pixi went from 15.5 to 12.1 ms and bunnyMark from 49 to 60 fps
+  (E-684).
+- The opaque rows are built, copied and sent only when they change. With a still camera, Pixi goes from 11.2 to 7.4 ms
+  (E-676).
+
+The bytes sent a frame went from about 15 MB to 5.3 MB, and every picture is identical to the pixel on both GPUs. One
+open end: with a roaming, Y-sorted camera, the last change read Pixi 5 % worse in 3 pairs of 4. The A/A runs of that scene
+read just as far apart, so the ruler itself is under suspicion (N-694).
+
+**Smaller things that closed:**
+- Cold load no longer waits for the atlas pages' PNGs: the hand-over takes 220 → 32 ms in LightBench and 205 → 10 ms in
+  Buenos Aires (E-677).
+- The decal stamp ring went from 8 192 to 65 536. The renderer holds 60 fps up to 34 000 stamps a tick (N-686).
+- Threads waiting on a held word spin a little and then sleep, instead of spinning with no bound (F13, N-669).
+- Tests that read the source text became behavioural tests or lint rules (N-690).
+
+**Answered, not changed.** Predator with many more shadows still holds 60 fps on the GPU; physics breaks first. Box2D's
+glue runs as an ES module worker with its threads, so CR-39 can delete the `*Impl.js` twins. That work waits on a branch.
+
+**The map of edges** finished its first column: 37 scenes on the GTX with WebGL. lpcCrowd's edge is memory: past
+179 000 characters, Box2D and the engine block pass 2 GB. The owner spotted holes in LiquidFun's water at `?water=4`. The
+scene draws 20 000 particles of 60 000, because its cap does not grow with its knob (N-693).
+
+**What went wrong.** An internet outage killed four agents mid-work. An installer took every core twice, and everything
+measured under it was thrown away and measured again. One agent started a benchmark while another was running. Since
+then every heavy step holds the shared lock, and a small watchdog logs any moment with two benchmarks alive.
+
+## Wednesday 16 December 2026 (night) — Closing the Backlog, Stage 0: Does Everything Stay With Its Sprite?
+
+BACKLOG_END_PLAN.md started tonight. Its first stage asks whether v0.22.0, which is published, draws right, before any
+speed work.
+
+Since E-661 the simulation of the next frame runs while this one is drawn, and E-675 keeps up to three frames in flight.
+So does a mesh, a decoration, a particle trail or a light's halo still sit where it belongs on a sprite that moves? A new
+scene, inputsTogetherScene, moves two red squares at 1 200 px/s, so a frame late is 20 px. Each square carries a yellow
+mesh, a cyan decoration, a magenta trail and a white halo. A small tool finds each colour in every filmed frame. The mesh
+was always in place. The decoration was a frame off in 2-10 % of frames, and N-678's branch brings that to none. The halo is
+a frame behind almost always, and it already was in v0.20.0: the lighting worker is late on purpose (E-563). The trail is
+the real find. Its newest dot is a frame late in 58-82 % of frames, against 11 % in v0.20.0 (N-684). That one gets fixed
+before any speed work.
+
+The rest of the night closed what was small:
+
+- A sync physics query asked while the same thread's own `...Async` call of it is unanswered used to wait forever. It
+  now throws and says which forms share a slot (N-676).
+- The one-in-seven Predator warning about an animation a sheet lacks was a recycled slot read mid-write. It is fixed with
+  a test, then 20 runs and an hour's soak saw it no more (N-671).
+- The atlas bake's pixel loops run one loop a pass. LightBench's bake is 16-20 % shorter on both GPUs (E-672).
+- A body re-shaped while the game ran lost its Box2D layer and mask. Now it keeps them (N-680). Ray's four casts now
+  agree with each other outside the world, and with Box2D at the ray's end (N-679, N-683).
+- WebGPU lost about twenty frames the first time something landed, on both GPUs; WebGL lost none. Five pipelines were
+  made at first use, and Pixi copied the particles' 18 MB recipe buffer whole at its first bind. The pipelines are now
+  built ahead and the buffer sends only what was written, so the first burst loses no frame (E-660).
+
+The map of edges also started. It has 37 stress scenes, each run on both GPUs and both backends, and records what breaks
+first in each. Several scenes got their load as a knob for it, and two are new: bunnyMark's bunnies over a world the
+camera roams, and the inputs scene above.
+
+## Wednesday 16 December 2026 (evening) — v0.22.0: Three Frames in Flight, and the Night's Fixes
+
+A small release on top of v0.21.0, cut the same day. Its main change is the entry below: the renderer keeps three
+frames in flight on a GPU that keeps up, and two on WebGL when the GPU is full. On the GTX 1650 bunnyMark holds
+570 000-595 000 bunnies instead of 520 000-545 000. It also carries three fixes found when v0.21.0 was measured that
+night:
+
+- A bullet's end no longer throws the misc worker's bullet loop out of its optimized code.
+- The animation clock no longer makes 13 KB of garbage a frame in littleCity.
+- The decal pages no longer make garbage on Node 22.
+
+Physics' query wake also counts only its own work now. Nothing in the API changed.
+
+## Wednesday 16 December 2026 (afternoon) — More Bunnies: A Third Frame on a GPU That Keeps Up
+
+bunnyMark stopped at about 570 000 bunnies on the GTX 1650, and nothing was full. The GPU drew a frame in 7.6 ms and
+was busy 55-64 % of the time at full clocks. Chrome's GPU thread was busy 36 % and Pixi took 12 ms. The lost frames
+were ticks the frame pacer (E-97) held back. A tick waits while the frame from two ticks before is still on the GPU,
+and a frame's trip, from Pixi through Chrome to the end of its draws, takes about 33 ms. One of Pixi's long frames
+(14 ms) on top of the GPU side's 19-20 ms runs over, and the next tick waits. These came in bursts, and garbage
+collection had nothing to do with them.
+
+A third frame in flight gives each frame about 50 ms, and the held ticks were gone (E-675). It was not free
+everywhere. On the Radeon, which is integrated and already full, WebGL drew 3-8 % fewer frames with three, and every
+worker got slower: Pixi took 23-43 % longer. The first guess was Pixi's two alternating sprite buffers, with a frame
+writing one that the GPU was still reading. Three buffers changed nothing (7.06 ms both ways), so they were taken out
+again. What is left is Chrome's GPU process falling behind, or an integrated GPU taking memory and power from the CPU.
+On the same Radeon, WebGPU drew 11-21 % more frames with three.
+
+So the pacer now decides for itself. WebGPU always keeps three. WebGL counts its held ticks over two seconds. If more
+than a third are held with three, the GPU itself is short, and it goes back to two. If fewer than a quarter are held
+with two, it goes back to three. Here is how it lands:
+
+| Scene | GPU | Frames in flight |
+|---|---|---|
+| bunnyMark, the sun shadows, the heavy Predator | GTX | three |
+| LPC Blast at its heaviest | GTX | two |
+| bunnyMark and Predator | Radeon | two |
+
+No scene switched back and forth. What changed:
+
+- **bunnyMark on the GTX:** holds 570 000-595 000 bunnies instead of 520 000-545 000. Now it breaks on Pixi's own
+  frame, not on held ticks.
+- **The sun-shadow stress scene on the GTX:** draws 3.3 % more frames.
+- **The full Radeon:** draws what it drew before on WebGL.
+- **Input lag:** no worse anywhere.
+
+The Predator gate read 7-11 % worse twice. Neither pacer held a single tick there in 30 s, so they made the same
+choice on every frame, and an A/A run right after swung as far. It was the session's noise.
+
+Fourteen scenes were measured, not only Predator: Misty Field, a Predator at full light and shadow resolution with
+96 shadowed lights, LPC Blast with 500 people and 24 lamps (new `?lamps=` and `?shadowsPerLight=` knobs), and the
+stress scenes.
+
+## Wednesday 16 December 2026 (noon) — Three Small Leads After the Waits, Checked
+
+Three leftovers from the night's measures, each read before any code was written.
+
+**The spatial publish skips enough already.** The idea was to give each neighbour row its own pose stamp, so a row
+whose entity and neighbours stood still would not be published again. A counter in a scratch copy of the spatial
+worker said no. In littleCity, about 3 000 reused rows a worker are published again each frame, and in 2 932 to 3 121
+of them the row's own person had moved: the people walk inside their skin. Only 0 to 5 rows had nothing moved. In
+movedBodiesMixedScene, 16 % of the rows had nothing moved, but checking every candidate made spatial 10.9 % slower.
+Nothing was built.
+
+**An exported constant made garbage.** littleCity's walkers set their animation speed every frame, and each call made
+a heap number: 13 KB a frame. The speed was not to blame. The rate's cap was `r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX`,
+and `CLOCK_RATE_MAX` is exported. V8's optimizing compiler reads an exported constant from its export cell, as an
+untyped value, and does not fold it in, so the ternary's result was untyped too, and every rate it kept was boxed. A
+constant of the module's own fixed it. The garbage is gone, and the logic worker is not slower (-1.35 %, 4 pairs).
+That is a rule now. The rest of the night's garbage list was warm-up: after a minute of play, sunStreet's lights and
+the physics setter's doubles make nothing.
+
+**The decals' cost in Predator is Pixi's price per render.** Predator's renderer pays 0.16 ms a frame for the GPU
+decals: 1.6 renders into decal pages a frame at about 0.06 ms each, plus the landing lists' upkeep. Nothing there is
+worth a change. The trace of LPC Blast at its heaviest found the real cost: there the landing lists' upkeep takes about
+1.5 ms of the renderer's frame. Every call that ends makes the whole list be written and sent to the GPU again, and
+each live call is read from shared memory every frame. That is filed as the next lead (E-674).
+
+## Wednesday 16 December 2026 (morning) — What Nobody Waiting Costs, Measured Whole
+
+The night after v0.21.0 went to measuring it every way the tools allow: the scoreboard, measure:all on 64 of GitHub's
+machines twice, CPU, deopt, heap and code sweeps of 97 scenes on both versions, the GPU on both cards, d8's machine
+code, a soak, the capacity runner, and Windows' own counters (WPR) for the processor's caches and the scheduler.
+
+**Every worker got slower, and none of them does more.** With no waits, Pixi's and pre-render's work a frame grew 20 %
+on GitHub's machines, and every function in them read 1.5 to 4 times the milliseconds in the CPU sweeps, Pixi's own
+`bind` and `draw` too. WPR settled why. Each function runs the same instructions as in v0.20.0, within a few percent,
+and runs 10 to 50 % fewer of them a microsecond. No thread waits for a free core (the 99th percentile from ready to
+running is 31 µs). What changed is where they run: all at once, on cores whose other thread is busy, and moving
+between the processor's two halves 78 % more often. Pixi's sprite pack reads rows other workers wrote moments before:
+it takes four times the cache lines from another core's cache, at about 180 ns each, and that is all of its growth.
+Chrome's GPU process pays the same way. The lever is fewer threads at once (E-663).
+
+**What it bought, measured last.** At 60 fps, bunnyMark holds 570 000 bunnies against 510 000 (+11.8 %) and keyedPack
+420 000 to 440 000 sprites against 370 000; Predator, Predator at night and boids hold exactly as many as before. GC
+and memory did not move, and the GPU draws the same.
+
+**Three fixes on the way.**
+
+- **A wait read as work.** Physics' `QUERY_WAKE_MS` counted the time a burst of queries spun waiting for the caller's
+  next one: box2dRayJs showed physics at 3.75 ms a frame where it worked about 0.35. Yesterday's entry blamed the
+  queries for physics' growth there; most of it was the meter.
+- **A deopt at every frame.** The bullets were ended right after the loop that found them. V8 runs that loop's
+  on-stack-replacement code until the whole function is optimized, and when the code after the loop meets something it
+  has never seen, V8 deopts but keeps the loop's code, so the next call deopts again: 322 times in 14 s of
+  bulletStressScene. Now the loops only count, and a function with no loop ends the bullets. It is a rule for the
+  engine now: nothing rare after a hot loop in the same function.
+- **A test that only Node 22 failed.** The decal pages divided the frame count once a frame; on Node 22 that code was
+  still unoptimized when the test counted allocations, and each division, like each read of the buckets' numbers from
+  a Float64Array, made a heap number. The pages count their bucket instead, and keep the numbers as int32.
+
+## Wednesday 16 December 2026 — Nobody Waits
+
+**Every worker gets the whole frame** (E-661, R-2869). Since November (E-198) the frame was a relay: physics waited for
+the logic workers to finish, pre-render for physics's pose, the renderer for pre-render's queue, all inside the same
+refresh, so an input reached the screen a frame sooner. The owner's rule now: no two workers hand off inside one
+frame; one to three frames between them is fine. The three waits are gone, and each worker works on the newest thing
+the one before it published.
+
+**What it bought.** Where two stages together did not fit a frame, they now do: keyedPack, all pre-render and renderer,
+went from 345 000-370 000 sprites at 60 to 415 000-430 000 (+18 %; +11 % in a second sitting). Everywhere else the frames were already 60 and stay
+60, and Predator holds as many people (2.75 with or without the waits).
+
+**What it cost.**
+
+- **A frame of input lag**: 33 to 39 ms from a key to the screen.
+- **More CPU**: without the relay every worker starts on the same refresh and they share the cores. In Predator with
+  38 000 entities each one's own work grew (physics 3.3 to 4.3 ms, the CPU a frame +13 to +18 %). The owner guessed why:
+  the engine asks for about 13 threads on a machine with 8 cores. With two physics threads instead of four and one
+  spatial worker instead of two, the CPU a frame fell 26 % and physics got faster with half its threads.
+- **Box2D's synchronous queries**: physics used to answer them while it waited for logic. Now a query asked while
+  physics steps waits for the step. The guide says so and points at WeedJS's own `Ray` and neighbour lists.
+
+**The bug it found.** `this.x = a; this.y = b` sent two commands, each with the whole pose read back from the columns.
+Those columns are where Box2D writes its pose after each step. With physics stepping during logic's frame, a step could
+land between the two lines, and the second command carried physics's x: the teleport was lost. Each setter now sends
+only what it changed, and physics fills in the rest from the body.
+
+**Two more holes, found by reading.** I asked Fable 5.2 to read the branch and every number before the merge. It said
+not to merge yet and not to bring any wait back: the waits had also been the engine's meeting points, and two things
+they kept safe were now open.
+
+- **The velocity setters had the teleport's bug.** `this.vx = v` sent vy read back from its column, which physics
+  writes as it steps: setting vx every frame ate the step's gravity, and a ball fell at a sixth of its speed. Each
+  axis now goes alone, and `addVelocity` and `scaleVelocity` send a change physics applies when it takes the command.
+- **The pictures tore.** Physics published its pose into two slots, and the relay made sure nobody read a slot while
+  physics wrote it. Without the relay, physics wrote over the slot pre-render kept as its previous pose, and over the
+  one the renderer was drawing mesh bodies from. Nothing measured motion, so I made a scene of 24 stars bouncing fast
+  and filmed it: with the waits, 118 frames with a jump, most in one hitch; without them, 323, in every second, some
+  3 000 px wide.
+
+**A ring of six poses.** Physics now keeps the last six poses it published. Pre-render and the renderer each mark the
+two they draw from, and physics skips a publish rather than write over one of them. Four slots fixed the film and were
+enough for Predator, but the platformer skipped a third of its publishes. Its physics step is short, so physics
+publishes before the renderer has taken its next frame, and at that moment the renderer is drawing a pose two frames
+old. Six slots let it fall three frames behind, the owner's limit. Filmed again, the stars jump as often as on main (121
+frames against 118 to 152), and only in hitches, the frame repeated whole and then everything moved on; the platformer
+skips 4 % of its publishes against main's 2 %. The price is memory: 96 bytes for each entity the scene can hold, against
+32.
+
+**Spinning threads.** Box2D's pool threads used to spin through a step on a machine with a CPU for each of them. That
+paid when physics waited for logic: the step started at a known moment and the threads were ready for it. Now every
+worker runs at the same time, and a spinning thread takes a core another worker needs. Without the spin Predator spends
+11 % less CPU a frame at the same load and holds as many people, so `physics.stepSpin` is off by default.
+
+**And the rest of the catalogue.** bunnyMark, all renderer, holds 15 % more bunnies (475 000-495 000 to
+550 000-570 000). The scoreboard's 53 rows against main found nothing worse. Physics answers Box2D's synchronous queries
+inside its step now, so its own time grows in the scenes that ask many (box2dRayJs 1.5 to 3.9 ms) while logic's falls
+10 %.
+
+**A name.** The particle worker has not touched a particle since the decals and the decorations moved to the GPU: it
+runs the bullets and the navigation. It is the misc worker now, the name the owner chose for it (R-2854), and it ships
+so in v0.21.0 with the rest of this day.
+
+## Tuesday 15 December 2026 — The Light Leaves Pre-Render
+
+**The light's CPU work has a worker of its own** (E-563, `LIGHTING_WORKER_PLAN.md`). Until today pre-render did it every
+frame, between culling and publishing the queue:
+
+- the shadow casters' rows for the sun;
+- each lamp's nearest casters;
+- the walls' sweep.
+
+Everything after pre-render waited for it. Now pre-render publishes and a lighting worker reads that published queue
+in the vsync nobody writes it. The renderer draws the light that worker finished the frame before. Nobody waits for it.
+The price is a shadow cast from where its caster was two frames ago: about 20 px behind a runner at 600 px/s. The owner
+chose margin to run in parallel over freshness.
+
+**What it bought.** In Predator with about 50 000 entities in view and 48 lamps that cast, pre-render's own step went:
+
+- from 8.74 to 5.27 ms at interval 2;
+- from 7.64 to 4.98 ms at interval 1;
+- from 11.15 to 8.26 ms on the Radeon, which drew 4 % more frames.
+
+The lighting worker takes 1.4 to 3.5 ms beside it. The renderer prepares its light before it waits for the queue, so its
+part after pre-render's publish got shorter too.
+
+**What it cost, and what it taught.**
+
+- **Stale rows.** The first build stepped on the display's frame and sometimes saw two publishes between two steps. At
+  interval 2 the one it missed was the one to pack, and 46 of 1852 map frames drew rows three frames old. It now steps
+  on each publish, and the renderer takes early rows from the frame after the last one it drew.
+- **Four cores.** On a machine held to four cores, the new thread takes time that physics and spatial needed, about 10 to
+  15 %. On the full machine nobody notices.
+- **The owner's idea of half the lamps a frame.** It was measured before any code and parked: the light's
+  every-other-frame work loses no frame on either GPU, and the renderer already splits its maps and its light pass over
+  two frames.
+
+**And a bigger question.** The owner asked why the workers wait for each other at all. The frame chain (each stage
+waits for this vsync's output of the one before) was measured against a pipe where nobody waits:
+
+| | the chain | the pipe |
+| --- | --- | --- |
+| Input lag | 5 ms | 36 ms |
+| CPU | about 6 ms a frame less | |
+| People at the edge | | about 15 % more |
+
+The next plan keeps the chain's lag and takes the pipe's capacity: the simulation of frame N+1 runs while frame N is
+drawn (E-661).
+
+## Tuesday 15 December 2026 — The Walls Swept Only When the Light Reads Them
+
+**The first step toward the lighting worker** (E-658, `LIGHTING_WORKER_PLAN.md` LW-4). With `lighting.updateInterval`
+at 2 or more, the renderer has drawn the light only every Nth frame since DX-LIGHTTICK, but pre-render still swept every
+lamp's walls on every frame: at 2, half of those sweeps were never read. Now pre-render sweeps on the light frames only,
+into the buffer that does not hold the newest rows, and numbers each sweep; the renderer and the debug canvas read the
+buffer with the larger number. A light frame drawn in between (a camera jump, a resize) uses the last sweep, at most
+N − 1 frames old, as the shadow maps already are.
+
+**What it bought.** In visPolyStressScene (800 lamps circling among 700 walls) at interval 2, pre-render went from 6.00
+to 3.10 ms a frame, −48 %; its median frame fell under 1 ms, the frames between sweeps doing nothing. At interval 1
+nothing changes. Filmed side by side, the light jumps no more than before.
+
+## Tuesday 15 December 2026 — v0.20.0: The Floor and the Decorations on the GPU
+
+**A day after v0.19.0.** That release took the particles off the CPU. This one takes the last two things the particle
+worker still drew for: the floor's stains and the decorations hung from entities. Each is one path on the GPU now, with
+no fallback. In LPC Blast with 500 characters the particle worker went from 5.4 ms a frame to nothing and the renderer
+from 4.7 to 3.5 ms; in Buenos Aires the particle worker's decorations went from 0.96 to 0.02 ms a frame.
+
+**What comes next.** The light's CPU work moves to a worker of its own, one or two frames behind the sprites
+(`LIGHTING_WORKER_PLAN.md`).
+
+## Tuesday 15 December 2026 — Blood That Lands Is Stamped by the GPU, the Frame It Lands
+
+**The floor's stains live on the GPU now** (DX-GPUDECALS). Until today a stain was made on the CPU and copied to the
+GPU: the particle worker worked out from each call's recipe where its GPU particles would land, stamped the tiles in
+wasm, and Pixi premultiplied and uploaded the part of each tile that changed, up to 32 tiles a frame. Now the renderer
+draws each `Decal.stamp` straight into pages of tiles on the GPU, made as stamps reach new ground, and a GPU particle
+that stays on the floor is stamped by its own shader on the frame it lands. The CPU holds no tile and stamps nothing.
+
+**What the CPU got back.** In LPC Blast with 500 characters and a blast every 400 ms, the particle worker went from
+5.37 ms a frame to nothing (0.005), and the renderer from 4.66 to 3.52 ms. In the stamp flood (768 stamps a tick), the
+particle worker went from 6.05 ms to 0.006 and the renderer from 2.57 to 0.60. The GPU process's main thread, which
+received the uploads, works 0.64 ms a frame less in LPC Blast; the uploads went from 4.8 MB a frame to the particle
+records alone (1.0 MB).
+
+**What the GPU pays.** The stamps are draws now: in LPC Blast the frame's GPU time went from 9.96 to 10.14 ms on the
+GTX 1650 and from 15.96 to 16.04 on the Radeon (WebGL). The landing stamps cost about 0.9 ms of it on the GTX and 2.0
+on the Radeon, and the colour pass costs less, because a landed drop is no longer drawn for 16 frames after it lands.
+In the stress scenes, which do nothing but stamp, the GPU pays more: +1.35 ms in the stamp flood, +0.4 to +0.8 ms in
+the landing flood (both backends). Predator's renderer pays about 0.16 ms a frame for drawing into its pages, one
+render a page; that is written down with its suspects (E-659) and not chased yet.
+
+**No blink, no hold.** A drop that landed used to be held still for 16 frames, so its stain had time to arrive from
+the CPU; at 400 000 drops a third of them still blinked out before it did. Now the stamp pass and the colour pass read
+the same landing table and the same window of time, so a drop is drawn over its stain for exactly one frame and then
+only the stain is left. The films show no spot that comes and goes, on both GPUs and both backends, with the particle
+worker at 60 or 7.5 Hz; a test checks every landing frame by frame at 60 and 20 Hz.
+
+**A cap for big worlds.** `particle.decalsMaxMegabytes` (128 MB by default) bounds the pages. Past it, a new tile takes
+the slot of the tile farthest from the camera that is out of view and not under a drop still in the air.
+
+**What went.** `Decal.getColor` (nothing but tests read it), the CPU tiles and their 52 MB in Predator, the texture
+copies the atlas build made for the stamp, `renderer.maxDecalTileUploadsPerFrame`. A save reads the floor back from the
+GPU (format 12); a lost GPU context loses the decals.
+
+**Bugs on the way.** With a nearest atlas, LPC Blast threw at its first landing: the pixel snap had rewritten the line
+the stamp program is built from. On the Radeon every other frame was dropped: Pixi's shader sync put a float sampler
+on the unit an integer texture had taken, which WebGL2 refuses. The landings made 2.2 MB a second of garbage, a heap
+number for each double passed between functions, until the numbers were read where they lie. And Predator's renderer
+waited for the landings' programs to link the first time blood stayed on the floor; they link with the others at load
+now, on WebGL (WebGPU's first landing is still to be measured, E-660).
+
+## Monday 14 December 2026 (after v0.19.0) — Decorations That Hang From Something, Drawn by the GPU Too
+
+**Every decoration now takes one path** (DX-GPUDECO). v0.19.0 put world decorations on the GPU; the ones hung from an
+entity (a branch's leaves, a car's glows) still went through the particle worker, which posed each one on the CPU every
+frame. Now pre-render lists the frame's parents with their poses, Pixi keeps their order, and the shader poses every
+decoration from the same copy the world ones use. The particle worker's share of that went from 0.96 to 0.02 ms a frame
+in Buenos Aires, and pre-render's from 0.98 to 0.65. The renderer pays a little where parents move every frame: +0.06
+ms for the procedural tree, +0.03 for the car. A parent's scale and its flip now reach its decorations.
+
+**An order that grew with the square of a crowd.** Decorations sort with their parent, each one at its innerZ. When many
+parents stand on one pixel row, their decorations interleave, and the insertion pass that put them in place cost the
+group's size squared. A stress scene with the parents in a formation showed it: 88.7 ms of the renderer a frame. Past a
+budget of moves the list is now radix-sorted whole, to the same order, and the budget is spent as the pass goes, so a
+list just past it does not pay twice. The same formation now costs 5.0 ms.
+
+**One submit fewer on WebGPU.** The decorations' statics and the entities' went through the same staging buffers, so the
+frame's second copy overwrote what the first one's pass reads, and the frame was submitted to the GPU early. Each copy
+of a frame now has its own set. Buenos Aires went from 3 submits a frame to 2, and the frame's time on the GPU from 4.0
+to 3.3 ms on the GTX 1650 and from 5.3 to 4.9 ms on the Radeon.
+
+**A fade costs a word.** In Buenos Aires the renderer was 0.22 ms slower than main where the police cars drive: their
+beacons fade and get placed every frame, and each change sent the decoration's whole row. A change of alpha or tint now
+sends only the color word, 8 bytes, and a setter given the value the decoration already holds sends nothing. The
+decorations sent a frame went from 618 to 310, and the renderer is level with main again.
+
+**Bugs on the way.** Parque Chas's mirrored trees were mirrored twice, once by the scene file and once by the loader:
+they came out unmirrored. Fixed in the scene file and in the barrio editor's export. A decoration hung from an entity
+that a slot's next entity reused came back attached to the new one: it now goes with the old one.
+
 ## Monday 14 December 2026 (late night) — v0.19.0: Every Particle on the GPU, and One Set of Units
 
 **Four days after v0.18.0.** That release gave the world a height. This one takes the particles off the CPU. One
@@ -23,11 +450,6 @@ Predator's opening fight sounded like an engine.
 afternoon, and the owner chose the API fixes: every unit across the API is px, ms, px/s, px/s² or radians, converted
 once, never per frame. A scene after a scene change now starts as a fresh page would. Locks sleep instead of spinning. CI
 opens a browser.
-
-**What a game must change is longer this time.** Particles take px/s and radians, and three emit calls became one. Every
-angle in the config is radians. Sounds are declared by name. Decorations change only through their setters. A baked atlas
-is baked again, and old saves do not load. The release notes (`NEXT_RELEASE.md`, "In v0.19.0") have each item, with a
-before and after table where a key changed.
 
 **What comes next was decided the same night.** Decals and every decoration go fully to the GPU, one path each, no
 fallback (`GPU_DECALS_PLAN.md`, `GPU_DECORATIONS_PLAN.md`). The particle worker stays, with the bullets, navigation and
@@ -701,10 +1123,6 @@ building it shows. A sprite's shadow now stands where its anchor says.
 lit by its normal maps, casts the side each light sees, and loads only the actions a game keeps. Its pieces are lit and
 sorted on its feet, not each on its own. The crowd demo shows 47 of them at once.
 
-**What a game must change is a short list.** `.lpc` files must be exported again (version 4). An `LpcCharacters` entry is
-an object. `setDirection` is gone. Particles' z points up. `worldToScreen` takes z before `out`. The release notes
-(`NEXT_RELEASE.md`, "In v0.18.0") have each item.
-
 **The release's own checks caught one thing.** The debug bundle's guard test still looked for the particle warning as
 it was worded before z pointed up. Only the bundle tests read that text, so the everyday suite never saw it.
 
@@ -1191,8 +1609,8 @@ the owner chose the name that answers the question: `maxHeight: 4` means white i
 an object without `maxHeight` (the old key included) fails at load and names the new one, and `npm run maps` takes
 `--max-height`. The 16-bit format, a plain URL, is unchanged.
 
-**And the release is ready to cut.** v0.17.0's notes open with a summary and the list of what a game must change since
-v0.16.0. Thirty-two items written after v0.16.0 had been appended under its heading; they are under v0.17.0 now.
+**And the release is ready to cut.** v0.17.0's notes open with a summary. Thirty-two items written after v0.16.0 had been
+appended under its heading; they are under v0.17.0 now.
 
 ## Monday 7 December 2026 (night) — A Repository That Holds Only What We Write
 

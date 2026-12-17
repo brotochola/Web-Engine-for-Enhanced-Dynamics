@@ -7,6 +7,7 @@ import { Transform } from '../components/transform.js';
 import { JOINT_REVISION, JOINT_TYPE } from '../box2d/box2dConstants.js';
 import { entityIdBytes } from '../util/entityIdWidth.js';
 import { reportJointPoolExhausted } from '../util/poolExhaustion.js';
+import { JOINT_LAYOUT, layJoints } from './jointLayout.js';
 import { onSceneReset } from '../util/sceneReset.js';
 
 function jointGetAPacked(idx) {
@@ -28,77 +29,6 @@ function jointSetWide(idx, entityA, entityB) {
   Joint.entityA[idx] = entityA >>> 0;
   Joint.entityB[idx] = entityB >>> 0;
 }
-/**
- * CR-19: the joint pool's columns in buffer order, one table for getBufferSize, initializeArrays and reset (the offsets
- * they wrote by hand; physicsHostImpl mirrors this order: append, don't move). [field, array type]: a 1-byte column
- * pads to 4 bytes after it. PAIRS is the entity pair (entityA and entityB, two Uint32 columns, when ids are 4 bytes; one
- * packed Uint32 column, pairs, when 2), META the active list's two Int32 words (activeMeta, activeCount, activeListLock),
- * ALIGN pads to 4 bytes, HEAD the per-entity list heads (entityCount Uint16, or none).
- */
-const PAIRS = 1;
-const META = 2;
-const ALIGN = 3;
-const HEAD = 4;
-const JOINT_LAYOUT = [
-  ['type', Uint8Array],
-  [PAIRS],
-  ['localAnchorAX', Float32Array], ['localAnchorAY', Float32Array], ['localAnchorBX', Float32Array], ['localAnchorBY', Float32Array],
-  ['forceThreshold', Float32Array], ['torqueThreshold', Float32Array],
-  ['active', Uint8Array],
-  // Distance
-  ['length', Float32Array], ['enableSpring', Uint8Array], ['hertz', Float32Array], ['dampingRatio', Float32Array],
-  // Revolute (and prismatic)
-  ['enableLimit', Uint8Array], ['lowerAngle', Float32Array], ['upperAngle', Float32Array],
-  ['enableMotor', Uint8Array], ['motorSpeed', Float32Array], ['maxMotorTorque', Float32Array],
-  // Weld (linearHertz is prismatic's axis angle too)
-  ['linearHertz', Float32Array], ['angularHertz', Float32Array],
-  ['linearDampingRatio', Float32Array], ['angularDampingRatio', Float32Array],
-  // The dense active list, revisions, the intrusive per-entity lists
-  ['activeIndices', Uint16Array], ['activeIndexPositions', Uint16Array],
-  [META],
-  ['revision', Uint32Array], [ALIGN],
-  ['nextA', Uint16Array], ['nextB', Uint16Array], [ALIGN],
-  [HEAD], [ALIGN],
-];
-
-const align4 = (o) => Math.ceil(o / 4) * 4;
-
-/**
- * Walks JOINT_LAYOUT for n joints and e entities: with a buffer, sets each column's view on `pool` (null with none: the
- * pair columns that do not apply, the heads when e is 0). Returns the bytes the pool takes.
- */
-function layJoints(pool, buffer, n, e, wide) {
-  const bind = buffer !== null;
-  let offset = 0;
-  for (const [name, Type] of JOINT_LAYOUT) {
-    if (name === PAIRS) {
-      if (bind) {
-        pool.entityA = wide ? new Uint32Array(buffer, offset, n) : null;
-        pool.entityB = wide ? new Uint32Array(buffer, offset + n * 4, n) : null;
-        pool.pairs = wide ? null : new Uint32Array(buffer, offset, n);
-      }
-      offset += wide ? n * 8 : n * 4;
-    } else if (name === META) {
-      if (bind) {
-        pool.activeMeta = new Int32Array(buffer, offset, 2);
-        pool.activeCount = new Int32Array(buffer, offset, 1);
-        pool.activeListLock = new Int32Array(buffer, offset + 4, 1);
-      }
-      offset += 8;
-    } else if (name === ALIGN) {
-      offset = align4(offset);
-    } else if (name === HEAD) {
-      if (bind) pool.head = e > 0 ? new Uint16Array(buffer, offset, e) : null;
-      offset += e * 2;
-    } else {
-      if (bind) pool[name] = new Type(buffer, offset, n);
-      offset += n * Type.BYTES_PER_ELEMENT;
-      if (Type.BYTES_PER_ELEMENT === 1) offset = align4(offset);
-    }
-  }
-  return offset;
-}
-
 /** Joint.update's props for what a joint is made with, [prop, column]: Box2D makes it again. The axis is a slider's. */
 const ANCHOR_PROPS = [
   ['localAnchorAX', 'localAnchorAX'], ['localAnchorAY', 'localAnchorAY'],
@@ -377,7 +307,7 @@ export class Joint extends SharedAtomicPool {
 
   /**
    * Distance joint between two entities. Returns pool index, or -1 if exhausted.
-   * @param {{entityA:number, entityB:number, length?:number, enableSpring?:boolean, hertz?:number, dampingRatio?:number, forceThreshold?:number, torqueThreshold?:number, ax?:number, ay?:number, bx?:number, by?:number}} [opts]
+   * @param {{entityA:number, entityB:number, length?:number, enableSpring?:boolean, hertz?:number, dampingRatio?:number, forceThreshold?:number, torqueThreshold?:number, localAnchorAX?:number, localAnchorAY?:number, localAnchorBX?:number, localAnchorBY?:number, worldAnchorX?:number, worldAnchorY?:number}} [opts]
    * @returns {number}
    */
   static addDistance(opts = {}) {

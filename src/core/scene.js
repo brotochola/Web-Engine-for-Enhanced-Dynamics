@@ -28,7 +28,7 @@ import { bindLiquidFunQuerySab } from '../box2d/liquidFunQuery.js';
 import { bindLiquidFunExtractSab } from '../box2d/liquidFunExtract.js';
 import { bindLiquidFunUserDataListSab } from '../box2d/liquidFunUserDataList.js';
 import { bindMovedBodies } from '../box2d/box2dMovedBodies.js';
-import { defaultContactRingCapacity } from '../box2d/physicsConfig.js';
+import { defaultContactRingCapacity, defaultQueryRingCapacity } from '../box2d/physicsConfig.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
@@ -123,13 +123,15 @@ import { Ray } from './ray.js';
 import { DebugDraw } from './debug/debugDraw.js';
 import {
   RENDERER_STATS,
-  PARTICLE_STATS,
+  MISC_STATS,
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
   CUSTOM_STATS,
+  LIGHTING_STATS,
 } from '../util/workersUtils.js';
+import { sceneUsesLightingWorker } from '../util/lightingWorkerRule.js';
 import { CustomWorker } from './customWorker.js';
 import { parseCustomWorkers } from './customWorkerRoutes.js';
 import { ParticleEmitter } from './particleEmitter.js';
@@ -249,6 +251,8 @@ class Scene extends SceneCore {
     // PARTICLE: numberOfSpatialWorkers + 2
     // LOGIC_START: numberOfSpatialWorkers + 3
     // PRE_RENDER_START: numberOfSpatialWorkers + 3 + numberOfLogicWorkers
+    // CUSTOM_START: PRE_RENDER_START + 1 (one row per custom worker copy)
+    // LIGHTING: CUSTOM_START + the custom worker copies (LW-5: a scene with the lighting worker)
   };
 
   // Static declarations - override these in subclasses (static config too: Scene.config itself is the running scene's,
@@ -381,8 +385,6 @@ class Scene extends SceneCore {
     this.box2dHotFields = null;
     /** @type {object|null} Weed pose SAB when physics.enabled === false (5 float channels). */
     this.weedPose = null;
-    /** W26: the decal memory (decalMemory.js) when the tiles live in one, else null. */
-    this.decalMemory = null;
     /** Phase 4: the block of Box2D's memory the render-queue regions live in ({ memory, byte, bytes }), or null. */
     this.box2dBlock = null;
 
@@ -402,8 +404,10 @@ class Scene extends SceneCore {
       logicWorkers: [],
       physics: null,
       renderer: null,
-      particle: null,
+      misc: null,
       preRenderWorkers: [],
+      // LW-5: the lighting worker, in a scene whose light is on with shadows or walls (_usesLightingWorker); else null.
+      lighting: null,
       // DX-CUSTOMWORKER: the game's own workers (static customWorkers), a copy each, in declaration order.
       customWorkers: [],
     };
@@ -473,17 +477,24 @@ class Scene extends SceneCore {
         this.workerReadyStates[workerName] = false;
       }
     }
-    // Particle worker always runs - it handles particles, decals, navigation, derived properties
-    this.workerReadyStates.particle = false;
+    // Misc worker always runs - it handles bullets, navigation, derived properties
+    this.workerReadyStates.misc = false;
 
     this.workerReadyStates.preRender = false;
+
+    // LW-5 (the owner's decision 8): the lighting worker, when the light is on with shadows or walls, read once here from
+    // the resolved config (_applyConfigDefaults) and kept for the scene's life: its workers, buffers and stats follow it.
+    /** Whether this scene runs the lighting worker (lightingWorkerRule.js). */
+    this._usesLightingWorker = sceneUsesLightingWorker(this.config.lighting);
+    if (this._usesLightingWorker) this.workerReadyStates.lighting = false;
 
     this.totalWorkers =
       3 +
       this.numberOfSpatialWorkers +
       numberOfLogicWorkers +
       1 +
-      this.customWorkerCopies.length;
+      this.customWorkerCopies.length +
+      (this._usesLightingWorker ? 1 : 0);
 
     // Boot only: false skips box2dWasm.js. Hot loops bind pose once and do not re-read this.
     this._physicsEnabled = this.config.physics.enabled !== false;
@@ -521,13 +532,15 @@ class Scene extends SceneCore {
       gridCounts: null,
       // Worker stat buffers (strided SharedArrayBuffers for detailed metrics)
       rendererStats: null,
-      particleStats: null,
+      miscStats: null,
       physicsStats: null,
       spatialStats: null,
       logicStats: null,
       // DX-CUSTOMWORKER: a stride per custom worker copy (CUSTOM_STATS), and its unfinished-message counters.
       customStats: null,
       customWorkerCounters: null,
+      // LW-5: the lighting worker's (LIGHTING_STATS), only in a scene that has it.
+      lightingStats: null,
       // Query system SABs (for component-based entity queries)
       queryResults: null,
       queryVersion: null,
@@ -615,7 +628,7 @@ class Scene extends SceneCore {
         visibleEntities: 0,
         visibleParticles: 0,
       },
-      particle: { fps: 0 },
+      misc: { fps: 0 },
     };
     // Initialize spatial worker stats
     for (let i = 0; i < this.numberOfSpatialWorkers; i++) {
@@ -742,6 +755,11 @@ class Scene extends SceneCore {
         }
       }
       this.config.physics.contactRingCapacity = defaultContactRingCapacity(bodyPoolCount, this._anyCollisionListener);
+    }
+    // DX-QUERYHOOK: physics.queryRingCapacity 'auto' is rings only when a type defines onPhysicsQuery.
+    if (this.config.physics.queryRingCapacity === 'auto' || this.config.physics.queryRingCapacity == null) {
+      const anyQueryHook = this.registeredClasses.some((r) => definesHook(r.class, GameObject, 'onPhysicsQuery'));
+      this.config.physics.queryRingCapacity = defaultQueryRingCapacity(anyQueryHook);
     }
     // A hook without its tag never runs, silently: say so once, here.
     warnMissingListenerTags(this.registeredClasses, GameObject);
@@ -1019,6 +1037,12 @@ class Scene extends SceneCore {
     this.config.particle.decalsTilePixelSize = Math.floor(
       this.config.particle.decalsTileSize * this.config.particle.decalsResolution
     );
+    // particle.decalsMaxMegabytes: the GPU memory the decal tiles may take, a number of MB (0: no cap); anything else is the default.
+    const decalsCap = this.config.particle.decalsMaxMegabytes;
+    if (!(typeof decalsCap === 'number' && decalsCap >= 0 && decalsCap < Infinity)) {
+      console.warn(`WeedJS: particle.decalsMaxMegabytes is ${decalsCap}; it is a number of megabytes (0 for no cap), so the scene uses ${PARTICLE_DEFAULTS.decalsMaxMegabytes}.`);
+      this.config.particle.decalsMaxMegabytes = PARTICLE_DEFAULTS.decalsMaxMegabytes;
+    }
 
     const ma = this.config.decoration.maxAttachedDecorationsPerEntity | 0;
     if (ma > 255) {
@@ -1149,11 +1173,10 @@ class Scene extends SceneCore {
   }
 
   /**
-   * @returns {boolean} Whether the particle worker is needed
-   * Particle worker handles more than particles: lighting, shadows, flashes, entity visibility
+   * @returns {boolean} Whether the misc worker is needed
    */
-  get needsParticleWorker() {
-    return true; // Always run particle worker - it handles lighting, shadows, visibility, etc.
+  get needsMiscWorker() {
+    return true; // Always run misc worker - it handles lighting, shadows, visibility, etc.
   }
 
   /** @returns {boolean} Whether shadows are enabled */
@@ -1816,10 +1839,9 @@ class Scene extends SceneCore {
    * @param {Awaited<ReturnType<typeof loadSceneAtlas>>} loaded
    */
   _installBigAtlas(loaded) {
-    const { atlas, imageBitmaps, mapsBitmap, decals, inspect, inspectMaps } = loaded;
+    const { atlas, imageBitmaps, mapsBitmap, inspect, inspectMaps } = loaded;
     scenePage().installSceneAtlas(this, loaded);
     this.loadedAtlas = { imageBitmaps, mapsBitmap };
-    this.decalTextureData = decals;
     this.bigAtlasInspect = inspect;
     // DBG-6: the twin page's texels on demand, for the inspector's maps modes.
     this.bigAtlasInspectMaps = inspectMaps;
@@ -2038,7 +2060,7 @@ class Scene extends SceneCore {
   }
 
   /**
-   * Build texture metadata for render queue system (atlas/textureMetadata.js): the tables particle_worker computes
+   * Build texture metadata for render queue system (atlas/textureMetadata.js): the tables misc_worker computes
    * globalTextureId with and pixi_worker finds a texture with.
    */
   buildTextureMetadata() {
@@ -2061,22 +2083,22 @@ class Scene extends SceneCore {
       connections.push({ from: `logic${i}`, to: 'logic0' });
     }
 
-    // Connect all logic workers to particle worker
-    // Logic workers send pathfinding requests, particle worker computes and writes to SAB
+    // Connect all logic workers to misc worker
+    // Logic workers send pathfinding requests, misc worker computes and writes to SAB
     for (let i = 0; i < this.numberOfLogicWorkers; i++) {
-      connections.push({ from: `logic${i}`, to: 'particle' });
+      connections.push({ from: `logic${i}`, to: 'misc' });
     }
 
-    // Connect particle worker to all logic workers for bullet impact events (each processes targetId % workers)
+    // Connect misc worker to all logic workers for bullet impact events (each processes targetId % workers)
     for (let i = 0; i < this.numberOfLogicWorkers; i++) {
-      connections.push({ from: 'particle', to: `logic${i}` });
+      connections.push({ from: 'misc', to: `logic${i}` });
     }
 
     // DX-CUSTOMWORKER: each custom worker copy reaches every logic worker, for its spawns and despawns (the messages the
-    // page posts for its own, on a port), and the particle worker, for NavGrid's requests as a logic worker sends them.
+    // page posts for its own, on a port), and the misc worker, for NavGrid's requests as a logic worker sends them.
     for (const { workerName } of this.customWorkerCopies) {
       for (let i = 0; i < this.numberOfLogicWorkers; i++) connections.push({ from: workerName, to: `logic${i}` });
-      connections.push({ from: workerName, to: 'particle' });
+      connections.push({ from: workerName, to: 'misc' });
     }
 
     return setupWorkerCommunication(connections);
@@ -2143,6 +2165,7 @@ class Scene extends SceneCore {
         movedSab: e.data.movedSab || null,
         hitSab: e.data.hitSab || null,
         jointBreakSab: e.data.jointBreakSab || null,
+        queryRingSab: e.data.queryRingSab || null,
         eventHeaderBaseIndex: e.data.eventHeaderBaseIndex,
         contactBeginBaseIndex: e.data.contactBeginBaseIndex,
         contactEndBaseIndex: e.data.contactEndBaseIndex,
@@ -2504,8 +2527,9 @@ class Scene extends SceneCore {
    * what the next one draws, and only the floor was seen until resume().
    */
   async _drawPausedStart() {
-    const { particle, preRenderWorkers, renderer } = this.workers;
-    for (const group of [[particle], preRenderWorkers, [renderer]]) {
+    // LW-5: the lighting worker (when the scene has one) between pre-render and the renderer, as in stepFrame.
+    const { misc, preRenderWorkers, lighting, renderer } = this.workers;
+    for (const group of [[misc], preRenderWorkers, [lighting], [renderer]]) {
       if (!this.state.pause) return;
       await this._stepWorkerGroup(group, NO_TIME_MS);
     }
@@ -2531,8 +2555,10 @@ class Scene extends SceneCore {
     await this._stepWorkerGroup(this.workers.logicWorkers, dt);
     await this._stepWorkerGroup(this.workers.physics ? [this.workers.physics] : [], dt);
     await this._stepWorkerGroup(this.workers.spatialWorkers, dt);
-    await this._stepWorkerGroup(this.workers.particle ? [this.workers.particle] : [], dt);
+    await this._stepWorkerGroup(this.workers.misc ? [this.workers.misc] : [], dt);
     await this._stepWorkerGroup(this.workers.preRenderWorkers, dt);
+    // LW-5: the lighting worker after pre-render, before Pixi (none without it).
+    await this._stepWorkerGroup(this.workers.lighting ? [this.workers.lighting] : [], dt);
     await this._stepWorkerGroup(this.workers.renderer ? [this.workers.renderer] : [], dt);
     // DX-CUSTOMWORKER: off the frame chain, after it: a step runs a copy's update and the messages it has waiting.
     await this._stepWorkerGroup(this.workers.customWorkers, dt);
@@ -2664,9 +2690,11 @@ class Scene extends SceneCore {
     const logicCount = this.config.logic?.numberOfLogicWorkers || 1;
     return {
       physics: one(this.buffers.physicsStats, PHYSICS_STATS.STEP_MS),
-      particle: one(this.buffers.particleStats, PARTICLE_STATS.STEP_MS),
+      misc: one(this.buffers.miscStats, MISC_STATS.STEP_MS),
       renderer: one(this.buffers.rendererStats, RENDERER_STATS.STEP_MS),
       preRender: one(this.buffers.preRenderStats, PRE_RENDER_STATS.STEP_MS),
+      // LW-5: 0 in a scene without the lighting worker.
+      lighting: one(this.buffers.lightingStats, LIGHTING_STATS.STEP_MS),
       spatial: multi(this.buffers.spatialStats, SPATIAL_STATS, this.numberOfSpatialWorkers),
       logic: multi(this.buffers.logicStats, LOGIC_STATS, logicCount),
       custom: multi(this.buffers.customStats, CUSTOM_STATS, this.customWorkerCopies.length),
@@ -3005,13 +3033,15 @@ class Scene extends SceneCore {
     const kept = [];
     for (const worker of w.spatialWorkers) kept.push(['spatialWorker', worker]);
     for (const worker of w.logicWorkers) kept.push(['logicWorker', worker]);
-    if (w.particle) kept.push(['particleWorker', w.particle]);
+    if (w.misc) kept.push(['miscWorker', w.misc]);
     for (const worker of w.preRenderWorkers) kept.push(['preRenderWorker', worker]);
+    if (w.lighting) kept.push(['lightingWorker', w.lighting]);
     if (w.renderer) kept.push(['pixiWorker', w.renderer]);
     w.spatialWorkers = [];
     w.logicWorkers = [];
-    w.particle = null;
+    w.misc = null;
     w.preRenderWorkers = [];
+    w.lighting = null;
     w.renderer = null;
     const reset = await Promise.all(kept.map(([, worker]) => resetWorkerForPool(worker)));
     for (let i = 0; i < kept.length; i++) {
@@ -3022,8 +3052,7 @@ class Scene extends SceneCore {
   }
 
   /**
-   * Deterministically release boot-time asset memory (atlas canvas, ImageBitmaps,
-   * decal RGBA extracts). After a successful init most ImageBitmaps were
+   * Deterministically release boot-time asset memory (atlas canvas, ImageBitmaps). After a successful init most ImageBitmaps were
    * transferred to the renderer worker (so close() is a no-op on the detached
    * husks), but on a failed/partial init they are still alive on this thread --
    * closing them here frees the pixel memory immediately instead of waiting
@@ -3039,8 +3068,6 @@ class Scene extends SceneCore {
     this.loadedAtlas = null;
     this.loadedTilemaps = {};
     this.loadedFloorPictures = {};
-    this.decalTextureData = null;
-    this.decalMemory = null;
     this.box2dBlock = null;
     this.bigAtlasInspect = null;
     this.bigAtlasInspectMaps = null;
@@ -3242,6 +3269,9 @@ class Scene extends SceneCore {
     }
     // N-507: a new life of the slot, reserved until its logic worker sets it up: a message sent to it now waits for it.
     Messages.reserveGeneration(entityIndex);
+    // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
+    // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
+    DecorationPool.clearAttachedAndDespawnAll(entityIndex);
 
     // Not active yet: the owner sets Transform.active after the setup (the
     // spatial worker would grid an entity that is not listed). The position is

@@ -209,9 +209,12 @@ test('the layout: a header, the directions, the vertices and the closing one', (
   assert.equal(wallAngle(0, -1), 3);
   assert.equal(wallEdgeCode(5, 0), 5 * 256 + 1, 'a wall is never read as free');
   const layout = wallRowsLayout(128, 128);
-  // The header: the rows written, a lamp a row, and the frame's signature (OL-10: two words).
+  // The header: the rows written, a lamp a row, the frame's signature (OL-10: two words) and the sweep's number (E-658).
   assert.deepEqual(layout, {
-    rowVerts: 128, rowTexels: 194, rowFloats: 776, lights: 128, headerInts: 131, signatureAt: 129, rowsByte: 528, bytes: 528 + 128 * 776 * 4,
+    rowVerts: 128, rowTexels: 194, rowFloats: 776, lights: 128, headerInts: 132, signatureAt: 129, serialAt: 131, rowsByte: 528,
+    // LW-6: after the rows, the lamps the sweep looked at: their count, then a lamp each.
+    seenByte: 528 + 128 * 776 * 4, seenInts: 1 + 128,
+    bytes: 528 + 128 * 776 * 4 + 4 * (1 + 128),
   });
   assert.equal(wallRowsLayout(8, 5000).rowVerts, WALL_ROW_MAX_VERTS, 'a row is no wider than WALL_ROW_MAX_VERTS, whatever the polygons cap is');
   assert.equal(layout.rowsByte % 16, 0, 'the rows start on a float boundary');

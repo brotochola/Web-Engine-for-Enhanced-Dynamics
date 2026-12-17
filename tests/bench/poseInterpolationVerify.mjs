@@ -71,7 +71,7 @@ async function sampleMode(browser, baseUrl, mode) {
         spawned.scaleX = poseMarkScaleX;
         SpriteRenderer.renderDirty[targetIndex] = 1;
 
-        const poseSync = scene.buffers.poseDataA && scene.buffers.poseDataB
+        const poseSync = scene.buffers.poseData && scene.buffers.poseData.length > 0
           ? new Int32Array(scene.buffers.poseSync)
           : null;
         const maxItems = scene.maxVisibleRenderables;

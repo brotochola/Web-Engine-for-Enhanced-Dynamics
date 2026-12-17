@@ -13,7 +13,7 @@ A new game: [`START.md`](./START.md), three files to copy into an empty folder a
 | [`COMING_FROM.md`](./COMING_FROM.md) | Unity / Godot / Phaser names for WeedJS concepts, and where your code runs |
 | [`bible_of_weed_js.md`](./bible_of_weed_js.md) | Scene contract, entity lifecycle, tags, collision, layers, audio, common limits |
 | [`SAVE_GAME.md`](./SAVE_GAME.md) | Sparse save/load, `create` / `createNewGame` / `onLoadGame`, IndexedDB, the Saves tab |
-| [`CUSTOM_WORKERS.md`](./CUSTOM_WORKERS.md) | The game's own workers (`WEED.CustomWorker`, `static customWorkers`): off the frame chain, `send` to them, the rules |
+| [`CUSTOM_WORKERS.md`](./CUSTOM_WORKERS.md) | The game's own workers (`WEED.CustomWorker`, `static customWorkers`): off the frame's path, `send` to them, the rules |
 | [`WORKERS_ARCHITECTURE.md`](./WORKERS_ARCHITECTURE.md) | Worker roles, data flow, scaling, message protocols |
 | [`CHOOSING_WORKERS.md`](./CHOOSING_WORKERS.md) | Which worker does a job (`packGpuSprites`, `sortSprites`, `skipCull`, the opaque pass, the backend): when to switch, what to look at |
 | [`MEMORY_STRUCTURE.md`](./MEMORY_STRUCTURE.md) | SharedArrayBuffer layouts, who writes, who reads, SharedResource blobs |

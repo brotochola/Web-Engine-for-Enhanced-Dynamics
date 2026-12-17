@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 import { BATCH_SPACE, InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
-import { bindGpuPack } from '../../src/render/gpuPackClient.js';
+import { bindGpuPack, keyedExtraWords } from '../../src/render/gpuPackClient.js';
+import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from '../../src/render/frameBase.js';
 import {
@@ -149,9 +150,10 @@ const opts = (q) => ({ space: BATCH_SPACE.WORLD, includeType: -1, excludeType0: 
 /**
  * A keyed batch drawn by queue row on WebGL over K queue rows (DX-ONEPATH step 3: the opaque pass draws keyed frames only):
  * the queue, the batch (its options over `extra`; the record texture helper its statics' and, unless `extra` names one, its
- * opaque pass's) and that helper. Row i: alpha 0.5 for every fifth, frame i % 7, an entity's key.
+ * opaque pass's) and that helper. Row i: alpha 0.5 for every fifth, frame i % 7, an entity's key. `withArena`: its arrays in an
+ * arena of the queue's memory (W30, as Pixi makes them).
  */
-async function keyedBatch(extra = {}, label = 'e448-keyed') {
+async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, withExtra = false) {
   const K = 500;
   const ENT = 800;
   const memory = new WebAssembly.Memory({ initial: 128, maximum: 8192, shared: true });
@@ -196,6 +198,9 @@ async function keyedBatch(extra = {}, label = 'e448-keyed') {
     shadowByte: -1,
     texUpdatesByte: alloc(Uint32Array, K * 2).byteOffset,
   };
+  // DX-ONEPATH's results' words (whether the stream changed, the keys sent), as Pixi's worker lays them out: without them
+  // every pack reads as a new stream.
+  if (withExtra) keyed.extraByte = alloc(Uint32Array, keyedExtraWords(keyed.keyRows)).byteOffset;
   const tableByte = (top = (top + 63) & ~63);
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
@@ -206,7 +211,8 @@ async function keyedBatch(extra = {}, label = 'e448-keyed') {
   const textures = recordTextures();
   const batch = new InstancedSpriteBatch({
     capacity: K, label, useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics: textures,
-    keyed, opaquePass: textures, depthTest: false, depthMask: false, ...extra,
+    keyed, opaquePass: textures, depthTest: false, depthMask: false,
+    arena: withArena ? createPrivateArena(memory, 1 << 20) : null, ...extra,
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._opKeyedBuffers ?? [])]) x.update = () => {};
   return { q, batch, textures, K };
@@ -269,6 +275,129 @@ test('a keyed batch draws its frames by queue row with the opaque pass, at the p
   assert.equal(batch.opaqueMesh.shader, batch._opInnerRowShader);
   assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length);
   assert.equal(batch._opInnerRowShader.resources.uOpRects, batch._opRectSource);
+});
+
+test('E-676: the opaque rows go up only when the ring slot drawn from does not hold them, compared and copied in the arena', async () => {
+  const { q, batch, K } = await keyedBatch({}, 'e676', true);
+  assert.equal(batch._opKeyedRows.buffer, batch._arenaBuffer, 'the rows\' copy lives in the arena');
+  // Every frame binary: the rows are the slots whose alpha is 1.
+  batch.setFrameTexels(new Uint8Array(7));
+  const sends = [];
+  batch._opKeyedBuffers.forEach((b, r) => {
+    b.update = (bytes) => sends.push([r, bytes]);
+  });
+  const copied = [];
+  const copy = batch._copy;
+  batch._copy = (d, s, n) => {
+    if (d >= batch._opKeyedRows.byteOffset && d < batch._opKeyedRows.byteOffset + batch._opKeyedRows.byteLength) copied.push(d - batch._opKeyedRows.byteOffset);
+    copy(d, s, n);
+  };
+  const R = OPAQUE_KEYED_ROW_FLOATS;
+  const rowsNow = () => {
+    const want = [];
+    for (let k = K - 1; k >= 0; k--) if (q.alpha[k] >= 1) want.push(k);
+    return want;
+  };
+  const frame = (f) => {
+    sends.length = 0;
+    copied.length = 0;
+    batch.keyedFrame = f;
+    batch.keyedBuffer = (f - 1) & 1;
+    assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K);
+    const want = rowsNow();
+    assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length, `frame ${f}: rows`);
+    assert.equal(batch.opaqueMesh.geometry, batch._opKeyedGeometries[batch._lastRing], `frame ${f}: the ring slot drawn from`);
+    const words = new Uint32Array(batch._opKeyedRows.buffer, batch._opKeyedRows.byteOffset, want.length * R);
+    for (let e = 0; e < want.length; e++) {
+      if (words[e * R] !== want[e] || batch._opKeyedRows[e * R + 2] !== want[e]) assert.fail(`frame ${f}: row ${e} is not row ${want[e]}'s`);
+    }
+    return { sends: sends.map((s) => s.join(':')), copied: copied.slice() };
+  };
+  const bytes = () => rowsNow().length * R * 4;
+  // Each ring slot takes the rows once; then a frame whose rows they hold sends and copies nothing.
+  assert.deepEqual(frame(1), { sends: [`0:${bytes()}`], copied: [0] });
+  assert.deepEqual(frame(2), { sends: [`1:${bytes()}`], copied: [] });
+  assert.deepEqual(frame(3), { sends: [], copied: [] });
+  assert.deepEqual(frame(4), { sends: [], copied: [] });
+  // A row far down the draw order turns opaque: the copy from the first 16 bytes that differ, both slots again.
+  q.alpha[5] = 1;
+  q.key[5] |= 0x80000000;
+  const first = rowsNow().indexOf(5) * R * 4;
+  const f5 = frame(5);
+  assert.deepEqual(f5.sends, [`0:${bytes()}`]);
+  assert.deepEqual(f5.copied, [first - (first % 16)]);
+  assert.deepEqual(frame(6).sends, [`1:${bytes()}`]);
+  assert.deepEqual(frame(7), { sends: [], copied: [] });
+  // Fewer rows (the nearest one turns soft): a prefix the slots hold is not enough, the rows' count moved them.
+  q.alpha[K - 1] = 0.5;
+  q.key[K - 1] |= 0x80000000;
+  assert.deepEqual(frame(8).sends, [`1:${bytes()}`]);
+  assert.deepEqual(frame(9).sends, [`0:${bytes()}`]);
+  assert.deepEqual(frame(10), { sends: [], copied: [] });
+  // Without an arena every frame copies and sends, as before.
+  const plain = await keyedBatch({}, 'e676-plain');
+  plain.batch.setFrameTexels(new Uint8Array(7));
+  let plainSends = 0;
+  for (const b of plain.batch._opKeyedBuffers) b.update = () => plainSends++;
+  for (let f = 1; f <= 4; f++) {
+    plain.batch.keyedFrame = f;
+    plain.batch.keyedBuffer = (f - 1) & 1;
+    plain.batch.upload(plain.q, { ...opts(plain.q), depthDenom: plain.K });
+  }
+  assert.equal(plainSends, 4);
+});
+
+test('E-676: a frame whose stream is the last pack\'s and whose pack sent no statics builds no opaque rows', async () => {
+  const { q, batch, K } = await keyedBatch({}, 'e676-kept', true, true);
+  batch.setFrameTexels(new Uint8Array(7));
+  const pack = batch._gpuPack;
+  const kernel = pack.opaqueKeyedRows;
+  let built = 0;
+  pack.opaqueKeyedRows = (...a) => {
+    built++;
+    return kernel(...a);
+  };
+  const R = OPAQUE_KEYED_ROW_FLOATS;
+  let f = 0;
+  // Each frame's kernel runs, and its drawn rows checked against the queue's.
+  const frame = () => {
+    built = 0;
+    f++;
+    batch.keyedFrame = f;
+    batch.keyedBuffer = (f - 1) & 1;
+    assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K);
+    const want = [];
+    for (let k = K - 1; k >= 0; k--) if (q.alpha[k] >= 1) want.push(k);
+    if (batch.opaqueHost.visible) {
+      assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length, `frame ${f}: rows`);
+      const words = new Uint32Array(batch._opKeyedRows.buffer, batch._opKeyedRows.byteOffset, want.length * R);
+      for (let e = 0; e < want.length; e++) if (words[e * R] !== want[e]) assert.fail(`frame ${f}: row ${e} is not row ${want[e]}'s`);
+    }
+    return built;
+  };
+  assert.equal(frame(), 1, 'the first frame builds them');
+  assert.equal(frame(), 0);
+  assert.equal(frame(), 0);
+  // A row marked whose statics changed: built; still marked, its statics now the held ones: kept.
+  q.alpha[5] = 1;
+  q.key[5] |= 0x80000000;
+  assert.equal(frame(), 1);
+  assert.equal(frame(), 0);
+  // The frames' texels change.
+  batch.setFrameTexels(new Uint8Array(7));
+  assert.equal(frame(), 1);
+  // A frame that builds none (the pass not allowed) while a row changes: the next kept frame builds them, from its pack.
+  batch.setOpaqueAllowed(false);
+  q.alpha[10] = 1;
+  q.key[10] |= 0x80000000;
+  assert.equal(frame(), 0);
+  batch.setOpaqueAllowed(true);
+  assert.equal(frame(), 1, 'the rows a frame without the pass did not build');
+  assert.equal(frame(), 0);
+  // The cover is worked out again every so many frames: the kernel runs for it.
+  let runs = 0;
+  for (let i = 0; i < 40; i++) runs += frame();
+  assert.ok(runs >= 2 && runs <= 3, `the cover's frames: ${runs} runs in 40`);
 });
 
 // A table made again (the clip table grew, an atlas loaded again) has the one before it destroyed: a program left on that

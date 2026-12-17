@@ -179,7 +179,7 @@ export class Flash extends GameObject {
    * @param {number} [config.brightness=1] - Times the colour and the glow
    * @param {number} [config.glow=0.2] - Initial halo alpha (0 = no halo)
    * @param {number} [config.glowRadius=0] - The halo's radius in px, as it shows (LightEmitter.glowRadius: a compact
-   *   glow); 0 draws the wide gradient at 0.85 of the radius
+   *   glow); 0 sizes it from the light, about 0.14 of its radius
    * @param {boolean|number} [config.castShadows=true] - Point shadows (false/0 = lighting only)
    * @param {number} [config.elevation=0] - Its source's height above the floor in px, as LightEmitter.elevation: its
    *   shadows' length with the casters' heights (at 0 it casts none), and a wider, flatter pool

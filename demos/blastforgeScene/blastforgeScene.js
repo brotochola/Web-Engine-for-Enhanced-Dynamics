@@ -9,8 +9,8 @@
 //   - The panel (main thread, blastforgePanel.js) writes its choices into BlastSettings.
 //   - Detonator runs on a logic worker. It reads the mouse, the keyboard and BlastSettings in tick() and calls
 //     explode(). FrameGuide keeps the LPC frame under the mouse while the panel shows it.
-//   - The vertex shader moves every particle (all GPU particles), the particle worker stamps the debris that landed
-//     into the decals, and the renderer draws the explosion layers (see explosions.js).
+//   - The vertex shader moves every particle (all GPU particles), the GPU stamps the debris that landed into
+//     the decals on the frame it lands, and the renderer draws the explosion layers (see explosions.js).
 //
 // Knobs (query parameters of the page):
 //   ?chaos=<n>   n blasts a second all over the view, from the first frame, always in the same places: many blasts

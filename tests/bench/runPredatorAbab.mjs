@@ -85,6 +85,7 @@ import { execFileSync } from 'node:child_process';
 import { DEFAULT_DURATION_MS, DEFAULT_WARMUP_MS } from './benchmarkDefaults.mjs';
 import { median, pctDelta, writeJson } from './featureTournamentLib.mjs';
 import { cv, repoRoot, runIntegratedWithRetry } from './measureLib.mjs';
+import { workerKind } from './workerKinds.mjs';
 import { isCli, parseArgs } from './microbenchHelpers.mjs';
 import { ensureOverlayWorktree, ensureRevWorktree, keepRevWorktrees, srcOnlyGapCheck } from './revWorktree.mjs';
 import { pruneTestResults } from './pruneTestResults.mjs';
@@ -184,7 +185,10 @@ import { checkProbe } from './hypothesisProbes.mjs';
 // broken branch had never been executed by a real sitting.
 import { STEP_MS_FLOOR } from './benchmarkDefaults.mjs';
 
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender'];
+// LW-5: 'lighting' is 0 on a side without the lighting worker (a scene without shadows or walls, a revision before
+// it), so its base median is under STEP_MS_FLOOR there and it is reported, not judged.
+// A report of a revision before the misc worker's rename names it 'particle': read as 'misc' (workerKinds.mjs).
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'misc', 'preRender', 'lighting'];
 const LOAD_KEYS = [
   'BODY_COUNT',
   'GPU_CASTERS',
@@ -199,11 +203,12 @@ const LOAD_KEYS = [
   // which is worse than having no probe at all.
   'VISIBLE_ENTITIES',
   'ENTITIES_PROCESSED',
-  // The key the particle worker actually publishes. DECORATIONS_ACTIVE, written
+  // The key the misc worker actually publishes. DECORATIONS_ACTIVE, written
   // from the sound of it, matched nothing and stayed listed beside this one
   // until review D3, looking gated and never gating.
   'ACTIVE_DECORATIONS',
-  'DECAL_TILES_DIRTY',
+  // DX-GPUDECALS: the ring records the renderer drew (Predator's blood and hits), the work the decal stamp is given.
+  'DECAL_STAMPS',
   // ACTIVE_AUDIO_SLOTS was listed here too, but audio slots live in
   // SoundManager's metrics, which the bench report does not carry (review D3).
   // An audio hypothesis has to collect them before it can gate on them.
@@ -239,7 +244,6 @@ const SUB_TIMERS = [
   // report. STAMP_LIGHTS_MS is contained in SHADOW_Q_MS - naming it as a metric is
   // fine, reading the two as additive is not.
   'STAMP_LIGHTS_MS',
-  'VISIBLE_LIGHTS_MS',
   'SORT_MS',
   'SHADOW_Q_MS',
   'CUSTOM_LAYER_MS',
@@ -250,8 +254,8 @@ const SUB_TIMERS = [
   'LIGHTS_MS',
   'SHADOWS_MS',
 ];
-// Predator emits ~100 particles. DECAL_TILES_DIRTY sits near one tile. A 5%
-// band on a count of ~1 is one tile of rounding. Mute only when BOTH medians
+// Predator emits ~100 particles. DECAL_STAMPS sits at a handful a frame (it was DECAL_TILES_DIRTY, near one tile, before
+// DX-GPUDECALS). A 5% band on a count that small is one stamp of rounding. Mute only when BOTH medians
 // are under the floor. One side at or above the floor is a normal 5% check,
 // so 100 particles versus 5000 still fails.
 // The nav keys (E-37) likewise: Predator computes a flow field about once per window, so in the
@@ -272,9 +276,15 @@ const PRESENTED_KEY = 'MAIN_FPS';
  * frames drawn; at the page's rate (E-82's case: the page fell while Pixi kept up) it judges MAIN_FPS as before.
  */
 const DRAWN_KEY = 'DRAWN_FPS';
+/**
+ * HOW_WE_MEASURE tool 9: the browser's process CPU (every process, the OS's CPU time) over the window, a presented
+ * frame. Reported beside the presented frames, not judged: a change that moves work between workers or adds one
+ * declares it.
+ */
+const CPU_FRAME_KEY = 'PROCESS_CPU_MS_FRAME';
 const GPU_BOUND = 0.9;
 
-const LOAD_GATE_MIN = { VISIBLE_PARTICLES: 1000, DECAL_TILES_DIRTY: 8, FLOWFIELDS_COMPUTED: 1, FLOWFIELDS_SERVICED: 1, PATHS_COMPUTED: 1 };
+const LOAD_GATE_MIN = { VISIBLE_PARTICLES: 1000, DECAL_STAMPS: 8, FLOWFIELDS_COMPUTED: 1, FLOWFIELDS_SERVICED: 1, PATHS_COMPUTED: 1 };
 /**
  * A throughput owner's family: the keys that move with it when it does, muted from the load-drift check with
  * it. The serviced flowfields are the computed ones plus the cache hits (E-37): with every request a miss, as
@@ -286,13 +296,25 @@ const THROUGHPUT_FAMILY = { FLOWFIELDS_COMPUTED: ['FLOWFIELDS_SERVICED'] };
 // variation at or above 50% fails the pair. The band does not widen with cv.
 const LOAD_GATE_BAND_PCT = 5;
 /**
- * E-210: a key whose count is the battle's own chance, not the work a side was given: DECAL_TILES_DIRTY counts the tiles
- * blood and hits stamped, and two runs of identical code read it -24 % from fresh battles and -11 % from one save
+ * E-210: a key whose count is the battle's own chance, not the work a side was given: DECAL_STAMPS counts the stamps
+ * blood and hits made (it counted the tiles they dirtied, DECAL_TILES_DIRTY, before DX-GPUDECALS), and two runs of identical code read it -24 % from fresh battles and -11 % from one save
  * (cv 19 %) on 2026-11-21, so a 5 % band failed every Predator battle sitting on it alone. Its band is wide enough
  * for that and still catches a side that stamps far less or far more.
  */
-const LOAD_GATE_BAND_PCT_BY_KEY = { DECAL_TILES_DIRTY: 25 };
+const LOAD_GATE_BAND_PCT_BY_KEY = { DECAL_STAMPS: 25 };
 const LOAD_CV_FAIL = 0.5;
+/**
+ * N-674: the battle's own load, and the kinds it drives. Predator's sittings start from one save, but the fight
+ * drifts from it: physics' awake bodies read 2 660 to 13 596 in one A/A of identical code (2026-12-15), and physics'
+ * own step followed them (4.2 to 7.8 ms). Side B woke more bodies in 4 of 4 pairs of two A/As and 3 of 4 of a third,
+ * which read physics 15 to 17 % worse on B for that alone. Each key is collected per pair; when the two sides' medians
+ * differ by more than BATTLE_BAND_PCT, the kinds it drives are reported, not judged. The sitting is not failed: every
+ * other kind's verdict stands. A physics claim belongs on a physics stress scene anyway (HOW_WE_MEASURE).
+ */
+const BATTLE_KEYS = { AWAKE_COUNT: ['physics', 'spatial'] };
+const BATTLE_BAND_PCT = 25;
+/** What each pair's metrics carry beyond the step times: the load keys and the battle keys. */
+const COLLECTED_KEYS = [...LOAD_KEYS, ...Object.keys(BATTLE_KEYS)];
 
 /**
  * A worker's primary over the window from its running totals (src/util/frameTotals.js): STEP_MS minus WAIT_MS,
@@ -319,7 +341,7 @@ export function predatorMetrics(report) {
   const exactWorst = {};
   const exactMissing = new Set();
   for (const w of report.workers || []) {
-    const kind = w.type === 'pixi' ? 'renderer' : w.type;
+    const kind = w.type === 'pixi' ? 'renderer' : workerKind(w.type);
     if (!KINDS.includes(kind)) continue;
     if (!w.exact) {
       exactMissing.add(kind);
@@ -341,7 +363,7 @@ export function predatorMetrics(report) {
   // extractor, so they read as undefined, became 0 through `?? 0`, and the H-10
   // probe refused the verdict with "ACTIVE_DECORATIONS is 0" - on a run whose own
   // output said `Scene parameters in effect: decorations=65000` and
-  // `particle: STEP_MS 1.362`. The refusal machinery worked; the data feeding it
+  // `particle: STEP_MS 1.362` (the misc worker's, by its old name). The refusal machinery worked; the data feeding it
   // did not exist.
   //
   // Extracting every LOAD_KEYS entry from the worker's own average means a key
@@ -351,14 +373,14 @@ export function predatorMetrics(report) {
   const published = {};
   for (const w of report.workers || []) {
     const avg = w.statsSamplesAverage || {};
-    const kind = w.type === 'pixi' ? 'renderer' : w.type;
+    const kind = w.type === 'pixi' ? 'renderer' : workerKind(w.type);
     const key = `${kind}_STEP_MS_SAMPLED`;
     if (key in out && (avg.STEP_MS ?? 0) > out[key]) out[key] = avg.STEP_MS;
-    for (const lk of LOAD_KEYS) {
+    for (const lk of COLLECTED_KEYS) {
       if (lk in avg) published[lk] = Math.max(published[lk] ?? 0, avg[lk]);
     }
   }
-  for (const lk of LOAD_KEYS) if (lk in published) out[lk] = published[lk];
+  for (const lk of COLLECTED_KEYS) if (lk in published) out[lk] = published[lk];
   for (const kind of KINDS) {
     const exact = out[`${kind}_STEP_MS_EXACT`];
     out[`${kind}_STEP_MS`] = Number.isFinite(exact) ? exact : out[`${kind}_STEP_MS_SAMPLED`];
@@ -373,12 +395,17 @@ export function predatorMetrics(report) {
   // N-121: Pixi's frames drawn over the window.
   const windowMs = report.measurementDurationMs;
   if (Number.isFinite(out.renderer_FRAMES) && windowMs > 0) out[DRAWN_KEY] = out.renderer_FRAMES / (windowMs / 1000);
+  // HOW_WE_MEASURE tool 9: the browser's process CPU a presented frame over the window (runIntegratedWorkerBenchmark).
+  const cpuMs = report.processCpu?.cpuMs;
+  if (Number.isFinite(cpuMs) && Number.isFinite(out[PRESENTED_KEY]) && out[PRESENTED_KEY] > 0 && windowMs > 0) {
+    out[CPU_FRAME_KEY] = cpuMs / (out[PRESENTED_KEY] * (windowMs / 1000));
+  }
 
   // Sub-timers, namespaced by worker kind so two workers can publish the same
   // one without colliding (`preRender_EMIT_MS` is not `renderer_EMIT_MS`).
   for (const w of report.workers || []) {
     const avg = w.statsSamplesAverage || {};
-    const kind = w.type === 'pixi' ? 'renderer' : w.type;
+    const kind = w.type === 'pixi' ? 'renderer' : workerKind(w.type);
     for (const t of SUB_TIMERS) {
       if (t in avg) out[`${kind}_${t}`] = avg[t];
     }
@@ -602,7 +629,8 @@ export function detectionLimits(aaPairs, nPairs) {
   const root = Math.sqrt(Math.max(1, nPairs));
   const limits = {};
   for (const [kind, k] of Object.entries(d.kinds)) {
-    if (!k.interpretable) continue;
+    // A kind muted for the battle's drift still has a limit: that drift is the A/A's spread, which the limit is for.
+    if (!k.interpretable && !k.battle) continue;
     const raw = spread(k.deltas);
     if (raw === null) continue;
     const rel = k.againstOthers ? spread(k.againstOthers.deltas) : null;
@@ -665,7 +693,25 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
       interpretable,
       belowFloorPct: interpretable ? null : ((baseMedian / STEP_MS_FLOOR) * 100).toFixed(1),
       againstOthers: null,
+      battle: null,
     };
+  }
+  // N-674: a kind whose load is the battle's own chance is not judged when the two sides' battles differ.
+  const battle = {};
+  for (const [key, driven] of Object.entries(BATTLE_KEYS)) {
+    if (!pairs.length || !pairs.every((p) => Number.isFinite(p.A?.[key]) && Number.isFinite(p.B?.[key]))) continue;
+    const base = median(pairs.map((p) => p.A[key]));
+    const hyp = median(pairs.map((p) => p.B[key]));
+    const deltaPct = base > 0 ? pctDelta(hyp, base) : hyp > 0 ? null : 0;
+    const differs = deltaPct === null || Math.abs(deltaPct) > BATTLE_BAND_PCT;
+    battle[key] = { base, hyp, deltaPct, bandPct: BATTLE_BAND_PCT, differs, driven };
+    if (!differs) continue;
+    const said = `${key} ${deltaPct === null ? `0 -> ${hyp}` : `${deltaPct >= 0 ? '+' : ''}${deltaPct.toFixed(1)}%`}`;
+    for (const kind of driven) {
+      if (!kinds[kind]?.interpretable) continue;
+      kinds[kind].interpretable = false;
+      kinds[kind].battle = said;
+    }
   }
   // Each judged kind against the median of the other judged kinds in the same pair (HOW_WE_MEASURE's drift
   // rule, read per pair). The session's A/A of 2026-10-24 swung every worker 5–15 % together from run to run;
@@ -755,9 +801,9 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
     // `spatial` at -21.0 % on a 0.238 ms base read as a candidate win, and 21 %
     // of 0.238 ms is 0.05 ms of work in a 16.7 ms frame - noise with a sign.
     if (!k.interpretable) {
-      belowFloor.push(
-        `${kind} ${k.baseMedian.toFixed(3)} ms base, below the ${STEP_MS_FLOOR} ms floor - reported, not judged`,
-      );
+      belowFloor.push(k.battle
+        ? `${kind} ${k.baseMedian.toFixed(3)} → ${k.hypMedian.toFixed(3)} ms, the battles differ (${k.battle}, band ±${BATTLE_BAND_PCT}%) - reported, not judged`
+        : `${kind} ${k.baseMedian.toFixed(3)} ms base, below the ${STEP_MS_FLOOR} ms floor - reported, not judged`);
       continue;
     }
     if (!(k.pairedDeltaPct >= 3)) continue;
@@ -794,6 +840,7 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
     };
   };
   if (otherKey !== null && everyPair(otherKey.key)) presentedOther = framesOf(otherKey);
+  const processCpu = everyPair(CPU_FRAME_KEY) ? framesOf({ key: CPU_FRAME_KEY, source: 'cpu' }) : null;
   const fa = pairs.map((p) => p.A?.[presentedKey.key]).filter(Number.isFinite);
   const fb = pairs.map((p) => p.B?.[presentedKey.key]).filter(Number.isFinite);
   if (pairs.length && fa.length === pairs.length && fb.length === pairs.length) {
@@ -842,7 +889,7 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
   // the honest verdict is NEUTRAL-with-reasons rather than a keep.
   const ownerJudged = o && o.interpretable;
   if (reasons.length) verdict = 'FAIL (load)';
-  else if (!ownerJudged && o) verdict = 'NEUTRAL (below floor)';
+  else if (!ownerJudged && o) verdict = o.battle ? 'NEUTRAL (the battles differ)' : 'NEUTRAL (below floor)';
   else if (regress.length) verdict = 'REGRESSION';
   else if (ownerJudged && o.pairedDeltaPct <= -3 && 1 - o.worseFraction >= CONSISTENT) {
     verdict = limits && !clearsLimit(o, o.limit, -1) ? 'NEUTRAL (within the detection limit)' : 'KEPT (product)';
@@ -885,14 +932,14 @@ export function decideAbab(pairs, owner, metric = null, limits = null) {
     }
   }
 
-  return { verdict, owner, ownerJudged, metric, attributed, kinds, presented, presentedOther, throughput, load, reasons, muted, regress, noisy, belowFloor };
+  return { verdict, owner, ownerJudged, metric, attributed, kinds, presented, presentedOther, processCpu, throughput, load, battle, reasons, muted, regress, noisy, belowFloor };
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const rawOverrides = process.argv.flatMap((a, i, all) => (a === '--override' && all[i + 1] ? [all[i + 1]] : []));
   const name = String(args.name || 'hyp');
-  const owner = args.owner ? String(args.owner) : null;
+  const owner = args.owner ? workerKind(String(args.owner)) : null;
   const nPairs = Number(args.pairs ?? 4);
   const opts = {
     // --headless: no window (Chrome's headless mode draws on the GPU here: a GTX 1650 through D3D11 at 60 fps,
@@ -915,7 +962,7 @@ async function main() {
     // about an empty queue.
     //
     // H-10 escaped this only by luck: ACTIVE_DECORATIONS is published ABOVE the
-    // gate in particleWorker, so it survived. One worker's layout, not a rule.
+    // gate in miscWorker, so it survived. One worker's layout, not a rule.
     detailedStats: Boolean(args.hyp),
     warmupMs: Number(args['warmup-ms'] ?? DEFAULT_WARMUP_MS),
     durationMs: Number(args['duration-ms'] ?? DEFAULT_DURATION_MS),
@@ -1159,7 +1206,8 @@ export function printDecision(name, decision) {
     // and withhold the percent.
     if (!k.interpretable) {
       console.log(
-        `${kind.padEnd(10)} ${k.baseMedian.toFixed(3)} → ${k.hypMedian.toFixed(3)} ms  below the ${STEP_MS_FLOOR} ms floor, not judged`,
+        `${kind.padEnd(10)} ${k.baseMedian.toFixed(3)} → ${k.hypMedian.toFixed(3)} ms  ` +
+          (k.battle ? `the battles differ (${k.battle}), not judged` : `below the ${STEP_MS_FLOOR} ms floor, not judged`),
       );
       continue;
     }
@@ -1203,6 +1251,14 @@ export function printDecision(name, decision) {
         `paired ${po.pairedDeltaPct >= 0 ? '+' : ''}${po.pairedDeltaPct.toFixed(1)}%  (reported, not judged)`,
     );
   }
+  if (decision.processCpu) {
+    const pc = decision.processCpu;
+    console.log(
+      `${'cpu/frame'.padEnd(10)} ${pc.baseMedian.toFixed(2)} → ${pc.hypMedian.toFixed(2)} ms  ` +
+        `paired ${pc.pairedDeltaPct >= 0 ? '+' : ''}${pc.pairedDeltaPct.toFixed(1)}%  more ${Math.round(pc.higherFraction * pc.deltas.length)}/${pc.deltas.length}  ` +
+        '(the browser\x27s processes, reported, not judged)',
+    );
+  }
   // E-32. A muted key prints its numbers, its cv and the band it was measured
   // against. A key that moved but did not gate is the most confusing thing a
   // reader can encounter if it is not explained on the same line: the run says
@@ -1216,6 +1272,14 @@ export function printDecision(name, decision) {
       `${key.padEnd(18)} ${fmt(l.base)} → ${fmt(l.hyp)} ` +
         `(${l.deltaPct == null ? 'n/a' : l.deltaPct.toFixed(1) + '%'})` +
         `cv ${(l.cvBase * 100).toFixed(0)}/${(l.cvHyp * 100).toFixed(0)}%${note}`,
+    );
+  }
+  // N-674: the battle's own load, and whether it muted the kinds it drives.
+  for (const [key, b] of Object.entries(decision.battle || {})) {
+    console.log(
+      `${key.padEnd(18)} ${b.base.toFixed(0)} → ${b.hyp.toFixed(0)} ` +
+        `(${b.deltaPct == null ? 'n/a' : b.deltaPct.toFixed(1) + '%'}) the battle's own load: ` +
+        (b.differs ? `${b.driven.join(', ')} not judged (band ±${b.bandPct}%)` : `within ±${b.bandPct}%`),
     );
   }
   for (const r of [...decision.reasons, ...decision.muted, ...decision.regress, ...decision.noisy]) console.log(`- ${r}`);

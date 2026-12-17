@@ -26,3 +26,22 @@ export const NO_DRAW_SOURCE = `{
   off(globalThis.GPURenderBundleEncoder?.prototype, ['draw', 'drawIndexed', 'drawIndirect', 'drawIndexedIndirect']);
   off(globalThis.GPUComputePassEncoder?.prototype, ['dispatchWorkgroups', 'dispatchWorkgroupsIndirect']);
 }`;
+
+/**
+ * The page's init script for --no-draw on a bundle. The bundle's renderer is a classic worker made from a Blob of its
+ * embedded source, which the server's append to /src/workers/pixiWorker.js never reaches: on a machine without a GPU it
+ * drew on SwiftShader, on the cores the other workers time (2026-12-14, GitHub VMs: predatorCrowd's bundle side drew
+ * 3 frames in 8 s, its sources' side 477, and every worker read slower). Each JavaScript Blob the page makes from strings
+ * (the bundle's workers, worker_common, Box2D's host) ends with NO_DRAW_SOURCE; in a worker that draws nothing it changes
+ * nothing.
+ */
+export const NO_DRAW_BUNDLE_INIT = `{
+  const NativeBlob = globalThis.Blob;
+  const end = ${JSON.stringify(`\n;${NO_DRAW_SOURCE}\n`)};
+  globalThis.Blob = class Blob extends NativeBlob {
+    constructor(parts, options) {
+      const js = Array.isArray(parts) && parts.length > 0 && parts.every((p) => typeof p === 'string') && /javascript/.test(String(options?.type));
+      super(js ? [...parts, end] : parts, options);
+    }
+  };
+}`;

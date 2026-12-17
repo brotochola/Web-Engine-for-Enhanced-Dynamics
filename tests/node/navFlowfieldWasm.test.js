@@ -1,5 +1,5 @@
 // E-76 W14: the flowfield kernel (wasm/test/navFlowfield.c, tests/fixtures/wasm/navFlowfield.wasm) against
-// the JS search the engine shipped (tests/reference/navFlowfield.mjs) on a real particle worker's grid, both on one shared memory as
+// the JS search the engine shipped (tests/reference/navFlowfield.mjs) on a real misc worker's grid, both on one shared memory as
 // navFlowfieldWasmMicrobench.mjs lays it out. Grids of the sizes a scene can make: 1 × 1 up to 256 × 256,
 // one row or one column, a 1 × 7000 line whose far end lies past the 65 535 a distance holds, a 4 700 × 2
 // strip whose maxDistance clamps to 65 535. Open fields, random walls at three densities, rooms with sealed
@@ -222,7 +222,7 @@ test("the bench's warm-up leaves the grid as it found it", async () => {
   assertParity(k, 33 * 64 + 21, 'after warm-up');
 });
 
-// W14 wired: a particle worker booted on the navigation memory as the scene makes it (the nav buffer at
+// W14 wired: a misc worker booted on the navigation memory as the scene makes it (the nav buffer at
 // byte 0, the flowfield's scratch after it) binds the kernel at init; its computeFlowfield and the JS search the
 // engine shipped must fill each target's slot with the same vectors and count the same cached flowfields.
 // The targets stay under the slots, so no eviction (whose stamps are whole seconds) can tell the runs apart.
@@ -237,7 +237,7 @@ test('computeFlowfield through the kernel the worker binds fills the slots the J
     NavGrid.writeHeader(m.buffer, navigation, gridWidth, gridHeight);
     const walk = new Uint8Array(m.buffer, NavGrid._HEADER_SIZE, cells).fill(1);
     if (map === 'rooms') roomWalls(walk, gridWidth, gridHeight);
-    const worker = await loadWorker('particleWorker.js', 'particleWorker');
+    const worker = await loadWorker('miscWorker.js', 'miscWorker');
     await initWorker(worker, {
       config: {
         worldWidth: gridWidth * navigation.cellSize,

@@ -24,9 +24,6 @@
 //   64  u32  hist[HIST_BINS]  frames by STEP_MS − WAIT_MS, HIST_BIN_MS wide; the last bin holds
 //                             everything from (HIST_BINS − 1) · HIST_BIN_MS up
 // The wait fields are the worker's own running totals (waitMeter.js waitTotals), copied once a frame.
-//
-// src/box2d/physicsHostImpl.js keeps a copy of addFrame and setWaitTotals (a classic script cannot
-// import this); tests/node/frameTotals.test.js compares the two byte for byte.
 
 import { SLOT_COUNT } from './frameClock.js';
 import { memoryFence } from './memoryFence.js';
@@ -112,6 +109,33 @@ export function setWaitTotals(view, slot, totals) {
   f64[f0 + OVERRUN_SUM] = totals[2];
   view.u32[seq + BIG_OVERRUNS] = totals[3];
   Atomics.add(i32, seq + SEQ, 1);
+}
+
+/**
+ * One slot's frames and STEP_MS sum into `out` ([frames, stepSum]), read stable, with no histogram copied: the debug
+ * panel's window (performancePanel.js StepWindows), a read a refresh per worker row.
+ * @param {Float64Array} out
+ * @returns {boolean} whether the slot is in range and settled
+ */
+export function readStepTotals(view, slot, out) {
+  if (!view || slot < 0 || slot >= SLOT_COUNT) return false;
+  const i32 = view.i32;
+  const f64 = view.f64;
+  const f0 = (slot * SLOT_BYTES) >> 3;
+  const seq = (slot * SLOT_BYTES) >> 2;
+  for (let spin = 0; spin < 64; spin++) {
+    const s1 = Atomics.load(i32, seq + SEQ);
+    if (s1 & 1) continue;
+    const frames = f64[f0 + FRAMES];
+    const stepSum = f64[f0 + STEP];
+    memoryFence();
+    if (Atomics.load(i32, seq + SEQ) === s1) {
+      out[0] = frames;
+      out[1] = stepSum;
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

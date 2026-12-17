@@ -1,5 +1,5 @@
 // The render queue's texture metadata (Scene.buildTextureMetadata's body, moved here with the atlas's other page work):
-// the lookup tables from which the particle worker computes a globalTextureId and the emit finds a sprite's texture in one
+// the lookup tables from which the misc worker computes a globalTextureId and the emit finds a sprite's texture in one
 // step, read from the atlas's tables.
 
 import { shareTree } from '../../util/typedTree.js';

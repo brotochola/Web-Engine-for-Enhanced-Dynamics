@@ -1,32 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const weedjsPost = readFileSync(join(root, 'src/box2d/weedjsPost.js'), 'utf8');
+import { weedjsPostFunctions } from '../helpers/weedjsPostFunctions.mjs';
+import { PHYSICS_STATS as PS } from '../../src/util/workersUtils.js';
 
-/** Same predicate as posePublishBlocked. */
-function publishBlocked(published, consumed) {
-  return published > consumed;
-}
+// Pose backpressure: while a reader still holds the frame the next publish would overwrite, physics keeps stepping with
+// the frame's whole dt and skips only the publish, counted; the next publish carries the newest pose. When the guard
+// blocks is posePublish.wasm.test.js's (posePublishBlocked as shipped, on the real module).
 
-test('double-buffer lock allows one unpublished frame, blocks the overwrite', () => {
-  assert.equal(publishBlocked(0, 0), false);
-  assert.equal(publishBlocked(1, 1), false);
-  assert.equal(publishBlocked(1, 0), true);
-  assert.equal(publishBlocked(2, 1), true);
-});
-
-test('physics keeps stepping; pose publish is gated, dt is not zeroed', () => {
-  assert.match(weedjsPost, /function maybePublishPose\(/);
-  assert.match(weedjsPost, /if \(posePublishBlocked\(\)\) \{/);
-  assert.match(weedjsPost, /poseSkipTotal\+\+/);
-  assert.match(weedjsPost, /maybePublishPose\(\);/);
-  assert.match(weedjsPost, /hostDt = dtSec;/);
-  assert.doesNotMatch(
-    weedjsPost,
-    /hostDt = dtSec > 0 && posePublishBlocked\(\) \? 0 : dtSec/,
-  );
+test('physics keeps stepping; a blocked pose publish is skipped and counted, and dt is not zeroed', () => {
+  for (const collectDetailedStats of [false, true]) {
+    const calls = [];
+    let blocked = true;
+    const env = {
+      PS,
+      statsF32: new Float32Array(PS.STRIDE_FLOATS),
+      collectDetailedStats,
+      latencyI32: null,
+      world: {},
+      hostEntityCount: 4,
+      hostSubSteps: 4,
+      hostDt: 0,
+      hostSteps: 1,
+      posePublishTotal: 0,
+      poseSkipTotal: 0,
+      posePublishBlocked: () => blocked,
+      stepWorld: (dt) => calls.push(`step ${dt}`),
+      publishPose: () => calls.push('publish'),
+    };
+    // The step, its publish and its counts as shipped; the step's other parts stand-ins.
+    const { weedjsDoStep } = weedjsPostFunctions(['weedjsDoStep', 'doStep', 'maybePublishPose', 'notePosePublishStats'], env, calls);
+    const frame = () => {
+      calls.length = 0;
+      weedjsDoStep(1 / 60, 4, 1);
+      return calls.filter((c) => c.startsWith('step') || c === 'publish');
+    };
+    const label = `detailed stats ${collectDetailedStats}`;
+    assert.deepEqual(frame(), [`step ${1 / 60}`], `${label}: blocked, the world steps and nothing is published`);
+    assert.deepEqual(frame(), [`step ${1 / 60}`], label);
+    assert.equal(env.hostDt, 1 / 60, `${label}: the dt is the frame's`);
+    assert.deepEqual([env.statsF32[PS.POSE_SKIP_TOTAL], env.statsF32[PS.POSE_PUBLISH_TOTAL]], [2, 2], label);
+    blocked = false;
+    assert.deepEqual(frame(), [`step ${1 / 60}`, 'publish'], `${label}: the next free frame publishes`);
+    assert.deepEqual([env.statsF32[PS.POSE_SKIP_TOTAL], env.statsF32[PS.POSE_PUBLISH_TOTAL]], [2, 3], label);
+  }
 });

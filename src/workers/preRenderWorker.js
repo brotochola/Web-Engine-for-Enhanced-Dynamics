@@ -6,98 +6,53 @@ import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
-import { Transform as TransformImport, LINK_LIST_SEQ, LINK_LIST_COUNT } from '../components/transform.js';
+import { Transform as TransformImport, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_DRAW_FRAME } from '../components/transform.js';
 import { entityIdNone } from '../util/entityIdWidth.js';
 import { RigidBody as RigidBodyImport } from '../components/rigidBody.js';
 import { Collider as ColliderImport } from '../components/collider.js';
-import { ColliderFixture } from '../core/colliderFixture.js';
 import { LightEmitter as LightEmitterImport } from '../components/lightEmitter.js';
 import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRenderer.js';
 import { AdobeAnimComponent as AdobeAnimComponentImport } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent as LpcAnimComponentImport } from '../components/lpcAnimComponent.js';
 import { ShadowCaster as ShadowCasterImport } from '../components/shadowCaster.js';
-import { DirectionalSprite, NO_DIRECTION } from '../components/directionalSprite.js';
-import { pickDirection, wrapAngle } from '../core/spriteDirections.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { FlashComponent as FlashComponentImport } from '../components/flashComponent.js';
-import { LightOccluder as LightOccluderImport } from '../components/lightOccluder.js';
 import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
-import { resolveFaces } from '../render/faceMap.js';
-import { gbufIdLow, gbufWanted } from '../render/gbufWord.js';
-import { WALL_ROW_ARGS, WALL_VERT0, wallEdgeCode, wallRowsLayout, writeWallRow } from '../render/visibility/lampWallRow.js';
-import { WALL_SIG, WALL_SIG_F64, bindWallSignature, wallInputsSignature } from '../render/visibility/wallRowCache.js';
+import { gbufWanted } from '../render/gbufWord.js';
 import { Camera } from '../core/camera.js';
-import { takePublishedList } from '../util/publishedList.js';
-import { Query as QueryImport } from '../core/query.js';
-import {
-    bindPolarBins,
-    clearPolarBins,
-    ensureCompoundSolid,
-    POLAR_BINS,
-    polarBinsActive,
-    skipPolarBins,
-    warnSweepOverflow,
-} from '../render/visibility/angularSweep.js';
-import {
-    GATHER_EVENT_F64,
-    GATHER_EVENT_I32,
-    GATHER_EV_SOLID,
-    bindVisibilityGather,
-    writeGatherColumns,
-} from '../render/visibility/visibilityGatherClient.js';
-import {
-    bindVisibilitySweep,
-    SWEEP_OWNER_SEEN,
-    SWEEP_R_EVENT_OVERFLOW,
-    SWEEP_R_SEEN_VALID,
-} from '../render/visibility/visibilitySweepClient.js';
-import {
-    SOLID_ARGS,
-    bindSolidSegments,
-    collectSolidRefused,
-    collectSolidWasm,
-    unbindSolidSegments,
-} from '../render/visibility/solidSegmentsClient.js';
-import { VISIBILITY_MAX_OCCLUDERS, createVisibilityMemory, visibilityMemoryOpts } from '../util/visibilityMemory.js';
-import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
-import { Grid as GridImport } from '../core/grid.js';
 import { Sun } from '../core/sun.js';
-import { LightingControl } from '../core/lightingControl.js';
+import { Query as QueryImport } from '../core/query.js';
+import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
 import {
     calculateCameraScreenBounds,
-    screenBoundsToWorldBounds,
     LIGHT_GLOW_EXTENT,
     LIGHT_GLOW_COMPACT_SPAN,
 } from '../util/utils.js';
-import { viewWorldBounds } from '../util/viewBounds.js';
 import { PRE_RENDER_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { orderSortKey, spriteYSortKey, spriteSortFootY, zSortBand } from '../util/sortIndexByKey.js';
 import { Time } from '../core/timeScale.js';
 import { clockTime } from '../util/animationClock.js';
-import { GpuParticles } from '../core/gpuParticles.js';
 import {
     PRE_RENDER_DEFAULTS,
     LIGHTING_DEFAULTS,
     DECORATION_Y_SORT_SCALE,
     ENTITY_GLOW_SORT_BIAS,
-    MAX_POLYGON_VERTICES,
 } from '../util/configDefaults.js';
 import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_SPRITES_PRERENDER } from '../render/rendererBackend.js';
 import { Layer } from '../core/layer.js';
-import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-    bindGpuPack, keyedSunPoolWords, lampFramesWasm, packKeyedAllByRowWasm, packKeyedCastersScanWasm,
-    CASTER_WAYS, KEYED_SUN_CONTACT, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS,
-    KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
-} from '../render/gpuPackClient.js';
+    QUEUE_LIGHT, RENDER_QUEUE_SYNC_BEGUN, RENDER_QUEUE_SYNC_INTS,
+    createViews as createRenderQueueViews, createRenderQueueCameraViews,
+} from '../render/renderQueueLayout.js';
+import { bindGpuPack, packKeyedAllByRowWasm } from '../render/gpuPackClient.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
-import { bindShadowStamp, stampLightRangeWasm, stampScanTarget } from '../render/shadowStampClient.js';
-import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeDecorationCollect, writeRootColumns } from './preRenderCollectClient.js';
+import { keyedCastersLive } from '../render/shadowPack.js';
+import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeRootColumns } from './preRenderCollectClient.js';
 import {
     bindEmitAdobe,
     bindPreRenderEmit,
-    bumpEmitDecorationEpoch,
+    bumpEmitKeyEpoch,
     setEmitGpuPieces,
     setEmitKeyFrames,
     writeEmitAdobeAssets,
@@ -124,14 +79,9 @@ import {
 import { pieceClipBases } from '../render/pieceClipTable.js';
 import { ANIM_CLIP_MAX } from '../render/animRecord.js';
 import {
-    GPU_KEYED_CASTER_FLOATS,
-    GPU_KEYED_STAMP_FLOATS,
-    GPU_CASTER_WAY_UPDATE_WORDS,
     GPU_SPACE_WORLD,
     GPU_FLAG_SORTED,
-    GPU_FLAG_KEYED_CASTERS,
     GPU_FLAG_GBUF,
-    GPU_FLAG_PIECE_CASTERS,
     GPU_FLAG_KEYED,
     GPU_FLAG_KEYED_DECLINED,
     GPU_FLAG_GBUF_STATICS,
@@ -147,10 +97,11 @@ import { LiquidFun } from '../core/liquidFun.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
-import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
-import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
+import { bindMeshPoseList, MESH_POSE_FLOATS, writeMeshPoseList } from '../util/meshPoseList.js';
+import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
+import { POSE_SYNC, poseSlotOf, poseStampWord } from '../util/poseSlots.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
@@ -169,442 +120,10 @@ const AdobeAnimComponent = AdobeAnimComponentImport;
 const LpcAnimComponent = LpcAnimComponentImport;
 const ShadowCaster = ShadowCasterImport;
 
-/** DX-SHADOW3D: the direction tables the scene sent (by sheet id), as the sun's and lamps' frames read them; null when none. */
-export function sunFrameTables(byId) {
-    if (!byId) return null;
-    const out = [];
-    let any = false;
-    for (const [id, src] of Object.entries(byId)) {
-        if (!src || !(src.count > 0)) continue;
-        // A light's frame is picked on the floor the sheet was drawn on (spriteDirections.js): its angles there.
-        const floor = src.floor || src;
-        const entry = {
-            count: src.count,
-            uniform: floor.uniform === true,
-            start: +floor.start,
-            step: +src.step,
-            angles: Float64Array.from(floor.angles),
-            // How tall that floor was drawn, where a facing (the world's, as the screen shows it) is another angle; else 1.
-            facingScaleY: src.floor ? +src.floor.scaleY : 1,
-            anim: Uint16Array.from(src.anim),
-            flip: Uint8Array.from(src.flip),
-            groups: src.groups.length,
-            // A render with height maps casts its solid from the frame the camera sees (frameBase.js sheetCastsSolid).
-            solid: src.solid === true,
-            // N-203: it stands on a contact (sheetStandsOnContact): left to its sheet, it casts its solid for the lamps.
-            contact: src.contact === true,
-            // A render drawn for another camera than the scene's: how tall its floor is drawn against the scene's
-            // (frameBase.js artFloorRatio; 1: the scene's own), and the sun's turn on its floor (prepareSunFrames).
-            floorRatio: src.floorRatio > 0 ? +src.floorRatio : 1,
-            turn: new Float64Array(1),
-            // DX-CASTER: a fixed card's frame, the object seen face on (facing the camera, south).
-            front: 0,
-            // E-368: each slot's (group × direction) first texture and frame count (sunFrameSlotsOf), and the proxy map
-            // they were read from.
-            slotStart: new Int32Array(0),
-            slotCount: new Int32Array(0),
-            slotsOf: null,
-            // E-368 (step 3): a uniform table's frames resolved for its current turn (sunFrameResolve): by (direction drawn,
-            // group, frame of the cycle), ±(textureId + 1); maxFrames its frames axis, frameShift the turn it holds.
-            maxFrames: 1,
-            frameOf: new Int32Array(0),
-            frameShift: -1,
-            // E-369: the frames by absolute direction (no turn), (direction, group, frame) as frameOf, for the lamps' rows.
-            frameAt: new Int32Array(0),
-            // E-372: the borders of a uniform table's directions for the lamps' turn (lampTurnGeometry); 0 and empty for a
-            // table whose lamp rows take the arctangent's turn (gpuPack.c lamp_frame_cold).
-            lampQuarter: 0,
-            lampGeo: new Float64Array(0),
-        };
-        entry.front = pickDirection(entry, Math.PI / 2, NO_DIRECTION, 0);
-        // DX-ONEPATH (the owner's decision 1 of 2026-12-06): a fixed card shows its front; a table with none (a start, step
-        // or angles that are not numbers) is a load error, not casters left to another path.
-        if (!(entry.front < entry.count)) {
-            throw new Error(`[PRE_RENDER] sheet ${id}'s direction table has no direction facing the camera (a fixed card's `
-                + 'front): its start, step or angles are not numbers');
-        }
-        lampTurnGeometry(entry);
-        out[id | 0] = entry;
-        any = true;
-    }
-    return any ? out : null;
-}
-
-/**
- * E-368: table t's slots (group × direction) as the first texture of each one's animation and its frame count, from the
- * sheet's proxy map (its local animation to the atlas's) and the frame tables: two typed reads a caster instead of an
- * object's element and two arrays'. A slot whose animation the atlas lacks starts at -1 (the sprite's own frame).
- * @param {object} t a sunFrameTables entry
- * @param {object|undefined} map proxyToGlobalAnim[sheet]
- * @param {ArrayLike<number>} starts animationFrameStart
- * @param {ArrayLike<number>} counts animationFrameCount
- * @param {object} proxy proxyToGlobalAnim, kept as what the slots were read from
- */
-export function sunFrameSlotsOf(t, map, starts, counts, proxy) {
-    const slots = t.anim.length;
-    const start = new Int32Array(slots).fill(-1);
-    const count = new Int32Array(slots);
-    for (let s = 0; s < slots; s++) {
-        const global = map ? map[t.anim[s]] : undefined;
-        if (global === undefined) continue;
-        start[s] = starts[global] | 0;
-        count[s] = counts[global] | 0;
-    }
-    t.slotStart = start;
-    t.slotCount = count;
-    t.slotsOf = proxy;
-    let most = 1;
-    for (let s = 0; s < slots; s++) if (count[s] > most) most = count[s];
-    t.maxFrames = most;
-    t.frameOf = new Int32Array(t.count * t.groups * most);
-    t.frameShift = -1;
-    t.frameAt = new Int32Array(t.count * t.groups * most);
-    sunFrameResolve(t, 0, t.frameAt);
-}
-
-/**
- * E-368 (step 3): uniform table t's frames for a turn of `shift` steps, by (direction drawn, group, frame of the cycle):
- * the direction turned, its slot's first texture plus the frame (the first past its count), mirrored as its slot says.
- * What sunFrameFor's uniform path computed a caster at a time, a few hundred entries a sheet, again only when the turn
- * moves a step.
- */
-function sunFrameResolve(t, shift, out) {
-    const count = t.count;
-    const groups = t.groups;
-    const most = t.maxFrames;
-    for (let cur = 0; cur < count; cur++) {
-        let d = cur + shift;
-        if (d >= count) d -= count;
-        for (let g = 0; g < groups; g++) {
-            const slot = g * count + d;
-            const start = t.slotStart[slot];
-            const nf = t.slotCount[slot];
-            const at = (cur * groups + g) * most;
-            for (let f = 0; f < most; f++) {
-                if (start < 0) {
-                    out[at + f] = 0;
-                    continue;
-                }
-                const tid = start + (f < nf ? f : 0) + 1;
-                out[at + f] = t.flip[slot] === 1 ? -tid : tid;
-            }
-        }
-    }
-    if (out === t.frameOf) t.frameShift = shift;
-}
-
-/**
- * E-368: once a call per sheet, not per caster: its slots (rebuilt when the proxy map is another), and a uniform
- * table's turn by the sun's angle in whole steps (the direction the logic worker drew, its margin kept, turned by it).
- * The turn is the sun's on the scene's floor; a render drawn on another (t.floorRatio) is turned on its own, where its
- * directions' angles are.
- */
-export function prepareSunFrames(tables, proxy, starts, counts, shift, shiftTurn, turn) {
-    for (let sheet = 0; sheet < tables.length; sheet++) {
-        const t = tables[sheet];
-        if (t === undefined) continue;
-        if (t.slotsOf !== proxy) sunFrameSlotsOf(t, proxy[sheet], starts, counts, proxy);
-        t.turn[0] = t.floorRatio === 1 ? turn : turnOnFloor(turn, t.floorRatio);
-        if (t.uniform && shiftTurn[sheet] !== turn) {
-            shiftTurn[sheet] = turn;
-            shift[sheet] = Math.round(wrapAngle(t.turn[0]) / t.step) % t.count;
-        }
-        if (t.uniform && t.frameShift !== shift[sheet]) sunFrameResolve(t, shift[sheet], t.frameOf);
-    }
-}
-
-/** A light's turn from the camera (-π/2 minus the angle of its ray on the scene's floor), on a floor `ratio` as tall. */
-function turnOnFloor(turn, ratio) {
-    const ray = -Math.PI / 2 - turn;
-    return -Math.PI / 2 - Math.atan2(Math.sin(ray) / ratio, Math.cos(ray));
-}
-
-/**
- * E-372: the sun frames' tables where pack_casters_keyed_scan reads them (`sun`, gpuPackClient.js keyedSunViews), after
- * prepareSunFrames: by sheet id a descriptor (KEYED_SUN_SHEET) and, in the pool, the table's frames by absolute direction
- * (frameAt, which a fixed card reads at its front) and a uniform table's for this turn (frameOf). Written again, every
- * sheet's, only when a table's frames are not the ones the region holds (a new step of the sun's turn, a new proxy map,
- * other tables): a few hundred words a sheet, now and then. DX-ONEPATH (the owner's decision 1 of 2026-12-06): the pool
- * holds every table (the page sized it from them: gpuPackClient.js keyedSunPoolWords); one that does not is an engine bug.
- * DX-ONEPATH 4b: with every table's angles and its start, step, facingScaleY and floorRatio (doubles), a uniform table's
- * frames for this turn whether or not it stands on a contact, and the turn frameOf holds (KEYED_SUN_SHEET.SHIFT): the
- * kernels give the frames the uniform path does not (a sheet on a contact, a table that is not uniform, a caster with no
- * direction drawn, a lamp's ray near a border). The sun's turn on each sheet's floor goes into its descriptor every call
- * (KEYED_SUN_SHEET.TURN).
- * E-393: and for the lamps' frames (lamp_frames), a sheet that stands on a contact (KEYED_SUN_CONTACT) and, past every
- * sheet's frames, each uniform table's border geometry for the lamps' turn (lampTurnGeometry's
- * lampGeo, doubles; KEYED_SUN_LAMP_GEO): a table without it has its casters' lamp rows turned with the arctangent
- * (gpuPack.c lamp_frame_cold).
- * @param {object} sun the region's views
- * @param {Array} tables the direction tables by sheet id (sunFrameTables)
- */
-export function syncKeyedSunTables(sun, tables) {
-    if (sun.tables === tables && !keyedSunTablesMoved(sun, tables)) {
-        keyedSunTurns(sun, tables);
-        return;
-    }
-    const pool = sun.pool;
-    const words = keyedSunPoolWords(tables);
-    if (words > pool.length) {
-        throw new Error(`[PRE_RENDER] the sun frames' pool holds ${pool.length} words where the direction tables take ${words}`);
-    }
-    // DX-ONEPATH decision 2: the sheet table at the pool's start, a descriptor a sheet id up to the last table.
-    const n = tables.length;
-    const desc = new Uint32Array(pool.buffer, pool.byteOffset, n * KEYED_SUN_SHEET_WORDS);
-    desc.fill(0);
-    sun.sheets = desc;
-    sun.sheetsByte = n > 0 ? sun.poolByte : 0;
-    sun.sheetCount = n;
-    sun.frameOf = new Array(n).fill(null);
-    sun.frameAt = new Array(n).fill(null);
-    sun.frameShift = new Int32Array(n).fill(-2);
-    let at = n * KEYED_SUN_SHEET_WORDS;
-    // DX-ONEPATH item 4: first, each table's fixed-card axis codes by direction (a word a direction, from the table's
-    // angles), which the keyed scan's caster records read (gpuPack.c caster_way).
-    for (let sheet = 0; sheet < n; sheet++) {
-        const t = tables[sheet];
-        if (t === undefined || !(t.count > 0)) continue;
-        desc[sheet * KEYED_SUN_SHEET_WORDS + KEYED_SUN_SHEET.AXES] = sun.poolByte + at * 4;
-        for (let d = 0; d < t.count; d++) {
-            let q = ((d < t.angles.length ? t.angles[d] : NaN) - Math.PI / 2) / (2 * Math.PI);
-            q -= Math.floor(q);
-            pool[at + d] = Math.round(q * 64) & 63;
-        }
-        at += t.count;
-    }
-    for (let sheet = 0; sheet < n; sheet++) {
-        const t = tables[sheet];
-        if (t === undefined) continue;
-        const w = sheet * KEYED_SUN_SHEET_WORDS;
-        const size = t.count * t.groups * t.maxFrames;
-        // The frames by direction, a uniform table's for this turn, then (on an even word) the angles and four doubles.
-        const frameWords = t.uniform ? 2 * size : size;
-        const need = frameWords + ((at + frameWords) & 1) + 2 * (t.count + 4);
-        let flags = KEYED_SUN_TABLE | (t.solid ? KEYED_SUN_SOLID : 0) | (t.contact ? KEYED_SUN_CONTACT : 0);
-        // Its slots and frames are built (prepareSunFrames or prepareLampFrames ran), its front one of its directions
-        // (sunFrameTables): an engine bug otherwise.
-        if (!(size > 0 && t.front < t.count && t.frameAt.length >= size && (!t.uniform || t.frameOf.length >= size)
-            && t.angles.length >= t.count && at + need <= pool.length)) {
-            throw new Error(`[PRE_RENDER] sheet ${sheet}'s direction table is not built for the sun frames' region`);
-        }
-        desc[w + KEYED_SUN_SHEET.FRAME_AT] = sun.poolByte + at * 4;
-        for (let k = 0; k < size; k++) pool[at + k] = t.frameAt[k];
-        at += size;
-        if (t.uniform) {
-            flags |= KEYED_SUN_UNIFORM;
-            desc[w + KEYED_SUN_SHEET.FRAME_OF] = sun.poolByte + at * 4;
-            for (let k = 0; k < size; k++) pool[at + k] = t.frameOf[k];
-            at += size;
-            desc[w + KEYED_SUN_SHEET.SHIFT] = t.frameShift >= 0 && t.frameShift < t.count ? t.frameShift : 0;
-        }
-        at += at & 1;
-        desc[w + KEYED_SUN_SHEET.ANGLES] = sun.poolByte + at * 4;
-        for (let d = 0; d < t.count; d++) at = poolDouble(pool, at, t.angles[d]);
-        desc[w + KEYED_SUN_SHEET.DOUBLES] = sun.poolByte + at * 4;
-        at = poolDouble(pool, at, t.start);
-        at = poolDouble(pool, at, t.step);
-        at = poolDouble(pool, at, t.facingScaleY);
-        at = poolDouble(pool, at, t.floorRatio);
-        desc[w + KEYED_SUN_SHEET.FLAGS] = flags;
-        desc[w + KEYED_SUN_SHEET.COUNT] = t.count;
-        desc[w + KEYED_SUN_SHEET.GROUPS] = t.groups;
-        desc[w + KEYED_SUN_SHEET.MAX_FRAMES] = t.maxFrames;
-        desc[w + KEYED_SUN_SHEET.FRONT] = t.front;
-        sun.frameAt[sheet] = t.frameAt;
-        sun.frameOf[sheet] = t.frameOf;
-        sun.frameShift[sheet] = t.frameShift;
-    }
-    // E-393: the lamps' border geometries after the frames (each table's own, fixed with it), on an even word: doubles.
-    for (let sheet = 0; sheet < n; sheet++) {
-        const t = tables[sheet];
-        if (t === undefined || !(t.lampQuarter > 0)) continue;
-        const w = sheet * KEYED_SUN_SHEET_WORDS;
-        const geo = t.lampGeo;
-        at += at & 1;
-        if (t.lampQuarter !== t.count >> 2 || geo.length !== 4 + 2 * t.lampQuarter || at + 2 * geo.length > pool.length) continue;
-        desc[w + KEYED_SUN_SHEET.LAMP_GEO] = sun.poolByte + at * 4;
-        for (let k = 0; k < geo.length; k++) at = poolDouble(pool, at, geo[k]);
-        desc[w + KEYED_SUN_SHEET.FLAGS] |= KEYED_SUN_LAMP_GEO;
-    }
-    sun.tables = tables;
-    keyedSunTurns(sun, tables);
-}
-
-/**
- * DX-ONEPATH (the owner's decision 1 of 2026-12-06): the sun frames' region the page sized holds the scene's tables (their
- * slots and frames built now, as the frame passes would: prepareLampFrames) and a light for each the stamp goes through;
- * an engine bug otherwise (the page's keyedSunTableSizes and the tables here went apart). Nothing without a region.
- */
-export function assertKeyedSunRegionFits(region, tables, proxy, starts, counts, lights) {
-    if (region === null) return;
-    if ((lights | 0) > region.lightCap) {
-        throw new Error(`[PRE_RENDER] the sun frames' light table holds ${region.lightCap} lights for ${lights | 0}`);
-    }
-    if (tables === null) return;
-    if (proxy && starts && counts) prepareLampFrames(tables, proxy, starts, counts);
-    const need = keyedSunPoolWords(tables);
-    if (need > region.pool.length) {
-        throw new Error(`[PRE_RENDER] the sun frames' pool holds ${region.pool.length} words where the direction tables take ${need}`);
-    }
-}
-
-/** E-393: a double's two words, for the doubles syncKeyedSunTables writes through the region's int32 views. */
-const LAMP_GEO_F64 = new Float64Array(1);
-const LAMP_GEO_I32 = new Int32Array(LAMP_GEO_F64.buffer);
-
-/** DX-ONEPATH 4b: double v in the pool's two words at `at` (an even word): the word past them. */
-function poolDouble(pool, at, v) {
-    LAMP_GEO_F64[0] = v;
-    pool[at] = LAMP_GEO_I32[0];
-    pool[at + 1] = LAMP_GEO_I32[1];
-    return at + 2;
-}
-
-/**
- * DX-ONEPATH 4b: the sun's turn on each sheet's floor (t.turn, which prepareSunFrames moves every call) in its descriptor,
- * for the kernels' frames that read it (gpuPack.c sun_frame_cold: a sheet on a contact, the facing turned by the sun).
- */
-function keyedSunTurns(sun, tables) {
-    const desc = sun.sheets;
-    const n = tables.length < sun.sheetCount ? tables.length : sun.sheetCount;
-    for (let sheet = 0; sheet < n; sheet++) {
-        const t = tables[sheet];
-        if (t === undefined) continue;
-        const w = sheet * KEYED_SUN_SHEET_WORDS + KEYED_SUN_SHEET.TURN;
-        LAMP_GEO_F64[0] = t.turn[0];
-        desc[w] = LAMP_GEO_I32[0];
-        desc[w + 1] = LAMP_GEO_I32[1];
-    }
-}
-
-/** E-372: whether a table's frames are not the ones syncKeyedSunTables last copied for its sheet. */
-function keyedSunTablesMoved(sun, tables) {
-    const n = tables.length;
-    if (n !== sun.sheetCount) return true;
-    for (let sheet = 0; sheet < n; sheet++) {
-        const t = tables[sheet];
-        if (t === undefined) continue;
-        if (sun.frameAt[sheet] !== t.frameAt) return true;
-        if (t.uniform && (sun.frameOf[sheet] !== t.frameOf || sun.frameShift[sheet] !== t.frameShift)) return true;
-    }
-    return false;
-}
-
-/**
- * DX-CASTER (F9): whether any caster asks for something other than its sheet's way (a kind, a fixed card, an opacity
- * below 1). Scanned in entity order now and then: until one does, the rows carry nothing more. A card (CAST_KIND.SPRITE,
- * 1) on a sheet that casts no solid is what its sheet's way casts anyway (setSprite's options alone, as Predator's people
- * ask for a longer shadow): it keeps the keyed rows. A sheet casts a solid when its direction table says so (a render
- * with height maps; a render always has directions).
- * @param {Uint16Array|null} sheets SpriteRenderer.spritesheetId (u16: DX-ONEPATH decision 2)
- * @param {Array|null} tables the direction tables by sheet id (sunFrameTables), whose `solid` says it
- * @param {Float32Array|null} baseRadius ShadowCaster.baseRadius: a base corrected is a caster's own way too
- * @param {Uint8Array|null} view ShadowCaster.view: a view that is not auto too (a character of layers' records carry it)
- */
-function casterKindsInUse(active, sunKind, lampKind, orient, opacity, n, sheets, tables, baseRadius, view) {
-    for (let e = 0; e < n; e++) {
-        if (active[e] !== 1) continue;
-        if (orient[e] !== 0 || opacity[e] < 1) return true;
-        if (view !== null && view[e] !== 0) return true;
-        if (baseRadius !== null && baseRadius[e] > 0) return true;
-        const s = sunKind[e];
-        const l = lampKind[e];
-        if ((s | l) === 0) continue;
-        if (s > 1 || l > 1) return true;
-        const t = tables !== null && sheets !== null ? tables[sheets[e]] : undefined;
-        if (t !== undefined && t.solid) return true;
-    }
-    return false;
-}
-
-/**
- * N-188: whether any active caster casts a frame of its own (ShadowCaster.textureId, setSprite({ frame })).
- * @param {Uint8Array} active
- * @param {Uint16Array} textureId
- */
-export function casterFramesInUse(active, textureId) {
-    const n = active.length < textureId.length ? active.length : textureId.length;
-    for (let e = 0; e < n; e++) if (active[e] === 1 && textureId[e] !== 0) return true;
-    return false;
-}
-
-/** E-369: tables' slots and absolute frames before a lamp pass (built once per proxy map; the sun's pass may not run). */
-function prepareLampFrames(tables, proxy, starts, counts) {
-    for (let sheet = 0; sheet < tables.length; sheet++) {
-        const t = tables[sheet];
-        if (t !== undefined && t.slotsOf !== proxy) sunFrameSlotsOf(t, proxy[sheet], starts, counts, proxy);
-    }
-}
-
-/** DX-CONE3D: the stamp's 1 / soft edge for a wedge with none (a hard edge, as LightEmitter's cone of no width). */
-const CONE_HARD_INV_SPAN = 1e30;
-
-/**
- * E-372: a uniform table's borders for the lamps' turn without an arctangent. The lamps' turn (gpuPack.c lamp_frame_cold;
- * tests/helpers/castFrameOracle.mjs lampFrameFor) is the angle of
- * (-dy, -dx) rounded to whole steps: turned on by half a step, the sector of j steps starts at j steps, so each quarter of
- * the turn holds count / 4 sectors, whose borders lie i steps into it (i = 0 to count / 4, the ends exact). lampGeo: the
- * cos and sin of half a step, then each border's. Only a count that is a multiple of 4 with a step that is a whole turn's
- * share: any other table (lampQuarter 0) keeps the arctangent's turn, and so does one drawn on another floor than the scene's.
- */
-function lampTurnGeometry(t) {
-    const n = t.count;
-    if (t.floorRatio !== 1 || !t.uniform || n < 4 || (n & 3) !== 0 || !(Math.abs(t.step * n - 2 * Math.PI) < 1e-9)) return;
-    const quarter = n >> 2;
-    const geo = new Float64Array(4 + 2 * quarter);
-    geo[0] = Math.cos(t.step / 2);
-    geo[1] = Math.sin(t.step / 2);
-    geo[2] = 1;
-    geo[3] = 0;
-    for (let i = 1; i < quarter; i++) {
-        geo[2 + 2 * i] = Math.cos(i * t.step);
-        geo[3 + 2 * i] = Math.sin(i * t.step);
-    }
-    geo[2 + 2 * quarter] = 0;
-    geo[3 + 2 * quarter] = 1;
-    t.lampQuarter = quarter;
-    t.lampGeo = geo;
-}
-
-/**
- * DX-SHADOW3D: keyed stamp rows (GPU_KEYED_STAMP_FLOATS: x, y, key, frame, shadowH, offX, offY, z, the light): a row whose
- * key, its entity, is its own light's entity casts nothing for it.
- */
-function dropOwnKeyedStampsInto(rows, stampN, lightIdx, lights) {
-    for (let k = 0; k < stampN; k++) {
-        const at = k * GPU_KEYED_STAMP_FLOATS;
-        const L = lights[lightIdx[k]];
-        if (L && (rows[at + 2] | 0) === L.id) rows[at + 4] = 0;
-    }
-}
-
-/**
- * E-393: the keyed stamp rows' lamp frames through the kernel (gpuPackClient.js lampFramesWasm, gpuPack.c lamp_frames:
- * each row's frame and the drops of each lamp's own entity; DX-ONEPATH decision 1: every row, no JS pass). The tables'
- * slots and frames first (prepareLampFrames), brought into the sun frames' region (syncKeyedSunTables: a copy only when
- * they moved).
- * @param {object|null} b the pack kernel (bindGpuPack)
- * @param {Array} lights the stamp's lights, the first `lightCount` the ones its rows name
- * @param {object} cols the columns (lampFramesWasm's)
- * @returns {boolean} whether it ran: false, nothing written (no region, a column the kernel cannot read: an engine bug)
- */
-export function applyLampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, tables, proxy, starts, counts,
-    cols) {
-    const region = b ? b.keyedSun : null;
-    if (!region || !b.lampFrames) return false;
-    prepareLampFrames(tables, proxy, starts, counts);
-    syncKeyedSunTables(region, tables);
-    return lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, cols);
-}
-
-const FlashComponent = FlashComponentImport;
-const LightOccluder = LightOccluderImport;
 const Query = QueryImport;
-const Grid = GridImport;
 
 // No frame (preRenderEmit.c INVALID_TEXTURE): a frame id is under the atlas's frames, and 2^24 - 1 is exact as a float.
 const INVALID_TEXTURE_ID = 0xFFFFFF;
-const EMPTY_OWNED_IDS = new Uint32Array(0);
 /** DX-ONEPATH step 2: the frames in a row piece roots are held back (_pieceRootsGate) before pre-render says so. */
 const PIECES_HELD_WARN = 120;
 // Placeholders for render-queue columns until initialize() binds the real views.
@@ -630,135 +149,8 @@ const EMPTY_I16 = new Int16Array(0);
  */
 const ANIM_LABEL_TAG = Object.freeze({
     LIQUID_FUN: 0,
-    DECORATION: 1,
 });
-const ANIM_LABEL_NAMES = Object.freeze(['liquidFun', 'decoration']);
-
-/**
- * Copy the first n elements of src into dst, two views of one class (copies run per skipped shadow frame), with no view
- * made: one copyWithin over `bytes` (a byte view of their buffer from byte 0) when both lie in it, as both GPU queue
- * buffers lie in the render-queue memory; else a plain loop. The loop cost Predator's pre-render 2.5 % of its busy time
- * by night with light3d (R-2348).
- */
-function copyRows(bytes, dst, src, n) {
-    if (!(n > 0)) return;
-    const buf = bytes.buffer;
-    if (src.buffer === buf && dst.buffer === buf) {
-        const from = src.byteOffset;
-        bytes.copyWithin(dst.byteOffset, from, from + n * src.BYTES_PER_ELEMENT);
-        return;
-    }
-    for (let i = 0; i < n; i++) dst[i] = src[i];
-}
-
-// _sortPrefix: insertion sort up to this many items, merge sort above (E-08).
-const SORT_PREFIX_INSERTION_MAX = 64;
-const SORT_PREFIX_RUN = 32;
-
-/**
- * Stable bottom-up merge sort of arr[0, n) through tmp (length >= n): runs of
- * SORT_PREFIX_RUN insertion-sorted in place, then merge passes alternating
- * between the two. Stable like the insertion sort it takes over from, so the
- * order is the same, ties included. Slots at n and past it are not touched.
- */
-function mergeSortPrefix(arr, tmp, n, compare) {
-    for (let lo = 0; lo < n; lo += SORT_PREFIX_RUN) {
-        const hi = lo + SORT_PREFIX_RUN < n ? lo + SORT_PREFIX_RUN : n;
-        for (let i = lo + 1; i < hi; i++) {
-            const item = arr[i];
-            let j = i - 1;
-            while (j >= lo && compare(arr[j], item) > 0) {
-                arr[j + 1] = arr[j];
-                j--;
-            }
-            arr[j + 1] = item;
-        }
-    }
-    // Every run boundary in order: the whole prefix already is (n / RUN compares).
-    let ordered = true;
-    for (let r = SORT_PREFIX_RUN; r < n; r += SORT_PREFIX_RUN) {
-        if (compare(arr[r - 1], arr[r]) > 0) {
-            ordered = false;
-            break;
-        }
-    }
-    if (ordered) return;
-    let src = arr;
-    let dst = tmp;
-    for (let width = SORT_PREFIX_RUN; width < n; width *= 2) {
-        for (let lo = 0; lo < n; lo += 2 * width) {
-            const mid = lo + width < n ? lo + width : n;
-            const hi = lo + 2 * width < n ? lo + 2 * width : n;
-            let i = lo;
-            let j = mid;
-            let k = lo;
-            // Halves already in order (a nearly sorted list): copy, no compares.
-            if (j >= hi || compare(src[j - 1], src[j]) <= 0) {
-                while (k < hi) dst[k] = src[k++];
-                continue;
-            }
-            while (i < mid && j < hi) dst[k++] = compare(src[i], src[j]) <= 0 ? src[i++] : src[j++];
-            while (i < mid) dst[k++] = src[i++];
-            while (j < hi) dst[k++] = src[j++];
-        }
-        const t = src;
-        src = dst;
-        dst = t;
-    }
-    if (src !== arr) for (let i = 0; i < n; i++) arr[i] = src[i];
-}
-
-// Light sort orders (E-66). A comparator's double result is boxed on its way
-// back to the sort, and Chrome made a heap number per comparison. ±1 has the
-// same sign; ±0 and NaN come back as they are, so Array.prototype.sort and
-// every `> 0` / `<= 0` test in _sortPrefix read the order `a - b` gave.
-function lightYOrder(a, b) {
-    const d = Transform.y[a] - Transform.y[b];
-    return d > 0 ? 1 : d < 0 ? -1 : d;
-}
-
-/** N-151: the squared distance of each candidate light to the view's centre, by entity, for lightNearOrder. */
-let LIGHT_NEAR_DIST = new Float32Array(0);
-
-/** Nearest the view's centre first (LIGHT_NEAR_DIST), then by id: a sign, not a difference. */
-function lightNearOrder(a, b) {
-    const d = LIGHT_NEAR_DIST[a] - LIGHT_NEAR_DIST[b];
-    return d > 0 ? 1 : d < 0 ? -1 : a > b ? 1 : a < b ? -1 : 0;
-}
-
-/** Nearest first, then id: `a.distSq - b.distSq || a.id - b.id`, unboxed. */
-function stampLightOrder(a, b) {
-    const d = a.distSq - b.distSq;
-    if (d > 0) return 1;
-    if (d < 0) return -1;
-    return a.id - b.id;
-}
-
-/** N-212: the part of the cut's distance over which the kept lights' shadows fade out (fadeStampLightsAtCut). */
-export const STAMP_CUT_FADE = 0.2;
-
-/**
- * N-212: lighting.maxShadowCastingLights keeps the `cap` lights nearest the view's centre (`lights` sorted by
- * stampLightOrder, `n` of them); the rest cast no shadows. The kept ones near that cut fade theirs out: each one's `fade`
- * runs from 1 down to 0 at the first light left out, over STAMP_CUT_FADE of its distance, and its `shade` (its stamps'
- * darkness) takes it. A light crossing the cut as the camera moves, or one coming or going,
- * fades in or out instead of its shadows popping. Every light keeps fade 1 when none is left out.
- */
-export function fadeStampLightsAtCut(lights, n, cap) {
-    if (!(cap > 0) || n <= cap) return;
-    const dCut = Math.sqrt(lights[cap].distSq);
-    const band = dCut * STAMP_CUT_FADE;
-    if (!(band > 0)) return;
-    // Sorted: from the last kept light inwards, until one is past the band.
-    for (let i = cap - 1; i >= 0; i--) {
-        const L = lights[i];
-        const f = (dCut - Math.sqrt(L.distSq)) / band;
-        if (f >= 1) break;
-        const fade = f > 0 ? f : 0;
-        L.fade = fade;
-        L.shade *= fade;
-    }
-}
+const ANIM_LABEL_NAMES = Object.freeze(['liquidFun']);
 
 /**
  * Build the diagnostic label. Only ever called on a warn path.
@@ -773,25 +165,20 @@ function formatAnimLabel(kind, animIdx) {
 
 /** Composite depth sort: worldY * scale + innerZ (entities, decorations, bullets) */
 const Y_SORT_K = DECORATION_Y_SORT_SCALE;
+const INF = Infinity;
 // The sort key of the renderable being collected (E-86). collectRenderable and _writeRenderable are
 // too big for TurboFan to inline into the collect loops, and the key passed as an argument was a
-// heap number per visible bullet, decoration and glow. Callers write it here first.
+// heap number per visible bullet and glow. Callers write it here first.
 // Sprites (types 0 and 6) need none: _writeRenderable stores their drawn Y.
 const COLLECT_Y = new Float64Array(1);
-// N-450: the y the painter sorts the decoration being collected at (world px, before the key's rounding and innerZ; NaN
-// where no layer y-sorts): _writeRenderable keeps it, less where the decoration is drawn, in DecorationComponent.depthFootDy.
-const COLLECT_FOOT = new Float64Array(1);
-// N-110: the key an attached decoration's parent sorts at, from _storeAttachedParentKey (a store, not a returned
-// double, which a call TurboFan does not inline boxes); N-450: [1] its sort line, unrounded, outside its zIndex band.
+// N-110: the key a decoration's parent sorts at, from _storeAttachedParentKey (a store, not a returned double, which a
+// call TurboFan does not inline boxes); N-450: [1] its sort line, unrounded, outside its zIndex band.
 const PARENT_SORT_KEY = new Float64Array(2);
-// E-520: the parent whose key PARENT_SORT_KEY holds while the decoration collect's kernel path hands decorations back
-// (-1: none yet), kept here rather than on the worker so its shape is the one it had.
-const DECO_LAST_PARENT = new Float64Array(1);
 /**
  * PreRenderWorker - Handles all visual pre-calculations before rendering
  *
  * Responsibilities:
- * 1. Entity visibility; consume decoration/bullet visible lists from particle_worker
+ * 1. Entity visibility; consume decoration/bullet visible lists from misc_worker
  * 2. Animation frame advancement for entities
  * 3. Building main render queue (sortKey for the CPU painter)
  * 4. Building the shadow casters' rows (the sun's, and the stamps for each casting lamp's tile)
@@ -813,14 +200,7 @@ class PreRenderWorker extends AbstractWorker {
         this.emitTimeThisFrame = 0;
         this.customLayerTimeThisFrame = 0;
         this.spritePackTimeThisFrame = 0;
-        this.shadowQTimeThisFrame = 0;
-        this.visibilityTimeThisFrame = 0;
         this.adobeTimeThisFrame = 0;
-        // E-29. The two phases that had no timer. See the PRE_RENDER_STATS comments:
-        // VISIBLE_LIGHTS_MS is a peer of the others, STAMP_LIGHTS_MS is a sub-timer of
-        // SHADOW_Q_MS.
-        this.visibleLightsTimeThisFrame = 0;
-        this.stampLightsTimeThisFrame = 0;
 
         // Entity and particle counts
         this.globalEntityCount = 0;
@@ -852,7 +232,6 @@ class PreRenderWorker extends AbstractWorker {
             minY: 0,
             maxY: 0,
         };
-        this._worldBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
 
         // ========================================
         // RENDER QUEUE SYSTEM (DOUBLE BUFFERED)
@@ -873,8 +252,14 @@ class PreRenderWorker extends AbstractWorker {
         // DX-GPUANIM phase 4: each queue slot's animation clock (renderQueueLayout's RENDER_QUEUE_ANIM_CLOCK_OFFSET).
         this.renderQueueAnimClockBuffers = [null, null];
         this.renderQueueAnimClock = null;
+        // LW-6: each queue slot's light pass inputs for the lighting worker (QUEUE_LIGHT doubles; empty: none).
+        this.renderQueueLightInputBuffers = [EMPTY_F64, EMPTY_F64];
+        // N-684: each queue slot's particle clock (renderQueueLayout's RENDER_QUEUE_PARTICLE_CLOCK_OFFSET; empty: none),
+        // and the one being written (_writeParticleClock).
+        this.renderQueueParticleClockBuffers = [EMPTY_F64, EMPTY_F64];
+        this.renderQueueParticleClock = EMPTY_F64;
 
-        // Sync buffer for coordination: [readyFrame, consumedFrame]
+        // Sync buffer for coordination: [readyFrame, consumedFrame, begun frame (LW-6)]
         this.renderQueueSync = null;
         this.renderQueueFrame = 0; // Current frame counter (increments each update)
         this._queueBuf = 0; // Write buffer. Flips next to renderQueueFrame++. Matches frame & 1.
@@ -930,93 +315,9 @@ class PreRenderWorker extends AbstractWorker {
         this._emitWasm = null;
         /** E-177: the scene keys its main queue's frames (the resync header laid out): the emit writes the key column. */
         this._keyedFrames = false;
-        this._shadowFramesOn = false; // N-188: a caster casts a frame of its own (its scan, every 30 frames)
-        // DX-SHADOW3D: a directional sprite's sun shadow shows the frame the sun sees (directionTables, by sheet id).
-        this._sunFrameTables = null;
-        // DX-SHADOW3D: a uniform table's turn towards the sun in whole steps, by sheet id, and the sun's turn it is for.
-        this._sunShift = new Int16Array(256);
-        this._sunShiftTurn = new Float64Array(256).fill(NaN);
-        // E-372: the columns the keyed caster scan reads for the keyed rows' sun frames (packKeyedCastersScanWasm's `sun`,
-        // bound by _keyedSunFrames), and whether the scan wrote them.
-        this._keyedSun = {
-            types: EMPTY_U8,
-            entities: EMPTY_I32,
-            active: EMPTY_U8,
-            mode: EMPTY_U8,
-            dirs: EMPTY_U16,
-            anims: EMPTY_U16,
-            casts: null,
-            orients: null,
-            kinds: null,
-            // ShadowCaster.view: a caster whose view for the sun is fromCamera casts the frame drawn.
-            views: null,
-            sheets: EMPTY_U16,
-            frames: null,
-            // DX-ONEPATH 4b: DirectionalSprite's facing columns (gpuPack.c sun_frame_cold's), for the frames the uniform
-            // path does not give.
-            aimX: EMPTY_F32,
-            aimY: EMPTY_F32,
-            facingFrom: EMPTY_U8,
-            facing: EMPTY_F32,
-            framed: false,
-        };
-        // E-393: the columns the lamps' frames' kernel reads (applyLampFramesWasm's `cols`, bound by _applyLampFrames).
-        this._lampCols = {
-            active: EMPTY_U8,
-            mode: EMPTY_U8,
-            dirs: EMPTY_U16,
-            anims: EMPTY_U16,
-            sheets: EMPTY_U16,
-            orients: null,
-            kinds: null,
-            views: null,
-            frames: null,
-            aimX: EMPTY_F32,
-            aimY: EMPTY_F32,
-            facingFrom: EMPTY_U8,
-            facing: EMPTY_F32,
-        };
-        // DX-CASTER (F9): whether casters ask for their own way (rescanned every 30 frames).
-        this._casterKindsOn = false;
-        this._casterScanTick = 0;
-        /**
-         * DX-ONEPATH item 4: the keyed caster scan's records by key (packKeyedCastersScanWasm's `ways`: ShadowCaster's,
-         * DirectionalSprite's and SpriteRenderer's columns, the sun frames' sheet table, the scan's frame number and the
-         * frame Pixi last took, the GPU queue buffer's update list, whether every record goes as the default), the number
-         * of the last scan with records (from 1), the updates this frame's scan listed, and whether a scan that could work
-         * out no record was said. A scan works out records only while the kinds and frames scan (every 30 frames) finds a
-         * caster asking for its own way, or while records Pixi holds are still to go back to the default (main's keyed
-         * rows carried none and its full rows every one: the same pictures, and a scene whose casters ask for nothing
-         * pays nothing).
-         */
-        this._casterWays = {
-            active: EMPTY_U8, sunKind: EMPTY_U8, lampKind: EMPTY_U8, orient: EMPTY_U8, opacity: EMPTY_F32, baseRadius: EMPTY_F32,
-            latheAlphaCut: EMPTY_U8, view: EMPTY_U8,
-            textureId: EMPTY_U32, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
-            textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U16, sheets: EMPTY_U16,
-            sheetsByte: 0, sheetCount: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
-        };
-        this._casterWaysFrame = 0;
-        this._gpuSunWays = 0;
-        this._casterWaysWarned = false;
-        // DX-ONEPATH 4b: whether a frame whose keyed caster scan declined (last frame's shadows stand) was said.
-        this._keyedScanDeclinedWarned = false;
-        // DX-ONEPATH decision 1: whether a scan that wrote no sun frame, and a lamps' frames' call the kernel declined, were
-        // said (the rows keep the sprite's own frame: an engine bug).
-        this._keyedSunUnframedWarned = false;
-        this._lampFramesDeclinedWarned = false;
-        // DX-FACES: decoration rows carry their face in the tile offsets, this frame (the faces-in-use word, once a
-        // decoration got a normal), in a lit scene (_facesWatch).
-        this._faces = false;
-        this._facesWatch = false;
-        // N-450: the decoration rows that are no face carry their depth foot code (preRenderEmit.c depth_foot_code) in
-        // the tile offsets, where the camera may draw pixel depth (renderer.pixelDepth true, or not false and oblique: a
-        // superset of where Pixi does), so every other row clears what they left there (tilesDirty).
-        this._depthFeet = false;
         // DX-GBUF (plan §6.4): the sprite rows' G-buffer words go with the GPU queue (gbufWord.js): a lit scene whose Pixi
         // worker runs the G-buffer pass (faces, a sheet with maps, a shadow map).
         this._gbufOn = false;
-        this._collectedRows = 0; // the rows the last sprite queue's collect held
         /** E-177: the keyed frames' resync header (wasmMemoryMap.js PIXI_KEYED_HEADER), empty without them. */
         this._keyedHeader = EMPTY_U32;
         /**
@@ -1054,9 +355,6 @@ class PreRenderWorker extends AbstractWorker {
         /** DX-ONEPATH step 2: the frames in a row the piece roots were held back (_pieceRootsGate), and whether it was said. */
         this._piecesHeldFrames = 0;
         this._piecesHeldWarned = false;
-        this._gpuSunKeyed = false;
-        /** E-331: whether this frame's keyed caster scan also wrote the casters' x, y and bounds for the stamp. */
-        this._gpuSunScanXY = false;
         /**
          * DX-ONEPATH step 1(c): pre-render runs the keyed pack (preRender.packGpuSprites 'preRender' with keyed frames,
          * the GPU queue's caps.keyedPack), with these terms (gpuPackClient.packKeyedAllByRowWasm's `keyed`, made in
@@ -1088,10 +386,31 @@ class PreRenderWorker extends AbstractWorker {
         this._collectTableWritten = false;
         /** N-138: per queue buffer, the poses of the sprites whose entity has a mesh (empty when no class has both). */
         this._meshPoseLists = [];
-        /** The shadow stamp kernel (E-114), on its regions of the render-queue memory (with shadows and sun casters). */
-        this._stampWasm = null;
-        /** E-331: where the keyed caster scan writes the casters' x, y and bounds for the stamp (stampScanTarget), or null. */
-        this._stampScan = null;
+        /** N-687: per queue buffer, the poses the lights were drawn at, for their pools (empty without lighting). */
+        this._lightPoseLists = [];
+        /**
+         * DX-GPUDECO (design 3): per queue buffer, the poses its parents (the entities with an attached decoration) were
+         * drawn at, for the parents near the view (parentPoseList.js; empty when no entity can hold one). The parents, in
+         * entity order, are listed again when the pool's parents epoch moves (_listParents), from the attachment counts
+         * (a byte an entity, and the same bytes as words). The frame's cull box in world px and the lift a px of height
+         * (_parentsView), the columns the writer reads (an absent component's active column all zeros), and whether this
+         * frame's list is the one its buffer held (the keyed header's SAME).
+         */
+        this._parentPoseLists = [];
+        this._parents = EMPTY_I32;
+        this._parentCount = 0;
+        this._parentsEpoch = NaN;
+        this._parentCountBytes = EMPTY_U8;
+        this._parentCountWords = EMPTY_U32;
+        this._parentView = new Float64Array(6);
+        this._parentNone = EMPTY_U8;
+        this._parentCols = {
+            tActive: EMPTY_U8, tx: EMPTY_F32, ty: EMPTY_F32, tz: EMPTY_F32,
+            sActive: EMPTY_U8, sScaleX: EMPTY_F32, sScaleY: EMPTY_F32,
+            lpActive: EMPTY_U8, lpScaleX: EMPTY_F32, lpScaleY: EMPTY_F32,
+            aaActive: EMPTY_U8, aaScaleX: EMPTY_F32, aaScaleY: EMPTY_F32,
+        };
+        this._parentsSame = true;
         /** Whether the kernel's last frame wrote a repeating sprite (emitSpriteQueue's tiledRows). */
         this._emitTiledRows = false;
         this.renderQueueSortKey = EMPTY_F32;
@@ -1104,10 +423,6 @@ class PreRenderWorker extends AbstractWorker {
         this._frameCameraX = 0;
         this._frameCameraY = 0;
         this._frameCameraRot = 0;
-        /** GPU queue buffer that holds the last shadow pack (see _republishGpuShadows). */
-        this._gpuShadowsFrom = null;
-        /** A byte view of the GPU queue buffers' memory, for _republishGpuShadows' copies (copyRows). */
-        this._gpuQueueBytes = new Uint8Array(0);
         /** Camera.resolveDrawnCamera scratch. */
         this._drawnCam = { zoom: 1, x: 0, y: 0, rotation: 0 };
 
@@ -1125,6 +440,8 @@ class PreRenderWorker extends AbstractWorker {
         this.entityFrameIndex = null;
         this._clockNow = 0;
         this._clockSim = new Float64Array(1);
+        /** N-677: this frame's number, stamped in Transform.links (LINK_DRAW_FRAME) before the collect; never 0. */
+        this._drawFrame = 0;
         // DX-STATICSGEN (debug checks on): sprite statics written without their marks, named by the entity's class.
         this._staticsCheck = false;
         this._registeredClassList = [];
@@ -1135,6 +452,13 @@ class PreRenderWorker extends AbstractWorker {
         // doubles stored into an object's x and y here: two heap numbers per drawn
         // entity per frame, 17.6 MB/s in Predator (E-66).
         this._displayPoseOut = Float64Array.of(0, 0, 1, 0);
+        // N-678: what an entity's attached decorations and its light's halo are drawn at this frame (_drawnPose: the
+        // pose its sprite was collected at): [x, y, rotC, rotS, z]; per entity, the main collector's row of its sprite or
+        // piece root this frame (valid below _rowsIndexedTo, which _indexRows moves as the collect writes rows; sized
+        // with the first frame that reads one).
+        this._drawnPoseOut = Float64Array.of(0, 0, 1, 0, 0);
+        this._spriteRowOf = EMPTY_I32;
+        this._rowsIndexedTo = 0;
         this.backpressure = true;
 
         // Physics pose publish latch (mirror renderQueueSync)
@@ -1159,15 +483,6 @@ class PreRenderWorker extends AbstractWorker {
         // preRender.skipCull: -1 by the world and the box (null), 1 always skip (true), 0 always cull (false).
         this._skipCullMode = -1;
         this._poseLastSeenReadyFrame = 0;
-        // E-198: whether pre-render waits for this vsync's pose (preRender.waitForPose), the frame it may wait again from
-        // after a timeout, its own step without the wait and the wall time between its frames (averages), and the pose
-        // frame it latched last.
-        this._poseWait = false;
-        this._poseWaitOffUntil = 0;
-        this._poseWaitStepMs = NaN;
-        this._poseWaitPeriodMs = NaN;
-        this._poseWaitLastStart = NaN;
-        this._poseWaitLatched = 0;
         this._poseLastChangeWallClock = 0;
         this._poseMeasuredIntervalMs = 0;
         this._poseAlpha = 1; // interpolate: 0..1 progress toward the latched frame
@@ -1210,52 +525,17 @@ class PreRenderWorker extends AbstractWorker {
         // Per-frame cached camera bounds (avoids redundant calculateCameraBounds calls)
         this._frameCameraBoundsValid = false;
 
-        // Visible lights SAB: written here, read by pixi (avoids duplicate query)
-        this.visibleLightsData = null;
-
+        // Whether the scene's shadows are on (data.shadows with ShadowCaster): the casters' cull reads it, and the piece
+        // roots' gate (_piecesCastKeyed). The shadows' pack is the lighting worker's (LW-6).
         this.shadowsEnabled = false;
-        this.maxShadowCastingLights = 20;
-        this.maxShadowsPerLight = 15;
-        this.maxShadowsPerEntity = 0;
-        // DX-LIGHTTICK: the lighting.updateInterval the last shadow pack ran at, and the frame it packed (_packGpuShadows).
-        this._shadowPackInterval = 1;
-        this._shadowPackFrame = 0;
-
-        // GC OPTIMIZATION: Pre-allocated buffer for Y-sorted light indices
-        // Entity ids as Uint32, visibleLightsData's type, so their map never changes (as arrays, buenosaires showed 124
-        // "wrong map" deopts in 10 s of play at the copy of the persistent lights). _growLightLists sizes them.
-        this._sortedLightEntities = new Uint32Array(0);
-        this._lightPersistScratch = new Uint32Array(0);
-        this._lightFlashScratch = new Uint32Array(0);
-        this._lightYComparator = lightYOrder;
-        this._lightNearComparator = lightNearOrder;
-        /** N-151: each light's squared distance to the view's centre, by entity, on the overflow path only. */
-        this._lightNearDist = new Float32Array(0);
-        this._sortPrefixTmp = null;
 
         // Stats tracking
         this.shadowsUpdatedThisFrame = 0;
         this.visibleEntitiesCount = 0;
         this.visibleParticlesCount = 0;
-        this.visibleDecorationsCount = 0;
         this.skippedFramesThisFrame = 0;
 
-        // ========================================
-        // SUN / DIRECTIONAL LIGHT
-        // ========================================
-        // Sun provides parallel shadows (all shadows same direction)
-        // and modulates point light shadow visibility (uses static Sun class)
-        this.sunEnabled = false;
-
-        // Sun shadow values are computed centrally in the Sun class. This worker reads the shadows' direction
-        // (Sun.shadowDirX, Sun.shadowDirY: a caster row's turn towards the sun); their length is the sun map's, from
-        // Sun.elevation and Sun.shadowMaxLengthRatio (Sun.shadowLengthRatio reports it).
-
         // One-shot cap warnings. These are only checked on truncation paths.
-        this._warnedVisibleLightsCap = false;
-        this._warnedVisibilityPolygonLightCap = false;
-        this._warnedVisibilityPolygonOccluderCap = false;
-        this._warnedVisibilityGatherColumns = false;
         this._renderQueueOverflowWarned = false;
         this._missingTextureWarns = null;
 
@@ -1276,47 +556,6 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueTileOffsetV = EMPTY_U32;
         this.renderQueueTileMulX = EMPTY_F32;
         this.renderQueueTileMulY = EMPTY_F32;
-        // OL-4: the walls' rows for the light pass (lampWallRow.js): the pair of buffers, the one being written, a row's
-        // floats, and a light's scratch (what each vertex's ray hit, each vertex's code, each packed occluder's code).
-        this._wallRowBuffers = [null, null];
-        this._wallRowsWrite = null;
-        this._wallRowFloats = 0;
-        this._wallRowVerts = 0;
-        this._wallCodes = EMPTY_F32;
-        this._wallOccCode = EMPTY_I32;
-        this._vpOutOcc = EMPTY_I32;
-        // OL-9 (the wall cache, always on; tests switch _wallCacheOn off): a lamp's row kept while what goes into its sweep is the same. The visibility
-        // memory as words and the polar bins' owners (the signature reads them), each lamp's place and reach the frame
-        // before (a lamp that moved needs no signature), and how many rows this frame kept.
-        this._wallCacheOn = false;
-        // OL-11: the row the sweep's kernel writes, as views of rising length on the visibility memory: the shortest
-        // that holds a row is copied into the frame's buffer.
-        this._wallRowCopies = [];
-        this._wallRowKernelOn = false;
-        // OL-12: where the occluders' codes are in the gather's memory (0: the gather's kernel is not asked for them).
-        this._wallOccCodeByte = 0;
-        this._vpWords = EMPTY_U32;
-        this._vpPolarOwner = EMPTY_I32;
-        this._wallLampX = EMPTY_F64;
-        this._wallLampY = EMPTY_F64;
-        this._wallLampR = EMPTY_F64;
-        // OL-10: where a rows' header holds the frame's signature, and the count that signs a frame with a row of no
-        // signature (never two alike).
-        this._wallSignatureAt = 0;
-        this._wallFrameNonce = 0;
-        // W2a: the per-light sweep in visibilitySweep.wasm (bindVisibilitySweep's binding), on the visibility
-        // memory pre-render makes for it; null before an init with walls (lighting.walls).
-        this._visSweep = null;
-        this._visMemory = null;
-        // buildVisibilityPolygons said the sweep is missing.
-        this._visRefusedWarned = false;
-        // W1: the swept light loop's compound raster, solidSegments.wasm (collectSolidWasm); without a fixture pool
-        // no compound solid comes, and collectSolidRefused says so if one does.
-        this._visCollectSolid = collectSolidRefused;
-        // W2b: the light's neighbour gather in visibilityGather.wasm (bindVisibilityGather's binding), with the
-        // visibility memory placed in the engine block; null when the scene lays out no gather (CR-38: then no wall
-        // stops a lamp; there is no JS gather).
-        this._visGather = null;
         this._decorationZoomAlpha = 1;
         this._emitWriteCount = 0;
         /** E-216: the glow rows (type 3) this frame's collect put in the queue. */
@@ -1330,22 +569,7 @@ class PreRenderWorker extends AbstractWorker {
         this._gpuSoa = null;
         this._gpuBoundViews = null;
         this._gpuCounts = null;
-        this._gpuShadowsResult = null;
         this._gpuSpritesResult = null;
-        this._stampLightCmp = stampLightOrder;
-        // Stamp lights and their scratch: first written when a light first shows.
-        this._stampLights = null;
-        this._stampLightCount = 0;
-        this._stampRangeSpec = null;
-        this._gpuLightVec = null;
-        this._gpuStampTmp = null;
-        this._gpuStampDist = null;
-        this._gpuStampOrder = null;
-        this._gpuCasterUsed = null;
-        this._gpuKeepIdx = null;
-        this._stampGridCounts = null;
-        this._stampGridStarts = null;
-        this._stampGridItems = null;
         // GPU pack writers, bound on the first packed frame.
         this._gpuPackSpec = null;
         this._addPackSortMs = null;
@@ -1353,16 +577,6 @@ class PreRenderWorker extends AbstractWorker {
         this._writePackedGlow = null;
         this._packDst = null;
         this._packQ = null;
-        // N-112: the visible decorations' published list (header and three copies, bound at init); empty when the
-        // worker was handed one list (a kernel or a test), which the collect then reads as it is.
-        this.visibleDecorationsCtl = new Int32Array(0);
-        this.visibleDecorationsCopies = [];
-    }
-
-    _warnOnce(flagName, message) {
-        if (this[flagName]) return;
-        this[flagName] = true;
-        console.warn(message);
     }
 
     /** Deduped warn for missing anim / texture resolution (avoids per-frame spam). */
@@ -1486,7 +700,6 @@ class PreRenderWorker extends AbstractWorker {
      */
     async initialize(data) {
         const preRenderConfig = this.config.preRender || {};
-        this._poseWait = preRenderConfig.waitForPose !== false;
 
         if (data.buffers.preRenderStats) {
             this.stats = createMultiWorkerStatsWriter(
@@ -1521,6 +734,23 @@ class PreRenderWorker extends AbstractWorker {
             const cap = data.buffers.meshPoseCapacity | 0;
             this._meshPoseLists = [bindMeshPoseList(meshPoses[0], cap), bindMeshPoseList(meshPoses[1], cap)];
         }
+        const lightPoses = data.buffers?.lightPoseLists;
+        if (lightPoses && lightPoses.length === 2) {
+            const cap = data.buffers.lightPoseCapacity | 0;
+            this._lightPoseLists = [bindMeshPoseList(lightPoses[0], cap), bindMeshPoseList(lightPoses[1], cap)];
+        }
+        // DX-GPUDECO: the parents' pose lists, and room for every parent the scene can have.
+        const parentPoses = data.buffers?.parentPoseLists;
+        this._parentPoseLists = [];
+        this._parents = EMPTY_I32;
+        if (parentPoses && parentPoses.length === 2) {
+            const cap = data.buffers.parentPoseCapacity | 0;
+            this._parentPoseLists = [bindParentPoseList(parentPoses[0], cap), bindParentPoseList(parentPoses[1], cap)];
+            this._parents = new Int32Array(cap);
+        }
+        this._parentCount = 0;
+        this._parentsEpoch = NaN;
+        this._parentNone = new Uint8Array(this.globalEntityCount);
         this.maxDecorations = data.maxDecorations || 0;
         this.maxBullets = data.maxBullets || 0;
 
@@ -1558,6 +788,11 @@ class PreRenderWorker extends AbstractWorker {
 
             // Initialize sync buffer for coordination with pixi_worker
             this.renderQueueSync = new Int32Array(data.renderQueue.sync);
+            // LW-6: [ready, given back, begun]: the lighting worker reads a slot behind this worker and checks the begun word.
+            if (this.renderQueueSync.length < RENDER_QUEUE_SYNC_INTS) {
+                throw new Error(`[PRE_RENDER] the render queue's sync holds ${this.renderQueueSync.length} words, not `
+                    + `${RENDER_QUEUE_SYNC_INTS} (ready, given back, begun: renderQueueLayout.js RENDER_QUEUE_SYNC_BYTES)`);
+            }
             this.renderQueueFrame = 0;
             this._queueBuf = 0;
 
@@ -1575,6 +810,8 @@ class PreRenderWorker extends AbstractWorker {
                 this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
                 this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
                 this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
+                this.renderQueueLightInputBuffers[bufIdx] = camViews && camViews.lightInputs ? camViews.lightInputs : EMPTY_F64;
+                this.renderQueueParticleClockBuffers[bufIdx] = camViews && camViews.particleClock ? camViews.particleClock : EMPTY_F64;
             }
 
             // Set initial write buffer (will be updated each frame)
@@ -1624,7 +861,7 @@ class PreRenderWorker extends AbstractWorker {
             }
             // SST-2: every kernel on the render-queue memory bound side by side (none needs another's), each one's
             // result taken below where it was awaited alone: the emit, the sprite collect (W4b), and with a GPU queue
-            // the painter sort (W10), the pack (E-76 W9) and the shadow stamp (E-114).
+            // the painter sort (W10) and the pack (E-76 W9).
             const collectLayout = data.renderQueueLayout?.collect || null;
             const gpuQueueOn = !!(data.gpuQueue && data.gpuQueue.dataA && data.gpuQueue.dataB && data.gpuQueue.caps);
             const painterLayout = gpuQueueOn ? data.renderQueueLayout?.preRenderPainter || null : null;
@@ -1633,14 +870,12 @@ class PreRenderWorker extends AbstractWorker {
                 throw new Error(`[PRE_RENDER] the painter state holds ${painterLayout.rows} rows for a queue of ${maxItems}`);
             }
             const packOn = gpuQueueOn && !!data.renderQueueMemory && !!data.renderQueueLayout;
-            const stampOn = packOn && !!data.renderQueueLayout.stamp;
             // The binders and loadWasmKernel name the kernel in every error they throw (N-303 CR-21).
-            const [emitBound, collectBound, painterBound, packBound, stampBound] = await Promise.all([
+            const [emitBound, collectBound, painterBound, packBound] = await Promise.all([
                 bindPreRenderEmit(data.renderQueueMemory, emitLayout),
                 collectLayout ? bindPreRenderCollect(data.renderQueueMemory, collectLayout) : null,
                 painterOn ? bindPainterRadix(data.renderQueueMemory, painterLayout) : null,
                 packOn ? bindGpuPack(data.renderQueueMemory, data.renderQueueLayout) : null,
-                stampOn ? bindShadowStamp(data.renderQueueMemory, data.renderQueueLayout.stamp) : null,
             ]);
             this._emitWasm = emitBound;
             this._keyedFrames = emitLayout.keyHeaderByte >= 0;
@@ -1696,11 +931,6 @@ class PreRenderWorker extends AbstractWorker {
                 this._gpuIdxEntity = painterWasm ? painterSlotList(painterWasm, 'entity', maxItems) : new Uint32Array(maxItems);
                 this._gpuIdxGlow = painterWasm ? painterSlotList(painterWasm, 'glow', maxItems) : new Uint32Array(maxItems);
                 this._gpuPackCtx = {};
-                this._gpuStampTmp = new Uint32Array(Math.max(1, caps.maxStamp | 0, maxItems));
-                this._gpuStampDist = new Float32Array(Math.max(1, caps.maxStamp | 0, maxItems));
-                this._gpuStampOrder = new Uint32Array(Math.max(1, caps.maxStamp | 0, maxItems));
-                this._gpuCasterUsed = new Uint8Array(Math.max(1, caps.maxSun | 0, maxItems));
-                this._gpuKeepIdx = new Uint32Array(Math.max(1, caps.maxStamp | 0, maxItems));
                 this._gpuPackOpts = {};
                 // E-76 W9: the pack is gpuPack.wasm, on the render-queue memory where both queues live (the scene
                 // makes the memory, or does not start).
@@ -1748,11 +978,7 @@ class PreRenderWorker extends AbstractWorker {
                     throw new Error('[PRE_RENDER] preRender.packGpuSprites \'preRender\' packs keyed frames, and this scene\'s '
                         + 'render-queue memory has no keyed regions (the keyed header and marks).');
                 }
-                // E-114: the shadow stamp in WASM, where its scratch and light table are stamp regions (made with
-                // shadows and sun casters; without them nothing is stamped).
-                this._stampWasm = stampBound;
-                this._stampScan = stampBound !== null ? stampScanTarget(stampBound) : null;
-                this._gpuCounts = { sprite: 0, glow: 0, sun: 0, stamp: 0 };
+                this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 };
                 this._gpuPainter = this._ySort && this._gpuPainterWasm ? createWasmPainterState(this._gpuPainterWasm) : null;
             }
 
@@ -1828,208 +1054,11 @@ class PreRenderWorker extends AbstractWorker {
         // so it can never outlive them (a cached null would silently pin every
         // sort line to the pose for the rest of the session).
         this._spriteSortArrays = null;
-        this._facesWatch = resolveFaces(this.config?.lighting).enabled;
-        this._faces = false;
-        const sortedParticles = GpuParticles.sortsWithEntities(this.config);
         this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.atlas ?? null);
-        {
-            // N-450: the decorations' painter feet ride in their rows for the pixel depth; N-505: and for the face map,
-            // which stands an owned decoration on its owner's line where heights show. And for the depth GPU particles
-            // among the entities test, whatever the camera.
-            const wantDepth = this.config?.renderer?.pixelDepth;
-            const heights = cameraHeightScaleY(this.config) > 0;
-            this._depthFeet = sortedParticles || wantDepth === true
-                || (wantDepth !== false && cameraFloorScaleY(this.config) < 1 && heights)
-                || (this._gbufOn && heights);
-        }
 
-        if (
-            data.shadows &&
-            data.shadows.enabled &&
-            data.buffers?.componentData?.ShadowCaster
-        ) {
-            this.shadowsEnabled = true;
-            this._sunFrameTables = sunFrameTables(data.directionTables);
-            this.maxShadowCastingLights = data.shadows.maxShadowCastingLights;
-            assertKeyedSunRegionFits(this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null, this._sunFrameTables,
-                this.proxyToGlobalAnim, this.animationFrameStart, this.animationFrameCount, this.maxShadowCastingLights);
-            this.maxShadowsPerLight = data.shadows.maxShadowsPerLight;
-            this.maxShadowsPerEntity = data.shadows.maxShadowsPerEntity || 0;
-            this._shadowPackInterval = 1;
-            this._shadowPackFrame = 0;
-        }
-
-        // ========================================
-        // VISIBLE LIGHTS BUFFER - Initialize
-        // ========================================
-        // Written here, read by pixi (avoids duplicate queryActiveEntities)
-        if (data.buffers?.visibleLightsData) {
-            this.visibleLightsData = new Uint32Array(data.buffers.visibleLightsData);
-            const lightCap = Math.max(1, this.visibleLightsData.length - 1);
-            this._sortedLightEntities = new Uint32Array(lightCap);
-            this._lightPersistScratch = new Uint32Array(lightCap);
-            this._lightFlashScratch = new Uint32Array(lightCap);
-            this._stampLights = new Array(lightCap);
-            // Every field _collectStampLights writes, the doubles as doubles: a field added or turned from
-            // a small integer to a double in the frame loop moves the slot to a new map (N-32).
-            for (let i = 0; i < lightCap; i++) {
-                this._stampLights[i] = {
-                    id: 0, x: NaN, y: NaN, intensity: NaN, rangeSq: NaN, sqrtI: NaN, distSq: NaN, maxShadows: 0,
-                    // DX-SPOT: the cone on the floor (coneCos -2: none), as the stamp's light table takes it.
-                    coneDirX: NaN, coneDirYW: NaN, coneCos: NaN, coneInvSpan: NaN, invG2: NaN,
-                    // DX-LIGHTAPI: min(brightness, 1), how dark its shadows are.
-                    shade: NaN,
-                    // N-212: 1, or down to 0 near the cut of maxShadowCastingLights (fadeStampLightsAtCut).
-                    fade: NaN,
-                };
-            }
-        }
-
-        // ========================================
-        // SUN SYSTEM - Initialize
-        // ========================================
-        // Note: Sun static class is initialized by AbstractWorker.initializeCommonBuffers()
-        // Shadow values are precomputed in Sun.setTimeOfDay (Scene advances time)
-        if (Sun.isInitialized) {
-            this.sunEnabled = Sun.enabled;
-        }
-
-        // ========================================
-        // VISIBILITY POLYGONS - Initialize (the walls' sweep: lighting.walls)
-        // ========================================
-        this.visibilityPolygonsEnabled = false;
-        // W2a: a previous scene's visibility memory goes, and the polar bins are angularSweep.js' own until the
-        // next binds them.
-        this._visSweep = null;
-        this._visMemory = null;
-        this._visCollectSolid = collectSolidRefused;
-        this._visGather = null;
-        this._wallRowBuffers[0] = null;
-        this._wallRowBuffers[1] = null;
-        this._wallRowsWrite = null;
-        unbindSolidSegments();
-        bindPolarBins(null, null);
-        if (
-            data.visibilityPolygons &&
-            data.visibilityPolygons.enabled &&
-            data.visibilityPolygons.rowsA &&
-            data.visibilityPolygons.rowsB &&
-            data.buffers?.componentData?.LightOccluder
-        ) {
-            this.visibilityPolygonsEnabled = true;
-            this._vpMaxLights = data.visibilityPolygons.maxLights;
-            this._vpMaxVerts = data.visibilityPolygons.maxPolygonVertices;
-            const maxVerts = this._vpMaxVerts;
-            const maxLts = this._vpMaxLights;
-            // Scratch arrays for collecting nearby occluders (circle + convex)
-            const maxOccluders = VISIBILITY_MAX_OCCLUDERS;
-            // Max verts: 4 per box, MAX_POLYGON_VERTICES per poly, rare all-poly worst case
-            const poolVerts = maxOccluders * MAX_POLYGON_VERTICES;
-            // W2a: the scratch below, the polar bins and the seen stamps are views on a visibility memory, where
-            // visibilitySweep.wasm reads them (a memory that cannot be made, or a kernel that does not load, is an
-            // init error).
-            const vm = await this._bindVisibilitySweep(maxVerts, data);
-            this._vpOccKind = vm.kind;
-            this._vpCircleX = vm.cx;
-            this._vpCircleY = vm.cy;
-            this._vpCircleR = vm.cr;
-            this._vpVertStart = vm.vertStart;
-            this._vpVertCount = vm.vertCount;
-            this._vpVertsX = vm.vertsX;
-            this._vpVertsY = vm.vertsY;
-            this._vpMaxOccluders = maxOccluders;
-
-            // Output scratch for polygon vertices
-            this._vpOutX = vm.outX;
-            this._vpOutY = vm.outY;
-            // OL-4: what each vertex's ray hit, and the rows the light pass reads.
-            this._vpOutOcc = vm.outOcc;
-            const rowSabs = [data.visibilityPolygons.rowsA, data.visibilityPolygons.rowsB];
-            const rows = wallRowsLayout(maxLts, maxVerts);
-            // OL-9: beside each buffer, what its rows hold: the signature of the row a lamp wrote there last (0 and 0:
-            // none), the row's place (-1: overwritten since), and each place's lamp.
-            const lampSlots = vm.ownerSeen.length;
-            for (let b = 0; b < 2; b++) {
-                this._wallRowBuffers[b] = {
-                    header: new Int32Array(rowSabs[b], 0, rows.headerInts),
-                    f32: new Float32Array(rowSabs[b], rows.rowsByte, rows.lights * rows.rowFloats),
-                    sigLo: new Uint32Array(lampSlots),
-                    sigHi: new Uint32Array(lampSlots),
-                    place: new Int32Array(lampSlots).fill(-1),
-                    lampAt: new Int32Array(rows.lights).fill(-1),
-                };
-            }
-            this._wallCacheOn = true;
-            this._wallSignatureAt = rows.signatureAt;
-            this._vpWords = bindWallSignature(vm);
-            this._vpPolarOwner = vm.polarOwner;
-            this._wallLampX = new Float64Array(lampSlots).fill(NaN);
-            this._wallLampY = new Float64Array(lampSlots).fill(NaN);
-            this._wallLampR = new Float64Array(lampSlots).fill(NaN);
-            this._wallRowsWrite = this._wallRowBuffers[0];
-            this._wallRowFloats = rows.rowFloats;
-            this._wallRowVerts = rows.rowVerts;
-            this._wallCodes = new Float32Array(rows.rowVerts);
-            // OL-11: the occluders' codes where the kernel reads them, and its row as views of 16, 32, 64 ... vertices
-            // up to a row's own width (a copy takes the shortest that holds the row, never past a row's floats).
-            this._wallOccCode = vm.occCode;
-            this._wallOccCodeByte = vm.occCode.byteOffset;
-            this._wallRowKernelOn = true; // tests switch it off to compare with the JS row writer
-            this._wallRowCopies = [];
-            for (let verts = 16; verts < rows.rowVerts; verts *= 2) {
-                this._wallRowCopies.push(new Float32Array(vm.rowOut.buffer, vm.rowOut.byteOffset, 4 * (WALL_VERT0 + verts + 1)));
-            }
-            this._wallRowCopies.push(new Float32Array(vm.rowOut.buffer, vm.rowOut.byteOffset, rows.rowFloats));
-        }
-    }
-
-    /**
-     * W2a. Make the visibility memory (src/util/visibilityMemory.js: the light's gather and polygon, the polar
-     * bins, the seen stamps, the sweep's scratch) and bind visibilitySweep.wasm on it. Returns the views the
-     * scratch binds to; a memory that cannot be made or a kernel that does not load is an error.
-     * W1: with a fixture pool the memory also holds the compound solids' outlines, and solidSegments.wasm rasters
-     * them into its bins.
-     * W2b: when the scene laid the gather's regions in the engine block with these options, the memory is placed
-     * there and visibilityGather.wasm is bound on it. Otherwise (no LightOccluder, no spatial worker) it is a memory
-     * of its own and no wall stops a lamp: CR-38 removed the JS gather. A placement the scene laid out but that
-     * fails is said once.
-     */
-    async _bindVisibilitySweep(maxVerts, data) {
-        const opts = visibilityMemoryOpts({
-            maxVerts,
-            entities: this.globalEntityCount,
-            fixtures: ColliderFixture.maxCount | 0,
-        });
-        const v = data.renderQueueLayout?.collect?.visibility || null;
-        const memory = data.renderQueueMemory || null;
-        const sameOpts = (a, b) => a.maxOccluders === b.maxOccluders && a.poolVerts === b.poolVerts
-            && a.maxVerts === b.maxVerts && a.entities === b.entities && a.fixtures === b.fixtures;
-        let place = v && memory && sameOpts(v.opts, opts) ? { memory, baseByte: v.byte } : null;
-        let vm = createVisibilityMemory(opts, place);
-        if (!vm && place) {
-            place = null;
-            vm = createVisibilityMemory(opts, null);
-            console.warn('[PRE_RENDER] walls: the visibility memory could not be placed in the engine memory, so no wall casts a shadow. This is an engine bug: please report it.');
-        } else if (v && !place) {
-            console.warn('[PRE_RENDER] walls: the scene laid out the visibility gather for other options than pre-render\'s, so no wall casts a shadow. This is an engine bug: please report it.');
-        }
-        if (!vm) {
-            throw new Error('[PRE_RENDER] the visibility memory could not be made (a shared WebAssembly.Memory was refused): '
-                + 'lighting.walls needs it');
-        }
-        // SST-2: the sweep, the solids' raster and the gather bound side by side (none needs another's); their errors
-        // name the kernel (N-303 CR-21).
-        const [sweep, solid, gather] = await Promise.all([
-            bindVisibilitySweep(vm, { maxVerts }),
-            vm.layout.solidBytes > 0 ? bindSolidSegments(vm) : null,
-            place ? bindVisibilityGather(memory, v, vm) : null,
-        ]);
-        this._visSweep = sweep;
-        this._visMemory = vm.memory;
-        bindPolarBins(vm.views.polarDist, vm.views.polarOwner);
-        if (solid) this._visCollectSolid = collectSolidWasm;
-        if (place) this._visGather = gather;
-        return vm.views;
+        // The casters' cull and the piece roots' gate read whether the shadows are on (their pack is the lighting
+        // worker's, LW-6).
+        this.shadowsEnabled = !!(data.shadows && data.shadows.enabled && data.buffers?.componentData?.ShadowCaster);
     }
 
     /**
@@ -2076,6 +1105,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueuePoseReady = this.renderQueuePoseReadyBuffers[bufferIdx];
         this.renderQueueStamp = this.renderQueueStampBuffers[bufferIdx];
         this.renderQueueAnimClock = this.renderQueueAnimClockBuffers[bufferIdx];
+        this.renderQueueParticleClock = this.renderQueueParticleClockBuffers[bufferIdx];
 
         // Swap custom layer write buffers in sync
         const entries = this._customLayerEntries;
@@ -2089,68 +1119,24 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * E-198: wait for physics's next pose (it notifies on publishPose), at most the frame period less pre-render's own
-     * step and 4 ms for Pixi, so the queue still goes out on this vsync. Pre-render starts its frame before physics
-     * publishes (about a physics step into the vsync), so each frame drew the pose of a vsync earlier: waiting takes
-     * that frame off the input's way to the screen. The wait goes into WAIT_MS. A timeout (physics slower than the
-     * frame allows, paused, or stepping at a lower rate) turns the waits off for 120 frames.
+     * The newest pose physics has published, taken as the frame starts. Pre-render waits for no worker (R-2869: each has
+     * the whole vsync for its own work), so this is mostly physics's pose of a vsync earlier. _latchPose marks it
+     * consumed (poseSync[1]), which lets physics publish the next one (posePublishBlocked) into a slot of the ring that
+     * neither this frame nor its previous one is in (src/util/poseSlots.js).
      */
-    _waitForPose() {
-        const sync = this.poseSync;
-        const frame = this.frameNumber | 0;
-        const now = performance.now();
-        const last = this._poseWaitLastStart;
-        this._poseWaitLastStart = now;
-        if (last === last) {
-            const gap = now - last;
-            if (gap > 0 && gap < 100) {
-                const est = this._poseWaitPeriodMs;
-                // N-171: a gap that spans several vsyncs (a backpressure skip, a frame run long) is that many periods;
-                // averaged in whole it stretched the period, and the next budgets with it, after every lost frame.
-                const vsyncs = est === est ? (gap / est + 0.5) | 0 : 1;
-                this._poseWaitPeriodMs = est === est ? est * 0.9 + (gap / (vsyncs > 1 ? vsyncs : 1)) * 0.1 : gap;
-            }
-        }
-        // The workers wake together, so the pose out at this frame's start is physics's of a vsync earlier: wait for
-        // the one it publishes this vsync.
-        const ready = Atomics.load(sync, 0);
-        if (this._poseWaitLatched === 0 || frame < this._poseWaitOffUntil) return;
-        const period = this._poseWaitPeriodMs === this._poseWaitPeriodMs ? this._poseWaitPeriodMs : 1000 / 60;
-        const step = this._poseWaitStepMs === this._poseWaitStepMs ? this._poseWaitStepMs : period;
-        const budget = Math.min(period - step - 4, period * 0.6);
-        if (!(budget > 0.5)) return;
-        // Physics publishes only once the last pose was consumed (posePublishBlocked): mark the one out now consumed, as
-        // _latchPose(true) would, or physics holds its publish and this wait runs out.
-        if (Atomics.load(sync, 1) < ready) Atomics.store(sync, 1, ready);
-        const r = Atomics.wait(sync, 0, ready, budget);
-        const waited = performance.now() - now;
-        addWaitMs(waited);
-        noteWaitEnd(waited, budget);
-        // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period
-        // (about 15 ms), so a pose a little past the budget is taken: turning the waits off for it cost
-        // liquidFunQueryStressScene its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).
-        if (r === 'timed-out') this._poseWaitOffUntil = frame + 120;
-    }
-
     latchPhysicsPose() {
-        if (this._poseWait && this.poseSync && this.poseBuffers[0]) this._waitForPose();
         this._latchPose();
         this._composeChildren();
-        if (this._poseReadyFrame > 0) this._poseWaitLatched = this._poseReadyFrame;
         if (this.renderQueuePoseReady) this.renderQueuePoseReady[0] = this._poseReadyFrame;
         // E-197: this queue shows the newer of the input logic has acted on (bodiless entities, read live) and the one
         // the latched pose was stepped with.
         if (this.renderQueueStamp && this._latency !== null) {
             const sync = this.poseSync;
             const ready = this._poseReadyFrame;
-            const pose = sync && sync.length >= 4 && ready > 0 ? sync[2 + ((ready - 1) & 1)] : 0;
+            const pose = sync && sync.length > POSE_SYNC.STAMP_5 && ready > 0 ? sync[poseStampWord(poseSlotOf(ready))] : 0;
             const logic = Atomics.load(this._latency.i32, 3);
             this.renderQueueStamp[0] = pose > logic ? pose : logic;
         }
-    }
-
-    collectVisibleLights() {
-        this._collectVisibleLights();
     }
 
     pixiIsMoreThanOneFrameBehind() {
@@ -2162,8 +1148,10 @@ class PreRenderWorker extends AbstractWorker {
     selectWriteBuffers() {
         if (!this.renderQueueEnabled) return;
         const writeBufferIndex = this._queueBuf;
+        // LW-6: the frame this one writes, begun, before any of its slot is: the lighting worker, which reads the slot of
+        // the frame two before, throws away what it read when it sees this reach that frame + 2 after its reads.
+        Atomics.store(this.renderQueueSync, RENDER_QUEUE_SYNC_BEGUN, this.renderQueueFrame + 1);
         this._setWriteBuffer(writeBufferIndex);
-        if (this._wallRowBuffers[0] !== null) this._wallRowsWrite = this._wallRowBuffers[writeBufferIndex];
     }
 
     latchCamera(simMs = 0) {
@@ -2188,9 +1176,9 @@ class PreRenderWorker extends AbstractWorker {
         this._frameGlowRows = 0;
         this.visibleEntitiesCount = 0;
         this.visibleParticlesCount = 0;
-        this.visibleDecorationsCount = 0;
         this.shadowsUpdatedThisFrame = 0;
         this._renderableCount = 0;
+        this._rowsIndexedTo = 0;
         this._entitySortY = this._entityYSort();
         this._decorationZoomAlpha = decorationZoomAlpha(this._frameCameraZoom, this.decorationFadeStartZoom, this.decorationHideZoom);
         this._emitWriteCount = 0;
@@ -2201,17 +1189,56 @@ class PreRenderWorker extends AbstractWorker {
         this.emitTimeThisFrame = 0;
         this.customLayerTimeThisFrame = 0;
         this.spritePackTimeThisFrame = 0;
-        this.shadowQTimeThisFrame = 0;
-        this.visibilityTimeThisFrame = 0;
         this.adobeTimeThisFrame = 0;
-        // E-29.
-        this.visibleLightsTimeThisFrame = 0;
-        this.stampLightsTimeThisFrame = 0;
     }
 
     packSpriteAndShadowQueues() {
+        this._writeLightInputs();
         if (!this.gpuQueueBuffers) return;
         this._packGpuQueues(this.gpuQueueBuffers[this._queueBuf]);
+    }
+
+    /**
+     * LW-6: the light pass's inputs into this frame's queue slot (renderQueueLayout.js QUEUE_LIGHT), for the lighting
+     * worker, which reads them from the newest published slot: the camera the frame was built with (in doubles), the
+     * canvas, and the piece roots' instances its emit left to the GPU.
+     */
+    _writeLightInputs() {
+        const v = this.renderQueueLightInputBuffers[this._queueBuf];
+        if (v.length === 0) return;
+        v[QUEUE_LIGHT.ZOOM] = this._frameCameraZoom;
+        v[QUEUE_LIGHT.X] = this._frameCameraX;
+        v[QUEUE_LIGHT.Y] = this._frameCameraY;
+        v[QUEUE_LIGHT.ROTATION] = this._frameCameraRot;
+        v[QUEUE_LIGHT.CANVAS_W] = this.canvasWidth;
+        v[QUEUE_LIGHT.CANVAS_H] = this.canvasHeight;
+        v[QUEUE_LIGHT.PIECES] = this._emitPieceInstances;
+    }
+
+    /**
+     * N-684. The frame's particle clock into its queue slot (renderQueueLayout.js RENDER_QUEUE_PARTICLE_CLOCK_OFFSET): the
+     * least of the logic workers' frame clocks (latencyStamp.js logicDone), read right before the collect reads the
+     * poses those frames wrote. The renderer draws the frame's particles at it, so the particles a follower (or a tick)
+     * emitted in a logic frame whose poses the collect did not read yet are not born in this frame: their entity is drawn
+     * where it was. The frame chain's count, loaded first, orders these reads after the logic frames' stores. NaN while a
+     * logic worker has no frame out, or with no logic worker: the renderer draws at its own clock.
+     */
+    _writeParticleClock() {
+        const out = this.renderQueueParticleClock;
+        if (out.length === 0) return;
+        const latency = this._latency;
+        if (latency === null || latency.logicDone.length === 0) {
+            out[0] = NaN;
+            return;
+        }
+        if (this._frameChain !== null) Atomics.load(this._frameChain, 0);
+        const done = latency.logicDone;
+        let least = done[0];
+        for (let w = 1; w < done.length; w++) {
+            const d = done[w];
+            if (d < least || d !== d) least = d;
+        }
+        out[0] = least;
     }
 
     publishFrame() {
@@ -2250,6 +1277,8 @@ class PreRenderWorker extends AbstractWorker {
             ? Query.queryActiveEntities(this._queryLpcAnim || [LpcAnimComponent])
             : (this._emptyAdobeEntities || (this._emptyAdobeEntities = []));
         this._bindCollectPoses();
+        // N-684: the clock of the logic frames whose poses the collect below reads, which the frame's particles are drawn at.
+        this._writeParticleClock();
 
         const detail = this.collectDetailedStats;
         let started = 0;
@@ -2257,6 +1286,7 @@ class PreRenderWorker extends AbstractWorker {
         this.collectVisibleLiquidFun();
         const meshPoseFrom = this._renderableCount;
         this._findFlyers();
+        this._stampDrawFrame();
         this.collectVisibleEntities();
         // ADOBE_MS: the Adobe characters' cull and collect, a part of COLLECT_MS.
         let adobeStarted = 0;
@@ -2264,7 +1294,8 @@ class PreRenderWorker extends AbstractWorker {
         this.collectVisibleAdobeAnimations();
         if (detail) this.adobeTimeThisFrame = performance.now() - adobeStarted;
         if (this._meshPoseLists.length !== 0) this._writeMeshPoses(meshPoseFrom);
-        this.collectVisibleDecorations();
+        if (this._lightPoseLists.length !== 0) this._writeLightPoses();
+        this._writeParentPoses();
         if (detail) this.collectTimeThisFrame = performance.now() - started;
 
         this.buildRenderQueue(deltaTime);
@@ -2273,24 +1304,7 @@ class PreRenderWorker extends AbstractWorker {
         this.buildCustomLayerQueues(deltaTime);
         if (detail) this.customLayerTimeThisFrame = performance.now() - started;
 
-        // E-29. This call had no timer and belonged to no existing one. It runs after
-        // `buildCustomLayerQueues` (whose COLLECT/CUSTOM_LAYER_MS windows both closed at
-        // the line above) and before `buildVisibilityPolygons` (whose VISIBILITY_MS window
-        // opens below), so its cost landed in a gap that no published stat covered. On a
-        // frame where the light list is long that gap was real money, and there was no way
-        // to see it. Gated on `detail` like every other sub-timer: two performance.now()
-        // calls per frame is not free when you only want them when someone is looking.
-        const detailLights = this.collectDetailedStats;
-        let tLights = 0;
-        if (detailLights) tLights = performance.now();
-        this.collectVisibleLights();
-        if (detailLights) this.visibleLightsTimeThisFrame = performance.now() - tLights;
-
         this.packSpriteAndShadowQueues();
-
-        if (detail) started = performance.now();
-        this.buildVisibilityPolygons();
-        if (detail) this.visibilityTimeThisFrame = performance.now() - started;
 
         this.publishFrame();
     }
@@ -2510,6 +1524,16 @@ class PreRenderWorker extends AbstractWorker {
         this._collectVisibleEntitiesWasm();
     }
 
+    /**
+     * N-677: the frame's number, before the collect lists any slot: a despawn from here on stamps it on its slot
+     * (Transform.endLife), and the emit draws nothing for those (preRenderEmit.c recycled), whose rows may hold the pose
+     * of the entity that left. Atomics: the store is seen before any read of the collect. Never 0 (no frame stamped).
+     */
+    _stampDrawFrame() {
+        this._drawFrame = (this._drawFrame + 1) | 0 || 1;
+        Atomics.store(Transform.links, LINK_DRAW_FRAME, this._drawFrame);
+    }
+
     /** A frame the collect kernel cannot take: no sprite is collected, the reason said once. */
     _collectRefused(reason) {
         if (this._collectRefusedWarned) return;
@@ -2707,7 +1731,7 @@ class PreRenderWorker extends AbstractWorker {
                         const sy = (y[i] + ox * glowRotS[i] + oy * glowRotC[i] + (glowScreenY[i] || 0) - glowZ[i] * glowLift) * camZoom - cameraOffsetY;
                         // N-150: the halo's own size (it was the sprite's, or the visualRange: a big halo on a small
                         // sprite popped in at the screen's edge), at least the sprite's. DX-GLOWRADIUS: its glowRadius,
-                        // or 0.85 of the light's radius.
+                        // or LIGHT_GLOW_EXTENT x LIGHT_GLOW_COMPACT_SPAN of the light's radius (about 0.14, E-547).
                         const ownRadius = leGlowRadius[i];
                         // E-547: without one, the compact glow's quad (LIGHT_GLOW_COMPACT_SPAN of the wide one).
                         let halfExtent = ownRadius > 0 ? ownRadius : leRadius[i] * LIGHT_GLOW_EXTENT * LIGHT_GLOW_COMPACT_SPAN;
@@ -2796,175 +1820,15 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * Collect visible decorations for render queue.
-     * Uses visibleDecorationsData SAB from particle_worker.
-     * A world-owned decoration sorts at its y plus its sortOffsetY (0 unless set). An
-     * attached one sorts at its parent's own key (N-110: the parent sprite's foot line
-     * on the drawn pose, rounded, in its zIndex band), plus its sortOffsetY, so its
-     * innerZ orders it against its parent's body. Where it sorts, not where it is drawn
-     * or culled.
-     */
-    collectVisibleDecorations() {
-        if (!this.maxDecorations || this.maxDecorations === 0 || !DecorationComponent.active) return;
-        if (this._decorationZoomAlpha <= 0) return;
-
-        const visibleData = this._takeVisibleDecorations();
-        if (!visibleData) return;
-
-        const visibleCount = visibleData[0];
-        // E-520: through the collect kernel where it can take the frame (every column in the render-queue memory) and
-        // enough of the pool is world-owned; the loops below otherwise (mostly attached decorations, a scene without the
-        // kernel's regions, a test on plain arrays) and as its reference.
-        const b = this._collectWasm;
-        if (b !== null && visibleCount > 0 && this.renderQueueEnabled && this._decorationKernelPays()
-            && writeDecorationCollect(b, this, DecorationComponent, visibleData, visibleCount)) {
-            this._collectDecorationsWasm(b, visibleData, visibleCount, Layer.anyYSorting());
-            return;
-        }
-        if (!Layer.anyYSorting()) {
-            // A key orders a decoration only in a layer that y-sorts (the emit writes none otherwise): with none this
-            // frame they all take one key and none is made, in a loop of its own. N-450: nor a
-            // foot (the depth stands each where it is drawn).
-            COLLECT_Y[0] = 0;
-            COLLECT_FOOT[0] = NaN;
-            for (let idx = 0; idx < visibleCount; idx++) {
-                this.collectRenderable(2, visibleData[1 + idx]);
-                this.visibleDecorationsCount++;
-            }
-            return;
-        }
-        const y = DecorationComponent.y;
-        const parentEntityIndex = DecorationComponent.parentEntityIndex;
-        const innerZ = DecorationComponent.innerZ;
-        const sortOffsetY = DecorationComponent.sortOffsetY;
-        const tActive = Transform.active;
-        const parentKey = PARENT_SORT_KEY;
-        // An entity's decorations are spawned together and come in runs: the last parent's key is kept.
-        let lastParent = -1;
-
-        for (let idx = 0; idx < visibleCount; idx++) {
-            const i = visibleData[1 + idx];
-            const p = parentEntityIndex[i];
-            let sortY;
-            if (p !== this._noParent && tActive[p]) {
-                if (p !== lastParent) {
-                    this._storeAttachedParentKey(p, parentKey);
-                    lastParent = p;
-                }
-                // The offset as given (rounding it to whole px cost the y-sorted collect 4 to 8 %).
-                sortY = parentKey[0] + sortOffsetY[i] * Y_SORT_K + innerZ[i];
-                // N-450: its foot for the depth, the parent's line unrounded (the parent's own depth stands on it).
-                COLLECT_FOOT[0] = parentKey[1] + sortOffsetY[i];
-            } else {
-                sortY = (y[i] + sortOffsetY[i]) * Y_SORT_K + innerZ[i];
-                COLLECT_FOOT[0] = y[i] + sortOffsetY[i];
-            }
-            COLLECT_Y[0] = sortY;
-            this.collectRenderable(2, i);
-            this.visibleDecorationsCount++;
-        }
-    }
-
-    /**
-     * E-520. collectVisibleDecorations through preRenderCollect.wasm (collect_decorations, on the list's copy
-     * writeDecorationCollect made): the walk writes the rows of the decorations with no parent that collectRenderable
-     * sends to the main collector alone (their layer mask holds no sprite-queue bit but the entities': a spawned one's is
-     * that bit), as the loops do (R-1360: a barrio's house faces, whose cost is the count of pieces; the JS loop took
-     * ~40 ns each); each one it hands back (attached, or taken by a custom layer) goes through _collectDecorationJs at its
-     * place in the walk, so the collectors fill in the list's order. `ySort`: Layer.anyYSorting().
-     */
-    _collectDecorationsWasm(b, visibleData, count, ySort) {
-        const res = b.results;
-        const maxItems = this.renderQueueMaxItems;
-        const ySortFlag = ySort ? 1 : 0;
-        const parent = DecorationComponent.parentEntityIndex;
-        const mask = DecorationComponent.layerMask;
-        const noParent = this._noParent;
-        // The sprite-queue layers that take a decoration elsewhere than the main collector (collectRenderable).
-        const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
-        // The parent whose key PARENT_SORT_KEY holds, as the loop keeps it (attached decorations come in runs).
-        DECO_LAST_PARENT[0] = -1;
-        res[2] = 0;
-        let from = 0;
-        for (;;) {
-            res[0] = this._renderableCount;
-            const stop = b.collectDecorations(b.tableByte, from, count, maxItems, ySortFlag, Y_SORT_K, noParent, elsewhere);
-            this._renderableCount = res[0];
-            if (stop >= count) break;
-            // The run handed back, here: an entity's attached decorations come together (it spawned them so), and a
-            // call into the kernel for each cost the y-sorted microbench what the kernel saved on the others.
-            let k = stop;
-            let i = visibleData[1 + k];
-            do {
-                this._collectDecorationJs(i, ySort);
-                k++;
-                if (k >= count) break;
-                i = visibleData[1 + k];
-            } while (parent[i] !== noParent || (mask[i] & elsewhere) !== 0);
-            from = k;
-            if (from >= count) break;
-        }
-        if (res[2] !== 0) this._collectorFull();
-        this.visibleDecorationsCount += count;
-    }
-
-    /**
-     * E-520. Whether the decoration collect kernel can take enough of the pool to pay for the list's copy and its
-     * hand-backs: a quarter of the active decorations or more world-owned (from the pool's attached count, kept as they
-     * spawn and go), or the count unknown. Below that the loops run alone, as they did before the kernel.
-     */
-    _decorationKernelPays() {
-        const attached = DecorationPool.attachedCount();
-        if (attached <= 0) return true;
-        const active = DecorationPool.getActiveCount();
-        return (active - attached) * 4 >= active;
-    }
-
-    /** E-520. A decoration the kernel handed back (attached, or a custom layer's), collected as the loops collect it. */
-    _collectDecorationJs(i, ySort) {
-        if (!ySort) {
-            COLLECT_Y[0] = 0;
-            COLLECT_FOOT[0] = NaN;
-            this.collectRenderable(2, i);
-            return;
-        }
-        const p = DecorationComponent.parentEntityIndex[i];
-        const sortOffsetY = DecorationComponent.sortOffsetY[i];
-        if (p !== this._noParent && Transform.active[p]) {
-            if (p !== DECO_LAST_PARENT[0]) {
-                this._storeAttachedParentKey(p, PARENT_SORT_KEY);
-                DECO_LAST_PARENT[0] = p;
-            }
-            COLLECT_Y[0] = PARENT_SORT_KEY[0] + sortOffsetY * Y_SORT_K + DecorationComponent.innerZ[i];
-            COLLECT_FOOT[0] = PARENT_SORT_KEY[1] + sortOffsetY;
-        } else {
-            const y = DecorationComponent.y[i];
-            COLLECT_Y[0] = (y + sortOffsetY) * Y_SORT_K + DecorationComponent.innerZ[i];
-            COLLECT_FOOT[0] = y + sortOffsetY;
-        }
-        this.collectRenderable(2, i);
-    }
-
-    /**
-     * N-112. The visible decoration list to collect: the copy the particle worker published last, held until the
-     * next take, so the particle worker writes the next lists elsewhere; the one list it was handed when nothing is
-     * published (a kernel or a test).
-     */
-    _takeVisibleDecorations() {
-        const ctl = this.visibleDecorationsCtl;
-        if (ctl.length === 0) return this.visibleDecorationsData;
-        return this.visibleDecorationsCopies[takePublishedList(ctl)];
-    }
-
-    /**
      * DX-GLOWRADIUS: the key a light's halo sorts at, into out[0]: right after its entity's sprite, on that sprite's sort
      * line (_storeEntitySortY on the drawn pose: its picture's bottom edge when it is not feet-anchored, so a lamp whose
      * anchor sits above its foot no longer draws over its own halo), or the drawn y rounded when it has no sprite, plus
-     * the glow's bias. The zIndex band is the emit's (order_key), as for the sprite.
+     * the glow's bias. The zIndex band is the emit's (order_key), as for the sprite. N-678: the drawn pose is the one its
+     * sprite was collected at this frame (_drawnPose).
      */
     _storeGlowSortY(i, out) {
-        const pose = this._displayPoseOut;
-        this._displayPose(i, pose);
+        const pose = this._drawnPoseOut;
+        this._drawnPose(i, pose);
         const sr = SpriteRenderer;
         if (sr.active && sr.active[i]) this._storeEntitySortY(0, i, pose, out, 0);
         else out[0] = spriteYSortKey(pose[1], Y_SORT_K);
@@ -2975,17 +1839,65 @@ class PreRenderWorker extends AbstractWorker {
      * N-110. The key the parent of an attached decoration sorts at, into out[0]: the one its sprite gets
      * (_storeEntitySortY on the drawn pose, the foot line rounded to a pixel) in its zIndex band (_orderKey's), or
      * its drawn y rounded when it has no sprite, as an Adobe root's line is. N-450: out[1], that line unrounded
-     * (_storeEntitySortLine), the foot the depth stands its decorations on.
+     * (_storeEntitySortLine), the foot the depth stands its decorations on. N-678: the drawn pose (_drawnPose, left in
+     * _drawnPoseOut) is the one its sprite was collected at this frame.
      */
     _storeAttachedParentKey(p, out) {
-        const pose = this._displayPoseOut;
-        this._displayPose(p, pose);
+        const pose = this._drawnPoseOut;
+        this._drawnPose(p, pose);
         const sr = SpriteRenderer;
         if (sr.active && sr.active[p]) this._storeEntitySortLine(p, pose, out, 1);
         else out[1] = pose[1];
         out[0] = spriteYSortKey(out[1], Y_SORT_K);
         const z = sr.zIndex ? sr.zIndex[p] | 0 : 0;
         if (z !== 0) out[0] += z * this._zBand;
+    }
+
+    /**
+     * N-678. Entity e's pose as it is drawn this frame, into out ([x, y, rotC, rotS, z]): the pose its sprite (or piece
+     * root) was collected at, from its row of the main collector, when the collect wrote one this frame; else
+     * _displayPose and its Transform.z (culled, hidden, without a sprite, or on another layer's collector). What is drawn
+     * with an entity (its attached decorations' parent row, its light's halo) takes this, not a read of its own: logic and
+     * physics run beside pre-render's frame (E-661), so a later read of Transform could see their next frame, and the
+     * decoration and the halo drew a frame ahead of their sprite. For a body the latched pose, never Box2D's live heap.
+     * @param {number} e
+     * @param {Float64Array} out
+     */
+    _drawnPose(e, out) {
+        if (this._renderableCount > this._rowsIndexedTo) this._indexRows();
+        const rowOf = this._spriteRowOf;
+        const r = e < rowOf.length ? rowOf[e] : -1;
+        if (r >= 0 && r < this._rowsIndexedTo && this._renderableIndex[r] === e) {
+            const t = this._renderableType[r];
+            if (t === 0 || t === 6) {
+                out[0] = this._collectPx[r];
+                out[1] = this._collectPy[r];
+                out[2] = this._collectRotC[r];
+                out[3] = this._collectRotS[r];
+                out[4] = this._collectZ[r];
+                return;
+            }
+        }
+        this._displayPose(e, out);
+        out[4] = Transform.z[e];
+    }
+
+    /**
+     * N-678. The main collector's rows written since the last call, each sprite's or piece root's under its entity in
+     * _spriteRowOf (a row an entity: other layers go to their own collectors). Runs only in a frame that draws something
+     * with an entity (_drawnPose's first call), once over each row.
+     */
+    _indexRows() {
+        const to = this._renderableCount;
+        let rowOf = this._spriteRowOf;
+        if (rowOf.length < this.globalEntityCount) rowOf = this._spriteRowOf = new Int32Array(this.globalEntityCount);
+        const type = this._renderableType;
+        const index = this._renderableIndex;
+        for (let r = this._rowsIndexedTo; r < to; r++) {
+            const t = type[r];
+            if (t === 0 || t === 6) rowOf[index[r]] = r;
+        }
+        this._rowsIndexedTo = to;
     }
 
     _entityYSort() {
@@ -3014,7 +1926,6 @@ class PreRenderWorker extends AbstractWorker {
         let mask = 0;
         if (type === 0) mask = SpriteRenderer.layerMask ? SpriteRenderer.layerMask[index] | 0 : 0;
         else if (type === 7) mask = this.liquidFun?.layerMask?.[index] | 0;
-        else if (type === 2) mask = DecorationComponent.layerMask ? DecorationComponent.layerMask[index] | 0 : 0;
         else if (type === 3) {
             const g = LightEmitter.glowLayerId[index] | 0;
             if (g) mask = 1 << g;
@@ -3061,6 +1972,171 @@ class PreRenderWorker extends AbstractWorker {
         }
         writeMeshPoseList(list, from, this._renderableCount, this._renderableType, this._renderableIndex,
             MeshRenderer.active, this._collectPx, this._collectPy, this._collectRotC, this._collectRotS);
+    }
+
+    /**
+     * N-687. The pose each light was drawn at this frame (_drawnPose: its sprite's collected pose, else the one read for
+     * it now), into this queue buffer's list: Pixi centres the light's pool there. Pixi read Transform when it drew, and
+     * logic, which runs beside it (E-661), had moved the light to its next frame: the pool was drawn a frame ahead of its
+     * sprite. Every active light is listed, in view or not (Pixi culls by its own camera); after the collect, before the
+     * emit moves its rows.
+     */
+    _writeLightPoses() {
+        const list = this._lightPoseLists[this._queueBuf];
+        if (!list) return;
+        const active = LightEmitter.active;
+        if (!active || !this._queryLightEmitter) {
+            list.count[0] = 0;
+            return;
+        }
+        const lights = Query.queryActiveEntities(this._queryLightEmitter);
+        const cap = list.capacity;
+        const entity = list.entity;
+        const poses = list.pose;
+        const pose = this._drawnPoseOut;
+        let k = 0;
+        for (let li = 0; li < lights.length && k < cap; li++) {
+            const e = lights[li];
+            if (!active[e]) continue;
+            this._drawnPose(e, pose);
+            entity[k] = e;
+            const o = k * MESH_POSE_FLOATS;
+            poses[o] = pose[0];
+            poses[o + 1] = pose[1];
+            poses[o + 2] = pose[2];
+            poses[o + 3] = pose[3];
+            k++;
+        }
+        list.count[0] = k;
+    }
+
+    /**
+     * DX-GPUDECO (design 3). This queue buffer's parents list, after the entities' collect and before the frame is
+     * published: each parent (an entity with an attached decoration) whose Transform is active and in the view grown by
+     * the cull margin and the pool's attached reach, at the pose and key its sprite was collected at, its height and its
+     * drawn scale (parentPoseList.js writeParentPoseList). A parent whose sprite is culled, hidden, on another layer or
+     * missing is listed; an inactive one is not. Empty while the zoom hides the decorations (E-645), or with no camera.
+     * Notes whether the buffer holds, word for word, the list it held (the keyed header's SAME, emitSpriteQueue).
+     */
+    _writeParentPoses() {
+        const list = this._parentPoseLists.length !== 0 ? this._parentPoseLists[this._queueBuf] : null;
+        if (list === null) {
+            this._parentsSame = true;
+            return;
+        }
+        if (this._decorationZoomAlpha <= 0 || !this._frameCameraBoundsValid) {
+            this._parentsSame = clearParentPoseList(list) === 1;
+            return;
+        }
+        const epoch = DecorationPool.parentsEpoch();
+        if (epoch !== this._parentsEpoch) this._listParents(epoch);
+        this._parentsView(DecorationPool.attachedReach());
+        this._parentsSame = writeParentPoseList(list, this._parents, this._parentCount, this._parentView,
+            this._parentColumns(), this) === 1;
+    }
+
+    /**
+     * DX-GPUDECO. The parents again, at the pool's parents epoch `epoch` (read before the counts: a count that changes
+     * while they are read moves the epoch again, and the next frame lists them again): every entity whose attached count
+     * is not 0, four counts at a time.
+     */
+    _listParents(epoch) {
+        this._parentsEpoch = epoch;
+        const counts = DecorationPool._attachedDecorationCount;
+        if (counts === null) {
+            this._parentCount = 0;
+            return;
+        }
+        if (counts !== this._parentCountBytes) {
+            this._parentCountBytes = counts;
+            this._parentCountWords = (counts.byteOffset & 3) === 0
+                ? new Uint32Array(counts.buffer, counts.byteOffset, counts.length >> 2)
+                : EMPTY_U32;
+        }
+        this._parentCount = listParents(counts, this._parentCountWords, this.globalEntityCount, this._parents);
+    }
+
+    /**
+     * DX-GPUDECO. The parents' cull box in world px (the view, its cull margin, and `reach`: the farthest an attached
+     * decoration reaches from its parent), as the static scenery's walk turns a turned camera's box back into the world;
+     * everything while the cull is off. [4]: the world px a px of height lifts a parent (DX-WORLD3D); [5]: the reach, which
+     * the writer grows for a parent drawn larger than 1 (parentPoseList.js writeParentPoseList).
+     */
+    _parentsView(reach) {
+        const v = this._parentView;
+        v[4] = cameraHeightScaleY(this.config);
+        v[5] = +reach;
+        if (this.skipCull) {
+            v[0] = -INF;
+            v[1] = -INF;
+            v[2] = INF;
+            v[3] = INF;
+            return;
+        }
+        const cb = this._cameraBounds;
+        const zoom = cb.zoom;
+        const half = +reach + 1;
+        const rot = this._frameCameraRot || 0;
+        if (rot) {
+            const rc = Math.abs(Math.cos(rot));
+            const rs = Math.abs(Math.sin(rot));
+            const marginScale = zoom < 1 ? zoom : 1;
+            const halfCw = this.canvasWidth * 0.5;
+            const halfCh = this.canvasHeight * 0.5;
+            const w = halfCw + this.canvasWidth * this.cullingRatio * marginScale;
+            const h = halfCh + this.canvasHeight * this.cullingRatio * marginScale;
+            const cx = (cb.cameraOffsetX + halfCw) / zoom;
+            const cy = (cb.cameraOffsetY + halfCh) / zoom;
+            const hx = (rc * w + rs * h) / zoom + half;
+            const hy = (rs * w + rc * h) / zoom + half;
+            v[0] = cx - hx;
+            v[1] = cy - hy;
+            v[2] = cx + hx;
+            v[3] = cy + hy;
+            return;
+        }
+        v[0] = (cb.minX + cb.cameraOffsetX) / zoom - half;
+        v[1] = (cb.minY + cb.cameraOffsetY) / zoom - half;
+        v[2] = (cb.maxX + cb.cameraOffsetX) / zoom + half;
+        v[3] = (cb.maxY + cb.cameraOffsetY) / zoom + half;
+    }
+
+    /** DX-GPUDECO. The columns the parents' writer reads, this scene's (a component it does not pool: never active). */
+    _parentColumns() {
+        const c = this._parentCols;
+        const none = this._parentNone;
+        c.tActive = Transform.active;
+        c.tx = Transform.x;
+        c.ty = Transform.y;
+        c.tz = Transform.z;
+        c.sActive = SpriteRenderer.active || none;
+        c.sScaleX = SpriteRenderer.scaleX || EMPTY_F32;
+        c.sScaleY = SpriteRenderer.scaleY || EMPTY_F32;
+        c.lpActive = LpcAnimComponent.active || none;
+        c.lpScaleX = LpcAnimComponent.scaleX || EMPTY_F32;
+        c.lpScaleY = LpcAnimComponent.scaleY || EMPTY_F32;
+        c.aaActive = AdobeAnimComponent.active || none;
+        c.aaScaleX = AdobeAnimComponent.scaleX || EMPTY_F32;
+        c.aaScaleY = AdobeAnimComponent.scaleY || EMPTY_F32;
+        return c;
+    }
+
+    /**
+     * DX-GPUDECO. Parent `p`'s drawn pose and key for its list (writeParentPoseList's source): out[0] the key its sprite
+     * sorts at and out[6] its sort line (_storeAttachedParentKey: N-110, N-450), out[1..4] and out[5] (its z) the drawn
+     * pose it was worked out on (N-678 _drawnPose: the pose its sprite was collected at this frame, else _displayPose).
+     */
+    _storeParentPose(p, out) {
+        const key = PARENT_SORT_KEY;
+        this._storeAttachedParentKey(p, key);
+        const pose = this._drawnPoseOut;
+        out[0] = key[0];
+        out[1] = pose[0];
+        out[2] = pose[1];
+        out[3] = pose[2];
+        out[4] = pose[3];
+        out[5] = pose[4];
+        out[6] = key[1];
     }
 
     /**
@@ -3176,15 +2252,15 @@ class PreRenderWorker extends AbstractWorker {
                         if (type === 6 || (Layer._ySorting && Layer._ySorting[layerId])) {
                             this._storeEntitySortY(type, index, pose, collector.y, wi);
                         }
-                    } else if (type === 2) {
-                        const pose = this._displayPoseOut;
-                        this._decorationWorldXY(index, pose);
+                    } else if (type === 3) {
+                        // N-678: a halo stands where its light's entity is drawn this frame (preRenderEmit.c glow_row).
+                        const pose = this._drawnPoseOut;
+                        this._drawnPose(index, pose);
                         collector.stashX[wi] = pose[0];
                         collector.stashY[wi] = pose[1];
-                        collector.stashRotC[wi] = DecorationComponent.rotC[index];
-                        collector.stashRotS[wi] = DecorationComponent.rotS[index];
-                        collector.stashZ[wi] = this._decorationZ(index);
-                        DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
+                        collector.stashRotC[wi] = pose[2];
+                        collector.stashRotS[wi] = pose[3];
+                        collector.stashZ[wi] = pose[4];
                     }
                     collector.type[wi] = type;
                     collector.index[wi] = index;
@@ -3219,16 +2295,16 @@ class PreRenderWorker extends AbstractWorker {
             if (type === 6 || this._entitySortY) {
                 this._storeEntitySortY(type, index, pose, this._renderableY, writeIdx);
             }
-        } else if (type === 2) {
-            const pose = this._displayPoseOut;
-            this._decorationWorldXY(index, pose);
+        } else if (type === 3) {
+            // N-678: a halo stands where its light's entity is drawn this frame, its sprite's collected pose
+            // (_drawnPose), which the emit reads from this row (preRenderEmit.c glow_row), not Transform again.
+            const pose = this._drawnPoseOut;
+            this._drawnPose(index, pose);
             this._collectPx[writeIdx] = pose[0];
             this._collectPy[writeIdx] = pose[1];
-            this._collectRotC[writeIdx] = DecorationComponent.rotC[index];
-            this._collectRotS[writeIdx] = DecorationComponent.rotS[index];
-            this._collectZ[writeIdx] = this._decorationZ(index);
-            // N-450: the painter's foot, from where it is drawn (the depth programs stand it there).
-            DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
+            this._collectRotC[writeIdx] = pose[2];
+            this._collectRotS[writeIdx] = pose[3];
+            this._collectZ[writeIdx] = pose[4];
         }
         this._renderableCount = writeIdx + 1;
     }
@@ -3489,39 +2565,6 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * World xy for a decoration slot. Parented: compose from parent published pose + local.
-     * Writes x/y into out; facing left to DecorationComponent.rotC/rotS by caller.
-     */
-    _decorationWorldXY(decoIdx, out) {
-        const p = DecorationComponent.parentEntityIndex[decoIdx];
-        const ox = DecorationComponent.offsetX[decoIdx];
-        const oy = DecorationComponent.offsetY[decoIdx];
-        if (p !== this._noParent && Transform.active?.[p]) {
-            this._displayPose(p, out);
-            const lx = DecorationComponent.localX[decoIdx];
-            const ly = DecorationComponent.localY[decoIdx];
-            if (DecorationComponent.inheritParentRotation[decoIdx]) {
-                const c = out[2];
-                const s = out[3];
-                out[0] += c * lx - s * ly + ox;
-                out[1] += s * lx + c * ly + oy;
-            } else {
-                out[0] += lx + ox;
-                out[1] += ly + oy;
-            }
-            return;
-        }
-        out[0] = DecorationComponent.x[decoIdx] + ox;
-        out[1] = DecorationComponent.y[decoIdx] + oy;
-    }
-
-    /** DX-WORLD3D: a decoration's height above the floor: its parent's z (an attached decoration rises with it), else 0. */
-    _decorationZ(decoIdx) {
-        const p = DecorationComponent.parentEntityIndex[decoIdx];
-        return p !== this._noParent && Transform.active?.[p] ? Transform.z[p] : 0;
-    }
-
-    /**
      * lightGlow 'sorted' does not register lightGlows. Glows stay in the entity queue.
      * Add mode: a hidden lightGlows layer skips the collect.
      */
@@ -3543,7 +2586,6 @@ class PreRenderWorker extends AbstractWorker {
         }
 
         const count = this._renderableCount;
-        this._collectedRows = count;
         const hasOrder = this._queueHasOrder();
         // DX-STATICSGEN (debug checks): sprite statics changed without their marks, read before the emit takes the marks.
         const checkRows = count < this.renderQueueMaxItems ? count : this.renderQueueMaxItems;
@@ -3567,6 +2609,8 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueCount[0] = writeCount;
         this._emitWriteCount = writeCount;
         this._renderableCount = 0;
+        // N-678: the emit moved rows up over others; no row is read as an entity's drawn pose past here.
+        this._rowsIndexedTo = 0;
     }
 
     _fillEmitSource(count, maxItems, collectorY, collectorType, collectorIndex, stashX, stashY, stashRotC, stashRotS, stashZ, persist, hasOrder, ySort) {
@@ -3606,10 +2650,7 @@ class PreRenderWorker extends AbstractWorker {
         // DX-GPUANIM phase 6 step 7: set again below when this, the entities queue, leaves piece roots to the GPU.
         if (source.persist) this._emitPieceInstances = 0;
         const rqTileMode = this.renderQueueTileMode;
-        // DX-FACES: faces have no switch: once a decoration carries a normal (one atomic read a frame), decoration rows
-        // write their face in the tile offsets, so every other row must clear what a face left in its slot.
-        this._faces = this._facesWatch && DecorationPool.facesInUse();
-        const tilesDirty = rqTileMode !== null && (this._faces || this._depthFeet || this._tiledTileColumns.has(rqTileMode));
+        const tilesDirty = rqTileMode !== null && this._tiledTileColumns.has(rqTileMode);
         const writeSortKey = !!(this.renderQueueSortKey && source.hasOrder);
         const ySort = !!source.ySort;
         // -1 when off: buffer 0 is a valid persist target (it used to read as false).
@@ -3627,7 +2668,7 @@ class PreRenderWorker extends AbstractWorker {
             if (keySince === 0) {
                 // Every keyed row marked: the records read again once (as Pixi's resync requests had them), and a full
                 // emit (N-148: a persist frame keeps the rows it holds, written for another frame's marks).
-                if (!this._keyedAllMarked) bumpEmitDecorationEpoch(this._emitWasm);
+                if (!this._keyedAllMarked) bumpEmitKeyEpoch(this._emitWasm);
                 persistBuf = -1;
             }
             this._keyedAllMarked = keySince === 0;
@@ -3708,11 +2749,12 @@ class PreRenderWorker extends AbstractWorker {
             if (!persistHit) this._keyedComplete[this._queueBuf] = keySkip ? 0 : 1;
             // DX-ONEPATH: the frame two before this one when this buffer holds exactly what it held then: a persist hit of
             // sprites alone in which no sprite moved its frame, none was marked or flagged, and every word the collect and the
-            // walk wrote was the one there (b.results[6], this._collectSame), else 0. Pixi then keeps its keyed frame.
+            // walk wrote was the one there (b.results[6], this._collectSame), and (DX-GPUDECO) its parents list is word for word
+            // the one it held (this._parentsSame), else 0. Pixi then keeps its keyed frame.
             const keyFrame = (this.renderQueueFrame + 1) >>> 0;
             const same = persistHit && persistOthers === 0 && this._persistFramesMoved === 0
                 && this._persistFramesRepaired === 0 && b.results[4] === 0 && b.results[5] === 0 && b.results[6] === 0
-                && this._collectSame && keyFrame > 2;
+                && this._collectSame && this._parentsSame && keyFrame > 2;
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SAME0 + this._queueBuf, same ? keyFrame - 2 : 0);
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
             // DX-GPUANIM phase 6: whether this buffer's pieces column is written, and its roots' instances.
@@ -3738,7 +2780,7 @@ class PreRenderWorker extends AbstractWorker {
      */
     _writeEmitTable(source) {
         const b = this._emitWasm;
-        if (!b.texturesReady || !writeEmitColumns(b, this, SpriteRenderer, ShadowCaster, DecorationComponent, source)) return false;
+        if (!b.texturesReady || !writeEmitColumns(b, this, SpriteRenderer, ShadowCaster, source)) return false;
         writeEmitGlowColumns(b, LightEmitter, Transform, this._resolveBuiltinTextureId('_lightHalo'));
         // A LiquidFun row interpolates when emitSpriteQueue would: interpolatePhysicsPose, _prevLfX, _prevLfCount > idx.
         const lfPrev = this.interpolatePhysicsPose && this._prevLfX ? this._prevLfCount : 0;
@@ -3884,7 +2926,7 @@ class PreRenderWorker extends AbstractWorker {
             | (tilesDirty ? EMIT_TILES_DIRTY : 0) | (bounds ? EMIT_BOUNDS : 0)
             | (othersOnly ? EMIT_OTHERS_ONLY : 0);
         const written = b.emitRows(b.tableByte, source.count, source.maxItems, flags,
-            deltaTime / 1000, this._decorationZoomAlpha, this._zBand);
+            deltaTime / 1000, this._zBand);
         if (written === EMIT_DECLINED) return -1;
         const results = b.results;
         const u32 = b.u32;
@@ -3896,12 +2938,21 @@ class PreRenderWorker extends AbstractWorker {
         return written;
     }
 
-    /** E-112. A missing texture the kernel met, warned under the key and text the JS emit uses. */
+    /**
+     * E-112. A missing texture the kernel met, warned under the key and text the JS emit uses. N-671: a sprite with no
+     * animation is warned only when its slot is live and its sheet still has no such animation now. Logic recycles a
+     * slot while pre-render builds its frame: the collect lists the entity, the next one's spawn starts in the slot, and
+     * the kernel reads its row between setSprite's sheet and its animation (the spawn's reset, 65535). Its row drew
+     * nothing that frame, rightly; the columns read again here hold the spawn's finished pair, a good one (Predator's
+     * DropMoney named bigAtlas's 'money'), or a slot not yet active.
+     */
     _emitWarn(idx, kind) {
         if (kind === EMIT_WARN_NO_ANIM || kind === EMIT_WARN_NO_START) {
             const sheetId = SpriteRenderer.spritesheetId[idx];
             const animState = SpriteRenderer.animationState[idx];
             if (kind === EMIT_WARN_NO_ANIM) {
+                if (Transform.active[idx] !== 1 || sheetId === 0
+                    || this.proxyToGlobalAnim?.[sheetId]?.[animState] !== undefined) return;
                 this._warnMissingTexture(
                     `sprite:${sheetId}:${animState}`,
                     `[PRE_RENDER] no global anim for sheetId=${sheetId} animState=${animState} entity=${idx}; using INVALID textureId`
@@ -3915,11 +2966,7 @@ class PreRenderWorker extends AbstractWorker {
             );
             return;
         }
-        if (kind === EMIT_WARN_LF_START) {
-            this._resolveAnimFrameStart(this.liquidFun.textureId[idx], ANIM_LABEL_TAG.LIQUID_FUN);
-            return;
-        }
-        this._resolveAnimFrameStart(DecorationComponent.textureId[idx], ANIM_LABEL_TAG.DECORATION);
+        if (kind === EMIT_WARN_LF_START) this._resolveAnimFrameStart(this.liquidFun.textureId[idx], ANIM_LABEL_TAG.LIQUID_FUN);
     }
 
     /**
@@ -3998,7 +3045,7 @@ class PreRenderWorker extends AbstractWorker {
         const header = this._keyedHeader;
         const drawn = Atomics.load(header, PIXI_KEYED_HEADER.DRAWN) >>> 0;
         const keySince = drawn < keyFrame ? drawn : 0;
-        if (keySince === 0 && !this._keyedAllMarked) bumpEmitDecorationEpoch(b);
+        if (keySince === 0 && !this._keyedAllMarked) bumpEmitKeyEpoch(b);
         this._keyedAllMarked = keySince === 0;
         setEmitKeyFrames(b, keyFrame, keySince, false);
         Atomics.store(header, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
@@ -4098,181 +3145,6 @@ class PreRenderWorker extends AbstractWorker {
         opts.sortKey = null;
     }
 
-    _collectStampLights() {
-        const out = this._stampLights || (this._stampLights = []);
-        let n = 0;
-        if (!LightEmitter.active || !this._queryLightEmitter) {
-            out.length = 0;
-            return;
-        }
-        const worldX = Transform.x;
-        const worldY = Transform.y;
-        const lightEnabled = LightEmitter.active;
-        const lightRadius = LightEmitter.radius;
-        const lightCasts = LightEmitter.castShadows;
-        const lightShadowRange = LightEmitter.shadowRange;
-        // DX-CONE3D: the wedge on the floor the cone stands in (its own for a level cone, wider for one that leans).
-        const lightConeCos = LightEmitter.floorCos;
-        const lightOwnConeCos = LightEmitter.coneCos;
-        const lightConeInvSpan = LightEmitter.coneInvSpan;
-        const lightBrightness = LightEmitter.brightness;
-        const lightDirC = LightEmitter.dirC;
-        const lightDirS = LightEmitter.dirS;
-        // N-265: a light at the floor's height casts nothing into the lamps' map: it takes no tile and no slot
-        // of maxShadowCastingLights, and nothing is stamped for it.
-        const lightElevation = LightEmitter.elevation;
-        // DX-WORLD3D 1d: a source's height is its elevation over its entity's z (lampMap's tiles say the same).
-        const lightZ = Transform.z;
-        // DX-SPOT: a cone is measured on the floor (y over groundScaleY).
-        const invG = 1 / cameraFloorScaleY(this.config);
-        const offsetX = LightEmitter.offsetX;
-        const offsetY = LightEmitter.offsetY;
-        const rotC = Transform.rotC;
-        const rotS = Transform.rotS;
-        const zoom = this._frameCameraZoom || 1;
-        const camX = this._frameCameraX || 0;
-        const camY = this._frameCameraY || 0;
-        const view = viewWorldBounds(
-            zoom, camX, camY, this.canvasWidth, this.canvasHeight, this._frameCameraRot, this._worldBounds
-        );
-        const viewLeft = view.minX;
-        const viewTop = view.minY;
-        const viewRight = view.maxX;
-        const viewBottom = view.maxY;
-        // The view turns about its focus, so the sort center ignores rotation.
-        const cx = camX + this.canvasWidth / (zoom > 0 ? zoom : 1) * 0.5;
-        const cy = camY + this.canvasHeight / (zoom > 0 ? zoom : 1) * 0.5;
-        const raw = Query.queryPublishedFrame(this._queryLightEmitter) === -1
-            ? EMPTY_OWNED_IDS
-            : Query.queryActiveEntities(this._queryLightEmitter);
-        for (let i = 0; i < raw.length; i++) {
-            const id = raw[i];
-            if (!lightEnabled[id] || !lightCasts[id]) continue;
-            const influence = lightRadius[id];
-            if (!(influence > 0)) continue;
-            if (!(lightElevation[id] + lightZ[id] > 0)) continue;
-            // E-531: a light at brightness 0 is off (its shadow's strength is its brightness, below): no tile in the
-            // lamps' map, no slot of maxShadowCastingLights, nothing stamped. A lamp a game dims by day costs nothing.
-            if (lightBrightness[id] === 0) continue;
-            const ox = offsetX[id];
-            const oy = offsetY[id];
-            const x = worldX[id] + ox * rotC[id] - oy * rotS[id];
-            const y = worldY[id] + ox * rotS[id] + oy * rotC[id];
-            // DX-LIGHTAPI: how far its shadows reach (0: its radius).
-            const shadowRange = lightShadowRange[id];
-            const range = shadowRange > 0 ? shadowRange : influence;
-            // E-518: a light's shadows end at min(shadowRange, radius) in both modes (the stamp's casters and the lamps'
-            // tile), so a light whose shadow disc misses the view takes no slot of maxShadowCastingLights: a headlight
-            // 900 px off screen with a 160 px reach no longer takes a street lamp's shadows. Its light is drawn either way.
-            const reach = range < influence ? range : influence;
-            if (
-                x + reach < viewLeft ||
-                x - reach > viewRight ||
-                y + reach < viewTop ||
-                y - reach > viewBottom
-            ) {
-                continue;
-            }
-            const dx = x - cx;
-            const dy = y - cy;
-            const slot = out[n];
-            if (!slot) break;
-            slot.id = id;
-            slot.x = x;
-            slot.y = y;
-            // The falloff's I = (radius / 10)², divided so a whole radius gives it exactly.
-            slot.intensity = (influence * influence) / 100;
-            slot.rangeSq = range * range;
-            slot.sqrtI = influence / 10;
-            slot.distSq = dx * dx + dy * dy;
-            slot.maxShadows = 0;
-            const coneCos = lightConeCos[id];
-            if (coneCos > -1) {
-                // The entity's facing turns the light's own direction; on the floor, unit length; its y over groundScaleY
-                // too, so the stamp's dot product takes world offsets.
-                const dc = lightDirC[id];
-                const ds = lightDirS[id];
-                const wx = rotC[id] * dc - rotS[id] * ds;
-                const wy = (rotS[id] * dc + rotC[id] * ds) * invG;
-                const len = Math.sqrt(wx * wx + wy * wy);
-                slot.coneDirX = len > 0 ? wx / len : 1;
-                slot.coneDirYW = len > 0 ? (wy / len) * invG : 0;
-                slot.coneCos = coneCos;
-                // A leaning cone's wedge has no soft edge of its own: what stands in it casts whole (the light pass cuts it).
-                slot.coneInvSpan = coneCos === lightOwnConeCos[id] ? lightConeInvSpan[id] : CONE_HARD_INV_SPAN;
-            } else {
-                slot.coneDirX = 1;
-                slot.coneDirYW = 0;
-                slot.coneCos = -2;
-                slot.coneInvSpan = 0;
-            }
-            slot.invG2 = invG * invG;
-            const brightness = lightBrightness[id];
-            slot.shade = brightness < 1 ? brightness : 1;
-            slot.fade = 1;
-            n++;
-        }
-        this._stampLightCount = n;
-        // OL-5: ordered, and faded at the cut, without a sun caster too: each one kept takes a tile of the lamps' map,
-        // where the volumes are drawn. N-212: the kept lights near the cut fade their shadows out rather than pop.
-        this._sortPrefix(out, n, this._stampLightCmp);
-        fadeStampLightsAtCut(out, n, this.maxShadowCastingLights | 0);
-    }
-
-    _sortPrefix(arr, count, compare) {
-        // arr.length is read before the loops on purpose: V8 then checks the array there, not at every item (without it
-        // the sorted cases of sortPrefixMicrobench were 5 to 11 % slower).
-        const n = Math.min(count | 0, arr.length);
-        if (n <= 1) return;
-        // Not Array.prototype.sort, even for a list that fills its array (every light visible at the light cap): with
-        // a comparator V8 copied the array to sort it, 84 KB/s of garbage in flashlightStressScene at 360 lights, and
-        // took 2 to 6 times as long as the path below (sortPrefixMicrobench's full cases).
-        // Slots at n and past it are pooled and must stay put. Insertion sort costs ~n on a nearly
-        // sorted list (lights spawned in rows: 3.4 µs at 360) and n²/4 moves on
-        // one far from sorted (moving lights in entity order: 54 µs at 360).
-        // Past SORT_PREFIX_INSERTION_MAX it gets a budget of 16 moves per item;
-        // a list that spends it finishes in a merge sort through a scratch kept
-        // across frames, grown and never reallocated per frame (E-08).
-        const budget = n > SORT_PREFIX_INSERTION_MAX ? n * 16 : Infinity;
-        let moves = 0;
-        for (let i = 1; i < n; i++) {
-            const item = arr[i];
-            let j = i - 1;
-            while (j >= 0 && compare(arr[j], item) > 0) {
-                arr[j + 1] = arr[j];
-                j--;
-            }
-            arr[j + 1] = item;
-            moves += i - 1 - j;
-            if (moves > budget) {
-                let tmp = this._sortPrefixTmp;
-                if (!tmp || tmp.length < n) {
-                    let cap = tmp ? tmp.length : SORT_PREFIX_INSERTION_MAX * 2;
-                    while (cap < n) cap *= 2;
-                    tmp = this._sortPrefixTmp = new Array(cap);
-                }
-                mergeSortPrefix(arr, tmp, n, compare);
-                return;
-            }
-        }
-    }
-
-    /**
-     * E-191 step 2, DX-ONEPATH step 2: whether the sun's and the lamps' rows may go as keyed caster rows: Pixi's shadow
-     * maps draw them (its keyed header's LIVE word, registered at load: instancedSpriteBatch.js registerKeyedCasters).
-     * DX-ONEPATH 4b: until then a frame sends no caster rows (_packGpuSun).
-     * Pixi uploads a queue frame's statics before it draws that frame's casters, so the rows read their own frame's
-     * statics; a frame it keeps from before casts from the statics it holds. (The word was the frame of Pixi's last keyed
-     * upload, read within two frames of the one written: it covered the split frames and the loss check's pause, both
-     * gone, and a stretch of kept frames sent the casters to the full rows and the piece roots to the CPU.) DX-ONEPATH
-     * item 4: a caster's own way (DX-CASTER's kinds, N-188's frame of its own, a corrected base) goes by key too
-     * (_casterWaysFor), so it no longer takes the full rows.
-     */
-    _keyedCastersLive() {
-        if (!this._keyedFrames || this._keyedKeyBase <= 0) return false;
-        return Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.LIVE) !== 0;
-    }
-
     /**
      * DX-GPUANIM phase 6 step 7: whether this frame's piece roots may go to the GPU as far as the shadows go: no shadow reads
      * the queue's rows, or the sun's rows will be keyed caster rows (_packGpuSun tries the keyed scan, which sends a root as
@@ -4283,7 +3155,7 @@ class PreRenderWorker extends AbstractWorker {
     _piecesCastKeyed() {
         const caps = this.gpuQueueCaps;
         if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) return true;
-        return this._keyedCastersLive();
+        return keyedCastersLive(this._keyedFrames, this._keyedKeyBase, this._keyedHeader);
     }
 
     /**
@@ -4309,462 +3181,6 @@ class PreRenderWorker extends AbstractWorker {
             + `says ${Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.PIECES)} piece clips (this registry has `
             + `${this._emitPieceClips})${this._piecesCastKeyed() ? '' : ' and its shadow maps registered no keyed casters'}. `
             + 'Both are said at load: this is an engine bug, report it.');
-    }
-
-    /**
-     * DX-ONEPATH item 4: the keyed caster scan's records for this frame (packKeyedCastersScanWasm's `ways`): ShadowCaster's
-     * columns, DirectionalSprite's for a fixed card's axis, SpriteRenderer's sheet and the sun frames' sheet table when it
-     * holds this scene's tables (syncKeyedSunTables writes each direction's axis code there; else the facing gives it),
-     * the scan's number, the frame whose records Pixi last took (the keyed header's WAYS_DRAWN: every record that moved
-     * after it is listed, so a buffer Pixi skips loses none; 0 after a restart of the count) and the GPU queue buffer's
-     * update list. Null when no caster asks for its own way (the kinds and frames scan) and Pixi holds every record as
-     * the default (none held otherwise, none moved after the frame it took); while some are still to go back, every
-     * record goes as the default (`defaults`).
-     */
-    _casterWaysFor(dst) {
-        const drawn = Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.WAYS_DRAWN) >>> 0;
-        const asked = this._casterKindsOn || this._shadowFramesOn;
-        if (!asked) {
-            const region = this._gpuPackWasm ? this._gpuPackWasm.casterWays : null;
-            if (region === null) return null;
-            const B = region.block;
-            if (B[CASTER_WAYS.SET_COUNT] === 0 && B[CASTER_WAYS.MOVED] <= drawn) return null;
-        }
-        const w = this._casterWays;
-        w.defaults = !asked;
-        w.active = ShadowCaster.active;
-        w.sunKind = ShadowCaster.sunKind;
-        w.lampKind = ShadowCaster.lampKind;
-        w.orient = ShadowCaster.orient;
-        w.opacity = ShadowCaster.opacity;
-        w.baseRadius = ShadowCaster.baseRadius;
-        // DX-LATHE: setLathe({ alphaCut }), its record's CASTER_WAY_LATHE_ALPHA.
-        w.latheAlphaCut = ShadowCaster.latheAlphaCut || EMPTY_U8;
-        // setSprite({ view }): a character of layers' records carry it to the piece casts (spriteIndexed.js weedCastClip).
-        w.view = ShadowCaster.view || EMPTY_U8;
-        w.textureId = ShadowCaster.textureId;
-        w.textureScaleX = ShadowCaster.textureScaleX;
-        w.textureScaleY = ShadowCaster.textureScaleY;
-        w.textureAnchorX = ShadowCaster.textureAnchorX;
-        w.textureAnchorY = ShadowCaster.textureAnchorY;
-        w.dsActive = DirectionalSprite.active || EMPTY_U8;
-        w.dsFacing = DirectionalSprite.facing || EMPTY_F32;
-        w.dsDirection = DirectionalSprite.directionIndex || EMPTY_U16;
-        w.sheets = SpriteRenderer.spritesheetId || EMPTY_U16;
-        const region = this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null;
-        const synced = region && this._sunFrameTables !== null && region.tables === this._sunFrameTables;
-        w.sheetsByte = synced ? region.sheetsByte : 0;
-        w.sheetCount = synced ? region.sheetCount : 0;
-        w.frame = ++this._casterWaysFrame;
-        w.since = drawn < w.frame ? drawn : 0;
-        w.updates = dst.sunWays;
-        w.updated = 0;
-        return w;
-    }
-
-    _packGpuSun(dst, q) {
-        this._gpuSunKeyed = false;
-        this._gpuSunScanXY = false;
-        const caps = this.gpuQueueCaps;
-        if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) return 0;
-        const count = q.count | 0;
-        this._gpuSunWays = 0;
-        // DX-CASTER: now and then, whether any caster asks for its own way: the keyed rows' records (DX-ONEPATH item 4).
-        if (--this._casterScanTick <= 0) {
-            this._casterScanTick = 30;
-            this._casterKindsOn = !!ShadowCaster.sunKind && casterKindsInUse(
-                ShadowCaster.active, ShadowCaster.sunKind, ShadowCaster.lampKind, ShadowCaster.orient, ShadowCaster.opacity,
-                ShadowCaster.active.length, SpriteRenderer.spritesheetId || null, this._sunFrameTables,
-                ShadowCaster.baseRadius || null, ShadowCaster.view || null,
-            );
-            // N-188: whether any caster casts a frame of its own (setSprite({ frame })).
-            this._shadowFramesOn = !!ShadowCaster.textureId && casterFramesInUse(ShadowCaster.active, ShadowCaster.textureId);
-        }
-        if (count <= 0) return 0;
-        // DX-ONEPATH 4b: until Pixi's shadow maps draw keyed caster rows (its keyed header's LIVE, registered at load, before
-        // the workers start), a frame waits: no caster rows (the lamps' lights are still gathered), not the full rows. No
-        // scene's frame waits (ONE_PATH_REVIEW.md, 4b's premise).
-        if (!this._keyedCastersLive()) return 0;
-        // E-191 step 2: a pose, a key and the shadow terms a caster, for the casters the kernel finds in the queue
-        // (E-192); -1 when a caster has no entity key or the kernel cannot read a column (DX-ONEPATH 4b: the full rows
-        // that took those frames are gone; _packGpuShadows keeps last frame's shadows). DX-SHADOW3D (plan §17.2): a
-        // DirectionalSprite's row carries the frame the sun sees (its fourth float); E-372: the kernel writes it with the
-        // row (DX-ONEPATH decision 1: every row's).
-        // E-331: with the stamp kernel, the scan also writes the casters' x, y and bounds where the stamp's grid takes them.
-        const sun = this._keyedSunFrames(q);
-        const scan = this._stampScan !== null && caps.maxSun <= this._stampScan.maxSun ? this._stampScan : null;
-        // DX-ONEPATH item 4: and each caster's own way by key, listed where it moved since Pixi last took them (none
-        // while no caster asks for one and Pixi holds every record as the default).
-        const ways = this._casterWaysFor(dst);
-        const keyedN = packKeyedCastersScanWasm(this._gpuPackWasm, q, count, dst.sun, this._keyedKeyBase, caps.maxSun, sun,
-            scan, ways);
-        if (keyedN >= 0) {
-            this._gpuSunKeyed = true;
-            this._gpuSunScanXY = scan !== null;
-            // The last scan's number with records (Pixi takes each once; without records this frame, the one it has).
-            dst.sunWaysFrame[0] = this._casterWaysFrame;
-            if (ways !== null) {
-                if (ways.updated > 0) this._gpuSunWays = ways.updated;
-                else if (ways.updated < 0) this._casterWaysMissing();
-            }
-            if (sun !== null && keyedN > 0 && !sun.framed) this._keyedSunUnframed();
-            return keyedN;
-        }
-        return -1;
-    }
-
-    /**
-     * DX-ONEPATH item 4: a keyed scan that could work out no caster's record (ShadowCaster's columns outside the
-     * render-queue memory, which holds them wherever the records' region is): its casters cast their sheet's way, said once.
-     */
-    _casterWaysMissing() {
-        if (this._casterWaysWarned) return;
-        this._casterWaysWarned = true;
-        console.error('[PRE_RENDER] Keyed shadow casters without their ShadowCaster records (the columns are outside the '
-            + 'render-queue memory): kinds, opacity, own frames and bases are not drawn. This is an engine bug, report it.');
-    }
-
-    /**
-     * DX-ONEPATH 4b: a keyed caster scan that declined (a caster without an entity key, which the emit cannot make: only
-     * sprite rows and piece roots cast, keyed by their entity; or a column outside the render-queue memory): said once.
-     */
-    _keyedScanDeclined() {
-        if (this._keyedScanDeclinedWarned) return;
-        this._keyedScanDeclinedWarned = true;
-        console.error('[PRE_RENDER] The keyed caster scan declined a frame (a caster without an entity key, or a column '
-            + 'outside the render-queue memory): its shadows stay as they were. This is an engine bug, report it.');
-    }
-
-    /**
-     * DX-SHADOW3D: the frame passes' per-call part (prepareSunFrames): the angle between the camera's view (north) and
-     * the sun's (along the shadows, on the floor), and each sheet's slots and turn. A directional caster's frame is then
-     * its facing turned by that angle, its animation in that direction, the same frame of the cycle, that direction's
-     * flip (the keyed caster scan, gpuPack.c); a sheet that casts its solid keeps the camera's frame (its columns are built
-     * from it).
-     * @returns {boolean} whether the passes can run (the tables, the animation tables and the sun are there)
-     */
-    _prepareSunFrames() {
-        const tables = this._sunFrameTables;
-        const proxy = this.proxyToGlobalAnim;
-        const starts = this.animationFrameStart;
-        const counts = this.animationFrameCount;
-        if (tables === null || !DirectionalSprite.active || !proxy || !starts || !counts || !Sun.isInitialized) return false;
-        const turn = -Math.PI / 2 - Math.atan2(Sun.shadowDirY / cameraFloorScaleY(this.config), Sun.shadowDirX);
-        prepareSunFrames(tables, proxy, starts, counts, this._sunShift, this._sunShiftTurn, turn);
-        return true;
-    }
-
-    /**
-     * DX-SHADOW3D: the keyed stamp rows' frames as their lamps see them. E-370: the same pass drops the rows of each lamp's
-     * own entity. E-393: through the kernel (applyLampFramesWasm; DX-ONEPATH decision 1: every row). A call it declines
-     * is an engine bug, said once: the rows keep the sprite's own frame.
-     * @returns {boolean} whether it ran (else dropOwnKeyedStampsInto drops them)
-     */
-    _applyLampFrames(dst, stampN) {
-        const proxy = this.proxyToGlobalAnim;
-        const starts = this.animationFrameStart;
-        const counts = this.animationFrameCount;
-        if (!proxy || !starts || !counts || !this._stampLights || !dst.stampLightIdx) return false;
-        const c = this._lampCols;
-        c.active = DirectionalSprite.active;
-        c.mode = DirectionalSprite.mode;
-        c.dirs = DirectionalSprite.directionIndex;
-        c.anims = DirectionalSprite.animation;
-        c.sheets = SpriteRenderer.spritesheetId;
-        c.orients = ShadowCaster.orient || null;
-        c.kinds = ShadowCaster.lampKind || null;
-        c.views = ShadowCaster.view || null;
-        c.frames = this.entityFrameIndex || null;
-        c.aimX = DirectionalSprite.aimX;
-        c.aimY = DirectionalSprite.aimY;
-        c.facingFrom = DirectionalSprite.facingFrom;
-        c.facing = DirectionalSprite.facing;
-        const invG = 1 / cameraFloorScaleY(this.config);
-        // The lights the stamp went through (_stampAgainstSun's): its rows name no other.
-        const lightCount = Math.min(this._stampLightCount | 0, this.maxShadowCastingLights | 0);
-        if (applyLampFramesWasm(this._gpuPackWasm, dst.stamp, stampN, dst.stampLightIdx, this._stampLights, lightCount, invG,
-            this._sunFrameTables, proxy, starts, counts, c)) {
-            return true;
-        }
-        if (!this._lampFramesDeclinedWarned) {
-            this._lampFramesDeclinedWarned = true;
-            console.error('[PRE_RENDER] The lamps\' frames\' kernel declined a frame (no sun frames\' region, or a column '
-                + 'outside the render-queue memory): directional casters show the lamps their own frame. This is an engine '
-                + 'bug, report it.');
-        }
-        return false;
-    }
-
-    /**
-     * DX-SHADOW3D (plan §17.2): the sun's frames of keyed caster rows. The kernel writes a row for each queue row it finds
-     * casting (type 3 left out, a shadow height above 0), in queue order; a DirectionalSprite's row carries in its fourth
-     * float the frame the sun sees (±(textureId + 1), negative mirrored; 0 for the sprite's own), which the keyed shadow
-     * programs take instead of the sprite's own. The frame passes' per-call part runs here, before the scan
-     * (_prepareSunFrames). E-372: the scan writes the frames itself, from these columns and the tables brought to this
-     * turn in its region (syncKeyedSunTables); DX-ONEPATH decision 1: every row's.
-     * @returns {object|null} the columns for packKeyedCastersScanWasm, or null when the rows carry no frame this call
-     */
-    _keyedSunFrames(q) {
-        if (this._sunFrameTables === null || !DirectionalSprite.active || (q.count | 0) !== this._collectedRows || !q.shadowH
-            || !this._prepareSunFrames()) {
-            return null;
-        }
-        const sun = this._keyedSun;
-        sun.types = this._renderableType;
-        sun.entities = this._renderableIndex;
-        sun.active = DirectionalSprite.active;
-        sun.mode = DirectionalSprite.mode;
-        sun.dirs = DirectionalSprite.directionIndex;
-        sun.anims = DirectionalSprite.animation;
-        sun.casts = ShadowCaster.active || null;
-        sun.orients = ShadowCaster.orient || null;
-        sun.kinds = ShadowCaster.sunKind || null;
-        sun.views = ShadowCaster.view || null;
-        sun.sheets = SpriteRenderer.spritesheetId;
-        sun.frames = this.entityFrameIndex || null;
-        sun.aimX = DirectionalSprite.aimX;
-        sun.aimY = DirectionalSprite.aimY;
-        sun.facingFrom = DirectionalSprite.facingFrom;
-        sun.facing = DirectionalSprite.facing;
-        const region = this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null;
-        if (region) syncKeyedSunTables(region, this._sunFrameTables);
-        return sun;
-    }
-
-    /**
-     * E-372: a keyed caster scan that wrote no sun frame (no sun frames' region, or a column outside the render-queue
-     * memory): DX-ONEPATH decision 1, an engine bug, said once; its rows keep the sprite's own frame.
-     */
-    _keyedSunUnframed() {
-        if (this._keyedSunUnframedWarned) return;
-        this._keyedSunUnframedWarned = true;
-        console.error('[PRE_RENDER] The keyed caster scan wrote no sun frame (no sun frames\' region, or a column outside '
-            + 'the render-queue memory): directional casters show the sun their own frame. This is an engine bug, report it.');
-    }
-
-    _ensureStampScratch(sunN) {
-        const n = sunN | 0;
-        if (n > (this._gpuStampTmp ? this._gpuStampTmp.length : 0)) {
-            this._gpuStampTmp = new Uint32Array(n);
-            this._gpuStampDist = new Float32Array(n);
-            this._gpuStampOrder = new Uint32Array(n);
-        }
-        if (n > (this._gpuCasterUsed ? this._gpuCasterUsed.length : 0)) {
-            this._gpuCasterUsed = new Uint8Array(n);
-        }
-        if (n > (this._gpuKeepIdx ? this._gpuKeepIdx.length : 0)) {
-            this._gpuKeepIdx = new Uint32Array(n);
-        }
-        const maxCells = 128 * 128;
-        if (!this._stampGridCounts) {
-            this._stampGridCounts = new Int32Array(maxCells);
-            this._stampGridStarts = new Int32Array(maxCells + 1);
-        }
-        if (!this._stampGridItems || this._stampGridItems.length < n) {
-            this._stampGridItems = new Uint32Array(n);
-        }
-    }
-
-    _stampAgainstSun(dst, sun, sunN, stampBase, lightBegin, lightStride) {
-        // E-29. A SUB-TIMER of SHADOW_Q_MS, not a peer of it. `_stampAgainstSun` is
-        // reached from `_packGpuShadows`, inside the window SHADOW_Q_MS measures, so this
-        // time is already counted there. It gets its own slot because that window was the
-        // only untested-but-large phase on the critical path (E-33) and a caller had no
-        // way to tell "choosing the lights" from "stamping against them" - which are
-        // different costs with different fixes, and only one of them is a sort.
-        const detailStamp = this.collectDetailedStats;
-        const tStamp = detailStamp ? performance.now() : 0;
-        this._collectStampLights();
-        if (detailStamp) this.stampLightsTimeThisFrame = performance.now() - tStamp;
-        const lights = this._stampLights;
-        const capL = Math.min(this._stampLightCount | 0, this.maxShadowCastingLights | 0);
-        const caps = this.gpuQueueCaps;
-        const stampCap = caps ? (caps.maxStamp | 0) : 0;
-        // N-413: zoomed out, each lamp keeps fewer of its nearest casters (5 % of its pool's area in shadow-map texels, 16 at
-        // least, maxShadowsPerLight at most): what the screen shows of its shadows. The kernel fades the kept near that cut
-        // by the nearest left out, so the set changing as people walk, or as the camera zooms, does not pop (N-212).
-        const maxPL = this.maxShadowsPerLight | 0;
-        if (maxPL > 0 && capL > 0) {
-            const zoom = this._frameCameraZoom > 0 ? this._frameCameraZoom : 1;
-            const shadowRes = this.config.lighting?.shadowResolution || 0.25;
-            const texScale = zoom * shadowRes;
-            if (texScale < 0.25) {
-                const scaleSq = texScale * texScale;
-                for (let i = 0; i < capL; i++) {
-                    const L = lights[i];
-                    if (!L || !(L.rangeSq > 0)) continue;
-                    const budget = Math.max(16, (3.14159 * L.rangeSq * scaleSq * 0.05 + 0.5) | 0);
-                    L.maxShadows = budget < maxPL ? budget : maxPL;
-                }
-            }
-        }
-        this._ensureStampScratch(sunN);
-        if (!this._gpuLightVec) this._gpuLightVec = new Float32Array(4);
-
-        let spec = this._stampRangeSpec;
-        if (!spec) {
-            spec = this._stampRangeSpec = {
-                sun: null,
-                sunN: 0,
-                lights: null,
-                lightBegin: 0,
-                lightEnd: 0,
-                lightStride: 1,
-                maxPerLight: 0,
-                maxPerEntity: 0,
-                used: null,
-                tmpIdx: null,
-                dist: null,
-                order: null,
-                keepIdx: null,
-                gridCounts: null,
-                gridStarts: null,
-                gridItems: null,
-                stamp: null,
-                stampCap: 0,
-                stampBase: 0,
-                stampLightIdx: null,
-                lightVec: null,
-                scanXY: false,
-            };
-        }
-        // E-191 step 2: keyed sun rows make keyed stamp rows, their light after the caster row's seven floats (the
-        // only rows the stamp takes: shadowStampClient.js).
-        // E-331: the keyed scan wrote these rows' x, y and bounds for the stamp's grid.
-        spec.scanXY = this._gpuSunScanXY;
-        spec.sun = sun;
-        spec.sunN = sunN;
-        spec.lights = lights;
-        spec.lightBegin = lightBegin;
-        spec.lightEnd = capL;
-        spec.lightStride = lightStride;
-        spec.maxPerLight = this.maxShadowsPerLight | 0;
-        spec.maxPerEntity = this.maxShadowsPerEntity | 0;
-        spec.used = this._gpuCasterUsed;
-        spec.tmpIdx = this._gpuStampTmp;
-        spec.dist = this._gpuStampDist;
-        spec.order = this._gpuStampOrder;
-        spec.keepIdx = this._gpuKeepIdx;
-        spec.gridCounts = this._stampGridCounts;
-        spec.gridStarts = this._stampGridStarts;
-        spec.gridItems = this._stampGridItems;
-        spec.stamp = dst.stamp;
-        spec.stampCap = stampCap;
-        spec.stampBase = stampBase;
-        spec.stampLightIdx = dst.stampLightIdx;
-        spec.lightVec = this._gpuLightVec;
-
-        return this._stampRange(spec, sunN, stampBase);
-    }
-
-    /** E-114: the stamp in shadowStamp.wasm, its only stamp. Without its regions there are no sun casters. */
-    _stampRange(spec, sunN, stampBase) {
-        if (this._stampWasm === null) {
-            if ((sunN | 0) > 0) throw new Error('shadowStamp: sun casters without the stamp regions of the render-queue memory');
-            return stampBase;
-        }
-        return stampLightRangeWasm(this._stampWasm, spec);
-    }
-
-    _packGpuShadows(dst, q) {
-        const caps = this.gpuQueueCaps;
-        const res = this._gpuShadowsResult
-            || (this._gpuShadowsResult = { sun: 0, stamp: 0, keyed: false, pieces: false, stampLights: 0, ways: 0 });
-        if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) {
-            res.sun = 0;
-            res.stamp = 0;
-            res.keyed = false;
-            res.pieces = false;
-            res.stampLights = 0;
-            res.ways = 0;
-            return res;
-        }
-        // DX-LIGHTTICK: with lighting.updateInterval N above 1, the casters' rows are packed on the frames the renderer draws
-        // the shadow maps from (a frame number that is a multiple of N: lightTick.js), and on the first frame at a new N; the
-        // frames between publish the last pack again (the renderer draws no map from them unless a camera jump or a resize
-        // makes it, and then the last pack is at most N - 1 frames old).
-        const interval = LightingControl.frameInterval;
-        const frame = this.renderQueueFrame + 1;
-        const skip = interval > 1 && interval === this._shadowPackInterval && this._gpuShadowsFrom !== null
-            && frame % interval !== 0 && frame - this._shadowPackFrame < interval;
-        this._shadowPackInterval = interval;
-        if (skip) {
-            this._republishGpuShadows(dst, res);
-            return res;
-        }
-        this._shadowPackFrame = frame;
-        const sunN = this._packGpuSun(dst, q);
-        // DX-ONEPATH 4b: a keyed scan that declined (no full rows to take its frame): last frame's shadows stand, said once.
-        if (sunN < 0) {
-            this._keyedScanDeclined();
-            this._republishGpuShadows(dst, res);
-            return res;
-        }
-        const roots = this._emitPieceInstances > 0;
-        // OL-5: the shadow lights are gathered with no sun caster too: each one gathered takes a tile of the lamps' map.
-        const stamp = this._stampAgainstSun(dst, dst.sun, sunN, 0, 0, 1);
-        // DX-SHADOW3D: a lamp's silhouettes in the direction that lamp sees (the rows copied the sun's frames).
-        if (stamp > 0 && this._stampLights && dst.stampLightIdx) {
-            // A lamp is not shaded by its own entity (a car's headlights by the car); a directional caster shows it the frame
-            // it sees. A row names its entity in its key. E-370: the frames' pass drops the own rows as it goes; without it,
-            // the drop alone.
-            const framed = this._sunFrameTables !== null && !!DirectionalSprite.active && this._applyLampFrames(dst, stamp);
-            if (!framed) dropOwnKeyedStampsInto(dst.stamp, stamp, dst.stampLightIdx, this._stampLights);
-        }
-        res.sun = sunN;
-        res.stamp = stamp;
-        res.keyed = this._gpuSunKeyed;
-        // DX-GPUANIM phase 6 step 7: the rows hold piece roots' codes (GPU_FLAG_PIECE_CASTERS: Pixi expands them).
-        res.pieces = roots && this._gpuSunKeyed;
-        res.stampLights = this._writeStampLightIds(dst, stamp);
-        // DX-ONEPATH item 4: the casters' records this frame's keyed scan listed (in the buffer's sun region, after the rows).
-        res.ways = this._gpuSunKeyed ? this._gpuSunWays : 0;
-        this._gpuShadowsFrom = dst;
-        return res;
-    }
-
-    /**
-     * DX-SHADOW3D (F7): the entity of each light this frame's stamps went to, in the order a stamp row's stampLightIdx
-     * counts them (the stamp kernel's light table): a lamp's tile in the lamps' shadow map is that index. OL-5: with the
-     * lamps' map they are named in a frame without a stamp row too (a street of houses with nobody near its lamps: no
-     * lamp had a tile, and the houses cast no lamp shadow); Pixi gives them tiles then only for volumes.
-     * @returns {number} how many
-     */
-    _writeStampLightIds(dst, stampN) {
-        const ids = dst.stampLightIds;
-        if (!ids || ids.length === 0 || !this._stampLights) return 0;
-        const n = Math.min(this._stampLightCount | 0, ids.length);
-        const lights = this._stampLights;
-        for (let i = 0; i < n; i++) ids[i] = lights[i].id;
-        // N-212: and each one's fade at the cut, for its map shadow (fadeStampLightsAtCut).
-        const fades = dst.stampLightFade;
-        if (fades && fades.length >= n) for (let i = 0; i < n; i++) fades[i] = lights[i].fade;
-        return n;
-    }
-
-    /**
-     * A skipped shadow frame (lighting.updateInterval > 1) reports the last
-     * pack's counts, but the queue buffer alternates every frame: this one
-     * holds rows from an older pack, or none (interval 2 always packs into the
-     * same buffer). Copy the last pack's rows in (copyRows: a memmove, no per-frame view).
-     */
-    _republishGpuShadows(dst, res) {
-        const src = this._gpuShadowsFrom;
-        if (!src || src === dst) return;
-        let bytes = this._gpuQueueBytes;
-        if (bytes.buffer !== dst.sun.buffer) bytes = this._gpuQueueBytes = new Uint8Array(dst.sun.buffer);
-        const stampN = res.stamp | 0;
-        const lightN = res.stampLights | 0;
-        copyRows(bytes, dst.sun, src.sun, (res.sun | 0) * GPU_KEYED_CASTER_FLOATS);
-        copyRows(bytes, dst.stamp, src.stamp, stampN * GPU_KEYED_STAMP_FLOATS);
-        copyRows(bytes, dst.stampLightIdx, src.stampLightIdx, stampN);
-        copyRows(bytes, dst.stampLightIds, src.stampLightIds, lightN);
-        if (dst.stampLightFade && src.stampLightFade) copyRows(bytes, dst.stampLightFade, src.stampLightFade, lightN);
-        // DX-ONEPATH item 4: and the casters' records that pack listed, under its scan's number (Pixi takes a number once).
-        if (res.keyed) {
-            dst.sunWaysFrame[0] = src.sunWaysFrame[0];
-            copyRows(bytes, dst.sunWays, src.sunWays, (res.ways | 0) * GPU_CASTER_WAY_UPDATE_WORDS);
-        }
     }
 
     _allowGpuPainter() {
@@ -4927,524 +3343,18 @@ class PreRenderWorker extends AbstractWorker {
             if (sortDelta > 0) ms -= sortDelta;
             this.spritePackTimeThisFrame = ms > 0 ? ms : 0;
         }
-        const tShadows = detail ? performance.now() : 0;
-        const shadows = this._packGpuShadows(dst, q);
-        const counts = this._gpuCounts || (this._gpuCounts = {});
+        // LW-6: the shadow rows are the lighting worker's (a light slot of their own): this buffer's header holds the
+        // sprites' words alone.
+        const counts = this._gpuCounts || (this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 });
         counts.sprite = sprites.sprite | 0;
         counts.glow = sprites.glow | 0;
-        counts.sun = shadows.sun | 0;
-        counts.stamp = shadows.stamp | 0;
-        counts.stampLights = shadows.stampLights | 0;
-        counts.casterWays = shadows.ways | 0;
-        counts.flags = (sprites.flags | 0) | (shadows.keyed ? GPU_FLAG_KEYED_CASTERS : 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
-            (this._gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0) |
-            (shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
+        counts.flags = (sprites.flags | 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
+            (this._gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0);
         // DX-ONEPATH step 1(c): a keyed frame's updates and texture updates.
         const keyed = this._packKeyedUsed;
         counts.ixUpdates = keyed ? this._packKeyedUpdates : -1;
         counts.ixTexUpdates = keyed ? this._packKeyedTexUpdates : 0;
         writeGpuQueueHeader(dst.header, counts, counts.flags);
-        if (detail) this.shadowQTimeThisFrame = performance.now() - tShadows;
-    }
-
-    /** The visible-light lists hold n ids or more; they grow only when the scene holds more lights than ever. */
-    _growLightLists(n) {
-        let cap = this._lightPersistScratch.length || 64;
-        while (cap < n) cap *= 2;
-        this._sortedLightEntities = new Uint32Array(cap);
-        this._lightPersistScratch = new Uint32Array(cap);
-        this._lightFlashScratch = new Uint32Array(cap);
-    }
-
-    /**
-     * LightEmitter list → visibleLightsData SAB (shadows not required).
-     * Independent of the shadow casters' rows (the walls' sweep still needs this).
-     */
-    _collectVisibleLights() {
-        let lightEntities = this._sortedLightEntities;
-        let written = 0;
-
-        const lightEnabled = LightEmitter.active;
-        if (lightEnabled && this._queryLightEmitter) {
-            const worldX = Transform.x;
-            const worldY = Transform.y;
-            const offsetX = LightEmitter.offsetX;
-            const offsetY = LightEmitter.offsetY;
-            const rotC = Transform.rotC;
-            const rotS = Transform.rotS;
-            const lightRadius = LightEmitter.radius;
-            const lightBrightness = LightEmitter.brightness;
-            const flashActive = FlashComponent.active;
-            const zoom = this.cameraData ? this._frameCameraZoom : 1;
-            const camX = this.cameraData ? this._frameCameraX : 0;
-            const camY = this.cameraData ? this._frameCameraY : 0;
-            const screenBounds = this._frameCameraBoundsValid
-                ? this._cameraBounds
-                : calculateCameraScreenBounds(
-                    zoom, camX, camY, this.canvasWidth, this.canvasHeight, this.cullingRatio, this._cameraBounds,
-                    this._frameCameraRot
-                );
-            const worldBounds = screenBoundsToWorldBounds(screenBounds, 0, 0, this._worldBounds);
-            const viewMinX = worldBounds.minX;
-            const viewMaxX = worldBounds.maxX;
-            const viewMinY = worldBounds.minY;
-            const viewMaxY = worldBounds.maxY;
-
-            const lightEntitiesRaw = Query.queryPublishedFrame(this._queryLightEmitter) === -1
-                ? EMPTY_OWNED_IDS
-                : Query.queryActiveEntities(this._queryLightEmitter);
-            // Every visible light fits, past the light cap too: the full list's cut below picks the nearest of them.
-            if (this._lightPersistScratch.length < lightEntitiesRaw.length) {
-                this._growLightLists(lightEntitiesRaw.length);
-                lightEntities = this._sortedLightEntities;
-            }
-            const persistScratch = this._lightPersistScratch;
-            const flashScratch = this._lightFlashScratch;
-            let persistN = 0;
-            let flashN = 0;
-            for (let i = 0; i < lightEntitiesRaw.length; i++) {
-                const lightIdx = lightEntitiesRaw[i];
-                if (!lightEnabled[lightIdx]) continue;
-
-                const lightInfluenceR = lightRadius[lightIdx];
-                if (!(lightInfluenceR > 0)) continue;
-                // E-531: brightness 0 scales its colour to nothing; it takes no slot of the light pass or its culling.
-                if (lightBrightness[lightIdx] === 0) continue;
-
-                const ox = offsetX[lightIdx];
-                const oy = offsetY[lightIdx];
-                const lightX = worldX[lightIdx] + ox * rotC[lightIdx] - oy * rotS[lightIdx];
-                const lightY = worldY[lightIdx] + ox * rotS[lightIdx] + oy * rotC[lightIdx];
-                if (lightX + lightInfluenceR < viewMinX || lightX - lightInfluenceR > viewMaxX ||
-                    lightY + lightInfluenceR < viewMinY || lightY - lightInfluenceR > viewMaxY) {
-                    continue;
-                }
-
-                const isFlash = flashActive ? flashActive[lightIdx] === 1 : false;
-                if (isFlash) flashScratch[flashN++] = lightIdx;
-                else persistScratch[persistN++] = lightIdx;
-            }
-            const maxWrite = this.visibleLightsData
-                ? this.visibleLightsData.length - 1
-                : persistN + flashN;
-
-            if (persistN + flashN > maxWrite) {
-                // E-482: the message is built only the once it is said (a template each frame over the cap is garbage).
-                if (!this._warnedVisibleLightsCap) this._warnOnce(
-                    '_warnedVisibleLightsCap',
-                    `[PRE_RENDER] visible light list full (${maxWrite}). Increase lighting.maxLights or reduce visible lights.`
-                );
-                // N-151: keep the lights nearest the view's centre (it kept the top of the screen's), persistent first,
-                // measured from where each light is (its offset turned with the entity), as the cull above.
-                if (this._lightNearDist.length < Transform.x.length) this._lightNearDist = new Float32Array(Transform.x.length);
-                const near = this._lightNearDist;
-                const cx = (viewMinX + viewMaxX) * 0.5;
-                const cy = (viewMinY + viewMaxY) * 0.5;
-                for (let k = 0; k < persistN; k++) {
-                    const id = persistScratch[k];
-                    const dx = worldX[id] + offsetX[id] * rotC[id] - offsetY[id] * rotS[id] - cx;
-                    const dy = worldY[id] + offsetX[id] * rotS[id] + offsetY[id] * rotC[id] - cy;
-                    near[id] = dx * dx + dy * dy;
-                }
-                for (let k = 0; k < flashN; k++) {
-                    const id = flashScratch[k];
-                    const dx = worldX[id] + offsetX[id] * rotC[id] - offsetY[id] * rotS[id] - cx;
-                    const dy = worldY[id] + offsetX[id] * rotS[id] + offsetY[id] * rotC[id] - cy;
-                    near[id] = dx * dx + dy * dy;
-                }
-                LIGHT_NEAR_DIST = near;
-                this._sortPrefix(persistScratch, persistN, this._lightNearComparator);
-                this._sortPrefix(flashScratch, flashN, this._lightNearComparator);
-                const persistTake = Math.min(persistN, maxWrite);
-                for (let i = 0; i < persistTake; i++) lightEntities[written++] = persistScratch[i];
-                const flashTake = Math.min(flashN, maxWrite - written);
-                for (let i = 0; i < flashTake; i++) lightEntities[written++] = flashScratch[i];
-            } else {
-                for (let i = 0; i < persistN; i++) lightEntities[written++] = persistScratch[i];
-                for (let i = 0; i < flashN; i++) lightEntities[written++] = flashScratch[i];
-            }
-            this._sortPrefix(lightEntities, written, this._lightYComparator);
-        }
-
-        if (this.visibleLightsData) {
-            this.visibleLightsData[0] = written;
-            for (let w = 0; w < written; w++) this.visibleLightsData[1 + w] = lightEntities[w];
-        }
-    }
-
-    buildVisibilityPolygons() {
-        if (!this.visibilityPolygonsEnabled) return;
-        // W2a: the sweep runs only in visibilitySweep.wasm (close-out group B), which init binds whenever the scene has
-        // walls. The JS sweep it replaced is tests/reference/visibilitySweepJs.mjs.
-        if (this._visSweep === null) {
-            if (!this._visRefusedWarned) {
-                this._visRefusedWarned = true;
-                console.error('[PRE_RENDER] lighting.walls has no visibility sweep bound: the lamps get no row, and no wall stops them');
-            }
-            return;
-        }
-        this._buildVisibilityPolygonsSwept();
-    }
-
-    /**
-     * W2a, OL-4. The light loop: each casting lamp's walls gathered in visibilityGather.wasm (CR-38: the only gather;
-     * its JS twin is tests/reference/visibilityGatherJs.mjs) into the scratch on the visibility memory, one call a lamp for
-     * the sweep and the polar clip in visibilitySweep.wasm, and the lamp's row for the light pass from the polygon it
-     * left.
-     */
-    _buildVisibilityPolygonsSwept() {
-        // The rows this frame publishes; none until the loop writes them.
-        const rowsBuf = this._wallRowsWrite;
-        if (rowsBuf === null) return;
-        // OL-10: the frame's signature, for Pixi: its lamps in order and the signature each row was written from. Two
-        // frames that sign alike hold the same rows, and Pixi sends the second nowhere. A row written without a
-        // signature (its lamp moved, or the cache is off in a test) leaves the frame unsigned: a count, second word 0.
-        const signatureAt = this._wallSignatureAt;
-        let frameLo = 0x243f6a88;
-        let frameHi = 0x13198a2e;
-        let frameSigned = true;
-        rowsBuf.header[0] = 0;
-        // Until the loop's end says otherwise (the early returns below publish no row): unsigned.
-        this._wallFrameNonce = (this._wallFrameNonce + 1) | 0;
-        rowsBuf.header[signatureAt] = this._wallFrameNonce;
-        rowsBuf.header[signatureAt + 1] = 0;
-        const outOcc = this._vpOutOcc;
-        const wallCodes = this._wallCodes;
-        const wallOccCode = this._wallOccCode;
-        const wallCacheOn = this._wallCacheOn;
-        const rowCopies = this._wallRowCopies;
-        const rowKernelOn = this._wallRowKernelOn;
-        const vpWords = this._vpWords;
-        const polarOwner = this._vpPolarOwner;
-        const lampX = this._wallLampX;
-        const lampY = this._wallLampY;
-        const lampR = this._wallLampR;
-        const rowFloats = this._wallRowFloats;
-        const rowCap = this._wallRowVerts;
-        let rowsWritten = 0;
-
-        // Optional SoA may be absent when scene never registered LightEmitter / LightOccluder
-        if (!LightEmitter.active || !LightOccluder.active || !Collider.active) return;
-
-        const occluderBlock = LightOccluder.block;
-        const colOffX = Collider.offsetX;
-        const colOffY = Collider.offsetY;
-        const fixtureHead = ColliderFixture.head;
-        const fixtureNext = ColliderFixture.next;
-        const fixtureActiveArr = ColliderFixture.active;
-        const fixtureVertCount = ColliderFixture.vertCount;
-        const fixtureVertX = ColliderFixture.vertexX;
-        const fixtureVertY = ColliderFixture.vertexY;
-        const fixturePoolMax = ColliderFixture.maxCount | 0;
-        const fixtureRevision = ColliderFixture.revision;
-        const lightEnabled = LightEmitter.active;
-        const lightRadius = LightEmitter.radius;
-        const lightCasts = LightEmitter.castShadows;
-
-        const maxVerts = this._vpMaxVerts;
-        const maxLts = this._vpMaxLights;
-        const vertStart = this._vpVertStart;
-        const vertCountArr = this._vpVertCount;
-        const maxOccluders = this._vpMaxOccluders;
-        const outX = this._vpOutX;
-        const outY = this._vpOutY;
-        const pose = this._displayPoseOut;
-        const lightOffsetX = LightEmitter.offsetX;
-        const lightOffsetY = LightEmitter.offsetY;
-        const lightRotC = Transform.rotC;
-        const lightRotS = Transform.rotS;
-        // DX-SPOT: a cone light gathers only what can shadow its wedge (the light pass cuts the cone itself). DX-CONE3D: the
-        // wedge on the floor the cone stands in.
-        const lightConeCos = LightEmitter.floorCos;
-        const lightDirC = LightEmitter.dirC;
-        const lightDirS = LightEmitter.dirS;
-        const groundY = cameraFloorScaleY(this.config);
-        const groundInvY = 1 / groundY;
-        const sweepK = this._visSweep;
-        const sweepLight = sweepK.sweep;
-        const sweepTable = sweepK.table;
-        const sweepTableByte = sweepK.tableByte;
-        const sweepResults = sweepK.results;
-        // N-158: the sweep's and the row's doubles go to the kernel through this block, not as arguments (E-85).
-        const sweepArgs = sweepK.args;
-        // W1: solidSegments.wasm (collectSolidWasm), bound at init; the doubles go through SOLID_ARGS.
-        const collectSolid = this._visCollectSolid;
-
-        const visibleLights = this.visibleLightsData;
-        if (!visibleLights) return;
-
-        const lightCount = visibleLights[0];
-        if (lightCount === 0) return;
-
-        // W2b: each light's neighbour walk in visibilityGather.wasm when every column it reads is in the memory
-        // this frame (the published pose generations move); the compound solids come back as events, in neighbour
-        // order, and the kernel writes each packed occluder's code itself (OL-12).
-        const gk = this._visGather;
-        // CR-38: the kernel's gather is the only one (pre-render's JS gather went). A scene that lays out no gather has
-        // no wall to stop a lamp (no LightOccluder: the return above; no spatial worker: no neighbour rows), so it
-        // publishes no row. A column outside the engine memory is an engine bug, said once: no wall stops a lamp then.
-        if (gk === null) return;
-        if (!writeGatherColumns(gk, this, Grid, Transform, Collider, LightOccluder, ColliderFixture, false, this._wallOccCodeByte)) {
-            this._warnOnce(
-                '_warnedVisibilityGatherColumns',
-                '[PRE_RENDER] walls: a column the visibility gather reads is not in the engine memory, so no wall casts a shadow. This is an engine bug: please report it.'
-            );
-            return;
-        }
-        const gatherRes = gk.results;
-        const evI32 = gk.eventsI32;
-        const evF64 = gk.eventsF64;
-        // N-158: each light's doubles go to the kernel through this block, not as arguments (E-85).
-        const gatherArgs = gk.args;
-
-        // The sweep marks no seen owner (the old fan pass's self-lit fills read them).
-        sweepTable[SWEEP_OWNER_SEEN] = 0;
-        let li = 0;
-        for (; li < lightCount && rowsWritten < maxLts; li++) {
-            const lightIdx = visibleLights[1 + li];
-            if (!lightEnabled[lightIdx]) continue;
-
-            const influenceRadius = lightRadius[lightIdx];
-            if (!(influenceRadius > 0)) continue;
-            // A lamp that casts no shadow (LightEmitter.castShadows 0) gathers nothing and has no row: nothing stops it.
-            if (lightCasts[lightIdx] === 0) continue;
-
-            // Same display pose as sprites (post-step publish), not live Transform
-            this._displayPose(lightIdx, pose);
-            const ox = lightOffsetX[lightIdx];
-            const oy = lightOffsetY[lightIdx];
-            const lx = pose[0] + ox * lightRotC[lightIdx] - oy * lightRotS[lightIdx];
-            const ly = pose[1] + ox * lightRotS[lightIdx] + oy * lightRotC[lightIdx];
-            SOLID_ARGS[6] = lx;
-            SOLID_ARGS[7] = ly;
-            SOLID_ARGS[8] = influenceRadius * influenceRadius;
-            // DX-SPOT: a cone light's wedge in world space, as Pixi's cone shader sees it: the floor direction (the
-            // entity's facing turned by the light's own) turned by minus and plus the half aperture, then y times
-            // groundScaleY. e1 starts it and e2 ends it counter-clockwise, the sweep's increasing atan2.
-            const coneCos = lightConeCos[lightIdx];
-            const cone = coneCos > -1;
-            let e1x = 1;
-            let e1y = 0;
-            let e2x = 1;
-            let e2y = 0;
-            if (cone) {
-                const dc = lightDirC[lightIdx];
-                const ds = lightDirS[lightIdx];
-                const rc = lightRotC[lightIdx];
-                const rs = lightRotS[lightIdx];
-                const wx = rc * dc - rs * ds;
-                const wy = (rs * dc + rc * ds) * groundInvY;
-                const len = Math.sqrt(wx * wx + wy * wy);
-                const fx = len > 0 ? wx / len : 1;
-                const fy = len > 0 ? wy / len : 0;
-                const c2 = 1 - coneCos * coneCos;
-                const sinH = c2 > 0 ? Math.sqrt(c2) : 0;
-                e1x = fx * coneCos + fy * sinH;
-                e1y = (fy * coneCos - fx * sinH) * groundY;
-                e2x = fx * coneCos - fy * sinH;
-                e2y = (fy * coneCos + fx * sinH) * groundY;
-                const l1 = Math.sqrt(e1x * e1x + e1y * e1y);
-                const l2 = Math.sqrt(e2x * e2x + e2y * e2y);
-                e1x /= l1;
-                e1y /= l1;
-                e2x /= l2;
-                e2y /= l2;
-            }
-
-            // The bins are cleared before the light's first solid rasters; a light with none leaves them.
-            skipPolarBins();
-            let binsCleared = false;
-            gatherArgs[0] = lx;
-            gatherArgs[1] = ly;
-            gatherArgs[2] = influenceRadius;
-            gatherArgs[3] = this._poseAlpha;
-            if (cone) {
-                gatherArgs[4] = e1x;
-                gatherArgs[5] = e1y;
-                gatherArgs[6] = e2x;
-                gatherArgs[7] = e2y;
-            }
-            const occCount = cone
-                ? gk.gatherCone(gk.tableByte, lightIdx, coneCos < 0 ? 1 : 0)
-                : gk.gather(gk.tableByte, lightIdx);
-            const occluderLimitHit = gatherRes[3] !== 0;
-            const events = gatherRes[2];
-            for (let e = 0; e < events; e++) {
-                // A compound solid, the only event the kernel sends: it names the packed occluders itself.
-                const ei = e * GATHER_EVENT_I32;
-                if (evI32[ei] !== GATHER_EV_SOLID) continue;
-                const ef = e * GATHER_EVENT_F64;
-                const nIdx = evI32[ei + 1];
-                if (!binsCleared) {
-                    clearPolarBins(influenceRadius);
-                    binsCleared = true;
-                }
-                const solid = ensureCompoundSolid(
-                    nIdx,
-                    fixtureRevision ? fixtureRevision[0] : 0,
-                    fixtureHead, fixtureNext, fixtureActiveArr,
-                    fixtureVertCount, fixtureVertX, fixtureVertY,
-                    fixtureHead[nIdx], fixturePoolMax
-                );
-                SOLID_ARGS[0] = evF64[ef + 2];
-                SOLID_ARGS[1] = evF64[ef + 3];
-                SOLID_ARGS[2] = evF64[ef + 4];
-                SOLID_ARGS[3] = evF64[ef + 5];
-                SOLID_ARGS[4] = colOffX[nIdx] || 0;
-                SOLID_ARGS[5] = colOffY[nIdx] || 0;
-                collectSolid(solid, nIdx);
-            }
-
-            if (occluderLimitHit && !this._warnedVisibilityPolygonOccluderCap) {
-                this._warnOnce(
-                    '_warnedVisibilityPolygonOccluderCap',
-                    `[PRE_RENDER] visibility polygon occluder cap reached (${maxOccluders} per light). Reduce occluder density or raise the internal cap.`
-                );
-            }
-
-            // W2a: the sweep, and with compound solids in the bins the polar clip, in one call on the memory the gather
-            // above packed (the _vp* scratch are its views).
-            const polarActive = polarBinsActive();
-            // OL-9: this lamp's signature, once taken (0 and 0: not taken, and a row written under it is never kept).
-            let rowSigLo = 0;
-            let rowSigHi = 0;
-            // OL-4: a lamp with nothing in reach gets no row (nothing stops it), and with no row to write, no sweep.
-            if (!(occCount > 0 || polarActive)) continue;
-            if (wallCacheOn) {
-                if (lampX[lightIdx] === lx && lampY[lightIdx] === ly && lampR[lightIdx] === influenceRadius) {
-                    // OL-9: a lamp that stands where it stood. If the row it left in this buffer was written from the
-                    // same inputs, and no row written since took its place, it is this frame's row: no sweep.
-                    WALL_SIG_F64[0] = lx;
-                    WALL_SIG_F64[1] = ly;
-                    WALL_SIG_F64[2] = influenceRadius;
-                    WALL_SIG_F64[3] = groundInvY;
-                    wallInputsSignature(vpWords, vertCountArr, vertStart, occCount, wallOccCode, polarActive, polarOwner,
-                        occluderBlock || null, POLAR_BINS);
-                    rowSigLo = WALL_SIG[0];
-                    rowSigHi = WALL_SIG[1];
-                    const at = rowsBuf.place[lightIdx];
-                    if (at >= rowsWritten && rowsBuf.sigLo[lightIdx] === rowSigLo && rowsBuf.sigHi[lightIdx] === rowSigHi) {
-                        if (at > rowsWritten) {
-                            // The rows before it are fewer this frame: it moves down, its own floats alone.
-                            const from = at * rowFloats;
-                            rowsBuf.f32.copyWithin(rowsWritten * rowFloats, from, from + 4 * (WALL_VERT0 + rowsBuf.f32[from] + 1));
-                        }
-                        const was = rowsBuf.lampAt[rowsWritten];
-                        if (was !== lightIdx && was >= 0 && rowsBuf.place[was] === rowsWritten) rowsBuf.place[was] = -1;
-                        rowsBuf.lampAt[rowsWritten] = lightIdx;
-                        rowsBuf.place[lightIdx] = rowsWritten;
-                        rowsBuf.header[1 + rowsWritten] = lightIdx;
-                        frameLo = Math.imul(frameLo ^ lightIdx, 0x9e3779b1);
-                        frameLo = Math.imul(frameLo ^ (frameLo >>> 15) ^ rowSigLo, 0x9e3779b1);
-                        frameHi = Math.imul(((frameHi << 5) | (frameHi >>> 27)) ^ rowSigHi ^ lightIdx, 0x85ebca77);
-                        rowsWritten++;
-                        continue;
-                    }
-                } else {
-                    lampX[lightIdx] = lx;
-                    lampY[lightIdx] = ly;
-                    lampR[lightIdx] = influenceRadius;
-                }
-            }
-            sweepArgs[0] = lx;
-            sweepArgs[1] = ly;
-            sweepArgs[2] = influenceRadius;
-            const vertCount = sweepLight(sweepTableByte, occCount, polarActive);
-            // A light the sweep gave up on (its event or active cap): the JS sweep's warning, once.
-            if (sweepResults[SWEEP_R_SEEN_VALID] === 0) {
-                warnSweepOverflow(sweepResults[SWEEP_R_EVENT_OVERFLOW] !== 0, occCount);
-            }
-            // OL-4: the lamp's row for the light pass, from the polygon as the sweep left it (a cone's whole turn: the
-            // light pass cuts the cone itself). A lamp with nothing in reach gets no row: nothing stops it.
-            if (rowKernelOn && vertCount >= 3 && !polarActive && vertCount <= rowCap) {
-                // OL-11: the kernel writes the row from the polygon it just left (no compound solid in reach: its
-                // vertices name occluders of the list, whose codes are in the memory), and the row's floats go to
-                // the frame's buffer in one copy.
-                sweepArgs[3] = groundInvY;
-                const used = sweepK.row(sweepTableByte, vertCount);
-                let c = 0;
-                while (rowCopies[c].length < used) c++;
-                rowsBuf.f32.set(rowCopies[c], rowsWritten * rowFloats);
-                const was = rowsBuf.lampAt[rowsWritten];
-                if (was !== lightIdx && was >= 0 && rowsBuf.place[was] === rowsWritten) rowsBuf.place[was] = -1;
-                rowsBuf.lampAt[rowsWritten] = lightIdx;
-                rowsBuf.place[lightIdx] = rowsWritten;
-                rowsBuf.sigLo[lightIdx] = rowSigLo;
-                rowsBuf.sigHi[lightIdx] = rowSigHi;
-                rowsBuf.header[1 + rowsWritten] = lightIdx;
-                if (rowSigHi === 0) {
-                    frameSigned = false;
-                } else {
-                    frameLo = Math.imul(frameLo ^ lightIdx, 0x9e3779b1);
-                    frameLo = Math.imul(frameLo ^ (frameLo >>> 15) ^ rowSigLo, 0x9e3779b1);
-                    frameHi = Math.imul(((frameHi << 5) | (frameHi >>> 27)) ^ rowSigHi ^ lightIdx, 0x85ebca77);
-                }
-                rowsWritten++;
-            } else if (vertCount >= 3) {
-                // A compound solid in reach (a vertex may name its entity, which the kernel cannot look up), or more
-                // vertices than a row holds: the row written here.
-                let rowVerts = vertCount < maxVerts ? vertCount : maxVerts;
-                if (rowVerts > rowCap) {
-                    // More vertices than a row holds (WALL_ROW_MAX_VERTS): one in every few, in place (the sweep's
-                    // scratch is this light's alone). The shadows' edges are then chords of the polygon's.
-                    const every = Math.ceil(rowVerts / rowCap);
-                    let kept = 0;
-                    for (let v = 0; v < rowVerts; v += every) {
-                        outX[kept] = outX[v];
-                        outY[kept] = outY[v];
-                        outOcc[kept] = outOcc[v];
-                        kept++;
-                    }
-                    rowVerts = kept;
-                }
-                for (let v = 0; v < rowVerts; v++) {
-                    const hit = outOcc[v];
-                    let code = 0;
-                    if (hit >= 0) {
-                        // A packed occluder, by its place in the list.
-                        code = wallOccCode[hit];
-                    } else if (hit !== -1) {
-                        // A compound solid's boundary names its entity.
-                        const wall = -2 - hit;
-                        code = wallEdgeCode(gbufIdLow(wall), occluderBlock[wall]);
-                    }
-                    wallCodes[v] = code;
-                }
-                WALL_ROW_ARGS[0] = lx;
-                WALL_ROW_ARGS[1] = ly;
-                WALL_ROW_ARGS[2] = groundInvY;
-                writeWallRow(rowsBuf.f32, rowsWritten * rowFloats, outX, outY, wallCodes, rowVerts);
-                // OL-9: the row's place and what it was written from; the lamp whose row stood here has none now.
-                const was = rowsBuf.lampAt[rowsWritten];
-                if (was !== lightIdx && was >= 0 && rowsBuf.place[was] === rowsWritten) rowsBuf.place[was] = -1;
-                rowsBuf.lampAt[rowsWritten] = lightIdx;
-                rowsBuf.place[lightIdx] = rowsWritten;
-                rowsBuf.sigLo[lightIdx] = rowSigLo;
-                rowsBuf.sigHi[lightIdx] = rowSigHi;
-                rowsBuf.header[1 + rowsWritten] = lightIdx;
-                if (rowSigHi === 0) {
-                    frameSigned = false;
-                } else {
-                    frameLo = Math.imul(frameLo ^ lightIdx, 0x9e3779b1);
-                    frameLo = Math.imul(frameLo ^ (frameLo >>> 15) ^ rowSigLo, 0x9e3779b1);
-                    frameHi = Math.imul(((frameHi << 5) | (frameHi >>> 27)) ^ rowSigHi ^ lightIdx, 0x85ebca77);
-                }
-                rowsWritten++;
-            }
-        }
-
-        rowsBuf.header[0] = rowsWritten;
-        if (li < lightCount && !this._warnedVisibilityPolygonLightCap) {
-            // The rows ran out with lamps left: those get none, and no wall stops them this frame.
-            this._warnOnce(
-                '_warnedVisibilityPolygonLightCap',
-                `[PRE_RENDER] walls: every row is taken (${maxLts}, lighting.maxLights) and lamps are left without one: no wall stops them. Raise lighting.maxLights or have fewer lamps with walls in view.`
-            );
-        }
-        if (frameSigned) {
-            rowsBuf.header[signatureAt] = frameLo ^ rowsWritten;
-            rowsBuf.header[signatureAt + 1] = frameHi | 1;
-        }
     }
 
     /**
@@ -5460,16 +3370,12 @@ class PreRenderWorker extends AbstractWorker {
             if (this.collectDetailedStats) this.stats[PRE_RENDER_STATS.SKIPPED_FRAMES] = 1;
             return;
         }
-        // WAIT_MS: E-198's wait for this vsync's pose (the backpressure skip is counted as SKIPPED_FRAMES).
-        const own = this.stepTimeThisFrame - waitMeterMs();
-        if (own > 0) this._poseWaitStepMs = this._poseWaitStepMs === this._poseWaitStepMs ? this._poseWaitStepMs * 0.9 + own * 0.1 : own;
         this._writeFrameMeters(PRE_RENDER_STATS);
         this.stats[PRE_RENDER_STATS.VISIBLE_ENTITIES] = this.visibleEntitiesCount;
         // M1: a load key of the A/B gate, so it is published with detail off too.
         this.stats[PRE_RENDER_STATS.RENDER_QUEUE_SIZE] = this.renderQueueCount ? this.renderQueueCount[0] : 0;
         if (!this.collectDetailedStats) return;
         this.stats[PRE_RENDER_STATS.VISIBLE_PARTICLES] = this.visibleParticlesCount;
-        this.stats[PRE_RENDER_STATS.VISIBLE_DECORATIONS] = this.visibleDecorationsCount;
         this.stats[PRE_RENDER_STATS.SHADOWS_UPDATED] = this.shadowsUpdatedThisFrame;
         this.stats[PRE_RENDER_STATS.MSG_MS] = this.messageTimeThisFrame;
         this.stats[PRE_RENDER_STATS.SKIPPED_FRAMES] = this.skippedFramesThisFrame;
@@ -5478,11 +3384,6 @@ class PreRenderWorker extends AbstractWorker {
         this.stats[PRE_RENDER_STATS.EMIT_MS] = this.emitTimeThisFrame;
         this.stats[PRE_RENDER_STATS.CUSTOM_LAYER_MS] = this.customLayerTimeThisFrame;
         this.stats[PRE_RENDER_STATS.SPRITE_PACK_MS] = this.spritePackTimeThisFrame;
-        this.stats[PRE_RENDER_STATS.SHADOW_Q_MS] = this.shadowQTimeThisFrame;
-        // E-29. STAMP_LIGHTS_MS is contained in SHADOW_Q_MS above; do not add them.
-        this.stats[PRE_RENDER_STATS.STAMP_LIGHTS_MS] = this.stampLightsTimeThisFrame;
-        this.stats[PRE_RENDER_STATS.VISIBLE_LIGHTS_MS] = this.visibleLightsTimeThisFrame;
-        this.stats[PRE_RENDER_STATS.VISIBILITY_MS] = this.visibilityTimeThisFrame;
         this.stats[PRE_RENDER_STATS.ADOBE_MS] = this.adobeTimeThisFrame;
     }
 }

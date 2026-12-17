@@ -1,8 +1,7 @@
 // E-650 step 3: spawnMany, despawnMany and an entity's attached decorations go as batches (their slots popped in one go,
 // each lock taken once a chunk). Two runs of the same random game on fresh pools, one through the one-by-one calls
 // (spawn, despawn, each attached one despawned alone) and one through the batches, must leave the pool bit-identical:
-// the columns, the active list and its rows, the free list, the grid's links, the list header and the change ring's
-// records. Both slot widths; chunks past 1 024; the pool running out mid-batch; ids not live, repeated and out of range.
+// the columns, the active list and its rows, the free list, the grid's links and the list header. Both slot widths; chunks past 1 024; the pool running out mid-batch; ids not live, repeated and out of range.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -18,7 +17,7 @@ import { buildPoolScene } from '../helpers/poolScene.mjs';
 
 const D = DecorationComponent;
 const PARENTS = 16;
-const COLUMNS = ['x', 'y', 'scaleX', 'scaleY', 'rotC', 'rotS', 'alpha', 'tint', 'anchorX', 'anchorY', 'textureId', 'sway',
+const COLUMNS = ['x', 'y', 'scaleX', 'scaleY', 'baseRotC', 'baseRotS', 'alpha', 'tint', 'anchorX', 'anchorY', 'textureId', 'sway',
   'swayAmplitude', 'parentEntityIndex', 'localX', 'localY', 'active', 'generation', 'listPos', 'innerZ', 'sortOffsetY'];
 
 function snapshot(scene) {
@@ -27,7 +26,6 @@ function snapshot(scene) {
   for (const c of COLUMNS) if (D[c]) out[c] = Array.from(D[c]);
   out.list = Array.from(DecorationPool.activeDecorationsData);
   out.header = Array.from(DecorationPool._activeListLock);
-  out.ring = Array.from(DecorationPool._listRing);
   // The free list as its chain from the head (the head word's tag counts CAS operations: a batch pop is one).
   const wide = DecorationPool.maxCount > 65535;
   const mask = wide ? FL4_INDEX_MASK : 0xffff;
@@ -52,15 +50,14 @@ function play(scene, batch, seed, n) {
       ? { count, parent: p, localX: { min: -30, max: 30 }, localY: -5, sway: rnd() < 0.5 }
       : { count, x: { min: -200, max: 8200 }, y: { min: -200, max: 6200 }, sway: rnd() < 0.5, alpha: { min: 0.2, max: 1 } };
     let made = 0;
+    // DX-GPUDECO: an attached burst stops where its parent's attachment row is full (the spawns list them there); a
+    // spawn that returns -1 has said why (a full pool or a full row).
     if (batch) made = DecorationPool.spawnMany(config);
-    else for (let k = 0; k < count; k++) { if (DecorationPool.spawn(config) < 0) { console.warn('DecorationPool: No free slots available'); break; } made++; }
+    else for (let k = 0; k < count; k++) { if (DecorationPool.spawn(config) < 0) break; made++; }
     // The slots it took are the list's last `made` rows.
     const data = DecorationPool.activeDecorationsData;
-    for (let k = data[0] - made; k < data[0]; k++) {
-      const i = data[1 + k];
-      live.push(i);
-      if (attached) DecorationPool.pushAttached(p, i);
-    }
+    for (let k = data[0] - made; k < data[0]; k++) live.push(data[1 + k]);
+    if (attached) assert.ok(DecorationPool.getAttachedCount(p) <= 64, 'no more than its row');
   };
   const ids = new Int32Array(4096);
   for (let round = 0; round < 40; round++) {
@@ -99,6 +96,8 @@ function clearAttachedOneByOne(p) {
   const row = p * maxA;
   const c = countArr[p];
   countArr[p] = 0;
+  // DX-GPUDECO: a parent no more (the parents epoch, as the batch moves it).
+  if (c > 0) DecorationPool._countParentsChange();
   for (let k = 0; k < c; k++) {
     const d = idxArr[row + k];
     idxArr[row + k] = 0;

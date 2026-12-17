@@ -1,9 +1,9 @@
 // The WASM shadow-caster stamp (E-76 W23, E-114): loads shadowStamp.wasm onto the render-queue memory and runs
 // the stamp there with the bits of the JS one it replaced (stampLightRange, now tests/reference/shadowStamp.mjs). The
-// sun rows and the stamp output are the GPU queue's regions of that memory, and the scratch and a light table are
-// its stamp regions (renderQueueMemoryRegions). It is pre-render's only stamp: a call it cannot take (an array
+// sun rows and the stamp output are a light slot's regions of that memory (LW-3), and the scratch and a light table are
+// its stamp regions (renderQueueMemoryRegions). It is the lighting worker's only stamp: a call it cannot take (an array
 // elsewhere, or more casters, lights or slots per entity than the regions were made for) is an error. It stamps the
-// rows pre-render writes, keyed caster rows (gpuQueueLayout.js GPU_KEYED_CASTER_FLOATS) into keyed stamp rows
+// rows the shadows' pack writes, keyed caster rows (gpuQueueLayout.js GPU_KEYED_CASTER_FLOATS) into keyed stamp rows
 // (GPU_KEYED_STAMP_FLOATS, the light after the caster's floats): a spec's sunFloats, stampFloats and lightFloat are
 // the JS reference's, not read here.
 
@@ -103,7 +103,7 @@ export async function bindShadowStamp(memory, stamp) {
  * the cone (its floor direction, coneCos with -2 for none, coneInvSpan), 1 / groundScaleY² (1 for a record without it) and
  * the shade (min(brightness, 1)). An empty slot gets a NaN rangeSq, which the kernel skips as the JS skips a missing light.
  * The bench harnesses write through it too (tests/bench/shadowStampKernel.mjs), so they feed the kernel what
- * pre-render does.
+ * the lighting worker does.
  * @param {Float64Array} table the light table (bindShadowStamp's `lights`)
  * @param {Array<object|null>} lights the stamp's light records
  * @param {number} count how many slots to write
@@ -137,7 +137,7 @@ export function writeStampLights(table, lights, count) {
 }
 
 /**
- * E-331: where pre-render's caster scan (gpuPackClient.js packKeyedCastersScanWasm) writes the casters' x, y and bounds
+ * E-331: where the lighting worker's caster scan (gpuPackClient.js packKeyedCastersScanWasm) writes the casters' x, y and bounds
  * for the stamp: the stamp regions' byte offsets and how many casters they hold.
  * @returns {{ xByte: number, yByte: number, boundsByte: number, maxSun: number }}
  */

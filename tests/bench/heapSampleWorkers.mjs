@@ -58,7 +58,7 @@ function parseArgs(argv) {
 
 // Runs inside each worker: the engine worker object on self and its workerIndex (the physics host has none).
 const WORKER_ID_PROBE = `(() => {
-  for (const key of ['logicWorker', 'spatialWorker', 'preRenderWorker', 'particleWorker', 'pixiRenderer']) {
+  for (const key of ['logicWorker', 'spatialWorker', 'preRenderWorker', 'lightingWorker', 'miscWorker', 'particleWorker', 'pixiRenderer']) {
     const w = self[key];
     if (w && typeof w === 'object') return { key, index: typeof w.workerIndex === 'number' ? w.workerIndex : 0 };
   }
@@ -73,7 +73,10 @@ function workerId(file, probe) {
     case 'logicWorker': return `logic${probe.index}`;
     case 'spatialWorker': return `spatial${probe.index}`;
     case 'preRenderWorker': return `preRender${probe.index}`;
-    case 'particleWorker': return 'particle';
+    case 'lightingWorker': return 'lighting';
+    case 'miscWorker': return 'misc';
+    // A revision before the misc worker's rename (workerKinds.mjs).
+    case 'particleWorker': return 'misc';
     case 'pixiRenderer': return 'renderer';
     default: return null;
   }

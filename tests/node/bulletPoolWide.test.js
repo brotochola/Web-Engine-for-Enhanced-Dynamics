@@ -1,8 +1,8 @@
 // E-129: the bullet pool sizes its slot ids from bullet.maxBullets. On a scene's shared buffers
-// (createSceneSharedBuffers, tests/helpers/bulletWorker.mjs) and a real particle worker booted on them:
+// (createSceneSharedBuffers, tests/helpers/bulletWorker.mjs) and a real misc worker booted on them:
 // - at 65 535 bullets the 16-bit free list and [count, index, ...] lists it always had, viewed as Uint16Array (the
 //   visible list in three copies since N-112);
-// - at 200 000: FL4 and u32 lists; every slot spawns once, the particle worker's tick lists all 200 000 live
+// - at 200 000: FL4 and u32 lists; every slot spawns once, the misc worker's tick lists all 200 000 live
 //   bullets (DX-GPUBULLETS: the visible list stays empty), despawned slots spawn again;
 // - past MAX_POOL_SLOTS the scene refuses the pool.
 import { test } from 'node:test';

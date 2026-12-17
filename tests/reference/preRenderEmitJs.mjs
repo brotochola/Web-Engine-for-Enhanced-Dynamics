@@ -5,12 +5,10 @@
 // _emitAdobePieces, is gone; the GPU path's root row is the kernel's alone). The kernel's parity tests compare it with them: installEmitJs puts it on a pre-render worker,
 // which then emits through this JS while its _emitWasm is null and through its kernel (its own emitSpriteQueue)
 // otherwise.
-import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
-import { depthFootCode } from './renderMathJs.mjs';
 import { SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
 import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
 import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GLOW_RADIUS_SCALE, LIGHT_GRADIENT_TEXTURE_RADIUS } from '../../src/util/utils.js';
@@ -20,7 +18,6 @@ const INVALID_TEXTURE_ID = 0xFFFFFF;
 const TILE_MODE_LOCAL = SPRITE_TILE_MODE.LOCAL;
 const ANIM_LABEL_TAG = Object.freeze({
     LIQUID_FUN: 0,
-    DECORATION: 1,
 });
 
 /** Stretch / skip tiling on non-entity queue rows (LiquidFun particles, bullets, …). */
@@ -148,20 +145,6 @@ function emitSpriteQueue(deltaTime, source) {
     const lightGlowTextureId = this._resolveBuiltinTextureId('_lightHalo');
     const whiteCircleTextureId = this._resolveBuiltinTextureId('_whiteCircle');
 
-    const decoX = DecorationComponent.x;
-    const decoY = DecorationComponent.y;
-    const decoOffsetX = DecorationComponent.offsetX;
-    const decoOffsetY = DecorationComponent.offsetY;
-    const decoScaleX = DecorationComponent.scaleX;
-    const decoScaleY = DecorationComponent.scaleY;
-    const decoRotC = DecorationComponent.rotC;
-    const decoRotS = DecorationComponent.rotS;
-    const decoAlpha = DecorationComponent.alpha;
-    const decoTint = DecorationComponent.tint;
-    const decoTextureId = DecorationComponent.textureId;
-    const decoAnchorX = DecorationComponent.anchorX;
-    const decoAnchorY = DecorationComponent.anchorY;
-
     const frameIndex = this.entityFrameIndex;
     const ref = this._emitRef;
     ref.x = rqX; ref.y = rqY; ref.scaleX = rqScaleX; ref.scaleY = rqScaleY;
@@ -174,7 +157,7 @@ function emitSpriteQueue(deltaTime, source) {
     ref.repeatX = rqRepeatX; ref.repeatY = rqRepeatY;
     ref.tileMode = rqTileMode; ref.tileOffsetU = rqTileOffsetU; ref.tileOffsetV = rqTileOffsetV;
     ref.tileMulX = rqTileMulX; ref.tileMulY = rqTileMulY;
-    const tilesDirty = rqTileMode !== null && (this._faces || this._depthFeet || this._tiledTileColumns.has(rqTileMode));
+    const tilesDirty = rqTileMode !== null && this._tiledTileColumns.has(rqTileMode);
     ref.tilesDirty = tilesDirty;
     let tiledRows = false;
     const rqShadowH = this.renderQueueShadowH;
@@ -195,6 +178,13 @@ function emitSpriteQueue(deltaTime, source) {
 
     let writeCount = 0;
     const stashPose = this._displayPoseOut;
+    // N-677: an entity whose life ended in this frame, after its number was stamped before the collect (preRenderEmit.c
+    // recycled; the kernel finds it under the keyed flag the next spawn sets, or on every row of a queue without keyed
+    // flags). Checked where Transform.lifeEnd is in the emit's memory (preRenderEmitClient.js writeEmitColumns).
+    const lifeEnd = Transform.lifeEnd;
+    const drawFrame = this._drawFrame | 0;
+    const ends = drawFrame !== 0 && lifeEnd.length > 0 && lifeEnd.length >= this.globalEntityCount && lifeEnd.buffer === rqX.buffer
+      ? lifeEnd : null;
     const writeSortKey = !!(rqSortKey && source.hasOrder);
     const ySort = !!source.ySort;
     // -1 when off: buffer 0 is a valid persist target (it used to read as false).
@@ -230,6 +220,20 @@ function emitSpriteQueue(deltaTime, source) {
         if (type === 6) continue;
 
         const out = writeCount++;
+        if (type === 0 && ends !== null && ends[idx] === drawFrame) {
+            // N-677: the row draws nothing this frame (preRenderEmit.c recycled_row).
+            if (ref.key) ref.key[out] = 0xffffffff;
+            rqAlpha[out] = 0;
+            rqScaleX[out] = 0;
+            rqScaleY[out] = 0;
+            rqX[out] = -10000;
+            rqY[out] = -10000;
+            rqZ[out] = 0;
+            rqTextureId[out] = INVALID_TEXTURE_ID;
+            if (rqType) rqType[out] = 0;
+            clearQueueShadow(ref, out);
+            continue;
+        }
         if (writeSortKey) rqSortKey[out] = sk;
         if (type !== 0) {
             if (tilesDirty) {
@@ -392,47 +396,6 @@ function emitSpriteQueue(deltaTime, source) {
             rqAnchorX[out] = 0.5;
             rqAnchorY[out] = 0.5;
             this._setQueueType(ref, out, 1, idx);
-        } else if (type === 2) {
-            // === DECORATION === (world xy + facing stashed at collect when present)
-            let decoWorldX;
-            let decoWorldY;
-            let decoRotCos;
-            let decoRotSin;
-            if (stashPx) {
-                decoWorldX = stashPx[i];
-                decoWorldY = stashPy[i];
-                decoRotCos = stashRc[i];
-                decoRotSin = stashRs[i];
-            } else {
-                this._decorationWorldXY(idx, stashPose);
-                decoWorldX = stashPose[0];
-                decoWorldY = stashPose[1];
-                decoRotCos = decoRotC[idx];
-                decoRotSin = decoRotS[idx];
-            }
-            if (this._depthFeet) {
-                // N-450: one that is no face carries its depth foot code (U 0).
-                const oct = this._faces ? DecorationComponent.faceOct[idx] : 0;
-                ref.tileOffsetU[out] = oct;
-                ref.tileOffsetV[out] = oct !== 0 ? DecorationComponent.faceZ[idx] : depthFootCode(DecorationComponent.depthFootDy[idx]);
-            } else if (this._faces) {
-                ref.tileOffsetU[out] = DecorationComponent.faceOct[idx];
-                ref.tileOffsetV[out] = DecorationComponent.faceZ[idx];
-            }
-            rqX[out] = decoWorldX;
-            rqZ[out] = stashPz ? stashPz[i] : this._decorationZ(idx);
-            rqY[out] = decoWorldY;
-            rqScaleX[out] = decoScaleX[idx];
-            rqScaleY[out] = decoScaleY[idx];
-            rqRotC[out] = decoRotCos;
-            rqRotS[out] = decoRotSin;
-            rqAlpha[out] = decoAlpha[idx] * this._decorationZoomAlpha;
-            rqTint[out] = decoTint[idx];
-            const dAnimIdx = decoTextureId[idx];
-            rqTextureId[out] = this._resolveAnimFrameStart(dAnimIdx, ANIM_LABEL_TAG.DECORATION);
-            rqAnchorX[out] = decoAnchorX[idx];
-            rqAnchorY[out] = decoAnchorY[idx];
-            this._setQueueType(ref, out, 2, idx);
         } else {
             // === LIGHT GLOW (type=3) ===
             // DX-GLOWRADIUS: its own radius, or 0.85 of the light's; an own radius is hidden under 1 px.
@@ -442,21 +405,28 @@ function emitSpriteQueue(deltaTime, source) {
             const scale = ownRadius ? glowRadius[idx] / LIGHT_GRADIENT_TEXTURE_RADIUS : wide * LIGHT_GLOW_COMPACT_SPAN;
             const glowAlpha = glowSprite[idx] * lightBrightness[idx];
             let anchorY = 0.5;
+            // N-678: where its entity is drawn this frame, the pose the collect stashed in row i (its sprite's
+            // collected pose), read before row out (which may be row i) is written.
+            const gx = stashPx ? stashPx[i] : entityX[idx];
+            const gy = stashPx ? stashPy[i] : entityY[idx];
+            const gc = stashPx ? stashRc[i] : entityRotC[idx];
+            const gs = stashPx ? stashRs[i] : entityRotS[idx];
+            const gz = stashPx ? stashPz[i] : Transform.z[idx];
 
-            if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001) {
+            if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001 || (ends !== null && ends[idx] === drawFrame)) {
                 rqAlpha[out] = 0;
                 rqScaleX[out] = 0;
                 rqScaleY[out] = 0;
                 rqX[out] = -10000;
-                rqZ[out] = Transform.z[idx];
+                rqZ[out] = gz;
                 rqY[out] = -10000;
             } else {
-                rqX[out] = entityX[idx] + lightOffsetX[idx] * entityRotC[idx] - lightOffsetY[idx] * entityRotS[idx];
-                // DX-WORLD3D 1d: the halo rises with its entity (Transform.z), as its light does.
-                rqZ[out] = Transform.z[idx];
+                rqX[out] = gx + lightOffsetX[idx] * gc - lightOffsetY[idx] * gs;
+                // DX-WORLD3D 1d: the halo rises with its entity, as its light does.
+                rqZ[out] = gz;
                 // DX-GLOWRADIUS: at its light's foot (its pixel depth is its lamp's); glowOffsetY lifts the picture
                 // through its anchor.
-                rqY[out] = entityY[idx] + lightOffsetX[idx] * entityRotS[idx] + lightOffsetY[idx] * entityRotC[idx];
+                rqY[out] = gy + lightOffsetX[idx] * gs + lightOffsetY[idx] * gc;
                 anchorY = 0.5 - (glowOffsetY[idx] || 0) / (2 * LIGHT_GRADIENT_TEXTURE_RADIUS * scale);
                 rqScaleX[out] = scale;
                 rqScaleY[out] = scale;

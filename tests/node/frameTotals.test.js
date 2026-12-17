@@ -1,14 +1,10 @@
 // The running totals the bench reads a window from exactly (HOW_WE_MEASURE "Known limits", tool 1).
 //
-// What can go wrong without a browser seeing it: the physics host's hand copy drifting from addFrame,
-// a frame counted that published no meters (pre-render's backpressure skip), the wait not subtracted
-// from the histogram, a percentile off by a bin.
+// What can go wrong without a browser seeing it: a frame counted that published no meters (pre-render's backpressure
+// skip), the wait not subtracted from the histogram, a percentile off by a bin.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import {
   HEADER_BYTES,
@@ -30,42 +26,12 @@ import { SLOT_COUNT, frameClockSlot } from '../../src/util/frameClock.js';
 import { PRE_RENDER_STATS, SPATIAL_STATS } from '../../src/util/workersUtils.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-
 test('layout: one slot per frame clock slot, each on its own cache lines', () => {
   assert.equal(SLOT_BYTES, HEADER_BYTES + HIST_BINS * 4);
   assert.equal(SLOT_BYTES % 64, 0);
   assert.equal(FRAME_TOTALS_BYTES, SLOT_COUNT * SLOT_BYTES);
   assert.equal(HIST_BIN_MS * HIST_BINS, 128);
   assert.equal(bindFrameTotals(new SharedArrayBuffer(16)), null);
-});
-
-test('the physics host adds byte for byte what addFrame adds', () => {
-  const host = fs.readFileSync(path.join(ROOT, 'src/box2d/physicsHostImpl.js'), 'utf8');
-  const start = host.indexOf('  var FT_HEADER = 64;');
-  const end = host.indexOf('\n  // Mirrors Transform / RigidBody ARRAY_SCHEMA');
-  assert.ok(start > 0 && end > start, 'frame totals block not found in physicsHostImpl.js');
-  const { ftAdd, ftWaits } = new Function(`${host.slice(start, end)}\nreturn { ftAdd: ftAdd, ftWaits: ftWaits };`)();
-  const ours = bindFrameTotals(createFrameTotalsBuffer());
-  const hosts = bindFrameTotals(createFrameTotalsBuffer());
-  const slot = frameClockSlot('physics');
-  const state = { ftI32: hosts.i32, ftF64: hosts.f64, ftU32: hosts.u32, fcSlot: slot };
-  const frames = [[7.31, 0, 0], [8.02, 1.5, 0.25], [0.04, 0, 0], [140, 0, 3], [6.5, 6.5, 0]];
-  // E-581: the wait totals the host copies are the thread's own (weedjsPost writes the global waitTotals reads).
-  const totals = waitTotals();
-  const before = Float64Array.from(totals);
-  try {
-    for (const [step, wait, wake] of frames) {
-      noteWaitEnd(wait, 1.2);
-      addFrame(ours, slot, step, wait, wake);
-      setWaitTotals(ours, slot, totals);
-      ftAdd(state, step, wait, wake);
-      ftWaits(state);
-    }
-  } finally {
-    totals.set(before);
-  }
-  assert.deepEqual(new Uint8Array(hosts.sab), new Uint8Array(ours.sab));
 });
 
 test('E-581: the wait totals count the bounded waits, those past their budget, by how much, and those 1 ms past', () => {

@@ -6,7 +6,7 @@ import {
   createMultiWorkerStatsWriter,
   PHYSICS_STATS,
   RENDERER_STATS,
-  PARTICLE_STATS,
+  MISC_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
@@ -31,7 +31,7 @@ function createBenchmarkSceneStub() {
     buffers: {
       physicsStats: new SharedArrayBuffer(PHYSICS_STATS.BUFFER_SIZE),
       rendererStats: new SharedArrayBuffer(RENDERER_STATS.BUFFER_SIZE),
-      particleStats: new SharedArrayBuffer(PARTICLE_STATS.BUFFER_SIZE),
+      miscStats: new SharedArrayBuffer(MISC_STATS.BUFFER_SIZE),
       preRenderStats: new SharedArrayBuffer(PRE_RENDER_STATS.BUFFER_SIZE),
       spatialStats: new SharedArrayBuffer(SPATIAL_STATS.BUFFER_SIZE_PER_WORKER * 2),
       logicStats: new SharedArrayBuffer(LOGIC_STATS.BUFFER_SIZE_PER_WORKER * 2),
@@ -46,7 +46,7 @@ function createBenchmarkSceneStub() {
   scene.writers = {
     physics: createStatsWriter(scene.buffers.physicsStats, PHYSICS_STATS),
     renderer: createStatsWriter(scene.buffers.rendererStats, RENDERER_STATS),
-    particle: createStatsWriter(scene.buffers.particleStats, PARTICLE_STATS),
+    misc: createStatsWriter(scene.buffers.miscStats, MISC_STATS),
     preRender: createStatsWriter(scene.buffers.preRenderStats, PRE_RENDER_STATS),
     spatial0: createMultiWorkerStatsWriter(scene.buffers.spatialStats, SPATIAL_STATS, 0),
     spatial1: createMultiWorkerStatsWriter(scene.buffers.spatialStats, SPATIAL_STATS, 1),
@@ -63,7 +63,7 @@ test('worker frame-rate layout stays contiguous across all active workers', () =
     { id: 'spatial1', type: 'spatial', workerIndex: 1, frameRateIndex: 1 },
     { id: 'physics', type: 'physics', workerIndex: 0, frameRateIndex: 2 },
     { id: 'renderer', type: 'renderer', workerIndex: 0, frameRateIndex: 3 },
-    { id: 'particle', type: 'particle', workerIndex: 0, frameRateIndex: 4 },
+    { id: 'misc', type: 'misc', workerIndex: 0, frameRateIndex: 4 },
     { id: 'logic0', type: 'logic', workerIndex: 0, frameRateIndex: 5 },
     { id: 'logic1', type: 'logic', workerIndex: 1, frameRateIndex: 6 },
     { id: 'preRender', type: 'preRender', workerIndex: 0, frameRateIndex: 7 },
@@ -249,4 +249,27 @@ test('without the totals module the reader stays sampled', () => {
   const summary = summarizeWorkerBenchmarkWindow(a, b, { totalsWindow: reader.totalsWindow });
   assert.ok(summary.workers.every((w) => w.exact === null));
   assert.equal(summary.mainThread.exactFPS, null);
+});
+
+// LW-5: the lighting worker's row follows pre-render's and the custom workers' (frameRateData's order); a scene without
+// the worker has no row, and its reader reads the worker's own stats block.
+test('the lighting worker\'s row follows the custom workers\', and only a scene with it has one', async () => {
+  const { LIGHTING_STATS } = await import('../../src/util/workersUtils.js');
+  const layout = getWorkerFrameRateLayout({ spatialWorkerCount: 1, logicWorkerCount: 1, customWorkerCount: 2, lightingWorker: true });
+  // spatial0 0, physics 1, renderer 2, misc 3, logic0 4, preRender 5, two custom copies 6 and 7.
+  assert.deepEqual(layout.at(-1), { id: 'lighting', type: 'lighting', workerIndex: 0, frameRateIndex: 8 });
+  assert.equal(getWorkerFrameRateLayout({ spatialWorkerCount: 1, logicWorkerCount: 1 }).some((e) => e.type === 'lighting'), false);
+
+  const scene = createBenchmarkSceneStub();
+  assert.equal(createWorkerBenchmarkReader(scene).workerLayout.some((e) => e.type === 'lighting'), false);
+  scene.buffers.lightingStats = new SharedArrayBuffer(LIGHTING_STATS.BUFFER_SIZE);
+  const lighting = createStatsWriter(scene.buffers.lightingStats, LIGHTING_STATS);
+  lighting[LIGHTING_STATS.FPS] = 60;
+  lighting[LIGHTING_STATS.STEP_MS] = 1.5;
+  const row = createWorkerBenchmarkReader(scene).snapshot(0).workers.find((w) => w.type === 'lighting');
+  assert.equal(row.id, 'lighting');
+  // The stub's two spatial and two logic workers: pre-render at 7, no custom copy, the lighting worker at 8.
+  assert.equal(row.frameRateIndex, 8);
+  assert.equal(row.currentFPS, 60);
+  assert.equal(row.stats.STEP_MS, 1.5);
 });

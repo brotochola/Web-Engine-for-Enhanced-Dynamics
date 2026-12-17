@@ -22,18 +22,15 @@ function kept(file, reason, ...names) {
   for (const name of names) KEPT.set(`src/${file} ${name}`, reason);
 }
 
-// Classic scripts (box2d *Impl.js, loaded by the facades).
-for (const file of ['box2dCastRayAllImpl.js', 'box2dOverlapCircleImpl.js', 'box2dQueryAabbImpl.js', 'box2dRayCastImpl.js',
-  'liquidFunExtractImpl.js', 'liquidFunQueryImpl.js']) {
-  kept(`box2d/${file}`, `${LOAD_BINDING} (Box2dSyncSlot)`, 'Slot');
-}
-for (const file of ['box2dContactHitRingImpl.js', 'box2dContactRingImpl.js', 'box2dJointBreakRingImpl.js']) {
+// Box2D's modules (both sides import them).
+for (const file of ['box2dContactHitRing.js', 'box2dContactRing.js', 'box2dJointBreakRing.js']) {
   kept(`box2d/${file}`, SCRATCH, '_drainResult');
 }
-kept('box2d/box2dMovedBodiesImpl.js', 'a fence word of its own (memoryFence.js\'s twin): its content means nothing', 'fence');
-kept('box2d/box2dQueryAabbImpl.js', PHYSICS, 'capacityWarned');
-kept('box2d/box2dSyncSlotImpl.js', PHYSICS, 'inWake');
-kept('box2d/physicsConfigImpl.js', 'a renamed key\'s warning, once a realm', 'warnedWorkerCountAlias');
+kept('box2d/box2dQueryAabb.js', PHYSICS, 'capacityWarned');
+kept('box2d/box2dQueryRingCore.js', CONSTANT, 'views');
+kept('box2d/box2dSyncSlot.js', PHYSICS, 'inWake');
+kept('box2d/box2dSyncSlot.js', WEAK_BY_SCENE, 'asyncHeld');
+kept('box2d/physicsConfig.js', 'a renamed key\'s warning, once a realm', 'warnedWorkerCountAlias');
 
 // Components.
 kept('core/component.js', BASE_DEFAULT, 'Component.sharedBuffer', 'Component.sharedBufferByte', 'Component.globalEntityCount',
@@ -105,7 +102,13 @@ kept('render/sharedCopy.js', `${REALM_CACHE} (the copy kernel)`, 'copyModule');
 kept('render/sharedTextureUpload.js', SCRATCH, 'scratchBuf');
 kept('render/visibility/angularSweep.js', SCRATCH, '_solids', '_edgeQ', '_edgeN', '_edgeXY', '_edgeSlot', '_edgeMask', '_edgeCount',
   '_chainHead', '_chainNext', '_chainUsed', '_polarDist', '_polarOwner', '_polarActive');
+// LW-6: the lighting worker lets the walls' kernels go at a scene's end (WallRowsPass.unbind: the polar bins back to the
+// module's own, cleared; the solids' binding dropped), as pre-render did at its init.
+kept('render/visibility/angularSweep.js', `${SCRATCH}; every bindPolarBins clears them`, '_ownPolarDist', '_ownPolarOwner');
 kept('render/visibility/solidSegmentsClient.js', COUNTER, 'epochCounter');
+kept('render/visibility/solidSegmentsClient.js', 'the binding: no kernel between scenes, and its epoch the counter\'s last, so '
+  + 'no copy an old binding made is taken for the next', 'S');
+kept('render/visibleLights.js', 'the sort\'s keys, set before each sort that reads them', 'LIGHT_NEAR_DIST');
 kept('render/webgpu/frameEncoder.js', 'the wrappers stay on the GPU prototypes, once a realm', 'prototypesWrapped');
 kept('render/webgpu/pinGpuTexture.js', SCRATCH, '_padBuf');
 kept('render/webgpu/pinGpuTexture.js', COUNTER, '_pinCacheId');
@@ -116,7 +119,6 @@ kept('util/engineWasmPage.js', `${REALM_CACHE} (the page's engine module)`, 'eng
 kept('util/wasmKernel.js', `${REALM_CACHE} (compiled modules; instances by memory, weakly)`, 'compiled', 'instances');
 kept('workers/abstractWorker.js', 'the worker global\'s own keys at load: what a reset leaves on it', 'workerGlobalKeys');
 kept('workers/pixiWorker.js', `${REALM_CACHE} (the bundle's shader sources)`, 'embeddedEngineShaders');
-kept('workers/preRenderWorker.js', 'the sort\'s keys, set before each sort that reads them', 'LIGHT_NEAR_DIST');
 
 /**
  * What a scene leaves that no marker shows (sceneResetCycle.test.js runs one): the content of a module's constant

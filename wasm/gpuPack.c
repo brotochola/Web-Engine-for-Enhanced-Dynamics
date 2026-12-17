@@ -354,6 +354,52 @@ INLINE void keyed_send_marked(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t 
 #define EXTRA_TINT_AT 5
 #define EXTRA_TINT_COUNT 6
 #define EXTRA_STALE 16
+
+/* E-683: pack_keyed's plain rows from row k four at a time while none of a block's four rows is keyless (its key at
+   or past keyBase) or marked (KEY_CHANGED), as its loop writes them: each one's row word and its slot (its key as a
+   float), the bits that differ from the ones their places held ORed into *diff. Such a row's block, and the last rows
+   (fewer than four), are the loop's, a row at a time: returns where it stopped. bunnyMark's frame is every row here; the
+   loop took 32 instructions a row. Two loops, with the index list and without (never a branch between them in a loop). */
+_Static_assert(SLOT_FLOATS == 1, "plain_quads writes a slot a row");
+INLINE uint32_t plain_quads(uint32_t k, uint32_t n, const uint32_t *idx, const uint32_t *key, uint32_t keyBase,
+                            uint32_t *rows, uint32_t *slotBits, uint32_t *diff) {
+  const v128_t base = wasm_i32x4_splat((int32_t)keyBase);
+  const v128_t strip = wasm_i32x4_splat((int32_t)~KEY_FLAGS);
+  const v128_t mark = wasm_i32x4_splat((int32_t)KEY_CHANGED);
+  v128_t d = wasm_i32x4_splat(0);
+  if (idx) {
+    for (; k + 4u <= n; k += 4u) {
+      const v128_t at = wasm_v128_load(idx + k);
+      v128_t raw = wasm_v128_load32_zero(key + wasm_u32x4_extract_lane(at, 0));
+      raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 1), raw, 1);
+      raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 2), raw, 2);
+      raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 3), raw, 3);
+      const v128_t s = wasm_v128_and(raw, strip);
+      if (wasm_v128_any_true(wasm_v128_or(wasm_u32x4_ge(s, base), wasm_v128_and(raw, mark)))) break;
+      const v128_t fs = wasm_f32x4_convert_u32x4(s);
+      d = wasm_v128_or(d, wasm_v128_or(wasm_v128_xor(wasm_v128_load(rows + k), at),
+                                       wasm_v128_xor(wasm_v128_load(slotBits + k), fs)));
+      wasm_v128_store(rows + k, at);
+      wasm_v128_store(slotBits + k, fs);
+    }
+  } else {
+    const v128_t four = wasm_i32x4_splat(4);
+    v128_t at = wasm_i32x4_make((int32_t)k, (int32_t)k + 1, (int32_t)k + 2, (int32_t)k + 3);
+    for (; k + 4u <= n; k += 4u, at = wasm_i32x4_add(at, four)) {
+      const v128_t raw = wasm_v128_load(key + k);
+      const v128_t s = wasm_v128_and(raw, strip);
+      if (wasm_v128_any_true(wasm_v128_or(wasm_u32x4_ge(s, base), wasm_v128_and(raw, mark)))) break;
+      const v128_t fs = wasm_f32x4_convert_u32x4(s);
+      d = wasm_v128_or(d, wasm_v128_or(wasm_v128_xor(wasm_v128_load(rows + k), at),
+                                       wasm_v128_xor(wasm_v128_load(slotBits + k), fs)));
+      wasm_v128_store(rows + k, at);
+      wasm_v128_store(slotBits + k, fs);
+    }
+  }
+  *diff |= (uint32_t)wasm_v128_any_true(d);
+  return k;
+}
+
 INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indices, uint32_t count, uint32_t cap,
                            double invDepthDenom, float *slots, uint32_t keyBase, uint32_t *updates,
                            uint32_t *results, uint32_t *texUpdates, uint32_t *held, uint32_t *heldTex, uint32_t *marks,
@@ -481,9 +527,17 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
     }
     out = m | (dropped << 31);
   }
-  /* A row an instance (none in the pieces form: a constant, so this loop is not in its copy). */
+  /* A row an instance (none in the pieces form: a constant, so this loop is not in its copy). E-683: without the
+     G-buffer words (a constant), the blocks of four rows none keyless nor marked go as vectors (plain_quads); this loop's
+     body takes the others a row at a time, then plain_quads goes on from the next block. */
   const uint32_t plainRows = pieces ? 0u : n;
+  uint32_t quadsFrom = 0;
   for (uint32_t k = 0; k < plainRows; k++) {
+    if (!withGbuf && k == quadsFrom) {
+      k = plain_quads(k, plainRows, idx, key, keyBase, rows, slotBits, &streamDiff);
+      if (k >= plainRows) break;
+      quadsFrom = k + 4u;
+    }
     const uint32_t i = indices ? idx[k] : k;
     streamDiff |= rows[k] ^ i;
     rows[k] = i;
@@ -748,8 +802,9 @@ uint32_t pack_sprites_keyed_rows_gbuf_statics_all(uint32_t table, uint32_t keyBy
    rows, one block's texel each) while fewer than `limit` went there; the renderer scatters those (staticsScatterGl.js,
    staticsScatterGpu.js) or, past a share, sends the texture rows they span from `held` (instancedSpriteBatch.js). A row
    past count in the last quad keeps its held words. Bits, not values: -0 against 0, or a NaN, is a change the GPU sees.
-   out (four u32): the quads that changed, the least and the greatest of them (0xffffffff and 0: none), the records
-   written. */
+   out (five u32): the quads that changed, the least and the greatest of them (0xffffffff and 0: none), the records
+   written, and (E-684) the blocks any of them changed, a bit a block (x 1, y 2, rotC 4, rotS 8, the lift 16): a
+   dense send leaves the others, which the GPU holds already (bunnyMark's sprites never turn: half the pose bytes). */
 #define POSE_BLOCKS 5
 #define POSE_RECORD_WORDS (4 + 4 * POSE_BLOCKS)
 
@@ -772,12 +827,18 @@ INLINE void pose_quad_sent(uint32_t g, v128_t x, v128_t y, v128_t c, v128_t s, v
   }
 }
 
-/* A quad's words against the held ones: whether any bit differs. */
-INLINE int pose_quad_differs(v128_t x, v128_t y, v128_t c, v128_t s, v128_t l, const float *hx, const float *hy,
-                             const float *hc, const float *hs, const float *hl) {
-  const v128_t dxy = wasm_v128_or(wasm_v128_xor(x, wasm_v128_load(hx)), wasm_v128_xor(y, wasm_v128_load(hy)));
-  const v128_t dcs = wasm_v128_or(wasm_v128_xor(c, wasm_v128_load(hc)), wasm_v128_xor(s, wasm_v128_load(hs)));
-  return wasm_v128_any_true(wasm_v128_or(wasm_v128_or(dxy, dcs), wasm_v128_xor(l, wasm_v128_load(hl))));
+/* A quad's words against the held ones: 0 where no bit differs, else the blocks that differ (E-684: a bit a block,
+   worked out only for a quad that differs). */
+INLINE uint32_t pose_quad_differs(v128_t x, v128_t y, v128_t c, v128_t s, v128_t l, const float *hx, const float *hy,
+                                  const float *hc, const float *hs, const float *hl) {
+  const v128_t dx = wasm_v128_xor(x, wasm_v128_load(hx));
+  const v128_t dy = wasm_v128_xor(y, wasm_v128_load(hy));
+  const v128_t dc = wasm_v128_xor(c, wasm_v128_load(hc));
+  const v128_t ds = wasm_v128_xor(s, wasm_v128_load(hs));
+  const v128_t dl = wasm_v128_xor(l, wasm_v128_load(hl));
+  if (!wasm_v128_any_true(wasm_v128_or(wasm_v128_or(wasm_v128_or(dx, dy), wasm_v128_or(dc, ds)), dl))) return 0u;
+  return (uint32_t)wasm_v128_any_true(dx) | (uint32_t)wasm_v128_any_true(dy) << 1 | (uint32_t)wasm_v128_any_true(dc) << 2
+         | (uint32_t)wasm_v128_any_true(ds) << 3 | (uint32_t)wasm_v128_any_true(dl) << 4;
 }
 
 __attribute__((export_name("keyed_pose_diff")))
@@ -803,6 +864,7 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
   uint32_t written = 0;
   uint32_t gmin = 0xffffffffu;
   uint32_t gmax = 0;
+  uint32_t blocks = 0;
   for (uint32_t g = 0; g < whole; g++) {
     const uint32_t r = g << 2;
     const v128_t x = wasm_v128_load(X + r);
@@ -810,7 +872,9 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
     const v128_t c = wasm_v128_load(C + r);
     const v128_t s = wasm_v128_load(S + r);
     const v128_t l = wasm_f32x4_mul(wasm_v128_load(Z + r), k);
-    if (!pose_quad_differs(x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r)) continue;
+    const uint32_t bits = pose_quad_differs(x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r);
+    if (!bits) continue;
+    blocks |= bits;
     pose_quad_sent(g, x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r, records, &written, limit);
     changed++;
     gmin = g < gmin ? g : gmin;
@@ -839,7 +903,9 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
     const v128_t c = wasm_v128_load(qc);
     const v128_t s = wasm_v128_load(qs);
     const v128_t l = wasm_v128_load(ql);
-    if (pose_quad_differs(x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r)) {
+    const uint32_t bits = pose_quad_differs(x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r);
+    if (bits) {
+      blocks |= bits;
       pose_quad_sent(g, x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r, records, &written, limit);
       changed++;
       gmin = g < gmin ? g : gmin;
@@ -850,6 +916,7 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
   out[1] = gmin;
   out[2] = gmax;
   out[3] = written;
+  out[4] = blocks;
 }
 
 /* N-536: whether any of the queue's rows [0, count) has a z whose bits are not all 0 (a -0 counts: its lift is a -0, which
@@ -860,12 +927,17 @@ uint32_t pose_z_any(uint32_t table, uint32_t count) {
   return any_bits((const uint32_t *)F32((const uint32_t *)(uintptr_t)table, COL_Z), count);
 }
 
-/* A quad's four pose words against the held ones (keyed_pose_diff_flat): whether any bit differs. */
-INLINE int pose_quad_differs_flat(v128_t x, v128_t y, v128_t c, v128_t s, const float *hx, const float *hy,
-                                  const float *hc, const float *hs) {
-  const v128_t dxy = wasm_v128_or(wasm_v128_xor(x, wasm_v128_load(hx)), wasm_v128_xor(y, wasm_v128_load(hy)));
-  const v128_t dcs = wasm_v128_or(wasm_v128_xor(c, wasm_v128_load(hc)), wasm_v128_xor(s, wasm_v128_load(hs)));
-  return wasm_v128_any_true(wasm_v128_or(dxy, dcs));
+/* A quad's four pose words against the held ones (keyed_pose_diff_flat): 0 where no bit differs, else the blocks that
+   differ (E-684, as pose_quad_differs). */
+INLINE uint32_t pose_quad_differs_flat(v128_t x, v128_t y, v128_t c, v128_t s, const float *hx, const float *hy,
+                                       const float *hc, const float *hs) {
+  const v128_t dx = wasm_v128_xor(x, wasm_v128_load(hx));
+  const v128_t dy = wasm_v128_xor(y, wasm_v128_load(hy));
+  const v128_t dc = wasm_v128_xor(c, wasm_v128_load(hc));
+  const v128_t ds = wasm_v128_xor(s, wasm_v128_load(hs));
+  if (!wasm_v128_any_true(wasm_v128_or(wasm_v128_or(dx, dy), wasm_v128_or(dc, ds)))) return 0u;
+  return (uint32_t)wasm_v128_any_true(dx) | (uint32_t)wasm_v128_any_true(dy) << 1 | (uint32_t)wasm_v128_any_true(dc) << 2
+         | (uint32_t)wasm_v128_any_true(ds) << 3;
 }
 
 INLINE void pose_quad_sent_flat(uint32_t g, v128_t x, v128_t y, v128_t c, v128_t s, float *hx, float *hy, float *hc,
@@ -909,13 +981,16 @@ void keyed_pose_diff_flat(uint32_t table, uint32_t count, uint32_t heldByte, uin
   uint32_t written = 0;
   uint32_t gmin = 0xffffffffu;
   uint32_t gmax = 0;
+  uint32_t blocks = 0;
   for (uint32_t g = 0; g < whole; g++) {
     const uint32_t r = g << 2;
     const v128_t x = wasm_v128_load(X + r);
     const v128_t y = wasm_v128_load(Y + r);
     const v128_t c = wasm_v128_load(C + r);
     const v128_t s = wasm_v128_load(S + r);
-    if (!pose_quad_differs_flat(x, y, c, s, hX + r, hY + r, hC + r, hS + r)) continue;
+    const uint32_t bits = pose_quad_differs_flat(x, y, c, s, hX + r, hY + r, hC + r, hS + r);
+    if (!bits) continue;
+    blocks |= bits;
     pose_quad_sent_flat(g, x, y, c, s, hX + r, hY + r, hC + r, hS + r, records, &written, limit);
     changed++;
     gmin = g < gmin ? g : gmin;
@@ -940,7 +1015,9 @@ void keyed_pose_diff_flat(uint32_t table, uint32_t count, uint32_t heldByte, uin
     const v128_t y = wasm_v128_load(qy);
     const v128_t c = wasm_v128_load(qc);
     const v128_t s = wasm_v128_load(qs);
-    if (pose_quad_differs_flat(x, y, c, s, hX + r, hY + r, hC + r, hS + r)) {
+    const uint32_t bits = pose_quad_differs_flat(x, y, c, s, hX + r, hY + r, hC + r, hS + r);
+    if (bits) {
+      blocks |= bits;
       pose_quad_sent_flat(g, x, y, c, s, hX + r, hY + r, hC + r, hS + r, records, &written, limit);
       changed++;
       gmin = g < gmin ? g : gmin;
@@ -951,6 +1028,7 @@ void keyed_pose_diff_flat(uint32_t table, uint32_t count, uint32_t heldByte, uin
   out[1] = gmin;
   out[2] = gmax;
   out[3] = written;
+  out[4] = blocks;
 }
 
 /* DX-ONEPATH: keys [k0, k1)'s held words 4 and 6 (E-492's held words, KEYED_HELD_WORDS u32 a key at heldByte) from the
@@ -1012,6 +1090,7 @@ void keyed_pose_take(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
   out[1] = quads ? 0u : 0xffffffffu;
   out[2] = quads ? quads - 1u : 0u;
   out[3] = 0;
+  out[4] = quads ? 31u : 0u;
 }
 
 /* N-536: keyed_pose_take for a frame whose rows all stand on the floor while the held lifts are all zeros: the x, y,
@@ -1031,6 +1110,73 @@ void keyed_pose_take_flat(uint32_t table, uint32_t count, uint32_t heldByte, uin
   out[1] = quads ? 0u : 0xffffffffu;
   out[2] = quads ? quads - 1u : 0u;
   out[3] = 0;
+  out[4] = quads ? 15u : 0u;
+}
+
+/* E-684: the pose blocks one at a time, while some move (the last frame changed most of their quads: bunnyMark's x
+   and y every frame) and the others stand (its rotC and rotS never change). Block b (0 to 3: x, y, rotC, rotS, the
+   queue's columns COL_X, COL_Y, COL_ROT_C, COL_ROT_S; never the lift: a frame with one compares all five) of the queue's
+   rows [0, count) against the held block (heldByte + b * block floats): pose_block_diff compares it alone, as
+   keyed_pose_diff_flat does all four (bits, a quad at a time, the quads that differ taken into it; a row past count in
+   the last quad keeps its held words), with no records; pose_block_take copies it as it is (memory.copy) and reports
+   every quad. out: the quads that changed, the least and the greatest (0xffffffff and 0: none), 0, and the block's bit
+   where any changed. */
+INLINE const float *pose_block_column(const uint32_t *t, uint32_t b) {
+  return F32(t, b < 2u ? COL_X + b : COL_ROT_C + (b - 2u));
+}
+
+__attribute__((export_name("pose_block_diff")))
+void pose_block_diff(uint32_t table, uint32_t b, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t outByte) {
+  const float *Q = pose_block_column((const uint32_t *)(uintptr_t)table, b);
+  float *H = (float *)(uintptr_t)heldByte + b * block;
+  uint32_t *out = (uint32_t *)(uintptr_t)outByte;
+  const uint32_t n = count < block ? count : block;
+  const uint32_t whole = n >> 2;
+  uint32_t changed = 0;
+  uint32_t gmin = 0xffffffffu;
+  uint32_t gmax = 0;
+  for (uint32_t g = 0; g < whole; g++) {
+    const uint32_t r = g << 2;
+    const v128_t q = wasm_v128_load(Q + r);
+    if (!wasm_v128_any_true(wasm_v128_xor(q, wasm_v128_load(H + r)))) continue;
+    wasm_v128_store(H + r, q);
+    changed++;
+    gmin = g < gmin ? g : gmin;
+    gmax = g;
+  }
+  const uint32_t rest = n & 3u;
+  if (rest != 0u) {
+    const uint32_t r = whole << 2;
+    float qw[4] __attribute__((aligned(16)));
+    for (uint32_t j = 0; j < 4u; j++) qw[j] = j < rest ? Q[r + j] : H[r + j];
+    const v128_t q = wasm_v128_load(qw);
+    if (wasm_v128_any_true(wasm_v128_xor(q, wasm_v128_load(H + r)))) {
+      wasm_v128_store(H + r, q);
+      changed++;
+      gmin = whole < gmin ? whole : gmin;
+      gmax = whole;
+    }
+  }
+  out[0] = changed;
+  out[1] = gmin;
+  out[2] = gmax;
+  out[3] = 0;
+  out[4] = changed ? 1u << b : 0u;
+}
+
+__attribute__((export_name("pose_block_take")))
+void pose_block_take(uint32_t table, uint32_t b, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t outByte) {
+  const float *Q = pose_block_column((const uint32_t *)(uintptr_t)table, b);
+  float *H = (float *)(uintptr_t)heldByte + b * block;
+  uint32_t *out = (uint32_t *)(uintptr_t)outByte;
+  const uint32_t n = count < block ? count : block;
+  __builtin_memcpy(H, Q, n * 4u);
+  const uint32_t quads = (n + 3u) >> 2;
+  out[0] = quads;
+  out[1] = quads ? 0u : 0xffffffffu;
+  out[2] = quads ? quads - 1u : 0u;
+  out[3] = 0;
+  out[4] = quads ? 1u << b : 0u;
 }
 
 /* E-479: the opaque pass's rows of a by-row keyed frame (opaquePass.js), nearest first: of its n draw slots, from the last,
@@ -1244,7 +1390,9 @@ INLINE void put_word(float *at, uint32_t w) {
 /* E-372: with the sun frames' region (sunByte, gpuPackClient.js keyedSunViews), the scan writes each keyed row's sun
    frame in its fourth float as pre-render's sunFrameFor (now tests/helpers/castFrameOracle.mjs) works it out for a DirectionalSprite: the
    frame the sun sees, ±(textureId + 1), negative mirrored; 0 for the sprite's own. The region starts with the block,
-   KS_WORDS u32: the collector's row types (u8) and entities (i32) by queue row, the entity count (DirectionalSprite's
+   KS_WORDS u32: two words left unread (KS_TYPES, KS_ENTITIES: the collector's row types and entities, which pre-render's
+   next collect overwrites; LW-6 drops them, LIGHTING_WORKER_PLAN.md: the scan takes a row's type from the queue's type
+   column and a sprite row's entity from its key), the entity count (DirectionalSprite's
    active's length), DirectionalSprite's active, mode, directionIndex (u16: DX-ONEPATH decision 1) and animation,
    ShadowCaster's active, orient and sunKind (0: none), SpriteRenderer's spritesheetId (u8 each but the direction, the
    animation and the sheet: u16, DX-ONEPATH decision 2), the
@@ -1525,10 +1673,10 @@ INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *act
 
 /* DX-ONEPATH 4b: after the keyed caster scan's loop (its `listed` rows in the list at S, keyed rows d), the frames of the
    casters it listed for want of the uniform path (sun_frame_cold, over their own frame where it gives one). Past the
-   list's capacity the rows are walked again as the scan walked them (queue rows 0 to end, `type` and SH its columns, n
-   rows written): the rare case's own loop. */
-static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uint32_t listed, const uint8_t *type,
-                                                      const float *SH, uint32_t end, uint32_t n) {
+   list's capacity the rows are walked again as the scan walked them (queue rows 0 to end, `key`, `type` and SH its
+   columns, n rows written; a sprite row's type and entity as the scan takes them): the rare case's own loop. */
+static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uint32_t listed, const uint32_t *key,
+                                                      const uint8_t *type, const float *SH, uint32_t end, uint32_t n) {
   const uint32_t *list = (const uint32_t *)(uintptr_t)S[KS_LIST];
   const uint32_t listCap = S[KS_LIST_CAP];
   const uint32_t *sheets = (const uint32_t *)(uintptr_t)S[KS_SHEETS];
@@ -1543,8 +1691,6 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
     }
     return;
   }
-  const uint8_t *rowType = (const uint8_t *)(uintptr_t)S[KS_TYPES];
-  const int32_t *rowEntity = (const int32_t *)(uintptr_t)S[KS_ENTITIES];
   const uint32_t entities = S[KS_ENTITY_COUNT];
   const uint8_t *active = (const uint8_t *)(uintptr_t)S[KS_ACTIVE];
   const uint8_t *mode = (const uint8_t *)(uintptr_t)S[KS_MODE];
@@ -1557,11 +1703,12 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
   const uint8_t *view = (const uint8_t *)(uintptr_t)S[KS_VIEW];
   uint32_t k = 0;
   for (uint32_t i = 0; i < end && k < n; i++) {
-    if (type && type[i] == 3) continue;
+    const uint32_t ty = type ? type[i] : 0u;
+    if (ty == 3) continue;
     if (!(SH[i] > 0.0f)) continue;
     const uint32_t row = k++;
-    if (rowType[i] != 0) continue;
-    const uint32_t e = (uint32_t)rowEntity[i];
+    if (ty != 0) continue;
+    const uint32_t e = key[i] & ~KEY_FLAGS;
     const int32_t v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, S[KS_SHEET_COUNT], kind, orient,
                                       direction, animation, frame, view);
     if (v == SUN_FRAME_COLD) {
@@ -1575,7 +1722,11 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
 /* E-192: keyed caster rows (KEYED_CASTER_FLOATS) for the casters the scan finds itself: the queue rows whose shadowH is
    above 0 and whose type is not a glow's (compactShadowCasterIndices' test), in the queue's order, until cap rows.
    0xffffffff at a caster with no key below keyBase. typeByte 0: no type column. E-372:
-   framed (a constant, so each form is a copy) writes each row's sun frame from the block at S. xy (E-331, a constant
+   framed (a constant, so each form is a copy) writes each row's sun frame from the block at S. LW-6
+   (LIGHTING_WORKER_PLAN.md): only from the queue's own columns, which stay put until pre-render rewrites the slot: a
+   row is a sprite's where its type is 0 (without a type column, every row), its entity its key without KEY_FLAGS (the
+   emit writes a sprite row type 0 and key entity | its marks: preRenderEmit.c sprite_row, the persist walk; a piece
+   root's row is type 6, a glow's 3, a LiquidFun particle's 1). xy (E-331, a constant
    too): also each row's x and y into xs and ys, and at bounds the six doubles the shadow stamp's grid build would work
    out of the rows (wasm/shadowStamp.c, grid_from_xy): minX, minY, maxX, maxY over the x and y as doubles (its
    comparisons, in its order: a NaN takes no part), 1 when an x or y is NaN (else 0), and the row count. Written only
@@ -1870,8 +2021,6 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   /* Read only at a root's row (its texture says so): a frame without roots may leave the column stale or absent. */
   const uint8_t *P = U8(t, COL_PIECES);
   const float *RC = F32(t, COL_ROT_C), *RS = F32(t, COL_ROT_S);
-  const uint8_t *rowType = framed ? (const uint8_t *)(uintptr_t)S[KS_TYPES] : 0;
-  const int32_t *rowEntity = framed ? (const int32_t *)(uintptr_t)S[KS_ENTITIES] : 0;
   const uint32_t entities = framed ? S[KS_ENTITY_COUNT] : 0;
   const uint8_t *active = framed ? (const uint8_t *)(uintptr_t)S[KS_ACTIVE] : 0;
   const uint8_t *mode = framed ? (const uint8_t *)(uintptr_t)S[KS_MODE] : 0;
@@ -1896,7 +2045,8 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   uint32_t n = 0;
   uint32_t i = 0;
   for (; i < count && n < cap; i++) {
-    if (type && type[i] == 3) continue;
+    const uint32_t ty = type ? type[i] : 0u;
+    if (ty == 3) continue;
     const float sh = SH[i];
     if (!(sh > 0.0f)) continue;
     const uint32_t s = key[i] & ~KEY_FLAGS;
@@ -1911,15 +2061,14 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     r[1] = fy;
     r[2] = (float)s;
     int32_t v = 0;
-    if (framed && rowType[i] == 0) {
-      const uint32_t e = (uint32_t)rowEntity[i];
-      v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, nSheets, kind, orient, direction, animation,
+    if (framed && ty == 0) {
+      v = keyed_sun_frame(s, entities, active, mode, casts, sheet, sheets, nSheets, kind, orient, direction, animation,
                           frame, view);
       /* SUN_FRAME_COLD: listed, its own frame for now. */
       if (v == SUN_FRAME_COLD) {
         if (listed < listCap) {
           list[2 * listed] = n;
-          list[2 * listed + 1] = e;
+          list[2 * listed + 1] = s;
         }
         listed++;
         v = 0;
@@ -1956,7 +2105,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     }
     n++;
   }
-  if (framed && listed > 0) sun_frames_cold(S, d, listed, type, SH, i, n);
+  if (framed && listed > 0) sun_frames_cold(S, d, listed, key, type, SH, i, n);
   if (ways) caster_ways_rows(W, key, type, SH, i);
   if (xy) {
     bounds[0] = minX;

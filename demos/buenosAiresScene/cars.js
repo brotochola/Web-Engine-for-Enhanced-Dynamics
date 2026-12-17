@@ -5,7 +5,7 @@
 
 import { CARS } from '../img/autos/index.js';
 import { CAR_LAMPS } from '../img/autos/lamps.js';
-import { PICTURE_FLOOR_SCALE, PICTURE_HEIGHT_SCALE, frontSeen, pointOnScreen, screenFootprint, turnBack } from './carGeometry.js';
+import { PICTURE_FLOOR_SCALE, PICTURE_HEIGHT_SCALE, frontSeen, inDrawnFrame, pointOnScreen, screenFootprint, turnBack } from './carGeometry.js';
 import { POLICE_SHEET } from './carModels.js';
 import { PERSON_RADIUS } from './walkers.js';
 import {
@@ -18,8 +18,8 @@ import {
 } from './traffic.js';
 
 const {
-  GameObject, RigidBody, Collider, CollisionListener, DirectionalSprite, LightEmitter, ShadowCaster, NavGrid, Transform,
-  Decoration, Sun, enums, rng, dot2,
+  GameObject, RigidBody, Collider, CollisionListener, DirectionalSprite, SpriteRenderer, LightEmitter, ShadowCaster, NavGrid,
+  Transform, Decoration, Sun, enums, rng, dot2,
 } = WEED;
 const { ShapeType } = enums;
 
@@ -101,6 +101,7 @@ const LANE_PROBES = [
 // Scratch objects for the per-frame code: it allocates nothing.
 const _footprint = { length: 0, width: 0 };
 const _lamp = { x: 0, y: 0 };
+const _glow = { x: 0, y: 0 };
 const _heading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
 const _otherHeading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
 const _lane = { x: 0, y: 0 };
@@ -317,11 +318,11 @@ export class Auto extends GameObject {
     pointOnScreen(angle, ahead, -side, 0, _lamp);
     AutoState.lampLeftX[index] = _lamp.x;
     AutoState.lampLeftY[index] = _lamp.y;
-    placeDecoration(AutoState.lampHaloLeft[index] - 1, _lamp.x, _lamp.y + HALO_IN_FRONT);
+    placeDecoration(index, AutoState.lampHaloLeft[index] - 1, _lamp.x, _lamp.y + HALO_IN_FRONT);
     pointOnScreen(angle, ahead, side, 0, _lamp);
     AutoState.lampRightX[index] = _lamp.x;
     AutoState.lampRightY[index] = _lamp.y;
-    placeDecoration(AutoState.lampHaloRight[index] - 1, _lamp.x, _lamp.y + HALO_IN_FRONT);
+    placeDecoration(index, AutoState.lampHaloRight[index] - 1, _lamp.x, _lamp.y + HALO_IN_FRONT);
     AutoState.lampSeen[index] = frontSeen(angle);
     this.holdLights();
     this.shineLamps();
@@ -459,10 +460,10 @@ export class Auto extends GameObject {
     // On the floor (y down) the left of the heading (cos, sin) is (sin, −cos).
     const leftX = side * Math.sin(theta);
     const leftY = -side * PICTURE_FLOOR_SCALE * Math.cos(theta);
-    placeDecoration(AutoState.beaconSparkLeft[index] - 1, leftX, leftY + BEACON_IN_FRONT);
-    placeDecoration(AutoState.beaconFlashLeft[index] - 1, leftX, leftY + BEACON_IN_FRONT);
-    placeDecoration(AutoState.beaconSparkRight[index] - 1, -leftX, -leftY + BEACON_IN_FRONT);
-    placeDecoration(AutoState.beaconFlashRight[index] - 1, -leftX, -leftY + BEACON_IN_FRONT);
+    placeDecoration(index, AutoState.beaconSparkLeft[index] - 1, leftX, leftY + BEACON_IN_FRONT);
+    placeDecoration(index, AutoState.beaconFlashLeft[index] - 1, leftX, leftY + BEACON_IN_FRONT);
+    placeDecoration(index, AutoState.beaconSparkRight[index] - 1, -leftX, -leftY + BEACON_IN_FRONT);
+    placeDecoration(index, AutoState.beaconFlashRight[index] - 1, -leftX, -leftY + BEACON_IN_FRONT);
   }
 }
 
@@ -480,8 +481,17 @@ function fadeDecoration(index, alpha) {
   if (index >= 0) Decoration.setAlpha(index, alpha);
 }
 
-function placeDecoration(index, localX, localY) {
-  if (index >= 0) Decoration.setLocalPosition(index, localX, localY);
+/**
+ * Glow `index` of car `car` at (screenX, screenY) px from the car's centre, on the frame drawn. The engine draws a
+ * decoration in its parent's drawn frame (DX-GPUDECO): a mirrored car frame would mirror the glow to the other side
+ * (the headlights' shine behind the car, the beacon's red and blue swapped), so the car's drawn scale is divided out.
+ */
+function placeDecoration(car, index, screenX, screenY) {
+  if (index < 0) return;
+  _glow.x = screenX;
+  _glow.y = screenY;
+  inDrawnFrame(_glow, SpriteRenderer.scaleX[car], SpriteRenderer.scaleY[car]);
+  Decoration.setLocalPosition(index, _glow.x, _glow.y);
 }
 
 /**

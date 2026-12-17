@@ -17,6 +17,7 @@ import {
   Mesh,
   Shader,
   State,
+  TextureSource,
   UniformGroup,
 } from '../vendor/pixi.min.js';
 import { ATLAS_VIEW, whiteAtlasSource } from './atlasPages.js';
@@ -29,49 +30,82 @@ import {
 } from './gpuParticleDepth.js';
 import { PARTICLE_LIGHT_ENTRY, PARTICLE_LIGHT_FRAGMENT, particleLightVertex, particleLightWgsl } from './gpuParticleLights.js';
 import { GpuRingArray, RECIPES_SHAPE, WORDS_SHAPE } from './gpuRingArray.js';
+import { releasePixiBindGroupsOnResource } from './releasePixiBindGroups.js';
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './webgpu/pixiMeshWgsl.js';
 import { GpuParticles } from '../core/gpuParticles.js';
-import { GPU_CALL, GPU_CALL_WORDS, GPU_FLAG, GPU_RECIPE, GPU_RECIPE_WORDS, GPU_RING } from '../util/gpuParticleLayout.js';
+import {
+  GPU_CALL, GPU_CALL_WORDS, GPU_FLAG, GPU_LANDING_TABLE, GPU_RECIPE, GPU_RECIPE_WORDS, GPU_RING,
+} from '../util/gpuParticleLayout.js';
 
 /** Animation indices per row of the anim-start lookup (uAnimStart): gpuParticle.wgsl reads 64 as a mask and a shift. */
 export const GPU_ANIM_LUT_WIDTH = 64;
 
+const INF = Infinity;
 const QUAD = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
 const QUAD_INDEX = new Uint32Array([0, 1, 2, 0, 2, 3]);
+const NO_LANDINGS_SHAPE = Object.freeze({ format: 'rgba32uint', channels: 4, texels: 1, rowShift: 0 });
+
+/** DX-GPUDECALS: a ring's landing slots (GPU_LANDING_TABLE), a word a call row, as gpuRingArray.js sends an array. */
+export const LANDING_SLOTS_SHAPE = Object.freeze({ format: 'r32uint', channels: 1, texels: 1, rowShift: GPU_LANDING_TABLE.SLOTS_ROW_SHIFT });
 
 /**
  * WebGPU program: the sprite batch's bind groups plus, in group 2, the anim-start lookup (binding 4), the ring's words (5),
- * its recipes (6) and the bullets' ends (7, gpuParticleEnds.js).
+ * its recipes (6), the bullets' ends (7, gpuParticleEnds.js), its landing slots (8) and its landing table (9); a landing
+ * stamp's (gpuParticleLandings.js) the decal pages' table too (10).
  * @param {typeof GpuProgram} GpuProgramClass
  * @param {string} source gpuParticle.wgsl
  * @param {string} fragEntry 'mainFrag', 'mainFragAdd', one of SORTED_PARTICLE_ENTRIES or PARTICLE_LIGHT_ENTRY
  * @param {string} name
+ * @param {string} [vertEntry] the vertex entry: 'mainVert', or a landing's
+ * @param {boolean} [pageTable] whether it reads the decal pages' table (a landing stamp)
  */
-export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name) {
+export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name, vertEntry = 'mainVert', pageTable = false) {
   if (!source) throw new Error('WeedJS: GPU particle WGSL was not loaded before GpuProgram creation.');
   const vf = gpuStageVF();
   const f = gpuStageF();
   const v = vf & ~f;
   const lookup = { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false };
+  const words = { sampleType: 'uint', viewDimension: '2d', multisampled: false };
+  const names = { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uAnimStart: 4, uWords: 5, uRecipes: 6, uEnds: 7, uLandingSlots: 8, uLandings: 9 };
+  const group = [
+    { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
+    { binding: 1, visibility: f, sampler: { type: 'filtering' } },
+    { binding: 2, visibility: vf, texture: lookup },
+    { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
+    { binding: 4, visibility: vf, texture: lookup },
+    { binding: 5, visibility: v, buffer: { type: 'read-only-storage' } },
+    { binding: 6, visibility: v, buffer: { type: 'read-only-storage' } },
+    { binding: 7, visibility: v, buffer: { type: 'read-only-storage' } },
+    { binding: 8, visibility: v, buffer: { type: 'read-only-storage' } },
+    { binding: 9, visibility: v, texture: words },
+  ];
+  if (pageTable) {
+    names.uPageTable = 10;
+    group.push({ binding: 10, visibility: v, texture: words });
+  }
   return GpuProgramClass.from({
     name,
-    vertex: { source, entryPoint: 'mainVert' },
+    vertex: { source, entryPoint: vertEntry },
     fragment: { source, entryPoint: fragEntry },
-    layout: pixiGroupsLayout({ uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uAnimStart: 4, uWords: 5, uRecipes: 6, uEnds: 7 }),
-    gpuLayout: [
-      ...pixiGroupsGpuLayout(),
-      [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
-        { binding: 1, visibility: f, sampler: { type: 'filtering' } },
-        { binding: 2, visibility: vf, texture: lookup },
-        { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
-        { binding: 4, visibility: vf, texture: lookup },
-        { binding: 5, visibility: v, buffer: { type: 'read-only-storage' } },
-        { binding: 6, visibility: v, buffer: { type: 'read-only-storage' } },
-        { binding: 7, visibility: v, buffer: { type: 'read-only-storage' } },
-      ],
-    ],
+    layout: pixiGroupsLayout(names),
+    gpuLayout: [...pixiGroupsGpuLayout(), group],
   });
+}
+
+/**
+ * DX-GPUDECALS: what a ring binds as its landing table until it has one (a ring with no call that stays on the floor, or
+ * particle.decals off): one RGBA32UI texel that nothing reads. WebGL makes it as the ring's arrays are made (an integer
+ * texture in the top units, N-109).
+ * @param {import('./gpuRingArray.js').RingTextures|null} textures WebGL's; null on WebGPU
+ * @param {string} label
+ */
+export function noLandingTable(textures, label) {
+  const source = textures !== null ? textures.make(NO_LANDINGS_SHAPE, 1, label) : TextureSource.from({
+    resource: new Uint32Array(4), width: 1, height: 1, format: 'rgba32uint', scaleMode: 'nearest', addressMode: 'clamp-to-edge',
+    autoGenerateMipmaps: false, label,
+  });
+  source.autoGarbageCollect = false;
+  return source;
 }
 
 /**
@@ -104,9 +138,26 @@ class RingDraw {
    */
   constructor(ring, passes, resources, uniforms, label, textures) {
     this.ring = ring;
+    this.label = label;
     this.calls = new RingCalls(ring);
     this.words = new GpuRingArray(this.calls.words, WORDS_SHAPE, `${label}-words`, textures);
     this.recipes = new GpuRingArray(ring.recipeBits, RECIPES_SHAPE, `${label}-recipes`, textures);
+    /**
+     * DX-GPUDECALS: each call row's first slot in the ring (GPU_LANDING_TABLE), for the particles that stay on the floor:
+     * gpuParticleLandings.js writes and sends those rows. The texture has its storage from its first send (E-647).
+     */
+    this.landingSlots = new Uint32Array(ring.callRows);
+    this.slots = new GpuRingArray(this.landingSlots, LANDING_SLOTS_SHAPE, `${label}-landing-slots`, textures);
+    /** Its landing table: the ring's own once it has a call that stays on the floor (setLandingTable), or none. */
+    this.landings = resources.uLandings;
+    /** What it binds for none (the layer's noLandingTable): setLandingTable(noLandings) before the ring's own goes. */
+    this.noLandings = resources.uLandings;
+    /** The landings' shaders over the ring, whose textures follow its own (setTextures): gpuParticleLandings.js's. */
+    this.followers = [];
+    /** This frame's clock on the ring's epoch, as the shaders have it: the last frame's now (prevNow), and now. */
+    this.clocks = new Float32Array(2);
+    /** Whether destroy() ran: gpuParticleLandings.js lets go of what it made for the ring then. */
+    this.destroyed = false;
     this.uniforms = new UniformGroup(uniforms);
     this.geometry = new Geometry({
       attributes: { aQuad: { buffer: new Buffer({ data: QUAD, usage: BufferUsage.VERTEX }), format: 'float32x2', stride: 8, offset: 0 } },
@@ -116,7 +167,9 @@ class RingDraw {
     this.meshes = passes.map(({ container, state, program }) => {
       const shader = new Shader({
         [textures === null ? 'gpuProgram' : 'glProgram']: program,
-        resources: { ...resources, uniforms: this.uniforms, uWords: this.words.source, uRecipes: this.recipes.source },
+        resources: {
+          ...resources, uniforms: this.uniforms, uWords: this.words.source, uRecipes: this.recipes.source, uLandingSlots: this.slots.source,
+        },
       });
       const mesh = new Mesh({ geometry: this.geometry, shader, state });
       mesh.blendMode = state.blendMode;
@@ -143,20 +196,25 @@ class RingDraw {
     }
   }
 
-  /** Rebind the atlas, its lookup and the anim-start lookup. */
+  /** Rebind the atlas, its lookup and the anim-start lookup, in its draws and in its landings'. */
   setTextures(atlasSource, lutSource, animStartSource) {
-    for (const { shader: { resources } } of this.meshes) {
-      if (atlasSource) {
-        resources.uTexture = atlasSource;
-        resources.uSampler = atlasSource.style;
-      }
-      if (lutSource) resources.uTexLut = lutSource;
-      if (animStartSource) resources.uAnimStart = animStartSource;
-    }
+    for (const { shader: { resources } } of this.meshes) bindTextures(resources, atlasSource, lutSource, animStartSource);
+    for (let k = 0; k < this.followers.length; k++) bindTextures(this.followers[k].resources, atlasSource, lutSource, animStartSource);
   }
 
-  /** Send the calls published since the last frame and what is new in this one's list; how many particles are in it. */
-  update(info, clock, view) {
+  /** DX-GPUDECALS: the landing table every draw of the ring reads (gpuParticleLandings.js makes it and lets it go). */
+  setLandingTable(source) {
+    this.landings = source;
+    for (let p = 0; p < this.meshes.length; p++) this.meshes[p].shader.resources.uLandings = source;
+  }
+
+  /**
+   * Send the calls published since the last frame and what is new in this one's list; how many particles are in it. A
+   * call leaves the list once it ended by `ended` (sim ms): with particle.decals the last frame's clock, so a particle that
+   * stays on the floor is drawn on the frame whose window holds its landing (gpuParticleLandings.js), however late in it
+   * its call ends.
+   */
+  update(info, ended, view) {
     const { header, callRows } = this.ring;
     // DX-GPCLEAR: the mark first, so that it is never past the calls read after it.
     const cleared = Atomics.load(header, GPU_RING.CLEARED) >>> 0;
@@ -168,7 +226,7 @@ class RingDraw {
     this.recipes.send((calls - rows) >>> 0, rows);
     this._noteUnshaded((calls - rows) >>> 0, rows);
     const fitted = list.left === 0;
-    list.list(calls, clock, view, Atomics.load(header, GPU_RING.EPOCH_GEN) >>> 0, cleared);
+    list.list(calls, ended, view, Atomics.load(header, GPU_RING.EPOCH_GEN) >>> 0, cleared);
     if (fitted && list.left > 0) {
       GpuParticles.lost(info, this.ring, `has more particles alive in view than this ring draws (${this.ring.capacity}): the oldest are left out.`);
     }
@@ -187,9 +245,28 @@ class RingDraw {
       shader.destroy();
     }
     this.geometry.destroy(true);
+    // DX-GPUDECALS: its followers (the landings' draws, which gpuParticleLandings.js lets go of the next frame) bind its
+    // recipes and slots too: their bind groups go first (N-475: a buffer destroyed while bound warns).
+    if (this.followers.length > 0) {
+      releasePixiBindGroupsOnResource(this.recipes.source);
+      releasePixiBindGroupsOnResource(this.slots.source);
+    }
     this.words.destroy();
     this.recipes.destroy();
+    this.slots.destroy();
+    this.followers.length = 0;
+    this.destroyed = true;
   }
+}
+
+/** The atlas, its lookup and the anim-start lookup into a shader's resources: those given. */
+function bindTextures(resources, atlasSource, lutSource, animStartSource) {
+  if (atlasSource) {
+    resources.uTexture = atlasSource;
+    resources.uSampler = atlasSource.style;
+  }
+  if (lutSource) resources.uTexLut = lutSource;
+  if (animStartSource) resources.uAnimStart = animStartSource;
 }
 
 export class GpuParticleLayerBatch {
@@ -211,11 +288,17 @@ export class GpuParticleLayerBatch {
    * @param {boolean} [opts.unshaded] the layer stands under the light: its unshaded particles may be drawn on the canvas
    *   after it (GPU_PARTICLE_PASS.UNSHADED), and its other passes leave them out then (setUnshadedAfterLight)
    * @param {number|null} [opts.lightsScaleY] in a scene whose particles light it, the floor's y scale: their pools'
+   * @param {boolean} [opts.decals] particle.decals is on: a particle that stays on the floor is drawn until a frame stamps
+   *   it (gpuParticleLandings.js); off, it is gone as one that despawns
+   * @param {number} [opts.lastFrameMs] the clock of the frame before its first (sim ms), where batches drew the layer's rings
+   *   before this one (the layers made again): its first frame's window starts there, so no landing is stamped again
+   *   and no stamped particle drawn again; -Infinity (none) by default
    * @param {string} [opts.label]
    */
   constructor(opts) {
     const { info, textures, blendMode = 'normal', lightsScaleY = null } = opts;
     this.info = info;
+    this.decals = !!opts.decals;
     this.sorted = !!opts.sorted;
     this.look = !!opts.look;
     this.label = opts.label || `gpu-particles-${info.name}`;
@@ -243,8 +326,17 @@ export class GpuParticleLayerBatch {
     /** A table of ends of its own where it was given none (a layer drawn alone: tests, tools), released with it. */
     this._ownEnds = opts.ends ? null : new GpuParticleEnds(null, textures);
     const ends = opts.ends ?? this._ownEnds;
-    const resources = { uTexture: atlas, uSampler: atlas.style, uTexLut: opts.lutSource, uAnimStart: opts.animStartSource, uEnds: ends.source };
-    this.rings = info.rings.map((ring, r) => new RingDraw(ring, this.passes, resources, this._uniforms(lightsScaleY ?? 1), `${this.label}-ring${r}`, textures));
+    /** DX-GPUDECALS: the landing table its rings bind until one has its own (noLandingTable), released with it. */
+    this._noLandings = noLandingTable(textures, `${this.label}-no-landings`);
+    const resources = {
+      uTexture: atlas, uSampler: atlas.style, uTexLut: opts.lutSource, uAnimStart: opts.animStartSource, uEnds: ends.source,
+      uLandings: this._noLandings,
+    };
+    this.rings = info.rings.map((ring, r) => new RingDraw(
+      ring, this.passes, resources, this._uniforms(lightsScaleY ?? 1, ring.capacity), `${this.label}-ring${r}`, textures,
+    ));
+    /** The clock of the last frame it was updated (sim ms; -Infinity before the first): the frame's prevNow. */
+    this._prevClock = new Float64Array(1).fill(opts.lastFrameMs ?? -INF);
   }
 
   /** One of the layer's draws: where its meshes go, how they blend and take the depth (gpuParticleDepth.js), its program. */
@@ -301,12 +393,14 @@ export class GpuParticleLayerBatch {
     return GlProgram.from({ vertex, fragment, name });
   }
 
-  _uniforms(floorScaleY) {
+  _uniforms(floorScaleY, capacity) {
     const { growth, fade } = this.info;
     const uniforms = {
       uGpuParticles: { value: new Float32Array(4), type: 'vec4<f32>' },
       // w: whether the unshaded particles are drawn after the light (N-670: setUnshadedAfterLight), 1 or 0.
       uTowardsCamera: { value: new Float32Array([growth, fade, floorScaleY, 0]), type: 'vec4<f32>' },
+      // DX-GPUDECALS: the last frame's now on the ring's epoch (prevNow), particle.decals 1 or 0, the ring's slot mask.
+      uLanding: { value: new Float32Array([-INF, this.decals ? 1 : 0, capacity - 1, 0]), type: 'vec4<f32>' },
     };
     if (this.sorted) uniforms.uDepth = { value: this._floorTerms, type: 'vec4<f32>' };
     if (this.sorted && this.look) uniforms.uPlacesPad = { value: 0, type: 'f32' };
@@ -377,17 +471,29 @@ export class GpuParticleLayerBatch {
    */
   update(clock, view) {
     let drawn = 0;
+    const prev = this._prevClock;
+    if (prev[0] > clock[0]) prev[0] = -INF; // a clock that went back (another scene's): no last frame
+    // DX-GPUDECALS: with decals, a call is drawn until the last frame's clock is past its end (RingDraw.update).
+    const ended = this.decals && prev[0] > -INF ? prev : clock;
     for (let r = 0; r < this.rings.length; r++) {
       const draw = this.rings[r];
-      const particles = draw.update(this.info, clock, view);
+      // DX-GPUDECALS: the frame's window on the ring's epoch, every frame, as f32s: this frame's now is the next one's
+      // prevNow to the bit while the epoch stays (gpuParticleLandings.js reads them).
+      const epoch = draw.ring.epoch[0];
+      draw.clocks[0] = prev[0] - epoch;
+      draw.clocks[1] = clock[0] - epoch;
+      const particles = draw.update(this.info, ended, view);
       if (particles === 0) continue;
-      const u = draw.uniforms.uniforms.uGpuParticles;
-      u[0] = clock[0] - draw.ring.epoch[0];
+      const group = draw.uniforms.uniforms;
+      const u = group.uGpuParticles;
+      u[0] = draw.clocks[1];
       u[1] = this.pixelSnap ? 1 : 0;
       u[2] = this.info.heightScaleY; // DX-WORLD3D 1e: a heighted particle is drawn z times it higher
+      group.uLanding[0] = draw.clocks[0];
       draw.uniforms.update();
       drawn += particles;
     }
+    prev[0] = clock[0];
     this.drawnParticles = drawn;
   }
 
@@ -395,6 +501,12 @@ export class GpuParticleLayerBatch {
     for (const r of this.rings) r.destroy();
     this.rings.length = 0;
     for (const pass of this.passes) pass.container.destroy({ children: false });
-    if (this._ownEnds !== null) this._ownEnds.destroy();
+    // DX-GPUDECALS: the landings' draws of its rings may bind these still (see RingDraw.destroy).
+    if (this._ownEnds !== null) {
+      releasePixiBindGroupsOnResource(this._ownEnds.source);
+      this._ownEnds.destroy();
+    }
+    releasePixiBindGroupsOnResource(this._noLandings);
+    this._noLandings.destroy();
   }
 }

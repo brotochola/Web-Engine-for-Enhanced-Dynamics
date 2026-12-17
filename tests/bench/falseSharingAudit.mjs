@@ -65,7 +65,7 @@ export const ASSUMPTIONS = Object.freeze({
   panicWritesPerHit: 3,
   /** Shots (bullet spawns) a frame. */
   shotsPerFrame: 10,
-  /** Physics commands a frame from logic (setVelocity(0, 0) of slow people, impulses: box2dCommandRingImpl.js). */
+  /** Physics commands a frame from logic (setVelocity(0, 0) of slow people, impulses: box2dCommandRing.js). */
   commandsPerFrame: 50,
   /** Sounds played a frame (each takes the bus lock and a slot: soundManager.js). */
   soundsPerFrame: 10,
@@ -75,7 +75,7 @@ export const ASSUMPTIONS = Object.freeze({
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The writer map. Roles: main, logic (each logic worker; on its own entities unless the note says otherwise), physics
-// (the physics worker's thread), pool (Box2D's solver threads: the physics thread and its pool), spatial, particle,
+// (the physics worker's thread), pool (Box2D's solver threads: the physics thread and its pool), spatial, misc,
 // preRender, pixi, audio. Rates: entity (every entity every frame or step), tick (an entity on its tick), frame (a few
 // words a frame), event (a spawn, a hit, an emit, a command), rare (setup, setters), none.
 // ---------------------------------------------------------------------------------------------------------------------
@@ -100,7 +100,7 @@ export const WRITERS = {
   'box2d.vx': {
     what: 'RigidBody.vx (state channel)',
     w: [c('pool', 'entity', 'tests/node/bodyVelocityExport.wasm.test.js:3', 'the finalize exports the velocities (E-305)')],
-    r: [c('particle', 'entity', 'src/workers/particleWorker.js:1777', 'speed = sqrt(vx² + vy²)'), c('logic', 'tick', 'demos/predatorScene/gameObjects/person.js:184')],
+    r: [c('misc', 'entity', 'src/workers/miscWorker.js:1777', 'speed = sqrt(vx² + vy²)'), c('logic', 'tick', 'demos/predatorScene/gameObjects/person.js:184')],
   },
   'box2d.vy': { same: 'box2d.vx', what: 'RigidBody.vy (state channel)' },
   'box2d.speed': { what: 'RigidBody.speed (state channel, E-353)', w: [c('pool', 'entity', 'tests/node/bodySpeedExport.wasm.test.js:2', 'the finalize writes it with the velocities, only when it changed')], r: [c('logic', 'tick', 'demos/predatorScene/gameObjects/person.js:187')] },
@@ -126,7 +126,7 @@ export const WRITERS = {
   'RigidBody.px': { w: [c('physics', 'entity', 'src/box2d/weedjsPost.js:565', 'snapshotPrevPose before each step')], r: [c('preRender', 'event')] },
   'RigidBody.py': { same: 'RigidBody.px' },
   'RigidBody.pRotation': { w: [c('physics', 'none', 'src/box2d/weedjsPost.js:565', 'not written by the glue')], r: [] },
-  'RigidBody.speed': { w: [c('particle', 'entity', 'src/workers/particleWorker.js:1777', 'updateDerivedProperties, the opted-in types')], r: [c('logic', 'tick', 'demos/predatorScene/gameObjects/person.js:182')] },
+  'RigidBody.speed': { w: [c('misc', 'entity', 'src/workers/miscWorker.js:1777', 'updateDerivedProperties, the opted-in types')], r: [c('logic', 'tick', 'demos/predatorScene/gameObjects/person.js:182')] },
   'RigidBody.linearDamping': { w: [c('logic', 'event', 'demos/predatorScene/gameObjects/person.js:515', 'die() of a victim, from any logic worker')], r: [c('physics', 'event', 'src/box2d/box2dBodySync.js:10', 'on the DAMPING dirty bit')] },
   'RigidBody.mass': { w: [c('logic', 'rare', 'src/components/rigidBody.js:120', 'spawn and setters (syncMassFromCollider)')], r: [c('physics', 'entity', 'src/box2d/weedjsPost.js:2129', 'the force pass reads mass, inertia, static and fixedRotation of every dense body')] },
   'RigidBody.inertia': { same: 'RigidBody.mass' },
@@ -150,13 +150,10 @@ export const WRITERS = {
   'ShadowCaster.*': { w: [c('logic', 'rare', 'src/components/shadowCaster.js')], r: [c('preRender', 'entity', 'src/workers/preRenderEmitClient.js')] },
   'LightEmitter.*': { w: [c('logic', 'rare', 'src/components/lightEmitter.js')], r: [c('preRender', 'entity'), c('pixi', 'frame', 'src/workers/pixiWorker.js:5843')] },
   'DirectionalSprite.*': { w: [c('logic', 'tick', 'src/workers/logicWorker.js:2029', '_resolveDirections: facing, directionIndex, lastX/lastY on the ticked bucket')], r: [] },
-  'DecorationComponent.x': { w: [c('particle', 'entity', 'src/workers/particleWorker.js:984', 'resolveAttachedDecorations, every attached decoration'), c('logic', 'event', 'src/core/decorationPool.js:439', 'spawn')], r: [c('preRender', 'entity'), c('pixi', 'entity')] },
+  'DecorationComponent.x': { w: [c('logic', 'event', 'src/core/decorationPool.js', 'spawn and the setters (DX-GPUDECO: no worker places a decoration)')], r: [c('pixi', 'event', 'src/render/decorationCopy.js', 'writeRow, a marked slot')] },
   'DecorationComponent.y': { same: 'DecorationComponent.x' },
-  'DecorationComponent.rotC': { w: [c('particle', 'entity', 'wasm/decorationSway.c:167', 'the sway kernel, every frame; attached ones too')], r: [c('preRender', 'entity')] },
-  'DecorationComponent.rotS': { same: 'DecorationComponent.rotC' },
-  'DecorationComponent.isItOnScreen': { w: [c('particle', 'entity', 'src/workers/particleWorker.js:1190')], r: [c('preRender', 'entity')] },
-  'DecorationComponent.*': { w: [c('logic', 'event', 'src/core/decorationPool.js:439', 'spawn (439, 650) and despawn (342); Predator: grass at boot')], r: [c('particle', 'entity'), c('preRender', 'entity')] },
-  'BulletComponent.*': { w: [c('particle', 'entity', 'wasm/bulletTick.c:353', 'bullet_tick: x, y, prevX, prevY of every active bullet'), c('logic', 'event', 'src/core/bulletPool.js:109', 'spawn writes the slot; despawn')], r: [c('preRender', 'entity')] },
+  'DecorationComponent.*': { w: [c('logic', 'event', 'src/core/decorationPool.js:439', 'spawn (439, 650) and despawn (342); Predator: grass at boot')], r: [c('pixi', 'event', 'src/render/decorationCopy.js', 'writeRow and the statics, a marked slot')] },
+  'BulletComponent.*': { w: [c('misc', 'entity', 'wasm/bulletTick.c:353', 'bullet_tick: x, y, prevX, prevY of every active bullet'), c('logic', 'event', 'src/core/bulletPool.js:109', 'spawn writes the slot; despawn')], r: [c('preRender', 'entity')] },
   'MeshRenderer.*': { w: [c('logic', 'rare', 'src/components/meshRenderer.js')], r: [c('pixi', 'entity')] },
   'FlashComponent.*': { w: [c('logic', 'event', 'src/core/gameObject.js:2665', 'Flash.spawn')], r: [c('preRender', 'entity')] },
   'VolumeShadowCaster.*': { w: [c('logic', 'rare')], r: [c('preRender', 'entity')] },
@@ -176,14 +173,23 @@ export const WRITERS = {
   'block.emitKeyHeader': { what: 'PIXI_KEYED_HEADER words (b: LINE_CASES)', w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:3784'), c('pixi', 'frame', 'src/render/instancedSpriteBatch.js:1505')], r: [c('preRender', 'frame'), c('pixi', 'frame')] },
   'block.emitLastTexture': { what: 'texture each entity last drew', w: [c('preRender', 'entity', 'wasm/preRenderEmit.c:680', 'every emitted sprite, also unchanged')], r: [c('pixi', 'none', 'src/workers/pixiWorker.js:9319', 'bound, no read found')] },
   'block.emit*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:149', 'pre-render\'s emit state')], r: [] },
-  'block.stamp*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:220')], r: [] },
-  'block.sway*': { w: [c('particle', 'entity', 'src/util/wasmMemoryMap.js:246')], r: [] },
+  'block.stamp*': { w: [c('lighting', 'entity', 'src/util/wasmMemoryMap.js:227', 'the stamp kernel, LW-6')], r: [] },
+  'block.visibility': { what: 'walls: polygon, polar bins, seen stamps, scratch', w: [c('lighting', 'entity', 'src/render/visibility/wallRowsPass.js', 'the sweep and solid-segments kernels, LW-6')], r: [] },
+  'block.gather*': { w: [c('lighting', 'entity', 'src/render/visibility/visibilityGatherClient.js', 'the gather kernel, LW-6')], r: [] },
+  'block.lightState': { what: 'light slots\x27 state word: newest, holds, serial (b: LINE_CASES)', w: [c('lighting', 'frame', 'src/workers/lightingWorker.js:181', 'lightSlotPublish'), c('pixi', 'frame', 'src/workers/pixiWorker.js:2687, 2704', 'take and give back')], r: [c('lighting', 'frame'), c('pixi', 'frame')] },
+  'block.lightSlotA': { what: 'shadow rows of a light frame (LW-3)', w: [c('lighting', 'entity', 'src/workers/lightingWorker.js:144', 'the slot lightSlotToWrite names; never the one Pixi holds')], r: [c('pixi', 'entity', 'src/render/pixi/shadowMaps.js:210', 'the newest, held for the frame')] },
+  'block.lightSlotB': { same: 'block.lightSlotA' },
+  'block.lightPack*': { w: [c('lighting', 'frame', 'src/util/renderQueueMemory.js:216', 'the lighting worker\x27s pack kernel tables and results')], r: [] },
   'block.pixi*': { w: [c('pixi', 'entity', 'src/util/wasmMemoryMap.js:265')], r: [] },
   'block.custom*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:195')], r: [c('pixi', 'entity')] },
   'block.bodyPoseA': { what: 'published pose (x, y, rotC, rotS SoA)', w: [c('physics', 'entity', 'src/box2d/weedjsPost.js:626', 'publishPose, all dense bodies, alternate buffers'), c('logic', 'event', 'src/box2d/box2dBodySync.js:70', 'invalidatePoseSlot on a respawn')], r: [c('preRender', 'entity', 'src/workers/abstractWorker.js:1255'), c('pixi', 'entity')] },
   'block.bodyPoseB': { same: 'block.bodyPoseA' },
+  'block.bodyPoseC': { same: 'block.bodyPoseA' },
+  'block.bodyPoseD': { same: 'block.bodyPoseA' },
+  'block.bodyPoseE': { same: 'block.bodyPoseA' },
+  'block.bodyPoseF': { same: 'block.bodyPoseA' },
   'block.collect*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:293')], r: [] },
-  'block.bullet*': { w: [c('particle', 'entity', 'src/util/wasmMemoryMap.js:304', 'the bullet tick\'s lists and records')], r: [c('logic', 'event')] },
+  'block.bullet*': { w: [c('misc', 'entity', 'src/util/wasmMemoryMap.js:304', 'the bullet tick\'s lists and records')], r: [c('logic', 'event')] },
   'block.preRenderPainter*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:328')], r: [] },
   'block.pixiPainter*': { w: [c('pixi', 'entity', 'src/util/wasmMemoryMap.js:329')], r: [] },
   'block.*': { w: [c('preRender', 'frame', 'src/util/wasmMemoryMap.js:119')], r: [] },
@@ -193,13 +199,13 @@ export const WRITERS = {
   'spatial.rows': { what: 'neighbour rows (1 + maxNeighbors ids per entity)', w: [c('spatial', 'entity', 'wasm/spatialPublish.c:38', 'publish_batch, the queued entities (neighborTickInterval)')], r: [c('logic', 'tick', 'src/core/grid.js:333')] },
   'spatial.cand': { w: [c('spatial', 'entity', 'wasm/spatialGather.c:173')], r: [c('spatial', 'entity')] },
   'spatial.sync': { what: 'pose generation (Atomics.add by every spatial worker)', w: [c('spatial', 'frame', 'src/workers/spatialWorker.js:483')], r: [c('spatial', 'frame', 'src/workers/spatialWorker.js:1591')] },
-  'spatial.grid': { what: 'grid cells (u8 count + ids; 68 B a cell in Predator)', w: [c('spatial', 'entity', 'src/workers/spatialWorker.js:657', 'row owners write the ids; counts only when changed (E-274: 663-677)')], r: [c('particle', 'entity', 'wasm/bulletTick.c'), c('logic', 'tick', 'src/core/ray.js')] },
+  'spatial.grid': { what: 'grid cells (u8 count + ids; 68 B a cell in Predator)', w: [c('spatial', 'entity', 'src/workers/spatialWorker.js:657', 'row owners write the ids; counts only when changed (E-274: 663-677)')], r: [c('misc', 'entity', 'wasm/bulletTick.c'), c('logic', 'tick', 'src/core/ray.js')] },
   'spatial.*': { w: [c('spatial', 'entity', 'src/util/wasmMemoryMap.js:620', 'one slice per spatial worker, line-aligned')], r: [] },
 
   // ---- SharedArrayBuffers of their own (keys of scene.buffers) ----
-  'sab.frameChain': { what: 'frame chain i32[4] (b: LINE_CASES)', w: [c('logic', 'frame', 'src/workers/logicWorker.js:1105'), c('main', 'frame', 'src/core/scene.js:2773')], r: [c('physics', 'frame', 'src/box2d/weedjsPost.js:3000')] },
+  'sab.frameChain': { what: 'frame chain i32[4] (b: LINE_CASES)', w: [c('logic', 'frame', 'src/workers/logicWorker.js:1105'), c('main', 'frame', 'src/core/scene.js:2773')], r: [c('spatial', 'frame', 'src/workers/spatialWorker.js:676', 'spatial.startOn logicDone; physics read it until R-2869')] },
   'sab.poseSync': { what: '[readyFrame, consumedFrame, stamp0, stamp1] (b)', w: [c('physics', 'frame', 'src/box2d/weedjsPost.js:680'), c('preRender', 'frame', 'src/workers/preRenderWorker.js:2288')], r: [c('preRender', 'frame'), c('physics', 'frame', 'src/box2d/weedjsPost.js:763')] },
-  'sab.renderQueueSync': { what: '[readyFrame, consumedFrame] (b)', w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2390'), c('pixi', 'frame', 'src/workers/pixiWorker.js:3064')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:3005'), c('preRender', 'frame', 'src/workers/preRenderWorker.js:2319')] },
+  'sab.renderQueueSync': { what: '[readyFrame, consumedFrame, begun] (b)', w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2390, 1181'), c('pixi', 'frame', 'src/workers/pixiWorker.js:3064')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:3005'), c('preRender', 'frame', 'src/workers/preRenderWorker.js:2319'), c('lighting', 'frame', 'src/render/lightQueueSlots.js:80, 85', 'the newest frame, the begun word before and after its scan')] },
   'sab.latencyStamp': { what: 'f64 base, i32 input (main), i32 logic (logic0) (b)', w: [c('main', 'event', 'src/core/gameEngine.js:285'), c('logic', 'frame', 'src/workers/logicWorker.js:1101')], r: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2308')] },
   'sab.renderQueueCamera*': { what: 'camera, poseReady, stamp of a queue buffer', w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:2330')], r: [c('pixi', 'frame', 'src/render/renderQueueLayout.js:81')] },
   'sab.mouseData': { w: [c('main', 'frame', 'src/core/mouse.js:423')], r: [c('logic', 'frame')] },
@@ -215,22 +221,18 @@ export const WRITERS = {
   'sab.perTypeActiveLists.*': { w: [c('logic', 'event', 'src/workers/logicWorker.js:915', 'logic0 merges spawns, removes despawns')], r: [c('logic', 'tick', 'src/workers/logicWorker.js:1620')] },
   'sab.entityFreeLists.*': { w: [c('logic', 'event', 'src/util/atomicFreeList.js:56'), c('main', 'event')], r: [] },
   'sab.entityFreeListTops.*': { what: 'i32 [head, count] (CAS per spawn and despawn)', w: [c('logic', 'event', 'src/util/atomicFreeList.js:70', 'CAS on [0] then sub/add on [1]'), c('main', 'event', 'src/core/scene.js:3124')], r: [] },
-  'sab.bulletFreeListTop': { what: 'i32 [head, count]', w: [c('logic', 'event', 'src/core/bulletPool.js:110'), c('particle', 'event', 'src/core/bulletPool.js:228', 'a push per freed bullet')], r: [] },
+  'sab.bulletFreeListTop': { what: 'i32 [head, count]', w: [c('logic', 'event', 'src/core/bulletPool.js:110'), c('misc', 'event', 'src/core/bulletPool.js:228', 'a push per freed bullet')], r: [] },
   'sab.decorationFreeListTop': { w: [c('logic', 'rare', 'src/core/decorationPool.js:439')], r: [] },
-  'sab.*FreeList': { w: [c('logic', 'event', 'src/util/atomicFreeList.js:79', 'links of pushed slots'), c('particle', 'event')], r: [] },
-  'sab.activeDecorationsLock': { what: 'lock, list epoch, move epoch, max reach on one line (by design)', w: [c('logic', 'rare', 'src/core/decorationPool.js:102')], r: [c('particle', 'frame', 'src/core/decorationSpatial.js:16')] },
+  'sab.*FreeList': { w: [c('logic', 'event', 'src/util/atomicFreeList.js:79', 'links of pushed slots'), c('misc', 'event')], r: [] },
+  'sab.activeDecorationsLock': { what: 'lock, list epoch, move epoch, max reach on one line (by design)', w: [c('logic', 'rare', 'src/core/decorationPool.js:102')], r: [c('misc', 'frame', 'src/core/decorationSpatial.js:16')] },
   'sab.decorationSpatialLock': { w: [c('logic', 'rare', 'src/core/decorationSpatial.js:98', 'CAS spin per move')], r: [] },
-  'sab.decorationSpatial*': { w: [c('logic', 'rare', 'src/core/decorationSpatial.js:223')], r: [c('particle', 'frame')] },
-  'sab.activeDecorationsData': { w: [c('logic', 'rare', 'src/core/decorationPool.js:165')], r: [c('particle', 'frame')] },
-  'sab.visible*Data': { what: 'published list (64-B header: published, reading)', w: [c('particle', 'frame', 'src/workers/particleWorker.js:1292')], r: [c('preRender', 'frame', 'src/util/publishedList.js:66')] },
-  'sab.activeBulletsData': { w: [c('logic', 'event', 'src/core/bulletPool.js:109'), c('particle', 'event', 'src/core/bulletPool.js:228')], r: [c('particle', 'frame')] },
-  'sab.attachedDecoration*': { w: [c('logic', 'rare', 'src/core/decorationPool.js')], r: [c('particle', 'frame', 'src/workers/particleWorker.js:984')] },
-  'sab.impactBuffer': { what: 'impact ring: 64-B header, 24-B records', w: [c('particle', 'event', 'src/util/impactRing.js:28', 'records, then Atomics.store of the count')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1829', 'both logic workers read every record')] },
-  'sab.visibleLightsData': { w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:5175')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:5831')] },
-  'sab.decalsTilesRGBA': { w: [c('particle', 'event', 'src/workers/decalStampClient.js:55')], r: [c('pixi', 'event')] },
-  'sab.decalsTilesDirty': { what: 'u8 per tile: particle sets, Pixi clears', w: [c('particle', 'event', 'src/workers/decalStampClient.js:55'), c('pixi', 'event', 'src/workers/pixiWorker.js:4006', 'plain pre-read before the exchange (E-272)')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:4003')] },
-  'sab.decalStampRing': { what: 'MPSC ring: [WRITE, READ, CAP, OVERFLOW] then 44-B records', w: [c('logic', 'event', 'src/core/decal.js:205', 'CAS on WRITE'), c('particle', 'event', 'src/core/decal.js:235', 'stores READ')], r: [c('particle', 'frame')] },
-  'sab.navigationData': { what: 'nav memory (NavGrid at byte 0, flowfield scratch)', w: [c('particle', 'event', 'src/workers/navFlowfieldClient.js'), c('logic', 'event', 'src/core/navGrid.js:898', 'LRU touch once a second a slot')], r: [c('logic', 'tick', 'src/core/navGrid.js:952')] },
+  'sab.decorationSpatial*': { w: [c('logic', 'rare', 'src/core/decorationSpatial.js:223')], r: [c('misc', 'frame')] },
+  'sab.activeDecorationsData': { w: [c('logic', 'rare', 'src/core/decorationPool.js:165')], r: [c('misc', 'frame')] },
+  'sab.activeBulletsData': { w: [c('logic', 'event', 'src/core/bulletPool.js:109'), c('misc', 'event', 'src/core/bulletPool.js:228')], r: [c('misc', 'frame')] },
+  'sab.attachedDecoration*': { w: [c('logic', 'rare', 'src/core/decorationPool.js')], r: [c('preRender', 'frame', 'src/workers/preRenderWorker.js _writeParentPoses', 'the parents list, rebuilt when PARENTS_EPOCH moves')] },
+  'sab.impactBuffer': { what: 'impact ring: 64-B header, 24-B records', w: [c('misc', 'event', 'src/util/impactRing.js:28', 'records, then Atomics.store of the count')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1829', 'both logic workers read every record')] },
+  'sab.decalStampRing': { what: 'MPSC ring: [WRITE, READ, CAP, OVERFLOW] then 44-B records', w: [c('logic', 'event', 'src/core/decal.js:205', 'CAS on WRITE'), c('misc', 'event', 'src/core/decal.js:205', 'its own Decal.stamp calls, the same CAS'), c('pixi', 'event', 'src/render/pixi/decalStamps.js', 'stores READ (DX-GPUDECALS: the renderer drains it)')], r: [c('pixi', 'frame')] },
+  'sab.navigationData': { what: 'nav memory (NavGrid at byte 0, flowfield scratch)', w: [c('misc', 'event', 'src/workers/navFlowfieldClient.js'), c('logic', 'event', 'src/core/navGrid.js:898', 'LRU touch once a second a slot')], r: [c('logic', 'tick', 'src/core/navGrid.js:952')] },
   'sab.staticSceneryGen': { w: [c('logic', 'rare', 'src/core/staticScenery.js:44')], r: [c('preRender', 'frame')] },
   'sab.bodyDirtyFlags': { w: [c('logic', 'event', 'src/box2d/box2dBodySync.js:189', 'Atomics.or'), c('physics', 'frame', 'src/box2d/weedjsPost.js:1268', 'Atomics.exchange of the set ones')], r: [c('physics', 'frame')] },
   'sab.bodyDirtyWords': { what: 'a bit per entity (16-bit halves: 512 entities a line)', same: 'sab.bodyDirtyFlags' },
@@ -242,29 +244,31 @@ export const WRITERS = {
   'sab.tweenData': { w: [c('logic', 'tick', 'src/core/tween.js:464', 'slots split by logicBlockRange: one writer a slot')], r: [] },
   'sab.debug*': { w: [c('main', 'rare', 'src/core/debug/debugDraw.js:107')], r: [] },
   'sab.frameRateData': { what: '16 f32 (64 B) per worker', w: [c('*', 'frame', 'src/workers/abstractWorker.js:296', 'each worker its own row')], r: [c('main', 'frame')] },
-  'sab.cellSleepingBuffer': { w: [c('particle', 'frame', 'src/workers/particleWorker.js:1798')], r: [] },
+  'sab.cellSleepingBuffer': { w: [c('misc', 'frame', 'src/workers/miscWorker.js:1798')], r: [] },
   'sab.logicStats': { what: '18 f32 (72 B) per logic worker', w: [c('logic', 'frame', 'src/workers/abstractWorker.js:343', 'each its own 72-B stride (workersUtils.js:295)')], r: [c('main', 'frame')] },
   'sab.spatialStats': { w: [c('spatial', 'frame', 'src/util/workersUtils.js:254', '64 B per worker')], r: [c('main', 'frame')] },
   'sab.rendererStats': { w: [c('pixi', 'frame')], r: [c('main', 'frame')] },
-  'sab.particleStats': { w: [c('particle', 'frame')], r: [c('main', 'frame')] },
+  'sab.miscStats': { w: [c('misc', 'frame')], r: [c('main', 'frame')] },
   'sab.physicsStats': { w: [c('physics', 'frame', 'src/box2d/weedjsPost.js:2860')], r: [c('main', 'frame')] },
   'sab.preRenderStats': { w: [c('preRender', 'frame')], r: [c('main', 'frame')] },
+  'sab.lightingControl': { what: 'lighting.updateInterval, the day cycle and the quality interval (rare), LIGHT_REQUEST (LW-6: a light frame forced out of schedule)', w: [c('main', 'rare', 'src/core/lightingControl.js:80, 100'), c('pixi', 'event', 'src/render/pixi/lightTick.js:99', 'a jump, a resize, a new interval'), c('lighting', 'event', 'src/core/lightingControl.js', 'takeLightRequest clears it')], r: [c('lighting', 'frame', 'src/workers/lightingWorker.js:118'), c('pixi', 'frame')] },
+  'sab.lightingStats': { what: 'LW-5: only in a scene with the lighting worker', w: [c('lighting', 'frame')], r: [c('main', 'frame')] },
   'sab.frameClock': { what: '32-B header, then a 32-B slot per worker (b)', w: [c('*', 'frame', 'src/util/frameClock.js:153', 'stampStep once a frame, each worker its slot'), c('main', 'frame', 'src/util/frameClock.js:109')], r: [c('*', 'frame', 'src/util/frameClock.js:133', 'readGen of the header')] },
   'sab.frameTotals': { w: [c('*', 'frame', 'src/util/frameTotals.js:57', 'each worker its own 4160-B slot')], r: [c('main', 'frame')] },
   'sab.spawnCommandRing': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B slots', w: [c('main', 'event', 'src/util/spawnCommandRing.js:81', 'CAS on WRITE'), c('logic', 'frame', 'src/util/spawnCommandRing.js:122', 'logic0 consumes, stores READ')], r: [] },
   'sab.listUpdateRings': { what: 'a ring per logic worker 1..N: WRITE at 0, READ at 64', w: [c('logic', 'event', 'src/util/listUpdateRing.js:43', 'logic1 writes, logic0 reads')], r: [c('logic', 'frame')] },
-  'sab.navRequestRings': { what: 'a ring per logic worker: WRITE at 0, READ at 64', w: [c('logic', 'event', 'src/util/navRequestRing.js:43'), c('particle', 'event', 'src/util/navRequestRing.js:60')], r: [] },
+  'sab.navRequestRings': { what: 'a ring per logic worker: WRITE at 0, READ at 64', w: [c('logic', 'event', 'src/util/navRequestRing.js:43'), c('misc', 'event', 'src/util/navRequestRing.js:60')], r: [] },
   'sab.meshPoseLists*': { w: [c('preRender', 'frame', 'src/util/meshPoseList.js')], r: [c('pixi', 'frame')] },
   'sab.layer.config': { what: 'Layer config (alpha, uniforms, flags)', w: [c('main', 'rare', 'src/core/layer.js:799', 'setters')], r: [c('pixi', 'frame')] },
   'sab.layer.*': { what: 'per-layer feed counts, then their spin locks (second 64 B)', w: [c('logic', 'rare', 'src/util/layerFeed.js:7', 'layer mask writes')], r: [] },
   'sab.*': { w: [c('?', 'rare', '', 'not in the writer map')], r: [] },
-  // ---- The physics host's rings (physicsHostImpl.js:663-689) ----
-  'ring.command': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B records', w: [c('logic', 'event', 'src/box2d/box2dCommandRingImpl.js:125', 'CAS on WRITE, then the record'), c('physics', 'frame', 'src/box2d/box2dCommandRingImpl.js:587', 'drain: stores READ')], r: [c('physics', 'frame')] },
-  'ring.contact': { what: 'SPMC: [head, cap, overflow, -] then 24-B records', w: [c('physics', 'event', 'src/box2d/box2dContactRingImpl.js:59', 'Atomics.add head, 5 stores, seq-cst store of seq, per event')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:2365', 'each logic worker reads every record')] },
-  'ring.hit': { what: 'SPMC: 16-B header then 40-B records', w: [c('physics', 'event', 'src/box2d/box2dContactHitRingImpl.js:54')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1905')] },
-  'ring.jointBreak': { w: [c('physics', 'event', 'src/box2d/box2dJointBreakRingImpl.js:51')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1948')] },
-  'ring.moved': { what: 'moved bodies: 16-B header, list, bits, fellAsleep', w: [c('physics', 'frame', 'src/box2d/box2dMovedBodiesImpl.js:141')], r: [c('spatial', 'frame', 'src/workers/spatialWorker.js:704')] },
-  'ring.*': { what: 'sync query slot (single flight; Predator makes none)', w: [c('logic', 'event', 'src/box2d/box2dSyncSlotImpl.js:51'), c('physics', 'event', 'src/box2d/box2dSyncSlotImpl.js:151')], r: [] },
+  // ---- The physics host's rings (physicsHost.js:663-689) ----
+  'ring.command': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B records', w: [c('logic', 'event', 'src/box2d/box2dCommandRing.js enqueue', 'CAS on WRITE, then the record'), c('physics', 'frame', 'src/box2d/box2dCommandRing.js drainCommandRing', 'drain: stores READ')], r: [c('physics', 'frame')] },
+  'ring.contact': { what: 'SPMC: [head, cap, overflow, -] then 24-B records', w: [c('physics', 'event', 'src/box2d/box2dContactRing.js publishContactEvent', 'Atomics.add head, 5 stores, seq-cst store of seq, per event')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:2365', 'each logic worker reads every record')] },
+  'ring.hit': { what: 'SPMC: 16-B header then 40-B records', w: [c('physics', 'event', 'src/box2d/box2dContactHitRing.js publishContactHit')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1905')] },
+  'ring.jointBreak': { w: [c('physics', 'event', 'src/box2d/box2dJointBreakRing.js publishJointBreak')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1948')] },
+  'ring.moved': { what: 'moved bodies: 16-B header, list, bits, fellAsleep', w: [c('physics', 'frame', 'src/box2d/box2dMovedBodies.js publishMovedBodies')], r: [c('spatial', 'frame', 'src/workers/spatialWorker.js:704')] },
+  'ring.*': { what: 'sync query slot (single flight; Predator makes none)', w: [c('logic', 'event', 'src/box2d/box2dSyncSlot.js claimSync'), c('physics', 'event', 'src/box2d/box2dSyncSlot.js waitForNextRequest')], r: [] },
 };
 
 const MATCHERS = Object.keys(WRITERS)
@@ -304,11 +308,18 @@ export const LINE_CASES = [
     fix: 'consumedFrame on its own line (the consumer\'s word), readyFrame and the stamps on the producer\'s',
   },
   {
-    id: 'renderQueueSync', buffer: 'sab.renderQueueSync', bytes: '0..7',
-    words: '[0] readyFrame (pre-render store + notify; Pixi waits), [1] consumedFrame (Pixi store; pre-render loads)',
-    parties: { preRender: 2, pixi: 2 },
+    id: 'renderQueueSync', buffer: 'sab.renderQueueSync', bytes: '0..11',
+    words: '[0] readyFrame (pre-render store + notify; Pixi waits), [1] consumedFrame (Pixi store; pre-render loads), [2] begun (pre-render store before it writes a frame; the lighting worker loads it before and after its scan)',
+    parties: { preRender: 3, pixi: 2, lighting: 2 },
     ref: 'src/workers/preRenderWorker.js:2386-2391, 2319; src/workers/pixiWorker.js:3005, 3063-3066, 3484-3489',
     fix: 'consumedFrame on its own line',
+  },
+  {
+    id: 'lightState', buffer: 'block.lightState', bytes: '0..3',
+    words: '[0] newest slot, the reader\x27s holds, the publish serial (lighting worker CAS on a publish; Pixi CAS on its take, and an and on its give back)',
+    parties: { lighting: 1, pixi: 2 },
+    ref: 'src/render/lightSlots.js; src/workers/lightingWorker.js:181; src/workers/pixiWorker.js:2687, 2704',
+    fix: 'none needed: a line of its own, two parties, about three touches a frame',
   },
   {
     id: 'emitKeyHeader', buffer: 'block.emitKeyHeader', bytes: '0..47',
@@ -326,7 +337,7 @@ export const LINE_CASES = [
   },
   {
     id: 'frameClock', buffer: 'sab.frameClock', bytes: '64..255',
-    words: '32-B slots, two a line: (physics, Pixi), (particle, pre-render), (logic0, logic1), (spatial0, spatial1); each stampStep: 2 Atomics.add, 2 f64, 1 store; the header line (main publishes, every worker readGen) beside main\'s slot',
+    words: '32-B slots, two a line: (physics, Pixi), (misc, pre-render), (logic0, logic1), (spatial0, spatial1); each stampStep: 2 Atomics.add, 2 f64, 1 store; the header line (main publishes, every worker readGen) beside main\'s slot',
     parties: { 'worker A': 1, 'worker B': 1, main: 1 },
     lines: 4,
     ref: 'src/util/frameClock.js:36-54, 109-114, 150-170; src/workers/abstractWorker.js:428-436',
@@ -340,19 +351,11 @@ export const LINE_CASES = [
     fix: 'BUFFER_SIZE_PER_WORKER 32 f32 (128 B), as SPATIAL_STATS\' 64 B',
   },
   {
-    id: 'publishedListHeaders', buffer: 'sab.visibleDecorationsData', bytes: '0..7',
-    words: '[0] published (the particle worker), [1] reading (pre-render) in one 8 B; both load both each frame',
-    parties: { particle: 1, reader: 2 },
-    lines: 2,
-    ref: 'src/util/publishedList.js; src/workers/particleWorker.js',
-    fix: 'the reader\'s word at byte 64 of a 128-B header (a line of its own)',
-  },
-  {
     id: 'commandRing', buffer: 'ring.command', bytes: 'header 0..15 + 32-B records from 16',
     words: '[0] WRITE (CAS by each producer), [1] READ (physics), [3] OVERFLOW; records straddle lines, adjacent records claimed by logic0 and logic1 interleave',
     perFrame: (a) => 2 * a.commandsPerFrame,
     who: 'logic0, logic1 (CAS and records, commandsPerFrame), physics (drain once a step)',
-    ref: 'src/box2d/box2dCommandRingImpl.js:60-67, 125-137, 587-745; demos/predatorScene/gameObjects/person.js:185',
+    ref: 'src/box2d/box2dCommandRing.js (its header, enqueue, drainCommandRing); demos/predatorScene/gameObjects/person.js:185',
     fix: 'a command ring per producer (as listUpdateRings and navRequestRings), or claim a line of records per CAS; WRITE and READ on separate lines',
   },
   {
@@ -360,7 +363,7 @@ export const LINE_CASES = [
     words: '[0] head (Atomics.add per event, physics serial), [2] overflow; record 0 in the header line; 24-B records straddle lines; both logic workers read every record',
     perFrame: () => 6,
     who: 'physics (a burst of events after the step), logic0 and logic1 (drain once a frame each)',
-    ref: 'src/box2d/box2dContactRingImpl.js:14-15, 59-70; src/workers/logicWorker.js:2365; R-1104',
+    ref: 'src/box2d/box2dContactRing.js (its header, publishContactEvent); src/workers/logicWorker.js:2365; R-1104',
     fix: 'header on a line of its own, 32-B records (one per half line), head published once per afterStep instead of an add per event',
   },
   {
@@ -394,17 +397,17 @@ export const OTHER_FINDINGS = [
   {
     id: 'subMsWaits', title: 'Atomics.wait under 1 ms (V8 spins a whole core on Windows)',
     evidence: 'logic beforeUpdate waits on frameChain[1] with min(T/8, 0.95) ms, sub-ms by design (logicWorker.js:1085-1089, E-341); '
-      + 'pre-render _waitForPose and Pixi _waitForQueue run when budget > 0.5 ms, so a 0.5-1 ms budget spins (preRenderWorker.js:2284-2289, '
-      + 'pixiWorker.js:3003-3005); physics\' bell loop waits `left` ms, under 1 ms near its end (weedjsPost.js:3016-3022). '
+      + 'pre-render _waitForPose and Pixi _waitForQueue, which ran when budget > 0.5 ms, and physics\' bell loop, which waited `left` ms, '
+      + 'under 1 ms near its end, spun the same way until R-2869 took them out. '
       + 'Per E-341 (not verified) the spin loops on SleepConditionVariableSRW(0) and may retake V8\'s process-wide waiter mutex, which the notifier needs too; it does not reread the word, so it is CPU, not line traffic.',
     confirm: 'cswitchStats.mjs on a CSwitch/ReadyThread capture: CPU ms/s of the waiting thread while it waits; WAIT_MS against the band',
-    fix: 'pre-render and Pixi: wait only when budget >= 1 ms or not at all (skip the 0.5-1 band); physics: end the loop when left < 1 ms; logic: E-341',
+    fix: 'logic: E-341 (the other three waits are gone, R-2869)',
   },
   {
     id: 'spinLocks', title: 'CAS spin locks and lap waits with no Atomics.pause and no bound',
     evidence: 'decorationPool.js:102-108 (held for the whole snapshot copy: 185-197), decorationSpatial.js:98-104, soundManager.js:1162-1167 '
       + '(bus lock, every play from logic0, logic1 and main), layerFeed.js:7-12, spawnCommandRing.js:95, messageRing.js:48, decal.js:219 and 244, '
-      + 'box2dCommandRingImpl.js:137, sharedAtomicPool.js:51-55, weedjsPost.js:1331-1336; box2dSyncSlotImpl.js spins 100 000 loads before its 2 ms wait',
+      + 'box2dCommandRing.js enqueue, sharedAtomicPool.js:51-55, weedjsPost.js:1331-1336; box2dSyncSlot.js spins 100 000 loads before its 2 ms wait',
     confirm: 'the CPU pass\'s self time of these functions; a waiting thread shows as busy in V8 profiles (Windows per-thread CPU tells)',
     fix: 'Atomics.pause in the loops (Chrome 133+), a bounded spin then Atomics.wait on the lock word; the decoration snapshot copied outside the lock (double buffer)',
   },
@@ -468,7 +471,7 @@ export async function buildLayout({ scene: scenePath = '/demos/predatorScene/pre
     scene.config.canvasWidth = 1920;
     scene.config.canvasHeight = 1080;
     scene.totalEntityCount = sb.sceneEntitySlots(scene.totalEntityCount);
-    // The physics host makes its rings on main when physics starts, before the scene's buffers (physicsHostImpl.js:663).
+    // The physics host makes its rings on main when physics starts, before the scene's buffers (physicsHost.js:663).
     const rings = scene._physicsEnabled ? await makePhysicsRings(src, scene.totalEntityCount) : {};
     let memory = null;
     let base = 0;
@@ -521,7 +524,7 @@ async function box2dHeapLayout(src, scene) {
   if (fn('bind_game_buffers')(scene.totalEntityCount) !== 1) throw new Error('bind_game_buffers failed in the Node Box2D');
   const cap = fn('get_body_capacity')();
   const stateByte = fn('get_state_byte_offset')();
-  const names = ['x', 'y', 'rotation', 'vx', 'vy', 'angularVelocity', 'rotC', 'rotS', 'speed']; // box2dConstantsImpl.js STATE_CHANNELS
+  const names = ['x', 'y', 'rotation', 'vx', 'vy', 'angularVelocity', 'rotC', 'rotS', 'speed']; // box2dConstants.js STATE_CHANNELS
   const channels = fn('get_state_region_bytes')() / (cap * 4);
   const regions = [];
   regions.push({ name: 'eventHeader', byte: fn('get_event_header_byte_offset')(), bytes: fn('get_event_header_int_count')() * 4, type: 'i32' });
@@ -541,7 +544,7 @@ async function renderQueueRegionMap(L) {
   const { scene, src, base } = L;
   const sb = await import(src('src/util/sceneSharedBuffers.js'));
   const mm = await import(src('src/util/wasmMemoryMap.js'));
-  const { GPU_PACK_TABLE_SLOTS } = await import(src('src/util/renderQueueMemory.js'));
+  const { GPU_PACK_TABLE_SLOTS, LIGHT_STATE_BYTES, LIGHT_PACK_TABLE_SLOTS, LIGHT_PACK_RESULTS_BYTES } = await import(src('src/util/renderQueueMemory.js'));
   const { GPU_PACK_COLUMNS } = await import(src('src/render/gpuPackClient.js'));
   const { gpuIndexedStaticRows } = await import(src('src/render/gpuQueueLayout.js'));
   const restore = muteConsole();
@@ -551,7 +554,7 @@ async function renderQueueRegionMap(L) {
   } finally {
     restore();
   }
-  const [maxItems, queueBytes, gpuQueueBytes, emit, stamp, sway, pixiPack] = spec.args;
+  const [maxItems, queueBytes, gpuQueueBytes, emit, stamp, pixiPack] = spec.args;
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   // renderQueueMemory.js pixiExtraSpec (not exported), the same arithmetic.
@@ -564,13 +567,25 @@ async function renderQueueRegionMap(L) {
   const inBlock = scene.renderQueueMemory.buffer === L.memory?.buffer;
   const off = inBlock ? base : 0;
   for (const painter of [spec.painter, null]) {
-    const map = mm.renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0,
+    const map = mm.renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, pixiPack ? n : 0,
       lay.collect ? spec.collect : null, painter, extra);
     const r = map.regions;
     const same = r.queueA.byte + off === lay.queueAByte && r.queueB.byte + off === lay.queueBByte && r.packIndices.byte + off === lay.indexByte
       && (!r.spriteRenderer || r.spriteRenderer.bytes === 0 || r.spriteRenderer.byte + off === scene.buffers.componentDataByte.SpriteRenderer)
       && (!lay.collect || r.transform.byte + off === lay.collect.transformByte);
-    if (same) return { regions: r, off, buffer: scene.renderQueueMemory.buffer };
+    if (!same) continue;
+    // LW-3, LW-6: renderQueueMemory.js withLightSlotRegions puts the light slots, their state line and the lighting
+    // worker's pack tables after the map's regions (a scene with shadows): taken from the engine's layout.
+    const ls = lay.lightSlots;
+    const regions = ls ? {
+      ...r,
+      lightState: { byte: ls.stateByte - off, bytes: LIGHT_STATE_BYTES, owner: 'lighting worker publishes, Pixi holds' },
+      lightSlotA: { byte: ls.aByte - off, bytes: ls.bytes, owner: 'lighting worker writes, Pixi reads' },
+      lightSlotB: { byte: ls.bByte - off, bytes: ls.bytes, owner: 'lighting worker writes, Pixi reads' },
+      lightPackTables: { byte: ls.packTableByte - off, bytes: LIGHT_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4, owner: 'lighting worker' },
+      lightPackResults: { byte: ls.packResultsByte - off, bytes: LIGHT_PACK_RESULTS_BYTES, owner: 'lighting worker' },
+    } : r;
+    return { regions, off, buffer: scene.renderQueueMemory.buffer };
   }
   throw new Error('the render-queue regions recomputed here do not match the engine\'s layout: update renderQueueRegionMap');
 }
@@ -867,7 +882,7 @@ export async function entityFindings(L, buffers, A) {
     }
   }
 
-  // C6: pool slots: two logic workers spawn into adjacent slots (interleave 1, LIFO pops); the particle worker ticks and frees.
+  // C6: pool slots: two logic workers spawn into adjacent slots (interleave 1, LIFO pops); the misc worker ticks and frees.
   {
     const bc = col('BulletComponent.x', scene.config.bullet.maxBullets | 0);
     const { BulletComponent } = await import(src('src/components/bulletComponent.js'));
@@ -876,12 +891,12 @@ export async function entityFindings(L, buffers, A) {
     const bLines = bc ? A.shotsPerFrame * bCols * (W > 1 ? (W - 1) / W : 0) : 0;
     out.push({
       cls: 'c', id: 'poolSlots', kind: 'false', transfers: 2 * bLines,
-      title: 'Bullet slots: the free list hands adjacent slots to whichever logic worker pops next (interleave 1, LIFO), so concurrent spawns of logic0 and logic1 share lines of every column the spawn writes; the particle worker ticks and frees on the same lines',
+      title: 'Bullet slots: the free list hands adjacent slots to whichever logic worker pops next (interleave 1, LIFO), so concurrent spawns of logic0 and logic1 share lines of every column the spawn writes; the misc worker ticks and frees on the same lines',
       regions: `BulletComponent (${bCols} columns, ${scene.config.bullet.maxBullets} slots) in the engine block; the 8-B free-list top`,
-      writers: 'logic0, logic1 (spawn), particle (bullet tick, frees)',
+      writers: 'logic0, logic1 (spawn), misc (bullet tick, frees)',
       evidence: 'src/util/sceneSharedBuffers.js (resetFreeList(..., 1); entity pools use 8), src/util/atomicFreeList.js, src/core/bulletPool.js:109-232',
       estimate: `~${Math.round(bLines)} lines a frame written by both logic workers (${A.shotsPerFrame} shots), ~${Math.round(2 * bLines)} transfers, plus the free-list top`,
-      confirm: 'DCRefillFromSystem per function: BulletPool.spawn (logic) and bullet_tick (particle), in a firefight window',
+      confirm: 'DCRefillFromSystem per function: BulletPool.spawn (logic) and bullet_tick (misc), in a firefight window',
       fix: 'each logic worker takes a line-aligned run of slots per pop and serves its spawns from it (a per-worker slot cache), or the free lists interleaved by a line (16 f32 slots)',
     });
   }
@@ -920,7 +935,7 @@ export async function entityFindings(L, buffers, A) {
     });
   }
 
-  // C9: E-353: the particle worker rewrites RigidBody.speed of every opted-in body every frame; logic reads it.
+  // C9: E-353: the misc worker rewrites RigidBody.speed of every opted-in body every frame; logic reads it.
   {
     const sp = col('RigidBody.speed', N);
     const opted = scene.registeredClasses.filter((r) => r.count > 0 && r.class.deriveSpeed === true);
@@ -928,12 +943,12 @@ export async function entityFindings(L, buffers, A) {
       const lines = opted.reduce((n, r) => n + linesOver(sp, r.startIndex, r.startIndex + r.count), 0);
       out.push({
         cls: 'c', id: 'derivedSpeed', kind: 'true (redundant stores)', transfers: 2 * lines,
-        title: 'The particle worker stores RigidBody.speed of every opted-in body every frame, also when it did not change (sleeping and still bodies), into lines logic reads at each tick',
+        title: 'The misc worker stores RigidBody.speed of every opted-in body every frame, also when it did not change (sleeping and still bodies), into lines logic reads at each tick',
         regions: `RigidBody.speed at block byte ${sp.byte} (@${sp.byte % LINE}), ${lines} lines over ${opted.map((r) => r.class.name).join(', ')}`,
-        writers: 'particle (updateDerivedProperties), read by logic0 and logic1 (person.js:181) and physics never',
-        evidence: 'src/workers/particleWorker.js:1754-1779 (unconditional store), demos/predatorScene/gameObjects/person.js:27 (deriveSpeed), 181 (read), E-353',
-        estimate: `${lines} lines written a frame, ~${2 * lines} transfers (particle\'s store, logic\'s read); store-on-change keeps the still bodies\' lines shared`,
-        confirm: 'DCRefillFromSystem per function: updateDerivedProperties (particle) and the FSM ticks (logic)',
+        writers: 'misc (updateDerivedProperties), read by logic0 and logic1 (person.js:181) and physics never',
+        evidence: 'src/workers/miscWorker.js:1754-1779 (unconditional store), demos/predatorScene/gameObjects/person.js:27 (deriveSpeed), 181 (read), E-353',
+        estimate: `${lines} lines written a frame, ~${2 * lines} transfers (misc\'s store, logic\'s read); store-on-change keeps the still bodies\' lines shared`,
+        confirm: 'DCRefillFromSystem per function: updateDerivedProperties (misc) and the FSM ticks (logic)',
         fix: 'store only when the value changed; if E-353 moves the store into Box2D\'s finalize, keep it slot-partitioned or it joins the finalize finding above',
       });
     }

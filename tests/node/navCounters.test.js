@@ -30,18 +30,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { MISC_STATS, STAT_KIND, WORKER_DISPLAY_CONFIG } from '../../src/util/workersUtils.js';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
-const code = (rel) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
-const worker = 'src/workers/particleWorker.js';
+const COUNTERS = ['flowfieldsComputedThisFrame', 'flowfieldsServicedThisFrame', 'pathsComputedThisFrame'];
+
+/** A copy of the real misc worker, uninitialised: the methods under test touch only what each test gives it. */
+const misc = async () => cloneWorker(await loadWorker('miscWorker.js', 'miscWorker'));
 
 // ---------------------------------------------------------------------------
 // 1. The slots
 // ---------------------------------------------------------------------------
 
-test('the nav stat slots exist and the stride accounts for them', async () => {
-  const { PARTICLE_STATS: S } = await import('../../src/util/workersUtils.js');
+test('the nav stat slots exist and the stride accounts for them', () => {
+  const S = MISC_STATS;
   assert.equal(S.FLOWFIELDS_COMPUTED, 12);
   assert.equal(S.PATHS_COMPUTED, 13);
   assert.equal(S.FLOWFIELDS_SERVICED, 14);
@@ -49,8 +54,8 @@ test('the nav stat slots exist and the stride accounts for them', async () => {
   assert.equal(S.BUFFER_SIZE, 15 * 4);
 });
 
-test('every particle stat slot is distinct, integer, and inside the stride', async () => {
-  const { PARTICLE_STATS: S } = await import('../../src/util/workersUtils.js');
+test('every particle stat slot is distinct, integer, and inside the stride', () => {
+  const S = MISC_STATS;
   const DERIVED = new Set(['STRIDE_FLOATS', 'BUFFER_SIZE']);
   const slots = Object.entries(S).filter(([k]) => !DERIVED.has(k) && typeof S[k] === 'number');
   const seen = new Map();
@@ -60,14 +65,19 @@ test('every particle stat slot is distinct, integer, and inside the stride', asy
     assert.ok(!seen.has(v), `${k} and ${seen.get(v)} both claim slot ${v}`);
     seen.set(v, k);
   }
-  assert.equal(seen.size, S.STRIDE_FLOATS, `stride is ${S.STRIDE_FLOATS} but ${seen.size} slots are used`);
+  // Slots 1 and 3 are retired (PARTICLES_STAMPED and DECAL_STAMP_MS: the worker stamps no decals since DX-GPUDECALS). A
+  // retired slot stays unused so that no other stat moves; nothing else may be missing.
+  for (let slot = 0; slot < S.STRIDE_FLOATS; slot++) {
+    if (slot === 1 || slot === 3) assert.ok(!seen.has(slot), `retired slot ${slot} was reused by ${seen.get(slot)}`);
+    else assert.ok(seen.has(slot), `slot ${slot} is claimed by no stat`);
+  }
 });
 
-test('no pre-existing particle stat moved when the three slots were added', async () => {
+test('no pre-existing particle stat moved when the three slots were added or two were retired', () => {
   // Renumbering would silently change what a saved sitting's sub-timer means.
-  const { PARTICLE_STATS: S } = await import('../../src/util/workersUtils.js');
+  const S = MISC_STATS;
   const expected = {
-    FPS: 0, PARTICLES_STAMPED: 1, FLASHES_UPDATED: 2, DECAL_STAMP_MS: 3,
+    FPS: 0, FLASHES_UPDATED: 2,
     ACTIVE_ENTITIES: 4, TOTAL_ENTITIES: 5, MSG_MS: 6, STEP_MS: 7,
     ACTIVE_BULLETS: 8, ACTIVE_DECORATIONS: 9, WAIT_MS: 10, IDLE_MS: 11,
   };
@@ -80,77 +90,65 @@ test('no pre-existing particle stat moved when the three slots were added', asyn
 // 2. The counters mean different things
 // ---------------------------------------------------------------------------
 
-test('serviced counts requests and computed counts misses', () => {
-  // If both were incremented at the same place their ratio would be 1 or 0 and the
-  // number would say nothing. The whole instrument is that serviced is the
-  // denominator and computed is the numerator.
-  const src = code(worker);
-  const svc = src.indexOf('this.flowfieldsServicedThisFrame++');
-  const comp = src.indexOf('this.flowfieldsComputedThisFrame++');
-  assert.ok(svc >= 0, 'flowfieldsServicedThisFrame is never incremented');
-  assert.ok(comp >= 0, 'flowfieldsComputedThisFrame is never incremented');
-  assert.notEqual(svc, comp, 'both counters are incremented at the same site');
+// Serviced counting requests (hits and coalesced repeats included) and computed counting misses, so their ratio is the
+// miss rate: flowfieldServicedCount.test.js, on the real worker.
 
-  // Serviced is counted where a request arrives, before the message handler
-  // answers a cached target: hits and coalesced repeats never reach the
-  // processing loop (M2; behaviour in flowfieldServicedCount.test.js).
-  const handler = src.slice(src.indexOf("case 'REQUEST_FLOWFIELD'"));
-  const svcAt = handler.indexOf('this.flowfieldsServicedThisFrame++');
-  const hitAt = handler.indexOf('this._findExistingFlowfieldSlot(targetCell)');
-  assert.ok(svcAt >= 0 && hitAt >= 0);
-  assert.ok(svcAt < hitAt, 'serviced is counted after the cached-target answer, so cache hits are not counted');
-  // And computed sits on the miss path of the processing loop. (Offsets are
-  // both taken inside the function: an absolute offset against a relative one
-  // always passed.)
-  const fn = src.slice(src.indexOf('_processNextFlowfieldRequest()'));
-  const lruAt = fn.indexOf('this._findExistingFlowfieldSlot(targetCell)');
-  const compAt = fn.indexOf('this.flowfieldsComputedThisFrame++');
-  assert.ok(lruAt >= 0 && compAt >= 0);
-  assert.ok(compAt > lruAt, 'computed is counted before the LRU search, so hits are counted as computations');
+test('the LRU hit path the premise depends on still exists', async () => {
+  // If someone removes the cache as "redundant", E-11's premise changes completely and this file's whole reasoning
+  // inverts. Both stages answer a cached target without computing it: the request (a message or, since E-213, a ring
+  // record) never enqueues it, and the processing loop skips one that was cached after it was queued.
+  const w = await misc();
+  const cached = new Set([5]);
+  const queued = [];
+  const touched = [];
+  const computed = [];
+  w.totalCells = 64;
+  w.flowfieldRequests = { enqueue: (cell) => queued.push(cell), dequeue: () => (queued.length ? queued.shift() : -1) };
+  w._findExistingFlowfieldSlot = (cell) => (cached.has(cell) ? cell : -1);
+  w._updateFlowfieldLRU = (slot) => touched.push(slot);
+  w.computeFlowfield = (cell) => computed.push(cell);
+  w._requestFlowfieldCell(5);
+  w._requestFlowfieldCell(7);
+  assert.deepEqual(queued, [7], 'the request handler filters hits before enqueueing, and enqueues misses');
+  cached.add(7);
+  assert.equal(w._processNextFlowfieldRequest(), true);
+  assert.deepEqual(computed, [], 'the processing-stage LRU early-out is gone');
+  assert.deepEqual(touched, [5, 7]);
 });
 
-test('the LRU hit path the premise depends on still exists', () => {
-  // If someone removes the cache as "redundant", E-11's premise changes completely and
-  // this file's whole reasoning inverts. Say so.
-  const src = code(worker);
-  const proc = src.slice(src.indexOf('_processNextFlowfieldRequest()'), src.indexOf('_findExistingFlowfieldSlot(targetCell) {'));
-  assert.match(proc, /if \(existingSlot >= 0\)[\s\S]*?return true;/, 'the processing-stage LRU early-out is gone');
-  // And the request handler (a message or, since E-213, a ring record) checks it too, so most hits never even enqueue.
-  const handler = src.slice(src.indexOf('_requestFlowfieldCell(targetCell) {'), src.indexOf('_requestPathCells(fromCell, toCell) {'));
-  assert.match(handler, /_findExistingFlowfieldSlot/, 'the request handler no longer filters hits before enqueueing');
-  assert.match(handler, /flowfieldRequests\.enqueue/, 'the request handler no longer enqueues misses');
-});
-
-test('all three counters are zeroed in the constructor AND per frame', () => {
-  const src = code(worker);
-  for (const f of ['flowfieldsComputedThisFrame', 'flowfieldsServicedThisFrame', 'pathsComputedThisFrame']) {
-    const zeroes = src.match(new RegExp(`this\\.${f} = 0`, 'g')) || [];
-    assert.ok(zeroes.length >= 2, `${f} is zeroed ${zeroes.length}x; it needs a constructor init and a per-frame reset`);
-  }
+test('all three counters start at 0 and are zeroed every frame', async () => {
+  // Not reset, a counter reads the last frame that counted: a frame that services nothing would publish old work.
+  const shared = await loadWorker('miscWorker.js', 'miscWorker');
+  for (const c of COUNTERS) assert.equal(shared[c], 0, `${c} starts at 0`);
+  const w = cloneWorker(shared);
+  for (const c of COUNTERS) w[c] = 3;
+  w.maxBullets = 0;
+  w.navEnabled = false;
+  w.update(16, 1);
+  for (const c of COUNTERS) assert.equal(w[c], 0, `${c} is reset by the frame`);
 });
 
 // ---------------------------------------------------------------------------
 // 3. Published, and reachable
 // ---------------------------------------------------------------------------
 
-test('the counters are published, and before the detailed-stats gate', () => {
+test('the counters are published, and before the detailed-stats gate', async () => {
   // The ADOBE_MS failure mode in a new costume: incremented, zeroed, published nowhere,
   // so the panel shows 0 forever and the phase looks free. E-37 exists because that is
-  // exactly what happened to these three counters.
-  const src = code(worker);
-  const block = src.slice(src.indexOf('reportFPS() {'), src.indexOf('reportFPS() {') + 8192);
-  for (const k of ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED']) {
-    assert.match(block, new RegExp(`stats\\[PARTICLE_STATS\\.${k}\\]`), `${k} is never published`);
-  }
-  const gate = block.indexOf('if (!this.collectDetailedStats) return;');
-  assert.ok(gate > 0, 'the detailed-stats gate is missing from reportFPS');
-  for (const k of ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED']) {
-    assert.ok(block.indexOf(`stats[PARTICLE_STATS.${k}]`) < gate, `${k} is published after the detailed gate`);
-  }
+  // exactly what happened to these three counters. A lean run (no detailed stats) publishes them too.
+  const w = await misc();
+  w.stats = new Float32Array(MISC_STATS.STRIDE_FLOATS);
+  w.collectDetailedStats = false;
+  w.flowfieldsComputedThisFrame = 3;
+  w.flowfieldsServicedThisFrame = 5;
+  w.pathsComputedThisFrame = 2;
+  w.reportFPS();
+  const S = MISC_STATS;
+  assert.deepEqual([w.stats[S.FLOWFIELDS_COMPUTED], w.stats[S.FLOWFIELDS_SERVICED], w.stats[S.PATHS_COMPUTED]], [3, 5, 2]);
 });
 
 test('the nav counters reach the A/B load gate', () => {
-  // A nav hypothesis changes only what the particle worker does with flowfields. Without
+  // A nav hypothesis changes only what the misc worker does with flowfields. Without
   // these load keys the gate cannot distinguish "my code ran" from "the cache was warm",
   // which is the same blind spot VISIBLE_ENTITIES was added for.
   const abab = read('tests/bench/runPredatorAbab.mjs');
@@ -159,18 +157,16 @@ test('the nav counters reach the A/B load gate', () => {
   }
   const ml = read('tests/bench/measureLib.mjs');
   for (const k of ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED']) {
-    assert.match(ml, new RegExp(`${k}: particle\\.${k}`), `measureLib does not collect ${k}`);
+    assert.match(ml, new RegExp(`${k}: misc\\.${k}`), `measureLib does not collect ${k}`);
   }
 });
 
 test('the debug panel shows both sides of the ratio', () => {
   // One without the other is not interpretable, and a panel that shows the miss count
   // alone would report a warm cache as an idle system.
-  const u = read('src/util/workersUtils.js');
-  assert.match(u, /\{ key: 'FLOWFIELDS_COMPUTED', label: 'FlowCalc'/, 'no panel row for FLOWFIELDS_COMPUTED');
-  assert.match(u, /\{ key: 'FLOWFIELDS_SERVICED', label: 'FlowReq'/, 'no panel row for FLOWFIELDS_SERVICED');
-  for (const k of ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED']) {
-    const row = code('src/util/workersUtils.js').slice(code('src/util/workersUtils.js').indexOf(`{ key: '${k}'`));
-    assert.match(row.slice(0, 140), /STAT_KIND\.COUNT/, `${k} is not a COUNT row`);
-  }
+  const row = (key) => WORKER_DISPLAY_CONFIG.misc.stats.find((s) => s.key === key);
+  assert.deepEqual(
+    ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED'].map((k) => [row(k)?.label, row(k)?.kind]),
+    [['FlowCalc', STAT_KIND.COUNT], ['FlowReq', STAT_KIND.COUNT], ['PathCalc', STAT_KIND.COUNT]],
+  );
 });

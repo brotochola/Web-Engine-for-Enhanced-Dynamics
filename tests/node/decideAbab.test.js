@@ -14,7 +14,7 @@ import { STEP_MS_FLOOR } from '../../tests/bench/benchmarkDefaults.mjs';
  *     own output said `decorations=65000`.
  */
 
-const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'particle', 'preRender'];
+const KINDS = ['logic', 'spatial', 'physics', 'renderer', 'misc', 'preRender', 'lighting'];
 
 /** Build `pairs` so one worker has the requested step times and the rest idle. */
 function pairsWith(kind, aVals, bVals, extra = {}) {
@@ -46,12 +46,12 @@ test('the idle-worker case from H-14 is refused as a verdict', () => {
 test('a below-floor owner cannot earn KEPT even when it is clearly faster', () => {
   // A 40% improvement on a 1.4 ms base. Large, consistent, and unjudgeable:
   // docs/HOW_WE_MEASURE.md:79 forbids keeping on a sub-floor pair.
-  const pairs = pairsWith('particle', [1.4, 1.41, 1.39, 1.4], [0.84, 0.85, 0.83, 0.84]);
-  const d = decideAbab(pairs, 'particle');
+  const pairs = pairsWith('misc', [1.4, 1.41, 1.39, 1.4], [0.84, 0.85, 0.83, 0.84]);
+  const d = decideAbab(pairs, 'misc');
   assert.notEqual(d.verdict, 'KEPT (product)');
   assert.equal(d.verdict, 'NEUTRAL (below floor)');
   // The delta is still reported - hiding it would be worse than not judging it.
-  assert.ok(Math.abs(d.kinds.particle.pairedDeltaPct + 40) < 1);
+  assert.ok(Math.abs(d.kinds.misc.pairedDeltaPct + 40) < 1);
 });
 
 test('a deep owner with a real improvement is KEPT', () => {
@@ -115,7 +115,7 @@ test('every LOAD_KEY the workers publish is extracted, not a hand-picked few', (
   const report = {
     workers: [
       {
-        type: 'particle',
+        type: 'misc',
         statsSamplesAverage: { STEP_MS: 1.36, ACTIVE_DECORATIONS: 65000 },
       },
       {
@@ -134,6 +134,14 @@ test('every LOAD_KEY the workers publish is extracted, not a hand-picked few', (
   assert.equal('BODY_COUNT' in m, false);
 });
 
+test('a report of a revision before the misc worker\'s rename (its kind \'particle\') reads as the misc worker', () => {
+  const m = predatorMetrics({ workers: [{ type: 'particle', statsSamplesAverage: { STEP_MS: 1.36, ACTIVE_DECORATIONS: 65000 } }] });
+  assert.equal(m.misc_STEP_MS_SAMPLED, 1.36);
+  assert.equal(m.misc_STEP_MS, 1.36);
+  assert.equal(m.ACTIVE_DECORATIONS, 65000);
+  assert.equal(Object.keys(m).some((k) => k.startsWith('particle')), false);
+});
+
 test('multiple workers publishing the same key do not clobber each other', () => {
   // physics and renderer can both be present; the max is the meaningful figure,
   // and a later zero must not erase an earlier real value.
@@ -149,6 +157,24 @@ test('multiple workers publishing the same key do not clobber each other', () =>
 test('a report with no workers yields zeros, not a crash', () => {
   const m = predatorMetrics({});
   for (const k of KINDS) assert.equal(m[`${k}_STEP_MS`], 0);
+});
+
+// LW-5: a side without the lighting worker (a scene without lighting.shadows or lighting.walls, a revision before the
+// worker) has no lighting row: the kind reads 0 there, under the floor, so it is reported and not judged.
+test('a side without the lighting worker reads lighting 0: reported, not judged', () => {
+  const without = predatorMetrics({ workers: [{ type: 'preRender', statsSamplesAverage: { STEP_MS: 8 } }] });
+  const withIt = predatorMetrics({
+    workers: [
+      { type: 'preRender', statsSamplesAverage: { STEP_MS: 6 } },
+      { type: 'lighting', statsSamplesAverage: { STEP_MS: 2.5 } },
+    ],
+  });
+  assert.equal(without.lighting_STEP_MS, 0);
+  assert.equal(withIt.lighting_STEP_MS, 2.5);
+  const d = decideAbab([0, 1, 2, 3].map(() => ({ A: { ...without }, B: { ...withIt } })), 'preRender');
+  assert.equal(d.kinds.lighting.baseMedian, 0);
+  assert.equal(d.kinds.lighting.interpretable, false);
+  assert.equal(d.kinds.preRender.interpretable, true);
 });
 test('fewer presented frames is a regression even when the owner wins (E-82)', () => {
   // The E-82 sitting: Pixi 13.6 -> 3.2 ms while the page went from ~55 to ~44 fps.
@@ -293,7 +319,7 @@ test('each judged kind is read against the median of the others in the same pair
     const A = {};
     const B = {};
     for (const k of KINDS) {
-      A[`${k}_STEP_MS`] = k === 'particle' ? 0.5 : STEP_MS_FLOOR + 2;
+      A[`${k}_STEP_MS`] = k === 'misc' ? 0.5 : STEP_MS_FLOOR + 2;
       B[`${k}_STEP_MS`] = A[`${k}_STEP_MS`] * swing * (k === 'renderer' ? 0.95 : 1);
     }
     return { A, B };
@@ -307,5 +333,5 @@ test('each judged kind is read against the median of the others in the same pair
   // The unreachable kinds read 0 against each other: the owner's move does not leak into them.
   for (const k of ['logic', 'spatial', 'physics', 'preRender']) assert.ok(Math.abs(d.kinds[k].againstOthers.medianPct) < 1e-9, k);
   // Below the floor: not judged, and not part of anyone's reference.
-  assert.equal(d.kinds.particle.againstOthers, null);
+  assert.equal(d.kinds.misc.againstOthers, null);
 });

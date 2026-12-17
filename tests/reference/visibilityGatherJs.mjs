@@ -25,21 +25,22 @@ import { GATHER_EVENT_BYTES } from '../../src/util/wasmMemoryMap.js';
 import { MAX_POLYGON_VERTICES } from '../../src/util/configDefaults.js';
 
 /**
- * A gather with bindVisibilityGather's shape that runs in JS, for pre-render's `_visGather`. The worker must have
- * bound the kernel first (the placed memory: tests/helpers/visibilityWired.mjs bootPreRenderGather), so its column
- * table is written as for the kernel: the twin takes the kernel's buffer and event count.
- * @param {object} pre a pre-render worker the harness booted
+ * A gather with bindVisibilityGather's shape that runs in JS, for the walls' sweep's `_visGather` (its WallRowsPass,
+ * `driver._wallRows`; LW-2, LW-6: the lighting worker's). The worker must have bound the kernel first (the placed
+ * memory: tests/helpers/visibilityWired.mjs bootWallsGather), so its column table is written as for the kernel: the
+ * twin takes the kernel's buffer and event count.
+ * @param {object} driver the lighting worker's sweep the harness booted (visibilityWired.mjs WallsDriver)
  */
-export function visibilityGatherJs(pre) {
-  const k = pre._visGather;
-  if (!k) throw new Error('visibilityGatherJs: the worker has no gather kernel bound (boot it with bootPreRenderGather)');
+export function visibilityGatherJs(driver) {
+  const k = driver._wallRows._visGather;
+  if (!k) throw new Error('visibilityGatherJs: the worker has no gather kernel bound (boot it with bootWallsGather)');
   const events = k.events;
   const eventBuffer = new ArrayBuffer(events * GATHER_EVENT_BYTES);
   const results = new Int32Array(4);
   const args = new Float64Array(GATHER_ARGS);
   const eventsI32 = new Int32Array(eventBuffer);
   const eventsF64 = new Float64Array(eventBuffer);
-  const gather = (_tableByte, light) => gatherLightJs(pre, light, args, results, eventsI32, eventsF64, events);
+  const gather = (_tableByte, light) => gatherLightJs(driver, light, args, results, eventsI32, eventsF64, events);
   return {
     buffer: k.buffer,
     table: new Uint32Array(k.table.length),
@@ -63,7 +64,7 @@ export function visibilityGatherJs(pre) {
  * compound solids as events. results: [0] occluders, [1] vertices, [2] events, [3] 1 when the occluder cap stopped
  * the walk. Returns the occluders packed.
  */
-function gatherLightJs(pre, lightIdx, args, results, evI32, evF64, maxEvents) {
+function gatherLightJs(driver, lightIdx, args, results, evI32, evF64, maxEvents) {
   const lx = args[0];
   const ly = args[1];
   const influenceRadius = args[2];
@@ -85,17 +86,19 @@ function gatherLightJs(pre, lightIdx, args, results, evI32, evF64, maxEvents) {
   const polyCentroidX = Collider.polyCentroidX;
   const polyCentroidY = Collider.polyCentroidY;
   const fixtureCountArr = Collider.fixtureCount;
-  const kind = pre._vpOccKind;
-  const cX = pre._vpCircleX;
-  const cY = pre._vpCircleY;
-  const cR = pre._vpCircleR;
-  const vertStart = pre._vpVertStart;
-  const vertCountArr = pre._vpVertCount;
-  const vertsX = pre._vpVertsX;
-  const vertsY = pre._vpVertsY;
-  const maxOccluders = pre._vpMaxOccluders;
-  const wallOccCode = pre._wallOccCode;
-  const pose = pre._displayPoseOut;
+  // LW-2: the scratch is the walls' sweep's (WallRowsPass), the poses the worker's.
+  const walls = driver._wallRows;
+  const kind = walls._vpOccKind;
+  const cX = walls._vpCircleX;
+  const cY = walls._vpCircleY;
+  const cR = walls._vpCircleR;
+  const vertStart = walls._vpVertStart;
+  const vertCountArr = walls._vpVertCount;
+  const vertsX = walls._vpVertsX;
+  const vertsY = walls._vpVertsY;
+  const maxOccluders = walls._vpMaxOccluders;
+  const wallOccCode = walls._wallOccCode;
+  const pose = walls._displayPoseOut;
   const heads = ColliderFixture.head;
 
   let occCount = 0;
@@ -114,7 +117,7 @@ function gatherLightJs(pre, lightIdx, args, results, evI32, evF64, maxEvents) {
       if (!transformActive[nIdx] || !occluderActive[nIdx] || !colliderActive[nIdx]) continue;
       if (occluderBlock && !(occluderBlock[nIdx] > 0)) continue;
 
-      pre._displayPose(nIdx, pose);
+      driver._displayPose(nIdx, pose);
       const wx = pose[0];
       const wy = pose[1];
       const c = pose[2];

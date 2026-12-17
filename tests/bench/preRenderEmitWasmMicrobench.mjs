@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * Kernel (E-76 W4a, E-112): pre-render's full emit of sprite rows (type 0) and decoration rows (type 2)
- * in WASM (wasm/preRenderEmit.c, in src/wasm/engine.wasm) against the shipped
+ * Kernel (E-76 W4a, E-112): pre-render's full emit of sprite rows (type 0) in WASM (wasm/preRenderEmit.c, in src/wasm/engine.wasm) against the shipped
  * PreRenderWorker.emitSpriteQueue, on a real worker with Predator's mix.
  *
  *   js    PreRenderWorker.emitSpriteQueue (shipped), as buildRenderQueue calls it on a frame its
@@ -16,7 +15,7 @@
  *   wasmKeyedSkip  wasmKeyedV2 told nothing reads an unmarked row's statics (E-312 step 2, K_SKIP): their six columns
  *         are left as the frame before wrote them, the same values here (no setter runs), so the checksum holds
  *
- * The emit reads SpriteRenderer, ShadowCaster and DecorationComponent columns, pre-render's animation
+ * The emit reads SpriteRenderer and ShadowCaster columns, pre-render's animation
  * state and collector, and the texture metadata; the kernel needs all of them in the memory it
  * imports. The render queue lives in a WebAssembly.Memory already (W9), so the bench builds one with
  * both queue buffers and room after them, moves every column the emit reads there and points the
@@ -27,7 +26,8 @@
  *
  * Predator's mix (counts of 2026-10-23): 13 500 of 17 600 entities on screen, people on seven proxy
  * sheets of civil1.json's 54 animations (2–13 frames, speed 0.15, 2 % play-once), the rest one-frame
- * props; 10 200 of 20 000 grass blades after them; shadow casters on every sprite; Y-sort on.
+ * props; shadow casters on every sprite; Y-sort on. (The 10 200 grass blades the emit wrote rows for until DX-GPUDECO
+ * are drawn from the decorations' copy since; the queue keeps their room.)
  *
  * One variant per process, through runKernelVariants.mjs, which rejects a variant whose checksum
  * differs; without --variant it times WEED_KERNEL_VARIANT when set, else wasm, the shipped kernel (runKernelsVsRev.mjs passes
@@ -45,7 +45,6 @@ import { pathToFileURL } from 'node:url';
 import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
-import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { DECORATION_Y_SORT_SCALE } from '../../src/util/configDefaults.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
@@ -68,9 +67,7 @@ const ARGS = parseArgs();
 const SCALE = Number(ARGS.scale ?? 1);
 const N = Math.round(17600 * SCALE);
 const PEOPLE = Math.round(16000 * SCALE);
-const DECOS = Math.round(20000 * SCALE);
 const SPRITES_ON_SCREEN = 13500 / 17600;
-const DECOS_ON_SCREEN = 10200 / 20000;
 // The queue's capacity: Predator's auto value (computeAutoMaxVisibleRenderables: 42 601 entity slots,
 // 10 000 particles, 20 000 decorations, 2 × 2 048 bullet rows, 42 601 glow slots). --max-items
 // changes it; a power of two spaces the float columns a multiple of 4 KB apart, and they alias.
@@ -109,10 +106,6 @@ const SPRITE_COLUMNS = {
 /** DX-GPUANIM: the clock time of the first emit call; each call after it is a 1/60 s frame later. */
 const CLOCK0 = 777777;
 const CASTER_COLUMNS = { scActive: 'active', scH: 'heightMultiplier', scOffX: 'anchorOffsetX', scOffY: 'anchorOffsetY' };
-const DECO_COLUMNS = {
-  dScaleX: 'scaleX', dScaleY: 'scaleY', dAlpha: 'alpha', dTint: 'tint', dTexture: 'textureId', dAnchorX: 'anchorX',
-  dAnchorY: 'anchorY',
-};
 /** The emit's queue columns, by the worker's field. */
 const QUEUE_COLUMNS = {
   qX: 'renderQueueX', qY: 'renderQueueY', qScaleX: 'renderQueueScaleX', qScaleY: 'renderQueueScaleY',
@@ -186,7 +179,6 @@ function regionList(tex) {
   const col = (slot, Ctor, count) => list.push({ name: slot, bytes: Ctor.BYTES_PER_ELEMENT * count });
   for (const [slot, f] of Object.entries(SPRITE_COLUMNS)) col(slot, SpriteRenderer.ARRAY_SCHEMA[f], N);
   for (const [slot, f] of Object.entries(CASTER_COLUMNS)) col(slot, ShadowCaster.ARRAY_SCHEMA[f], N);
-  for (const [slot, f] of Object.entries(DECO_COLUMNS)) col(slot, DecorationComponent.ARRAY_SCHEMA[f], DECOS);
   col('aFrame', Uint16Array, N);
   col('aLastTex', Uint32Array, N);
   col('cType', Uint8Array, MAX_ITEMS);
@@ -212,6 +204,9 @@ function regionList(tex) {
   // E-312: each entity's change frames, statics and texture (bound only by wasmKeyedV2 and wasmKeyedSkip); N-238: and
   // the last frame it was emitted in, three u32 an entity (a kernel from before, two an entity, uses two thirds).
   col('kChange', Uint32Array, 3 * N);
+  // N-677: Transform.lifeEnd, the frame each slot's life last ended in (a tree whose emit checks it binds it, as a scene
+  // does).
+  if (SLOTS.includes('tLifeEnd')) col('tLifeEnd', Int32Array, N);
   return list.map((r) => ({ ...r, owner: 'preRender' }));
 }
 
@@ -232,7 +227,6 @@ export async function setupEmitKernel(opts = {}) {
 
   const buffers = { componentData: coreComponentData(N) };
   buffers.componentData.ShadowCaster = new SharedArrayBuffer(ShadowCaster.getBufferSize(N));
-  buffers.componentData.DecorationComponent = new SharedArrayBuffer(DecorationComponent.getBufferSize(DECOS));
   const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   // The JS emit the kernel replaced, for the js variant (tests/reference).
   installEmitJs(worker);
@@ -253,13 +247,12 @@ export async function setupEmitKernel(opts = {}) {
     globalEntityCount: N,
     buffers,
     extra: {
-      maxDecorations: DECOS,
       textureMetadata: tex.meta,
       renderQueueMemory: boot.memory,
       renderQueueLayout: boot.layout,
       renderQueue: {
         maxItems: MAX_ITEMS,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: buffer,
         dataAByte: regions.queueA.byte,
         dataB: buffer,
@@ -278,13 +271,16 @@ export async function setupEmitKernel(opts = {}) {
   // Move every column the emit reads; both variants read them there.
   for (const [slot, f] of Object.entries(SPRITE_COLUMNS)) SpriteRenderer[f] = moved(buffer, regions, slot, SpriteRenderer[f], N);
   for (const [slot, f] of Object.entries(CASTER_COLUMNS)) ShadowCaster[f] = moved(buffer, regions, slot, ShadowCaster[f], N);
-  for (const [slot, f] of Object.entries(DECO_COLUMNS)) DecorationComponent[f] = moved(buffer, regions, slot, DecorationComponent[f], DECOS);
   worker.entityFrameIndex = moved(buffer, regions, 'aFrame', worker.entityFrameIndex, N);
   worker.entityLastTextureId = moved(buffer, regions, 'aLastTex', worker.entityLastTextureId, N);
   worker._renderableType = moved(buffer, regions, 'cType', worker._renderableType, MAX_ITEMS);
   worker._renderableIndex = moved(buffer, regions, 'cIndex', worker._renderableIndex, MAX_ITEMS);
   worker._renderableY = moved(buffer, regions, 'cY', worker._renderableY, MAX_ITEMS);
-  worker._decorationZoomAlpha = 0.85;
+  // N-677: no slot's life ended in the frame emitted (the column zeros, the frame 1): every row checked, none hidden.
+  if (SLOTS.includes('tLifeEnd')) {
+    Transform.lifeEnd = new Int32Array(buffer, regions.tLifeEnd.byte, N);
+    worker._drawFrame = 1;
+  }
 
   // Predator's mix.
   const rng = mulberry32(seed);
@@ -338,25 +334,7 @@ export async function setupEmitKernel(opts = {}) {
     ShadowCaster.anchorOffsetX[i] = 0;
     ShadowCaster.anchorOffsetY[i] = 0;
   }
-  const dc = DecorationComponent;
-  for (let d = 0; d < DECOS; d++) {
-    dc.active[d] = 1;
-    dc.x[d] = rng() * WORLD_W;
-    dc.y[d] = rng() * WORLD_H;
-    const s = 0.12 + rng() * 0.18;
-    dc.scaleX[d] = s;
-    dc.scaleY[d] = s;
-    const a = (rng() - 0.5) * 0.05;
-    dc.rotC[d] = Math.cos(a);
-    dc.rotS[d] = Math.sin(a);
-    dc.alpha[d] = 1;
-    dc.tint[d] = 0x9fdf7f;
-    dc.textureId[d] = tex.grass[d % GRASS];
-    dc.anchorX[d] = 0.5;
-    dc.anchorY[d] = 1;
-  }
-
-  // The collector after collectVisibleEntities then collectVisibleDecorations, poses in the queue (E-98d).
+  // The collector after collectVisibleEntities, poses in the queue (E-98d).
   const cType = worker._renderableType;
   const cIndex = worker._renderableIndex;
   const cY = worker._renderableY;
@@ -378,17 +356,6 @@ export async function setupEmitKernel(opts = {}) {
     qRotS[count] = Transform.rotS[i];
     count++;
     sprites++;
-  }
-  for (let d = 0; d < DECOS; d++) {
-    if (rng() >= DECOS_ON_SCREEN) continue;
-    cType[count] = 2;
-    cIndex[count] = d;
-    cY[count] = dc.y[d] * DECORATION_Y_SORT_SCALE;
-    qX[count] = dc.x[d];
-    qY[count] = dc.y[d];
-    qRotC[count] = dc.rotC[d];
-    qRotS[count] = dc.rotS[d];
-    count++;
   }
 
   // The kernel's tables: flat copies of the worker's texture metadata.
@@ -417,7 +384,7 @@ export async function setupEmitKernel(opts = {}) {
   };
   const tables = TEXTURE_REGION ? [] : ['tProxy', 'tFrameCount', 'tFrameStart', 'tFrameW', 'tFrameH'];
   for (const name of ['cType', 'cIndex', 'cY', 'aFrame', 'aLastTex', ...tables, 'rWarns', 'rForeign', 'rCounts',
-    ...Object.keys(SPRITE_COLUMNS), ...Object.keys(CASTER_COLUMNS), ...Object.keys(DECO_COLUMNS)]) {
+    ...Object.keys(SPRITE_COLUMNS), ...Object.keys(CASTER_COLUMNS)]) {
     at(name, regions[name].byte);
   }
   if (textureSlots !== null) for (const [slot, value] of Object.entries(textureSlots)) at(slot, value);
@@ -429,6 +396,10 @@ export async function setupEmitKernel(opts = {}) {
   at('stashY', qY.byteOffset);
   at('stashRc', qRotC.byteOffset);
   at('stashRs', qRotS.byteOffset);
+  if (SLOTS.includes('tLifeEnd')) {
+    at('tLifeEnd', regions.tLifeEnd.byte);
+    at('eDrawFrame', 1);
+  }
   if (textureSlots === null) {
     at('tSheets', tex.propSheet + 1);
     at('tAnims', nAnims);
@@ -483,7 +454,7 @@ export async function setupEmitKernel(opts = {}) {
   const emitWasm = (rows = count) => {
     if (opts.keyFrames) nextKeyFrame();
     tick();
-    const written = emitRows(regions.table.byte, rows, MAX_ITEMS, flags(), DT / 1000, worker._decorationZoomAlpha, worker._zBand) >>> 0;
+    const written = emitRows(regions.table.byte, rows, MAX_ITEMS, flags(), DT / 1000, worker._zBand) >>> 0;
     if (written === DECLINED) {
       declined++;
       return emitJsRaw();
@@ -511,7 +482,7 @@ export async function setupEmitKernel(opts = {}) {
   }
 
   return {
-    worker, count, sprites, decorations: count - sprites, source, emitJs, emitWasm, emitRows, hashFrame,
+    worker, count, sprites, source, emitJs, emitWasm, emitRows, hashFrame,
     declined: () => declined, tableByte: regions.table.byte,
   };
 }
@@ -562,13 +533,13 @@ async function main() {
     k.source();
   }
   const cases = {
-    emit: timeIt(`preRender emit ${variant} (${k.sprites} sprites, ${k.decorations} decorations)`, emit, { iterations: 20, warmup: 10 }),
+    emit: timeIt(`preRender emit ${variant} (${k.sprites} sprites)`, emit, { iterations: 20, warmup: 10 }),
   };
   const report = {
     feature: 'preRender-emit-wasm',
     variant,
     functions: ['PreRenderWorker.emitSpriteQueue', 'preRenderEmit.emit_rows'],
-    rows: { sprites: k.sprites, decorations: k.decorations },
+    rows: { sprites: k.sprites },
     checksum,
     declined: k.declined(),
     wasmTier: tier,

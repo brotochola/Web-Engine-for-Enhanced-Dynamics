@@ -9,7 +9,7 @@ WeedJS uses ideas you already know (entities, components, scenes, physics callba
 | Main thread (the page) | The `Scene` class, the DOM, input listeners | `preload`, `create`, `createNewGame`, `update`, the scene's `onMessage(data)`, the HTML HUD |
 | Logic workers (1…N) | Every entity's `tick` and callbacks | your `GameObject` subclasses |
 | Physics worker | Box2D (WebAssembly) | none; you push bodies with forces and impulses |
-| Spatial, particle, pre-render, render workers | Neighbors, bullets and decals, sprite queues, drawing | none |
+| Spatial, misc, pre-render, render workers | Neighbors, bullets, sprite queues, drawing | none |
 
 What follows from that:
 
@@ -41,7 +41,7 @@ What follows from that:
 | Push a body | `AddForce(…, ForceMode.X)` | `apply_central_force` / `apply_impulse` | `applyForce` | `addAcceleration`, `applyForce`, `addVelocity`, `applyImpulse` ([PHYSICS.md](./PHYSICS.md#moving-bodies)) |
 | Set velocity | `rb.velocity =` | `linear_velocity =` | `setVelocity` | `this.setVelocity(vx, vy)` |
 | Raycast | `Physics2D.Raycast` | `RayCast2D` / `intersect_ray` | — | `Box2d.castRayClosest` (bodies), `Ray.cast` / `Ray.castWithInfo` (spatial grid) |
-| Area query | `OverlapCircle` | `intersect_shape` | `overlapCirc` | `Box2d.overlapCircle`, `Box2d.queryAABB` |
+| Area query | `OverlapCircle` | `intersect_shape` | `overlapCirc` | `Grid.overlapCircle`, `Grid.queryAABB` (no wait), `Box2d.overlapCircle`, `Box2d.queryAABB` |
 | Neighbors | — | — | — | `this.neighborCount`, `this.getNeighbor(i)` (precomputed by the spatial workers) |
 | Messages between objects | `SendMessage`, events | signals | events | `Enemy.send(data, other)` (anything, copied) or `Enemy.sendFast(numbers, other)` (numbers, nothing made) → `onMessage(data)` on the entity |
 | Tell the UI | events | signals | events | `MyScene.send(data)` → the scene's `onMessage(data)`, on the page |

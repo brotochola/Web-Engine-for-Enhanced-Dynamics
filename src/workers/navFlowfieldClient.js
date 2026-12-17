@@ -1,5 +1,5 @@
 // The WASM flowfield (E-76 W14): loads navFlowfield.wasm onto the navigation memory, where NavGrid's buffer
-// sits at byte 0 and the particle worker's flowfield scratch after it (navigationMemoryRegions).
+// sits at byte 0 and the misc worker's flowfield scratch after it (navigationMemoryRegions).
 // compute_flowfield is computeFlowfield's search, walls' pass and smoothing for one target cell, with the
 // JS's distances, directions and vectors; the slot (allocateFlowfieldSlot, the copy of the vectors, READY)
 // stays JS.

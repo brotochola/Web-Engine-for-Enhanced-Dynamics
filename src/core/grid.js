@@ -24,10 +24,10 @@
 
 import { Transform } from '../components/transform.js';
 import { Collider } from '../components/collider.js';
-import { distanceSq2D } from '../util/utils.js';
 import { SPATIAL_DEFAULTS } from '../util/configDefaults.js';
 import { entityIdBytes } from '../util/entityIdWidth.js';
 import { NeighborAggregates } from './neighborAggregates.js';
+import { AREA, touchesBox, touchesCircle } from './gridOverlap.js';
 import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 // =============================================================================
@@ -56,6 +56,10 @@ const DEFAULT_MAX_NEIGHBORS = SPATIAL_DEFAULTS.maxNeighbors; // Max neighbors pe
  *   const neighborCount = Grid.getNeighborCount(entityId);
  *   const neighborId = Grid.getNeighbor(entityId, k);
  *   // dist²: compute yourself from Transform.x/y (SAB stores ids only)
+ *
+ *   // Shape queries (DX-GRIDQUERY): Box2d.queryAABB's and overlapCircle's form, on the calling thread, waiting for no worker
+ *   const n = Grid.queryAABB(x0, y0, x1, y1, out, mask); // out: an Int32Array the caller keeps
+ *   const m = Grid.overlapCircle(x, y, radius, out, mask);
  */
 export class Grid {
   // ===== GRID METADATA =====
@@ -90,10 +94,10 @@ export class Grid {
   // SST-21: the spatial workers build a list for every entity with a visualRange (Collider.visualRange > 0), and with
   // walls (lighting.walls) for a light that casts on an entity without one; the rows of the others stay clear.
 
-  // ===== CELL SLEEPING STATE (Single Buffer - Written by particle_worker) =====
+  // ===== CELL SLEEPING STATE (Single Buffer - Written by misc_worker) =====
   // Layout: One Uint8 per cell (0 = awake, 1 = sleeping)
   // A cell is sleeping if ALL entities in it are either sleeping or static
-  // Written by particle_worker, read by all workers for optimization
+  // Written by misc_worker, read by all workers for optimization
   static _cellSleepingBuffer = null; // SharedArrayBuffer
   static _cellSleepingData = null; // Uint8Array view
 
@@ -189,11 +193,6 @@ export class Grid {
       // Initialize all cells as awake (0)
       Grid._cellSleepingData.fill(0);
     }
-
-    const QueryArray = idBytes === 4 ? Uint32Array : Uint16Array;
-    if (!(Grid._queryResults instanceof QueryArray)) {
-      Grid._queryResults = new QueryArray(16384);
-    }
   }
 
   /**
@@ -208,7 +207,6 @@ export class Grid {
     Grid._neighborData = null;
     Grid._cellSleepingBuffer = null;
     Grid._cellSleepingData = null;
-    Grid._processedSet = null;
     Grid._idBytes = 2;
     NeighborAggregates._reset();
   }
@@ -409,100 +407,171 @@ export class Grid {
   }
 
   // =============================================================================
-  // SPATIAL QUERIES
+  // SPATIAL QUERIES (DX-GRIDQUERY)
   // =============================================================================
 
+  /** Each entity's stamp of the last query that tested it: one listed in several cells is tested once a query. */
+  static _queryStamp = new Uint32Array(0);
+  static _queryGen = 0;
+
   /**
-   * Find all active entities within a radius of a point
-   * Zero-allocation: reuses pre-allocated results array
-   * @param {number} x - World X position
-   * @param {number} y - World Y position
-   * @param {number} radius - Search radius in world units
-   * @param {Uint16Array|null} resultsBuffer - Pre-allocated buffer for results (optional)
-   * @returns {{count: number, entities: Uint16Array}} Count and entities array
+   * The entities whose shape touches the box (x0, y0)..(x1, y1), each once, into `out`: Box2d.queryAABB's form, answered
+   * here on the calling thread from the spatial grid (one or two frames behind physics), waiting for no worker. A collider
+   * is tested by its shape (Box2D's overlap with a box: its skin, a compound body's pieces, a chain's segments); an entity
+   * without an active collider by its position. Box2d.queryAABB lists the bodies whose bounding boxes touch the box, a few
+   * more. Nothing is allocated.
+   * @param {number} x0 a corner (either order)
+   * @param {number} y0
+   * @param {number} x1 the opposite corner
+   * @param {number} y1
+   * @param {Int32Array} out the entity ids, as many as fit
+   * @param {number} [mask=0xffffffff] the collision layers it sees (Ray's mask: bit `collisionLayer`; 0 sees none)
+   * @param {number} [category=1] the query's own layers (Box2D's categoryBits, Ray's category): an active collider is
+   *   listed only when its collisionMask takes one of them (N-689)
+   * @returns {number} how many entities touch the box (it may exceed out.length)
    */
-  static _queryResults = new Uint16Array(16384);
-  static _queryResultCount = 0;
-  static _queryResultBox = { count: 0, entities: null };
+  static queryAABB(x0, y0, x1, y1, out, mask = 0xffffffff, category = 1) {
+    const area = AREA;
+    area[0] = x0 < x1 ? x0 : x1;
+    area[1] = y0 < y1 ? y0 : y1;
+    area[2] = x0 < x1 ? x1 : x0;
+    area[3] = y0 < y1 ? y1 : y0;
+    return Grid._queryBox(out, mask | 0, category | 0);
+  }
 
-  static getEntitiesInRadius(x, y, radius) {
-    const results = Grid._queryResults;
-    if (!Grid._gridCounts) {
-      Grid._queryResultCount = 0;
-      const box = Grid._queryResultBox;
-      box.count = 0;
-      box.entities = results;
-      return box;
+  /**
+   * The entities whose shape touches the circle, each once, into `out`: Box2d.overlapCircle's form, answered here as
+   * queryAABB is. A collider is tested by its shape, an entity without an active collider by its position.
+   * @param {number} x the centre
+   * @param {number} y
+   * @param {number} radius
+   * @param {Int32Array} out the entity ids, as many as fit
+   * @param {number} [mask=0xffffffff] the collision layers it sees (0 sees none)
+   * @param {number} [category=1] the query's own layers, as queryAABB's
+   * @returns {number} how many entities touch the circle (it may exceed out.length)
+   */
+  static overlapCircle(x, y, radius, out, mask = 0xffffffff, category = 1) {
+    const area = AREA;
+    area[0] = x;
+    area[1] = y;
+    area[2] = radius;
+    return Grid._queryCircle(out, mask | 0, category | 0);
+  }
+
+  /** The stamp for a new query, the stamps grown to the entities. */
+  static _beginQuery() {
+    const need = Transform.active.length;
+    if (Grid._queryStamp.length < need) Grid._queryStamp = new Uint32Array(need);
+    let gen = (Grid._queryGen + 1) >>> 0;
+    if (gen === 0) {
+      Grid._queryStamp.fill(0);
+      gen = 1;
     }
-    let count = 0;
-    const maxResults = results.length;
-    const radiusSq = radius * radius;
+    Grid._queryGen = gen;
+    return gen;
+  }
 
-    // Get grid bounds to check. The centre's cell kept inside the grid, as an entity outside the world is listed in the
-    // border cell nearest to it (the neighbour search does the same).
-    const cellRadius = Math.ceil(radius * Grid.invCellSize);
-    const centerCol = Math.min(Grid.gridWidth - 1, Math.max(0, (x * Grid.invCellSize) | 0));
-    const centerRow = Math.min(Grid.gridHeight - 1, Math.max(0, (y * Grid.invCellSize) | 0));
-
-    const startCol = Math.max(0, centerCol - cellRadius);
-    const endCol = Math.min(Grid.gridWidth - 1, centerCol + cellRadius);
-    const startRow = Math.max(0, centerRow - cellRadius);
-    const endRow = Math.min(Grid.gridHeight - 1, centerRow + cellRadius);
-
-    // Import Transform for active check (avoid circular dep by checking existence)
-    const transformX = Transform?.x;
-    const transformY = Transform?.y;
-    const transformActive = Transform?.active;
-    if (!transformX || !transformY || !transformActive) {
-      Grid._queryResultCount = 0;
-      const box = Grid._queryResultBox;
-      box.count = 0;
-      box.entities = results;
-      return box;
-    }
-
-    // Track processed entities to avoid duplicates (entities can span multiple cells)
-    // Use a simple Set since we're in main thread and this is called infrequently
-    const processed = Grid._processedSet || (Grid._processedSet = new Set());
-    processed.clear();
-
-    // Iterate cells
-    for (let row = startRow; row <= endRow; row++) {
-      for (let col = startCol; col <= endCol; col++) {
-        const cellIndex = row * Grid.gridWidth + col;
-        const cellCount = Grid.getCellCount(cellIndex);
-
-        for (let k = 0; k < cellCount; k++) {
-          const entityId = Grid.getCellEntity(cellIndex, k);
-
-          // Skip if already processed or inactive
-          if (processed.has(entityId)) continue;
-          if (!transformActive[entityId]) continue;
-          processed.add(entityId);
-
-          // Distance check
-          const ex = transformX[entityId];
-          const ey = transformY[entityId];
-          const distSq = distanceSq2D(x, y, ex, ey);
-
-          if (distSq <= radiusSq) {
-            if (count < maxResults) {
-              results[count++] = entityId;
-            }
-          }
+  /** queryAABB's walk over the cells of the box in AREA (held to the grid: a body outside the world is in its border cells). */
+  static _queryBox(out, mask, category) {
+    if (Grid._gridCounts === null || !Transform.active) return 0;
+    const inv = Grid.invCellSize;
+    const lastCol = Grid.gridWidth - 1;
+    const lastRow = Grid.gridHeight - 1;
+    let col0 = Math.floor(AREA[0] * inv);
+    let row0 = Math.floor(AREA[1] * inv);
+    let col1 = Math.floor(AREA[2] * inv);
+    let row1 = Math.floor(AREA[3] * inv);
+    col0 = col0 > 0 ? (col0 < lastCol ? col0 : lastCol) : 0;
+    row0 = row0 > 0 ? (row0 < lastRow ? row0 : lastRow) : 0;
+    col1 = col1 > 0 ? (col1 < lastCol ? col1 : lastCol) : 0;
+    row1 = row1 > 0 ? (row1 < lastRow ? row1 : lastRow) : 0;
+    const gen = Grid._beginQuery();
+    const stamp = Grid._queryStamp;
+    const counts = Grid._gridCounts;
+    const ids = Grid._gridEntities;
+    const cellBytes = Grid.cellByteSize;
+    const idStride = Grid._cellIdStride;
+    const headerIds = Grid._headerIds;
+    const cols = Grid.gridWidth;
+    const active = Transform.active;
+    const layer = Collider.collisionLayer;
+    const colliderOn = Collider.active;
+    const targetMask = Collider.collisionMask;
+    const room = out.length;
+    let found = 0;
+    for (let row = row0; row <= row1; row++) {
+      for (let col = col0; col <= col1; col++) {
+        const cell = row * cols + col;
+        const count = counts[cell * cellBytes];
+        const base = cell * idStride + headerIds;
+        for (let k = 0; k < count; k++) {
+          const e = ids[base + k];
+          if (stamp[e] === gen) continue;
+          stamp[e] = gen;
+          if (!active[e] || !((1 << (layer[e] & 31)) & mask)) continue;
+          if (!touchesBox(e)) continue;
+          // N-689: a collider takes the query's category, as Box2D's do (one without is tested by its position only).
+          if (colliderOn[e] && !(targetMask[e] & category)) continue;
+          if (found < room) out[found] = e;
+          found++;
         }
       }
     }
+    return found;
+  }
 
-    Grid._queryResultCount = count;
-    const box = Grid._queryResultBox;
-    box.count = count;
-    box.entities = results;
-    return box;
+  /** overlapCircle's walk over the cells of the circle's box, as _queryBox's. */
+  static _queryCircle(out, mask, category) {
+    if (Grid._gridCounts === null || !Transform.active) return 0;
+    const inv = Grid.invCellSize;
+    const lastCol = Grid.gridWidth - 1;
+    const lastRow = Grid.gridHeight - 1;
+    const radius = AREA[2];
+    let col0 = Math.floor((AREA[0] - radius) * inv);
+    let row0 = Math.floor((AREA[1] - radius) * inv);
+    let col1 = Math.floor((AREA[0] + radius) * inv);
+    let row1 = Math.floor((AREA[1] + radius) * inv);
+    col0 = col0 > 0 ? (col0 < lastCol ? col0 : lastCol) : 0;
+    row0 = row0 > 0 ? (row0 < lastRow ? row0 : lastRow) : 0;
+    col1 = col1 > 0 ? (col1 < lastCol ? col1 : lastCol) : 0;
+    row1 = row1 > 0 ? (row1 < lastRow ? row1 : lastRow) : 0;
+    const gen = Grid._beginQuery();
+    const stamp = Grid._queryStamp;
+    const counts = Grid._gridCounts;
+    const ids = Grid._gridEntities;
+    const cellBytes = Grid.cellByteSize;
+    const idStride = Grid._cellIdStride;
+    const headerIds = Grid._headerIds;
+    const cols = Grid.gridWidth;
+    const active = Transform.active;
+    const layer = Collider.collisionLayer;
+    const colliderOn = Collider.active;
+    const targetMask = Collider.collisionMask;
+    const room = out.length;
+    let found = 0;
+    for (let row = row0; row <= row1; row++) {
+      for (let col = col0; col <= col1; col++) {
+        const cell = row * cols + col;
+        const count = counts[cell * cellBytes];
+        const base = cell * idStride + headerIds;
+        for (let k = 0; k < count; k++) {
+          const e = ids[base + k];
+          if (stamp[e] === gen) continue;
+          stamp[e] = gen;
+          if (!active[e] || !((1 << (layer[e] & 31)) & mask)) continue;
+          if (!touchesCircle(e)) continue;
+          // N-689: a collider takes the query's category, as Box2D's do (one without is tested by its position only).
+          if (colliderOn[e] && !(targetMask[e] & category)) continue;
+          if (found < room) out[found] = e;
+          found++;
+        }
+      }
+    }
+    return found;
   }
 
   // =============================================================================
-  // CELL SLEEPING STATE ACCESS (Written by particle_worker, Read by all workers)
+  // CELL SLEEPING STATE ACCESS (Written by misc_worker, Read by all workers)
   // =============================================================================
 
   /**
@@ -526,7 +595,7 @@ export class Grid {
 
   /**
    * Set sleeping state of a cell
-   * IMPORTANT: Only particle_worker should write to this buffer
+   * IMPORTANT: Only misc_worker should write to this buffer
    * @param {number} cellIndex - Cell index
    * @param {number} sleeping - 0 = awake, 1 = sleeping
    */

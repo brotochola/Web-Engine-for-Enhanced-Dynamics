@@ -50,6 +50,8 @@
 //   ?size=0.5                   PRESETS), its size and the kicks (px/s) past which people fall, fly and burst, so a
 //   ?fall=70&fly=250&burst=1100 link opens the scene as someone left it
 //   ?allActions=1               every action of the files loaded, none excluded (to weigh what excludedActions saves)
+//   ?lamps=<n>                  street lamps (default 6, at most 64): past 6 they stand in rows inside the arena
+//   ?shadowsPerLight=<n>        the people's shadows one lamp may cast (default 96)
 
 import {
   explode,
@@ -164,14 +166,42 @@ const LAMP_RADIUS = 600 * ARENA_SCALE ** 1.5;
 const LAMP_SHADOW_RANGE = 400; // px the people's shadows reach: the light goes further, the shadow tiles stay small
 const LAMP_COLOR = 0xffc987;
 const LAMP_BRIGHTNESS = 2.4;
-/** Where the posts stand: round the arena, a little outside it. */
-const LAMP_SPOTS = [
+/** Where the scene's own posts stand: round the arena, a little outside it. */
+const EDGE_LAMP_SPOTS = [
   [ARENA.left - 50, ARENA.top - 200],
   [ARENA.left + ARENA.width / 2, ARENA.top - 450],
   [ARENA.left + ARENA.width + 50, ARENA.top - 200],
   [ARENA.left - 50, ARENA.top + ARENA.height - 100],
   [ARENA.left + ARENA.width / 2, ARENA.top + ARENA.height],
   [ARENA.left + ARENA.width + 50, ARENA.top + ARENA.height],
+];
+/**
+ * ?lamps=<n>: how many street lamps (default the 6 round the arena, at most 64). A stress knob: past 6 the others stand
+ * in rows inside the arena, among the people, so more lights, shadow maps and people's shadows load the renderer.
+ */
+const LAMPS_ASKED = parseInt(WEED.params?.get('lamps') ?? '', 10);
+const LAMP_COUNT = Number.isFinite(LAMPS_ASKED) ? Math.min(Math.max(LAMPS_ASKED, 0), 64) : EDGE_LAMP_SPOTS.length;
+/** ?shadowsPerLight=<n>: the people's shadows one lamp may cast (lighting.maxShadowsPerLight; 96 without it). */
+const SHADOWS_PER_LIGHT = Math.max(1, parseInt(WEED.params?.get('shadowsPerLight') ?? '', 10) || 96);
+
+/** `count` spots spread in even rows over the arena, its proportions kept (the lamps past the six round it). */
+function arenaLampSpots(count) {
+  const spots = [];
+  if (count <= 0) return spots;
+  const columns = Math.ceil(Math.sqrt((count * ARENA.width) / ARENA.height));
+  const rows = Math.ceil(count / columns);
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns && spots.length < count; column++) {
+      spots.push([ARENA.left + (ARENA.width * (column + 0.5)) / columns, ARENA.top + (ARENA.height * (row + 0.5)) / rows]);
+    }
+  }
+  return spots;
+}
+
+/** Where every post stands: the scene's own round the arena first, then the rest inside it. */
+const LAMP_SPOTS = [
+  ...EDGE_LAMP_SPOTS.slice(0, LAMP_COUNT),
+  ...arenaLampSpots(LAMP_COUNT - EDGE_LAMP_SPOTS.length),
 ];
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -809,9 +839,10 @@ export class LpcBlastScene extends Scene {
       baseAmbient: 0.02, // moonlight: the grass between the lamps still reads
       shadows: true,
       pixelArt: true, // each pixel of the art lit or shaded whole, the shadows' edges on the LPC pixel grid
-      maxLights: 16,
-      maxShadowCastingLights: 12,
-      maxShadowsPerLight: 96,
+      // Room for every lamp (?lamps) and the blasts' flashes beside them: the scene's six lamps take 16 and 12.
+      maxLights: Math.max(16, LAMP_COUNT + 10),
+      maxShadowCastingLights: Math.max(12, LAMP_COUNT + 6),
+      maxShadowsPerLight: SHADOWS_PER_LIGHT,
       resolution: 1,
       shadowResolution: 1,
       maxFlashes: 32,
@@ -830,7 +861,7 @@ export class LpcBlastScene extends Scene {
     [Detonator, 1],
     [Person, PERSON_POOL],
     [PersonFigure, PERSON_POOL],
-    [StreetLamp, LAMP_SPOTS.length],
+    [StreetLamp, Math.max(1, LAMP_SPOTS.length)],
   ];
 
   static sharedResources = [

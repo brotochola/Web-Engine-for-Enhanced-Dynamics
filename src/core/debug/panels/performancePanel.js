@@ -7,16 +7,18 @@ import { DecorationPool } from '../../decorationPool.js';
 import { BulletPool } from '../../bulletPool.js';
 import { GameObject } from '../../gameObject.js';
 import { PoolSlotArray } from '../../../util/poolSlotWidth.js';
-import { bindPublishedList, peekPublishedCount } from '../../../util/publishedList.js';
 import { opaquePassOn } from '../../../render/opaquePass.js';
+import { frameClockSlot } from '../../../util/frameClock.js';
+import { bindFrameTotals, readStepTotals } from '../../../util/frameTotals.js';
 import {
   RENDERER_STATS,
-  PARTICLE_STATS,
+  MISC_STATS,
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
   CUSTOM_STATS,
+  LIGHTING_STATS,
   WORKER_DISPLAY_CONFIG,
   WORKER_ROW_ORDER,
   workerLoadPct,
@@ -29,11 +31,12 @@ import { DebugPanel } from '../ui/debugPanel.js';
 const COMMON_KEYS = ['STEP_MS', 'LOAD', 'FPS'];
 const SCHEMA_BY_TYPE = {
   renderer: RENDERER_STATS,
-  particle: PARTICLE_STATS,
+  misc: MISC_STATS,
   physics: PHYSICS_STATS,
   spatial: SPATIAL_STATS,
   logic: LOGIC_STATS,
   preRender: PRE_RENDER_STATS,
+  lighting: LIGHTING_STATS,
   custom: CUSTOM_STATS,
 };
 
@@ -73,11 +76,66 @@ function padCount(n, width) {
   return s.length >= width ? s : s.padStart(width, ' ');
 }
 
+/** readStepTotals' answer: [frames, STEP_MS sum]. */
+const STEP_TOTALS = new Float64Array(2);
+
+/** A worker row's frame-totals slot (frameClock.js), -1 for a second worker of a kind that has one slot. */
+function totalsSlot(workerType, index) {
+  if (workerType === 'logic' || workerType === 'spatial' || workerType === 'custom') return frameClockSlot(workerType, index);
+  return index === 0 ? frameClockSlot(workerType) : -1;
+}
+
+/**
+ * The step each worker row shows: the mean STEP_MS of the frames since the panel's last refresh, from the scene's frame
+ * totals (frameTotals.js), not the last frame's. A worker whose frames alternate read the frame the refresh landed on:
+ * the lighting worker at lighting.updateInterval 2 (a pack, then nothing) showed 0.01 ms and 0 % in Predator, where its
+ * frames averaged 2.6 ms. With no frame since (a pause) the last mean stays; a row with no slot or no totals shows the
+ * last frame's.
+ */
+export class StepWindows {
+  constructor() {
+    /** The scene's frame totals (bindFrameTotals), bound again when the scene's buffer changes. */
+    this._totals = null;
+    /** Per slot: [frames, STEP_MS sum, the window's mean (NaN before a frame)] at the last refresh. */
+    this._rows = new Map();
+  }
+
+  /**
+   * @param {SharedArrayBuffer|null|undefined} sab the scene's frame totals (scene.buffers.frameTotals)
+   * @param {string} workerType the row's kind (WORKER_ROW_ORDER)
+   * @param {number} index the row's worker of that kind
+   * @param {number} lastStepMs the worker's last frame's STEP_MS
+   * @returns {number} the ms to show
+   */
+  stepMs(sab, workerType, index, lastStepMs) {
+    if (!sab) return lastStepMs;
+    if (this._totals === null || this._totals.sab !== sab) {
+      this._totals = bindFrameTotals(sab);
+      this._rows.clear();
+      if (this._totals === null) return lastStepMs;
+    }
+    const slot = totalsSlot(workerType, index);
+    if (slot < 0 || !readStepTotals(this._totals, slot, STEP_TOTALS)) return lastStepMs;
+    let row = this._rows.get(slot);
+    if (row === undefined) {
+      row = Float64Array.of(0, 0, NaN);
+      this._rows.set(slot, row);
+    }
+    const frames = STEP_TOTALS[0] - row[0];
+    if (frames > 0) row[2] = (STEP_TOTALS[1] - row[1]) / frames;
+    row[0] = STEP_TOTALS[0];
+    row[1] = STEP_TOTALS[1];
+    return row[2] === row[2] ? row[2] : lastStepMs;
+  }
+}
+
 export class PerformancePanel extends DebugPanel {
   constructor(debugUI) {
     super(debugUI);
     /** @type {Map<string, boolean>} */
     this._expandedById = new Map();
+    /** Each worker row's step over the window since the last refresh. */
+    this._stepWindows = new StepWindows();
   }
 
   // ------- DOM creation -------
@@ -417,17 +475,10 @@ export class PerformancePanel extends DebugPanel {
     // The count of the active list, at the pool's slot width (E-129: u32 past 65 535).
     const active = buffers?.activeBulletsData;
     this._activeBullets = active ? new (PoolSlotArray(bullets | 0))(active, 0, 1) : null;
-    // The visible bullets and decorations are published lists (N-112): the count of the copy published last.
-    const published = (sab, max) => (sab ? bindPublishedList(sab, max | 0) : null);
-    this._visibleDecorations = published(buffers?.visibleDecorationsData, config?.decoration?.maxDecorations);
   }
 
   _listCount(list) {
     return list ? list[0] | 0 : 0;
-  }
-
-  _publishedCount(published) {
-    return published ? peekPublishedCount(published.ctl, published.copies) | 0 : 0;
   }
 
   _preRenderVisible(views) {
@@ -465,7 +516,7 @@ export class PerformancePanel extends DebugPanel {
 
   _updateSummary(stats, scene) {
     const pv = stats.prev;
-    const particleView = stats.workerStatViews?.particle;
+    const miscView = stats.workerStatViews?.misc;
     const preRenderViews = stats.workerStatViews?.preRender;
 
     const activeEntities = GameObject.activeEntitiesData;
@@ -499,7 +550,8 @@ export class PerformancePanel extends DebugPanel {
       'Decorations',
       DecorationPool.getActiveCount() | 0,
       DecorationPool.maxCount | 0,
-      this._publishedCount(this._visibleDecorations),
+      // DX-GPUDECO: the decorations the renderer drew from their copy (every layer's).
+      (stats.workerStatViews?.renderer?.[RENDERER_STATS.VISIBLE_DECORATIONS] || 0) | 0,
     );
 
     this._writePoolLine(
@@ -515,8 +567,8 @@ export class PerformancePanel extends DebugPanel {
       this._listCount(this._activeBullets),
     );
 
-    if (particleView && this.elements.perfFlash) {
-      const flash = (particleView[PARTICLE_STATS.FLASHES_UPDATED] || 0) | 0;
+    if (miscView && this.elements.perfFlash) {
+      const flash = (miscView[MISC_STATS.FLASHES_UPDATED] || 0) | 0;
       if (flash !== pv.flashUpdated) {
         pv.flashUpdated = flash;
         const text = formatNumber(flash);
@@ -619,6 +671,8 @@ export class PerformancePanel extends DebugPanel {
     const smoother = MULTI_TYPES.has(workerType)
       ? stats.fpsSmoothing[workerType][workerIndex]
       : stats.fpsSmoothing[workerType];
+    const frameTotals = this.debugUI.scene?.buffers?.frameTotals;
+    const stepMs = this._stepWindows.stepMs(frameTotals, workerType, workerIndex, view[statsSchema.STEP_MS] || 0);
 
     for (let s = 0; s < config.stats.length; s++) {
       const stat = config.stats[s];
@@ -627,7 +681,9 @@ export class PerformancePanel extends DebugPanel {
 
       let rawValue;
       if (stat.key === 'LOAD') {
-        rawValue = workerLoadPct(view[statsSchema.STEP_MS] || 0);
+        rawValue = workerLoadPct(stepMs);
+      } else if (stat.key === 'STEP_MS') {
+        rawValue = stepMs;
       } else if (stat.kind === 'rest') {
         rawValue = computeRestMs(config, view, statsSchema);
       } else {

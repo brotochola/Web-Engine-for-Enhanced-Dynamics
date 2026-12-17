@@ -290,7 +290,7 @@ test('Type.send and sendFast need an index; in debug mode one of another class t
 });
 
 test('Scene.send from a worker posts to the page, whose scene runs onMessage and reports a throw with its class', async () => {
-  await loadWorker('particleWorker.js', 'particleWorker'); // a worker-like self that records what it posts
+  await loadWorker('miscWorker.js', 'miscWorker'); // a worker-like self that records what it posts
   class Arena extends Scene {}
   class Menu extends Scene {}
   bindWorkerSceneClass(Arena);

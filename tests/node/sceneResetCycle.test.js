@@ -40,7 +40,7 @@ test('a scene run and ended leaves every engine module as a realm that ran none 
     // The scene ends: the page's teardown, then each kept worker's reset (the logic worker last: its next instance binds
     // itself to gameObject.js when it is made, and another worker's reset would clear that in this one realm).
     // (Each worker's reset takes the names the scene put on its global off it: here, the other workers' too.)
-    const workers = ['spatialWorker', 'particleWorker', 'preRenderWorker', 'pixiRenderer', 'logicWorker'].map((key) => globalThis.self[key]);
+    const workers = ['spatialWorker', 'miscWorker', 'preRenderWorker', 'lightingWorker', 'pixiRenderer', 'logicWorker'].map((key) => globalThis.self[key]);
     await quietly(() => teardownSceneSharedState(scene));
     for (const worker of workers) await quietly(() => worker._resetForNextScene());
     const after = probe.snapshot();

@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 
+import { MeshRenderer } from '../../src/components/meshRenderer.js';
+import { Layer } from '../../src/core/layer.js';
+import { MeshGeometry } from '../../src/core/meshGeometry.js';
 import { COLLIDER_FILL_FLOATS, MESH_UV_VERT, MESH_UV_VERT_FLOATS } from '../../src/render/colliderFillBatch.js';
 import { PixiMeshLayers } from '../../src/render/pixi/meshLayers.js';
+import { buildMeshLayerScene } from '../helpers/meshLayerScene.mjs';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 import { rewriteMeshUvVerts } from '../reference/meshUvVerts.mjs';
 
@@ -15,11 +16,6 @@ import { rewriteMeshUvVerts } from '../reference/meshUvVerts.mjs';
 // between Pixi's vertex read and that copy was recorded as drawn although its
 // vertices were not: the edit stayed invisible until the mesh changed again.
 // Pixi now copies the generations before reading vertices and records that copy.
-
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const pixi = readFileSync(join(root, 'src/workers/pixiWorker.js'), 'utf8');
-// N-256 PW-3: the MESH layer pass is the custom layers' update (src/render/pixi/customLayers.js).
-const customLayersSrc = readFileSync(join(root, 'src/render/pixi/customLayers.js'), 'utf8');
 
 /** The MESH layers' generation bookkeeping (N-256 PW-4: src/render/pixi/meshLayers.js), on its own. */
 function vertGenMethods() {
@@ -82,19 +78,68 @@ test('the dirty check reads the captured generations, not the live ones', () => 
   assert.deepEqual(drawnX(out), [-1, -1, -1]);
 });
 
-test('Pixi captures before both vertex-reading paths and commits the capture', () => {
-  const block = customLayersSrc.slice(customLayersSrc.indexOf('const vertsMoved = vertEpoch'), customLayersSrc.indexOf('skip.lastRevision = rev;'));
-  const capture = block.indexOf('this.worker.meshLayers.captureVertGen(skip, views)');
-  const rewrite = block.indexOf('this.worker.meshLayers.rewriteCorners(');
-  assert.ok(capture > 0, 'captured');
-  assert.ok(rewrite > 0 && capture < rewrite, 'before the rewrite');
-  assert.ok(capture < block.indexOf('packColliderFill('), 'before the full pack');
-  // E-118: the UV generations right after the vertex ones, committed with them.
-  const uvCapture = block.indexOf('this.worker.meshLayers.captureUvGen(skip, views)');
-  assert.ok(uvCapture > capture && uvCapture < rewrite, 'the UV generations after the vertex ones, before the rewrite');
-  assert.equal((block.match(/meshLayers\.commitVertGen\(skip, views\)/g) || []).length, 2);
-  assert.equal((block.match(/meshLayers\.commitUvGen\(skip, views\)/g) || []).length, 2);
-  assert.ok(!/_snapshotVertGen/.test(pixi), 'no copy of the live generations after the reads');
+// The same race on Pixi's real MESH layer pass (N-256 PW-3: customLayers.update), both of its vertex-reading paths: a
+// logic worker's write (vertices, then the generation, as MeshGeometry makes it) that lands after the pass read the
+// vertices and before its frame ends is drawn the next frame.
+const scene = await silently(() => buildMeshLayerScene({ count: 1, layers: ['ground'] }));
+const e = scene.entities[0].index;
+const ground = () => scene.px.customLayers.byId[Layer.get('ground').id];
+const drawnFillX = () => drawnX(scene.rows('ground').find((row) => row.entity === e).corners);
+const drawnHeights = () => drawnU(ground().uvFillBatch.verts);
+
+/** The scene's build, without its warnings (its stand-in scene registers no queries). */
+async function silently(fn) {
+  const saved = { log: console.log, warn: console.warn, info: console.info, debug: console.debug };
+  console.log = console.warn = console.info = console.debug = () => {};
+  try {
+    return await fn();
+  } finally {
+    Object.assign(console, saved);
+  }
+}
+
+/** `write` once, right after the pass's call to the mesh layers' `method` returns. */
+function landingAfter(method, write) {
+  const meshLayers = scene.px.meshLayers;
+  const real = meshLayers[method];
+  meshLayers[method] = function (...args) {
+    meshLayers[method] = real;
+    const out = real.apply(this, args);
+    write();
+    return out;
+  };
+}
+
+test('the real pass: a write that lands during the full pack is drawn the next frame', () => {
+  // A new mesh is a topology change: the full pack reads the vertices.
+  MeshRenderer.setMesh(e, [0, 0, 10, 0, 0, 10]);
+  landingAfter('packUvLayer', () => MeshGeometry.writeVertices(e, [5, 0, 25, 0, 5, 10]));
+  scene.frame();
+  assert.deepEqual(drawnFillX(), [0, 10, 0]);
+  scene.frame();
+  assert.deepEqual(drawnFillX(), [5, 25, 5], 'the write is on screen');
+});
+
+test('the real pass: a write that lands during the in-place rewrite is drawn the next frame', () => {
+  MeshGeometry.writeVertices(e, [1, 0, 11, 0, 1, 10]);
+  landingAfter('rewriteCorners', () => MeshGeometry.writeVertices(e, [2, 0, 12, 0, 2, 10]));
+  scene.frame();
+  assert.deepEqual(drawnFillX(), [1, 11, 1]);
+  scene.frame();
+  assert.deepEqual(drawnFillX(), [2, 12, 2], 'the write is on screen');
+});
+
+test('E-118, the real pass: a height write that lands during the UV records\' rewrite is drawn the next frame', () => {
+  // Heights take the mesh to the UV batch's records (a topology change); a second write is in place.
+  MeshRenderer.setHeights(e, [1, 2, 3]);
+  scene.frame();
+  assert.deepEqual(drawnHeights(), [1, 2, 3]);
+  MeshRenderer.setHeights(e, [4, 5, 6]);
+  landingAfter('rewriteUvVerts', () => MeshRenderer.setHeights(e, [7, 8, 9]));
+  scene.frame();
+  assert.deepEqual(drawnHeights(), [4, 5, 6]);
+  scene.frame();
+  assert.deepEqual(drawnHeights(), [7, 8, 9], 'the write is on screen');
 });
 
 /** One entity, one fan triangle with UVs (the UV batch's vertex records), and its skip state with UV generations. */

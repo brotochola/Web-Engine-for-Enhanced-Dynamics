@@ -1,9 +1,10 @@
 # Custom workers
 
 A game can run workers of its own next to the engine's: a class that extends `WEED.CustomWorker`, listed on the scene.
-Each copy runs in a worker of its own, **off the frame chain**: no frame waits for it, so a step that takes 200 ms there
-leaves the game at 60 fps. Logic workers are in the chain (physics waits for every one of them on every frame), so a
-long job in an entity's `tick` holds up the whole frame; in a custom worker it does not.
+Each copy runs in a worker of its own, **off the frame's path**: no frame waits for it, so a step that takes 200 ms there
+leaves the game at 60 fps. Logic workers are on the path: nothing waits for them either, but a long job in an entity's
+`tick` holds up that logic worker's frame, so every entity it runs moves and reacts less often until it ends; in a
+custom worker it does not.
 
 Good uses: a weather or economy simulation that steps a few times a second, a path or route service that answers
 requests, a level generator, anything slow that can answer later.
@@ -85,7 +86,7 @@ and in another custom worker:
   unfinished from `send` until the copy's `onMessage` returns, so a copy busy with a long request is passed over;
 - `SlowMathWorker.send(data, 1)` goes to copy 1. A `workerIndex` out of range throws;
 - messages from one sender to one copy arrive in order. They wait while the game is paused and before it starts;
-- `send` returns `false` and warns once on a thread with no way to the custom workers (the spatial, particle,
+- `send` returns `false` and warns once on a thread with no way to the custom workers (the spatial, misc,
   pre-render and renderer workers, which run no game code you write);
 - a class the running scene does not declare throws, naming the scene's `customWorkers`.
 

@@ -47,7 +47,9 @@ const windowMs = Number(args['window-ms'] ?? 5000);
  * stamp's rows, keyed caster rows into keyed stamp rows (shadowStampClient.js).
  */
 function installCapture({ max, every: k, sunFloats, stampFloats }) {
-  const w = self.preRenderWorker;
+  // LW-2: the stamp is pre-render's shadows' pack's (ShadowPack); a tree before it, the worker's own.
+  const pre = self.preRenderWorker;
+  const w = pre && pre._shadowPack ? pre._shadowPack : pre;
   if (!w || typeof w._stampRange !== 'function') throw new Error('no pre-render worker with a _stampRange');
   const orig = w._stampRange;
   const cap = { frames: [], calls: 0, recording: false, msSum: 0, msCount: 0 };

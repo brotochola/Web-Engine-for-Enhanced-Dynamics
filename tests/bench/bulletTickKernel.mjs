@@ -46,7 +46,7 @@ export function bulletWorld({
     ['cFixtureCount', Uint16Array, entities],
     ['cPvx', Float32Array, entities * MAX_POLYGON_VERTICES], ['cPvy', Float32Array, entities * MAX_POLYGON_VERTICES],
     ['cPnx', Float32Array, entities * MAX_POLYGON_VERTICES], ['cPny', Float32Array, entities * MAX_POLYGON_VERTICES],
-    ['cTrigger', Uint8Array, entities],
+    ['cTrigger', Uint8Array, entities], ['cMask', Uint32Array, entities],
     ['fActive', Uint8Array, fixtures], ['fNext', Uint16Array, fixtures], ['fVertCount', Uint8Array, fixtures],
     ['fVx', Float32Array, fixtures * MAX_POLYGON_VERTICES], ['fVy', Float32Array, fixtures * MAX_POLYGON_VERTICES],
     ['fNx', Float32Array, fixtures * MAX_POLYGON_VERTICES], ['fNy', Float32Array, fixtures * MAX_POLYGON_VERTICES],
@@ -71,6 +71,7 @@ export function bulletWorld({
   const v = {};
   for (const [name, Ctor, len] of parts) v[name] = new Ctor(memory.buffer, offsets[name], len);
   v.fHead.fill(NO_FIXTURE);
+  v.cMask.fill(0xffffffff);
   v.pBegin.fill(-1);
 
   /** Point the components, the grid and the pool at this world (several worlds can share a page). */
@@ -111,6 +112,7 @@ export function bulletWorld({
     Collider.polyNormalX = v.cPnx;
     Collider.polyNormalY = v.cPny;
     Collider.isTrigger = v.cTrigger;
+    Collider.collisionMask = v.cMask;
     // A scene without a pool has none of its columns.
     const fx = fixtures > 0 ? v : {};
     ColliderFixture.active = fx.fActive ?? null;
@@ -330,7 +332,7 @@ export function barelyMet(world, rng, size, reach, span, level = false) {
 export const BULLET_TICK_VARIANTS = ['bullet_tick', 'bullet_tick_hoist', 'bullet_tick_nostamp', 'bullet_tick_lean'];
 const VARIANTS_URL = new URL('../fixtures/wasm/bulletTick.wasm', import.meta.url);
 
-/** The kernel on that world, as the particle worker binds it: the engine's tick, or a variant from the test module. */
+/** The kernel on that world, as the misc worker binds it: the engine's tick, or a variant from the test module. */
 export function bindBullets(w, variant) {
   if (variant === undefined || variant === 'bullet_tick_lean') return bindBulletTick(w.memory, w.layout, variant);
   if (!BULLET_TICK_VARIANTS.includes(variant)) throw new Error(`bulletTick: no variant ${variant}`);

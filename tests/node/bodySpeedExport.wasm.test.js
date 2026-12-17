@@ -1,7 +1,7 @@
 /**
  * E-353: Box2D writes RigidBody.speed, the state channel STATE_CHANNELS.SPEED, with each export of a body's velocities
  * when set_body_speed_export is on (the scene's physics.deriveSpeed): sqrt(vx * vx + vy * vy) of the velocity channels,
- * as the particle worker's pass computed it (in float32 here; that pass rounded a double into the float32 column, so
+ * as the misc worker's pass computed it (in float32 here; that pass rounded a double into the float32 column, so
  * at most one ulp apart). A body that falls asleep reads 0; with the export off the channel stays 0.
  */
 import test from 'node:test';

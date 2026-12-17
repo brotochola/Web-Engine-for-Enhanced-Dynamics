@@ -1,4 +1,4 @@
-// E-207: the particle worker's A* runs in navFlowfield.wasm (astar_path), on the navigation memory a scene makes
+// E-207: the misc worker's A* runs in navFlowfield.wasm (astar_path), on the navigation memory a scene makes
 // (createNavigationMemory). It is navAstar.js's search ported cell for cell, the same heap moves and ties, so the
 // slot it fills must hold the JS's path exactly: on astarStressScene's maze, on random rubble at two densities
 // (unreachable targets included), with paths cut by maxPathLength, and across the generation counter's wrap.
@@ -20,7 +20,7 @@ async function setup(gridWidth, gridHeight, walls, maxPathLength = 1024) {
   NavGrid.writeHeader(nm.buffer, navigation, gridWidth, gridHeight);
   const walk = new Uint8Array(nm.buffer, NavGrid._HEADER_SIZE, cells).fill(1);
   walls(walk);
-  const worker = await loadWorker('particleWorker.js', 'particleWorker');
+  const worker = await loadWorker('miscWorker.js', 'miscWorker');
   await quietly(() =>
     initWorker(worker, {
       config: {
@@ -38,7 +38,7 @@ async function setup(gridWidth, gridHeight, walls, maxPathLength = 1024) {
   return { worker, walk, gridWidth, gridHeight, maxPathLength };
 }
 
-/** The particle worker's path for the pair, read back from the slot it filled. */
+/** The misc worker's path for the pair, read back from the slot it filled. */
 function workerPath(ctx, from, to) {
   ctx.worker.computePath(from, to);
   const slot = NavGrid._findPathSlot(from, to);

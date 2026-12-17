@@ -3,6 +3,7 @@
 // tables. For tests that drive pre-render's emit end to end (collectRenderable, buildRenderQueue) on a few entities.
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
+import { Transform } from '../../src/components/transform.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -25,13 +26,16 @@ export function oneAnimationMetadata(frames, size = 16) {
 
 /**
  * @param {number} entities
- * @param {{ maxItems?: number, textureMetadata?: object, config?: object, adobe?: boolean, keyed?: boolean, extra?: object }} [opts]
+ * @param {{ maxItems?: number, textureMetadata?: object, config?: object, adobe?: boolean, keyed?: boolean, transform?: boolean,
+ *   extra?: object }} [opts]
  *   `adobe`: the Adobe regions too (AdobeAnimComponent, the collector's pose stash, the asset tables), as a scene with Adobe
- *   characters has them; `keyed`: the sprites go keyed (E-177); `extra`: more of the init payload
+ *   characters has them; `keyed`: the sprites go keyed (E-177); `transform`: Transform's block in the memory, where a scene
+ *   without physics keeps it (the collect's regions), its lives with it (N-677: the emit compares them); `extra`: more of
+ *   the init payload
  * @returns {Promise<{ worker: object, m: object }>} the worker (its kernel bound) and the memory
  */
 export async function bootEmitWorker(entities, {
-  maxItems = 8, textureMetadata = oneAnimationMetadata(1), config = {}, adobe = false, keyed = false, extra = {},
+  maxItems = 8, textureMetadata = oneAnimationMetadata(1), config = {}, adobe = false, keyed = false, transform = false, extra = {},
 } = {}) {
   const caps = gpuQueueCaps(maxItems, { enabled: false });
   const m = createRenderQueueMemory(maxItems, computeBufferSize(maxItems), computeGpuQueueBufferSize(caps), {
@@ -43,10 +47,12 @@ export async function bootEmitWorker(entities, {
     decorationBytes: 0,
     adobe: adobe ? { animBytes: AdobeAnimComponent.getBufferSize(entities), tableBytes: 1 << 16 } : null,
     pixiKeyed: keyed,
-  });
+  }, null, false, transform ? { entities, transformBytes: Transform.getBufferSize(entities), colliderBytes: 0, rigidBodyBytes: 0 } : null);
   const e = m.layout.emit;
   SpriteRenderer.clearArrays();
   AdobeAnimComponent.clearArrays();
+  // A worker binds a core component once (its length the same): an earlier boot's Transform would stay in its memory.
+  if (transform) Transform.clearArrays();
   const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   await initWorker(worker, {
     config: { worldWidth: 1000, worldHeight: 1000, preRender: { interpolation: false }, ...config },
@@ -55,10 +61,12 @@ export async function bootEmitWorker(entities, {
       componentData: {
         ...coreComponentData(entities), SpriteRenderer: m.buffer,
         ...(adobe ? { AdobeAnimComponent: m.buffer } : {}),
+        ...(transform ? { Transform: m.buffer } : {}),
       },
       componentDataByte: {
         SpriteRenderer: e.spriteRendererByte,
         ...(adobe ? { AdobeAnimComponent: e.adobeAnimByte } : {}),
+        ...(transform ? { Transform: m.layout.collect.transformByte } : {}),
       },
     },
     extra: {
@@ -68,7 +76,7 @@ export async function bootEmitWorker(entities, {
       renderQueueLayout: m.layout,
       renderQueue: {
         maxItems,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: m.buffer,
         dataAByte: m.layout.queueAByte,
         dataB: m.buffer,

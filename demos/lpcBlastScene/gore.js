@@ -13,8 +13,8 @@
 // name, `${character}_part_blown_${direction}_${fragment}`: a particle can draw it, and the decal stamp can stamp it.
 //
 // Everything here is a particle with height (ParticleEmitter.emit) in the gore layer: it starts in the air (z > 0),
-// falls with gravity and may bounce. When it lands for good (`stayOnTheFloor`) the particle worker stamps it into the
-// decals, turned as it was drawn when it landed, and the particle is gone a few frames later. So the parts and the blood
+// falls with gravity and may bounce. When it lands for good (`stayOnTheFloor`) the GPU stamps it into the decals on
+// the frame it lands, turned as it was drawn when it landed, and the particle is gone a few frames later. So the parts and the blood
 // stay on the ground as stains, like Blastforge's debris, each part at the angle its spin left it. A stain stamped later
 // covers one stamped before: the parts are thrown higher than the blood, so they land after it and lie on top of it,
 // where they can be seen.

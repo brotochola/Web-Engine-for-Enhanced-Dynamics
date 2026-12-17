@@ -90,6 +90,7 @@ test('the map draws whenever the sun casts and shadowAlpha is above 0, whatever 
   Sun.setTimeOfDay(12);
   assert.equal(Sun.shadowOpacity, 0);
   const { PixiShadowMaps } = await import('../../src/render/pixi/shadowMaps.js');
+  const { emptyLightSlotViews } = await import('../../src/render/lightSlots.js');
   let drew = 0;
   const maps = Object.create(PixiShadowMaps.prototype);
   maps._volumesCast = () => true;
@@ -99,7 +100,8 @@ test('the map draws whenever the sun casts and shadowAlpha is above 0, whatever 
     gpuCasterBatch: {},
     _useWebGpu: false,
     _engineShaders: { shadowVert: 'void main() {}' },
-    _gpuQueueRead: null,
+    // LW-3: the empty light slot Pixi reads before pre-render's first publish (no rows).
+    _lightRead: emptyLightSlotViews(),
     _sunMapOn: true,
     _lampMapOn: false,
     lampMap: { mapDrew: false },

@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 
 import { validatePhysicsConfig } from '../../src/util/utils.js';
 import { BOX2D_MAX_WORKERS } from '../../src/util/configDefaults.js';
+import * as hostConfig from '../../src/box2d/physicsConfig.js';
 
 // B27. a585e598 renamed physics.box2dWorkerCount to numberOfPhysicsWorkers with
 // no alias: the old key was silently ignored (the bundle test page still set
@@ -14,20 +15,13 @@ import { BOX2D_MAX_WORKERS } from '../../src/util/configDefaults.js';
 // still works, with a warning.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const host = readFileSync(join(root, 'src/box2d/physicsHostImpl.js'), 'utf8');
-const implSource = readFileSync(join(root, 'src/box2d/physicsConfigImpl.js'), 'utf8');
 
 // N-15. The physics host and utils.js had one validatePhysicsConfig each, and
-// they had drifted. Both now use physicsConfigImpl.js. Evaluated here the way
-// importScripts loads it into the host: a classic script on its own global.
-function classicPhysicsConfig() {
-  const global = {};
-  new Function('globalThis', 'self', implSource)(global, global);
-  return global.WeedPhysicsConfig;
-}
+// they had drifted. Both now use physicsConfig.js: the host imports it, and
+// utils.js re-exports its validator.
 
 test('the physics host clamps the worker count and accepts the old key', () => {
-  const { physicsWorkerCount, BOX2D_MAX_WORKERS: hostMax } = classicPhysicsConfig();
+  const { physicsWorkerCount, BOX2D_MAX_WORKERS: hostMax } = hostConfig;
   assert.equal(hostMax, BOX2D_MAX_WORKERS, 'one B2_MAX_WORKERS');
   const base = { numberOfPhysicsWorkers: 4 };
   assert.equal(physicsWorkerCount({ numberOfPhysicsWorkers: 2 }, base), 2);
@@ -52,16 +46,15 @@ test('the physics host clamps the worker count and accepts the old key', () => {
 
 test('the host and the main side share one validator and one set of defaults', async () => {
   const { PHYSICS_DEFAULTS } = await import('../../src/util/configDefaults.js');
-  const classic = classicPhysicsConfig();
   // Every simulation default the host uses is the one configDefaults documents.
   const flat = (o, p = '') =>
     Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? flat(v, `${p}${k}.`) : [[`${p}${k}`, v]]));
-  for (const [key, value] of flat(classic.PHYSICS_SIM_DEFAULTS)) {
+  for (const [key, value] of flat(hostConfig.PHYSICS_SIM_DEFAULTS)) {
     assert.deepEqual(flat(PHYSICS_DEFAULTS).find(([k]) => k === key)?.[1], value, `PHYSICS_DEFAULTS.${key}`);
   }
   // The same input gives the same settings on both sides, clamps included.
   const input = { contactHertz: -5, gravity: { y: 980 }, contactRingCapacity: 10, hitEventThreshold: Number.NaN, liquidFun: { maxCount: 1e9 } };
-  assert.deepEqual(classic.validatePhysicsConfig(null, input), validatePhysicsConfig(null, input));
+  assert.deepEqual(hostConfig.validatePhysicsConfig(null, input), validatePhysicsConfig(null, input));
   const merged = validatePhysicsConfig(null, input);
   assert.equal(merged.contactHertz, 0);
   assert.deepEqual(merged.gravity, { x: 0, y: 980 });
@@ -71,15 +64,12 @@ test('the host and the main side share one validator and one set of defaults', a
   assert.equal(merged.liquidFun.maxCount, 65535);
   // A partial update keeps the other gravity axis (the host's copy zeroed it).
   assert.deepEqual(validatePhysicsConfig(merged, { gravity: { x: 5 } }).gravity, { x: 5, y: 980 });
-  // The host keeps no copy of its own.
-  assert.doesNotMatch(host, /function validatePhysicsConfig|var PHYSICS_DEFAULTS = \{/);
 });
 
 // N-478. physics.contactRingCapacity defaults to 'auto': a Scene sizes it from its body pools before the physics
 // worker starts. The validator alone (no scene) reads 'auto' as the old fixed 65 536; a number passes, at least 256.
 test("the validator reads contactRingCapacity 'auto' as 65 536 without a scene and keeps a number", () => {
-  const classic = classicPhysicsConfig();
-  for (const validate of [validatePhysicsConfig, classic.validatePhysicsConfig]) {
+  for (const validate of [validatePhysicsConfig, hostConfig.validatePhysicsConfig]) {
     assert.equal(validate(null, {}).contactRingCapacity, 65536);
     assert.equal(validate(null, { contactRingCapacity: 'auto' }).contactRingCapacity, 65536);
     assert.equal(validate(null, { contactRingCapacity: 196608 }).contactRingCapacity, 196608);
@@ -88,8 +78,8 @@ test("the validator reads contactRingCapacity 'auto' as 65 536 without a scene a
     const settled = validate(null, { contactRingCapacity: 40960 });
     assert.equal(validate(settled, { subStepCount: 8 }).contactRingCapacity, 40960);
   }
-  assert.equal(classic.defaultContactRingCapacity(41200, true), 196608);
-  assert.equal(classic.defaultContactRingCapacity(41200, false), 256);
+  assert.equal(hostConfig.defaultContactRingCapacity(41200, true), 196608);
+  assert.equal(hostConfig.defaultContactRingCapacity(41200, false), 256);
 });
 
 test('the main-side validator takes the old key too', () => {

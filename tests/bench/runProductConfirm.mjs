@@ -25,7 +25,7 @@ const KEEP_IDS = ['HASH', 'P2', 'P6', 'HYGIENE', 'COLLIDE'];
 const PRODUCT_WORKERS = [
   'physics_STEP_MS',
   'logic0_STEP_MS',
-  'particle_STEP_MS',
+  'misc_STEP_MS',
   'spatialMax_STEP_MS',
   'pixi_STEP_MS',
 ];

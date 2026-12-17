@@ -294,6 +294,8 @@ export class PredatorScene extends WEED.Scene {
       ...(predatorSearchParam('awakeReorder') != null
         ? { awakeReorderInterval: Math.max(0, Math.trunc(predatorNumberParam('awakeReorder', 30))) }
         : {}),
+      // E-426: `?physicsSpin=0|1` forces whether Box2D's pool threads spin through a step (without it, 'auto').
+      ...(predatorSearchParam('physicsSpin') != null ? { stepSpin: predatorSearchParam('physicsSpin') !== '0' } : {}),
       noLimitFPS: predatorNoLimitFPS,
       // A crowd past 1.5 (scaling runs) needs more than Box2D's default memory for its bodies (predatorBox2dMemoryMB).
       ...(PREDATOR_BOX2D_MEMORY_MB > 0 ? { wasmMemoryMB: PREDATOR_BOX2D_MEMORY_MB } : {}),
@@ -358,7 +360,9 @@ export class PredatorScene extends WEED.Scene {
       pixelArt: true,
       maxShadowCastingLights: predatorNumberParam('shadowLights', 48),
       maxShadowsPerLight: predatorPositiveParam('shadowsPerLight', 512),
-      maxShadowsPerEntity: 3,
+      // Each entity's shadows from its 3 nearest lights. `?shadowsPerEntity=0` lifts that cap (the engine's default), so
+      // `?shadowsPerLight=` alone sets the stamps a light: with the cap the stamps stop growing at 3 an entity.
+      maxShadowsPerEntity: Math.max(0, Math.trunc(predatorNumberParam('shadowsPerEntity', 3))),
       // 32 was full at once at the battle's start and dropped about 1 800 spawns a second; the pool grows with the crowd
       // (N-331, PREDATOR_FLASH_POOL: 1 024 up to crowd 1, 2 560 at 2.5, 5 120 at 5).
       maxFlashes: PREDATOR_FLASH_POOL,
@@ -729,7 +733,7 @@ export class PredatorScene extends WEED.Scene {
     }
     console.log(`Physics: ${getSmoothedFPS(smoothing.physics)} FPS`);
     console.log(`Renderer: ${getSmoothedFPS(smoothing.renderer)} FPS`);
-    console.log(`Particle: ${getSmoothedFPS(smoothing.particle)} FPS`);
+    console.log(`Misc: ${getSmoothedFPS(smoothing.misc)} FPS`);
     for (let i = 0; i < smoothing.logic.length; i++) {
       console.log(`Logic ${i}: ${getSmoothedFPS(smoothing.logic[i])} FPS`);
     }

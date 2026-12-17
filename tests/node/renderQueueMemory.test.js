@@ -2,8 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { computeBufferSize, createViews } from '../../src/render/renderQueueLayout.js';
-import { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
-import { createRenderQueueMemory, keyedPoseRecordCap, renderQueueMemoryBytes } from '../../src/util/renderQueueMemory.js';
+import {
+  computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, GPU_KEYED_CASTER_FLOATS,
+} from '../../src/render/gpuQueueLayout.js';
+import { computeLightSlotBytes, createLightSlotViews } from '../../src/render/lightSlots.js';
+import {
+  LIGHT_PACK_RESULTS_BYTES, LIGHT_PACK_TABLE_SLOTS, createRenderQueueMemory, keyedPoseRecordCap, renderQueueMemoryBytes,
+} from '../../src/util/renderQueueMemory.js';
 import {
   GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../../src/render/gpuPackClient.js';
@@ -11,7 +16,7 @@ import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
-import { EMIT_TABLE_SLOTS, PAINTER_HIST_WORDS, PAINTER_SLOTS, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS, SWAY_LIST_CAP, SWAY_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
+import { EMIT_TABLE_SLOTS, PAINTER_HIST_WORDS, PAINTER_SLOTS, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
 
 // E-76 W9: the render queue's and the GPU queue's buffers as regions of one shared memory. Every
 // view a worker makes from the payload's (buffer, byte) pairs lies in its own region.
@@ -212,7 +217,7 @@ test('with DirectionalSprite in the emit spec, its block and the sun frames\' re
   const base = 65536 * 2;
   const pages = Math.ceil((base + renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, withDs)) / 65536);
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
-  const placed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, withDs, null, null, false, null, null, { memory, baseByte: base });
+  const placed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, withDs, null, false, null, null, { memory, baseByte: base });
   assert.ok(placed, 'placed in a block that holds it');
   assert.equal(placed.layout.emit.directionalSpriteByte, at + base);
   assert.equal(placed.layout.keyedSunByte, sun + base);
@@ -267,40 +272,60 @@ test('with the stamp spec, the shadow stamp scratch and light table are regions 
   }
 });
 
-test("with the sway spec, the particle worker's sway arrays are regions of their own (W22)", () => {
-  const caps = gpuQueueCaps(MAX, { enabled: true });
+// LW-3: with the stamp spec's lightSlotBytes (a scene whose shadows are on), the light slots' state line and the two
+// slots come after every other region, so the regions laid before them stay where they were without them; a slot's views
+// stay in its region, and the state word starts at 0 (nothing published). LW-6: the lighting worker's column tables and
+// results for the pack kernel come after the two slots, each on a line.
+test('LW-3: with stamp.lightSlotBytes, the light slots\' state line and two slots come after every other region', () => {
+  const caps = gpuQueueCaps(MAX, { enabled: true, shadows: true, maxShadowCastingLights: 8 });
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
-  const d = 1500;
-  const emit = { entities: 300, spriteBytes: 0, casterBytes: 0, decorationBytes: DecorationComponent.getBufferSize(d) };
-  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, null, { decorations: d });
+  const stamp = { maxSun: caps.maxSun, maxPerEntity: 3, maxLights: 8 };
+  const slotBytes = computeLightSlotBytes(caps);
+  const emit = { entities: 3000, spriteBytes: SpriteRenderer.getBufferSize(3000), casterBytes: 0, decorationBytes: 0, pixiKeyed: true };
+  const without = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, stamp, true, null, { preRender: true, pixi: false });
+  assert.equal(without.layout.lightSlots, null, 'no lightSlotBytes, no light slots');
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, { ...stamp, lightSlotBytes: slotBytes }, true, null,
+    { preRender: true, pixi: false });
   const L = m.layout;
-  const w = L.sway;
-  assert.equal(w.decorations, d);
-  assert.equal(w.listCap, SWAY_LIST_CAP);
-  const spans = [
-    ['queueA', L.queueAByte, queueBytes],
-    ['queueB', L.queueBByte, queueBytes],
-    ['decorations', L.emit.decorationByte, emit.decorationBytes],
-    ['snapshot', w.snapshotByte, d * 2],
-    ['list', w.listByte, SWAY_LIST_CAP * 2],
-    ['table', w.tableByte, SWAY_TABLE_SLOTS * 4],
-    ['swaying', w.swayingByte, d * 2],
-  ].sort((a, b) => a[1] - b[1]);
-  for (let i = 0; i < spans.length; i++) {
-    const [name, at, bytes] = spans[i];
+  const S = L.lightSlots;
+  assert.ok(S, 'the light slots');
+  assert.equal(S.bytes, slotBytes);
+  assert.equal(L.queueAByte, without.layout.queueAByte, 'nothing before them moves');
+  assert.equal(L.gpuBByte, without.layout.gpuBByte);
+  assert.equal(L.stamp.tableByte, without.layout.stamp.tableByte);
+  assert.equal(L.pixiKeyExtraByte, without.layout.pixiKeyExtraByte);
+  assert.equal(L.preRenderPainter.tableByte, without.layout.preRenderPainter.tableByte);
+  assert.ok(S.stateByte >= renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, stamp, true, null,
+    { preRender: true, pixi: false }), 'past every other region');
+  assert.equal(S.packTableSlots, LIGHT_PACK_TABLE_SLOTS);
+  const tableBytes = S.packTableSlots * GPU_PACK_COLUMNS.length * 4;
+  const spans = [['state', S.stateByte, 64], ['slotA', S.aByte, slotBytes], ['slotB', S.bByte, slotBytes],
+    ['packTables', S.packTableByte, tableBytes], ['packResults', S.packResultsByte, LIGHT_PACK_RESULTS_BYTES]];
+  for (let k = 0; k < spans.length; k++) {
+    const [name, at, bytes] = spans[k];
     assert.equal(at % 64, 0, `${name} starts on a line`);
     assert.ok(at + bytes <= m.buffer.byteLength, `${name} fits`);
-    if (i > 0) assert.ok(at >= spans[i - 1][1] + spans[i - 1][2], `${name} overlaps ${spans[i - 1][0]}`);
+    if (k > 0) assert.ok(at >= spans[k - 1][1] + spans[k - 1][2], `${name} overlaps ${spans[k - 1][0]}`);
   }
-  assert.equal(createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit).layout.sway, null, 'no spec, no regions');
+  assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, { ...stamp, lightSlotBytes: slotBytes }, true, null,
+    { preRender: true, pixi: false }), Math.ceil((S.packResultsByte + LIGHT_PACK_RESULTS_BYTES) / 64) * 64,
+  'the block a scene reserves holds them (Box2D\'s, Phase 4)');
+  for (const [at, name] of [[S.aByte, 'slotA'], [S.bByte, 'slotB']]) {
+    const v = createLightSlotViews(m.buffer, caps, at);
+    const [lo, hi] = viewsRange(v);
+    assert.ok(lo >= at && hi <= at + slotBytes, `${name}'s views stay in [${at}, ${at + slotBytes}): ${lo}..${hi}`);
+    assert.equal(v.sun.length, caps.maxSun * GPU_KEYED_CASTER_FLOATS);
+    assert.equal(v.stampLightFade.length, caps.maxStampLights);
+  }
+  assert.equal(new Int32Array(m.buffer, S.stateByte, 16).reduce((s, x) => s + x, 0), 0, 'the state line starts empty');
 });
 
 test("with the painter spec, each sorting worker's painter state is a set of regions of its own (W10)", () => {
   const caps = gpuQueueCaps(MAX, { enabled: true });
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
-  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, null, null, null, false, null, { preRender: true, pixi: true });
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, null, null, false, null, { preRender: true, pixi: true });
   const L = m.layout;
   const spans = [
     ['queueA', L.queueAByte, queueBytes],
@@ -327,7 +352,7 @@ test("with the painter spec, each sorting worker's painter state is a set of reg
     assert.ok(at + bytes <= m.buffer.byteLength, `${name} fits`);
     if (i > 0) assert.ok(at >= spans[i - 1][1] + spans[i - 1][2], `${name} overlaps ${spans[i - 1][0]}`);
   }
-  const one = createRenderQueueMemory(MAX, queueBytes, gpuBytes, null, null, null, false, null, { preRender: false, pixi: true }).layout;
+  const one = createRenderQueueMemory(MAX, queueBytes, gpuBytes, null, null, false, null, { preRender: false, pixi: true }).layout;
   assert.equal(one.preRenderPainter, null, 'only the worker that sorts gets a state');
   assert.ok(one.pixiPainter);
   const none = createRenderQueueMemory(MAX, queueBytes, gpuBytes).layout;
@@ -343,13 +368,13 @@ test("E-177: with emit.pixiKeyed, the keyed frames' resync header and Pixi's upd
   const entities = 3000;
   const spriteBytes = SpriteRenderer.getBufferSize(entities);
   const spec = (pixiKeyed) => ({ entities, spriteBytes, casterBytes: 0, decorationBytes: 0, pixiKeyed });
-  const plain = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(false), null, null, true).layout;
+  const plain = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(false), null, true).layout;
   assert.equal(plain.pixiKeyRows, 0);
   assert.equal(plain.pixiKeyUpdatesByte, -1);
   assert.equal(plain.pixiKeyHeaderByte, -1);
   assert.equal(plain.pixiKeyHeldByte, -1);
   assert.equal(plain.emit.keyHeaderByte, -1);
-  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(true), null, null, true);
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(true), null, true);
   const L = m.layout;
   // The scene's entities, then a slot for each queue row, in whole texture rows of 1 024.
   assert.equal(L.pixiKeyBase, entities);
@@ -384,7 +409,7 @@ test('E-193, E-361, DX-ONEPATH: the keyed pack\'s marks, its held texture words,
   const gpuBytes = computeGpuQueueBufferSize(caps);
   const entities = 3000;
   const emit = { entities, spriteBytes: SpriteRenderer.getBufferSize(entities), casterBytes: 0, decorationBytes: 0, pixiKeyed: true };
-  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, null, null, true, null, { preRender: true, pixi: true });
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, null, true, null, { preRender: true, pixi: true });
   const L = m.layout;
   assert.equal(L.pixiKeyMarksByte % 64, 0, 'the marks start on a line');
   assert.ok(L.pixiKeyMarksByte + keyedMarksBytes(L.indexCap) <= m.buffer.byteLength, 'the marks fit');
@@ -416,17 +441,17 @@ test('E-193, E-361, DX-ONEPATH: the keyed pack\'s marks, its held texture words,
   assert.ok(L.pixiKeyPoseRecordsByte >= L.pixiKeyPosesByte + 16 * L.pixiKeyPoseBlock && L.pixiKeyPoseRecordsByte % 64 === 0);
   const recordsEnd = L.pixiKeyPoseRecordsByte + L.pixiKeyPoseRecordCap * GPU_KEYED_POSE_RECORD_WORDS * 4;
   assert.ok(L.pixiKeyExtraByte >= recordsEnd && L.pixiKeyExtraByte % 64 === 0);
-  assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, null, null, true, null, { preRender: true, pixi: true }),
+  assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, null, true, null, { preRender: true, pixi: true }),
     Math.ceil((L.pixiKeyExtraByte + keyedExtraWords(L.pixiKeyRows) * 4) / 64) * 64, 'the reserved bytes end with the results');
-  const unkeyed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...emit, pixiKeyed: false }, null, null, true).layout;
+  const unkeyed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...emit, pixiKeyed: false }, null, true).layout;
   assert.equal(unkeyed.pixiKeyHeldTexByte, -1, 'no keyed frames, none');
   assert.deepEqual([unkeyed.pixiKeyPosesByte, unkeyed.pixiKeyPoseRecordsByte, unkeyed.pixiKeyExtraByte], [-1, -1, -1]);
   assert.deepEqual([unkeyed.pixiKeyPoseBlock, unkeyed.pixiKeyPoseRecordCap], [0, 0]);
 });
 
 // E-188: with emit.keyedDecorations the decorations' slots follow the entities in the keyed texture (the slots of rows
-// without a key after them), and their records are a region of their own.
-test('E-188: keyed decorations take the keys past the entities and a record each', () => {
+// without a key after them). DX-GPUDECO: the decorations' copy draws them, so the emit lays out no records for them.
+test('E-188: keyed decorations take the keys past the entities, and the emit no records', () => {
   const caps = gpuQueueCaps(MAX, { enabled: true });
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
@@ -436,22 +461,16 @@ test('E-188: keyed decorations take the keys past the entities and a record each
     entities, spriteBytes: SpriteRenderer.getBufferSize(entities), casterBytes: 0,
     decorationBytes: DecorationComponent.getBufferSize(decorations), pixiKeyed: true, keyedDecorations,
   });
-  const plain = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(0), null, null, true).layout;
+  const plain = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(0), null, true).layout;
   assert.equal(plain.pixiKeyBase, entities);
-  assert.equal(plain.emit.decoKeyedByte, -1);
   assert.equal(plain.emit.keyedDecorations, 0);
-  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(decorations), null, null, true);
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(decorations), null, true);
   const L = m.layout;
   assert.equal(L.pixiKeyBase, entities + decorations, 'the decorations\' slots past the entities');
   assert.equal(L.pixiKeyRows, Math.ceil((entities + decorations + MAX) / 1024) * 1024);
   assert.equal(L.emit.keyedDecorations, decorations);
-  const records = L.emit.decoKeyedByte;
-  assert.ok(records > 0 && records % 64 === 0, 'the records start on a line');
-  assert.ok(records + decorations * 32 <= m.buffer.byteLength);
-  assert.ok(new Uint32Array(m.buffer, records, decorations * 8).every((x) => x === 0), 'stale from the start (epoch 0)');
-  for (const [name, at] of [['header', L.emit.keyHeaderByte], ['updates', L.pixiKeyUpdatesByte]]) {
-    assert.ok(at + 64 <= records || at >= records + decorations * 32, `the records do not overlap the ${name}`);
-  }
+  assert.equal(L.emit.decoKeyedByte, undefined, 'no decoration records');
+  assert.equal(L.emit.decoChangeByte, undefined, 'no decoration change frames');
 });
 
 // E-194: with emit.keyedLiquidFun the LiquidFun particles' keys follow the keyed decorations (the slots of rows without
@@ -467,7 +486,7 @@ test('E-194: keyed LiquidFun particles take the keys past the keyed decorations 
     entities, spriteBytes: SpriteRenderer.getBufferSize(entities), casterBytes: 0,
     decorationBytes: DecorationComponent.getBufferSize(decorations), pixiKeyed: true, keyedDecorations: decorations,
     keyedLiquidFun: particles,
-  }, null, null, true);
+  }, null, true);
   const L = m.layout;
   assert.equal(L.pixiKeyBase, entities + decorations + particles, 'the particles\' keys past the decorations\'');
   assert.equal(L.pixiKeyRows, Math.ceil((entities + decorations + particles + MAX) / 1024) * 1024);
@@ -475,7 +494,5 @@ test('E-194: keyed LiquidFun particles take the keys past the keyed decorations 
   const records = L.emit.lfKeyedByte;
   assert.ok(records > 0 && records % 64 === 0, 'the records start on a line');
   assert.ok(records + particles * 32 <= m.buffer.byteLength);
-  const deco = L.emit.decoKeyedByte;
-  assert.ok(records >= deco + decorations * 32 || records + particles * 32 <= deco, 'apart from the decorations\' records');
   assert.ok(new Uint32Array(m.buffer, records, particles * 8).every((x) => x === 0), 'stale from the start (epoch 0)');
 });

@@ -19,11 +19,12 @@ writer, so the hot paths take no locks.
 | `spatialWorker`            |  0..N | No             | The spatial hash grid and each entity's neighbor list. **0** makes no grid                |
 | `physics`                  |  0..1 | No             | Box2D 3.2 and LiquidFun (WebAssembly): steps the world, contacts, joints, the published pose. **0** when `physics.enabled` is `false` |
 | `logicWorker`              |  1..N | **Yes**        | `tick()`, hooks, collision callbacks, entity messages; logic 0 also keeps the active lists |
-| `particleWorker`           |     1 | No             | Bullets' flight and hits, decal stamps, attached and swaying decorations, navigation, cell sleeping |
-| `preRenderWorker`          |     1 | No             | Culling and the render queues: sprite rows, animation records, shadow casters, lights in view, wall polygons |
+| `miscWorker`               |     1 | No             | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
+| `preRenderWorker`          |     1 | No             | Culling and the render queues: sprite rows with their shadow terms, animation records, the frame's light inputs |
+| `lightingWorker`           |  0..1 | No             | In a scene whose light is on with shadows or walls: packs the shadow casters and sweeps the walls from the newest queue |
 | `pixiWorker` (the renderer) |    1 | No             | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU                        |
 | `audioMixerProcessor`      |     1 | No             | An AudioWorklet on the browser's audio thread that mixes the sounds                       |
-| `customWorkerHost`         |  0..8 | **Yes**        | A game's own worker class (`static customWorkers`), off the frame chain                   |
+| `customWorkerHost`         |  0..8 | **Yes**        | A game's own worker class (`static customWorkers`), off the frame's path                   |
 
 Box2D splits each step over `physics.numberOfPhysicsWorkers` threads (default 4, the physics worker among them); the
 others only solve. Short-lived workers also run while a scene loads (the atlas worker packs the atlas, a tilemap worker
@@ -45,20 +46,15 @@ Layout: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md) §1b.
 
 ## How a Frame Flows
 
-Every worker runs its own loop, woken on the display's refresh (or at its `fixedFps`). Left alone, each stage would
-read what the stage before it published one refresh earlier, and an input would take about three frames to reach the
-screen. Four short waits chain the stages inside one refresh instead:
+Every worker runs its own loop, woken on the display's refresh (or at its `fixedFps`). Every worker on the frame's
+path has the whole refresh for its own work, and none waits for another inside it: physics steps what the logic
+workers wrote by the time it starts, pre-render draws the newest pose physics published, and the renderer the newest
+queue pre-render published, each up to a refresh earlier. An input takes about two frames to reach the screen (33 to
+39 ms in the scenes measured).
 
-1. each logic worker waits for the page's frame, so it reads the input of this refresh (`logic.waitForInput`);
-2. physics waits for every logic worker to finish its frame before it steps (`physics.waitForLogic`), and answers
-   their synchronous queries while it waits;
-3. pre-render waits for the pose physics publishes (`preRender.waitForPose`);
-4. the renderer waits for the queue pre-render publishes (`renderer.waitForQueue`).
-
-Each wait lasts at most what is left of the frame once the stage's own work and the stages after it are counted. A
-wait that runs out turns that stage's waits off for a while (up to 120 frames), so a chain that does not fit in a frame
-goes back to reading the previous refresh's data instead of missing frames. The time spent waiting is counted apart
-from the work in each worker's stats.
+One short wait stays: each logic worker waits for the page's frame, under a millisecond, so it reads the input of this
+refresh (`logic.waitForInput`). A wait that runs out four frames in a row turns itself off for 120 frames. The time
+spent waiting is counted apart from the work in each worker's stats.
 
 What each thread hands to the others:
 
@@ -68,15 +64,19 @@ What each thread hands to the others:
 | Page, logic, custom workers  | logic 0                         | spawns and despawns                               | the spawn ring (a message when it is full)      |
 | Logic, page                  | physics                         | forces, velocities, poses, joints                 | component columns and the command ring          |
 | Physics                      | logic                           | contacts, hits, joint breaks                      | the contact, hit and joint-break rings          |
-| Physics                      | pre-render, renderer, particle  | the pose after each step                          | the pose snapshot (two buffers)                 |
+| Physics                      | pre-render, renderer, misc, lighting | the pose after each step                 | the pose snapshot (two buffers)                 |
 | Physics                      | pre-render, renderer            | LiquidFun's particles                             | LiquidFun's buffers                             |
-| Spatial                      | logic, particle                 | grid cells and neighbor lists                     | `gridBuffer`, `neighborData`                    |
-| Logic, page                  | renderer, particle              | particle emits and bullet shots                   | a particle ring per layer for each of these threads |
-| Logic                        | particle                        | path and flowfield requests                       | one request ring per logic worker               |
-| Particle                     | logic                           | bullet impacts                                    | the impact ring                                 |
-| Particle                     | pre-render                      | the decorations the CPU draws, in view            | a published list                                |
-| Particle                     | renderer                        | decal tiles, the bullets' ends                    | the decal tiles and their dirty flags, the table of ends |
-| Pre-render                   | renderer                        | the render queues, the camera, lights, wall polygons | two buffers and `renderQueueSync`            |
+| Spatial                      | logic, misc                     | grid cells and neighbor lists                     | `gridBuffer`, `neighborData`                    |
+| Logic, page                  | renderer, misc                  | particle emits and bullet shots                   | a particle ring per layer for each of these threads |
+| Logic                        | misc                            | path and flowfield requests                       | one request ring per logic worker               |
+| Misc                         | logic                           | bullet impacts                                    | the impact ring                                 |
+| Misc                         | pre-render                      | the decorations the CPU draws, in view            | a published list                                |
+| Misc                         | renderer                        | the bullets' ends                                 | the table of ends                               |
+| Any thread                   | renderer                        | `Decal.stamp` calls                               | the decal stamp ring                            |
+| Pre-render                   | renderer                        | the render queues, the camera                     | two buffers and `renderQueueSync`               |
+| Pre-render                   | lighting                        | the newest queue, its camera and light inputs; the frame it has begun | the same buffers, `renderQueueSync` |
+| Lighting                     | renderer                        | the shadow rows; the walls' rows and the lamps each sweep looked at | the light slots and their state word (the renderer's holds); the two wall-row buffers and their serials |
+| Renderer                     | lighting                        | a light frame it forced, to pack out of turn      | the lighting controls' request word             |
 | Any thread                   | audio thread                    | sounds to play                                    | the sound slots                                 |
 
 ---
@@ -112,8 +112,8 @@ Details: [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)
 
 ### Physics Worker (0..1)
 
-Runs Box2D 3.2 and LiquidFun in WebAssembly: the classic worker `src/box2d/box2dWasm.js` with `physicsHostImpl.js`
-and `weedjsPost.js`. None is made when `physics.enabled` is `false` (see
+Runs Box2D 3.2 and LiquidFun in WebAssembly: the module worker `src/box2d/physicsWorker.js`, which imports
+the glue `box2dWasm.js` (an ES module), `physicsHost.js` and `weedjsPost.js`. None is made when `physics.enabled` is `false` (see
 [PHYSICS.md, scenes without Box2D](./PHYSICS.md#scenes-without-box2d)); the pose columns are then a plain shared buffer
 bound at init.
 
@@ -122,19 +122,21 @@ memory (`bindBox2dHotFields`): every thread reads and writes those columns there
 
 **Each frame:**
 
-1. Wait for the logic workers' frame (`physics.waitForLogic`).
-2. Take what the game changed: new or changed bodies and colliders, the command ring (poses, velocities and rotations
-   set from any thread), `Joint` slots.
-3. Answer the queued synchronous queries (AABB, overlap, ray casts, LiquidFun queries).
-4. Prepare the step: a kinematic body with a `moveKinematicTo` target gets the velocity that reaches it by the step's
+1. Take what the game changed by now: new or changed bodies and colliders, the command ring (poses, velocities and
+   rotations set from any thread), `Joint` slots. It does not wait for the logic workers: what a logic frame still
+   running writes later is the next step's.
+2. Answer the queued synchronous queries (AABB, overlap, ray casts, LiquidFun queries). It answers them between steps
+   too, as soon as one is asked; a logic worker that asks while physics steps waits for the step to end (see
+   [PHYSICS.md, gameplay QueryAABB](./PHYSICS.md#gameplay-queryaabb)).
+3. Prepare the step: a kinematic body with a `moveKinematicTo` target gets the velocity that reaches it by the step's
    end; while any `transform.parent` link exists, each kinematic child gets the velocity that keeps it on its parent;
    the accelerations logic wrote (`RigidBody.ax`, `ay`, `angularAccel`) are applied.
-5. Step the world (`physics.subStepCount` sub-steps).
-6. Write each body-less child's pose from its parent's (parents before children, at any depth), and queue the children
+4. Step the world (`physics.subStepCount` sub-steps).
+5. Write each body-less child's pose from its parent's (parents before children, at any depth), and queue the children
    whose parent despawned for logic 0 to despawn.
-7. Publish the display pose (`poseDataA/B` + `poseSync`), unless pre-render has not taken the last one yet: then the
+6. Publish the display pose (`poseDataA/B` + `poseSync`), unless pre-render has not taken the last one yet: then the
    publish waits, never the step (see [PHYSICS.md, display pose](./PHYSICS.md#display-pose-publish)).
-8. Publish the contacts and sensor events, the hits and the joint breaks into their rings for the logic workers, and
+7. Publish the contacts and sensor events, the hits and the joint breaks into their rings for the logic workers, and
    LiquidFun's particles into the buffers pre-render and the renderer read.
 
 Spatial `neighborData` is visual-range only: Box2D does its own broad and narrow phase.
@@ -157,7 +159,7 @@ entity messages, screen enter and exit, spawn and despawn.
 
 1. Run the tweens, and emit for the particle emitters that follow an entity (`ParticleEmitter.follow`) into this
    worker's particle ring.
-2. Read the bullet impacts the particle worker published since this worker's last read: a ring, so each impact is
+2. Read the bullet impacts the misc worker published since this worker's last read: a ring, so each impact is
    handled once however the two workers' frames fall (see [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md)).
 3. **(Logic 0 only)** Despawn the children physics found orphaned, drain the spawn ring and the other logic workers'
    list updates, then update the active lists (despawns first, spawns second) and publish the active-query snapshots.
@@ -168,8 +170,10 @@ entity messages, screen enter and exit, spawn and despawn.
 7. Run `tick(dtRatio)` on this worker's share of each type's active list, then the screen enter and exit hooks.
 8. `Mouse.snapshotPreviousFrame()`, for the next frame's deltas.
 
-**Entity partition:** `for (idx = myIndex; idx < count; idx += totalWorkers)` over each type's active list; a type
-pinned with `forceProcessOnLogicWorker` ticks on its worker.
+**Entity partition:** each worker ticks one contiguous block of each type's active list (`logicBlockRange`: the list
+cut into `totalWorkers` runs in order, the first `count % totalWorkers` of them one longer). While a type has a live
+entity pinned with `forceProcessOnLogicWorker` (the class's or the spawn field), the pinned ones tick on their worker
+and the rest by stride, slot `idx` on worker `idx % totalWorkers`.
 
 **Collision set:** every logic worker records every physics pair (normalized `min,max` key) so `isCollidingWith()` works
 during `tick()` on any worker. Pairs the worker fires callbacks for are checked against the bodies' generations and
@@ -224,9 +228,9 @@ before the workers look.
 
 ---
 
-### Particle Worker (1)
+### Misc Worker (1)
 
-Despite its name it does not move particles: the GPU does (see [PARTICLES.md](./PARTICLES.md)). It runs the engine's
+It does not move particles: the GPU does (see [PARTICLES.md](./PARTICLES.md)). It runs the engine's
 side jobs that need no game code.
 
 **Each frame:**
@@ -239,19 +243,15 @@ side jobs that need no game code.
    grid. A hit writes an impact (target, damage, point, shooter) into the impact ring, then publishes the ring's count
    for the logic workers (`onGotShot`). A bullet that hit, ran out its lifespan, left the world or was despawned ends,
    and its end goes into the table the renderer reads: the bullet itself is drawn as a GPU particle.
-3. **Decals.** From the particle rings it works out where and how each `stayOnTheFloor` particle lands (the same recipe
-   the GPU draws it from), and stamps it, with the `Decal.stamp` calls of every thread, into the decal tiles in one
-   WebAssembly call, marking the tiles it changed for the renderer.
-4. **Sway** of the decorations the CPU draws.
-5. **Navigation.** The logic workers' path and flowfield requests (a ring per logic worker; a message when the sender
+3. **Sway** of the decorations the CPU draws.
+4. **Navigation.** The logic workers' path and flowfield requests (a ring per logic worker; a message when the sender
    has no ring or it is full) are computed into `navigationData`: flowfields in WebAssembly, A\* paths. Walkability is
    rebuilt on request (`REBUILD_FROM_INDICES`).
-6. **Cell sleeping** flags, when `spatial.cellSleeping` is on.
+5. **Cell sleeping** flags, when `spatial.cellSleeping` is on.
 
 It reads the pose snapshot (without marking it taken: that is pre-render's), `DecorationComponent`, `BulletComponent`,
 `Transform`, `Collider`, the grid, the particle rings and the camera. It writes the visible decorations' list, the
-impact ring, the bullets' table of ends, `decalsTilesRGBA` and `decalsTilesDirty`, `navigationData`,
-`cellSleepingBuffer`, `particleStats` and its frame-rate slot. Its cull uses the same camera pre-render draws (a follow
+impact ring, the bullets' table of ends, `navigationData`, `cellSleepingBuffer`, `miscStats` and its frame-rate slot. Its cull uses the same camera pre-render draws (a follow
 snapped to the latched pose) and the same `preRender.cullingRatio` margin.
 
 ---
@@ -259,13 +259,16 @@ snapped to the latched pose) and the same `preRender.cullingRatio` margin.
 ### Pre-Render Worker (1)
 
 Turns the game's state into the render queues. It is the one writer of every queue, and there is only ever one
-pre-render worker.
+pre-render worker. It does no light work: the lighting worker packs the shadows and sweeps the walls from the queues it
+publishes.
 
 **Each frame:**
 
 1. If the renderer has not yet taken the queue before the last one, skip this frame: the renderer redraws the newest
-   complete queue.
-2. Wait for this refresh's pose (`preRender.waitForPose`) and latch it once: every sprite, shadow and attached
+   complete queue. Otherwise store the frame it begins (`renderQueueSync` word 2) before it writes any of the frame's
+   buffers: the lighting worker reads a published queue in place and checks that word to tell when pre-render has
+   begun to write over it.
+2. Latch the newest pose physics published, once: every sprite, shadow and attached
    decoration of the frame is drawn from that snapshot (live `Transform` before physics' first publish). Children of a
    `transform.parent` link are then composed from their parent's drawn pose. `preRender.interpolation: true` blends the
    last two physics poses (the display then lags by up to one physics frame; it does not guess ahead).
@@ -274,20 +277,18 @@ pre-render worker.
 4. Collect what is in view: LiquidFun particles; sprites (culled in WebAssembly against the view plus
    `preRender.cullingRatio`, against the box around the turned view when the camera turns; `preRender.skipCull`
    changes that); Adobe Animate and `.lpc` characters, one row each (the GPU expands their pieces); mesh poses; and
-   the decorations in the particle worker's list.
+   the decorations in the misc worker's list.
 5. Emit the main queue, in WebAssembly. Each row carries its pose, its look, a `sortKey` for the painter (nothing is
    sorted here) and its shadow terms. A sprite's row carries an animation record (which animation, when it started,
    its rate) instead of a frame: the GPU works the frame out from the scene's clock. Rows go to the queue their
    `layerMask` bits pick: the entities' queue, another sprite-queue layer's own
    queue, or none (density layers). A main queue that overflows warns once (raise `renderer.maxVisibleRenderables`).
 6. Build the custom layers' queues (the same layout, sized by `config.layers[name].maxItems`; an overflow warns once).
-7. List the lights in view (`visibleLightsData`) and pack the GPU queue: the shadow casters for the sun and the lamps
-   and, when `preRender.packGpuSprites` is `'preRender'`, the sprites' rows (by default the renderer packs those).
-8. With `lighting.walls`, sweep each light's walls into a visibility polygon and publish it as a row the light pass
-   reads. The sweep's pools are bounded: an overflow gives that light full-circle visibility (no wall stops it), with a
-   one-time warning, instead of a corrupt polygon.
-9. Publish: the frame went into the buffer of the pair the renderer is not reading; `Atomics.store` and `notify` on
-   `renderQueueSync` tell the renderer.
+7. Write the light pass's inputs beside the queue (`QUEUE_LIGHT` in the camera block: the camera the frame was built
+   with, in doubles, the canvas, and the piece roots the emit left to the GPU), and, when `preRender.packGpuSprites` is
+   `'preRender'`, pack the sprites' rows into the GPU queue (by default the renderer packs those).
+8. Publish: the frame went into the buffer of the pair the renderer is not reading; `Atomics.store` and `notify` on
+   `renderQueueSync` tell the renderer (and the lighting worker reads the same word).
 
 `preRender.fixedFps` slows this whole worker: the sprites then move at that rate. Custom-layer iteration is cached at
 init as a flat array, so the hot path makes no `Object.entries()`.
@@ -303,10 +304,64 @@ game.loadScene('/game/menu.js', { params: { level: 3 } }); // instead of the pag
 
 It reads the pose snapshot and marks it taken (`poseSync`), the component columns it draws from (`Transform`,
 `SpriteRenderer`, `Collider`, `ShadowCaster`, `LightEmitter`, `DecorationComponent`, the character and mesh
-components), the particle worker's visible decorations, LiquidFun's particles, `cameraData`, the sun, the lighting
-controls and the layers' config. It writes the render queues (`renderQueueDataA/B` with their camera, the main and each
-custom layer's), the GPU queue, `visibleLightsData`, the wall rows, the mesh poses, `entityTextureData`,
-`renderQueueSync` (frame published), `preRenderStats` and its frame-rate slot.
+components), the misc worker's visible decorations, LiquidFun's particles, `cameraData`, the sun (a flying caster's
+shadow can fall in view) and the layers' config. It writes the render queues (`renderQueueDataA/B` with their camera
+and light inputs, the main and each custom layer's), the GPU queue, the mesh poses, `entityTextureData`,
+`renderQueueSync` (frame begun, frame published), `preRenderStats` and its frame-rate slot.
+
+---
+
+### Lighting Worker (0..1)
+
+`src/workers/lightingWorker.js`. A scene has one when, once its config is resolved, its light is on with shadows or
+walls: `lighting.enabled` with `lighting.shadows`, or `lighting.enabled` with `lighting.walls` (`sceneUsesLightingWorker`,
+`src/util/lightingWorkerRule.js`). The scene reads that once, when it is made. There is no setting for it: a scene
+without shadows or walls starts no thread for it, and `scene.workers.lighting` is `null` there.
+
+It runs the light's CPU work, from the queues pre-render publishes, a frame or two behind the sprites. It runs a frame
+on each queue pre-render publishes: it waits on `renderQueueSync` word 0, which pre-render notifies to every waiter
+(`Atomics.waitAsync`, armed again every half second while nothing comes), so it misses none of the frames its schedule
+packs, and a queue published while it steps is stepped on at once. No key sets its rate, and the `lighting` section's
+keys are the light's, not this worker's.
+
+**Each frame:**
+
+1. Take the newest queue pre-render published (`renderQueueSync` word 0) that it has not stepped on yet; none: nothing
+   to do. Read that queue's light inputs (its camera in doubles, the canvas, the piece roots). When pre-render has
+   already begun the frame that writes over that queue (the begun word two or more past it), it uses none of it.
+2. **Shadows** (`lighting.shadows`): on the frames `lighting.updateInterval` asks for, counted from the frame the
+   renderer will draw them on (the queue frame plus two running free, the queue frame itself in lockstep), or out of
+   turn when the renderer asked for one (a light frame it forced: a camera jump, a resize, a new interval) or a pack is
+   owed: the keyed caster scan for the sun, the lamps' stamp and the casters' ways, in WebAssembly on the render-queue
+   memory with column tables and results of its own, into the light slot that is not the newest. A slot the renderer
+   holds is not written: nothing is packed, it is counted and owed. After the scan it reads the begun word again: if
+   pre-render began to write over the queue meanwhile, the pack is thrown away, counted and owed, and the last light
+   frame stands. Otherwise it writes the slot's header (the counts and flags, the queue frame, the camera) and
+   publishes the slot. With the shadows off each frame publishes an empty pack.
+3. **Walls** (`lighting.walls`), on the same schedule: its own list of the lights in view of the queue's camera (with
+   the `preRender.cullingRatio` margin, and 32 screen px past it, the renderer's follow margin: a lamp it draws as it
+   comes into view was swept), the newest physics pose latched (no interpolation), each light's walls swept
+   into a visibility polygon and written as a row into the walls' buffer that does not hold the newest rows, with the
+   list of the lamps it looked at; the sweep's number goes in last. The sweep's pools are bounded: an overflow gives
+   that light full-circle visibility (no wall stops it), with a one-time warning, instead of a corrupt polygon. If
+   physics published twice while it swept (it may have written over the pose read), the rows are not published, the
+   sweep is counted, and the next frame sweeps again.
+
+A lockstep `step` runs it after pre-render and before the renderer, on the queue pre-render just published, so the
+renderer draws rows made from the queue it draws (age 0). Running free, the rows it draws were made from the queue two
+frames before.
+
+It reads the newest queue in place (its rows and its camera block), `renderQueueSync`, the component columns the pass
+reads (`Transform`, `LightEmitter`, `ShadowCaster`, `DirectionalSprite`, `FlashComponent`, `Collider`,
+`LightOccluder`, the fixture pool), the neighbor rows, the pose snapshot (without marking it taken), the sun and the
+lighting controls (the interval, and the renderer's request, which it clears). It writes the light slots and their state
+word, the walls' rows with their lists of lamps, its own regions (in the render-queue memory the stamp's scratch, the
+keyed sun frames, the casters' ways, its pack tables and results; with walls the visibility memory and the gather's
+table, results and events: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md)), `lightingStats` (frame time, wait, idle,
+message time, the pass's timers `SHADOW_Q_MS`, `STAMP_LIGHTS_MS` and `VISIBILITY_MS`, and the counts `PACKS_DROPPED`,
+`PACKS_HELD`, `PACKS_FORCED` and `SWEEPS_DROPPED`), its frame-rate slot and its frame-clock slot; the Performance tab
+shows its row. At the scene's end it lets go of the queue's views, its passes with their kernels and queries, the pose
+views and the light slots.
 
 ---
 
@@ -318,20 +373,47 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
 **Each frame:**
 
 1. With no GPU (lost, or the canvas not presenting) it takes no queue and draws nothing.
-2. **Take the next queue.** With `renderer.waitForQueue` (default on) it waits for the queue pre-render publishes this
-   refresh. It takes the oldest unread queue, not the newest (pre-render publishes inside the same refresh, and
+2. **The light, before the queue** (with lighting): the work that needs no new queue, done before it takes one, on
+   the camera it drew with last. It works out which halves of the light (the shadow maps, the light itself) the next
+   frame does (`lighting.updateInterval`). On a maps' frame it takes the newest light slot the lighting worker
+   published (`lightSlotAcquire`, so the worker writes the other one); when that pack is newer than the one its maps
+   were last drawn from and was made from a queue no newer than the one after the last one it drew (the lighting worker
+   packs only a published queue, so that one is out and the next queue the renderer takes is it or a newer one: shadow
+   rows are never drawn with sprites older than they are), it lays out the lamps' tiles and draws the shadow maps around that camera, the sun's
+   map reaching the follow margin (32 screen px) further each way. Then it keeps a copy of what it read besides the
+   rows (the slot's header, camera and lamps) and gives the slot back at once, so the lighting worker may write either
+   slot while the renderer draws. Any other pack goes back at once, and the maps wait until after the
+   sprites. On a light's frame whose maps stand it also makes its list of lights in view (with the same margin) and
+   packs their data. A lockstep step, a scene without a queue and the frames before the first camera do all of this
+   after the queue instead.
+3. **Take the next queue.** It does not wait for one. It takes the oldest unread queue, not the newest (pre-render publishes inside the same refresh, and
    jumping to the newest would skip one queue and repeat the next), and with it the matching camera, the pose snapshot
-   pre-render built that queue from, and the mesh poses. The world decorations that changed since (their dirty marks,
+   pre-render built that queue from and the mesh poses. The world decorations that changed since (their dirty marks,
    which it clears) are copied into its copy of them on the GPU. The queue goes back to pre-render once the frame has
    read it.
-3. **Every frame:** apply the renderer's live controls (`renderer.renderScale`, `renderer.autoQuality`,
+4. **Every frame:** apply the renderer's live controls (`renderer.renderScale`, `renderer.autoQuality`,
    `renderer.atlasMipmapFilter`), move the camera, read the GPU particles of every thread's ring and the bullets' ends,
-   apply the layers' alpha, blend and z changes (each a dirty flag it clears), and upload the decal tiles the particle
-   worker marked dirty.
-4. **On a new queue** (or on resume, or before the first one): the layers' resolution, the texture lookup, then the
-   lights (`lighting.updateInterval` may spread them over frames), the sprites, the shadows, the custom layers, the
-   lighting into its texture and the glows. A frame with no new queue skips this work, which would draw the same pixels.
-5. Present.
+   apply the layers' alpha, blend and z changes (each a dirty flag it clears), and keep the floor's decals: it drains
+   the decal stamp ring, works out where each `stayOnTheFloor` particle lands (the GPU does, from the same recipe it
+   draws the particle from) and draws both into its pages of decal tiles, on the GPU, before the passes that draw them.
+5. **On a new queue** (or on resume, or before the first one): the layers' resolution, the texture lookup, then the
+   lights (`lighting.updateInterval` may spread them over frames), the sprites, the shadow maps it did not draw
+   before the queue, the custom layers, the lighting into its texture and the glows. A frame with no new queue skips
+   this work, which would draw the same pixels. Maps drawn before the queue stand while this queue's camera is within
+   the follow margin of the one they were drawn around (moved or zoomed by less, not turned, the canvas the same
+   size); past it they are drawn again after the sprites, from the copy kept and the rows already on the GPU, without
+   taking the slot. Maps not drawn before the queue are drawn after the sprites from the newest slot taken then, given
+   back right after them; when that slot's rows were made from a queue newer than the one drawn, the maps it has stand
+   and the next frame draws both halves. Its stats say how old the rows drawn are (`LIGHT_ROWS_AGE`: the queue frame it
+   draws minus the one the rows were made from) and count the maps not drawn before the queue (`MAPS_LATE`: those, a
+   light frame drawn out of `lighting.updateInterval`'s turn, a resize, every lockstep step). The lights in view are
+   its own list, made from the camera it draws with (the `preRender.cullingRatio` margin; the list made before the
+   queue serves while the maps stand and the camera stayed within the margin); with `lighting.walls` a lamp the
+   lighting worker's newest sweep did not look at (one that came into view since) is held dark until a sweep has, since
+   without its walls it would light through them. The lighting worker sweeps the lamps up to the follow margin past
+   its view for that. A light frame drawn out of turn (a camera jump, a resize, a new interval) asks the lighting
+   worker to pack at its next frame.
+6. Present. No frame holds a light slot past its shadow maps, nor past a throw.
 
 **Sprites.** The entities' sprites are keyed: each sprite's statics (its picture, size, tint and the like) stay on the
 GPU by key, and a frame sends the poses and only the statics that changed. With `ySort` or a sprite `zIndex`, the
@@ -346,7 +428,7 @@ reads.
 
 **Particles.** The renderer sends each emit's row to the GPU and a vertex shader works each particle out from it
 ([PARTICLES.md](./PARTICLES.md)); the ones that stand among the sprites test a depth the sprites leave. Bullets are
-drawn the same way, their heads stopped where the particle worker says they ended.
+drawn the same way, their heads stopped where the misc worker says they ended.
 
 **What it reads, beside pre-render's queues:**
 
@@ -355,13 +437,15 @@ drawn the same way, their heads stopped where the particle worker says they ende
 - the `SpriteRenderer.zIndex` and `DecorationComponent.owner` columns (the painter, the lighting's entity ids);
 - the decorations' dirty marks and `DecorationComponent`, for its copy of the world's decorations;
 - the particle rings of every thread and the bullets' table of ends;
-- the decal tiles and their dirty flags;
+- the decal stamp ring (the floor itself lives on the GPU, in its own pages);
 - LiquidFun's particles (density layers, the liquid's light);
-- `visibleLightsData`, the wall rows, the sun, the lighting and renderer controls, the layers' config and shader
-  uniforms (each with a dirty flag);
+- the lighting worker's light slots (the shadow rows) and walls' rows with their lists of lamps, `LightEmitter` for its
+  list of lights, the sun, the lighting and renderer controls, the layers' config and shader uniforms (each with a dirty
+  flag);
 - `cameraData`, only before the first queue arrives.
 
-It writes `rendererStats`, its frame-rate slot and the queue's release word, and clears the dirty flags it consumed.
+It writes `rendererStats`, its frame-rate slot, the queue's release word, its hold on a light slot (the light state
+word) and the lighting controls' request word, and clears the dirty flags it consumed.
 
 **Present:** after `PIXI.Application.init`, Weed takes `app.render` off the ticker and presents itself
 (`_presentStage`). WebGPU's swapchain `configure` lives in `_bindWebGpuSwapchain` (init, resize, `rebindSurface`).
@@ -381,11 +465,11 @@ the current frame. The `{ msg: 'presenting', value: false }` post is deferred on
 same turn, and `GPUCanvasContext.unconfigure()` on a busy compute queue hangs Chrome. If `pagehide` is a real unload
 (`persisted === false`), the engine terminates every worker synchronously and never unconfigures. `pagehide` into the
 back-forward cache (`persisted`) only stops presenting. Default `presentWhenHidden: false`. Physics, logic and the
-particle worker keep stepping while the tab is merely hidden; pre-render builds at most one queue past the last one the
+misc worker keep stepping while the tab is merely hidden; pre-render builds at most one queue past the last one the
 renderer took, so it idles until the canvas presents again.
 
 On the renderer, `presenting: false` stops the ticker (unless `pause()` already did); the current `update()` returns
-before taking a queue or doing any GPU work: compute layers, lighting targets, decal uploads, the present. The
+before taking a queue or doing any GPU work: compute layers, lighting targets, the decal stamps, the present. The
 presenting flag stops the clock; it does not `unconfigure`. The presenting message is what releases the swapchain.
 Skipping only the present is not enough: a WebGPU fluid dispatch in a background tab will reset the GPU process.
 `presenting: true` sends `{ msg: 'rebindSurface' }` first (WebGPU `configure`; WebGL nothing), then starts the ticker if
@@ -431,7 +515,7 @@ and copy (`HeatWorker0`, `SlowMathWorker1`); the guide is [CUSTOM_WORKERS.md](./
 (slots after pre-render's). After init has loaded the scene module it finds the game's class by name, makes it, awaits
 its `create()` (after `box2dReady` when physics is on) and reports ready.
 
-**Off the frame chain.** Nothing waits for it. Its frames run at the declaration's pace (`fixedFps`, `noLimitFPS`, else
+**Off the frame's path.** Nothing waits for it. Its frames run at the declaration's pace (`fixedFps`, `noLimitFPS`, else
 `requestAnimationFrame`); a class without `update` runs no frames and wakes only for messages.
 
 **Messages.** `MyWorker.send(data, workerIndex?)` posts `{ msg: 'weedCustomSend', data }` on a `MessagePort` to the
@@ -521,8 +605,8 @@ Frame rates are not messages: each worker writes its own slot of `frameRateData`
 | Page, logic, custom      | Logic 0..N    | `weedSend`                                        | `Type.send(data, i)` to an entity, queued for the target worker's next frame |
 | Page, logic, custom      | Custom        | `weedCustomSend`                                  | `MyWorker.send(data, workerIndex?)`, to the copy's `onMessage(data)` |
 | Custom                   | Logic 0..N    | `spawn`, `despawn`, `despawnAll`                  | A custom worker's spawns and despawns, as the page posts them |
-| Logic, custom            | Particle      | `REQUEST_FLOWFIELD`, `REQUEST_PATH`               | A navigation request the sender's ring could not take (a custom worker has none) |
-| Logic, custom            | Particle      | `REBUILD_FROM_INDICES`                            | Rebuild walkability from these entities                    |
+| Logic, custom            | Misc          | `REQUEST_FLOWFIELD`, `REQUEST_PATH`               | A navigation request the sender's ring could not take (a custom worker has none) |
+| Logic, custom            | Misc          | `REBUILD_FROM_INDICES`                            | Rebuild walkability from these entities                    |
 
 ---
 
@@ -548,7 +632,7 @@ Frame rates are not messages: each worker writes its own slot of `frameRateData`
 
 ### Single-Instance Workers
 
-The particle worker, pre-render and the renderer are one each. `createSceneWorkerInstances` makes one
+The misc worker, pre-render and the renderer are one each; the lighting worker is one or none. `createSceneWorkerInstances` makes one
 `preRenderWorker`, `Scene.numberOfPreRenderWorkers` returns `1`, and there is no setting for more.
 
 ---
@@ -562,12 +646,13 @@ Each worker gets a slot in `frameRateData` for the FPS monitor:
 | `0 .. N-1`     | Spatial workers                            |
 | `N`            | Physics                                    |
 | `N+1`          | Pixi (renderer)                            |
-| `N+2`          | Particle                                   |
+| `N+2`          | Misc                                       |
 | `N+3 .. N+2+L` | Logic workers                              |
 | `N+3+L`        | Pre-render                                 |
 | `N+4+L ..`     | Custom worker copies, in declaration order |
+| `N+4+L+C`      | The lighting worker, when the scene has one |
 
-Where `N = numberOfSpatialWorkers` and `L = numberOfLogicWorkers`. The bootstrap assigns these indexes in
+Where `N = numberOfSpatialWorkers`, `L = numberOfLogicWorkers` and `C` the custom worker copies. The bootstrap assigns these indexes in
 `initializeSceneWorkers`.
 
 ---
@@ -575,14 +660,15 @@ Where `N = numberOfSpatialWorkers` and `L = numberOfLogicWorkers`. The bootstrap
 ## Scene and Engine Teardown
 
 **Scene `destroy()`** (also runs when switching scenes via `loadScene`): terminates the workers. On a scene change with
-`keepWorkers` (the default) the spatial, logic, particle, pre-render and renderer workers are reset instead and wait in
-the engine's pool (`core/workerPool.js`) for the next scene's boot: `AbstractWorker._resetForNextScene` releases the
+`keepWorkers` (the default) the spatial, logic, misc, pre-render, lighting and renderer workers are reset instead
+and wait in the engine's pool (`core/workerPool.js`) for the next scene's boot, which terminates those it does not take
+(a lighting worker, when the next scene has none): `AbstractWorker._resetForNextScene` releases the
 scene, clears the engine's module state (`util/engineModuleReset.js`, the same function the page's teardown runs: it
 runs the reset each engine module registered beside its own state, `util/sceneReset.js`) and the names the scene put on
 the worker global, and a new instance of the worker class takes the global's messages. The
 renderer destroys its Pixi application, which loses its GPU context, and makes a new one on the next scene's canvas.
 Physics and the custom workers are always terminated. Then the scene runs `teardownSceneSharedState()`
-(`Layer.reset()`, pool resets, registry clears), `NavGrid.reset()` (closes the particle worker's port) and
+(`Layer.reset()`, pool resets, registry clears), `NavGrid.reset()` (closes the misc worker's port) and
 `_releaseBootAssets()` (closes transferred `ImageBitmap`s and drops atlas references). `SoundManager.reset()` clears the
 sound slots but keeps the `AudioContext` open.
 
@@ -598,10 +684,10 @@ Regression harness: `node tests/bench/sceneCycleSmoke.mjs`.
 
 ## Performance Notes
 
-- There is no global frame barrier: each worker runs its own loop. The frame chain's waits are bounded and turn
-  themselves off when they do not fit, so a slow stage makes the next one draw older data, never stall.
+- There is no global frame barrier: each worker runs its own loop and takes the newest its upstream published, so a
+  slow stage makes the next one draw older data, never stall.
 - Atomics guard the places where workers share mutable coordination state: the render queues' double buffer
-  (pre-render ↔ renderer), the physics pose publish (physics ↔ pre-render; the particle worker reads it without marking
+  (pre-render ↔ renderer), the physics pose publish (physics ↔ pre-render; the misc worker reads it without marking
   it taken), the rings (spawns, list updates, contacts, impacts, navigation requests, entity messages), the free-list
   heads, the layers' dirty flags, the sound slots, the query snapshots, and assorted stats and debug fields. Component
   columns rely on single-writer ownership instead of per-field atomics.

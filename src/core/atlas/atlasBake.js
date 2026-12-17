@@ -80,7 +80,7 @@ export async function bakeAtlas(sources, config) {
   const started = performance.now();
   const { atlas, characters, canvases, mapsTexels, failed } = await buildAtlas({
     sources,
-    options: { ...atlasPackOptions(config), decals: false },
+    options: atlasPackOptions(config),
     builtins: atlasBuiltinsOf(config),
   });
   const packMs = performance.now() - started;

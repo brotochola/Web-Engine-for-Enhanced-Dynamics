@@ -42,7 +42,7 @@ import { polarRayVertices } from '../helpers/visibilityWired.mjs';
 import { createVisibilityMemory } from '../../src/util/visibilityMemory.js';
 import {
   MAX_FLIP_SHARE,
-  bootPreRender,
+  bootWalls,
   compareFrames,
   compareRows,
   makeScene,
@@ -70,8 +70,8 @@ async function warnings(fn) {
 }
 
 /** Count the kernel's calls (the bound export, wrapped). */
-function countCalls(pre) {
-  const bound = pre._visSweep;
+function countCalls(driver) {
+  const bound = driver._wallRows._visSweep;
   const fn = bound.sweep;
   const counter = { calls: 0 };
   bound.sweep = (...a) => {
@@ -91,7 +91,7 @@ function framesOf(boot, js = false) {
 
 /** The swept loop with the JS compound raster in it, in place of solidSegments.wasm. */
 function jsRaster(boot) {
-  boot.pre._visCollectSolid = collectSolidJs;
+  boot.driver._wallRows._visCollectSolid = collectSolidJs;
   return boot;
 }
 
@@ -135,8 +135,8 @@ test('the active cap: the kernel gives up on the light as the JS does, with the 
   let calls;
   const kernelWarnings = await warnings(async () => {
     // The cache off, so both frames sweep both lights (with it a lamp that stands keeps its row from its third frame).
-    const boot = await bootPreRender(scene, { maxNeighbors: 512, wallCache: false });
-    calls = countCalls(boot.pre);
+    const boot = await bootWalls(scene, { maxNeighbors: 512, wallCache: false });
+    calls = countCalls(boot.driver);
     writeFrame(boot, 0);
     rows = [runFrame(boot), runFrame(boot)];
   });
@@ -153,7 +153,7 @@ test('the active cap: the kernel gives up on the light as the JS does, with the 
 
   let js;
   const jsWarnings = await warnings(async () => {
-    const boot = await bootPreRender(scene, { maxNeighbors: 512 });
+    const boot = await bootWalls(scene, { maxNeighbors: 512 });
     writeFrame(boot, 0);
     js = runFrameJs(boot);
   });
@@ -171,35 +171,35 @@ test('the active cap: the kernel gives up on the light as the JS does, with the 
 test('a scene without walls binds no visibility kernel, and the bins go back to angularSweep.js', async () => {
   const scene = makeScene(0x0b1d, { lights: 6, boxes: 30, circles: 10, polygons: 5, rings: 1 });
   // A kernel scene first: its memory and bins must not outlive it.
-  const on = await bootPreRender(scene);
-  assert.ok(on.pre._visSweep, 'the kernel scene binds the sweep');
+  const on = await bootWalls(scene);
+  assert.ok(on.driver._wallRows._visSweep, 'the kernel scene binds the sweep');
   assert.equal(polarBinArrays().own, false);
 
   // Without walls (lighting.walls) there is no visibility pass and no memory.
-  const dark = await bootPreRender(scene, { walls: false });
-  assert.equal(dark.pre._visSweep, null);
-  assert.equal(dark.pre._visMemory, null);
+  const dark = await bootWalls(scene, { walls: false });
+  assert.equal(dark.driver._wallRows._visSweep, null);
+  assert.equal(dark.driver._wallRows._visMemory, null);
   assert.ok(polarBinArrays().own);
 });
 
 test('the scratch, the bins and the row\'s scratch are views on the visibility memory (W2a, no switch)', async () => {
   assert.equal(Object.hasOwn(WASM_DEFAULTS, 'visibilitySweep'), false, 'no switch');
   const scene = makeScene(0x5eed, { lights: 4, boxes: 10, circles: 4, polygons: 2, rings: 1 });
-  const { pre } = await bootPreRender(scene);
-  const k = pre._visSweep;
+  const { driver } = await bootWalls(scene);
+  const k = driver._wallRows._visSweep;
   assert.ok(k, 'the sweep kernel is bound');
-  const buffer = pre._visMemory.buffer;
+  const buffer = driver._wallRows._visMemory.buffer;
   // The gather's lists, the polygon the sweep leaves with what each vertex's ray hit, the occluders' codes and the
   // polar bins' owners the rows are written from, and the row the kernel writes (every length it is copied by).
   for (const field of ['_vpOccKind', '_vpCircleX', '_vpCircleY', '_vpCircleR', '_vpVertStart', '_vpVertCount',
     '_vpVertsX', '_vpVertsY', '_vpOutX', '_vpOutY', '_vpOutOcc', '_wallOccCode', '_vpPolarOwner']) {
-    assert.equal(pre[field].buffer, buffer, `${field} is in the memory`);
+    assert.equal(driver._wallRows[field].buffer, buffer, `${field} is in the memory`);
   }
-  assert.ok(pre._wallRowCopies.length > 1 && pre._wallRowCopies.every((row) => row.buffer === buffer), 'the kernel\'s row is in the memory');
-  assert.equal(pre._vpOutX.length, 512, 'the polygon cap');
-  assert.equal(pre._vpOutOcc.length, 512, 'a hit a vertex');
+  assert.ok(driver._wallRows._wallRowCopies.length > 1 && driver._wallRows._wallRowCopies.every((row) => row.buffer === buffer), 'the kernel\'s row is in the memory');
+  assert.equal(driver._wallRows._vpOutX.length, 512, 'the polygon cap');
+  assert.equal(driver._wallRows._vpOutOcc.length, 512, 'a hit a vertex');
   // The cache keeps each lamp's last row by its entity (a row's place and signature, in each of the two buffers).
-  for (const rows of pre._wallRowBuffers) assert.equal(rows.place.length, scene.entities, 'a row\'s place per entity');
+  for (const rows of driver._wallRows._wallRowBuffers) assert.equal(rows.place.length, scene.entities, 'a row\'s place per entity');
   const bins = polarBinArrays();
   assert.ok(!bins.own && bins.dist.buffer === buffer && bins.owner.buffer === buffer, 'the polar bins are in the memory');
 });
@@ -210,9 +210,9 @@ for (const [name, wasm, relative] of [
 ]) {
   test(`${name}: every lamp's row is the JS's polygon and names walls the JS saw, frame after frame`, async (t) => {
     const scene = makeScene(0x2a2a);
-    const boot = await bootPreRender(scene, wasm);
+    const boot = await bootWalls(scene, wasm);
     const js = framesOf(boot, true);
-    const calls = countCalls(boot.pre);
+    const calls = countCalls(boot.driver);
     const k = framesOf(boot);
     const r = assertSame(js, k, name, { relative });
     // Every light drifts, so the cache keeps no row: a sweep a row. Every fifth light casts nothing and a few have
@@ -228,7 +228,7 @@ for (const [name, wasm, relative] of [
 test('a small vertex cap: the polar merge groups bins as the JS does', async (t) => {
   const scene = makeScene(0x128, { lights: 24, boxes: 120, circles: 40, polygons: 30, rings: 10 });
   for (const maxVerts of [128, 17]) {
-    const boot = await bootPreRender(scene, { maxVerts });
+    const boot = await bootWalls(scene, { maxVerts });
     const js = framesOf(boot, true);
     const k = framesOf(boot);
     const r = assertSame(js, k, `maxVerts ${maxVerts}`, { relative: true });
@@ -257,11 +257,11 @@ test('W1: compound solids raster in solidSegments.wasm, and the rows are the JS 
   const scene = makeScene(0x5011d, {
     lights: 20, boxes: 40, circles: 10, polygons: 10, rings: 28, ringSegments: [64, 18, 40], radius: [250, 700],
   });
-  const js = framesOf(jsRaster(await bootPreRender(scene)));
-  const boot = await bootPreRender(scene);
-  assert.equal(boot.pre._visCollectSolid, collectSolidWasm, 'the kernel by default');
+  const js = framesOf(jsRaster(await bootWalls(scene)));
+  const boot = await bootWalls(scene);
+  assert.equal(boot.driver._wallRows._visCollectSolid, collectSolidWasm, 'the kernel by default');
   let calls = 0;
-  boot.pre._visCollectSolid = (solid, owner) => {
+  boot.driver._wallRows._visCollectSolid = (solid, owner) => {
     calls++;
     return collectSolidWasm(solid, owner);
   };
@@ -283,7 +283,7 @@ test('W1: a remesh (a new fixture revision) copies the outlines again, grown or 
   remeshed.ents[first + 1].tris = ringTriangles(18, 70, 40); // the same count, moved: its own slot again
   const plan = [[0, scene, 7], [0.5, scene, 7], [1, remeshed, 8], [1.5, remeshed, 8], [2, scene, 9]];
   const run = async (js) => {
-    const boot = await bootPreRender(scene, { fixtureSlack: 40 });
+    const boot = await bootWalls(scene, { fixtureSlack: 40 });
     if (js) jsRaster(boot);
     return plan.map(([t, s, revision]) => {
       writeFrame(boot, t, { scene: s, revision });
@@ -353,12 +353,12 @@ test('W1: outline copies start over when their region fills, and a solid past th
 
 test('W1: with a fixture pool the swept loop rasters solids in solidSegments.wasm; without one there is nothing to raster', async () => {
   const scene = makeScene(0x0ff, { lights: 4, boxes: 10, circles: 2, polygons: 2, rings: 2 });
-  const on = await bootPreRender(scene);
-  assert.equal(on.pre._visCollectSolid, collectSolidWasm);
+  const on = await bootWalls(scene);
+  assert.equal(on.driver._wallRows._visCollectSolid, collectSolidWasm);
   assert.equal(solidSegmentsStats().bound, true);
-  const noPool = await bootPreRender(scene, { fixtures: false });
-  assert.ok(noPool.pre._visSweep);
-  assert.equal(noPool.pre._visCollectSolid, collectSolidRefused, 'no fixture pool, no compound solid to raster');
+  const noPool = await bootWalls(scene, { fixtures: false });
+  assert.ok(noPool.driver._wallRows._visSweep);
+  assert.equal(noPool.driver._wallRows._visCollectSolid, collectSolidRefused, 'no fixture pool, no compound solid to raster');
   assert.equal(solidSegmentsStats().bound, false);
 });
 
@@ -366,27 +366,27 @@ test('W1: with a fixture pool the swept loop rasters solids in solidSegments.was
 // sweep bound (a worker the harness left without one) publishes nothing new and says so once.
 test('a visibility pass with no sweep bound publishes nothing, and says so once', async () => {
   const scene = makeScene(0x0ff1, { lights: 4, boxes: 10, circles: 2, polygons: 2, rings: 0 });
-  const boot = await bootPreRender(scene);
-  const { pre } = boot;
+  const boot = await bootWalls(scene);
+  const { driver } = boot;
   writeFrame(boot, 0);
   // The rows' header as a frame left it: a count of rows and the frame's signature.
-  const header = pre._wallRowsWrite.header;
-  const at = pre._wallSignatureAt;
+  const header = driver._wallRows._wallRowsWrite.header;
+  const at = driver._wallRows._wallSignatureAt;
   header[0] = 7;
   header[at] = 0x5167;
   header[at + 1] = 0x0a11;
-  const sweep = pre._visSweep;
+  const sweep = driver._wallRows._visSweep;
   const errors = [];
   const error = console.error;
   console.error = (msg) => errors.push(String(msg));
   try {
-    pre._visSweep = null;
-    pre._visRefusedWarned = false;
-    pre.buildVisibilityPolygons();
-    pre.buildVisibilityPolygons();
+    driver._wallRows._visSweep = null;
+    driver._wallRows._visRefusedWarned = false;
+    driver.buildVisibilityPolygons();
+    driver.buildVisibilityPolygons();
   } finally {
     console.error = error;
-    pre._visSweep = sweep;
+    driver._wallRows._visSweep = sweep;
   }
   assert.deepEqual([header[0], header[at], header[at + 1]], [7, 0x5167, 0x0a11], 'the rows untouched');
   assert.equal(errors.filter((e) => e.includes('no visibility sweep bound')).length, 1, 'said once');

@@ -23,6 +23,16 @@
  * If a case does not come back (a backend hung on its waits), the browser is closed and that backend's remaining cases,
  * that one first, run as the capacity search: the pass drawn N times a frame until the presented frames drop under the
  * display's rate. Exit 1 when a pass failed to build or a case failed in both modes.
+ *
+ * --landing  DX-GPUDECALS step 0 (GPU_DECALS_PLAN.md design 6): the landing stamp draw alone, in a page of its own
+ *   (gpuPassLanding.html, gpuPass/landingPage.js), the sweep of the page's own `candidates` and `passing` lists in one
+ *   page a backend: N candidates x 4 quadrants as instanced quads, every vertex reading a texel of the landing table
+ *   (RGBA32F) and one of the page table (R32UI), 1 % of them passing the window test and drawing a stamp into a 2048 x 2048
+ *   page, the rest degenerate. Prints ms a draw and ns a candidate; --query sets the sweep (candidates=50000,200000,
+ *   500000,1000000  passing=0,0.01  quadrants=4  stampPx=16  pageRead=always|late, and the rest of landingPage.js's list).
+ *     node tests/bench/gpuPassBench.mjs --landing [--backend webgl|webgpu|both] [--channel chrome|chromium]
+ *         [--gate-candidates 150000]   the candidates a frame the scene has (gpuDecalCounts.mjs's `candidates`): the report then
+ *                                      reads the sweep at that N against the plan's gate, 0.5 ms of GPU on the GTX 1650
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -82,7 +92,7 @@ const SUITES = {
 };
 
 function parseCli(argv) {
-  const opts = { backend: 'both', suite: 'default', passes: null, query: [], samples: 12, targetMs: 25, capacity: false, timeoutMs: 120000, headless: false, channel: 'chrome' };
+  const opts = { backend: 'both', suite: 'default', passes: null, query: [], samples: 12, targetMs: 25, capacity: false, timeoutMs: 120000, timeoutSet: false, headless: false, channel: 'chrome', landing: false, gateCandidates: 0 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
@@ -93,7 +103,11 @@ function parseCli(argv) {
     else if (a === '--samples') opts.samples = Number(next());
     else if (a === '--target-ms') opts.targetMs = Number(next());
     else if (a === '--capacity') opts.capacity = true;
-    else if (a === '--timeout-ms') opts.timeoutMs = Number(next());
+    else if (a === '--timeout-ms') {
+      opts.timeoutMs = Number(next());
+      opts.timeoutSet = true;
+    } else if (a === '--landing') opts.landing = true;
+    else if (a === '--gate-candidates') opts.gateCandidates = Number(next());
     else if (a === '--headless') opts.headless = true;
     else if (a === '--channel') opts.channel = next();
     else if (a === '--output') opts.output = next();
@@ -181,8 +195,118 @@ function line(backend, name, query, r) {
   );
 }
 
+const fmt = (n, digits = 0) => (Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace(/,/g, ' ') : String(n));
+
+/** The GPU a backend's info names. */
+function gpuName(info) {
+  if (!info) return 'unknown GPU';
+  return info.backend === 'webgl' ? `${info.renderer}` : [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ');
+}
+
+/** The sweep's ms at `n` candidates, between its points (before the first: in proportion; past the last: its last slope). */
+function msAt(rows, n) {
+  const pts = rows.filter((r) => Number.isFinite(r.medianMs)).sort((a, b) => a.candidates - b.candidates);
+  if (pts.length === 0) return NaN;
+  if (pts.length === 1 || n <= pts[0].candidates) return (pts[0].medianMs * n) / pts[0].candidates;
+  let k = 1;
+  while (k < pts.length - 1 && pts[k].candidates < n) k++;
+  const a = pts[k - 1];
+  const b = pts[k];
+  return a.medianMs + ((b.medianMs - a.medianMs) * (n - a.candidates)) / (b.candidates - a.candidates);
+}
+
+/** One backend's sweep of the landing draw: a fresh page, its query, its run. */
+async function runLandingCase(browser, server, backend, opts) {
+  const params = new URLSearchParams({ backend, samples: String(opts.samples), targetMs: String(opts.targetMs) });
+  for (const pair of opts.query) {
+    const at = pair.indexOf('=');
+    params.set(at < 0 ? pair : pair.slice(0, at), at < 0 ? '' : pair.slice(at + 1));
+  }
+  const url = `http://127.0.0.1:${server.port}/tests/bench/gpuPassLanding.html?${params}`;
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(String(err)));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  try {
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForFunction(() => Boolean(window.__GPU_PASS_LANDING__), undefined, { timeout: 30000 });
+    // A whole sweep in the page: its own time, not a case's.
+    const result = await withTimeout(page.evaluate(() => window.__GPU_PASS_LANDING__.run()), opts.timeoutSet ? opts.timeoutMs : 900000, `${backend} landing`);
+    return { url, result, errors };
+  } finally {
+    await withTimeout(page.close(), 15000, 'closing the page').catch(() => {});
+  }
+}
+
+/** --landing: the landing draw's sweep on each backend, ns a candidate, and the gate. */
+async function mainLanding(opts) {
+  const backends = opts.backend === 'both' ? ['webgl', 'webgpu'] : [opts.backend];
+  const server = await createStaticBenchmarkServer(repoRoot);
+  const report = { tool: 'gpuPassBench --landing', startedAt: new Date().toISOString(), query: opts.query, host: os.hostname(), channel: opts.channel, backends: [] };
+  let failed = false;
+  try {
+    for (const backend of backends) {
+      const browser = await launch(opts);
+      report.chrome ??= browser.version();
+      try {
+        const { url, result, errors } = await runLandingCase(browser, server, backend, opts);
+        report.backends.push({ backend, url, result, pageErrors: errors });
+        if (result.error) {
+          failed = true;
+          console.log(`${backend.padEnd(6)} landing: ERROR ${result.error}`);
+          continue;
+        }
+        const gpu = gpuName(result.info);
+        console.log(`${backend}: ${gpu} (${opts.channel === 'chromium' ? "Playwright's Chromium" : `the installed ${opts.channel}`}, Chrome ${report.chrome}), landing sweep: ${result.params.quadrants} quadrants a candidate, stamp ${result.params.stampPx} px, a ${result.params.page} px page, page table read ${result.params.pageRead}`);
+        for (const r of result.rows) {
+          const where = `N=${fmt(r.candidates).padStart(9)} passing ${fmt(r.passing * 100, r.passing > 0 && r.passing < 0.1 ? 1 : 0).padStart(4)} %`;
+          if (r.error) {
+            failed = true;
+            console.log(`${backend.padEnd(6)} landing ${where}: ERROR ${r.error}`);
+            continue;
+          }
+          console.log(
+            `${backend.padEnd(6)} landing ${where}: ${r.medianMs.toFixed(4)} ms [${r.p25Ms.toFixed(4)}-${r.p75Ms.toFixed(4)}] spread ${(r.spread * 100).toFixed(1)} % (K ${r.k}, clock ${r.overheadMs.toFixed(3)} ms)` +
+              ` = ${r.nsPerCandidate.toFixed(3)} ns a candidate (${r.nsPerInstance.toFixed(3)} an instance of ${r.quadrants}), ${fmt(r.passed)} passed, page covered ${r.coverage === null ? 'n/a' : `${(r.coverage * 100).toFixed(1)} %`}${r.unfed?.length ? `; unfed ${r.unfed.join(', ')}` : ''}`,
+          );
+        }
+        if (opts.gateCandidates > 0) {
+          for (const passing of [...new Set(result.rows.map((r) => r.passing))].sort((a, b) => a - b)) {
+            const rows = result.rows.filter((r) => r.passing === passing && !r.error);
+            const ms = msAt(rows, opts.gateCandidates);
+            if (!Number.isFinite(ms)) continue;
+            const note = /1650/.test(gpu) ? '' : ' (this is not the GTX 1650: the gate is read on it)';
+            console.log(`${backend.padEnd(6)} gate: ${fmt(opts.gateCandidates)} candidates, passing ${fmt(passing * 100, passing < 0.1 ? 1 : 0)} %: ${ms.toFixed(3)} ms of the 0.5 ms the plan allows ${ms < 0.5 ? 'OK' : 'OVER: the first-landing bound joins step 3'}${note}`);
+          }
+        }
+      } catch (err) {
+        failed = true;
+        report.backends.push({ backend, error: String(err.message || err) });
+        console.log(`${backend.padEnd(6)} landing: ERROR ${err.message || err}`);
+      }
+      await closeQuietly(browser);
+    }
+  } finally {
+    await server.close();
+  }
+  report.finishedAt = new Date().toISOString();
+  if (opts.output) {
+    const out = path.resolve(opts.output);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
+    console.log(`wrote ${out}`);
+  }
+  process.exitCode = failed ? 1 : 0;
+}
+
 async function main() {
   const opts = parseCli(process.argv.slice(2));
+  if (opts.landing) {
+    await mainLanding(opts);
+    return;
+  }
   const cases = opts.passes ? [{ passes: opts.passes, query: {} }] : SUITES[opts.suite];
   const backends = opts.backend === 'both' ? ['webgl', 'webgpu'] : [opts.backend];
   const server = await createStaticBenchmarkServer(repoRoot);

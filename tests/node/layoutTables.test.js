@@ -1,10 +1,15 @@
 // CR-19: the joint and tween pools and the layers' config buffer, laid out from tables, keep the byte offsets their
-// hand-written layouts gave (the physics host mirrors the joint layout by hand), at both entity id widths; Component
-// and SharedResource size and bind through laySchema as their own loops did.
+// hand-written layouts gave, at both entity id widths; the physics host binds the joint, fixture and chain pools with
+// the pools' own layout functions; Component and SharedResource size and bind through laySchema as their own loops did.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Joint } from '../../src/core/joint.js';
+import { ColliderFixture } from '../../src/core/colliderFixture.js';
+import { ChainPoints } from '../../src/core/chainPoints.js';
+import { layJoints } from '../../src/core/jointLayout.js';
+import { layColliderFixtures } from '../../src/core/colliderFixtureLayout.js';
+import { layChainPoints } from '../../src/core/chainPointsLayout.js';
 import { Layer } from '../../src/core/layer.js';
 import { Tween, tweenBufferBytes } from '../../src/core/tween.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
@@ -82,6 +87,49 @@ test('the joint pool keeps its byte offsets, packed and wide, with and without p
     Joint.reset();
     assert.equal(Joint.length, null);
     assert.equal(Joint.activeListLock, null);
+  } finally {
+    bindEntityIdWidth(16);
+  }
+});
+
+/** Every view in `host` is the pool's own: same class, byte and length. */
+function sameViews(host, pool, what) {
+  const names = Object.keys(host).filter((name) => ArrayBuffer.isView(host[name]));
+  assert.ok(names.length > 0, `${what}: no views`);
+  for (const name of names) {
+    assert.equal(host[name].constructor, pool[name].constructor, `${what} ${name}'s type`);
+    assert.equal(host[name].byteOffset, pool[name].byteOffset, `${what} ${name} at the same byte`);
+    assert.equal(host[name].length, pool[name].length, `${what} ${name} the same length`);
+  }
+}
+
+test('the physics host binds the joint, fixture and chain pools where the pools lay them, as physicsHost.js calls it', () => {
+  try {
+    for (const width of [16, 32]) {
+      bindEntityIdWidth(width);
+      for (const [n, e] of [[1, 1], [7, 3], [64, 1000], [255, 257]]) {
+        // Joints: the host takes no per-entity heads (0), whatever the pool's entity count.
+        const joints = new SharedArrayBuffer(Joint.getBufferSize(n, e));
+        Joint.initializeArrays(joints, n, e);
+        const jointViews = {};
+        layJoints(jointViews, joints, n, 0, width === 32);
+        sameViews(jointViews, Joint, `joints n=${n} e=${e} width=${width}`);
+        assert.equal(jointViews.head, null);
+        for (const byte of [0, 64]) {
+          const fixtures = new SharedArrayBuffer(byte + ColliderFixture.getBufferSize(n, e));
+          ColliderFixture.initializeArrays(fixtures, n, e, byte);
+          const fixtureViews = {};
+          layColliderFixtures(fixtureViews, fixtures, n, e, width === 32 ? 4 : 2, byte);
+          sameViews(fixtureViews, ColliderFixture, `fixtures n=${n} e=${e} width=${width} at ${byte}`);
+          const chains = new SharedArrayBuffer(byte + ChainPoints.getBufferSize(n, e));
+          ChainPoints.initializeArrays(chains, n, e, byte);
+          const chainViews = {};
+          layChainPoints(chainViews, chains, n, e, byte);
+          sameViews(chainViews, ChainPoints, `chains n=${n} e=${e} at ${byte}`);
+        }
+      }
+    }
+    Joint.reset();
   } finally {
     bindEntityIdWidth(16);
   }

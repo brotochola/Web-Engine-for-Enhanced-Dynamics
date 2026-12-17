@@ -1,6 +1,5 @@
 /* Pre-render's emit (E-76 W4a, E-112): the full emit of PreRenderWorker.emitSpriteQueue
-   (src/workers/preRenderWorker.js) for sprite rows (type 0) and decoration rows (type 2), poses taken from
-   the collector's stash, on a frame the persist check missed. Every column is a byte offset into the
+   (src/workers/preRenderWorker.js) for sprite rows (type 0), poses taken from the collector's stash, on a frame the persist check missed. Every column is a byte offset into the
    render-queue memory (src/workers/preRenderEmitClient.js writes the table); 0 marks a column the worker
    does not have. Arithmetic as the JS does it: the sort key in double, the animation clock in float as
    src/util/animationClock.js counts it (DX-GPUANIM), each value stored as the typed array would store it. W4d: bullet and
@@ -38,7 +37,6 @@ enum {
   S_REPEAT_X, S_REPEAT_Y, S_TILE_MODE, S_TILE_OFF_U, S_TILE_OFF_V, S_HALF_W, S_HALF_H,
   S_SHEET, S_ANIM, S_ANIMATED, S_RATE, S_LOOP, S_Z,
   SC_ACTIVE, SC_H, SC_OFF_X, SC_OFF_Y,
-  D_SCALE_X, D_SCALE_Y, D_ALPHA, D_TINT, D_TEXTURE, D_ANCHOR_X, D_ANCHOR_Y,
   A_FRAME, A_LAST_TEX,
   T_SHEET_SPANS, T_SHEETS, T_FRAME_COUNT, T_FRAME_START, T_ANIMS, T_FRAME_W, T_FRAME_H, T_FRAMES,
   Q_X, Q_Y, Q_SCALE_X, Q_SCALE_Y, Q_ROT_C, Q_ROT_S, Q_ALPHA, Q_TINT, Q_TEXTURE, Q_ANCHOR_X, Q_ANCHOR_Y,
@@ -68,24 +66,19 @@ enum {
   LF_PREV_X, LF_PREV_Y, LF_PREV_COUNT,
   /* E-177: the queue's key column (0: a queue without one, or one whose frames are not keyed): a sprite row's entity,
      KEY_CHANGED or-ed in when its statics changed since the emit before (E-189: with KEY_TEX_ONLY too when its texture
-     alone did); a keyed decoration's or LiquidFun particle's (E-188, E-194) its own; KEY_NONE for every other
-     row. */
+     alone did); a keyed LiquidFun particle's (E-194) its own; KEY_NONE for every other row. */
   Q_KEY,
   /* E-177: SpriteRenderer.keyedDirty (set by whatever changes a sprite's statics; the emit clears it as it flags them).
      E-189: bit 1 (KEYED_DIRTY_STATICS, what the setters write) any static, bit 2 (KEYED_DIRTY_TEXTURE, the persist
      path's clock and repairs) the texture alone. */
   S_KEYED_DIRTY,
-  /* E-188: the keyed decorations' records (DECO_KEYED_WORDS u32 a decoration slot: the statics it last emitted, then the
-     epoch it emitted them in; 0: decoration rows keyless), the key of decoration slot 0 (a value: the scene's entities)
-     and the records' epoch (a value, from 1: pre-render moves it when Pixi asks for every statics again, which makes
-     every record stale). */
-  D_KEYED, D_KEY_BASE, D_KEY_EPOCH,
+  /* E-188: the keyed records' epoch (a value, from 1: pre-render moves it when Pixi asks for every statics again, which
+     makes every record stale). */
+  KEY_EPOCH,
   /* DX-LIGHTOFFSET: the glow rows' light offset (local px) and the light entity's facing that turns it. */
   L_OFFSET_X, L_OFFSET_Y, T_ROT_C, T_ROT_S,
-  /* DX-FACES: a decoration's normal and height (0: a scene without faces), written to its row's tile offsets. */
-  D_FACE_OCT, D_FACE_Z,
-  /* E-194: the keyed LiquidFun particles' records (DECO_KEYED_WORDS u32 a particle index, under D_KEY_EPOCH; 0: LiquidFun
-     rows keyless), the key of particle 0 (a value: past the keyed decorations) and how many records (a value). */
+  /* E-194: the keyed LiquidFun particles' records (KEYED_RECORD_WORDS u32 a particle index, under KEY_EPOCH; 0: LiquidFun
+     rows keyless), the key of particle 0 (a value: past the decorations' keys) and how many records (a value). */
   LF_KEYED, LF_KEY_BASE, LF_KEYED_COUNT,
   /* E-194 step 2: the compare epoch each particle's record was last checked at (u32 an index; 0: every record read)
      and the current one (a value, from 1): no static can have changed since a record checked at it. */
@@ -93,23 +86,18 @@ enum {
   /* E-312, keyed frames v2: a keyed row's KEY_CHANGED says its statics changed in a queue frame after K_SINCE, the
      frame Pixi last drew keyed (a value; 0: none yet, every keyed row marked), so a queue frame Pixi skips loses no
      change. K_CHANGE: K_CHANGE_WORDS u32 an entity, the queue frame its statics last changed, the one its texture last
-     did and (N-238) the last one it was emitted in; D_CHANGE and LF_CHANGE: CHANGE_WORDS u32 a keyed decoration slot and
-     LiquidFun particle, the frame its record last changed and the last one it was emitted in (0 for each: the old
-     marks, this frame's changes only). K_FRAME: the queue frame being written (a value). N-238: a key missing from the
+     did and (N-238) the last one it was emitted in; LF_CHANGE: CHANGE_WORDS u32 a keyed LiquidFun particle, the frame
+     its record last changed and the last one it was emitted in (0 for each: the old marks, this frame's changes only). K_FRAME: the queue frame being written (a value). N-238: a key missing from the
      queue frame before (it entered the view; the emitted frames start at 0, never) counts as changed in this one: a
      mark it took in a frame Pixi never drew keyed, while it was out of view in the one Pixi then drew keyed, would
      otherwise be lost, its statics never sent. */
-  K_CHANGE, D_CHANGE, LF_CHANGE, K_FRAME, K_SINCE,
+  K_CHANGE, LF_CHANGE, K_FRAME, K_SINCE,
   /* E-312 step 2: 1 when nothing reads an unmarked keyed sprite row's statics this frame (a value): the emit leaves its
      tint and anchor unwritten (Pixi's statics texture holds them by key). Its alpha and scale it writes every frame: the
      per-row passes read them (sprite_row). */
   K_SKIP,
   /* DX-GLOWRADIUS: the glow rows' halo radius (LightEmitter.glowRadius, px; 0: 0.85 of the light's radius). */
   L_GLOW_RADIUS,
-  /* N-450: DecorationComponent.depthFootDy, how far below its drawn y each decoration's painter foot is this frame (the
-     collect writes it), for the depth foot codes of the rows that are no face (0: none, the camera draws no pixel
-     depth). */
-  D_DEPTH_FOOT,
   /* DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; S_RATE above is animationRate) and the frame's
      clock time (a value). */
   S_START, CLOCK_NOW,
@@ -128,12 +116,14 @@ enum {
   /* DX-ONEPATH decision 2: the sheet map (global_anim). */
   T_SHEET_MAP,
   /* DX-WORLD3D: the collector's z column (beside C_STASH_X..RS) and the queue's: each row's height above the floor, its
-     entity's (an attached decoration's owner's), 0 for every row with no height. */
+     entity's, 0 for every row with no height. */
   C_STASH_Z, Q_Z,
   /* DX-WORLD3D 1d: Transform.z, a glow's entity's height (its halo drawn that much higher, as its light is). */
   T_Z,
-  /* N-505: DecorationComponent.owner, whose id a keyed decoration's statics carry as its G-buffer word (0: no G-buffer). */
-  D_OWNER,
+  /* N-677: Transform.lifeEnd, the pre-render frame each entity's life last ended in (a despawn stamps it), and this
+     frame's number (a value, stamped before the collect): a slot whose life ended in this frame may have been recycled
+     between the collect and the emit. T_LIFE_END 0 where the lives are not in the memory: no row is checked. */
+  T_LIFE_END, E_DRAW_FRAME,
   SLOT_COUNT
 };
 
@@ -149,11 +139,11 @@ enum {
 /* N-459: a persist frame took this sprite's statics mark and sent the statics its queue row held; the setter may have
    come after the walk read its renderDirty, so the next full emit, which writes the new ones, marks it again. */
 #define KEYED_DIRTY_LATE 4u
-/* E-188: a keyed decoration's record: scaleX, scaleY, alpha, tint, texture, anchorX, anchorY as the row got them, and the
-   epoch of that emit. */
-#define DECO_KEYED_WORDS 8u
+/* E-188, E-194: a keyed LiquidFun particle's record (wasmMemoryMap.js EMIT_KEYED_RECORD_BYTES): scaleX, scaleY, alpha,
+   tint and texture as the row got them, two words unused, and the epoch of that emit. */
+#define KEYED_RECORD_WORDS 8u
 /* E-312, N-238: an entity's change words (K_CHANGE: statics frame, texture frame, last emitted frame), and a keyed
-   decoration slot's or LiquidFun particle's (D_CHANGE, LF_CHANGE: record frame, last emitted frame). */
+   LiquidFun particle's (LF_CHANGE: record frame, last emitted frame). */
 #define K_CHANGE_WORDS 3u
 #define CHANGE_WORDS 2u
 
@@ -178,8 +168,8 @@ enum {
 /* Warning kinds, for the JS to replay with its own keys. */
 #define WARN_NO_ANIM 0u    /* sprite: no global animation for (sheet, state), sheet set */
 #define WARN_NO_START 1u   /* sprite: the global animation has no first frame */
-#define WARN_DECO_START 2u /* decoration: its animation has no first frame */
-/* 3 was a bullet's missing first frame (no bullet rows since DX-GPUBULLETS). */
+/* 2 was a decoration's missing first frame (no decoration rows since DX-GPUDECO), 3 a bullet's (none since
+   DX-GPUBULLETS). */
 #define WARN_LF_START 4u /* LiquidFun particle: its animation has no first frame */
 
 /* lightGlowScale (src/util/utils.js): LIGHT_GLOW_RADIUS_SCALE, LIGHT_GRADIENT_TEXTURE_RADIUS. */
@@ -335,13 +325,6 @@ typedef struct {
   const int16_t *sZ;
   const uint8_t *scActive;
   const float *scH, *scOx, *scOy;
-  const float *dScaleX, *dScaleY, *dAlpha;
-  const uint32_t *dTint;
-  const uint32_t *dFaceOct, *dFaceZ;
-  const float *dDepthFoot;
-  const uint32_t *dOwner;
-  const uint16_t *dTexture;
-  const float *dAnchorX, *dAnchorY;
   uint16_t *aFrame;
   /* DX-GPUANIM: the sprites' clock starts (sRate above: their rates) and the frame's clock time. */
   const uint32_t *sStart;
@@ -375,14 +358,13 @@ typedef struct {
   float *qTileMulX, *qTileMulY, *qShadowH, *qShadowOffX, *qShadowOffY;
   uint32_t *qKey;
   uint8_t *sKeyedDirty;
-  uint32_t *dKeyed;
-  uint32_t dKeyBase, dKeyEpoch;
+  uint32_t keyEpoch;
   uint32_t *lfKeyed;
   uint32_t lfKeyBase, lfKeyedCount;
   uint32_t *lfChecked;
   uint32_t lfCmpEpoch;
   /* E-312: the change frames (0 when the scene has none: this frame's changes alone mark a key) and the frames. */
-  uint32_t *kChange, *dChange, *lfChange;
+  uint32_t *kChange, *lfChange;
   uint32_t kFrame, kSince, kAll, kSkip;
   uint32_t *warns;
   PieceCols aa, lp;
@@ -390,6 +372,9 @@ typedef struct {
   uint32_t nAssets;
   const uint32_t *lColor;
   const float *lBright, *lRadius, *lGlowOff, *lGlow, *tX, *tY, *lOffX, *lOffY, *tRc, *tRs, *lGlowRadius, *tZ;
+  /* N-677: 0, or Transform.lifeEnd; this frame's number. */
+  const int32_t *tLifeEnd;
+  int32_t drawFrame;
   uint32_t lGlowTex;
   uint32_t lfWhiteTex;
   double poseAlpha;
@@ -399,11 +384,11 @@ typedef struct {
   const float *lfPrevX, *lfPrevY;
   uint32_t lfPrevCount;
   int sortKey, ySort, tilesDirty, bounds;
-  double deltaSeconds, zoomAlpha, band;
+  double deltaSeconds, band;
   uint32_t nWarns, tiled;
 } Emit;
 
-INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSeconds, double zoomAlpha, double band) {
+INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSeconds, double band) {
   e->cType = PTR(const uint8_t, C_TYPE);
   e->cIndex = PTR(const int32_t, C_INDEX);
   e->cY = PTR(const float, C_Y);
@@ -438,17 +423,6 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->scH = PTR(const float, SC_H);
   e->scOx = PTR(const float, SC_OFF_X);
   e->scOy = PTR(const float, SC_OFF_Y);
-  e->dScaleX = PTR(const float, D_SCALE_X);
-  e->dScaleY = PTR(const float, D_SCALE_Y);
-  e->dAlpha = PTR(const float, D_ALPHA);
-  e->dTint = PTR(const uint32_t, D_TINT);
-  e->dFaceOct = PTR(const uint32_t, D_FACE_OCT);
-  e->dFaceZ = PTR(const uint32_t, D_FACE_Z);
-  e->dDepthFoot = PTR(const float, D_DEPTH_FOOT);
-  e->dOwner = PTR(const uint32_t, D_OWNER);
-  e->dTexture = PTR(const uint16_t, D_TEXTURE);
-  e->dAnchorX = PTR(const float, D_ANCHOR_X);
-  e->dAnchorY = PTR(const float, D_ANCHOR_Y);
   e->aFrame = PTR(uint16_t, A_FRAME);
   e->sStart = PTR(const uint32_t, S_START);
   e->clockNow = t[CLOCK_NOW];
@@ -494,16 +468,13 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->qShadowOffY = PTR(float, Q_SHADOW_OFF_Y);
   e->qKey = PTR(uint32_t, Q_KEY);
   e->sKeyedDirty = PTR(uint8_t, S_KEYED_DIRTY);
-  e->dKeyed = PTR(uint32_t, D_KEYED);
-  e->dKeyBase = t[D_KEY_BASE];
-  e->dKeyEpoch = t[D_KEY_EPOCH];
+  e->keyEpoch = t[KEY_EPOCH];
   e->lfKeyed = PTR(uint32_t, LF_KEYED);
   e->lfKeyBase = t[LF_KEY_BASE];
   e->lfKeyedCount = t[LF_KEYED_COUNT];
   e->lfChecked = PTR(uint32_t, LF_CHECKED);
   e->lfCmpEpoch = t[LF_CMP_EPOCH];
   e->kChange = PTR(uint32_t, K_CHANGE);
-  e->dChange = PTR(uint32_t, D_CHANGE);
   e->lfChange = PTR(uint32_t, LF_CHANGE);
   e->kFrame = t[K_FRAME];
   e->kSince = t[K_SINCE];
@@ -528,6 +499,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->tRc = PTR(const float, T_ROT_C);
   e->tRs = PTR(const float, T_ROT_S);
   e->tZ = PTR(const float, T_Z);
+  e->tLifeEnd = PTR(const int32_t, T_LIFE_END);
+  e->drawFrame = (int32_t)t[E_DRAW_FRAME];
   e->lGlowTex = t[L_GLOW_TEX];
   e->lfWhiteTex = t[LF_WHITE_TEX];
   {
@@ -552,7 +525,6 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->tilesDirty = (flags & F_TILES_DIRTY) != 0;
   e->bounds = (flags & F_BOUNDS) != 0;
   e->deltaSeconds = deltaSeconds;
-  e->zoomAlpha = zoomAlpha;
   e->band = band;
   e->nWarns = 0;
   e->tiled = 0;
@@ -595,7 +567,7 @@ INLINE double order_key_k(const Emit *e, uint32_t i, int32_t idx, int all) {
 
 INLINE double order_key(const Emit *e, uint32_t i, int32_t idx) { return order_key_k(e, i, idx, 0); }
 
-/* E-330: whether the frame's columns and flags let the sprite and decoration rows run their all-present copy. */
+/* E-330: whether the frame's columns and flags let the sprite rows run their all-present copy. */
 INLINE int all_columns(const Emit *e) {
   return e->sortKey && e->ySort && e->qKey && e->kChange && e->aLastTex && e->sKeyedDirty && e->qType && e->sZ
          && e->scActive && e->scH && e->scOx && e->scOy && e->qShadowH && e->qShadowOffX && e->qShadowOffY
@@ -608,6 +580,25 @@ INLINE int all_columns(const Emit *e) {
 INLINE uint32_t sprite_record(const Emit *e, int32_t g, int32_t idx, uint32_t rx, uint32_t ry) {
   return e->qAnimWord != 0 && (uint32_t)g <= ANIM_CLIP_MAX && (uint32_t)g < e->nAnims && e->sAnimated[idx]
          && e->frameCount[g] > 1 && rx == 0 && ry == 0;
+}
+
+INLINE void hide_row(const Emit *e, uint32_t out);
+
+/* N-677: whether entity idx's slot may have been recycled after the collect listed it: its life ended in this frame (a
+   despawn, and maybe the next spawn, ran on logic's thread since the frame's number was stamped). The row may hold the
+   pose the collect stashed for the entity that is gone; the slot's columns are the next one's. (A slot recycled before
+   the collect read it is hidden too: the new entity is drawn a frame later.) */
+INLINE int recycled(const Emit *e, int32_t idx) { return e->tLifeEnd != 0 && e->tLifeEnd[idx] == e->drawFrame; }
+
+/* N-677: the sprite row of a recycled slot draws nothing this frame (hide_row, no texture, no shadow, type 0), and takes
+   no keyed flag nor change frame: the next frame lists the new entity where it is and sends its statics in full. */
+INLINE void recycled_row(const Emit *e, uint32_t out) {
+  hide_row(e, out);
+  e->qTexture[out] = INVALID_TEXTURE;
+  if (e->qType) e->qType[out] = 0;
+  if (e->qShadowH) e->qShadowH[out] = 0.0f;
+  if (e->qShadowOffX) e->qShadowOffX[out] = 0.0f;
+  if (e->qShadowOffY) e->qShadowOffY[out] = 0.0f;
 }
 
 /* emitSpriteQueue's sprite branch: collector row i at queue row out. E-320: with `inq` (a constant) the stash is this
@@ -625,10 +616,20 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
   uint32_t texMoved = 0;
   uint32_t texSet = 0;
   if (HAS(e->sKeyedDirty) && e->sKeyedDirty[idx]) {
+    /* N-677: a spawn sets the flag, so a slot recycled since the collect is found here, off the rows that changed
+       nothing. Before the flag is taken: it stays for the frame that draws the new entity. */
+    if (recycled(e, idx)) {
+      recycled_row(e, out);
+      return;
+    }
     const uint32_t d = __atomic_exchange_n(&e->sKeyedDirty[idx], (uint8_t)0, __ATOMIC_SEQ_CST);
     changed = (d & (KEYED_DIRTY_STATICS | KEYED_DIRTY_LATE)) != 0;
     texSet = (d & KEYED_DIRTY_TEXTURE) != 0;
     texMoved = texSet;
+  } else if (!HAS(e->sKeyedDirty) && recycled(e, idx)) {
+    /* A queue without keyed flags tests every row (none in the copy with every column). */
+    recycled_row(e, out);
+    return;
   }
   /* E-312: the frame this sprite's statics changed in, now; its key is marked for a change after K_SINCE. N-238: the
      frame it enters the view in too (missing from the queue frame before). */
@@ -684,7 +685,6 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
   } else if (e->tilesDirty) {
     if (HAS(e->qRepeatX)) e->qRepeatX[out] = 0;
     if (HAS(e->qRepeatY)) e->qRepeatY[out] = 0;
-    /* DX-FACES: a decoration that held this row left its face in the offsets. */
     if (HAS(e->qTileOffU)) e->qTileOffU[out] = 0;
     if (HAS(e->qTileOffV)) e->qTileOffV[out] = 0;
     if (HAS(e->qTileMulX)) e->qTileMulX[out] = 0.0f;
@@ -795,8 +795,8 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
   }
 }
 
-/* What emitSpriteQueue writes first on a row that is no sprite and casts no shadow (a decoration, a bullet, a
-   trail): the sort key with z 0 (_orderKey), the tile columns cleared, the shadow terms zeroed. */
+/* What emitSpriteQueue writes first on a row that is no sprite and casts no shadow (a LiquidFun particle): the sort key
+   with z 0 (_orderKey), the tile columns cleared, the shadow terms zeroed. */
 INLINE void plain_head_k(const Emit *e, uint32_t i, uint32_t out, int all) {
   if (FLAG(e->sortKey)) e->qSortKey[out] = (float)(FLAG(e->ySort) ? 0.0 * e->band + (double)e->cY[i] : 0.0);
   if (e->tilesDirty) clear_tiles_k(e, out, all);
@@ -807,7 +807,7 @@ INLINE void plain_head_k(const Emit *e, uint32_t i, uint32_t out, int all) {
 
 INLINE void plain_head(const Emit *e, uint32_t i, uint32_t out) { plain_head_k(e, i, out, 0); }
 
-/* E-312: whether a keyed decoration slot's or LiquidFun particle's key is marked (`changed`: its record moved in this
+/* E-312: whether a keyed LiquidFun particle's key is marked (`changed`: its record moved in this
    row), from its change words `c` (CHANGE_WORDS: the frame its record last changed or it entered the view, the last frame
    it was emitted in): on any row whose record changed; on its first row of this frame, for a change or (N-238) an entrance
    (missing from the queue frame before) after K_SINCE, and every key while K_SINCE is 0. Its later rows of the frame are
@@ -819,133 +819,6 @@ INLINE uint32_t change_mark(const Emit *e, uint32_t *c, uint32_t changed) {
   c[1] = e->kFrame;
   if (changed | (e->kFrame - seen > 1u)) c[0] = e->kFrame;
   return changed | ((seen != e->kFrame) & (e->kAll | (c[0] > e->kSince)));
-}
-
-/* N-450: the depth foot code (src/render/pixelDepth.js depthFootCode, which the depth programs decode): how far below its
-   drawn y a decoration that is no face stands for the depth, the painter's foot (the collect's depthFootDy, world px), as
-   DEPTH_FOOT_BIAS + that · DEPTH_FOOT_UNITS rounded half up, within 24 bits (a float32 holds the GPU's code / 65536
-   exactly); 0 for none (it rounds to 0, or is not a number). It rides in the row's V tile offset, whose U is 0. */
-#define DEPTH_FOOT_UNITS 256.0
-#define DEPTH_FOOT_BIAS 8388608
-#define DEPTH_FOOT_MAX 16777215u
-INLINE uint32_t depth_foot_code(float dy) {
-  const double r = __builtin_floor((double)dy * DEPTH_FOOT_UNITS + 0.5);
-  if (!(r != 0.0 && r == r)) return 0u;
-  if (r <= -(double)DEPTH_FOOT_BIAS) return 1u;
-  if (r >= (double)(DEPTH_FOOT_MAX - DEPTH_FOOT_BIAS)) return DEPTH_FOOT_MAX;
-  return (uint32_t)((int32_t)DEPTH_FOOT_BIAS + (int32_t)r);
-}
-
-/* E-188: a decoration row's key: its pool slot past the entities, with KEY_CHANGED when the statics the row got differ
-   from the ones the slot last emitted, or those are from an earlier epoch (a resync, or never emitted: the records start
-   at zero and the epochs at 1); the record then takes this row's. */
-INLINE uint32_t deco_key(const Emit *e, int32_t idx, uint32_t out) {
-  union { float f; uint32_t u; } sx = {e->qScaleX[out]}, sy = {e->qScaleY[out]}, al = {e->qAlpha[out]},
-                                 ax = {e->qAnchorX[out]}, ay = {e->qAnchorY[out]};
-  uint32_t *r = e->dKeyed + (uint32_t)idx * DECO_KEYED_WORDS;
-  /* DX-FACES: a slot's face is a static too. It joins the tint's word, so a record needs no room for it. N-450: so does
-     the depth foot code of one that is no face (an odd factor: every code a different term). */
-  const uint32_t oct = e->dFaceOct ? e->dFaceOct[idx] : 0u;
-  uint32_t face = e->dFaceOct ? oct * 65599u + (uint32_t)e->dFaceZ[idx] : 0u;
-  if (e->dDepthFoot && oct == 0u) face += depth_foot_code(e->dDepthFoot[idx]) * 2654435761u;
-  /* N-505: and so does the entity it is part of: a slot spawned again on another owner is often the same in all the rest. */
-  if (e->dOwner) face += e->dOwner[idx] * 2246822519u;
-  const uint32_t tint = e->qTint[out] ^ face;
-  const uint32_t tex = e->qTexture[out];
-  const uint32_t changed = (r[0] != sx.u) | (r[1] != sy.u) | (r[2] != al.u) | (r[3] != tint) | (r[4] != tex)
-                           | (r[5] != ax.u) | (r[6] != ay.u) | (r[7] != e->dKeyEpoch);
-  if (changed) {
-    r[0] = sx.u;
-    r[1] = sy.u;
-    r[2] = al.u;
-    r[3] = tint;
-    r[4] = tex;
-    r[5] = ax.u;
-    r[6] = ay.u;
-    r[7] = e->dKeyEpoch;
-  }
-  /* E-312: marked for a change after the frame Pixi last drew keyed, on the slot's first row of this frame (its later
-     rows here are not); N-238: and as it enters the view (change_mark). */
-  const uint32_t mark = e->dChange ? change_mark(e, e->dChange + CHANGE_WORDS * (uint32_t)idx, changed) : changed;
-  return (e->dKeyBase + (uint32_t)idx) | (mark << 31);
-}
-
-/* emitSpriteQueue's decoration branch: collector row i at queue row out. E-320: with `inq` (a constant) its pose is
-   already in the row, as in sprite_row. */
-INLINE void deco_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
-  const int32_t idx = e->cIndex[i];
-  plain_head_k(e, i, out, all);
-  if (!inq) {
-    e->qX[out] = e->stX[i];
-    e->qY[out] = e->stY[i];
-    e->qZ[out] = e->stZ[i];
-  }
-  e->qScaleX[out] = e->dScaleX[idx];
-  e->qScaleY[out] = e->dScaleY[idx];
-  if (!inq) {
-    e->qRotC[out] = e->stRc[i];
-    e->qRotS[out] = e->stRs[i];
-  }
-  e->qAlpha[out] = (float)((double)e->dAlpha[idx] * e->zoomAlpha);
-  e->qTint[out] = e->dTint[idx];
-  const uint32_t a = e->dTexture[idx];
-  uint32_t tex = INVALID_TEXTURE;
-  if (a < e->nAnims) {
-    tex = (uint32_t)e->frameStart[a];
-  } else {
-    e->warns[2 * e->nWarns] = (uint32_t)idx;
-    e->warns[2 * e->nWarns + 1] = WARN_DECO_START;
-    e->nWarns++;
-  }
-  e->qTexture[out] = tex;
-  e->qAnchorX[out] = e->dAnchorX[idx];
-  e->qAnchorY[out] = e->dAnchorY[idx];
-  if (HAS(e->qType)) e->qType[out] = 2;
-  if (HAS(e->qKey)) e->qKey[out] = e->dKeyed ? deco_key(e, idx, out) : KEY_NONE;
-}
-
-/* DX-FACES: a decoration's face in its row's tile offsets. */
-INLINE void deco_face(const Emit *e, uint32_t i, uint32_t out) {
-  const int32_t idx = e->cIndex[i];
-  e->qTileOffU[out] = e->dFaceOct[idx];
-  e->qTileOffV[out] = e->dFaceZ[idx];
-}
-
-/* N-450: deco_face where the depth reads feet (D_DEPTH_FOOT): a face's normal and height as before, and one that is no
-   face U 0 and its depth foot code in V (a stale height in its slot never reaches the depth). Faces may be off. */
-INLINE void deco_foot(const Emit *e, uint32_t i, uint32_t out) {
-  const int32_t idx = e->cIndex[i];
-  const uint32_t oct = e->dFaceOct ? e->dFaceOct[idx] : 0u;
-  e->qTileOffU[out] = oct;
-  e->qTileOffV[out] = oct != 0u ? e->dFaceZ[idx] : depth_foot_code(e->dDepthFoot[idx]);
-}
-
-/* The rows of a frame without Adobe roots, where row i is collector row i: a loop of their own, so that a scene without
-   faces pays one test a frame and deco_row none (it is on every decoration's path). It takes the columns, not the Emit:
-   a call the inliner leaves out would otherwise put emit_rows' Emit on the stack (E-330's copy made it leave it out). */
-static void deco_faces(const uint8_t *cType, const int32_t *cIndex, const uint32_t *faceOct, const uint32_t *faceZ,
-                       uint32_t *offU, uint32_t *offV, uint32_t n) {
-  for (uint32_t i = 0; i < n; i++) {
-    if (cType[i] == 2) {
-      const int32_t idx = cIndex[i];
-      offU[i] = faceOct[idx];
-      offV[i] = faceZ[idx];
-    }
-  }
-}
-
-/* N-450: deco_faces where the depth reads feet, deco_foot's words (faceOct 0: no faces), a loop of its own so neither
-   scene pays the other's test. */
-static void deco_feet(const uint8_t *cType, const int32_t *cIndex, const uint32_t *faceOct, const uint32_t *faceZ,
-                      const float *footDy, uint32_t *offU, uint32_t *offV, uint32_t n) {
-  for (uint32_t i = 0; i < n; i++) {
-    if (cType[i] == 2) {
-      const int32_t idx = cIndex[i];
-      const uint32_t oct = faceOct ? faceOct[idx] : 0u;
-      offU[i] = oct;
-      offV[i] = oct != 0u ? faceZ[idx] : depth_foot_code(footDy[idx]);
-    }
-  }
 }
 
 /* A row that draws nothing, parked off screen; its other columns keep what they held. */
@@ -961,9 +834,18 @@ INLINE void hide_row(const Emit *e, uint32_t out) {
 
 /* emitSpriteQueue's glow branch (type 3): collector row i, light entity cIndex[i], at queue row out. Its sort key
    takes the entity's z (_orderKey), as a sprite's does. pre-render's _glowLayerAlpha is always 1, so the sprite
-   mode's alpha product is the stored alpha. */
+   mode's alpha product is the stored alpha. N-678: the light's entity where it is drawn this frame, the pose the collect
+   stashed in row i (preRenderWorker.js _drawnPose: its sprite's collected pose), not Transform read again: logic and
+   physics run beside the emit, and a halo read from them stood a frame ahead of its sprite. Read before any column of
+   row out is written (out may be i, the stash this queue's own pose columns). N-677: the light's slot recycled since the
+   collect hides it (recycled). */
 INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   const int32_t idx = e->cIndex[i];
+  const double px = (double)e->stX[i];
+  const double py = (double)e->stY[i];
+  const double c = (double)e->stRc[i];
+  const double s = (double)e->stRs[i];
+  const float pz = e->stZ[i];
   if (e->sortKey) e->qSortKey[out] = (float)order_key(e, i, idx);
   if (e->tilesDirty) clear_tiles(e, out);
   if (e->qShadowH) e->qShadowH[out] = 0.0f;
@@ -980,17 +862,15 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   const double scale = ownRadius ? glowRadius / GRADIENT_RADIUS : wide * GLOW_COMPACT_SPAN;
   const double glowAlpha = (double)e->lGlow[idx] * (double)e->lBright[idx];
   double anchorY = 0.5;
-  if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001) {
+  if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001 || recycled(e, idx)) {
     hide_row(e, out);
   } else {
     const double ox = (double)e->lOffX[idx];
     const double oy = (double)e->lOffY[idx];
-    const double c = (double)e->tRc[idx];
-    const double s = (double)e->tRs[idx];
     /* DX-GLOWRADIUS: at its light's foot, so its pixel depth is its lamp's (a person just behind the lamp stays behind
        its halo); glowOffsetY lifts the picture through its anchor (the quad is 2 * GRADIENT_RADIUS * scale tall). */
-    e->qX[out] = (float)((double)e->tX[idx] + ox * c - oy * s);
-    e->qY[out] = (float)((double)e->tY[idx] + ox * s + oy * c);
+    e->qX[out] = (float)(px + ox * c - oy * s);
+    e->qY[out] = (float)(py + ox * s + oy * c);
     anchorY = 0.5 - (double)or0(e->lGlowOff[idx]) / (2.0 * GRADIENT_RADIUS * scale);
     e->qScaleX[out] = (float)scale;
     e->qScaleY[out] = (float)scale;
@@ -999,7 +879,7 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   }
   e->qRotC[out] = 1.0f;
   e->qRotS[out] = 0.0f;
-  e->qZ[out] = e->tZ[idx];
+  e->qZ[out] = pz;
   /* E-498, E-547: every halo draws the compact glow (its visible part fills the quad). */
   e->qTexture[out] = e->lGlowTex;
   e->qAnchorX[out] = 0.5f;
@@ -1008,8 +888,9 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   if (e->qKey) e->qKey[out] = KEY_NONE;
 }
 
-/* E-194: a LiquidFun row's key: its particle index past the keyed decorations, marked as deco_key marks a decoration
-   (the statics its row got against the record of the ones that index last emitted, or a record from an earlier epoch).
+/* E-194: a LiquidFun row's key: its particle index past the decorations' keys, with KEY_CHANGED when the statics its row
+   got differ from the record of the ones that index last emitted, or the record is from an earlier epoch (a resync, or
+   never emitted: the records start at zero and the epochs at 1); the record then takes this row's.
    A particle that moved to another index (LiquidFun compacts its buffers) is marked when its statics differ from the
    last ones there. An index past the records goes keyless. */
 INLINE uint32_t lf_key(const Emit *e, int32_t idx, uint32_t out) {
@@ -1022,18 +903,18 @@ INLINE uint32_t lf_key(const Emit *e, int32_t idx, uint32_t out) {
     return (e->lfKeyBase + (uint32_t)idx) | (mark << 31);
   }
   union { float f; uint32_t u; } sx = {e->qScaleX[out]}, sy = {e->qScaleY[out]}, al = {e->qAlpha[out]};
-  uint32_t *r = e->lfKeyed + (uint32_t)idx * DECO_KEYED_WORDS;
+  uint32_t *r = e->lfKeyed + (uint32_t)idx * KEYED_RECORD_WORDS;
   const uint32_t tint = e->qTint[out];
   const uint32_t tex = e->qTexture[out];
   const uint32_t changed = (r[0] != sx.u) | (r[1] != sy.u) | (r[2] != al.u) | (r[3] != tint) | (r[4] != tex)
-                           | (r[7] != e->dKeyEpoch);
+                           | (r[7] != e->keyEpoch);
   if (changed) {
     r[0] = sx.u;
     r[1] = sy.u;
     r[2] = al.u;
     r[3] = tint;
     r[4] = tex;
-    r[7] = e->dKeyEpoch;
+    r[7] = e->keyEpoch;
   }
   if (e->lfChecked) e->lfChecked[idx] = e->lfCmpEpoch;
   const uint32_t mark = e->lfChange ? change_mark(e, e->lfChange + CHANGE_WORDS * (uint32_t)idx, changed) : changed;
@@ -1170,6 +1051,8 @@ INLINE uint32_t root_key(const Emit *e, int32_t idx, uint32_t out) {
 INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
   if (!e->qPieces) return w;
   const int32_t idx = e->cIndex[i];
+  /* N-677: the slot recycled since the collect: no row this frame (held back, as below). */
+  if (recycled(e, idx)) return w;
   /* DX-GPUANIM phase 5: a .lpc character's root reads LpcAnimComponent's columns, an Adobe one AdobeAnimComponent's
      (field by field: a pointer to either struct would put the Emit on the shadow stack). */
   const int lpc = e->lp.active != 0 && e->lp.active[idx] != 0;
@@ -1228,8 +1111,6 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
     const uint8_t ty = cType[i];
     if (ty == 0) {
       if (!othersOnly) sprite_row(e, i, i, inq, all);
-    } else if (ty == 2) {
-      deco_row(e, i, i, inq, all);
     } else if (ty == 3 && e->lColor) {
       glow_row(e, i, i);
     } else if (ty == 7) {
@@ -1240,8 +1121,6 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
       nForeign++;
     }
   }
-  if (e->dDepthFoot) deco_feet(cType, e->cIndex, e->dFaceOct, e->dFaceZ, e->dDepthFoot, e->qTileOffU, e->qTileOffV, n);
-  else if (e->dFaceOct) deco_faces(cType, e->cIndex, e->dFaceOct, e->dFaceZ, e->qTileOffU, e->qTileOffV, n);
   return nForeign;
 }
 
@@ -1249,10 +1128,10 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
    makes one where it is meant. */
 __attribute__((export_name("emit_rows"), no_builtin("memset")))
 uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t flags,
-                   double deltaSeconds, double zoomAlpha, double band) {
+                   double deltaSeconds, double band) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   Emit e;
-  load_emit(&e, t, flags, deltaSeconds, zoomAlpha, band);
+  load_emit(&e, t, flags, deltaSeconds, band);
   uint32_t *foreign = PTR(uint32_t, R_FOREIGN);
   uint32_t *counts = PTR(uint32_t, R_COUNTS);
   const uint8_t *cType = e.cType;
@@ -1298,10 +1177,6 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
       }
       if (ty == 0) {
         sprite_row(&e, i, w, 0, 0);
-      } else if (ty == 2) {
-        deco_row(&e, i, w, 0, 0);
-        if (e.dDepthFoot) deco_foot(&e, i, w);
-        else if (e.dFaceOct) deco_face(&e, i, w);
       } else if (ty == 3 && e.lColor) {
         glow_row(&e, i, w);
       } else if (ty == 7) {

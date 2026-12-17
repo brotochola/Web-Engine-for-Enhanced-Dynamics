@@ -12,6 +12,8 @@
  * (--scene and --scene-export: another scene than Predator, E-198.)
  *   node tests/bench/runFramePhase.mjs --query "crowd=2.5&light3d=1&hour=22" --output <dir>
  * (--query: the scene's parameters, one string, as runIntegratedWorkerBenchmark takes them.)
+ *   node tests/bench/runFramePhase.mjs --channel chromium
+ * (--channel: chrome, the installed Chrome, draws on the GTX 1650 here; chromium, Playwright's, on the Radeon.)
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -72,7 +74,7 @@ const url =
   `&scene=${sceneModule}&sceneExport=${sceneExport}` + (extraQuery ? `&${extraQuery}` : '');
 const browser = await chromium.launch({
   headless: false,
-  channel: 'chrome',
+  channel: typeof args.channel === 'string' ? args.channel : 'chrome',
   args: [
     '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding',

@@ -28,6 +28,7 @@ export const HEIGHT_UNITS = 64;
 export const HEIGHT_MAX = 65535 / HEIGHT_UNITS;
 /** An edge pixel lower than every opaque neighbour by more than this (px) takes their height: see fixOutline. */
 const OUTLINE_STEP = 3;
+const INF = Infinity;
 /** DX-RELIEF: how far a relief map's white bulges (px) when its sheet does not say (`reliefMap: { png, strength }`). */
 export const RELIEF_STRENGTH = 8;
 /** E-497, E-519: the twin page's formats (twinTexel.js says what each holds; core/atlas/twinPage.js twinFormatFor picks). */
@@ -113,9 +114,13 @@ export function decodeOctahedral(a, b) {
  */
 export function readHeights(rgba, w, h, maxHeight = 0) {
   const out = new Float32Array(w * h);
-  for (let p = 0, q = 0; p < w * h; p++, q += 4) {
-    out[p] = maxHeight > 0 ? (rgba[q] / 255) * maxHeight : (rgba[q] * 256 + rgba[q + 1]) / HEIGHT_UNITS;
+  // E-672: a loop for each encoding (which one is the same for every pixel).
+  if (maxHeight > 0) {
+    const white = +maxHeight;
+    for (let p = 0, q = 0; p < out.length; p++, q += 4) out[p] = (rgba[q] / 255) * white;
+    return out;
   }
+  for (let p = 0, q = 0; p < out.length; p++, q += 4) out[p] = (rgba[q] * 256 + rgba[q + 1]) / HEIGHT_UNITS;
   return out;
 }
 
@@ -146,39 +151,121 @@ export function heightMapObjectProblem(spec) {
  * @returns {number} how many pixels it raised
  */
 export function fixOutline(height, opaque, w, h, step = OUTLINE_STEP) {
-  const src = Float32Array.from(height);
-  let raised = 0;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const p = y * w + x;
-      if (!opaque[p]) continue;
-      let lowest = Infinity;
+  const src = new Float32Array(height);
+  if (w <= 0 || h <= 0) return 0;
+  const s = +step;
+  // E-672: the border's pixels first, each with the bounds of its neighbours checked; then the others in one loop with no
+  // bound to check (the nested loops left their OSR code once a row at the atlas's bake).
+  let raised = fixOutlineBorder(height, src, opaque, w, h, s);
+  if (w < 3 || h < 3) return raised;
+  const lastX = w - 1;
+  const end = (h - 1) * w - 1;
+  for (let p = w + 1, x = 1; p < end; p++, x++) {
+    if (x === lastX) {
+      // The right border's pixel and the next row's left one.
+      x = 0;
+      p++;
+      continue;
+    }
+    if (!opaque[p]) continue;
+    const a = p - w;
+    const b = p + w;
+    const here = src[p];
+    // An opaque neighbour no more than `step` above it (v - step <= here, as the test below subtracts) rules the first
+    // raise out: the lowest is no higher. Inside a surface the first neighbour read is one.
+    if (!((opaque[a] && src[a] - s <= here) || (opaque[b] && src[b] - s <= here) || (opaque[p - 1] && src[p - 1] - s <= here) ||
+      (opaque[p + 1] && src[p + 1] - s <= here) || (opaque[a - 1] && src[a - 1] - s <= here) ||
+      (opaque[a + 1] && src[a + 1] - s <= here) || (opaque[b - 1] && src[b - 1] - s <= here) ||
+      (opaque[b + 1] && src[b + 1] - s <= here))) {
+      // fixOutlineAt's lowest opaque neighbour, in its order.
+      let lowest = INF;
       let any = false;
-      for (let dy = -1; dy <= 1; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= h) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx;
-          if ((dx === 0 && dy === 0) || xx < 0 || xx >= w) continue;
-          const q = yy * w + xx;
-          if (!opaque[q]) continue;
-          any = true;
-          if (src[q] < lowest) lowest = src[q];
-        }
+      if (opaque[a - 1]) {
+        any = true;
+        if (src[a - 1] < lowest) lowest = src[a - 1];
       }
-      if (any && src[p] < lowest - step) {
+      if (opaque[a]) {
+        any = true;
+        if (src[a] < lowest) lowest = src[a];
+      }
+      if (opaque[a + 1]) {
+        any = true;
+        if (src[a + 1] < lowest) lowest = src[a + 1];
+      }
+      if (opaque[p - 1]) {
+        any = true;
+        if (src[p - 1] < lowest) lowest = src[p - 1];
+      }
+      if (opaque[p + 1]) {
+        any = true;
+        if (src[p + 1] < lowest) lowest = src[p + 1];
+      }
+      if (opaque[b - 1]) {
+        any = true;
+        if (src[b - 1] < lowest) lowest = src[b - 1];
+      }
+      if (opaque[b]) {
+        any = true;
+        if (src[b] < lowest) lowest = src[b];
+      }
+      if (opaque[b + 1]) {
+        any = true;
+        if (src[b + 1] < lowest) lowest = src[b + 1];
+      }
+      if (any && here < lowest - s) {
         height[p] = lowest;
         raised++;
         continue;
       }
-      const emptyAbove = y === 0 || !opaque[p - w];
-      if (emptyAbove && y + 1 < h && opaque[p + w] && src[p + w] > src[p] + step) {
-        height[p] = src[p + w];
-        raised++;
-      }
+    }
+    if (!opaque[a] && opaque[b] && src[b] > here + s) {
+      height[p] = src[b];
+      raised++;
     }
   }
   return raised;
+}
+
+/** fixOutline for the frame's border (its first and last rows and columns): all of a frame 2 px wide or high. */
+function fixOutlineBorder(height, src, opaque, w, h, step) {
+  let raised = 0;
+  for (let x = 0; x < w; x++) raised += fixOutlineAt(height, src, opaque, w, h, x, 0, step);
+  if (h > 1) for (let x = 0; x < w; x++) raised += fixOutlineAt(height, src, opaque, w, h, x, h - 1, step);
+  for (let y = 1; y < h - 1; y++) {
+    raised += fixOutlineAt(height, src, opaque, w, h, 0, y, step);
+    if (w > 1) raised += fixOutlineAt(height, src, opaque, w, h, w - 1, y, step);
+  }
+  return raised;
+}
+
+/** fixOutline for one pixel, its neighbours past the frame left out: 1 when it raised it. */
+function fixOutlineAt(height, src, opaque, w, h, x, y, step) {
+  const p = y * w + x;
+  if (!opaque[p]) return 0;
+  let lowest = INF;
+  let any = false;
+  for (let dy = -1; dy <= 1; dy++) {
+    const yy = y + dy;
+    if (yy < 0 || yy >= h) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx;
+      if ((dx === 0 && dy === 0) || xx < 0 || xx >= w) continue;
+      const q = yy * w + xx;
+      if (!opaque[q]) continue;
+      any = true;
+      if (src[q] < lowest) lowest = src[q];
+    }
+  }
+  if (any && src[p] < lowest - step) {
+    height[p] = lowest;
+    return 1;
+  }
+  const emptyAbove = y === 0 || !opaque[p - w];
+  if (emptyAbove && y + 1 < h && opaque[p + w] && src[p + w] > src[p] + step) {
+    height[p] = src[p + w];
+    return 1;
+  }
+  return 0;
 }
 
 /**
@@ -191,28 +278,80 @@ export function fixOutline(height, opaque, w, h, step = OUTLINE_STEP) {
  */
 export function normalsFromHeight(height, opaque, w, h, strength = 1) {
   const out = new Float32Array(w * h * 3);
-  const at = (x, y, here) => {
-    if (x < 0 || y < 0 || x >= w || y >= h) return here;
-    const q = y * w + x;
-    return opaque[q] ? height[q] : here;
-  };
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const p = y * w + x;
-      if (!opaque[p]) continue;
-      const c = height[p];
-      const gx = (at(x + 1, y - 1, c) + 2 * at(x + 1, y, c) + at(x + 1, y + 1, c) - at(x - 1, y - 1, c) - 2 * at(x - 1, y, c) - at(x - 1, y + 1, c)) / 8;
-      const gy = (at(x - 1, y + 1, c) + 2 * at(x, y + 1, c) + at(x + 1, y + 1, c) - at(x - 1, y - 1, c) - 2 * at(x, y - 1, c) - at(x + 1, y - 1, c)) / 8;
-      // A surface z = h(x, y) with y down: (-∂h/∂x, +∂h/∂y, 1), the second sign turned for y up.
-      const nx = -gx * strength;
-      const ny = gy * strength;
-      const l = Math.sqrt(nx * nx + ny * ny + 1);
-      out[p * 3] = nx / l;
-      out[p * 3 + 1] = ny / l;
-      out[p * 3 + 2] = 1 / l;
+  if (w <= 0 || h <= 0) return out;
+  const k = +strength;
+  // E-672: as fixOutline, the border's pixels first, the others in one loop with no bound to check.
+  normalsOnBorder(height, opaque, w, h, k, out);
+  if (w < 3 || h < 3) return out;
+  const lastX = w - 1;
+  const end = (h - 1) * w - 1;
+  for (let p = w + 1, x = 1, o = (w + 1) * 3; p < end; p++, x++, o += 3) {
+    if (x === lastX) {
+      x = 0;
+      p++;
+      o += 3;
+      continue;
     }
+    if (!opaque[p]) continue;
+    const c = height[p];
+    const a = p - w;
+    const b = p + w;
+    const tl = opaque[a - 1] ? height[a - 1] : c;
+    const t = opaque[a] ? height[a] : c;
+    const tr = opaque[a + 1] ? height[a + 1] : c;
+    const l = opaque[p - 1] ? height[p - 1] : c;
+    const r = opaque[p + 1] ? height[p + 1] : c;
+    const bl = opaque[b - 1] ? height[b - 1] : c;
+    const bc = opaque[b] ? height[b] : c;
+    const br = opaque[b + 1] ? height[b + 1] : c;
+    // normalAt's sums, in its order.
+    const gx = (tr + 2 * r + br - tl - 2 * l - bl) / 8;
+    const gy = (bl + 2 * bc + br - tl - 2 * t - tr) / 8;
+    const nx = -gx * k;
+    const ny = gy * k;
+    const len = Math.sqrt(nx * nx + ny * ny + 1);
+    out[o] = nx / len;
+    out[o + 1] = ny / len;
+    out[o + 2] = 1 / len;
   }
   return out;
+}
+
+/** normalsFromHeight for the frame's border (its first and last rows and columns): all of a frame 2 px wide or high. */
+function normalsOnBorder(height, opaque, w, h, strength, out) {
+  for (let x = 0; x < w; x++) normalAt(height, opaque, w, h, x, 0, strength, out);
+  if (h > 1) for (let x = 0; x < w; x++) normalAt(height, opaque, w, h, x, h - 1, strength, out);
+  for (let y = 1; y < h - 1; y++) {
+    normalAt(height, opaque, w, h, 0, y, strength, out);
+    if (w > 1) normalAt(height, opaque, w, h, w - 1, y, strength, out);
+  }
+}
+
+/** A neighbour's height for normalAt: the pixel itself (`here`) past the frame or where transparent. */
+function heightOrHere(height, opaque, w, h, x, y, here) {
+  if (x < 0 || y < 0 || x >= w || y >= h) return here;
+  const q = y * w + x;
+  return opaque[q] ? height[q] : here;
+}
+
+/** normalsFromHeight for one pixel, a neighbour past the frame read as the pixel itself. */
+function normalAt(height, opaque, w, h, x, y, strength, out) {
+  const p = y * w + x;
+  if (!opaque[p]) return;
+  const c = height[p];
+  const gx = (heightOrHere(height, opaque, w, h, x + 1, y - 1, c) + 2 * heightOrHere(height, opaque, w, h, x + 1, y, c) +
+    heightOrHere(height, opaque, w, h, x + 1, y + 1, c) - heightOrHere(height, opaque, w, h, x - 1, y - 1, c) -
+    2 * heightOrHere(height, opaque, w, h, x - 1, y, c) - heightOrHere(height, opaque, w, h, x - 1, y + 1, c)) / 8;
+  const gy = (heightOrHere(height, opaque, w, h, x - 1, y + 1, c) + 2 * heightOrHere(height, opaque, w, h, x, y + 1, c) +
+    heightOrHere(height, opaque, w, h, x + 1, y + 1, c) - heightOrHere(height, opaque, w, h, x - 1, y - 1, c) -
+    2 * heightOrHere(height, opaque, w, h, x, y - 1, c) - heightOrHere(height, opaque, w, h, x + 1, y - 1, c)) / 8;
+  // A surface z = h(x, y) with y down: (-∂h/∂x, +∂h/∂y, 1), the second sign turned for y up.
+  const nx = -gx * strength;
+  const ny = gy * strength;
+  const l = Math.sqrt(nx * nx + ny * ny + 1);
+  out[p * 3] = nx / l;
+  out[p * 3 + 1] = ny / l;
+  out[p * 3 + 2] = 1 / l;
 }
 
 /**
@@ -260,6 +399,35 @@ export function opaqueMask(rgba, w, h, threshold = 127) {
   const out = new Uint8Array(w * h);
   for (let p = 0; p < w * h; p++) out[p] = rgba[p * 4 + 3] > threshold ? 1 : 0;
   return out;
+}
+
+/**
+ * opaqueMask's 1s set in a wider mask (twinPage.js: the union of the opaque pixels of the frames that share a window), the
+ * frame's top left at (ox, oy) there; its transparent pixels leave what is there. E-672: one loop, x wraps to the next row.
+ * @param {Uint8ClampedArray} rgba w·h·4
+ * @param {Uint8Array} into intoWidth wide
+ */
+export function addOpaqueMask(rgba, w, h, into, intoWidth, ox, oy, threshold = 127) {
+  if (w <= 0 || h <= 0) return;
+  if (w !== intoWidth) {
+    addOpaqueMaskPart(rgba, w, h, into, intoWidth, ox, oy, +threshold);
+    return;
+  }
+  // As wide as the mask: its rows follow each other there too (a window of one frame).
+  const t = +threshold;
+  for (let q = 3, o = oy * intoWidth + ox, end = o + w * h; o < end; q += 4, o++) if (rgba[q] > t) into[o] = 1;
+}
+
+/** addOpaqueMask of a frame narrower than the mask: x wraps to its next row there. */
+function addOpaqueMaskPart(rgba, w, h, into, intoWidth, ox, oy, threshold) {
+  const skip = intoWidth - w;
+  for (let q = 3, o = oy * intoWidth + ox, x = 0, end = q + w * h * 4; q < end; q += 4, o++) {
+    if (rgba[q] > threshold) into[o] = 1;
+    if (++x === w) {
+      x = 0;
+      o += skip;
+    }
+  }
 }
 
 /**

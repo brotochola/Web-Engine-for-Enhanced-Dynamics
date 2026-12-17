@@ -40,7 +40,7 @@ function setup() {
   BulletPool.reset();
   BulletPool.initialize(MAX);
   BulletPool.initializeFreeList(freeList.buffer, top.buffer);
-  // The particle worker's: it writes the ends.
+  // The misc worker's: it writes the ends.
   BulletPool._ends = bindBulletEnds(GpuParticles.bulletEnds);
   return () => {
     BulletPool.reset();

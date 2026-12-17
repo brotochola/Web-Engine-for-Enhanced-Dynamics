@@ -1,112 +1,140 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
+import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { weedjsPostFunctions } from '../helpers/weedjsPostFunctions.mjs';
+import { DecorationPool } from '../../src/core/decorationPool.js';
+import {
+  LOGIC_STATS,
+  MISC_STATS,
+  PHYSICS_STATS as PS,
+  PRE_RENDER_STATS,
+  SPATIAL_STATS,
+} from '../../src/util/workersUtils.js';
 
-function readSrc(rel) {
-  return fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
-}
+// The load keys of the A/B gate (the counts that say both sides ran the same scene) are published with the detailed
+// stats off: the protocol's deciding pairs run with them off, and a key written only behind the gate reads 0 there.
 
 /**
- * The text of `reportFPS()` from `marker` onward.
- *
- * The window was 900 characters and every assertion below is "is this key written
- * BEFORE the `if (!this.collectDetailedStats) return;` line". Adding a stat above the
- * gate -- which is the normal way to add a stat, and what E-37 did -- pushes the gate
- * out of a fixed window and fails every test in this file for a reason that has
- * nothing to do with what they check. A window sized to the assertion is the bug, not
- * the insertion.
- *
- * 8192 is comfortably larger than `reportFPS` in every worker and small enough not to
- * swallow the next method. If a future `reportFPS` genuinely exceeds it, the failure
- * mode to look for is "assert on the wrong method", not "shrink the window".
+ * weedjsPost.js's stats write as shipped, on a world of 7 bodies, 5 awake, 3 moved and 2 MB of heap; `reads` counts
+ * what it asks Box2D for. HEAP_READ_STEPS is 5 here (N-71: mallinfo every that many writes).
  */
-const REPORT_BLOCK_CHARS = 8192;
-
-function reportBlock(src, marker) {
-  const i = src.indexOf(marker);
-  assert.ok(i >= 0, `missing ${marker}`);
-  return src.slice(i, i + REPORT_BLOCK_CHARS);
+function physicsStats(collectDetailedStats) {
+  const reads = { heap: 0, awake: 0, moved: 0 };
+  const env = {
+    PS,
+    statsF32: new Float32Array(PS.STRIDE_FLOATS).fill(-1),
+    collectDetailedStats,
+    denseCount: 7,
+    world: {
+      worldId: 1,
+      _getAwakeBodyCount: () => (reads.awake++, 5),
+      getJointCount: () => 2,
+    },
+    Box2dMovedBodies: { getMovedBodiesViews: () => (reads.moved++, { count: 3 }) },
+    weedjsHeapBytesUsed: () => (reads.heap++, 2048 * 1024),
+    weedjsMemoryPeakBytes: null,
+    HEAP_READ_STEPS: 5,
+    stepsUntilHeapRead: 0,
+    heapUsedKb: 0,
+    heapHighWaterKb: 0,
+    memoryWarnKb: 0,
+    memoryWarned: false,
+    warnLostEventsOnce() {},
+    lastBodySyncVisited: 0,
+    readBox2dCommandRingOverflow: () => 0,
+    cmdI32: null,
+    EVENT_HEADER: {},
+    contactRingI32: null,
+    jointViews: null,
+  };
+  const { writePhysicsStats } = weedjsPostFunctions(['writePhysicsStats'], env);
+  return { env, reads, stats: env.statsF32, writePhysicsStats };
 }
 
-test('lean physics step still calls writePhysicsStats so load counts publish', () => {
-  const src = readSrc('src/box2d/weedjsPost.js');
-  const needle = 'if (!collectDetailedStats) {\n      syncBodies(entityCount);';
-  const lean = src.slice(src.indexOf(needle));
-  const write = lean.indexOf('writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);');
-  const ret = lean.indexOf('return;');
-  assert.ok(write >= 0 && ret >= 0 && write < ret);
-});
-
-test('physics writes BODY_COUNT / AWAKE / MOVED before the detailed-stats gate', () => {
-  const src = readSrc('src/box2d/weedjsPost.js');
-  const fn = src.slice(src.indexOf('function writePhysicsStats'));
-  const body = fn.indexOf('statsF32[PS.BODY_COUNT]');
-  const awake = fn.indexOf('statsF32[PS.AWAKE_COUNT]');
-  const moved = fn.indexOf('statsF32[PS.BODY_MOVED_COUNT]');
-  const gate = fn.indexOf('if (!collectDetailedStats) return;');
-  assert.ok(body >= 0 && awake >= 0 && moved >= 0 && gate >= 0);
-  assert.ok(body < gate && awake < gate && moved < gate);
-  assert.match(fn.slice(0, gate), /if \(!statsF32\) return;/);
-});
-
-test('particle writes PARTICLES_STAMPED, ACTIVE_BULLETS, and ACTIVE_DECORATIONS before the detailed-stats gate', () => {
-  const block = reportBlock(readSrc('src/workers/particleWorker.js'), 'reportFPS() {');
-  const stamped = block.indexOf('PARTICLE_STATS.PARTICLES_STAMPED');
-  const bullets = block.indexOf('PARTICLE_STATS.ACTIVE_BULLETS');
-  const decos = block.indexOf('PARTICLE_STATS.ACTIVE_DECORATIONS');
-  const gate = block.indexOf('if (!this.collectDetailedStats) return;');
-  assert.ok(stamped >= 0 && bullets >= 0 && decos >= 0 && gate >= 0);
-  assert.ok(stamped < gate && bullets < gate && decos < gate);
-});
-
-test('physics writes HEAP_USED_KB before the detailed-stats gate', () => {
-  const src = readSrc('src/box2d/weedjsPost.js');
-  const fn = src.slice(src.indexOf('function writePhysicsStats'));
-  const heap = fn.indexOf('statsF32[PS.HEAP_USED_KB]');
-  const gate = fn.indexOf('if (!collectDetailedStats) return;');
-  assert.ok(heap >= 0 && gate >= 0 && heap < gate);
+test('a lean physics step (detailed stats off) publishes BODY_COUNT, AWAKE_COUNT, BODY_MOVED_COUNT and HEAP_USED_KB', () => {
+  const p = physicsStats(false);
+  const calls = [];
+  Object.assign(p.env, { latencyI32: null, hostEntityCount: 7, hostSubSteps: 4, hostDt: 0, hostSteps: 1 });
+  // The step as shipped, its other parts stand-ins that note their call; its stats write the real one.
+  const { weedjsDoStep } = weedjsPostFunctions(['weedjsDoStep', 'doStep'], p.env, calls);
+  p.env.writePhysicsStats = (...args) => {
+    calls.push('writePhysicsStats');
+    p.writePhysicsStats(...args);
+  };
+  weedjsDoStep(1 / 60, 4, 1);
+  assert.ok(calls.includes('stepWorld'), 'the world stepped');
+  assert.equal(calls.at(-1), 'writePhysicsStats', 'the lean step ends with the stats write');
+  assert.deepEqual(
+    [p.stats[PS.BODY_COUNT], p.stats[PS.AWAKE_COUNT], p.stats[PS.BODY_MOVED_COUNT], p.stats[PS.HEAP_USED_KB]],
+    [7, 5, 3, 2048],
+  );
+  assert.equal(p.stats[PS.JOINT_COUNT], -1, 'a detailed stat stays behind the gate');
+  const detailed = physicsStats(true);
+  detailed.writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
+  assert.equal(detailed.stats[PS.JOINT_COUNT], 2, 'and is written with the detailed stats on');
+  assert.equal(detailed.stats[PS.BODY_COUNT], 7);
 });
 
 test('physics reads mallinfo, the awake count and the moved list once per stats write (BM-4)', () => {
-  // The detailed block used to read all three again after the always-on block had written them;
-  // mallinfo walks every chunk under the heap lock.
-  const src = readSrc('src/box2d/weedjsPost.js');
-  const start = src.indexOf('function writePhysicsStats');
-  const fn = src.slice(start, src.indexOf('\n  function ', start + 1));
-  const count = (needle) => fn.split(needle).length - 1;
-  assert.equal(count('weedjsHeapBytesUsed()'), 1);
-  assert.equal(count('_getAwakeBodyCount('), 1);
-  assert.equal(count('getMovedBodiesViews()'), 1);
-  // N-71: and mallinfo only every HEAP_READ_STEPS writes, the last figure published in between.
-  const read = fn.indexOf('weedjsHeapBytesUsed()');
-  const cadence = fn.indexOf('if (--stepsUntilHeapRead <= 0) {');
-  assert.ok(cadence >= 0 && cadence < read && read < fn.indexOf('}', cadence));
-  assert.match(src, /const HEAP_READ_STEPS = \d+;/);
+  // The detailed block used to read all three again after the always-on block had written them; mallinfo walks every
+  // chunk under the heap lock.
+  const p = physicsStats(true);
+  p.writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
+  assert.deepEqual(p.reads, { heap: 1, awake: 1, moved: 1 });
+  // N-71: mallinfo only every HEAP_READ_STEPS writes, the last figure published in between.
+  p.env.weedjsHeapBytesUsed = () => (p.reads.heap++, 4096 * 1024);
+  for (let k = 1; k < 5; k++) {
+    p.writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    assert.equal(p.stats[PS.HEAP_USED_KB], 2048, `write ${k + 1}: the last figure`);
+  }
+  assert.equal(p.reads.heap, 1);
+  p.writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
+  assert.equal(p.reads.heap, 2, 'read again on the sixth write');
+  assert.equal(p.stats[PS.HEAP_USED_KB], 4096);
+  assert.deepEqual([p.reads.awake, p.reads.moved], [6, 6]);
 });
 
-test('preRender writes VISIBLE_ENTITIES before the detailed-stats gate', () => {
-  const block = reportBlock(readSrc('src/workers/preRenderWorker.js'), 'reportFPS() {');
-  const visible = block.indexOf('PRE_RENDER_STATS.VISIBLE_ENTITIES');
-  const gate = block.indexOf('if (!this.collectDetailedStats) return;');
-  assert.ok(visible >= 0 && gate >= 0 && visible < gate);
+/** A copy of a loaded worker with zeroed stats, detailed stats off; `detail` a slot written only behind the gate. */
+async function leanReport(file, key, schema, fields, detail) {
+  const w = cloneWorker(await loadWorker(file, key));
+  w.stats = new Float32Array(schema.STRIDE_FLOATS).fill(-1);
+  w.collectDetailedStats = false;
+  Object.assign(w, fields);
+  w.reportFPS();
+  assert.equal(w.stats[detail], -1, `${file}: a detailed stat stays behind the gate`);
+  return w.stats;
+}
+
+test('misc writes ACTIVE_BULLETS and ACTIVE_DECORATIONS with the detailed stats off, and no decal stat', async () => {
+  const saved = DecorationPool.activeDecorationsData;
+  DecorationPool.activeDecorationsData = Int32Array.of(41);
+  try {
+    const stats = await leanReport('miscWorker.js', 'miscWorker', MISC_STATS, { activeBulletsData: Int32Array.of(12) }, MISC_STATS.ACTIVE_ENTITIES);
+    assert.equal(stats[MISC_STATS.ACTIVE_BULLETS], 12);
+    assert.equal(stats[MISC_STATS.ACTIVE_DECORATIONS], 41);
+  } finally {
+    DecorationPool.activeDecorationsData = saved;
+  }
+  // DX-GPUDECALS (decals drawn on the GPU): this worker stamps no decals, so it publishes none of the stamp stats the
+  // renderer owns now.
+  assert.deepEqual(Object.keys(MISC_STATS).filter((k) => /STAMPED|DECAL_/.test(k)), []);
 });
 
-test('logic writes ENTITIES_PROCESSED before the detailed-stats gate', () => {
-  const block = reportBlock(readSrc('src/workers/logicWorker.js'), 'reportFPS() {');
-  const ents = block.indexOf('LOGIC_STATS.ENTITIES_PROCESSED');
-  const gate = block.indexOf('if (!this.collectDetailedStats) return;');
-  assert.ok(ents >= 0 && gate >= 0 && ents < gate);
+test('preRender writes VISIBLE_ENTITIES with the detailed stats off', async () => {
+  const stats = await leanReport('preRenderWorker.js', 'preRenderWorker', PRE_RENDER_STATS,
+    { skippedFramesThisFrame: 0, visibleEntitiesCount: 321 }, PRE_RENDER_STATS.VISIBLE_PARTICLES);
+  assert.equal(stats[PRE_RENDER_STATS.VISIBLE_ENTITIES], 321);
 });
 
-test('spatial writes NEIGHBORS_REUSED before the detailed-stats gate', () => {
-  const block = reportBlock(readSrc('src/workers/spatialWorker.js'), 'reportFPS() {');
-  const reused = block.indexOf('SPATIAL_STATS.NEIGHBORS_REUSED');
-  const gate = block.indexOf('if (!this.collectDetailedStats) return;');
-  assert.ok(reused >= 0 && gate >= 0 && reused < gate);
+test('logic writes ENTITIES_PROCESSED with the detailed stats off', async () => {
+  const stats = await leanReport('logicWorker.js', 'logicWorker', LOGIC_STATS, { entitiesProcessedThisFrame: 654 }, LOGIC_STATS.SYSTEMS_EXECUTED);
+  assert.equal(stats[LOGIC_STATS.ENTITIES_PROCESSED], 654);
+});
+
+test('spatial writes NEIGHBORS_REUSED with the detailed stats off', async () => {
+  const stats = await leanReport('spatialWorker.js', 'spatialWorker', SPATIAL_STATS, { neighborsReusedThisFrame: 987 }, SPATIAL_STATS.NEIGHBOR_CHECKS);
+  assert.equal(stats[SPATIAL_STATS.NEIGHBORS_REUSED], 987);
 });
 
 test('scoreboard load gate fails when ACTIVE_DECORATIONS median is 0', async () => {
@@ -196,7 +224,6 @@ test('explainHit names both sides and the 3% rule for a slower physics step', as
 });
 
 test('the renderer writes VISIBLE_PARTICLES with the detailed stats off: what the particle layers drew', async () => {
-  const { cloneWorker, loadWorker } = await import('../bench/workerHarness.mjs');
   const { RENDERER_STATS } = await import('../../src/util/workersUtils.js');
   const px = cloneWorker(await loadWorker('pixiWorker.js', 'pixiRenderer'));
   const stats = new Float32Array(64).fill(-1);

@@ -1,25 +1,14 @@
 // DX-GUARDS C1: a config key the engine does not read does nothing, and a misspelt one used to be ignored in silence.
-// The scene names each one at load, once, with the key it may have meant.
+// The scene names each one at load, once, with the key it may have meant. That every key the engine's source reads is a
+// known key is the lint's (weed/known-config-keys, eslint.config.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import * as DEFAULTS from '../../src/util/configDefaults.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Scene } from '../../src/core/scene.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
-import {
-  ANY,
-  NAMED,
-  SCENE_CONFIG_SCHEMA,
-  keyDistance,
-  unknownConfigKeys,
-  unknownConfigKeyText,
-} from '../../src/util/configKeys.js';
-
-const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src');
+import { keyDistance, unknownConfigKeys, unknownConfigKeyText } from '../../src/util/configKeys.js';
 
 function warningsOf(fn) {
   const saved = console.warn;
@@ -93,26 +82,6 @@ test('every default is a known key', () => {
   };
   const config = { ...DEFAULTS.SCENE_DEFAULTS, ...JSON.parse(JSON.stringify(sections)), layers: { fx: { ...DEFAULTS.LAYER_DEFAULTS } } };
   assert.deepEqual(unknownConfigKeys(config), []);
-});
-
-test('every config.<section>.<key> the engine reads is a known key', () => {
-  const unknown = [];
-  for (const name of readdirSync(srcDir, { recursive: true })) {
-    if (typeof name !== 'string' || !name.endsWith('.js') || name.includes('vendor')) continue;
-    const src = readFileSync(path.join(srcDir, name), 'utf8');
-    for (const [section, node] of Object.entries(SCENE_CONFIG_SCHEMA)) {
-      if (node === true || node === ANY || node[NAMED]) continue;
-      const direct = new RegExp(String.raw`\b(?:config|sceneConfig|_config)\??\.` + section + String.raw`\??\.(\w+)`, 'g');
-      for (const m of src.matchAll(direct)) if (!Object.hasOwn(node, m[1])) unknown.push(`${name}: ${section}.${m[1]}`);
-      const alias = new RegExp(String.raw`(?:const|let|var)\s+(\w+)\s*=\s*(?:this\.)?(?:config|sceneConfig|_config|data\.config|scene\.config)\??\.` + section + String.raw`\s*(?:\|\||\?\?|;|,|\)|$)`, 'gm');
-      for (const a of src.matchAll(alias)) {
-        for (const m of src.matchAll(new RegExp(String.raw`\b` + a[1] + String.raw`\??\.(\w+)`, 'g'))) {
-          if (!Object.hasOwn(node, m[1])) unknown.push(`${name}: ${section}.${m[1]} (as ${a[1]})`);
-        }
-      }
-    }
-  }
-  assert.deepEqual(unknown, [], 'add the key to src/util/configKeys.js (or give it a default)');
 });
 
 test('keyDistance counts a swap of two letters as one, and ignores case', () => {

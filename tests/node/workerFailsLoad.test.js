@@ -62,7 +62,7 @@ test.afterEach(() => {
 });
 
 test('a worker whose module does not load ends the load', async () => {
-  for (const name of ['logic1', 'spatial0', 'renderer', 'particle', 'preRender']) {
+  for (const name of ['logic1', 'spatial0', 'renderer', 'misc', 'preRender']) {
     const { scene, worker } = await bootedScene();
     assert.equal(await outcome(scene), 'waiting');
     // What the browser sends for a module that is not there: an event with no message.

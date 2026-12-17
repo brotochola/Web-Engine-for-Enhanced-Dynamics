@@ -4,7 +4,7 @@
  * syncLiquidFunParticlesToSharedBuffers right before x/y get overwritten with
  * this step's new values) - they feed preRender.interpolation 'interpolate'
  * (configDefaults.js PRE_RENDER_DEFAULTS.interpolation). This SAB is single-buffered (overwritten in place every
- * step) unlike poseDataA/B, so px/py are a real snapshot, not a second buffer.
+ * step) unlike the pose ring's slots, so px/py are a real snapshot, not a second buffer.
  *
  * alpha = WASM life-fade (1→0 when fadeToAlpha0). baseAlpha = emit opacity
  * (never overwritten by sync). rqAlpha = alpha * baseAlpha.

@@ -10,30 +10,34 @@ import { DecorationMarks } from './decorationMarks.js';
 
 const NOT_IN_GRID = -1;
 
-/**
- * E-179c: the words of the decoration pool's list header (its lock's buffer, a cache line) past the lock: how many times
- * the active list changed (spawns, despawns, a clear) and how many times a world-owned decoration moved, so a reader
- * can tell a frame that changed neither. Readers take -1 where the header has no room for them.
- */
-export const DECORATION_LIST_EPOCH = 1;
-export const DECORATION_MOVE_EPOCH = 2;
+// The decoration pool's list header: its lock's buffer, 16 Int32 words on one cache line. Word 0 is the lock; the words
+// below, and 5 (faces in use, decorationPool.js). Words 1, 2, 6 and 7 held the list, move, sway and edge epochs of the
+// misc worker's passes (gone with DX-GPUDECO) and are free.
+
 /**
  * N-141: the largest reach (px, rounded up) any decoration of the pool has had from its position to the farthest
- * corner of its sprite (its anchor, scale and draw offset), since the last despawnAll. The particle worker pads the
- * decorations' screen test with it, so a large one is kept while any part of it shows.
+ * corner of its sprite (its anchor, scale and draw offset), since the last despawnAll. The decorations' cull pads the
+ * view with it, so a large one is kept while any part of it shows.
  */
 export const DECORATION_MAX_REACH = 3;
 /**
  * E-334: how many decorations the active list holds with a parent (spawned attached, not yet despawned), changed under
- * the list's lock with the list. The particle worker skips the attached pass when it reads 0.
+ * the list's lock with the list: 0 says no decoration is attached.
  */
 export const DECORATION_ATTACHED_COUNT = 4;
 /**
- * E-650: how many times a world-owned decoration's move took it into the grid from outside it or out of it (its cell
- * went from none to one or back). The particle worker's list of the decorations outside the grid changes only then: a
- * move inside the grid leaves it as it was.
+ * DX-GPUDECO (contract C3): moves (+1) each time an entity's attached count (DecorationPool._attachedDecorationCount)
+ * goes from 0 to 1 or drops to 0, after the count is written: the entities that have attached decorations changed.
+ * Pre-render's list of the parents changes only then; it builds it again when it reads a new value.
  */
-export const DECORATION_EDGE_EPOCH = 7;
+export const DECORATION_PARENTS_EPOCH = 8;
+/**
+ * DX-GPUDECO (contract C3): the largest reach (px, rounded up) an attached decoration has had from its parent's position
+ * since the last despawnAll: its |local| plus its own reach (DecorationPool.decorationReach), raised as
+ * DECORATION_MAX_REACH is, at spawn and whenever its local, size, anchor or offset changes. Pre-render grows a parent's
+ * cull by it.
+ */
+export const DECORATION_ATTACHED_REACH = 9;
 
 export class DecorationSpatial {
   static cellSize = 0;
@@ -55,8 +59,6 @@ export class DecorationSpatial {
   static cellOf = null;
   /** @type {Int32Array|null} */
   static _lock = null;
-  /** @type {Int32Array|null} E-179c: the pool's list header (DECORATION_MOVE_EPOCH counts the moves), when it has room. */
-  static _epochs = null;
 
   /**
    * @param {Object} buffers
@@ -230,12 +232,6 @@ export class DecorationSpatial {
     this.cellOf[decoIdx] = NOT_IN_GRID;
   }
 
-  /** E-179c: one more move in the list header, after the position is written (a reader that saw the old count runs again). */
-  static _countMove() {
-    const e = this._epochs;
-    if (e !== null) Atomics.add(e, DECORATION_MOVE_EPOCH, 1);
-  }
-
   /**
    * Update world position arrays then re-index (same cell = no list surgery).
    * @param {number} decoIdx
@@ -247,7 +243,6 @@ export class DecorationSpatial {
       if (DecorationComponent.x) {
         DecorationComponent.x[decoIdx] = x;
         DecorationComponent.y[decoIdx] = y;
-        this._countMove();
         DecorationMarks.mark(decoIdx);
       }
       return;
@@ -258,18 +253,12 @@ export class DecorationSpatial {
     try {
       DecorationComponent.x[decoIdx] = x;
       DecorationComponent.y[decoIdx] = y;
-      this._countMove();
       DecorationMarks.mark(decoIdx);
 
       const newCell = this.getCellIndex(x, y);
       const oldCell = this.cellOf[decoIdx];
 
       if (oldCell === newCell) return;
-      // E-650: in or out of the grid, before the reader can see the cell change (it holds this lock to walk the cells).
-      if ((oldCell === NOT_IN_GRID) !== (newCell < 0)) {
-        const e = this._epochs;
-        if (e !== null && e.length > DECORATION_EDGE_EPOCH) Atomics.add(e, DECORATION_EDGE_EPOCH, 1);
-      }
 
       if (oldCell !== NOT_IN_GRID) {
         this._removeUnlocked(decoIdx);

@@ -108,33 +108,32 @@ test('B-12: an empty drain does not count an overrun', { concurrency: false }, (
   assert.equal(overflowOf(sab), 0, 'a clean drain must stay quiet');
 });
 
-test('B-11: bumpBodyGeneration invalidates both pose buffers', { concurrency: false }, () => {
+test('B-11: bumpBodyGeneration invalidates every pose buffer of the ring', { concurrency: false }, () => {
   const capacity = 4;
   const poseBytes = capacity * 16;
-  const poseA = new SharedArrayBuffer(poseBytes);
-  const poseB = new SharedArrayBuffer(poseBytes);
+  const ring = [0, 1, 2, 3].map(() => new SharedArrayBuffer(poseBytes));
 
   bindBodySyncBuffers({
     bodyDirtyFlags: new SharedArrayBuffer(capacity * 4),
     bodyDirtyWords: new SharedArrayBuffer(8),
     bodyGeneration: new SharedArrayBuffer(capacity * 4),
     bodyGenEpoch: new SharedArrayBuffer(4),
-    poseDataA: poseA,
-    poseDataB: poseB,
+    poseData: ring,
+    poseDataByte: [0, 0, 0, 0],
   });
 
   const rotCAt = (sab) => new Float32Array(sab, capacity * 8, capacity);
   const rotSAt = (sab) => new Float32Array(sab, capacity * 12, capacity);
 
-  // Publish a live rotation for slot 2 in both buffers, as a prior life would.
-  for (const sab of [poseA, poseB]) {
+  // Publish a live rotation for slot 2 in every buffer, as a prior life would.
+  for (const sab of ring) {
     rotCAt(sab)[2] = 1;
     rotSAt(sab)[2] = 0;
   }
 
   bumpBodyGeneration(2);
 
-  for (const [name, sab] of [['A', poseA], ['B', poseB]]) {
+  for (const [name, sab] of ring.map((sab, i) => ['ABCD'[i], sab])) {
     assert.equal(rotCAt(sab)[2], 0, `pose ${name} must be invalidated`);
     assert.equal(rotSAt(sab)[2], 0, `pose ${name} rotS must be invalidated`);
   }
@@ -154,8 +153,8 @@ test('B-11: a shorter first pose buffer does not skip the longer second', { conc
     bodyDirtyWords: new SharedArrayBuffer(8),
     bodyGeneration: new SharedArrayBuffer(genCap * 4),
     bodyGenEpoch: new SharedArrayBuffer(4),
-    poseDataA: poseA,
-    poseDataB: poseB,
+    poseData: [poseA, poseB],
+    poseDataByte: [0, 0],
   });
 
   const rotC = new Float32Array(poseB, capB * 8, capB);

@@ -1,7 +1,8 @@
 // Kernel: the engine's cross-thread list locks (N-669), through their own code: SharedAtomicPool.acquireSpinLock /
 // releaseSpinLock (the joints' list lock) and DecorationSpatial._lockSpatial / _unlockSpatial (the decoration grid's,
-// which the particle worker takes once a row each frame). Imports src/; patches nothing, so it runs on both sides of a
-// change to the locks.
+// which the misc worker takes once a row each frame), and the seqlock writers' claims: writeTextureUpload (a layer
+// texture's change record, logic workers) and the sim clock's Time._lockSim / _unlockSim (the main frame's step, a
+// scale set). Imports src/; patches nothing, so it runs on both sides of a change to the locks.
 //
 //   node tests/bench/spinLockMicrobench.mjs
 //   node tests/bench/spinLockMicrobench.mjs --output tests/results/spin-lock/kernel.json
@@ -9,6 +10,7 @@
 //
 // Cases:
 // - uncontended (pool, spatial): one thread takes and lets go of a free lock; ops = pairs a second.
+// - uncontended seqlock writers (texture upload, sim clock): one thread's whole write, claim to release.
 // - contended: `--threads` worker_threads (default twice the logical CPUs: more threads than cores) each take the pool
 //   lock `--rounds` times; inside it a plain (not atomic) counter goes up by one and a little work runs (about a
 //   microsecond). The counter must come out exactly threads x rounds. Reports the wall time, the process's CPU time and
@@ -24,6 +26,8 @@ import { fileURLToPath } from 'node:url';
 
 import { SharedAtomicPool } from '../../src/core/sharedAtomicPool.js';
 import { DecorationSpatial } from '../../src/core/decorationSpatial.js';
+import { TEXTURE_UPLOAD_INTS, writeTextureUpload } from '../../src/core/layerTextureUpload.js';
+import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { isCli, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 
 const CPUS = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
@@ -55,6 +59,18 @@ function pairsSpatial(n) {
   for (let i = 0; i < n; i++) {
     DecorationSpatial._lockSpatial();
     DecorationSpatial._unlockSpatial();
+  }
+}
+
+/** One writer's rectangle into a texture's change record (claim, union, release), as Layer.updateTexture does. */
+function writesTextureUpload(view, n) {
+  for (let i = 0; i < n; i++) writeTextureUpload(view, i & 63, 3, 4, 5, 256, 256, 0, 0);
+}
+
+function pairsSimClock(n) {
+  for (let i = 0; i < n; i++) {
+    Time._lockSim();
+    Time._unlockSim();
   }
 }
 
@@ -208,7 +224,20 @@ export async function main(argv = process.argv.slice(2)) {
     warmup: 200000,
     reps: 9,
   });
-  for (const key of ['uncontendedPool', 'uncontendedSpatial']) {
+  const uploadView = new Int32Array(new SharedArrayBuffer(TEXTURE_UPLOAD_INTS * 4));
+  cases.uncontendedTextureUpload = timeIt(
+    'seqlock writer uncontended: writeTextureUpload (claim + union + release)',
+    (n) => writesTextureUpload(uploadView, n),
+    { iterations: 200000, warmup: 200000, reps: 9 },
+  );
+  Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
+  cases.uncontendedSimClock = timeIt('seqlock writer uncontended: sim clock (_lockSim + _unlockSim)', (n) => pairsSimClock(n), {
+    iterations: 200000,
+    warmup: 200000,
+    reps: 9,
+  });
+  Time.unbind();
+  for (const key of ['uncontendedPool', 'uncontendedSpatial', 'uncontendedTextureUpload', 'uncontendedSimClock']) {
     const c = cases[key];
     c.nsPerPair = (c.ms * 1e6) / c.iterations;
     console.log(`  ${key}: ${c.nsPerPair.toFixed(2)} ns a pair`);

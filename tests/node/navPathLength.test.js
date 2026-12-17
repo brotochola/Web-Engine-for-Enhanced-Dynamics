@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { NavGrid } from '../../src/core/navGrid.js';
 
 /**
- * B-07. The A* reconstruction loop in particleWorker filled its scratch buffer
+ * B-07. The A* reconstruction loop in miscWorker filled its scratch buffer
  * exactly, then appended the origin cell unconditionally:
  *
  *   while (current !== fromCell && pathLength < scratch.pathResult.length) {

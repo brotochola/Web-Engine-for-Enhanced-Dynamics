@@ -432,7 +432,8 @@ export async function recordInWorker({ ms, mode }) {
   const seqBytes = new Map(); // a timed submit's place -> bytes written to buffers and textures since the submit before it
   // The worker's side: each frame's first and last submit (performance.now), and each onSubmittedWorkDone asked (by the
   // frame pacer after a drawn frame) with the frame it was asked in and when it resolved. The pacer lets a tick draw
-  // once the frame before last is done: a drawn frame's reaction is its first submit less that frame's resolution.
+  // once the frame drawn FRAMES_IN_FLIGHT frames back is done: a drawn frame's reaction is its first submit less that
+  // frame's resolution.
   const cpuSubmits = new Map(); // frame -> { first, last }
   const doneCalls = []; // { frame, at }
   const jobsOf = (frame) => {
@@ -1132,8 +1133,10 @@ export async function recordInWorker({ ms, mode }) {
       const v = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
       return v.length ? [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1].map((q) => v[Math.min(v.length - 1, Math.floor(q * v.length))]) : [];
     };
-    // The worker's side of the drawn frames (any, timed or not): from the frame before last's work reported done to the
-    // frame's first submit (the pacer's reaction), and from its first submit to its last.
+    // The worker's side of the drawn frames (any, timed or not): from the work of the frame the pacer waited on (the one
+    // drawn FRAMES_IN_FLIGHT frames back, gpuFramePacer.js: its fence slots' count) reported done to the frame's first
+    // submit (the pacer's reaction), and from its first submit to its last.
+    const inFlight = px?._framePacer?._fences?.length || 3;
     const drawnList = [...drawnFrames].sort((a, b) => a - b);
     const doneAt = new Map();
     for (const d of doneCalls) if (!doneAt.has(d.frame)) doneAt.set(d.frame, d.at);
@@ -1143,8 +1146,8 @@ export async function recordInWorker({ ms, mode }) {
       const c = cpuSubmits.get(drawnList[i]);
       if (c === undefined) continue;
       recordMs.push(c.last - c.first);
-      if (i >= 2) {
-        const at = doneAt.get(drawnList[i - 2]);
+      if (i >= inFlight) {
+        const at = doneAt.get(drawnList[i - inFlight]);
         if (at !== undefined && Number.isFinite(at)) reactMs.push(c.first - at);
       }
     }

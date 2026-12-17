@@ -118,7 +118,7 @@ export async function setupAdobeEmit(seed = 0xad0be) {
       renderQueueLayout: m.layout,
       renderQueue: {
         maxItems: MAX_ITEMS,
-        sync: new SharedArrayBuffer(8),
+        sync: new SharedArrayBuffer(12),
         dataA: m.buffer,
         dataAByte: m.layout.queueAByte,
         dataB: m.buffer,

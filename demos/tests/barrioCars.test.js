@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PICTURE_FLOOR_SCALE, PICTURE_HEIGHT_SCALE, frontSeen, pointOnScreen, screenFootprint, turnBack } from '../buenosAiresScene/carGeometry.js';
+import { PICTURE_FLOOR_SCALE, PICTURE_HEIGHT_SCALE, frontSeen, inDrawnFrame, pointOnScreen, screenFootprint, turnBack } from '../buenosAiresScene/carGeometry.js';
 import { POLICE_DRIVING_MINIMUM, POLICE_SHEET, WRECK_SHEET, chooseCarSheets } from '../buenosAiresScene/carModels.js';
 import { CARS } from '../img/autos/index.js';
 import { CAR_LAMPS } from '../img/autos/lamps.js';
@@ -26,6 +26,24 @@ test('a point hung in the car\'s frame lands where its picture draws it, whateve
         assert.ok(Math.abs(x - (39 * c - side * s)) < 1e-9, `heading ${theta}, side ${side}: x`);
         assert.ok(Math.abs(y - (PICTURE_FLOOR_SCALE * (39 * s + side * c) - PICTURE_HEIGHT_SCALE * 11)) < 1e-9, `heading ${theta}, side ${side}: y`);
       }
+    }
+  }
+});
+
+test('a glow hung from a car lands on its lamp on a mirrored frame too: the car\'s drawn scale is divided out (DX-GPUDECO)', () => {
+  const lamp = { x: 0, y: 0 };
+  const hung = { x: 0, y: 0 };
+  // The car's sprite as drawn: a plain frame, a mirrored one (DirectionalSprite's flip: scaleX -1), and a scaled mirror.
+  for (const [scaleX, scaleY] of [[1, 1], [-1, 1], [-0.8, 1.25]]) {
+    for (let deg = -175; deg <= 180; deg += 5) {
+      pointOnScreen(deg * DEG, 39, -10, 0, lamp);
+      hung.x = lamp.x;
+      hung.y = lamp.y;
+      inDrawnFrame(hung, scaleX, scaleY);
+      // What the engine draws for a decoration that does not turn with its parent (decorationGpuSway.js
+      // decoAttachedPose): its local place times the parent's drawn scale.
+      assert.ok(Math.abs(hung.x * scaleX - lamp.x) < 1e-9, `scale ${scaleX}, heading ${deg}: x`);
+      assert.ok(Math.abs(hung.y * scaleY - lamp.y) < 1e-9, `scale ${scaleX}, heading ${deg}: y`);
     }
   }
 });

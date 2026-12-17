@@ -4,7 +4,6 @@
  * (`gpuTexture` + `textureViews` cache).
  */
 const RGBA32_BYTES = 16;
-const RGBA8_BYTES = 4;
 
 let _padBuf = null;
 /** The bind group cache ids pinGpuTexture gives Pixi's BindGroupSystem: negative, Pixi's own count from 1 up. */
@@ -59,47 +58,6 @@ export function writeRgba32Float(renderer, source, data, width, height, label, c
     upload,
     { bytesPerRow, rowsPerImage: height },
     { width, height }
-  );
-}
-
-/**
- * E-552: the array texture behind a '2d-array' source: `layers` of `px` x `px` rgba8unorm texels (src/render/pixi/decalTiles.js).
- */
-export function createDecalArrayTexture(renderer, source, px, layers) {
-  const device = renderer?.gpu?.device;
-  if (!device || !source || px < 1 || layers < 1) return;
-  const gpuTex = device.createTexture({
-    label: 'weed-decal-tiles',
-    size: { width: px, height: px, depthOrArrayLayers: layers },
-    format: 'rgba8unorm',
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-  });
-  pinGpuTexture(renderer, source, gpuTex);
-}
-
-/** E-552, E-270: `data` (px x px rgba8unorm a layer) into `layers` layers from `layer` on of the source's array texture. */
-export function writeRgba8Layers(renderer, source, data, px, layer, layers) {
-  const device = renderer?.gpu?.device;
-  const gpuTex = source?._gpuData?.[renderer?.uid]?.gpuTexture;
-  if (!device || !gpuTex || !data || px < 1) return;
-  device.queue.writeTexture(
-    { texture: gpuTex, origin: { x: 0, y: 0, z: layer } },
-    data,
-    { bytesPerRow: px * RGBA8_BYTES, rowsPerImage: px },
-    { width: px, height: px, depthOrArrayLayers: layers }
-  );
-}
-
-/** E-202b: `data` (w x h rgba8unorm, rows one after another) into layer `layer` of the source's array texture at (x, y). */
-export function writeRgba8Rect(renderer, source, data, layer, x, y, w, h) {
-  const device = renderer?.gpu?.device;
-  const gpuTex = source?._gpuData?.[renderer?.uid]?.gpuTexture;
-  if (!device || !gpuTex || !data || w < 1 || h < 1) return;
-  device.queue.writeTexture(
-    { texture: gpuTex, origin: { x, y, z: layer } },
-    data,
-    { bytesPerRow: w * RGBA8_BYTES, rowsPerImage: h },
-    { width: w, height: h, depthOrArrayLayers: 1 }
   );
 }
 

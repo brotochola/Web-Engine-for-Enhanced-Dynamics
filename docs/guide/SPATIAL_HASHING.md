@@ -245,7 +245,7 @@ memory is one value per entity per output asked for (8 bytes a slot for `nearest
 
 Spatial neighbor lists are **visual-range only**. Static/sleeping pairs are not filtered out of `neighborData` for collision anymore — Box2D owns contacts and sleep.
 
-**Cell sleeping today:** `particleWorker` writes `Grid.cellSleepingData` from `RigidBody.sleeping` (a cell is sleeping when every occupant is sleeping or static; empty cells are marked awake). Production `spatialWorker` does **not** skip grid rebuild or neighbor search based on those flags — see the sleep-neighborhood campaign report for experimental hyps. Debug overlays can draw sleeping cells.
+**Cell sleeping today:** `miscWorker` writes `Grid.cellSleepingData` from `RigidBody.sleeping` (a cell is sleeping when every occupant is sleeping or static; empty cells are marked awake). Production `spatialWorker` does **not** skip grid rebuild or neighbor search based on those flags — see the sleep-neighborhood campaign report for experimental hyps. Debug overlays can draw sleeping cells.
 
 ---
 

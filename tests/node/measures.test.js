@@ -92,6 +92,13 @@ test('a scene worker of a measure: its VMs\' own differences, whether they agree
   }
 });
 
+test('a measure of a revision before the misc worker\'s rename (its worker \'particle\') pairs with today\'s', () => {
+  const vms = { v1: { machine: 'linux', cpu: 'Xeon' } };
+  const measure = (worker, ms) => ({ file: worker, vms, scenes: { boids: { workers: { [worker]: { v1: { a: [ms], b: [ms], framesA: [480], framesB: [480] } } } } } });
+  const [row] = compareScenes(measure('particle', 1), 'b', measure('misc', 2), 'b');
+  assert.deepEqual([row.worker, row.x, row.y], ['misc', 1, 2]);
+});
+
 test('scaling curves kept as a one-sided measure: a scene a load, each worker once, and compared on side b only', () => {
   const vm = { id: 'pc-1', machine: 'pc', cpu: 'Ryzen, GTX', threads: 16, node: 'v22', v8: '12' };
   const curve = (ms) => ({ scene: 'S', knob: 'n', points: [

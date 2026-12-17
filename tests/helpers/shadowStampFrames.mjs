@@ -1,13 +1,14 @@
 // The shadow stamp's test frames (tests/node/shadowStampWasm.test.js, shadowStampF32.test.js): the
-// render-queue memory the scene builds, with the sun rows and the stamp output on the GPU queue's region and
-// the scratch in the stamp regions, and random frames built to reach every branch of stampLightRange. The rows are
-// keyed caster rows, as pre-render writes them and as the queue holds them (GPU_KEYED_CASTER_FLOATS into
+// render-queue memory the scene builds, with the sun rows and the stamp output in a light slot (LW-3: they left the
+// GPU queue) and the scratch in the stamp regions, and random frames built to reach every branch of stampLightRange. The rows are
+// keyed caster rows, as pre-render writes them and as the slot holds them (GPU_KEYED_CASTER_FLOATS into
 // GPU_KEYED_STAMP_FLOATS, the light after the seventh float).
 import assert from 'node:assert/strict';
 
 import {
-  GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps,
+  GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, computeGpuQueueBufferSize, gpuQueueCaps,
 } from '../../src/render/gpuQueueLayout.js';
+import { computeLightSlotBytes, createLightSlotViews } from '../../src/render/lightSlots.js';
 import { computeBufferSize } from '../../src/render/renderQueueLayout.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { bindShadowStamp } from '../../src/render/shadowStampClient.js';
@@ -35,9 +36,9 @@ export async function setup(opts = {}) {
   const lighting = { enabled: true, shadows: true, maxShadowCastingLights: LIGHTS, maxShadowsPerLight: 64, maxShadowsPerEntity: PER_ENTITY, maxLights: 64 };
   const caps = gpuQueueCaps(MAX, opts.allPairs ? { ...lighting, maxShadowsPerLight: 0, maxShadowsPerEntity: 0 } : lighting);
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), null,
-    { maxSun: caps.maxSun, maxPerEntity: PER_ENTITY, maxLights: LIGHTS });
-  assert.ok(m?.layout.stamp);
-  const dst = createGpuQueueViews(m.buffer, caps, m.layout.gpuAByte);
+    { maxSun: caps.maxSun, maxPerEntity: PER_ENTITY, maxLights: LIGHTS, lightSlotBytes: computeLightSlotBytes(caps) });
+  assert.ok(m?.layout.stamp && m.layout.lightSlots);
+  const dst = createLightSlotViews(m.buffer, caps, m.layout.lightSlots.aByte);
   const b = await bindShadowStamp(m.memory, m.layout.stamp);
   // The JS scratch as pre-render sizes it (_ensureStampScratch and the init's caps).
   const scratch = {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { bootPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
 
 // N-81. A frame at a time scale of 0 (a game's hitstop, the editor's held world) steps nothing, and the physics host
 // skipped it whole: what logic spawned, despawned, teleported or joined in it reached Box2D only at the next step, so
@@ -8,7 +9,7 @@ import { readFileSync } from 'node:fs';
 // runs weedjsPost.js's weedjsSyncPaused on such a frame: what a step does around stepping, with no step. These run the
 // host's manual step, its paused frame and the paused sync as shipped, against stand-ins that record the calls.
 
-const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
 
 function block(src, name) {
@@ -30,7 +31,7 @@ function functionSource(source, name) {
   throw new Error(`${name} has no end`);
 }
 
-/** The host's stepOnce and its paused frame, with a time scale and stand-ins for the two weedjsPost entries. */
+/** The host's stepOnce and its paused frame, with a time scale and a bridge of stand-ins for the two weedjsPost entries. */
 function hostFrame(timeScale) {
   const calls = [];
   const state = { box2dReady: true, frameNumber: 0, settings: { subStepCount: 4 }, stats: null, _inStep: false };
@@ -41,8 +42,10 @@ function hostFrame(timeScale) {
     function readTimeScale() { return ${timeScale}; }
     function splitFrameDt(dt) { return { dt: dt, steps: 1 }; }
     function writeFPS() {}
-    function weedjsDoStep(dt) { calls.push('step ' + dt.toFixed(4) + (state._inStep ? ' in step' : '')); }
-    function weedjsSyncPaused() { calls.push('sync paused' + (state._inStep ? ' in step' : '')); }
+    var post = {
+      weedjsDoStep(dt) { calls.push('step ' + dt.toFixed(4) + (state._inStep ? ' in step' : '')); },
+      weedjsSyncPaused() { calls.push('sync paused' + (state._inStep ? ' in step' : '')); },
+    };
     ${block(host, 'paused-frame')}
     ${functionSource(host, 'stepOnce')}
     return stepOnce;`,
@@ -60,14 +63,25 @@ test('a frame at a time scale of 0 syncs the paused world; a running frame steps
   assert.deepEqual(running.calls, ['step 0.0167 in step'], 'a running frame steps, with no paused sync');
 });
 
-test("the host's frame loop syncs the paused world when the scaled dt is 0", () => {
-  const loop = functionSource(host, 'gameLoop');
-  assert.match(
-    loop,
-    /if \(dt > 0\) \{[\s\S]*?weedjsDoStep\([\s\S]*?\} else \{\s*syncPausedFrame\(\);\s*\}/,
-    'gameLoop steps when the scaled dt is above 0 and syncs the paused world otherwise',
-  );
-  assert.match(post, /globalThis\.weedjsSyncPaused = weedjsSyncPaused;/);
+test("the host's frame loop syncs the paused world when the scaled dt is 0, and steps a running one", () => {
+  // The physics worker booted whole at a time scale; 'start' runs one frame of its loop.
+  const frame = (clockScale) => {
+    const { context, send, posted } = bootPhysicsWorker({ clockScale });
+    assert.equal(typeof context.weedjsSyncPaused, 'function', 'weedjsPost.js hands the host its paused sync');
+    const calls = [];
+    for (const name of ['weedjsSyncPaused', 'weedjsDoStep']) {
+      const shipped = context[name];
+      context[name] = (...args) => {
+        calls.push(name);
+        return shipped(...args);
+      };
+    }
+    send({ msg: 'start' });
+    assert.deepEqual(posted.filter((m) => m.msg === 'error'), [], 'the frame ran through');
+    return calls;
+  };
+  assert.deepEqual(frame(0), ['weedjsSyncPaused']);
+  assert.deepEqual(frame(1), ['weedjsDoStep']);
 });
 
 /** weedjsSyncPaused as shipped; `changes` gives what syncBodies, drainCommands, syncJoints and childLinksLive return. */

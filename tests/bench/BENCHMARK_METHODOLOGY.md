@@ -71,7 +71,7 @@ both sides from one save of a battle (E-210), so the two measure the same moment
 | `--query-a <q>`, `--query-b <q>` | Scene parameters for one side only. Without `--hyp-rev` both sides then run the `--vs` worktree: one build, a runtime switch the only difference. |
 | `--js-flags-a`, `--js-flags-b` | V8 flags for one side (one build, the installed Chrome on both sides). |
 | `--override <file>=<copy>` | Without `--vs`: side A is the working tree with those files swapped for the copies. |
-| `--owner <kind>` | The worker kind the claim is about (`spatial`, `preRender`, `pixi`, `physics`, `logic`, `particle`), `presented` for the frame rate, or a load key for a throughput (`FLOWFIELDS_COMPUTED`). |
+| `--owner <kind>` | The worker kind the claim is about (`spatial`, `preRender`, `pixi`, `physics`, `logic`, `misc`), `presented` for the frame rate, or a load key for a throughput (`FLOWFIELDS_COMPUTED`). |
 | `--pairs <n>` | Pairs to run (default 4). |
 | `--append` | Add pairs to an existing sitting of that name; refused when the tree changed since its first pairs. |
 | `--early` | Stop after 2 pairs when the result is unmistakable (twice the bars in both pairs, or every judged kind within ±2 %); else run the rest of `--pairs`. |

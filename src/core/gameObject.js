@@ -24,7 +24,7 @@ import {
   awakeAt,
   sendSpawnedMotion,
 } from '../components/rigidBody.js';
-import { poseMovedAt, positionAt, rotationAt, rotationCSAt } from '../components/transform.js';
+import { poseXMovedAt, poseYMovedAt, positionAt, rotationAt, rotationCSAt } from '../components/transform.js';
 import {
   enterSpawnHere,
   leaveSpawnHere,
@@ -136,8 +136,8 @@ import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 // E-474: the setters' hot reads as module consts, not imports. TurboFan folds a module const (and the typed arrays its
 // class holds); an import is a cell it loads and hole-checks at each use (R-1222: setXFromArgs, before E-459, did 6 cell
 // loads, 6 hole checks, 2 map checks and 2 pointer decodes). Only exporters outside this module's import cycle can be
-// aliased (importAliases.test.js): RigidBody, SpriteRenderer and MeshRenderer are in it. See HOW_WE_MEASURE, "Imports in
-// hot code".
+// aliased (the lint's weed/safe-import-alias): RigidBody, SpriteRenderer and MeshRenderer are in it. See
+// HOW_WE_MEASURE, "Imports in hot code".
 const Transform = TransformImport;
 const staticSceneryChangedAt = staticSceneryChangedAtImport;
 const isCommandRingBound = isCommandRingBoundImport;
@@ -231,11 +231,7 @@ function addDecorationAt(i, who, texture, localX, localY, scaleX, scaleY, zIndex
     texture,
     ...extra,
   });
-  if (decoIndex < 0) return -1;
-  if (!DecorationPool.pushAttached(i, decoIndex)) {
-    DecorationPool.despawn(decoIndex);
-    return -1;
-  }
+  // DX-GPUDECO: the spawn lists it in the entity's attachment row itself (-1 when another thread filled the row since).
   return decoIndex;
 }
 
@@ -666,8 +662,8 @@ export function relinkRestoredChild(i, hadParent) {
   }
 }
 
-// set x and set y: Transform's poseMovedAt (the static scenery counter, a body's SET_TRANSFORM unless in its spawn
-// here: SST-20; a child's pose put back), called straight: a wrapper between them took the caller's inlining budget.
+// set x and set y: Transform's poseXMovedAt and poseYMovedAt (the static scenery counter, a body's SET_TRANSFORM unless
+// in its spawn here: SST-20; a child's pose put back), called straight: a wrapper between them took the caller's inlining budget.
 
 /**
  * N-218: whether any entity has a parent (transform.parent). The pose writes read Transform.parent[i] only then: at
@@ -1717,7 +1713,7 @@ export class GameObject {
     const col = Transform.x;
     if (col[i] !== Math.fround(value)) {
       col[i] = value;
-      poseMovedAt(i, this._componentBits);
+      poseXMovedAt(i, this._componentBits);
     }
   }
 
@@ -1732,7 +1728,7 @@ export class GameObject {
     const col = Transform.y;
     if (col[i] !== Math.fround(value)) {
       col[i] = value;
-      poseMovedAt(i, this._componentBits);
+      poseYMovedAt(i, this._componentBits);
     }
   }
 
@@ -1792,7 +1788,7 @@ export class GameObject {
       const col = B.vx;
       if (col[i] !== fround(value)) {
         col[i] = value;
-        B._velocityStored(i);
+        B._vxStored(i);
       }
     }
   }
@@ -1809,7 +1805,7 @@ export class GameObject {
       const col = B.vy;
       if (col[i] !== fround(value)) {
         col[i] = value;
-        B._velocityStored(i);
+        B._vyStored(i);
       }
     }
   }
@@ -1900,7 +1896,7 @@ export class GameObject {
   /**
    * Fill out with heading axes for entity index (zero alloc if out reused).
    * @param {number} index
-   * @param {{ angle?: number, frontX?: number, frontY?: number, rightX?: number, rightY?: number }} out
+   * @param {{ frontX?: number, frontY?: number, rightX?: number, rightY?: number }} out
    * @returns {typeof out}
    */
   static getHeadingAxes(index, out) {
@@ -2772,7 +2768,7 @@ export class GameObject {
   }
 
   /**
-   * Attach a visual-only decoration to this entity (DecorationPool; resolved in particle_worker).
+   * Attach a visual-only decoration to this entity (DecorationPool; resolved in misc_worker).
    * @param {string} texture - bigAtlas texture name
    * @param {number} localX
    * @param {number} localY
@@ -3221,6 +3217,18 @@ export class GameObject {
   onTweenEnd(slot) {}
 
   /**
+   * DX-QUERYHOOK: the answer to a query this entity asked a frame before with Box2d.queryAABBNextFrame,
+   * overlapCircleNextFrame, castRayClosestNextFrame, castRayAllNextFrame, LiquidFun.queryAABBNextFrame or
+   * rayCastNextFrame. Runs on the logic worker that asked, before the ticks; none after a despawn. Override it.
+   * @param {number} requestId - the id the request gave, as it gave it
+   * @param {number} count - the hits in `hits`
+   * @param {{ index: Int32Array, fraction: Float32Array, x: Float32Array, y: Float32Array }} hits - the worker's own,
+   *   reused by every answer (read them during the call): the entities (LiquidFun's: the particles), and for the rays
+   *   where each hit along the ray (0..1) and its point
+   */
+  onPhysicsQuery(requestId, count, hits) {}
+
+  /**
    * A play-once animation finished, on screen or off: a spritesheet animation
    * (setAnimation(name, false)) or an Adobe clip played without loop, once its last frame
    * has had its time. Runs on the logic worker that ticks the entity, after the ticks.
@@ -3467,6 +3475,9 @@ export class GameObject {
       }
       // N-507: a new life of the slot, reserved until its setup below (or its owner's, when it goes to another worker).
       Messages.reserveGeneration(i);
+      // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
+      // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
+      DecorationPool.clearAttachedAndDespawnAll(i);
     }
 
     // The slot's instance, made on its first use (E-209)

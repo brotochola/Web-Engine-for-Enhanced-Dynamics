@@ -16,6 +16,9 @@ import { SETTER_ARGS as SETTER_ARGSImport, SETTER_ARGS64 as SETTER_ARGS64Import 
 import { HAS_BODY as HAS_BODYImport, classNameOfType } from '../core/entityTypes.js';
 import { warnOnce } from '../util/dxWarn.js';
 import {
+  enqueueAdjustVelocity as enqueueAdjustVelocityImport,
+  enqueueApplyAngularImpulse as enqueueApplyAngularImpulseImport,
+  enqueueApplyImpulse as enqueueApplyImpulseImport,
   enqueueSetAngularVelocity as enqueueSetAngularVelocityImport,
   enqueueSetAwake as enqueueSetAwakeImport,
   enqueueSetFixedRotation as enqueueSetFixedRotationImport,
@@ -25,15 +28,19 @@ import {
   isCommandRingBound as isCommandRingBoundImport,
 } from '../box2d/box2dCommandRing.js';
 import { onSceneReset } from '../util/sceneReset.js';
+import { RIGID_BODY_COLUMNS } from './rigidBodyLayout.js';
 
 // E-474: the setters' imports as module consts, which TurboFan folds (an import is a cell it loads and hole-checks at
 // each use). This module is in gameObject.js's import cycle (it imports utils.js, which imports gameObject.js); these
-// exporters are not (importAliases.test.js).
+// exporters are not (the lint's weed/safe-import-alias).
 const Transform = TransformImport;
 const componentBitsAt = componentBitsAtImport;
 const SETTER_ARGS = SETTER_ARGSImport;
 const SETTER_ARGS64 = SETTER_ARGS64Import;
 const HAS_BODY = HAS_BODYImport;
+const enqueueAdjustVelocity = enqueueAdjustVelocityImport;
+const enqueueApplyAngularImpulse = enqueueApplyAngularImpulseImport;
+const enqueueApplyImpulse = enqueueApplyImpulseImport;
 const enqueueSetAngularVelocity = enqueueSetAngularVelocityImport;
 const enqueueSetAwake = enqueueSetAwakeImport;
 const enqueueSetFixedRotation = enqueueSetFixedRotationImport;
@@ -65,43 +72,8 @@ export class RigidBody extends Component {
   // do not read this.vx on that path (a null-check here would tax the default); speed is zeros there
   // (bindWeedPoseFields). speed (px/s) is sqrt(vx² + vy²), which Box2D writes with the velocities when a registered
   // type sets deriveSpeed (E-353), and 0 otherwise.
-  static ARRAY_SCHEMA = {
-    active: Uint8Array, // 0 = entity doesn't have this component, 1 = active
-    static: Uint8Array, // 0 = dynamic, 1 = static, 2 = static because the collider is a chain
-
-    ax: Float32Array,
-    ay: Float32Array,
-
-    // Previous pose (physics writes each step before world.step)
-    px: Float32Array,
-    py: Float32Array,
-    pRotation: Float32Array,
-
-    // Angular acceleration (rad/s²) for this step: physics applies torque =
-    // angularAccel × inertia (mass for a body without inertia; N-4).
-    angularAccel: Float32Array,
-
-    // Mass properties
-    mass: Float32Array,
-    invMass: Float32Array,
-    inertia: Float32Array,
-    invInertia: Float32Array,
-
-    // Damping (Box2D body linearDamping / angularDamping)
-    linearDamping: Float32Array,
-    angularDamping: Float32Array,
-
-    /** 1 = lock Box2D angular DOF (motionLocks.angularZ); sprite stays upright */
-    fixedRotation: Uint8Array,
-
-    // Linear sleep speed (length units/s ≈ px/s). 0 = Box2D default
-    sleepThreshold: Float32Array,
-
-    // DX-KINEMATIC: 1 = a kinematic body. It moves by its velocity alone (setVelocity, angularVelocity,
-    // moveKinematicTo): forces, gravity and contacts do not move it, and it pushes the dynamic bodies it meets. Static
-    // and kinematic exclude each other (the last one set wins). Appended: physicsHostImpl.js mirrors this schema.
-    kinematic: Uint8Array,
-  };
+  // rigidBodyLayout.js's columns (the physics host binds the same), in an object of its own.
+  static ARRAY_SCHEMA = { ...RIGID_BODY_COLUMNS };
 
   static clearArrays() {
     super.clearArrays();
@@ -445,14 +417,12 @@ export class RigidBody extends Component {
    * @param {number} [atY]
    */
   static applyImpulse(index, ix, iy, atX, atY) {
-    const ring = globalThis.Box2dCommandRing;
-    if (ring && ring.isCommandRingBound()) ring.enqueueApplyImpulse(index, ix, iy, atX, atY);
+    if (isCommandRingBound()) enqueueApplyImpulse(index, ix, iy, atX, atY);
   }
 
   /** One spin kick on the next physics step. @param {number} index @param {number} impulse */
   static applyAngularImpulse(index, impulse) {
-    const ring = globalThis.Box2dCommandRing;
-    if (ring && ring.isCommandRingBound()) ring.enqueueApplyAngularImpulse(index, impulse);
+    if (isCommandRingBound()) enqueueApplyAngularImpulse(index, impulse);
   }
 
   // ─── Motion and body settings by index (E-533) ───────────────────────────
@@ -478,14 +448,19 @@ export class RigidBody extends Component {
   }
 
   /**
-   * E-470: what follows set vx or set vy once the setter stored a new value in its column (the compare and the store
-   * are the setter's own, as set x's): the body's velocity to Box2D. A static, so the setter calls it through the
-   * class it already holds (a module function took a bundle's import slot more). Ints only.
+   * E-470: what follows set vx once the setter stored a new value in its column (the compare and the store are the
+   * setter's own, as set x's): that axis to Box2D. A static, so the setter calls it through the class it already holds
+   * (a module function took a bundle's import slot more). Ints only. R-2869: the other axis goes as NaN (the body's):
+   * read back from its column, which a running step overwrites, it undid that step's gravity on vy.
    * @param {number} i
    */
-  static _velocityStored(i) {
-    const B = RigidBodyClass;
-    if (isCommandRingBound()) enqueueSetVelocity(i, B.vx[i], B.vy[i]);
+  static _vxStored(i) {
+    if (isCommandRingBound()) enqueueSetVelocity(i, RigidBodyClass.vx[i], NaN);
+  }
+
+  /** E-470: set vy's, as _vxStored. @param {number} i */
+  static _vyStored(i) {
+    if (isCommandRingBound()) enqueueSetVelocity(i, NaN, RigidBodyClass.vy[i]);
   }
 
   /** E-470: what follows set angularVelocity once the setter stored a new value in its column. @param {number} i */
@@ -702,7 +677,8 @@ export function vxAt(i, bits) {
   const B = RigidBodyClass;
   if (B.vx[i] === vx) return;
   B.vx[i] = vx;
-  if (isCommandRingBound()) enqueueSetVelocity(i, vx, B.vy[i]);
+  // R-2869: NaN, the body's vy (see _vxStored).
+  if (isCommandRingBound()) enqueueSetVelocity(i, vx, NaN);
 }
 
 /** set vy's work, the velocity in SETTER_ARGS[0]. @param {number} i @param {number} bits */
@@ -712,7 +688,7 @@ export function vyAt(i, bits) {
   const B = RigidBodyClass;
   if (B.vy[i] === vy) return;
   B.vy[i] = vy;
-  if (isCommandRingBound()) enqueueSetVelocity(i, B.vx[i], vy);
+  if (isCommandRingBound()) enqueueSetVelocity(i, NaN, vy);
 }
 
 /** set angularVelocity's work, the velocity in SETTER_ARGS[0]. @param {number} i @param {number} bits */
@@ -760,7 +736,8 @@ export function addVelocityAt(i, bits) {
   const vy = RigidBodyClass.vy;
   vx[i] += dvx;
   vy[i] += dvy;
-  if (isCommandRingBound()) enqueueSetVelocity(i, vx[i], vy[i]);
+  // R-2869: the kick goes as a change to the body's velocity: the columns' sum is of a velocity a running step overwrites.
+  if (isCommandRingBound()) enqueueAdjustVelocity(i, dvx, dvy, 1);
 }
 
 /** scaleVelocity's work, the factor in SETTER_ARGS64[0]. @param {number} i @param {number} bits */
@@ -771,7 +748,7 @@ export function scaleVelocityAt(i, bits) {
   const vy = RigidBodyClass.vy;
   vx[i] *= factor;
   vy[i] *= factor;
-  if (isCommandRingBound()) enqueueSetVelocity(i, vx[i], vy[i]);
+  if (isCommandRingBound()) enqueueAdjustVelocity(i, 0, 0, factor);
 }
 
 /**

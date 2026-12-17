@@ -18,7 +18,7 @@ test('a scene change puts back every engine module\'s state, but what KEPT names
   const { resetEngineModules } = namespaces.get('src/util/engineModuleReset.js');
   // The kept workers (workerPool.js KEPT_WORKER_SCRIPTS), all in this realm: the logic worker last, as its next instance
   // binds itself to gameObject.js when it is made and another worker's reset would clear that here.
-  const workers = ['spatialWorker', 'particleWorker', 'preRenderWorker', 'pixiRenderer', 'logicWorker'].map((key) => globalThis.self[key]);
+  const workers = ['spatialWorker', 'miscWorker', 'preRenderWorker', 'lightingWorker', 'pixiRenderer', 'logicWorker'].map((key) => globalThis.self[key]);
   const asked = new Set();
   let result;
   try {

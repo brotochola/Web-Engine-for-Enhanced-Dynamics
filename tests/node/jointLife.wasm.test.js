@@ -6,6 +6,7 @@
 // two entities still counted as joined.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { Joint } from '../../src/core/joint.js';
@@ -26,7 +27,6 @@ const MAX_JOINTS = 4;
 const CH = { x: 0, y: 1, w: 5, rotC: 6, rotS: 7 };
 
 const read = (path) => readFileSync(new URL(`../../src/box2d/${path}`, import.meta.url), 'utf8');
-const apiSource = read('physicsApi.js');
 const post = read('weedjsPost.js');
 
 function slice(from, to) {
@@ -40,7 +40,7 @@ function slice(from, to) {
 function makeWorld() {
   const { memory, fn } = instantiateBox2dWasm(['update_motor_joint', 'create_prismatic_joint_local'], { pages: 1024 });
   const Module = { cwrap: (name) => fn(name), HEAPF32: new Float32Array(memory.buffer) };
-  const { PhysicsWorld } = new Function('Module', `${apiSource}\nreturn createPhysicsApi(Module);`)(Module);
+  const { PhysicsWorld } = createPhysicsApi(Module);
   const world = new PhysicsWorld(0, 0, { lengthUnitsPerMeter: 1, numberOfPhysicsWorkers: 1 });
   world.enableSleeping(false);
   world.bindBuffers(64, MAX_JOINTS);

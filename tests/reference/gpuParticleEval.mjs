@@ -14,7 +14,7 @@
 
 import { applyParticleEase } from '../../src/util/particleTween.js';
 import {
-  GPU_FLAG, GPU_FLIGHT, GPU_FLOOR, GPU_FRAME_MS, GPU_REC, GPU_STAMP_HOLD_FRAMES,
+  GPU_FLAG, GPU_FLIGHT, GPU_FLOOR, GPU_FRAME_MS, GPU_REC,
 } from '../../src/util/gpuParticleLayout.js';
 
 const _f = new Float32Array(1);
@@ -110,6 +110,39 @@ function lerpRgb(from, to, e) {
 
 const STILL = { growth: 0, fade: 0 };
 
+/** The most frames the landing pass walks a life (gpuParticleLandings.js): 2^23, where a frame count is a whole float. */
+const LANDING_FRAMES_MOST = 8388608;
+
+/**
+ * DX-GPUDECALS: where and when the particle at `base` stays on the floor (stayOnTheFloor), as the landing pass works it
+ * out (gpuParticleLandings.js landingVertex): the frame after it comes to rest, if that is within its life. `at`: ms on
+ * its ring's epoch, Infinity where it does not land.
+ * @param {Float32Array} rec
+ * @param {number} base
+ * @param {object} [out]
+ * @returns {{ at: number, x: number, y: number }}
+ */
+export function gpuLanding(rec, base, out = {}) {
+  out.at = Infinity;
+  out.x = 0;
+  out.y = 0;
+  const bits = floatBits(rec[base + GPU_REC.EASES_T]);
+  if ((bits & GPU_FLAG.HEIGHTED) === 0) return out;
+  const life = rec[base + GPU_REC.LIFE];
+  const t = Math.min(life / GPU_FRAME_MS, LANDING_FRAMES_MOST);
+  const d = rec[base + GPU_REC.DRAG];
+  const g = rec[base + GPU_REC.GRAVITY];
+  const z0 = rec[base + GPU_REC.Z0];
+  const vz = rec[base + GPU_REC.VZ];
+  if (!(gpuTravel(z0, vz, -g, d, t) <= 0 || (g < 0 && vz < 0))) return out;
+  const walk = floorWalk(t, z0, vz, g, d, floatBits(rec[base + GPU_REC.FLOOR_T]));
+  if (!(walk.rest >= 0 && (t - walk.rest + 1) * GPU_FRAME_MS < life)) return out;
+  out.at = rec[base + GPU_REC.BIRTH] + (t - walk.rest + 1) * GPU_FRAME_MS;
+  out.x = rec[base + GPU_REC.X0] + rec[base + GPU_REC.VX] * walk.run;
+  out.y = rec[base + GPU_REC.Y0] + rec[base + GPU_REC.VY] * walk.run;
+  return out;
+}
+
 /**
  * Evaluate the record at `base` (a float index into `rec`) at `nowMs` on its ring's epoch.
  * @param {Float32Array} rec
@@ -119,11 +152,14 @@ const STILL = { growth: 0, fade: 0 };
  * @param {number} [heightScaleY=1] the camera's: screen px a px of height rises (y is drawn z times it higher)
  * @param {{ growth: number, fade: number }} [towards] a camera that height points at: how much larger and fainter a px
  *   of it makes the particle
+ * @param {number|null} [stamped] DX-GPUDECALS: the renderer's last frame (ms on the epoch): a particle that stays on the
+ *   floor is gone once a frame up to it stamped its landing (gpuLanding), a frame of 60 Hz before `nowMs` by default;
+ *   -Infinity, never; null, particle.decals off: it leaves as one that despawns
  * @returns {{ alive: boolean, x: number, y: number, groundY: number, z: number, rest: number, bounced: number,
  *   scaleX: number, scaleY: number, alpha: number, tint: number, rotation: number, frame: number, textureId: number }}
  *   rest: the frames since it came to rest on the floor, -1 before
  */
-export function evaluateGpuParticle(rec, base, nowMs, out = {}, heightScaleY = 1, towards = STILL) {
+export function evaluateGpuParticle(rec, base, nowMs, out = {}, heightScaleY = 1, towards = STILL, stamped = nowMs - GPU_FRAME_MS) {
   const birth = rec[base + GPU_REC.BIRTH];
   const life = rec[base + GPU_REC.LIFE];
   let ageMs = nowMs - birth;
@@ -160,11 +196,12 @@ export function evaluateGpuParticle(rec, base, nowMs, out = {}, heightScaleY = 1
       if (floorBits & GPU_FLOOR.DESPAWN) {
         drawn = 1;
       } else if (floorBits & GPU_FLOOR.STAY) {
-        drawn = 1 + GPU_STAMP_HOLD_FRAMES;
+        drawn = stamped === null ? 1 : GPU_FLIGHT.NEVER;
         if (walk.rest >= 0) {
           ageMs = landed;
           lp = ageMs / life;
           alphaLp = lp;
+          if (stamped !== null && birth + (t - walk.rest + 1) * GPU_FRAME_MS <= stamped) drawn = 0;
         }
       } else if (fade > 0) {
         drawn = fade;

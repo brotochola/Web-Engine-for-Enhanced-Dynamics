@@ -14,7 +14,8 @@ const HEIGHT = 720;
 /** The layers of a renderer whose camera is `camera`, with two batches that keep the view they were given. */
 function layersOf(camera = {}) {
   const worker = {
-    canvasWidth: WIDTH, canvasHeight: HEIGHT, _renderZoom: 1, _renderCameraX: 0, _renderCameraY: 0, _renderCameraRot: 0, ...camera,
+    canvasWidth: WIDTH, canvasHeight: HEIGHT, _renderZoom: 1, _renderCameraX: 0, _renderCameraY: 0, _renderCameraRot: 0,
+    _queueParticleClock: NaN, ...camera,
   };
   const layers = new PixiParticleLayers(worker);
   const views = [];

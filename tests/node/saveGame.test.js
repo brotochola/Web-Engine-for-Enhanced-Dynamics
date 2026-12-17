@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SAVE_MAGIC,
@@ -86,8 +86,8 @@ test('a serializable class can leave some of its entities out of a save (N-5)', 
   assert.equal(shouldSaveEntity(Chunk, 2, { active }), true);
 });
 
-test('SAVE_FORMAT_VERSION is 11 (N-546: the .lpc columns and z of v0.18.0; DX-ONEPATH decision 2: u16 sprite ids; N-303 CR-33: META without the layout hint; N-329: the sim clock; N-314: decal tiles deflated; E-539: entities by columns)', () => {
-  assert.equal(SAVE_FORMAT_VERSION, 11);
+test('SAVE_FORMAT_VERSION is 12 (DX-GPUDECALS: decal tiles premultiplied, read back from the GPU; N-546: the .lpc columns and z of v0.18.0; DX-ONEPATH decision 2: u16 sprite ids; N-303 CR-33: META without the layout hint; N-329: the sim clock; N-314: decal tiles deflated; E-539: entities by columns)', () => {
+  assert.equal(SAVE_FORMAT_VERSION, 12);
 });
 
 test('binary uncompressed roundtrip', () => {
@@ -95,7 +95,7 @@ test('binary uncompressed roundtrip', () => {
   const bytes = encodeSaveUncompressed(payload);
   const decoded = decodeSaveUncompressed(bytes);
   assert.equal(decoded.magic, SAVE_MAGIC);
-  assert.equal(decoded.formatVersion, 11);
+  assert.equal(decoded.formatVersion, 12);
   assert.equal(decoded.sceneName, 'TestScene');
   assert.equal(decoded.entities.length, 1);
   assert.deepEqual([...decoded.entities[0].indices], [7]);
@@ -115,7 +115,7 @@ test('binary deflate roundtrip', async () => {
   assert.ok(compressed.byteLength > 0);
   const decoded = await decodeSave(compressed);
   assert.equal(decoded.entities[0].typeName, 'A');
-  assert.equal(decoded.formatVersion, 11);
+  assert.equal(decoded.formatVersion, 12);
 });
 
 test('applyEntitySaveRestore writes a row of SoA fields', () => {
@@ -146,10 +146,12 @@ test('decode rejects wrong format version', () => {
   const bad = good.slice();
   const magicLen = new TextEncoder().encode(SAVE_MAGIC).length;
   new DataView(bad.buffer, bad.byteOffset, bad.byteLength).setUint32(magicLen, 2, true);
-  assert.throws(() => decodeSaveUncompressed(bad), /this save is format 2; this build loads format 11 only/);
-  // N-546: format 10 (v0.17.0 and v0.18.0) is an older format: rejected, saying so.
+  assert.throws(() => decodeSaveUncompressed(bad), /this save is format 2; this build loads format 12 only/);
+  // DX-GPUDECALS: format 11 (straight-alpha decal tiles) and 10 (v0.17.0) are older formats: rejected, saying so.
+  new DataView(bad.buffer, bad.byteOffset, bad.byteLength).setUint32(magicLen, 11, true);
+  assert.throws(() => decodeSaveUncompressed(bad), /this save is format 11; this build loads format 12 only \(a save made by another build/);
   new DataView(bad.buffer, bad.byteOffset, bad.byteLength).setUint32(magicLen, 10, true);
-  assert.throws(() => decodeSaveUncompressed(bad), /this save is format 10; this build loads format 11 only \(a save made by another build/);
+  assert.throws(() => decodeSaveUncompressed(bad), /this save is format 10; this build loads format 12 only \(a save made by another build/);
 });
 
 test('isEntityClassSerializable own false wins over ancestor true', () => {
@@ -186,7 +188,7 @@ test('joints + entityIndex binary roundtrip', () => {
   });
   const bytes = encodeSaveUncompressed(payload);
   const decoded = decodeSaveUncompressed(bytes);
-  assert.equal(decoded.formatVersion, 11);
+  assert.equal(decoded.formatVersion, 12);
   assert.deepEqual([...decoded.entities[0].indices], [7]);
   assert.equal(decoded.joints.length, 1);
   assert.equal(decoded.joints[0].entityA, 7);
@@ -299,81 +301,75 @@ test('a payload can be loaded as often as a game likes: the physics worker gets 
   assert.deepEqual(checkpoint, liquidFun());
 });
 
-test('decal pack/apply: deflated tiles (N-314) and raw ones, through the binary codec', async () => {
-  const { Decal } = await import('../../src/core/decal.js');
 
-  const emptyScene = { config: { particle: { decals: false } }, buffers: {} };
-  assert.equal(await Decal.packSnapshot(emptyScene), null);
+/** A tile of the floor: every pixel one colour, premultiplied RGBA8. */
+function floorTile(bytesPerTile, rgba) {
+  const tile = new Uint8Array(bytesPerTile);
+  for (let i = 0; i < bytesPerTile; i += 4) tile.set(rgba, i);
+  return tile;
+}
 
-  const tilesX = 2;
-  const tilesY = 2;
-  const tilePixelSize = 4;
-  const bytesPerTile = tilePixelSize * tilePixelSize * 4;
-  const totalTiles = tilesX * tilesY;
-  const rgbaSab = new SharedArrayBuffer(totalTiles * bytesPerTile);
-  const dirtySab = new SharedArrayBuffer(totalTiles);
-  const rgba = new Uint8ClampedArray(rgbaSab);
-  const tile1 = 1 * bytesPerTile;
-  rgba[tile1] = 200;
-  rgba[tile1 + 1] = 10;
-  rgba[tile1 + 2] = 10;
-  rgba[tile1 + 3] = 255;
-
-  const scene = {
-    config: {
-      particle: {
-        decals: true,
-        decalsTileSize: 256,
-        decalsTilePixelSize: tilePixelSize,
-      },
-    },
-    buffers: { decalsTilesRGBA: rgbaSab, decalsTilesDirty: dirtySab, decalsTilesRect: new SharedArrayBuffer(totalTiles * 4) },
+/** A scene as Decal's snapshots see it: its decal settings, the tile grid and the Pixi worker's handle. */
+function decalScene(renderer, { tilesX = 2, tilesY = 2, tilePixelSize = 4 } = {}) {
+  return {
+    config: { particle: { decals: true, decalsTileSize: 256, decalsTilePixelSize: tilePixelSize } },
+    workers: { renderer },
     decalsTilesX: tilesX,
     decalsTilesY: tilesY,
-    decalsTotalTiles: totalTiles,
+    decalsTotalTiles: tilesX * tilesY,
   };
+}
+
+test('decal pack/apply: the used tiles read back from the Pixi worker (empty ones left out), deflated (N-314) or raw, premultiplied, through the binary codec', async () => {
+  const { Decal } = await import('../../src/core/decal.js');
+  const { fakeDecalRenderer } = await import('../helpers/fakeDecalRenderer.mjs');
+
+  assert.equal(await Decal.packSnapshot({ config: { particle: { decals: false } }, workers: {} }), null, 'decals off');
+  assert.equal(await Decal.packSnapshot({ config: { particle: { decals: true } }, workers: {} }), null, 'no Pixi worker');
+
+  const tilePixelSize = 4;
+  const bytesPerTile = tilePixelSize * tilePixelSize * 4;
+  const tile1 = floorTile(bytesPerTile, [200, 10, 10, 255]);
+  const floor = fakeDecalRenderer({
+    tilePixelSize,
+    // Tile 2 was stamped and wiped (every alpha 0): the readback leaves it out, so the save does.
+    tiles: new Map([[1, tile1], [2, new Uint8Array(bytesPerTile)]]),
+  });
+  const scene = decalScene(floor.port);
 
   const packed = await Decal.packSnapshot(scene);
   assert.ok(packed);
-  assert.equal(packed.tiles.length, 1);
+  assert.deepEqual(floor.received.map((m) => m.msg), ['decalReadback']);
+  assert.equal(floor.port.listenerCount, 0, 'no listener is left on the worker');
+  assert.equal(packed.premultiplied, true);
+  assert.deepEqual([packed.tilesX, packed.tilesY, packed.tilePixelSize, packed.tileSize], [2, 2, tilePixelSize, 256]);
+  assert.equal(packed.tiles.length, 1, 'the empty tile is not saved');
   assert.equal(packed.tiles[0].i, 1);
   assert.equal(packed.tiles[0].fmt, 'deflate');
   assert.ok(packed.tiles[0].bytes instanceof Uint8Array);
 
-  const rgbaSab2 = new SharedArrayBuffer(totalTiles * bytesPerTile);
-  const dirtySab2 = new SharedArrayBuffer(totalTiles);
-  const rectSab2 = new SharedArrayBuffer(totalTiles * 4);
-  const scene2 = {
-    config: {
-      particle: {
-        decals: true,
-        decalsTileSize: 256,
-        decalsTilePixelSize: tilePixelSize,
-      },
-    },
-    buffers: { decalsTilesRGBA: rgbaSab2, decalsTilesDirty: dirtySab2, decalsTilesRect: rectSab2 },
-    decalsTilesX: tilesX,
-    decalsTilesY: tilesY,
-    decalsTotalTiles: totalTiles,
-  };
-
-  const result = await Decal.applySnapshot(scene2, packed);
-  assert.equal(result.ok, true);
-  assert.equal(result.restored, 1);
-  const out = new Uint8ClampedArray(rgbaSab2);
-  assert.equal(out[tile1], 200);
-  assert.equal(out[tile1 + 3], 255);
-  assert.equal(new Uint8Array(dirtySab2)[1], 1);
-  assert.equal(new Int32Array(rectSab2)[1], -1, 'E-202b: a loaded tile goes up whole');
+  // The load: a new floor takes the tiles, as the pages' upload gives them slots.
+  const floor2 = fakeDecalRenderer({ tilePixelSize });
+  const result = await Decal.applySnapshot(decalScene(floor2.port), packed);
+  assert.deepEqual(result, { ok: true, restored: 1 });
+  assert.equal(floor2.received[0].msg, 'decalUpload');
+  assert.deepEqual([...floor2.received[0].indices], [1]);
+  assert.deepEqual([...floor2.state.tiles.keys()], [1]);
+  assert.deepEqual([...floor2.state.tiles.get(1)], [...tile1], 'the tile comes back byte for byte');
+  assert.equal(floor2.port.listenerCount, 0);
 
   const decoded = decodeSaveUncompressed(
     encodeSaveUncompressed(samplePayload({ entities: [], camera: null, decals: packed }))
   );
+  assert.equal(decoded.decals.premultiplied, true, 'a stored save says so: format 12 holds nothing else');
   assert.equal(decoded.decals.tiles[0].i, 1);
   assert.equal(decoded.decals.tiles[0].fmt, 'deflate');
   assert.deepEqual([...decoded.decals.tiles[0].bytes], [...packed.tiles[0].bytes]);
+  const floor3 = fakeDecalRenderer({ tilePixelSize });
+  assert.equal((await Decal.applySnapshot(decalScene(floor3.port), decoded.decals)).restored, 1);
+  assert.deepEqual([...floor3.state.tiles.get(1)], [...tile1]);
 
-  // A save kept in memory: the tile's RGBA bytes as they are.
+  // A save kept in memory: the tile's bytes as they came.
   const raw = await Decal.packSnapshot(scene, { compress: false });
   assert.equal(raw.tiles[0].fmt, 'raw');
   const rawDecoded = decodeSaveUncompressed(
@@ -383,4 +379,76 @@ test('decal pack/apply: deflated tiles (N-314) and raw ones, through the binary 
   assert.ok(rawDecoded.decals.tiles[0].bytes instanceof Uint8Array);
   assert.equal(rawDecoded.decals.tiles[0].bytes[0], 200);
   assert.equal(rawDecoded.decals.tiles[0].bytes.byteLength, bytesPerTile);
+  const floor4 = fakeDecalRenderer({ tilePixelSize });
+  assert.equal((await Decal.applySnapshot(decalScene(floor4.port), raw)).restored, 1);
+  assert.deepEqual([...floor4.state.tiles.get(1)], [...tile1]);
+});
+
+test('decal pack: an empty floor saves no decals, a failed readback throws, a silent worker times out', async () => {
+  const { Decal } = await import('../../src/core/decal.js');
+  const { fakeDecalRenderer } = await import('../helpers/fakeDecalRenderer.mjs');
+  const tilePixelSize = 4;
+
+  const blank = fakeDecalRenderer({ tilePixelSize, tiles: new Map([[0, new Uint8Array(64)]]) });
+  assert.equal(await Decal.packSnapshot(decalScene(blank.port)), null, 'nothing stamped');
+
+  const broken = fakeDecalRenderer({ tilePixelSize, readError: 'the pages are gone' });
+  await assert.rejects(Decal.packSnapshot(decalScene(broken.port)), /the readback failed: the pages are gone/);
+  assert.equal(broken.port.listenerCount, 0);
+
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const mute = fakeDecalRenderer({ tilePixelSize, mute: true });
+    const pending = Decal.packSnapshot(decalScene(mute.port));
+    const outcome = assert.rejects(pending, /Decal readback timeout/);
+    mock.timers.tick(20000);
+    await outcome;
+    assert.equal(mute.port.listenerCount, 0, 'the wait ended with its listener');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('decal apply: a layout that is not the scene\'s, tiles that are not premultiplied, and a worker that fails are skipped with a reason', async () => {
+  const { Decal } = await import('../../src/core/decal.js');
+  const { fakeDecalRenderer } = await import('../helpers/fakeDecalRenderer.mjs');
+  const tilePixelSize = 4;
+  const bytesPerTile = tilePixelSize * tilePixelSize * 4;
+  const blob = (over = {}) => ({
+    tilesX: 2,
+    tilesY: 2,
+    tilePixelSize,
+    tileSize: 256,
+    premultiplied: true,
+    tiles: [{ i: 3, fmt: 'raw', bytes: floorTile(bytesPerTile, [1, 2, 3, 255]) }],
+    ...over,
+  });
+  const quiet = mock.method(console, 'warn', () => {});
+  try {
+    const floor = fakeDecalRenderer({ tilePixelSize });
+    const scene = decalScene(floor.port);
+    assert.deepEqual(await Decal.applySnapshot(scene, null), { ok: true, restored: 0 });
+    assert.deepEqual(await Decal.applySnapshot(scene, blob({ tiles: [] })), { ok: true, restored: 0 });
+    assert.equal((await Decal.applySnapshot(scene, blob({ tilesX: 3 }))).reason, 'layout-mismatch');
+    assert.equal((await Decal.applySnapshot(scene, blob({ premultiplied: undefined }))).reason, 'not-premultiplied');
+    assert.equal((await Decal.applySnapshot({ ...scene, config: { particle: { decals: false } } }, blob())).reason, 'decals-disabled');
+    assert.equal((await Decal.applySnapshot({ ...scene, workers: {} }, blob())).reason, 'no-renderer');
+    assert.deepEqual(
+      await Decal.applySnapshot(scene, blob({ tiles: [{ i: 9, fmt: 'raw', bytes: new Uint8Array(bytesPerTile) }, { i: 1, fmt: 'raw', bytes: new Uint8Array(3) }] })),
+      { ok: true, restored: 0 },
+      'a tile off the grid and a tile of the wrong size are dropped, and nothing is sent for none',
+    );
+    assert.equal(floor.received.length, 0, 'none of those reached the worker');
+    floor.state.tiles.clear();
+    assert.equal((await Decal.applySnapshot(scene, blob())).restored, 1);
+
+    // The pages refuse the upload: the worker says so, and the load goes on without the floor.
+    const refusing = fakeDecalRenderer({ tilePixelSize });
+    refusing.decalPages.writeTiles = async () => {
+      throw new Error('no page for the tile');
+    };
+    assert.deepEqual(await Decal.applySnapshot(decalScene(refusing.port), blob()), { ok: false, restored: 0, reason: 'upload-failed' });
+  } finally {
+    quiet.mock.restore();
+  }
 });

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { NavGrid } from '../../src/core/navGrid.js';
 import { mulberry32 } from '../bench/benchMath.js';
 
-// E-212: path slots are found through an index in NavGrid's buffer (from, to -> slot), which the particle worker keeps
+// E-212: path slots are found through an index in NavGrid's buffer (from, to -> slot), which the misc worker keeps
 // as it gives slots paths, evicts them and clears them. With few slots and many pairs, every eviction moves entries
 // back (backward-shift deletion): after each step every ready slot must be found under its pair, and no evicted pair.
 
