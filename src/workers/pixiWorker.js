@@ -92,8 +92,6 @@ import {
   GPU_HDR_IXUP,
   GPU_HDR_IXUP_TEX,
   GPU_INDEXED_SLOT_FLOATS,
-  GPU_INDEXED_STATIC_FLOATS,
-  gpuIndexedStaticRows,
   POSE_BLOCKS,
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
@@ -111,6 +109,7 @@ import {
   SPLIT_POSE_FLOATS,
   BATCH_SPACE,
   BATCH_DEPTH,
+  batchArenaFloats,
   TEX_LUT_FLOATS,
   textureLutSolid,
   textureLutSolidRects,
@@ -226,7 +225,7 @@ import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import {
-  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, OPAQUE_KEYED_ROW_FLOATS, opaqueCanvasDepth16, opaqueFragmentsKept,
+  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, opaqueCanvasDepth16, opaqueFragmentsKept,
   opaquePassOn,
 } from '../render/opaquePass.js';
 import {
@@ -2501,21 +2500,8 @@ class PixiRenderer extends AbstractWorker {
             depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
           }
           : this._gpuRecordTexture(),
-      // W30: room for its instance stream (SPLIT_POSE_FLOATS a row), and an indexed frame's slot stream and statics rows; a keyed
-      // one's slot stream, updates (its statics are scattered on the GPU) and, E-191, the shadow stream of the sun's pass
-      // over its instances (3 floats a row).
-      arena: this._batchArena(maxItems * SPLIT_POSE_FLOATS
-        + (keyed !== null
-          ? maxItems * GPU_INDEXED_SLOT_FLOATS + Math.max(maxItems, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + 3)
-          : indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0)
-        // E-201: a keyed batch's pose texture data (POSE_BLOCKS blocks).
-        + (keyed !== null ? poseBlockFloats(maxItems) * POSE_BLOCKS : 0)
-        // DX-ONEPATH: a keyed batch's statics as the GPU holds them, staged for a dense rewrite (a row a key), and its pose
-        // records' copy for the scatter.
-        + (keyed !== null ? (keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS : 0)
-        + (keyed !== null ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)
-        // E-676: its opaque pass's rows (OPAQUE_KEYED_ROW_FLOATS a row on WebGL, fewer on WebGPU), copied and compared there.
-        + (keyed !== null ? maxItems * OPAQUE_KEYED_ROW_FLOATS : 0)),
+      // W30: room for every copy it takes out of the render-queue memory (batchArenaFloats).
+      arena: this._batchArena(batchArenaFloats(maxItems, keyed, indexed)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
