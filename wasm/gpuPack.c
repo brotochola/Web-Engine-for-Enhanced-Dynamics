@@ -354,6 +354,52 @@ INLINE void keyed_send_marked(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t 
 #define EXTRA_TINT_AT 5
 #define EXTRA_TINT_COUNT 6
 #define EXTRA_STALE 16
+
+/* E-683: pack_keyed's plain rows from row k four at a time while none of a block's four rows is keyless (its key at
+   or past keyBase) or marked (KEY_CHANGED), as its loop writes them: each one's row word and its slot (its key as a
+   float), the bits that differ from the ones their places held ORed into *diff. Such a row's block, and the last rows
+   (fewer than four), are the loop's, a row at a time: returns where it stopped. bunnyMark's frame is every row here; the
+   loop took 32 instructions a row. Two loops, with the index list and without (never a branch between them in a loop). */
+_Static_assert(SLOT_FLOATS == 1, "plain_quads writes a slot a row");
+INLINE uint32_t plain_quads(uint32_t k, uint32_t n, const uint32_t *idx, const uint32_t *key, uint32_t keyBase,
+                            uint32_t *rows, uint32_t *slotBits, uint32_t *diff) {
+  const v128_t base = wasm_i32x4_splat((int32_t)keyBase);
+  const v128_t strip = wasm_i32x4_splat((int32_t)~KEY_FLAGS);
+  const v128_t mark = wasm_i32x4_splat((int32_t)KEY_CHANGED);
+  v128_t d = wasm_i32x4_splat(0);
+  if (idx) {
+    for (; k + 4u <= n; k += 4u) {
+      const v128_t at = wasm_v128_load(idx + k);
+      v128_t raw = wasm_v128_load32_zero(key + wasm_u32x4_extract_lane(at, 0));
+      raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 1), raw, 1);
+      raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 2), raw, 2);
+      raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 3), raw, 3);
+      const v128_t s = wasm_v128_and(raw, strip);
+      if (wasm_v128_any_true(wasm_v128_or(wasm_u32x4_ge(s, base), wasm_v128_and(raw, mark)))) break;
+      const v128_t fs = wasm_f32x4_convert_u32x4(s);
+      d = wasm_v128_or(d, wasm_v128_or(wasm_v128_xor(wasm_v128_load(rows + k), at),
+                                       wasm_v128_xor(wasm_v128_load(slotBits + k), fs)));
+      wasm_v128_store(rows + k, at);
+      wasm_v128_store(slotBits + k, fs);
+    }
+  } else {
+    const v128_t four = wasm_i32x4_splat(4);
+    v128_t at = wasm_i32x4_make((int32_t)k, (int32_t)k + 1, (int32_t)k + 2, (int32_t)k + 3);
+    for (; k + 4u <= n; k += 4u, at = wasm_i32x4_add(at, four)) {
+      const v128_t raw = wasm_v128_load(key + k);
+      const v128_t s = wasm_v128_and(raw, strip);
+      if (wasm_v128_any_true(wasm_v128_or(wasm_u32x4_ge(s, base), wasm_v128_and(raw, mark)))) break;
+      const v128_t fs = wasm_f32x4_convert_u32x4(s);
+      d = wasm_v128_or(d, wasm_v128_or(wasm_v128_xor(wasm_v128_load(rows + k), at),
+                                       wasm_v128_xor(wasm_v128_load(slotBits + k), fs)));
+      wasm_v128_store(rows + k, at);
+      wasm_v128_store(slotBits + k, fs);
+    }
+  }
+  *diff |= (uint32_t)wasm_v128_any_true(d);
+  return k;
+}
+
 INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indices, uint32_t count, uint32_t cap,
                            double invDepthDenom, float *slots, uint32_t keyBase, uint32_t *updates,
                            uint32_t *results, uint32_t *texUpdates, uint32_t *held, uint32_t *heldTex, uint32_t *marks,
@@ -481,9 +527,17 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
     }
     out = m | (dropped << 31);
   }
-  /* A row an instance (none in the pieces form: a constant, so this loop is not in its copy). */
+  /* A row an instance (none in the pieces form: a constant, so this loop is not in its copy). E-683: without the
+     G-buffer words (a constant), the blocks of four rows none keyless nor marked go as vectors (plain_quads); this loop's
+     body takes the others a row at a time, then plain_quads goes on from the next block. */
   const uint32_t plainRows = pieces ? 0u : n;
+  uint32_t quadsFrom = 0;
   for (uint32_t k = 0; k < plainRows; k++) {
+    if (!withGbuf && k == quadsFrom) {
+      k = plain_quads(k, plainRows, idx, key, keyBase, rows, slotBits, &streamDiff);
+      if (k >= plainRows) break;
+      quadsFrom = k + 4u;
+    }
     const uint32_t i = indices ? idx[k] : k;
     streamDiff |= rows[k] ^ i;
     rows[k] = i;
