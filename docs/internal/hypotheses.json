@@ -24373,7 +24373,7 @@
     {
       "id": "N-303",
       "title": "Less code in src/ without losing speed: about 5 000 to 6 500 of its 97 517 code lines go and about 1 000 test-only lines move to tests/; cold removals as hygiene keeps, hot copies measured, no backwards compatibility, the public API kept whole except its deprecated aliases",
-      "status": "parked",
+      "status": "open",
       "statusText": "Reopened by the owner on 2026-12-13 (\"less code\" back from the 2026-12-06 triage). Before: parked 2026-12-06 (R-2261) with 35 of its 40 items done.",
       "date": "2026-11-18",
       "area": "engine",
@@ -24430,7 +24430,8 @@
         "R-2645",
         "R-2671",
         "R-2681",
-        "R-2684"
+        "R-2684",
+        "R-2950"
       ]
     },
     {
@@ -31084,7 +31085,8 @@
       "date": "2026-12-14",
       "refs": [],
       "records": [
-        "R-2822"
+        "R-2822",
+        "R-2949"
       ],
       "result": "",
       "id": "N-669",
@@ -31853,7 +31855,9 @@
         "opaque rows version check"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2947"
+      ],
       "result": "",
       "statusText": "Seen 2026-12-16 20:24 with glFrameRecorder --upload-hashes (47d193e3) on bunnyMark ?bunnies=595000, installed Chrome, GTX 1650 (P0, 1785 MHz), 20 s warm-up: buffer entities-instanced-opaque-rows 3 144.5 KB a frame (69 of 137 frames; 61 equal to the frame before, 68 to its own last) and entities-instanced-opaque-rows-ring 3 099.0 KB (68 frames; 60 equal to the frame before, 67 to its own last), both from InstancedSpriteBatch._commitOpaqueRows; the poses texture (1024 x 730) 8 130.9 KB a frame, changed in every frame. So about 6.2 of 14.4 MB a frame are bytes the GPU already has, in the still case. A hashing run: no timing from it. Not known yet: the moving camera (bunnyMarkRoamStressScene, ySort 0 and 1), where the rows follow the draw order.",
       "next": "BACKLOG_END_PLAN 2.0 first (the kit on bunnyMark and on bunnyMarkRoam ySort 0/1: are the rows unchanged once the camera moves? what share of Pixi's 12.8 ms is this upload, in the GL call and in Chrome's GPU process?), then 2.1: skip the upload when the kernel's rows equal the ring slot's last ones (a version or a cheap compare), golden test bit for bit; capacity three runs a side on bunnyMark and both roam rows, ABAB at 595 000."
@@ -32106,12 +32110,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2948"
+      ],
       "result": "",
       "id": "N-687",
       "kind": "bug",
       "area": "lighting",
-      "status": "open",
+      "status": "kept",
       "title": "The lighting worker's pool of light around a moving light is drawn about one frame ahead of its sprite (20 px at 1 200 px/s), on main, on v0.20.0 and at 30 Hz alike; R-2924 read it as a frame behind",
       "aliases": [
         "light pool one frame ahead",
@@ -32287,6 +32293,25 @@
       ],
       "statusText": "F12 (2026-12-17) replaced the text pins in instancedSpriteBatchPma and colliderFillPack with behavioural tests except these three one-line wirings in src/render/pixi/customLayers.js: `emptyInstancedMesh(densityMesh) ? _rtEmptyContainer : densityMesh`, initialize's `makeMesh(cl.shader, isMesh && lookFlipV())` (the run-time look swap is tested), and the compute look source's `uploadMethodId = 'external'`.",
       "next": "A behavioural test each through tests/helpers/meshLayerScene.mjs (a density layer with an empty mesh; a MESH layer whose look is set in its config; a compute look's source), when customLayers.js is next touched (N-256's split)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-693",
+      "kind": "correctness",
+      "area": "bench-tools",
+      "status": "open",
+      "title": "liquidFunStressScene keeps renderer.maxVisibleRenderables at 20 000 while ?water=f scales LiquidFun's maxCount to 15 000 x f: at water=4 (the map's search) about two thirds of the particles are not drawn, so the renderer's load at that edge is understated (seen by the owner on the GTX WebGPU cell, 2026-12-17)",
+      "aliases": [
+        "liquidFun water cap",
+        "maxVisibleRenderables 20000",
+        "water particles not drawn",
+        "collector full"
+      ],
+      "statusText": "Owner's screenshot 2026-12-17 14:16 (map, gtx-webgpu, liquidFunStress ?water=4): holes in the water. Cause: the scene's fixed cap (tests/bench/stressScenes/liquidFunStressScene.js renderer.maxVisibleRenderables 20000); the engine behaves as designed (preRenderWorker warns once: 'Main render queue collector full'). The physics edge (the map's verdict for liquidFun) is not affected: the simulation steps every particle.",
+      "next": "Weekend: scale the cap with the knob (Math.ceil(20000 * WATER) or the engine default), check every map scene whose knob can pass a fixed maxVisibleRenderables (bulletStorm 12 000, decoFixed, queryChurn, stationarySpatial 20 000, particleEmit 60 000...: grep the at-cap runs' page logs for 'collector full'), redo liquidFun's map cells after the fix."
     }
   ],
   "records": [
@@ -59455,6 +59480,42 @@
       "title": "E-680: the emit's slot-life check on unkeyed sprite rows runs on no production path",
       "verdict": "answered",
       "text": "**answered (closed: on no production path).** The cost E-680 measured (preRenderEmitWasmMicrobench, Predator's mix: the emit\nwithout keyed flags 12-15 % slower with N-677's lifeEnd check) is only paid by a sprite queue bound without\nSpriteRenderer.keyedDirty (preRenderEmit.c sprite_row: `else if (!HAS(e->sKeyedDirty) && recycled(e, idx))`). No scene\nloaded through Scene binds one: the main queue is keyed whenever the scene has a SpriteRenderer pool and a renderer config\n(sceneSharedBuffers.js pixiKeyed = keyedSpritesEnabled(config)), config.renderer is always there (scene.js writes\nconfig.renderer.backend at load), and packGpuSprites can only be 'pixi' or 'preRender' (resolveSpritePipeline throws on\nanything else), both keyed; a custom layer's queue is keyed or the Pixi worker throws at load (\"the layout gave it no\nkeyed slots: an engine bug\", customLayers.js, DX-ONEPATH step 3). So the unkeyed sprite path runs only in Node benches\nand tests that bind the emit by hand (the microbench's \"without keyed flags\" case models a packGpuSprites value the engine\nno longer accepts). The light rows' and piece roots' recycled checks run on every queue, keyed or not, once a light or a\nroot, not once a sprite row: not this row's cost. Nothing changed; no measurement can move the verdict, so none was run."
+    },
+    {
+      "id": "R-2947",
+      "date": "2026-12-17",
+      "time": "14:22",
+      "timeFrom": "recorded",
+      "title": "E-676: stage 2.0's kit on bunnyMark and its roam: Pixi's step is its own kernels and uploads; the opaque rows repeat only with a still camera",
+      "verdict": "answered",
+      "text": "**answered: at bunnyMark's edge Pixi's step is its own CPU work, three wasm kernels and two upload paths; in the roaming camera pre-render is the limit.** BACKLOG_END_PLAN stage 2.0 (the trace kit on bunnyMark and bunnyMarkRoam), 2026-12-17 06:38-13:45, worktrees at 537a0acd and c16e953e (`--src`), this PC on AC power, SITTING.lock held for each sitting. GTX = GTX 1650 in the installed Chrome (`--channel chrome`), Radeon = the Radeon iGPU in Playwright's Chromium (`--channel chromium`); 15 s warm-up, 10 s window unless said. Kit 7 at 08:34 ran under an installer's load and was run again at 13:43 on a quiet CPU.\n\n| GTX, WebGL, bunnyMark | 595 000 | 620 000 |\n|---|---|---|\n| Pixi STEP_MS (p99) | 13.63 (19.76) | 14.34 (21.79) |\n| drawn in 10 s | 572 | 565 |\n| Pixi busy (CPU trace) | 80 % | 805 ms/s |\n| pack_sprites_keyed_rows | 28.9 % | 25.8 % |\n| keyed_pose_diff_flat | 16.9 % | 16.1 % |\n| opaque_keyed_rows | 14.9 % | 13.7 % |\n| opaque rows bufferSubData (Pixi `_upload`) | 7.0 % | 14.5 % |\n| copies (copyIn, arena memory.copy) | 16.3 % | 15.0 % |\n| poses texSubImage2D (`_gpuRecordRowsGl`) | 7.7 % | 7.0 % |\n\n- **Critical path** (runFramePhase, 595 000, 361 frames): Pixi gates 97 % of the frames (finish p50 10.72, p99 16.23 ms). bunnyMarkRoam ySort=1 at 390 000: pre-render gates 97 % (p50 10.90, p99 14.42).\n- **Pixi's step is work, not waiting**: its thread is on the CPU 762 ms/s at 60 fps (12.7 ms a frame, its STEP_MS 12.57 in that run; CSwitch and ReadyThread events, 9 s).\n- **Hardware counters** (WPR, instructions retired and fills, 595 000): instructions per timer sample pack_sprites_keyed_rows 101, opaque_keyed_rows 105 (compute-bound), keyed_pose_diff_flat 45, collect_plain 43 (memory-bound). Fills from memory: collect_plain 1 622, keyed_pose_diff_flat 606, persist_plain 214, opaque_keyed_rows 64, pack 48 samples; fills from another core's cache are few (5 917 samples in all; collect_plain 85, opaque_keyed_rows 56, pack 33): E-669's cross-core lines do not explain the pack.\n- **Bytes a frame** (glFrameRecorder --upload-hashes, 595 000, still camera): poses 8.1 MB, opaque rows 6.2-6.7 MB; 121 of 137 opaque uploads equal the frame before's (E-676). Roaming camera (ySort 0 at 480 000, 1 at 390 000): none equal.\n- **GPU** (glFrameRecorder --gpu-draws, 595 000): 7.98 ms in 2 draws, 61 % busy; a 1 px scissor 3.37 ms; half the pixels: Pixi 13.16 (fill is not the limit). Chrome's GPU main thread 598 ms/s, of it PutChanged 494.\n- **Roam** (GTX WebGL): ySort=0 480 000 Pixi 5.80, pre-render 12.65 (p99 19.28, the limit); ySort=1 390 000 Pixi 8.52, pre-render 13.99 (p99 19.92). Pre-render's emit_rows + collect_sprites are about 80 % of it; Pixi's pack, opaque_keyed_rows (25 % at ySort=1) and radix sort follow the draw order.\n- **WebGPU, GTX**: 595 000 Pixi 15.04 (p99 22.22, queue.writeBuffer 36.8 % of Pixi, 11.08 MB a frame) at 06:38; 620 000 at 13:41: 12.70 (p99 16.63), 59.9 fps.\n- **Radeon**: GPU-bound on both backends (WebGL 620 000: 14.2 fps, about 58 ms of GPU a drawn frame, half the canvas twice the frames; WebGPU 620 000: 25 fps on the main thread, Pixi's long frames 31 of 139).\n- **No garbage, no deopts in loops**: Pixi 492 B a frame, pre-render 174, logic 161; Pixi's hot JS stays in Maglev (its time is the GL calls); every kernel TurboFan once, SIMD.\n- **Tool defects**: gpuPackKeyedMicrobench times Liftoff code (x1.21-1.36 faster under --no-liftoff; N-226); no bench covered the pose kernels (keyedPoseMicrobench now does).\n\nWhy: Pixi limits bunnyMark on its own CPU work, so the levers are its kernels and copies, in that order of share; the roaming camera's limit is pre-render's emit and collect, which stage 2 does not touch.\n\nStopped here by the owner's word of 2026-12-17 14:10 (tokens; stage 2's levers move to the weekend). Code written, not built, run or measured, on the local branch `stage2-bunny` (worktree weed-stage2, not merged): 99f6e15d (this row, B1: the opaque rows compared and copied in the arena, each ring slot sent only when it does not hold them, and opaque_keyed_rows skipped on a frame whose stream and statics are the last pack's), 125185bb (the pose blocks by need) and 269c8f8d (the pack's plain rows four at a time); engine.wasm must be rebuilt from wasm/gpuPack.c before anything runs.\n\nNext:\n- **B1 pays only with a still camera**: the opaque rows equal the frame before's in 121 of 137 frames there and in none once the camera moves (roam, ySort 0 and 1). What it saves (about 2 ms of Pixi's 13.6: the kernel 1.9, the copy and bufferSubData 1-2) is bunnyMark's still case; in the game regime it must only cost nothing (the compare stops at the first block that differs). Measure 99f6e15d alone: ABAB at 595 000 owner Pixi, then roam ySort=1 for no loss.\n- **Pixi's own kernels are the limit**: pack_sprites_keyed_rows (26-29 %, compute-bound: about 32 instructions a row, every bunnyMark row keyed and unmarked) and keyed_pose_diff_flat (16-17 %, memory-bound, half of its bytes rotC and rotS that never change), then opaque_keyed_rows (14-15 %). 269c8f8d and 125185bb are the two levers; first gpuPackKeyedMicrobench (--rows 595000 --entities 600000 --dirty 0 --order queue|near, --no-liftoff) and keyedPoseMicrobench against main, then the scene. B2 (a smaller pose format) only if Pixi is still the limit after these.\n- **How PixiRenderer should be split (F2)**: the profile's weight is not in PixiRenderer's own JS (pixiWorker.js; its update and _gpuRecordRowsGl are GL calls, 7-8 %) but in the entity batch's keyed frame (InstancedSpriteBatch, 4 141 lines), whose parts each have their own input and state: (1) the keyed pack and the statics (the queue's keys, marks and statics columns; the held words, the statics texture, the dense or scattered sends); (2) the poses (the queue's pose columns; the held poses, the lift range, the moving blocks); (3) the opaque pass (the stream, the alpha and texture columns, the frames' texels; its rows' copy, ring, cover and skip state, about 30 fields); (4) the stream and slots with their ring versions, and the GPU recording. Split along those four, the kernels staying the hot loops; in PixiRenderer, the keyed header's protocol with pre-render (hold, miss, all-marked asks), the layers' batches and the WebGL/WebGPU recording are its own inputs."
+    },
+    {
+      "id": "R-2948",
+      "date": "2026-12-17",
+      "time": "14:25",
+      "timeFrom": "recorded",
+      "title": "N-687: the light's pool drawn at the pose pre-render drew its light at (it stood a frame ahead of its sprite: 17-19 px mean, now 0.2-0.3 px)",
+      "verdict": "kept",
+      "text": "**kept.** The light's pool stood a frame ahead of its sprite because Pixi centred it at the light's live Transform, which\nlogic (running beside the renderer since E-661, the simulation of frame N+1 overlapping the drawing of N) had already moved\nto the next tick. Pre-render now writes each active light's drawn pose (its sprite's collected pose, else the one it read:\n_drawnPose, N-678's) into a list per render-queue buffer (lightPoseLists, the mesh pose lists' layout); Pixi takes the list\nwith its queue frame (in the frame's early light part when the frame is out, else when it consumes it) and packLightData\nand computeVisibleLights read a listed light's pose there, a light not listed at its Transform. Films of\ninputsTogetherScene follow=circle (filmScene --keep-frames, main c16e953e beside the branch, the pool found by its\nbrightest grey; offset along the motion, frames moving >= 8 px): installed Chrome (GTX 1650, WebGL) 60 Hz pool ahead in\n220 of 262 frames, mean 17.0 px, p95 37.6 px -> in place in 262 of 262, mean 0.2 px, p95 1.9 px; at sceneFixedFps=30\n100 of 157 ahead, mean 19.0 px -> 0 ahead, mean 0.3 px; Playwright's Chromium (Radeon iGPU, WebGL) 228 of 264 ahead,\nmean 17.9 px -> 0, mean 0.3 px. The decoration and the halo stay in place on both sides. Cost: Predator ABAB (installed Chrome, GTX 1650, WebGL, 4 pairs, early stop, Pixi the owner) NEUTRAL, no worker worse: renderer 2.088 -> 2.057 ms, preRender 2.233 -> 2.203, lighting 0.493 -> 0.459 (all below the 6 ms floor). Tests:\npartsDrawnWithSprite (the list holds the collected pose though logic moved the light), lightOffset (a listed light is\npacked at its drawn pose, an unlisted one at its Transform). Suites: test:node 5053 pass, 0 fail, 1 todo, test:demos 227 pass, 0 fail, 0 todo."
+    },
+    {
+      "id": "R-2949",
+      "date": "2026-12-17",
+      "time": "14:31",
+      "timeFrom": "recorded",
+      "title": "N-669: F13 merged, the seqlock writers and the command rings' lap waits no longer spin without a bound",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**. F13 is merged: the spins that had no bound. The seqlock writers (timeScale.js `_lockSim`, layerTextureUpload.js `writeTextureUpload`) now go through `wordLock.js` `claimSeqWrite` / `releaseSeqWrite`: 2 048 bounded spins, then `Atomics.wait` on the odd generation. Each release adds and notifies, and the page's main thread, which cannot block, keeps spinning. The command rings' lap waits are gone (Box2D's `box2dCommandRingImpl.js` enqueue and claimSlot, `spawnCommandRing.js` tryPush, `decal.js`'s stamp claim) because they could never spin. A writer claims W only while W − READ < capacity, and the consumer stores the slot's free sequence before it stores READ + 1. Decal's drain now stops at a stamp that is claimed but not yet published.\n\nTest that a held lock sleeps: `tests/node/seqWriteClaim.test.js`. Six writers wait on a generation held for 300 ms and they sleep; the old spin burned 1 875 ms of CPU there. `tests/node/ringLapNoWait.test.js` covers the rings.\n\nKernel (Node 24, uncontended, 4 runs a side; the cost is the notify on a word written about once a frame):\n- `writeTextureUpload`: 146 / 159 / 151 / 161 ns → 249 / 239 / 220 / 196 ns.\n- `_lockSim` + `_unlockSim`: 47 / 82 / 53 / 56 ns → 130 / 110 / 119 / 157 ns.\n\nCapacities, base 116c3de9 against 936f1281, three runs a side, interleaved, installed Chrome, GTX 1650, WebGL:\n- Predator crowd: 2.1 / 1.65 / 2.0 → 2.0 / 1.75 / 2.5 (median 2.0 → 2.0). The limit is physics or spatial0.\n- bunnyMark bunnies: 370k / 310k / 480k → 310k / 355k / 440k (median 370k → 355k). The limit is the renderer's p99, and runs of the same build spread from 310k to 480k. The 4 % between the medians is inside that spread.\n\nPredator ABAB (4 pairs, owner logic): NEUTRAL, every worker below the 6 ms floor. Paired: logic 0.648 → 0.644 ms, physics 1.985 → 1.916, spatial 3.606 → 3.575, renderer 2.092 → 1.979, preRender 2.172 → 2.145. Load keys equal (bodies 17 474, entities 14 101).\n\nDecal stamp ABAB (decalStampStressScene, resolution 2.5, 8 192 stamps, 4 pairs, owner pixi, --full-rev): every worker below the 6 ms floor. Renderer 2.299 → 2.143 ms, logic 1.794 → 1.830 ms. The runner said FAIL (load) only because its DECAL_STAMPS key, a per-frame burst, sampled noisily on both sides (cv 76 %). Nothing there is a regression.\n\nNo worker is 3 % worse, so the hygiene change stays."
+    },
+    {
+      "id": "R-2950",
+      "date": "2026-12-17",
+      "time": "14:31",
+      "timeFrom": "recorded",
+      "title": "N-303: CR-39 trial answered (Box2D's glue runs as an ES module worker with its pthreads); branch cr39-module carried to the weekend, unmerged",
+      "verdict": "answered",
+      "text": "**answered** (the trial's question: yes), carried to the weekend, not merged. CR-39 (Box2D's emscripten glue as an ES module, the physics worker a module worker): the glue built with `-sEXPORT_ES6 -sMODULARIZE` runs in a module worker with its pthreads. A post-js (`wasm/weed_post.js` in the fork) starts each pthread as `new Worker(import.meta.url, {type: 'module'})`. Trial in Chrome, 3 000 bodies, ms per step over two rounds: module worker with the glue imported by URL, 1 thread 1.53 / 1.15 and 4 threads 1.12 / 1.37; glue imported from a blob (the single-file bundle's way) 1.36 / 1.27 and 1.38 / 1.35; the classic worker with `import()` of the glue 1.25 / 1.10 and 1.30 / 1.37. These are the same within the trial's noise; no ABAB was run.\n\nWhere it stands. The engine branch is `cr39-module` (worktree D:/xampp/htdocs/weed-cr39, fef5bf58, main merged at 0.22.57). The fork branch is `cr39-module` (2f6a281: CMakeLists and wasm/weed_post.js, on fork main 6c2eb3f). The `src/box2d/*Impl.js` classic twins and the host's hand-kept copies of the component schemas are gone, replaced by imports of `src/components/*Layout.js` and `src/core/*Layout.js`. `physicsHost.js` is the module host. `physicsWorker.js` is the entry, its own webpack entry in a bundle. The test helpers are ported to the module world (`tests/helpers/workerScope.mjs`, `physicsHostVm.mjs`, `physicsHostPayload.mjs`, `physicsWorkerVm.mjs`), and about 25 physics test files pass one by one.\n\nNot done:\n- The glue in the branch is built from fork f2a3c29 and its wasm is N-688's (6c2eb3f); the SIMD and no-SIMD rebuild from the fork's `cr39-module` has not run.\n- The full suites have not run since the merge.\n- `npm run test:bundle` (run once, under an installer's load): every bundle passed except `files/weed.bundle.min.js` (the debug UMD build in file mode), which started blob workers and no Box2D worker.\n- `npm run check:dist` failed only because dist/ was stale (it needs `npm run make_bundle`).\n- Not measured: physics STEP in Predator, ballsHeavy and liquidFun `?water=1.5`.\n\nCLAUDE.md's \"physicsHostImpl.js mirrors some SAB layouts by hand\" names a file the branch deletes; that line is the owner's to change when the branch merges."
     }
   ],
   "leads": [

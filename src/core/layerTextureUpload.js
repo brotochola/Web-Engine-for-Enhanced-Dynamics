@@ -1,6 +1,8 @@
 // Change record for a picture or buffer filled from a shared array.
 // The game calls Layer.updateTexture. These integers stay inside the engine.
 
+import { claimSeqWrite, releaseSeqWrite } from '../util/wordLock.js';
+
 export const TEXTURE_UPLOAD_INTS = 8;
 const GEN = 0;
 const X = 1;
@@ -48,12 +50,9 @@ export function writeTextureUpload(view, x, y, w, h, fullW, fullH, resourceIndex
   // Several logic workers can mark the same texture. Claim the slot by moving
   // GEN from even to odd with a CAS, so two writers never merge into the
   // pending rectangle at once (the later store dropped the other's region:
-  // 4 of 200 contended rounds in the probe). Held for a few stores only.
-  let gen;
-  for (;;) {
-    gen = Atomics.load(view, GEN);
-    if ((gen & 1) === 0 && Atomics.compareExchange(view, GEN, gen, (gen + 1) | 0) === gen) break;
-  }
+  // 4 of 200 contended rounds in the probe). Held for a few stores only; a
+  // writer that finds it held spins a while, then sleeps until it is let go.
+  const gen = claimSeqWrite(view, GEN);
   const seen = Atomics.load(view, SEEN);
   if (!full && gen !== seen) {
     const px = Atomics.load(view, X);
@@ -77,7 +76,7 @@ export function writeTextureUpload(view, x, y, w, h, fullW, fullH, resourceIndex
   Atomics.store(view, Y, ny);
   Atomics.store(view, W, nw);
   Atomics.store(view, H, nh);
-  Atomics.store(view, GEN, (gen + 2) | 0);
+  releaseSeqWrite(view, GEN);
 }
 
 /**
