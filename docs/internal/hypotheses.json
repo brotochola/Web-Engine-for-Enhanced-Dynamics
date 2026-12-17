@@ -32217,12 +32217,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2951"
+      ],
       "result": "",
       "id": "N-689",
       "kind": "bug",
       "area": "spatial",
-      "status": "open",
+      "status": "kept",
       "title": "Ray and the Grid's queries filter by the target's layer only; Box2D's also need the target's collisionMask to take the query's category (b2ShouldQueryCollide)",
       "aliases": [
         "target collisionMask",
@@ -59516,6 +59518,15 @@
       "title": "N-303: CR-39 trial answered (Box2D's glue runs as an ES module worker with its pthreads); branch cr39-module carried to the weekend, unmerged",
       "verdict": "answered",
       "text": "**answered** (the trial's question: yes), carried to the weekend, not merged. CR-39 (Box2D's emscripten glue as an ES module, the physics worker a module worker): the glue built with `-sEXPORT_ES6 -sMODULARIZE` runs in a module worker with its pthreads. A post-js (`wasm/weed_post.js` in the fork) starts each pthread as `new Worker(import.meta.url, {type: 'module'})`. Trial in Chrome, 3 000 bodies, ms per step over two rounds: module worker with the glue imported by URL, 1 thread 1.53 / 1.15 and 4 threads 1.12 / 1.37; glue imported from a blob (the single-file bundle's way) 1.36 / 1.27 and 1.38 / 1.35; the classic worker with `import()` of the glue 1.25 / 1.10 and 1.30 / 1.37. These are the same within the trial's noise; no ABAB was run.\n\nWhere it stands. The engine branch is `cr39-module` (worktree D:/xampp/htdocs/weed-cr39, fef5bf58, main merged at 0.22.57). The fork branch is `cr39-module` (2f6a281: CMakeLists and wasm/weed_post.js, on fork main 6c2eb3f). The `src/box2d/*Impl.js` classic twins and the host's hand-kept copies of the component schemas are gone, replaced by imports of `src/components/*Layout.js` and `src/core/*Layout.js`. `physicsHost.js` is the module host. `physicsWorker.js` is the entry, its own webpack entry in a bundle. The test helpers are ported to the module world (`tests/helpers/workerScope.mjs`, `physicsHostVm.mjs`, `physicsHostPayload.mjs`, `physicsWorkerVm.mjs`), and about 25 physics test files pass one by one.\n\nNot done:\n- The glue in the branch is built from fork f2a3c29 and its wasm is N-688's (6c2eb3f); the SIMD and no-SIMD rebuild from the fork's `cr39-module` has not run.\n- The full suites have not run since the merge.\n- `npm run test:bundle` (run once, under an installer's load): every bundle passed except `files/weed.bundle.min.js` (the debug UMD build in file mode), which started blob workers and no Box2D worker.\n- `npm run check:dist` failed only because dist/ was stale (it needs `npm run make_bundle`).\n- Not measured: physics STEP in Predator, ballsHeavy and liquidFun `?water=1.5`.\n\nCLAUDE.md's \"physicsHostImpl.js mirrors some SAB layouts by hand\" names a file the branch deletes; that line is the owner's to change when the branch merges."
+    },
+    {
+      "id": "R-2951",
+      "date": "2026-12-17",
+      "time": "14:48",
+      "timeFrom": "recorded",
+      "title": "N-689: Ray and the Grid's queries pass over a target whose collisionMask leaves out the query's category, as Box2D's (a trailing category, default layer 0)",
+      "verdict": "kept",
+      "text": "**kept.** Ray and Grid now filter as Box2D's query filter does, both ways (b2ShouldQueryCollide): a target is passed over\nwhen its `Collider.collisionMask` leaves out the query's category. Every Ray method and `Grid.queryAABB`/`overlapCircle`\ntake a last `category` (default 1, layer 0: b2DefaultQueryFilter's; one API, no alias). The JavaScript walks and the\nrayCast.c kernel load the target's mask only for a shape the ray meets (a new cMask column in the kernel's table), so a\nray pays nothing per candidate; the Grid checks it after the shape test, for active colliders only (an entity without\none is tested by its position and has no mask). The debug pickers ask with every category. gridQueryParity's todo is a\nplain test: a third of the bodies take only some layers (0xFFFFFFFE, 0b10, 0, 0b101), 1 500 rays at categories 1, 2, 4\nand 0b110 and 1 200 Grid queries: 0 differ from Box2D (340 of 1 500 rays differed before); rayWasm checks the kernel\nagainst the JavaScript walk with target masks and categories. COST, in-process A/B (main's code against the branch's in\none Node process, 40 alternating blocks, rays from clear starts, 2 000 bodies): the kernel (the logic and custom\nworkers' path) within the run-to-run spread, two runs: cast +1.2 / -1.6 %, castWithInfo +1.7 / +1.3 %, hasLineOfSight\n+3.8 / +1.6 %, linecastBetweenEntities +1.2 / -5.4 %; the JavaScript walk (a scene whose colliders are not in the engine\nblock) +1 to +6 % (cast +2.3 / +3.5 %, hasLineOfSight +4.3 / +3.7 %); the Grid's queries, JavaScript only, +2.4 / +8.7 %\n(queryAABB) and +3.2 / +13.4 % (overlapCircle): two more loads for each entity a query lists. Kept for parity with Box2D,\nwhich the queries' answers now match; no scene's logic worker is near the 6 ms floor to judge a scene. No demo's Ray or\nGrid target has a collisionMask without layer 0 (Predator's boids, mask 0, have no active collider), so no scene's\nanswers change. Also fixed: the kernel's table rounds up to whole doubles (an odd column count made it 4 bytes short),\nand the test and bench worlds give their colliders the mask a spawn gives (every layer). Suites: test:node 5063 pass, 0 fail, 0 todo,\ntest:demos 227 pass, 0 fail, 0 todo."
     }
   ],
   "leads": [
