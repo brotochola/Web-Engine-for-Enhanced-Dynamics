@@ -143,9 +143,9 @@ function grazes(box2d, [x0, y0, x1, y1], category, mask) {
 function closestDiff(box2d, ray, mask = 0xffffffff, category = 1) {
   const [x0, y0, x1, y1] = ray;
   const want = box2d.closest(x0, y0, x1, y1, category, mask);
-  const got = Ray.castWithInfo(x0, y0, x1, y1, Infinity, mask);
-  const cast = Ray.cast(x0, y0, x1, y1, Infinity, mask);
-  const line = Ray.linecast(x0, y0, x1, y1, null, mask);
+  const got = Ray.castWithInfo(x0, y0, x1, y1, Infinity, mask, null, -1, category);
+  const cast = Ray.cast(x0, y0, x1, y1, Infinity, mask, category);
+  const line = Ray.linecast(x0, y0, x1, y1, null, mask, null, category);
   if (!want) {
     if (got.hit || cast !== -1 || line.blocked) return `Box2D misses, Ray hits ${got.entityIndex} at ${got.distance}`;
     return '';
@@ -181,7 +181,7 @@ function runClosest(world, rays, mask = 0xffffffff, category = 1) {
     const spec = world.specs[want.entity];
     const kind = spec.kind === 'box' && spec.angle ? 'turned box' : spec.kind === 'chain' ? (spec.loop ? 'loop chain' : 'open chain') : spec.kind;
     hitKinds[kind] = (hitKinds[kind] ?? 0) + 1;
-    worst = Math.max(worst, Math.abs(Ray.castWithInfo(...ray, Infinity, mask).distance - want.distance));
+    worst = Math.max(worst, Math.abs(Ray.castWithInfo(...ray, Infinity, mask, null, -1, category).distance - want.distance));
   }
   return { differ, hitKinds, grazing, worst };
 }
@@ -481,15 +481,47 @@ test('a trigger (Collider.isTrigger, a Box2D sensor shape) stops a ray on both s
   assert.deepEqual(world.box2d.overlapCircle(300, 300, 10), [0]);
 });
 
-test('a body whose collisionMask leaves out the query\'s category', {
-  todo: 'Box2D tests both ways (the shape\'s mask must take the query\'s categoryBits, 1 = layer 0 by default); Ray tests only the shape\'s layer against its mask, and has no category',
-}, (t) => {
-  const specs = latticeWorld(0xc47).map((s, i) => (i % 3 === 0 ? { ...s, mask: 0xfffffffe } : s));
+test('a body whose collisionMask leaves out the query\'s category is passed over by Ray and the Grid, as by Box2D (N-689)', (t) => {
+  // Box2D's query filter tests both ways: the shape's category against the query's mask, and the query's category
+  // against the shape's mask. A third of the bodies take only some layers (none, for a mask of 0).
+  const TARGET_MASKS = [0xfffffffe, 0b10, 0, 0b101];
+  const CATEGORIES = [1, 2, 4, 0b110];
+  const specs = latticeWorld(0xc47).map((s, i) => (i % 3 === 0 ? { ...s, mask: TARGET_MASKS[(i / 3) % 4] } : s));
   const world = buildTwinWorlds(specs);
   const rays = freeRays(mulberry32(0xc48), world, 1500);
-  const { differ } = runClosest(world, rays);
-  t.diagnostic(`a third of the bodies do not collide with layer 0: ${differ.length} of ${rays.length} rays differ (Box2D passes those bodies, Ray hits them)`);
-  assert.deepEqual(differ.slice(0, 3), []);
+  for (const category of CATEGORIES) {
+    const { differ } = runClosest(world, rays, 0xffffffff, category);
+    t.diagnostic(`category ${category}: ${differ.length} of ${rays.length} rays differ`);
+    assert.deepEqual(differ.slice(0, 3), []);
+  }
+  const rng = mulberry32(0xc49);
+  const tally = { queries: 0, listed: 0, grazing: 0, differ: [] };
+  for (let q = 0; q < 1200; q++) {
+    const category = CATEGORIES[q % 4];
+    const cx = f(rng() * WORLD_W);
+    const cy = f(rng() * WORLD_H);
+    const radius = f(20 + rng() * 200);
+    if (q % 2) {
+      compareOverlap(world, `circle ${cx}, ${cy}, ${radius}, category ${category}`,
+        () => Grid.overlapCircle(cx, cy, radius, QUERY_OUT, 0xffffffff, category),
+        () => world.box2d.overlapCircle(cx, cy, radius, category),
+        () => world.box2d.overlapCircle(cx, cy, radius + GRAZE, category),
+        () => world.box2d.overlapCircle(cx, cy, radius - GRAZE, category),
+        tally,
+      );
+    } else {
+      compareOverlap(world, `box around ${cx}, ${cy}, ${radius}, category ${category}`,
+        () => Grid.queryAABB(cx - radius, cy - radius, cx + radius, cy + radius, QUERY_OUT, 0xffffffff, category),
+        () => world.box2d.overlapBox(cx, cy, radius, radius, 0, category),
+        () => world.box2d.overlapBox(cx, cy, radius + GRAZE, radius + GRAZE, 0, category),
+        () => world.box2d.overlapBox(cx, cy, radius - GRAZE, radius - GRAZE, 0, category),
+        tally,
+      );
+    }
+  }
+  t.diagnostic(`${tally.queries} queries with a category, Box2D listed ${tally.listed}, ${tally.grazing} grazing, ${tally.differ.length} differ`);
+  assert.deepEqual(tally.differ.slice(0, 5), []);
+  assert.ok(tally.listed > 1000);
 });
 
 test('a query mask of 0 sees no layer on both sides (N-688)', (t) => {

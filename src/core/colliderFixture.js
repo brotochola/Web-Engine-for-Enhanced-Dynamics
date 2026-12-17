@@ -4,10 +4,11 @@
 // Pool size is scene physics.maxFixturePoolSize (global slots, not per body).
 
 import { SharedAtomicPool } from './sharedAtomicPool.js';
-import { EntityIdArray, entityIdBytes } from '../util/entityIdWidth.js';
+import { entityIdBytes } from '../util/entityIdWidth.js';
 import { Collider } from '../components/collider.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { MAX_POLYGON_VERTICES } from '../util/configDefaults.js';
+import { layColliderFixtures } from './colliderFixtureLayout.js';
 import { BODY_DIRTY, markBodyDirty } from '../box2d/box2dBodySync.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { onSceneReset } from '../util/sceneReset.js';
@@ -47,59 +48,16 @@ export class ColliderFixture extends SharedAtomicPool {
     );
   }
 
+  /** The pool's bytes (colliderFixtureLayout.js, which the physics host binds too). */
   static getBufferSize(maxFixtures, entityCount = 0) {
-    let offset = 0;
-    const n = maxFixtures | 0;
-    const e = entityCount | 0;
-    const align4 = (o) => Math.ceil(o / 4) * 4;
-    offset = align4(offset + n); // active
-    offset += n * entityIdBytes(); // entity
-    offset += n * 2; // next
-    offset = align4(offset + n); // vertCount
-    offset += n * V * 4; // vertexX
-    offset += n * V * 4; // vertexY
-    offset += n * V * 4; // normalX
-    offset += n * V * 4; // normalY
-    offset = align4(offset);
-    offset += e * 2; // head
-    offset = align4(offset);
-    offset += 4; // revision
-    return offset;
+    return layColliderFixtures(null, null, maxFixtures, entityCount, entityIdBytes(), 0);
   }
 
   /** byteOffset: where the columns start when the buffer is the engine block (the bullet tick reads them there). */
   static initializeArrays(buffer, maxFixtures, entityCount = 0, byteOffset = 0) {
-    let offset = byteOffset;
     const n = maxFixtures | 0;
-    const align4 = (o) => Math.ceil(o / 4) * 4;
-
-    this.active = new Uint8Array(buffer, offset, n);
-    offset = align4(offset + n);
-
-    this.entity = new (EntityIdArray())(buffer, offset, n);
-    offset += n * entityIdBytes();
-    this.next = new Uint16Array(buffer, offset, n);
-    offset += n * 2;
-
-    this.vertCount = new Uint8Array(buffer, offset, n);
-    offset = align4(offset + n);
-
-    this.vertexX = new Float32Array(buffer, offset, n * V);
-    offset += n * V * 4;
-    this.vertexY = new Float32Array(buffer, offset, n * V);
-    offset += n * V * 4;
-    this.normalX = new Float32Array(buffer, offset, n * V);
-    offset += n * V * 4;
-    this.normalY = new Float32Array(buffer, offset, n * V);
-    offset += n * V * 4;
-
-    offset = align4(offset);
     this._entityCount = entityCount | 0;
-    this.head =
-      this._entityCount > 0 ? new Uint16Array(buffer, offset, this._entityCount) : null;
-    offset += this._entityCount * 2;
-    offset = align4(offset);
-    this.revision = new Uint32Array(buffer, offset, 1);
+    layColliderFixtures(this, buffer, n, this._entityCount, entityIdBytes(), byteOffset);
 
     this.active.fill(0);
     this.entity.fill(0);

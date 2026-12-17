@@ -80,7 +80,7 @@ test('workers answer the barrier', async () => {
   }
   assert.deepEqual(posted.find((m) => m.msg === 'barrierDone'), { msg: 'barrierDone', id: 7 });
 
-  // The physics worker (physicsHostImpl.js on weedjsPost.js), loaded whole: a barrier needs no Box2D world.
+  // The physics worker (physicsHost.js on weedjsPost.js), loaded whole: a barrier needs no Box2D world.
   const physics = loadPhysicsWorker();
   physics.send({ msg: 'barrier', id: 9 });
   assert.deepEqual(physics.posted.filter((m) => m.msg === 'barrierDone'), [{ msg: 'barrierDone', id: 9 }]);

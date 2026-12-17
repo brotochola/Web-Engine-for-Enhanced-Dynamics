@@ -2,7 +2,7 @@
  * E-322: physics.awakeReorderInterval reaches Box2D's world. Every that many steps, at the start of the step, Box2D puts
  * its awake bodies back in body id order and its contacts in body order (b2World_SetAwakeReorderInterval, exported as
  * world_set_awake_reorder_interval). These run the shipped module, physicsApi.js, the physics host's config update
- * (physicsHostImpl.js applyPhysicsConfig) and weedjsPost.js's weedjsApplyConfig as shipped. The reorder shows in the
+ * (physicsHost.js applyPhysicsConfig) and weedjsPost.js's weedjsApplyConfig as shipped. The reorder shows in the
  * moved list, which Box2D writes in its awake order.
  */
 import test from 'node:test';
@@ -12,10 +12,10 @@ import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { bootPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
 import { validatePhysicsConfig, PHYSICS_SIM_DEFAULTS } from '../../src/box2d/physicsConfig.js';
 import { PHYSICS_DEFAULTS } from '../../src/util/configDefaults.js';
+import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
 
 const BODY_DYNAMIC = 1;
-const apiSource = readFileSync(new URL('../../src/box2d/physicsApi.js', import.meta.url), 'utf8');
-const hostSource = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+const hostSource = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 const postSource = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
 
 /** The source of `function <name>(...) { ... }` in a shipped file, braces matched. */
@@ -50,7 +50,7 @@ test('physics.awakeReorderInterval defaults to 30 and takes whole steps of 1 or 
 function scrambledWorld() {
   const { memory, fn } = instantiateBox2dWasm(['world_set_awake_reorder_interval', 'get_body_move_byte_offset']);
   const Module = { cwrap: (name) => (...args) => fn(name)(...args) };
-  const { PhysicsWorld } = new Function('Module', `${apiSource}\nreturn createPhysicsApi(Module);`)(Module);
+  const { PhysicsWorld } = createPhysicsApi(Module);
   const world = new PhysicsWorld(0, 0, { lengthUnitsPerMeter: 1, numberOfPhysicsWorkers: 1 });
   world.enableSleeping(false);
   // PhysicsWorld.bindBuffers also binds the query views, which need the glue's heap views: the export does the tables.
@@ -104,9 +104,9 @@ test('a config update reaches the world: applyPhysicsConfig, then weedjsApplyCon
   )(fakeWorld);
   const state = { config: { physics: {} }, settings: null, box2dReady: true, sleepingEnabled: true };
   const applyPhysicsConfig = new Function(
-    'state', 'validatePhysicsConfig', 'PHYSICS_DEFAULTS', 'weedjsApplyConfig',
+    'state', 'validatePhysicsConfig', 'PHYSICS_DEFAULTS', 'post',
     `${functionSource(hostSource, 'applyPhysicsConfig')}\nreturn applyPhysicsConfig;`,
-  )(state, validatePhysicsConfig, PHYSICS_SIM_DEFAULTS, weedjsApplyConfig);
+  )(state, validatePhysicsConfig, PHYSICS_SIM_DEFAULTS, { weedjsApplyConfig });
 
   applyPhysicsConfig({ awakeReorderInterval: 30 });
   applyPhysicsConfig({ subStepCount: 2 });
@@ -115,7 +115,7 @@ test('a config update reaches the world: applyPhysicsConfig, then weedjsApplyCon
 });
 
 test('the world starts with the scene\'s interval: the host sends it in WEEDJS_INIT and handleInit sets it', () => {
-  // The physics worker booted whole (physicsHostImpl.js's init, then weedjsPost.js's handleInit, on the shipped module).
+  // The physics worker booted whole (physicsHost.js's init, then weedjsPost.js's handleInit, on the shipped module).
   const atBoot = (physics) =>
     bootPhysicsWorker({ config: { physics } }).wasmCalls
       .filter(([name]) => name === 'world_set_awake_reorder_interval')

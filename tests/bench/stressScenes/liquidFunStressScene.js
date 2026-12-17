@@ -57,7 +57,9 @@ export class LiquidFunStressScene extends WEED.Scene {
     renderer: {
       backend: BACKEND,
       noLimitFPS: false,
-      maxVisibleRenderables: 20000,
+      // N-693: a row for each particle LiquidFun can hold and 5 000 for the rest (20 000 at ?water=1, as before): a fixed
+      // 20 000 left two thirds of ?water=4's particles undrawn.
+      maxVisibleRenderables: Math.ceil(15000 * WATER) + 5000,
     },
 
     lighting: {

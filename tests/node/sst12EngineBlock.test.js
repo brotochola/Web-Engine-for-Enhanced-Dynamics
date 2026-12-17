@@ -1,5 +1,5 @@
 // SST-12: the physics host zeroes only the part of the engine block below Box2D's heap break as it was before the block's
-// malloc (physicsHostImpl.js reserveEngineBlock). This checks the premise on the shipped module: a fresh module's large
+// malloc (physicsHost.js reserveEngineBlock). This checks the premise on the shipped module: a fresh module's large
 // malloc lands at or past the previous break (sbrk(0), weedjs_memory_peak_bytes), and its bytes are zero there.
 import test from 'node:test';
 import assert from 'node:assert/strict';

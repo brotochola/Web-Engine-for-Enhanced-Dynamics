@@ -20,7 +20,7 @@
 /* The column table: GATHER_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
 #include "gen/visibilityGatherTable.h"
 
-/* Collider.shapeType (src/box2d/box2dConstantsImpl.js ShapeType; visibilityGatherClient.js checks them). */
+/* Collider.shapeType (src/box2d/box2dConstants.js ShapeType; visibilityGatherClient.js checks them). */
 enum { SHAPE_BOX = 0, SHAPE_CIRCLE = 1, SHAPE_POLYGON = 2, SHAPE_CHAIN = 3 };
 /* angularSweep.js OCC_CIRCLE / OCC_POLY. */
 enum { OCC_CIRCLE = 0, OCC_POLY = 1 };

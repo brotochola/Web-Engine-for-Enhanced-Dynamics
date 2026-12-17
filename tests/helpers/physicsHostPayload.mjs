@@ -1,27 +1,21 @@
 /**
- * The physics host (src/box2d/physicsHostImpl.js) run whole in a vm, as the glue runs it, with Box2D stood in for:
- * weedjsPost.js loads first, whole (so the constants, physics config and ring modules the host uses are the shipped
- * ones, loaded through its own importScripts), then the entries of it the host calls are replaced by recorders.
- * weedjsHandleInit keeps the payload the host built for Box2D (the views it hands over) and says Box2D is ready;
- * weedjsDoStep, weedjsPrime and weedjsSyncPaused record their calls. The Module is a heap of a size (what the host
- * compares with the worker's name) and Box2D's body slot count. The test plays the scene: `send` hands the host a
- * message, `posted` holds what it posted back; `loaded` lists the scripts run, in order. Nothing is cut out of a file.
+ * The physics host (src/box2d/physicsHost.js) started whole in this realm, in a worker scope of its own
+ * (workerScope.mjs), with Box2D stood in for: its bridge is the shipped weedjsPost.js (createWeedjsPost) with the entries
+ * the host calls into Box2D replaced by recorders. weedjsHandleInit keeps the payload the host built for Box2D (the
+ * views it hands over) and says Box2D is ready; weedjsDoStep, weedjsPrime and weedjsSyncPaused record their calls. The
+ * Module is a heap of a size (what the host compares with the worker's name) and Box2D's body slot count; the memory
+ * the host sizes from its name reserves nothing. The test plays the scene: `send` hands the host a message, `posted`
+ * holds what it posted back.
  *
- * physicsWorkerVm.mjs runs the same two files on the shipped WASM; physicsHostVm.mjs runs the host alone, booted.
+ * physicsWorkerVm.mjs runs the same host and bridge on the shipped WASM; physicsHostVm.mjs runs the host alone, booted.
  */
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
-
-const BOX2D_DIR = new URL('../../src/box2d/', import.meta.url);
-const sources = new Map();
-function script(file) {
-  if (!sources.has(file)) sources.set(file, readFileSync(new URL(file, BOX2D_DIR), 'utf8'));
-  return sources.get(file);
-}
+import { startPhysicsHost } from '../../src/box2d/physicsHost.js';
+import { createWeedjsPost } from '../../src/box2d/weedjsPost.js';
+import { NO_MEMORY_WEBASSEMBLY, hostContext } from './physicsHostVm.mjs';
+import { workerConsole, workerScope } from './workerScope.mjs';
 
 /**
  * @param {object} [options]
@@ -29,66 +23,62 @@ function script(file) {
  * @param {string} [options.name] the worker's name (default 'physics pages=<pages>', as createPhysicsWorker names it)
  * @param {number} [options.heapBytes] the heap the module has (default: what the name asks for)
  * @param {number} [options.maxBodySlots] Box2D's body slots (wasm_wrapper.c get_max_body_slots)
- * @param {object} [options.stubs] more globals set before the host loads (over weedjsPost.js's)
+ * @param {object} [options.bridge] more bridge entries (over the recorders)
+ * @param {object} [options.globals] more names in the worker's scope (performance, requestAnimationFrame…)
  */
 export function loadPhysicsHost({
   pages = 1024,
   name = `physics pages=${pages}`,
   heapBytes = pages * 65536,
   maxBodySlots = 1048575,
-  stubs = {},
+  bridge: more = {},
+  globals = {},
 } = {}) {
   const Module = { HEAPF32: { buffer: { byteLength: heapBytes } }, _get_max_body_slots: () => maxBodySlots };
   const posted = [];
   const payloads = [];
   const steps = [];
   const primes = [];
-  const loaded = [];
-  const quiet = () => {};
-  const context = vm.createContext({
+  const scope = workerScope({
     name,
-    Module,
-    console: { log: quiet, info: quiet, debug: quiet, warn: quiet, error: quiet },
+    console: workerConsole(),
     performance: { now: () => 1000, timeOrigin: 1 },
     navigator: { hardwareConcurrency: 8 },
+    WebAssembly: NO_MEMORY_WEBASSEMBLY,
     // The loop's frames and timers never come: a test that steps sends 'step'.
     requestAnimationFrame: () => 1,
-    cancelAnimationFrame: quiet,
+    cancelAnimationFrame() {},
     setTimeout: () => 1,
-    clearTimeout: quiet,
-    // A copy made in this realm: the vm context has its own Object.prototype.
+    clearTimeout() {},
+    // A copy: the host may reuse what it posts.
     postMessage: (message) => posted.push({ ...message }),
+    ...globals,
   });
-  vm.runInContext('var self = globalThis;', context);
-  context.importScripts = (...files) => {
-    for (const file of files) {
-      loaded.push(file);
-      vm.runInContext(script(file), context, { filename: file });
-    }
-  };
-  context.importScripts('weedjsPost.js');
-  Object.assign(context, {
+  const bridge = createWeedjsPost(Module);
+  Object.assign(bridge, {
     weedjsWhenModuleReady: (fn) => fn(),
     weedjsHandleInit(payload) {
       payloads.push(payload);
-      context.weedjsOnReady({ bodyCapacity: payload.maxBodies });
+      bridge.hooks.onReady({ bodyCapacity: payload.maxBodies });
     },
     weedjsDoStep: (dt, subSteps, count) => steps.push({ dt, subSteps, steps: count }),
     weedjsSyncPaused() {},
     weedjsApplyConfig() {},
     weedjsPrime: (final) => primes.push(final),
-    ...stubs,
+    ...more,
   });
-  context.importScripts('physicsHostImpl.js');
+  // The glue never comes: the recorders are Box2D.
+  scope.run(() => startPhysicsHost(new Promise(() => {}), Module, [], bridge));
   return {
-    context,
+    context: hostContext(bridge, Module, scope),
     Module,
+    bridge,
+    scope,
     posted,
-    loaded,
     payloads,
     steps,
     primes,
-    send: (data) => context.onmessage({ data }),
+    send: (data) => scope.run(() => scope.globals.onmessage({ data })),
     /** The messages posted with this msg. */
     messages: (msg) => posted.filter((m) => m.msg === msg),
   };

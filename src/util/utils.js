@@ -791,7 +791,7 @@ export function postWorkerInitMessage(
 
 /**
  * Validate and merge physics configuration: the physics host's own function
- * (physicsConfigImpl.js, review N-15).
+ * (physicsConfig.js, review N-15).
  */
 export { validatePhysicsConfig } from '../box2d/physicsConfig.js';
 

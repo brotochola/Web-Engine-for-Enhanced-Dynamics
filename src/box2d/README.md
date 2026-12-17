@@ -1,23 +1,22 @@
 # Weed Box2D runtime (`src/box2d`)
 
-Classic physics worker for **Box2D 3.2.0 WASM** (pthread + SharedArrayBuffer). Scene’s `workers.physics` **is** [`box2dWasm.js`](box2dWasm.js), which loads [`weedjsPost.js`](weedjsPost.js) then [`physicsHostImpl.js`](physicsHostImpl.js). Host speaks Weed `init`/`start` and calls `weedjsDoStep` in-process.
+Physics worker for **Box2D 3.2.0 WASM** (pthreads + SharedArrayBuffer). Its entry is [`physicsWorker.js`](physicsWorker.js): it holds the messages that come early, imports the Emscripten glue [`box2dWasm.js`](box2dWasm.js) (an ES module whose default export makes the module) and [`physicsHost.js`](physicsHost.js), which creates Box2D's memory from the worker's name, makes the bridge [`weedjsPost.js`](weedjsPost.js), speaks Weed's `init`/`start` and calls `weedjsDoStep` in-process. Every file here is an ES module with real imports; the layouts the host shares with the components come from small import-free modules (`src/components/*Layout.js`, `src/core/*Layout.js`), so the physics worker never loads the component graph.
 
 ## Layout
 
-| File                                                  | Role                                                                                                |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `box2dWasm.js` / `.wasm`                              | Emscripten glue + binary                                                                            |
-| `physicsHostImpl.js`                                  | Weed protocol + frame loop + `weedjsDoStep`                                                         |
-| `weedjsPost.js`                                       | World create/destroy, sync, command ring drain, step                                                |
-| `physicsApi.js`                                       | `PhysicsWorld` / `BodyHandle` over `cwrap` (`create` = shapeless body; `addShape*` / `clearShapes`) |
-| `box2dConstantsImpl.js` + `box2dConstants.js`         | Dual-load enums / state channels                                                                    |
-| `box2dCommandRingImpl.js` + `box2dCommandRing.js`     | Pose / vel / fixedRotation / LiquidFun create commands                                              |
-| `box2dQueryAabbImpl.js` + `box2dQueryAabb.js`         | Single-flight gameplay QueryAABB SAB                                                                |
-| `box2dOverlapCircleImpl.js` + `box2dOverlapCircle.js` | Single-flight overlapCircle SAB                                                                     |
-| `box2dCastRayAllImpl.js` + `box2dCastRayAll.js`       | Single-flight castRayAll SAB                                                                        |
-| `liquidFunQueryImpl.js` + `liquidFunQuery.js`         | Single-flight LiquidFun QueryAABB / RayCast SAB                                                     |
-| `box2dContactRingImpl.js` + `box2dContactRing.js`     | Contact/sensor event ring                                                                           |
-| `box2dHotFields.js`                                   | Bind Transform/RigidBody hot views onto WASM HEAP                                                   |
+| File                          | Role                                                                                                       |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `box2dWasm.js` / `.wasm`      | Emscripten glue (ES module, `export default createBox2dModule`) + binary                                   |
+| `physicsWorker.js`            | Worker entry: early messages held, glue and host imported (blob, file or source)                           |
+| `physicsHost.js`              | Weed protocol + frame loop + `weedjsDoStep`; Box2D's memory from `physics pages=N`                         |
+| `weedjsPost.js`               | `createWeedjsPost(Module)`: world create/destroy, sync, command ring drain, step                           |
+| `physicsApi.js`               | `createPhysicsApi(Module)`: `PhysicsWorld` / `BodyHandle` over `cwrap`                                     |
+| `box2dConstants.js`           | Enums / state channels                                                                                     |
+| `box2dCommandRing.js`         | Pose / vel / fixedRotation / LiquidFun create commands                                                     |
+| `box2dQueryRingCore.js`       | Query ring layout and the physics side; `box2dQueryRing.js` is the logic side                              |
+| `box2dQueryAabb.js`, `box2dOverlapCircle.js`, `box2dCastRayAll.js`, `box2dRayCast.js`, `liquidFunQuery.js` | Single-flight query SABs |
+| `box2dContactRing.js`, `box2dContactHitRing.js`, `box2dJointBreakRing.js` | Event rings                                                    |
+| `box2dHotFields.js`           | Bind Transform/RigidBody hot views onto WASM HEAP                                                          |
 
 ## Dist / npm bundle
 
@@ -31,7 +30,12 @@ Classic physics worker for **Box2D 3.2.0 WASM** (pthread + SharedArrayBuffer). S
 WASM is gzip-embedded in all 3, and so are the workers, the glue, the shaders and the debug CSS: one gzip stream (base64)
 that the bundle starts inflating as it loads (`WEED.ensureEmbeddedSources()`, awaited before the first `Worker()`).
 
-At runtime `getBox2dWorkerUrl()` creates one blob URL; that blob **is** the physics worker. Pthreads re-fetch the same worker URL via `_scriptName`. Smoke: `dist/index.html` (`?bundle=` to pick an artifact).
+The physics worker is webpack's copy of `physicsWorker.js` (`workers/physicsWorker.min.js`), prefixed with the glue's text
+(`__weedBox2dGlue`) and the gzipped wasm (`__weedBox2dWasm`). At runtime `getBox2dWorkerUrl()` creates one blob URL for it;
+the entry imports the glue from a blob URL of its own and instantiates the wasm itself (`instantiateWasm`). Pthreads start
+from the glue's URL as module workers (`wasm/weed_post.js` in the fork). The file mode (`--files`, `dist/files/`) writes
+`box2d/physicsWorker.js`, `box2d/box2dWasm.js` and `box2d/box2dWasm.wasm` side by side. Smoke: `dist/index.html`
+(`?bundle=` to pick an artifact).
 
 ## Rebuild from sibling Box2D tree
 
@@ -41,14 +45,14 @@ From `Box2d_3.2_C_-_liquidfun`:
 weedjs\build_for_weed.bat
 ```
 
-Default: **pthread pool 0 + `-flto=full`** (`weedjs\build_for_weed.bat`). The link does not prewarm workers. `physics.numberOfPhysicsWorkers` is 1..32 (`B2_MAX_WORKERS`, clamped by the host), default 4; the pre-rename key `box2dWorkerCount` still works with a warning; helpers started are `count - 1`. Builds with `weedjs/weed_post.js` (`importScripts('weedjsPost.js')` then `physicsHostImpl.js`), `OUTPUT_NAME box2dWasm` (not lab `box2d_wasm`), runs a post-link `wasm-opt` size pass, and copies **only** `box2dWasm.js` + `.wasm` into this folder. Do not keep a snake_case pair here — glue `locateFile` follows `OUTPUT_NAME`. After that CMake name changes, `build_for_weed.bat clean` then rebuild.
+Default: **pthread pool 0 + `-flto=full`** (`weedjs\build_for_weed.bat`). The link does not prewarm workers. `physics.numberOfPhysicsWorkers` is 1..32 (`B2_MAX_WORKERS`, clamped by the host), default 4; the pre-rename key `box2dWorkerCount` still works with a warning; helpers started are `count - 1`. The link is `-sEXPORT_ES6 -sMODULARIZE -sEXPORT_NAME=createBox2dModule` with the post-js `wasm/weed_post.js` (pthreads from the glue's own URL), `OUTPUT_NAME box2dWasm`, runs a post-link `wasm-opt` size pass, and copies **only** `box2dWasm.js` + `.wasm` into this folder (`WEED_BOX2D_DIR` picks another one). The `.bat` refuses a glue that is not the ES module or lacks the post-js. After a CMake name change, `build_for_weed.bat clean` then rebuild.
 
 **Memory.** The link imports its memory (`-sIMPORTED_MEMORY`) and accepts 16 MB to 2 GB
-(`-sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=2GB`, only so the import takes a range). `weedjs/weed_pre.js`,
-prepended with `--pre-js`, creates the memory from the physics worker's name (`physics pages=N`, set from
-`physics.wasmMemoryMB` by `src/box2d/box2dMemory.js`) with initial = maximum, so it never grows.
-`-sABORTING_MALLOC` turns a failed grow into `abort("OOM")`, which the host shows on screen. The `.bat`
-refuses a glue without the pre-js, and the host refuses a heap of the wrong size. Design and survey:
+(`-sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=2GB`, only so the import takes a range). `physicsHost.js` creates the memory
+from the physics worker's name (`physics pages=N`, set from `physics.wasmMemoryMB` by `src/box2d/box2dMemory.js`) with
+initial = maximum, so it never grows, and passes it as `Module.wasmMemory`.
+`-sABORTING_MALLOC` turns a failed grow into `abort("OOM")`, which the host shows on screen. The host refuses a heap of
+the wrong size. Design and survey:
 [`docs/internal/BOX2D_MEMORY_PLAN.md`](../../docs/internal/BOX2D_MEMORY_PLAN.md). The glue is committed
 with CRLF line endings; the build writes LF.
 

@@ -10,6 +10,7 @@ import { ShapeType } from '../box2d/box2dConstants.js';
 import { putColliderColumns } from '../util/colliderColumns.js';
 import { entityIdBytes } from '../util/entityIdWidth.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
+import { putColumn } from '../util/wasmColumnTable.js';
 import { RAY_LANES, RAY_LANE_DOUBLES, RAY_TABLE_SLOTS } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 import { ChainPoints } from './chainPoints.js';
@@ -74,10 +75,12 @@ export function connectRayKernel() {
 
 /** The kernel's table for the columns as they are bound now; null when one of them is not in `buffer`. */
 function columnTable(buffer) {
-  const t = new Uint32Array(RAY_TABLE_COLUMNS.length + 1); // whole doubles
+  const t = new Uint32Array((RAY_TABLE_COLUMNS.length + 1) & ~1); // whole doubles
   const Ids = entityIdBytes() === 4 ? Uint32Array : Uint16Array;
   if (Grid._gridCounts.buffer !== buffer || !(Grid._gridEntities instanceof Ids)) return null;
   if (!putColliderColumns(t, SLOT, buffer, Transform, Collider, ColliderFixture, ChainPoints)) return null;
+  // N-689: the targets' collisionMask, which a hit must take the query's category in.
+  if (!putColumn(t, SLOT.cMask, Collider.collisionMask, true, buffer)) return null;
   const doubles = new Float64Array(t.buffer);
   doubles[SLOT.gInvCell / 2] = Grid.invCellSize;
   doubles[SLOT.gCell / 2] = Grid.cellSize;

@@ -1,11 +1,10 @@
 /**
  * DX-QUERYHOOK: physics answers a logic worker's ...NextFrame requests between steps. These run the physics worker whole
  * on the shipped WASM (physicsWorkerVm.mjs), its query ring the one box2dReady hands logic, and logic's side of the ring
- * as shipped (box2dQueryRingImpl.js, run whole). Each kind of request gets the hits of that query in the world.
+ * as shipped (box2dQueryRingCore.js, a copy of its own). Each kind of request gets the hits of that query in the world.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { bootLiquidFunWorker } from '../helpers/physicsWorkerBodies.mjs';
 import { LiquidFun } from '../../src/core/liquidFun.js';
 import { bindLiquidFunQuerySab } from '../../src/box2d/liquidFunQuery.js';
@@ -15,13 +14,11 @@ import { Collider } from '../../src/components/collider.js';
 import { ShapeType } from '../../src/box2d/box2dConstants.js';
 
 const ALL = 0xffffffff;
-const ringSource = readFileSync(new URL('../../src/box2d/box2dQueryRingImpl.js', import.meta.url), 'utf8');
 
-/** Logic's side of the ring, box2dQueryRingImpl.js run whole in a scope of its own. */
+/** Logic's side of the ring: a copy of the ring module of its own (box2dQueryRingCore.js), as a logic worker has. */
+let ringCopies = 0;
 function loadRing() {
-  const scope = {};
-  new Function('globalThis', ringSource)(scope);
-  return scope.Box2dQueryRing;
+  return import(`../../src/box2d/box2dQueryRingCore.js?copy=${++ringCopies}`);
 }
 
 /**
@@ -52,7 +49,7 @@ function makeWorld(queryRingCapacity = 64) {
 test('each kind of request is answered with the hits its query finds', async () => {
   const w = makeWorld();
   try {
-    const logic = loadRing();
+    const logic = await loadRing();
     logic.bindQueryRingSab(w.ready.queryRingSab, 0);
     const R = logic;
     const requests = [

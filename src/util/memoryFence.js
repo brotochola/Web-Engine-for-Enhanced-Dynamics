@@ -7,8 +7,7 @@
  *   writer: odd mark (Atomics), memoryFence(), the data, even mark (Atomics)
  *   reader: the mark, the data, memoryFence(), the mark again
  *
- * The word is each thread's own, so no line moves between cores. The physics scripts (classic, no imports) hold copies:
- * box2dMovedBodiesImpl.js, weedjsPost.js, physicsHostImpl.js.
+ * The word is each thread's own, so no line moves between cores.
  */
 const WORD = new Int32Array(typeof SharedArrayBuffer === 'function' ? new SharedArrayBuffer(4) : new ArrayBuffer(4));
 

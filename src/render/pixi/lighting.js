@@ -711,6 +711,10 @@ export class PixiLighting {
     const offsetY = LightEmitter.offsetY;
     const rotC = Transform.rotC;
     const rotS = Transform.rotS;
+    // N-687: a light listed with the queue frame drawn is where pre-render drew it (pixiWorker _takeLightPoses).
+    const poseFrame = this.worker._lightPoseFrame;
+    const poseStamp = this.worker._lightQueueStamp;
+    const drawnPose = this.worker._lightQueuePose;
 
     const zoom = this.worker._renderZoom;
     const cameraX = this.worker._renderCameraX;
@@ -753,8 +757,19 @@ export class PixiLighting {
       // updateLighting and the shadow maps use.
       const ox = offsetX[i];
       const oy = offsetY[i];
-      const x = worldX[i] + ox * rotC[i] - oy * rotS[i];
-      const yForLight = worldY[i] + ox * rotS[i] + oy * rotC[i];
+      let px = worldX[i];
+      let py = worldY[i];
+      let pc = rotC[i];
+      let ps = rotS[i];
+      if (poseFrame > 0 && i < poseStamp.length && poseStamp[i] === poseFrame) {
+        const d = i * 4;
+        px = drawnPose[d];
+        py = drawnPose[d + 1];
+        pc = drawnPose[d + 2];
+        ps = drawnPose[d + 3];
+      }
+      const x = px + ox * pc - oy * ps;
+      const yForLight = py + ox * ps + oy * pc;
 
       // Viewport culling by the light's reach
       const influenceRadius = lightRadius[i];
@@ -827,6 +842,11 @@ export class PixiLighting {
     const lightTiltC = LightEmitter.tiltC;
     // E-510: how far each light's shadows reach (0: its radius).
     const lightShadowRange = LightEmitter.shadowRange;
+    // N-687: a light listed with the queue frame drawn is centred where pre-render drew it, with its sprite; logic has
+    // moved its Transform on to the next frame by now.
+    const poseFrame = this.worker._lightPoseFrame;
+    const poseStamp = this.worker._lightQueueStamp;
+    const drawnPose = this.worker._lightQueuePose;
     let coneSlot = 0;
     let pointSlot = coneCount;
     for (let i = 0; i < countToRender; i++) {
@@ -857,8 +877,19 @@ export class PixiLighting {
       const i0 = slot * 4;
       const ox = offsetX[entityIndex];
       const oy = offsetY[entityIndex];
-      lightData[i0] = worldX[entityIndex] + ox * rotC[entityIndex] - oy * rotS[entityIndex];
-      lightData[i0 + 1] = (worldY[entityIndex] + ox * rotS[entityIndex] + oy * rotC[entityIndex]) * groundInvY;
+      let px = worldX[entityIndex];
+      let py = worldY[entityIndex];
+      let pc = rotC[entityIndex];
+      let ps = rotS[entityIndex];
+      if (poseFrame > 0 && entityIndex < poseStamp.length && poseStamp[entityIndex] === poseFrame) {
+        const d = entityIndex * 4;
+        px = drawnPose[d];
+        py = drawnPose[d + 1];
+        pc = drawnPose[d + 2];
+        ps = drawnPose[d + 3];
+      }
+      lightData[i0] = px + ox * pc - oy * ps;
+      lightData[i0 + 1] = (py + ox * ps + oy * pc) * groundInvY;
       lightData[i0 + 2] = intensity;
       lightData[i0 + 3] = range * range;
       const i3 = row3 + i0;

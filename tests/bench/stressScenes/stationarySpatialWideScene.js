@@ -34,7 +34,9 @@ export class StationarySpatialWideScene extends Scene {
     logic: { noLimitFPS: false },
     physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
     particle: { maxParticlesPerThread: 0, decals: false },
-    renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 8000 },
+    // N-693: a row for every entity. A fixed 8 000 drew 8 000 of the ~21 000 a 1920 x 1080 canvas sees at zoom 0.22
+    // once the grid is wider than the view (from ~38 000 entities, the default 70 000 included).
+    renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: N + 64 },
     lighting: { enabled: false },
   };
 

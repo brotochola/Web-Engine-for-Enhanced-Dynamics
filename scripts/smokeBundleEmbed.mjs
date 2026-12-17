@@ -1,5 +1,6 @@
 /**
- * Offline smoke: every dist artifact, wasm gzip, Box2D sibling remap, worker embed mode; the file mode's folder when built.
+ * Offline smoke: every dist artifact, wasm gzip, Box2D's glue and wasm in front of the physics worker, worker embed mode;
+ * the file mode's folder when built.
  */
 import fs from 'fs';
 import path from 'path';
@@ -11,15 +12,16 @@ import {
   FILE_MODE_DIR,
   FILE_MODE_FOLDER_GLOBAL,
   WORKER_NAMES,
-  extractImportScriptNames,
   rewriteWorkerCommonImportScripts,
   wasmAssetNames,
 } from './buildBundle.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
-const weedPost = fs.readFileSync(path.join(root, 'src', 'box2d', 'weedjsPost.js'), 'utf8');
-const siblingNames = extractImportScriptNames(weedPost);
+// Box2D's glue (an ES module webpack never sees): the single-file bundle carries its text in front of the physics worker
+// (buildBundle.js buildBox2dWorkerSource), the file mode puts the file beside it.
+const box2dGlue = fs.readFileSync(path.join(root, 'src', 'box2d', 'box2dWasm.js'), 'utf8');
+const embeddedGlue = `var __weedBox2dGlue = ${JSON.stringify(box2dGlue)};`;
 // Engine WASM kernels (E-76 T5; test modules are not shipped): each must be embedded in every artifact as a gzipped data URL
 // of its committed bytes (data:application/gzip;base64,…, which the worker inflates), in the artifact or inside a gzipped
 // worker payload.
@@ -108,9 +110,6 @@ if (missing.length) {
   );
 }
 
-assert(siblingNames.includes('box2dRayCastImpl.js'), 'weedjs_post missing box2dRayCast.impl.js');
-assert(siblingNames.includes('liquidFunQueryImpl.js'), 'weedjs_post missing liquidFunQuery.impl.js');
-
 for (const name of BUNDLE_ARTIFACTS) {
   const filePath = path.join(dist, name);
   const s = fs.readFileSync(filePath, 'utf8');
@@ -137,11 +136,9 @@ for (const name of BUNDLE_ARTIFACTS) {
 
   if (compressed) {
     assert(s.includes('EMBED_COMPRESSED'), `${name}: compressed bundle missing EMBED_COMPRESSED`);
-    const box2dJs = utf8Payloads.find((text) => siblingNames.every((sib) => text.includes(sib)));
-    assert(
-      box2dJs,
-      `${name}: gunzipped worker/glue payloads missing Box2D siblings (${siblingNames.join(', ')})`,
-    );
+    const physicsJs = utf8Payloads.find((text) => text.includes(embeddedGlue));
+    assert(physicsJs, `${name}: no gunzipped payload carries src/box2d/box2dWasm.js as __weedBox2dGlue (the physics worker)`);
+    assert(physicsJs.includes('var __weedBox2dWasm = "H4sI'), `${name}: the physics worker carries no gzipped Box2D wasm`);
     const workerJs = utf8Payloads.find(
       (text) =>
         text.includes('worker_common') ||
@@ -150,9 +147,7 @@ for (const name of BUNDLE_ARTIFACTS) {
     );
     assert(workerJs, `${name}: no gunzipped JS worker payload`);
   } else {
-    for (const sib of siblingNames) {
-      assert(s.includes(sib), `${name}: uncompressed missing sibling ${sib}`);
-    }
+    assert(s.includes('__weedBox2dGlue'), `${name}: uncompressed, no Box2D glue in front of the physics worker`);
   }
 
   const rawBytes = Buffer.byteLength(s);
@@ -164,7 +159,7 @@ for (const name of BUNDLE_ARTIFACTS) {
 
 // The file mode (SST-8, buildBundle.js --files), when built: each page bundle names its folder, which holds every
 // worker, the shared chunk under the name the workers load it by, the wasm assets they name with the committed
-// engine kernels' bytes, and Box2D's script (its siblings inside, its wasm beside it).
+// engine kernels' bytes, and the physics worker with Box2D's glue and wasm beside it.
 const fileModeDir = path.join(dist, FILE_MODE_DIR);
 let fileModeChecked = 0;
 if (fs.existsSync(fileModeDir)) {
@@ -194,9 +189,9 @@ if (fs.existsSync(fileModeDir)) {
       assert(wasmFiles.some((bytes) => bytes.equals(mod.bytes)), `files/${folders[0]}: kernel ${mod.name} is not beside the workers`);
     }
     assert(fs.readFileSync(path.join(folder, 'box2d', 'box2dWasm.wasm')).equals(box2dWasmBytes), `files/${folders[0]}: box2dWasm.wasm differs`);
-    const box2dJs = fs.readFileSync(path.join(folder, 'box2d', 'box2dWasm.js'), 'utf8');
-    for (const sib of siblingNames) assert(box2dJs.includes(sib), `files/${folders[0]}/box2d: missing sibling ${sib}`);
-    assert(!box2dJs.includes('__weedWasmGzipB64'), `files/${folders[0]}/box2d: the wasm is embedded, not streamed`);
+    assert(fs.readFileSync(path.join(folder, 'box2d', 'box2dWasm.js'), 'utf8') === box2dGlue, `files/${folders[0]}/box2d: box2dWasm.js differs`);
+    const physicsJs = fs.readFileSync(path.join(folder, 'box2d', 'physicsWorker.js'), 'utf8');
+    assert(!physicsJs.includes('__weedBox2dGlue =') && !physicsJs.includes('__weedBox2dWasm ='), `files/${folders[0]}/box2d: the glue or the wasm is embedded, not beside the worker`);
     console.log(`  files/${name}: raw ${Buffer.byteLength(s)} bytes, its workers in files/${folders[0]}/`);
     fileModeChecked++;
   }
@@ -205,5 +200,4 @@ if (fs.existsSync(fileModeDir)) {
 console.log('smoke-bundle-embed OK');
 console.log(`  file mode: ${fileModeChecked ? `${fileModeChecked} bundles` : 'not built (buildBundle.js --files)'}`);
 console.log(`  artifacts: ${BUNDLE_ARTIFACTS.length}`);
-console.log(`  siblings: ${siblingNames.join(', ')}`);
 console.log(`  kernels: ${kernelModules.map((m) => m.name).join(', ')}`);

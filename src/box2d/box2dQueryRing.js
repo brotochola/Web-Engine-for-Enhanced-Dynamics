@@ -1,11 +1,9 @@
-// ESM facade over box2dQueryRingImpl.js (DX-QUERYHOOK): the logic side of the queries answered a frame later through
+// ESM facade over box2dQueryRingCore.js (DX-QUERYHOOK): the logic side of the queries answered a frame later through
 // the entity's onPhysicsQuery hook. Box2d.queryAABBNextFrame and the rest (src/core/box2d.js, liquidFun.js) queue here;
 // the logic worker posts its frame's requests (postQueryRingFrame) and calls the hooks (takeQueryRingAnswers).
-import './box2dQueryRingImpl.js';
+import * as R from './box2dQueryRingCore.js';
 import { Transform } from '../components/transform.js';
 import { onSceneReset } from '../util/sceneReset.js';
-
-const R = globalThis.Box2dQueryRing;
 
 export const QUERY_KIND = Object.freeze({
   AABB: R.KIND_AABB,

@@ -1,17 +1,14 @@
 // E-24: the frame clock is the instrument the CPU trace could not be.
 //
 // A stamp that cannot be checked will be believed anyway. These tests are the
-// checks that do not need a browser: the layout the physics host copies by
-// hand, a publish/stamp round trip on a real SharedArrayBuffer, and the
+// checks that do not need a browser: the physics host's stamp, a
+// publish/stamp round trip on a real SharedArrayBuffer, and the
 // verdict rules named before the Predator run. The cross-realm time origin
 // is the one thing Node cannot see. The browser probe refuses a phase claim
 // when that check fails.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   HEADER_BYTES,
   SLOT_BYTES,
@@ -23,32 +20,45 @@ import {
   bindFrameClock,
   publishFrame,
   stampStep,
+  readSlot,
   readPhaseSample,
 } from '../../src/util/frameClock.js';
 import { summarizePhase } from '../bench/framePhaseSummary.mjs';
+import { startHostInNode } from '../helpers/physicsHostInNode.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-
-test('the physics host stamps byte for byte what stampStep stamps', () => {
-  // The host is a classic script and keeps its own copy of the stamp (review
-  // R5: moving it into a shared impl means the bundle embedding a sibling from
-  // src/util). Run the host's own code against a second buffer and compare.
-  const host = fs.readFileSync(path.join(ROOT, 'src/box2d/physicsHostImpl.js'), 'utf8');
-  const start = host.indexOf('  var FC_HEADER = 32;');
-  const end = host.indexOf('\n  // Mirrors Transform / RigidBody ARRAY_SCHEMA');
-  assert.ok(start > 0 && end > start, 'frame clock block not found in physicsHostImpl.js');
-  const { fcStamp } = new Function(`${host.slice(start, end)}\nreturn { fcStamp: fcStamp };`)();
-  const abs = 1_700_000_000_000;
-  const ours = bindFrameClock(createFrameClockBuffer());
-  const hosts = bindFrameClock(createFrameClockBuffer());
-  for (const view of [ours, hosts]) {
-    publishFrame(view, abs);
-    publishFrame(view, abs + 16.5);
-  }
+test("the physics host stamps its slot each frame, before Box2D's module is in", () => {
+  // The host started in Node, its module never coming: a frame steps nothing but still stamps (stampStep).
+  const host = startHostInNode();
+  const clock = bindFrameClock(createFrameClockBuffer());
   const slot = frameClockSlot('physics');
-  stampStep(ours, slot, Float64Array.of(abs + 17, abs + 19.25));
-  fcStamp({ fcI32: hosts.i32, fcF64: hosts.f64, fcSlot: slot }, abs + 17, abs + 19.25);
-  assert.deepEqual(new Uint8Array(hosts.i32.buffer), new Uint8Array(ours.i32.buffer));
+  const abs = performance.timeOrigin + performance.now();
+  publishFrame(clock, abs);
+  const count = 4;
+  host.send({
+    msg: 'init',
+    config: { physics: { noLimitFPS: true }, debug: { verboseWorkers: true } },
+    globalEntityCount: count,
+    frameClockSlot: slot,
+    buffers: {
+      frameClock: clock.sab,
+      componentData: {
+        // Room for Transform's link region (its orphan list alone is 4 KB) and the columns of a few entities.
+        Transform: new SharedArrayBuffer(1 << 16),
+        RigidBody: new SharedArrayBuffer(1 << 16),
+        Collider: new SharedArrayBuffer(1 << 16),
+      },
+    },
+  });
+  assert.deepEqual(host.posted.filter((m) => m.msg === 'error'), [], 'the init binds its blocks');
+  assert.equal(readSlot(clock, slot).start, 0, 'no frame before the start');
+  host.send({ msg: 'start' });
+  host.send({ msg: 'pause' });
+  const stamped = readSlot(clock, slot);
+  assert.ok(stamped.start >= abs && stamped.end >= stamped.start, `start ${stamped.start}, end ${stamped.end}`);
+  assert.equal(stamped.gen, 1);
+  for (let other = 0; other < SLOT_COUNT; other++) {
+    if (other !== slot) assert.equal(readSlot(clock, other).start, 0, `slot ${other} untouched`);
+  }
 });
 
 test('layout and slots', () => {

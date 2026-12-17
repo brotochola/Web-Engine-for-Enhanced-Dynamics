@@ -24373,12 +24373,12 @@
     {
       "id": "N-303",
       "title": "Less code in src/ without losing speed: about 5 000 to 6 500 of its 97 517 code lines go and about 1 000 test-only lines move to tests/; cold removals as hygiene keeps, hot copies measured, no backwards compatibility, the public API kept whole except its deprecated aliases",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "Reopened by the owner on 2026-12-13 (\"less code\" back from the 2026-12-06 triage). Before: parked 2026-12-06 (R-2261) with 35 of its 40 items done.",
       "date": "2026-11-18",
       "area": "engine",
       "kind": "refactor",
-      "result": "Phases A to D but the items left (R-1816 to R-1905), each batch through Predator, NEUTRAL; engine.wasm 356 323 -> 329 082 B with CR-11. src/ read 103 551 code lines at CR-0's baseline (2026-11-22) and 101 747 on 2026-11-25, with the features merged between",
+      "result": "Phases A to D, the items left (R-1816 to R-1905) and CR-39 (R-2950, merged 3b5ffd67: 17 files of src/ gone, src/ 122 349 -> 121 639 code lines, physics neutral in Predator, ballsHeavy and both LiquidFun scenes); each batch NEUTRAL; engine.wasm 356 323 -> 329 082 B with CR-11",
       "next": "After SST-9 merges: CR-17 shader fetch table (pixiWorker _fetchEngineShaders) and pre-render pieces of CR-5/CR-21. CR-39 on the PC (Box2D glue with -sEXPORT_ES6 in the sibling repository).",
       "refs": [
         "CODE_REDUCTION_PLAN.md",
@@ -24430,7 +24430,11 @@
         "R-2645",
         "R-2671",
         "R-2681",
-        "R-2684"
+        "R-2684",
+        "R-2950",
+        "R-2959",
+        "R-2960",
+        "R-2961"
       ]
     },
     {
@@ -31084,7 +31088,8 @@
       "date": "2026-12-14",
       "refs": [],
       "records": [
-        "R-2822"
+        "R-2822",
+        "R-2949"
       ],
       "result": "",
       "id": "N-669",
@@ -31844,7 +31849,7 @@
       "id": "E-676",
       "kind": "speed",
       "area": "renderer",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-16",
       "title": "bunnyMark 595 000, still camera: the opaque pass's rows (6.8 MB, a ring of two buffers) are uploaded every frame, and 121 of 137 uploads equal the frame before's: send them only when they change (BACKLOG_END_PLAN 2.1, lever B1)",
       "aliases": [
@@ -31853,7 +31858,10 @@
         "opaque rows version check"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2947",
+        "R-2956"
+      ],
       "result": "",
       "statusText": "Seen 2026-12-16 20:24 with glFrameRecorder --upload-hashes (47d193e3) on bunnyMark ?bunnies=595000, installed Chrome, GTX 1650 (P0, 1785 MHz), 20 s warm-up: buffer entities-instanced-opaque-rows 3 144.5 KB a frame (69 of 137 frames; 61 equal to the frame before, 68 to its own last) and entities-instanced-opaque-rows-ring 3 099.0 KB (68 frames; 60 equal to the frame before, 67 to its own last), both from InstancedSpriteBatch._commitOpaqueRows; the poses texture (1024 x 730) 8 130.9 KB a frame, changed in every frame. So about 6.2 of 14.4 MB a frame are bytes the GPU already has, in the still case. A hashing run: no timing from it. Not known yet: the moving camera (bunnyMarkRoamStressScene, ySort 0 and 1), where the rows follow the draw order.",
       "next": "BACKLOG_END_PLAN 2.0 first (the kit on bunnyMark and on bunnyMarkRoam ySort 0/1: are the rows unchanged once the camera moves? what share of Pixi's 12.8 ms is this upload, in the GL call and in Chrome's GPU process?), then 2.1: skip the upload when the kernel's rows equal the ring slot's last ones (a version or a cheap compare), golden test bit for bit; capacity three runs a side on bunnyMark and both roam rows, ABAB at 595 000."
@@ -31986,12 +31994,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2953"
+      ],
       "result": "",
       "id": "E-677",
       "kind": "speed",
       "area": "load",
-      "status": "open",
+      "status": "kept",
       "title": "A cold load's atlas worker spends 250-290 ms in pngOf (the atlas cache's PNG) and 210-230 ms in readImagePixels (the source images' decode) in LightBench and BuenosAires",
       "aliases": [
         "pngOf cold load",
@@ -32066,7 +32076,8 @@
       "date": "2026-12-17",
       "refs": [],
       "records": [
-        "R-2930"
+        "R-2930",
+        "R-2957"
       ],
       "result": "",
       "id": "E-679",
@@ -32087,12 +32098,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2952"
+      ],
       "result": "",
       "id": "N-686",
       "kind": "feature",
       "area": "decals",
-      "status": "open",
+      "status": "kept",
       "title": "The decal stamp ring is fixed at 8 192 records with no config key: stamps past it between two of the renderer's drains are dropped, and decalStampStressScene's stamps knob stops there with the renderer's p99 at 4.7 ms (GTX 1650, WebGL)",
       "aliases": [
         "stamp ring 8192",
@@ -32106,12 +32119,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2948"
+      ],
       "result": "",
       "id": "N-687",
       "kind": "bug",
       "area": "lighting",
-      "status": "open",
+      "status": "kept",
       "title": "The lighting worker's pool of light around a moving light is drawn about one frame ahead of its sprite (20 px at 1 200 px/s), on main, on v0.20.0 and at 30 Hz alike; R-2924 read it as a frame behind",
       "aliases": [
         "light pool one frame ahead",
@@ -32211,12 +32226,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2951"
+      ],
       "result": "",
       "id": "N-689",
       "kind": "bug",
       "area": "spatial",
-      "status": "open",
+      "status": "kept",
       "title": "Ray and the Grid's queries filter by the target's layer only; Box2D's also need the target's collisionMask to take the query's category (b2ShouldQueryCollide)",
       "aliases": [
         "target collisionMask",
@@ -32272,12 +32289,15 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2958",
+        "R-2962"
+      ],
       "result": "",
       "id": "N-692",
       "kind": "tests",
       "area": "pixi",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "Three custom-layer wirings have no Node test since F12 removed their text pins: the empty-mesh RT branch, a look set at init on a MESH layer, the compute look source's 'external' upload id",
       "aliases": [
         "customLayers coverage",
@@ -32287,6 +32307,125 @@
       ],
       "statusText": "F12 (2026-12-17) replaced the text pins in instancedSpriteBatchPma and colliderFillPack with behavioural tests except these three one-line wirings in src/render/pixi/customLayers.js: `emptyInstancedMesh(densityMesh) ? _rtEmptyContainer : densityMesh`, initialize's `makeMesh(cl.shader, isMesh && lookFlipV())` (the run-time look swap is tested), and the compute look source's `uploadMethodId = 'external'`.",
       "next": "A behavioural test each through tests/helpers/meshLayerScene.mjs (a density layer with an empty mesh; a MESH layer whose look is set in its config; a compute look's source), when customLayers.js is next touched (N-256's split)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2963"
+      ],
+      "result": "",
+      "id": "N-693",
+      "kind": "correctness",
+      "area": "bench-tools",
+      "status": "kept-hygiene",
+      "title": "liquidFunStressScene keeps renderer.maxVisibleRenderables at 20 000 while ?water=f scales LiquidFun's maxCount to 15 000 x f: at water=4 (the map's search) about two thirds of the particles are not drawn, so the renderer's load at that edge is understated (seen by the owner on the GTX WebGPU cell, 2026-12-17)",
+      "aliases": [
+        "liquidFun water cap",
+        "maxVisibleRenderables 20000",
+        "water particles not drawn",
+        "collector full"
+      ],
+      "statusText": "Owner's screenshot 2026-12-17 14:16 (map, gtx-webgpu, liquidFunStress ?water=4): holes in the water. Cause: the scene's fixed cap (tests/bench/stressScenes/liquidFunStressScene.js renderer.maxVisibleRenderables 20000); the engine behaves as designed (preRenderWorker warns once: 'Main render queue collector full'). The physics edge (the map's verdict for liquidFun) is not affected: the simulation steps every particle.",
+      "next": "Weekend: scale the cap with the knob (Math.ceil(20000 * WATER) or the engine default), check every map scene whose knob can pass a fixed maxVisibleRenderables (bulletStorm 12 000, decoFixed, queryChurn, stationarySpatial 20 000, particleEmit 60 000...: grep the at-cap runs' page logs for 'collector full'), redo liquidFun's map cells after the fix."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2954"
+      ],
+      "result": "",
+      "id": "E-683",
+      "kind": "speed",
+      "area": "renderer",
+      "status": "kept",
+      "title": "bunnyMark 595 000: the keyed pack (pack_sprites_keyed_rows) takes its plain rows one at a time, about 32 instructions a row, though every bunny's row is keyed and unmarked: four rows a step with SIMD while none of a block's four is keyless or marked (BACKLOG_END_PLAN 2.2, Pixi's frame)",
+      "aliases": [
+        "E-PACKQUADS",
+        "plain_quads",
+        "keyed pack four rows at a time",
+        "pack_sprites_keyed_rows SIMD"
+      ],
+      "statusText": "Premise, 2026-12-17 (stage 2.0 kit, GTX 1650, installed Chrome, WebGL, --src at c16e953e): at bunnyMark 595 000 pack_sprites_keyed_rows is 25.8-28.9 % of Pixi's busy time (about 3.7 ms of a 13.6 ms step) and compute-bound (101 instructions a timer sample, 48 fills from memory): its plain loop writes each row's word and slot and ORs their changed bits, about 32 instructions a row, with a keyless/marked branch every row. Expected: most of that loop's time on bunnyMark's frame (all rows plain), bit-identical output.",
+      "next": "plain_quads in wasm/gpuPack.c (written on stage2-bunny, 269c8f8d): kernel A/B on gpuPackKeyedMicrobench (595 000 rows, TurboFan-tiered), the keyed pack tests bit-identical, then bunnyMark ABAB at 595 000 on Pixi's STEP_MS - WAIT_MS and the roam rows (ySort 0 and 1)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2955"
+      ],
+      "result": "",
+      "id": "E-684",
+      "kind": "speed",
+      "area": "renderer",
+      "status": "kept",
+      "title": "bunnyMark 595 000: Pixi compares the four pose blocks at once every frame (keyed_pose_diff_flat) and sends all four (8.1 MB a frame) while the bunnies move and never turn: take the moving blocks as they are, compare the others alone, send only the blocks that changed (BACKLOG_END_PLAN 2.2/2.3, the pose's bytes)",
+      "aliases": [
+        "pose blocks by need",
+        "E-POSEBLOCKS",
+        "pose_block_diff",
+        "pose_block_take",
+        "pose bytes a bunny",
+        "B2 by blocks"
+      ],
+      "statusText": "Premise, 2026-12-17 (stage 2.0 kit, GTX 1650, installed Chrome, WebGL, --src at c16e953e): at bunnyMark 595 000 keyed_pose_diff_flat is 16.1-16.9 % of Pixi's busy time (about 2.3 ms of a 13.6 ms step), with the lowest instructions per time sample of Pixi's kernels (45, against 101 for pack_sprites_keyed_rows: it waits on memory) and the second most fills from memory (606 samples, after pre-render's collect_plain); the poses texture goes up whole, 8.1 MB a frame, though rotC and rotS never change in bunnyMark (its bunnies do not turn). The plan's B2 (a smaller pose, 16 bytes to 6-8) reaches 8 bytes a bunny there without a new format: a block is sent only when it changed.",
+      "next": "Kernels pose_block_take and pose_block_diff (one block, memcpy or compare) and block bits out of keyed_pose_diff(_flat); Pixi takes the blocks that moved last frame while a sample says they still move, compares the others alone, sends each changed block's span. Kernel bench (tests/bench/keyedPoseMicrobench.mjs), then bunnyMark ABAB at 595 000 on Pixi's STEP_MS - WAIT_MS, capacity, the roam rows, bytes a frame (glFrameRecorder --upload-hashes), pictures bit-identical on both GPUs."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-694",
+      "kind": "tooling",
+      "area": "bench",
+      "status": "open",
+      "title": "runPredatorAbab --pool: A/As of identical code in stress scenes read side B slower on every worker (2026-12-17: keyedPack 385 000 logic +6.6 %, Pixi +10 %; bunnyMarkRoam ySort=0 480 000 Pixi +18 %, logic +10 %), which inflates losses and hides gains in the scenes without a save",
+      "aliases": [
+        "side B drift",
+        "pool-b slower",
+        "A/A side bias stress scenes"
+      ],
+      "statusText": "Seen 2026-12-17 in the stage 2 lane's sittings (installed Chrome, GTX 1650, WebGL, --src, --pool, owner renderer): two A/As of main against main, 4 pairs each, both with side B worse on every judged or reported worker; the same day's A/B sittings showed side B up on workers the change could not touch (keyedPack logic +4.7 %, directionalSprite logic +4.0 %). N-674 explained Predator's side bias by its save; these scenes start fresh.",
+      "next": "An A/A with the pools swapped (side A from pool-b) and one without --pool, on keyedPack 385 000: whether the bias follows the directory, the order, or is the day's noise; then the fix in revWorktree.mjs or runPredatorAbab.mjs."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-695",
+      "kind": "refactor",
+      "area": "build",
+      "status": "open",
+      "title": "F4 (the review's): one schema per shared layout: a build step writes the JS constants, the C headers, the GLSL/WGSL blocks and the physics host's prelude from one file",
+      "aliases": [
+        "F4",
+        "one schema per layout",
+        "kernelTables.js",
+        "kernelHeaders.mjs"
+      ],
+      "statusText": "2026-12-17: branch f4-schemas at a4e1673e (worktree D:/xampp/htdocs/weed-f4), not merged, not measured. 13 kernel tables written once in src/wasm/kernelTables.js; scripts/kernelHeaders.mjs writes each kernel's C enum into wasm/gen/ (gitignored) for buildWasm.mjs and the ASan build; every generated enum matches the old one name for name (a few C renames to the naming rule); the particle shaders' HAS_/DRAW_ constants come from gpuParticleLayout.js through a shader chunk; single test files pass.",
+      "next": "After CR-39 (N-303) merges, since it removes the physics host's hand-kept layouts: buildWasm.mjs --check gives the same engine.wasm bytes, suites, bundles, the Predator gate; then the particle shaders' inline layout numbers and the JS variant builders that match those lines."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-685",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "title": "E-676's opaque rows still go up whole (6.8 MB at bunnyMark 595 000) about every 16 frames, around the cover recheck, with a still camera",
+      "aliases": [
+        "opaque rows cover recheck upload",
+        "B1 wasted upload"
+      ],
+      "statusText": "Seen by the bunnyMark lane after E-676 B1 merged (R-2956, 2026-12-17): with all three stage-2 changes, bunnyMark sends ~5.3 MB a frame, the opaque rows ~0.85 MB on average, but one full 6.8 MB upload of unchanged rows about every 16 frames.",
+      "next": "Find why the cover recheck re-sends unchanged rows; skip it when the stream and statics match; measure Pixi's p99 at bunnyMark 595 000 still (GTX WebGL)."
     }
   ],
   "records": [
@@ -59455,6 +59594,169 @@
       "title": "E-680: the emit's slot-life check on unkeyed sprite rows runs on no production path",
       "verdict": "answered",
       "text": "**answered (closed: on no production path).** The cost E-680 measured (preRenderEmitWasmMicrobench, Predator's mix: the emit\nwithout keyed flags 12-15 % slower with N-677's lifeEnd check) is only paid by a sprite queue bound without\nSpriteRenderer.keyedDirty (preRenderEmit.c sprite_row: `else if (!HAS(e->sKeyedDirty) && recycled(e, idx))`). No scene\nloaded through Scene binds one: the main queue is keyed whenever the scene has a SpriteRenderer pool and a renderer config\n(sceneSharedBuffers.js pixiKeyed = keyedSpritesEnabled(config)), config.renderer is always there (scene.js writes\nconfig.renderer.backend at load), and packGpuSprites can only be 'pixi' or 'preRender' (resolveSpritePipeline throws on\nanything else), both keyed; a custom layer's queue is keyed or the Pixi worker throws at load (\"the layout gave it no\nkeyed slots: an engine bug\", customLayers.js, DX-ONEPATH step 3). So the unkeyed sprite path runs only in Node benches\nand tests that bind the emit by hand (the microbench's \"without keyed flags\" case models a packGpuSprites value the engine\nno longer accepts). The light rows' and piece roots' recycled checks run on every queue, keyed or not, once a light or a\nroot, not once a sprite row: not this row's cost. Nothing changed; no measurement can move the verdict, so none was run."
+    },
+    {
+      "id": "R-2947",
+      "date": "2026-12-17",
+      "time": "14:22",
+      "timeFrom": "recorded",
+      "title": "E-676: stage 2.0's kit on bunnyMark and its roam: Pixi's step is its own kernels and uploads; the opaque rows repeat only with a still camera",
+      "verdict": "answered",
+      "text": "**answered: at bunnyMark's edge Pixi's step is its own CPU work, three wasm kernels and two upload paths; in the roaming camera pre-render is the limit.** BACKLOG_END_PLAN stage 2.0 (the trace kit on bunnyMark and bunnyMarkRoam), 2026-12-17 06:38-13:45, worktrees at 537a0acd and c16e953e (`--src`), this PC on AC power, SITTING.lock held for each sitting. GTX = GTX 1650 in the installed Chrome (`--channel chrome`), Radeon = the Radeon iGPU in Playwright's Chromium (`--channel chromium`); 15 s warm-up, 10 s window unless said. Kit 7 at 08:34 ran under an installer's load and was run again at 13:43 on a quiet CPU.\n\n| GTX, WebGL, bunnyMark | 595 000 | 620 000 |\n|---|---|---|\n| Pixi STEP_MS (p99) | 13.63 (19.76) | 14.34 (21.79) |\n| drawn in 10 s | 572 | 565 |\n| Pixi busy (CPU trace) | 80 % | 805 ms/s |\n| pack_sprites_keyed_rows | 28.9 % | 25.8 % |\n| keyed_pose_diff_flat | 16.9 % | 16.1 % |\n| opaque_keyed_rows | 14.9 % | 13.7 % |\n| opaque rows bufferSubData (Pixi `_upload`) | 7.0 % | 14.5 % |\n| copies (copyIn, arena memory.copy) | 16.3 % | 15.0 % |\n| poses texSubImage2D (`_gpuRecordRowsGl`) | 7.7 % | 7.0 % |\n\n- **Critical path** (runFramePhase, 595 000, 361 frames): Pixi gates 97 % of the frames (finish p50 10.72, p99 16.23 ms). bunnyMarkRoam ySort=1 at 390 000: pre-render gates 97 % (p50 10.90, p99 14.42).\n- **Pixi's step is work, not waiting**: its thread is on the CPU 762 ms/s at 60 fps (12.7 ms a frame, its STEP_MS 12.57 in that run; CSwitch and ReadyThread events, 9 s).\n- **Hardware counters** (WPR, instructions retired and fills, 595 000): instructions per timer sample pack_sprites_keyed_rows 101, opaque_keyed_rows 105 (compute-bound), keyed_pose_diff_flat 45, collect_plain 43 (memory-bound). Fills from memory: collect_plain 1 622, keyed_pose_diff_flat 606, persist_plain 214, opaque_keyed_rows 64, pack 48 samples; fills from another core's cache are few (5 917 samples in all; collect_plain 85, opaque_keyed_rows 56, pack 33): E-669's cross-core lines do not explain the pack.\n- **Bytes a frame** (glFrameRecorder --upload-hashes, 595 000, still camera): poses 8.1 MB, opaque rows 6.2-6.7 MB; 121 of 137 opaque uploads equal the frame before's (E-676). Roaming camera (ySort 0 at 480 000, 1 at 390 000): none equal.\n- **GPU** (glFrameRecorder --gpu-draws, 595 000): 7.98 ms in 2 draws, 61 % busy; a 1 px scissor 3.37 ms; half the pixels: Pixi 13.16 (fill is not the limit). Chrome's GPU main thread 598 ms/s, of it PutChanged 494.\n- **Roam** (GTX WebGL): ySort=0 480 000 Pixi 5.80, pre-render 12.65 (p99 19.28, the limit); ySort=1 390 000 Pixi 8.52, pre-render 13.99 (p99 19.92). Pre-render's emit_rows + collect_sprites are about 80 % of it; Pixi's pack, opaque_keyed_rows (25 % at ySort=1) and radix sort follow the draw order.\n- **WebGPU, GTX**: 595 000 Pixi 15.04 (p99 22.22, queue.writeBuffer 36.8 % of Pixi, 11.08 MB a frame) at 06:38; 620 000 at 13:41: 12.70 (p99 16.63), 59.9 fps.\n- **Radeon**: GPU-bound on both backends (WebGL 620 000: 14.2 fps, about 58 ms of GPU a drawn frame, half the canvas twice the frames; WebGPU 620 000: 25 fps on the main thread, Pixi's long frames 31 of 139).\n- **No garbage, no deopts in loops**: Pixi 492 B a frame, pre-render 174, logic 161; Pixi's hot JS stays in Maglev (its time is the GL calls); every kernel TurboFan once, SIMD.\n- **Tool defects**: gpuPackKeyedMicrobench times Liftoff code (x1.21-1.36 faster under --no-liftoff; N-226); no bench covered the pose kernels (keyedPoseMicrobench now does).\n\nWhy: Pixi limits bunnyMark on its own CPU work, so the levers are its kernels and copies, in that order of share; the roaming camera's limit is pre-render's emit and collect, which stage 2 does not touch.\n\nStopped here by the owner's word of 2026-12-17 14:10 (tokens; stage 2's levers move to the weekend). Code written, not built, run or measured, on the local branch `stage2-bunny` (worktree weed-stage2, not merged): 99f6e15d (this row, B1: the opaque rows compared and copied in the arena, each ring slot sent only when it does not hold them, and opaque_keyed_rows skipped on a frame whose stream and statics are the last pack's), 125185bb (the pose blocks by need) and 269c8f8d (the pack's plain rows four at a time); engine.wasm must be rebuilt from wasm/gpuPack.c before anything runs.\n\nNext:\n- **B1 pays only with a still camera**: the opaque rows equal the frame before's in 121 of 137 frames there and in none once the camera moves (roam, ySort 0 and 1). What it saves (about 2 ms of Pixi's 13.6: the kernel 1.9, the copy and bufferSubData 1-2) is bunnyMark's still case; in the game regime it must only cost nothing (the compare stops at the first block that differs). Measure 99f6e15d alone: ABAB at 595 000 owner Pixi, then roam ySort=1 for no loss.\n- **Pixi's own kernels are the limit**: pack_sprites_keyed_rows (26-29 %, compute-bound: about 32 instructions a row, every bunnyMark row keyed and unmarked) and keyed_pose_diff_flat (16-17 %, memory-bound, half of its bytes rotC and rotS that never change), then opaque_keyed_rows (14-15 %). 269c8f8d and 125185bb are the two levers; first gpuPackKeyedMicrobench (--rows 595000 --entities 600000 --dirty 0 --order queue|near, --no-liftoff) and keyedPoseMicrobench against main, then the scene. B2 (a smaller pose format) only if Pixi is still the limit after these.\n- **How PixiRenderer should be split (F2)**: the profile's weight is not in PixiRenderer's own JS (pixiWorker.js; its update and _gpuRecordRowsGl are GL calls, 7-8 %) but in the entity batch's keyed frame (InstancedSpriteBatch, 4 141 lines), whose parts each have their own input and state: (1) the keyed pack and the statics (the queue's keys, marks and statics columns; the held words, the statics texture, the dense or scattered sends); (2) the poses (the queue's pose columns; the held poses, the lift range, the moving blocks); (3) the opaque pass (the stream, the alpha and texture columns, the frames' texels; its rows' copy, ring, cover and skip state, about 30 fields); (4) the stream and slots with their ring versions, and the GPU recording. Split along those four, the kernels staying the hot loops; in PixiRenderer, the keyed header's protocol with pre-render (hold, miss, all-marked asks), the layers' batches and the WebGL/WebGPU recording are its own inputs."
+    },
+    {
+      "id": "R-2948",
+      "date": "2026-12-17",
+      "time": "14:25",
+      "timeFrom": "recorded",
+      "title": "N-687: the light's pool drawn at the pose pre-render drew its light at (it stood a frame ahead of its sprite: 17-19 px mean, now 0.2-0.3 px)",
+      "verdict": "kept",
+      "text": "**kept.** The light's pool stood a frame ahead of its sprite because Pixi centred it at the light's live Transform, which\nlogic (running beside the renderer since E-661, the simulation of frame N+1 overlapping the drawing of N) had already moved\nto the next tick. Pre-render now writes each active light's drawn pose (its sprite's collected pose, else the one it read:\n_drawnPose, N-678's) into a list per render-queue buffer (lightPoseLists, the mesh pose lists' layout); Pixi takes the list\nwith its queue frame (in the frame's early light part when the frame is out, else when it consumes it) and packLightData\nand computeVisibleLights read a listed light's pose there, a light not listed at its Transform. Films of\ninputsTogetherScene follow=circle (filmScene --keep-frames, main c16e953e beside the branch, the pool found by its\nbrightest grey; offset along the motion, frames moving >= 8 px): installed Chrome (GTX 1650, WebGL) 60 Hz pool ahead in\n220 of 262 frames, mean 17.0 px, p95 37.6 px -> in place in 262 of 262, mean 0.2 px, p95 1.9 px; at sceneFixedFps=30\n100 of 157 ahead, mean 19.0 px -> 0 ahead, mean 0.3 px; Playwright's Chromium (Radeon iGPU, WebGL) 228 of 264 ahead,\nmean 17.9 px -> 0, mean 0.3 px. The decoration and the halo stay in place on both sides. Cost: Predator ABAB (installed Chrome, GTX 1650, WebGL, 4 pairs, early stop, Pixi the owner) NEUTRAL, no worker worse: renderer 2.088 -> 2.057 ms, preRender 2.233 -> 2.203, lighting 0.493 -> 0.459 (all below the 6 ms floor). Tests:\npartsDrawnWithSprite (the list holds the collected pose though logic moved the light), lightOffset (a listed light is\npacked at its drawn pose, an unlisted one at its Transform). Suites: test:node 5053 pass, 0 fail, 1 todo, test:demos 227 pass, 0 fail, 0 todo."
+    },
+    {
+      "id": "R-2949",
+      "date": "2026-12-17",
+      "time": "14:31",
+      "timeFrom": "recorded",
+      "title": "N-669: F13 merged, the seqlock writers and the command rings' lap waits no longer spin without a bound",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**. F13 is merged: the spins that had no bound. The seqlock writers (timeScale.js `_lockSim`, layerTextureUpload.js `writeTextureUpload`) now go through `wordLock.js` `claimSeqWrite` / `releaseSeqWrite`: 2 048 bounded spins, then `Atomics.wait` on the odd generation. Each release adds and notifies, and the page's main thread, which cannot block, keeps spinning. The command rings' lap waits are gone (Box2D's `box2dCommandRingImpl.js` enqueue and claimSlot, `spawnCommandRing.js` tryPush, `decal.js`'s stamp claim) because they could never spin. A writer claims W only while W − READ < capacity, and the consumer stores the slot's free sequence before it stores READ + 1. Decal's drain now stops at a stamp that is claimed but not yet published.\n\nTest that a held lock sleeps: `tests/node/seqWriteClaim.test.js`. Six writers wait on a generation held for 300 ms and they sleep; the old spin burned 1 875 ms of CPU there. `tests/node/ringLapNoWait.test.js` covers the rings.\n\nKernel (Node 24, uncontended, 4 runs a side; the cost is the notify on a word written about once a frame):\n- `writeTextureUpload`: 146 / 159 / 151 / 161 ns → 249 / 239 / 220 / 196 ns.\n- `_lockSim` + `_unlockSim`: 47 / 82 / 53 / 56 ns → 130 / 110 / 119 / 157 ns.\n\nCapacities, base 116c3de9 against 936f1281, three runs a side, interleaved, installed Chrome, GTX 1650, WebGL:\n- Predator crowd: 2.1 / 1.65 / 2.0 → 2.0 / 1.75 / 2.5 (median 2.0 → 2.0). The limit is physics or spatial0.\n- bunnyMark bunnies: 370k / 310k / 480k → 310k / 355k / 440k (median 370k → 355k). The limit is the renderer's p99, and runs of the same build spread from 310k to 480k. The 4 % between the medians is inside that spread.\n\nPredator ABAB (4 pairs, owner logic): NEUTRAL, every worker below the 6 ms floor. Paired: logic 0.648 → 0.644 ms, physics 1.985 → 1.916, spatial 3.606 → 3.575, renderer 2.092 → 1.979, preRender 2.172 → 2.145. Load keys equal (bodies 17 474, entities 14 101).\n\nDecal stamp ABAB (decalStampStressScene, resolution 2.5, 8 192 stamps, 4 pairs, owner pixi, --full-rev): every worker below the 6 ms floor. Renderer 2.299 → 2.143 ms, logic 1.794 → 1.830 ms. The runner said FAIL (load) only because its DECAL_STAMPS key, a per-frame burst, sampled noisily on both sides (cv 76 %). Nothing there is a regression.\n\nNo worker is 3 % worse, so the hygiene change stays."
+    },
+    {
+      "id": "R-2950",
+      "date": "2026-12-17",
+      "time": "14:31",
+      "timeFrom": "recorded",
+      "title": "N-303: CR-39 trial answered (Box2D's glue runs as an ES module worker with its pthreads); branch cr39-module carried to the weekend, unmerged",
+      "verdict": "answered",
+      "text": "**answered** (the trial's question: yes), carried to the weekend, not merged. CR-39 (Box2D's emscripten glue as an ES module, the physics worker a module worker): the glue built with `-sEXPORT_ES6 -sMODULARIZE` runs in a module worker with its pthreads. A post-js (`wasm/weed_post.js` in the fork) starts each pthread as `new Worker(import.meta.url, {type: 'module'})`. Trial in Chrome, 3 000 bodies, ms per step over two rounds: module worker with the glue imported by URL, 1 thread 1.53 / 1.15 and 4 threads 1.12 / 1.37; glue imported from a blob (the single-file bundle's way) 1.36 / 1.27 and 1.38 / 1.35; the classic worker with `import()` of the glue 1.25 / 1.10 and 1.30 / 1.37. These are the same within the trial's noise; no ABAB was run.\n\nWhere it stands. The engine branch is `cr39-module` (worktree D:/xampp/htdocs/weed-cr39, fef5bf58, main merged at 0.22.57). The fork branch is `cr39-module` (2f6a281: CMakeLists and wasm/weed_post.js, on fork main 6c2eb3f). The `src/box2d/*Impl.js` classic twins and the host's hand-kept copies of the component schemas are gone, replaced by imports of `src/components/*Layout.js` and `src/core/*Layout.js`. `physicsHost.js` is the module host. `physicsWorker.js` is the entry, its own webpack entry in a bundle. The test helpers are ported to the module world (`tests/helpers/workerScope.mjs`, `physicsHostVm.mjs`, `physicsHostPayload.mjs`, `physicsWorkerVm.mjs`), and about 25 physics test files pass one by one.\n\nNot done:\n- The glue in the branch is built from fork f2a3c29 and its wasm is N-688's (6c2eb3f); the SIMD and no-SIMD rebuild from the fork's `cr39-module` has not run.\n- The full suites have not run since the merge.\n- `npm run test:bundle` (run once, under an installer's load): every bundle passed except `files/weed.bundle.min.js` (the debug UMD build in file mode), which started blob workers and no Box2D worker.\n- `npm run check:dist` failed only because dist/ was stale (it needs `npm run make_bundle`).\n- Not measured: physics STEP in Predator, ballsHeavy and liquidFun `?water=1.5`.\n\nCLAUDE.md's \"physicsHostImpl.js mirrors some SAB layouts by hand\" names a file the branch deletes; that line is the owner's to change when the branch merges."
+    },
+    {
+      "id": "R-2951",
+      "date": "2026-12-17",
+      "time": "14:48",
+      "timeFrom": "recorded",
+      "title": "N-689: Ray and the Grid's queries pass over a target whose collisionMask leaves out the query's category, as Box2D's (a trailing category, default layer 0)",
+      "verdict": "kept",
+      "text": "**kept.** Ray and Grid now filter as Box2D's query filter does, both ways (b2ShouldQueryCollide): a target is passed over\nwhen its `Collider.collisionMask` leaves out the query's category. Every Ray method and `Grid.queryAABB`/`overlapCircle`\ntake a last `category` (default 1, layer 0: b2DefaultQueryFilter's; one API, no alias). The JavaScript walks and the\nrayCast.c kernel load the target's mask only for a shape the ray meets (a new cMask column in the kernel's table), so a\nray pays nothing per candidate; the Grid checks it after the shape test, for active colliders only (an entity without\none is tested by its position and has no mask). The debug pickers ask with every category. gridQueryParity's todo is a\nplain test: a third of the bodies take only some layers (0xFFFFFFFE, 0b10, 0, 0b101), 1 500 rays at categories 1, 2, 4\nand 0b110 and 1 200 Grid queries: 0 differ from Box2D (340 of 1 500 rays differed before); rayWasm checks the kernel\nagainst the JavaScript walk with target masks and categories. COST, in-process A/B (main's code against the branch's in\none Node process, 40 alternating blocks, rays from clear starts, 2 000 bodies): the kernel (the logic and custom\nworkers' path) within the run-to-run spread, two runs: cast +1.2 / -1.6 %, castWithInfo +1.7 / +1.3 %, hasLineOfSight\n+3.8 / +1.6 %, linecastBetweenEntities +1.2 / -5.4 %; the JavaScript walk (a scene whose colliders are not in the engine\nblock) +1 to +6 % (cast +2.3 / +3.5 %, hasLineOfSight +4.3 / +3.7 %); the Grid's queries, JavaScript only, +2.4 / +8.7 %\n(queryAABB) and +3.2 / +13.4 % (overlapCircle): two more loads for each entity a query lists. Kept for parity with Box2D,\nwhich the queries' answers now match; no scene's logic worker is near the 6 ms floor to judge a scene. No demo's Ray or\nGrid target has a collisionMask without layer 0 (Predator's boids, mask 0, have no active collider), so no scene's\nanswers change. Also fixed: the kernel's table rounds up to whole doubles (an odd column count made it 4 bytes short),\nand the test and bench worlds give their colliders the mask a spawn gives (every layer). Suites: test:node 5063 pass, 0 fail, 0 todo,\ntest:demos 227 pass, 0 fail, 0 todo."
+    },
+    {
+      "id": "R-2952",
+      "date": "2026-12-17",
+      "time": "15:06",
+      "timeFrom": "recorded",
+      "title": "N-686: the decal stamp ring holds 65 536 stamps, past the renderer's own edge (34 048 a tick on the GTX 1650, WebGL), was 8 192",
+      "verdict": "kept",
+      "text": "**kept.** The decal stamp ring (src/core/decal.js STAMP_RING_DEFAULT_CAPACITY) holds 65 536 stamps between two of the\nrenderer's drains, was 8 192, with no config key: sized past what the renderer draws, so the ring is no longer what\nstops a game first. Capacity search of decalStampStressScene's stamps a tick with the ring at 65 536 (installed Chrome,\nGTX 1650, WebGL, resolution 0.5, p99 rule): 34 048 stamps a tick held 60 fps in two runs (renderer p99 15.37 ms, mean\n7.02 ms; logic0, which makes them, p99 8.08 ms); it breaks at 35 584 (renderer p99 17.38 ms), 38 912 (27.16 ms), 65 536\n(87.44 ms). At 8 192 the ring dropped stamps a renderer with 4x the room would have drawn (the map read 2.0 ms mean,\n4.7 ms p99 there). Cost: 2.9 MB of shared memory in a scene with decals (was 360 KB), written once at load; the drain\nreads only what was written, so no frame pays for the size. The stress scene's stamps knob goes to 65 536 (its own\ncommit), so the decals' map entry can load by stamps past 8 192. Suites: test:node 5063 pass, 0 fail, 0 todo, test:demos 227 pass, 0 fail, 0 todo."
+    },
+    {
+      "id": "R-2953",
+      "date": "2026-12-17",
+      "time": "15:11",
+      "timeFrom": "recorded",
+      "title": "E-677: a cold load's atlas pages go to the renderer before the cache's PNGs are encoded (first draw -181 ms LightBench, -293 ms BuenosAires, 8 of 8 pairs)",
+      "verdict": "kept",
+      "text": "**kept.** A cold load's first frame waited for the atlas cache's PNGs: convertToBlob reads a page back when it is called,\nand the atlas worker called it before handing the pages to the renderer (atlas built -> atlas worker bitmaps 203-232 ms\non main). Now on a cache miss the pages go to the renderer as createImageBitmap copies and the PNGs are encoded a task\nafter the hand-over, from the canvases kept until then (without an entry to write, the canvases give their pixels up as\nbefore). Cold visits, ABAB, one run a side in turn, 4 pairs a scene (loadWaterfall --visits cold --root, installed Chrome,\nGTX 1650, WebGL; main c16e953e's code against the branch): built -> bitmaps 221-232 -> 31-33 ms (LightBench), 203-209 ->\n9-11 ms (BuenosAires); first draw after loadScene LightBench 4115/4185/4274/4335 -> 3978/4065/4058/4083 ms (4 of 4 pairs,\n-181 ms mean, -4.3 %), BuenosAires 7446/7520/7456/7399 -> 7126/7278/6923/7322 ms (4 of 4, -293 ms mean, -3.9 %). The\ncache is still written (its mark 2223-2475 ms) and a warm visit reads the same atlas (startupAtlasCache: the PNGs hold\nthe pages handed over). Cost: on a miss only, each page is held twice (the copy and the canvas) until its PNG is made,\nabout 0.3-0.5 s; the workers' longest steps after the first draw are unchanged. Suites: test:node 5064 pass, 0 fail, 0 todo, test:demos\n227 pass, 0 fail, 0 todo."
+    },
+    {
+      "id": "R-2954",
+      "date": "2026-12-17",
+      "time": "15:57",
+      "timeFrom": "recorded",
+      "title": "E-683: the keyed pack's plain rows four at a time with SIMD: bunnyMark 595 000 Pixi -13.5 %, the pack -75 %",
+      "verdict": "kept",
+      "text": "**kept** and merged (branch e683, 03d0196f). The keyed pack's plain loop (wasm/gpuPack.c pack_keyed, pack_sprites_keyed_rows)\ntakes blocks of four rows with SIMD (plain_quads) while none of the four is keyless or marked; such a block and the last rows go\nthrough the old loop's body a row at a time. Two loops, with and without the index list; the G-buffer forms keep their loop.\nReaches every keyed sprite row outside the pieces form and the G-buffer forms: plain sprites (bunnyMark), DirectionalSprite\n(its rows are plain keyed rows; a row marked by a direction change takes its block through the old body), keyedPack; not LPC/Adobe\ncharacters (the pieces form) nor G-buffer rows (light3d's), which keep their loops.\n\n- Kernel (gpuPackKeyedMicrobench --rows 595000 --entities 600000 --dirty 0, node --no-liftoff (N-226), A/B/A/B/A/B, same JS):\n  --order queue 2.48-2.55 -> 0.55-0.73 ms a pack (-75 %); --order near 2.56-2.83 -> 0.73-0.79 ms (-72 %); checksums equal.\n- Scene ABAB, --src, installed Chrome on the GTX 1650, WebGL, owner renderer (Pixi), 4 pairs each:\n  bunnyMark 595 000: Pixi 12.56 -> 10.99 ms (-13.5 %, 0/4 worse), pre-render -8.0 %, drawn 58.3 -> 59.4 fps;\n  bunnyMarkRoam ySort=0 480 000: Pixi -9.0 % (0/4 worse), pre-render (its limit) +1.4 %;\n  bunnyMarkRoam ySort=1 390 000: Pixi -7.1 % (0/4 worse), pre-render +1.4 %;\n  directionalSprite n=200 000 (mode ds): Pixi 6.35 -> 5.18 ms (-19.5 %, 0/4 worse); logic (its limit, 31 ms, untouched code) +4.0 %;\n  keyedPack n=385 000: Pixi 5.32 -> 3.98 ms (under the 6 ms floor), logic +4.7 %, pre-render +3.5 %. An A/A of keyedPack at the\n  same load (main against main, 4 pairs) read logic +6.6 %, Pixi +10 %, pre-render +2.3 % on the B side with identical code\n  (pre-render's limit +/-7.4 %): the untouched workers' rises are that side's drift, not the change.\n  Predator (default): every worker under its floor, presented 60.0 both.\n- WebGPU, GTX 1650, bunnyMark 595 000: a first 2-pair run read Pixi +9.4 % while both sides drew only 45-48 fps (a GPU-limited\n  state); run again with 4 pairs: Pixi -3.9 % (3/4 better), drawn 57.4 -> 57.8. No loss on WebGPU.\n- Pictures (compareCaptures --vs main): bunnyMark still 250 000 on the GTX WebGL, Radeon WebGL and GTX WebGPU, DxCaptureScene on\n  the GTX and the Radeon: 0 of 921 600 pixels differ each.\n- Suites: node 5064 pass, 0 fail, 0 todo; demos 227 pass, 0 fail, 0 todo.\nWhy: bunnyMark's rows are all plain keyed rows, and the row-at-a-time loop with its keyless/marked branch was 32 instructions a\nrow; four rows a step cut the pack by three quarters and Pixi's frame by 1.6 ms at the edge."
+    },
+    {
+      "id": "R-2955",
+      "date": "2026-12-17",
+      "time": "16:43",
+      "timeFrom": "recorded",
+      "title": "E-684: only the changed pose blocks sent, the moving ones taken without a compare: bunnyMark 595 000 Pixi -12.9 % (WebGL), -21.1 % (WebGPU)",
+      "verdict": "kept",
+      "text": "**kept** and merged (branch e684: 0c86f4a2 the bench, ba3e160b the change). Only the pose blocks that changed go up: the pose\nkernels (wasm/gpuPack.c keyed_pose_diff(_flat), keyed_pose_take(_flat)) name the changed blocks; new kernels pose_block_diff and\npose_block_take do one block. InstancedSpriteBatch sends a dense frame's changed blocks alone; once most quads of some blocks\nchanged on the floor, the next frames go a block at a time while a 64-quad sample says a block still moves (taken without a\ncompare; the others compared alone); when none still moves the four are compared at once again (a few changed quads still\nscatter). Reaches every keyed sprite whose rows stand on the floor (no z): plain sprites, DirectionalSprite, the pieces form\n(LPC/Adobe characters: their rows' poses go through the same path), keyedPack; rows with a lift compare all five as before.\nFix made while testing the WIP: the block path is entered only while a sampled block still moves, else sparse frames lost their\nscatter (four tests caught it); test expectations now name the blocks sent (a lone mover's x block; a lift's y and lift blocks).\n\n- Kernel (tests/bench/keyedPoseMicrobench.mjs, 595 000 rows, node --allow-natives-syntax, TurboFan checked, 3 rounds):\n  bunnyMark's frame (x and y move, none turns): the four compared at once and all four copied 2.16 ms -> a block at a time\n  1.27-1.30 ms (-41 %); the diff naming its blocks alone 1.67-1.83 ms. Every row turning: 1.85-2.23 against 1.92-2.13 (such a\n  frame goes through the four at once in the batch).\n- Scene ABAB against main e2893e39 (E-683 in), --src, installed Chrome, GTX 1650, owner renderer (Pixi):\n  bunnyMark 595 000 WebGL: Pixi 10.47 -> 9.12 ms (-12.9 %, 2 of 2 pairs, --early), pre-render -8.6 %;\n  bunnyMark 595 000 WebGPU (4 pairs): Pixi 15.49 -> 12.10 ms (-21.1 %, 0/4 worse), drawn 49.4 -> 59.6 fps (+21.4 %);\n  bunnyMarkRoam ySort=0 480 000: Pixi 5.76 -> 5.70 (under the floor), pre-render (its limit) -1.9 %;\n  bunnyMarkRoam ySort=1 390 000: Pixi -1.2 % (2/4), pre-render -1.9 %: no loss in the game regime;\n  directionalSprite n=200 000: Pixi 6.99 -> 6.30 ms (-10.0 %, 2/2), logic (its limit, untouched) -8.9 % (that scene's logic\n  drifts: +4.0 % in E-683's sitting);\n  lpcCrowd 150 000 characters, variety 8: Pixi 0.49 ms at zoom 1 and 1.98 -> 1.93 ms at zoom 0.25 (no load reaches Pixi's 6 ms\n  floor before the scene's memory edge, 179 000; logic 12.4 ms is its limit): no change, no loss;\n  keyedPack n=385 000: Pixi 3.61 -> 3.28 (under the floor), pre-render -2.4 %.\n- Films (filmScene --vs e2893e39, one-frame jumps): bunnyMark 20 000 on the GTX WebGL, GTX WebGPU and Radeon WebGL: 0 jump frames\n  both sides; bunnyMarkRoam ySort=1 60 000 at panSpeed 240: 0 and 0 (at the default 1920 px/s the detector fires on both sides\n  alike, 353 and 356 frames). DxCaptureScene on the GTX and the Radeon: 0 of 921 600 pixels differ.\n- Suites: node 5067 pass, 0 fail, 0 todo; demos 227 pass, 0 fail, 0 todo.\nWhy: bunnyMark's bunnies move and never turn, so half the pose bytes (rotC, rotS) were compared and sent for nothing; a moving\nblock is now copied without a compare and the still ones are compared alone and not sent."
+    },
+    {
+      "id": "R-2956",
+      "date": "2026-12-17",
+      "time": "17:29",
+      "timeFrom": "recorded",
+      "title": "E-676: B1 kept: the opaque rows built, copied and sent only when they change; bunnyMark 595 000 Pixi -21 to -30 % (WebGL), -21 % (WebGPU)",
+      "verdict": "kept",
+      "text": "**kept** and merged (B1, branch stage2-b1, 2788aedf). The opaque pass's rows are built, copied and sent only when they change:\nthe rows' copy lives in the batch's arena and is compared there with the kernel's (sharedCopy.js differs, 16 bytes a step;\ncopied from the first block that differs); each ring slot uploads only when it does not hold the copy's version; a frame whose\nstream is the last pack's and whose pack sent no statics reuses the rows built at the previous pack (opaque_keyed_rows does not\nrun; the cover's recheck every 15 frames and a change of the frames' texels still run it). Reaches keyed frames' opaque pass:\nplain sprites and DirectionalSprite (rows not pieces), WebGL and WebGPU (the opaque slots); the reuse needs no piece roots, so\nLPC/Adobe frames only get the compare and the ring's skip. Fix made while testing the WIP: the reuse test's batch gets the keyed\nresults' words (without them every pack reads as a new stream).\n\n- Scene ABAB against main ffc6e246 (E-683 and E-684 in), --src, installed Chrome, GTX 1650, owner renderer (Pixi):\n  bunnyMark 595 000 (still camera, the regime it is for) WebGL: 2 pairs Pixi 10.76 -> 8.42 ms (-21.3 %), then 4 pairs\n  11.17 -> 7.44 ms (-30.3 %, 0/4 worse); pre-render +15.0 % (2 pairs) and +4.5 % (4 pairs, cv 12-19 %, under the regression\n  rule's cv): bunnyMark's limit stays Pixi;\n  bunnyMark 595 000 WebGPU (4 pairs): Pixi 9.82 -> 7.66 ms (-21.2 %, 0/4 worse);\n  directionalSprite n=200 000: Pixi 4.77 -> 4.06 ms (under the floor), logic -5.4 %;\n  bunnyMarkRoam (moving camera, rows change every frame: the compare finds them changed at once): ySort=0 480 000 Pixi 5.58 ->\n  6.00 (4 pairs) and 5.03 -> 5.68 (6 pairs), under the 6 ms floor, pre-render (its limit) +1.0 % and +6.4 % (limit +/-12.5 %);\n  ySort=1 390 000 Pixi +5.4 % (3/4), pre-render +1.8 % (limit +/-15.3 %). An A/A of the roam ySort=0 at the same load (main\n  against main, 4 pairs) read Pixi 4.58 -> 5.43 (+18 %) and logic +10 % on side B with identical code: the moving case's rises are\n  inside that noise; its code path differs from before only by a 16-byte compare that stops at the first changed block and a\n  memory.copy in place of TypedArray.set.\n  keyedPack n=385 000 (churn: never reused): Pixi 3.39 -> 3.77 (under the floor), pre-render +9.0 % (its A/A: +2.3 %, limit\n  +/-7.4 %, side B +6-10 % on every worker that day).\n- Bytes (glFrameRecorder --upload-hashes, bunnyMark 595 000, GTX 1650, WebGL, the tree with E-683, E-684 and B1): poses 4.41 MB a\n  frame (stage 2.0: 7.1-8.3 MB), opaque rows 0.42 + 0.42 MB a frame on average (each ring slot uploads in 11 of 178 frames;\n  stage 2.0: 6.7 MB every frame): about 5.3 MB a frame against about 15 MB.\n- Pictures: bunnyMark still 250 000 (the reuse path itself) on the GTX WebGL, the Radeon WebGL and the GTX WebGPU, DxCaptureScene on\n  the GTX: 0 of 921 600 pixels differ each. Films (one-frame jumps): bunnyMark 20 000 on the GTX WebGL and WebGPU, roam ySort=1\n  60 000 at panSpeed 240: 0 jump frames on both sides.\n- Suites: node 5070 pass, 0 fail, 0 todo; demos 227 pass, 0 fail, 0 todo.\nOpen: the moving camera's cost is not resolved below the roam's noise (filed with the side-B drift row).\nWhy: with a still camera the opaque rows are the frame before's in about 9 frames of 10, so building, copying and sending them\nevery frame was a third of Pixi's step at bunnyMark's edge."
+    },
+    {
+      "id": "R-2957",
+      "date": "2026-12-17",
+      "time": "18:09",
+      "timeFrom": "recorded",
+      "title": "E-679: the map stopped at 17:47 (GTX WebGL 37/37, GTX WebGPU 28/37, Radeon 0); what is left",
+      "verdict": "note",
+      "text": "**note** State of the map at 2026-12-17 17:47, stopped on the owner's word (he restarts it at night). Searches done at the pinned rev f4fdfc19: GTX 1650 WebGL 37 of 37, GTX WebGPU 28 of 37, Radeon WebGL 0, Radeon WebGPU 0; the kit (trace items 1-4 and 8) done on GTX WebGL for animatedSprite, ballsHeavy, bigWorldCull, bigWorldCullStatic; sweep 3 scenes. The cut search (sunShadowMap, GTX WebGPU) is redone on resume. Every step now takes the lock with a guard (no other benchmark alive, CPU under 35 %). liquidFunStress' cells above water=1.33 draw at most 20 000 particles (N-693, the scene's cap): its physics edge stands, its renderer load is understated; redo those cells after N-693. lpcCrowd's edge (179 000 characters) is memory: Box2D plus the engine block pass 2 048 MB (N-685's error says so; E-678). Next: finish the cells, kit and sweep; the report reports/EDGE_MAP_2026-12.md; stage-4 rows for uncovered edges."
+    },
+    {
+      "id": "R-2958",
+      "date": "2026-12-17",
+      "time": "18:09",
+      "timeFrom": "recorded",
+      "title": "N-692: three behavioural tests written on branch n692, not merged",
+      "verdict": "note",
+      "text": "**note** Done on branch n692 at f9664fb8 (worktree D:/xampp/htdocs/weed-n692), not merged (the owner's 12-17 cut: close only what was near done). Three behavioural tests, each failing when its wiring is removed: keyedCustomLayersPixi.test.js (the empty render-target layer gets _rtEmptyContainer), meshLookAndSpawn.test.js (a look set at init flips V as the backend needs; tests/helpers/meshLayerScene.mjs takes a layer config and a before-init hook), new computeLayerInit.test.js (the compute look source is 'external' and not collected). Next: both suites, merge, record kept-hygiene, remove the worktree (its node_modules is a junction to the main folder's: rmdir it first)."
+    },
+    {
+      "id": "R-2959",
+      "date": "2026-12-17",
+      "time": "18:44",
+      "timeFrom": "recorded",
+      "title": "N-303: CR-39 merged (Box2D's glue an ES module, the physics worker a module worker; 16 *Impl.js twins and the host's hand-kept layouts gone, src/ -710 code lines); physics neutral in 4 scenes",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**, merged (main 8b4bf720 + register). CR-39 (Box2D's emscripten glue as an ES module, the physics worker a module worker importing it) is done, and with it N-303's last open item.\n\n**What went.** 17 files of src/: the 16 `src/box2d/*Impl.js` classic twins (box2dCommandRingImpl 905 lines, box2dQueryRingImpl 411, box2dRayCastImpl 313, physicsConfigImpl 251, box2dMovedBodiesImpl 250, box2dSyncSlotImpl 247, box2dQueryAabbImpl 239, liquidFunQueryImpl 229, box2dConstantsImpl 208, box2dCastRayAllImpl 184, liquidFunExtractImpl 177, box2dOverlapCircleImpl 166, box2dContactRingImpl 153, box2dContactHitRingImpl 139, liquidFunUserDataListImpl 132, box2dJointBreakRingImpl 129; 4 133 lines) and `box2dWorkerEntry.js` (101), plus two tests of the classic path (box2dBundleSiblings, box2dWorkerEntry, 269 lines). `physicsHostImpl.js` became `physicsHost.js`, an ES module that imports the component layouts from `src/components/*Layout.js` and `src/core/*Layout.js` (6 new import-free modules) instead of copying them by hand. `physicsWorker.js` is the worker's entry. src/ by scripts/codeSize.mjs: 506 -> 498 files, 122 349 -> 121 639 code lines (-710), src/box2d 10 323 -> 9 593. The whole branch against main: 145 files, +6 288 / -7 173 lines.\n\n**Box2D fork.** Branch `cr39-module` (2f6a281: `-sEXPORT_ES6 -sMODULARIZE -sEXPORT_NAME=createBox2dModule`, `wasm/weed_post.js` starts the pthreads as module workers from the glue's own URL, the old pre-js goes), on fork main 6c2eb3f (N-688's wasm_wrapper filter). Rebuilt clean with `weedjs\\build_for_weed.bat`, SIMD and no-SIMD both built and checked (wasm-opt, the sse2_scalar check). The SIMD glue and wasm came out byte-identical to the ones the branch had committed; the SIMD wasm is byte-identical to main's (the ES module flags change the JS glue only).\n\n**Suites (worktree, after merging main).** test:node 5 072 / 5 072, test:demos 227 / 227. Two test files from today's main were written for the classic host and failed on the module one: physicsHostAbort (read `context.Module`) and reshapeFilter (N-680..N-682, re-shaped bodies keep their filter, sensor flag and material: it swapped a classic global to catch the worker's circle callback; it now asks the real query, box2dOverlapCircleAsync, and the worker's query service answers it). test:bundle: all 8 bundles pass. The earlier failure of `files/weed.bundle.min.js` was the smoke page's, not CR-39's, and on main too: `scripts/bundle-test/smoke.html` listed neither debug UMD bundle and loaded the debug ESM in place of any name it did not list, so the single-file debug UMD's smoke had run the ESM since e7992153 and the file mode's read \"Box2D worker missing\". Both are listed now and an unlisted name stops the page; the file mode's debug UMD, a classic script, loads its 21 files and starts the module physics worker. check:dist matches.\n\n**Physics, the owner worker (ABAB, runPredatorAbab --vs 8b4bf720 --hyp-rev 5fe6d643 --owner physics --pairs 4 --early, both sides in worktrees, source mode, installed Chrome on the GTX 1650, WebGL):** NEUTRAL in all four scenes, no physics delta near the 3 % bar.\n- Predator (from its save): physics STEP 2.086 -> 2.118 ms, below the 6 ms floor; pairs -4.6 / +2.4 / -0.7 / +6.3 % (median +0.9 %), the slower side in each pair the one that ran first.\n- ballsHeavy (12 000 balls): 6.984 -> 6.928 ms, pairs +0.2 / -1.8 % (stopped early, every judged kind within 2 %).\n- liquidFunStress ?water=1.5: 5.241 -> 5.239 ms, pairs +1.4 / +1.2 / -1.8 / -0.5 %.\n- liquidFunBodyCouple: 4.665 -> 4.707 ms, pairs +0.5 / +0.7 / +2.6 / +0.4 % (median +0.6 %).\nPresented 60.0 fps on both sides in all four.\n\n**Cold boot** (loadWaterfall, Predator from source, a cold visit per run, 6 per side interleaved A B, installed Chrome on the GTX 1650; ms after loadScene, medians): Box2D's module ready 998 -> 1 073 (+78 in median, later in 6 of 6 pairs, +18 to +112); physics ready 1 073 -> 1 136; page start 3 279 -> 3 320; first frame drawn 3 357 -> 3 391 (+34, pairs -65 to +181, inside the noise). Physics' module waits for the page's `init sent` (1 048 -> 1 113: the page loads more module files from source), and physics is not on the boot's critical path: the last worker ready is the renderer, at about 3 s. The bundles' boot was not compared (main's dist/ is stale); the single-file and file-mode bundles boot in test:bundle.\n\n**Why kept:** a hygiene change with no physics or boot loss past the noise, and one copy of every physics file: a component column no longer has to be mirrored by hand in the physics host. Older attempts superseded and removed: worktree D:/tmp/wt-cr39 (branch cr39-physics-module, uncommitted only) and fork branch cr39-es6 (worktree D:/tmp/wt-cr39-box2d, uncommitted only).",
+      "commits": [
+        "3b5ffd67"
+      ]
+    },
+    {
+      "id": "R-2960",
+      "date": "2026-12-17",
+      "time": "18:58",
+      "timeFrom": "recorded",
+      "title": "N-303: CR-39 in the prod ESM bundle, ballsHeavy 8 pairs: physics +2.5 % median (5 of 8), no regression past the bar; noisy sitting",
+      "verdict": "note",
+      "text": "**note** (no regression past the bar; a noisy sitting). CR-39 (R-2959) in the shipped bundle: ballsHeavy (12 000 balls), weed.prod.bundle.esm.min.js built in each tree, main before CR-39 (8b4bf720) against main after (8bec7014), each tree serving its own dist/; runIntegratedWorkerBenchmark --headed, 10 s warm-up, 10 s window, installed Chrome on the GTX 1650, WebGL; 8 pairs, the order reversed for pairs 5 to 8. Physics step (exact mean, ms) A -> B per pair: 7.144 -> 7.124 (-0.3 %), 7.102 -> 7.422 (+4.5 %), 7.246 -> 7.766 (+7.2 %), 8.721 -> 7.946 (-8.9 %), 8.707 -> 8.809 (+1.2 %), 9.526 -> 8.472 (-11.1 %), 8.832 -> 9.351 (+5.9 %), 8.539 -> 8.872 (+3.9 %). Medians: exact +2.5 % (B slower in 5 of 8), sampled STEP_MS +1.5 %, the frames' p50 +0.1 %. Under the 3 % bar and short of 75 % of the pairs, so no regression by the rule. Weak evidence all the same: both sides drifted from about 7.1 ms in the first pairs to 8.5-9.5 ms in the last, and single pairs swung -11 % to +7 %. The source-mode sitting of the same scene read -0.8 % (R-2959). Presented 60 fps on both sides."
+    },
+    {
+      "id": "R-2961",
+      "date": "2026-12-17",
+      "time": "19:10",
+      "timeFrom": "recorded",
+      "title": "N-303: CR-39 in the bundle on GitHub (Linux x64 and ARM, 4 VMs each) and 8 more pairs here: physics within -0.6..+1.3 %, no regression",
+      "verdict": "note",
+      "text": "**note** (no regression in the bundle). CR-39 (R-2959) on GitHub's machines, request cr39-bundle: sceneAb, main before CR-39 (8b4bf720) against main after (b69fc2da), 3 pairs on each of 4 VMs a machine, nothing drawn (no-draw), each side from its own production ESM bundle (built on the VM) and again from its sources. Physics, its own ms a frame (STEP_MS less WAIT_MS), B against A:\n- Linux x64 (AMD EPYC 7763 / 9V74 / 9V45, Intel Xeon 6975P): ballsScene@bundle 4.05 -> 4.01 (-0.58 %, 1 of 4 VMs slower); ballsHeavy@bundle 5.61 -> 5.66 (+1.34 %, 3 of 4; the row's limit 3.22 %); ballsScene from source -0.69 % (1/4); ballsHeavy from source -0.49 % (1/4).\n- Linux ARM (Neoverse N2, one V3): ballsScene@bundle 4.04 -> 4.09 (+0.47 %, 3/4); ballsHeavy@bundle 5.36 -> 5.39 (0.0 %, 2/4); ballsScene from source -0.10 % (2/4); ballsHeavy from source +1.08 % (3/4).\nEvery physics delta inside its limit; no other worker past its limit either. On this PC (installed Chrome, GTX 1650) a second 8-pair bundle sitting of ballsHeavy read physics -0.2 % in the median (B slower in 2 of 8), with runs from 7.4 to 10.9 ms (the owner watching a video); with R-2960's 8 pairs, 16 pairs at about 0 % (B slower in 7 of 16)."
+    },
+    {
+      "id": "R-2962",
+      "date": "2026-12-17",
+      "time": "19:22",
+      "timeFrom": "recorded",
+      "title": "N-692: three custom-layer wirings get behavioural tests, merged",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** Branch n692 (f9664fb8, main merged in) merged into main. Three behavioural tests through Pixi's real init and frame, each failing when its one-line wiring in src/render/pixi/customLayers.js is removed (checked on the branch, R-2958): tests/node/keyedCustomLayersPixi.test.js (a density layer whose mesh is empty gets _rtEmptyContainer), tests/node/meshLookAndSpawn.test.js (a look set at init on a MESH layer flips V as the backend needs; tests/helpers/meshLayerScene.mjs now takes a layer config and a before-init hook), new tests/node/computeLayerInit.test.js (the compute look source's uploadMethodId is 'external' and it is not collected). Suites on the merged tree: test:node 5071 pass, 0 fail (4 skipped); test:demos 227 pass. No run-time code changed: no measure needed.",
+      "commits": [
+        "66f10e4a"
+      ]
+    },
+    {
+      "id": "R-2963",
+      "date": "2026-12-17",
+      "time": "19:28",
+      "timeFrom": "recorded",
+      "title": "N-693: three map scenes size their render queue with their load knob (liquidFun, spotLight, stationarySpatialWide)",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** A tool fix (bench scenes only, no engine code). The capacity map's page logs (2026-12-17, GTX WebGL and WebGPU) show pre-render's \"Main render queue collector full\" in three map scenes, every one a fixed renderer.maxVisibleRenderables its load passes: liquidFunStress (20 000 at every water value searched; ?water=4 holds 60 000 particles), spotLightStress (4 000, at ?cars=4096) and stationarySpatialWide (8 000, at every value searched, 100 000 to 200 000: a 1920 x 1080 canvas sees ~21 000 of its grid at zoom 0.22, so the default 70 000 was clipped too). Now: liquidFun ceil(15 000 x water) + 5 000 (20 000 at water=1, as before), spotLight max(4 000, 2 x cars + props + 512) (4 000 at the default 48 cars), stationarySpatialWide entities + 64. After: one short run each (headless installed Chrome, 3 s warmup + 5 s, the runner forwards [PRE_RENDER] warnings) shows no \"collector full\" at water=4, cars=4096 (with shadowLights=4096&cone=1, the map's query) and entities=200000. Checked and left as they are: bulletStorm (12 000; bullets are not main-queue rows: no warning in its 7 map runs per backend, 75 000 to 150 000 bullets), particleEmit (60 000; particles are not queue rows: no warning in its map runs, 1 500 to 12 000 shots a tick), decoFixed (decorations are not queue rows since DX-GPUDECO, decorations drawn on the GPU; not a map scene), stationarySpatial (20 000; the camera at zoom 0.45 sees ~5 000 of its 100-column grid whatever ?entities is), queryChurn (no load knob). No other map scene logged the warning (lpcCrowd's page errors are the 2 048 MB engine-block limit, not this). The full suites were skipped (no test imports these scenes); the tests that scan tests/bench/stressScenes and ESLint pass. The map's cells for liquidFun, spotLight and stationarySpatialWide were taken with the clipped draw and are to be redone (the weekend session; the renderer's load at those edges was understated, the physics and spatial verdicts are not affected).",
+      "commits": [
+        "32c67075",
+        "ebbf3605"
+      ]
     }
   ],
   "leads": [

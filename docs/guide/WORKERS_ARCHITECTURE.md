@@ -112,8 +112,8 @@ Details: [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)
 
 ### Physics Worker (0..1)
 
-Runs Box2D 3.2 and LiquidFun in WebAssembly: the classic worker `src/box2d/box2dWasm.js` with `physicsHostImpl.js`
-and `weedjsPost.js`. None is made when `physics.enabled` is `false` (see
+Runs Box2D 3.2 and LiquidFun in WebAssembly: the module worker `src/box2d/physicsWorker.js`, which imports
+the glue `box2dWasm.js` (an ES module), `physicsHost.js` and `weedjsPost.js`. None is made when `physics.enabled` is `false` (see
 [PHYSICS.md, scenes without Box2D](./PHYSICS.md#scenes-without-box2d)); the pose columns are then a plain shared buffer
 bound at init.
 

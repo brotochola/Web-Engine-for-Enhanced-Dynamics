@@ -226,7 +226,8 @@ import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import {
-  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, opaqueCanvasDepth16, opaqueFragmentsKept, opaquePassOn,
+  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, OPAQUE_KEYED_ROW_FLOATS, opaqueCanvasDepth16, opaqueFragmentsKept,
+  opaquePassOn,
 } from '../render/opaquePass.js';
 import {
   GPU_UNKNOWN, gpuClassOf, gpuVendorOf, offscreenWebglRendererName, webglRendererName, webgpuGpu,
@@ -529,6 +530,15 @@ class PixiRenderer extends AbstractWorker {
     /** Per entity, the frame whose sprite pose _meshQueuePose holds (x, y, rotC, rotS); the mesh fill takes it. */
     this._meshQueueStamp = new Int32Array(0);
     this._meshQueuePose = new Float32Array(0);
+    /**
+     * N-687: pre-render's lists of the poses it drew the lights at, one per queue buffer; per entity, the queue frame whose
+     * pose _lightQueuePose holds (x, y, rotC, rotS); and the queue frame taken last (0: none). A light's pool is centred
+     * there (lighting.js packLightData), else at its Transform (a light that came after that frame's collect).
+     */
+    this._lightPoseLists = [];
+    this._lightQueueStamp = new Int32Array(0);
+    this._lightQueuePose = new Float32Array(0);
+    this._lightPoseFrame = 0;
     this.renderQueueMaxItems = 0;
 
     // Double buffer storage - views for both buffers
@@ -2503,7 +2513,9 @@ class PixiRenderer extends AbstractWorker {
         // DX-ONEPATH: a keyed batch's statics as the GPU holds them, staged for a dense rewrite (a row a key), and its pose
         // records' copy for the scatter.
         + (keyed !== null ? (keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS : 0)
-        + (keyed !== null ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)),
+        + (keyed !== null ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)
+        // E-676: its opaque pass's rows (OPAQUE_KEYED_ROW_FLOATS a row on WebGL, fewer on WebGPU), copied and compared there.
+        + (keyed !== null ? maxItems * OPAQUE_KEYED_ROW_FLOATS : 0)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
@@ -2579,16 +2591,37 @@ class PixiRenderer extends AbstractWorker {
    * one queue ahead, so the older slot is still intact.
    * Returns whether a new frame was consumed.
    */
-  consumeNextRenderQueue() {
-    this._deferredRenderQueueRelease = 0;
-    if (!this.renderQueueSync) return false;
-    const started = this.collectDetailedStats ? performance.now() : 0;
+  /**
+   * The queue frame consumeNextRenderQueue takes next: the newest pre-render published (with backpressure, the one after
+   * the last taken), or 0 when none is newer than the last taken.
+   * @returns {number}
+   */
+  _nextQueueFrame() {
     let readyFrame = Atomics.load(this.renderQueueSync, 0);
     if (this._queueBackpressure && this.lastReadFrame > 0 && readyFrame > this.lastReadFrame + 1) {
       readyFrame = this.lastReadFrame + 1;
     }
+    return readyFrame > this.lastReadFrame && readyFrame > 0 ? readyFrame : 0;
+  }
+
+  /**
+   * N-687: queue frame `frame`'s light poses (its buffer's list, which pre-render does not write again until the frame is
+   * taken and handed back) into the lights' columns, once a frame.
+   * @param {number} frame
+   */
+  _takeLightPoses(frame) {
+    if (this._lightPoseLists.length === 0 || frame === this._lightPoseFrame) return;
+    takeMeshPoseList(this._lightPoseLists[(frame - 1) & 1], frame, this._lightQueueStamp, this._lightQueuePose);
+    this._lightPoseFrame = frame;
+  }
+
+  consumeNextRenderQueue() {
+    this._deferredRenderQueueRelease = 0;
+    if (!this.renderQueueSync) return false;
+    const started = this.collectDetailedStats ? performance.now() : 0;
+    const readyFrame = this._nextQueueFrame();
     let consumedNewFrame = false;
-    if (readyFrame > this.lastReadFrame && readyFrame > 0) {
+    if (readyFrame > 0) {
       consumedNewFrame = true;
       const readBufferIndex = (readyFrame - 1) & 1;
       this._setReadBuffer(readBufferIndex);
@@ -2607,6 +2640,8 @@ class PixiRenderer extends AbstractWorker {
       if (this._meshPoseLists.length !== 0) {
         takeMeshPoseList(this._meshPoseLists[readBufferIndex], readyFrame, this._meshQueueStamp, this._meshQueuePose);
       }
+      // N-687: the lights' poses too, unless the early part of the frame took them already (_lightBeforeQueue).
+      this._takeLightPoses(readyFrame);
       // DX-GPUDECO: and the parents of the attached decorations, whose rows go into the copy once the frame is drawn.
       if (this._parentPoseLists.length !== 0 && this._decoDraw !== null) {
         this._decoDraw.takeParents(this._parentPoseLists[readBufferIndex]);
@@ -2687,6 +2722,10 @@ class PixiRenderer extends AbstractWorker {
     const tick = this.lightTick;
     tick.plan(this.lastReadFrame + 1, resuming);
     if (this._injectedDeltaTime > 0 || !this.renderQueueSync || !this._cameraInitialized) return;
+    // N-687: the light poses of the queue frame this frame will take, when it is out already, for the light data packed
+    // here. One published after this is taken with the frame (a frame late here, never ahead).
+    const next = this._nextQueueFrame();
+    if (next > 0) this._takeLightPoses(next);
     if (tick.planMaps) {
       if (!this.shadowsEnabled) {
         // No maps to draw: done.
@@ -4482,6 +4521,14 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this._meshPoseLists = [bindMeshPoseList(meshPoses[0], cap), bindMeshPoseList(meshPoses[1], cap)];
       this._meshQueueStamp = new Int32Array(n);
       this._meshQueuePose = new Float32Array(n * MESH_POSE_FLOATS);
+    }
+    const lightPoses = data.buffers.lightPoseLists;
+    if (lightPoses && lightPoses.length === 2) {
+      const cap = data.buffers.lightPoseCapacity | 0;
+      const n = this.globalEntityCount | 0;
+      this._lightPoseLists = [bindMeshPoseList(lightPoses[0], cap), bindMeshPoseList(lightPoses[1], cap)];
+      this._lightQueueStamp = new Int32Array(n);
+      this._lightQueuePose = new Float32Array(n * MESH_POSE_FLOATS);
     }
     // DX-GPUDECO (C2): the parents' lists, taken with their queue frame as the mesh poses are.
     const parentPoses = data.buffers.parentPoseLists;

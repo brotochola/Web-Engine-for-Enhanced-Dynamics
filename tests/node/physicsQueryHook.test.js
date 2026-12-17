@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
@@ -43,13 +42,11 @@ class Rock extends GameObject {
   static components = [SpriteRenderer];
 }
 
-const RING_SOURCE = fs.readFileSync(new URL('../../src/box2d/box2dQueryRingImpl.js', import.meta.url), 'utf8');
+let physicsCopies = 0;
 
-/** The physics side: its own copy of the ring, bound to every worker's ring. */
-function physicsSide(sab) {
-  const scope = {};
-  new Function('globalThis', RING_SOURCE)(scope);
-  const R = scope.Box2dQueryRing;
+/** The physics side: its own copy of the ring module (box2dQueryRingCore.js, as the physics worker has), bound to every worker's ring. */
+async function physicsSide(sab) {
+  const R = await import(`../../src/box2d/box2dQueryRingCore.js?physics=${++physicsCopies}`);
   R.bindQueryRingSab(sab, -1);
   const asked = [];
   /** Request a's hits: a of them, entities 100, 101...; a ray's x is b. */
@@ -103,7 +100,7 @@ async function setup(classes) {
   const sab = createQueryRingSab(1, 8);
   lw.handleCustomMessage({ msg: 'box2dReady', queryRingSab: sab });
   heard = [];
-  return { lw, physics: physicsSide(sab) };
+  return { lw, physics: await physicsSide(sab) };
 }
 
 function teardown(lw) {

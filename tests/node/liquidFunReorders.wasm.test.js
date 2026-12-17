@@ -3,7 +3,7 @@
  * moves particles to other indices when some die. Pre-render took a smaller count as the sign of it: a fountain whose
  * particles have a lifespan has as many born as died in a step, so each survivor was drawn on its way from where
  * another one had been. Physics counts its reorders in the render buffer now. The physics worker whole
- * (physicsHostImpl.js, weedjsPost.js) over the shipped WASM, and the real pre-render.
+ * (physicsHost.js, weedjsPost.js) over the shipped WASM, and the real pre-render.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import { LiquidFun } from '../../src/core/liquidFun.js';
 import { bindLiquidFunRender, liquidFunRenderByteSize } from '../../src/render/liquidFunRender.js';
 
 test('the host and the engine bind the reorder counter at the same word, inside the buffer', () => {
-  // physicsHostImpl.js whole (physicsHostPayload.mjs): the render views it hands the glue, against the engine's.
+  // physicsHost.js whole (physicsHostPayload.mjs): the render views it hands the glue, against the engine's.
   for (const n of [1, 2, 3, 4000, 65535]) {
     for (const at of [0, 64]) {
       const sab = new SharedArrayBuffer(at + liquidFunRenderByteSize(n));

@@ -1532,6 +1532,10 @@ export function createSceneSharedBuffers(scene) {
   // ShadowCaster's volume is its entity's mesh too: a place for each volume the scene keeps room for.
   scene.buffers.meshPoseCapacity = meshPoseCapacity(scene.registeredClasses, SpriteRenderer, MeshRenderer) + volumePoseCapacity(scene);
   scene.buffers.meshPoseLists = createMeshPoseLists(scene.buffers.meshPoseCapacity);
+  // N-687: per render-queue buffer, the poses pre-render drew the lights at, where Pixi puts their pools (null without
+  // lighting or lights).
+  scene.buffers.lightPoseCapacity = scene.config?.lighting?.enabled ? lightEmitterSlots(scene) : 0;
+  scene.buffers.lightPoseLists = createMeshPoseLists(scene.buffers.lightPoseCapacity);
   // DX-GPUDECO: per render-queue buffer, the poses pre-render drew the parents of attached decorations at, which Pixi
   // writes into the decorations' copy (null when no entity can hold a decoration).
   const decoration = scene.config.decoration;

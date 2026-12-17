@@ -1,22 +1,24 @@
 /**
- * The physics worker as the browser loads it, in a Node vm context: weedjsPost.js and physicsHostImpl.js run whole
- * (with the sibling classic scripts weedjsPost.js importScripts), on the shipped Box2D WASM (box2dWasmInstance.mjs) as
- * its Module. What the worker posts is recorded; its timers and animation frames never fire, so a test drives its frames
- * with messages ('start' runs one frame, 'step' one manual step). Every call the worker makes through Module.cwrap is
+ * The physics worker as the browser starts it, in this realm: physicsHost.js and its bridge weedjsPost.js run whole, in
+ * a worker scope of their own (workerScope.mjs), on the shipped Box2D WASM (box2dWasmInstance.mjs) as their Module.
+ * What the worker posts is recorded; its timers and animation frames never fire, so a test drives its frames with
+ * messages ('start' runs one frame, 'step' one manual step). Every call the worker makes through Module.cwrap is
  * recorded with its arguments.
+ *
+ * `context` is the worker as a test reaches into it: its bridge's entries (weedjsServiceQueries,
+ * weedjsSnapshotLiquidFun…, each run in the worker's scope; one set here replaces the bridge's), `Module` and
+ * `onmessage`. The ring and query modules are this realm's own (ES modules, one instance a process): a test that binds
+ * one binds the worker's.
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
 import { instantiateBox2dWasm } from './box2dWasmInstance.mjs';
 import { BOX2D_MEMORY_MB_DEFAULT } from '../../src/box2d/box2dMemory.js';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
-
-const BOX2D_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/box2d');
-const quiet = () => {};
+import { startPhysicsHost } from '../../src/box2d/physicsHost.js';
+import { createWeedjsPost } from '../../src/box2d/weedjsPost.js';
+import { NO_MEMORY_WEBASSEMBLY, hostContext } from './physicsHostVm.mjs';
+import { workerConsole, workerScope } from './workerScope.mjs';
 
 /** Loads the worker; no init message yet (a barrier, for one, needs none). */
 export function loadPhysicsWorker() {
@@ -36,32 +38,32 @@ export function loadPhysicsWorker() {
   };
   for (const name of Object.keys(names)) Module[`_${name}`] = fn(name);
   const posted = [];
-  const context = {
+  const noop = () => {};
+  const scope = workerScope({
     // The host checks the memory against the pages the scene asked for, in the worker's name.
     name: `physics pages=${BOX2D_MEMORY_MB_DEFAULT * 16}`,
-    Module,
-    performance,
     // Its own console: the host silences console.log unless debug.verboseWorkers. Errors are posted too.
-    console: { log: quiet, info: quiet, debug: quiet, warn: quiet, error: quiet },
+    console: workerConsole(),
     navigator: { hardwareConcurrency: 8 },
-    // Cloned as a worker's message is, into this realm's objects.
+    // The memory the host sizes from its name: a stand-in, the instance has its own.
+    WebAssembly: NO_MEMORY_WEBASSEMBLY,
+    // Cloned as a worker's message is.
     postMessage: (m) => posted.push(structuredClone(m)),
     setTimeout: () => 0,
-    clearTimeout: quiet,
+    clearTimeout: noop,
     setInterval: () => 0,
-    clearInterval: quiet,
+    clearInterval: noop,
     requestAnimationFrame: () => 0,
-    cancelAnimationFrame: quiet,
-  };
-  context.self = context;
-  context.importScripts = (...files) => {
-    for (const file of files) vm.runInContext(fs.readFileSync(path.join(BOX2D_DIR, file), 'utf8'), context, { filename: file });
-  };
-  vm.createContext(context);
-  context.importScripts('weedjsPost.js', 'physicsHostImpl.js');
+    cancelAnimationFrame: noop,
+  });
+  const bridge = createWeedjsPost(Module);
+  // The glue never comes: the instance is the module, its runtime up once the host is in.
+  scope.run(() => startPhysicsHost(new Promise(() => {}), Module, [], bridge));
+  Module.wasmMemory = memory;
   // What Emscripten calls once its runtime is up.
-  Module.onRuntimeInitialized();
-  return { context, memory, fn, wasmCalls, posted, send: (data) => context.onmessage({ data }) };
+  scope.run(() => Module.onRuntimeInitialized());
+  const context = hostContext(bridge, Module, scope);
+  return { context, bridge, scope, memory, fn, wasmCalls, posted, send: (data) => context.onmessage({ data }) };
 }
 
 /**

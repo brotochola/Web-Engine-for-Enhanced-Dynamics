@@ -2,15 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Box2d } from '../../src/core/box2d.js';
-// Side-effect imports: each impl self-registers on globalThis, which is how the
-// engine's classic-script path loads them too.
-import '../../src/box2d/box2dSyncSlotImpl.js';
-import '../../src/box2d/box2dQueryAabbImpl.js';
-import '../../src/box2d/box2dOverlapCircleImpl.js';
-import '../../src/box2d/box2dRayCastImpl.js';
-import '../../src/box2d/box2dCastRayAllImpl.js';
-import '../../src/box2d/liquidFunQueryImpl.js';
-import '../../src/box2d/liquidFunExtractImpl.js';
+import * as Box2dQueryAabb from '../../src/box2d/box2dQueryAabb.js';
+import * as Box2dOverlapCircle from '../../src/box2d/box2dOverlapCircle.js';
+import * as Box2dRayCast from '../../src/box2d/box2dRayCast.js';
+import * as Box2dCastRayAll from '../../src/box2d/box2dCastRayAll.js';
+import * as LiquidFunQuery from '../../src/box2d/liquidFunQuery.js';
+import * as LiquidFunExtract from '../../src/box2d/liquidFunExtract.js';
 
 /**
  * B-04. The sync Box2D query APIs block the calling thread with Atomics.wait:
@@ -24,8 +21,8 @@ import '../../src/box2d/liquidFunExtractImpl.js';
  * that would have worked. A dev calling Box2d.queryAABB from a scene callback
  * got that, with no route out.
  *
- * The fix guards both the facade (the documented public API) and each impl's
- * sync entry (which also covers direct imports). These tests assert the guard
+ * The fix guards both the facade (the documented public API) and each query
+ * module's sync entry (which also covers direct imports). These tests assert the guard
  * produces an Error that names the async variant, and specifically that no bare
  * TypeError from Atomics.wait escapes.
  *
@@ -97,8 +94,8 @@ test('B-04: every sync facade query throws a guideable Error on the main thread'
   for (const c of CALLS) assertGuarded(c.name, c.run, c.expects);
 });
 
-test('B-04: the impls guard direct imports too, not just the facade', { concurrency: false }, () => {
-  // Deliberately NOT binding the SABs. Each impl runs its guard before the
+test('B-04: the query modules guard direct imports too, not just the facade', { concurrency: false }, () => {
+  // Deliberately NOT binding the SABs. Each module runs its guard before the
   // `SAB not bound` check, so the guard still fires here. Binding them would be
   // the more realistic setup and would also be the one that hangs: with no
   // physics worker servicing the ring, the sync path blocks forever in
@@ -116,37 +113,37 @@ test('B-04: the impls guard direct imports too, not just the facade', { concurre
 
   assertGuarded(
     'box2dQueryAABB',
-    () => globalThis.Box2dQueryAabb.box2dQueryAABB(0, 0, 1, 1, out),
+    () => Box2dQueryAabb.box2dQueryAABB(0, 0, 1, 1, out),
     'box2dQueryAABBAsync',
   );
   assertGuarded(
     'box2dOverlapCircle',
-    () => globalThis.Box2dOverlapCircle.box2dOverlapCircle(0, 0, 1, out),
+    () => Box2dOverlapCircle.box2dOverlapCircle(0, 0, 1, out),
     'box2dOverlapCircleAsync',
   );
   assertGuarded(
     'box2dCastRayClosest',
-    () => globalThis.Box2dRayCast.box2dCastRayClosest(0, 0, 1, 1, hits),
+    () => Box2dRayCast.box2dCastRayClosest(0, 0, 1, 1, hits),
     'box2dCastRayClosestAsync',
   );
   assertGuarded(
     'box2dCastRayClosestBatch',
-    () => globalThis.Box2dRayCast.box2dCastRayClosestBatch(1, rays, entities),
+    () => Box2dRayCast.box2dCastRayClosestBatch(1, rays, entities),
     'box2dCastRayClosestAsync',
   );
   assertGuarded(
     'box2dCastRayAll',
-    () => globalThis.Box2dCastRayAll.box2dCastRayAll(0, 0, 1, 1, out),
+    () => Box2dCastRayAll.box2dCastRayAll(0, 0, 1, 1, out),
     'box2dCastRayAllAsync',
   );
   assertGuarded(
     'liquidFunQueryAABB',
-    () => globalThis.LiquidFunQuery.liquidFunQueryAABB(0, 0, 1, 1, out),
+    () => LiquidFunQuery.liquidFunQueryAABB(0, 0, 1, 1, out),
     'liquidFunQueryAABBAsync',
   );
   assertGuarded(
     'liquidFunExtract',
-    () => globalThis.LiquidFunExtract.liquidFunExtract(0, indices, 0),
+    () => LiquidFunExtract.liquidFunExtract(0, indices, 0),
     'liquidFunExtractAsync',
   );
 });
@@ -157,7 +154,7 @@ test('B-04: an unbound SAB still reports the bound problem when the guard is sil
   // message with a different confusing one.
   let err = null;
   try {
-    globalThis.Box2dQueryAabb.box2dQueryAABB(0, 0, 1, 1, new Int32Array(16));
+    Box2dQueryAabb.box2dQueryAABB(0, 0, 1, 1, new Int32Array(16));
   } catch (e) {
     err = e;
   }

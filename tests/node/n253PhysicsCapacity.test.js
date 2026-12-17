@@ -4,7 +4,7 @@
  * moved buffers are indexed by entity), so a scene binds a slot per entity, up to the engine's ceiling at 32-bit ids
  * (1 048 575); a scene past 65 535 entities lists its bodies for the acceleration batch in 32 bits
  * (bodies_apply_accelerations_u32), and a 16-bit scene keeps its 2-byte list. The joint table holds the scene's
- * physics.maxJoints. These run the shipped module and the shipped JS (physicsHostImpl.js, weedjsPost.js).
+ * physics.maxJoints. These run the shipped module and the shipped JS (physicsHost.js, weedjsPost.js).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -186,7 +186,7 @@ test('a body created at its entity takes that slot, and a body without one never
 });
 
 /**
- * physicsHostImpl.js booted whole on a stand-in Box2D of `maxBodySlots` body slots (physicsHostPayload.mjs), the scene
+ * physicsHost.js booted whole on a stand-in Box2D of `maxBodySlots` body slots (physicsHostPayload.mjs), the scene
  * `entities` entities and `maxJoints` joints (0: none): its boot error, or '' when it booted Box2D.
  */
 function hostBoot(entities, maxBodySlots, maxJoints = 0) {

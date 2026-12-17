@@ -37,6 +37,7 @@ export const RAY_TABLE_COLUMNS = [
   'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny',
   'fActive', 'fNext', 'fVertCount', 'fVx', 'fVy', 'fNx', 'fNy', 'fHead', 'fMax',
   'pXY', 'pBegin', 'pCount', 'pLoop',
+  'cMask', // Collider.collisionMask (N-689)
 ];
 
 /** wasm/meshCorners.c's. */

@@ -23,6 +23,7 @@ const ENTITY_COLUMNS = [
   [Collider, 'offsetX', Float32Array], [Collider, 'offsetY', Float32Array], [Collider, 'radius', Float32Array],
   [Collider, 'width', Float32Array], [Collider, 'height', Float32Array], [Collider, 'polyCount', Uint8Array],
   [Collider, 'fixtureCount', Uint16Array],
+  [Collider, 'collisionMask', Uint32Array, 1, 0xffffffff],
   [Collider, 'polyVertexX', Float32Array, VERTS], [Collider, 'polyVertexY', Float32Array, VERTS],
   [Collider, 'polyNormalX', Float32Array, VERTS], [Collider, 'polyNormalY', Float32Array, VERTS],
 ];
