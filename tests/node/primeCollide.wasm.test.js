@@ -4,18 +4,23 @@
  * warm, 87 ms cold; later steps 10-15). collide_world (wasm_wrapper.c, PhysicsWorld.collide) runs that part of a step
  * with no solver and no time: b2World_Step with dt 0. The final prime ('prime', not SST-18's loop) calls it and
  * publishes its contact events (weedjsPost.js weedjsPrime(true)). These run the shipped module, physicsApi.js's
- * PhysicsWorld, and weedjsPost.js's prime and contact publish as shipped.
+ * PhysicsWorld, and the physics worker whole (physicsWorkerVm.mjs).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
+import { loadPhysicsHost, physicsInit } from '../helpers/physicsHostPayload.mjs';
+import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { Transform } from '../../src/components/transform.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Collider } from '../../src/components/collider.js';
+import { ShapeType } from '../../src/box2d/box2dConstants.js';
+import { enqueueSetTransform } from '../../src/box2d/box2dCommandRing.js';
+import { bindMovedBodies, readMovedBodiesHeader } from '../../src/box2d/box2dMovedBodies.js';
 import { EVENT_HEADER } from '../../src/box2d/box2dConstants.js';
 import {
   BOX2D_CONTACT_KIND,
-  createContactRingSab,
-  bindContactRing,
-  publishContactEvent,
   drainContactRing,
 } from '../../src/box2d/box2dContactRing.js';
 
@@ -24,20 +29,6 @@ const DYNAMIC = 1;
 const ALL = 0xffffffff;
 const STATE_CHANNELS = 6; // x, y, rotation, vx, vy, angular velocity
 const apiSource = readFileSync(new URL('../../src/box2d/physicsApi.js', import.meta.url), 'utf8');
-const postSource = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-const hostSource = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
-
-/** The source of `function <name>(...) { ... }` in a shipped file, braces matched. */
-function functionSource(source, name) {
-  const start = source.indexOf(`function ${name}(`);
-  assert.ok(start >= 0, `${name} is missing`);
-  let depth = 0;
-  for (let i = source.indexOf('{', start); i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1);
-  }
-  throw new Error(`${name} has no end`);
-}
 
 /** The shipped module behind physicsApi.js's PhysicsWorld, gravity +y, sleeping on, its buffers bound. */
 function makeWorld({ maxBodies = 64, awakeReorderInterval = 30 } = {}) {
@@ -187,75 +178,79 @@ test('the step after collide_world gives the poses of a world that skipped it, t
   }
 });
 
-/** weedjsPost.js's prime and contact publish as shipped, on a real PhysicsWorld and a real contact ring. */
-function shippedPrime(world) {
-  const calls = [];
-  const ringSab = createContactRingSab(1024);
-  bindContactRing(ringSab);
-  const weedjsPrime = new Function(
-    'world', 'calls', 'EVENT_HEADER', 'CONTACT_KIND', 'publishBox2dContactEvent', 'contactRingI32',
-    `let publishContactRing = true, hitRingBound = false, bodyGeneration = null, hostEntityCount = 8;
-    const syncBodies = () => (calls.push('syncBodies'), 0);
-    const drainCommands = () => calls.push('drainCommands');
-    const syncJoints = () => calls.push('syncJoints');
-    const publishContactHit = () => calls.push('hit');
-    const publishMovedBodies = () => calls.push('moved');
-    ${functionSource(postSource, 'entityGen')}
-    ${functionSource(postSource, 'publishPairBuffer')}
-    ${functionSource(postSource, 'publishContactRingFromWasm')}
-    ${functionSource(postSource, 'publishHitsFromWasm')}
-    ${functionSource(postSource, 'weedjsPrime')}
-    return weedjsPrime;`,
-  )(world, calls, EVENT_HEADER, BOX2D_CONTACT_KIND, publishContactEvent, new Int32Array(ringSab));
+test('the final prime publishes the begin events of bodies spawned touching; the loop\'s primes do not collide', () => {
+  // The physics worker whole on the shipped WASM, its contact ring drained as logic drains it.
+  const w = bootPhysicsBodies(8);
+  const ring = new Int32Array(w.ready.contactSab);
   let cursor = 0;
   const drain = () => {
     const got = [];
-    const result = drainContactRing(new Int32Array(ringSab), cursor, (kind, a, b) => got.push([kind, Math.min(a, b), Math.max(a, b)]));
-    cursor = result.nextCursor;
+    cursor = drainContactRing(ring, cursor, (kind, a, b) => got.push([kind, Math.min(a, b), Math.max(a, b)])).nextCursor;
     return got.sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2]);
   };
-  return { weedjsPrime, calls, drain };
-}
-
-test('the final prime publishes the begin events of bodies spawned touching; the loop\'s primes do not collide', () => {
-  const w = makeWorld();
-  const { weedjsPrime, calls, drain } = shippedPrime(w.world);
-  spawnTouching(w);
-  const collides = [];
-  const collide = w.world.collide.bind(w.world);
-  w.world.collide = () => {
-    collides.push(calls.length);
-    collide();
+  bindMovedBodies(w.ready.movedSab);
+  const movedHeader = () => {
+    const out = new Int32Array(3);
+    readMovedBodiesHeader(out);
+    return [...out];
   };
-
-  weedjsPrime(false); // SST-18's loop
-  weedjsPrime();
-  assert.deepEqual(collides, []);
-  assert.deepEqual(drain(), []);
-
-  weedjsPrime(true);
-  assert.deepEqual(collides, [9], 'after the bodies, commands and joints of the final prime');
-  assert.deepEqual(calls.slice(6), ['syncBodies', 'drainCommands', 'syncJoints'], 'and no moved bodies published');
-  const { CONTACT_BEGIN, SENSOR_BEGIN } = BOX2D_CONTACT_KIND;
-  assert.deepEqual(drain(), [
-    ...TOUCHING.map(([a, b]) => [CONTACT_BEGIN, a, b]),
-    ...SENSING.map(([a, b]) => [SENSOR_BEGIN, a, b]),
-  ]);
+  const body = (shape, x, y, size, { type = 'dynamic', sensor = 0 } = {}) => (e) => {
+    RigidBody.active[e] = 1;
+    RigidBody.static[e] = type === 'static' ? 1 : 0;
+    RigidBody.mass[e] = 1;
+    Collider.active[e] = 1;
+    Collider.shapeType[e] = shape;
+    Collider.width[e] = size;
+    Collider.height[e] = size;
+    Collider.radius[e] = size / 2;
+    Collider.isTrigger[e] = sensor;
+    Collider.collisionMask[e] = 0xffffffff;
+    Transform.x[e] = x;
+    Transform.y[e] = y;
+  };
+  try {
+    // A box resting 2 px into a static one, a box in a sensor, two circles apart.
+    w.spawn(0, body(ShapeType.Box, 1000, 1000, 100, { type: 'static' }));
+    w.spawn(1, body(ShapeType.Box, 1000, 902, 100));
+    w.spawn(2, body(ShapeType.Circle, 500, 500, 50));
+    w.spawn(3, body(ShapeType.Circle, 1500, 500, 50));
+    w.spawn(4, body(ShapeType.Box, 200, 200, 20));
+    w.spawn(5, body(ShapeType.Box, 200, 200, 100, { type: 'static', sensor: 1 }));
+    // The loop's prime (SST-18, weedjsPrime(false)) makes the bodies but finds no contact.
+    w.context.weedjsPrime(false);
+    assert.deepEqual(drain(), []);
+    // Then a teleport (the column and its command, as a setter sends them) puts circle 3 2 px into circle 2, and a
+    // pair is spawned touching.
+    Transform.x[3] = 548;
+    enqueueSetTransform(3, 548, 500, 1, 0);
+    w.spawn(6, body(ShapeType.Circle, 800, 200, 50));
+    w.spawn(7, body(ShapeType.Circle, 848, 200, 50));
+    const before = movedHeader();
+    w.send({ msg: 'prime', id: 1 });
+    // The bodies made and the commands drained before the world collides: every contact comes out.
+    const { CONTACT_BEGIN, SENSOR_BEGIN } = BOX2D_CONTACT_KIND;
+    assert.deepEqual(drain(), [[CONTACT_BEGIN, 0, 1], [CONTACT_BEGIN, 2, 3], [CONTACT_BEGIN, 6, 7], [SENSOR_BEGIN, 4, 5]]);
+    assert.deepEqual(movedHeader(), before, 'no moved bodies published: nothing stepped');
+  } finally {
+    bindMovedBodies(null);
+    w.release();
+  }
 });
 
 test('the physics host primes once, after the spawns, asking for the contacts (N-318: no loop while logic0 spawns)', () => {
-  const asked = [];
-  const global = { weedjsPrime: (final) => asked.push(final) };
-  const state = { box2dReady: true, box2dAborted: false };
-  const primeOnce = new Function('global', 'state', `${functionSource(hostSource, 'primeOnce')}\nreturn primeOnce;`)(
-    global,
-    state,
-  );
-  primeOnce(true);
-  primeOnce(false);
-  primeOnce();
-  assert.deepEqual(asked, [true, false, false]);
-  // The 'prime' message calls it once; nothing primes while logic0 spawns (that read spawns as they were written).
-  assert.match(hostSource, /data\.msg === 'prime'\) \{[^}]*?primeOnce\(true\);/);
-  assert.doesNotMatch(hostSource, /primeBegin|primeLoop/);
+  // physicsHostImpl.js run whole, Box2D stood in for (physicsHostPayload.mjs records weedjsPrime's calls).
+  const host = loadPhysicsHost();
+  host.send({ msg: 'prime', id: 1 });
+  assert.deepEqual(host.primes, [], 'no world yet: nothing to prime');
+  host.send(physicsInit(8));
+  // The scene's start: steps prime nothing (SST-18 primed every millisecond while logic0 spawned, reading spawns
+  // while they were written).
+  host.send({ msg: 'step', deltaTime: 1000 / 60, id: 2 });
+  assert.deepEqual(host.primes, []);
+  host.send({ msg: 'prime', id: 3 });
+  assert.deepEqual(host.primes, [true], "each 'prime' is one final prime, which asks for the contacts");
+  host.context.Module.onAbort('OOM');
+  host.send({ msg: 'prime', id: 4 });
+  assert.deepEqual(host.primes, [true], 'a dead module is not called');
+  assert.deepEqual(host.messages('primeDone').map((m) => m.id), [1, 3, 4], 'every prime is answered');
 });

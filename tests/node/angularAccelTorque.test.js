@@ -23,6 +23,6 @@ test('angularAccel is turned into torque with the body\'s inertia', () => {
   assert.equal(angularMass(inertia, 1, 3), 7.5);
   assert.equal(angularMass(inertia, 0, 3), 3, 'no inertia: the mass, as before');
   assert.equal(angularMass(null, 0, 3), 3, 'no inertia view: the mass');
-  assert.match(post, /bodyApplyTorqueFn\(i, aa \* angularMass\(views\.inertia, i, mass\), 1\)/);
+  // The force pass that torques with it runs in tickDecimationAccel.test.js and bodyForces.test.js.
 });
 

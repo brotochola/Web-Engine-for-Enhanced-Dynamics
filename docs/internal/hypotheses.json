@@ -30905,7 +30905,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2816"
+        "R-2816",
+        "R-2944"
       ],
       "result": "",
       "statusText": "The owner, 2026-12-14: \"quiero q sea linda api, buena dx, y por detras todo super optimo.. no quiero hacer cambios de unidad de medida todo el tiempo por detras, los devs son inteligentes y pueden convertir lo q necesiten ellos, pero el motor tiene q tener linda api.. asi q decidi vos\". Decided: distances px, durations ms, velocities px/s, accelerations px/s², angles radians, angular velocity rad/s (particles had px per frame, px per frame², degrees and degrees per ms; Decal.stamp, DirectionalSprite, the camera's pitch, the sun's shadowAngleOffset and the normal maps' angle had degrees), each converted to the engine's own units once (at define, at load or set, or once per literal emit), never per particle or per frame, rotC/rotS kept on hot calls; a literal emit throws on an unknown key as define does; ParticleEmitter.withX() starts a fresh chain and a direct emit ignores a chain that never emitted; channel in everything a developer sees; particle.maxParticles and a layer's maxParticles become maxParticlesPerThread; GpuParticles and seven other internals leave WEED (ParticleEmitter.stats in GpuParticles' place); decorations change only through setters, DecorationComponent's columns no longer public. One API, no compat. Built 12-14 by four agents (particles, angles, sound and WEED, decorations), before v0.19.0.",
@@ -32124,12 +32125,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2946"
+      ],
       "result": "",
       "id": "E-680",
       "kind": "speed",
       "area": "pre-render",
-      "status": "open",
+      "status": "answered",
       "title": "N-677's check of recycled slots costs the emit kernel 12-15 % on a queue without keyed flags (every row loads its entity's lifeEnd); keyed queues (the default) check only flagged rows",
       "aliases": [
         "lifeEnd check cost",
@@ -32187,12 +32190,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2945"
+      ],
       "result": "",
       "id": "N-688",
       "kind": "bug",
       "area": "spatial",
-      "status": "open",
+      "status": "kept",
       "title": "A query mask of 0 means two things: Ray and the Grid's queries see no layer, Box2d's queries (castRayClosest, castRayAll, queryAABB, overlapCircle) see every layer",
       "aliases": [
         "mask 0",
@@ -32221,6 +32226,67 @@
       ],
       "statusText": "Found 2026-12-16 by DX-GRIDQUERY's parity test (R-2917, gap 6; tests/node/gridQueryParity.test.js todo 'a body whose collisionMask leaves out the query's category'): Box2D's queries test both ways (the shape's category in the query's maskBits, and the query's categoryBits, 1 = layer 0 by default, in the shape's mask); Ray, Grid.queryAABB and Grid.overlapCircle test only the target's layer against the mask: 340 of 1 500 rays differ with a third of the bodies leaving layer 0 out of their collisionMask.",
       "next": "Decide by a game's need and a microbench: add the second test (a query category, default layer 0, against Collider.collisionMask) to Ray's filters (JS walk and the kernel's) and the Grid's, if a hot cast loses < 1 %; else document that WeedJS's queries ignore the target's mask. The parity todo becomes a test either way."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [
+        "R-2943"
+      ],
+      "result": "",
+      "id": "N-690",
+      "kind": "tests",
+      "area": "tests",
+      "status": "kept-hygiene",
+      "title": "Tests on source text become ESLint rules on the syntax tree or behavioural tests on the real code (the outside review's F12)",
+      "aliases": [
+        "F12",
+        "source-text tests",
+        "text pins",
+        "regex over source",
+        "lint rules"
+      ],
+      "statusText": "ARCHITECTURE_REVIEW_2026-12-14 F12: about 150 files read src/ or shader text; a narrow regex found 310 asserts on source text in 60 files; some pin a comment or a deletion; workerShape was a lint rule written as line regexes. BACKLOG_END_PLAN stage 6.7.",
+      "next": "Done on 2026-12-17 for src JS text (the shader text is N-row filed beside it)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-691",
+      "kind": "tests",
+      "area": "tests",
+      "status": "open",
+      "title": "Shader-text tests run the shaders instead of matching their lines: about 1 300 asserts in about 60 files pin WGSL and GLSL text",
+      "aliases": [
+        "shader text tests",
+        "WGSL pins",
+        "GLSL pins",
+        "Dawn in Node",
+        "webgpu npm"
+      ],
+      "statusText": "Left out of F12 on 2026-12-17: a shader cannot run in Node today, so these asserts (readEngineShader, src/shaders/*.wgsl|glsl) are the only Node check of a shader line; the browser capture comparisons (test:dualpath, N-668's CI) see the picture.",
+      "next": "Run the WGSL on Dawn in Node (the webgpu npm package) for the passes whose output a buffer can show, or reflect each shader's bindings and struct layout against the JS tables (F4's one schema makes them generated); then the line pins go."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-692",
+      "kind": "tests",
+      "area": "pixi",
+      "status": "open",
+      "title": "Three custom-layer wirings have no Node test since F12 removed their text pins: the empty-mesh RT branch, a look set at init on a MESH layer, the compute look source's 'external' upload id",
+      "aliases": [
+        "customLayers coverage",
+        "emptyInstancedMesh densityMesh",
+        "lookFlipV init",
+        "uploadMethodId external"
+      ],
+      "statusText": "F12 (2026-12-17) replaced the text pins in instancedSpriteBatchPma and colliderFillPack with behavioural tests except these three one-line wirings in src/render/pixi/customLayers.js: `emptyInstancedMesh(densityMesh) ? _rtEmptyContainer : densityMesh`, initialize's `makeMesh(cl.shader, isMesh && lookFlipV())` (the run-time look swap is tested), and the compute look source's `uploadMethodId = 'external'`.",
+      "next": "A behavioural test each through tests/helpers/meshLayerScene.mjs (a density layer with an empty mesh; a MESH layer whose look is set in its config; a compute look's source), when customLayers.js is next touched (N-256's split)."
     }
   ],
   "records": [
@@ -59353,6 +59419,42 @@
       "title": "DX-GRIDQUERY: Grid.queryAABB and Grid.overlapCircle by shape (0 differ from Box2D), Ray.hitNormal on demand (in every castWithInfo it cost +16 to +24 %); logic 1.29 against 12.6-13.3 ms at 256 box queries a tick",
       "verdict": "kept",
       "text": "**kept (built and merged: Grid.queryAABB, Grid.overlapCircle, Ray.hitNormal; getEntitiesInRadius gone).** The owner's word (2026-12-17: decide, measured) on API_PROPOSALS_2026-12.md section 2's shape A.\n\nWhat was built (branch spatial-lane, 4e28a76c and 19c67fba, merged with N-679 (Ray at the edges, Box2D's answers)): `Grid.queryAABB(x0, y0, x1, y1, out, mask)` and `Grid.overlapCircle(x, y, radius, out, mask)`, Box2d.queryAABB's and overlapCircle's form (an Int32Array the caller keeps, a count back that may exceed it, Ray's layer mask), on the calling thread from the spatial grid, nothing allocated a call. Each collider is tested by its shape as Box2D's overlap tests it (src/core/gridOverlap.js: circle, turned box, polygon with its skin, each piece of a compound, a chain's segments), an entity with no collider by its position, each entity once (a stamp per entity, released on scene reset). `Grid.getEntitiesInRadius` (centres only, a Set, a borrowed result) is removed; the debug picker and the tool manager ask overlapCircle. `Ray.hitNormal(hit)`: the surface normal at a castWithInfo hit (Box2D castRayClosest's), written into hit.normalX/normalY when asked.\n\nParity (tests/node/gridQueryParity.test.js against Box2D on the same bodies): overlapCircle 3000 circles, 0 differ (2 within Box2D's 0.05 px tolerance); queryAABB 3000 boxes, 0 differ from overlap_box (2 grazing), every answer in Box2D queryAABB's list; skinned polygons and compounds 4000 queries, 0 differ (4 grazing); layer masks 1500, 0 differ; hit normals 5148 hits, 0 differ (6 on a corner).\n\nSpeed, queryAabbStressScene (200 static boxes, the probe's ?queries a tick, ?via=; installed Chrome on the GTX 1650, WebGL, headed, --src, 2 pairs, CPU 13-15 %), logic0 a frame (exact frames: step, of it waiting):\n\n| queries a tick | via=grid | via=box2d (sync) |\n| --- | --- | --- |\n| 64 | 0.37 / 0.35 ms (wait 0.10 / 0.08) | 7.35 / 7.76 ms (wait 6.91 / 7.32) |\n| 256 | 1.29 / 1.29 ms (wait 0.08 / 0.08) | 12.63 / 13.33 ms (wait 11.28 / 12.01), logic drew 548 / 540 of 600 frames |\n\nAt 256 the grid costs logic about 4.7 µs a query against about 50 µs for Box2D's sync round trip (10x), and physics' query wake goes from 1.94 ms a frame to none. via=async at 64: 64.0 answers a tick (each tick's queries answered by the next), logic 0.26 ms, physics' query wake 0.65 ms.\n\nThe hit normal's cost decided its form: computed in every castWithInfo (4e28a76c) it cost castWithInfo +23.6 % on the kernel (rayMicrobench, 8 rounds over 6 builds, 279.2 -> 344.7 ns, faster in 0 of 8) and +10.6 % on the JavaScript walk (1 of 8); with the hit point passed in a typed array instead of double arguments still +16.5 % (in-process A/B, 0 of 40 blocks faster; the function is too big to inline). Over the 1 % bar, so it is asked of the hit (Ray.hitNormal, 19c67fba): castWithInfo against e5172810 then -2.3 % kernel, -0.1 % JavaScript (in-process A/B, 3 processes x 30 blocks; the harness's A/A spread is +-3 %).\n\nLeft out, filed with this record: N-688 (a query mask of 0: no layer for Ray and the Grid, every layer for Box2d's queries) and N-689 (the target's collisionMask, Box2D's two-sided filter, untested by Ray and the Grid). API_PROPOSALS_2026-12.md section 2 says what was built."
+    },
+    {
+      "id": "R-2943",
+      "date": "2026-12-17",
+      "time": "10:06",
+      "timeFrom": "recorded",
+      "title": "N-690: tests on source text become ESLint rules or behavioural tests (F12): done for src JS, five lint rules, the physics glue run whole",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**. F12 (tests on source text) done for src JS on branch health-lane: no test in tests/node or demos/tests asserts on the text of a src/**/*.js file any more. Six agents, one group each; every new behavioural test was mutation-checked (about 230 one-line breaks in src, each failing its test, each undone).\n\n- Asserts on src JS text, by group: renderer 148 (68 now run the real code, 74 went as comments, removed code or wiring a named behavioural test runs, 6 became a lint rule); lights, counters and other workers about 100 (mostly behavioural); the physics step 20 (17 behavioural, 3 gone); the frame loop 74 (67 / 6 / 1 lint); the physics host and Box2D glue: every text assert and every block cut out of weedjsPost.js, physicsHostImpl.js and box2dWasm.js by regex in 22 files now runs the whole files in a vm on the shipped wasm (physicsHostColliderSchema.test.js gone); whole-src scans: configKeys, floatTablePrecision and importAliases became rules.\n- Five ESLint rules on the syntax tree (scripts/eslint/, eslint.config.js, a planted case each in engineLint.test.js): weed/known-config-keys (the schema from src/util/configKeys.js; sees 11 reads the old regex missed and none of its 59 hits in comments and strings), weed/safe-import-alias (importAliases.test.js gone), weed/float-table-highp, weed/hoisted-loop-reads (H-19, configured for PreRenderWorker._collectEntityGlowRows), and no-restricted-syntax on Atomics.wait in the six sync-query impls. Linting src: 13.3 s (13.7 s before).\n- New helpers in tests/helpers/: physicsWorkerVm.mjs (the physics worker as the browser loads it, on the shipped wasm), physicsHostVm.mjs (the host with a fake clock, frames and timers), physicsHostPayload.mjs, physicsWorkerBodies.mjs, box2dGlueVm.mjs, weedjsPostFunctions.mjs. New test file meshLookAndSpawn.test.js.\n- Out of scope, filed: the shader-text asserts (about 1 300: N-691, the shader tests that would run the shaders) and three customLayers.js wirings left without a Node test (N-692, the custom-layer wirings without a Node test). Tests that read src to execute it (transformParent, frameTotals, frameClock slice and run marked blocks) assert nothing on the text.\n- Suites on the merged tree (main 7d6b8919 + the branch): npm run test:node 5 056 tests, 5 050 pass, 0 fail (4 skipped, 2 todo); npm run test:demos 227 of 227; npm run lint and npm run check:types green."
+    },
+    {
+      "id": "R-2944",
+      "date": "2026-12-17",
+      "time": "10:06",
+      "timeFrom": "recorded",
+      "title": "DX-APIUNITS: F10's leftovers decided: the with* chain kept, DecorationPool out of WEED and the types",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**. F10's leftovers (API_PROPOSALS_2026-12.md, section 3), decided under the owner's delegation of 2026-12-17: (3a) the emitter's with* chain is kept as fixed on 12-14 (5d225769; its leak test is gpuParticlePresets.test.js; the overrides-record shape would add a type for the kept-chain case only, trailing numbers break the 75-byte front particlePresetFronts.test.js holds); no code. (3d) DecorationPool leaves src/weedNames.js (so the named exports, the page's WEED and the workers' WEED) and types/weed.d.ts; no demo or guide called it, and Decoration has each of its public calls (spawn, spawnMany, despawn, despawnMany, despawnAll, isActive), which decorationFaceFacade.test.js checks beside the name's absence. npm run check:types green. Left: (3b) the inside's \"bus\" swept to \"channel\" (about 170 lines), scheduled last so it does not collide with the lanes running now."
+    },
+    {
+      "id": "R-2945",
+      "date": "2026-12-17",
+      "time": "10:13",
+      "timeFrom": "recorded",
+      "title": "N-688: a query mask of 0 sees no layer everywhere: Box2d's queries take the filter bit for bit, as Box2D, Ray and Grid",
+      "verdict": "kept",
+      "text": "**kept.** One rule now: a query mask of 0 sees no layer everywhere, as Box2D's own filter reads it (b2ShouldQueryCollide:\n`(shape.category & query.mask) && (shape.mask & query.category)`). Ray and Grid already read it so; the Box2D fork's wasm\nwrapper (box2d/src/wasm_wrapper.c make_query_filter) turned a query's mask or category of 0 into the default (every\nlayer, category 1), so `Box2d.queryAABB`/`overlapCircle`/`castRayClosest` with `maskBits: 0` found everything. The\nwrapper now passes the filter bit for bit (the JavaScript side still fills an absent filter with category 1 and mask\n0xFFFFFFFF); bodies keep their own normalize (a body's category 0 is still layer 0). No public doc promised the old\nreading; no demo passes a 0 mask to a query. Changed: wasm_wrapper.c (fork commit 6c2eb3f, both builds: SIMD and\nno-SIMD), src/box2d/box2dWasm.wasm, collisionMaskZero.wasm.test.js (a mask or category of 0 finds nothing),\ngridQueryParity.test.js (the mask-0 todo is a plain test: Ray, Grid and Box2d all find nothing), RAYCASTING.md,\nPHYSICS.md, types/weed.d.ts. A filter's read off every hot path: suites only (test:node 5051 pass, 0 fail, 1 todo, test:demos 227 pass, 0 fail, 0 todo),\nno ABAB; LiquidFun reads no query filter."
+    },
+    {
+      "id": "R-2946",
+      "date": "2026-12-17",
+      "time": "10:14",
+      "timeFrom": "recorded",
+      "title": "E-680: the emit's slot-life check on unkeyed sprite rows runs on no production path",
+      "verdict": "answered",
+      "text": "**answered (closed: on no production path).** The cost E-680 measured (preRenderEmitWasmMicrobench, Predator's mix: the emit\nwithout keyed flags 12-15 % slower with N-677's lifeEnd check) is only paid by a sprite queue bound without\nSpriteRenderer.keyedDirty (preRenderEmit.c sprite_row: `else if (!HAS(e->sKeyedDirty) && recycled(e, idx))`). No scene\nloaded through Scene binds one: the main queue is keyed whenever the scene has a SpriteRenderer pool and a renderer config\n(sceneSharedBuffers.js pixiKeyed = keyedSpritesEnabled(config)), config.renderer is always there (scene.js writes\nconfig.renderer.backend at load), and packGpuSprites can only be 'pixi' or 'preRender' (resolveSpritePipeline throws on\nanything else), both keyed; a custom layer's queue is keyed or the Pixi worker throws at load (\"the layout gave it no\nkeyed slots: an engine bug\", customLayers.js, DX-ONEPATH step 3). So the unkeyed sprite path runs only in Node benches\nand tests that bind the emit by hand (the microbench's \"without keyed flags\" case models a packGpuSprites value the engine\nno longer accepts). The light rows' and piece roots' recycled checks run on every queue, keyed or not, once a light or a\nroot, not once a sprite row: not this row's cost. Nothing changed; no measurement can move the verdict, so none was run."
     }
   ],
   "leads": [

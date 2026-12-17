@@ -34,14 +34,15 @@ function loadBlock(env) {
   const gs = src.indexOf('function posePublishBlocked()');
   const ge = src.indexOf('function notePosePublishStats()', gs);
   assert.ok(gs >= 0 && ge > gs, 'posePublishBlocked is missing in weedjsPost.js');
-  // The classic script mirrors src/util/poseSlots.js's ring.
-  const slots = /const POSE_SLOTS = (\d+);/.exec(src);
-  assert.equal(slots && Number(slots[1]), POSE_SLOTS, 'weedjsPost.js\'s POSE_SLOTS is poseSlots.js\'s');
+  // The classic script's own ring size, which mirrors src/util/poseSlots.js's: the buffers here are poseSlots.js's
+  // ring, which bindPosePublish refuses (and nothing is published) when the two differ.
+  const slots = /^ *const POSE_SLOTS = \d+;$/m.exec(src);
+  assert.ok(slots, 'POSE_SLOTS is missing in weedjsPost.js');
   return new Function(
     'env',
     `const { Module, views, aliasesHeap, poseGenEpoch, bodyDirtyWords, bodyGeneration, seenBodyGeneration, hasBody } = env;
     let poseSync = null, latencyI32 = null, poseStamp = 0;
-    const POSE_SLOTS = ${POSE_SLOTS};
+    ${slots[0]}
     let poseBuffers = new Array(POSE_SLOTS).fill(null), rotationEpoch = null;
     const poseRotationSince = new Int32Array(POSE_SLOTS);
     let poseFrame = 0, seenPoseGenEpoch = 0;

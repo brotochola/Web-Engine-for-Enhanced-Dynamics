@@ -2,11 +2,10 @@
 // sunProjected moves its uniform with the sun, and only a sun that moved redraws it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { MeshGeometry } from '../../src/core/meshGeometry.js';
 import { MeshRenderer } from '../../src/components/meshRenderer.js';
-import { normalizeAlphaBySun } from '../../src/core/layer.js';
+import { MeshUvFillBatch } from '../../src/render/meshUvFillBatch.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const read = (name) => readEngineShader(name);
@@ -66,7 +65,7 @@ test('MeshRenderer.setHeights is the geometry call, on this entity, and chains',
   assert.deepEqual(Array.from(MeshGeometry.uvU.subarray(off, off + 3)), [1, 2, 3]);
 });
 
-test('both UV shaders move the vertex by height times the uniform, and it starts at 0 for every other layer', () => {
+test('both UV shaders move the vertex by height times the uniform', () => {
   // E-453: the height is the vertex record's own U.
   const glsl = read('meshUvFill.vert.glsl');
   assert.match(glsl, /vec2 aUV = aVert0\.zw;/);
@@ -77,12 +76,14 @@ test('both UV shaders move the vertex by height times the uniform, and it starts
   assert.match(wgsl, /let aUV = aVert0\.zw;/);
   assert.match(wgsl, /let height = aUV\.x \+ select\(0\.0, lift, projected\);/);
   assert.match(wgsl, /var world = rotated \+ xy \+ height \* sunShadow\.uSunShadow\.xy;/);
-  const batch = fs.readFileSync(new URL('../../src/render/meshUvFillBatch.js', import.meta.url), 'utf8');
-  assert.match(batch, /this\._sunShadow = new Float32Array\(4\);/);
 });
 
-test('a sunProjected layer defaults its alpha to the sun shadow’s', () => {
-  const layer = fs.readFileSync(new URL('../../src/core/layer.js', import.meta.url), 'utf8');
-  assert.match(layer, /config\.alphaBySun \?\? \(config\.sunProjected \? 'shadow' : null\)/);
-  assert.equal(normalizeAlphaBySun('a', 'shadow'), 'shadow');
+test('the UV batch\'s sun uniform starts at 0, and only a sun that moved changes it', () => {
+  // A layer that is not sunProjected never sets it, so its heights move nothing.
+  const batch = new MeshUvFillBatch({ capacity: 4, useWebGpu: true, shaders: { meshUvFill: read('meshUvFill.wgsl') } });
+  const uniform = batch.shader.resources.sunShadow.uniforms.uSunShadow;
+  assert.deepEqual(Array.from(uniform), [0, 0, 0, 0]);
+  assert.equal(batch.setSunShadow(0.5, -0.25), true);
+  assert.deepEqual(Array.from(uniform), [0.5, -0.25, 0, 1]);
+  assert.equal(batch.setSunShadow(0.5, -0.25), false, 'the same sun redraws nothing');
 });
