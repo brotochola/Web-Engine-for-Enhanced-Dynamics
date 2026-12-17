@@ -9,7 +9,6 @@
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { randomRange, rng } from '../util/utils.js';
 import { resolveParticleOp, resolveParticleColorOp } from '../util/particleTween.js';
-import { spinPause } from '../util/spinPause.js';
 import { streamBytes } from '../util/streamBytes.js';
 import { onSceneReset } from '../util/sceneReset.js';
 
@@ -215,11 +214,9 @@ export class Decal {
       if (Atomics.compareExchange(stampRingI32, STAMP_HDR_WRITE, write, write + 1) !== write) {
         continue;
       }
+      // The slot is free (F13): this claim saw write - read < cap, so the slot's last stamp is behind READ, and the
+      // drain frees a slot before it moves READ past it.
       const base = STAMP_HEADER_I32 + (write & (cap - 1)) * STAMP_STRIDE_I32;
-      while (Atomics.load(stampRingI32, base) !== write) {
-        /* wait prior lap */
-        spinPause();
-      }
       stampRingI32[base + 1] = textureId | 0;
       stampRingI32[base + 2] = tint | 0;
       stampRingI32[base + 3] = blendMode | 0;
@@ -246,13 +243,10 @@ export class Decal {
     let n = 0;
     for (;;) {
       const read = Atomics.load(stampRingI32, STAMP_HDR_READ);
-      const write = Atomics.load(stampRingI32, STAMP_HDR_WRITE);
-      if (read === write) break;
       const base = STAMP_HEADER_I32 + (read & (cap - 1)) * STAMP_STRIDE_I32;
-      while (Atomics.load(stampRingI32, base) !== ((read + 1) | 0)) {
-        /* wait publish */
-        spinPause();
-      }
+      // Empty, or the next stamp claimed and not yet published: the rest waits for the next frame's drain (F13: a
+      // writer descheduled between its claim and its publish no longer holds the Pixi worker in a spin).
+      if (Atomics.load(stampRingI32, base) !== ((read + 1) | 0)) break;
       const out = STAMP_OUT;
       out[0] = stampRingF32[base + 4];
       out[1] = stampRingF32[base + 5];
