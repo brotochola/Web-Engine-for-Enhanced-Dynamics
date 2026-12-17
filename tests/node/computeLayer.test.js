@@ -801,9 +801,22 @@ test('packLiquidFunParticles: layerMask bit match; cap overflow', () => {
 });
 
 test('ComputeLayer ends the compute pass when the layout changes', () => {
-  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../src/render/webgpu/computeLayer.js'), 'utf8');
-  assert.match(src, /_computePassLayout !== layout/);
-  assert.match(src, /_endStepPass\(\)/);
+  // fireStamp and fireParticles write one texture under two layouts: in one pass the second write is lost.
+  const log = [];
+  const encoder = {
+    beginComputePass() {
+      log.push('begin');
+      return { setPipeline() {}, setBindGroup() {}, dispatchWorkgroups: (x) => log.push(`dispatch ${x}`), end: () => log.push('end') };
+    },
+  };
+  const cl = Object.assign(Object.create(ComputeLayer.prototype), {
+    _bindGroups: { a: [{}], b: [{}] }, _computePass: null, _computePassLayout: null,
+  });
+  cl._dispatchPipe(encoder, {}, 'a', 1, 1);
+  cl._dispatchPipe(encoder, {}, 'a', 2, 1);
+  cl._dispatchPipe(encoder, {}, 'b', 3, 1);
+  cl._endStepPass();
+  assert.deepEqual(log, ['begin', 'dispatch 1', 'dispatch 2', 'end', 'begin', 'dispatch 3', 'end']);
 });
 
 test('resolveComputeLayout: empty WGSL gets simple params+bodies+verts+out', () => {

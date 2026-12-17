@@ -23,40 +23,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { Grid } from '../../src/core/grid.js';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-
-// ------------------------------------------------------------ source shape ---
-
-function wasmPublishBlock() {
-  const src = read('src/workers/spatialWorker.js');
-  const start = src.indexOf('if (this._wasmPub && this._wasmPub.queued) {');
-  assert.ok(start > 0, 'could not find the WASM publish block');
-  const end = src.indexOf('\n  }\n', start);
-  assert.ok(end > start, 'could not find the end of the WASM publish block');
-  return src.slice(start, end);
-}
-
-test('the recount is gated on collectDetailedStats', () => {
-  const block = wasmPublishBlock();
-  const gate = block.indexOf('if (this.collectDetailedStats) {');
-  assert.ok(gate > 0, 'the read-back recount is not gated');
-  // The gate must enclose the loop, not merely appear somewhere in the block.
-  const loop = block.indexOf('for (let i = 0; i < n; i++) found +=');
-  assert.ok(loop > gate, 'the recount loop is outside the gate');
-});
-
-test('the WASM publish itself is NOT gated', () => {
-  // Only the counter read-back is optional. The publish is the engine's product;
-  // gating it would break neighbor delivery, not just a statistic.
-  const block = wasmPublishBlock();
-  const publish = block.indexOf('this._wasmPub.publish(');
-  const gate = block.indexOf('if (this.collectDetailedStats) {');
-  assert.ok(publish > 0 && gate > 0, 'could not locate publish / gate');
-  assert.ok(publish < gate, 'the WASM publish must happen before the stats gate');
-});
-
-// ------------------------------------------------- the checksum that matters ---
 
 /**
  * Stand-in for `Grid.neighborData` with Predator's geometry: a fixed stride of
@@ -81,24 +52,8 @@ function makeNeighborArray(entityCount, maxNeighbors) {
   return { data, counts, stride, entityCount, maxNeighbors };
 }
 
-/**
- * The shipped recount: the block between the neighbor-recount markers in
- * spatialWorker.js, run as is. (A copy of the loop kept here compared the test
- * with itself and could not fail: review M6.)
- */
-function recount(neighborData, list, n, stride) {
-  const src = read('src/workers/spatialWorker.js');
-  const a = src.indexOf('// neighbor-recount-start');
-  const b = src.indexOf('// neighbor-recount-end');
-  assert.ok(a > 0 && b > a, 'neighbor-recount markers not found in spatialWorker.js');
-  const fn = new Function('Grid', 'n', `${src.slice(a, b)}\nreturn found;`);
-  return fn.call({ _wasmPub: { list } }, { maxNeighbors: stride - 1, neighborData }, n);
-}
-
-test('gating the recount leaves NEIGHBOR_CHECKS exact when it is published', () => {
-  const { data, counts, stride, entityCount, maxNeighbors } = makeNeighborArray(20000, 1024);
-  // The publish queue: a shuffled subset, as the stagger produces.
-  const n = 1100;
+/** The publish queue: `n` distinct entities of `entityCount`, shuffled, as the stagger produces. */
+function makeQueue(n, entityCount) {
   const list = new Uint16Array(n);
   let seed = 999;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
@@ -110,34 +65,72 @@ test('gating the recount leaves NEIGHBOR_CHECKS exact when it is published', () 
     used.add(e);
     list[i] = e;
   }
+  return list;
+}
 
-  const expected = recount(data, list, n, stride);
-  // Cross-check against the row counts directly: the two must agree, which is the
-  // property the worker's counter actually promises.
+/**
+ * The spatial worker's publish of the entities queued this frame (_flushWasmPublish), on a copy of the real worker:
+ * the WASM publish a stand-in that notes its calls, `rows` the neighbour rows (Grid.neighborData), each element read
+ * counted. Returns the publish's calls, the rows' elements read and the count the frame found.
+ */
+async function flushPublish(rows, list, collectDetailedStats) {
+  const w = cloneWorker(await loadWorker('spatialWorker.js', 'spatialWorker'));
+  const published = [];
+  let reads = 0;
+  const counted = new Proxy(rows.data, {
+    get(target, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key);
+    },
+  });
+  Object.assign(w, {
+    collectDetailedStats,
+    neighborsFoundThisFrame: 0,
+    neighborsPublishedThisFrame: 0,
+    _wasmPub: { queued: list.length, list, listByte: 0, aggByte: 0, vxByte: 0, vyByte: 0, publish: (...args) => published.push(args) },
+    _wasmMeta: { posByte: 0, rangeByte: 0, candByte: 0, neighborByte: 0 },
+    _wasmGather: null,
+    // E-199's velocities taken as bound: nothing to bind this frame.
+    _aggVelocityState: 1,
+  });
+  const saved = { _neighborData: Grid._neighborData, maxNeighbors: Grid.maxNeighbors };
+  Object.assign(Grid, { _neighborData: counted, maxNeighbors: rows.maxNeighbors });
+  try {
+    w._flushWasmPublish();
+  } finally {
+    Object.assign(Grid, saved);
+  }
+  return { published, reads, found: w.neighborsFoundThisFrame };
+}
+
+const ROWS = makeNeighborArray(20000, 1024);
+const QUEUE = makeQueue(1100, ROWS.entityCount);
+
+test('the WASM publish runs every frame; the recount only under collectDetailedStats', async () => {
+  // Only the counter read-back is optional. The publish is the engine's product; gating it would break neighbor
+  // delivery, not just a statistic.
+  for (const detailed of [false, true]) {
+    const run = await flushPublish(ROWS, QUEUE, detailed);
+    assert.deepEqual(run.published.map((args) => args[0]), [QUEUE.length], `detailed ${detailed}: one publish of the queue`);
+    assert.equal(run.reads, detailed ? QUEUE.length : 0, `detailed ${detailed}: one row count read back per entity`);
+  }
+});
+
+test('gating the recount leaves NEIGHBOR_CHECKS exact when it is published', async () => {
+  // Cross-check against the row counts directly: the two must agree, which is the property the worker's counter
+  // actually promises. Rows are 1 + maxNeighbors apart (2050 bytes here, E-02's premise): a wrong stride reads other
+  // rows' slots and misses the sum.
   let direct = 0;
-  for (let i = 0; i < n; i++) direct += counts[list[i]];
-  assert.equal(expected, direct, 'recount disagrees with the authoritative row counts');
-
-  // The gate decides WHETHER to compute it, never WHAT it is. Rows are
-  // 1 + maxNeighbors apart (2050 bytes here, E-02's premise): a wrong stride in
-  // the shipped block reads other rows' slots and misses the sum above.
-  assert.ok(expected > 0);
-  assert.equal(stride, 1 + maxNeighbors);
+  for (let i = 0; i < QUEUE.length; i++) direct += ROWS.counts[QUEUE[i]];
+  assert.ok(direct > 0);
+  assert.equal((await flushPublish(ROWS, QUEUE, true)).found, direct, 'recount disagrees with the authoritative row counts');
+  assert.equal((await flushPublish(ROWS, QUEUE, false)).found, 0, 'nothing counted without detailed stats');
 });
 
 // ---------------------------------------------------------------- consumers ---
 
-test('NEIGHBOR_CHECKS is still a detailed-stats-only stat', () => {
-  // The gate is only sound while the consumer is gated the same way. If
-  // NEIGHBOR_CHECKS were promoted to an always-on load key, this optimisation
-  // would start silently zeroing a load key.
-  const src = read('src/workers/spatialWorker.js');
-  const at = src.indexOf('SPATIAL_STATS.NEIGHBOR_CHECKS]');
-  assert.ok(at > 0, 'NEIGHBOR_CHECKS is never published');
-  const before = src.slice(0, at);
-  const gate = before.lastIndexOf('if (!this.collectDetailedStats) return;');
-  assert.ok(gate > 0 && gate < at, 'NEIGHBOR_CHECKS is no longer behind the collectDetailedStats gate');
-});
+// NEIGHBOR_CHECKS staying a detailed-stats-only stat (the gate is only sound while its consumer is gated the same way):
+// workloadCountsAlways.test.js, 'spatial writes NEIGHBORS_REUSED with the detailed stats off'.
 
 test('NEIGHBOR_CHECKS is not one of the A/B gate load keys', () => {
   // runPredatorAbab decides FAIL/KEPT from LOAD_KEYS. If this stat were gating a
