@@ -31,7 +31,7 @@ import { LightEmitter } from './lightEmitter.js';
 import { onSceneReset } from '../util/sceneReset.js';
 
 // E-474: the statics' hot reads as module consts, not imports (an import is a cell loaded and hole-checked at each use).
-// Only exporters outside this module's import cycle (importAliases.test.js).
+// Only exporters outside this module's import cycle (the lint's weed/safe-import-alias).
 const SETTER_ARGS = SETTER_ARGSImport;
 const HAS_SPRITE = HAS_SPRITEImport;
 const HAS_MESH = HAS_MESHImport;

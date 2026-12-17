@@ -5,38 +5,27 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { bindCommandRing, createCommandRingSab, drainCommandRing } from '../../src/box2d/box2dCommandRing.js';
 import { LiquidFun } from '../../src/core/liquidFun.js';
-import { bindLiquidFunRender, liquidFunRenderByteSize } from '../../src/render/liquidFunRender.js';
+import { bootLiquidFunWorker } from '../helpers/physicsWorkerBodies.mjs';
 
-const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const from = post.indexOf('  function paintNewLiquidFunParticles(');
-const paintText = post.slice(from, post.indexOf('\n  }\n', from) + 5);
 const DEFAULT_BLUE = 0x3399ff;
 
-/** The sprite tint of the one particle `make` asks for. */
+/** The sprite tint of the first particle `make` asks for, made by the physics worker on the shipped WASM. */
 function tintOf(make) {
-  const ring = createCommandRingSab(64);
-  bindCommandRing(ring);
-  make();
-  const views = bindLiquidFunRender(new SharedArrayBuffer(liquidFunRenderByteSize(4)), 4);
-  const paint = new Function('world', 'liquidFunViews',
-    `const liquidFunMaxCount = 4; let liquidFunPaintedHighWater = 0; let liquidFunFading = false;
-    function bumpLiquidFunStatics() {}\n${paintText}\nreturn paintNewLiquidFunParticles;`)({ getParticleCount: () => 1 }, views);
-  const emit = { tintBits: 0, color: 0, scaleSet: 0, layerMaskSet: 0, lifetimeMax: 0 };
-  drainCommandRing(new Int32Array(ring), new Float32Array(ring), {
-    setLiquidFunEmit: (packed, spacing, strength, tint) => { emit.tintBits = tint >>> 0; },
-    setLiquidFunPayload: (userData, color) => { emit.color = color; },
-    createParticle: () => paint(0, emit),
-    createParticleGroupCircle: () => paint(0, emit),
-  });
-  bindCommandRing(null);
-  return views.tint[0];
+  const w = bootLiquidFunWorker();
+  try {
+    make();
+    w.step();
+    const views = LiquidFun.getViews();
+    assert.ok(views.count[0] > 0, 'a particle was made');
+    return views.tint[0];
+  } finally {
+    w.release();
+  }
 }
 
-const emit = (options) => () => LiquidFun.emit({ posX: 0, posY: 0, radius: 5, ...options });
-const one = (options) => () => LiquidFun.createParticle({ x: 0, y: 0, ...options });
+const emit = (options) => () => LiquidFun.emit({ posX: 500, posY: 500, radius: 30, ...options });
+const one = (options) => () => LiquidFun.createParticle({ x: 500, y: 500, ...options });
 
 test('a tint paints the sprite, from emit and from createParticle', () => {
   assert.equal(tintOf(emit({ tint: 0xc6862a })), 0xc6862a);

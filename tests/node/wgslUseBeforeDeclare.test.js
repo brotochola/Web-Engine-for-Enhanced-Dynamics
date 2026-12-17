@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { findWgslUseBeforeDeclare, prependComputePrelude } from '../../src/render/webgpu/wgslPrelude.js';
+import { ComputeLayer } from '../../src/render/webgpu/computeLayer.js';
+import { Layer } from '../../src/core/layer.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -54,13 +56,27 @@ fn f(d: f32) -> f32 {
   assert.deepEqual(findWgslUseBeforeDeclare(broken).map((i) => i.name), ['e']);
 });
 
-test('ComputeLayer.compile checks use-before-declare and names the pass', () => {
-  const src = readFileSync(join(root, 'src/render/webgpu/computeLayer.js'), 'utf8');
-  const compileAt = src.indexOf('async compile()');
-  const earlyAt = src.indexOf('findWgslUseBeforeDeclare', compileAt);
-  const gpuAt = src.indexOf('createShaderModule', compileAt);
-  assert.ok(compileAt >= 0 && earlyAt > compileAt && earlyAt < gpuAt);
-  assert.match(src, /compute pass "\$\{entry\}"/);
+test('ComputeLayer.compile checks use-before-declare before the GPU sees the shader, and names the pass', async () => {
+  Layer.reset();
+  globalThis.GPUBufferUsage ??= { UNIFORM: 1, COPY_DST: 2, STORAGE: 4 };
+  let modules = 0;
+  // A device that would take the module: the check must refuse it first (a WebGPU pipeline that fails can lose the tab).
+  const device = {
+    createBuffer: () => ({ destroy() {} }),
+    createShaderModule() {
+      modules++;
+      return { getCompilationInfo: async () => ({ messages: [] }) };
+    },
+  };
+  const layer = new ComputeLayer({
+    device,
+    meta: { id: 0, name: 'fire', compute: { passes: [{ entry: 'raster_particles', code: BROKEN_FIRE_PARTICLE }], textures: [] } },
+    renderer: {},
+    lookSource: {},
+  });
+  await assert.rejects(() => layer.compile(), /compute pass "raster_particles": 'p' used before declaration \(line \d+\)/);
+  assert.equal(modules, 0, 'no shader module made');
+  assert.equal(layer._compileError, true);
 });
 
 test('engine and bench WGSL: no let/var/const used before declaration in the same fn', () => {

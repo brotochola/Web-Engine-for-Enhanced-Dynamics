@@ -1,15 +1,10 @@
 // E-27 follow-up. The pair-key kernel could not say what share of the logic step
 // the key was, because the live pair count was never published. This pins the slot
-// and that the write sits above the detailed-stats return.
+// and that the worker writes it with the detailed stats off.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { LOGIC_STATS } from '../../src/util/workersUtils.js';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 test('PAIR_COUNT and PAIR_OWN are appended and inside the logic stride', () => {
   assert.equal(LOGIC_STATS.PAIR_COUNT, 16);
@@ -32,12 +27,4 @@ test('a logic worker publishes its own pairs beside the pair count', async () =>
   w.reportFPS();
   assert.equal(w.stats[LOGIC_STATS.PAIR_COUNT], 5);
   assert.equal(w.stats[LOGIC_STATS.PAIR_OWN], 2);
-});
-
-test('logic publishes the pair count before the detailed-stats return', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'src/workers/logicWorker.js'), 'utf8');
-  const report = src.slice(src.indexOf('reportFPS()'));
-  const write = report.indexOf('LOGIC_STATS.PAIR_COUNT');
-  const gate = report.indexOf('if (!this.collectDetailedStats) return');
-  assert.ok(write > 0 && gate > 0 && write < gate);
 });

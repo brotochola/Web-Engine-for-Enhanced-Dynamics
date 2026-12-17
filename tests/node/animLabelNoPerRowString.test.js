@@ -1,196 +1,63 @@
-// E-07 parity test: the per-row animation label must stop being a per-row string
-// build, without changing what the warn path prints.
-//
-// `emitSpriteQueue` resolves one animation id per queued row. The label was a
-// pre-built template string at all four call sites and is read ONLY inside the two
-// warning branches of `_resolveAnimFrameStart`. Predator queues 20 000 swaying
-// decorations, so that was ~20 000 string concatenations per frame in a loop that
-// runs 20 000 times per frame.
-//
-// The risk being guarded: this is a *diagnostics* path. Making it cheaper must not
-// make it wrong, because the day it is needed is the day somebody is debugging a
-// missing texture and the label is the only clue they get. So the checksum here is
-// the warning text itself, byte for byte.
-//
-// E-07 in docs/internal/EXECUTION_PLAN.md.
+// E-07 (the animation label is no longer a string built per row): the label of a missing animation is built only
+// when one is warned about, from a numeric tag. The emit kernel hands LiquidFun's misses back to the worker
+// (_emitWarn); the warning's key and text are the only clue the day a texture is missing, so they are pinned here
+// on the real worker.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const src = read('src/workers/preRenderWorker.js');
+import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { EMIT_WARN_LF_START } from '../../src/workers/preRenderEmitClient.js';
 
-// ------------------------------------------------- the label builder itself ---
+// preRenderWorker's INVALID_TEXTURE_ID: what a miss resolves to.
+const INVALID = 0xffffff;
 
-// The frozen tables, read out of the source so this cannot drift from them.
-// Statement boundary = the first `;` that closes the initialiser, respecting nesting.
-function extractConst(name) {
-  const decl = src.indexOf(`const ${name} = `);
-  assert.ok(decl > 0, `could not find ${name}`);
-  const from = src.indexOf('=', decl) + 1;
-  let depth = 0;
-  for (let i = from; i < src.length; i++) {
-    const c = src[i];
-    if (c === '(' || c === '{' || c === '[') depth++;
-    else if (c === ')' || c === '}' || c === ']') depth--;
-    else if (c === ';' && depth <= 0) {
-      return new Function(`return ${src.slice(from, i)};`)();
-    }
-  }
-  throw new Error(`could not find the end of ${name}`);
+/** A copy of the worker that records its missing-texture warnings instead of printing them. */
+async function setup() {
+  const worker = cloneWorker(await loadWorker('preRenderWorker.js', 'preRenderWorker'));
+  const warns = [];
+  worker._warnMissingTexture = (key, message) => warns.push({ key, message });
+  return { worker, warns };
 }
 
-// Extract a module-level function and give it the module constants it closes over.
-// `new Function` compiles in global scope, so a bare extract of `formatAnimLabel`
-// fails with `ANIM_LABEL_NAMES is not defined` - the tables are module-level consts
-// that the extracted copy cannot see. They are injected as parameters instead.
-function extractFn(name, deps = {}) {
-  const start = src.indexOf(`function ${name}(`);
-  assert.ok(start > 0, `could not find ${name}`);
-  const end = src.indexOf('\n}', start);
-  assert.ok(end > start, `could not find the end of ${name}`);
-  // Keep the SIGNATURE. A version sliced from the first `{` and dropped the
-  // parameter list, which compiled to a function whose `kind` was undefined.
-  const stripped = src.slice(start, end).replace(/\/\/[^\n]*/g, '');
-  const names = Object.keys(deps);
-  const fn = new Function(...names, `${stripped}\n} return ${name};`)(...names.map((n) => deps[n]));
-  assert.ok(typeof fn === 'function', `${name} did not extract as a function`);
-  return fn;
-}
-
-const ANIM_LABEL_TAG = extractConst('ANIM_LABEL_TAG');
-const ANIM_LABEL_NAMES = extractConst('ANIM_LABEL_NAMES');
-const formatAnimLabel = extractFn('formatAnimLabel', { ANIM_LABEL_NAMES });
-
-test('every tag round-trips to the exact string the old template produced', () => {
-  // The old call sites were literally these templates. Byte equality here is
-  // the whole point: this is a performance change to a diagnostics path.
-  const old = [
-    (i) => `liquidFun:${i}`,
-  ];
-  const tags = [
-    ANIM_LABEL_TAG.LIQUID_FUN,
-  ];
-  for (let t = 0; t < tags.length; t++) {
-    for (const idx of [0, 1, 7, 255, 4096, 65534]) {
-      assert.equal(
-        formatAnimLabel(tags[t], idx),
-        old[t](idx),
-        `tag ${tags[t]} at ${idx}`,
-      );
-    }
-  }
+test('a LiquidFun row with no frame start warns under liquidFun:<anim>', async () => {
+  const { worker, warns } = await setup();
+  worker.animationFrameStart = [0, 4];
+  worker.liquidFun = { textureId: new Uint16Array([1, 7]) };
+  worker._emitWarn(1, EMIT_WARN_LF_START);
+  assert.deepEqual(warns, [{
+    key: 'frameStart:liquidFun:7',
+    message: '[PRE_RENDER] animationFrameStart missing for "liquidFun:7" (animIdx=7)',
+  }]);
 });
 
-test('tags and names line up one to one', () => {
-  assert.equal(ANIM_LABEL_NAMES.length, 1);
-  for (let t = 0; t < ANIM_LABEL_NAMES.length; t++) {
-    assert.equal(ANIM_LABEL_NAMES[t], formatAnimLabel(t, 0).split(':')[0]);
-  }
+test('a found frame start is returned and warns nothing', async () => {
+  const { worker, warns } = await setup();
+  worker.animationFrameStart = [0, 4, 9];
+  worker.liquidFun = { textureId: new Uint16Array([2]) };
+  worker._emitWarn(0, EMIT_WARN_LF_START);
+  assert.deepEqual(warns, []);
+  worker.animationNameToIndex = { zombie: 2 };
+  assert.equal(worker._resolveBuiltinTextureId('zombie'), 9);
+  assert.deepEqual(warns, []);
 });
 
-test('a literal string kind still passes through, for the name-based caller', () => {
-  // `_resolveAnimFrameStart(map[name], name)` at the builtin lookup is NOT in the
-  // per-row path and passes a name. It must keep working.
-  assert.equal(formatAnimLabel('zombie', 42), 'zombie:42');
+test('the name-based caller keeps its name in the label', async () => {
+  const { worker, warns } = await setup();
+  worker.animationFrameStart = [];
+  worker.animationNameToIndex = { zombie: 42 };
+  assert.equal(worker._resolveBuiltinTextureId('zombie'), INVALID);
+  assert.deepEqual(warns.map((w) => w.key), ['frameStart:zombie:42']);
 });
 
-test('a null / undefined animIdx renders exactly as template coercion did', () => {
-  // `${null}` is "null" and `${undefined}` is "undefined". String() matches both,
-  // but this is the kind of thing that silently changes a log line, so it is pinned.
-  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.LIQUID_FUN, null), 'liquidFun:null');
-  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.LIQUID_FUN, undefined), 'liquidFun:undefined');
-  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.LIQUID_FUN, -1), 'liquidFun:-1');
-});
-
-// ------------------------------------------------------ the call-site shape ---
-
-test('no per-row call site builds a template string any more', () => {
-  // This is the regression that made the change necessary. If one comes back, the
-  // allocation returns.
-  for (const [line, pattern] of [
-    ['liquidFun call site', /_resolveAnimFrameStart\(lfAnimIdx,\s*`/],
-    ['decoration call site', /_resolveAnimFrameStart\(dAnimIdx,\s*`/],
-    ['bullet call site', /_resolveAnimFrameStart\(bAnimIdx,\s*`/],
-  ]) {
-    assert.ok(!pattern.test(src), `${line} builds a template string per row again`);
-  }
-});
-
-test('the per-row call sites pass a tag, not a string', () => {
-  // Filter out the DEFINITION, which matches the same pattern.
-  // One: the LiquidFun warning the emit kernel hands back (_emitWarn; decorations left the emit with DX-GPUDECO). The
-  // emit loop's own call sites left with the JS emit (close-out group B: tests/reference/preRenderEmitJs.mjs).
-  const defIndex = src.indexOf('_resolveAnimFrameStart(animIdx, kind) {');
-  const calls = [...src.matchAll(/_resolveAnimFrameStart\(([^,]+),\s*([^)]+)\)/g)]
-    .map((m, i) => ({ arg: m[1].trim(), kind: m[2].trim(), at: m.index }))
-    .filter((c) => c.at !== defIndex);
-  const perRow = calls.filter((c) => c.arg !== 'map[name]');
-  assert.equal(perRow.length, 1, `expected 1 per-row call site, found ${perRow.length}`);
-  for (const c of perRow) {
-    assert.match(c.kind, /^ANIM_LABEL_TAG\./, `${c.arg} does not pass a tag`);
-  }
-  // The name-based caller is the one outside the per-row path and keeps its string.
-  assert.equal(calls.length, perRow.length + 1, 'unexpected extra call site');
-});
-
-test('the label is only built on a warn path', () => {
-  const start = src.indexOf('_resolveAnimFrameStart(animIdx, kind) {');
-  assert.ok(start > 0, 'could not find _resolveAnimFrameStart');
-  const end = src.indexOf('\n    }', start);
-  const fn = src.slice(start, end);
-  const build = [...fn.matchAll(/const label = formatAnimLabel\(/g)];
-  assert.equal(build.length, 2, 'expected one label build per warn branch');
-  // Each build must sit inside a failure branch, not before the fast return.
-  for (const m of build) {
-    const before = fn.slice(0, m.index);
-    const guard = before.lastIndexOf('if (');
-    assert.ok(guard > 0, 'label built outside a guard');
-    const sinceGuard = fn.slice(guard, m.index);
-    assert.match(sinceGuard, /return INVALID_TEXTURE_ID|===\s*null|<\s*0/, 'label not on a failure path');
-  }
-  // And the hot return must not build anything.
-  assert.match(fn, /return start \| 0;/, 'fast path missing');
-});
-
-test('the success path allocates nothing extra', () => {
-  const start = src.indexOf('_resolveAnimFrameStart(animIdx, kind) {');
-  const end = src.indexOf('\n    }', start);
-  const fn = src.slice(start, end);
-
-  // There is no contiguous "success path" slice: the second warn branch sits
-  // BETWEEN the animationFrameStart read and the final return, so slicing from the
-  // read to the return sweeps the branch in. What is true is structural - exactly
-  // two label builds, each the first statement of a guard that returns early, and
-  // nothing left to run but `return start | 0`.
-  const builds = [...fn.matchAll(/const label = formatAnimLabel\(/g)];
-  assert.equal(builds.length, 2, 'expected exactly two label builds, both on warn paths');
-
-  for (const b of builds) {
-    const before = fn.slice(0, b.index);
-    const guard = before.lastIndexOf('if (');
-    assert.ok(guard > 0, 'a label is built outside any guard');
-    assert.match(
-      fn.slice(guard, b.index),
-      /\{\s*$/,
-      'a label build is not the first statement of its guard',
-    );
-  }
-
-  // After the LAST early return there is only the guard's closing brace and the
-  // successful return. A first version anchored with /^return/ and failed on the
-  // leading `}` - a test that was right about the code and wrong about its shape.
-  const lastGuardReturn = fn.lastIndexOf('return INVALID_TEXTURE_ID;');
-  const tail = fn.slice(lastGuardReturn + 'return INVALID_TEXTURE_ID;'.length);
-  assert.ok(!tail.includes('formatAnimLabel'), 'the success path builds a label');
-  assert.ok(!tail.includes('`'), 'the success path builds a template string');
-  assert.equal(
-    tail.replace(/\s/g, ''),
-    '}returnstart|0;',
-    'the success path does something other than return the resolved start',
-  );
+test('a missing animation index renders as template coercion did', async () => {
+  // `${null}` is "null" and `${undefined}` is "undefined": a log line must not change silently.
+  const { worker, warns } = await setup();
+  worker.animationFrameStart = [0];
+  for (const idx of [null, undefined, -1]) assert.equal(worker._resolveAnimFrameStart(idx, 'zombie'), INVALID);
+  assert.deepEqual(warns, [
+    { key: 'anim:zombie:null', message: '[PRE_RENDER] missing animation "zombie:null" (animIdx=null)' },
+    { key: 'anim:zombie:undefined', message: '[PRE_RENDER] missing animation "zombie:undefined" (animIdx=undefined)' },
+    { key: 'anim:zombie:-1', message: '[PRE_RENDER] missing animation "zombie:-1" (animIdx=-1)' },
+  ]);
 });

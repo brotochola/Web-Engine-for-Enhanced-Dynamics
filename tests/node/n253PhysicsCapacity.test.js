@@ -8,8 +8,13 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
+import { loadPhysicsHost, physicsInit } from '../helpers/physicsHostPayload.mjs';
+import { Joint } from '../../src/core/joint.js';
+import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { Transform } from '../../src/components/transform.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Collider } from '../../src/components/collider.js';
 
 const BODY_DYNAMIC = 1;
 const CH_X = 0;
@@ -180,87 +185,68 @@ test('a body created at its entity takes that slot, and a body without one never
   assert.equal(box(fn, worldId, -1, 26), 5, 'and only once');
 });
 
-// physicsHostImpl.js's own check, run as shipped.
-const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
-const capStart = host.indexOf('// physics-capacity-start');
-const capEnd = host.indexOf('// physics-capacity-end');
-assert.ok(capStart > 0 && capEnd > capStart, 'the physics-capacity block is missing in physicsHostImpl.js');
-const physicsCapacityError = new Function(`${host.slice(capStart, capEnd)}\nreturn physicsCapacityError;`)();
+/**
+ * physicsHostImpl.js booted whole on a stand-in Box2D of `maxBodySlots` body slots (physicsHostPayload.mjs), the scene
+ * `entities` entities and `maxJoints` joints (0: none): its boot error, or '' when it booted Box2D.
+ */
+function hostBoot(entities, maxBodySlots, maxJoints = 0) {
+  const host = loadPhysicsHost({ maxBodySlots });
+  const joints = maxJoints > 0
+    ? { enabled: true, maxJoints, entityIdWidth: 16, data: new SharedArrayBuffer(Joint.getBufferSize(maxJoints, entities)) }
+    : null;
+  host.send(physicsInit(entities, { joints }));
+  const errors = host.messages('error');
+  assert.equal(host.payloads.length, errors.length ? 0 : 1, 'Box2D is booted only when it holds the scene');
+  return errors.length ? errors[0].message : '';
+}
 
 test('the physics host boots any entity count Box2D holds, and names the counts when it does not', () => {
-  assert.equal(physicsCapacityError(130000, ENTITY_CEILING, 0), '');
-  assert.equal(physicsCapacityError(ENTITY_CEILING, ENTITY_CEILING, 4096), '');
-  assert.equal(physicsCapacityError(1000, ENTITY_CEILING, 65535), '');
-  const tooMany = physicsCapacityError(ENTITY_CEILING + 1, ENTITY_CEILING, 0);
-  assert.match(tooMany, /the scene has 1048576 entities, and Box2D holds 1048575 at most/);
-  const tooManyJoints = physicsCapacityError(1000, ENTITY_CEILING, 65536);
-  assert.match(tooManyJoints, /physics\.maxJoints is 65536, and 65535 is the most/);
-  assert.doesNotMatch(host, /MAX_BODIES_HINT/);
+  assert.equal(hostBoot(200, 200), '');
+  assert.equal(hostBoot(200, 200, 4096), '');
+  assert.equal(hostBoot(100, 200, 65535), '');
+  assert.match(hostBoot(201, 200), /the scene has 201 entities, and Box2D holds 200 at most/);
+  assert.match(hostBoot(100, ENTITY_CEILING, 65536), /physics\.maxJoints is 65536, and 65535 is the most/);
 });
 
-// weedjsPost.js's dense list (the acceleration list), run as shipped against the module.
-const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-const listStart = post.indexOf('  function aliasesHeap(');
-const listEnd = post.indexOf('// dense-list-end');
-assert.ok(listStart > 0 && listEnd > listStart, 'the dense-list block is missing in weedjsPost.js');
-const loadDenseList = new Function('env', `
-  const { Module, views } = env;
-  let applyAccelerationsFn = null;
-  let denseListPtr = 0;
-  const accelBytes = new Int32Array(8);
-  ${post.slice(listStart, listEnd)}
-  return { allocDenseList, current: () => ({ applyAccelerationsFn, accelBytes, denseListPtr }) };
-`);
-
 test('the dense list is 16-bit up to 65 535 entities and 32-bit past it, each with its batch export', () => {
-  const capacity = 70000;
-  const { memory, fn } = instantiateBox2dWasm(['bodies_apply_accelerations_u32', 'malloc', 'free']);
-  const worldId = makeWorld(fn);
-  assert.equal(fn('bind_game_buffers')(capacity, 0), 1);
-  fn('world_enable_sleeping')(worldId, 0);
-  const malloc = fn('malloc');
-  const column = (Type) => {
-    const view = new Type(memory.buffer, malloc(capacity * Type.BYTES_PER_ELEMENT), capacity);
-    view.fill(0);
-    return view;
-  };
-  const views = {
-    ax: column(Float32Array),
-    ay: column(Float32Array),
-    angularAccel: column(Float32Array),
-    mass: column(Float32Array),
-    inertia: column(Float32Array),
-    rbStatic: column(Uint8Array),
-    fixedRotation: column(Uint8Array),
-  };
-  const Module = {
-    HEAPF32: new Float32Array(memory.buffer),
-    _malloc: malloc,
-    _free: fn('free'),
-    _bodies_apply_accelerations: fn('bodies_apply_accelerations'),
-    _bodies_apply_accelerations_u32: fn('bodies_apply_accelerations_u32'),
-  };
-  const { allocDenseList, current } = loadDenseList({ Module, views });
-
-  const narrow = allocDenseList(65535);
-  assert.ok(narrow instanceof Uint16Array, '65 535 entities: a 2-byte list');
-  assert.equal(narrow.buffer, memory.buffer, 'in Box2D\'s memory');
-  assert.equal(current().applyAccelerationsFn, Module._bodies_apply_accelerations);
-
-  const wide = allocDenseList(capacity);
-  assert.ok(wide instanceof Uint32Array, '70 000 entities: a 4-byte list');
-  assert.equal(wide.length, capacity);
-  assert.equal(wide.buffer, memory.buffer);
-  assert.equal(current().applyAccelerationsFn, Module._bodies_apply_accelerations_u32);
-
-  const entity = capacity - 1;
-  assert.equal(box(fn, worldId, entity, 0), entity);
-  wide[0] = entity;
-  views.ax[entity] = 6;
-  views.mass[entity] = 1;
-  const b = current().accelBytes;
-  current().applyAccelerationsFn(b[0], 1, b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
-  fn('step_world')(worldId, 1 / 60, 4);
-  const vx = stateChannel(fn, memory, CH_VX, entity);
-  assert.ok(Math.abs(vx - 6 / 60) < 1e-5, `entity ${entity}: vx ${vx}`);
+  // The physics worker whole on the shipped WASM: the scene's last entity, accelerated by RigidBody.ax, gets the
+  // acceleration through the batch export of its list's width. Past 65 535, a 2-byte list would hand the batch the
+  // index 65 536 lower, the other box.
+  for (const [n, batch] of [[65535, 'bodies_apply_accelerations'], [70000, 'bodies_apply_accelerations_u32']]) {
+    const called = [];
+    const w = bootPhysicsBodies(n, {}, ({ context }) => {
+      for (const name of ['bodies_apply_accelerations', 'bodies_apply_accelerations_u32']) {
+        const shipped = context.Module[`_${name}`];
+        context.Module[`_${name}`] = (...args) => {
+          called.push(name);
+          return shipped(...args);
+        };
+      }
+    });
+    try {
+      const box = (x, ax) => (e) => {
+        RigidBody.active[e] = 1;
+        RigidBody.static[e] = 0;
+        RigidBody.mass[e] = 1;
+        RigidBody.ax[e] = ax;
+        Collider.active[e] = 1;
+        Collider.shapeType[e] = 0;
+        Collider.width[e] = 10;
+        Collider.height[e] = 10;
+        Collider.collisionMask[e] = 0xffffffff;
+        Transform.x[e] = x;
+        Transform.y[e] = 100;
+      };
+      const last = n - 1;
+      const other = n > 65536 ? last - 65536 : 0;
+      w.spawn(last, box(100, 360));
+      w.spawn(other, box(500, 0));
+      w.step(1000 / 60);
+      assert.ok(Math.abs(RigidBody.vx[last] - 6) < 1e-3, `${n} entities, entity ${last}: vx ${RigidBody.vx[last]}`);
+      assert.equal(RigidBody.vx[other], 0);
+      assert.deepEqual([...new Set(called)], [batch]);
+    } finally {
+      w.release();
+    }
+  }
 });
