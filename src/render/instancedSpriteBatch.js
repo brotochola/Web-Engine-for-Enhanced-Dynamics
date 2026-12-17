@@ -67,7 +67,8 @@ import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.
 import {
   opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm,
   GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
-  GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS, keyedExtraWords, keyedHeldMergeWasm, keyedPoseDiffWasm, keyedPoseTakeWasm, poseZAnyWasm,
+  GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS, keyedExtraWords, keyedHeldMergeWasm, keyedPoseDiffWasm, keyedPoseTakeWasm, poseBlockWasm,
+  poseZAnyWasm,
   packKeyedAllByRowWasm, packKeyedRowsByRowWasm, resetKeyedHeld,
 } from './gpuPackClient.js';
 import {
@@ -175,6 +176,8 @@ const OPAQUE_RECHECK_FRAMES = 15;
  * and the poses, to be tuned by measurement.
  */
 export const KEYED_SCATTER_COST = 8;
+/** E-684: the whole quads of a moving pose block compared with the held ones to tell whether it still moves. */
+const POSE_SAMPLE_QUADS = 64;
 
 /**
  * DX-ONEPATH: the fewest records a keyed frame lists before its statics must go up densely, whatever span the dense frame
@@ -871,10 +874,15 @@ export class InstancedSpriteBatch {
       quadMin: 4294967295,
       quadMax: 0,
       written: 0,
+      // E-684: the blocks the last diff or take changed (a bit a block).
+      blocks: 0,
     };
     // DX-ONEPATH: the last pose diff found most quads changed (a pan's rows shift): a frame whose stream changed then takes
     // the queue's poses as they are (keyed_pose_take) instead of comparing them.
     this._posesShifted = false;
+    // E-684: the pose blocks (a bit each: x 1, y 2, rotC 4, rotS 8) that moved in most quads the frame before, so
+    // the frame's poses go a block at a time, each taken as it is while it still moves (0: the four compared at once).
+    this._posesMoving = 0;
     // N-536: the rows below which the held lifts (and the GPU's) may not be zeros; 0: all zeros (as they start), so a frame
     // whose rows have no z compares and sends four pose blocks, not five.
     this._liftEnd = 0;
@@ -937,6 +945,8 @@ export class InstancedSpriteBatch {
     this.keyedCounts = {
       streamKept: 0, posesKept: 0, posesScattered: 0, posesDense: 0, staticsScattered: 0, staticsDense: 0, framesKept: 0,
       posesTaken: 0,
+      // E-684: frames whose poses went up a block at a time (some blocks moving).
+      posesBlocks: 0,
       // DX-ONEPATH step 2: frames that kept the frame before on screen (a miss, a declined pack, a frame in flight while an
       // all-marked frame is asked for, a wait between asks), and the all-marked frames asked for.
       framesHeld: 0, allMarkedAsks: 0,
@@ -3187,9 +3197,11 @@ export class InstancedSpriteBatch {
    * as records). None: nothing goes up (a still frame). Few for what a dense upload would send (KEYED_SCATTER_COST: on
    * WebGL the texture rows they span, a texture row POSE_TEX_TEXELS quads of each block; on WebGPU the quads themselves):
    * the records scattered (the helper's scatterPoses). Else that span of each block from the held poses, one upload a
-   * block. A frame whose stream changed (`shifted`) after a diff that found most quads changed (a pan: the queue's rows
-   * hold other sprites) takes the poses as they are, no compare (keyedPoseTakeWasm), and sends them densely. Without the
-   * pose regions, every row's pose goes up (_uploadPoseRows). Returns whether the GPU's poses were already these.
+   * block, E-684: of the blocks that changed. A frame whose stream changed (`shifted`) after a diff that found most
+   * quads changed (a pan: the queue's rows hold other sprites) takes the poses as they are, no compare (keyedPoseTakeWasm),
+   * and sends them densely. E-684: after a frame on the floor that changed most quads, the blocks it changed move,
+   * and the next frames go a block at a time (_commitPoseBlocks). Without the pose regions, every row's pose goes up
+   * (_uploadPoseRows). Returns whether the GPU's poses were already these.
    */
   _commitPoseRows(q, rows, shifted = false) {
     // DX-ONEPATH step 2: the queue frame whose poses the GPU holds after this (a follower that reads them checks it).
@@ -3208,6 +3220,14 @@ export class InstancedSpriteBatch {
     const anyZ = poseZAnyWasm(this._gpuPack, q, n);
     const flat = !anyZ && this._liftEnd === 0;
     if (!flat) this._liftEnd = anyZ ? Math.max(this._liftEnd, n) : n >= this._liftEnd ? 0 : this._liftEnd;
+    // E-684: blocks that moved in most quads the frame before (a pan's too: its rows' rotC and rotS may stay, bunnyMark's
+    // do): those a sample says still move go a block at a time; none still moves, the four are compared at once (so a few
+    // changed quads are scattered).
+    if (flat && this._posesMoving !== 0) {
+      const still = this._posesStillMoving(q, n);
+      if (still !== 0) return this._commitPoseBlocks(q, rows, n, quads, gl, still);
+    }
+    this._posesMoving = 0;
     const blocks = flat ? POSE_BLOCKS - 1 : POSE_BLOCKS;
     if (shifted && this._posesShifted) {
       if (!keyedPoseTakeWasm(this._gpuPack, q, n, kp, flat)) {
@@ -3229,6 +3249,8 @@ export class InstancedSpriteBatch {
       this._posesShifted = kp.changed * 2 >= quads;
     }
     const changed = kp.changed;
+    // E-684: most quads changed on the floor: the blocks that changed move, from the next frame on.
+    if (flat && changed * 2 >= quads) this._posesMoving = kp.blocks;
     if (changed === 0) {
       this.keyedCounts.posesKept++;
       return true;
@@ -3243,20 +3265,104 @@ export class InstancedSpriteBatch {
       this.keyedCounts.posesScattered++;
       return false;
     }
-    const from = gl ? y0 * POSE_ROW_FLOATS : kp.quadMin * 4;
-    const floats = gl ? texRows * POSE_ROW_FLOATS : span * 4;
-    const block = this._poseBlock;
-    for (let b = 0; b < blocks; b++) this.copyInAt(this._poseRows, b * block + from, this._heldPoses, b * block + from, floats);
-    if (gl) {
-      const tr = this._poseTexRows;
-      for (let b = 0; b < blocks; b++) {
-        this._statics.upload(this._poseSource, this._poseRowsU32, POSE_TEX_TEXELS, tr * POSE_BLOCKS, b * tr + y0, texRows);
-      }
-    } else {
-      for (let b = 0; b < blocks; b++) this._statics.writeRange(this._poseSource, this._poseRows, (b * block + from) * 4, floats * 4);
+    for (let b = 0; b < blocks; b++) {
+      if ((kp.blocks & (1 << b)) !== 0) this._sendPoseSpan(b, kp.quadMin, kp.quadMax, gl);
     }
     this.keyedCounts.posesDense++;
     return false;
+  }
+
+  /**
+   * E-684: a frame on the floor while some pose blocks move (_posesMoving): each of the four alone, one in `still` (a
+   * sample of its quads says it still moves: _posesStillMoving) taken as it is (no compare: keyedPoseTakeWasm's for one
+   * block), every other compared (keyedPoseDiffWasm's for one block, no records); each that changed sends the
+   * texture rows (on WebGPU the quads) its changes span from the held poses. bunnyMark's sprites move and never turn: x and
+   * y are taken, rotC and rotS compared and never sent, where the four compared at once (2.3 ms of Pixi's 13.6 at 595 000)
+   * sent all four. The blocks that changed most quads move on; none: the next frame compares the four at once again.
+   * @returns {boolean} whether the GPU's poses were already these
+   */
+  _commitPoseBlocks(q, rows, n, quads, gl, still) {
+    const kp = this._keyPoses;
+    let moving = 0;
+    let sent = 0;
+    for (let b = 0; b < POSE_BLOCKS - 1; b++) {
+      const bit = 1 << b;
+      const take = (still & bit) !== 0;
+      if (!poseBlockWasm(this._gpuPack, q, b, n, kp, take)) {
+        // Never after a pack that read the same columns; as keyedPoseDiffWasm's decline, every row's pose goes up.
+        kp.on = false;
+        this._posesMoving = 0;
+        this._uploadPoseRows(q, rows);
+        return false;
+      }
+      if (kp.changed === 0) continue;
+      if (kp.changed * 2 >= quads) moving |= bit;
+      this._sendPoseSpan(b, kp.quadMin, kp.quadMax, gl);
+      sent++;
+    }
+    this._posesMoving = moving;
+    if (moving === 0) this._posesShifted = false;
+    if (sent === 0) {
+      this.keyedCounts.posesKept++;
+      return true;
+    }
+    this.keyedCounts.posesBlocks++;
+    return false;
+  }
+
+  /**
+   * E-684: the moving pose blocks (_posesMoving) that still move (_poseBlockMoves), a bit a block.
+   * @returns {number}
+   */
+  _posesStillMoving(q, n) {
+    let still = 0;
+    for (let b = 0; b < POSE_BLOCKS - 1; b++) {
+      if ((this._posesMoving & (1 << b)) !== 0 && this._poseBlockMoves(q, b, n)) still |= 1 << b;
+    }
+    return still;
+  }
+
+  /**
+   * E-684: whether pose block `b` still moves: of POSE_SAMPLE_QUADS whole quads spread over the rows [0, n), half
+   * or more differ from the held block (what the GPU holds). Values, not bits: only the choice to take or to compare
+   * rests on it, never what is sent.
+   * @returns {boolean}
+   */
+  _poseBlockMoves(q, b, n) {
+    const whole = n >>> 2;
+    if (whole === 0) return false;
+    const col = b === 0 ? q.x : b === 1 ? q.y : b === 2 ? q.rotC : q.rotS;
+    const held = this._heldPoses;
+    const at = b * this._poseBlock;
+    const step = whole > POSE_SAMPLE_QUADS ? Math.floor(whole / POSE_SAMPLE_QUADS) : 1;
+    let seen = 0;
+    let moved = 0;
+    for (let g = (this.keyedFrame >>> 0) % step; g < whole; g += step) {
+      const r = g << 2;
+      const h = at + r;
+      seen++;
+      if (col[r] !== held[h] || col[r + 1] !== held[h + 1] || col[r + 2] !== held[h + 2] || col[r + 3] !== held[h + 3]) moved++;
+    }
+    return moved * 2 >= seen;
+  }
+
+  /**
+   * DX-ONEPATH: pose block `b`'s quads [quadMin, quadMax] from the held poses to the GPU: on WebGL the texture rows they
+   * span (a texture row holds POSE_TEX_TEXELS quads of a block), on WebGPU the quads themselves.
+   */
+  _sendPoseSpan(b, quadMin, quadMax, gl) {
+    const block = this._poseBlock;
+    const y0 = Math.floor(quadMin / POSE_TEX_TEXELS);
+    const texRows = Math.floor(quadMax / POSE_TEX_TEXELS) - y0 + 1;
+    const from = gl ? y0 * POSE_ROW_FLOATS : quadMin * 4;
+    const floats = gl ? texRows * POSE_ROW_FLOATS : (quadMax - quadMin + 1) * 4;
+    this.copyInAt(this._poseRows, b * block + from, this._heldPoses, b * block + from, floats);
+    if (gl) {
+      const tr = this._poseTexRows;
+      this._statics.upload(this._poseSource, this._poseRowsU32, POSE_TEX_TEXELS, tr * POSE_BLOCKS, b * tr + y0, texRows);
+    } else {
+      this._statics.writeRange(this._poseSource, this._poseRows, (b * block + from) * 4, floats * 4);
+    }
   }
 
   /**
