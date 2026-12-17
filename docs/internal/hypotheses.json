@@ -31849,7 +31849,9 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2924"
+      ],
       "result": "",
       "id": "N-678",
       "kind": "bug",
@@ -31945,12 +31947,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2923"
+      ],
       "result": "",
       "id": "N-683",
       "kind": "bug",
       "area": "spatial",
-      "status": "open",
+      "status": "kept",
       "title": "A hit exactly at the ray's end: Box2D, Ray.castWithInfo and castAll hit, Ray.cast and linecast miss",
       "aliases": [
         "ray end hit",
@@ -58918,6 +58922,24 @@
       "title": "E-672: the bake's pixel loops in one loop a pass: LightBench's bake -20 % (GTX) / -16 % (Radeon), fixOutline 179 -> 50 ms",
       "verdict": "kept",
       "text": "**kept.** The bake's pixel loops, one loop a pass with the frame's border apart (4121fa6a, its parity test bakeLoopsParity.test.js byte-identical on real atlases; microbench 3259f72a), merged to main in ac51bf36. Node (bakeLoopsMicrobench): lightBench's full bake 425.2 -> 309.1 ms, heights-only 686.6 -> 435.5 ms, fixOutline 165.7 -> 47.6 ms. In the browser, cold load, CPU trace from navigation (summarized from 0 ms), 3 loads a scene a GPU, before = main 7564532a (20:24-20:33), after = main 11d42dfc (21:50-21:59), medians: LightBench buildWithKernels 926 -> 743 ms on the GTX 1650 (installed Chrome) and 929 -> 782 ms on the Radeon (Playwright's Chromium), fixOutline 179 -> 50 ms, the atlas worker busy 1 567 -> 1 400 ms and 1 648 -> 1 467 ms (-11 %); BuenosAires buildWithKernels 574 -> 487 ms (Radeon), busy 1 353 -> 1 271 ms; SunShadowMap buildWithKernels 280 -> 254 ms (GTX), 299 -> 237 ms (Radeon), fixOutline 50 -> 15 ms; SelfShadow busy 532 -> 490 ms; FloorRelief unchanged (84 -> 83 ms). The rule (under 300 ms each, else one loop a pass) is met for the loops: what is left over 300 ms is not theirs: pngOf (the atlas cache's PNG, 250-290 ms self) and readImagePixels (the source images' decode, 213-229 ms self) in LightBench and BuenosAires, filed apart."
+    },
+    {
+      "id": "R-2923",
+      "date": "2026-12-16",
+      "time": "22:29",
+      "timeFrom": "recorded",
+      "title": "N-683: a hit at the ray's end is a hit in every cast (fixed); hasLineOfSight +4 % in the kernel",
+      "verdict": "kept",
+      "text": "**kept (fixed).** The new parity case (gridQueryParity.test.js: 7 shapes, 8 casts each with the maxDist forms; rayWasm.test.js: the kernel against the JS, 6 shapes, 9 casts) with rays along an axis ending exactly on a box side, a box top, a circle edge and a polygon side, some inside a cell and some on a cell line: Box2D hit all at fraction 1, castWithInfo and castAll at the full length (370, 412, 388, 170 px); cast and linecast returned -1 on all, and in the kernel castDir, linecastDir, linecastBetweenEntities and hasLineOfSight too; cast and castWithInfo also missed with maxDist equal to the ray's length. Two causes: the strict `distance < closest` and the walk's early stop `closest <= cell exit` with the seed at the ray's length, which stopped a cell short of a shape whose side lies on a cell line. Fix (78cafee2, merged a395185d): the farthest-hit seed is Infinity in every cast (as castWithInfo already did), the shape tests stop at the ray's length inclusively; rayCast.c's `sees` the same; engine.wasm rebuilt. First found still wins a tie. Controls: a ray 1 px short misses and 1 px past hits in every cast, old and new. Kernel microbench (rayMicrobench, 2 runs a side, under the sitting lock): cast 64.0/64.9 -> 63.6/62.4 ms, linecastBetweenEntities 67.2/68.5 -> 66.4/65.7, castWithInfo 50.3/49.7 -> 49.6/49.5, castAll 100.2/97.8 -> 96.6/98.5, hasLineOfSight 50.0/50.2 -> 52.0/52.0 (+4 %, the walk no longer stops a cell early when nothing is hit), the masked cast 104.5/110.6 -> 107.2/117.2 (noisy). A correctness fix: kept, the +4 % on hasLineOfSight noted. tests/reference/lineOfSightJs.mjs follows the new rule (a collider whose surface touches the segment's end blocks: hasLineOfSight and linecastBetweenEntities must agree). Suites: node 5000 pass, 0 fail, 9 todo; demos 228/228."
+    },
+    {
+      "id": "R-2924",
+      "date": "2026-12-16",
+      "time": "22:29",
+      "timeFrom": "recorded",
+      "title": "N-678: the films: the decoration a frame off in 2-10 % of frames, 0 with the branch; the halo a frame behind by E-563's design",
+      "verdict": "answered",
+      "text": "**answered (the films, BACKLOG_END_PLAN stage 0.1).** inputsTogetherScene filmed 6 s after a 3 s warm-up (filmScene --keep-frames), per frame the offset of each attached thing from its sprite found by hue (a scratch tool; the halo by its grey peak), main 11d42dfc, frames in place (< 10 px) / one frame off (10-30 px, a frame is 20 px at 1 200 px/s) / two: the mesh in place in every frame of every film. The decoration one frame off in 21/360 (circle, GTX WebGL), 24 (GTX WebGPU), 8 (Radeon WebGL), 13 (Radeon WebGPU), 36 (line), 0 with kinematic=1 and 0 at sceneFixedFps=30; with this row's branch (f3ede3f1) beside main in one film: 0/359 against 20/359, kinematic 0 both. The light's halo one frame behind in 85-95 % of frames on every GPU and backend, two frames in 2-10 % (kinematic: 38 %), always behind (along the late trail dot, 218 of 219 frames), and the same in v0.20.0 beside main (322/360 one frame behind): the lighting worker's designed lateness (E-563), not a regression and not what the branch changes (16/309/34 against 17/327/15). The trail's newest dot one frame late in 58-82 % of frames since v0.21.0: N-684. The camera within 3 px of its target. So the branch fixes the decoration's 2-10 % and nothing else visible; pre-render's cost at a load over the floor decides it (Predator night at today's load: pre-render 2.010 -> 2.185 ms, under the 6 ms floor, not judged)."
     }
   ],
   "leads": [
