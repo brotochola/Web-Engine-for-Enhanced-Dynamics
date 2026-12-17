@@ -32002,6 +32002,43 @@
       ],
       "statusText": "Filmed 2026-12-16 (BACKLOG_END_PLAN stage 0.1, inputsTogetherScene, filmScene --keep-frames, offsets per frame by hue): the magenta trail's distance from its place (-48, 0) is 0 or 20 px frame to frame (never between): followed mover 230/360 frames at 20 px on the GTX WebGL, 264/359 on the Radeon WebGPU, 264/359 with N-678's branch; kinematic=1: 133 at 20 px and 203 at 40 px of 360; sceneFixedFps=30: 0 of 181; v0.20.0 beside main in one film: 39/360 against 287/360. The sprite's mesh and decoration stay within 2-3 px in every film.",
       "next": "Find which pose the particle worker reads for a follow emitter and which the sprite is drawn with (since E-661 logic writes frame N+1 while N is drawn); make both the same frame's (the pose pre-render collected, or the particle worker's read moved to the same point), with a behavioural test on workerHarness and the film again (0 frames at 20 px at 60 Hz, kinematic too); the owner scene's ABAB on the worker that changes."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-685",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "title": "Past Box2D's 2 GB the physics boot fails with 'RigidBody.px is not in the memory of Box2D' before the memory check names the cause (lpcCrowdScene at 200 000 characters; 184 000-189 000 get the clear message)",
+      "aliases": [
+        "RigidBody.px not in the memory of Box2D",
+        "2 GB memory check order",
+        "engine block over 2048 MB"
+      ],
+      "statusText": "Seen 2026-12-17 by the map of edges (runCapacity lpcCrowd, GTX WebGL, rev 85dde271): at characters=184 000 and 189 000 the scene fails to load with the clear 'Box2D's memory (physics.wasmMemoryMB, 128 MB) and the engine block the kernels read (1973 MB ...) pass the 2048 MB ...' error; at 200 000 the physics host's boot throws '[weedjs-box2d] RigidBody.px is not in the memory of Box2D' first, a FATAL in the physics worker, and the scene fails with that.",
+      "next": "Run the memory check before the physics host binds the columns (or make the bind's error name the 2 GB sum), with a node test at a size past it; the message must name the knobs to lower."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-678",
+      "kind": "speed",
+      "area": "memory",
+      "status": "open",
+      "title": "lpcCrowdScene's edge is memory, not a worker: the engine block the kernels read grows 10.7 KB a character and with Box2D's 128 MB passes the 2 GB wasm32 limit at about 180 000 characters",
+      "aliases": [
+        "lpc character memory",
+        "engine block per character",
+        "2 GB wasm memory edge",
+        "lpcCrowd memory edge"
+      ],
+      "statusText": "Map of edges 2026-12-17 (GTX WebGL, rev 85dde271): capacity 179 000 characters (logic0 p99 14.4-16.1 ms there), 184 000 fails to load: engine block 1 973 MB, 189 000: 2 026 MB. Not known: which columns and queues make the 10.7 KB (layers a character x the render queue's rows?), and whether a scene with fewer layers or no physics hits the same wall.",
+      "next": "Stage 4 of BACKLOG_END_PLAN: the engine block's size by column at 100 000 characters (which pools scale with renderer.maxVisibleRenderables and entities), then whether the queues can be sized by what is visible or move out of Box2D's memory; capacity again."
     }
   ],
   "records": [
