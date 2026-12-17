@@ -235,6 +235,93 @@ test('by a body outside the world rectangle, every cast gives one answer, the ke
   assert.deepEqual(differ, []);
 });
 
+/**
+ * Boxes and circles, each with a ray along an axis that ends exactly on its surface (every number is exact in float32 and in
+ * float64): inside a cell, and on the line between two cells (the cells are 128 px: 512, 256 and 1024 are lines), where the
+ * walk's end cell is not the cell the shape is in. Entity e is the shape of ray e; its ray's start and end are entities
+ * 6 + 2e and 7 + 2e, which hold a place and no collider, for the casts between entities.
+ */
+const END_SHAPES = [
+  { shape: 'a box side, inside a cell', box: [500, 300, 60, 60], ray: [100, 300, 470, 300] },
+  { shape: 'a box side on a cell line, from the left', box: [540, 600, 56, 60], ray: [100, 600, 512, 600] },
+  { shape: 'a box side on a cell line, from the right', box: [484, 800, 56, 60], ray: [900, 800, 512, 800] },
+  { shape: 'a box top on a cell line, going down', box: [500, 1054, 60, 60], ray: [500, 900, 500, 1024] },
+  { shape: 'a circle\'s edge, inside a cell', circle: [500, 1300, 30], ray: [100, 1300, 470, 1300] },
+  { shape: 'a circle\'s edge on a cell line', circle: [540, 1500, 28], ray: [100, 1500, 512, 1500] },
+];
+
+/** A world of END_SHAPES, the shapes listed in every cell their box covers. */
+async function endWorld() {
+  return connected({ ...SIZE, entities: 24, fixtures: 0, chainPoints: 0 }, (w) => {
+    const v = w.views;
+    v.tActive.fill(1);
+    v.cActive.fill(1);
+    v.tRotC.fill(1);
+    const cell = (at, count) => Math.min(count - 1, Math.max(0, Math.floor(at / SIZE.cellSize)));
+    END_SHAPES.forEach((s, e) => {
+      const [x, y, size, height] = s.box ?? s.circle;
+      [v.tX[e], v.tY[e]] = [x, y];
+      if (s.box) [v.cShape[e], v.cWidth[e], v.cHeight[e]] = [0, size, height];
+      else [v.cShape[e], v.cRadius[e]] = [1, size];
+      const [halfX, halfY] = s.box ? [size / 2, height / 2] : [size, size];
+      for (let row = cell(y - halfY, SIZE.rows); row <= cell(y + halfY, SIZE.rows); row++) {
+        for (let col = cell(x - halfX, SIZE.cols); col <= cell(x + halfX, SIZE.cols); col++) {
+          assert.ok(Grid.addEntityToCell(row * SIZE.cols + col, e));
+        }
+      }
+      [v.tX[6 + 2 * e], v.tY[6 + 2 * e]] = [s.ray[0], s.ray[1]];
+      v.cActive[6 + 2 * e] = v.cActive[7 + 2 * e] = 0;
+    });
+  });
+}
+
+/** Every cast on shape e's ray, moved `by` px at its end (negative: short of it): the entity each hits, -1 for none. */
+function endAnswers(w, e, by) {
+  const [x0, y0, x1, y1] = END_SHAPES[e].ray;
+  const length = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2);
+  const [dx, dy] = [(x1 - x0) / length, (y1 - y0) / length];
+  const ray = [x0, y0, x1 + dx * by, y1 + dy * by];
+  [w.views.tX[7 + 2 * e], w.views.tY[7 + 2 * e]] = [ray[2], ray[3]];
+  const [from, to] = [6 + 2 * e, 7 + 2 * e];
+  const blocked = Ray.hasLineOfSight(from, to) ? -1 : e;
+  assert.equal(blocked !== -1, !hasLineOfSightJs(from, to), `${END_SHAPES[e].shape}, ${by} px: the JavaScript before it`);
+  return {
+    cast: sameCast(() => Ray.cast(...ray), 'cast'),
+    castWithInfo: sameCast(() => Ray.castWithInfo(...ray), 'castWithInfo').entityIndex,
+    linecast: sameCast(() => Ray.linecast(...ray), 'linecast').entityIndex,
+    castDir: sameCast(() => Ray.castDir(x0, y0, dx, dy, length + by), 'castDir'),
+    linecastDir: sameCast(() => Ray.linecastDir(x0, y0, dx, dy, length + by), 'linecastDir').entityIndex,
+    'cast with maxDist': sameCast(() => Ray.cast(x0, y0, ray[2] + dx * length, ray[3] + dy * length, length + by), 'cast, maxDist'),
+    'castWithInfo with maxDist': sameCast(() => Ray.castWithInfo(...ray, length + by), 'castWithInfo, maxDist').entityIndex,
+    linecastBetweenEntities: sameCast(() => Ray.linecastBetweenEntities(from, to), 'between entities').entityIndex,
+    hasLineOfSight: blocked,
+  };
+}
+
+test('a ray that ends exactly on a shape\'s surface hits it in every cast, the kernel\'s and the JavaScript\'s', {
+  todo: 'cast, castDir, linecast, linecastDir, linecastBetweenEntities and hasLineOfSight ask a hit to be nearer than the ray\'s length, and miss it: the kernel as the JavaScript (N-683)',
+}, async (t) => {
+  const w = await endWorld();
+  const differ = [];
+  for (let e = 0; e < END_SHAPES.length; e++) {
+    const answers = endAnswers(w, e, 0);
+    t.diagnostic(`${END_SHAPES[e].shape}: ${JSON.stringify(answers)}`);
+    const missed = Object.entries(answers).filter(([, hit]) => hit !== e).map(([cast]) => cast);
+    if (missed.length) differ.push(`${END_SHAPES[e].shape}: ${missed.join(', ')}`);
+  }
+  assert.deepEqual(differ, []);
+});
+
+test('a ray 1 px short of a shape misses it and one 1 px past it hits it, the kernel\'s and the JavaScript\'s', async () => {
+  const w = await endWorld();
+  for (let e = 0; e < END_SHAPES.length; e++) {
+    for (const [by, hit] of [[-1, -1], [1, e]]) {
+      const answers = endAnswers(w, e, by);
+      assert.deepEqual(Object.entries(answers).filter(([, got]) => got !== hit), [], `${END_SHAPES[e].shape}, ${by} px`);
+    }
+  }
+});
+
 test('the closest of colliders that the ray barely meets, or meets almost together, is the JavaScript\'s', async () => {
   for (const [cellSize, reach, span] of BARELY_WORLDS) {
     const size = { ...BARELY, cellSize };
