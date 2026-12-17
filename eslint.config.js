@@ -1,10 +1,10 @@
 import weed from './scripts/eslint/plugin.js';
 
 /**
- * `npm run lint` (CI's checks, and tests/node/engineLint.test.js on src/) fails on an error. The engine's rules are
- * CLAUDE.md's engine code rules that a parse of the source can check (scripts/eslint/). The blank-line rule warns:
- * written for the formatting of January 2026 and not run since, it no longer holds in about 170 files, and its job is
- * Prettier's (npm run format).
+ * `npm run lint` (CI's checks, and tests/node/engineLint.test.js on src/) fails on an error. The engine's rules
+ * (scripts/eslint/) are CLAUDE.md's engine code rules, and the source's other guards, that a parse can check. The
+ * blank-line rule warns: written for the formatting of January 2026 and not run since, it no longer holds in about 170
+ * files, and its job is Prettier's (npm run format).
  */
 export default [
   { ignores: ['dist/**', 'src/vendor/**', 'tests/results/**'] },
@@ -19,6 +19,18 @@ export default [
     rules: {
       // H-03: hypot is slower, and what it guards against (overflow past 1e154) no coordinate reaches.
       'no-restricted-properties': ['error', { object: 'Math', property: 'hypot', message: 'Math.sqrt(dx * dx + dy * dy) (CLAUDE.md).' }],
+    },
+  },
+  {
+    files: ['src/**/*.js'],
+    plugins: { weed },
+    rules: {
+      // DX-GUARDS C1 (a misspelt config key named at load): a key the engine reads is a key of src/util/configKeys.js.
+      'weed/known-config-keys': 'error',
+      // A float table (RGBA32F) read through a lowp sampler is 16-bit on a phone's GPU; desktops ignore the qualifier.
+      'weed/float-table-highp': 'error',
+      // A module-level copy of an import (HOW_WE_MEASURE, "Imports in hot code") runs at evaluation: no import cycle, no let.
+      'weed/safe-import-alias': 'error',
     },
   },
   {
