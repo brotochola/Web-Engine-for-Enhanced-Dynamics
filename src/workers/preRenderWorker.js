@@ -444,6 +444,13 @@ class PreRenderWorker extends AbstractWorker {
         // doubles stored into an object's x and y here: two heap numbers per drawn
         // entity per frame, 17.6 MB/s in Predator (E-66).
         this._displayPoseOut = Float64Array.of(0, 0, 1, 0);
+        // N-678: what an entity's attached decorations and its light's halo are drawn at this frame (_drawnPose: the
+        // pose its sprite was collected at): [x, y, rotC, rotS, z]; per entity, the main collector's row of its sprite or
+        // piece root this frame (valid below _rowsIndexedTo, which _indexRows moves as the collect writes rows; sized
+        // with the first frame that reads one).
+        this._drawnPoseOut = Float64Array.of(0, 0, 1, 0, 0);
+        this._spriteRowOf = EMPTY_I32;
+        this._rowsIndexedTo = 0;
         this.backpressure = true;
 
         // Physics pose publish latch (mirror renderQueueSync)
@@ -1156,6 +1163,7 @@ class PreRenderWorker extends AbstractWorker {
         this.visibleParticlesCount = 0;
         this.shadowsUpdatedThisFrame = 0;
         this._renderableCount = 0;
+        this._rowsIndexedTo = 0;
         this._entitySortY = this._entityYSort();
         this._decorationZoomAlpha = decorationZoomAlpha(this._frameCameraZoom, this.decorationFadeStartZoom, this.decorationHideZoom);
         this._emitWriteCount = 0;
@@ -1760,11 +1768,12 @@ class PreRenderWorker extends AbstractWorker {
      * DX-GLOWRADIUS: the key a light's halo sorts at, into out[0]: right after its entity's sprite, on that sprite's sort
      * line (_storeEntitySortY on the drawn pose: its picture's bottom edge when it is not feet-anchored, so a lamp whose
      * anchor sits above its foot no longer draws over its own halo), or the drawn y rounded when it has no sprite, plus
-     * the glow's bias. The zIndex band is the emit's (order_key), as for the sprite.
+     * the glow's bias. The zIndex band is the emit's (order_key), as for the sprite. N-678: the drawn pose is the one its
+     * sprite was collected at this frame (_drawnPose).
      */
     _storeGlowSortY(i, out) {
-        const pose = this._displayPoseOut;
-        this._displayPose(i, pose);
+        const pose = this._drawnPoseOut;
+        this._drawnPose(i, pose);
         const sr = SpriteRenderer;
         if (sr.active && sr.active[i]) this._storeEntitySortY(0, i, pose, out, 0);
         else out[0] = spriteYSortKey(pose[1], Y_SORT_K);
@@ -1775,17 +1784,65 @@ class PreRenderWorker extends AbstractWorker {
      * N-110. The key the parent of an attached decoration sorts at, into out[0]: the one its sprite gets
      * (_storeEntitySortY on the drawn pose, the foot line rounded to a pixel) in its zIndex band (_orderKey's), or
      * its drawn y rounded when it has no sprite, as an Adobe root's line is. N-450: out[1], that line unrounded
-     * (_storeEntitySortLine), the foot the depth stands its decorations on.
+     * (_storeEntitySortLine), the foot the depth stands its decorations on. N-678: the drawn pose (_drawnPose, left in
+     * _drawnPoseOut) is the one its sprite was collected at this frame.
      */
     _storeAttachedParentKey(p, out) {
-        const pose = this._displayPoseOut;
-        this._displayPose(p, pose);
+        const pose = this._drawnPoseOut;
+        this._drawnPose(p, pose);
         const sr = SpriteRenderer;
         if (sr.active && sr.active[p]) this._storeEntitySortLine(p, pose, out, 1);
         else out[1] = pose[1];
         out[0] = spriteYSortKey(out[1], Y_SORT_K);
         const z = sr.zIndex ? sr.zIndex[p] | 0 : 0;
         if (z !== 0) out[0] += z * this._zBand;
+    }
+
+    /**
+     * N-678. Entity e's pose as it is drawn this frame, into out ([x, y, rotC, rotS, z]): the pose its sprite (or piece
+     * root) was collected at, from its row of the main collector, when the collect wrote one this frame; else
+     * _displayPose and its Transform.z (culled, hidden, without a sprite, or on another layer's collector). What is drawn
+     * with an entity (its attached decorations' parent row, its light's halo) takes this, not a read of its own: logic and
+     * physics run beside pre-render's frame (E-661), so a later read of Transform could see their next frame, and the
+     * decoration and the halo drew a frame ahead of their sprite. For a body the latched pose, never Box2D's live heap.
+     * @param {number} e
+     * @param {Float64Array} out
+     */
+    _drawnPose(e, out) {
+        if (this._renderableCount > this._rowsIndexedTo) this._indexRows();
+        const rowOf = this._spriteRowOf;
+        const r = e < rowOf.length ? rowOf[e] : -1;
+        if (r >= 0 && r < this._rowsIndexedTo && this._renderableIndex[r] === e) {
+            const t = this._renderableType[r];
+            if (t === 0 || t === 6) {
+                out[0] = this._collectPx[r];
+                out[1] = this._collectPy[r];
+                out[2] = this._collectRotC[r];
+                out[3] = this._collectRotS[r];
+                out[4] = this._collectZ[r];
+                return;
+            }
+        }
+        this._displayPose(e, out);
+        out[4] = Transform.z[e];
+    }
+
+    /**
+     * N-678. The main collector's rows written since the last call, each sprite's or piece root's under its entity in
+     * _spriteRowOf (a row an entity: other layers go to their own collectors). Runs only in a frame that draws something
+     * with an entity (_drawnPose's first call), once over each row.
+     */
+    _indexRows() {
+        const to = this._renderableCount;
+        let rowOf = this._spriteRowOf;
+        if (rowOf.length < this.globalEntityCount) rowOf = this._spriteRowOf = new Int32Array(this.globalEntityCount);
+        const type = this._renderableType;
+        const index = this._renderableIndex;
+        for (let r = this._rowsIndexedTo; r < to; r++) {
+            const t = type[r];
+            if (t === 0 || t === 6) rowOf[index[r]] = r;
+        }
+        this._rowsIndexedTo = to;
     }
 
     _entityYSort() {
@@ -1975,18 +2032,19 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * DX-GPUDECO. Parent `p`'s drawn pose and key for its list (writeParentPoseList's source): out[0] the key its sprite
-     * sorts at and out[6] its sort line (_storeAttachedParentKey: N-110, N-450), out[1..4] the drawn pose it was worked
-     * out on (_displayPose: interpolated, a DX-PARENT child where its parent is drawn).
+     * sorts at and out[6] its sort line (_storeAttachedParentKey: N-110, N-450), out[1..4] and out[5] (its z) the drawn
+     * pose it was worked out on (N-678 _drawnPose: the pose its sprite was collected at this frame, else _displayPose).
      */
     _storeParentPose(p, out) {
         const key = PARENT_SORT_KEY;
         this._storeAttachedParentKey(p, key);
-        const pose = this._displayPoseOut;
+        const pose = this._drawnPoseOut;
         out[0] = key[0];
         out[1] = pose[0];
         out[2] = pose[1];
         out[3] = pose[2];
         out[4] = pose[3];
+        out[5] = pose[4];
         out[6] = key[1];
     }
 
@@ -2103,6 +2161,15 @@ class PreRenderWorker extends AbstractWorker {
                         if (type === 6 || (Layer._ySorting && Layer._ySorting[layerId])) {
                             this._storeEntitySortY(type, index, pose, collector.y, wi);
                         }
+                    } else if (type === 3) {
+                        // N-678: a halo stands where its light's entity is drawn this frame (preRenderEmit.c glow_row).
+                        const pose = this._drawnPoseOut;
+                        this._drawnPose(index, pose);
+                        collector.stashX[wi] = pose[0];
+                        collector.stashY[wi] = pose[1];
+                        collector.stashRotC[wi] = pose[2];
+                        collector.stashRotS[wi] = pose[3];
+                        collector.stashZ[wi] = pose[4];
                     }
                     collector.type[wi] = type;
                     collector.index[wi] = index;
@@ -2137,6 +2204,16 @@ class PreRenderWorker extends AbstractWorker {
             if (type === 6 || this._entitySortY) {
                 this._storeEntitySortY(type, index, pose, this._renderableY, writeIdx);
             }
+        } else if (type === 3) {
+            // N-678: a halo stands where its light's entity is drawn this frame, its sprite's collected pose
+            // (_drawnPose), which the emit reads from this row (preRenderEmit.c glow_row), not Transform again.
+            const pose = this._drawnPoseOut;
+            this._drawnPose(index, pose);
+            this._collectPx[writeIdx] = pose[0];
+            this._collectPy[writeIdx] = pose[1];
+            this._collectRotC[writeIdx] = pose[2];
+            this._collectRotS[writeIdx] = pose[3];
+            this._collectZ[writeIdx] = pose[4];
         }
         this._renderableCount = writeIdx + 1;
     }
@@ -2441,6 +2518,8 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueCount[0] = writeCount;
         this._emitWriteCount = writeCount;
         this._renderableCount = 0;
+        // N-678: the emit moved rows up over others; no row is read as an entity's drawn pose past here.
+        this._rowsIndexedTo = 0;
     }
 
     _fillEmitSource(count, maxItems, collectorY, collectorType, collectorIndex, stashX, stashY, stashRotC, stashRotS, stashZ, persist, hasOrder, ySort) {

@@ -796,9 +796,17 @@ INLINE void hide_row(const Emit *e, uint32_t out) {
 
 /* emitSpriteQueue's glow branch (type 3): collector row i, light entity cIndex[i], at queue row out. Its sort key
    takes the entity's z (_orderKey), as a sprite's does. pre-render's _glowLayerAlpha is always 1, so the sprite
-   mode's alpha product is the stored alpha. */
+   mode's alpha product is the stored alpha. N-678: the light's entity where it is drawn this frame, the pose the collect
+   stashed in row i (preRenderWorker.js _drawnPose: its sprite's collected pose), not Transform read again: logic and
+   physics run beside the emit, and a halo read from them stood a frame ahead of its sprite. Read before any column of
+   row out is written (out may be i, the stash this queue's own pose columns). */
 INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   const int32_t idx = e->cIndex[i];
+  const double px = (double)e->stX[i];
+  const double py = (double)e->stY[i];
+  const double c = (double)e->stRc[i];
+  const double s = (double)e->stRs[i];
+  const float pz = e->stZ[i];
   if (e->sortKey) e->qSortKey[out] = (float)order_key(e, i, idx);
   if (e->tilesDirty) clear_tiles(e, out);
   if (e->qShadowH) e->qShadowH[out] = 0.0f;
@@ -820,12 +828,10 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   } else {
     const double ox = (double)e->lOffX[idx];
     const double oy = (double)e->lOffY[idx];
-    const double c = (double)e->tRc[idx];
-    const double s = (double)e->tRs[idx];
     /* DX-GLOWRADIUS: at its light's foot, so its pixel depth is its lamp's (a person just behind the lamp stays behind
        its halo); glowOffsetY lifts the picture through its anchor (the quad is 2 * GRADIENT_RADIUS * scale tall). */
-    e->qX[out] = (float)((double)e->tX[idx] + ox * c - oy * s);
-    e->qY[out] = (float)((double)e->tY[idx] + ox * s + oy * c);
+    e->qX[out] = (float)(px + ox * c - oy * s);
+    e->qY[out] = (float)(py + ox * s + oy * c);
     anchorY = 0.5 - (double)or0(e->lGlowOff[idx]) / (2.0 * GRADIENT_RADIUS * scale);
     e->qScaleX[out] = (float)scale;
     e->qScaleY[out] = (float)scale;
@@ -834,7 +840,7 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   }
   e->qRotC[out] = 1.0f;
   e->qRotS[out] = 0.0f;
-  e->qZ[out] = e->tZ[idx];
+  e->qZ[out] = pz;
   /* E-498, E-547: every halo draws the compact glow (its visible part fills the quad). */
   e->qTexture[out] = e->lGlowTex;
   e->qAnchorX[out] = 0.5f;

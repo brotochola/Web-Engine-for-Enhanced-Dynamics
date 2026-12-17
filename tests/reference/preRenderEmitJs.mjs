@@ -384,21 +384,28 @@ function emitSpriteQueue(deltaTime, source) {
             const scale = ownRadius ? glowRadius[idx] / LIGHT_GRADIENT_TEXTURE_RADIUS : wide * LIGHT_GLOW_COMPACT_SPAN;
             const glowAlpha = glowSprite[idx] * lightBrightness[idx];
             let anchorY = 0.5;
+            // N-678: where its entity is drawn this frame, the pose the collect stashed in row i (its sprite's
+            // collected pose), read before row out (which may be row i) is written.
+            const gx = stashPx ? stashPx[i] : entityX[idx];
+            const gy = stashPx ? stashPy[i] : entityY[idx];
+            const gc = stashPx ? stashRc[i] : entityRotC[idx];
+            const gs = stashPx ? stashRs[i] : entityRotS[idx];
+            const gz = stashPx ? stashPz[i] : Transform.z[idx];
 
             if ((ownRadius ? scale < 0.01 : wide < 0.1) || glowAlpha < 0.001) {
                 rqAlpha[out] = 0;
                 rqScaleX[out] = 0;
                 rqScaleY[out] = 0;
                 rqX[out] = -10000;
-                rqZ[out] = Transform.z[idx];
+                rqZ[out] = gz;
                 rqY[out] = -10000;
             } else {
-                rqX[out] = entityX[idx] + lightOffsetX[idx] * entityRotC[idx] - lightOffsetY[idx] * entityRotS[idx];
-                // DX-WORLD3D 1d: the halo rises with its entity (Transform.z), as its light does.
-                rqZ[out] = Transform.z[idx];
+                rqX[out] = gx + lightOffsetX[idx] * gc - lightOffsetY[idx] * gs;
+                // DX-WORLD3D 1d: the halo rises with its entity, as its light does.
+                rqZ[out] = gz;
                 // DX-GLOWRADIUS: at its light's foot (its pixel depth is its lamp's); glowOffsetY lifts the picture
                 // through its anchor.
-                rqY[out] = entityY[idx] + lightOffsetX[idx] * entityRotS[idx] + lightOffsetY[idx] * entityRotC[idx];
+                rqY[out] = gy + lightOffsetX[idx] * gs + lightOffsetY[idx] * gc;
                 anchorY = 0.5 - (glowOffsetY[idx] || 0) / (2 * LIGHT_GRADIENT_TEXTURE_RADIUS * scale);
                 rqScaleX[out] = scale;
                 rqScaleY[out] = scale;
