@@ -3,7 +3,7 @@
 // are placed and painted, and each frame learns where its window is (d.mapsAt). atlasBuild.js calls it once the atlas's
 // own rectangles are placed.
 
-import { maskTwinTexels, opaqueMask, readHeights } from '../../render/spriteMaps.js';
+import { addOpaqueMask, maskTwinTexels, opaqueMask, readHeights } from '../../render/spriteMaps.js';
 import { evenTexels, TWIN_PAD } from '../../render/mapsTable.js';
 import { measureHeightPerRow, measureLowestContact } from '../../render/frameBase.js';
 import { hashTexels, sameTexels, texelWords } from './atlasDedup.js';
@@ -84,12 +84,7 @@ export function paintMapsPage(frames, maxWidth, maxHeight, shareNormalsWithinAng
       const sr = d.sourceRect;
       const color = cut(d.sheetPixels, sr);
       colours.set(d, color);
-      const mask = opaqueMask(color, sr.w, sr.h);
-      const ox = (d.sourceX | 0) - g.x0;
-      const oy = (d.sourceY | 0) - g.y0;
-      for (let y = 0; y < sr.h; y++) {
-        for (let x = 0; x < sr.w; x++) if (mask[y * sr.w + x] !== 0) opaque[(oy + y) * gw + ox + x] = 1;
-      }
+      addOpaqueMask(color, sr.w, sr.h, opaque, gw, (d.sourceX | 0) - g.x0, (d.sourceY | 0) - g.y0);
     }
     const src = { x: g.fr.x + g.x0, y: g.fr.y + g.y0, w: gw, h: gh };
     const texels = maskTwinTexels({
@@ -165,12 +160,27 @@ export function paintMapsPage(frames, maxWidth, maxHeight, shareNormalsWithinAng
  * texels in the `w` x `h` part at (x, y) of a `width` texels wide one.
  */
 export function peakHeightUnits(texels, width, x, y, w, h) {
+  if (w <= 0 || h <= 0) return 0;
+  if (w !== width || x !== 0) return peakHeightUnitsPart(texels, width, x, y, w, h);
+  // E-672: as wide as the rectangle (a window of one frame): its rows follow each other, one loop.
   let peak = 0;
-  for (let j = y; j < y + h; j++) {
-    for (let i = x; i < x + w; i++) {
-      const at = (j * width + i) * 4;
-      const z = texels[at] * 256 + texels[at + 1];
-      if (z > peak) peak = z;
+  for (let at = y * width * 4, end = (y + h) * width * 4; at < end; at += 4) {
+    const z = texels[at] * 256 + texels[at + 1];
+    if (z > peak) peak = z;
+  }
+  return peak;
+}
+
+/** peakHeightUnits of a part narrower than the rectangle: one loop, i wraps to the next row (nested loops left their OSR code once a row). */
+function peakHeightUnitsPart(texels, width, x, y, w, h) {
+  let peak = 0;
+  const skip = (width - w) * 4;
+  for (let k = 0, n = w * h, i = 0, at = (y * width + x) * 4; k < n; k++, at += 4) {
+    const z = texels[at] * 256 + texels[at + 1];
+    if (z > peak) peak = z;
+    if (++i === w) {
+      i = 0;
+      at += skip;
     }
   }
   return peak;
