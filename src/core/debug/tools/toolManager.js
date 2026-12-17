@@ -76,6 +76,8 @@ export class ToolManager {
     this._internalEntitiesSet = new Set(['Flash']);
     this._typeNameById = [];
     this._pickHits = new Uint16Array(PICK_CAP);
+    /** Grid.overlapCircle's answers around the pointer. */
+    this._pickNear = new Int32Array(1024);
 
     this._toolIndicator = null;
     this._inspectorFloat = null;
@@ -778,7 +780,9 @@ export class ToolManager {
 
   _pickEntity(mx, my, radius, cycle) {
     const reach = this._tallestLift() * 0.5;
-    const { count, entities } = Grid.getEntitiesInRadius(mx, my + reach, radius + reach);
+    const entities = this._pickNear;
+    const found = Grid.overlapCircle(mx, my + reach, radius + reach, entities);
+    const count = found < entities.length ? found : entities.length;
     const hits = this._pickHits;
     let n = 0;
     const r2 = radius * radius;

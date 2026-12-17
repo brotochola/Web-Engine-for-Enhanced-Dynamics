@@ -31479,7 +31479,7 @@
     {
       "id": "DX-GRIDQUERY",
       "title": "WeedJS's own queries as good as Box2D's: a box query on the Grid beside getEntitiesInRadius, and Ray checked against Box2D's casts",
-      "status": "open",
+      "status": "kept",
       "statusText": "Owner, 2026-12-15 night: leave Box2D alone and recommend WeedJS's own queries, which run in the calling logic worker (in parallel, no wait on physics); they must have Box2D's features, ray casting at least. Checked in src: Ray handles circles, turned boxes (the ray is turned into the box's frame, ray.js _boxRayDistance), polygons and chains, with a collisionLayer mask; Grid has getEntitiesInRadius and neighbours. Missing: a box (AABB) query on the Grid. Not checked yet: Ray's polygon and chain paths against turned bodies, and the filter (Box2D: category, mask and group; Ray: a layer mask). Ray and Grid read spatial's grid, one or two frames behind physics (the owner accepts the lag).",
       "date": "2026-12-15",
       "result": "",
@@ -31497,7 +31497,8 @@
         "queryAABB grid"
       ],
       "records": [
-        "R-2917"
+        "R-2917",
+        "R-2942"
       ]
     },
     {
@@ -31882,13 +31883,14 @@
       "date": "2026-12-16",
       "refs": [],
       "records": [
-        "R-2920"
+        "R-2920",
+        "R-2941"
       ],
       "result": "",
       "id": "N-679",
       "kind": "bug",
       "area": "spatial",
-      "status": "open",
+      "status": "kept",
       "title": "Ray disagrees with itself and with Box2D at the edges: Ray.cast and castWithInfo answer the same ray differently for a body outside the world rectangle; a ray starting inside a polygon hits at 0 and cast returns -1; a polygon's skin (Collider.radius) is ignored",
       "aliases": [
         "ray outside world",
@@ -32181,6 +32183,44 @@
       ],
       "statusText": "Measured 2026-12-17 (see its record): with Predator's ?shadowsPerEntity=0 the stamps a light stop growing at about 1 024 (about 355 a light on average for crowd 2's 32 000 entities and 96 lights; 26 000 stamps a frame at 512, 34 000 at 8 192) and 128 of the night's lights cast; on the GTX the GPU frame stays 9.5-12.4 ms (the light pass 3.2 ms, the lamps' map 1.9) and physics breaks first, then the whole CPU; on the Radeon the light pass is the largest GPU pass (13.1 of 31.0 ms a drawn frame) with every worker over budget too.",
       "next": "None on the PC: no light cost is a GTX edge. The Radeon's light pass is written in the map (rule 7: the quality governor is the phone plan's lever). Reopen if a scene can put more casters in a light's reach than Predator (a denser crowd once physics allows it)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-688",
+      "kind": "bug",
+      "area": "spatial",
+      "status": "open",
+      "title": "A query mask of 0 means two things: Ray and the Grid's queries see no layer, Box2d's queries (castRayClosest, castRayAll, queryAABB, overlapCircle) see every layer",
+      "aliases": [
+        "mask 0",
+        "query mask zero",
+        "normalize_mask_bits",
+        "ray mask 0 box2d mask 0"
+      ],
+      "statusText": "Found 2026-12-16 by DX-GRIDQUERY's parity test (R-2917, gap 7): with mask 0, 423 of 500 rays differ between Ray.castWithInfo (hits nothing) and Box2d.castRayClosest (hits every layer). Box2D's wasm wrapper reads a query's 0 as B2_DEFAULT_MASK_BITS (normalize_mask_bits in the fork's wasm_wrapper.c), kept so for queries when N-97 (collider.collisionMask = 0 collided with every layer) made a body's 0 collide with nothing. Grid.queryAABB and Grid.overlapCircle (DX-GRIDQUERY) read 0 as Ray does: no layer. A game moving a query between Box2d and Ray or the Grid by one word gets the opposite answer for 0.",
+      "next": "One meaning for 0 across Ray, Grid and Box2d's queries (no layer, as a body's collisionMask = 0 since N-97, is the consistent one): change the wrapper's query path (Box2D fork, both SIMD builds, LiquidFun checked) and the types' docs; gridQueryParity.test.js's mask-0 case from todo to a test."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-689",
+      "kind": "bug",
+      "area": "spatial",
+      "status": "open",
+      "title": "Ray and the Grid's queries filter by the target's layer only; Box2D's also need the target's collisionMask to take the query's category (b2ShouldQueryCollide)",
+      "aliases": [
+        "target collisionMask",
+        "query category",
+        "two-sided filter",
+        "b2ShouldQueryCollide"
+      ],
+      "statusText": "Found 2026-12-16 by DX-GRIDQUERY's parity test (R-2917, gap 6; tests/node/gridQueryParity.test.js todo 'a body whose collisionMask leaves out the query's category'): Box2D's queries test both ways (the shape's category in the query's maskBits, and the query's categoryBits, 1 = layer 0 by default, in the shape's mask); Ray, Grid.queryAABB and Grid.overlapCircle test only the target's layer against the mask: 340 of 1 500 rays differ with a third of the bodies leaving layer 0 out of their collisionMask.",
+      "next": "Decide by a game's need and a microbench: add the second test (a query category, default layer 0, against Collider.collisionMask) to Ray's filters (JS walk and the kernel's) and the Grid's, if a hot cast loses < 1 %; else document that WeedJS's queries ignore the target's mask. The parity todo becomes a test either way."
     }
   ],
   "records": [
@@ -59295,6 +59335,24 @@
       "title": "E-664 measured at Predator's shadow saturation: packs held 26-66 (2.6-6.8 % of map frames), maps late 7-12 %; no edge moves with it, removal stays stage 6.6's",
       "verdict": "answered",
       "text": "**measured: E-664's counters at Predator's shadow saturation (BACKLOG_END_PLAN stage 3.2); no edge moves with the early part, so its removal stays stage 6.6's.** 2026-12-17, rev 116c3de9, `crowd=2&light3d=1&hour=22&lightingRes=1&shadowRes=1&shadowLights=96&lightInterval=1&shadowsPerEntity=0&shadowsPerLight=512..8192`, runIntegratedWorkerBenchmark (counters from the scene's start, about 25 s). GTX 1650 (WebGL): rows older than 2 frames (LIGHT_ROWS_OLD) 5-53 of 963-1 002 map frames (0.5-5.5 %), maps drawn after the sprites (MAPS_LATE) 71-124 (7-12 %), packs skipped on a held slot (PACKS_HELD) 26-66 (2.6-6.8 % of the map frames: R-2876 read 0-3 at heavy Predator's own load, LW-6 about 6 %), packs dropped 7-26. Radeon (WebGL, drawn 30): rows old 0-1 of about 400, maps late 87-116 (22-29 %), held 9-10. With the crowd at 2.6-4 and physicsWorkers=8 (the CPU full): maps late 25-42 %, held 133-190. At this load the early part no longer keeps the light slot free, which was R-2876's one reason left; the edges (physics on the GTX, the GPU and every worker on the Radeon) do not depend on it."
+    },
+    {
+      "id": "R-2941",
+      "date": "2026-12-17",
+      "time": "08:33",
+      "timeFrom": "recorded",
+      "title": "N-679: Ray takes Box2D's answer at the three edges (a shape holding the start passed over, a polygon's skin met, bodies outside the world walked to); no choice's code cost past the A/A, the skinned polygons' JS copy -10 to -15 %; rayStressScene logic +0.4 % (neutral)",
+      "verdict": "kept",
+      "text": "**kept (fixed: Ray takes Box2D's answer at all three edges; merged).** The owner's word (2026-12-17: decide, measured): each choice decided by its own number, parity with Box2D preferred.\n\nWhat changed (branch spatial-lane: e5172810, e6e5ad3a, a46bd250): (a) the DDA walk holds each cell to the grid, where the spatial workers list a body outside the world rectangle, so a ray outside or toward the world meets it as Box2D's casts do, and every cast gives one answer (castWithInfo's own entry is gone); (b) a polygon's skin (Collider.radius) is met as Box2D's ray meets it, at max(slop, radius - slop) from the core (slop = 0.005 m: Ray._skinSlop, the kernel's gSkinSlop); (c) a shape that holds the ray's start is met at 0 and passed over by the closest casts (cast, castDir, castWithInfo, the linecasts, hasLineOfSight), listed at 0 by castAll; a compound answers its nearest piece ahead. JavaScript walk and kernel (wasm/rayCast.c) alike. Parity (gridQueryParity.test.js, the three todos now tests): start inside 4 of 4 shapes as castRayClosest and castRayAll; skin 1394 to 1497 of 1500 rays per skin agree, the rest within Box2D's tolerance band, 0 differ; outside 6 of 6 probe rays and 3000 rays round the world, 0 differ.\n\nCost, rayMicrobench (Node, 2000 entities, CPU 12-21 %), told apart with three builds that each undo one choice (va: the old walk; vb: a box from inside met on its far side, the old answer; vc: the old start-inside code and answers):\n- Across processes (8 rounds over 6 builds, the order turned each round): identical code reads up to +-7 %; the one cost that repeats is the JavaScript walk's hasLineOfSight +7.4 % (1 of 8; the sitting before, +7.9 %, 0 of 8), and vb -> e5172810 puts it on (c)'s answer: +6.0 % (1 of 8), the walk's part -1.1 %.\n- In one process (both builds side by side, A B blocks alternating, 3 processes x 30 blocks, median), rays that start in no shape so every build walks the same cells: the harness's A/A (vb against e5172810, the same work) reads kernel -1.8 to +2.7 %, JavaScript -2.4 to +1.8 %. Code cost of all three, fd0fbf61 -> e5172810: kernel linecastBetweenEntities +2.6 %, cast +1.4, castWithInfo +1.1, hasLineOfSight +0.7, cast with a mask +1.1, castAll (JavaScript everywhere) +1.75; JavaScript walk +0.9 to +3.8. (a) alone: kernel -0.7 to +1.6 %, JavaScript -0.6 to +1.5. (c)'s code alone: kernel -2.8 to +1.4 %, JavaScript +0.1 to +3.8 (cast; the A/A's cast +1.6). No choice's code cost stands past the A/A spread; the 1 % bar is below what any of these instruments resolves (+-3 % in one process, +-7 % across processes), so each is decided by the scene below and by its answer.\n- (c)'s answer: of the microbench's random rays 9.3 % start in a shape; 117 of 4096 casts and 268 of 8192 entity linecasts change answer, every one starting inside a box, which used to stop on the box's far side (and a cast from a box-shaped player's centre hit the player) and now walks on to what lies beyond, as Box2D's does. With all starts (the answer's work in): kernel linecast +1.8 %, cast +2.4, castWithInfo 0.0, hasLineOfSight +2.8; JavaScript +2.8 to +6.1. Kept: that is the cost of the right answer, on rays that start inside an entity they do not exclude.\n- (b): plain polygons (30 % of the world, no skin): kernel -1.0 to +1.1 %, JavaScript +0.1 to +2.4 (no cost). Skinned (30 % polygons, 6 px): the kernel's casts -3.4 to -5.7 % (the skin meets rays earlier), but e5172810's JavaScript copy cost +20.7 to +27.1 % on every cast and castAll +18 % in a kernel world: it called rayRoundedPolygonIntersect with ten doubles and TurboFan would not inline it (each call boxed them). e6e5ad3a copies the math into Ray (_roundedPieceDistance, _roundedFromInside, _roundedCorner) on a typed array: -9.7 to -14.7 % on every JavaScript cast and castAll (24 to 30 of 30 blocks in every process), the same distances (rayShapeParity.test.js, 4000 skinned polygons, exact); left against fd0fbf61 (which ignores the skin) +1.5 to +7.4 %, the rounded shape's own work, only where a game gives a polygon a skin. a46bd250 moves the plain-doubles reference to tests/reference/roundedPolygonRay.mjs (only tests use it).\n\nScene: rayStressScene (?casts=12288 a tick: a quarter each of line of sight, entity linecast, cast and castAll), logic0 STEP_MS − WAIT_MS, fd0fbf61 → a46bd250 (both sides their full revisions, installed Chrome on the GTX 1650, WebGL, headed, 4 pairs, CPU 19 %): 9.148 → 9.192 ms, paired +0.4 %, worse in 2 of 4, cv 1/5 %: neutral; the other workers under the floor, presented 60.0 → 60.1 fps.\n\nDecisions: (a) the border walk: kept (Box2D's answer; its cost inside the A/A in both walks). (b) the skin: kept with Ray's own copy. (c) pass over the shape that holds the start: kept (Box2D's answer; code cost inside the A/A; the answer's extra walk only on rays that start inside a shape they do not exclude)."
+    },
+    {
+      "id": "R-2942",
+      "date": "2026-12-17",
+      "time": "08:33",
+      "timeFrom": "recorded",
+      "title": "DX-GRIDQUERY: Grid.queryAABB and Grid.overlapCircle by shape (0 differ from Box2D), Ray.hitNormal on demand (in every castWithInfo it cost +16 to +24 %); logic 1.29 against 12.6-13.3 ms at 256 box queries a tick",
+      "verdict": "kept",
+      "text": "**kept (built and merged: Grid.queryAABB, Grid.overlapCircle, Ray.hitNormal; getEntitiesInRadius gone).** The owner's word (2026-12-17: decide, measured) on API_PROPOSALS_2026-12.md section 2's shape A.\n\nWhat was built (branch spatial-lane, 4e28a76c and 19c67fba, merged with N-679 (Ray at the edges, Box2D's answers)): `Grid.queryAABB(x0, y0, x1, y1, out, mask)` and `Grid.overlapCircle(x, y, radius, out, mask)`, Box2d.queryAABB's and overlapCircle's form (an Int32Array the caller keeps, a count back that may exceed it, Ray's layer mask), on the calling thread from the spatial grid, nothing allocated a call. Each collider is tested by its shape as Box2D's overlap tests it (src/core/gridOverlap.js: circle, turned box, polygon with its skin, each piece of a compound, a chain's segments), an entity with no collider by its position, each entity once (a stamp per entity, released on scene reset). `Grid.getEntitiesInRadius` (centres only, a Set, a borrowed result) is removed; the debug picker and the tool manager ask overlapCircle. `Ray.hitNormal(hit)`: the surface normal at a castWithInfo hit (Box2D castRayClosest's), written into hit.normalX/normalY when asked.\n\nParity (tests/node/gridQueryParity.test.js against Box2D on the same bodies): overlapCircle 3000 circles, 0 differ (2 within Box2D's 0.05 px tolerance); queryAABB 3000 boxes, 0 differ from overlap_box (2 grazing), every answer in Box2D queryAABB's list; skinned polygons and compounds 4000 queries, 0 differ (4 grazing); layer masks 1500, 0 differ; hit normals 5148 hits, 0 differ (6 on a corner).\n\nSpeed, queryAabbStressScene (200 static boxes, the probe's ?queries a tick, ?via=; installed Chrome on the GTX 1650, WebGL, headed, --src, 2 pairs, CPU 13-15 %), logic0 a frame (exact frames: step, of it waiting):\n\n| queries a tick | via=grid | via=box2d (sync) |\n| --- | --- | --- |\n| 64 | 0.37 / 0.35 ms (wait 0.10 / 0.08) | 7.35 / 7.76 ms (wait 6.91 / 7.32) |\n| 256 | 1.29 / 1.29 ms (wait 0.08 / 0.08) | 12.63 / 13.33 ms (wait 11.28 / 12.01), logic drew 548 / 540 of 600 frames |\n\nAt 256 the grid costs logic about 4.7 µs a query against about 50 µs for Box2D's sync round trip (10x), and physics' query wake goes from 1.94 ms a frame to none. via=async at 64: 64.0 answers a tick (each tick's queries answered by the next), logic 0.26 ms, physics' query wake 0.65 ms.\n\nThe hit normal's cost decided its form: computed in every castWithInfo (4e28a76c) it cost castWithInfo +23.6 % on the kernel (rayMicrobench, 8 rounds over 6 builds, 279.2 -> 344.7 ns, faster in 0 of 8) and +10.6 % on the JavaScript walk (1 of 8); with the hit point passed in a typed array instead of double arguments still +16.5 % (in-process A/B, 0 of 40 blocks faster; the function is too big to inline). Over the 1 % bar, so it is asked of the hit (Ray.hitNormal, 19c67fba): castWithInfo against e5172810 then -2.3 % kernel, -0.1 % JavaScript (in-process A/B, 3 processes x 30 blocks; the harness's A/A spread is +-3 %).\n\nLeft out, filed with this record: N-688 (a query mask of 0: no layer for Ray and the Grid, every layer for Box2d's queries) and N-689 (the target's collisionMask, Box2D's two-sided filter, untested by Ray and the Grid). API_PROPOSALS_2026-12.md section 2 says what was built."
     }
   ],
   "leads": [

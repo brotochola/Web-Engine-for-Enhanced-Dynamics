@@ -29,7 +29,7 @@ import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
  * wheel what the sum grew since the realm's last one.
  * snapshotPreviousFrame() copies each slot's world position at frame end.
  *
- * NOT an entity. For a spatial query, use Grid.getEntitiesInRadius(Mouse.x, Mouse.y, radius).
+ * NOT an entity. For a spatial query, use Grid.overlapCircle(Mouse.x, Mouse.y, radius, out).
  */
 // E-490: the table's layout as numbers, for the held-button and presence getters a tick may read thousands of times a
 // frame (adobeAnimateScene: 10 000): reads of Mouse's static fields and its _slot call cost more than the read itself.

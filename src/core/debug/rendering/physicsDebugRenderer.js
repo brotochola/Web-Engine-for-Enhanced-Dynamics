@@ -63,6 +63,8 @@ export class PhysicsDebugRenderer {
     this._jointFillCss = '';
     this._decoSize = { w: 20, h: 20 };
     this._decoSizeTex = -1;
+    /** Grid.overlapCircle's answers for the entity under the mouse. */
+    this._nearIds = new Int32Array(1024);
     this._decoSizeW = 20;
     this._decoSizeH = 20;
     this._quad = new Float32Array(8);
@@ -1327,8 +1329,11 @@ export class PhysicsDebugRenderer {
 
   // ------- internal helpers -------
 
+  /** The entity whose position is nearest the mouse among those whose shape touches the circle. */
   _findClosestEntity(mouseX, mouseY, searchRadius) {
-    const { count, entities } = Grid.getEntitiesInRadius(mouseX, mouseY, searchRadius);
+    const entities = this._nearIds;
+    const found = Grid.overlapCircle(mouseX, mouseY, searchRadius, entities);
+    const count = found < entities.length ? found : entities.length;
     let closest = -1;
     let closestDist2 = Infinity;
 

@@ -41,7 +41,7 @@ What follows from that:
 | Push a body | `AddForce(…, ForceMode.X)` | `apply_central_force` / `apply_impulse` | `applyForce` | `addAcceleration`, `applyForce`, `addVelocity`, `applyImpulse` ([PHYSICS.md](./PHYSICS.md#moving-bodies)) |
 | Set velocity | `rb.velocity =` | `linear_velocity =` | `setVelocity` | `this.setVelocity(vx, vy)` |
 | Raycast | `Physics2D.Raycast` | `RayCast2D` / `intersect_ray` | — | `Box2d.castRayClosest` (bodies), `Ray.cast` / `Ray.castWithInfo` (spatial grid) |
-| Area query | `OverlapCircle` | `intersect_shape` | `overlapCirc` | `Box2d.overlapCircle`, `Box2d.queryAABB` |
+| Area query | `OverlapCircle` | `intersect_shape` | `overlapCirc` | `Grid.overlapCircle`, `Grid.queryAABB` (no wait), `Box2d.overlapCircle`, `Box2d.queryAABB` |
 | Neighbors | — | — | — | `this.neighborCount`, `this.getNeighbor(i)` (precomputed by the spatial workers) |
 | Messages between objects | `SendMessage`, events | signals | events | `Enemy.send(data, other)` (anything, copied) or `Enemy.sendFast(numbers, other)` (numbers, nothing made) → `onMessage(data)` on the entity |
 | Tell the UI | events | signals | events | `MyScene.send(data)` → the scene's `onMessage(data)`, on the page |

@@ -136,10 +136,10 @@ test('a bullet flies through a trigger, into it and out of it, and hits what is 
   }
 });
 
-test("a game's ray leaves the circle it starts in, and meets the far side of a box", () => {
+test("a game's ray leaves the shape it starts in, a circle or a box, as Box2D's closest cast does (N-679)", () => {
   world({ shape: CIRCLE, radius: 20 }, [X, Y]);
   assert.equal(Ray.linecastDir(X, Y, 1, 0, 50).blocked, false);
   world({ shape: BOX, width: 60, height: 40 }, [X, Y]);
-  const hit = Ray.linecastDir(X, Y, 1, 0, 50);
-  assert.deepEqual([hit.entityIndex, hit.distance], [TARGET, 30]);
+  assert.equal(Ray.linecastDir(X, Y, 1, 0, 50).blocked, false, 'not its far side: Box2D passes a shape it meets at 0');
+  assert.deepEqual(Ray.castAll(X, Y, X + 50, Y).map((h) => [h.entityIndex, h.distance]), [[TARGET, 0]], 'castAll lists it at 0');
 });
