@@ -13,6 +13,11 @@
  */
 import { TilemapStressQuerier, TilemapStressQuerierAnyMap } from './tilemapStress/tilemapStressQuerier.js';
 
+// Both queriers are exports of the scene module, so every worker binds both: a worker reads no page query, so its copy
+// of this module picks TilemapStressQuerier even when the page spawns TilemapStressQuerierAnyMap (`?mapTiles=`), and
+// the scene's own `static entities` would name only the one the worker picked.
+export { TilemapStressQuerier, TilemapStressQuerierAnyMap };
+
 const { Scene, Camera } = WEED;
 
 const SEED = 0x711e;
