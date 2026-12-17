@@ -354,6 +354,12 @@ export const PHYSICS_DEFAULTS = Object.freeze({
    * body pools (4x bodies, rounded up, 8192 floor) when any entity has CollisionListener, or 256 without one.
    */
   contactRingCapacity: SIM.contactRingCapacity,
+  /**
+   * DX-QUERYHOOK: the physics queries a logic worker may ask a frame with Box2d's and LiquidFun's ...NextFrame calls
+   * (answered through onPhysicsQuery). 'auto' (default): 1024 when any entity type defines onPhysicsQuery, else 0 (no
+   * rings). A frame's requests share 8 hits a request, each an even share of what is left; a call past it returns false.
+   */
+  queryRingCapacity: SIM.queryRingCapacity,
   /** MPSC SET_TRANSFORM/VEL/ROT ring. Boot-time only; dense teleports need large. */
   commandRingCapacity: SIM.commandRingCapacity,
   /** Master switch: maps to b2World_EnableSleeping. When false, Box2D never sleeps dynamics. */

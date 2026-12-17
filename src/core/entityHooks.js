@@ -93,6 +93,21 @@ export const ENTITY_HOOKS = Object.freeze([
     presenceReadOnce: true,
   },
   {
+    name: 'onPhysicsQuery',
+    params: [
+      ['requestId', 'number'],
+      ['count', 'number'],
+      ['hits', 'PhysicsQueryHits'],
+    ],
+    gate: null,
+    runs: 'on the logic worker that asked, before the ticks, the frame after (two when physics\' step outlasts a frame)',
+    summary:
+      'The answer to a query this entity asked with Box2d.queryAABBNextFrame, overlapCircleNextFrame, ' +
+      'castRayClosestNextFrame, castRayAllNextFrame, LiquidFun.queryAABBNextFrame or rayCastNextFrame: the request id ' +
+      'it gave, the hits found and kept, and the worker\'s reused hits (read them during the call). None after a despawn.',
+    presenceReadOnce: true,
+  },
+  {
     name: 'onScreenEnter',
     params: [],
     gate: 'CameraInOutListener',

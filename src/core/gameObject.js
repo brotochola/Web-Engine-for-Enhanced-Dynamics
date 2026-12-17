@@ -3217,6 +3217,18 @@ export class GameObject {
   onTweenEnd(slot) {}
 
   /**
+   * DX-QUERYHOOK: the answer to a query this entity asked a frame before with Box2d.queryAABBNextFrame,
+   * overlapCircleNextFrame, castRayClosestNextFrame, castRayAllNextFrame, LiquidFun.queryAABBNextFrame or
+   * rayCastNextFrame. Runs on the logic worker that asked, before the ticks; none after a despawn. Override it.
+   * @param {number} requestId - the id the request gave, as it gave it
+   * @param {number} count - the hits in `hits`
+   * @param {{ index: Int32Array, fraction: Float32Array, x: Float32Array, y: Float32Array }} hits - the worker's own,
+   *   reused by every answer (read them during the call): the entities (LiquidFun's: the particles), and for the rays
+   *   where each hit along the ray (0..1) and its point
+   */
+  onPhysicsQuery(requestId, count, hits) {}
+
+  /**
    * A play-once animation finished, on screen or off: a spritesheet animation
    * (setAnimation(name, false)) or an Adobe clip played without loop, once its last frame
    * has had its time. Runs on the logic worker that ticks the entity, after the ticks.

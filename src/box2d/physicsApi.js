@@ -437,6 +437,25 @@ function createPhysicsApi(Module) {
       );
     }
 
+    /**
+     * DX-QUERYHOOK: overlapAABB into the query slots (this._querySlots) with the filter as two numbers, no object.
+     * @returns {number} the bodies found (the slots hold at most their length)
+     */
+    overlapAABBBits(x0, y0, x1, y1, categoryBits, maskBits) {
+      const slots = this._querySlots;
+      return overlapAabbIntoFn(this.worldId, x0, y0, x1, y1, categoryBits, maskBits, slots.byteOffset, slots.length);
+    }
+
+    /** DX-QUERYHOOK: overlapCircle with the filter as two numbers (the slots in this._querySlots). */
+    overlapCircleBits(cx, cy, radius, categoryBits, maskBits) {
+      return overlapCircleFn(this.worldId, cx, cy, radius, categoryBits, maskBits);
+    }
+
+    /** DX-QUERYHOOK: castRayAll with the filter as two numbers (the hits in this._queryHits). */
+    castRayAllBits(ox, oy, dx, dy, categoryBits, maskBits) {
+      return castRayAllFn(this.worldId, ox, oy, dx, dy, categoryBits, maskBits);
+    }
+
     castRayAll(ox, oy, dx, dy, filter = {}) {
       const f = filterArgs(filter);
       return castRayAllFn(
@@ -840,6 +859,24 @@ function createPhysicsApi(Module) {
 
     particleGroupApplyLinearImpulse(groupId, ix, iy) {
       particleGroupApplyLinearImpulse(groupId | 0, ix, iy);
+    }
+
+    /**
+     * DX-QUERYHOOK: the particles in a box, left in Box2D's memory from Int32 word particleQueryHitsI32 (at most 4096).
+     * @returns {number} how many
+     */
+    particleQueryAabbHits(x0, y0, x1, y1) {
+      return particleQueryAabb(x0, y0, x1, y1) | 0;
+    }
+
+    /** DX-QUERYHOOK: the particles a ray touches, left where particleQueryAabbHits leaves its own. */
+    particleRayCastHits(x1, y1, x2, y2) {
+      return particleRayCast(x1, y1, x2, y2) | 0;
+    }
+
+    /** Where the particle queries leave their indices, in Int32 words of Box2D's memory. */
+    get particleQueryHitsI32() {
+      return particleQueryHitsI32;
     }
 
     /** Fill Int32Array results without allocating; returns the hit count (the WASM stops at 4096). */

@@ -32,6 +32,7 @@
     'liquidFunQueryImpl.js',
     'liquidFunExtractImpl.js',
     'liquidFunUserDataListImpl.js',
+    'box2dQueryRingImpl.js',
   );
   self.__weedPhysicsLoadMarks.push('siblings loaded', PHYSICS_TIME_ORIGIN + performance.now());
   const drainBox2dCommandRing = Box2dCommandRing.drainCommandRing;
@@ -2616,6 +2617,88 @@
   }
   // query-services-end
 
+  // query-ring-start
+  // DX-QUERYHOOK: the requests of the logic workers' rings (box2dQueryRingImpl.js), answered between steps from the
+  // world physics last published. Each writes its hits straight into the ring: the entity (or particle) at word
+  // hitBase + k, and for a ray its fraction, x and y one, two and three hit capacities further. Nothing is allocated a
+  // request: the filter goes to Box2D as two numbers.
+  var QUERY_RING = Box2dQueryRing;
+  var queryRingI32 = new Int32Array(0);
+  var queryRingF32 = new Float32Array(0);
+  var queryRingHitCap = 0;
+
+  function answerQueryRingRequest(kind, a, b, c, d, categoryBits, maskBits, hitBase, room) {
+    if (kind === QUERY_RING.KIND_AABB || kind === QUERY_RING.KIND_OVERLAP_CIRCLE) {
+      return answerQueryRingSlots(kind, a, b, c, d, categoryBits, maskBits, hitBase, room);
+    }
+    if (kind === QUERY_RING.KIND_RAY_CLOSEST || kind === QUERY_RING.KIND_RAY_ALL) {
+      return answerQueryRingRay(kind, a, b, c, d, categoryBits, maskBits, hitBase, room);
+    }
+    return answerQueryRingParticles(kind, a, b, c, d, hitBase, room);
+  }
+
+  /** queryAABB and overlapCircle: the bodies' entities, each once (the query slots hold at most their length). */
+  function answerQueryRingSlots(kind, a, b, c, d, categoryBits, maskBits, hitBase, room) {
+    var n = kind === QUERY_RING.KIND_AABB
+      ? world.overlapAABBBits(a, b, c, d, categoryBits, maskBits)
+      : world.overlapCircleBits(a, b, c, categoryBits, maskBits);
+    var slots = world._querySlots;
+    if (n > slots.length) n = slots.length;
+    if (n > room) n = room;
+    var out = queryRingI32;
+    for (var k = 0; k < n; k++) out[hitBase + k] = slots[k];
+    return n;
+  }
+
+  /** castRayClosest (0 or 1 hit) and castRayAll: each hit's entity, fraction, x and y. */
+  function answerQueryRingRay(kind, a, b, c, d, categoryBits, maskBits, hitBase, room) {
+    var n = kind === QUERY_RING.KIND_RAY_CLOSEST
+      ? world.castRayClosestBits(a, b, c, d, categoryBits, maskBits)
+      : world.castRayAllBits(a, b, c, d, categoryBits, maskBits);
+    var src = world._queryHits;
+    var stride = (world._queryHitStride | 0) || 8;
+    var max = (src.length / stride) | 0;
+    if (n > max) n = max;
+    if (n > room) n = room;
+    var i32 = queryRingI32;
+    var f32 = queryRingF32;
+    var cap = queryRingHitCap;
+    for (var h = 0; h < n; h++) {
+      var s = h * stride;
+      var at = hitBase + h;
+      i32[at] = src[s] | 0;
+      f32[at + cap] = src[s + 1];
+      f32[at + 2 * cap] = src[s + 2];
+      f32[at + 3 * cap] = src[s + 3];
+    }
+    return n;
+  }
+
+  /** LiquidFun's queryAABB and rayCast: the particles' indices (at most 4096). */
+  function answerQueryRingParticles(kind, a, b, c, d, hitBase, room) {
+    var n = kind === QUERY_RING.KIND_PARTICLE_AABB
+      ? world.particleQueryAabbHits(a, b, c, d)
+      : world.particleRayCastHits(a, b, c, d);
+    if (n > room) n = room;
+    var heap = Module.HEAP32;
+    var from = world.particleQueryHitsI32;
+    var out = queryRingI32;
+    for (var k = 0; k < n; k++) out[hitBase + k] = heap[from + k];
+    return n;
+  }
+
+  /** Physics host, between steps: every bank the logic workers posted. */
+  function serviceQueryRings() {
+    if (!world || !world._querySlots) return 0;
+    var views = QUERY_RING.views();
+    queryRingI32 = views.i32;
+    queryRingF32 = views.f32;
+    queryRingHitCap = views.hitCap;
+    if (queryRingHitCap === 0) return 0;
+    return QUERY_RING.serviceQueryRings(answerQueryRingRequest);
+  }
+  // query-ring-end
+
   /**
    * W28. The dense body list in Box2D's heap when the RigidBody columns are in Box2D's memory (the engine block,
    * Phase 4), so bodies_apply_accelerations reads both; a JS array otherwise, and the JS loop.
@@ -4273,6 +4356,8 @@
     serviceLiquidFunQuery();
     serviceLiquidFunExtract();
   };
+  // DX-QUERYHOOK: between steps (the physics host's wake and its pump after each step), the logic workers' rings.
+  globalThis.weedjsServiceQueryRings = serviceQueryRings;
   globalThis.weedjsWhenModuleReady = weedjsWhenModuleReady;
   globalThis.weedjsHandleInit = handleInit;
   globalThis.weedjsApplyConfig = weedjsApplyConfig;
