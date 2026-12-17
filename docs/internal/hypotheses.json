@@ -32318,6 +32318,46 @@
       ],
       "statusText": "Owner's screenshot 2026-12-17 14:16 (map, gtx-webgpu, liquidFunStress ?water=4): holes in the water. Cause: the scene's fixed cap (tests/bench/stressScenes/liquidFunStressScene.js renderer.maxVisibleRenderables 20000); the engine behaves as designed (preRenderWorker warns once: 'Main render queue collector full'). The physics edge (the map's verdict for liquidFun) is not affected: the simulation steps every particle.",
       "next": "Weekend: scale the cap with the knob (Math.ceil(20000 * WATER) or the engine default), check every map scene whose knob can pass a fixed maxVisibleRenderables (bulletStorm 12 000, decoFixed, queryChurn, stationarySpatial 20 000, particleEmit 60 000...: grep the at-cap runs' page logs for 'collector full'), redo liquidFun's map cells after the fix."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-683",
+      "kind": "speed",
+      "area": "renderer",
+      "status": "open",
+      "title": "bunnyMark 595 000: the keyed pack (pack_sprites_keyed_rows) takes its plain rows one at a time, about 32 instructions a row, though every bunny's row is keyed and unmarked: four rows a step with SIMD while none of a block's four is keyless or marked (BACKLOG_END_PLAN 2.2, Pixi's frame)",
+      "aliases": [
+        "E-PACKQUADS",
+        "plain_quads",
+        "keyed pack four rows at a time",
+        "pack_sprites_keyed_rows SIMD"
+      ],
+      "statusText": "Premise, 2026-12-17 (stage 2.0 kit, GTX 1650, installed Chrome, WebGL, --src at c16e953e): at bunnyMark 595 000 pack_sprites_keyed_rows is 25.8-28.9 % of Pixi's busy time (about 3.7 ms of a 13.6 ms step) and compute-bound (101 instructions a timer sample, 48 fills from memory): its plain loop writes each row's word and slot and ORs their changed bits, about 32 instructions a row, with a keyless/marked branch every row. Expected: most of that loop's time on bunnyMark's frame (all rows plain), bit-identical output.",
+      "next": "plain_quads in wasm/gpuPack.c (written on stage2-bunny, 269c8f8d): kernel A/B on gpuPackKeyedMicrobench (595 000 rows, TurboFan-tiered), the keyed pack tests bit-identical, then bunnyMark ABAB at 595 000 on Pixi's STEP_MS - WAIT_MS and the roam rows (ySort 0 and 1)."
+    },
+    {
+      "date": "2026-12-17",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-684",
+      "kind": "speed",
+      "area": "renderer",
+      "status": "open",
+      "title": "bunnyMark 595 000: Pixi compares the four pose blocks at once every frame (keyed_pose_diff_flat) and sends all four (8.1 MB a frame) while the bunnies move and never turn: take the moving blocks as they are, compare the others alone, send only the blocks that changed (BACKLOG_END_PLAN 2.2/2.3, the pose's bytes)",
+      "aliases": [
+        "pose blocks by need",
+        "E-POSEBLOCKS",
+        "pose_block_diff",
+        "pose_block_take",
+        "pose bytes a bunny",
+        "B2 by blocks"
+      ],
+      "statusText": "Premise, 2026-12-17 (stage 2.0 kit, GTX 1650, installed Chrome, WebGL, --src at c16e953e): at bunnyMark 595 000 keyed_pose_diff_flat is 16.1-16.9 % of Pixi's busy time (about 2.3 ms of a 13.6 ms step), with the lowest instructions per time sample of Pixi's kernels (45, against 101 for pack_sprites_keyed_rows: it waits on memory) and the second most fills from memory (606 samples, after pre-render's collect_plain); the poses texture goes up whole, 8.1 MB a frame, though rotC and rotS never change in bunnyMark (its bunnies do not turn). The plan's B2 (a smaller pose, 16 bytes to 6-8) reaches 8 bytes a bunny there without a new format: a block is sent only when it changed.",
+      "next": "Kernels pose_block_take and pose_block_diff (one block, memcpy or compare) and block bits out of keyed_pose_diff(_flat); Pixi takes the blocks that moved last frame while a sample says they still move, compares the others alone, sends each changed block's span. Kernel bench (tests/bench/keyedPoseMicrobench.mjs), then bunnyMark ABAB at 595 000 on Pixi's STEP_MS - WAIT_MS, capacity, the roam rows, bytes a frame (glFrameRecorder --upload-hashes), pictures bit-identical on both GPUs."
     }
   ],
   "records": [
