@@ -16,10 +16,10 @@ import { POLICE_SHEET } from '../buenosAiresScene/carModels.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import {
-  ACTIONS, Civil, CivilState, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS, SCARE, bornAs, livingCount, livingOf, playAction,
-  scare, setUpBody,
+  Civil, CivilState, CIVILIANS, DEATH, GUN_PEOPLE_ACTIONS, POLICE_CHARACTERS, SCARE, actionId, bornAs, killCivil, livingCount,
+  livingOf, playAction, scare, setUpBody,
 } from './civil.js';
-import { actionsOf } from './animacion.js';
+import { hitPerson } from './effects.js';
 import { WEAPONS, fire } from './armas.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { crashSparks, hitCar } from './effects.js';
@@ -33,8 +33,47 @@ const {
   Camera, Component, FSM, FSMState, GameObject, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
 } = WEED;
 
-/** The actions an officer plays: a civilian's (its deaths) and the pistol's poses. */
-export const POLICE_ACTIONS = [...new Set([...CIVILIAN_ACTIONS, ...actionsOf(['pistol'])])];
+/** The actions an officer plays: a civilian's (its deaths) and every gun's poses (its gun goes with the stars). */
+export const POLICE_ACTIONS = GUN_PEOPLE_ACTIONS;
+
+/**
+ * The officers' guns by stars (facu, 2026-12-17: the more wanted, the better armed): each a WEAPONS index and its chance,
+ * and from RIOT_STARS the riot police come too (RIOT_SHARE of them), armoured.
+ */
+export const GUNS_BY_STAR = Object.freeze([
+  [[0, 1]],
+  [[0, 1]],
+  [[0, 0.7], [3, 0.3]],
+  [[0, 0.3], [3, 0.4], [2, 0.3]],
+  [[3, 0.3], [2, 0.35], [1, 0.35]],
+  [[2, 0.35], [1, 0.45], [4, 0.2]],
+]);
+export const RIOT_STARS = 4;
+const RIOT_SHARE = 0.6;
+/** A riot officer: a bullet takes this much of its health (three kill it), it runs a little slower and looks darker. */
+const RIOT_BULLET = 0.34;
+const RIOT_SLOWER = 0.85;
+const RIOT_TINT = 0x8c96aa;
+
+/** Each gun in an officer's hands: how near it shoots (px), how often (ms, and as much more at random), how far off true. */
+const OFFICER_GUNS = [
+  { shootPx: 190, everyMs: 700, moreMs: 700, aimError: 0.12 },
+  { shootPx: 240, everyMs: 160, moreMs: 220, aimError: 0.1 },
+  { shootPx: 250, everyMs: 150, moreMs: 200, aimError: 0.08 },
+  { shootPx: 130, everyMs: 1100, moreMs: 700, aimError: 0.05 },
+  { shootPx: 280, everyMs: 2600, moreMs: 1600, aimError: 0.04 },
+];
+
+/** A gun for an officer of `stars` stars (rng in, a WEAPONS index out). */
+export function officerGun(stars, roll) {
+  const table = GUNS_BY_STAR[Math.min(stars, GUNS_BY_STAR.length - 1)];
+  let sum = 0;
+  for (const [weapon, chance] of table) {
+    sum += chance;
+    if (roll < sum) return weapon;
+  }
+  return table[table.length - 1][0];
+}
 
 /** Officers on foot and patrol cars after the player, by stars (0 to 5). */
 export const OFFICERS_BY_STAR = Object.freeze([0, 2, 4, 7, 10, 14]);
@@ -48,14 +87,9 @@ const OFFICER_SPEED = 170;
 const OFFICER_GRIP = 8;
 /** Wanted by nobody, it walks off this fast (px/s), out of view, where the station sends it home. */
 const OFFICER_WALK = 45;
-/** It stops and shoots this near the player (px). */
-const SHOOT_PX = 190;
-/** Its pistol: a shot every 0.7 to 1.4 s, this far off true (radians, either way). */
-const SHOT_EVERY_MS = 700;
-const SHOT_EVERY_MORE_MS = 700;
-const AIM_ERROR = 0.12;
 const GUN_HEIGHT = 20;
-const PISTOL = WEAPONS[0];
+/** A rocket is not fired at the player this near (px): the officer would be in the blast. */
+const ROCKET_MIN_PX = 110;
 /**
  * It shoots only along a clear line to the player (Ray.hasLineOfSight: no car, house, tree, other officer or anyone else
  * in between). Without one this long (ms) it stops aiming and moves to find one: round the side (FLANK_SIDE of its
@@ -109,11 +143,12 @@ function wayTo(x, y, toX, toY, out) {
   out.y = wy / length;
 }
 
-// The officers' actions, after the people's (civil.js's ACTIONS: the same playAction plays both).
-const P_RUN = ACTIONS.push('pistol_run') - 1;
-const P_AIM = ACTIONS.push('pistol_aim') - 1;
-const P_SHOOT = ACTIONS.push('pistol_shoot') - 1;
-const P_WALK = ACTIONS.indexOf('walk');
+// The officers' actions with each gun, after the people's (civil.js's ACTIONS: the same playAction plays both).
+const GUN_NAMES = OFFICER_GUNS.map((_, w) => WEAPONS[w].anim);
+const P_RUN = GUN_NAMES.map((gun) => actionId(`${gun}_run`));
+const P_AIM = GUN_NAMES.map((gun) => actionId(`${gun}_aim`));
+const P_SHOOT = GUN_NAMES.map((gun) => actionId(`${gun}_shoot`));
+const P_WALK = actionId('walk');
 
 /**
  * Each officer's next shot (Time.simNowMs); how long its line to the player has been blocked (ms) and the side (-1 or 1)
@@ -124,6 +159,9 @@ export class PoliciaState extends Component {
     nextShotMs: Float32Array,
     blockedMs: Float32Array,
     side: Float32Array,
+    /** Its gun (WEAPONS 0 to 4), and 1 for the riot police (armoured: RIOT_BULLET). */
+    weapon: Uint8Array,
+    riot: Uint8Array,
   };
 }
 
@@ -157,15 +195,17 @@ class Perseguir extends FSMState {
     const dx = Transform.x[target] - Transform.x[i];
     const dy = Transform.y[target] - Transform.y[i];
     const distanceSq = dx * dx + dy * dy;
+    const gun = OFFICER_GUNS[PoliciaState.weapon[i]];
     wayTo(Transform.x[i], Transform.y[i], Transform.x[target], Transform.y[target], _way);
-    if (distanceSq < SHOOT_PX * SHOOT_PX) {
+    if (distanceSq < gun.shootPx * gun.shootPx) {
       if (clearShot(i, target, dtRatio)) return this.fsm.changeState(i, this.fsm.states.DISPARAR);
       flank(i, dx, dy, Math.sqrt(distanceSq) || 1);
     }
-    RigidBody.addAcceleration(i, (_way.x * OFFICER_SPEED - RigidBody.vx[i]) * OFFICER_GRIP, (_way.y * OFFICER_SPEED * META.SYN - RigidBody.vy[i]) * OFFICER_GRIP);
+    const speed = PoliciaState.riot[i] === 1 ? OFFICER_SPEED * RIOT_SLOWER : OFFICER_SPEED;
+    RigidBody.addAcceleration(i, (_way.x * speed - RigidBody.vx[i]) * OFFICER_GRIP, (_way.y * speed * META.SYN - RigidBody.vy[i]) * OFFICER_GRIP);
     RigidBody.sleeping[i] = 0;
     LpcAnimComponent.setFacing(i, Math.atan2(_way.y, _way.x));
-    playAction(i, P_RUN);
+    playAction(i, P_RUN[PoliciaState.weapon[i]]);
   }
 }
 
@@ -178,19 +218,23 @@ class Disparar extends FSMState {
     const dx = Transform.x[target] - Transform.x[i];
     const dy = Transform.y[target] - Transform.y[i];
     const distance = Math.sqrt(dx * dx + dy * dy) || 1;
-    if (distance > SHOOT_PX * 1.3) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
+    const w = PoliciaState.weapon[i];
+    const gun = OFFICER_GUNS[w];
+    if (distance > gun.shootPx * 1.3) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
     const clear = clearShot(i, target, dtRatio);
     if (!clear && PoliciaState.blockedMs[i] >= BLOCKED_MS) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
     RigidBody.addAcceleration(i, -RigidBody.vx[i] * OFFICER_GRIP, -RigidBody.vy[i] * OFFICER_GRIP);
     LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
     const now = Time.simNowMs;
-    if (clear && now >= PoliciaState.nextShotMs[i]) {
-      PoliciaState.nextShotMs[i] = now + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
+    // A rocket only where its blast leaves the officer out of it.
+    const rocketTooNear = WEAPONS[w].rocket && distance < ROCKET_MIN_PX;
+    if (clear && !rocketTooNear && now >= PoliciaState.nextShotMs[i]) {
+      PoliciaState.nextShotMs[i] = now + gun.everyMs + rng() * gun.moreMs;
       shoot(i, dx / distance, dy / distance);
       CivilState.action[i] = 0; // the shot plays from its first frame
-      playAction(i, P_SHOOT, false);
-    } else if (CivilState.action[i] !== P_SHOOT || LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i)) {
-      playAction(i, P_AIM);
+      playAction(i, P_SHOOT[w], false);
+    } else if (CivilState.action[i] !== P_SHOOT[w] || LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i)) {
+      playAction(i, P_AIM[w]);
     }
   }
 }
@@ -231,19 +275,20 @@ function flank(i, dx, dy, distance) {
 
 function standStill(i) {
   RigidBody.addAcceleration(i, -RigidBody.vx[i] * OFFICER_GRIP, -RigidBody.vy[i] * OFFICER_GRIP);
-  playAction(i, P_AIM);
+  playAction(i, P_AIM[PoliciaState.weapon[i]]);
 }
 
-/** Officer i's pistol along (ux, uy), a little off; the people round it are scared. */
+/** Officer i's gun along (ux, uy), a little off; the people round it are scared. */
 function shoot(i, ux, uy) {
-  const turn = (rng() * 2 - 1) * AIM_ERROR;
+  const w = PoliciaState.weapon[i];
+  const turn = (rng() * 2 - 1) * OFFICER_GUNS[w].aimError;
   const c = Math.cos(turn);
   const s = Math.sin(turn);
   const dirX = ux * c - uy * s;
   const dirY = ux * s + uy * c;
   const fromX = Transform.x[i] + dirX * (PERSON_RADIUS + 2);
   const fromY = Transform.y[i] + dirY * (PERSON_RADIUS + 2);
-  fire(PISTOL, fromX, fromY, GUN_HEIGHT, dirX, dirY, i);
+  fire(WEAPONS[w], fromX, fromY, GUN_HEIGHT, dirX, dirY, i);
   scare(fromX, fromY, SCARE.POLICE_SHOT, false);
 }
 
@@ -269,9 +314,29 @@ export class Policia extends Civil {
     CivilState.officer[i] = 1;
     // Not scared, not a civilian's behaviour: scare() and the people's FSM leave it be.
     CivilState.courage[i] = 1;
-    PoliciaState.nextShotMs[i] = Time.simNowMs + SHOT_EVERY_MS + rng() * SHOT_EVERY_MORE_MS;
+    // Its gun by the stars now, and from RIOT_STARS maybe the riot police's armour.
+    const p = partida();
+    const stars = p >= 0 ? PartidaState.stars[p] : 1;
+    const w = officerGun(stars, rng());
+    PoliciaState.weapon[i] = w;
+    PoliciaState.riot[i] = stars >= RIOT_STARS && rng() < RIOT_SHARE ? 1 : 0;
+    // Riot police: their own characters are to come (facu's); till then the same ones, darker.
+    if (PoliciaState.riot[i] === 1) LpcAnimComponent.tint[i] = RIOT_TINT;
+    CivilState.armed[i] = w + 1;
+    PoliciaState.nextShotMs[i] = Time.simNowMs + OFFICER_GUNS[w].everyMs + rng() * OFFICER_GUNS[w].moreMs;
     PoliciaState.blockedMs[i] = 0;
     PoliciaState.side[i] = 0;
+  }
+
+  /** A riot officer takes three bullets (any but its fellows'); the rest die of one, as anyone. */
+  onGotShot(damage, hitX, hitY, ownerId) {
+    const i = this.index;
+    if (PoliciaState.riot[i] !== 1 || PersonaState.person[i] !== 1) return super.onGotShot(damage, hitX, hitY, ownerId);
+    if (ownerId >= 0 && CivilState.officer[ownerId] === 1) return;
+    hitPerson(this.x, this.y, ownerId);
+    CivilState.health[i] -= RIOT_BULLET;
+    if (CivilState.health[i] > 0) return;
+    super.onGotShot(damage, hitX, hitY, ownerId);
   }
 
   /** Every officer of this worker: the dying die (as anyone), the living run the police's machine alone. */

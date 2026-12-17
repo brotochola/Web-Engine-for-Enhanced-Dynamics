@@ -311,3 +311,16 @@ test('the allies: their own class and state machine, on the player\'s side, with
   }
   assert.ok(PLAYER_ACTIONS.includes('jab') && PLAYER_ACTIONS.includes('cross'), 'the player punches');
 });
+
+test('the police are better armed the more wanted the player is; the dead drop their guns', async () => {
+  const { GUNS_BY_STAR, officerGun, RIOT_STARS } = await import('../buenosAiresGame/policia.js');
+  const { ArmaTirada } = await import('../buenosAiresGame/armasTiradas.js');
+  const { ARMED_SHARE } = await import('../buenosAiresGame/civil.js');
+  for (const table of GUNS_BY_STAR) assert.ok(Math.abs(table.reduce((sum, [, chance]) => sum + chance, 0) - 1) < 1e-9);
+  assert.equal(officerGun(1, 0.99), 0, 'one star: a pistol');
+  assert.equal(officerGun(5, 0.99), 4, 'five stars: now and then a bazooka');
+  assert.ok(RIOT_STARS >= 3 && RIOT_STARS <= 5);
+  assert.ok(ARMED_SHARE > 0 && ARMED_SHARE < 0.2);
+  assert.ok(new Map(BuenosAiresGameScene.entities).get(ArmaTirada) > 0);
+  for (const texture of ['gun_pistol', 'gun_ak47', 'gun_shotgun']) assert.ok(BuenosAiresGameScene.assets.textures[texture], texture);
+});

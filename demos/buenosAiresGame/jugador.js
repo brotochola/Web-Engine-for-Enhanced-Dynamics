@@ -23,6 +23,7 @@ import { FISTS, WEAPONS, fire } from './armas.js';
 import { AnimFsm, POSE, actionsOf } from './animacion.js';
 import { throwAt, Granada, Molotov } from './arrojables.js';
 import { dismissSquad, readAllyKeys, spawnSquad } from './aliados.js';
+import { setPlayerClass } from './armasTiradas.js';
 
 const {
   Component, GameObject, RigidBody, Collider, LpcAnimComponent, ShadowCaster, SpriteRenderer, Transform, Keyboard, Mouse,
@@ -200,6 +201,7 @@ export class Jugador extends GameObject {
       return;
     }
     readAllyKeys(Keyboard);
+    this.takePicked();
     if (Keyboard.isPressed('e') && this.getIn()) return;
     this.pickWeapon();
     const aiming = Mouse.isButton0Down;
@@ -239,6 +241,15 @@ export class Jugador extends GameObject {
       this.nextShot = 0;
       return;
     }
+  }
+
+  /** A weapon just picked up from the floor (armasTiradas.js) goes in its hand if it was punching. */
+  takePicked() {
+    const p = partida();
+    if (p < 0 || PartidaState.picked[p] === 0) return;
+    const w = PartidaState.picked[p] - 1;
+    PartidaState.picked[p] = 0;
+    if (this.inHand() === FISTS) JugadorState.weapon[this.index] = w;
   }
 
   /** The weapon it uses now: the one in its hand while it has bullets, else its fists (FISTS). */
@@ -602,3 +613,5 @@ export class AutoJugador extends Auto {
     return true;
   }
 }
+
+setPlayerClass(Jugador);

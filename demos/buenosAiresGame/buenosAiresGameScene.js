@@ -41,6 +41,7 @@ import { Hud } from './hud.js';
 import { Tienda } from './tienda.js';
 import { Aliado, ALLY_ACTIONS, ALLY_ASSETS, ALLY_CHARACTERS } from './aliados.js';
 import { MAX_ALLIES } from './armas.js';
+import { ArmaTirada, GUN_TEXTURES } from './armasTiradas.js';
 import { Minimapa } from './minimapa.js';
 import { Poblacion } from './poblacion.js';
 
@@ -128,6 +129,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
       money: '/demos/img/drops/money.png',
       square: '/demos/img/10_10_square.png',
       smoke: '/demos/img/smoke.png',
+      ...GUN_TEXTURES,
       ...bigBlastTextures,
     },
     LpcCharacters: {
@@ -154,8 +156,9 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Flama, 160],
     // People on fire (quemados.js): a fire each.
     [Llamas, 48],
-    // Money the dead leave (plata.js).
+    // Money the dead leave (plata.js), and their guns (armasTiradas.js).
     [Plata, 160],
+    [ArmaTirada, 64],
     // People a blast throws through the air (vuelos.js): a flight each.
     [Vuelo, 64],
     // The garage and the missions (misiones.js), and their lights.

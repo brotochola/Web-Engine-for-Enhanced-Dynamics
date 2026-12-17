@@ -14,11 +14,14 @@ import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { metresPerWorldPx } from '../buenosAiresScene/traffic.js';
 import { blownParts, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { DEATH_BLOOD, DEATH_DROPS, DROP_SCALE, hitPerson } from './effects.js';
-import { BandoState, hurtPlayer, killed, playerHealth, playerIndex } from './busqueda.js';
+import { BandoState, byPlayerSide, hurtPlayer, killed, playerHealth, playerIndex } from './busqueda.js';
+import { dropWeapon } from './armasTiradas.js';
+import { WEAPONS, fire } from './armas.js';
+import { actionsOf } from './animacion.js';
 import { dropMoney } from './plata.js';
 
 const {
-  Collider, Component, Decal, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, ParticleEmitter, RigidBody,
+  Collider, Component, Decal, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, ParticleEmitter, Ray, RigidBody,
   ShadowCaster, Time, Transform, rng,
 } = WEED;
 /** Ids out of Grid.overlapCircle (nothing allocated a call). */
@@ -35,8 +38,14 @@ const ASKED = Number.parseInt(String(WEED.params?.get('lpcPeople') ?? ''), 10);
 export const CIVILIANS = ALL_CIVILIANS.slice(0, Number.isFinite(ASKED) ? Math.min(Math.max(ASKED, 1), 43) : 12);
 /** The police's characters (policia.js's officers), after the civilians in PEOPLE. */
 export const POLICE_CHARACTERS = ['police-man', 'police-woman'];
+/**
+ * The characters that carry guns (the armed civilians here, the player's allies in aliados.js): loaded as their own
+ * assets, with the guns' poses (GUN_PEOPLE_ACTIONS), after the civilians and the police in PEOPLE.
+ */
+export const GUN_CHARACTERS = ['m03', 'w03', 'm06', 'w06', 'm09', 'w09'];
+export const GUN_ASSETS = GUN_CHARACTERS.map((name) => `armado-${name}`);
 /** Everyone a person can be: CivilState.character is an index in it. */
-export const PEOPLE = [...CIVILIANS, ...POLICE_CHARACTERS];
+export const PEOPLE = [...CIVILIANS, ...POLICE_CHARACTERS, ...GUN_ASSETS];
 /** The actions they play: the rest of their files' take no room in the atlas. */
 export const CIVILIAN_ACTIONS = [
   'idle', 'walk', 'panic_run', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin', 'fall_forward', 'fall_backward',
@@ -100,6 +109,8 @@ export class CivilState extends Component {
     burnt: Uint8Array,
     /** 1 for a mission's person (misiones.js): the crowd does not send it home. */
     keep: Uint8Array,
+    /** The gun it carries and drops when it dies (armasTiradas.js): WEAPONS' index + 1, 0 none. */
+    armed: Uint8Array,
     /** 1 while a blast throws it through the air (vuelos.js's Vuelo flies it: Transform.z, and vz px of height/s). */
     flying: Uint8Array,
     vz: Float32Array,
@@ -161,6 +172,8 @@ export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT, byPlaye
   const x = Transform.x[index];
   const y = Transform.y[index];
   dropMoney(x, y, CivilState.officer[index] === 1);
+  if (CivilState.armed[index] > 0) dropWeapon(x, y, CivilState.armed[index] - 1);
+  CivilState.armed[index] = 0;
   // Those round it see it.
   scare(x, y, SCARE.DEATH, byPlayer);
   CivilState.burning[index] = 0;
@@ -357,6 +370,17 @@ export const ACTIONS = [
 const A = Object.fromEntries(ACTIONS.map((name, k) => [name, k]));
 const SIDES = ['right', 'down', 'left', 'up'];
 CIVILIAN_ACTIONS.push(...ACTIONS.filter((name) => name && !CIVILIAN_ACTIONS.includes(name)));
+/** Every action of a character that carries guns: a civilian's, the guns' poses and the punches. */
+export const GUN_PEOPLE_ACTIONS = [...new Set([...CIVILIAN_ACTIONS, ...actionsOf(['pistol', 'ak47', 'm16', 'shotgun', 'bazooka'])])];
+
+/** The number of `name` in ACTIONS (added at the end when it is not there yet: the police's and the allies' poses). */
+export function actionId(name) {
+  const k = ACTIONS.indexOf(name);
+  return k >= 0 ? k : ACTIONS.push(name) - 1;
+}
+const PISTOL_RUN = actionId('pistol_run');
+const PISTOL_AIM = actionId('pistol_aim');
+const PISTOL_SHOOT = actionId('pistol_shoot');
 
 const _way = { x: 0, y: 0 };
 const _street = { x: 0, y: 0 };
@@ -794,12 +818,15 @@ class Pelear extends FSMState {
     LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
     // Its anger keeps it going: rage fades slower while it fights.
     CivilState.rage[i] = Math.min(1, CivilState.rage[i] + RAGE_FADE * 0.5 * seconds);
+    if (CivilState.armed[i] > 0 && distance < ARMED_SHOOT_PX) {
+      if (shootAtPlayer(i, target, dx, dy, distance)) return;
+    }
     if (distance > PUNCH_PX) {
       const winded = CivilState.breath[i] <= 0;
       const speed = CivilState.maxSpeed[i] * (winded ? WINDED_SHARE : 0.9);
       steer(i, (dx / distance) * speed, (dy / distance) * speed / META.SYN);
       if (!winded) CivilState.breath[i] -= seconds;
-      playAction(i, A.run);
+      playAction(i, CivilState.armed[i] > 0 ? PISTOL_RUN : A.run);
       LpcAnimComponent.setPlaybackRate(i, 1.2);
       return;
     }
@@ -814,6 +841,39 @@ class Pelear extends FSMState {
       hurtPlayer(PUNCH_HURTS * CivilState.strength[i]);
     }
   }
+}
+
+/** An armed civilian shoots at the player this near (px), when it sees them, every so often (ms). */
+const ARMED_SHOOT_PX = 230;
+const ARMED_SHOT_EVERY_MS = 650;
+const ARMED_SHOT_MORE_MS = 700;
+const ARMED_AIM_ERROR = 0.12;
+const ARMED_GUN_HEIGHT = 20;
+
+/**
+ * An armed civilian at the player (dx, dy, distance away): where it sees them it stands and shoots its pistol now and
+ * then. False where it does not see them (it runs at them as the rest).
+ */
+function shootAtPlayer(i, target, dx, dy, distance) {
+  if (!Ray.hasLineOfSight(i, target)) return false;
+  steer(i, 0, 0);
+  const now = Time.simNowMs;
+  if (now >= CivilState.glanceMs[i]) {
+    CivilState.glanceMs[i] = now + ARMED_SHOT_EVERY_MS + rng() * ARMED_SHOT_MORE_MS;
+    const turn = (rng() * 2 - 1) * ARMED_AIM_ERROR;
+    const ux = dx / distance;
+    const uy = dy / distance;
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    const dirX = ux * c - uy * s;
+    const dirY = ux * s + uy * c;
+    fire(WEAPONS[CivilState.armed[i] - 1], Transform.x[i] + dirX * (PERSON_RADIUS + 2), Transform.y[i] + dirY * (PERSON_RADIUS + 2), ARMED_GUN_HEIGHT, dirX, dirY, i);
+    CivilState.action[i] = 0;
+    playAction(i, PISTOL_SHOOT, false);
+  } else if (CivilState.action[i] !== PISTOL_SHOOT || LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i) - 1) {
+    playAction(i, PISTOL_AIM);
+  }
+  return true;
 }
 
 /** Person i stands still, facing the threat (_way, from feel()). */
@@ -968,6 +1028,7 @@ export function bornAs(i, character, size) {
   CivilState.burning[i] = 0;
   CivilState.burnt[i] = 0;
   CivilState.keep[i] = 0;
+  CivilState.armed[i] = 0;
   CivilState.flying[i] = 0;
   CivilState.vz[i] = 0;
   Transform.setZ(i, 0);
@@ -1003,14 +1064,27 @@ export function setUpBody(entity, characterName, size) {
   state.walkSpeed[i] = (17 + rng() * 9) * WALK_PACE;
 }
 
+/** The share of the people born with a pistol. */
+export const ARMED_SHARE = 0.05;
+
 export class Civil extends GameObject {
   static deriveSpeed = true;
   static tickInterval = CIVIL_EVERY;
   static components = [RigidBody, Collider, ShadowCaster, PersonaState, LpcAnimComponent, CivilState, CivilFSM];
 
   onSpawned() {
-    const character = Math.floor(rng() * CIVILIANS.length);
     const size = SIZE_MIN + rng() * SIZE_MORE;
+    // Now and then one carries a pistol (facu, 2026-12-17): one of the characters with the guns' poses, brave, and it
+    // drops the pistol when it dies.
+    if (rng() < ARMED_SHARE) {
+      const k = Math.floor(rng() * GUN_ASSETS.length);
+      setUpBody(this, GUN_ASSETS[k], size);
+      bornAs(this.index, PEOPLE.indexOf(GUN_ASSETS[k]), size);
+      CivilState.armed[this.index] = 1;
+      CivilState.courage[this.index] = 0.75 + rng() * 0.25;
+      return;
+    }
+    const character = Math.floor(rng() * CIVILIANS.length);
     setUpBody(this, CIVILIANS[character], size);
     bornAs(this.index, character, size);
   }
@@ -1036,8 +1110,8 @@ export class Civil extends GameObject {
     hitPerson(this.x, this.y, ownerId);
     // Pushed away from the shooter.
     const shooter = ownerId >= 0 && Transform.active[ownerId] === 1;
-    // The police's stray bullets are not the player's doing.
-    const byPlayer = !(shooter && CivilState.officer[ownerId] === 1);
+    // The police's and the armed people's stray bullets are not the player's doing (the allies' are).
+    const byPlayer = byPlayerSide(ownerId);
     killCivil(this.index, shooter ? this.x - Transform.x[ownerId] : 0, shooter ? this.y - Transform.y[ownerId] : 0, DEATH.SHOT, byPlayer);
   }
 }

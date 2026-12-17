@@ -71,6 +71,8 @@ export class PartidaState extends Component {
     squadAmmo2: Uint32Array,
     squadAmmo3: Uint32Array,
     squadAmmo4: Uint32Array,
+    /** A weapon the player just picked up from the floor (its WEAPONS index + 1; 0 none): taken in hand if bare (jugador.js). */
+    picked: Uint8Array,
   };
 }
 

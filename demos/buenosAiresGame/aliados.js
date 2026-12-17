@@ -18,10 +18,10 @@
 import { META, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import {
-  ACTIONS, Civil, CivilState, CIVILIAN_ACTIONS, PEOPLE, SCARE, bornAs, go, killCivil, livingCount, livingOf, playAction,
-  punchAt, scare, setUpBody, DEATH,
+  Civil, CivilState, GUN_ASSETS, GUN_CHARACTERS, GUN_PEOPLE_ACTIONS, PEOPLE, SCARE, actionId, bornAs, go, killCivil, livingCount,
+  livingOf, playAction, punchAt, scare, setUpBody, DEATH,
 } from './civil.js';
-import { actionsOf, PUNCHES } from './animacion.js';
+import { PUNCHES } from './animacion.js';
 import { ALLY_WEAPONS, FISTS, MAX_ALLIES, WEAPONS, fire } from './armas.js';
 import { hitPerson } from './effects.js';
 import {
@@ -31,21 +31,13 @@ import { Plata, PlataState } from './plata.js';
 
 const { Component, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng } = WEED;
 
-/** The characters an ally may be (demos/img/lpc), loaded as their own assets with the guns' poses (ALLY_ACTIONS). */
-export const ALLY_CHARACTERS = ['m03', 'w03', 'm06', 'w06', 'm09', 'w09'];
-export const ALLY_ASSETS = ALLY_CHARACTERS.map((name) => `aliado-${name}`);
+/** The characters an ally may be: civil.js's characters with guns (the armed civilians' too), with the guns' poses. */
+export const ALLY_CHARACTERS = GUN_CHARACTERS;
+export const ALLY_ASSETS = GUN_ASSETS;
 /** The guns an ally may carry, by their LPC prefix (WEAPONS 0 to ALLY_WEAPONS - 1). */
 const ALLY_GUNS = WEAPONS.slice(0, ALLY_WEAPONS).map((weapon) => weapon.anim);
 /** Every action an ally plays: a civilian's (its deaths, its flight), the guns' poses and the punches. */
-export const ALLY_ACTIONS = [...new Set([...CIVILIAN_ACTIONS, ...actionsOf(ALLY_GUNS)])];
-// Its body is one of PEOPLE (CivilState.character), after the civilians and the police.
-for (const asset of ALLY_ASSETS) if (!PEOPLE.includes(asset)) PEOPLE.push(asset);
-
-/** Its actions, after the people's and the police's (civil.js's ACTIONS: the same playAction plays them all). */
-function actionId(name) {
-  const k = ACTIONS.indexOf(name);
-  return k >= 0 ? k : ACTIONS.push(name) - 1;
-}
+export const ALLY_ACTIONS = GUN_PEOPLE_ACTIONS;
 const RUN = actionId('run');
 const WALK = actionId('walk');
 const IDLE = actionId('idle');
@@ -403,6 +395,7 @@ class Pelear extends FSMState {
     }
     AliadoState.nextShotMs[i] = now + weapon.everyMs * SHOT_SLOWER * (0.8 + rng() * 0.4);
     AliadoState.ammo[i]--;
+    if (AliadoState.ammo[i] === 0) CivilState.armed[i] = 0;
     shoot(i, weapon, dx / distance, dy / distance);
     CivilState.action[i] = 0;
     playAction(i, GUN_SHOOT[w], false);
@@ -472,6 +465,8 @@ export class Aliado extends Civil {
     const armed = weapon < ALLY_WEAPONS;
     AliadoState.weapon[i] = armed ? weapon : FISTS;
     AliadoState.ammo[i] = armed ? ammo : 0;
+    // Its gun drops where it dies, while it has bullets (armasTiradas.js).
+    CivilState.armed[i] = armed && ammo > 0 ? weapon + 1 : 0;
     AliadoState.room[i] = ROOM_MIN + rng() * ROOM_MORE;
     AliadoState.target[i] = -1;
     AliadoState.lookMs[i] = Time.simNowMs + rng() * LOOK_EVERY_MS;
