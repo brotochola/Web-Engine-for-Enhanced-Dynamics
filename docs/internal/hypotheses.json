@@ -31990,12 +31990,14 @@
     {
       "date": "2026-12-16",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2953"
+      ],
       "result": "",
       "id": "E-677",
       "kind": "speed",
       "area": "load",
-      "status": "open",
+      "status": "kept",
       "title": "A cold load's atlas worker spends 250-290 ms in pngOf (the atlas cache's PNG) and 210-230 ms in readImagePixels (the source images' decode) in LightBench and BuenosAires",
       "aliases": [
         "pngOf cold load",
@@ -59538,6 +59540,15 @@
       "title": "N-686: the decal stamp ring holds 65 536 stamps, past the renderer's own edge (34 048 a tick on the GTX 1650, WebGL), was 8 192",
       "verdict": "kept",
       "text": "**kept.** The decal stamp ring (src/core/decal.js STAMP_RING_DEFAULT_CAPACITY) holds 65 536 stamps between two of the\nrenderer's drains, was 8 192, with no config key: sized past what the renderer draws, so the ring is no longer what\nstops a game first. Capacity search of decalStampStressScene's stamps a tick with the ring at 65 536 (installed Chrome,\nGTX 1650, WebGL, resolution 0.5, p99 rule): 34 048 stamps a tick held 60 fps in two runs (renderer p99 15.37 ms, mean\n7.02 ms; logic0, which makes them, p99 8.08 ms); it breaks at 35 584 (renderer p99 17.38 ms), 38 912 (27.16 ms), 65 536\n(87.44 ms). At 8 192 the ring dropped stamps a renderer with 4x the room would have drawn (the map read 2.0 ms mean,\n4.7 ms p99 there). Cost: 2.9 MB of shared memory in a scene with decals (was 360 KB), written once at load; the drain\nreads only what was written, so no frame pays for the size. The stress scene's stamps knob goes to 65 536 (its own\ncommit), so the decals' map entry can load by stamps past 8 192. Suites: test:node 5063 pass, 0 fail, 0 todo, test:demos 227 pass, 0 fail, 0 todo."
+    },
+    {
+      "id": "R-2953",
+      "date": "2026-12-17",
+      "time": "15:11",
+      "timeFrom": "recorded",
+      "title": "E-677: a cold load's atlas pages go to the renderer before the cache's PNGs are encoded (first draw -181 ms LightBench, -293 ms BuenosAires, 8 of 8 pairs)",
+      "verdict": "kept",
+      "text": "**kept.** A cold load's first frame waited for the atlas cache's PNGs: convertToBlob reads a page back when it is called,\nand the atlas worker called it before handing the pages to the renderer (atlas built -> atlas worker bitmaps 203-232 ms\non main). Now on a cache miss the pages go to the renderer as createImageBitmap copies and the PNGs are encoded a task\nafter the hand-over, from the canvases kept until then (without an entry to write, the canvases give their pixels up as\nbefore). Cold visits, ABAB, one run a side in turn, 4 pairs a scene (loadWaterfall --visits cold --root, installed Chrome,\nGTX 1650, WebGL; main c16e953e's code against the branch): built -> bitmaps 221-232 -> 31-33 ms (LightBench), 203-209 ->\n9-11 ms (BuenosAires); first draw after loadScene LightBench 4115/4185/4274/4335 -> 3978/4065/4058/4083 ms (4 of 4 pairs,\n-181 ms mean, -4.3 %), BuenosAires 7446/7520/7456/7399 -> 7126/7278/6923/7322 ms (4 of 4, -293 ms mean, -3.9 %). The\ncache is still written (its mark 2223-2475 ms) and a warm visit reads the same atlas (startupAtlasCache: the PNGs hold\nthe pages handed over). Cost: on a miss only, each page is held twice (the copy and the canvas) until its PNG is made,\nabout 0.3-0.5 s; the workers' longest steps after the first draw are unchanged. Suites: test:node 5064 pass, 0 fail, 0 todo, test:demos\n227 pass, 0 fail, 0 todo."
     }
   ],
   "leads": [
