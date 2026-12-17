@@ -13,8 +13,7 @@ import { Worker } from 'node:worker_threads';
 const WORKER = `
 const { parentPort } = require('node:worker_threads');
 (async () => {
-  await import(${JSON.stringify(new URL('../../src/box2d/box2dSyncSlotImpl.js', import.meta.url).href)});
-  const Slot = globalThis.Box2dSyncSlot;
+  const Slot = await import(${JSON.stringify(new URL('../../src/box2d/box2dSyncSlot.js', import.meta.url).href)});
   const i32 = new Int32Array(new SharedArrayBuffer(64));
   await Slot.claimAsync(i32, () => {});
   Slot.post(i32);

@@ -1,7 +1,7 @@
 // workersUtils.js - Shared utilities and schemas for worker statistics
 // Single source of truth for stat buffer layouts across all workers
 
-// CR-20: the physics worker's stats slots live in box2dConstantsImpl.js, which the classic physics worker loads too.
+// CR-20: the physics worker's stats slots live in box2dConstants.js, which the physics worker imports too.
 import { PHYSICS_STATS } from '../box2d/box2dConstants.js';
 
 /**

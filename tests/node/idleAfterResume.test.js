@@ -22,7 +22,7 @@ test('the first frame after resume does not report the pause as idle', async () 
 });
 
 test('the physics host forgets the last frame end when it starts again', () => {
-  const src = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
   const fn = src.slice(src.indexOf('function startGameLoop()'), src.indexOf('self.onmessage'));
   assert.match(fn, /state\._lastFrameEndAt = 0;/);
 });

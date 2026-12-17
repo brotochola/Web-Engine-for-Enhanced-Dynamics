@@ -1,8 +1,8 @@
 /**
  * E-661: the published physics pose is a ring of six slots (x, y, rotC, rotS each, a float a slot of the scene).
  *
- * Physics publishes frame f into slot (f - 1) % POSE_SLOTS (weedjsPost.js publishPose, which mirrors these numbers: it
- * is a classic script). With no wait between the workers, each reader holds two frames for as long as it draws them:
+ * Physics publishes frame f into slot (f - 1) % POSE_SLOTS (weedjsPost.js publishPose, which imports these numbers). With
+ * no wait between the workers, each reader holds two frames for as long as it draws them:
  * pre-render the newest it took (poseSync CONSUMED) and the one before, which it interpolates between; the renderer the
  * frame pre-render stamped into the queue frame it draws (its mesh-only bodies, the compute layers' copy) and the one
  * before (RENDERER_HELD). Physics writes the slot of frame f - 5 when it publishes f + 1, so it skips a publish while
@@ -20,7 +20,7 @@
 export const POSE_SLOTS = 6;
 
 /**
- * poseSync's Int32 words. Appended, never moved: weedjsPost.js writes them by number.
+ * poseSync's Int32 words. Appended, never moved.
  * READY the newest frame published, CONSUMED the newest pre-render took, STAMP_0..5 each slot's E-197 input stamp,
  * HIGH_WATER one past the highest entity slot that ever held a body (E-491), RENDERER_HELD the frame the renderer draws
  * from (0: none).

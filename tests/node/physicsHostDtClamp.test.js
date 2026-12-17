@@ -4,13 +4,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-// physics_host.impl.js is a classic IIFE worker script (no import/export,
-// guarded by `typeof weedjsEnableHostMode !== 'function'` early-return at the
-// top) - not directly instantiable in a Node test the way ES-module workers
-// like AbstractWorker.js are. Source-text assertion matches the existing
-// convention for this exact situation (see renderQueueSortPaths.test.js).
+// The physics host (physicsHost.js) starts in Node (tests/helpers/physicsHostInNode.mjs), but its frame
+// loop steps only once Box2D's module is ready, which a Node test does not make: source-text assertions on
+// its gameLoop (see renderQueueSortPaths.test.js).
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const physicsHost = readFileSync(join(root, 'src/box2d/physicsHostImpl.js'), 'utf8');
+const physicsHost = readFileSync(join(root, 'src/box2d/physicsHost.js'), 'utf8');
 
 test('physics_host gameLoop uses constant dt when fixedFps is set', () => {
   assert.match(

@@ -9,6 +9,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
+import { memoryFence } from '../../src/util/memoryFence.js';
+import {
+  LINK_LIST_COUNT,
+  LINK_LIST_SEQ,
+  LINK_ORPHAN_HEAD,
+  LINK_ORPHAN_TAIL,
+  LINK_VERSION,
+} from '../../src/components/transformLayout.js';
 
 const BODY_STATIC = 0;
 const BODY_DYNAMIC = 1;
@@ -65,11 +73,19 @@ function makeScene(gy) {
     bodySetAngularVelocityFn: fn('body_set_angular_velocity'),
     markTeleportMoved: (i) => teleported.push(i),
     console,
+    // What weedjsPost.js imports: the fence and the link region's words.
+    memoryFence,
+    LINK_VERSION,
+    LINK_LIST_SEQ,
+    LINK_LIST_COUNT,
+    LINK_ORPHAN_HEAD,
+    LINK_ORPHAN_TAIL,
   };
   const links = new Function(
     'env',
     `const { views, hasBody, pendingTeleportBits, bodySetTransformFn, bodySetLinearVelocityFn, bodySetAngularVelocityFn,
-      markTeleportMoved, console } = env;
+      markTeleportMoved, console, memoryFence, LINK_VERSION, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_ORPHAN_HEAD,
+      LINK_ORPHAN_TAIL } = env;
     ${block('child-links')}
     return { useChildLinks, prepareChildLinks, writeChildPoses };`,
   )(env);

@@ -1,20 +1,22 @@
 /**
  * The shipped Box2D build takes its memory from the engine (BM-5, docs/internal/BOX2D_MEMORY_PLAN.md):
- * the module imports a shared memory of 256 to 32768 pages, and the glue's pre-js
- * (weedjs/weed_pre.js in the sibling build) creates it from the physics worker's name with
- * initial === maximum, so it never grows. Not a speed claim.
+ * the module imports a shared memory of 256 to 32768 pages; the physics host (physicsHost.js, its bm6-memory block)
+ * creates it from the physics worker's name with initial === maximum, so it never grows, and hands it to the glue
+ * (Module.wasmMemory, a build with -sIMPORTED_MEMORY). Not a speed claim.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { readWasmStructure } from '../../scripts/wasmKernelRules.mjs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
+import { startHostInNode } from '../helpers/physicsHostInNode.mjs';
+import createBox2dModule from '../../src/box2d/box2dWasm.js';
 
 const BOX2D_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/box2d');
 const glue = fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.js'), 'utf8');
+const host = fs.readFileSync(path.join(BOX2D_DIR, 'physicsHost.js'), 'utf8');
 
 test('the module imports one shared memory of 256 to 32768 pages', () => {
   const { imports } = readWasmStructure(fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.wasm')));
@@ -39,56 +41,100 @@ test('a 64 MB memory links, and a world boots and steps in it', () => {
   assert.ok(peak > 0 && peak <= memory.buffer.byteLength, `peak ${peak}`);
 });
 
-// The glue from its first line through the pre-js, run as a worker would run it, with a fake
-// WebAssembly.Memory that records what it was asked for (nothing is committed).
-const preJsEnd = /\/\/ end include: [^\n]*weed_pre\.js/.exec(glue);
-function runGlueHead(workerName, { memoryThrows = false } = {}) {
-  assert.ok(preJsEnd, 'the glue has no weed_pre.js block - rebuild with weedjs\\build_for_weed.bat');
+// The host's memory block (bm6-memory) as shipped, with a fake WebAssembly.Memory that records what it was asked for
+// (nothing is committed).
+function hostMemoryBlock({ memoryThrows = false } = {}) {
+  const start = host.indexOf('// bm6-memory-start');
+  const end = host.indexOf('// bm6-memory-end');
+  assert.ok(start > 0 && end > start, 'bm6-memory block missing in physicsHost.js');
   const created = [];
   class FakeMemory {
     constructor(descriptor) {
       if (memoryThrows) throw new RangeError('WebAssembly.Memory(): could not allocate memory');
-      // A copy made in this realm: the vm context has its own Object.prototype.
-      this.descriptor = { ...descriptor };
-      created.push(this.descriptor);
+      this.descriptor = descriptor;
+      created.push(descriptor);
     }
   }
-  const context = vm.createContext({
-    name: workerName,
-    WorkerGlobalScope: function WorkerGlobalScope() {},
-    WebAssembly: { Memory: FakeMemory },
-  });
-  vm.runInContext(glue.slice(0, preJsEnd.index), context);
-  return { created, Module: context.Module };
+  const block = new Function(
+    'WebAssembly',
+    `${host.slice(start, end)}\nreturn { box2dMemoryPagesOf: box2dMemoryPagesOf, createBox2dMemory: createBox2dMemory };`,
+  )({ Memory: FakeMemory });
+  return { created, ...block };
 }
 
-test('the pre-js sizes the memory from the worker name, initial === maximum', () => {
-  const { created, Module } = runGlueHead('physics pages=1024');
+test('the host sizes the memory from the worker name, initial === maximum', () => {
+  const { created, createBox2dMemory, box2dMemoryPagesOf } = hostMemoryBlock();
+  assert.equal(createBox2dMemory('physics pages=1024').descriptor, created[0]);
   assert.deepEqual(created, [{ initial: 1024, maximum: 1024, shared: true }]);
-  assert.equal(Module.wasmMemory.descriptor, created[0]);
-  assert.deepEqual(runGlueHead('').created, [{ initial: 8192, maximum: 8192, shared: true }]);
+  // Without pages in the name: 512 MB.
+  assert.equal(box2dMemoryPagesOf(''), 8192);
+  assert.equal(box2dMemoryPagesOf(undefined), 8192);
   // createPhysicsWorker's name since the out-of-memory message names the set size: pages= is still the memory.
-  assert.deepEqual(runGlueHead('physics pages=768 mb=16').created, [{ initial: 768, maximum: 768, shared: true }]);
+  assert.equal(box2dMemoryPagesOf('physics pages=768 mb=16'), 768);
 });
 
-test('pthread helpers create no memory (they receive the main one)', () => {
-  const { created, Module } = runGlueHead('em-pthread');
-  assert.equal(created.length, 0);
-  assert.equal(Module.wasmMemory, undefined);
+test('the host hands the glue a shared memory of the size its name asks for, which cannot grow', () => {
+  const { Module } = startHostInNode({ name: 'physics pages=256 mb=16' });
+  assert.ok(Module.wasmMemory instanceof WebAssembly.Memory);
+  assert.ok(Module.wasmMemory.buffer instanceof SharedArrayBuffer);
+  assert.equal(Module.wasmMemory.buffer.byteLength, 16 * 1024 * 1024);
+  assert.throws(() => Module.wasmMemory.grow(1), RangeError, 'its maximum is its initial size');
 });
 
-test('a size out of range, or a memory the browser refuses, stops the worker with the key named', () => {
-  assert.throws(() => runGlueHead('physics pages=100'), /100 pages is outside 256\.\.32768 \(physics\.wasmMemoryMB/);
-  assert.throws(() => runGlueHead('physics pages=40000'), /outside 256\.\.32768/);
+test('a size out of range, or a memory the browser refuses, stops the worker with the key named', async () => {
+  for (const [name, message] of [
+    ['physics pages=100', /100 pages is outside 256\.\.32768 \(physics\.wasmMemoryMB/],
+    ['physics pages=40000', /outside 256\.\.32768/],
+  ]) {
+    let glueCalled = false;
+    const { posted } = startHostInNode({ name, factory: Promise.resolve(() => (glueCalled = true)) });
+    const errors = posted.filter((m) => m.msg === 'error');
+    assert.equal(errors.length, 1, name);
+    assert.equal(errors[0].title, 'Box2D memory');
+    assert.match(errors[0].message, message);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(glueCalled, false, `${name}: Box2D started without its memory`);
+  }
   assert.throws(
-    () => runGlueHead('physics pages=1024', { memoryThrows: true }),
+    () => hostMemoryBlock({ memoryThrows: true }).createBox2dMemory('physics pages=1024'),
     /could not reserve 64 MB \(physics\.wasmMemoryMB\)/,
   );
 });
 
-test('the glue takes Module.wasmMemory, and running out aborts with "OOM" instead of returning NULL', () => {
-  assert.match(glue, /if \(Module\["wasmMemory"\]\) \{\s*wasmMemory = Module\["wasmMemory"\];/);
-  assert.match(glue, /var abortOnCannotGrowMemory = requestedSize => \{\s*abort\("OOM"\);/);
-  const resize = glue.slice(glue.indexOf('var _emscripten_resize_heap'));
-  assert.match(resize.slice(0, resize.indexOf('\n};')), /abortOnCannotGrowMemory\(requestedSize\);\s*$/);
+/** The glue's factory as the host calls it, the wasm instantiated by us: the imports it hands the module. */
+async function glueImports(Module) {
+  let imports = null;
+  createBox2dModule({
+    ...Module,
+    printErr() {},
+    instantiateWasm(given) {
+      imports = given;
+      return {};
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(imports, 'the glue never asked for its wasm');
+  return imports;
+}
+
+/** The glue's name for each import (`b: _emscripten_get_now`: minified letters). */
+const importLetter = Object.fromEntries([...glue.matchAll(/\/\*\* @export \*\/ (\w+): (\w+)/g)].map((m) => [m[2], m[1]]));
+
+test('the glue takes Module.wasmMemory: it is the memory the module imports', async () => {
+  const memory = new WebAssembly.Memory({ initial: 256, maximum: 256, shared: true });
+  const imports = await glueImports({ wasmMemory: memory });
+  const memories = Object.values(imports).flatMap((m) => Object.values(m)).filter((v) => v instanceof WebAssembly.Memory);
+  assert.deepEqual(memories, [memory]);
+});
+
+test('running out aborts with "OOM" instead of returning NULL', async () => {
+  const memory = new WebAssembly.Memory({ initial: 256, maximum: 256, shared: true });
+  const aborts = [];
+  const imports = await glueImports({ wasmMemory: memory, onAbort: (what) => aborts.push(what) });
+  const resizeHeap = Object.values(imports)[0][importLetter._emscripten_resize_heap];
+  assert.equal(typeof resizeHeap, 'function', 'no _emscripten_resize_heap import');
+  // Box2D's malloc asks for 32 MB of a memory that cannot grow.
+  assert.throws(() => resizeHeap(32 * 1024 * 1024), /Aborted\(OOM\)/);
+  assert.deepEqual(aborts, ['OOM'], 'the host\'s onAbort hears it');
+  assert.equal(memory.buffer.byteLength, 16 * 1024 * 1024);
 });

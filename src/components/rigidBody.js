@@ -17,6 +17,8 @@ import { HAS_BODY as HAS_BODYImport, classNameOfType } from '../core/entityTypes
 import { warnOnce } from '../util/dxWarn.js';
 import {
   enqueueAdjustVelocity as enqueueAdjustVelocityImport,
+  enqueueApplyAngularImpulse as enqueueApplyAngularImpulseImport,
+  enqueueApplyImpulse as enqueueApplyImpulseImport,
   enqueueSetAngularVelocity as enqueueSetAngularVelocityImport,
   enqueueSetAwake as enqueueSetAwakeImport,
   enqueueSetFixedRotation as enqueueSetFixedRotationImport,
@@ -26,6 +28,7 @@ import {
   isCommandRingBound as isCommandRingBoundImport,
 } from '../box2d/box2dCommandRing.js';
 import { onSceneReset } from '../util/sceneReset.js';
+import { RIGID_BODY_COLUMNS } from './rigidBodyLayout.js';
 
 // E-474: the setters' imports as module consts, which TurboFan folds (an import is a cell it loads and hole-checks at
 // each use). This module is in gameObject.js's import cycle (it imports utils.js, which imports gameObject.js); these
@@ -36,6 +39,8 @@ const SETTER_ARGS = SETTER_ARGSImport;
 const SETTER_ARGS64 = SETTER_ARGS64Import;
 const HAS_BODY = HAS_BODYImport;
 const enqueueAdjustVelocity = enqueueAdjustVelocityImport;
+const enqueueApplyAngularImpulse = enqueueApplyAngularImpulseImport;
+const enqueueApplyImpulse = enqueueApplyImpulseImport;
 const enqueueSetAngularVelocity = enqueueSetAngularVelocityImport;
 const enqueueSetAwake = enqueueSetAwakeImport;
 const enqueueSetFixedRotation = enqueueSetFixedRotationImport;
@@ -67,43 +72,8 @@ export class RigidBody extends Component {
   // do not read this.vx on that path (a null-check here would tax the default); speed is zeros there
   // (bindWeedPoseFields). speed (px/s) is sqrt(vx² + vy²), which Box2D writes with the velocities when a registered
   // type sets deriveSpeed (E-353), and 0 otherwise.
-  static ARRAY_SCHEMA = {
-    active: Uint8Array, // 0 = entity doesn't have this component, 1 = active
-    static: Uint8Array, // 0 = dynamic, 1 = static, 2 = static because the collider is a chain
-
-    ax: Float32Array,
-    ay: Float32Array,
-
-    // Previous pose (physics writes each step before world.step)
-    px: Float32Array,
-    py: Float32Array,
-    pRotation: Float32Array,
-
-    // Angular acceleration (rad/s²) for this step: physics applies torque =
-    // angularAccel × inertia (mass for a body without inertia; N-4).
-    angularAccel: Float32Array,
-
-    // Mass properties
-    mass: Float32Array,
-    invMass: Float32Array,
-    inertia: Float32Array,
-    invInertia: Float32Array,
-
-    // Damping (Box2D body linearDamping / angularDamping)
-    linearDamping: Float32Array,
-    angularDamping: Float32Array,
-
-    /** 1 = lock Box2D angular DOF (motionLocks.angularZ); sprite stays upright */
-    fixedRotation: Uint8Array,
-
-    // Linear sleep speed (length units/s ≈ px/s). 0 = Box2D default
-    sleepThreshold: Float32Array,
-
-    // DX-KINEMATIC: 1 = a kinematic body. It moves by its velocity alone (setVelocity, angularVelocity,
-    // moveKinematicTo): forces, gravity and contacts do not move it, and it pushes the dynamic bodies it meets. Static
-    // and kinematic exclude each other (the last one set wins). Appended: physicsHostImpl.js mirrors this schema.
-    kinematic: Uint8Array,
-  };
+  // rigidBodyLayout.js's columns (the physics host binds the same), in an object of its own.
+  static ARRAY_SCHEMA = { ...RIGID_BODY_COLUMNS };
 
   static clearArrays() {
     super.clearArrays();
@@ -447,14 +417,12 @@ export class RigidBody extends Component {
    * @param {number} [atY]
    */
   static applyImpulse(index, ix, iy, atX, atY) {
-    const ring = globalThis.Box2dCommandRing;
-    if (ring && ring.isCommandRingBound()) ring.enqueueApplyImpulse(index, ix, iy, atX, atY);
+    if (isCommandRingBound()) enqueueApplyImpulse(index, ix, iy, atX, atY);
   }
 
   /** One spin kick on the next physics step. @param {number} index @param {number} impulse */
   static applyAngularImpulse(index, impulse) {
-    const ring = globalThis.Box2dCommandRing;
-    if (ring && ring.isCommandRingBound()) ring.enqueueApplyAngularImpulse(index, impulse);
+    if (isCommandRingBound()) enqueueApplyAngularImpulse(index, impulse);
   }
 
   // ─── Motion and body settings by index (E-533) ───────────────────────────

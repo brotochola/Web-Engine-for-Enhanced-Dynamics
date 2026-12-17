@@ -837,17 +837,10 @@ test('bindSabs after bindHeapPose keeps HEAP userData and groupIndex', () => {
   }
 });
 
-test('physicsHostImpl group SAB layout matches util bindLiquidFunGroups', () => {
+test('physicsHost hands the group views it binds (bindLiquidFunGroups) to the glue as they are', () => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), '../../src/box2d');
-  const host = readFileSync(join(dir, 'physicsHostImpl.js'), 'utf8');
+  const host = readFileSync(join(dir, 'physicsHost.js'), 'utf8');
   const post = readFileSync(join(dir, 'weedjsPost.js'), 'utf8');
-  const start = host.indexOf('function bindLiquidFunGroupsViews');
-  assert.ok(start >= 0, 'missing bindLiquidFunGroupsViews');
-  const bind = host.slice(start, host.indexOf('function schemaEntry', start));
-  assert.match(
-    bind,
-    /lastIndex[\s\S]*groupFlags[\s\S]*viscousScale[\s\S]*lightIntensity[\s\S]*sqrtLightIntensity/,
-  );
   // CR-20: one realm, so the host hands its bound group views to the glue as they are.
   assert.match(host, /initPayload\.liquidFunGroupsViews = state\.liquidFunGroups;/);
   assert.match(post, /liquidFunGroupsViews = data\.liquidFunGroupsViews;/);

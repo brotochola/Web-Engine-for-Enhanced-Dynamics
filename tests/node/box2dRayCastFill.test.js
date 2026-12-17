@@ -36,6 +36,6 @@ test('serviceRayCast uses hoisted bits + returned scratch', () => {
   assert.doesNotMatch(post, /var castFn = function/);
   const api = fs.readFileSync(path.join(root, 'src/box2d/physicsApi.js'), 'utf8');
   assert.match(api, /castRayClosestBits\(/);
-  const ring = fs.readFileSync(path.join(root, 'src/box2d/box2dRayCastImpl.js'), 'utf8');
+  const ring = fs.readFileSync(path.join(root, 'src/box2d/box2dRayCast.js'), 'utf8');
   assert.match(ring, /var r = castFn\(ox, oy, dx, dy, cat, mask\) \|\| \{\}/);
 });

@@ -11,6 +11,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { packLiquidFunSnapshot } from '../../src/core/save/liquidFunSave.js';
@@ -18,7 +19,6 @@ import { bindLiquidFunRender, liquidFunRenderByteSize } from '../../src/render/l
 import { SAVE_MAGIC, encodeSave, decodeSave } from '../../src/core/save/entitySaveSnapshot.js';
 
 const read = (path) => readFileSync(new URL(`../../src/box2d/${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const apiSource = read('physicsApi.js');
 const post = read('weedjsPost.js');
 /** A function of weedjsPost.js, by name (its own indent closes it). */
 function functionText(name) {
@@ -45,7 +45,7 @@ function makeWorld() {
   const Module = { cwrap: (name) => fn(name), HEAPF32: new Float32Array(memory.buffer), HEAP32: new Int32Array(memory.buffer) };
   Module._malloc = fn('malloc');
   Module._free = fn('free');
-  const { PhysicsWorld } = new Function('Module', `${apiSource}\nreturn createPhysicsApi(Module);`)(Module);
+  const { PhysicsWorld } = createPhysicsApi(Module);
   const world = new PhysicsWorld(0, 0, { lengthUnitsPerMeter: 100, numberOfPhysicsWorkers: 1 });
   world.bindBuffers(16, 0);
   world.createParticleSystem(10, 1000);

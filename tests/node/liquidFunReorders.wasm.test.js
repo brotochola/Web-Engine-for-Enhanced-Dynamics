@@ -2,8 +2,8 @@
  * preRender.interpolation blends a LiquidFun particle from where it was at the last publish, by index, and LiquidFun
  * moves particles to other indices when some die. Pre-render took a smaller count as the sign of it: a fountain whose
  * particles have a lifespan has as many born as died in a step, so each survivor was drawn on its way from where
- * another one had been. Physics counts its reorders in the render buffer now. The host's own code
- * (physicsHostImpl.js, weedjsPost.js) over the shipped WASM, and the real pre-render.
+ * another one had been. Physics counts its reorders in the render buffer now. The host's own code (weedjsPost.js, on
+ * the views physicsHost.js binds with bindLiquidFunRender) over the shipped WASM, and the real pre-render.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,19 +19,16 @@ function functionText(source, name) {
   assert.ok(from > 0, `${name} is missing`);
   return source.slice(from, source.indexOf('\n  }\n', from) + 5);
 }
-const bindHostViews = new Function(`${functionText(read('physicsHostImpl.js'), 'bindLiquidFunRenderViews')}\nreturn bindLiquidFunRenderViews;`)();
-
-test('the host and the engine bind the reorder counter at the same word, inside the buffer', () => {
+test('the reorder counter is a word of its own, inside the buffer', () => {
   for (const n of [1, 2, 3, 4000, 65535]) {
     for (const at of [0, 64]) {
       const sab = new SharedArrayBuffer(at + liquidFunRenderByteSize(n));
-      const host = bindHostViews(sab, n, at);
-      const engine = bindLiquidFunRender(sab, n, at);
-      assert.equal(host.reorders.byteOffset, engine.reorders.byteOffset);
-      engine.layerMask[n - 1] = 0xffff;
-      engine.reorders[0] = 7;
-      assert.equal(host.reorders[0], 7);
-      assert.equal(engine.layerMask[n - 1], 0xffff);
+      const views = bindLiquidFunRender(sab, n, at);
+      assert.ok(views.reorders.byteOffset + 4 <= at + liquidFunRenderByteSize(n), 'inside the buffer');
+      views.layerMask[n - 1] = 0xffff;
+      views.reorders[0] = 7;
+      assert.equal(views.reorders[0], 7);
+      assert.equal(views.layerMask[n - 1], 0xffff);
     }
   }
 });
@@ -55,7 +52,7 @@ test('a fountain: the particles that stay are not blended from where others were
   };
   const followReorder = new Function('world', 'liquidFunViews', 'liquidFunMaxCount', 'Module',
     `function bumpLiquidFunStatics() {}\n${functionText(read('weedjsPost.js'), 'followLiquidFunReorder')}\nreturn followLiquidFunReorder;`,
-  )(world, bindHostViews(sab, CAP, 0), CAP, { HEAP32: new Int32Array(w.memory.buffer) });
+  )(world, bindLiquidFunRender(sab, CAP, 0), CAP, { HEAP32: new Int32Array(w.memory.buffer) });
 
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const poseSync = new Int32Array(new SharedArrayBuffer(8));

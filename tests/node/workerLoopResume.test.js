@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { startHostInNode } from '../helpers/physicsHostInNode.mjs';
 
 // A worker's loop is one requestAnimationFrame chain. A pause left the frame it had asked for pending, and a resume
 // within the same frame started a second chain beside it: the fast swap pauses and resumes in 2-6 ms, so each of the
@@ -66,30 +65,12 @@ test('a worker paused and resumed within one frame runs one loop', async () => {
   assert.equal(frames.pending, 0);
 });
 
+/** The real physics host (physicsHost.js), Box2D never ready, its frames on `frames`. */
 function loadPhysicsHost(frames) {
-  const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
-  const constants = readFileSync(new URL('../../src/box2d/box2dConstantsImpl.js', import.meta.url), 'utf8');
-  const context = vm.createContext({
-    name: 'physics pages=1024',
-    Module: { HEAPF32: { buffer: { byteLength: 64 * 1048576 } } },
-    weedjsEnableHostMode() {},
-    weedjsDoStep() {},
-    WeedPhysicsConfig: { PHYSICS_SIM_DEFAULTS: {}, validatePhysicsConfig: (current, next) => next },
-    postMessage() {},
-    console,
-    performance,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
-    requestAnimationFrame: frames.requestAnimationFrame,
-    cancelAnimationFrame: frames.cancelAnimationFrame,
-  });
-  vm.runInContext('var self = globalThis;', context);
-  // The constants (PHYSICS_STATS among them) the physics worker loads before the host (weedjsPost.js, CR-20).
-  vm.runInContext(constants, context);
-  vm.runInContext(host, context);
-  return (msg) => context.onmessage({ data: { msg } });
+  globalThis.requestAnimationFrame = frames.requestAnimationFrame;
+  globalThis.cancelAnimationFrame = frames.cancelAnimationFrame;
+  const { send } = startHostInNode();
+  return (msg) => send({ msg });
 }
 
 test('the physics host paused and resumed within one frame runs one loop', () => {

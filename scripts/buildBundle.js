@@ -97,32 +97,8 @@ export const FILE_MODE_ARTIFACTS = BUNDLE_ARTIFACTS;
 
 const KEEP_DIST_FILES = new Set([...BUNDLE_ARTIFACTS, 'index.html', 'smoke.html', ISOLATION_SERVICE_WORKER_FILE]);
 
-const BOX2D_ALWAYS_SIBLINGS = ['weedjsPost.js', 'physicsHostImpl.js'];
-
-/** Quoted .js filenames in the first importScripts(...) of a classic script. */
-export function extractImportScriptNames(source) {
-    const match = source.match(/importScripts\s*\(([\s\S]*?)\)/);
-    if (!match) return [];
-    return [...match[1].matchAll(/['"]([^'"]+\.js)['"]/g)].map((m) => m[1].split('/').pop());
-}
-
-/** Quoted .js filenames in every importScripts(...) call (wasm glue has one file per call). */
-export function extractAllImportScriptNames(source) {
-    const names = [];
-    const re = /importScripts\s*\(([\s\S]*?)\)/g;
-    let match;
-    while ((match = re.exec(source))) {
-        for (const m of match[1].matchAll(/['"]([^'"]+\.js)['"]/g)) {
-            names.push(m[1].split('/').pop());
-        }
-    }
-    return names;
-}
-
-/** Box2D blob-remap list: glue + every file weedjs_post importScripts. */
-export function listBox2dSiblingNames(weedPostSource) {
-    return [...new Set([...BOX2D_ALWAYS_SIBLINGS, ...extractImportScriptNames(weedPostSource)])];
-}
+/** The physics worker in webpack.config.js's pass (src/box2d/physicsWorker.js, one file of its own: CR-39). */
+export const PHYSICS_WORKER_FILE = 'workers/physicsWorker.min.js';
 
 /** A bundle's file name. Every bundle gzips its workers inside (N-172), so the name says nothing about compression. */
 export function bundleFileName({ prod, esm }) {
@@ -198,122 +174,21 @@ async function webpackBundleEntry({ prod, env, label, source }) {
 }
 
 /**
- * The Box2D physics worker as one classic script: the glue, with weedjsPost.js, physicsHostImpl.js and the files they
- * importScripts embedded as strings and handed to importScripts as blob URLs (one request, not 18 in a row).
- * `embedWasm`: the single-file bundle carries box2dWasm.wasm too (gzip, base64) and instantiates it from those bytes.
- * The file mode (SST-8) leaves it out: the glue streams box2dWasm.wasm from beside the script (instantiateStreaming),
- * so the browser can cache its compiled code between visits.
+ * The physics worker for a bundle: webpack's build of src/box2d/physicsWorker.js (CR-39), from the pass in `passDir`.
+ * Box2D's glue, an ES module, never goes through webpack. The single-file bundle (`embedWasm`) puts the glue's text and
+ * box2dWasm.wasm (gzip, base64) in front of the worker's code: the worker imports the glue from a blob of its text and
+ * instantiates the wasm from those bytes. The file mode (SST-8) leaves both out: the worker imports box2dWasm.js from
+ * beside it, and the glue streams box2dWasm.wasm from beside itself, so the browser can cache their compiled code.
  */
-export function buildBox2dWorkerSource({ embedWasm = true } = {}) {
+export function buildBox2dWorkerSource({ passDir, embedWasm = true }) {
+    const worker = fs.readFileSync(path.join(passDir, PHYSICS_WORKER_FILE), 'utf8');
+    if (!embedWasm) return worker;
     const box2dDir = path.join(rootDir, 'src', 'box2d');
-    const weedPostPath = path.join(box2dDir, 'weedjsPost.js');
-    const weedPostSource = fs.readFileSync(weedPostPath, 'utf8');
-    const siblingNames = listBox2dSiblingNames(weedPostSource);
-
-    const box2dSiblingScripts = {};
-    for (const name of siblingNames) {
-        const filePath = path.join(box2dDir, name);
-        if (!fs.existsSync(filePath)) {
-            throw new Error(`Box2D sibling missing: ${filePath}`);
-        }
-        box2dSiblingScripts[name] =
-            name === 'weedjsPost.js' ? weedPostSource : fs.readFileSync(filePath, 'utf8');
-    }
-
-    const box2dGlue = fs.readFileSync(path.join(box2dDir, 'box2dWasm.js'), 'utf8');
-    let wasmEmbed = '';
-    if (embedWasm) {
-        const wasmBytes = fs.readFileSync(path.join(box2dDir, 'box2dWasm.wasm'));
-        const gzipped = zlib.gzipSync(wasmBytes, { level: 9 });
-        const box2dWasmGzipB64 = gzipped.toString('base64');
-        console.log(
-            `   Box2D wasm: ${kb(wasmBytes.length)} raw → ${kb(gzipped.length)} gzip → ` +
-            `${kb(Buffer.byteLength(box2dWasmGzipB64, 'utf8'))} base64`,
-        );
-        // gzip-before-base64; inflate async via DecompressionStream, then instantiate.
-        wasmEmbed =
-            `  var __weedWasmGzipB64 = ${JSON.stringify(box2dWasmGzipB64)};\n` +
-            `  function __weedB64ToU8(b64) {\n` +
-            `    var binary = atob(b64);\n` +
-            `    var bytes = new Uint8Array(binary.length);\n` +
-            `    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);\n` +
-            `    return bytes;\n` +
-            `  }\n` +
-            `  function __weedGunzip(bytes) {\n` +
-            `    if (typeof DecompressionStream === "undefined") {\n` +
-            `      return Promise.reject(new Error("DecompressionStream required for Weed Box2D embed"));\n` +
-            `    }\n` +
-            `    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));\n` +
-            `    return new Response(stream).arrayBuffer().then(function(buf) { return new Uint8Array(buf); });\n` +
-            `  }\n` +
-            `  // Pthread helpers receive an already-compiled module and instantiate it\n` +
-            `  // synchronously. The async gunzip hook would mark the worker ready before\n` +
-            `  // exports exist, so the first pthread_create (pool size 0) crashes.\n` +
-            `  if (global.name !== "em-pthread") {\n` +
-            `    Module["instantiateWasm"] = function(info, receiveInstance) {\n` +
-            `      return __weedGunzip(__weedB64ToU8(__weedWasmGzipB64)).then(function(wasmBinary) {\n` +
-            `        return WebAssembly.instantiate(wasmBinary, info).then(function(result) {\n` +
-            `          receiveInstance(result.instance, result.module);\n` +
-            `          return result.instance.exports;\n` +
-            `        });\n` +
-            `      });\n` +
-            `    };\n` +
-            `  }\n`;
-    }
-    console.log(`   Box2D siblings: ${siblingNames.join(', ')}`);
-
-    const box2dGluePatched = box2dGlue
-        .replace(
-            /importScripts\(\s*["']weedjsPost\.js["']\s*\)\s*;?\s*importScripts\(\s*["']physicsHostImpl\.js["']\s*\)/,
-            '/* weedjsPost + physicsHostImpl preloaded for bundle embed */',
-        )
-        .replace(
-            /importScripts\(\s*["']weedjs_post\.js["']\s*\)\s*;?\s*importScripts\(\s*["']physics_host\.impl\.js["']\s*\)/,
-            '/* weedjs_post + physics_host preloaded for bundle embed */',
-        )
-        .replace(
-            /importScripts\(\s*["']weedjsPost\.js["']\s*\)/,
-            '/* weedjsPost preloaded for bundle embed */',
-        )
-        .replace(
-            /importScripts\(\s*["']weedjs_post\.js["']\s*\)/,
-            '/* weedjs_post preloaded for bundle embed */',
-        );
-
-    return (
-        `(function(global){\n` +
-        `  var Module = global.Module || {};\n` +
-        wasmEmbed +
-        `  global.Module = Module;\n` +
-        `  var __weedBox2dScripts = ${JSON.stringify(box2dSiblingScripts)};\n` +
-        `  var __weedBox2dBlobs = Object.create(null);\n` +
-        `  var __importScripts = global.importScripts.bind(global);\n` +
-        `  global.importScripts = function() {\n` +
-        `    var args = Array.prototype.slice.call(arguments).map(function(u) {\n` +
-        `      var name = String(u).split("/").pop().split("?")[0];\n` +
-        `      if (__weedBox2dScripts[name]) {\n` +
-        `        if (!__weedBox2dBlobs[name]) {\n` +
-        `          __weedBox2dBlobs[name] = URL.createObjectURL(\n` +
-        `            new Blob([__weedBox2dScripts[name]], { type: "application/javascript" })\n` +
-        `          );\n` +
-        `        }\n` +
-        `        return __weedBox2dBlobs[name];\n` +
-        `      }\n` +
-        `      return u;\n` +
-        `    });\n` +
-        `    return __importScripts.apply(global, args);\n` +
-        `  };\n` +
-        `  if (global.name !== "em-pthread") {\n` +
-        `    global.importScripts("weedjsPost.js");\n` +
-        `    global.importScripts("physicsHostImpl.js");\n` +
-        `    var __weedReady = Module["onRuntimeInitialized"];\n` +
-        `    Module["onRuntimeInitialized"] = function () {\n` +
-        `      if (typeof __weedReady === "function") __weedReady();\n` +
-        `    };\n` +
-        `  }\n` +
-        `})(typeof self !== "undefined" ? self : this);\n` +
-        box2dGluePatched
-    );
+    const glue = fs.readFileSync(path.join(box2dDir, 'box2dWasm.js'), 'utf8');
+    const wasmBytes = fs.readFileSync(path.join(box2dDir, 'box2dWasm.wasm'));
+    const gzipped = zlib.gzipSync(wasmBytes, { level: 9 }).toString('base64');
+    console.log(`   Box2D wasm: ${kb(wasmBytes.length)} raw → ${kb(Buffer.byteLength(gzipped, 'utf8'))} gzip, base64`);
+    return `var __weedBox2dGlue = ${JSON.stringify(glue)};\nvar __weedBox2dWasm = ${JSON.stringify(gzipped)};\n${worker}`;
 }
 
 /**
@@ -553,7 +428,7 @@ export function writeBundleEntry({
     return `/**
  * WeedJS Single-File Bundle Entry Point
  * The page's code and the workers' are embedded as strings: the page's is run as the bundle is evaluated (DX-BUNDLE),
- * the workers' and the Box2D classic physics host are in WEED.*.
+ * the workers' and the physics worker (with Box2D's glue and wasm) are in WEED.*.
  * AUTO-GENERATED - DO NOT EDIT
  */
 
@@ -679,7 +554,7 @@ const WEED = Object.freeze({
     const blob = new Blob([code], { type: 'application/javascript' });
     return new Worker(URL.createObjectURL(blob));
   },
-  /** Absolute blob: URL for classic Box2D physics host (pthreads re-fetch same URL). */
+  /** Absolute blob: URL of the physics worker (Box2D's glue and wasm inside it; its pthreads start from the glue). */
   getBox2dWorkerUrl() {
     if (!embedReady) {
       throw new Error('WEED.ensureEmbeddedSources() must finish before getBox2dWorkerUrl');
@@ -725,8 +600,8 @@ export function weedFileModeUrl(file, bundleFolderUrl, pageOrigin) {
 /**
  * The file mode's files for one build (debug or prod): webpack's worker build in its own layout (workers/<name>.min.js,
  * workers/worker_common.min.js, and the wasm assets they name at its root, which their public path reaches), each
- * entry's public path read from the starting blob (rewriteWorkerPublicPathForFileMode), and Box2D's worker as one
- * script with box2dWasm.wasm beside it (box2d/). The folder is
+ * entry's public path read from the starting blob (rewriteWorkerPublicPathForFileMode), and the physics worker with
+ * Box2D's glue and wasm beside it (box2d/). The folder is
  * named by a hash of its files, so a host may cache them for good and a new build never mixes with an old one.
  * `workerBuildDir` is where webpack.config.js wrote the workers, `outDir` the file mode's folder, `engineWasmBytes`
  * the engine's module among the wasm assets (tests pass others).
@@ -770,7 +645,8 @@ export function writeFileModeFolder({
         }
     }
     if (!engineWasmRel) throw new Error('file mode: no worker names engine.wasm, so the page could not compile it once');
-    files.set('box2d/box2dWasm.js', Buffer.from(box2dFileSource, 'utf8'));
+    files.set('box2d/physicsWorker.js', Buffer.from(box2dFileSource, 'utf8'));
+    files.set('box2d/box2dWasm.js', fs.readFileSync(path.join(rootDir, 'src', 'box2d', 'box2dWasm.js')));
     files.set('box2d/box2dWasm.wasm', fs.readFileSync(path.join(rootDir, 'src', 'box2d', 'box2dWasm.wasm')));
 
     const hash = crypto.createHash('sha256');
@@ -793,7 +669,7 @@ export function writeFileModeFolder({
     return {
         dirName,
         workerFiles,
-        box2dWorkerFile: `${dirName}/box2d/box2dWasm.js`,
+        box2dWorkerFile: `${dirName}/box2d/physicsWorker.js`,
         engineWasmFile: `${dirName}/${engineWasmRel}`,
     };
 }
@@ -872,7 +748,7 @@ const WEED = Object.freeze({
     }
     return new Worker(starterUrls[workerName]);
   },
-  /** URL of the classic Box2D physics host, started from its file (its pthreads load the same file). */
+  /** URL of the physics worker, started from its file (Box2D's glue and wasm beside it). */
   getBox2dWorkerUrl() {
     return weedFileModeUrl(box2dWorkerFile, bundleFolderUrl, pageOrigin);
   },
@@ -932,7 +808,7 @@ async function webpackBundle({ prod, compressed, workers, workerCommon, pageChun
     return [false, true].map((esm) => bundleFileName({ prod, esm }));
 }
 
-async function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletSource }) {
+async function buildProdAxis({ prod, buildFileMode, audioWorkletSource }) {
     const label = prod ? 'production (no debug)' : 'debug';
     const passDir = passDirOf(prod);
     console.log(`🌿 Building WeedJS workers [${label}]...`);
@@ -941,6 +817,8 @@ async function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWo
     let engineShaders = readEngineShaders();
     if (prod) engineShaders = stripProdShaders(engineShaders, passDir);
     const { workers, workerCommon, pageChunk, pageExports, engineWasmSpan, sizes } = readWorkerArtifacts(passDir);
+    const box2dWorkerSource = buildBox2dWorkerSource({ passDir });
+    const box2dFileSource = buildFileMode ? buildBox2dWorkerSource({ passDir, embedWasm: false }) : null;
 
     const debugUICSS = prod
         ? ''
@@ -1036,15 +914,12 @@ async function main() {
     // DefinePlugin reads it from the environment every build below inherits (makeBuildEnv).
     process.env.WEED_BUILD_INPUTS = inputs || '';
 
-    console.log('📦 Preparing shared Box2D embed (gzip → base64)...');
-    const box2dWorkerSource = buildBox2dWorkerSource();
-    const box2dFileSource = buildFileMode ? buildBox2dWorkerSource({ embedWasm: false }) : null;
     const audioWorkletSource = fs.readFileSync(
         path.join(rootDir, 'src', 'workers', 'audioMixerProcessor.js'),
         'utf8',
     );
 
-    const shared = { box2dWorkerSource, box2dFileSource, audioWorkletSource };
+    const shared = { buildFileMode, audioWorkletSource };
     // Both at once; when one fails the other still ends and removes what it wrote.
     const builds = await Promise.allSettled([buildProdAxis({ prod: false, ...shared }), buildProdAxis({ prod: true, ...shared })]);
     const failed = builds.find((build) => build.status === 'rejected');

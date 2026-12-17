@@ -122,41 +122,23 @@ test('in the block, the collect keeps RigidBody and the two published pose buffe
 });
 
 test('the physics host views Transform, RigidBody and Collider where the engine lays them at a byte', async () => {
-  const { readFileSync } = await import('node:fs');
   const { Transform } = await import('../../src/components/transform.js');
   const { RigidBody } = await import('../../src/components/rigidBody.js');
   const { Collider } = await import('../../src/components/collider.js');
-  const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
-  const piece = (from, to) => {
-    const start = host.indexOf(from);
-    const end = host.indexOf(to, start);
-    assert.ok(start >= 0 && end > start, from);
-    return host.slice(start, end + to.length);
-  };
-  const src = [
-    'var MAX_POLYGON_VERTICES = 8;',
-    piece('  var TRANSFORM_SCHEMA = {', '\n  };'),
-    piece('  var RIGIDBODY_SCHEMA = {', '\n  };'),
-    piece('  var COLLIDER_SCHEMA = {', '\n  };'),
-    piece('  function schemaEntry(', '\n  }\n'),
-    piece('  function bindSchema(', '\n  }\n'),
-  ].join('\n');
-  const h = new Function(`${src}\nreturn { bindSchema, TRANSFORM_SCHEMA, RIGIDBODY_SCHEMA, COLLIDER_SCHEMA };`)();
+  const { bindPhysicsComponents } = await import('../../src/box2d/physicsHost.js');
   const n = 37;
   const sab = new SharedArrayBuffer(1 << 20);
-  for (const [Component, schema, byte] of [
-    [Transform, h.TRANSFORM_SCHEMA, 64 * 5],
-    [RigidBody, h.RIGIDBODY_SCHEMA, 64 * 300],
-    [Collider, h.COLLIDER_SCHEMA, 64 * 900],
-  ]) {
-    Component.initializeArrays(sab, n, byte);
-    const views = h.bindSchema(sab, n, schema, byte);
-    for (const name of Object.keys(schema)) {
+  const bytes = { Transform: 64 * 5, RigidBody: 64 * 300, Collider: 64 * 900 };
+  for (const Component of [Transform, RigidBody, Collider]) Component.initializeArrays(sab, n, bytes[Component.name]);
+  const views = bindPhysicsComponents({ Transform: sab, RigidBody: sab, Collider: sab }, bytes, n, 16);
+  for (const [Component, mine] of [[Transform, views.transform], [RigidBody, views.rigidBody], [Collider, views.collider]]) {
+    assert.deepEqual(Object.keys(mine), Object.keys(Component.ARRAY_SCHEMA), `${Component.name}: every column`);
+    for (const name of Object.keys(mine)) {
       const engine = Component[name];
-      const mine = views[name];
-      assert.ok(engine && mine, `${Component.name}.${name}`);
-      assert.equal(mine.byteOffset, engine.byteOffset, `${Component.name}.${name} at the same byte`);
-      assert.equal(mine.length, engine.length, `${Component.name}.${name} the same length`);
+      assert.ok(engine, `${Component.name}.${name}`);
+      assert.equal(mine[name].constructor, engine.constructor, `${Component.name}.${name}'s type`);
+      assert.equal(mine[name].byteOffset, engine.byteOffset, `${Component.name}.${name} at the same byte`);
+      assert.equal(mine[name].length, engine.length, `${Component.name}.${name} the same length`);
     }
   }
 });

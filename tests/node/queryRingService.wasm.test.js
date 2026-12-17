@@ -5,13 +5,12 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 
 const STATIC = 0;
 const ALL = 0xffffffff;
-const apiSource = readFileSync(new URL('../../src/box2d/physicsApi.js', import.meta.url), 'utf8');
-const ringSource = readFileSync(new URL('../../src/box2d/box2dQueryRingImpl.js', import.meta.url), 'utf8');
 const postSource = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
 
 function block(source, start, end) {
@@ -21,24 +20,24 @@ function block(source, start, end) {
   return source.slice(from, to);
 }
 
+/** A copy of the ring module of its own (box2dQueryRingCore.js), as each worker has: the physics side or a logic one. */
+let ringCopies = 0;
 function loadRing() {
-  const scope = {};
-  new Function('globalThis', ringSource)(scope);
-  return scope.Box2dQueryRing;
+  return import(`../../src/box2d/box2dQueryRingCore.js?copy=${++ringCopies}`);
 }
 
 /**
  * A world of four static boxes along y = 0 (entities 10..13 at x = 10, 20, 30, 40; entity 13 in category 2) and a block
  * of particles around (60, 0); the physics side of the ring bound with weedjsPost's service on it.
  */
-function makeWorld() {
+async function makeWorld() {
   const { memory, fn } = instantiateBox2dWasm([]);
   const Module = {
     cwrap: (name) => (...args) => fn(name)(...args),
     HEAPF32: new Float32Array(memory.buffer),
     HEAP32: new Int32Array(memory.buffer),
   };
-  const { PhysicsWorld } = new Function('Module', `${apiSource}\nreturn createPhysicsApi(Module);`)(Module);
+  const { PhysicsWorld } = createPhysicsApi(Module);
   const world = new PhysicsWorld(0, 0, { lengthUnitsPerMeter: 1, numberOfPhysicsWorkers: 1 });
   world.bindBuffers(64, 0);
   for (let k = 0; k < 4; k++) {
@@ -52,7 +51,7 @@ function makeWorld() {
   world.createParticleSystem(0.25, 2000);
   world.createParticleBox(60, 0, 2, 2);
   world.step(1 / 60, 1);
-  const physics = loadRing();
+  const physics = await loadRing();
   const service = new Function(
     'world',
     'Module',
@@ -62,10 +61,10 @@ function makeWorld() {
   return { world, Module, physics, service };
 }
 
-test('each kind of request is answered with the hits its waiting form finds', () => {
-  const { world, Module, physics, service } = makeWorld();
+test('each kind of request is answered with the hits its waiting form finds', async () => {
+  const { world, Module, physics, service } = await makeWorld();
   const sab = physics.createQueryRingSab(1, 64);
-  const logic = loadRing();
+  const logic = await loadRing();
   physics.bindQueryRingSab(sab, -1);
   logic.bindQueryRingSab(sab, 0);
   const R = logic;
@@ -142,8 +141,8 @@ test('each kind of request is answered with the hits its waiting form finds', ()
   assert.deepEqual(sorted(answers[7].index), particles(world.particleRayCastHits(55, 0, 65, 0)));
 });
 
-test('nothing posted, nothing answered; a ring not bound is a no-op', () => {
-  const { physics, service } = makeWorld();
+test('nothing posted, nothing answered; a ring not bound is a no-op', async () => {
+  const { physics, service } = await makeWorld();
   assert.equal(service(), 0, 'no ring bound');
   physics.bindQueryRingSab(physics.createQueryRingSab(2, 8), -1);
   assert.equal(service(), 0, 'no bank posted');

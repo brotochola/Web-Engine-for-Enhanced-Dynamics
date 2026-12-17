@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { PixiCustomLayers } from '../../src/render/pixi/customLayers.js';
-import { POSE_SLOTS, POSE_SYNC_BYTES, poseSlotOf } from '../../src/util/poseSlots.js';
+import { POSE_SLOTS, POSE_SYNC, POSE_SYNC_BYTES, poseSlotOf } from '../../src/util/poseSlots.js';
 
 // E-491: the compute layers' pose snapshot copies only the slots below physics' body high-water (the pose sync's word
 // 4) and still holds, every frame, what a copy of every slot held: the slots past the high-water were never published.
@@ -148,12 +148,13 @@ test("physics' addDenseBody publishes one past the highest slot that ever held a
   const to = src.indexOf('\n  }\n', from) + 4;
   assert.ok(from > 0 && to > from);
   const poseSync = new Int32Array(new SharedArrayBuffer(20));
-  const make = new Function('poseSync', `
+  // POSE_SYNC: weedjsPost.js imports it (poseSlots.js).
+  const make = new Function('poseSync', 'POSE_SYNC', `
     let bodySlotHighWater = 0, denseCount = 0;
     const densePositions = new Int32Array(64).fill(-1), denseList = new Int32Array(64);
     ${src.slice(from, to)}
     return addDenseBody;`);
-  const add = make(poseSync);
+  const add = make(poseSync, POSE_SYNC);
   add(3);
   assert.equal(poseSync[4], 4);
   add(40);

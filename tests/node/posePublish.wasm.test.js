@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { bindBodySyncBuffers, bumpBodyGeneration, markBodyDirty, BODY_DIRTY } from '../../src/box2d/box2dBodySync.js';
-import { POSE_SLOTS, POSE_SYNC, POSE_SYNC_BYTES, poseSlotOf } from '../../src/util/poseSlots.js';
+import { POSE_SLOTS, POSE_SYNC, POSE_SYNC_BYTES, poseSlotOf, poseStampWord } from '../../src/util/poseSlots.js';
+import { bindLatencyStamp } from '../../src/util/latencyStamp.js';
 
 // Five blocks of 64 slots and 23 more, so the last word is a part of one.
 const N = 64 * 5 + 23;
@@ -34,11 +35,12 @@ function loadBlock(env) {
   const gs = src.indexOf('function posePublishBlocked()');
   const ge = src.indexOf('function notePosePublishStats()', gs);
   assert.ok(gs >= 0 && ge > gs, 'posePublishBlocked is missing in weedjsPost.js');
-  // The classic script mirrors src/util/poseSlots.js's ring.
-  const slots = /const POSE_SLOTS = (\d+);/.exec(src);
-  assert.equal(slots && Number(slots[1]), POSE_SLOTS, 'weedjsPost.js\'s POSE_SLOTS is poseSlots.js\'s');
+  // What weedjsPost.js imports for it: poseSlots.js's ring and words, latencyStamp.js's binder.
   return new Function(
     'env',
+    'POSE_SYNC',
+    'poseStampWord',
+    'bindLatencyStamp',
     `const { Module, views, aliasesHeap, poseGenEpoch, bodyDirtyWords, bodyGeneration, seenBodyGeneration, hasBody } = env;
     let poseSync = null, latencyI32 = null, poseStamp = 0;
     const POSE_SLOTS = ${POSE_SLOTS};
@@ -48,7 +50,7 @@ function loadBlock(env) {
     ${src.slice(s, e)}
     ${src.slice(gs, ge)}
     return { bindRotationEpoch, bindPosePublish, snapshotPrevPose, publishPose, posePublishBlocked };`,
-  )(env);
+  )(env, POSE_SYNC, poseStampWord, bindLatencyStamp);
 }
 
 /** A world whose bodies sit in the slots `isBody` picks, every third one turning, all moving. */

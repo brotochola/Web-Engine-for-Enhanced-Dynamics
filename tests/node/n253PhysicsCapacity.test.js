@@ -4,7 +4,7 @@
  * moved buffers are indexed by entity), so a scene binds a slot per entity, up to the engine's ceiling at 32-bit ids
  * (1 048 575); a scene past 65 535 entities lists its bodies for the acceleration batch in 32 bits
  * (bodies_apply_accelerations_u32), and a 16-bit scene keeps its 2-byte list. The joint table holds the scene's
- * physics.maxJoints. These run the shipped module and the shipped JS (physicsHostImpl.js, weedjsPost.js).
+ * physics.maxJoints. These run the shipped module and the shipped JS (physicsHost.js, weedjsPost.js).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -180,11 +180,11 @@ test('a body created at its entity takes that slot, and a body without one never
   assert.equal(box(fn, worldId, -1, 26), 5, 'and only once');
 });
 
-// physicsHostImpl.js's own check, run as shipped.
-const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+// physicsHost.js's own check, run as shipped.
+const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 const capStart = host.indexOf('// physics-capacity-start');
 const capEnd = host.indexOf('// physics-capacity-end');
-assert.ok(capStart > 0 && capEnd > capStart, 'the physics-capacity block is missing in physicsHostImpl.js');
+assert.ok(capStart > 0 && capEnd > capStart, 'the physics-capacity block is missing in physicsHost.js');
 const physicsCapacityError = new Function(`${host.slice(capStart, capEnd)}\nreturn physicsCapacityError;`)();
 
 test('the physics host boots any entity count Box2D holds, and names the counts when it does not', () => {

@@ -13,8 +13,8 @@
 // body (DX-KINEMATIC) is driven there by velocity before the step, so its contacts push what it meets. After the
 // columns, Transform's block holds the link region (linkRegionLayout): LINK_WORDS words, the life of its parent each
 // child was linked to, the child list physics publishes for pre-render, the orphan ring logic0 drains, each entity's
-// life and the pre-render frame its life last ended in. src/box2d/physicsHostImpl.js binds the same layout by hand, up
-// to the lives (its transform-links block; tests/node/transformParent.test.js compares the two).
+// life and the pre-render frame its life last ended in. The block's layout is transformLayout.js's, which the physics
+// host (src/box2d/physicsHost.js) binds too.
 
 import { Component } from '../core/component.js';
 import { EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
@@ -32,6 +32,30 @@ import {
   isCommandRingBound as isCommandRingBoundImport,
 } from '../box2d/box2dCommandRing.js';
 import { onSceneReset } from '../util/sceneReset.js';
+import {
+  LINK_COUNT as LINK_COUNTImport,
+  LINK_DRAW_FRAME as LINK_DRAW_FRAMEImport,
+  LINK_ORPHAN_CAP,
+  LINK_VERSION as LINK_VERSIONImport,
+  LINK_WORDS,
+  TRANSFORM_COLUMNS,
+  bindLinkRegion,
+  linkRegionLayout,
+} from './transformLayout.js';
+
+// The link region's words and layout, for the engine's importers.
+export {
+  LINK_VERSION,
+  LINK_COUNT,
+  LINK_LIST_SEQ,
+  LINK_LIST_COUNT,
+  LINK_ORPHAN_HEAD,
+  LINK_ORPHAN_TAIL,
+  LINK_DRAW_FRAME,
+  LINK_WORDS,
+  LINK_ORPHAN_CAP,
+  linkRegionLayout,
+} from './transformLayout.js';
 
 // E-474: the pose setters' imports as module consts, which TurboFan folds (an import is a cell it loads and hole-checks
 // at each use). Every one of these modules imports nothing that leads back here (importAliases.test.js).
@@ -45,33 +69,14 @@ const isSpawningBodiless = isSpawningBodilessImport;
 const enqueueSetRotCS = enqueueSetRotCSImport;
 const enqueueSetTransform = enqueueSetTransformImport;
 const isCommandRingBound = isCommandRingBoundImport;
+const LINK_COUNT = LINK_COUNTImport;
+const LINK_DRAW_FRAME = LINK_DRAW_FRAMEImport;
+const LINK_VERSION = LINK_VERSIONImport;
 /** An entity with a Box2D body to tell of a pose: a RigidBody, or a Collider alone (an implicit static body). */
 const BODY_BITS = HAS_BODY | HAS_COLLIDER;
 
 /** Transform.active while the despawn that claimed the slot runs (GameObject.despawn): neither alive nor free. */
 export const ACTIVE_DESPAWNING = 2;
-
-// The link region's words (Int32).
-/** Logic moves it (Atomics.add) at every link change; physics rebuilds its child list when it moved. */
-export const LINK_VERSION = 0;
-/** Live links (logic, Atomics.add and Atomics.sub): 0 = no entity follows another. */
-export const LINK_COUNT = 1;
-/** The published child list's seqlock (physics): odd while physics writes the list. */
-export const LINK_LIST_SEQ = 2;
-/** Entries in the published child list (physics). */
-export const LINK_LIST_COUNT = 3;
-/** Orphans physics queued, ever (its cursor, Int32 arithmetic). */
-export const LINK_ORPHAN_HEAD = 4;
-/** Orphans logic0 took, ever (its cursor). */
-export const LINK_ORPHAN_TAIL = 5;
-/**
- * N-677: pre-render's frame count (Atomics.store before each collect, never 0 once it ran): a despawn stamps it on its
- * slot (Transform.lifeEnd), so the emit finds a slot recycled since its collect without a copy of every life.
- */
-export const LINK_DRAW_FRAME = 6;
-export const LINK_WORDS = 8;
-/** The orphan ring's entries (a power of two). More orphans in one step wait for the next one. */
-export const LINK_ORPHAN_CAP = 1024;
 
 const PI = Math.PI;
 const TWO_PI = 2 * Math.PI;
@@ -83,44 +88,14 @@ function align8(n) {
   return (n + 7) & ~7;
 }
 
-/**
- * The link region's parts for `count` entities, in bytes from the region's start (which is 8-aligned, after the
- * columns): the words, the life of each child's parent when it was linked (Int32), the published child list (Int32),
- * the orphan ring (Int32, LINK_ORPHAN_CAP), each entity's life (Int32: physicsHostImpl.js mirrors the layout up to it) and
- * the pre-render frame each entity's life last ended in (Int32, appended last; physics does not bind it).
- * @param {number} count
- */
-export function linkRegionLayout(count) {
-  const n = count | 0;
-  const parentLife = LINK_WORDS * 4;
-  const list = parentLife + n * 4;
-  const orphans = list + n * 4;
-  const life = orphans + LINK_ORPHAN_CAP * 4;
-  const lifeEnd = life + n * 4;
-  return { parentLife, list, orphans, life, lifeEnd, bytes: lifeEnd + n * 4 };
-}
-
 /** Whether entity i follows a parent. An unbound Transform (empty columns) reads no. */
 export function hasParent(i) {
   return Transform.parent[i] < entityIdNone;
 }
 
 export class Transform extends Component {
-  static ARRAY_SCHEMA = {
-    active: Uint8Array, // 0 = inactive, 1 = active, ACTIVE_DESPAWNING while its despawn runs
-    entityType: Uint8Array, // Entity type ID (auto-assigned during registration)
-    // DX-PARENT: the entity this one follows (entityIdNone: none; a saved game remaps it), and where it sits in its
-    // parent's frame. Logic writes them; physics reads them each step.
-    parent: { type: Uint16Array, entityId: true }, // rebound to EntityIdArray() with the scene's id width
-    localX: Float32Array,
-    localY: Float32Array,
-    localRotation: Float32Array,
-    // DX-WORLD3D: height above the floor (px, positive up, 0 the floor). A root's is the game's; a child's is the
-    // engine's, its parent's z plus its localZ (physics composes it with the child's x and y), and read-only. Every pass
-    // that draws, lights or casts reads this one column: z = 0 is the flat picture.
-    z: Float32Array,
-    localZ: Float32Array,
-  };
+  // transformLayout.js's columns, in an object of its own: _bindParentWidth rewrites its parent entry.
+  static ARRAY_SCHEMA = { ...TRANSFORM_COLUMNS };
 
   // DX-PARENT. Unbound (a realm that never bound Transform, or after clearArrays): empty columns, which read as "no
   // parent" (hasParent), and words that read as "no link".
@@ -175,14 +150,13 @@ export class Transform extends Component {
     // A fresh buffer is zeros, and 0 is an entity.
     Transform.parent.fill(entityIdNone);
     // byteOffset is a multiple of 8, so the columns lie as they do from 0 and the region starts 8-aligned.
-    const at = byteOffset + align8(super.getBufferSize(count));
-    const layout = linkRegionLayout(count);
-    Transform.links = new Int32Array(buffer, at, LINK_WORDS);
-    Transform.parentLife = new Int32Array(buffer, at + layout.parentLife, count);
-    Transform.childList = new Int32Array(buffer, at + layout.list, count);
-    Transform.orphans = new Int32Array(buffer, at + layout.orphans, LINK_ORPHAN_CAP);
-    Transform.life = new Int32Array(buffer, at + layout.life, count);
-    Transform.lifeEnd = new Int32Array(buffer, at + layout.lifeEnd, count);
+    const links = bindLinkRegion(buffer, count, byteOffset, super.getBufferSize(count));
+    Transform.links = links.words;
+    Transform.parentLife = links.parentLife;
+    Transform.childList = links.list;
+    Transform.orphans = links.orphans;
+    Transform.life = links.life;
+    Transform.lifeEnd = links.lifeEnd;
   }
 
   static clearArrays() {

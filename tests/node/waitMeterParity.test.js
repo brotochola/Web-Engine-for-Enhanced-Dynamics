@@ -31,7 +31,7 @@ import {
   PRE_RENDER_STATS,
   LIGHTING_STATS,
 } from '../../src/util/workersUtils.js';
-import { waitMeterMs, resetWaitMeter, WAIT_METER_GLOBAL_KEY } from '../../src/util/waitMeter.js';
+import { waitMeterMs, resetWaitMeter, WAIT_METER } from '../../src/util/waitMeter.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -97,37 +97,28 @@ test('multi-worker buffer sizes cover the stride', () => {
 
 // ------------------------------------------------------------------ meter ---
 
-test('wait meter accumulates through the global and resets', () => {
-  // The query files add to the shared global, as here (addWaitMs, an ESM
-  // helper nothing in the engine called, was removed by review D4).
+test('wait meter accumulates and resets', () => {
+  // The slot waits add to the module's meter, as here.
   resetWaitMeter();
   assert.equal(waitMeterMs(), 0);
-  globalThis[WAIT_METER_GLOBAL_KEY].ms += 5;
-  globalThis[WAIT_METER_GLOBAL_KEY].ms += 2.5;
+  WAIT_METER.ms += 5;
+  WAIT_METER.ms += 2.5;
   assert.equal(waitMeterMs(), 7.5);
   resetWaitMeter();
   assert.equal(waitMeterMs(), 0);
 });
 
-test('wait meter is reachable by the UMD impls that cannot import ESM', () => {
-  // The six box2d*/liquidFun* factories are loaded with importScripts, so they
-  // reach the counter only through the global. If this key drifts, WAIT_MS goes
-  // back to a silent zero with no error anywhere.
-  assert.equal(typeof globalThis[WAIT_METER_GLOBAL_KEY], 'object');
-  assert.equal(typeof globalThis[WAIT_METER_GLOBAL_KEY].ms, 'number');
-});
-
 // ------------------------------------------------------ the shared slot wait ---
 
 // Review R3: the six sync query kinds share one slot protocol, and every wait
-// on it lives in box2dSyncSlotImpl.js.
-const QUERY_IMPLS = [
-  'src/box2d/box2dCastRayAllImpl.js',
-  'src/box2d/box2dOverlapCircleImpl.js',
-  'src/box2d/box2dQueryAabbImpl.js',
-  'src/box2d/box2dRayCastImpl.js',
-  'src/box2d/liquidFunExtractImpl.js',
-  'src/box2d/liquidFunQueryImpl.js',
+// on it lives in box2dSyncSlot.js.
+const QUERY_MODULES = [
+  'src/box2d/box2dCastRayAll.js',
+  'src/box2d/box2dOverlapCircle.js',
+  'src/box2d/box2dQueryAabb.js',
+  'src/box2d/box2dRayCast.js',
+  'src/box2d/liquidFunExtract.js',
+  'src/box2d/liquidFunQuery.js',
 ];
 
 const QUERY_KINDS = [
@@ -153,7 +144,9 @@ async function blockedWaitMs(kind) {
      (async () => {
        const m = await import(workerData.url);
        m[workerData.bind](workerData.sab);
-       const meter = () => globalThis.__weedWaitMeter.ms;
+       // This thread's meter: the instance of waitMeter.js the query module's wait imports.
+       const { WAIT_METER } = await import(workerData.meterUrl);
+       const meter = () => WAIT_METER.ms;
        const before = meter();
        ${kind.call};
        return meter() - before;
@@ -161,7 +154,7 @@ async function blockedWaitMs(kind) {
        (ms) => parentPort.postMessage({ ok: true, ms }),
        (e) => parentPort.postMessage({ ok: false, e: String((e && e.message) || e) }),
      );`,
-    { eval: true, workerData: { sab, url, bind: kind.bind } },
+    { eval: true, workerData: { sab, url, bind: kind.bind, meterUrl: new URL('../../src/util/waitMeter.js', import.meta.url).href } },
   );
   const reply = new Promise((r) => worker.once('message', r));
   try {
@@ -190,10 +183,10 @@ test('the slot wait keeps the original load/check/wait order, and only the slot 
   //   for (;;) { s = load(); if (DONE|ERROR) return; wait(s); }
   // The replacement must not add or remove an Atomics.load on any path, or the
   // single-flight protocol with the physics worker changes shape.
-  const rel = 'src/box2d/box2dSyncSlotImpl.js';
+  const rel = 'src/box2d/box2dSyncSlot.js';
   const src = read(rel);
   const body = src.slice(src.indexOf('function waitDoneSync(i32)'));
-  const fn = body.slice(0, body.indexOf('\n  }'));
+  const fn = body.slice(0, body.indexOf('\n}'));
   const loads = (fn.match(/Atomics\.load\(i32, HDR_STATUS\)/g) || []).length;
   assert.equal(loads, 2, `${rel}: expected 2 HDR_STATUS loads in the wait, found ${loads}`);
   assert.match(fn, /var t0 = performance\.now\(\);/, `${rel}: no clock read`);
@@ -205,18 +198,18 @@ test('the slot wait keeps the original load/check/wait order, and only the slot 
   // And it must break, not return, so the meter is always folded in.
   assert.match(fn, /if \(s === STATUS_DONE \|\| s === STATUS_ERROR\) break;/, `${rel}: loop must break, not return`);
   // A private copy of a wait is how the six files drifted before.
-  for (const impl of QUERY_IMPLS) {
-    assert.doesNotMatch(read(impl), /Atomics\.wait(Async)?\(/, `${impl} waits on its own; use Box2dSyncSlot`);
+  for (const rel of QUERY_MODULES) {
+    assert.doesNotMatch(read(rel), /Atomics\.wait(Async)?\(/, `${rel} waits on its own; use box2dSyncSlot.js`);
   }
 });
 
 test('the physics host publishes IDLE_MS from its own loop', () => {
-  // physicsHostImpl.js is not an AbstractWorker, so it cannot inherit the idle
+  // physicsHost.js is not an AbstractWorker, so it cannot inherit the idle
   // measurement and has to do its own bookkeeping.
-  const src = read('src/box2d/physicsHostImpl.js');
-  // CR-20: the slots are box2dConstantsImpl.js's one table, which the host reads.
-  assert.match(read('src/box2d/box2dConstantsImpl.js'), /IDLE_MS:\s*48/, 'PHYSICS_STATS does not carry IDLE_MS');
-  assert.match(src, /var PS = global\.Box2dConstants\.PHYSICS_STATS;/, 'the host does not read the stats table');
+  const src = read('src/box2d/physicsHost.js');
+  // CR-20: the slots are box2dConstants.js's one table, which the host imports.
+  assert.equal(PHYSICS_STATS.IDLE_MS, 48, 'PHYSICS_STATS does not carry IDLE_MS');
+  assert.match(src, /var PS = PHYSICS_STATS;/, 'the host does not read the stats table');
   assert.match(src, /_lastFrameEndAt/, 'physics host never stamps its frame end');
   assert.match(src, /PS\.IDLE_MS\]\s*=\s*Math\.max\(0, frameStart - state\._lastFrameEndAt\)/);
 });
@@ -290,7 +283,7 @@ test('every worker publishes its frame meters with detailed stats off', async ()
     w.stepTimeThisFrame = 4.5;
     w.idleTimeThisFrame = 12.5;
     resetWaitMeter();
-    globalThis[WAIT_METER_GLOBAL_KEY].ms += 3;
+    WAIT_METER.ms += 3;
     w.reportFPS();
     assert.deepEqual(
       [w.stats[schema.FPS], w.stats[schema.STEP_MS], w.stats[schema.IDLE_MS], w.stats[schema.WAIT_MS]],

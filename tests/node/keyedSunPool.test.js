@@ -1,6 +1,6 @@
 // DX-ONEPATH (the owner's decision 1 of 2026-12-06): the keyed sun pool has no cap. In Box2D's block its words are not
 // known when the block is reserved (the atlas is not in yet), so once it is the page asks the physics worker for a block
-// of its own (sceneWorkerBootstrap.js placeKeyedSunPool, physicsHostImpl.js reserveEngineBlock's part 'keyedSunPool').
+// of its own (sceneWorkerBootstrap.js placeKeyedSunPool, physicsHost.js reserveEngineBlock's part 'keyedSunPool').
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,7 +12,7 @@ import { installAtlas } from '../helpers/atlas.mjs';
 import { box2dMemoryPages } from '../../src/box2d/box2dMemory.js';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 
-/** A physics worker that answers 'reserveEngineBlock' as physicsHostImpl.js does: the part asked, a byte, or none. */
+/** A physics worker that answers 'reserveEngineBlock' as physicsHost.js does: the part asked, a byte, or none. */
 function fakePhysics(byteOf) {
   const w = new EventTarget();
   w.asked = [];

@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { EVENT_HEADER } from '../../src/box2d/box2dConstants.js';
+import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
 import {
   BOX2D_CONTACT_KIND,
   createContactRingSab,
@@ -23,9 +24,8 @@ const STATIC = 0;
 const DYNAMIC = 1;
 const ALL = 0xffffffff;
 const STATE_CHANNELS = 6; // x, y, rotation, vx, vy, angular velocity
-const apiSource = readFileSync(new URL('../../src/box2d/physicsApi.js', import.meta.url), 'utf8');
 const postSource = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-const hostSource = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+const hostSource = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 
 /** The source of `function <name>(...) { ... }` in a shipped file, braces matched. */
 function functionSource(source, name) {
@@ -43,7 +43,7 @@ function functionSource(source, name) {
 function makeWorld({ maxBodies = 64, awakeReorderInterval = 30 } = {}) {
   const { memory, fn } = instantiateBox2dWasm(['collide_world']);
   const Module = { cwrap: (name) => (...args) => fn(name)(...args), HEAPF32: new Float32Array(memory.buffer) };
-  const { PhysicsWorld } = new Function('Module', `${apiSource}\nreturn createPhysicsApi(Module);`)(Module);
+  const { PhysicsWorld } = createPhysicsApi(Module);
   const world = new PhysicsWorld(0, 10, { lengthUnitsPerMeter: 1, numberOfPhysicsWorkers: 1 });
   world.enableSleeping(true);
   world.setAwakeReorderInterval(awakeReorderInterval);
@@ -245,10 +245,10 @@ test('the final prime publishes the begin events of bodies spawned touching; the
 
 test('the physics host primes once, after the spawns, asking for the contacts (N-318: no loop while logic0 spawns)', () => {
   const asked = [];
-  const global = { weedjsPrime: (final) => asked.push(final) };
+  const weedjsPrime = (final) => asked.push(final);
   const state = { box2dReady: true, box2dAborted: false };
-  const primeOnce = new Function('global', 'state', `${functionSource(hostSource, 'primeOnce')}\nreturn primeOnce;`)(
-    global,
+  const primeOnce = new Function('weedjsPrime', 'state', `${functionSource(hostSource, 'primeOnce')}\nreturn primeOnce;`)(
+    weedjsPrime,
     state,
   );
   primeOnce(true);

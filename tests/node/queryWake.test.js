@@ -2,18 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import '../../src/box2d/box2dQueryAabb.js';
-import '../../src/box2d/box2dOverlapCircle.js';
-import '../../src/box2d/box2dRayCast.js';
-import '../../src/box2d/box2dCastRayAll.js';
-import '../../src/box2d/liquidFunQuery.js';
-import '../../src/box2d/liquidFunExtract.js';
+import * as Box2dQueryAabb from '../../src/box2d/box2dQueryAabb.js';
+import * as Box2dOverlapCircle from '../../src/box2d/box2dOverlapCircle.js';
+import * as Box2dRayCast from '../../src/box2d/box2dRayCast.js';
+import * as Box2dCastRayAll from '../../src/box2d/box2dCastRayAll.js';
+import * as LiquidFunQuery from '../../src/box2d/liquidFunQuery.js';
+import * as LiquidFunExtract from '../../src/box2d/liquidFunExtract.js';
+import { setWakeService } from '../../src/box2d/box2dSyncSlot.js';
 
 // Review N-24 / E-56. Physics answered the sync queries only inside doStep, and
 // only QueryAABB had a wake between steps: a ray batch posted after the step's
 // service point blocked its logic worker until the next frame (16.5 of 16.6 ms
 // on RayVsBox2dBoxIdleScene). Every kind now wakes the host, and a burst no
 // longer waits up to 2 ms inside the step for a request that may not come.
+
+const MODULES = { Box2dQueryAabb, Box2dOverlapCircle, Box2dRayCast, Box2dCastRayAll, LiquidFunQuery, LiquidFunExtract };
 
 const KINDS = [
   { name: 'Box2dQueryAabb', create: 'createQueryAabbSab', bind: 'bindQueryAabbSab', post: (R) => R.box2dQueryAABBAsync(0, 0, 1, 1, new Int32Array(4)), service: (R) => R.servicePendingQuery(() => 0) },
@@ -28,7 +31,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 test('a request on every sync query kind wakes physics', async () => {
   for (const kind of KINDS) {
-    const R = globalThis[kind.name];
+    const R = MODULES[kind.name];
     assert.equal(typeof R.armPendingWake, 'function', `${kind.name} has no armPendingWake`);
     const sab = R[kind.create]();
     R[kind.bind](sab);
@@ -51,7 +54,7 @@ test('a request on every sync query kind wakes physics', async () => {
 
 // How many times one burst, with nothing after its first request, sleeps.
 async function burstSleeps(inWake) {
-  const R = globalThis.Box2dRayCast;
+  const R = Box2dRayCast;
   R.bindRayCastSab(R.createRayCastSab());
   const realWait = Atomics.wait;
   let waits = 0;
@@ -62,11 +65,11 @@ async function burstSleeps(inWake) {
   try {
     const pending = R.box2dCastRayClosestAsync(0, 0, 10, 0);
     await new Promise((r) => setImmediate(r));
-    globalThis.Box2dSyncSlot.setWakeService(inWake);
+    setWakeService(inWake);
     try {
       assert.equal(R.servicePendingRayCastBurst(() => ({ hit: false }), 4), 1);
     } finally {
-      globalThis.Box2dSyncSlot.setWakeService(false);
+      setWakeService(false);
     }
     await pending;
     return waits;
@@ -84,15 +87,14 @@ test('a burst in the host wake only spins; one in the step keeps its wait', asyn
   assert.ok((await burstSleeps(false)) >= 1, 'the step burst no longer waits for the next request');
 });
 
-// The host's wake loop, evaluated alone (as physicsWorkerCount.test.js does)
-// against fake query kinds.
+// The host's wake loop, evaluated alone against fake query kinds: its free names (the query kinds by name, the rings,
+// the step's service calls, the wait meter, the slot's wake flag) are handed in.
 function loadWakeLoop(state, serviceQueries, rings = null, serviceRings = null) {
-  const src = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
   const start = src.indexOf('  var WAKE_KINDS = [');
-  const end = src.indexOf('\n  // timeScale.js sanitizeTimeScale, copied');
-  assert.ok(start > 0 && end > start, 'wake block not found in physicsHostImpl.js');
+  const end = src.indexOf('\n  /** The scene\'s time scale');
+  assert.ok(start > 0 && end > start, 'wake block not found in physicsHost.js');
   const fakes = {};
-  const global = {};
   for (const { name } of KINDS) {
     const fake = { arms: 0, onPending: null, fireOnArm: false };
     fake.armPendingWake = (onPending) => {
@@ -102,16 +104,20 @@ function loadWakeLoop(state, serviceQueries, rings = null, serviceRings = null) 
       return true;
     };
     fakes[name] = fake;
-    global[name] = fake;
   }
-  if (rings) global.Box2dQueryRing = rings;
+  // The host's wait meter (it imports waitMeter.js's WAIT_METER).
+  const waitMeter = { ms: 0 };
   const host = new Function(
-    'global',
+    'QUERY_KINDS',
+    'Box2dQueryRing',
     'state',
-    'globalThis',
+    'weedjsServiceQueries',
+    'weedjsServiceQueryRings',
+    'WAIT_METER',
+    'setWakeService',
     `${src.slice(start, end)}\nreturn { pumpQueryWake: pumpQueryWake, wakeMs: function () { return queryWakeMs; } };`,
-  )(global, state, { weedjsServiceQueries: serviceQueries, weedjsServiceQueryRings: serviceRings });
-  return { host, fakes, global };
+  )(fakes, rings, state, serviceQueries, serviceRings, waitMeter, setWakeService);
+  return { host, fakes, waitMeter };
 }
 
 test('the physics host arms one wake per query kind, once', () => {
@@ -140,14 +146,13 @@ test('a wake counts its own work: the time its bursts spun for the next request 
     const t = performance.now();
     while (performance.now() - t < ms);
   };
-  const { host, fakes, global } = loadWakeLoop({ _inStep: false, box2dReady: true }, () => {
+  const { host, fakes, waitMeter } = loadWakeLoop({ _inStep: false, box2dReady: true }, () => {
     burn(1);
     const t = performance.now();
     burn(8);
     meter.ms += performance.now() - t;
   });
-  meter = global.__weedWaitMeter;
-  assert.ok(meter && meter.ms === 0, 'the wake block did not find or make the shared wait meter');
+  meter = waitMeter;
   host.pumpQueryWake();
   fakes.Box2dRayCast.onPending();
   const ms = host.wakeMs();

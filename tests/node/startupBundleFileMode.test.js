@@ -2,8 +2,9 @@
  * SST-8, the bundle's file mode (scripts/buildBundle.js --files): the page's bundle starts its workers, Box2D and
  * engine.wasm from files in a folder beside it, so the browser can cache them and their compiled code, instead of
  * blobs made from strings on every visit. These run the build's real pieces: the folder writer on a stand-in for
- * webpack's worker output, the generated page entry in a vm with a fake Worker, and the Box2D worker script as a
- * physics worker would run it. The browser smoke (scripts/smokeBundleBrowser.mjs) boots a scene on the built files.
+ * webpack's worker output, the generated page entry in a vm with a fake Worker, and the physics worker's script as the
+ * build writes it (physicsWorkerEntry.test.js runs that script's entry). The browser smoke
+ * (scripts/smokeBundleBrowser.mjs) boots a scene on the built files.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -71,7 +73,7 @@ test('the file mode folder: the worker build as webpack laid it out, Box2D besid
     const out = path.join(tmp, 'files');
     const first = writeFileModeFolder({ prod: true, box2dFileSource: '/* box2d */', workerBuildDir: tmp, outDir: out, engineWasmBytes: FAKE_ENGINE_WASM });
     assert.match(first.dirName, /^prod-[0-9a-f]{10}$/);
-    assert.equal(first.box2dWorkerFile, `${first.dirName}/box2d/box2dWasm.js`);
+    assert.equal(first.box2dWorkerFile, `${first.dirName}/box2d/physicsWorker.js`);
     assert.deepEqual(Object.keys(first.workerFiles), WORKER_NAMES);
 
     for (const name of SCENE_WORKER_NAMES) {
@@ -82,7 +84,9 @@ test('the file mode folder: the worker build as webpack laid it out, Box2D besid
       assert.equal(fs.readFileSync(path.join(out, first.workerFiles[name]), 'utf8'), `/*${name}*/self.onmessage=()=>{};`);
     }
     const folder = path.join(out, first.dirName);
-    assert.equal(fs.readFileSync(path.join(folder, 'box2d', 'box2dWasm.js'), 'utf8'), '/* box2d */');
+    // The physics worker as given, Box2D's glue and wasm beside it: the worker imports the glue from its own folder.
+    assert.equal(fs.readFileSync(path.join(folder, 'box2d', 'physicsWorker.js'), 'utf8'), '/* box2d */');
+    assert.ok(fs.readFileSync(path.join(folder, 'box2d', 'box2dWasm.js')).equals(fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.js'))));
     assert.ok(fs.readFileSync(path.join(folder, 'box2d', 'box2dWasm.wasm')).equals(fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.wasm'))));
 
     // The same files give the same folder; one changed byte, another (a host may cache the old one for good).
@@ -111,7 +115,7 @@ test('a file URL resolves from the bundle folder, and a folder on another origin
     weedFileModeUrl('prod-abc/workers/logicWorker.min.js', folder, 'https://game.test'),
     'https://game.test/dist/files/prod-abc/workers/logicWorker.min.js',
   );
-  assert.equal(weedFileModeUrl('prod-abc/box2d/box2dWasm.js', 'https://cdn.test/x/', ''), 'https://cdn.test/x/prod-abc/box2d/box2dWasm.js');
+  assert.equal(weedFileModeUrl('prod-abc/box2d/physicsWorker.js', 'https://cdn.test/x/', ''), 'https://cdn.test/x/prod-abc/box2d/physicsWorker.js');
   assert.throws(
     () => weedFileModeUrl('prod-abc/workers/logicWorker.min.js', 'https://cdn.test/x/', 'https://game.test'),
     /only from the page's own origin \(https:\/\/game\.test\).*single-file bundle/,
@@ -125,7 +129,7 @@ test('a file URL resolves from the bundle folder, and a folder on another origin
 function runFileModeEntry({ bundleFolderUrl, pageOrigin, folder = 'prod-abc' }) {
   const entry = writeFileModeBundleEntry({
     workerFiles: Object.fromEntries(WORKER_NAMES.map((n) => [n, `${folder}/workers/${n}.min.js`])),
-    box2dWorkerFile: `${folder}/box2d/box2dWasm.js`,
+    box2dWorkerFile: `${folder}/box2d/physicsWorker.js`,
     engineWasmFile: `${folder}/0a1b2c3d4e5f.wasm`,
     audioWorkletSource: '/* worklet */',
     debugUICSS: '',
@@ -263,7 +267,7 @@ test('the file mode entry starts each engine worker on its file beside the bundl
     ),
   );
   assert.throws(() => WEED.createWorker('nope'), /Unknown worker: nope/);
-  assert.equal(WEED.getBox2dWorkerUrl(), 'https://game.test/dist/files/prod-abc/box2d/box2dWasm.js');
+  assert.equal(WEED.getBox2dWorkerUrl(), 'https://game.test/dist/files/prod-abc/box2d/physicsWorker.js');
   assert.equal(WEED.EngineWasmUrl, 'https://game.test/dist/files/prod-abc/0a1b2c3d4e5f.wasm');
 });
 
@@ -303,7 +307,7 @@ test("the scene's asset workers (atlas, tilemap) start from the file mode bundle
   );
 });
 
-test("the engine's physics worker starts on the file mode's Box2D file, its memory size in its name", () => {
+test("the engine's physics worker starts on the file mode's physics worker file (classic, webpack's), its memory size in its name", () => {
   const { WEED } = runFileModeEntry({ bundleFolderUrl: 'https://game.test/dist/files/', pageOrigin: 'https://game.test' });
   const OriginalWorker = globalThis.Worker;
   const hadWindow = 'window' in globalThis;
@@ -323,116 +327,56 @@ test("the engine's physics worker starts on the file mode's Box2D file, its memo
     else delete globalThis.window;
   }
   assert.deepEqual(created, [
-    { url: 'https://game.test/dist/files/prod-abc/box2d/box2dWasm.js', options: { name: 'physics pages=1024 mb=64' } },
+    { url: 'https://game.test/dist/files/prod-abc/box2d/physicsWorker.js', options: { name: 'physics pages=1024 mb=64' } },
   ]);
 });
 
-/**
- * The Box2D worker script run as the browser runs it in a worker at `scriptUrl` (the glue, the pre-js that sizes its
- * memory, the preamble that hands the embedded siblings to importScripts), up to the wasm load: fetch, importScripts,
- * blobs and WebAssembly are fakes that record what they were asked for.
- */
-function runBox2dWorkerScript(source, { workerName, scriptUrl }) {
-  const calls = { fetch: [], instantiateStreaming: 0, instantiate: 0, importScripts: [], workers: [] };
-  const blobs = new Map();
-  class FakeMemory {
-    constructor(descriptor) {
-      this.descriptor = { ...descriptor };
-    }
-  }
-  const webAssembly = Object.create(WebAssembly);
-  webAssembly.Memory = FakeMemory;
-  webAssembly.instantiateStreaming = () => {
-    calls.instantiateStreaming++;
-    return new Promise(() => {});
-  };
-  webAssembly.instantiate = () => {
-    calls.instantiate++;
-    return new Promise(() => {});
-  };
-  class FakeURL extends URL {
-    static createObjectURL(blob) {
-      const url = `blob:https://game.test/${blobs.size}`;
-      blobs.set(url, blob.text);
-      return url;
-    }
-  }
-  const context = vm.createContext({
-    name: workerName,
-    location: { href: scriptUrl },
-    WorkerGlobalScope: function WorkerGlobalScope() {},
-    WebAssembly: webAssembly,
-    URL: FakeURL,
-    // A real Blob (the single-file script inflates its wasm through one), its text kept for importScripts.
-    Blob: class extends Blob {
-      constructor(parts, options) {
-        super(parts, options);
-        this.text = parts.every((p) => typeof p === 'string') ? parts.join('') : null;
-      }
-    },
-    atob,
-    Response,
-    DecompressionStream,
-    fetch: (url) => {
-      calls.fetch.push(String(url));
-      return new Promise(() => {});
-    },
-    importScripts: (...urls) => calls.importScripts.push(...urls.map((u) => blobs.get(u) ?? u)),
-    Worker: class {
-      constructor(url) {
-        calls.workers.push(url);
-      }
-    },
-    console: { log() {}, warn() {}, error() {} },
-    setTimeout,
-    clearTimeout,
-    performance,
-    navigator: { hardwareConcurrency: 4 },
-    TextDecoder,
-    addEventListener() {},
-  });
-  context.self = context;
-  context.globalThis = context;
-  vm.runInContext(source, context);
-  return { calls, context };
+/** A pass folder as webpack.config.js writes it, with only the physics worker's build in it. */
+function fakePhysicsPass(dir, workerCode) {
+  fs.mkdirSync(path.join(dir, 'workers'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'workers', 'physicsWorker.min.js'), workerCode);
+  return dir;
 }
 
-const SCRIPT_URL = 'https://game.test/dist/files/prod-abc/box2d/box2dWasm.js';
+const PHYSICS_WORKER_CODE = '/*physicsWorker*/self.onmessage=()=>{};';
 
-test('the file mode Box2D worker streams box2dWasm.wasm from beside it and loads its siblings from the script', () => {
-  const { calls } = runBox2dWorkerScript(buildBox2dWorkerSource({ embedWasm: false }), {
-    workerName: 'physics pages=256 mb=16',
-    scriptUrl: SCRIPT_URL,
-  });
-  assert.deepEqual(calls.fetch, ['https://game.test/dist/files/prod-abc/box2d/box2dWasm.wasm']);
-  assert.equal(calls.instantiateStreaming, 1);
-  assert.equal(calls.instantiate, 0);
-  // weedjsPost.js and physicsHostImpl.js, from the script's own strings (blobs), not one request each.
-  assert.deepEqual(calls.importScripts, [
-    fs.readFileSync(path.join(BOX2D_DIR, 'weedjsPost.js'), 'utf8'),
-    fs.readFileSync(path.join(BOX2D_DIR, 'physicsHostImpl.js'), 'utf8'),
-  ]);
+test('the file mode physics worker is webpack\'s build as it is: the glue and its wasm come from beside it', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'weed-physics-pass-'));
+  try {
+    assert.equal(buildBox2dWorkerSource({ passDir: fakePhysicsPass(tmp, PHYSICS_WORKER_CODE), embedWasm: false }), PHYSICS_WORKER_CODE);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
-test('the single-file Box2D worker inflates its embedded wasm and fetches nothing', () => {
-  const { calls, context } = runBox2dWorkerScript(buildBox2dWorkerSource(), {
-    workerName: 'physics pages=256 mb=16',
-    scriptUrl: 'blob:https://game.test/box2d',
-  });
-  assert.deepEqual(calls.fetch, []);
-  assert.equal(calls.instantiateStreaming, 0);
-  assert.equal(typeof context.Module.instantiateWasm, 'function');
-  assert.equal(calls.importScripts.length, 2);
+test('the single-file physics worker carries the glue\'s text and the gzipped wasm in front of webpack\'s build', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'weed-physics-pass-'));
+  const log = console.log;
+  console.log = () => {};
+  let source;
+  try {
+    source = buildBox2dWorkerSource({ passDir: fakePhysicsPass(tmp, PHYSICS_WORKER_CODE) });
+  } finally {
+    console.log = log;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  assert.ok(source.endsWith(`\n${PHYSICS_WORKER_CODE}`), 'the worker\'s code comes last, whole');
+  // What the worker's entry reads (self.__weedBox2dGlue, self.__weedBox2dWasm): run in a worker scope, they are its globals.
+  const scope = vm.createContext({ self: null, onmessage: null });
+  scope.self = scope;
+  vm.runInContext(source, scope);
+  assert.equal(scope.__weedBox2dGlue, fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.js'), 'utf8'));
+  assert.ok(zlib.gunzipSync(Buffer.from(scope.__weedBox2dWasm, 'base64')).equals(fs.readFileSync(path.join(BOX2D_DIR, 'box2dWasm.wasm'))));
+  assert.equal(typeof scope.onmessage, 'function', 'and the worker\'s code ran after them');
 });
 
-test("the file mode Box2D worker's pthread helpers load no sibling and no wasm (they receive the module)", () => {
-  const { calls } = runBox2dWorkerScript(buildBox2dWorkerSource({ embedWasm: false }), {
-    workerName: 'em-pthread',
-    scriptUrl: SCRIPT_URL,
-  });
-  assert.deepEqual(calls.fetch, []);
-  assert.deepEqual(calls.importScripts, []);
-  assert.equal(calls.instantiateStreaming, 0);
+test('a pass folder without the physics worker\'s build stops the bundle', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'weed-physics-pass-'));
+  try {
+    assert.throws(() => buildBox2dWorkerSource({ passDir: tmp, embedWasm: false }), /physicsWorker\.min\.js/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 // LW-5: the bundle starts a scene's workers by name, so every kind the bootstrap makes is a webpack entry and a bundle

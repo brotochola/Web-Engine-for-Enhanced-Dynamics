@@ -1,37 +1,117 @@
-// Classic physics host — Scene's workers.physics IS box2dWasm + weedjsPost + this file.
-// Speak Weed protocol (init/start/…) and call weedjsDoStep in-process (no nest Atomics).
-// Loaded only when wired as the physics worker (B2); skip on em-pthread pool threads.
-//
-// ponytail: classic SoA bind mirrors Component.initializeArrays schemas — keep in sync
-// with Transform / RigidBody / Collider ARRAY_SCHEMA (upgrade: shared classic schema module).
+// The physics host: the physics worker's entry (physicsWorker.js) starts it. It speaks Weed's protocol (init/start/…)
+// and calls weedjsPost.js's step in-process (no nested Atomics). Box2D's pthreads never load it: they run the glue alone.
+// It binds the engine's blocks with the engine's own layouts (the components' columns, the joint, fixture and chain pools,
+// LiquidFun's buffers, the frame clock and totals), each imported from a module that imports nothing heavy.
 
-(function (global) {
-  if (typeof self !== 'undefined' && self.name === 'em-pthread') {
-    return;
-  }
-  if (typeof weedjsEnableHostMode !== 'function' || typeof weedjsDoStep !== 'function') {
-    console.error('[physics_host] weedjs host APIs missing — load after weedjsPost.js');
-    return;
-  }
+import * as Box2dCommandRing from './box2dCommandRing.js';
+import * as Box2dContactRing from './box2dContactRing.js';
+import * as Box2dContactHitRing from './box2dContactHitRing.js';
+import * as Box2dJointBreakRing from './box2dJointBreakRing.js';
+import * as Box2dMovedBodies from './box2dMovedBodies.js';
+import * as Box2dQueryAabb from './box2dQueryAabb.js';
+import * as Box2dOverlapCircle from './box2dOverlapCircle.js';
+import * as Box2dRayCast from './box2dRayCast.js';
+import * as Box2dCastRayAll from './box2dCastRayAll.js';
+import * as LiquidFunQuery from './liquidFunQuery.js';
+import * as LiquidFunExtract from './liquidFunExtract.js';
+import * as LiquidFunUserDataList from './liquidFunUserDataList.js';
+import * as Box2dQueryRing from './box2dQueryRingCore.js';
+import { setWakeService } from './box2dSyncSlot.js';
+import { PHYSICS_STATS } from './box2dConstants.js';
+import { PHYSICS_SIM_DEFAULTS, stepSpinPays, validatePhysicsConfig } from './physicsConfig.js';
+import { createWeedjsPost } from './weedjsPost.js';
+import { WAIT_METER } from '../util/waitMeter.js';
+import { TIME_ORIGIN, bindFrameClock, stampStep } from '../util/frameClock.js';
+import { addFrame, bindFrameTotals } from '../util/frameTotals.js';
+import { sanitizeTimeScale } from '../core/timeScale.js';
+import { delayTo, nextFixedDeadline } from '../util/fixedRate.js';
+import { laySchema, schemaEntry } from '../util/schemaLayout.js';
+import { TRANSFORM_COLUMNS, bindLinkRegion } from '../components/transformLayout.js';
+import { RIGID_BODY_COLUMNS } from '../components/rigidBodyLayout.js';
+import { COLLIDER_COLUMNS } from '../components/colliderLayout.js';
+import { layJoints } from '../core/jointLayout.js';
+import { layColliderFixtures } from '../core/colliderFixtureLayout.js';
+import { layChainPoints } from '../core/chainPointsLayout.js';
+import { bindLiquidFunRender } from '../render/liquidFunRender.js';
+import { bindLiquidFunGroups } from '../util/liquidFunGroups.js';
 
-  weedjsEnableHostMode();
+/** A component's columns in `buffer` from `byte`, laid out as Component.initializeArrays lays them (laySchema). */
+function bindColumns(buffer, count, columns, byte) {
+  var views = {};
+  laySchema(columns, schemaEntry, count, byte | 0, buffer, function (name, view) {
+    views[name] = view;
+  });
+  return views;
+}
 
-  var MAX_POLYGON_VERTICES = 8;
+/**
+ * The component blocks physics reads, where the scene laid them (componentData, each at its componentDataByte):
+ * Transform's columns, its parent column at the scene's entity id width (16 or 32), and its link region after them;
+ * RigidBody's and Collider's columns. The layouts are the components' own (transformLayout.js, rigidBodyLayout.js,
+ * colliderLayout.js).
+ * @param {{ Transform: ArrayBufferLike, RigidBody: ArrayBufferLike, Collider: ArrayBufferLike }} componentData
+ * @param {{ Transform?: number, RigidBody?: number, Collider?: number }} componentByte
+ * @param {number} count the scene's entities
+ * @param {number} entityIdWidth 16 or 32
+ */
+export function bindPhysicsComponents(componentData, componentByte, count, entityIdWidth) {
+  var transformColumns = entityIdWidth === 32
+    ? Object.assign({}, TRANSFORM_COLUMNS, { parent: { type: Uint32Array, entityId: true } })
+    : TRANSFORM_COLUMNS;
+  var transformByte = componentByte.Transform | 0;
+  return {
+    transform: bindColumns(componentData.Transform, count, transformColumns, transformByte),
+    transformLinks: bindLinkRegion(
+      componentData.Transform,
+      count,
+      transformByte,
+      laySchema(transformColumns, schemaEntry, count, 0, null, null),
+    ),
+    rigidBody: bindColumns(componentData.RigidBody, count, RIGID_BODY_COLUMNS, componentByte.RigidBody | 0),
+    collider: bindColumns(componentData.Collider, count, COLLIDER_COLUMNS, componentByte.Collider | 0),
+  };
+}
+
+/**
+ * Starts the host: its message handler at once, Box2D's module when the glue's factory comes.
+ * @param {Promise<Function>} box2dFactory the glue's default export (createBox2dModule)
+ * @param {object} Module the module's settings so far (the single-file bundle's instantiateWasm); the host adds its
+ *   memory, its abort handler and the step's hooks, and the factory fills it
+ * @param {Array} entryMarks the entry's load marks ([name, ms, …])
+ */
+export function startPhysicsHost(box2dFactory, Module, entryMarks) {
+  // The query kinds woken between steps (review N-24), by name.
+  var QUERY_KINDS = {
+    Box2dQueryAabb: Box2dQueryAabb,
+    Box2dOverlapCircle: Box2dOverlapCircle,
+    Box2dRayCast: Box2dRayCast,
+    Box2dCastRayAll: Box2dCastRayAll,
+    LiquidFunQuery: LiquidFunQuery,
+    LiquidFunExtract: LiquidFunExtract,
+  };
+  var post = createWeedjsPost(Module);
+  var weedjsDoStep = post.weedjsDoStep;
+  var weedjsPrime = post.weedjsPrime;
+  var weedjsSyncPaused = post.weedjsSyncPaused;
+  var weedjsServiceQueries = post.weedjsServiceQueries;
+  var weedjsServiceQueryRings = post.weedjsServiceQueryRings;
+  var weedjsWhenModuleReady = post.weedjsWhenModuleReady;
+  var weedjsHandleInit = post.weedjsHandleInit;
+  var weedjsApplyConfig = post.weedjsApplyConfig;
+  var weedjsSnapshotLiquidFun = post.weedjsSnapshotLiquidFun;
+  var weedjsRestoreLiquidFun = post.weedjsRestoreLiquidFun;
+
   // SST-15: the prime before the start ('prime'): the spawned world's bodies and, with final, its contacts (weedjsPost.js
   // weedjsPrime). N-318: once, after the spawns. SST-18 primed every millisecond while logic0 spawned, reading spawns
   // while they were written, and a scene's two runs no longer matched (the lockstep gate's balls and liquidfun).
   function primeOnce(final) {
-    if (state.box2dReady && !state.box2dAborted && typeof global.weedjsPrime === 'function') {
-      global.weedjsPrime(final === true);
+    if (state.box2dReady && !state.box2dAborted) {
+      weedjsPrime(final === true);
     }
   }
-  // This realm's time origin, read once (N-158: each read of performance.timeOrigin makes a heap number in Chrome).
-  var TIME_ORIGIN = typeof performance.timeOrigin === 'number' ? performance.timeOrigin : 0;
-  // SST-0 / SST-12: this worker's load marks, on the clock every thread shares (a classic script cannot import
-  // src/util/loadMarks.js): posted with the engine block's answer and with the ready message.
-  // weedjsPost.js starts the list (the worker's origin, its own start, its siblings loaded).
-  var loadMarks = (global.__weedPhysicsLoadMarks || []).concat('host evaluated', TIME_ORIGIN + performance.now());
-  global.__weedPhysicsLoadMarks = null;
+  // SST-0 / SST-12: this worker's load marks, on the clock every thread shares: posted with the engine block's answer
+  // and with the ready message. The entry starts the list (the worker's origin, its own marks).
+  var loadMarks = entryMarks.concat('host started', TIME_ORIGIN + performance.now());
   function loadMark(name) {
     loadMarks.push(name, TIME_ORIGIN + performance.now());
   }
@@ -41,501 +121,18 @@
     return out;
   }
 
-  // Defaults and the validator: physicsConfigImpl.js, loaded by weedjsPost.js (N-15).
-  var PhysicsConfig = global.WeedPhysicsConfig;
-  var PHYSICS_DEFAULTS = PhysicsConfig.PHYSICS_SIM_DEFAULTS;
-  var validatePhysicsConfig = PhysicsConfig.validatePhysicsConfig;
+  // Defaults and the validator: physicsConfig.js (N-15).
+  var PHYSICS_DEFAULTS = PHYSICS_SIM_DEFAULTS;
 
-  // The stats slots (box2dConstantsImpl.js, which weedjsPost.js loaded: CR-20). The host writes FPS, STEP_MS, MSG_MS,
+  // The stats slots (box2dConstants.js: CR-20). The host writes FPS, STEP_MS, MSG_MS,
   // WAIT_MS and IDLE_MS (E-01: it is not an AbstractWorker) and QUERY_WAKE_MS (E-56).
-  var PS = global.Box2dConstants.PHYSICS_STATS;
+  var PS = PHYSICS_STATS;
 
-  // M4: blocked-on-sibling ms inside the step. The query IIFEs (bursts waiting
-  // for the next logic query) add to this shared object; the step resets it.
-  var WAIT_METER = global.__weedWaitMeter || (global.__weedWaitMeter = { ms: 0 });
+  // M4: blocked-on-sibling ms inside the step: the query bursts waiting for the next logic query add to this thread's
+  // meter (src/util/waitMeter.js WAIT_METER); the step resets it.
 
-  // E-24. src/util/frameClock.js stampStep, copied: a classic script cannot
-  // import it. tests/node/frameClock.test.js runs this copy against stampStep
-  // and compares the buffers byte for byte.
-  var FC_HEADER = 32;
-  var FC_SLOT = 32;
-  var FC_SEQ = 4;
-  var FC_GEN = 5;
-
-  // src/util/memoryFence.js's word (N-452), copied.
-  var fcFence = new Int32Array(typeof SharedArrayBuffer === 'function' ? new SharedArrayBuffer(4) : new ArrayBuffer(4));
-
-  function fcReadGen(i32) {
-    var gen = 0;
-    for (var spin = 0; spin < 8; spin++) {
-      var s1 = Atomics.load(i32, FC_SEQ);
-      if (s1 & 1) continue;
-      gen = Atomics.load(i32, FC_GEN);
-      var s2 = Atomics.load(i32, FC_SEQ);
-      if (s1 === s2 && (s2 & 1) === 0) return gen;
-    }
-    return Atomics.load(i32, FC_GEN);
-  }
-
-  function fcStamp(state, startAbs, endAbs) {
-    if (!state.fcI32 || !(startAbs > 0) || !(endAbs >= startAbs)) return;
-    var slot = state.fcSlot;
-    if (slot < 0) return;
-    var i32 = state.fcI32;
-    var f64 = state.fcF64;
-    var gen = fcReadGen(i32);
-    var i32Base = (FC_HEADER + slot * FC_SLOT) >> 2;
-    var f64Base = (FC_HEADER + slot * FC_SLOT) >> 3;
-    Atomics.add(i32, i32Base + 5, 1);
-    Atomics.add(fcFence, 0, 0);
-    f64[f64Base] = startAbs;
-    f64[f64Base + 1] = endAbs;
-    Atomics.store(i32, i32Base + 4, gen);
-    Atomics.add(i32, i32Base + 5, 1);
-  }
-
-  // src/util/frameTotals.js addFrame, copied for the same reason. tests/node/frameTotals.test.js
-  // runs this copy against addFrame and compares the buffers byte for byte.
-  var FT_HEADER = 64;
-  var FT_BINS = 1024;
-  var FT_SLOT = FT_HEADER + FT_BINS * 4;
-  var ftFence = new Int32Array(typeof SharedArrayBuffer === 'function' ? new SharedArrayBuffer(4) : new ArrayBuffer(4));
-
-  function ftAdd(state, stepMs, waitMs, extraMs) {
-    var slot = state.fcSlot;
-    if (!state.ftI32 || slot < 0 || !(stepMs >= 0)) return;
-    var i32 = state.ftI32;
-    var f64 = state.ftF64;
-    var f0 = (slot * FT_SLOT) >> 3;
-    var seq = (slot * FT_SLOT) >> 2;
-    var work = waitMs > 0 ? stepMs - waitMs : stepMs;
-    var bin = work > 0 ? (work * 8) | 0 : 0;
-    if (bin >= FT_BINS) bin = FT_BINS - 1;
-    Atomics.add(i32, seq, 1);
-    Atomics.add(ftFence, 0, 0);
-    f64[f0 + 1] += 1;
-    f64[f0 + 2] += stepMs;
-    if (waitMs > 0) f64[f0 + 3] += waitMs;
-    if (extraMs > 0) f64[f0 + 4] += extraMs;
-    state.ftU32[((slot * FT_SLOT + FT_HEADER) >> 2) + bin]++;
-    Atomics.add(i32, seq, 1);
-  }
-
-  // Mirrors Transform / RigidBody ARRAY_SCHEMA (pose/vel/sleeping/speed = HEAP only).
-  var TRANSFORM_SCHEMA = {
-    active: Uint8Array,
-    entityType: Uint8Array,
-    // DX-PARENT: an EntityIdArray, Uint32Array at an id width of 32 (transformSchema).
-    parent: Uint16Array,
-    localX: Float32Array,
-    localY: Float32Array,
-    localRotation: Float32Array,
-    // DX-WORLD3D: the height (appended: this block is bound by hand).
-    z: Float32Array,
-    localZ: Float32Array,
-  };
-
-  // transform-links-start (tests/node/transformParent.test.js binds this block against Transform's own layout)
-  // DX-PARENT: Transform's columns, its parent column at the scene's entity id width, and after them its link region
-  // (src/components/transform.js linkRegionLayout, by hand: a classic script cannot import it).
-  var LINK_WORDS = 8;
-  var LINK_ORPHAN_CAP = 1024;
-
-  /** TRANSFORM_SCHEMA with its parent column for an entity id width of 16 or 32. */
-  function transformSchema(entityIdWidth) {
-    if (entityIdWidth !== 32) return TRANSFORM_SCHEMA;
-    var wide = Object.assign({}, TRANSFORM_SCHEMA);
-    wide.parent = Uint32Array;
-    return wide;
-  }
-
-  /** The bytes a schema of plain column types takes for `count` entities (Component.getBufferSize). */
-  function plainSchemaBytes(count, schema) {
-    var offset = 0;
-    var names = Object.keys(schema);
-    for (var i = 0; i < names.length; i++) {
-      var bytesPerElement = schema[names[i]].BYTES_PER_ELEMENT;
-      var remainder = offset % bytesPerElement;
-      if (remainder !== 0) offset += bytesPerElement - remainder;
-      offset += count * bytesPerElement;
-    }
-    return offset;
-  }
-
-  /** Transform's link region in `buffer`, for its block at `byte` laid out by `schema`. */
-  function bindTransformLinks(buffer, count, byte, schema) {
-    var n = count | 0;
-    var at = (byte | 0) + ((plainSchemaBytes(n, schema) + 7) & ~7);
-    var parentLife = at + LINK_WORDS * 4;
-    var list = parentLife + n * 4;
-    var orphans = list + n * 4;
-    // DX-PARENTTREE: each entity's life, appended after the orphan ring.
-    var life = orphans + LINK_ORPHAN_CAP * 4;
-    return {
-      words: new Int32Array(buffer, at, LINK_WORDS),
-      parentLife: new Int32Array(buffer, parentLife, n),
-      list: new Int32Array(buffer, list, n),
-      orphans: new Int32Array(buffer, orphans, LINK_ORPHAN_CAP),
-      life: new Int32Array(buffer, life, n),
-    };
-  }
-  // transform-links-end
-
-  var RIGIDBODY_SCHEMA = {
-    active: Uint8Array,
-    static: Uint8Array,
-    ax: Float32Array,
-    ay: Float32Array,
-    px: Float32Array,
-    py: Float32Array,
-    pRotation: Float32Array,
-    angularAccel: Float32Array,
-    mass: Float32Array,
-    invMass: Float32Array,
-    inertia: Float32Array,
-    invInertia: Float32Array,
-    linearDamping: Float32Array,
-    angularDamping: Float32Array,
-    fixedRotation: Uint8Array,
-    // E-353: no speed column: RigidBody.speed is Box2D's state channel (STATE_CHANNELS.SPEED).
-    sleepThreshold: Float32Array,
-    // DX-KINEMATIC, appended.
-    kinematic: Uint8Array,
-  };
-
-  var COLLIDER_SCHEMA = {
-    active: Uint8Array,
-    shapeType: Uint8Array,
-    offsetX: Float32Array,
-    offsetY: Float32Array,
-    radius: Float32Array,
-    width: Float32Array,
-    height: Float32Array,
-    isTrigger: Uint8Array,
-    collisionLayer: Uint8Array,
-    collisionMask: Uint32Array,
-    collisionGroupIndex: Int32Array,
-    friction: Float32Array,
-    restitution: Float32Array,
-    enableHitEvents: Uint8Array,
-    visualRange: Float32Array,
-    polyCount: Uint8Array,
-    polyCentroidX: Float32Array,
-    polyCentroidY: Float32Array,
-    polyVertexX: { type: Float32Array, length: MAX_POLYGON_VERTICES },
-    polyVertexY: { type: Float32Array, length: MAX_POLYGON_VERTICES },
-    polyNormalX: { type: Float32Array, length: MAX_POLYGON_VERTICES },
-    polyNormalY: { type: Float32Array, length: MAX_POLYGON_VERTICES },
-    // Append-only tail — must match Collider.ARRAY_SCHEMA or fixtureCount binds at the wrong offset.
-    layerMask: Uint16Array,
-    feedBits: Uint8Array,
-    fixtureCount: Uint16Array,
-  };
-
-  // Mirrors src/render/liquidFunRender.js bindLiquidFunRender (nested classic
-  // worker - no ESM import). Layout must stay identical to that file.
-  function bindLiquidFunRenderViews(sab, maxCount, byte) {
-    var n = maxCount | 0;
-    var at = byte | 0;
-    var off = at + 8;
-    var count = new Int32Array(sab, at, 1);
-    var staticsEpoch = new Int32Array(sab, at + 4, 1);
-    var x = new Float32Array(sab, off, n);
-    off += n * 4;
-    var y = new Float32Array(sab, off, n);
-    off += n * 4;
-    var scaleX = new Float32Array(sab, off, n);
-    off += n * 4;
-    var scaleY = new Float32Array(sab, off, n);
-    off += n * 4;
-    var rotC = new Float32Array(sab, off, n);
-    off += n * 4;
-    var rotS = new Float32Array(sab, off, n);
-    off += n * 4;
-    var alpha = new Float32Array(sab, off, n);
-    off += n * 4;
-    var px = new Float32Array(sab, off, n);
-    off += n * 4;
-    var py = new Float32Array(sab, off, n);
-    off += n * 4;
-    var tint = new Uint32Array(sab, off, n);
-    off += n * 4;
-    var textureId = new Uint16Array(sab, off, n);
-    off += n * 2;
-    off = at + ((off - at + 3) & ~3);
-    var baseAlpha = new Float32Array(sab, off, n);
-    off += n * 4;
-    var layerMask = new Uint16Array(sab, off, n);
-    off += n * 2;
-    var reorders = new Int32Array(sab, at + ((off - at + 3) & ~3), 1);
-    return {
-      count: count,
-      staticsEpoch: staticsEpoch,
-      x: x,
-      y: y,
-      scaleX: scaleX,
-      scaleY: scaleY,
-      rotC: rotC,
-      rotS: rotS,
-      alpha: alpha,
-      px: px,
-      py: py,
-      tint: tint,
-      textureId: textureId,
-      baseAlpha: baseAlpha,
-      layerMask: layerMask,
-      reorders: reorders,
-    };
-  }
-
-  // Mirrors src/util/liquidFunGroups.js bindLiquidFunGroups.
-  function bindLiquidFunGroupsViews(sab, maxGroups) {
-    var n = maxGroups | 0;
-    var off = 0;
-    var count = new Int32Array(sab, off, 1);
-    off += 4;
-    var id = new Int32Array(sab, off, n);
-    off += n * 4;
-    var particleCount = new Int32Array(sab, off, n);
-    off += n * 4;
-    var firstIndex = new Int32Array(sab, off, n);
-    off += n * 4;
-    var lastIndex = new Int32Array(sab, off, n);
-    off += n * 4;
-    var groupFlags = new Int32Array(sab, off, n);
-    off += n * 4;
-    var viscousScale = new Float32Array(sab, off, n);
-    off += n * 4;
-    var x = new Float32Array(sab, off, n);
-    off += n * 4;
-    var y = new Float32Array(sab, off, n);
-    off += n * 4;
-    var vx = new Float32Array(sab, off, n);
-    off += n * 4;
-    var vy = new Float32Array(sab, off, n);
-    off += n * 4;
-    var angularVelocity = new Float32Array(sab, off, n);
-    off += n * 4;
-    var angle = new Float32Array(sab, off, n);
-    off += n * 4;
-    var lightIntensity = new Float32Array(sab, off, n);
-    off += n * 4;
-    var sqrtLightIntensity = new Float32Array(sab, off, n);
-    return {
-      count: count,
-      id: id,
-      particleCount: particleCount,
-      firstIndex: firstIndex,
-      lastIndex: lastIndex,
-      groupFlags: groupFlags,
-      viscousScale: viscousScale,
-      x: x,
-      y: y,
-      vx: vx,
-      vy: vy,
-      angularVelocity: angularVelocity,
-      angle: angle,
-      lightIntensity: lightIntensity,
-      sqrtLightIntensity: sqrtLightIntensity,
-      maxGroups: n,
-    };
-  }
-
-  function schemaEntry(typeOrSpec) {
-    if (typeOrSpec && typeof typeOrSpec === 'object' && typeOrSpec.type) {
-      return { type: typeOrSpec.type, length: typeOrSpec.length | 0 || 1 };
-    }
-    return { type: typeOrSpec, length: 1 };
-  }
-
-  // byte: where the block starts in buffer (a region of Box2D's block, Phase 4; 64-aligned, so each field
-  // aligns as it does from 0), as the components' initializeArrays take it.
-  function bindSchema(buffer, count, schema, byte) {
-    var views = {};
-    var offset = byte | 0;
-    var names = Object.keys(schema);
-    for (var i = 0; i < names.length; i++) {
-      var name = names[i];
-      var entry = schemaEntry(schema[name]);
-      var type = entry.type;
-      var elements = count * entry.length;
-      var bytesPerElement = type.BYTES_PER_ELEMENT;
-      var remainder = offset % bytesPerElement;
-      if (remainder !== 0) {
-        offset += bytesPerElement - remainder;
-      }
-      views[name] = new type(buffer, offset, elements);
-      offset += elements * bytesPerElement;
-    }
-    return views;
-  }
-
-  function bindJointViews(buffer, maxJoints, entityIdWidth) {
-    var n = maxJoints;
-    var offset = 0;
-    var align4 = function (o) {
-      return Math.ceil(o / 4) * 4;
-    };
-    var wide = (entityIdWidth | 0) === 32;
-    var type = new Uint8Array(buffer, offset, n);
-    offset = align4(offset + n);
-    var pairs = null;
-    var entityA = null;
-    var entityB = null;
-    if (wide) {
-      entityA = new Uint32Array(buffer, offset, n);
-      offset += n * 4;
-      entityB = new Uint32Array(buffer, offset, n);
-      offset += n * 4;
-    } else {
-      pairs = new Uint32Array(buffer, offset, n);
-      offset += n * 4;
-    }
-    var localAnchorAX = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var localAnchorAY = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var localAnchorBX = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var localAnchorBY = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var forceThreshold = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var torqueThreshold = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var active = new Uint8Array(buffer, offset, n);
-    offset = align4(offset + n);
-    var length = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var enableSpring = new Uint8Array(buffer, offset, n);
-    offset = align4(offset + n);
-    var hertz = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var dampingRatio = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var enableLimit = new Uint8Array(buffer, offset, n);
-    offset = align4(offset + n);
-    var lowerAngle = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var upperAngle = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var enableMotor = new Uint8Array(buffer, offset, n);
-    offset = align4(offset + n);
-    var motorSpeed = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var maxMotorTorque = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var linearHertz = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var angularHertz = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var linearDampingRatio = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var angularDampingRatio = new Float32Array(buffer, offset, n);
-    offset += n * 4;
-    var activeIndices = new Uint16Array(buffer, offset, n);
-    offset += n * 2;
-    offset += n * 2; // activeIndexPositions
-    var activeCount = new Int32Array(buffer, offset, 1);
-    offset += 8; // and activeListLock
-    var revision = new Uint32Array(buffer, offset, n);
-    return {
-      type: type,
-      pairs: pairs,
-      entityA: entityA,
-      entityB: entityB,
-      localAnchorAX: localAnchorAX,
-      localAnchorAY: localAnchorAY,
-      localAnchorBX: localAnchorBX,
-      localAnchorBY: localAnchorBY,
-      forceThreshold: forceThreshold,
-      torqueThreshold: torqueThreshold,
-      active: active,
-      length: length,
-      enableSpring: enableSpring,
-      hertz: hertz,
-      dampingRatio: dampingRatio,
-      enableLimit: enableLimit,
-      lowerAngle: lowerAngle,
-      upperAngle: upperAngle,
-      enableMotor: enableMotor,
-      motorSpeed: motorSpeed,
-      maxMotorTorque: maxMotorTorque,
-      linearHertz: linearHertz,
-      angularHertz: angularHertz,
-      linearDampingRatio: linearDampingRatio,
-      angularDampingRatio: angularDampingRatio,
-      activeIndices: activeIndices,
-      activeCount: activeCount,
-      revision: revision,
-    };
-  }
-
-  // Mirrors ColliderFixture.initializeArrays
-  function bindFixtureViews(buffer, maxFixtures, entityCount, entityIdWidth, byteOffset) {
-    var n = maxFixtures | 0;
-    var e = entityCount | 0;
-    var V = MAX_POLYGON_VERTICES;
-    var offset = byteOffset | 0;
-    var align4 = function (o) {
-      return Math.ceil(o / 4) * 4;
-    };
-    var active = new Uint8Array(buffer, offset, n);
-    offset = align4(offset + n);
-    var idBytes = (entityIdWidth | 0) === 32 ? 4 : 2;
-    var entity =
-      idBytes === 4
-        ? new Uint32Array(buffer, offset, n)
-        : new Uint16Array(buffer, offset, n);
-    offset += n * idBytes;
-    var next = new Uint16Array(buffer, offset, n);
-    offset += n * 2;
-    var vertCount = new Uint8Array(buffer, offset, n);
-    offset = align4(offset + n);
-    var vertexX = new Float32Array(buffer, offset, n * V);
-    offset += n * V * 4;
-    var vertexY = new Float32Array(buffer, offset, n * V);
-    offset += n * V * 4;
-    var normalX = new Float32Array(buffer, offset, n * V);
-    offset += n * V * 4;
-    var normalY = new Float32Array(buffer, offset, n * V);
-    offset += n * V * 4;
-    offset = align4(offset);
-    var head = e > 0 ? new Uint16Array(buffer, offset, e) : null;
-    offset += e * 2;
-    offset = align4(offset);
-    var revision = new Uint32Array(buffer, offset, 1);
-    return {
-      active: active,
-      entity: entity,
-      next: next,
-      vertCount: vertCount,
-      vertexX: vertexX,
-      vertexY: vertexY,
-      normalX: normalX,
-      normalY: normalY,
-      head: head,
-      revision: revision,
-    };
-  }
-
-  // Mirrors ChainPoints.initializeArrays. Physics only reads xy/begin/count/loop.
-  function bindChainViews(buffer, maxPoints, entityCount, byteOffset) {
-    var n = maxPoints | 0;
-    var e = entityCount | 0;
-    var align4 = function (o) {
-      return (o + 3) & ~3;
-    };
-    var offset = byteOffset | 0;
-    var xy = new Float32Array(buffer, offset, n * 2);
-    offset += n * 2 * 4;
-    var begin = new Int32Array(buffer, offset, e);
-    offset += e * 4;
-    var count = new Uint16Array(buffer, offset, e);
-    offset = align4(offset + e * 2);
-    var loop = new Uint8Array(buffer, align4(offset + e * 2), e);
-    return { xy: xy, begin: begin, count: count, loop: loop };
-  }
+  // E-24: the frame's start and end (ms since the epoch) for stampStep (frameClock.js), in a typed array (N-158).
+  var stampTimes = new Float64Array(2);
 
   var state = {
     config: {},
@@ -554,10 +151,11 @@
     keyedSunPoolRaw: 0,
     // DX-ONEPATH decision 2: the emit's texture tables, a block of their own asked once the atlas is in (its raw pointer).
     emitTexturesRaw: 0,
-    // Running totals of every step, on the frame clock's slot (ftAdd).
-    ftI32: null,
-    ftF64: null,
-    ftU32: null,
+    // E-24: the frame clock (bindFrameClock) and this worker's slot in it, stamped each frame (stampStep).
+    frameClock: null,
+    fcSlot: -1,
+    // Running totals of every step, on the frame clock's slot (frameTotals.js addFrame).
+    frameTotals: null,
     commandSab: null,
     queryAabbSab: null,
     overlapCircleSab: null,
@@ -574,7 +172,7 @@
     queryRingSab: null,
     bodySyncViews: null,
     transform: null,
-    // DX-PARENT: Transform's link region (bindTransformLinks) and its parent column's id width.
+    // DX-PARENT: Transform's link region (bindPhysicsComponents) and its parent column's id width.
     transformLinks: null,
     transformIdWidth: 16,
     rigidBody: null,
@@ -616,17 +214,33 @@
   }
 
   // bm6-memory-start
-  // Box2D's memory is sized once, from this worker's name ('physics pages=N'; 8192 pages without
-  // one), by the glue's pre-js (weedjs/weed_pre.js in the sibling build), and it never grows. A
-  // glue built without that pre-js makes its own memory, which can grow, and the other workers'
-  // views would not see what Box2D allocates after a growth. The host refuses to start instead.
-  function box2dMemoryMismatch(workerName, heapBytes) {
+  // Box2D's memory, made here and handed to the glue (Module.wasmMemory), sized once from this worker's name
+  // ('physics pages=N', physics.wasmMemoryMB x 16; 8192 pages without one), initial = maximum: it never grows. Every
+  // Weed worker binds views onto it once, at boot, and a growth would put new allocations in pages those views do not
+  // cover. When Box2D runs out, its attempt to grow fails and ends in abort("OOM") (ABORTING_MALLOC).
+  function box2dMemoryPagesOf(workerName) {
     var match = /(?:^|\s)pages=(\d+)(?:\s|$)/.exec(workerName || '');
-    var wantedBytes = (match ? +match[1] : 8192) * 65536;
+    return match ? +match[1] : 8192;
+  }
+  function createBox2dMemory(workerName) {
+    var pages = box2dMemoryPagesOf(workerName);
+    if (!(pages >= 256 && pages <= 32768)) {
+      throw new Error('memory: ' + pages + ' pages is outside 256..32768 (physics.wasmMemoryMB 16..2048)');
+    }
+    try {
+      return new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
+    } catch (e) {
+      throw new Error('Box2D could not reserve ' + pages / 16 + ' MB (physics.wasmMemoryMB): ' + (e && e.message ? e.message : e));
+    }
+  }
+  // A glue built without -sIMPORTED_MEMORY makes its own memory, which can grow, and the other workers' views would
+  // not see what Box2D allocates after a growth. The host refuses to start instead.
+  function box2dMemoryMismatch(workerName, heapBytes) {
+    var wantedBytes = box2dMemoryPagesOf(workerName) * 65536;
     if (heapBytes === wantedBytes) return '';
     return (
       'Box2D memory is ' + heapBytes / 1048576 + ' MB but the scene asked for ' + wantedBytes / 1048576 +
-      ' MB. Rebuild box2dWasm.js with weedjs\\build_for_weed.bat: its weed_pre.js sizes the memory.'
+      ' MB. Rebuild box2dWasm.js with weedjs\\build_for_weed.bat: the glue must take the memory it is given (-sIMPORTED_MEMORY).'
     );
   }
   // bm6-memory-end
@@ -665,16 +279,14 @@
   // before the first pthread_create: Emscripten hands a helper thread the main thread's onAbort when
   // the helper starts, so a helper's abort is proxied here too (and the crash wakes this thread out
   // of its wait). Nothing here calls into Box2D: the abort may come from inside malloc.
-  if (typeof Module !== 'undefined') {
-    Module.onAbort = function (what) {
-      if (state.box2dAborted) return;
-      state.box2dAborted = true;
-      state.isPaused = true;
-      clearSchedulers();
-      var heapBytes = Module.HEAPF32 ? Module.HEAPF32.buffer.byteLength : 0;
-      reportError('Box2D stopped', new Error(box2dAbortMessage(what, heapBytes, typeof self !== 'undefined' ? self.name : '')));
-    };
-  }
+  Module.onAbort = function (what) {
+    if (state.box2dAborted) return;
+    state.box2dAborted = true;
+    state.isPaused = true;
+    clearSchedulers();
+    var heapBytes = Module.HEAPF32 ? Module.HEAPF32.buffer.byteLength : 0;
+    reportError('Box2D stopped', new Error(box2dAbortMessage(what, heapBytes, typeof self !== 'undefined' ? self.name : '')));
+  };
 
   function writeFPS() {
     if (state.frameRateData && state.frameRateIndex >= 0) {
@@ -726,7 +338,7 @@
   }
 
   // physics-capacity-start
-  // A joint is an index into the Joint component's 16-bit lists (activeIndices, 0xffff for none: bindJointViews).
+  // A joint is an index into the Joint component's 16-bit lists (activeIndices, 0xffff for none: jointLayout.js).
   var JOINT_INDEX_LIMIT = 65535;
 
   /**
@@ -829,7 +441,7 @@
       // threads (this one and its pool). True or false forces it (E-426).
       stepSpin: s.stepSpin === true || s.stepSpin === false
         ? s.stepSpin
-        : PhysicsConfig.stepSpinPays(
+        : stepSpinPays(
           (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) | 0,
           ((state.config.spatial && state.config.spatial.numberOfSpatialWorkers) || 1) +
             ((state.config.logic && state.config.logic.numberOfLogicWorkers) || 1) + 3 + (s.numberOfPhysicsWorkers | 0) +
@@ -954,7 +566,7 @@
       initPayload.liquidFunGroupsViews = state.liquidFunGroups;
     }
 
-    global.weedjsOnReady = function (ready) {
+    post.hooks.onReady = function (ready) {
       state.box2dReady = true;
       fanoutBox2dReady(ready);
       console.log(
@@ -963,11 +575,11 @@
       );
     };
 
-    global.weedjsOnLiquidFunHeap = function (heap) {
+    post.hooks.onLiquidFunHeap = function (heap) {
       self.postMessage({ msg: 'liquidFunHeap', liquidFunHeap: heap || null });
     };
 
-    global.weedjsOnLiquidFunCleared = function () {
+    post.hooks.onLiquidFunCleared = function () {
       self.postMessage({ msg: 'liquidFunCleared' });
     };
 
@@ -1055,14 +667,9 @@
       state.clockScale = new Float32Array(data.buffers.clockData);
     }
     if (data.buffers && data.buffers.frameClock && (data.frameClockSlot | 0) === data.frameClockSlot) {
-      state.fcI32 = new Int32Array(data.buffers.frameClock);
-      state.fcF64 = new Float64Array(data.buffers.frameClock);
+      state.frameClock = bindFrameClock(data.buffers.frameClock);
       state.fcSlot = data.frameClockSlot | 0;
-      if (data.buffers.frameTotals) {
-        state.ftI32 = new Int32Array(data.buffers.frameTotals);
-        state.ftF64 = new Float64Array(data.buffers.frameTotals);
-        state.ftU32 = new Uint32Array(data.buffers.frameTotals);
-      }
+      if (data.buffers.frameTotals) state.frameTotals = bindFrameTotals(data.buffers.frameTotals);
     }
     if (data.frameRateIndex !== undefined) {
       state.frameRateIndex = data.frameRateIndex | 0;
@@ -1093,42 +700,22 @@
     state.transformIdWidth = idWidthRaw === 32 || idWidthRaw === '32'
       ? 32
       : idWidthRaw === 16 || idWidthRaw === '16' ? 16 : state.globalEntityCount > 65535 ? 32 : 16;
-    var transformSchemaNow = transformSchema(state.transformIdWidth);
-    state.transform = bindSchema(
-      componentData.Transform,
-      state.globalEntityCount,
-      transformSchemaNow,
-      componentByte.Transform,
-    );
-    state.transformLinks = bindTransformLinks(
-      componentData.Transform,
-      state.globalEntityCount,
-      componentByte.Transform,
-      transformSchemaNow,
-    );
-    state.rigidBody = bindSchema(
-      componentData.RigidBody,
-      state.globalEntityCount,
-      RIGIDBODY_SCHEMA,
-      componentByte.RigidBody,
-    );
-    state.collider = bindSchema(
-      componentData.Collider,
-      state.globalEntityCount,
-      COLLIDER_SCHEMA,
-      componentByte.Collider,
-    );
+    var components = bindPhysicsComponents(componentData, componentByte, state.globalEntityCount, state.transformIdWidth);
+    state.transform = components.transform;
+    state.transformLinks = components.transformLinks;
+    state.rigidBody = components.rigidBody;
+    state.collider = components.collider;
 
     var lfMax = data.liquidFunMaxCount | 0;
     if (!lfMax && data.config && data.config.physics && data.config.physics.liquidFun) {
       lfMax = data.config.physics.liquidFun.maxCount | 0;
     }
     if (buffers.liquidFunRender && lfMax > 0) {
-      state.liquidFun = bindLiquidFunRenderViews(buffers.liquidFunRender, lfMax, buffers.liquidFunRenderByte | 0);
+      state.liquidFun = bindLiquidFunRender(buffers.liquidFunRender, lfMax, buffers.liquidFunRenderByte | 0);
       state.liquidFunMaxCount = lfMax;
     }
     if (buffers.liquidFunGroups) {
-      state.liquidFunGroups = bindLiquidFunGroupsViews(buffers.liquidFunGroups, 256);
+      state.liquidFunGroups = bindLiquidFunGroups(buffers.liquidFunGroups);
     }
 
     if (buffers.bodyDirtyFlags && buffers.bodyDirtyWords && buffers.bodyGeneration) {
@@ -1146,30 +733,31 @@
       state.jointsEnabled = true;
       state.maxJoints = data.joints.maxJoints | 0;
       state.entityIdWidth = data.joints.entityIdWidth | 0 || 16;
-      state.jointViews = bindJointViews(data.joints.data, state.maxJoints, state.entityIdWidth);
+      // The pool's views (jointLayout.js; its per-entity heads are not physics').
+      state.jointViews = {};
+      layJoints(state.jointViews, data.joints.data, state.maxJoints, 0, state.entityIdWidth === 32);
     }
 
     if (data.fixtures && data.fixtures.enabled) {
       state.fixturesEnabled = true;
       state.maxFixtures = data.fixtures.maxFixturePoolSize | 0;
-      state.fixtureViews = bindFixtureViews(
+      state.fixtureViews = {};
+      layColliderFixtures(
+        state.fixtureViews,
         data.fixtures.data,
         state.maxFixtures,
         data.fixtures.entityCount | 0,
-        data.fixtures.entityIdWidth | 0 || state.entityIdWidth || 16,
-        data.fixtures.dataByte,
+        (data.fixtures.entityIdWidth | 0 || state.entityIdWidth || 16) === 32 ? 4 : 2,
+        data.fixtures.dataByte | 0,
       );
     }
 
     if (data.chains && data.chains.enabled && data.chains.data) {
       state.chainsEnabled = true;
       state.maxChainPoints = data.chains.maxChainPoints | 0;
-      state.chainViews = bindChainViews(
-        data.chains.data,
-        state.maxChainPoints,
-        data.chains.entityCount | 0,
-        data.chains.dataByte,
-      );
+      // The buffer's views (chainPointsLayout.js); physics reads xy, begin, count and loop.
+      state.chainViews = {};
+      layChainPoints(state.chainViews, data.chains.data, state.maxChainPoints, data.chains.entityCount | 0, data.chains.dataByte | 0);
     }
 
     initializeWorkerPorts(data.workerPorts);
@@ -1177,8 +765,7 @@
 
     weedjsWhenModuleReady(function () {
       try {
-        var heapBytes =
-          typeof Module !== 'undefined' && Module.HEAPF32 ? Module.HEAPF32.buffer.byteLength : -1;
+        var heapBytes = Module.HEAPF32 ? Module.HEAPF32.buffer.byteLength : -1;
         var mismatch =
           heapBytes < 0 ? '' : box2dMemoryMismatch(typeof self !== 'undefined' ? self.name : '', heapBytes);
         if (mismatch) {
@@ -1213,27 +800,26 @@
   // caller's next request: that is a wait, as it is inside the step (the step zeroes the meter, so the wake's own
   // reading of it is the only place it can be taken out).
   var queryWakeMs = 0;
-  var WAKE_WAIT_METER = global.__weedWaitMeter || (global.__weedWaitMeter = { ms: 0 });
 
   function pumpQueryWake() {
     for (var k = 0; k < WAKE_KINDS.length; k++) armQueryWake(WAKE_KINDS[k]);
     armQueryRingWake();
   }
 
-  // DX-QUERYHOOK: the logic workers' rings (box2dQueryRingImpl.js), answered between steps: here, after each step (the
+  // DX-QUERYHOOK: the logic workers' rings (box2dQueryRingCore.js), answered between steps: here, after each step (the
   // pump), and whenever a logic worker posts a frame's requests while physics waits for its next frame.
   var queryRingWakeArmed = false;
 
   function armQueryRingWake() {
     if (queryRingWakeArmed || !state.queryRingSab) return;
-    var rings = global.Box2dQueryRing;
+    var rings = Box2dQueryRing;
     // A bank posted since the last service is answered first; the wait is armed on what that service saw.
     for (var tries = 0; tries < 4; tries++) {
       if (rings.queryRingsPosted()) {
         // Mid-step, or Box2D not ready: the pump after the step comes back.
-        if (state._inStep || !state.box2dReady || typeof globalThis.weedjsServiceQueryRings !== 'function') return;
+        if (state._inStep || !state.box2dReady) return;
         var t0 = performance.now();
-        globalThis.weedjsServiceQueryRings();
+        weedjsServiceQueryRings();
         queryWakeMs += performance.now() - t0;
       }
       if (rings.armQueryRingWake(onQueryRingPosted)) {
@@ -1250,28 +836,27 @@
 
   function armQueryWake(kind) {
     if (wakeArmed[kind]) return;
-    var api = global[kind];
+    var api = QUERY_KINDS[kind];
     if (!api || typeof api.armPendingWake !== 'function') return;
     wakeArmed[kind] = true;
     var armed = api.armPendingWake(function () {
       wakeArmed[kind] = false;
       // Not ready, or mid-step: the end-of-frame pump arms it again.
-      if (state._inStep || !state.box2dReady || typeof globalThis.weedjsServiceQueries !== 'function') return;
+      if (state._inStep || !state.box2dReady) return;
       // A request that lands as the last one is answered fires the next arm
       // synchronously; past a few in a row, leave it to the pump.
       if (wakeDepth > 8) return;
       wakeDepth++;
-      var slot = global.Box2dSyncSlot;
       try {
         var t0 = performance.now();
-        var waited0 = WAKE_WAIT_METER.ms;
-        if (slot) slot.setWakeService(true);
+        var waited0 = WAIT_METER.ms;
+        setWakeService(true);
         try {
-          globalThis.weedjsServiceQueries();
+          weedjsServiceQueries();
         } finally {
-          if (slot) slot.setWakeService(false);
+          setWakeService(false);
         }
-        var own = performance.now() - t0 - (WAKE_WAIT_METER.ms - waited0);
+        var own = performance.now() - t0 - (WAIT_METER.ms - waited0);
         if (own > 0) queryWakeMs += own;
         armQueryWake(kind);
       } finally {
@@ -1281,18 +866,10 @@
     if (!armed) wakeArmed[kind] = false;
   }
 
-  // timeScale.js sanitizeTimeScale, copied: a classic script cannot import it.
-  // tests/node/timeScale.test.js runs this copy against it over a sweep of values.
-  var MAX_TIME_SCALE = 4.0;
-
+  /** The scene's time scale (clockData's first float, timeScale.js sanitizeTimeScale); 1 without a clock. */
   function readTimeScale() {
     var view = state.clockScale;
-    if (!view) return 1;
-    var s = view[0];
-    if (typeof s !== 'number' || s !== s || s === Infinity || s === -Infinity) return 1;
-    if (s <= 0) return 0;
-    if (s > MAX_TIME_SCALE) return MAX_TIME_SCALE;
-    return s;
+    return view ? sanitizeTimeScale(view[0]) : 1;
   }
 
   // b7-split-start
@@ -1395,31 +972,26 @@
         state.stats[PS.STEP_MS] = stepMs;
         state.stats[PS.WAIT_MS] = WAIT_METER.ms;
         state.stats[PS.QUERY_WAKE_MS] = queryWakeMs;
-        ftAdd(state, stepMs, WAIT_METER.ms, queryWakeMs);
+        if (state.frameTotals !== null) addFrame(state.frameTotals, state.fcSlot, stepMs, WAIT_METER.ms, queryWakeMs);
         queryWakeMs = 0;
       }
     }
     state._lastFrameEndAt = performance.now();
-    fcStamp(
-      state,
-      frameStartAbs,
-      TIME_ORIGIN + state._lastFrameEndAt
-    );
+    stampTimes[0] = frameStartAbs;
+    stampTimes[1] = TIME_ORIGIN + state._lastFrameEndAt;
+    stampStep(state.frameClock, state.fcSlot, stampTimes);
 
     writeFPS();
     state.messageTimeThisFrame = 0;
 
     if (state.fixedFps > 0) {
-      // N-128: each frame at the deadline one period after the last (src/util/fixedRate.js's nextFixedDeadline, which
-      // this classic script cannot import), not setInterval(1000 / fps): timers take whole ms, so 60 ran at 62.5 with
-      // dt 1/60, the world about 4 % fast. First frame, a pause or more than a frame behind: one period from now.
+      // N-128: each frame at the deadline one period after the last (src/util/fixedRate.js nextFixedDeadline), not
+      // setInterval(1000 / fps): timers take whole ms, so 60 ran at 62.5 with dt 1/60, the world about 4 % fast. First
+      // frame, a pause or more than a frame behind: one period from now.
       if (!state.timeoutId) {
         var fixedNow = performance.now();
-        var fixedPeriod = 1000 / state.fixedFps;
-        var fixedNext = state.fixedNextAt + fixedPeriod;
-        state.fixedNextAt = fixedNext > fixedNow - fixedPeriod ? fixedNext : fixedNow + fixedPeriod;
-        var fixedWait = state.fixedNextAt - fixedNow;
-        state.timeoutId = setTimeout(fixedTick, fixedWait > 0 ? fixedWait : 0);
+        state.fixedNextAt = nextFixedDeadline(state.fixedNextAt, 1000 / state.fixedFps, fixedNow);
+        state.timeoutId = setTimeout(fixedTick, delayTo(state.fixedNextAt, fixedNow));
       }
     } else if (state.noLimitFPS) {
       state.timeoutId = setTimeout(gameLoop, 2);
@@ -1434,7 +1006,6 @@
   // reaches Box2D now (weedjsPost.js weedjsSyncPaused), so a game's hitstop and the editor's held world can query it.
   // Marked in a step, so the query wake leaves the services to it.
   function syncPausedFrame() {
-    if (typeof weedjsSyncPaused !== 'function') return;
     state._inStep = true;
     try {
       weedjsSyncPaused();
@@ -1466,7 +1037,7 @@
         state.stats[PS.STEP_MS] = stepMs;
         state.stats[PS.WAIT_MS] = WAIT_METER.ms;
         state.stats[PS.QUERY_WAKE_MS] = queryWakeMs;
-        ftAdd(state, stepMs, WAIT_METER.ms, queryWakeMs);
+        if (state.frameTotals !== null) addFrame(state.frameTotals, state.fcSlot, stepMs, WAIT_METER.ms, queryWakeMs);
         queryWakeMs = 0;
       }
     }
@@ -1497,17 +1068,14 @@
   // part once.
   function reserveEngineBlock(bytes, part) {
     var key = part === 'keyedSunPool' ? 'keyedSunPoolRaw' : part === 'emitTextures' ? 'emitTexturesRaw' : 'engineBlockRaw';
-    var whenReady = typeof global.weedjsWhenModuleReady === 'function'
-      ? global.weedjsWhenModuleReady
-      : function (cb) { cb(); };
     loadMark('block asked');
-    whenReady(function () {
+    weedjsWhenModuleReady(function () {
       loadMark('module ready');
-      var memory = typeof Module !== 'undefined' ? Module.wasmMemory : null;
+      var memory = Module.wasmMemory;
       var raw = 0;
       // SST-12: the heap's break before the block (sbrk(0); dlmalloc never trims, so it only rises). Memory past it was
       // never written, and a WebAssembly memory starts zeroed, so only the part of the block below it needs zeroing.
-      var freshFrom = typeof Module !== 'undefined' && typeof Module._weedjs_memory_peak_bytes === 'function'
+      var freshFrom = typeof Module._weedjs_memory_peak_bytes === 'function'
         ? Module._weedjs_memory_peak_bytes() >>> 0
         : 0;
       if (memory && bytes > 0 && !state[key] && typeof Module._malloc === 'function') {
@@ -1579,7 +1147,7 @@
       } else if (data.msg === 'updatePhysicsConfig') {
         applyPhysicsConfig(data.config || {});
       } else if (data.msg === 'snapshotLiquidFun') {
-        var snap = typeof weedjsSnapshotLiquidFun === 'function' ? weedjsSnapshotLiquidFun() : null;
+        var snap = weedjsSnapshotLiquidFun();
         var transfer = [];
         var pushBuf = function (a) {
           if (a && a.buffer) transfer.push(a.buffer);
@@ -1598,9 +1166,7 @@
         }
         self.postMessage({ msg: 'liquidFunSnapshot', requestId: data.requestId | 0, snapshot: snap }, transfer);
       } else if (data.msg === 'restoreLiquidFun') {
-        var result = typeof weedjsRestoreLiquidFun === 'function'
-          ? weedjsRestoreLiquidFun(data.payload || null)
-          : { ok: false, reason: 'missing-fn' };
+        var result = weedjsRestoreLiquidFun(data.payload || null);
         self.postMessage({ msg: 'liquidFunRestoreComplete', requestId: data.requestId | 0, result: result });
       }
     } catch (err) {
@@ -1618,4 +1184,22 @@
     message: 'physics_host loaded',
     when: Date.now(),
   });
-})(typeof globalThis !== 'undefined' ? globalThis : self);
+
+  // Box2D's module: the memory first, then the glue's factory with this Module (it calls weedjsPost's
+  // onRuntimeInitialized once the wasm runs). A failure here reaches the scene as the worker's error.
+  try {
+    Module.wasmMemory = createBox2dMemory(self.name);
+  } catch (err) {
+    reportError('Box2D memory', err);
+    return;
+  }
+  box2dFactory
+    .then(function (createBox2dModule) {
+      loadMark('glue imported');
+      return createBox2dModule(Module);
+    })
+    .catch(function (err) {
+      console.error('[physics_host] Box2D could not start', err);
+      if (!state.box2dAborted) reportError('Box2D could not start', err);
+    });
+}

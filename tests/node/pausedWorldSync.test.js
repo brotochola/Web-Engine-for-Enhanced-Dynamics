@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createWeedjsPost } from '../../src/box2d/weedjsPost.js';
 
 // N-81. A frame at a time scale of 0 (a game's hitstop, the editor's held world) steps nothing, and the physics host
 // skipped it whole: what logic spawned, despawned, teleported or joined in it reached Box2D only at the next step, so
@@ -8,7 +9,7 @@ import { readFileSync } from 'node:fs';
 // runs weedjsPost.js's weedjsSyncPaused on such a frame: what a step does around stepping, with no step. These run the
 // host's manual step, its paused frame and the paused sync as shipped, against stand-ins that record the calls.
 
-const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
 
 function block(src, name) {
@@ -67,7 +68,9 @@ test("the host's frame loop syncs the paused world when the scaled dt is 0", () 
     /if \(dt > 0\) \{[\s\S]*?weedjsDoStep\([\s\S]*?\} else \{\s*syncPausedFrame\(\);\s*\}/,
     'gameLoop steps when the scaled dt is above 0 and syncs the paused world otherwise',
   );
-  assert.match(post, /globalThis\.weedjsSyncPaused = weedjsSyncPaused;/);
+  // The host takes it from the bridge it makes (createWeedjsPost).
+  assert.equal(typeof createWeedjsPost({}).weedjsSyncPaused, 'function', 'the bridge hands the host weedjsSyncPaused');
+  assert.match(host, /var weedjsSyncPaused = post\.weedjsSyncPaused;/);
 });
 
 /** weedjsSyncPaused as shipped; `changes` gives what syncBodies, drainCommands, syncJoints and childLinksLive return. */

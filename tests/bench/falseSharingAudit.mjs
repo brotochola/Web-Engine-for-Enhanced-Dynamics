@@ -65,7 +65,7 @@ export const ASSUMPTIONS = Object.freeze({
   panicWritesPerHit: 3,
   /** Shots (bullet spawns) a frame. */
   shotsPerFrame: 10,
-  /** Physics commands a frame from logic (setVelocity(0, 0) of slow people, impulses: box2dCommandRingImpl.js). */
+  /** Physics commands a frame from logic (setVelocity(0, 0) of slow people, impulses: box2dCommandRing.js). */
   commandsPerFrame: 50,
   /** Sounds played a frame (each takes the bus lock and a slot: soundManager.js). */
   soundsPerFrame: 10,
@@ -262,13 +262,13 @@ export const WRITERS = {
   'sab.layer.config': { what: 'Layer config (alpha, uniforms, flags)', w: [c('main', 'rare', 'src/core/layer.js:799', 'setters')], r: [c('pixi', 'frame')] },
   'sab.layer.*': { what: 'per-layer feed counts, then their spin locks (second 64 B)', w: [c('logic', 'rare', 'src/util/layerFeed.js:7', 'layer mask writes')], r: [] },
   'sab.*': { w: [c('?', 'rare', '', 'not in the writer map')], r: [] },
-  // ---- The physics host's rings (physicsHostImpl.js:663-689) ----
-  'ring.command': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B records', w: [c('logic', 'event', 'src/box2d/box2dCommandRingImpl.js:125', 'CAS on WRITE, then the record'), c('physics', 'frame', 'src/box2d/box2dCommandRingImpl.js:587', 'drain: stores READ')], r: [c('physics', 'frame')] },
-  'ring.contact': { what: 'SPMC: [head, cap, overflow, -] then 24-B records', w: [c('physics', 'event', 'src/box2d/box2dContactRingImpl.js:59', 'Atomics.add head, 5 stores, seq-cst store of seq, per event')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:2365', 'each logic worker reads every record')] },
-  'ring.hit': { what: 'SPMC: 16-B header then 40-B records', w: [c('physics', 'event', 'src/box2d/box2dContactHitRingImpl.js:54')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1905')] },
-  'ring.jointBreak': { w: [c('physics', 'event', 'src/box2d/box2dJointBreakRingImpl.js:51')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1948')] },
-  'ring.moved': { what: 'moved bodies: 16-B header, list, bits, fellAsleep', w: [c('physics', 'frame', 'src/box2d/box2dMovedBodiesImpl.js:141')], r: [c('spatial', 'frame', 'src/workers/spatialWorker.js:704')] },
-  'ring.*': { what: 'sync query slot (single flight; Predator makes none)', w: [c('logic', 'event', 'src/box2d/box2dSyncSlotImpl.js:51'), c('physics', 'event', 'src/box2d/box2dSyncSlotImpl.js:151')], r: [] },
+  // ---- The physics host's rings (physicsHost.js:663-689) ----
+  'ring.command': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B records', w: [c('logic', 'event', 'src/box2d/box2dCommandRing.js enqueue', 'CAS on WRITE, then the record'), c('physics', 'frame', 'src/box2d/box2dCommandRing.js drainCommandRing', 'drain: stores READ')], r: [c('physics', 'frame')] },
+  'ring.contact': { what: 'SPMC: [head, cap, overflow, -] then 24-B records', w: [c('physics', 'event', 'src/box2d/box2dContactRing.js publishContactEvent', 'Atomics.add head, 5 stores, seq-cst store of seq, per event')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:2365', 'each logic worker reads every record')] },
+  'ring.hit': { what: 'SPMC: 16-B header then 40-B records', w: [c('physics', 'event', 'src/box2d/box2dContactHitRing.js publishContactHit')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1905')] },
+  'ring.jointBreak': { w: [c('physics', 'event', 'src/box2d/box2dJointBreakRing.js publishJointBreak')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1948')] },
+  'ring.moved': { what: 'moved bodies: 16-B header, list, bits, fellAsleep', w: [c('physics', 'frame', 'src/box2d/box2dMovedBodies.js publishMovedBodies')], r: [c('spatial', 'frame', 'src/workers/spatialWorker.js:704')] },
+  'ring.*': { what: 'sync query slot (single flight; Predator makes none)', w: [c('logic', 'event', 'src/box2d/box2dSyncSlot.js claimSync'), c('physics', 'event', 'src/box2d/box2dSyncSlot.js waitForNextRequest')], r: [] },
 };
 
 const MATCHERS = Object.keys(WRITERS)
@@ -355,7 +355,7 @@ export const LINE_CASES = [
     words: '[0] WRITE (CAS by each producer), [1] READ (physics), [3] OVERFLOW; records straddle lines, adjacent records claimed by logic0 and logic1 interleave',
     perFrame: (a) => 2 * a.commandsPerFrame,
     who: 'logic0, logic1 (CAS and records, commandsPerFrame), physics (drain once a step)',
-    ref: 'src/box2d/box2dCommandRingImpl.js:60-67, 125-137, 587-745; demos/predatorScene/gameObjects/person.js:185',
+    ref: 'src/box2d/box2dCommandRing.js (its header, enqueue, drainCommandRing); demos/predatorScene/gameObjects/person.js:185',
     fix: 'a command ring per producer (as listUpdateRings and navRequestRings), or claim a line of records per CAS; WRITE and READ on separate lines',
   },
   {
@@ -363,7 +363,7 @@ export const LINE_CASES = [
     words: '[0] head (Atomics.add per event, physics serial), [2] overflow; record 0 in the header line; 24-B records straddle lines; both logic workers read every record',
     perFrame: () => 6,
     who: 'physics (a burst of events after the step), logic0 and logic1 (drain once a frame each)',
-    ref: 'src/box2d/box2dContactRingImpl.js:14-15, 59-70; src/workers/logicWorker.js:2365; R-1104',
+    ref: 'src/box2d/box2dContactRing.js (its header, publishContactEvent); src/workers/logicWorker.js:2365; R-1104',
     fix: 'header on a line of its own, 32-B records (one per half line), head published once per afterStep instead of an add per event',
   },
   {
@@ -407,7 +407,7 @@ export const OTHER_FINDINGS = [
     id: 'spinLocks', title: 'CAS spin locks and lap waits with no Atomics.pause and no bound',
     evidence: 'decorationPool.js:102-108 (held for the whole snapshot copy: 185-197), decorationSpatial.js:98-104, soundManager.js:1162-1167 '
       + '(bus lock, every play from logic0, logic1 and main), layerFeed.js:7-12, spawnCommandRing.js:95, messageRing.js:48, decal.js:219 and 244, '
-      + 'box2dCommandRingImpl.js:137, sharedAtomicPool.js:51-55, weedjsPost.js:1331-1336; box2dSyncSlotImpl.js spins 100 000 loads before its 2 ms wait',
+      + 'box2dCommandRing.js enqueue, sharedAtomicPool.js:51-55, weedjsPost.js:1331-1336; box2dSyncSlot.js spins 100 000 loads before its 2 ms wait',
     confirm: 'the CPU pass\'s self time of these functions; a waiting thread shows as busy in V8 profiles (Windows per-thread CPU tells)',
     fix: 'Atomics.pause in the loops (Chrome 133+), a bounded spin then Atomics.wait on the lock word; the decoration snapshot copied outside the lock (double buffer)',
   },
@@ -471,7 +471,7 @@ export async function buildLayout({ scene: scenePath = '/demos/predatorScene/pre
     scene.config.canvasWidth = 1920;
     scene.config.canvasHeight = 1080;
     scene.totalEntityCount = sb.sceneEntitySlots(scene.totalEntityCount);
-    // The physics host makes its rings on main when physics starts, before the scene's buffers (physicsHostImpl.js:663).
+    // The physics host makes its rings on main when physics starts, before the scene's buffers (physicsHost.js:663).
     const rings = scene._physicsEnabled ? await makePhysicsRings(src, scene.totalEntityCount) : {};
     let memory = null;
     let base = 0;
@@ -524,7 +524,7 @@ async function box2dHeapLayout(src, scene) {
   if (fn('bind_game_buffers')(scene.totalEntityCount) !== 1) throw new Error('bind_game_buffers failed in the Node Box2D');
   const cap = fn('get_body_capacity')();
   const stateByte = fn('get_state_byte_offset')();
-  const names = ['x', 'y', 'rotation', 'vx', 'vy', 'angularVelocity', 'rotC', 'rotS', 'speed']; // box2dConstantsImpl.js STATE_CHANNELS
+  const names = ['x', 'y', 'rotation', 'vx', 'vy', 'angularVelocity', 'rotC', 'rotS', 'speed']; // box2dConstants.js STATE_CHANNELS
   const channels = fn('get_state_region_bytes')() / (cap * 4);
   const regions = [];
   regions.push({ name: 'eventHeader', byte: fn('get_event_header_byte_offset')(), bytes: fn('get_event_header_int_count')() * 4, type: 'i32' });

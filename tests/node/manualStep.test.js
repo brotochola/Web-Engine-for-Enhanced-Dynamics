@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const scene = readFileSync(join(root, 'src/core/scene.js'), 'utf8');
 const abstractWorker = readFileSync(join(root, 'src/workers/abstractWorker.js'), 'utf8');
-const physicsHost = readFileSync(join(root, 'src/box2d/physicsHostImpl.js'), 'utf8');
+const physicsHost = readFileSync(join(root, 'src/box2d/physicsHost.js'), 'utf8');
 const pixi = readFileSync(join(root, 'src/workers/pixiWorker.js'), 'utf8');
 const defaults = readFileSync(join(root, 'src/util/configDefaults.js'), 'utf8');
 

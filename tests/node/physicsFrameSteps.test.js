@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 // game seconds up to 4 steps a frame, and each step is the one Box2D and
 // LiquidFun are tuned for (no larger dt, no fewer collision checks).
 
-const host = readFileSync(new URL('../../src/box2d/physicsHostImpl.js', import.meta.url), 'utf8');
+const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
 
 function block(src, name) {

@@ -85,7 +85,7 @@ test('workers answer the barrier', async () => {
   }
   assert.deepEqual(posted.find((m) => m.msg === 'barrierDone'), { msg: 'barrierDone', id: 7 });
 
-  const host = readFileSync(join(root, 'src/box2d/physicsHostImpl.js'), 'utf8');
+  const host = readFileSync(join(root, 'src/box2d/physicsHost.js'), 'utf8');
   assert.match(host, /data\.msg === 'barrier'\) \{[\s\S]{0,200}msg: 'barrierDone', id: data\.id \| 0/);
 });
 
