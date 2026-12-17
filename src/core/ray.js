@@ -6,7 +6,7 @@ import { Transform } from '../components/transform.js';
 import { Collider } from '../components/collider.js';
 import { ColliderFixture } from './colliderFixture.js';
 import { Grid } from './grid.js';
-import { rayPolygonIntersect, rayRoundedPolygonIntersect } from '../util/utils.js';
+import { rayPolygonIntersect } from '../util/utils.js';
 import { MAX_POLYGON_VERTICES, ShapeType } from '../util/configDefaults.js';
 import { ChainPoints } from './chainPoints.js';
 import { NORMAL, surfaceNormal } from './rayNormal.js';
@@ -43,6 +43,12 @@ const TRAVERSE_HIT = new Int32Array(2);
 const TRAVERSE_DIST = new Float64Array(1);
 const SHAPE_DIST = new Float64Array(1);
 const CIRCLE_CENTER = new Float64Array(2);
+// A skinned polygon's test (_roundedPolygonRayDistance): the ray in the polygon's frame (origin x, y, direction x, y), the
+// skin, the ray's length, written once an entity; the distance comes back in ROUND_HIT, a corner's in ROUND_ARC. No call
+// on its way takes a double: the test is too big to inline, and a call TurboFan does not inline boxes each double.
+const ROUND = new Float64Array(8);
+const ROUND_HIT = 6;
+const ROUND_ARC = 7;
 
 /** hasLineOfSight's linecast writes here, not in the borrowed result a game may be reading. */
 const SIGHT_RESULT = { blocked: false, entityIndex: -1, distance: Infinity };
@@ -1241,7 +1247,17 @@ export class Ray {
     const entityY = Transform.y[entityIndex] + s * ox + c * oy;
     const radius = Collider.radius[entityIndex];
     const slop = Ray._skinSlop;
-    const skin = radius - slop > slop ? radius - slop : slop;
+    // The ray in the polygon's frame, as rayRoundedPolygonIntersect (util/utils.js) turns it: the same arithmetic, so the
+    // same distances (rayShapeParity.test.js).
+    const round = ROUND;
+    const dx = rayX - entityX;
+    const dy = rayY - entityY;
+    round[0] = c * dx + s * dy;
+    round[1] = -s * dx + c * dy;
+    round[2] = c * dirX + s * dirY;
+    round[3] = -s * dirX + c * dirY;
+    round[4] = radius - slop > slop ? radius - slop : slop;
+    round[5] = rayLength;
     const fixtureCount = Collider.fixtureCount ? Collider.fixtureCount[entityIndex] : 0;
     if (fixtureCount > 0 && ColliderFixture.active) {
       let best = -1;
@@ -1260,13 +1276,8 @@ export class Ray {
         if (fxActive[fi]) {
           const count = fxVertCount[fi] | 0;
           if (count >= 3) {
-            const base = fi * MAX_POLYGON_VERTICES;
-            const d = rayRoundedPolygonIntersect(
-              rayX, rayY, dirX, dirY,
-              entityX, entityY, c, s,
-              vx, vy, nx, ny,
-              count, base, skin, rayLength
-            );
+            Ray._roundedPieceDistance(vx, vy, nx, ny, count, fi * MAX_POLYGON_VERTICES);
+            const d = round[ROUND_HIT];
             // The nearest piece met past the start; a piece that holds the start (0) only when no other is met.
             if (d > 0 ? best <= 0 || d < best : d === 0 && best < 0) {
               best = d;
@@ -1285,14 +1296,144 @@ export class Ray {
       out[0] = -1;
       return;
     }
-    const base = entityIndex * MAX_POLYGON_VERTICES;
-    out[0] = rayRoundedPolygonIntersect(
-      rayX, rayY, dirX, dirY,
-      entityX, entityY, c, s,
-      Collider.polyVertexX, Collider.polyVertexY,
-      Collider.polyNormalX, Collider.polyNormalY,
-      count, base, skin, rayLength
+    Ray._roundedPieceDistance(
+      Collider.polyVertexX, Collider.polyVertexY, Collider.polyNormalX, Collider.polyNormalY,
+      count, entityIndex * MAX_POLYGON_VERTICES
     );
+    out[0] = round[ROUND_HIT];
+  }
+
+  /**
+   * rayRoundedPolygonIntersect (util/utils.js) on the ray in ROUND (the polygon's frame), its math copied: one convex
+   * piece (count >= 3 corners from base) with the skin, the distance to ROUND_HIT (-1: a miss).
+   * @private
+   */
+  static _roundedPieceDistance(vx, vy, nx, ny, count, base) {
+    const round = ROUND;
+    const ox = round[0];
+    const oy = round[1];
+    const rdx = round[2];
+    const rdy = round[3];
+    const skin = round[4];
+    let tEnter = 0;
+    let tExit = round[5];
+    let side = -1;
+    for (let i = 0; i < count; i++) {
+      const nnx = nx[base + i];
+      const nny = ny[base + i];
+      const denom = rdx * nnx + rdy * nny;
+      const numer = (ox - vx[base + i]) * nnx + (oy - vy[base + i]) * nny - skin;
+      if (denom > 1e-12) {
+        const t = -numer / denom;
+        if (t < tExit) tExit = t;
+      } else if (denom < -1e-12) {
+        const t = -numer / denom;
+        if (t > tEnter) {
+          tEnter = t;
+          side = i;
+        }
+      } else if (numer > 0) {
+        round[ROUND_HIT] = -1;
+        return;
+      }
+      if (tEnter > tExit) {
+        round[ROUND_HIT] = -1;
+        return;
+      }
+    }
+    if (side < 0) {
+      Ray._roundedFromInside(vx, vy, nx, ny, count, base);
+      return;
+    }
+    const i0 = base + side;
+    const i1 = base + (side + 1 < count ? side + 1 : 0);
+    const ex = vx[i1] - vx[i0];
+    const ey = vy[i1] - vy[i0];
+    const along = (ox + rdx * tEnter - vx[i0]) * ex + (oy + rdy * tEnter - vy[i0]) * ey;
+    if (along >= 0 && along <= ex * ex + ey * ey) {
+      round[ROUND_HIT] = tEnter;
+      return;
+    }
+    Ray._roundedCorner(vx, vy, along < 0 ? i0 : i1);
+    round[ROUND_HIT] = round[ROUND_ARC];
+  }
+
+  /**
+   * roundedPolygonFromInside (util/utils.js) on the ray in ROUND, its math copied: the start is inside the piece with its
+   * sides moved out by the skin; 0 within the skin of the piece, else the nearest corner's arc ahead, to ROUND_HIT.
+   * @private
+   */
+  static _roundedFromInside(vx, vy, nx, ny, count, base) {
+    const round = ROUND;
+    const ox = round[0];
+    const oy = round[1];
+    const skin = round[4];
+    let nearestSq = -1;
+    for (let i = 0; i < count; i++) {
+      const i0 = base + i;
+      const i1 = base + (i + 1 < count ? i + 1 : 0);
+      if ((ox - vx[i0]) * nx[i0] + (oy - vy[i0]) * ny[i0] <= 0) continue;
+      const ex = vx[i1] - vx[i0];
+      const ey = vy[i1] - vy[i0];
+      const lenSq = ex * ex + ey * ey;
+      let u = lenSq > 0 ? ((ox - vx[i0]) * ex + (oy - vy[i0]) * ey) / lenSq : 0;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const px = ox - (vx[i0] + ex * u);
+      const py = oy - (vy[i0] + ey * u);
+      const dSq = px * px + py * py;
+      if (nearestSq < 0 || dSq < nearestSq) nearestSq = dSq;
+    }
+    if (nearestSq <= skin * skin) {
+      round[ROUND_HIT] = 0;
+      return;
+    }
+    let best = -1;
+    for (let i = 0; i < count; i++) {
+      Ray._roundedCorner(vx, vy, base + i);
+      const d = round[ROUND_ARC];
+      if (d >= 0 && (best < 0 || d < best)) best = d;
+    }
+    round[ROUND_HIT] = best;
+  }
+
+  /**
+   * rayCircleIntersect (util/utils.js) on the ray in ROUND against the corner (vx[i], vy[i]) rounded by the skin, its
+   * math copied, to ROUND_ARC.
+   * @private
+   */
+  static _roundedCorner(vx, vy, i) {
+    const round = ROUND;
+    const rayX = round[0];
+    const rayY = round[1];
+    const dirX = round[2];
+    const dirY = round[3];
+    const radius = round[4];
+    const maxDist = round[5];
+    const circleX = vx[i];
+    const circleY = vy[i];
+    const toCircleX = circleX - rayX;
+    const toCircleY = circleY - rayY;
+    const distToCircleSq = toCircleX * toCircleX + toCircleY * toCircleY;
+    const maxPossibleDist = maxDist + radius;
+    if (distToCircleSq > maxPossibleDist * maxPossibleDist) {
+      round[ROUND_ARC] = -1;
+      return;
+    }
+    const projection = toCircleX * dirX + toCircleY * dirY;
+    const radiusSq = radius * radius;
+    if (projection < 0) {
+      round[ROUND_ARC] = distToCircleSq < radiusSq ? 0 : -1;
+      return;
+    }
+    const distX = circleX - (rayX + dirX * projection);
+    const distY = circleY - (rayY + dirY * projection);
+    const distSq = distX * distX + distY * distY;
+    if (distSq > radiusSq) {
+      round[ROUND_ARC] = -1;
+      return;
+    }
+    const distance = projection - Math.sqrt(radiusSq - distSq);
+    round[ROUND_ARC] = distance > maxDist ? -1 : distance < 0 ? 0 : distance;
   }
 
   /**
