@@ -822,7 +822,8 @@ async function main() {
     // number this run is about to produce describes a scene nobody asked for, so
     // stop before measuring rather than after.
     if (sceneDims.paramMismatch?.length) {
-      const { mismatchMessage } = await import('/tests/bench/sceneParams.mjs');
+      // Here in Node (the import above runs in the page, where '/tests/...' is a URL): this file's neighbour.
+      const { mismatchMessage } = await import('./sceneParams.mjs');
       throw new Error(mismatchMessage(sceneDims.paramMismatch));
     }
     if (sceneDims.sceneParams) {
