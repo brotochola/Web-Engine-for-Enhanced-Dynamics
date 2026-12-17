@@ -1,5 +1,6 @@
 // The game's HUD, on the main thread, over the canvas: the stars, the player's health (and its car's, at the wheel), the
-// money, the weapon in hand and the kills, up on the left; "Te mataron" in the middle while the player lies dead. It reads the
+// money and the kills, up on the left; down on the right the weapon in hand (its picture, the LPC characters' own:
+// demos/img/armas), its bullets left and the allies up; "Te mataron" in the middle while the player lies dead. It reads the
 // game's state where the logic workers write it (busqueda.js's PartidaState, the player's JugadorState or its car's
 // ConduccionState and DanoState) and touches the page only when something it shows changed.
 
@@ -22,6 +23,18 @@ const NOTICES = {
   [NOTICE.TALLER_POOR]: (n) => `Taller: te falta plata (cuesta $${n})`,
   [NOTICE.STARTED]: (n) => `Misión: paga $${n}`,
 };
+
+/** The weapons' pictures, by WEAPONS index (the guns' side pieces, cut from characters.lpc), FISTS last. */
+const GRENADE_SVG = '<svg viewBox="0 0 16 16" width="44" height="44"><rect x="6" y="1" width="5" height="3" fill="#555"/><rect x="10" y="2" width="4" height="2" fill="#888"/><ellipse cx="8" cy="10" rx="5.5" ry="5.5" fill="#4b5a2a"/><path d="M3 9h10M3 12h10M8 5v10" stroke="#2f3a18" stroke-width="1"/></svg>';
+const MOLOTOV_SVG = '<svg viewBox="0 0 16 16" width="44" height="44"><path d="M7 0c2 1 2 3 1 4c-2-1-2-2-1-4z" fill="#ffb020"/><rect x="6.5" y="3" width="3" height="3" fill="#e8e0c8"/><path d="M6 6h4l2 3v7H4V9z" fill="#3c6b2e"/><rect x="4" y="10" width="8" height="3" fill="#c9b27a"/></svg>';
+const FIST_SVG = '<svg viewBox="0 0 16 16" width="44" height="44"><rect x="3" y="5" width="10" height="8" rx="2" fill="#e2b48c"/><path d="M5 5v3M8 5v3M11 5v3" stroke="#a87650" stroke-width="1"/><rect x="2" y="8" width="4" height="4" rx="1.5" fill="#d9a77d"/><rect x="5" y="13" width="7" height="3" fill="#c33"/></svg>';
+function weaponPicture(w) {
+  if (w >= FISTS) return FIST_SVG;
+  const weapon = WEAPONS[w];
+  if (weapon.thrown === 'granada') return GRENADE_SVG;
+  if (weapon.thrown) return MOLOTOV_SVG;
+  return `<img src="/demos/img/armas/${weapon.anim}.png" style="height:${weapon.anim === 'pistol' ? 36 : 33}px;image-rendering:pixelated">`;
+}
 
 const STAR_ON = '#ffd23f';
 const STAR_OFF = 'rgba(255,255,255,0.22)';
@@ -47,7 +60,7 @@ function bar(parent, label, color) {
 
 export class Hud {
   /** What it shows now, so it writes the page only on a change (NaN: nothing shown yet). */
-  shown = { stars: NaN, health: NaN, car: NaN, weapon: '', kills: NaN, dead: NaN, money: NaN, allies: '', notice: '', mission: '' };
+  shown = { stars: NaN, health: NaN, car: NaN, weapon: '', picture: NaN, kills: NaN, dead: NaN, money: NaN, allies: '', notice: '', mission: '' };
 
   constructor() {
     const box = document.createElement('div');
@@ -70,17 +83,37 @@ export class Hud {
     this.health = bar(box, 'Vida', '#e23b3b');
     this.car = bar(box, 'Auto', '#f08c24');
     this.car.row.style.display = 'none';
-    this.weapon = document.createElement('div');
     this.kills = document.createElement('div');
     this.money = document.createElement('div');
-    this.allies = document.createElement('div');
     Object.assign(this.money.style, { color: '#7ee07e', fontWeight: 'bold', fontSize: '16px' });
-    for (const line of [this.money, this.weapon, this.allies, this.kills]) {
+    for (const line of [this.money, this.kills]) {
       line.style.marginTop = '6px';
       box.appendChild(line);
     }
     document.body.appendChild(box);
     this.box = box;
+
+    // The weapon in hand, down on the right: its picture and key, its bullets left, the allies up and their mode.
+    const arms = document.createElement('div');
+    Object.assign(arms.style, {
+      position: 'fixed', right: '12px', bottom: '48px', padding: '8px 14px 10px', font: '13px system-ui, sans-serif',
+      color: '#fff', background: 'rgba(0,0,0,0.55)', borderRadius: '8px', pointerEvents: 'none', zIndex: 10,
+      userSelect: 'none', minWidth: '170px', textAlign: 'right',
+    });
+    const top = document.createElement('div');
+    Object.assign(top.style, { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '12px', minHeight: '46px' });
+    this.weaponPicture = document.createElement('div');
+    Object.assign(this.weaponPicture.style, { display: 'flex', alignItems: 'center' });
+    this.ammo = document.createElement('div');
+    Object.assign(this.ammo.style, { font: 'bold 30px system-ui, sans-serif', minWidth: '44px' });
+    top.append(this.weaponPicture, this.ammo);
+    this.weapon = document.createElement('div');
+    Object.assign(this.weapon.style, { opacity: '0.85' });
+    this.allies = document.createElement('div');
+    Object.assign(this.allies.style, { marginTop: '6px', fontWeight: 'bold', fontSize: '15px', color: '#ff7a6a' });
+    arms.append(top, this.weapon, this.allies);
+    document.body.appendChild(arms);
+    this.arms = arms;
 
     const dead = document.createElement('div');
     dead.textContent = 'Te mataron';
@@ -211,18 +244,26 @@ export class Hud {
     if (alive) {
       const weapon = inCar ? ConduccionState.weapon[player] : JugadorState.weapon[player];
       const ammo = weapon < WEAPONS.length ? PartidaState[AMMO[weapon]][p] : 0;
-      const text = weapon >= FISTS ? '0 · piñas' : `${weapon + 1} · ${WEAPONS[weapon].name} · ${ammo > 0 ? `${ammo} balas` : 'sin balas: piñas'}`;
+      // Out of bullets it punches: the fists' picture.
+      const picture = weapon < FISTS && ammo > 0 ? weapon : FISTS;
+      if (picture !== shown.picture) {
+        shown.picture = picture;
+        this.weaponPicture.innerHTML = weaponPicture(picture);
+      }
+      const name = weapon >= FISTS ? '0 · piñas' : `${weapon + 1} · ${WEAPONS[weapon].name}${ammo > 0 ? '' : WEAPONS[weapon].thrown ? ' · no te quedan' : ' · sin balas: piñas'}`;
+      const text = `${name}|${weapon < FISTS ? ammo : ''}`;
       if (text !== shown.weapon) {
         shown.weapon = text;
-        this.weapon.textContent = text;
+        this.weapon.textContent = name;
+        this.ammo.textContent = weapon < FISTS ? String(ammo) : '';
+        this.ammo.style.color = weapon < FISTS && ammo === 0 ? '#ff6a6a' : '#fff';
       }
     }
     const up = alliesUp();
-    const allies = up > 0 ? `Aliados: ${up} · ${PartidaState.allyMode[p] === ALLY_MODE.CERCA ? 'cerca (Z)' : 'libres (X)'}` : '';
+    const allies = `Aliados: ${up}${up > 0 ? ` · ${PartidaState.allyMode[p] === ALLY_MODE.CERCA ? 'cerca (Z)' : 'libres (X)'}` : ''}`;
     if (allies !== shown.allies) {
       shown.allies = allies;
       this.allies.textContent = allies;
-      this.allies.style.display = allies ? '' : 'none';
     }
     const kills = PartidaState.kills[p];
     if (kills !== shown.kills) {
@@ -239,6 +280,7 @@ export class Hud {
 
   remove() {
     this.box.remove();
+    this.arms.remove();
     this.dead.remove();
     this.mission.remove();
     this.notice.remove();

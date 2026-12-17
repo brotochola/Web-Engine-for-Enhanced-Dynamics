@@ -95,7 +95,7 @@ const NAV_CELL = 32;
 const GORE_PARTICLES = 32768;
 
 /** How the game's help line reads. */
-const HELP = 'WASD caminar · Shift correr · clic disparar, tirar o pegar · 0 piñas 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov (las que compraste) · Z aliados cerca · X aliados libres · E auto · Espacio freno de mano · rueda zoom';
+const HELP = 'WASD caminar · Shift correr · clic disparar, tirar o pegar · 0 piñas 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov (las que compraste) · Z aliados cerca · X aliados libres · E auto · Espacio freno de mano · rueda zoom · M +$1.000.000 (debug)';
 
 const _way = { x: 0, y: 0 };
 

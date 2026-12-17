@@ -281,7 +281,8 @@ test('the shop after dying: weapons with a pack, bullets by the pack, allies by 
     const left = P.money[0];
     assert.ok(buyAllies(0, FISTS, 1));
     assert.equal(P.money[0], left - ALLY_PRICE);
-    assert.equal(allyPrice(0), ALLY_PRICE + WEAPONS[0].price + packPrice(0));
+    assert.equal(allyPrice(0), ALLY_PRICE + Math.round((WEAPONS[0].price + packPrice(0)) / 2), 'an armed ally: half its gun and pack more');
+    assert.ok(allyPrice(1) <= (250 + 600 + 60) / 4, 'a quarter of the first prices (facu, 2026-12-17)');
     P.money[0] = 10_000_000;
     assert.ok(buyAllies(0, 0, 10));
     assert.equal(P.squad0[0], 10);

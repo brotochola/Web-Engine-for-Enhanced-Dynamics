@@ -17,12 +17,12 @@ import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from 
 import { fromPlayer } from './vidaAuto.js';
 import { Civil, DEATH, SCARE, killCivil, punchAt, scare, stampLyingBody } from './civil.js';
 import {
-  BandoState, RESPAWN_MS, WANTED_FOR, ammoOf, hasWeapon, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, spendAmmo, startOver, wanted,
+  BandoState, RESPAWN_MS, WANTED_FOR, addMoney, ammoOf, hasWeapon, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, spendAmmo, startOver, wanted,
 } from './busqueda.js';
 import { FISTS, WEAPONS, fire } from './armas.js';
 import { AnimFsm, POSE, actionsOf } from './animacion.js';
 import { throwAt, Granada, Molotov } from './arrojables.js';
-import { dismissSquad, readAllyKeys, spawnSquad } from './aliados.js';
+import { keepSquad, readAllyKeys, spawnSquad } from './aliados.js';
 import { setPlayerClass } from './armasTiradas.js';
 
 const {
@@ -132,6 +132,9 @@ export class ConduccionState extends Component {
 }
 
 /** The player's weapon (an index in WEAPONS), in shared memory: its tick may run on any logic worker. */
+/** M, a debug key (facu, 2026-12-17, to try the shop): a million pesos more, on foot or at the wheel. */
+const DEBUG_MONEY = 1_000_000;
+
 export class JugadorState extends Component {
   static ARRAY_SCHEMA = {
     weapon: Uint8Array,
@@ -201,6 +204,7 @@ export class Jugador extends GameObject {
       return;
     }
     readAllyKeys(Keyboard);
+    if (Keyboard.isPressed('m')) addMoney(DEBUG_MONEY);
     this.takePicked();
     if (Keyboard.isPressed('e') && this.getIn()) return;
     this.pickWeapon();
@@ -338,7 +342,7 @@ export class Jugador extends GameObject {
     if (p < 0) return;
     if (before < RESPAWN_MS) {
       startOver();
-      dismissSquad();
+      keepSquad();
       PartidaState.shop[p] = 1;
       return;
     }
@@ -584,6 +588,7 @@ export class AutoJugador extends Auto {
     let forward = 0;
     let turn = 0;
     readAllyKeys(Keyboard);
+    if (Keyboard.isPressed('m')) addMoney(DEBUG_MONEY);
     // Car Scene's controls: W or up throttle, S or down reverse at the same force, A/D or the arrows steer.
     const ahead = Keyboard.isDown('w') || Keyboard.isDown('arrowup');
     const back = Keyboard.isDown('s') || Keyboard.isDown('arrowdown');

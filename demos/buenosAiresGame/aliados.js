@@ -1,6 +1,6 @@
 // The player's allies (facu, 2026-12-17): hired in the shop after dying (tienda.js), each with one weapon and its
 // bullets, or bare-handed; with no bullets left they punch. They come out with the player and are lost when the player
-// dies (busqueda.js's startOver, dismissSquad here).
+// dies (busqueda.js's startOver); those still standing then go back into the squad for the next life (keepSquad here).
 //
 // Aliado is a person (a Civil, as the police's Policia: it bleeds, dies and leaves its body as anyone) with a behaviour of
 // its own, AliadoFSM. It keeps near the player without crowding them: past its own room (AliadoState.room, 45 to 110 px)
@@ -532,11 +532,38 @@ export function spawnSquad(x, y) {
   return placed;
 }
 
-/** The player died: the allies still standing go (lost with this life). */
-export function dismissSquad() {
+/**
+ * The player died: the allies still standing leave the street and go back into the squad (facu, 2026-12-17: they stay
+ * for the next life), each with its weapon; a group's bullets are what its survivors carried, on average. Returns how
+ * many stayed (PartidaState.survivors, the shop shows it).
+ */
+export function keepSquad() {
+  const p = partida();
   // A copy: the list shrinks as they go.
   const allies = Array.from(Aliado.getAllActive());
-  for (const i of allies) if (Transform.active[i] === 1) GameObject.despawn(i);
+  const count = new Array(SQUAD.length).fill(0);
+  const bullets = new Array(SQUAD.length).fill(0);
+  let kept = 0;
+  for (const i of allies) {
+    if (Transform.active[i] !== 1) continue;
+    if (p >= 0 && PersonaState.person[i] === 1 && kept < MAX_ALLIES) {
+      const w = AliadoState.weapon[i];
+      if (w < SQUAD.length) {
+        count[w]++;
+        bullets[w] += AliadoState.ammo[i];
+      } else PartidaState.squadFists[p]++;
+      kept++;
+    }
+    GameObject.despawn(i);
+  }
+  if (p < 0) return 0;
+  for (let w = 0; w < SQUAD.length; w++) {
+    if (count[w] === 0) continue;
+    PartidaState[SQUAD[w]][p] += count[w];
+    PartidaState[SQUAD_AMMO[w]][p] = Math.max(PartidaState[SQUAD_AMMO[w]][p], Math.round(bullets[w] / count[w]));
+  }
+  PartidaState.survivors[p] = kept;
+  return kept;
 }
 
 /** Z keeps the allies close and quiet, X lets them free (from the player's tick, on foot or at the wheel). */

@@ -71,6 +71,8 @@ export class PartidaState extends Component {
     squadAmmo2: Uint32Array,
     squadAmmo3: Uint32Array,
     squadAmmo4: Uint32Array,
+    /** Allies still standing when the player last died: they stay in the squad for the next life (the shop says so). */
+    survivors: Uint16Array,
     /** A weapon the player just picked up from the floor (its WEAPONS index + 1; 0 none): taken in hand if bare (jugador.js). */
     picked: Uint8Array,
   };
@@ -209,8 +211,9 @@ export function addMoney(amount) {
 }
 
 /**
- * The player died (facu, 2026-12-17: a roguelite): this life's weapons, bullets and squad are lost, the money stays;
- * full health, nobody after them.
+ * The player died (facu, 2026-12-17: a roguelite): this life's weapons and bullets are lost, the money stays; full
+ * health, nobody after them. The allies still standing are counted back into the squad after this (aliados.js's
+ * keepSquad).
  */
 export function startOver() {
   const p = partida();
@@ -220,6 +223,7 @@ export function startOver() {
   for (const column of SQUAD) PartidaState[column][p] = 0;
   for (const column of SQUAD_AMMO) PartidaState[column][p] = 0;
   PartidaState.squadFists[p] = 0;
+  PartidaState.survivors[p] = 0;
   PartidaState.health[p] = 1;
   PartidaState.heat[p] = 0;
   PartidaState.stars[p] = 0;

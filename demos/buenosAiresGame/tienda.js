@@ -14,9 +14,9 @@ export function packPrice(w, k = 1) {
   return WEAPONS[w].pack * WEAPONS[w].bullet$ * k;
 }
 
-/** An ally with weapon w (its first pack of bullets in the price), or bare-handed (w out of ALLY_WEAPONS). */
+/** An ally with weapon w (its first pack of bullets in the price, both at half), or bare-handed (w out of ALLY_WEAPONS). */
 export function allyPrice(w) {
-  return w < ALLY_WEAPONS ? ALLY_PRICE + WEAPONS[w].price + packPrice(w) : ALLY_PRICE;
+  return w < ALLY_WEAPONS ? ALLY_PRICE + Math.round((WEAPONS[w].price + packPrice(w)) / 2) : ALLY_PRICE;
 }
 
 /** Allies hired so far (still in the shop). */
@@ -233,7 +233,9 @@ export class Tienda {
     const p = partida();
     if (p < 0) return;
     this.money.textContent = $(PartidaState.money[p]);
-    this.squad.textContent = `Contratados: ${squadSize(p)} de ${MAX_ALLIES}. Cada uno trae su arma y un cargador; sin balas, pegan piñas.`;
+    const kept = PartidaState.survivors[p];
+    const survived = kept > 0 ? `Sobrevivieron ${kept} ${kept === 1 ? 'aliado' : 'aliados'} de la vida anterior y siguen con vos. ` : '';
+    this.squad.textContent = `${survived}En tu banda: ${squadSize(p)} de ${MAX_ALLIES}. Cada uno nuevo trae su arma y un cargador; sin balas, pegan piñas.`;
     for (const refresh of this.rows) refresh(p);
   }
 

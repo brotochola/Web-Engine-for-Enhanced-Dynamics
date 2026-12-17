@@ -17,11 +17,16 @@ export class DanoState extends Component {
 
 /** What a bullet takes (60 bullets kill a car; facu, 2026-12-17: they were too fragile at 25). */
 export const BULLET_DAMAGE = 1 / 60;
+/**
+ * Every hurt a car takes (bullets, crashes, blasts) is divided by this, and it burns down this much slower (facu,
+ * 2026-12-17: "50 % más resistentes"). 60 bullets become 90.
+ */
+export const CAR_TOUGHNESS = 1.5;
 /** Under these healths it smokes, and catches fire. */
 export const SMOKES_UNDER = 0.5;
 export const BURNS_UNDER = 0.25;
 /** A burning car loses this much health a second (the owner's 0.001 a frame at 60 fps). */
-export const BURN_PER_S = 0.035;
+export const BURN_PER_S = 0.035 / CAR_TOUGHNESS;
 /** A car's blast. */
 export const CAR_BLAST = { radius: 30, particles: 1000 };
 
@@ -39,6 +44,6 @@ export function rammedByPlayer(other) {
 export function damageCar(index, amount, byPlayer = false) {
   if (AutoState.car[index] !== 1 || Transform.active[index] !== 1) return;
   if (byPlayer) DanoState.byPlayer[index] = 1;
-  const health = DanoState.health[index] - amount;
+  const health = DanoState.health[index] - amount / CAR_TOUGHNESS;
   DanoState.health[index] = health > 0 ? health : 0;
 }

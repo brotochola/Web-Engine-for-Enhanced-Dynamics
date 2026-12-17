@@ -52,7 +52,7 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   (1 000 particles), a flash and `Box2d.explode`, and the people near it die. The nearest (within 1.3 fireball radii)
   are torn apart as in LPC Blast (`lpcBlastScene/gore.js`'s `burstIntoGibs`, at the person's size): their parts, guts
   and blood fly away from the blast and stay on the floor as stains.
-- Cars get hurt (`danos.js`, `vidaAuto.js`): 60 bullets, crashes past 150 px/s by how fast, blasts by how near. Under half their
+- Cars get hurt (`danos.js`, `vidaAuto.js`): 90 bullets (every hurt divided by `CAR_TOUGHNESS` 1.5), crashes past 150 px/s by how fast, blasts by how near. Under half their
   health they smoke, under a quarter they catch fire and burn down on their own (3.5 % a second) and at 0 they blow up
   and a burnt wreck (`AutoQuemado`, the pack's `quemado_*`) takes their place: a body a blast can push and turn.
   Moving, a car leaves dust and exhaust behind it. Every blast hurts by distance and pushes (`Box2d.explode`), so
@@ -156,7 +156,12 @@ Test: `demos/tests/buenosAiresGame.test.js` (`npm run test:demos`).
 A roguelite: each life starts bare-handed, and dying keeps only the money. After the death the shop opens (HTML over
 the game): a weapon comes with one pack of bullets, bullets are sold a pack at a time, a grenade or a bottle is one.
 Allies are hired by weapon (pistol, AK-47, M16, shotgun, bazooka, or bare-handed), up to 999, and their bullets bought a
-pack per ally. "Volver a la calle" lets the player out at home with the squad round them.
+pack per ally (an armed ally costs $60 and half its gun's and pack's prices). "Volver a la calle" lets the player out at
+home with the squad round them. Allies still standing when the player dies stay in the squad for the next life
+(`keepSquad`; the shop says how many). M gives a million pesos (a debug key, to try the shop).
+
+The HUD shows the weapon in hand down on the right: its picture (the LPC characters' own gun pieces, `demos/img/armas`),
+its bullets left, and the allies up with their mode.
 
 An ally (Aliado, a person with its own AliadoFSM) keeps within its own room of the player (45 to 110 px), going back
 along the flowfield to the player that the police use, and steps away when too near. Free (X), it goes off for money
