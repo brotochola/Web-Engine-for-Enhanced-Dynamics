@@ -50,8 +50,8 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   (1 000 particles), a flash and `Box2d.explode`, and the people near it die. The nearest (within 1.3 fireball radii)
   are torn apart as in LPC Blast (`lpcBlastScene/gore.js`'s `burstIntoGibs`, at the person's size): their parts, guts
   and blood fly away from the blast and stay on the floor as stains.
-- Cars get hurt (`danos.js`, `vidaAuto.js`): 25 bullets, crashes by how fast, blasts by how near. Under half their
-  health they smoke, under a quarter they catch fire and burn down on their own (6 % a second) and at 0 they blow up
+- Cars get hurt (`danos.js`, `vidaAuto.js`): 60 bullets, crashes past 150 px/s by how fast, blasts by how near. Under half their
+  health they smoke, under a quarter they catch fire and burn down on their own (3.5 % a second) and at 0 they blow up
   and a burnt wreck (`AutoQuemado`, the pack's `quemado_*`) takes their place: a body a blast can push and turn.
   Moving, a car leaves dust and exhaust behind it. Every blast hurts by distance and pushes (`Box2d.explode`), so
   cars set each other off.

@@ -15,13 +15,13 @@ export class DanoState extends Component {
   };
 }
 
-/** What a bullet takes (25 bullets kill a car). */
-export const BULLET_DAMAGE = 0.04;
+/** What a bullet takes (60 bullets kill a car; facu, 2026-12-17: they were too fragile at 25). */
+export const BULLET_DAMAGE = 1 / 60;
 /** Under these healths it smokes, and catches fire. */
 export const SMOKES_UNDER = 0.5;
 export const BURNS_UNDER = 0.25;
 /** A burning car loses this much health a second (the owner's 0.001 a frame at 60 fps). */
-export const BURN_PER_S = 0.06;
+export const BURN_PER_S = 0.035;
 /** A car's blast. */
 export const CAR_BLAST = { radius: 30, particles: 1000 };
 

@@ -18,7 +18,7 @@ import { fromPlayer } from './vidaAuto.js';
 import { Civil, DEATH, SCARE, killCivil, scare, stampLyingBody } from './civil.js';
 import { RESPAWN_MS, WANTED_FOR, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, startOver, wanted } from './busqueda.js';
 import { WEAPONS, fire } from './armas.js';
-import { AnimFsm, actionsOf } from './animacion.js';
+import { AnimFsm, POSE, actionsOf } from './animacion.js';
 import { throwAt, Granada, Molotov } from './arrojables.js';
 
 const {
@@ -41,7 +41,7 @@ const PLAYER_SCALE = 0.64;
 /** Walking speed, px/s across the screen; up and down the screen it covers the floor's SYN of it, the same metres. */
 const WALK_SPEED = 55;
 /** Running (Shift held): this many times as fast. */
-const RUN_SHARE = 2.2;
+const RUN_SHARE = 4.4;
 /** How fast it gets to that speed (a share of the difference a second). */
 const WALK_GRIP = 10;
 /** The gun's height over the feet, px of height (the muzzle's flash and the tracer start there). */
@@ -60,7 +60,13 @@ const FOLLOW_SMOOTH = 0.12;
 
 // The car's handling and camera: Car Scene's (carComponent.js's CAR_DEFAULTS, playerCar.js), its px numbers over 1.5,
 // since Car Scene draws its cars 1.5 times as large as the barrio's.
-const CAR_DRIVE_FORCE = 800;
+const CAR_DRIVE_FORCE = 520;
+/**
+ * facu, 2026-12-17 ("los autos van demasiado rápido"): a driven car tops out here (px/s, about 70 km/h in the barrio's
+ * 13.5 px a metre), and backs up at REVERSE_SHARE of it.
+ */
+const CAR_TOP_SPEED = 260;
+const REVERSE_SHARE = 0.35;
 const CAR_GRIP = 8;
 const CAR_TURN_TORQUE = 12;
 const MIN_STEER_SPEED = 27;
@@ -313,7 +319,9 @@ export class Jugador extends GameObject {
     _doing.running = running;
     _doing.aiming = aiming && !weapon.thrown;
     _doing.firing = this.fired && !weapon.thrown;
-    this.fsm.next(index, performance.now(), weapon.anim, _doing);
+    const pose = this.fsm.next(index, performance.now(), weapon.anim, _doing);
+    // Running twice as fast as before (facu, 2026-12-17), its legs keep up.
+    LpcAnimComponent.setPlaybackRate(index, pose === POSE.RUN ? Math.min(2.4, speed / 121) : 1);
   }
 
   /** E beside a car: the player is in it (an AutoJugador at its pose), and this person is gone. */
@@ -395,7 +403,11 @@ export function driveCar(index, forward, turn, handbrake, dtRatio) {
     RigidBody.vy[index] = vy * slow;
   }
   if (forward) {
-    const push = AutoState.driveForce[index] * forward;
+    // No more push past its top speed (backing up, past a share of it).
+    const speedAlong = vx * _heading.frontX + vy * _heading.frontY;
+    const top = forward > 0 ? CAR_TOP_SPEED : CAR_TOP_SPEED * REVERSE_SHARE;
+    const room = Math.max(0, Math.min(1, (top - speedAlong * Math.sign(forward)) / (top * 0.15)));
+    const push = AutoState.driveForce[index] * forward * room;
     RigidBody.ax[index] += _heading.frontX * push;
     RigidBody.ay[index] += _heading.frontY * push;
   }

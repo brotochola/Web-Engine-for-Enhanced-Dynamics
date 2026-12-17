@@ -21,6 +21,7 @@ import { META, param } from '../buenosAiresScene/town.js';
 import { PEOPLE_SHEETS } from '../buenosAiresScene/walkers.js';
 import { Llamas } from './quemados.js';
 import { Plata } from './plata.js';
+import { Flama } from './flamas.js';
 import { Vuelo } from './vuelos.js';
 import { Central, Marcador } from './misiones.js';
 import { Civil, CIVILIANS, CIVILIAN_ACTIONS, POLICE_CHARACTERS } from './civil.js';
@@ -54,6 +55,7 @@ const SHEETS = Object.fromEntries(
   Object.entries(BuenosAiresScene.assets.spritesheets).filter(([name]) => !PEOPLE_SHEETS.includes(name)),
 );
 // The burnt cars a car becomes when it blows up (danos.js).
+SHEETS.fire = { json: '/demos/img/fuego/fuego.json', png: '/demos/img/fuego/fuego.png' };
 for (const name of WRECK_SHEETS) SHEETS[name] = { json: `${CAR_DIR}${name}.json`, png: `${CAR_DIR}${name}.png`, heightMap: `${CAR_DIR}${name}_h.png` };
 /** The people's characters, with only the actions they play. */
 const CIVILIAN_ASSETS = Object.fromEntries(
@@ -137,6 +139,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Granada, 16],
     [Molotov, 16],
     [Fuego, 24],
+    // Drawn flames (flamas.js): on the floor, on people and cars that burn.
+    [Flama, 160],
     // People on fire (quemados.js): a fire each.
     [Llamas, 48],
     // Money the dead leave (plata.js).

@@ -43,11 +43,11 @@ export const PATROLS_BY_STAR = Object.freeze([0, 0, 1, 2, 3, 4]);
 export const MAX_OFFICERS = 24;
 export const MAX_PATROLS = 6;
 
-/** An officer runs this fast (px/s across the screen; up and down it covers SYN of it): the player walks 55, runs 121. */
-const OFFICER_SPEED = 85;
+/** An officer runs this fast (px/s across the screen; up and down it covers SYN of it): the player walks 55, runs 242. */
+const OFFICER_SPEED = 170;
 const OFFICER_GRIP = 8;
 /** Wanted by nobody, it walks off this fast (px/s), out of view, where the station sends it home. */
-const OFFICER_WALK = 30;
+const OFFICER_WALK = 45;
 /** It stops and shoots this near the player (px). */
 const SHOOT_PX = 190;
 /** Its pistol: a shot every 0.7 to 1.4 s, this far off true (radians, either way). */

@@ -21,6 +21,10 @@ const {
   Collider, Component, Decal, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, ParticleEmitter, RigidBody,
   ShadowCaster, Time, Transform, rng,
 } = WEED;
+/** Ids out of Grid.overlapCircle (nothing allocated a call). */
+const NEAR_SCARE = new Int32Array(1024);
+/** Ids out of Grid.overlapCircle (nothing allocated a call). */
+const NEAR_COVER = new Int32Array(1024);
 
 const two = (k) => String(k).padStart(2, '0');
 /** demos/img/lpc's everyday people: 22 men and 21 women, a man and a woman in turn. */
@@ -313,6 +317,12 @@ const GLANCE_MORE_MS = 1800;
 const GLANCE_MS = 700;
 /** Out of breath it runs at this share of its top speed; breath comes back at this share of the time it ran. */
 const WINDED_SHARE = 0.45;
+/** facu, 2026-12-17: people walk 1.5 times as fast as the demo's, and run twice as fast as they did. */
+export const WALK_PACE = 1.5;
+export const RUN_PACE = 2;
+/** The run plays at 1 for this many px/s (its playback rate follows the speed, at most RUN_RATE_MOST). */
+const RUN_RATE_SPEED = 110;
+const RUN_RATE_MOST = 2.4;
 const BREATH_BACK = 0.5;
 /** People see their neighbours within this (px): keeping apart, the cars at the kerb. */
 const SIGHT_PX = 52;
@@ -401,10 +411,11 @@ function steer(i, wantX, wantY) {
  */
 export function scare(x, y, kind, byPlayer = true) {
   const { radius, strength } = kind;
-  const near = Grid.getEntitiesInRadius(x, y, radius);
+  const nearCount = Math.min(NEAR_SCARE.length, Grid.overlapCircle(x, y, radius, NEAR_SCARE));
+  const near = NEAR_SCARE;
   const now = Time.simNowMs;
-  for (let k = 0; k < near.count; k++) {
-    const i = near.entities[k];
+  for (let k = 0; k < nearCount; k++) {
+    const i = near[k];
     if (PersonaState.person[i] !== 1 || CivilState.officer[i] === 1 || CivilState.dying[i] === 1) continue;
     if (!(CivilState.maxSpeed[i] > 0)) continue; // not one of ours (the player)
     const dx = Transform.x[i] - x;
@@ -477,11 +488,12 @@ function coverStillThere(car) {
 function findCover(i) {
   const x = Transform.x[i];
   const y = Transform.y[i];
-  const near = Grid.getEntitiesInRadius(x, y, COVER_SEEK_PX);
+  const nearCount = Math.min(NEAR_COVER.length, Grid.overlapCircle(x, y, COVER_SEEK_PX, NEAR_COVER));
+  const near = NEAR_COVER;
   let best = -1;
   let bestSq = Infinity;
-  for (let k = 0; k < near.count; k++) {
-    const car = near.entities[k];
+  for (let k = 0; k < nearCount; k++) {
+    const car = near[k];
     if (!coverStillThere(car)) continue;
     const dx = Transform.x[car] - x;
     const dy = Transform.y[car] - y;
@@ -704,7 +716,7 @@ class Huir extends FSMState {
     const vx = RigidBody.vx[i];
     const vy = RigidBody.vy[i];
     LpcAnimComponent.setFacing(i, Math.atan2(vy / META.SYN, vx));
-    LpcAnimComponent.setPlaybackRate(i, Math.min(2.2, Math.sqrt(vx * vx + vy * vy) / 60));
+    LpcAnimComponent.setPlaybackRate(i, Math.min(RUN_RATE_MOST, Math.sqrt(vx * vx + vy * vy) / RUN_RATE_SPEED));
     if (CivilState.looksBack[i] === 1 && now >= CivilState.glanceMs[i]) {
       if (now < CivilState.glanceMs[i] + GLANCE_MS) {
         playAction(i, A[`run_look_${sideOf(_way.x, _way.y)}`]);
@@ -821,7 +833,7 @@ class Refugiarse extends FSMState {
       CivilState.breath[i] = Math.max(0, CivilState.breath[i] - seconds);
       LpcAnimComponent.setFacing(i, Math.atan2(floorY, toX));
       playAction(i, A.panic_run);
-      LpcAnimComponent.setPlaybackRate(i, Math.min(2.2, speed / 60));
+      LpcAnimComponent.setPlaybackRate(i, Math.min(RUN_RATE_MOST, speed / RUN_RATE_SPEED));
       return;
     }
     standFacing(i);
@@ -894,7 +906,7 @@ export function bornAs(i, character, size) {
   // Most are not brave: courage leans low.
   const courage = Math.pow(rng(), 1.7);
   CivilState.courage[i] = courage;
-  CivilState.maxSpeed[i] = 60 + rng() * 60;
+  CivilState.maxSpeed[i] = (60 + rng() * 60) * RUN_PACE;
   CivilState.strength[i] = 0.5 + rng();
   CivilState.stamina[i] = 3 + rng() * 9;
   CivilState.breath[i] = CivilState.stamina[i];
@@ -915,7 +927,7 @@ export function bornAs(i, character, size) {
   Transform.setZ(i, 0);
   LpcAnimComponent.tint[i] = 0xffffff;
   // What it does when terrified: the fast run, the brave hide, the timid give up or cower.
-  const fast = (CivilState.maxSpeed[i] - 60) / 60;
+  const fast = (CivilState.maxSpeed[i] / RUN_PACE - 60) / 60;
   const run = 0.4 + 0.4 * fast;
   const handsUp = 0.25 * (1 - courage);
   const cower = 0.2 * (1 - fast);
@@ -942,7 +954,7 @@ export function setUpBody(entity, characterName, size) {
   state.field[i] = Math.floor(rng() * WALK_FIELDS.length);
   state.walking[i] = 0;
   state.timer[i] = rng() * 4;
-  state.walkSpeed[i] = 17 + rng() * 9;
+  state.walkSpeed[i] = (17 + rng() * 9) * WALK_PACE;
 }
 
 export class Civil extends GameObject {

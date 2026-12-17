@@ -17,6 +17,8 @@ import { AutoQuemado } from './danos.js';
 import { playerIndex } from './busqueda.js';
 
 const { Camera, Component, GameObject, Grid, NavGrid, Transform, rng } = WEED;
+/** Ids out of Grid.overlapCircle (nothing allocated a call). */
+const CAR_NEAR = new Int32Array(1024);
 
 /** The crowd is looked after this often (frames). */
 export const POPULATION_EVERY = 30;
@@ -201,7 +203,8 @@ function bringIn(cx, cy, car) {
 }
 
 function hasCarNear(x, y) {
-  const near = Grid.getEntitiesInRadius(x, y, CAR_ROOM);
-  for (let k = 0; k < near.count; k++) if (AutoState.car[near.entities[k]] === 1) return true;
+  const nearCount = Math.min(CAR_NEAR.length, Grid.overlapCircle(x, y, CAR_ROOM, CAR_NEAR));
+  const near = CAR_NEAR;
+  for (let k = 0; k < nearCount; k++) if (AutoState.car[near[k]] === 1) return true;
   return false;
 }

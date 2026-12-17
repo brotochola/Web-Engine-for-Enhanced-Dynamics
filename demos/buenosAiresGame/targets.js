@@ -50,6 +50,9 @@ export class FuenteJuego extends Fuente {
 // The two classes repeat the same few lines: an entity class is found on the workers by its name, so no unnamed class
 // (a mixin's) may stand between them and the demo's.
 
+/** The barrio's drivers go at this share of their old pace (facu, 2026-12-17: the cars went too fast). */
+const TRAFFIC_PACE = 0.7;
+
 function spawnHealthy(index, config) {
   DanoState.health[index] = config.health ?? 1;
   DanoState.burning[index] = 0;
@@ -66,6 +69,7 @@ export class AutoIAJuego extends AutoIA {
   onSpawned(config = {}) {
     super.onSpawned(config);
     spawnHealthy(this.index, config);
+    AutoState.pace[this.index] *= TRAFFIC_PACE;
   }
 
   tick(dtRatio, deltaTime) {

@@ -5,6 +5,7 @@
 // (CivilFSM, PoliciaFSM) leaves it be while it burns (civil.js's livingOf).
 
 import { META, PersonaState } from '../buenosAiresScene/town.js';
+import { Flama, FLAME_ON } from './flamas.js';
 import { BURNT_TINT, Civil, CivilState, DEATH, SCARE, killCivil, playAction, ACTIONS, scare } from './civil.js';
 
 const { Component, GameObject, LightEmitter, LpcAnimComponent, NavGrid, ParticleEmitter, RigidBody, Transform, rng } = WEED;
@@ -13,7 +14,7 @@ const { Component, GameObject, LightEmitter, LpcAnimComponent, NavGrid, Particle
 const BURN_MS = 3000;
 const BURN_MORE_MS = 3500;
 /** It runs this share of its top speed, turning every TURN_MS to TURN_MORE_MS by up to TURN_MOST radians. */
-const PANIC_SPEED = 1.1;
+const PANIC_SPEED = 0.8;
 const TURN_MS = 350;
 const TURN_MORE_MS = 600;
 const TURN_MOST = 1.6;
@@ -114,6 +115,11 @@ export class Llamas extends GameObject {
     LightEmitter.brightness[i] = 0.8;
     LightEmitter.elevation[i] = 20;
     LightEmitter.castShadows[i] = 0;
+    // Drawn flames on it (flamas.js): one on its chest, one higher and to a side; they go when its body is stamped.
+    if (person >= 0) {
+      Flama.spawn({ x: this.x, y: this.y, kind: FLAME_ON.PERSON, on: person, along: 0, across: 0 });
+      Flama.spawn({ x: this.x, y: this.y, kind: FLAME_ON.PERSON, on: person, along: 8, across: (rng() - 0.5) * 6, size: 0.7 });
+    }
   }
 
   tick(dtRatio, deltaTimeMs) {
@@ -131,7 +137,7 @@ export class Llamas extends GameObject {
     LightEmitter.brightness[i] = 0.6 + rng() * 0.4;
     const dying = CivilState.dying[p] === 1;
     // Flames up the body (fewer on one that fell), smoke, soot dropping off.
-    ParticleEmitter.emitPreset(BODY_FLAMES, x + (rng() - 0.5) * 6, y, 6 + rng() * 18, dying ? 1 : 3);
+    if (rng() < 0.5) ParticleEmitter.emitPreset(BODY_FLAMES, x + (rng() - 0.5) * 6, y, 6 + rng() * 18, 1);
     if (rng() < 0.3) ParticleEmitter.emitPreset(BODY_SMOKE, x, y, 26, 1);
     if (rng() < (dying ? 0.15 : 0.5)) ParticleEmitter.emitPreset(SOOT, x, y, 4 + rng() * 16, 1);
     if (dying) return;
@@ -171,7 +177,7 @@ export class Llamas extends GameObject {
     RigidBody.sleeping[p] = 0;
     LpcAnimComponent.setFacing(p, Math.atan2(dy, dx));
     playAction(p, PANIC_RUN);
-    LpcAnimComponent.setPlaybackRate(p, Math.min(2.2, speed / 60));
+    LpcAnimComponent.setPlaybackRate(p, Math.min(2.4, speed / 110));
     if ((LlamasState.scareMs[i] -= ms) <= 0) {
       LlamasState.scareMs[i] = SCARE_EVERY_MS;
       scare(x, y, SCARE.BURNING, LlamasState.byPlayer[i] === 1);

@@ -12,8 +12,11 @@ import { Civil } from './civil.js';
 import { ignite } from './quemados.js';
 import { GLASS_BITS } from './effects.js';
 import { explosion } from './explosion.js';
+import { floorFire } from './flamas.js';
 
 const { GameObject, Component, SpriteRenderer, LightEmitter, Transform, Grid, ParticleEmitter, rng } = WEED;
+/** Ids out of Grid.overlapCircle (nothing allocated a call). */
+const FIRE_NEAR = new Int32Array(1024);
 
 /** px of height a second², down. */
 const GRAVITY = 700;
@@ -248,6 +251,8 @@ export class Fuego extends GameObject {
     LightEmitter.brightness[i] = 1;
     LightEmitter.elevation[i] = 18;
     LightEmitter.castShadows[i] = 0;
+    // Its flames (flamas.js): drawn fire over the puddle, each its own size and pace.
+    floorFire(this.x, this.y, FIRE_RADIUS * 0.85, 8, FIRE_MS);
   }
 
   tick(dtRatio, deltaTimeMs) {
@@ -260,7 +265,7 @@ export class Fuego extends GameObject {
     // It burns down over its last second and a half.
     const strength = Math.min(1, left / 1500);
     LightEmitter.brightness[i] = strength * (0.75 + rng() * 0.4);
-    for (let k = 0; k < Math.ceil(6 * strength); k++) {
+    for (let k = 0; k < Math.ceil(2 * strength); k++) {
       const angle = rng() * Math.PI * 2;
       const reach = Math.sqrt(rng()) * FIRE_RADIUS;
       ParticleEmitter.emitPreset(FLAMES, this.x + Math.cos(angle) * reach, this.y + Math.sin(angle) * reach * META.SYN, 0, 1);
@@ -274,9 +279,10 @@ export class Fuego extends GameObject {
 
   /** Whoever of the barrio's people is in the fire catches fire. */
   burn() {
-    const near = Grid.getEntitiesInRadius(this.x, this.y, FIRE_RADIUS);
-    for (let k = 0; k < near.count; k++) {
-      const other = near.entities[k];
+    const nearCount = Math.min(FIRE_NEAR.length, Grid.overlapCircle(this.x, this.y, FIRE_RADIUS, FIRE_NEAR));
+    const near = FIRE_NEAR;
+    for (let k = 0; k < nearCount; k++) {
+      const other = near[k];
       if (PersonaState.person[other] !== 1 || !GameObject.is(other, Civil)) continue;
       const dy = (Transform.y[other] - this.y) / META.SYN;
       const dx = Transform.x[other] - this.x;

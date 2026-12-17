@@ -14,12 +14,13 @@ import { CARS } from '../img/autos/index.js';
 import { explosion } from './explosion.js';
 import { DanoState, BULLET_DAMAGE, SMOKES_UNDER, BURNS_UNDER, BURN_PER_S, CAR_BLAST, damageCar, fromPlayer } from './vidaAuto.js';
 import { WANTED_FOR, wanted } from './busqueda.js';
+import { Flama, FLAME_ON, floorFire } from './flamas.js';
 
 export { DanoState, BULLET_DAMAGE, SMOKES_UNDER, BURNS_UNDER, BURN_PER_S, CAR_BLAST, damageCar };
 
 /** A crash takes this much health a px/s of the speed it hits at past CRASH_FREE. */
-const CRASH_FREE = 90;
-const CRASH_DAMAGE_PER_SPEED = 1 / 2500;
+const CRASH_FREE = 150;
+const CRASH_DAMAGE_PER_SPEED = 1 / 7000;
 
 const {
   GameObject, RigidBody, Collider, DirectionalSprite, ShadowCaster, Transform, ParticleEmitter, enums, rng,
@@ -101,8 +102,13 @@ export function carDamageTick(index, deltaMs) {
   const bonnetY = y + _heading.frontY * half * 0.6 * META.SYN;
   if (rng() < (health < BURNS_UNDER ? 0.9 : 0.5)) ParticleEmitter.emitPreset(ENGINE_SMOKE, bonnetX, bonnetY, undefined, 1);
   if (health >= BURNS_UNDER) return false;
-  DanoState.burning[index] = 1;
-  ParticleEmitter.emitPreset(CAR_FLAMES, bonnetX, bonnetY, undefined, 3);
+  if (DanoState.burning[index] !== 1) {
+    DanoState.burning[index] = 1;
+    // Drawn flames on its bonnet (flamas.js), riding on it while it burns.
+    Flama.spawn({ x: bonnetX, y: bonnetY, kind: FLAME_ON.CAR, on: index, along: 0.55, across: -0.3, lit: 1 });
+    Flama.spawn({ x: bonnetX, y: bonnetY, kind: FLAME_ON.CAR, on: index, along: 0.7, across: 0.35, size: 0.75 });
+  }
+  if (rng() < 0.5) ParticleEmitter.emitPreset(CAR_FLAMES, bonnetX, bonnetY, undefined, 1);
   const left = health - (BURN_PER_S * (deltaMs || 16)) / 1000;
   DanoState.health[index] = left > 0 ? left : 0;
   if (left > 0) return false;
@@ -123,6 +129,8 @@ export function blowUp(index) {
   if (byPlayer) wanted(AutoState.police[index] === 1 ? WANTED_FOR.PATROL_CAR : WANTED_FOR.CAR);
   GameObject.despawn(index);
   AutoQuemado.spawn({ x, y, rotation, sheet, vx, vy });
+  // The wreck burns a while.
+  floorFire(x, y, 14, 4, 5000, true);
   explosion(x, y, CAR_BLAST.radius, CAR_BLAST.particles, byPlayer);
 }
 

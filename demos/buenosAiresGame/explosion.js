@@ -12,6 +12,8 @@ import { ignite } from './quemados.js';
 import { throwCivil } from './vuelos.js';
 
 const { Box2d, Flash, Grid, GameObject, Transform, rng } = WEED;
+/** Ids out of Grid.overlapCircle (nothing allocated a call). */
+const BLAST_NEAR = new Int32Array(1024);
 
 /** The blast's light: big, warm, short. */
 const BLAST_FLASH = Flash.define({ lifespan: 160, color: 0xffa040, radius: 700, glow: 0.6, elevation: 30 });
@@ -30,7 +32,7 @@ const THROW_KICK = 420;
 const PUSH_REACH = 4;
 /** Cars are hurt this many fireball radii out, the most at the middle (a car at the middle loses CAR_HURT_AT_MIDDLE). */
 const CAR_REACH = 4;
-const CAR_HURT_AT_MIDDLE = 1.1;
+const CAR_HURT_AT_MIDDLE = 0.75;
 /** Box2D's push: a share of a body's width a px of it (a person at the middle takes about 400 px/s). */
 const IMPULSE_PER_LENGTH = 3000;
 
@@ -43,10 +45,11 @@ export function explosion(x, y, radius, particles, byPlayer = true) {
   Flash.spawnPreset(BLAST_FLASH, x, y, 20);
   const kills = radius * KILL_REACH;
   const hurtsCars = radius * CAR_REACH;
-  const near = Grid.getEntitiesInRadius(x, y, hurtsCars);
+  const nearCount = Math.min(BLAST_NEAR.length, Grid.overlapCircle(x, y, hurtsCars, BLAST_NEAR));
+  const near = BLAST_NEAR;
   const player = playerIndex();
-  for (let k = 0; k < near.count; k++) {
-    const i = near.entities[k];
+  for (let k = 0; k < nearCount; k++) {
+    const i = near[k];
     const dx = Transform.x[i] - x;
     const dy = Transform.y[i] - y;
     const distance = Math.sqrt(dx * dx + dy * dy) || 1;
