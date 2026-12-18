@@ -47,6 +47,54 @@ export const FLAME_SMOKE = ParticleEmitter.define({
   alpha: { from: { min: 0.3, max: 0.45 }, to: 0 },
 });
 
+/** The blasts' additive fire layer (bigBlast.js, sorted with the entities): what glows is drawn there. */
+export const GLOW_LAYER = 'blastFire';
+
+/**
+ * Tongues of fire licking up from what burns, additive, white-yellow at the root to red at the tip (facu, 2026-12-18:
+ * a better fire on people). FIRE_LIGHT is the same with a light on the floor round it (particle lights): one now and
+ * then, so the fire flickers on what is near it.
+ */
+export const FIRE_LICK = ParticleEmitter.define({
+  texture: 'smoke',
+  layer: GLOW_LAYER,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 2, max: 12 },
+  vz: { min: 45, max: 95 },
+  gravity: -20,
+  rotation: { min: 0, max: Math.PI * 2 },
+  lifespan: { min: 220, max: 460 },
+  scale: { from: { min: 0.04, max: 0.07 }, to: { min: 0.1, max: 0.16 } },
+  tint: { from: 0xfff0b0, to: 0xff3000 },
+  alpha: { from: 0.85, to: 0 },
+});
+export const FIRE_LIGHT = ParticleEmitter.define({
+  texture: 'smoke',
+  layer: GLOW_LAYER,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 2, max: 8 },
+  vz: { min: 30, max: 60 },
+  lifespan: { min: 260, max: 420 },
+  scale: { from: 0.06, to: 0.12 },
+  tint: { from: 0xffc060, to: 0xff5010 },
+  alpha: { from: 0.8, to: 0 },
+  lightRadius: { min: 60, max: 110 },
+});
+/** Embers that light a few px round them: one of the embers now and then. */
+export const LIT_EMBER = ParticleEmitter.define({
+  texture: 'square',
+  layer: GLOW_LAYER,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 6, max: 30 },
+  vz: { min: 60, max: 140 },
+  gravity: -30,
+  lifespan: { min: 600, max: 1300 },
+  scale: { from: 0.14, to: 0.03 },
+  tint: { from: 0xffe080, to: 0xff5010 },
+  alpha: { from: 1, to: 0 },
+  lightRadius: { min: 14, max: 26 },
+});
+
 /** A flame: what it rides on (FLAME_ON, the entity or -1), its place on it, its size, its life (ms), its flicker. */
 export class FlamaState extends Component {
   static ARRAY_SCHEMA = {
@@ -150,6 +198,11 @@ export class Flama extends GameObject {
     // Embers and smoke from its top.
     const top = z + 150 * size * 0.7;
     if (rng() < 0.35 * strength) ParticleEmitter.emitPreset(EMBERS, x + (rng() - 0.5) * 8, y, top * 0.6, 1);
+    if (rng() < 0.05 * strength) ParticleEmitter.emitPreset(LIT_EMBER, x + (rng() - 0.5) * 8, y, top * 0.6, 1);
+    // Tongues of fire over the drawn flame, and a light that flickers with them (a person: more, it is the fire's all).
+    const person = kind === FLAME_ON.PERSON;
+    if (rng() < (person ? 0.9 : 0.5) * strength) ParticleEmitter.emitPreset(FIRE_LICK, x + (rng() - 0.5) * 10, y + 1, z + 4 + rng() * top * 0.4, person ? 2 : 1);
+    if (rng() < (person ? 0.25 : 0.12) * strength) ParticleEmitter.emitPreset(FIRE_LIGHT, x, y + 1, z + top * 0.3, 1);
     if (rng() < 0.12 * strength) ParticleEmitter.emitPreset(FLAME_SMOKE, x, y, top, 1);
   }
 }

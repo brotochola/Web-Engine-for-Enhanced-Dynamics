@@ -88,18 +88,60 @@ export function fire(weapon, fromX, fromY, height, ux, uy, owner) {
 
 // ---- the flamethrower (facu, 2026-12-18) ----
 
-/** Its jet: hot, fast, widening flames. */
+/** The blasts' additive fire layer (flamas.js GLOW_LAYER; a literal here: flamas.js is not loaded yet when this runs). */
+const GLOW_LAYER = 'blastFire';
+
+/**
+ * Its jet (facu, 2026-12-18: a better flamethrower, its fire lighting round it): a white-hot core, orange tongues that
+ * widen and redden, dark smoke where it ends, all of the fire additive; one particle a puff lights the floor.
+ */
+const FLAME_CORE = ParticleEmitter.define({
+  texture: 'smoke',
+  layer: GLOW_LAYER,
+  spread: 0.07,
+  speed: { min: 260, max: 340 },
+  vz: { min: 0, max: 8 },
+  lifespan: { min: 160, max: 280 },
+  rotation: { min: 0, max: Math.PI * 2 },
+  scale: { from: { min: 0.025, max: 0.04 }, to: { min: 0.1, max: 0.15 } },
+  tint: { from: 0xfff6d0, to: 0xffa030 },
+  alpha: { from: 1, to: 0 },
+});
 const FLAME_JET = ParticleEmitter.define({
   texture: 'smoke',
-  spread: 0.16,
-  speed: { min: 230, max: 330 },
-  vz: { min: 0, max: 12 },
-  gravity: 0,
-  lifespan: { min: 260, max: 420 },
-  scale: { from: { min: 0.05, max: 0.08 }, to: { min: 0.22, max: 0.34 } },
-  tint: { min: 0xff4a10, max: 0xffd060 },
-  alpha: { from: 0.95, to: 0 },
-  unshaded: true,
+  layer: GLOW_LAYER,
+  spread: 0.17,
+  speed: { min: 200, max: 310 },
+  vz: { min: 0, max: 18 },
+  gravity: -40,
+  rotation: { min: 0, max: Math.PI * 2 },
+  lifespan: { min: 280, max: 460 },
+  scale: { from: { min: 0.05, max: 0.08 }, to: { min: 0.24, max: 0.36 } },
+  tint: { from: 0xffc050, to: 0xa01800 },
+  alpha: { from: 0.85, to: 0 },
+});
+const FLAME_JET_LIGHT = ParticleEmitter.define({
+  texture: 'smoke',
+  layer: GLOW_LAYER,
+  spread: 0.12,
+  speed: { min: 180, max: 280 },
+  lifespan: { min: 260, max: 400 },
+  scale: { from: 0.06, to: 0.2 },
+  tint: { from: 0xffd070, to: 0xff4010 },
+  alpha: { from: 0.7, to: 0 },
+  lightRadius: { min: 80, max: 130 },
+});
+const FLAME_JET_SMOKE = ParticleEmitter.define({
+  texture: 'smoke',
+  spread: 0.22,
+  speed: { min: 150, max: 220 },
+  vz: { min: 10, max: 30 },
+  gravity: -25,
+  rotation: { min: 0, max: Math.PI * 2 },
+  lifespan: { min: 600, max: 1000 },
+  scale: { from: { min: 0.1, max: 0.14 }, to: { min: 0.4, max: 0.6 } },
+  tint: { min: 0x1a1a1a, max: 0x3a3a3a },
+  alpha: { from: 0.3, to: 0 },
 });
 /** How far it reaches (px), how wide its cone opens (radians either way) past a body's width, what it does to a car a puff. */
 const FLAME_REACH = 120;
@@ -116,7 +158,12 @@ const FLAME_NEAR = new Int32Array(256);
  * catches fire (quemados.js's ignite), cars get hurt; nobody on the shooter's own side (as bullets and blasts).
  */
 export function flameStream(fromX, fromY, height, ux, uy, owner) {
-  ParticleEmitter.emitPreset(FLAME_JET, fromX + ux * 4, fromY + uy * 4, height, 6, ux, uy);
+  const mouthX = fromX + ux * 4;
+  const mouthY = fromY + uy * 4;
+  ParticleEmitter.emitPreset(FLAME_CORE, mouthX, mouthY, height, 4, ux, uy);
+  ParticleEmitter.emitPreset(FLAME_JET, mouthX, mouthY, height, 4, ux, uy);
+  ParticleEmitter.emitPreset(FLAME_JET_LIGHT, mouthX, mouthY, height, 1, ux, uy);
+  if (rng() < 0.5) ParticleEmitter.emitPreset(FLAME_JET_SMOKE, mouthX + ux * 40, mouthY + uy * 40, height + 6, 1, ux, uy);
   const half = FLAME_REACH * 0.5;
   const count = Math.min(FLAME_NEAR.length, Grid.overlapCircle(fromX + ux * half, fromY + uy * half, half + FLAME_BODY_PX, FLAME_NEAR));
   const ours = byPlayerSide(owner);

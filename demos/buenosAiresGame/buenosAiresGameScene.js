@@ -114,6 +114,14 @@ function gameClassOf(EntityClass) {
   return EntityClass;
 }
 
+/** Big Blast's layers, its fire's ring bigger: the flamethrower and whatever burns draw their glowing fire there too. */
+const FIRE_PARTICLES = 16384;
+function blastLayers() {
+  const layers = bigBlastLayers(BLAST_PARTICLES);
+  layers.blastFire = { ...layers.blastFire, maxParticlesPerThread: Math.max(layers.blastFire.maxParticlesPerThread, FIRE_PARTICLES) };
+  return layers;
+}
+
 export class BuenosAiresGameScene extends BuenosAiresScene {
   static config = {
     ...BASE,
@@ -124,10 +132,11 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     decoration: { ...BASE.decoration, maxDecorations: BASE.decoration.maxDecorations + MAX_ALLIES + MAX_OFFICERS + 1024 },
     // The police find their way round the houses (policia.js): cells small enough to leave the sidewalks open.
     navigation: { ...BASE.navigation, cellSize: NAV_CELL },
-    lighting: { ...BASE.lighting, maxFlashes: 16 },
+    // particleLights: the fire's particles light the floor round them (flamas.js, armas.js flamethrower).
+    lighting: { ...BASE.lighting, maxFlashes: 16, particleLights: true },
     // Big Blast's fire, smoke and clods, for the rockets and the grenades.
     // and the gore of the people a blast tears apart (LPC Blast's), sorted with the entities.
-    layers: { ...BASE.layers, ...bigBlastLayers(BLAST_PARTICLES), ...goreLayers({ zIndex: 3.3, maxParticlesPerThread: GORE_PARTICLES }) },
+    layers: { ...BASE.layers, ...blastLayers(), ...goreLayers({ zIndex: 3.3, maxParticlesPerThread: GORE_PARTICLES }) },
   };
 
   static assets = {
