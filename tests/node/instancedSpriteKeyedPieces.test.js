@@ -78,7 +78,7 @@ async function setup({ capacity = 64, webgpu = false } = {}) {
     shaders: webgpu ? { sprite: readEngineShader('instancedSprite.wgsl') } : spriteGlslShaders(),
     gpuPack: pack, split: true, data: rows, statics, keyed,
   });
-  for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
+  for (const x of [...batch.ring.rows, ...batch.ring.slots]) x.update = () => {};
   if (webgpu) batch.keyedStatics.source.update = () => {};
   return { q, batch, header, keyed, N };
 }

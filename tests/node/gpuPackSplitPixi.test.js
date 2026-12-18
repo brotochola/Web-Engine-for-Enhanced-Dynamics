@@ -106,7 +106,7 @@ async function bindPixi(px, s) {
     createGpuQueueViews(m.buffer, caps, m.layout.gpuBByte),
   ];
   px.createEntitiesInstancedBatch(MAX);
-  for (const buf of [...px.entitiesBatch._buffers, ...px.entitiesBatch._slotBuffers]) buf.update = () => {};
+  for (const buf of [...px.entitiesBatch.ring.rows, ...px.entitiesBatch.ring.slots]) buf.update = () => {};
 }
 
 const POSE_WORDS = [0, 1, 6, 7];

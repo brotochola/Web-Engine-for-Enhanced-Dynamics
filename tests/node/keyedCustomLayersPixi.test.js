@@ -179,7 +179,7 @@ for (const turn of [0, 0.4]) {
     cl.resolution = 0.5;
     cl.rt = rtTarget(400, 300);
     cl.shaderBypass = true;
-    for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
+    for (const b of [...cl.batch.ring.rows, ...cl.batch.ring.slots]) b.update = () => {};
     px.customLayers.list = [cl];
     px.canvasWidth = 800;
     px.canvasHeight = 600;
@@ -230,7 +230,7 @@ test('a render-target layer with no rows clears its target with the empty contai
   cl.resolution = 0.5;
   cl.rt = rtTarget(400, 300);
   cl.shaderBypass = true;
-  for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
+  for (const b of [...cl.batch.ring.rows, ...cl.batch.ring.slots]) b.update = () => {};
   px.customLayers.list = [cl];
   px.canvasWidth = 800;
   px.canvasHeight = 600;
@@ -350,7 +350,7 @@ test('each queue draws with the programs for repeated textures in the frames tha
   const owner = px.entitiesBatch;
   const layers = ['fx', 'flat'].map((name) => layerNamed(px, name));
   const batches = [owner, ...layers.map((cl) => cl.batch)];
-  for (const batch of batches) for (const b of [...batch._buffers, ...batch._slotBuffers]) b.update = () => {};
+  for (const batch of batches) for (const b of [...batch.ring.rows, ...batch.ring.slots]) b.update = () => {};
   const drawnWith = () => batches.map((batch) => /weedRead/.test(batch.mesh.shader.gpuProgram.fragment.source));
   const q = px._entityUploadQ;
   const drawFrame = (repeats) => {

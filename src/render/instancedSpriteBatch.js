@@ -38,7 +38,6 @@
 
 import {
   Container,
-  Geometry,
   Mesh,
   Shader,
   GpuProgram,
@@ -94,6 +93,7 @@ import { ArenaCopy } from './batch/arenaCopy.js';
 import { BatchOpaquePass } from './batch/batchOpaquePass.js';
 import { KeyedPoses } from './batch/keyedPoses.js';
 import { KeyedStatics } from './batch/keyedStatics.js';
+import { BatchRing, ringBuffers } from './batch/batchRing.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
@@ -663,8 +663,6 @@ export class InstancedSpriteBatch {
     this._gbufGen = 1;
     this._ringGbufGen = new Int32Array(2);
     this._ringGbufCount = new Int32Array(2);
-    // The ring slot the last upload drew from: its gbuf buffer is the one this frame's words go to.
-    this._lastRing = 0;
     // E-162: a split batch's frames are indexed: the poses, a slot stream (each instance's statics row) and the statics by
     // key, in a texture (WebGL) or a storage buffer (WebGPU).
     this.indexed = this.split;
@@ -787,11 +785,8 @@ export class InstancedSpriteBatch {
       this.keyedStatics.pack.gbufFlags = keyShare.gbufFlags;
       this.keyedStatics.pack.gbufSelf = keyShare.gbufSelf instanceof Uint8Array ? keyShare.gbufSelf : NO_GBUF_U8;
     }
-    // DX-ONEPATH: the row stream's version in this.data and each ring slot's (-1: another kind of frame's rows), whether the
-    // render-queue memory's rows and slots are the last by-row frame's (the pack compares its new ones with them), and how
-    // many that frame drew.
-    this._rowsVersion = 0;
-    this._ringRowsVersion = new Int32Array([-1, -1]);
+    // DX-ONEPATH: whether the render-queue memory's rows and slots are the last by-row frame's (the pack compares its new
+    // ones with them), and how many that frame drew (the streams' versions: batch/batchRing.js).
     this._keyStreamValid = false;
     this._keyStreamCount = -1;
     // E-203: the world's decorations this frame draws from their copy on the GPU (decorationGpuDraw.js: its gather, null:
@@ -905,29 +900,20 @@ export class InstancedSpriteBatch {
     // DX-GPUANIM phase 6 step 6: this frame's packed rows when it drew piece roots as their layers, 0 for a frame of a
     // row an instance, -1 for one that kept the frame before's instances.
     this.pieceFrameRows = 0;
-    // The slot pairs' CPU copy's version, and each ring slot's GPU copy's (-1: none).
-    this._slotsVersion = 0;
-    this._ringSlotsVersion = [-1, -1];
-    this._quad = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
-    this._index = [0, 1, 2, 0, 2, 3];
     const labelName = label || 'instanced-sprites';
     this._label = labelName;
     // _packRefused said its reason.
     this._packRefusedWarned = false;
-    this._buffers = this._ringBuffers(this.data, labelName, this._poseUsage);
-    this._slotBuffers = this.indexed ? this._ringBuffers(this._slotData, labelName + '-slots', this._slotUsage) : null;
-    // DX-GBUF: a gbuf buffer a ring slot, each geometry over that slot's.
-    this._gbufBuffers = this.gbuf ? this._ringBuffers(this._gbufData, labelName + '-gbuf') : null;
-    // A plain batch's geometries, its rows for the plain program; a split batch draws with the keyed ones below.
-    this._geometries = this.split ? [] : this._buffers.map((buf) => this._geometryFor(buf));
-    // E-201: a keyed frame's geometries: the queue row from the pose buffer's first floats, the slot stream: the keyed
-    // programs' attributes and no other (a program bound to a geometry with attributes it lacks makes Pixi warn, per pair).
-    this._rowGeometries = this.split
-      ? this._buffers.map((buf, r) => this._withGbuf(this._rowGeometryFor(buf, this._slotBuffers[r]), r))
-      : null;
-    this._ring = 0;
-    this.buffer = this._buffers[0];
-    this.geometry = !this.split ? this._geometries[0] : this._rowGeometries[0];
+    // DX-GBUF: a gbuf buffer a ring slot, each row geometry over that slot's.
+    this._gbufBuffers = this.gbuf ? ringBuffers(this._gbufData, labelName + '-gbuf', this._vertexUsage) : null;
+    // The instance streams on the GPU (batch/batchRing.js): the rows' and the slots' ring buffers, the geometries over
+    // them and the versions each ring slot holds.
+    this.ring = new BatchRing({
+      data: this.data, slots: this._slotData, label: labelName, rowUsage: this._poseUsage, slotUsage: this._slotUsage,
+      split: this.split, strideBytes: this._strideBytes, gbuf: this._gbufBuffers,
+    });
+    this.buffer = this.ring.rows[0];
+    this.geometry = !this.split ? this.ring.geometries[0] : this.ring.rowGeometries[0];
 
     this._useWebGpu = useWebGpu;
     this._engineShaders = shaders;
@@ -1067,35 +1053,6 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * The ring's two vertex buffers over one array (`label` and `label`-ring): the instances' rows, their statics, the
-   * indexed slots, the G-buffer words (DX-GBUF) or the keyed frames' shadow terms (E-191); `usage` theirs (E-569: storage
-   * too for the streams WebGPU's opaque pass reads).
-   */
-  _ringBuffers(data, label, usage = this._vertexUsage) {
-    return [
-      new Buffer({ data, usage, label }),
-      new Buffer({ data, usage, label: label + '-ring' }),
-    ];
-  }
-
-  /**
-   * DX-GBUF: `geometry` with ring slot `ring`'s G-buffer words (aInstGbuf) when the batch carries them. Pixi files a
-   * geometry's buffers as its attributes name them, so the words' stream is one more buffer; a WebGPU program that does
-   * not read it still declares it (gbufAttributeWgsl), and a WebGL one leaves it unbound.
-   */
-  _withGbuf(geometry, ring) {
-    if (this._gbufBuffers === null) return geometry;
-    geometry.addAttribute('aInstGbuf', {
-      buffer: this._gbufBuffers[ring],
-      format: 'float32x3',
-      stride: GPU_GBUF_FLOATS * 4,
-      offset: 0,
-      instance: true,
-    });
-    return geometry;
-  }
-
-  /**
    * DX-GBUF: this frame's G-buffer words for the `count` instances the last upload drew, into the gbuf buffer of the ring
    * slot it drew from. `src` holds them in draw order (the GPU queue's gbuf region, or gbufData that the caller wrote);
    * null: none this frame, each instance is lit as it always was (its words zero). E-455: a keyed frame whose pack found
@@ -1137,7 +1094,7 @@ export class InstancedSpriteBatch {
     this._gbufPackedSerial = src === this._sharedGbuf && this.gbufPacked ? this._drawSerial : -1;
     this._gbufCount = n;
     if (src !== this._gbufData) this._gbufDataMerged = false;
-    const ring = this._lastRing;
+    const ring = this.ring.last;
     if (this._ringGbufGen[ring] !== this._gbufGen || this._ringGbufCount[ring] < n) {
       this._gbufBuffers[ring].update(floats * 4);
       this._ringGbufGen[ring] = this._gbufGen;
@@ -1170,7 +1127,7 @@ export class InstancedSpriteBatch {
     }
     this._gbufPackedSerial = -1;
     this._gbufCount = n;
-    const ring = this._lastRing;
+    const ring = this.ring.last;
     if (this._ringGbufGen[ring] !== this._gbufGen || this._ringGbufCount[ring] < n) {
       this._gbufBuffers[ring].update(n * GPU_GBUF_FLOATS * 4);
       this._ringGbufGen[ring] = this._gbufGen;
@@ -1206,43 +1163,6 @@ export class InstancedSpriteBatch {
   /** E-387: the words the last upload's keyed pack wrote, in draw order (read them while gbufPacked says so). */
   get packedGbuf() {
     return this._sharedGbuf;
-  }
-
-  /** A plain batch's geometry over ring buffer `buf`: its rows, the plain program's attributes (a caster batch's shadow terms). */
-  _geometryFor(buf) {
-    const stride = this._strideBytes;
-    const attributes = {
-      aQuad: { buffer: this._quad, format: 'float32x2' },
-      aInstXY: { buffer: buf, format: 'float32x2', stride, offset: 0, instance: true },
-      aInstScale: { buffer: buf, format: 'float32x2', stride, offset: 8, instance: true },
-      aInstAnchor: { buffer: buf, format: 'float32x2', stride, offset: 16, instance: true },
-      aInstRotCS: { buffer: buf, format: 'float32x2', stride, offset: 24, instance: true },
-      aInstDepth: { buffer: buf, format: 'float32', stride, offset: 32, instance: true },
-      aInstTintBits: { buffer: buf, format: 'float32', stride, offset: 36, instance: true },
-      aInstTexId: { buffer: buf, format: 'float32', stride, offset: 40, instance: true },
-      aInstTileInv: { buffer: buf, format: 'float32x2', stride, offset: 44, instance: true },
-      aInstTileOff: { buffer: buf, format: 'float32x2', stride, offset: 52, instance: true },
-    };
-    const geometry = new Geometry({ attributes, indexBuffer: this._index });
-    geometry.instanceCount = 0;
-    return geometry;
-  }
-
-  /**
-   * E-201: a by-row keyed frame's geometry: each instance's queue row (aInstRow: DX-GPUANIM phase 6, a u32, row | layer
-   * << 24) and slot (aInstSlot).
-   */
-  _rowGeometryFor(buf, slotBuf) {
-    const geometry = new Geometry({
-      attributes: {
-        aQuad: { buffer: this._quad, format: 'float32x2' },
-        aInstRow: { buffer: buf, format: 'uint32', stride: 4, offset: 0, instance: true },
-        aInstSlot: { buffer: slotBuf, format: 'float32', stride: GPU_INDEXED_SLOT_FLOATS * 4, offset: 0, instance: true },
-      },
-      indexBuffer: this._index,
-    });
-    geometry.instanceCount = 0;
-    return geometry;
   }
 
   /**
@@ -1896,33 +1816,16 @@ export class InstancedSpriteBatch {
       return 0;
     }
     this._show(true);
-    const ring = this._ring;
-    this._ring = ring ^ 1;
-    this._lastRing = ring;
-    const geometry = byRow ? this._rowGeometries[ring] : this._geometries[ring];
+    // The next ring slot takes the frame (BatchRing.commit: a keyed frame's streams only where that slot's are older).
+    const geometry = this.ring.commit(out, stride, byRow);
     if (!byRow) {
-      this._buffers[ring].update(out * stride);
-      // DX-ONEPATH: this ring slot and this.data hold another kind of frame's rows, and the shared rows may too; and the
-      // frames known to hold the GPU's keyed state are none.
-      this._ringRowsVersion[ring] = -1;
+      // DX-ONEPATH: this.data holds another kind of frame's rows, and the shared rows may too; and the frames known to hold
+      // the GPU's keyed state are none.
       this._keyStreamValid = false;
       this._sameMask = 0;
-    } else if (this._ringRowsVersion[ring] !== this._rowsVersion) {
-      // DX-ONEPATH: a by-row keyed frame's row stream goes up when this ring slot's copy is older than this.data's.
-      this._buffers[ring].update(out * stride);
-      this._ringRowsVersion[ring] = this._rowsVersion;
     }
-    if (byRow) {
-      // E-162: the slot stream goes up when this ring slot's copy is older than the CPU one; the statics are the
-      // texture's.
-      if (this._ringSlotsVersion[ring] !== this._slotsVersion) {
-        this._slotBuffers[ring].update(out * GPU_INDEXED_SLOT_FLOATS * 4);
-        this._ringSlotsVersion[ring] = this._slotsVersion;
-      }
-    }
-    geometry.instanceCount = out;
     this.geometry = geometry;
-    this.buffer = this._buffers[ring];
+    this.buffer = this.ring.rows[this.ring.last];
     this.mesh.geometry = geometry;
     if (this.edgeMesh !== null || this.vdepthMesh !== null) this._pointDepthTwins();
     if (this.markMesh !== null) this._pointMarkTwin();
@@ -2069,8 +1972,7 @@ export class InstancedSpriteBatch {
       } else if (!decorations) {
         this._arena.copyIn(this.data, this._sharedPose, out);
         this._arena.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
-        this._slotsVersion++;
-        this._rowsVersion++;
+        this.ring.copiesChanged();
       }
       // N-202: a list's rows reach past its length (Pixi's entity list leaves out the glow rows, which sit before the
       // decorations' and bullets'), so the poses of every queue row go up, not of as many rows as the list holds.
@@ -2156,8 +2058,7 @@ export class InstancedSpriteBatch {
       if (out > 0) {
         this._arena.copyIn(this.data, this._sharedPose, out);
         this._arena.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
-        this._slotsVersion++;
-        this._rowsVersion++;
+        this.ring.copiesChanged();
       }
     }
     if (out > 0) {
@@ -2244,8 +2145,7 @@ export class InstancedSpriteBatch {
       if (n > 0) {
         this._arena.copyIn(this.data, src.spritePose, n);
         this._arena.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
-        this._slotsVersion++;
-        this._rowsVersion++;
+        this.ring.copiesChanged();
       }
     }
     this.keyedStatics.scatterFrame(src, updates, texUpdates);
@@ -2368,8 +2268,7 @@ export class InstancedSpriteBatch {
         writeMergedGbuf(n, d.gathered, m, places, this.dataU32, g);
         this._gbufDataMerged = true;
       }
-      this._slotsVersion++;
-      this._rowsVersion++;
+      this.ring.copiesChanged();
     }
     this._mergeKept = kept;
     this._gbufMerged = gbuf;
@@ -3031,8 +2930,8 @@ export class InstancedSpriteBatch {
    * @returns {{ shader: Shader, geometry: Geometry }[]}
    */
   drawVariants() {
-    const out = this.shader !== null ? [{ shader: this.shader, geometry: this._geometries[0] }] : [];
-    if (this._rowShader !== null) out.push({ shader: this._rowShader, geometry: this._rowGeometries[0] });
+    const out = this.shader !== null ? [{ shader: this.shader, geometry: this.ring.geometries[0] }] : [];
+    if (this._rowShader !== null) out.push({ shader: this._rowShader, geometry: this.ring.rowGeometries[0] });
     return out;
   }
 

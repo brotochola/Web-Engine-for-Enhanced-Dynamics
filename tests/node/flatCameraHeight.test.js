@@ -65,7 +65,7 @@ async function drawn(useWebGpu, camera) {
       ? { maxStorageBytes: 1 << 30, scatter() {}, writeBlocks() {} }
       : { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} },
   });
-  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._gbufBuffers || [])]) x.update = () => {};
+  for (const x of [...batch.ring.rows, ...batch.ring.slots, ...(batch._gbufBuffers || [])]) x.update = () => {};
   batch.opaque.setFrameTexels(new Uint8Array(1), null);
   batch.setGbufColumns(flags, null, null);
   batch.keyedFrame = 1;

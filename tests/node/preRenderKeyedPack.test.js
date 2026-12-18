@@ -208,7 +208,7 @@ function makeBatch(webgpu, pack, alloc, rows) {
     g.gpu.set(batch.keyedStatics.source, new Uint32Array(batch.keyedStatics._rows.length));
     g.gpu.set(batch.poses.source, new Uint32Array(batch.poses._rows.length));
   }
-  for (const x of [...batch._buffers, ...batch._slotBuffers]) {
+  for (const x of [...batch.ring.rows, ...batch.ring.slots]) {
     x.update = (bytes) => g.ringCopies.set(x, Uint32Array.from(new Uint32Array(x.data.buffer, x.data.byteOffset, bytes / 4)));
   }
   for (const x of batch._gbufBuffers || []) x.update = () => {};
@@ -281,9 +281,9 @@ function checkDrawn(s, q, label) {
   const n = q.count;
   assert.equal(batch.mesh.shader, batch._rowShader, `${label}: drawn keyed by queue row`);
   assert.equal(batch.mesh.geometry.instanceCount, n, `${label}: instances`);
-  const ring = batch._lastRing;
-  const rowWords = g.ringCopies.get(batch._buffers[ring]);
-  const slotWords = g.ringCopies.get(batch._slotBuffers[ring]);
+  const ring = batch.ring.last;
+  const rowWords = g.ringCopies.get(batch.ring.rows[ring]);
+  const slotWords = g.ringCopies.get(batch.ring.slots[ring]);
   const poses = g.gpu.get(batch.poses.source);
   const statics = g.gpu.get(batch.keyedStatics.source);
   const block = batch.poses.block;

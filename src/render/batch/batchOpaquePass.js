@@ -196,7 +196,7 @@ export class BatchOpaquePass {
     const vertex = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(b._colorWgsl, true), { poseBlock: b.poses.block });
     const resources = {
       uTexture: ir.uTexture, uSampler: ir.uSampler, uTexLut: ir.uTexLut, uniforms: ir.uniforms, uStatics: ir.uStatics, ...b._animRes,
-      uOpPoses: b._buffers[0], uOpSlots: b._slotBuffers[0], uPoses: b.poses.source,
+      uOpPoses: b.ring.rows[0], uOpSlots: b.ring.slots[0], uPoses: b.poses.source,
     };
     const label = `${name}-opaque-rows`;
     this.rowShader = new Shader({
@@ -231,17 +231,17 @@ export class BatchOpaquePass {
     this._geometries = this._buffers.map((buf) => {
       const attributes = floats === OPAQUE_KEYED_ROW_FLOATS
         ? {
-            aQuad: { buffer: b._quad, format: 'float32x2' },
+            aQuad: { buffer: b.ring.quad, format: 'float32x2' },
             // DX-GPUANIM phase 6: the row word as the by-row stream holds it (gpuPack.c opaque_keyed_rows copies it).
             aInstRow: { buffer: buf, format: 'uint32', stride: ks, offset: 0, instance: true },
             aInstSlot: { buffer: buf, format: 'float32', stride: ks, offset: 4, instance: true },
             aInstPainter: { buffer: buf, format: 'float32', stride: ks, offset: 8, instance: true },
           }
         : {
-            aQuad: { buffer: b._quad, format: 'float32x2' },
+            aQuad: { buffer: b.ring.quad, format: 'float32x2' },
             aInstPainter: { buffer: buf, format: 'float32', stride: ks, offset: 0, instance: true },
           };
-      const geometry = new Geometry({ attributes, indexBuffer: b._index });
+      const geometry = new Geometry({ attributes, indexBuffer: b.ring.index });
       geometry.instanceCount = 0;
       return geometry;
     });
@@ -464,7 +464,7 @@ export class BatchOpaquePass {
       group.update();
     }
     // E-676: the ring slot drawn from sends its rows only when it does not hold them (a still camera's frames).
-    const ring = b._lastRing;
+    const ring = b.ring.last;
     if (this._ringVersion[ring] !== this._rowsVersion || this._ringRows[ring] < m) {
       this._buffers[ring].update(m * floats * 4);
       this._ringVersion[ring] = this._rowsVersion;
@@ -484,8 +484,8 @@ export class BatchOpaquePass {
   _bindStreams(shader, ring) {
     const resources = shader.resources;
     const b = this._batch;
-    resources.uOpPoses = b._buffers[ring];
-    resources.uOpSlots = b._slotBuffers[ring];
+    resources.uOpPoses = b.ring.rows[ring];
+    resources.uOpSlots = b.ring.slots[ring];
   }
 
   /** E-448: the opaque mesh draws `geometry` with `shader`, and the batch's own mesh tests the depth. */

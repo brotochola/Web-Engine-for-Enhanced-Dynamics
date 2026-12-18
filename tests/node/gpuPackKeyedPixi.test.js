@@ -211,7 +211,7 @@ async function bindPixi(px, scene, webgpu) {
   await px._bindPainterRadix(data);
   px.createEntitiesInstancedBatch(MAX);
   const batch = px.entitiesBatch;
-  for (const buf of [...batch._buffers, ...batch._slotBuffers]) buf.update = () => {};
+  for (const buf of [...batch.ring.rows, ...batch.ring.slots]) buf.update = () => {};
   px._bindPixiPackWriters();
   return tex;
 }

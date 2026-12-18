@@ -165,7 +165,7 @@ async function setup({ keyed = false, ent = 3000, extra = {} } = {}) {
     keyed: regions, opaquePass: { maxStorageBytes: 1 << 30 }, depthTest: false, depthMask: false, ...extra,
   });
   const uploads = { keyed: [] };
-  for (const b of [...batch._buffers, ...batch._slotBuffers]) b.update = () => {};
+  for (const b of [...batch.ring.rows, ...batch.ring.slots]) b.update = () => {};
   if (batch.keyedStatics.source) batch.keyedStatics.source.update = () => {};
   for (const b of batch.opaque._buffers || []) b.update = (bytes) => uploads.keyed.push(bytes);
   return { q, batch, uploads, order, poseWrites };
@@ -219,8 +219,8 @@ test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, i
     assert.deepEqual(Array.from(batch.opaque._rows.subarray(0, want.length)), want, `frame ${frame}: the rows`);
     assert.equal(uploads.keyed.at(-1), want.length * 4);
     // The streams of the ring slot this frame drew from: its rows and its keys.
-    assert.equal(batch.opaque.rowShader.resources.uOpPoses, batch._buffers[batch._lastRing]);
-    assert.equal(batch.opaque.rowShader.resources.uOpSlots, batch._slotBuffers[batch._lastRing]);
+    assert.equal(batch.opaque.rowShader.resources.uOpPoses, batch.ring.rows[batch.ring.last]);
+    assert.equal(batch.opaque.rowShader.resources.uOpSlots, batch.ring.slots[batch.ring.last]);
   }
   const variants = batch.opaque.variants();
   assert.deepEqual(variants.map((v) => v.shader), [
@@ -244,7 +244,7 @@ test('WebGPU\'s opaque pass stays off where it cannot draw, or its streams do no
   assert.equal(new InstancedSpriteBatch(base).opaque.on, false);
   // Without the pass, the row stream is only a vertex stream.
   const off = (await setup({ keyed: true, extra: { opaquePass: null } })).batch;
-  assert.equal(off._buffers[0].descriptor.usage & BufferUsage.STORAGE, 0);
+  assert.equal(off.ring.rows[0].descriptor.usage & BufferUsage.STORAGE, 0);
 });
 
 test('E-576: with frames\' solid rectangles, a WebGPU batch draws the inner programs, over the same rows and streams', async () => {
@@ -270,8 +270,8 @@ test('E-576: with frames\' solid rectangles, a WebGPU batch draws the inner prog
       assert.equal(batch.opaque.host.visible, true, `frame ${frame}`);
       assert.equal(batch.opaque.mesh.shader, batch.opaque.innerRowShader);
       assert.equal(batch.opaque.mesh.geometry.instanceCount, want.length);
-      assert.equal(batch.opaque.innerRowShader.resources.uOpPoses, batch._buffers[batch._lastRing]);
-      assert.equal(batch.opaque.innerRowShader.resources.uOpSlots, batch._slotBuffers[batch._lastRing]);
+      assert.equal(batch.opaque.innerRowShader.resources.uOpPoses, batch.ring.rows[batch.ring.last]);
+      assert.equal(batch.opaque.innerRowShader.resources.uOpSlots, batch.ring.slots[batch.ring.last]);
       assert.equal(batch.opaque.innerRowShader.resources.uOpRects, batch.opaque._rectBuffer);
       assert.equal(batch.opaque.innerRowShader.resources.uPoses, batch.poses.source);
       assert.equal(batch.mesh.state, batch.opaque._depthState);

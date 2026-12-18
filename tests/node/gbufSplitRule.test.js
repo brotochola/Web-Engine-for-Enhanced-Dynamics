@@ -76,7 +76,7 @@ async function setup(useWebGpu) {
     pixelDepth: { maps: new TextureSource({ width: 1, height: 1 }), plainEdge: true },
     depthFaces: true, heightFrames: true,
   });
-  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._gbufBuffers || [])]) {
+  for (const x of [...batch.ring.rows, ...batch.ring.slots, ...(batch._gbufBuffers || [])]) {
     x.update = () => {};
   }
   batch.opaque.setFrameTexels(new Uint8Array(3), null);

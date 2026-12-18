@@ -139,7 +139,7 @@ async function setup({ sendAll = false } = {}) {
     premultiplyAlpha: false, blendMode: 'add', keyShare: { owner, tail: true, poses: true, sendAll },
   });
   for (const b of [owner, layer, glow]) {
-    for (const x of [...b._buffers, ...b._slotBuffers]) x.update = () => {};
+    for (const x of [...b.ring.rows, ...b.ring.slots]) x.update = () => {};
   }
   return { memory, qE, qL, header, owner, layer, glow, gpu, scatters, rng: mulberry32(0x1a7e) };
 }

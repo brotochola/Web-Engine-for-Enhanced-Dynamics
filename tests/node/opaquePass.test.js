@@ -216,7 +216,7 @@ async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, w
     arena: typeof withArena === 'function' ? withArena(memory, keyed, alloc) : withArena ? createPrivateArena(memory, 1 << 20) : null,
     ...extra,
   });
-  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch.opaque._buffers ?? [])]) x.update = () => {};
+  for (const x of [...batch.ring.rows, ...batch.ring.slots, ...(batch.opaque._buffers ?? [])]) x.update = () => {};
   return { q, batch, textures, K };
 }
 
@@ -329,7 +329,7 @@ test('E-676: the opaque rows go up only when the ring slot drawn from does not h
     assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K);
     const want = rowsNow();
     assert.equal(batch.opaque.mesh.geometry.instanceCount, want.length, `frame ${f}: rows`);
-    assert.equal(batch.opaque.mesh.geometry, batch.opaque._geometries[batch._lastRing], `frame ${f}: the ring slot drawn from`);
+    assert.equal(batch.opaque.mesh.geometry, batch.opaque._geometries[batch.ring.last], `frame ${f}: the ring slot drawn from`);
     const words = new Uint32Array(batch.opaque._rows.buffer, batch.opaque._rows.byteOffset, want.length * R);
     for (let e = 0; e < want.length; e++) {
       if (words[e * R] !== want[e] || batch.opaque._rows[e * R + 2] !== want[e]) assert.fail(`frame ${f}: row ${e} is not row ${want[e]}'s`);

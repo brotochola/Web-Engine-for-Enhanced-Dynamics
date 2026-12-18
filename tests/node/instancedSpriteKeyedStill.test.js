@@ -223,7 +223,7 @@ async function setup(webgpu) {
     batch.keyedStatics.source.update = () => assert.fail('a keyed batch never sends its statics buffer whole');
   }
   const ringCopies = new Map();
-  for (const x of [...batch._buffers, ...batch._slotBuffers]) {
+  for (const x of [...batch.ring.rows, ...batch.ring.slots]) {
     x.update = (bytes) => {
       ringCopies.set(x, Uint32Array.from(new Uint32Array(x.data.buffer, x.data.byteOffset, bytes / 4)));
       sent.rings++;
@@ -319,10 +319,10 @@ function checkDrawn(s, label) {
   const n = list.length;
   assert.equal(batch.mesh.shader, batch._rowShader, `${label}: drawn keyed by queue row`);
   assert.equal(batch.mesh.geometry.instanceCount, n, `${label}: instances`);
-  const ring = batch._lastRing;
-  assert.equal(batch.mesh.geometry, batch._rowGeometries[ring], `${label}: the ring slot drawn`);
-  const rowWords = s.ringCopies.get(batch._buffers[ring]);
-  const slotWords = s.ringCopies.get(batch._slotBuffers[ring]);
+  const ring = batch.ring.last;
+  assert.equal(batch.mesh.geometry, batch.ring.rowGeometries[ring], `${label}: the ring slot drawn`);
+  const rowWords = s.ringCopies.get(batch.ring.rows[ring]);
+  const slotWords = s.ringCopies.get(batch.ring.slots[ring]);
   assert.ok(rowWords && rowWords.length >= n && slotWords && slotWords.length >= n, `${label}: the ring slot holds the stream`);
   const poses = s.gpu.get(batch.poses.source);
   const statics = s.gpu.get(batch.keyedStatics.source);
@@ -636,8 +636,8 @@ for (const webgpu of [false, true]) {
       Atomics.store(s.header, PIXI_KEYED_HEADER.ROOTS0 + (f & 1 ? 0 : 1), roots);
       const got = draw(s, list);
       assert.equal(got.n, 2000 + 40 * 3, `frame ${f}: a root's four layers`);
-      const ring = s.batch._lastRing;
-      const words = s.ringCopies.get(s.batch._buffers[ring]);
+      const ring = s.batch.ring.last;
+      const words = s.ringCopies.get(s.batch.ring.rows[ring]);
       assert.deepEqual(Array.from(words.subarray(0, 6)), [0, 1 << 24, 2 << 24, 3 << 24, 1, 2], `frame ${f}: the row words`);
       if (f >= 3) assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0, 0]);
     }

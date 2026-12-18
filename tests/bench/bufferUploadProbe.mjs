@@ -7,7 +7,7 @@
  *     engine's own: staticsScatterGpu, computeLayer), and queue.writeTexture as context (texels and bytes by label);
  *   - WebGL: gl.bufferSubData and gl.bufferData, the buffer read from the target's binding.
  * Each GPU buffer is named by where it hangs in the engine's objects (a breadth-first walk from self.pixiRenderer, then
- * from Pixi's renderer for what the engine does not hold: `px.entitiesBatch._buffers[0]`, `...uniformBatch._buffers[1]`);
+ * from Pixi's renderer for what the engine does not hold: `px.entitiesBatch.ring.rows[0]`, `...uniformBatch._buffers[1]`);
  * a uniform group's buffer reads `<group path>.buffer`. A buffer the walk never reached is named by its label and the
  * first frames of the stack that wrote it. The first write of each buffer while recording keeps a short stack too.
  *
