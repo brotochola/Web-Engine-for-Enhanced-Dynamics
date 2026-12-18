@@ -73,7 +73,7 @@ function statements(text) {
     .replace(/(?:\w+\.)?uProjectionMatrix \* (?:\w+\.)?uWorldTransformMatrix \* (?:\w+\.)?uTransformMatrix \* (\w+)/g, '$1')
     .replace(/\bvar (\w+): \w+;/g, 'let $1 = {};')
     .replace(/\bvar (\w+) =/g, 'let $1 =')
-    .replace(/\bconst uint (?=\w+ =)/g, 'const ')
+    .replace(/\bconst (?:uint|int|float) (?=\w+ =)/g, 'const ')
     .replace(/\b(?:float|int|uint|bool|[iu]?vec[234]) (\w+) =/g, 'let $1 =')
     .replace(/return (vec3\(.*\)) \/ ([0-9.]+);/g, 'return scaled($1, 1 / $2);')
     .replace(/\brecipe \+ ivec2\((\d), 0\)/g, 'ivec2(recipe.x + $1, recipe.y)')

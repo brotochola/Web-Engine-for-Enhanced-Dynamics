@@ -70,10 +70,10 @@ fn drawIn(base: u32, range: u32, k: u32) -> f32 {
 }
 
 fn bouncesDrawn(base: u32, spans: u32) -> u32 {
-  let bounces = u32(f32((spans >> 12u) & 15u) * draw(base, DRAW_BOUNCES) + 0.5);
-  let bounciness = u32(f32((spans >> 24u) & 127u) * draw(base, DRAW_BOUNCINESS) + 0.5);
-  let friction = u32(f32((spans >> 16u) & 127u) * draw(base, DRAW_FRICTION) + 0.5);
-  return (bounces << 12u) | (friction << 16u) | (bounciness << 24u);
+  let bounces = u32(f32((spans >> FLOOR_BOUNCES_SHIFT) & FLOOR_MAX_BOUNCES) * draw(base, DRAW_BOUNCES) + 0.5);
+  let bounciness = u32(f32((spans >> FLOOR_BOUNCINESS_SHIFT) & FLOOR_SHARE_MASK) * draw(base, DRAW_BOUNCINESS) + 0.5);
+  let friction = u32(f32((spans >> FLOOR_FRICTION_SHIFT) & FLOOR_SHARE_MASK) * draw(base, DRAW_FRICTION) + 0.5);
+  return (bounces << FLOOR_BOUNCES_SHIFT) | (friction << FLOOR_FRICTION_SHIFT) | (bounciness << FLOOR_BOUNCINESS_SHIFT);
 }
 
 // E-570: an if chain, as the GLSL has it. As a switch it cost gpuGalaxy's draws on the Radeon (Vega, Ryzen 7 4800H)
@@ -118,17 +118,17 @@ fn easeOf(t: f32, id: u32) -> f32 {
 }
 
 fn travel(p0: f32, v0: f32, a: f32, d: f32, t: f32) -> f32 {
-  if (d < 1e-5) { return p0 + v0 * t + a * (t * t + t) * 0.5; }
+  if (d < FLIGHT_DRAG_MIN) { return p0 + v0 * t + a * (t * t + t) * 0.5; }
   let terminal = a / d;
   return p0 + terminal * t + (v0 - terminal) * (1.0 - exp(-d * t)) / d;
 }
 
 // The floor of a heighted particle: see gpuParticle.vert.glsl.
 fn flightFrames(z0: f32, vz: f32, g: f32, d: f32) -> f32 {
-  let dragged = d >= 1e-5;
+  let dragged = d >= FLIGHT_DRAG_MIN;
   let rise = select(vz - 0.5 * g, vz, dragged);
   let under = rise * rise + 2.0 * g * z0;
-  if (select(g <= 0.0, under < 0.0, rise < 0.0)) { return select(0.0, 1e9, z0 + rise - g > 0.0); }
+  if (select(g <= 0.0, under < 0.0, rise < 0.0)) { return select(0.0, FLIGHT_NEVER, z0 + rise - g > 0.0); }
   var n: f32;
   if (rise < 0.0) { n = 2.0 * z0 / (sqrt(under) - rise); } else { n = (rise + sqrt(under)) / g; }
   if (dragged) {
@@ -138,21 +138,21 @@ fn flightFrames(z0: f32, vz: f32, g: f32, d: f32) -> f32 {
       let line = (z0 + extra / d) / -terminal;
       n = select(max(n, line), min(n, line), extra > 0.0);
     }
-    for (var k = 0; k < 4; k++) {
+    for (var k = 0; k < FLIGHT_DRAG_STEPS; k++) {
       let left = exp(-d * n);
       n -= (z0 + terminal * n + extra * (1.0 - left) / d) / min(terminal + extra * left, -1e-6);
     }
   }
-  return ceil(n - 0.0001);
+  return ceil(n - FLIGHT_SLACK);
 }
 
 fn floorWalk(age: f32, height: f32, speed: f32, g: f32, d: f32, floorBits: u32) -> vec3<f32> {
-  let bounces = (floorBits >> 12u) & 15u;
-  let friction = f32((floorBits >> 16u) & 127u) / 100.0;
-  let bounciness = f32((floorBits >> 24u) & 127u) / 100.0;
-  let dragged = d >= 1e-5;
+  let bounces = (floorBits >> FLOOR_BOUNCES_SHIFT) & FLOOR_MAX_BOUNCES;
+  let friction = f32((floorBits >> FLOOR_FRICTION_SHIFT) & FLOOR_SHARE_MASK) / FLOOR_SHARE_ONE;
+  let bounciness = f32((floorBits >> FLOOR_BOUNCINESS_SHIFT) & FLOOR_SHARE_MASK) / FLOOR_SHARE_ONE;
+  let dragged = d >= FLIGHT_DRAG_MIN;
   let euler = select(g, 0.0, dragged);
-  let weakest = max(2.0002 * g, 0.050005);
+  let weakest = max(FLIGHT_MIN_REBOUND_FRAMES * g, FLIGHT_MIN_REBOUND);
   var t = age;
   var z0 = height;
   var vz = speed;
@@ -193,11 +193,11 @@ fn mainVert(
   out.vAtlasUV = vec4<f32>(0.0);
   out.vPage = 0.0;
   let particle = uWords[instance];
-  let call = particle >> 12u;
+  let call = particle >> WORD_INDEX_BITS;
   let when = uRecipes[call].when;
-  let base = baseOf(when.y, particle & 4095u);
-  let birth = bitcast<f32>(when.x) + max(drawIn(base, when.w, DRAW_DELAY), 0.0) * 16.0;
-  let life = drawIn(base, when.z, DRAW_LIFE) * 16.0; // endless: a half float's infinity
+  let base = baseOf(when.y, particle & WORD_INDEX_MASK);
+  let birth = bitcast<f32>(when.x) + max(drawIn(base, when.w, DRAW_DELAY), 0.0) * LIFE_MS;
+  let life = drawIn(base, when.z, DRAW_LIFE) * LIFE_MS; // endless: a half float's infinity
   var age = uniforms.uGpuParticles.x - birth;
   if (age < 0.0 || age >= life) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
@@ -210,16 +210,16 @@ fn mainVert(
   let bits = look.z;
   let has = look.w >> 16u;
   var lp = age / life;
-  let t = age / 16.67;
-  let heighted = (bits & 0x1000000u) != 0u;
+  let t = age / FRAME_MS;
+  let heighted = (bits & FLAG_HEIGHTED) != 0u;
   let d = drawIn(base, body.x, DRAW_DRAG);
   let g = bitcast<f32>(body.w);
   let spans = unpack2x16float(start.z);
   // The steps of the line it stands on, or its share of the two spans.
-  var steps = vec2<f32>(f32((particle & 4095u) + 1u));
+  var steps = vec2<f32>(f32((particle & WORD_INDEX_MASK) + 1u));
   if ((has & HAS_LINE) == 0u) { steps = vec2<f32>(draw(base, DRAW_X), draw(base, DRAW_Y)); }
-  let x0 = bitcast<f32>(start.x) + spans.x * 16.0 * steps.x;
-  let y0 = bitcast<f32>(start.y) + spans.y * 16.0 * steps.y;
+  let x0 = bitcast<f32>(start.x) + spans.x * SPAN_PX * steps.x;
+  let y0 = bitcast<f32>(start.y) + spans.y * SPAN_PX * steps.y;
   var vx = drawIn(base, motion.x, DRAW_SPEED);
   var vy = drawIn(base, motion.y, DRAW_TURN);
   var facing = unpack2x16float(start.w); // where HAS_FACE turns it
@@ -245,14 +245,14 @@ fn mainVert(
       vy = bitcast<f32>(streaks.w);
       facing = vec2<f32>(vx, vy);
       var ended = life - streak;
-      let told = streaks.y * 2u;
+      let told = streaks.y * ENDS_WORDS;
       let newer = bitcast<i32>(uEnds[told] - start.w);
-      if (newer == 0) { ended = min(ended, bitcast<f32>(uEnds[told + 1u])); }
+      if (newer == 0) { ended = min(ended, bitcast<f32>(uEnds[told + ENDS_END_F])); }
       if (newer > 0 || age - streak >= ended) {
         out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
         return out;
       }
-      head = min(age, ended) / 16.67;
+      head = min(age, ended) / FRAME_MS;
     }
   }
   var x = travel(x0, vx, 0.0, d, head);
@@ -280,23 +280,23 @@ fn mainVert(
       // It lands the frame after it came to rest. Then it is gone (despawnOnGroundContact); or lies still until the
       // frame whose window holds its landing stamps it (stayOnTheFloor: see gpuParticle.vert.glsl); or fades
       // (fadeOnTheFloor); or lies there.
-      let landed = min(age, (t - walk.z + 1.0) * 16.67);
-      var drawn = 1e9;
-      if ((floorBits & 0x80000000u) != 0u) {
+      let landed = min(age, (t - walk.z + 1.0) * FRAME_MS);
+      var drawn = FLIGHT_NEVER;
+      if ((floorBits & FLOOR_DESPAWN) != 0u) {
         drawn = 1.0;
-      } else if ((floorBits & 0x800000u) != 0u) {
-        drawn = select(1.0, 1e9, uniforms.uLanding.y > 0.5);
+      } else if ((floorBits & FLOOR_STAY) != 0u) {
+        drawn = select(1.0, FLIGHT_NEVER, uniforms.uLanding.y > 0.5);
         if (walk.z >= 0.0) {
           age = landed; lp = age / life; alphaLp = lp;
           if (uniforms.uLanding.y > 0.5) {
             // Stamped by an earlier frame: its landing is at or before that frame's now, and the texel is its own.
-            let landingSlot = (uLandingSlots[call] + (particle & 4095u)) & u32(uniforms.uLanding.z);
-            let landing = textureLoad(uLandings, vec2<u32>(landingSlot & 2047u, landingSlot >> 11u), 0);
+            let landingSlot = (uLandingSlots[call] + (particle & WORD_INDEX_MASK)) & u32(uniforms.uLanding.z);
+            let landing = textureLoad(uLandings, vec2<u32>(landingSlot & LANDING_ROW_MASK, landingSlot >> LANDING_ROW_SHIFT), 0);
             if (landing.w == base && bitcast<f32>(landing.x) <= uniforms.uLanding.x) { drawn = 0.0; }
           }
         }
-      } else if ((floorBits & 4095u) != 0u) {
-        drawn = f32(floorBits & 4095u) * 16.0 / 16.67;
+      } else if ((floorBits & FLOOR_FADE_MASK) != 0u) {
+        drawn = f32(floorBits & FLOOR_FADE_MASK) * FLOOR_FADE_MS / FRAME_MS;
         if (walk.z >= 0.0) { alphaLp = landed / life; lit = 1.0 - walk.z / drawn; }
       }
       if (walk.z >= drawn) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); return out; }
@@ -307,7 +307,7 @@ fn mainVert(
   var tailY = y;
   var tailZ = z;
   if (streak > 0.0) {
-    let back = min(max(age - streak, 0.0) / 16.67, head);
+    let back = min(max(age - streak, 0.0) / FRAME_MS, head);
     tailX = travel(x0, vx, 0.0, d, back);
     tailY = travel(y0, vy, select(g, 0.0, heighted), d, back);
     if (heighted) {
@@ -338,8 +338,8 @@ fn mainVert(
   alpha *= lit * (1.0 - min(z * uniforms.uTowardsCamera.y, 1.0));
   sx *= 1.0 + z * uniforms.uTowardsCamera.x;
   sy *= 1.0 + z * uniforms.uTowardsCamera.x;
-  if ((bits & 0x2000000u) != 0u) { sx = -sx; }
-  if ((bits & 0x4000000u) != 0u) { sy = -sy; }
+  if ((bits & FLAG_FLIP_X) != 0u) { sx = -sx; }
+  if ((bits & FLAG_FLIP_Y) != 0u) { sy = -sy; }
   var rgb = mix(rgbOf(look.x), rgbOf(look.y), draw(base, DRAW_TINT));
   if ((has & HAS_TINT_TO) != 0u) {
     let tints = uRecipes[call].ground;
@@ -363,7 +363,7 @@ fn mainVert(
   }
 
   // Its frame: the first, or where it is through them in its life, or (HAS_FRAME_PICK) the one it drew.
-  let frames = ((bits >> 27u) & 7u) + 1u;
+  let frames = ((bits & FLAG_FRAMES_MASK) >> FLAG_FRAMES_SHIFT) + 1u;
   var through = lp;
   if ((has & HAS_FRAME_PICK) != 0u) { through = draw(base, DRAW_FRAME); }
   let f = min(u32(through * f32(frames)), frames - 1u);

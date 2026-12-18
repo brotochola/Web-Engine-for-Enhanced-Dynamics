@@ -57,10 +57,10 @@ float drawIn(uint base, uint range, uint k) {
 
 // What its draws add to the call's floor bits: a number up to each of the three in `spans`, at the same shifts.
 uint bouncesDrawn(uint base, uint spans) {
-  uint bounces = uint(float((spans >> 12u) & 15u) * draw(base, DRAW_BOUNCES) + 0.5);
-  uint bounciness = uint(float((spans >> 24u) & 127u) * draw(base, DRAW_BOUNCINESS) + 0.5);
-  uint friction = uint(float((spans >> 16u) & 127u) * draw(base, DRAW_FRICTION) + 0.5);
-  return (bounces << 12u) | (friction << 16u) | (bounciness << 24u);
+  uint bounces = uint(float((spans >> FLOOR_BOUNCES_SHIFT) & FLOOR_MAX_BOUNCES) * draw(base, DRAW_BOUNCES) + 0.5);
+  uint bounciness = uint(float((spans >> FLOOR_BOUNCINESS_SHIFT) & FLOOR_SHARE_MASK) * draw(base, DRAW_BOUNCINESS) + 0.5);
+  uint friction = uint(float((spans >> FLOOR_FRICTION_SHIFT) & FLOOR_SHARE_MASK) * draw(base, DRAW_FRICTION) + 0.5);
+  return (bounces << FLOOR_BOUNCES_SHIFT) | (friction << FLOOR_FRICTION_SHIFT) | (bounciness << FLOOR_BOUNCINESS_SHIFT);
 }
 
 float easeOf(float t, uint id) {
@@ -102,7 +102,7 @@ float easeOf(float t, uint id) {
 
 // Position after t frames with acceleration a and drag d per frame (semi-implicit Euler's closed form without drag).
 float travel(float p0, float v0, float a, float d, float t) {
-  if (d < 1e-5) return p0 + v0 * t + a * (t * t + t) * 0.5;
+  if (d < FLIGHT_DRAG_MIN) return p0 + v0 * t + a * (t * t + t) * 0.5;
   float terminal = a / d;
   return p0 + terminal * t + (v0 - terminal) * (1.0 - exp(-d * t)) / d;
 }
@@ -110,15 +110,15 @@ float travel(float p0, float v0, float a, float d, float t) {
 // The floor of a heighted particle, from its birth and its age: the numbers are gpuParticleLayout.js GPU_FLOOR and
 // GPU_FLIGHT, and the landing pass (gpuParticleLandings.js) walks the same flights to where each one stays.
 //
-// The whole frames a flight takes from height z0 at speed vz to the floor; 1e9: it does not come down. Without drag,
+// The whole frames a flight takes from height z0 at speed vz to the floor; FLIGHT_NEVER: it does not come down. Without drag,
 // the root of travel(); with it, Newton from the sooner of two bounds: the flight without drag, and the line it falls
-// along in the end (4 steps: within 2e-5 frames, 5e-3 in float32). Whole: a flight is stepped, and the count of frames makes
+// along in the end (FLIGHT_DRAG_STEPS, 4: within 2e-5 frames, 5e-3 in float32). Whole: a flight is stepped, and the count of frames makes
 // the speed it lands at. An end on a whole frame is that frame, whichever way a float rounds it.
 float flightFrames(float z0, float vz, float g, float d) {
-  bool dragged = d >= 1e-5;
+  bool dragged = d >= FLIGHT_DRAG_MIN;
   float rise = dragged ? vz : vz - 0.5 * g;
   float under = rise * rise + 2.0 * g * z0;
-  if (rise < 0.0 ? under < 0.0 : g <= 0.0) return z0 + rise - g > 0.0 ? 1e9 : 0.0; // 0: still, on the floor
+  if (rise < 0.0 ? under < 0.0 : g <= 0.0) return z0 + rise - g > 0.0 ? FLIGHT_NEVER : 0.0; // 0: still, on the floor
   float n = rise < 0.0 ? 2.0 * z0 / (sqrt(under) - rise) : (rise + sqrt(under)) / g;
   if (dragged) {
     float terminal = -g / d;
@@ -127,31 +127,31 @@ float flightFrames(float z0, float vz, float g, float d) {
       float line = (z0 + extra / d) / -terminal;
       n = extra > 0.0 ? min(n, line) : max(n, line);
     }
-    for (int k = 0; k < 4; k++) {
+    for (int k = 0; k < FLIGHT_DRAG_STEPS; k++) {
       float left = exp(-d * n);
       n -= (z0 + terminal * n + extra * (1.0 - left) / d) / min(terminal + extra * left, -1e-6);
     }
   }
-  return ceil(n - 0.0001);
+  return ceil(n - FLIGHT_SLACK);
 }
 
 // A particle t frames old that has been at the floor, flight by flight (one, and one a bounce): the frames of ground
 // travel it has made at the speed it was born with, its height, and the frames since it came to rest (-1: it is in a
 // bounce).
 vec3 floorWalk(float t, float z0, float vz, float g, float d, uint floorBits) {
-  uint bounces = (floorBits >> 12u) & 15u;
-  float friction = float((floorBits >> 16u) & 127u) / 100.0;
-  float bounciness = float((floorBits >> 24u) & 127u) / 100.0;
-  float euler = d < 1e-5 ? g : 0.0; // a frame takes gravity from vz before it moves; a dragged flight is exact
-  float weakest = max(2.0002 * g, 0.050005);
+  uint bounces = (floorBits >> FLOOR_BOUNCES_SHIFT) & FLOOR_MAX_BOUNCES;
+  float friction = float((floorBits >> FLOOR_FRICTION_SHIFT) & FLOOR_SHARE_MASK) / FLOOR_SHARE_ONE;
+  float bounciness = float((floorBits >> FLOOR_BOUNCINESS_SHIFT) & FLOOR_SHARE_MASK) / FLOOR_SHARE_ONE;
+  float euler = d < FLIGHT_DRAG_MIN ? g : 0.0; // a frame takes gravity from vz before it moves; a dragged flight is exact
+  float weakest = max(FLIGHT_MIN_REBOUND_FRAMES * g, FLIGHT_MIN_REBOUND);
   float run = 0.0;
   float ground = 1.0; // the share of its ground speed it has left
   for (uint k = 0u; k <= bounces; k++) {
     float n = flightFrames(z0, vz, g, d);
     if (t < n) return vec3(travel(run, ground, 0.0, d, t), max(travel(z0, vz, -g, d, t), 0.0), -1.0);
     t -= n;
-    float slowed = d < 1e-5 ? 1.0 : exp(-d * n);
-    float reach = d < 1e-5 ? n : (1.0 - slowed) / d;
+    float slowed = d < FLIGHT_DRAG_MIN ? 1.0 : exp(-d * n);
+    float reach = d < FLIGHT_DRAG_MIN ? n : (1.0 - slowed) / d;
     run += ground * reach;
     float rebound = (g * reach + euler - vz * slowed) * bounciness;
     if (rebound <= weakest) break;
@@ -171,14 +171,14 @@ void main() {
   vColor = vec4(0.0);
   vAtlasUV = vec4(0.0);
   vPage = 0.0;
-  uint particle = texelFetch(uWords, ivec2(gl_InstanceID & 1023, gl_InstanceID >> 10), 0).r;
-  int call = int(particle >> 12u);
-  ivec2 recipe = ivec2((call & 127) * 9, call >> 7);
+  uint particle = texelFetch(uWords, ivec2(gl_InstanceID & WORD_ROW_MASK, gl_InstanceID >> WORD_ROW_SHIFT), 0).r;
+  int call = int(particle >> WORD_INDEX_BITS);
+  ivec2 recipe = ivec2((call & RECIPE_ROW_MASK) * RECIPE_TEXELS, call >> RECIPE_ROW_SHIFT);
   // One texel says whether it is alive: a window holds many that are not born yet, or gone.
   uvec4 when = texelFetch(uRecipes, recipe, 0); // birth, seed, life, delay
-  uint base = baseOf(when.y, particle & 4095u);
-  float birth = uintBitsToFloat(when.x) + max(drawIn(base, when.w, DRAW_DELAY), 0.0) * 16.0;
-  float life = drawIn(base, when.z, DRAW_LIFE) * 16.0; // endless: a half float's infinity
+  uint base = baseOf(when.y, particle & WORD_INDEX_MASK);
+  float birth = uintBitsToFloat(when.x) + max(drawIn(base, when.w, DRAW_DELAY), 0.0) * LIFE_MS;
+  float life = drawIn(base, when.z, DRAW_LIFE) * LIFE_MS; // endless: a half float's infinity
   float age = uGpuParticles.x - birth;
   if (age < 0.0 || age >= life) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // unborn or dead: outside clip space, no fragments
@@ -191,16 +191,16 @@ void main() {
   uint bits = look.z;
   uint has = look.w >> 16u;
   float lp = age / life;
-  float t = age / 16.67;
-  bool heighted = (bits & 0x1000000u) != 0u;
+  float t = age / FRAME_MS;
+  bool heighted = (bits & FLAG_HEIGHTED) != 0u;
   float d = drawIn(base, body.x, DRAW_DRAG);
   float g = uintBitsToFloat(body.w);
   vec2 spans = unpackHalf2x16(start.z);
   // The steps of the line it stands on, or its share of the two spans.
-  vec2 steps = vec2(float((particle & 4095u) + 1u));
+  vec2 steps = vec2(float((particle & WORD_INDEX_MASK) + 1u));
   if ((has & HAS_LINE) == 0u) steps = vec2(draw(base, DRAW_X), draw(base, DRAW_Y));
-  float x0 = uintBitsToFloat(start.x) + spans.x * 16.0 * steps.x;
-  float y0 = uintBitsToFloat(start.y) + spans.y * 16.0 * steps.y;
+  float x0 = uintBitsToFloat(start.x) + spans.x * SPAN_PX * steps.x;
+  float y0 = uintBitsToFloat(start.y) + spans.y * SPAN_PX * steps.y;
   float vx = drawIn(base, motion.x, DRAW_SPEED);
   float vy = drawIn(base, motion.y, DRAW_TURN);
   vec2 facing = unpackHalf2x16(start.w); // where HAS_FACE turns it
@@ -227,15 +227,15 @@ void main() {
       vy = uintBitsToFloat(streaks.w);
       facing = vec2(vx, vy); // where one of no streak faces (HAS_FACE)
       float ended = life - streak; // its lifespan
-      ivec2 told = ivec2(int(streaks.y & 1023u) * 2, int(streaks.y >> 10u));
+      ivec2 told = ivec2(int(streaks.y & ENDS_ROW_MASK) * ENDS_WORDS, int(streaks.y >> ENDS_ROW_SHIFT));
       int newer = int(texelFetch(uEnds, told, 0).r - start.w);
-      if (newer == 0) ended = min(ended, uintBitsToFloat(texelFetch(uEnds, ivec2(told.x + 1, told.y), 0).r));
+      if (newer == 0) ended = min(ended, uintBitsToFloat(texelFetch(uEnds, ivec2(told.x + ENDS_END_F, told.y), 0).r));
       // Its slot was shot again (it is over), or its tail has reached its head.
       if (newer > 0 || age - streak >= ended) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
       }
-      head = min(age, ended) / 16.67;
+      head = min(age, ended) / FRAME_MS;
     }
   }
   float x = travel(x0, vx, 0.0, d, head);
@@ -264,23 +264,23 @@ void main() {
       // frame whose window holds its landing stamps it into the floor, and is gone from the next one on (stayOnTheFloor,
       // gpuParticleLandings.js; with particle.decals off it is gone as one that despawns); or fades (fadeOnTheFloor); or
       // lies there.
-      float landed = min(age, (t - walk.z + 1.0) * 16.67);
-      float drawn = 1e9;
-      if ((floorBits & 0x80000000u) != 0u) {
+      float landed = min(age, (t - walk.z + 1.0) * FRAME_MS);
+      float drawn = FLIGHT_NEVER;
+      if ((floorBits & FLOOR_DESPAWN) != 0u) {
         drawn = 1.0;
-      } else if ((floorBits & 0x800000u) != 0u) {
-        drawn = uLanding.y > 0.5 ? 1e9 : 1.0;
+      } else if ((floorBits & FLOOR_STAY) != 0u) {
+        drawn = uLanding.y > 0.5 ? FLIGHT_NEVER : 1.0;
         if (walk.z >= 0.0) {
           age = landed; lp = age / life; alphaLp = lp;
           if (uLanding.y > 0.5) {
             // Stamped by an earlier frame: its landing is at or before that frame's now, and the texel is its own.
-            uint landingSlot = (texelFetch(uLandingSlots, ivec2(call & 1023, call >> 10), 0).r + (particle & 4095u)) & uint(uLanding.z);
-            uvec4 landing = texelFetch(uLandings, ivec2(landingSlot & 2047u, landingSlot >> 11u), 0);
+            uint landingSlot = (texelFetch(uLandingSlots, ivec2(call & SLOTS_ROW_MASK, call >> SLOTS_ROW_SHIFT), 0).r + (particle & WORD_INDEX_MASK)) & uint(uLanding.z);
+            uvec4 landing = texelFetch(uLandings, ivec2(landingSlot & LANDING_ROW_MASK, landingSlot >> LANDING_ROW_SHIFT), 0);
             if (landing.w == base && uintBitsToFloat(landing.x) <= uLanding.x) drawn = 0.0;
           }
         }
-      } else if ((floorBits & 4095u) != 0u) {
-        drawn = float(floorBits & 4095u) * 16.0 / 16.67;
+      } else if ((floorBits & FLOOR_FADE_MASK) != 0u) {
+        drawn = float(floorBits & FLOOR_FADE_MASK) * FLOOR_FADE_MS / FRAME_MS;
         if (walk.z >= 0.0) { alphaLp = landed / life; lit = 1.0 - walk.z / drawn; }
       }
       if (walk.z >= drawn) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -291,7 +291,7 @@ void main() {
   float tailY = y;
   float tailZ = z;
   if (streak > 0.0) {
-    float back = min(max(age - streak, 0.0) / 16.67, head);
+    float back = min(max(age - streak, 0.0) / FRAME_MS, head);
     tailX = travel(x0, vx, 0.0, d, back);
     tailY = travel(y0, vy, heighted ? 0.0 : g, d, back);
     if (heighted) {
@@ -322,8 +322,8 @@ void main() {
   alpha *= lit * (1.0 - min(z * uTowardsCamera.y, 1.0));
   sx *= 1.0 + z * uTowardsCamera.x;
   sy *= 1.0 + z * uTowardsCamera.x;
-  if ((bits & 0x2000000u) != 0u) sx = -sx;
-  if ((bits & 0x4000000u) != 0u) sy = -sy;
+  if ((bits & FLAG_FLIP_X) != 0u) sx = -sx;
+  if ((bits & FLAG_FLIP_Y) != 0u) sy = -sy;
   vec3 rgb = mix(rgbOf(look.x), rgbOf(look.y), draw(base, DRAW_TINT));
   if ((has & HAS_TINT_TO) != 0u) {
     uvec4 tints = texelFetch(uRecipes, recipe + ivec2(6, 0), 0); // tint to, its max, the floor's two
@@ -347,7 +347,7 @@ void main() {
   }
 
   // Its frame: the first, or where it is through them in its life, or (HAS_FRAME_PICK) the one it drew.
-  uint frames = ((bits >> 27u) & 7u) + 1u;
+  uint frames = ((bits & FLAG_FRAMES_MASK) >> FLAG_FRAMES_SHIFT) + 1u;
   float through = (has & HAS_FRAME_PICK) != 0u ? draw(base, DRAW_FRAME) : lp;
   uint f = min(uint(through * float(frames)), frames - 1u);
   int anim = int(look.w & 65535u);
