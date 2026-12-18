@@ -3,9 +3,10 @@
 // dies (busqueda.js's startOver); those still standing then go back into the squad for the next life (keepSquad here).
 //
 // Aliado is a person (a Civil, as the police's Policia: it bleeds, dies and leaves its body as anyone) with a behaviour of
-// its own, AliadoFSM. It keeps near the player without crowding them: past its own room (AliadoState.room, 45 to 110 px)
-// it goes back to them along the navigation grid's flowfield to the player, the police's (policia.js's wayTo); nearer than
-// CROWD_PX it steps away. In the free mode (X) it goes off on errands, in this order:
+// its own, AliadoFSM. It gives the player their space (facu, 2026-12-18): nearer than 2 m it steps away, from 2 to 20 m
+// it stays where it is, past 20 m it comes back (along the navigation grid's flowfield to the player, the police's:
+// policia.js's wayTo) to its own room (AliadoState.room, 4 to 10 m). In the free mode (X) it goes off on errands, in
+// this order:
 //   PLATA     money on the floor near it: it picks it up, and the money is the player's at once.
 //   PELEAR    an officer it can see near it, else a civilian: it shoots them from its weapon's reach with a clear line
 //             (Ray.hasLineOfSight, round the side when it has none), or runs at them and punches.
@@ -16,10 +17,11 @@
 // bullets nor its fellows' hurt it.
 
 import { META, PersonaState } from '../buenosAiresScene/town.js';
+import { metresPerWorldPx } from '../buenosAiresScene/traffic.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import {
   Civil, CivilState, RED_ASSETS, RED_CHARACTERS, GUN_PEOPLE_ACTIONS, PEOPLE, SCARE, actionId, bornAs, go, killCivil, livingCount,
-  livingOf, playAction, punchAt, scare, setUpBody, DEATH,
+  friendInLane, livingOf, playAction, punchAt, scare, setUpBody, DEATH,
 } from './civil.js';
 import { PUNCHES } from './animacion.js';
 import { ALLY_WEAPONS, FISTS, MAX_ALLIES, WEAPONS, fire } from './armas.js';
@@ -51,13 +53,17 @@ const GUN_SHOOT = ALLY_GUNS.map((gun) => actionId(`${gun}_shoot`));
 export const ALLY_EVERY = 3;
 /** Its size, of a 64 px LPC frame. */
 const ALLY_SIZE = 0.6;
-/** It runs this fast (px/s across the screen; the player runs 242), and walks this fast. */
-const RUN_SPEED = 230;
-const WALK_SPEED = 70;
-/** Its room round the player: each one's own, between these (px); nearer than CROWD_PX it steps away. */
-const ROOM_MIN = 45;
-const ROOM_MORE = 65;
-const CROWD_PX = 26;
+/** It runs this fast (px/s across the screen; the player walks 55 and runs 242), and walks this fast (facu, 2026-12-18: they ran too fast at 230). */
+const RUN_SPEED = 150;
+const WALK_SPEED = 55;
+/**
+ * The player's own space (facu, 2026-12-18), in metres on the floor: nearer than CROWD_M an ally steps away, between it
+ * and CALL_M it stays where it is, past CALL_M it comes back, to its own room (ROOM_MIN_M to + ROOM_MORE_M, each one's).
+ */
+const CROWD_M = 2;
+const CALL_M = 20;
+const ROOM_MIN_M = 4;
+const ROOM_MORE_M = 6;
 /** Free within FREE_PX of the player; past it the pull back grows, and past LEASH_PX it goes back for sure. */
 const FREE_PX = 200;
 const LEASH_PX = 560;
@@ -84,6 +90,10 @@ const FLANK_SWAP_MS = 1600;
 /** A rocket is not fired at someone this near the player, nor this near itself (px). */
 const ROCKET_SPARES_PX = 110;
 const ROCKET_MIN_PX = 70;
+/** A shot is held while the player or a fellow stands in its line this far past the target (px): a miss flies on. */
+const LANE_PAST_PX = 160;
+/** Whether `t` is the player's side (the player, an ally): an ally never shoots them. */
+const ourSide = (t) => t === playerIndex() || BandoState.ally[t] === 1;
 /** A bullet takes this much of its health (four from the police kill it). */
 const BULLET_HURTS = 0.26;
 
@@ -156,6 +166,15 @@ function fromPlayer(i, player) {
   const dx = Transform.x[player] - Transform.x[i];
   const dy = Transform.y[player] - Transform.y[i];
   return Math.sqrt(dx * dx + dy * dy);
+}
+
+/** How far ally i is from the player in metres on the floor (the barrio's px are not square: it goes by the way). */
+function metresFromPlayer(i, player) {
+  if (player < 0) return 0;
+  const dx = Transform.x[player] - Transform.x[i];
+  const dy = Transform.y[player] - Transform.y[i];
+  const px = Math.sqrt(dx * dx + dy * dy);
+  return px > 0.01 ? px * metresPerWorldPx(META, dx / px, dy / px) : 0;
 }
 
 /** Whether ally i, `distance` from the player, should go back now (sure past LEASH_PX, more likely the farther). */
@@ -262,14 +281,10 @@ class Seguir extends FSMState {
       const next = errandFor(i, player, this.fsm.states);
       if (next) return this.fsm.changeState(i, next);
     }
-    const room = AliadoState.room[i];
-    if (distance > room) {
-      wayTo(Transform.x[i], Transform.y[i], Transform.x[player], Transform.y[player]);
-      // Far, it runs; near its room, it walks the last of it.
-      move(i, distance > room + 60 ? RUN_SPEED : WALK_SPEED + (RUN_SPEED - WALK_SPEED) * ((distance - room) / 60));
-      return;
-    }
-    if (distance < CROWD_PX && distance > 0.01) {
+    const metres = metresFromPlayer(i, player);
+    // Past CALL_M it comes back (Volver, to its room); nearer than CROWD_M it gives them room; between, it stays put.
+    if (metres > CALL_M) return this.fsm.changeState(i, this.fsm.states.VOLVER);
+    if (metres < CROWD_M && distance > 0.01) {
       // Too near: a step away from them.
       _way.x = (Transform.x[i] - Transform.x[player]) / distance;
       _way.y = (Transform.y[i] - Transform.y[player]) / distance;
@@ -293,10 +308,11 @@ class Volver extends FSMState {
   static onUpdate(i) {
     const player = playerIndex();
     if (player < 0) return stand(i);
-    const distance = fromPlayer(i, player);
-    if (distance < AliadoState.room[i] * 1.2) return this.fsm.changeState(i, this.fsm.states.SEGUIR);
+    const metres = metresFromPlayer(i, player);
+    if (metres < AliadoState.room[i]) return this.fsm.changeState(i, this.fsm.states.SEGUIR);
     wayTo(Transform.x[i], Transform.y[i], Transform.x[player], Transform.y[player]);
-    move(i, RUN_SPEED);
+    // Running, it walks the last two metres of it.
+    move(i, metres > AliadoState.room[i] + 2 ? RUN_SPEED : WALK_SPEED);
   }
 }
 
@@ -375,8 +391,9 @@ class Pelear extends FSMState {
       move(i, RUN_SPEED);
       return;
     }
-    // In reach: a clear line (nobody in between, the player neither), else round the side.
-    if (!Ray.hasLineOfSight(i, target)) {
+    // In reach: a clear line (nobody in between, and neither the player nor a fellow in the line of the shot, its
+    // scatter and a miss's flight past the target included: facu, 2026-12-18), else round the side.
+    if (!Ray.hasLineOfSight(i, target) || friendInLane(i, dx / distance, dy / distance, distance + LANE_PAST_PX, AIM_ERROR + (weapon.spread || 0), ourSide, player)) {
       AliadoState.blockedMs[i] += 16.67 * ALLY_EVERY;
       if (AliadoState.blockedMs[i] < BLOCKED_MS) return stand(i);
       flank(i, x, y, target, dx, dy, distance);
@@ -464,7 +481,7 @@ export class Aliado extends Civil {
     AliadoState.ammo[i] = armed ? ammo : 0;
     // Its gun drops where it dies, while it has bullets (armasTiradas.js).
     CivilState.armed[i] = armed && ammo > 0 ? weapon + 1 : 0;
-    AliadoState.room[i] = ROOM_MIN + rng() * ROOM_MORE;
+    AliadoState.room[i] = ROOM_MIN_M + rng() * ROOM_MORE_M;
     AliadoState.target[i] = -1;
     AliadoState.lookMs[i] = Time.simNowMs + rng() * LOOK_EVERY_MS;
     AliadoState.nextShotMs[i] = 0;

@@ -6,8 +6,8 @@
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { damageCar } from './vidaAuto.js';
-import { hurtPlayer, playerIndex } from './busqueda.js';
-import { Civil, GIB_KICK, SCARE, burstCivil, scare } from './civil.js';
+import { BandoState, byPlayerSide, hurtPlayer, playerIndex } from './busqueda.js';
+import { Civil, GIB_KICK, SCARE, burstCivil, byPolice, scare } from './civil.js';
 import { ignite } from './quemados.js';
 import { throwCivil } from './vuelos.js';
 
@@ -38,9 +38,11 @@ const IMPULSE_PER_LENGTH = 3000;
 
 /**
  * Set off a blast at (x, y) on the floor: its fireball `radius` px, `particles` particles. From a logic worker.
- * `byPlayer`: its dead and the cars it hurts are the player's doing (a car the police blew up: not).
+ * `byPlayer`: its dead and the cars it hurts are the player's doing (a car the police blew up: not). `owner`, who set it
+ * off (-1: nobody, a car): an officer's spares the town (civilians and officers), one of the player's side spares the
+ * allies, and an ally's the player too (facu, 2026-12-18: no friendly fire).
  */
-export function explosion(x, y, radius, particles, byPlayer = true) {
+export function explosion(x, y, radius, particles, byPlayer = true, owner = -1) {
   bigBlast(x, y, { particles, radius });
   Flash.spawnPreset(BLAST_FLASH, x, y, 20);
   const kills = radius * KILL_REACH;
@@ -48,6 +50,9 @@ export function explosion(x, y, radius, particles, byPlayer = true) {
   const nearCount = Math.min(BLAST_NEAR.length, Grid.overlapCircle(x, y, hurtsCars, BLAST_NEAR));
   const near = BLAST_NEAR;
   const player = playerIndex();
+  const police = byPolice(owner);
+  const ours = !police && byPlayerSide(owner);
+  const spareThePlayer = ours && owner !== player;
   for (let k = 0; k < nearCount; k++) {
     const i = near[k];
     const dx = Transform.x[i] - x;
@@ -60,11 +65,13 @@ export function explosion(x, y, radius, particles, byPlayer = true) {
       continue;
     }
     if (i === player) {
+      if (spareThePlayer) continue;
       // The player on foot: hurt by how near (dead at the middle's fireball).
       if (distance < kills) hurtPlayer(1.4 * (1 - distance / kills));
       continue;
     }
     if (PersonaState.person[i] !== 1 || !GameObject.is(i, Civil)) continue;
+    if (BandoState.ally[i] === 1 ? ours : police) continue;
     if (distance > kills) {
       if (distance < radius * IGNITE_REACH && rng() < IGNITE_SHARE) ignite(i, byPlayer);
       continue;

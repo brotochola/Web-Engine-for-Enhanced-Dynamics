@@ -17,7 +17,7 @@ import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import {
   Civil, CivilState, CIVILIANS, DEATH, GUN_PEOPLE_ACTIONS, POLICE_CHARACTERS, RIOT_CHARACTERS, SCARE, actionId, bornAs, killCivil, livingCount,
-  livingOf, playAction, scare, setUpBody,
+  friendInLane, livingOf, ofTheTown, playAction, scare, setUpBody,
 } from './civil.js';
 import { hitPerson } from './effects.js';
 import { WEAPONS, fire } from './armas.js';
@@ -164,14 +164,31 @@ export class PoliciaState extends Component {
   };
 }
 
-/** Whether officer i has a clear line to `target`; it adds up (or clears) how long it has had none. */
+/** A shot is held while a civilian or an officer stands in its line this far past the target (px): a miss flies on. */
+const LANE_PAST_PX = 160;
+
+/**
+ * Whether officer i has a clear line to `target`: nothing in between (Ray.hasLineOfSight) and nobody of the town in the
+ * line of its shot, its gun's scatter and a miss's flight past the target included (facu, 2026-12-18: the police never
+ * kill a civilian or an officer). It adds up (or clears) how long it has had none.
+ */
 function clearShot(i, target, dtRatio) {
-  if (Ray.hasLineOfSight(i, target)) {
+  if (Ray.hasLineOfSight(i, target) && !townInLane(i, target)) {
     PoliciaState.blockedMs[i] = 0;
     return true;
   }
   PoliciaState.blockedMs[i] += 16.67 * dtRatio;
   return false;
+}
+
+/** Whether a civilian or an officer stands in the line of officer i's shot at `target`. */
+function townInLane(i, target) {
+  const dx = Transform.x[target] - Transform.x[i];
+  const dy = Transform.y[target] - Transform.y[i];
+  const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+  const w = PoliciaState.weapon[i];
+  const spread = OFFICER_GUNS[w].aimError + (WEAPONS[w].spread || 0);
+  return friendInLane(i, dx / distance, dy / distance, distance + LANE_PAST_PX, spread, ofTheTown);
 }
 
 /** Whether anyone is wanted now, and the player to go for (-1 none, or dead). */

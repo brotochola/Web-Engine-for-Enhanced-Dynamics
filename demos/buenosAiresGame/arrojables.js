@@ -12,6 +12,7 @@ import { Civil } from './civil.js';
 import { ignite } from './quemados.js';
 import { GLASS_BITS } from './effects.js';
 import { explosion } from './explosion.js';
+import { playerIndex } from './busqueda.js';
 import { floorFire } from './flamas.js';
 
 const { GameObject, Component, SpriteRenderer, LightEmitter, Transform, Grid, ParticleEmitter, rng } = WEED;
@@ -158,7 +159,8 @@ export class Granada extends Arrojable {
       ArrojableState.vy[i] *= keep;
     }
     if (ArrojableState.outMs[i] < FUSE_MS) return;
-    explosion(this.x, this.y, GRENADE_BLAST.radius, GRENADE_BLAST.particles);
+    // Only the player throws them: the allies are spared.
+    explosion(this.x, this.y, GRENADE_BLAST.radius, GRENADE_BLAST.particles, true, playerIndex());
     this.finish();
   }
 }

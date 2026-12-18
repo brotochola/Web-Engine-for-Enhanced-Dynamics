@@ -29,6 +29,7 @@ const NEAR_SCARE = new Int32Array(1024);
 /** Ids out of Grid.overlapCircle (nothing allocated a call). */
 const NEAR_COVER = new Int32Array(1024);
 const NEAR_PUNCH = new Int32Array(64);
+const NEAR_LANE = new Int32Array(512);
 
 const two = (k) => String(k).padStart(2, '0');
 /** The game's everyday people (demos/img/lpc): 15 men and 15 women, a man and a woman in turn. */
@@ -380,6 +381,42 @@ CIVILIAN_ACTIONS.push(...ACTIONS.filter((name) => name && !CIVILIAN_ACTIONS.incl
 export const GUN_PEOPLE_ACTIONS = [...new Set([...CIVILIAN_ACTIONS, ...actionsOf(['pistol', 'ak47', 'm16', 'shotgun', 'bazooka'])])];
 
 /** The number of `name` in ACTIONS (added at the end when it is not there yet: the police's and the allies' poses). */
+/**
+ * Whether a shot by `shooter` along the unit vector (ux, uy) could hit someone `spares(t)` says to keep alive: anyone
+ * from its muzzle to `reach` px ahead and within LANE_PX of the line, wider the farther by `spread` radians (the gun's
+ * scatter). `also` (an index, -1 none) is looked at too, in case the grid does not hold it (the player).
+ */
+export function friendInLane(shooter, ux, uy, reach, spread, spares, also = -1) {
+  const x = Transform.x[shooter];
+  const y = Transform.y[shooter];
+  const half = reach * 0.5;
+  const count = Math.min(NEAR_LANE.length, Grid.overlapCircle(x + ux * half, y + uy * half, half + LANE_PX, NEAR_LANE));
+  for (let k = -1; k < count; k++) {
+    const t = k < 0 ? also : NEAR_LANE[k];
+    if (t < 0 || t === shooter || Transform.active[t] !== 1 || !spares(t)) continue;
+    const dx = Transform.x[t] - x;
+    const dy = Transform.y[t] - y;
+    const along = dx * ux + dy * uy;
+    if (along < -PERSON_RADIUS || along > reach) continue;
+    const across = Math.abs(dx * uy - dy * ux);
+    if (across < LANE_PX + Math.max(0, along) * spread) return true;
+  }
+  return false;
+}
+/** How near the line of a shot (px) someone counts as in it: a body and a little more. */
+const LANE_PX = 12;
+
+/** Whether `t` is the town's (a civilian or an officer, alive, not one of the player's allies): the police spare them. */
+export function ofTheTown(t) {
+  return PersonaState.person[t] === 1 && GameObject.is(t, Civil) && BandoState.ally[t] !== 1;
+}
+
+/** Whether `owner` (a bullet's or a blast's) is an officer: the police never kill the town (facu, 2026-12-18). */
+export function byPolice(owner) {
+  return owner >= 0 && Transform.active[owner] === 1 && CivilState.officer[owner] === 1 && BandoState.ally[owner] !== 1
+    && GameObject.is(owner, Civil);
+}
+
 export function actionId(name) {
   const k = ACTIONS.indexOf(name);
   return k >= 0 ? k : ACTIONS.push(name) - 1;
@@ -1113,6 +1150,8 @@ export class Civil extends GameObject {
 
   onGotShot(damage, hitX, hitY, ownerId) {
     if (PersonaState.person[this.index] !== 1) return;
+    // The police's bullets spare the town (civilians and officers alike).
+    if (BandoState.ally[this.index] !== 1 && byPolice(ownerId)) return;
     hitPerson(this.x, this.y, ownerId);
     // Pushed away from the shooter.
     const shooter = ownerId >= 0 && Transform.active[ownerId] === 1;

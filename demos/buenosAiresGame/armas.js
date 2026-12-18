@@ -178,7 +178,7 @@ export class Cohete extends GameObject {
     const i = this.index;
     if (CoheteState.exploded[i] === 1) return;
     CoheteState.exploded[i] = 1;
-    explosion(this.x, this.y, ROCKET_BLAST.radius, ROCKET_BLAST.particles, byPlayerSide(CoheteState.owner[i]));
+    explosion(this.x, this.y, ROCKET_BLAST.radius, ROCKET_BLAST.particles, byPlayerSide(CoheteState.owner[i]), CoheteState.owner[i]);
     this.despawn();
   }
 }

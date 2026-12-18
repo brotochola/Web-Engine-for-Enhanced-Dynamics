@@ -17,7 +17,7 @@ import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from 
 import { fromPlayer } from './vidaAuto.js';
 import { Civil, DEATH, SCARE, killCivil, punchAt, scare, stampLyingBody } from './civil.js';
 import {
-  BandoState, RESPAWN_MS, WANTED_FOR, addMoney, ammoOf, hasWeapon, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, spendAmmo, startOver, wanted,
+  BandoState, RESPAWN_MS, WANTED_FOR, addMoney, ammoOf, byPlayerSide, hasWeapon, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, spendAmmo, startOver, wanted,
 } from './busqueda.js';
 import { FISTS, WEAPONS, fire } from './armas.js';
 import { AnimFsm, POSE, actionsOf } from './animacion.js';
@@ -186,7 +186,8 @@ export class Jugador extends GameObject {
 
   /** A bullet: blood, and the police's take its health (its own never reach it: they start past its collider). */
   onGotShot(damage, hitX, hitY, ownerId) {
-    if (ownerId === this.index || this.deadMs >= 0) return;
+    // Its own bullets and its allies' pass it by.
+    if (byPlayerSide(ownerId) || this.deadMs >= 0) return;
     hitPerson(this.x, this.y, ownerId);
     hurtPlayer(BULLET_HURTS);
   }

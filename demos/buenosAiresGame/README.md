@@ -94,7 +94,8 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   blocking its cells), stops 190 px away and shoots its pistol. A patrol car (`Patrullero`) drives at the player with the
   player's handling, backs up when stuck, and near the player stops and lets out two officers; then it is a parked
   police car (E takes it). No officer seeing the player (near, with a clear line) for 9 s costs a star. At 0 stars they walk away and go home out
-  of view. Their stray bullets kill whoever they hit, which is not the player's doing.
+  of view. They never kill a civilian or an officer: they hold fire while one stands in the line of the shot (its scatter
+  and a miss's flight past the target included), their bullets pass the town by, and their rockets' blasts spare it.
 - The player has health: a police bullet takes 6 % of it, a blast by how near. At 0 it dies, and 3.5 s later its body
   stays on the floor and it starts over where it started, healthy and wanted by nobody. In a car the car takes the
   bullets (and the player jumps out before it blows up).
@@ -163,9 +164,11 @@ home with the squad round them. Allies still standing when the player dies stay 
 The HUD shows the weapon in hand down on the right: its picture (the LPC characters' own gun pieces, `demos/img/armas`),
 its bullets left, and the allies up with their mode.
 
-An ally (Aliado, a person with its own AliadoFSM) keeps within its own room of the player (45 to 110 px), going back
-along the flowfield to the player that the police use, and steps away when too near. Free (X), it goes off for money
+An ally (Aliado, a person with its own AliadoFSM) gives the player their space: nearer than 2 m it steps away,
+from 2 to 20 m it stays put, past 20 m it comes back (along the flowfield to the player that the police use) to its own
+room, 4 to 10 m. It runs at 150 px/s (the player at 242). Free (X), it goes off for money
 on the floor first (the player's at once), then an officer, then a civilian, shooting from its weapon's reach along a
-clear line (round the side when blocked) or punching when out of bullets. The farther from the player, the likelier it
+clear line with neither the player nor a fellow in the line of the shot (round the side when blocked) or punching when out of bullets. The farther from the player, the likelier it
 goes back; past 560 px it surely does. Close (Z), it follows and attacks nobody. Its kills and blasts are the player's
-(the stars); the player's and the squad's bullets do not hurt it, four of anyone else's kill it.
+(the stars); the player's and the squad's bullets and blasts do not hurt it, four of anyone else's bullets kill it, and its own
+bullets and rockets spare the player.
