@@ -98,6 +98,7 @@ import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../
 import { CASTER_WAYS_TEX_ROW, CasterWayTable } from './casterWays.js';
 import { whiteAtlasSource } from './atlasPages.js';
 import { decorationPlaces, placeOpaqueRows, writeMergedGbuf, writeMergedStream } from './decorationStreamMerge.js';
+import { ArenaCopy } from './batch/arenaCopy.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
@@ -732,12 +733,8 @@ export class InstancedSpriteBatch {
     this._sharedStatic = shared
       ? new Float32Array(shared.buffer, shared.byteOffset + this.capacity * SPLIT_POSE_FLOATS * 4, this.capacity * POSE_STATIC_FLOATS)
       : new Float32Array(0);
-    // W30: the arena's copy, the shared buffer it copies from and the arena's own (null: TypedArray.set).
-    this._copy = arena ? arena.copy : null;
-    this._copySource = arena ? arena.source : null;
-    this._arenaBuffer = arena ? arena.buffer : null;
-    // E-676: the arena's compare of one of its ranges with a shared one (null: none, every copy made).
-    this._differs = arena ? arena.differs : null;
+    // W30: the copies into the arena (memory.copy, E-676's compare), the batch's and its parts'.
+    this._arena = new ArenaCopy(arena);
     // E-162: the slot stream's CPU copy and the statics rows' (whole texture rows).
     const slotFloats = this.indexed ? this.capacity * GPU_INDEXED_SLOT_FLOATS : 0;
     // E-177: a keyed batch's statics texture holds a row for every key: the scene's entities, then a slot per row.
@@ -1375,7 +1372,7 @@ export class InstancedSpriteBatch {
       const same = src === this._sharedGbuf && this.gbufPacked && !this._keyedPack.gbufChanged
         && this._gbufPackedSerial === this._drawSerial - 1 && this._gbufCount === n;
       if (!same) {
-        this.copyIn(this._gbufData, src, floats);
+        this._arena.copyIn(this._gbufData, src, floats);
         this._gbufZeros = 0;
         this._gbufMarked = 0;
         this._gbufGen++;
@@ -1793,10 +1790,10 @@ export class InstancedSpriteBatch {
     const n = rows < this._poseBlock ? rows : this._poseBlock;
     if (n <= 0) return;
     const blocks = this._poseRowBlocks;
-    this.copyIn(blocks[0], q.x, n);
-    this.copyIn(blocks[1], q.y, n);
-    this.copyIn(blocks[2], q.rotC, n);
-    this.copyIn(blocks[3], q.rotS, n);
+    this._arena.copyIn(blocks[0], q.x, n);
+    this._arena.copyIn(blocks[1], q.y, n);
+    this._arena.copyIn(blocks[2], q.rotC, n);
+    this._arena.copyIn(blocks[3], q.rotS, n);
     const lifts = blocks[4];
     const z = q.z;
     const k = this._poseLift;
@@ -2343,7 +2340,7 @@ export class InstancedSpriteBatch {
     if (pays) {
       // E-203: the kernel numbered the pack's rows; the merged stream has decorations among them (placed in the copy).
       if (this._dataMerged) {
-        this.copyIn(this._opKeyedRows, this._sharedOpaque, m * floats);
+        this._arena.copyIn(this._opKeyedRows, this._sharedOpaque, m * floats);
         placeOpaqueRows(this._opKeyedRows, m, floats, floats - 1, this._decoPlaces);
         this._opRowsVersion++;
       } else {
@@ -2396,18 +2393,7 @@ export class InstancedSpriteBatch {
    * @param {number} floats
    */
   _takeOpaqueRows(floats) {
-    const dst = this._opKeyedRows;
-    const src = this._sharedOpaque;
-    if (this._differs === null || dst.buffer !== this._arenaBuffer || src.buffer !== this._copySource) {
-      this.copyIn(dst, src, floats);
-      this._opRowsVersion++;
-      return;
-    }
-    const bytes = floats * 4;
-    const at = this._differs(dst.byteOffset, src.byteOffset, bytes);
-    if (at >= bytes) return;
-    this._copy(dst.byteOffset + at, src.byteOffset + at, bytes - at);
-    this._opRowsVersion++;
+    if (this._arena.copyChanged(this._opKeyedRows, this._sharedOpaque, floats)) this._opRowsVersion++;
   }
 
   /**
@@ -2789,8 +2775,8 @@ export class InstancedSpriteBatch {
       if (kept) {
         this.keyedCounts.streamKept++;
       } else if (!decorations) {
-        this.copyIn(this.data, this._sharedPose, out);
-        this.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
+        this._arena.copyIn(this.data, this._sharedPose, out);
+        this._arena.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
         this._slotsVersion++;
         this._rowsVersion++;
       }
@@ -2876,8 +2862,8 @@ export class InstancedSpriteBatch {
       this._dataMerged = false;
       this.decorationsDrawn = 0;
       if (out > 0) {
-        this.copyIn(this.data, this._sharedPose, out);
-        this.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
+        this._arena.copyIn(this.data, this._sharedPose, out);
+        this._arena.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
         this._slotsVersion++;
         this._rowsVersion++;
       }
@@ -2963,14 +2949,14 @@ export class InstancedSpriteBatch {
       this._dataMerged = false;
       this.decorationsDrawn = 0;
       if (n > 0) {
-        this.copyIn(this.data, src.spritePose, n);
-        this.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
+        this._arena.copyIn(this.data, src.spritePose, n);
+        this._arena.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
         this._slotsVersion++;
         this._rowsVersion++;
       }
     }
-    if (updates > 0) this.copyIn(this._keyUpdates, src.spriteIxUpdates, updates * GPU_KEYED_ROW_WORDS);
-    if (texUpdates > 0) this.copyIn(this._keyTexUpdates, src.spriteIxTexUpdates, texUpdates * GPU_KEYED_TEX_WORDS);
+    if (updates > 0) this._arena.copyIn(this._keyUpdates, src.spriteIxUpdates, updates * GPU_KEYED_ROW_WORDS);
+    if (texUpdates > 0) this._arena.copyIn(this._keyTexUpdates, src.spriteIxTexUpdates, texUpdates * GPU_KEYED_TEX_WORDS);
     // E-549: the statics' CPU copy where a texture can cast columns (_commitKeyedStatics' rule).
     if (this._staticsMirror.length > 0 && this._columnTexCount !== 0) this._mirrorKeyedStatics(updates, texUpdates);
     if (updates > 0 || texUpdates > 0) {
@@ -3269,7 +3255,7 @@ export class InstancedSpriteBatch {
       if (dense) {
         keyedHeldMergeWasm(this._gpuPack, k, r0, r1);
         const words = GPU_INDEXED_STATIC_FLOATS;
-        this.copyInAt(this._rowStatics, k0 * words, this._heldWords, k0 * words, (k1 - k0) * words);
+        this._arena.copyInAt(this._rowStatics, k0 * words, this._heldWords, k0 * words, (k1 - k0) * words);
         if (this._useWebGpu) {
           this._statics.writeRange(this._staticsSource, this._rowStatics, k0 * words * 4, (k1 - k0) * words * 4);
         } else {
@@ -3285,11 +3271,11 @@ export class InstancedSpriteBatch {
     // E-549: nothing reads the CPU copy in an atlas without a texture that casts columns (_mirrorKeyedStatics).
     const mirror = this._staticsMirror.length > 0 && this._columnTexCount !== 0;
     if (dense && !mirror) return;
-    if (n > 0) this.copyIn(this._keyUpdates, this._sharedUpdates, n * GPU_KEYED_ROW_WORDS);
-    if (nt > 0) this.copyIn(this._keyTexUpdates, this._sharedTexUpdates, nt * GPU_KEYED_TEX_WORDS);
+    if (n > 0) this._arena.copyIn(this._keyUpdates, this._sharedUpdates, n * GPU_KEYED_ROW_WORDS);
+    if (nt > 0) this._arena.copyIn(this._keyTexUpdates, this._sharedTexUpdates, nt * GPU_KEYED_TEX_WORDS);
     if (mirror) this._mirrorKeyedStatics(n, nt);
     if (dense) return;
-    if (nw > 0) this.copyIn(this._keyTintUpdates, this._sharedTintUpdates, nw * GPU_KEYED_TINT_WORDS);
+    if (nw > 0) this._arena.copyIn(this._keyTintUpdates, this._sharedTintUpdates, nw * GPU_KEYED_TINT_WORDS);
     this._statics.scatter(
       this._staticsSource, this._keyUpdates, n, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight,
       this._keyTexUpdates, nt, this._keyTintUpdates, nw,
@@ -3366,7 +3352,7 @@ export class InstancedSpriteBatch {
     const texRows = Math.floor(kp.quadMax / POSE_TEX_TEXELS) - y0 + 1;
     const span = gl ? texRows * POSE_TEX_TEXELS : kp.quadMax - kp.quadMin + 1;
     if (changed === kp.written && changed * KEYED_SCATTER_COST < span) {
-      this.copyIn(this._poseRecords, this._sharedPoseRecords, kp.written * GPU_KEYED_POSE_RECORD_WORDS);
+      this._arena.copyIn(this._poseRecords, this._sharedPoseRecords, kp.written * GPU_KEYED_POSE_RECORD_WORDS);
       this._statics.scatterPoses(this._poseSource, this._poseRecords, kp.written, this._poseBlock);
       this.keyedCounts.posesScattered++;
       return false;
@@ -3462,7 +3448,7 @@ export class InstancedSpriteBatch {
     const texRows = Math.floor(quadMax / POSE_TEX_TEXELS) - y0 + 1;
     const from = gl ? y0 * POSE_ROW_FLOATS : quadMin * 4;
     const floats = gl ? texRows * POSE_ROW_FLOATS : (quadMax - quadMin + 1) * 4;
-    this.copyInAt(this._poseRows, b * block + from, this._heldPoses, b * block + from, floats);
+    this._arena.copyInAt(this._poseRows, b * block + from, this._heldPoses, b * block + from, floats);
     if (gl) {
       const tr = this._poseTexRows;
       this._statics.upload(this._poseSource, this._poseRowsU32, POSE_TEX_TEXELS, tr * POSE_BLOCKS, b * tr + y0, texRows);
@@ -4158,26 +4144,4 @@ export class InstancedSpriteBatch {
     }
     return this._finishUpload(0, stride);
   }
-
-  /**
-   * dst[0..floats) = src[0..floats). W30: by memory.copy when dst is in this batch's arena and src in the shared
-   * memory the arena copies from; else TypedArray.set.
-   */
-  copyIn(dst, src, floats) {
-    if (this._copy !== null && dst.buffer === this._arenaBuffer && src.buffer === this._copySource) {
-      this._copy(dst.byteOffset, src.byteOffset, floats * 4);
-    } else {
-      dst.set(src.subarray(0, floats));
-    }
-  }
-
-  /** copyIn at float offsets: dst[at..at + floats) = src[from..from + floats). */
-  copyInAt(dst, at, src, from, floats) {
-    if (this._copy !== null && dst.buffer === this._arenaBuffer && src.buffer === this._copySource) {
-      this._copy(dst.byteOffset + at * 4, src.byteOffset + from * 4, floats * 4);
-    } else {
-      dst.set(src.subarray(from, from + floats), at);
-    }
-  }
-
 }

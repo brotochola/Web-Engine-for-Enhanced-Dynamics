@@ -471,9 +471,9 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   assert.equal(batch._keyPoses.heldByte, layout.pixiKeyPosesByte);
   assert.equal(batch._keyPoses.recordCap, layout.pixiKeyPoseRecordCap);
   assert.equal(batch._denseStatics, true, 'its statics may go up densely');
-  assert.ok(batch._arenaBuffer !== null, 'an arena (multi-memory)');
+  assert.ok(batch._arena._buffer !== null, 'an arena (multi-memory)');
   for (const name of ['_rowStatics', '_poseRecords', '_poseRows', '_slotData']) {
-    assert.equal(batch[name].buffer, batch._arenaBuffer, `${name} in the arena`);
+    assert.equal(batch[name].buffer, batch._arena._buffer, `${name} in the arena`);
   }
   // A frame of the scene's sprites, drawn by queue row: every pose and every statics row goes up (from zeros), densely.
   const r = rng(201);

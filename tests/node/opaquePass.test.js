@@ -297,12 +297,12 @@ test('E-685: the arena Pixi sizes for a keyed batch holds every copy the batch t
   });
   assert.equal(batch._keyTintUpdates.length, 500 * GPU_KEYED_TINT_WORDS, 'the batch takes the tint words');
   assert.ok(asked > 0 && asked <= room, `the batch asked for ${asked} floats, the arena was sized for ${room}`);
-  assert.equal(batch._opKeyedRows.buffer, batch._arenaBuffer, 'the opaque rows\' copy lives in the arena');
+  assert.equal(batch._opKeyedRows.buffer, batch._arena._buffer, 'the opaque rows\' copy lives in the arena');
 });
 
 test('E-676: the opaque rows go up only when the ring slot drawn from does not hold them, compared and copied in the arena', async () => {
   const { q, batch, K } = await keyedBatch({}, 'e676', true);
-  assert.equal(batch._opKeyedRows.buffer, batch._arenaBuffer, 'the rows\' copy lives in the arena');
+  assert.equal(batch._opKeyedRows.buffer, batch._arena._buffer, 'the rows\' copy lives in the arena');
   // Every frame binary: the rows are the slots whose alpha is 1.
   batch.setFrameTexels(new Uint8Array(7));
   const sends = [];
@@ -310,8 +310,8 @@ test('E-676: the opaque rows go up only when the ring slot drawn from does not h
     b.update = (bytes) => sends.push([r, bytes]);
   });
   const copied = [];
-  const copy = batch._copy;
-  batch._copy = (d, s, n) => {
+  const copy = batch._arena._copy;
+  batch._arena._copy = (d, s, n) => {
     if (d >= batch._opKeyedRows.byteOffset && d < batch._opKeyedRows.byteOffset + batch._opKeyedRows.byteLength) copied.push(d - batch._opKeyedRows.byteOffset);
     copy(d, s, n);
   };
