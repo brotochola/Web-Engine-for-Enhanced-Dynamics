@@ -60,9 +60,7 @@ export const TUNING = Object.freeze([
   { key: 'carToughness', group: 'Autos', label: 'Resistencia (veces)', value: 1.5, min: 0.2, max: 10, step: 0.1 },
   { key: 'trafficPace', group: 'Autos', label: 'Ritmo del tránsito', value: 0.7, min: 0.1, max: 2, step: 0.05 },
   // What covers the player (transparencia.js).
-  { key: 'holePx', group: 'Transparencia', label: 'Radio del círculo (px)', value: 95, min: 20, max: 300, step: 5 },
-  { key: 'holeAlpha', group: 'Transparencia', label: 'Pared dentro del círculo (alpha)', value: 0.15, min: 0, max: 1, step: 0.05 },
-  { key: 'wallAlpha', group: 'Transparencia', label: 'Pared en modo alpha', value: 0.3, min: 0, max: 1, step: 0.05 },
+  { key: 'wallAlpha', group: 'Transparencia', label: 'Pared que te tapa (alpha)', value: 0.3, min: 0, max: 1, step: 0.05 },
   { key: 'treeAlpha', group: 'Transparencia', label: 'Árbol que te tapa (alpha)', value: 0.35, min: 0, max: 1, step: 0.05 },
 ]);
 

@@ -278,7 +278,7 @@ export class Hud {
       shown.allies = allies;
       this.allies.textContent = allies;
     }
-    const kills = `Muertos: ${PartidaState.kills[p]} · casas (T): ${SEE_THROUGH_NAMES[PartidaState.seeThrough[p]] ?? ''}`;
+    const kills = `Muertos: ${PartidaState.kills[p]} · casas transparentes (T): ${SEE_THROUGH_NAMES[PartidaState.seeThrough[p]] ?? ''}`;
     if (kills !== shown.kills) {
       shown.kills = kills;
       this.kills.textContent = kills;

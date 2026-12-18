@@ -341,18 +341,14 @@ test('the police are better armed the more wanted the player is; the dead drop t
   for (const texture of ['gun_pistol', 'gun_ak47', 'gun_shotgun']) assert.ok(BuenosAiresGameScene.assets.textures[texture], texture);
 });
 
-test('what covers the player: a hole in a layer of its own, or a fade, by key T; one manager, room for the copies', async () => {
-  const { Transparencia, SEE_THROUGH, SEE_THROUGH_NAMES, SEE_THROUGH_LAYER, MAX_COPIES } = await import('../buenosAiresGame/transparencia.js');
+test('what covers the player fades (key T: on or off); one manager', async () => {
+  const { Transparencia, SEE_THROUGH, SEE_THROUGH_NAMES } = await import('../buenosAiresGame/transparencia.js');
   const { PartidaState } = await import('../buenosAiresGame/busqueda.js');
-  assert.deepEqual(Object.values(SEE_THROUGH), [0, 1, 2]);
-  assert.equal(SEE_THROUGH_NAMES.length, 3);
+  assert.deepEqual(Object.values(SEE_THROUGH), [0, 1]);
+  assert.equal(SEE_THROUGH_NAMES.length, 2);
   assert.ok(PartidaState.ARRAY_SCHEMA.seeThrough);
-  const layer = BuenosAiresGameScene.config.layers[SEE_THROUGH_LAYER];
-  assert.ok(layer && layer.shader.fragment.webgl && layer.shader.fragment.webgpu);
-  for (const name of ['uPX', 'uPY', 'uR', 'uSoft', 'uMin', 'uOn']) assert.ok(layer.shader.uniforms[name], name);
-  assert.ok(layer.zIndex > 3 && layer.zIndex < 3.3, 'just over the entities');
+  assert.equal(BuenosAiresGameScene.config.layers.tapan, undefined, 'facu, 2026-12-18: no hole, no layer of its own');
   assert.equal(new Map(BuenosAiresGameScene.entities).get(Transparencia), 1);
-  assert.ok(MAX_COPIES > 0);
 });
 
 test('every house of Parque Chas gets its footprint as one Box2D polygon (no repeated corners, convex, 3 to 8)', async () => {
@@ -398,5 +394,5 @@ test('the tuning panel: each tunable a column of the station, a default inside i
   assert.ok(Comisaria.components.includes(AjustesState));
   assert.equal(tuneByStar('patrols', 0), 0);
   assert.equal(tuneByStar('crew', 9), TUNE.crew6);
-  for (const key of ['onScreen', 'fightRage', 'cowardice', 'officerSpeed', 'carToughness', 'holePx']) assert.ok(keys.has(key), key);
+  for (const key of ['onScreen', 'fightRage', 'cowardice', 'officerSpeed', 'carToughness', 'wallAlpha']) assert.ok(keys.has(key), key);
 });
