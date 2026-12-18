@@ -13,7 +13,7 @@
 import { PartidaState, partida, playerIndex } from './busqueda.js';
 import { ArbolJuego } from './targets.js';
 
-const { Decoration, GameObject, Grid, Keyboard, Layer, SpriteRenderer, Transform } = WEED;
+const { Decoration, GameObject, Grid, Keyboard, Layer, LpcAnimComponent, SpriteRenderer, SpriteSheetRegistry, Transform } = WEED;
 
 /**
  * The two ways facu compares (key T cycles them): a hole round the player in the walls in front (CIRCLE), or those
@@ -54,13 +54,26 @@ const HOLE_SOFT_PX = 35;
 const HOLE_ALPHA = 0.15;
 /** The hole's centre over the player's feet: about its chest. */
 const CHEST_PX = 32;
-/** Pieces whose centre is this near the player's chest are looked at; a bigger reach lets them go (no flicker). */
-const TAKE_PX = 260;
-const LET_GO_PX = 320;
+/**
+ * The player's body on the screen (world px round its feet): a piece is in the way when its picture overlaps it. A piece
+ * already faded or copied lets go only once it is HOLD_PX clear of it (no flicker at the edge).
+ */
+const BODY_HALF_W = 14;
+const BODY_H = 60;
+const HOLD_PX = 16;
+/** The pieces looked at: centres this near the player's chest (a wall's picture is seldom bigger). */
+const LOOK_PX = 400;
 /** A piece in front of the player sorts at least this far below its feet. */
 const IN_FRONT_PX = 2;
 /** Non-faces (tanks, graffiti, windows) go with the face they share a sort point with. */
 const SAME_SORT_PX = 0.75;
+/** Who stands this far past a lifted wall's sides still goes up with it (a car's half length). */
+const LIFT_MARGIN_PX = 40;
+/**
+ * Only who stands right in front of the wall goes up (its feet less than this below the wall's foot): someone further
+ * forward does not reach the wall's picture, and on `tapan` would be drawn over whoever stands in front of them.
+ */
+const LIFT_BAND_PX = 90;
 /** Trees: how far to each side of the trunk the crown reaches, and how high over the trunk's foot. */
 const CROWN_HALF_PX = 90;
 const CROWN_PX = 260;
@@ -74,7 +87,7 @@ const EVERY = 3;
 const _found = new Uint32Array(4096);
 const _sortY = new Float64Array(4096);
 const _isFace = new Uint8Array(4096);
-const _near = new Int32Array(256);
+const _near = new Int32Array(1024);
 const _normal = [0, 0, 0];
 
 /** piece pool index → { copy, alpha }: the pieces whose copy is up. */
@@ -83,6 +96,14 @@ const copies = new Map();
 const copyIds = new Set();
 /** tree entity index → its branches' and sprite's alphas before the fade. */
 const faded = new Map();
+/**
+ * CIRCLE: entity index → its layer mask before. Who stands in front of a lifted wall goes up to `tapan` with it, or the
+ * wall (drawn over the entities) would cover them: in the layer they sort with the copies by y, as on `entities`.
+ */
+const lifted = new Map();
+const liftNow = new Set();
+/** The lifted walls' span: their sort line (the nearest to the camera's back) and their sides. */
+const span = { sort: 0, left: 0, right: 0 };
 /** The pieces picked this round. */
 const picked = new Set();
 const pickedTrees = new Set();
@@ -134,9 +155,86 @@ function release(index, entry) {
   if (piece.active) piece.alpha = entry.alpha;
 }
 
-/** Each house piece in front of the player within `reach` of its chest goes in `picked`. */
-function pickPieces(px, py, reach) {
-  const count = Decoration.queryCircle(px, py - CHEST_PX, reach, _found);
+/** Whether `piece`'s picture overlaps the player's body (feet at px, py) grown by `grow` px. */
+function inTheWay(piece, px, py, grow) {
+  const size = SpriteSheetRegistry.textureSizeOf(piece.textureId);
+  if (size === null) return false;
+  const w = size.w * Math.abs(piece.scaleX);
+  const h = size.h * Math.abs(piece.scaleY);
+  // A sheared piece (the walls) leans: its corners move up and down by skewY over its width, sideways by skewX.
+  const leanY = Math.abs(piece.skewY) * w;
+  const leanX = Math.abs(piece.skewX) * h;
+  const left = piece.x + piece.offsetX - piece.anchorX * w - leanX;
+  const top = piece.y + piece.offsetY - piece.anchorY * h - leanY;
+  const right = left + w + 2 * leanX;
+  const bottom = top + h + 2 * leanY;
+  return right > px - BODY_HALF_W - grow && left < px + BODY_HALF_W + grow && bottom > py - BODY_H - grow && top < py + grow;
+}
+
+/** The sides of `piece`'s picture into span (left, right), as inTheWay measures it. */
+function widenSpan(piece) {
+  const size = SpriteSheetRegistry.textureSizeOf(piece.textureId);
+  if (size === null) return;
+  const w = size.w * Math.abs(piece.scaleX);
+  const leanX = Math.abs(piece.skewX) * size.h * Math.abs(piece.scaleY);
+  const left = piece.x + piece.offsetX - piece.anchorX * w - leanX;
+  if (left < span.left) span.left = left;
+  if (left + w + 2 * leanX > span.right) span.right = left + w + 2 * leanX;
+  const sort = sortYOf(piece);
+  if (sort < span.sort) span.sort = sort;
+}
+
+function maskOf(i) {
+  if (SpriteRenderer.layerMask && SpriteRenderer.active[i] === 1) return SpriteRenderer.layerMask[i];
+  if (LpcAnimComponent.layerMask && LpcAnimComponent.active && LpcAnimComponent.active[i] === 1) return LpcAnimComponent.layerMask[i];
+  return 0;
+}
+
+function layersOfMask(mask) {
+  if (mask === 0) return ['entities'];
+  const ids = [];
+  for (let id = 0; id < 16; id++) if ((mask & (1 << id)) !== 0) ids.push(id);
+  return ids;
+}
+
+/** CIRCLE: the people and cars in front of the lifted walls, over them, go up to `tapan` too; the rest come back. */
+function liftWhoIsInFront(player, px, py) {
+  liftNow.clear();
+  if (copies.size > 0) {
+    span.sort = Infinity;
+    span.left = Infinity;
+    span.right = -Infinity;
+    for (const index of copies.keys()) {
+      const piece = Decoration.get(index);
+      if (piece.active && piece.isFace) widenSpan(piece);
+    }
+    const count = Grid.overlapCircle(px, py, LOOK_PX, _near);
+    const tree = ArbolJuego.entityType;
+    for (let k = 0; k < count; k++) {
+      const i = _near[k];
+      if (i === player || Transform.active[i] !== 1 || Transform.entityType[i] === tree) continue;
+      const x = Transform.x[i];
+      const y = Transform.y[i];
+      if (y <= span.sort || y > span.sort + LIFT_BAND_PX || x < span.left - LIFT_MARGIN_PX || x > span.right + LIFT_MARGIN_PX) continue;
+      if (!lifted.has(i)) {
+        const mask = maskOf(i);
+        if (mask === 0 && !(SpriteRenderer.active[i] === 1 || (LpcAnimComponent.active && LpcAnimComponent.active[i] === 1))) continue;
+        lifted.set(i, mask);
+        GameObject.setLayers(i, [SEE_THROUGH_LAYER]);
+      }
+      liftNow.add(i);
+    }
+  }
+  for (const [i, mask] of lifted) {
+    if (liftNow.has(i)) continue;
+    if (Transform.active[i] === 1) GameObject.setLayers(i, layersOfMask(mask));
+    lifted.delete(i);
+  }
+}
+
+/** Each house piece in front of the player whose picture covers it goes in `picked`, with what hangs on it. */
+function pickPieces(px, py) {
+  const count = Decoration.queryCircle(px, py - CHEST_PX, LOOK_PX, _found);
   for (let k = 0; k < count; k++) {
     const piece = Decoration.get(_found[k]);
     _sortY[k] = sortYOf(piece);
@@ -146,7 +244,11 @@ function pickPieces(px, py, reach) {
   for (let k = 0; k < count; k++) {
     if (_isFace[k] !== 1 || _sortY[k] < py + IN_FRONT_PX) continue;
     const index = _found[k];
-    if (copies.has(index) || Decoration.get(index).alpha > 0) picked.add(index);
+    const piece = Decoration.get(index);
+    const held = copies.has(index);
+    if (!held && !(piece.alpha > 0)) continue;
+    if (!inTheWay(piece, px, py, held ? HOLD_PX : 0)) continue;
+    picked.add(index);
     // What hangs on that face: the pieces at its sort point.
     for (let j = 0; j < count; j++) {
       if (_isFace[j] !== 0 || Math.abs(_sortY[j] - _sortY[k]) > SAME_SORT_PX) continue;
@@ -200,6 +302,8 @@ export function clearSeeThrough() {
   copies.clear();
   for (const [i, entry] of faded) unfadeTree(i, entry);
   faded.clear();
+  for (const [i, mask] of lifted) if (Transform.active[i] === 1) GameObject.setLayers(i, layersOfMask(mask));
+  lifted.clear();
 }
 
 /** The manager: one, on logic worker 0. */
@@ -237,16 +341,9 @@ export class Transparencia extends GameObject {
     layer.setUniform('uPY', py - CHEST_PX);
     layer.setUniform('uOn', mode === SEE_THROUGH.CIRCLE ? 1 : 0);
 
-    // Houses: what is up stays while it is within LET_GO_PX and still in front; new pieces come in within TAKE_PX.
+    // Houses: the pieces whose picture covers the player (a little more for those already see-through).
     picked.clear();
-    pickPieces(px, py, TAKE_PX);
-    for (const index of copies.keys()) {
-      if (picked.has(index)) continue;
-      const piece = Decoration.get(index);
-      const dx = piece.x - px;
-      const dy = piece.y - (py - CHEST_PX);
-      if (piece.active && dx * dx + dy * dy < LET_GO_PX * LET_GO_PX && sortYOf(piece) >= py + IN_FRONT_PX) picked.add(index);
-    }
+    pickPieces(px, py);
     for (const [index, entry] of copies) {
       if (picked.has(index)) continue;
       release(index, entry);
@@ -266,6 +363,8 @@ export class Transparencia extends GameObject {
       copyIds.add(copy);
       piece.alpha = 0;
     }
+
+    if (mode === SEE_THROUGH.CIRCLE) liftWhoIsInFront(player, px, py);
 
     // Trees.
     pickedTrees.clear();
