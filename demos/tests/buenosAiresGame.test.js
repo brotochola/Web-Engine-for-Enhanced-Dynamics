@@ -351,3 +351,33 @@ test('what covers the player: a hole in a layer of its own, or a fade, by key T;
   assert.equal(new Map(BuenosAiresGameScene.entities).get(Transparencia), 1);
   assert.ok(MAX_COPIES > 0);
 });
+
+test('every house of Parque Chas gets its footprint as one Box2D polygon (no repeated corners, convex, 3 to 8)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { footprintPolygon } = await import('../buenosAiresScene/townObjects.js');
+  const doc = JSON.parse(readFileSync(new URL('../buenosAiresScene/barrio/parquechas.scene.json', import.meta.url), 'utf8'));
+  const prefabs = doc.prefabs || {};
+  let houses = 0;
+  for (const entity of doc.entities) {
+    const prefab = entity.prefab ? prefabs[entity.prefab] : null;
+    if ((entity.class || prefab?.class) !== 'Casa') continue;
+    const config = { ...(prefab?.config || {}), ...(entity.config || {}) };
+    if (config.k === 'poste' || !Array.isArray(config.col)) continue;
+    houses++;
+    const points = footprintPolygon(config.col);
+    assert.ok(points.length >= 3 && points.length <= 8, `${entity.name}: ${points.length} corners`);
+    let left = 0;
+    let right = 0;
+    for (let k = 0; k < points.length; k++) {
+      const a = points[k];
+      const b = points[(k + 1) % points.length];
+      const c = points[(k + 2) % points.length];
+      assert.ok(Math.fround(a[0]) !== Math.fround(b[0]) || Math.fround(a[1]) !== Math.fround(b[1]), `${entity.name}: an edge of no length`);
+      const turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      if (turn > 0) left++;
+      else if (turn < 0) right++;
+    }
+    assert.ok(left === 0 || right === 0, `${entity.name}: concave`);
+  }
+  assert.ok(houses > 7000);
+});
