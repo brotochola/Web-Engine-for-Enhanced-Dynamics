@@ -64,6 +64,8 @@ const CROWD_M = 2;
 const CALL_M = 20;
 const ROOM_MIN_M = 4;
 const ROOM_MORE_M = 6;
+/** Going anywhere within this of the player (m), its way bends away from them (keepOffPlayer). */
+const SPACE_M = 3.5;
 /** Free within FREE_PX of the player; past it the pull back grows, and past LEASH_PX it goes back for sure. */
 const FREE_PX = 200;
 const LEASH_PX = 560;
@@ -137,8 +139,36 @@ function wayTo(x, y, toX, toY) {
   _way.y = wy / length;
 }
 
-/** Ally i runs (or walks) along _way: its velocity, its facing and its legs. */
+/**
+ * The player's space, on any errand (facu, 2026-12-18: free, a big squad crowded them): within SPACE_M of the player _way
+ * bends away from them, more the nearer, and under CROWD_M it points straight away. Returns whether it bent it.
+ */
+function keepOffPlayer(i) {
+  const player = playerIndex();
+  if (player < 0) return false;
+  const dx = Transform.x[i] - Transform.x[player];
+  const dy = Transform.y[i] - Transform.y[player];
+  const px = Math.sqrt(dx * dx + dy * dy);
+  if (px < 0.01) return false;
+  const metres = px * metresPerWorldPx(META, dx / px, dy / px);
+  if (metres >= SPACE_M) return false;
+  const away = metres <= CROWD_M ? 1 : (SPACE_M - metres) / (SPACE_M - CROWD_M);
+  const wx = _way.x * (1 - away) + (dx / px) * away;
+  const wy = _way.y * (1 - away) + (dy / px) * away;
+  const length = Math.sqrt(wx * wx + wy * wy);
+  if (length < 0.01) {
+    _way.x = dx / px;
+    _way.y = dy / px;
+  } else {
+    _way.x = wx / length;
+    _way.y = wy / length;
+  }
+  return true;
+}
+
+/** Ally i runs (or walks) along _way, never into the player's space: its velocity, its facing and its legs. */
 function move(i, speed) {
+  keepOffPlayer(i);
   go(i, _way.x * speed, _way.y * speed * META.SYN);
   LpcAnimComponent.setFacing(i, Math.atan2(_way.y, _way.x));
   const w = AliadoState.weapon[i];
@@ -152,8 +182,15 @@ function move(i, speed) {
   }
 }
 
-/** Ally i stands still. */
+/** Ally i stands still (or, under CROWD_M of the player, walks off out of their way). */
 function stand(i) {
+  _way.x = 0;
+  _way.y = 0;
+  if (crowding(i)) {
+    keepOffPlayer(i);
+    move(i, WALK_SPEED);
+    return;
+  }
   go(i, 0, 0);
   const w = AliadoState.weapon[i];
   playAction(i, w < ALLY_WEAPONS && AliadoState.ammo[i] > 0 ? GUN_AIM[w] : IDLE);
@@ -166,6 +203,12 @@ function fromPlayer(i, player) {
   const dx = Transform.x[player] - Transform.x[i];
   const dy = Transform.y[player] - Transform.y[i];
   return Math.sqrt(dx * dx + dy * dy);
+}
+
+/** Whether ally i is nearer the player than CROWD_M. */
+function crowding(i) {
+  const player = playerIndex();
+  return player >= 0 && metresFromPlayer(i, player) < CROWD_M;
 }
 
 /** How far ally i is from the player in metres on the floor (the barrio's px are not square: it goes by the way). */
@@ -401,6 +444,8 @@ class Pelear extends FSMState {
       return;
     }
     AliadoState.blockedMs[i] = 0;
+    // Too near the player to shoot from: it walks off first.
+    if (crowding(i)) return stand(i);
     go(i, 0, 0);
     LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
     if (weapon.rocket && (distance < ROCKET_MIN_PX || nearPlayer(Transform.x[target], Transform.y[target], player))) return stand(i);
@@ -512,6 +557,9 @@ export class Aliado extends Civil {
   }
 }
 
+/** The squad comes out this far from the player and farther (px, about 3 m). */
+const SPAWN_FROM_PX = 40;
+
 /** The squad hired in the shop (PartidaState's squad columns) comes out round (x, y): a ring at a time, each spot walkable. */
 export function spawnSquad(x, y) {
   const p = partida();
@@ -530,8 +578,9 @@ export function spawnSquad(x, y) {
     tries++;
     const around = Math.max(6, Math.floor(ring * 6.5));
     const angle = (step / around) * Math.PI * 2 + ring * 0.37;
-    const sx = x + Math.cos(angle) * ring * 14;
-    const sy = y + Math.sin(angle) * ring * 14 * META.SYN;
+    // From about 3 m out (the player's space, CROWD_M), a ring every 14 px.
+    const sx = x + Math.cos(angle) * (SPAWN_FROM_PX + ring * 14);
+    const sy = y + Math.sin(angle) * (SPAWN_FROM_PX + ring * 14) * META.SYN;
     step++;
     if (step >= around) {
       step = 0;
