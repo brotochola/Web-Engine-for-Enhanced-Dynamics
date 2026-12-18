@@ -1061,7 +1061,7 @@
   font-weight: 700;
 }
 
-.debug-ui-audio-buses {
+.debug-ui-audio-channels {
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
@@ -1079,7 +1079,7 @@
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.28);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-top: 2px solid var(--bus-accent, #38bdf8);
+  border-top: 2px solid var(--channel-accent, #38bdf8);
 }
 
 .debug-ui-audio-strip-head {
@@ -1096,7 +1096,7 @@
   white-space: nowrap;
   font-size: 12px;
   font-weight: 700;
-  color: var(--bus-accent, #e2e8f0);
+  color: var(--channel-accent, #e2e8f0);
 }
 
 .debug-ui-audio-strip-count {
@@ -1123,7 +1123,7 @@
   width: 18px;
   height: 64px;
   margin: 0;
-  accent-color: var(--bus-accent, #38bdf8);
+  accent-color: var(--channel-accent, #38bdf8);
   cursor: pointer;
 }
 

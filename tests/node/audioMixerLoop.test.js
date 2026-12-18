@@ -109,8 +109,8 @@ function makeProcessor({ slots = 4, frames = 128 } = {}) {
   p._assets = new Map();
   p._frames = frames;
   // N-303 CR-6: the engine always gives the mixer its channels and level ring (SoundManager._postWorkletInit), and the
-  // mixer has no other path: one bus at unity, as a scene with no sound channels set up has.
-  attachBuses(p);
+  // mixer has no other path: one channel at unity, as a scene with no sound channels set up has.
+  attachChannels(p);
   return { p, i32, f32, frames };
 }
 
@@ -135,7 +135,7 @@ function claimSlot(i32, slot, { audioId, pitch = 1, pan = 0, volume = 1, loop = 
 
 function runOnce({ p, i32, frames }) {
   const out = [{ 0: new Float32Array(frames), 1: new Float32Array(frames) }];
-  // The AudioWorklet global the buses' envelopes read (N-303 CR-6: every mix goes through the buses now).
+  // The AudioWorklet global the channels' envelopes read (N-303 CR-6: every mix goes through the channels now).
   const previousRate = globalThis.sampleRate;
   globalThis.sampleRate = 48000;
   try {
@@ -195,13 +195,13 @@ test('B-05: a normal looping sound still loops and stays audible', { concurrency
   assert.equal(nonzero, frames, 'a healthy loop must fill the block, not silence it');
 });
 
-test('a one-shot end frees the slot and does not take the bus lock', { concurrency: false }, () => {
+test('a one-shot end frees the slot and does not take the channel lock', { concurrency: false }, () => {
   const previousRate = globalThis.sampleRate;
   globalThis.sampleRate = 48000;
   const originalCas = Atomics.compareExchange;
   try {
     const { p, i32, frames } = makeProcessor({ slots: 1, frames: 64 });
-    attachBuses(p, { maxVoices: [4], voiceCap: 4 });
+    attachChannels(p, { maxVoices: [4], voiceCap: 4 });
     const tail = 8 + 8 * 8;
     const wide = new Int32Array(tail + 16);
     wide.set(p._chI32);
@@ -316,7 +316,7 @@ test('H-12b: hoisted channel loads match the inline mix for mono and stereo', { 
 const CH_HEADER = 8;
 const CH_STRIDE = 8;
 
-function attachBuses(p, { count = 1, maxVoices = [32], mute = [], voiceCap = 32, threshold = 1, ratio = 1 } = {}) {
+function attachChannels(p, { count = 1, maxVoices = [32], mute = [], voiceCap = 32, threshold = 1, ratio = 1 } = {}) {
   const sab = new SharedArrayBuffer((CH_HEADER + CH_STRIDE * 8) * 4);
   const i32 = new Int32Array(sab);
   const f32 = new Float32Array(sab);
@@ -326,12 +326,12 @@ function attachBuses(p, { count = 1, maxVoices = [32], mute = [], voiceCap = 32,
   f32[3] = 0.12;
   f32[4] = 1;
   i32[5] = p._max;
-  for (let bus = 0; bus < 8; bus++) {
-    const b = CH_HEADER + bus * CH_STRIDE;
+  for (let channel = 0; channel < 8; channel++) {
+    const b = CH_HEADER + channel * CH_STRIDE;
     f32[b] = 1;
     f32[b + 1] = 0;
-    const cap = maxVoices[bus] > 0 ? maxVoices[bus] : 32;
-    i32[b + 2] = (cap << 8) | (mute[bus] ? 1 : 0);
+    const cap = maxVoices[channel] > 0 ? maxVoices[channel] : 32;
+    i32[b + 2] = (cap << 8) | (mute[channel] ? 1 : 0);
     f32[b + 3] = 1;
     f32[b + 4] = threshold;
     f32[b + 5] = ratio;
@@ -363,12 +363,12 @@ function peakOf(buffer) {
   return peak;
 }
 
-test('a muted bus is silent and a voice cap keeps one voice', { concurrency: false }, () => {
+test('a muted channel is silent and a voice cap keeps one voice', { concurrency: false }, () => {
   const previousRate = globalThis.sampleRate;
   globalThis.sampleRate = 48000;
   try {
     const muted = makeProcessor({ slots: 1, frames: 64 });
-    attachBuses(muted.p, { maxVoices: [4], mute: [1], voiceCap: 4 });
+    attachChannels(muted.p, { maxVoices: [4], mute: [1], voiceCap: 4 });
     installAsset(muted.p, 1, [new Float32Array(64).fill(1)]);
     const b = claimSlot(muted.i32, 0, { audioId: 1, pitch: 1, volume: 1, loop: 1 });
     muted.i32[b + 7] = 0;
@@ -378,7 +378,7 @@ test('a muted bus is silent and a voice cap keeps one voice', { concurrency: fal
     assert.ok(Number.isFinite(silent[0][0]) && Number.isFinite(silent[1][0]));
 
     const capped = makeProcessor({ slots: 2, frames: 64 });
-    attachBuses(capped.p, { maxVoices: [1], voiceCap: 4 });
+    attachChannels(capped.p, { maxVoices: [1], voiceCap: 4 });
     installAsset(capped.p, 1, [new Float32Array(64).fill(1)]);
     const loud = claimSlot(capped.i32, 0, { audioId: 1, pitch: 1, volume: 1, loop: 1 });
     const quiet = claimSlot(capped.i32, 1, { audioId: 1, pitch: 1, volume: 1, loop: 1 });
@@ -390,7 +390,7 @@ test('a muted bus is silent and a voice cap keeps one voice', { concurrency: fal
     assert.ok(Number.isFinite(mixed[0][0]) && Number.isFinite(mixed[1][0]));
 
     const stereo = makeProcessor({ slots: 1, frames: 32 });
-    attachBuses(stereo.p, { maxVoices: [4], voiceCap: 4 });
+    attachChannels(stereo.p, { maxVoices: [4], voiceCap: 4 });
     installAsset(stereo.p, 2, [new Float32Array(16).fill(0.4), new Float32Array(16).fill(-0.4)]);
     const sb = claimSlot(stereo.i32, 0, { audioId: 2, pitch: 3, pan: 0.25, volume: 1, loop: 1 });
     stereo.i32[sb + 7] = 0;
@@ -403,13 +403,13 @@ test('a muted bus is silent and a voice cap keeps one voice', { concurrency: fal
   }
 });
 
-test('the bus compressor pulls a hot voice down', { concurrency: false }, () => {
+test('the channel compressor pulls a hot voice down', { concurrency: false }, () => {
   const previousRate = globalThis.sampleRate;
   globalThis.sampleRate = 48000;
   try {
     function render(threshold, ratio) {
       const ctx = makeProcessor({ slots: 1, frames: 128 });
-      attachBuses(ctx.p, { maxVoices: [4], voiceCap: 4, threshold, ratio });
+      attachChannels(ctx.p, { maxVoices: [4], voiceCap: 4, threshold, ratio });
       installAsset(ctx.p, 1, [new Float32Array(128).fill(1)]);
       const b = claimSlot(ctx.i32, 0, { audioId: 1, pitch: 1, volume: 1, loop: 1 });
       ctx.i32[b + 7] = 0;
@@ -430,7 +430,7 @@ test('the levels ring records peaks and the clip flag', { concurrency: false }, 
   globalThis.sampleRate = 48000;
   try {
     const ctx = makeProcessor({ slots: 2, frames: 64 });
-    attachBuses(ctx.p, { maxVoices: [4], voiceCap: 4 });
+    attachChannels(ctx.p, { maxVoices: [4], voiceCap: 4 });
     installAsset(ctx.p, 1, [new Float32Array(64).fill(1)]);
     const a = claimSlot(ctx.i32, 0, { audioId: 1, pitch: 1, volume: 1, loop: 1 });
     const b = claimSlot(ctx.i32, 1, { audioId: 1, pitch: 1, volume: 1, loop: 1 });
@@ -463,7 +463,7 @@ test('B-05: stereo assets stay finite', { concurrency: false }, () => {
   }
 });
 
-// E-46. A bus list only gains dead entries when a voice is released, so the host
+// E-46. A channel's voice list only gains dead entries when a voice is released, so the host
 // walks its lists only after the release counter (channel header word 6) moves.
 // The audio thread's releaseVoice must bump it, or the host never reclaims.
 test('E-46: a one-shot voice that ends on the audio thread bumps the release counter', { concurrency: false }, () => {
@@ -477,7 +477,7 @@ test('E-46: a one-shot voice that ends on the audio thread bumps the release cou
   f32[3] = 1;
   const channelSab = new SharedArrayBuffer(4096 * 4);
   const chI = new Int32Array(channelSab);
-  new Float32Array(channelSab)[CH_HEADER] = 1; // bus 0 at unity
+  new Float32Array(channelSab)[CH_HEADER] = 1; // channel 0 at unity
   const levelsSab = new SharedArrayBuffer((4 + 16 * 3) * 4);
   const port = p.port;
   port.onmessage({ data: { type: 'init', sab, maxSlots: slots, levelsSab, channelSab, channelCount: 1, voiceCap: 4, maxVoices: [4] } });
@@ -487,7 +487,7 @@ test('E-46: a one-shot voice that ends on the audio thread bumps the release cou
   claimSlot(i32, 0, { audioId: 7, loop: 0 });
   const mix = () => {
     p._ensureMixBuffers(128);
-    p._mixBuses(i32, f32, p._chF32, p._chI32, new Float32Array(128), new Float32Array(128), 128, 1, Math.PI / 4);
+    p._mixChannels(i32, f32, p._chF32, p._chI32, new Float32Array(128), new Float32Array(128), 128, 1, Math.PI / 4);
   };
   mix();
   assert.equal(Atomics.load(i32, H), 0, 'the voice ended and was released');
@@ -499,7 +499,7 @@ test('E-46: a one-shot voice that ends on the audio thread bumps the release cou
 
 test('a voice stolen while it is mixed leaves the new sound\'s cursor alone', { concurrency: false }, () => {
   const { p, i32 } = makeProcessor({ slots: 1 });
-  // The host takes the slot (a full bus, a louder sound) while the audio thread is at the tenth sample of the old one.
+  // The host takes the slot (a full channel, a louder sound) while the audio thread is at the tenth sample of the old one.
   let stolen = false;
   const oldSound = { length: 48000 };
   for (let i = 0; i < 48000; i++) oldSound[i] = 0;
@@ -562,7 +562,7 @@ test('N-659: past 2^22 samples a voice at pitch 1.1 plays where a double cursor 
   const { p, i32 } = makeProcessor({ slots: 1, frames });
   installAsset(p, 1, [samples]);
   const b = claimSlot(i32, 0, { audioId: 1, pitch, loop: 0, volume: 1 });
-  const gL = Math.cos(Math.PI * 0.25); // centre pan, volume 1, buses and master at unity
+  const gL = Math.cos(Math.PI * 0.25); // centre pan, volume 1, channels and master at unity
   let cursor = 0; // the reference: one double, counted sample by sample and never stored
   let worst = 0;
   let worstAt = '';

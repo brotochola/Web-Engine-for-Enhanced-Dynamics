@@ -156,7 +156,7 @@ test('the audio panel pools voice rows, filters assets, and keeps a dragged fade
   assert.equal(panel.elements.assetEmpty.textContent, 'No assets match');
 
   const fader = nodes.find((el) => String(el.className).includes('debug-ui-audio-fader'));
-  assert.ok(fader, 'bus fader');
+  assert.ok(fader, 'channel fader');
   fader.value = '20';
   fader._drag = true;
   SoundManager.channel('sfx').volume = 0.9;

@@ -384,7 +384,7 @@ function bootSounds(names) {
   const sab = new SharedArrayBuffer((SoundManager.HEADER_SIZE + slots * SoundManager.SLOT_SIZE) * 4);
   SoundManager.initializeSlotSAB({ sab, maxSlots: slots });
   const ids = names.map((name) => SoundManager._assignId(name));
-  // AU-2: each name a declared sound of one recording, on bus 0.
+  // AU-2: each name a declared sound of one recording, on channel 0.
   SoundTable.build(
     names.map((name) => ({ name, volume: 1, pitchLo: 1, pitchHi: 1, loop: 0 })),
     names.map(() => 0),

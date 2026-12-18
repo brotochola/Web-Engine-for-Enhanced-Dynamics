@@ -16,7 +16,7 @@ done and what is left; only 3a (keep the chain or not) and the tail of 3d ask fo
 | 1 | DX-QUERYHOOK | Shape A: one hook `onPhysicsQuery(requestId, count, hits)`, no tag component, the game's own request id, the hits in one reused buffer per worker. **Built 2026-12-17 (shape A)** |
 | 2 | DX-GRIDQUERY | `Grid.queryAABB(x0, y0, x1, y1, out, mask)`: Box2d.queryAABB's name, corners and count. **Built 2026-12-17 (shape A, with `Grid.overlapCircle` and `Ray.hitNormal`)** |
 | 3a | The emitter's with* chain | Keep the chain as fixed on 12-14. **Decided 2026-12-17: kept (A)** |
-| 3b | `channel` or "bus" | `channel` (done); the inside's "bus" swept in one mechanical commit |
+| 3b | `channel` or "bus" | `channel` (done); the inside's "bus" swept in one mechanical commit. **Done 2026-12-18 (A)** |
 | 3c | `maxParticles` per thread | Done (`maxParticlesPerThread`); nothing to decide |
 | 3d | A decoration's columns | Done (not possible: setters only); `DecorationPool` leaves WEED's names. **Done 2026-12-17 (A)** |
 
@@ -263,6 +263,10 @@ explain the word ("a channel (a mixer bus: ...)"). Left inside: about 170 lines 
   sound's `bus` key: every game's config renamed for a word.
 
 **Recommendation: A**: the API already says channel; the sweep makes the inside say it too.
+
+**Done 2026-12-18 (A):** the inside says channel too: comments, private names, locals, the debug panel's CSS class and
+variable, the tests and bench tools that name them (20 files, about 490 lines; no behaviour change, no API change). The
+guide keeps its one sentence that explains the word.
 
 ### 3c. `maxParticles` per thread
 

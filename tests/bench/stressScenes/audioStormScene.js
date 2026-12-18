@@ -1,6 +1,6 @@
 /**
  * Audio pipeline stress. Logic drivers call SoundManager.play every tick
- * across several compressed buses. Primary: logic0_STEP_MS. Load: logic0 MARK_ACTIVE, the drivers, one for each
+ * across several compressed channels. Primary: logic0_STEP_MS. Load: logic0 MARK_ACTIVE, the drivers, one for each
  * PLAYS_PER_DRIVER plays a tick (N-161: the scene has no bodies, so BODY_COUNT was 0 on both sides).
  *
  * Raise PLAYS_PER_TICK if logic0's own work stays under the 6 ms floor. Freeze the knobs after that.

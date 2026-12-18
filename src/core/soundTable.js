@@ -12,7 +12,7 @@ const SOUND_KEYS = new Set(['src', 'channel', 'volume', 'pitch', 'loop', 'minMsB
 /** AU-4: how far (world px) a sound with a place is heard when it declares no radius. */
 export const DEFAULT_SOUND_RADIUS = 3000;
 
-/** Int32 fields of one sound: its first recording in `variants`, how many, its bus, loop (0/1), the last one picked. */
+/** Int32 fields of one sound: its first recording in `variants`, how many, its channel, loop (0/1), the last one picked. */
 export const SOUND_START = 0;
 export const SOUND_COUNT = 1;
 export const SOUND_CHANNEL = 2;
@@ -119,7 +119,7 @@ export class SoundTable {
    */
   static contextStopped = new Int32Array(1);
 
-  /** From the checked declarations, their buses' indices and their recordings' asset ids (one array per sound). */
+  /** From the checked declarations, their channels' indices and their recordings' asset ids (one array per sound). */
   static build(sounds, channelIndices, assetIds) {
     const n = sounds.length;
     let total = 0;

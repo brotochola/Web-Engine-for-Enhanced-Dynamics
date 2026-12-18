@@ -13,7 +13,7 @@
 //   +4 volume  (Float32) 0..1
 //   +5 loop    (Int32)   0=once  1=loop
 //   +6 unused
-//   +7 channel (Int32)   bus index
+//   +7 channel (Int32)   channel index
 //   +8 cursor  (Float64, words +8 and +9) fractional sample position
 //
 // N-659: the cursor is a double. As a Float32 it moved in half samples past 2^22 (87 s at 48 kHz), and a voice at any
@@ -35,9 +35,9 @@ var S = 10; // fields per slot (SoundManager.SLOT_SIZE)
 var CURSOR = 8;
 var CH_HEADER = 8;
 var CH_STRIDE = 8;
-var BUS_N = 8;
+var MAX_CHANNELS = 8;
 
-// Channel header word 6: bumped on every release. The host walks a bus list for
+// Channel header word 6: bumped on every release. The host walks a channel's voice list for
 // dead entries only after it moves (SoundManager.CHANNEL_RELEASED, E-46).
 var CH_RELEASED = 6;
 // Channel header word 7: the mixer's clock, whole ms of audio played (SoundManager.CHANNEL_CLOCK_MS, AU-3): a sound's
@@ -46,21 +46,22 @@ var CH_CLOCK_MS = 7;
 var releasedI32 = null;
 
 var EAR_WORDS = 40;
-// AU-8: the ear's words of the bus each bus gets quieter under (+1; 0 none) and its volume then.
+// AU-8: the ear's words of the channel each channel gets quieter under (+1; 0 none) and its volume then.
 var EAR_DUCK_UNDER = 24;
 var EAR_DUCK_VOLUME = 32;
-// AU-8: the other bus is loud above this peak; the quieter bus goes down over DUCK_ATTACK_S, back over DUCK_RELEASE_S.
+// AU-8: the other channel is loud above this peak; the quieter channel goes down over DUCK_ATTACK_S, back over
+// DUCK_RELEASE_S.
 var DUCK_LOUD = 0.05;
 var DUCK_ATTACK_S = 0.08;
 var DUCK_RELEASE_S = 1;
-// AU-7: the ear's words of each bus's zoomedOutCutoffHz and run-time cutoffHz (SoundManager.EAR_ZOOMED_CUTOFF, EAR_CUTOFF).
+// AU-7: the ear's words of each channel's zoomedOutCutoffHz and run-time cutoffHz (SoundManager.EAR_ZOOMED_CUTOFF, EAR_CUTOFF).
 var EAR_ZOOMED_CUTOFF = 8;
 var EAR_CUTOFF = 16;
 var OPEN_HZ = 20000;
 // ln(4): the zoomed-out cutoff is reached at zoom 0.25, in equal steps to the ear (of the frequency's log) from zoom 1.
 var LN_4 = Math.log(4);
 var VOICE_STRIDE = 10;
-// AU-6: a bus's word 2, bit 1: paused. Its voices fade out over PAUSE_FADE_S and keep their place.
+// AU-6: a channel's word 2, bit 1: paused. Its voices fade out over PAUSE_FADE_S and keep their place.
 var CH_PAUSED = 2;
 var PAUSE_FADE_S = 0.01;
 var VOICE_SPATIAL = 1;
@@ -92,7 +93,7 @@ function voiceGain(f32, v, e, out) {
   return (s2 / (s2 + d2)) * edge * edge;
 }
 
-// The audio thread never takes the bus lock. FREE is enough; the host drops
+// The audio thread never takes the channel lock. FREE is enough; the host drops
 // dead list entries on the next play. Cursor is cleared only after the
 // exchange wins, so a stolen slot keeps the cursor the host just wrote.
 function releaseVoice(i32, f64, b) {
@@ -132,8 +133,8 @@ function blockPeak(bufL, bufR, frames) {
   return pk;
 }
 
-function considerVoice(slots, gains, counts, bus, maxKeep, slot, gain) {
-  var n = counts[bus];
+function considerVoice(slots, gains, counts, channel, maxKeep, slot, gain) {
+  var n = counts[channel];
   if (n < maxKeep) {
     var i = n;
     while (i > 0 && gain > gains[i - 1]) {
@@ -143,7 +144,7 @@ function considerVoice(slots, gains, counts, bus, maxKeep, slot, gain) {
     }
     gains[i] = gain;
     slots[i] = slot;
-    counts[bus] = n + 1;
+    counts[channel] = n + 1;
     return;
   }
   if (gain <= gains[n - 1]) return;
@@ -180,7 +181,7 @@ function advanceVoice(i32, f64, b, len, pitch, loop, frames) {
 
 // mixVoice's copy for a block whose gains do not move (most blocks of most voices): the ramp's two adds a sample in
 // the loop cost the mix half its speed (measure:all v0.18.0 against main, audioMixer -50 %).
-function mixVoiceSteady(i32, f64, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
+function mixVoiceSteady(i32, f64, b, asset, pitch, loop, gL, gR, channelL, channelR, frames) {
   var ch = asset.ch;
   var len = asset.len;
   var ch0 = ch[0];
@@ -216,15 +217,15 @@ function mixVoiceSteady(i32, f64, b, asset, pitch, loop, gL, gR, busL, busR, fra
     var s0 = ch0[idx];
     var sN = ch0[ni];
     var sL = s0 + (sN - s0) * frac;
-    busL[i] += sL * gL;
-    if (busR) {
+    channelL[i] += sL * gL;
+    if (channelR) {
       var sR = sL;
       if (ch1) {
         var r0 = ch1[idx];
         var rN = ch1[ni];
         sR = r0 + (rN - r0) * frac;
       }
-      busR[i] += sR * gR;
+      channelR[i] += sR * gR;
     }
     cursor += pitch;
   }
@@ -232,7 +233,7 @@ function mixVoiceSteady(i32, f64, b, asset, pitch, loop, gL, gR, busL, busR, fra
   if (!ended && f64[c] === start) f64[c] = cursor;
 }
 
-function mixVoice(i32, f64, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, frames) {
+function mixVoice(i32, f64, b, asset, pitch, loop, gL, gR, dL, dR, channelL, channelR, frames) {
   var ch = asset.ch;
   var len = asset.len;
   var ch0 = ch[0];
@@ -271,15 +272,15 @@ function mixVoice(i32, f64, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, f
     var s0 = ch0[idx];
     var sN = ch0[ni];
     var sL = s0 + (sN - s0) * frac;
-    busL[i] += sL * gL;
-    if (busR) {
+    channelL[i] += sL * gL;
+    if (channelR) {
       var sR = sL;
       if (ch1) {
         var r0 = ch1[idx];
         var rN = ch1[ni];
         sR = r0 + (rN - r0) * frac;
       }
-      busR[i] += sR * gR;
+      channelR[i] += sR * gR;
     }
     gL += dL;
     gR += dR;
@@ -289,24 +290,24 @@ function mixVoice(i32, f64, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, f
   // A slot the host stole for another sound while this one was mixed keeps the cursor the host wrote.
   if (!ended && f64[c] === start) f64[c] = cursor;
 }
-// AU-7: a two-pole low-pass (two one-pole stages, coefficient a) over a bus's block, in place; its state at lp[o..o+3].
-function lowPass(lp, o, busL, busR, frames, a) {
+// AU-7: a two-pole low-pass (two one-pole stages, coefficient a) over a channel's block, in place; its state at lp[o..o+3].
+function lowPass(lp, o, channelL, channelR, frames, a) {
   var l1 = lp[o];
   var l2 = lp[o + 1];
   for (var i = 0; i < frames; i++) {
-    l1 += (busL[i] - l1) * a;
+    l1 += (channelL[i] - l1) * a;
     l2 += (l1 - l2) * a;
-    busL[i] = l2;
+    channelL[i] = l2;
   }
   lp[o] = l1;
   lp[o + 1] = l2;
-  if (!busR) return;
+  if (!channelR) return;
   var r1 = lp[o + 2];
   var r2 = lp[o + 3];
   for (var j = 0; j < frames; j++) {
-    r1 += (busR[j] - r1) * a;
+    r1 += (channelR[j] - r1) * a;
     r2 += (r1 - r2) * a;
-    busR[j] = r2;
+    channelR[j] = r2;
   }
   lp[o + 2] = r1;
   lp[o + 3] = r2;
@@ -336,20 +337,20 @@ class MixerProcessor extends AudioWorkletProcessor {
     this._chI32 = null;
     this._chF32 = null;
     this._channelCount = 0;
-    this._maxVoices = new Int32Array(BUS_N);
+    this._maxVoices = new Int32Array(MAX_CHANNELS);
     this._maxVoices.fill(32);
-    this._env = new Float32Array(BUS_N);
+    this._env = new Float32Array(MAX_CHANNELS);
     this._env.fill(1);
     this._masterEnv = 1;
     this._clockMs = 0;
     this._pickMax = 0;
     this._pick = [];
     this._pickGain = [];
-    this._pickCount = new Int32Array(BUS_N);
+    this._pickCount = new Int32Array(MAX_CHANNELS);
     this._active = new Int32Array(0);
-    this._busL = [];
-    this._busR = [];
-    this._busFrames = 0;
+    this._channelL = [];
+    this._channelR = [];
+    this._channelFrames = 0;
     // AU-5, per slot: the target volume and pan of this block, the gains it ended on, and which play of the slot that was.
     this._tVol = new Float32Array(0);
     this._tPan = new Float32Array(0);
@@ -357,14 +358,14 @@ class MixerProcessor extends AudioWorkletProcessor {
     this._gR = new Float64Array(0);
     this._seen = new Int32Array(0);
     this._panOut = new Float32Array(1);
-    // AU-6, per bus: the pause fade at the block's start and end (1: playing, 0: paused through).
-    this._pauseEnv = new Float32Array(BUS_N).fill(1);
-    this._pauseFrom = new Float32Array(BUS_N).fill(1);
-    // AU-7, per bus: the low-pass's two poles, left and right.
-    this._lp = new Float32Array(BUS_N * 4);
-    // AU-8, per bus: its peak last block (before its compressor) and its gain under the bus it makes room for.
-    this._busPeak = new Float32Array(BUS_N);
-    this._duck = new Float32Array(BUS_N).fill(1);
+    // AU-6, per channel: the pause fade at the block's start and end (1: playing, 0: paused through).
+    this._pauseEnv = new Float32Array(MAX_CHANNELS).fill(1);
+    this._pauseFrom = new Float32Array(MAX_CHANNELS).fill(1);
+    // AU-7, per channel: the low-pass's two poles, left and right.
+    this._lp = new Float32Array(MAX_CHANNELS * 4);
+    // AU-8, per channel: its peak last block (before its compressor) and its gain under the channel it makes room for.
+    this._channelPeak = new Float32Array(MAX_CHANNELS);
+    this._duck = new Float32Array(MAX_CHANNELS).fill(1);
     this._voiceBase = 0;
     this._earBase = 0;
     // A followed entity's place and generation (the page's Transform and spawn generations), or null.
@@ -418,14 +419,14 @@ class MixerProcessor extends AudioWorkletProcessor {
     }.bind(this);
   }
 
-  /** AU-7: bus's cutoff this block: the lower of its run-time cutoffHz and its zoomedOutCutoffHz at the ear's zoom. */
-  _cutoffOf(bus) {
+  /** AU-7: channel's cutoff this block: the lower of its run-time cutoffHz and its zoomedOutCutoffHz at the ear's zoom. */
+  _cutoffOf(channel) {
     var e = this._earBase;
     if (e === 0) return OPEN_HZ;
     var f32 = this._f32;
-    var hz = f32[e + EAR_CUTOFF + bus];
+    var hz = f32[e + EAR_CUTOFF + channel];
     if (!(hz > 0) || hz > OPEN_HZ) hz = OPEN_HZ;
-    var zoomed = f32[e + EAR_ZOOMED_CUTOFF + bus];
+    var zoomed = f32[e + EAR_ZOOMED_CUTOFF + channel];
     var zoom = f32[e + 7];
     if (zoomed > 0 && zoomed < OPEN_HZ && zoom > 0 && zoom < 1 && Atomics.load(this._i32, e + 6) === 1) {
       var t = Math.log(1 / zoom) / LN_4;
@@ -437,24 +438,24 @@ class MixerProcessor extends AudioWorkletProcessor {
   }
 
   /**
-   * AU-8: bus's gain under the bus it makes room for (quieterUnder), after this block: toward its volume while that
-   * bus's last peak is above DUCK_LOUD, back toward 1 otherwise. 1 for a bus that makes room for none.
+   * AU-8: channel's gain under the channel it makes room for (quieterUnder), after this block: toward its volume while that
+   * channel's last peak is above DUCK_LOUD, back toward 1 otherwise. 1 for a channel that makes room for none.
    */
-  _duckGain(bus, dt) {
+  _duckGain(channel, dt) {
     var e = this._earBase;
     var duck = this._duck;
-    var under = e === 0 ? 0 : this._i32[e + EAR_DUCK_UNDER + bus];
+    var under = e === 0 ? 0 : this._i32[e + EAR_DUCK_UNDER + channel];
     if (!(under > 0)) {
-      duck[bus] = 1;
+      duck[channel] = 1;
       return 1;
     }
-    var loud = this._busPeak[under - 1] > DUCK_LOUD;
-    var target = loud ? this._f32[e + EAR_DUCK_VOLUME + bus] : 1;
-    var d = duck[bus];
+    var loud = this._channelPeak[under - 1] > DUCK_LOUD;
+    var target = loud ? this._f32[e + EAR_DUCK_VOLUME + channel] : 1;
+    var d = duck[channel];
     var k = 1 - Math.exp(-dt / (loud ? DUCK_ATTACK_S : DUCK_RELEASE_S));
     d += (target - d) * k;
     if (Math.abs(d - target) < 1e-4) d = target;
-    duck[bus] = d;
+    duck[channel] = d;
     return d;
   }
 
@@ -487,11 +488,11 @@ class MixerProcessor extends AudioWorkletProcessor {
   _setVoiceCap(cap) {
     var n = cap | 0;
     if (n < 1) n = 1;
-    if (this._pickMax === n && this._pick.length === BUS_N) return;
+    if (this._pickMax === n && this._pick.length === MAX_CHANNELS) return;
     this._pickMax = n;
     this._pick = [];
     this._pickGain = [];
-    for (var p = 0; p < BUS_N; p++) {
+    for (var p = 0; p < MAX_CHANNELS; p++) {
       this._pick[p] = new Int32Array(n);
       this._pickGain[p] = new Float32Array(n);
     }
@@ -499,7 +500,7 @@ class MixerProcessor extends AudioWorkletProcessor {
 
   _applyMaxVoices(list) {
     var cap = this._pickMax > 0 ? this._pickMax : 1;
-    for (var i = 0; i < BUS_N; i++) {
+    for (var i = 0; i < MAX_CHANNELS; i++) {
       var v = (list && list[i]) | 0;
       if (v < 1) v = cap;
       else if (v > cap) v = cap;
@@ -508,13 +509,13 @@ class MixerProcessor extends AudioWorkletProcessor {
   }
 
   _ensureMixBuffers(frames) {
-    if (frames > this._busFrames) {
+    if (frames > this._channelFrames) {
       var n = frames < 512 ? 512 : frames;
-      for (var i = 0; i < BUS_N; i++) {
-        this._busL[i] = new Float32Array(n);
-        this._busR[i] = new Float32Array(n);
+      for (var i = 0; i < MAX_CHANNELS; i++) {
+        this._channelL[i] = new Float32Array(n);
+        this._channelR[i] = new Float32Array(n);
       }
-      this._busFrames = n;
+      this._channelFrames = n;
     }
     if (this._active.length < this._max) this._active = new Int32Array(this._max);
     if (this._tVol.length < this._max) {
@@ -527,23 +528,23 @@ class MixerProcessor extends AudioWorkletProcessor {
     }
   }
 
-  _mixBuses(i32, f32, chF, chI, L, R, frames, mixGain, PI_4) {
-    var buses = this._channelCount;
-    if (buses < 1) buses = 1;
-    else if (buses > BUS_N) buses = BUS_N;
+  _mixChannels(i32, f32, chF, chI, L, R, frames, mixGain, PI_4) {
+    var channels = this._channelCount;
+    if (channels < 1) channels = 1;
+    else if (channels > MAX_CHANNELS) channels = MAX_CHANNELS;
     var pickCount = this._pickCount;
     pickCount.fill(0);
     var pauseStep = frames / (sampleRate * PAUSE_FADE_S);
     var pauseEnv = this._pauseEnv;
     var pauseFrom = this._pauseFrom;
-    for (var bus = 0; bus < buses; bus++) {
-      this._busL[bus].fill(0, 0, frames);
-      this._busR[bus].fill(0, 0, frames);
-      var pe = pauseEnv[bus];
-      pauseFrom[bus] = pe;
-      if (chI[CH_HEADER + bus * CH_STRIDE + 2] & CH_PAUSED) pe = pe > pauseStep ? pe - pauseStep : 0;
+    for (var channel = 0; channel < channels; channel++) {
+      this._channelL[channel].fill(0, 0, frames);
+      this._channelR[channel].fill(0, 0, frames);
+      var pe = pauseEnv[channel];
+      pauseFrom[channel] = pe;
+      if (chI[CH_HEADER + channel * CH_STRIDE + 2] & CH_PAUSED) pe = pe > pauseStep ? pe - pauseStep : 0;
       else pe = pe < 1 - pauseStep ? pe + pauseStep : 1;
-      pauseEnv[bus] = pe;
+      pauseEnv[channel] = pe;
     }
 
     var f64 = this._f64;
@@ -563,15 +564,15 @@ class MixerProcessor extends AudioWorkletProcessor {
         releaseVoice(i32, f64, b);
         continue;
       }
-      var voiceBus = i32[b + 7] & 255;
-      if (voiceBus < 0 || voiceBus >= buses) voiceBus = 0;
+      var voiceChannel = i32[b + 7] & 255;
+      if (voiceChannel < 0 || voiceChannel >= channels) voiceChannel = 0;
       // AU-6: paused through: the voice keeps its place and is not mixed; a stop there needs no fade.
-      if (pauseEnv[voiceBus] === 0 && pauseFrom[voiceBus] === 0) {
+      if (pauseEnv[voiceChannel] === 0 && pauseFrom[voiceChannel] === 0) {
         if (vb !== 0 && (i32[vb + s * VOICE_STRIDE + 1] & VOICE_STOPPING) !== 0) releaseVoice(i32, f64, b);
         continue;
       }
       active[activeN++] = s;
-      var cb = CH_HEADER + voiceBus * CH_STRIDE;
+      var cb = CH_HEADER + voiceChannel * CH_STRIDE;
       var cVol = chF[cb];
       var tv = f32[b + 4];
       var fading = 0;
@@ -598,13 +599,13 @@ class MixerProcessor extends AudioWorkletProcessor {
       var vol = fading > 0 ? fading : tv * mixGain * cVol;
       if (!(vol > 0)) continue;
       var maxKeep = chI[cb + 2] >> 8;
-      if (maxKeep < 1) maxKeep = this._maxVoices[voiceBus];
+      if (maxKeep < 1) maxKeep = this._maxVoices[voiceChannel];
       if (maxKeep > this._pickMax) maxKeep = this._pickMax;
       considerVoice(
-        this._pick[voiceBus],
-        this._pickGain[voiceBus],
+        this._pick[voiceChannel],
+        this._pickGain[voiceChannel],
         pickCount,
-        voiceBus,
+        voiceChannel,
         maxKeep,
         s,
         vol
@@ -614,9 +615,9 @@ class MixerProcessor extends AudioWorkletProcessor {
     var keep = this._keep;
     if (!keep || keep.length < this._max) keep = this._keep = new Uint8Array(this._max);
     keep.fill(0);
-    for (var bus = 0; bus < buses; bus++) {
-      var picked = pickCount[bus];
-      var slots = this._pick[bus];
+    for (var channel = 0; channel < channels; channel++) {
+      var picked = pickCount[channel];
+      var slots = this._pick[channel];
       for (var k = 0; k < picked; k++) keep[slots[k]] = 1;
     }
 
@@ -642,9 +643,9 @@ class MixerProcessor extends AudioWorkletProcessor {
         else advanceVoice(i32, f64, b, asset.len, pitch, loop, frames);
         continue;
       }
-      var voiceBus = i32[b + 7] & 255;
-      if (voiceBus < 0 || voiceBus >= buses) voiceBus = 0;
-      var cb = CH_HEADER + voiceBus * CH_STRIDE;
+      var voiceChannel = i32[b + 7] & 255;
+      if (voiceChannel < 0 || voiceChannel >= channels) voiceChannel = 0;
+      var cb = CH_HEADER + voiceChannel * CH_STRIDE;
       var pan = this._tPan[s] + chF[cb + 1];
       if (pan > 1) pan = 1;
       else if (pan < -1) pan = -1;
@@ -661,9 +662,9 @@ class MixerProcessor extends AudioWorkletProcessor {
       }
       this._gL[s] = endL;
       this._gR[s] = endR;
-      // AU-6: the bus's pause fade on top.
-      var p0 = pauseFrom[voiceBus];
-      var p1 = pauseEnv[voiceBus];
+      // AU-6: the channel's pause fade on top.
+      var p0 = pauseFrom[voiceChannel];
+      var p1 = pauseEnv[voiceChannel];
       startL *= p0;
       startR *= p0;
       endL *= p1;
@@ -671,13 +672,13 @@ class MixerProcessor extends AudioWorkletProcessor {
       if (startL === endL && startR === endR) {
         mixVoiceSteady(
           i32, f64, b, asset, pitch, loop, startL, startR,
-          this._busL[voiceBus], R ? this._busR[voiceBus] : null, frames
+          this._channelL[voiceChannel], R ? this._channelR[voiceChannel] : null, frames
         );
       } else {
         mixVoice(
           i32, f64, b, asset, pitch, loop,
           startL, startR, (endL - startL) / frames, (endR - startR) / frames,
-          this._busL[voiceBus], R ? this._busR[voiceBus] : null, frames
+          this._channelL[voiceChannel], R ? this._channelR[voiceChannel] : null, frames
         );
       }
       if (stopping) releaseVoice(i32, f64, b);
@@ -685,24 +686,27 @@ class MixerProcessor extends AudioWorkletProcessor {
 
     var dt = frames / sampleRate;
     var env = this._env;
-    for (var bus = 0; bus < buses; bus++) {
-      var cb = CH_HEADER + bus * CH_STRIDE;
-      var busL = this._busL[bus];
-      var busR = R ? this._busR[bus] : null;
-      var hz = this._cutoffOf(bus);
-      if (hz < OPEN_HZ) lowPass(this._lp, bus * 4, busL, busR, frames, 1 - Math.exp((-2 * Math.PI * hz) / sampleRate));
-      else this._lp.fill(0, bus * 4, bus * 4 + 4);
-      var peak = blockPeak(busL, busR, frames);
-      var gain = smoothGain(env[bus], peak, chF[cb + 4], chF[cb + 5], chF[cb + 6], chF[cb + 7], dt);
-      env[bus] = gain;
+    for (var channel = 0; channel < channels; channel++) {
+      var cb = CH_HEADER + channel * CH_STRIDE;
+      var channelL = this._channelL[channel];
+      var channelR = R ? this._channelR[channel] : null;
+      var hz = this._cutoffOf(channel);
+      if (hz < OPEN_HZ) {
+        lowPass(this._lp, channel * 4, channelL, channelR, frames, 1 - Math.exp((-2 * Math.PI * hz) / sampleRate));
+      } else {
+        this._lp.fill(0, channel * 4, channel * 4 + 4);
+      }
+      var peak = blockPeak(channelL, channelR, frames);
+      var gain = smoothGain(env[channel], peak, chF[cb + 4], chF[cb + 5], chF[cb + 6], chF[cb + 7], dt);
+      env[channel] = gain;
       chF[cb + 3] = gain;
-      var duck0 = this._duck[bus];
-      var duck1 = this._duckGain(bus, dt);
-      this._busPeak[bus] = peak;
+      var duck0 = this._duck[channel];
+      var duck1 = this._duckGain(channel, dt);
+      this._channelPeak[channel] = peak;
       if (duck0 === 1 && duck1 === 1) {
         for (var i = 0; i < frames; i++) {
-          L[i] += busL[i] * gain;
-          if (R) R[i] += busR[i] * gain;
+          L[i] += channelL[i] * gain;
+          if (R) R[i] += channelR[i] * gain;
         }
       } else {
         // AU-8: ramped across the block, from the last block's room to this one's.
@@ -710,8 +714,8 @@ class MixerProcessor extends AudioWorkletProcessor {
         var dg = (gain * duck1 - g) / frames;
         for (var i = 0; i < frames; i++) {
           g += dg;
-          L[i] += busL[i] * g;
-          if (R) R[i] += busR[i] * g;
+          L[i] += channelL[i] * g;
+          if (R) R[i] += channelR[i] * g;
         }
       }
     }
@@ -749,7 +753,7 @@ class MixerProcessor extends AudioWorkletProcessor {
     if (chI) Atomics.store(chI, CH_CLOCK_MS, this._clockMs | 0);
 
     this._ensureMixBuffers(frames);
-    this._mixBuses(i32, f32, chF, chI, L, R, frames, mixGain, PI_4);
+    this._mixChannels(i32, f32, chF, chI, L, R, frames, mixGain, PI_4);
 
     var dt = frames / sampleRate;
     var mGain = smoothGain(this._masterEnv, blockPeak(L, R, frames), chF[0], chF[1], chF[2], chF[3], dt);

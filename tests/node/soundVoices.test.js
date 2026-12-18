@@ -53,7 +53,7 @@ function bootCamera(rot = 0, zoom = 1) {
   globalThis.Camera = Camera;
 }
 
-/** SoundManager with voices, one bus, and a mixer on its buffers; `tone` (asset 'tone') is a constant 0.5. */
+/** SoundManager with voices, one channel, and a mixer on its buffers; `tone` (asset 'tone') is a constant 0.5. */
 function boot(slots = 8) {
   globalThis.sampleRate = RATE;
   SoundManager.setEnabled(true);
@@ -87,11 +87,11 @@ function boot(slots = 8) {
     mixer.process([], [[L, R]]);
     return { L, R };
   };
-  return { id, mixer, send, run, bus: SoundManager._resolveChannel('sfx') };
+  return { id, mixer, send, run, channel: SoundManager._resolveChannel('sfx') };
 }
 
 /** A play of the tone through the path play() takes, at a place (x, y; NaN: none) and with a loop or not. */
-function playTone(id, bus, { x = Number.NaN, y = Number.NaN, z = Number.NaN, volume = 1, loop = 1, radius = 3000 } = {}) {
+function playTone(id, channel, { x = Number.NaN, y = Number.NaN, z = Number.NaN, volume = 1, loop = 1, radius = 3000 } = {}) {
   const f = SoundManager._playArgs;
   f[3] = volume;
   f[4] = 1;
@@ -100,7 +100,7 @@ function playTone(id, bus, { x = Number.NaN, y = Number.NaN, z = Number.NaN, vol
   f[7] = y;
   f[9] = z;
   f[11] = radius;
-  const voice = SoundManager._playAssetIn(id, loop, bus, -1);
+  const voice = SoundManager._playAssetIn(id, loop, channel, -1);
   // The play starts at once (no spread), so the block's first frame is heard.
   if (voice >= 0) SoundManager._f64[cursorWord(voice)] = 0;
   return voice;
@@ -145,9 +145,9 @@ test('AU-5: the mixer hears a voice from the ear with the host\'s curve (parity,
 test('AU-5: a voice with a place follows the camera block by block, ramped', () => {
   bootCamera();
   try {
-    const { id, bus, run } = boot();
+    const { id, channel, run } = boot();
     SoundManager._writeEar();
-    const voice = playTone(id, bus, { x: 1000, y: 500 });
+    const voice = playTone(id, channel, { x: 1000, y: 500 });
     assert.ok(voice >= 0);
     const near = run().L[BLOCK - 1];
     assert.ok(near > 0.3, `at the ear: ${near}`);
@@ -163,8 +163,8 @@ test('AU-5: a voice with a place follows the camera block by block, ramped', () 
 });
 
 test('AU-5: a stop fades and frees the slot; an old voice does nothing to the new play in its slot', () => {
-  const { id, bus, run } = boot(1);
-  const a = playTone(id, bus);
+  const { id, channel, run } = boot(1);
+  const a = playTone(id, channel);
   const full = run().L[BLOCK - 1];
   assert.ok(full > 0.3);
   SoundManager.stopVoice(a);
@@ -172,7 +172,7 @@ test('AU-5: a stop fades and frees the slot; an old voice does nothing to the ne
   const { L } = run();
   assert.ok(L[0] > full * 0.9 && L[BLOCK - 1] < full * 0.02, `the fade: ${L[0]} -> ${L[BLOCK - 1]}`);
   assert.equal(SoundManager.getActiveSlotCount(), 0);
-  const b = playTone(id, bus);
+  const b = playTone(id, channel);
   assert.notEqual(b, a, 'the same slot, another voice');
   SoundManager.stopVoice(a);
   SoundManager.setVoiceVolume(a, 0);
@@ -183,10 +183,10 @@ test('AU-5: a stop fades and frees the slot; an old voice does nothing to the ne
 test('AU-5: a loop out of earshot keeps its slot, silent and unmixed, and sounds when the camera comes', () => {
   bootCamera();
   try {
-    const { id, bus, run } = boot();
+    const { id, channel, run } = boot();
     SoundManager._writeEar();
-    assert.equal(playTone(id, bus, { x: 9000, y: 500, loop: 0 }), -1, 'a one-shot there is not played');
-    const voice = playTone(id, bus, { x: 9000, y: 500 });
+    assert.equal(playTone(id, channel, { x: 9000, y: 500, loop: 0 }), -1, 'a one-shot there is not played');
+    const voice = playTone(id, channel, { x: 9000, y: 500 });
     assert.ok(voice >= 0, 'the loop keeps a slot');
     assert.ok(run().L.every((s) => s === 0));
     const cursor = SoundManager._f64[cursorWord(voice)];
@@ -203,14 +203,14 @@ test('AU-5: a loop out of earshot keeps its slot, silent and unmixed, and sounds
 test('AU-5: a voice follows its entity, and when the entity despawns a loop fades out', () => {
   bootCamera();
   try {
-    const { id, bus, run, send } = boot();
+    const { id, channel, run, send } = boot();
     SoundManager._writeEar();
     const x = new Float32Array(4).fill(1000);
     const y = new Float32Array(4).fill(500);
     const z = new Float32Array(4);
     const gen = new Uint16Array(4).fill(4);
     send({ type: 'entities', x, y, z, gen });
-    const voice = playTone(id, bus, { x: 1000, y: 500 });
+    const voice = playTone(id, channel, { x: 1000, y: 500 });
     SoundManager.follow(voice, 2);
     const v = SoundManager._voiceBase + (voice & 8191) * SoundManager.VOICE_STRIDE;
     SoundManager._i32[v + 8] = 4; // the generation the page's Messages would give (this test has none)
@@ -230,8 +230,8 @@ test('AU-5: a voice follows its entity, and when the entity despawns a loop fade
 });
 
 test('AU-5: setVoiceVolume and setVoicePitch change a playing voice', () => {
-  const { id, bus, run } = boot();
-  const voice = playTone(id, bus);
+  const { id, channel, run } = boot();
+  const voice = playTone(id, channel);
   const full = run().L[BLOCK - 1];
   SoundManager.setVoiceVolume(voice, 0.5);
   SoundManager.setVoicePitch(voice, 2);
@@ -242,7 +242,7 @@ test('AU-5: setVoiceVolume and setVoicePitch change a playing voice', () => {
 });
 
 test('AU-6: a paused channel fades out in about 10 ms, keeps its voices where they were, refuses plays, and fades back in', () => {
-  const { id, bus, run } = boot();
+  const { id, channel, run } = boot();
   SoundManager.configureChannels({ sfx: { volume: 1, pan: 0, maxVoices: 8 }, ui: { volume: 1, pan: 0, maxVoices: 8 } });
   const sfx = SoundManager._resolveChannel('sfx');
   const voice = playTone(id, sfx);
@@ -263,7 +263,7 @@ test('AU-6: a paused channel fades out in about 10 ms, keeps its voices where th
   assert.ok(back[0] < full * 0.5 && back[BLOCK - 1] > 0, 'fading back in');
   for (let k = 0; k < 4; k++) run();
   assert.ok(Math.abs(run().L[BLOCK - 1] - full) < 1e-3, 'full again');
-  void bus;
+  void channel;
 });
 
 /** The tone's high part: a 12 kHz sine at 0.5. Returns the block's peak after a few blocks. */
