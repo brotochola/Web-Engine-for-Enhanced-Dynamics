@@ -44,6 +44,7 @@ import { MAX_ALLIES } from './armas.js';
 import { ArmaTirada, GUN_TEXTURES } from './armasTiradas.js';
 import { Minimapa } from './minimapa.js';
 import { Poblacion } from './poblacion.js';
+import { Transparencia, seeThroughLayers, MAX_COPIES } from './transparencia.js';
 
 const { Camera, Mouse, NavGrid } = WEED;
 
@@ -95,7 +96,7 @@ const NAV_CELL = 32;
 const GORE_PARTICLES = 32768;
 
 /** How the game's help line reads. */
-const HELP = 'WASD caminar · Shift correr · clic disparar, tirar o pegar · 0 piñas 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov 8 lanzallamas (las que compraste) · Z aliados cerca · X aliados libres · E auto · Espacio freno de mano · rueda zoom · M +$1.000.000 (debug)';
+const HELP = 'WASD caminar · Shift correr · clic disparar, tirar o pegar · 0 piñas 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov 8 lanzallamas (las que compraste) · Z aliados cerca · X aliados libres · E auto · Espacio freno de mano · rueda zoom · T casas transparentes (círculo / alpha / nada) · M +$1.000.000 (debug)';
 
 const _way = { x: 0, y: 0 };
 
@@ -119,13 +120,13 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     particle: { maxParticlesPerThread: 16384, decals: true, decalsTileSize: 256, decalsResolution: DECAL_RESOLUTION },
     bullet: { maxBullets: 512, maxImpactsPerFrame: 128 },
     // The dots over the heads (marcas.js): one an ally, one an officer, and the angry civilians'.
-    decoration: { ...BASE.decoration, maxDecorations: BASE.decoration.maxDecorations + MAX_ALLIES + MAX_OFFICERS + 1024 },
+    decoration: { ...BASE.decoration, maxDecorations: BASE.decoration.maxDecorations + MAX_ALLIES + MAX_OFFICERS + 1024 + MAX_COPIES },
     // The police find their way round the houses (policia.js): cells small enough to leave the sidewalks open.
     navigation: { ...BASE.navigation, cellSize: NAV_CELL },
     lighting: { ...BASE.lighting, maxFlashes: 16 },
     // Big Blast's fire, smoke and clods, for the rockets and the grenades.
     // and the gore of the people a blast tears apart (LPC Blast's), sorted with the entities.
-    layers: { ...BASE.layers, ...bigBlastLayers(BLAST_PARTICLES), ...goreLayers({ zIndex: 3.3, maxParticlesPerThread: GORE_PARTICLES }) },
+    layers: { ...BASE.layers, ...bigBlastLayers(BLAST_PARTICLES), ...goreLayers({ zIndex: 3.3, maxParticlesPerThread: GORE_PARTICLES }), ...seeThroughLayers() },
   };
 
   static assets = {
@@ -181,6 +182,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [BalizaJuego, 2 * MAX_PATROLS + 4],
     // The crowd round the camera (poblacion.js).
     [Poblacion, 1],
+    // What stands in front of the player stops hiding it (transparencia.js).
+    [Transparencia, 1],
     // The allies hired in the shop (aliados.js, tienda.js).
     [Aliado, MAX_ALLIES],
   ];
@@ -235,6 +238,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     Comisaria.spawn({ x, y });
     Central.spawn({ x, y });
     Poblacion.spawn({ x, y });
+    Transparencia.spawn({ x, y });
     Jugador.spawn({ x, y });
   }
 

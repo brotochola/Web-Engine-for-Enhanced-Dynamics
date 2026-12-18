@@ -337,3 +337,17 @@ test('the police are better armed the more wanted the player is; the dead drop t
   assert.ok(new Map(BuenosAiresGameScene.entities).get(ArmaTirada) > 0);
   for (const texture of ['gun_pistol', 'gun_ak47', 'gun_shotgun']) assert.ok(BuenosAiresGameScene.assets.textures[texture], texture);
 });
+
+test('what covers the player: a hole in a layer of its own, or a fade, by key T; one manager, room for the copies', async () => {
+  const { Transparencia, SEE_THROUGH, SEE_THROUGH_NAMES, SEE_THROUGH_LAYER, MAX_COPIES } = await import('../buenosAiresGame/transparencia.js');
+  const { PartidaState } = await import('../buenosAiresGame/busqueda.js');
+  assert.deepEqual(Object.values(SEE_THROUGH), [0, 1, 2]);
+  assert.equal(SEE_THROUGH_NAMES.length, 3);
+  assert.ok(PartidaState.ARRAY_SCHEMA.seeThrough);
+  const layer = BuenosAiresGameScene.config.layers[SEE_THROUGH_LAYER];
+  assert.ok(layer && layer.shader.fragment.webgl && layer.shader.fragment.webgpu);
+  for (const name of ['uPX', 'uPY', 'uR', 'uSoft', 'uMin', 'uOn']) assert.ok(layer.shader.uniforms[name], name);
+  assert.ok(layer.zIndex > 3 && layer.zIndex < 3.3, 'just over the entities');
+  assert.equal(new Map(BuenosAiresGameScene.entities).get(Transparencia), 1);
+  assert.ok(MAX_COPIES > 0);
+});

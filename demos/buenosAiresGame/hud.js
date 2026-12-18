@@ -4,6 +4,7 @@
 // game's state where the logic workers write it (busqueda.js's PartidaState, the player's JugadorState or its car's
 // ConduccionState and DanoState) and touches the page only when something it shows changed.
 
+import { SEE_THROUGH_NAMES } from './transparencia.js';
 import { AutoState } from '../buenosAiresScene/town.js';
 import { ALLY_MODE, AMMO, MAX_STARS, PartidaState, partida } from './busqueda.js';
 import { JugadorState, ConduccionState } from './jugador.js';
@@ -267,10 +268,10 @@ export class Hud {
       shown.allies = allies;
       this.allies.textContent = allies;
     }
-    const kills = PartidaState.kills[p];
+    const kills = `Muertos: ${PartidaState.kills[p]} · casas (T): ${SEE_THROUGH_NAMES[PartidaState.seeThrough[p]] ?? ''}`;
     if (kills !== shown.kills) {
       shown.kills = kills;
-      this.kills.textContent = `Muertos: ${kills}`;
+      this.kills.textContent = kills;
     }
     const money = PartidaState.money[p];
     if (money !== shown.money) {
