@@ -514,3 +514,33 @@ test('E-577: WebGL\'s inner draw, the opaque programs without a discard over the
   assert.equal(snapped.opaque._inner, false);
   assert.equal(snapped.opaque._area, solid);
 });
+
+test('F2: the batch and its parts keep their shapes through keyed frames (every field declared in their constructors)', async () => {
+  const { q, batch, K } = await keyedBatch({}, 'f2-shape', true);
+  batch.opaque.setFrameTexels(new Uint8Array(7));
+  batch.opaque.setView(1.25, 1920 * 1080);
+  batch.opaque.setKept(0.5);
+  const parts = {
+    batch, opaque: batch.opaque, poses: batch.poses, statics: batch.keyedStatics, ring: batch.ring, arena: batch._arena,
+  };
+  const keys = (o) => Object.keys(o).join(' ');
+  // A number field born a Smi (an integer) that later holds a fraction changes representation: a new map too (E-350).
+  const born = {};
+  for (const [name, o] of Object.entries(parts)) {
+    born[name] = { keys: keys(o), smi: Object.keys(o).filter((k) => typeof o[k] === 'number' && Number.isInteger(o[k]) && !Object.is(o[k], -0)) };
+  }
+  for (let f = 1; f <= 8; f++) {
+    // Moving rows, an alpha that turns a row see-through and back, and two still frames.
+    if (f <= 6) for (let i = 0; i < K; i += 3) q.x[i] += 0.5;
+    q.alpha[7] = f % 2 === 0 ? 0.5 : 1;
+    batch.keyedFrame = f;
+    batch.keyedBuffer = (f - 1) & 1;
+    assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K, `frame ${f}`);
+  }
+  assert.ok(batch.opaque.on && batch.opaque.mesh.geometry.instanceCount > 0, 'the opaque pass drew');
+  for (const [name, o] of Object.entries(parts)) {
+    assert.equal(keys(o), born[name].keys, `${name}: no field added after its constructor`);
+    const turned = born[name].smi.filter((k) => typeof o[k] === 'number' && !Number.isInteger(o[k]));
+    assert.deepEqual(turned, [], `${name}: born integers that took fractions (start them as doubles)`);
+  }
+});
