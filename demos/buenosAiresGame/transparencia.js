@@ -10,6 +10,7 @@
 // The pieces are found by the decorations' own index (Decoration.queryCircle: world decorations only) and the trees by
 // the grid. One manager (Transparencia) does it on logic worker 0, every few frames; the copies are that worker's.
 
+import { TUNE } from './ajustes.js';
 import { PartidaState, partida, playerIndex } from './busqueda.js';
 import { ArbolJuego } from './targets.js';
 
@@ -78,9 +79,7 @@ const LIFT_BAND_PX = 90;
 const CROWN_HALF_PX = 90;
 const CROWN_PX = 260;
 /** A tree in front of the player: what is left of it. */
-const TREE_ALPHA = 0.35;
 /** ALPHA: what is left of a wall in front of the player. */
-const WALL_ALPHA = 0.3;
 /** The manager's pace, in frames. */
 const EVERY = 3;
 
@@ -280,10 +279,10 @@ function fadeTree(i) {
     if (id < 0) continue;
     const branch = Decoration.get(id);
     before.push(id, branch.alpha);
-    branch.alpha = branch.alpha * TREE_ALPHA;
+    branch.alpha = branch.alpha * TUNE.treeAlpha;
   }
   const sprite = SpriteRenderer.alpha[i];
-  if (sprite > 0) SpriteRenderer.setAlpha(i, sprite * TREE_ALPHA);
+  if (sprite > 0) SpriteRenderer.setAlpha(i, sprite * TUNE.treeAlpha);
   faded.set(i, { before, sprite });
 }
 
@@ -340,6 +339,8 @@ export class Transparencia extends GameObject {
     layer.setUniform('uPX', px);
     layer.setUniform('uPY', py - CHEST_PX);
     layer.setUniform('uOn', mode === SEE_THROUGH.CIRCLE ? 1 : 0);
+    layer.setUniform('uR', TUNE.holePx);
+    layer.setUniform('uMin', TUNE.holeAlpha);
 
     // Houses: the pieces whose picture covers the player (a little more for those already see-through).
     picked.clear();
@@ -354,7 +355,7 @@ export class Transparencia extends GameObject {
       const piece = Decoration.get(index);
       if (mode === SEE_THROUGH.ALPHA) {
         copies.set(index, { copy: -1, alpha: piece.alpha });
-        piece.alpha = piece.alpha * WALL_ALPHA;
+        piece.alpha = piece.alpha * TUNE.wallAlpha;
         continue;
       }
       const copy = copyOf(piece);

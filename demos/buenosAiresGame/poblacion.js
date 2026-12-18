@@ -9,6 +9,7 @@
 // many as the first look found within FAR_PX of the view's middle (?autos=). People come onto the sidewalks (the
 // `veredas` flowfield), cars onto a lane (`calles`), facing the lane's way, apart from any other car.
 
+import { TUNE } from './ajustes.js';
 import { AutoState, PersonaState, param } from '../buenosAiresScene/town.js';
 import { Civil, CivilState } from './civil.js';
 import { AutoIAJuego, pickCar } from './targets.js';
@@ -134,7 +135,7 @@ export class Poblacion extends GameObject {
  */
 export function peopleWanted(w, h, cameraZoom = Camera.zoom) {
   const zoom = cameraZoom > 0 ? cameraZoom : 1;
-  const inView = (ASKED_PEOPLE > 0 ? ASKED_PEOPLE : ON_SCREEN) * Math.max(1, 1 / (zoom * zoom));
+  const inView = (ASKED_PEOPLE > 0 ? ASKED_PEOPLE : TUNE.onScreen) * Math.max(1, 1 / (zoom * zoom));
   const withRing = inView * ((w + PEOPLE_RING * 2) * (h + PEOPLE_RING * 2)) / (w * h);
   return Math.min(MOST_PEOPLE, Math.round(withRing));
 }

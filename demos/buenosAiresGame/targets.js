@@ -7,6 +7,7 @@
 //   a traffic light   sparks and a flash
 //   the rest (a lamp, a bin, a bench, the fountain)   grey bits and a few sparks
 
+import { TUNE } from './ajustes.js';
 import { Casa, Arbol, Prop, Semaforo, Fuente } from '../buenosAiresScene/townObjects.js';
 import { AutoIA, AutoEstacionado } from '../buenosAiresScene/cars.js';
 import { hitWall, hitCar, hitTree, hitMetal, hitThing, crashSparks } from './effects.js';
@@ -52,7 +53,6 @@ export class FuenteJuego extends Fuente {
 // (a mixin's) may stand between them and the demo's.
 
 /** The barrio's drivers go at this share of their old pace (facu, 2026-12-17: the cars went too fast). */
-const TRAFFIC_PACE = 0.7;
 
 function spawnHealthy(index, config) {
   DanoState.health[index] = config.health ?? 1;
@@ -99,7 +99,7 @@ export class AutoIAJuego extends AutoIA {
   onSpawned(config = {}) {
     super.onSpawned(noPolice(config));
     spawnHealthy(this.index, config);
-    AutoState.pace[this.index] *= TRAFFIC_PACE;
+    AutoState.pace[this.index] *= TUNE.trafficPace;
   }
 
   tick(dtRatio, deltaTime) {

@@ -39,6 +39,7 @@ import { goreLayers } from '../lpcBlastScene/gore.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
 import { Hud } from './hud.js';
 import { Tienda } from './tienda.js';
+import { PanelAjustes } from './panelAjustes.js';
 import { Aliado, ALLY_ACTIONS, ALLY_ASSETS, ALLY_CHARACTERS } from './aliados.js';
 import { MAX_ALLIES } from './armas.js';
 import { ArmaTirada, GUN_TEXTURES } from './armasTiradas.js';
@@ -96,7 +97,7 @@ const NAV_CELL = 32;
 const GORE_PARTICLES = 32768;
 
 /** How the game's help line reads. */
-const HELP = 'WASD caminar · Shift correr · clic disparar, tirar o pegar · 0 piñas 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov 8 lanzallamas (las que compraste) · Z aliados cerca · X aliados libres · E auto · Espacio freno de mano · rueda zoom · T casas transparentes (círculo / alpha / nada) · M +$1.000.000 (debug)';
+const HELP = 'WASD caminar · Shift correr · clic disparar, tirar o pegar · 0 piñas 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov 8 lanzallamas (las que compraste) · Z aliados cerca · X aliados libres · E auto · Espacio freno de mano · rueda zoom · T casas transparentes (círculo / alpha / nada) · P ajustes · M +$1.000.000 (debug)';
 
 const _way = { x: 0, y: 0 };
 
@@ -256,6 +257,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
       this.hud = new Hud();
       this.tienda = new Tienda();
       this.minimap = new Minimapa();
+      this.ajustes = new PanelAjustes();
     }
     this.letShiftSThrough();
   }
@@ -268,6 +270,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
       this.nextHud = now + 100;
       this.hud.update();
       this.tienda?.update();
+      this.ajustes?.update();
       if (this.minimap) {
         if (!this.minimap.base && this.housesBlocked) this.minimap.build();
         this.minimap.update();
@@ -308,6 +311,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     if (keys.isPressed('j')) this.jumpHour();
     if (keys.isPressed('n')) this.toggleNight();
     if (keys.isPressed('h')) this.panel.toggle();
+    if (keys.isPressed('p')) this.ajustes?.toggle();
   }
 
   /** No drag: the mouse aims. The wheel zooms. */
@@ -341,6 +345,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     this.tienda = null;
     this.minimap?.remove();
     this.minimap = null;
+    this.ajustes?.remove();
+    this.ajustes = null;
     if (this.shiftKeys) window.removeEventListener('keydown', this.shiftKeys);
     this.shiftKeys = null;
     await super.destroy();

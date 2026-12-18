@@ -18,7 +18,7 @@ const { AutoQuemado, WRECK_SHEETS, wreckOf, crashDamage } = await import('../bue
 const { DanoState } = await import('../buenosAiresGame/vidaAuto.js');
 const { AutoIAJuego, AutoEstacionadoJuego } = await import('../buenosAiresGame/targets.js');
 const { Auto } = await import('../buenosAiresScene/cars.js');
-const { Comisaria, Policia, Patrullero, POLICE_ACTIONS, OFFICERS_BY_STAR, PATROLS_BY_STAR, MAX_OFFICERS, MAX_PATROLS } = await import('../buenosAiresGame/policia.js');
+const { Comisaria, Policia, Patrullero, POLICE_ACTIONS, CREW_BY_STAR, PATROLS_BY_STAR, MAX_OFFICERS, MAX_PATROLS } = await import('../buenosAiresGame/policia.js');
 const { PartidaState, STAR_RULES, MAX_STARS, starsOf } = await import('../buenosAiresGame/busqueda.js');
 const { POLICE_CHARACTERS, PEOPLE, CivilFSM, CivilState } = await import('../buenosAiresGame/civil.js');
 const { Poblacion, POPULATION_EVERY, FAR_PX, ON_SCREEN, peopleWanted } = await import('../buenosAiresGame/poblacion.js');
@@ -156,11 +156,14 @@ test('the police: a station holding the game, officers (people who die as anyone
   assert.ok(Patrullero.components.includes(DanoState), 'a patrol car burns and blows up as any car');
   // 0 to 6 stars, a group never more than the pools hold, bigger for more stars.
   assert.equal(MAX_STARS, 6);
-  assert.equal(OFFICERS_BY_STAR.length, MAX_STARS + 1);
+  // facu, 2026-12-18: 1★ one car of 2, 2★ two of 3, 3★ four of 4 ... 6★ about 50 officers.
+  assert.equal(CREW_BY_STAR.length, MAX_STARS + 1);
   assert.equal(PATROLS_BY_STAR.length, MAX_STARS + 1);
-  assert.ok(Math.max(...OFFICERS_BY_STAR) <= MAX_OFFICERS && Math.max(...PATROLS_BY_STAR) <= MAX_PATROLS);
-  for (let k = 1; k <= MAX_STARS; k++) assert.ok(OFFICERS_BY_STAR[k] >= OFFICERS_BY_STAR[k - 1]);
-  assert.equal(OFFICERS_BY_STAR[0] + PATROLS_BY_STAR[0], 0, 'nobody comes for a player wanted by nobody');
+  assert.deepEqual([1, 2, 3].map((k) => [PATROLS_BY_STAR[k], CREW_BY_STAR[k]]), [[1, 2], [2, 3], [4, 4]]);
+  assert.ok(PATROLS_BY_STAR[6] * CREW_BY_STAR[6] >= 50 && PATROLS_BY_STAR[6] * CREW_BY_STAR[6] <= MAX_OFFICERS);
+  assert.ok(Math.max(...PATROLS_BY_STAR) <= MAX_PATROLS);
+  for (let k = 1; k <= MAX_STARS; k++) assert.ok(PATROLS_BY_STAR[k] * CREW_BY_STAR[k] >= PATROLS_BY_STAR[k - 1] * CREW_BY_STAR[k - 1]);
+  assert.equal(PATROLS_BY_STAR[0] + CREW_BY_STAR[0], 0, 'nobody comes for a player wanted by nobody');
   // facu's stars (2026-12-18): 1 from a crime, 2 after 3 more, 2 until an officer dies; 10 officers 4, 40 5, 90 6.
   assert.equal(STAR_RULES.length, MAX_STARS + 1);
   assert.equal(starsOf(0, 0), 0);
@@ -380,4 +383,20 @@ test('every house of Parque Chas gets its footprint as one Box2D polygon (no rep
     assert.ok(left === 0 || right === 0, `${entity.name}: concave`);
   }
   assert.ok(houses > 7000);
+});
+
+test('the tuning panel: each tunable a column of the station, a default inside its range, read through TUNE', async () => {
+  const { TUNING, TUNE, AjustesState, tuneByStar } = await import('../buenosAiresGame/ajustes.js');
+  const keys = new Set();
+  for (const entry of TUNING) {
+    assert.ok(!keys.has(entry.key), entry.key);
+    keys.add(entry.key);
+    assert.ok(entry.min <= entry.value && entry.value <= entry.max, entry.key);
+    assert.ok(AjustesState.ARRAY_SCHEMA[entry.key], entry.key);
+    assert.equal(TUNE[entry.key], entry.value, 'the default before the station is up');
+  }
+  assert.ok(Comisaria.components.includes(AjustesState));
+  assert.equal(tuneByStar('patrols', 0), 0);
+  assert.equal(tuneByStar('crew', 9), TUNE.crew6);
+  for (const key of ['onScreen', 'fightRage', 'cowardice', 'officerSpeed', 'carToughness', 'holePx']) assert.ok(keys.has(key), key);
 });

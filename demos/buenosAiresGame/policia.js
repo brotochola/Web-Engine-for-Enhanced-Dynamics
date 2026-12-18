@@ -11,6 +11,7 @@
 //               handling (jugador.js's driveCar) and, near them, stops and lets out two officers. Then it is a parked car
 //               like any: shot, it burns and blows up; E takes it.
 
+import { AjustesState, TUNE, resetTuning, tuneByStar, tuningDefault } from './ajustes.js';
 import { Auto, Baliza } from '../buenosAiresScene/cars.js';
 import { POLICE_SHEET } from '../buenosAiresScene/carModels.js';
 import { META, AutoState, BeaconState, PersonaState } from '../buenosAiresScene/town.js';
@@ -28,7 +29,7 @@ import { driveCar, handleLikeCarScene, rollToStop } from './jugador.js';
 import { Granada, throwAt } from './arrojables.js';
 import { ENEMY_DOT, addDot } from './marcas.js';
 import {
-  BandoState, MAX_STARS, PartidaState, SIGHT_PX, UNSEEN_MS, partida, playerHealth, playerIndex, setStars,
+  BandoState, MAX_STARS, PartidaState, SIGHT_PX, partida, playerHealth, playerIndex, setStars,
 } from './busqueda.js';
 
 const {
@@ -62,7 +63,6 @@ const GRENADE_PX = 230;
 const GRENADE_MIN_PX = 90;
 const GRENADE_EVERY_MS = 7000;
 const GRENADE_MORE_MS = 7000;
-const RIOT_SHARE = 0.6;
 /** A riot officer: a bullet takes this much of its health (three kill it), and it runs a little slower. */
 const RIOT_BULLET = 0.34;
 const RIOT_SLOWER = 0.85;
@@ -88,20 +88,20 @@ export function officerGun(stars, roll) {
 }
 
 /**
- * The police come in groups (facu, 2026-12-18: not a steady stream): each group these officers on foot and patrol cars
- * (two officers each), by stars (0 to MAX_STARS). The first comes FIRST_GROUP_MS after the player is wanted; once a
- * group is all down (or gone), the next comes GROUP_PAUSE_MS later.
+ * The police come in waves of patrol cars, each with its crew (facu, 2026-12-18, late): 1★ one car with 2 officers,
+ * 2★ two with 3, 3★ four with 4, up to 6★: ten cars of 5, about 50 officers on screen. The first wave comes
+ * TUNE.firstWaveS after the player is wanted, then one every TUNE.waveS<stars> seconds, whoever is still up (at most
+ * TUNE.mostOfficers at once). All of it is tunable on the panel (ajustes.js: patrols<n>, crew<n>, waveS<n>).
  */
-export const OFFICERS_BY_STAR = Object.freeze([0, 2, 4, 6, 8, 10, 12]);
-export const PATROLS_BY_STAR = Object.freeze([0, 0, 1, 1, 2, 3, 4]);
-export const FIRST_GROUP_MS = 5000;
-export const GROUP_PAUSE_MS = Object.freeze([0, 12000, 10000, 9000, 8000, 7000, 6000]);
-/** At most this many of each in the pools. */
-export const MAX_OFFICERS = 24;
-export const MAX_PATROLS = 6;
+export const PATROLS_BY_STAR = Object.freeze([0, ...[1, 2, 3, 4, 5, 6].map((stars) => tuningDefault(`patrols${stars}`))]);
+export const CREW_BY_STAR = Object.freeze([0, ...[1, 2, 3, 4, 5, 6].map((stars) => tuningDefault(`crew${stars}`))]);
+/** The pools: the most officers and patrol cars there may be (the panel's caps stay under them). */
+export const MAX_OFFICERS = 90;
+export const MAX_PATROLS = 18;
+/** A crew gets out round its car: beside each door, then behind and ahead. */
+const CREW_SPOTS = Object.freeze([[0, -1], [0, 1], [-1, -0.5], [-1, 0.5], [1, 0]]);
 
 /** An officer runs this fast (px/s across the screen; up and down it covers SYN of it): the player walks 55, runs 242. */
-const OFFICER_SPEED = 170;
 const OFFICER_GRIP = 8;
 /** Wanted by nobody, it walks off this fast (px/s), out of view, where the station sends it home. */
 const OFFICER_WALK = 45;
@@ -120,7 +120,6 @@ const FLANK_SWAP_MS = 1600;
 const OFFICER_SIZE = 0.6;
 
 /** A patrol car lets its officers out this near the player (px). */
-const PATROL_STOP_PX = 240;
 /** Stuck (slower than STUCK_SPEED this long, ms), it backs up for BACK_UP_MS turning the other way. */
 const STUCK_SPEED = 15;
 const STUCK_MS = 1200;
@@ -284,7 +283,7 @@ class Perseguir extends FSMState {
       }
       flank(i, dx, dy, Math.sqrt(distanceSq) || 1);
     }
-    const speed = PoliciaState.riot[i] === 1 ? OFFICER_SPEED * RIOT_SLOWER : OFFICER_SPEED;
+    const speed = PoliciaState.riot[i] === 1 ? TUNE.officerSpeed * RIOT_SLOWER : TUNE.officerSpeed;
     RigidBody.addAcceleration(i, (_way.x * speed - RigidBody.vx[i]) * OFFICER_GRIP, (_way.y * speed * META.SYN - RigidBody.vy[i]) * OFFICER_GRIP);
     RigidBody.sleeping[i] = 0;
     LpcAnimComponent.setFacing(i, Math.atan2(_way.y, _way.x));
@@ -416,7 +415,7 @@ export class Policia extends Civil {
     const p = partida();
     const stars = p >= 0 ? PartidaState.stars[p] : 1;
     // From RIOT_STARS maybe the riot police (helmet and armour: their own characters).
-    const riot = stars >= RIOT_STARS && rng() < RIOT_SHARE;
+    const riot = stars >= RIOT_STARS && rng() < TUNE.riotShare;
     const characters = riot ? RIOT_CHARACTERS : POLICE_CHARACTERS;
     const k = Math.floor(rng() * characters.length);
     setUpBody(this, characters[k], OFFICER_SIZE);
@@ -459,6 +458,8 @@ export class Policia extends Civil {
 export class PatrulleroState extends Component {
   static ARRAY_SCHEMA = {
     phase: Uint8Array,
+    /** How many officers it brings (its wave's TUNE.crew<stars>; 2 for a roadblock). */
+    crew: Uint8Array,
     stuckMs: Float32Array,
     backUpMs: Float32Array,
   };
@@ -529,6 +530,7 @@ export class Patrullero extends Auto {
     DanoState.burning[index] = 0;
     DanoState.byPlayer[index] = 0;
     PatrulleroState.phase[index] = 0;
+    PatrulleroState.crew[index] = config.crew ?? 2;
     PatrulleroState.stuckMs[index] = 0;
     PatrulleroState.backUpMs[index] = 0;
     // A roadblock: parked across the street, its officers out already.
@@ -549,7 +551,8 @@ export class Patrullero extends Auto {
     }
     const dx = Transform.x[target] - this.x;
     const dy = Transform.y[target] - this.y;
-    if (dx * dx + dy * dy < PATROL_STOP_PX * PATROL_STOP_PX) {
+    const stopPx = TUNE.patrolStopPx;
+    if (dx * dx + dy * dy < stopPx * stopPx) {
       this.letOut();
       return;
     }
@@ -581,8 +584,13 @@ export class Patrullero extends Auto {
     AutoState.drives[index] = 0;
     GameObject.getHeadingAxes(index, _heading);
     const side = AutoState.halfWidth[index] + 8;
-    for (const way of [-1, 1]) {
-      Policia.spawn({ x: this.x + _heading.rightX * side * way, y: this.y + _heading.rightY * side * way });
+    const length = AutoState.halfLength[index] + 8;
+    const crew = PatrulleroState.crew[index];
+    for (let k = 0; k < crew; k++) {
+      const [ahead, aside] = CREW_SPOTS[k % CREW_SPOTS.length];
+      const x = this.x + _heading.frontX * length * ahead + _heading.rightX * side * aside;
+      const y = this.y + _heading.frontY * length * ahead + _heading.rightY * side * aside;
+      Policia.spawn({ x, y });
     }
   }
 
@@ -603,7 +611,7 @@ export class Patrullero extends Auto {
 export class Comisaria extends GameObject {
   /** busqueda.js's partida() finds the entity whose class says this. */
   static holdsPartida = true;
-  static components = [PartidaState];
+  static components = [PartidaState, AjustesState];
   static tickInterval = STATION_EVERY;
 
   onSpawned({ x = 0, y = 0 } = {}) {
@@ -626,6 +634,8 @@ export class Comisaria extends GameObject {
     PartidaState.waveOfficers[i] = 0;
     PartidaState.wavePatrols[i] = 0;
     PartidaState.waveAtMs[i] = 0;
+    PartidaState.nextWaveS[i] = -1;
+    resetTuning(i);
   }
 
   tick(dtRatio, deltaTime) {
@@ -672,7 +682,7 @@ export class Comisaria extends GameObject {
     // Unseen long enough, a star is lost.
     if (stars > 0 && !seen) {
       PartidaState.unseenMs[p] += deltaMs;
-      if (PartidaState.unseenMs[p] >= UNSEEN_MS) {
+      if (PartidaState.unseenMs[p] >= TUNE.unseenS * 1000) {
         PartidaState.unseenMs[p] = 0;
         setStars(stars - 1);
       }
@@ -688,7 +698,10 @@ export class Comisaria extends GameObject {
     this.groups(p, stars, officers, patrols, crewed, px, py);
   }
 
-  /** The police's groups: when the next comes, and its officers and cars, a few a tick, from out of view. */
+  /**
+   * The police's waves: one every TUNE.waveS<stars> seconds while the player is wanted, its patrol cars a tick apart, from
+   * out of view, each with its crew; none past TUNE.mostOfficers (the officers up and those still in their cars).
+   */
   groups(p, stars, officers, patrols, crewed, px, py) {
     const now = Time.simNowMs;
     if (stars === 0) {
@@ -696,30 +709,27 @@ export class Comisaria extends GameObject {
       PartidaState.waveOfficers[p] = 0;
       PartidaState.wavePatrols[p] = 0;
       PartidaState.waveAtMs[p] = 0;
+      PartidaState.nextWaveS[p] = -1;
       return;
     }
-    if (PartidaState.waveOn[p] === 0) {
-      if (PartidaState.waveAtMs[p] === 0) PartidaState.waveAtMs[p] = now + FIRST_GROUP_MS;
-      if (now < PartidaState.waveAtMs[p]) return;
-      const level = Math.min(stars, MAX_STARS);
+    if (PartidaState.waveAtMs[p] === 0) PartidaState.waveAtMs[p] = now + TUNE.firstWaveS * 1000;
+    if (PartidaState.waveOn[p] === 0 && now >= PartidaState.waveAtMs[p]) {
       PartidaState.waveOn[p] = 1;
-      PartidaState.waveOfficers[p] = OFFICERS_BY_STAR[level];
-      PartidaState.wavePatrols[p] = PATROLS_BY_STAR[level];
+      PartidaState.wavePatrols[p] = Math.round(tuneByStar('patrols', stars));
+      PartidaState.waveOfficers[p] = Math.round(tuneByStar('crew', stars));
     }
-    if (PartidaState.waveOfficers[p] > 0) {
-      // A full pool counts as sent: the group is what fits.
-      if (officers >= MAX_OFFICERS || spawnOutOfView(Policia, px, py, false)) PartidaState.waveOfficers[p]--;
-      return;
+    if (PartidaState.waveOn[p] === 1) {
+      if (PartidaState.wavePatrols[p] > 0) {
+        const crew = PartidaState.waveOfficers[p];
+        const room = Math.min(MAX_OFFICERS, TUNE.mostOfficers) - officers - crewed * crew;
+        // No room (pool or cap): that car counts as sent; the wave is what fits.
+        if (patrols >= MAX_PATROLS || room < crew || spawnOutOfView(Patrullero, px, py, true, { crew })) PartidaState.wavePatrols[p]--;
+      } else {
+        PartidaState.waveOn[p] = 0;
+        PartidaState.waveAtMs[p] = now + tuneByStar('waveS', stars) * 1000;
+      }
     }
-    if (PartidaState.wavePatrols[p] > 0) {
-      if (patrols >= MAX_PATROLS || spawnOutOfView(Patrullero, px, py, true)) PartidaState.wavePatrols[p]--;
-      return;
-    }
-    // All of the group out: once none is left on foot nor driving here with its crew, a pause, then the next.
-    if (officers === 0 && crewed === 0) {
-      PartidaState.waveOn[p] = 0;
-      PartidaState.waveAtMs[p] = now + GROUP_PAUSE_MS[Math.min(stars, MAX_STARS)];
-    }
+    PartidaState.nextWaveS[p] = PartidaState.waveOn[p] === 1 ? 0 : Math.max(0, (PartidaState.waveAtMs[p] - now) / 1000);
   }
 }
 
@@ -760,7 +770,7 @@ function inView(x, y, margin) {
  * One of `EntityClass` just out of view around (px, py): on a street (a car) or anywhere the navigation grid can walk
  * (an officer), facing the player. False when no place was found this time.
  */
-function spawnOutOfView(EntityClass, px, py, onStreet) {
+function spawnOutOfView(EntityClass, px, py, onStreet, extra = null) {
   const halfW = Number.isFinite(Camera.minX) ? (Camera.maxX - Camera.minX) / 2 : 400;
   const halfH = Number.isFinite(Camera.minY) ? (Camera.maxY - Camera.minY) / 2 : 240;
   const radius = Math.sqrt(halfW * halfW + halfH * halfH) + SPAWN_MARGIN;
@@ -779,7 +789,7 @@ function spawnOutOfView(EntityClass, px, py, onStreet) {
       continue;
     }
     const rotation = Math.atan2(py - y, px - x);
-    return !!EntityClass.spawn({ x, y, rotation });
+    return !!EntityClass.spawn(extra ? { x, y, rotation, ...extra } : { x, y, rotation });
   }
   return false;
 }

@@ -63,7 +63,7 @@ function bar(parent, label, color) {
 
 export class Hud {
   /** What it shows now, so it writes the page only on a change (NaN: nothing shown yet). */
-  shown = { stars: NaN, health: NaN, car: NaN, weapon: '', picture: NaN, kills: NaN, dead: NaN, money: NaN, allies: '', notice: '', mission: '' };
+  shown = { stars: NaN, health: NaN, car: NaN, weapon: '', picture: NaN, kills: NaN, dead: NaN, money: NaN, allies: '', notice: '', mission: '', wave: '' };
 
   constructor() {
     const box = document.createElement('div');
@@ -83,6 +83,10 @@ export class Hud {
       this.stars.push(star);
     }
     box.appendChild(this.starsRow);
+    // The police's next wave (policia.js groups): its countdown while wanted.
+    this.wave = document.createElement('div');
+    Object.assign(this.wave.style, { fontSize: '13px', color: '#9ec3ff', minHeight: '16px' });
+    box.appendChild(this.wave);
     this.health = bar(box, 'Vida', '#e23b3b');
     this.car = bar(box, 'Auto', '#f08c24');
     this.car.row.style.display = 'none';
@@ -220,6 +224,12 @@ export class Hud {
     const p = partida();
     if (p < 0) return;
     const shown = this.shown;
+    const waveS = PartidaState.nextWaveS[p];
+    const wave = waveS < 0 ? '' : waveS === 0 ? 'Llega la policía' : `Próxima oleada: ${Math.ceil(waveS)} s`;
+    if (wave !== shown.wave) {
+      shown.wave = wave;
+      this.wave.textContent = wave;
+    }
     const stars = PartidaState.stars[p];
     if (stars !== shown.stars) {
       shown.stars = stars;

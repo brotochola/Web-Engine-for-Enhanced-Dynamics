@@ -9,6 +9,7 @@
 // The car drives and moves the camera as Car Scene's PlayerCar does (its forces, its controls, its zoom out with speed),
 // and runs people over as Car Scene's people are: fast enough, they die (civil.js's killCivil); slower, they are pushed.
 
+import { TUNE } from './ajustes.js';
 import { Auto, AutoIA } from '../buenosAiresScene/cars.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
@@ -39,13 +40,10 @@ const PLAYER_DEATH = 'die_shot_gut';
 /** Every action the player plays: the rest of the file's take no room in the atlas. */
 export const PLAYER_ACTIONS = [...actionsOf([...new Set(WEAPONS.map((weapon) => weapon.anim).filter(Boolean))]), PLAYER_DEATH];
 /** A police bullet takes this much of the player's health (17 hits). */
-const BULLET_HURTS = 0.06;
 /** The player's size: a little taller than the barrio's people (0.56 to 0.64 of a 64 px LPC frame). */
 const PLAYER_SCALE = 0.64;
 /** Walking speed, px/s across the screen; up and down the screen it covers the floor's SYN of it, the same metres. */
-const WALK_SPEED = 55;
 /** Running (Shift held): this many times as fast. */
-const RUN_SHARE = 4.4;
 /** How fast it gets to that speed (a share of the difference a second). */
 const WALK_GRIP = 10;
 /** The gun's height over the feet, px of height (the muzzle's flash and the tracer start there). */
@@ -61,18 +59,15 @@ const REACH_PX = 26;
 const DOOR_GAP = 10;
 /** The fists: a punch this often (ms), this much of a person's health (three punches kill). */
 const PUNCH_EVERY_MS = 420;
-const PUNCH_DAMAGE = 0.36;
 /** The camera's smoothing toward its target, on foot. */
 const FOLLOW_SMOOTH = 0.12;
 
 // The car's handling and camera: Car Scene's (carComponent.js's CAR_DEFAULTS, playerCar.js), its px numbers over 1.5,
 // since Car Scene draws its cars 1.5 times as large as the barrio's.
-const CAR_DRIVE_FORCE = 520;
 /**
  * facu, 2026-12-17 ("los autos van demasiado rápido"): a driven car tops out here (px/s, about 70 km/h in the barrio's
  * 13.5 px a metre), and backs up at REVERSE_SHARE of it.
  */
-const CAR_TOP_SPEED = 260;
 const REVERSE_SHARE = 0.35;
 const CAR_GRIP = 8;
 const CAR_TURN_TORQUE = 12;
@@ -189,7 +184,7 @@ export class Jugador extends GameObject {
     // Its own bullets and its allies' pass it by.
     if (byPlayerSide(ownerId) || this.deadMs >= 0) return;
     hitPerson(this.x, this.y, ownerId);
-    hurtPlayer(BULLET_HURTS);
+    hurtPlayer(TUNE.playerBulletHurts);
   }
 
   onDespawned() {
@@ -228,7 +223,7 @@ export class Jugador extends GameObject {
     if (Keyboard.isDown('w')) y -= 1;
     if (Keyboard.isDown('s')) y += 1;
     const length = Math.sqrt(x * x + y * y) || 1;
-    const speed = Keyboard.isDown('shift') ? WALK_SPEED * RUN_SHARE : WALK_SPEED;
+    const speed = Keyboard.isDown('shift') ? TUNE.playerWalk * TUNE.playerRun : TUNE.playerWalk;
     const wantX = (x / length) * speed;
     const wantY = (y / length) * speed * META.SYN;
     this.addAcceleration((wantX - RigidBody.vx[index]) * WALK_GRIP, (wantY - RigidBody.vy[index]) * WALK_GRIP);
@@ -307,7 +302,7 @@ export class Jugador extends GameObject {
     const dy = toY - this.y;
     const length = Math.sqrt(dx * dx + dy * dy) || 1;
     this.fsm.punched(now);
-    if (punchAt(this.index, this.x, this.y, dx / length, dy / length, PUNCH_DAMAGE, true) >= 0) wanted(WANTED_FOR.SHOT);
+    if (punchAt(this.index, this.x, this.y, dx / length, dy / length, TUNE.playerPunch, true) >= 0) wanted(WANTED_FOR.SHOT);
     return false;
   }
 
@@ -375,7 +370,7 @@ export class Jugador extends GameObject {
     const vy = RigidBody.vy[index];
     const speed = Math.sqrt(vx * vx + vy * vy);
     const moving = speed > 4;
-    const running = speed > WALK_SPEED * 1.3;
+    const running = speed > TUNE.playerWalk * 1.3;
     const k = this.inHand();
     const weapon = k === FISTS ? FIST_POSES : WEAPONS[k];
     if (aiming) LpcAnimComponent.setFacing(index, Math.atan2((Mouse.y + CHEST_TO_FEET - this.y) / META.SYN, Mouse.x - this.x));
@@ -427,7 +422,7 @@ export function takeCar(car, footZoom, weapon = 0) {
 
 /** Car Scene's handling (its force, grip and steering) on car `index`. */
 export function handleLikeCarScene(index) {
-  AutoState.driveForce[index] = CAR_DRIVE_FORCE;
+  AutoState.driveForce[index] = TUNE.carDriveForce;
   AutoState.lateralGrip[index] = CAR_GRIP;
   AutoState.turnTorque[index] = CAR_TURN_TORQUE;
   AutoState.minSteerSpeed[index] = MIN_STEER_SPEED;
@@ -470,7 +465,7 @@ export function driveCar(index, forward, turn, handbrake, dtRatio) {
   if (forward) {
     // No more push past its top speed (backing up, past a share of it).
     const speedAlong = vx * _heading.frontX + vy * _heading.frontY;
-    const top = forward > 0 ? CAR_TOP_SPEED : CAR_TOP_SPEED * REVERSE_SHARE;
+    const top = forward > 0 ? TUNE.carTopSpeed : TUNE.carTopSpeed * REVERSE_SHARE;
     const room = Math.max(0, Math.min(1, (top - speedAlong * Math.sign(forward)) / (top * 0.15)));
     const push = AutoState.driveForce[index] * forward * room;
     RigidBody.ax[index] += _heading.frontX * push;

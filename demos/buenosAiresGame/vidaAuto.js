@@ -1,6 +1,7 @@
 // A car's health (danos.js says what it does): in a module of its own, with no imports of the game's, so that a blast
 // (explosion.js) can hurt cars without importing danos.js, which imports explosion.js.
 
+import { TUNE } from './ajustes.js';
 import { AutoState } from '../buenosAiresScene/town.js';
 import { byPlayerSide, playerIndex } from './busqueda.js';
 
@@ -26,7 +27,7 @@ export const CAR_TOUGHNESS = 1.5;
 export const SMOKES_UNDER = 0.5;
 export const BURNS_UNDER = 0.25;
 /** A burning car loses this much health a second (the owner's 0.001 a frame at 60 fps). */
-export const BURN_PER_S = 0.035 / CAR_TOUGHNESS;
+export const BURN_PER_S = 0.035; // before the cars' toughness (TUNE.carToughness): danos.js divides
 /** A car's blast. */
 export const CAR_BLAST = { radius: 30, particles: 1000 };
 
@@ -44,6 +45,6 @@ export function rammedByPlayer(other) {
 export function damageCar(index, amount, byPlayer = false) {
   if (AutoState.car[index] !== 1 || Transform.active[index] !== 1) return;
   if (byPlayer) DanoState.byPlayer[index] = 1;
-  const health = DanoState.health[index] - amount / CAR_TOUGHNESS;
+  const health = DanoState.health[index] - amount / TUNE.carToughness;
   DanoState.health[index] = health > 0 ? health : 0;
 }

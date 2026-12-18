@@ -9,6 +9,7 @@
 // LPC Blast's gore throws: lpcBlastScene/gore.js), each a frame of the atlas the decals can stamp. Laid down as they
 // sit on the standing body, turned a quarter, they are the person lying on its back or on its face.
 
+import { TUNE } from './ajustes.js';
 import { PERSON_RADIUS, WALK_FIELDS } from '../buenosAiresScene/walkers.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { metresPerWorldPx } from '../buenosAiresScene/traffic.js';
@@ -326,16 +327,12 @@ export const SCARE = Object.freeze({
 const FEAR_FADE = 0.06;
 const RAGE_FADE = 0.04;
 /** Fear past these: it runs, or it looks. Rage past this (and fear under RUN_FEAR): it fights. */
-const RUN_FEAR = 0.5;
 const LOOK_FEAR = 0.12;
-const FIGHT_RAGE = 0.45;
 /** It stops running once fear is under this and it is this far from the threat (px). */
 const SAFE_FEAR = 0.18;
 const SAFE_PX = 420;
 /** A punch: this near (px), this often (ms), this much of the player's health times its strength. */
 const PUNCH_PX = 13;
-const PUNCH_EVERY_MS = 750;
-const PUNCH_HURTS = 0.035;
 /** A glance back while it runs: every 1.2 to 3 s, for 0.7 s. */
 const GLANCE_EVERY_MS = 1200;
 const GLANCE_MORE_MS = 1800;
@@ -566,9 +563,9 @@ function feel(i, seconds) {
 /** What it should be doing now, from how it feels and how far the threat is (px): the state, or null to stay. */
 function mood(i, fsm, distance) {
   const fear = CivilState.fear[i];
-  if (fear > RUN_FEAR) return terrified(i, fsm, distance);
+  if (fear > TUNE.runFear) return terrified(i, fsm, distance);
   const target = playerIndex();
-  if (CivilState.rage[i] > FIGHT_RAGE && target >= 0 && AutoState.car[target] !== 1 && playerHealth() > 0) return fsm.states.PELEAR;
+  if (CivilState.rage[i] > TUNE.fightRage && target >= 0 && AutoState.car[target] !== 1 && playerHealth() > 0) return fsm.states.PELEAR;
   if (fear > LOOK_FEAR) return fsm.states.MIRAR;
   return null;
 }
@@ -671,7 +668,7 @@ function fleeWay(i, ax, ay) {
 
 /** It gets up and runs (frozen or hidden, once the fear eases): scared enough to run, away from the threat. */
 function runNow(i, fsm) {
-  CivilState.fear[i] = Math.max(CivilState.fear[i], RUN_FEAR + 0.05);
+  CivilState.fear[i] = Math.max(CivilState.fear[i], TUNE.runFear + 0.05);
   fsm.changeState(i, fsm.states.HUIR);
 }
 
@@ -812,7 +809,7 @@ class Huir extends FSMState {
       this.fsm.changeState(i, this.fsm.states.PASEAR);
       return;
     }
-    if (CivilState.rage[i] > FIGHT_RAGE && CivilState.fear[i] < RUN_FEAR * 0.7) {
+    if (CivilState.rage[i] > TUNE.fightRage && CivilState.fear[i] < TUNE.runFear * 0.7) {
       this.fsm.changeState(i, this.fsm.states.PELEAR);
       return;
     }
@@ -865,11 +862,11 @@ class Pelear extends FSMState {
     const seconds = dt * TICK_S;
     feel(i, seconds);
     const target = playerIndex();
-    if (CivilState.fear[i] > RUN_FEAR * 1.3) {
+    if (CivilState.fear[i] > TUNE.runFear * 1.3) {
       this.fsm.changeState(i, this.fsm.states.HUIR);
       return;
     }
-    if (target < 0 || AutoState.car[target] === 1 || playerHealth() <= 0 || CivilState.rage[i] < FIGHT_RAGE * 0.4) {
+    if (target < 0 || AutoState.car[target] === 1 || playerHealth() <= 0 || CivilState.rage[i] < TUNE.fightRage * 0.4) {
       this.fsm.changeState(i, this.fsm.states.MIRAR);
       return;
     }
@@ -894,12 +891,12 @@ class Pelear extends FSMState {
     steer(i, 0, 0);
     const now = Time.simNowMs;
     if (now >= CivilState.glanceMs[i]) {
-      CivilState.glanceMs[i] = now + PUNCH_EVERY_MS;
+      CivilState.glanceMs[i] = now + TUNE.civilPunchMs;
       CivilState.action[i] = 0; // the punch plays again from its first frame
       playAction(i, A['1h_slash'], false);
       LpcAnimComponent.setPlaybackRate(i, 1.4);
       hitPerson(Transform.x[target], Transform.y[target], i);
-      hurtPlayer(PUNCH_HURTS * CivilState.strength[i]);
+      hurtPlayer(TUNE.civilPunch * CivilState.strength[i]);
     }
   }
 }
@@ -1072,9 +1069,9 @@ export function bornAs(i, character, size) {
   CivilState.dying[i] = 0;
   CivilState.action[i] = 0;
   // Most are not brave: courage leans low.
-  const courage = Math.pow(rng(), 1.7);
+  const courage = Math.pow(rng(), TUNE.cowardice);
   CivilState.courage[i] = courage;
-  CivilState.maxSpeed[i] = (60 + rng() * 60) * RUN_PACE;
+  CivilState.maxSpeed[i] = (60 + rng() * 60) * TUNE.runPace;
   CivilState.strength[i] = 0.5 + rng();
   CivilState.stamina[i] = 3 + rng() * 9;
   CivilState.breath[i] = CivilState.stamina[i];
@@ -1096,7 +1093,7 @@ export function bornAs(i, character, size) {
   Transform.setZ(i, 0);
   LpcAnimComponent.tint[i] = 0xffffff;
   // What it does when terrified: the fast run, the brave hide, the timid give up or cower.
-  const fast = (CivilState.maxSpeed[i] / RUN_PACE - 60) / 60;
+  const fast = (CivilState.maxSpeed[i] / TUNE.runPace - 60) / 60;
   const run = 0.4 + 0.4 * fast;
   const handsUp = 0.25 * (1 - courage);
   const cower = 0.2 * (1 - fast);
@@ -1123,7 +1120,7 @@ export function setUpBody(entity, characterName, size) {
   state.field[i] = Math.floor(rng() * WALK_FIELDS.length);
   state.walking[i] = 0;
   state.timer[i] = rng() * 4;
-  state.walkSpeed[i] = (17 + rng() * 9) * WALK_PACE;
+  state.walkSpeed[i] = (17 + rng() * 9) * TUNE.walkPace;
 }
 
 /** The share of the people born with a pistol. */

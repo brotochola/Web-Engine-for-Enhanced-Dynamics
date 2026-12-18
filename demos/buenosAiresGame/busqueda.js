@@ -72,6 +72,8 @@ export class PartidaState extends Component {
     shop: Uint8Array,
     /** The allies' mode (ALLY_MODE), Z and X. */
     allyMode: Uint8Array,
+    /** Seconds to the police's next wave (the HUD's), -1 with no stars. */
+    nextWaveS: Float32Array,
     /** What stands in front of the player does (transparencia.js SEE_THROUGH, key T). */
     seeThrough: Uint8Array,
     // The squad bought in the shop, by weapon (squad0..4 armas.js's WEAPONS 0 to 4, squadFists none) and the bullets
