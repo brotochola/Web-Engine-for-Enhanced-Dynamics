@@ -5,7 +5,7 @@
 // ConduccionState and DanoState) and touches the page only when something it shows changed.
 
 import { AutoState } from '../buenosAiresScene/town.js';
-import { ALLY_MODE, AMMO, PartidaState, partida } from './busqueda.js';
+import { ALLY_MODE, AMMO, MAX_STARS, PartidaState, partida } from './busqueda.js';
 import { JugadorState, ConduccionState } from './jugador.js';
 import { DanoState } from './vidaAuto.js';
 import { FISTS, WEAPONS } from './armas.js';
@@ -28,9 +28,11 @@ const NOTICES = {
 const GRENADE_SVG = '<svg viewBox="0 0 16 16" width="44" height="44"><rect x="6" y="1" width="5" height="3" fill="#555"/><rect x="10" y="2" width="4" height="2" fill="#888"/><ellipse cx="8" cy="10" rx="5.5" ry="5.5" fill="#4b5a2a"/><path d="M3 9h10M3 12h10M8 5v10" stroke="#2f3a18" stroke-width="1"/></svg>';
 const MOLOTOV_SVG = '<svg viewBox="0 0 16 16" width="44" height="44"><path d="M7 0c2 1 2 3 1 4c-2-1-2-2-1-4z" fill="#ffb020"/><rect x="6.5" y="3" width="3" height="3" fill="#e8e0c8"/><path d="M6 6h4l2 3v7H4V9z" fill="#3c6b2e"/><rect x="4" y="10" width="8" height="3" fill="#c9b27a"/></svg>';
 const FIST_SVG = '<svg viewBox="0 0 16 16" width="44" height="44"><rect x="3" y="5" width="10" height="8" rx="2" fill="#e2b48c"/><path d="M5 5v3M8 5v3M11 5v3" stroke="#a87650" stroke-width="1"/><rect x="2" y="8" width="4" height="4" rx="1.5" fill="#d9a77d"/><rect x="5" y="13" width="7" height="3" fill="#c33"/></svg>';
+const FLAMER_SVG = '<svg viewBox="0 0 32 16" width="72" height="36"><rect x="2" y="3" width="7" height="10" rx="2" fill="#b23a2a"/><rect x="9" y="6" width="16" height="4" fill="#5c5c5c"/><rect x="12" y="10" width="3" height="4" fill="#3a3a3a"/><rect x="25" y="5" width="3" height="6" fill="#777"/><path d="M28 8c2-2 4-1 4 0c0 1-2 2-4 0z" fill="#ffa020"/></svg>';
 function weaponPicture(w) {
   if (w >= FISTS) return FIST_SVG;
   const weapon = WEAPONS[w];
+  if (weapon.flame) return FLAMER_SVG;
   if (weapon.thrown === 'granada') return GRENADE_SVG;
   if (weapon.thrown) return MOLOTOV_SVG;
   return `<img src="/demos/img/armas/${weapon.anim}.png" style="height:${weapon.anim === 'pistol' ? 36 : 33}px;image-rendering:pixelated">`;
@@ -72,7 +74,7 @@ export class Hud {
     this.starsRow = document.createElement('div');
     Object.assign(this.starsRow.style, { fontSize: '22px', letterSpacing: '2px', lineHeight: '24px' });
     this.stars = [];
-    for (let k = 0; k < 5; k++) {
+    for (let k = 0; k < MAX_STARS; k++) {
       const star = document.createElement('span');
       star.textContent = '★';
       star.style.color = STAR_OFF;
@@ -220,7 +222,7 @@ export class Hud {
     const stars = PartidaState.stars[p];
     if (stars !== shown.stars) {
       shown.stars = stars;
-      for (let k = 0; k < 5; k++) this.stars[k].style.color = k < stars ? STAR_ON : STAR_OFF;
+      for (let k = 0; k < MAX_STARS; k++) this.stars[k].style.color = k < stars ? STAR_ON : STAR_OFF;
     }
     const health = Math.round(PartidaState.health[p] * 100);
     if (health !== shown.health) {

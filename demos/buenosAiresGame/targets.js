@@ -11,10 +11,11 @@ import { Casa, Arbol, Prop, Semaforo, Fuente } from '../buenosAiresScene/townObj
 import { AutoIA, AutoEstacionado } from '../buenosAiresScene/cars.js';
 import { hitWall, hitCar, hitTree, hitMetal, hitThing, crashSparks } from './effects.js';
 import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
+import { CAR_MODELS, POLICE_SHEET } from '../buenosAiresScene/carModels.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { fromPlayer, rammedByPlayer } from './vidaAuto.js';
 
-const { RigidBody, Transform } = WEED;
+const { RigidBody, Transform, rng } = WEED;
 
 export class CasaJuego extends Casa {
   static onGotShot(i, damage, hitX, hitY, ownerId) {
@@ -63,11 +64,40 @@ function hurtTick(entity, deltaTime) {
   if (Transform.active[entity.index]) carDamageTick(entity.index, (deltaTime || 16) * (entity.constructor.tickInterval || 1));
 }
 
+/** The sheets a new car may be, each as often as the barrio's models say (weight), with its model's drive. */
+const CAR_CHOICES = [];
+let CAR_WEIGHTS = 0;
+for (const model of Object.values(CAR_MODELS)) {
+  for (const sheet of model.sheets) {
+    const weight = model.weight / model.sheets.length;
+    CAR_CHOICES.push({ sheet, driveForce: model.driveForce || 340, weight });
+    CAR_WEIGHTS += weight;
+  }
+}
+export function pickCar() {
+  let left = rng() * CAR_WEIGHTS;
+  for (const choice of CAR_CHOICES) {
+    left -= choice.weight;
+    if (left <= 0) return choice;
+  }
+  return CAR_CHOICES[CAR_CHOICES.length - 1];
+}
+
+/**
+ * No police car of the barrio's own (facu, 2026-12-18: none parked, and their lights only in a chase): a place the barrio
+ * gives a police car gets a car of the town; the police cars are the chase's (policia.js's Patrullero).
+ */
+function noPolice(config) {
+  if (config.sheet !== POLICE_SHEET) return config;
+  const { sheet, driveForce } = pickCar();
+  return { ...config, sheet, driveForce };
+}
+
 export class AutoIAJuego extends AutoIA {
   static components = [DanoState];
 
   onSpawned(config = {}) {
-    super.onSpawned(config);
+    super.onSpawned(noPolice(config));
     spawnHealthy(this.index, config);
     AutoState.pace[this.index] *= TRAFFIC_PACE;
   }
@@ -97,7 +127,7 @@ export class AutoEstacionadoJuego extends AutoEstacionado {
   static components = [DanoState];
 
   onSpawned(config = {}) {
-    super.onSpawned(config);
+    super.onSpawned(noPolice(config));
     spawnHealthy(this.index, config);
   }
 

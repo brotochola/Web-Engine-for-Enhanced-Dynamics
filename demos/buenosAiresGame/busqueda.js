@@ -3,16 +3,21 @@
 // it comes back after dying. It lives in PartidaState on one entity, the police station (policia.js's Comisaria), which
 // any thread finds once (partida()).
 //
-// Heat rises with what the player does (WANTED_FOR) and the stars follow it (STAR_HEAT); with no officer seeing the
-// player for UNSEEN_MS it cools down a star at a time. Nothing here imports another of the game's modules: civil.js,
+// The stars follow what the player did (facu, 2026-12-18, STAR_RULES): crimes (a civilian killed, a car blown up) and
+// officers killed (or patrol cars blown up); with no officer seeing the player for UNSEEN_MS they cool down a star at a
+// time. Nothing here imports another of the game's modules: civil.js,
 // jugador.js and policia.js all import this one.
 
 const { Component, GameObject, Transform } = WEED;
 
-/** The heat each star needs: 1 star from the first dead civilian, 5 for a massacre. */
-export const STAR_HEAT = Object.freeze([1, 3, 6, 10, 15]);
-/** What raises the heat (wanted(WANTED_FOR.x)). */
-export const WANTED_FOR = Object.freeze({ SHOT: 0.04, CIVILIAN: 1, OFFICER: 2.5, CAR: 1, PATROL_CAR: 3 });
+/**
+ * What each star needs (facu, 2026-12-18): [crimes, officers killed]. 1 star from the first crime, 2 after 3 more, and
+ * there it stays until an officer dies: 3; 10 officers 4, 30 more 5, 50 more 6.
+ */
+export const STAR_RULES = Object.freeze([[0, 0], [1, 0], [4, 0], [4, 1], [4, 10], [4, 40], [4, 90]]);
+export const MAX_STARS = STAR_RULES.length - 1;
+/** What the police care about (wanted(WANTED_FOR.x)): shots alone raise nothing; officers and patrol cars count apart. */
+export const WANTED_FOR = Object.freeze({ SHOT: 0, CIVILIAN: 1, OFFICER: 2, CAR: 3, PATROL_CAR: 4 });
 /** No officer has seen the player this long (ms): a star is lost, and then another every as long. */
 export const UNSEEN_MS = 9000;
 /** An officer this near the player (px) sees them. */
@@ -22,10 +27,18 @@ export const RESPAWN_MS = 3500;
 
 export class PartidaState extends Component {
   static ARRAY_SCHEMA = {
-    /** How wanted the player is: see STAR_HEAT. */
+    /** The stars (0 to MAX_STARS) as a number (kept for whoever reads it). */
     heat: Float32Array,
-    /** 0 to 5, from the heat. */
+    /** 0 to MAX_STARS, from crimes and copKills (STAR_RULES). */
     stars: Uint8Array,
+    /** While wanted: the crimes (civilians killed, cars blown up) and the officers killed (and patrol cars blown up). */
+    crimes: Uint16Array,
+    copKills: Uint16Array,
+    /** The police come in groups (policia.js's Comisaria): one out (1), how many of it are still to come, and when the next comes (ms, 0 none). */
+    waveOn: Uint8Array,
+    waveOfficers: Uint8Array,
+    wavePatrols: Uint8Array,
+    waveAtMs: Float32Array,
     /** The player's health, 0 to 1 (on foot: in a car the car takes the bullets). */
     health: Float32Array,
     /** The entity the player is now (Jugador or the AutoJugador it drives), -1 none. */
@@ -54,6 +67,7 @@ export class PartidaState extends Component {
     ammo4: Uint32Array,
     ammo5: Uint32Array,
     ammo6: Uint32Array,
+    ammo7: Uint32Array,
     /** 1 while the shop is open (the player is dead and buying): the main thread's tienda.js shows it and closes it. */
     shop: Uint8Array,
     /** The allies' mode (ALLY_MODE), Z and X. */
@@ -94,7 +108,7 @@ export function byPlayerSide(owner) {
 export const ALLY_MODE = Object.freeze({ LIBRE: 0, CERCA: 1 });
 
 /** PartidaState's column of the bullets of weapon k. */
-export const AMMO = Object.freeze(['ammo0', 'ammo1', 'ammo2', 'ammo3', 'ammo4', 'ammo5', 'ammo6']);
+export const AMMO = Object.freeze(['ammo0', 'ammo1', 'ammo2', 'ammo3', 'ammo4', 'ammo5', 'ammo6', 'ammo7']);
 /** PartidaState's columns of the squad with weapon k (WEAPONS 0 to 4), and of the bullets each carries. */
 export const SQUAD = Object.freeze(['squad0', 'squad1', 'squad2', 'squad3', 'squad4']);
 export const SQUAD_AMMO = Object.freeze(['squadAmmo0', 'squadAmmo1', 'squadAmmo2', 'squadAmmo3', 'squadAmmo4']);
@@ -142,20 +156,37 @@ export function partida() {
   return station;
 }
 
-/** The stars for `heat`. */
-export function starsOf(heat) {
+/** The stars for `crimes` and `copKills` (STAR_RULES). */
+export function starsOf(crimes, copKills = 0) {
   let stars = 0;
-  while (stars < STAR_HEAT.length && heat >= STAR_HEAT[stars]) stars++;
+  while (stars < MAX_STARS && crimes >= STAR_RULES[stars + 1][0] && copKills >= STAR_RULES[stars + 1][1]) stars++;
   return stars;
 }
 
-/** The player did something the police care about: the heat rises by `amount` (WANTED_FOR) and the stars with it. */
-export function wanted(amount) {
+/** The stars set to `stars` (cooled down, a mission's, a new life's): the counts at that star's least, so more raise them from there. */
+export function setStars(stars) {
   const p = partida();
   if (p < 0) return;
-  const heat = Math.min(STAR_HEAT[STAR_HEAT.length - 1] + 5, PartidaState.heat[p] + amount);
-  PartidaState.heat[p] = heat;
-  PartidaState.stars[p] = starsOf(heat);
+  const level = Math.max(0, Math.min(MAX_STARS, stars));
+  PartidaState.crimes[p] = STAR_RULES[level][0];
+  PartidaState.copKills[p] = STAR_RULES[level][1];
+  PartidaState.stars[p] = level;
+  PartidaState.heat[p] = level;
+}
+
+/** The player did something the police care about (WANTED_FOR): a crime or an officer down, and the stars with it. */
+export function wanted(kind) {
+  const p = partida();
+  if (p < 0) return;
+  if (kind === WANTED_FOR.CIVILIAN || kind === WANTED_FOR.CAR) PartidaState.crimes[p] = Math.min(65535, PartidaState.crimes[p] + 1);
+  else if (kind === WANTED_FOR.OFFICER || kind === WANTED_FOR.PATROL_CAR) {
+    PartidaState.copKills[p] = Math.min(65535, PartidaState.copKills[p] + 1);
+    // An officer down is past any count of civilians: 3 stars at least.
+    if (PartidaState.crimes[p] < STAR_RULES[3][0]) PartidaState.crimes[p] = STAR_RULES[3][0];
+  } else return;
+  const stars = Math.max(PartidaState.stars[p], starsOf(PartidaState.crimes[p], PartidaState.copKills[p]));
+  PartidaState.stars[p] = stars;
+  PartidaState.heat[p] = stars;
 }
 
 /** A kill by the player: one more on the count, and the heat (an officer's more than a civilian's). */
@@ -225,7 +256,6 @@ export function startOver() {
   PartidaState.squadFists[p] = 0;
   PartidaState.survivors[p] = 0;
   PartidaState.health[p] = 1;
-  PartidaState.heat[p] = 0;
-  PartidaState.stars[p] = 0;
+  setStars(0);
   PartidaState.unseenMs[p] = 0;
 }

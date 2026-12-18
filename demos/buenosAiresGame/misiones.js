@@ -13,7 +13,7 @@
 // The HUD (hud.js) and the minimap (minimapa.js) read MisionState on the main thread.
 
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
-import { PartidaState, STAR_HEAT, addMoney, partida, playerHealth, playerIndex, starsOf } from './busqueda.js';
+import { PartidaState, addMoney, partida, playerHealth, playerIndex, setStars } from './busqueda.js';
 import { Civil, CivilState, STYLE } from './civil.js';
 import { DanoState } from './vidaAuto.js';
 import { AutoEstacionadoJuego } from './targets.js';
@@ -292,8 +292,7 @@ export class Central extends GameObject {
     SpriteRenderer.setTint(player, REPAINTS[Math.floor(rng() * REPAINTS.length)]);
     // A new colour: if no officer sees the player now, nobody knows the car.
     if (PartidaState.stars[p] > 0 && PartidaState.unseenMs[p] > 0) {
-      PartidaState.heat[p] = 0;
-      PartidaState.stars[p] = 0;
+      setStars(0);
       notify(m, NOTICE.TALLER_CLEAN, TALLER_COST);
     } else {
       notify(m, NOTICE.TALLER, TALLER_COST);
@@ -341,8 +340,7 @@ export class Central extends GameObject {
     } else if (kind === MISSION.ESCAPAR) {
       const p = partida();
       if (p >= 0 && PartidaState.stars[p] < 3) {
-        PartidaState.heat[p] = STAR_HEAT[2];
-        PartidaState.stars[p] = starsOf(STAR_HEAT[2]);
+        setStars(3);
         PartidaState.unseenMs[p] = 0;
       }
       seconds = 120;
@@ -408,8 +406,7 @@ export class Central extends GameObject {
     } else if (kind === MISSION.ESCAPAR) {
       const p = partida();
       if (p >= 0 && PartidaState.stars[p] < 3) {
-        PartidaState.heat[p] = STAR_HEAT[2];
-        PartidaState.stars[p] = starsOf(STAR_HEAT[2]);
+        setStars(3);
         PartidaState.unseenMs[p] = 0;
       }
       seconds = 120;

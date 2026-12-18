@@ -27,7 +27,7 @@ import { Flama } from './flamas.js';
 import { Vuelo } from './vuelos.js';
 import { Central, Marcador } from './misiones.js';
 import { Civil, CIVILIANS, CIVILIAN_ACTIONS, GUN_ASSETS, GUN_CHARACTERS, GUN_PEOPLE_ACTIONS, POLICE_CHARACTERS, RIOT_CHARACTERS } from './civil.js';
-import { Comisaria, Policia, Patrullero, POLICE_ACTIONS, MAX_OFFICERS, MAX_PATROLS } from './policia.js';
+import { BalizaJuego, Comisaria, Policia, Patrullero, POLICE_ACTIONS, MAX_OFFICERS, MAX_PATROLS } from './policia.js';
 import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
 import { Jugador, AutoJugador, PLAYER_CHARACTER, PLAYER_ACTIONS } from './jugador.js';
 import { Cohete } from './armas.js';
@@ -95,7 +95,7 @@ const NAV_CELL = 32;
 const GORE_PARTICLES = 32768;
 
 /** How the game's help line reads. */
-const HELP = 'WASD caminar · Shift correr · clic disparar, tirar o pegar · 0 piñas 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov (las que compraste) · Z aliados cerca · X aliados libres · E auto · Espacio freno de mano · rueda zoom · M +$1.000.000 (debug)';
+const HELP = 'WASD caminar · Shift correr · clic disparar, tirar o pegar · 0 piñas 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov 8 lanzallamas (las que compraste) · Z aliados cerca · X aliados libres · E auto · Espacio freno de mano · rueda zoom · M +$1.000.000 (debug)';
 
 const _way = { x: 0, y: 0 };
 
@@ -176,6 +176,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Comisaria, 1],
     [Policia, MAX_OFFICERS],
     [Patrullero, MAX_PATROLS],
+    [BalizaJuego, 2 * MAX_PATROLS + 4],
     // The crowd round the camera (poblacion.js).
     [Poblacion, 1],
     // The allies hired in the shop (aliados.js, tienda.js).

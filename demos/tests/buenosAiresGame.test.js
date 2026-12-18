@@ -19,7 +19,7 @@ const { DanoState } = await import('../buenosAiresGame/vidaAuto.js');
 const { AutoIAJuego, AutoEstacionadoJuego } = await import('../buenosAiresGame/targets.js');
 const { Auto } = await import('../buenosAiresScene/cars.js');
 const { Comisaria, Policia, Patrullero, POLICE_ACTIONS, OFFICERS_BY_STAR, PATROLS_BY_STAR, MAX_OFFICERS, MAX_PATROLS } = await import('../buenosAiresGame/policia.js');
-const { PartidaState, STAR_HEAT, starsOf } = await import('../buenosAiresGame/busqueda.js');
+const { PartidaState, STAR_RULES, MAX_STARS, starsOf } = await import('../buenosAiresGame/busqueda.js');
 const { POLICE_CHARACTERS, PEOPLE, CivilFSM, CivilState } = await import('../buenosAiresGame/civil.js');
 const { Poblacion, POPULATION_EVERY, FAR_PX, ON_SCREEN, peopleWanted } = await import('../buenosAiresGame/poblacion.js');
 const { CIVIL_EVERY, STYLE, BURNT_TINT, SCARE } = await import('../buenosAiresGame/civil.js');
@@ -96,14 +96,15 @@ test('with a gun every pose plays that gun\'s action; with empty hands, the plai
   assert.equal(WEAPONS.find((weapon) => weapon.rocket).anim, 'bazooka');
 });
 
-test('seven weapons on the number keys: four guns, the bazooka\'s rocket, and two things thrown', () => {
-  assert.equal(WEAPONS.length, 7);
+test('eight weapons on the number keys: four guns, the bazooka\'s rocket, two things thrown and the flamethrower', () => {
+  assert.equal(WEAPONS.length, 8);
+  assert.ok(WEAPONS[7].flame && WEAPONS[7].pack > 0, 'key 8: the flamethrower, sold by the load');
   const game = new Map(BuenosAiresGameScene.entities);
   for (const weapon of WEAPONS) {
     assert.ok(weapon.everyMs > 0, weapon.name);
     if (weapon.thrown) continue;
     assert.ok(weapon.anim, `${weapon.name} has its actions`);
-    if (!weapon.rocket) assert.ok(weapon.pellets >= 1 && weapon.speed > 0 && weapon.bullet !== undefined, weapon.name);
+    if (!weapon.rocket && !weapon.flame) assert.ok(weapon.pellets >= 1 && weapon.speed > 0 && weapon.bullet !== undefined, weapon.name);
   }
   assert.ok(WEAPONS.find((weapon) => weapon.name === 'escopeta').pellets > 1);
   for (const EntityClass of [Cohete, Granada, Molotov, Fuego]) assert.ok(game.get(EntityClass) > 0, EntityClass.name);
@@ -153,19 +154,27 @@ test('the police: a station holding the game, officers (people who die as anyone
   assert.ok(Policia.prototype instanceof Civil, 'an officer dies, bleeds and bursts as a civilian');
   assert.ok(Patrullero.prototype instanceof Auto);
   assert.ok(Patrullero.components.includes(DanoState), 'a patrol car burns and blows up as any car');
-  // 0 to 5 stars, never more of them than the pools hold, more for more stars.
-  assert.equal(OFFICERS_BY_STAR.length, 6);
-  assert.equal(PATROLS_BY_STAR.length, 6);
+  // 0 to 6 stars, a group never more than the pools hold, bigger for more stars.
+  assert.equal(MAX_STARS, 6);
+  assert.equal(OFFICERS_BY_STAR.length, MAX_STARS + 1);
+  assert.equal(PATROLS_BY_STAR.length, MAX_STARS + 1);
   assert.ok(Math.max(...OFFICERS_BY_STAR) <= MAX_OFFICERS && Math.max(...PATROLS_BY_STAR) <= MAX_PATROLS);
-  for (let k = 1; k < 6; k++) assert.ok(OFFICERS_BY_STAR[k] >= OFFICERS_BY_STAR[k - 1]);
+  for (let k = 1; k <= MAX_STARS; k++) assert.ok(OFFICERS_BY_STAR[k] >= OFFICERS_BY_STAR[k - 1]);
   assert.equal(OFFICERS_BY_STAR[0] + PATROLS_BY_STAR[0], 0, 'nobody comes for a player wanted by nobody');
-  // The heat each star needs.
-  assert.equal(starsOf(0), 0);
-  for (let k = 0; k < STAR_HEAT.length; k++) {
-    assert.equal(starsOf(STAR_HEAT[k]), k + 1);
-    assert.equal(starsOf(STAR_HEAT[k] - 0.01), k);
-  }
-  assert.equal(starsOf(1000), 5);
+  // facu's stars (2026-12-18): 1 from a crime, 2 after 3 more, 2 until an officer dies; 10 officers 4, 40 5, 90 6.
+  assert.equal(STAR_RULES.length, MAX_STARS + 1);
+  assert.equal(starsOf(0, 0), 0);
+  assert.equal(starsOf(1, 0), 1);
+  assert.equal(starsOf(3, 0), 1);
+  assert.equal(starsOf(4, 0), 2);
+  assert.equal(starsOf(500, 0), 2, 'no officer down: two stars at most');
+  assert.equal(starsOf(4, 1), 3);
+  assert.equal(starsOf(4, 9), 3);
+  assert.equal(starsOf(4, 10), 4);
+  assert.equal(starsOf(4, 39), 4);
+  assert.equal(starsOf(4, 40), 5);
+  assert.equal(starsOf(4, 90), 6);
+  assert.equal(starsOf(9999, 9999), MAX_STARS);
   // Their characters, loaded with their pistol's poses and their deaths.
   const lpc = BuenosAiresGameScene.assets.LpcCharacters;
   for (const name of POLICE_CHARACTERS) {

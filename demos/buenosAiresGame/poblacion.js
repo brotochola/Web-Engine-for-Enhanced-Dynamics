@@ -10,9 +10,8 @@
 // `veredas` flowfield), cars onto a lane (`calles`), facing the lane's way, apart from any other car.
 
 import { AutoState, PersonaState, param } from '../buenosAiresScene/town.js';
-import { CAR_MODELS } from '../buenosAiresScene/carModels.js';
 import { Civil, CivilState } from './civil.js';
-import { AutoIAJuego } from './targets.js';
+import { AutoIAJuego, pickCar } from './targets.js';
 import { AutoQuemado } from './danos.js';
 import { playerIndex } from './busqueda.js';
 
@@ -41,25 +40,6 @@ const CAR_ROOM = 46;
 const LEAST_CARS = 12;
 const ASKED_PEOPLE = param('gente', 0);
 const ASKED_CARS = param('autos', 0);
-
-/** The sheets a new car may be, each as often as the barrio's models say (weight), with its model's drive. */
-const CAR_CHOICES = [];
-let CAR_WEIGHTS = 0;
-for (const model of Object.values(CAR_MODELS)) {
-  for (const sheet of model.sheets) {
-    const weight = model.weight / model.sheets.length;
-    CAR_CHOICES.push({ sheet, driveForce: model.driveForce || 340, weight });
-    CAR_WEIGHTS += weight;
-  }
-}
-function pickCar() {
-  let left = rng() * CAR_WEIGHTS;
-  for (const choice of CAR_CHOICES) {
-    left -= choice.weight;
-    if (left <= 0) return choice;
-  }
-  return CAR_CHOICES[CAR_CHOICES.length - 1];
-}
 
 /** How many people and cars to keep round the view (0 until the first look); 1 once the crowd was full the first time. */
 export class PoblacionState extends Component {

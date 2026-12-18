@@ -8,6 +8,7 @@
 //   5 bazooka    a rocket (Cohete) that blows up on the first thing it touches, or at the end of its flight
 //   6 granada    thrown (arrojables.js): it bounces and blows up after a fuse
 //   7 molotov    thrown: it breaks on the floor and sets it on fire
+//   8 lanzallamas  a stream of fire held down (flameStream): whoever it reaches burns, cars get hurt, the floor catches
 //
 // Each weapon names the LPC actions the player plays with it (`anim`): the .lpc characters have pistol, ak47, m16 and
 // shotgun ones, and the bazooka its own; a throw plays `throw` and lets go at its `release` event (jugador.js).
@@ -15,10 +16,15 @@
 import { PersonaState } from '../buenosAiresScene/town.js';
 import { MUZZLE_FLASH } from './effects.js';
 import { explosion } from './explosion.js';
-import { byPlayerSide } from './busqueda.js';
+import { BandoState, byPlayerSide, playerIndex } from './busqueda.js';
+import { AutoState } from '../buenosAiresScene/town.js';
+import { ignite } from './quemados.js';
+import { floorFire } from './flamas.js';
+import { damageCar } from './vidaAuto.js';
+import { byPolice } from './civil.js';
 
 const {
-  GameObject, Component, RigidBody, Collider, CollisionListener, SpriteRenderer, Transform, BulletPool, Flash, ParticleEmitter, rng,
+  GameObject, Component, RigidBody, Collider, CollisionListener, SpriteRenderer, Transform, BulletPool, Flash, Grid, ParticleEmitter, rng,
 } = WEED;
 
 /** A pistol's, an AK-47's or an M16's bullet: it flies 0.9 s (about 1 300 px). */
@@ -40,6 +46,8 @@ export const WEAPONS = [
   { name: 'bazooka', anim: 'bazooka', everyMs: 1100, rocket: true, price: 750, bullet$: 30, pack: 1, reach: 320 },
   { name: 'granada', anim: '', everyMs: 700, thrown: 'granada', price: 0, bullet$: 20, pack: 1 },
   { name: 'molotov', anim: '', everyMs: 700, thrown: 'molotov', price: 0, bullet$: 15, pack: 1 },
+  // Held as the shotgun (the LPC characters have no flamethrower of their own); a bullet is a puff of fuel.
+  { name: 'lanzallamas', anim: 'shotgun', everyMs: 60, flame: true, price: 600, bullet$: 1, pack: 100, reach: 120 },
 ];
 /** No weapon (or none with bullets): the fists (JugadorState.weapon, an ally's weapon). Key 0. */
 export const FISTS = WEAPONS.length;
@@ -58,6 +66,10 @@ export const MAX_ALLIES = 999;
  * rocket. `owner` is the shooter (its own bullets do not hit it).
  */
 export function fire(weapon, fromX, fromY, height, ux, uy, owner) {
+  if (weapon.flame) {
+    flameStream(fromX, fromY, height, ux, uy, owner);
+    return;
+  }
   if (weapon.rocket) {
     Cohete.spawn({ x: fromX + ux * 6, y: fromY + uy * 6, ux, uy, height, owner });
     Flash.spawnPreset(MUZZLE_FLASH, fromX + ux * 6, fromY + uy * 6, height);
@@ -72,6 +84,62 @@ export function fire(weapon, fromX, fromY, height, ux, uy, owner) {
     BulletPool.spawnPreset(weapon.bullet, fromX, fromY, height, vx, vy, owner);
   }
   Flash.spawnPreset(MUZZLE_FLASH, fromX + ux * 6, fromY + uy * 6, height);
+}
+
+// ---- the flamethrower (facu, 2026-12-18) ----
+
+/** Its jet: hot, fast, widening flames. */
+const FLAME_JET = ParticleEmitter.define({
+  texture: 'smoke',
+  spread: 0.16,
+  speed: { min: 230, max: 330 },
+  vz: { min: 0, max: 12 },
+  gravity: 0,
+  lifespan: { min: 260, max: 420 },
+  scale: { from: { min: 0.05, max: 0.08 }, to: { min: 0.22, max: 0.34 } },
+  tint: { min: 0xff4a10, max: 0xffd060 },
+  alpha: { from: 0.95, to: 0 },
+  unshaded: true,
+});
+/** How far it reaches (px), how wide its cone opens (radians either way) past a body's width, what it does to a car a puff. */
+const FLAME_REACH = 120;
+const FLAME_CONE = 0.28;
+const FLAME_BODY_PX = 10;
+const FLAME_CAR_DAMAGE = 0.012;
+/** A puff now and then leaves a fire on the floor where the stream ends: this share of them, this long (ms). */
+const FLAME_FLOOR_SHARE = 0.18;
+const FLAME_FLOOR_MS = 2600;
+const FLAME_NEAR = new Int32Array(256);
+
+/**
+ * A puff of the flamethrower from (fromX, fromY) along (ux, uy): its flames, and whoever is in its cone up to FLAME_REACH
+ * catches fire (quemados.js's ignite), cars get hurt; nobody on the shooter's own side (as bullets and blasts).
+ */
+export function flameStream(fromX, fromY, height, ux, uy, owner) {
+  ParticleEmitter.emitPreset(FLAME_JET, fromX + ux * 4, fromY + uy * 4, height, 6, ux, uy);
+  const half = FLAME_REACH * 0.5;
+  const count = Math.min(FLAME_NEAR.length, Grid.overlapCircle(fromX + ux * half, fromY + uy * half, half + FLAME_BODY_PX, FLAME_NEAR));
+  const ours = byPlayerSide(owner);
+  const police = byPolice(owner);
+  const byPlayer = ours;
+  const player = playerIndex();
+  for (let k = 0; k < count; k++) {
+    const t = FLAME_NEAR[k];
+    if (t === owner || Transform.active[t] !== 1) continue;
+    const dx = Transform.x[t] - fromX;
+    const dy = Transform.y[t] - fromY;
+    const along = dx * ux + dy * uy;
+    if (along < -FLAME_BODY_PX || along > FLAME_REACH) continue;
+    if (Math.abs(dx * uy - dy * ux) > FLAME_BODY_PX + Math.max(0, along) * FLAME_CONE) continue;
+    if (AutoState.car[t] === 1) {
+      if (t !== player) damageCar(t, FLAME_CAR_DAMAGE, byPlayer);
+      continue;
+    }
+    if (PersonaState.person[t] !== 1 || t === player) continue;
+    if (BandoState.ally[t] === 1 ? ours : police) continue;
+    ignite(t, byPlayer);
+  }
+  if (rng() < FLAME_FLOOR_SHARE) floorFire(fromX + ux * FLAME_REACH * 0.8, fromY + uy * FLAME_REACH * 0.8, 10, 1, FLAME_FLOOR_MS);
 }
 
 // ---- the bazooka's rocket ----

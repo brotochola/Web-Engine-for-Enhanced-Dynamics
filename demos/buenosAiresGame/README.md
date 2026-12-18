@@ -13,7 +13,7 @@ Open it from the demo menu (Buenos Aires: el juego), or `demos/index.html?scene=
 | WASD | walk; in a car (or the arrows), throttle, reverse and steer, as in Car Scene |
 | Shift | run (2.2 times the walk) |
 | Left button | shoot or throw where the pointer is (aim at the body: the shot goes to the floor under it) |
-| 1 to 7 | the weapon: pistol, AK-47, M16, shotgun, bazooka, grenade, molotov (those bought this life; with no bullets, the fists) |
+| 1 to 8 | the weapon: pistol, AK-47, M16, shotgun, bazooka, grenade, molotov, flamethrower (those bought this life; with no bullets, the fists) |
 | 0 | the fists (a jab and a cross: three punches kill) |
 | Z / X | the allies: close by and attacking nobody / free |
 | E | get in the nearest car (any: driving, parked, a police car); E again gets out by the driver's door |
@@ -47,7 +47,8 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
   it (`{gun}_lower`); the bazooka has its own actions. A grenade or molotov plays `throw` and leaves the hand at that
   action's `release` event (with a 600 ms fallback).
 - The bazooka's rocket (`Cohete`) flies straight and blows up on the first thing it touches. A grenade bounces, rolls
-  and blows up after 2.2 s; a molotov breaks on the floor into a fire (`Fuego`) that burns 7 s and sets whoever
+  and blows up after 2.2 s; the flamethrower (key 8, held as the shotgun) sends a jet of fire 120 px that sets whoever it
+  reaches alight, hurts cars and now and then leaves a fire on the floor; a molotov breaks on the floor into a fire (`Fuego`) that burns 7 s and sets whoever
   stands in it alight. Both are `Arrojable`s: the same flight on `Transform.z`, a different `onFloor`. A blast is Big Blast's
   (1 000 particles), a flash and `Box2d.explode`, and the people near it die. The nearest (within 1.3 fireball radii)
   are torn apart as in LPC Blast (`lpcBlastScene/gore.js`'s `burstIntoGibs`, at the person's size): their parts, guts
@@ -87,9 +88,14 @@ URL parameters: `gente` and `autos` (the crowd round the camera), the demo's (`h
 - The officers run the police's own machine (`PoliciaFSM`: PERSEGUIR, DISPARAR, IRSE) from `Policia`'s `tickAll`,
   every frame. They shoot only along a clear line to the player (`Ray.hasLineOfSight`: no car, house, tree or other
   officer in between); without one they go round the side to find one, changing sides every 1.6 s.
-- The police (`policia.js`, `busqueda.js`). Shots, deaths and blown cars raise the player's heat, and the heat its
-  stars (0 to 5: one for the first death, five for a massacre). By the stars, officers on foot (2, 4, 7, 10, 14) and
-  patrol cars (from 2 stars: 1 to 4) come from out of view. An officer (`Policia`, an .lpc police character and a
+- The police (`policia.js`, `busqueda.js`). The stars (0 to 6, facu's rules, `STAR_RULES`): 1 for the first crime (a
+  civilian killed, a car blown up), 2 after 3 more, and there they stay until an officer dies: 3; 10 officers 4, 40 5,
+  90 6 (a patrol car blown up counts as an officer). Shots alone raise nothing. The police come in groups from out of
+  view: the first 5 s after the player is wanted, each of officers on foot (2, 4, 6, 8, 10, 12 by stars) and patrol
+  cars (0, 1, 1, 2, 3, 4, two officers each); once a group is all down or gone, the next comes 12 s later at 1 star,
+  down to 6 s at 6. The barrio's own police cars are town cars in the game: the only ones are the chase's, and their
+  light bar (`BalizaJuego`) does not turn: red to the left, blue to the right, blinking in turn while the player is
+  wanted, dark otherwise. An officer (`Policia`, an .lpc police character and a
   `Civil`: it dies, bleeds and bursts as anyone) runs to the player round the houses (the navigation grid, the houses
   blocking its cells), stops 190 px away and shoots its pistol. A patrol car (`Patrullero`) drives at the player with the
   player's handling, backs up when stuck, and near the player stops and lets out two officers; then it is a parked

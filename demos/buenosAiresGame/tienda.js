@@ -178,7 +178,7 @@ export class Tienda {
     const { row, name, has } = this.line();
     name.textContent = `${w + 1} · ${weapon.name}`;
     const buy = weapon.thrown ? null : button(`Comprar ${$(weapon.price)}`, () => this.sale(buyWeapon, w));
-    const pack = button(`+${weapon.pack} ${weapon.thrown ? '' : 'balas '}${$(packPrice(w))}`, () => this.sale(buyAmmo, w));
+    const pack = button(`+${weapon.pack} ${weapon.thrown ? '' : weapon.flame ? 'de carga ' : 'balas '}${$(packPrice(w))}`, () => this.sale(buyAmmo, w));
     if (buy) row.appendChild(buy);
     row.appendChild(pack);
     this.rows.push((p) => {

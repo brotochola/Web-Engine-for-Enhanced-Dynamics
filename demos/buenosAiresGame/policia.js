@@ -11,9 +11,9 @@
 //               handling (jugador.js's driveCar) and, near them, stops and lets out two officers. Then it is a parked car
 //               like any: shot, it burns and blows up; E takes it.
 
-import { Auto } from '../buenosAiresScene/cars.js';
+import { Auto, Baliza } from '../buenosAiresScene/cars.js';
 import { POLICE_SHEET } from '../buenosAiresScene/carModels.js';
-import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
+import { META, AutoState, BeaconState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import {
   Civil, CivilState, CIVILIANS, DEATH, GUN_PEOPLE_ACTIONS, POLICE_CHARACTERS, RIOT_CHARACTERS, SCARE, actionId, bornAs, killCivil, livingCount,
@@ -26,11 +26,11 @@ import { crashSparks, hitCar } from './effects.js';
 import { fromPlayer, rammedByPlayer } from './vidaAuto.js';
 import { driveCar, handleLikeCarScene, rollToStop } from './jugador.js';
 import {
-  PartidaState, SIGHT_PX, STAR_HEAT, UNSEEN_MS, partida, playerHealth, playerIndex, starsOf,
+  MAX_STARS, PartidaState, SIGHT_PX, UNSEEN_MS, partida, playerHealth, playerIndex, setStars,
 } from './busqueda.js';
 
 const {
-  Camera, Component, FSM, FSMState, GameObject, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
+  Camera, Component, Decoration, FSM, FSMState, GameObject, LightEmitter, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
 } = WEED;
 
 /** The actions an officer plays: a civilian's (its deaths) and every gun's poses (its gun goes with the stars). */
@@ -47,6 +47,7 @@ export const GUNS_BY_STAR = Object.freeze([
   [[0, 0.3], [3, 0.4], [2, 0.3]],
   [[3, 0.3], [2, 0.35], [1, 0.35]],
   [[2, 0.35], [1, 0.45], [4, 0.2]],
+  [[2, 0.3], [1, 0.4], [4, 0.3]],
 ]);
 export const RIOT_STARS = 4;
 const RIOT_SHARE = 0.6;
@@ -74,9 +75,15 @@ export function officerGun(stars, roll) {
   return table[table.length - 1][0];
 }
 
-/** Officers on foot and patrol cars after the player, by stars (0 to 5). */
-export const OFFICERS_BY_STAR = Object.freeze([0, 2, 4, 7, 10, 14]);
-export const PATROLS_BY_STAR = Object.freeze([0, 0, 1, 2, 3, 4]);
+/**
+ * The police come in groups (facu, 2026-12-18: not a steady stream): each group these officers on foot and patrol cars
+ * (two officers each), by stars (0 to MAX_STARS). The first comes FIRST_GROUP_MS after the player is wanted; once a
+ * group is all down (or gone), the next comes GROUP_PAUSE_MS later.
+ */
+export const OFFICERS_BY_STAR = Object.freeze([0, 2, 4, 6, 8, 10, 12]);
+export const PATROLS_BY_STAR = Object.freeze([0, 0, 1, 1, 2, 3, 4]);
+export const FIRST_GROUP_MS = 5000;
+export const GROUP_PAUSE_MS = Object.freeze([0, 12000, 10000, 9000, 8000, 7000, 6000]);
 /** At most this many of each in the pools. */
 export const MAX_OFFICERS = 24;
 export const MAX_PATROLS = 6;
@@ -372,6 +379,52 @@ export class PatrulleroState extends Component {
   };
 }
 
+/**
+ * A patrol car's beacon in the game (facu, 2026-12-18): no turning beam. Each lamp of the light bar shines to its own side
+ * of the car (red to the left, blue to the right), the two blinking in turn, and only while the police are after the
+ * player (stars); otherwise the bar is dark. Its beam lights at night only, as the barrio's (the car's lightsOn).
+ */
+const SIDE_BLINKS_PER_S = 2.5;
+const SIDE_BEAM_RADIUS = 260;
+export class BalizaJuego extends Baliza {
+  tick() {
+    const index = this.index;
+    if (!Transform.active[index]) return;
+    const car = BeaconState.car[index];
+    const blue = BeaconState.blue[index];
+    const p = partida();
+    const chasing = p >= 0 && PartidaState.stars[p] > 0 && Transform.active[car] === 1;
+    const phase = (performance.now() / 1000) * SIDE_BLINKS_PER_S + AutoState.beaconPhase[car];
+    const lit = chasing && (phase - Math.floor(phase) < 0.5) === (blue === 0);
+    // To its side of the car (the beam's direction is the car's, turned).
+    this.lightEmitter.direction = blue ? Math.PI / 2 : -Math.PI / 2;
+    const beam = lit && AutoState.lightsOn[car] === 1 ? 1 : 0;
+    LightEmitter.active[index] = beam;
+    LightEmitter.radius[index] = beam ? SIDE_BEAM_RADIUS : 0;
+    const spark = (blue ? AutoState.beaconSparkRight[car] : AutoState.beaconSparkLeft[car]) - 1;
+    const flash = (blue ? AutoState.beaconFlashRight[car] : AutoState.beaconFlashLeft[car]) - 1;
+    if (spark >= 0) Decoration.setAlpha(spark, lit ? 1 : chasing ? 0.35 : 0);
+    if (flash >= 0) Decoration.setAlpha(flash, lit ? 0.8 : 0);
+  }
+}
+
+/** Swaps the barrio's turning beacon lamps of patrol car `car` for the game's (BalizaJuego), at the same spots. */
+function sideBeacon(car) {
+  for (const column of ['beaconLeft', 'beaconRight']) {
+    const old = AutoState[column][car] - 1;
+    if (old < 0) continue;
+    const localX = Transform.localX[old];
+    const localY = Transform.localY[old];
+    const height = LightEmitter.elevation[old];
+    const blue = BeaconState.blue[old];
+    GameObject.despawn(old);
+    const lamp = BalizaJuego.spawn({
+      blue, height, parent: car, localX, localY, x: Transform.x[car] + localX, y: Transform.y[car] + localY,
+    });
+    AutoState[column][car] = lamp ? lamp.index + 1 : 0;
+  }
+}
+
 export class Patrullero extends Auto {
   static components = [...Auto.components, DanoState, PatrulleroState];
 
@@ -383,6 +436,7 @@ export class Patrullero extends Auto {
   onSpawned(config = {}) {
     super.onSpawned({ ...config, sheet: POLICE_SHEET, drives: 1 });
     const index = this.index;
+    sideBeacon(index);
     handleLikeCarScene(index);
     // It reads nobody's lane: it goes for the player.
     this.collider.visualRange = 0;
@@ -481,6 +535,12 @@ export class Comisaria extends GameObject {
     PartidaState.homeY[i] = y;
     PartidaState.money[i] = 0;
     PartidaState.roadblockAtMs[i] = 0;
+    PartidaState.crimes[i] = 0;
+    PartidaState.copKills[i] = 0;
+    PartidaState.waveOn[i] = 0;
+    PartidaState.waveOfficers[i] = 0;
+    PartidaState.wavePatrols[i] = 0;
+    PartidaState.waveAtMs[i] = 0;
   }
 
   tick(dtRatio, deltaTime) {
@@ -498,6 +558,7 @@ export class Comisaria extends GameObject {
     const active = Transform.active;
     let officers = 0;
     let patrols = 0;
+    let crewed = 0;
     let seen = false;
     for (let i = 0; i < types.length; i++) {
       if (active[i] !== 1) continue;
@@ -517,6 +578,7 @@ export class Comisaria extends GameObject {
         if (!seen && target >= 0 && distanceSq < SIGHT_PX * SIGHT_PX && Ray.hasLineOfSight(i, target)) seen = true;
       } else {
         patrols++;
+        if (PatrulleroState.phase[i] === 0) crewed++;
       }
     }
     PartidaState.officers[p] = officers;
@@ -527,9 +589,7 @@ export class Comisaria extends GameObject {
       PartidaState.unseenMs[p] += deltaMs;
       if (PartidaState.unseenMs[p] >= UNSEEN_MS) {
         PartidaState.unseenMs[p] = 0;
-        const heat = stars >= 2 ? STAR_HEAT[stars - 2] : 0;
-        PartidaState.heat[p] = heat;
-        PartidaState.stars[p] = starsOf(heat);
+        setStars(stars - 1);
       }
     } else {
       PartidaState.unseenMs[p] = 0;
@@ -540,8 +600,41 @@ export class Comisaria extends GameObject {
     if (stars >= ROADBLOCK_STARS && patrols < MAX_PATROLS && AutoState.car[target] === 1 && Time.simNowMs >= PartidaState.roadblockAtMs[p]) {
       if (roadblock(target)) PartidaState.roadblockAtMs[p] = Time.simNowMs + ROADBLOCK_EVERY_MS;
     }
-    if (officers < OFFICERS_BY_STAR[stars]) spawnOutOfView(Policia, px, py, false);
-    else if (patrols < PATROLS_BY_STAR[stars]) spawnOutOfView(Patrullero, px, py, true);
+    this.groups(p, stars, officers, patrols, crewed, px, py);
+  }
+
+  /** The police's groups: when the next comes, and its officers and cars, a few a tick, from out of view. */
+  groups(p, stars, officers, patrols, crewed, px, py) {
+    const now = Time.simNowMs;
+    if (stars === 0) {
+      PartidaState.waveOn[p] = 0;
+      PartidaState.waveOfficers[p] = 0;
+      PartidaState.wavePatrols[p] = 0;
+      PartidaState.waveAtMs[p] = 0;
+      return;
+    }
+    if (PartidaState.waveOn[p] === 0) {
+      if (PartidaState.waveAtMs[p] === 0) PartidaState.waveAtMs[p] = now + FIRST_GROUP_MS;
+      if (now < PartidaState.waveAtMs[p]) return;
+      const level = Math.min(stars, MAX_STARS);
+      PartidaState.waveOn[p] = 1;
+      PartidaState.waveOfficers[p] = OFFICERS_BY_STAR[level];
+      PartidaState.wavePatrols[p] = PATROLS_BY_STAR[level];
+    }
+    if (PartidaState.waveOfficers[p] > 0) {
+      // A full pool counts as sent: the group is what fits.
+      if (officers >= MAX_OFFICERS || spawnOutOfView(Policia, px, py, false)) PartidaState.waveOfficers[p]--;
+      return;
+    }
+    if (PartidaState.wavePatrols[p] > 0) {
+      if (patrols >= MAX_PATROLS || spawnOutOfView(Patrullero, px, py, true)) PartidaState.wavePatrols[p]--;
+      return;
+    }
+    // All of the group out: once none is left on foot nor driving here with its crew, a pause, then the next.
+    if (officers === 0 && crewed === 0) {
+      PartidaState.waveOn[p] = 0;
+      PartidaState.waveAtMs[p] = now + GROUP_PAUSE_MS[Math.min(stars, MAX_STARS)];
+    }
   }
 }
 
