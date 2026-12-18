@@ -25,15 +25,18 @@ import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from 
 import { crashSparks, hitCar } from './effects.js';
 import { fromPlayer, rammedByPlayer } from './vidaAuto.js';
 import { driveCar, handleLikeCarScene, rollToStop } from './jugador.js';
+import { Granada, throwAt } from './arrojables.js';
+import { ENEMY_DOT, addDot } from './marcas.js';
 import {
-  MAX_STARS, PartidaState, SIGHT_PX, UNSEEN_MS, partida, playerHealth, playerIndex, setStars,
+  BandoState, MAX_STARS, PartidaState, SIGHT_PX, UNSEEN_MS, partida, playerHealth, playerIndex, setStars,
 } from './busqueda.js';
 
 const {
-  Camera, Component, Decoration, FSM, FSMState, GameObject, LightEmitter, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
+  Camera, Component, Decoration, FSM, FSMState, GameObject, Grid, LightEmitter, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
 } = WEED;
 
 /** The actions an officer plays: a civilian's (its deaths) and every gun's poses (its gun goes with the stars). */
+const THROW = actionId('throw');
 export const POLICE_ACTIONS = GUN_PEOPLE_ACTIONS;
 
 /**
@@ -46,10 +49,19 @@ export const GUNS_BY_STAR = Object.freeze([
   [[0, 0.7], [3, 0.3]],
   [[0, 0.3], [3, 0.4], [2, 0.3]],
   [[3, 0.3], [2, 0.35], [1, 0.35]],
-  [[2, 0.35], [1, 0.45], [4, 0.2]],
-  [[2, 0.3], [1, 0.4], [4, 0.3]],
+  [[2, 0.45], [1, 0.55]],
+  [[2, 0.5], [1, 0.5]],
 ]);
 export const RIOT_STARS = 4;
+/**
+ * No bazooka, flamethrower nor molotov for the police (facu, 2026-12-18); from GRENADE_STARS an officer within
+ * GRENADE_PX of the player (and past GRENADE_MIN_PX, out of its own blast) throws a grenade now and then.
+ */
+export const GRENADE_STARS = 4;
+const GRENADE_PX = 230;
+const GRENADE_MIN_PX = 90;
+const GRENADE_EVERY_MS = 7000;
+const GRENADE_MORE_MS = 7000;
 const RIOT_SHARE = 0.6;
 /** A riot officer: a bullet takes this much of its health (three kill it), and it runs a little slower. */
 const RIOT_BULLET = 0.34;
@@ -163,6 +175,10 @@ const P_WALK = actionId('walk');
 export class PoliciaState extends Component {
   static ARRAY_SCHEMA = {
     nextShotMs: Float32Array,
+    /** When it may next throw a grenade (Time.simNowMs). */
+    nextGrenadeMs: Float32Array,
+    /** Who it shoots at: the player, or one of the player's allies in the way (-1 none). */
+    aim: Int32Array,
     blockedMs: Float32Array,
     side: Float32Array,
     /** Its gun (WEAPONS 0 to 4), and 1 for the riot police (armoured: RIOT_BULLET). */
@@ -171,8 +187,11 @@ export class PoliciaState extends Component {
   };
 }
 
-/** A shot is held while a civilian or an officer stands in its line this far past the target (px): a miss flies on. */
-const LANE_PAST_PX = 160;
+/**
+ * A shot is held while a civilian or an officer stands in its line up to this far past the target (px). Short: their
+ * bullets pass the town by anyway (civil.js), and in a crowd a long, wide lane kept them from ever shooting.
+ */
+const LANE_PAST_PX = 24;
 
 /**
  * Whether officer i has a clear line to `target`: nothing in between (Ray.hasLineOfSight) and nobody of the town in the
@@ -194,8 +213,39 @@ function townInLane(i, target) {
   const dy = Transform.y[target] - Transform.y[i];
   const distance = Math.sqrt(dx * dx + dy * dy) || 1;
   const w = PoliciaState.weapon[i];
-  const spread = OFFICER_GUNS[w].aimError + (WEAPONS[w].spread || 0);
+  const spread = OFFICER_GUNS[w].aimError;
   return friendInLane(i, dx / distance, dy / distance, distance + LANE_PAST_PX, spread, ofTheTown);
+}
+
+const NEAR_ALLIES = new Int32Array(128);
+
+/**
+ * An ally of the player that officer i can shoot (within `reach`, a clear line, nobody of the town in it): the
+ * nearest, -1 none. The allies stand round the player and hide them: the police shoot their way through them.
+ */
+function allyInSight(i, reach) {
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const count = Math.min(NEAR_ALLIES.length, Grid.overlapCircle(x, y, reach, NEAR_ALLIES));
+  let best = -1;
+  let bestSq = reach * reach;
+  for (let k = 0; k < count; k++) {
+    const t = NEAR_ALLIES[k];
+    if (BandoState.ally[t] !== 1 || PersonaState.person[t] !== 1 || Transform.active[t] !== 1) continue;
+    const dx = Transform.x[t] - x;
+    const dy = Transform.y[t] - y;
+    const sq = dx * dx + dy * dy;
+    if (sq < bestSq) {
+      bestSq = sq;
+      best = t;
+    }
+  }
+  return best >= 0 && Ray.hasLineOfSight(i, best) && !townInLane(i, best) ? best : -1;
+}
+
+/** Whether ally t is still worth shooting. */
+function allyStanding(t) {
+  return t >= 0 && Transform.active[t] === 1 && BandoState.ally[t] === 1 && PersonaState.person[t] === 1;
 }
 
 /** Whether anyone is wanted now, and the player to go for (-1 none, or dead). */
@@ -221,7 +271,17 @@ class Perseguir extends FSMState {
     const gun = OFFICER_GUNS[PoliciaState.weapon[i]];
     wayTo(Transform.x[i], Transform.y[i], Transform.x[target], Transform.y[target], _way);
     if (distanceSq < gun.shootPx * gun.shootPx) {
-      if (clearShot(i, target, dtRatio)) return this.fsm.changeState(i, this.fsm.states.DISPARAR);
+      if (clearShot(i, target, dtRatio)) {
+        PoliciaState.aim[i] = target;
+        return this.fsm.changeState(i, this.fsm.states.DISPARAR);
+      }
+      // The player hidden: an ally in the way, if it can shoot one.
+      const ally = PoliciaState.blockedMs[i] >= BLOCKED_MS ? allyInSight(i, gun.shootPx) : -1;
+      if (ally >= 0) {
+        PoliciaState.aim[i] = ally;
+        PoliciaState.blockedMs[i] = 0;
+        return this.fsm.changeState(i, this.fsm.states.DISPARAR);
+      }
       flank(i, dx, dy, Math.sqrt(distanceSq) || 1);
     }
     const speed = PoliciaState.riot[i] === 1 ? OFFICER_SPEED * RIOT_SLOWER : OFFICER_SPEED;
@@ -238,17 +298,27 @@ class Disparar extends FSMState {
     const target = quarry();
     if (target === -2) return this.fsm.changeState(i, this.fsm.states.IRSE);
     if (target < 0) return standStill(i);
-    const dx = Transform.x[target] - Transform.x[i];
-    const dy = Transform.y[target] - Transform.y[i];
-    const distance = Math.sqrt(dx * dx + dy * dy) || 1;
     const w = PoliciaState.weapon[i];
     const gun = OFFICER_GUNS[w];
+    // The player when it can see them, else the ally it was shooting while that one stands in sight.
+    let aim = PoliciaState.aim[i];
+    if (aim !== target && (!allyStanding(aim) || Ray.hasLineOfSight(i, target))) aim = target;
+    PoliciaState.aim[i] = aim;
+    if (aim !== target) {
+      const pdx = Transform.x[target] - Transform.x[i];
+      const pdy = Transform.y[target] - Transform.y[i];
+      if (pdx * pdx + pdy * pdy > gun.shootPx * gun.shootPx * 1.69) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
+    }
+    const dx = Transform.x[aim] - Transform.x[i];
+    const dy = Transform.y[aim] - Transform.y[i];
+    const distance = Math.sqrt(dx * dx + dy * dy) || 1;
     if (distance > gun.shootPx * 1.3) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
-    const clear = clearShot(i, target, dtRatio);
+    const clear = clearShot(i, aim, dtRatio);
     if (!clear && PoliciaState.blockedMs[i] >= BLOCKED_MS) return this.fsm.changeState(i, this.fsm.states.PERSEGUIR);
     RigidBody.addAcceleration(i, -RigidBody.vx[i] * OFFICER_GRIP, -RigidBody.vy[i] * OFFICER_GRIP);
     LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
     const now = Time.simNowMs;
+    if (clear && throwsGrenade(i, aim, distance, now)) return;
     // A rocket only where its blast leaves the officer out of it.
     const rocketTooNear = WEAPONS[w].rocket && distance < ROCKET_MIN_PX;
     if (clear && !rocketTooNear && now >= PoliciaState.nextShotMs[i]) {
@@ -301,6 +371,18 @@ function standStill(i) {
   playAction(i, P_AIM[PoliciaState.weapon[i]]);
 }
 
+/** From GRENADE_STARS, now and then, a grenade at `target` (distance px away): whether it threw one. */
+function throwsGrenade(i, target, distance, now) {
+  const p = partida();
+  if (p < 0 || PartidaState.stars[p] < GRENADE_STARS || distance > GRENADE_PX || distance < GRENADE_MIN_PX) return false;
+  if (now < PoliciaState.nextGrenadeMs[i]) return false;
+  PoliciaState.nextGrenadeMs[i] = now + GRENADE_EVERY_MS + rng() * GRENADE_MORE_MS;
+  if (!throwAt(Granada, Transform.x[i], Transform.y[i], Transform.x[target], Transform.y[target], i)) return false;
+  CivilState.action[i] = 0;
+  playAction(i, THROW, false);
+  return true;
+}
+
 /** Officer i's gun along (ux, uy), a little off; the people round it are scared. */
 function shoot(i, ux, uy) {
   const w = PoliciaState.weapon[i];
@@ -340,6 +422,8 @@ export class Policia extends Civil {
     setUpBody(this, characters[k], OFFICER_SIZE);
     bornAs(i, CIVILIANS.length + (riot ? POLICE_CHARACTERS.length : 0) + k, OFFICER_SIZE);
     CivilState.officer[i] = 1;
+    // Red over its head (marcas.js): an enemy.
+    CivilState.dot[i] = addDot(i, ENEMY_DOT);
     // Not scared, not a civilian's behaviour: scare() and the people's FSM leave it be.
     CivilState.courage[i] = 1;
     // Its gun by the stars now.
@@ -348,6 +432,7 @@ export class Policia extends Civil {
     PoliciaState.riot[i] = riot ? 1 : 0;
     CivilState.armed[i] = w + 1;
     PoliciaState.nextShotMs[i] = Time.simNowMs + OFFICER_GUNS[w].everyMs + rng() * OFFICER_GUNS[w].moreMs;
+    PoliciaState.nextGrenadeMs[i] = Time.simNowMs + rng() * GRENADE_EVERY_MS;
     PoliciaState.blockedMs[i] = 0;
     PoliciaState.side[i] = 0;
   }

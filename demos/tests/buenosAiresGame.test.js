@@ -310,7 +310,7 @@ test('the allies: their own class and state machine, on the player\'s side, with
   const { Aliado, AliadoFSM, ALLY_ACTIONS, ALLY_ASSETS } = await import('../buenosAiresGame/aliados.js');
   const { BandoState } = await import('../buenosAiresGame/busqueda.js');
   const { MAX_ALLIES } = await import('../buenosAiresGame/armas.js');
-  assert.deepEqual(Object.keys(AliadoFSM.states).sort(), ['PELEAR', 'PLATA', 'SEGUIR', 'VOLVER']);
+  assert.deepEqual(Object.keys(AliadoFSM.states).sort(), ['DEFENDER', 'PELEAR', 'PLATA', 'SEGUIR', 'VOLVER']);
   assert.ok(Aliado.components.includes(AliadoFSM) && Aliado.components.includes(BandoState));
   assert.equal(typeof Aliado.tickAll, 'function');
   assert.equal(new Map(BuenosAiresGameScene.entities).get(Aliado), MAX_ALLIES);
@@ -323,14 +323,17 @@ test('the allies: their own class and state machine, on the player\'s side, with
 });
 
 test('the police are better armed the more wanted the player is; the dead drop their guns', async () => {
-  const { GUNS_BY_STAR, officerGun, RIOT_STARS } = await import('../buenosAiresGame/policia.js');
+  const { GUNS_BY_STAR, officerGun, RIOT_STARS, GRENADE_STARS } = await import('../buenosAiresGame/policia.js');
+  const { WEAPONS } = await import('../buenosAiresGame/armas.js');
   const { ArmaTirada } = await import('../buenosAiresGame/armasTiradas.js');
   const { ARMED_SHARE } = await import('../buenosAiresGame/civil.js');
   for (const table of GUNS_BY_STAR) assert.ok(Math.abs(table.reduce((sum, [, chance]) => sum + chance, 0) - 1) < 1e-9);
   assert.equal(officerGun(1, 0.99), 0, 'one star: a pistol');
-  assert.equal(officerGun(5, 0.99), 4, 'five stars: now and then a bazooka');
+  // facu, 2026-12-18: no bazooka, flamethrower nor molotov for the police; grenades from 4 stars.
+  for (const table of GUNS_BY_STAR) for (const [w] of table) assert.ok(!WEAPONS[w].rocket && !WEAPONS[w].flame && !WEAPONS[w].thrown, WEAPONS[w].name);
+  assert.equal(GRENADE_STARS, 4);
   assert.ok(RIOT_STARS >= 3 && RIOT_STARS <= 5);
-  assert.ok(ARMED_SHARE > 0 && ARMED_SHARE < 0.2);
+  assert.equal(ARMED_SHARE, 0, 'facu, 2026-12-18: no armed civilians');
   assert.ok(new Map(BuenosAiresGameScene.entities).get(ArmaTirada) > 0);
   for (const texture of ['gun_pistol', 'gun_ak47', 'gun_shotgun']) assert.ok(BuenosAiresGameScene.assets.textures[texture], texture);
 });

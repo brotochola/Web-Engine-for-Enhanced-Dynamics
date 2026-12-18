@@ -35,6 +35,8 @@ export class ArrojableState extends Component {
     spin: Float32Array,
     outMs: Float32Array,
     done: Uint8Array,
+    /** Who threw it (-1: the player, the default): an officer's grenade spares the town, the player's the allies. */
+    owner: Int32Array,
   };
 }
 
@@ -42,7 +44,7 @@ export class ArrojableState extends Component {
  * Throw `Kind` (Granada, Molotov) from (fromX, fromY) to land at (toX, toY), or as far as MAX_THROW toward it. Up the
  * screen the floor is drawn SYN tall, so a throw's reach is measured on the floor, not on the screen.
  */
-export function throwAt(Kind, fromX, fromY, toX, toY) {
+export function throwAt(Kind, fromX, fromY, toX, toY, owner = -1) {
   let dx = toX - fromX;
   let dy = (toY - fromY) / META.SYN;
   const distance = Math.sqrt(dx * dx + dy * dy);
@@ -58,6 +60,7 @@ export function throwAt(Kind, fromX, fromY, toX, toY) {
     vx: dx / flightS,
     vy: (dy * META.SYN) / flightS,
     vz: (GRAVITY * flightS) / 2 - HAND_HEIGHT / flightS,
+    owner,
   });
 }
 
@@ -70,8 +73,9 @@ export class Arrojable extends GameObject {
   static scaleX = 0.4;
   static scaleY = 0.4;
 
-  onSpawned({ vx = 0, vy = 0, vz = 0 } = {}) {
+  onSpawned({ vx = 0, vy = 0, vz = 0, owner = -1 } = {}) {
     const i = this.index;
+    ArrojableState.owner[i] = owner;
     const Kind = this.constructor;
     SpriteRenderer.setSprite(i, 'square');
     this.spriteRenderer.tint = Kind.tint;
@@ -159,8 +163,10 @@ export class Granada extends Arrojable {
       ArrojableState.vy[i] *= keep;
     }
     if (ArrojableState.outMs[i] < FUSE_MS) return;
-    // Only the player throws them: the allies are spared.
-    explosion(this.x, this.y, GRENADE_BLAST.radius, GRENADE_BLAST.particles, true, playerIndex());
+    // The player's (no owner) spares the allies; an officer's the town, and is not the player's doing.
+    const owner = ArrojableState.owner[this.index];
+    const by = owner >= 0 ? owner : playerIndex();
+    explosion(this.x, this.y, GRENADE_BLAST.radius, GRENADE_BLAST.particles, owner < 0, by);
     this.finish();
   }
 }

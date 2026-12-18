@@ -20,10 +20,11 @@ import { META, PersonaState } from '../buenosAiresScene/town.js';
 import { metresPerWorldPx } from '../buenosAiresScene/traffic.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import {
-  Civil, CivilState, RED_ASSETS, RED_CHARACTERS, GUN_PEOPLE_ACTIONS, PEOPLE, SCARE, actionId, bornAs, go, killCivil, livingCount,
+  Civil, CivilFSM, CivilState, GUN_BUTTS, RED_ASSETS, RED_CHARACTERS, GUN_PEOPLE_ACTIONS, PEOPLE, SCARE, actionId, bornAs, go, killCivil, livingCount,
   friendInLane, livingOf, playAction, punchAt, scare, setUpBody, DEATH,
 } from './civil.js';
 import { PUNCHES } from './animacion.js';
+import { FRIEND_DOT, addDot } from './marcas.js';
 import { ALLY_WEAPONS, FISTS, MAX_ALLIES, WEAPONS, fire } from './armas.js';
 import { hitPerson } from './effects.js';
 import {
@@ -48,6 +49,8 @@ const GUN_RUN = ALLY_GUNS.map((gun) => actionId(`${gun}_run`));
 const GUN_WALK = ALLY_GUNS.map((gun) => actionId(`${gun}_walk`));
 const GUN_AIM = ALLY_GUNS.map((gun) => actionId(`${gun}_aim`));
 const GUN_SHOOT = ALLY_GUNS.map((gun) => actionId(`${gun}_shoot`));
+/** Each ally gun's butt stroke (-1: none, it punches). */
+const GUN_BUTT = ALLY_GUNS.map((gun) => (GUN_BUTTS[gun] ? actionId(GUN_BUTTS[gun]) : -1));
 
 /** It thinks (and moves) every this many frames: a squad may be hundreds. */
 export const ALLY_EVERY = 3;
@@ -82,6 +85,19 @@ const PICK_PX = 12;
 const PUNCH_PX = 13;
 const PUNCH_EVERY_MS = 600;
 const PUNCH_DAMAGE = 0.36;
+/**
+ * Defending the player (facu, 2026-12-18): a civilian fighting the player (its CivilFSM in PELEAR) within DEFEND_PX of
+ * them, that an ally sees within SEE_PX, has up to DEFENDERS_EACH allies run at it and hit it up close: a long gun's butt
+ * (BUTT_DAMAGE), else the fists. In either mode (Z or X): the player comes first.
+ */
+const DEFEND_PX = 260;
+const SEE_PX = 340;
+const DEFENDERS_EACH = 3;
+const DEFEND_LOOK_MS = 300;
+const BUTT_DAMAGE = 0.55;
+const ATTACKERS = new Int32Array(8);
+const DEFENDED = new Uint8Array(8);
+const NEAR_PLAYER = new Int32Array(256);
 /** Its gun: from this high (px of height), each shot this far off true (radians, either way), half as often as the player. */
 const GUN_HEIGHT = 20;
 const AIM_ERROR = 0.07;
@@ -92,8 +108,8 @@ const FLANK_SWAP_MS = 1600;
 /** A rocket is not fired at someone this near the player, nor this near itself (px). */
 const ROCKET_SPARES_PX = 110;
 const ROCKET_MIN_PX = 70;
-/** A shot is held while the player or a fellow stands in its line this far past the target (px): a miss flies on. */
-const LANE_PAST_PX = 160;
+/** A shot is held while the player or a fellow stands in its line up to this far past the target (px). */
+const LANE_PAST_PX = 60;
 /** Whether `t` is the player's side (the player, an ally): an ally never shoots them. */
 const ourSide = (t) => t === playerIndex() || BandoState.ally[t] === 1;
 /** A bullet takes this much of its health (four from the police kill it). */
@@ -116,6 +132,8 @@ export class AliadoState extends Component {
     /** How long its line to the target has been blocked (ms), and the side it goes round (-1, 1). */
     blockedMs: Float32Array,
     side: Float32Array,
+    /** When it next looks for someone fighting the player (Time.simNowMs). */
+    defendLookMs: Float32Array,
   };
 }
 
@@ -167,8 +185,8 @@ function keepOffPlayer(i) {
 }
 
 /** Ally i runs (or walks) along _way, never into the player's space: its velocity, its facing and its legs. */
-function move(i, speed) {
-  keepOffPlayer(i);
+function move(i, speed, keepOff = true) {
+  if (keepOff) keepOffPlayer(i);
   go(i, _way.x * speed, _way.y * speed * META.SYN);
   LpcAnimComponent.setFacing(i, Math.atan2(_way.y, _way.x));
   const w = AliadoState.weapon[i];
@@ -383,6 +401,52 @@ class JuntarPlata extends FSMState {
   }
 }
 
+/** Whether civilian t is fighting the player now (and alive, not on the player's side). */
+function attacking(t) {
+  return foe(t, 0) && CivilFSM.isInState(t, CivilFSM.states.PELEAR);
+}
+
+/** The civilians fighting the player near them, into ATTACKERS (their count). */
+function attackersOf(player) {
+  if (player < 0) return 0;
+  const near = Math.min(NEAR_PLAYER.length, Grid.overlapCircle(Transform.x[player], Transform.y[player], DEFEND_PX, NEAR_PLAYER));
+  let n = 0;
+  for (let k = 0; k < near && n < ATTACKERS.length; k++) {
+    const t = NEAR_PLAYER[k];
+    if (attacking(t)) ATTACKERS[n++] = t;
+  }
+  return n;
+}
+
+/** Up close to a civilian fighting the player: runs at it (into the player's space if it must) and hits it. */
+class Defender extends FSMState {
+  static onUpdate(i) {
+    const t = AliadoState.target[i];
+    if (t < 0 || !attacking(t)) return this.fsm.changeState(i, this.fsm.states.SEGUIR);
+    const x = Transform.x[i];
+    const y = Transform.y[i];
+    const dx = Transform.x[t] - x;
+    const dy = Transform.y[t] - y;
+    const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+    if (distance > PUNCH_PX) {
+      wayTo(x, y, Transform.x[t], Transform.y[t]);
+      move(i, RUN_SPEED, false);
+      return;
+    }
+    go(i, 0, 0);
+    LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
+    const now = Time.simNowMs;
+    if (now < AliadoState.nextShotMs[i]) return;
+    AliadoState.nextShotMs[i] = now + PUNCH_EVERY_MS;
+    const w = AliadoState.weapon[i];
+    const butt = w < ALLY_WEAPONS && AliadoState.ammo[i] > 0 ? GUN_BUTT[w] : -1;
+    const punch = PUNCH[CivilState.action[i] === PUNCH[0] ? 1 : 0];
+    CivilState.action[i] = 0; // the stroke plays from its first frame
+    playAction(i, butt >= 0 ? butt : punch, false);
+    punchAt(i, x, y, dx / distance, dy / distance, (butt >= 0 ? BUTT_DAMAGE : PUNCH_DAMAGE) * CivilState.strength[i], true);
+  }
+}
+
 /**
  * At its target (an officer or a civilian): with bullets, it shoots from its weapon's reach along a clear line, going
  * round the side when blocked; without, it runs at them and punches. Money seen meanwhile comes first (it looks round).
@@ -501,8 +565,44 @@ function shoot(i, weapon, ux, uy) {
 }
 
 export class AliadoFSM extends FSM {
-  static states = { SEGUIR: Seguir, VOLVER: Volver, PLATA: JuntarPlata, PELEAR: Pelear };
+  static states = { SEGUIR: Seguir, VOLVER: Volver, PLATA: JuntarPlata, PELEAR: Pelear, DEFENDER: Defender };
   static initial = this.states.SEGUIR;
+}
+
+/** Sends the allies that see a civilian fighting the player at it (DEFENDER), DEFENDERS_EACH to each at most. */
+function defend(living, n) {
+  const attackers = attackersOf(playerIndex());
+  if (attackers === 0) return;
+  DEFENDED.fill(0);
+  const states = AliadoFSM.states;
+  // Those already at it count.
+  for (let k = 0; k < n; k++) {
+    const i = living[k];
+    if (!AliadoFSM.isInState(i, states.DEFENDER)) continue;
+    for (let a = 0; a < attackers; a++) if (ATTACKERS[a] === AliadoState.target[i]) DEFENDED[a]++;
+  }
+  const now = Time.simNowMs;
+  for (let k = 0; k < n; k++) {
+    const i = living[k];
+    if (AliadoFSM.isInState(i, states.DEFENDER) || now < AliadoState.defendLookMs[i]) continue;
+    AliadoState.defendLookMs[i] = now + DEFEND_LOOK_MS * (0.75 + rng() * 0.5);
+    let best = -1;
+    let bestSq = SEE_PX * SEE_PX;
+    for (let a = 0; a < attackers; a++) {
+      if (DEFENDED[a] >= DEFENDERS_EACH) continue;
+      const dx = Transform.x[ATTACKERS[a]] - Transform.x[i];
+      const dy = Transform.y[ATTACKERS[a]] - Transform.y[i];
+      const sq = dx * dx + dy * dy;
+      if (sq < bestSq) {
+        bestSq = sq;
+        best = a;
+      }
+    }
+    if (best < 0 || !Ray.hasLineOfSight(i, ATTACKERS[best])) continue;
+    DEFENDED[best]++;
+    AliadoState.target[i] = ATTACKERS[best];
+    AliadoFSM.changeState(i, states.DEFENDER);
+  }
 }
 
 /** An ally: a person (Civil) whose behaviour is its own (AliadoFSM), on the player's side (BandoState). */
@@ -532,6 +632,8 @@ export class Aliado extends Civil {
     AliadoState.nextShotMs[i] = 0;
     AliadoState.blockedMs[i] = 0;
     AliadoState.side[i] = 0;
+    // Green over its head (marcas.js).
+    CivilState.dot[i] = addDot(i, FRIEND_DOT);
   }
 
   onDespawned() {
@@ -542,7 +644,9 @@ export class Aliado extends Civil {
   /** Every ally of this worker: the dying die (as anyone), the living run their machine. */
   static tickAll(list, count, dtRatio) {
     const living = livingOf(list, count, dtRatio, ALLY_EVERY);
-    AliadoFSM.tickAll(living, livingCount(), dtRatio, this);
+    const n = livingCount();
+    defend(living, n);
+    AliadoFSM.tickAll(living, n, dtRatio, this);
   }
 
   /** The player's and the squad's bullets pass it by (they bleed it, no more); four of anyone else's kill it. */

@@ -118,6 +118,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     // Shots, blood and the stains they leave. Particles: the fountain's water layer keeps its own.
     particle: { maxParticlesPerThread: 16384, decals: true, decalsTileSize: 256, decalsResolution: DECAL_RESOLUTION },
     bullet: { maxBullets: 512, maxImpactsPerFrame: 128 },
+    // The dots over the heads (marcas.js): one an ally, one an officer, and the angry civilians'.
+    decoration: { ...BASE.decoration, maxDecorations: BASE.decoration.maxDecorations + MAX_ALLIES + MAX_OFFICERS + 1024 },
     // The police find their way round the houses (policia.js): cells small enough to leave the sidewalks open.
     navigation: { ...BASE.navigation, cellSize: NAV_CELL },
     lighting: { ...BASE.lighting, maxFlashes: 16 },

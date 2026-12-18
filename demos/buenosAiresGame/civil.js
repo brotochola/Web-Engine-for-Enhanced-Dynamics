@@ -19,6 +19,7 @@ import { dropWeapon } from './armasTiradas.js';
 import { WEAPONS, fire } from './armas.js';
 import { actionsOf } from './animacion.js';
 import { dropMoney } from './plata.js';
+import { ENEMY_DOT, addDot, showDot } from './marcas.js';
 
 const {
   Collider, Component, Decal, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, ParticleEmitter, Ray, RigidBody,
@@ -118,6 +119,8 @@ export class CivilState extends Component {
     keep: Uint8Array,
     /** The gun it carries and drops when it dies (armasTiradas.js): WEAPONS' index + 1, 0 none. */
     armed: Uint8Array,
+    /** Its dot over the head (marcas.js: red enemy, green ally), a decoration index; -1 none yet. */
+    dot: Int32Array,
     /** 1 while a blast throws it through the air (vuelos.js's Vuelo flies it: Transform.z, and vz px of height/s). */
     flying: Uint8Array,
     vz: Float32Array,
@@ -172,6 +175,7 @@ export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size, tint
 export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT, byPlayer = true) {
   if (PersonaState.person[index] !== 1 || Transform.active[index] !== 1) return false;
   PersonaState.person[index] = 0;
+  showDot(CivilState.dot[index], false);
   // Its last steering stops pushing it (a person that ticks every CIVIL_EVERY frames keeps its push till then).
   RigidBody.ax[index] = 0;
   RigidBody.ay[index] = 0;
@@ -378,7 +382,9 @@ const A = Object.fromEntries(ACTIONS.map((name, k) => [name, k]));
 const SIDES = ['right', 'down', 'left', 'up'];
 CIVILIAN_ACTIONS.push(...ACTIONS.filter((name) => name && !CIVILIAN_ACTIONS.includes(name)));
 /** Every action of a character that carries guns: a civilian's, the guns' poses and the punches. */
-export const GUN_PEOPLE_ACTIONS = [...new Set([...CIVILIAN_ACTIONS, ...actionsOf(['pistol', 'ak47', 'm16', 'shotgun', 'bazooka'])])];
+/** The long guns' butt strokes (the allies hit with them up close, aliados.js's DEFENDER). */
+export const GUN_BUTTS = Object.freeze({ ak47: 'ak47_butt', m16: 'm16_butt', shotgun: 'shotgun_butt' });
+export const GUN_PEOPLE_ACTIONS = [...new Set([...CIVILIAN_ACTIONS, ...actionsOf(['pistol', 'ak47', 'm16', 'shotgun', 'bazooka']), ...Object.values(GUN_BUTTS), 'throw'])];
 
 /** The number of `name` in ACTIONS (added at the end when it is not there yet: the police's and the allies' poses). */
 /**
@@ -843,6 +849,18 @@ class Huir extends FSMState {
 
 /** At the player, and a punch when it gets there. */
 class Pelear extends FSMState {
+  /** Fighting the player, an enemy: its red dot shows (marcas.js), hung the first time. */
+  static onEnter(i) {
+    if (CivilState.officer[i] === 1 || BandoState.ally[i] === 1) return;
+    if (CivilState.dot[i] < 0) CivilState.dot[i] = addDot(i, ENEMY_DOT);
+    else showDot(CivilState.dot[i], true);
+  }
+
+  static onExit(i) {
+    if (CivilState.officer[i] === 1 || BandoState.ally[i] === 1) return;
+    showDot(CivilState.dot[i], false);
+  }
+
   static onUpdate(i, dt) {
     const seconds = dt * TICK_S;
     feel(i, seconds);
@@ -1048,6 +1066,7 @@ export const livingCount = () => _livingCount;
 /** What person i is born with: its character, size, courage, top speed, strength, stamina; calm, healthy. */
 export function bornAs(i, character, size) {
   CivilState.character[i] = character;
+  CivilState.dot[i] = -1;
   CivilState.officer[i] = 0;
   CivilState.size[i] = size;
   CivilState.dying[i] = 0;
@@ -1108,7 +1127,7 @@ export function setUpBody(entity, characterName, size) {
 }
 
 /** The share of the people born with a pistol. */
-export const ARMED_SHARE = 0.05;
+export const ARMED_SHARE = 0; // facu, 2026-12-18: no armed civilians after all (the code stays, at 0)
 
 export class Civil extends GameObject {
   static deriveSpeed = true;

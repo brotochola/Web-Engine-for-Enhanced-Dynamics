@@ -17,7 +17,7 @@ import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from 
 import { fromPlayer } from './vidaAuto.js';
 import { Civil, DEATH, SCARE, killCivil, punchAt, scare, stampLyingBody } from './civil.js';
 import {
-  BandoState, RESPAWN_MS, WANTED_FOR, addMoney, ammoOf, byPlayerSide, hasWeapon, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, spendAmmo, startOver, wanted,
+  BandoState, RESPAWN_MS, WANTED_FOR, addMoney, ammoOf, byPlayerSide, setStars, hasWeapon, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, spendAmmo, startOver, wanted,
 } from './busqueda.js';
 import { FISTS, WEAPONS, fire } from './armas.js';
 import { AnimFsm, POSE, actionsOf } from './animacion.js';
@@ -357,6 +357,9 @@ export class Jugador extends GameObject {
     let weapon = FISTS;
     for (let k = 0; k < WEAPONS.length; k++) if (hasWeapon(k) && ammoOf(k) > 0 && !WEAPONS[k].thrown) weapon = k;
     this.despawn();
+    // A new life: no stars, whatever happened while the player lay dead or shopped.
+    setStars(0);
+    PartidaState.unseenMs[p] = 0;
     Jugador.spawn({ x: PartidaState.homeX[p], y: PartidaState.homeY[p], weapon });
     spawnSquad(PartidaState.homeX[p], PartidaState.homeY[p]);
   }

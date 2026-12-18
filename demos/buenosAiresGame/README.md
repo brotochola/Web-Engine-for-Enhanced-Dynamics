@@ -158,6 +158,17 @@ Known limit of this step: the decals cover the whole barrio from the start (abou
 
 Test: `demos/tests/buenosAiresGame.test.js` (`npm run test:demos`).
 
+## Who is who, enemies and friends (marcas.js)
+
+A dot over each head, a WeedJS decoration (the lamps' halo frame, added after the light: no shade or night darkens it):
+red for the enemies (every officer, and a civilian while it fights the player), green for the allies. No civilian is
+armed (`ARMED_SHARE` 0). The police carry pistols, rifles and shotguns by stars (no bazooka, flamethrower nor molotov)
+and from 4 stars throw grenades now and then (their blasts spare the town). When allies stand between an officer and
+the player, the officer shoots the ally in its way.
+
+An ally that sees a civilian fighting the player runs at it (three at most to each) and hits it up close: the butt of
+an AK-47, M16 or shotgun, else its fists (`DEFENDER`), in either mode. Dying, the player comes back with no stars.
+
 ## The shop and the allies (tienda.js, aliados.js)
 
 A roguelite: each life starts bare-handed, and dying keeps only the money. After the death the shop opens (HTML over

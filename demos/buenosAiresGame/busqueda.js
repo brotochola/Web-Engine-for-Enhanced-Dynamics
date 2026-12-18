@@ -177,7 +177,9 @@ export function setStars(stars) {
 /** The player did something the police care about (WANTED_FOR): a crime or an officer down, and the stars with it. */
 export function wanted(kind) {
   const p = partida();
-  if (p < 0) return;
+  // Dead or in the shop, nothing counts (facu, 2026-12-18: a new life starts with no stars): a burning man dying now
+  // is not held against the next life.
+  if (p < 0 || PartidaState.health[p] <= 0 || PartidaState.shop[p] === 1) return;
   if (kind === WANTED_FOR.CIVILIAN || kind === WANTED_FOR.CAR) PartidaState.crimes[p] = Math.min(65535, PartidaState.crimes[p] + 1);
   else if (kind === WANTED_FOR.OFFICER || kind === WANTED_FOR.PATROL_CAR) {
     PartidaState.copKills[p] = Math.min(65535, PartidaState.copKills[p] + 1);
@@ -258,4 +260,8 @@ export function startOver() {
   PartidaState.health[p] = 1;
   setStars(0);
   PartidaState.unseenMs[p] = 0;
+  PartidaState.waveOn[p] = 0;
+  PartidaState.waveOfficers[p] = 0;
+  PartidaState.wavePatrols[p] = 0;
+  PartidaState.waveAtMs[p] = 0;
 }
