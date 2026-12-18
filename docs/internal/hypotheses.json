@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-17",
+  "updated": "2026-12-18",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -32434,12 +32434,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2966"
+      ],
       "result": "",
       "id": "N-696",
       "kind": "refactor",
       "area": "build",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "F4's rest: the GPU particle shaders' inline layout numbers (offsets and shifts written as numbers in gpuParticle.vert.glsl and gpuParticle.wgsl) and the JS variant builders that match those lines, from gpuParticleLayout.js through the shader chunk as HAS_/DRAW_ are",
       "aliases": [
         "F4 rest",
@@ -59805,6 +59807,18 @@
         "a4e1673e",
         "80b9eb73",
         "704f5b85"
+      ]
+    },
+    {
+      "id": "R-2966",
+      "date": "2026-12-18",
+      "time": "13:48",
+      "timeFrom": "recorded",
+      "title": "N-696: the particle shaders' layout numbers come from gpuParticleLayout.js through the chunk, variants too; byte-identical pictures",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** N-696 (F4's rest), commit 8bdb473e on main. The particle chunk (shaderChunks.js particleConstants: gpuParticleConstants.glsl / .wgsl) now writes every number of gpuParticleLayout.js the two particle shaders wrote by hand: GPU_FLAG (FLAG_), GPU_FLOOR (FLOOR_), GPU_FLIGHT (FLIGHT_), GPU_FRAME_MS and GPU_RECIPE_UNIT (FRAME_MS, LIFE_MS, SPAN_PX), the particle's word (WORD_INDEX_BITS, WORD_INDEX_MASK) and WebGL's texture rows (WORD_ROW_, RECIPE_ROW_, RECIPE_TEXELS, ENDS_WORDS/END_F/ROW_, LANDING_ROW_, SLOTS_ROW_), 84 constants beside HAS_/DRAW_. Each in the type its uses take: GLSL uint, int (gl_InstanceID's and a call's row, the ends' x2, the Newton steps) or float (16.67 stays the literal 16.67); WGSL's ints and floats abstract, so every use types as its literal did. The variant builders match the new lines and insert the same names: gpuParticleLandings.js (landing pass and stamps: FRAME_MS, LANDING_ROW_*, SLOTS_ROW_*, WORD_ROW_*, FLAG_DECAL_MULTIPLIES; the fresh bit from its own FRESH), gpuParticleDepth.js (FLAG_UNSHADED), gpuParticleLights.js (the frames line, DRAW_LIGHT). The frames' read is now (bits & FLAG_FRAMES_MASK) >> FLAG_FRAMES_SHIFT, as the JS reads it (the same bits for every word). Left by hand, because the JS that packs them writes them by hand too: the eases' shifts and 4-bit width (PARTICLE_EASE_SHIFT is particleTween.js's, whose imports pull utils.js and gameObject.js; a chunk should not), the HAS bits over frame 0 (>> 16, & 65535), the frame ids' halves, the anim lookup's 64 a row (gpuParticleBatch.js), the hash, -1e-6 and 2^23 in the flight and landing pass, and the recipe's texel offsets in GLSL (recipe + ivec2(k, 0): the WGSL struct's field order; the run-as-JS tests check which vec4 each case reads). Tests: packedWordCopies.test.js holds the chunk's constants to the layout (shaderConstants, a new reader in tests/helpers/packedWord.mjs) and finds none of those numbers written by hand in either shader or any of their 12 variant texts; the shader runner reads int and float constants. test:node 5081 pass, test:demos 227 pass. Smoke, installed Chrome, GTX 1650: all 11 GPU particle program texts (colour, snapped, landing, stamp, light, solid, soft, places, unshaded x2, after the light) compile and link on WebGL2 (ANGLE D3D11) and compile with no message on WebGPU (Dawn, nvidia turing); compareCaptures --vs HEAD byte-identical (0 of 921 600 pixels) on WebGL and WebGPU for UnshadedParticleDepthScene and LandingDecalsScene (together=1 again=100000 drops=4000: the landing pass, the stamps and the decals); BulletStormScene3W draws its streaks on both, no page error. No run-time change: constants fold where literals were.",
+      "commits": [
+        "8bdb473e"
       ]
     }
   ],

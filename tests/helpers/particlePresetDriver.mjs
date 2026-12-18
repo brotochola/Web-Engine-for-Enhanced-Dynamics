@@ -76,14 +76,14 @@ BulletPool.initialize(BULLETS);
 BulletPool.initializeFreeList(bulletFreeList.buffer, bulletTop.buffer);
 // DX-GPUBULLETS: the driver frees its bullets as the misc worker does, each end told in a table of ends.
 BulletPool._ends = bindBulletEnds(createBulletEnds(BULLETS));
-// E-542: the sound's slots and Predator's bus, and a camera over the shots (play's spatial path: pan and falloff).
+// E-542: the sound's slots and Predator's channel, and a camera over the shots (play's spatial path: pan and falloff).
 SoundManager.setEnabled(true);
 SoundManager.initializeSlotSAB({
   sab: new SharedArrayBuffer((SoundManager.HEADER_SIZE + SOUND_SLOTS * SoundManager.SLOT_SIZE) * 4),
   maxSlots: SOUND_SLOTS,
 });
 SoundManager.configureChannels({ sfx: { volume: 1, pan: 0, maxVoices: 32 } });
-// AU-2: the shot as Predator declares it (bus, volume, pitch range).
+// AU-2: the shot as Predator declares it (channel, volume, pitch range).
 SoundTable.build(
   [{ name: 'ametralladora_disparo', volume: 0.33, pitchLo: 0.9, pitchHi: 1.1, loop: 0 }],
   [SoundManager._resolveChannel('sfx')],
@@ -246,7 +246,7 @@ function literalHit(s) {
   sink += Flash.spawnIndex({ x: PX[s], y: PY[s], lifespan: 18, color: 0xffaa00, radius: RADIUS[s], glow: GLOW[s] });
 }
 
-/** The worklet's part: every sound slot ends (play() reclaims them from its bus list). */
+/** The worklet's part: every sound slot ends (play() reclaims them from its channel's voice list). */
 function endSounds() {
   const i32 = SoundManager._i32;
   for (let s = 0; s < SOUND_SLOTS; s++) Atomics.store(i32, SoundManager.HEADER_SIZE + s * SoundManager.SLOT_SIZE, SoundManager.STATE_FREE);

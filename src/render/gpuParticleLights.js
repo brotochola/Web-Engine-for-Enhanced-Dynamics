@@ -8,7 +8,7 @@
  * alive does not draw (gpuParticleBatch.js).
  */
 import { requireMarks } from './shaderEdit.js';
-import { GPU_DRAW, GPU_LIGHT_MOST_PX } from '../util/gpuParticleLayout.js';
+import { GPU_LIGHT_MOST_PX } from '../util/gpuParticleLayout.js';
 
 const VERTEX = 'the particles\' lights need the GPU particles\' vertex shader';
 const WGSL = 'the particles\' lights need the GPU particles\' WGSL';
@@ -16,8 +16,8 @@ const WGSL = 'the particles\' lights need the GPU particles\' WGSL';
 /** Where a call's look is read, and where a particle's picture starts. */
 const LOOK_GLSL = '  uvec4 look = texelFetch(uRecipes, recipe + ivec2(4, 0), 0);';
 const LOOK_WGSL = '  let look = uRecipes[call].look;';
-const PICTURE_GLSL = '  uint frames = ((bits >> 27u) & 7u) + 1u;';
-const PICTURE_WGSL = '  let frames = ((bits >> 27u) & 7u) + 1u;';
+const PICTURE_GLSL = '  uint frames = ((bits & FLAG_FRAMES_MASK) >> FLAG_FRAMES_SHIFT) + 1u;';
+const PICTURE_WGSL = '  let frames = ((bits & FLAG_FRAMES_MASK) >> FLAG_FRAMES_SHIFT) + 1u;';
 
 /** gpuParticle.vert.glsl up to where a particle's picture starts; then the pool of its light. */
 export function particleLightVertex(source) {
@@ -28,7 +28,7 @@ export function particleLightVertex(source) {
 ${source.slice(look + LOOK_GLSL.length, source.indexOf(PICTURE_GLSL))}  // Its light's radius: gpuLightBits of the least and the most of the call's, over the tints.
   float least = float(look.x >> 24u) / 255.0;
   float most = float(look.y >> 24u) / 255.0;
-  float radius = mix(least * least, most * most, draw(base, ${GPU_DRAW.LIGHT}u)) * ${GPU_LIGHT_MOST_PX}.0;
+  float radius = mix(least * least, most * most, draw(base, DRAW_LIGHT)) * ${GPU_LIGHT_MOST_PX}.0;
   vLocal = aQuad * 2.0 - 1.0;
   vec2 world = vec2(x, y - z * uGpuParticles.z) + vLocal * vec2(radius, radius * uTowardsCamera.z);
   vec3 clip = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(world, 1.0);
@@ -68,7 +68,7 @@ export function particleLightWgsl(source) {
   if (look.y < 0x1000000u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); return out; }
 ${source.slice(look + LOOK_WGSL.length, source.indexOf(PICTURE_WGSL))}  let least = f32(look.x >> 24u) / 255.0;
   let most = f32(look.y >> 24u) / 255.0;
-  let radius = mix(least * least, most * most, draw(base, ${GPU_DRAW.LIGHT}u)) * ${GPU_LIGHT_MOST_PX}.0;
+  let radius = mix(least * least, most * most, draw(base, DRAW_LIGHT)) * ${GPU_LIGHT_MOST_PX}.0;
   out.vLocal = aQuad * 2.0 - 1.0;
   let world = vec2<f32>(x, y - z * uniforms.uGpuParticles.z) + out.vLocal * vec2<f32>(radius, radius * uniforms.uTowardsCamera.z);
   let mvp = globalUniforms.uProjectionMatrix * globalUniforms.uWorldTransformMatrix * localUniforms.uTransformMatrix;

@@ -9,14 +9,13 @@ import assert from 'node:assert/strict';
 
 import {
   GPU_DRAW, GPU_FLAG, GPU_FLOOR, GPU_FRAME_MS, GPU_MAX_FRAMES, GPU_REC, GPU_RECIPE, GPU_RECIPE_HAS, GPU_RECIPE_HAS_MORE,
-  GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_TEXELS, GPU_RECIPE_UNIT, GPU_RECIPE_WORDS, GPU_RECORD_FLOATS, GPU_WORD_INDEX_BITS,
+  GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_UNIT, GPU_RECIPE_WORDS, GPU_RECORD_FLOATS, GPU_WORD_INDEX_BITS,
   GPU_WORD_ROW_SHIFT,
 } from '../../src/util/gpuParticleLayout.js';
 import { gpuParticleRecords } from '../../src/util/gpuParticleRecord.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { halfValue, particleShader } from '../helpers/gpuParticleShaderRun.mjs';
-import { bitReads } from '../helpers/packedWord.mjs';
 import { evaluateGpuParticle } from '../reference/gpuParticleEval.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -264,23 +263,9 @@ test('both shaders hold the layout\'s numbers', () => {
     for (const [key, k] of Object.entries(GPU_DRAW)) assert.equal(constants[`DRAW_${key}`], k, `${name}: DRAW_${key}`);
     assert.equal(constants.HAS_MORE, GPU_RECIPE_HAS_MORE, name);
     for (const [key, bit] of Object.entries(HAS)) assert.equal(constants[`HAS_${key}`], bit, `${name}: HAS_${key}`);
-
-    const has = (text) => assert.ok(source.includes(text), `${name}: ${text}`);
-    has(`particle >> ${GPU_WORD_INDEX_BITS}u`);
-    has(`particle & ${(1 << GPU_WORD_INDEX_BITS) - 1}u`);
-    has(`spans.x * ${SPAN_PX}.0 * steps.x`);
-    has(`spans.y * ${SPAN_PX}.0 * steps.y`);
-    has(`drawIn(base, when.z, DRAW_LIFE) * ${LIFE_MS}.0;`);
-    has(`max(drawIn(base, when.w, DRAW_DELAY), 0.0) * ${LIFE_MS}.0;`);
-    const field = (mask, shift) => mask * 2 ** shift;
-    assert.deepEqual(bitReads(source, 'spans'), [
-      field(GPU_FLOOR.MAX_BOUNCES, GPU_FLOOR.BOUNCES_SHIFT), field(GPU_FLOOR.SHARE_MASK, GPU_FLOOR.FRICTION_SHIFT),
-      field(GPU_FLOOR.SHARE_MASK, GPU_FLOOR.BOUNCINESS_SHIFT),
-    ], `${name}: the bounces' spans`);
+    // N-696: the rest of the layout's numbers come in by the same chunk (packedWordCopies.test.js holds them to it).
   }
   const glsl = readEngineShader('gpuParticle.vert.glsl');
-  assert.ok(glsl.includes(`ivec2(gl_InstanceID & ${(1 << GPU_WORD_ROW_SHIFT) - 1}, gl_InstanceID >> ${GPU_WORD_ROW_SHIFT})`), 'the words\' texture rows');
-  assert.ok(glsl.includes(`ivec2((call & ${(1 << GPU_RECIPE_ROW_SHIFT) - 1}) * ${GPU_RECIPE_TEXELS}, call >> ${GPU_RECIPE_ROW_SHIFT})`), 'the recipes\'');
   assert.match(glsl, /^in vec2 aQuad;/m);
   assert.equal(glsl.match(/^in /gm).length, 1, 'the corner is the only attribute');
   const wgsl = readEngineShader('gpuParticle.wgsl');

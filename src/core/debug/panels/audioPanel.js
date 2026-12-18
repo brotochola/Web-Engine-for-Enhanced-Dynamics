@@ -8,7 +8,7 @@ import { DebugPanel } from '../ui/debugPanel.js';
 const HISTORY = 150;
 const DB_FLOOR = -60;
 const CLIP_HOLD_MS = 1000;
-const BUS_ACCENTS = ['#38bdf8', '#a78bfa', '#22d3ee', '#fb923c', '#f472b6', '#4ade80', '#fbbf24', '#94a3b8'];
+const CHANNEL_ACCENTS = ['#38bdf8', '#a78bfa', '#22d3ee', '#fb923c', '#f472b6', '#4ade80', '#fbbf24', '#94a3b8'];
 
 function linToDb(lin) {
   if (!(lin > 0)) return DB_FLOOR;
@@ -89,10 +89,10 @@ export class AudioPanel extends DebugPanel {
     this._clipUntil = 0;
     this._gctx = null;
     this._channelRev = -1;
-    this._busStrips = [];
-    this._busCounts = new Map();
-    this._busLines = new Map();
-    this._assetBus = new Map();
+    this._channelStrips = [];
+    this._channelCounts = new Map();
+    this._channelLines = new Map();
+    this._assetChannel = new Map();
   }
 
   create() {
@@ -125,8 +125,8 @@ export class AudioPanel extends DebugPanel {
     );
     root.appendChild(bar);
 
-    this.elements.busRow = elem('div', 'debug-ui-audio-buses');
-    root.appendChild(this.elements.busRow);
+    this.elements.channelRow = elem('div', 'debug-ui-audio-channels');
+    root.appendChild(this.elements.channelRow);
 
     const columns = elem('div', 'debug-ui-audio-columns');
     columns.append(this._voiceCard(), this._assetCard(), this._outputCard());
@@ -238,7 +238,7 @@ export class AudioPanel extends DebugPanel {
       this._recacheAssets();
     }
     this._syncVoices();
-    this._syncBuses(metrics);
+    this._syncChannels(metrics);
     this._syncAssets();
   }
 
@@ -424,35 +424,35 @@ export class AudioPanel extends DebugPanel {
     return dur > 0 ? clock + ' / ' + fmtSpan(dur, precise) : clock;
   }
 
-  _syncBuses(metrics) {
+  _syncChannels(metrics) {
     const rev = SoundManager.getChannelRevision();
     if (rev !== this._channelRev) {
       this._channelRev = rev;
-      this._rebuildBuses();
+      this._rebuildChannels();
     }
-    for (let i = 0; i < this._busStrips.length; i++) {
-      this._patchBus(this._busStrips[i], metrics);
+    for (let i = 0; i < this._channelStrips.length; i++) {
+      this._patchChannel(this._channelStrips[i], metrics);
     }
   }
 
-  _rebuildBuses() {
-    const row = this.elements.busRow;
+  _rebuildChannels() {
+    const row = this.elements.channelRow;
     row.textContent = '';
-    this._busStrips.length = 0;
+    this._channelStrips.length = 0;
     const names = SoundManager.listChannels();
     for (let i = 0; i < names.length; i++) {
-      const strip = this._createBusStrip(names[i], i);
-      this._busStrips.push(strip);
+      const strip = this._createChannelStrip(names[i], i);
+      this._channelStrips.push(strip);
       row.appendChild(strip.root);
     }
     const master = this._createMasterStrip();
-    this._busStrips.push(master);
+    this._channelStrips.push(master);
     row.appendChild(master.root);
   }
 
-  _createBusStrip(name, index) {
+  _createChannelStrip(name, index) {
     const root = elem('div', 'debug-ui-audio-strip');
-    root.style.setProperty('--bus-accent', BUS_ACCENTS[index % BUS_ACCENTS.length]);
+    root.style.setProperty('--channel-accent', CHANNEL_ACCENTS[index % CHANNEL_ACCENTS.length]);
 
     const head = elem('div', 'debug-ui-audio-strip-head');
     const title = elem('div', 'debug-ui-audio-strip-name', name);
@@ -493,8 +493,8 @@ export class AudioPanel extends DebugPanel {
     panRow.append(panL, pan, panR);
 
     const mute = createButton('Mute', '', () => {
-      const bus = SoundManager.channel(name);
-      bus.muted = !bus.muted;
+      const channel = SoundManager.channel(name);
+      channel.muted = !channel.muted;
     });
     mute.title = 'Mute';
     const trim = elem('div', 'debug-ui-audio-strip-trim');
@@ -504,7 +504,7 @@ export class AudioPanel extends DebugPanel {
 
   _createMasterStrip() {
     const root = elem('div', 'debug-ui-audio-strip debug-ui-audio-strip-master');
-    root.style.setProperty('--bus-accent', '#e2e8f0');
+    root.style.setProperty('--channel-accent', '#e2e8f0');
 
     const head = elem('div', 'debug-ui-audio-strip-head');
     const title = elem('div', 'debug-ui-audio-strip-name', 'Master');
@@ -560,7 +560,7 @@ export class AudioPanel extends DebugPanel {
     input.addEventListener('input', () => write(input.value | 0));
   }
 
-  _patchBus(strip, metrics) {
+  _patchChannel(strip, metrics) {
     if (strip.master) {
       this._pullRange(strip.fader, strip.pct, metrics.masterVolume || 0, false);
       this._pullRange(strip.pan, null, metrics.mixGain || 0, false);
@@ -569,16 +569,16 @@ export class AudioPanel extends DebugPanel {
       setText(strip.trim, fmtTrim(SoundManager.getMasterReduction()));
       return;
     }
-    const bus = SoundManager.channel(strip.name);
-    this._pullRange(strip.fader, strip.pct, bus.volume, false);
+    const channel = SoundManager.channel(strip.name);
+    this._pullRange(strip.fader, strip.pct, channel.volume, false);
     if (!strip.pan._drag) {
-      const panPct = (bus.pan * 100 + (bus.pan >= 0 ? 0.5 : -0.5)) | 0;
+      const panPct = (channel.pan * 100 + (channel.pan >= 0 ? 0.5 : -0.5)) | 0;
       if ((strip.pan.value | 0) !== panPct) strip.pan.value = String(panPct);
     }
-    strip.mute.classList.toggle('active', bus.muted);
-    const n = this._busCounts.get(strip.index) | 0;
+    strip.mute.classList.toggle('active', channel.muted);
+    const n = this._channelCounts.get(strip.index) | 0;
     setText(strip.count, n + ' playing');
-    const live = this._busLines.get(strip.index);
+    const live = this._channelLines.get(strip.index);
     for (let i = 0; i < strip.lines.length; i++) {
       const line = strip.lines[i];
       const voice = live && live[i];
@@ -596,7 +596,7 @@ export class AudioPanel extends DebugPanel {
       setText(line.name, voice.name);
       setText(line.time, this._fmtVoiceTime(voice));
     }
-    setText(strip.trim, fmtTrim(bus.reduction));
+    setText(strip.trim, fmtTrim(channel.reduction));
   }
 
   _pullRange(input, label, linear, signed) {
@@ -611,22 +611,22 @@ export class AudioPanel extends DebugPanel {
   _syncVoices() {
     const voices = SoundManager.readPlayingVoices(this._voices);
     const counts = this._useCount;
-    const buses = this._busCounts;
+    const channels = this._channelCounts;
     counts.clear();
-    buses.clear();
-    this._busLines.clear();
-    this._assetBus.clear();
+    channels.clear();
+    this._channelLines.clear();
+    this._assetChannel.clear();
     for (let i = 0; i < voices.length; i++) {
       const voice = voices[i];
       const id = voice.audioId;
       counts.set(id, (counts.get(id) | 0) + 1);
-      if (!this._assetBus.has(id)) this._assetBus.set(id, voice.channelName || '—');
-      const bus = voice.channel | 0;
-      buses.set(bus, (buses.get(bus) | 0) + 1);
-      let lines = this._busLines.get(bus);
+      if (!this._assetChannel.has(id)) this._assetChannel.set(id, voice.channelName || '—');
+      const channel = voice.channel | 0;
+      channels.set(channel, (channels.get(channel) | 0) + 1);
+      let lines = this._channelLines.get(channel);
       if (!lines) {
         lines = [];
-        this._busLines.set(bus, lines);
+        this._channelLines.set(channel, lines);
       }
       if (lines.length < 2) lines.push(voice);
     }
@@ -656,7 +656,7 @@ export class AudioPanel extends DebugPanel {
     const root = elem('div', 'debug-ui-audio-row debug-ui-audio-voice');
     const slot = document.createElement('span');
     const name = elem('span', 'debug-ui-audio-name');
-    const bus = document.createElement('span');
+    const channel = document.createElement('span');
     const vol = document.createElement('span');
     const progress = this._bar();
     const loop = document.createElement('span');
@@ -666,14 +666,14 @@ export class AudioPanel extends DebugPanel {
       SoundManager._playAsset(play._name, play._volume, pitch, play._loop, play._channel);
     });
     const stop = createButton('Stop', '', () => SoundManager.stopVoice(SoundManager._voiceOfSlot(stop._slot)));
-    root.append(slot, name, bus, vol, progress.root, loop, play, stop);
-    return { root, slot, name, bus, vol, progress, loop, play, stop };
+    root.append(slot, name, channel, vol, progress.root, loop, play, stop);
+    return { root, slot, name, channel, vol, progress, loop, play, stop };
   }
 
   _patchVoice(row, voice, index) {
     setText(row.slot, String(index + 1));
     setText(row.name, voice.name);
-    setText(row.bus, voice.channelName || '—');
+    setText(row.channel, voice.channelName || '—');
     const vol = voice.volume > 0 ? voice.volume : 0;
     setText(row.vol, vol.toFixed(2));
     const len = this._lenById.get(voice.audioId) | 0;
@@ -765,7 +765,7 @@ export class AudioPanel extends DebugPanel {
     setText(row.index, String(index + 1));
     setText(row.name, asset.name);
     row.name.title = asset.error ? asset.src + '\n' + asset.error : asset.src || '';
-    setText(row.channel, this._assetBus.get(asset.id) || '—');
+    setText(row.channel, this._assetChannel.get(asset.id) || '—');
     setText(row.size, asset.bytes > 0 ? formatBytes(asset.bytes) : '—');
     setText(row.state, asset.state);
     row.state.classList.toggle('is-ready', asset.state === 'ready');
@@ -774,8 +774,8 @@ export class AudioPanel extends DebugPanel {
     row.state.title = asset.error || '';
     row.play.disabled = asset.state !== 'ready';
     row.play._name = asset.name;
-    const bus = this._assetBus.get(asset.id);
-    row.play._channel = bus && bus !== '—' ? bus : '';
+    const channel = this._assetChannel.get(asset.id);
+    row.play._channel = channel && channel !== '—' ? channel : '';
     row.stop._name = asset.name;
   }
 

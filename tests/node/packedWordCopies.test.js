@@ -5,12 +5,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { bitReads, cDefines, shaderFunction } from '../helpers/packedWord.mjs';
+import { bitReads, cDefines, shaderConstants, shaderFunction } from '../helpers/packedWord.mjs';
 import { ANIM_LOOP, ANIM_START_MASK } from '../reference/animRecord.mjs';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 import { CAST_VIEW } from '../../src/components/shadowCaster.js';
 import { ANIM_CLIP_MAX, ANIM_PIECE, ANIM_RECORD } from '../../src/render/animRecord.js';
 import { FACE_INNER_Z_SHIFT, FACE_Z_HEIGHT_MAX_CODE, faceFragmentGlsl, faceMapWgsl } from '../../src/render/faceMap.js';
+import { unshadedParticleVertex, unshadedParticleWgsl, withoutUnshadedVertex, withoutUnshadedWgsl } from '../../src/render/gpuParticleDepth.js';
+import { landingVertex, landingWgsl, stampVertex, stampWgsl } from '../../src/render/gpuParticleLandings.js';
+import { particleLightVertex, particleLightWgsl } from '../../src/render/gpuParticleLights.js';
 import { GBUF_FLAGS, GBUF_FLAGS_SHIFT, GBUF_ID_MASK, GBUF_MAX_BANDS, GBUF_SELF_SHIFT, GBUF_UNSHADED_BIT, gbufEntityId } from '../../src/render/gbufWord.js';
 import * as pack from '../../src/render/gpuPackClient.js';
 import * as queue from '../../src/render/gpuQueueLayout.js';
@@ -20,7 +23,8 @@ import { ROW_LAYER_SHIFT, spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl
 import { CASTER_ID_GLSL, CASTER_ID_WGSL, MAP_TEXEL_WGSL, sunMapVertex, sunMapWgsl } from '../../src/render/sunShadowMap.js';
 import { CLOCK_MASK } from '../../src/util/animationClock.js';
 import {
-  GPU_CALL_PARTICLES, GPU_DRAW, GPU_FLAG, GPU_FLOOR, GPU_RECIPE_HAS, GPU_RECIPE_HAS_MORE, GPU_WORD_INDEX_BITS,
+  GPU_CALL_PARTICLES, GPU_DRAW, GPU_ENDS, GPU_FLAG, GPU_FLIGHT, GPU_FLOOR, GPU_FRAME_MS, GPU_LANDING_TABLE, GPU_RECIPE_HAS,
+  GPU_RECIPE_HAS_MORE, GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_TEXELS, GPU_RECIPE_UNIT, GPU_WORD_INDEX_BITS, GPU_WORD_ROW_SHIFT,
 } from '../../src/util/gpuParticleLayout.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
 import { MAX_PIECE_LAYERS } from '../../src/util/sceneLoadLimits.js';
@@ -126,47 +130,60 @@ test('the G-buffer word: every read in the passes is one of its fields', () => {
   assert.ok(bitReads(wgsl, 'faceHeight').includes(FACE_Z_HEIGHT_MAX_CODE) && FACE_Z_HEIGHT_MAX_CODE === 2 ** FACE_INNER_Z_SHIFT - 1);
 });
 
-test('a GPU particle\'s eases and flags, in GLSL and in WGSL', () => {
-  const fields = [...Object.values(PARTICLE_EASE_SHIFT).map((shift) => at(15, shift)), GPU_FLAG.HEIGHTED, GPU_FLAG.FLIP_X, GPU_FLAG.FLIP_Y, GPU_FLAG.FRAMES_MASK];
+test('a GPU particle\'s eases, in GLSL and in WGSL', () => {
+  // Written by hand: PARTICLE_EASE_SHIFT is particleTween.js's, whose imports a shader chunk does not take in, and the
+  // eases' 4 bits are written by hand in the JS that packs them too (gpuEffect.js).
+  const eases = Object.values(PARTICLE_EASE_SHIFT).map((shift) => at(15, shift));
   for (const name of ['gpuParticle.vert.glsl', 'gpuParticle.wgsl']) {
     const source = readEngineShader(name);
     // rgbOf's `bits` is a tint.
     const main = source.slice(source.search(/void main\(|@vertex/));
-    assert.deepEqual(bitReads(main, 'bits'), [...fields].sort((a, b) => a - b), name);
+    assert.deepEqual(bitReads(main, 'bits'), [...eases].sort((a, b) => a - b), name);
   }
 });
 
-test('a GPU particle\'s recipe: the bits a call has and the draws a particle takes, in GLSL and in WGSL', () => {
-  // Each shader's `HAS_X = 2u` and `DRAW_X = 11u` are the layout's: the shaders and gpuParticleRecord.js draw the same numbers.
-  const constants = (source, prefix) => Object.fromEntries(
-    [...source.matchAll(new RegExp(`\\b${prefix}_([A-Z0-9_]+) = (\\d+)u`, 'g'))].map(([, name, value]) => [name, Number(value)]),
-  );
-  // F4: both take them from gpuParticleLayout.js through a chunk (shaderChunks.js), every draw, the light pass's LIGHT too.
+test('a GPU particle\'s layout: the constants both shaders take from gpuParticleLayout.js', () => {
+  // F4, N-696: a chunk (shaderChunks.js particleConstants) writes them into both, so the shaders, the variants made of
+  // them and gpuParticleRecord.js draw and move the same numbers.
+  const prefixed = (prefix, object) => Object.fromEntries(Object.entries(object).map(([k, v]) => [`${prefix}${k}`, v >>> 0 === v || v < 0 ? v >>> 0 : v]));
+  const rowMask = (shift) => 2 ** shift - 1;
+  const layout = {
+    ...prefixed('HAS_', GPU_RECIPE_HAS), HAS_MORE: GPU_RECIPE_HAS_MORE, ...prefixed('DRAW_', GPU_DRAW), ...prefixed('FLAG_', GPU_FLAG),
+    ...prefixed('FLOOR_', GPU_FLOOR), ...prefixed('FLIGHT_', GPU_FLIGHT), ...GPU_RECIPE_UNIT, FRAME_MS: GPU_FRAME_MS,
+    WORD_INDEX_BITS: GPU_WORD_INDEX_BITS, WORD_INDEX_MASK: GPU_CALL_PARTICLES - 1,
+    WORD_ROW_SHIFT: GPU_WORD_ROW_SHIFT, WORD_ROW_MASK: rowMask(GPU_WORD_ROW_SHIFT),
+    RECIPE_ROW_SHIFT: GPU_RECIPE_ROW_SHIFT, RECIPE_ROW_MASK: rowMask(GPU_RECIPE_ROW_SHIFT), RECIPE_TEXELS: GPU_RECIPE_TEXELS,
+    ENDS_WORDS: GPU_ENDS.WORDS, ENDS_END_F: GPU_ENDS.END_F, ENDS_ROW_SHIFT: GPU_ENDS.ROW_SHIFT, ENDS_ROW_MASK: rowMask(GPU_ENDS.ROW_SHIFT),
+    LANDING_ROW_SHIFT: GPU_LANDING_TABLE.ROW_SHIFT, LANDING_ROW_MASK: rowMask(GPU_LANDING_TABLE.ROW_SHIFT),
+    SLOTS_ROW_SHIFT: GPU_LANDING_TABLE.SLOTS_ROW_SHIFT, SLOTS_ROW_MASK: rowMask(GPU_LANDING_TABLE.SLOTS_ROW_SHIFT),
+  };
   for (const name of ['gpuParticle.vert.glsl', 'gpuParticle.wgsl']) {
-    const source = readEngineShader(name);
-    const { MORE, ...bits } = constants(source, 'HAS');
-    assert.ok(Object.keys(bits).length >= 8, `${name} has its bits`);
-    assert.deepEqual(bits, Object.fromEntries(Object.keys(bits).map((bit) => [bit, GPU_RECIPE_HAS[bit]])), `${name}: HAS`);
-    assert.equal(MORE, GPU_RECIPE_HAS_MORE, `${name}: the bits whose fields are in the sixth texel`);
-    assert.deepEqual(constants(source, 'DRAW'), { ...GPU_DRAW }, `${name}: DRAW`);
+    assert.deepEqual(shaderConstants(readEngineShader(name)), layout, name);
   }
 });
 
-test('a GPU particle\'s floor, its bounce draws and its word, in GLSL and in WGSL', () => {
-  const floor = [
-    GPU_FLOOR.FADE_MASK, at(GPU_FLOOR.MAX_BOUNCES, GPU_FLOOR.BOUNCES_SHIFT), at(GPU_FLOOR.SHARE_MASK, GPU_FLOOR.FRICTION_SHIFT),
-    GPU_FLOOR.STAY, at(GPU_FLOOR.SHARE_MASK, GPU_FLOOR.BOUNCINESS_SHIFT), GPU_FLOOR.DESPAWN >>> 0,
-  ];
-  // What the bounces' draws add to it: the same three fields.
-  const draws = [floor[1], floor[2], floor[4]];
-  // A particle's word: its index in its call, and its call's row over it.
-  const word = [GPU_CALL_PARTICLES - 1, at(2 ** (32 - GPU_WORD_INDEX_BITS) - 1, GPU_WORD_INDEX_BITS)];
-  const ascending = (masks) => [...masks].sort((a, b) => a - b);
-  for (const name of ['gpuParticle.vert.glsl', 'gpuParticle.wgsl']) {
-    const source = readEngineShader(name);
-    assert.deepEqual(bitReads(source, 'floorBits'), ascending(floor), `${name}: the floor word`);
-    assert.deepEqual(bitReads(source, 'spans'), ascending(draws), `${name}: what the bounces' draws add to it`);
-    assert.deepEqual(bitReads(source, 'particle'), ascending(word), `${name}: the particle's word`);
+test('a GPU particle\'s shaders and their variants write none of the layout\'s numbers by hand', () => {
+  // The files as written (the chunk not in), and what the variants put in them. Left by hand, as the JS has them: the
+  // eases' shifts (above), the HAS bits' and the first frame's halves of their word, the frame ids' halves, the hash's.
+  const glsl = read('src/shaders/gpuParticle.vert.glsl');
+  const wgsl = read('src/shaders/gpuParticle.wgsl');
+  const fragment = readEngineShader('decalStamp.frag.glsl');
+  const fragmentWgsl = readEngineShader('decalStampFrag.wgsl');
+  const texts = {
+    glsl, wgsl, landing: landingVertex(glsl), landingWgsl: landingWgsl(wgsl), stamp: stampVertex(glsl, fragment),
+    stampWgsl: stampWgsl(wgsl, fragmentWgsl).slice(0, -fragmentWgsl.length), light: particleLightVertex(glsl),
+    lightWgsl: particleLightWgsl(wgsl), unshaded: unshadedParticleVertex(glsl, true), unshadedWgsl: unshadedParticleWgsl(wgsl, true),
+    afterLight: withoutUnshadedVertex(glsl), afterLightWgsl: withoutUnshadedWgsl(wgsl),
+  };
+  const numbers = /\b(?:16\.67|16\.0|100\.0|1e-5|1e9|0\.0001|2\.0002|0\.050005)\b|& (?:127|1023|2047|4095)u?\b|\* 9\b/;
+  for (const [name, text] of Object.entries(texts)) {
+    const code = text.replace(/\/\/[^\n]*/g, '');
+    assert.equal(numbers.exec(code)?.[0], undefined, `${name}: a number of the layout's written by hand`);
+    for (const word of ['floorBits', 'spans', 'particle', 'gl_InstanceID', 'call', 'streaks.y', 'landingSlot', 'tableSlot', 'stampSlot', 'stampAt']) {
+      assert.deepEqual(bitReads(code, word), [], `${name}: ${word}'s bits by hand`);
+    }
+    const main = code.slice(code.search(/void main\(|@vertex/));
+    for (const read of bitReads(main, 'bits')) assert.ok(Object.values(PARTICLE_EASE_SHIFT).some((shift) => read === at(15, shift)), `${name}: bits & ${read}`);
   }
 });
 
