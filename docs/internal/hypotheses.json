@@ -24434,7 +24434,8 @@
         "R-2950",
         "R-2959",
         "R-2960",
-        "R-2961"
+        "R-2961",
+        "R-2967"
       ]
     },
     {
@@ -59820,6 +59821,15 @@
       "commits": [
         "8bdb473e"
       ]
+    },
+    {
+      "id": "R-2967",
+      "date": "2026-12-18",
+      "time": "14:38",
+      "timeFrom": "recorded",
+      "title": "F10 3b: the audio internals say channel, as the API does",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** F10 3b's sweep, merged 2026-12-18 (4ff19893, merge f66752ee): the audio code's internals say channel, as its public API has since R-2816 (a sound's `channel` key, `audio.channels`, `SoundManager.channel(name)`, `AudioChannel`). One mechanical commit, no behaviour change: 26 files, 501 lines in and 493 out (comments, private names and locals in soundManager.js, the mixer worklet audioMixerProcessor.js, the audio debug panel and its CSS, soundTable.js, wordLock.js, and the tests and bench tools that name them; audioSlotMicrobench's variant `buslist` is now `channellist`). No message key between the page and the worklet said bus. The guide keeps its one sentence that explains the word. The choice was API_PROPOSALS_2026-12.md 3b's recommendation A (channel everywhere), delegated by the owner on 2026-12-17; section 3b is marked done. Checked by npm run test:node and test:demos on main after the merge."
     }
   ],
   "leads": [
