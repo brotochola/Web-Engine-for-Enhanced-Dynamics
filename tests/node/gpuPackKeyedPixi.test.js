@@ -465,8 +465,8 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   await quietly(() => bindPixi(px, scene, backend === 'webgpu'));
   const batch = px.entitiesBatch;
   // DX-ONEPATH step 3: the opaque pass, built from its keyed programs (Pixi's helper on WebGPU; the fake's make on WebGL).
-  assert.equal(batch.opaqueOn, true, 'the opaque pass over its keyed frames');
-  assert.equal(batch._opRowShader, batch.opaqueMesh.shader);
+  assert.equal(batch.opaque.on, true, 'the opaque pass over its keyed frames');
+  assert.equal(batch.opaque.rowShader, batch.opaque.mesh.shader);
   assert.equal(batch._keyPoses.on, true, 'its poses go up as they change');
   assert.equal(batch._keyPoses.heldByte, layout.pixiKeyPosesByte);
   assert.equal(batch._keyPoses.recordCap, layout.pixiKeyPoseRecordCap);

@@ -66,7 +66,7 @@ async function drawn(useWebGpu, camera) {
       : { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} },
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._gbufBuffers || [])]) x.update = () => {};
-  batch.setFrameTexels(new Uint8Array(1), null);
+  batch.opaque.setFrameTexels(new Uint8Array(1), null);
   batch.setGbufColumns(flags, null, null);
   batch.keyedFrame = 1;
   const n = batch.upload(q, {

@@ -121,11 +121,11 @@ test('N-472: an AMD integrated GPU counts more fragments kept a covered pixel, s
   assert.equal(opaquePassPays(100000 * 1278, screen, 100000, radeon), true);
   // The batch takes the GPU's count (any but a positive number: the default).
   const batch = new InstancedSpriteBatch({ capacity: 16, label: 'n472', split: true, useWebGpu: false, shaders, statics: recordTextures(), opaquePass: recordTextures() });
-  assert.equal(batch._opKept, OPAQUE_FRAGMENTS_KEPT);
-  batch.setOpaqueKept(radeon);
-  assert.equal(batch._opKept, radeon);
-  batch.setOpaqueKept(NaN);
-  assert.equal(batch._opKept, OPAQUE_FRAGMENTS_KEPT);
+  assert.equal(batch.opaque._kept, OPAQUE_FRAGMENTS_KEPT);
+  batch.opaque.setKept(radeon);
+  assert.equal(batch.opaque._kept, radeon);
+  batch.opaque.setKept(NaN);
+  assert.equal(batch.opaque._kept, OPAQUE_FRAGMENTS_KEPT);
 });
 
 const N = 2000;
@@ -216,67 +216,67 @@ async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, w
     arena: typeof withArena === 'function' ? withArena(memory, keyed, alloc) : withArena ? createPrivateArena(memory, 1 << 20) : null,
     ...extra,
   });
-  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._opKeyedBuffers ?? [])]) x.update = () => {};
+  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch.opaque._buffers ?? [])]) x.update = () => {};
   return { q, batch, textures, K };
 }
 
 test('the opaque pass stays off where it cannot draw the same picture', async () => {
   const on = (await keyedBatch()).batch;
-  assert.equal(on.opaqueOn, true);
+  assert.equal(on.opaque.on, true);
   // Its pose array is the stream's own length (no pose texture rows: the pass reads the queue's poses).
   assert.equal(on.data.length, on.capacity * SPLIT_POSE_FLOATS);
-  assert.equal((await keyedBatch({ blendMode: 'add' })).batch.opaqueOn, false);
-  assert.equal((await keyedBatch({ premultiplyAlpha: false })).batch.opaqueOn, false);
-  assert.equal((await keyedBatch({ opaquePass: null })).batch.opaqueOn, false);
+  assert.equal((await keyedBatch({ blendMode: 'add' })).batch.opaque.on, false);
+  assert.equal((await keyedBatch({ premultiplyAlpha: false })).batch.opaque.on, false);
+  assert.equal((await keyedBatch({ opaquePass: null })).batch.opaque.on, false);
   // A split batch without keys draws no keyed frame, so no pass either.
   assert.equal(new InstancedSpriteBatch({ capacity: 16, label: 'e448-off', split: true, shaders, useWebGpu: false,
-    statics: recordTextures(), opaquePass: recordTextures() }).opaqueOn, false);
+    statics: recordTextures(), opaquePass: recordTextures() }).opaque.on, false);
 });
 
 test('a keyed batch draws its frames by queue row with the opaque pass, at the painter depth of each draw slot', async () => {
   const { q, batch, textures, K } = await keyedBatch();
-  assert.ok(batch.keyed && batch.opaqueOn && batch._opRowShader !== null);
+  assert.ok(batch.keyed && batch.opaque.on && batch.opaque.rowShader !== null);
   // The by-row program at the painter's depth of its draw slot, the opaque twin at the slot each row carries.
   assert.match(batch._rowShader.glProgram.vertex, /aInstDepth = 1\.0 - \(float\(gl_InstanceID\) \+ 1\.0\) \* uOpDepth;/);
-  assert.match(batch._opRowShader.glProgram.vertex, /aInstDepth = 1\.0 - \(aInstPainter \+ 1\.0\) \* uOpDepth;/);
+  assert.match(batch.opaque.rowShader.glProgram.vertex, /aInstDepth = 1\.0 - \(aInstPainter \+ 1\.0\) \* uOpDepth;/);
   const texels = new Uint8Array(7);
   texels[3] = FRAME_SOFT;
-  batch.setFrameTexels(texels);
+  batch.opaque.setFrameTexels(texels);
   batch.keyedFrame = 1;
   batch.keyedBuffer = 0;
   assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K);
   assert.equal(batch.mesh.shader, batch._rowShader, 'drawn by row');
-  assert.equal(batch.opaqueHost.visible, true);
-  assert.equal(batch.opaqueMesh.shader, batch._opRowShader);
+  assert.equal(batch.opaque.host.visible, true);
+  assert.equal(batch.opaque.mesh.shader, batch.opaque.rowShader);
   assert.equal(batch.mesh.state.depthTest, true);
   // Draw slot k is queue row k here (no index list): the eligible ones, nearest first, each with its row, key and slot.
   const want = [];
   for (let k = K - 1; k >= 0; k--) if (q.alpha[k] === 1 && q.textureId[k] !== 3) want.push(k);
   const R = OPAQUE_KEYED_ROW_FLOATS;
-  assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length);
+  assert.equal(batch.opaque.mesh.geometry.instanceCount, want.length);
   for (let e = 0; e < want.length; e++) {
     const k = want[e];
     // DX-GPUANIM phase 6: the row word's bits (row | layer << 24, the layer 0 here), then the key and the slot.
     const at = e * R;
-    assert.deepEqual([new Uint32Array(batch._opKeyedRows.buffer, batch._opKeyedRows.byteOffset)[at], batch._opKeyedRows[at + 1],
-      batch._opKeyedRows[at + 2]], [k, batch._slotData[k], k], `row ${e}`);
+    assert.deepEqual([new Uint32Array(batch.opaque._rows.buffer, batch.opaque._rows.byteOffset)[at], batch.opaque._rows[at + 1],
+      batch.opaque._rows[at + 2]], [k, batch._slotData[k], k], `row ${e}`);
   }
   assert.equal(batch._rowShader.resources.uniforms.uniforms.uOpDepth, 1 / (K + 1));
   // Nothing copied before it: its poses are the queue's.
-  assert.deepEqual(batch.opaqueHost.children, [batch.opaqueMesh]);
+  assert.deepEqual(batch.opaque.host.children, [batch.opaque.mesh]);
   assert.ok(textures.made.every((m) => !m.label.endsWith('-opaque-poses')));
   // E-577: with the frames' solid rectangles, the inner rows' program draws the same rows, the rectangles in their texture.
-  assert.ok(batch._opInnerRowShader !== null);
-  assert.equal(batch._opInnerRowShader.resources.uStatics, batch._opRowShader.resources.uStatics);
-  assert.equal(batch._opInnerRowShader.resources.uPoses, batch._opRowShader.resources.uPoses);
+  assert.ok(batch.opaque.innerRowShader !== null);
+  assert.equal(batch.opaque.innerRowShader.resources.uStatics, batch.opaque.rowShader.resources.uStatics);
+  assert.equal(batch.opaque.innerRowShader.resources.uPoses, batch.opaque.rowShader.resources.uPoses);
   const rects = new Float32Array(7 * 4);
   for (let t = 0; t < 7; t++) rects.set([0.25, 0.25, 0.5, 0.5], t * 4);
-  batch.setFrameTexels(texels, new Float32Array(7).fill(4096 * 4096), { rects, area: new Float32Array(7).fill(100) });
+  batch.opaque.setFrameTexels(texels, new Float32Array(7).fill(4096 * 4096), { rects, area: new Float32Array(7).fill(100) });
   batch.keyedFrame = 2;
   assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K);
-  assert.equal(batch.opaqueMesh.shader, batch._opInnerRowShader);
-  assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length);
-  assert.equal(batch._opInnerRowShader.resources.uOpRects, batch._opRectSource);
+  assert.equal(batch.opaque.mesh.shader, batch.opaque.innerRowShader);
+  assert.equal(batch.opaque.mesh.geometry.instanceCount, want.length);
+  assert.equal(batch.opaque.innerRowShader.resources.uOpRects, batch.opaque._rectSource);
 });
 
 test('E-685: the arena Pixi sizes for a keyed batch holds every copy the batch takes there, its opaque rows last', async () => {
@@ -297,22 +297,22 @@ test('E-685: the arena Pixi sizes for a keyed batch holds every copy the batch t
   });
   assert.equal(batch._keyTintUpdates.length, 500 * GPU_KEYED_TINT_WORDS, 'the batch takes the tint words');
   assert.ok(asked > 0 && asked <= room, `the batch asked for ${asked} floats, the arena was sized for ${room}`);
-  assert.equal(batch._opKeyedRows.buffer, batch._arena._buffer, 'the opaque rows\' copy lives in the arena');
+  assert.equal(batch.opaque._rows.buffer, batch._arena._buffer, 'the opaque rows\' copy lives in the arena');
 });
 
 test('E-676: the opaque rows go up only when the ring slot drawn from does not hold them, compared and copied in the arena', async () => {
   const { q, batch, K } = await keyedBatch({}, 'e676', true);
-  assert.equal(batch._opKeyedRows.buffer, batch._arena._buffer, 'the rows\' copy lives in the arena');
+  assert.equal(batch.opaque._rows.buffer, batch._arena._buffer, 'the rows\' copy lives in the arena');
   // Every frame binary: the rows are the slots whose alpha is 1.
-  batch.setFrameTexels(new Uint8Array(7));
+  batch.opaque.setFrameTexels(new Uint8Array(7));
   const sends = [];
-  batch._opKeyedBuffers.forEach((b, r) => {
+  batch.opaque._buffers.forEach((b, r) => {
     b.update = (bytes) => sends.push([r, bytes]);
   });
   const copied = [];
   const copy = batch._arena._copy;
   batch._arena._copy = (d, s, n) => {
-    if (d >= batch._opKeyedRows.byteOffset && d < batch._opKeyedRows.byteOffset + batch._opKeyedRows.byteLength) copied.push(d - batch._opKeyedRows.byteOffset);
+    if (d >= batch.opaque._rows.byteOffset && d < batch.opaque._rows.byteOffset + batch.opaque._rows.byteLength) copied.push(d - batch.opaque._rows.byteOffset);
     copy(d, s, n);
   };
   const R = OPAQUE_KEYED_ROW_FLOATS;
@@ -328,11 +328,11 @@ test('E-676: the opaque rows go up only when the ring slot drawn from does not h
     batch.keyedBuffer = (f - 1) & 1;
     assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K);
     const want = rowsNow();
-    assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length, `frame ${f}: rows`);
-    assert.equal(batch.opaqueMesh.geometry, batch._opKeyedGeometries[batch._lastRing], `frame ${f}: the ring slot drawn from`);
-    const words = new Uint32Array(batch._opKeyedRows.buffer, batch._opKeyedRows.byteOffset, want.length * R);
+    assert.equal(batch.opaque.mesh.geometry.instanceCount, want.length, `frame ${f}: rows`);
+    assert.equal(batch.opaque.mesh.geometry, batch.opaque._geometries[batch._lastRing], `frame ${f}: the ring slot drawn from`);
+    const words = new Uint32Array(batch.opaque._rows.buffer, batch.opaque._rows.byteOffset, want.length * R);
     for (let e = 0; e < want.length; e++) {
-      if (words[e * R] !== want[e] || batch._opKeyedRows[e * R + 2] !== want[e]) assert.fail(`frame ${f}: row ${e} is not row ${want[e]}'s`);
+      if (words[e * R] !== want[e] || batch.opaque._rows[e * R + 2] !== want[e]) assert.fail(`frame ${f}: row ${e} is not row ${want[e]}'s`);
     }
     return { sends: sends.map((s) => s.join(':')), copied: copied.slice() };
   };
@@ -359,9 +359,9 @@ test('E-676: the opaque rows go up only when the ring slot drawn from does not h
   assert.deepEqual(frame(10), { sends: [], copied: [] });
   // Without an arena every frame copies and sends, as before.
   const plain = await keyedBatch({}, 'e676-plain');
-  plain.batch.setFrameTexels(new Uint8Array(7));
+  plain.batch.opaque.setFrameTexels(new Uint8Array(7));
   let plainSends = 0;
-  for (const b of plain.batch._opKeyedBuffers) b.update = () => plainSends++;
+  for (const b of plain.batch.opaque._buffers) b.update = () => plainSends++;
   for (let f = 1; f <= 4; f++) {
     plain.batch.keyedFrame = f;
     plain.batch.keyedBuffer = (f - 1) & 1;
@@ -372,7 +372,7 @@ test('E-676: the opaque rows go up only when the ring slot drawn from does not h
 
 test('E-676: a frame whose stream is the last pack\'s and whose pack sent no statics builds no opaque rows', async () => {
   const { q, batch, K } = await keyedBatch({}, 'e676-kept', true, true);
-  batch.setFrameTexels(new Uint8Array(7));
+  batch.opaque.setFrameTexels(new Uint8Array(7));
   const pack = batch._gpuPack;
   const kernel = pack.opaqueKeyedRows;
   let built = 0;
@@ -391,9 +391,9 @@ test('E-676: a frame whose stream is the last pack\'s and whose pack sent no sta
     assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K);
     const want = [];
     for (let k = K - 1; k >= 0; k--) if (q.alpha[k] >= 1) want.push(k);
-    if (batch.opaqueHost.visible) {
-      assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length, `frame ${f}: rows`);
-      const words = new Uint32Array(batch._opKeyedRows.buffer, batch._opKeyedRows.byteOffset, want.length * R);
+    if (batch.opaque.host.visible) {
+      assert.equal(batch.opaque.mesh.geometry.instanceCount, want.length, `frame ${f}: rows`);
+      const words = new Uint32Array(batch.opaque._rows.buffer, batch.opaque._rows.byteOffset, want.length * R);
       for (let e = 0; e < want.length; e++) if (words[e * R] !== want[e]) assert.fail(`frame ${f}: row ${e} is not row ${want[e]}'s`);
     }
     return built;
@@ -407,14 +407,14 @@ test('E-676: a frame whose stream is the last pack\'s and whose pack sent no sta
   assert.equal(frame(), 1);
   assert.equal(frame(), 0);
   // The frames' texels change.
-  batch.setFrameTexels(new Uint8Array(7));
+  batch.opaque.setFrameTexels(new Uint8Array(7));
   assert.equal(frame(), 1);
   // A frame that builds none (the pass not allowed) while a row changes: the next kept frame builds them, from its pack.
-  batch.setOpaqueAllowed(false);
+  batch.opaque.setAllowed(false);
   q.alpha[10] = 1;
   q.key[10] |= 0x80000000;
   assert.equal(frame(), 0);
-  batch.setOpaqueAllowed(true);
+  batch.opaque.setAllowed(true);
   assert.equal(frame(), 1, 'the rows a frame without the pass did not build');
   assert.equal(frame(), 0);
   // The cover is worked out again every so many frames: the kernel runs for it.
@@ -428,9 +428,11 @@ test('E-676: a frame whose stream is the last pack\'s and whose pack sent no sta
 test('every program of a keyed batch follows a new atlas, texture table and clip table', async () => {
   const source = (label) => new TextureSource({ width: 4, height: 4, label });
   const { batch } = await keyedBatch({ animClips: source('clips') }, 'followers');
-  const programs = Object.entries(batch).filter(([, v]) => v?.resources?.uTexLut !== undefined || v?.resources?.uTexture !== undefined);
+  // The batch's programs and its opaque pass's (batch/batchOpaquePass.js).
+  const programs = [...Object.entries(batch), ...Object.entries(batch.opaque).map(([name, v]) => [`opaque.${name}`, v])]
+    .filter(([, v]) => v?.resources?.uTexLut !== undefined || v?.resources?.uTexture !== undefined);
   const names = programs.map(([name]) => name);
-  for (const name of ['_rowShader', '_opRowShader', '_opInnerRowShader']) assert.ok(names.includes(name), `${name} in ${names}`);
+  for (const name of ['_rowShader', 'opaque.rowShader', 'opaque.innerRowShader']) assert.ok(names.includes(name), `${name} in ${names}`);
   const atlas = source('atlas 2');
   const lut = source('texture table 2');
   const clips = source('clips 2');
@@ -473,19 +475,19 @@ test('E-577: WebGL\'s inner draw, the opaque programs without a discard over the
   const uploads = [];
   textures.upload = (source, bits, width, height, y0, rows) => uploads.push({ source, bits: bits.slice(), width, height, y0, rows });
   const { batch } = await keyedBatch({ opaquePass: textures }, 'e577');
-  assert.ok(batch.opaqueOn && batch._opInnerRowShader !== null);
-  assert.ok(!batch._opInnerRowShader.glProgram.fragment.includes('discard'), 'the blending fragment shader: no discard');
-  assert.ok(batch._opRowShader.glProgram.fragment.includes('discard'));
-  assert.equal(batch._opInnerRowShader.resources.uOpRects, batch._opRectSource);
+  assert.ok(batch.opaque.on && batch.opaque.innerRowShader !== null);
+  assert.ok(!batch.opaque.innerRowShader.glProgram.fragment.includes('discard'), 'the blending fragment shader: no discard');
+  assert.ok(batch.opaque.rowShader.glProgram.fragment.includes('discard'));
+  assert.equal(batch.opaque.innerRowShader.resources.uOpRects, batch.opaque._rectSource);
   assert.equal(textures.made.at(-1).label, 'e577-opaque-rects');
   const texels = new Uint8Array(4);
   const solid = new Float32Array([40, 30, 0, 9]);
   const rects = new Float32Array(16);
   rects.set([0.25, 0.25, 0.5, 0.75], 0);
   const area = new Float32Array([6, 0, 0, 0]);
-  batch.setFrameTexels(texels, solid, { rects, area });
-  assert.equal(batch._opInner, true);
-  assert.deepEqual(Array.from(batch._opArea), [40, 0, 0, 0]);
+  batch.opaque.setFrameTexels(texels, solid, { rects, area });
+  assert.equal(batch.opaque._inner, true);
+  assert.deepEqual(Array.from(batch.opaque._area), [40, 0, 0, 0]);
   assert.equal(uploads.length, 1);
   assert.deepEqual(Array.from(new Float32Array(uploads[0].bits.buffer, 0, 16)), Array.from(rects));
   assert.deepEqual([uploads[0].width, uploads[0].height, uploads[0].y0, uploads[0].rows], [OPAQUE_RECT_TEXELS, 1, 0, 1]);
@@ -495,20 +497,20 @@ test('E-577: WebGL\'s inner draw, the opaque programs without a discard over the
   const manyArea = new Float32Array(OPAQUE_RECT_TEXELS + 5);
   manyArea[OPAQUE_RECT_TEXELS] = 9;
   const made = textures.made.length;
-  batch.setFrameTexels(new Uint8Array(OPAQUE_RECT_TEXELS + 5), null, { rects: many, area: manyArea });
+  batch.opaque.setFrameTexels(new Uint8Array(OPAQUE_RECT_TEXELS + 5), null, { rects: many, area: manyArea });
   assert.equal(textures.made.length, made + 1);
   assert.deepEqual([textures.made.at(-1).width, textures.made.at(-1).height], [OPAQUE_RECT_TEXELS, 2]);
-  assert.equal(batch._opInnerRowShader.resources.uOpRects, batch._opRectSource);
-  assert.equal(batch._opArea.length, 0, 'solid texels unknown: always drawn');
+  assert.equal(batch.opaque.innerRowShader.resources.uOpRects, batch.opaque._rectSource);
+  assert.equal(batch.opaque._area.length, 0, 'solid texels unknown: always drawn');
   // Without rectangles, or on the pixel grid: the opaque program.
-  batch.setFrameTexels(texels, solid, { rects: new Float32Array(16), area: new Float32Array(4) });
-  assert.equal(batch._opInner, false);
+  batch.opaque.setFrameTexels(texels, solid, { rects: new Float32Array(16), area: new Float32Array(4) });
+  assert.equal(batch.opaque._inner, false);
   const { batch: snapped } = await keyedBatch({
     shaders: { ...shaders, spriteVert: pixelSnapGlsl(shaders.spriteVert) }, opaquePass: recordTextures(),
   }, 'e577-snap');
-  assert.equal(snapped.opaqueOn, true);
-  assert.equal(snapped._opInnerRowShader, null);
-  snapped.setFrameTexels(texels, solid, { rects, area });
-  assert.equal(snapped._opInner, false);
-  assert.equal(snapped._opArea, solid);
+  assert.equal(snapped.opaque.on, true);
+  assert.equal(snapped.opaque.innerRowShader, null);
+  snapped.opaque.setFrameTexels(texels, solid, { rects, area });
+  assert.equal(snapped.opaque._inner, false);
+  assert.equal(snapped.opaque._area, solid);
 });

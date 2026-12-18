@@ -79,7 +79,7 @@ async function setup(useWebGpu) {
   for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._gbufBuffers || [])]) {
     x.update = () => {};
   }
-  batch.setFrameTexels(new Uint8Array(3), null);
+  batch.opaque.setFrameTexels(new Uint8Array(3), null);
   batch.setGbufColumns(flags, null, null);
   for (let i = 0; i < N; i++) {
     q.x[i] = i;

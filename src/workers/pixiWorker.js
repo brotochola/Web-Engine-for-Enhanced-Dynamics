@@ -1517,11 +1517,11 @@ class PixiRenderer extends AbstractWorker {
     // DBG-3: nor while the layer fades: the pass draws solid pixels with blending off, so a layer alpha under 1 left them
     // opaque (only the soft edges faded) until 0, where Pixi skips the container. The batch then blends every pixel.
     const root = this._entitiesRoot;
-    this.entitiesBatch.setOpaqueAllowed(
+    this.entitiesBatch.opaque.setAllowed(
       this._opaqueOn && !this.screenLayers.shown() && (root === null || root.alpha >= 1),
     );
     // And it draws when its rows cover enough of the canvas at the camera's zoom to pay for their second vertex pass.
-    this.entitiesBatch.setOpaqueView(this._renderZoom || 1, this.canvasWidth * this.canvasHeight);
+    this.entitiesBatch.opaque.setView(this._renderZoom || 1, this.canvasWidth * this.canvasHeight);
 
     const gpu = this._gpuQueueRead;
     const packedN = gpu && gpu.header ? (gpu.header[GPU_HDR_SPRITE] | 0) : 0;
@@ -1837,7 +1837,7 @@ class PixiRenderer extends AbstractWorker {
       this.entitiesBatch.setAtlasSource(src);
       // E-448: which frames the opaque pass may draw; E-576: their solid rectangles (WebGPU's inner draw).
       const lut = this.assets.texLut;
-      this.entitiesBatch.setFrameTexels(textureLutTexels(lut), textureLutSolid(lut), textureLutSolidRects(lut));
+      this.entitiesBatch.opaque.setFrameTexels(textureLutTexels(lut), textureLutSolid(lut), textureLutSolidRects(lut));
       // E-549: which frames a keyed row's columns can come from (the keyed statics' copy keeps only those slots).
       const columns = keyedColumnTextures(this.assets.texLut, TEX_LUT_FLOATS);
       this.entitiesBatch.setColumnTextures(columns.flags, columns.count);
@@ -2504,8 +2504,8 @@ class PixiRenderer extends AbstractWorker {
       arena: this._batchArena(batchArenaFloats(maxItems, keyed, indexed)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
-    this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
-    if (depth16 && this.entitiesBatch.opaqueOn) this._canvasDepth16();
+    this.entitiesBatch.opaque.setKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
+    if (depth16 && this.entitiesBatch.opaque.on) this._canvasDepth16();
     this.spriteMesh = this.entitiesBatch.mesh;
     // DX-ONEPATH step 2: the piece clips the table took as the batch's options made it, told now that the batch is here,
     // and with shadows (their casters' batch made before this one) the keyed caster rows the maps draw.
@@ -4329,7 +4329,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       const variants = batch.drawVariants();
       for (let i = 0; i < variants.length; i++) ahead(batch.mesh, variants[i].shader, variants[i].geometry, canvas, blendMode);
       // E-569: the frames with the opaque pass: its programs (unblended, writing depth) and the batch's own testing it.
-      const opaque = this._opaqueOn ? batch.opaqueVariants() : [];
+      const opaque = this._opaqueOn ? batch.opaque.variants() : [];
       for (let i = 0; i < opaque.length; i++) {
         const v = opaque[i];
         if (!canvas || !v.shader?.gpuProgram) continue;
@@ -4703,7 +4703,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this._entitiesRoot = new Container();
       this._entitiesRoot.label = 'entities-root';
       // E-448: the batch's opaque pass right before it.
-      if (this.entitiesBatch.opaqueHost !== null) this._entitiesRoot.addChild(this.entitiesBatch.opaqueHost);
+      if (this.entitiesBatch.opaque.host !== null) this._entitiesRoot.addChild(this.entitiesBatch.opaque.host);
       this._entitiesRoot.addChild(this.spriteMesh);
       // DX-DEPTH (F5 v2): with pixel depth, the batch's edge pass right after its opaque one; DX-FACEDEPTH: its vertex-depth
       // opaque program right before.

@@ -14,7 +14,7 @@
  *   pre-render for a frame with every row marked (KEYED_ASK_WAIT_MIN, KEYED_ASK_WAIT_MAX). Animation frames are picked
  *   on the GPU from the clip table and its clock; Adobe Animate and `.lpc` characters' piece roots are expanded on the
  *   GPU (setPieceClips); the world's decorations are merged in draw order, read from their GPU copy (setDecorations).
- *   Only a split batch has pixel depth and its twin meshes, the G-buffer words, the opaque pass (opaqueHost: frames
+ *   Only a split batch has pixel depth and its twin meshes, the G-buffer words, the opaque pass (opaque.host: frames
  *   with binary alpha drawn first, nearest first, writing depth), the stencil and floor marks (markHost), the passes
  *   for the light over its own instances (face map, G-buffer, unshaded colour: the AUX_* passes), the casters' records
  *   for the shadow passes (registerKeyedCasters, takeCasterWays) and the repeat programs for sprites that tile their
@@ -54,7 +54,6 @@ import { rgba32FloatSource } from './dataTexture.js';
 import {
   instancedSpriteGpuProgram,
   instancedSpriteIndexedGpuProgram,
-  instancedSpriteOpaqueGpuProgram,
 } from './webgpu/instancedSpriteWgsl.js';
 import { glProgramFrom } from './webgl/glProgram.js';
 import { pickInstancedSpriteFragmentGlsl } from './webgl/instancedSpriteGlsl.js';
@@ -65,7 +64,6 @@ import {
 import { STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
 import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';
 import {
-  opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm,
   GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
   GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS, keyedExtraWords, keyedHeldMergeWasm, keyedPoseDiffWasm, keyedPoseTakeWasm, poseBlockWasm,
   poseZAnyWasm,
@@ -79,9 +77,7 @@ import { FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, TEX_LUT_SOFT
 import { FRAME_FLAGS } from '../core/atlas/atlasTables.js';
 import { cameraFloorScaleY } from '../util/cameraView.js';
 import {
-  OPAQUE_FRAGMENTS_KEPT, OPAQUE_FRAME_MASK, OPAQUE_INNER_DEPTH_PAST, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS,
-  OPAQUE_MAX_ROWS, OPAQUE_RECT_TEXELS, OPAQUE_RECT_FLOATS, OPAQUE_SLOT_FLOATS, opaqueFragment, opaqueFragmentWgsl,
-  opaqueInnerGlsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaquePassPays, opaqueRowVertex, opaqueSlotsVertexWgsl,
+  OPAQUE_KEYED_ROW_FLOATS, OPAQUE_MAX_ROWS, OPAQUE_RECT_FLOATS, opaqueKeyedDepthWgsl, opaqueRowVertex,
 } from './opaquePass.js';
 import {
   GBUF_SPLIT_NONE, GBUF_SPLIT_PIXEL, GBUF_SPLIT_VERTEX, gbufDepthFragment, gbufDepthVertex, gbufDepthWgsl, pixelDepthFragment,
@@ -97,8 +93,9 @@ import { PlaceMark } from './placeMark.js';
 import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 import { CASTER_WAYS_TEX_ROW, CasterWayTable } from './casterWays.js';
 import { whiteAtlasSource } from './atlasPages.js';
-import { decorationPlaces, placeOpaqueRows, writeMergedGbuf, writeMergedStream } from './decorationStreamMerge.js';
+import { decorationPlaces, writeMergedGbuf, writeMergedStream } from './decorationStreamMerge.js';
 import { ArenaCopy } from './batch/arenaCopy.js';
+import { BatchOpaquePass } from './batch/batchOpaquePass.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
@@ -185,9 +182,6 @@ const GBUF_SPLIT_OFF_PIXELS = 768;
  */
 const unshadedStencilStep = (mode, reference, colorMask) =>
   stencilStep('weed-unshaded-stencil', mode, reference, colorMask, true);
-
-/** E-448: frames a batch skips building its opaque rows after a frame where the pass did not pay (a quarter second). */
-const OPAQUE_RECHECK_FRAMES = 15;
 
 /**
  * DX-ONEPATH: what a scattered record costs, in rows of its table rewritten densely. A keyed frame's changes reach the GPU
@@ -581,12 +575,12 @@ export class InstancedSpriteBatch {
    *   `poseRecordsByte` and `poseRecordCap`, the poses a by-row batch's GPU holds and the pose diff's records
    *   (renderQueueMemory.js pixiKeyPoses, pixiKeyPoseRecords), without which every row's pose goes up every frame.
    * @param {object|null} [opts.opaquePass] - E-448 (opaquePass.js): the instances whose frames are binary drawn first,
-   *   nearest first, unblended, writing depth (opaqueHost, which the caller puts right before the batch's own mesh), and
+   *   nearest first, unblended, writing depth (opaque.host, which the caller puts right before the batch's own mesh), and
    *   the batch's own mesh testing it: on WebGL the record texture helper its rectangles' texture is made with
    *   (pixiWorker._gpuRecordTexture: `make`, `upload`), on WebGPU (E-569) `{ maxStorageBytes, depthPast }`, the device's
    *   storage binding size, which the row and slot streams it reads as storage must fit, and (E-578) the inner draw's depth
    *   past its row's for the canvas's depth format (opaqueInnerWgsl; OPAQUE_INNER_DEPTH_PAST without it); null: none. Only a split batch with
-   *   normal premultiplied blending, without pixel depth or G-buffer words, takes it (opaqueOn), on its keyed frames (drawn
+   *   normal premultiplied blending, without pixel depth or G-buffer words, takes it (opaque.on), on its keyed frames (drawn
    *   by queue row); its target needs a depth buffer
    * @param {boolean} [opts.depthFaces=false] - DX-FACEDEPTH: with pixel depth, the depth programs read faces from the start
    *   (setDepthFaces)
@@ -754,22 +748,19 @@ export class InstancedSpriteBatch {
     // DX-ONEPATH step 2: a follower that reads its owner's pose texture or buffer (keyShare.poses: the same queue, the same
     // block), and so keeps none of its own.
     this._keyPosesShared = keyOwner !== null && keyShare.poses === true && keyOwner._poseBlock === this._poseBlock;
-    // E-448: whether the batch takes the opaque pass (opaqueOn once made, over its keyed frames): a split batch with normal
+    // E-448: whether the batch takes the opaque pass (opaque.on once made, over its keyed frames): a split batch with normal
     // premultiplied blending, without pixel depth or G-buffer words, given the pass's helper. On WebGL that is the record
     // texture helper its rectangles' texture is made with; on WebGPU (E-569) the device's storage binding size, which its
     // pose and slot streams (read as storage there) must fit.
-    this._opWanted = opaquePass !== null && this.split && !!premultiplyAlpha && (blendMode || 'normal') === 'normal'
+    const opaqueWanted = opaquePass !== null && this.split && !!premultiplyAlpha && (blendMode || 'normal') === 'normal'
       && !(pixelDepth && pixelDepth.maps) && !this.gbuf && this.capacity <= OPAQUE_MAX_ROWS
       && (useWebGpu
         ? opaquePass.maxStorageBytes >= this.data.byteLength && opaquePass.maxStorageBytes >= slotFloats * 4
         : typeof opaquePass?.make === 'function');
-    // E-578: on WebGPU, the inner draw's depth past its row's (opaquePass.js opaqueInnerWgsl), the helper's for its canvas's
-    // depth format (OPAQUE_INNER_DEPTH16_PAST over depth16unorm).
-    this._opDepthPast = useWebGpu && opaquePass !== null && opaquePass.depthPast > 0 ? +opaquePass.depthPast : OPAQUE_INNER_DEPTH_PAST;
     // E-569: the streams WebGPU's opaque pass reads as storage (the row stream; a keyed frame's slots) are made so.
     const storageUsage = this._vertexUsage | BufferUsage.STORAGE;
-    this._poseUsage = this._opWanted && useWebGpu ? storageUsage : this._vertexUsage;
-    this._slotUsage = this._opWanted && useWebGpu && this.keyed ? storageUsage : this._vertexUsage;
+    this._poseUsage = opaqueWanted && useWebGpu ? storageUsage : this._vertexUsage;
+    this._slotUsage = opaqueWanted && useWebGpu && this.keyed ? storageUsage : this._vertexUsage;
     // In the arena when Pixi passes one (copyIn then runs as memory.copy), a fixed view per block. None for a follower
     // that reads its owner's.
     const poseFloats = this._keyPosesShared ? 0 : this._poseBlock * POSE_BLOCKS;
@@ -979,10 +970,10 @@ export class InstancedSpriteBatch {
     // one float a slot of it), and room for the frames' tables past the slots and the G-buffer words (E-567: on WebGPU
     // too, whose rows are a draw slot each).
     const opaqueAt = gbufAt + this.capacity * GPU_GBUF_FLOATS;
-    this._sharedOpaque = this.keyed
-      ? this._sharedPose.subarray(this.capacity, this.capacity * (1 + OPAQUE_KEYED_ROW_FLOATS))
-      : new Float32Array(0);
-    this._sharedTables = this.keyed ? this._sharedStatic.subarray(opaqueAt) : new Float32Array(0);
+    // E-448 (batch/batchOpaquePass.js): the opaque pass over a keyed batch's frames, made below with the programs.
+    this.opaque = new BatchOpaquePass(this, opaqueWanted, opaquePass, useWebGpu,
+      this.keyed ? this._sharedPose.subarray(this.capacity, this.capacity * (1 + OPAQUE_KEYED_ROW_FLOATS)) : new Float32Array(0),
+      this.keyed ? this._sharedStatic.subarray(opaqueAt) : new Float32Array(0));
     // DX-ONEPATH step 2: room for the updates of the most rows any batch that shares these statics packs (`updateRows`:
     // a custom layer may hold more rows than the entities' queue); a follower's go through its owner's.
     const updateRows = k && keyOwner === null ? Math.max(this.capacity, k.updateRows | 0) : 0;
@@ -1140,7 +1131,7 @@ export class InstancedSpriteBatch {
     /** Where the sprites stand, in the depth, for the GPU particles among them (placeMark.js); made when asked (makePlaceMark). */
     this.placeMark = null;
     // E-448: the keyed program's fragment and vertex sources on WebGL, the vertex before its depth (_makeRowShader), which
-    // the opaque pass's programs are made from (whether the batch takes it: _opWanted, above).
+    // the opaque pass's programs are made from (whether the batch takes it: opaque.wanted).
     this._colorFragment = '';
     this._colorRowVertex = '';
     // E-569: on WebGPU, the keyed program's WGSL before the depth and the by-row form (_makeRowGpuShader).
@@ -1215,76 +1206,13 @@ export class InstancedSpriteBatch {
     const vdepthShader = this.vdepthShaderFor(this.mesh.shader);
     if (vdepthShader !== null) this.vdepthMesh = this._depthTwinMesh(vdepthShader, true, 'vdepth');
     if (this.markShaderFor(this.mesh.shader) !== null) this._makeMarkHost(labelName);
-    // E-448 (opaquePass.js): the opaque pass over a keyed batch's frames: its host and mesh, the record texture helper
-    // (WebGL), the frames' texels the rows are chosen by (setFrameTexels) and their version, and whether the caller lets
-    // it draw this frame (setOpaqueAllowed). The batch's own mesh takes _depthState (the depth tested, not written) on
-    // the frames the opaque pass draws, _blendState on the others.
-    this.opaqueOn = false;
-    this.opaqueHost = null;
-    this.opaqueMesh = null;
-    this._opTextures = null;
-    // Its rows: on WebGL a by-row frame's (OPAQUE_KEYED_ROW_FLOATS: the row, the key, the draw slot); E-569, on WebGPU a
-    // keyed frame's, the draw slots alone (OPAQUE_SLOT_FLOATS); a buffer of them and a geometry a ring slot, and their
-    // program.
-    this._opKeyedRows = new Float32Array(0);
-    this._opKeyedBuffers = null;
-    // E-676: the version of the rows in that copy (it moves when they change) and the one each ring slot's buffer took
-    // with the rows it took (-1: none yet): a still frame whose rows the slot holds sends nothing.
-    this._opRowsVersion = 0;
-    this._opRingVersion = new Int32Array([-1, -1]);
-    this._opRingRows = new Int32Array(2);
-    // E-676: the batch's own packs so far, and what the kernel last built the rows from: the pack (they are taken again
-    // only by the next pack), its draw slots (-1: rows not to be taken again: a merged frame's, a refused pass's,
-    // pre-render's), the frames' texels' version, and the rows it returned.
-    this._opPacks = 0;
-    this._opBuiltPack = -1;
-    this._opBuiltSlots = -1;
-    this._opBuiltTexels = -1;
-    this._opBuiltRows = 0;
-    this._opKeyedGeometries = null;
-    this._opRowShader = null;
-    // E-576 (opaquePass.js opaqueInnerWgsl; E-577 on WebGL, opaqueInnerGlsl): the inner draw, the opaque pass without a
-    // discard over each frame's solid rectangle: its program (null where the sprite source cannot take it), the frames'
-    // rectangles a textureId (setFrameTexels) and WebGPU's storage buffer they go up in, whether some frame has one (the
-    // pass draws the inner program then, and its cover counts only the frames it draws), and the frames' solid texels.
-    this._opInnerRowShader = null;
-    this._opRects = new Float32Array(OPAQUE_RECT_FLOATS);
-    this._opRectBuffer = null;
-    // E-577: on WebGL the rectangles' record texture (OPAQUE_RECT_TEXELS texels a row), its rows and its label.
-    this._opRectSource = null;
-    this._opRectRows = 0;
-    this._opRectLabel = '';
-    this._opInner = false;
-    this._opSolid = new Float32Array(0);
-    this._opTexels = new Uint8Array(0);
-    // Each frame's solid texels (setFrameTexels; empty: unknown, the pass always drawn), the rows' cover (world px: their
-    // frames' solid texels at their scale), the view's zoom and the target's pixels (setOpaqueView), by which each frame
-    // decides whether the pass pays (opaquePass.js opaquePassPays).
-    this._opArea = new Float32Array(0);
-    this._opCover = new Float64Array(1);
-    this._opZoom = 1;
-    this._opScreen = 0;
-    // N-472: the fragments a covered pixel still shades with the pass, the GPU's (setOpaqueKept).
-    this._opKept = OPAQUE_FRAGMENTS_KEPT;
-    this._opTexelsVersion = 1;
-    this._opAllowed = true;
-    // The frames left to skip the rows' build after a frame where the pass did not pay, and the view and the frames' texels
-    // that frame had (_skipOpaqueBuild).
-    this._opSkipFrames = 0;
-    this._opSkipZoom = NaN;
-    this._opSkipScreen = NaN;
-    this._opSkipTexels = -1;
-    // E-479: the by-row pass's cover, worked out one frame in OPAQUE_RECHECK_FRAMES: the frames left, and the rows and the
-    // frames' texels it was worked out for.
-    this._opCoverFrames = 0;
-    this._opCoverRows = -1;
-    this._opCoverTexels = -1;
+    // The batch's own mesh blends with this state; on the frames the opaque pass draws it tests the depth (opaque).
     this._blendState = state;
-    this._depthState = state;
     // E-448: the opaque pass where the batch draws keyed frames, with the program its own are made from (E-569 on WebGPU).
-    if (this._opWanted && this.keyed && this._rowShader !== null) {
-      if (!this._useWebGpu && this._colorRowVertex !== '' && this._colorFragment !== '') this._makeOpaquePass(labelName, opaquePass, arena);
-      else if (this._useWebGpu && this._colorWgsl !== '') this._makeOpaquePassGpu(labelName, arena);
+    const op = this.opaque;
+    if (op.wanted && this.keyed && this._rowShader !== null) {
+      if (!this._useWebGpu && this._colorRowVertex !== '' && this._colorFragment !== '') op.makeGl(labelName, opaquePass, arena);
+      else if (this._useWebGpu && this._colorWgsl !== '') op.makeGpu(labelName, arena);
     }
     this._show(false);
     this.mesh.cullable = false; // bounds ignore instance attrs; don't frustum-cull the batch
@@ -1508,7 +1436,7 @@ export class InstancedSpriteBatch {
     const rowSource = spriteIndexedVertex(shaders.spriteVert, { poseBlock: this._poseBlock });
     const rowBase = this._opaqueVertex(rowSource);
     // E-448: with the opaque pass, at the painter's depth (its own draw slot), which the pass's twin writes.
-    this._colorRowVertex = this._opWanted && rowBase ? rowBase : '';
+    this._colorRowVertex = this.opaque.wanted && rowBase ? rowBase : '';
     const rowVertex = this._colorRowVertex !== '' ? opaqueRowVertex(rowBase, false) : rowBase;
     const color = pickInstancedSpriteFragmentGlsl(this._premultiplyAlpha, shaders);
     const fragment = this._opaqueFragment(color);
@@ -1670,9 +1598,9 @@ export class InstancedSpriteBatch {
     this._pixelDepth = { maps };
     this.pixelDepthOn = true;
     this._depthFaces = faces === true;
-    this.dropOpaquePass();
-    this._opWanted = false;
-    this.opaqueOn = false;
+    this.opaque.drop();
+    this.opaque.wanted = false;
+    this.opaque.on = false;
     this._blendState.depthTest = true;
     this._blendState.depthMask = true;
     this._rebuildDepthPrograms();
@@ -1822,7 +1750,7 @@ export class InstancedSpriteBatch {
     if (this._pixelDepth) uniforms.uDepth = { value: this._depthTerms, type: 'vec4<f32>' };
     // E-448: the painter's depth step of a keyed frame (opaquePass.js opaqueRowVertex; E-569 on WebGPU,
     // opaqueKeyedDepthWgsl), 1 / denom.
-    if (this._opWanted && this.keyed) {
+    if (this.opaque.wanted && this.keyed) {
       uniforms.uOpDepth = { value: 1 / (this.capacity + 1), type: 'f32' };
     }
     const resources = { uTexture: atlas, uSampler: atlas.style, uTexLut: lut, uniforms: new UniformGroup(uniforms) };
@@ -1965,7 +1893,7 @@ export class InstancedSpriteBatch {
     const vertexDepthOnly = this._vertexDepthOnly();
     // E-569: a keyed batch with the opaque pass draws its keyed frames at the painter's depth of each draw slot, which the
     // pass's program (_makeOpaquePassGpu, from the same source) writes.
-    const opaqueKeyed = this._opWanted && this.keyed && !depth && !!indexedSource;
+    const opaqueKeyed = this.opaque.wanted && this.keyed && !depth && !!indexedSource;
     if (opaqueKeyed) this._colorWgsl = indexedSource;
     const program = depth ? depthOf(!faces ? 'none' : vertexDepthOnly ? 'heights' : 'flat')
       : opaqueKeyed ? opaqueKeyedDepthWgsl(indexedSource, false) : indexedSource;
@@ -2023,230 +1951,8 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * E-448: the opaque pass on WebGL (opaquePass.js), over a by-row keyed frame: its rows (the row, the key, the draw slot)
-   * and a buffer of them a ring slot, each with a geometry, and its program, which reads each row's pose from the queue's
-   * columns (uPoses) and its statics by key (uStatics) as the batch's by-row program does, at the draw slot each carries
-   * (opaqueRowVertex and opaqueFragment over the by-row and colour programs' sources), unblended with the depth tested
-   * and written; and the depth-testing twin of the batch's own state.
-   */
-  _makeOpaquePass(name, textures, arena) {
-    this._opTextures = textures;
-    this._makeOpaqueKeyedRows(name, OPAQUE_KEYED_ROW_FLOATS, '-opaque-rows', arena);
-    const rr = this._rowShader.resources;
-    this._opRowShader = new Shader({
-      glProgram: glProgramFrom(GlProgram, opaqueRowVertex(this._colorRowVertex, true), opaqueFragment(this._colorFragment),
-        `${name}-opaque-rows`),
-      resources: {
-        uTexture: rr.uTexture, uSampler: rr.uSampler, uTexLut: rr.uTexLut, uniforms: rr.uniforms, uStatics: rr.uStatics, ...this._animRes, uPoses: rr.uPoses,
-      },
-    });
-    this._makeOpaqueInnerGl(name, textures);
-    this._makeOpaqueMeshes(name);
-  }
-
-  /**
-   * E-577: the inner draw on WebGL (opaquePass.js opaqueInnerGlsl): the by-row program over the opaque one's vertex shader
-   * and the batch's blending fragment shader, its resources and the frames' rectangles' record texture (setFrameTexels
-   * fills it); none on the pixel grid, or with more rows than its depth step leaves room for.
-   */
-  _makeOpaqueInnerGl(name, textures) {
-    const color = this._colorFragment;
-    const rows = this.capacity <= OPAQUE_INNER_GL_MAX_ROWS
-      ? opaqueInnerGlsl(opaqueRowVertex(this._colorRowVertex, true), color)
-      : null;
-    if (rows === null) return;
-    this._opRectLabel = `${name}-opaque-rects`;
-    this._opRectRows = 1;
-    this._opRectSource = textures.make(new Uint32Array(OPAQUE_RECT_TEXELS * 4), OPAQUE_RECT_TEXELS, 1, this._opRectLabel);
-    const rr = this._rowShader.resources;
-    this._opInnerRowShader = new Shader({
-      glProgram: glProgramFrom(GlProgram, rows, color, `${name}-opaque-rows-inner`),
-      resources: {
-        uTexture: rr.uTexture, uSampler: rr.uSampler, uTexLut: rr.uTexLut, uniforms: rr.uniforms, uStatics: rr.uStatics, ...this._animRes, uPoses: rr.uPoses,
-        uOpRects: this._opRectSource,
-      },
-    });
-  }
-
-  /**
-   * E-577: the frames' rectangles into WebGL's record texture, OPAQUE_RECT_TEXELS a row (a texel each: the floats' bits),
-   * a new texture where they need more rows than it has.
-   * @param {Float32Array} rects
-   */
-  _uploadOpaqueRectsGl(rects) {
-    const width = OPAQUE_RECT_TEXELS;
-    const rows = Math.max(1, Math.ceil(rects.length / (OPAQUE_RECT_FLOATS * width)));
-    const bits = new Uint32Array(rows * width * 4);
-    bits.set(new Uint32Array(rects.buffer, rects.byteOffset, rects.length));
-    const textures = this._opTextures;
-    if (rows !== this._opRectRows || typeof textures.upload !== 'function') {
-      this._opRectRows = rows;
-      this._opRectSource = textures.make(bits, width, rows, this._opRectLabel);
-      this._opInnerRowShader.resources.uOpRects = this._opRectSource;
-    } else {
-      textures.upload(this._opRectSource, bits, width, rows, 0, rows);
-    }
-  }
-
-  /**
-   * E-569: the opaque pass on WebGPU, over a keyed frame: rows of a draw slot each and their program (opaqueSlotsVertexWgsl
-   * over the keyed one's source), which reads the slot's key and queue row from the slot and row streams (bound as
-   * storage: nothing copied), the pose at that row from the queue's pose columns (E-567: the keyed program's uPoses) and
-   * its statics by that key. Each frame binds the streams of the ring slot it drew from (_bindOpaqueStreams).
-   */
-  _makeOpaquePassGpu(name, arena) {
-    this._makeOpaqueKeyedRows(name, OPAQUE_SLOT_FLOATS, '-opaque-slots', arena);
-    const ir = this._rowShader.resources;
-    const vertex = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(this._colorWgsl, true), { poseBlock: this._poseBlock });
-    const resources = {
-      uTexture: ir.uTexture, uSampler: ir.uSampler, uTexLut: ir.uTexLut, uniforms: ir.uniforms, uStatics: ir.uStatics, ...this._animRes,
-      uOpPoses: this._buffers[0], uOpSlots: this._slotBuffers[0], uPoses: this._poseSource,
-    };
-    const label = `${name}-opaque-rows`;
-    this._opRowShader = new Shader({
-      gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(vertex), label),
-      resources,
-    });
-    // E-576: the inner draw's program over the same source, the frames' solid rectangles beside (setFrameTexels fills them).
-    const inner = opaqueInnerWgsl(vertex, { depthPast: this._opDepthPast });
-    if (inner !== null) {
-      this._opRectBuffer = new Buffer({ data: this._opRects, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: `${name}-opaque-rects` });
-      this._opInnerRowShader = new Shader({
-        gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, inner, `${label}-inner`, { inner: true }),
-        resources: { ...resources, uOpRects: this._opRectBuffer },
-      });
-    }
-    this._makeOpaqueMeshes(name);
-  }
-
-  /**
-   * E-448: the keyed frames' opaque rows, `floats` a row (on WebGL the row, the key, the draw slot; E-569, on WebGPU the
-   * draw slot), a buffer of them a ring slot (`label` after the batch's name), each with a geometry of the attributes its
-   * program reads. In the batch's arena where it has room (E-676: the copy out of the kernel's rows is a memory.copy, and
-   * a frame whose rows it holds already is told by a compare).
-   */
-  _makeOpaqueKeyedRows(name, floats, label, arena) {
-    const rowFloats = this.capacity * floats;
-    this._opKeyedRows = (arena && arena.f32(rowFloats)) || new Float32Array(rowFloats);
-    const keyedBuffer = (suffix) => new Buffer({ data: this._opKeyedRows, usage: this._vertexUsage, label: `${name}${label}${suffix}` });
-    this._opKeyedBuffers = [keyedBuffer(''), keyedBuffer('-ring')];
-    const ks = floats * 4;
-    this._opKeyedGeometries = this._opKeyedBuffers.map((buf) => {
-      const attributes = floats === OPAQUE_KEYED_ROW_FLOATS
-        ? {
-            aQuad: { buffer: this._quad, format: 'float32x2' },
-            // DX-GPUANIM phase 6: the row word as the by-row stream holds it (gpuPack.c opaque_keyed_rows copies it).
-            aInstRow: { buffer: buf, format: 'uint32', stride: ks, offset: 0, instance: true },
-            aInstSlot: { buffer: buf, format: 'float32', stride: ks, offset: 4, instance: true },
-            aInstPainter: { buffer: buf, format: 'float32', stride: ks, offset: 8, instance: true },
-          }
-        : {
-            aQuad: { buffer: this._quad, format: 'float32x2' },
-            aInstPainter: { buffer: buf, format: 'float32', stride: ks, offset: 0, instance: true },
-          };
-      const geometry = new Geometry({ attributes, indexBuffer: this._index });
-      geometry.instanceCount = 0;
-      return geometry;
-    });
-  }
-
-  /** E-448: the opaque mesh (unblended, the depth tested and written) in its host, and the depth-testing twin of the batch's own state. */
-  _makeOpaqueMeshes(name) {
-    const opaque = new State();
-    opaque.blend = false;
-    opaque.depthTest = true;
-    opaque.depthMask = true;
-    opaque.culling = false;
-    this.opaqueMesh = new Mesh({ geometry: this._opKeyedGeometries[0], shader: this._opRowShader, state: opaque, label: `${name}-opaque` });
-    this.opaqueMesh.cullable = false;
-    this.opaqueHost = new Container();
-    this.opaqueHost.label = `${name}-opaque-pass`;
-    this.opaqueHost.addChild(this.opaqueMesh);
-    this.opaqueHost.visible = false;
-    const tested = new State();
-    tested.blend = true;
-    tested.blendMode = this._blendState.blendMode;
-    tested.depthTest = true;
-    tested.depthMask = false;
-    tested.culling = false;
-    this._depthState = tested;
-    this.opaqueOn = true;
-  }
-
-  /**
-   * E-448: what each textureId's frame's texels hold (textureLutTexels of the LUT this batch draws with), which the opaque
-   * pass reads to choose its rows; an empty table (or none) keeps every row out. With `solid` (textureLutSolid), each
-   * frame's solid texels, by which a frame's rows say whether the pass pays (setOpaqueView). E-576: with `rects`
-   * (textureLutSolidRects), each frame's largest solid rectangle: where some frame has one, the pass draws its inner
-   * programs over them (opaquePass.js opaqueInnerWgsl, E-577 on WebGL opaqueInnerGlsl), and the cover counts the solid
-   * texels of the frames it draws (a rectangle past its insets), as the pass's cost was measured by them (opaquePassPays);
-   * counted by the rectangles' areas, a third smaller in bunnyMark's frame, keyedPackStressScene (20 000 at scale 1) refused
-   * the pass and drew 3.30 ms a frame on the GTX 1650 instead of 1.89 with it.
-   * @param {Uint8Array|null} texels
-   * @param {Float32Array|null} [solid]
-   * @param {{ rects: Float32Array, area: Float32Array }|null} [rects]
-   */
-  setFrameTexels(texels, solid = null, rects = null) {
-    this._opTexels = texels instanceof Uint8Array ? texels : new Uint8Array(0);
-    this._opSolid = solid instanceof Float32Array ? solid : new Float32Array(0);
-    // E-576: with the inner draw's programs and some frame's solid rectangle, the pass draws them, over the rectangles.
-    const area = rects !== null && rects.area instanceof Float32Array ? rects.area : null;
-    this._opInner = this._opInnerRowShader !== null && area !== null && rects.rects instanceof Float32Array && area.some((a) => a > 0);
-    this._opArea = this._opSolid;
-    if (this._opInner) {
-      this._opRects = rects.rects;
-      if (this._opRectBuffer !== null) this._opRectBuffer.data = this._opRects;
-      else this._uploadOpaqueRectsGl(this._opRects);
-      if (this._opSolid.length > 0) {
-        const solid = this._opSolid;
-        const cover = new Float32Array(solid.length);
-        for (let i = 0; i < cover.length; i++) cover[i] = i < area.length && area[i] > 0 ? solid[i] : 0;
-        this._opArea = cover;
-      }
-    }
-    this._opTexelsVersion++;
-  }
-
-  /**
-   * E-448: the view the next frames are drawn at: the world's px to the target's (the camera's zoom times the resolution)
-   * and the target's pixels. The opaque pass draws a frame when its rows cover enough of it (opaquePass.js
-   * opaquePassPays); without a view (0 pixels), whenever its rows' frames average OPAQUE_ROW_PIXELS.
-   * @param {number} zoom
-   * @param {number} pixels
-   */
-  setOpaqueView(zoom, pixels) {
-    this._opZoom = zoom > 0 ? +zoom : 1;
-    this._opScreen = pixels > 0 ? +pixels : 0;
-  }
-
-  /**
-   * N-472: the fragments a pixel the pass covers still shades on this GPU (opaquePass.js opaqueFragmentsKept), by which
-   * the pass says whether it pays.
-   * @param {number} kept
-   */
-  setOpaqueKept(kept) {
-    this._opKept = kept > 0 ? +kept : OPAQUE_FRAGMENTS_KEPT;
-  }
-
-  /** E-448: whether the opaque pass over `rows` rows whose cover _opCover holds pays at the view (always, areas unknown). */
-  _opaquePays(rows) {
-    if (this._opArea.length === 0) return true;
-    const z = this._opZoom;
-    return opaquePassPays(this._opCover[0] * z * z, this._opScreen, rows, this._opKept);
-  }
-
-  /**
-   * E-448: whether the opaque pass may draw from the next upload on (the caller's: a frame whose target has no depth
-   * buffer, or whose painter draws other things between the batch's instances, must not).
-   * @param {boolean} on
-   */
-  setOpaqueAllowed(on) {
-    this._opAllowed = !!on;
-  }
-
-  /**
    * DBG-2: the entities layer's blend (layer.blendMode) on the batch's mesh and its edge pass; the depth twins made later
-   * take it from the blend state. The opaque pass drops itself while it is not 'normal' (_commitOpaqueRows).
+   * take it from the blend state. The opaque pass drops itself while it is not 'normal' (BatchOpaquePass.commit).
    * @param {string} mode
    */
   setLayerBlend(mode) {
@@ -2257,170 +1963,12 @@ export class InstancedSpriteBatch {
     if (this.vdepthMesh !== null) this.vdepthMesh.blendMode = mode;
   }
 
-  /** E-448: this frame draws no opaque pass (the batch's own mesh blends every instance, untested, as without it). */
-  dropOpaquePass() {
-    if (this.opaqueHost === null) return;
-    this.opaqueHost.visible = false;
-    if (this.mesh.state !== this._blendState) this.mesh.state = this._blendState;
-  }
-
-  /**
-   * Whether this frame leaves the opaque pass's rows unbuilt (and the pass undrawn). While the pass does not pay at this
-   * view its rows, every drawn one's, are not built every frame: the cover moves slowly, so it is worked out again every
-   * OPAQUE_RECHECK_FRAMES frames, or at once when the zoom, the target or the frames' texels change. Built every frame they
-   * cost Pixi 1.29 -> 1.71 ms a frame in Predator (by queue row) and 0.52 -> 1.21 in boids (the split's statics move every
-   * frame there).
-   * @returns {boolean}
-   */
-  _skipOpaqueBuild() {
-    if (this._opSkipFrames <= 0 || this._opSkipZoom !== this._opZoom || this._opSkipScreen !== this._opScreen
-      || this._opSkipTexels !== this._opTexelsVersion) return false;
-    this._opSkipFrames--;
-    this.dropOpaquePass();
-    return true;
-  }
-
-  /** The opaque pass does not pay (or has no rows): not drawn, nor its rows built, for OPAQUE_RECHECK_FRAMES frames. */
-  _refuseOpaquePass() {
-    this._opSkipFrames = OPAQUE_RECHECK_FRAMES;
-    this._opSkipZoom = this._opZoom;
-    this._opSkipScreen = this._opScreen;
-    this._opSkipTexels = this._opTexelsVersion;
-    this.dropOpaquePass();
-  }
-
-  /**
-   * E-448: the opaque pass over a keyed frame's `n` draw slots, just packed (_sharedPose: each one's queue row,
-   * _sharedSlots: its key; `q`: the queue, whose alpha and texture columns choose the rows), built by the kernel (E-479)
-   * and uploaded every frame (the painter's order moves), at the painter's depth step of `ctx`. E-569: on WebGPU the rows
-   * are the draw slots alone, whose program reads that ring slot's slot and row streams; DX-GPUANIM phase 6: the slots
-   * name their queue rows in the row stream, whose slots are instances (a piece root's are left out). DX-ONEPATH step
-   * 1(c): `rows` and `slots` the frame's (pre-render's keyed frames carry their own). E-676: `kept`, the caller's word
-   * that the frame's stream and the statics of its rows are the last frame's (its pack sent nothing): then, at the same
-   * frames' texels and with no cover to work out, the kernel's rows are the ones it built last, and it does not run.
-   * @param {number} n
-   * @param {object} q
-   * @param {object} ctx
-   * @param {Float32Array} [rows]
-   * @param {Float32Array} [slots]
-   * @param {boolean} [kept]
-   */
-  _commitOpaqueRows(n, q, ctx, rows = this._sharedPose, slots = this._sharedSlots, kept = false) {
-    if (n <= 0 || !this._opAllowed || this.mesh.blendMode !== 'normal' || this._opRowShader === null) {
-      this.dropOpaquePass();
-      return;
-    }
-    if (this._skipOpaqueBuild()) return;
-    // The cover moves slowly: worked out again after a while, or when the rows drawn change by more than an eighth.
-    const recheck = this._opCoverFrames <= 0 || this._opCoverTexels !== this._opTexelsVersion
-      || Math.abs(n - this._opCoverRows) * 8 > this._opCoverRows;
-    const gpu = this._useWebGpu;
-    if (kept && !recheck && n === this._opBuiltSlots && this._opBuiltPack === this._opPacks - 1
-      && this._opBuiltTexels === this._opTexelsVersion && !this._dataMerged && rows === this._sharedPose) {
-      this._opBuiltPack = this._opPacks;
-      this._opCoverFrames--;
-      const built = this._opBuiltRows;
-      this._showOpaqueRows(built, gpu ? OPAQUE_SLOT_FLOATS : OPAQUE_KEYED_ROW_FLOATS, ctx, gpu, this._opaquePays(built));
-      return;
-    }
-    const m = gpu
-      ? opaqueKeyedSlotsWasm(this._gpuPack, q, rows, n, this._opTexels, this._opArea, OPAQUE_FRAME_MASK,
-        this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null)
-      : opaqueKeyedRowsWasm(this._gpuPack, q, rows, slots, n, this._opTexels, this._opArea,
-        OPAQUE_FRAME_MASK, this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null);
-    if (recheck) {
-      this._opCoverFrames = OPAQUE_RECHECK_FRAMES;
-      this._opCoverRows = n;
-      this._opCoverTexels = this._opTexelsVersion;
-    } else {
-      this._opCoverFrames--;
-    }
-    const floats = gpu ? OPAQUE_SLOT_FLOATS : OPAQUE_KEYED_ROW_FLOATS;
-    const pays = m > 0 && this._opaquePays(m);
-    if (pays) {
-      // E-203: the kernel numbered the pack's rows; the merged stream has decorations among them (placed in the copy).
-      if (this._dataMerged) {
-        this._arena.copyIn(this._opKeyedRows, this._sharedOpaque, m * floats);
-        placeOpaqueRows(this._opKeyedRows, m, floats, floats - 1, this._decoPlaces);
-        this._opRowsVersion++;
-      } else {
-        this._takeOpaqueRows(m * floats);
-      }
-    }
-    // Rows the copy holds as the kernel built them from the pack's stream (not a merged frame's, nor a refused pass's,
-    // which it did not take, nor pre-render's frame's, from its own stream).
-    this._opBuiltSlots = pays && !this._dataMerged && rows === this._sharedPose ? n : -1;
-    this._opBuiltPack = this._opPacks;
-    this._opBuiltTexels = this._opTexelsVersion;
-    this._opBuiltRows = m;
-    this._showOpaqueRows(m, floats, ctx, gpu, pays);
-  }
-
-  /**
-   * E-448: the opaque pass over `m` rows (`floats` each) its copy holds: refused where it does not pay (`pays`); else
-   * drawn at the painter's depth step of `ctx`, from the ring slot this frame draws, which takes them first if it does not
-   * hold them.
-   */
-  _showOpaqueRows(m, floats, ctx, gpu, pays) {
-    if (!pays) {
-      this._refuseOpaquePass();
-      return;
-    }
-    this._opSkipFrames = 0;
-    const group = this._resources.uniforms;
-    const step = 1 / (ctx.depthDenom > 0 ? ctx.depthDenom : this.capacity + 1);
-    if (group.uniforms.uOpDepth !== step) {
-      group.uniforms.uOpDepth = step;
-      group.update();
-    }
-    // E-676: the ring slot drawn from sends its rows only when it does not hold them (a still camera's frames).
-    const ring = this._lastRing;
-    if (this._opRingVersion[ring] !== this._opRowsVersion || this._opRingRows[ring] < m) {
-      this._opKeyedBuffers[ring].update(m * floats * 4);
-      this._opRingVersion[ring] = this._opRowsVersion;
-      this._opRingRows[ring] = m;
-    }
-    const geometry = this._opKeyedGeometries[ring];
-    geometry.instanceCount = m;
-    const shader = this._opInner ? this._opInnerRowShader : this._opRowShader;
-    if (gpu) this._bindOpaqueStreams(shader, ring);
-    this._showOpaque(shader, geometry);
-  }
-
-  /**
-   * E-676: the kernel's opaque rows (`floats` of them) into their copy: in the arena, only from the first 16 bytes that
-   * differ from the copy's (none: nothing copied, the version kept); else all of them. The version moves when the copy does.
-   * @param {number} floats
-   */
-  _takeOpaqueRows(floats) {
-    if (this._arena.copyChanged(this._opKeyedRows, this._sharedOpaque, floats)) this._opRowsVersion++;
-  }
-
-  /**
-   * E-569 (WebGPU): the streams the opaque program `shader` reads as storage, ring slot `ring`'s, which this frame drew
-   * from: the pose and slot streams.
-   */
-  _bindOpaqueStreams(shader, ring) {
-    const resources = shader.resources;
-    resources.uOpPoses = this._buffers[ring];
-    resources.uOpSlots = this._slotBuffers[ring];
-  }
-
-  /** E-448: the opaque mesh draws `geometry` with `shader`, and the batch's own mesh tests the depth. */
-  _showOpaque(shader, geometry) {
-    const mesh = this.opaqueMesh;
-    if (mesh.shader !== shader) mesh.shader = shader;
-    if (mesh.geometry !== geometry) mesh.geometry = geometry;
-    this.opaqueHost.visible = true;
-    if (this.mesh.state !== this._depthState) this.mesh.state = this._depthState;
-  }
-
   _show(on) {
     this.mesh.visible = on;
     if (this.edgeMesh !== null) this.edgeMesh.visible = on;
     if (this.markMesh !== null) this.markMesh.visible = on;
     if (this.vdepthMesh !== null) this.vdepthMesh.visible = on && this.vdepthShaderFor(this.mesh.shader) !== null;
-    if (!on) this.dropOpaquePass();
+    if (!on) this.opaque.drop();
   }
 
   /** The batch draws nothing this frame (its mesh and, with pixel depth, its edge pass hidden). */
@@ -2509,7 +2057,7 @@ export class InstancedSpriteBatch {
 
   /** The programs that draw the batch's rows beside the colour ones: the edge twins, the opaque pass's two and the marks. */
   _passShaders() {
-    return [this._edgeRowShader, this._opRowShader, this._opInnerRowShader, this._vdepthRowShader, this._markRowShader,
+    return [this._edgeRowShader, this.opaque.rowShader, this.opaque.innerRowShader, this._vdepthRowShader, this._markRowShader,
       this.placeMark !== null ? this.placeMark.shader : null, this.placeMark !== null ? this.placeMark.haloShader : null]
       .filter((shader) => shader !== null);
   }
@@ -2732,7 +2280,7 @@ export class InstancedSpriteBatch {
     k.pieces = roots !== 0;
     const packed = packKeyedRowsByRowWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity);
     if (packed < 0) return this._keyedDeclined(H, q, ctx);
-    this._opPacks++;
+    this.opaque.packs++;
     // E-203: the world's decorations merged with the pack's rows into this.data, in the painter's order; the pack's own
     // rows stay as it wrote them, so its compare with the frame before holds.
     const decorations = this._decoDraw !== null && this._decoDraw.count > 0;
@@ -2797,11 +2345,11 @@ export class InstancedSpriteBatch {
     const drawn = this._finishUpload(out, 4, true);
     // E-448: the opaque pass over the frame (E-569 on WebGPU).
     // E-676: a frame whose stream is the last one's and whose pack sent no statics leaves the opaque rows as they are.
-    if (this.opaqueOn && drawn > 0) {
-      this._commitOpaqueRows(this._packRows, q, ctx, this._sharedPose, this._sharedSlots,
+    if (this.opaque.on && drawn > 0) {
+      this.opaque.commit(this._packRows, q, ctx, this._sharedPose, this._sharedSlots,
         kept && !decorations && roots === 0 && n === 0 && nt === 0 && k.tintUpdates === 0 && k.over === 0);
     } else {
-      this.dropOpaquePass();
+      this.opaque.drop();
     }
     return drawn;
   }
@@ -2975,12 +2523,12 @@ export class InstancedSpriteBatch {
     this._pointPrograms(q);
     const drawn = this._finishUpload(n, 4, true);
     // E-448: the opaque pass over the frame, its rows and slots this buffer's.
-    if (this.opaqueOn && drawn > 0) {
+    if (this.opaque.on && drawn > 0) {
       const ctx = this._uploadCtx;
       ctx.depthDenom = depthDenom;
-      this._commitOpaqueRows(this._packRows, q, ctx, src.spritePose, src.spriteSlots);
+      this.opaque.commit(this._packRows, q, ctx, src.spritePose, src.spriteSlots, false);
     } else {
-      this.dropOpaquePass();
+      this.opaque.drop();
     }
     return drawn;
   }
@@ -3033,8 +2581,8 @@ export class InstancedSpriteBatch {
     this.keyedCounts.framesKept++;
     this._pointPrograms(q);
     const drawn = this._finishUpload(this._keyStreamCount, 4, true);
-    if (this.opaqueOn && drawn > 0) this._commitOpaqueRows(this._packRows, q, ctx);
-    else this.dropOpaquePass();
+    if (this.opaque.on && drawn > 0) this.opaque.commit(this._packRows, q, ctx, this._sharedPose, this._sharedSlots, false);
+    else this.opaque.drop();
     return drawn;
   }
 
@@ -3135,7 +2683,7 @@ export class InstancedSpriteBatch {
     this._keyStreamCount = n;
     this._keyStreamScan = 0;
     const drawn = this._finishUpload(n, 4, true);
-    this.dropOpaquePass();
+    this.opaque.drop();
     return drawn;
   }
 
@@ -3906,7 +3454,7 @@ export class InstancedSpriteBatch {
     const shaders = this._repeatShaders;
     shaders.length = 0;
     const aux = this._aux;
-    shaders.push(this._rowShader, this._edgeRowShader, this._opRowShader, this._vdepthRowShader, this._markRowShader,
+    shaders.push(this._rowShader, this._edgeRowShader, this.opaque.rowShader, this._vdepthRowShader, this._markRowShader,
       aux[AUX_UNSHADED].row, aux[AUX_UNSHADED_EDGE].row, aux[AUX_UNSHADED_MASK].row, aux[AUX_FACE].row, aux[AUX_GBUF].row,
       aux[AUX_GBUF_VDEPTH].row, aux[AUX_GBUF_WHOLE].row);
     programs.point(shaders, repeats);
@@ -4111,25 +3659,6 @@ export class InstancedSpriteBatch {
   drawVariants() {
     const out = this.shader !== null ? [{ shader: this.shader, geometry: this._geometries[0] }] : [];
     if (this._rowShader !== null) out.push({ shader: this._rowShader, geometry: this._rowGeometries[0] });
-    return out;
-  }
-
-  /**
-   * E-569: what the frames with the opaque pass draw besides: the opaque mesh in each of its programs (keyed, inner) under
-   * its own state, and the batch's own variants (drawVariants) under the state that tests the depth; none without the
-   * pass. For building the render pipelines ahead; a state that blends takes the mesh's blend mode first (the caller's).
-   * @returns {{ shader: Shader, geometry: Geometry, state: State }[]}
-   */
-  opaqueVariants() {
-    if (!this.opaqueOn || this.opaqueMesh === null) return [];
-    const opaque = this.opaqueMesh.state;
-    const out = [{ shader: this._opRowShader, geometry: this._opKeyedGeometries[0], state: opaque }];
-    // E-576: the inner draw's, which the pass draws instead where frames have solid rectangles.
-    if (this._opInnerRowShader !== null) {
-      out.push({ shader: this._opInnerRowShader, geometry: this._opKeyedGeometries[0], state: opaque });
-    }
-    const own = this.drawVariants();
-    for (let i = 0; i < own.length; i++) out.push({ shader: own[i].shader, geometry: own[i].geometry, state: this._depthState });
     return out;
   }
 

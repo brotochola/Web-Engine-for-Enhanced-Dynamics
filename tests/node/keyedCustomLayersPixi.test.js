@@ -370,8 +370,8 @@ test('each queue draws with the programs for repeated textures in the frames tha
   };
   assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
   assert.deepEqual(draw([1, 0, 0]), [true, false, false], 'the entities alone');
-  assert.ok(/weedRead/.test(owner._opRowShader.gpuProgram.fragment.source), 'the rows of the opaque pass too');
-  assert.ok(!/weedRead/.test(owner._opInnerRowShader.gpuProgram.fragment.source), 'not its inner draw, which leaves them out');
+  assert.ok(/weedRead/.test(owner.opaque.rowShader.gpuProgram.fragment.source), 'the rows of the opaque pass too');
+  assert.ok(!/weedRead/.test(owner.opaque.innerRowShader.gpuProgram.fragment.source), 'not its inner draw, which leaves them out');
   assert.deepEqual(draw([0, 0, 1]), [false, false, true], 'one layer alone');
   assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
   assert.equal(px.keyedFollowerOptions(MAX, 0, true).batch.repeatPrograms, null, 'a glow row never repeats its texture');
