@@ -133,7 +133,7 @@ for (const useWebGpu of [false, true]) {
       const program = useWebGpu ? mesh.shader.gpuProgram.vertex.source : mesh.shader.glProgram.vertex;
       assert.ok(program.includes(useWebGpu ? '@location(1) aInstRow: u32,' : 'in uint aInstRow;'), mesh.label);
       if (useWebGpu) assert.equal(mesh.shader.gpuProgram.layout[2].uPoses, 7, `${mesh.label}: the poses' binding`);
-      assert.equal(mesh.shader.resources.uPoses, batch._poseSource, `${mesh.label}: the pose buffer`);
+      assert.equal(mesh.shader.resources.uPoses, batch.poses.source, `${mesh.label}: the pose buffer`);
     }
     assert.ok(whole.state.depthTest && whole.state.depthMask);
     // Between the margins (768 to 1024 an instance) it stays as it was; past the upper one, the two again, and they stay.

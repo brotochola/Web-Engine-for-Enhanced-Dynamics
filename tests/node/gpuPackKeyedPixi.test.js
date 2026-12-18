@@ -467,14 +467,13 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   // DX-ONEPATH step 3: the opaque pass, built from its keyed programs (Pixi's helper on WebGPU; the fake's make on WebGL).
   assert.equal(batch.opaque.on, true, 'the opaque pass over its keyed frames');
   assert.equal(batch.opaque.rowShader, batch.opaque.mesh.shader);
-  assert.equal(batch._keyPoses.on, true, 'its poses go up as they change');
-  assert.equal(batch._keyPoses.heldByte, layout.pixiKeyPosesByte);
-  assert.equal(batch._keyPoses.recordCap, layout.pixiKeyPoseRecordCap);
+  assert.equal(batch.poses._diff.on, true, 'its poses go up as they change');
+  assert.equal(batch.poses._diff.heldByte, layout.pixiKeyPosesByte);
+  assert.equal(batch.poses._diff.recordCap, layout.pixiKeyPoseRecordCap);
   assert.equal(batch._denseStatics, true, 'its statics may go up densely');
   assert.ok(batch._arena._buffer !== null, 'an arena (multi-memory)');
-  for (const name of ['_rowStatics', '_poseRecords', '_poseRows', '_slotData']) {
-    assert.equal(batch[name].buffer, batch._arena._buffer, `${name} in the arena`);
-  }
+  const copies = { _rowStatics: batch._rowStatics, 'poses._records': batch.poses._records, 'poses._rows': batch.poses._rows, _slotData: batch._slotData };
+  for (const [name, array] of Object.entries(copies)) assert.equal(array.buffer, batch._arena._buffer, `${name} in the arena`);
   // A frame of the scene's sprites, drawn by queue row: every pose and every statics row goes up (from zeros), densely.
   const r = rng(201);
   const world = makeWorld(r);

@@ -568,7 +568,7 @@ test('the parents\' rows go into the copy with the frame the entities draw: a he
   px._decoDraw = draw;
   px._decoCopy = copy;
   px.collectDetailedStats = false;
-  const batch = { keyed: false, _poseLift: 0.5, keyedCounts: { framesHeld: 0 } };
+  const batch = { keyed: false, poses: { lift: 0.5 }, keyedCounts: { framesHeld: 0 } };
   px.entitiesBatch = batch;
   let hold = false;
   px.updateSpritesFromRenderQueue = () => {

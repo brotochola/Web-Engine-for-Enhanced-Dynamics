@@ -80,7 +80,7 @@ async function drawn(useWebGpu, camera) {
     : [shader.glProgram.vertex, shader.glProgram.fragment]);
   const [gbufVertex, gbufFragment] = sources((gbuf.shader ? gbuf : gbuf.children[0]).shader);
   return {
-    poses: batch._poseRows, faceSpaceX: Math.fround(resolveHeightScaleY(camera)), gbufVertex, gbufFragment,
+    poses: batch.poses._rows, faceSpaceX: Math.fround(resolveHeightScaleY(camera)), gbufVertex, gbufFragment,
     colourVertex: sources(batch._rowShader)[0],
   };
 }

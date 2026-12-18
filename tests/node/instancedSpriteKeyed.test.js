@@ -338,7 +338,7 @@ function draw(s, label, opts, frame = s.frame) {
   // Each slot's queue row; the pose texture, as its uploads leave it, holds the reference's pose of that slot at that row
   // (x, y, rotC, rotS: four blocks).
   const poses = new Float32Array(s.tex.poses.data.buffer);
-  const block = k._poseBlock;
+  const block = k.poses.block;
   for (let slot = 0; slot < n; slot++) {
     const row = k.dataU32[slot];
     for (let b = 0; b < SPLIT_POSE_FLOATS; b++) {

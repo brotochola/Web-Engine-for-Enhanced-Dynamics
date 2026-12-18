@@ -193,10 +193,10 @@ export class BatchOpaquePass {
     const b = this._batch;
     this._makeRows(name, OPAQUE_SLOT_FLOATS, '-opaque-slots', arena);
     const ir = b._rowShader.resources;
-    const vertex = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(b._colorWgsl, true), { poseBlock: b._poseBlock });
+    const vertex = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(b._colorWgsl, true), { poseBlock: b.poses.block });
     const resources = {
       uTexture: ir.uTexture, uSampler: ir.uSampler, uTexLut: ir.uTexLut, uniforms: ir.uniforms, uStatics: ir.uStatics, ...b._animRes,
-      uOpPoses: b._buffers[0], uOpSlots: b._slotBuffers[0], uPoses: b._poseSource,
+      uOpPoses: b._buffers[0], uOpSlots: b._slotBuffers[0], uPoses: b.poses.source,
     };
     const label = `${name}-opaque-rows`;
     this.rowShader = new Shader({

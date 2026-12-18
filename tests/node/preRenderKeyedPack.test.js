@@ -206,7 +206,7 @@ function makeBatch(webgpu, pack, alloc, rows) {
   assert.equal(header[H.FORM], PIXI_KEYED_FORM.ROWS, 'and that it draws by queue row');
   if (webgpu) {
     g.gpu.set(batch._staticsSource, new Uint32Array(batch._rowStatics.length));
-    g.gpu.set(batch._poseSource, new Uint32Array(batch._poseRows.length));
+    g.gpu.set(batch.poses.source, new Uint32Array(batch.poses._rows.length));
   }
   for (const x of [...batch._buffers, ...batch._slotBuffers]) {
     x.update = (bytes) => g.ringCopies.set(x, Uint32Array.from(new Uint32Array(x.data.buffer, x.data.byteOffset, bytes / 4)));
@@ -284,9 +284,9 @@ function checkDrawn(s, q, label) {
   const ring = batch._lastRing;
   const rowWords = g.ringCopies.get(batch._buffers[ring]);
   const slotWords = g.ringCopies.get(batch._slotBuffers[ring]);
-  const poses = g.gpu.get(batch._poseSource);
+  const poses = g.gpu.get(batch.poses.source);
   const statics = g.gpu.get(batch._staticsSource);
-  const block = batch._poseBlock;
+  const block = batch.poses.block;
   const cols = COLUMNS.map((c) => q[c]);
   for (let k = 0; k < n; k++) {
     if (rowWords[k] !== k) assert.fail(`${label}: instance ${k} row word ${rowWords[k]}`);

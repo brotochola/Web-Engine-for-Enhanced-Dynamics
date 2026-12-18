@@ -2010,7 +2010,7 @@ class PixiRenderer extends AbstractWorker {
     const draw = this._decoDraw;
     if (held || draw === null || this._decoCopy === null) return;
     const batch = this.entitiesBatch;
-    if (draw.writeParents(this._decoCopy, batch !== null ? batch._poseLift : 0) > 0) this._decoCopy.upload();
+    if (draw.writeParents(this._decoCopy, batch !== null ? batch.poses.lift : 0) > 0) this._decoCopy.upload();
   }
 
   /**

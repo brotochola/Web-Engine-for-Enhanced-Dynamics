@@ -190,7 +190,7 @@ test('a custom layer draws keyed against the entities\' statics: one statics row
   assert.equal(layer.keyed, true, 'the layer\'s batch is keyed');
   assert.equal(layer._staticsSource, owner._staticsSource, 'it reads the entities\' statics texture');
   assert.equal(layer._rowShader.resources.uStatics, owner._staticsSource);
-  assert.notEqual(layer._poseSource, owner._poseSource, 'and its own poses (its own queue)');
+  assert.notEqual(layer.poses.source, owner.poses.source, 'and its own poses (its own queue)');
   assert.equal(layer._rowStatics.length, 0, 'no statics copy of its own');
   // Frame 1 (DRAWN 0, SINCE 0: every row marked): entities 0..N-1 in the entities' queue; the layer holds entities
   // N..N+L-201, then 100 of the entities' own (in both queues), then 100 keyless rows.
@@ -227,7 +227,7 @@ test('a custom layer draws keyed against the entities\' statics: one statics row
     assert.equal(layer.dataU32[i], i, `row ${i}: its queue row`);
     assert.deepEqual(heldRow(s, key), rowStatics(qL, i), `row ${i} (key ${key}): its statics in the texture`);
   }
-  const poses = s.gpu.get(layer._poseSource);
+  const poses = s.gpu.get(layer.poses.source);
   assert.equal(poses.width, POSE_TEX_TEXELS);
   const pf = new Float32Array(poses.data.buffer);
   for (let i = 0; i < L; i += 37) assert.equal(pf[i], Math.fround(qL.x[i]), `row ${i}: its x in the layer's pose texture`);
@@ -270,9 +270,9 @@ test('the additive glows draw keyed: the entities\' queue rows and poses, their 
   const s = await setup();
   const { owner, glow, qE, header, rng } = s;
   assert.equal(glow.keyed, true);
-  assert.equal(glow._poseSource, owner._poseSource, 'the entities\' pose texture');
-  assert.equal(glow._rowShader.resources.uPoses, owner._poseSource);
-  assert.equal(glow._poseRows.length, 0, 'no pose copy of its own');
+  assert.equal(glow.poses.source, owner.poses.source, 'the entities\' pose texture');
+  assert.equal(glow._rowShader.resources.uPoses, owner.poses.source);
+  assert.equal(glow.poses, owner.poses, 'no pose copy of its own: the entities\' poses');
   // The entities' queue: sprites and glow rows (type 3, keyless); the entities batch lists the others, the glow batch
   // the glow rows (Pixi's split, packSpriteLayer).
   const list = [];
@@ -288,7 +288,7 @@ test('the additive glows draw keyed: the entities\' queue rows and poses, their 
   Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 0);
   frame(s, 1);
   owner.upload(qE, worldOpts(qE, { indices: idxE, indexCount: idxE.length }));
-  const poses = s.gpu.get(owner._poseSource);
+  const poses = s.gpu.get(owner.poses.source);
   const before = poses.data.slice();
   assert.equal(glow.upload(qE, worldOpts(qE, { indices: idxG, indexCount: idxG.length })), idxG.length, 'every glow row drawn');
   assert.equal(glow.mesh.shader, glow._rowShader, 'keyed by queue row');
@@ -306,9 +306,9 @@ test('the additive glows draw keyed: the entities\' queue rows and poses, their 
   for (let k = 0; k < ng; k++) qE.x[idxG[k]] += 5;
   Atomics.store(header, PIXI_KEYED_HEADER.SINCE1, 1);
   frame(s, 2);
-  assert.notEqual(owner._posesFrame, 2);
+  assert.notEqual(owner.poses.frame, 2);
   glow.upload(qE, worldOpts(qE, { indices: idxG, indexCount: idxG.length }));
-  assert.equal(owner._posesFrame, 2, 'the entities\' pose texture holds frame 2');
+  assert.equal(owner.poses.frame, 2, 'the entities\' pose texture holds frame 2');
   const pf = new Float32Array(poses.data.buffer);
   for (let k = 0; k < ng; k += 11) assert.equal(pf[idxG[k]], Math.fround(qE.x[idxG[k]]), `glow ${k}: this frame's x`);
 });

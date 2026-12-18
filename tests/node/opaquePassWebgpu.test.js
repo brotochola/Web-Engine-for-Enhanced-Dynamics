@@ -191,11 +191,11 @@ test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, i
   // pose buffer, the statics and the uniforms.
   assert.match(batch._rowShader.gpuProgram.vertex.source, /aInstDepth = 1\.0 - \(f32\(weedInstance\) \+ 1\.0\) \* uniforms\.uOpDepth;/);
   assert.match(batch.opaque.rowShader.gpuProgram.vertex.source, /let weedPr = weedOpWord & 0xffffffu;/);
-  assert.equal(batch._rowShader.resources.uPoses, batch._poseSource);
-  assert.equal(batch.opaque.rowShader.resources.uPoses, batch._poseSource);
+  assert.equal(batch._rowShader.resources.uPoses, batch.poses.source);
+  assert.equal(batch.opaque.rowShader.resources.uPoses, batch.poses.source);
   assert.equal(batch.opaque.rowShader.resources.uStatics, batch._rowShader.resources.uStatics);
   assert.equal(batch.opaque.rowShader.resources.uniforms, batch._rowShader.resources.uniforms);
-  assert.ok((batch._poseSource.descriptor.usage & BufferUsage.STORAGE) !== 0, 'the pose buffer is storage');
+  assert.ok((batch.poses.source.descriptor.usage & BufferUsage.STORAGE) !== 0, 'the pose buffer is storage');
   const texels = new Uint8Array(FRAMES);
   texels[3] = FRAME_SOFT;
   batch.opaque.setFrameTexels(texels);
@@ -273,7 +273,7 @@ test('E-576: with frames\' solid rectangles, a WebGPU batch draws the inner prog
       assert.equal(batch.opaque.innerRowShader.resources.uOpPoses, batch._buffers[batch._lastRing]);
       assert.equal(batch.opaque.innerRowShader.resources.uOpSlots, batch._slotBuffers[batch._lastRing]);
       assert.equal(batch.opaque.innerRowShader.resources.uOpRects, batch.opaque._rectBuffer);
-      assert.equal(batch.opaque.innerRowShader.resources.uPoses, batch._poseSource);
+      assert.equal(batch.opaque.innerRowShader.resources.uPoses, batch.poses.source);
       assert.equal(batch.mesh.state, batch.opaque._depthState);
     }
   }

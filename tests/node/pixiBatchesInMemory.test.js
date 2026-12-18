@@ -127,7 +127,7 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   assert.ok(glow.keyed, 'and so do the glows');
   assert.equal(glow._keyOwner, owner, "against the entities batch's statics");
   assert.equal(glow._staticsSource, owner._staticsSource);
-  assert.equal(glow._poseSource, owner._poseSource, 'and its poses');
+  assert.equal(glow.poses.source, owner.poses.source, 'and its poses');
   assert.equal(glow._gpuPack, px._pixiGpuPack, "packed through Pixi's pack");
   assert.equal(glow._sharedPose.buffer, m.buffer, 'into its rows of the memory');
   assert.ok(px._keyedFollowers.includes(glow), 'a new clip table re-points it');
