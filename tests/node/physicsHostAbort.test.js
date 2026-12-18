@@ -1,14 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import { startHostInNode } from '../helpers/physicsHostInNode.mjs';
 
 // BM-8 (docs/internal/BOX2D_MEMORY_PLAN.md). When Box2D runs out of memory (the memory never grows),
 // the glue aborts with "OOM" and calls Module.onAbort. The physics host turns that into the scene's
 // fatal error, naming physics.wasmMemoryMB, stops its loop, and stops calling into the dead module.
-
-const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
 
 /** The fatal error's text when the glue aborts with `what` in a worker named `name` with a heap of `heapMB`. */
 function abortMessage(what, { name, heapMB }) {
