@@ -26,15 +26,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { decideAbab, predatorMetrics } from '../bench/runPredatorAbab.mjs';
+import { extractMetrics } from '../bench/measureLib.mjs';
 import { MISC_STATS, STAT_KIND, WORKER_DISPLAY_CONFIG } from '../../src/util/workersUtils.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
 const COUNTERS = ['flowfieldsComputedThisFrame', 'flowfieldsServicedThisFrame', 'pathsComputedThisFrame'];
 
@@ -151,14 +148,21 @@ test('the nav counters reach the A/B load gate', () => {
   // A nav hypothesis changes only what the misc worker does with flowfields. Without
   // these load keys the gate cannot distinguish "my code ran" from "the cache was warm",
   // which is the same blind spot VISIBLE_ENTITIES was added for.
-  const abab = read('tests/bench/runPredatorAbab.mjs');
-  for (const k of ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED']) {
-    assert.match(abab, new RegExp(`'${k}'`), `${k} is not a load key`);
+  const keys = ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED'];
+  // A run's report as the bench writes it, the misc worker's averages in it: both collectors take the counters.
+  const avg = { STEP_MS: 2, FLOWFIELDS_COMPUTED: 3, FLOWFIELDS_SERVICED: 40, PATHS_COMPUTED: 5 };
+  const report = { workers: [{ id: 'misc', type: 'misc', statsSamplesAverage: avg }] };
+  const abab = predatorMetrics(report);
+  const ml = extractMetrics(report);
+  for (const k of keys) {
+    assert.equal(abab[k], avg[k], `the A/B runner does not collect ${k}`);
+    assert.equal(ml[k], avg[k], `measureLib does not collect ${k}`);
   }
-  const ml = read('tests/bench/measureLib.mjs');
-  for (const k of ['FLOWFIELDS_COMPUTED', 'FLOWFIELDS_SERVICED', 'PATHS_COMPUTED']) {
-    assert.match(ml, new RegExp(`${k}: misc\\.${k}`), `measureLib does not collect ${k}`);
-  }
+  // And the gate judges them: the same work on both sides, but each count doubled on B, fails the sitting on load.
+  const side = (scale) => ({ misc_STEP_MS: 2, ...Object.fromEntries(keys.map((k) => [k, avg[k] * scale])) });
+  const d = decideAbab([0, 1, 2, 3].map(() => ({ A: side(1), B: side(2) })), 'misc');
+  assert.equal(d.verdict, 'FAIL (load)');
+  for (const k of keys) assert.ok(d.reasons.some((r) => r.startsWith(`load ${k} `)), `${k} is not a load key`);
 });
 
 test('the debug panel shows both sides of the ratio', () => {
