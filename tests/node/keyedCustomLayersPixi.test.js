@@ -160,8 +160,8 @@ test('in a keyed scene each custom layer\'s batch draws keyed against the entiti
     assert.equal(s.customLayerRenderQueues[cl.layerId].keyBase, at.keyBase, `${name}: the layer's queues carry its key base`);
     assert.ok(cl.batch.keyed, `${name}: keyed (by queue row)`);
     assert.equal(cl.batch._keyOwner, owner, `${name}: against the entities batch's statics`);
-    assert.equal(cl.batch._keyedPack.keyBase, at.keyBase, `${name}: its keyless rows in its range`);
-    assert.equal(cl.batch._rowShader.resources.uStatics, owner._staticsSource);
+    assert.equal(cl.batch.keyedStatics.pack.keyBase, at.keyBase, `${name}: its keyless rows in its range`);
+    assert.equal(cl.batch._rowShader.resources.uStatics, owner.keyedStatics.source);
     assert.ok(px._keyedFollowers.includes(cl.batch), `${name}: a new clip table re-points it`);
   }
 });
@@ -200,7 +200,7 @@ for (const turn of [0, 0.4]) {
     assert.equal(drawn.container, cl.batch.mesh, 'its batch\'s mesh');
     assert.equal(cl.batch.mesh.shader, cl.batch._rowShader, 'its rows drawn keyed, by queue row');
     assert.equal(cl.batch.geometry.instanceCount, 400);
-    assert.ok(writes.some((w) => w.source === px.entitiesBatch._staticsSource), 'its statics into the entities\' statics');
+    assert.ok(writes.some((w) => w.source === px.entitiesBatch.keyedStatics.source), 'its statics into the entities\' statics');
     // The camera's transform at the layer's resolution, as a MESH layer's target takes it.
     const z = 1.5 * 0.5;
     const want = new Matrix();

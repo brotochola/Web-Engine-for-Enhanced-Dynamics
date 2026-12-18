@@ -79,7 +79,7 @@ async function setup({ capacity = 64, webgpu = false } = {}) {
     gpuPack: pack, split: true, data: rows, statics, keyed,
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
-  if (webgpu) batch._staticsSource.update = () => {};
+  if (webgpu) batch.keyedStatics.source.update = () => {};
   return { q, batch, header, keyed, N };
 }
 
@@ -135,9 +135,9 @@ for (const webgpu of [false, true]) {
       }
     }
     // Each root's statics once, with its record: word 4 its start with ANIM_PIECE, word 6 the record.
-    const U = s.batch._keyUpdates;
+    const U = s.batch.keyedStatics._updates;
     const sent = new Map();
-    for (let u = 0; u < s.batch._keyedPack.updates; u++) sent.set(U[u * GPU_KEYED_ROW_WORDS + GPU_KEYED_KEY_WORD], u * GPU_KEYED_ROW_WORDS);
+    for (let u = 0; u < s.batch.keyedStatics.pack.updates; u++) sent.set(U[u * GPU_KEYED_ROW_WORDS + GPU_KEYED_KEY_WORD], u * GPU_KEYED_ROW_WORDS);
     for (let i = 0; i < LAYOUT.length; i++) {
       if (!(LAYOUT[i] > 0)) continue;
       const at = sent.get(7 * i + 1);
@@ -145,7 +145,7 @@ for (const webgpu of [false, true]) {
       assert.equal(U[at + 4], s.q.animStart[i], `root ${i}: word 4`);
       assert.equal(U[at + 6], s.q.animWord[i], `root ${i}: word 6`);
     }
-    assert.equal(s.batch._keyedPack.updates, sent.size, 'a key\'s statics once');
+    assert.equal(s.batch.keyedStatics.pack.updates, sent.size, 'a key\'s statics once');
   });
 }
 
@@ -168,15 +168,15 @@ test('a root whose layers pass the capacity is not drawn, the rows after it are,
   console.warn = (m) => warned.push(String(m));
   try {
     assert.equal(upload(s, 1, layout.length), 8);
-    assert.equal(s.batch._keyedPack.piecesDropped, true);
+    assert.equal(s.batch.keyedStatics.pack.piecesDropped, true);
     const words = Array.from(s.batch.dataU32.subarray(0, 8));
     assert.deepEqual(words, [0, 1, 1 | (1 << 24), 1 | (2 << 24), 1 | (3 << 24), 2, 4, 5].map((w) => w >>> 0));
     // The keyless row after the dropped root keeps its row ordinal's key.
     assert.equal(s.batch._slotData[7], ENTITIES + 5);
     // The dropped root's statics went up all the same.
-    const U = s.batch._keyUpdates;
+    const U = s.batch.keyedStatics._updates;
     let found = false;
-    for (let u = 0; u < s.batch._keyedPack.updates; u++) found ||= U[u * GPU_KEYED_ROW_WORDS + GPU_KEYED_KEY_WORD] === 7 * 3 + 1;
+    for (let u = 0; u < s.batch.keyedStatics.pack.updates; u++) found ||= U[u * GPU_KEYED_ROW_WORDS + GPU_KEYED_KEY_WORD] === 7 * 3 + 1;
     assert.ok(found, 'the dropped root\'s key was sent');
     upload(s, 2, layout.length);
     assert.equal(warned.length, 1, 'said once');

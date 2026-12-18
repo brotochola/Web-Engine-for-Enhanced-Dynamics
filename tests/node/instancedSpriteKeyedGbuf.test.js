@@ -274,13 +274,13 @@ test('a keyed batch sends unchanged words to each ring slot once, and changed on
     frame();
     assert.deepEqual(sent, [1, 1], `${form}: each ring slot sent the words once`);
     for (let f = 0; f < 4; f++) frame();
-    assert.equal(batch._keyedPack.gbufChanged, false, `${form}: the pack found the words in place`);
+    assert.equal(batch.keyedStatics.pack.gbufChanged, false, `${form}: the pack found the words in place`);
     assert.deepEqual(sent, [1, 1], `${form}: unchanged words are not sent again`);
     check('unchanged');
     // A drawn entity's flags change: its word does, and each slot is sent the words again.
     s.flags[entity] ^= 1;
     frame();
-    assert.equal(batch._keyedPack.gbufChanged, true, `${form}: a flag changed`);
+    assert.equal(batch.keyedStatics.pack.gbufChanged, true, `${form}: a flag changed`);
     frame();
     assert.deepEqual(sent, [2, 2], `${form}: a changed word goes to both slots`);
     check('a flag changed');

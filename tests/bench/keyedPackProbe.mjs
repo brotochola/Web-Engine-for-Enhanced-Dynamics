@@ -188,7 +188,7 @@ function installInWorker({ mode }) {
           // the batch has the held texture words (one u32 a key), they hold the texture word, not the held words' 7th.
           const r = resultsByte >>> 2;
           const tuAt = texByte >>> 2;
-          const texHeldByte = b._keyedPack && b._keyedPack.heldTexByte > 0 ? b._keyedPack.heldTexByte : 0;
+          const texHeldByte = b.keyedStatics.pack && b.keyedStatics.pack.heldTexByte > 0 ? b.keyedStatics.pack.heldTexByte : 0;
           const texAt = texHeldByte > 0 ? texHeldByte >>> 2 : (heldByte >>> 2) + 6;
           const texStride = texHeldByte > 0 ? 1 : 12;
           const tex = P.q.textureId;

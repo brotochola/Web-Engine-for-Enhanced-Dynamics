@@ -115,7 +115,7 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   px._writeBlocksGpu = () => {};
   // A dense rewrite of the statics (a key's 12 words, 48 bytes), its keys counted as the scatter's are.
   px._writeRangeGpu = (source, data, byteOffset, bytes) => {
-    if (source === px.entitiesBatch._staticsSource) sent.push({ source, count: bytes / 48, dense: true });
+    if (source === px.entitiesBatch.keyedStatics.source) sent.push({ source, count: bytes / 48, dense: true });
   };
   px._scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
@@ -126,7 +126,7 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   assert.ok(owner.keyed, 'the entities draw keyed (by queue row)');
   assert.ok(glow.keyed, 'and so do the glows');
   assert.equal(glow._keyOwner, owner, "against the entities batch's statics");
-  assert.equal(glow._staticsSource, owner._staticsSource);
+  assert.equal(glow.keyedStatics.source, owner.keyedStatics.source);
   assert.equal(glow.poses.source, owner.poses.source, 'and its poses');
   assert.equal(glow._gpuPack, px._pixiGpuPack, "packed through Pixi's pack");
   assert.equal(glow._sharedPose.buffer, m.buffer, 'into its rows of the memory');
@@ -176,9 +176,9 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   assert.equal(keyedRows, 1, 'packed by the keyed kernel, by queue row');
   assert.equal(glow.mesh.shader, glow._rowShader);
   // New slots, consecutive: the commit rewrites their span densely, one write.
-  assert.ok(sent.length === 1 && sent[0].source === owner._staticsSource && sent[0].count === n / 4 && sent[0].dense,
+  assert.ok(sent.length === 1 && sent[0].source === owner.keyedStatics.source && sent[0].count === n / 4 && sent[0].dense,
     "every glow's statics (new slots) into the entities' statics");
-  const keyBase = owner._keyedPack.keyBase;
+  const keyBase = owner.keyedStatics.pack.keyBase;
   for (let k = 0; k < drawn; k++) {
     assert.equal(glow.dataU32[k], idxG[k], `glow ${k}: its queue row`);
     assert.equal(glow._slotData[k], keyBase + MAX - drawn + k, `glow ${k}: a slot at the end of the entities' range`);

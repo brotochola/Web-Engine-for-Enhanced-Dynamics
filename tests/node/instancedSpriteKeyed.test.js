@@ -640,9 +640,9 @@ test('keyed frames send a texture-only change as a texture update, and draw the 
     const before = s.tex.texScattered;
     assert.notEqual(draw(s, `frame ${f}`, sortedOpts(s)), -1, `frame ${f}: keyed`);
     const tu = s.tex.texScattered - before;
-    assert.equal(k._keyedPack.texUpdates, tu);
+    assert.equal(k.keyedStatics.pack.texUpdates, tu);
     assert.ok(tu > 300, `frame ${f}: ${tu} texture updates`);
-    assert.ok(k._keyedPack.updates >= keyless && k._keyedPack.updates <= keyless + 30, `frame ${f}: ${k._keyedPack.updates} whole`);
+    assert.ok(k.keyedStatics.pack.updates >= keyless && k.keyedStatics.pack.updates <= keyless + 30, `frame ${f}: ${k.keyedStatics.pack.updates} whole`);
   }
 });
 

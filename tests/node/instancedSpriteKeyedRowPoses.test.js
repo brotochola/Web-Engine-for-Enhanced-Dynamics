@@ -116,7 +116,7 @@ async function setup(seed, webgpu = false) {
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
   if (webgpu) {
-    batch._staticsSource.update = () => {};
+    batch.keyedStatics.source.update = () => {};
     gpu.set(batch.poses.source, { width: 0, data: new Uint32Array(batch.poses._rows.length) });
   }
   const poses = gpu.get(batch.poses.source);

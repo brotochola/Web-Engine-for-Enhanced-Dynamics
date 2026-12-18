@@ -295,7 +295,7 @@ test('E-685: the arena Pixi sizes for a keyed batch holds every copy the batch t
     };
     return arena;
   });
-  assert.equal(batch._keyTintUpdates.length, 500 * GPU_KEYED_TINT_WORDS, 'the batch takes the tint words');
+  assert.equal(batch.keyedStatics._tintUpdates.length, 500 * GPU_KEYED_TINT_WORDS, 'the batch takes the tint words');
   assert.ok(asked > 0 && asked <= room, `the batch asked for ${asked} floats, the arena was sized for ${room}`);
   assert.equal(batch.opaque._rows.buffer, batch._arena._buffer, 'the opaque rows\' copy lives in the arena');
 });

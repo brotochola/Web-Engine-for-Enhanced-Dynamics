@@ -59,14 +59,13 @@ import { glProgramFrom } from './webgl/glProgram.js';
 import { pickInstancedSpriteFragmentGlsl } from './webgl/instancedSpriteGlsl.js';
 import {
   GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS,
-  GPU_INDEXED_TEX_WORD, GPU_POSE_FLOATS, GPU_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows, gpuIndexedUpdateRows, makePackContext,
+  GPU_POSE_FLOATS, GPU_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows, gpuIndexedUpdateRows, makePackContext,
 } from './gpuQueueLayout.js';
 import { STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
 import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';
 import {
-  GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
-  GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS, keyedExtraWords, keyedHeldMergeWasm,
-  packKeyedAllByRowWasm, packKeyedRowsByRowWasm, resetKeyedHeld,
+  GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
+  packKeyedAllByRowWasm, packKeyedRowsByRowWasm,
 } from './gpuPackClient.js';
 import {
   faceFragmentGlsl, faceGbufFragment, faceMapVertex, faceMapWgsl, faceUnshadedFragment,
@@ -83,10 +82,8 @@ import {
   pixelDepthTerms, pixelDepthVertex, pixelDepthWgsl,
 } from './pixelDepth.js';
 import {
-  GBUF_STATICS_MARK, STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, poseBlockFloats,
-  spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl, staticsTextureHeight,
+  GBUF_STATICS_MARK, poseBlockFloats, spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl,
 } from './spriteIndexed.js';
-import { ANIM_PIECE, ANIM_RECORD } from './animRecord.js';
 import { GBUF_FOOT_NONE } from './gbufWord.js';
 import { PlaceMark } from './placeMark.js';
 import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
@@ -96,7 +93,7 @@ import { decorationPlaces, writeMergedGbuf, writeMergedStream } from './decorati
 import { ArenaCopy } from './batch/arenaCopy.js';
 import { BatchOpaquePass } from './batch/batchOpaquePass.js';
 import { KeyedPoses } from './batch/keyedPoses.js';
-import { KEYED_SCATTER_COST } from './batch/keyedScatter.js';
+import { KeyedStatics } from './batch/keyedStatics.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
@@ -185,11 +182,6 @@ const unshadedStencilStep = (mode, reference, colorMask) =>
   stencilStep('weed-unshaded-stencil', mode, reference, colorMask, true);
 
 /**
- * DX-ONEPATH: the fewest records a keyed frame lists before its statics must go up densely, whatever span the dense frame
- * before it had (a churn of tens of thousands of statics a frame lists an eighth of its span; a frame of a few changes
- * after a small dense one lists them all).
- */
-const KEYED_RECORDS_FLOOR = 4096;
 
 /**
  * DX-ONEPATH step 2: a keyed frame this batch cannot draw (a miss, a declined pack) keeps the frame before on screen and
@@ -225,7 +217,6 @@ const EMPTY_UPLOAD_OPTS = Object.freeze({
 // E-387: the G-buffer columns a keyed pack has not been handed (setGbufColumns): none.
 const NO_GBUF_U8 = new Uint8Array(0);
 const NO_GBUF_I16 = new Int16Array(0);
-const NO_GBUF_U32 = new Uint32Array(0);
 /** E-203: a merge without owners or keys, and a stream without sort keys. */
 const DECO_NO_OWNER = new Uint32Array(0);
 const DECO_NO_KEYS = new Float32Array(0);
@@ -686,7 +677,7 @@ export class InstancedSpriteBatch {
     this._keySendAll = keyOwner !== null && keyShare.sendAll === true;
     this._keyShareMissWarned = false;
     if (keyOwner !== null) {
-      keyed = { ...keyOwner._keyedRegions, keyBase: this._keyTail ? keyOwner._keyedPack.keyBase : keyShare.keyBase | 0,
+      keyed = { ...keyOwner._keyedRegions, keyBase: this._keyTail ? keyOwner.keyedStatics.pack.keyBase : keyShare.keyBase | 0,
         posesByte: -1, posesBlock: 0, poseRecordsByte: -1, poseRecordCap: 0 };
     }
     // The keyed regions it was made with (a follower's are taken from them).
@@ -750,10 +741,8 @@ export class InstancedSpriteBatch {
       : 0;
     const staticFloats = staticRows * GPU_INDEXED_STATIC_FLOATS;
     this._slotData = (this.indexed && arena && arena.f32(slotFloats)) || new Float32Array(slotFloats);
-    // DX-ONEPATH: a keyed batch's statics (made from its zeros, then scattered into) pass through this copy when a frame
-    // rewrites a range of them densely (_commitKeyedStatics): in the arena too.
-    this._rowStatics = (this.indexed && arena && arena.f32(staticFloats)) || new Float32Array(staticFloats);
-    this._rowStaticsU32 = new Uint32Array(this._rowStatics.buffer, this._rowStatics.byteOffset, staticFloats);
+    // DX-ONEPATH: the statics' copy a dense rewrite passes through (batch/keyedStatics.js), in the arena too.
+    const rowStatics = (this.indexed && arena && arena.f32(staticFloats)) || new Float32Array(staticFloats);
     // E-177: the keyed pack's regions (gpuPackClient.packKeyedRowsByRowWasm's `keyed`), the slot pairs it writes into the
     // shared rows past the row stream (_sharedStatic), its updates and their copy, and the resync header.
     const k = this.keyed ? keyed : null;
@@ -768,83 +757,6 @@ export class InstancedSpriteBatch {
     this._sharedGbuf = k && (this.gbuf || followerGbuf)
       ? this._sharedStatic.subarray(gbufAt, gbufAt + this.capacity * GPU_GBUF_FLOATS)
       : new Float32Array(0);
-    this._keyedPack = {
-      keyBase: k ? k.keyBase | 0 : 0,
-      // DX-GPUANIM phase 4: the keys whose rows may carry an animation record (the entities'; 0: none).
-      recordKeys: k ? k.recordKeys | 0 : 0,
-      updatesByte: k ? k.updatesByte | 0 : 0,
-      updates: 0,
-      // E-189: the texture updates' byte (0: none, the texture-only rows go up whole) and the last pack's count.
-      texUpdatesByte: k && k.texUpdatesByte > 0 ? k.texUpdatesByte | 0 : 0,
-      texUpdates: 0,
-      // N-521: the tint updates' byte (0: none, a row whose tint alone changed goes up whole) and the last pack's count.
-      tintUpdatesByte: k && k.tintUpdatesByte > 0 ? k.tintUpdatesByte | 0 : 0,
-      tintUpdates: 0,
-      // E-492: the words the statics hold, a key's each (keyRows keys; byte 0: none, no keyed frame), which the pack
-      // compares each row with: one already there goes up no more.
-      heldByte: k && k.heldByte > 0 ? k.heldByte | 0 : 0,
-      heldKeys: k && k.heldByte > 0 ? k.keyRows | 0 : 0,
-      // E-361: their texture words apart, a key's each (byte 0: in the held words).
-      heldTexByte: k && k.heldByte > 0 && k.heldTexByte > 0 ? k.heldTexByte | 0 : 0,
-      // E-193: the pack's marks, a bit a queue row of markRows (byte 0: none, no keyed frame), its scratch.
-      marksByte: k && k.marksByte > 0 ? k.marksByte | 0 : 0,
-      markRows: k && k.marksByte > 0 ? k.markRows | 0 : 0,
-      // E-387: the G-buffer words' destination, the columns they come from (setGbufColumns; empty: none) and whether
-      // the last pack wrote them.
-      gbufOut: this._sharedGbuf,
-      gbufFlags: NO_GBUF_U8,
-      gbufSelf: NO_GBUF_U8,
-      gbufZ: NO_GBUF_I16,
-      // N-505: the owners of the keyed rows past the entities (gpuPack.c gbuf_owner_word). DX-GPUDECO: no queue row is a
-      // decoration's any more (every decoration is drawn from its copy, its words merged with it), so none.
-      gbufOwner: NO_GBUF_U32,
-      gbufWritten: false,
-      // E-455: whether any slot's words differ from what its place held.
-      gbufChanged: true,
-      // E-569: the index list the last pack read its rows by (0: none, slot k row k), for the opaque rows after it.
-      indexByte: 0,
-      // DX-GPUANIM phase 6: whether the frame's pieces column is written (pre-render's ROOTS for its buffer), so the by-row
-      // pack expands piece roots, and whether the last pack left a root out (its instances past the capacity).
-      pieces: false,
-      piecesDropped: false,
-      // DX-ONEPATH: where the pack says whether its instance stream changed and which keys it sent (0: it says nothing),
-      // and what it said last.
-      extraByte: k && k.extraByte > 0 ? k.extraByte | 0 : 0,
-      streamChanged: true,
-      keyMin: 4294967295,
-      keyMax: 0,
-      // DX-ONEPATH: the records the pack may list before the frame's statics must go up densely (4294967295: no limit),
-      // and how many sends it left out of them.
-      recordLimit: 4294967295,
-      over: 0,
-    };
-    // DX-ONEPATH step 2: a follower's statics take each slot's G-buffer word from its owner's columns, never instance words
-    // (no bands: the words ride in the statics alone).
-    if (followerGbuf) {
-      this._keyedPack.gbufFlags = keyShare.gbufFlags;
-      this._keyedPack.gbufSelf = keyShare.gbufSelf instanceof Uint8Array ? keyShare.gbufSelf : NO_GBUF_U8;
-    }
-    // E-492: the statics start at zeros (made from them below), and so do the words the pack takes them to hold. A
-    // follower's are its owner's, as they are.
-    if (k && keyOwner === null) resetKeyedHeld(buf, this._keyedPack);
-    // DX-ONEPATH: and the keyed results with them (no texture row's held words stale).
-    if (this._keyedPack.extraByte > 0 && keyOwner === null) {
-      new Uint32Array(buf, this._keyedPack.extraByte, keyedExtraWords(this._keyedPack.heldKeys)).fill(0);
-    }
-    // DX-ONEPATH: the held words as floats, which a dense rewrite of the statics copies out (_commitKeyedStatics); it runs
-    // where the pack says which keys it sent and the helper can send a range of the statics (a follower's: its owner's).
-    const heldWords = k && keyOwner === null && this._keyedPack.heldByte > 0 ? this._keyedPack.heldKeys * GPU_KEYED_HELD_WORDS : 0;
-    this._heldWords = heldWords > 0 ? new Float32Array(buf, this._keyedPack.heldByte, heldWords) : new Float32Array(0);
-    // E-203: the same words as u32, and the texture words kept apart (words 6 and 4 a key; empty: in the held words),
-    // which a world decoration's statics written by the renderer go into (writeDecorationStatics).
-    this._heldU32 = new Uint32Array(this._heldWords.buffer, this._heldWords.byteOffset, this._heldWords.length);
-    this._heldTexU32 = heldWords > 0 && this._keyedPack.heldTexByte > 0
-      ? new Uint32Array(buf, this._keyedPack.heldTexByte, this._keyedPack.heldKeys * 2)
-      : new Uint32Array(0);
-    this._denseStatics = heldWords > 0 && this._keyedPack.extraByte > 0
-      && (useWebGpu ? typeof statics.writeRange === 'function' : typeof statics.upload === 'function');
-    // DX-ONEPATH: the records a frame of statics may list, from the last frame that went dense (4294967295: none).
-    this._staticsRecordHint = 4294967295;
     // DX-ONEPATH: how the keyed frames went up (tests and probes read them): frames whose stream the GPU held, whose poses
     // it held, scattered or took densely, and whose statics it scattered or took densely.
     this.keyedCounts = {
@@ -859,9 +771,22 @@ export class InstancedSpriteBatch {
     // E-201, DX-ONEPATH (batch/keyedPoses.js): the poses, sent as they change where the keyed regions hold the GPU's
     // (its records' copy in the arena after the statics'); a follower with keyShare.poses shares its owner's.
     this.poses = this._keyPosesShared ? keyOwner.poses : new KeyedPoses({
-      block: poseBlock, heightScaleY, rows: poseRows, keyed: k, extraByte: this._keyedPack.extraByte, buffer: buf, statics,
-      useWebGpu, gpuPack: this._gpuPack, arena, copy: this._arena, counts: this.keyedCounts,
+      block: poseBlock, heightScaleY, rows: poseRows, keyed: k, extraByte: k && k.extraByte > 0 ? k.extraByte | 0 : 0,
+      buffer: buf, statics, useWebGpu, gpuPack: this._gpuPack, arena, copy: this._arena, counts: this.keyedCounts,
     });
+    // E-162, E-177 (batch/keyedStatics.js): the keyed pack's context and results, the words the statics hold, the statics
+    // and their updates' copies; a follower's pack is its own, its statics its owner's.
+    this.keyedStatics = new KeyedStatics({
+      keyed: k, owner: keyOwner !== null ? keyOwner.keyedStatics : null, rows: rowStatics, capacity: this.capacity,
+      gbufOut: this._sharedGbuf, buffer: buf, helper: statics, useWebGpu, gpuPack: this._gpuPack, arena,
+      copy: this._arena, counts: this.keyedCounts,
+    });
+    // DX-ONEPATH step 2: a follower's statics take each slot's G-buffer word from its owner's columns, never instance words
+    // (no bands: the words ride in the statics alone).
+    if (followerGbuf) {
+      this.keyedStatics.pack.gbufFlags = keyShare.gbufFlags;
+      this.keyedStatics.pack.gbufSelf = keyShare.gbufSelf instanceof Uint8Array ? keyShare.gbufSelf : NO_GBUF_U8;
+    }
     // DX-ONEPATH: the row stream's version in this.data and each ring slot's (-1: another kind of frame's rows), whether the
     // render-queue memory's rows and slots are the last by-row frame's (the pack compares its new ones with them), and how
     // many that frame drew.
@@ -918,25 +843,6 @@ export class InstancedSpriteBatch {
     this.opaque = new BatchOpaquePass(this, opaqueWanted, opaquePass, useWebGpu,
       this.keyed ? this._sharedPose.subarray(this.capacity, this.capacity * (1 + OPAQUE_KEYED_ROW_FLOATS)) : new Float32Array(0),
       this.keyed ? this._sharedStatic.subarray(opaqueAt) : new Float32Array(0));
-    // DX-ONEPATH step 2: room for the updates of the most rows any batch that shares these statics packs (`updateRows`:
-    // a custom layer may hold more rows than the entities' queue); a follower's go through its owner's.
-    const updateRows = k && keyOwner === null ? Math.max(this.capacity, k.updateRows | 0) : 0;
-    const updateWords = updateRows * GPU_KEYED_ROW_WORDS;
-    this._sharedUpdates = updateWords > 0 ? new Uint32Array(buf, k.updatesByte, updateWords) : new Uint32Array(0);
-    const updateCopy = (updateWords > 0 && arena && arena.f32(updateWords)) || new Float32Array(updateWords);
-    this._keyUpdates = new Uint32Array(updateCopy.buffer, updateCopy.byteOffset, updateWords);
-    this._keyUpdatesF = new Float32Array(updateCopy.buffer, updateCopy.byteOffset, updateWords);
-    // E-189: the texture updates, in the render-queue memory and their copy (WebGL takes no shared view).
-    const texWords = this._keyedPack.texUpdatesByte > 0 ? updateRows * GPU_KEYED_TEX_WORDS : 0;
-    this._sharedTexUpdates = texWords > 0 ? new Uint32Array(buf, this._keyedPack.texUpdatesByte, texWords) : new Uint32Array(0);
-    const texCopy = (texWords > 0 && arena && arena.f32(texWords)) || new Float32Array(texWords);
-    this._keyTexUpdates = new Uint32Array(texCopy.buffer, texCopy.byteOffset, texWords);
-    this._keyTexUpdatesF = new Float32Array(texCopy.buffer, texCopy.byteOffset, texWords);
-    // N-521: the tint updates, likewise.
-    const tintWords = this._keyedPack.tintUpdatesByte > 0 ? updateRows * GPU_KEYED_TINT_WORDS : 0;
-    this._sharedTintUpdates = tintWords > 0 ? new Uint32Array(buf, this._keyedPack.tintUpdatesByte, tintWords) : new Uint32Array(0);
-    const tintCopy = (tintWords > 0 && arena && arena.f32(tintWords)) || new Float32Array(tintWords);
-    this._keyTintUpdates = new Uint32Array(tintCopy.buffer, tintCopy.byteOffset, tintWords);
     this._keyHeader = k ? new Uint32Array(buf, k.headerByte, PIXI_KEYED_HEADER_WORDS) : new Uint32Array(PIXI_KEYED_HEADER_WORDS);
     // The queue frame and buffer of the next upload (the caller's), and the last queue frame the texture took keyed (0:
     // none; E-312: pre-render marks every change after the one the header's DRAWN says, which this batch stores).
@@ -1084,37 +990,11 @@ export class InstancedSpriteBatch {
     this._resources = this._makeResources(atlas, lut);
     // A plain batch's program (its rows); null for a split batch, whose frames the keyed programs below draw.
     this.shader = this.split ? null : this._makeSpriteShader(labelName);
-    // E-162: the statics helper (the texture or storage buffer the keyed programs read the statics from: _makeStatics).
+    // E-162: the statics helper (the texture or storage buffer the keyed programs read the statics from: KeyedStatics.make).
     this._statics = this.indexed ? statics : null;
-    // DX-ONEPATH step 2: a follower's programs read its owner's statics (and, with keyShare.poses, its poses), made
-    // already: the programs below bind them as they would their own.
-    this._staticsSource = keyOwner !== null ? keyOwner._staticsSource : null;
-    this._staticsHeight = keyOwner !== null ? keyOwner._staticsHeight : 0;
-    // E-395: the keyed slots' texture and scale (three floats a slot), copied from the keyed updates (the renders' columns
-    // over keyed rows pick their rows by them). N-417: a keyed batch keeps it from its first frame (made below with the
-    // statics), so it sees every update the statics took: begun when something asked, it waited for updates
-    // that never came for a slot that did not change again (a split frame read every row's statics from the queue, not
-    // from updates). And it read the updates through their float views (above), which were set to empty arrays here after
-    // them: every value it copied was NaN, so the renders' columns over keyed rows found no render (texture 0).
-    this._staticsMirror = new Float32Array(0);
-    // E-549: the textures that can cast columns from a keyed row (keyedColumnTextures, set with the atlas's table: a flag a
-    // textureId) and how many (-1: not set, every update copied; 0: none, nothing copied, nothing reads the copy), and a
-    // flag a slot whose copy holds such a texture: the copy took every keyed update, 25 000 a frame in Predator light3d by
-    // night (0.5 ms of Pixi's), for the renders' columns, which found no render row there.
-    this._columnTex = new Uint8Array(0);
-    this._columnTexCount = -1;
-    this._columnSlot = new Uint8Array(0);
-    if (this.indexed) this._makeStatics(labelName);
-    // E-562: a slot a statics row on either backend (the texture's rows on WebGL, the storage buffer's on WebGPU). A
-    // WebGPU batch kept none, so in an atlas with maps its shadow maps took pre-render's full caster rows
-    // (shadowMaps.registerKeyedCasters): 88 bytes a caster up each frame against a keyed row's 28 (a lamp's 44).
-    const mirrorSlots = !this.keyed || this._staticsSource === null || keyOwner !== null ? 0
-      : this._staticsHeight > 0 ? this._staticsHeight * STATICS_TEX_ROW
-        : (this._rowStatics.length / GPU_INDEXED_STATIC_FLOATS) | 0;
-    if (mirrorSlots > 0) {
-      this._staticsMirror = new Float32Array(mirrorSlots * 3);
-      this._columnSlot = new Uint8Array(mirrorSlots);
-    }
+    // E-162: the statics (batch/keyedStatics.js), made once; a follower's programs read its owner's (and, with
+    // keyShare.poses, its poses), made already: the programs below bind them as they would their own.
+    if (this.indexed) this.keyedStatics.make(labelName, this.keyed);
     this._rowShader = this.split ? this._makeRowShader(labelName) : null;
 
     const state = new State();
@@ -1240,7 +1120,7 @@ export class InstancedSpriteBatch {
         this._gbufGen++;
       }
     } else if (src !== null && src.length >= floats) {
-      const same = src === this._sharedGbuf && this.gbufPacked && !this._keyedPack.gbufChanged
+      const same = src === this._sharedGbuf && this.gbufPacked && !this.keyedStatics.pack.gbufChanged
         && this._gbufPackedSerial === this._drawSerial - 1 && this._gbufCount === n;
       if (!same) {
         this._arena.copyIn(this._gbufData, src, floats);
@@ -1317,7 +1197,7 @@ export class InstancedSpriteBatch {
    * @param {Int16Array|null} zIndex
    */
   setGbufColumns(flags, selfShadow, zIndex) {
-    const k = this._keyedPack;
+    const k = this.keyedStatics.pack;
     k.gbufFlags = flags || NO_GBUF_U8;
     k.gbufSelf = selfShadow || NO_GBUF_U8;
     k.gbufZ = zIndex || NO_GBUF_I16;
@@ -1389,7 +1269,7 @@ export class InstancedSpriteBatch {
       uSampler: r.uSampler,
       uTexLut: r.uTexLut,
       uniforms: r.uniforms,
-      uStatics: this._staticsSource,
+      uStatics: this.keyedStatics.source,
       ...this._animRes,
       uPoses: this.poses.source,
     };
@@ -1402,11 +1282,11 @@ export class InstancedSpriteBatch {
       const edgeRowVertex = this._depthFaces || this._pixelDepth.plainEdge === true ? this._depthVertex(rowSource, 'edge') : rowVertex;
       this._edgeRowShader = new Shader({
         glProgram: glProgramFrom(GlProgram, edgeRowVertex, this._depthFragment(color, true), `${name}-rows-edge`),
-        resources: this._edgeResources(shader, this._staticsSource),
+        resources: this._edgeResources(shader, this.keyedStatics.source),
       });
-      this._vdepthRowShader = this._vdepthTwin(rowSource, color, shader, this._staticsSource, `${name}-rows-vdepth`);
+      this._vdepthRowShader = this._vdepthTwin(rowSource, color, shader, this.keyedStatics.source, `${name}-rows-vdepth`);
     }
-    this._markRowShader = this._markTwinGl(shader, rowVertex, color, this._staticsSource, `${name}-rows-mark`, rowSource);
+    this._markRowShader = this._markTwinGl(shader, rowVertex, color, this.keyedStatics.source, `${name}-rows-mark`, rowSource);
     return shader;
   }
 
@@ -1707,47 +1587,6 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * E-162: where the statics go, made once (the programs made again, setDepthFaces, keep it and what it holds). WebGL: a
-   * texture made at its full height; WebGPU: a read-only storage buffer over the same copy. DX-ONEPATH step 2: a
-   * follower's are its owner's.
-   */
-  _makeStatics(name) {
-    if (this._useWebGpu) {
-      const bytes = this._rowStatics.byteLength;
-      const max = this._statics.maxStorageBytes || 0;
-      if (bytes > max) {
-        throw new Error(
-          `WeedJS: keyed sprite frames need a storage buffer of ${bytes} bytes for ${this.capacity} sprites, and this ` +
-            `GPU binds ${max}: lower renderer.maxVisibleRenderables.`
-        );
-      }
-      if (this._staticsSource === null) {
-        this._staticsSource = new Buffer({
-          data: this._rowStatics,
-          usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
-          label: `${name}-statics`,
-        });
-        // E-187: a keyed batch's statics live on the GPU alone (its scatter's compute pass writes them; this copy stays at
-        // zeros): Pixi must never make the buffer again from it, as its resource GC would after a minute undrawn.
-        if (this.keyed) this._staticsSource.autoGarbageCollect = false;
-      }
-      return;
-    }
-    const width = STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW;
-    const height = this._keyOwner !== null ? this._keyOwner._staticsHeight
-      : staticsTextureHeight(this._rowStatics.length / GPU_INDEXED_STATIC_FLOATS);
-    const max = this._statics.maxSize | 0;
-    if (width > max || height > max) {
-      throw new Error(
-        `WeedJS: keyed sprite frames need a ${width} x ${height} texture for ${this.capacity} sprites, and this GPU ` +
-          `allows ${max} texels a side: lower renderer.maxVisibleRenderables.`
-      );
-    }
-    this._staticsHeight = height;
-    if (this._staticsSource === null) this._staticsSource = this._statics.make(this._rowStaticsU32, width, height, `${name}-statics`);
-  }
-
-  /**
    * The keyed program on WebGPU (spriteIndexedWgsl, drawing by queue row: spriteRowsWgsl) and its depth twins, and
    * (E-567) the pose buffer they read, made here once.
    */
@@ -1813,7 +1652,7 @@ export class InstancedSpriteBatch {
       uSampler: r.uSampler,
       uTexLut: r.uTexLut,
       uniforms: r.uniforms,
-      uStatics: this._staticsSource,
+      uStatics: this.keyedStatics.source,
       ...this._animRes,
       uPoses: this.poses.source,
     };
@@ -1826,13 +1665,13 @@ export class InstancedSpriteBatch {
       const edge = new Shader({
         gpuProgram: instancedSpriteIndexedGpuProgram(GpuProgram, byRow(faces || plainEdge ? depthOf('none', true) : program),
           `${entry}Edge`, `${name}-${kind}-edge`, { maps: true, poses: true }),
-        resources: this._edgeResources(shader, this._staticsSource),
+        resources: this._edgeResources(shader, this.keyedStatics.source),
       });
       const vdepth = faces && !vertexDepthOnly
         ? new Shader({
             gpuProgram: instancedSpriteIndexedGpuProgram(GpuProgram, byRow(depthOf('heights')), entry, `${name}-${kind}-vdepth`,
               { maps: true, poses: true }),
-            resources: this._edgeResources(shader, this._staticsSource),
+            resources: this._edgeResources(shader, this.keyedStatics.source),
           })
         : null;
       // N-482: the floor mark, its entry over a module of its own (the floor mark's cull: pixelDepth.js FLOOR_MARK_BIAS).
@@ -1840,7 +1679,7 @@ export class InstancedSpriteBatch {
         ? new Shader({
             gpuProgram: instancedSpriteIndexedGpuProgram(GpuProgram, byRow(depthOf('floorMark')),
               `${entry}FloorMark`, `${name}-${kind}-mark`, { maps: true, poses: true }),
-            resources: this._edgeResources(shader, this._staticsSource),
+            resources: this._edgeResources(shader, this.keyedStatics.source),
           })
         : null;
       this._edgeRowShader = edge;
@@ -1851,7 +1690,7 @@ export class InstancedSpriteBatch {
       this._markRowShader = new Shader({
         gpuProgram: instancedSpriteIndexedGpuProgram(GpuProgram, byRow(entityMarkWgsl(program)), ENTITY_MARK_ENTRY,
           `${name}-${kind}-mark`, { poses: true }),
-        resources: this._edgeResources(shader, this._staticsSource),
+        resources: this._edgeResources(shader, this.keyedStatics.source),
       });
     }
     return shader;
@@ -1950,7 +1789,7 @@ export class InstancedSpriteBatch {
       poseBlock: this.poses.block,
       gbuf: this.gbuf,
       tileWorld: this._tileWorld,
-      resources: this._edgeResources(this._rowShader, this._staticsSource),
+      resources: this._edgeResources(this._rowShader, this.keyedStatics.source),
       geometry: this.mesh.geometry,
     });
     return this.placeMark;
@@ -2177,11 +2016,9 @@ export class InstancedSpriteBatch {
       const same = Atomics.load(H, PIXI_KEYED_HEADER.SAME0 + buf) >>> 0;
       if (same !== 0 && same === frame - 2 && this._holdsFrame(same)) return this._keepSameFrame(H, frame, q, ctx);
     }
-    const k = this._keyedPack;
-    // DX-ONEPATH: past the records the last dense frame would have needed its statics go dense anyway, so the pack lists no
-    // more (none kept back where the statics' CPU copy reads every update, or where the statics never go dense).
-    k.recordLimit = this._denseStatics && !(this._staticsMirror.length > 0 && this._columnTexCount !== 0)
-      ? this._staticsRecordHint : 4294967295;
+    const k = this.keyedStatics.pack;
+    // DX-ONEPATH: past the records the last dense frame would have needed its statics go dense anyway (KeyedStatics).
+    k.recordLimit = this.keyedStatics.recordLimit();
     // E-455 step 3: the words in the slots' statics where the pack can (no bands): its programs read them there.
     k.gbufStatics = this.gbuf;
     k.pieces = roots !== 0;
@@ -2216,8 +2053,8 @@ export class InstancedSpriteBatch {
     this._keyedDrawnNow(H, frame);
     const n = k.updates;
     const nt = k.texUpdates;
-    if (n > 0 || nt > 0 || k.tintUpdates > 0 || k.over > 0) this._commitKeyedStatics(n, nt);
-    else this._staticsRecordHint = 4294967295;
+    if (n > 0 || nt > 0 || k.tintUpdates > 0 || k.over > 0) this.keyedStatics.commit(n, nt, k, false);
+    else this.keyedStatics.recordHint = 4294967295;
     // DX-ONEPATH: a frame whose rows and slots are the last frame's, as many: this.data, the slot copy and the ring slots
     // that took them hold them already (a still scene: nothing goes up).
     // E-203: a merged frame wrote this.data itself, unless it held the stream already.
@@ -2265,7 +2102,7 @@ export class InstancedSpriteBatch {
    * DX-ONEPATH step 2: a follower's frame (keyShare): its rows packed keyed against its owner's statics, by queue row.
    * The marks are the owner's queue frame's (one pre-render frame feeds
    * every queue, and the caller hands this batch the owner's `keyedFrame` and `keyedBuffer`), so the owner's DRAWN covers
-   * them: the owner stores it, this batch only reads SINCE. Its sends go through the owner's commit (_commitKeyedStatics:
+   * them: the owner stores it, this batch only reads SINCE. Its sends go through the owner's commit (KeyedStatics.commit:
    * the same held words, scattered or dense into the same texture, its CPU copy too), a key's statics the same bytes from
    * whichever queue holds it. Its poses go up whole (the layers' queues are small), or with keyShare.poses they are the
    * owner's: the same queue's, which the owner's frame took (poses.frame) or this one has it take. A frame the owner kept
@@ -2278,7 +2115,7 @@ export class InstancedSpriteBatch {
    */
   _uploadKeyedShared(q, ctx) {
     const owner = this._keyOwner;
-    const k = this._keyedPack;
+    const k = this.keyedStatics.pack;
     if (ctx.useScreen || ctx.filterTypes || !q.key || !q.x || !q.y || !q.rotC || !q.rotS) return this._keyShareDeclined(q, ctx);
     const since = Atomics.load(this._keyHeader, PIXI_KEYED_HEADER.SINCE0 + (this.keyedBuffer & 1)) >>> 0;
     if (since > owner._keyDrawn || owner._askWait > 0 || (owner._askedAllMarked && since !== 0)) {
@@ -2290,7 +2127,7 @@ export class InstancedSpriteBatch {
     const scan = ctx.scanCount | 0;
     // The glows' keyless rows at the end of the owner's slot range: the owner's list holds the queue's other rows, so a
     // frame's two sets of slots never meet.
-    if (this._keyTail) k.keyBase = owner._keyedPack.keyBase + owner.capacity - (scan < this.capacity ? scan : this.capacity);
+    if (this._keyTail) k.keyBase = owner.keyedStatics.pack.keyBase + owner.capacity - (scan < this.capacity ? scan : this.capacity);
     k.gbufStatics = k.gbufFlags.length > 0;
     // DX-ONEPATH step 2: a layer's piece roots, one row each, expanded into their layers as the entity batch's are, in a
     // buffer whose layers' pieces columns pre-render wrote (LAYER_ROOTS). The glows (tail) hold none.
@@ -2307,7 +2144,7 @@ export class InstancedSpriteBatch {
     }
     const n = k.updates;
     const nt = k.texUpdates;
-    if (n > 0 || nt > 0 || k.tintUpdates > 0 || k.over > 0) owner._commitKeyedStatics(n, nt, k, sendAll);
+    if (n > 0 || nt > 0 || k.tintUpdates > 0 || k.over > 0) owner.keyedStatics.commit(n, nt, k, sendAll);
     // DX-GPUDECO: the layer's decorations (setDecorations) merged with its rows into this.data, in the painter's order;
     // their G-buffer words ride in the shared statics, as the rows' do.
     let total = out;
@@ -2411,17 +2248,7 @@ export class InstancedSpriteBatch {
         this._rowsVersion++;
       }
     }
-    if (updates > 0) this._arena.copyIn(this._keyUpdates, src.spriteIxUpdates, updates * GPU_KEYED_ROW_WORDS);
-    if (texUpdates > 0) this._arena.copyIn(this._keyTexUpdates, src.spriteIxTexUpdates, texUpdates * GPU_KEYED_TEX_WORDS);
-    // E-549: the statics' CPU copy where a texture can cast columns (_commitKeyedStatics' rule).
-    if (this._staticsMirror.length > 0 && this._columnTexCount !== 0) this._mirrorKeyedStatics(updates, texUpdates);
-    if (updates > 0 || texUpdates > 0) {
-      this._statics.scatter(
-        this._staticsSource, this._keyUpdates, updates, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight,
-        this._keyTexUpdates, texUpdates,
-      );
-      this.keyedCounts.staticsScattered++;
-    }
+    this.keyedStatics.scatterFrame(src, updates, texUpdates);
     // The statics hold this queue frame now; pre-render marks from it on.
     this._keyedDrawnNow(H, frame);
     // N-202: every queue row's pose (a list's rows reach past its length).
@@ -2467,7 +2294,7 @@ export class InstancedSpriteBatch {
    * The header's bookkeeping is a keyed frame's: DRAWN moves on.
    */
   _keepSameFrame(H, frame, q, ctx) {
-    const k = this._keyedPack;
+    const k = this.keyedStatics.pack;
     if (frame > this._keyDrawn) {
       this._keyDrawn = frame;
       Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, frame);
@@ -2494,19 +2321,6 @@ export class InstancedSpriteBatch {
     return drawn;
   }
 
-  /**
-   * DX-ONEPATH: a keyed frame's `n` updates and `nt` texture updates (the pack's, in the render-queue memory; the keys
-   * they span in the pack's keyMin and keyMax; k.over more it sent into the held words alone, past the records it may
-   * list) into the statics. Scattered (a draw or a dispatch of a record each) unless they are many for the texture rows
-   * they span (KEYED_SCATTER_COST), or some were not listed: then those rows go up whole from the held words, which hold
-   * the statics as they will be (their texture words put back first where they went stale, keyedHeldMergeWasm), in one
-   * upload: texSubImage2D on WebGL (whole texture rows), writeBuffer on WebGPU (the keys sent). The statics' CPU copy
-   * (E-395) takes the updates either way (the pack lists them all where it reads them). A dense frame sets the next one's
-   * records' limit: what its span needed (_staticsRecordHint).
-   * DX-ONEPATH step 2: `k`, a follower's pack results (its sends are in the same regions, the keys in the same held
-   * words), which leave this batch's own limit as it is; `sendAll`, sends from a pack that keeps no held words
-   * (keyShare.sendAll), which go up scattered.
-   */
   /**
    * E-203: the decorations this frame draws on this batch's layer (decorationGpuDraw.js DecorationLayerDraw, its gather:
    * world-owned and attached alike, in key order; null: none), their first statics key and whether the stream is in the
@@ -2549,7 +2363,7 @@ export class InstancedSpriteBatch {
         g.out = this._gbufData;
         g.owner = this._decoOwner;
         g.entities = this._decoKeyBase;
-        g.zIndex = this._keyedPack.gbufZ;
+        g.zIndex = this.keyedStatics.pack.gbufZ;
         g.key = q.key || DECO_NO_OWNER;
         writeMergedGbuf(n, d.gathered, m, places, this.dataU32, g);
         this._gbufDataMerged = true;
@@ -2616,34 +2430,7 @@ export class InstancedSpriteBatch {
    */
   writeDecorationStatics(records, count) {
     if (!this.keyed || this._keyOwner !== null || count <= 0) return;
-    const heldKeys = this._heldWords.length / GPU_KEYED_HELD_WORDS;
-    if (heldKeys > 0) {
-      const held = this._heldU32;
-      const tex = this._heldTexU32;
-      for (let r = 0; r < count; r++) {
-        const at = r * GPU_KEYED_ROW_WORDS;
-        const s = records[at + GPU_KEYED_KEY_WORD];
-        if (s >= heldKeys) continue;
-        for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) held[s * GPU_KEYED_HELD_WORDS + w] = records[at + w];
-        if (tex.length > 0) {
-          tex[2 * s] = records[at + GPU_INDEXED_TEX_WORD];
-          tex[2 * s + 1] = records[at + 4];
-        }
-      }
-    }
-    const chunk = (this._keyUpdates.length / GPU_KEYED_ROW_WORDS) | 0;
-    if (chunk === 0) return;
-    const mirror = this._staticsMirror.length > 0 && this._columnTexCount !== 0;
-    for (let r0 = 0; r0 < count; r0 += chunk) {
-      const n = Math.min(chunk, count - r0);
-      this._keyUpdates.set(records.subarray(r0 * GPU_KEYED_ROW_WORDS, (r0 + n) * GPU_KEYED_ROW_WORDS));
-      if (mirror) this._mirrorKeyedStatics(n, 0);
-      this._statics.scatter(
-        this._staticsSource, this._keyUpdates, n, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight,
-        this._keyTexUpdates, 0, this._keyTintUpdates, 0,
-      );
-    }
-    this.keyedCounts.staticsScattered++;
+    this.keyedStatics.writeDecorations(records, count);
   }
 
   /**
@@ -2658,85 +2445,7 @@ export class InstancedSpriteBatch {
    */
   writeDecorationTints(tints, count) {
     if (!this.keyed || this._keyOwner !== null || count <= 0) return true;
-    const out = this._keyTintUpdates;
-    const chunk = (out.length / GPU_KEYED_TINT_WORDS) | 0;
-    if (chunk === 0) return false;
-    const heldKeys = this._heldWords.length / GPU_KEYED_HELD_WORDS;
-    const held = this._heldU32;
-    let m = 0;
-    for (let r = 0; r < count; r++) {
-      const s = tints[r * GPU_KEYED_TINT_WORDS];
-      const word = tints[r * GPU_KEYED_TINT_WORDS + 1];
-      if (s < heldKeys) {
-        const at = s * GPU_KEYED_HELD_WORDS + 5;
-        if (held[at] === word) continue;
-        held[at] = word;
-      }
-      out[m * GPU_KEYED_TINT_WORDS] = s;
-      out[m * GPU_KEYED_TINT_WORDS + 1] = word;
-      if (++m === chunk) {
-        this._scatterTints(m);
-        m = 0;
-      }
-    }
-    if (m > 0) this._scatterTints(m);
-    return true;
-  }
-
-  /** The first `m` tint updates of the updates' copy into the statics (writeDecorationTints). */
-  _scatterTints(m) {
-    this._statics.scatter(
-      this._staticsSource, this._keyUpdates, 0, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight,
-      this._keyTexUpdates, 0, this._keyTintUpdates, m,
-    );
-    this.keyedCounts.staticsScattered++;
-  }
-
-  _commitKeyedStatics(n, nt, k = this._keyedPack, sendAll = false) {
-    const own = k === this._keyedPack;
-    // N-521: the tint updates (a key and its tint word each), which a pack that keeps no held words never writes. They
-    // never send the statics dense: one costs less than the row a dense upload would send for it (8 bytes up and a word
-    // written against 48 bytes copied twice), and a frame dense for its other records leaves them (the held words hold
-    // them).
-    const nw = sendAll ? 0 : k.tintUpdates | 0;
-    let dense = false;
-    if (own) this._staticsRecordHint = 4294967295;
-    if (this._denseStatics && !sendAll && k.keyMin <= k.keyMax) {
-      // The texture rows the sent keys span (a WebGL upload's), and on WebGPU the keys themselves.
-      const r0 = k.keyMin & ~(STATICS_TEX_ROW - 1);
-      const r1 = Math.min((k.keyMax | (STATICS_TEX_ROW - 1)) + 1, k.heldKeys);
-      const k0 = this._useWebGpu ? k.keyMin : r0;
-      const k1 = this._useWebGpu ? k.keyMax + 1 : r1;
-      dense = k1 > k0 && (k.over > 0 || (n + nt) * KEYED_SCATTER_COST >= k1 - k0);
-      if (dense) {
-        keyedHeldMergeWasm(this._gpuPack, k, r0, r1);
-        const words = GPU_INDEXED_STATIC_FLOATS;
-        this._arena.copyInAt(this._rowStatics, k0 * words, this._heldWords, k0 * words, (k1 - k0) * words);
-        if (this._useWebGpu) {
-          this._statics.writeRange(this._staticsSource, this._rowStatics, k0 * words * 4, (k1 - k0) * words * 4);
-        } else {
-          this._statics.upload(this._staticsSource, this._rowStaticsU32, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW,
-            this._staticsHeight, k0 / STATICS_TEX_ROW, (k1 - k0) / STATICS_TEX_ROW);
-        }
-        // The next frame's records stop where this span would go dense, no lower than KEYED_RECORDS_FLOOR: a small dense
-        // frame leaves the next one free to scatter what it may.
-        if (own) this._staticsRecordHint = Math.max(Math.ceil((k1 - k0) / KEYED_SCATTER_COST), KEYED_RECORDS_FLOOR);
-        this.keyedCounts.staticsDense++;
-      }
-    }
-    // E-549: nothing reads the CPU copy in an atlas without a texture that casts columns (_mirrorKeyedStatics).
-    const mirror = this._staticsMirror.length > 0 && this._columnTexCount !== 0;
-    if (dense && !mirror) return;
-    if (n > 0) this._arena.copyIn(this._keyUpdates, this._sharedUpdates, n * GPU_KEYED_ROW_WORDS);
-    if (nt > 0) this._arena.copyIn(this._keyTexUpdates, this._sharedTexUpdates, nt * GPU_KEYED_TEX_WORDS);
-    if (mirror) this._mirrorKeyedStatics(n, nt);
-    if (dense) return;
-    if (nw > 0) this._arena.copyIn(this._keyTintUpdates, this._sharedTintUpdates, nw * GPU_KEYED_TINT_WORDS);
-    this._statics.scatter(
-      this._staticsSource, this._keyUpdates, n, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight,
-      this._keyTexUpdates, nt, this._keyTintUpdates, nw,
-    );
-    this.keyedCounts.staticsScattered++;
+    return this.keyedStatics.writeTints(tints, count);
   }
 
   /**
@@ -2804,7 +2513,7 @@ export class InstancedSpriteBatch {
   _keyedDeclined(H, q, ctx) {
     if (!this._keyDeclineWarned) {
       this._keyDeclineWarned = true;
-      const k = this._keyedPack;
+      const k = this.keyedStatics.pack;
       console.warn(`[WeedJS] The keyed sprite pack declined a frame of ${ctx.scanCount | 0} rows (queue ${q.count | 0} rows, `
         + `${ctx.useIndices ? 'an index list' : 'no index list'}, capacity ${this.capacity}, held keys ${k.heldKeys} for `
         + `${k.keyBase} keys and a slot a row, marks for ${k.markRows} rows, key column ${q.key ? 'there' : 'missing'}, `
@@ -2886,8 +2595,7 @@ export class InstancedSpriteBatch {
    */
   _makeCasterWays() {
     if (this.casterWays !== null || this._statics === null) return;
-    const keys = this._staticsHeight > 0 ? this._staticsHeight * STATICS_TEX_ROW
-      : (this._rowStatics.length / GPU_INDEXED_STATIC_FLOATS) | 0;
+    const keys = this.keyedStatics.keyCount();
     const table = new CasterWayTable(keys);
     if (this._useWebGpu) {
       this._casterWaysSource = new Buffer({
@@ -3123,7 +2831,7 @@ export class InstancedSpriteBatch {
       ? gbufDepthFragment(this._auxFragment(kind, true), depthOpts)
       : this._auxFragment(kind, false);
     // E-201: over a keyed frame, by queue row (E-567 on WebGPU).
-    const rowResources = { ...resources, uStatics: this._staticsSource, ...this._animRes, uPoses: this.poses.source };
+    const rowResources = { ...resources, uStatics: this.keyedStatics.source, ...this._animRes, uPoses: this.poses.source };
     aux.row = new Shader(
       this._useWebGpu
         ? {
@@ -3249,12 +2957,13 @@ export class InstancedSpriteBatch {
    * @returns {boolean}
    */
   enableStaticsMirror() {
-    return this.keyed && this._staticsMirror.length > 0;
+    return this.keyed && this.keyedStatics.mirror.length > 0;
   }
 
   /** E-395: the keyed slots' texture and scale (textureId, scaleX, scaleY a slot), or null without the copy. */
   get staticsMirror() {
-    return this._staticsMirror.length > 0 ? this._staticsMirror : null;
+    const mirror = this.keyedStatics.mirror;
+    return mirror.length > 0 ? mirror : null;
   }
 
   /**
@@ -3268,81 +2977,12 @@ export class InstancedSpriteBatch {
    * @param {number} count how many are set
    */
   setColumnTextures(flags, count) {
-    this._columnTex = flags;
-    this._columnTexCount = count | 0;
-    const M = this._staticsMirror;
-    const S = this._columnSlot;
-    const n = S.length < M.length / 3 ? S.length : (M.length / 3) | 0;
-    const ids = flags.length;
-    for (let s = 0; s < n; s++) {
-      const t = M[s * 3] | 0;
-      S[s] = t >= 0 && t < ids ? flags[t] : 0;
-    }
+    this.keyedStatics.setColumnTextures(flags, count);
   }
 
   /** E-549: how many textures can cast columns from a keyed row (-1 before setColumnTextures). */
   get columnTextureCount() {
-    return this._columnTexCount;
-  }
-
-  /** E-395: this frame's keyed updates into the statics' CPU copy: an update's scale (words 0, 1) and texture (word 6). */
-  _mirrorKeyedStatics(n, nt) {
-    // E-549: nothing reads the copy in an atlas without a texture that casts columns.
-    const count = this._columnTexCount;
-    if (count === 0) return;
-    const M = this._staticsMirror;
-    const U = this._keyUpdates;
-    const UF = this._keyUpdatesF;
-    const max = (M.length / 3) | 0;
-    const C = this._columnTex;
-    const ids = C.length;
-    const S = this._columnSlot;
-    // Before the atlas's table: every update.
-    const all = count < 0 || S.length < max;
-    for (let k = 0; k < n; k++) {
-      const at = k * GPU_KEYED_ROW_WORDS;
-      const s = U[at + GPU_KEYED_KEY_WORD];
-      if (s >= max) continue;
-      // DX-GPUANIM phase 4: an animation record: the keyed caster rows carry its frame (gpuPack.c casters_keyed_scan), so
-      // the copy keeps its scale and no texture (-1), and the slot stays a candidate for columns. DX-GPUANIM phase 6: a
-      // piece root's record (word 4's ANIM_PIECE) is none: its frames are its layers', which no caster row carries.
-      if ((U[at + 6] & ANIM_RECORD) !== 0) {
-        if (!all) S[s] = (U[at + 4] & ANIM_PIECE) !== 0 ? 0 : 1;
-        M[s * 3] = -1;
-        M[s * 3 + 1] = UF[at];
-        M[s * 3 + 2] = UF[at + 1];
-        continue;
-      }
-      const tex = UF[at + 6];
-      if (!all) {
-        const t = tex | 0;
-        const c = t >= 0 && t < ids ? C[t] : 0;
-        if (c === 0 && S[s] === 0) continue;
-        S[s] = c;
-      }
-      M[s * 3] = tex;
-      M[s * 3 + 1] = UF[at];
-      M[s * 3 + 2] = UF[at + 1];
-    }
-    const T = this._keyTexUpdates;
-    const TF = this._keyTexUpdatesF;
-    for (let k = 0; k < nt; k++) {
-      const s = T[k * GPU_KEYED_TEX_WORDS];
-      if (s >= max) continue;
-      if ((T[k * GPU_KEYED_TEX_WORDS + 2] & ANIM_RECORD) !== 0) {
-        if (!all) S[s] = (T[k * GPU_KEYED_TEX_WORDS + 1] & ANIM_PIECE) !== 0 ? 0 : 1;
-        M[s * 3] = -1;
-        continue;
-      }
-      const tex = TF[k * GPU_KEYED_TEX_WORDS + 2];
-      if (!all) {
-        const t = tex | 0;
-        const c = t >= 0 && t < ids ? C[t] : 0;
-        if (c === 0 && S[s] === 0) continue;
-        S[s] = c;
-      }
-      M[s * 3] = tex;
-    }
+    return this.keyedStatics.columnTexCount;
   }
 
   /**
@@ -3359,7 +2999,7 @@ export class InstancedSpriteBatch {
     this._makeCasterWays();
     const shader = new Shader({
       ...program,
-      resources: { ...resources, uStatics: this._staticsSource, ...this._animRes, uCasterWays: this._casterWaysSource },
+      resources: { ...resources, uStatics: this.keyedStatics.source, ...this._animRes, uCasterWays: this._casterWaysSource },
     });
     this._keyedRowsShaders.push(shader);
     return shader;

@@ -164,7 +164,7 @@ function writeRow(q, i, key, rng) {
 
 /** Each key's statics row as the GPU holds it: scale x, scale y, anchor x, anchor y (floats) and the texture (word 6). */
 function heldRow(s, key) {
-  const t = s.gpu.get(s.owner._staticsSource);
+  const t = s.gpu.get(s.owner.keyedStatics.source);
   const f = new Float32Array(t.data.buffer, t.data.byteOffset + key * 48, 12);
   return [f[0], f[1], f[2], f[3], f[6]];
 }
@@ -188,10 +188,10 @@ test('a custom layer draws keyed against the entities\' statics: one statics row
   const s = await setup();
   const { owner, layer, qE, qL, header, rng } = s;
   assert.equal(layer.keyed, true, 'the layer\'s batch is keyed');
-  assert.equal(layer._staticsSource, owner._staticsSource, 'it reads the entities\' statics texture');
-  assert.equal(layer._rowShader.resources.uStatics, owner._staticsSource);
+  assert.equal(layer.keyedStatics.source, owner.keyedStatics.source, 'it reads the entities\' statics texture');
+  assert.equal(layer._rowShader.resources.uStatics, owner.keyedStatics.source);
   assert.notEqual(layer.poses.source, owner.poses.source, 'and its own poses (its own queue)');
-  assert.equal(layer._rowStatics.length, 0, 'no statics copy of its own');
+  assert.equal(layer.keyedStatics._rows.length, 0, 'no statics copy of its own');
   // Frame 1 (DRAWN 0, SINCE 0: every row marked): entities 0..N-1 in the entities' queue; the layer holds entities
   // N..N+L-201, then 100 of the entities' own (in both queues), then 100 keyless rows.
   for (let i = 0; i < N; i++) writeRow(qE, i, (i | GPU_KEYED_CHANGED) >>> 0, rng);
@@ -216,7 +216,7 @@ test('a custom layer draws keyed against the entities\' statics: one statics row
   assert.equal(layer.mesh.shader, layer._rowShader, 'keyed by queue row');
   assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 1, 'DRAWN as the entities batch left it');
   const sent = s.scatters.flatMap((x) => x.keys);
-  assert.ok(s.scatters.every((x) => x.source === owner._staticsSource), 'its sends land in the entities\' statics');
+  assert.ok(s.scatters.every((x) => x.source === owner.keyedStatics.source), 'its sends land in the entities\' statics');
   for (const e of both) assert.ok(!sent.includes(e), `entity ${e}, in both queues: sent once, by the entities batch`);
   // What each row reads: its key's statics row, its queue row's pose.
   const slots = layer._slotData;
@@ -259,7 +259,7 @@ test('a layer with more rows than the entities\' queue sends its updates through
   Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 0);
   frame(s, 1);
   assert.equal(layer.upload(qL, worldOpts(qL)), L);
-  assert.ok(owner._keyUpdates.length >= L * GPU_KEYED_ROW_WORDS, 'the entities batch copies a layer\'s updates whole');
+  assert.ok(owner.keyedStatics._updates.length >= L * GPU_KEYED_ROW_WORDS, 'the entities batch copies a layer\'s updates whole');
   for (let i = 0; i < L; i += 13) {
     const key = qL.key[i] === KEY_NONE ? LAYER_KEY_BASE + i : qL.key[i] & 0x3fffffff;
     assert.deepEqual(heldRow(s, key), rowStatics(qL, i), `row ${i}`);
@@ -316,7 +316,7 @@ test('the additive glows draw keyed: the entities\' queue rows and poses, their 
 test('following pre-render\'s keyed frames (sendAll), a layer sends every marked and keyless row, the held words untouched', async () => {
   const s = await setup({ sendAll: true });
   const { owner, layer, qL, header, rng } = s;
-  const held = new Uint32Array(s.memory.buffer, owner._keyedPack.heldByte, KEY_ROWS * GPU_KEYED_HELD_WORDS);
+  const held = new Uint32Array(s.memory.buffer, owner.keyedStatics.pack.heldByte, KEY_ROWS * GPU_KEYED_HELD_WORDS);
   for (let i = 0; i < L; i++) writeRow(qL, i, i < 300 ? KEY_NONE : (i < 900 ? (i | GPU_KEYED_CHANGED) : i) >>> 0, rng);
   Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 0);
   frame(s, 1);
@@ -367,7 +367,7 @@ test('a layer\'s piece roots expand into their layers on the GPU in a buffer who
   Atomics.store(header, PIXI_KEYED_HEADER.LAYER_ROOTS0, 8);
   frame(s, 1);
   assert.equal(layer.upload(qL, worldOpts(qL)), rows + 6, 'the roots drawn as 5 and 3 instances');
-  assert.equal(layer._keyedPack.pieces, true);
+  assert.equal(layer.keyedStatics.pack.pieces, true);
   assert.equal(glow._keyTail, true, 'the glows never take the layers\' word');
   // Buffer 1 with no layer roots: the column is stale, a row is one instance.
   Atomics.store(header, PIXI_KEYED_HEADER.SINCE1, 0);

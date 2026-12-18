@@ -90,7 +90,7 @@ try {
             drawsRows: f.mesh && f._rowShader ? f.mesh.shader === f._rowShader : false,
             instances: f.geometry ? f.geometry.instanceCount : null,
             // Its last frame expanded piece roots on the GPU (a layer's roots left to it by pre-render's emit).
-            rootsOnGpu: f._keyedPack ? f._keyedPack.pieces === true : null,
+            rootsOnGpu: f.keyedStatics ? f.keyedStatics.pack.pieces === true : null,
           })),
           scatterGpu: px._staticsScatterGpu !== null && px._staticsScatterGpu !== undefined,
           statics: (() => {
@@ -98,10 +98,10 @@ try {
             // row the scatter never filled reads zeros, and its sprite draws at scale 0.
             const r = px.pixiApp && px.pixiApp.renderer;
             const gl = r && r.gl;
-            if (!gl || !b._staticsSource || !b.keyed) return null;
-            const tex = r.texture.getGlSource(b._staticsSource).texture;
+            if (!gl || !b.keyedStatics.source || !b.keyed) return null;
+            const tex = r.texture.getGlSource(b.keyedStatics.source).texture;
             const w = 3072;
-            const h = Math.max(1, b._staticsHeight | 0);
+            const h = Math.max(1, b.keyedStatics.height | 0);
             const fb = gl.createFramebuffer();
             const prev = gl.getParameter(gl.FRAMEBUFFER_BINDING);
             gl.bindFramebuffer(gl.FRAMEBUFFER, fb);

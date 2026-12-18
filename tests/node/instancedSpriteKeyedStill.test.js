@@ -214,13 +214,13 @@ async function setup(webgpu) {
     gpuPack: pack, split: true, data: rows, statics, keyed,
   });
   assert.equal(batch.poses._diff.on, true, 'the poses go up as they change');
-  assert.equal(batch._denseStatics, true, 'the statics may go up densely');
+  assert.equal(batch.keyedStatics._dense, true, 'the statics may go up densely');
   if (webgpu) {
     poseSource = batch.poses.source;
     // The buffers as made: their CPU copies' words (zeros).
-    gpu.set(batch._staticsSource, Uint32Array.from(new Uint32Array(batch._rowStatics.buffer, batch._rowStatics.byteOffset, batch._rowStatics.length)));
+    gpu.set(batch.keyedStatics.source, Uint32Array.from(new Uint32Array(batch.keyedStatics._rows.buffer, batch.keyedStatics._rows.byteOffset, batch.keyedStatics._rows.length)));
     gpu.set(batch.poses.source, new Uint32Array(batch.poses._rows.length));
-    batch._staticsSource.update = () => assert.fail('a keyed batch never sends its statics buffer whole');
+    batch.keyedStatics.source.update = () => assert.fail('a keyed batch never sends its statics buffer whole');
   }
   const ringCopies = new Map();
   for (const x of [...batch._buffers, ...batch._slotBuffers]) {
@@ -325,7 +325,7 @@ function checkDrawn(s, label) {
   const slotWords = s.ringCopies.get(batch._slotBuffers[ring]);
   assert.ok(rowWords && rowWords.length >= n && slotWords && slotWords.length >= n, `${label}: the ring slot holds the stream`);
   const poses = s.gpu.get(batch.poses.source);
-  const statics = s.gpu.get(batch._staticsSource);
+  const statics = s.gpu.get(batch.keyedStatics.source);
   const block = batch.poses.block;
   const cols = COLUMNS.map((c) => q[c]);
   for (let k = 0; k < n; k++) {
@@ -487,7 +487,7 @@ for (const webgpu of [false, true]) {
     const dense = await setup(webgpu);
     const twin = await setup(webgpu);
     // The twin always scatters.
-    twin.batch._denseStatics = false;
+    twin.batch.keyedStatics._dense = false;
     // An atlas without a texture that casts columns (as the bunny's): nothing reads the statics' CPU copy, so the pack may
     // stop listing records once a frame must go dense.
     for (const t of [dense, twin]) t.batch.setColumnTextures(new Uint8Array(512), 0);
@@ -519,13 +519,13 @@ for (const webgpu of [false, true]) {
         draw(s, list);
         checkDrawn(s, `${t === 0 ? 'dense' : 'scatter'} frame ${f}`);
       }
-      assert.deepEqual(dense.gpu.get(dense.batch._staticsSource), twin.gpu.get(twin.batch._staticsSource),
+      assert.deepEqual(dense.gpu.get(dense.batch.keyedStatics.source), twin.gpu.get(twin.batch.keyedStatics.source),
         `frame ${f}: the same statics for every key`);
     }
     assert.ok(dense.batch.keyedCounts.staticsDense >= 7, `dense frames (${JSON.stringify(dense.batch.keyedCounts)})`);
     // After the first dense frame the pack lists no more records than the next would need: the rest went into the held
     // words alone (and the statics still equal the twin's, above).
-    assert.ok(dense.batch._keyedPack.over > 0 || dense.batch._staticsRecordHint < 4294967295, 'the records stop past the hint');
+    assert.ok(dense.batch.keyedStatics.pack.over > 0 || dense.batch.keyedStatics.recordHint < 4294967295, 'the records stop past the hint');
     assert.equal(twin.batch.keyedCounts.staticsDense, 0);
     // A frame of two changes far apart: on WebGL each record is cheaper than the texture rows they span (scattered); on
     // WebGPU too, against the keys between them. One change: on WebGL a record against a texture row (scattered); on
@@ -555,11 +555,11 @@ for (const webgpu of [false, true]) {
     }
     writeQueue(dense, w, view, 300, 7);
     takeMarks(w, view);
-    dense.batch._staticsRecordHint = 10;
+    dense.batch.keyedStatics.recordHint = 10;
     const before = dense.batch.keyedCounts.staticsDense;
     draw(dense, list);
     checkDrawn(dense, 'past the records');
-    assert.deepEqual([dense.batch._keyedPack.updates, dense.batch._keyedPack.over], [10, 40]);
+    assert.deepEqual([dense.batch.keyedStatics.pack.updates, dense.batch.keyedStatics.pack.over], [10, 40]);
     assert.equal(dense.batch.keyedCounts.staticsDense, before + 1, 'dense');
   });
 

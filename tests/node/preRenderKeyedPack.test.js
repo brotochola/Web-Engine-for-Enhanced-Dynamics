@@ -205,7 +205,7 @@ function makeBatch(webgpu, pack, alloc, rows) {
   assert.equal(header[H.DRAWN], 0, 'a batch made says its statics are new');
   assert.equal(header[H.FORM], PIXI_KEYED_FORM.ROWS, 'and that it draws by queue row');
   if (webgpu) {
-    g.gpu.set(batch._staticsSource, new Uint32Array(batch._rowStatics.length));
+    g.gpu.set(batch.keyedStatics.source, new Uint32Array(batch.keyedStatics._rows.length));
     g.gpu.set(batch.poses.source, new Uint32Array(batch.poses._rows.length));
   }
   for (const x of [...batch._buffers, ...batch._slotBuffers]) {
@@ -285,7 +285,7 @@ function checkDrawn(s, q, label) {
   const rowWords = g.ringCopies.get(batch._buffers[ring]);
   const slotWords = g.ringCopies.get(batch._slotBuffers[ring]);
   const poses = g.gpu.get(batch.poses.source);
-  const statics = g.gpu.get(batch._staticsSource);
+  const statics = g.gpu.get(batch.keyedStatics.source);
   const block = batch.poses.block;
   const cols = COLUMNS.map((c) => q[c]);
   for (let k = 0; k < n; k++) {
@@ -331,7 +331,7 @@ for (const webgpu of [false, true]) {
     });
     const keyedSpec = {
       keyBase: ENTITIES, recordKeys: ENTITIES, updatesByte: 0, texUpdatesByte: 0, updates: 0, texUpdates: 0,
-      marksByte: pre.batch._keyedPack.marksByte, markRows: N, gbufOut: new Float32Array(0), gbufFlags: new Uint8Array(0),
+      marksByte: pre.batch.keyedStatics.pack.marksByte, markRows: N, gbufOut: new Float32Array(0), gbufFlags: new Uint8Array(0),
       gbufSelf: new Uint8Array(0), gbufZ: new Int16Array(0), gbufStatics: true, pieces: false,
     };
     const ctxOut = {};
@@ -417,7 +417,7 @@ for (const webgpu of [false, true]) {
     checkPre(2, 'frame 2 (X changed)');
     commitPre(3);
     checkPre(3, 'frame 3 (X changed back)');
-    assert.equal(pre.g.gpu.get(pre.batch._staticsSource)[X * 12 + 5] & 0xffffff, x0, 'X ends with its first tint');
+    assert.equal(pre.g.gpu.get(pre.batch.keyedStatics.source)[X * 12 + 5] & 0xffffff, x0, 'X ends with its first tint');
 
     // Frame 4 is packed and skipped (Pixi takes frame 5 at once): Y and Z change, T's texture, in 4; Z back in 5.
     w.tint[Y] = 0x00ff00;
@@ -467,7 +467,7 @@ for (const webgpu of [false, true]) {
     assert.equal(pre.batch.mesh.geometry, geometry, 'the frame before stays');
     assert.equal(pre.batch.mesh.geometry.instanceCount, before);
     assert.equal(Atomics.load(pre.header, H.DRAWN), 0, 'every row asked for');
-    assert.equal(pre.g.gpu.get(pre.batch._staticsSource)[X * 12 + 5] & 0xffffff, x0, 'X not sent');
+    assert.equal(pre.g.gpu.get(pre.batch.keyedStatics.source)[X * 12 + 5] & 0xffffff, x0, 'X not sent');
     assert.equal(Atomics.load(pre.header, H.SINCE0 + 1), 6, 'frame 8 counts from DRAWN 6');
     commitPre(8);
     assert.equal(pre.batch.pieceFrameRows, -1, 'a frame in flight is kept too');
@@ -478,7 +478,7 @@ for (const webgpu of [false, true]) {
     assert.equal(p.updates, N, 'every row listed');
     commitPre(9);
     checkPre(9, 'frame 9, the frame asked for');
-    assert.equal(pre.g.gpu.get(pre.batch._staticsSource)[X * 12 + 5] & 0xffffff, 0x654321, 'X sent');
+    assert.equal(pre.g.gpu.get(pre.batch.keyedStatics.source)[X * 12 + 5] & 0xffffff, 0x654321, 'X sent');
     assert.deepEqual([pre.batch.keyedCounts.framesHeld, pre.batch.keyedCounts.allMarkedAsks], [2, 1]);
   });
 }

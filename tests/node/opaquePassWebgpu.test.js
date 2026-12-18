@@ -166,7 +166,7 @@ async function setup({ keyed = false, ent = 3000, extra = {} } = {}) {
   });
   const uploads = { keyed: [] };
   for (const b of [...batch._buffers, ...batch._slotBuffers]) b.update = () => {};
-  if (batch._staticsSource) batch._staticsSource.update = () => {};
+  if (batch.keyedStatics.source) batch.keyedStatics.source.update = () => {};
   for (const b of batch.opaque._buffers || []) b.update = (bytes) => uploads.keyed.push(bytes);
   return { q, batch, uploads, order, poseWrites };
 }
