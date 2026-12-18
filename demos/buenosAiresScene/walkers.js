@@ -36,25 +36,21 @@ const KERB_LOOKAHEAD_M = 1.2;
 const _way = { x: 0, y: 0 };
 const _street = { x: 0, y: 0 };
 
-export class Persona extends GameObject {
+/**
+ * A person of the barrio, whatever it looks like: how it walks, waits and keeps apart. Persona draws it with the
+ * standard LPC sheets; a scene that draws people another way (demos/buenosAiresGame, .lpc characters) extends this with
+ * its own dressUp, standingLook and walkingLook.
+ */
+export class Caminante extends GameObject {
   static deriveSpeed = true;
   static tickInterval = 2;
-  static components = [RigidBody, Collider, DirectionalSprite, ShadowCaster, PersonaState];
+  static components = [RigidBody, Collider, ShadowCaster, PersonaState];
 
   /** What it plays now: 1 walk, 0 stand, -1 nothing yet (this thread's copy: setAnimation only when it changes). */
   animation = -1;
 
   onSpawned() {
-    this.setSpritesheet(PEOPLE_SHEETS[Math.floor(rng() * PEOPLE_SHEETS.length)]);
-    // Facing the camera; it turns at the borders between its four sides, with no margin.
-    this.directionalSprite.turnMargin = 0;
-    this.directionalSprite.facing = Math.PI / 2;
-    this.setAnimation('idle');
-    this.spriteRenderer.anchorX = 0.5;
-    this.spriteRenderer.anchorY = FEET_ANCHOR_Y;
-    // LPC characters are drawn wide: 6 % narrower than tall, and each a little taller or shorter.
-    const size = 0.56 + rng() * 0.08;
-    this.setScale(size * 0.94, size);
+    this.dressUp();
     this.rigidBody.linearDamping = 3;
     this.setFixedRotation(1);
     this.collider.radius = PERSON_RADIUS;
@@ -67,6 +63,9 @@ export class Persona extends GameObject {
     state.walkSpeed = 17 + rng() * 9;
     this.animation = -1;
   }
+
+  /** Its look (Persona's: a sheet). */
+  dressUp() {}
 
   onDespawned() {
     this.personaState.person = 0;
@@ -186,13 +185,40 @@ export class Persona extends GameObject {
     const index = this.index;
     const vx = RigidBody.vx[index];
     const vy = RigidBody.vy[index];
-    if (vx * vx + vy * vy > 16) {
-      this.walkingLook();
-    } else if (this.animation !== 0) {
-      this.animation = 0;
-      this.setAnimation('idle');
-      this.setAnimationSpeed(0.03);
-    }
+    if (vx * vx + vy * vy > 16) this.walkingLook();
+    else if (this.animation !== 0) this.standingLook();
+  }
+
+  /** Its look standing. */
+  standingLook() {}
+
+  /** Its look walking, facing the way it goes. */
+  walkingLook() {}
+}
+
+/** A person of the barrio drawn from the standard LPC sheets, from four sides by DirectionalSprite. */
+export class Persona extends Caminante {
+  static components = [DirectionalSprite];
+
+  /** Its look: one of the standard LPC sheets, facing the camera. */
+  dressUp() {
+    this.setSpritesheet(PEOPLE_SHEETS[Math.floor(rng() * PEOPLE_SHEETS.length)]);
+    // Facing the camera; it turns at the borders between its four sides, with no margin.
+    this.directionalSprite.turnMargin = 0;
+    this.directionalSprite.facing = Math.PI / 2;
+    this.setAnimation('idle');
+    this.spriteRenderer.anchorX = 0.5;
+    this.spriteRenderer.anchorY = FEET_ANCHOR_Y;
+    // LPC characters are drawn wide: 6 % narrower than tall, and each a little taller or shorter.
+    const size = 0.56 + rng() * 0.08;
+    this.setScale(size * 0.94, size);
+  }
+
+  /** It stands: idle, slowly. */
+  standingLook() {
+    this.animation = 0;
+    this.setAnimation('idle');
+    this.setAnimationSpeed(0.03);
   }
 
   /**

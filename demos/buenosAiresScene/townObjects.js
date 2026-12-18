@@ -31,6 +31,41 @@ function treeAtlasName(name) {
  * the floor, hence floorScaleY 1, and z in screen px of height, as setHull takes them). A wooden post with a lamp (`k`
  * 'poste' and `l`: dirt streets, the villas) lights its corner at night.
  */
+/** A footprint without repeated corners (the closing one too), convex: its hull when it is not. */
+export function footprintPolygon(outline) {
+  if (!Array.isArray(outline)) return outline;
+  const points = [];
+  for (const point of outline) {
+    const last = points[points.length - 1];
+    if (!last || last[0] !== point[0] || last[1] !== point[1]) points.push(point);
+  }
+  while (points.length > 1 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1]) points.pop();
+  if (points.length < 3) return points;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  let left = 0;
+  let right = 0;
+  for (let k = 0; k < points.length; k++) {
+    const turn = cross(points[k], points[(k + 1) % points.length], points[(k + 2) % points.length]);
+    if (turn > 0) left++;
+    else if (turn < 0) right++;
+  }
+  if (left === 0 || right === 0) return points;
+  // The convex hull (Andrew's monotone chain), counter-clockwise in y-up terms: setFootprint turns it as Box2D wants.
+  const sorted = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const lower = [];
+  for (const point of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) lower.pop();
+    lower.push(point);
+  }
+  const upper = [];
+  for (let k = sorted.length - 1; k >= 0; k--) {
+    const point = sorted[k];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) upper.pop();
+    upper.push(point);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
 export class Casa extends GameObject {
   static isStatic = true;
   static tickInterval = LIGHT_TICK;
@@ -44,8 +79,14 @@ export class Casa extends GameObject {
     this.setPostLamp(config.k === 'poste' && !!config.l, config.x, config.y);
   }
 
-  /** Its collider: the polygon of its footprint, turned counter-clockwise for Box2D; a small circle when it has none. */
+  /**
+   * Its collider: the polygon of its footprint, turned counter-clockwise for Box2D; a small circle when it has none. The
+   * editor writes some corners twice in a row (55 of Parque Chas's houses): Collider.makePolygon refuses an edge of no
+   * length, so those houses had only the circle (facu, 2026-12-18). The repeats go, and a concave footprint (an L, 283
+   * houses) becomes its convex hull: one Box2D polygon is convex.
+   */
   setFootprint(outline, radius) {
+    outline = footprintPolygon(outline);
     if (Array.isArray(outline) && outline.length >= 3) {
       let doubleArea = 0;
       for (let corner = 0; corner < outline.length; corner++) {
