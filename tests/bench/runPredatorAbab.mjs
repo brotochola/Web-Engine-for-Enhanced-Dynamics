@@ -33,6 +33,8 @@
  *
  * --pool: the --vs and --hyp-rev sides check out in two fixed worktrees (../weed-ab/pool-a and pool-b) that every
  * sitting reuses, instead of two made and removed per sitting (about 2 minutes saved; revWorktree.mjs).
+ * --pool-swap: with --pool, side A checks out in pool-b and side B in pool-a (N-694: whether an A/A's side B reads
+ * slower because of its directory or of its side).
  *
  * --keep-worktrees: the --vs and --hyp-rev worktrees stay after the sitting (by default each is removed once no live
  * process holds it: revWorktree.mjs).
@@ -1036,12 +1038,12 @@ const outDir = path.join(repoRoot, 'tests/results/predator-abab', name);
   // --vs <rev>: A = src/ from that revision, everything else from the working tree.
   const fullRev = Boolean(args['full-rev']);
   const baseline = args.vs
-    ? ensureRevWorktree(String(args.vs), { srcOnly: !fullRev, ...(args.pool ? { pool: 'a' } : {}) })
+    ? ensureRevWorktree(String(args.vs), { srcOnly: !fullRev, ...(args.pool ? { pool: args['pool-swap'] ? 'b' : 'a' } : {}) })
     : ensureOverlayWorktree(name, parseOverrides(rawOverrides));
   console.log(`baseline worktree ${baseline.root}`);
   // --hyp-rev <rev>: B from its own worktree, apart from the main folder (see the header).
   const hypSide = args['hyp-rev']
-    ? ensureRevWorktree(String(args['hyp-rev']), { tag: 'b', srcOnly: !fullRev, ...(args.pool ? { pool: 'b' } : {}) })
+    ? ensureRevWorktree(String(args['hyp-rev']), { tag: 'b', srcOnly: !fullRev, ...(args.pool ? { pool: args['pool-swap'] ? 'a' : 'b' } : {}) })
     : null;
   // N-278: a srcOnly side serves the runner's scenes and bundles, not its revision's.
   if (!fullRev) refuseSrcOnlyGaps([{ label: 'A', ...baseline }, ...(hypSide ? [{ label: 'B', ...hypSide }] : [])], scene, opts);
