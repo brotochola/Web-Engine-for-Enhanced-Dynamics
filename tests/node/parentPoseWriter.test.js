@@ -49,15 +49,15 @@ async function setup() {
   }
   // loadWorker hands out one instance: a copy per test, its parents and sort columns not yet read.
   const pre = cloneWorker(await loadWorker('preRenderWorker.js', 'preRenderWorker'));
-  pre._parentsEpoch = NaN;
-  pre._parentCount = 0;
-  pre._parentView = new Float64Array(5);
+  pre._poseLists._parentsEpoch = NaN;
+  pre._poseLists._parentCount = 0;
+  pre._poseLists._parentView = new Float64Array(5);
   pre._spriteSortArrays = null;
   const cap = scene.buffers.parentPoseCapacity;
   const sabs = scene.buffers.parentPoseLists;
-  pre._parentPoseLists = [bindParentPoseList(sabs[0], cap), bindParentPoseList(sabs[1], cap)];
-  pre._parents = new Int32Array(cap);
-  pre._parentNone = new Uint8Array(N);
+  pre._poseLists._parentPoseLists = [bindParentPoseList(sabs[0], cap), bindParentPoseList(sabs[1], cap)];
+  pre._poseLists._parents = new Int32Array(cap);
+  pre._poseLists._parentNone = new Uint8Array(N);
   pre.globalEntityCount = N;
   pre._queueBuf = 0;
   pre._decorationZoomAlpha = 1;
@@ -82,7 +82,7 @@ async function setup() {
     SpriteRenderer.zIndex[e] = 0;
   }
   DecorationPool._attachedDecorationCount.fill(0);
-  return { scene, pre, list: () => pre._parentPoseLists[pre._queueBuf] };
+  return { scene, pre, list: () => pre._poseLists._parentPoseLists[pre._queueBuf] };
 }
 
 const entities = (L) => Array.from(L.entity.subarray(0, L.count[0]));
@@ -98,20 +98,20 @@ test('a parent out of view is not written but stays a parent; in view again, it 
     counts[14] = 1;
     // 14 is at x 700, y 430: in view. 5 goes out of it (x 2000).
     Transform.x[5] = 2000;
-    pre._writeParentPoses();
-    assert.deepEqual(Array.from(pre._parents.subarray(0, pre._parentCount)), [2, 5, 14], 'the parents, in entity order');
+    pre._poseLists.writeParentPoses();
+    assert.deepEqual(Array.from(pre._poseLists._parents.subarray(0, pre._poseLists._parentCount)), [2, 5, 14], 'the parents, in entity order');
     assert.deepEqual(entities(list()), [2, 14], 'written: those in view');
     Transform.x[5] = 250;
     counts[5] = 0; // not seen until the epoch moves: the parents are not read again
     counts[5] = 3;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [2, 5, 14], 'back in view, from the parents kept');
     // The attached reach grows the view: one 40 px past its right edge is in it with a reach of 50.
     Transform.x[14] = 840;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [2, 5]);
     words.reach = 50;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [2, 5, 14]);
   } finally {
     words.restore();
@@ -132,7 +132,7 @@ test('a parent\'s row: its drawn pose, its sprite\'s key and sort line, its heig
     Transform.rotC[3] = 0.6;
     Transform.rotS[3] = 0.8;
     Transform.z[4] = 20;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [3, 4]);
     const f = Math.fround;
     const P = PARENT_POSE;
@@ -150,7 +150,7 @@ test('a parent\'s row: its drawn pose, its sprite\'s key and sort line, its heig
     // A hidden sprite or one on another layer is still drawn at its scale; its parent is listed all the same.
     SpriteRenderer.renderVisible[3] = 0;
     SpriteRenderer.layerMask[3] = 1 << 5;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [3, 4]);
   } finally {
     words.restore();
@@ -164,29 +164,29 @@ test('an inactive parent is not written; the epoch lists the parents again', asy
     const counts = DecorationPool._attachedDecorationCount;
     counts[1] = 1;
     counts[6] = 2;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [1, 6]);
     Transform.active[6] = 0;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [1], 'inactive: not written');
     Transform.active[6] = 1;
     // A new parent, and one that lost its last decoration: neither is seen before the epoch moves.
     counts[9] = 1;
     counts[1] = 0;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [1, 6]);
     words.epoch++;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [6, 9], 'listed again at the new epoch');
-    assert.equal(pre._parentsEpoch, words.epoch);
+    assert.equal(pre._poseLists._parentsEpoch, words.epoch);
     // The words scan four counts at a time; the last few entities are read one by one.
     counts.fill(0);
     counts[0] = 1;
     counts[13] = 1;
     counts[15] = 1;
     words.epoch++;
-    pre._writeParentPoses();
-    assert.deepEqual(Array.from(pre._parents.subarray(0, pre._parentCount)), [0, 13, 15]);
+    pre._poseLists.writeParentPoses();
+    assert.deepEqual(Array.from(pre._poseLists._parents.subarray(0, pre._poseLists._parentCount)), [0, 13, 15]);
   } finally {
     words.restore();
   }
@@ -199,35 +199,35 @@ test('no list while the zoom hides the decorations, or with no camera; SAME foll
     const counts = DecorationPool._attachedDecorationCount;
     counts[2] = 1;
     counts[3] = 1;
-    pre._writeParentPoses();
-    assert.equal(pre._parentsSame, false, 'a new list');
-    pre._writeParentPoses();
-    assert.equal(pre._parentsSame, true, 'the same list in the same buffer');
+    pre._poseLists.writeParentPoses();
+    assert.equal(pre._poseLists.parentsSame, false, 'a new list');
+    pre._poseLists.writeParentPoses();
+    assert.equal(pre._poseLists.parentsSame, true, 'the same list in the same buffer');
     pre._queueBuf = 1;
-    pre._writeParentPoses();
-    assert.equal(pre._parentsSame, false, 'the other buffer held none');
-    pre._writeParentPoses();
-    assert.equal(pre._parentsSame, true);
+    pre._poseLists.writeParentPoses();
+    assert.equal(pre._poseLists.parentsSame, false, 'the other buffer held none');
+    pre._poseLists.writeParentPoses();
+    assert.equal(pre._poseLists.parentsSame, true);
     Transform.x[3] += 0.25;
-    pre._writeParentPoses();
-    assert.equal(pre._parentsSame, false, 'a parent moved');
+    pre._poseLists.writeParentPoses();
+    assert.equal(pre._poseLists.parentsSame, false, 'a parent moved');
     pre._decorationZoomAlpha = 0;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.equal(list().count[0], 0, 'the zoom hides the decorations: no list');
-    assert.equal(pre._parentsSame, false);
-    pre._writeParentPoses();
-    assert.equal(pre._parentsSame, true, 'empty as it was');
+    assert.equal(pre._poseLists.parentsSame, false);
+    pre._poseLists.writeParentPoses();
+    assert.equal(pre._poseLists.parentsSame, true, 'empty as it was');
     pre._decorationZoomAlpha = 0.5;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [2, 3], 'fading: listed');
     pre._frameCameraBoundsValid = false;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.equal(list().count[0], 0, 'no camera: nothing drawn');
     // A scene where no entity can hold a decoration has no list, and its frames are never told apart by one.
-    pre._parentPoseLists = [];
-    pre._parentsSame = false;
-    pre._writeParentPoses();
-    assert.equal(pre._parentsSame, true);
+    pre._poseLists._parentPoseLists = [];
+    pre._poseLists.parentsSame = false;
+    pre._poseLists.writeParentPoses();
+    assert.equal(pre._poseLists.parentsSame, true);
   } finally {
     words.restore();
   }
@@ -241,10 +241,10 @@ test('the cull box of a turned camera, and none while the cull is off', async ()
     counts[1] = 1;
     Transform.x[1] = 5000;
     Transform.y[1] = 5000;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.equal(list().count[0], 0);
     pre.skipCull = true;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [1], 'the cull off: every parent');
     pre.skipCull = false;
     // A quarter turn: the box turned back into the world still holds the view's centre and not a point far off.
@@ -254,9 +254,9 @@ test('the cull box of a turned camera, and none while the cull is off', async ()
     pre.cullingRatio = 0;
     Transform.x[1] = 400;
     Transform.y[1] = 300;
-    pre._writeParentPoses();
+    pre._poseLists.writeParentPoses();
     assert.deepEqual(entities(list()), [1]);
-    const v = pre._parentView;
+    const v = pre._poseLists._parentView;
     assert.ok(v[2] - v[0] >= 600 && v[3] - v[1] >= 800, 'the turned view\'s sides swap');
   } finally {
     words.restore();

@@ -129,12 +129,12 @@ async function preRenderCases(P, D, rng) {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const cap = scene.buffers.parentPoseCapacity;
   const sabs = scene.buffers.parentPoseLists;
-  pre._parentPoseLists = [bindParentPoseList(sabs[0], cap), bindParentPoseList(sabs[1], cap)];
-  pre._parents = new Int32Array(cap);
-  pre._parentCount = 0;
-  pre._parentsEpoch = NaN;
-  pre._parentView = new Float64Array(6);
-  pre._parentNone = new Uint8Array(E);
+  pre._poseLists._parentPoseLists = [bindParentPoseList(sabs[0], cap), bindParentPoseList(sabs[1], cap)];
+  pre._poseLists._parents = new Int32Array(cap);
+  pre._poseLists._parentCount = 0;
+  pre._poseLists._parentsEpoch = NaN;
+  pre._poseLists._parentView = new Float64Array(6);
+  pre._poseLists._parentNone = new Uint8Array(E);
   pre._childMark = new Uint8Array(E);
   pre._rbActive = null;
   pre._spriteSortArrays = null;
@@ -189,7 +189,7 @@ async function preRenderCases(P, D, rng) {
       Transform.y = s.y;
       pre._queueBuf = frame & 1;
       frame++;
-      pre._writeParentPoses();
+      pre._poseLists.writeParentPoses();
     };
     return {
       name: `a.write.${tag}`,
@@ -197,16 +197,16 @@ async function preRenderCases(P, D, rng) {
       item: 'parent',
       run,
       short: () => {
-        pre._parentCount = SHORT;
+        pre._poseLists._parentCount = SHORT;
         run();
-        pre._parentCount = P;
+        pre._poseLists._parentCount = P;
       },
       check: () => {
         let h = 0;
         for (let i = 0; i < 4; i++) {
           run();
-          if (pre._parentsSame !== !moving) fail(`${tag}: the writer said SAME ${pre._parentsSame}`);
-          const list = pre._parentPoseLists[pre._queueBuf];
+          if (pre._poseLists.parentsSame !== !moving) fail(`${tag}: the writer said SAME ${pre._poseLists.parentsSame}`);
+          const list = pre._poseLists._parentPoseLists[pre._queueBuf];
           const n = list.count[0];
           if (n !== inView) fail(`${tag}: ${n} parents written, ${inView} in view`);
           for (let k = 1; k < n; k++) if (list.entity[k - 1] >= list.entity[k]) fail(`${tag}: not in entity order`);
@@ -221,21 +221,21 @@ async function preRenderCases(P, D, rng) {
     name: 'a.listParents',
     items: E,
     item: 'entity',
-    run: () => pre._listParents(epoch),
+    run: () => pre._poseLists._listParents(epoch),
     short: () => {
       pre.globalEntityCount = SHORT * 4;
-      pre._listParents(epoch);
+      pre._poseLists._listParents(epoch);
       pre.globalEntityCount = E;
     },
     check: () => {
-      pre._listParents(epoch);
-      if (pre._parentCount !== P) fail(`listParents found ${pre._parentCount} parents of ${P}`);
-      for (let k = 0; k < P; k++) if (pre._parents[k] !== parents[k]) fail(`listParents: parent ${k} is ${pre._parents[k]}`);
-      return checksumInts(pre._parents, P);
+      pre._poseLists._listParents(epoch);
+      if (pre._poseLists._parentCount !== P) fail(`listParents found ${pre._poseLists._parentCount} parents of ${P}`);
+      for (let k = 0; k < P; k++) if (pre._poseLists._parents[k] !== parents[k]) fail(`listParents: parent ${k} is ${pre._poseLists._parents[k]}`);
+      return checksumInts(pre._poseLists._parents, P);
     },
   };
   // The list's first relist (the epoch moved from NaN), as a scene's first frame.
-  pre._listParents(epoch);
+  pre._poseLists._listParents(epoch);
   return [listCase, writeCase(0.05, false), writeCase(0.05, true), writeCase(1, false), writeCase(1, true)];
 }
 
