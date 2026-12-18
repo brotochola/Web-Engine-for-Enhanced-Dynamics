@@ -418,8 +418,8 @@ function cameraAngle() {
 
 function channelLookup() {
   SoundManager.configureChannels({ sfx: { volume: 1, pan: 0, maxVoices: 8 } });
-  const bus = SoundManager.channel('sfx');
-  const checksum = checksumFloats(new Float32Array([bus.volume]), 1);
+  const channel = SoundManager.channel('sfx');
+  const checksum = checksumFloats(new Float32Array([channel.volume]), 1);
   const timed = timeIt('channel lookup', (n) => {
     let acc = 0;
     for (let i = 0; i < n; i++) acc += SoundManager.channel('sfx').volume;

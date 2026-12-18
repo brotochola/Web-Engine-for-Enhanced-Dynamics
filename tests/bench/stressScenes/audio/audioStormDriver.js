@@ -2,11 +2,11 @@
 const { GameObject, SoundManager } = WEED;
 
 const ONESHOTS = ['golpe', 'pistola_disparo', 'explosion_corta', 'bala_golpea_metal'];
-const BUSES = ['sfx', 'hits', 'voice'];
+const CHANNELS = ['sfx', 'hits', 'voice'];
 
 /**
- * AU-2: a sound's bus and volume are declared once, so the storm declares each recording on each bus (play i is
- * STORM_SOUNDS[(i & 3) * 3 + i % 3]: the recording, volume and bus it played before).
+ * AU-2: a sound's channel and volume are declared once, so the storm declares each recording on each channel (play i is
+ * STORM_SOUNDS[(i & 3) * 3 + i % 3]: the recording, volume and channel it played before).
  */
 export const STORM_SOUNDS = [];
 export const STORM_AUDIOS = {
@@ -14,11 +14,11 @@ export const STORM_AUDIOS = {
 };
 for (let r = 0; r < 4; r++) {
   for (let b = 0; b < 3; b++) {
-    const name = `${ONESHOTS[r]}_${BUSES[b]}`;
+    const name = `${ONESHOTS[r]}_${CHANNELS[b]}`;
     STORM_SOUNDS.push(name);
     STORM_AUDIOS[name] = {
       src: `/demos/audios/${ONESHOTS[r]}.mp3`,
-      channel: BUSES[b],
+      channel: CHANNELS[b],
       volume: 0.35 + r * 0.15,
       pitch: [0.9, 1.15],
     };

@@ -67,7 +67,7 @@ export const ASSUMPTIONS = Object.freeze({
   shotsPerFrame: 10,
   /** Physics commands a frame from logic (setVelocity(0, 0) of slow people, impulses: box2dCommandRing.js). */
   commandsPerFrame: 50,
-  /** Sounds played a frame (each takes the bus lock and a slot: soundManager.js). */
+  /** Sounds played a frame (each takes the channel lock and a slot: soundManager.js). */
   soundsPerFrame: 10,
   /** Despawns a frame of the crowd's types (each shifts the shared active lists: E-344). */
   despawnsPerFrame: 1,
@@ -367,8 +367,8 @@ export const LINE_CASES = [
     fix: 'header on a line of its own, 32-B records (one per half line), head published once per afterStep instead of an add per event',
   },
   {
-    id: 'soundBus', buffer: 'SoundManager slot and channel SABs', bytes: 'slot header + 40-B slots; channel words beside bus 0',
-    words: 'bus lock (CAS spin by logic0, logic1, main), slots 40 B (a slot can straddle two lines), channel high-water CAS beside the bus block the audio thread writes each quantum',
+    id: 'soundChannel', buffer: 'SoundManager slot and channel SABs', bytes: 'slot header + 40-B slots; channel words beside channel 0',
+    words: 'channel lock (CAS spin by logic0, logic1, main), slots 40 B (a slot can straddle two lines), channel high-water CAS beside the channel block the audio thread writes each quantum',
     perFrame: (a) => 3 * a.soundsPerFrame + 6,
     who: 'logic0, logic1, main (a lock and a slot a sound), audio (a quantum, about 6 a frame)',
     ref: 'src/core/soundManager.js:34-38, 80-82, 1004-1020, 1162-1167',
@@ -406,7 +406,7 @@ export const OTHER_FINDINGS = [
   {
     id: 'spinLocks', title: 'CAS spin locks and lap waits with no Atomics.pause and no bound',
     evidence: 'decorationPool.js:102-108 (held for the whole snapshot copy: 185-197), decorationSpatial.js:98-104, soundManager.js:1162-1167 '
-      + '(bus lock, every play from logic0, logic1 and main), layerFeed.js:7-12, spawnCommandRing.js:95, messageRing.js:48, decal.js:219 and 244, '
+      + '(channel lock, every play from logic0, logic1 and main), layerFeed.js:7-12, spawnCommandRing.js:95, messageRing.js:48, decal.js:219 and 244, '
       + 'box2dCommandRing.js enqueue, sharedAtomicPool.js:51-55, weedjsPost.js:1331-1336; box2dSyncSlot.js spins 100 000 loads before its 2 ms wait',
     confirm: 'the CPU pass\'s self time of these functions; a waiting thread shows as busy in V8 profiles (Windows per-thread CPU tells)',
     fix: 'Atomics.pause in the loops (Chrome 133+), a bounded spin then Atomics.wait on the lock word; the decoration snapshot copied outside the lock (double buffer)',

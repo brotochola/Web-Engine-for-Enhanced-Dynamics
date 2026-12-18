@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * AU-0: a fight rendered to a WAV in Node, through the real SoundManager (play, its slot table, its channels) and the real
- * mixer (src/workers/audioMixerProcessor.js, its buses and compressors). No browser, no speakers. It prints how much the
+ * mixer (src/workers/audioMixerProcessor.js, its channels and compressors). No browser, no speakers. It prints how much the
  * loudness repeats itself and how much of the frame rate is in it, the measures the audio steps (AUDIO_PLAN.md) are judged by.
  *
  * Today's gunfire: N guns, each firing `rate` shots a second from a random phase, every shot issued at the start of the
@@ -25,7 +25,7 @@
  *                         (--spread and the tool's own gap are not used)
  *   --pitch <lo,hi>       pitch range handed to play (default Predator's 0.9,1.1)
  *   --volume <v>          play volume (default Predator's 0.33); --volume-jitter <j> draws it in v*(1-j)..v
- *   --channel <json>      the sound's bus (default Predator's sfx: volume 0.7, maxVoices 128, compressor 0.5/15/0/0.12)
+ *   --channel <json>      the sound's channel (default Predator's sfx: volume 0.7, maxVoices 128, compressor 0.5/15/0/0.12)
  *   --slots <n>           slot table size (default Predator's 2048)
  *   --mix-gain <g>        SoundManager mix gain (default 0.5)
  *   --seed <n>            the tool's own random numbers (default 1)
@@ -343,15 +343,15 @@ export async function renderFight(options = {}) {
     const frameSamples = SAMPLE_RATE / fps;
     let frame = 0;
     let lastShot = -Infinity;
-    const stats = { shots: 0, played: 0, gapped: 0, refused: 0, maxVoices: 0, minMasterGain: 1, minBusGain: 1 };
+    const stats = { shots: 0, played: 0, gapped: 0, refused: 0, maxVoices: 0, minMasterGain: 1, minChannelGain: 1 };
     const chF = SoundManager._channelF32;
-    const busGainAt = SoundManager.CHANNEL_HEADER + 3;
-    const sfxBus = SoundManager._resolveChannel('sfx');
+    const channelGainAt = SoundManager.CHANNEL_HEADER + 3;
+    const sfxChannel = SoundManager._resolveChannel('sfx');
 
     if (engine) {
       SOUND_TABLE.SoundTable.build(
         [{ name: 'gun', volume, pitchLo: lo, pitchHi: hi, loop: 0, minMs: options.minGapMs ?? Number.NaN }],
-        [sfxBus],
+        [sfxChannel],
         [[id]],
       );
     }
@@ -376,7 +376,7 @@ export async function renderFight(options = {}) {
       f[5] = hi;
       f[6] = Number.NaN;
       f[7] = Number.NaN;
-      if (SoundManager._playAssetIn(id, 0, sfxBus, -1) >= 0) stats.played++;
+      if (SoundManager._playAssetIn(id, 0, sfxChannel, -1) >= 0) stats.played++;
       else stats.refused++;
     };
 
@@ -408,10 +408,10 @@ export async function renderFight(options = {}) {
       const active = SoundManager.getActiveSlotCount();
       if (active > stats.maxVoices) stats.maxVoices = active;
       if (mixer._masterEnv < stats.minMasterGain) stats.minMasterGain = mixer._masterEnv;
-      if (chF[busGainAt] < stats.minBusGain) stats.minBusGain = chF[busGainAt];
+      if (chF[channelGainAt] < stats.minChannelGain) stats.minChannelGain = chF[channelGainAt];
     }
     stats.minMasterGain = Math.round(stats.minMasterGain * 1000) / 1000;
-    stats.minBusGain = Math.round(stats.minBusGain * 1000) / 1000;
+    stats.minChannelGain = Math.round(stats.minChannelGain * 1000) / 1000;
     SoundManager.stopAll();
     return { L, R, stats };
   } finally {
@@ -476,8 +476,8 @@ async function main() {
   );
   console.log(
     `${stats.shots} shots, ${stats.played} played, ${stats.gapped} under the minimum gap, ${stats.refused} refused by play ` +
-      `(its bus full, no voice quieter); at most ${stats.maxVoices} voices; ` +
-      `compressor gain down to ${stats.minBusGain} (bus), ${stats.minMasterGain} (master)` +
+      `(its channel full, no voice quieter); at most ${stats.maxVoices} voices; ` +
+      `compressor gain down to ${stats.minChannelGain} (channel), ${stats.minMasterGain} (master)` +
       (o.out ? `; wrote ${o.out}` : '')
   );
 }

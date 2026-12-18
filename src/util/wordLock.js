@@ -1,6 +1,6 @@
 /**
  * N-669: a lock in one Int32 word of a SharedArrayBuffer, for the short cross-thread sections (the decoration list and
- * grid, the joints' list, a mesh's spans, a layer's feed list, a sound bus's voice list). Three states: FREE (0), HELD
+ * grid, the joints' list, a mesh's spans, a layer's feed list, a sound channel's voice list). Three states: FREE (0), HELD
  * (1), CONTENDED (2: held, and a thread may sleep on the word). A free lock is taken with one compareExchange and let
  * go with one exchange, which notifies only when the word was CONTENDED, so an uncontended pair costs what the plain
  * spin lock cost. A thread that finds it held spins SPINS_BEFORE_SLEEP times with Atomics.pause, then marks it

@@ -197,7 +197,7 @@ test('LiquidFun\'s emit command, through the ring', () => {
 });
 
 test('a voice\'s place, its channel\'s word, and an entity type\'s component bits', () => {
-  checkLayout('voice: bus and list index', 31, { bus: [0, 8, SoundManager.MAX_CHANNELS - 1], index: [8, 23, SoundManager.LIST_CAP - 1] });
+  checkLayout('voice: channel and list index', 31, { channel: [0, 8, SoundManager.MAX_CHANNELS - 1], index: [8, 23, SoundManager.LIST_CAP - 1] });
   checkLayout('channel: muted and maxVoices', 31, { flags: [0, 8, 1], maxVoices: [8, 23, SoundManager.LIST_CAP] });
   const has = Object.fromEntries(Object.entries(entityTypes).filter(([name]) => name.startsWith('HAS_')));
   assert.ok(Object.keys(has).length >= 9);

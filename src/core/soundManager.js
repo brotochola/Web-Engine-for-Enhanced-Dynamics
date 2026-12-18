@@ -14,12 +14,12 @@
 //     +4 volume  (Float32) 0..1
 //     +5 loop    (Int32)   0=once 1=loop
 //     +6 unused
-//     +7 channel (Int32)   bus in bits 0..7, per-bus list index in bits 8..23
+//     +7 channel (Int32)   the channel's index in bits 0..7, the voice's index in that channel's list in bits 8..23
 //     +8 cursor  (Float64, words +8 and +9: SLOT_CURSOR) fractional sample position (the play writes its start, then
 //                the worklet). N-659: a double, since a Float32 moved in half samples past 2^22 (87 s at 48 kHz).
 //   AU-5, after the slots: the ear (EAR_WORDS, the page writes it once a frame: x, y, height, 1 / floorScaleY, pan per
-//   world x, per world y, valid, zoom; AU-7: then each bus's zoomedOutCutoffHz, then its cutoffHz set at run time; AU-8:
-//   then the bus each one gets quieter under (+1, 0: none; Int32) and how quiet (Float32)), then
+//   world x, per world y, valid, zoom; AU-7: then each channel's zoomedOutCutoffHz, then its cutoffHz set at run time; AU-8:
+//   then the channel each one gets quieter under (+1, 0: none; Int32) and how quiet (Float32)), then
 //   each slot's voice (VOICE_STRIDE):
 //     +0 uses (Int32: the slot's plays so far; a voice handle carries it), +1 flags (VOICE_SPATIAL | STOPPING | FOLLOW),
 //     +2 x, +3 y, +4 z, +5 radius, +6 volume before the distance (Float32), +7 followed entity, +8 its generation (Int32)
@@ -72,7 +72,7 @@ const EAR_F = new Float64Array(8);
  * a slot's word b plus SLOT_CURSOR is too: the cursor is _f64[(b + SLOT_CURSOR) >> 1].
  */
 const SLOT_CURSOR = 8;
-/** AU-6: a bus's word 2, bit 1: paused (bit 0 muted, bits 8.. its maxVoices). */
+/** AU-6: a channel's word 2, bit 1: paused (bit 0 muted, bits 8.. its maxVoices). */
 const CHANNEL_PAUSED = 2;
 const INF = Infinity;
 
@@ -107,10 +107,10 @@ export class SoundManager {
 
   // AU-5: the ear and the voices, after the slots (layout at the top of this file).
   static EAR_WORDS = 40;
-  /** AU-8: words of the ear holding each bus's quieterUnder bus (+1; 0 none), then its volume under it. */
+  /** AU-8: words of the ear holding each channel's quieterUnder channel (+1; 0 none), then its volume under it. */
   static EAR_DUCK_UNDER = 24;
   static EAR_DUCK_VOLUME = 32;
-  /** AU-7: words of the ear holding each bus's zoomedOutCutoffHz, then each bus's cutoffHz (0: none). */
+  /** AU-7: words of the ear holding each channel's zoomedOutCutoffHz, then each channel's cutoffHz (0: none). */
   static EAR_ZOOMED_CUTOFF = 8;
   static EAR_CUTOFF = 16;
   static VOICE_STRIDE = 10;
@@ -121,9 +121,9 @@ export class SoundManager {
   static VOICE_FOLLOW = 4;
   /** Words of the ear, then of slot 0's voice, in the slot buffer (0: the buffer has none). */
   static _earBase = 0;
-  /** AU-7, the page's: each bus's zoomedOutCutoffHz (0: none), copied into the ear every frame. */
+  /** AU-7, the page's: each channel's zoomedOutCutoffHz (0: none), copied into the ear every frame. */
   static _zoomedOutCutoff = new Float32Array(8);
-  /** AU-8, the page's: each bus's quieterUnder bus (+1; 0: none) and its volume then, copied into the ear every frame. */
+  /** AU-8, the page's: each channel's quieterUnder channel (+1; 0: none) and its volume then, copied into the ear every frame. */
   static _duckUnder = new Int32Array(8);
   static _duckVolume = new Float32Array(8);
   static _voiceBase = 0;
@@ -155,15 +155,15 @@ export class SoundManager {
   static _levelsReadIndex = -1;
   static _levelSample = { peakL: 0, peakR: 0, rms: 0, clip: false, count: 0 };
 
-  // Bus SAB. Header is the master compressor, then each bus.
+  // Channel SAB. Header is the master compressor, then each channel.
   // Header: [threshold, ratio, attack, release, reduction, highWater, unused ×2]
-  // Bus stride 8: [volume, pan, mute i32, reduction, threshold, ratio, attack, release]
-  // Tail, one block per bus: [lock, count, quietSlot, quietVol, secondSlot, secondVol, unused ×2, slot ids...]
-  // Slot word +7 is the bus in the low 8 bits and that bus's list index above them.
+  // Channel stride 8: [volume, pan, mute i32, reduction, threshold, ratio, attack, release]
+  // Tail, one block per channel: [lock, count, quietSlot, quietVol, secondSlot, secondVol, unused ×2, slot ids...]
+  // Slot word +7 is the channel in the low 8 bits and that channel's list index above them.
   static MAX_CHANNELS = 8;
   /**
    * Header word 6: bumped whenever a voice is released (audio thread or stop).
-   * A bus list can only gain a dead entry through a release, so a bus walks its
+   * A channel's voice list can only gain a dead entry through a release, so a channel walks its
    * list only after this moved since it last looked; tail word 6 holds the
    * value it last walked at (E-46).
    */
@@ -414,8 +414,8 @@ export class SoundManager {
     return this.CHANNEL_HEADER + this.MAX_CHANNELS * this.CHANNEL_STRIDE;
   }
 
-  static _tail(bus) {
-    return this._tailBase() + (bus | 0) * (this.TAIL_META + this.LIST_CAP);
+  static _tail(channel) {
+    return this._tailBase() + (channel | 0) * (this.TAIL_META + this.LIST_CAP);
   }
 
   static _ensureChannelSab() {
@@ -424,15 +424,15 @@ export class SoundManager {
     this._channelSab = new SharedArrayBuffer(words * 4);
     this._channelI32 = new Int32Array(this._channelSab);
     this._channelF32 = new Float32Array(this._channelSab);
-    this._resetBusTails();
+    this._resetChannelTails();
   }
 
-  static _resetBusTails() {
+  static _resetChannelTails() {
     const i32 = this._channelI32;
     const f32 = this._channelF32;
     if (!i32 || i32.length < this._tailBase() + this._tailWords()) return;
-    for (let bus = 0; bus < this.MAX_CHANNELS; bus++) {
-      const t = this._tail(bus);
+    for (let channel = 0; channel < this.MAX_CHANNELS; channel++) {
+      const t = this._tail(channel);
       i32[t] = 0;
       i32[t + 1] = 0;
       i32[t + 2] = -1;
@@ -495,7 +495,7 @@ export class SoundManager {
       this._writeCompressor(b, this.DEFAULT_CHANNEL_COMPRESSOR, false);
     }
     this._channelCount = list.length;
-    // AU-8: each bus's quieterUnder, by the other bus's index (named after all are known).
+    // AU-8: each channel's quieterUnder, by the other channel's index (named after all are known).
     this._duckUnder.fill(0);
     this._duckVolume.fill(1);
     for (let i = 0; i < list.length; i++) {
@@ -509,11 +509,11 @@ export class SoundManager {
       this._duckVolume[i] = q.volume;
     }
     Atomics.store(i32, 5, 0);
-    this._resetBusTails();
+    this._resetChannelTails();
     this._channelRev++;
   }
 
-  /** Master words sit at 0. Bus words sit at base+4. Reduction is reset to 1. */
+  /** Master words sit at 0. Channel words sit at base+4. Reduction is reset to 1. */
   static _writeCompressor(base, comp, master) {
     const f32 = this._channelF32;
     const at = master ? base : base + 4;
@@ -867,7 +867,7 @@ export class SoundManager {
   }
 
   /**
-   * A recording on a bus, its volume and pitch range in PLAY_F[3..5] and its world point in [6], [7]. `sound` is the
+   * A recording on a channel, its volume and pitch range in PLAY_F[3..5] and its world point in [6], [7]. `sound` is the
    * declared sound it plays (its minimum time between plays applies), or -1.
    */
   static _playAssetIn(assetId, loop, channelIndex, sound) {
@@ -1003,7 +1003,7 @@ export class SoundManager {
   }
 
   /**
-   * The debug UI's play: one recording by its asset name, with the volume, pitch, loop and bus given (a voice row plays
+   * The debug UI's play: one recording by its asset name, with the volume, pitch, loop and channel given (a voice row plays
    * again what it shows). Not spatial.
    */
   static _playAsset(assetName, volume, pitch, loop, channel) {
@@ -1062,7 +1062,7 @@ export class SoundManager {
     this._noteReleased();
   }
 
-  /** After a host-side release: bus lists may now hold dead entries. */
+  /** After a host-side release: the channels' voice lists may now hold dead entries. */
   static _noteReleased() {
     const chI = this._channelI32;
     if (chI) Atomics.add(chI, this.CHANNEL_RELEASED, 1);
@@ -1417,10 +1417,10 @@ export class SoundManager {
     const f32 = this._f32;
     // The channels' cutoffs (AU-7) and the room they make (AU-8), with a camera or without.
     const zc = this._zoomedOutCutoff;
-    for (let bus = 0; bus < 8; bus++) {
-      f32[e + this.EAR_ZOOMED_CUTOFF + bus] = zc[bus];
-      i32[e + this.EAR_DUCK_UNDER + bus] = this._duckUnder[bus];
-      f32[e + this.EAR_DUCK_VOLUME + bus] = this._duckVolume[bus];
+    for (let channel = 0; channel < 8; channel++) {
+      f32[e + this.EAR_ZOOMED_CUTOFF + channel] = zc[channel];
+      i32[e + this.EAR_DUCK_UNDER + channel] = this._duckUnder[channel];
+      f32[e + this.EAR_DUCK_VOLUME + channel] = this._duckVolume[channel];
     }
     const Camera = globalThis.Camera;
     const view = Camera ? Camera._data : null;
@@ -1471,20 +1471,20 @@ export class SoundManager {
     }
   }
 
-  /** A bus's voice-list lock (logic workers and the page on a play): spins briefly, then a worker sleeps (N-669). */
-  static _lockBus(chI, tail) {
+  /** A channel's voice-list lock (logic workers and the page on a play): spins briefly, then a worker sleeps (N-669). */
+  static _lockChannel(chI, tail) {
     acquireWordLock(chI, tail);
   }
 
-  static _unlockBus(chI, tail) {
+  static _unlockChannel(chI, tail) {
     releaseWordLock(chI, tail);
   }
 
-  // A list entry at index i is this bus's voice only while the slot is PLAYING and
-  // its word 7 is exactly `bus | (i << 8)`. The audio thread frees a voice with a bare
-  // CAS and never touches the lists, so a freed slot that another bus re-claimed (or
-  // this bus re-claimed at a new index) must not read as live here.
-  static _publishQuiet(bus, tail) {
+  // A list entry at index i is this channel's voice only while the slot is PLAYING and
+  // its word 7 is exactly `channel | (i << 8)`. The audio thread frees a voice with a bare
+  // CAS and never touches the lists, so a freed slot that another channel re-claimed (or
+  // this channel re-claimed at a new index) must not read as live here.
+  static _publishQuiet(channel, tail) {
     const chI = this._channelI32;
     const i32 = this._i32;
     const f32 = this._f32;
@@ -1501,9 +1501,9 @@ export class SoundManager {
     for (let i = 0; i < n; i++) {
       const slot = chI[list + i] | 0;
       const b = H + slot * S;
-      if (Atomics.load(i32, b) !== PLAYING || (i32[b + 7] | 0) !== (bus | (i << 8))) continue;
+      if (Atomics.load(i32, b) !== PLAYING || (i32[b + 7] | 0) !== (channel | (i << 8))) continue;
       chI[list + kept] = slot;
-      i32[b + 7] = bus | (kept << 8);
+      i32[b + 7] = channel | (kept << 8);
       const vol = f32[b + 4];
       if (qS < 0 || vol < qV || (vol === qV && slot < qS)) {
         sS = qS;
@@ -1523,8 +1523,8 @@ export class SoundManager {
     this._channelF32[tail + 5] = sV;
   }
 
-  /** Note `slot`, just claimed on the bus, among its two quietest voices (its volume read from the slot: E-542). */
-  static _rememberVoice(bus, tail, slot) {
+  /** Note `slot`, just claimed on the channel, among its two quietest voices (its volume read from the slot: E-542). */
+  static _rememberVoice(channel, tail, slot) {
     const chI = this._channelI32;
     const chF = this._channelF32;
     const volume = this._f32[this.HEADER_SIZE + slot * this.SLOT_SIZE + 4];
@@ -1559,7 +1559,7 @@ export class SoundManager {
     }
   }
 
-  /** The bus's quietest pair after `slot` was stolen and refilled (its volume read from the slot: E-542). */
+  /** The channel's quietest pair after `slot` was stolen and refilled (its volume read from the slot: E-542). */
   static _retuneStolen(tail, slot) {
     const chI = this._channelI32;
     const chF = this._channelF32;
@@ -1582,13 +1582,13 @@ export class SoundManager {
     chF[tail + 5] = Infinity;
   }
 
-  static _reclaimDeadVoices(bus, tail) {
+  static _reclaimDeadVoices(channel, tail) {
     const chI = this._channelI32;
     const i32 = this._i32;
     if (!chI || !i32) return;
     const n = chI[tail + 1] | 0;
     if (n <= 0) return;
-    // No release since this bus last walked: no entry can have died (E-46).
+    // No release since this channel last walked: no entry can have died (E-46).
     const released = Atomics.load(chI, this.CHANNEL_RELEASED);
     if (chI[tail + 6] === released) return;
     chI[tail + 6] = released;
@@ -1599,35 +1599,35 @@ export class SoundManager {
     for (let i = 0; i < n; i++) {
       const b = base + (chI[list + i] | 0) * stride;
       // Same ownership rule as _publishQuiet.
-      if (Atomics.load(i32, b) !== PLAYING || (i32[b + 7] | 0) !== (bus | (i << 8))) {
-        this._publishQuiet(bus, tail);
+      if (Atomics.load(i32, b) !== PLAYING || (i32[b + 7] | 0) !== (channel | (i << 8))) {
+        this._publishQuiet(channel, tail);
         return;
       }
     }
   }
 
-  /** Claim a slot for the play in PLAY_F[0..2] (volume, pitch, pan) on bus `channelIndex`; the slot or -1. */
+  /** Claim a slot for the play in PLAY_F[0..2] (volume, pitch, pan) on channel `channelIndex`; the slot or -1. */
   static _writeSlot(audioId, loop, channelIndex = 0) {
     const chI = this._channelI32;
     if (!chI || chI.length < this._tailBase() + this._tailWords()) {
       return this._writeSlotScan(audioId, loop, channelIndex);
     }
-    const bus = channelIndex | 0;
-    let maxV = chI[this.CHANNEL_HEADER + bus * this.CHANNEL_STRIDE + 2] >> 8;
+    const channel = channelIndex | 0;
+    let maxV = chI[this.CHANNEL_HEADER + channel * this.CHANNEL_STRIDE + 2] >> 8;
     if (maxV < 1) maxV = this.maxVoicesPerChannel;
     if (maxV > this.LIST_CAP) {
       return this._writeSlotScan(audioId, loop, channelIndex);
     }
-    const tail = this._tail(bus);
-    this._lockBus(chI, tail);
+    const tail = this._tail(channel);
+    this._lockChannel(chI, tail);
     try {
-      return this._writeSlotListed(audioId, loop, bus, tail, maxV);
+      return this._writeSlotListed(audioId, loop, channel, tail, maxV);
     } finally {
-      this._unlockBus(chI, tail);
+      this._unlockChannel(chI, tail);
     }
   }
 
-  static _writeSlotListed(audioId, loop, bus, tail, maxV) {
+  static _writeSlotListed(audioId, loop, channel, tail, maxV) {
     const i32 = this._i32;
     const chI = this._channelI32;
     const chF = this._channelF32;
@@ -1637,7 +1637,7 @@ export class SoundManager {
     const FREE = this.STATE_FREE;
     const PLAYING = this.STATE_PLAYING;
 
-    this._reclaimDeadVoices(bus, tail);
+    this._reclaimDeadVoices(channel, tail);
     const volume = PLAY_F[0];
 
     const count = chI[tail + 1] | 0;
@@ -1645,19 +1645,19 @@ export class SoundManager {
       const qS = chI[tail + 2] | 0;
       const qV = chF[tail + 3];
       const sS = chI[tail + 4] | 0;
-      if (qS < 0 || (volume > qV && sS < 0)) this._publishQuiet(bus, tail);
+      if (qS < 0 || (volume > qV && sS < 0)) this._publishQuiet(channel, tail);
       if (!(volume > chF[tail + 3])) {
         Atomics.add(i32, this.HEADER_DROPPED, 1);
         return -1;
       }
-      let got = this._claimListed(chI[tail + 2], PLAYING, audioId, loop, bus, tail);
+      let got = this._claimListed(chI[tail + 2], PLAYING, audioId, loop, channel, tail);
       if (got >= 0) return got;
       // The cached voice ended or changed hands. Rebuild; if that left room on the
-      // bus, fall through and take a free slot instead of dropping.
-      this._publishQuiet(bus, tail);
+      // channel, fall through and take a free slot instead of dropping.
+      this._publishQuiet(channel, tail);
       if ((chI[tail + 1] | 0) >= maxV) {
         if (volume > chF[tail + 3]) {
-          got = this._claimListed(chI[tail + 2], PLAYING, audioId, loop, bus, tail);
+          got = this._claimListed(chI[tail + 2], PLAYING, audioId, loop, channel, tail);
           if (got >= 0) return got;
         }
         Atomics.add(i32, this.HEADER_DROPPED, 1);
@@ -1677,15 +1677,15 @@ export class SoundManager {
       }
     }
     if (free >= 0) {
-      const got = this._claimListed(free, FREE, audioId, loop, bus, tail);
+      const got = this._claimListed(free, FREE, audioId, loop, channel, tail);
       if (got >= 0) return got;
     } else if (hw < max) {
-      const got = this._claimListed(hw, FREE, audioId, loop, bus, tail);
+      const got = this._claimListed(hw, FREE, audioId, loop, channel, tail);
       if (got >= 0) return got;
     }
-    if ((chI[tail + 2] | 0) < 0) this._publishQuiet(bus, tail);
+    if ((chI[tail + 2] | 0) < 0) this._publishQuiet(channel, tail);
     if ((chI[tail + 2] | 0) >= 0 && volume > chF[tail + 3]) {
-      const got = this._claimListed(chI[tail + 2], PLAYING, audioId, loop, bus, tail);
+      const got = this._claimListed(chI[tail + 2], PLAYING, audioId, loop, channel, tail);
       if (got >= 0) return got;
     }
     Atomics.add(i32, this.HEADER_DROPPED, 1);
@@ -1693,16 +1693,16 @@ export class SoundManager {
   }
 
   /**
-   * Claim `slot` (from FREE, or steal it from PLAYING) for the play in PLAY_F on a listed bus; the slot or -1.
+   * Claim `slot` (from FREE, or steal it from PLAYING) for the play in PLAY_F on a listed channel; the slot or -1.
    * @param {number} slot
    * @param {number} from STATE_FREE or STATE_PLAYING
    * @param {number} audioId
    * @param {boolean} loop
-   * @param {number} bus
-   * @param {number} tail the bus's tail word
+   * @param {number} channel
+   * @param {number} tail the channel's tail word
    * @returns {number}
    */
-  static _claimListed(slot, from, audioId, loop, bus, tail) {
+  static _claimListed(slot, from, audioId, loop, channel, tail) {
     if (slot < 0) return -1;
     const i32 = this._i32;
     const chI = this._channelI32;
@@ -1712,27 +1712,27 @@ export class SoundManager {
     if (from === this.STATE_FREE) {
       idx = chI[tail + 1] | 0;
     } else {
-      // Steal only a voice this bus still owns: the cached quietest slot can be
-      // one the audio thread freed and another bus re-claimed.
+      // Steal only a voice this channel still owns: the cached quietest slot can be
+      // one the audio thread freed and another channel re-claimed.
       word7 = i32[b + 7] | 0;
       idx = word7 >>> 8;
-      if ((word7 & 0xff) !== bus || idx >= (chI[tail + 1] | 0) || (chI[tail + this.TAIL_META + idx] | 0) !== slot) {
+      if ((word7 & 0xff) !== channel || idx >= (chI[tail + 1] | 0) || (chI[tail + this.TAIL_META + idx] | 0) !== slot) {
         return -1;
       }
     }
     if (Atomics.compareExchange(i32, b, from, this.STATE_CLAIMING) !== from) return -1;
     // Between the ownership read and the CAS the audio thread can free the slot and
-    // another bus can re-claim it (PLAYING again: ABA). Word 7 tells; hand it back.
+    // another channel can re-claim it (PLAYING again: ABA). Word 7 tells; hand it back.
     if (from !== this.STATE_FREE && (i32[b + 7] | 0) !== word7) {
       Atomics.store(i32, b, this.STATE_PLAYING);
       return -1;
     }
     // Word 7 is final before _fillSlot publishes PLAYING.
-    this._fillSlot(b, audioId, loop, bus | (idx << 8));
+    this._fillSlot(b, audioId, loop, channel | (idx << 8));
     if (from === this.STATE_FREE) {
       chI[tail + this.TAIL_META + idx] = slot;
       chI[tail + 1] = idx + 1;
-      this._rememberVoice(bus, tail, slot);
+      this._rememberVoice(channel, tail, slot);
     } else {
       this._retuneStolen(tail, slot);
     }
@@ -1741,25 +1741,25 @@ export class SoundManager {
   }
 
   /**
-   * Claim `slot` (from FREE, or from PLAYING when the scan saw it on this bus) for the play in PLAY_F; the slot or -1.
+   * Claim `slot` (from FREE, or from PLAYING when the scan saw it on this channel) for the play in PLAY_F; the slot or -1.
    * @param {number} slot
    * @param {number} from STATE_FREE or STATE_PLAYING
    * @param {number} audioId
    * @param {boolean} loop
-   * @param {number} bus
+   * @param {number} channel
    * @returns {number}
    */
-  static _claimScanned(slot, from, audioId, loop, bus) {
+  static _claimScanned(slot, from, audioId, loop, channel) {
     const i32 = this._i32;
     const b = this.HEADER_SIZE + slot * this.SLOT_SIZE;
     if (Atomics.compareExchange(i32, b, from, this.STATE_CLAIMING) !== from) return -1;
-    // The scan saw this slot on this bus; if it was freed and re-claimed by another
-    // bus before the CAS (PLAYING again), give it back untouched.
-    if (from === this.STATE_PLAYING && ((i32[b + 7] | 0) & 0xff) !== bus) {
+    // The scan saw this slot on this channel; if it was freed and re-claimed by another
+    // channel before the CAS (PLAYING again), give it back untouched.
+    if (from === this.STATE_PLAYING && ((i32[b + 7] | 0) & 0xff) !== channel) {
       Atomics.store(i32, b, this.STATE_PLAYING);
       return -1;
     }
-    this._fillSlot(b, audioId, loop, bus);
+    this._fillSlot(b, audioId, loop, channel);
     this._raiseHighWater(slot);
     return slot;
   }
@@ -1776,15 +1776,15 @@ export class SoundManager {
     const FREE = this.STATE_FREE;
     const PLAYING = this.STATE_PLAYING;
     const CLAIMING = this.STATE_CLAIMING;
-    const bus = channelIndex | 0;
+    const channel = channelIndex | 0;
     const chI = this._channelI32;
 
-    // No bus buffer: first free slot, same as before channels existed.
+    // No channel buffer: first free slot, same as before channels existed.
     if (!chI) {
       for (let s = 0; s < max; s++) {
         const b = H + s * S;
         if (Atomics.load(i32, b) === FREE && Atomics.compareExchange(i32, b, FREE, CLAIMING) === FREE) {
-          this._fillSlot(b, audioId, loop, bus);
+          this._fillSlot(b, audioId, loop, channel);
           return s;
         }
       }
@@ -1792,14 +1792,14 @@ export class SoundManager {
       return -1;
     }
 
-    let maxV = chI[this.CHANNEL_HEADER + bus * this.CHANNEL_STRIDE + 2] >> 8;
+    let maxV = chI[this.CHANNEL_HEADER + channel * this.CHANNEL_STRIDE + 2] >> 8;
     if (maxV < 1) maxV = this.maxVoicesPerChannel;
     let hw = Atomics.load(chI, 5);
     if (hw < 0) hw = 0;
     if (hw > max) hw = max;
 
     let free = -1;
-    let onBus = 0;
+    let onChannel = 0;
     let quietSlot = -1;
     let quietVol = Infinity;
     const scan = hw < max ? hw : max;
@@ -1810,8 +1810,8 @@ export class SoundManager {
         if (free < 0) free = s;
         continue;
       }
-      if (state !== PLAYING || ((i32[b + 7] | 0) & 0xff) !== bus) continue;
-      onBus++;
+      if (state !== PLAYING || ((i32[b + 7] | 0) & 0xff) !== channel) continue;
+      onChannel++;
       const v = f32[b + 4];
       if (v < quietVol) {
         quietVol = v;
@@ -1819,19 +1819,19 @@ export class SoundManager {
       }
     }
 
-    if (onBus < maxV) {
+    if (onChannel < maxV) {
       if (free >= 0) {
-        const got = this._claimScanned(free, FREE, audioId, loop, bus);
+        const got = this._claimScanned(free, FREE, audioId, loop, channel);
         if (got >= 0) return got;
       } else if (hw < max) {
-        const got = this._claimScanned(hw, FREE, audioId, loop, bus);
+        const got = this._claimScanned(hw, FREE, audioId, loop, channel);
         if (got >= 0) return got;
       }
     }
-    // Bus is at its mix cap. A louder shot replaces the quietest one on this bus
+    // The channel is at its mix cap. A louder shot replaces the quietest one on this channel
     // instead of piling up a silent slot that blocks every later play().
     if (quietSlot >= 0 && volume > quietVol) {
-      const got = this._claimScanned(quietSlot, PLAYING, audioId, loop, bus);
+      const got = this._claimScanned(quietSlot, PLAYING, audioId, loop, channel);
       if (got >= 0) return got;
     }
     Atomics.add(i32, this.HEADER_DROPPED, 1);
@@ -2131,17 +2131,17 @@ class AudioChannel {
    */
   get cutoffHz() {
     const e = SoundManager._earBase;
-    const bus = SoundManager._resolveChannel(this.name);
-    if (e === 0 || bus < 0) return 0;
-    return SoundManager._f32[e + SoundManager.EAR_CUTOFF + bus];
+    const channel = SoundManager._resolveChannel(this.name);
+    if (e === 0 || channel < 0) return 0;
+    return SoundManager._f32[e + SoundManager.EAR_CUTOFF + channel];
   }
 
   set cutoffHz(value) {
     const e = SoundManager._earBase;
-    const bus = SoundManager._resolveChannel(this.name);
-    if (e === 0 || bus < 0) return;
+    const channel = SoundManager._resolveChannel(this.name);
+    if (e === 0 || channel < 0) return;
     const hz = Number(value);
-    SoundManager._f32[e + SoundManager.EAR_CUTOFF + bus] = hz > 0 ? (hz < 20 ? 20 : hz) : 0;
+    SoundManager._f32[e + SoundManager.EAR_CUTOFF + channel] = hz > 0 ? (hz < 20 ? 20 : hz) : 0;
   }
 
   get paused() {

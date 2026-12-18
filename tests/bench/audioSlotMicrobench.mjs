@@ -13,42 +13,42 @@
 import { SoundManager } from '../../src/core/soundManager.js';
 import { isCli, mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 
-// Shipped claim. `buslist` keeps a per-bus slot list and the two quietest
-// voices so a full bus does not walk every other bus's slots.
+// Shipped claim. `channellist` keeps a per-channel slot list and the two quietest
+// voices so a full channel does not walk every other channel's slots.
 const originalWriteSlot = SoundManager._writeSlot.bind(SoundManager);
 
 /** A claim for a play of (volume, pitch, pan): _writeSlot reads them from SoundManager._playArgs, which play() fills (E-542). */
-function writeSlot(audioId, volume, pitch, pan, loop, bus = 0) {
+function writeSlot(audioId, volume, pitch, pan, loop, channel = 0) {
   const f = SoundManager._playArgs;
   f[0] = volume;
   f[1] = pitch;
   f[2] = pan;
-  return SoundManager._writeSlot(audioId, loop, bus);
+  return SoundManager._writeSlot(audioId, loop, channel);
 }
-let busListOn = false;
-let busLists = null;
-let busCount = null;
+let channelListOn = false;
+let channelLists = null;
+let channelVoiceCount = null;
 let quietSlot = null;
 let quietVol = null;
 let secondSlot = null;
 let secondVol = null;
 let listPos = null;
 
-function resetBusList() {
+function resetChannelLists() {
   const chI = SoundManager._channelI32;
-  busLists = new Array(SoundManager.MAX_CHANNELS);
-  busCount = new Int32Array(SoundManager.MAX_CHANNELS);
+  channelLists = new Array(SoundManager.MAX_CHANNELS);
+  channelVoiceCount = new Int32Array(SoundManager.MAX_CHANNELS);
   quietSlot = new Int32Array(SoundManager.MAX_CHANNELS);
   secondSlot = new Int32Array(SoundManager.MAX_CHANNELS);
   quietVol = new Float64Array(SoundManager.MAX_CHANNELS);
   secondVol = new Float64Array(SoundManager.MAX_CHANNELS);
-  for (let bus = 0; bus < SoundManager.MAX_CHANNELS; bus++) {
-    const maxV = chI[SoundManager.CHANNEL_HEADER + bus * SoundManager.CHANNEL_STRIDE + 2] >> 8;
-    busLists[bus] = new Int32Array(maxV > 0 ? maxV : 1);
-    quietSlot[bus] = -1;
-    secondSlot[bus] = -1;
-    quietVol[bus] = Infinity;
-    secondVol[bus] = Infinity;
+  for (let channel = 0; channel < SoundManager.MAX_CHANNELS; channel++) {
+    const maxV = chI[SoundManager.CHANNEL_HEADER + channel * SoundManager.CHANNEL_STRIDE + 2] >> 8;
+    channelLists[channel] = new Int32Array(maxV > 0 ? maxV : 1);
+    quietSlot[channel] = -1;
+    secondSlot[channel] = -1;
+    quietVol[channel] = Infinity;
+    secondVol[channel] = Infinity;
   }
   listPos = new Int32Array(SoundManager._maxSlots);
   listPos.fill(-1);
@@ -59,12 +59,12 @@ function noteFreed(slot) {
   const H = SoundManager.HEADER_SIZE;
   const S = SoundManager.SLOT_SIZE;
   const b = H + slot * S;
-  const bus = i32[b + 7] & 0xff;
+  const channel = i32[b + 7] & 0xff;
   Atomics.store(i32, b, SoundManager.STATE_FREE);
   const idx = listPos[slot];
   if (idx < 0) return;
-  const list = busLists[bus];
-  const last = busCount[bus] - 1;
+  const list = channelLists[channel];
+  const last = channelVoiceCount[channel] - 1;
   const moved = list[last];
   list[idx] = moved;
   if (moved !== slot) {
@@ -73,21 +73,21 @@ function noteFreed(slot) {
     i32[mb + 7] = (i32[mb + 7] & 0xff) | (idx << 8);
   }
   listPos[slot] = -1;
-  busCount[bus] = last;
-  if (quietSlot[bus] === slot) {
-    quietSlot[bus] = secondSlot[bus];
-    quietVol[bus] = secondSlot[bus] >= 0 ? secondVol[bus] : Infinity;
-    secondSlot[bus] = -1;
-    secondVol[bus] = Infinity;
-  } else if (secondSlot[bus] === slot) {
-    secondSlot[bus] = -1;
-    secondVol[bus] = Infinity;
+  channelVoiceCount[channel] = last;
+  if (quietSlot[channel] === slot) {
+    quietSlot[channel] = secondSlot[channel];
+    quietVol[channel] = secondSlot[channel] >= 0 ? secondVol[channel] : Infinity;
+    secondSlot[channel] = -1;
+    secondVol[channel] = Infinity;
+  } else if (secondSlot[channel] === slot) {
+    secondSlot[channel] = -1;
+    secondVol[channel] = Infinity;
   }
 }
 
-function publishQuiet(bus) {
-  const list = busLists[bus];
-  const n = busCount[bus];
+function publishQuiet(channel) {
+  const list = channelLists[channel];
+  const n = channelVoiceCount[channel];
   const f32 = SoundManager._f32;
   const H = SoundManager.HEADER_SIZE;
   const S = SoundManager.SLOT_SIZE;
@@ -108,66 +108,66 @@ function publishQuiet(bus) {
       sV = vol;
     }
   }
-  quietSlot[bus] = qS;
-  quietVol[bus] = qV;
-  secondSlot[bus] = sS;
-  secondVol[bus] = sV;
+  quietSlot[channel] = qS;
+  quietVol[channel] = qV;
+  secondSlot[channel] = sS;
+  secondVol[channel] = sV;
 }
 
-function rememberVoice(bus, slot, volume) {
-  if (quietSlot[bus] < 0) {
-    if (busCount[bus] === 1) {
-      quietSlot[bus] = slot;
-      quietVol[bus] = volume;
+function rememberVoice(channel, slot, volume) {
+  if (quietSlot[channel] < 0) {
+    if (channelVoiceCount[channel] === 1) {
+      quietSlot[channel] = slot;
+      quietVol[channel] = volume;
     }
     return;
   }
-  const qS = quietSlot[bus];
-  const qV = quietVol[bus];
+  const qS = quietSlot[channel];
+  const qV = quietVol[channel];
   if (volume < qV || (volume === qV && slot < qS)) {
-    secondSlot[bus] = qS;
-    secondVol[bus] = qV;
-    quietSlot[bus] = slot;
-    quietVol[bus] = volume;
+    secondSlot[channel] = qS;
+    secondVol[channel] = qV;
+    quietSlot[channel] = slot;
+    quietVol[channel] = volume;
     return;
   }
   // A new voice is the second-quietest only when it is the other voice on the
-  // bus, or when it beats a second we already measured. Guessing it after the
-  // second was cleared skips quieter voices still on the bus.
-  if (busCount[bus] === 2) {
-    secondSlot[bus] = slot;
-    secondVol[bus] = volume;
+  // channel, or when it beats a second we already measured. Guessing it after the
+  // second was cleared skips quieter voices still on the channel.
+  if (channelVoiceCount[channel] === 2) {
+    secondSlot[channel] = slot;
+    secondVol[channel] = volume;
     return;
   }
-  const sS = secondSlot[bus];
+  const sS = secondSlot[channel];
   if (sS < 0) return;
-  const sV = secondVol[bus];
+  const sV = secondVol[channel];
   if (volume < sV || (volume === sV && slot < sS)) {
-    secondSlot[bus] = slot;
-    secondVol[bus] = volume;
+    secondSlot[channel] = slot;
+    secondVol[channel] = volume;
   }
 }
 
-function retuneStolen(bus, slot, volume) {
-  const sS = secondSlot[bus];
-  const sV = secondVol[bus];
+function retuneStolen(channel, slot, volume) {
+  const sS = secondSlot[channel];
+  const sV = secondVol[channel];
   if (sS >= 0 && volume < sV) {
-    quietSlot[bus] = slot;
-    quietVol[bus] = volume;
+    quietSlot[channel] = slot;
+    quietVol[channel] = volume;
     return;
   }
   if (sS >= 0) {
-    quietSlot[bus] = sS;
-    quietVol[bus] = sV;
+    quietSlot[channel] = sS;
+    quietVol[channel] = sV;
   } else {
-    quietSlot[bus] = -1;
-    quietVol[bus] = Infinity;
+    quietSlot[channel] = -1;
+    quietVol[channel] = Infinity;
   }
-  secondSlot[bus] = -1;
-  secondVol[bus] = Infinity;
+  secondSlot[channel] = -1;
+  secondVol[channel] = Infinity;
 }
 
-function writeSlotBusList(audioId, loop, channelIndex = 0) {
+function writeSlotChannelList(audioId, loop, channelIndex = 0) {
   const volume = SoundManager._playArgs[0];
   const i32 = SoundManager._i32;
   const f32 = SoundManager._f32;
@@ -180,45 +180,45 @@ function writeSlotBusList(audioId, loop, channelIndex = 0) {
   const max = SoundManager._maxSlots;
   const FREE = SoundManager.STATE_FREE;
   const PLAYING = SoundManager.STATE_PLAYING;
-  const bus = channelIndex | 0;
-  let maxV = chI[SoundManager.CHANNEL_HEADER + bus * SoundManager.CHANNEL_STRIDE + 2] >> 8;
+  const channel = channelIndex | 0;
+  let maxV = chI[SoundManager.CHANNEL_HEADER + channel * SoundManager.CHANNEL_STRIDE + 2] >> 8;
   if (maxV < 1) maxV = SoundManager.maxVoicesPerChannel;
 
   const claim = (slot, from) => {
     const b = H + slot * S;
     if (Atomics.compareExchange(i32, b, from, SoundManager.STATE_CLAIMING) !== from) return -1;
-    SoundManager._fillSlot(b, audioId, loop, bus);
+    SoundManager._fillSlot(b, audioId, loop, channel);
     const stored = f32[b + 4];
     if (from === FREE) {
-      const idx = busCount[bus];
-      busLists[bus][idx] = slot;
+      const idx = channelVoiceCount[channel];
+      channelLists[channel][idx] = slot;
       listPos[slot] = idx;
-      busCount[bus] = idx + 1;
-      i32[b + 7] = bus | (idx << 8);
-      rememberVoice(bus, slot, stored);
+      channelVoiceCount[channel] = idx + 1;
+      i32[b + 7] = channel | (idx << 8);
+      rememberVoice(channel, slot, stored);
     } else {
       const idx = listPos[slot];
-      if (idx >= 0) i32[b + 7] = bus | (idx << 8);
-      retuneStolen(bus, slot, stored);
+      if (idx >= 0) i32[b + 7] = channel | (idx << 8);
+      retuneStolen(channel, slot, stored);
     }
     SoundManager._raiseHighWater(slot);
     return slot;
   };
 
-  if (busCount[bus] >= maxV) {
-    if (quietSlot[bus] < 0 || (volume > quietVol[bus] && secondSlot[bus] < 0)) publishQuiet(bus);
-    if (!(volume > quietVol[bus])) {
+  if (channelVoiceCount[channel] >= maxV) {
+    if (quietSlot[channel] < 0 || (volume > quietVol[channel] && secondSlot[channel] < 0)) publishQuiet(channel);
+    if (!(volume > quietVol[channel])) {
       Atomics.add(i32, SoundManager.HEADER_DROPPED, 1);
       return -1;
     }
-    const got = claim(quietSlot[bus], PLAYING);
+    const got = claim(quietSlot[channel], PLAYING);
     if (got >= 0) return got;
-    publishQuiet(bus);
-    if (!(volume > quietVol[bus])) {
+    publishQuiet(channel);
+    if (!(volume > quietVol[channel])) {
       Atomics.add(i32, SoundManager.HEADER_DROPPED, 1);
       return -1;
     }
-    const again = claim(quietSlot[bus], PLAYING);
+    const again = claim(quietSlot[channel], PLAYING);
     if (again >= 0) return again;
     Atomics.add(i32, SoundManager.HEADER_DROPPED, 1);
     return -1;
@@ -242,9 +242,9 @@ function writeSlotBusList(audioId, loop, channelIndex = 0) {
     const got = claim(hw, FREE);
     if (got >= 0) return got;
   }
-  if (quietSlot[bus] < 0) publishQuiet(bus);
-  if (quietSlot[bus] >= 0 && volume > quietVol[bus]) {
-    const got = claim(quietSlot[bus], PLAYING);
+  if (quietSlot[channel] < 0) publishQuiet(channel);
+  if (quietSlot[channel] >= 0 && volume > quietVol[channel]) {
+    const got = claim(quietSlot[channel], PLAYING);
     if (got >= 0) return got;
   }
   Atomics.add(i32, SoundManager.HEADER_DROPPED, 1);
@@ -253,12 +253,12 @@ function writeSlotBusList(audioId, loop, channelIndex = 0) {
 
 const VARIANTS = {
   base: () => {
-    busListOn = false;
+    channelListOn = false;
     SoundManager._writeSlot = originalWriteSlot;
   },
-  buslist: () => {
-    busListOn = true;
-    SoundManager._writeSlot = writeSlotBusList;
+  channellist: () => {
+    channelListOn = true;
+    SoundManager._writeSlot = writeSlotChannelList;
   },
 };
 
@@ -330,13 +330,13 @@ function setupSlots(maxSlots, occupancy, seed) {
 }
 
 function releaseSlot(slot) {
-  if (busListOn) noteFreed(slot);
+  if (channelListOn) noteFreed(slot);
   else Atomics.store(SoundManager._i32, SoundManager.HEADER_SIZE + slot * SoundManager.SLOT_SIZE, SoundManager.STATE_FREE);
 }
 
 const STORM_CAPS = [128, 256, 128, 64];
 const STORM_VOLS = [0.35, 0.5, 0.65, 0.8];
-const STORM_BUSES = [1, 2, 3];
+const STORM_CHANNELS = [1, 2, 3];
 const _volBits = new Float32Array(1);
 const _volU32 = new Uint32Array(_volBits.buffer);
 
@@ -356,23 +356,23 @@ function setupStorm() {
     hits: { volume: 1, pan: 0, maxVoices: STORM_CAPS[2] },
     voice: { volume: 1, pan: 0, maxVoices: STORM_CAPS[3] },
   });
-  if (busListOn) resetBusList();
-  for (let bus = 0; bus < STORM_CAPS.length; bus++) {
-    for (let i = 0; i < STORM_CAPS[bus]; i++) {
-      const slot = writeSlot(i + 1, STORM_VOLS[i & 3], 1, 0, 0, bus);
-      if (slot < 0) throw new Error(`storm fill failed bus ${bus} at ${i}`);
+  if (channelListOn) resetChannelLists();
+  for (let channel = 0; channel < STORM_CAPS.length; channel++) {
+    for (let i = 0; i < STORM_CAPS[channel]; i++) {
+      const slot = writeSlot(i + 1, STORM_VOLS[i & 3], 1, 0, 0, channel);
+      if (slot < 0) throw new Error(`storm fill failed channel ${channel} at ${i}`);
     }
   }
 }
 
-function lowestPlaying(bus) {
+function lowestPlaying(channel) {
   const i32 = SoundManager._i32;
   const H = SoundManager.HEADER_SIZE;
   const S = SoundManager.SLOT_SIZE;
   const max = SoundManager._maxSlots;
   for (let s = 0; s < max; s++) {
     const b = H + s * S;
-    if (Atomics.load(i32, b) === SoundManager.STATE_PLAYING && (i32[b + 7] & 0xff) === bus) return s;
+    if (Atomics.load(i32, b) === SoundManager.STATE_PLAYING && (i32[b + 7] & 0xff) === channel) return s;
   }
   return -1;
 }
@@ -387,16 +387,16 @@ function stormSignature(drops) {
   for (let s = 0; s < max; s++) {
     const b = H + s * S;
     if (Atomics.load(i32, b) !== SoundManager.STATE_PLAYING) continue;
-    const bus = i32[b + 7] & 0xff;
-    if (bus > 3) continue;
+    const channel = i32[b + 7] & 0xff;
+    if (channel > 3) continue;
     _volBits[0] = f32[b + 4];
-    rows[bus].push((i32[b + 1] * 1315423911) ^ _volU32[0]);
+    rows[channel].push((i32[b + 1] * 1315423911) ^ _volU32[0]);
   }
   let h = drops >>> 0;
-  for (let bus = 0; bus < 4; bus++) {
-    rows[bus].sort((a, b) => a - b);
-    h = hashMix(h, rows[bus].length);
-    for (let i = 0; i < rows[bus].length; i++) h = hashMix(h, rows[bus][i]);
+  for (let channel = 0; channel < 4; channel++) {
+    rows[channel].sort((a, b) => a - b);
+    h = hashMix(h, rows[channel].length);
+    for (let i = 0; i < rows[channel].length; i++) h = hashMix(h, rows[channel][i]);
   }
   return h;
 }
@@ -405,19 +405,19 @@ function stormScript() {
   const trace = [];
   let drops = 0;
   for (let n = 0; n < 240; n++) {
-    const bus = STORM_BUSES[n % 3];
+    const channel = STORM_CHANNELS[n % 3];
     const vol = STORM_VOLS[n & 3];
-    const slot = writeSlot(1000 + n, vol, 1, 0, 0, bus);
+    const slot = writeSlot(1000 + n, vol, 1, 0, 0, channel);
     if (slot < 0) drops++;
     let freed = -1;
     if ((n & 7) === 7) {
-      const victim = lowestPlaying(STORM_BUSES[(n >> 3) % 3]);
+      const victim = lowestPlaying(STORM_CHANNELS[(n >> 3) % 3]);
       if (victim >= 0) {
         freed = victim;
         releaseSlot(victim);
       }
     }
-    if (process.env.STORM_TRACE) trace.push([n, bus, slot, freed]);
+    if (process.env.STORM_TRACE) trace.push([n, channel, slot, freed]);
   }
   return {
     hash: stormSignature(drops + Atomics.load(SoundManager._i32, SoundManager.HEADER_DROPPED)),
@@ -429,9 +429,9 @@ function stormScript() {
 
 function stormHot() {
   for (let i = 0; i < 8; i++) {
-    writeSlot(7, STORM_VOLS[i & 3], 1, 0, 0, STORM_BUSES[i % 3]);
+    writeSlot(7, STORM_VOLS[i & 3], 1, 0, 0, STORM_CHANNELS[i % 3]);
   }
-  const victim = lowestPlaying(STORM_BUSES[0]);
+  const victim = lowestPlaying(STORM_CHANNELS[0]);
   if (victim >= 0) releaseSlot(victim);
 }
 

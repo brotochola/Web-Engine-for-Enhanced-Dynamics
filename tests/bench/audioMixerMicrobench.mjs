@@ -2,7 +2,7 @@
 /**
  * Kernel: one AudioWorklet process() quantum of the shipped mixer.
  * Cases are active-voice counts, plus 128 voices in a 2048-slot table
- * (the mix walks every slot). N-303 CR-6: every mix goes through the buses, here one at unity whose voice cap lets every
+ * (the mix walks every slot). N-303 CR-6: every mix goes through the channels, here one at unity whose voice cap lets every
  * active voice through.
  *
  *   node tests/bench/audioMixerMicrobench.mjs
@@ -52,21 +52,21 @@ const S = 10;
 const CURSOR = 8;
 const FRAMES = 128;
 const Mixer = loadProcessor();
-// The AudioWorklet global the buses' envelopes read.
+// The AudioWorklet global the channels' envelopes read.
 globalThis.sampleRate = 48000;
 const CH_HEADER = 8;
 const CH_STRIDE = 8;
 const LEVEL_RING = 256;
 
-/** The channels and the level ring SoundManager gives the mixer: bus 0 at unity, `cap` voices. */
-function attachBus(p, cap) {
+/** The channels and the level ring SoundManager gives the mixer: channel 0 at unity, `cap` voices. */
+function attachChannel(p, cap) {
   const sab = new SharedArrayBuffer((CH_HEADER + CH_STRIDE * 8) * 4);
   const i32 = new Int32Array(sab);
   const f32 = new Float32Array(sab);
   f32.set([1, 1, 0.005, 0.12, 1]);
   i32[5] = p._max;
-  for (let bus = 0; bus < 8; bus++) {
-    const b = CH_HEADER + bus * CH_STRIDE;
+  for (let channel = 0; channel < 8; channel++) {
+    const b = CH_HEADER + channel * CH_STRIDE;
     f32.set([1, 0], b);
     i32[b + 2] = cap << 8;
     f32.set([1, 1, 1, 0, 0.05], b + 3);
@@ -104,7 +104,7 @@ function makeMix(slots, active) {
   const samples = new Float32Array(FRAMES);
   for (let i = 0; i < FRAMES; i++) samples[i] = i & 1 ? 0.25 : -0.25;
   p._assets.set(1, { ch: [samples], len: FRAMES, nCh: 1 });
-  attachBus(p, active);
+  attachChannel(p, active);
   for (let s = 0; s < active; s++) {
     const b = H + s * S;
     i32[b + 1] = 1;
