@@ -160,10 +160,10 @@ function sameFrames(want, got, frames, label) {
  */
 function rowsWriter(pre, glow = false) {
   return (opts) => {
-    const q = pre._packQ;
-    const dst = pre._packDst;
+    const q = pre._spritePack._packQ;
+    const dst = pre._spritePack._packDst;
     const cap = glow ? pre.gpuQueueCaps.maxGlow : pre.gpuQueueCaps.maxSprites;
-    const ctx = makePackContext(q, opts, cap, pre._gpuPackCtx);
+    const ctx = makePackContext(q, opts, cap, pre._spritePack._gpuPackCtx);
     if (!ctx) return 0;
     return glow
       ? packInstancedRows(q, ctx, dst.glow, dst.glowU32, GPU_SPRITE_FLOATS, cap, false)
@@ -224,25 +224,25 @@ async function initPreRender(pre, withPainter) {
 
 async function preRenderRun(pre, frames) {
   const m = await initPreRender(pre, true);
-  const painter = pre._gpuPainter;
+  const painter = pre._spritePack._gpuPainter;
   assert.ok(painter, 'pre-render has its painter');
-  assert.ok(pre._gpuPackWasm, 'pre-render packs through gpuPack.wasm');
+  assert.ok(pre._spritePack._gpuPackWasm, 'pre-render packs through gpuPack.wasm');
   assert.ok(painter.kernel, 'the kernel sorts');
   assert.equal(painter.order.buffer, m.buffer, 'the state is in the memory');
   assert.equal(painter.order.byteOffset, m.layout.preRenderPainter.orderByte);
-  assert.equal(pre._gpuIdxEntity.buffer, m.buffer, 'the slot lists too');
-  assert.equal(pre._gpuIdxEntity.byteOffset, m.layout.preRenderPainter.idxEntityByte);
-  assert.equal(pre._gpuIdxGlow.byteOffset, m.layout.preRenderPainter.idxGlowByte);
+  assert.equal(pre._spritePack._gpuIdxEntity.buffer, m.buffer, 'the slot lists too');
+  assert.equal(pre._spritePack._gpuIdxEntity.byteOffset, m.layout.preRenderPainter.idxEntityByte);
+  assert.equal(pre._spritePack._gpuIdxGlow.byteOffset, m.layout.preRenderPainter.idxGlowByte);
   const calls = countKernel(painter);
-  pre._bindGpuPackWriters();
-  pre._gpuPackSpec.writeSprites = rowsWriter(pre);
-  pre._gpuPackSpec.writeGlow = rowsWriter(pre, true);
+  pre._spritePack._bindGpuPackWriters();
+  pre._spritePack._gpuPackSpec.writeSprites = rowsWriter(pre);
+  pre._spritePack._gpuPackSpec.writeGlow = rowsWriter(pre, true);
   let spriteOrder = null;
   let glowOrder = null;
-  pre._gpuPackSpec.afterSprites = (n, idx) => {
+  pre._spritePack._gpuPackSpec.afterSprites = (n, idx) => {
     spriteOrder = idx ? Uint32Array.from(idx.subarray(0, n)) : new Uint32Array(0);
   };
-  pre._gpuPackSpec.afterGlow = (n, idx) => {
+  pre._spritePack._gpuPackSpec.afterGlow = (n, idx) => {
     glowOrder = idx ? Uint32Array.from(idx.subarray(0, n)) : new Uint32Array(0);
   };
   const out = [];
@@ -280,11 +280,11 @@ test('E-216: a frame without glow rows packs the same rows without the glow spli
   for (const withPainter of [true, false]) {
     const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
     await initPreRender(pre, withPainter);
-    pre._bindGpuPackWriters();
-    pre._gpuPackSpec.writeSprites = rowsWriter(pre);
-    pre._gpuPackSpec.writeGlow = rowsWriter(pre, true);
+    pre._spritePack._bindGpuPackWriters();
+    pre._spritePack._gpuPackSpec.writeSprites = rowsWriter(pre);
+    pre._spritePack._gpuPackSpec.writeGlow = rowsWriter(pre, true);
     let listed = null;
-    pre._gpuPackSpec.afterSprites = (n, idx) => {
+    pre._spritePack._gpuPackSpec.afterSprites = (n, idx) => {
       listed = idx !== null && idx !== undefined;
     };
     const pack = (fr, glowRows) => {
@@ -344,8 +344,8 @@ test('pre-render told to sort on a memory without its painter state has no paint
   } finally {
     console.error = error;
   }
-  assert.ok(pre._gpuPainter === null, 'no painter');
-  assert.ok(pre._gpuPainterWasm === null, 'no painter kernel');
+  assert.ok(pre._spritePack._gpuPainter === null, 'no painter');
+  assert.ok(pre._spritePack._gpuPainterWasm === null, 'no painter kernel');
   assert.equal(errors.filter((e) => e.includes('no painter state')).length, 1, 'said once');
 });
 
