@@ -14,7 +14,9 @@ import { HALO_TINT } from '../../src/render/haloPass.js';
 import { NO_ZONE } from '../../src/render/placeMark.js';
 import { RenderStep } from '../../src/render/renderStep.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
+import { GPU_FLAG } from '../../src/util/gpuParticleLayout.js';
 import { fakeRingTextures } from '../helpers/fakeRingTextures.mjs';
+import { shaderConstants } from '../helpers/packedWord.mjs';
 import { seededRandom } from '../../src/util/utils.js';
 import { Container, DOMAdapter, RenderTexture, Sprite, Texture, TextureSource, WebWorkerAdapter } from '../../src/vendor/pixi.min.js';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
@@ -442,8 +444,11 @@ function vertexDraws(mesh, unshaded, alpha, after) {
   const out = /^ {2}if \((.*)\) (?:gl_Position = vec4\(2\.0, 2\.0, 2\.0, 1\.0\);|\{ out\.position = vec4<f32>\(2\.0, 2\.0, 2\.0, 1\.0\); \})/gm;
   const conditions = [...tail.matchAll(out)].map((m) => m[1].replace(/\b(0x[0-9a-fA-F]+|\d+)u\b/g, '$1').replace(/\b(?:uniforms|out)\./g, ''));
   assert.ok(from > 0 && conditions.every((c) => /^[\w.&|!=<>() ]+$/.test(c)), `${mesh.label}: ${conditions}`);
-  const bits = unshaded ? 0x40000000 : 0;
-  return !conditions.some((c) => new Function('bits', 'uTowardsCamera', 'vColor', `return ${c};`)(bits, { w: after }, { a: alpha }));
+  // The flags by the names the particle chunk declares (FLAG_UNSHADED).
+  const constants = shaderConstants(text);
+  const bits = unshaded ? GPU_FLAG.UNSHADED : 0;
+  const holds = (c) => new Function('bits', 'uTowardsCamera', 'vColor', ...Object.keys(constants), `return ${c};`);
+  return !conditions.some((c) => holds(c)(bits, { w: after }, { a: alpha }, ...Object.values(constants)));
 }
 
 /**

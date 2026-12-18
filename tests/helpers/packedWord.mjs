@@ -99,3 +99,20 @@ export function shaderFunction(source, name) {
     .replace(/(?<!\.)\bfloor\(/g, 'Math.floor(');
   return new Function(...params, body);
 }
+
+/**
+ * F4, N-696: the constants a shader's text declares at its top level, by name, as numbers: GLSL's
+ * `const uint A = 1u, B = 2u;` (uint, int or float), WGSL's `const A = 1u; const B = 2.0;`.
+ * @param {string} source
+ * @returns {Record<string, number>}
+ */
+export function shaderConstants(source) {
+  const out = {};
+  for (const [, list] of source.matchAll(/(?<=^|; )const (?:(?:uint|int|float) )?([^;]+);/gm)) {
+    for (const declaration of list.split(', ')) {
+      const [, name, value] = /^(\w+) = ([0-9.e+-]+)u?$/.exec(declaration) ?? assert.fail(`a constant: ${declaration}`);
+      out[name] = Number(value);
+    }
+  }
+  return out;
+}

@@ -55,20 +55,20 @@ const EMPTY_F32 = new Float32Array(0);
 const MAIN_GLSL = 'void main() {\n';
 const VPAGE_GLSL = 'flat out float vPage;\n';
 const VPAGE_START_GLSL = '  vPage = 0.0;\n';
-const WORD_GLSL = '  uint particle = texelFetch(uWords, ivec2(gl_InstanceID & 1023, gl_InstanceID >> 10), 0).r;\n';
-const BASE_GLSL = '  uint base = baseOf(when.y, particle & 4095u);\n';
+const WORD_GLSL = '  uint particle = texelFetch(uWords, ivec2(gl_InstanceID & WORD_ROW_MASK, gl_InstanceID >> WORD_ROW_SHIFT), 0).r;\n';
+const BASE_GLSL = '  uint base = baseOf(when.y, particle & WORD_INDEX_MASK);\n';
 const AGE_GLSL = '  float age = uGpuParticles.x - birth;\n';
 const ALIVE_GLSL = `  if (age < 0.0 || age >= life) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // unborn or dead: outside clip space, no fragments
     return;
   }
 `;
-const T_GLSL = '  float t = age / 16.67;\n';
+const T_GLSL = '  float t = age / FRAME_MS;\n';
 const WALKED = '      y = y0 + vy * walk.x;\n';
 const HIDE_GLSL = `          if (uLanding.y > 0.5) {
             // Stamped by an earlier frame: its landing is at or before that frame's now, and the texel is its own.
-            uint landingSlot = (texelFetch(uLandingSlots, ivec2(call & 1023, call >> 10), 0).r + (particle & 4095u)) & uint(uLanding.z);
-            uvec4 landing = texelFetch(uLandings, ivec2(landingSlot & 2047u, landingSlot >> 11u), 0);
+            uint landingSlot = (texelFetch(uLandingSlots, ivec2(call & SLOTS_ROW_MASK, call >> SLOTS_ROW_SHIFT), 0).r + (particle & WORD_INDEX_MASK)) & uint(uLanding.z);
+            uvec4 landing = texelFetch(uLandings, ivec2(landingSlot & LANDING_ROW_MASK, landingSlot >> LANDING_ROW_SHIFT), 0);
             if (landing.w == base && uintBitsToFloat(landing.x) <= uLanding.x) drawn = 0.0;
           }
 `;
@@ -91,18 +91,18 @@ fn mainVert(
   out.vPage = 0.0;
 `;
 const WORD_WGSL = '  let particle = uWords[instance];\n';
-const BASE_WGSL = '  let base = baseOf(when.y, particle & 4095u);\n';
+const BASE_WGSL = '  let base = baseOf(when.y, particle & WORD_INDEX_MASK);\n';
 const AGE_WGSL = '  var age = uniforms.uGpuParticles.x - birth;\n';
 const ALIVE_WGSL = `  if (age < 0.0 || age >= life) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return out;
   }
 `;
-const T_WGSL = '  let t = age / 16.67;\n';
+const T_WGSL = '  let t = age / FRAME_MS;\n';
 const HIDE_WGSL = `          if (uniforms.uLanding.y > 0.5) {
             // Stamped by an earlier frame: its landing is at or before that frame's now, and the texel is its own.
-            let landingSlot = (uLandingSlots[call] + (particle & 4095u)) & u32(uniforms.uLanding.z);
-            let landing = textureLoad(uLandings, vec2<u32>(landingSlot & 2047u, landingSlot >> 11u), 0);
+            let landingSlot = (uLandingSlots[call] + (particle & WORD_INDEX_MASK)) & u32(uniforms.uLanding.z);
+            let landing = textureLoad(uLandings, vec2<u32>(landingSlot & LANDING_ROW_MASK, landingSlot >> LANDING_ROW_SHIFT), 0);
             if (landing.w == base && bitcast<f32>(landing.x) <= uniforms.uLanding.x) { drawn = 0.0; }
           }
 `;
@@ -112,8 +112,8 @@ const ATLAS_PAGE_WGSL = `    out.vPage = floor(t1.z / 65536.0);
 const WORLD_WGSL = '  let world = vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c) + center;\n';
 
 // Where a landing lands in the table: the call row's first slot, plus the particle's index, in the ring.
-const TABLE_SLOT_GLSL = '(texelFetch(uLandingSlots, ivec2(call & 1023, call >> 10), 0).r + (particle & 4095u)) & uint(uLanding.z)';
-const TABLE_SLOT_WGSL = '(uLandingSlots[call] + (particle & 4095u)) & u32(uniforms.uLanding.z)';
+const TABLE_SLOT_GLSL = '(texelFetch(uLandingSlots, ivec2(call & SLOTS_ROW_MASK, call >> SLOTS_ROW_SHIFT), 0).r + (particle & WORD_INDEX_MASK)) & uint(uLanding.z)';
+const TABLE_SLOT_WGSL = '(uLandingSlots[call] + (particle & WORD_INDEX_MASK)) & u32(uniforms.uLanding.z)';
 
 /**
  * The landing pass's vertex shader (WebGL): gpuParticle.vert.glsl's main walked to the end of the particle's life (2^23
@@ -125,10 +125,10 @@ const TABLE_SLOT_WGSL = '(uLandingSlots[call] + (particle & 4095u)) & u32(unifor
 export function landingVertex(source) {
   requireMarks(source, [MAIN_GLSL, AGE_GLSL, ALIVE_GLSL, T_GLSL, WALKED], VERTEX);
   let text = replaceOnce(source, T_GLSL, '', VERTEX);
-  text = replaceOnce(text, AGE_GLSL + ALIVE_GLSL, `  float t = min(life / 16.67, 8388608.0);
-  float age = t * 16.67;
+  text = replaceOnce(text, AGE_GLSL + ALIVE_GLSL, `  float t = min(life / FRAME_MS, 8388608.0);
+  float age = t * FRAME_MS;
   uint tableSlot = ${TABLE_SLOT_GLSL};
-  vec3 tableTexel = vec3(float(tableSlot & 2047u) + 0.5, float(tableSlot >> 11u) + 0.5, 1.0);
+  vec3 tableTexel = vec3(float(tableSlot & LANDING_ROW_MASK) + 0.5, float(tableSlot >> LANDING_ROW_SHIFT) + 0.5, 1.0);
   vec3 tableClip = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * tableTexel;
   gl_Position = vec4(tableClip.x, tableClip.y, 0.0, 1.0);
   gl_PointSize = 1.0;
@@ -139,8 +139,8 @@ export function landingVertex(source) {
   return `${text.slice(0, main)}// DX-GPUDECALS: its landing (GPU_LANDING_TABLE): when, x, y as floats' bits, and its tag.
 flat out uvec4 vLanding;
 
-${text.slice(main, walked)}      if (walk.z >= 0.0 && (t - walk.z + 1.0) * 16.67 < life) {
-        vLanding = uvec4(floatBitsToUint(birth + (t - walk.z + 1.0) * 16.67), floatBitsToUint(x), floatBitsToUint(y), base);
+${text.slice(main, walked)}      if (walk.z >= 0.0 && (t - walk.z + 1.0) * FRAME_MS < life) {
+        vLanding = uvec4(floatBitsToUint(birth + (t - walk.z + 1.0) * FRAME_MS), floatBitsToUint(x), floatBitsToUint(y), base);
       }
     }
   }
@@ -167,10 +167,10 @@ void main() {
 export function landingWgsl(source) {
   requireMarks(source, [MAIN_WGSL, AGE_WGSL, ALIVE_WGSL, T_WGSL, WALKED], WGSL);
   let text = replaceOnce(source, T_WGSL, '', WGSL);
-  text = replaceOnce(text, AGE_WGSL + ALIVE_WGSL, `  let t = min(life / 16.67, 8388608.0);
-  var age = t * 16.67;
+  text = replaceOnce(text, AGE_WGSL + ALIVE_WGSL, `  let t = min(life / FRAME_MS, 8388608.0);
+  var age = t * FRAME_MS;
   let tableSlot = ${TABLE_SLOT_WGSL};
-  let tableTexel = vec3<f32>(f32(tableSlot & 2047u) + 0.5, f32(tableSlot >> 11u) + 0.5, 1.0);
+  let tableTexel = vec3<f32>(f32(tableSlot & LANDING_ROW_MASK) + 0.5, f32(tableSlot >> LANDING_ROW_SHIFT) + 0.5, 1.0);
   let tableClip = globalUniforms.uProjectionMatrix * globalUniforms.uWorldTransformMatrix * localUniforms.uTransformMatrix * tableTexel;
   out.position = vec4<f32>(tableClip.x, tableClip.y, 0.0, 1.0);
   out.landing = vec4<u32>(0x7f800000u, 0u, 0u, base);
@@ -188,8 +188,8 @@ fn ${LANDING_VERT_ENTRY}(
 ) -> LandingOut {
   var out: LandingOut;
 `, WGSL);
-  return `${text.slice(0, text.indexOf(WALKED) + WALKED.length)}      if (walk.z >= 0.0 && (t - walk.z + 1.0) * 16.67 < life) {
-        out.landing = vec4<u32>(bitcast<u32>(birth + (t - walk.z + 1.0) * 16.67), bitcast<u32>(x), bitcast<u32>(y), base);
+  return `${text.slice(0, text.indexOf(WALKED) + WALKED.length)}      if (walk.z >= 0.0 && (t - walk.z + 1.0) * FRAME_MS < life) {
+        out.landing = vec4<u32>(bitcast<u32>(birth + (t - walk.z + 1.0) * FRAME_MS), bitcast<u32>(x), bitcast<u32>(y), base);
       }
     }
   }
@@ -255,15 +255,15 @@ flat out vec4 vSlot;
   uint stampSide = uint(uStamp.z);
   uint stampQ = uint(gl_InstanceID) % (stampSide * stampSide);
   uint stampAt = (uint(gl_InstanceID) - stampQ) / (stampSide * stampSide);
-  uint stampWord = texelFetch(uWords, ivec2(stampAt & 1023u, stampAt >> 10u), 0).r;
-  uint particle = stampWord & 0x7fffffffu;
+  uint stampWord = texelFetch(uWords, ivec2(int(stampAt) & WORD_ROW_MASK, int(stampAt) >> WORD_ROW_SHIFT), 0).r;
+  uint particle = stampWord & ${FRESH - 1}u;
 `, VERTEX);
   text = replaceOnce(text, BASE_GLSL, `${BASE_GLSL}  // Its landing in this frame's window: (prevNow, now], or (-inf, now] in the first frame its call is listed (the
   // word's bit 31); the texel its own.
   uint stampSlot = ${TABLE_SLOT_GLSL};
-  uvec4 stampTexel = texelFetch(uLandings, ivec2(stampSlot & 2047u, stampSlot >> 11u), 0);
+  uvec4 stampTexel = texelFetch(uLandings, ivec2(stampSlot & LANDING_ROW_MASK, stampSlot >> LANDING_ROW_SHIFT), 0);
   float stampL = uintBitsToFloat(stampTexel.x);
-  if (stampTexel.w != base || !(stampL <= uGpuParticles.x) || (stampWord < 0x80000000u && stampL <= uLanding.x)) {
+  if (stampTexel.w != base || !(stampL <= uGpuParticles.x) || (stampWord < ${FRESH}u && stampL <= uLanding.x)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
@@ -302,7 +302,7 @@ flat out vec4 vSlot;
   gl_Position = vec4(clip.xy, 0.0, 1.0);
   vUv = mix(uv.xy, uv.zw, aQuad);
   vColor = vec4(rgb, clamp(alpha, 0.0, 1.0));
-  vMode = (bits & 0x80000000u) != 0u ? ${asType(mode, '1.0')} : ${asType(mode, '0.0')}; // GPU_FLAG.DECAL_MULTIPLIES
+  vMode = (bits & FLAG_DECAL_MULTIPLIES) != 0u ? ${asType(mode, '1.0')} : ${asType(mode, '0.0')};
   vPagePos = pagePos;
   vSlot = vec4(slotOrigin, slotOrigin + uPage.z);
 }
@@ -336,12 +336,12 @@ fn ${STAMP_VERT_ENTRY}(
   let stampQ = instance % (stampSide * stampSide);
   let stampAt = (instance - stampQ) / (stampSide * stampSide);
   let stampWord = uWords[stampAt];
-  let particle = stampWord & 0x7fffffffu;
+  let particle = stampWord & ${FRESH - 1}u;
 `, WGSL);
   text = replaceOnce(text, BASE_WGSL, `${BASE_WGSL}  let stampSlot = ${TABLE_SLOT_WGSL};
-  let stampTexel = textureLoad(uLandings, vec2<u32>(stampSlot & 2047u, stampSlot >> 11u), 0);
+  let stampTexel = textureLoad(uLandings, vec2<u32>(stampSlot & LANDING_ROW_MASK, stampSlot >> LANDING_ROW_SHIFT), 0);
   let stampL = bitcast<f32>(stampTexel.x);
-  if (stampTexel.w != base || !(stampL <= uniforms.uGpuParticles.x) || (stampWord < 0x80000000u && stampL <= uniforms.uLanding.x)) {
+  if (stampTexel.w != base || !(stampL <= uniforms.uGpuParticles.x) || (stampWord < ${FRESH}u && stampL <= uniforms.uLanding.x)) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return out;
   }
@@ -381,7 +381,7 @@ fn ${STAMP_VERT_ENTRY}(
   out.${at.uv.name} = mix(uv.xy, uv.zw, aQuad);
   out.${at.color.name} = vec4<f32>(rgb, clamp(alpha, 0.0, 1.0));
   out.${at.mode.name} = ${normal};
-  if ((bits & 0x80000000u) != 0u) { out.${at.mode.name} = ${multiplies}; } // GPU_FLAG.DECAL_MULTIPLIES
+  if ((bits & FLAG_DECAL_MULTIPLIES) != 0u) { out.${at.mode.name} = ${multiplies}; }
   out.${at.pagePos.name} = pagePos;
   out.${at.slot.name} = vec4<f32>(slotOrigin, slotOrigin + uniforms.uPage.z);
   return out;

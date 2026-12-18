@@ -5,7 +5,10 @@
  * constants.
  */
 
-import { GPU_DRAW, GPU_RECIPE_HAS, GPU_RECIPE_HAS_MORE } from '../util/gpuParticleLayout.js';
+import {
+  GPU_DRAW, GPU_ENDS, GPU_FLAG, GPU_FLIGHT, GPU_FLOOR, GPU_FRAME_MS, GPU_LANDING_TABLE, GPU_RECIPE_HAS, GPU_RECIPE_HAS_MORE,
+  GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_TEXELS, GPU_RECIPE_UNIT, GPU_WORD_INDEX_BITS, GPU_WORD_ROW_SHIFT,
+} from '../util/gpuParticleLayout.js';
 
 /**
  * Pixi's mesh groups as every engine WGSL mesh program declares them: group 0, the renderer's globals; group 1, the
@@ -105,34 +108,58 @@ export const WEED_REPEAT_WGSL = `fn weedRepeat(vAtlasUV: vec4<f32>, vRepeat: vec
 }`;
 
 /**
- * F4: `[name, value]` pairs as constant declarations, a few to a line: GLSL's `const uint A = 1u, B = 2u;`, WGSL's
- * `const A = 1u; const B = 2u;`.
+ * F4: groups of `[name, value]` pairs of one GLSL type ('uint', 'int' or 'float') as constant declarations, a few to a
+ * line and each group from a line of its own: GLSL's `const uint A = 1u, B = 2u;`, WGSL's `const A = 1u; const B = 2u;`.
+ * WGSL's ints and floats are abstract: each takes the type of the expression it is in, as a literal does.
  */
-function uintConstants(pairs, wgsl) {
+function constants(type, groups, wgsl) {
+  const literal = type === 'uint' ? (v) => `${v >>> 0}u` : (v) => (type === 'float' && Number.isInteger(v) ? `${v}.0` : `${v}`);
   const lines = [];
-  let line = [];
-  const flush = () => {
-    if (!line.length) return;
-    lines.push(wgsl ? line.map((d) => `const ${d};`).join(' ') : `const uint ${line.join(', ')};`);
-    line = [];
-  };
-  for (const [name, value] of pairs) {
-    line.push(`${name} = ${value}u`);
-    if (line.length === 5) flush();
+  for (const pairs of groups) {
+    for (let at = 0; at < pairs.length; at += 5) {
+      const line = pairs.slice(at, at + 5).map(([name, value]) => `${name} = ${literal(value)}`);
+      lines.push(wgsl ? line.map((d) => `const ${d};`).join(' ') : `const ${type} ${line.join(', ')};`);
+    }
   }
-  flush();
   return lines.join('\n');
 }
 
+const named = (prefix, object) => Object.entries(object).map(([k, v]) => [`${prefix}${k}`, v]);
+const rowMask = (shift) => (1 << shift) - 1;
+
 /**
- * F4: the GPU particles' recipe bits and draw numbers, as gpuParticleLayout.js has them (GPU_RECIPE_HAS, with HAS_MORE:
- * GPU_RECIPE_HAS_MORE, the bits whose fields are in the sixth texel; GPU_DRAW: which of a particle's draws each number
- * is), for both particle shaders.
+ * F4, N-696: the GPU particles' layout as gpuParticleLayout.js has it, for both particle shaders and the variants made
+ * from them: the recipe's bits (HAS_; HAS_MORE: GPU_RECIPE_HAS_MORE, the bits whose fields are in the sixth texel), the
+ * draws (DRAW_), the flags (FLAG_), the floor word (FLOOR_), the flight (FLIGHT_), the units, a particle's word, and the
+ * rows of the textures WebGL keeps them in. Each in the type its uses take: GLSL's ints index textures by
+ * gl_InstanceID and a call's row.
  */
 function particleConstants(wgsl) {
-  const has = [...Object.entries(GPU_RECIPE_HAS).map(([k, v]) => [`HAS_${k}`, v]), ['HAS_MORE', GPU_RECIPE_HAS_MORE]];
-  const draw = Object.entries(GPU_DRAW).map(([k, v]) => [`DRAW_${k}`, v]);
-  return `// GPU_RECIPE_HAS and GPU_DRAW (src/util/gpuParticleLayout.js)\n${uintConstants(has, wgsl)}\n${uintConstants(draw, wgsl)}`;
+  const { FADE_MS, SHARE_ONE, ...floorBits } = GPU_FLOOR;
+  const { DRAG_STEPS, ...flight } = GPU_FLIGHT;
+  const uints = [
+    [...named('HAS_', GPU_RECIPE_HAS), ['HAS_MORE', GPU_RECIPE_HAS_MORE]], named('DRAW_', GPU_DRAW), named('FLAG_', GPU_FLAG),
+    named('FLOOR_', floorBits),
+    [
+      ['WORD_INDEX_BITS', GPU_WORD_INDEX_BITS], ['WORD_INDEX_MASK', rowMask(GPU_WORD_INDEX_BITS)],
+      ['ENDS_ROW_SHIFT', GPU_ENDS.ROW_SHIFT], ['ENDS_ROW_MASK', rowMask(GPU_ENDS.ROW_SHIFT)],
+      ['LANDING_ROW_SHIFT', GPU_LANDING_TABLE.ROW_SHIFT], ['LANDING_ROW_MASK', rowMask(GPU_LANDING_TABLE.ROW_SHIFT)],
+    ],
+  ];
+  const ints = [[
+    ['WORD_ROW_SHIFT', GPU_WORD_ROW_SHIFT], ['WORD_ROW_MASK', rowMask(GPU_WORD_ROW_SHIFT)],
+    ['RECIPE_ROW_SHIFT', GPU_RECIPE_ROW_SHIFT], ['RECIPE_ROW_MASK', rowMask(GPU_RECIPE_ROW_SHIFT)], ['RECIPE_TEXELS', GPU_RECIPE_TEXELS],
+    ['SLOTS_ROW_SHIFT', GPU_LANDING_TABLE.SLOTS_ROW_SHIFT], ['SLOTS_ROW_MASK', rowMask(GPU_LANDING_TABLE.SLOTS_ROW_SHIFT)],
+    ['ENDS_WORDS', GPU_ENDS.WORDS], ['ENDS_END_F', GPU_ENDS.END_F], ['FLIGHT_DRAG_STEPS', DRAG_STEPS],
+  ]];
+  const floats = [
+    [['FRAME_MS', GPU_FRAME_MS], ...named('', GPU_RECIPE_UNIT), ['FLOOR_FADE_MS', FADE_MS], ['FLOOR_SHARE_ONE', SHARE_ONE]],
+    named('FLIGHT_', flight),
+  ];
+  return `// src/util/gpuParticleLayout.js's numbers (shaderChunks.js particleConstants)
+${constants('uint', uints, wgsl)}
+${constants('int', ints, wgsl)}
+${constants('float', floats, wgsl)}`;
 }
 
 /** The chunks a shader file can include, by the name its include line gives. */

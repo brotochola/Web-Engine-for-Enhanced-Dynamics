@@ -91,8 +91,8 @@ export function sortedParticleVertex(source, pass) {
 
 const COLOR_GLSL = '  finalColor = vec4(t.rgb * vColor.rgb * vColor.a, t.a * vColor.a);\n';
 
-const UNSHADED_GLSL = '  if ((bits & 0x40000000u) == 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // not unshaded\n';
-const UNSHADED_WGSL = '\n  if ((bits & 0x40000000u) == 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }';
+const UNSHADED_GLSL = '  if ((bits & FLAG_UNSHADED) == 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // not unshaded\n';
+const UNSHADED_WGSL = '\n  if ((bits & FLAG_UNSHADED) == 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }';
 
 /**
  * gpuParticle.vert.glsl for the UNSHADED pass: only the unshaded particles, at their depth in a `sorted` layer (as its
@@ -120,8 +120,8 @@ export function unshadedParticleWgsl(source, sorted) {
  * unshaded particles out while uTowardsCamera.w is 1: the frames the UNSHADED pass draws them on the canvas after the
  * light (GpuParticleLayerBatch.setUnshadedAfterLight), so none counts twice. 0 (the light hidden): drawn lit there.
  */
-const AFTER_LIGHT_GLSL = '  if (uTowardsCamera.w > 0.5 && (bits & 0x40000000u) != 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // after the light\n';
-const AFTER_LIGHT_WGSL = '\n  if (uniforms.uTowardsCamera.w > 0.5 && (bits & 0x40000000u) != 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }';
+const AFTER_LIGHT_GLSL = '  if (uTowardsCamera.w > 0.5 && (bits & FLAG_UNSHADED) != 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // after the light\n';
+const AFTER_LIGHT_WGSL = '\n  if (uniforms.uTowardsCamera.w > 0.5 && (bits & FLAG_UNSHADED) != 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }';
 
 /** gpuParticle.vert.glsl (or a pass's text of it) without the unshaded particles while they are drawn after the light. */
 export function withoutUnshadedVertex(source) {

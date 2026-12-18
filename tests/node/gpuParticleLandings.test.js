@@ -293,10 +293,13 @@ test('the shaders\' numbers of the tables are GPU_LANDING_TABLE\'s, and the look
   const glsl = readEngineShader('gpuParticle.vert.glsl');
   const wgsl = readEngineShader('gpuParticle.wgsl');
   const texts = [glsl, wgsl, landingVertex(glsl), landingWgsl(wgsl), stampVertex(glsl, STAMP_FRAGMENT), stampWgsl(wgsl, STAMP_FRAGMENT_WGSL)];
+  // N-696: by the names the particle chunk gives them (packedWordCopies.test.js holds the chunk to the layout).
   for (const text of texts) {
-    assert.ok(text.includes('& 2047u') && text.includes('>> 11u'), 'a table row of 2 048 slots');
+    assert.ok(text.includes('& LANDING_ROW_MASK') && text.includes('>> LANDING_ROW_SHIFT'), 'a table row of 2 048 slots');
   }
-  for (const text of [glsl, landingVertex(glsl), stampVertex(glsl, STAMP_FRAGMENT)]) assert.ok(text.includes('ivec2(call & 1023, call >> 10)'), 'a slots row of 1 024');
+  for (const text of [glsl, landingVertex(glsl), stampVertex(glsl, STAMP_FRAGMENT)]) {
+    assert.ok(text.includes('ivec2(call & SLOTS_ROW_MASK, call >> SLOTS_ROW_SHIFT)'), 'a slots row of 1 024');
+  }
   // The four variants are whole: each has one main of its own name, and the stamp's its fragment.
   assert.ok(landingWgsl(wgsl).includes('fn mainLandingVert(') && landingWgsl(wgsl).includes('fn mainLandingFrag('));
   assert.ok(stampWgsl(wgsl, STAMP_FRAGMENT_WGSL).includes('fn mainStampVert(') && stampWgsl(wgsl, STAMP_FRAGMENT_WGSL).endsWith(STAMP_FRAGMENT_WGSL));

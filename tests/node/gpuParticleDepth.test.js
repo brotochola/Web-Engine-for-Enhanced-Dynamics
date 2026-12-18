@@ -140,8 +140,8 @@ test('the unshaded pass stands where the layer\'s soft pass does, in both langua
   const glsl = readEngineShader('gpuParticle.vert.glsl');
   const wgsl = readEngineShader('gpuParticle.wgsl');
   const othersOut = [
-    '  if ((bits & 0x40000000u) == 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // not unshaded\n',
-    '\n  if ((bits & 0x40000000u) == 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }',
+    '  if ((bits & FLAG_UNSHADED) == 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // not unshaded\n',
+    '\n  if ((bits & FLAG_UNSHADED) == 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }',
   ];
   const unshaded = [unshadedParticleVertex(glsl, true), unshadedParticleWgsl(wgsl, true)];
   for (let k = 0; k < 2; k++) assert.equal(count(unshaded[k], othersOut[k]), 1);
