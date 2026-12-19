@@ -102,7 +102,7 @@ function physicsOf(scene, logic, gravityY = 0) {
     bodyDirtyHalves: new Uint16Array(scene.buffers.bodyDirtyWords),
     cmdI32: new Int32Array(commandSab),
     cmdF32: new Float32Array(commandSab),
-    linkLife: Transform.life,
+    commandLives: Transform.life,
     box2dCommandRingWritePosition: commandRingWritePosition,
     drainBox2dCommandRing: drainCommandRing,
     world: { destroyBody: (i) => fn('destroy_body')(i) },
