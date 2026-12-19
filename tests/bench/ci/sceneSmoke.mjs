@@ -5,17 +5,19 @@
  *
  *   node tests/bench/ci/sceneSmoke.mjs [--browser chromium|chromium-headless-shell|chrome|webkit|firefox]
  *        [--set demos|stress|boot] [--seconds 8] [--only a,b] [--query k=v] [--webgl a,b] [--chrome-args "--a --b"]
- *        [--trace] [--shots dir] [--shard 1/2] --output file.json
+ *        [--trace] [--headed] [--shots dir] [--shard 1/2] --output file.json
  *
  * chromium is Playwright's full build in the new headless mode (channel 'chromium'): its default headless shell
  * (chromium-headless-shell) always draws in software. chrome is the installed Google Chrome. --set boot: four scenes, for
  * a browser's first check.
  * --webgl a,b: those scenes draw with WebGL whatever backend they ask for (the bench page's ?rendererBackend=webgl).
+ * --headed: a window, on an Xvfb display sceneSmoke starts where Linux has none (GitHub's VMs).
  * --chrome-args: more Chromium switches, space-separated: a CI request tries a switch without a commit (E-671).
  * --trace: a scene's whole story, for a loss its first error does not explain (E-671): every console line of the page
  * and its workers (all levels) with its second, the frames each worker made each second, and Chromium's own stderr
  * lines about the GPU (out.browserLog, with --enable-logging=stderr among --chrome-args).
  */
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,11 +47,21 @@ function stressScenes() {
   return out;
 }
 
+/** --headed on Linux without a display: an Xvfb of our own (killed at the end), its display in DISPLAY. */
+async function startXvfb() {
+  if (os.platform() !== 'linux' || process.env.DISPLAY) return null;
+  const xvfb = spawn('Xvfb', [':99', '-screen', '0', '1920x1080x24', '-nolisten', 'tcp'], { stdio: 'ignore' });
+  xvfb.on('error', (e) => console.warn(`Xvfb: ${e.message}`));
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  process.env.DISPLAY = ':99';
+  return xvfb;
+}
+
 /** Chromium's stderr lines a GPU's loss leaves (its GPU process, Dawn, SwiftShader, ANGLE). */
 const GPU_LINE = /gpu|dawn|vulkan|swiftshader|angle|webgpu|context lost|watchdog|crash|fatal|oom|out of memory/i;
 
 /** @param {(line: string) => void} [onBrowserLine] Chromium's stderr, a line at a time (--trace) */
-function launch(which, chromeArgs = [], onBrowserLine = null) {
+function launch(which, chromeArgs = [], onBrowserLine = null, headed = false) {
   if (which === 'webkit') return playwright.webkit.launch();
   if (which === 'firefox') return playwright.firefox.launch();
   const args = ['--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
@@ -58,7 +70,7 @@ function launch(which, chromeArgs = [], onBrowserLine = null) {
     ? { isEnabled: (name) => name === 'browser', log: (name, severity, message) => onBrowserLine(String(message)) }
     : undefined;
   const channel = which === 'chromium-headless-shell' ? undefined : which === 'chrome' ? 'chrome' : 'chromium';
-  return playwright.chromium.launch({ channel, args, logger });
+  return playwright.chromium.launch({ channel, args, logger, headless: !headed });
 }
 
 /** The page's GPU: the WebGL renderer string and the WebGPU adapter. */
@@ -374,7 +386,10 @@ async function main() {
       if (GPU_LINE.test(line) && out.browserLog.length < 600) out.browserLog.push(`${((Date.now() - T0) / 1000).toFixed(1)} ${line.slice(0, 400)}`);
     };
   }
-  let browser = await launch(which, chromeArgs, onBrowserLine);
+  const headed = Boolean(args.headed);
+  const xvfb = headed ? await startXvfb() : null;
+  out.headed = headed;
+  let browser = await launch(which, chromeArgs, onBrowserLine, headed);
   out.version = browser.version();
   const probe = await browser.newPage();
   await probe.goto(`http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html`, { waitUntil: 'load' });
@@ -389,7 +404,7 @@ async function main() {
       // A scene that took the browser down with it: the next one gets a new browser. WebKit gets one a scene: a WebGL
       // context lost in one page stayed lost in every later one (macOS VM, 2026-11-24).
       if (which === 'webkit' && out.rows.length > 0) await within(browser.close().catch(() => {}), 15000);
-      if (!browser.isConnected()) browser = await launch(which, chromeArgs, onBrowserLine);
+      if (!browser.isConnected()) browser = await launch(which, chromeArgs, onBrowserLine, headed);
       if (out.browserLog) out.browserLog.push(`${((Date.now() - T0) / 1000).toFixed(1)} [harness] ${s.file}`);
       const row = await runScene(browser, server.port, s, opts);
       out.rows.push(row);
@@ -401,6 +416,7 @@ async function main() {
     write();
     await within(browser.close().catch(() => {}), 15000);
     await server.close?.();
+    xvfb?.kill();
   }
   console.log(`${out.rows.filter((r) => r.booted).length} of ${out.rows.length} booted`);
 }
