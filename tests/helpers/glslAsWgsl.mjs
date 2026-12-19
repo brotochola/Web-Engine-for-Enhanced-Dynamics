@@ -2,10 +2,11 @@
 // it runs the WGSL program's, instead of matching its lines. It reads what the engine's vertex functions are written
 // with: scalar, vector and unsigned types, declarations with or without a value, if and else with or without braces,
 // ternaries (WGSL's select: both sides are evaluated, so only pure ones), constructors and casts, uintBitsToFloat and
-// floatBitsToUint, unpackHalf2x16, texelFetch and textureSize (the test declares the texture), constants, and an out
-// parameter (a private global the test reads after the call, `<function>_<parameter>`). Anything else (a loop, a
-// sampled texture, a matrix, an inout parameter) is not handled: a test passes its own WGSL for such a function
-// (`given`), and a construct the reader does not know fails the run.
+// floatBitsToUint, unpackHalf2x16, mod, texelFetch, textureLod and textureSize (the test declares the texture, and for
+// textureLod its sampler, `<texture>Sampler`), constants, a counted for loop with break and continue, and an out
+// parameter (a private global the test reads after the call, `<function>_<parameter>`). Anything else (a while loop, a
+// matrix, an inout parameter) is not handled: a test passes its own WGSL for such a function (`given`), and a construct
+// the reader does not know fails the run.
 
 const SCALARS = { float: 'f32', int: 'i32', uint: 'u32', bool: 'bool' };
 const VECTOR = /^(u|i|b)?vec([234])$/;
@@ -118,6 +119,11 @@ function expression(expr, types) {
       e = `${e.slice(0, at)}bitcast<${n === 1 ? kind : `vec${n}<${kind}>`}>(${arg})${e.slice(end + 1)}`;
     }
   }
+  for (let at = e.search(/\bmod\(/); at >= 0; at = e.search(/\bmod\(/)) {
+    const end = closing(e, at + 3);
+    const [a, b] = splitTop(e.slice(at + 4, end), ',').map((x) => x.trim());
+    e = `${e.slice(0, at)}((${a}) - (${b}) * floor((${a}) / (${b})))${e.slice(end + 1)}`;
+  }
   return e
     .replace(/\b(u|i|b)?vec([234])\(/g, (_, k, n) => `vec${n}<${{ u: 'u32', i: 'i32', b: 'bool' }[k] ?? 'f32'}>(`)
     .replace(/\bfloat\(/g, 'f32(')
@@ -125,6 +131,7 @@ function expression(expr, types) {
     .replace(/\bint\(/g, 'i32(')
     .replace(/\bunpackHalf2x16\(/g, 'unpack2x16float(')
     .replace(/\btexelFetch\(/g, 'textureLoad(')
+    .replace(/\btextureLod\((\w+), /g, 'textureSampleLevel($1, $1Sampler, ')
     .replace(/\btextureSize\((\w+), ([^)]+)\)/g, 'vec2<i32>(textureDimensions($1, $2))');
 }
 
@@ -140,7 +147,7 @@ function statement(text, types) {
     return `${branch[1]} (${expression(s.slice(open + 1, end), types)}) { ${statement(body, types)} }`;
   }
   if (s.startsWith('else ')) return `else { ${statement(s.slice(5), types)} }`;
-  if (s === 'return') return 'return;';
+  if (s === 'return' || s === 'break' || s === 'continue') return `${s};`;
   const ret = /^return ([\s\S]*)$/.exec(s);
   if (ret) return `return ${expression(ret[1], types)};`;
   const decl = /^(\w+) (\w+)(?: = ([\s\S]*))?$/.exec(s);
@@ -153,7 +160,15 @@ function statement(text, types) {
   throw new Error(`glslAsWgsl: no WGSL for the statement ${s}`);
 }
 
-/** A function's body: statements at bracket depth 0 end at ';', a block opens at '{' (after if, else if, else). */
+/** A counted loop's head, `for (int i = a; i < b; i++)`, in WGSL (its counter declared in `types`). */
+function forHead(head, types) {
+  const m = /^for \((\w+) (\w+) = ([^;]+); ([^;]+); ([^)]+)\)$/.exec(head);
+  if (!m || !isType(m[1])) throw new Error(`glslAsWgsl: no WGSL for the loop ${head}`);
+  types[m[2]] = m[1];
+  return `for (var ${m[2]}: ${wgslType(m[1])} = ${expression(m[3], types)}; ${expression(m[4], types)}; ${m[5].trim()}) {`;
+}
+
+/** A function's body: statements at bracket depth 0 end at ';', a block opens at '{' (after if, else if, else, for). */
 function body(text, types) {
   const out = [];
   let depth = 0;
@@ -170,6 +185,7 @@ function body(text, types) {
       const branch = /^(else if|if) \(([\s\S]*)\)$/.exec(head);
       if (branch) out.push(`${branch[1]} (${expression(branch[2], types)}) {`);
       else if (head === 'else') out.push('else {');
+      else if (/^for \(/.test(head)) out.push(forHead(head, types));
       else throw new Error(`glslAsWgsl: no WGSL for the block ${head}`);
       from = i + 1;
     } else if (depth === 0 && ch === '}') {

@@ -71,4 +71,22 @@ test('a texture read, a constant and an out parameter: the texture the test decl
     { prelude: 'let on = weedRow(row);', resources: { uRows: rows } });
   assert.deepEqual(call(1), [5, 6, 2, 1], 'row 1\'s second texel, the width');
   assert.deepEqual(call(2), [0, 0, 0, 0], 'past the rows: nothing');
+  // textureLod: the test's sampler, `<texture>Sampler`.
+  const lod = glslAsWgsl('uniform sampler2D uRows;\nvec4 weedAt(vec2 uv) {\n  return textureLod(uRows, uv, 0.0);\n}\n', {
+    functions: ['weedAt'], given: '@group(0) @binding(0) var uRows: texture_2d<f32>;\n@group(0) @binding(1) var uRowsSampler: sampler;',
+  });
+  assert.deepEqual(wgslCall(lod, 'weedAt(uv)', { uv: [0.75, 0.25] }, { resources: { uRows: rows } }), [1, 2, 3, 4]);
+});
+
+test('a counted loop with break and continue, and mod: the loop as WGSL runs it, mod as GLSL defines it', () => {
+  const glsl = 'float weedSum(float limit, float step) {\n  float sum = 0.0;\n  for (int i = 0; i < 10; i++) {\n' +
+    '    if (float(i) >= limit) break;\n    if (mod(float(i), step) > 0.5) continue;\n    sum += float(i);\n  }\n' +
+    '  return sum + mod(-1.0, 4.0);\n}\n';
+  const wgsl = glslAsWgsl(glsl, { functions: ['weedSum'] });
+  const sum = (limit, step) => wgslCall(wgsl, 'weedSum(limit, step)', { limit, step }, { returns: 'f32' });
+  // 0 + 2 + 4 + 6 (the odd ones skipped, 8 and on past the limit), and GLSL's mod(-1, 4) = 3 (WGSL's % gives -1).
+  assert.equal(sum(7.5, 2), 15);
+  assert.equal(sum(20, 3), 0 + 3 + 6 + 9 + 3);
+  assert.throws(() => glslAsWgsl('float weedLoop() {\n  float x = 0.0;\n  while (x < 1.0) {\n    x += 1.0;\n  }\n  return x;\n}\n',
+    { functions: ['weedLoop'] }), /while/);
 });
