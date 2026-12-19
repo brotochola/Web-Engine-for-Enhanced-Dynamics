@@ -32271,7 +32271,9 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2969"
+      ],
       "result": "",
       "id": "N-691",
       "kind": "tests",
@@ -32472,6 +32474,43 @@
       ],
       "statusText": "Found by F12's second pass (2026-12-18, N-303's record): no test asserts on src JS text any more, but two kinds of text dependence are left. (1) Slice and run: angularAccelTorque, bodyCreateRace, bodyDirtyDrain, bodyForces, commandLife, computePoseSnapshotBound, createBodyDirect, e322AwakeReorder, jointEventsPastCap.wasm, jointLife.wasm, jointRemoveSync, kinematicBody.wasm, liquidFunHeapOnBlock, parentTreeKinematic.wasm, pausedWorldSync, physicsFrameSteps, physicsStepMidLogic, posePublish.wasm, queryWake, spawnDuringStep, syncBodyGeometryMultiShape, tickDecimationAccel and transformParent (tests/node) find about 61 cut points in src/box2d/weedjsPost.js and physicsHost.js (46 `// <name>-start`/`-end` marker comments kept in src for them, or a function's first line) and run the piece in `new Function` with stand-ins for the closure; tests/helpers/weedjsPostFunctions.mjs does the same by function name (engineFeatureCatalog, pipelineBackpressure, workloadCountsAlways). They guard the bridge's body create and despawn race, dirty drain, forces and impulses, command drain, dense pose snapshot, joint sync, revision and break ring capacity, kinematic targets, LiquidFun heap columns, parent tree, paused-world sync and query services, frame dt split, mid-logic step, pose publish, query wake, geometry sync of several shapes, tick decimation and transform parents. A renamed function or a moved marker breaks them, and the piece runs outside its closure. (2) Text of tests/bench files: engineFeatureCatalog (20 asserts: each catalogued stress scene's seed, knobs and the driver calls it makes), contactGensPack (6: the contact-drain scene's seed and listener hooks), skipCull (1: the render-queue catalog scene does not set skipCull: true), capacitySearch (1: each catalogued scene's file exports its class, by regex), ciShippedVariants (1: each kernel bench names the variant CI passes it); and devChecks (1: both webpack configs call makeDebugStubAliases). Shader text is N-691.",
       "next": "(1) Since CR-39 weedjsPost.js is an ES module (createWeedjsPost(Module)): run each case on the physics worker as shipped (tests/helpers/physicsWorkerVm.mjs, physicsHostInNode.mjs) through the command ring and step messages, as liquidFunReadyHeap.wasm.test.js does, then drop the marker comments from src. (2) Import each stress scene's class and driver in Node where they load (or read the capacity catalog's own data) instead of matching their lines; devChecks through the webpack configs' resolve.alias objects."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-698",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "title": "Whole numbers past 2^23 carried in f32 read one high when odd: u32(x + 0.5) in the face map and depth shaders (an entity with selfShadow 'off' takes the next id in the ids map; face codes with innerZ 4 to 7)",
+      "aliases": [
+        "u32(x + 0.5)",
+        "f32 round to even",
+        "selfShadow off id",
+        "face code innerZ 4"
+      ],
+      "statusText": "Found by N-691's CPU run of the WGSL (wgsl_reflect rounds f32 as a GPU does): at 2^23 and up an f32 holds only whole numbers, so x + 0.5 is a tie and rounds to the even neighbour. A word with selfShadow 'off' (bit 23) of an odd entity reads entity + 1 in the ids map, so its own shadow no longer counts as its own; face height codes with innerZ 4 to 7 read 1/64 px high when odd, and the top code (innerZ 7) wraps to 0; depth foot codes (bias 2^23) read 1/256 px off. Two todo tests in tests/node/faceMap.test.js show the first two. About 38 such reads: 15 in src/render/faceMap.js, 22 in src/render/pixelDepth.js, 1 in src/shaders/faceMap.frag.glsl; the shadow maps' own id reads not yet checked.",
+      "next": "Read exact whole numbers carried in f32 (flat varyings and attributes) with u32(x) or u32(round(x)) at every site, GLSL and WGSL; check the shadow maps' id reads; the two todo tests in faceMap.test.js become passes; wgslForms.test.js and the converted shader tests stay green."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-699",
+      "kind": "tests",
+      "area": "tests",
+      "status": "open",
+      "title": "N-691's rest: 702 shader-text asserts in 72 files still match lines; convert them to CPU runs and reflection as faceMap, gbufDepth, sunShadowMap and pixelDepth were",
+      "aliases": [
+        "shader pins rest",
+        "spriteIndexed pins",
+        "wgslRun conversions"
+      ],
+      "statusText": "N-691 put the WGSL on the CPU (tests/helpers/wgslRun.mjs over wgsl_reflect, glslDeclarations.mjs for the GLSL twins) and converted four files (287 asserts to 47). Left, by one regex (assert.match/doesNotMatch, .includes, .indexOf, .test lines) over the files that read shader text: spriteIndexed.test.js 155, lightEdges 38, decorationGpuSway 34, instancedSpriteBatchPma 30, latheShadowMap 28, pointwisePass 26, lampShadowMap 26, opaquePass 23, opaquePassWebgpu 19, floorNormals 18, opaqueInnerWebgpu 15, selfShadowMarch 14, frameTexels 14 and smaller ones.",
+      "next": "First move the runners the converted files each copy (faceMap.test.js vertexRun, pixelRun, wgslCall, frameTable; the probe-entry call of one WGSL function; an fwidth hook; mip levels in wgslTexture) into tests/helpers; then spriteIndexed.test.js (its piece geometry against lpcTilt.test.js and lpcShadowView.test.js's oracles, the indexed forms as parity runs against the shipped ones), then the shadow maps' and the light pass's files; files that import instancedSpriteBatch.js or preRenderWorker.js after F2 and F11 merge. Each converted file: mutations of the shader text caught, kept pins commented with why."
     }
   ],
   "records": [
@@ -59860,6 +59899,18 @@
       "title": "F12 first pass: tests on source text",
       "verdict": "kept-hygiene",
       "text": "**kept-hygiene**. F12 (tests on source text, the review's item; N-690 (tests on source text become lint rules or behavioural tests) did the first pass on 2026-12-17) checked again on main 861c40a7 (2026-12-18/19), branch f12-text-tests: the last asserts on src JS text, the deletion pins and the bench tools' text pins that a call can replace are gone; what is left is filed as N-697 (F12's rest: physics tests that cut code out of the glue by markers, and text pins of stress scenes and bench tools).\n\n- Inventory (an AST scan of tests/node and demos/tests: every variable read from a src/**/*.js file, shaders and packedWordCopies left out, and every assert on it): 32 test files read a src/**/*.js file as text (31 now). 1 assert matched it (liquidFunHeapOnBlock: handleInit's lines for \"the ready message carries liquidFunHeap\"; liquidFunReadyHeap.wasm.test.js boots the shipped physics worker and reads through box2dReady's liquidFunHeap): gone. physicsHostAbort read physicsHost.js into a variable nothing used since CR-39: gone. 23 files cut code out of weedjsPost.js and physicsHost.js by 46 marker comments or a function's first line (about 61 cut points) and run it: they assert nothing on the text, filed in N-697. The other 7 run the file whole (isolationServiceWorker, box2dMemoryImport, the audio worklet's two tests) or compare or compress it as data (bundleInflate, isolationServiceWorkerArtifact, startupBundleFileMode); floatTablePrecision reads the shader strings in JS (N-691's ground, and the lint list's guard).\n- Deletion pins with no behaviour behind them, gone: Decal.getColor, bindAtlas and bindStampApply undefined (decalFacade, 1 test); the GPU queue's views without sun or stamp regions (gpuQueueLayout, 6 asserts in a loop); the pose buffer without vx (poseInterpolation, 1 assert).\n- Text of the bench tools replaced by calls: lightTimers, navCounters and spatialPublishRecount matched lines of runPredatorAbab.mjs and measureLib.mjs (8 assert statements, 3 of them in loops over keys); they now hand predatorMetrics and extractMetrics a report with the lighting or misc worker's averages and decideAbab pairs whose counts moved. Each was checked against a one-line break of the tool (a load key, a sub-timer or a collector removed, NEIGHBOR_CHECKS added as a load key): 5 of 5 failed. The other text pins of tests/bench files (engineFeatureCatalog 20, contactGensPack 6, skipCull, capacitySearch, ciShippedVariants, and devChecks' webpack line) are in N-697.\n- Lint rules: nothing left to move. workerShape.test.js no longer matches lines (the field rule is weed/fields-in-constructor since N-668, and the test checks running workers); CLAUDE.md said workerShape enforced it and now names the lint rule. Math.hypot is no-restricted-properties; CI's checks.yml runs npm run lint.\n- Suites on the branch merged with main 861c40a7 (the tree merged): npm run test:node 5 080 tests, 5 076 pass, 0 fail, 4 skipped (5 081 on main before it: decalFacade's one test went, the other edits trimmed or rewrote tests); npm run test:demos 227 of 227; npm run lint green. No src/ change, so no measure."
+    },
+    {
+      "id": "R-2969",
+      "date": "2026-12-19",
+      "time": "15:59",
+      "timeFrom": "recorded",
+      "title": "N-691: the shaders run on the CPU in Node (wgsl_reflect); four shader test files converted, 287 line pins to 47; every WGSL form parses and runs",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** (tests only, no run-time effect; not the whole row: the rest is N-699 (N-691's rest: 702 asserts in 72 files)).\n\nThe shaders run in Node now. wgsl_reflect 1.6.0 (a devDependency: MIT, pure JS, no dependencies, 3 MB unpacked with\nits source maps, maintained) parses WGSL as WebGPU does, reflects entries, bindings and struct layouts, and interprets\na vertex or fragment entry with its textures and buffers, rounding f32 as a GPU does. Dawn in Node (the webgpu\npackage) was not taken: 137 MB unpacked and the real GPU for each run, where the interpreter needs neither.\n\n- tests/helpers/wgslRun.mjs: wgslEntry, wgslResources, wgslStruct, wgslEntries, runWgsl (inputs and resources by name,\n  uniforms packed by the struct's layout, zero for what is not given, interpreter errors thrown).\n  tests/helpers/glslDeclarations.mjs: a GLSL ES 3.00 shader's top-level ins, outs, uniforms, constants, functions (the\n  GLSL twins, which no CPU runs, are held by their interface and their WGSL twin's run).\n- tests/node/wgslForms.test.js (new): the 15 WGSL files of src/shaders (the decal stamp's two joined, as the renderer\n  joins them) and 24 forms the rewrites make parse, and each vertex and fragment entry runs once over zero inputs with\n  no interpreter error (four entries are parsed only: they need their pose or lights table to take a path). A syntax\n  error, an unknown name or an unknown function in a rewrite now fails in Node (three mutations, each caught).\n- Converted (shader-text asserts by one regex: assert.match/doesNotMatch, .includes, .indexOf, .test lines):\n  faceMap.test.js 97 -> 13, gbufDepth.test.js 42 -> 5, sunShadowMap.test.js 76 -> 7, pixelDepth.test.js 72 -> 22\n  (287 -> 47; tests 56 -> 56 passing, plus two todo). Their WGSL forms run against the JS references (pixelDepthValue,\n  sunMapLanding, twinTexels, turnFrameNormal, encodeFaceHeight, depthFootY), the indexed forms against the plain ones\n  on the same instance, ShadowUniforms' members against the passes' UniformGroup. 66 mutations of the shader text\n  (10 face map, 6 G-buffer depth, 26 sun map, 24 pixel depth) were each caught by the converted tests.\n- The 47 kept pins carry an \"N-691: kept pin\" comment with the reason: GLSL body lines with no CPU run (gl_FragDepth\n  placement, statement order kept for cost and uniform control flow), literals that must equal JS constants and that\n  no run reaches, a leftover #if.\n- All the files that read shader text: 989 -> 749 such asserts.\n- The f32 run found a bug: N-698 (u32(x + 0.5) of an odd whole number past 2^23 reads one high: an entity with selfShadow 'off' takes the next id in the ids map, face codes with innerZ 4 to 7), shown by two todo tests in faceMap.test.js.\n- Suites on the merged tree: test:node 5 084 tests, 5 078 pass, 0 fail, 4 skipped, 2 todo (the two above); test:demos 227 pass.\n\nWhy: a test now holds what the shader computes or declares, and a rewrite's broken WGSL fails in Node instead of\nonly in a browser.",
+      "commits": [
+        "ccb8b01e"
+      ]
     }
   ],
   "leads": [
