@@ -4,7 +4,7 @@
  * log, what does it draw (a small screenshot), and which GPU the page got.
  *
  *   node tests/bench/ci/sceneSmoke.mjs [--browser chromium|chromium-headless-shell|chrome|webkit|firefox]
- *        [--set demos|stress|boot] [--seconds 8] [--only a,b] [--query k=v] [--webgl a,b] [--chrome-args "--a --b"]
+ *        [--set demos|stress|boot] [--seconds 8] [--only a,b] [--skip a,b] [--query k=v] [--webgl a,b] [--chrome-args "--a --b"]
  *        [--trace] [--headed] [--shots dir] [--shard 1/2] --output file.json
  *
  * chromium is Playwright's full build in the new headless mode (channel 'chromium'): its default headless shell
@@ -363,6 +363,7 @@ async function main() {
   }
   if (set === 'boot') scenes = scenes.filter((s) => BOOT_SET.includes(path.basename(s.file, '.js')));
   if (args.only) scenes = scenes.filter((s) => String(args.only).split(',').includes(path.basename(s.file, '.js')));
+  if (args.skip) scenes = scenes.filter((s) => !String(args.skip).split(',').includes(path.basename(s.file, '.js')));
   if (args.shard) {
     const [k, n] = String(args.shard).split('/').map(Number);
     scenes = scenes.filter((_, i) => i % n === k - 1);
