@@ -5,7 +5,7 @@
  * the vsync before. Logic, physics and pre-render all wake on the vsync and none waits for another (E-661); pre-render
  * read the positions logic writes live, so in a light scene whether logic's frame of this vsync had ended was a coin
  * toss, and the drawn camera, latched first, came from another frame than the entity it follows: half the frames drew a
- * frame twice or skipped one, and the followed entity shook on the screen (R-2971).
+ * frame twice or skipped one, and the followed entity shook on the screen (R-2970).
  *
  * A slot: Transform's x, y, rotC, rotS, z (float32), life (int32) and active (uint8) of every entity, in the render-queue
  * memory (the collect kernel reads them in place: wasmMemoryMap.js logicPoseA..C), and in the header (logicPoseHeader),

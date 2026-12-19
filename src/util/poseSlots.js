@@ -11,7 +11,7 @@
  * N-701: pre-render takes the newest frame whose step began half a frame or more before its own frame (pickPoseFrame,
  * each slot's TIME word), not the newest published. Every worker wakes on the vsync, and in a light scene whether
  * physics's step of this vsync has ended when pre-render latches was a coin toss: a third of the frames drew the step
- * before again or skipped one (R-2971). The step of the vsync before is there every time.
+ * before again or skipped one (R-2970). The step of the vsync before is there every time.
  *
  * Why six: the renderer draws what pre-render latched the vsync before, which physics published the vsync before that,
  * so when physics's step ends before the renderer takes its queue frame the renderer holds frame f - 2 (and f - 3) while
