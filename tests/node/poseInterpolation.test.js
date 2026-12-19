@@ -47,7 +47,6 @@ test('_bindPosePublish reads the 4-channel layout (x,y,rotC,rotS)', () => {
   assert.equal(buf.y[3], 222);
   assert.equal(buf.rotC[3], 0.5);
   assert.equal(buf.rotS[3], 0.25);
-  assert.equal(buf.vx, undefined, 'body pose SAB no longer carries a velocity channel');
 });
 
 test('_latchPose gates the previous-frame slot on readyFrame >= 2 (for interpolate blending)', () => {

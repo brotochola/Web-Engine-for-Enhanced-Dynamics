@@ -61,7 +61,8 @@ is in the files it points to (`docs/internal/README.md` indexes them all).
 - No `Math.hypot`: `Math.sqrt(dx * dx + dy * dy)`.
 - Declare every field in the constructor of worker classes and per-frame objects, with its final type: a
   double as a double (`NaN` if it must be falsy), a typed array as an empty one of its class, never `null`
-  (`tests/node/workerShape.test.js` enforces it for pre-render and Pixi).
+  (the lint rule `weed/fields-in-constructor` enforces it in `src/workers/` and `src/render/pixi/`;
+  `tests/node/workerShape.test.js` checks running workers' shapes).
 - Hot loops: no shared helper or loop-invariant branch merged in (it cost 10–30 %); send the rare case to
   its own copied loop. Keep hot callees that take or return doubles under TurboFan's 460-byte inline limit.
 - Nothing rare after a hot loop in the same function: V8 keeps OSR code after a deopt outside its loop, so it deopts
