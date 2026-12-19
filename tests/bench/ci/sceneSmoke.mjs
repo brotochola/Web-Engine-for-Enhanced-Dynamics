@@ -169,6 +169,86 @@ function probeBitmapAlpha(page) {
   });
 }
 
+/**
+ * What a WebGPU device survives in this browser (E-671), each test in a worker of its own (its own WebGPU connection, as
+ * the renderer's): a mapped buffer before and after an ImageBitmap's copyExternalImageToTexture (the atlas's upload), and
+ * before and after a frame presented to an OffscreenCanvas (the renderer's canvas). A step that loses the connection
+ * leaves every later mapped buffer refused ("too large for the implementation") and the device's lost message.
+ */
+function probeWebGpuSteps(page) {
+  return page.evaluate(() => {
+    const code = `onmessage = async (e) => {
+      const out = {};
+      const step = async (label, fn) => {
+        try { await fn(); out[label] = 'ok'; } catch (err) { out[label] = (err.name + ': ' + err.message).slice(0, 200); }
+      };
+      try {
+        const adapter = await navigator.gpu.requestAdapter();
+        const device = await adapter.requestDevice();
+        device.lost.then((i) => { out.lost = i.reason + ': ' + i.message; });
+        device.addEventListener('uncapturederror', (ev) => { out.uncaptured = String(ev.error && ev.error.message).slice(0, 200); });
+        const mapped = () => {
+          const b = device.createBuffer({ size: 32, usage: GPUBufferUsage.VERTEX, mappedAtCreation: true });
+          b.unmap();
+          b.destroy();
+        };
+        const settle = () => Promise.race([device.queue.onSubmittedWorkDone(), new Promise((r) => setTimeout(r, 5000))]);
+        await step('bufferFirst', mapped);
+        if (e.data.test === 'copy') {
+          await step('copyExternal', async () => {
+            const c = new OffscreenCanvas(64, 64);
+            const g = c.getContext('2d');
+            g.fillStyle = '#f00';
+            g.fillRect(0, 0, 64, 64);
+            const bitmap = await createImageBitmap(c);
+            const texture = device.createTexture({ size: [64, 64], format: 'rgba8unorm',
+              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+            device.queue.copyExternalImageToTexture({ source: bitmap }, { texture, premultipliedAlpha: true }, [64, 64]);
+            await settle();
+          });
+        } else {
+          await step('present', async () => {
+            const ctx = e.data.canvas.getContext('webgpu');
+            ctx.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'premultiplied' });
+            for (let i = 0; i < 3; i++) {
+              const enc = device.createCommandEncoder();
+              const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(),
+                loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 0, b: 0, a: 1 } }] });
+              pass.end();
+              device.queue.submit([enc.finish()]);
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            await settle();
+          });
+        }
+        await new Promise((r) => setTimeout(r, 300));
+        await step('bufferAfter', mapped);
+      } catch (err) {
+        out.error = (err.name + ': ' + err.message).slice(0, 200);
+      }
+      postMessage(out);
+    };`;
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    const run = (test) => new Promise((resolve) => {
+      const worker = new Worker(url);
+      const timer = setTimeout(() => resolve({ error: 'timeout' }), 20000);
+      worker.onmessage = (e) => { clearTimeout(timer); worker.terminate(); resolve(e.data); };
+      worker.onerror = (e) => { clearTimeout(timer); resolve({ error: e.message }); };
+      if (test === 'copy') {
+        worker.postMessage({ test });
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      document.body.appendChild(canvas);
+      const offscreen = canvas.transferControlToOffscreen();
+      worker.postMessage({ test, canvas: offscreen }, [offscreen]);
+    });
+    return (async () => (navigator.gpu ? { copy: await run('copy'), present: await run('present') } : null))();
+  });
+}
+
 /** Frames every worker has published so far, by worker. */
 function framesNow(page) {
   return page.evaluate(async () => {
@@ -286,6 +366,7 @@ async function main() {
   out.gpu = await probeGpu(probe).catch((e) => ({ error: e.message }));
   out.gpu.sharedIdentity = await probeSharedIdentity(probe).catch((e) => ({ error: e.message }));
   out.gpu.bitmapAlpha = await probeBitmapAlpha(probe).catch((e) => ({ error: e.message }));
+  out.gpu.webgpuSteps = await within(probeWebGpuSteps(probe).catch((e) => ({ error: e.message })), 60000, { error: 'timeout' });
   await probe.close();
   console.log(`${which} ${out.version}`, JSON.stringify(out.gpu));
   try {
