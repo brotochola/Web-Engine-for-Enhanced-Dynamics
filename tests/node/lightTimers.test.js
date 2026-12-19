@@ -27,17 +27,14 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import {
   LIGHTING_STATS, PRE_RENDER_STATS, STAT_KIND, WORKER_DISPLAY_CONFIG, createStatsReader, createStatsWriter,
 } from '../../src/util/workersUtils.js';
 import { runShadowFrames } from '../helpers/lightPassShadowFrames.mjs';
+import { predatorMetrics } from '../bench/runPredatorAbab.mjs';
+import { extractMetrics } from '../bench/measureLib.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 /** A schema's slots: its keys but the three derived sizes, as [key, slot]. */
 function slotsOf(S) {
@@ -195,14 +192,21 @@ test('STAMP_LIGHTS_MS is contained in SHADOW_Q_MS', async () => {
 
 test('the light\'s timers are reachable by the A/B harness as a metric, from the lighting worker', () => {
   // The whole point of E-29. A timer nobody can select is not instrumentation, it is a number in a buffer.
-  const abab = read('tests/bench/runPredatorAbab.mjs');
-  assert.match(abab, /'STAMP_LIGHTS_MS'/, 'the A/B runner cannot resolve STAMP_LIGHTS_MS as a metric');
-  assert.match(abab, /'SHADOW_Q_MS'/, 'the A/B runner cannot resolve SHADOW_Q_MS as a metric');
-  const ml = read('tests/bench/measureLib.mjs');
+  // A run's report as the bench writes it, the lighting worker's averages in it.
+  const report = {
+    workers: [{
+      id: 'lighting', type: 'lighting',
+      statsSamplesAverage: { STEP_MS: 4, WAIT_MS: 1, SHADOW_Q_MS: 2.5, STAMP_LIGHTS_MS: 1.5, VISIBILITY_MS: 0.5 },
+    }],
+  };
+  const abab = predatorMetrics(report);
+  assert.equal(abab.lighting_STAMP_LIGHTS_MS, 1.5, 'the A/B runner cannot resolve STAMP_LIGHTS_MS as a metric');
+  assert.equal(abab.lighting_SHADOW_Q_MS, 2.5, 'the A/B runner cannot resolve SHADOW_Q_MS as a metric');
+  const ml = extractMetrics(report);
   for (const key of ['SHADOW_Q_MS', 'STAMP_LIGHTS_MS', 'VISIBILITY_MS']) {
-    assert.ok(ml.includes(`${key}: lighting.${key}`), `measureLib does not collect ${key} from the lighting worker`);
+    assert.equal(ml[key], report.workers[0].statsSamplesAverage[key], `measureLib does not collect ${key} from the lighting worker`);
   }
-  assert.match(ml, /lighting_STEP_MS/, 'measureLib does not collect the lighting worker\'s STEP_MS');
+  assert.equal(ml.lighting_STEP_MS, 3, 'measureLib does not collect the lighting worker\'s own work (STEP_MS less WAIT_MS)');
 });
 
 test('the debug panel shows them in the lighting worker\'s group, with labels that do not imply a sum', () => {

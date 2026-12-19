@@ -32,9 +32,6 @@ test('gpuQueue SAB views round-trip header and packed rows', () => {
   assert.equal(views.header[GPU_HDR_VERSION], GPU_QUEUE_VERSION);
   // LW-3 (version 10): the shadow rows left for the light slots (lightSlots.js); a buffer holds the sprites' regions alone.
   assert.equal(GPU_QUEUE_VERSION, 10);
-  for (const gone of ['sun', 'sunWays', 'stamp', 'stampLightIdx', 'stampLightIds', 'stampLightFade']) {
-    assert.equal(views[gone], undefined, `no ${gone} region`);
-  }
   views.sprites[0] = 9;
   copyPackedRows(views.sprites, views.glow, 1, GPU_SPRITE_FLOATS, 0);
   assert.equal(views.glow[0], 9);

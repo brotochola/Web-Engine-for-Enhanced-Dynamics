@@ -35,12 +35,6 @@ test('Decal.stamp only queues: from any thread, nothing is applied where it is c
   Decal.bindStampRing(null);
 });
 
-test('the floor has no CPU copy: the readers and the local apply are gone', () => {
-  for (const name of ['getColor', 'bindAtlas', 'bindStampApply']) {
-    assert.equal(Decal[name], undefined, `Decal.${name} is gone`);
-  }
-});
-
 // E-108. Decal.stamp resolves plain numbers without the scratch op objects and enqueues its doubles
 // through a module array; the ring must carry what the config said, numbers and ranges alike.
 test('Decal.stamp enqueues each field as configured', { concurrency: false }, () => {

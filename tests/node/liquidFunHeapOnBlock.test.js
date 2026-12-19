@@ -70,6 +70,5 @@ test('the heap the physics worker posts names every column the readers bind, use
     const key = `${column[0].toLowerCase()}${column.slice(1)}ByteOffset`;
     assert.equal(heap[key], 64 * (k + 1), key);
   });
-  // The ready message carries it, on the module's buffer.
-  assert.match(functionSource(post, 'handleInit'), /const liquidFunHeap = buildLiquidFunHeap\(ready\.sab\);[\s\S]*?type: 'WEEDJS_READY',[\s\S]*?liquidFunHeap,/);
+  // That the ready message carries it: liquidFunReadyHeap.wasm.test.js, on the physics worker as shipped.
 });
