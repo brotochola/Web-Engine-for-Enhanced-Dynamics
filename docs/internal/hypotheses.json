@@ -31701,7 +31701,7 @@
       "id": "E-671",
       "kind": "bench bug",
       "area": "ci",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-16",
       "title": "SwiftShader's WebGPU device is lost on CI in destructibleTerrain, gearChain and ySortOverlay: 0 fps on a side, measure:all reads nothing there",
       "aliases": [
@@ -31713,7 +31713,8 @@
         "R-2885",
         "R-2892",
         "R-2896",
-        "R-2913"
+        "R-2913",
+        "R-2975"
       ],
       "result": "",
       "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885).",
@@ -32728,6 +32729,23 @@
       ],
       "statusText": "Found by the barrios lane (merged 6768d09d): people=200 000 runs out at load (Box2D 492 MB + the block 1 559 MB in the 2 GB they share). A demo-side saving if memory matters; E-678's GPU-queue change (~150 MB at 200 000) may already let it load.",
       "next": "After E-678 merges: engineBlockSizes.mjs --scene /demos/buenosAiresScene/buenosAiresScene.js --scene-export BuenosAiresScene --knob people --at 200000; size the pool to the solid objects if it still does not fit."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-706",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "A WebGPU device the browser loses with reason 'destroyed' is ignored: no warning, no N-301 restart, the canvas stays black",
+      "aliases": [
+        "device lost destroyed ignored",
+        "WebGPU loss reason destroyed"
+      ],
+      "statusText": "Found by E-671 on GitHub's Linux VMs: Chromium reported a lost GPU connection as device.lost 'destroyed: Device was destroyed.'; pixiWorker.js's lost handler returns for reason 'destroyed' unless loseGpuForTest set _gpuLossTest, so six demos drew nothing without a word.",
+      "next": "In pixiWorker.js's device.lost handler, skip only the engine's own teardown: return when this.pixiApp is no longer the application the handler was made for (releaseSceneResources nulls pixiApp before app.destroy), whatever the reason; _gpuLossTest then goes. A test with the worker harness: a device lost with reason 'destroyed' while the app runs posts gpuLost; one lost after releaseSceneResources does not. pixiWorker.js is the pixi-split lane's file today."
     }
   ],
   "records": [
@@ -60184,6 +60202,18 @@
         "9fe4f711",
         "48c9de5d",
         "21a89f3c"
+      ]
+    },
+    {
+      "id": "R-2975",
+      "date": "2026-12-19",
+      "time": "17:34",
+      "timeFrom": "recorded",
+      "title": "E-671: measure:all's health draws the WebGPU demos in a window on Xvfb with Vulkan on SwiftShader; a headless WebGPU present loses the device on GitHub's Linux VMs",
+      "verdict": "kept",
+      "text": "**kept: measure:all's health draws every WebGPU demo on GitHub's Linux VMs, in a window on Xvfb with Chromium's Vulkan and ANGLE on SwiftShader; the other demos stay headless.**\n\n- Cause (CI requests e671-trace, e671-flags, e671-flags2, e671-flags3; sceneSmoke's new WebGPU probe, each test in a worker of its own): in headless Chromium 151 on those VMs (SwiftShader, no GPU) the first WebGPU frame presented to a canvas loses the device: device.lost says \"destroyed: Device was destroyed.\", pending promises reject with \"A valid external Instance reference no longer exists.\" and every later mapped buffer is refused (\"createBuffer failed, size (32) is too large for the implementation\"). Same on a canvas of the page or an OffscreenCanvas in a worker, rgba8unorm (the preferred format there) or opaque, in the new headless mode and in the headless shell, with --disable-gpu-watchdog, --enable-features=Vulkan, --use-vulkan=swiftshader, --use-angle=vulkan, VulkanFromANGLE/DefaultANGLEVulkan, --ignore-gpu-blocklist, --disable-gpu-compositing, --disable-gl-drawing-for-tests or --use-webgpu-adapter=opengles. copyExternalImageToTexture and mapped buffers before a present are fine, and the adapter's limits are not the cause (maxBufferSize and maxStorageBufferBindingSize 1 GiB, 2D textures 8192). Not the engine and not the scenes: locally (Windows, Playwright's Chromium with --use-webgpu-adapter=swiftshader --enable-features=Vulkan) badPiggies and burningBoxes run without a loss.\n- Earlier reading corrected: it was never \"which scene loses it changes from run to run\" (R-2896). Every WebGPU demo lost its device at its first present; meshGallery, destructibleTerrain, gearChain and ySortOverlay counted renderer frames that drew nothing (black 6 KB screenshots), and nothing said so because the engine ignores a loss whose reason is 'destroyed' (filed apart).\n- Fix (tooling only): headed Chromium on an Xvfb display sceneSmoke starts (--headed), with --enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader: every present of the probe keeps its device, WebGL stays on SwiftShader (without --use-angle it moved to Mesa's llvmpipe, where the lighting demos drew 0 frames in 4 s). Headed for every demo cost bunnyMark's screenshot (a 60 s timeout), so measure:all splits the demos: `demos` headless (two shards, every demo but WEBGPU_DEMOS) and `demos-webgpu` headed (the six, 8 s each). measureAll.test.js checks the two jobs split the menu.\n- Measure (request e671-jobs, measure:all's two jobs as demoJobs() builds them, Linux x64, 1 VM): headless 41/41 booted, all drawing, logs only predator's old ParticleEmitter ring warning; window: badPiggies 4.5, burningBoxes 0.5, destructibleTerrain 3.9, gearChain 12.9, meshGallery 59.6, ySortOverlay 59.7 renderer frames a second, no log, every screenshot a picture. The WebGL route of R-2913 for destructibleTerrain, gearChain and ySortOverlay goes: they draw on their own backend (sceneSmoke keeps --webgl).\n- Tools added to sceneSmoke: --trace (every console line with its second, frames each second, Chromium's GPU stderr), --chrome-args, the WebGPU probe (gpu.webgpuSteps, gpu.webgpuLimits), --browser chromium-headless-shell, --headed (Xvfb on Linux), --skip. Suites: node 5 090 tests, 5 084 pass, 0 fail, 4 skipped; demos 227/227.",
+      "commits": [
+        "78f9013d"
       ]
     }
   ],
