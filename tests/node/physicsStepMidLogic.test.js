@@ -2,39 +2,46 @@
 // physics's step on every vsync and its writes land anywhere in a step. A step reads them at its start: the body marks
 // (box2dBodySync: a spawn, a despawn), then the command ring (box2dCommandRing: a teleport, a velocity); the world step
 // then ends by writing each moving body's pose and velocity over the columns. Here logic writes at each point of a step,
-// interleaved by hand in one thread: the real spawn, despawn and setters of a real logic worker (buildSaveWorld), the
-// shipped Box2D, and physics's own body walk, command drain and handlers (weedjsPost.js, as shipped). Each write gives
-// the step its old value or its new one, whole: none is lost, and the next step takes it.
+// interleaved by hand in one thread: the real spawn, despawn and setters of a real logic worker (buildSaveWorld) on the
+// physics worker as shipped (physicsHost.js and weedjsPost.js on the shipped Box2D WASM, physicsWorkerVm.mjs), its
+// columns in Box2D's memory as a scene places them. A step stops for logic's write before the first call it makes to a
+// Box2D function: the walk's first body, the drain's first velocity, the world step itself. Each write gives the step
+// its old value or its new one, whole: none is lost, and the next step takes it.
 //
 // The step's export can also land between two setters of one logic frame (this.x = a; this.y = b). A pose command
 // sends only the axes its setter wrote (NaN for the rest, which physics takes from the body as it applies it), so the
 // export cannot slip its pose into the second command and undo the first.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { buildSaveWorld } from '../helpers/saveWorld.mjs';
-import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
+import { loadPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
+import { physicsInit } from '../helpers/physicsHostPayload.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Transform, enqueuePoseOf } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
-import { STATE_CHANNEL_COUNT } from '../../src/box2d/box2dConstants.js';
 import { BODY_DIRTY } from '../../src/box2d/box2dBodySync.js';
 import {
   bindCommandRing,
   claimCommandRun,
   commandRingWritePosition,
-  createCommandRingSab,
-  drainCommandRing,
   enqueueCreateParticle,
   enqueueSetLiquidFunPayload,
 } from '../../src/box2d/box2dCommandRing.js';
 
 const N = 4;
-const BODY_DYNAMIC = 1;
 // box2dCommandRing.js's header: [1] the count of commands the drain has taken.
 const RING_READ = 1;
 const WORLD = { config: { logic: { numberOfLogicWorkers: 1 } } };
+/** Where logic's write lands in a step: before the step's first call to this Box2D function. */
+const HOOK_CALLS = {
+  // The walk of the body marks makes a body (a ball is a circle).
+  walk: 'create_body_circle',
+  // The command drain applies a velocity (each drain hooked here takes a velocity first).
+  drain: 'body_set_linear_velocity',
+  // Box2D steps the world, which ends by writing each moving body's pose and velocity over the columns.
+  world: 'step_world',
+};
 
 class MidStepBall extends GameObject {
   static components = [RigidBody, Collider];
@@ -44,127 +51,70 @@ class MidStepBall extends GameObject {
 }
 
 /**
- * Physics for `logic`'s world. sync() is what a step reads of logic's writes, in the shipped order: the body marks'
- * walk (weedjsPost.js syncBodies), then the command drain (drainCommands, with the shipped handlers). step() is Box2D's
- * step, which ends by writing each moving body's pose and velocity over the columns. sync() takes what logic does
- * beside it: `bodies` runs when the walk makes its first body, `drain` when the drain takes its first command.
+ * The physics worker for `logic`'s world: Transform, RigidBody and Collider moved into Box2D's memory (what logic had
+ * written in them goes along), the scene's body marks, and logic bound to the worker's box2dReady (Box2D's channels and
+ * the command ring), as a scene's logic worker binds it. step() is one manual step of 1/60 s; its hooks run logic's
+ * writes at a point of the step (HOOK_CALLS).
  */
-function physicsOf(scene, logic, gravityY = 0) {
-  const { memory, fn } = instantiateBox2dWasm([
-    'create_body_box', 'destroy_body', 'body_set_transform', 'body_set_linear_velocity', 'body_set_angular_velocity',
-  ]);
-  const worldId = fn('create_world')(0, gravityY, 1, 30, 0.7, 3, 4000, 1);
-  assert.ok(fn('bind_game_buffers')(64));
-  fn('world_enable_sleeping')(worldId, 0);
-  const capacity = fn('get_body_capacity')();
-  const first = fn('get_state_byte_offset')() / 4;
-  const commandSab = createCommandRingSab(64);
-  logic.reportReady = () => {}; // this world has no page to load
-  logic.handleCustomMessage({
-    msg: 'box2dReady',
-    sab: memory.buffer,
-    channelOffsets: Array.from({ length: STATE_CHANNEL_COUNT }, (_, k) => first + k * capacity),
-    bodyCapacity: capacity,
-    sleepingByteOffset: -1,
-    commandSab,
-  });
-
-  const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-  const slice = (from, to) => {
-    const s = post.indexOf(from);
-    const e = post.indexOf(to, s);
-    assert.ok(s >= 0 && e > s, `${from} is missing in weedjsPost.js`);
-    return post.slice(s, e);
-  };
-  const hooks = { bodies: null, drain: null };
-  const fire = (key) => {
-    const hook = hooks[key];
-    hooks[key] = null;
-    if (hook !== null) hook();
-  };
-  const none = () => {};
-  const env = {
-    BODY_DIRTY,
-    views: {
-      entityActive: Transform.active, rbActive: RigidBody.active, colActive: Collider.active, rbKinematic: RigidBody.kinematic,
-      rbStatic: RigidBody.static, x: Transform.x, y: Transform.y, rotC: Transform.rotC, rotS: Transform.rotS,
-    },
-    pxChan: Transform.x,
-    pyChan: Transform.y,
-    vxChan: RigidBody.vx,
-    vyChan: RigidBody.vy,
-    hasBody: new Uint8Array(N),
-    createFailed: new Uint8Array(N),
-    bodyGeneration: new Int32Array(scene.buffers.bodyGeneration),
-    seenBodyGeneration: new Int32Array(N),
-    bodyDirtyFlags: new Int32Array(scene.buffers.bodyDirtyFlags),
-    bodyDirtyWords: new Int32Array(scene.buffers.bodyDirtyWords),
-    bodyDirtyHalves: new Uint16Array(scene.buffers.bodyDirtyWords),
-    cmdI32: new Int32Array(commandSab),
-    cmdF32: new Float32Array(commandSab),
-    linkLife: Transform.life,
-    box2dCommandRingWritePosition: commandRingWritePosition,
-    drainBox2dCommandRing: drainCommandRing,
-    world: { destroyBody: (i) => fn('destroy_body')(i) },
-    // createBodyForEntity's choice of columns, for a body of one shape.
-    createBodyForEntity: (i) =>
-      fn('create_body_box')(
-        worldId, BODY_DYNAMIC, Transform.x[i], Transform.y[i], Transform.rotation[i], 1, 1, 0, 0, 1, 0.8, 0, 0, 0, 1,
-        RigidBody.vx[i], RigidBody.vy[i], RigidBody.angularVelocity[i], 0, 0, 1, 0xffffffff, 0, 0, i,
-      ) === i,
-    bodySetTransformFn: fn('body_set_transform'),
-    bodySetLinearVelocityFn: fn('body_set_linear_velocity'),
-    bodySetAngularVelocityFn: fn('body_set_angular_velocity'),
-    bodySetAwakeFn: null,
-    isFixedRotation: () => false,
-    markTeleportMoved: none,
-    destroyWasmJointsForEntity: none,
-    removeDenseBody: none,
-    // Only a body made calls it: where logic's write during the walk goes.
-    addDenseBody: () => fire('bodies'),
-    syncBodyProperties: none,
-    bodySetSleepThresholdFn: none,
-    // The drain's handlers: the shipped ones, logic's write during the drain before the first.
-    handlersOf: (shipped) => {
-      const out = {};
-      for (const name of Object.keys(shipped)) {
-        out[name] = (...args) => {
-          fire('drain');
-          return shipped[name](...args);
-        };
+async function physicsOf(gravityY = 0) {
+  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
+  const n = scene.totalEntityCount;
+  const worker = loadPhysicsWorker();
+  const hooks = new Map();
+  // Every Box2D function the bridge wraps, with the hook set on it run before its first call.
+  const Module = worker.context.Module;
+  const cwrap = Module.cwrap;
+  Module.cwrap = (name, ...types) => {
+    const f = cwrap(name, ...types);
+    return (...args) => {
+      const hook = hooks.get(name);
+      if (hook) {
+        hooks.delete(name);
+        hook();
       }
-      return out;
-    },
+      return f(...args);
+    };
   };
-  const host = new Function('env', `
-    const { ${Object.keys(env).join(', ')} } = env;
-    let bornEntity = new Int32Array(8), bornSlot = new Int32Array(${N}), bornCount = 0, bornRingMark = 0;
-    let lastBodySyncVisited = 0;
-    ${slice('function syncBodySlot(i, flags) {', 'function syncBodies(entityCount) {')}
-    ${slice('function syncBodies(entityCount) {', 'function jointRevision(idx) {')}
-    const cmdHandlers = handlersOf({
-      ${slice('setTransform(entity, x, y, rotC, rotS, position) {', '    moveKinematic: noteKinematicTarget,')}
-    });
-    ${slice('function drainCommands() {', '// query-services-start')}
-    return { syncBodies, drainCommands };
-  `)(env);
+  const malloc = worker.fn('malloc');
+  const at = {};
+  for (const C of [Transform, RigidBody, Collider]) {
+    const bytes = C.getBufferSize(n);
+    at[C.name] = malloc(bytes);
+    new Uint8Array(worker.memory.buffer, at[C.name], bytes).set(new Uint8Array(C.sharedBuffer, C.sharedBufferByte, bytes));
+  }
+  const { bodyDirtyFlags, bodyDirtyWords, bodyGeneration, bodyGenEpoch } = scene.buffers;
+  worker.send(physicsInit(n, {
+    at,
+    buffer: worker.memory.buffer,
+    physics: { gravity: { x: 0, y: gravityY }, sleeping: false },
+    buffers: { bodyDirtyFlags, bodyDirtyWords, bodyGeneration, bodyGenEpoch },
+  }));
+  const ready = worker.posted.find((m) => m.msg === 'box2dReady');
+  assert.ok(ready, `the physics worker booted: ${JSON.stringify(worker.posted.filter((m) => m.msg === 'error'))}`);
+  logic.reportReady = () => {}; // this world has no page to load
+  logic.handleCustomMessage(ready);
+  const cmdI32 = new Int32Array(ready.commandSab);
+  let callsAt = 0;
+  let stepId = 0;
+  /** The entities whose body the last step made, or destroyed. */
+  const bodies = (name) => worker.wasmCalls.slice(callsAt).filter((c) => c[0] === name).map((c) => c.at(-1));
 
   return {
-    hasBody: env.hasBody,
-    dirtyFlags: env.bodyDirtyFlags,
-    /** A step's reads of logic's writes, with what logic does meanwhile; returns the commands drained. */
-    sync({ bodies = null, drain = null } = {}) {
-      hooks.bodies = bodies;
-      hooks.drain = drain;
-      host.syncBodies(N);
-      const drained = host.drainCommands();
-      assert.equal(hooks.bodies, null, "logic's write during the walk ran");
-      assert.equal(hooks.drain, null, "logic's write during the drain ran");
-      return drained;
+    dirtyFlags: new Int32Array(bodyDirtyFlags),
+    /** One step, with what logic does meanwhile; returns the commands it drained. */
+    step({ walk = null, drain = null, world = null } = {}) {
+      for (const [point, hook] of Object.entries({ walk, drain, world })) if (hook) hooks.set(HOOK_CALLS[point], hook);
+      callsAt = worker.wasmCalls.length;
+      const read = Atomics.load(cmdI32, RING_READ);
+      worker.send({ msg: 'step', deltaTime: 1000 / 60, id: ++stepId });
+      assert.deepEqual(worker.posted.filter((m) => m.msg === 'error'), [], 'the step ran through');
+      assert.deepEqual([...hooks.keys()], [], "logic's writes ran");
+      return (Atomics.load(cmdI32, RING_READ) - read) | 0;
     },
-    step: () => fn('step_world')(worldId, 1 / 60, 4),
+    made: () => bodies('create_body_circle'),
+    destroyed: () => bodies('destroy_body'),
     /** Commands claimed that no drain has taken yet. */
-    queued: () => (commandRingWritePosition(env.cmdI32) - Atomics.load(env.cmdI32, RING_READ)) | 0,
+    queued: () => (commandRingWritePosition(cmdI32) - Atomics.load(cmdI32, RING_READ)) | 0,
   };
 }
 
@@ -183,29 +133,29 @@ const near = (a, b) => Math.abs(a - b) < 1e-3;
 const angleOf = (i) => Math.atan2(Transform.rotS[i], Transform.rotC[i]);
 
 test('a teleport and a velocity logic writes while the world steps: that step ends on the old motion, the next starts from the new', async () => {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const physics = physicsOf(scene, logic);
+  const physics = await physicsOf();
   try {
     const i = spawnBall(50, 0);
     ballAt(i).setVelocity(60, 0);
-    physics.sync();
     physics.step();
     const [x1] = wholeState(i);
     assert.ok(near(x1, 51), `it moves: ${x1}`);
 
     // The next step reads logic's writes (none yet); then logic's frame, while Box2D steps.
-    assert.equal(physics.sync(), 0);
-    ballAt(i).setPosition(500, 300);
-    ballAt(i).setVelocity(0, -120);
-    assert.deepEqual([Transform.x[i], Transform.y[i], RigidBody.vx[i], RigidBody.vy[i]], [500, 300, 0, -120]);
-    physics.step();
+    const drained = physics.step({
+      world: () => {
+        ballAt(i).setPosition(500, 300);
+        ballAt(i).setVelocity(0, -120);
+        assert.deepEqual([Transform.x[i], Transform.y[i], RigidBody.vx[i], RigidBody.vy[i]], [500, 300, 0, -120]);
+      },
+    });
+    assert.equal(drained, 0);
     const [x2, y2, vx2, vy2] = wholeState(i);
     assert.ok(near(x2, x1 + 1) && y2 === 0 && vx2 === 60 && vy2 === 0,
       `the step moved the body as it was at its start, and wrote it over the columns whole: ${[x2, y2, vx2, vy2]}`);
     assert.equal(physics.queued(), 2, 'the teleport and the velocity wait in the ring');
 
-    assert.equal(physics.sync(), 2, 'the next step takes both');
-    physics.step();
+    assert.equal(physics.step(), 2, 'the next step takes both');
     const [x3, y3, vx3, vy3] = wholeState(i);
     assert.ok(near(x3, 500) && near(y3, 298) && vx3 === 0 && vy3 === -120, `from the new pose and velocity: ${[x3, y3, vx3, vy3]}`);
   } finally {
@@ -214,18 +164,16 @@ test('a teleport and a velocity logic writes while the world steps: that step en
 });
 
 test('commands logic claims while physics drains the ring are not lost: a run not yet written holds the drain, and it and those after it go to the next step', async () => {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const physics = physicsOf(scene, logic);
+  const physics = await physicsOf();
   try {
     const i = spawnBall(50, 0);
     const j = spawnBall(100, 0);
     ballAt(j).setVelocity(-30, 0);
-    physics.sync();
     physics.step();
     assert.ok(near(wholeState(j)[0], 99.5));
 
     ballAt(i).setVelocity(30, 0);
-    const drained = physics.sync({
+    const drained = physics.step({
       // Logic, as physics takes that command: LiquidFun.createParticle claims its two slots and has not written them
       // yet; a teleport claims the slot after them and writes it.
       drain: () => {
@@ -235,7 +183,6 @@ test('commands logic claims while physics drains the ring are not lost: a run no
     });
     assert.equal(drained, 1, 'the drain stops at the first slot not written yet');
     assert.equal(physics.queued(), 3, 'the run and the teleport wait in the ring');
-    physics.step();
     assert.equal(RigidBody.vx[i], 30, 'the command drained before them went to this step');
     const [xj, yj] = wholeState(j);
     assert.ok(near(xj, 99) && yj === 0, `the step moved j from where it was at its start: ${xj}, ${yj}`);
@@ -243,8 +190,7 @@ test('commands logic claims while physics drains the ring are not lost: a run no
     // Logic writes its run.
     assert.ok(enqueueSetLiquidFunPayload(0, 0, 0, 0, 0));
     assert.ok(enqueueCreateParticle(0, 0, 0, 0, 0));
-    assert.equal(physics.sync(), 3, 'the next step takes the run and the teleport');
-    physics.step();
+    assert.equal(physics.step(), 3, 'the next step takes the run and the teleport');
     assert.ok(near(wholeState(j)[0], 399.5), `teleported: ${Transform.x[j]}`);
   } finally {
     bindCommandRing(null);
@@ -252,35 +198,33 @@ test('commands logic claims while physics drains the ring are not lost: a run no
 });
 
 test('a ball logic spawns while physics walks the body marks, or while the world steps, gets its body at the next step; so does a despawn', async () => {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const physics = physicsOf(scene, logic);
+  const physics = await physicsOf();
   try {
     const a = spawnBall(50, 0);
     ballAt(a).setVelocity(60, 0);
     let b = -1;
     // Logic spawns b as the walk makes a's body.
-    physics.sync({ bodies: () => { b = spawnBall(200, 100); } });
-    assert.equal(physics.hasBody[a], 1);
-    assert.equal(physics.hasBody[b], 0, 'b was marked after the walk took the marks: no body this step');
+    physics.step({ walk: () => { b = spawnBall(200, 100); } });
+    assert.deepEqual(physics.made(), [a], 'b was marked after the walk took the marks: no body this step');
     assert.notEqual(Atomics.load(physics.dirtyFlags, b) & BODY_DIRTY.LIFECYCLE, 0, "b's mark waits for the next walk");
-    physics.step();
     assert.deepEqual([Transform.x[b], Transform.y[b]], [200, 100], 'Box2D writes over bodies only: b stays where it spawned');
     const [xa] = wholeState(a);
 
-    physics.sync();
-    assert.equal(physics.hasBody[b], 1, 'the next step makes it');
     // Logic's frame, while the world steps: c spawns, a despawns.
-    const c = spawnBall(300, -50);
-    MidStepBall.despawn(a);
-    physics.step();
+    let c = -1;
+    physics.step({
+      world: () => {
+        c = spawnBall(300, -50);
+        MidStepBall.despawn(a);
+      },
+    });
+    assert.deepEqual(physics.made(), [b], 'the next step makes b');
     assert.ok(near(wholeState(a)[0], xa + 1), "the step moved a's body, which it had at its start");
-    assert.equal(physics.hasBody[c], 0);
     assert.deepEqual([Transform.x[c], Transform.y[c]], [300, -50], 'c stays where it spawned');
 
-    physics.sync();
-    assert.equal(physics.hasBody[a], 0, "the next step destroys a's body");
-    assert.equal(physics.hasBody[c], 1, "and makes c's");
     physics.step();
+    assert.deepEqual(physics.destroyed(), [a], "the next step destroys a's body");
+    assert.deepEqual(physics.made(), [c], "and makes c's");
     const [xb, yb] = wholeState(b);
     const [xc, yc] = wholeState(c);
     assert.deepEqual([xb, yb, xc, yc], [200, 100, 300, -50]);
@@ -290,28 +234,28 @@ test('a ball logic spawns while physics walks the body marks, or while the world
 });
 
 test('set x, then the step writes its pose over the columns, then set y: the body goes to both; the old command, which read x back, lost it', async () => {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const physics = physicsOf(scene, logic);
+  const physics = await physicsOf();
   try {
     const i = spawnBall(50, 0);
     const old = spawnBall(150, 0);
-    physics.sync();
     physics.step();
 
-    assert.equal(physics.sync(), 0);
-    // Logic's frame: set x. `old` gets the command set x sent before R-2869: the whole pose, read back from the columns.
-    ballAt(i).x = 80;
-    Transform.x[old] = 180;
-    enqueuePoseOf(old);
-    // Physics's step ends: its export writes each body's pose over the columns logic wrote.
-    physics.step();
+    const drained = physics.step({
+      // Logic's frame: set x. `old` gets the command set x sent before R-2869: the whole pose, read back from the columns.
+      world: () => {
+        ballAt(i).x = 80;
+        Transform.x[old] = 180;
+        enqueuePoseOf(old);
+      },
+    });
+    assert.equal(drained, 0);
+    // Physics's step ended: its export wrote each body's pose over the columns logic wrote.
     assert.deepEqual([Transform.x[i], Transform.x[old]], [50, 150], 'the export landed between the two setters');
     // Then set y.
     ballAt(i).y = 40;
     Transform.y[old] = 40;
     enqueuePoseOf(old);
 
-    physics.sync();
     physics.step();
     assert.deepEqual(wholeState(i).slice(0, 2), [80, 40], 'set x and set y both reach the body');
     assert.deepEqual(wholeState(old).slice(0, 2), [150, 40], "the old second command carried the export's x: set x was lost");
@@ -321,24 +265,19 @@ test('set x, then the step writes its pose over the columns, then set y: the bod
 });
 
 test('setPosition with the export landing right after it: the body goes there and keeps the rotation it has, not the one the setter saw', async () => {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const physics = physicsOf(scene, logic);
+  const physics = await physicsOf();
   try {
     const i = spawnBall(50, 0);
     ballAt(i).angularVelocity = 3;
-    physics.sync();
     physics.step();
     const seen = angleOf(i);
     assert.ok(near(seen, 0.05), `it turns: ${seen}`);
 
-    physics.sync();
-    ballAt(i).setPosition(300, 200);
-    physics.step();
+    physics.step({ world: () => ballAt(i).setPosition(300, 200) });
     const turned = angleOf(i);
     assert.ok(Transform.x[i] === 50 && Transform.y[i] === 0, "the export wrote the body's pose over the setter's");
     assert.ok(near(turned, seen + 0.05), `and its newer rotation: ${turned}`);
 
-    physics.sync();
     physics.step();
     const [x, y] = wholeState(i);
     assert.ok(near(x, 300) && near(y, 200), `teleported: ${x}, ${y}`);
@@ -350,24 +289,23 @@ test('setPosition with the export landing right after it: the body goes there an
 });
 
 test('set rotation then set x in one frame keeps the rotation, also when the export lands between them', async () => {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const physics = physicsOf(scene, logic);
+  const physics = await physicsOf();
   try {
     const p = spawnBall(50, 0);
     const q = spawnBall(150, 0);
-    physics.sync();
     physics.step();
 
-    physics.sync();
     // Logic's frame: p turns and moves before the export; q turns before it and moves after it.
-    ballAt(p).rotation = 1;
-    ballAt(p).x = 120;
-    ballAt(q).rotation = 1;
-    physics.step();
+    physics.step({
+      world: () => {
+        ballAt(p).rotation = 1;
+        ballAt(p).x = 120;
+        ballAt(q).rotation = 1;
+      },
+    });
     assert.ok(near(angleOf(q), 0) && Transform.x[p] === 50, 'the export put both poses back in the columns');
     ballAt(q).x = 220;
 
-    physics.sync();
     physics.step();
     const [px, py] = wholeState(p);
     const [qx, qy] = wholeState(q);
@@ -387,20 +325,15 @@ const G = 600; // px/s²: 10 px/s a step at 1/60 s
 const DV = G / 60;
 
 test('set vx every frame while the world steps under gravity: no step\'s gravity is lost on vy', async () => {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const physics = physicsOf(scene, logic, G);
+  const physics = await physicsOf(G);
   try {
     const i = spawnBall(50, 0);
-    physics.sync();
     physics.step();
     const steps = 10;
     for (let k = 1; k <= steps; k++) {
-      physics.sync();
       // Logic's frame, while Box2D steps: a new vx each frame (a game steering), vy left alone.
-      ballAt(i).vx = k;
-      physics.step();
+      physics.step({ world: () => { ballAt(i).vx = k; } });
     }
-    physics.sync();
     physics.step();
     const vy = RigidBody.vy[i];
     assert.ok(Math.abs(vy - (steps + 2) * DV) < 1e-2, `vy holds every step's gravity: ${vy}, want ${(steps + 2) * DV}`);
@@ -411,21 +344,16 @@ test('set vx every frame while the world steps under gravity: no step\'s gravity
 });
 
 test('set vx, then the step writes its velocity over the columns, then set vy: the body gets both', async () => {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const physics = physicsOf(scene, logic);
+  const physics = await physicsOf();
   try {
     const i = spawnBall(50, 0);
     ballAt(i).setVelocity(60, 0);
-    physics.sync();
     physics.step();
 
-    physics.sync();
-    ballAt(i).vx = -30;
-    physics.step();
+    physics.step({ world: () => { ballAt(i).vx = -30; } });
     assert.equal(RigidBody.vx[i], 60, 'the export landed between the two setters');
     ballAt(i).vy = 45;
 
-    physics.sync();
     physics.step();
     assert.deepEqual(wholeState(i).slice(2), [-30, 45], 'set vx and set vy both reach the body');
   } finally {
@@ -434,24 +362,23 @@ test('set vx, then the step writes its velocity over the columns, then set vy: t
 });
 
 test('addVelocity and scaleVelocity while the world steps under gravity: the change goes to the body\'s velocity as physics takes it', async () => {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const physics = physicsOf(scene, logic, G);
+  const physics = await physicsOf(G);
   try {
     const a = spawnBall(50, 0);
     const b = spawnBall(150, 0);
     ballAt(a).setVelocity(0, 0);
     ballAt(b).setVelocity(0, 100);
-    physics.sync();
     physics.step();
     assert.ok(Math.abs(RigidBody.vy[a] - DV) < 1e-3 && Math.abs(RigidBody.vy[b] - (100 + DV)) < 1e-3);
 
-    physics.sync();
     // Logic's frame, while Box2D steps: a kick up on a, b slowed to half.
-    ballAt(a).addVelocity(0, -50);
-    ballAt(b).scaleVelocity(0.5);
-    physics.step();
+    physics.step({
+      world: () => {
+        ballAt(a).addVelocity(0, -50);
+        ballAt(b).scaleVelocity(0.5);
+      },
+    });
     // The step ended on the old motion: a at 2 DV, b at 100 + 2 DV. The next step takes the change, then steps.
-    physics.sync();
     physics.step();
     assert.ok(Math.abs(RigidBody.vy[a] - (2 * DV - 50 + DV)) < 1e-2, `a: the kick on the body's velocity: ${RigidBody.vy[a]}`);
     assert.ok(Math.abs(RigidBody.vy[b] - ((100 + 2 * DV) * 0.5 + DV)) < 1e-2, `b: halved from the body's velocity: ${RigidBody.vy[b]}`);

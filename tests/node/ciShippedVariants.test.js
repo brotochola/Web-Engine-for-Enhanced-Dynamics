@@ -1,5 +1,6 @@
-// measure:all times each WASM kernel with the variant the engine ships (tests/bench/ci/shipped.mjs): a script renamed, or a
-// variant it no longer has, would time the JavaScript a kernel replaced and call it the engine.
+// measure:all times each WASM kernel with the variant the engine ships (tests/bench/ci/shipped.mjs): a script renamed would
+// get no arguments and time the JavaScript a kernel replaced, and call it the engine. A variant a kernel no longer has
+// stops its run (each of them refuses a name it does not know), which the sweep reports as the row's error.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,14 +11,8 @@ import { BULLET_TICK_VARIANT } from '../../src/core/bulletTickClient.js';
 
 const BENCH = new URL('../bench/', import.meta.url);
 
-test('each kernel with its own arguments exists and knows the variant', () => {
-  for (const [name, list] of Object.entries(SHIPPED_ARGS)) {
-    const source = fs.readFileSync(new URL(`${name}.mjs`, BENCH), 'utf8');
-    for (const args of list) {
-      const variant = /--variant ([^ ]+)/.exec(args)?.[1];
-      if (variant) assert.ok(source.includes(variant), `${name}: ${variant}`);
-    }
-  }
+test('each kernel with its own arguments exists, and times the variant the engine ships', () => {
+  for (const name of Object.keys(SHIPPED_ARGS)) assert.ok(fs.existsSync(new URL(`${name}.mjs`, BENCH)), name);
   assert.deepEqual(shippedArgs('tests/bench/painterRadixWasmMicrobench.mjs'), [`--variant ${PAINTER_VARIANT}`]);
   assert.deepEqual(shippedArgs('bulletTickWasmMicrobench.mjs'), [`--variant ${BULLET_TICK_VARIANT.replace('bullet_tick', 'wasm')}`]);
   assert.deepEqual(shippedArgs('rayMicrobench.mjs'), ['']);

@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
-import { weedjsPostFunctions } from '../helpers/weedjsPostFunctions.mjs';
+import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { Transform } from '../../src/components/transform.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Collider } from '../../src/components/collider.js';
+import { ShapeType } from '../../src/box2d/box2dConstants.js';
 import { DecorationPool } from '../../src/core/decorationPool.js';
 import {
   LOGIC_STATS,
@@ -16,83 +20,95 @@ import {
 // stats off: the protocol's deciding pairs run with them off, and a key written only behind the gate reads 0 there.
 
 /**
- * weedjsPost.js's stats write as shipped, on a world of 7 bodies, 5 awake, 3 moved and 2 MB of heap; `reads` counts
- * what it asks Box2D for. HEAP_READ_STEPS is 5 here (N-71: mallinfo every that many writes).
+ * The physics worker as shipped (physicsWorkerBodies.mjs, the Box2D WASM) with its stats buffer, every slot -1 until
+ * written: two static balls and three falling ones, far apart (no contact). `heapReads` counts Box2D's mallinfo reads
+ * (the module's weedjs_heap_bytes_used, which answers `heapBytes` when set, else the heap's own figure);
+ * `awakeReads` its awake-count reads.
  */
 function physicsStats(collectDetailedStats) {
-  const reads = { heap: 0, awake: 0, moved: 0 };
-  const env = {
-    PS,
-    statsF32: new Float32Array(PS.STRIDE_FLOATS).fill(-1),
-    collectDetailedStats,
-    denseCount: 7,
-    world: {
-      worldId: 1,
-      _getAwakeBodyCount: () => (reads.awake++, 5),
-      getJointCount: () => 2,
+  const stats = new Float32Array(new SharedArrayBuffer(PS.STRIDE_FLOATS * 4)).fill(-1);
+  const heap = { reads: 0, bytes: NaN };
+  const w = bootPhysicsBodies(8, {
+    config: {
+      worldWidth: 2048,
+      worldHeight: 2048,
+      physics: { numberOfPhysicsWorkers: 1, gravity: { x: 0, y: 600 } },
+      debug: { collectDetailedStats },
     },
-    Box2dMovedBodies: { getMovedBodiesViews: () => (reads.moved++, { count: 3 }) },
-    weedjsHeapBytesUsed: () => (reads.heap++, 2048 * 1024),
-    weedjsMemoryPeakBytes: null,
-    HEAP_READ_STEPS: 5,
-    stepsUntilHeapRead: 0,
-    heapUsedKb: 0,
-    heapHighWaterKb: 0,
-    memoryWarnKb: 0,
-    memoryWarned: false,
-    warnLostEventsOnce() {},
-    lastBodySyncVisited: 0,
-    readBox2dCommandRingOverflow: () => 0,
-    cmdI32: null,
-    EVENT_HEADER: {},
-    contactRingI32: null,
-    jointViews: null,
+    buffers: { physicsStats: stats.buffer },
+  }, (worker) => {
+    const used = worker.context.Module._weedjs_heap_bytes_used;
+    worker.context.Module._weedjs_heap_bytes_used = () => {
+      heap.reads++;
+      return heap.bytes >= 0 ? heap.bytes : used();
+    };
+  });
+  for (let i = 0; i < 5; i++) {
+    w.spawn(i, (e) => {
+      RigidBody.active[e] = 1;
+      RigidBody.static[e] = i < 2 ? 1 : 0;
+      Collider.active[e] = 1;
+      Collider.setShapeType(e, ShapeType.Circle);
+      Collider.radius[e] = 10;
+      Transform.x[e] = 100 + i * 200;
+      Transform.y[e] = 100;
+    });
+  }
+  return {
+    ...w,
+    stats,
+    heap,
+    awakeReads: () => w.wasmCalls.filter((call) => call[0] === 'get_awake_body_count').length,
   };
-  const { writePhysicsStats } = weedjsPostFunctions(['writePhysicsStats'], env);
-  return { env, reads, stats: env.statsF32, writePhysicsStats };
 }
 
 test('a lean physics step (detailed stats off) publishes BODY_COUNT, AWAKE_COUNT, BODY_MOVED_COUNT and HEAP_USED_KB', () => {
-  const p = physicsStats(false);
-  const calls = [];
-  Object.assign(p.env, { latencyI32: null, hostEntityCount: 7, hostSubSteps: 4, hostDt: 0, hostSteps: 1 });
-  // The step as shipped, its other parts stand-ins that note their call; its stats write the real one.
-  const { weedjsDoStep } = weedjsPostFunctions(['weedjsDoStep', 'doStep'], p.env, calls);
-  p.env.writePhysicsStats = (...args) => {
-    calls.push('writePhysicsStats');
-    p.writePhysicsStats(...args);
-  };
-  weedjsDoStep(1 / 60, 4, 1);
-  assert.ok(calls.includes('stepWorld'), 'the world stepped');
-  assert.equal(calls.at(-1), 'writePhysicsStats', 'the lean step ends with the stats write');
-  assert.deepEqual(
-    [p.stats[PS.BODY_COUNT], p.stats[PS.AWAKE_COUNT], p.stats[PS.BODY_MOVED_COUNT], p.stats[PS.HEAP_USED_KB]],
-    [7, 5, 3, 2048],
-  );
-  assert.equal(p.stats[PS.JOINT_COUNT], -1, 'a detailed stat stays behind the gate');
+  const lean = physicsStats(false);
+  try {
+    // The first step makes the bodies (each one's creation is in its moved list); the second moves the falling ones.
+    lean.step();
+    lean.step();
+    const s = lean.stats;
+    assert.deepEqual([s[PS.BODY_COUNT], s[PS.AWAKE_COUNT], s[PS.BODY_MOVED_COUNT]], [5, 3, 3]);
+    assert.equal(s[PS.HEAP_USED_KB], (lean.fn('weedjs_heap_bytes_used')() / 1024) | 0, 'Box2D\'s heap, in KB');
+    assert.ok(s[PS.HEAP_USED_KB] > 0);
+    assert.equal(s[PS.JOINT_COUNT], -1, 'a detailed stat stays behind the gate');
+  } finally {
+    lean.release();
+  }
   const detailed = physicsStats(true);
-  detailed.writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
-  assert.equal(detailed.stats[PS.JOINT_COUNT], 2, 'and is written with the detailed stats on');
-  assert.equal(detailed.stats[PS.BODY_COUNT], 7);
+  try {
+    detailed.step();
+    assert.equal(detailed.stats[PS.JOINT_COUNT], 0, 'and is written with the detailed stats on');
+    assert.equal(detailed.stats[PS.BODY_COUNT], 5);
+  } finally {
+    detailed.release();
+  }
 });
 
-test('physics reads mallinfo, the awake count and the moved list once per stats write (BM-4)', () => {
-  // The detailed block used to read all three again after the always-on block had written them; mallinfo walks every
-  // chunk under the heap lock.
+test('physics reads mallinfo and the awake count once per stats write (BM-4), mallinfo every 60th (N-71)', () => {
+  // The detailed block used to read them again after the always-on block had written them; mallinfo walks every chunk
+  // under the heap lock. N-71: mallinfo only every HEAP_READ_STEPS (60, about a second) writes, the last figure
+  // published in between.
   const p = physicsStats(true);
-  p.writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
-  assert.deepEqual(p.reads, { heap: 1, awake: 1, moved: 1 });
-  // N-71: mallinfo only every HEAP_READ_STEPS writes, the last figure published in between.
-  p.env.weedjsHeapBytesUsed = () => (p.reads.heap++, 4096 * 1024);
-  for (let k = 1; k < 5; k++) {
-    p.writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
-    assert.equal(p.stats[PS.HEAP_USED_KB], 2048, `write ${k + 1}: the last figure`);
+  try {
+    p.heap.bytes = 2048 * 1024;
+    p.step();
+    assert.deepEqual([p.heap.reads, p.awakeReads()], [1, 1]);
+    assert.equal(p.stats[PS.HEAP_USED_KB], 2048);
+    p.heap.bytes = 4096 * 1024;
+    for (let k = 2; k <= 60; k++) {
+      p.step();
+      assert.equal(p.stats[PS.HEAP_USED_KB], 2048, `write ${k}: the last figure`);
+    }
+    assert.equal(p.heap.reads, 1);
+    p.step();
+    assert.equal(p.heap.reads, 2, 'read again on the 61st write');
+    assert.equal(p.stats[PS.HEAP_USED_KB], 4096);
+    assert.equal(p.awakeReads(), 61);
+  } finally {
+    p.release();
   }
-  assert.equal(p.reads.heap, 1);
-  p.writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
-  assert.equal(p.reads.heap, 2, 'read again on the sixth write');
-  assert.equal(p.stats[PS.HEAP_USED_KB], 4096);
-  assert.deepEqual([p.reads.awake, p.reads.moved], [6, 6]);
 });
 
 /** A copy of a loaded worker with zeroed stats, detailed stats off; `detail` a slot written only behind the gate. */

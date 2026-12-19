@@ -1,71 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { bootPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
+import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { Transform } from '../../src/components/transform.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Collider } from '../../src/components/collider.js';
+import { PHYSICS_STATS, ShapeType } from '../../src/box2d/box2dConstants.js';
+import { enqueueMoveKinematic, enqueueSetTransform } from '../../src/box2d/box2dCommandRing.js';
+import { box2dQueryAABBAsync } from '../../src/box2d/box2dQueryAabb.js';
+import { bindMovedBodies, getMovedBodiesViews } from '../../src/box2d/box2dMovedBodies.js';
 
 // N-81. A frame at a time scale of 0 (a game's hitstop, the editor's held world) steps nothing, and the physics host
 // skipped it whole: what logic spawned, despawned, teleported or joined in it reached Box2D only at the next step, so
 // Box2D's ray, AABB and overlap queries missed it, and the spatial grid's movers path missed its teleports. The host now
 // runs weedjsPost.js's weedjsSyncPaused on such a frame: what a step does around stepping, with no step. These run the
-// host's manual step, its paused frame and the paused sync as shipped, against stand-ins that record the calls.
+// physics worker whole on the shipped WASM (physicsWorkerVm.mjs, physicsWorkerBodies.mjs) at the time scale the scene's
+// clock word gives it: its frame loop and manual step, its paused sync, the queries a logic worker asks, the moved list
+// and the pose it publishes.
 
-const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
-const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-
-function block(src, name) {
-  const start = src.indexOf(`// ${name}-start`);
-  const end = src.indexOf(`// ${name}-end`);
-  assert.ok(start > 0 && end > start, `${name} block missing`);
-  return src.slice(start, end);
-}
-
-/** The source of `function <name>(...) { ... }` in a shipped file, braces matched. */
-function functionSource(source, name) {
-  const start = source.indexOf(`function ${name}(`);
-  assert.ok(start >= 0, `${name} is missing`);
-  let depth = 0;
-  for (let i = source.indexOf('{', start); i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1);
-  }
-  throw new Error(`${name} has no end`);
-}
-
-/** The host's stepOnce and its paused frame, with a time scale and a bridge of stand-ins for the two weedjsPost entries. */
-function hostFrame(timeScale) {
-  const calls = [];
-  const state = { box2dReady: true, frameNumber: 0, settings: { subStepCount: 4 }, stats: null, _inStep: false };
-  const stepOnce = new Function(
-    'state', 'calls',
-    `var WAIT_METER = { ms: 0 };
-    var queryWakeMs = 0;
-    function readTimeScale() { return ${timeScale}; }
-    function splitFrameDt(dt) { return { dt: dt, steps: 1 }; }
-    function writeFPS() {}
-    var post = {
-      weedjsDoStep(dt) { calls.push('step ' + dt.toFixed(4) + (state._inStep ? ' in step' : '')); },
-      weedjsSyncPaused() { calls.push('sync paused' + (state._inStep ? ' in step' : '')); },
-    };
-    ${block(host, 'paused-frame')}
-    ${functionSource(host, 'stepOnce')}
-    return stepOnce;`,
-  )(state, calls);
-  return { calls, state, stepOnce };
-}
-
-test('a frame at a time scale of 0 syncs the paused world; a running frame steps it, as before', () => {
-  const paused = hostFrame(0);
-  paused.stepOnce(1000 / 60);
-  assert.deepEqual(paused.calls, ['sync paused in step'], 'the paused frame reaches Box2D, marked as in a step');
-  assert.equal(paused.state._inStep, false);
-  const running = hostFrame(1);
-  running.stepOnce(1000 / 60);
-  assert.deepEqual(running.calls, ['step 0.0167 in step'], 'a running frame steps, with no paused sync');
-});
-
-test("the host's frame loop syncs the paused world when the scaled dt is 0, and steps a running one", () => {
-  // The physics worker booted whole at a time scale; 'start' runs one frame of its loop.
-  const frame = (clockScale) => {
+test("the host's frame loop and its manual step sync the paused world when the scaled dt is 0, and step a running one", () => {
+  // The physics worker booted whole at a time scale; 'start' runs one frame of its loop, 'step' one manual step.
+  const frame = (clockScale, message) => {
     const { context, send, posted } = bootPhysicsWorker({ clockScale });
     assert.equal(typeof context.weedjsSyncPaused, 'function', 'weedjsPost.js hands the host its paused sync');
     const calls = [];
@@ -76,81 +31,139 @@ test("the host's frame loop syncs the paused world when the scaled dt is 0, and 
         return shipped(...args);
       };
     }
-    send({ msg: 'start' });
+    send(message);
     assert.deepEqual(posted.filter((m) => m.msg === 'error'), [], 'the frame ran through');
+    if (message.msg === 'step') assert.deepEqual(posted.at(-1), { msg: 'stepDone', id: message.id }, 'a paused step is answered');
     return calls;
   };
-  assert.deepEqual(frame(0), ['weedjsSyncPaused']);
-  assert.deepEqual(frame(1), ['weedjsDoStep']);
+  for (const message of [{ msg: 'start' }, { msg: 'step', deltaTime: 1000 / 60, id: 7 }]) {
+    assert.deepEqual(frame(0, message), ['weedjsSyncPaused'], `${message.msg} at a time scale of 0`);
+    assert.deepEqual(frame(1, message), ['weedjsDoStep'], `${message.msg} at a time scale of 1`);
+  }
 });
 
-/** weedjsSyncPaused as shipped; `changes` gives what syncBodies, drainCommands, syncJoints and childLinksLive return. */
-function pausedSync(changes, teleportsInDrain = []) {
-  const calls = [];
-  const N = 16;
-  const sync = new Function(
-    'calls', 'changes', 'teleportsInDrain', 'N',
-    `let world = {};
-    let hostEntityCount = N;
-    let pendingTeleportBits = new Uint8Array(N);
-    let pendingTeleportList = new Uint32Array(N);
-    let pendingTeleportCount = 0;
-    function markTeleportMoved(e) {
-      if (pendingTeleportBits[e]) return;
-      pendingTeleportBits[e] = 1;
-      pendingTeleportList[pendingTeleportCount++] = e;
-    }
-    function syncBodies(n) { calls.push('bodies ' + n); return changes.bodies; }
-    function drainCommands() {
-      calls.push('commands');
-      for (const e of teleportsInDrain) markTeleportMoved(e);
-      return changes.commands;
-    }
-    function syncJoints() { calls.push('joints'); return changes.joints; }
-    function serviceQueryAabb() { calls.push('aabb'); }
-    function serviceOverlapCircle() { calls.push('overlap'); }
-    function serviceRayCast() { calls.push('ray'); }
-    function serviceCastRayAll() { calls.push('ray all'); }
-    function serviceLiquidFunQuery() { calls.push('lf query'); }
-    function serviceLiquidFunExtract() { calls.push('lf extract'); }
-    function driveKinematicTargets(T) { calls.push('kinematic targets ' + T); }
-    function childLinksLive() { return changes.links === true; }
-    function prepareChildLinks(T) { calls.push('child links ' + T); }
-    function snapshotPrevPose() { calls.push('prev pose'); }
-    function writeChildPoses() { calls.push('children'); }
-    function maybePublishPose() { calls.push('pose'); }
-    function publishMovedBodies(slots, asleep, count, list, teleports, bits) {
-      calls.push('moved ' + count + ' [' + Array.from(list.subarray(0, teleports)).join(',') + ']');
-    }
-    ${block(post, 'paused-sync')}
-    return {
-      weedjsSyncPaused,
-      pending: () => ({ count: pendingTeleportCount, bits: Array.from(pendingTeleportBits) }),
-    };`,
-  )(calls, changes, teleportsInDrain, N);
-  return { calls, ...sync };
+const ALL = 0xffffffff;
+
+/**
+ * The physics worker with `n` entities on the shipped WASM, its time scale word at 0 (`scale[0]` sets it), its stats and
+ * its moved list read as the spatial worker reads them.
+ */
+function pausedWorld(n = 12) {
+  const clockData = new SharedArrayBuffer(4);
+  const scale = new Float32Array(clockData);
+  const physicsStats = new SharedArrayBuffer(PHYSICS_STATS.BUFFER_SIZE);
+  const w = bootPhysicsBodies(n, { physics: { gravity: { x: 0, y: 600 } }, buffers: { clockData, physicsStats } });
+  bindMovedBodies(w.ready.movedSab);
+  const stats = new Float32Array(physicsStats);
+  return {
+    ...w,
+    scale,
+    /** Pose publishes so far (each one a frame's pose handed to the renderers). */
+    poses: () => stats[PHYSICS_STATS.POSE_PUBLISH_TOTAL],
+    /** The moved list's generation, and its entities sorted. */
+    moved() {
+      const v = getMovedBodiesViews();
+      return { generation: v.generation, list: Array.from(v.movedList.subarray(0, v.count)).sort((a, b) => a - b) };
+    },
+    /** The entities a logic worker's AABB query finds, answered when the worker services its queries. */
+    query(x0, y0, x1, y1) {
+      const results = new Int32Array(16);
+      return box2dQueryAABBAsync(x0, y0, x1, y1, results, { categoryBits: 1, maskBits: ALL })
+        .then((count) => Array.from(results.subarray(0, count)).sort((a, b) => a - b));
+    },
+    release() {
+      bindMovedBodies(null);
+      w.release();
+    },
+  };
 }
 
-const SERVICES = ['aabb', 'overlap', 'ray', 'ray all', 'lf query', 'lf extract'];
+/** A 20 px circle at (x, y): dynamic, static or kinematic, moving at (vx, 0). */
+const ball = (x, y, { type = 'dynamic', vx = 0 } = {}) => (e) => {
+  RigidBody.active[e] = 1;
+  RigidBody.static[e] = type === 'static' ? 1 : 0;
+  RigidBody.kinematic[e] = type === 'kinematic' ? 1 : 0;
+  RigidBody.mass[e] = 1;
+  RigidBody.vx[e] = vx;
+  Collider.active[e] = 1;
+  Collider.shapeType[e] = ShapeType.Circle;
+  Collider.radius[e] = 10;
+  Collider.collisionMask[e] = ALL;
+  Transform.x[e] = x;
+  Transform.y[e] = y;
+};
 
-test('a body spawned while paused is in Box2D before the queries are answered, and its pose goes out', () => {
-  const { calls, weedjsSyncPaused } = pausedSync({ bodies: 1, commands: 0, joints: 0 });
-  assert.equal(weedjsSyncPaused(), 1);
-  assert.deepEqual(calls, [
-    'bodies 16', 'commands', 'joints', ...SERVICES, 'kinematic targets 0', 'child links 0', 'prev pose', 'children',
-    'pose', 'moved 0 []',
-  ]);
+test('a body spawned while paused is in Box2D before the queries are answered, its pose goes out, and nothing moves', async () => {
+  const w = pausedWorld();
+  try {
+    const before = w.moved().generation;
+    w.spawn(3, ball(500, 400, { vx: 60 }));
+    const found = w.query(490, 390, 510, 410);
+    w.step();
+    assert.deepEqual(await found, [3], 'the query asked before the frame finds the body it made');
+    assert.deepEqual(w.moved(), { generation: before + 1, list: [3] }, 'the new body goes out in the moved list');
+    assert.equal(w.poses(), 1, 'and its pose with it');
+    assert.deepEqual([Transform.x[3], Transform.y[3], RigidBody.vx[3]], [500, 400, 60], 'no step: it did not move');
+  } finally {
+    w.release();
+  }
 });
 
-test('a teleport while paused goes out in the moved list, alone, and is spent', () => {
-  const { calls, weedjsSyncPaused, pending } = pausedSync({ bodies: 0, commands: 2, joints: 0 }, [5, 9]);
-  assert.equal(weedjsSyncPaused(), 2);
-  assert.equal(calls.at(-1), 'moved 0 [5,9]', 'the teleports, and no body moved by itself');
-  assert.deepEqual(pending(), { count: 0, bits: new Array(16).fill(0) }, 'the next publish does not list them again');
+test('a teleport while paused goes out in the moved list, alone, with its previous pose, and is spent', async () => {
+  const w = pausedWorld();
+  try {
+    // Running: two static balls, a kinematic one and one moving, made by a step.
+    w.scale[0] = 1;
+    w.spawn(5, ball(100, 100, { type: 'static' }));
+    w.spawn(9, ball(200, 100, { type: 'static' }));
+    w.spawn(6, ball(300, 100, { type: 'kinematic' }));
+    w.spawn(2, ball(400, 100, { vx: 60 }));
+    w.step();
+    const x2 = Transform.x[2];
+
+    // Paused: logic teleports 5 and 9 (the column and its command, as a setter sends them) and moves 6 by its target.
+    w.scale[0] = 0;
+    const posesBefore = w.poses();
+    Transform.x[5] = 700;
+    assert.ok(enqueueSetTransform(5, 700, 100, 1, 0));
+    Transform.y[9] = 600;
+    assert.ok(enqueueSetTransform(9, 200, 600, 1, 0));
+    assert.ok(enqueueMoveKinematic(6, 350, 150, 1, 0));
+    const found = w.query(690, 90, 710, 110);
+    w.step();
+    assert.deepEqual(w.moved().list, [5, 6, 9], 'the teleports, and no body moved by itself');
+    assert.deepEqual(await found, [5], 'the query finds 5 where it went');
+    assert.deepEqual([Transform.x[6], Transform.y[6]], [350, 150], 'a paused frame places a kinematic body at its target');
+    assert.deepEqual([RigidBody.px[5], RigidBody.py[9], RigidBody.px[6]], [700, 600, 350],
+      'the previous pose is the new one: the renderers jump there, nothing sweeps');
+    assert.equal(Transform.x[2], x2, 'the moving ball stood still');
+    assert.equal(w.poses(), posesBefore + 1, 'the pose went out');
+
+    const { generation } = w.moved();
+    w.step();
+    assert.equal(w.moved().generation, generation, 'the next paused frame publishes no teleport again');
+    w.scale[0] = 1;
+    w.step();
+    assert.deepEqual(w.moved().list.filter((e) => e === 5 || e === 9), [], 'nor does the next step');
+  } finally {
+    w.release();
+  }
 });
 
-test('a paused frame that changes nothing answers the queries and publishes nothing', () => {
-  const { calls, weedjsSyncPaused } = pausedSync({ bodies: 0, commands: 0, joints: 0 });
-  assert.equal(weedjsSyncPaused(), 0);
-  assert.deepEqual(calls, ['bodies 16', 'commands', 'joints', ...SERVICES, 'kinematic targets 0']);
+test('a paused frame that changes nothing answers the queries and publishes nothing', async () => {
+  const w = pausedWorld();
+  try {
+    w.spawn(4, ball(800, 800, { vx: 60 }));
+    w.step();
+    const { generation } = w.moved();
+    const poses = w.poses();
+    const found = w.query(790, 790, 810, 810);
+    w.step();
+    assert.deepEqual(await found, [4]);
+    assert.equal(w.moved().generation, generation, 'no moved list');
+    assert.equal(w.poses(), poses, 'no pose');
+    assert.deepEqual([Transform.x[4], RigidBody.px[4]], [800, 800]);
+  } finally {
+    w.release();
+  }
 });

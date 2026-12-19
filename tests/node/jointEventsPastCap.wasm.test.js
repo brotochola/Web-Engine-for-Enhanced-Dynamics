@@ -4,23 +4,25 @@
  * which more joints passed their threshold, the rest did not break, and logic's onJointBreak never heard of them. The
  * buffer now grows to a step's events like the contact buffers (N-474), physicsApi.js rebinds its view when the event
  * header's buffer generation changes, and what still does not fit is counted (EVENT_HEADER.JOINT_DROPPED_COUNT). The
- * joint break ring the host hands logic held 1 024 events, a frame's 4 steps of 256: it now holds a whole joint pool
- * (physicsHost.js jointBreakRingCapacity). These run the shipped module and physicsApi.js's PhysicsWorld, publish
- * the step's breaks into the ring as the physics host does, and drain it in a real logic worker into a type's
- * onJointBreak.
+ * joint break ring the host hands logic held 1 024 events, a frame's 4 steps of 256: it now holds a whole joint pool.
+ * These run the physics worker as shipped (jointWorkerWorld.mjs) with a pool past both, every joint breaking in its first
+ * step, and drain the ring it published into in a real logic worker into a type's onJointBreak; the ring's size for each
+ * pool from the physics host itself (physicsHostPayload.mjs); the glue's buffer on the shipped module behind
+ * physicsApi.js's PhysicsWorld.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
-import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
+import { loadPhysicsHost, physicsInit } from '../helpers/physicsHostPayload.mjs';
+import { bodyAt, bootJointWorker } from '../helpers/jointWorkerWorld.mjs';
 import { EVENT_HEADER } from '../../src/box2d/box2dConstants.js';
-import * as Box2dJointBreakRing from '../../src/box2d/box2dJointBreakRing.js';
 import {
   createJointBreakRingSab,
   bindJointBreakRing,
+  drainJointBreakRing,
   publishJointBreak,
 } from '../../src/box2d/box2dJointBreakRing.js';
 import { Joint } from '../../src/core/joint.js';
@@ -31,19 +33,17 @@ import { EntityIdArray } from '../../src/util/entityIdWidth.js';
 
 const DYNAMIC = 1;
 const ALL = 0xffffffff;
+/** The joint break ring's capacity word (box2dJointBreakRing.js HDR_CAP). */
+const RING_CAP = 1;
 
-// physicsHost.js's ring size, run as shipped (its physics-capacity block, the ring module it imports handed in).
-const host = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
-const capStart = host.indexOf('// physics-capacity-start');
-const capEnd = host.indexOf('// physics-capacity-end');
-assert.ok(capStart > 0 && capEnd > capStart, 'the physics-capacity block is missing in physicsHost.js');
-const jointBreakRingCapacity = new Function(
-  'Box2dJointBreakRing',
-  `${host.slice(capStart, capEnd)}\nreturn jointBreakRingCapacity;`,
-)(Box2dJointBreakRing);
-
-/** More than the old 256 a step, and more than the old ring's 1 024. Joint k holds entities 2k and 2k + 1. */
+/** More than the old 256 a step, and more than the old ring's 1 024. Pair k is entities 2k and 2k + 1. */
 const JOINTS = 1500;
+
+/** Where pair k's first body stands: the pairs 6 apart on a square. */
+function pairAt(k) {
+  const side = Math.ceil(Math.sqrt(JOINTS));
+  return { x: (k % side) * 6, y: Math.floor(k / side) * 6 };
+}
 
 /**
  * The shipped module behind PhysicsWorld, no gravity, sleeping off: JOINTS pairs of circles 2 apart, each pair held by
@@ -56,10 +56,8 @@ function makeWorld() {
   const world = new PhysicsWorld(0, 0, { lengthUnitsPerMeter: 1, numberOfPhysicsWorkers: 1 });
   world.enableSleeping(false);
   world.bindBuffers(2 * JOINTS + 16, JOINTS);
-  const side = Math.ceil(Math.sqrt(JOINTS));
   for (let k = 0; k < JOINTS; k++) {
-    const x = (k % side) * 6;
-    const y = Math.floor(k / side) * 6;
+    const { x, y } = pairAt(k);
     for (const [entity, ex] of [[2 * k, x], [2 * k + 1, x + 2]]) {
       const slot = fn('create_body_circle')(
         world.worldId, DYNAMIC, ex, y, 0, 0.5, 0, 0, 1, 0.6, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, ALL, 0, 0, entity,
@@ -97,8 +95,11 @@ class Link extends GameObject {
   }
 }
 
-/** A logic worker with Link's pool over every entity, all active, the joint break ring of `ringI32` bound. */
-async function logicWith(ringI32) {
+/**
+ * A logic worker with Link's pool over every entity, all active, the scene's body generations (`generation`, the
+ * physics worker's) and the joint break ring of `ringI32` bound.
+ */
+async function logicWith(ringI32, generation) {
   const n = 2 * JOINTS;
   const scene = buildPoolScene({ entities: n });
   Transform.x = new Float32Array(n);
@@ -124,7 +125,7 @@ async function logicWith(ringI32) {
   lw.registeredClasses = [{ name: 'Link', poolSize: n, startIndex: 0, endIndex: n - 1, entityType: 0 }];
   await quietly(() => lw.createGameObjectInstances());
   Transform.active.fill(1, 0, n);
-  lw.bodyGeneration = new Int32Array(new SharedArrayBuffer(n * 4));
+  lw.bodyGeneration = generation;
   Joint.initializeArrays(new SharedArrayBuffer(Joint.getBufferSize(JOINTS, n)), JOINTS, n);
   lw.box2dJointBreakRingI32 = ringI32;
   lw.box2dJointBreakCursor = 0;
@@ -134,23 +135,19 @@ async function logicWith(ringI32) {
 }
 
 /**
- * The breaks of `joints` published in one frame into a joint break ring of `capacity`, as the physics host publishes
- * them (publishJointBreaksFromWasm); then a logic worker drains it. Each break reaches both ends: entities 2k and 2k + 1,
- * each told of joint k between them.
+ * The breaks in the ring of `ringI32`, drained by a logic worker into Link's onJointBreak. Each break reaches both ends:
+ * the two entities `pairs` names for its joint, each told of that joint between them.
  */
-async function breaksHeardByLogic(joints, capacity) {
-  const ring = createJointBreakRingSab(capacity);
-  bindJointBreakRing(ring);
-  for (const k of joints) publishJointBreak(k, 2 * k, 2 * k + 1, 0, 0);
-  bindJointBreakRing(null);
-  const lw = await logicWith(new Int32Array(ring));
+async function breaksHeardByLogic(ringI32, generation, pairs) {
+  const lw = await logicWith(ringI32, generation);
   assert.equal(lw.jointBreakListenerByType[0], 1, 'Link listens to joint breaks');
   lw._processBox2dJointBreakCallbacks();
   const ends = new Uint8Array(2 * JOINTS);
   let exact = 0;
   for (let h = 0; h < heard.length; h += 4) {
-    const [i, k, a, b] = heard.slice(h, h + 4);
-    if (a === 2 * k && b === 2 * k + 1 && (i === a || i === b) && !ends[i]) {
+    const [i, joint, a, b] = heard.slice(h, h + 4);
+    const pair = pairs.get(joint);
+    if (pair && a === pair[0] && b === pair[1] && (i === a || i === b) && !ends[i]) {
       ends[i] = 1;
       exact++;
     }
@@ -158,29 +155,59 @@ async function breaksHeardByLogic(joints, capacity) {
   return { calls: heard.length / 4, exact };
 }
 
-const everyJoint = () => Array.from({ length: JOINTS }, (_, k) => k);
+test(`${JOINTS} joints pass their threshold in one step: every break comes out of the physics worker and reaches onJointBreak`, { concurrency: false }, async () => {
+  // The physics worker with a pool of JOINTS: pair k's circles 2 apart, held by a rigid distance joint of length 0.5 that
+  // breaks past a force of 0.01, so the first step pulls every one past it.
+  const w = bootJointWorker(2 * JOINTS, JOINTS);
+  const pairs = new Map();
+  const breaks = [];
+  let generation;
+  try {
+    for (let k = 0; k < JOINTS; k++) {
+      const { x, y } = pairAt(k);
+      w.spawn(2 * k, bodyAt(x, y, { circle: true }));
+      w.spawn(2 * k + 1, bodyAt(x + 2, y, { circle: true }));
+      pairs.set(Joint.addDistance({ entityA: 2 * k, entityB: 2 * k + 1, length: 0.5, forceThreshold: 0.01 }), [2 * k, 2 * k + 1]);
+    }
+    w.step();
+    assert.equal(w.calls('joint_configure').length, JOINTS, 'Box2D made every joint');
+    assert.deepEqual(w.live(), [], 'and let every one go');
+    assert.ok(w.breaks[RING_CAP] >= JOINTS, `the ring holds the whole pool: ${w.breaks[RING_CAP]}`);
+    generation = new Int32Array(w.init.buffers.bodyGeneration);
+    drainJointBreakRing(w.breaks, 0, (...record) => breaks.push(record));
+    assert.equal(new Set(breaks.map((r) => r[0])).size, JOINTS, 'each joint broke once, in the ring');
+  } finally {
+    w.release();
+  }
+  assert.deepEqual(await breaksHeardByLogic(w.breaks, generation, pairs), { calls: 2 * JOINTS, exact: 2 * JOINTS });
 
-test(`a pool of ${JOINTS} joints breaking in one frame fits the joint break ring: every break reaches onJointBreak`, { concurrency: false }, async () => {
-  const capacity = jointBreakRingCapacity(JOINTS);
-  assert.equal(capacity, JOINTS, 'the ring holds the whole joint pool');
-  assert.deepEqual(await breaksHeardByLogic(everyJoint(), capacity), { calls: 2 * JOINTS, exact: 2 * JOINTS });
   // The ring's old 1 024: the logic worker falls a whole ring behind and hears none of them.
-  assert.deepEqual(await breaksHeardByLogic(everyJoint(), 1024), { calls: 0, exact: 0 });
+  const old = createJointBreakRingSab(1024);
+  bindJointBreakRing(old);
+  for (const record of breaks) publishJointBreak(...record);
+  bindJointBreakRing(null);
+  assert.deepEqual(await breaksHeardByLogic(new Int32Array(old), generation, pairs), { calls: 0, exact: 0 });
 });
 
 test('the joint break ring keeps its 1 024 for a small joint pool and holds a big one whole', () => {
-  assert.equal(jointBreakRingCapacity(0), 1024);
-  assert.equal(jointBreakRingCapacity(256), 1024);
-  assert.equal(jointBreakRingCapacity(4096), 4096);
-  assert.equal(jointBreakRingCapacity(65535), 65535);
-});
-
-test(`${JOINTS} joints pass their threshold in one step: every break comes out of the glue and reaches onJointBreak`, { concurrency: false }, async () => {
-  const { world } = makeWorld();
-  world.step(1 / 60, 4);
-  assert.deepEqual(stepJointEvents(world), { count: JOINTS, distinct: JOINTS, dropped: 0 });
-  const joints = Array.from(world._jointEvents.subarray(0, world._eventHeader[EVENT_HEADER.JOINT_EVENT_COUNT]));
-  assert.deepEqual(await breaksHeardByLogic(joints, jointBreakRingCapacity(JOINTS)), { calls: 2 * JOINTS, exact: 2 * JOINTS });
+  // The physics host booted on Box2D's stand-in (physicsHostPayload.mjs): the ring it hands logic in box2dReady.
+  const ringFor = (maxJoints) => {
+    const host = loadPhysicsHost();
+    const entities = 8;
+    const joints = maxJoints > 0
+      ? { enabled: true, maxJoints, entityIdWidth: 16, data: new SharedArrayBuffer(Joint.getBufferSize(maxJoints, entities)) }
+      : null;
+    host.send(physicsInit(entities, { joints }));
+    const [ready] = host.messages('box2dReady');
+    assert.ok(ready, `the host booted with ${maxJoints} joints`);
+    return new Int32Array(ready.jointBreakSab)[RING_CAP];
+  };
+  assert.equal(ringFor(0), 1024);
+  assert.equal(ringFor(256), 1024);
+  assert.equal(ringFor(1024), 1024);
+  assert.equal(ringFor(JOINTS), 2048, "past 1 024 the whole pool, in the ring's power of two");
+  assert.equal(ringFor(4096), 4096);
+  assert.equal(ringFor(65535), 65536);
 });
 
 test('the joint event buffer starts at 256, grows past it, and the view follows', { concurrency: false }, () => {
@@ -188,6 +215,7 @@ test('the joint event buffer starts at 256, grows past it, and the view follows'
   assert.equal(world._jointEvents.length, 256);
   const generation = world._eventBufferGeneration;
   world.step(1 / 60, 4);
+  assert.deepEqual(stepJointEvents(world), { count: JOINTS, distinct: JOINTS, dropped: 0 });
   assert.notEqual(world._eventBufferGeneration, generation, 'the view was bound again');
   assert.ok(world._jointEvents.length >= JOINTS);
   assert.equal(world._jointEvents.length, fn('get_joint_event_capacity')());

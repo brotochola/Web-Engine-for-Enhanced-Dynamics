@@ -1,6 +1,7 @@
 /**
  * DX-GBUF (plan §5.4, §6.4): what the G-buffer pass needs to know about each sprite instance, beyond its pixels. Two
- * floats an instance, each an exact integer under 2^24 (a float32 holds every one), in the batch's draw order:
+ * floats an instance, each an exact integer under 2^24 (a float32 holds every one), in the batch's draw order. The
+ * shaders read a word as it is, `u32(x)` (N-698: past 2^23, selfShadow 'off' and up, x + 0.5 rounds an odd word one up):
  *
  * x, the sprite's word:
  * - bits 0-15: the low part of its entity's id, (entity % 65535) + 1 (gbufIdLow: never 0 for an entity); 0 for a row that
