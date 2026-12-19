@@ -15,7 +15,7 @@
  * lighting.maxLights and the GPU limits the page read (scene.gpuLimits: null when it did not ask), and Pixi's light
  * tiles' layout (lightTilesFor).
  */
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';

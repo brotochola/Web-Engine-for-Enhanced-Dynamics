@@ -7,7 +7,7 @@
 // Each line starts with the wall-clock seconds since the scene was prepared, so a long series (--samples 60
 // --interval-ms 1000) shows how a state evolves.
 // From Git Bash set MSYS_NO_PATHCONV=1. Headed Chrome (the bench's flags); read-only: the expression should not write.
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 import { parseArgs } from './microbenchHelpers.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { repoRoot } from './measureLib.mjs';

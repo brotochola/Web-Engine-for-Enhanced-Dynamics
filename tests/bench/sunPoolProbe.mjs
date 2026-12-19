@@ -12,7 +12,7 @@
  *
  * --channel chrome: the installed Chrome (the GTX 1650 here); Playwright's Chromium (the Radeon) by default.
  */
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';

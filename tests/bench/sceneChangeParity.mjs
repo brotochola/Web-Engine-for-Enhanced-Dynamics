@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { captureCanvasPng, diffPngs, verdictFromDiff, analyzePng } from '../helpers/visualPngCompare.mjs';
 import { resolveLockstepScenes } from './lockstepVisualScenes.mjs';

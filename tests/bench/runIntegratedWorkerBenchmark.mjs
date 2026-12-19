@@ -7,7 +7,8 @@ import { workerKind } from './workerKinds.mjs';
 
 // N-320: "≥127.9" at the histogram's ceiling; an A/B side whose src/ predates it prints plain numbers.
 
-import { chromium, firefox } from 'playwright';
+import { firefox } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 
 import { workerLoadPct } from '../../src/util/workersUtils.js';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
@@ -809,10 +810,9 @@ async function main() {
     const canvasWidth = benchmarkOptions.canvasWidth ?? DEFAULT_DEMO_CANVAS_WIDTH;
     const canvasHeight = benchmarkOptions.canvasHeight ?? DEFAULT_DEMO_CANVAS_HEIGHT;
     await page.setViewportSize({ width: canvasWidth, height: canvasHeight });
-    // Reduce accidental occlusion (another window on top); does not stop user minimizing afterward.
-    await page.bringToFront();
-    // A minimized window. With the launch flags above the page still reports itself visible, but on
-    // 2026-10-23 runs taken while the window was minimized read 4–18 % one-sided deltas on workers the
+    // The window stays behind whatever the owner has in front (benchChromium.mjs): the launch flags above keep a
+    // covered page drawing at full rate. A minimized window is another matter: the page still reports itself
+    // visible, but on 2026-10-23 runs taken while the window was minimized read 4–18 % one-sided deltas on workers the
     // change could not reach (Windows slows a minimized window's processes). The window's state is read
     // through CDP four times a second; a minimized window is put back, and the time is counted so that
     // measureLib can run the measurement again.

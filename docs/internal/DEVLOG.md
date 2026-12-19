@@ -29,6 +29,13 @@ reason 'destroyed', which it took for its own teardown (N-706, to fix).
 `?view=` sets how much of the barrio is on screen. Four capacity entries (people and view, by day and by night) let
 the capacity search find where the scene stops holding 60 fps. Nothing changed in the barrio editor.
 
+**Bench windows stay behind the game.** A headed benchmark's Chrome took the foreground every time it opened a
+page, and a game in full screen lost it: Playwright makes each page with CDP's `Target.createTarget`, which brings the
+window to the front unless it is told `focus: false`, and the runner called `bringToFront()` on top of that. Every
+script now launches Chrome through `tests/bench/benchChromium.mjs`, which opens its pages that way. The window sits
+behind whatever is in front and still draws at 60 fps there (the launch flags keep a covered page visible); a lint rule
+keeps Playwright's own `chromium` out of the scripts.
+
 **The ABAB runner judged Pixi as nobody.** The runner's own example says `--owner pixi`, but its table calls Pixi's
 row `renderer`, so the owner matched nothing: a 15 % gain on Pixi read NEUTRAL and a Pixi loss could pass as noise.
 `--owner pixi` now names the renderer row. Of the sittings still on disk only one would change, and its record had

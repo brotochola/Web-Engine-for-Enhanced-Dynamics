@@ -134,7 +134,7 @@ async function record(args) {
   const sceneExport = String(args['scene-export'] ?? 'PredatorScene');
   const query = typeof args.query === 'string' ? args.query.replace(/^\?/, '') : '';
 
-  const { chromium } = await import('playwright');
+  const { chromium } = await import('./benchChromium.mjs');
   const { createStaticBenchmarkServer } = await import('../helpers/createStaticBenchmarkServer.mjs');
   const { benchWindowArgs, rememberBenchWindow } = await import('./benchWindow.mjs');
   const { ensureRevWorktree } = await import('./revWorktree.mjs');

@@ -39,7 +39,7 @@ then reads every worker's stats for the measured window and writes one JSON repo
 | `--scene <path> --scene-export <Class>` | The scene module and its exported class (default `BallsScene`). From Git Bash set `MSYS_NO_PATHCONV=1`, or `/demos/...` becomes a Windows path. |
 | `--query <k=v&…>` | Query parameters for the scene (its load knobs, `wasm.*` switches it reads). |
 | `--src` | Load the engine from `src/` instead of the bundle in `dist/`. Every measurement of engine code uses it. |
-| `--headed` | A visible window (default headless). The window must stay unminimized: a watch restores it, warns, and the run is measured again. |
+| `--headed` | A visible window (default headless). It opens behind whatever is in front and never takes the foreground (`benchChromium.mjs`); a covered window draws at full rate. It must stay unminimized: a watch restores it, warns, and the run is measured again. |
 | `--channel chrome\|chromium` | Which browser: the installed Chrome or Playwright's Chromium. On a machine with two GPUs they can draw on different ones (on the owner's PC: Chrome on the GTX 1650, Chromium on the integrated Radeon). |
 | `--warmup-ms`, `--duration-ms`, `--sample-interval-ms` | The schedule. |
 | `--no-collect-detailed-stats` | Detailed stats off: the setting for any number that decides. |

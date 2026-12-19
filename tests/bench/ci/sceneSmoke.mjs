@@ -22,7 +22,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import * as playwright from 'playwright';
+import { firefox, webkit } from 'playwright';
+import { chromium } from '../benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../../helpers/createStaticBenchmarkServer.mjs';
 import { menuScenes } from '../demoWarnings.mjs';
@@ -62,15 +63,15 @@ const GPU_LINE = /gpu|dawn|vulkan|swiftshader|angle|webgpu|context lost|watchdog
 
 /** @param {(line: string) => void} [onBrowserLine] Chromium's stderr, a line at a time (--trace) */
 function launch(which, chromeArgs = [], onBrowserLine = null, headed = false) {
-  if (which === 'webkit') return playwright.webkit.launch();
-  if (which === 'firefox') return playwright.firefox.launch();
+  if (which === 'webkit') return webkit.launch();
+  if (which === 'firefox') return firefox.launch();
   const args = ['--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--enable-unsafe-webgpu', ...(os.platform() === 'linux' ? ['--no-sandbox'] : []), ...chromeArgs];
   const logger = onBrowserLine
     ? { isEnabled: (name) => name === 'browser', log: (name, severity, message) => onBrowserLine(String(message)) }
     : undefined;
   const channel = which === 'chromium-headless-shell' ? undefined : which === 'chrome' ? 'chrome' : 'chromium';
-  return playwright.chromium.launch({ channel, args, logger, headless: !headed });
+  return chromium.launch({ channel, args, logger, headless: !headed });
 }
 
 /** The page's GPU: the WebGL renderer string and the WebGPU adapter. */
