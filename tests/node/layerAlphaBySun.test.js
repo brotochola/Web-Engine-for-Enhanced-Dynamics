@@ -11,6 +11,9 @@ import { normalizeAlphaBySun } from '../../src/core/layer.js';
 import { LIGHTING_DEFAULTS, SUN_DEFAULTS, WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { bindEntityIdWidth, resolveEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
+import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { IDENTITY, MATRICES, spriteVertexRun } from '../helpers/spriteRun.mjs';
+import { floatBits, runWgsl } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 function bootSun(config = {}, baseAmbient = 0) {
@@ -222,11 +225,22 @@ test('normalizeAlphaBySun keeps the three forms and refuses the rest, by name', 
 
 test('every instanced sprite and mesh fill shader, both dialects, takes the layer alpha', () => {
   const read = readEngineShader;
-  for (const name of ['instancedSprite', 'colliderFill', 'meshUvFill']) {
+  // WebGPU: an instance of alpha 128 under the layer's alpha (its uColor), each shader's vertex run (N-699).
+  const tint = floatBits(0x80ffffff);
+  const runs = {
+    instancedSprite: (local) => spriteVertexRun(read('instancedSprite.wgsl'), { tint: 0x80ffffff }, { resources: { localUniforms: local } }),
+    colliderFill: (local) => runWgsl(read('colliderFill.wgsl'), 'mainVert', { aRow2: [0, 0, tint, 0] }, { ...MATRICES, localUniforms: local }).out,
+    meshUvFill: (local) => runWgsl(read('meshUvFill.wgsl'), 'mainVert', { aVert2: [tint, 0, 0, 0] }, { ...MATRICES, localUniforms: local }).out,
+  };
+  for (const [name, run] of Object.entries(runs)) {
+    for (const alpha of [1, 0.5, 0.2]) {
+      const { vColor } = run({ uTransformMatrix: IDENTITY, uColor: [1, 1, 1, alpha] });
+      assert.ok(Math.abs(vColor[3] - (128 / 255) * alpha) < 1e-6, `${name}, the layer's alpha ${alpha}: ${vColor}`);
+    }
     const glsl = read(`${name}.vert.glsl`);
-    assert.match(glsl, /uniform vec4 uColor;/, name);
-    // N-418: the sprites' times the additive frame's sign.
+    assert.equal(glslDeclarations(glsl).uniform.uColor, 'vec4', name);
+    // N-699: kept pin: the GLSL main does not run here; its WGSL twin's does (above). N-418: the sprites' times the
+    // additive frame's sign.
     assert.match(glsl, /vColor = vec4\(rgb, instA \* uColor\.a( \* weedAddSign)?\);/, name);
-    assert.match(read(`${name}.wgsl`), /vec4<f32>\(rgb, instA \* localUniforms\.uColor\.a( \* weedAddSign)?\)/, name);
   }
 });
