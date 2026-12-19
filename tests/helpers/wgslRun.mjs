@@ -9,7 +9,105 @@
 // neighbour pixels: fwidth and the derivatives have none to differ from.
 import assert from 'node:assert/strict';
 
-import { WgslDebug, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
+import { MatrixData, ScalarData, TypedData, VectorData, WgslDebug, WgslExec, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
+
+// N-699: wgsl_reflect 1.6.0 gives a bool no size in a struct (bool is not host-shareable, and its size table has none), so a
+// struct with a bool member (spriteIndexed.js WeedCast) laid its next member over it; and a scalar member it reads stays a
+// view of the struct, which select() and if refuse ("expects a bool condition"). A bool takes 4 bytes here, as a u32,
+// and a scalar member reads as a scalar over the same bytes (a write through it still writes the struct).
+Object.getPrototypeOf(WgslReflect)._typeInfo.bool ??= { align: 4, size: 4 };
+const SCALAR_MEMBER = { f32: Float32Array, i32: Int32Array, u32: Uint32Array, bool: Uint32Array };
+const getSubData = TypedData.prototype.getSubData;
+TypedData.prototype.getSubData = function scalarMember(exec, postfix, context) {
+  const out = getSubData.call(this, exec, postfix, context);
+  const View = out instanceof TypedData ? SCALAR_MEMBER[out.typeInfo?.name] : undefined;
+  return View ? new ScalarData(new View(out.buffer, out.offset, 1), out.typeInfo) : out;
+};
+
+// N-699: wgsl_reflect 1.6.0 builds an entry's vec2<u32> or vec4<i32> input over an f32 array (it reads the template's name,
+// vec2, as a float vector), so a word past 2^24 lost its low bits (a root's clock word, a float's bits). Such an input
+// keeps the integers it was given here.
+const makeStageValue = WgslDebug.prototype._makeStageValue;
+WgslDebug.prototype._makeStageValue = function exactIntegerInput(type, value) {
+  const out = makeStageValue.call(this, type, value);
+  const name = type?.getTypeName?.() ?? '';
+  const View = /^vec\du$/.test(name) ? Uint32Array : /^vec\di$/.test(name) ? Int32Array : null;
+  if (!View || !(out instanceof VectorData) || !(out.data instanceof Float32Array) || typeof value === 'number') return out;
+  const given = Array.from(value);
+  out.data = View.from(out.data, (v, i) => (i < given.length ? given[i] : v));
+  return out;
+};
+
+// N-699: wgsl_reflect 1.6.0 writes a matrix times a matrix out row by row, so the product it gives is the true one's
+// transpose (a camera times a place ran wrong; a matrix times a vector is right). The product is laid out again here,
+// column by column, as WGSL has it: the operator's two operands are caught as the interpreter evaluates them. And it
+// shifts right as JS's >> does, typed as the wider operand: a u32's sign bit came in (0x80000000u >> 16u gave 0xffff8000u)
+// and an i32 shifted by a u32 came back a u32 (-3 a large one): the shift is redone here as WGSL has it.
+const evalBinaryOp = WgslExec.prototype._evalBinaryOpValue;
+WgslExec.prototype._evalBinaryOpValue = function evalBinaryOpByColumns(node, context) {
+  if (node.operator !== '*' && node.operator !== '>>') return evalBinaryOp.call(this, node, context);
+  const operands = [];
+  const own = Object.prototype.hasOwnProperty.call(this, 'evalExpression');
+  const evaluate = this.evalExpression;
+  this.evalExpression = function evaluateOperand(expression, at) {
+    const value = evaluate.call(this, expression, at);
+    if (expression === node.left || expression === node.right) operands.push(value);
+    return value;
+  };
+  let out;
+  try {
+    out = evalBinaryOp.call(this, node, context);
+  } finally {
+    if (own) this.evalExpression = evaluate;
+    else delete this.evalExpression;
+  }
+  if (node.operator === '>>') return shiftRight(this, out, operands);
+  // A matrix operand is a MatrixData, or a buffer's view of one (a uniform's member).
+  const isMatrix = (v) => v?.typeInfo?.getTypeName().startsWith('mat');
+  if (!(out instanceof MatrixData) || operands.length !== 2 || !operands.every(isMatrix)) return out;
+  const [, cols, rows] = /^mat(\d)x(\d)/.exec(out.typeInfo.getTypeName()).map(Number);
+  const byColumns = new Float32Array(out.data.length);
+  for (let col = 0; col < cols; col++) for (let row = 0; row < rows; row++) byColumns[col * rows + row] = out.data[row * cols + col];
+  out.data = byColumns;
+  return out;
+};
+
+// N-699: wgsl_reflect 1.6.0 assigns a vector variable's member by x, y, z or w only: `texel.g = 1.0` did nothing (a read
+// of .g, a swizzle's assignment and a struct's member were right). The member is named by its x, y, z or w here for the
+// assignment.
+const RGBA = { r: 'x', g: 'y', b: 'z', a: 'w' };
+const assign = WgslExec.prototype._assign;
+WgslExec.prototype._assign = function assignColourMember(node, context) {
+  const member = node.variable?.postfix;
+  const xyzw = node.operator === '=' && typeof node.variable?.name === 'string' && member && !member.postfix ? RGBA[member.value] : undefined;
+  if (!xyzw) return assign.call(this, node, context);
+  let data = context.getVariable(node.variable.name)?.value;
+  if (data?.reference) data = data.reference;
+  if (!(data instanceof VectorData)) return assign.call(this, node, context);
+  const colour = member.value;
+  member.value = xyzw;
+  try {
+    return assign.call(this, node, context);
+  } finally {
+    member.value = colour;
+  }
+};
+
+/**
+ * A right shift as WGSL has it, from the operands it was given: a u32's (or vecN<u32>'s) with zeros in, an i32's with its
+ * sign, typed as its left operand (the interpreter types i32 >> u32 as a u32, which wrapped a negative into a large one).
+ */
+function shiftRight(exec, out, operands) {
+  const [left, right] = operands;
+  const type = operands.length === 2 ? left?.typeInfo?.getTypeName() : '';
+  const unsigned = type === 'u32' || /^vec\du$/.test(type);
+  if (!unsigned && type !== 'i32' && !/^vec\di$/.test(type)) return out;
+  const values = Array.from(left.data, (v, i) => {
+    const by = right.data[Math.min(i, right.data.length - 1)] & 31;
+    return unsigned ? (v >>> 0) >>> by : (v | 0) >> by;
+  });
+  return type.startsWith('vec') ? exec._makeCwiseData(values, left.typeInfo) : new ScalarData(values[0], left.typeInfo);
+}
 
 /** A type as WGSL writes it: `vec2<f32>`, `array<vec4<u32>>`, `TileUniforms`. */
 export function wgslTypeName(type) {
@@ -63,6 +161,26 @@ export function wgslResources(source) {
     out[v.name] = { at: `${v.group}:${v.binding}`, type: wgslTypeName(v.type), access: v.access ?? '' };
   }
   return out;
+}
+
+/**
+ * The text of the named structs, functions, constants and module variables (a binding's declaration) of a WGSL module, in
+ * the order given (one before what uses it): a test runs a few functions of a large program without parsing the rest.
+ */
+export function wgslPart(source, names) {
+  return names.map((name) => {
+    const line = new RegExp(`(?:^|\\n)((?:@group\\(\\d+\\) @binding\\(\\d+\\) )?(?:const|var(?:<[^>]*>)?) ${name}\\b[^;]*;)`).exec(source);
+    if (line) return line[1];
+    const head = new RegExp(`(^|\\n)(struct ${name} \\{|fn ${name}\\()`).exec(source);
+    assert.ok(head, `the WGSL has a struct, function, constant or variable ${name}`);
+    const from = head.index + head[1].length;
+    let depth = 0;
+    for (let i = source.indexOf('{', from); i < source.length; i++) {
+      if (source[i] === '{') depth++;
+      else if (source[i] === '}' && --depth === 0) return source.slice(from, i + 1);
+    }
+    throw new Error(`wgslPart: ${name} has no end`);
+  }).join('\n') + '\n';
 }
 
 /** A struct's members by name: { offset, size, type }, as a uniform or storage buffer lays them out. */
@@ -119,19 +237,28 @@ function packed(typeInfo, value, size) {
 const TEXTURE_FORMAT = { f32: 'rgba32float', u32: 'rgba32uint', i32: 'rgba32sint' };
 
 /**
- * A texture: `{ width, height, data }` (rgba texels, row by row; its class picks the format: Float32Array rgba32float,
- * Uint32Array rgba32uint, Int32Array rgba32sint), or `{ layers: [data, ...] }` for an array texture.
+ * A texture: `data` its rgba texels, row by row (its class picks the format: Float32Array rgba32float, Uint32Array
+ * rgba32uint, Int32Array rgba32sint); `layers` for an array texture (the layers' texels one after another); `mips` the
+ * levels below the first, each half as wide and tall (at least 1), so textureLoad and textureNumLevels see them.
  */
-export function wgslTexture(width, height, data, layers = 1) {
-  return { width, height, data, layers };
+export function wgslTexture(width, height, data, { layers = 1, mips = [] } = {}) {
+  return { width, height, data, layers, mips };
 }
+
+const bufferOf = (data) => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
 
 function textureBinding(variable, value) {
   const sampleType = variable.type.format?.name ?? 'f32';
-  const { width = 1, height = 1, layers = 1 } = value ?? {};
+  const { width = 1, height = 1, layers = 1, mips = [] } = value ?? {};
   const data = value?.data ?? new (SCALAR_VIEW[sampleType] ?? Float32Array)(width * height * layers * 4);
   const format = data instanceof Uint32Array ? 'rgba32uint' : data instanceof Int32Array ? 'rgba32sint' : TEXTURE_FORMAT[sampleType] ?? 'rgba32float';
-  return { texture: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), descriptor: { size: [width, height, layers], format } };
+  const descriptor = { size: [width, height, layers], format };
+  if (mips.length === 0) return { texture: bufferOf(data), descriptor };
+  for (const [i, level] of mips.entries()) {
+    const texels = Math.max(1, width >> (i + 1)) * Math.max(1, height >> (i + 1)) * layers;
+    assert.equal(level.length, texels * 4, `mip ${i + 1} holds ${texels} texels`);
+  }
+  return { texture: [data, ...mips].map(bufferOf), descriptor: { ...descriptor, mipLevelCount: 1 + mips.length } };
 }
 
 const STORAGE_DEFAULT_BYTES = 1 << 20;
