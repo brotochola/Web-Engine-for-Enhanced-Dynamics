@@ -78,7 +78,7 @@ test('WebGL: the marking batch draws its mark in a host of its own, colour off, 
   assert.equal(plain.stencilMarkOn, false);
   assert.equal(plain.markHost, null);
   // The opaque pass as a plain batch takes it (none here: it draws keyed frames, and these batches have no keys).
-  assert.equal(batch.opaqueOn, plain.opaqueOn);
+  assert.equal(batch.opaque.on, plain.opaque.on);
   assert.deepEqual(hostSteps(batch.markHost), [
     `stencil ${STENCIL_MARK} ref 1 colour 0`,
     'n299-mark blend false depth false false',

@@ -430,7 +430,7 @@ async function bindPixi(px, scene) {
   await px._bindPixiGpuPack(data);
   await px._bindPainterRadix(data);
   px.createEntitiesInstancedBatch(MAX);
-  for (const batch of [px.entitiesBatch, px.entitiesGlowBatch]) for (const buf of batch._buffers) buf.update = () => {};
+  for (const batch of [px.entitiesBatch, px.entitiesGlowBatch]) for (const buf of batch.ring.rows) buf.update = () => {};
 }
 
 async function pixiRun(px, frames) {

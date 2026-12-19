@@ -29,7 +29,7 @@ test('pixi commits pre-render\'s packed sprites only if they are painter-sorted 
   px.screenLayers.shown = () => false;
   px._entitiesRoot = null;
   px.entitiesGlowBatch = null;
-  px.entitiesBatch = { keyed: true, gbuf: false, setPixelDepthTerms() {}, setOpaqueAllowed() {}, setOpaqueView() {}, hide() {} };
+  px.entitiesBatch = { keyed: true, gbuf: false, setPixelDepthTerms() {}, opaque: { setAllowed() {}, setView() {} }, hide() {} };
   px._syncEntityOrder = () => {};
   px._commitPreRenderKeyed = (batch, gpu, n) => {
     seen.push('commit');
@@ -127,7 +127,7 @@ test('pixi: entities share one root so layer zIndex cannot invert the mesh', asy
     px.pixiApp = { stage: { addChild: (child) => stage.push(child) } };
     px.spriteGlowMesh = null;
     px.createEntitiesInstancedBatch = function () {
-      this.entitiesBatch = { opaqueHost: null, markHost: null, pixelDepthMeshes: () => ({ before: null, after: null }) };
+      this.entitiesBatch = { opaque: { host: null }, markHost: null, pixelDepthMeshes: () => ({ before: null, after: null }) };
       this.spriteMesh = new Container();
     };
     px._initEntitiesLayer();

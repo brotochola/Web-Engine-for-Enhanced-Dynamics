@@ -136,9 +136,10 @@ function shadersOf(batch) {
   }
   batch.faceMesh(0.75, 0.75, maps);
   const out = {};
-  for (const name of ['_rowShader', '_edgeRowShader', '_opRowShader', '_vdepthRowShader', '_markRowShader']) {
+  for (const name of ['_rowShader', '_edgeRowShader', '_vdepthRowShader', '_markRowShader']) {
     if (batch[name] !== null) out[name] = batch[name];
   }
+  if (batch.opaque.rowShader !== null) out['opaque.rowShader'] = batch.opaque.rowShader;
   for (const { row, meshes } of batch._aux) {
     if (row !== null) out[meshes[0].label] = row;
   }
@@ -367,7 +368,7 @@ for (const useWebGpu of [false, true]) {
         renderer.compiled = true;
         const programs = new RepeatPrograms(renderer, useWebGpu);
         const batch = makeBatch({ useWebGpu, programs, bias, ...options, keyed: keyed ? await keyedOptions(64) : null });
-        if (keyed) assert.ok(batch.opaqueOn, `${kind}: the opaque pass is made`);
+        if (keyed) assert.ok(batch.opaque.on, `${kind}: the opaque pass is made`);
         const shaders = shadersOf(batch);
         const own = Object.fromEntries(Object.entries(shaders).map(([pass, s]) => [pass, fragmentOf(s)]));
         drawRepeating(batch);

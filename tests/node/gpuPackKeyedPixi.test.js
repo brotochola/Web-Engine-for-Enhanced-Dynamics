@@ -197,7 +197,7 @@ async function bindPixi(px, scene, webgpu) {
     // DX-ONEPATH: a dense rewrite of a range of a buffer (writeBuffer from the batch's copy): the statics' into the same
     // copy, a by-row batch's poses' counted.
     px._writeRangeGpu = (source, from, byteOffset, bytes) => {
-      if (source !== px.entitiesBatch._staticsSource) {
+      if (source !== px.entitiesBatch.keyedStatics.source) {
         tex.poseUploads++;
         return;
       }
@@ -211,7 +211,7 @@ async function bindPixi(px, scene, webgpu) {
   await px._bindPainterRadix(data);
   px.createEntitiesInstancedBatch(MAX);
   const batch = px.entitiesBatch;
-  for (const buf of [...batch._buffers, ...batch._slotBuffers]) buf.update = () => {};
+  for (const buf of [...batch.ring.rows, ...batch.ring.slots]) buf.update = () => {};
   px._bindPixiPackWriters();
   return tex;
 }
@@ -311,8 +311,8 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
   if (webgpu) {
     // E-187: a storage buffer of a row for every key, which Pixi must never make again from its CPU copy (zeros).
     assert.equal(tex.made.length, 0, 'no statics texture');
-    assert.equal(batch._staticsSource.data.length, layout.pixiKeyRows * GPU_INDEXED_STATIC_FLOATS, 'a row for every key');
-    assert.equal(batch._staticsSource.autoGarbageCollect, false, 'out of Pixi\'s resource GC');
+    assert.equal(batch.keyedStatics.source.data.length, layout.pixiKeyRows * GPU_INDEXED_STATIC_FLOATS, 'a row for every key');
+    assert.equal(batch.keyedStatics.source.autoGarbageCollect, false, 'out of Pixi\'s resource GC');
   } else {
     assert.equal(tex.made.length, 1, 'one statics texture');
     assert.equal(tex.made[0].height, layout.pixiKeyRows / 1024, 'a row for every key');
@@ -418,7 +418,7 @@ for (const backend of ['webgl', 'webgpu']) test(`a sprite whose tint alone chang
   }
   assert.ok(tinted > 0);
   // Only the rows without a key go up whole after the first frame: the sprites' changes are their tint words.
-  assert.ok(batch._keyedPack.updates < MAX / 10, `${batch._keyedPack.updates} whole updates in the last frame`);
+  assert.ok(batch.keyedStatics.pack.updates < MAX / 10, `${batch.keyedStatics.pack.updates} whole updates in the last frame`);
 });
 
 // E-562: the keyed statics' CPU copy (E-395's staticsMirror) on either backend, a slot for every key, filled from the keyed
@@ -465,16 +465,15 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   await quietly(() => bindPixi(px, scene, backend === 'webgpu'));
   const batch = px.entitiesBatch;
   // DX-ONEPATH step 3: the opaque pass, built from its keyed programs (Pixi's helper on WebGPU; the fake's make on WebGL).
-  assert.equal(batch.opaqueOn, true, 'the opaque pass over its keyed frames');
-  assert.equal(batch._opRowShader, batch.opaqueMesh.shader);
-  assert.equal(batch._keyPoses.on, true, 'its poses go up as they change');
-  assert.equal(batch._keyPoses.heldByte, layout.pixiKeyPosesByte);
-  assert.equal(batch._keyPoses.recordCap, layout.pixiKeyPoseRecordCap);
-  assert.equal(batch._denseStatics, true, 'its statics may go up densely');
-  assert.ok(batch._arenaBuffer !== null, 'an arena (multi-memory)');
-  for (const name of ['_rowStatics', '_poseRecords', '_poseRows', '_slotData']) {
-    assert.equal(batch[name].buffer, batch._arenaBuffer, `${name} in the arena`);
-  }
+  assert.equal(batch.opaque.on, true, 'the opaque pass over its keyed frames');
+  assert.equal(batch.opaque.rowShader, batch.opaque.mesh.shader);
+  assert.equal(batch.poses._diff.on, true, 'its poses go up as they change');
+  assert.equal(batch.poses._diff.heldByte, layout.pixiKeyPosesByte);
+  assert.equal(batch.poses._diff.recordCap, layout.pixiKeyPoseRecordCap);
+  assert.equal(batch.keyedStatics._dense, true, 'its statics may go up densely');
+  assert.ok(batch._arena._buffer !== null, 'an arena (multi-memory)');
+  const copies = { 'keyedStatics._rows': batch.keyedStatics._rows, 'poses._records': batch.poses._records, 'poses._rows': batch.poses._rows, _slotData: batch._slotData };
+  for (const [name, array] of Object.entries(copies)) assert.equal(array.buffer, batch._arena._buffer, `${name} in the arena`);
   // A frame of the scene's sprites, drawn by queue row: every pose and every statics row goes up (from zeros), densely.
   const r = rng(201);
   const world = makeWorld(r);

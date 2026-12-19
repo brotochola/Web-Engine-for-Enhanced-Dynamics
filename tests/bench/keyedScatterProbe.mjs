@@ -38,7 +38,7 @@ function installInWorker({ mode }) {
   const b = px && px.entitiesBatch;
   if (!b || !b.keyed || !b._statics || typeof b._statics.scatter !== 'function') return 'wait';
   if (self.__e492Probe) return 'installed';
-  const keyBase = b._keyedPack.keyBase >>> 0;
+  const keyBase = b.keyedStatics.pack.keyBase >>> 0;
   const cap = b.capacity | 0;
   const keys = keyBase + cap;
   const counting = mode !== 'time';

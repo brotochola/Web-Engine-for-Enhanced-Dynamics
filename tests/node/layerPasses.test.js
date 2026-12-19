@@ -230,7 +230,7 @@ test("N-473: the frame's target under a SCREEN layer takes a depth-stencil where
   for (const [backend, pixelDepthOn, stencilMarkOn, edges, wanted] of cases) {
     const { px, draws } = await pixiWith({ grade: { kind: LAYER_KIND.SCREEN, zIndex: 100, shader: { fragment: 'rows' } } }, { grade: [ROWS] });
     px._useWebGpu = backend === 'webgpu';
-    px.entitiesBatch = { pixelDepthOn, stencilMarkOn, dropOpaquePass() {} };
+    px.entitiesBatch = { pixelDepthOn, stencilMarkOn, opaque: { drop() {} } };
     px.lighting.lightEdges = edges ? { host: null, meshes: [] } : null;
     const ensured = [];
     px._ensureTargetDepth = (rt) => ensured.push(rt);

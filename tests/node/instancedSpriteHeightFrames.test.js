@@ -70,7 +70,7 @@ function makeBatch({ useWebGpu, heightFrames }) {
     depthFaces: true,
     heightFrames,
   });
-  for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
+  for (const x of [...batch.ring.rows, ...batch.ring.slots]) x.update = () => {};
   return batch;
 }
 
@@ -159,7 +159,7 @@ test('without faces, height frames change nothing: one opaque program over every
         capacity: 16, label: 'e500-nofaces', useWebGpu, shaders, split: true, statics: staticsOf(useWebGpu),
         pixelDepth: { maps: new TextureSource({ width: 1, height: 1 }) }, heightFrames,
       });
-      for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
+      for (const x of [...batch.ring.rows, ...batch.ring.slots]) x.update = () => {};
       commit(batch, 4);
       assert.equal(batch.vdepthMesh, null);
       assert.ok(keeps(batch._rowShader, true) && keeps(batch._rowShader, false));

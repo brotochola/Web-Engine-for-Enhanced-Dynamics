@@ -90,13 +90,13 @@ test('a batch in the arena copies its pose stream in as a batch with arrays of i
   const inArena = splitBatch(true, n);
   assert.equal(inArena.batch.data.buffer, inArena.arena.buffer, 'the pose stream lives in the arena');
   for (const k of [plain, inArena]) {
-    k.batch.copyIn(k.batch.data, k.pose, (n - 3) * SPLIT_POSE_FLOATS);
+    k.batch._arena.copyIn(k.batch.data, k.pose, (n - 3) * SPLIT_POSE_FLOATS);
   }
   assert.equal(inArena.copies.count, 1, 'by memory.copy');
   assert.deepEqual(bytes(inArena.batch.data, (n - 3) * SPLIT_POSE_FLOATS), bytes(plain.batch.data, (n - 3) * SPLIT_POSE_FLOATS));
   // A source outside the shared memory: TypedArray.set, the same bytes.
   const elsewhere = Float32Array.from({ length: 40 }, (_, i) => i * 0.5 - 3);
-  inArena.batch.copyIn(inArena.batch.data, elsewhere, 40);
+  inArena.batch._arena.copyIn(inArena.batch.data, elsewhere, 40);
   assert.equal(inArena.copies.count, 1, 'not by memory.copy');
   assert.deepEqual(Array.from(inArena.batch.data.subarray(0, 40)), Array.from(elsewhere));
 });
