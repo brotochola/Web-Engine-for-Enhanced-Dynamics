@@ -7,8 +7,8 @@ const { ShapeType } = enums;
  * DX-PARENTBENCH: Transform.parent under load. PARENTS bodies drift and spin inside four walls (no gravity, no
  * friction, full bounce), each with CHILDREN sprites around it on a ring, turned with it.
  *
- * `?link=1` (the default): the children are linked (transform.parent, localX, localY, localRotation): physics writes
- * their pose after its step, pre-render composes them from their parent's drawn pose. `?link=0`: the same children,
+ * `?link=1` (the default): the children are linked (transform.parent, localX, localY, localRotation): logic writes
+ * their pose at the end of its frame (N-711), pre-render composes them from their parent's drawn pose. `?link=0`: the same children,
  * unlinked, and each parent's tick moves its own from logic (what a game wrote before DX-PARENT): the comparison.
  * `?children=0`: the parents alone, the floor both read against.
  *
@@ -18,7 +18,7 @@ const { ShapeType } = enums;
  *
  * Knobs: `?parents=` (default 3000), `?children=` (default 4, at most 8), `?speed=` px/s (default 120), `?spin=` rad/s
  * (default 2), `?ring=` px (default 22), `?zoom=` (default 0.5: most of the world on the screen, so pre-render draws the
- * children it composes). Owner workers: physics (link=1) or logic (link=0), and pre-render.
+ * children it composes). Owner workers: logic and pre-render (physics moves the parents).
  */
 function query(key) {
   return WEED.params?.get(key) ?? null;
