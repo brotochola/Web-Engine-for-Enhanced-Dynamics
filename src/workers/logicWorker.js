@@ -4390,13 +4390,14 @@ class LogicWorker extends AbstractWorker {
   /**
    * N-701: the start of this logic frame in physics' command ring (box2dCommandRing.js enqueueFrameMark), before any of
    * its commands, stamped with when the frame began: physics takes the frame's commands in its step of the refresh
-   * after, all of them, so a body moved by its pose setters every tick moves a tick a step. Each frame (a frame with no
+   * after, all of them, so a body moved by its pose setters every tick moves a tick a step. Stamped with the frame's
+   * vsync (frameVsyncStart), as physics' limit is, not with when each worker woke. Each frame (a frame with no
    * command still fences the next frame's from an older mark's time); none in a lockstep frame, whose step takes every
    * command, nor without physics.
    */
   _markFrameStart() {
     if (this._injectedDeltaTime > 0) return;
-    enqueueFrameMark(poseTimeOf(TIME_ORIGIN + this.lastFrameTime));
+    enqueueFrameMark(poseTimeOf(TIME_ORIGIN + this.frameVsyncStart()));
   }
 
   /** N-703: this worker's ChildLinks on Transform's link region and the body columns a child's kind is read from. */

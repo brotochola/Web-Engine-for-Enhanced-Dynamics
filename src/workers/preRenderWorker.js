@@ -2339,10 +2339,11 @@ class PreRenderWorker extends AbstractWorker {
      * (poseSlots.js pickPoseFrame): the step of the vsync before, whether or not physics ended this vsync's first. Undefined
      * (_latchPose takes the newest) under preRender.interpolation, whose blend times the newest publish, or with no
      * frame times (a lockstep step stamps none: the newest is taken). Half a frame is half the gap between this worker's
-     * frames (at most a 60 Hz frame's), measured.
+     * frames (at most a 60 Hz frame's), measured. Its start is its vsync's (frameVsyncStart), which physics stamps its
+     * steps with too: when each worker woke differs by its wake-up.
      */
     _pickPose() {
-        const start = this.lastFrameTime;
+        const start = this.frameVsyncStart();
         const gap = start - this._pickPrevStart;
         this._pickPrevStart = start;
         if (gap > 2 && gap < 100) this._pickGapMs = this._pickGapMs * 0.9 + gap * 0.1;

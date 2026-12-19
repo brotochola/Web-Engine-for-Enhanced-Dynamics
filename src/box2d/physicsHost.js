@@ -911,7 +911,8 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     gameLoop();
   }
 
-  function gameLoop() {
+  /** @param {number} [vsyncMs] requestAnimationFrame's time (N-701); none off the vsync */
+  function gameLoop(vsyncMs) {
     if (state.isPaused) return;
 
     // E-01: scheduler idle since the previous frame, measured before anything
@@ -919,6 +920,9 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     // E-06 needs and the physics host could not report it at all before.
     var frameStart = performance.now();
     var frameStartAbs = TIME_ORIGIN + frameStart;
+    // N-701: the vsync this frame belongs to, the same time in every worker it wakes (each one's own start is late by its
+    // wake-up): the pose it publishes and the commands it takes are timed by it. Off the vsync, the frame's start.
+    var vsyncAbs = vsyncMs > 0 ? TIME_ORIGIN + vsyncMs : frameStartAbs;
     if (state.stats && state._lastFrameEndAt > 0) {
       state.stats[PS.IDLE_MS] = Math.max(0, frameStart - state._lastFrameEndAt);
     }
@@ -935,7 +939,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     }
     state.lastFrameTime = now;
     state.currentFPS = 1000 / deltaTime;
-    var markLimit = frameMarkLimit(frameStartAbs, deltaTime);
+    var markLimit = frameMarkLimit(vsyncAbs, deltaTime);
 
     if (state.box2dReady) {
       var t0 = performance.now();
@@ -959,7 +963,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
         state._inStep = true;
         try {
           // N-701: the pose this step publishes carries the frame's start, which pre-render picks a frame by.
-          post.weedjsDoStep(split.dt, state.settings.subStepCount, split.steps, poseTimeOf(frameStartAbs), markLimit);
+          post.weedjsDoStep(split.dt, state.settings.subStepCount, split.steps, poseTimeOf(vsyncAbs), markLimit);
         } finally {
           state._inStep = false;
         }
@@ -1007,16 +1011,16 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
    * none waits for another (E-661), so the commands of logic's frame of this vsync were in the ring or not by chance: a
    * body moved by its pose setters every tick moved 0, 1 or 2 ticks a step. Returns the limit (a poseTimeOf time), or 0
    * off the vsync (a fixed rate, noLimitFPS): every command is taken.
-   * @param {number} frameStartAbs
+   * @param {number} vsyncAbs the frame's vsync (absolute ms)
    * @param {number} gapMs this frame's gap from the last
    */
-  function frameMarkLimit(frameStartAbs, gapMs) {
+  function frameMarkLimit(vsyncAbs, gapMs) {
     if (state.fixedFps > 0 || state.noLimitFPS) return 0;
     if (gapMs > 2 && gapMs < 100) {
       state.markGapMs = state.markGapMs === state.markGapMs ? state.markGapMs * 0.9 + gapMs * 0.1 : gapMs;
     }
     const gap = state.markGapMs === state.markGapMs ? state.markGapMs : FRAME_MS_60;
-    return poseTimeOf(frameStartAbs - (gap < FRAME_MS_60 ? gap : FRAME_MS_60) * 0.5);
+    return poseTimeOf(vsyncAbs - (gap < FRAME_MS_60 ? gap : FRAME_MS_60) * 0.5);
   }
 
   // paused-frame-start
