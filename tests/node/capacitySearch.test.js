@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
+// The catalogued scenes import the engine and each other as the page serves them ('/src/…', '/demos/…').
+import '../helpers/registerWebRoot.mjs';
 import { mulberry32 } from '../../tests/bench/benchMath.js';
 import { MAX_ENTITIES_U32 } from '../../src/util/entityIdWidth.js';
 import {
@@ -285,13 +288,14 @@ test('the reference set names catalogued scenes, and a run query carries the fix
   }
 });
 
-test('every catalogued scene is a file that exports its class, under its own key', () => {
+test('every catalogued scene is a module that exports its class, a Scene, under its own key', async () => {
+  // As a run loads it: the bench page imports the scene's module and takes its export.
   for (const [key, def] of Object.entries(CAPACITY_SCENES)) {
     assert.equal(def.key, key);
     const file = path.join(repoRoot, def.path);
     assert.ok(fs.existsSync(file), `${key}: ${def.path} does not exist`);
-    const exported = new RegExp(`export\\s+class\\s+${def.exportName}\\b`);
-    assert.match(fs.readFileSync(file, 'utf8'), exported, `${key}: ${def.exportName}`);
+    const Scene = (await import(pathToFileURL(file).href))[def.exportName];
+    assert.ok(Scene?.prototype instanceof WEED.Scene, `${key}: ${def.path} exports ${def.exportName}`);
   }
 });
 

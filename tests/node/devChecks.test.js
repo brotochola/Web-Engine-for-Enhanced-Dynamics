@@ -2,7 +2,6 @@
 // config.debug.checks: false; the production bundle takes a stub with the same exports that does nothing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,10 +45,23 @@ test('the production bundle takes the stub, on the page and in the workers', asy
     path.resolve(root, 'src/core/debug/stubs/devChecks.js'),
   );
   assert.deepEqual(debugStubAliases(root, false), {});
-  // Both configs (the bundles' and the dev server's) take that one list.
-  for (const file of ['webpack.bundle.config.js', 'webpack.config.js']) {
-    const config = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
-    assert.match(config, /const debugStubAliases = makeDebugStubAliases\(__dirname, isProd\);/, file);
+  // Every build of both configs (the bundles' and the workers') resolves by that one list: the production one
+  // (WEED_PROD, read as a config loads) takes the stubs, the debug one none.
+  const saved = process.env.WEED_PROD;
+  try {
+    for (const [prod, isProd] of [['true', true], ['', false]]) {
+      process.env.WEED_PROD = prod;
+      for (const file of ['webpack.bundle.config.js', 'webpack.config.js']) {
+        const { default: configs } = await import(`${new URL(`../../${file}`, import.meta.url).href}?prod=${prod}`);
+        assert.ok(configs.length > 0, file);
+        for (const config of configs) {
+          assert.deepEqual(config.resolve.alias, debugStubAliases(root, isProd), `${file}, prod ${isProd}`);
+        }
+      }
+    }
+  } finally {
+    if (saved === undefined) delete process.env.WEED_PROD;
+    else process.env.WEED_PROD = saved;
   }
 });
 

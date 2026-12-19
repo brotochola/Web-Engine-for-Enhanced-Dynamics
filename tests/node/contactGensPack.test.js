@@ -1,12 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { BOX2D_CONTACT_KIND, begin, createContactWorker, end, publishContactEvent } from '../bench/contactFlowHarness.mjs';
-
-const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
 /** Engine store after Hyp 6: two uint32 maps, never BigInt, never Float64. */
 function setGens(genAMap, genBMap, key, genA, genB) {
@@ -71,19 +66,5 @@ test('logicWorker contact gens are two uint32 columns, not BigInt or packed floa
   for (const column of [worker._pairGenMin, worker._pairGenMax]) assert.equal(column.constructor, Uint32Array);
 });
 
-test('ContactDrainStressScene bodies use CollisionListener', () => {
-  const scene = fs.readFileSync(
-    path.join(root, 'tests/bench/stressScenes/contactDrainStressScene.js'),
-    'utf8'
-  );
-  const body = fs.readFileSync(
-    path.join(root, 'tests/bench/stressScenes/contactDrain/contactDrainBody.js'),
-    'utf8'
-  );
-  assert.match(scene, /seed:/);
-  assert.match(scene, /ContactDrainBody/);
-  assert.match(body, /CollisionListener/);
-  assert.match(body, /onCollisionEnter/);
-  assert.match(body, /onCollisionStay/);
-  assert.match(body, /onCollisionExit/);
-});
+// The contact-drain stress scene's bodies (CollisionListener, the three hooks): engineFeatureCatalog.test.js's
+// contactDrain row.
