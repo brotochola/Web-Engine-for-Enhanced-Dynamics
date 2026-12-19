@@ -585,7 +585,7 @@ export function sunMapVertex(source) {
  */
 export const MAP_TEXEL_WGSL = `fn weedMapTexel(z: f32, idf: f32, opacity: f32) -> vec4<f32> {
   let h = clamp(z / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);
-  let id = u32(idf + 0.5);
+  let id = u32(idf);
   return vec4<f32>(h, clamp(opacity, 0.0, 1.0), f32(id >> 8u) / 255.0, f32(id & 255u) / 255.0);
 }
 `;
@@ -787,7 +787,7 @@ void main() {
   float h = clamp(vSunZ / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);
   // N-192: one height step at least (SUN_MAP_MIN_Z), so a covered texel never reads as an empty one.
   h = max(h, 1.0 / 255.0);
-  int id = int(vSunId + 0.5);
+  int id = int(vSunId);
   finalColor = vec4(h, 1.0, float(id >> 8) / 255.0, float(id & 255) / 255.0);
 }
 `;

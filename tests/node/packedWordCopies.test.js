@@ -117,7 +117,7 @@ test('the G-buffer word: every read in the passes is one of its fields', () => {
   const wgsl = faceMapWgsl(readEngineShader('instancedSprite.wgsl'), { gbuf: true, unshaded: true });
   const seen = new Set();
   for (const [name, source] of [['faceMap GLSL', glsl], ['faceMap WGSL', wgsl], ['pixelDepth.js', read('src/render/pixelDepth.js')]]) {
-    const masks = ['word', 'dfw', 'dw', 'fmWord', 'gbufWord', 'uint(gbuf.x + 0.5)', 'u32(gbuf.x + 0.5)', 'uint(aInstGbuf.x + 0.5)', 'u32(aInstGbuf.x + 0.5)']
+    const masks = ['word', 'dfw', 'dw', 'fmWord', 'gbufWord', 'uint(gbuf.x)', 'u32(gbuf.x)', 'uint(aInstGbuf.x)', 'u32(aInstGbuf.x)']
       .flatMap((word) => bitReads(source, word));
     assert.ok(masks.length >= 3, `${name} reads the word`);
     for (const mask of masks) {
