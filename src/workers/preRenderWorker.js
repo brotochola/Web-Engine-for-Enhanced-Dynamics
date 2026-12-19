@@ -101,11 +101,15 @@ import { bindMeshPoseList, MESH_POSE_FLOATS, writeMeshPoseList } from '../util/m
 import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
-import { POSE_SYNC, poseSlotOf, poseStampWord } from '../util/poseSlots.js';
+import { POSE_SYNC, pickPoseFrame, poseSlotOf, poseStampWord, poseTimeOf } from '../util/poseSlots.js';
+import { TIME_ORIGIN } from '../util/frameClock.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
 const PERSIST_REST = 60;
+// N-701: half of at most this gap between frames (a 60 Hz frame's, ms) is how long before a frame's start a pose's step must
+// have begun to be drawn in it (_pickPose).
+const PICK_MAX_GAP_MS = 1000 / 60;
 
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
@@ -490,6 +494,11 @@ class PreRenderWorker extends AbstractWorker {
         this._poseLastChangeWallClock = 0;
         this._poseMeasuredIntervalMs = 0;
         this._poseAlpha = 1; // interpolate: 0..1 progress toward the latched frame
+        // N-701: the pose frame _pickPose took last (0: none), this worker's last frame start (performance.now(); NaN:
+        // none) and the gap between its frames (ms, smoothed).
+        this._pickedPose = 0;
+        this._pickPrevStart = NaN;
+        this._pickGapMs = 1000 / 60;
 
         // Texture metadata
         this.animationFrameStart = null;
@@ -2319,10 +2328,32 @@ class PreRenderWorker extends AbstractWorker {
      * Latch latest published physics pose buffer. Consume like pixi (store consumedFrame).
      */
     _latchPose() {
-        super._latchPose(true);
+        super._latchPose(true, this._pickPose());
         this._rbActive = RigidBody.active;
         this._updatePoseTiming();
         this._latchLiquidFunPrevPose();
+    }
+
+    /**
+     * N-701: the pose frame this frame draws, the newest whose step began half a frame or more before this frame did
+     * (poseSlots.js pickPoseFrame): the step of the vsync before, whether or not physics ended this vsync's first. Undefined
+     * (_latchPose takes the newest) under preRender.interpolation, whose blend times the newest publish, or with no
+     * frame times (a lockstep step stamps none: the newest is taken). Half a frame is half the gap between this worker's
+     * frames (at most a 60 Hz frame's), measured.
+     */
+    _pickPose() {
+        const start = this.lastFrameTime;
+        const gap = start - this._pickPrevStart;
+        this._pickPrevStart = start;
+        if (gap > 2 && gap < 100) this._pickGapMs = this._pickGapMs * 0.9 + gap * 0.1;
+        const sync = this.poseSync;
+        if (sync === null || this.interpolatePhysicsPose || sync.length <= POSE_SYNC.TIME_5) return undefined;
+        const ready = Atomics.load(sync, POSE_SYNC.READY);
+        if (!(ready > 0)) return undefined;
+        const half = (this._pickGapMs < PICK_MAX_GAP_MS ? this._pickGapMs : PICK_MAX_GAP_MS) * 0.5;
+        const picked = pickPoseFrame(sync, ready, this._pickedPose, poseTimeOf(TIME_ORIGIN + start - half));
+        this._pickedPose = picked;
+        return picked;
     }
 
     /**

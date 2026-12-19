@@ -204,11 +204,11 @@ Live HEAP `Transform` mutates during solver substeps. Async readers must not sam
 
 | Buffer                    | Layout                                                                      | Role                                                                      |
 | ------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `poseDataA` / `poseDataB` | SoA `Float32` `x[N]`, `y[N]`, `rotC[N]`, `rotS[N]` (`N = totalEntityCount`) | Post-step display snapshot                                                |
-| `poseSync`                | `Int32[2]` `[readyFrame, consumedFrame]`                                    | Writer stores ready; pre_render latches `(ready-1)%2` and stores consumed |
+| `poseData` (6 slots)      | SoA `Float32` `x[N]`, `y[N]`, `rotC[N]`, `rotS[N]` (`N = totalEntityCount`) | Post-step display snapshot, frame f in slot `(f-1)%6` (`src/util/poseSlots.js`) |
+| `poseSync`                | `Int32[16]` (`POSE_SYNC`): ready, consumed, each slot's input stamp and step time, the renderer's frame | Writer stamps a slot and stores ready; pre_render picks a frame by its step time and stores it as consumed |
 
 - **Writer:** `weedjsPost.publishPose` after `world.step` (the Box2D module copies every slot that holds a body, x, y and the rotations that may have changed; no alloc).
-- **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes; `miscWorker` parent-follow latches without consume; so does `lightingWorker` for the walls' sweep (`wallPoseLatch.js`: the newest publish at the sweep's start, its rows dropped if physics published twice past it during the sweep). Logic binds the same latch for `Camera.followEntity`. Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
+- **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes the newest frame whose step began half a frame or more before its own frame, the step of the refresh before (N-701; the newest under `preRender.interpolation`); physics skips a publish only into a slot pre-render or the renderer still holds; `miscWorker` parent-follow latches without consume; so does `lightingWorker` for the walls' sweep (`wallPoseLatch.js`: the newest publish at the sweep's start, its rows dropped if physics published twice past it during the sweep). Logic binds the same latch for `Camera.followEntity`. Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
 - **Boot:** `readyFrame === 0` → fall back to live `Transform`.
 - **Not** soft interpolation / `averaged*` — one coherent post-step snapshot per publish.
 

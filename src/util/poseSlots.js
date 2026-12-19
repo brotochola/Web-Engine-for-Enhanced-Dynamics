@@ -3,10 +3,15 @@
  *
  * Physics publishes frame f into slot (f - 1) % POSE_SLOTS (weedjsPost.js publishPose, which imports these numbers). With
  * no wait between the workers, each reader holds two frames for as long as it draws them:
- * pre-render the newest it took (poseSync CONSUMED) and the one before, which it interpolates between; the renderer the
+ * pre-render the frame it took (poseSync CONSUMED) and the one before, which it interpolates between; the renderer the
  * frame pre-render stamped into the queue frame it draws (its mesh-only bodies, the compute layers' copy) and the one
  * before (RENDERER_HELD). Physics writes the slot of frame f - 5 when it publishes f + 1, so it skips a publish while
- * pre-render has not taken the newest frame or the renderer still holds frame f - 5 or f - 4 (posePublishBlocked).
+ * pre-render or the renderer still holds frame f - 5 or f - 4 (posePublishBlocked).
+ *
+ * N-701: pre-render takes the newest frame whose step began half a frame or more before its own frame (pickPoseFrame,
+ * each slot's TIME word), not the newest published. Every worker wakes on the vsync, and in a light scene whether
+ * physics's step of this vsync has ended when pre-render latches was a coin toss: a third of the frames drew the step
+ * before again or skipped one (R-2971). The step of the vsync before is there every time.
  *
  * Why six: the renderer draws what pre-render latched the vsync before, which physics published the vsync before that,
  * so when physics's step ends before the renderer takes its queue frame the renderer holds frame f - 2 (and f - 3) while
@@ -23,7 +28,7 @@ export const POSE_SLOTS = 6;
  * poseSync's Int32 words. Appended, never moved.
  * READY the newest frame published, CONSUMED the newest pre-render took, STAMP_0..5 each slot's E-197 input stamp,
  * HIGH_WATER one past the highest entity slot that ever held a body (E-491), RENDERER_HELD the frame the renderer draws
- * from (0: none).
+ * from (0: none), TIME_0..5 when the step each slot holds began (poseTimeOf; 0: not stamped).
  */
 export const POSE_SYNC = Object.freeze({
   READY: 0,
@@ -36,8 +41,14 @@ export const POSE_SYNC = Object.freeze({
   RENDERER_HELD: 7,
   STAMP_4: 8,
   STAMP_5: 9,
+  TIME_0: 10,
+  TIME_1: 11,
+  TIME_2: 12,
+  TIME_3: 13,
+  TIME_4: 14,
+  TIME_5: 15,
 });
-export const POSE_SYNC_BYTES = 40;
+export const POSE_SYNC_BYTES = 64;
 
 /** The slot frame `frame` (1, 2, …) was published into. */
 export function poseSlotOf(frame) {
@@ -48,4 +59,35 @@ export function poseSlotOf(frame) {
 export function poseStampWord(slot) {
   if (slot < 2) return POSE_SYNC.STAMP_0 + slot;
   return slot < 4 ? POSE_SYNC.STAMP_2 + slot - 2 : POSE_SYNC.STAMP_4 + slot - 4;
+}
+
+/**
+ * N-701: a frame's start (epoch ms, TIME_ORIGIN + performance.now()) as a TIME word: sixteenths of a ms, wrapping every
+ * 74 hours (compare two with ((a - b) | 0)), never 0, which reads as not stamped.
+ */
+export function poseTimeOf(epochMs) {
+  return (Math.floor(epochMs * 16) | 0) || 1;
+}
+
+/**
+ * N-701: the frame pre-render draws: the newest of those published up to `ready` whose step began before `limit` (a
+ * poseTimeOf time: its own frame's start less half a frame), so each frame shows the step of the vsync before,
+ * whichever of the two workers began first. A frame with no TIME (0) is old enough. Never older than `last` (the frame it
+ * took before: no rewind; it is taken again) nor than ready - (POSE_SLOTS - 2), whose slot the next publishes may write.
+ * @param {Int32Array} sync poseSync
+ * @param {number} ready its READY, loaded first
+ * @param {number} last the frame taken before (0: none)
+ * @param {number} limit poseTimeOf time
+ * @returns {number}
+ */
+export function pickPoseFrame(sync, ready, last, limit) {
+  const ring = ready - (POSE_SLOTS - 2);
+  const floor = last > ring ? last : ring;
+  let f = ready;
+  while (f > floor && f > 1) {
+    const t = sync[POSE_SYNC.TIME_0 + poseSlotOf(f)];
+    if (t === 0 || ((t - limit) | 0) < 0) return f;
+    f--;
+  }
+  return f;
 }

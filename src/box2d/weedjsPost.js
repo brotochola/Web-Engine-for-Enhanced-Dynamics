@@ -242,6 +242,8 @@ export function createWeedjsPost(Module) {
   // carries.
   let latencyI32 = null;
   let poseStamp = 0;
+  // N-701: when the frame whose step the next published pose ends began (poseSlots.js poseTimeOf; 0: not stamped).
+  let poseFrameTime = 0;
   // Each published buffer: its byte in Box2D's memory (x, y, rotC, rotS, a float a slot each) and views of its rotations.
   let poseBuffers = [null, null, null, null, null, null];
   // E-327: the epoch Box2D stamps a block of slots with when an export writes a rotation in it (publishPose advances it),
@@ -510,6 +512,8 @@ export function createWeedjsPost(Module) {
     // E-197: the slot's stamp before the frame that makes it readable (POSE_SYNC.STAMP_0, _1, then _2, _3 past the
     // high-water word, _4, _5 past the renderer's: poseStampWord).
     if (poseSync.length > POSE_SYNC.STAMP_5) poseSync[poseStampWord(writeIdx)] = poseStamp;
+    // N-701: and when its step's frame began, which pre-render picks a frame by (poseSlots.js pickPoseFrame).
+    if (poseSync.length > POSE_SYNC.TIME_5) poseSync[POSE_SYNC.TIME_0 + writeIdx] = poseFrameTime;
     poseFrame++;
     Atomics.store(poseSync, POSE_SYNC.READY, poseFrame);
     Atomics.notify(poseSync, POSE_SYNC.READY, 1);
@@ -541,16 +545,19 @@ export function createWeedjsPost(Module) {
   // pose-publish-end
 
   /**
-   * The next publish would overwrite a frame a reader still holds (src/util/poseSlots.js): pre-render has not taken the
-   * newest frame (it holds the one it took and the one before), or the renderer draws from the frame the next slot holds
-   * (poseFrame - 5) or the one after it (RENDERER_HELD at or below poseFrame - 4; 0 before its first frame).
+   * The next publish would overwrite a frame a reader still holds (src/util/poseSlots.js): the next slot holds frame
+   * poseFrame - 5, so pre-render (the frame it took, CONSUMED, and the one before) or the renderer (RENDERER_HELD and the
+   * one before) holding poseFrame - 4 or older blocks it; 0 is none taken yet. N-701: pre-render takes the frame of the
+   * vsync before, not the newest, so physics publishes past the one it took (it blocked the next publish until then).
    * Never skip world.step, only the publish: the next one publishes the newest pose (a skip forward, no rewind).
    */
   function posePublishBlocked() {
     if (!poseSync) return false;
-    if (poseFrame > Atomics.load(poseSync, POSE_SYNC.CONSUMED)) return true;
+    const oldest = poseFrame - (POSE_SLOTS - 2);
+    const taken = Atomics.load(poseSync, POSE_SYNC.CONSUMED);
+    if (taken > 0 && taken <= oldest) return true;
     const held = poseSync.length > POSE_SYNC.RENDERER_HELD ? Atomics.load(poseSync, POSE_SYNC.RENDERER_HELD) : 0;
-    return held > 0 && held <= poseFrame - (POSE_SLOTS - 2);
+    return held > 0 && held <= oldest;
   }
 
   function notePosePublishStats() {
@@ -4125,13 +4132,17 @@ export function createWeedjsPost(Module) {
    * In-process step for the physics host.
    * @param {number} dtSec
    * @param {number} [subSteps]
+   * @param {number} [steps]
+   * @param {number} [frameTime] the frame's start as poseSlots.js poseTimeOf stamps it
    */
-  function weedjsDoStep(dtSec, subSteps, steps) {
+  function weedjsDoStep(dtSec, subSteps, steps, frameTime) {
     if (subSteps != null) {
       hostSubSteps = Math.max(1, subSteps | 0);
     }
     hostDt = dtSec;
     hostSteps = steps > 1 ? steps | 0 : 1;
+    // N-701: the frame's start (poseSlots.js poseTimeOf) its published pose carries; a lockstep step has none.
+    poseFrameTime = frameTime | 0;
     doStep();
   }
 

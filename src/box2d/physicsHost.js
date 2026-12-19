@@ -22,6 +22,7 @@ import { PHYSICS_SIM_DEFAULTS, stepSpinPays, validatePhysicsConfig } from './phy
 import { createWeedjsPost } from './weedjsPost.js';
 import { WAIT_METER } from '../util/waitMeter.js';
 import { TIME_ORIGIN, bindFrameClock, stampStep } from '../util/frameClock.js';
+import { poseTimeOf } from '../util/poseSlots.js';
 import { addFrame, bindFrameTotals } from '../util/frameTotals.js';
 import { sanitizeTimeScale } from '../core/timeScale.js';
 import { delayTo, nextFixedDeadline } from '../util/fixedRate.js';
@@ -951,7 +952,8 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
         var split = splitFrameDt(dt, state.fixedFps > 0 ? NaN : state.ownStepMs);
         state._inStep = true;
         try {
-          post.weedjsDoStep(split.dt, state.settings.subStepCount, split.steps);
+          // N-701: the pose this step publishes carries the frame's start, which pre-render picks a frame by.
+          post.weedjsDoStep(split.dt, state.settings.subStepCount, split.steps, poseTimeOf(frameStartAbs));
         } finally {
           state._inStep = false;
         }

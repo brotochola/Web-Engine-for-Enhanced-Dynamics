@@ -48,8 +48,11 @@ Layout: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md) §1b.
 
 Every worker runs its own loop, woken on the display's refresh (or at its `fixedFps`). Every worker on the frame's
 path has the whole refresh for its own work, and none waits for another inside it: physics steps what the logic
-workers wrote by the time it starts, pre-render draws the newest pose physics published, and the renderer the newest
-queue pre-render published, each up to a refresh earlier. An input takes about two frames to reach the screen (33 to
+workers wrote by the time it starts, pre-render draws the pose of physics' step of the refresh before, and the renderer
+the newest queue pre-render published, each up to a refresh earlier. Pre-render picks the pose by when its step began
+(half a frame or more before its own frame), not the newest published: in a light scene physics' step of this refresh
+ends before or after pre-render starts by chance, and the newest drew a step twice or skipped one in a third of the
+frames. An input takes about two frames to reach the screen (33 to
 39 ms in the scenes measured).
 
 One short wait stays: each logic worker waits for the page's frame, under a millisecond, so it reads the input of this
@@ -268,9 +271,10 @@ publishes.
    complete queue. Otherwise store the frame it begins (`renderQueueSync` word 2) before it writes any of the frame's
    buffers: the lighting worker reads a published queue in place and checks that word to tell when pre-render has
    begun to write over it.
-2. Latch the newest pose physics published, once: every sprite, shadow and attached decoration of the frame is drawn
-   from that snapshot (live `Transform` before physics' first publish). `preRender.interpolation: true` blends the last
-   two physics poses (the display then lags by up to one physics frame; it does not guess ahead).
+2. Latch, once, the pose of physics' step of the refresh before (the newest published whose step began half a frame or
+   more before this frame): every sprite, shadow and attached decoration of the frame is drawn from that snapshot (live
+   `Transform` before physics' first publish). `preRender.interpolation: true` takes the newest and blends the last two
+   physics poses (the display then lags by up to one physics frame; it does not guess ahead).
 3. Latch the drawn camera (`Camera.resolveDrawnCamera`: a follow snapped to the latched pose, plus the shake) and write
    it beside the queue, so the renderer draws the queue with the camera it was built for.
 4. Collect what is in view: LiquidFun particles; sprites (culled in WebAssembly against the view plus
