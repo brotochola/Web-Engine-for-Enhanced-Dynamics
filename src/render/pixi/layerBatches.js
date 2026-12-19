@@ -56,22 +56,26 @@ export class PixiLayerBatches {
     this.addSortMs = (ms) => { this.worker.sortTimeThisFrame += ms; };
     this._writeLayerSprites = (packOpts) => this._packBatch.upload(this.packQ, packOpts);
     this._writeEntitySprites = (packOpts) => {
+      const w = this.worker;
+      const batch = w.entitiesBatch;
       // E-177: a keyed batch takes the queue frame it draws (its changed marks are that frame's) and its buffer.
-      this.worker.entitiesBatch.keyedFrame = this.worker.lastReadFrame;
-      this.worker.entitiesBatch.keyedBuffer = (this.worker.lastReadFrame - 1) & 1;
+      batch.keyedFrame = w.lastReadFrame;
+      batch.keyedBuffer = (w.lastReadFrame - 1) & 1;
       // E-387: and the columns its keyed pack writes the instances' G-buffer words from (keyedFrames.commitPixiGbuf).
-      if (this.worker.entitiesBatch.gbuf && this.worker.entitiesBatch.keyed) {
-        this.worker.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
-          this.worker._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null);
+      if (batch.gbuf && batch.keyed) {
+        batch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
+          w._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null);
       }
-      this.worker._prepareDecorations(this.worker.entitiesBatch, Layer.entitiesId, this.worker._painter !== null);
-      return this.worker.entitiesBatch.upload(this.packQ, packOpts);
+      w._prepareDecorations(batch, Layer.entitiesId, w._painter !== null);
+      return batch.upload(this.packQ, packOpts);
     };
     this.writeEntityGlow = (packOpts) => {
+      const batch = this.packGlowBatch;
+      const frame = this.worker.lastReadFrame;
       // DX-ONEPATH step 2: a keyed glow batch reads the entities' marks of this queue frame (their keyed header's SINCE).
-      this.packGlowBatch.keyedFrame = this.worker.lastReadFrame;
-      this.packGlowBatch.keyedBuffer = (this.worker.lastReadFrame - 1) & 1;
-      return this.packGlowBatch.upload(this.packQ, packOpts);
+      batch.keyedFrame = frame;
+      batch.keyedBuffer = (frame - 1) & 1;
+      return batch.upload(this.packQ, packOpts);
     };
     this._layerPack = {
       splitGlow: false,
