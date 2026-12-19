@@ -195,7 +195,7 @@ async function bindPixi(px, scene) {
     px.renderQueueCameraBuffers[b] = null;
     px.renderQueuePoseReadyBuffers[b] = null;
   }
-  px._gpuRecordTexture = () => ({
+  px.gpuRecording.textureOps = () => ({
     maxSize: 16384,
     make: (bits, width, height, label) => new TextureSource({ width, height, label }),
     upload() {},
@@ -204,9 +204,9 @@ async function bindPixi(px, scene) {
   });
   await px._bindPixiGpuPack(data);
   await px._bindPainterRadix(data);
-  px.createEntitiesInstancedBatch(px.renderQueueMaxItems, px.renderQueueMaxInstances);
+  px.layerBatches.createEntities(px.renderQueueMaxItems, px.renderQueueMaxInstances);
   const batch = px.entitiesBatch;
-  for (const buf of [...batch._buffers, ...batch._slotBuffers]) buf.update = () => {};
+  for (const buf of [...batch.ring.rows, ...batch.ring.slots]) buf.update = () => {};
   return batch;
 }
 
@@ -220,8 +220,8 @@ test('Pixi\'s entity batch holds every layer of a queue whose every row is a cha
     const batch = await quietly(() => bindPixi(px, scene));
     assert.equal(batch.capacity, scene.maxSpriteInstances, 'the batch holds the instances');
     assert.equal(batch.keyed, true, 'keyed with the layout\'s regions');
-    assert.equal(batch._keyPoses.on, true, 'its poses sent as they change: the layout\'s pose block is the batch\'s');
-    assert.equal(px._rqIdxEntity.length, scene.maxVisibleRenderables, 'the painter\'s slot list a queue row');
+    assert.equal(batch.poses._diff.on, true, 'its poses sent as they change: the layout\'s pose block is the batch\'s');
+    assert.equal(px.layerBatches.idxEntity.length, scene.maxVisibleRenderables, 'the painter\'s slot list a queue row');
     // A frame of every character (its largest frame's layers each) and every prop, then keyless rows to the queue's end:
     // as many rows as the queue holds.
     const m = scene.renderQueueMemory;
@@ -248,7 +248,7 @@ test('Pixi\'s entity batch holds every layer of a queue whose every row is a cha
     batch.keyedBuffer = 0;
     const drawn = batch.upload(q, { indices: null, indexCount: 0, depthDenom: q.count + 1, includeType: -1 });
     assert.equal(drawn, expected, 'a root\'s layers each, a sprite one');
-    assert.equal(batch._keyedPack.piecesDropped, false, 'no character left out');
+    assert.equal(batch.keyedStatics.pack.piecesDropped, false, 'no character left out');
     // The last character's last layer, then the first prop.
     const at = (CHARACTERS - 1) * layers + layers - 1;
     assert.equal(batch.dataU32[at], ((CHARACTERS - 1) | ((layers - 1) << ROW_LAYER_SHIFT)) >>> 0);
