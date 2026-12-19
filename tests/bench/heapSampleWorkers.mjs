@@ -51,6 +51,8 @@ function parseArgs(argv) {
     const key = a.slice(2);
     const next = argv[i + 1];
     if (next === undefined || next.startsWith('--')) out[key] = true;
+    // --query given more than once keeps every pair (microbenchHelpers.mjs parseArgs's rule).
+    else if (key === 'query' && typeof out.query === 'string') out.query = `${out.query}&${argv[++i]}`;
     else out[key] = argv[++i];
   }
   return out;

@@ -132,7 +132,11 @@ export function timeIt(label, fn, opts = {}) {
  * Minimal argv parser: `--key value`, `--key=value` (the form for a value that starts with `--`), `--flag`, positional
  * ignored.
  * Numbers coerced when the string is purely numeric.
+ * A query key given more than once (--query, --query-a, --query-b: a scene's k=v pairs) keeps every value, joined
+ * with &; any other key keeps its last.
  */
+const QUERY_KEYS = new Set(['query', 'query-a', 'query-b']);
+
 export function parseArgs(argv = process.argv.slice(2)) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
@@ -146,6 +150,12 @@ export function parseArgs(argv = process.argv.slice(2)) {
       continue;
     }
     if (eq < 0) i++;
+    // 2026-12-19: `--query a=1 --query b=2` ran the scene with b=2 alone (the runner and the heap sampler took the
+    // last): a parentStress sitting asked for parents=6000 ran 3 000.
+    if (QUERY_KEYS.has(key) && typeof out[key] === 'string' && out[key] !== '') {
+      out[key] = `${out[key]}&${next}`;
+      continue;
+    }
     // N-231: a value with a leading zero (an all-digit git sha, 09443713) stays a string: as a number it lost the zero
     // and named another revision.
     if (/^-?\d+(\.\d+)?$/.test(next) && !/^-?0\d/.test(next)) {
