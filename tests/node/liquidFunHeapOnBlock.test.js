@@ -5,10 +5,10 @@
 // (liquidFunStressScene: 237 of 240 frames). structuredClone gives that second object here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
-import { LiquidFun } from '../../src/core/liquidFun.js';
+import { LiquidFun, LIQUIDFUN_FLAGS } from '../../src/core/liquidFun.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { bootLiquidFunWorker } from '../helpers/physicsWorkerBodies.mjs';
 
 const N = 16;
 function heapPayload(sab) {
@@ -37,38 +37,41 @@ test('in the engine block, LiquidFun views the heap through the worker\'s handle
   LiquidFun.unbindSabs();
 });
 
-/** The source of `function <name>(...) { ... }` in a shipped file, braces matched. */
-function functionSource(source, name) {
-  const start = source.indexOf(`function ${name}(`);
-  assert.ok(start >= 0, `${name} is missing`);
-  let depth = 0;
-  for (let i = source.indexOf('{', start); i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1);
-  }
-  throw new Error(`${name} has no end`);
-}
-
 test('the heap the physics worker posts names every column the readers bind, user data, group and colour among them', () => {
-  // weedjsPost.js's buildLiquidFunHeap as shipped (WEEDJS_READY's liquidFunHeap and the liquidFunHeap message), on a
-  // world whose particle columns are each at an offset of their own.
-  const post = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-  const columns = ['Count', 'X', 'Y', 'Vx', 'Vy', 'Alpha', 'Weight', 'Flags', 'ViscousScale', 'GroupIndex', 'UserData', 'Color'];
-  const world = {};
-  columns.forEach((column, k) => {
-    world[`getParticle${column}ByteOffset`] = () => 64 * (k + 1);
-  });
-  const sab = new SharedArrayBuffer(4096);
-  const buildLiquidFunHeap = new Function(
-    'world', 'liquidFunMaxCount', 'Module',
-    `${functionSource(post, 'buildLiquidFunHeap')}\nreturn buildLiquidFunHeap;`,
-  )(world, N, { HEAPF32: new Float32Array(sab) });
-  const heap = buildLiquidFunHeap(sab);
-  assert.equal(heap.sab, sab);
-  assert.equal(heap.maxCount, N);
-  columns.forEach((column, k) => {
-    const key = `${column[0].toLowerCase()}${column.slice(1)}ByteOffset`;
-    assert.equal(heap[key], 64 * (k + 1), key);
-  });
-  // That the ready message carries it: liquidFunReadyHeap.wasm.test.js, on the physics worker as shipped.
+  // The physics worker as shipped with LiquidFun on (physicsWorkerBodies.mjs): box2dReady's liquidFunHeap, bound by
+  // LiquidFun.bindHeapPose as a logic worker binds it, read after a step made a box of particles with a setting for
+  // each column.
+  const maxCount = 400;
+  const w = bootLiquidFunWorker({ maxCount });
+  try {
+    const heap = w.ready.liquidFunHeap;
+    assert.equal(heap.maxCount, maxCount);
+    LiquidFun.createParticleBox({
+      posX: 100, posY: 200, halfWidth: 20, halfHeight: 20, vx: 30, vy: -10, flags: LIQUIDFUN_FLAGS.VISCOUS,
+      viscousScale: 2.5, trackGroup: true, userData: 0xabc, color: 0x11223344,
+    });
+    w.step();
+    const views = LiquidFun.getViews();
+    const columns = ['count', 'x', 'y', 'vx', 'vy', 'alpha', 'weight', 'flags', 'viscousScale', 'groupIndex', 'userData', 'color'];
+    for (const column of columns) {
+      assert.ok(views[column], `${column} is bound`);
+      assert.equal(views[column].buffer, heap.sab, `${column} on the heap the worker posted`);
+    }
+    const count = views.count[0];
+    assert.ok(count > 0, 'particles were made');
+    for (let i = 0; i < count; i++) {
+      assert.ok(views.x[i] > 75 && views.x[i] < 126 && views.y[i] > 175 && views.y[i] < 221, `particle ${i} in its box`);
+      assert.ok(Math.abs(views.vx[i] - 30) < 1e-3 && Math.abs(views.vy[i] + 10) < 1e-3, `particle ${i}'s velocity`);
+      assert.equal(views.alpha[i], 1);
+      assert.ok(views.weight[i] > 0, `particle ${i}'s weight`);
+      assert.equal(views.flags[i] & LIQUIDFUN_FLAGS.VISCOUS, LIQUIDFUN_FLAGS.VISCOUS);
+      assert.equal(views.viscousScale[i], 2.5);
+      assert.equal(views.groupIndex[i], views.groupIndex[0]);
+      assert.equal(views.userData[i], 0xabc);
+      assert.equal(views.color[i], 0x11223344);
+    }
+    assert.ok(views.groupIndex[0] >= 0, 'the box is a group');
+  } finally {
+    w.release();
+  }
 });

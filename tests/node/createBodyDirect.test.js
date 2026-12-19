@@ -1,40 +1,26 @@
 /**
- * E-91. createBodyForEntity calls the wasm body creators with the numbers directly, instead of
- * building an options object that PhysicsWorld.create / createCircle / createBox / createPolygon
- * spread over their defaults. That option API left physicsApi.js (N-303 CR-2); its merging stays
- * here as the reference: for random bodies of every kind, the direct call must pass exactly what
- * the options API passed (a polygon's vertices compared by value: the API malloc'd a copy, the
- * direct call writes them to the fixtures' heap scratch).
+ * E-91. The physics worker (createBodyForEntity, weedjsPost.js) calls the wasm body creators with the numbers directly,
+ * instead of building an options object that PhysicsWorld.create / createCircle / createBox / createPolygon spread over
+ * their defaults. That option API left physicsApi.js (N-303 CR-2); its merging stays here as the reference: for random
+ * bodies of every kind, written to the engine's components as a scene writes them, the worker, run whole on the shipped
+ * WASM (bodySlotWorld.mjs), must pass Box2D exactly what the options API passed (a polygon's vertices compared by value,
+ * read from Box2D's memory as the creator is called: the API malloc'd a copy, the direct call writes them to the
+ * fixtures' heap scratch).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { ShapeType, Box2dBodyType, DEFAULT_FILTER_MASK } from '../../src/box2d/box2dConstants.js';
 
-const BOX2D_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/box2d');
-const post = fs.readFileSync(path.join(BOX2D_DIR, 'weedjsPost.js'), 'utf8');
+import { ShapeType, Box2dBodyType, DEFAULT_FILTER_MASK, MAX_POLYGON_VERTICES } from '../../src/box2d/box2dConstants.js';
+import { Collider } from '../../src/components/collider.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Transform } from '../../src/components/transform.js';
+import { bootBodySlotWorld } from '../helpers/bodySlotWorld.mjs';
 
-const WORLD_ID = 7; // what the recording exports return, create_world's too
-const MAX_POLY_VERTS = 8;
+const MAX_POLY_VERTS = MAX_POLYGON_VERTICES;
+const CREATORS = ['create_body', 'create_body_box', 'create_body_circle', 'create_body_polygon'];
 
-function recordingApi() {
-  const calls = [];
-  const Module = {
-    cwrap: (name) => (...args) => {
-      calls.push([name, ...args]);
-      return WORLD_ID;
-    },
-  };
-  const api = createPhysicsApi(Module);
-  calls.length = 0; // world creation and friends
-  return { api, calls };
-}
-
-// The option API as physicsApi.js had it (its DEFAULT_MATERIAL and the four creators), recording
-// the export each one called with its arguments. A polygon's vertex pointer is the vertex list.
+// The option API as physicsApi.js had it (its DEFAULT_MATERIAL and the four creators), returning the export each one
+// called with its arguments. A polygon's vertex pointer is the vertex list.
 const DEFAULT_MATERIAL = Object.freeze({
   density: 1.0,
   friction: 0.3,
@@ -60,35 +46,39 @@ function shapedTail(o) {
   ];
 }
 
-const optionApi = {
-  create(options) {
-    const o = { ...DEFAULT_MATERIAL, ...options };
-    return ['create_body', WORLD_ID, o.type ?? Box2dBodyType.DYNAMIC, o.x ?? 0, o.y ?? 0, o.angle ?? 0,
-      o.linearDamping, o.angularDamping, o.gravityScale, o.vx, o.vy, o.angularVelocity,
-      o.fixedRotation ? 1 : 0, o.entity ?? o.entityIndex ?? -1];
-  },
-  createBox(options) {
-    const o = { ...DEFAULT_MATERIAL, ...options };
-    return ['create_body_box', WORLD_ID, o.type ?? Box2dBodyType.DYNAMIC, o.x ?? 0, o.y ?? 0, o.angle ?? 0,
-      o.hx ?? 0.5, o.hy ?? 0.5, o.offsetX ?? 0, o.offsetY ?? 0, ...shapedTail(o)];
-  },
-  createCircle(options) {
-    const o = { ...DEFAULT_MATERIAL, ...options };
-    return ['create_body_circle', WORLD_ID, o.type ?? Box2dBodyType.DYNAMIC, o.x ?? 0, o.y ?? 0, o.angle ?? 0,
-      o.radius ?? 0.5, o.offsetX ?? 0, o.offsetY ?? 0, ...shapedTail(o)];
-  },
-  createPolygon(options) {
-    const o = { ...DEFAULT_MATERIAL, ...options };
-    const verts = o.verts ?? o.vertices;
-    // The API copied the vertices into Box2D's heap as float32.
-    const heapCopy = Array.from(Float32Array.from(verts));
-    return ['create_body_polygon', WORLD_ID, o.type ?? Box2dBodyType.DYNAMIC, o.x ?? 0, o.y ?? 0, o.angle ?? 0,
-      heapCopy, verts.length / 2, o.offsetX ?? 0, o.offsetY ?? 0, ...shapedTail(o), o.radius > 0 ? o.radius : 0];
-  },
-};
+function optionApi(worldId) {
+  return {
+    create(options) {
+      const o = { ...DEFAULT_MATERIAL, ...options };
+      return ['create_body', worldId, o.type ?? Box2dBodyType.DYNAMIC, o.x ?? 0, o.y ?? 0, o.angle ?? 0,
+        o.linearDamping, o.angularDamping, o.gravityScale, o.vx, o.vy, o.angularVelocity,
+        o.fixedRotation ? 1 : 0, o.entity ?? o.entityIndex ?? -1];
+    },
+    createBox(options) {
+      const o = { ...DEFAULT_MATERIAL, ...options };
+      return ['create_body_box', worldId, o.type ?? Box2dBodyType.DYNAMIC, o.x ?? 0, o.y ?? 0, o.angle ?? 0,
+        o.hx ?? 0.5, o.hy ?? 0.5, o.offsetX ?? 0, o.offsetY ?? 0, ...shapedTail(o)];
+    },
+    createCircle(options) {
+      const o = { ...DEFAULT_MATERIAL, ...options };
+      return ['create_body_circle', worldId, o.type ?? Box2dBodyType.DYNAMIC, o.x ?? 0, o.y ?? 0, o.angle ?? 0,
+        o.radius ?? 0.5, o.offsetX ?? 0, o.offsetY ?? 0, ...shapedTail(o)];
+    },
+    createPolygon(options) {
+      const o = { ...DEFAULT_MATERIAL, ...options };
+      const verts = o.verts ?? o.vertices;
+      // The API copied the vertices into Box2D's heap as float32.
+      const heapCopy = Array.from(Float32Array.from(verts));
+      return ['create_body_polygon', worldId, o.type ?? Box2dBodyType.DYNAMIC, o.x ?? 0, o.y ?? 0, o.angle ?? 0,
+        heapCopy, verts.length / 2, o.offsetX ?? 0, o.offsetY ?? 0, ...shapedTail(o), o.radius > 0 ? o.radius : 0];
+    },
+  };
+}
 
 const N = 64;
-function randomViews(seed) {
+
+/** Random components for N entities, written to the engine's columns (the worker reads the same memory). */
+function writeRandomComponents(seed) {
   let a = seed >>> 0;
   const rng = () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -96,145 +86,143 @@ function randomViews(seed) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const f32 = () => new Float32Array(N).map(() => (rng() - 0.5) * 400);
+  const spread = () => (rng() - 0.5) * 400;
   const shapes = [ShapeType.Circle, ShapeType.Box, ShapeType.Polygon];
-  const views = {
-    rbActive: new Uint8Array(N).map(() => (rng() < 0.8 ? 1 : 0)),
-    colActive: new Uint8Array(N).map(() => (rng() < 0.85 ? 1 : 0)),
-    shapeType: new Uint8Array(N).map(() => shapes[(rng() * 3) | 0]),
-    rbStatic: new Uint8Array(N).map(() => (rng() < 0.3 ? 1 : 0)),
-    friction: new Float32Array(N).map(() => (rng() < 0.2 ? -1 : rng())),
-    restitution: new Float32Array(N).map(() => rng()),
-    enableHitEvents: new Uint8Array(N).map(() => (rng() < 0.5 ? 1 : 0)),
-    linearDamping: new Float32Array(N).map(() => rng()),
-    angularDamping: new Float32Array(N).map(() => rng()),
-    rotation: f32(),
-    x: f32(),
-    y: f32(),
-    offsetX: f32(),
-    offsetY: f32(),
-    vx: f32(),
-    vy: f32(),
-    angularVelocity: f32(),
-    isTrigger: new Uint8Array(N).map(() => (rng() < 0.2 ? 1 : 0)),
-    collisionMask: new Uint32Array(N).map(() => (rng() * 0xffffffff) >>> 0),
-    collisionGroupIndex: new Int16Array(N).map(() => ((rng() - 0.5) * 20) | 0),
+  for (let i = 0; i < N; i++) {
+    RigidBody.active[i] = rng() < 0.8 ? 1 : 0;
+    Collider.active[i] = rng() < 0.85 ? 1 : 0;
+    Collider.shapeType[i] = shapes[(rng() * 3) | 0];
+    RigidBody.static[i] = rng() < 0.3 ? 1 : 0;
+    Collider.friction[i] = rng() < 0.2 ? -1 : rng();
+    Collider.restitution[i] = rng();
+    Collider.enableHitEvents[i] = rng() < 0.5 ? 1 : 0;
+    RigidBody.linearDamping[i] = rng();
+    RigidBody.angularDamping[i] = rng();
+    Transform.rotation[i] = spread();
+    Transform.x[i] = spread();
+    Transform.y[i] = spread();
+    Collider.offsetX[i] = spread();
+    Collider.offsetY[i] = spread();
+    RigidBody.vx[i] = spread();
+    RigidBody.vy[i] = spread();
+    RigidBody.angularVelocity[i] = spread();
+    Collider.isTrigger[i] = rng() < 0.2 ? 1 : 0;
+    Collider.collisionMask[i] = (rng() * 0xffffffff) >>> 0;
+    Collider.collisionGroupIndex[i] = ((rng() - 0.5) * 20) | 0;
     // A circle's radius, a polygon's skin (0 for some).
-    radius: new Float32Array(N).map(() => (rng() < 0.3 ? 0 : 1 + rng() * 30)),
-    width: new Float32Array(N).map(() => 1 + rng() * 60),
-    height: new Float32Array(N).map(() => 1 + rng() * 60),
-    polyCount: new Uint8Array(N).map(() => (rng() * (MAX_POLY_VERTS + 1)) | 0),
-    polyVertexX: new Float32Array(N * MAX_POLY_VERTS).map(() => (rng() - 0.5) * 80),
-    polyVertexY: new Float32Array(N * MAX_POLY_VERTS).map(() => (rng() - 0.5) * 80),
-    fixedRotation: new Uint8Array(N).map(() => (rng() < 0.3 ? 1 : 0)),
-    density: new Float32Array(N).map(() => rng() * 3),
-    category: new Uint32Array(N).map(() => 1 << ((rng() * 31) | 0)),
+    Collider.radius[i] = rng() < 0.3 ? 0 : 1 + rng() * 30;
+    Collider.width[i] = 1 + rng() * 60;
+    Collider.height[i] = 1 + rng() * 60;
+    Collider.polyCount[i] = (rng() * (MAX_POLY_VERTS + 1)) | 0;
+    for (let v = 0; v < MAX_POLY_VERTS; v++) {
+      Collider.polyVertexX[i * MAX_POLY_VERTS + v] = (rng() - 0.5) * 80;
+      Collider.polyVertexY[i * MAX_POLY_VERTS + v] = (rng() - 0.5) * 80;
+    }
+    RigidBody.fixedRotation[i] = rng() < 0.3 ? 1 : 0;
+    // A layer past 31 is category 1. A polygon's mass is left 0 (density 1): the area Box2D weighs a skinned polygon
+    // by is polygonSkinMass.wasm.test.js's.
+    Collider.collisionLayer[i] = (rng() * 34) | 0;
+    RigidBody.mass[i] = Collider.shapeType[i] === ShapeType.Polygon ? 0 : rng() * 3000;
     // DX-KINEMATIC (drawn last: the columns above keep their values).
-    rbKinematic: new Uint8Array(N).map(() => (rng() < 0.2 ? 1 : 0)),
-  };
-  return views;
+    RigidBody.kinematic[i] = rng() < 0.2 ? 1 : 0;
+  }
 }
 
-// The engine helpers the function calls, the same for both paths.
-const helpers = (views) => ({
-  isFixedRotation: (i) => views.fixedRotation[i] !== 0,
-  densityForEntity: (i) => views.density[i],
-  categoryBitsFor: (i) => views.category[i],
-  polygonSkin: (i) => (views.radius[i] > 0 ? views.radius[i] : 0),
-});
-
-/** The options createBodyForEntity built before E-91, passed to the options API. */
-function referenceCalls(views, i) {
-  const h = helpers(views);
-  const rb = views.rbActive[i] !== 0;
-  const col = views.colActive[i] !== 0;
-  const shape = views.shapeType[i] | 0;
-  const isStatic = !rb || views.rbStatic[i] !== 0 || shape === ShapeType.Chain;
-  const rawFriction = views.friction[i];
+/** The options createBodyForEntity built before E-91 from entity i's components, passed to the options API. */
+function referenceCalls(api, i) {
+  const rb = RigidBody.active[i] !== 0;
+  const col = Collider.active[i] !== 0;
+  const shape = Collider.shapeType[i] | 0;
+  const isStatic = !rb || RigidBody.static[i] !== 0 || shape === ShapeType.Chain;
+  const rawFriction = Collider.friction[i];
+  const fixedRotation = RigidBody.fixedRotation[i] !== 0;
+  const layer = Collider.collisionLayer[i];
+  // RigidBody.mass over the shape's area (1 without a mass).
+  const area = shape === ShapeType.Circle ? Math.PI * Collider.radius[i] * Collider.radius[i]
+    : shape === ShapeType.Box ? Collider.width[i] * Collider.height[i] : 0;
+  const mass = RigidBody.mass[i];
+  const moving = RigidBody.kinematic[i] !== 0 ? Box2dBodyType.KINEMATIC : Box2dBodyType.DYNAMIC;
   const opts = {
-    type: isStatic ? Box2dBodyType.STATIC : views.rbKinematic[i] !== 0 ? Box2dBodyType.KINEMATIC : Box2dBodyType.DYNAMIC,
-    x: views.x[i],
-    y: views.y[i],
-    angle: h.isFixedRotation(i) ? 0 : views.rotation[i],
-    offsetX: views.offsetX[i],
-    offsetY: views.offsetY[i],
-    density: h.densityForEntity(i, shape),
+    type: isStatic ? Box2dBodyType.STATIC : moving,
+    x: Transform.x[i],
+    y: Transform.y[i],
+    angle: fixedRotation ? 0 : Transform.rotation[i],
+    offsetX: Collider.offsetX[i],
+    offsetY: Collider.offsetY[i],
+    density: mass > 0 && area > 0 ? mass / area : 1,
     friction: rawFriction >= 0 ? rawFriction : 0,
-    restitution: views.restitution[i] || 0,
-    linearDamping: views.linearDamping[i] || 0,
-    angularDamping: views.angularDamping[i] || 0,
+    restitution: Collider.restitution[i] || 0,
+    linearDamping: RigidBody.linearDamping[i] || 0,
+    angularDamping: RigidBody.angularDamping[i] || 0,
     gravityScale: 1,
-    vx: views.vx[i],
-    vy: views.vy[i],
-    angularVelocity: views.angularVelocity[i],
-    isSensor: views.isTrigger[i] !== 0,
-    enableHitEvents: views.enableHitEvents[i] !== 0,
-    categoryBits: h.categoryBitsFor(i),
-    maskBits: views.collisionMask[i] >>> 0,
-    groupIndex: views.collisionGroupIndex[i] | 0,
-    fixedRotation: h.isFixedRotation(i),
+    vx: RigidBody.vx[i],
+    vy: RigidBody.vy[i],
+    angularVelocity: RigidBody.angularVelocity[i],
+    isSensor: Collider.isTrigger[i] !== 0,
+    enableHitEvents: Collider.enableHitEvents[i] !== 0,
+    categoryBits: layer <= 31 ? 1 << layer : 1,
+    maskBits: Collider.collisionMask[i] >>> 0,
+    groupIndex: Collider.collisionGroupIndex[i] | 0,
+    fixedRotation,
     entityIndex: i,
   };
-  if (rb && !col) return [optionApi.create(opts)];
+  if (rb && !col) return [api.create(opts)];
   if (!col) return [];
+  const radius = Collider.radius[i];
   // A circle without a radius makes no body (radius doubles as a polygon's skin, 0 for some here).
-  if (shape === ShapeType.Circle) return views.radius[i] > 0 ? [optionApi.createCircle({ ...opts, radius: views.radius[i] })] : [];
-  if (shape === ShapeType.Box) return [optionApi.createBox({ ...opts, hx: views.width[i] * 0.5, hy: views.height[i] * 0.5 })];
-  const count = views.polyCount[i] | 0;
+  if (shape === ShapeType.Circle) return radius > 0 ? [api.createCircle({ ...opts, radius })] : [];
+  if (shape === ShapeType.Box) {
+    return [api.createBox({ ...opts, hx: Collider.width[i] * 0.5, hy: Collider.height[i] * 0.5 })];
+  }
+  const count = Collider.polyCount[i] | 0;
   if (count < 3) return [];
   const verts = [];
-  for (let v = 0; v < count; v++) verts.push(views.polyVertexX[i * MAX_POLY_VERTS + v], views.polyVertexY[i * MAX_POLY_VERTS + v]);
-  return [optionApi.createPolygon({ ...opts, verts, radius: h.polygonSkin(i) })];
+  const base = i * MAX_POLY_VERTS;
+  for (let v = 0; v < count; v++) verts.push(Collider.polyVertexX[base + v], Collider.polyVertexY[base + v]);
+  return [api.createPolygon({ ...opts, verts, radius: radius > 0 ? radius : 0 })];
 }
 
-function directCalls(views, i) {
-  const { api, calls } = recordingApi();
-  const world = new api.PhysicsWorld(0, 0);
-  calls.length = 0;
-  const start = post.indexOf('  function createBodyForEntity(i) {');
-  const end = post.indexOf('  // sync-body-geometry-start');
-  assert.ok(start >= 0 && end > start, 'createBodyForEntity block missing in weedjsPost.js');
-  const h = helpers(views);
-  // The heap scratch: a pointer token, and the vertices it holds (float32, interleaved).
-  const SCRATCH = 4096;
-  let scratch = [];
-  const writePolygonToHeapScratch = (srcX, srcY, base, count) => {
-    scratch = [];
-    for (let v = 0; v < count; v++) scratch.push(srcX[base + v], srcY[base + v]);
-    scratch = Array.from(Float32Array.from(scratch));
-    return SCRATCH;
-  };
-  const make = new Function(
-    'views', 'ShapeType', 'Box2dBodyType', 'isFixedRotation', 'world', 'bodyCreators', 'multiShape',
-    'addAllFixtures', 'syncChain', 'densityForEntity', 'categoryBitsFor', 'MAX_POLY_VERTS', 'polygonSkin',
-    'writePolygonToHeapScratch',
-    `${post.slice(start, end)}\nreturn createBodyForEntity;`,
-  );
-  const createBodyForEntity = make(
-    views, ShapeType, Box2dBodyType, h.isFixedRotation, world, api.bodyCreators, new Uint8Array(N),
-    () => true, () => true, h.densityForEntity, h.categoryBitsFor, MAX_POLY_VERTS, h.polygonSkin,
-    writePolygonToHeapScratch,
-  );
-  createBodyForEntity(i);
-  return calls.map((call) => {
-    if (call[0] !== 'create_body_polygon') return call;
-    assert.equal(call[6], SCRATCH, 'the polygon reads the heap scratch');
-    const out = call.slice();
-    out[6] = scratch;
-    return out;
-  });
-}
-
-test('createBodyForEntity passes the wasm creators what the options API passed', () => {
+test('the physics worker passes the wasm creators what the options API passed', () => {
   const kinds = new Set();
   for (const seed of [1, 2, 3, 4]) {
-    const views = randomViews(seed);
-    for (let i = 0; i < N; i++) {
-      const want = referenceCalls(views, i);
-      const got = directCalls(views, i);
-      assert.deepEqual(got, want, `seed ${seed} entity ${i}`);
-      if (want[0]) kinds.add(want[0][0]);
+    let worldId = NaN;
+    const polygonVertices = new Map();
+    const w = bootBodySlotWorld(N, {
+      wrap: {
+        create_world: (exported) => (...args) => (worldId = exported(...args)),
+        // The vertices the pointer holds as the creator reads them (the entity is the second last argument).
+        create_body_polygon: (exported) => (...args) => {
+          const [, , , , , pointer, count] = args;
+          const at = pointer >> 2;
+          polygonVertices.set(args.at(-2), Array.from(w.context.Module.HEAPF32.subarray(at, at + count * 2)));
+          return exported(...args);
+        },
+      },
+    });
+    try {
+      for (let i = 0; i < N; i++) w.spawn(i, () => {});
+      writeRandomComponents(seed);
+      // Read before the step, which moves the bodies it makes.
+      const wanted = Array.from({ length: N }, (_, i) => referenceCalls(optionApi(worldId), i));
+      const since = w.wasmCalls.length;
+      w.step();
+      const made = new Map();
+      for (const call of w.wasmCalls.slice(since)) {
+        if (!CREATORS.includes(call[0])) continue;
+        const entity = call[0] === 'create_body_polygon' ? call.at(-2) : call.at(-1);
+        const got = call.slice();
+        if (call[0] === 'create_body_polygon') got[6] = polygonVertices.get(entity);
+        assert.ok(!made.has(entity), `seed ${seed}: entity ${entity} made once`);
+        made.set(entity, got);
+      }
+      for (let i = 0; i < N; i++) {
+        const want = wanted[i];
+        assert.deepEqual(made.has(i) ? [made.get(i)] : [], want, `seed ${seed} entity ${i}`);
+        if (want[0]) kinds.add(want[0][0]);
+      }
+    } finally {
+      w.release();
     }
   }
-  assert.deepEqual([...kinds].sort(), ['create_body', 'create_body_box', 'create_body_circle', 'create_body_polygon']);
+  assert.deepEqual([...kinds].sort(), CREATORS);
 });

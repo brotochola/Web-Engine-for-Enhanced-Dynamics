@@ -2,10 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { PixiCustomLayers } from '../../src/render/pixi/customLayers.js';
+import { bumpBodyGeneration } from '../../src/box2d/box2dBodySync.js';
+import { ShapeType } from '../../src/box2d/box2dConstants.js';
+import { Collider } from '../../src/components/collider.js';
+import { Transform } from '../../src/components/transform.js';
 import { POSE_SLOTS, POSE_SYNC, POSE_SYNC_BYTES, poseSlotOf } from '../../src/util/poseSlots.js';
+import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
 
 // E-491: the compute layers' pose snapshot copies only the slots below physics' body high-water (the pose sync's word
 // 4) and still holds, every frame, what a copy of every slot held: the slots past the high-water were never published.
+// The snapshot tests play physics' publish; the last test runs the physics worker whole for the high-water it writes.
 
 function makeWorld(n) {
   // The pose ring's slots (src/util/poseSlots.js).
@@ -141,24 +147,52 @@ test('without the high-water word (a sync buffer of four words) every slot is co
   assert.equal(layers._poseCopyBound, N);
 });
 
-test("physics' addDenseBody publishes one past the highest slot that ever held a body, and never lowers it", async () => {
-  const { readFileSync } = await import('node:fs');
-  const src = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-  const from = src.indexOf('  function addDenseBody(');
-  const to = src.indexOf('\n  }\n', from) + 4;
-  assert.ok(from > 0 && to > from);
-  const poseSync = new Int32Array(new SharedArrayBuffer(20));
-  // POSE_SYNC: weedjsPost.js imports it (poseSlots.js).
-  const make = new Function('poseSync', 'POSE_SYNC', `
-    let bodySlotHighWater = 0, denseCount = 0;
-    const densePositions = new Int32Array(64).fill(-1), denseList = new Int32Array(64);
-    ${src.slice(from, to)}
-    return addDenseBody;`);
-  const add = make(poseSync, POSE_SYNC);
-  add(3);
-  assert.equal(poseSync[4], 4);
-  add(40);
-  assert.equal(poseSync[4], 41);
-  add(7);
-  assert.equal(poseSync[4], 41);
+test("physics publishes one past the highest slot that ever held a body, and never lowers it", () => {
+  // The physics worker booted whole on the shipped WASM (physicsWorkerBodies.mjs), the scene's pose ring in Box2D's
+  // memory as a scene places it: a body made writes the pose sync's high-water before any publish holds it.
+  const n = 48;
+  const options = { physics: { gravity: { x: 0, y: 0 } } };
+  const w = bootPhysicsBodies(n, options, (worker) => {
+    const malloc = worker.fn('malloc');
+    options.posePublish = {
+      data: Array.from({ length: POSE_SLOTS }, () => worker.memory.buffer),
+      dataByte: Array.from({ length: POSE_SLOTS }, () => malloc(n * 16)),
+      sync: new SharedArrayBuffer(POSE_SYNC_BYTES),
+      capacity: n,
+    };
+    // What a scene before this one left: the boot starts the count again.
+    new Int32Array(options.posePublish.sync)[POSE_SYNC.HIGH_WATER] = 99;
+  });
+  try {
+    const poseSync = new Int32Array(options.posePublish.sync);
+    const highWater = () => Atomics.load(poseSync, POSE_SYNC.HIGH_WATER);
+    assert.equal(highWater(), 0);
+    const box = (e) => {
+      Transform.x[e] = 20 * e;
+      Collider.active[e] = 1;
+      Collider.shapeType[e] = ShapeType.Box;
+      Collider.width[e] = 4;
+      Collider.height[e] = 4;
+    };
+    w.spawn(3, box);
+    w.step();
+    assert.equal(highWater(), 4);
+    w.spawn(40, box);
+    w.step();
+    assert.equal(highWater(), 41);
+    w.spawn(7, box);
+    w.step();
+    assert.equal(highWater(), 41);
+    // Slot 40's body ends (a despawn), and the slot's next life makes another.
+    Transform.active[40] = 0;
+    Collider.active[40] = 0;
+    bumpBodyGeneration(40);
+    w.step();
+    assert.equal(highWater(), 41);
+    w.spawn(40, box);
+    w.step();
+    assert.equal(highWater(), 41);
+  } finally {
+    w.release();
+  }
 });
