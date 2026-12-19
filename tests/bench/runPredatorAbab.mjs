@@ -520,6 +520,17 @@ function sittingStamp(scene, opts, args, baseline, hypSide = null) {
 }
 
 /**
+ * The table row an --owner names. The Pixi worker's type is 'pixi' but its row is 'renderer', so `--owner pixi` (this
+ * file's own example) matched no row: the owner's regressions passed as noise and it could earn no KEPT.
+ * @param {string|null} owner
+ */
+export function ownerRow(owner) {
+  if (owner == null) return null;
+  const kind = workerKind(String(owner));
+  return kind === 'pixi' ? 'renderer' : kind;
+}
+
+/**
  * Recompute a written sitting's verdict from its own recorded inputs: the
  * top-level owner and the probe's metric, as the runner writes them. One
  * function for --decide-only and readjudicateAbab, which used to read
@@ -528,7 +539,7 @@ function sittingStamp(scene, opts, args, baseline, hypSide = null) {
 export function redecide(summary, owner = null, limits = null) {
   return decideAbab(
     summary.pairs,
-    owner ?? summary.owner ?? summary.decision?.owner ?? null,
+    ownerRow(owner ?? summary.owner ?? summary.decision?.owner ?? null),
     summary.probe?.metric ?? summary.decision?.metric ?? null,
     limits,
   );
@@ -941,7 +952,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   const rawOverrides = process.argv.flatMap((a, i, all) => (a === '--override' && all[i + 1] ? [all[i + 1]] : []));
   const name = String(args.name || 'hyp');
-  const owner = args.owner ? workerKind(String(args.owner)) : null;
+  const owner = args.owner ? ownerRow(args.owner) : null;
   const nPairs = Number(args.pairs ?? 4);
   const opts = {
     // --headless: no window (Chrome's headless mode draws on the GPU here: a GTX 1650 through D3D11 at 60 fps,
