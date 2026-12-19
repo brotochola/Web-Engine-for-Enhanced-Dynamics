@@ -9,7 +9,7 @@
 // neighbour pixels: fwidth and the derivatives have none to differ from.
 import assert from 'node:assert/strict';
 
-import { MatrixData, ScalarData, TypedData, WgslDebug, WgslExec, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
+import { MatrixData, ScalarData, TypedData, VectorData, WgslDebug, WgslExec, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
 
 // N-699: wgsl_reflect 1.6.0 gives a bool no size in a struct (bool is not host-shareable, and its size table has none), so a
 // struct with a bool member (spriteIndexed.js WeedCast) laid its next member over it; and a scalar member it reads stays a
@@ -24,12 +24,28 @@ TypedData.prototype.getSubData = function scalarMember(exec, postfix, context) {
   return View ? new ScalarData(new View(out.buffer, out.offset, 1), out.typeInfo) : out;
 };
 
+// N-699: wgsl_reflect 1.6.0 builds an entry's vec2<u32> or vec4<i32> input over an f32 array (it reads the template's name,
+// vec2, as a float vector), so a word past 2^24 lost its low bits (a root's clock word, a float's bits). Such an input
+// keeps the integers it was given here.
+const makeStageValue = WgslDebug.prototype._makeStageValue;
+WgslDebug.prototype._makeStageValue = function exactIntegerInput(type, value) {
+  const out = makeStageValue.call(this, type, value);
+  const name = type?.getTypeName?.() ?? '';
+  const View = /^vec\du$/.test(name) ? Uint32Array : /^vec\di$/.test(name) ? Int32Array : null;
+  if (!View || !(out instanceof VectorData) || !(out.data instanceof Float32Array) || typeof value === 'number') return out;
+  const given = Array.from(value);
+  out.data = View.from(out.data, (v, i) => (i < given.length ? given[i] : v));
+  return out;
+};
+
 // N-699: wgsl_reflect 1.6.0 writes a matrix times a matrix out row by row, so the product it gives is the true one's
 // transpose (a camera times a place ran wrong; a matrix times a vector is right). The product is laid out again here,
-// column by column, as WGSL has it: the operator's two operands are caught as the interpreter evaluates them.
+// column by column, as WGSL has it: the operator's two operands are caught as the interpreter evaluates them. And it
+// shifts right as JS's >> does, typed as the wider operand: a u32's sign bit came in (0x80000000u >> 16u gave 0xffff8000u)
+// and an i32 shifted by a u32 came back a u32 (-3 a large one): the shift is redone here as WGSL has it.
 const evalBinaryOp = WgslExec.prototype._evalBinaryOpValue;
 WgslExec.prototype._evalBinaryOpValue = function evalBinaryOpByColumns(node, context) {
-  if (node.operator !== '*') return evalBinaryOp.call(this, node, context);
+  if (node.operator !== '*' && node.operator !== '>>') return evalBinaryOp.call(this, node, context);
   const operands = [];
   const own = Object.prototype.hasOwnProperty.call(this, 'evalExpression');
   const evaluate = this.evalExpression;
@@ -45,6 +61,7 @@ WgslExec.prototype._evalBinaryOpValue = function evalBinaryOpByColumns(node, con
     if (own) this.evalExpression = evaluate;
     else delete this.evalExpression;
   }
+  if (node.operator === '>>') return shiftRight(this, out, operands);
   // A matrix operand is a MatrixData, or a buffer's view of one (a uniform's member).
   const isMatrix = (v) => v?.typeInfo?.getTypeName().startsWith('mat');
   if (!(out instanceof MatrixData) || operands.length !== 2 || !operands.every(isMatrix)) return out;
@@ -54,6 +71,22 @@ WgslExec.prototype._evalBinaryOpValue = function evalBinaryOpByColumns(node, con
   out.data = byColumns;
   return out;
 };
+
+/**
+ * A right shift as WGSL has it, from the operands it was given: a u32's (or vecN<u32>'s) with zeros in, an i32's with its
+ * sign, typed as its left operand (the interpreter types i32 >> u32 as a u32, which wrapped a negative into a large one).
+ */
+function shiftRight(exec, out, operands) {
+  const [left, right] = operands;
+  const type = operands.length === 2 ? left?.typeInfo?.getTypeName() : '';
+  const unsigned = type === 'u32' || /^vec\du$/.test(type);
+  if (!unsigned && type !== 'i32' && !/^vec\di$/.test(type)) return out;
+  const values = Array.from(left.data, (v, i) => {
+    const by = right.data[Math.min(i, right.data.length - 1)] & 31;
+    return unsigned ? (v >>> 0) >>> by : (v | 0) >> by;
+  });
+  return type.startsWith('vec') ? exec._makeCwiseData(values, left.typeInfo) : new ScalarData(values[0], left.typeInfo);
+}
 
 /** A type as WGSL writes it: `vec2<f32>`, `array<vec4<u32>>`, `TileUniforms`. */
 export function wgslTypeName(type) {
@@ -107,6 +140,24 @@ export function wgslResources(source) {
     out[v.name] = { at: `${v.group}:${v.binding}`, type: wgslTypeName(v.type), access: v.access ?? '' };
   }
   return out;
+}
+
+/**
+ * The text of the named structs and functions of a WGSL module, in the order given (one before what uses it): a test runs
+ * a few functions of a large program without parsing the rest.
+ */
+export function wgslPart(source, names) {
+  return names.map((name) => {
+    const head = new RegExp(`(^|\\n)(struct ${name} \\{|fn ${name}\\()`).exec(source);
+    assert.ok(head, `the WGSL has a struct or function ${name}`);
+    const from = head.index + head[1].length;
+    let depth = 0;
+    for (let i = source.indexOf('{', from); i < source.length; i++) {
+      if (source[i] === '{') depth++;
+      else if (source[i] === '}' && --depth === 0) return source.slice(from, i + 1);
+    }
+    throw new Error(`wgslPart: ${name} has no end`);
+  }).join('\n') + '\n';
 }
 
 /** A struct's members by name: { offset, size, type }, as a uniform or storage buffer lays them out. */

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
-import { runWgsl, wgslTexture } from '../helpers/wgslRun.mjs';
+import { runWgsl, wgslPart, wgslTexture } from '../helpers/wgslRun.mjs';
 import { frameTable, spritePixelRun, spriteVertexRun, wgslCall, withCpuFwidth } from '../helpers/spriteRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -91,4 +91,20 @@ test('a struct with bool members keeps each member apart, and its scalars read a
   assert.deepEqual([call('branch(S(true, 1.0, 0u))'), call('branch(S(false, 1.0, 0u))')], [2, 1]);
   assert.equal(call('written(a.y)'), 100 + 20 + 5 + 2, 'a member written; a copy of one is its own');
   assert.equal(call('written(5.0)'), 5 + 5 + 2);
+});
+
+test('a right shift runs as WGSL has it: a u32\'s with zeros in, an i32\'s with its sign', () => {
+  const src = 'fn weedShift(w: vec2<u32>) -> vec4<f32> {\n  let v = vec2<u32>(w.x, 7u) >> vec2<u32>(16u, 1u);\n' +
+    '  return vec4<f32>(f32(w.x >> 16u), f32(bitcast<i32>(w.y << 16u) >> 16u), f32(v.x), f32(bitcast<i32>(w.y) >> 28u));\n}\n';
+  // 0x80000000 >> 16 is 0x8000 (32768), not 0xffff8000; 0xfffd in a low half is -3; 0xb5040001 >> 28 as an i32 is -5.
+  assert.deepEqual(wgslCall(src, 'weedShift(w)', { w: { u32: [0x80000000, 0xb504fffd] } }), [32768, -3, 32768, -5]);
+});
+
+test('an integer vector input keeps every bit (a word past 2^24), and wgslPart runs a function of a larger module', () => {
+  const src = 'struct WeedPair {\n  a: u32,\n  b: u32,\n}\nfn weedLow(p: WeedPair) -> u32 { return p.a & 0xffffu; }\n' +
+    'fn weedUnused() -> f32 { return undefinedName; }\n';
+  const part = wgslPart(src, ['WeedPair', 'weedLow']);
+  assert.ok(!part.includes('weedUnused'));
+  assert.equal(wgslCall(part, 'weedLow(WeedPair(w.x, w.y))', { w: { u32: [0xfffd0003, 0xffffffff] } }, { returns: 'u32' }), 3);
+  assert.throws(() => wgslPart(src, ['weedNone']), /weedNone/);
 });
