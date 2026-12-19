@@ -163,6 +163,7 @@ function report(results, { knob, top }) {
 
 async function main() {
   const opts = { ...DEFAULTS, ...parseArgs() };
+  if (opts.json === true) throw new Error('--json takes the file to write: --json out.json');
   if (opts.one) {
     const r = await blockOf({ scene: opts.scene, sceneExport: opts['scene-export'], query: opts.one === true ? '' : String(opts.one), maxTexture: +opts['max-texture'] });
     process.stdout.write(`${JSON.stringify(r)}\n`);
