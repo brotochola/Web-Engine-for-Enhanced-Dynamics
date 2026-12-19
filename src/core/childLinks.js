@@ -1,4 +1,4 @@
-// DX-PARENT / DX-PARENTTREE, N-703: Transform.parent's entity trees, posed where their parents are.
+// DX-PARENT / DX-PARENTTREE, N-711: Transform.parent's entity trees, posed where their parents are.
 //
 // A child goes where its parent is: parent.xy + rotate(parent.rotation, local.xy), turned by parent.rotation +
 // localRotation, its height its parent's plus localZ. Logic does it, at the end of each of its frames (the last logic

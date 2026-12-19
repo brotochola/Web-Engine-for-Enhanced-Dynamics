@@ -5,7 +5,7 @@
  *
  * The hull is moved by Transform from its tick (no RigidBody unless ?body=1); the turret is its child (transform.parent,
  * local (0, 0)), zIndex 1, so it is drawn over the hull whatever their sort lines; Y-sort on, zoom 2, nearest sampling, as
- * the demo has them. Physics is on with no gravity, unless ?physics=0 (no Box2D at all; before N-703 a transform.parent
+ * the demo has them. Physics is on with no gravity, unless ?physics=0 (no Box2D at all; before N-711 a transform.parent
  * link was refused there, so the turret stayed where it spawned).
  *
  * What should hold in every drawn frame: the turret stands where its hull is drawn (offset (0, 0)), the followed hull

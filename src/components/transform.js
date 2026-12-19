@@ -8,7 +8,7 @@
 // DX-PARENT / DX-PARENTTREE (Transform.parent): an entity follows another, as a car's lights follow the car, and
 // children have children to any depth (a tank, its turret, the turret's cannon). Any entity can be a parent, with a
 // body or without one (a pivot, a group), in a scene with physics or without. Logic composes the tree at the end of each
-// frame, parents before children (N-703: src/core/childLinks.js): it puts each body-less child at
+// frame, parents before children (N-711: src/core/childLinks.js): it puts each body-less child at
 // parent.xy + rotate(parent.rotation, local.xy), turned by parent.rotation + localRotation; a child with a kinematic
 // body (DX-KINEMATIC) is driven there by physics, by velocity before its step, so its contacts push what it meets.
 // Pre-render draws each child from where its parent is drawn. After the columns, Transform's block holds the link

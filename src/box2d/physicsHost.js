@@ -484,7 +484,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
         }
         : null,
       bodySync: state.bodySyncViews,
-      // DX-PARENT: the link columns weedjsPost's kinematic children's drive reads (N-703: logic composes the trees).
+      // DX-PARENT: the link columns weedjsPost's kinematic children's drive reads (N-711: logic composes the trees).
       links: state.transformLinks
         ? {
           words: state.transformLinks.words,

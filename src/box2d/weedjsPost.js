@@ -607,7 +607,7 @@ export function createWeedjsPost(Module) {
   }
 
   // child-links-start (tests/node/transformParent.test.js runs this block as shipped)
-  // DX-KINEMATIC, N-703: physics composes no child: logic poses the entity trees at the end of its frame, with physics
+  // DX-KINEMATIC, N-711: physics composes no child: logic poses the entity trees at the end of its frame, with physics
   // or without (src/core/childLinks.js), and pre-render draws each child from its parent's drawn pose. What is left
   // here is Box2D's: a child with a kinematic body is driven before the step (driveKinematicChildren) with the velocity
   // that takes it, by the end of the frame's steps, to where its parent will be then (a body parent's pose moved on by
@@ -3795,7 +3795,7 @@ export function createWeedjsPost(Module) {
    * step does around stepping, with no step: the bodies, commands and joints synced, then the queries answered. When
    * any of them changed something, the previous pose (nothing moves while paused), the pose and the moved list go out.
    * The moved list holds the teleports only: no body moved by itself. With a kinematic child they go out on every paused
-   * frame: its parent may be a body-less one that logic moved (N-703: logic poses every other child, paused or not).
+   * frame: its parent may be a body-less one that logic moved (N-711: logic poses every other child, paused or not).
    * @param {number} [markLimit] N-701: as weedjsDoStep's (the commands of a logic frame too new wait)
    * @returns {number} the body changes, commands and joint changes made
    */

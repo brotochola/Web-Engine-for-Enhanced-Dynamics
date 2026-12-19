@@ -62,7 +62,7 @@ function loop(stop, turn) {
 }
 
 /**
- * ChildLinks.publish as shipped (src/core/childLinks.js: logic publishes the list since N-703; until then physics did,
+ * ChildLinks.publish as shipped (src/core/childLinks.js: logic publishes the list since N-711; until then physics did,
  * from a closure whose text this case had to copy). Returns publish(list, queued, count): `entries` is the most the list
  * holds, each of them a body-less child.
  */

@@ -33,7 +33,7 @@ import { bindPhysicsComponents } from '../../src/box2d/physicsHost.js';
 import { ChildLinks, CHILD_KINEMATIC, CHILD_OTHER_BODY } from '../../src/core/childLinks.js';
 
 // DX-PARENT / DX-PARENTTREE (Transform.parent): an entity follows another (a car's lights follow the car), in trees of
-// any depth, with a body or without one, with physics or without. N-703: logic writes each body-less child's pose at the
+// any depth, with a body or without one, with physics or without. N-711: logic writes each body-less child's pose at the
 // end of its frame, parents before children (the real logic worker's afterUpdate and _composeChildren, on
 // src/core/childLinks.js); it finds the children whose parent despawned (the parent's life moved) and queues them, and
 // their own children, for logic0, which despawns them (_drainOrphanedChildren). Physics drives a kinematic child by
@@ -109,7 +109,7 @@ function physicsChildLinks(views) {
 const logic = await loadWorker('logicWorker.js', 'logicWorker');
 const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
 
-/** The end of a logic frame (the real afterUpdate): N-703, the children posed, the orphans queued, the list published. */
+/** The end of a logic frame (the real afterUpdate): N-711, the children posed, the orphans queued, the list published. */
 function logicFrameEnd() {
   logic.afterUpdate();
 }
@@ -626,7 +626,7 @@ test('the warnings, once each: a child with a static body, a write to a child; w
   } finally {
     Box2d.physicsWorkerAbsent = false;
   }
-  // N-703: logic poses the trees, with physics or without.
+  // N-711: logic poses the trees, with physics or without.
   assert.equal(warnings.length, 0, 'physics off: nothing said');
   assert.equal(light.transform.parent, car.index, 'linked');
   assert.equal(Atomics.load(Transform.links, LINK_COUNT), 1, 'the light linked, the crate not');
@@ -1157,7 +1157,7 @@ test('at a time scale of 0 the children of a body-less parent still follow it, a
   const sign = Sign.spawn({ x: 100, y: 100 });
   const lamp = Light.spawn({ parent: sign, localX: 10 });
   logicFrameEnd();
-  // A hitstop: logic still ends its frames (N-703: it poses the tree), and Box2D has nothing to sync (no body, no
+  // A hitstop: logic still ends its frames (N-711: it poses the tree), and Box2D has nothing to sync (no body, no
   // kinematic child).
   sign.x = 300;
   assert.equal(physics.weedjsSyncPaused(), 0, "physics' paused frame has nothing to do");

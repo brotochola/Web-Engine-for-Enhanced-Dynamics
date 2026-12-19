@@ -203,7 +203,7 @@ const TICK_ARGS = [null, null, null];
 
 // E-282: the contact pair table (LogicWorker._pairFind). An empty row has min = PAIR_EMPTY; a lookup that finds
 // nothing returns NO_PAIR, a Smi under 31-bit Smis below every foreign value -(slot + 1).
-/** N-703: a body column a scene does not have (no RigidBody or Collider registered): read as 0. */
+/** N-711: a body column a scene does not have (no RigidBody or Collider registered): read as 0. */
 const EMPTY_BYTES = new Uint8Array(0);
 const PAIR_EMPTY = -1;
 const NO_PAIR = -0x40000000;
@@ -313,7 +313,7 @@ class LogicWorker extends AbstractWorker {
 
     // Multi-worker coordination
     this.totalLogicWorkers = 1; // Total number of logic workers
-    // N-703: the entity trees this worker poses when it is the last to finish a frame's ticks (_composeChildren).
+    // N-711: the entity trees this worker poses when it is the last to finish a frame's ticks (_composeChildren).
     this._childLinks = new ChildLinks();
     // N-701: the logic frames' capture pre-render draws from (logicCapture.js; null without the collect's regions), where
     // Transform's columns it copies are in that memory (none: no capture), and the columns those were read from.
@@ -1429,7 +1429,7 @@ class LogicWorker extends AbstractWorker {
   }
 
   afterUpdate() {
-    // N-703: the children where their parents are, by the last logic worker to finish this frame's ticks, before the
+    // N-711: the children where their parents are, by the last logic worker to finish this frame's ticks, before the
     // frame is out (the chain's add below: spatial and the frame's readers find them written). N-701: then the frame's
     // poses and camera into the capture pre-render draws from.
     if (this.totalLogicWorkers === 1 || this._lastToFinishTicks()) {
@@ -4378,7 +4378,7 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * N-703: whether this worker's frame is the last of its logic frame to end its ticks (the link words' count of frames
+   * N-711: whether this worker's frame is the last of its logic frame to end its ticks (the link words' count of frames
    * ended, one add per worker per frame). Two such workers never compose at once: the next frame's last add waits for
    * every worker's next frame, this one's too, which composes first.
    */
@@ -4388,7 +4388,7 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * N-703 (DX-PARENT, DX-PARENTTREE): every body-less child where its parent is, every child's height, the orphans
+   * N-711 (DX-PARENT, DX-PARENTTREE): every body-less child where its parent is, every child's height, the orphans
    * queued for logic0 and the child list published for pre-render (src/core/childLinks.js), at the end of a logic frame,
    * with physics or without. With no link ever made, one shared word read. Allocates nothing past the first link.
    */
@@ -4439,7 +4439,7 @@ class LogicWorker extends AbstractWorker {
     this._captureSources = sources !== null ? sources : new Int32Array(0);
   }
 
-  /** N-703: this worker's ChildLinks on Transform's link region and the body columns a child's kind is read from. */
+  /** N-711: this worker's ChildLinks on Transform's link region and the body columns a child's kind is read from. */
   _bindChildLinks() {
     const links = this._childLinks;
     const n = Transform.parent.length;
@@ -4464,7 +4464,7 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * DX-PARENT (logic0): despawn the children the child walk queued as orphans (their parent despawned, or its slot
-   * holds another entity now; N-703: logic's walk, physics' before), each checked again here: one relinked, despawned or
+   * holds another entity now; N-711: logic's walk, physics' before), each checked again here: one relinked, despawned or
    * remade since is left alone, and the walk is told to read the links again. With nothing queued, two plain reads. Returns the children despawned.
    */
   _drainOrphanedChildren() {

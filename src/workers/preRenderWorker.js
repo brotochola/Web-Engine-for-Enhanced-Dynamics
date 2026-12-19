@@ -470,7 +470,7 @@ class PreRenderWorker extends AbstractWorker {
 
         // Physics pose publish latch (mirror renderQueueSync)
         this._rbActive = null;
-        // DX-PARENT: the children logic publishes (Transform.childList; N-703), composed each frame from their parent's
+        // DX-PARENT: the children logic publishes (Transform.childList; N-711), composed each frame from their parent's
         // drawn pose (_composeChildren): 1 where _displayPose gives that pose (sized at init), and, made with the first
         // child, [x, y, rotC, rotS] per entity, [localRotation, its cos, its sin] per entity, and this frame's children.
         this._childMark = new Uint8Array(0);
@@ -2619,7 +2619,7 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * DX-PARENT: each child logic publishes (Transform.childList, read under its seqlock; N-703) composed from its
+     * DX-PARENT: each child logic publishes (Transform.childList, read under its seqlock; N-711) composed from its
      * parent's drawn pose (_displayPose: the latched pose, interpolated under preRender.interpolation) in a pass of its
      * own, so _displayPose gives a child that pose rather than its live Transform, which logic composed from the
      * parent's pose at the end of its frame. With no link, a word read. A list logic rewrites meanwhile: the children are
@@ -2693,7 +2693,7 @@ class PreRenderWorker extends AbstractWorker {
      * N-700. Each body-less child _composeChildren marked, its row of the main collector moved to where its parent's row
      * was collected (_drawnPose; a parent this frame does not draw, its display pose), after the sprite collect. The
      * collect kernel draws a child at its live Transform, composed elsewhere from the parent's live pose (by physics
-     * after its step until N-703, by logic at the end of its frame since): not the pose the collect read a body-less
+     * after its step until N-711, by logic at the end of its frame since): not the pose the collect read a body-less
      * parent at, nor the latched or interpolated pose a body is drawn at, so a moving child stood a frame off its parent. In the list's order, a parent before its children:
      * a grandchild follows its parent's new row. _childPose takes the pose too, for what is drawn with a child later (its
      * halo, its decorations, an Adobe root). A row it changes clears _collectSame; at rest the two agree to the bit (the

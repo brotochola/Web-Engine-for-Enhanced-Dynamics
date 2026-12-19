@@ -2,7 +2,7 @@
  * DX-PARENTTREE + DX-KINEMATIC on the shipped Box2D WASM: a child with its own collider (a kinematic body) follows its
  * parent. weedjsPost.js's child-links block runs as shipped on real bodies: before each step it gives the child the
  * velocity that takes it to where its parent will be, so it stays at its offset as the parent moves and turns, and it
- * pushes the dynamic bodies in its way; logic's child walk (src/core/childLinks.js, N-703) writes a body-less grandchild
+ * pushes the dynamic bodies in its way; logic's child walk (src/core/childLinks.js, N-711) writes a body-less grandchild
  * where the child got to. A teleport of the parent places the child there at once. Not a speed claim.
  */
 import test from 'node:test';

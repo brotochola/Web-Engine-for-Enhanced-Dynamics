@@ -391,7 +391,7 @@ function applySpawnLayers(i, has, spawnConfig) {
 // ═══════════════════════════════════════════════════════════════════════════
 // DX-PARENT / DX-PARENTTREE: Transform.parent, entity trees of any depth. What may link, the warnings (they name the
 // class), the loop check. The mechanics (columns, words, lives) are Transform's; logic composes the tree at the end of
-// each frame, with physics or without, and finds the orphans, which logic0 despawns (N-703: src/core/childLinks.js,
+// each frame, with physics or without, and finds the orphans, which logic0 despawns (N-711: src/core/childLinks.js,
 // LogicWorker._composeChildren; childOrphaned); physics drives a kinematic child by velocity before its step.
 // ═══════════════════════════════════════════════════════════════════════════
 

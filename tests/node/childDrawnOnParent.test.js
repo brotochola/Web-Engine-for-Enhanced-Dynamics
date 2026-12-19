@@ -10,7 +10,7 @@ import { entityIdNone } from '../../src/util/entityIdWidth.js';
 
 // N-700: a body-less child (the APC demo's turret on its hull) is drawn where its parent's row was collected this frame,
 // through the sprite collect kernel, not at its own Transform. That Transform is composed elsewhere from the parent's
-// pose at that moment (by physics after its step until N-703, by logic at the end of its frame since); logic and physics
+// pose at that moment (by physics after its step until N-711, by logic at the end of its frame since); logic and physics
 // run beside pre-render's frame (E-661), so a body-less parent the collect reads after logic's next tick stood a tick
 // ahead of its child: the turret shook on the moving hull.
 // The worker runs as shipped (workerHarness), its kernel on the harness's memory (preRenderCollectKernel.mjs).
