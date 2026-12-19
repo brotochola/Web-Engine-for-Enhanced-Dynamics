@@ -902,6 +902,8 @@ export class InstancedSpriteBatch {
     this.pieceFrameRows = 0;
     const labelName = label || 'instanced-sprites';
     this._label = labelName;
+    /** Whether destroy let go of the batch's GPU resources (it draws no more). */
+    this.destroyed = false;
     // _packRefused said its reason.
     this._packRefusedWarned = false;
     // DX-GBUF: a gbuf buffer a ring slot, each row geometry over that slot's.
@@ -2933,6 +2935,38 @@ export class InstancedSpriteBatch {
     const out = this.shader !== null ? [{ shader: this.shader, geometry: this.ring.geometries[0] }] : [];
     if (this._rowShader !== null) out.push({ shader: this._rowShader, geometry: this.ring.rowGeometries[0] });
     return out;
+  }
+
+  /**
+   * The batch let go of (the scene or its layer gone), once: its meshes and hosts off the stage, the shaders of its
+   * programs (the colour ones, their twins, the light's passes', the casters' keyed rows'), the opaque pass, the ring's
+   * buffers and geometries, the G-buffer words' buffers, the casters' records, its own statics and poses on the GPU. What
+   * it was given stays (the atlas, the LUT, the maps and clip tables, the decorations' copy, the programs Pixi caches),
+   * and so does what a follower reads of its owner's (the statics; the glows' poses). The batch draws no more.
+   */
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.mesh.destroy();
+    if (this.edgeMesh !== null) this.edgeMesh.destroy();
+    if (this.vdepthMesh !== null) this.vdepthMesh.destroy();
+    if (this.markHost !== null) this.markHost.destroy({ children: true });
+    if (this.placeMark !== null) this.placeMark.destroy();
+    for (let k = 0; k < this._aux.length; k++) {
+      const meshes = this._aux[k].meshes;
+      for (let i = 0; i < meshes.length; i++) meshes[i].destroy();
+    }
+    for (let i = 0; i < this._gbufHosts.length; i++) this._gbufHosts[i].host.destroy({ children: true });
+    for (let i = 0; i < this._unshadedPasses.length; i++) this._unshadedPasses[i].host.destroy({ children: true });
+    const shaders = [this.shader, this._rowShader, this._edgeRowShader, this._vdepthRowShader, this._markRowShader,
+      ...this._keyedRowsShaders, ...this._auxShaders()];
+    for (let i = 0; i < shaders.length; i++) if (shaders[i] !== null) shaders[i].destroy();
+    this.opaque.destroy();
+    this.ring.destroy();
+    if (this._gbufBuffers !== null) for (let r = 0; r < this._gbufBuffers.length; r++) this._gbufBuffers[r].destroy();
+    if (this._casterWaysSource !== null) this._casterWaysSource.destroy();
+    this.keyedStatics.destroy();
+    if (!this._keyPosesShared) this.poses.destroy();
   }
 
   /**

@@ -4948,7 +4948,21 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this.decalLandings.destroy();
     this.decalStamps.destroy();
     this.decalPages.destroy();
+    this._destroySpriteBatches();
     if (app !== null) app.destroy(false, { children: true });
+  }
+
+  /**
+   * The sprite batches let go of (their streams, statics and poses on the GPU), while the renderer that made them is
+   * there: the custom layers', the glows', then the entities' (whose statics and poses the others read).
+   */
+  _destroySpriteBatches() {
+    const layers = this.customLayers.list;
+    for (let i = 0; i < layers.length; i++) {
+      if (layers[i].batch !== null) layers[i].batch.destroy();
+    }
+    if (this.entitiesGlowBatch !== null) this.entitiesGlowBatch.destroy();
+    if (this.entitiesBatch !== null) this.entitiesBatch.destroy();
   }
 
   createCastedShadowsSystem(data) {

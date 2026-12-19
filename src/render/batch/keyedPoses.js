@@ -114,6 +114,11 @@ export class KeyedPoses {
     }
   }
 
+  /** The pose texture or buffer let go of (the batch's destroy; a follower that reads its owner's poses calls none). */
+  destroy() {
+    if (this.source !== null) this.source.destroy();
+  }
+
   /**
    * E-201: the queue's pose columns for its first `rows` rows into the pose texture: each column copied whole into its
    * block, DX-WORLD3D 1b each row's lift (z times `lift`, as keyed_pose_diff writes it) into the fifth, then the texture

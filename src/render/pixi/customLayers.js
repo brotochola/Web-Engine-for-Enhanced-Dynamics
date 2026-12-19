@@ -128,6 +128,8 @@ export class PixiCustomLayers {
     this.worker.particleLayers.destroyAll();
     for (let i = 0; i < prev.length; i++) {
       const old = prev[i];
+      // The layer's sprite batch: its streams and poses on the GPU (the entities' statics it reads stay).
+      if (old && old.batch) old.batch.destroy();
       // E-504: the paint mesh shares the stage mesh's geometry and shader, which the stage mesh's destroy takes.
       if (old && old.worldPaintMesh) old.worldPaintMesh.destroy(false);
       // DX-FLOORNORMALS: its normals off the floor normal target (on the stage mesh's geometry, which that destroy takes).
