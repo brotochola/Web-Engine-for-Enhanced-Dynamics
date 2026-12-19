@@ -226,7 +226,7 @@ export const CAPACITY_SCENES = catalog({
     path: '/tests/bench/stressScenes/lpcCrowdScene.js',
     exportName: 'LpcCrowdScene',
     knob: 'characters',
-    min: 500, max: 200000, start: 20000, step: 500,
+    min: 500, max: 400000, start: 20000, step: 500,
     query: 'variety=8',
     entitiesNote: 'characters',
   },
