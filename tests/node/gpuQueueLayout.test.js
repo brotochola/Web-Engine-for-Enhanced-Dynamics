@@ -264,6 +264,23 @@ test('E-162: caps.indexedSprites makes room for an indexed frame in the sprite r
   }
 });
 
+test('E-678: where Pixi packs (pixiPacks), the regions only pre-render\'s pack writes hold nothing; the light caps stay', () => {
+  const lighting = { enabled: true, shadows: true, maxLights: 4, maxShadowCastingLights: 2 };
+  const pixi = gpuQueueCaps(5000, lighting, false, false, true);
+  const pre = gpuQueueCaps(5000, lighting);
+  assert.equal(pre.maxPacked, 5000);
+  assert.equal(pixi.maxPacked, 0);
+  assert.equal(pixi.maxSprites, 5000);
+  assert.equal(pixi.maxSun, pre.maxSun);
+  assert.equal(pixi.maxStamp, pre.maxStamp);
+  assert.equal(computeGpuQueueBufferSize(pixi), GPU_HEADER_INTS * 4, 'the header alone');
+  const v = createGpuQueueViews(new ArrayBuffer(computeGpuQueueBufferSize(pixi)), pixi);
+  for (const r of ['sprites', 'spritePose', 'spriteStatic', 'spriteSlots', 'spriteRowStatics', 'glow', 'spriteGbuf', 'spriteIxUpdates']) {
+    assert.equal(v[r].length, 0, r);
+  }
+  assert.equal(v.byteLength, GPU_HEADER_INTS * 4);
+});
+
 test('E-162: the header carries an indexed frame\'s rows and slot pairs\' generation, and a cleared header none', () => {
   const caps = gpuQueueCaps(8, null, true);
   const views = createGpuQueueViews(new ArrayBuffer(computeGpuQueueBufferSize(caps)), caps);

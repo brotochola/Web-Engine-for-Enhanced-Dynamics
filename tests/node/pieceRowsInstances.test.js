@@ -4,8 +4,9 @@
 // regions of the sprite instances (Pixi's entity batch and its keyed table's slots, poses and updates, the GPU queue's
 // sprites) take the characters' layers too. The rows used to count the layers as well: every region by queue row was as
 // big as the instances, about 16 times what lpcCrowdScene's characters need, and its engine block passed Box2D's 2 GB
-// at 179 000 characters. Checked on a scene's real layout, on Pixi's entity batch made from it, and on lpcCrowdScene's
-// block (tests/bench/engineBlockSizes.mjs).
+// at 179 000 characters. And the GPU queue's instances (with its glow rows and G-buffer words) are only where
+// pre-render's keyed pack writes them: where Pixi packs, in rows of its own, the queue holds none. Checked on a scene's
+// real layout, on Pixi's entity batch made from it, and on lpcCrowdScene's block (tests/bench/engineBlockSizes.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -21,7 +22,9 @@ import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { lpcPieceAsset } from '../../src/core/animationClips.js';
 import { Query } from '../../src/core/query.js';
 import { createViews, computeBufferSize } from '../../src/render/renderQueueLayout.js';
-import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
+import {
+  GPU_HEADER_INTS, computeGpuQueueBufferSize, createGpuQueueViews, gpuIndexedStaticRows, gpuQueueCaps,
+} from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_CHANGED } from '../../src/render/gpuPackClient.js';
 import { ROW_LAYER_SHIFT, poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
@@ -57,8 +60,11 @@ function layersOf(asset) {
   return most;
 }
 
-/** A scene of CHARACTERS .lpc characters and PROPS sprites, its queue sized automatically, Pixi packing keyed frames. */
-function pieceScene(asset, over = {}) {
+/**
+ * A scene of CHARACTERS .lpc characters and PROPS sprites, its queue sized automatically, Pixi packing keyed frames (or
+ * `preRender`'s packer).
+ */
+function pieceScene(asset, over = {}, preRender = { packGpuSprites: 'pixi', sortSprites: 'pixi' }) {
   Query.reset();
   const scene = {
     totalEntityCount: ENTITIES,
@@ -88,7 +94,7 @@ function pieceScene(asset, over = {}) {
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
       renderer: { maxVisibleRenderables: null, ySort: true, backend: 'webgl', ...over },
-      preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' },
+      preRender,
       layers: {},
       wasm: { ...WASM_DEFAULTS },
     },
@@ -126,6 +132,14 @@ test('a piece character is a queue row: the queue\'s regions by row, the instanc
   assert.equal(L.pixiKeyPoseBlock, poseBlockFloats(instances), 'its poses, as the batch sizes them');
   assert.equal(L.pixiKeyRows, gpuIndexedStaticRows(ENTITIES + instances), 'a key an entity, a slot an instance');
   assert.equal(scene.gpuQueueCaps.maxSprites, instances, 'the GPU queue\'s sprites');
+  // Pixi packs: the GPU queue holds its header (the light slots' caps stay by the instances).
+  assert.equal(scene.gpuQueueCaps.maxPacked, 0, 'no instances in the GPU queue where Pixi packs');
+  const gpuQueueBytes = L.gpuBByte - L.gpuAByte;
+  assert.ok(gpuQueueBytes >= computeGpuQueueBufferSize(scene.gpuQueueCaps) && gpuQueueBytes < 4096,
+    `a GPU queue buffer of ${gpuQueueBytes} bytes`);
+  const gq = createGpuQueueViews(scene.renderQueueMemory.buffer, scene.gpuQueueCaps, L.gpuAByte);
+  assert.equal(gq.header.length, GPU_HEADER_INTS);
+  for (const region of ['sprites', 'spritePose', 'spriteSlots', 'glow', 'spriteGbuf']) assert.equal(gq[region].length, 0, region);
   // What it saves: the same scene with as many queue rows as instances (the old sizing).
   const spec = renderQueueMemorySpec(scene);
   const [, , gpuBytes, emit, stamp, pixiPack] = spec.args;
@@ -134,6 +148,26 @@ test('a piece character is a queue row: the queue\'s regions by row, the instanc
   // At least the two queue buffers' rows past the characters' (the emit's, the painter's and the index lists' rows too).
   const queues = 2 * (computeBufferSize(instances) - computeBufferSize(rows));
   assert.ok(old.bytes - now.bytes > queues, `${old.bytes - now.bytes} bytes fewer, the queues alone ${queues}`);
+});
+
+test('where pre-render packs (keyed), the GPU queue holds the sprite instances its pack writes', async () => {
+  const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
+  const scene = await quietly(() => pieceScene(asset, {}, { packGpuSprites: 'preRender', sortSprites: 'preRender' }));
+  const caps = scene.gpuQueueCaps;
+  assert.equal(caps.keyedPack, true, 'pre-render runs the keyed pack');
+  assert.equal(caps.maxPacked, scene.maxSpriteInstances, 'an instance a layer');
+  const L = scene.renderQueueMemory.layout;
+  assert.equal(L.gpuBByte - L.gpuAByte >= computeGpuQueueBufferSize(caps), true);
+  const gq = createGpuQueueViews(scene.renderQueueMemory.buffer, caps, L.gpuAByte);
+  assert.equal(gq.spritePose.length >= scene.maxSpriteInstances, true, 'a row (u32) an instance at spritePose');
+  assert.equal(gq.spriteIxUpdates.length > 0, true, 'and its update lists');
+  // The same caps where Pixi packs: the light slots' caps as they were, no instance regions.
+  const lit = { enabled: true, shadows: true, maxLights: 8, maxShadowCastingLights: 4 };
+  const pre = gpuQueueCaps(1000, lit, false, true);
+  const pixi = gpuQueueCaps(1000, lit, false, false, true);
+  for (const k of ['maxSprites', 'maxSun', 'maxStamp', 'maxStampLights']) assert.equal(pixi[k], pre[k], k);
+  for (const k of ['maxPacked', 'maxGlow', 'maxGbuf', 'maxIndexedUpdates']) assert.equal(pixi[k], 0, k);
+  assert.equal(pre.maxPacked, 1000);
 });
 
 /** Pixi bound to the scene's render queues as its init binds them (WebGL; a statics texture that keeps nothing). */
@@ -224,7 +258,7 @@ test('Pixi\'s entity batch holds every layer of a queue whose every row is a cha
   }
 });
 
-test('lpcCrowdScene (?variety=8) at 179 000 characters fits Box2D\'s 2 GB with room, and at 260 000 too', () => {
+test('lpcCrowdScene (?variety=8) at 179 000 characters fits Box2D\'s 2 GB with room, and at 300 000 too', () => {
   // engineBlockSizes.mjs builds the scene as Scene.init does up to the block's plan, in a process of its own.
   const tool = path.join(ROOT, 'tests/bench/engineBlockSizes.mjs');
   const block = (characters) => JSON.parse(execFileSync(process.execPath, [tool, '--one', `variety=8&characters=${characters}`],
@@ -234,9 +268,9 @@ test('lpcCrowdScene (?variety=8) at 179 000 characters fits Box2D\'s 2 GB with r
   assert.ok(at.instances > 10 * at.queueRows, 'its layers are instances');
   assert.ok(at.plan, 'the block fits');
   const perCharacter = at.queueBytes / 179000;
-  assert.ok(perCharacter < 7500, `${perCharacter.toFixed(0)} bytes a character (11 237 when the rows counted the layers)`);
-  assert.ok(at.plan.pages * 65536 < 1600 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB`);
-  const far = block(260000);
-  assert.ok(far.plan, 'the block fits at 260 000');
+  assert.ok(perCharacter < 5500, `${perCharacter.toFixed(0)} bytes a character (11 237 when the rows counted the layers)`);
+  assert.ok(at.plan.pages * 65536 < 1300 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB`);
+  const far = block(300000);
+  assert.ok(far.plan, 'the block fits at 300 000');
   assert.equal(far.error, null);
 });
