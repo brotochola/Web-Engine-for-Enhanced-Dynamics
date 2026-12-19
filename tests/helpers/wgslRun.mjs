@@ -9,7 +9,38 @@
 // neighbour pixels: fwidth and the derivatives have none to differ from.
 import assert from 'node:assert/strict';
 
-import { WgslDebug, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
+import { MatrixData, WgslDebug, WgslExec, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
+
+// N-699: wgsl_reflect 1.6.0 writes a matrix times a matrix out row by row, so the product it gives is the true one's
+// transpose (a camera times a place ran wrong; a matrix times a vector is right). The product is laid out again here,
+// column by column, as WGSL has it: the operator's two operands are caught as the interpreter evaluates them.
+const evalBinaryOp = WgslExec.prototype._evalBinaryOpValue;
+WgslExec.prototype._evalBinaryOpValue = function evalBinaryOpByColumns(node, context) {
+  if (node.operator !== '*') return evalBinaryOp.call(this, node, context);
+  const operands = [];
+  const own = Object.prototype.hasOwnProperty.call(this, 'evalExpression');
+  const evaluate = this.evalExpression;
+  this.evalExpression = function evaluateOperand(expression, at) {
+    const value = evaluate.call(this, expression, at);
+    if (expression === node.left || expression === node.right) operands.push(value);
+    return value;
+  };
+  let out;
+  try {
+    out = evalBinaryOp.call(this, node, context);
+  } finally {
+    if (own) this.evalExpression = evaluate;
+    else delete this.evalExpression;
+  }
+  // A matrix operand is a MatrixData, or a buffer's view of one (a uniform's member).
+  const isMatrix = (v) => v?.typeInfo?.getTypeName().startsWith('mat');
+  if (!(out instanceof MatrixData) || operands.length !== 2 || !operands.every(isMatrix)) return out;
+  const [, cols, rows] = /^mat(\d)x(\d)/.exec(out.typeInfo.getTypeName()).map(Number);
+  const byColumns = new Float32Array(out.data.length);
+  for (let col = 0; col < cols; col++) for (let row = 0; row < rows; row++) byColumns[col * rows + row] = out.data[row * cols + col];
+  out.data = byColumns;
+  return out;
+};
 
 /** A type as WGSL writes it: `vec2<f32>`, `array<vec4<u32>>`, `TileUniforms`. */
 export function wgslTypeName(type) {

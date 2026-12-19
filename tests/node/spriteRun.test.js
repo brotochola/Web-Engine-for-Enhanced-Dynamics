@@ -52,3 +52,30 @@ test('a texture\'s mip levels: textureLoad reads each, textureNumLevels and text
   assert.deepEqual(runWgsl(src, 'f', { at: [1, 0, 0, 0] }, { uMaps: maps }).out, [20, 3, 2, 0]);
   assert.throws(() => runWgsl(src, 'f', {}, { uMaps: wgslTexture(4, 2, level0, { mips: [level2] }) }), /mip 1 holds 2 texels/, 'a level of the wrong size');
 });
+
+test('a matrix times a matrix runs as WGSL has it (wgslRun.mjs lays wgsl_reflect\'s product out by columns)', () => {
+  // A place (translate by (10, 20)) times a scale (2, 3): the scale first, then the place.
+  const square = '@fragment\nfn f(@location(0) p: vec4<f32>) -> @location(0) vec4<f32> {\n' +
+    '  let place = mat3x3<f32>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(10.0, 20.0, 1.0));\n' +
+    '  let scale = mat3x3<f32>(vec3<f32>(2.0, 0.0, 0.0), vec3<f32>(0.0, 3.0, 0.0), vec3<f32>(0.0, 0.0, 1.0));\n' +
+    '  return vec4<f32>(((place * scale) * p.xyz).xy, (place * (scale * p.xyz)).xy);\n}\n';
+  assert.deepEqual(runWgsl(square, 'f', { p: [1, 1, 1, 0] }).out, [12, 23, 12, 23]);
+  // The same from a uniform buffer's members (as the sprite programs' camera is).
+  const uniform = 'struct U { a: mat3x3<f32>, b: mat3x3<f32> }\n@group(0) @binding(0) var<uniform> u: U;\n' +
+    '@fragment\nfn f(@location(0) p: vec4<f32>) -> @location(0) vec4<f32> {\n  let m = u.a * u.b;\n  return vec4<f32>(m[2].xy, (m * p.xyz).xy);\n}\n';
+  const place = [1, 0, 0, 0, 1, 0, 10, 20, 1];
+  const scale = [2, 0, 0, 0, 3, 0, 0, 0, 1];
+  assert.deepEqual(runWgsl(uniform, 'f', { p: [1, 1, 1, 0] }, { u: { a: place, b: scale } }).out, [10, 20, 12, 23]);
+  assert.deepEqual(runWgsl(uniform, 'f', { p: [1, 1, 1, 0] }, { u: { a: scale, b: place } }).out, [20, 60, 22, 63]);
+  // Not square: a 2 x 3 (3 columns of 2) times a 3 x 2 (2 columns of 3) is a 2 x 2, column by column.
+  const wide = '@fragment\nfn f(@location(0) p: vec4<f32>) -> @location(0) vec4<f32> {\n' +
+    '  let a = mat3x2<f32>(vec2<f32>(1.0, 2.0), vec2<f32>(3.0, 4.0), vec2<f32>(5.0, 6.0));\n' +
+    '  let b = mat2x3<f32>(vec3<f32>(7.0, 8.0, 9.0), vec3<f32>(10.0, 11.0, 12.0));\n' +
+    '  let m = a * b;\n  return vec4<f32>(m[0], m[1]);\n}\n';
+  // Column j of a * b is a times column j of b: a (7, 8, 9) = 7 (1, 2) + 8 (3, 4) + 9 (5, 6) = (76, 100).
+  assert.deepEqual(runWgsl(wide, 'f', {}).out, [76, 100, 103, 136]);
+  // A scalar times a matrix stays component by component.
+  const scaled = '@fragment\nfn f(@location(0) p: vec4<f32>) -> @location(0) vec4<f32> {\n' +
+    '  let m = 2.0 * mat2x2<f32>(vec2<f32>(1.0, 2.0), vec2<f32>(3.0, 4.0));\n  return vec4<f32>(m[0], m[1]);\n}\n';
+  assert.deepEqual(runWgsl(scaled, 'f', {}).out, [2, 4, 6, 8]);
+});
