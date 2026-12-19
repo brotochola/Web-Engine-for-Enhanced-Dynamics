@@ -72,6 +72,27 @@ WgslExec.prototype._evalBinaryOpValue = function evalBinaryOpByColumns(node, con
   return out;
 };
 
+// N-699: wgsl_reflect 1.6.0 assigns a vector variable's member by x, y, z or w only: `texel.g = 1.0` did nothing (a read
+// of .g, a swizzle's assignment and a struct's member were right). The member is named by its x, y, z or w here for the
+// assignment.
+const RGBA = { r: 'x', g: 'y', b: 'z', a: 'w' };
+const assign = WgslExec.prototype._assign;
+WgslExec.prototype._assign = function assignColourMember(node, context) {
+  const member = node.variable?.postfix;
+  const xyzw = node.operator === '=' && typeof node.variable?.name === 'string' && member && !member.postfix ? RGBA[member.value] : undefined;
+  if (!xyzw) return assign.call(this, node, context);
+  let data = context.getVariable(node.variable.name)?.value;
+  if (data?.reference) data = data.reference;
+  if (!(data instanceof VectorData)) return assign.call(this, node, context);
+  const colour = member.value;
+  member.value = xyzw;
+  try {
+    return assign.call(this, node, context);
+  } finally {
+    member.value = colour;
+  }
+};
+
 /**
  * A right shift as WGSL has it, from the operands it was given: a u32's (or vecN<u32>'s) with zeros in, an i32's with its
  * sign, typed as its left operand (the interpreter types i32 >> u32 as a u32, which wrapped a negative into a large one).

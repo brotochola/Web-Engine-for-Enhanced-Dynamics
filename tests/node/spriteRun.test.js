@@ -114,3 +114,10 @@ test('an integer vector input keeps every bit (a word past 2^24), and wgslPart r
   assert.equal(read.split('\n').length, 4, 'the three, not WEED_COLUMNS');
   assert.deepEqual(wgslCall(read, 'weedRead()', {}, { resources: { weedTable: wgslTexture(2, 1, new Float32Array([0, 0, 0, 0, 1, 2, 3, 4])) } }), [1, 2, 3, 4]);
 });
+
+test('a vector\'s colour member takes an assignment as its x, y, z or w does; a struct\'s member named r or a stays its own', () => {
+  const src = 'struct WeedRgba {\n  r: f32,\n  a: f32,\n}\nfn weedPaint() -> vec4<f32> {\n  var t = vec4<f32>(0.0);\n' +
+    '  t.y = 3.0;\n  t.b = 4.0;\n  t.a = 5.0;\n  t.r += 1.0;\n  var p: WeedRgba;\n  p.a = 7.0;\n  p.r = 6.0;\n' +
+    '  return t + vec4<f32>(0.0, p.r, 0.0, p.a);\n}\n';
+  assert.deepEqual(wgslCall(src, 'weedPaint()'), [1, 3 + 6, 4, 5 + 7]);
+});
