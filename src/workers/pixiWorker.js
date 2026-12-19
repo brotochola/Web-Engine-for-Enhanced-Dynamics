@@ -190,7 +190,6 @@ import {
 } from '../render/rendererBackend.js';
 import { limitsOfRenderer } from '../render/gpuLimits.js';
 import { requestWeedGpu } from '../render/webgpu/requestGpuDevice.js';
-import { writeRgba32Float } from '../render/webgpu/pinGpuTexture.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { setTwinFormat } from '../render/twinTexel.js';
 import { PixiAssets } from '../render/pixi/assets.js';
@@ -216,11 +215,10 @@ import { layerIsVisible } from '../render/pixi/layerHelpers.js';
 import { floorBringsMaps } from '../render/floorNormals.js';
 import { packSpriteLayer } from '../render/packSpriteLayer.js';
 import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
-import { createStaticsScatterGl, scatterPosesGl, scatterStaticsGl } from '../render/webgl/staticsScatterGl.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
 import { AnimClipTable } from '../render/animClipTable.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
-import { createStaticsScatterGpu, scatterPosesGpu, scatterStaticsGpu } from '../render/webgpu/staticsScatterGpu.js';
+import { PixiGpuRecording } from '../render/pixi/gpuRecording.js';
 import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
@@ -383,10 +381,9 @@ class PixiRenderer extends AbstractWorker {
     this.lampMap = new PixiLampMap(this);
     // DX-LATHE: the lathe casters' passes in both maps (src/render/pixi/latheCasters.js).
     this.latheCasters = new PixiLatheCasters(this);
-    // The statics scatter's GL objects (_scatterStaticsGl), made on its first call.
-    this._staticsScatterGl = null;
-    // E-187: the keyed statics scatter's pipelines and buffers on WebGPU (staticsScatterGpu.js), made on first use.
-    this._staticsScatterGpu = null;
+    // F2: the GPU recording (src/render/pixi/gpuRecording.js): the float data textures, the record textures, the keyed
+    // statics' and poses' scatters and writes.
+    this.gpuRecording = new PixiGpuRecording(this);
     // E-475: the WebGL programs made while the worker starts (GlProgram.weedMade), linked together before it reports
     // ready (_linkProgramsAhead).
     this._madePrograms = [];
@@ -434,8 +431,6 @@ class PixiRenderer extends AbstractWorker {
     this.entitiesGlowBatch = null;
     this.spriteMesh = null; // entitiesBatch.mesh alias for layer refs
     this.spriteGlowMesh = null; // entitiesGlowBatch.mesh
-    // WebGL: the integer textures made and filled here (E-157): the sprites' statics, the animations' clips. Null until the first.
-    this._gpuRecordTextureOps = null;
     // DX-GPUANIM phase 4: the clip table the sprite programs read keyed sprites' animation records with (animClipTable.js),
     // made with the entities batch.
     this._animClips = null;
@@ -722,8 +717,6 @@ class PixiRenderer extends AbstractWorker {
     this._heightScaleY = NaN;
     /** lighting.shadowSamples: the shadow maps' taps a light pixel averages, 1 to 9 (shadowSamplesOf). */
     this._shadowSamples = LIGHTING_DEFAULTS.shadowSamples;
-    // E-259: each float data source's GL texture once allocated, and its size: later uploads are a texSubImage2D on it.
-    this._floatTexHeld = new WeakMap();
     // config.camera.floorScaleY and its inverse: light falloff measures the floor distance
     // sqrt(dx² + (dy / groundScaleY)²). Doubles from the start (NaN until the config is read).
     this._groundScaleY = NaN;
@@ -1712,107 +1705,6 @@ class PixiRenderer extends AbstractWorker {
     return 0;
   }
 
-  /**
-   * An rgba32float data texture's texels up (dataTexture.js's rgba32FloatSource), on either backend.
-   * @param {string} label the GPUTexture's label on WebGPU
-   * @param {number} [columns] see _uploadRgba32FloatGl
-   * @param {number} [rows] see _uploadRgba32FloatGl
-   * @returns {boolean} false on WebGPU before it has a device (nothing went up)
-   */
-  uploadRgba32Float(source, data, width, height, label, columns = width, rows = height) {
-    if (this._useWebGpu) {
-      const renderer = this.pixiApp?.renderer;
-      if (!renderer?.gpu?.device) return false;
-      writeRgba32Float(renderer, source, data, width, height, label, columns, rows);
-      return true;
-    }
-    this._uploadRgba32FloatGl(source, data, width, height, columns, rows);
-    return true;
-  }
-
-  /**
-   * @param {number} [columns] E-511: only each row's first `columns` texels changed (the rows of `data` stay `width`
-   *   long); a texture this source already holds gets just those
-   * @param {number} [rows] OL-4: only the first `rows` rows changed
-   */
-  _uploadRgba32FloatGl(source, data, width, height, columns = width, rows = height) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    if (!gl || !source || !data || !renderer?.texture) return;
-
-    // E-259: the texture this source already has, at this size: write its texels in place. source.update() would have
-    // Pixi re-specify it (a texImage2D with no data) before ours, and ours re-specified it again: two reallocations a
-    // frame, with the sampling parameters set again each time.
-    const texSys0 = renderer.texture;
-    const held = this._floatTexHeld.get(source);
-    if (held !== undefined && held.width === width && held.height === height) {
-      const current = typeof texSys0.getGlSource === 'function' ? texSys0.getGlSource(source) : null;
-      if (current && current.texture === held.texture) {
-        const cols = columns < width ? (columns > 0 ? columns | 0 : 0) : width;
-        const high = rows < height ? (rows > 0 ? rows | 0 : 0) : height;
-        if (cols === 0 || high === 0) return;
-        const prevHeld = gl.getParameter(gl.TEXTURE_BINDING_2D);
-        gl.bindTexture(held.target, held.texture);
-        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-        if (gl.UNPACK_FLIP_Y_WEBGL != null) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-        if (gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL != null) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-        if (cols < width) {
-          // E-511: the rows' first texels, read from rows `width` long.
-          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, width);
-          gl.texSubImage2D(held.target, 0, 0, 0, cols, high, gl.RGBA, gl.FLOAT, data);
-          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-        } else {
-          gl.texSubImage2D(held.target, 0, 0, 0, width, high, gl.RGBA, gl.FLOAT, data);
-        }
-        gl.bindTexture(held.target, prevHeld);
-        return;
-      }
-    }
-
-    source.update();
-
-    const texSys = renderer.texture;
-    if (typeof texSys.bind === 'function') {
-      texSys.bind(source, 0);
-    } else if (typeof texSys.bindSource === 'function') {
-      texSys.bindSource(source, 0);
-    }
-
-    const glSource = typeof texSys.getGlSource === 'function' ? texSys.getGlSource(source) : null;
-    const target = glSource?.target || gl.TEXTURE_2D;
-    // N-94: the active unit's binding goes back after the upload (texSys.bind leaves the active unit where it was when
-    // the source is bound on unit 0 already, and Pixi would draw that unit's texture as the one it last bound there).
-    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    if (glSource?.texture) {
-      gl.bindTexture(target, glSource.texture);
-    }
-
-    const internalFormat = gl.RGBA32F != null ? gl.RGBA32F : gl.RGBA;
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    if (gl.UNPACK_FLIP_Y_WEBGL != null) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    if (gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL != null) {
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-    }
-
-    gl.texImage2D(
-      target,
-      0,
-      internalFormat,
-      width,
-      height,
-      0,
-      gl.RGBA,
-      gl.FLOAT,
-      data
-    );
-    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindTexture(target, prev);
-    if (glSource?.texture) this._floatTexHeld.set(source, { texture: glSource.texture, target, width, height });
-  }
-
   _bindLutToBatches() {
     const lut = this.assets.texLutSource;
     if (!lut) return;
@@ -1857,10 +1749,6 @@ class PixiRenderer extends AbstractWorker {
     this._bindLutToBatches();
   }
 
-  /**
-   * WebGL's GPU particle record textures (E-157): RGBA32UI, seven texels a record, filled with raw GL as the lookups
-   * are. Pixi only binds them: their upload method is 'unknown', so it never sends or reallocates them itself.
-   */
   /** The clip table's contents: the atlas's clips and, phase 6, the registry's piece assets (told to pre-render). */
   _setAnimClips() {
     this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount, AdobeAnimRegistry.assetById);
@@ -1903,13 +1791,13 @@ class PixiRenderer extends AbstractWorker {
             buffer.autoGarbageCollect = false;
             return buffer;
           },
-          writeRange: (source, data, byteOffset, bytes) => this._writeRangeGpu(source, data, byteOffset, bytes),
+          writeRange: (source, data, byteOffset, bytes) => this.gpuRecording.writeRangeGpu(source, data, byteOffset, bytes),
         }
       : {
-          make: (bits, width, rows, label) => this._gpuRecordTexture().make(bits, width, rows, label),
-          upload: (source, bits, width, rows, y0, count) => this._gpuRecordRowsGl(source, bits, width, rows, y0, count),
+          make: (bits, width, rows, label) => this.gpuRecording.textureOps().make(bits, width, rows, label),
+          upload: (source, bits, width, rows, y0, count) => this.gpuRecording.rowsGl(source, bits, width, rows, y0, count),
           uploadSpan: (source, bits, width, rows, y, x0, texels) =>
-            this._gpuRecordSpanGl(source, bits, width, rows, y, x0, texels),
+            this.gpuRecording.spanGl(source, bits, width, rows, y, x0, texels),
         };
     const entities = this.globalEntityCount | 0;
     const limits = limitsOfRenderer(this.pixiApp?.renderer, this._useWebGpu);
@@ -1931,27 +1819,6 @@ class PixiRenderer extends AbstractWorker {
       this._decoDraw.takeAll();
     }
     return copy;
-  }
-
-  /**
-   * DX-GPUDECO: texels [x0, x0 + texels) of row y of a record texture (`width` texels wide, `rows` high) from `bits`:
-   * the decorations' copy sends its parents' rows so (DecorationCopy ops.uploadSpan).
-   */
-  _gpuRecordSpanGl(source, bits, width, rows, y, x0, texels) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    if (!gl || !texSys || texels <= 0 || y < 0 || y >= rows) return;
-    texSys.bind(source, this._gpuRecordTextureOps.unit);
-    const glSource = texSys.getGlSource(source);
-    // N-94: the active unit's binding goes back after the upload (see _uploadRgba32FloatGl).
-    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y, texels, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits, (y * width + x0) * 4);
-    gl.bindTexture(gl.TEXTURE_2D, prev);
   }
 
   /**
@@ -2089,8 +1956,8 @@ class PixiRenderer extends AbstractWorker {
         }
       : {
           webgpu: false,
-          make: (bits, width, rows, label) => this._gpuRecordTexture().make(bits, width, rows, label),
-          upload: (source, bits, width, rows) => this._gpuRecordRowsGl(source, bits, width, rows, 0, -1),
+          make: (bits, width, rows, label) => this.gpuRecording.textureOps().make(bits, width, rows, label),
+          upload: (source, bits, width, rows) => this.gpuRecording.rowsGl(source, bits, width, rows, 0, -1),
           clock: new UniformGroup({ uAnimNowMs: { value: 0, type: 'i32' } }),
         };
     this._animClips = new AnimClipTable(ops, (source) => {
@@ -2100,160 +1967,6 @@ class PixiRenderer extends AbstractWorker {
     });
     if (this.assets.animationFrameStart) this._setAnimClips();
     return this._animClips;
-  }
-
-  _gpuRecordTexture() {
-    if (this._gpuRecordTextureOps !== null) return this._gpuRecordTextureOps;
-    const gl = this.pixiApp?.renderer?.gl;
-    this._gpuRecordTextureOps = {
-      maxSize: gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : 0,
-      // N-109: the unit an upload binds them in, the last one, where the shader sync puts integer textures
-      // (scripts/pixi-stubs/shaderSyncPolyfill.mjs): Pixi's batcher checks units 0 to 15 and drops a draw that finds
-      // one there.
-      unit: gl ? gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) - 1 : 0,
-      make: (bits, width, height, label) => {
-        const source = PIXI.TextureSource.from({
-          resource: bits,
-          width,
-          height,
-          format: 'rgba32uint',
-          scaleMode: 'nearest',
-          addressMode: 'clamp-to-edge',
-          autoGenerateMipmaps: false,
-          label,
-        });
-        source.uploadMethodId = 'unknown';
-        this._gpuRecordRowsGl(source, bits, width, height, 0, -1);
-        return source;
-      },
-      upload: (source, bits, width, height, y0, rows) => this._gpuRecordRowsGl(source, bits, width, height, y0, rows),
-      // E-177: a keyed batch's changed statics into its texture.
-      // E-189: and its texture updates.
-      // N-521: and its tint updates.
-      scatter: (source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount) =>
-        this._scatterStaticsGl(source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount),
-      // DX-ONEPATH: a by-row keyed batch's changed pose quads into its pose texture (four blocks of `block` floats).
-      scatterPoses: (source, records, count, block) => this._scatterPosesGl(source, records, count, block),
-    };
-    return this._gpuRecordTextureOps;
-  }
-
-  /** Rows [y0, y0 + rows) of a record texture from `bits`; rows < 0 allocates it with all of `bits`. */
-  _gpuRecordRowsGl(source, bits, width, height, y0, rows) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    if (!gl || !texSys) return;
-    texSys.bind(source, this._gpuRecordTextureOps.unit);
-    const glSource = texSys.getGlSource(source);
-    // N-94: the active unit's binding goes back after the upload (see _uploadRgba32FloatGl).
-    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    if (rows < 0) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, width, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits, y0 * width * 4);
-    }
-    gl.bindTexture(gl.TEXTURE_2D, prev);
-  }
-
-  /**
-   * E-177: `count` updates of a keyed batch's statics (GPU_KEYED_ROW_WORDS u32 each) into its texture, `width` x
-   * `height` (staticsScatterGl.js), the scatter's GL objects made on the first call.
-   */
-  _scatterStaticsGl(source, updates, count, width, height, texUpdates = null, texCount = 0, tintUpdates = null, tintCount = 0) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    if (!gl || !texSys || (count <= 0 && texCount <= 0 && tintCount <= 0)) return;
-    if (this._staticsScatterGl === null || this._staticsScatterGl.gl !== gl) this._staticsScatterGl = createStaticsScatterGl(gl);
-    const texture = texSys.getGlSource(source).texture;
-    scatterStaticsGl(this._staticsScatterGl, renderer, texture, updates, count, width, height, texUpdates, texCount,
-      tintUpdates, tintCount);
-  }
-
-  /**
-   * DX-ONEPATH: `count` pose records (GPU_KEYED_POSE_RECORD_WORDS u32 each: a quad of queue rows and its four rows' words
-   * of each pose block) of a by-row keyed batch into its pose texture, four blocks of `block` floats (spriteIndexed.js
-   * POSE_TEX_TEXELS wide), by staticsScatterGl.js scatterPosesGl, its GL objects made with the statics scatter's.
-   */
-  _scatterPosesGl(source, records, count, block) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    if (!gl || !texSys || count <= 0) return;
-    if (this._staticsScatterGl === null || this._staticsScatterGl.gl !== gl) this._staticsScatterGl = createStaticsScatterGl(gl);
-    const texture = texSys.getGlSource(source).texture;
-    scatterPosesGl(this._staticsScatterGl, renderer, texture, records, count, block);
-  }
-
-  /**
-   * DX-ONEPATH: `count` pose records of a by-row keyed batch into its pose buffer on WebGPU (four blocks of `block` floats):
-   * staticsScatterGpu.js scatterPosesGpu, a compute pass in the frame's encoder ahead of the passes that read the poses.
-   */
-  _scatterPosesGpu(source, records, count, block) {
-    const renderer = this.pixiApp?.renderer;
-    const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer || count <= 0) return;
-    if (this._staticsScatterGpu === null || this._staticsScatterGpu.device !== device) {
-      this._staticsScatterGpu = createStaticsScatterGpu(device);
-    }
-    scatterPosesGpu(this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), records, count, block, this._frameEncoder);
-  }
-
-  /**
-   * DX-ONEPATH: bytes [byteOffset, byteOffset + bytes) of a storage buffer `source` from the same bytes of `data` (its CPU
-   * copy), on the device's queue now, ahead of the frame's passes: a keyed batch's dense rewrite of its statics or poses
-   * (Pixi's Buffer.update sends one range from the start).
-   */
-  _writeRangeGpu(source, data, byteOffset, bytes) {
-    const renderer = this.pixiApp?.renderer;
-    const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer || bytes <= 0) return;
-    const gpuBuffer = renderer.buffer.getGPUBuffer(source);
-    device.queue.writeBuffer(gpuBuffer, byteOffset, data.buffer, data.byteOffset + byteOffset, bytes);
-  }
-
-  /**
-   * E-187: `count` updates and `texCount` texture updates of a keyed batch's statics into its storage buffer on WebGPU
-   * (staticsScatterGpu.js: a compute pass in the frame's encoder, E-464b, ahead of the passes that read them), the
-   * pipelines made on the first call.
-   */
-  _scatterStaticsGpu(source, updates, count, texUpdates = null, texCount = 0, tintUpdates = null, tintCount = 0) {
-    const renderer = this.pixiApp?.renderer;
-    const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer || (count <= 0 && texCount <= 0 && tintCount <= 0)) return;
-    if (this._staticsScatterGpu === null || this._staticsScatterGpu.device !== device) {
-      this._staticsScatterGpu = createStaticsScatterGpu(device);
-    }
-    scatterStaticsGpu(
-      this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), updates, count, texUpdates, texCount, this._frameEncoder,
-      tintUpdates, tintCount,
-    );
-  }
-
-  /**
-   * E-567: a keyed batch's pose columns drawn by queue row on WebGPU: the first `rows` floats of each of the POSE_BLOCKS blocks of
-   * `block` floats in `data` into the same places of its storage buffer `source`, written on the device's queue now, ahead
-   * of the frame's passes (Pixi's Buffer.update sends one range).
-   */
-  _writeBlocksGpu(source, data, block, rows) {
-    const renderer = this.pixiApp?.renderer;
-    const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer || rows <= 0) return;
-    const gpuBuffer = renderer.buffer.getGPUBuffer(source);
-    const bytes = rows * 4;
-    for (let b = 0; b < POSE_BLOCKS; b++) {
-      const at = b * block * 4;
-      device.queue.writeBuffer(gpuBuffer, at, data.buffer, data.byteOffset + at, bytes);
-    }
   }
 
   _entityYSort() {
@@ -2454,18 +2167,7 @@ class PixiRenderer extends AbstractWorker {
       // batch's compute pass scatters into (E-187). E-567: on WebGPU it also writes a by-row batch's pose columns.
       statics: !indexed
         ? null
-        : this._useWebGpu
-          ? {
-              maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING,
-              scatter: (source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount) =>
-                this._scatterStaticsGpu(source, updates, count, texUpdates, texCount, tintUpdates, tintCount),
-              writeBlocks: (source, data, block, rows) => this._writeBlocksGpu(source, data, block, rows),
-              // DX-ONEPATH: a by-row batch's changed pose quads into its pose buffer, and a range of a buffer from its data
-              // (a dense rewrite of the statics or the poses).
-              scatterPoses: (source, records, count, block) => this._scatterPosesGpu(source, records, count, block),
-              writeRange: (source, data, byteOffset, bytes) => this._writeRangeGpu(source, data, byteOffset, bytes),
-            }
-          : this._gpuRecordTexture(),
+        : this._useWebGpu ? this.gpuRecording.staticsGpu() : this.gpuRecording.textureOps(),
       keyed,
       pixelDepth,
       depthFaces: facesDepth,
@@ -2499,7 +2201,7 @@ class PixiRenderer extends AbstractWorker {
             maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING,
             depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
           }
-          : this._gpuRecordTexture(),
+          : this.gpuRecording.textureOps(),
       // W30: room for every copy it takes out of the render-queue memory (batchArenaFloats).
       arena: this._batchArena(batchArenaFloats(maxItems, keyed, indexed)),
     });
@@ -4237,14 +3939,10 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   _makeFirstUsePrograms() {
     const renderer = this.pixiApp.renderer;
     const batch = this.entitiesBatch;
-    if (this._useWebGpu) {
-      // E-187: the keyed statics scatter's compute pipelines (_scatterStaticsGpu).
-      if (batch !== null && batch.keyed && renderer.gpu?.device) this._staticsScatterGpu = createStaticsScatterGpu(renderer.gpu.device);
-      return;
-    }
+    // E-177, E-187: the keyed statics scatter's program (WebGL) or compute pipelines (WebGPU), as on its first call.
+    if (batch !== null && batch.keyed) this.gpuRecording.makeScatters();
+    if (this._useWebGpu) return;
     const shaders = this._engineShaders;
-    // E-177: the keyed statics scatter's program (_scatterStaticsGl; compiled and linked here, as on its first call).
-    if (batch !== null && batch.keyed && renderer.gl) this._staticsScatterGl = createStaticsScatterGl(renderer.gl);
     // DX-GPUDECALS: the landings' programs (gpuParticleLandings.js), which the first call that stays on the floor made:
     // Predator's renderer waited for their link in play.
     if (this.decalsEnabled && this.particleLayers.batches.length > 0) {

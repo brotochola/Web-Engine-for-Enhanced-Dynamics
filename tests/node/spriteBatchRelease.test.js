@@ -168,7 +168,7 @@ async function setup({ webgpu = false, gbuf = false } = {}) {
   const resultsByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   const pack = await bindGpuPack(memory, { tableByte, tableSlots: 8, indexByte, indexCap: updateRows, resultsByte });
-  // The helpers as the renderer hands them over (pixiWorker._gpuRecordTexture on WebGL), the GPU's side left out.
+  // The helpers as the renderer hands them over (PixiGpuRecording.textureOps on WebGL), the GPU's side left out.
   const statics = webgpu
     ? { maxStorageBytes: 1 << 30, scatter() {}, writeBlocks() {}, scatterPoses() {}, writeRange() {} }
     : {

@@ -125,7 +125,7 @@ async function bindPixi(px, scene, webgpu) {
     px.renderQueuePoseReadyBuffers[b] = null;
   }
   // A statics helper that keeps nothing: this test reads the words alone.
-  px._gpuRecordTexture = () => ({
+  px.gpuRecording.textureOps = () => ({
     maxSize: 16384,
     make: (bits, width, height, label) => new TextureSource({ width, height, label }),
     upload() {},
@@ -133,7 +133,7 @@ async function bindPixi(px, scene, webgpu) {
   });
   if (webgpu) {
     px.pixiApp = { renderer: { gpu: { device: { limits: { maxStorageBufferBindingSize: 1 << 27 } } } } };
-    px._scatterStaticsGpu = () => {};
+    px.gpuRecording.scatterStaticsGpu = () => {};
   }
   await px._bindPixiGpuPack(data);
   await px._bindPainterRadix(data);

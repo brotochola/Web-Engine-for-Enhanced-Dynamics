@@ -309,8 +309,8 @@ test('the lamp program of the lathes follows the tiles texture to the one that r
     _useWebGpu: true,
     _engineShaders: { shadowWgsl: readEngineShader('instancedSpriteShadow.wgsl') },
     pixiApp: { renderer: null },
-    // WebGPU before its device: the texels do not go up (the worker's uploadRgba32Float).
-    uploadRgba32Float: () => false,
+    // WebGPU before its device: the texels do not go up (the worker's gpuRecording.uploadRgba32Float).
+    gpuRecording: { uploadRgba32Float: () => false },
     assets: { latheSourceOrEmpty: () => null },
     entitiesBatch: { keyed: true, makeKeyedRowsShader: (program, resources) => ({ resources }) },
     shadowMaps: null,

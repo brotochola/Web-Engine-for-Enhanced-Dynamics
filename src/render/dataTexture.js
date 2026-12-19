@@ -3,7 +3,7 @@ import { TextureSource } from '../vendor/pixi.min.js';
 /**
  * N-303 (CR-17): an rgba32float data texture the shaders sample texel by texel (nearest, clamped, no mipmaps), written
  * by the engine itself: writeRgba32Float on WebGPU ('external': Pixi does not upload it), the worker's
- * _uploadRgba32FloatGl on WebGL.
+ * PixiGpuRecording.uploadRgba32FloatGl on WebGL.
  * @param {Float32Array} resource its texels, 4 floats each
  * @param {number} width
  * @param {number} height

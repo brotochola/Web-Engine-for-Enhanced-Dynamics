@@ -130,7 +130,7 @@ test('N-472: an AMD integrated GPU counts more fragments kept a covered pixel, s
 
 const N = 2000;
 
-/** The record texture helper as the batch calls it (pixiWorker._gpuRecordTexture's make and upload), recording. */
+/** The record texture helper as the batch calls it (PixiGpuRecording.textureOps's make and upload), recording. */
 function recordTextures() {
   const made = [];
   return {

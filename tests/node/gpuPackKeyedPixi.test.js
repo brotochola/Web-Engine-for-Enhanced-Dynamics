@@ -142,7 +142,7 @@ async function bindPixi(px, scene, webgpu) {
     tex.scattered += tintCount | 0;
     tex.tinted += tintCount | 0;
   };
-  px._gpuRecordTexture = () => ({
+  px.gpuRecording.textureOps = () => ({
     maxSize: 16384,
     make(bits, width, height, label) {
       // DX-GPUANIM phase 4: the clip table (animClipTable.js) is made here too; this fake follows the statics. E-201: so
@@ -183,7 +183,7 @@ async function bindPixi(px, scene, webgpu) {
   if (webgpu) {
     // E-187: the storage buffer's compute pass, as the shader writes it (staticsScatterGpu.js), into a copy of the buffer.
     px.pixiApp = { renderer: { gpu: { device: { limits: { maxStorageBufferBindingSize: 1 << 27 } } } } };
-    px._scatterStaticsGpu = (source, updates, count, texUpdates, texCount, tintUpdates, tintCount) => {
+    px.gpuRecording.scatterStaticsGpu = (source, updates, count, texUpdates, texCount, tintUpdates, tintCount) => {
       tex.source = source;
       tex.texels ||= new Uint32Array(source.data.length);
       for (let u = 0; u < count; u++) {
@@ -196,7 +196,7 @@ async function bindPixi(px, scene, webgpu) {
     };
     // DX-ONEPATH: a dense rewrite of a range of a buffer (writeBuffer from the batch's copy): the statics' into the same
     // copy, a by-row batch's poses' counted.
-    px._writeRangeGpu = (source, from, byteOffset, bytes) => {
+    px.gpuRecording.writeRangeGpu = (source, from, byteOffset, bytes) => {
       if (source !== px.entitiesBatch.keyedStatics.source) {
         tex.poseUploads++;
         return;

@@ -102,10 +102,10 @@ async function initPixi(s, repeatPrograms = null) {
   px._renderQueueMemory = m.memory;
   // The statics' and poses' GPU writes, recorded (a device's compute pass and writeBuffer).
   const writes = [];
-  px._scatterStaticsGpu = (source, updates, count) => writes.push({ source, count });
-  px._writeRangeGpu = (source, data, byteOffset, bytes) => writes.push({ source, bytes });
-  px._writeBlocksGpu = (source) => writes.push({ source, poses: true });
-  px._scatterPosesGpu = () => {};
+  px.gpuRecording.scatterStaticsGpu = (source, updates, count) => writes.push({ source, count });
+  px.gpuRecording.writeRangeGpu = (source, data, byteOffset, bytes) => writes.push({ source, bytes });
+  px.gpuRecording.writeBlocksGpu = (source) => writes.push({ source, poses: true });
+  px.gpuRecording.scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
   px.createEntitiesInstancedBatch(MAX);
   await quietly(() => px.customLayers.initialize({
@@ -317,7 +317,7 @@ test('a decoration\'s owner reaches the statics a custom layer reads, written by
   px._decorationCopy();
   assert.ok(px._decoDraw !== null, 'every decoration is drawn from the copy');
   const words = new Map();
-  px._scatterStaticsGpu = (source, updates, count) => {
+  px.gpuRecording.scatterStaticsGpu = (source, updates, count) => {
     for (let u = 0; u < count; u++) {
       const at = u * GPU_KEYED_ROW_WORDS;
       // N-185: the statics word is a u32 (the word | its id's high part << 24, 0 under 65 535 entities).

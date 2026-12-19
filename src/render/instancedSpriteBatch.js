@@ -533,7 +533,7 @@ export class InstancedSpriteBatch {
    *   rows (INSTANCED_SPRITE_FLOATS) with the plain program, written into
    *   `data` and committed (commitInstances): it packs no frame
    * @param {object|null} [opts.statics] - E-162, a split batch: what it keeps the keyed frames' statics in. WebGL: Pixi's
-   *   RGBA32UI texture helper (`maxSize`, `make`, `upload`: pixiWorker._gpuRecordTexture); WebGPU: `{ maxStorageBytes }`,
+   *   RGBA32UI texture helper (`maxSize`, `make`, `upload`: PixiGpuRecording.textureOps); WebGPU: `{ maxStorageBytes }`,
    *   the device's storage binding size. E-201, DX-ONEPATH step 3: a split batch draws its frames by queue row, each
    *   instance carrying its queue row and the programs fetching its pose from the queue's own pose columns, which go up
    *   through the same helper (`make` and `upload` into a texture on WebGL; E-567, on WebGPU `writeBlocks` into a storage
@@ -554,7 +554,7 @@ export class InstancedSpriteBatch {
    * @param {object|null} [opts.opaquePass] - E-448 (opaquePass.js): the instances whose frames are binary drawn first,
    *   nearest first, unblended, writing depth (opaque.host, which the caller puts right before the batch's own mesh), and
    *   the batch's own mesh testing it: on WebGL the record texture helper its rectangles' texture is made with
-   *   (pixiWorker._gpuRecordTexture: `make`, `upload`), on WebGPU (E-569) `{ maxStorageBytes, depthPast }`, the device's
+   *   (PixiGpuRecording.textureOps: `make`, `upload`), on WebGPU (E-569) `{ maxStorageBytes, depthPast }`, the device's
    *   storage binding size, which the row and slot streams it reads as storage must fit, and (E-578) the inner draw's depth
    *   past its row's for the canvas's depth format (opaqueInnerWgsl; OPAQUE_INNER_DEPTH_PAST without it); null: none. Only a split batch with
    *   normal premultiplied blending, without pixel depth or G-buffer words, takes it (opaque.on), on its keyed frames (drawn

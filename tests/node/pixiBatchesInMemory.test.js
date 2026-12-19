@@ -111,13 +111,13 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   px.pixiApp = null;
   // The statics' and poses' GPU writes (a device's compute pass and writeBuffer), counted.
   const sent = [];
-  px._scatterStaticsGpu = (source, updates, count) => sent.push({ source, count });
-  px._writeBlocksGpu = () => {};
+  px.gpuRecording.scatterStaticsGpu = (source, updates, count) => sent.push({ source, count });
+  px.gpuRecording.writeBlocksGpu = () => {};
   // A dense rewrite of the statics (a key's 12 words, 48 bytes), its keys counted as the scatter's are.
-  px._writeRangeGpu = (source, data, byteOffset, bytes) => {
+  px.gpuRecording.writeRangeGpu = (source, data, byteOffset, bytes) => {
     if (source === px.entitiesBatch.keyedStatics.source) sent.push({ source, count: bytes / 48, dense: true });
   };
-  px._scatterPosesGpu = () => {};
+  px.gpuRecording.scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
   assert.ok(px._pixiGpuPack, 'Pixi bound its pack');
   px.createEntitiesInstancedBatch(MAX);

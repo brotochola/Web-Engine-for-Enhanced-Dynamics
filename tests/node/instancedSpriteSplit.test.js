@@ -18,7 +18,7 @@ const shaders = spriteGlslShaders();
 
 const N = 500;
 
-/** WebGL's statics helper (pixiWorker._gpuRecordTexture's shape). */
+/** WebGL's statics helper (PixiGpuRecording.textureOps's shape). */
 const STATICS = {
   maxSize: 16384,
   make: (bits, width, height, label) => new TextureSource({ width, height, label }),
