@@ -209,10 +209,10 @@ async function bindPixi(px, scene, webgpu) {
   }
   await px._bindPixiGpuPack(data);
   await px._bindPainterRadix(data);
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   const batch = px.entitiesBatch;
   for (const buf of [...batch.ring.rows, ...batch.ring.slots]) buf.update = () => {};
-  px._bindPixiPackWriters();
+  px.layerBatches.bindPackWriters();
   return tex;
 }
 
@@ -318,7 +318,7 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
     assert.equal(tex.made[0].height, layout.pixiKeyRows / 1024, 'a row for every key');
   }
   let order = null;
-  px._pixiEntityPack.afterSprites = (n, idx) => {
+  px.layerBatches.entityPack.afterSprites = (n, idx) => {
     order = idx ? Uint32Array.from(idx.subarray(0, n)) : null;
   };
   const r = rng(177);
@@ -382,7 +382,7 @@ for (const backend of ['webgl', 'webgpu']) test(`a sprite whose tint alone chang
   const tex = await quietly(() => bindPixi(px, scene, backend === 'webgpu'));
   const batch = px.entitiesBatch;
   let order = null;
-  px._pixiEntityPack.afterSprites = (n, idx) => {
+  px.layerBatches.entityPack.afterSprites = (n, idx) => {
     order = idx ? Uint32Array.from(idx.subarray(0, n)) : null;
   };
   const r = rng(521);

@@ -205,7 +205,7 @@ test('the texture LUT is an RGBA32F texture the engine uploads itself, and every
   px.entitiesBatch = target('entities');
   px.entitiesGlowBatch = target('glow');
   px.customLayers.list = [{ batch: target('layer'), fillBatch: target('fill'), uvFillBatch: null }];
-  px._bindLutToBatches();
+  px.layerBatches.bindLut();
   assert.deepEqual(bound, [['entities', lut], ['glow', lut], ['layer', lut], ['fill', lut]]);
 });
 

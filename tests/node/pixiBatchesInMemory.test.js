@@ -120,7 +120,7 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   px.gpuRecording.scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
   assert.ok(px._pixiGpuPack, 'Pixi bound its pack');
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   const owner = px.entitiesBatch;
   const glow = px.entitiesGlowBatch;
   assert.ok(owner.keyed, 'the entities draw keyed (by queue row)');
@@ -130,7 +130,7 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   assert.equal(glow.poses.source, owner.poses.source, 'and its poses');
   assert.equal(glow._gpuPack, px._pixiGpuPack, "packed through Pixi's pack");
   assert.equal(glow._sharedPose.buffer, m.buffer, 'into its rows of the memory');
-  assert.ok(px._keyedFollowers.includes(glow), 'a new clip table re-points it');
+  assert.ok(px.layerBatches.followers.includes(glow), 'a new clip table re-points it');
 
   // The main queue: sprites (keyed, marked) and glow rows (type 3, keyless).
   const q = createViews(m.buffer, MAX, m.layout.queueAByte);

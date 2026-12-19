@@ -64,7 +64,7 @@ test('a custom layer uploads through its painter while it y-sorts, and in queue 
     Layer.initializeFromConfig({ ys: { zIndex: 2, ySort: true } }, BUILT_INS);
     const px = await pixi();
     const uploads = [];
-    px._uploadSortedSprites = (batch, q, opts, painter, keys, idxE, count) => uploads.push({ batch, q, painter, keys, count });
+    px.layerBatches.uploadSorted = (batch, q, opts, painter, keys, idxE, count) => uploads.push({ batch, q, painter, keys, count });
     px.lastReadFrame = 3;
     const id = Layer.get('ys').id;
     const ref = { count: Uint32Array.of(5), type: new Uint8Array(5), repeatX: new Uint16Array(5), tileMulX: new Float32Array(5) };
@@ -126,9 +126,9 @@ test('pixi: entities share one root so layer zIndex cannot invert the mesh', asy
     px.renderQueueMaxItems = 8;
     px.pixiApp = { stage: { addChild: (child) => stage.push(child) } };
     px.spriteGlowMesh = null;
-    px.createEntitiesInstancedBatch = function () {
-      this.entitiesBatch = { opaque: { host: null }, markHost: null, pixelDepthMeshes: () => ({ before: null, after: null }) };
-      this.spriteMesh = new Container();
+    px.layerBatches.createEntities = function () {
+      this.worker.entitiesBatch = { opaque: { host: null }, markHost: null, pixelDepthMeshes: () => ({ before: null, after: null }) };
+      this.worker.spriteMesh = new Container();
     };
     px._initEntitiesLayer();
     const root = px._entitiesRoot;

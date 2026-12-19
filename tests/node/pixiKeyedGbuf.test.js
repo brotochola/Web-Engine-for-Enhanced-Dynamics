@@ -1,7 +1,7 @@
 // E-387, wired: Pixi's entity batch on a scene whose SpriteRenderer and ShadowCaster live in the render-queue memory
 // (packGpuSprites and sortSprites 'pixi', a lighting config that asks for the G-buffer), through
 // updateSpritesFromRenderQueue. A frame drawn keyed takes each instance's G-buffer words from the keyed pack (the columns
-// _writeEntitySprites hands the batch): writeGbufWords' words (gbufWord.js) for the frame's rows in the painter's order,
+// PixiLayerBatches._writeEntitySprites hands the batch): writeGbufWords' words (gbufWord.js) for the frame's rows in the painter's order,
 // bit for bit, with zIndex bands while a sprite has a zIndex. A frame the batch cannot draw keyed (DX-ONEPATH step 2)
 // keeps the frame before on screen, its words too. On WebGL, by pose and by queue row, and on WebGPU.
 import { test } from 'node:test';
@@ -137,12 +137,12 @@ async function bindPixi(px, scene, webgpu) {
   }
   await px._bindPixiGpuPack(data);
   await px._bindPainterRadix(data);
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   const batch = px.entitiesBatch;
   for (const x of [...batch.ring.rows, ...batch.ring.slots, ...(batch._gbufBuffers || [])]) {
     x.update = () => {};
   }
-  px._bindPixiPackWriters();
+  px.layerBatches.bindPackWriters();
 }
 
 const COLUMNS = ['x', 'y', 'scaleX', 'scaleY', 'rotC', 'rotS', 'alpha', 'tint', 'textureId', 'anchorX', 'anchorY', 'type', 'key', 'sortKey'];
@@ -233,7 +233,7 @@ for (const backend of ['webgl', 'webgpu']) {
       w.y[k] = r() * 4000;
     }
     let order = null;
-    px._pixiEntityPack.afterSprites = (n, idx) => {
+    px.layerBatches.entityPack.afterSprites = (n, idx) => {
       order = idx ? Uint32Array.from(idx.subarray(0, n)) : null;
     };
     const zUsers = SpriteRenderer._zIndexUsers;

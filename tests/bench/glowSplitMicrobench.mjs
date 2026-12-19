@@ -6,7 +6,7 @@
  * the engine; here it returns its row count, so an op is the split's JS alone. The queue is keyedPackStressScene's
  * (`n=250000`): `--rows` sprite rows (type 0) in a Uint8Array on a SharedArrayBuffer (the render-queue memory), with
  * `--glow` type-3 rows spread over it (a few lights' glows; 0: the scene as it is); the two lists are Uint32Arrays as
- * Pixi makes them without a painter (no ySort). The spec object has the shape pixiWorker gives _pixiEntityPack.
+ * Pixi makes them without a painter (no ySort). The spec object has the shape PixiLayerBatches gives entityPack.
  *
  * Candidates (copies, never src/), on the same queue and lists, each checked against the shipped lists:
  *   twoFills   the two shipped fillQueueIndices calls (shipped minus this: packSpriteLayer's own);
@@ -38,7 +38,7 @@ export function buildQueue(rows, glow) {
   return { type, idxE: new Uint32Array(rows), idxG: new Uint32Array(rows) };
 }
 
-/** Pixi's _pixiEntityPack: built with two fields, the rest written each frame in pixiWorker's order. */
+/** Pixi's entityPack (PixiLayerBatches): built with two fields, the rest written each frame in pixiWorker's order. */
 function pixiSpec() {
   const writeSprites = (opts) => opts.indexCount | 0;
   return { timeGlowSort: true, writeSprites };

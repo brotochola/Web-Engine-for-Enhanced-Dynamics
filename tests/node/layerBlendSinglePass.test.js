@@ -105,7 +105,7 @@ async function initPixi(s) {
   px.gpuRecording.writeBlocksGpu = () => {};
   px.gpuRecording.scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
-  px.createEntitiesInstancedBatch(64);
+  px.layerBatches.createEntities(64);
   await quietly(() => px.customLayers.initialize({
     config: s.config,
     layerData: Layer.getSerializableData(),

@@ -105,7 +105,7 @@ async function bindPixi(px, s) {
     createGpuQueueViews(m.buffer, caps, m.layout.gpuAByte),
     createGpuQueueViews(m.buffer, caps, m.layout.gpuBByte),
   ];
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   for (const buf of [...px.entitiesBatch.ring.rows, ...px.entitiesBatch.ring.slots]) buf.update = () => {};
 }
 

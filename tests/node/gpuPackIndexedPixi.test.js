@@ -89,7 +89,7 @@ async function bindPixi(px, s, maxStorageBytes) {
     createGpuQueueViews(m.buffer, caps, m.layout.gpuAByte),
     createGpuQueueViews(m.buffer, caps, m.layout.gpuBByte),
   ];
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
 }
 
 test('on WebGPU a device that cannot bind the statics stops the entity batch, saying why', async () => {

@@ -107,7 +107,7 @@ async function initPixi(s, repeatPrograms = null) {
   px.gpuRecording.writeBlocksGpu = (source) => writes.push({ source, poses: true });
   px.gpuRecording.scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   await quietly(() => px.customLayers.initialize({
     config: s.config,
     layerData: Layer.getSerializableData(),
@@ -162,7 +162,7 @@ test('in a keyed scene each custom layer\'s batch draws keyed against the entiti
     assert.equal(cl.batch._keyOwner, owner, `${name}: against the entities batch's statics`);
     assert.equal(cl.batch.keyedStatics.pack.keyBase, at.keyBase, `${name}: its keyless rows in its range`);
     assert.equal(cl.batch._rowShader.resources.uStatics, owner.keyedStatics.source);
-    assert.ok(px._keyedFollowers.includes(cl.batch), `${name}: a new clip table re-points it`);
+    assert.ok(px.layerBatches.followers.includes(cl.batch), `${name}: a new clip table re-points it`);
   }
 });
 
@@ -374,5 +374,5 @@ test('each queue draws with the programs for repeated textures in the frames tha
   assert.ok(!/weedRead/.test(owner.opaque.innerRowShader.gpuProgram.fragment.source), 'not its inner draw, which leaves them out');
   assert.deepEqual(draw([0, 0, 1]), [false, false, true], 'one layer alone');
   assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
-  assert.equal(px.keyedFollowerOptions(MAX, 0, true).batch.repeatPrograms, null, 'a glow row never repeats its texture');
+  assert.equal(px.layerBatches.followerOptions(MAX, 0, true).batch.repeatPrograms, null, 'a glow row never repeats its texture');
 });

@@ -429,7 +429,7 @@ async function bindPixi(px, scene) {
   }
   await px._bindPixiGpuPack(data);
   await px._bindPainterRadix(data);
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   for (const batch of [px.entitiesBatch, px.entitiesGlowBatch]) for (const buf of batch.ring.rows) buf.update = () => {};
 }
 
@@ -439,22 +439,22 @@ async function pixiRun(px, frames) {
   await quietly(() => bindPixi(px, scene));
   assert.ok(px._pixiGpuPack, 'Pixi packs the sprite rows through gpuPack.wasm (W9d)');
   const painter = px._painter;
-  assert.ok(px._rqIdxEntity instanceof Uint32Array && px._rqIdxGlow instanceof Uint32Array, 'u32 slot lists');
+  assert.ok(px.layerBatches.idxEntity instanceof Uint32Array && px.layerBatches.idxGlow instanceof Uint32Array, 'u32 slot lists');
   assert.ok(px._painterWasm && painter.kernel, 'the kernel sorts');
   assert.equal(painter.order.buffer, scene.renderQueueMemory.buffer, 'the state is in the memory');
   assert.equal(painter.order.byteOffset, layout.pixiPainter.orderByte);
-  assert.equal(px._rqIdxEntity.byteOffset, layout.pixiPainter.idxEntityByte, 'the slot lists too');
-  assert.equal(px._rqIdxGlow.byteOffset, layout.pixiPainter.idxGlowByte);
+  assert.equal(px.layerBatches.idxEntity.byteOffset, layout.pixiPainter.idxEntityByte, 'the slot lists too');
+  assert.equal(px.layerBatches.idxGlow.byteOffset, layout.pixiPainter.idxGlowByte);
   const calls = countKernel(painter);
   // E-123: what the batches upload are arrays of their own.
   assert.ok(!(px.entitiesBatch.data.buffer instanceof SharedArrayBuffer));
-  px._bindPixiPackWriters();
+  px.layerBatches.bindPackWriters();
   let spriteOrder = null;
   let glowOrder = null;
-  px._pixiEntityPack.afterSprites = (n, idx) => {
+  px.layerBatches.entityPack.afterSprites = (n, idx) => {
     spriteOrder = idx ? Uint32Array.from(idx.subarray(0, n)) : new Uint32Array(0);
   };
-  px._pixiEntityPack.afterGlow = (n, idx) => {
+  px.layerBatches.entityPack.afterGlow = (n, idx) => {
     glowOrder = idx ? Uint32Array.from(idx.subarray(0, n)) : new Uint32Array(0);
   };
   const out = [];
