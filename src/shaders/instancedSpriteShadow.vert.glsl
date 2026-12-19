@@ -47,7 +47,8 @@ float artFloorRatio(float y, float groundInvScaleY) {
 
 void main() {
   float height = aInstShadow.x;
-  int tid = int(aInstTexId + 0.5);
+  // N-709: rounded down: an id of -1 (no frame) stays -1, which the guard below skips (int() truncates -0.5 to 0).
+  int tid = int(floor(aInstTexId + 0.5));
   ivec2 lutSize = textureSize(uTexLut, 0);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes MAX_TEXTURE_SIZE (instancedSpriteBatch.js).
   int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;

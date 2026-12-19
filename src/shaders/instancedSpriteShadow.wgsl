@@ -65,7 +65,8 @@ fn mainVert(
   @location(11) aInstLight: vec4<f32>,
 ) -> VertexOut {
   var out: VertexOut;
-  let tid = i32(aInstTexId + 0.5);
+  // N-709: rounded down: an id of -1 (no frame) stays -1, which the guard below skips (i32() truncates -0.5 to 0).
+  let tid = i32(floor(aInstTexId + 0.5));
   let lutSize = textureDimensions(uTexLut);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes the device's limit (instancedSpriteBatch.js).
   let lutPerRow = select(i32(lutSize.x) / 3, i32(lutSize.x) * 96 / 290, i32(lutSize.x) > 290);
