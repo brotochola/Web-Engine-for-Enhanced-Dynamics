@@ -119,19 +119,28 @@ function packed(typeInfo, value, size) {
 const TEXTURE_FORMAT = { f32: 'rgba32float', u32: 'rgba32uint', i32: 'rgba32sint' };
 
 /**
- * A texture: `{ width, height, data }` (rgba texels, row by row; its class picks the format: Float32Array rgba32float,
- * Uint32Array rgba32uint, Int32Array rgba32sint), or `{ layers: [data, ...] }` for an array texture.
+ * A texture: `data` its rgba texels, row by row (its class picks the format: Float32Array rgba32float, Uint32Array
+ * rgba32uint, Int32Array rgba32sint); `layers` for an array texture (the layers' texels one after another); `mips` the
+ * levels below the first, each half as wide and tall (at least 1), so textureLoad and textureNumLevels see them.
  */
-export function wgslTexture(width, height, data, layers = 1) {
-  return { width, height, data, layers };
+export function wgslTexture(width, height, data, { layers = 1, mips = [] } = {}) {
+  return { width, height, data, layers, mips };
 }
+
+const bufferOf = (data) => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
 
 function textureBinding(variable, value) {
   const sampleType = variable.type.format?.name ?? 'f32';
-  const { width = 1, height = 1, layers = 1 } = value ?? {};
+  const { width = 1, height = 1, layers = 1, mips = [] } = value ?? {};
   const data = value?.data ?? new (SCALAR_VIEW[sampleType] ?? Float32Array)(width * height * layers * 4);
   const format = data instanceof Uint32Array ? 'rgba32uint' : data instanceof Int32Array ? 'rgba32sint' : TEXTURE_FORMAT[sampleType] ?? 'rgba32float';
-  return { texture: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), descriptor: { size: [width, height, layers], format } };
+  const descriptor = { size: [width, height, layers], format };
+  if (mips.length === 0) return { texture: bufferOf(data), descriptor };
+  for (const [i, level] of mips.entries()) {
+    const texels = Math.max(1, width >> (i + 1)) * Math.max(1, height >> (i + 1)) * layers;
+    assert.equal(level.length, texels * 4, `mip ${i + 1} holds ${texels} texels`);
+  }
+  return { texture: [data, ...mips].map(bufferOf), descriptor: { ...descriptor, mipLevelCount: 1 + mips.length } };
 }
 
 const STORAGE_DEFAULT_BYTES = 1 << 20;
