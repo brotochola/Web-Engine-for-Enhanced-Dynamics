@@ -57,13 +57,14 @@ test('a mark compares across the wrap of the time word', () => {
   const sab = createCommandRingSab(64);
   bindCommandRing(sab);
   try {
-    const before = 0x7fffffff - 10;
-    const after = (0x7fffffff + 20) | 0; // negative: the word wrapped
+    // The 30-bit word (poseSlots.js poseTimeOf): its largest value less 10, and 20 past it, negative.
+    const before = 2 ** 29 - 11;
+    const after = ((2 ** 29 + 19) << 2) >> 2;
     enqueueSetTransform(0, 1, 0, 1, 0);
     enqueueFrameMark(after);
     enqueueSetTransform(0, 2, 0, 1, 0);
     assert.deepEqual(drain(sab, before).xs, [1], 'what came before the mark is taken; a frame after the wrap is newer');
-    assert.deepEqual(drain(sab, (after + 1) | 0).xs, [2]);
+    assert.deepEqual(drain(sab, after + 1).xs, [2]);
   } finally {
     bindCommandRing(null);
   }

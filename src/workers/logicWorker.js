@@ -4441,7 +4441,7 @@ class LogicWorker extends AbstractWorker {
     const time = this._injectedDeltaTime > 0 ? 0 : poseTimeOf(TIME_ORIGIN + this.frameVsyncStart());
     // The count of lives ended before the copy (logicCapture.js livesEndedSince).
     const livesEnded = Atomics.load(Transform.links, LINK_LIVES_ENDED);
-    writeCapture(capture, sources, time, this._frameSimMs[0], Camera._data, Camera._followSeq, livesEnded);
+    writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded);
   }
 
   /** N-701: where Transform's columns the capture copies are (bound again when Transform's columns are). */

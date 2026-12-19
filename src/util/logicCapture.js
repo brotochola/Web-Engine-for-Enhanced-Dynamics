@@ -120,7 +120,7 @@ export function captureSources(capture, cols) {
  * @param {ReturnType<typeof bindCapture>} capture
  * @param {Int32Array} sources captureSources'
  * @param {number} time
- * @param {number} sim
+ * @param {Float64Array} sim logic's simulation clock in [0] (a double crossing a call is a heap number)
  * @param {Float32Array|null} camera Camera._data
  * @param {Int32Array|null} cameraSeq Camera._followSeq
  * @param {number} livesEnded Transform's count of lives ended, read before the copy (livesEndedSince)
@@ -146,7 +146,7 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
   }
   const slot = capture.slots[s];
   if (camera !== null) copyCamera(slot.camera, camera, cameraSeq);
-  slot.sim[0] = sim;
+  slot.sim[0] = sim[0];
   Atomics.store(sync, CAPTURE_SYNC.TIME_0 + s, time | 0);
   Atomics.store(sync, CAPTURE_SYNC.LIVES_0 + s, livesEnded | 0);
   Atomics.store(sync, CAPTURE_SYNC.READY, frame);
@@ -183,7 +183,7 @@ export function pickFrameByTime(sync, ready, last, limit, timeBase, slots) {
   let f = ready;
   while (f > floor && f > 1) {
     const t = sync[timeBase + ((f - 1) % slots)];
-    if (t === 0 || ((t - limit) | 0) < 0) return f;
+    if (t === 0 || ((t - limit) << 2) < 0) return f;
     f--;
   }
   return f;
@@ -204,7 +204,7 @@ export function holdCapture(capture, limit, last, stale) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const ready = Atomics.load(sync, CAPTURE_SYNC.READY);
     const newest = ready > 0 ? sync[CAPTURE_SYNC.TIME_0 + captureSlotOf(ready)] : 0;
-    if (!(ready > 0) || (newest !== 0 && ((newest - stale) | 0) < 0)) {
+    if (!(ready > 0) || (newest !== 0 && ((newest - stale) << 2) < 0)) {
       Atomics.store(sync, CAPTURE_SYNC.HELD, 0);
       return 0;
     }

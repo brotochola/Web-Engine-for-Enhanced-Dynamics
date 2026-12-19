@@ -62,11 +62,13 @@ export function poseStampWord(slot) {
 }
 
 /**
- * N-701: a frame's start (epoch ms, TIME_ORIGIN + performance.now()) as a TIME word: sixteenths of a ms, wrapping every
- * 74 hours (compare two with ((a - b) | 0)), never 0, which reads as not stamped.
+ * N-701: a frame's start (epoch ms, TIME_ORIGIN + performance.now()) as a TIME word: sixteenths of a ms in 30 bits,
+ * signed, wrapping every 18.6 hours; never 0, which reads as not stamped. 30 bits, not 32: V8 keeps such a number a Smi
+ * wherever it goes (an argument, a return, a field), where a full int32 is a heap number of 16 bytes half the day.
+ * Compare two by their difference's sign in 30 bits: ((a - b) << 2) < 0 when a is before b.
  */
 export function poseTimeOf(epochMs) {
-  return (Math.floor(epochMs * 16) | 0) || 1;
+  return ((Math.floor(epochMs * 16) << 2) >> 2) || 1;
 }
 
 /**
@@ -86,7 +88,7 @@ export function pickPoseFrame(sync, ready, last, limit) {
   let f = ready;
   while (f > floor && f > 1) {
     const t = sync[POSE_SYNC.TIME_0 + poseSlotOf(f)];
-    if (t === 0 || ((t - limit) | 0) < 0) return f;
+    if (t === 0 || ((t - limit) << 2) < 0) return f;
     f--;
   }
   return f;

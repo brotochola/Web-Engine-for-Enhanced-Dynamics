@@ -43,8 +43,8 @@ test('the pick never rewinds, never reaches a slot the next publishes may write,
   assert.equal(pickPoseFrame(syncWith(12, times), 12, 3, early), 12 - (POSE_SLOTS - 2), 'no older than the ring keeps');
   assert.equal(pickPoseFrame(syncWith(12, {}), 12, 11, early), 12, 'no times (a lockstep step): the newest');
   assert.equal(pickPoseFrame(syncWith(2, times), 2, 0, early), 1, 'the first frames: never below frame 1');
-  // A wrapped clock (the stamp is 1/16 ms in an int32): the compare is the difference's sign.
-  const wrap = 2 ** 31 / 16;
+  // A wrapped clock (the stamp is 1/16 ms in 30 bits, signed): the compare is the sign of the difference in 30 bits.
+  const wrap = 2 ** 29 / 16;
   const around = { 5: wrap - 1, 6: wrap + 1 };
   assert.equal(pickPoseFrame(syncWith(6, around), 6, 4, poseTimeOf(wrap + 0.5)), 5, 'across the wrap');
 });
@@ -70,4 +70,20 @@ test('pre-render latches the step of the vsync before and marks it taken, so phy
   pre.interpolatePhysicsPose = true;
   pre._latchPose();
   assert.equal(pre._poseReadyFrame, 6, 'interpolation: the newest');
+});
+
+test('a TIME word is a 30-bit signed number at any hour (a Smi in V8: no heap number where it is passed), never 0', () => {
+  const start = Date.UTC(2026, 11, 19);
+  for (let k = 0; k < 24 * 8; k++) {
+    const v = poseTimeOf(start + k * 450_000 + 0.37);
+    assert.ok(v >= -(2 ** 29) && v < 2 ** 29, `${v} at ${k}`);
+    assert.notEqual(v, 0);
+  }
+  // Two stamps a frame apart compare by their difference in 30 bits, on both sides of the wrap.
+  const wrapAt = 2 ** 29 / 16;
+  for (const t of [wrapAt - 8, wrapAt, wrapAt + 8, 3 * wrapAt]) {
+    const a = poseTimeOf(t);
+    const b = poseTimeOf(t + 16.7);
+    assert.ok(((a - b) << 2) < 0 && ((b - a) << 2) > 0, `at ${t}`);
+  }
 });

@@ -703,7 +703,7 @@ function drainCommandRing(i32, f32, handlers, entityLives, limit) {
     var d = f32[base + 6];
     var life = i32[base + 7] | 0;
     // N-701: a logic frame too new for this step: it and every command after it wait.
-    if (op === BOX2D_CMD.FRAME_MARK && limit && ((aI - limit) | 0) >= 0) break;
+    if (op === BOX2D_CMD.FRAME_MARK && limit && ((aI - limit) << 2) >= 0) break;
     if (entityLives && BODY_COMMANDS[op] === 1 && life !== 0 && ((entityLives[entity] << 1) | 1) !== life) op = 0;
     switch (op) {
       case BOX2D_CMD.SET_TRANSFORM:
