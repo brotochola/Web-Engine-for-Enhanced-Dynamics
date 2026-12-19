@@ -4,11 +4,16 @@
  * log, what does it draw (a small screenshot), and which GPU the page got.
  *
  *   node tests/bench/ci/sceneSmoke.mjs [--browser chromium|chrome|webkit|firefox] [--set demos|stress|boot] [--seconds 8]
- *        [--only a,b] [--query k=v] [--webgl a,b] [--shots dir] [--shard 1/2] --output file.json
+ *        [--only a,b] [--query k=v] [--webgl a,b] [--chrome-args "--a --b"] [--trace] [--shots dir] [--shard 1/2]
+ *        --output file.json
  *
  * chromium is Playwright's full build in the new headless mode (channel 'chromium'): its default headless shell always
  * draws in software. chrome is the installed Google Chrome. --set boot: four scenes, for a browser's first check.
  * --webgl a,b: those scenes draw with WebGL whatever backend they ask for (the bench page's ?rendererBackend=webgl).
+ * --chrome-args: more Chromium switches, space-separated: a CI request tries a switch without a commit (E-671).
+ * --trace: a scene's whole story, for a loss its first error does not explain (E-671): every console line of the page
+ * and its workers (all levels) with its second, the frames each worker made each second, and Chromium's own stderr
+ * lines about the GPU (out.browserLog, with --enable-logging=stderr among --chrome-args).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,12 +44,19 @@ function stressScenes() {
   return out;
 }
 
-function launch(which) {
+/** Chromium's stderr lines a GPU's loss leaves (its GPU process, Dawn, SwiftShader, ANGLE). */
+const GPU_LINE = /gpu|dawn|vulkan|swiftshader|angle|webgpu|context lost|watchdog|crash|fatal|oom|out of memory/i;
+
+/** @param {(line: string) => void} [onBrowserLine] Chromium's stderr, a line at a time (--trace) */
+function launch(which, chromeArgs = [], onBrowserLine = null) {
   if (which === 'webkit') return playwright.webkit.launch();
   if (which === 'firefox') return playwright.firefox.launch();
   const args = ['--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-    '--enable-unsafe-webgpu', ...(os.platform() === 'linux' ? ['--no-sandbox'] : [])];
-  return playwright.chromium.launch({ channel: which === 'chrome' ? 'chrome' : 'chromium', args });
+    '--enable-unsafe-webgpu', ...(os.platform() === 'linux' ? ['--no-sandbox'] : []), ...chromeArgs];
+  const logger = onBrowserLine
+    ? { isEnabled: (name) => name === 'browser', log: (name, severity, message) => onBrowserLine(String(message)) }
+    : undefined;
+  return playwright.chromium.launch({ channel: which === 'chrome' ? 'chrome' : 'chromium', args, logger });
 }
 
 /** The page's GPU: the WebGL renderer string and the WebGPU adapter. */
@@ -66,6 +78,10 @@ function probeGpu(page) {
       out.webgpu = adapter ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' / ') || 'adapter' : null;
       out.webgpuFallback = adapter ? Boolean(adapter.isFallbackAdapter ?? info.isFallbackAdapter) : null;
       out.webgpuTimestamps = adapter ? adapter.features.has('timestamp-query') : null;
+      if (adapter) {
+        out.webgpuLimits = {};
+        for (const k in adapter.limits) out.webgpuLimits[k] = adapter.limits[k];
+      }
     } catch (e) {
       out.webgpu = `error: ${e.message}`;
     }
@@ -173,16 +189,23 @@ function within(promise, ms, fallback) {
 async function runScene(browser, port, { file, exportName }, opts) {
   const name = path.basename(file, '.js');
   const logs = new Map();
-  const note = (t) => logs.set(t, (logs.get(t) || 0) + 1);
   const row = { scene: name, booted: false };
   const t0 = Date.now();
+  const sec = () => ((Date.now() - t0) / 1000).toFixed(1);
+  if (opts.trace) row.trace = [];
+  const note = (t) => {
+    logs.set(t, (logs.get(t) || 0) + 1);
+    if (row.trace && row.trace.length < 400) row.trace.push(`${sec()} ${t}`);
+  };
   let page = null;
   try {
     page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     page.on('pageerror', (e) => note(`[page error] ${String(e).slice(0, 300)}`));
     page.on('console', (m) => {
       if (m.type() === 'error' || m.type() === 'warning') note(`[${m.type()}] ${m.text().slice(0, 300)}`);
+      else if (row.trace && row.trace.length < 400) row.trace.push(`${sec()} [${m.type()}] ${m.text().slice(0, 300)}`);
     });
+    if (row.trace) page.on('crash', () => note('[harness] the page crashed'));
     const query = [opts.query, opts.webgl.includes(name) ? 'rendererBackend=webgl' : ''].filter(Boolean).map((q) => `&${q}`).join('');
     await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1${query}`, { waitUntil: 'load', timeout: 60000 });
     await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 60000 });
@@ -196,7 +219,14 @@ async function runScene(browser, port, { file, exportName }, opts) {
     row.booted = true;
     const before = await within(framesNow(page), 30000, null);
     const s0 = Date.now();
-    await page.waitForTimeout(opts.seconds * 1000);
+    if (row.trace) {
+      for (let i = 0; i < opts.seconds; i++) {
+        await page.waitForTimeout(1000);
+        row.trace.push(`${sec()} [frames] ${JSON.stringify(await within(framesNow(page), 10000, null))}`);
+      }
+    } else {
+      await page.waitForTimeout(opts.seconds * 1000);
+    }
     const after = await within(framesNow(page), 30000, null);
     const seconds = (Date.now() - s0) / 1000;
     row.fps = after && before
@@ -234,12 +264,22 @@ async function main() {
     seconds: Number(args.seconds ?? 8),
     query: args.query ? String(args.query) : '',
     webgl: args.webgl ? String(args.webgl).split(',') : [],
+    trace: Boolean(args.trace),
     shots: args.shots ? path.resolve(String(args.shots)) : null,
   };
   const server = await createStaticBenchmarkServer(repoRoot);
-  const out = { kind: 'sceneSmoke', browser: which, set, query: opts.query, webgl: opts.webgl, rows: [] };
+  const chromeArgs = args['chrome-args'] ? String(args['chrome-args']).split(' ').filter(Boolean) : [];
+  const out = { kind: 'sceneSmoke', browser: which, set, query: opts.query, webgl: opts.webgl, chromeArgs, rows: [] };
   const write = () => fs.writeFileSync(path.resolve(String(args.output ?? 'scene-smoke.json')), `${JSON.stringify(out, null, 1)}\n`);
-  let browser = await launch(which);
+  const T0 = Date.now();
+  let onBrowserLine = null;
+  if (opts.trace) {
+    out.browserLog = [];
+    onBrowserLine = (line) => {
+      if (GPU_LINE.test(line) && out.browserLog.length < 600) out.browserLog.push(`${((Date.now() - T0) / 1000).toFixed(1)} ${line.slice(0, 400)}`);
+    };
+  }
+  let browser = await launch(which, chromeArgs, onBrowserLine);
   out.version = browser.version();
   const probe = await browser.newPage();
   await probe.goto(`http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html`, { waitUntil: 'load' });
@@ -253,7 +293,8 @@ async function main() {
       // A scene that took the browser down with it: the next one gets a new browser. WebKit gets one a scene: a WebGL
       // context lost in one page stayed lost in every later one (macOS VM, 2026-11-24).
       if (which === 'webkit' && out.rows.length > 0) await within(browser.close().catch(() => {}), 15000);
-      if (!browser.isConnected()) browser = await launch(which);
+      if (!browser.isConnected()) browser = await launch(which, chromeArgs, onBrowserLine);
+      if (out.browserLog) out.browserLog.push(`${((Date.now() - T0) / 1000).toFixed(1)} [harness] ${s.file}`);
       const row = await runScene(browser, server.port, s, opts);
       out.rows.push(row);
       write();
