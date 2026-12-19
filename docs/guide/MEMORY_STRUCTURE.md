@@ -380,6 +380,22 @@ slots sit beside Transform, where the collect kernel reads them). Layout and pro
 | **Writer** | the last logic worker to finish a frame's ticks (`logicWorker.js _captureFrame`); never the slot pre-render holds |
 | **Reader** | pre-render (`_latchCapture`), and the collect kernel through Transform's columns |
 
+### The child walk (`childWalk`, in the render-queue memory)
+
+The list logic walks to place every `transform.parent` child where its parent is (N-711): the children in depth order,
+each entry's kind (body-less, kinematic, another body), the cos and sin of its `localRotation` and the angle they are
+of, a byte per entity for the orphans queued since the list was built, and the walk kernel's column table
+(`wasm/childCompose.c`). A header holds the link version the list was built from and its counts, so the logic workers
+share one list: one composes at a time (the last to finish a frame's ticks), and one that did not build the list takes
+it. Only in a scene with the collect's regions; elsewhere each logic worker keeps its own list in JavaScript arrays and
+walks it in JavaScript. Layout: `src/core/childWalkLayout.js`.
+
+| Property   | Value |
+| ---------- | ----- |
+| **Size**   | `childWalkBytes(entities)`: a 16-byte header, the table (88 bytes), then 26 bytes an entity |
+| **Writer** | the logic worker composing the trees (`childLinks.js` rebuild and walk, `childComposeClient.js`) |
+| **Reader** | the same; no other worker |
+
 ### The lighting worker's regions
 
 The kernels the lighting worker runs (the pack kernel's caster scan, the shadow stamp, and with `lighting.walls` the visibility gather and sweep) write only these regions, and it is their one writer; no other thread reads them. The memory maps name it as their owner (`src/util/renderQueueMemory.js`, `src/util/wasmMemoryMap.js`).
