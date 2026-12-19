@@ -29,8 +29,10 @@ function fakeDevice() {
   return {
     lost,
     lose,
+    destroyed: false,
     addEventListener() {},
     destroy() {
+      this.destroyed = true;
       lose({ reason: 'destroyed', message: 'Device was destroyed.' });
     },
   };
@@ -105,6 +107,22 @@ for (const reason of ['destroyed', 'unknown']) {
     assert.deepEqual(warnings, []);
   });
 }
+
+test("the scene's end destroys the device after Pixi's application (Pixi leaves one it was given), and the page hears of no loss", async () => {
+  const device = fakeDevice();
+  const px = await rendererOn(device);
+  const order = [];
+  const destroyApp = px.pixiApp.destroy;
+  px.pixiApp.destroy = function (...args) {
+    order.push(device.destroyed ? 'application after the device' : 'application');
+    return destroyApp.apply(this, args);
+  };
+  const { lost, warnings } = await lossesDuring(() => px.releaseSceneResources());
+  assert.equal(device.destroyed, true, 'the device destroyed');
+  assert.deepEqual(order, ['application'], 'after the application');
+  assert.deepEqual(lost, []);
+  assert.deepEqual(warnings, []);
+});
 
 test("N-301's test hook: loseGpuForTest destroys the running device, and that is a loss", async () => {
   const device = fakeDevice();
