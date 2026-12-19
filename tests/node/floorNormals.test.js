@@ -27,6 +27,10 @@ import { assertLookPasses } from '../../src/render/lookPassConfig.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { PixiFloorNormals } from '../../src/render/pixi/floorNormalPass.js';
 import { Container } from '../../src/vendor/pixi.min.js';
+import { GBUF_FLAGS, gbufWord } from '../../src/render/gbufWord.js';
+import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { runWgsl, wgslEntries, wgslEntry, wgslReflect, wgslResources, wgslStruct } from '../helpers/wgslRun.mjs';
+import { spritePixelRun } from '../helpers/spriteRun.mjs';
 
 const shader = (name) => fs.readFileSync(new URL(`../../src/shaders/${name}`, import.meta.url), 'utf8');
 
@@ -125,17 +129,24 @@ test('tileNormalInCell: H turns x, V turns y, D swaps them (y down); the shaders
 });
 
 test('normalFragment wraps: its main kept, alpha under 0.5 writes nothing, the rest opaque; a shader it cannot wrap says so', () => {
+  // N-699: the WGSL wrap runs on the CPU (wgslRun.mjs) over a layer's normalFragment whose alpha is an input; the GLSL
+  // wrap, its twin, which WebGL cannot run here, by what it declares: the layer's main kept under another name, and one
+  // main of the engine's.
   const glsl = '#version 300 es\nprecision highp float;\nin vec2 vWorld;\nout vec4 finalColor;\nvoid main() {\n  finalColor = vec4(0.5, 0.5, 1.0, 1.0);\n}\n';
   const wrapped = floorNormalFragmentGlsl(glsl, 'floor');
-  assert.match(wrapped, /void weedFloorNormalMain\(\)/);
-  assert.equal(wrapped.match(/void main\(\)/g).length, 1);
-  assert.match(wrapped, /if \(finalColor\.a < 0\.5\) discard;/);
+  const d = glslDeclarations(wrapped);
+  assert.deepEqual([d.functions.weedFloorNormalMain, d.functions.main, d.out.finalColor, d.in.vWorld], ['void', 'void', 'vec4', 'vec2']);
+  assert.equal(wrapped.split(/\bvoid\s+main\s*\(/).length - 1, 1, 'one main');
   assert.throws(() => floorNormalFragmentGlsl(`${glsl}out vec4 other;\n`, 'floor'), /layer "floor": shader\.normalFragment \(GLSL\)/);
-  const wgsl = '@fragment\nfn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {\n  return vec4<f32>(0.5, 0.5, 1.0, 1.0);\n}\n';
+  const wgsl = 'struct VertexOut {\n  @builtin(position) position: vec4<f32>,\n  @location(0) vAlpha: f32,\n}\n' +
+    '@fragment\nfn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {\n  return vec4<f32>(0.5, 0.25, 1.0, in.vAlpha);\n}\n';
   const w = floorNormalFragmentWgsl(wgsl, 'floor');
-  assert.match(w, /fn weedFloorNormalMain\(in: VertexOut\) -> vec4<f32>/);
-  assert.equal(w.match(/@fragment/g).length, 1);
-  assert.match(w, /if \(n\.a < 0\.5\) \{ discard; \}/);
+  assert.deepEqual(wgslEntries(w).fragment, ['mainFrag'], 'one fragment entry, the engine\'s');
+  assert.deepEqual(wgslEntry(w, 'mainFrag').inputs.vAlpha, { at: 0, type: 'f32' }, 'over the layer\'s inputs');
+  // The layer's normal where it wrote alpha 0.5 or more, opaque; nothing under 0.5.
+  assert.deepEqual(runWgsl(w, 'mainFrag', { vAlpha: 0.7 }), { out: [0.5, 0.25, 1, 1], discarded: false });
+  assert.deepEqual(runWgsl(w, 'mainFrag', { vAlpha: 0.5 }).out, [0.5, 0.25, 1, 1]);
+  assert.equal(runWgsl(w, 'mainFrag', { vAlpha: 0.4 }).discarded, true);
   assert.throws(() => floorNormalFragmentWgsl('fn other() {}', 'floor'), /shader\.normalFragment \(WGSL\)/);
 });
 
