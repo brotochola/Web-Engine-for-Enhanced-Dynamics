@@ -32385,12 +32385,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2979"
+      ],
       "result": "",
       "id": "N-694",
       "kind": "tooling",
       "area": "bench",
-      "status": "open",
+      "status": "answered",
       "title": "runPredatorAbab --pool: A/As of identical code in stress scenes read side B slower on every worker (2026-12-17: keyedPack 385 000 logic +6.6 %, Pixi +10 %; bunnyMarkRoam ySort=0 480 000 Pixi +18 %, logic +10 %), which inflates losses and hides gains in the scenes without a save",
       "aliases": [
         "side B drift",
@@ -60389,6 +60391,15 @@
         "e5a03c21",
         "1531fc4b"
       ]
+    },
+    {
+      "id": "R-2979",
+      "date": "2026-12-19",
+      "time": "20:36",
+      "timeFrom": "recorded",
+      "title": "A/As with the pools swapped and without --pool, keyedPack 385 000: both NEUTRAL (side B within 1.3 %), the 12-17 bias was the day's noise",
+      "verdict": "answered",
+      "text": "Two A/As of identical code (95d7d1fd on both sides), keyedPack n=385 000, 4 pairs each, 2026-12-19 afternoon:\n\n- Pools swapped (side A served from pool-b): NEUTRAL. logic 6.49 → 6.51 ms, paired -1.1 % (worse 2/4, cv 5/9 %); preRender 13.98 → 13.59 ms, paired -0.2 % (worse 1/4).\n- Without --pool (fresh worktree per side): NEUTRAL. preRender 12.41 → 12.09 ms, paired -1.3 % (worse 1/4); logic 5.2 ms, under the floor.\n\nSide B is not slower in either: the 12-17 bias (keyedPack logic +6.6 %, Pixi +10 %) follows neither the pool directory nor the side order. It was that day's noise, so neither revWorktree.mjs nor runPredatorAbab.mjs needs a fix. If an A/A reads side B slower again, run the same two A/As that day before changing the runner."
     }
   ],
   "leads": [
