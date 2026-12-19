@@ -241,6 +241,58 @@ test('the by-row keyed pack says whether its row words and slots changed, and th
   assert.deepEqual([s.keyed.streamChanged, s.keyed.keyMin, s.keyed.keyMax], [true, 0, HELD_KEYS - 1]);
 });
 
+test('E-PACKSTILL: the plain rows write nothing while their places hold them, then all: the words and the stream bit as always', async () => {
+  for (const byQueue of [false, true]) {
+    const s = await setup(byQueue ? 11 : 12);
+    resetKeyedHeld(s.b.buffer, s.keyed);
+    const pack = () => {
+      const opts = byQueue
+        ? { space: 0, depthDenom: N, includeType: -1, excludeType0: -1, excludeType1: -1 }
+        : { space: 0, indices: s.order, indexCount: N, depthDenom: N, includeType: -1, excludeType0: -1, excludeType1: -1 };
+      return packKeyedRowsByRowWasm(s.b, s.q, makePackContext(s.q, opts, N, {}), s.rows, s.slots, s.keyed, N);
+    };
+    const slotBits = new Uint32Array(s.slots.buffer, s.slots.byteOffset, N);
+    // What the pack must leave: each place's queue row and its key as a float (a keyless row's: keyBase + its place).
+    const expected = () => {
+      const rows = [];
+      const slots = [];
+      for (let k = 0; k < N; k++) {
+        const i = byQueue ? k : s.order[k];
+        const key = s.q.key[i] & 0x3fffffff;
+        rows.push(i);
+        slots.push(bitsOf(key >= KEY_BASE ? KEY_BASE + k : key));
+      }
+      return [rows, slots];
+    };
+    // Whole quads from the start, past a keyless row, the last whole quad, the last row alone (N % 4 is 1), both ends.
+    let keyless = N >> 1;
+    while (s.q.key[byQueue ? keyless : s.order[keyless]] !== KEY_NONE) keyless++;
+    const change = (k) => {
+      if (byQueue) s.q.key[k] = s.q.key[k] === 19999 ? 19998 : 19999;
+      else {
+        const j = k === N - 1 ? k - 1 : k + 1;
+        const t = s.order[k];
+        s.order[k] = s.order[j];
+        s.order[j] = t;
+      }
+    };
+    const steps = [[], [1], [], [keyless + 5], [], [(N & ~3) - 2], [N - 1], [], [0, N - 1], [keyless - 1, keyless + 1]];
+    assert.equal(pack(), N);
+    for (const at of steps) {
+      for (const k of at) change(k);
+      const before = [Array.from(s.rows), Array.from(slotBits)];
+      const [rows, slots] = expected();
+      assert.equal(pack(), N);
+      const name = `${byQueue ? 'queue order' : 'index list'}, changed at ${at.join(' ') || 'none'}`;
+      assert.deepEqual(Array.from(s.rows), rows, `${name}: the row words`);
+      assert.deepEqual(Array.from(slotBits), slots, `${name}: the slots`);
+      const moved = rows.some((w, k) => w !== before[0][k]) || slots.some((w, k) => w !== before[1][k]);
+      assert.equal(s.keyed.streamChanged, moved, `${name}: the stream bit`);
+      assert.equal(moved, at.length > 0, `${name}: the step moves the stream or not`);
+    }
+  }
+});
+
 test('keyed_held_merge puts the held texture words back over a range, and only there', async () => {
   const s = await setup(4);
   const rng = mulberry32(44);
