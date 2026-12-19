@@ -87,6 +87,8 @@ function physicsChildLinks(views) {
     const world = {};
     const hostEntityCount = ${N};
     let pendingTeleportCount = 0;
+    // N-701: the frame marks' limit weedjsSyncPaused sets (weedjsPost.js, beside drainCommands).
+    let commandLimit = 0;
     const pendingTeleportList = [];
     ${block(post, 'child-links')}
     ${block(post, 'paused-sync')}

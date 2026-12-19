@@ -47,9 +47,12 @@ Layout: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md) §1b.
 ## How a Frame Flows
 
 Every worker runs its own loop, woken on the display's refresh (or at its `fixedFps`). Every worker on the frame's
-path has the whole refresh for its own work, and none waits for another inside it: physics steps what the logic
-workers wrote by the time it starts, pre-render draws the pose of physics' step of the refresh before, and the renderer
-the newest queue pre-render published, each up to a refresh earlier. Pre-render picks the pose by when its step began
+path has the whole refresh for its own work, and none waits for another inside it: physics steps with the commands of
+the logic frame of the refresh before, pre-render draws the pose of physics' step of the refresh before, and the
+renderer the newest queue pre-render published, each up to a refresh earlier. Each logic frame starts with a mark in
+physics' command ring stamped with its start, and a step takes the commands past a mark only once that frame began half
+a frame or more before its own: a body moved by its pose setters every tick then moves a tick a step, where it moved
+0, 1 or 2 as the two workers' frames fell. Pre-render picks the pose by when its step began
 (half a frame or more before its own frame), not the newest published: in a light scene physics' step of this refresh
 ends before or after pre-render starts by chance, and the newest drew a step twice or skipped one in a third of the
 frames. An input takes about two frames to reach the screen (33 to

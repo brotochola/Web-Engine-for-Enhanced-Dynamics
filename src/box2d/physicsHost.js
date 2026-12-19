@@ -36,6 +36,9 @@ import { layChainPoints } from '../core/chainPointsLayout.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
 import { bindLiquidFunGroups } from '../util/liquidFunGroups.js';
 
+/** N-701: a frame at 60 Hz (ms), the most half of which the frame marks' limit reaches back. */
+const FRAME_MS_60 = 1000 / 60;
+
 /** A component's columns in `buffer` from `byte`, laid out as Component.initializeArrays lays them (laySchema). */
 function bindColumns(buffer, count, columns, byte) {
   var views = {};
@@ -184,6 +187,8 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     lastFrameTime: 0,
     // N-264: the last frame's own time a step (its waits left out), for the next frame's catch-up (NaN: none yet).
     ownStepMs: NaN,
+    // N-701: the gap between two frames on the vsync (ms, smoothed; NaN: none yet), for the commands' frame marks.
+    markGapMs: NaN,
     frameNumber: 0,
     currentFPS: 0,
     messageTimeThisFrame: 0,
@@ -930,6 +935,7 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     }
     state.lastFrameTime = now;
     state.currentFPS = 1000 / deltaTime;
+    var markLimit = frameMarkLimit(frameStartAbs, deltaTime);
 
     if (state.box2dReady) {
       var t0 = performance.now();
@@ -953,13 +959,13 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
         state._inStep = true;
         try {
           // N-701: the pose this step publishes carries the frame's start, which pre-render picks a frame by.
-          post.weedjsDoStep(split.dt, state.settings.subStepCount, split.steps, poseTimeOf(frameStartAbs));
+          post.weedjsDoStep(split.dt, state.settings.subStepCount, split.steps, poseTimeOf(frameStartAbs), markLimit);
         } finally {
           state._inStep = false;
         }
         state.ownStepMs = (performance.now() - t0 - WAIT_METER.ms) / split.steps;
       } else {
-        syncPausedFrame();
+        syncPausedFrame(markLimit);
       }
       if (state.stats) {
         var stepMs = performance.now() - t0;
@@ -995,14 +1001,32 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     pumpQueryWake();
   }
 
+  /**
+   * N-701: the commands this frame's step takes (box2dCommandRing.js enqueueFrameMark): those of the logic frames that
+   * began half a frame or more before this one, the frame of the refresh before. Every worker wakes on the vsync and
+   * none waits for another (E-661), so the commands of logic's frame of this vsync were in the ring or not by chance: a
+   * body moved by its pose setters every tick moved 0, 1 or 2 ticks a step. Returns the limit (a poseTimeOf time), or 0
+   * off the vsync (a fixed rate, noLimitFPS): every command is taken.
+   * @param {number} frameStartAbs
+   * @param {number} gapMs this frame's gap from the last
+   */
+  function frameMarkLimit(frameStartAbs, gapMs) {
+    if (state.fixedFps > 0 || state.noLimitFPS) return 0;
+    if (gapMs > 2 && gapMs < 100) {
+      state.markGapMs = state.markGapMs === state.markGapMs ? state.markGapMs * 0.9 + gapMs * 0.1 : gapMs;
+    }
+    const gap = state.markGapMs === state.markGapMs ? state.markGapMs : FRAME_MS_60;
+    return poseTimeOf(frameStartAbs - (gap < FRAME_MS_60 ? gap : FRAME_MS_60) * 0.5);
+  }
+
   // paused-frame-start
   // N-81: a frame at a time scale of 0 steps nothing, but what logic spawned, despawned, teleported or joined in it
   // reaches Box2D now (weedjsPost.js weedjsSyncPaused), so a game's hitstop and the editor's held world can query it.
   // Marked in a step, so the query wake leaves the services to it.
-  function syncPausedFrame() {
+  function syncPausedFrame(markLimit) {
     state._inStep = true;
     try {
-      post.weedjsSyncPaused();
+      post.weedjsSyncPaused(markLimit);
     } finally {
       state._inStep = false;
     }

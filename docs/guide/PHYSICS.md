@@ -125,6 +125,8 @@ Body type: `RigidBody.static` makes a static body, `RigidBody.kinematic` (DX-KIN
 
 Command ring `setVelocity` works once `hasBody` (RB-only included). Col-only static: velocity commands are no-ops in the solver.
 
+Which commands a step takes (N-701): each logic frame starts with a `FRAME_MARK` in the ring, stamped with when the frame began (`poseSlots.js` `poseTimeOf`), before any of its commands. A step on the display's refresh passes a mark, and takes what follows it, only once that frame began half a frame or more before the step's own frame (`physicsHost.js` `frameMarkLimit`); a newer frame's mark and everything after it wait for the next step. So a step takes the whole logic frame of the refresh before and nothing of the one running beside it: a body moved by `this.x = …` every tick moves a tick a step. A fixed-rate or `noLimitFPS` frame, a lockstep step, the prime and a restore take every command.
+
 ---
 
 ## Moving bodies

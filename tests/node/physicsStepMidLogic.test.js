@@ -140,6 +140,7 @@ function physicsOf(scene, logic, gravityY = 0) {
     const { ${Object.keys(env).join(', ')} } = env;
     let bornEntity = new Int32Array(8), bornSlot = new Int32Array(${N}), bornCount = 0, bornRingMark = 0;
     let lastBodySyncVisited = 0;
+    let commandLimit = 0;
     ${slice('function syncBodySlot(i, flags) {', 'function syncBodies(entityCount) {')}
     ${slice('function syncBodies(entityCount) {', 'function jointRevision(idx) {')}
     const cmdHandlers = handlersOf({

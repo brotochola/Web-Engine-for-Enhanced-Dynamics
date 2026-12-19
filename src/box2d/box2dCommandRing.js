@@ -63,6 +63,7 @@ var BOX2D_CMD = Object.freeze({
   APPLY_ANGULAR_IMPULSE: 45, // entity, impulse; wakes
   MOVE_KINEMATIC: 46, // entity, x, y, rotC, rotS: a kinematic body's target for the next step (DX-KINEMATIC)
   ADJUST_VELOCITY: 47, // entity, dvx, dvy, factor: the body's velocity, when physics takes it, times factor plus (dvx, dvy)
+  FRAME_MARK: 48, // N-701: the start of a logic frame; i32[3] when it began (poseSlots.js poseTimeOf)
 });
 
 /** The commands for an entity's body (the others' entity word is a particle, a group, a system or a mask). */
@@ -663,12 +664,26 @@ function commandRingWritePosition(i32) {
 }
 
 /**
+ * N-701: the start of a logic frame that began at `time` (poseSlots.js poseTimeOf), before any of its commands. Physics
+ * passes a mark, and takes what follows it, only once that frame began half a frame or more before its own
+ * (drainCommandRing's limit): a step takes every command of the logic frame of the refresh before, and none of the
+ * frame running beside it, so a body moved by its pose setters every tick moves a tick a step. False on a full ring or
+ * none bound.
+ */
+function enqueueFrameMark(time) {
+  if (!ringI32) return false;
+  return enqueueBits(BOX2D_CMD.FRAME_MARK, -1, time | 0);
+}
+
+/**
  * @param {Int32Array} i32
  * @param {Float32Array} f32
  * @param {object} handlers
  * @param {Int32Array|null} [entityLives] Transform.life: a body command of an entity that died since is left out
+ * @param {number} [limit] N-701: a poseTimeOf time; the drain stops at the mark of a logic frame that began at it or
+ *   after (the mark and what follows wait for the next drain). 0 (or none): every mark is passed.
  */
-function drainCommandRing(i32, f32, handlers, entityLives) {
+function drainCommandRing(i32, f32, handlers, entityLives, limit) {
   if (!i32 || !f32 || !handlers) return 0;
   var cap = i32[HDR_CAP] | 0;
   if (!(cap > 0)) return 0;
@@ -687,6 +702,8 @@ function drainCommandRing(i32, f32, handlers, entityLives) {
     var c = f32[base + 5];
     var d = f32[base + 6];
     var life = i32[base + 7] | 0;
+    // N-701: a logic frame too new for this step: it and every command after it wait.
+    if (op === BOX2D_CMD.FRAME_MARK && limit && ((aI - limit) | 0) >= 0) break;
     if (entityLives && BODY_COMMANDS[op] === 1 && life !== 0 && ((entityLives[entity] << 1) | 1) !== life) op = 0;
     switch (op) {
       case BOX2D_CMD.SET_TRANSFORM:
@@ -901,6 +918,7 @@ export {
   drainCommandRing,
   readCommandRingOverflow,
   commandRingWritePosition,
+  enqueueFrameMark,
 };
 
 onSceneReset(() => bindCommandRing(null)); // it holds Transform.life

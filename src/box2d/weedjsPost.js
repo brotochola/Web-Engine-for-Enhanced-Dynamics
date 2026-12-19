@@ -2092,9 +2092,13 @@ export function createWeedjsPost(Module) {
     },
   };
 
+  // N-701: the frame marks the drain stops at (box2dCommandRing.js enqueueFrameMark): a logic frame that began at this
+  // poseTimeOf time or after waits for the next step (0: none waits; set for each step by the host's frame).
+  let commandLimit = 0;
+
   function drainCommands() {
     if (!cmdI32 || !cmdF32) return 0;
-    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, commandLives);
+    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, commandLives, commandLimit);
   }
 
   // query-services-start
@@ -3712,8 +3716,10 @@ export function createWeedjsPost(Module) {
    * @param {number} [subSteps]
    * @param {number} [steps]
    * @param {number} [frameTime] the frame's start as poseSlots.js poseTimeOf stamps it
+   * @param {number} [markLimit] N-701: the commands of logic frames that began at this poseTimeOf time or after wait for
+   *   the next step (0 or none: every command is taken)
    */
-  function weedjsDoStep(dtSec, subSteps, steps, frameTime) {
+  function weedjsDoStep(dtSec, subSteps, steps, frameTime, markLimit) {
     if (subSteps != null) {
       hostSubSteps = Math.max(1, subSteps | 0);
     }
@@ -3721,6 +3727,7 @@ export function createWeedjsPost(Module) {
     hostSteps = steps > 1 ? steps | 0 : 1;
     // N-701: the frame's start (poseSlots.js poseTimeOf) its published pose carries; a lockstep step has none.
     poseFrameTime = frameTime | 0;
+    commandLimit = markLimit | 0;
     doStep();
   }
 
@@ -3737,6 +3744,7 @@ export function createWeedjsPost(Module) {
    */
   function weedjsPrime(final) {
     if (!world) return 0;
+    commandLimit = 0;
     const changes = syncBodies(hostEntityCount | 0);
     drainCommands();
     syncJoints();
@@ -3757,10 +3765,12 @@ export function createWeedjsPost(Module) {
    * any of them changed something, the previous pose (nothing moves while paused), the pose and the moved list go out.
    * The moved list holds the teleports only: no body moved by itself. With a kinematic child they go out on every paused
    * frame: its parent may be a body-less one that logic moved (N-703: logic poses every other child, paused or not).
+   * @param {number} [markLimit] N-701: as weedjsDoStep's (the commands of a logic frame too new wait)
    * @returns {number} the body changes, commands and joint changes made
    */
-  function weedjsSyncPaused() {
+  function weedjsSyncPaused(markLimit) {
     if (!world) return 0;
+    commandLimit = markLimit | 0;
     const entityCount = hostEntityCount | 0;
     const changes = syncBodies(entityCount) + drainCommands() + syncJoints();
     serviceQueryAabb();
@@ -3881,6 +3891,8 @@ export function createWeedjsPost(Module) {
         /* dirty buffers may not be bound yet during very early restore */
       }
     }
+    // N-701: a restore takes every command, frame marks or not.
+    commandLimit = 0;
     drainCommands();
     const n = payload.count | 0;
     const r = world.restoreParticles(

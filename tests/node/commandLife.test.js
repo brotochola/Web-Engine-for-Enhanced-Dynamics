@@ -22,7 +22,7 @@ function physicsDrain(commandSab, handlers) {
   const s = src.indexOf('  function drainCommands() {');
   const e = src.indexOf('\n  }\n', s);
   assert.ok(s >= 0 && e > s, 'drainCommands is missing in weedjsPost.js');
-  return new Function('drainBox2dCommandRing', 'cmdI32', 'cmdF32', 'cmdHandlers', 'commandLives', `${src.slice(s, e + 4)} return drainCommands;`)(
+  return new Function('drainBox2dCommandRing', 'cmdI32', 'cmdF32', 'cmdHandlers', 'commandLives', `let commandLimit = 0; ${src.slice(s, e + 4)} return drainCommands;`)(
     drainCommandRing, new Int32Array(commandSab), new Float32Array(commandSab), handlers, Transform.life,
   );
 }
