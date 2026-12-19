@@ -59,7 +59,7 @@ export class PixiLayerBatches {
       // E-177: a keyed batch takes the queue frame it draws (its changed marks are that frame's) and its buffer.
       this.worker.entitiesBatch.keyedFrame = this.worker.lastReadFrame;
       this.worker.entitiesBatch.keyedBuffer = (this.worker.lastReadFrame - 1) & 1;
-      // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
+      // E-387: and the columns its keyed pack writes the instances' G-buffer words from (keyedFrames.commitPixiGbuf).
       if (this.worker.entitiesBatch.gbuf && this.worker.entitiesBatch.keyed) {
         this.worker.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
           this.worker._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null);

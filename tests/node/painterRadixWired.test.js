@@ -464,7 +464,7 @@ async function pixiRun(px, frames) {
     px._setReadBuffer(b);
     spriteOrder = new Uint32Array(0);
     glowOrder = new Uint32Array(0);
-    px.updateSpritesFromRenderQueue();
+    px.keyedFrames.updateSpritesFromRenderQueue();
     const nS = px.visibleEntityCount | 0;
     const nG = glowOrder.length;
     // The keyed batches (the entities', and the glows' against the entities' statics, DX-ONEPATH step 2) draw by queue

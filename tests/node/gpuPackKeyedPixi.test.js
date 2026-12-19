@@ -334,7 +334,7 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
     px.lastReadFrame = f;
     px._setReadBuffer(b);
     const before = tex.scattered;
-    px.updateSpritesFromRenderQueue();
+    px.keyedFrames.updateSpritesFromRenderQueue();
     scattered[f] = tex.scattered - before;
     const n = px.visibleEntityCount | 0;
     assert.equal(n, q.count[0], `frame ${f}: every row drawn`);
@@ -400,7 +400,7 @@ for (const backend of ['webgl', 'webgpu']) test(`a sprite whose tint alone chang
     px.lastReadFrame = f;
     px._setReadBuffer(b);
     const before = tex.tinted;
-    px.updateSpritesFromRenderQueue();
+    px.keyedFrames.updateSpritesFromRenderQueue();
     if (f > 1) {
       assert.ok(tex.tinted - before > MAX / 4, `frame ${f}: ${tex.tinted - before} tint updates`);
     }
@@ -439,7 +439,7 @@ for (const backend of ['webgl', 'webgpu']) test(`a keyed batch keeps the statics
   const b = emitFrame(px, scene.renderQueueMemory, world, changedAt, 1, MAX - 100, r);
   px.lastReadFrame = 1;
   px._setReadBuffer(b);
-  px.updateSpritesFromRenderQueue();
+  px.keyedFrames.updateSpritesFromRenderQueue();
   const q = px.renderQueueBuffers[b];
   const M = batch.staticsMirror;
   let checked = 0;
@@ -480,7 +480,7 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   const b = emitFrame(px, scene.renderQueueMemory, world, new Uint32Array(MAX).fill(1), 1, MAX - 100, r);
   px.lastReadFrame = 1;
   px._setReadBuffer(b);
-  px.updateSpritesFromRenderQueue();
+  px.keyedFrames.updateSpritesFromRenderQueue();
   assert.equal(px.visibleEntityCount, MAX - 100);
   assert.equal(batch.mesh.shader, batch._rowShader, 'drawn keyed by queue row');
   assert.deepEqual([batch.keyedCounts.posesDense, batch.keyedCounts.staticsDense], [1, 1]);

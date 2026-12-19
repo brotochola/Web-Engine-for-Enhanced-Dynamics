@@ -31,11 +31,11 @@ test('pixi commits pre-render\'s packed sprites only if they are painter-sorted 
   px.entitiesGlowBatch = null;
   px.entitiesBatch = { keyed: true, gbuf: false, setPixelDepthTerms() {}, opaque: { setAllowed() {}, setView() {} }, hide() {} };
   px._syncEntityOrder = () => {};
-  px._commitPreRenderKeyed = (batch, gpu, n) => {
+  px.keyedFrames.commitPreRenderKeyed = (batch, gpu, n) => {
     seen.push('commit');
     return n;
   };
-  px._refusePackedFrame = (reason) => {
+  px.keyedFrames.refusePackedFrame = (reason) => {
     seen.push(`refuse: ${reason}`);
     return 0;
   };
@@ -49,7 +49,7 @@ test('pixi commits pre-render\'s packed sprites only if they are painter-sorted 
     px._entityYSort = () => ySort;
     header[GPU_HDR_FLAGS] = flags;
     seen.length = 0;
-    px.updateSpritesFromRenderQueue();
+    px.keyedFrames.updateSpritesFromRenderQueue();
     return seen.slice();
   };
   const [refused] = frame(true, GPU_FLAG_KEYED);

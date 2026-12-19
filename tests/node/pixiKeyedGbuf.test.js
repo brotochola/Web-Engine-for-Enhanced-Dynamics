@@ -253,7 +253,7 @@ for (const backend of ['webgl', 'webgpu']) {
         px.lastReadFrame = f;
         px._setReadBuffer(b);
         batch.gbufData.fill(-9);
-        px.updateSpritesFromRenderQueue();
+        px.keyedFrames.updateSpritesFromRenderQueue();
         if (kept) {
           assert.equal(px.visibleEntityCount, last.n, `frame ${f}: the frame before's instances`);
           assert.equal(batch.mesh.shader, last.shader, `frame ${f}: drawn as the frame before, not split`);

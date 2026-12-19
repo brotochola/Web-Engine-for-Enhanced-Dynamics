@@ -33,7 +33,6 @@ import { bindCommandRing } from '../box2d/box2dCommandRing.js';
 
 import { LightEmitter } from '../components/lightEmitter.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
-import { ShadowCaster } from '../components/shadowCaster.js';
 import { VolumeShadowCaster } from '../components/volumeShadowCaster.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { MeshGeometry } from '../core/meshGeometry.js';
@@ -58,7 +57,7 @@ import { RepeatPrograms } from '../render/repeatPrograms.js';
 import { registerAtlasPagesUpload } from '../render/atlasPages.js';
 import { registerTwinLevelsUpload } from '../render/twinLevels.js';
 import { applyParticleSnap, applyPixelSnap } from '../render/pixelSnap.js';
-import { gbufWanted, writeGbufWords } from '../render/gbufWord.js';
+import { gbufWanted } from '../render/gbufWord.js';
 import { unshadedQuadPositions } from '../render/unshadedComposite.js';
 import {
   RENDER_VIEW,
@@ -79,18 +78,6 @@ import {
 } from '../render/engineShaderFiles.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-  GPU_HDR_SPRITE,
-  GPU_HDR_GLOW,
-  GPU_HDR_FLAGS,
-  GPU_QUEUE_VERSION,
-  GPU_HDR_VERSION,
-  GPU_FLAG_SORTED,
-  GPU_FLAG_GBUF,
-  GPU_FLAG_KEYED,
-  GPU_FLAG_KEYED_DECLINED,
-  GPU_FLAG_GBUF_STATICS,
-  GPU_HDR_IXUP,
-  GPU_HDR_IXUP_TEX,
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
 import {
@@ -179,7 +166,6 @@ import {
   RENDERER_BACKEND_WEBGPU,
   ySortEnabled,
   resolveSpritePipeline,
-  PACK_GPU_SPRITES_PIXI,
   SORT_SPRITES_NONE,
 } from '../render/rendererBackend.js';
 import { limitsOfRenderer } from '../render/gpuLimits.js';
@@ -207,12 +193,12 @@ import { PixiParticleLayers } from '../render/pixi/particleLayers.js';
 import { PixiSortedParticles } from '../render/pixi/sortedParticles.js';
 import { layerIsVisible } from '../render/pixi/layerHelpers.js';
 import { floorBringsMaps } from '../render/floorNormals.js';
-import { packSpriteLayer } from '../render/packSpriteLayer.js';
 import { bindGpuPack } from '../render/gpuPackClient.js';
 import { AnimClipTable } from '../render/animClipTable.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { PixiGpuRecording } from '../render/pixi/gpuRecording.js';
 import { PixiLayerBatches } from '../render/pixi/layerBatches.js';
+import { PixiKeyedFrames } from '../render/pixi/keyedFrames.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import {
@@ -411,8 +397,6 @@ class PixiRenderer extends AbstractWorker {
     this._gpuVendor = '';
     this._opaqueOn = true;
     this._lightGlowAdd = true;
-    // _refusePackedFrame said its reason.
-    this._refusedFrameWarned = false;
     // The pipeline's sorter (resolveSpritePipeline): 'none' when nobody orders the sprites.
     this._sortSpritesOn = SORT_SPRITES_NONE;
 
@@ -441,6 +425,9 @@ class PixiRenderer extends AbstractWorker {
     this._decoBounds = { zoom: 1, cameraOffsetX: 0, cameraOffsetY: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 };
     // F2: the sprite batches' life (src/render/pixi/layerBatches.js): made, packed into, pointed at the LUT, let go of.
     this.layerBatches = new PixiLayerBatches(this);
+    // F2: the entities' frame from pre-render's GPU queue header (src/render/pixi/keyedFrames.js): committed keyed, held,
+    // refused, or packed by Pixi.
+    this.keyedFrames = new PixiKeyedFrames(this);
     /** SST-0: true until the first frame drawn once the game runs posts this worker's load marks. */
     this._loadMarksOpen = true;
     // N-256 PW-5: the scenery layers (static, cover, tiling, tilemap) and their camera (src/render/pixi/scenery.js).
@@ -1346,291 +1333,6 @@ class PixiRenderer extends AbstractWorker {
     opts.cameraRot = 0;
   }
 
-  /**
-   * DX-ONEPATH step 2: pre-render pack mode's glows, keyed: the glow batch (a follower of the entity batch) packs the
-   * `count` queue rows pre-render listed in `rows` (its glow split, in draw order), as Pixi's own pack hands it its list.
-   */
-  _uploadListedGlow(rows, count) {
-    const q = this._entityUploadQ;
-    this._bindRenderQueueTo(q, this.renderQueueCount[0]);
-    const opts = this._entityUploadOpts;
-    this._resetSpriteUploadOpts(opts);
-    opts.space = BATCH_SPACE.WORLD;
-    opts.depthDenom = this.renderQueueMaxItems;
-    opts.worldHeight = this.config?.worldHeight || 10000;
-    opts.type = this.renderQueueType;
-    opts.zoom = 1;
-    opts.cameraX = 0;
-    opts.cameraY = 0;
-    opts.resolution = 1;
-    opts.indices = rows;
-    opts.indexCount = count | 0;
-    const batch = this.entitiesGlowBatch;
-    batch.keyedFrame = this.lastReadFrame;
-    batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-    return batch.upload(q, opts);
-  }
-
-  /**
-   * DX-ONEPATH step 1(c): a keyed frame pre-render packed into the GPU queue buffer `gpu` (preRender.packGpuSprites
-   * 'preRender'), its `count` instances uploaded as they are (InstancedSpriteBatch.commitKeyed): the batch takes the queue
-   * frame and buffer its marks count from and the queue's poses for its rows.
-   */
-  _commitPreRenderKeyed(batch, gpu, count) {
-    const q = this._entityUploadQ;
-    this._bindRenderQueueTo(q, this.renderQueueCount[0]);
-    batch.keyedFrame = this.lastReadFrame;
-    batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-    this._prepareDecorations(batch, Layer.entitiesId, this._painter !== null);
-    return batch.commitKeyed(q, gpu, count, gpu.header[GPU_HDR_IXUP] | 0, gpu.header[GPU_HDR_IXUP_TEX] | 0,
-      this.renderQueueMaxItems);
-  }
-
-  // ========================================
-  // RENDER QUEUE UPDATE (Optimized Path)
-  // ========================================
-  /**
-   * Upload main render queue SoA into ENTITIES (one blend, CPU Y-order when
-   * ySort) + glow (add). Decorations, bullets, adobe pieces, and
-   * liquid share the entity list — same painter as a custom sprite layer.
-   * Type 3 = light glow (_lightGlow) — separate ADD batch avoids gray halos.
-   */
-  updateSpritesFromRenderQueue() {
-    if (!this.renderQueueEnabled || !this.entitiesBatch) return;
-    // DX-DEPTH: the floor span this frame's view covers, for the entities' floor depth.
-    this.entitiesBatch.setPixelDepthTerms(
-      this._groundScaleY || 1,
-      cameraHeightScaleY(this.config),
-      this._renderCameraY || 0,
-      this.canvasHeight / (this._renderZoom || 1),
-    );
-    const entitiesShown = layerIsVisible(Layer.entitiesId);
-    if (!entitiesShown) {
-      this.entitiesBatch.hide();
-      this.visibleEntityCount = 0;
-      const glowId = Layer.get('lightGlows')?.id;
-      const glowOn = this._lightGlowAdd && layerIsVisible(glowId);
-      if (!glowOn) {
-        if (this.entitiesGlowBatch) this.entitiesGlowBatch.mesh.visible = false;
-        return;
-      }
-    }
-
-    // N-76. A frame with no new queue (before the first one, or a resume redrawing the last) reads its buffer outside
-    // the consume/release handshake, while pre-render may be writing it: a frame whose header already reads complete
-    // would be committed with two frames' rows. The batches keep what they last committed (nothing before the first
-    // frame). Without a sync there is no handshake, and every frame reads the queue.
-    if (this._newQueueThisFrame === 0 && this.renderQueueSync) {
-      if (this.lastReadFrame <= 0) {
-        this.entitiesBatch.hide();
-        if (this.entitiesGlowBatch) this.entitiesGlowBatch.mesh.visible = false;
-        this.visibleEntityCount = 0;
-      }
-      return;
-    }
-
-    // E-448: the opaque pass needs the canvas's depth: not through a SCREEN layer (the stage's target there has no depth
-    // on WebGL).
-    // E-502: nor on Intel's integrated or tile-based GPUs, unless debug.opaquePass forces it (_opaqueOn, set at GL init).
-    // DBG-3: nor while the layer fades: the pass draws solid pixels with blending off, so a layer alpha under 1 left them
-    // opaque (only the soft edges faded) until 0, where Pixi skips the container. The batch then blends every pixel.
-    const root = this._entitiesRoot;
-    this.entitiesBatch.opaque.setAllowed(
-      this._opaqueOn && !this.screenLayers.shown() && (root === null || root.alpha >= 1),
-    );
-    // And it draws when its rows cover enough of the canvas at the camera's zoom to pay for their second vertex pass.
-    this.entitiesBatch.opaque.setView(this._renderZoom || 1, this.canvasWidth * this.canvasHeight);
-
-    const gpu = this._gpuQueueRead;
-    const packedN = gpu && gpu.header ? (gpu.header[GPU_HDR_SPRITE] | 0) : 0;
-    const soaN = this.renderQueueCount ? (this.renderQueueCount[0] | 0) : 0;
-    const packedFlags = gpu && gpu.header ? (gpu.header[GPU_HDR_FLAGS] | 0) : 0;
-    // An order only where the pipeline keeps one (with Y-sort off nobody sorts: this frame's own pack would not
-    // either), so pre-render's unsorted rows are the frame's rows.
-    const needOrder = this._sortSpritesOn !== SORT_SPRITES_NONE && (this._entityYSort() || SpriteRenderer.zIndexUsers() > 0);
-    const packedOk = !!(
-      gpu &&
-      gpu.header &&
-      (gpu.header[GPU_HDR_VERSION] | 0) === GPU_QUEUE_VERSION &&
-      // Pre-render packed nothing of a queue with rows (a frame of glow rows only packs them all as glows), unless its
-      // keyed pack declined the frame (DX-ONEPATH step 3: the keyed batch keeps the frame before).
-      !(packedN === 0 && (gpu.header[GPU_HDR_GLOW] | 0) === 0 && soaN > 0 && (packedFlags & GPU_FLAG_KEYED_DECLINED) === 0) &&
-      (!needOrder || (packedFlags & GPU_FLAG_SORTED)) &&
-      ((packedFlags & (GPU_FLAG_KEYED | GPU_FLAG_KEYED_DECLINED)) === 0 || this.entitiesBatch.keyed) &&
-      this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI
-    );
-    if (packedOk) {
-      this._syncEntityOrder();
-      if (layerIsVisible(Layer.entitiesId)) {
-        const batch = this.entitiesBatch;
-        if (packedFlags & GPU_FLAG_KEYED) {
-          // DX-ONEPATH step 1(c): a keyed frame pre-render packed: uploaded as it is (no pack here).
-          this.visibleEntityCount = this._commitPreRenderKeyed(batch, gpu, packedN);
-        } else if (packedFlags & GPU_FLAG_KEYED_DECLINED) {
-          // DX-ONEPATH step 3: pre-render's keyed pack declined the frame: the frame before stays, an all-marked one asked.
-          this.visibleEntityCount = batch.keyedFrameDeclined();
-        } else if (packedN === 0 && this._decoDraw !== null) {
-          // E-203: no sprite rows, maybe decorations in view: a keyed frame of them alone.
-          this.visibleEntityCount = this._commitPreRenderKeyed(batch, gpu, 0);
-        } else if (packedN === 0) {
-          // No sprite rows: pre-render's pack wrote none. Nothing to draw; N-500: the keyed header's DRAWN still moves on
-          // to this queue frame (the custom layers' marks count from it).
-          batch.keyedFrame = this.lastReadFrame;
-          batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-          batch.keyedEmptyFrame();
-          batch.hide();
-          this.visibleEntityCount = 0;
-        } else {
-          // DX-ONEPATH step 3: pre-render packs keyed frames only.
-          this.visibleEntityCount = this._refusePackedFrame('sprite rows that are not a keyed frame');
-        }
-      } else {
-        this.entitiesBatch.hide();
-        this.visibleEntityCount = 0;
-      }
-      // DX-GBUF: the instances' words pre-render wrote with the frame (none: lit as they always were). DX-ONEPATH step
-      // 1(c): a keyed frame's in the slots' statics (GPU_FLAG_GBUF_STATICS), as Pixi's own keyed pack puts them; a keyed
-      // frame kept from before keeps its words.
-      if (this.entitiesBatch.gbuf && this.visibleEntityCount > 0
-        && (packedFlags & GPU_FLAG_KEYED) !== 0 && this.entitiesBatch.pieceFrameRows >= 0) {
-        if ((packedFlags & (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) === (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) {
-          this.entitiesBatch.commitGbufFromStatics(this.visibleEntityCount);
-        } else {
-          this.entitiesBatch.commitGbuf((packedFlags & GPU_FLAG_GBUF) !== 0 ? gpu.spriteGbuf : null, this.visibleEntityCount);
-        }
-      }
-      const glowId = Layer.get('lightGlows')?.id;
-      const glowOn = this._lightGlowAdd && layerIsVisible(glowId);
-      if (this.entitiesGlowBatch) {
-        if (glowOn) {
-          // DX-ONEPATH step 3: the glow batch is a keyed follower: it packs the glow rows pre-render listed.
-          this._uploadListedGlow(gpu.glowU32, gpu.header[GPU_HDR_GLOW] | 0);
-        } else {
-          this.entitiesGlowBatch.mesh.visible = false;
-        }
-      }
-      return;
-    }
-
-    // In pre-render pack mode pre-render packs every frame (close-out group B: Pixi has no rows of its own there), so
-    // a frame its GPU queue does not describe is one _refusePackedFrame handles; with no rows nothing is lost.
-    if (this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI) {
-      const warn = soaN > 0 && this._newQueueThisFrame !== 0 && !this._refusedFrameWarned;
-      this.visibleEntityCount = this._refusePackedFrame(warn
-        ? `${soaN} rows that its GPU queue frame does not describe (${this._uncommittedFrameReason(gpu, packedN, packedFlags, needOrder)})`
-        : null);
-      if (this.entitiesGlowBatch) this.entitiesGlowBatch.mesh.visible = false;
-      return;
-    }
-
-    const count = this.renderQueueCount[0];
-    const q = this._entityUploadQ;
-    this._bindRenderQueueTo(q, count);
-
-    this._syncEntityOrder();
-    const opts = this._entityUploadOpts;
-    this._resetSpriteUploadOpts(opts);
-    opts.space = BATCH_SPACE.WORLD;
-    opts.depthDenom = this.renderQueueMaxItems;
-    opts.worldHeight = this.config?.worldHeight || 10000;
-    opts.type = this.renderQueueType;
-    opts.zoom = 1;
-    opts.cameraX = 0;
-    opts.cameraY = 0;
-    opts.resolution = 1;
-
-    const typeArr = this.renderQueueType;
-    const batches = this.layerBatches;
-    const idxE = batches.idxEntity;
-    const idxG = batches.idxGlow;
-    const splitGlow = !!(this._lightGlowAdd && typeArr && idxE && (this._painter || this.lightingEnabled));
-    const glowBatch = splitGlow
-      ? this.entitiesGlowBatch
-      : (this._lightGlowAdd && this.lightingEnabled ? this.entitiesGlowBatch : null);
-    batches.bindPackWriters();
-    batches.packQ = q;
-    batches.packGlowBatch = glowBatch;
-    const spec = batches.entityPack;
-    spec.count = count;
-    spec.type = typeArr;
-    spec.opts = opts;
-    spec.splitGlow = splitGlow;
-    spec.idxEntity = idxE;
-    spec.idxGlow = idxG;
-    spec.painter = this._painter;
-    spec.keysU32 = this._sortKeyU32;
-    spec.dense = !splitGlow;
-    spec.writeEmptyGlow = !!(splitGlow && this.entitiesGlowBatch);
-    spec.glowIncludeType = !splitGlow && glowBatch ? 3 : -1;
-    spec.addSortMs = this.collectDetailedStats ? batches.addSortMs : null;
-    spec.writeGlow = glowBatch ? batches.writeEntityGlow : null;
-    const packed = packSpriteLayer(spec);
-    this.visibleEntityCount = packed.sprite;
-    if (this.entitiesBatch.gbuf && packed.sprite > 0) this._commitPixiGbuf(packed.spriteIndices, packed.sprite);
-    if (!splitGlow && !glowBatch && this.spriteGlowMesh) this.spriteGlowMesh.visible = false;
-    // DBG-1: entities hidden with their glows shown come here for the glows: the pack wrote (and showed) the entities too.
-    if (!entitiesShown) {
-      this.entitiesBatch.hide();
-      this.visibleEntityCount = 0;
-    }
-  }
-
-  /**
-   * DX-GBUF: the G-buffer words of the `count` instances Pixi just packed (`order`: their queue rows, null: row k), from
-   * the queue's key column (a sprite row's entity, which the keyed emit writes; every scene with sprites keys its frames),
-   * SpriteRenderer.gbufFlags and ShadowCaster.selfShadow, with zIndex bands when the painter ordered them. E-387: a
-   * frame drawn keyed has them from its pack (the columns _writeEntitySprites hands the batch); the others, here.
-   */
-  _commitPixiGbuf(order, count) {
-    const batch = this.entitiesBatch;
-    // E-455 step 3: a keyed frame whose pack put the words in the slots' statics: the instances carry the mark alone.
-    if (batch.gbufInStatics) {
-      batch.commitGbufFromStatics(count);
-      return;
-    }
-    if (batch.gbufPacked) {
-      batch.commitGbuf(batch.packedGbuf, count);
-      return;
-    }
-    const flags = SpriteRenderer.gbufFlags;
-    const keys = this.renderQueueKey;
-    if (!flags || !keys || keys.length === 0) {
-      batch.commitGbuf(null, count);
-      return;
-    }
-    const n = count < batch.capacity ? count : batch.capacity;
-    const sorted = this._painter !== null && SpriteRenderer.zIndexUsers() > 0;
-    writeGbufWords(
-      batch.gbufData, n, order || null, keys, flags.length, flags, ShadowCaster.selfShadow || null,
-      sorted ? SpriteRenderer.zIndex : null,
-    );
-    batch.commitGbuf(batch.gbufData, n);
-  }
-
-  /** Which of updateSpritesFromRenderQueue's packedOk terms a GPU queue frame failed, in words. */
-  _uncommittedFrameReason(gpu, packedN, packedFlags, needOrder) {
-    if (!gpu || !gpu.header) return 'no GPU queue';
-    const version = gpu.header[GPU_HDR_VERSION] | 0;
-    if (version !== GPU_QUEUE_VERSION) return `GPU queue version ${version}, not ${GPU_QUEUE_VERSION}`;
-    if (packedN === 0 && (gpu.header[GPU_HDR_GLOW] | 0) === 0) return 'pre-render packed none of them';
-    if (needOrder && !(packedFlags & GPU_FLAG_SORTED)) return 'they need an order and pre-render did not sort them';
-    return 'a keyed frame for an entity batch that is not keyed';
-  }
-
-  /**
-   * A frame of pre-render's GPU queue Pixi cannot commit: drawn empty, `reason` said once (null: no rows were lost).
-   * Frames read outside the consume/release handshake never get here (N-76, updateSpritesFromRenderQueue).
-   * @returns {number} the entities drawn
-   */
-  _refusePackedFrame(reason) {
-    if (reason !== null && this._newQueueThisFrame !== 0 && !this._refusedFrameWarned) {
-      this._refusedFrameWarned = true;
-      console.error(`[PIXI WORKER] ${reason}: the entities are not drawn this frame`);
-    }
-    if (this.entitiesBatch) this.entitiesBatch.hide();
-    return 0;
-  }
-
   /** After the atlas loads: the texture tables rebuilt (assets.rebuildTextureLut), and every batch pointed at them. */
   rebuildInstancedTextureLut() {
     this.assets.rebuildTextureLut();
@@ -2335,7 +2037,7 @@ class PixiRenderer extends AbstractWorker {
     this._flushDecorationStatics();
     const batch = this.entitiesBatch;
     const heldBefore = batch !== null ? batch.keyedCounts.framesHeld : 0;
-    this.updateSpritesFromRenderQueue();
+    this.keyedFrames.updateSpritesFromRenderQueue();
     this._writeDecorationParents(batch !== null && batch.keyedCounts.framesHeld !== heldBefore);
     if (started) {
       this.spritesTimeThisFrame = performance.now() - started - (this.sortTimeThisFrame - sortBefore);
