@@ -10,6 +10,9 @@ import {
 } from '../../src/render/visibility/lampWallRow.js';
 import { WALL_UMBRA, WALL_WALK, wallRowLight } from '../reference/wallRowJs.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { wgslReflect, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
+import { wgslCall } from '../helpers/spriteRun.mjs';
+import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -230,26 +233,123 @@ test('the layout: a header, the directions, the vertices and the closing one', (
   assert.deepEqual([rows[v + 16], rows[v + 17]], [-10, 0], 'the closing vertex is the first');
 });
 
+// N-699: the WGSL light pass's wallVisibility runs on the CPU (tests/helpers/spriteRun.mjs wgslCall), four floor points a
+// run, over a row writeWallRow made: it reads the row as wallRowLight (the reference above, held to the polygons) does.
+const WALLS_ON = { faces: true, sunMap: false, ids: true, walls: true };
+const wallsWgsl = (flags) => lightingSource(readEngineShader('lightingBasic.wgsl'), flags).replace(/MAX_LIGHTS/g, '64');
+const FOUR_POINTS = 'vec4<f32>(wallVisibility(a.xy, 1.0, selfId), wallVisibility(a.zw, 1.0, selfId), wallVisibility(b.xy, 1.0, selfId), wallVisibility(b.zw, 1.0, selfId))';
+
+/** The pass's wallVisibility at `points` (floor px) of row 0 (tag 1) for a pixel of selfId, lighting's uWalls (wallDepth, lightBehindWalls). */
+function passWallLight(wgsl, rows, texels, points, selfId, walls) {
+  const out = [];
+  for (let i = 0; i < points.length; i += 4) {
+    const p = [0, 1, 2, 3].map((k) => points[Math.min(i + k, points.length - 1)]);
+    const args = { a: [...p[0], ...p[1]], b: [...p[2], ...p[3]], selfId };
+    const resources = { uWallRows: wgslTexture(texels, 1, rows), uniforms: { uWalls: walls } };
+    out.push(...wgslCall(wgsl, FOUR_POINTS, args, { resources }).slice(0, Math.min(4, points.length - i)));
+  }
+  return out;
+}
+
 test('the light pass reads rows by the module\'s numbers, in the WALLS variant alone', () => {
-  for (const name of ['lightingBasic.frag.glsl', 'lightingBasic.wgsl']) {
-    const source = readEngineShader(name);
-    const on = lightingSource(source, { faces: true, sunMap: false, ids: true, walls: true });
-    const number = (id) => Number(on.match(new RegExp(`const (?:int |float )?${id}(?:: (?:i32|f32))? = ([0-9.]+);`))[1]);
-    assert.equal(number('WALL_BINS'), WALL_BINS, `${name}: WALL_BINS`);
-    assert.equal(number('WALL_VERT0'), WALL_VERT0, `${name}: WALL_VERT0`);
-    assert.equal(number('WALL_WALK'), WALL_WALK, `${name}: WALL_WALK`);
-    // What a wall's shadow keeps is lighting.lightBehindWalls, the walls' second number, not a constant of the pass.
-    assert.ok(!/WALL_UMBRA/.test(on), `${name}: no fixed share behind a wall`);
-    assert.match(on, /uWalls.y/, `${name}: the share behind a wall is the uniform's`);
-    // Each lamp loop's body asks the walls: the cones' and the points', for the floor and for a face.
-    assert.equal(on.split('wallVisibility(').length - 1, 5, `${name}: the function and its four calls`);
-    assert.ok(!on.includes('#if') && !on.includes('#endif'), `${name}: no block left open`);
-    // Without walls, or without the ids a wall's own pixels are told by, nothing of it is left.
-    for (const flags of [{ faces: true, sunMap: false, ids: true }, { faces: true, sunMap: false, ids: false, walls: true }]) {
-      const off = lightingSource(source, flags);
-      assert.ok(!off.includes('uWallRows') && !off.includes('wallVisibility') && !off.includes('uWalls'), `${name}: the walls are out`);
+  const wgsl = wallsWgsl(WALLS_ON);
+  // The numbers it reads a row by are the module's (and the walk the reference's).
+  assert.deepEqual(wgslCall(wgsl, 'vec4<f32>(f32(WALL_BINS), f32(WALL_VERT0), f32(WALL_WALK), 0.0)'), [WALL_BINS, WALL_VERT0, WALL_WALK, 0]);
+  // A polygon's row: its points away from an edge or a ray read what the reference reads, for a pixel of no wall, of one
+  // of its walls and of another entity. What a wall's shadow keeps is lighting.lightBehindWalls (uWalls.y), how far the
+  // light enters a wall lighting.wallDepth (uWalls.x): the pass's uniform, no constant of its own.
+  const rand = rng(4242);
+  const maxVerts = 64;
+  const texels = wallRowTexels(maxVerts);
+  for (const [behind, depth] of [[0.45, 0], [0.7, 25]]) {
+    const lx = 300;
+    const ly = -200;
+    const radius = 400;
+    const poly = sectorPolygon(rand, { lx, ly, radius, sectors: 9, wallShare: 0.7 });
+    const rows = new Float32Array(4 * texels);
+    WALL_ROW_ARGS[0] = lx;
+    WALL_ROW_ARGS[1] = ly;
+    writeWallRow(rows, 0, poly.xs, poly.ys, poly.codes, poly.n);
+    for (const selfId of [0, poly.list.find((s) => s.wall).id]) {
+      const points = [];
+      while (points.length < 12) {
+        const a = (rand() * 2 - 1) * Math.PI;
+        const d = radius * (0.1 + rand());
+        const p = [lx + Math.cos(a) * d, ly + Math.sin(a) * d];
+        if (truth(poly, lx, ly, p[0], p[1], selfId) !== null) points.push(p);
+      }
+      const got = passWallLight(wgsl, rows, texels, points, selfId, [depth, behind, 0, 0]);
+      points.forEach(([px, py], i) => {
+        const want = wallRowLight(rows, 0, px, py, selfId, depth, behind);
+        assert.ok(Math.abs(got[i] - want) < 2e-3, `behind ${behind}, depth ${depth}, self ${selfId}: (${px}, ${py}) reads ${got[i]}, the reference ${want}`);
+      });
+      assert.ok(got.some((v) => v < 1) && got.some((v) => v === 1), 'points in a shadow and in the light');
     }
   }
+  // The GLSL twin (WebGL): its interface and numbers; its reading is the WGSL's, run above.
+  const glsl = glslDeclarations(lightingSource(readEngineShader('lightingBasic.frag.glsl'), WALLS_ON));
+  assert.deepEqual([glsl.uniform.uWallRows, glsl.uniform.uWalls, glsl.functions.wallVisibility], ['sampler2D', 'vec4', 'float']);
+  assert.deepEqual(['WALL_BINS', 'WALL_VERT0', 'WALL_WALK'].map((n) => Number(glsl.const[n].value)), [WALL_BINS, WALL_VERT0, WALL_WALK]);
+  for (const name of ['lightingBasic.frag.glsl', 'lightingBasic.wgsl']) {
+    const on = lightingSource(readEngineShader(name), WALLS_ON);
+    // N-699: kept pin: each lamp loop's body asks the walls (the cones' and the points', for the floor and for a face), a
+    // call's place in the pass that no run reaches without its lights' tables.
+    assert.equal(on.split('wallVisibility(').length - 1, 5, `${name}: the function and its four calls`);
+    // N-699: kept pin: every block is cut, none left behind its mark (a flag lightingSource forgot).
+    assert.ok(!on.includes('#if') && !on.includes('#endif'), `${name}: no block left open`);
+  }
+  // Without walls, or without the ids a wall's own pixels are told by, nothing of it is left: no rows, no uniform, no reader.
+  for (const flags of [{ faces: true, sunMap: false, ids: true }, { faces: true, sunMap: false, ids: false, walls: true }]) {
+    const off = wallsWgsl(flags);
+    assert.equal(wgslResources(off).uWallRows, undefined, 'WGSL: no rows');
+    assert.equal(wgslStruct(off, 'LightingUniforms').uWalls, undefined, 'WGSL: no uWalls');
+    assert.ok(!wgslReflect(off).functions.some((f) => f.name === 'wallVisibility'), 'WGSL: no reader');
+    const d = glslDeclarations(lightingSource(readEngineShader('lightingBasic.frag.glsl'), flags));
+    assert.deepEqual([d.uniform.uWallRows, d.uniform.uWalls, d.functions.wallVisibility], [undefined, undefined, undefined], 'GLSL: the walls are out');
+  }
+});
+
+test('the light pass walks a crowded direction bin as far as the reference, its WALL_WALK', () => {
+  // The fan of thin walls inside one bin's width ('many vertices in one direction bin' above), read by the pass.
+  const lx = 100;
+  const ly = -50;
+  const binWidth = (2 * Math.PI) / WALL_BINS;
+  const far = 400 * Math.SQRT2;
+  const xs = [];
+  const ys = [];
+  const codes = [];
+  const push = (a, d, code) => {
+    xs.push(Math.fround(lx + Math.cos(a) * d));
+    ys.push(Math.fround(ly + Math.sin(a) * d));
+    codes.push(code);
+  };
+  push(-Math.PI, far, 0);
+  push(-Math.PI / 2, far, 0);
+  const walls = Math.floor((WALL_WALK - 2) / 4);
+  for (let w = 0; w < walls; w++) {
+    const a0 = 0.3 + (binWidth * 0.5 * w) / walls;
+    const a1 = 0.3 + (binWidth * 0.5 * (w + 0.6)) / walls;
+    push(a0, far, 0);
+    push(a0, 150 + 10 * w, wallEdgeCode(10 + w, 1));
+    push(a1, 150 + 10 * w, wallEdgeCode(10 + w, 1));
+    push(a1, far, 0);
+  }
+  push(Math.PI / 2, far, 0);
+  push(Math.PI - 1e-5, far, 0);
+  const texels = wallRowTexels(64);
+  const rows = new Float32Array(4 * texels);
+  WALL_ROW_ARGS[0] = lx;
+  WALL_ROW_ARGS[1] = ly;
+  writeWallRow(rows, 0, Float32Array.from(xs), Float32Array.from(ys), Float32Array.from(codes), xs.length);
+  // Behind the last walls of the fan (the farthest along the walk) and through the gap after them.
+  const at = (a, d) => [lx + Math.cos(a) * d, ly + Math.sin(a) * d];
+  const points = [];
+  for (const w of [walls - 2, walls - 1]) {
+    points.push(at(0.3 + (binWidth * 0.5 * (w + 0.3)) / walls, 300), at(0.3 + (binWidth * 0.5 * (w + 0.8)) / walls, 300));
+  }
+  const got = passWallLight(wallsWgsl(WALLS_ON), rows, texels, points, 0, [0, WALL_UMBRA, 0, 0]);
+  points.forEach(([px, py], i) => assert.ok(Math.abs(got[i] - wallRowLight(rows, 0, px, py, 0)) < 1e-4, `point ${i}: ${got[i]}`));
+  assert.deepEqual(got.map((v) => Math.round(v * 100) / 100), [WALL_UMBRA, 1, WALL_UMBRA, 1]);
 });
 
 test('lighting.wallDepth: the light enters a wall that far from its edge and fades out, whatever is drawn there', () => {
