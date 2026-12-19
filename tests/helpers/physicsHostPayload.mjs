@@ -129,17 +129,21 @@ export function physicsInit(n, { at = null, buffer = null, physics = {}, buffers
 
 /**
  * physicsInit for physicsWorkerVm.mjs's worker (the shipped WASM): the components in Box2D's memory at bytes it
- * malloc'd, as a scene places them (Phase 4; weedjsPost.js refuses RigidBody columns outside that memory).
+ * malloc'd, as a scene places them (Phase 4; weedjsPost.js refuses RigidBody columns outside that memory), zeroed as
+ * the scene's block is (physicsHost's engineBlock): a malloc can hand back bytes the heap used before (a Collider.active
+ * of 40 made a body-less child a bodied one).
  * @param {{ fn: (name: string) => Function, memory: WebAssembly.Memory }} worker
  * @param {number} n
  * @param {object} [options] as physicsInit's
  */
 export function physicsInitInBox2d(worker, n, options = {}) {
   const malloc = worker.fn('malloc');
-  const at = {
-    Transform: malloc(Transform.getBufferSize(n)),
-    RigidBody: malloc(RigidBody.getBufferSize(n)),
-    Collider: malloc(Collider.getBufferSize(n)),
-  };
+  const parts = { Transform, RigidBody, Collider };
+  const at = {};
+  for (const [key, C] of Object.entries(parts)) {
+    const bytes = C.getBufferSize(n);
+    at[key] = malloc(bytes);
+    new Uint8Array(worker.memory.buffer, at[key], bytes).fill(0);
+  }
   return physicsInit(n, { ...options, at, buffer: worker.memory.buffer });
 }
