@@ -6,6 +6,56 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 19 December 2026 — Odd Numbers, Black Demos, and a Barrio That Can Grow
+
+**Odd numbers past 2^23 read one high (N-698).** The shaders carry some whole numbers in float32 (entity words, face
+height codes, normal codes, depth foot codes) and read them back with `u32(x + 0.5)`. From 2^23 on, x + 0.5 is a tie
+that float32 rounds to even, so every odd value read one high: an entity with its own shadow off named the next
+entity in the ids map, east-facing normals with an odd code turned, and feet sat 1/256 px off. 44 reads in 9 files now
+convert directly (one add less each). A new test runs the WGSL on the CPU at 2^23 + 1 and up; a guard keeps `+ 0.5`
+away from any carrier that reaches 2^23 (13 mutations, 13 caught). The face and sorted-faces scenes draw the same to
+the pixel; the self-shadow scene with shadows off now draws exactly the odd ids it had wrong.
+
+**The WebGPU demos were black on CI (E-671).** measure:all's health job runs every demo on GitHub's Linux machines,
+which have no GPU. Six WebGPU demos "drew" there but their screenshots were black. The reading of last week (the loss
+moves from scene to scene) was wrong: headless Chromium with SwiftShader loses the WebGPU device at the very first
+present, every time, and no switch fixes it. Headed Chromium on a virtual display (Xvfb) with Vulkan and ANGLE on
+SwiftShader keeps it. measure:all now runs the six WebGPU demos in their own job that way, on their own backend, and
+every screenshot is a real picture. The engine said nothing when the device went: its `device.lost` handler skips the
+reason 'destroyed', which it took for its own teardown (N-706, to fix).
+
+**The barrio can grow (stage 7's preparation).** buenosAiresScene's `?people=` was capped at about 19 700 by the old
+65 535-entity limit; it now goes to 100 000 (200 000 runs Box2D and the engine's block past the 2 GB they share). A new
+`?view=` sets how much of the barrio is on screen. Four capacity entries (people and view, by day and by night) let
+the capacity search find where the scene stops holding 60 fps. Nothing changed in the barrio editor.
+
+**The ABAB runner judged Pixi as nobody.** The runner's own example says `--owner pixi`, but its table calls Pixi's
+row `renderer`, so the owner matched nothing: a 15 % gain on Pixi read NEUTRAL and a Pixi loss could pass as noise.
+`--owner pixi` now names the renderer row. Of the sittings still on disk only one would change, and its record had
+already been decided by reading its numbers.
+
+## Friday 18 December 2026 — Shaders Run in Node, and Fewer Copies of Everything
+
+**Shader tests run the shaders (N-691).** About 1 300 asserts matched lines of shader text, so a harmless rewording
+broke them and a real bug written in other words passed. The WGSL now runs on the CPU in Node through `wgsl_reflect`
+(a dev dependency), with the GLSL twins checked against the same declarations. Four test files went from 287 line pins
+to 47 real runs, and 66 planted mutations were caught. 702 asserts in 72 files are left (N-699).
+
+**The particle shaders' numbers written once (N-696).** 84 layout numbers that the GPU particle shaders wrote by hand
+(flags, flight and floor fields, frame and life units, word indexes) now come from the same constants the CPU side
+uses. WebGL and WebGPU draw the same, 0 of 921 600 pixels apart.
+
+**The mixer says "channel" inside too (F10).** The audio API has said `channel` since 12-14, but the mixer's
+internals (the sound manager, the worklet, their tests) still said "bus". One mechanical sweep, about 500 lines, no
+behaviour changed.
+
+**Tests that read the source (F12, first pass).** The tests that cut code out of `src/` by text became behavioural
+tests or lint rules on the syntax tree; 23 physics tests that slice the Box2D glue by marker comments are next (N-697).
+
+**Each Pixi patch can be switched off (F3).** `buildPixi.mjs --skip <family>` builds Pixi without one family of our
+patches, so each can be measured off at the stress edges: one that moves no edge and adds no garbage goes. Two
+families are fixes and cannot be skipped. The first round of those sittings runs tonight.
+
 ## Thursday 17 December 2026 (night) — A Copy That Never Fit, and Tables Written Once
 
 **The bunnies' opaque rows went up for nothing.** This afternoon's opaque pass change (E-676) sends the opaque rows only
