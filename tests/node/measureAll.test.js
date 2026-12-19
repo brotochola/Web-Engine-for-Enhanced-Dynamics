@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { moved, page, readKernels } from '../../scripts/measureAll.mjs';
+import { WEBGPU_DEMOS, demoJobs, moved, page, readKernels } from '../../scripts/measureAll.mjs';
 import { readJobs, sceneTable } from '../bench/ci/collect.mjs';
+import { menuScenes } from '../bench/demoWarnings.mjs';
 
 function results(rows) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'weed-measure-'));
@@ -108,4 +109,16 @@ test('DX-CI: the detection limit is Student\'s t at 2.5 sd\'s cover, so two VMs 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// E-671: on GitHub's Linux VMs a WebGPU present loses the device in headless Chromium, so those demos draw in a window.
+test('the health draws every demo of the menu once: the WebGPU ones in a window, every other one headless', () => {
+  const [headless, webgpu] = demoJobs();
+  assert.equal(headless.args.skip, webgpu.args.only, 'the window draws exactly the demos the headless job leaves out');
+  assert.equal(webgpu.args.headed, true);
+  assert.equal(headless.args.headed, undefined);
+  assert.equal(headless.args.set, 'demos');
+  assert.equal(webgpu.args.set, 'demos');
+  const menu = new Set(menuScenes().map((s) => path.basename(s.file, '.js')));
+  for (const name of WEBGPU_DEMOS) assert.ok(menu.has(name), `${name} is a demo of the menu (a renamed demo would drop out of both jobs)`);
 });

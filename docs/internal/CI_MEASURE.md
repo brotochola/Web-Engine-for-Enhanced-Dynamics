@@ -84,7 +84,11 @@ page, `tests/results/measure-all/<name>/page.md` (git-ignored), and its numbers 
   nor the frames on the screen. Until 2026-11-25 they ran with `--disable-gl-drawing-for-tests`, under which SwiftShader still
   drew on Linux: the renderer and pre-render ran 2 to 30 frames in 8 s (300 to 478 now), and their times were of cold frames.
   A row says the frames behind it when they are few or not alike, and a scene that is not the same on both sides has a `*`.
-- **Health**, when the second is the commit checked out: the suites, the races and the demos.
+- **Health**, when the second is the commit checked out: the suites, the races and the demos. The demos run in
+  Playwright's Chromium on SwiftShader, headless, but those that draw with WebGPU (`WEBGPU_DEMOS` in measureAll.mjs): there
+  a WebGPU frame presented in headless Chromium loses its device, so they run in a window on an Xvfb display, with Chromium's
+  Vulkan and ANGLE on SwiftShader (E-671). sceneSmoke's probe (`gpu.webgpuSteps` in its result) says whether a present
+  keeps the device.
 
 A kernel that computes something else on each side (its checksums differ) is marked: its speed is read with that. A kernel's line has its worst
 and best case beside the mean, and the parts of the engine are read by their median. Kernels are pieces of a frame, not
