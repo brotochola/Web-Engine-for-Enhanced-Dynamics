@@ -84,11 +84,14 @@ async function probeInPage({ seconds, entities }) {
     const rec = { f, t: performance.now(), cam: [c[0], c[1], c[2]], rows: {} };
     const n = v.count[0];
     for (let r = 0; r < n; r++) {
-      const key = v.key[r];
+      // A sprite row's key is its entity index with two flag bits (preRenderEmit.c KEY_CHANGED, KEY_TEX_ONLY) on a frame
+      // its statics or its texture changed.
+      const key = v.key[r] & 0x3fffffff;
       if (entities.includes(key)) rec.rows[key] = [v.x[r], v.y[r]];
     }
-    // Whole: pre-render begins writing this slot again only for frame f + 2.
-    if (Atomics.load(sync, 2) >= f + 2) {
+    // Whole: pre-render begins writing this slot again only for frame f + 2 (a queue without that word, before v0.21.0,
+    // is not checked).
+    if (sync.length > 2 && Atomics.load(sync, 2) >= f + 2) {
       torn++;
       continue;
     }
