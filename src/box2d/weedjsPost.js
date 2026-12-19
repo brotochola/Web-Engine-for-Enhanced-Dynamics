@@ -1767,17 +1767,15 @@ export function createWeedjsPost(Module) {
       if (!hasBody[entity]) return;
       // SST-17: made in this sync from the columns this command's setter had written (a spawn's position setters).
       if (bornPastCommand(entity, position)) return;
-      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition): the body's, from the channels
-      // (body_set_transform exports the pose it sets, so the body's next command in this drain reads this one's).
-      const px = x === x ? x : pxChan[entity];
-      const py = y === y ? y : pyChan[entity];
-      let c = rotC === rotC ? rotC : views.rotC[entity];
-      let s = rotC === rotC ? rotS : views.rotS[entity];
+      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition). N-712: body_set_transform takes the
+      // body's own for it, not the channels', where logic may have written a newer value whose command comes later.
+      let c = rotC;
+      let s = rotS;
       if (isFixedRotation(entity)) {
         c = 1;
         s = 0;
       }
-      bodySetTransformFn(entity, px, py, c, s);
+      bodySetTransformFn(entity, x, y, c, s);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },
@@ -1793,15 +1791,14 @@ export function createWeedjsPost(Module) {
     },
     setRotCS(entity, rotC, rotS) {
       if (!hasBody[entity]) return;
-      const x = pxChan[entity];
-      const y = pyChan[entity];
       let c = rotC;
       let s = rotS;
       if (isFixedRotation(entity)) {
         c = 1;
         s = 0;
       }
-      bodySetTransformFn(entity, x, y, c, s);
+      // N-712: NaN x and y, the body's position (body_set_transform), not the channels'.
+      bodySetTransformFn(entity, NaN, NaN, c, s);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },

@@ -207,13 +207,15 @@ test('E-327: a turn reaches every slot of the ring, each when it is next publish
   w.publish('turned B');
   for (const slot of RING.slice(2)) w.publish(slot);
   w.publish('A again');
-  // Written behind Box2D's back: no export, no stamp.
+  // Written behind Box2D's back (logic's setters write these columns before their command): no export, no stamp, and
+  // N-712: not published either. The pose published is the one Box2D exported, the body's.
   const before = w.out[1].column(2)[10];
+  const x = w.out[1].column(0)[10];
   w.state.rotC[10] = 0.125;
   w.state.x[10] = 99;
   w.glue.publishPose();
   assert.equal(w.out[1].column(2)[10], before);
-  assert.equal(w.out[1].column(0)[10], 99);
+  assert.equal(w.out[1].column(0)[10], x);
 });
 
 test('N-86: a slot despawned since the sync shows no rotation in any slot of the ring until its new body is there', () => {

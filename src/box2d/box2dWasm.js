@@ -1769,7 +1769,7 @@ if ((!(ENVIRONMENT_IS_PTHREAD))) {
 }
 
 // end include: postamble.js
-// include: D:/tmp/wt-cr39-fork/wasm/weed_post.js
+// include: D:/xampp/htdocs/box2d-pose/wasm/weed_post.js
 // Appended to box2dWasm.js via --post-js when building for WeedJS (CMakeLists.txt, BOX2D_WEED_INTEGRATION). The glue
 // is an ES module (-sEXPORT_ES6 -sMODULARIZE): WeedJS's physics worker (src/box2d/physicsWorker.js) imports it and
 // calls its default export with the Module object its host fills (the memory, the abort handler, and in the
