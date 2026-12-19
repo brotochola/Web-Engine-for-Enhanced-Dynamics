@@ -24436,7 +24436,8 @@
         "R-2960",
         "R-2961",
         "R-2967",
-        "R-2968"
+        "R-2968",
+        "R-2971"
       ]
     },
     {
@@ -59985,6 +59986,15 @@
       "title": "APC demo's shaking traced: a body-less child drawn at physics' copy by the collect kernel (N-700), the camera on a body-less entity latched before the collect (N-701), unordered since v0.21.0; the vanishing turret unexplained (N-702)",
       "verdict": "note",
       "text": "**note (traced by reading and a harness repro; nothing measured in a browser).** The owner's APC demo (D:/weed-games/apc-demo, v0.22.0 from the CDN) shook: the view while the hull moved, the turret on its hull; a handoff added that the turret vanished for a frame in 10 to 20. The hull had no body (moved by Transform in its tick), the turret is its child (transform.parent, local (0, 0), zIndex 1), Y-sort on, zoom 2. Traced on main 812212b6 (0.22.101) and v0.22.0, which agree on these paths.\n\n- **Who writes and reads the hull's place in one vsync.** Logic's tick writes Transform and, under followEntity or centerOn, the camera block. Physics (its own requestAnimationFrame, one step a vsync even with no body) writes the turret's Transform from the hull's after its step (weedjsPost.js walkChildren). Pre-render latches the camera (latchCamera), composes the children from their parents' Transform (_composeChildren, used by _displayPose alone), and its collect kernel reads the hull's and the turret's Transform live. Up to v0.20.0 physics.waitForLogic and preRender.waitForPose (true by default) ordered these; since v0.21.0 (E-661) each is its own race.\n- **N-700** (a body-less child drawn at physics' copy, a frame off its parent): the collect kernel's display_pose has no child branch. Scratch test on workerHarness and preRenderCollectKernel.mjs (not committed): hull (200, 300), the turret's live Transform (196, 298), _composeChildren's pose (200, 300): the kernel's row (196, 298); with the turret's frame unresolved (handed back to the JS) its row is (200, 300). Two paths, two answers.\n- **N-701** (the camera on a body-less entity, and the cadence): _alignToSnapshot keeps a follow in pre-render only for a body (N-143); a body-less entity's drawn camera is logic's camera block, latched before the collect reads the entity. R-2924 measured that window as narrow (inputsTogetherScene, camera within 3 px); the cadence (a repeated or skipped logic frame) is unmeasured.\n- **N-702** (the vanishing turret): no cause found by reading; the order, the art, the opaque pass, the cull, the seqlock and recycled slots ruled out (the row lists why). To be filmed with --jumps.\n- **Why the owner's workaround helps:** with a RigidBody on the hull, the hull is drawn at the latched pose, the camera is snapped to that pose in pre-render every frame (one followEntity call in onSpawned is enough), and physics composes the turret from the same post-step pose.\n- **Why the owner's log looked smooth:** this.x, Camera.x and dtRatio were logged from logic's tick, which wrote them; the mismatch is between what pre-render reads at two moments."
+    },
+    {
+      "id": "R-2971",
+      "date": "2026-12-19",
+      "time": "16:17",
+      "timeFrom": "recorded",
+      "title": "F3: buildPixi --skip, a Pixi build without one patch family, and a variant branch per family",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** F3's measurement tool merged (aaaef85d): `node scripts/buildPixi.mjs --skip <family>[,<family>]` builds Pixi 8.23.0 with one or more of its speed/garbage patch families left out (pass-garbage, draw-garbage, parallel-links, frame-encoder, dual-source, webgpu-pass-garbage, sent-range); the two fixes (lost-boot N-458, stencil-mark N-299) and the parts the engine needs (WebGL shader sync, N-470 buffer names, SST-7 pipelines ahead) cannot be skipped. Without --skip the output is byte-identical to the committed src/vendor/pixi.min.js (tests/node/buildPixiSkip.test.js, 5 tests: identity, each family's marks gone alone, all off builds, fixes refused). Nine families, not the review's eight: sent-range (E-660, 8475c605) came later. Variant branches, one family off each (aaaef85d + Pixi rebuilt, plus the minimal engine change where one is needed): f3-off-pass-garbage ebe81a77, f3-off-draw-garbage 5adb0be4, f3-off-parallel-links 9d9f38f0, f3-off-frame-encoder 58d29961, f3-off-dual-source 3ee3beb3, f3-off-webgpu-pass-garbage 0b14304b, f3-off-sent-range 1f8863c2; on 115 Pixi test files each fails only its own family's tests. Round 1 of ABABs (bunnyMark 595 000 Pixi on WebGL and WebGPU, heavy Predator WebGPU and lightingRes 0.5 on the Radeon by presented frames) is queued for the night; parallel-links (startup, R-1241) and sent-range (first-emit hitch, 8475c605) are judged by their own probes, not by ABABs. Nothing is removed until the numbers say so."
     }
   ],
   "leads": [
