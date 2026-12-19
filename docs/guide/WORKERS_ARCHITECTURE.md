@@ -268,16 +268,17 @@ publishes.
    complete queue. Otherwise store the frame it begins (`renderQueueSync` word 2) before it writes any of the frame's
    buffers: the lighting worker reads a published queue in place and checks that word to tell when pre-render has
    begun to write over it.
-2. Latch the newest pose physics published, once: every sprite, shadow and attached
-   decoration of the frame is drawn from that snapshot (live `Transform` before physics' first publish). Children of a
-   `transform.parent` link are then composed from their parent's drawn pose. `preRender.interpolation: true` blends the
-   last two physics poses (the display then lags by up to one physics frame; it does not guess ahead).
+2. Latch the newest pose physics published, once: every sprite, shadow and attached decoration of the frame is drawn
+   from that snapshot (live `Transform` before physics' first publish). `preRender.interpolation: true` blends the last
+   two physics poses (the display then lags by up to one physics frame; it does not guess ahead).
 3. Latch the drawn camera (`Camera.resolveDrawnCamera`: a follow snapped to the latched pose, plus the shake) and write
    it beside the queue, so the renderer draws the queue with the camera it was built for.
 4. Collect what is in view: LiquidFun particles; sprites (culled in WebAssembly against the view plus
    `preRender.cullingRatio`, against the box around the turned view when the camera turns; `preRender.skipCull`
    changes that); Adobe Animate and `.lpc` characters, one row each (the GPU expands their pieces); mesh poses; and
-   the decorations in the misc worker's list.
+   the decorations in the misc worker's list. A body-less child of a `transform.parent` link is drawn where its parent's
+   row was collected this frame, composed from it, not at its own `Transform` (physics wrote that from the parent's pose of
+   another moment).
 5. Emit the main queue, in WebAssembly. Each row carries its pose, its look, a `sortKey` for the painter (nothing is
    sorted here) and its shadow terms. A sprite's row carries an animation record (which animation, when it started,
    its rate) instead of a frame: the GPU works the frame out from the scene's clock. Rows go to the queue their

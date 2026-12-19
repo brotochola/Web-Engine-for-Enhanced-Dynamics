@@ -1,0 +1,218 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { loadWorker } from '../bench/workerHarness.mjs';
+import { bindCollect, collectMemory, useSortY } from '../bench/preRenderCollectKernel.mjs';
+import { Query } from '../../src/core/query.js';
+import { Layer } from '../../src/core/layer.js';
+import { Transform, LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_WORDS } from '../../src/components/transform.js';
+import { entityIdNone } from '../../src/util/entityIdWidth.js';
+
+// N-700: a body-less child (the APC demo's turret on its hull) is drawn where its parent's row was collected this frame,
+// through the sprite collect kernel, not at its own Transform. Physics writes that Transform after its step from the
+// parent's pose at that moment; logic and physics run beside pre-render's frame (E-661), so a body-less parent the
+// collect reads after logic's next tick stood a tick ahead of its child: the turret shook on the moving hull.
+// The worker runs as shipped (workerHarness), its kernel on the harness's memory (preRenderCollectKernel.mjs).
+
+const N = 8;
+const HULL = 1;
+const TURRET = 2;
+const BARREL = 3;
+
+/** Physics' composition of a body-less child (weedjsPost.js walkChildren), into its float32 Transform. */
+function physicsCompose(c) {
+  const p = Transform.parent[c];
+  const lr = Transform.localRotation[c];
+  const lc = Math.cos(lr);
+  const ls = Math.sin(lr);
+  const pc = Transform.rotC[p];
+  const ps = Transform.rotS[p];
+  const lx = Transform.localX[c];
+  const ly = Transform.localY[c];
+  Transform.x[c] = Transform.x[p] + pc * lx - ps * ly;
+  Transform.y[c] = Transform.y[p] + ps * lx + pc * ly;
+  Transform.rotC[c] = pc * lc - ps * ls;
+  Transform.rotS[c] = ps * lc + pc * ls;
+  Transform.z[c] = Transform.z[p] + Transform.localZ[c];
+}
+
+/** The hull at (x, y) turned by angle, as logic's tick writes it. */
+function moveHull(x, y, angle) {
+  Transform.x[HULL] = x;
+  Transform.y[HULL] = y;
+  Transform.rotC[HULL] = Math.cos(angle);
+  Transform.rotS[HULL] = Math.sin(angle);
+}
+
+async function world({ turretFrameKnown = true } = {}) {
+  Layer.reset();
+  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const m = collectMemory(pre, N, N);
+  const v = m.views;
+  for (const i of [HULL, TURRET, BARREL]) {
+    v.tActive[i] = 1;
+    v.rotC[i] = 1;
+    v.sActive[i] = 1;
+    v.sVisible[i] = 1;
+    v.halfW[i] = 72;
+    v.halfH[i] = 72;
+    v.sheet[i] = 1;
+    // Not feet-anchored: the sort line takes the frame's size, as the APC's sprites do.
+    v.anchorX[i] = 70 / 144;
+    v.anchorY[i] = 84 / 144;
+    v.scaleX[i] = 1;
+    v.scaleY[i] = 1;
+    v.faceC[i] = 1;
+    v.lastTexture[i] = 0;
+  }
+  v.frameW.fill(144);
+  v.frameH.fill(144);
+  if (!turretFrameKnown) v.lastTexture[TURRET] = 0xFFFFFF;
+  // The links: the turret on the hull, a barrel on the turret (a grandchild), as physics publishes them.
+  Transform.parent = new Uint16Array(N).fill(entityIdNone);
+  Transform.localX = new Float32Array(N);
+  Transform.localY = new Float32Array(N);
+  Transform.localRotation = new Float32Array(N);
+  Transform.localZ = new Float32Array(N);
+  Transform.parent[TURRET] = HULL;
+  Transform.localX[TURRET] = 10;
+  Transform.localY[TURRET] = -3;
+  Transform.localRotation[TURRET] = 0.25;
+  Transform.localZ[TURRET] = 6;
+  Transform.parent[BARREL] = TURRET;
+  Transform.localX[BARREL] = 20;
+  Transform.links = new Int32Array(LINK_WORDS);
+  Transform.childList = Int32Array.of(TURRET, BARREL, 0, 0);
+  Transform.links[LINK_LIST_COUNT] = 2;
+  Transform.links[LINK_LIST_SEQ] = 2;
+  pre._childMark = new Uint8Array(N);
+  pre._childMarkedCount = 0;
+  // The camera on the hull, the cull off; Y-sort on (the APC demo's renderer).
+  pre.cameraData = {};
+  pre._querySpriteRenderer = null;
+  pre.canvasWidth = 1280;
+  pre.canvasHeight = 720;
+  pre._skipCullMode = 1;
+  pre.skipCull = true;
+  pre._frameCameraZoom = 2;
+  pre._frameCameraX = -320;
+  pre._frameCameraY = -180;
+  pre._frameCameraRot = 0;
+  pre.renderQueueEnabled = true;
+  pre._collectEntityGlow = () => {};
+  // The collect writes into the queue itself (DX-ONEPATH), which is what lets a frame be kept.
+  pre.renderQueueX = v.oX;
+  pre._poseX = null;
+  pre._rbActive = null;
+  useSortY(pre, m, () => 0);
+  pre._collectWasm = await bindCollect(m);
+  return { pre, m };
+}
+
+/** One frame of pre-render's: the children composed at its start, then logic's tick (between), then the collect. */
+function frame(pre, m, tick) {
+  pre._rowsIndexedTo = 0;
+  pre._composeChildren();
+  tick?.();
+  const real = Query.queryActiveEntities;
+  Query.queryActiveEntities = () => Uint32Array.of(HULL, TURRET, BARREL);
+  try {
+    pre._renderableCount = 0;
+    pre.visibleEntitiesCount = 0;
+    pre.collectVisibleEntities();
+  } finally {
+    Query.queryActiveEntities = real;
+  }
+  const v = m.views;
+  const rows = {};
+  for (let r = 0; r < pre._renderableCount; r++) {
+    rows[v.oIndex[r]] = { x: v.oX[r], y: v.oPy[r], c: v.oRc[r], s: v.oRs[r], z: v.oZ[r], key: v.oY[r] };
+  }
+  return rows;
+}
+
+/** A child's row composed from its parent's row (float32 words, as the queue holds them). */
+function composedOn(parentRow, c) {
+  const lr = Transform.localRotation[c];
+  const lx = Transform.localX[c];
+  const ly = Transform.localY[c];
+  const { x, y, c: pc, s: ps, z } = parentRow;
+  return {
+    x: Math.fround(x + pc * lx - ps * ly),
+    y: Math.fround(y + ps * lx + pc * ly),
+    c: Math.fround(pc * Math.cos(lr) - ps * Math.sin(lr)),
+    s: Math.fround(ps * Math.cos(lr) + pc * Math.sin(lr)),
+    z: Math.fround(z + Transform.localZ[c]),
+  };
+}
+
+function assertOn(rows, c, p, what) {
+  const want = composedOn(rows[p], c);
+  const got = rows[c];
+  for (const k of ['x', 'y', 'c', 's', 'z']) assert.equal(got[k], want[k], `${what}: ${k}`);
+}
+
+/** The sort key the kernel gives a sprite at that row's pose (the same row moved there by the kernel itself). */
+function keyAt(pre, c, row) {
+  const pose = Float64Array.of(row.x, row.y, row.c, row.s);
+  const out = new Float32Array(1);
+  pre._storeEntitySortY(0, c, pose, out, 0);
+  return out[0];
+}
+
+test('a body-less child is drawn on its parent\'s row when logic ticked between the compose and the collect', async () => {
+  const { pre, m } = await world();
+  moveHull(200, 300, 0.5);
+  physicsCompose(TURRET);
+  physicsCompose(BARREL);
+  // Logic's next tick moves and turns the hull after pre-render's frame began; physics has not composed the turret
+  // from it yet (its step comes later).
+  const rows = frame(pre, m, () => moveHull(208, 296, 0.6));
+  assert.equal(rows[HULL].x, 208, 'the hull is drawn where the tick left it');
+  assertOn(rows, TURRET, HULL, 'the turret on the drawn hull');
+  assertOn(rows, BARREL, TURRET, 'the barrel on the drawn turret');
+  assert.equal(rows[TURRET].key, keyAt(pre, TURRET, rows[TURRET]), 'its sort line from where it is drawn');
+  const drawn = new Float64Array(5);
+  pre._drawnPose(TURRET, drawn);
+  assert.equal(Math.fround(drawn[0]), rows[TURRET].x, 'what is drawn with it (_drawnPose) agrees');
+  const display = new Float64Array(4);
+  pre._displayPose(BARREL, display);
+  assert.equal(Math.fround(display[0]), rows[BARREL].x, '_displayPose gives the drawn pose to what comes later (an Adobe root)');
+  assert.equal(pre._collectSame, false, 'a moved row: not the frame Pixi kept');
+});
+
+test('a child the collect hands to the JS (its frame unknown) is placed the same', async () => {
+  const { pre, m } = await world({ turretFrameKnown: false });
+  moveHull(200, 300, 0);
+  physicsCompose(TURRET);
+  physicsCompose(BARREL);
+  const rows = frame(pre, m, () => moveHull(204, 300, 0));
+  assertOn(rows, TURRET, HULL, 'the turret on the drawn hull');
+  assertOn(rows, BARREL, TURRET, 'the barrel on the drawn turret');
+});
+
+test('at rest the placed rows equal what the kernel wrote, so a still frame stays the one Pixi keeps', async () => {
+  const { pre, m } = await world();
+  moveHull(200, 300, 0.5);
+  physicsCompose(TURRET);
+  physicsCompose(BARREL);
+  // Two frames fill both words of each row the kernel compares against; the third finds nothing changed.
+  frame(pre, m);
+  frame(pre, m);
+  const rows = frame(pre, m);
+  assertOn(rows, TURRET, HULL, 'the turret on the hull');
+  assert.equal(pre._collectSame, true, 'nothing moved: the keyed frame is kept');
+});
+
+test('a parent the collect leaves out (no sprite) still places its child from its display pose', async () => {
+  const { pre, m } = await world();
+  m.views.sVisible[HULL] = 0;
+  moveHull(200, 300, 0.5);
+  physicsCompose(TURRET);
+  physicsCompose(BARREL);
+  const rows = frame(pre, m, () => moveHull(212, 300, 0.5));
+  assert.equal(rows[HULL], undefined, 'the hull draws nothing');
+  const hull = { x: Math.fround(212), y: Math.fround(300), c: Transform.rotC[HULL], s: Transform.rotS[HULL], z: 0 };
+  assertOn({ ...rows, [HULL]: hull }, TURRET, HULL, 'the turret on the hull\'s pose as the collect read it');
+});

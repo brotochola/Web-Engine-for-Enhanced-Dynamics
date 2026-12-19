@@ -473,6 +473,10 @@ class PreRenderWorker extends AbstractWorker {
         this._childMarkedCount = 0;
         // The parent's drawn pose while a child is composed.
         this._childParentPose = Float64Array.of(0, 0, 1, 0);
+        // N-700: the parent's pose as its row was collected ([x, y, rotC, rotS, z], _drawnPose), and the child's composed
+        // from it, while _placeChildren moves a child's row to where its parent was drawn.
+        this._childRowParent = Float64Array.of(0, 0, 1, 0, 0);
+        this._childRowPose = Float64Array.of(0, 0, 1, 0);
 
         // Pose smoothing (preRender.interpolation) - self-measured physics-step
         // timing, no cross-worker config needed. Computed once per tick in
@@ -1634,6 +1638,8 @@ class PreRenderWorker extends AbstractWorker {
         this._renderableCount = res[0];
         if (res[2]) this._collectorFull();
         this.visibleEntitiesCount += visible + res[1];
+        // N-700: before the halos, which stand where their entity's row is.
+        if (this._childMarkedCount !== 0) this._placeChildren();
         this._collectEntityGlow(Transform.x, Transform.y, zoom, cb.cameraOffsetX,
             cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY);
     }
@@ -2562,6 +2568,83 @@ class PreRenderWorker extends AbstractWorker {
         if (Atomics.load(words, LINK_LIST_SEQ) === seq) return;
         for (let k = 0; k < m; k++) mark[out[k]] = 0;
         this._childMarkedCount = 0;
+    }
+
+    /**
+     * N-700. Each body-less child _composeChildren marked, its row of the main collector moved to where its parent's row
+     * was collected (_drawnPose; a parent this frame does not draw, its display pose), after the sprite collect. The
+     * collect kernel draws a child at its live Transform, which physics composed after its step from the parent's live
+     * pose: since E-661 not the logic frame the collect read a body-less parent at, nor the latched or interpolated pose a
+     * body is drawn at, so a moving child stood a frame off its parent. In the list's order, a parent before its children:
+     * a grandchild follows its parent's new row. _childPose takes the pose too, for what is drawn with a child later (its
+     * halo, its decorations, an Adobe root). A row it changes clears _collectSame; at rest the two agree to the bit (the
+     * same sums over the same float32 words), so a still frame stays the frame Pixi keeps.
+     */
+    _placeChildren() {
+        const list = this._childMarked;
+        const count = this._childMarkedCount;
+        const parent = Transform.parent;
+        const localX = Transform.localX;
+        const localY = Transform.localY;
+        const localZ = Transform.localZ;
+        const rb = this._rbActive;
+        const turn = this._childTurn;
+        const cp = this._childPose;
+        const from = this._childRowParent;
+        const pose = this._childRowPose;
+        const px = this._collectPx;
+        const py = this._collectPy;
+        const prc = this._collectRotC;
+        const prs = this._collectRotS;
+        const pz = this._collectZ;
+        const rowIndex = this._renderableIndex;
+        const rowType = this._renderableType;
+        const sortY = this._entitySortY;
+        let moved = false;
+        for (let k = 0; k < count; k++) {
+            const c = list[k];
+            // A child given a body since physics published the list is drawn at its body's pose, as _displayPose says.
+            if (rb && rb[c]) continue;
+            this._drawnPose(parent[c], from);
+            const pc = from[2];
+            const ps = from[3];
+            const lx = localX[c];
+            const ly = localY[c];
+            const t = c * 3;
+            const lc = turn[t + 1];
+            const ls = turn[t + 2];
+            const x = from[0] + pc * lx - ps * ly;
+            const y = from[1] + ps * lx + pc * ly;
+            const rc = pc * lc - ps * ls;
+            const rs = ps * lc + pc * ls;
+            const at = c * 4;
+            cp[at] = x;
+            cp[at + 1] = y;
+            cp[at + 2] = rc;
+            cp[at + 3] = rs;
+            const rowOf = this._spriteRowOf;
+            const r = c < rowOf.length ? rowOf[c] : -1;
+            if (r < 0 || r >= this._rowsIndexedTo || rowIndex[r] !== c) continue;
+            const type = rowType[r];
+            if (type !== 0 && type !== 6) continue;
+            const z = from[4] + localZ[c];
+            if (px[r] === Math.fround(x) && py[r] === Math.fround(y) && prc[r] === Math.fround(rc) &&
+                prs[r] === Math.fround(rs) && pz[r] === Math.fround(z)) continue;
+            px[r] = x;
+            py[r] = y;
+            prc[r] = rc;
+            prs[r] = rs;
+            pz[r] = z;
+            moved = true;
+            if (type === 6 || sortY) {
+                pose[0] = x;
+                pose[1] = y;
+                pose[2] = rc;
+                pose[3] = rs;
+                this._storeEntitySortY(type, c, pose, this._renderableY, r);
+            }
+        }
+        if (moved) this._collectSame = false;
     }
 
     /**
