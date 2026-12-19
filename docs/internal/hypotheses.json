@@ -16282,7 +16282,8 @@
         "R-1497",
         "R-1582",
         "R-1890",
-        "R-2817"
+        "R-2817",
+        "R-2972"
       ]
     },
     {
@@ -22071,7 +22072,8 @@
         "faces gate"
       ],
       "records": [
-        "R-1264"
+        "R-1264",
+        "R-2972"
       ],
       "result": "faceLightScene town=80000 since DX-BARRIOS: pre-render -7.7 %, GPU +2.1 ms (the depth pre-pass and the edge pass) -> E-500",
       "next": "",
@@ -22092,7 +22094,8 @@
       "records": [
         "R-1265",
         "R-1281",
-        "R-1288"
+        "R-1288",
+        "R-2972"
       ],
       "result": "No map kind and no load step costs on its own: every kind costs the pixel depth and G-buffer it turns on (no maps 3.15 ms, height 5.89, normal 5.80, both 5.83, relief 5.83 of GPU); the height rescale at load 3.3 ms for the barrio's whole twin page.",
       "next": "Left: the relief map (spriteMapsStressScene ?maps=relief, tool 5eebb268, against ?maps=height on the GPU draw by draw) and DX-MAPCAMERA's rescale at load. The kinds (R-1281): no maps 3.15 ms of GPU, height 5.89, normal 5.80, both 5.83: the pixel depth and the G-buffer they turn on cost, not the kind.",
@@ -59995,6 +59998,22 @@
       "title": "F3: buildPixi --skip, a Pixi build without one patch family, and a variant branch per family",
       "verdict": "kept-hygiene",
       "text": "**kept-hygiene** F3's measurement tool merged (aaaef85d): `node scripts/buildPixi.mjs --skip <family>[,<family>]` builds Pixi 8.23.0 with one or more of its speed/garbage patch families left out (pass-garbage, draw-garbage, parallel-links, frame-encoder, dual-source, webgpu-pass-garbage, sent-range); the two fixes (lost-boot N-458, stencil-mark N-299) and the parts the engine needs (WebGL shader sync, N-470 buffer names, SST-7 pipelines ahead) cannot be skipped. Without --skip the output is byte-identical to the committed src/vendor/pixi.min.js (tests/node/buildPixiSkip.test.js, 5 tests: identity, each family's marks gone alone, all off builds, fixes refused). Nine families, not the review's eight: sent-range (E-660, 8475c605) came later. Variant branches, one family off each (aaaef85d + Pixi rebuilt, plus the minimal engine change where one is needed): f3-off-pass-garbage ebe81a77, f3-off-draw-garbage 5adb0be4, f3-off-parallel-links 9d9f38f0, f3-off-frame-encoder 58d29961, f3-off-dual-source 3ee3beb3, f3-off-webgpu-pass-garbage 0b14304b, f3-off-sent-range 1f8863c2; on 115 Pixi test files each fails only its own family's tests. Round 1 of ABABs (bunnyMark 595 000 Pixi on WebGL and WebGPU, heavy Predator WebGPU and lightingRes 0.5 on the Radeon by presented frames) is queued for the night; parallel-links (startup, R-1241) and sent-range (first-emit hitch, 8475c605) are judged by their own probes, not by ABABs. Nothing is removed until the numbers say so."
+    },
+    {
+      "id": "R-2972",
+      "date": "2026-12-19",
+      "time": "17:13",
+      "timeFrom": "recorded",
+      "title": "DX-BARRIOS: stage 7's preparation: ?people= up to 100 000 (the most that boots), ?view= new, four capacity entries (barrio, barrioNight, barrioView, barrioViewNight)",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** BACKLOG_END_PLAN stage 7's preparation (DX-BARRIOS' final pass): the barrio has two load knobs and four capacity entries; the measurement is the orchestrator's, at night.\n\nDemo and bench code only (no src/ change), branch barrios-prep:\n- `?people=` (the default 5 000, 2 000 on 4 logical cores or fewer, unchanged) was capped at what 65 535 entities left, about 19 700 people: a stale cap since N-253 (physics scenes sized from their entities) and DX-ENT1M (a scene of up to 1 048 575 entities; the engine takes 32-bit ids past 65 535 by itself). Memory is the barrio's real limit, so the cap is now 100 000 people, the most that boots (the smoke below). Box2D's own memory (physics.wasmMemoryMB) grows with the crowd at 2 KB a body, as boidsScene's (128 MB, as before, up to about 18 000 people; 292 MB at 100 000). Box2D's command ring (physics.commandRingCapacity) grows with the crowd: each person queues one command at spawn (its fixed rotation), all in the load's burst, so it stays 65 536 (as before) up to 16 384 people, then 2 x people + 32 768 rounded up to a power of two (8 MB at 100 000).\n- `?view=` (new): the share of the barrio's area in view, the zoom set from the canvas's size; zoom 1.2 (the default) is about 0.009 on 1 920 x 1 080, and the camera, which keeps the barrio filling the screen, stops at about 0.8. It loads the drawing (faces, lamps, trees, people in view); `?people=` loads the workers (about 1 % of the people are in view at zoom 1.2).\n- tests/bench/runCapacity.mjs: `barrio` and `barrioNight` (knob people, 1 000 to 100 000, start 20 000), `barrioView` and `barrioViewNight` (knob view, 0.005 to 0.8, start 0.05, at people=5000), all with `dayMinutes=0` (a running clock lights the lamps in the middle of a window; the sun's map is drawn every frame either way, R-2757: no reuse when the sun holds), `hour=17.5` or `22` and `pan=40` (the camera drifts 40 px a second, as one following a player: the floor is painted every frame). capacitySearch.test.js checks their fixed part.\n\nSmoke (headless, installed Chrome, --src, 12 s warm-up and 4 s window, no detailed stats): default (5 000 people, zoom 1.2, the clock running): 60 fps, BODY_COUNT 20 167, physics 2.45 ms, spatial0 2.25, logic0 1.87, renderer 2.37, no page error. `dayMinutes=0&hour=17.5&pan=40&people=100000`: boots (BODY_COUNT 115 167), physics 87 ms a step, logic0 34 ms (30 frames a second), spatial0 18.6, renderer 3.7, pre-render 4.0, no page error; with the engine's 128 MB Box2D ran out of memory at load. `people=200000` ran Box2D out of its 492 MB (1 559 MB with the engine's block) and `people=400000` is refused at load (Box2D's 892 MB and the block's 1 171 MB pass the 2 GB they share): hence the cap. `dayMinutes=0&hour=22&pan=40&people=5000&view=0.8` (the whole barrio in view by night): 60 fps, renderer 6.75 ms (p99 8.97), pre-render 2.86, physics 2.78, no page error. So the people's edge lies between 5 000 and 100 000 on the CPU workers (physics first by these two points), and the view's is the renderer's or the GPU's.\n\nDX-FACESBENCH (faces measured) leaves the barrio's faces draw by draw by day and by night (glFrameRecorder --gpu-draws at zoom 1.2 and at `view=0.1`). DX-MAPSBENCH's (maps measured) relief map was answered in R-1288 (a relief map costs what a height map does); the barrio's floor relief (DX-CURBS, the kerbs' shadow strip and the cobbles as a floor normalFragment, 2026-12-13) was never timed: `?relief=0` against the default, draw by draw. Both are night runs.\n\nSuites on the branch merged with main: test:node 5084 of 5090 pass, 0 fail, 4 skipped, exit 0; test:demos 227 of 227, exit 0 (the branch at c71f47a7). Commits 1e9ea4e1,6c6f1765,d8069eca,c6b3ca26,6449a777, merged into main.",
+      "commits": [
+        "1e9ea4e1",
+        "6c6f1765",
+        "d8069eca",
+        "c6b3ca26",
+        "6449a777"
+      ]
     }
   ],
   "leads": [
