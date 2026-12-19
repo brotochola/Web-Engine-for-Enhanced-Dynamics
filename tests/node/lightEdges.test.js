@@ -19,6 +19,7 @@ import { edgeLightAt, mixedLightAt } from '../reference/renderMathJs.mjs';
 import { lightingSource } from '../../src/render/faceMap.js';
 import { Buffer, BufferUsage, Container, GlProgram, GpuProgram, State, TextureSource } from '../../src/vendor/pixi.min.js';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { lightPassPixel } from '../helpers/lightPassRun.mjs';
 import { IDENTITY, spritePixelRun } from '../helpers/spriteRun.mjs';
 import { runWgsl, wgslEntries, wgslEntry, wgslReflect, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -367,23 +368,6 @@ test('each variant parses in both languages, reads what it declares, and its qua
   }
   assert.throws(() => lightEdgesGlsl('nope'), /no kind/);
 });
-
-/**
- * The light pass's WGSL with faces and the ids map, as the renderer makes it (pixi/lighting.js: lightingSource, then its
- * lights' cap), run for one pixel of a 4 x 4 target whose face map and ids map hold `face` and `ids` everywhere: a 100 x
- * 100 canvas at zoom 1, ambient 0.1, a white sun of 0.5 straight overhead, no light in any tile, the layer's alpha `alpha`.
- */
-function lightPassPixel(flags, { face = [0, 0, 0, 0], ids = [0, 0, 0, 1], alpha = 1 } = {}) {
-  const wgsl = lightingSource(shader('lightingBasic.wgsl'), { faces: true, sunMap: false, ids: true, ...flags }).replace(/MAX_LIGHTS/g, '64');
-  const everywhere = (texel) => wgslTexture(4, 4, new Float32Array(Array(16).fill(texel).flat()));
-  const uniforms = {
-    uCameraPos: [0, 0], uZoom: 1, uViewport: [100, 100], uFullCanvasSize: [100, 100], uCameraRot: [1, 0],
-    uBaseAmbient: 0.1, uSunIntensity: 0.5, uSunR: 1, uSunG: 1, uSunB: 1, uGroundInvScaleY: 1, uFaceLight: [1, 0, 0, 1], uFaceSun: [0, 0, 1, 1],
-  };
-  const resources = { uniforms, uFaceMap: everywhere(face), localUniforms: { uColor: [1, 1, 1, alpha] } };
-  if (wgslResources(wgsl).uFaceIds) resources.uFaceIds = everywhere(ids);
-  return runWgsl(wgsl, 'mainFrag', { position: [2.5, 2.5, 0, 1] }, resources).out;
-}
 
 test("the light pass's EDGES: the floor's texels leave alpha 0 with it, 1 without; an entity's the ids map's cover", () => {
   // The floor (no face): its light, 0.1 + 0.5, with alpha 0 and as it is with the edges; without them the pass may be
