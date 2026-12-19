@@ -110,8 +110,11 @@ export function createWeedjsPost(Module) {
   let seenBodyGeneration = null;
   // SST-17: the bodies made in the current sync (bornEntity, bornCount; an entity's place in the list in bornSlot, valid
   // when the list holds that entity there) and the command ring's write position when that sync began (bornRingMark).
+  // bornOver[k]: that body was made in the place of another (a new life in the slot), whose last step may have written
+  // its pose over the columns the spawn wrote.
   let bornSlot = new Int32Array(0);
   let bornEntity = new Int32Array(64);
+  let bornOver = new Uint8Array(64);
   let bornCount = 0;
   let bornRingMark = 0;
   // Bumped with every body generation: while it stands still no slot changed life (publishPose, clearOldLives).
@@ -786,6 +789,17 @@ export function createWeedjsPost(Module) {
   }
   // child-links-end
 
+  /**
+   * N-712: a body whose rotation is locked turns to none whatever logic set; its columns say so (body_teleport writes no
+   * column, as body_set_transform's export did).
+   */
+  function lockedRotationColumns(i) {
+    if (views.rotC[i] === 1 && views.rotS[i] === 0) return;
+    views.rotC[i] = 1;
+    views.rotS[i] = 0;
+    if (rotChan) rotChan[i] = 0;
+  }
+
   function isFixedRotation(i) {
     return !!(views.fixedRotation && views.fixedRotation[i]);
   }
@@ -1302,8 +1316,8 @@ export function createWeedjsPost(Module) {
     }
     // body-create-end
     // In the place of another: the last step may have written that one's pose over the columns after a setter's write,
-    // so the pose commands sent meanwhile are applied (rigidBody.js, sendSpawnedMotion).
-    if (created && !replaced) noteBorn(i);
+    // so the pose commands sent meanwhile are applied (rigidBody.js, sendSpawnedMotion), and write the columns back.
+    if (created) noteBorn(i, replaced ? 1 : 0);
     // LIFECYCLE alone = create/destroy above. Extra bits (GEOMETRY / BODY_TYPE /
     // FILTER / …) still need property sync — including the create frame.
     // Spawn swallows markBodyDirty inside withBodyDirtyDeferred, then bumps
@@ -1315,14 +1329,18 @@ export function createWeedjsPost(Module) {
     return changes;
   }
 
-  /** SST-17: body i made in this sync. */
-  function noteBorn(i) {
+  /** SST-17: body i made in this sync; `over` 1 when in the place of another. */
+  function noteBorn(i, over) {
     if (bornCount === bornEntity.length) {
       const grown = new Int32Array(bornCount * 2);
       grown.set(bornEntity);
       bornEntity = grown;
+      const grownOver = new Uint8Array(bornCount * 2);
+      grownOver.set(bornOver);
+      bornOver = grownOver;
     }
     bornEntity[bornCount] = i;
+    bornOver[bornCount] = over;
     if (i < bornSlot.length) bornSlot[i] = bornCount;
     bornCount++;
   }
@@ -1335,7 +1353,14 @@ export function createWeedjsPost(Module) {
   function bornPastCommand(e, position) {
     if (((position - bornRingMark) | 0) >= 0 || e >= bornSlot.length) return false;
     const k = bornSlot[e];
-    return k < bornCount && bornEntity[k] === e;
+    return k < bornCount && bornEntity[k] === e && bornOver[k] === 0;
+  }
+
+  /** Whether entity e's body was made in this sync in the place of another's (noteBorn). */
+  function bornOverAnother(e) {
+    if (e >= bornSlot.length) return false;
+    const k = bornSlot[e];
+    return k < bornCount && bornEntity[k] === e && bornOver[k] === 1;
   }
 
   /**
@@ -1635,6 +1660,8 @@ export function createWeedjsPost(Module) {
   // body-impulse-end
   let bodySetLinearVelocityFn = null;
   let bodySetTransformFn = null;
+  // N-712: a teleport logic asked for, which leaves the pose columns to logic (body_teleport).
+  let bodyTeleportFn = null;
   let bodySetAwakeFn = null;
   let bodySetAngularVelocityFn = null;
   let bodySetFixedRotationFn = null;
@@ -1767,15 +1794,20 @@ export function createWeedjsPost(Module) {
       if (!hasBody[entity]) return;
       // SST-17: made in this sync from the columns this command's setter had written (a spawn's position setters).
       if (bornPastCommand(entity, position)) return;
-      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition). N-712: body_set_transform takes the
-      // body's own for it, not the channels', where logic may have written a newer value whose command comes later.
+      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition). N-712: body_teleport takes the
+      // body's own for it, and writes no column: logic wrote them before it sent this, and may have written its next
+      // value since (an echo over it lost that value: a body moved by set x every tick stood still a frame, then jumped).
       let c = rotC;
       let s = rotS;
       if (isFixedRotation(entity)) {
         c = 1;
         s = 0;
+        lockedRotationColumns(entity);
       }
-      bodySetTransformFn(entity, x, y, c, s);
+      // A new life in the slot of a body the last step moved: that step wrote the old one's pose over the spawn's
+      // columns, so this one writes them back (body_set_transform exports the pose it sets).
+      if (bornOverAnother(entity)) bodySetTransformFn(entity, x, y, c, s);
+      else bodyTeleportFn(entity, x, y, c, s);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },
@@ -1796,9 +1828,10 @@ export function createWeedjsPost(Module) {
       if (isFixedRotation(entity)) {
         c = 1;
         s = 0;
+        lockedRotationColumns(entity);
       }
-      // N-712: NaN x and y, the body's position (body_set_transform), not the channels'.
-      bodySetTransformFn(entity, NaN, NaN, c, s);
+      // N-712: NaN x and y, the body's position, and no column written (body_teleport).
+      bodyTeleportFn(entity, NaN, NaN, c, s);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },
@@ -3442,6 +3475,7 @@ export function createWeedjsPost(Module) {
       'number',
       'number',
     ]);
+    bodyTeleportFn = Module.cwrap('body_teleport', null, ['number', 'number', 'number', 'number', 'number']);
     bodySetAwakeFn = Module.cwrap('body_set_awake', null, ['number', 'number']);
     updateMotorJointFn = Module.cwrap('update_motor_joint');
     updateDistanceJointFn = Module.cwrap('update_distance_joint');

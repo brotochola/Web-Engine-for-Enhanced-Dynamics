@@ -96,6 +96,8 @@ function physicsOf(scene, logic) {
         RigidBody.vx[i], RigidBody.vy[i], RigidBody.angularVelocity[i], 0, 0, 1, 0xffffffff, 0, 0, i,
       ) === i,
     bodySetTransformFn: fn('body_set_transform'),
+    bodyTeleportFn: fn('body_teleport'),
+    lockedRotationColumns: () => {},
     bodyApplyLinearImpulseCenterFn: fn('body_apply_linear_impulse_center'),
     bodySetAwakeFn: null,
     isFixedRotation: () => false,
@@ -108,7 +110,7 @@ function physicsOf(scene, logic) {
   };
   const host = new Function('env', `
     const { ${Object.keys(env).join(', ')} } = env;
-    let bornEntity = new Int32Array(8), bornSlot = new Int32Array(${N}), bornCount = 0, bornRingMark = 0;
+    let bornEntity = new Int32Array(8), bornOver = new Uint8Array(8), bornSlot = new Int32Array(${N}), bornCount = 0, bornRingMark = 0;
     ${slice('function syncBodySlot(i, flags) {', 'function syncBodies(entityCount) {')}
     ${slice('// body-impulse-start', '// body-impulse-end')}
     ${slice('// kinematic-targets-start', '// kinematic-targets-end')}

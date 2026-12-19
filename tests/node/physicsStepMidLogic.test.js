@@ -51,7 +51,7 @@ class MidStepBall extends GameObject {
  */
 function physicsOf(scene, logic, gravityY = 0) {
   const { memory, fn } = instantiateBox2dWasm([
-    'create_body_box', 'destroy_body', 'body_set_transform', 'body_set_linear_velocity', 'body_set_angular_velocity',
+    'create_body_box', 'destroy_body', 'body_set_transform', 'body_teleport', 'body_set_linear_velocity', 'body_set_angular_velocity',
     'publish_pose', 'malloc',
   ]);
   const worldId = fn('create_world')(0, gravityY, 1, 30, 0.7, 3, 4000, 1);
@@ -114,6 +114,8 @@ function physicsOf(scene, logic, gravityY = 0) {
         RigidBody.vx[i], RigidBody.vy[i], RigidBody.angularVelocity[i], 0, 0, 1, 0xffffffff, 0, 0, i,
       ) === i,
     bodySetTransformFn: fn('body_set_transform'),
+    bodyTeleportFn: fn('body_teleport'),
+    lockedRotationColumns: () => {},
     bodySetLinearVelocityFn: fn('body_set_linear_velocity'),
     bodySetAngularVelocityFn: fn('body_set_angular_velocity'),
     bodySetAwakeFn: null,
@@ -139,7 +141,7 @@ function physicsOf(scene, logic, gravityY = 0) {
   };
   const host = new Function('env', `
     const { ${Object.keys(env).join(', ')} } = env;
-    let bornEntity = new Int32Array(8), bornSlot = new Int32Array(${N}), bornCount = 0, bornRingMark = 0;
+    let bornEntity = new Int32Array(8), bornOver = new Uint8Array(8), bornSlot = new Int32Array(${N}), bornCount = 0, bornRingMark = 0;
     let lastBodySyncVisited = 0;
     let commandLimit = 0;
     ${slice('function syncBodySlot(i, flags) {', 'function syncBodies(entityCount) {')}
@@ -386,6 +388,35 @@ test('setPosition with the export landing right after it: the body goes there an
     assert.ok(near(x, 300) && near(y, 200), `teleported: ${x}, ${y}`);
     // The rotation the body had when the command was applied, a step on; the setter's (seen) would read about 0.1.
     assert.ok(near(angleOf(i), turned + 0.05), `rotation kept: ${angleOf(i)}`);
+  } finally {
+    bindCommandRing(null);
+  }
+});
+
+test('the commands physics applies write no pose over logic\'s columns: logic\'s next value, written before the drain, stays (N-712)', async () => {
+  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
+  const physics = physicsOf(scene, logic);
+  try {
+    const i = spawnBall(50, 0);
+    physics.sync();
+    physics.step();
+    // Logic's frame: set x, its command sent. Then its next frame's set x writes the column, and physics drains the
+    // first command before that setter reads the column back for its own (an echo of 54 there sent 54 twice, and the
+    // body stood still a frame, then jumped two).
+    ballAt(i).x = 54;
+    Transform.x[i] = 58;
+    physics.sync();
+    assert.equal(Transform.x[i], 58, "the teleport's drain left logic's column alone");
+    physics.step();
+    assert.equal(Transform.x[i], 58, 'so did the step, the body at rest');
+    assert.equal(physics.publishedX(i), 54, 'the body is drawn where Box2D has it');
+    // A velocity command and a rotation command leave the position alone too.
+    ballAt(i).vx = 1;
+    ballAt(i).rotation = 0.5;
+    Transform.x[i] = 62;
+    physics.sync();
+    assert.equal(Transform.x[i], 62, 'nor did a velocity or a rotation command write it');
+    assert.equal(physics.publishedX(i), 54);
   } finally {
     bindCommandRing(null);
   }
