@@ -6,9 +6,9 @@
  *
  *   node tests/bench/ci/raceStress.mjs [--seconds 10] [--only camera,childList] [--output file.json] [--rounds 1]
  *
- * Each case runs the shipped functions (imported from src/, or the function's own source text where it lives in a
- * closure) in one or more writer threads, the reader on this thread, concurrently for --seconds, and counts the reads
- * the protocol ACCEPTED as whole whose fields came from two writes (`bad`).
+ * Each case runs the shipped functions (imported from src/, or for the child list the physics worker itself, on the
+ * shipped WASM) in one or more writer threads, the reader on this thread, concurrently for --seconds, and counts the
+ * reads the protocol ACCEPTED as whole whose fields came from two writes (`bad`).
  *
  * Kinds of case:
  *   control  not engine code. `plainMessage` (a flag and its data, both plain) and `seqlock*` (the engine's seqlock
@@ -41,16 +41,24 @@ import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavReq
   from '../../../src/util/navRequestRing.js';
 import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tryPushSpawn }
   from '../../../src/util/spawnCommandRing.js';
-import { LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_ORPHAN_HEAD, LINK_ORPHAN_TAIL, LINK_VERSION }
-  from '../../../src/components/transformLayout.js';
+import { LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_WORDS } from '../../../src/components/transformLayout.js';
+import { Transform } from '../../../src/components/transform.js';
+import { BOX2D_MEMORY_MB_DEFAULT } from '../../../src/box2d/box2dMemory.js';
+import { loadPhysicsWorker } from '../../helpers/physicsWorkerVm.mjs';
+import { physicsInitInBox2d } from '../../helpers/physicsHostPayload.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
-const ROOT = path.resolve(path.dirname(SELF), '..', '..', '..');
 
 /** Busy work between two writes, so the reader finds the protocol idle often enough to accept a read. */
 let sink = 0;
 function pause(n) {
   for (let i = 0; i < n; i++) sink = (sink + i) | 0;
+}
+
+/** Throws the physics worker's first error message, if it posted one. */
+function physicsWorkerOk(worker) {
+  const failed = worker.posted.find((m) => m.msg === 'error');
+  if (failed) throw new Error(`the physics worker failed: ${failed.message}`);
 }
 
 /** `stop` is read once in 32 turns: an Atomics.load every turn would order the loop's plain accesses itself. */
@@ -63,36 +71,15 @@ function loop(stop, turn) {
   }
 }
 
-/**
- * weedjsPost's publishChildList as shipped. It lives in a closure and reads the child-links block's module variables
- * (childKind, CHILD_BODYLESS, ...), so the whole block runs here, declarations and all, with what weedjsPost.js imports
- * for it (memoryFence, the link region's words), and the function is called on the state the block holds. A variable
- * the block does not declare is not guessed: the function body is strict, so a read or an assignment of a name the
- * block lacks throws a ReferenceError naming it.
- * Returns publish(list, queued, count): `entries` is the most the list holds, each of them a body-less child.
- */
-function shippedPublishChildList(words, published, entries) {
-  const post = fs.readFileSync(path.join(ROOT, 'src/box2d/weedjsPost.js'), 'utf8');
-  const start = post.indexOf('// child-links-start');
-  const end = post.indexOf('// child-links-end', start);
-  if (start < 0 || end < 0) throw new Error('child-links block not found in weedjsPost.js');
-  const imported = { memoryFence, LINK_VERSION, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_ORPHAN_HEAD, LINK_ORPHAN_TAIL };
-  return new Function('words', 'published', 'entries', ...Object.keys(imported), `
-    'use strict';
-    ${post.slice(start, end)}
-    linkWords = words;
-    linkPublished = published;
-    childKind = new Uint8Array(entries).fill(CHILD_BODYLESS);
-    return (list, queued, count) => { childList = list; childQueued = queued; childCount = count; publishChildList(); };
-  `)(words, published, entries, ...Object.values(imported));
-}
-
 const LIST_N = 2000;
+/** The child list's parent: the entity after the 2 * LIST_N children. */
+const LIST_PARENT = LIST_N * 2;
 const SEQ_F64 = 128;
 
 /**
- * name → { kind, writers, setup() → shared (buffers only), write(shared, stop, id), read(shared, deadline) → counts }.
- * `accepted` counts the reads the protocol called whole, `bad` those whose fields disagree.
+ * name → { kind, writers, setup() → shared (buffers and shared memories only), prepare?(shared, id) → state,
+ * write(shared, stop, id, state), read(shared, deadline) → counts }. `prepare` runs in the writer thread before the
+ * clock starts. `accepted` counts the reads the protocol called whole, `bad` those whose fields disagree.
  */
 export const CASES = {
   plainMessage: {
@@ -351,24 +338,55 @@ export const CASES = {
       return { reads, accepted, bad };
     },
   },
+  // The physics worker as shipped (tests/helpers/physicsWorkerVm.mjs: its modules on the shipped WASM, in the writer
+  // thread), on a Box2D memory this thread holds too. Each turn moves the links between the even and the odd children
+  // (Transform.writeLink and clearLink, as logic links), then steps the worker: the step sees the link version move,
+  // rebuilds the child list and publishes it under its seqlock (weedjsPost's publishChildList) in Transform's link
+  // region, which the reader reads in the same memory.
   childList: {
     kind: 'engine',
     writers: 1,
-    setup: () => ({ words: new SharedArrayBuffer(64), list: new SharedArrayBuffer(LIST_N * 4) }),
-    write({ words, list }, stop) {
-      const publish = shippedPublishChildList(new Int32Array(words), new Int32Array(list), LIST_N);
-      const queued = new Uint8Array(LIST_N * 2);
-      const lists = [0, 1].map((parity) => Int32Array.from({ length: LIST_N }, (_, i) => i * 2 + parity));
+    setup: () => {
+      const pages = BOX2D_MEMORY_MB_DEFAULT * 16;
+      return {
+        memory: new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true }),
+        // The link words' and the published list's bytes in that memory, for the reader.
+        at: new SharedArrayBuffer(8),
+      };
+    },
+    prepare({ memory, at }) {
+      const worker = loadPhysicsWorker({ memory });
+      worker.send(physicsInitInBox2d(worker, LIST_PARENT + 1, { physics: { gravity: { x: 0, y: 0 } } }));
+      physicsWorkerOk(worker);
+      if (!worker.posted.some((m) => m.msg === 'box2dReady')) throw new Error('the physics worker did not say box2dReady');
+      const bytes = new Int32Array(at);
+      bytes[0] = Transform.links.byteOffset;
+      bytes[1] = Transform.childList.byteOffset;
+      return worker;
+    },
+    write(_shared, stop, _id, worker) {
+      const life = Transform.life[LIST_PARENT];
       return loop(stop, (k) => {
-        publish(lists[k & 1], queued, LIST_N);
-        pause(4000);
+        const parity = k & 1;
+        for (let i = 0; i < LIST_N; i++) {
+          Transform.clearLink(i * 2 + 1 - parity);
+          Transform.writeLink(i * 2 + parity, LIST_PARENT, life);
+        }
+        worker.send({ msg: 'step', deltaTime: 1000 / 60, id: k + 1 });
+        // What the worker posts and the WASM calls it made are kept for tests: dropped here.
+        if ((k & 255) === 255) {
+          physicsWorkerOk(worker);
+          worker.posted.length = 0;
+          worker.wasmCalls.length = 0;
+        }
       });
     },
     // preRenderWorker._composeChildren's accesses, in its order: the sequence, the count, the list, the sequence again
     // (the method itself composes poses between them).
-    read({ words, list }, until) {
-      const w = new Int32Array(words);
-      const l = new Int32Array(list);
+    read({ memory, at }, until) {
+      const bytes = new Int32Array(at);
+      const w = new Int32Array(memory.buffer, bytes[0], LINK_WORDS);
+      const l = new Int32Array(memory.buffer, bytes[1], LIST_N);
       const dst = new Int32Array(LIST_N);
       let reads = 0;
       let accepted = 0;
@@ -376,12 +394,12 @@ export const CASES = {
       while (performance.now() < until) {
         for (let i = 0; i < 64; i++) {
           reads++;
-          const seq = Atomics.load(w, 2);
-          const count = (seq & 1) === 0 ? Atomics.load(w, 3) : 0;
+          const seq = Atomics.load(w, LINK_LIST_SEQ);
+          const count = (seq & 1) === 0 ? Atomics.load(w, LINK_LIST_COUNT) : 0;
           if (count === 0) continue;
           for (let k = 0; k < count; k++) dst[k] = l[k];
           memoryFence();
-          if (Atomics.load(w, 2) !== seq) continue;
+          if (Atomics.load(w, LINK_LIST_SEQ) !== seq) continue;
           accepted++;
           if (count !== LIST_N || !wholeParity(dst, LIST_N)) bad++;
         }
@@ -771,8 +789,10 @@ async function runCase(name, seconds) {
 
 if (!isMainThread) {
   const { name, shared, stop, id } = workerData;
+  const c = CASES[name];
+  const state = c.prepare ? c.prepare(shared, id) : null;
   parentPort.once('message', () => {
-    parentPort.postMessage(CASES[name].write(shared, new Int32Array(stop), id));
+    parentPort.postMessage(c.write(shared, new Int32Array(stop), id, state));
   });
   parentPort.postMessage('up');
 } else if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === SELF.toLowerCase()) {

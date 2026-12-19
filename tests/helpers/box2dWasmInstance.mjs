@@ -54,11 +54,13 @@ function load() {
 
 /**
  * @param {string[]} [requiredExports] fail fast when the build lacks these
- * @param {{ pages?: number }} [options] memory size in 64 KB pages (default: the engine's, 2048)
+ * @param {{ pages?: number, memory?: WebAssembly.Memory }} [options] memory size in 64 KB pages (default: the engine's,
+ *   2048), or the shared memory to run on (made by the caller, so another thread can hold it too)
  * @returns {{ instance: WebAssembly.Instance, memory: WebAssembly.Memory,
  *   fn: (name: string) => Function, names: Record<string, string> }}
  */
-export function instantiateBox2dWasm(requiredExports = [], { pages = BOX2D_MEMORY_MB_DEFAULT * 16 } = {}) {
+export function instantiateBox2dWasm(requiredExports = [], options = {}) {
+  const { pages = BOX2D_MEMORY_MB_DEFAULT * 16, memory: given = null } = options;
   load();
   for (const name of requiredExports) {
     if (!exportNames[name]) throw new Error(`${name} export missing - rebuild box2dWasm.js`);
@@ -70,7 +72,7 @@ export function instantiateBox2dWasm(requiredExports = [], { pages = BOX2D_MEMOR
     if (!imports[imp.module]) imports[imp.module] = {};
     if (imp.kind === 'memory') {
       // initial === maximum, as in the engine: the memory never grows.
-      memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
+      memory = given || new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
       imports[imp.module][imp.name] = memory;
     } else if (imp.kind === 'table') {
       imports[imp.module][imp.name] = new WebAssembly.Table({ initial: 1024, element: 'anyfunc' });
@@ -83,7 +85,8 @@ export function instantiateBox2dWasm(requiredExports = [], { pages = BOX2D_MEMOR
       } else if (glueName === '_emscripten_resize_heap') {
         imports[imp.module][imp.name] = (requested) => {
           throw new Error(
-            `Box2D test instance ran out of memory: asked for ${requested >>> 0} bytes, has ${pages} pages`
+            `Box2D test instance ran out of memory: asked for ${requested >>> 0} bytes, ` +
+              `has ${memory.buffer.byteLength >>> 16} pages`
           );
         };
       } else {
