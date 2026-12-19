@@ -3,12 +3,13 @@
  * Every demo (or every stress scene) opened in one browser: does it boot, does each worker publish frames, what does it
  * log, what does it draw (a small screenshot), and which GPU the page got.
  *
- *   node tests/bench/ci/sceneSmoke.mjs [--browser chromium|chrome|webkit|firefox] [--set demos|stress|boot] [--seconds 8]
- *        [--only a,b] [--query k=v] [--webgl a,b] [--chrome-args "--a --b"] [--trace] [--shots dir] [--shard 1/2]
- *        --output file.json
+ *   node tests/bench/ci/sceneSmoke.mjs [--browser chromium|chromium-headless-shell|chrome|webkit|firefox]
+ *        [--set demos|stress|boot] [--seconds 8] [--only a,b] [--query k=v] [--webgl a,b] [--chrome-args "--a --b"]
+ *        [--trace] [--shots dir] [--shard 1/2] --output file.json
  *
- * chromium is Playwright's full build in the new headless mode (channel 'chromium'): its default headless shell always
- * draws in software. chrome is the installed Google Chrome. --set boot: four scenes, for a browser's first check.
+ * chromium is Playwright's full build in the new headless mode (channel 'chromium'): its default headless shell
+ * (chromium-headless-shell) always draws in software. chrome is the installed Google Chrome. --set boot: four scenes, for
+ * a browser's first check.
  * --webgl a,b: those scenes draw with WebGL whatever backend they ask for (the bench page's ?rendererBackend=webgl).
  * --chrome-args: more Chromium switches, space-separated: a CI request tries a switch without a commit (E-671).
  * --trace: a scene's whole story, for a loss its first error does not explain (E-671): every console line of the page
@@ -56,7 +57,8 @@ function launch(which, chromeArgs = [], onBrowserLine = null) {
   const logger = onBrowserLine
     ? { isEnabled: (name) => name === 'browser', log: (name, severity, message) => onBrowserLine(String(message)) }
     : undefined;
-  return playwright.chromium.launch({ channel: which === 'chrome' ? 'chrome' : 'chromium', args, logger });
+  const channel = which === 'chromium-headless-shell' ? undefined : which === 'chrome' ? 'chrome' : 'chromium';
+  return playwright.chromium.launch({ channel, args, logger });
 }
 
 /** The page's GPU: the WebGL renderer string and the WebGPU adapter. */
@@ -177,7 +179,7 @@ function probeBitmapAlpha(page) {
  */
 function probeWebGpuSteps(page) {
   return page.evaluate(() => {
-    const code = `onmessage = async (e) => {
+    const body = `async (data) => {
       const out = {};
       const step = async (label, fn) => {
         try { await fn(); out[label] = 'ok'; } catch (err) { out[label] = (err.name + ': ' + err.message).slice(0, 200); }
@@ -194,7 +196,7 @@ function probeWebGpuSteps(page) {
         };
         const settle = () => Promise.race([device.queue.onSubmittedWorkDone(), new Promise((r) => setTimeout(r, 5000))]);
         await step('bufferFirst', mapped);
-        if (e.data.test === 'copy') {
+        if (data.test === 'copy') {
           await step('copyExternal', async () => {
             const c = new OffscreenCanvas(64, 64);
             const g = c.getContext('2d');
@@ -208,8 +210,8 @@ function probeWebGpuSteps(page) {
           });
         } else {
           await step('present', async () => {
-            const ctx = e.data.canvas.getContext('webgpu');
-            ctx.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'premultiplied' });
+            const ctx = data.canvas.getContext('webgpu');
+            ctx.configure({ device, format: data.format || navigator.gpu.getPreferredCanvasFormat(), alphaMode: data.alphaMode || 'premultiplied' });
             for (let i = 0; i < 3; i++) {
               const enc = device.createCommandEncoder();
               const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(),
@@ -226,10 +228,18 @@ function probeWebGpuSteps(page) {
       } catch (err) {
         out.error = (err.name + ': ' + err.message).slice(0, 200);
       }
-      postMessage(out);
-    };`;
+      return out;
+    }`;
+    const code = `const body = ${body}; onmessage = async (e) => postMessage(await body(e.data));`;
     const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-    const run = (test) => new Promise((resolve) => {
+    const newCanvas = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      document.body.appendChild(canvas);
+      return canvas;
+    };
+    const run = (test, opts = {}) => new Promise((resolve) => {
       const worker = new Worker(url);
       const timer = setTimeout(() => resolve({ error: 'timeout' }), 20000);
       worker.onmessage = (e) => { clearTimeout(timer); worker.terminate(); resolve(e.data); };
@@ -238,14 +248,19 @@ function probeWebGpuSteps(page) {
         worker.postMessage({ test });
         return;
       }
-      const canvas = document.createElement('canvas');
-      canvas.width = 64;
-      canvas.height = 64;
-      document.body.appendChild(canvas);
-      const offscreen = canvas.transferControlToOffscreen();
-      worker.postMessage({ test, canvas: offscreen }, [offscreen]);
+      const offscreen = newCanvas().transferControlToOffscreen();
+      worker.postMessage({ test, canvas: offscreen, ...opts }, [offscreen]);
     });
-    return (async () => (navigator.gpu ? { copy: await run('copy'), present: await run('present') } : null))();
+    return (async () => {
+      if (!navigator.gpu) return null;
+      const out = { format: navigator.gpu.getPreferredCanvasFormat(), copy: await run('copy'), present: await run('present') };
+      out.presentRgba = await run('present', { format: 'rgba8unorm' });
+      out.presentOpaque = await run('present', { alphaMode: 'opaque' });
+      // eslint-disable-next-line no-eval -- the workers' body, run on the page: a canvas of the page, not an OffscreenCanvas
+      out.presentPage = await Promise.race([(0, eval)(`(${body})`)({ test: 'present', canvas: newCanvas() }),
+        new Promise((r) => setTimeout(() => r({ error: 'timeout' }), 20000))]);
+      return out;
+    })();
   });
 }
 
