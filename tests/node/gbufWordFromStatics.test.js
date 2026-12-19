@@ -1,8 +1,11 @@
 // E-455 step 3: an indexed sprite program that reads the G-buffer words takes a statics frame's word from the slot's
-// statics row (spriteIndexed.js gbufWordFromStaticsGlsl / Wgsl, applied by glProgramFrom and
+// statics row (spriteIndexed.js gbufWordFromStaticsGlsl; its WGSL twin; applied by glProgramFrom and
 // instancedSpriteIndexedGpuProgram): every read of the word goes through weedGbufWord, set from the instance's word or,
 // where the instance carries GBUF_STATICS_MARK, from the statics row's last lane; the band and the foot stay the
 // instance's. A shader that is not indexed, or reads no words, is left as it is; a second pass changes nothing.
+// N-699: the WGSL programs run on the CPU (tests/helpers/spriteRun.mjs): a marked instance whose statics row carries the
+// word draws as the same instance carrying the word itself. WebGL has no CPU run: the GLSL rewrite is the WGSL's twin
+// (the same replaces), so its programs are held by what they declare, and by the one hazard GLSL alone has.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,15 +14,14 @@ import {
   GBUF_STATICS_MARK, gbufWordFromStaticsGlsl, gbufWordFromStaticsWgsl, spriteIndexedVertex, spriteIndexedWgsl,
 } from '../../src/render/spriteIndexed.js';
 import { faceMapVertex, faceMapWgsl, gbufAttributeGlsl, gbufAttributeWgsl } from '../../src/render/faceMap.js';
-import { pixelDepthVertex } from '../../src/render/pixelDepth.js';
+import { pixelDepthVertex, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
+import { GBUF_FLAGS, GBUF_FOOT_NONE, GBUF_STATICS_HIGH_SHIFT, gbufIdHigh, gbufWord } from '../../src/render/gbufWord.js';
+import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { wgslEntry } from '../helpers/wgslRun.mjs';
+import { spriteVertexRun, staticsRow } from '../helpers/spriteRun.mjs';
 
 const spriteVert = readEngineShader('instancedSprite.vert.glsl');
 const spriteWgsl = readEngineShader('instancedSprite.wgsl');
-
-/** The reads of the word left on the instance's own stream: only weedGbufWord's own line may read aInstGbuf.x. */
-function wordReadsOutside(source, ...assignments) {
-  return source.split('\n').filter((l) => /aInstGbuf\.x(?![a-z])/.test(l) && !assignments.some((a) => l.includes(a))).length;
-}
 
 test('E-455 step 3: the indexed GLSL programs read the word through weedGbufWord, the plain ones are left alone', () => {
   const cases = [
@@ -28,14 +30,19 @@ test('E-455 step 3: the indexed GLSL programs read the word through weedGbufWord
     ['a colour program taking the words (indexed first)', gbufAttributeGlsl(spriteIndexedVertex(spriteVert))],
   ];
   for (const [label, source] of cases) {
-    assert.ok(source.includes('in vec3 aInstGbuf;'), `${label}: reads the words`);
+    assert.equal(glslDeclarations(source).in.aInstGbuf, 'vec3', `${label}: reads the words`);
     const out = gbufWordFromStaticsGlsl(source);
-    assert.match(out, /bool weedGbufStatics = aInstGbuf\.x < -1\.5;\n  weedGbufWord = weedGbufStatics \? float\(weedS2\.w & 16777215u\) : aInstGbuf\.x;/, `${label}: the word set`);
-    // N-185: the band and the id's high part, the statics word's bits 24 up where the statics carry the word.
-    assert.match(out, /weedGbufY = weedGbufStatics \? aInstGbuf\.y \+ float\(weedS2\.w >> 24u\) \* 256\.0 : aInstGbuf\.y;/, `${label}: y set`);
-    assert.equal(out.split('\n').filter((l) => /aInstGbuf\.y(?![a-z])/.test(l) && !l.includes('weedGbufY =')).length, 0, `${label}: every y read goes through weedGbufY`);
-    assert.equal(wordReadsOutside(out, 'weedGbufWord =', 'weedGbufStatics ='), 0, `${label}: every other read goes through weedGbufWord`);
-    assert.ok(out.indexOf('weedGbufWord =') > out.indexOf('uvec4 weedS2 ='), `${label}: set after the statics are fetched`);
+    assert.notEqual(out, source, `${label}: rewritten`);
+    assert.equal(glslDeclarations(out).in.aInstGbuf, 'vec3', `${label}: the words still an input`);
+    // What the word and y are set to, and that every read goes through them: the WGSL twin's run (the test below).
+    // N-699: kept pin: GLSL's weedGbufWord and weedGbufY are globals, and a read before main sets them reads 0 and
+    // compiles; a WGSL let cannot be read before it is declared (its programs parse and run below).
+    const main = out.slice(out.indexOf('void main()'));
+    for (const name of ['weedGbufWord', 'weedGbufY']) {
+      const set = main.indexOf(`  ${name} = `);
+      assert.ok(set > main.indexOf('weedS2 = texelFetch('), `${label}: ${name} set after the statics are fetched`);
+      assert.equal(main.indexOf(name), set + 2, `${label}: ${name} set before main reads it`);
+    }
     assert.equal(gbufWordFromStaticsGlsl(out), out, `${label}: a second pass changes nothing`);
   }
   // Not indexed, or no words: as it is.
@@ -46,16 +53,41 @@ test('E-455 step 3: the indexed GLSL programs read the word through weedGbufWord
   assert.equal(GBUF_STATICS_MARK + 0.5, -1.5, 'the mark under every word (an id + 1 and flags, never negative)');
 });
 
+/** Entity 70 000 (its id's high part 1), lying on the floor, unshaded, its self-shadow on: bits the programs act on. */
+const ENTITY = 70000;
+const WORD = gbufWord(ENTITY, GBUF_FLAGS.FLOOR | GBUF_FLAGS.UNSHADED, 1);
+const HIGH = gbufIdHigh(ENTITY);
+const BAND = 3;
+
+/**
+ * mainVert for one instance: `marked`, the batch's mark with the word in its statics row's last lane (the id's high part
+ * at GBUF_STATICS_HIGH_SHIFT, as gpuPack.c's keyed updates write it); otherwise the instance carrying the word itself
+ * (its y the band plus the high part · 256, as writeGbufWords makes it). The band and the foot are the instance's either way.
+ */
+function wordRun(source, marked) {
+  if (!marked) return spriteVertexRun(source, { aInstGbuf: [WORD, BAND + HIGH * 256, GBUF_FOOT_NONE] });
+  const statics = staticsRow({});
+  statics[11] = (WORD + HIGH * 2 ** GBUF_STATICS_HIGH_SHIFT) >>> 0;
+  return spriteVertexRun(source, { aInstGbuf: [GBUF_STATICS_MARK, BAND, GBUF_FOOT_NONE] }, { statics });
+}
+
 test('E-455 step 3: the indexed WGSL programs read the word through weedGbufWord, the plain ones are left alone', () => {
-  for (const [label, source] of [
-    ['the G-buffer pass (face map, indexed)', spriteIndexedWgsl(faceMapWgsl(spriteWgsl, { gbuf: true }))],
-    ['a colour program taking the words', spriteIndexedWgsl(gbufAttributeWgsl(spriteWgsl))],
+  // `passes`: the output that carries the words on (the G-buffer's vGbuf, pixel depth's vDepthWord); a colour program
+  // that takes the words without reading them draws the same either way.
+  for (const [label, source, passes] of [
+    ['the G-buffer pass (face map, indexed)', spriteIndexedWgsl(faceMapWgsl(spriteWgsl, { gbuf: true })), 'vGbuf'],
+    ['a colour program with pixel depth (indexed first)', pixelDepthWgsl(gbufAttributeWgsl(spriteIndexedWgsl(spriteWgsl)), { gbuf: true }), 'vDepthWord'],
+    ['a colour program taking the words', spriteIndexedWgsl(gbufAttributeWgsl(spriteWgsl)), null],
   ]) {
-    assert.ok(source.includes('aInstGbuf: vec3<f32>'), `${label}: reads the words`);
+    assert.equal(wgslEntry(source, 'mainVert').inputs.aInstGbuf.type, 'vec3<f32>', `${label}: reads the words`);
     const out = gbufWordFromStaticsWgsl(source);
-    assert.match(out, /let weedGbufStatics = aInstGbuf\.x < -1\.5;\n  let weedGbufWord = select\(aInstGbuf\.x, f32\(weedS2\.w & 16777215u\), weedGbufStatics\);/, `${label}: the word set`);
-    assert.match(out, /let weedGbufY = select\(aInstGbuf\.y, aInstGbuf\.y \+ f32\(weedS2\.w >> 24u\) \* 256\.0, weedGbufStatics\);/, `${label}: y set`);
-    assert.equal(wordReadsOutside(out, 'let weedGbufWord', 'let weedGbufStatics', 'let weedGbufY'), 0, `${label}: every other read goes through weedGbufWord`);
+    // A marked instance draws as the one that carries its word: every read of the word, and of y, takes the statics'.
+    const own = wordRun(out, false);
+    assert.deepEqual(wordRun(out, true), own, `${label}: the statics row's word, as the instance's own`);
+    if (passes) {
+      assert.deepEqual(own[passes], [WORD, BAND + HIGH * 256], `${label}: the word, and the band with the id's high part`);
+      assert.equal(wordRun(source, true)[passes][0], GBUF_STATICS_MARK, `${label}: before the rewrite, the mark`);
+    }
     assert.equal(gbufWordFromStaticsWgsl(out), out, `${label}: a second pass changes nothing`);
   }
   const plain = faceMapWgsl(spriteWgsl, { gbuf: true });

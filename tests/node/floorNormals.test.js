@@ -27,6 +27,11 @@ import { assertLookPasses } from '../../src/render/lookPassConfig.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { PixiFloorNormals } from '../../src/render/pixi/floorNormalPass.js';
 import { Container } from '../../src/vendor/pixi.min.js';
+import { GBUF_FLAGS, gbufWord } from '../../src/render/gbufWord.js';
+import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { runWgsl, wgslEntries, wgslEntry, wgslReflect, wgslResources, wgslStruct } from '../helpers/wgslRun.mjs';
+import { spritePixelRun } from '../helpers/spriteRun.mjs';
+import { readEngineShader } from './engineShaderSources.mjs';
 
 const shader = (name) => fs.readFileSync(new URL(`../../src/shaders/${name}`, import.meta.url), 'utf8');
 
@@ -125,17 +130,24 @@ test('tileNormalInCell: H turns x, V turns y, D swaps them (y down); the shaders
 });
 
 test('normalFragment wraps: its main kept, alpha under 0.5 writes nothing, the rest opaque; a shader it cannot wrap says so', () => {
+  // N-699: the WGSL wrap runs on the CPU (wgslRun.mjs) over a layer's normalFragment whose alpha is an input; the GLSL
+  // wrap, its twin, which WebGL cannot run here, by what it declares: the layer's main kept under another name, and one
+  // main of the engine's.
   const glsl = '#version 300 es\nprecision highp float;\nin vec2 vWorld;\nout vec4 finalColor;\nvoid main() {\n  finalColor = vec4(0.5, 0.5, 1.0, 1.0);\n}\n';
   const wrapped = floorNormalFragmentGlsl(glsl, 'floor');
-  assert.match(wrapped, /void weedFloorNormalMain\(\)/);
-  assert.equal(wrapped.match(/void main\(\)/g).length, 1);
-  assert.match(wrapped, /if \(finalColor\.a < 0\.5\) discard;/);
+  const d = glslDeclarations(wrapped);
+  assert.deepEqual([d.functions.weedFloorNormalMain, d.functions.main, d.out.finalColor, d.in.vWorld], ['void', 'void', 'vec4', 'vec2']);
+  assert.equal(wrapped.split(/\bvoid\s+main\s*\(/).length - 1, 1, 'one main');
   assert.throws(() => floorNormalFragmentGlsl(`${glsl}out vec4 other;\n`, 'floor'), /layer "floor": shader\.normalFragment \(GLSL\)/);
-  const wgsl = '@fragment\nfn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {\n  return vec4<f32>(0.5, 0.5, 1.0, 1.0);\n}\n';
+  const wgsl = 'struct VertexOut {\n  @builtin(position) position: vec4<f32>,\n  @location(0) vAlpha: f32,\n}\n' +
+    '@fragment\nfn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {\n  return vec4<f32>(0.5, 0.25, 1.0, in.vAlpha);\n}\n';
   const w = floorNormalFragmentWgsl(wgsl, 'floor');
-  assert.match(w, /fn weedFloorNormalMain\(in: VertexOut\) -> vec4<f32>/);
-  assert.equal(w.match(/@fragment/g).length, 1);
-  assert.match(w, /if \(n\.a < 0\.5\) \{ discard; \}/);
+  assert.deepEqual(wgslEntries(w).fragment, ['mainFrag'], 'one fragment entry, the engine\'s');
+  assert.deepEqual(wgslEntry(w, 'mainFrag').inputs.vAlpha, { at: 0, type: 'f32' }, 'over the layer\'s inputs');
+  // The layer's normal where it wrote alpha 0.5 or more, opaque; nothing under 0.5.
+  assert.deepEqual(runWgsl(w, 'mainFrag', { vAlpha: 0.7 }), { out: [0.5, 0.25, 1, 1], discarded: false });
+  assert.deepEqual(runWgsl(w, 'mainFrag', { vAlpha: 0.5 }).out, [0.5, 0.25, 1, 1]);
+  assert.equal(runWgsl(w, 'mainFrag', { vAlpha: 0.4 }).discarded, true);
   assert.throws(() => floorNormalFragmentWgsl('fn other() {}', 'floor'), /shader\.normalFragment \(WGSL\)/);
 });
 
@@ -159,6 +171,17 @@ test('floorBringsMaps: a tileset with a normal page, or a shader floor with a no
   assert.equal(floorBringsMaps(null, { layers: [{ worldRect: null, shaderNormalFragment: 'src' }] }), false);
 });
 
+/** What of the relief a light pass declares: its floor normals' texture, the uniform uFloorRelief, its functions. */
+function reliefOf(file, source) {
+  if (file.endsWith('.wgsl')) {
+    const members = wgslStruct(source, 'LightingUniforms');
+    const fns = wgslReflect(source).functions.map((f) => f.name);
+    return [wgslResources(source).uFloorNormals !== undefined, members.uFloorRelief !== undefined, fns.filter((n) => n.startsWith('floorRelief')).length];
+  }
+  const decl = glslDeclarations(source);
+  return [decl.uniform.uFloorNormals !== undefined, decl.uniform.uFloorRelief !== undefined, Object.keys(decl.functions).filter((n) => n.startsWith('floorRelief')).length];
+}
+
 test('the light pass: without floor maps the same source as before, with them the relief\'s block (GLSL and WGSL)', () => {
   for (const file of ['lightingBasic.frag.glsl', 'lightingBasic.wgsl']) {
     const src = shader(file);
@@ -169,22 +192,23 @@ test('the light pass: without floor maps the same source as before, with them th
     ]) {
       const before = lightingSource(src, flags);
       assert.equal(lightingSource(src, { ...flags, floorNormals: false }), before, `${file}: off is the old source`);
-      assert.doesNotMatch(before, /FLOORNORMALS|floorRelief|uFloorNormals/, `${file}: no trace of the relief when off`);
+      assert.deepEqual(reliefOf(file, before), [false, false, 0], `${file}: no trace of the relief when off`);
       const on = lightingSource(src, { ...flags, floorNormals: true });
       if (!flags.faces) {
         assert.equal(on, before, `${file}: without the face map there is no relief`);
         continue;
       }
-      assert.match(on, /uFloorNormals/);
+      const [normals, uniform, fns] = reliefOf(file, on);
+      assert.ok(normals && uniform && fns >= 3, `${file}: its texture, uniform and functions`);
       assert.equal((on.match(/floorReliefLamp\(reliefTilt/g) || []).length, 2, `${file}: both lamp loops`);
       assert.equal((on.match(/floorReliefSun\(reliefTilt\)/g) || []).length, 1, `${file}: the sun once`);
+      // N-699: kept pin: lightingSource's flags are text (#if blocks); a marker left over is text to look for.
       assert.doesNotMatch(on, /#if|#endif/, `${file}: every block cut`);
     }
   }
   // The WGSL struct: uFloorRelief last, after uWalls, as the JS uniforms are inserted.
   const wgsl = lightingSource(shader('lightingBasic.wgsl'), { faces: true, sunMap: true, lampMap: true, ids: true, walls: true, floorNormals: true });
-  const struct = wgsl.slice(wgsl.indexOf('struct LightingUniforms {'), wgsl.indexOf('}', wgsl.indexOf('struct LightingUniforms {')));
-  const members = struct.split('\n').map((l) => l.trim()).filter((l) => /^u\w+:/.test(l)).map((l) => l.split(':')[0]);
+  const members = Object.entries(wgslStruct(wgsl, 'LightingUniforms')).sort((a, b) => a[1].offset - b[1].offset).map(([name]) => name);
   assert.deepEqual(members.slice(-2), ['uWalls', 'uFloorRelief']);
 });
 
@@ -202,15 +226,26 @@ test('the light pass\'s WebGPU program: the floor normal target at binding 10, o
 test('the face map: with floor maps, what is lit as the floor writes its cover code; without, the same shaders', () => {
   const frag = shader('faceMap.frag.glsl');
   assert.equal(faceFragmentGlsl(frag, { gbuf: true, floorCover: false }), faceFragmentGlsl(frag, { gbuf: true }));
+  // N-699: kept pin: the GLSL main does not run here (glslAsWgsl reads functions); its WGSL twin's does (below).
   assert.doesNotMatch(faceFragmentGlsl(frag, { gbuf: true }), /FLOORCOVER|finalColor\.g = 1\.0 \/ 255\.0;/);
   const covered = faceFragmentGlsl(frag, { gbuf: true, floorCover: true });
   assert.equal((covered.match(/finalColor\.g = 1\.0 \/ 255\.0;/g) || []).length, 2, 'the words\' floor branch and the plain texel');
+  // N-699: kept pin: as above.
   assert.match(faceGbufFragment(frag, { floorCover: true }), /finalColor\.g = 1\.0 \/ 255\.0;/);
   const sprite = shader('instancedSprite.wgsl');
   assert.equal(faceMapWgsl(sprite, { gbuf: true, floorCover: false }), faceMapWgsl(sprite, { gbuf: true }));
-  const wgsl = faceMapWgsl(sprite, { gbuf: true, floorCover: true });
-  assert.match(wgsl, /weedTexel\.g = 1\.0 \/ 255\.0;/);
-  assert.match(wgsl, /return vec4<f32>\(0\.0, 1\.0 \/ 255\.0, 0\.0, 0\.0\);/);
+  // WebGPU: a texel with no face (no words, or words that lie on the floor) writes the floor's cover code (green 1/255)
+  // with the floor maps, nothing without; a face's texel the same either way.
+  const engineSprite = readEngineShader('instancedSprite.wgsl');
+  const texel = (floorCover, word, oct) => spritePixelRun(faceMapWgsl(engineSprite, { gbuf: true, floorCover }), 'mainFragFace',
+    { vFaceOct: oct, vFaceZ: 2, vGbuf: [word, 0, 0, 0] }).out;
+  const lying = 1 | (4 << 16); // a word of an entity's, its surface flat on the floor (GBUF_FLAGS 4)
+  for (const word of [0, lying, 1]) {
+    const [plain, covered] = [texel(false, word, [0, 0]), texel(true, word, [0, 0])];
+    assert.equal(plain[1], 0, `word ${word}: no cover code`);
+    assert.deepEqual(covered, [plain[0], 1 / 255, plain[2], plain[3]].map(Math.fround), `word ${word}: the cover code`);
+  }
+  assert.deepEqual(texel(true, 0, [0.3, 0.6]), texel(false, 0, [0.3, 0.6]), 'a face');
   assert.equal(shaderWithFlag('a\n// #if X\nb\n// #endif X\nc\n', 'X', false), 'a\nc\n');
 });
 

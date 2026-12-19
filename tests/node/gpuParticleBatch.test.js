@@ -10,9 +10,11 @@ import { GpuParticleEnds } from '../../src/render/gpuParticleEnds.js';
 import { GpuRingArray, RECIPES_SHAPE, RingTextures, WORDS_SHAPE, texRangeGl } from '../../src/render/gpuRingArray.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { fakeRingTextures } from '../helpers/fakeRingTextures.mjs';
-import { GPU_RECIPE_WORDS, GPU_RING, GPU_WORD_INDEX_BITS } from '../../src/util/gpuParticleLayout.js';
+import { GPU_RECIPE, GPU_RECIPE_WORDS, GPU_RING, GPU_WORD_INDEX_BITS } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { BufferUsage, Texture, TextureSource } from '../../src/vendor/pixi.min.js';
+import { runWgsl, wgslTexture } from '../helpers/wgslRun.mjs';
+import { MATRICES } from '../helpers/spriteRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 // The renderer's side of a GPU particle layer, without a GPU: what it sends each frame and how many particles each ring
@@ -371,7 +373,21 @@ test('E-570: the WebGPU shader finds an animation in the anim-start lookup by th
   // gpuParticle.wgsl takes the row and the column by a shift and a mask of that width (no signed division).
   const shift = Math.log2(GPU_ANIM_LUT_WIDTH);
   assert.ok(Number.isInteger(shift), 'the row width is a power of two');
-  assert.ok(WGSL.includes(`vec2<u32>(anim & ${GPU_ANIM_LUT_WIDTH - 1}u, anim >> ${shift}u)`), 'the WGSL reads the row width the JS packs');
+  // N-699: the WGSL, run: a particle of each animation draws the frame the lookup gives it. The atlas lookup here has one
+  // frame a row, whose uv's left is its texture id, so the particle's vAtlasUV tells which it read.
+  const lut = new Float32Array(3 * 200 * 4);
+  for (let id = 0; id < 200; id++) lut.set([1, 1, id, 0, id + 1, 1, 0, 0, 1, 1, 0, 0], id * 12);
+  const resources = {
+    uAnimStart: wgslTexture(width, height, data), uTexLut: wgslTexture(3, 200, lut), ...MATRICES,
+    uniforms: { uGpuParticles: [10, 0, 0, 0] }, uWords: new Uint32Array([0]),
+  };
+  for (const anim of [1, 63, 64, 66, 69]) {
+    const recipe = new Uint32Array(GPU_RECIPE_WORDS);
+    recipe[GPU_RECIPE.LIFE] = 0x7c00; // endless
+    recipe[GPU_RECIPE.FRAME_0_HAS] = anim;
+    const { out } = runWgsl(WGSL, 'mainVert', { aQuad: [0, 0], instance: 0 }, { ...resources, uRecipes: recipe });
+    assert.equal(out.vAtlasUV[0], 100 + anim, `animation ${anim}: row ${anim >> shift}, column ${anim % GPU_ANIM_LUT_WIDTH}`);
+  }
 });
 
 test('DX-GPUDECALS: a batch made again starts its first window at the last frame\'s clock (lastFrameMs); a clock that went back has none', { concurrency: false }, () => {

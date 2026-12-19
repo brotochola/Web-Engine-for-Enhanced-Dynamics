@@ -2,7 +2,7 @@
 // file to the words the shadow programs read: animationClips.js lpcPieceAsset's frameShadowView, the registry's copy for
 // the workers, the step's PIECE_STEP_VIEW_FROM_CAMERA in the clip table's count word, picked by the same clock as its
 // layers; ShadowCaster's view column, per light kind; and the clip each light casts (spriteIndexed.js weedCastClip, in a JS
-// twin here, whose tests the shader's text is held to in tests/node/spriteIndexed.test.js). The C kernels' views
+// twin, tests/reference/pieceClipJs.mjs, which tests/node/spriteIndexed.test.js runs the programs' functions against). The C kernels' views
 // (DirectionalSprite's sun and lamp frames, the casters' records) are held to the JS in castFramesParity.test.js and
 // casterWays.test.js.
 import test from 'node:test';
@@ -11,14 +11,12 @@ import assert from 'node:assert/strict';
 import { FRAME_VIEW_FROM_CAMERA, LPC_DIRECTIONS, lpcPieceAsset, pieceClipFrame } from '../../src/core/animationClips.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { packAnimClips } from '../../src/render/animClipTable.js';
-import {
-  PIECE_CLIP_ACTION_ROW, PIECE_CLIP_DIRECTION_SHIFT, PIECE_CLIP_TEXELS, PIECE_STEP_LAYERS, PIECE_STEP_TURNED_POSE,
-  PIECE_STEP_VIEW_FROM_CAMERA,
-} from '../../src/render/pieceClipTable.js';
+import { PIECE_STEP_LAYERS, PIECE_STEP_TURNED_POSE, PIECE_STEP_VIEW_FROM_CAMERA } from '../../src/render/pieceClipTable.js';
 import {
   CASTER_WAY_VIEW, CASTER_WAY_VIEW_AUTO, CASTER_WAY_VIEW_FROM_CAMERA, CASTER_WAY_VIEW_LAMP_SHIFT, CASTER_WAY_FOOT_SHIFT,
 } from '../../src/render/gpuQueueLayout.js';
 import { CAST_VIEW, ShadowCaster, resetShadowCasterWarns } from '../../src/components/shadowCaster.js';
+import { castClip, tableStepWord } from '../reference/pieceClipJs.mjs';
 
 /**
  * A character of one piece that dies in four directions: it stands, then lies. Facing the camera (down) it falls towards
@@ -79,18 +77,6 @@ test('the workers\' copy of a .lpc asset carries frameShadowView', () => {
   AdobeAnimRegistry.clearForSceneUnload();
 });
 
-/** The step word the table's clip row and LUT pick for global piece clip `g` after `units` (as the vertex shaders do). */
-function tableStepWord(data, g, units) {
-  const slots = new Uint16Array(data.buffer, data.byteOffset, data.length * 2);
-  const row = (data[2] + g * PIECE_CLIP_TEXELS) * 4;
-  const [lut, qWord, duration, loopStart, firstStep] = data.subarray(row, row + 5);
-  const loop = (qWord & 0x10000) !== 0;
-  let t = units;
-  if (loop && t >= duration && duration > loopStart) t = loopStart + ((t - loopStart) % (duration - loopStart));
-  else if (t > duration) t = duration;
-  return data[(firstStep + slots[lut + Math.floor(t / (qWord & 0xffff))]) * 2 + 1];
-}
-
 test('the clip table: the clock that picks a step\'s layers picks its view flag, beside its count and turned-pose flag', () => {
   const a = lpcPieceAsset('one', doc());
   const { data } = packAnimClips([], [], null, [null, a]);
@@ -111,21 +97,6 @@ test('the clip table: the clock that picks a step\'s layers picks its view flag,
   for (const dir of ['left', 'right', 'up']) assert.equal(tableStepWord(data, clip(dir), 1e5) & PIECE_STEP_VIEW_FROM_CAMERA, 0, dir);
   assert.equal(tableStepWord(data, clip('down'), 0) & PIECE_STEP_VIEW_FROM_CAMERA, 0, 'standing: not marked');
 });
-
-/**
- * The clip a light whose ray on the floor is (rx, ry) casts of a root drawing global clip `clip` at `units` of its clock,
- * under view `view` (CASTER_WAY_VIEW's two bits for that light), as spriteIndexed.js weedCastClip picks it.
- */
-function castClip(data, clip, rx, ry, mirrored, view, units) {
-  if (view === CASTER_WAY_VIEW_FROM_CAMERA) return clip;
-  const row = data[(data[2] + clip * PIECE_CLIP_TEXELS + 1) * 4 + 3];
-  if (row === 0 || Math.abs(rx) + Math.abs(ry) < 1e-4) return clip;
-  if (view === CASTER_WAY_VIEW_AUTO && (tableStepWord(data, clip, units) & PIECE_STEP_VIEW_FROM_CAMERA) !== 0) return clip;
-  const q = Math.abs(rx) >= Math.abs(ry) ? (rx >= 0 ? 0 : 2) : (ry >= 0 ? 1 : 3);
-  const k = row >>> PIECE_CLIP_DIRECTION_SHIFT;
-  const seen = data[(row & PIECE_CLIP_ACTION_ROW) * 4 + ((mirrored ? k + q + 1 : k + 3 - q) & 3)];
-  return seen < data[3] ? seen : clip;
-}
 
 test('each light casts the direction facing it, the camera\'s while the caster says fromCamera or auto meets a marked step', () => {
   const a = lpcPieceAsset('one', doc());
