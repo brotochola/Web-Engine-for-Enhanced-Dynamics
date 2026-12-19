@@ -23,6 +23,18 @@
 //
 // No allocation per frame: the arrays are made at the first rebuild (a link was made) and kept. Free of engine imports:
 // the physics worker imports it with the layouts (CLAUDE.md, "Where things are").
+//
+// N-711: in a scene with the engine block, logic's walk is wasm/childCompose.c (childComposeClient.js), a third faster
+// than walk and half the time when localRotations turn (childComposeMicrobench.mjs), over the list in the block's
+// childWalk region (childWalkLayout.js), which every logic worker shares: walk and walkMixed are its fallback and its
+// twins (tests/node/childComposeWasm.test.js holds them to the same poses).
+
+import {
+  WALK_BUILT,
+  WALK_COUNT,
+  WALK_BODIED,
+  WALK_KINEMATIC,
+} from './childWalkLayout.js';
 
 import {
   LINK_VERSION,
@@ -35,6 +47,11 @@ import { memoryFence } from '../util/memoryFence.js';
 
 const PI = Math.PI;
 const TWO_PI = 2 * Math.PI;
+
+/** No walk kernel bound (ChildLinks.kernelWalk until bindKernel): a walk of nothing. */
+function noKernel(table, from, n) {
+  return n;
+}
 
 /** An entry's kind: a body-less child (its pose is written here), a kinematic body (Box2D's, driven), another body. */
 export const CHILD_BODYLESS = 0;
@@ -98,7 +115,17 @@ export class ChildLinks {
     // cos and sin of each entry's localRotation, and the value they are of (NaN: not computed yet).
     this.cos = new Float64Array(0);
     this.sin = new Float64Array(0);
-    this.turn = new Float64Array(0);
+    this.turn = new Float32Array(0);
+    // The link version the list was built from and its counts (childWalkLayout.js WALK_*): this instance's own, or the
+    // childWalk region's (shared: list, kind, turn, cos, sin and queued are that region's, and a list another logic
+    // worker built for the current version is taken as it is).
+    this.built = new Int32Array(4);
+    this.shared = false;
+    // The walk kernel (bindKernel): its two walks for this parent width, its table's byte; kernelOn false: walk's.
+    this.kernelWalk = noKernel;
+    this.kernelWalkMixed = noKernel;
+    this.kernelTable = 0;
+    this.kernelOn = false;
     // The published list is behind this one (a rebuild, a new orphan).
     this.publishDue = false;
     // The rebuild's scratch: per entity its depth and its entry; the children gathered; the walk up; entries per depth.
@@ -138,7 +165,10 @@ export class ChildLinks {
     this.queued = new Uint8Array(0);
     this.cos = new Float64Array(0);
     this.sin = new Float64Array(0);
-    this.turn = new Float64Array(0);
+    this.turn = new Float32Array(0);
+    this.built = new Int32Array(4);
+    this.shared = false;
+    this.kernelOn = false;
     this.depth = new Int32Array(0);
     this.entryOf = new Int32Array(0);
     this.gathered = new Int32Array(0);
@@ -161,6 +191,44 @@ export class ChildLinks {
     this.active = active;
   }
 
+  /**
+   * N-711: the list in the childWalk region (childWalkLayout.js childWalkViews, for this many entities), shared with the
+   * other logic workers; made again from the links at the next refresh unless the region holds the current version's.
+   * @param {{ built: Int32Array, list: Int32Array, kind: Uint8Array, turn: Float32Array, cos: Float64Array,
+   *   sin: Float64Array, queued: Uint8Array }} region
+   */
+  bindWalk(region) {
+    if (region.list.length !== this.entityCount) return;
+    this.built = region.built;
+    this.list = region.list;
+    this.kind = region.kind;
+    this.turn = region.turn;
+    this.cos = region.cos;
+    this.sin = region.sin;
+    this.queued = region.queued;
+    this.shared = true;
+    this.version = 0;
+  }
+
+  /**
+   * N-711: the walk kernel's two walks (compose_children and compose_children_mixed, of this parent column's width) and
+   * its table's byte offset, written for these columns (childComposeClient.js connectChildKernel).
+   * @param {(table: number, from: number, n: number) => number} walk
+   * @param {(table: number, from: number, n: number) => number} walkMixed
+   * @param {number} table
+   */
+  bindKernel(walk, walkMixed, table) {
+    this.kernelWalk = walk;
+    this.kernelWalkMixed = walkMixed;
+    this.kernelTable = table;
+    this.kernelOn = this.shared;
+  }
+
+  /** N-711: the walk in JavaScript again (a column moved out of the kernel's memory). */
+  dropKernel() {
+    this.kernelOn = false;
+  }
+
   /** The body columns a child's kind is read from (each may be empty). */
   bindBodies(rbActive, colActive, rbStatic, rbKinematic) {
     this.rbActive = rbActive;
@@ -179,7 +247,16 @@ export class ChildLinks {
     const words = this.words;
     if (words.length === 0) return false;
     const version = Atomics.load(words, LINK_VERSION);
-    if (version === this.version) return false;
+    const built = this.built;
+    if (version === this.version && built[WALK_BUILT] === version) return false;
+    // N-711: another logic worker composed since and built this version's list in the shared region: taken as it is.
+    if (this.shared && Atomics.load(built, WALK_BUILT) === version) {
+      this.version = version;
+      this.count = built[WALK_COUNT];
+      this.bodied = built[WALK_BODIED];
+      this.kinematic = built[WALK_KINEMATIC];
+      return false;
+    }
     this.rebuild(version);
     return true;
   }
@@ -193,21 +270,24 @@ export class ChildLinks {
     this.refresh();
     const n = this.count;
     if (n > 0) {
-      if (this.bodied === 0) this.walk(n);
+      if (this.kernelOn) this.walkKernel(n);
+      else if (this.bodied === 0) this.walk(n);
       else this.walkMixed(n);
     }
     if (this.publishDue) this.publish();
   }
 
-  /** The rebuild's arrays for n entities, made once (the first rebuild: a link was made). */
+  /** The rebuild's arrays for n entities, made once (the first rebuild: a link was made); a shared list's are the region's. */
   size(n) {
-    this.list = new Int32Array(n);
-    this.kind = new Uint8Array(n);
+    if (!this.shared) {
+      this.list = new Int32Array(n);
+      this.kind = new Uint8Array(n);
+      this.queued = new Uint8Array(n);
+      this.cos = new Float64Array(n);
+      this.sin = new Float64Array(n);
+      this.turn = new Float32Array(n);
+    }
     this.up = new Int32Array(n);
-    this.queued = new Uint8Array(n);
-    this.cos = new Float64Array(n);
-    this.sin = new Float64Array(n);
-    this.turn = new Float64Array(n);
     this.depth = new Int32Array(n);
     this.entryOf = new Int32Array(n);
     this.gathered = new Int32Array(n);
@@ -223,7 +303,7 @@ export class ChildLinks {
     const parent = this.parent;
     const none = this.none;
     const n = parent.length < this.entityCount ? parent.length : this.entityCount;
-    if (this.list.length !== n) this.size(n);
+    if (this.up.length !== n) this.size(n);
     this.queued.fill(0);
     const gathered = this.gathered;
     const depth = this.depth;
@@ -293,6 +373,11 @@ export class ChildLinks {
     this.bodied = bodied;
     this.kinematic = kinematic;
     this.publishDue = true;
+    const built = this.built;
+    built[WALK_COUNT] = listed;
+    built[WALK_BODIED] = bodied;
+    built[WALK_KINEMATIC] = kinematic;
+    Atomics.store(built, WALK_BUILT, version);
   }
 
   /**
@@ -475,6 +560,34 @@ export class ChildLinks {
       rotation[c] = r;
     }
     return orphans;
+  }
+
+  /**
+   * N-711: the walk in WebAssembly (wasm/childCompose.c, walk's and walkMixed's twin). It hands back the entry of an orphan
+   * and of a localRotation too large for its cos and sin (2^20 * pi/2 rad and up), and is called again from where the
+   * case it handed back leaves it.
+   */
+  walkKernel(n) {
+    const kernel = this.bodied === 0 ? this.kernelWalk : this.kernelWalkMixed;
+    const table = this.kernelTable;
+    let k = kernel(table, 0, n);
+    while (k < n) k = kernel(table, this.handBack(k), n);
+  }
+
+  /** walkKernel's rare case at entry k; the entry to go on from. */
+  handBack(k) {
+    const c = this.list[k];
+    const p = this.parent[c];
+    if (this.life[p] !== this.parentLife[c] || this.queued[p] !== 0) {
+      this.queueOrphan(c);
+      return k + 1;
+    }
+    // The large reduction: Math.cos and Math.sin, kept for the kernel, which goes on at this entry.
+    const lr = this.localRot[c];
+    this.turn[k] = lr;
+    this.cos[k] = Math.cos(lr);
+    this.sin[k] = Math.sin(lr);
+    return k;
   }
 
   /**

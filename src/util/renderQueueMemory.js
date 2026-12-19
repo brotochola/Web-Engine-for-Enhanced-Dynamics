@@ -504,6 +504,8 @@ function collectLayout(r, collect) {
     // N-701: the logic frames' capture (logicCapture.js bindCapture): its header and slots.
     logicPoseHeaderByte: r.logicPoseHeader.byte,
     logicPoseBytes: [r.logicPoseA.byte, r.logicPoseB.byte, r.logicPoseC.byte],
+    // N-711: the child walk's region (childWalkLayout.js childWalkViews).
+    childWalkByte: r.childWalk.byte,
     // W19: the bullet tick's regions (bindBulletTick's layout), or null.
     bullets: collect.bullets
       ? {

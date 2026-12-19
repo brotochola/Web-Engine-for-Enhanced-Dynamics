@@ -9,6 +9,7 @@
 import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
 import { PAINTER_SLOTS } from '../wasm/kernelTables.js';
 import { CAPTURE_HEADER_BYTES, captureSlotBytes } from './logicCapture.js';
+import { childWalkBytes } from '../core/childWalkLayout.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -302,6 +303,9 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'logicPoseA', owner: 'logic writes; pre-render reads (logicCapture.js)', bytes: captureSlotBytes(e) },
       { name: 'logicPoseB', owner: 'logic writes; pre-render reads (logicCapture.js)', bytes: captureSlotBytes(e) },
       { name: 'logicPoseC', owner: 'logic writes; pre-render reads (logicCapture.js)', bytes: captureSlotBytes(e) },
+      // N-711: the child walk's list, its cache and the walk kernel's table (childWalkLayout.js), the composing logic
+      // worker's.
+      { name: 'childWalk', owner: 'logic (the worker composing the entity trees: childLinks.js)', bytes: childWalkBytes(e) },
     );
     // W19: the bullet pool's block and the bullet tick's regions too (bulletTickClient.js): the active list (u16) and
     // the impact records it writes, the slots it returns, its table, results.

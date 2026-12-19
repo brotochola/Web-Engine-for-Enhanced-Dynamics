@@ -320,3 +320,18 @@ export const FLOWFIELD_SLOTS = [
   'aSearch', // the search counter the generations come from (written here)
   'aKey', // u32 per heap place: the f of the cell there, so the sifts compare without a second load
 ];
+
+/** wasm/childCompose.c's (N-711: logic's walk of the entity trees, src/core/childLinks.js). */
+export const CHILD_COMPOSE_SLOTS = [
+  // The child list's, in the engine block (ChildLinks over the childWalk region): per entry, in depth order.
+  'list', // i32: the entry's entity
+  'kind', // u8: CHILD_BODYLESS (0), CHILD_KINEMATIC, CHILD_OTHER_BODY
+  'turn', // f32: the localRotation its cos and sin are of (NaN: none yet)
+  'cos', // f64: cos(turn)
+  'sin', // f64: sin(turn)
+  'queued', // u8 per entity: queued as an orphan since the list was built
+  // Transform's.
+  'parent', // u16 (u32 with wide ids): the entity followed
+  'active', 'life', 'parentLife', 'x', 'y', 'rotation', 'rotC', 'rotS', 'localX', 'localY', 'localRot', 'z', 'localZ',
+  'none', // a value: the parent column's none (0xffff, 0xffffffff with wide ids)
+];

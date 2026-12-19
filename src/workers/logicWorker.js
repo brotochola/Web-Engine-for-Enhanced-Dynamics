@@ -73,6 +73,7 @@ import {
 import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { Ray } from '../core/ray.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
+import { connectChildKernel, loadChildComposeKernel } from '../core/childComposeClient.js';
 import { Box2d } from '../core/box2d.js';
 import {
   bindQueryRingSab, postQueryRingFrame, queryHookByType, queryRingHasAnswers, queryRingHits, takeQueryRingAnswers,
@@ -313,8 +314,12 @@ class LogicWorker extends AbstractWorker {
 
     // Multi-worker coordination
     this.totalLogicWorkers = 1; // Total number of logic workers
-    // N-711: the entity trees this worker poses when it is the last to finish a frame's ticks (_composeChildren).
+    // N-711: the entity trees this worker poses when it is the last to finish a frame's ticks (_composeChildren); the
+    // walk kernel (childComposeClient.js; null without the engine block: the walk in JavaScript), and the x column its
+    // table was written for (written again when Transform's pose moves).
     this._childLinks = new ChildLinks();
+    this._childKernel = null;
+    this._childKernelX = new Float32Array(0);
     // N-701: the logic frames' capture pre-render draws from (logicCapture.js; null without the collect's regions), where
     // Transform's columns it copies are in that memory (none: no capture), and the columns those were read from.
     this._capture = null;
@@ -652,6 +657,7 @@ class LogicWorker extends AbstractWorker {
       this._gameObjectInstancesCreated = true;
     }
     await loadRayKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
+    this._childKernel = await loadChildComposeKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
     // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
     const collect = data.renderQueueLayout?.collect || null;
     this._capture = collect && data.renderQueueMemory
@@ -4400,6 +4406,10 @@ class LogicWorker extends AbstractWorker {
     // Physics' pose not bound yet (a scene with physics before Box2D is up): next frame.
     if (!x || x.length === 0) return;
     links.bindPose(x, Transform.y, Transform.rotation, Transform.rotC, Transform.rotS, Transform.active);
+    if (this._childKernel !== null && this._childKernelX !== x) {
+      this._childKernelX = x;
+      connectChildKernel(links, this._childKernel);
+    }
     links.compose();
   }
 
@@ -4460,6 +4470,8 @@ class LogicWorker extends AbstractWorker {
     });
     const none = EMPTY_BYTES;
     links.bindBodies(RigidBody.active || none, Collider.active || none, RigidBody.static || none, RigidBody.kinematic || none);
+    // N-711: its list on the kernel's region again at the next compose (bind gave it lists of its own).
+    this._childKernelX = new Float32Array(0);
   }
 
   /**
