@@ -10,7 +10,7 @@
 //   litWindows.js     the windows at dusk; standardObjects.js the objects' index, as the classes need it
 //
 // URL: ?hour=17.5, ?dayMinutes=8 (0 stops the clock), ?people=5000 (default 5000, 2000 on 4 logical cores or fewer; up
-// to about a million), ?view=0.05 (the share of the barrio in view: the zoom from the canvas's size),
+// to 100 000), ?view=0.05 (the share of the barrio in view: the zoom from the canvas's size),
 // ?resolution=0.5, ?backend=webgpu, ?relief=0 (the floor lit flat: no kerb shadows, no cobbles in relief), ?floorCache=0
 // (paint the floor every frame), ?still=1 (cars and people stopped where they are born, the panel's C and P: two loads
 // show the same street), ?pan=40 (the camera drifts right by itself, world px a second). `people` and `view` are the
@@ -139,15 +139,17 @@ const DRIVING_CARS = count('nAutosM', CAR_PLACES);
 /** The editor's police cars, and the driving ones the scene adds (carModels.js). */
 const POLICE_CARS = count('nPoli', CAR_PLACES) + POLICE_DRIVING_MINIMUM;
 const PARKED_CARS = Math.max(0, CAR_PLACES - DRIVING_CARS);
-/**
- * A scene holds 1 048 575 entities at most, physics or not (N-253, DX-ENT1M; past 65 535 the engine takes 32-bit ids by
- * itself): the people get what the barrio leaves. `?people=` is the barrio's load knob (BACKLOG_END_PLAN stage 7).
- */
-const ENTITY_LIMIT = 1048575;
+/** Every pool but the people's: the barrio's own entities, with room. */
 const POOLS_BUT_PEOPLE =
   HOUSES + 8 + TREES + 8 + OBJECTS_PLACED + 64 + TRAFFIC_LIGHTS + 8 + 4 * (TRAFFIC_LIGHTS + 8) + FOUNTAINS + 4 +
   DRIVING_CARS + 8 + PARKED_CARS + 8 + DRIVING_CARS + 8 + 2 * POLICE_CARS + 8;
-const PEOPLE_MAX = Math.max(0, ENTITY_LIMIT - POOLS_BUT_PEOPLE - 64);
+/**
+ * The most people `?people=` takes, the barrio's load knob for its workers (BACKLOG_END_PLAN stage 7). The engine holds
+ * 1 048 575 entities (N-253, DX-ENT1M; 32-bit ids past 65 535 by themselves), but memory stops the barrio first: 100 000
+ * people boot (physics at 87 ms a step, logic0 at 34 ms: far past any frame), 200 000 ran Box2D out of its memory, and
+ * at 400 000 Box2D's memory and the engine's block pass the 2 GB they share (headless Chrome, 2026-12-19).
+ */
+const PEOPLE_MAX = 100000;
 const PEOPLE = Math.max(0, Math.min(PEOPLE_MAX, Math.floor(param('people', DEFAULT_PEOPLE))));
 /**
  * Box2D's command ring (physics.commandRingCapacity): every person queues one command as it spawns (its fixed rotation),
@@ -156,6 +158,12 @@ const PEOPLE = Math.max(0, Math.min(PEOPLE_MAX, Math.floor(param('people', DEFAU
  * command: 8 MB at 100 000 people).
  */
 const PHYSICS_COMMAND_RING = Math.max(65536, 2 ** Math.ceil(Math.log2(2 * PEOPLE + 32768)));
+/**
+ * Box2D's own memory (physics.wasmMemoryMB): the engine's 128 MB ran out at 100 000 people (115 000 bodies). 2 KB a
+ * body, as boidsScene gives its flock (292 MB at 100 000 people, which boot), and never less than the 128 MB the barrio
+ * has with its default crowd. The engine's block shares Box2D's 2 GB and grows with the entities too.
+ */
+const BOX2D_MEMORY_MB = Math.min(2048, Math.max(128, Math.ceil((POOLS_BUT_PEOPLE + PEOPLE) / 500)));
 /** Decorations: what the package places (its count, else the sum of its kinds), and room for the beacons' glows and the headlights' shine. */
 const DECORATIONS = Math.min(
   1048575,
@@ -253,6 +261,7 @@ export class BuenosAiresScene extends Scene {
     logic: { numberOfLogicWorkers: CORES >= 8 ? 3 : 2, staggeredUpdates: true },
     physics: {
       gravity: { x: 0, y: 0 }, sleeping: true, subStepCount: 0, commandRingCapacity: PHYSICS_COMMAND_RING,
+      wasmMemoryMB: BOX2D_MEMORY_MB,
       ...(PHYSICS_WORKERS > 0 ? { numberOfPhysicsWorkers: PHYSICS_WORKERS } : {}),
     },
     particle: { maxParticlesPerThread: 0, decals: false },
