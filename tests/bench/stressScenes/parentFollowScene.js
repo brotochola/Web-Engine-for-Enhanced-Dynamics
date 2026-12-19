@@ -5,7 +5,8 @@
  *
  * The hull is moved by Transform from its tick (no RigidBody unless ?body=1); the turret is its child (transform.parent,
  * local (0, 0)), zIndex 1, so it is drawn over the hull whatever their sort lines; Y-sort on, zoom 2, nearest sampling, as
- * the demo has them. Physics is on (a transform.parent link needs it) with no gravity.
+ * the demo has them. Physics is on with no gravity, unless ?physics=0 (no Box2D at all; before N-703 a transform.parent
+ * link was refused there, so the turret stayed where it spawned).
  *
  * What should hold in every drawn frame: the turret stands where its hull is drawn (offset (0, 0)), the followed hull
  * stands at the same place on the screen (with ?follow=rigid, the view's centre), and the hull moves by one tick's travel
@@ -22,7 +23,11 @@
  *                         the demo's 0.2 (ease); Camera.centerOn on the hull every tick (center); one followEntity in
  *                         onSpawned and none after (once: the demo since its workaround)
  *   ?body=1               the hull has a RigidBody and a Collider (the owner's workaround), moved by its pose setters all
- *                         the same; default 0
+ *                         the same (a teleport of its body every tick); default 0
+ *   ?move=velocity        with ?body=1 and ?motion=steps: the hull is moved by its body's velocity (STEP px a 60 Hz
+ *                         step) instead, so its drawn travel shows how pre-render picks physics' poses with nothing from
+ *                         logic in between; default pose (the setters)
+ *   ?physics=0            physics off (physics.enabled false: no Box2D, no RigidBody, no Collider); default 1
  *   ?art=apc              the demo's pictures (a directional hull of 8 frames, a directional turret aiming round at 1.3
  *                         rad/s) from /tests/results/apc-repro/ (hull.json, hull_move.png, turret.json, turret_fire.png,
  *                         ground.png: copied there from the demo, not in git); default plain: a red square of 32 px and a
@@ -40,11 +45,21 @@ const ART = P?.get('art') === 'apc' ? 'apc' : 'plain';
 const MOTION = P?.get('motion') === 'drive' ? 'drive' : 'steps';
 const FOLLOWS = ['rigid', 'ease', 'center', 'once'];
 const FOLLOW = FOLLOWS.includes(P?.get('follow')) ? P.get('follow') : 'rigid';
-const BODY = P?.get('body') === '1';
+const PHYSICS = P?.get('physics') !== '0';
+const BODY = PHYSICS && P?.get('body') === '1';
+const VELOCITY = BODY && P?.get('move') === 'velocity';
 const BACKEND = P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 
 export const stressSceneConfig = {
-  requested: { art: ART, motion: MOTION, follow: FOLLOW, body: BODY ? 1 : 0, backend: BACKEND },
+  requested: {
+    art: ART,
+    motion: MOTION,
+    follow: FOLLOW,
+    body: BODY ? 1 : 0,
+    move: VELOCITY ? 'velocity' : 'pose',
+    physics: PHYSICS ? 1 : 0,
+    backend: BACKEND,
+  },
 };
 
 const WORLD = 4000;
@@ -110,8 +125,15 @@ class Hull extends GameObject {
   tick(dtRatio, deltaTime) {
     if (MOTION === 'steps') {
       this.ticks = (this.ticks + 1) % TICKS_A_LANE;
-      this.x = LANE_START + STEP * this.ticks;
-      this.y = LANE_Y;
+      if (!VELOCITY) {
+        this.x = LANE_START + STEP * this.ticks;
+        this.y = LANE_Y;
+      } else if (this.ticks === 1) {
+        // Back to the lane's start, then on by velocity alone (px/s: STEP a 60 Hz step).
+        this.x = LANE_START;
+        this.y = LANE_Y;
+        this.setVelocity(STEP * 60, 0);
+      }
     } else {
       // Clockwise (y down the screen), its heading along the circle.
       this.angle += (DRIVE_SPEED * deltaTime) / 1000 / DRIVE_RADIUS;
@@ -158,7 +180,7 @@ export class ParentFollowScene extends Scene {
     worldWidth: WORLD,
     worldHeight: WORLD,
     seed: 0xa9c,
-    physics: { gravity: { x: 0, y: 0 } },
+    physics: PHYSICS ? { gravity: { x: 0, y: 0 } } : { enabled: false },
     camera: ART === 'apc' ? { pitch: Math.PI / 6 } : {},
     renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'nearest' },
     layers: {
