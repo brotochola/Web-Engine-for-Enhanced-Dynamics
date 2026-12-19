@@ -103,6 +103,7 @@ export async function blockOf({ scene: scenePath, sceneExport, query, maxTexture
       query,
       entities: scene.totalEntityCount,
       queueRows: spec.maxVisibleRenderables,
+      instances: spec.maxSpriteInstances,
       physics,
       box2dBytes: physics ? box2dMemoryPages(scene.config.physics) * 65536 : 0,
       regions: Object.entries(map.regions).map(([name, r]) => ({ name, bytes: r.bytes, owner: r.owner })),
@@ -126,7 +127,7 @@ function report(results, { knob, top }) {
   const fmt = (b) => (b / MB).toFixed(1).padStart(9);
   for (const r of results) {
     const units = r.unit;
-    console.log(`\n${r.label}: ${r.entities} entities, ${r.queueRows} queue rows, `
+    console.log(`\n${r.label}: ${r.entities} entities, ${r.queueRows} queue rows, ${r.instances} sprite instances, `
       + `physics ${r.physics ? 'on' : 'off'}`);
     console.log(`${'region'.padEnd(24)} ${'MB'.padStart(9)} ${`B/${knob}`.padStart(12)}  owner`);
     const sorted = [...r.regions].sort((a, b) => b.bytes - a.bytes);

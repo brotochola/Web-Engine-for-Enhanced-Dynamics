@@ -539,6 +539,8 @@ class PixiRenderer extends AbstractWorker {
     this._lightQueuePose = new Float32Array(0);
     this._lightPoseFrame = 0;
     this.renderQueueMaxItems = 0;
+    /** E-678: the sprite instances the queue's rows expand into (piece characters' layers): the entity batch's capacity. */
+    this.renderQueueMaxInstances = 0;
 
     // Double buffer storage - views for both buffers
     this.renderQueueBuffers = [null, null];
@@ -2312,12 +2314,15 @@ class PixiRenderer extends AbstractWorker {
       indexCap: layout.indexCap,
       resultsByte: layout.pixiResultsByte,
     });
+    // E-678: the entity batch's rows and its glow follower's are its instances (the queue's rows and the piece characters'
+    // layers), the capacity both batches are made with.
+    const instances = Math.max(this.renderQueueMaxInstances | 0, this.renderQueueMaxItems | 0);
     const rows = layout.pixiInstanceRows | 0;
-    if (rows > 0 && rows >= (this.renderQueueMaxItems | 0)) {
+    if (rows > 0 && rows >= instances) {
       this._pixiInstanceRows = new Float32Array(memory.buffer, layout.pixiInstanceByte, rows * INSTANCED_SPRITE_FLOATS);
     }
-    if ((layout.pixiGlowRows | 0) >= (this.renderQueueMaxItems | 0) && layout.pixiGlowByte >= 0) {
-      this._pixiGlowRows = new Float32Array(memory.buffer, layout.pixiGlowByte, (this.renderQueueMaxItems | 0) * INSTANCED_SPRITE_FLOATS);
+    if ((layout.pixiGlowRows | 0) >= instances && layout.pixiGlowByte >= 0) {
+      this._pixiGlowRows = new Float32Array(memory.buffer, layout.pixiGlowByte, instances * INSTANCED_SPRITE_FLOATS);
     }
     // E-177: the keyed frames' updates and resync header, for a scene whose sprites go keyed (keyedSpritesEnabled).
     this._pixiKeyed = (layout.pixiKeyRows | 0) > 0 && layout.pixiKeyHeaderByte >= 0
@@ -2393,12 +2398,17 @@ class PixiRenderer extends AbstractWorker {
     };
   }
 
-  createEntitiesInstancedBatch(maxItems) {
+  /**
+   * The entities' batch (and its glow follower) for a queue of `queueRows` rows that expand into `instances` sprite
+   * instances (E-678: a piece character's row into its layers; the batch's capacity). The painter's slot lists are rows.
+   */
+  createEntitiesInstancedBatch(queueRows, instances = queueRows) {
+    const maxItems = Math.max(queueRows | 0, instances | 0);
     // DX-ONEPATH step 2: the batches made to share this one's keyed statics (keyedFollowerOptions), made after it.
     this._keyedFollowers = [];
     const painterWasm = this._painterWasm;
-    this._rqIdxEntity = painterWasm ? painterSlotList(painterWasm, 'entity', maxItems) : new Uint32Array(maxItems);
-    this._rqIdxGlow = painterWasm ? painterSlotList(painterWasm, 'glow', maxItems) : new Uint32Array(maxItems);
+    this._rqIdxEntity = painterWasm ? painterSlotList(painterWasm, 'entity', queueRows) : new Uint32Array(queueRows);
+    this._rqIdxGlow = painterWasm ? painterSlotList(painterWasm, 'glow', queueRows) : new Uint32Array(queueRows);
     this._painter = this._ySort ? this._newEntityPainter() : null;
     const gpuCaps = this.gpuQueueBuffers && this.gpuQueueBuffers[0] ? this.gpuQueueBuffers[0].caps : null;
     // E-177: keyed frames where Pixi packs into the render-queue memory and the scene laid out their regions (on WebGPU
@@ -4597,6 +4607,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       debugWorkerLog('PIXI WORKER: Initializing double-buffered render queue system...');
       this.renderQueueEnabled = true;
       this.renderQueueMaxItems = data.renderQueue.maxItems;
+      this.renderQueueMaxInstances = Math.max(this.renderQueueMaxItems | 0, data.renderQueue.maxInstances | 0);
 
       // Initialize sync buffer
       this.renderQueueSync = new Int32Array(data.renderQueue.sync);
@@ -4699,7 +4710,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   _initEntitiesLayer() {
     // ENTITIES always render through the instanced Mesh (no ParticleContainer path)
     if (this.renderQueueEnabled) {
-      this.createEntitiesInstancedBatch(this.renderQueueMaxItems);
+      this.createEntitiesInstancedBatch(this.renderQueueMaxItems, this.renderQueueMaxInstances);
       this._entitiesRoot = new Container();
       this._entitiesRoot.label = 'entities-root';
       // E-448: the batch's opaque pass right before it.

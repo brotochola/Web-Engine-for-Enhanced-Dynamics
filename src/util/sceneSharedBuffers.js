@@ -514,9 +514,10 @@ export function resolveMaxLights(scene) {
 }
 
 /**
- * Never-overflow floor for the main ENTITIES render queue:
- * entities + LiquidFun particles + decorations + bullets×2 (+ trails) + the glow rows (an entity a LightEmitter class holds) + Adobe
- * piece expansion.
+ * Never-overflow floor for the main ENTITIES render queue's rows:
+ * entities + LiquidFun particles + decorations + bullets×2 (+ trails) + the glow rows (an entity a LightEmitter class holds).
+ * A piece character (Adobe or .lpc) is one row, which the GPU expands into its layers (E-678: its layers are sprite
+ * instances, resolveMaxSpriteInstances, not rows).
  * Shadows / custom layers use their own queues and are not included.
  */
 export function computeAutoMaxVisibleRenderables(scene) {
@@ -527,24 +528,9 @@ export function computeAutoMaxVisibleRenderables(scene) {
     : 0;
   const maxDecorations = config.decoration?.maxDecorations | 0;
   const maxBullets = config.bullet?.maxBullets | 0;
-
-  let maxPieces = 1;
-  for (const asset of AdobeAnimRegistry.assets.values()) maxPieces = maxFramePieces(asset, maxPieces);
-  // N-73: the registry fills after the atlas, long after the queue is sized; the scene knows its characters before.
-  for (const asset of Object.values(scene._pieceCharacters ?? {})) maxPieces = maxFramePieces(asset, maxPieces);
-
-  let adobePieceBonus = 0;
   // A glow row (type 3) is made for an entity whose LightEmitter glows (pre-render's _collectEntityGlow, the emit's
   // glow_row): at most one a light.
   const glowSlots = lightEmitterSlots(scene);
-  const registered = scene.registeredClasses || [];
-  for (let i = 0; i < registered.length; i++) {
-    const reg = registered[i];
-    const components = reg.components;
-    if (!components) continue;
-    if (components.indexOf(AdobeAnimComponent) < 0 && components.indexOf(LpcAnimComponent) < 0) continue;
-    adobePieceBonus += (reg.count | 0) * (maxPieces - 1);
-  }
 
   // DX-GPUDECO: no decoration is a queue row, but this count is also the room of the entities' keyed batch, whose stream
   // merges the decorations drawn from their copy (decorationGpuDraw.js): they are counted for that room.
@@ -553,19 +539,44 @@ export function computeAutoMaxVisibleRenderables(scene) {
     liquidFunMax +
     maxDecorations +
     maxBullets * 2 +
-    glowSlots +
-    adobePieceBonus
+    glowSlots
   );
 }
 
 /**
+ * E-678: the sprite instances a frame of the entities' queue can draw: its rows (resolveMaxVisibleRenderables), and for
+ * each row a piece character can take (as many as the queue's rows and the piece characters' pools allow) the layers of
+ * the largest frame of pieces past the row's own. A piece root is one queue row the GPU expands into its layers
+ * (preRenderEmit.c adobe_root, gpuPack.c's pieces form): the instance regions (Pixi's entity batch, its keyed table's
+ * slots, the GPU queue's sprites) take this many, the regions by queue row (the queues, the emit's collector, the
+ * painter's state) the rows alone. Equal to the rows in a scene without piece characters.
+ */
+export function resolveMaxSpriteInstances(scene) {
+  const rows = resolveMaxVisibleRenderables(scene);
+  let maxPieces = 1;
+  for (const asset of AdobeAnimRegistry.assets.values()) maxPieces = maxFramePieces(asset, maxPieces);
+  // N-73: the registry fills after the atlas, long after the queue is sized; the scene knows its characters before.
+  for (const asset of Object.values(scene._pieceCharacters ?? {})) maxPieces = maxFramePieces(asset, maxPieces);
+  if (maxPieces <= 1) return rows;
+  let roots = 0;
+  const registered = scene.registeredClasses || [];
+  for (let i = 0; i < registered.length; i++) {
+    const components = registered[i].components;
+    if (!components) continue;
+    if (components.indexOf(AdobeAnimComponent) < 0 && components.indexOf(LpcAnimComponent) < 0) continue;
+    roots += registered[i].count | 0;
+  }
+  return rows + Math.min(rows, roots) * (maxPieces - 1);
+}
+
+/**
  * The most statics rows the scene's sprite frames need: the keyed table (an entity's key, a decoration slot's, a LiquidFun
- * particle's, then a slot a queue row) where Pixi packs, or the indexed frames' rows (the queue's) where pre-render
+ * particle's, then a slot a sprite instance: resolveMaxSpriteInstances) where Pixi packs, or the indexed frames' rows (the queue's) where pre-render
  * sorts; 0 when neither. Scene.init asks the GPU only when this passes the portable limits.
  */
 export function staticsRowsNeeded(scene) {
   const { config } = scene;
-  const maxSprites = resolveMaxVisibleRenderables(scene);
+  const maxSprites = resolveMaxSpriteInstances(scene);
   let rows = 0;
   if (Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config)) {
     rows = keyedStaticsNeed({
@@ -590,7 +601,7 @@ export function resolveMaxVisibleRenderables(scene) {
       `[Scene] renderer.maxVisibleRenderables auto = ${maxVisibleRenderables}`
     );
   }
-  // Queue slots are draw items (not entity ids); Adobe piece expansion can exceed MAX_ENTITIES.
+  // Queue slots are draw items (not entity ids): entities, decorations, LiquidFun particles, glows.
   assertIntegerInRange(
     'renderer.maxVisibleRenderables',
     maxVisibleRenderables,
@@ -614,12 +625,15 @@ export function renderQueueMemorySpec(scene) {
   const { config } = scene;
   initializeSceneLayers(scene);
   const maxVisibleRenderables = resolveMaxVisibleRenderables(scene);
+  // E-678: the queue's rows hold a piece character as one row, the instance regions its layers.
+  const maxSpriteInstances = resolveMaxSpriteInstances(scene);
   // E-162: room for indexed frames where pre-render sorts the sprites (the painter whose order they follow).
   // DX-ONEPATH step 1(c): and wherever pre-render runs the keyed pack (its slots there, an update a row).
   const keyedPack = Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass) && preRenderKeyedPack(config);
   const indexed = keyedPack || (ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
-    && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null));
-  const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed, keyedPack);
+    && indexedSpritesEnabled(config.renderer, maxSpriteInstances, scene.gpuLimits ?? null));
+  // The GPU queue's sprites are instances (pre-render's keyed pack expands piece roots into them).
+  const gpuCaps = gpuQueueCaps(maxSpriteInstances, config.lighting, indexed, keyedPack);
   const emit = emitBlocks(scene);
   // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config. LW-3: and the two light
   // slots the shadow rows go to, sized by the GPU queue's caps (maxSun, maxStamp, maxStampLights).
@@ -692,6 +706,7 @@ export function renderQueueMemorySpec(scene) {
     : null;
   return {
     maxVisibleRenderables,
+    maxSpriteInstances,
     gpuCaps,
     // The pack and the emit run only in their kernels: every scene with a render queue makes the memory.
     enabled: true,
@@ -773,6 +788,7 @@ function initializeRenderQueueMemory(scene) {
   buffers.componentDataByte = {};
   const spec = renderQueueMemorySpec(scene);
   scene.maxVisibleRenderables = spec.maxVisibleRenderables;
+  scene.maxSpriteInstances = spec.maxSpriteInstances;
   scene.gpuQueueCaps = spec.gpuCaps;
   // Phase 4: in the block physics reserved in Box2D's memory when there is one and the regions fit it (they
   // were sized from the same spec); else a memory of its own. The collect's blocks always go with it when the spec
@@ -887,7 +903,8 @@ function emitBlocks(scene) {
   const adobeOn = Boolean(pools.AdobeAnimComponent?.ComponentClass);
   // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
   const lpcOn = Boolean(pools.LpcAnimComponent?.ComponentClass);
-  const maxSprites = resolveMaxVisibleRenderables(scene);
+  // E-678: the entity batch's instances (its keyless slots, its glow follower's rows: the same capacity as the batch).
+  const maxSprites = resolveMaxSpriteInstances(scene);
   const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config);
   // Every keyed group takes its keys, or the scene does not load: no group is left to plain rows for want of room.
   if (pixiKeyed) {
@@ -928,12 +945,15 @@ function emitBlocks(scene) {
     // glows draw keyed as a follower of the entity batch, in either pack mode, and only so).
     pixiGlowRows: keyedSpritesEnabled(config)
       && (config.lighting?.lightGlow ?? LIGHTING_DEFAULTS.lightGlow) !== 'sorted'
-      ? resolveMaxVisibleRenderables(scene) : 0,
+      ? maxSprites : 0,
     adobe: adobeOn || lpcOn ? {
       animBytes: adobeOn ? AdobeAnimComponent.getBufferSize(n) : 0,
       lpcAnimBytes: lpcOn ? LpcAnimComponent.getBufferSize(n) : 0,
       tableBytes: emitAdobeTablesBytes(scene._pieceCharacters),
     } : null,
+    // E-678: the entity batch's sprite instances (resolveMaxSpriteInstances: the queue's rows and the piece characters'
+    // layers), which its regions are sized by (renderQueueMemory.js pixiExtraSpec); the queue's own regions take its rows.
+    instances: maxSprites,
     // E-177: the entity batch's keyed frames' table and updates, for a scene with sprites whose frames go keyed.
     pixiKeyed,
     // E-188: and its decorations, keyed by pool slot past the entities, where the statics texture holds them.
