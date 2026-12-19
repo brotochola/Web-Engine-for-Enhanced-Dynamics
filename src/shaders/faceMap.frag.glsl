@@ -109,7 +109,7 @@ void main() {
     // DX-GBUF (plan §5.4): an entity's sprite as its normals and surface say. With maps: the twin's height, and its normal
     // (normals 'auto' or 'map'), the heights' (normals 'height') or none (normals 'flat': lit as drawn). Without: a card
     // standing on its foot (surface 'standing'), a row's height its rise over the foot's, lit as drawn; or the floor.
-    uint word = uint(vGbuf.x + 0.5);
+    uint word = uint(vGbuf.x);
 // #if UNSHADED
     // DX-UNSHADED: an unshaded entity (its word's unshaded bit, gbufWord.js) writes nothing here either.
     if (((word >> 21u) & 1u) != 0u) discard;

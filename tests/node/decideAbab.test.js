@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decideAbab, predatorMetrics } from '../../tests/bench/runPredatorAbab.mjs';
+import { decideAbab, ownerRow, predatorMetrics, redecide } from '../../tests/bench/runPredatorAbab.mjs';
 import { STEP_MS_FLOOR } from '../../tests/bench/benchmarkDefaults.mjs';
 
 /**
@@ -334,4 +334,14 @@ test('each judged kind is read against the median of the others in the same pair
   for (const k of ['logic', 'spatial', 'physics', 'preRender']) assert.ok(Math.abs(d.kinds[k].againstOthers.medianPct) < 1e-9, k);
   // Below the floor: not judged, and not part of anyone's reference.
   assert.equal(d.kinds.misc.againstOthers, null);
+});
+
+test('--owner pixi names the renderer row, in a new sitting and in a written one', () => {
+  assert.equal(ownerRow('pixi'), 'renderer');
+  assert.equal(ownerRow('particle'), 'misc');
+  assert.equal(ownerRow('presented'), 'presented');
+  assert.equal(ownerRow(null), null);
+  const pairs = pairsWith('renderer', [8.5, 8.4, 8.6, 8.5], [7.2, 7.1, 7.3, 7.2]);
+  assert.equal(decideAbab(pairs, ownerRow('pixi')).verdict, 'KEPT (product)');
+  assert.equal(redecide({ pairs, owner: 'pixi' }).verdict, 'KEPT (product)');
 });

@@ -26,6 +26,8 @@ const { Scene, Camera, Sun, LAYER_KIND } = WEED;
  * - `?shadows=0` lighting.shadows off: no shadow maps, the sun's self-shadow alone (default 1: the sun's map and
  *   the lamps', as the light bench).
  * - `?hour=` (default 16), `?backend=webgl|webgpu` (default webgl), `?still=1` the lamps hold still (captures to compare).
+ * - `?self=off` every render's shadowCaster.selfShadow off (default on): its G-buffer word is past 2^23 (bit 23), the
+ *   ids map must still name it, so its own shadow is not painted on it (N-698).
  * - `?autoQuality=1` renderer.autoQuality on (DX-AUTOQUALITY: the renderer lowers the quality while the frames run long);
  *   `?renderScale=` renderer.renderScale. Left out, neither key is written: the engine's defaults.
  *
@@ -48,6 +50,7 @@ export const SHADOWS = param('shadows') !== '0';
 export const HOUR = paramNumber('hour', 16);
 export const BACKEND = paramBackend();
 export const STILL = param('still') === '1';
+export const SELF_OFF = param('self') === 'off';
 const AUTO_QUALITY = param('autoQuality') === '1';
 const RENDER_SCALE = param('renderScale') === null ? null : paramNumber('renderScale', 1);
 
@@ -62,6 +65,7 @@ export const stressSceneConfig = {
     hour: HOUR,
     backend: BACKEND,
     still: STILL ? 1 : 0,
+    self: SELF_OFF ? 'off' : 'on',
   },
 };
 
@@ -127,7 +131,7 @@ export class SelfShadowStressScene extends Scene {
     for (const [x, y] of grid.cells) {
       const sheet = SHEETS[Math.floor(rng() * SHEETS.length)];
       const scale = Math.min(1.2, Math.max(0.3, ((1.25 * grid.side) / benchSize(sheet)) * (0.9 + rng() * 0.2)));
-      ReliefProp.spawn({ x, y, sheet, facing: rng() * Math.PI * 2, scale });
+      ReliefProp.spawn({ x, y, sheet, facing: rng() * Math.PI * 2, scale, selfShadow: !SELF_OFF });
     }
     if (LAMPS === 0) return;
     const lamps = gridCells(LAMPS, W, H, rng, { jitter: 0.6 });
