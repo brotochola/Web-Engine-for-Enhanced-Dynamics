@@ -369,8 +369,6 @@ class PixiRenderer extends AbstractWorker {
     // SST-1: the backend (rendererBackend.js) and the engine shaders' sources by key, from boot; an error boot met, which
     // initialize reports (null: none).
     this._useWebGpu = false;
-    // N-301: true while loseGpuForTest's destroy() of the WebGPU device stands for a real loss.
-    this._gpuLossTest = false;
     this._engineShaders = {};
     this._bootError = null;
     // The glow batch's rows in the render-queue memory (pixi pack mode), or null.
@@ -2781,14 +2779,13 @@ UPDATE LIGHTING (NO ZOOM SCALING)
 
   /**
    * N-301's test hook: lose the GPU as a driver reset would. WebGL: WEBGL_lose_context, restored after restoreAfterMs.
-   * WebGPU: the device destroyed (its lost promise then says 'destroyed', which _gpuLossTest makes count as a loss).
+   * WebGPU: the device destroyed (its lost promise then says 'destroyed', a loss like any other while the application runs).
    * @param {number} restoreAfterMs
    */
   _loseGpuForTest(restoreAfterMs) {
     if (this._useWebGpu) {
       const device = this.pixiApp?.renderer?.gpu?.device;
       if (!device) return;
-      this._gpuLossTest = true;
       device.destroy();
       return;
     }
@@ -3301,7 +3298,10 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         console.error('WebGPU uncapturederror:', ev.error?.message || String(ev.error));
       });
       device.lost.then((info) => {
-        if (info && info.reason === 'destroyed' && !this._gpuLossTest) return;
+        // N-706: only the engine's own teardown is not a loss (releaseSceneResources lets go of this application before
+        // destroying it). Any other, whatever its reason ('destroyed' included: Chromium reports a lost GPU process so),
+        // is the GPU's.
+        if (this.pixiApp !== app) return;
         // N-301: the page restarts the scene from a save of the running world, and its renderer asks for a new device.
         console.warn(`[WeedJS] the WebGPU device was lost (${info?.reason || 'unknown'}: ${info?.message || ''})`);
         self.postMessage({ msg: 'gpuLost', backend: 'webgpu' });
