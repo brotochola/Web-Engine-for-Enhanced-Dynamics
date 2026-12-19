@@ -79,3 +79,16 @@ test('a matrix times a matrix runs as WGSL has it (wgslRun.mjs lays wgsl_reflect
     '  let m = 2.0 * mat2x2<f32>(vec2<f32>(1.0, 2.0), vec2<f32>(3.0, 4.0));\n  return vec4<f32>(m[0], m[1]);\n}\n';
   assert.deepEqual(runWgsl(scaled, 'f', {}).out, [2, 4, 6, 8]);
 });
+
+test('a struct with bool members keeps each member apart, and its scalars read as scalars (select, if, a write)', () => {
+  const src = 'struct S { on: bool, k: f32, n: u32 }\n' +
+    'fn pick(s: S) -> f32 { return select(1.0, 2.0, s.on) * s.k + f32(s.n); }\n' +
+    'fn branch(s: S) -> f32 { if (s.on) { return 2.0; } return 1.0; }\n' +
+    'fn written(v: f32) -> f32 { var s = S(true, 1.0, 3u); var x = s.k; x += 1.0; s.k = v; s.on = v > 10.0; s.n += 2u; return select(0.0, 100.0, s.on) + s.k + f32(s.n) + x; }\n';
+  const call = (expr) => wgslCall(src, expr, { a: [1, 20] }, { returns: 'f32' });
+  assert.equal(call('pick(S(a.x > 0.5, 3.0, 4u))'), 10);
+  assert.equal(call('pick(S(a.x > 1.5, 3.0, 4u))'), 7, 'false, and k and n where they were put');
+  assert.deepEqual([call('branch(S(true, 1.0, 0u))'), call('branch(S(false, 1.0, 0u))')], [2, 1]);
+  assert.equal(call('written(a.y)'), 100 + 20 + 5 + 2, 'a member written; a copy of one is its own');
+  assert.equal(call('written(5.0)'), 5 + 5 + 2);
+});

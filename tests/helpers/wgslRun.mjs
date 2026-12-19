@@ -9,7 +9,20 @@
 // neighbour pixels: fwidth and the derivatives have none to differ from.
 import assert from 'node:assert/strict';
 
-import { MatrixData, WgslDebug, WgslExec, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
+import { MatrixData, ScalarData, TypedData, WgslDebug, WgslExec, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
+
+// N-699: wgsl_reflect 1.6.0 gives a bool no size in a struct (bool is not host-shareable, and its size table has none), so a
+// struct with a bool member (spriteIndexed.js WeedCast) laid its next member over it; and a scalar member it reads stays a
+// view of the struct, which select() and if refuse ("expects a bool condition"). A bool takes 4 bytes here, as a u32,
+// and a scalar member reads as a scalar over the same bytes (a write through it still writes the struct).
+Object.getPrototypeOf(WgslReflect)._typeInfo.bool ??= { align: 4, size: 4 };
+const SCALAR_MEMBER = { f32: Float32Array, i32: Int32Array, u32: Uint32Array, bool: Uint32Array };
+const getSubData = TypedData.prototype.getSubData;
+TypedData.prototype.getSubData = function scalarMember(exec, postfix, context) {
+  const out = getSubData.call(this, exec, postfix, context);
+  const View = out instanceof TypedData ? SCALAR_MEMBER[out.typeInfo?.name] : undefined;
+  return View ? new ScalarData(new View(out.buffer, out.offset, 1), out.typeInfo) : out;
+};
 
 // N-699: wgsl_reflect 1.6.0 writes a matrix times a matrix out row by row, so the product it gives is the true one's
 // transpose (a camera times a place ran wrong; a matrix times a vector is right). The product is laid out again here,
