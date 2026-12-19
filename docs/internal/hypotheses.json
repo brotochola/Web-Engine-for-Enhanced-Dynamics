@@ -32463,12 +32463,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2976"
+      ],
       "result": "",
       "id": "N-697",
       "kind": "tests",
       "area": "tests",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "F12's rest: 23 physics tests cut code out of weedjsPost.js and physicsHost.js by marker comments, and 5 files match the text of stress scenes and bench tools; both should run the real code",
       "aliases": [
         "F12 rest",
@@ -32746,6 +32748,24 @@
       ],
       "statusText": "Found by E-671 on GitHub's Linux VMs: Chromium reported a lost GPU connection as device.lost 'destroyed: Device was destroyed.'; pixiWorker.js's lost handler returns for reason 'destroyed' unless loseGpuForTest set _gpuLossTest, so six demos drew nothing without a word.",
       "next": "In pixiWorker.js's device.lost handler, skip only the engine's own teardown: return when this.pixiApp is no longer the application the handler was made for (releaseSceneResources nulls pixiApp before app.destroy), whatever the reason; _gpuLossTest then goes. A test with the worker harness: a device lost with reason 'destroyed' while the app runs posts gpuLost; one lost after releaseSceneResources does not. pixiWorker.js is the pixi-split lane's file today."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-707",
+      "kind": "tests",
+      "area": "tests",
+      "status": "open",
+      "title": "Two bench tools still copy Box2D glue blocks by marker comment: raceStress (child-links, for publishChildList) and auditFixMicrobench (chain-scratch)",
+      "aliases": [
+        "glue copies in tools",
+        "raceStress child-links copy",
+        "chain-scratch marker"
+      ],
+      "statusText": "Left by N-697 (2026-12-19): no tests/node file reads weedjsPost.js or physicsHost.js as code any more and 22 of 24 marker pairs are gone, but tests/bench/ci/raceStress.mjs copies weedjsPost.js's child-links block to run publishChildList in real threads (raceStressShippedCases.test.js checks that the copy still runs), and tests/bench/auditFixMicrobench.mjs cuts the chain-scratch block. A moved marker breaks them, and the copy runs outside its closure.",
+      "next": "raceStress: run publishChildList on the shipped bridge (createWeedjsPost on the shipped WASM, as tests/helpers/physicsWorkerVm.mjs builds it) in its threads; auditFixMicrobench: time the chain path through the worker, or drop the case if its premise is closed. Then drop the two marker pairs. tests/bench/ci/* is E-671's lane's until that lane ends."
     }
   ],
   "records": [
@@ -60214,6 +60234,21 @@
       "text": "**kept: measure:all's health draws every WebGPU demo on GitHub's Linux VMs, in a window on Xvfb with Chromium's Vulkan and ANGLE on SwiftShader; the other demos stay headless.**\n\n- Cause (CI requests e671-trace, e671-flags, e671-flags2, e671-flags3; sceneSmoke's new WebGPU probe, each test in a worker of its own): in headless Chromium 151 on those VMs (SwiftShader, no GPU) the first WebGPU frame presented to a canvas loses the device: device.lost says \"destroyed: Device was destroyed.\", pending promises reject with \"A valid external Instance reference no longer exists.\" and every later mapped buffer is refused (\"createBuffer failed, size (32) is too large for the implementation\"). Same on a canvas of the page or an OffscreenCanvas in a worker, rgba8unorm (the preferred format there) or opaque, in the new headless mode and in the headless shell, with --disable-gpu-watchdog, --enable-features=Vulkan, --use-vulkan=swiftshader, --use-angle=vulkan, VulkanFromANGLE/DefaultANGLEVulkan, --ignore-gpu-blocklist, --disable-gpu-compositing, --disable-gl-drawing-for-tests or --use-webgpu-adapter=opengles. copyExternalImageToTexture and mapped buffers before a present are fine, and the adapter's limits are not the cause (maxBufferSize and maxStorageBufferBindingSize 1 GiB, 2D textures 8192). Not the engine and not the scenes: locally (Windows, Playwright's Chromium with --use-webgpu-adapter=swiftshader --enable-features=Vulkan) badPiggies and burningBoxes run without a loss.\n- Earlier reading corrected: it was never \"which scene loses it changes from run to run\" (R-2896). Every WebGPU demo lost its device at its first present; meshGallery, destructibleTerrain, gearChain and ySortOverlay counted renderer frames that drew nothing (black 6 KB screenshots), and nothing said so because the engine ignores a loss whose reason is 'destroyed' (filed apart).\n- Fix (tooling only): headed Chromium on an Xvfb display sceneSmoke starts (--headed), with --enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader: every present of the probe keeps its device, WebGL stays on SwiftShader (without --use-angle it moved to Mesa's llvmpipe, where the lighting demos drew 0 frames in 4 s). Headed for every demo cost bunnyMark's screenshot (a 60 s timeout), so measure:all splits the demos: `demos` headless (two shards, every demo but WEBGPU_DEMOS) and `demos-webgpu` headed (the six, 8 s each). measureAll.test.js checks the two jobs split the menu.\n- Measure (request e671-jobs, measure:all's two jobs as demoJobs() builds them, Linux x64, 1 VM): headless 41/41 booted, all drawing, logs only predator's old ParticleEmitter ring warning; window: badPiggies 4.5, burningBoxes 0.5, destructibleTerrain 3.9, gearChain 12.9, meshGallery 59.6, ySortOverlay 59.7 renderer frames a second, no log, every screenshot a picture. The WebGL route of R-2913 for destructibleTerrain, gearChain and ySortOverlay goes: they draw on their own backend (sceneSmoke keeps --webgl).\n- Tools added to sceneSmoke: --trace (every console line with its second, frames each second, Chromium's GPU stderr), --chrome-args, the WebGPU probe (gpu.webgpuSteps, gpu.webgpuLimits), --browser chromium-headless-shell, --headed (Xvfb on Linux), --skip. Suites: node 5 090 tests, 5 084 pass, 0 fail, 4 skipped; demos 227/227.",
       "commits": [
         "78f9013d"
+      ]
+    },
+    {
+      "id": "R-2976",
+      "date": "2026-12-19",
+      "time": "17:42",
+      "timeFrom": "recorded",
+      "title": "N-697: the physics glue tests drive the shipped worker, 22 marker pairs gone, bench text pins become calls",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**. N-697 (F12's rest: physics tests cut code out of the Box2D glue by marker comments, and text pins on stress scenes and bench tools) done on branch n697-glue-tests: no test in tests/node reads weedjsPost.js or physicsHost.js as code any more, and the markers only tests read are gone from src.\n\n- Glue slices (group 1): 25 test files (the row's 23 plus pipelineBackpressure and workloadCountsAlways, which took functions by name through tests/helpers/weedjsPostFunctions.mjs, now deleted; engineFeatureCatalog's serviceRayCastClosest case went too, box2dRayCastFill.test.js covers it on the worker) and every cut point in them (the row counted about 61) now drive physicsHost.js and weedjsPost.js as shipped: the physics worker on the shipped Box2D WASM (bootPhysicsBodies / bootPhysicsWorker) or the real host with a recording bridge (bootPhysicsHost / loadPhysicsHost). They assert what a game sees (poses and velocities in the components, Box2D calls and their arguments, rings and messages) and land races (a despawn mid-create or mid-step, a respawn during the pose copy) right after the Box2D call they follow. Three helpers added (bodyForcesWorker.mjs, bodySlotWorld.mjs, jointWorkerWorld.mjs). No src export was needed.\n- Markers: 22 of 24 pairs removed (44 comment lines, comments only: the diff has no code line); chain-scratch (tests/bench/auditFixMicrobench.mjs) and child-links (tests/bench/ci/raceStress.mjs, which copies publishChildList) stay because tools still copy those blocks.\n- Text pins (group 2): engineFeatureCatalog's 20 asserts on stress-scene text became checks on the imported scenes and one driver tick each (config.seed, lighting.walls per arm, maxBullets, the TILEMAP layer, the engine calls a tick makes, CollisionListener and its hooks, reportMarkActive), plus every catalog row's file exports a Scene; 1 deleted (steadyCombat \"does not mention predatorScene\": nothing a run shows). contactGensPack's 6 moved into that contact-drain check; skipCull reads the imported scene's config; capacitySearch imports its 37 scenes; ciShippedVariants' includes(variant) pin deleted (every kernel throws on a variant it lacks) and replaced by \"each SHIPPED_ARGS name is a kernel file\"; devChecks imports both webpack configs and compares resolve.alias with debugStubAliases.\n- Mutations (a one-line break of the guarded code in a private copy, the converted test run): 149 in all. Group 1: 125, of which 123 fail a test, 1 hangs the step (a NaN vy handed to Box2D: the suite cannot go green), 1 survives: posePublish's \"an epoch is done once a publish finds no old life\" cannot be told apart on the worker, whose next sync always ends the old life (the old slice reached it only by publishing with no sync between). Group 2: 24 of 24 fail.\n- Suites: on the branch merged with main 4318e043: npm run test:node 5104 tests, 5100 pass, 0 fail, 4 skipped, 0 todo, exit 0; npm run test:demos 227 of 227, exit 0; eslint on the changed files clean. Main then gained only a DEVLOG commit (7bd21647), merged without a rerun. The src/ change is comment lines only, so nothing to measure.\n- Left: N-707 (two bench tools still copy glue blocks by marker: raceStress.mjs the child-links block, auditFixMicrobench.mjs the chain-scratch block), filed.",
+      "commits": [
+        "797fcdbd",
+        "f2371f66",
+        "b4b8323c",
+        "e7196895"
       ]
     }
   ],
