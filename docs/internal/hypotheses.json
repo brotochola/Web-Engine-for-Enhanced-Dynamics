@@ -32821,6 +32821,50 @@
       ],
       "statusText": "Seen by the N-699 lane (no change made): over the raw shadow clips the WGSL sun map reads the render-base frame, where the other paths read the clip's own frame. May be intended (raw clips share the base) or a wrong frame in WebGPU's sun shadows of clipped sprites.",
       "next": "Read the GLSL twin and the clip path; if it differs, compareCaptures of a clipped sprite casting a sun shadow on both backends."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [
+        "N-700"
+      ],
+      "records": [],
+      "result": "",
+      "id": "N-711",
+      "kind": "bug",
+      "area": "engine",
+      "status": "open",
+      "title": "The physics worker places every transform.parent child (walkChildren after its step), so a scene without physics never places a body-less child, and one with physics places it beside logic's tick: the entity trees belong to logic, composed at the end of its frame, with or without Box2D",
+      "aliases": [
+        "children placed by physics",
+        "child placement without physics",
+        "logic composes the entity trees",
+        "ChildLinks in logic",
+        "turret not linked without Box2D"
+      ],
+      "statusText": "Found 2026-12-19 on branch apc-child-camera (the APC demo, N-700): with ?physics=0 parentFollowScene's turret was never linked (its offset column empty), since only weedjsPost's walkChildren posed children. The branch moves the walk to logic: src/core/childLinks.js (ChildLinks) holds the trees, the last logic worker to finish a frame's ticks poses every body-less child, publishes the child list and finds the orphans; physics keeps only the kinematic drive of a child with a body. Its commits named this N-703 before that id was taken on main.",
+      "next": "Measure the cost moved: logic and physics STEP_MS on parentStressScene, the branch against main; then the walk as a C kernel (the owner, 2026-12-19: no GC, as fast as it can be, tick or tickAll), kept only if it beats the JS walk in a microbench."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [
+        "N-701"
+      ],
+      "records": [],
+      "result": "",
+      "id": "N-712",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "title": "Logic writes the columns Box2D exports a body's pose into (Transform.x, y, rotC, rotS are the state channels), and the fork compares and publishes from those columns: a body moved by this.x each tick is drawn at the value logic wrote or at the one its command applied, whichever was there when the pose was copied (0, 4 or 8 px a frame where 4 is right)",
+      "aliases": [
+        "teleported body jitter",
+        "this.x on a body jitters",
+        "publish_pose reads logic writes",
+        "state channel shared with logic",
+        "pose shadow"
+      ],
+      "statusText": "Found 2026-12-19 with N-701's probes (parentFollowScene ?body=1, queuePoseProbe): with the frame marks and the vsync timing right (logic's and physics' vsync equal in 400 of 400 frames, one mark a step), the published slot was the command's x or logic's next one, a race decided anew each run (385 of 400 one run). Cause, read in the fork: pose_publish.c copy_positions reads the x and y channels, which logic's setters write before their command reaches physics; state_export.c's step export compares the channels with the body to decide it moved, so logic's write makes it look moved and is written over; a command's NaN axis is filled from the channels in weedjsPost.",
+      "next": "In the fork: a pose only the exports write (x, y, rotC, rotS a slot), compared by the step's export and copied by publish_pose and snapshot_previous_pose; a NaN axis of body_set_transform filled from the body. Both builds, the LiquidFun gate, Predator for the cost; the probe at 4 px in every frame."
     }
   ],
   "records": [
