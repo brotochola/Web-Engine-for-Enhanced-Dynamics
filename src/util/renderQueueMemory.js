@@ -266,6 +266,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
   const keyed = Boolean(r.pixiKeyUpdates && r.pixiKeyUpdates.bytes > 0 && r.emitKeyHeader && r.emitKeyHeader.bytes > 0);
   try {
     const memory = place ? place.memory : new WebAssembly.Memory({ initial: map.pages, maximum: map.pages, shared: true });
+    // N-701: the logic capture's header starts with no frame (a block of Box2D's memory may hold a last scene's words).
+    if (collect) new Uint8Array(memory.buffer, r.logicPoseHeader.byte, r.logicPoseHeader.bytes).fill(0);
     return {
       memory,
       buffer: memory.buffer,
@@ -499,6 +501,9 @@ function collectLayout(r, collect) {
     keptByte: r.collectKept.byte,
     tableByte: r.collectTable.byte,
     resultsByte: r.collectResults.byte,
+    // N-701: the logic frames' capture (logicCapture.js bindCapture): its header and slots.
+    logicPoseHeaderByte: r.logicPoseHeader.byte,
+    logicPoseBytes: [r.logicPoseA.byte, r.logicPoseB.byte, r.logicPoseC.byte],
     // W19: the bullet tick's regions (bindBulletTick's layout), or null.
     bullets: collect.bullets
       ? {

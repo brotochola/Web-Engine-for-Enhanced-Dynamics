@@ -254,16 +254,17 @@ export class Camera {
    * cw/2·(1/z1 − 1/z2)), so retry on the seqlock and otherwise reuse the last
    * coherent snapshot. The lead is relative to the followed pose, so an older
    * lead still applies to a newer latched pose.
+   * @param {Float32Array|null} [data] the words to read: the camera's own (default), or a copy no one writes (N-701:
+   *   logicCapture.js, a logic frame's), read without the lock
    * @returns {{slot: number, usedX: number, usedY: number, leadX: number, leadY: number, zoom: number, camX: number, camY: number}}
    */
-  static _readFollowSnapshot() {
-    const data = this._data;
+  static _readFollowSnapshot(data = this._data) {
     const snap = this._followSnap;
     if (!data) {
       snap.slot = 0;
       return snap;
     }
-    const seq = this._followSeq;
+    const seq = data === this._data ? this._followSeq : null;
     if (!seq) {
       const slot = data[this.IDX_FOLLOW_ENTITY] | 0;
       const usedX = data[this.IDX_FOLLOW_USED_X];
@@ -636,10 +637,11 @@ export class Camera {
    * @param {Float32Array|null} poseX latched pose; null before the first publish
    * @param {Float32Array|null} poseY
    * @param {{zoom: number, x: number, y: number, rotation: number}} out
+   * @param {Float32Array|null} [data] the camera's words: its own (default), or N-701's copy of the logic frame pre-render
+   *   draws (logicCapture.js)
    * @returns {{zoom: number, x: number, y: number, rotation: number}} out
    */
-  static resolveDrawnCamera(poseX, poseY, out) {
-    const data = this._data;
+  static resolveDrawnCamera(poseX, poseY, out, data = this._data) {
     if (!data) {
       out.zoom = 1;
       out.x = 0;
@@ -648,7 +650,7 @@ export class Camera {
       return out;
     }
     // One snapshot for everything: x/y, zoom and the follow lead of one write.
-    const snap = this._readFollowSnapshot();
+    const snap = this._readFollowSnapshot(data);
     const zoom = snap.zoom;
     const rot = data.length > this.IDX_ROTATION ? (data[this.IDX_ROTATION] || 0) : 0;
     const aligned = this._alignCamScratch;

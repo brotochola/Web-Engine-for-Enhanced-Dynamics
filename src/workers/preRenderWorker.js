@@ -103,6 +103,7 @@ import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/
 import { memoryFence } from '../util/memoryFence.js';
 import { POSE_SYNC, pickPoseFrame, poseSlotOf, poseStampWord, poseTimeOf } from '../util/poseSlots.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
+import { bindCapture, captureSlotOf, dropGoneEntities, holdCapture } from '../util/logicCapture.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
@@ -110,6 +111,8 @@ const PERSIST_REST = 60;
 // N-701: half of at most this gap between frames (a 60 Hz frame's, ms) is how long before a frame's start a pose's step must
 // have begun to be drawn in it (_pickPose).
 const PICK_MAX_GAP_MS = 1000 / 60;
+/** N-701: a logic capture this old (ms, from this frame's vsync) means logic stopped: Transform's live columns are drawn. */
+const CAPTURE_STALE_MS = 200;
 
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
@@ -499,6 +502,20 @@ class PreRenderWorker extends AbstractWorker {
         this._pickedPose = 0;
         this._pickPrevStart = NaN;
         this._pickGapMs = 1000 / 60;
+        // N-701: the logic frames' capture (logicCapture.js; null without the collect's regions), the frame this frame
+        // draws from it (0: none, Transform's live columns), whether Transform's columns point at its slot, the live
+        // columns they point at otherwise, and the held frame's camera words and simulation clock.
+        this._capture = null;
+        this._heldFrame = 0;
+        this._captureBound = false;
+        this._liveX = new Float32Array(0);
+        this._liveY = new Float32Array(0);
+        this._liveRotC = new Float32Array(0);
+        this._liveRotS = new Float32Array(0);
+        this._liveZ = new Float32Array(0);
+        this._liveActive = new Uint8Array(0);
+        this._captureCamera = new Float32Array(0);
+        this._captureSim = NaN;
 
         // Texture metadata
         this.animationFrameStart = null;
@@ -902,6 +919,11 @@ class PreRenderWorker extends AbstractWorker {
             // W4b: the sprite collect runs only in preRenderCollect.wasm, on Transform, its pose and Collider in the
             // memory (the scene lays them out whenever the emit reads sprites or glows).
             this._collectWasm = collectBound;
+            // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
+            this._capture = collectLayout
+                ? bindCapture(data.renderQueueMemory.buffer, collectLayout.logicPoseHeaderByte | 0, collectLayout.logicPoseBytes,
+                    collectLayout.entities | 0)
+                : null;
             // W4c: in the memory, where the emit kernel's persist path reads them.
             const persistRows = emitLayout.persistRows === maxItems ? maxItems : 0;
             const persistView = (Type, byte, b) => (persistRows
@@ -1169,7 +1191,9 @@ class PreRenderWorker extends AbstractWorker {
 
     latchCamera(simMs = 0) {
         if (!this.cameraData) return;
-        const cam = Camera.resolveDrawnCamera(this._poseX, this._poseY, this._drawnCam);
+        // N-701: the camera of the logic frame drawn (its zoom is never 0: a capture with no camera has none).
+        const held = this._heldFrame !== 0 && this._captureCamera[0] > 0;
+        const cam = Camera.resolveDrawnCamera(this._poseX, this._poseY, this._drawnCam, held ? this._captureCamera : Camera._data);
         const shake = Camera.advanceShake(simMs);
         this._frameCameraZoom = cam.zoom;
         this._frameCameraX = cam.x + shake.x;
@@ -1239,6 +1263,11 @@ class PreRenderWorker extends AbstractWorker {
     _writeParticleClock() {
         const out = this.renderQueueParticleClock;
         if (out.length === 0) return;
+        // N-701: the logic frame drawn is the held capture's, whose clock it carries.
+        if (this._heldFrame !== 0) {
+            out[0] = this._captureSim;
+            return;
+        }
         const latency = this._latency;
         if (latency === null || latency.logicDone.length === 0) {
             out[0] = NaN;
@@ -1275,6 +1304,7 @@ class PreRenderWorker extends AbstractWorker {
         }
         this.selectWriteBuffers();
         this.latchPhysicsPose();
+        this._latchCapture();
         this.latchCamera(deltaTime);
         this.resetFrameCounters();
         // DX-GPUANIM: the clock time this frame's sprite frames are taken at (one read; every emit of the frame shares it).
@@ -1320,6 +1350,7 @@ class PreRenderWorker extends AbstractWorker {
         this.packSpriteAndShadowQueues();
 
         this.publishFrame();
+        this._releaseCapture();
     }
 
     _applyMainColumns(views) {
@@ -2355,6 +2386,62 @@ class PreRenderWorker extends AbstractWorker {
         const picked = pickPoseFrame(sync, ready, this._pickedPose, poseTimeOf(TIME_ORIGIN + start - half));
         this._pickedPose = picked;
         return picked;
+    }
+
+    /**
+     * N-701: the logic frame this frame draws (logicCapture.js holdCapture): the newest whose logic began half a frame or
+     * more before this frame's vsync, the one of the vsync before, held. Transform's x, y, rotC, rotS, z and active point
+     * at its copy until _releaseCapture, so the collect kernel, the lights, the parents' writer and the camera's follow
+     * read that frame whichever logic frame ended meanwhile, with the entities gone since dropped. Transform's live
+     * columns before the first capture, without the collect's memory, and once logic has captured nothing for
+     * CAPTURE_STALE_MS (paused: an editor's moves show).
+     */
+    _latchCapture() {
+        const capture = this._capture;
+        if (capture === null) return;
+        if (this._captureBound) this._releaseCapture(); // a frame that threw before its release
+        const start = this.frameVsyncStart();
+        // _pickPose noted this frame's gap when physics latched it (the same start).
+        if (this._pickPrevStart !== start) {
+            const gap = start - this._pickPrevStart;
+            this._pickPrevStart = start;
+            if (gap > 2 && gap < 100) this._pickGapMs = this._pickGapMs * 0.9 + gap * 0.1;
+        }
+        const half = (this._pickGapMs < PICK_MAX_GAP_MS ? this._pickGapMs : PICK_MAX_GAP_MS) * 0.5;
+        const now = TIME_ORIGIN + start;
+        const f = holdCapture(capture, poseTimeOf(now - half), this._heldFrame, poseTimeOf(now - CAPTURE_STALE_MS));
+        this._heldFrame = f;
+        if (f === 0) return;
+        const slot = capture.slots[captureSlotOf(f)];
+        this._liveX = Transform.x;
+        this._liveY = Transform.y;
+        this._liveRotC = Transform.rotC;
+        this._liveRotS = Transform.rotS;
+        this._liveZ = Transform.z;
+        this._liveActive = Transform.active;
+        this._captureBound = true;
+        dropGoneEntities(slot, this._liveActive, Transform.life);
+        Transform.x = slot.x;
+        Transform.y = slot.y;
+        Transform.rotC = slot.rotC;
+        Transform.rotS = slot.rotS;
+        // A scene without heights has no z column (none captured).
+        if (this._liveZ.length !== 0) Transform.z = slot.z;
+        Transform.active = slot.active;
+        this._captureCamera = slot.camera;
+        this._captureSim = slot.sim[0];
+    }
+
+    /** N-701: Transform's live columns back, after a frame _latchCapture pointed them at a logic frame's copy. */
+    _releaseCapture() {
+        if (!this._captureBound) return;
+        Transform.x = this._liveX;
+        Transform.y = this._liveY;
+        Transform.rotC = this._liveRotC;
+        Transform.rotS = this._liveRotS;
+        Transform.z = this._liveZ;
+        Transform.active = this._liveActive;
+        this._captureBound = false;
     }
 
     /**

@@ -115,6 +115,7 @@ import { auditFields } from '../core/debug/devChecks.js';
 import { STAMP_INPUT, STAMP_LOGIC } from '../util/latencyStamp.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
 import { poseTimeOf } from '../util/poseSlots.js';
+import { bindCapture, captureSources, writeCapture } from '../util/logicCapture.js';
 import { enqueueFrameMark } from '../box2d/box2dCommandRing.js';
 import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 
@@ -314,6 +315,12 @@ class LogicWorker extends AbstractWorker {
     this.totalLogicWorkers = 1; // Total number of logic workers
     // N-703: the entity trees this worker poses when it is the last to finish a frame's ticks (_composeChildren).
     this._childLinks = new ChildLinks();
+    // N-701: the logic frames' capture pre-render draws from (logicCapture.js; null without the collect's regions), where
+    // Transform's columns it copies are in that memory (none: no capture), and the columns those were read from.
+    this._capture = null;
+    this._captureSources = new Int32Array(0);
+    this._captureX = new Float32Array(0);
+    this._captureLife = new Int32Array(0);
 
     // N-129: the bullet impact ring (impactRing.js; null without bullets), its records and mask, where this worker's
     // reading stopped (a published count), and whether it said it fell behind.
@@ -645,6 +652,11 @@ class LogicWorker extends AbstractWorker {
       this._gameObjectInstancesCreated = true;
     }
     await loadRayKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
+    // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
+    const collect = data.renderQueueLayout?.collect || null;
+    this._capture = collect && data.renderQueueMemory
+      ? bindCapture(data.renderQueueMemory.buffer, collect.logicPoseHeaderByte | 0, collect.logicPoseBytes, collect.entities | 0)
+      : null;
   }
 
   shouldReportReadyAfterInit() {
@@ -1418,8 +1430,12 @@ class LogicWorker extends AbstractWorker {
 
   afterUpdate() {
     // N-703: the children where their parents are, by the last logic worker to finish this frame's ticks, before the
-    // frame is out (the chain's add below: spatial and the frame's readers find them written).
-    if (this.totalLogicWorkers === 1 || this._lastToFinishTicks()) this._composeChildren();
+    // frame is out (the chain's add below: spatial and the frame's readers find them written). N-701: then the frame's
+    // poses and camera into the capture pre-render draws from.
+    if (this.totalLogicWorkers === 1 || this._lastToFinishTicks()) {
+      this._composeChildren();
+      this._captureFrame();
+    }
     if (this._latency !== null) {
       if (this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
       // N-684: this frame is out at the clock it ran at: what its ticks moved, and the particles its followers emitted
@@ -4398,6 +4414,29 @@ class LogicWorker extends AbstractWorker {
   _markFrameStart() {
     if (this._injectedDeltaTime > 0) return;
     enqueueFrameMark(poseTimeOf(TIME_ORIGIN + this.frameVsyncStart()));
+  }
+
+  /**
+   * N-701: this frame's poses and camera into the capture pre-render draws from (logicCapture.js writeCapture), by the
+   * last logic worker to finish the frame's ticks, once the trees are composed. Stamped with the frame's vsync
+   * (frameVsyncStart), or 0 in a lockstep frame (pre-render takes it as it comes).
+   */
+  _captureFrame() {
+    const capture = this._capture;
+    if (capture === null) return;
+    if (this._captureX !== Transform.x || this._captureLife !== Transform.life) this._bindCaptureSources();
+    const sources = this._captureSources;
+    if (sources.length === 0) return;
+    const time = this._injectedDeltaTime > 0 ? 0 : poseTimeOf(TIME_ORIGIN + this.frameVsyncStart());
+    writeCapture(capture, sources, time, this._frameSimMs[0], Camera._data, Camera._followSeq);
+  }
+
+  /** N-701: where Transform's columns the capture copies are (bound again when Transform's columns are). */
+  _bindCaptureSources() {
+    this._captureX = Transform.x;
+    this._captureLife = Transform.life;
+    const sources = captureSources(this._capture, Transform);
+    this._captureSources = sources !== null ? sources : new Int32Array(0);
   }
 
   /** N-703: this worker's ChildLinks on Transform's link region and the body columns a child's kind is read from. */

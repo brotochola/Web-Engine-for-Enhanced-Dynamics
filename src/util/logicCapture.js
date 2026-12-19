@@ -1,0 +1,220 @@
+/**
+ * N-701: the logic frames' capture, a ring of CAPTURE_SLOTS copies of where every entity is and of the camera, which
+ * the last logic worker to end a frame writes (logicWorker.js _captureFrame) and pre-render draws from (preRenderWorker.js
+ * _latchCapture): the frame whose logic began half a frame or more before pre-render's own (pickFrameByTime), the one of
+ * the vsync before. Logic, physics and pre-render all wake on the vsync and none waits for another (E-661); pre-render
+ * read the positions logic writes live, so in a light scene whether logic's frame of this vsync had ended was a coin
+ * toss, and the drawn camera, latched first, came from another frame than the entity it follows: half the frames drew a
+ * frame twice or skipped one, and the followed entity shook on the screen (R-2971).
+ *
+ * A slot: Transform's x, y, rotC, rotS, z (float32), life (int32) and active (uint8) of every entity, in the render-queue
+ * memory (the collect kernel reads them in place: wasmMemoryMap.js logicPoseA..C), and in the header (logicPoseHeader),
+ * the camera's words (Camera._data) and logic's simulation clock of the frame. Pre-render holds one slot for its frame
+ * (HELD); logic skips a capture that would write it. No engine imports: the memory map and both workers read it.
+ */
+export const CAPTURE_SLOTS = 3;
+
+/** The header's Int32 words: READY the newest frame captured, HELD the one pre-render draws (0: none), TIME_0..2 when
+ * each slot's logic frame began (poseSlots.js poseTimeOf; 0: none, a lockstep frame). */
+export const CAPTURE_SYNC = Object.freeze({
+  READY: 0,
+  HELD: 1,
+  TIME_0: 2,
+  TIME_1: 3,
+  TIME_2: 4,
+});
+const SYNC_WORDS = 8;
+/** Camera._data's floats (camera.js: zoom, x, y, follow fields, rotation, deadzone, shake, the lock's word). */
+export const CAPTURE_CAMERA_FLOATS = 17;
+const CAMERA_BYTES = 72;
+const SLOT_HEADER_BYTES = CAMERA_BYTES + 8;
+/** The header's bytes (region logicPoseHeader, on 8 bytes). */
+export const CAPTURE_HEADER_BYTES = SYNC_WORDS * 4 + CAPTURE_SLOTS * SLOT_HEADER_BYTES;
+/** The columns a slot holds, in its order. */
+const COLUMNS = ['x', 'y', 'rotC', 'rotS', 'z', 'life', 'active'];
+
+/** A slot's bytes in the render-queue memory for `entities` entities: seven columns, each on 8 bytes. */
+export function captureSlotBytes(entities) {
+  const n = entities | 0;
+  const f = (n * 4 + 7) & ~7;
+  return f * 6 + ((n + 7) & ~7);
+}
+
+/** The slot frame `frame` (1, 2, …) is captured into. */
+export function captureSlotOf(frame) {
+  return (frame - 1) % CAPTURE_SLOTS;
+}
+
+/**
+ * The ring's views on `buffer` (the render-queue memory's): its header at `headerByte`, each slot at `bytes[s]`, for
+ * `entities` entities. Null when the memory has no slots.
+ * @param {ArrayBufferLike} buffer
+ * @param {number} headerByte
+ * @param {number[]} bytes
+ * @param {number} entities
+ * @returns {{ sync: Int32Array, mem: Uint8Array, slotBytes: Int32Array, slots: Array<{ x: Float32Array, y: Float32Array,
+ *   rotC: Float32Array, rotS: Float32Array, z: Float32Array, life: Int32Array, active: Uint8Array, camera: Float32Array,
+ *   sim: Float64Array }> }|null}
+ */
+export function bindCapture(buffer, headerByte, bytes, entities) {
+  const n = entities | 0;
+  if (!buffer || !(headerByte > 0) || !bytes || bytes.length !== CAPTURE_SLOTS || !(n > 0) || bytes.some((b) => !(b > 0))) {
+    return null;
+  }
+  const f = (n * 4 + 7) & ~7;
+  const slots = [];
+  const slotBytes = new Int32Array(CAPTURE_SLOTS);
+  for (let s = 0; s < CAPTURE_SLOTS; s++) {
+    const at = bytes[s];
+    slotBytes[s] = at;
+    const h = headerByte + SYNC_WORDS * 4 + s * SLOT_HEADER_BYTES;
+    slots.push({
+      x: new Float32Array(buffer, at, n),
+      y: new Float32Array(buffer, at + f, n),
+      rotC: new Float32Array(buffer, at + f * 2, n),
+      rotS: new Float32Array(buffer, at + f * 3, n),
+      z: new Float32Array(buffer, at + f * 4, n),
+      life: new Int32Array(buffer, at + f * 5, n),
+      active: new Uint8Array(buffer, at + f * 6, n),
+      camera: new Float32Array(buffer, h, CAPTURE_CAMERA_FLOATS),
+      sim: new Float64Array(buffer, h + CAMERA_BYTES, 1),
+    });
+  }
+  return { sync: new Int32Array(buffer, headerByte, SYNC_WORDS), mem: new Uint8Array(buffer), slotBytes, slots };
+}
+
+/**
+ * Logic's side: where each column a slot copies is in the memory (`cols`: Transform's x, y, rotC, rotS, z, life,
+ * active), as [byte, bytes] pairs, or null when one is not in it (or not of the slot's length): no capture then. A z of
+ * no entries (a scene without heights: transform.js NO_HEIGHTS) is copied as nothing.
+ * @returns {Int32Array|null}
+ */
+export function captureSources(capture, cols) {
+  if (!capture) return null;
+  const buffer = capture.mem.buffer;
+  const probe = capture.slots[0];
+  const out = new Int32Array(COLUMNS.length * 2);
+  for (let c = 0; c < COLUMNS.length; c++) {
+    const col = cols[COLUMNS[c]];
+    const own = probe[COLUMNS[c]];
+    if (COLUMNS[c] === 'z' && col && col.length === 0) continue;
+    if (!col || col.buffer !== buffer || col.length !== own.length || col.BYTES_PER_ELEMENT !== own.BYTES_PER_ELEMENT) return null;
+    out[c * 2] = col.byteOffset;
+    out[c * 2 + 1] = col.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Logic's side, by the last worker to end a frame: the frame begun at `time` (poseTimeOf; 0 in lockstep) into the next
+ * slot, with the camera's words (read as one set under its lock, `cameraSeq`, when it has one) and `sim`, then READY.
+ * Columns move by copyWithin (one memmove each, nothing allocated). False, nothing written, while pre-render holds
+ * that slot (its frame is not drawn: the next capture takes the slot when it is free).
+ * @param {ReturnType<typeof bindCapture>} capture
+ * @param {Int32Array} sources captureSources'
+ * @param {number} time
+ * @param {number} sim
+ * @param {Float32Array|null} camera Camera._data
+ * @param {Int32Array|null} cameraSeq Camera._followSeq
+ */
+export function writeCapture(capture, sources, time, sim, camera, cameraSeq) {
+  const sync = capture.sync;
+  const frame = (Atomics.load(sync, CAPTURE_SYNC.READY) + 1) | 0;
+  const s = captureSlotOf(frame);
+  const held = Atomics.load(sync, CAPTURE_SYNC.HELD);
+  if (held > 0 && captureSlotOf(held) === s) return false;
+  const mem = capture.mem;
+  let to = capture.slotBytes[s];
+  const n = capture.slots[s].x.length;
+  const f = (n * 4 + 7) & ~7;
+  for (let c = 0; c < 14; c += 2) {
+    const from = sources[c];
+    mem.copyWithin(to, from, from + sources[c + 1]);
+    to += f;
+  }
+  const slot = capture.slots[s];
+  if (camera !== null) copyCamera(slot.camera, camera, cameraSeq);
+  slot.sim[0] = sim;
+  Atomics.store(sync, CAPTURE_SYNC.TIME_0 + s, time | 0);
+  Atomics.store(sync, CAPTURE_SYNC.READY, frame);
+  return true;
+}
+
+/** The camera's words as one set: under its seqlock (camera.js beginWrite), four tries, then as they are. */
+function copyCamera(out, camera, seq) {
+  const n = camera.length < CAPTURE_CAMERA_FLOATS ? camera.length : CAPTURE_CAMERA_FLOATS;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const s0 = seq !== null ? Atomics.load(seq, 0) : 0;
+    if (s0 & 1) continue;
+    for (let i = 0; i < n; i++) out[i] = camera[i];
+    if (seq === null || Atomics.load(seq, 0) === s0) return;
+  }
+  for (let i = 0; i < n; i++) out[i] = camera[i];
+}
+
+/**
+ * The newest frame up to `ready` (in a ring of `slots`, its times at TIME words from `timeBase`) that began before
+ * `limit` (a poseSlots.js poseTimeOf time: the reader's frame start less half a frame). A frame with no time (0) is
+ * old enough. Never older than `last` (no rewind: it is taken again) nor than ready - (slots - 2), whose slot the next
+ * writes may take. Never below 1.
+ * @param {Int32Array} sync
+ * @param {number} ready
+ * @param {number} last
+ * @param {number} limit
+ * @param {number} timeBase
+ * @param {number} slots
+ */
+export function pickFrameByTime(sync, ready, last, limit, timeBase, slots) {
+  const ring = ready - (slots - 2);
+  const floor = last > ring ? last : ring;
+  let f = ready;
+  while (f > floor && f > 1) {
+    const t = sync[timeBase + ((f - 1) % slots)];
+    if (t === 0 || ((t - limit) | 0) < 0) return f;
+    f--;
+  }
+  return f;
+}
+
+/**
+ * Pre-render's side: the frame its frame draws (pickFrameByTime with `limit`, never older than `last`), held (HELD) so
+ * logic leaves its slot alone; 0 (none held: the live columns are drawn) before the first capture, and when the newest
+ * began before `stale` (logic stopped: a paused scene, whose editor moves entities). Picked again when logic captured
+ * twice between the pick and the hold (its slot may be being written).
+ * @param {ReturnType<typeof bindCapture>} capture
+ * @param {number} limit poseTimeOf time
+ * @param {number} last
+ * @param {number} stale poseTimeOf time
+ */
+export function holdCapture(capture, limit, last, stale) {
+  const sync = capture.sync;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ready = Atomics.load(sync, CAPTURE_SYNC.READY);
+    const newest = ready > 0 ? sync[CAPTURE_SYNC.TIME_0 + captureSlotOf(ready)] : 0;
+    if (!(ready > 0) || (newest !== 0 && ((newest - stale) | 0) < 0)) {
+      Atomics.store(sync, CAPTURE_SYNC.HELD, 0);
+      return 0;
+    }
+    const f = pickFrameByTime(sync, ready, last, limit, CAPTURE_SYNC.TIME_0, CAPTURE_SLOTS);
+    Atomics.store(sync, CAPTURE_SYNC.HELD, f);
+    // Logic checked HELD before this store only for a frame past f + 2 (READY at f + 2 or more now).
+    if (((Atomics.load(sync, CAPTURE_SYNC.READY) - f) | 0) < 2) return f;
+    last = f;
+  }
+  Atomics.store(sync, CAPTURE_SYNC.HELD, 0);
+  return 0;
+}
+
+/**
+ * Pre-render's side: the held slot's entities that are gone since (no longer active, or another entity in the slot:
+ * its life moved) are not drawn: their columns there are the last frame's, their components the new one's. Only clears
+ * (the same slot held again is merged again).
+ */
+export function dropGoneEntities(slot, liveActive, liveLife) {
+  const active = slot.active;
+  const life = slot.life;
+  const n = active.length;
+  for (let i = 0; i < n; i++) {
+    if (active[i] !== 0 && (liveActive[i] === 0 || life[i] !== liveLife[i])) active[i] = 0;
+  }
+}

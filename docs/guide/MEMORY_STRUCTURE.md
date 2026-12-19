@@ -366,6 +366,20 @@ The shadow rows, since version 10 of the GPU queue: one pack of them per slot, t
 | ----------------- | ----------- |
 | Pre_render worker | Pixi worker |
 
+### The logic capture (`logicPoseHeader`, `logicPoseA` … `logicPoseC`, in the render-queue memory)
+
+A copy of each logic frame for pre-render to draw (N-701): the last logic worker to end a frame copies Transform's `x`,
+`y`, `rotC`, `rotS`, `z` (float32), `life` (int32) and `active` (uint8) into the next of three slots, and the
+camera's words and the frame's simulation clock into the header; pre-render holds one slot (the frame of the refresh
+before) and points Transform's columns at it while it builds its frame. Only in a scene with the collect's regions (the
+slots sit beside Transform, where the collect kernel reads them). Layout and protocol: `src/util/logicCapture.js`.
+
+| Property   | Value |
+| ---------- | ----- |
+| **Size**   | header `CAPTURE_HEADER_BYTES` (272 bytes: `READY`, `HELD`, a frame time per slot, then each slot's 17 camera floats and its clock); each slot `captureSlotBytes(entities)`, about 25 bytes an entity |
+| **Writer** | the last logic worker to finish a frame's ticks (`logicWorker.js _captureFrame`); never the slot pre-render holds |
+| **Reader** | pre-render (`_latchCapture`), and the collect kernel through Transform's columns |
+
 ### The lighting worker's regions
 
 The kernels the lighting worker runs (the pack kernel's caster scan, the shadow stamp, and with `lighting.walls` the visibility gather and sweep) write only these regions, and it is their one writer; no other thread reads them. The memory maps name it as their owner (`src/util/renderQueueMemory.js`, `src/util/wasmMemoryMap.js`).

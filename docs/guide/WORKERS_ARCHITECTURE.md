@@ -55,7 +55,14 @@ a frame or more before its own: a body moved by its pose setters every tick then
 0, 1 or 2 as the two workers' frames fell. Pre-render picks the pose by when its step began
 (half a frame or more before its own frame), not the newest published: in a light scene physics' step of this refresh
 ends before or after pre-render starts by chance, and the newest drew a step twice or skipped one in a third of the
-frames. An input takes about two frames to reach the screen (33 to
+frames. What logic moves without a body (an entity with no RigidBody, a child, the camera) pre-render draws the same
+way, from logic's frame of the refresh before: the last logic worker to end a frame copies Transform's pose, life and
+active columns and the camera into one of three slots of the render-queue memory (`src/util/logicCapture.js`), and
+pre-render holds the newest begun half a frame or more before its own while it builds its frame. Read live, those
+columns were this refresh's logic frame or the last one by chance, and the camera, latched first, could come from
+another frame than the entity it follows: the followed entity shook on the screen. A scene whose logic stopped (paused:
+no capture for 200 ms) is drawn from the live columns, so an editor's moves show. Every time these picks compare is the
+frame's vsync (`requestAnimationFrame`'s time, the same in every worker), not when each worker woke. An input takes about two frames to reach the screen (33 to
 39 ms in the scenes measured).
 
 One short wait stays: each logic worker waits for the page's frame, under a millisecond, so it reads the input of this
