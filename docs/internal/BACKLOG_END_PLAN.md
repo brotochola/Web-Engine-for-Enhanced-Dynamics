@@ -502,8 +502,8 @@ closed.
 Buenos Aires (Parque Chas) with the same method: a load knob, its edge on both GPUs and both backends, the trace kit on
 what limits it, and only that optimized. With it DX-FACESBENCH and the relief map left in DX-MAPSBENCH.
 
-The knobs (2026-12-19): `?people=` (5 000 by default, now up to the engine's 1 048 575 entities less the barrio's
-pools) loads the workers, every person a Box2D body, a neighbour list and a tick, about 1 % of them in view at zoom 1.2;
+The knobs (2026-12-19): `?people=` (5 000 by default, now up to 100 000: 100 000 boot with physics at 87 ms a step,
+200 000 run Box2D out of memory) loads the workers, every person a Box2D body, a neighbour list and a tick, about 1 % of them in view at zoom 1.2;
 `?view=` (the share of the barrio's area in view, the zoom from the canvas's size; zoom 1.2 is about 0.009 on 1 920 x
 1 080) loads the drawing: faces, lamps, trees and people in view. Capacity entries `barrio` and `barrioNight` (people),
 `barrioView` and `barrioViewNight` (view, at 5 000 people), with the clock stopped at 17.5 h or 22 h and the camera

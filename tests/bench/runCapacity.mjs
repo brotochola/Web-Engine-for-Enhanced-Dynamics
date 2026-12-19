@@ -526,8 +526,9 @@ export const CAPACITY_SCENES = catalog({
     covers: 'a barrio: people with bodies (physics, spatial, logic), faces, the sun\'s shadow maps, the floor shader',
     ...BARRIO,
     knob: 'people',
-    // A scene holds 1 048 575 entities and the barrio's pools take about 46 000 of them.
-    min: 1000, max: 1000000, start: 20000, step: 500,
+    // The scene's cap: 100 000 people boot, with physics at 87 ms a step and logic0 at 34 ms (headless Chrome,
+    // 2026-12-19); 200 000 run Box2D out of its memory.
+    min: 1000, max: 100000, start: 20000, step: 500,
     query: BARRIO_DAY,
     entities: (n) => n + BARRIO_ENTITIES,
     entitiesNote: "people and the barrio's 15 167 houses, trees, objects and cars",
@@ -537,7 +538,7 @@ export const CAPACITY_SCENES = catalog({
     covers: 'the barrio at 22 h: lamps, headlights and windows on, as `barrio`',
     ...BARRIO,
     knob: 'people',
-    min: 1000, max: 1000000, start: 20000, step: 500,
+    min: 1000, max: 100000, start: 20000, step: 500,
     query: BARRIO_NIGHT,
     entities: (n) => n + BARRIO_ENTITIES,
     entitiesNote: "people and the barrio's 15 167 houses, trees, objects and cars",
