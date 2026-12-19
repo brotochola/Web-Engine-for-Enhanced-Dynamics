@@ -5,13 +5,14 @@ const { GameObject, DirectionalSprite, ShadowCaster, LightEmitter } = WEED;
 /**
  * A still render with its height map (a bed, a table, a shelf, a car...) that shades itself (DX-SELFSHADOW): each of its
  * lit pixels steps towards the light over the heights around it. Its own way would be the same for a render with a
- * footprint; the scene says it anyway, so it does not depend on that rule. Static scenery (E-127).
+ * footprint; the scene says it anyway, so it does not depend on that rule (`selfShadow` false: it shades itself not at
+ * all). Static scenery (E-127).
  */
 export class ReliefProp extends GameObject {
   static isStatic = true;
   static components = [DirectionalSprite, ShadowCaster];
 
-  onSpawned({ x = 0, y = 0, sheet = 'cama', facing = Math.PI / 2, scale = 1 } = {}) {
+  onSpawned({ x = 0, y = 0, sheet = 'cama', facing = Math.PI / 2, scale = 1, selfShadow = true } = {}) {
     this.setSpritesheet(sheet);
     this.setScale(scale * sheetScale(sheet));
     anchorOn(this, sheet);
@@ -19,7 +20,7 @@ export class ReliefProp extends GameObject {
     this.y = y;
     this.directionalSprite.facing = facing;
     this.setAnimation(benchAnimation(sheet));
-    this.shadowCaster.selfShadow = true;
+    this.shadowCaster.selfShadow = selfShadow;
   }
 }
 
