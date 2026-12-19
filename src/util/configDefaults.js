@@ -610,7 +610,10 @@ export const RENDERER_DEFAULTS = Object.freeze({
   noLimitFPS: false,
   fixedFps: 0,
   ySort: false,
-  /** null = auto-size main render queue at SAB alloc from pools + Adobe piece bounds */
+  /**
+   * The main render queue's rows; null = auto from the pools (entities, decorations, bullets, glows). A piece character
+   * (Adobe, .lpc) is one row: the GPU's sprite instances add its largest frame's layers (E-678).
+   */
   maxVisibleRenderables: null,
   /**
    * DX-DEPTH (F5): each entity pixel's floor place corrects the painter (pixelDepth.js). null: on with an oblique camera

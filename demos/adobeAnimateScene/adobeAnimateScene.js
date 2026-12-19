@@ -53,7 +53,7 @@ export class AdobeAnimateScene extends Scene {
       backend: 'webgl',
       noLimitFPS: false,
       ySort: true,
-      maxVisibleRenderables: 350000,
+      // maxVisibleRenderables: auto (a row a character; the engine adds its layers to the GPU's sprite instances).
     },
     lighting: {
       enabled: false,

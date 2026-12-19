@@ -57,10 +57,10 @@ test('the block plan: physics on and the switch on, Box2D grown by the block', (
   assert.match(box2dBlockError(scene({ physics: { wasmMemoryMB: 2048 } })), /physics.wasmMemoryMB, 2048 MB.*Lower/s);
   assert.equal(box2dBlockError(scene()), null, 'a block that fits');
   assert.equal(box2dBlockError({ ...scene(), _physicsEnabled: false }), null, 'no physics');
-  // N-685: a render-queue part past 2 GB by itself (6 000 000 entities here: 2146 MB) is the same error. Its 64-byte
+  // N-685: a render-queue part past 2 GB by itself (9 000 000 entities here: 2190 MB) is the same error. Its 64-byte
   // alignment was int32 math, so the part turned negative: no block and no error, and the physics host's boot failed
   // later on 'RigidBody.px is not in the memory of Box2D' (lpcCrowdScene at 200 000 characters).
-  const huge = { ...scene({ renderer: { maxVisibleRenderables: 6000000 } }), totalEntityCount: 6000000 };
+  const huge = { ...scene({ renderer: { maxVisibleRenderables: 9000000 } }), totalEntityCount: 9000000 };
   assert.equal(box2dBlockPlan(huge), null, 'no block past 2 GB');
   assert.match(box2dBlockError(huge), /physics.wasmMemoryMB, 64 MB\) and the engine block the kernels read \(\d{4} MB.*pass the 2048 MB.*Lower physics.wasmMemoryMB or the scene's pools/s);
 

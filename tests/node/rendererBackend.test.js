@@ -278,7 +278,7 @@ test('a scene whose keyed statics do not fit the GPU is a load error naming the 
   // The portable binding holds 2 795 520; this scene needs 2 797 150: one entity pool less and it fits.
   assert.throws(() => assertKeyedStaticsFit(webgpu, parts), (e) => {
     assert.match(e.message, /need 2 797 150 rows in the keyed statics table/);
-    assert.match(e.message, /1 048 575 entities \+ 200 000 decoration slots \+ 500 000 LiquidFun particles \+ 1 048 575 queue rows/);
+    assert.match(e.message, /1 048 575 entities \+ 200 000 decoration slots \+ 500 000 LiquidFun particles \+ 1 048 575 sprite instances/);
     assert.match(e.message, /storage binding on the portable limits.*134 217 728 bytes, 48 a row.*holds 2 795 520/);
     assert.match(e.message, /Lower the entity pools, decoration\.maxDecorations, physics\.liquidFun\.maxCount/);
     return true;
