@@ -138,10 +138,10 @@ Collected here so no stage stops to ask. Each can be answered at any time before
 
 | Decision | Needed by | Until he answers |
 |---|---|---|
-| DX-QUERYHOOK's shape: the hook's name, a tag component or not, the request id, the result buffer | Stage 5 | Proposed in API_PROPOSALS_2026-12.md, section 1; no code |
-| DX-GRIDQUERY: the box query's name and signature on the Grid | Stage 5 | Proposed in API_PROPOSALS_2026-12.md, section 2; the parity test and the list of gaps first; the query waits |
-| F10's leftovers: keep the emitter's `with*` chain (its leak was fixed on 12-14, 5d225769) or make it arguments; take `DecorationPool` out of `WEED` and the types (`channel`, `maxParticlesPerThread` and private decoration columns were done by DX-APIUNITS, R-2816) | Stage 6.8 | Proposed in API_PROPOSALS_2026-12.md, section 3; no code |
-| WebGPU alone? (the review's question 2) | After stage 1, with the phone's data | Both backends stay; on record against it: E-656 (WebGPU costs Predator 2.5 times WebGL's GPU cycles on the Adreno 619) |
+| DX-QUERYHOOK's shape: the hook's name, a tag component or not, the request id, the result buffer | Stage 5 | **Done**: decided under the owner's delegation and merged (DX-QUERYHOOK kept) |
+| DX-GRIDQUERY: the box query's name and signature on the Grid | Stage 5 | **Done**: decided under the owner's delegation and merged (DX-GRIDQUERY kept) |
+| F10's leftovers: keep the emitter's `with*` chain (its leak was fixed on 12-14, 5d225769) or make it arguments; take `DecorationPool` out of `WEED` and the types (`channel`, `maxParticlesPerThread` and private decoration columns were done by DX-APIUNITS, R-2816) | Stage 6.8 | **Done**: the chain stays (decided 2026-12-17, delegated), `DecorationPool` out of `WEED` and the types (2026-12-17), the mixer's inside says channel (2026-12-18); API_PROPOSALS_2026-12.md, section 3 |
+| WebGPU alone? (the review's question 2) | — | **Answered by the owner, 2026-12-19: both backends stay, the developer picks.** Closed; not asked again |
 | Code for a GPU edge that only the Radeon has | After stage 1 | Written in the map; no code (rule 7) |
 | E-657 (logic0's lists kept by the MiscWorker) if logic0 is no scene's limit | After stage 1 | Parked, his option (c) |
 | The start of stage 7 (DX-BARRIOS' final pass) and of stage 8 (the phone plan) | When he says | Not started |
@@ -469,8 +469,8 @@ or not it is an edge.
    bounded spin and then `Atomics.wait`, as `src/util/wordLock.js` does (on Windows: no wait in slices under 1 ms). It
    matters wherever there are more threads than cores. Measured: predator's and bunnyMark's capacities unchanged; a
    test that a held lock sleeps.
-2. **Question 2: WebGPU alone?** The owner's decision, from stage 1's two backends and the phone. If it is not WebGPU
-   alone, the middle route is WGSL written by hand and GLSL generated at build time (naga or tint), a plan of its own.
+2. **Question 2: WebGPU alone?** Answered by the owner on 2026-12-19: WebGL and WebGPU both stay and the developer
+   picks. Nothing to do; not asked again.
 3. **N-303's CR-39 first (the Box2D glue as an ES module, the review's question 6).** A short trial before anything
    else of F4: does Box2D's glue run as a module worker with its threads? If it does, the `src/box2d/*Impl.js` twins
    and the schemas kept by hand for the physics host go, and F4 is half its size.
