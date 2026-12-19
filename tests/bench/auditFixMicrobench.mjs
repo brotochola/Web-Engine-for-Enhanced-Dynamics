@@ -194,72 +194,6 @@ function audioPlay() {
   return row('audioPlay', timed, probe);
 }
 
-function chainScratch() {
-  const src = fs.readFileSync(path.join(repoRoot, 'src', 'box2d', 'weedjsPost.js'), 'utf8');
-  const mallocs = [];
-  let next = 256;
-  const heap = new Float32Array(4096);
-  const Module = {
-    _malloc(bytes) {
-      const ptr = next;
-      next += bytes;
-      mallocs.push(bytes);
-      return ptr;
-    },
-    _free() {},
-    get HEAPF32() {
-      return heap;
-    },
-  };
-  let api;
-  const mark = src.indexOf('// chain-scratch-start');
-  if (mark >= 0) {
-    const end = src.indexOf('// chain-scratch-end', mark);
-    const slice = src.slice(mark, end);
-    api = new Function('Module', `
-      let maxChainPoints = 0;
-      ${slice}
-      return {
-        setMax(n) { maxChainPoints = n | 0; },
-        ensure() { ensureChainVertexScratch(); },
-        base() { return chainVertexHeapFloatIndex; },
-      };
-    `)(Module);
-  } else {
-    api = new Function('Module', `
-      let maxChainPoints = 0;
-      let chainVertexHeapPointer = 0;
-      let chainVertexHeapFloatIndex = 0;
-      function ensureChainVertexScratch() {
-        if (chainVertexHeapPointer || !(maxChainPoints > 0)) return;
-        chainVertexHeapPointer = Module._malloc(maxChainPoints * 2 * 4);
-        chainVertexHeapFloatIndex = chainVertexHeapPointer >> 2;
-      }
-      return {
-        setMax(n) { maxChainPoints = n | 0; },
-        ensure() { ensureChainVertexScratch(); },
-        base() { return chainVertexHeapFloatIndex; },
-      };
-    `)(Module);
-  }
-  api.setMax(1024);
-  api.ensure();
-  const base = api.base();
-  const checksum = mallocs[0] | 0;
-  const timed = timeIt('chain scratch already sized', (n) => {
-    const view = Module.HEAPF32;
-    let acc = 0;
-    for (let i = 0; i < n; i++) {
-      api.ensure();
-      const v = i & 1023;
-      view[base + v] = v;
-      acc += view[base + v];
-    }
-    return acc;
-  }, { iterations: 1500000, silent: true });
-  return row('chainScratch', timed, checksum);
-}
-
 function freeSpan() {
   MeshGeometry.reset();
   resetMeshGeometryWarns();
@@ -486,7 +420,6 @@ function pictureUpload() {
 const CASES = [
   ['audioOneShot', audioOneShot],
   ['audioPlay', audioPlay],
-  ['chainScratch', chainScratch],
   ['freeSpan', freeSpan],
   ['textureUnion', textureUnion],
   ['locateView', locate],

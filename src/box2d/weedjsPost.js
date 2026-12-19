@@ -194,7 +194,6 @@ export function createWeedjsPost(Module) {
   let maxFixtures = 0;
   let chainViews = null;
   let maxChainPoints = 0;
-  // chain-scratch-start
   let chainVertexHeapPointer = 0;
   let chainVertexHeapFloatIndex = 0;
   let chainVertexHeapCapacity = 0;
@@ -219,7 +218,6 @@ export function createWeedjsPost(Module) {
     chainVertexHeapFloatIndex = chainVertexHeapPointer >> 2;
     chainVertexHeapCapacity = req;
   }
-  // chain-scratch-end
   // Lifetime = physics worker. Not a JS new Float32Array per fixture.
   let polygonVertexHeapPointer = 0;
   let polygonVertexHeapFloatIndex = 0;
@@ -591,7 +589,6 @@ export function createWeedjsPost(Module) {
     );
   }
 
-  // child-links-start (tests/bench/ci/raceStress.mjs copies this block for publishChildList)
   // DX-PARENT / DX-PARENTTREE: Transform.parent, entity trees of any depth, composed by physics once a frame, parents
   // before children. Any entity can be a parent: a body (its pose is Box2D's), a body-less entity (logic poses it before
   // physics steps), or another child. The child list is rebuilt from Transform.parent only when logic moves the link
@@ -1195,7 +1192,6 @@ export function createWeedjsPost(Module) {
     Atomics.store(words, LINK_LIST_COUNT, m);
     Atomics.store(words, LINK_LIST_SEQ, (seq + 2) | 0);
   }
-  // child-links-end
 
   function isFixedRotation(i) {
     return !!(views.fixedRotation && views.fixedRotation[i]);
