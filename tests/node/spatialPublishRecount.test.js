@@ -19,15 +19,11 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { decideAbab } from '../bench/runPredatorAbab.mjs';
 import { Grid } from '../../src/core/grid.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 /**
  * Stand-in for `Grid.neighborData` with Predator's geometry: a fixed stride of
@@ -135,8 +131,12 @@ test('gating the recount leaves NEIGHBOR_CHECKS exact when it is published', asy
 test('NEIGHBOR_CHECKS is not one of the A/B gate load keys', () => {
   // runPredatorAbab decides FAIL/KEPT from LOAD_KEYS. If this stat were gating a
   // verdict it would have to be un-gated, and the trade would be different.
-  const src = read('tests/bench/runPredatorAbab.mjs');
-  const list = src.slice(src.indexOf('const LOAD_KEYS'), src.indexOf('];', src.indexOf('const LOAD_KEYS')));
-  assert.ok(!list.includes('NEIGHBOR_CHECKS'), 'NEIGHBOR_CHECKS became a gating load key');
-  assert.ok(list.includes('ENTITIES_PROCESSED'), 'the gate lost its entity-count key');
+  // Pairs whose NEIGHBOR_CHECKS moved fivefold and nothing else did: the gate does not see it.
+  const side = (checks, entities = 1000) => ({ spatial_STEP_MS: 7, ENTITIES_PROCESSED: entities, NEIGHBOR_CHECKS: checks });
+  const moved = decideAbab([0, 1, 2, 3].map(() => ({ A: side(1000), B: side(5000) })), 'spatial');
+  assert.equal(moved.load.NEIGHBOR_CHECKS, undefined, 'NEIGHBOR_CHECKS became a gating load key');
+  assert.notEqual(moved.verdict, 'FAIL (load)');
+  // The entity count is one: doubled on B, it fails the sitting.
+  const more = decideAbab([0, 1, 2, 3].map(() => ({ A: side(1000), B: side(1000, 2000) })), 'spatial');
+  assert.ok(more.reasons.some((r) => r.startsWith('load ENTITIES_PROCESSED ')), 'the gate lost its entity-count key');
 });

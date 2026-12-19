@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18",
+  "updated": "2026-12-19",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -24434,7 +24434,9 @@
         "R-2950",
         "R-2959",
         "R-2960",
-        "R-2961"
+        "R-2961",
+        "R-2967",
+        "R-2968"
       ]
     },
     {
@@ -32450,6 +32452,26 @@
       ],
       "statusText": "N-695 (F4) merged 2026-12-17: kernel tables once (src/wasm/kernelTables.js, scripts/kernelHeaders.mjs) and the particle shaders' HAS_/DRAW_ constants from gpuParticleLayout.js (shaderChunks.js). Its row's next named this part, not started.",
       "next": "List the numbers the two particle shaders write by hand that gpuParticleLayout.js holds; move them into the chunk; the JS that rewrites those shader lines for variants reads the same constants; packedWordCopies.test.js checks what is left by hand."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-697",
+      "kind": "tests",
+      "area": "tests",
+      "status": "open",
+      "title": "F12's rest: 23 physics tests cut code out of weedjsPost.js and physicsHost.js by marker comments, and 5 files match the text of stress scenes and bench tools; both should run the real code",
+      "aliases": [
+        "F12 rest",
+        "slice-and-run tests",
+        "weedjsPost markers",
+        "stress scene text pins",
+        "bench tool text pins"
+      ],
+      "statusText": "Found by F12's second pass (2026-12-18, N-303's record): no test asserts on src JS text any more, but two kinds of text dependence are left. (1) Slice and run: angularAccelTorque, bodyCreateRace, bodyDirtyDrain, bodyForces, commandLife, computePoseSnapshotBound, createBodyDirect, e322AwakeReorder, jointEventsPastCap.wasm, jointLife.wasm, jointRemoveSync, kinematicBody.wasm, liquidFunHeapOnBlock, parentTreeKinematic.wasm, pausedWorldSync, physicsFrameSteps, physicsStepMidLogic, posePublish.wasm, queryWake, spawnDuringStep, syncBodyGeometryMultiShape, tickDecimationAccel and transformParent (tests/node) find about 61 cut points in src/box2d/weedjsPost.js and physicsHost.js (46 `// <name>-start`/`-end` marker comments kept in src for them, or a function's first line) and run the piece in `new Function` with stand-ins for the closure; tests/helpers/weedjsPostFunctions.mjs does the same by function name (engineFeatureCatalog, pipelineBackpressure, workloadCountsAlways). They guard the bridge's body create and despawn race, dirty drain, forces and impulses, command drain, dense pose snapshot, joint sync, revision and break ring capacity, kinematic targets, LiquidFun heap columns, parent tree, paused-world sync and query services, frame dt split, mid-logic step, pose publish, query wake, geometry sync of several shapes, tick decimation and transform parents. A renamed function or a moved marker breaks them, and the piece runs outside its closure. (2) Text of tests/bench files: engineFeatureCatalog (20 asserts: each catalogued stress scene's seed, knobs and the driver calls it makes), contactGensPack (6: the contact-drain scene's seed and listener hooks), skipCull (1: the render-queue catalog scene does not set skipCull: true), capacitySearch (1: each catalogued scene's file exports its class, by regex), ciShippedVariants (1: each kernel bench names the variant CI passes it); and devChecks (1: both webpack configs call makeDebugStubAliases). Shader text is N-691.",
+      "next": "(1) Since CR-39 weedjsPost.js is an ES module (createWeedjsPost(Module)): run each case on the physics worker as shipped (tests/helpers/physicsWorkerVm.mjs, physicsHostInNode.mjs) through the command ring and step messages, as liquidFunReadyHeap.wasm.test.js does, then drop the marker comments from src. (2) Import each stress scene's class and driver in Node where they load (or read the capacity catalog's own data) instead of matching their lines; devChecks through the webpack configs' resolve.alias objects."
     }
   ],
   "records": [
@@ -59820,6 +59842,24 @@
       "commits": [
         "8bdb473e"
       ]
+    },
+    {
+      "id": "R-2967",
+      "date": "2026-12-18",
+      "time": "14:38",
+      "timeFrom": "recorded",
+      "title": "F10 3b: the audio internals say channel, as the API does",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** F10 3b's sweep, merged 2026-12-18 (4ff19893, merge f66752ee): the audio code's internals say channel, as its public API has since R-2816 (a sound's `channel` key, `audio.channels`, `SoundManager.channel(name)`, `AudioChannel`). One mechanical commit, no behaviour change: 26 files, 501 lines in and 493 out (comments, private names and locals in soundManager.js, the mixer worklet audioMixerProcessor.js, the audio debug panel and its CSS, soundTable.js, wordLock.js, and the tests and bench tools that name them; audioSlotMicrobench's variant `buslist` is now `channellist`). No message key between the page and the worklet said bus. The guide keeps its one sentence that explains the word. The choice was API_PROPOSALS_2026-12.md 3b's recommendation A (channel everywhere), delegated by the owner on 2026-12-17; section 3b is marked done. Checked by npm run test:node and test:demos on main after the merge."
+    },
+    {
+      "id": "R-2968",
+      "date": "2026-12-19",
+      "time": "15:51",
+      "timeFrom": "recorded",
+      "title": "F12 first pass: tests on source text",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**. F12 (tests on source text, the review's item; N-690 (tests on source text become lint rules or behavioural tests) did the first pass on 2026-12-17) checked again on main 861c40a7 (2026-12-18/19), branch f12-text-tests: the last asserts on src JS text, the deletion pins and the bench tools' text pins that a call can replace are gone; what is left is filed as N-697 (F12's rest: physics tests that cut code out of the glue by markers, and text pins of stress scenes and bench tools).\n\n- Inventory (an AST scan of tests/node and demos/tests: every variable read from a src/**/*.js file, shaders and packedWordCopies left out, and every assert on it): 32 test files read a src/**/*.js file as text (31 now). 1 assert matched it (liquidFunHeapOnBlock: handleInit's lines for \"the ready message carries liquidFunHeap\"; liquidFunReadyHeap.wasm.test.js boots the shipped physics worker and reads through box2dReady's liquidFunHeap): gone. physicsHostAbort read physicsHost.js into a variable nothing used since CR-39: gone. 23 files cut code out of weedjsPost.js and physicsHost.js by 46 marker comments or a function's first line (about 61 cut points) and run it: they assert nothing on the text, filed in N-697. The other 7 run the file whole (isolationServiceWorker, box2dMemoryImport, the audio worklet's two tests) or compare or compress it as data (bundleInflate, isolationServiceWorkerArtifact, startupBundleFileMode); floatTablePrecision reads the shader strings in JS (N-691's ground, and the lint list's guard).\n- Deletion pins with no behaviour behind them, gone: Decal.getColor, bindAtlas and bindStampApply undefined (decalFacade, 1 test); the GPU queue's views without sun or stamp regions (gpuQueueLayout, 6 asserts in a loop); the pose buffer without vx (poseInterpolation, 1 assert).\n- Text of the bench tools replaced by calls: lightTimers, navCounters and spatialPublishRecount matched lines of runPredatorAbab.mjs and measureLib.mjs (8 assert statements, 3 of them in loops over keys); they now hand predatorMetrics and extractMetrics a report with the lighting or misc worker's averages and decideAbab pairs whose counts moved. Each was checked against a one-line break of the tool (a load key, a sub-timer or a collector removed, NEIGHBOR_CHECKS added as a load key): 5 of 5 failed. The other text pins of tests/bench files (engineFeatureCatalog 20, contactGensPack 6, skipCull, capacitySearch, ciShippedVariants, and devChecks' webpack line) are in N-697.\n- Lint rules: nothing left to move. workerShape.test.js no longer matches lines (the field rule is weed/fields-in-constructor since N-668, and the test checks running workers); CLAUDE.md said workerShape enforced it and now names the lint rule. Math.hypot is no-restricted-properties; CI's checks.yml runs npm run lint.\n- Suites on the branch merged with main 861c40a7 (the tree merged): npm run test:node 5 080 tests, 5 076 pass, 0 fail, 4 skipped (5 081 on main before it: decalFacade's one test went, the other edits trimmed or rewrote tests); npm run test:demos 227 of 227; npm run lint green. No src/ change, so no measure."
     }
   ],
   "leads": [
