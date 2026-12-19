@@ -9,13 +9,17 @@ import assert from 'node:assert/strict';
 
 import {
   GPU_DRAW, GPU_FLAG, GPU_FLOOR, GPU_FRAME_MS, GPU_MAX_FRAMES, GPU_REC, GPU_RECIPE, GPU_RECIPE_HAS, GPU_RECIPE_HAS_MORE,
-  GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_UNIT, GPU_RECIPE_WORDS, GPU_RECORD_FLOATS, GPU_WORD_INDEX_BITS,
+  GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_TEXELS, GPU_RECIPE_UNIT, GPU_RECIPE_WORDS, GPU_RECORD_FLOATS, GPU_WORD_INDEX_BITS,
   GPU_WORD_ROW_SHIFT,
 } from '../../src/util/gpuParticleLayout.js';
 import { gpuParticleRecords } from '../../src/util/gpuParticleRecord.js';
+import { gpuParticleGpuProgram } from '../../src/render/gpuParticleBatch.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { halfValue, particleShader } from '../helpers/gpuParticleShaderRun.mjs';
+import { shaderConstants } from '../helpers/packedWord.mjs';
+import { wgslEntry, wgslResources, wgslStruct } from '../helpers/wgslRun.mjs';
+import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
 import { evaluateGpuParticle } from '../reference/gpuParticleEval.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -257,20 +261,30 @@ for (const [name, shader] of SHADERS) {
 
 test('both shaders hold the layout\'s numbers', () => {
   for (const name of NAMES) {
-    const source = readEngineShader(name);
     // F4: the HAS_ and DRAW_ constants are the layout's, written into both shaders (shaderChunks.js gpuParticleConstants).
-    const constants = Object.fromEntries([...source.matchAll(/\b((?:HAS|DRAW)_\w+) = (\d+)u/g)].map((m) => [m[1], Number(m[2])]));
+    const constants = shaderConstants(readEngineShader(name));
     for (const [key, k] of Object.entries(GPU_DRAW)) assert.equal(constants[`DRAW_${key}`], k, `${name}: DRAW_${key}`);
     assert.equal(constants.HAS_MORE, GPU_RECIPE_HAS_MORE, name);
     for (const [key, bit] of Object.entries(HAS)) assert.equal(constants[`HAS_${key}`], bit, `${name}: HAS_${key}`);
     // N-696: the rest of the layout's numbers come in by the same chunk (packedWordCopies.test.js holds them to it).
   }
-  const glsl = readEngineShader('gpuParticle.vert.glsl');
-  assert.match(glsl, /^in vec2 aQuad;/m);
-  assert.equal(glsl.match(/^in /gm).length, 1, 'the corner is the only attribute');
+  // N-699: the corner is the only attribute; the particles are read by the instance, from the ring's words and its
+  // recipes, at the bindings the batch's program gives them (gpuParticleBatch.js gpuParticleGpuProgram), the recipe a
+  // row of GPU_RECIPE_WORDS u32 in GPU_RECIPE_TEXELS vec4.
+  assert.deepEqual(glslDeclarations(readEngineShader('gpuParticle.vert.glsl')).in, { aQuad: 'vec2' });
   const wgsl = readEngineShader('gpuParticle.wgsl');
-  assert.ok(wgsl.includes('@group(2) @binding(5) var<storage, read> uWords: array<u32>;'));
-  assert.ok(wgsl.includes('@group(2) @binding(6) var<storage, read> uRecipes: array<GpuRecipe>;'));
+  assert.deepEqual(wgslEntry(wgsl, 'mainVert').inputs, { aQuad: { at: 0, type: 'vec2<f32>' }, instance: { at: 'instance_index', type: 'u32' } });
+  const resources = wgslResources(wgsl);
+  const layout = gpuParticleGpuProgram({ from: (program) => program }, wgsl, 'mainFrag', 'layout').layout;
+  layout.forEach((names, group) => {
+    for (const [name, binding] of Object.entries(names)) assert.equal(resources[name]?.at, `${group}:${binding}`, `${name}: the batch's binding`);
+  });
+  assert.deepEqual(resources.uWords, { at: '2:5', type: 'array<u32>', access: 'read' });
+  assert.deepEqual(resources.uRecipes, { at: '2:6', type: 'array<GpuRecipe>', access: 'read' });
+  const recipe = Object.values(wgslStruct(wgsl, 'GpuRecipe'));
+  assert.equal(recipe.length, GPU_RECIPE_TEXELS);
+  recipe.forEach((field, k) => assert.deepEqual([field.offset, field.size, field.type], [16 * k, 16, 'vec4<u32>']));
+  assert.equal(GPU_RECIPE_WORDS, 4 * GPU_RECIPE_TEXELS);
 });
 
 // --------------------------------------------------------------------------------------------------------------------
