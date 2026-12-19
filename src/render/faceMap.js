@@ -27,7 +27,10 @@ import { WEED_UV_GLSL } from './shaderChunks.js';
 
 /** The face map texel's height steps a px (15 bits: 4 095 px). */
 const FACE_Z_UNITS = 8;
-/** N-271: a face row's codes reach the GPU as code / FACE_CODE_SCALE in its tile offsets: exact in a float32 to 2^24. */
+/**
+ * N-271: a face row's codes reach the GPU as code / FACE_CODE_SCALE in its tile offsets: exact in a float32 to 2^24. The
+ * shaders read offset · FACE_CODE_SCALE as it is (N-698: + 0.5 before the cast rounds an odd code past 2^23 one up).
+ */
 export const FACE_CODE_SCALE = 65536;
 /** N-271: the normal's octahedral u and v in a face row, 12 bits each: FACE_OCT_MID + FACE_OCT_HALF · u. */
 export const FACE_OCT_MID = 2047;
@@ -80,7 +83,7 @@ const IDS_COVER_MIN = 128;
  * render's (its frame's base a contact: `render`). N-510: its alpha is how much of the texel the sprite covers (`cover`).
  */
 const IDS_TEXEL_GLSL = `vec4 idsTexel(vec2 gbuf, bool isRender, float cover) {
-  uint word = uint(gbuf.x + 0.5);
+  uint word = uint(gbuf.x);
   uint low = word & 65535u;
   // N-185: the id, entity + 1: the word's low part (1..65535) and y's high part (gbufWord.js gbufIdHigh, y over 256).
   uint id = low != 0u ? low + uint(gbuf.y * (1.0 / 256.0)) * 65535u : 0u;
@@ -94,7 +97,7 @@ const IDS_TEXEL_GLSL = `vec4 idsTexel(vec2 gbuf, bool isRender, float cover) {
  * or its sheet's (the maps table's mark, its instance's vMapsWin); 0 for any other.
  */
 const UNSHADED_OF_GLSL = `float unshadedOf(vec2 gbuf) {
-  return ((uint(gbuf.x + 0.5) >> 21u) & 1u) != 0u || twinUnshaded(vMapsWin) ? 1.0 : 0.0;
+  return ((uint(gbuf.x) >> 21u) & 1u) != 0u || twinUnshaded(vMapsWin) ? 1.0 : 0.0;
 }`;
 
 /**
@@ -183,7 +186,7 @@ void main() {
  * target, so the mask fills the unshaded instances' quads alone. E-400: as soon as its texture is known, first thing in
  * the vertex after it (most of the batch: the rest of its work is not done).
  */
-const UNSHADED_MASK_CUT_GLSL = `  if (((uint(aInstGbuf.x + 0.5) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(int(aInstTexId + 0.5)))) {
+const UNSHADED_MASK_CUT_GLSL = `  if (((uint(aInstGbuf.x) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(int(aInstTexId + 0.5)))) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
@@ -310,7 +313,7 @@ ${FOOT_SORT_GLSL}${GBUF_LIFT_GLSL}  {
       end,
       end +
         gbufOut +
-        `  uint faceCode = uint(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
+        `  uint faceCode = uint(aInstTileOff.x * ${FACE_CODE_SCALE}.0);
   vFaceOct = vec2(0.0);
   vFaceZ = 0.0;
   // N-194: a sprite drawn at a scale stands that much taller, so its twin's heights (frame px) scale with it.
@@ -331,7 +334,7 @@ ${FOOT_SORT_GLSL}${GBUF_LIFT_GLSL}  {
     float faceSlope = faceN.z + faceN.y * uFaceSpace.x / uFaceSpace.y;
     float faceDz = abs(faceSlope) > 0.02 ? -(faceN.x * faceD.x + faceN.y * faceD.y / uFaceSpace.y) / faceSlope : 0.0;
     // DX-FACEDEPTH: the height code's low bits; innerZ is in its top ones.
-    uint faceHeight = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+    uint faceHeight = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0);
     vFaceZ = float(faceHeight & ${FACE_Z_HEIGHT_MAX_CODE}u) / ${FACE_ROW_Z_UNITS}.0 + faceDz;
   }
 `,
@@ -366,7 +369,7 @@ ${gbuf ? faceIdsEntryWgsl() : ''}`;
 const faceIdsEntryWgsl = () => `
 // DX-UNSHADED: 1 for an unshaded pixel (faceMap.js UNSHADED_OF_GLSL), 0 for any other.
 fn unshadedOf(gbuf: vec2<f32>, win: vec4<f32>) -> f32 {
-  return select(0.0, 1.0, ((u32(gbuf.x + 0.5) >> 21u) & 1u) != 0u || twinUnshaded(win));
+  return select(0.0, 1.0, ((u32(gbuf.x) >> 21u) & 1u) != 0u || twinUnshaded(win));
 }
 ${FACE_IDS_ENTRY_WGSL}
 // DX-UNSHADED (faceUnshadedFragment): an unshaded pixel's colour, any other black with its alpha.
@@ -388,7 +391,7 @@ fn mainFragUnshadedMask(in: VertexOut) -> @location(0) vec4<f32> {
 const FACE_IDS_ENTRY_WGSL = `
 // DX-GBUF: the ids map's texel of a word (faceMap.js IDS_TEXEL_GLSL).
 fn idsTexel(gbuf: vec2<f32>, isRender: bool, cover: f32) -> vec4<f32> {
-  let word = u32(gbuf.x + 0.5);
+  let word = u32(gbuf.x);
   let low = word & 65535u;
   // N-185: the id, entity + 1: the word's low part and y's high part (faceMap.js IDS_TEXEL_GLSL).
   let id = select(0u, low + u32(gbuf.y * (1.0 / 256.0)) * 65535u, low != 0u);
@@ -457,7 +460,7 @@ ${GBUF_LIFT_WGSL}  if (tid >= 0 && tid < lutPerRow * i32(lutSize.y)) {
     out,
     '  out.vPlace = weedPlace(out.vLocal, out.vWorld, aInstTileInv, aInstTileOff);\n',
     gbufOut +
-      `  let faceCode = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
+      `  let faceCode = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0);
   out.vFaceOct = vec2<f32>(0.0);
   out.vFaceZ = 0.0;
   // N-194: a scaled sprite's twin heights scale with it (faceMapVertex).
@@ -481,7 +484,7 @@ ${GBUF_LIFT_WGSL}  if (tid >= 0 && tid < lutPerRow * i32(lutSize.y)) {
       faceDz = -(faceN.x * faceD.x + faceN.y * faceD.y / uniforms.uFaceSpace.y) / faceSlope;
     }
     // DX-FACEDEPTH: the height code's low bits (faceMapVertex).
-    let faceHeight = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+    let faceHeight = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0);
     out.vFaceZ = f32(faceHeight & ${FACE_Z_HEIGHT_MAX_CODE}u) / ${FACE_ROW_Z_UNITS}.0 + faceDz;
   }
 `,
@@ -490,7 +493,7 @@ ${GBUF_LIFT_WGSL}  if (tid >= 0 && tid < lutPerRow * i32(lutSize.y)) {
 }
 
 /** E-457: UNSHADED_MASK_CUT_GLSL in WGSL (faceVertexWgsl's unshadedMask), right after its tid (E-400). */
-const UNSHADED_MASK_CUT_WGSL = `  if (((u32(aInstGbuf.x + 0.5) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(tid))) {
+const UNSHADED_MASK_CUT_WGSL = `  if (((u32(aInstGbuf.x) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(tid))) {
     var weedMaskOff: VertexOut;
     weedMaskOff.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return weedMaskOff;
@@ -522,10 +525,10 @@ fn faceHeightNormal(c: vec2<i32>, z: f32) -> vec3<f32> {
  */
 const FOOT_SORT_GLSL = `  // N-482, N-505: a row with a painter's foot code stands on it (faceMap.js FOOT_SORT_GLSL).
   if (aInstGbuf.z <= -1.0e29) {
-    uint sortFoot = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+    uint sortFoot = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0);
     if (sortFoot != 0u && aInstTileOff.x == 0.0 && aInstTileInv == vec2(0.0)) {
       vFootY = aInstXY.y + (float(sortFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
-    } else if ((uint(aInstGbuf.x + 0.5) & 65535u) == 0u) {
+    } else if ((uint(aInstGbuf.x) & 65535u) == 0u) {
       vFootY = aInstXY.y;
     }
   }
@@ -542,10 +545,10 @@ export const GBUF_LIFT_WGSL = '  out.vRenderLift = vec2<f32>(0.0);\n';
 /** FOOT_SORT_GLSL in WGSL. */
 const FOOT_SORT_WGSL = `  // N-482, N-505: a row with a painter's foot code stands on it (faceMap.js FOOT_SORT_GLSL).
   if (aInstGbuf.z <= -1.0e29) {
-    let sortFoot = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+    let sortFoot = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0);
     if (sortFoot != 0u && aInstTileOff.x == 0.0 && all(aInstTileInv == vec2<f32>(0.0))) {
       out.vFootY = aInstXY.y + (f32(sortFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
-    } else if ((u32(aInstGbuf.x + 0.5) & 65535u) == 0u) {
+    } else if ((u32(aInstGbuf.x) & 65535u) == 0u) {
       out.vFootY = aInstXY.y;
     }
   }
@@ -574,7 +577,7 @@ export function faceFunctionsWgsl({ gbuf = false, unshaded = false, floorCover =
   const cover = floorCover ? `vec4<f32>(0.0, ${FACE_COVER_CODE}.0 / 255.0, 0.0, 0.0)` : 'vec4<f32>(0.0)';
   const gbufBlock = gbuf
     ? `  // DX-GBUF (plan §5.4): an entity's sprite as its normals and surface say (faceMap.frag.glsl's GBUF block).
-  let word = u32(in.vGbuf.x + 0.5);
+  let word = u32(in.vGbuf.x);
 ${unshaded ? '  // DX-UNSHADED: an unshaded entity writes nothing here.\n  if (((word >> 21u) & 1u) != 0u) { discard; }\n' : ''}  if (noFace && (word & 65535u) != 0u) {
     let flags = (word >> 16u) & 63u;
     let normals = flags & 3u;

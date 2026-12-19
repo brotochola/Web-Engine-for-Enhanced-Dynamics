@@ -296,7 +296,7 @@ test('the height scale of the shaders is the encoder\'s', () => {
   // N-271: a face's code reaches the vertex as code / 65536 in a float32 (gpuPack.c TILE_OFF_SCALE), which it reads back
   // whole; its height is the low 21 bits in 1/64 px, innerZ above them. At the face's own position (where its plane adds
   // nothing), plain and indexed. (The GLSL vertex's lines take the same constants of faceMap.js.)
-  // (Codes of 2^23 and up, innerZ 4 to 7: the todo test after this one.)
+  // (Codes of 2^23 and up, innerZ 4 to 7: the test after this one, N-698.)
   const plain = faceMapWgsl(shader('instancedSprite.wgsl'));
   const indexed = spriteIndexedWgsl(plain);
   for (const [z, k] of [[100, 0], [100, 5], [0.015625, 3], [32767.984375, 3], [3.2, 1]]) {
@@ -349,15 +349,20 @@ test('the height scale of the shaders is the encoder\'s', () => {
   assert.equal(own(withWords, { ...entity, vMapsWin: win(MAPS_TWIN | MAPS_HEIGHTS) }), 25, 'its heights, with words');
 });
 
-// N-691 found, open: the vertex reads a face's code as u32(offset * 65536.0 + 0.5) in f32, where a whole number of 2^23
-// and up plus 0.5 rounds to the even one: an odd code (innerZ 4 to 7) reads one over, 1/64 px high, and the highest
-// (32 767.98 px at innerZ 7) wraps to height 0. The GPU rounds as the run does.
-test('a face code of 2^23 and up comes back whole (innerZ 4 to 7)', { todo: 'N-691: f32 rounds code + 0.5 to even' }, () => {
+// N-698 (found by N-691's run): a face's code of 2^23 and up (innerZ 4 to 7) is read as the whole number its float32
+// holds. It was read u32(offset * 65536.0 + 0.5), where f32 rounds an odd code plus 0.5 to the even one above: 1/64 px
+// high, and the highest (32 767.98 px at innerZ 7) wrapped to height 0. The GPU rounds as the run does.
+test('a face code of 2^23 and up comes back whole (innerZ 4 to 7)', () => {
   const plain = faceMapWgsl(shader('instancedSprite.wgsl'));
-  for (const [z, k] of [[0.015625, 7], [32767.984375, 7], [3.203125, 4]]) {
+  const indexed = spriteIndexedWgsl(plain);
+  // 2^23 + 1, odd codes at innerZ 4 and 7, and the top one (2^24 - 1).
+  for (const [z, k] of [[0.015625, 4], [0.015625, 7], [32767.984375, 7], [3.203125, 4]]) {
     const { vFaceZ } = faceHeightRead(plain, z, k);
-    assert.ok(Math.abs(vFaceZ - z) <= 1 / 128, `${z}, ${k}: ${vFaceZ}`);
+    assert.equal(vFaceZ, z, `plain ${z}, ${k}`);
+    assert.equal(faceHeightRead(indexed, z, k).vFaceZ, z, `indexed ${z}, ${k}`);
   }
+  assert.equal(encodeFaceHeight(0.015625, 4), 2 ** 23 + 1);
+  assert.equal(encodeFaceHeight(32767.984375, 7), 2 ** 24 - 1);
 });
 
 test('a decoration spawned with a face holds it, and its slot does not hand it to the next one', () => {
@@ -531,7 +536,7 @@ test('the G-buffer in one pass (MRT) writes the face texel at location 0 and the
   }
   // The ids texel (idsTexel): the entity's id, entity + 1 (N-185: past 65 535 its high part in B's bits 1-4), and its
   // self-shadow (FACE_IDS_SELF: its word's on, or the asset's way on a render), the same in both languages (the GLSL as JS).
-  // (A word of selfShadow 'off' whose id is even: the todo test after this one.)
+  // (Words of selfShadow 'off', 2^23 and up: the test after this one, N-698.)
   for (const [entity, self, isRender, cover] of [[4, 0, false, 0.75], [4, 0, true, 0.25], [70000, 1, false, 1], [-1, 1, true, 0.625], [301, 2, true, 1]]) {
     const { wgsl: w, glsl: g, want } = idsTexels(entity, self, isRender, cover);
     assert.deepEqual(w, want, `entity ${entity}, selfShadow ${self}, render ${isRender}: WGSL`);
@@ -556,13 +561,17 @@ function idsTexels(entity, self, isRender, cover) {
   };
 }
 
-// N-691 found, open: the words are read as u32(x + 0.5) in f32, and a word of selfShadow 'off' (bit 23) is 2^23 and up,
-// where x + 0.5 rounds to the even whole number: an odd word reads one over, so an entity whose id is odd (its word's low
-// part) is named as the next one in the ids map, and its own shadow is no longer its own. The GPU rounds as the run does
-// (the GLSL's JS run, in doubles, does not show it).
-test('an entity whose selfShadow is off keeps its id in the ids map', { todo: 'N-691: f32 rounds word + 0.5 to even' }, () => {
-  const { wgsl, want } = idsTexels(300, 2, true, 1);
-  assert.deepEqual(wgsl, want);
+// N-698 (found by N-691's run): a word of selfShadow 'off' (bit 23) is 2^23 and up, and is read as the whole number its
+// float32 holds. It was read u32(x + 0.5), where f32 rounds an odd word plus 0.5 to the even one above: an entity whose
+// id (its word's low part) is odd was named as the next one in the ids map, and its own shadow was no longer its own. The
+// GPU rounds as the run does (the GLSL's JS run, in doubles, does not show it: wholeNumberReads.test.js holds its reads).
+test('an entity whose selfShadow is off keeps its id in the ids map', () => {
+  // Words 2^23 + 301, 2^23 + 1 and 2^23 + 65535 (the last low part), on a render and not.
+  for (const [entity, isRender] of [[300, true], [0, false], [65534, true], [70000, false]]) {
+    const { wgsl, glsl, want } = idsTexels(entity, 2, isRender, 1);
+    assert.deepEqual(wgsl, want, `entity ${entity}: WGSL`);
+    assert.deepEqual(glsl, want, `entity ${entity}: GLSL`);
+  }
 });
 
 // E-457: the unshaded mask draws only the instances that can be unshaded (their word's unshaded bit, or their frame's sheet's

@@ -178,7 +178,7 @@ const VOLUME_LAMP_BODY_GLSL = `  vec3 dqx = dFdx(vLampP);
   gl_FragDepth = depth;
   // N-211: the point's place along its lamp's ray (tests/reference/lightMapsJs.mjs lampRayDepth), not its height.
   float h = 1.0 / (1.0 + t);
-  int id = int(vSunId + 0.5);
+  int id = int(vSunId);
   finalColor = vec4(h, 1.0, float(id >> 8) / 255.0, float(id & 255) / 255.0);`;
 
 /**
