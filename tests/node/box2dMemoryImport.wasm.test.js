@@ -1,6 +1,6 @@
 /**
  * The shipped Box2D build takes its memory from the engine (BM-5, docs/internal/BOX2D_MEMORY_PLAN.md):
- * the module imports a shared memory of 256 to 32768 pages; the physics host (physicsHost.js, its bm6-memory block)
+ * the module imports a shared memory of 256 to 32768 pages; the physics host (physicsHost.js, at its start)
  * creates it from the physics worker's name with initial === maximum, so it never grows, and hands it to the glue
  * (Module.wasmMemory, a build with -sIMPORTED_MEMORY). Not a speed claim.
  */

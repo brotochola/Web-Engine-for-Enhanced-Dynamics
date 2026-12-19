@@ -1,13 +1,12 @@
 /**
  * E-322: physics.awakeReorderInterval reaches Box2D's world. Every that many steps, at the start of the step, Box2D puts
  * its awake bodies back in body id order and its contacts in body order (b2World_SetAwakeReorderInterval, exported as
- * world_set_awake_reorder_interval). These run the shipped module, physicsApi.js, the physics host's config update
- * (physicsHost.js applyPhysicsConfig) and weedjsPost.js's weedjsApplyConfig as shipped. The reorder shows in the
- * moved list, which Box2D writes in its awake order.
+ * world_set_awake_reorder_interval). These run the shipped module and physicsApi.js, and the physics worker booted whole
+ * (physicsWorkerVm.mjs: the host's init and config update, its bridge weedjsPost.js, on the shipped module). The reorder
+ * shows in the moved list, which Box2D writes in its awake order.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { bootPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
 import { validatePhysicsConfig, PHYSICS_SIM_DEFAULTS } from '../../src/box2d/physicsConfig.js';
@@ -15,20 +14,6 @@ import { PHYSICS_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createPhysicsApi } from '../../src/box2d/physicsApi.js';
 
 const BODY_DYNAMIC = 1;
-const hostSource = readFileSync(new URL('../../src/box2d/physicsHost.js', import.meta.url), 'utf8');
-const postSource = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-
-/** The source of `function <name>(...) { ... }` in a shipped file, braces matched. */
-function functionSource(source, name) {
-  const start = source.indexOf(`function ${name}(`);
-  assert.ok(start >= 0, `${name} is missing`);
-  let depth = 0;
-  for (let i = source.indexOf('{', start); i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1);
-  }
-  throw new Error(`${name} has no end`);
-}
 
 test('physics.awakeReorderInterval defaults to 30 and takes whole steps of 1 or more', () => {
   assert.equal(PHYSICS_SIM_DEFAULTS.awakeReorderInterval, 30);
@@ -89,29 +74,17 @@ test('PhysicsWorld.setAwakeReorderInterval reaches the world: the bodies come ba
   assert.deepEqual(step(), [0, 1, 10, 3, 4, 5, 6, 7, 8, 9]);
 });
 
-test('a config update reaches the world: applyPhysicsConfig, then weedjsApplyConfig, as shipped', () => {
-  const calls = [];
-  const fakeWorld = {
-    setAwakeReorderInterval: (steps) => calls.push(steps),
-    enableSleeping() {},
-    setHitEventThreshold() {},
-  };
-  const weedjsApplyConfig = new Function(
-    'world',
-    `let sleepingEnabled = true, hostSubSteps = 4, hostEntityCount = 0, publishContactRing = true;
-    ${functionSource(postSource, 'weedjsApplyConfig')}
-    return weedjsApplyConfig;`,
-  )(fakeWorld);
-  const state = { config: { physics: {} }, settings: null, box2dReady: true, sleepingEnabled: true };
-  const applyPhysicsConfig = new Function(
-    'state', 'validatePhysicsConfig', 'PHYSICS_DEFAULTS', 'post',
-    `${functionSource(hostSource, 'applyPhysicsConfig')}\nreturn applyPhysicsConfig;`,
-  )(state, validatePhysicsConfig, PHYSICS_SIM_DEFAULTS, { weedjsApplyConfig });
-
-  applyPhysicsConfig({ awakeReorderInterval: 30 });
-  applyPhysicsConfig({ subStepCount: 2 });
-  applyPhysicsConfig({ awakeReorderInterval: 0 });
-  assert.deepEqual(calls, [30, 30, 0]);
+test('a config update reaches the world: the physics host forwards physics.awakeReorderInterval to Box2D', () => {
+  // The physics worker booted whole (physicsHost.js's updatePhysicsConfig, then weedjsPost.js's weedjsApplyConfig, on the
+  // shipped module): every update sends the setting it holds, one without the key the one it had.
+  const worker = bootPhysicsWorker();
+  const since = worker.wasmCalls.length;
+  for (const config of [{ awakeReorderInterval: 30 }, { subStepCount: 2 }, { awakeReorderInterval: 0 }]) {
+    worker.send({ msg: 'updatePhysicsConfig', config });
+  }
+  const sent = worker.wasmCalls.slice(since).filter(([name]) => name === 'world_set_awake_reorder_interval');
+  assert.deepEqual(sent.map(([, , steps]) => steps), [30, 30, 0]);
+  assert.equal(new Set(sent.map(([, world]) => world)).size, 1, 'to the one world');
 });
 
 test('the world starts with the scene\'s interval: the host sends it in WEEDJS_INIT and handleInit sets it', () => {
