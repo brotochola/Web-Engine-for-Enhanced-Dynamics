@@ -54,13 +54,13 @@ test('E-259: the first upload allocates the texture; the next ones write it in p
   const { gl, source, updates } = rig(px);
   const data = new Float32Array(256 * 3 * 4).fill(0.5);
 
-  px._uploadRgba32FloatGl(source, data, 256, 3);
+  px.gpuRecording.uploadRgba32FloatGl(source, data, 256, 3);
   assert.equal(updates(), 1, 'the first upload goes through the source');
   assert.equal(names(gl.calls).filter((n) => n === 'texImage2D').length, 1);
   assert.equal(names(gl.calls).filter((n) => n === 'texParameteri').length, 4);
 
   gl.calls.length = 0;
-  for (let f = 0; f < 3; f++) px._uploadRgba32FloatGl(source, data, 256, 3);
+  for (let f = 0; f < 3; f++) px.gpuRecording.uploadRgba32FloatGl(source, data, 256, 3);
   assert.equal(updates(), 1, 'no source.update after the first');
   const n = names(gl.calls);
   assert.equal(n.filter((x) => x === 'texImage2D').length, 0, 'no reallocation');
@@ -80,13 +80,13 @@ test('E-259: the first upload allocates the texture; the next ones write it in p
 test('E-259: a new size, or a texture Pixi made again, is allocated again', async () => {
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
   const { gl, source, glSources, updates } = rig(px);
-  px._uploadRgba32FloatGl(source, new Float32Array(64 * 3 * 4), 64, 3);
+  px.gpuRecording.uploadRgba32FloatGl(source, new Float32Array(64 * 3 * 4), 64, 3);
   gl.calls.length = 0;
-  px._uploadRgba32FloatGl(source, new Float32Array(128 * 3 * 4), 128, 3);
+  px.gpuRecording.uploadRgba32FloatGl(source, new Float32Array(128 * 3 * 4), 128, 3);
   assert.equal(names(gl.calls).filter((n) => n === 'texImage2D').length, 1, 'the size changed');
   gl.calls.length = 0;
   glSources.set(source, { texture: { id: 'after a context restore' }, target: gl.TEXTURE_2D });
-  px._uploadRgba32FloatGl(source, new Float32Array(128 * 3 * 4), 128, 3);
+  px.gpuRecording.uploadRgba32FloatGl(source, new Float32Array(128 * 3 * 4), 128, 3);
   assert.equal(names(gl.calls).filter((n) => n === 'texImage2D').length, 1, 'Pixi holds another texture');
   assert.equal(updates(), 3);
 });

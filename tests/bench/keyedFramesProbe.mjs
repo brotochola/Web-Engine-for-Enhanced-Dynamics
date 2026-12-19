@@ -92,7 +92,7 @@ try {
             // Its last frame expanded piece roots on the GPU (a layer's roots left to it by pre-render's emit).
             rootsOnGpu: f.keyedStatics ? f.keyedStatics.pack.pieces === true : null,
           })),
-          scatterGpu: px._staticsScatterGpu !== null && px._staticsScatterGpu !== undefined,
+          scatterGpu: px.gpuRecording._scatterGpu !== null,
           statics: (() => {
             // WebGL: the statics texture read back (a framebuffer over it), each drawn instance's key's scale words: a
             // row the scatter never filled reads zeros, and its sprite draws at scale 0.

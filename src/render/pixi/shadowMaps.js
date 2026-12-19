@@ -158,7 +158,7 @@ export class PixiShadowMaps {
       atlasSource: this.worker.assets.resolveAtlasSource(),
       lutSource: this.worker.assets.texLutSource,
       useWebGpu: this.worker._useWebGpu,
-      arena: this.worker._batchArena(casterCap * GPU_KEYED_STAMP_FLOATS),
+      arena: this.worker.layerBatches.arena(casterCap * GPU_KEYED_STAMP_FLOATS),
     });
     debugWorkerLog(`PIXI WORKER: shadow maps' casters (${casterCap})`);
   }

@@ -183,7 +183,7 @@ test('GLSL twins keep PMA rgb * instance alpha; no tex.a re-multiply', () => {
 test('the texture LUT is an RGBA32F texture the engine uploads itself, and every batch is pointed at it', async () => {
   const px = await pixi();
   const uploads = [];
-  px.uploadRgba32Float = (source, data, width, height, label) => {
+  px.gpuRecording.uploadRgba32Float = (source, data, width, height, label) => {
     uploads.push({ source, data, width, height, label });
     return true;
   };
@@ -205,7 +205,7 @@ test('the texture LUT is an RGBA32F texture the engine uploads itself, and every
   px.entitiesBatch = target('entities');
   px.entitiesGlowBatch = target('glow');
   px.customLayers.list = [{ batch: target('layer'), fillBatch: target('fill'), uvFillBatch: null }];
-  px._bindLutToBatches();
+  px.layerBatches.bindLut();
   assert.deepEqual(bound, [['entities', lut], ['glow', lut], ['layer', lut], ['fill', lut]]);
 });
 

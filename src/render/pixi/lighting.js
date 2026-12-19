@@ -949,7 +949,7 @@ export class PixiLighting {
     const source = this.lightDataSource;
     const data = this.lightDataFloats;
     if (!source || !data) return false;
-    return this.worker.uploadRgba32Float(source, data, this.worker.maxLights, LIGHT_DATA_TEX_HEIGHT, 'weed-light-data', columns);
+    return this.worker.gpuRecording.uploadRgba32Float(source, data, this.worker.maxLights, LIGHT_DATA_TEX_HEIGHT, 'weed-light-data', columns);
   }
 
   /**
@@ -1348,7 +1348,7 @@ export class PixiLighting {
     const source = this.wallRowsSource;
     const width = this.wallRowTexels;
     const height = lamps.length;
-    this.worker.uploadRgba32Float(source, dst, width, height, 'weed-wall-rows', usedTexels, count);
+    this.worker.gpuRecording.uploadRgba32Float(source, dst, width, height, 'weed-wall-rows', usedTexels, count);
   }
 
   /** DX-FACES: the face map's texture, nearest (its texels are codes), at the light pass's size. */

@@ -93,13 +93,13 @@ async function initPixi(s, bindEntitiesPainter = false) {
   px.pixiApp = { stage: { addChild() {}, sortChildren() {} }, renderer: null };
   px._renderQueueMemory = m.memory;
   // The statics' and poses' GPU writes (a device's compute pass and writeBuffer): none needed here.
-  px._scatterStaticsGpu = () => {};
-  px._writeRangeGpu = () => {};
-  px._writeBlocksGpu = () => {};
-  px._scatterPosesGpu = () => {};
+  px.gpuRecording.scatterStaticsGpu = () => {};
+  px.gpuRecording.writeRangeGpu = () => {};
+  px.gpuRecording.writeBlocksGpu = () => {};
+  px.gpuRecording.scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
   if (bindEntitiesPainter) await px._bindPainterRadix({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   await quietly(() => px.customLayers.initialize({
     config: s.config,
     layerData: Layer.getSerializableData(),
@@ -161,7 +161,7 @@ for (const [label, bindEntitiesPainter, sortSprites] of [
       assert.deepEqual(got, want, `frame ${f}: the order`);
     }
 
-    // The layer's upload takes the kernel's order (Pixi's custom-layer path, _uploadSortedSprites).
+    // The layer's upload takes the kernel's order (Pixi's custom-layer path, PixiLayerBatches.uploadSorted).
     let calls = 0;
     const kernel = cl.painter.kernel;
     const wrapped = { ...kernel };
@@ -202,7 +202,7 @@ for (const [label, bindEntitiesPainter, sortSprites] of [
     opts.cameraX = 0;
     opts.cameraY = 0;
     opts.resolution = 1;
-    const drawn = px._uploadSortedSprites(cl.batch, q, opts, cl.painter, cl.sortKeyU32, null, n);
+    const drawn = px.layerBatches.uploadSorted(cl.batch, q, opts, cl.painter, cl.sortKeyU32, null, n);
     assert.equal(drawn, n, 'every row drawn');
     assert.ok(calls > 0, 'the kernel ordered them');
     assert.equal(opts.indices, cl.painter.order, 'in the kernel\'s order');

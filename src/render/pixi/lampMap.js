@@ -290,7 +290,7 @@ export class PixiLampMap {
       this._pointTilePrograms();
       if (old) old.destroy();
     }
-    this.worker.uploadRgba32Float(this.tileSource, this.tileData, width, LAMP_TILE_ROWS, 'weed-lamp-tiles');
+    this.worker.gpuRecording.uploadRgba32Float(this.tileSource, this.tileData, width, LAMP_TILE_ROWS, 'weed-lamp-tiles');
   }
 
   /**

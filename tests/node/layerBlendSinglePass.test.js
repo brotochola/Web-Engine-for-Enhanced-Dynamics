@@ -100,12 +100,12 @@ async function initPixi(s) {
   px.pixiApp = { stage: { addChild() {}, sortChildren() {} }, renderer: null };
   px._renderQueueMemory = m.memory;
   // The statics' and poses' GPU writes (a device's compute pass and writeBuffer): none needed here.
-  px._scatterStaticsGpu = () => {};
-  px._writeRangeGpu = () => {};
-  px._writeBlocksGpu = () => {};
-  px._scatterPosesGpu = () => {};
+  px.gpuRecording.scatterStaticsGpu = () => {};
+  px.gpuRecording.writeRangeGpu = () => {};
+  px.gpuRecording.writeBlocksGpu = () => {};
+  px.gpuRecording.scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
-  px.createEntitiesInstancedBatch(64);
+  px.layerBatches.createEntities(64);
   await quietly(() => px.customLayers.initialize({
     config: s.config,
     layerData: Layer.getSerializableData(),

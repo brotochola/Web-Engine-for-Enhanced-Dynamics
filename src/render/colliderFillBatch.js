@@ -1242,7 +1242,7 @@ export class FillBatchBase {
   /** @param {{ updateBuffer: (buffer: object) => unknown }|null} bufferSystem the renderer's: see _send */
   constructor(bufferSystem) {
     this._bufferSystem = bufferSystem;
-    // 'external' on both backends: the pose table goes up through the worker's uploadRgba32Float.
+    // 'external' on both backends: the pose table goes up through the worker's gpuRecording.uploadRgba32Float.
     this._poseSource = rgba32FloatSource(new Float32Array(4), 1, 1, true);
     this.poseTable = new Float32Array(256 * 4);
     // uploadPoseTable's state, declared here: written first at the first upload, it reshaped the batch mid-run (N-32).

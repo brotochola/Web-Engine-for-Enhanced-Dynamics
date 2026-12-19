@@ -34,7 +34,7 @@ test('a copy taller than the GPU binds is a load error, on WebGL and on WebGPU',
 test('the copy holds a parent row for every entity', async () => {
   const px = await renderer(true, 1 << 20);
   // No device in Node: a buffer write goes nowhere.
-  px._writeRangeGpu = () => {};
+  px.gpuRecording.writeRangeGpu = () => {};
   const copy = px._decorationCopy();
   assert.equal(copy.entities, ENTITIES);
   assert.equal(copy.texRows, decorationCopyTexRows(0, ENTITIES));

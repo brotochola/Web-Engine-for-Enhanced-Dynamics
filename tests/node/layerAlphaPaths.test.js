@@ -31,7 +31,7 @@ async function opaqueAllowedAt(alpha) {
   px._gpuQueueRead = null;
   px._opaqueOn = true;
   px.screenLayers.shown = () => false;
-  px._refusePackedFrame = () => 0;
+  px.keyedFrames.refusePackedFrame = () => 0;
   px.entitiesGlowBatch = null;
   px._entitiesRoot = { alpha };
   px.entitiesBatch = {
@@ -39,7 +39,7 @@ async function opaqueAllowedAt(alpha) {
     opaque: { setAllowed: (on) => allowed.push(on), setView() {} },
     hide() {},
   };
-  px.updateSpritesFromRenderQueue();
+  px.keyedFrames.updateSpritesFromRenderQueue();
   return allowed;
 }
 

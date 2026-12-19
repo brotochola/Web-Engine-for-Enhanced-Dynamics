@@ -105,7 +105,7 @@ async function bindPixi(px, s) {
     createGpuQueueViews(m.buffer, caps, m.layout.gpuAByte),
     createGpuQueueViews(m.buffer, caps, m.layout.gpuBByte),
   ];
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   for (const buf of [...px.entitiesBatch.ring.rows, ...px.entitiesBatch.ring.slots]) buf.update = () => {};
 }
 
@@ -157,7 +157,7 @@ test('a frame outside the handshake, half written or complete, keeps the last co
     px.lastReadFrame = 0;
     halfWritten(0, 300);
     px._setReadBuffer(0);
-    px.updateSpritesFromRenderQueue();
+    px.keyedFrames.updateSpritesFromRenderQueue();
     assert.equal(px.visibleEntityCount, 0, 'before the first frame: nothing drawn');
     assert.equal(batch.mesh.visible, false);
 
@@ -173,14 +173,14 @@ test('a frame outside the handshake, half written or complete, keeps the last co
 
     px._newQueueThisFrame = 0;
     halfWritten(1, 310);
-    px.updateSpritesFromRenderQueue();
+    px.keyedFrames.updateSpritesFromRenderQueue();
     assert.equal(px.visibleEntityCount, 300, 'a resume: the last committed rows stay');
     assert.equal(batch.mesh.visible, true);
     assert.deepEqual(Float32Array.from(batch.data.subarray(0, 300 * 4)), rows);
 
     // N-76: pre-render writing its next frame there, whose header already reads complete, is not committed either.
     writeGpuFrame(px, 1, 310, true, 5, 2);
-    px.updateSpritesFromRenderQueue();
+    px.keyedFrames.updateSpritesFromRenderQueue();
     assert.equal(px.visibleEntityCount, 300, 'a frame Pixi did not take, complete or not, is not committed');
     assert.deepEqual(Float32Array.from(batch.data.subarray(0, 300 * 4)), rows);
   } finally {
