@@ -15,10 +15,12 @@
  * misplaced for one frame.
  *
  * Knobs (the page's query):
- *   ?motion=steps|drive   steps (default): along a horizontal lane, STEP px a logic tick (240 px/s at 60 Hz), so a drawn
+ *   ?motion=steps|drive|steer  steps (default): along a horizontal lane, STEP px a logic tick (240 px/s at 60 Hz), so a drawn
  *                         x says which logic tick it was written in; back to the lane's start every TICKS_A_LANE ticks.
  *                         drive: round a circle at 240 px/s by the logic clock, the hull turning with its heading (its
- *                         directions change, as when the demo is driven)
+ *                         directions change, as when the demo is driven); steer: the same circle as the demo drives,
+ *                         from where the hull is (this.x = this.x + a step along its heading, read back each tick) and
+ *                         its rotation set every tick
  *   ?follow=rigid|ease|center|once  the camera: Camera.followEntity every tick with no smoothing (rigid, default) or with
  *                         the demo's 0.2 (ease); Camera.centerOn on the hull every tick (center); one followEntity in
  *                         onSpawned and none after (once: the demo since its workaround)
@@ -42,7 +44,8 @@ const { Scene, Camera, GameObject, SpriteRenderer, DirectionalSprite, RigidBody,
 
 const P = WEED.params;
 const ART = P?.get('art') === 'apc' ? 'apc' : 'plain';
-const MOTION = P?.get('motion') === 'drive' ? 'drive' : 'steps';
+const MOTIONS = ['steps', 'drive', 'steer'];
+const MOTION = MOTIONS.includes(P?.get('motion')) ? P.get('motion') : 'steps';
 const FOLLOWS = ['rigid', 'ease', 'center', 'once'];
 const FOLLOW = FOLLOWS.includes(P?.get('follow')) ? P.get('follow') : 'rigid';
 const PHYSICS = P?.get('physics') !== '0';
@@ -134,6 +137,15 @@ class Hull extends GameObject {
         this.y = LANE_Y;
         this.setVelocity(STEP * 60, 0);
       }
+    } else if (MOTION === 'steer') {
+      // The demo's way: on from the hull's own x and y (read back), along its heading, and its rotation set.
+      this.angle += (DRIVE_SPEED * deltaTime) / 1000 / DRIVE_RADIUS;
+      const heading = this.angle + Math.PI / 2;
+      const step = (DRIVE_SPEED * deltaTime) / 1000;
+      this.x = this.x + step * Math.cos(heading);
+      this.y = this.y + step * Math.sin(heading);
+      this.rotation = heading;
+      if (ART === 'apc') this.directionalSprite.facing = heading;
     } else {
       // Clockwise (y down the screen), its heading along the circle.
       this.angle += (DRIVE_SPEED * deltaTime) / 1000 / DRIVE_RADIUS;
