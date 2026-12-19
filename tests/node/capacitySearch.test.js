@@ -312,6 +312,21 @@ test("the shadow entries are heavy Predator's lights at crowd 2, their knob the 
   }
 });
 
+test("the barrio's entries stop the clock and pin the people where the knob is the view", () => {
+  const keys = (q) => Object.fromEntries(new URLSearchParams(q));
+  for (const key of ['barrio', 'barrioNight', 'barrioView', 'barrioViewNight']) {
+    const def = CAPACITY_SCENES[key];
+    const fixed = keys(def.query);
+    assert.equal(fixed.dayMinutes, '0', key);
+    assert.ok(!(def.knob in fixed), `${key}: its knob is not in the fixed part`);
+    if (def.knob === 'view') assert.equal(fixed.people, '5000', key);
+  }
+  assert.equal(
+    sceneQuery(CAPACITY_SCENES.barrioViewNight, 0.05),
+    'dayMinutes=0&hour=22&pan=40&people=5000&view=0.05',
+  );
+});
+
 test('--channel and --backend: checked, the backend in every run as the scene knob and the page override', () => {
   assert.deepEqual(resolveReach({}), { channel: null, backend: null });
   assert.deepEqual(resolveReach({ channel: 'chromium', backend: 'webgpu' }), { channel: 'chromium', backend: 'webgpu' });

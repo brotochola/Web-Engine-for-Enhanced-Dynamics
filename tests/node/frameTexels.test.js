@@ -190,7 +190,7 @@ test('the depth programs read the bit after their own LUT read and the edge pass
     assert.ok(read > vert.indexOf('int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;'), 'after the shader\'s own table read');
     assert.ok(vert.includes('lutSize.x > 3 * lutPerRow'), 'only when the table has the flags texel');
     assert.ok(vert.includes('& 1u) == 0u) vPlain = 1.0;'), 'plain when the bit is clear');
-    assert.equal(vert.includes('if (((uint(aInstGbuf.x + 0.5) >> 21u) & 1u) != 0u) vPlain = 0.0;'), gbuf, 'an unshaded word');
+    assert.equal(vert.includes('if (((uint(aInstGbuf.x) >> 21u) & 1u) != 0u) vPlain = 0.0;'), gbuf, 'an unshaded word');
     const edge = pixelDepthFragment(shader('instancedSprite.frag.glsl'), { edge: true, gbuf });
     assert.match(edge, /flat in float vPlain;/);
     assert.match(edge, /if \(ad <= 0\.0 \|\| \(ad >= 0\.5 && vPlain > 0\.5\)\) discard;/);
@@ -199,7 +199,7 @@ test('the depth programs read the bit after their own LUT read and the edge pass
     assert.match(wgsl, /@location\(14\) @interpolate\(flat\) vPlain: f32,/);
     assert.ok(wgsl.indexOf('textureLoad(uTexLut, vec2<i32>(3 * lutPerRow + 2 * weedG, tid / lutPerRow), 0)') > wgsl.indexOf('let lutPerRow = select(i32(lutSize.x) / 3, i32(lutSize.x) * 96 / 290, i32(lutSize.x) > 290);'));
     assert.ok(wgsl.includes('& 1u) == 0u) { out.vPlain = 1.0; }'));
-    assert.equal(wgsl.includes('if (((u32(aInstGbuf.x + 0.5) >> 21u) & 1u) != 0u) { out.vPlain = 0.0; }'), gbuf);
+    assert.equal(wgsl.includes('if (((u32(aInstGbuf.x) >> 21u) & 1u) != 0u) { out.vPlain = 0.0; }'), gbuf);
     assert.match(wgsl, /ad <= 0\.0 \|\| \(ad >= 0\.5 && in\.vPlain > 0\.5\)/);
   }
 });

@@ -16282,7 +16282,8 @@
         "R-1497",
         "R-1582",
         "R-1890",
-        "R-2817"
+        "R-2817",
+        "R-2972"
       ]
     },
     {
@@ -22071,7 +22072,8 @@
         "faces gate"
       ],
       "records": [
-        "R-1264"
+        "R-1264",
+        "R-2972"
       ],
       "result": "faceLightScene town=80000 since DX-BARRIOS: pre-render -7.7 %, GPU +2.1 ms (the depth pre-pass and the edge pass) -> E-500",
       "next": "",
@@ -22092,7 +22094,8 @@
       "records": [
         "R-1265",
         "R-1281",
-        "R-1288"
+        "R-1288",
+        "R-2972"
       ],
       "result": "No map kind and no load step costs on its own: every kind costs the pixel depth and G-buffer it turns on (no maps 3.15 ms, height 5.89, normal 5.80, both 5.83, relief 5.83 of GPU); the height rescale at load 3.3 ms for the barrio's whole twin page.",
       "next": "Left: the relief map (spriteMapsStressScene ?maps=relief, tool 5eebb268, against ?maps=height on the GPU draw by draw) and DX-MAPCAMERA's rescale at load. The kinds (R-1281): no maps 3.15 ms of GPU, height 5.89, normal 5.80, both 5.83: the pixel depth and the G-buffer they turn on cost, not the kind.",
@@ -31698,7 +31701,7 @@
       "id": "E-671",
       "kind": "bench bug",
       "area": "ci",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-16",
       "title": "SwiftShader's WebGPU device is lost on CI in destructibleTerrain, gearChain and ySortOverlay: 0 fps on a side, measure:all reads nothing there",
       "aliases": [
@@ -31710,7 +31713,8 @@
         "R-2885",
         "R-2892",
         "R-2896",
-        "R-2913"
+        "R-2913",
+        "R-2975"
       ],
       "result": "",
       "statusText": "measure:all v0.20.0 vs v0.21.0 (R-2885).",
@@ -32479,12 +32483,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2974"
+      ],
       "result": "",
       "id": "N-698",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "title": "Whole numbers past 2^23 carried in f32 read one high when odd: u32(x + 0.5) in the face map and depth shaders (an entity with selfShadow 'off' takes the next id in the ids map; face codes with innerZ 4 to 7)",
       "aliases": [
         "u32(x + 0.5)",
@@ -32577,6 +32583,169 @@
       ],
       "statusText": "Reported 2026-12-19 in the owner's handoff for D:/weed-games/apc-demo; the owner's own words are that the turret shakes (N-700). Ruled out by reading v0.22.0 and main: the order (orderSortKey puts zIndex 1 a band above every Y key: 4 000 px x 128 + 128, the keys exact in a float32; the emit adds the band for every sprite, from a shared users counter); the art (each of the 16 directions in column 0 of turret_fire.png has pixels); the opaque pass (two sprites never pay it; the recheck every 15 frames refuses it like every other frame); the cull (the turret is at the view's centre, a tick off at most); the child list's seqlock (a torn read draws the children at their live pose, not nowhere); a recycled slot (nothing despawns; N-677's checks came after v0.22.0). Left: the direction change (DirectionalSprite.resolve writes animationState, the bounds and the dirty flags from logic's tick while pre-render and Pixi read them; a lost keyedDirty would draw a stale frame, not none); Pixi's keyed batch and its pose blocks (E-684, E-685 came after v0.22.0); and the shake itself (8 screen px back for a frame) seen as a vanish.",
       "next": "Film before any change: a repro scene in tests/bench/stressScenes with the demo's art (the hull moved by Transform along a loop, the turret its child aiming round, zIndex 1, Y-sort, zoom 2, nearest), filmScene --jumps (a sprite missing or misplaced for exactly one frame) with --keep-frames, v0.22.0 beside main, both GPUs. The strips of the worst frames say which: a vanish gets its own cause; jumps that are the turret a tick off close this into N-700."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [
+        "R-2973"
+      ],
+      "result": "",
+      "id": "E-686",
+      "kind": "wasm",
+      "area": "pixi",
+      "status": "running",
+      "title": "Pixi's keyed pack leaves a still stream's rows clean: plain_quads skips a block whose row words and slots already hold the same values until the first block that differs",
+      "aliases": [
+        "packstill",
+        "E-PACKSTILL",
+        "plain_quads skip",
+        "still rows clean"
+      ],
+      "statusText": "Premise (s2a lane, CPU trace of bunnyMark 595 000 on main 1f9bffe8, installed Chrome, GTX 1650, WebGL, --src): Pixi busy ~6.2 ms a frame; pack_sprites_keyed_rows 17.1 % of its self time (1.05 ms a frame), the arena's memory.copy 14.0 %. With a still camera every frame rewrote 4.8 MB of rows and slots with the same values. Built on branch s2a-pixi-kernels 91056dc2 (wasm/gpuPack.c: while nothing in the frame has differed, plain_quads compares and skips; from the first block that differs a separate loop writes every block as before; engine.wasm rebuilt; parity test in tests/node/gpuPackKeyedPoses.test.js, every path, word for word). Kernel (gpuPackKeyedMicrobench --rows 595000 --entities 600000, --no-liftoff, base 41bd9f34 vs branch alternated, 6 rounds, medians): queue still 0.941 -> 0.619 ms (-34 %), near still -19 %, near dirty 0.05 -13 %, random still -13 %, near --moving +1 % (inside its spread). Expected in the scene: 0.1-0.3 ms of Pixi with a still camera, 2-5 %, near the bar. Suites on the branch green (node 5077/5081, 4 skipped; demos 227).",
+      "next": "Night ABABs queued (s2a-bm595, s2a-bm700 since Pixi read under the 6 ms floor at 595 000, s2a-keyed385, s2a-roam1 for the moving stream, s2a-pred), owner renderer; merge if the moving stream does not lose and the still one clears or ties as kernel-kept."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-687",
+      "kind": "speed",
+      "area": "pixi",
+      "status": "open",
+      "title": "A z-changed bit from pre-render's collect lets Pixi skip pose_z_any (~0.45 ms a frame at bunnyMark 595 000)",
+      "aliases": [
+        "z flag",
+        "pose_z_any skip",
+        "D1"
+      ],
+      "statusText": "s2a's trace: pose_z_any 7.3 % of Pixi's self time, 0.45 ms a frame. queue_run's put_four (wasm/preRenderCollect.c) already loads and compares every z word it writes; OR those bits into the queue header and Pixi skips the scan when none moved. Every other writer of z must feed the same bit.",
+      "next": "After F11 (preRenderWorker split) and F2 (batch split) merge: their files. Kernel first, then bunnyMark 700 000."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-688",
+      "kind": "speed",
+      "area": "pixi",
+      "status": "open",
+      "title": "Rotations that never change: a frame flag 'every rotC is 1 and every rotS +0' lets Pixi skip pose_block_diff's rotation compares (~0.97 ms a frame at bunnyMark 595 000)",
+      "aliases": [
+        "identity rotation flag",
+        "rotC rotS skip",
+        "D2"
+      ],
+      "statusText": "s2a's trace: pose_block_diff over rotC and rotS 15.7 % of Pixi's self time, 0.97 ms a frame, in a scene whose sprites never rotate. Same mechanism as E-687 (pre-render's collect sets the bit); when the GPU-held blocks are identity too (a batch flag), both compares go. Helps every scene whose sprites don't rotate.",
+      "next": "After F11 and F2 merge; with E-687 (one header word)."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-689",
+      "kind": "speed",
+      "area": "pixi",
+      "status": "open",
+      "title": "Moving pose blocks copied once: queue -> arena directly for a block taken whole, the held copy marked stale and refreshed from the arena the frame it stops (~0.85 ms a frame)",
+      "aliases": [
+        "pose block one copy",
+        "pose_block_take arena",
+        "D3"
+      ],
+      "statusText": "s2a's trace: pose_block_take (x and y) 13.7 % of Pixi's self time, 0.85 ms a frame; today it copies queue -> held, then _sendPoseSpan copies held -> arena. _poseBlockMoves already knows the frame a block stops.",
+      "next": "After F2 merges (instancedSpriteBatch.js / keyedPoses.js)."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "E-690",
+      "kind": "speed",
+      "area": "pixi",
+      "status": "open",
+      "title": "Pixi's p99: the opaque cover recheck (one frame in 15, ~2.9 ms) spread over frames instead of one",
+      "aliases": [
+        "opaque recheck spread",
+        "OPAQUE_RECHECK_FRAMES p99",
+        "D4"
+      ],
+      "statusText": "s2a's trace: one frame in 15 (OPAQUE_RECHECK_FRAMES) reruns opaque_keyed_rows with the cover over all rows, ~2.6 ms in the kernel, ~2.9 ms in the trace; Pixi's p99 10.4 ms against a p50 of 5.3 at bunnyMark 595 000.",
+      "next": "After F2 merges (batchOpaquePass.js). Judge on p99 and STEP_MS."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-703",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "title": "Releases still missing after the sprite batch got destroy(): rebuilt depth programs, the opaque buffers under pixel depth, ColliderFillBatch, the LiquidFun splat, KeyedCasterRows at scene end",
+      "aliases": [
+        "batch release gaps",
+        "ColliderFillBatch destroy",
+        "gpuCasterBatch release"
+      ],
+      "statusText": "pixi-split lane (branch pixi-split c16e4dd4) gave InstancedSpriteBatch a destroy() that releases its meshes, shaders, buffers and its parts', called at scene end and when custom layers re-initialize (tests/node/spriteBatchRelease.test.js). Left as found: _rebuildDepthPrograms drops its old shaders and aux meshes without destroying them; enablePixelDepth keeps the opaque pass's buffers; ColliderFillBatch and the LiquidFun splat have no full release; KeyedCasterRows (gpuCasterBatch) is not released at scene end.",
+      "next": "After pixi-split merges: each release with its test (the next frame makes it again), soak.mjs on a scene that rebuilds depth programs."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-704",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "title": "The sprite batch sized by rows where rows suffice: pose block, pose records and the update/tint/tex lists take row capacity, not instance capacity (~1.1 KB a piece character)",
+      "aliases": [
+        "batch row capacity",
+        "pose block rows",
+        "E-678 rest"
+      ],
+      "statusText": "E-678's lane split queue rows from sprite instances (branch e678-engine-block 218982c6); the batch still takes one capacity. Per-instance costs left: pixiKeyUpdates 64 B, pixiInstances 60 B, pixiKeyHeld 51 B, pose records 24 B, poses 20 B. keyRows would be keys + rows if the glow tail key used rows.",
+      "next": "After F2 and E-678 merge (instancedSpriteBatch.js). Measure with tests/bench/engineBlockSizes.mjs on lpcCrowd ?variety=8."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-705",
+      "kind": "dx",
+      "area": "demos",
+      "status": "open",
+      "title": "buenosAiresScene's Prop pool is sized to all 32 285 placed objects while only ~3 207 become entities; the idle slots grow the engine's block",
+      "aliases": [
+        "barrio prop pool",
+        "Prop pool size"
+      ],
+      "statusText": "Found by the barrios lane (merged 6768d09d): people=200 000 runs out at load (Box2D 492 MB + the block 1 559 MB in the 2 GB they share). A demo-side saving if memory matters; E-678's GPU-queue change (~150 MB at 200 000) may already let it load.",
+      "next": "After E-678 merges: engineBlockSizes.mjs --scene /demos/buenosAiresScene/buenosAiresScene.js --scene-export BuenosAiresScene --knob people --at 200000; size the pool to the solid objects if it still does not fit."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-706",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "A WebGPU device the browser loses with reason 'destroyed' is ignored: no warning, no N-301 restart, the canvas stays black",
+      "aliases": [
+        "device lost destroyed ignored",
+        "WebGPU loss reason destroyed"
+      ],
+      "statusText": "Found by E-671 on GitHub's Linux VMs: Chromium reported a lost GPU connection as device.lost 'destroyed: Device was destroyed.'; pixiWorker.js's lost handler returns for reason 'destroyed' unless loseGpuForTest set _gpuLossTest, so six demos drew nothing without a word.",
+      "next": "In pixiWorker.js's device.lost handler, skip only the engine's own teardown: return when this.pixiApp is no longer the application the handler was made for (releaseSceneResources nulls pixiApp before app.destroy), whatever the reason; _gpuLossTest then goes. A test with the worker harness: a device lost with reason 'destroyed' while the app runs posts gpuLost; one lost after releaseSceneResources does not. pixiWorker.js is the pixi-split lane's file today."
     }
   ],
   "records": [
@@ -59995,6 +60164,57 @@
       "title": "F3: buildPixi --skip, a Pixi build without one patch family, and a variant branch per family",
       "verdict": "kept-hygiene",
       "text": "**kept-hygiene** F3's measurement tool merged (aaaef85d): `node scripts/buildPixi.mjs --skip <family>[,<family>]` builds Pixi 8.23.0 with one or more of its speed/garbage patch families left out (pass-garbage, draw-garbage, parallel-links, frame-encoder, dual-source, webgpu-pass-garbage, sent-range); the two fixes (lost-boot N-458, stencil-mark N-299) and the parts the engine needs (WebGL shader sync, N-470 buffer names, SST-7 pipelines ahead) cannot be skipped. Without --skip the output is byte-identical to the committed src/vendor/pixi.min.js (tests/node/buildPixiSkip.test.js, 5 tests: identity, each family's marks gone alone, all off builds, fixes refused). Nine families, not the review's eight: sent-range (E-660, 8475c605) came later. Variant branches, one family off each (aaaef85d + Pixi rebuilt, plus the minimal engine change where one is needed): f3-off-pass-garbage ebe81a77, f3-off-draw-garbage 5adb0be4, f3-off-parallel-links 9d9f38f0, f3-off-frame-encoder 58d29961, f3-off-dual-source 3ee3beb3, f3-off-webgpu-pass-garbage 0b14304b, f3-off-sent-range 1f8863c2; on 115 Pixi test files each fails only its own family's tests. Round 1 of ABABs (bunnyMark 595 000 Pixi on WebGL and WebGPU, heavy Predator WebGPU and lightingRes 0.5 on the Radeon by presented frames) is queued for the night; parallel-links (startup, R-1241) and sent-range (first-emit hitch, 8475c605) are judged by their own probes, not by ABABs. Nothing is removed until the numbers say so."
+    },
+    {
+      "id": "R-2972",
+      "date": "2026-12-19",
+      "time": "17:13",
+      "timeFrom": "recorded",
+      "title": "DX-BARRIOS: stage 7's preparation: ?people= up to 100 000 (the most that boots), ?view= new, four capacity entries (barrio, barrioNight, barrioView, barrioViewNight)",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene** BACKLOG_END_PLAN stage 7's preparation (DX-BARRIOS' final pass): the barrio has two load knobs and four capacity entries; the measurement is the orchestrator's, at night.\n\nDemo and bench code only (no src/ change), branch barrios-prep:\n- `?people=` (the default 5 000, 2 000 on 4 logical cores or fewer, unchanged) was capped at what 65 535 entities left, about 19 700 people: a stale cap since N-253 (physics scenes sized from their entities) and DX-ENT1M (a scene of up to 1 048 575 entities; the engine takes 32-bit ids past 65 535 by itself). Memory is the barrio's real limit, so the cap is now 100 000 people, the most that boots (the smoke below). Box2D's own memory (physics.wasmMemoryMB) grows with the crowd at 2 KB a body, as boidsScene's (128 MB, as before, up to about 18 000 people; 292 MB at 100 000). Box2D's command ring (physics.commandRingCapacity) grows with the crowd: each person queues one command at spawn (its fixed rotation), all in the load's burst, so it stays 65 536 (as before) up to 16 384 people, then 2 x people + 32 768 rounded up to a power of two (8 MB at 100 000).\n- `?view=` (new): the share of the barrio's area in view, the zoom set from the canvas's size; zoom 1.2 (the default) is about 0.009 on 1 920 x 1 080, and the camera, which keeps the barrio filling the screen, stops at about 0.8. It loads the drawing (faces, lamps, trees, people in view); `?people=` loads the workers (about 1 % of the people are in view at zoom 1.2).\n- tests/bench/runCapacity.mjs: `barrio` and `barrioNight` (knob people, 1 000 to 100 000, start 20 000), `barrioView` and `barrioViewNight` (knob view, 0.005 to 0.8, start 0.05, at people=5000), all with `dayMinutes=0` (a running clock lights the lamps in the middle of a window; the sun's map is drawn every frame either way, R-2757: no reuse when the sun holds), `hour=17.5` or `22` and `pan=40` (the camera drifts 40 px a second, as one following a player: the floor is painted every frame). capacitySearch.test.js checks their fixed part.\n\nSmoke (headless, installed Chrome, --src, 12 s warm-up and 4 s window, no detailed stats): default (5 000 people, zoom 1.2, the clock running): 60 fps, BODY_COUNT 20 167, physics 2.45 ms, spatial0 2.25, logic0 1.87, renderer 2.37, no page error. `dayMinutes=0&hour=17.5&pan=40&people=100000`: boots (BODY_COUNT 115 167), physics 87 ms a step, logic0 34 ms (30 frames a second), spatial0 18.6, renderer 3.7, pre-render 4.0, no page error; with the engine's 128 MB Box2D ran out of memory at load. `people=200000` ran Box2D out of its 492 MB (1 559 MB with the engine's block) and `people=400000` is refused at load (Box2D's 892 MB and the block's 1 171 MB pass the 2 GB they share): hence the cap. `dayMinutes=0&hour=22&pan=40&people=5000&view=0.8` (the whole barrio in view by night): 60 fps, renderer 6.75 ms (p99 8.97), pre-render 2.86, physics 2.78, no page error. So the people's edge lies between 5 000 and 100 000 on the CPU workers (physics first by these two points), and the view's is the renderer's or the GPU's.\n\nDX-FACESBENCH (faces measured) leaves the barrio's faces draw by draw by day and by night (glFrameRecorder --gpu-draws at zoom 1.2 and at `view=0.1`). DX-MAPSBENCH's (maps measured) relief map was answered in R-1288 (a relief map costs what a height map does); the barrio's floor relief (DX-CURBS, the kerbs' shadow strip and the cobbles as a floor normalFragment, 2026-12-13) was never timed: `?relief=0` against the default, draw by draw. Both are night runs.\n\nSuites on the branch merged with main: test:node 5084 of 5090 pass, 0 fail, 4 skipped, exit 0; test:demos 227 of 227, exit 0 (the branch at c71f47a7). Commits 1e9ea4e1,6c6f1765,d8069eca,c6b3ca26,6449a777, merged into main.",
+      "commits": [
+        "1e9ea4e1",
+        "6c6f1765",
+        "d8069eca",
+        "c6b3ca26",
+        "6449a777"
+      ]
+    },
+    {
+      "id": "R-2973",
+      "date": "2026-12-19",
+      "time": "17:26",
+      "timeFrom": "recorded",
+      "title": "s2a: five reshapings of Pixi's keyed pack, pose and opaque kernels tried and lost (memory-bound); the levers left are data flow (E-687..E-690)",
+      "verdict": "rejected",
+      "text": "**rejected** (kernel), no commits: what the s2a lane (BACKLOG_END_PLAN 2.2 A) tried on Pixi's kernels besides E-686, on branch s2a-pixi-kernels (base 41bd9f34). The kernels left are bound by memory traffic, not instructions: every reshaping tied or lost. Per-kernel interleaved timings (base and trial call by call in one process, 41 calls a side), since keyedPoseMicrobench subtracts its JS step and the same code read 0.69-6.71 ms.\n- A test per block in plain_quads without switching loops: still stream -10 to -13 %, moving stream +75 to +104 % (trial faster in 0-1 of 41).\n- pose_block_diff four quads a step: stationary blocks -2.6 / -0.3 %, a moving block +13.4 / +7.3 %.\n- Packing eight rows a step: queue order +3.6 / +5.7 %, other cases within ±4 %.\n- opaque_keyed_rows reading consecutive rows' alpha and texture as vectors: bunny +1 to +3 %, rows with nothing opaque +18 to +24 %.\n- The opaque cover summed in f64x2 lanes: bunny with cover -2.7 / +4.4 %, the no-cover path +2 to +7 %.\n- Pose kernels at 595 000 rows, cold caches: rotC/rotS diff 0.72-0.83 ms, x/y take 0.58-0.68, pose_z_any ~0.31, keyed_pose_diff_flat still 0.90-0.96. The levers that remain are data-flow, not kernels: E-687, E-688, E-689, E-690.\n- Tools (974595f3 on the branch): gpuPackKeyedMicrobench --moving (painter order alternating between two near orders), keyedPoseMicrobench's import fixed after N-695 moved GPU_PACK_COLUMNS."
+    },
+    {
+      "id": "R-2974",
+      "date": "2026-12-19",
+      "time": "17:31",
+      "timeFrom": "recorded",
+      "title": "N-698: whole numbers past 2^23 read whole in the shaders, 44 reads in 9 files (G-buffer words, face and foot codes, casters' ids): selfShadow 'off' keeps its id in the ids map",
+      "verdict": "kept",
+      "text": "**kept** (a correctness fix: one add fewer per read, no other change; no timing sitting, as a dropped add cannot make a pass 3 % slower).\n\nWhat: a float32 holds every whole number to 2^24 but none between them from 2^23 on, where x + 0.5 is a tie the GPU\nrounds to the even neighbour, so `u32(x + 0.5)` / `uint(x + 0.5)` read an odd value one high. Every such read in src of\na value that reaches 2^23 now converts the float itself (`u32(x)` / `uint(x)`: flat varyings and attributes carry the\nexact value, and code · 65536 is exact), GLSL and WGSL alike:\n- the G-buffer word (bits 22-23 selfShadow, 'off' = bit 23): faceMap.js 9 reads, faceMap.frag.glsl 1, pixelDepth.js 14;\n- face normal codes (u >= 2048: every face facing east of north-south, odd v; a wall facing east is 4093·4096 + 2047),\n  face height codes (innerZ 4 to 7) and depth foot codes (bias 2^23: every foot at or below its y): faceMap.js 6,\n  pixelDepth.js 8, decorationGpuSway.js 2 (a flipped parent's face mirror, weedDecoFaceMirror);\n- the shadow maps' caster id reads (ids stay under 2^21, so they read right before; now read the same way): sunShadowMap.js\n  2 (weedMapTexel, VOLUME_MAP_FRAGMENT), volumeShadowMap.js 1, sunShadowMap.frag.glsl 1.\n44 reads in 9 files (the row's 38 plus the mirror's 2 and the 4 id reads). Every other `+ 0.5)` read in src stays: its\ncarrier is under 2^23 by the engine's caps (frame ids, slots and rows under 2^20 + decorations, lamp tiles and wall rows,\nview and band indexes, maps marks, bytes times an alpha, a footprint's point count, the lamp rect code under 2^22).\n\nWas wrong before: a word of selfShadow 'off' of an entity whose id (low part) is odd named entity + 1 in the ids map, so\nits own shadow was no longer its own (where the + 1 carried: low part 65535 read as no entity, flags 31 as unshaded); a face code at\ninnerZ 4 to 7 read 1/64 px high when odd and the top code wrapped to height 0, innerZ 8; an east-facing face's normal read\nv + 1 (1/2046 of an octahedral step); a decoration's depth foot sat 1/256 px off when its code was odd.\n\nTests: tests/node/wholeNumberReads.test.js (8 tests) runs the WGSL on the CPU (wgslRun, f32 as a GPU rounds it) at\n2^23 + 1, odd values above it and 2^24 - 1 in each family: words (idsTexel, unshadedOf, mainFragFace's discard, the\nunshaded mask's cut, N-482's foot, H-EDGE's vPlain, the floor mark, the faces' floor place, the opaque pass's glow, the\nstepped depth's surface, E-378's G-buffer split), normal codes (vFaceOct plain and indexed, the depth's plane off the\nposition, weedDecoFaceMirror against decoFaceMirrorX), height codes (the depth at innerZ 4, 5, 7), foot codes (the depth's\nand the face map's foot at bias - 1, + 1, + 3, + 5001, 2^24 - 1), caster ids (weedMapTexel to 2^24 - 1). The GLSL twins\nhave no CPU run: one test scans every int/uint/i32/u32 conversion in src: a carrier that reaches 2^23 never with + 0.5\n(24 word reads, 16 code reads, 4 id reads found), any other + 0.5 read must name a carrier listed as under 2^23 with its\nbound. faceMap.test.js's two N-691 todo tests (a face code at innerZ 4 to 7; an entity with selfShadow off keeps its id\nin the ids map, now with words 2^23 + 1, + 301, + 65535 and a wide id, WGSL and GLSL) pass as tests; two text pins\n(frameTexels, packedWordCopies) follow the new reads. Mutations: 13, one or more a family (10 WGSL sites back to + 0.5,\neach caught by a run; 3 GLSL sites, caught by the scan).\nPictures (compareCaptures.mjs --vs 812212b6, side B this branch, --targets all; GTX 1650 = installed Chrome, Radeon =\nPlaywright's Chromium; WebGL and WebGPU each):\n- faceLightScene (faces on decorations, lamps, hour 22): 0 of 921 600 canvas px, 0 face and 0 light texels differ, all four.\n- sortedFacesScene (faces and pixel depth, the two opaque programs, a GPU puff among them): 0 px, all four.\n- selfShadowStressScene ?still=1&self=off (600 renders, every caster's selfShadow off; the knob is commit 21a89f3c):\n  ids target 301 235 of 600 447 written texels differ on the GTX 1650 (WebGL and WebGPU alike), 301 254 / 301 262 on the\n  Radeon: every one an odd id that the base read as id + 1, none other; the light target 172 780 texels differ (19 %),\n  every one brighter with the fix (mean +14.4 of 255 over the target: an entity's own shadow no longer painted on it);\n  canvas 172 604 px (Radeon 173 145 / 173 163); face and sun targets 0.\n- buenosAiresScene ?still=1&dayMinutes=0 (DX-BARRIOS' scene): not still from one load to the next, so no byte-exact\n  verdict: an A/A (this branch both sides, GTX 1650) differs in 19 431 / 18 457 canvas px, 924 / 1 182 face texels and\n  479 / 705 ids texels (WebGL / WebGPU). The A/B: canvas 64 022 / 5 817 px (GTX 1650), 57 414 / 5 531 (Radeon); face\n  3 844 / 2 227 / 3 940 / 2 098 texels, of which 1 821 / 1 955 / 1 929 / 1 904 move only their height by one or two\n  eighths of a px against 419 / 399 in the A/A: about 1 450 more, the foot codes' 1/256 px (and odd height codes' 1/64\n  px) crossing an eighth's rounding in the decorations that stand on their painter's foot; ids: no texel of the id + 1\n  kind (the barrio's casters keep selfShadow on), the rest of the same kind and size as the A/A's.\ncompareCaptures gives no GPU times; no timing sitting: the change drops one add per read and adds nothing.\nSuites on the merged tree (main e09fd7d2 merged into the lane): test:node 5099 tests, 5095 pass, 0 fail, 4 skipped, 0 todo (N-691's two todo tests are tests now); test:demos 227 of 227 pass; both exit 0.",
+      "commits": [
+        "9fe4f711",
+        "48c9de5d",
+        "21a89f3c"
+      ]
+    },
+    {
+      "id": "R-2975",
+      "date": "2026-12-19",
+      "time": "17:34",
+      "timeFrom": "recorded",
+      "title": "E-671: measure:all's health draws the WebGPU demos in a window on Xvfb with Vulkan on SwiftShader; a headless WebGPU present loses the device on GitHub's Linux VMs",
+      "verdict": "kept",
+      "text": "**kept: measure:all's health draws every WebGPU demo on GitHub's Linux VMs, in a window on Xvfb with Chromium's Vulkan and ANGLE on SwiftShader; the other demos stay headless.**\n\n- Cause (CI requests e671-trace, e671-flags, e671-flags2, e671-flags3; sceneSmoke's new WebGPU probe, each test in a worker of its own): in headless Chromium 151 on those VMs (SwiftShader, no GPU) the first WebGPU frame presented to a canvas loses the device: device.lost says \"destroyed: Device was destroyed.\", pending promises reject with \"A valid external Instance reference no longer exists.\" and every later mapped buffer is refused (\"createBuffer failed, size (32) is too large for the implementation\"). Same on a canvas of the page or an OffscreenCanvas in a worker, rgba8unorm (the preferred format there) or opaque, in the new headless mode and in the headless shell, with --disable-gpu-watchdog, --enable-features=Vulkan, --use-vulkan=swiftshader, --use-angle=vulkan, VulkanFromANGLE/DefaultANGLEVulkan, --ignore-gpu-blocklist, --disable-gpu-compositing, --disable-gl-drawing-for-tests or --use-webgpu-adapter=opengles. copyExternalImageToTexture and mapped buffers before a present are fine, and the adapter's limits are not the cause (maxBufferSize and maxStorageBufferBindingSize 1 GiB, 2D textures 8192). Not the engine and not the scenes: locally (Windows, Playwright's Chromium with --use-webgpu-adapter=swiftshader --enable-features=Vulkan) badPiggies and burningBoxes run without a loss.\n- Earlier reading corrected: it was never \"which scene loses it changes from run to run\" (R-2896). Every WebGPU demo lost its device at its first present; meshGallery, destructibleTerrain, gearChain and ySortOverlay counted renderer frames that drew nothing (black 6 KB screenshots), and nothing said so because the engine ignores a loss whose reason is 'destroyed' (filed apart).\n- Fix (tooling only): headed Chromium on an Xvfb display sceneSmoke starts (--headed), with --enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader: every present of the probe keeps its device, WebGL stays on SwiftShader (without --use-angle it moved to Mesa's llvmpipe, where the lighting demos drew 0 frames in 4 s). Headed for every demo cost bunnyMark's screenshot (a 60 s timeout), so measure:all splits the demos: `demos` headless (two shards, every demo but WEBGPU_DEMOS) and `demos-webgpu` headed (the six, 8 s each). measureAll.test.js checks the two jobs split the menu.\n- Measure (request e671-jobs, measure:all's two jobs as demoJobs() builds them, Linux x64, 1 VM): headless 41/41 booted, all drawing, logs only predator's old ParticleEmitter ring warning; window: badPiggies 4.5, burningBoxes 0.5, destructibleTerrain 3.9, gearChain 12.9, meshGallery 59.6, ySortOverlay 59.7 renderer frames a second, no log, every screenshot a picture. The WebGL route of R-2913 for destructibleTerrain, gearChain and ySortOverlay goes: they draw on their own backend (sceneSmoke keeps --webgl).\n- Tools added to sceneSmoke: --trace (every console line with its second, frames each second, Chromium's GPU stderr), --chrome-args, the WebGPU probe (gpu.webgpuSteps, gpu.webgpuLimits), --browser chromium-headless-shell, --headed (Xvfb on Linux), --skip. Suites: node 5 090 tests, 5 084 pass, 0 fail, 4 skipped; demos 227/227.",
+      "commits": [
+        "78f9013d"
+      ]
     }
   ],
   "leads": [
