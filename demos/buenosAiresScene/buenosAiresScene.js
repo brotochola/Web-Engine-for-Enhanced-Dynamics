@@ -9,10 +9,12 @@
 //   cars.js           the cars; carModels.js which model each car is; walkers.js the people; traffic.js the law;
 //   litWindows.js     the windows at dusk; standardObjects.js the objects' index, as the classes need it
 //
-// URL: ?hour=17.5, ?dayMinutes=8 (0 stops the clock), ?people=5000 (default 5000, 2000 on 4 logical cores or fewer),
+// URL: ?hour=17.5, ?dayMinutes=8 (0 stops the clock), ?people=5000 (default 5000, 2000 on 4 logical cores or fewer; up
+// to about a million), ?view=0.05 (the share of the barrio in view: the zoom from the canvas's size),
 // ?resolution=0.5, ?backend=webgpu, ?relief=0 (the floor lit flat: no kerb shadows, no cobbles in relief), ?floorCache=0
 // (paint the floor every frame), ?still=1 (cars and people stopped where they are born, the panel's C and P: two loads
-// show the same street), ?pan=40 (the camera drifts right by itself, world px a second).
+// show the same street), ?pan=40 (the camera drifts right by itself, world px a second). `people` and `view` are the
+// barrio's load knobs, the capacity entries of tests/bench/runCapacity.mjs.
 // The camera is WeedJS's free camera (WASD or the arrows, the wheel toward the pointer; the barrio always fills the screen), plus
 // dragging and pinching; Z and X move the hour while held; H hides the panel.
 
@@ -88,6 +90,14 @@ const PAN_DRIFT_Y = param('panY', 0);
  * capture one place again (the overlay's cam is the view's top-left corner: add half the canvas over the zoom). */
 const START_FOCUS = (WEED.params?.get('focus') || '').split(',').map(Number);
 const START_ZOOM = param('zoom', 0);
+/**
+ * `?view=0.05`: the share of the barrio's area the view covers, the zoom set from the canvas's size: the load knob of the
+ * drawing (BACKLOG_END_PLAN stage 7), since the more of the barrio is in view, the more walls, lamps, trees and people
+ * are drawn and lit. Without it the camera starts at zoom 1.2 (or `?zoom=`), about 0.009 of the barrio on a 1920 x 1080
+ * canvas; `?view=` wins over `?zoom=`. The camera keeps the barrio filling the screen, which stops the view at about 0.8
+ * of it on that canvas.
+ */
+const VIEW_SHARE = param('view', 0);
 const CORES = globalThis.navigator?.hardwareConcurrency || 4;
 /**
  * How many people walk when the URL does not say: 5000, or 2000 on a machine with 4 logical cores or fewer (a 2-core
@@ -129,13 +139,23 @@ const DRIVING_CARS = count('nAutosM', CAR_PLACES);
 /** The editor's police cars, and the driving ones the scene adds (carModels.js). */
 const POLICE_CARS = count('nPoli', CAR_PLACES) + POLICE_DRIVING_MINIMUM;
 const PARKED_CARS = Math.max(0, CAR_PLACES - DRIVING_CARS);
-/** A scene with physics holds 65 535 entities at most (N-253): the people get what the barrio leaves. */
-const ENTITY_LIMIT = 65535;
+/**
+ * A scene holds 1 048 575 entities at most, physics or not (N-253, DX-ENT1M; past 65 535 the engine takes 32-bit ids by
+ * itself): the people get what the barrio leaves. `?people=` is the barrio's load knob (BACKLOG_END_PLAN stage 7).
+ */
+const ENTITY_LIMIT = 1048575;
 const POOLS_BUT_PEOPLE =
   HOUSES + 8 + TREES + 8 + OBJECTS_PLACED + 64 + TRAFFIC_LIGHTS + 8 + 4 * (TRAFFIC_LIGHTS + 8) + FOUNTAINS + 4 +
   DRIVING_CARS + 8 + PARKED_CARS + 8 + DRIVING_CARS + 8 + 2 * POLICE_CARS + 8;
 const PEOPLE_MAX = Math.max(0, ENTITY_LIMIT - POOLS_BUT_PEOPLE - 64);
 const PEOPLE = Math.max(0, Math.min(PEOPLE_MAX, Math.floor(param('people', DEFAULT_PEOPLE))));
+/**
+ * Box2D's command ring (physics.commandRingCapacity): every person queues one command as it spawns (its fixed rotation),
+ * all in the load's one burst, and a command the ring has no room for is lost. 65 536 holds the barrio with up to
+ * 16 384 people; a bigger crowd gets twice its people plus that margin, rounded up to a power of two (32 bytes a
+ * command: 8 MB at 100 000 people).
+ */
+const PHYSICS_COMMAND_RING = Math.max(65536, 2 ** Math.ceil(Math.log2(2 * PEOPLE + 32768)));
 /** Decorations: what the package places (its count, else the sum of its kinds), and room for the beacons' glows and the headlights' shine. */
 const DECORATIONS = Math.min(
   1048575,
@@ -232,7 +252,7 @@ export class BuenosAiresScene extends Scene {
     spatial: { cellSize: 64, maxNeighbors: 96, maxEntitiesPerCell: 192, numberOfSpatialWorkers: CORES >= 6 ? 2 : 1 },
     logic: { numberOfLogicWorkers: CORES >= 8 ? 3 : 2, staggeredUpdates: true },
     physics: {
-      gravity: { x: 0, y: 0 }, sleeping: true, subStepCount: 0, commandRingCapacity: 65536,
+      gravity: { x: 0, y: 0 }, sleeping: true, subStepCount: 0, commandRingCapacity: PHYSICS_COMMAND_RING,
       ...(PHYSICS_WORKERS > 0 ? { numberOfPhysicsWorkers: PHYSICS_WORKERS } : {}),
     },
     particle: { maxParticlesPerThread: 0, decals: false },
@@ -496,6 +516,8 @@ export class BuenosAiresScene extends Scene {
     // WeedJS's free camera: WASD or the arrows pan, the wheel zooms toward the pointer, and the view never leaves the barrio (the
     // map is a rectangle on the screen: the editor's projection has no shear)
     Camera.setFree(true, { arrows: true, panSpeed: 12, maxZoom: 4 });
+    // ?view: the view's area (canvas px over the zoom, squared) is that share of the barrio's.
+    if (VIEW_SHARE > 0) this.zoomTarget = Math.sqrt((Camera.canvasWidth * Camera.canvasHeight) / (VIEW_SHARE * META.WW * META.WH));
     Camera.setZoom(this.zoomTarget);
     Camera.centerOn(this.focusX, this.focusY);
     Camera.setFreeTarget(this.focusX, this.focusY);

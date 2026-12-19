@@ -48,8 +48,13 @@ Drag, the wheel or WASD move the camera. The panel's buttons do what their keys 
 | R | the floor's relief off and on (the kerbs' shadow, the cobbles) |
 
 URL parameters: `hour` (17.5), `dayMinutes` (8; 0 stops the clock), `people` (5000, up to what the entity pools leave:
-a physics scene holds 65 535 entities), `resolution` (0.5), `backend=webgpu`, `relief=0` (the floor lit flat: no kerb
-shadows, no cobbles in relief; the floor's normals are not drawn at all).
+a scene holds 1 048 575 entities, so about a million people), `view` (the share of the barrio's area in view, the zoom
+set from the canvas's size; without it zoom 1.2, about 0.009 of the barrio on a 1920 x 1080 canvas), `zoom`,
+`resolution` (0.5), `backend=webgpu`, `relief=0` (the floor lit flat: no kerb shadows, no cobbles in relief; the floor's
+normals are not drawn at all), `pan` (the camera drifts right by itself, world px a second).
+
+`people` and `view` are the barrio's load knobs: `tests/bench/runCapacity.mjs` searches each for the most the barrio
+holds at 60 fps (its entries `barrio`, `barrioNight`, `barrioView` and `barrioViewNight`).
 
 ## Files
 
