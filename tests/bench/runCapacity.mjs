@@ -83,6 +83,17 @@ const BIG_WORLD = {
   exportName: 'BigWorldCullStressScene',
 };
 const LAMP_SHADOW = { path: '/tests/bench/stressScenes/lampShadowStressScene.js', exportName: 'LampShadowStressScene' };
+const BARRIO = { path: '/demos/buenosAiresScene/buenosAiresScene.js', exportName: 'BuenosAiresScene' };
+/** The barrio's own entities besides its people: houses, trees, the objects that stop a car, traffic lights, fountains
+ * and cars (its package's meta.js, nEntidades). */
+const BARRIO_ENTITIES = 15167;
+/**
+ * The barrio's fixed regime: the clock stopped (a running one lights the lamps in the middle of a window; the engine
+ * draws the sun's map every frame either way, R-2757) and the camera drifting 40 px a second, as one following a
+ * player, so the floor is painted every frame.
+ */
+const BARRIO_DAY = 'dayMinutes=0&hour=17.5&pan=40';
+const BARRIO_NIGHT = 'dayMinutes=0&hour=22&pan=40';
 
 /**
  * The reference scenes and their load knobs. `entities(load)` is the population the knob spawns (the count the
@@ -505,6 +516,54 @@ export const CAPACITY_SCENES = catalog({
     min: 10000, max: 1048000, start: 200000, step: 1000,
     query: 'people=4000&grass=300000&zoom=1',
     entitiesNote: 'puffs of mist (4 000 people, 300 000 tufts)',
+  },
+  // BACKLOG_END_PLAN stage 7 (DX-BARRIOS' final pass): Parque Chas with two knobs. The people (5 000 by default) walk
+  // the whole barrio, about 1 % of them in view at the scene's zoom 1.2: `people` loads the workers (every person a
+  // Box2D body, a neighbour list and a tick). `view`, the share of the barrio in view, loads the drawing: the walls
+  // (about 335 000 faces in all), lamps, trees and people the renderer and the GPU draw and light.
+  barrio: {
+    label: 'Buenos Aires (Parque Chas), its people',
+    covers: 'a barrio: people with bodies (physics, spatial, logic), faces, the sun\'s shadow maps, the floor shader',
+    ...BARRIO,
+    knob: 'people',
+    // The scene's cap: 100 000 people boot, with physics at 87 ms a step and logic0 at 34 ms (headless Chrome,
+    // 2026-12-19); 200 000 run Box2D out of its memory.
+    min: 1000, max: 100000, start: 20000, step: 500,
+    query: BARRIO_DAY,
+    entities: (n) => n + BARRIO_ENTITIES,
+    entitiesNote: "people and the barrio's 15 167 houses, trees, objects and cars",
+  },
+  barrioNight: {
+    label: 'Buenos Aires (Parque Chas) by night, its people',
+    covers: 'the barrio at 22 h: lamps, headlights and windows on, as `barrio`',
+    ...BARRIO,
+    knob: 'people',
+    min: 1000, max: 100000, start: 20000, step: 500,
+    query: BARRIO_NIGHT,
+    entities: (n) => n + BARRIO_ENTITIES,
+    entitiesNote: "people and the barrio's 15 167 houses, trees, objects and cars",
+  },
+  barrioView: {
+    label: 'Buenos Aires (Parque Chas), the share in view',
+    covers: 'the drawing of a barrio: faces (pre-render, renderer, GPU), the sun\'s shadow maps, the floor shader',
+    ...BARRIO,
+    knob: 'view',
+    // The scene's zoom 1.2 is about 0.009 on a 1 920 x 1 080 canvas; the camera keeps the barrio filling the screen,
+    // which stops the view at about 0.8 there (the houses fade from 0.33 on, preRender.startFadingDecorationsAtZoom).
+    min: 0.005, max: 0.8, start: 0.05, step: 0.001,
+    query: `${BARRIO_DAY}&people=5000`,
+    entities: () => 5000 + BARRIO_ENTITIES,
+    entitiesNote: "people and the barrio's things (5 000 people), at this share of the barrio in view",
+  },
+  barrioViewNight: {
+    label: 'Buenos Aires (Parque Chas) by night, the share in view',
+    covers: 'the drawing of a barrio at 22 h: faces lit by lamps and headlights, the lamps\' shadow maps, the windows',
+    ...BARRIO,
+    knob: 'view',
+    min: 0.005, max: 0.8, start: 0.05, step: 0.001,
+    query: `${BARRIO_NIGHT}&people=5000`,
+    entities: () => 5000 + BARRIO_ENTITIES,
+    entitiesNote: "people and the barrio's things (5 000 people), at this share of the barrio in view",
   },
 });
 
