@@ -32768,6 +32768,57 @@
       ],
       "statusText": "Left by N-697 (2026-12-19): no tests/node file reads weedjsPost.js or physicsHost.js as code any more and 22 of 24 marker pairs are gone, but tests/bench/ci/raceStress.mjs copies weedjsPost.js's child-links block to run publishChildList in real threads (raceStressShippedCases.test.js checks that the copy still runs), and tests/bench/auditFixMicrobench.mjs cuts the chain-scratch block. A moved marker breaks them, and the copy runs outside its closure.",
       "next": "raceStress: run publishChildList on the shipped bridge (createWeedjsPost on the shipped WASM, as tests/helpers/physicsWorkerVm.mjs builds it) in its threads; auditFixMicrobench: time the chain path through the worker, or drop the case if its premise is closed. Then drop the two marker pairs. tests/bench/ci/* is E-671's lane's until that lane ends."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "id": "N-708",
+      "title": "The WebGL and WebGPU steps marches differ at the map's edge: the GLSL march clamps an off-map sample, the WGSL one skips it",
+      "aliases": [
+        "steps march edge",
+        "off-map sample clamp vs skip"
+      ],
+      "statusText": "Seen by the N-699 lane while running both on the CPU (no change made). Two backends that should draw the same treat a sample past the map differently, so a shadow or relief near the edge may differ between WebGL and WebGPU.",
+      "next": "compareCaptures on a scene with a steps march at the map edge, both backends; pick one rule (the cheaper that draws right) for both, with a CPU-run test of each at the edge."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "id": "N-709",
+      "title": "In the shadow forms, a caster id of -1 (no caster) reads texture 0",
+      "aliases": [
+        "shadow id -1 texture 0",
+        "no caster reads texture 0"
+      ],
+      "statusText": "Seen by the N-699 lane (no change made). Whether a -1 id can reach those reads in a real frame is not known: if it can, a texel with no caster takes texture 0's alpha.",
+      "next": "Find the writers of that id; if -1 can reach the read, guard it (skip, not texture 0) with a CPU-run test."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "id": "N-710",
+      "title": "sunMapWgsl over the raw shadow clips takes the render-base frame",
+      "aliases": [
+        "sunMapWgsl raw clips frame",
+        "shadow clips render-base frame"
+      ],
+      "statusText": "Seen by the N-699 lane (no change made): over the raw shadow clips the WGSL sun map reads the render-base frame, where the other paths read the clip's own frame. May be intended (raw clips share the base) or a wrong frame in WebGPU's sun shadows of clipped sprites.",
+      "next": "Read the GLSL twin and the clip path; if it differs, compareCaptures of a clipped sprite casting a sun shadow on both backends."
     }
   ],
   "records": [
