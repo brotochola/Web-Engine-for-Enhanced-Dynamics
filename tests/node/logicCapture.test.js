@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, captureSlotBytes, captureSlotOf, captureSources,
-  dropGoneEntities, holdCapture, writeCapture,
+  dropGoneEntities, holdCapture, livesEndedSince, writeCapture,
 } from '../../src/util/logicCapture.js';
 import { poseTimeOf } from '../../src/util/poseSlots.js';
+import { Transform, LINK_LIVES_ENDED, LINK_WORDS } from '../../src/components/transform.js';
 
 const N = 5;
 
@@ -154,6 +155,48 @@ test('an entity gone since the held frame (despawned, or its slot taken by anoth
   // Held again: the same answer.
   dropGoneEntities(slot, T.active, T.life);
   assert.deepEqual([...slot.active], [1, 0, 0, 1, 1]);
+});
+
+test('pre-render looks for gone entities only when a life ended since the frame it holds was captured', () => {
+  const { T, capture, sources } = makeMemory();
+  // Transform.endLife counts each life it ends, after it moves the life.
+  Transform.links = new Int32Array(LINK_WORDS);
+  Transform.life = T.life;
+  Transform.lifeEnd = new Int32Array(N);
+  T.life.set([1, 1, 1, 1, 1]);
+  logicFrame(T, 1);
+  writeCapture(capture, sources, ms(0), 0, camera, null, Atomics.load(Transform.links, LINK_LIVES_ENDED));
+  assert.equal(livesEndedSince(capture, 1, Atomics.load(Transform.links, LINK_LIVES_ENDED)), false);
+  Transform.endLife(2);
+  assert.equal(T.life[2], 2);
+  assert.equal(Transform.links[LINK_LIVES_ENDED], 1);
+  assert.equal(livesEndedSince(capture, 1, Atomics.load(Transform.links, LINK_LIVES_ENDED)), true);
+  // The next frame, in the next slot, has the count of its own copy; the first keeps its.
+  logicFrame(T, 2);
+  writeCapture(capture, sources, ms(17), 0, camera, null, Atomics.load(Transform.links, LINK_LIVES_ENDED));
+  assert.equal(livesEndedSince(capture, 2, Atomics.load(Transform.links, LINK_LIVES_ENDED)), false);
+  assert.equal(livesEndedSince(capture, 1, Atomics.load(Transform.links, LINK_LIVES_ENDED)), true);
+  Transform.clearArrays();
+});
+
+test('a slot keeps its copy of life while no life ended since it was taken, after the ring\'s first frames', () => {
+  const { T, capture, sources } = makeMemory();
+  T.life.set([1, 1, 1, 1, 1]);
+  // The ring's first frames take life whatever the count (a slot may hold another scene's).
+  for (const s of capture.slots) s.life.fill(7);
+  for (let k = 1; k <= CAPTURE_SLOTS; k++) {
+    logicFrame(T, k);
+    writeCapture(capture, sources, ms(k * 17), 0, camera, null, 0);
+  }
+  for (const s of capture.slots) assert.deepEqual([...s.life], [1, 1, 1, 1, 1]);
+  // Not copied again with the same count (a life written without endLife shows it), copied once the count moved.
+  T.life[3] = 9;
+  writeCapture(capture, sources, ms(4 * 17), 0, camera, null, 0);
+  assert.deepEqual([...capture.slots[0].life], [1, 1, 1, 1, 1]);
+  writeCapture(capture, sources, ms(5 * 17), 0, camera, null, 1);
+  assert.deepEqual([...capture.slots[1].life], [1, 1, 1, 9, 1]);
+  assert.equal(livesEndedSince(capture, 5, 1), false);
+  assert.equal(livesEndedSince(capture, 4, 1), true);
 });
 
 test('the camera is copied as one set while logic is not writing it', () => {

@@ -15,13 +15,17 @@
 export const CAPTURE_SLOTS = 3;
 
 /** The header's Int32 words: READY the newest frame captured, HELD the one pre-render draws (0: none), TIME_0..2 when
- * each slot's logic frame began (poseSlots.js poseTimeOf; 0: none, a lockstep frame). */
+ * each slot's logic frame began (poseSlots.js poseTimeOf; 0: none, a lockstep frame), LIVES_0..2 Transform's count of
+ * lives ended (transformLayout.js LINK_LIVES_ENDED) as each slot's copy began. */
 export const CAPTURE_SYNC = Object.freeze({
   READY: 0,
   HELD: 1,
   TIME_0: 2,
   TIME_1: 3,
   TIME_2: 4,
+  LIVES_0: 5,
+  LIVES_1: 6,
+  LIVES_2: 7,
 });
 const SYNC_WORDS = 8;
 /** Camera._data's floats (camera.js: zoom, x, y, follow fields, rotation, deadzone, shake, the lock's word). */
@@ -108,16 +112,20 @@ export function captureSources(capture, cols) {
 /**
  * Logic's side, by the last worker to end a frame: the frame begun at `time` (poseTimeOf; 0 in lockstep) into the next
  * slot, with the camera's words (read as one set under its lock, `cameraSeq`, when it has one) and `sim`, then READY.
- * Columns move by copyWithin (one memmove each, nothing allocated). False, nothing written, while pre-render holds
- * that slot (its frame is not drawn: the next capture takes the slot when it is free).
+ * Columns move by copyWithin (one memmove each, nothing allocated; a copy in wasm, memory.copy, was no faster: 412 µs
+ * against 360 for 100 000 entities in Chrome, the memory's speed). Life moves only in Transform.endLife, which counts
+ * it: the slot's copy of life is kept while no life ended since it was taken (a sixth of the bytes), and taken in the
+ * ring's first frames (the memory may hold another scene's). False, nothing written, while pre-render holds that slot
+ * (its frame is not drawn: the next capture takes the slot when it is free).
  * @param {ReturnType<typeof bindCapture>} capture
  * @param {Int32Array} sources captureSources'
  * @param {number} time
  * @param {number} sim
  * @param {Float32Array|null} camera Camera._data
  * @param {Int32Array|null} cameraSeq Camera._followSeq
+ * @param {number} livesEnded Transform's count of lives ended, read before the copy (livesEndedSince)
  */
-export function writeCapture(capture, sources, time, sim, camera, cameraSeq) {
+export function writeCapture(capture, sources, time, sim, camera, cameraSeq, livesEnded) {
   const sync = capture.sync;
   const frame = (Atomics.load(sync, CAPTURE_SYNC.READY) + 1) | 0;
   const s = captureSlotOf(frame);
@@ -127,15 +135,20 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq) {
   let to = capture.slotBytes[s];
   const n = capture.slots[s].x.length;
   const f = (n * 4 + 7) & ~7;
+  // Life is the sixth column (COLUMNS), at sources[10].
+  const lifeKept = frame > CAPTURE_SLOTS && sync[CAPTURE_SYNC.LIVES_0 + s] === (livesEnded | 0);
   for (let c = 0; c < 14; c += 2) {
-    const from = sources[c];
-    mem.copyWithin(to, from, from + sources[c + 1]);
+    if (c !== 10 || !lifeKept) {
+      const from = sources[c];
+      mem.copyWithin(to, from, from + sources[c + 1]);
+    }
     to += f;
   }
   const slot = capture.slots[s];
   if (camera !== null) copyCamera(slot.camera, camera, cameraSeq);
   slot.sim[0] = sim;
   Atomics.store(sync, CAPTURE_SYNC.TIME_0 + s, time | 0);
+  Atomics.store(sync, CAPTURE_SYNC.LIVES_0 + s, livesEnded | 0);
   Atomics.store(sync, CAPTURE_SYNC.READY, frame);
   return true;
 }
@@ -206,9 +219,23 @@ export function holdCapture(capture, limit, last, stale) {
 }
 
 /**
- * Pre-render's side: the held slot's entities that are gone since (no longer active, or another entity in the slot:
- * its life moved) are not drawn: their columns there are the last frame's, their components the new one's. Only clears
- * (the same slot held again is merged again).
+ * Pre-render's side: whether a life ended (Transform.endLife) since logic captured `frame`, `livesEnded` being the count
+ * now: only then can an entity of the slot be gone (dropGoneEntities). Logic read the count before it copied the
+ * columns, and endLife moves it after the life: a count the same as the slot's means every life in the slot is the
+ * entity's of now. A walk of every entity saved on most frames (N-701: 28 % of pre-render's time with 20 000 entities).
+ * @param {NonNullable<ReturnType<typeof bindCapture>>} capture
+ * @param {number} frame the held frame
+ * @param {number} livesEnded
+ */
+export function livesEndedSince(capture, frame, livesEnded) {
+  return capture.sync[CAPTURE_SYNC.LIVES_0 + captureSlotOf(frame)] !== (livesEnded | 0);
+}
+
+/**
+ * Pre-render's side, when a life ended since the held frame (livesEndedSince): the held slot's entities that are gone
+ * since (no longer active, or another entity in the slot: its life moved) are not drawn: their columns there are the
+ * last frame's, their components the new one's. Only clears (the same slot held again is merged again). An entity a
+ * setter made inactive without a despawn keeps its components: drawn as the frame captured it when no life ended.
  */
 export function dropGoneEntities(slot, liveActive, liveLife) {
   const active = slot.active;

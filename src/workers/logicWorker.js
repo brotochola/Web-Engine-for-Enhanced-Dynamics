@@ -39,6 +39,7 @@ import {
   LINK_ORPHAN_HEAD,
   LINK_ORPHAN_TAIL,
   LINK_TICKS_DONE,
+  LINK_LIVES_ENDED,
 } from '../components/transform.js';
 import { Collider } from '../components/collider.js';
 import { ChildLinks } from '../core/childLinks.js';
@@ -4438,7 +4439,9 @@ class LogicWorker extends AbstractWorker {
     const sources = this._captureSources;
     if (sources.length === 0) return;
     const time = this._injectedDeltaTime > 0 ? 0 : poseTimeOf(TIME_ORIGIN + this.frameVsyncStart());
-    writeCapture(capture, sources, time, this._frameSimMs[0], Camera._data, Camera._followSeq);
+    // The count of lives ended before the copy (logicCapture.js livesEndedSince).
+    const livesEnded = Atomics.load(Transform.links, LINK_LIVES_ENDED);
+    writeCapture(capture, sources, time, this._frameSimMs[0], Camera._data, Camera._followSeq, livesEnded);
   }
 
   /** N-701: where Transform's columns the capture copies are (bound again when Transform's columns are). */

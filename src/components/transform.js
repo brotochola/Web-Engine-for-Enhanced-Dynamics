@@ -36,6 +36,7 @@ import { onSceneReset } from '../util/sceneReset.js';
 import {
   LINK_COUNT as LINK_COUNTImport,
   LINK_DRAW_FRAME as LINK_DRAW_FRAMEImport,
+  LINK_LIVES_ENDED as LINK_LIVES_ENDEDImport,
   LINK_ORPHAN_CAP,
   LINK_VERSION as LINK_VERSIONImport,
   LINK_WORDS,
@@ -54,6 +55,7 @@ export {
   LINK_ORPHAN_TAIL,
   LINK_DRAW_FRAME,
   LINK_TICKS_DONE,
+  LINK_LIVES_ENDED,
   LINK_WORDS,
   LINK_ORPHAN_CAP,
   linkRegionLayout,
@@ -73,6 +75,7 @@ const enqueueSetTransform = enqueueSetTransformImport;
 const isCommandRingBound = isCommandRingBoundImport;
 const LINK_COUNT = LINK_COUNTImport;
 const LINK_DRAW_FRAME = LINK_DRAW_FRAMEImport;
+const LINK_LIVES_ENDED = LINK_LIVES_ENDEDImport;
 const LINK_VERSION = LINK_VERSIONImport;
 /** An entity with a Box2D body to tell of a pose: a RigidBody, or a Collider alone (an implicit static body). */
 const BODY_BITS = HAS_BODY | HAS_COLLIDER;
@@ -206,13 +209,16 @@ export class Transform extends Component {
    * on. Always, links or not: a link made on another worker while this despawn runs reads either the old life (and
    * the child walk finds it orphaned) or the new one with the entity not active (and logic refuses it), never a life that a
    * later entity in the slot goes on with. N-677: the pre-render frame it ended in, stamped before the slot is free
-   * (the free list's push, an atomic, comes after). Two stores and a load per despawn.
+   * (the free list's push, an atomic, comes after). N-701: then the count of lives ended moves, after the life, so
+   * pre-render, drawing a logic frame captured before it, looks for the entities gone since.
    */
   static endLife(i) {
     const life = Transform.life;
     if (i < life.length) {
       life[i] = (life[i] + 1) | 0;
-      Transform.lifeEnd[i] = Transform.links[LINK_DRAW_FRAME];
+      const links = Transform.links;
+      Transform.lifeEnd[i] = links[LINK_DRAW_FRAME];
+      Atomics.add(links, LINK_LIVES_ENDED, 1);
     }
   }
 

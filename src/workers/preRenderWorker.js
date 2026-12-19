@@ -6,7 +6,7 @@ import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
-import { Transform as TransformImport, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_DRAW_FRAME } from '../components/transform.js';
+import { Transform as TransformImport, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_DRAW_FRAME, LINK_LIVES_ENDED } from '../components/transform.js';
 import { entityIdNone } from '../util/entityIdWidth.js';
 import { RigidBody as RigidBodyImport } from '../components/rigidBody.js';
 import { Collider as ColliderImport } from '../components/collider.js';
@@ -103,7 +103,7 @@ import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/
 import { memoryFence } from '../util/memoryFence.js';
 import { POSE_SYNC, pickPoseFrame, poseSlotOf, poseStampWord, poseTimeOf } from '../util/poseSlots.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
-import { bindCapture, captureSlotOf, dropGoneEntities, holdCapture } from '../util/logicCapture.js';
+import { bindCapture, captureSlotOf, dropGoneEntities, holdCapture, livesEndedSince } from '../util/logicCapture.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
@@ -2420,7 +2420,9 @@ class PreRenderWorker extends AbstractWorker {
         this._liveZ = Transform.z;
         this._liveActive = Transform.active;
         this._captureBound = true;
-        dropGoneEntities(slot, this._liveActive, Transform.life);
+        if (livesEndedSince(capture, f, Atomics.load(Transform.links, LINK_LIVES_ENDED))) {
+            dropGoneEntities(slot, this._liveActive, Transform.life);
+        }
         Transform.x = slot.x;
         Transform.y = slot.y;
         Transform.rotC = slot.rotC;

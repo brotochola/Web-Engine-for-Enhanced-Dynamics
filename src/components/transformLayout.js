@@ -43,7 +43,12 @@ export const LINK_DRAW_FRAME = 6;
  * multiple of the logic workers is the last of its frame, and poses the children (LogicWorker._composeChildren).
  */
 export const LINK_TICKS_DONE = 7;
-export const LINK_WORDS = 8;
+/**
+ * N-701: lives ended, ever (Transform.endLife adds one after it moves the life): pre-render looks for entities gone since
+ * the logic frame it draws only when this moved since that frame was captured (logicCapture.js).
+ */
+export const LINK_LIVES_ENDED = 8;
+export const LINK_WORDS = 9;
 /** The orphan ring's entries (a power of two). More orphans in one step wait for the next one. */
 export const LINK_ORPHAN_CAP = 1024;
 
