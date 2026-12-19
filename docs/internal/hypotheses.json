@@ -32511,6 +32511,71 @@
       ],
       "statusText": "N-691 put the WGSL on the CPU (tests/helpers/wgslRun.mjs over wgsl_reflect, glslDeclarations.mjs for the GLSL twins) and converted four files (287 asserts to 47). Left, by one regex (assert.match/doesNotMatch, .includes, .indexOf, .test lines) over the files that read shader text: spriteIndexed.test.js 155, lightEdges 38, decorationGpuSway 34, instancedSpriteBatchPma 30, latheShadowMap 28, pointwisePass 26, lampShadowMap 26, opaquePass 23, opaquePassWebgpu 19, floorNormals 18, opaqueInnerWebgpu 15, selfShadowMarch 14, frameTexels 14 and smaller ones.",
       "next": "First move the runners the converted files each copy (faceMap.test.js vertexRun, pixelRun, wgslCall, frameTable; the probe-entry call of one WGSL function; an fwidth hook; mip levels in wgslTexture) into tests/helpers; then spriteIndexed.test.js (its piece geometry against lpcTilt.test.js and lpcShadowView.test.js's oracles, the indexed forms as parity runs against the shipped ones), then the shadow maps' and the light pass's files; files that import instancedSpriteBatch.js or preRenderWorker.js after F2 and F11 merge. Each converted file: mutations of the shader text caught, kept pins commented with why."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [
+        "R-2970"
+      ],
+      "result": "",
+      "id": "N-700",
+      "kind": "bug",
+      "area": "rendering",
+      "status": "open",
+      "title": "A body-less transform.parent child is drawn at the pose physics last wrote (its live Transform), not where its parent is drawn: the sprite collect kernel has no child branch, and since v0.21.0 physics composes it beside logic's tick, so it stands a frame off its parent (the APC demo's turret shakes on its hull)",
+      "aliases": [
+        "child drawn a frame off its parent",
+        "turret shakes on hull",
+        "collect kernel ignores composed child",
+        "body-less child live pose",
+        "APC turret jitter"
+      ],
+      "statusText": "Found 2026-12-19 reading the owner's APC demo (D:/weed-games/apc-demo on v0.22.0 from the CDN: a hull moved by Transform in its tick, no RigidBody; a turret spawned as its child at local (0, 0), zIndex 1, Y-sort on, zoom 2) against main. Pre-render's _composeChildren composes each child physics publishes (Transform.childList) from its parent's display pose, and _displayPose returns that (_childMark); but the sprite collect kernel (wasm/preRenderCollect.c display_pose, the only sprite collect since W4b) reads Transform for every sprite without a body, so a child is drawn at the live Transform physics' walkChildren wrote after its own step (src/box2d/weedjsPost.js), from its parent's Transform as it was then. Only a sprite the kernel hands back to the JS (a layer mask, or a frame not resolved yet under Y-sort) takes the composed pose: the two paths disagree. Up to v0.20.0 physics.waitForLogic and preRender.waitForPose (both true by default) ordered logic's tick, physics' child walk and pre-render's collect inside the vsync, and the live pose was the composed one; E-661 removed both in v0.21.0, and physics steps on its own requestAnimationFrame beside logic: the child is drawn from its parent's pose of logic's frame N-1 or N, the parent from N or N-1, each by its own race. Repro (a scratch harness test on main 812212b6, not committed): hull at (200, 300) after logic's tick, the turret's live Transform at (196, 298) where physics left it, _composeChildren's pose (200, 300): the kernel's row (196, 298); _displayPose and the JS path (200, 300). At the demo's 240 px/s and 60 Hz a tick is 4 px, 8 screen px at zoom 2. The owner's workaround (a RigidBody and a Collider on the hull) draws the hull at the latched pose, and physics composes the turret from that same post-step pose, which is why it looks better; preRender.interpolation on would split them again. tests/node/transformParent.test.js checks _displayPose alone, never a child through the kernel; docs/guide/WORKERS_ARCHITECTURE.md (pre-render, step 2) says children are drawn composed from their parent's drawn pose.",
+      "next": "Compose a child where its parent is drawn: after the collect (and the piece roots), a pass over the published child list in depth order that writes each collected child's row (pose, then its Y-sort key) from its parent's collected row (N-678's _drawnPose and _spriteRowOf: the pose the parent's sprite was collected at), from _displayPose for a parent not drawn; one path for the kernel and the JS (collectRenderable's child branch goes, the guide's sentence becomes true). A behavioural test on workerHarness: a child through collectVisibleEntities with logic's tick between _composeChildren and the collect (the repro's case), a turned parent with a local offset, a grandchild. Cost O(children) a frame: parentStressScene's pre-render STEP_MS, ABAB if it moves past noise. Then the film of N-702's repro scene: the turret's offset from its hull per frame, 0 in every frame."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [
+        "R-2970"
+      ],
+      "result": "",
+      "id": "N-701",
+      "kind": "bug",
+      "area": "rendering",
+      "status": "open",
+      "title": "A camera that follows an entity without a body is drawn from the camera logic wrote in its tick, latched before the collect reads the entity live, so the two can be a logic frame apart; and since v0.21.0 which logic frame a pre-render frame shows is a race per vsync, so the view can repeat or skip one (the APC demo's shaking view)",
+      "aliases": [
+        "camera shakes on body-less entity",
+        "followEntity body-less jitter",
+        "centerOn jitter",
+        "logic frame cadence",
+        "view judder since v0.21.0"
+      ],
+      "statusText": "Found 2026-12-19 with N-700 (the APC demo). With a body, a follow is kept in pre-render: Camera.resolveDrawnCamera snaps the drawn camera to the latched pose the kernel draws the body from (_alignToSnapshot), so one followEntity call keeps the view on it (the demo calls it once, in onSpawned) and the smoothing never reaches the drawn camera. Without one (N-143's rule), the drawn camera is the camera block logic wrote in its tick (followEntity's ease, or centerOn), read by latchCamera at the start of pre-render's frame, and the entity's sprite is read from Transform later, by the collect; logic's next tick can land between the two (nothing orders them since v0.21.0), and the sprite then stands one tick off where the camera puts it (8 screen px in the demo). R-2924's films of inputsTogetherScene (followEntity with no smoothing, every tick) saw the camera within 3 px of its target, so that window is narrow; a decoration read after the collect was a frame off in 2-10 % of frames (N-678). Second, not measured: every worker wakes on the vsync and logic waits up to an eighth of the frame for main's input (E-219), so whether a pre-render frame reads logic's frame N or N-1 is decided anew every vsync: the drawn sequence can repeat or skip a logic frame, an uneven scroll of the whole view that a follow shows as shaking, with bodies too wherever physics' publish races pre-render's latch. The owner's log of this.x, Camera.x, Camera.zoom and dtRatio from the tick cannot show either: logic wrote those values itself, the mismatch is in what pre-render reads. One API also behaves two ways: a body's follow is continuous and rigid after one call, a body-less one is one call's ease.",
+      "next": "(1) Measure first: knobs on inputsTogetherScene for a body-less mover followed with smoothing, and one centred by centerOn, filmed at 60 Hz on both GPUs, v0.20.0 beside main: per frame the followed sprite's offset from the canvas centre and the ground's scroll in ticks of motion (0, 1 or 2). (2) The offset, cheap: keep a body-less follow in pre-render too: after the collect, snap the drawn camera to the pose the followed sprite was collected at (_drawnPose) plus the follow's lead (the cull margin covers the tick it can move). (3) The cadence, if the film shows repeats or skips: a snapshot of the body-less poses and the camera per logic frame (each logic worker writes its moved entities' poses, logic0 the camera, into a ring slot at afterUpdate, as physics publishes the bodies; pre-render latches the newest slot every logic worker finished, the least of logicDone as N-684 reads it): no wait added (E-661's rule holds), but a copy of 20 bytes a moved entity a logic frame (bunnyMark 250 000: 5 MB) against the collect's reads it replaces; an owner decision, priced on bunnyMark and Predator first. (4) The two follow behaviours made one: an API change, asked of the owner."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [
+        "R-2970"
+      ],
+      "result": "",
+      "id": "N-702",
+      "kind": "bug",
+      "area": "rendering",
+      "status": "open",
+      "title": "APC demo (v0.22.0): the turret, a body-less child with zIndex 1 under Y-sort, reportedly vanishes for a frame in 10 to 20; not explained by reading the code, to be filmed",
+      "aliases": [
+        "turret vanishes",
+        "turret disappears a frame",
+        "APC turret flicker",
+        "child sprite missing a frame"
+      ],
+      "statusText": "Reported 2026-12-19 in the owner's handoff for D:/weed-games/apc-demo; the owner's own words are that the turret shakes (N-700). Ruled out by reading v0.22.0 and main: the order (orderSortKey puts zIndex 1 a band above every Y key: 4 000 px x 128 + 128, the keys exact in a float32; the emit adds the band for every sprite, from a shared users counter); the art (each of the 16 directions in column 0 of turret_fire.png has pixels); the opaque pass (two sprites never pay it; the recheck every 15 frames refuses it like every other frame); the cull (the turret is at the view's centre, a tick off at most); the child list's seqlock (a torn read draws the children at their live pose, not nowhere); a recycled slot (nothing despawns; N-677's checks came after v0.22.0). Left: the direction change (DirectionalSprite.resolve writes animationState, the bounds and the dirty flags from logic's tick while pre-render and Pixi read them; a lost keyedDirty would draw a stale frame, not none); Pixi's keyed batch and its pose blocks (E-684, E-685 came after v0.22.0); and the shake itself (8 screen px back for a frame) seen as a vanish.",
+      "next": "Film before any change: a repro scene in tests/bench/stressScenes with the demo's art (the hull moved by Transform along a loop, the turret its child aiming round, zIndex 1, Y-sort, zoom 2, nearest), filmScene --jumps (a sprite missing or misplaced for exactly one frame) with --keep-frames, v0.22.0 beside main, both GPUs. The strips of the worst frames say which: a vanish gets its own cause; jumps that are the turret a tick off close this into N-700."
     }
   ],
   "records": [
@@ -59911,6 +59976,15 @@
       "commits": [
         "ccb8b01e"
       ]
+    },
+    {
+      "id": "R-2970",
+      "date": "2026-12-19",
+      "time": "16:01",
+      "timeFrom": "recorded",
+      "title": "APC demo's shaking traced: a body-less child drawn at physics' copy by the collect kernel (N-700), the camera on a body-less entity latched before the collect (N-701), unordered since v0.21.0; the vanishing turret unexplained (N-702)",
+      "verdict": "note",
+      "text": "**note (traced by reading and a harness repro; nothing measured in a browser).** The owner's APC demo (D:/weed-games/apc-demo, v0.22.0 from the CDN) shook: the view while the hull moved, the turret on its hull; a handoff added that the turret vanished for a frame in 10 to 20. The hull had no body (moved by Transform in its tick), the turret is its child (transform.parent, local (0, 0), zIndex 1), Y-sort on, zoom 2. Traced on main 812212b6 (0.22.101) and v0.22.0, which agree on these paths.\n\n- **Who writes and reads the hull's place in one vsync.** Logic's tick writes Transform and, under followEntity or centerOn, the camera block. Physics (its own requestAnimationFrame, one step a vsync even with no body) writes the turret's Transform from the hull's after its step (weedjsPost.js walkChildren). Pre-render latches the camera (latchCamera), composes the children from their parents' Transform (_composeChildren, used by _displayPose alone), and its collect kernel reads the hull's and the turret's Transform live. Up to v0.20.0 physics.waitForLogic and preRender.waitForPose (true by default) ordered these; since v0.21.0 (E-661) each is its own race.\n- **N-700** (a body-less child drawn at physics' copy, a frame off its parent): the collect kernel's display_pose has no child branch. Scratch test on workerHarness and preRenderCollectKernel.mjs (not committed): hull (200, 300), the turret's live Transform (196, 298), _composeChildren's pose (200, 300): the kernel's row (196, 298); with the turret's frame unresolved (handed back to the JS) its row is (200, 300). Two paths, two answers.\n- **N-701** (the camera on a body-less entity, and the cadence): _alignToSnapshot keeps a follow in pre-render only for a body (N-143); a body-less entity's drawn camera is logic's camera block, latched before the collect reads the entity. R-2924 measured that window as narrow (inputsTogetherScene, camera within 3 px); the cadence (a repeated or skipped logic frame) is unmeasured.\n- **N-702** (the vanishing turret): no cause found by reading; the order, the art, the opaque pass, the cull, the seqlock and recycled slots ruled out (the row lists why). To be filmed with --jumps.\n- **Why the owner's workaround helps:** with a RigidBody on the hull, the hull is drawn at the latched pose, the camera is snapped to that pose in pre-render every frame (one followEntity call in onSpawned is enough), and physics composes the turret from the same post-step pose.\n- **Why the owner's log looked smooth:** this.x, Camera.x and dtRatio were logged from logic's tick, which wrote them; the mismatch is between what pre-render reads at two moments."
     }
   ],
   "leads": [
