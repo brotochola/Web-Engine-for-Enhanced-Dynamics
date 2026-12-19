@@ -36,8 +36,6 @@ import {
 import { Collider } from '../components/collider.js';
 import {
   SpriteRenderer,
-  DEFAULT_ANIMATION_SPEED,
-  DEFAULT_ANIMATION_RATE,
   markDirtyAt,
   alphaAt,
   tintAt,
@@ -59,16 +57,15 @@ import {
   setAnimationAt,
   setSpriteAt,
 } from '../components/spriteRenderer.js';
-import { MeshRenderer, MESH_NO_TEXTURE, markMeshRows } from '../components/meshRenderer.js';
+import { MeshRenderer, markMeshRows } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { LightEmitter } from '../components/lightEmitter.js';
-import { ShadowCaster, resetCasterWall, restoreCasterWall } from '../components/shadowCaster.js';
+import { ShadowCaster, restoreCasterWall } from '../components/shadowCaster.js';
 import { VolumeShadowCaster, holdsVolume } from '../components/volumeShadowCaster.js';
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightOccluder } from '../components/lightOccluder.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
-import { resetFacing } from './facingCore.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { Layer } from './layer.js';
 import { syncColliderFeed } from '../util/layerFeed.js';
@@ -80,11 +77,11 @@ import { checkMessageTarget, noteSpawned, setDevLookups, slotReleased } from './
 import { ColliderFixture } from './colliderFixture.js';
 import { ChainPoints } from './chainPoints.js';
 import { MeshGeometry } from './meshGeometry.js';
-import { ShapeType, SPRITE_TILE_MODE, LAYER_SUBSCRIBE_KIND, LAYER_FEEDER_KIND } from '../util/configDefaults.js';
+import { resetLightEmitterRow, resetSpawnRows } from './spawnRows.js';
+import { SPRITE_TILE_MODE, LAYER_SUBSCRIBE_KIND, LAYER_FEEDER_KIND } from '../util/configDefaults.js';
 import { collectComponents, collisionPairKey, distanceSq2D, debugWorkerLog } from '../util/utils.js';
 import { entityIdBytes, EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
 import { warnOnce } from '../util/dxWarn.js';
-import { clockNow } from '../util/animationClock.js';
 import {
   pushFreeSet,
   popEntity,
@@ -844,23 +841,6 @@ function warnDespawnOtherClassOnce(className, index) {
     `WeedJS: ${className}.despawn(${index}) did nothing: entity ${index} is a ${other ? other.name : 'different class'}. ` +
     `Use ${other ? other.name : 'its class'}.despawn(index), or GameObject.despawn(index) for any entity.`
   );
-}
-
-/** A LightEmitter row's defaults (spawn and despawn): no light until its radius is set, brightness 1, no glow. */
-function resetLightEmitterRow(i) {
-  LightEmitter.color[i] = 0xffffff;
-  LightEmitter.radius[i] = 0;
-  LightEmitter.brightness[i] = 1;
-  LightEmitter.elevation[i] = 0;
-  LightEmitter.glow[i] = 0;
-  LightEmitter.glowRadius[i] = 0;
-  LightEmitter.glowOffsetY[i] = 0;
-  LightEmitter.glowLayerId[i] = 0;
-  LightEmitter.offsetX[i] = 0;
-  LightEmitter.offsetY[i] = 0;
-  LightEmitter.castShadows[i] = 1;
-  LightEmitter.shadowRange[i] = 0;
-  LightEmitter.resetCone(i);
 }
 
 // DX-SPOT: whether entity i is flipped left-right, for LightEmitter's followFlip (it does not import the sprite modules).
@@ -3442,43 +3422,8 @@ export class GameObject {
       return fail;
     }
 
-    let i;
-
-    // ========================================
-    // INDEX ACQUISITION (ATOMIC - any thread)
-    // ========================================
-    if (preAssignedIndex >= 0) {
-      // Use pre-assigned index from main thread (already acquired atomically there)
-      // Skip freeList operations - index was already removed from freeList
-      i = preAssignedIndex;
-      if (Messages.isCalledOff(i)) {
-        GameObject._undoSpawn(EntityClass, i); // despawned before it got here
-        return fail;
-      }
-    } else {
-      // ATOMIC SPAWN: Any worker can spawn directly using atomic free list operations
-      if (!EntityClass.freeList || !EntityClass.freeListTop) {
-        console.error(
-          `Cannot spawn ${EntityClass.name}: free list not initialized. Was scene properly initialized?`
-        );
-        return fail;
-      }
-
-      // Lock-free CAS pop (Treiber stack) - safe against concurrent
-      // spawns/despawns from any worker or the main thread
-      i = popEntity(EntityClass.freeListTop, EntityClass.freeList, EntityClass.startIndex);
-
-      if (i < 0) {
-        // Pool exhausted: one warning per type per scene, the rest are counted
-        reportPoolExhausted(EntityClass);
-        return fail;
-      }
-      // N-507: a new life of the slot, reserved until its setup below (or its owner's, when it goes to another worker).
-      Messages.reserveGeneration(i);
-      // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
-      // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
-      DecorationPool.clearAttachedAndDespawnAll(i);
-    }
+    const i = GameObject._takeSpawnSlot(EntityClass, preAssignedIndex);
+    if (i < 0) return fail;
 
     // The slot's instance, made on its first use (E-209)
     // E-534: the slot's instance (made on its first use, E-209) when the caller wants it back, or when the class's
@@ -3527,27 +3472,10 @@ export class GameObject {
       logicWorkerCtx &&
       logicWorkerCtx.workerIndex !== forcedLogicWorker &&
       typeof logicWorkerCtx.sendDataToWorker === 'function' &&
-      spawnConfig._hotRestore !== true
+      spawnConfig._hotRestore !== true &&
+      GameObject._handOffSpawn(EntityClass, spawnConfig, i, forcedLogicWorker, logicWorkerCtx)
     ) {
-      Messages.noteHandedOff(i);
-      let handedOff = false;
-      try {
-        handedOff =
-          (forcedLogicWorker === 0 &&
-            isXyOnlySpawnConfig(spawnConfig) &&
-            isSpawnCommandRingBound() &&
-            tryPushSpawn(EntityClass.entityType | 0, i, spawnConfig.x ?? 0, spawnConfig.y ?? 0, 0)) ||
-          logicWorkerCtx.sendDataToWorker(`logic${forcedLogicWorker}`, {
-            msg: 'spawn',
-            className: EntityClass.name,
-            spawnConfig: postableSpawnConfig(spawnConfig),
-            entityIndex: i,
-          });
-      } catch (error) {
-        GameObject._returnReservedSlot(EntityClass, i); // its config does not clone
-        throw error;
-      }
-      if (handedOff) return wantInstance ? instance : i;
+      return wantInstance ? instance : i;
     }
 
     // ========================================
@@ -3562,244 +3490,8 @@ export class GameObject {
     const overLastBody =
       has.RigidBody && Transform.life[i] !== 0 && !spawnConfig._saveRestore && bodyLifecyclePending(i);
 
-    if (has.RigidBody) {
-      RigidBody.active[i] = 1;
-      RigidBody.static[i] = 0;
-      RigidBody.kinematic[i] = 0;
-      RigidBody.ax[i] = 0;
-      RigidBody.ay[i] = 0;
-      // vx, vy, angularVelocity, sleeping and speed are views of Box2D's heap (bindBox2dHotFields): without physics
-      // they are not bound, and a spawn that wrote them threw, so a scene with physics off could not spawn a RigidBody
-      // type (speed is then zeros of each worker's own, which nothing writes).
-      if (RigidBody.vx) {
-        RigidBody.vx[i] = 0;
-        RigidBody.vy[i] = 0;
-        RigidBody.angularVelocity[i] = 0;
-        // Reset sleeping state (entity must start awake for physics to work)
-        RigidBody.sleeping[i] = 0;
-        // E-353: Box2D writes it from the body's velocities once physics makes the body; until then 0, not the speed
-        // of the slot's last body. (Bound with vx by bindBox2dHotFields; a harness may bind the velocities alone.)
-        const speed = RigidBody.speed;
-        if (speed) speed[i] = 0;
-      }
-      RigidBody.angularAccel[i] = 0;
-      RigidBody.mass[i] = 0;
-      RigidBody.clearMassByHand(i);
-      RigidBody.invMass[i] = 0;
-      RigidBody.inertia[i] = 0;
-      RigidBody.invInertia[i] = 0;
-      RigidBody.linearDamping[i] = 0;
-      RigidBody.angularDamping[i] = 0;
-      RigidBody.fixedRotation[i] = 0;
-      RigidBody.sleepThreshold[i] = 0;
-    }
-
-    // Transform is always present. Stay inactive until geometry exists so
-    // physics cannot createBody on Box 0×0 mid-onSpawned.
-    Transform.active[i] = 0;
-    Transform.x[i] = 0;
-    Transform.y[i] = 0;
-    Transform.rotation[i] = 0;
-    if (Transform.rotC) Transform.rotC[i] = 1;
-    if (Transform.rotS) Transform.rotS[i] = 0;
-    // DX-PARENT: no parent and no offset from the slot's last entity (its despawn unlinked it).
-    if (hasParent(i)) Transform.clearLink(i);
-    Transform.localX[i] = 0;
-    Transform.localY[i] = 0;
-    Transform.localRotation[i] = 0;
-    Transform.z[i] = 0;
-    Transform.localZ[i] = 0;
-
-    if (has.Collider) {
-      Collider.active[i] = 1;
-      Collider.shapeType[i] = ShapeType.Box;
-      Collider.offsetX[i] = 0;
-      Collider.offsetY[i] = 0;
-      Collider.radius[i] = 0;
-      Collider.width[i] = 0;
-      Collider.height[i] = 0;
-      Collider.isTrigger[i] = 0;
-      Collider.collisionLayer[i] = 0;
-      Collider.collisionMask[i] = 0xFFFFFFFF;
-      Collider.collisionGroupIndex[i] = 0;
-      Collider.friction[i] = 0;
-      Collider.restitution[i] = 0;
-      Collider.enableHitEvents[i] = 0;
-      Collider.visualRange[i] = 0;
-      Collider.polyCount[i] = 0;
-      Collider.polyCentroidX[i] = 0;
-      Collider.polyCentroidY[i] = 0;
-      if (Collider.layerMask) {
-        const old = Collider.layerMask[i] | 0;
-        Collider.layerMask[i] = 0;
-        if (old) syncColliderFeed(i, old, 0);
-      }
-      if (Collider.feedBits) Collider.feedBits[i] = 0;
-      if (Collider.fixtureCount) Collider.fixtureCount[i] = 0;
-    }
-
-    // The list its last entity had (a light's are its walls) stands until the spatial worker searches for this one.
-    if (has.Collider || has.LightEmitter) Grid._clearNeighbors(i);
-
-    if (has.LightEmitter) {
-      LightEmitter.active[i] = 1;
-      resetLightEmitterRow(i);
-    }
-
-    if (has.ShadowCaster) {
-      ShadowCaster.active[i] = 1;
-      ShadowCaster.heightMultiplier[i] = 1; // Default: normal shadow (0 = no shadow)
-      if (ShadowCaster.textureId) ShadowCaster.textureId[i] = 0;
-      // DX-CASTER: its sheet's way for every light, facing the light, taking all of it out.
-      if (ShadowCaster.sunKind) {
-        ShadowCaster.sunKind[i] = 0;
-        ShadowCaster.lampKind[i] = 0;
-        ShadowCaster.orient[i] = 0;
-        ShadowCaster.opacity[i] = 1;
-      }
-      // The measured base and the asset's own self-shadow.
-      if (ShadowCaster.baseRadius) {
-        ShadowCaster.baseRadius[i] = 0;
-        ShadowCaster.selfShadow[i] = 0;
-      }
-      // DX-LATHE: a full lathe, should it be set one.
-      if (ShadowCaster.latheAlphaCut) ShadowCaster.latheAlphaCut[i] = 0;
-      // setSprite's view: auto for every light.
-      if (ShadowCaster.view) ShadowCaster.view[i] = 0;
-      // No volume (shadowCaster.setBox) and no wall (setWall) from the slot's last entity: the despawn freed its mesh.
-      VolumeShadowCaster.resetRow(i, has.MeshRenderer === true);
-      resetCasterWall(i);
-    }
-
-    if (has.FlashComponent) {
-      FlashComponent.active[i] = 1;
-      FlashComponent.lifespan[i] = 0;
-      FlashComponent.currentLife[i] = 0;
-      FlashComponent.initialRadius[i] = 0;
-      FlashComponent.initialGlow[i] = 0;
-    }
-
-    if (has.MeshRenderer) {
-      MeshGeometry.clearEntity(i);
-      MeshRenderer.active[i] = 0;
-      MeshRenderer.tint[i] = 0xffffff;
-      MeshRenderer.alpha[i] = 1;
-      MeshRenderer.renderVisible[i] = 1;
-      MeshRenderer.layerMask[i] = 0;
-      MeshRenderer.textureId[i] = MESH_NO_TEXTURE;
-      MeshRenderer.tileMode[i] = 0;
-      MeshRenderer.repeatX[i] = 0;
-      MeshRenderer.repeatY[i] = 0;
-      MeshRenderer.tileOffsetU[i] = 0;
-      MeshRenderer.tileOffsetV[i] = 0;
-      MeshRenderer.visualOutset[i] = 0;
-      MeshRenderer.renderDirty[i] = 1;
-      if (MeshRenderer.paintEpoch) {
-        MeshRenderer.paintEpoch[0] = (MeshRenderer.paintEpoch[0] + 1) >>> 0;
-      }
-    }
-
-    if (has.SpriteRenderer) {
-      SpriteRenderer.active[i] = 1;
-      SpriteRenderer.tint[i] = 0xffffff;
-      SpriteRenderer.baseTint[i] = 0xffffff;
-      SpriteRenderer.alpha[i] = 1.0;
-      SpriteRenderer.scaleX[i] = 1;
-      SpriteRenderer.scaleY[i] = 1;
-      SpriteRenderer.flip[i] = 0;
-      SpriteRenderer.boundsHalfW[i] = 0;
-      SpriteRenderer.boundsHalfH[i] = 0;
-      SpriteRenderer.anchorX[i] = 0.5;
-      SpriteRenderer.anchorY[i] = 1.0;
-      SpriteRenderer.inheritTransformRotation[i] = 1;
-      SpriteRenderer.spriteRotC[i] = 1;
-      SpriteRenderer.spriteRotS[i] = 0;
-      SpriteRenderer.repeatX[i] = 0;
-      SpriteRenderer.repeatY[i] = 0;
-      SpriteRenderer.tileMode[i] = 0;
-      SpriteRenderer.tileOffsetU[i] = 0;
-      SpriteRenderer.tileOffsetV[i] = 0;
-      // Invisible until setSprite (avoids sheetId=0 / anim=65535 in queue with stale lastTexture).
-      SpriteRenderer.renderVisible[i] = 0;
-      SpriteRenderer.animationState[i] = -1;
-      SpriteRenderer.spritesheetId[i] = 0;
-      SpriteRenderer.isAnimated[i] = 0; // N-490: no last owner's still (SPRITE_STILL)
-      SpriteRenderer.loop[i] = 1; // Default: animations loop
-      SpriteRenderer.animationSpeed[i] = DEFAULT_ANIMATION_SPEED;
-      // DX-GPUANIM: its clock starts at the spawn, at the default speed's rate (a pooled slot keeps no last owner's frame).
-      SpriteRenderer.animationRate[i] = DEFAULT_ANIMATION_RATE;
-      SpriteRenderer.animationStart[i] = clockNow();
-      SpriteRenderer.animationEndSeen[i] = 0;
-      SpriteRenderer.renderDirty[i] = 1;
-      SpriteRenderer.keyedDirty[i] = 1;
-      SpriteRenderer.layerMask[i] = 0;
-      // DX-GBUF: normals, surface and emissive back to their defaults (a pooled slot keeps no last owner's glow).
-      SpriteRenderer.resetGbufRow(i);
-    }
-
-    // DX-DIRSPRITE: after the sprite's reset, which turned its rotation back on.
-    if (has.DirectionalSprite) DirectionalSprite.resetRow(i);
-
-    if (has.adobeAnimComponent) {
-      AdobeAnimComponent.active[i] = 1;
-      AdobeAnimComponent.assetId[i] = 0;
-      AdobeAnimComponent.clipId[i] = 0;
-      AdobeAnimComponent.playbackRate[i] = 1;
-      AdobeAnimComponent.loop[i] = 1;
-      AdobeAnimComponent.playing[i] = 1;
-      // DX-GPUANIM: no clip, no clock yet (setAsset and play start it); no end told.
-      AdobeAnimComponent.animationStart[i] = 0;
-      AdobeAnimComponent.animationRate[i] = 0;
-      AdobeAnimComponent.animationEndSeen[i] = 0;
-      AdobeAnimComponent.scaleX[i] = 1;
-      AdobeAnimComponent.scaleY[i] = 1;
-      AdobeAnimComponent.flip[i] = 0;
-      AdobeAnimComponent.anchorX[i] = 0;
-      AdobeAnimComponent.anchorY[i] = 0;
-      AdobeAnimComponent.anchorIsOrigin[i] = 3;
-      AdobeAnimComponent.rotC[i] = 1;
-      AdobeAnimComponent.rotS[i] = 0;
-      AdobeAnimComponent.alpha[i] = 1;
-      AdobeAnimComponent.tint[i] = 0xffffff;
-      AdobeAnimComponent.layerMask[i] = 0;
-      AdobeAnimComponent.renderVisible[i] = 1;
-      AdobeAnimComponent.boundsHalfW[i] = 0;
-      AdobeAnimComponent.boundsHalfH[i] = 0;
-      AdobeAnimComponent.screenX[i] = 0;
-      AdobeAnimComponent.screenY[i] = 0;
-    }
-
-    // DX-GPUANIM phase 5: a .lpc character, no action yet (setAsset and play start it).
-    if (has.lpcAnimComponent) {
-      const L = LpcAnimComponent;
-      L.active[i] = 1;
-      L.assetId[i] = 0;
-      L.clipId[i] = 0;
-      L.actionId[i] = 0xffff;
-      // DX-LPCFACING: facing the camera, no direction drawn yet (setAsset draws it).
-      resetFacing(L, i);
-      L.playbackRate[i] = 1;
-      L.loop[i] = 1;
-      L.playing[i] = 1;
-      L.animationStart[i] = 0;
-      L.animationRate[i] = 0;
-      L.animationEndSeen[i] = 0;
-      L.scaleX[i] = 1;
-      L.scaleY[i] = 1;
-      L.flip[i] = 0;
-      L.anchorX[i] = 0;
-      L.anchorY[i] = 0;
-      L.rotC[i] = 1;
-      L.rotS[i] = 0;
-      L.alpha[i] = 1;
-      L.tint[i] = 0xffffff;
-      L.layerMask[i] = 0;
-      L.renderVisible[i] = 1;
-      L.boundsHalfW[i] = 0;
-      L.boundsHalfH[i] = 0;
-      L.screenX[i] = 0;
-      L.screenY[i] = 0;
-    }
+    // F11: the rows of every component the class has, at their spawn defaults (spawnRows.js).
+    resetSpawnRows(i, has);
 
     // Save markBodyDirty from setters/onSpawned. Physics must not
     // see want=1 with spawn-reset Box 0×0. The outermost window publishes the
@@ -3815,58 +3507,10 @@ export class GameObject {
     let spawnSetUp = false;
     try {
       // E-534: with no instance, the engine keys through the component statics.
-      let linkKeys = false;
-      if (instance === null) {
-        linkKeys = applySpawnKeysAt(i, has, spawnConfig);
-      } else {
-        // Size before other spawnConfig keys (and before onSpawned damping/static).
-        // Skip active — Transform.active stays 0 until the bump below.
-        if (has.Collider) {
-          if (spawnConfig.radius != null) instance.radius = spawnConfig.radius;
-          if (spawnConfig.width != null) instance.width = spawnConfig.width;
-          if (spawnConfig.height != null) instance.height = spawnConfig.height;
-        }
-        const skipKeys = readOnlySpawnKeys !== null ? readOnlySpawnKeys.get(EntityClass) ?? null : null;
-        for (const key in spawnConfig) {
-          // E-169: the position, in nearly every config, by name and in its place in the config's order. A key read and
-          // written through `instance[key]` goes megamorphic over the names and classes this one loop sees, and the
-          // check below read it twice (two getter calls).
-          if (key === 'x') {
-            instance.x = spawnConfig.x;
-            continue;
-          }
-          if (key === 'y') {
-            instance.y = spawnConfig.y;
-            continue;
-          }
-          if (
-            key === 'active' ||
-            key === 'width' ||
-            key === 'height' ||
-            key === 'radius' ||
-            key === 'layer' ||
-            key === 'layers' ||
-            key === 'forceProcessOnLogicWorker'
-          ) {
-            continue;
-          }
-          // DX-PARENT's keys, taken after the loop (applySpawnLink).
-          if (key === 'parent' || key === 'localX' || key === 'localY' || key === 'localZ' || key === 'localRotation') {
-            linkKeys = true;
-            continue;
-          }
-          const current = instance[key];
-          if (current !== undefined && typeof current !== 'function') {
-            if (skipKeys !== null && skipKeys.has(key)) continue;
-            try {
-              instance[key] = spawnConfig[key];
-            } catch (error) {
-              if (!isReadOnlyProperty(instance, key)) throw error;
-              skipReadOnlySpawnKey(EntityClass, key);
-            }
-          }
-        }
-      }
+      const linkKeys =
+        instance === null
+          ? applySpawnKeysAt(i, has, spawnConfig)
+          : GameObject._applySpawnKeys(EntityClass, instance, has, spawnConfig);
 
       applySpawnLayers(i, has, spawnConfig);
 
@@ -3882,19 +3526,7 @@ export class GameObject {
 
       // A hot reload puts the entity back as it was: its saved components already
       // hold what onSpawned did, and onSpawned again would spawn children twice.
-      // E-528: its static form (the entity's index and the config, `this` the class) wins over the method.
-      const onSpawned = EntityClass.onSpawned;
-      if (spawnConfig._hotRestore !== true) {
-        try {
-          if (typeof onSpawned === 'function') onSpawned.call(EntityClass, i, spawnConfig);
-          else if (instance !== null && instance.onSpawned) instance.onSpawned(spawnConfig);
-        } catch (error) {
-          // In a worker, report it and finish the spawn (Unity keeps an object
-          // whose Awake threw); elsewhere (tests, tools) keep throwing.
-          if (!logicWorkerCtx) throw error;
-          reportWorkerError(error, 'onSpawned', EntityClass.name, i);
-        }
-      }
+      if (spawnConfig._hotRestore !== true) GameObject._runOnSpawned(EntityClass, i, instance, spawnConfig, logicWorkerCtx);
       // DX-GUARDS E2 (debug build): what the instance holds now is its shape; a field first written later is named.
       // N-471: and a plain field the spawn set, when another logic worker may tick the entity.
       if (instance !== null) noteSpawned(instance, forcedLogicWorker, totalLogic);
@@ -3907,17 +3539,7 @@ export class GameObject {
       const fsms = fsmComponentsOf(plan, EntityClass);
       for (let k = 0; k < fsms.length; k++) fsms[k].initializeEntity(i);
 
-      if (spawnConfig && spawnConfig._saveRestore) {
-        // N-186: the save writes the columns directly; the sprite's counters follow what they now hold.
-        const spriteUsers = has.SpriteRenderer ? SpriteRenderer.usersOfRow(i) : 0;
-        const colliderLayers = has.Collider && Collider.layerMask ? Collider.layerMask[i] : 0;
-        applyEntitySaveRestore(i, EntityClass, spawnConfig._saveRestore);
-        if (has.SpriteRenderer) SpriteRenderer.recountRow(i, spriteUsers);
-        // And the compute layers' lists of bodies follow the collider's mask.
-        if (has.Collider && Collider.layerMask) syncColliderFeed(i, colliderLayers, Collider.layerMask[i]);
-        // DX-CASTER: the wall follows the kinds the save brought back (its columns are internal, so not in the save).
-        if (has.ShadowCaster) restoreCasterWall(i);
-      }
+      if (spawnConfig && spawnConfig._saveRestore) GameObject._restoreSavedRows(EntityClass, i, has, spawnConfig._saveRestore);
       spawnSetUp = true;
     } finally {
       // E-487: a spawn that set up keeps its own marks for its activation's LIFECYCLE (one publish, below).
@@ -3955,6 +3577,180 @@ export class GameObject {
       return fail;
     }
 
+    const stillWanted = GameObject._activateSpawn(EntityClass, i, has);
+
+    if (!stillWanted) {
+      GameObject._despawnAt(EntityClass, i, GameObject._instanceOf(EntityClass, i));
+      return fail;
+    }
+    return wantInstance ? instance : i;
+  }
+
+  /**
+   * F11: _spawnAt's slot (atomic, any thread). preAssignedIndex ≥ 0: the index another thread reserved (taken off the
+   * free list there), unless a despawn called it off before it got here; −1: one popped here from the class's free list,
+   * its new life reserved. Returns the index, or −1 when there is none (why is said).
+   * @param {Function} EntityClass
+   * @param {number} preAssignedIndex
+   * @returns {number}
+   */
+  static _takeSpawnSlot(EntityClass, preAssignedIndex) {
+    let i;
+    if (preAssignedIndex >= 0) {
+      // Use pre-assigned index from main thread (already acquired atomically there)
+      // Skip freeList operations - index was already removed from freeList
+      i = preAssignedIndex;
+      if (Messages.isCalledOff(i)) {
+        GameObject._undoSpawn(EntityClass, i); // despawned before it got here
+        return -1;
+      }
+    } else {
+      // ATOMIC SPAWN: Any worker can spawn directly using atomic free list operations
+      if (!EntityClass.freeList || !EntityClass.freeListTop) {
+        console.error(
+          `Cannot spawn ${EntityClass.name}: free list not initialized. Was scene properly initialized?`
+        );
+        return -1;
+      }
+
+      // Lock-free CAS pop (Treiber stack) - safe against concurrent
+      // spawns/despawns from any worker or the main thread
+      i = popEntity(EntityClass.freeListTop, EntityClass.freeList, EntityClass.startIndex);
+
+      if (i < 0) {
+        // Pool exhausted: one warning per type per scene, the rest are counted
+        reportPoolExhausted(EntityClass);
+        return -1;
+      }
+      // N-507: a new life of the slot, reserved until its setup below (or its owner's, when it goes to another worker).
+      Messages.reserveGeneration(i);
+      // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
+      // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
+      DecorationPool.clearAttachedAndDespawnAll(i);
+    }
+    return i;
+  }
+
+  /**
+   * F11: a spawn pinned to logic worker `forcedLogicWorker`, not this one, sent there: by the spawn ring when that is
+   * logic0 and the config is x/y only, else by a message. Truthy when it went (the owner sets it up); a config that does
+   * not clone gives the slot back and throws.
+   */
+  static _handOffSpawn(EntityClass, spawnConfig, i, forcedLogicWorker, logicWorkerCtx) {
+    Messages.noteHandedOff(i);
+    let handedOff = false;
+    try {
+      handedOff =
+        (forcedLogicWorker === 0 &&
+          isXyOnlySpawnConfig(spawnConfig) &&
+          isSpawnCommandRingBound() &&
+          tryPushSpawn(EntityClass.entityType | 0, i, spawnConfig.x ?? 0, spawnConfig.y ?? 0, 0)) ||
+        logicWorkerCtx.sendDataToWorker(`logic${forcedLogicWorker}`, {
+          msg: 'spawn',
+          className: EntityClass.name,
+          spawnConfig: postableSpawnConfig(spawnConfig),
+          entityIndex: i,
+        });
+    } catch (error) {
+      GameObject._returnReservedSlot(EntityClass, i); // its config does not clone
+      throw error;
+    }
+    return handedOff;
+  }
+
+  /**
+   * F11: the spawn config's keys through the instance's setters (_spawnAt's, for a class with an instance): the
+   * collider's size first, then the rest in the config's order, but for the keys the spawn takes elsewhere. Returns
+   * whether it holds DX-PARENT's keys, which _spawnAt links after.
+   */
+  static _applySpawnKeys(EntityClass, instance, has, spawnConfig) {
+    let linkKeys = false;
+    // Size before other spawnConfig keys (and before onSpawned damping/static).
+    // Skip active — Transform.active stays 0 until the bump below.
+    if (has.Collider) {
+      if (spawnConfig.radius != null) instance.radius = spawnConfig.radius;
+      if (spawnConfig.width != null) instance.width = spawnConfig.width;
+      if (spawnConfig.height != null) instance.height = spawnConfig.height;
+    }
+    const skipKeys = readOnlySpawnKeys !== null ? readOnlySpawnKeys.get(EntityClass) ?? null : null;
+    for (const key in spawnConfig) {
+      // E-169: the position, in nearly every config, by name and in its place in the config's order. A key read and
+      // written through `instance[key]` goes megamorphic over the names and classes this one loop sees, and the
+      // check below read it twice (two getter calls).
+      if (key === 'x') {
+        instance.x = spawnConfig.x;
+        continue;
+      }
+      if (key === 'y') {
+        instance.y = spawnConfig.y;
+        continue;
+      }
+      if (
+        key === 'active' ||
+        key === 'width' ||
+        key === 'height' ||
+        key === 'radius' ||
+        key === 'layer' ||
+        key === 'layers' ||
+        key === 'forceProcessOnLogicWorker'
+      ) {
+        continue;
+      }
+      // DX-PARENT's keys, taken after the loop (applySpawnLink).
+      if (key === 'parent' || key === 'localX' || key === 'localY' || key === 'localZ' || key === 'localRotation') {
+        linkKeys = true;
+        continue;
+      }
+      const current = instance[key];
+      if (current !== undefined && typeof current !== 'function') {
+        if (skipKeys !== null && skipKeys.has(key)) continue;
+        try {
+          instance[key] = spawnConfig[key];
+        } catch (error) {
+          if (!isReadOnlyProperty(instance, key)) throw error;
+          skipReadOnlySpawnKey(EntityClass, key);
+        }
+      }
+    }
+    return linkKeys;
+  }
+
+  /**
+   * F11: the class's onSpawned for entity i. E-528: its static form (the entity's index and the config, `this` the
+   * class) wins over the method, which runs on the instance.
+   */
+  static _runOnSpawned(EntityClass, i, instance, spawnConfig, logicWorkerCtx) {
+    const onSpawned = EntityClass.onSpawned;
+    try {
+      if (typeof onSpawned === 'function') onSpawned.call(EntityClass, i, spawnConfig);
+      else if (instance !== null && instance.onSpawned) instance.onSpawned(spawnConfig);
+    } catch (error) {
+      // In a worker, report it and finish the spawn (Unity keeps an object
+      // whose Awake threw); elsewhere (tests, tools) keep throwing.
+      if (!logicWorkerCtx) throw error;
+      reportWorkerError(error, 'onSpawned', EntityClass.name, i);
+    }
+  }
+
+  /** F11: a load's spawn (_saveRestore): the saved rows over entity i's, and what follows them. */
+  static _restoreSavedRows(EntityClass, i, has, saveRestore) {
+    // N-186: the save writes the columns directly; the sprite's counters follow what they now hold.
+    const spriteUsers = has.SpriteRenderer ? SpriteRenderer.usersOfRow(i) : 0;
+    const colliderLayers = has.Collider && Collider.layerMask ? Collider.layerMask[i] : 0;
+    applyEntitySaveRestore(i, EntityClass, saveRestore);
+    if (has.SpriteRenderer) SpriteRenderer.recountRow(i, spriteUsers);
+    // And the compute layers' lists of bodies follow the collider's mask.
+    if (has.Collider && Collider.layerMask) syncColliderFeed(i, colliderLayers, Collider.layerMask[i]);
+    // DX-CASTER: the wall follows the kinds the save brought back (its columns are internal, so not in the save).
+    if (has.ShadowCaster) restoreCasterWall(i);
+  }
+
+  /**
+   * F11: entity i, set up, goes live (_spawnAt's last step): its body's life, Transform active, its generation live,
+   * its lifecycle published, the static scenery binned again, its list update queued for logic0. Returns whether it is
+   * still wanted (a despawn sent while it was reserved says not).
+   */
+  static _activateSpawn(EntityClass, i, has) {
     // Activate the entity - this enables spatial_worker to add it to Grid
     // and physics to process it. Must happen AFTER onSpawned.
     // The body life starts before activation and LIFECYCLE is published after
@@ -3992,11 +3788,7 @@ export class GameObject {
       logicWorker.queueSpawnListUpdate(i, EntityClass.entityType, EntityClass);
     }
 
-    if (!stillWanted) {
-      GameObject._despawnAt(EntityClass, i, GameObject._instanceOf(EntityClass, i));
-      return fail;
-    }
-    return wantInstance ? instance : i;
+    return stillWanted;
   }
 
   /**

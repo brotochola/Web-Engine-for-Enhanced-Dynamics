@@ -166,15 +166,15 @@ function frame(w, between) {
     w.collectRenderable(0, E);
     between();
     w._collectEntityGlow(Transform.x, Transform.y, 1, 0, 0, 0, 1000, 0, 1000);
-    w._writeParentPoses();
-    w._writeLightPoses();
+    w._poseLists.writeParentPoses();
+    w._poseLists.writeLightPoses();
     w.buildRenderQueue(1000 / 60);
   } finally {
     Query.queryActiveEntities = lights;
     DecorationPool._attachedDecorationCount = counts;
   }
-  const list = w._parentPoseLists[w._queueBuf];
-  const lightList = w._lightPoseLists[w._queueBuf];
+  const list = w._poseLists._parentPoseLists[w._queueBuf];
+  const lightList = w._poseLists._lightPoseLists[w._queueBuf];
   assert.deepEqual(Array.from(lightList.entity.subarray(0, lightList.count[0])), [E], 'the light, listed');
   assert.equal(w.renderQueueCount[0], 2, 'the sprite and its halo');
   assert.deepEqual([w.renderQueueType[0], w.renderQueueType[1]], [0, 3]);
