@@ -1,0 +1,193 @@
+// N-691: a WGSL shader parsed, reflected and run on the CPU, with no GPU: wgsl_reflect (a devDependency) parses the
+// text as WebGPU will (a syntax error throws), names each entry's inputs, outputs and resources, and its WgslDebug runs a
+// vertex or fragment entry over the values a test gives, by name. A test then holds what the shader computes, not
+// the lines it is written with.
+//
+// The run is wgsl_reflect's interpreter: each f32 result is rounded to f32 as a GPU rounds it (so `u32(x + 0.5)` of an
+// odd whole x past 2^23 reads one high here as there), though a GPU may fuse or reorder: compare with a tolerance. An
+// error inside (an unknown name or function, a bad constructor) is logged, not thrown: `runWgsl` throws it. No
+// neighbour pixels: fwidth and the derivatives have none to differ from.
+import assert from 'node:assert/strict';
+
+import { WgslDebug, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
+
+/** A type as WGSL writes it: `vec2<f32>`, `array<vec4<u32>>`, `TileUniforms`. */
+export function wgslTypeName(type) {
+  if (!type) return 'void';
+  if (type.isArray) return `array<${wgslTypeName(type.format)}${type.count ? `, ${type.count}` : ''}>`;
+  if (type.isTemplate && type.format) return `${type.name}<${type.format.name}${type.access ? `, ${type.access}` : ''}>`;
+  return type.name;
+}
+
+/** The shader parsed (a syntax error throws). */
+export const wgslReflect = (source) => new WgslReflect(source);
+
+const entriesOf = (reflect) => [
+  ...reflect.entry.vertex.map((e) => ['vertex', e]),
+  ...reflect.entry.fragment.map((e) => ['fragment', e]),
+  ...reflect.entry.compute.map((e) => ['compute', e]),
+];
+
+/** Every entry's name, by stage: { vertex: [...], fragment: [...], compute: [...] }. */
+export function wgslEntries(source) {
+  const reflect = wgslReflect(source);
+  const out = { vertex: [], fragment: [], compute: [] };
+  for (const [stage, e] of entriesOf(reflect)) out[stage].push(e.name);
+  return out;
+}
+
+const io = (list) =>
+  Object.fromEntries(list.map((i) => [i.name, { at: i.locationType === 'builtin' ? i.location : Number(i.location), type: wgslTypeName(i.type) }]));
+
+/**
+ * An entry's interface: its stage, its inputs and outputs by name ({ at: a location, or a builtin's name; type }), and the
+ * module's resources it uses, by name ("group:binding").
+ */
+export function wgslEntry(source, name) {
+  const found = entriesOf(wgslReflect(source)).find(([, e]) => e.name === name);
+  assert.ok(found, `the WGSL has an entry ${name}`);
+  const [stage, e] = found;
+  return {
+    stage,
+    inputs: io(e.inputs),
+    outputs: io(e.outputs),
+    resources: Object.fromEntries(e.resources.map((v) => [v.name, `${v.group}:${v.binding}`])),
+  };
+}
+
+/** Every resource the module declares, by name: { at: "group:binding", type, access }. */
+export function wgslResources(source) {
+  const reflect = wgslReflect(source);
+  const out = {};
+  for (const v of [...reflect.uniforms, ...reflect.storage, ...reflect.textures, ...reflect.samplers]) {
+    out[v.name] = { at: `${v.group}:${v.binding}`, type: wgslTypeName(v.type), access: v.access ?? '' };
+  }
+  return out;
+}
+
+/** A struct's members by name: { offset, size, type }, as a uniform or storage buffer lays them out. */
+export function wgslStruct(source, name) {
+  const struct = wgslReflect(source).getStructInfo(name);
+  assert.ok(struct, `the WGSL has a struct ${name}`);
+  return Object.fromEntries(struct.members.map((m) => [m.name, { offset: m.offset, size: m.size, type: wgslTypeName(m.type) }]));
+}
+
+const SCALAR_VIEW = { f32: Float32Array, u32: Uint32Array, i32: Int32Array, bool: Uint32Array };
+
+/** `value` written into `bytes` at `offset` as `type` lays it out (a mat's columns at their 16-byte stride). */
+function writeValue(bytes, offset, type, value, typeInfo) {
+  const values = typeof value === 'number' ? [value] : Array.from(value);
+  const scalar = typeInfo.isTemplate ? typeInfo.format?.name : typeInfo.name;
+  const View = SCALAR_VIEW[scalar];
+  if (typeInfo.isArray) {
+    const element = typeInfo.format;
+    const width = element.size / 4;
+    for (let i = 0; i * width < values.length; i++) writeValue(bytes, offset + i * typeInfo.stride, '', values.slice(i * width, (i + 1) * width), element);
+    return;
+  }
+  assert.ok(View, `a value of ${wgslTypeName(typeInfo)} in a buffer`);
+  const mat = /^mat(\d)x(\d)$/.exec(typeInfo.name);
+  const view = new View(bytes, offset, typeInfo.size / 4);
+  if (!mat) {
+    view.set(values);
+    return;
+  }
+  const rows = Number(mat[2]);
+  const stride = rows === 3 ? 4 : rows;
+  assert.equal(values.length, Number(mat[1]) * rows, `${typeInfo.name} takes its columns' values, column by column`);
+  for (let c = 0; c < Number(mat[1]); c++) view.set(values.slice(c * rows, (c + 1) * rows), c * stride);
+}
+
+/** A buffer for a resource of a struct or array type: an object of member values, packed by the struct's layout. */
+function packed(typeInfo, value, size) {
+  if (value instanceof ArrayBuffer) return value;
+  if (ArrayBuffer.isView(value)) return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+  const bytes = new ArrayBuffer(Math.max(size, typeInfo.size || 0));
+  if (typeInfo.isStruct) {
+    const members = new Map(typeInfo.members.map((m) => [m.name, m]));
+    for (const [name, v] of Object.entries(value ?? {})) {
+      const member = members.get(name);
+      assert.ok(member, `${typeInfo.name} has a member ${name}`);
+      writeValue(bytes, member.offset, '', v, member.type);
+    }
+  } else if (value !== undefined) {
+    writeValue(bytes, 0, '', value, typeInfo);
+  }
+  return bytes;
+}
+
+const TEXTURE_FORMAT = { f32: 'rgba32float', u32: 'rgba32uint', i32: 'rgba32sint' };
+
+/**
+ * A texture: `{ width, height, data }` (rgba texels, row by row; its class picks the format: Float32Array rgba32float,
+ * Uint32Array rgba32uint, Int32Array rgba32sint), or `{ layers: [data, ...] }` for an array texture.
+ */
+export function wgslTexture(width, height, data, layers = 1) {
+  return { width, height, data, layers };
+}
+
+function textureBinding(variable, value) {
+  const sampleType = variable.type.format?.name ?? 'f32';
+  const { width = 1, height = 1, layers = 1 } = value ?? {};
+  const data = value?.data ?? new (SCALAR_VIEW[sampleType] ?? Float32Array)(width * height * layers * 4);
+  const format = data instanceof Uint32Array ? 'rgba32uint' : data instanceof Int32Array ? 'rgba32sint' : TEXTURE_FORMAT[sampleType] ?? 'rgba32float';
+  return { texture: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), descriptor: { size: [width, height, layers], format } };
+}
+
+const STORAGE_DEFAULT_BYTES = 1 << 20;
+
+/**
+ * Runs a vertex or fragment entry once, on the CPU, and gives back what it returns: an object of its outputs by member
+ * name (a struct), or the value (one output). `inputs` by the entry's input names (a struct input's members by theirs;
+ * builtins by their own: `vertex_index`, `position`); `resources` by the module's names: a uniform or storage struct as
+ * an object of member values (or an ArrayBuffer), a texture as wgslTexture(...). What is not given is zero (a 1x1 zero
+ * texture). Throws what the interpreter logs (an unknown name or function) and a run that does not end.
+ * @returns {{ out: any, discarded: boolean }}
+ */
+export function runWgsl(source, entryName, inputs = {}, resources = {}, { steps = 2e6 } = {}) {
+  const reflect = wgslReflect(source);
+  const found = entriesOf(reflect).find(([, e]) => e.name === entryName);
+  assert.ok(found, `the WGSL has an entry ${entryName}`);
+  const [stage, entry] = found;
+  assert.ok(stage !== 'compute', 'runWgsl runs a vertex or fragment entry');
+
+  const byLocation = {};
+  const known = new Set();
+  for (const input of entry.inputs) {
+    known.add(input.name);
+    if (inputs[input.name] !== undefined) byLocation[String(input.location)] = inputs[input.name];
+  }
+  for (const name of Object.keys(inputs)) assert.ok(known.has(name), `${entryName} has an input ${name}`);
+
+  const declared = [...reflect.uniforms, ...reflect.storage, ...reflect.textures, ...reflect.samplers];
+  for (const name of Object.keys(resources)) assert.ok(declared.some((v) => v.name === name), `the WGSL declares ${name}`);
+  const groups = {};
+  for (const v of declared) {
+    const value = resources[v.name];
+    let binding;
+    if (reflect.samplers.includes(v)) binding = { sampler: value ?? {} };
+    else if (reflect.textures.includes(v)) binding = textureBinding(v, value);
+    else binding = { uniform: packed(v.type, value, reflect.storage.includes(v) ? STORAGE_DEFAULT_BYTES : 0) };
+    (groups[v.group] ??= {})[v.binding] = binding;
+  }
+
+  const logged = [];
+  const error = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  try {
+    const debug = new WgslDebug(source);
+    const started = stage === 'vertex' ? debug.debugVertex(entryName, byLocation, groups) : debug.debugFragment(entryName, byLocation, groups);
+    assert.ok(started, `${entryName} starts`);
+    let n = 0;
+    while (debug.stepNext(true)) assert.ok(++n < steps, `${entryName} ends within ${steps} steps`);
+    assert.deepEqual(logged, [], `${entryName} runs with no error`);
+    return { out: debug.getReturnValue(), discarded: debug.discarded };
+  } finally {
+    console.error = error;
+  }
+}
+
+/** A u32's bits as the f32 a float attribute carries them in (a tint's word). */
+export function floatBits(word) {
+  return new Float32Array(new Uint32Array([word >>> 0]).buffer)[0];
+}
