@@ -107,4 +107,10 @@ test('an integer vector input keeps every bit (a word past 2^24), and wgslPart r
   assert.ok(!part.includes('weedUnused'));
   assert.equal(wgslCall(part, 'weedLow(WeedPair(w.x, w.y))', { w: { u32: [0xfffd0003, 0xffffffff] } }, { returns: 'u32' }), 3);
   assert.throws(() => wgslPart(src, ['weedNone']), /weedNone/);
+  // A constant and a binding's variable, by name, the bound texture read through them.
+  const module = 'const WEED_COLUMN = 1;\n@group(2) @binding(5) var weedTable: texture_2d<f32>;\nconst WEED_COLUMNS = 2;\n' +
+    'fn weedRead() -> vec4<f32> { return textureLoad(weedTable, vec2<i32>(WEED_COLUMN, 0), 0); }\n';
+  const read = wgslPart(module, ['WEED_COLUMN', 'weedTable', 'weedRead']);
+  assert.equal(read.split('\n').length, 4, 'the three, not WEED_COLUMNS');
+  assert.deepEqual(wgslCall(read, 'weedRead()', {}, { resources: { weedTable: wgslTexture(2, 1, new Float32Array([0, 0, 0, 0, 1, 2, 3, 4])) } }), [1, 2, 3, 4]);
 });

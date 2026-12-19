@@ -143,13 +143,15 @@ export function wgslResources(source) {
 }
 
 /**
- * The text of the named structs and functions of a WGSL module, in the order given (one before what uses it): a test runs
- * a few functions of a large program without parsing the rest.
+ * The text of the named structs, functions, constants and module variables (a binding's declaration) of a WGSL module, in
+ * the order given (one before what uses it): a test runs a few functions of a large program without parsing the rest.
  */
 export function wgslPart(source, names) {
   return names.map((name) => {
+    const line = new RegExp(`(?:^|\\n)((?:@group\\(\\d+\\) @binding\\(\\d+\\) )?(?:const|var(?:<[^>]*>)?) ${name}\\b[^;]*;)`).exec(source);
+    if (line) return line[1];
     const head = new RegExp(`(^|\\n)(struct ${name} \\{|fn ${name}\\()`).exec(source);
-    assert.ok(head, `the WGSL has a struct or function ${name}`);
+    assert.ok(head, `the WGSL has a struct, function, constant or variable ${name}`);
     const from = head.index + head[1].length;
     let depth = 0;
     for (let i = source.indexOf('{', from); i < source.length; i++) {

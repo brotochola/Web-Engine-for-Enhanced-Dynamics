@@ -2,8 +2,10 @@
 // it runs the WGSL program's, instead of matching its lines. It reads what the engine's vertex functions are written
 // with: scalar, vector and unsigned types, declarations with or without a value, if and else with or without braces,
 // ternaries (WGSL's select: both sides are evaluated, so only pure ones), constructors and casts, uintBitsToFloat and
-// floatBitsToUint, unpackHalf2x16. Anything else (a loop, a texture, a matrix, an out parameter) is not handled: a test
-// passes its own WGSL for such a function (`given`), and a construct the reader does not know fails the run.
+// floatBitsToUint, unpackHalf2x16, texelFetch and textureSize (the test declares the texture), constants, and an out
+// parameter (a private global the test reads after the call, `<function>_<parameter>`). Anything else (a loop, a
+// sampled texture, a matrix, an inout parameter) is not handled: a test passes its own WGSL for such a function
+// (`given`), and a construct the reader does not know fails the run.
 
 const SCALARS = { float: 'f32', int: 'i32', uint: 'u32', bool: 'bool' };
 const VECTOR = /^(u|i|b)?vec([234])$/;
@@ -121,7 +123,9 @@ function expression(expr, types) {
     .replace(/\bfloat\(/g, 'f32(')
     .replace(/\buint\(/g, 'u32(')
     .replace(/\bint\(/g, 'i32(')
-    .replace(/\bunpackHalf2x16\(/g, 'unpack2x16float(');
+    .replace(/\bunpackHalf2x16\(/g, 'unpack2x16float(')
+    .replace(/\btexelFetch\(/g, 'textureLoad(')
+    .replace(/\btextureSize\((\w+), ([^)]+)\)/g, 'vec2<i32>(textureDimensions($1, $2))');
 }
 
 /** One statement (no braces) in WGSL. */
@@ -181,14 +185,21 @@ function body(text, types) {
 /**
  * GLSL `functions` of `source` (by name, in the order given: a function before its callers) in WGSL, after its `globals`
  * (by name: a global, an input or a uniform, each a `var<private>` a test sets before its call) and `given`, WGSL of the
- * test's own (a function this reader does not handle, under its GLSL name; `returns` names the GLSL type each returns).
+ * test's own (a function this reader does not handle, under its GLSL name; `returns` names the GLSL type each returns);
+ * `consts`, the top-level constants the functions read, by name.
  * @param {string} source
- * @param {{ functions: string[], globals?: string[], given?: string, returns?: Record<string, string> }} what
+ * @param {{ functions: string[], globals?: string[], consts?: string[], given?: string, returns?: Record<string, string> }} what
  * @returns {string}
  */
-export function glslAsWgsl(source, { functions, globals = [], given = '', returns = {} }) {
+export function glslAsWgsl(source, { functions, globals = [], consts = [], given = '', returns = {} }) {
   const types = {};
   const out = [];
+  for (const name of consts) {
+    const m = new RegExp(`^const (\\w+) ${name} = ([^;]+);`, 'm').exec(source);
+    if (!m || !isType(m[1])) throw new Error(`glslAsWgsl: no constant ${name}`);
+    types[name] = m[1];
+    out.push(`const ${name}: ${wgslType(m[1])} = ${expression(m[2], types)};`);
+  }
   for (const name of globals) {
     const type = globalType(source, name);
     if (!type) throw new Error(`glslAsWgsl: no global ${name}`);
@@ -204,13 +215,25 @@ export function glslAsWgsl(source, { functions, globals = [], given = '', return
     const [, ret, params] = /^(\w+) \w+\(([^)]*)\) \{/.exec(fn);
     types[`${name}()`] = ret;
     const local = { ...types };
-    const args = params.trim() ? params.split(',').map((p) => {
-      const [type, arg] = p.trim().split(/\s+/);
-      local[arg] = type;
-      return `${arg}: ${wgslType(type)}`;
-    }) : [];
+    let inner = fn.slice(fn.indexOf('{') + 1, -1);
+    const args = [];
+    for (const param of params.trim() ? params.split(',') : []) {
+      const words = param.trim().split(/\s+/);
+      if (words[0] === 'inout') throw new Error(`glslAsWgsl: ${name} has an inout parameter`);
+      const [type, arg] = words[0] === 'out' || words[0] === 'in' ? words.slice(1) : words;
+      if (words[0] !== 'out') {
+        local[arg] = type;
+        args.push(`${arg}: ${wgslType(type)}`);
+        continue;
+      }
+      // An out parameter: a private global the test reads, the body's uses of the parameter renamed to it.
+      const global = `${name}_${arg}`;
+      local[global] = type;
+      out.push(`var<private> ${global}: ${wgslType(type)};`);
+      inner = inner.replace(new RegExp(`(?<![.\\w])${arg}\\b`, 'g'), global);
+    }
     const head = `fn ${name}(${args.join(', ')})${ret === 'void' ? '' : ` -> ${wgslType(ret)}`} {`;
-    out.push(`${head}\n${body(fn.slice(fn.indexOf('{') + 1, -1), local)}\n}`);
+    out.push(`${head}\n${body(inner, local)}\n}`);
   }
   return `${out.join('\n')}\n`;
 }

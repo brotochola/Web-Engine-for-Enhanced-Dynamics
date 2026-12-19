@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import { glslAsWgsl, glslFunction, wgslType } from '../helpers/glslAsWgsl.mjs';
 import { f32Bits, wgslCall } from '../helpers/spriteRun.mjs';
+import { wgslTexture } from '../helpers/wgslRun.mjs';
 
 const GLSL = `#version 300 es
 in vec2 aQuad;
@@ -57,4 +58,17 @@ test('glslAsWgsl names its types and functions, and refuses what it does not rea
   assert.throws(() => glslAsWgsl(GLSL, { functions: ['weedPick'], globals: ['uNone'] }), /no global uNone/);
   const loop = 'float weedSum(float x) {\n  float s = 0.0;\n  for (int i = 0; i < 3; i++) s += x;\n  return s;\n}\n';
   assert.throws(() => glslAsWgsl(loop, { functions: ['weedSum'] }), /no WGSL for/);
+});
+
+test('a texture read, a constant and an out parameter: the texture the test declares, the out a global it reads', () => {
+  const glsl = 'uniform highp sampler2D uRows;\nconst int ROW_TEXELS = 2;\n' +
+    'bool weedRow(int row, out vec4 first, out float width) {\n  first = vec4(0.0);\n  width = 0.0;\n' +
+    '  if (row >= textureSize(uRows, 0).y) return false;\n  first = texelFetch(uRows, ivec2(ROW_TEXELS - 1, row), 0);\n' +
+    '  width = float(textureSize(uRows, 0).x);\n  return true;\n}\n';
+  const wgsl = glslAsWgsl(glsl, { functions: ['weedRow'], consts: ['ROW_TEXELS'], given: '@group(0) @binding(0) var uRows: texture_2d<f32>;' });
+  const rows = wgslTexture(2, 2, new Float32Array([0, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0, 0, 5, 6, 7, 8]));
+  const call = (row) => wgslCall(wgsl, 'vec4<f32>(weedRow_first.xy, weedRow_width, select(0.0, 1.0, on))', { row: { i32: row } },
+    { prelude: 'let on = weedRow(row);', resources: { uRows: rows } });
+  assert.deepEqual(call(1), [5, 6, 2, 1], 'row 1\'s second texel, the width');
+  assert.deepEqual(call(2), [0, 0, 0, 0], 'past the rows: nothing');
 });
