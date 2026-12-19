@@ -32865,6 +32865,27 @@
       ],
       "statusText": "Found 2026-12-19 with N-701's probes (parentFollowScene ?body=1, queuePoseProbe): with the frame marks and the vsync timing right (logic's and physics' vsync equal in 400 of 400 frames, one mark a step), the published slot was the command's x or logic's next one, a race decided anew each run (385 of 400 one run). Cause, read in the fork: pose_publish.c copy_positions reads the x and y channels, which logic's setters write before their command reaches physics; state_export.c's step export compares the channels with the body to decide it moved, so logic's write makes it look moved and is written over; a command's NaN axis is filled from the channels in weedjsPost.",
       "next": "In the fork: a pose only the exports write (x, y, rotC, rotS a slot), compared by the step's export and copied by publish_pose and snapshot_previous_pose; a NaN axis of body_set_transform filled from the body. Both builds, the LiquidFun gate, Predator for the cost; the probe at 4 px in every frame."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [
+        "N-711"
+      ],
+      "records": [],
+      "result": "",
+      "id": "E-691",
+      "kind": "speed",
+      "area": "memory",
+      "status": "open",
+      "title": "Transform's columns start a multiple of 4 KB apart when the entity count is a multiple of 1024, so a loop that stores one entity's column and then loads a column of an entity 1024·k slots away (or of the same one) waits on a store it does not depend on (4K aliasing): the child walk ran 3x slower",
+      "aliases": [
+        "4K aliasing",
+        "column stride multiple of 4096",
+        "pad the columns",
+        "pairs 4096 slow"
+      ],
+      "statusText": "Seen 2026-12-19 in childComposeMicrobench (N-711): 4096 parents and 4096 children, each child 4096 slots from its parent, its columns 16 KB (a multiple of 4 KB) from its parent's: the walk took 278 us a frame in JavaScript and 337 in WebAssembly; with 4000 of each, 84 and 56. Every column of a component is entityCount * 4 bytes (rounded to a line), so with a count that is a multiple of 1024 every column starts at the same address modulo 4096: a store to x[i] and a load of y[i] in the same iteration match too. Not measured beyond the walk: which hot loops in which scenes (counts of 4096, 8192, 16384...) pay it.",
+      "next": "Premise first: a kernel or scene loop that stores a column and loads another, timed at a count that is a multiple of 1024 and at one that is not (the walk's case in childComposeMicrobench --children 4096 vs 4000; then a same-index loop, the spatial publish or the collect). If it pays, offset each column's start by a cache line times its index in the component (transformLayout's and the components' column layouts), so no two columns share an address modulo 4096."
     }
   ],
   "records": [
