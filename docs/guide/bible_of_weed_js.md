@@ -713,8 +713,8 @@ class Wheel extends GameObject {
 - `this.transform.parent` reads the parent's index (`GameObject.get(index)` gives the entity), or `null`.
 - **No loops.** A link that would make an entity follow itself, directly or through its descendants, throws an `Error` naming the chain, and links nothing.
 - A child's pose is its parent's: a write to its `x`, `y`, `z` or `rotation`, `setPosition`, or `moveKinematicTo`, is ignored with a warning. Move it with `localX`, `localY`, `localZ` and `localRotation` (`localZ`: its height over its parent, Height above the floor above).
-- **A despawn takes the subtree.** When a parent despawns, its children and theirs go within a frame: physics finds them orphaned and logic0 despawns them. A child never follows the next entity in its parent's slot.
-- The scene needs physics (`physics.enabled`, the default): physics composes the trees. Each refusal other than a loop warns once per class and links nothing.
+- **A despawn takes the subtree.** When a parent despawns, its children and theirs go within a frame: logic finds them orphaned and despawns them. A child never follows the next entity in its parent's slot.
+- Trees work with physics or without it (`physics.enabled: false`): logic places every child at the end of its frame, and each frame draws a child where it draws its parent. Each refusal other than a loop warns once per class and links nothing.
 - A saved game keeps its trees: `parent` is remapped as any entity id, and the offsets and kinematic flags come back with them ([SAVE_GAME.md](./SAVE_GAME.md)).
 - An entity without a parent pays nothing for this, and while no link exists nothing does.
 - One light off an entity's centre needs no child: `LightEmitter.offsetX` / `offsetY` place it (Lights and shadows, below). A child is for a second light, or one that turns on its own.

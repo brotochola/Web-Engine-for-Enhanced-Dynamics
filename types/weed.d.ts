@@ -4687,7 +4687,7 @@ export declare class Transform extends Component {
   static localRotation: Float32Array;
   /**
    * DX-WORLD3D: each entity's height above the floor, px, positive up. A root's is the game's; a child's is its parent's
-   * z plus its localZ, which physics composes after each step (no rotation term).
+   * z plus its localZ, which logic composes at the end of its frame (no rotation term).
    */
   static z: Float32Array;
   /** Each child's height over its parent, px. */
@@ -4703,10 +4703,11 @@ export declare class Transform extends Component {
   /**
    * DX-PARENT / DX-PARENTTREE: the entity this one follows, as its index (`GameObject.get(index)` gives the entity), or
    * null. Set an entity or its index to link it where it is: its local offset is taken from the two poses, and from then
-   * on physics puts it at the parent's position plus that offset, turned by the parent's rotation, every frame. Trees of
+   * on it is at the parent's position plus that offset, turned by the parent's rotation, every frame, with physics or
+   * without. Trees of
    * any depth: a parent may follow another; any live entity may be a parent, with a body or without one (a group, a
    * pivot). The child has no body, or a kinematic one (`isKinematic`, driven by velocity so it pushes what it meets);
-   * a dynamic or static child warns once and does not link (join it with a joint), as does a scene without physics. A
+   * a dynamic or static child warns once and does not link (join it with a joint). A
    * link that would close a loop (an entity under itself) throws. null unlinks it, and it stays where it is. A child's
    * own pose writes (x, y, rotation, setPosition, moveKinematicTo) are ignored with a warning; a despawn takes the whole
    * subtree within a frame.

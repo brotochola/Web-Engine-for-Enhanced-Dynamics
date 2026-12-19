@@ -1,0 +1,519 @@
+// DX-PARENT / DX-PARENTTREE, N-703: Transform.parent's entity trees, posed where their parents are.
+//
+// A child goes where its parent is: parent.xy + rotate(parent.rotation, local.xy), turned by parent.rotation +
+// localRotation, its height its parent's plus localZ. Logic does it, at the end of each of its frames (the last logic
+// worker to finish its ticks: LogicWorker._composeChildren), in every scene, with physics or without: logic is the one
+// worker every scene has, the one that moves a body-less parent, and the one that makes and breaks the links. Physics
+// composes nothing; it drives a kinematic child by velocity before its step (DX-KINEMATIC), from this same list
+// (weedjsPost.js prepareChildLinks), as that is Box2D's. What is drawn is pre-render's (_composeChildren and
+// _placeChildren: each child from where its parent is drawn in the same frame), never this pass's copy.
+//
+// The child list is rebuilt from Transform.parent only when logic moves the link version (links change rarely): every
+// child, ordered by depth (the children of root parents, then theirs, ...), so one walk finds each parent written before
+// its children read it. An entity without a parent costs nothing; with no link at all a frame reads one word.
+// - A child whose parent's life moved (the parent despawned, maybe respawned in the same frame) is an orphan: no longer
+//   written, it goes in the ring logic0 drains (logic0 despawns it), and so do its own children in the same walk: a
+//   despawn takes its subtree within a frame. A parent that is not active with the same life is still spawning (or its
+//   despawn is under way, which moves its life): its children wait.
+// - A loop (two workers each linking the other's entity at once; logic refuses a loop it can see) is left out, with a
+//   warning: its entities stay where they are.
+// - A kinematic child (DX-KINEMATIC) is Box2D's: listed with its kind, its height written, its pose left to physics. A
+//   child with any other body is left alone (logic refuses that link, and unlinks a child whose body stops being
+//   kinematic).
+//
+// No allocation per frame: the arrays are made at the first rebuild (a link was made) and kept. Free of engine imports:
+// the physics worker imports it with the layouts (CLAUDE.md, "Where things are").
+
+import {
+  LINK_VERSION,
+  LINK_LIST_SEQ,
+  LINK_LIST_COUNT,
+  LINK_ORPHAN_HEAD,
+  LINK_ORPHAN_TAIL,
+} from '../components/transformLayout.js';
+import { memoryFence } from '../util/memoryFence.js';
+
+const PI = Math.PI;
+const TWO_PI = 2 * Math.PI;
+
+/** An entry's kind: a body-less child (its pose is written here), a kinematic body (Box2D's, driven), another body. */
+export const CHILD_BODYLESS = 0;
+export const CHILD_KINEMATIC = 1;
+export const CHILD_OTHER_BODY = 2;
+
+// The rebuild's depths: not known yet, on the walk up now, in a loop or under one.
+const DEPTH_UNKNOWN = -1;
+const DEPTH_WALKING = -2;
+const DEPTH_LOOP = -3;
+
+/**
+ * One worker's view of the entity trees: the depth-ordered child list it builds from Transform's link columns, and the
+ * walk that poses each body-less child. Logic composes with one (compose); physics lists with one (refresh) and drives
+ * its kinematic children from it.
+ */
+export class ChildLinks {
+  constructor() {
+    // Transform's link words and columns (src/components/transformLayout.js: LINK_* and the region after the columns).
+    // words.length 0: not bound (no links region), and nothing is done.
+    this.words = new Int32Array(0);
+    this.parent = new Uint16Array(0);
+    this.none = 0xffff;
+    this.localX = new Float32Array(0);
+    this.localY = new Float32Array(0);
+    this.localRot = new Float32Array(0);
+    this.z = new Float32Array(0);
+    this.localZ = new Float32Array(0);
+    this.parentLife = new Int32Array(0);
+    this.life = new Int32Array(0);
+    this.published = new Int32Array(0);
+    this.orphans = new Int32Array(0);
+    // The pose columns (Transform's x, y, rotation, rotC, rotS and active), set again by bindPose when they move (logic
+    // binds Transform.x on Box2D's memory once physics is up).
+    this.x = new Float32Array(0);
+    this.y = new Float32Array(0);
+    this.rotation = new Float32Array(0);
+    this.rotC = new Float32Array(0);
+    this.rotS = new Float32Array(0);
+    this.active = new Uint8Array(0);
+    // A child's body, for its kind (RigidBody.active, Collider.active, RigidBody.static, RigidBody.kinematic): empty
+    // columns in a scene without them.
+    this.rbActive = new Uint8Array(0);
+    this.colActive = new Uint8Array(0);
+    this.rbStatic = new Uint8Array(0);
+    this.rbKinematic = new Uint8Array(0);
+    // The entities the links cover.
+    this.entityCount = 0;
+    // The child list in depth order, its length, and the link version it was built from (0: none was ever made).
+    this.list = new Int32Array(0);
+    this.count = 0;
+    this.version = 0;
+    // Per entry: its kind, and the entry of its parent when that parent is a child too (-1: a root parent).
+    this.kind = new Uint8Array(0);
+    this.up = new Int32Array(0);
+    // Entries with a body (with none, the walk takes its copy that writes every entry), and kinematic ones.
+    this.bodied = 0;
+    this.kinematic = 0;
+    // Per entity: 1 for a child queued as an orphan since the list was built: neither written nor published.
+    this.queued = new Uint8Array(0);
+    // cos and sin of each entry's localRotation, and the value they are of (NaN: not computed yet).
+    this.cos = new Float64Array(0);
+    this.sin = new Float64Array(0);
+    this.turn = new Float64Array(0);
+    // The published list is behind this one (a rebuild, a new orphan).
+    this.publishDue = false;
+    // The rebuild's scratch: per entity its depth and its entry; the children gathered; the walk up; entries per depth.
+    this.depth = new Int32Array(0);
+    this.entryOf = new Int32Array(0);
+    this.gathered = new Int32Array(0);
+    this.walkUp = new Int32Array(0);
+    this.depthStart = new Int32Array(8);
+    this.loopWarned = false;
+    this.warnPrefix = '[weedjs]';
+  }
+
+  /**
+   * Transform's link region and columns. `cols`: { words, parent, none, localX, localY, localRotation, z, localZ,
+   * parentLife, life, list, orphans, entityCount } (z and localZ may be missing: a caller without heights gets columns of
+   * its own), or null: nothing to do. The list is made again at the next refresh.
+   * @param {object|null} cols
+   */
+  bind(cols) {
+    const n = cols && cols.words ? cols.entityCount | 0 : 0;
+    this.words = cols && cols.words ? cols.words : new Int32Array(0);
+    this.parent = n > 0 ? cols.parent : new Uint16Array(0);
+    this.none = n > 0 ? cols.none : 0xffff;
+    this.localX = n > 0 ? cols.localX : new Float32Array(0);
+    this.localY = n > 0 ? cols.localY : new Float32Array(0);
+    this.localRot = n > 0 ? cols.localRotation : new Float32Array(0);
+    this.z = n > 0 && cols.z && cols.z.length >= n ? cols.z : new Float32Array(n);
+    this.localZ = n > 0 && cols.localZ && cols.localZ.length >= n ? cols.localZ : new Float32Array(n);
+    this.parentLife = n > 0 ? cols.parentLife : new Int32Array(0);
+    this.life = n > 0 ? cols.life : new Int32Array(0);
+    this.published = n > 0 ? cols.list : new Int32Array(0);
+    this.orphans = n > 0 ? cols.orphans : new Int32Array(0);
+    this.entityCount = n;
+    this.list = new Int32Array(0);
+    this.kind = new Uint8Array(0);
+    this.up = new Int32Array(0);
+    this.queued = new Uint8Array(0);
+    this.cos = new Float64Array(0);
+    this.sin = new Float64Array(0);
+    this.turn = new Float64Array(0);
+    this.depth = new Int32Array(0);
+    this.entryOf = new Int32Array(0);
+    this.gathered = new Int32Array(0);
+    this.walkUp = new Int32Array(0);
+    this.count = 0;
+    this.version = 0;
+    this.bodied = 0;
+    this.kinematic = 0;
+    this.publishDue = false;
+    this.loopWarned = false;
+  }
+
+  /** The pose columns the walk reads and writes, and active. */
+  bindPose(x, y, rotation, rotC, rotS, active) {
+    this.x = x;
+    this.y = y;
+    this.rotation = rotation;
+    this.rotC = rotC;
+    this.rotS = rotS;
+    this.active = active;
+  }
+
+  /** The body columns a child's kind is read from (each may be empty). */
+  bindBodies(rbActive, colActive, rbStatic, rbKinematic) {
+    this.rbActive = rbActive;
+    this.colActive = colActive;
+    this.rbStatic = rbStatic;
+    this.rbKinematic = rbKinematic;
+  }
+
+  /** Children to place, or a link made or cleared since the last rebuild. */
+  live() {
+    return this.words.length !== 0 && (this.count > 0 || Atomics.load(this.words, LINK_VERSION) !== this.version);
+  }
+
+  /** The list again if a link changed since it was built. True when it was rebuilt. */
+  refresh() {
+    const words = this.words;
+    if (words.length === 0) return false;
+    const version = Atomics.load(words, LINK_VERSION);
+    if (version === this.version) return false;
+    this.rebuild(version);
+    return true;
+  }
+
+  /**
+   * Logic, at the end of its frame: the list again if a link changed, every body-less child where its parent is (and
+   * every child's height), the orphans queued for logic0, and the list published for pre-render when it changed.
+   */
+  compose() {
+    if (this.words.length === 0) return;
+    this.refresh();
+    const n = this.count;
+    if (n > 0) {
+      if (this.bodied === 0) this.walk(n);
+      else this.walkMixed(n);
+    }
+    if (this.publishDue) this.publish();
+  }
+
+  /** The rebuild's arrays for n entities, made once (the first rebuild: a link was made). */
+  size(n) {
+    this.list = new Int32Array(n);
+    this.kind = new Uint8Array(n);
+    this.up = new Int32Array(n);
+    this.queued = new Uint8Array(n);
+    this.cos = new Float64Array(n);
+    this.sin = new Float64Array(n);
+    this.turn = new Float64Array(n);
+    this.depth = new Int32Array(n);
+    this.entryOf = new Int32Array(n);
+    this.gathered = new Int32Array(n);
+    this.walkUp = new Int32Array(n);
+  }
+
+  /**
+   * The child list from Transform.parent: every slot with a parent (a spawning child too; the walk skips it), parents
+   * before children, each entry's kind and its parent's entry.
+   */
+  rebuild(version) {
+    this.version = version;
+    const parent = this.parent;
+    const none = this.none;
+    const n = parent.length < this.entityCount ? parent.length : this.entityCount;
+    if (this.list.length !== n) this.size(n);
+    this.queued.fill(0);
+    const gathered = this.gathered;
+    const depth = this.depth;
+    let count = 0;
+    for (let c = 0; c < n; c++) {
+      if (parent[c] === none) continue;
+      depth[c] = DEPTH_UNKNOWN;
+      gathered[count++] = c;
+    }
+    let maxDepth = -1;
+    let looped = 0;
+    for (let k = 0; k < count; k++) {
+      const d = this.depthOf(gathered[k], n);
+      if (d > maxDepth) maxDepth = d;
+      else if (d === DEPTH_LOOP) looped++;
+    }
+    if (looped > 0) this.warnLoop(gathered, count);
+    // Parents before children: a counting sort by depth, stable in index order.
+    if (this.depthStart.length < maxDepth + 2) this.depthStart = new Int32Array((maxDepth + 2) * 2);
+    const start = this.depthStart;
+    start.fill(0, 0, maxDepth + 2);
+    for (let k = 0; k < count; k++) {
+      const d = depth[gathered[k]];
+      if (d >= 0) start[d + 1]++;
+    }
+    for (let d = 1; d <= maxDepth + 1; d++) start[d] += start[d - 1];
+    const list = this.list;
+    const entryOf = this.entryOf;
+    for (let k = 0; k < count; k++) {
+      const c = gathered[k];
+      const d = depth[c];
+      if (d < 0) continue;
+      const e = start[d]++;
+      list[e] = c;
+      entryOf[c] = e;
+    }
+    const listed = count - looped;
+    // Each entry's parent entry and kind. A body column out of range (a scene without that component) reads 0.
+    const up = this.up;
+    const kind = this.kind;
+    const turn = this.turn;
+    const rbActive = this.rbActive;
+    const colActive = this.colActive;
+    const rbStatic = this.rbStatic;
+    const rbKinematic = this.rbKinematic;
+    let bodied = 0;
+    let kinematic = 0;
+    for (let e = 0; e < listed; e++) {
+      const c = list[e];
+      const p = parent[c];
+      up[e] = p < n && parent[p] !== none ? entryOf[p] : -1;
+      turn[e] = NaN;
+      const rb = (rbActive[c] | 0) !== 0;
+      if (!rb && (colActive[c] | 0) === 0) {
+        kind[e] = CHILD_BODYLESS;
+        continue;
+      }
+      bodied++;
+      if (rb && (rbKinematic[c] | 0) !== 0 && (rbStatic[c] | 0) === 0) {
+        kind[e] = CHILD_KINEMATIC;
+        kinematic++;
+      } else {
+        kind[e] = CHILD_OTHER_BODY;
+      }
+    }
+    this.count = listed;
+    this.bodied = bodied;
+    this.kinematic = kinematic;
+    this.publishDue = true;
+  }
+
+  /**
+   * Child c's depth (0 under a root parent, one that follows nobody), set for every child on its way up as well; or
+   * DEPTH_LOOP for a child in a loop or under one. A walk up to the first child whose depth is known, then back down.
+   */
+  depthOf(c, n) {
+    const parent = this.parent;
+    const none = this.none;
+    const depth = this.depth;
+    const walk = this.walkUp;
+    let top = 0;
+    let q = c;
+    let base = -1;
+    for (;;) {
+      const known = depth[q];
+      if (known >= 0 || known === DEPTH_LOOP) {
+        base = known;
+        break;
+      }
+      if (known === DEPTH_WALKING) {
+        base = DEPTH_LOOP;
+        break;
+      }
+      depth[q] = DEPTH_WALKING;
+      walk[top++] = q;
+      const p = parent[q];
+      // A parent out of range, or one that follows nobody, is a root: q is at depth 0.
+      if (!(p < n) || parent[p] === none) {
+        base = -1;
+        break;
+      }
+      q = p;
+    }
+    let d = base;
+    for (let k = top - 1; k >= 0; k--) {
+      if (base !== DEPTH_LOOP) d++;
+      depth[walk[k]] = d;
+    }
+    return depth[c];
+  }
+
+  /** A loop in the links: said once, with the entities in it (or under it). */
+  warnLoop(gathered, count) {
+    if (this.loopWarned) return;
+    this.loopWarned = true;
+    const names = [];
+    for (let k = 0; k < count && names.length < 8; k++) {
+      if (this.depth[gathered[k]] === DEPTH_LOOP) names.push(gathered[k]);
+    }
+    console.warn(
+      `${this.warnPrefix} Transform.parent: entities ${names.join(', ')} are in a loop of parents (or under one); they no ` +
+        'longer follow anyone until a link changes.',
+    );
+  }
+
+  /** The walk when every entry is body-less: orphans found, each child written. */
+  walk(n) {
+    const list = this.list;
+    const parent = this.parent;
+    const none = this.none;
+    const active = this.active;
+    const life = this.life;
+    const parentLife = this.parentLife;
+    const queued = this.queued;
+    const x = this.x;
+    const y = this.y;
+    const rotation = this.rotation;
+    const rotC = this.rotC;
+    const rotS = this.rotS;
+    const localX = this.localX;
+    const localY = this.localY;
+    const localRot = this.localRot;
+    const z = this.z;
+    const localZ = this.localZ;
+    const cosT = this.cos;
+    const sinT = this.sin;
+    const turn = this.turn;
+    let orphans = 0;
+    for (let k = 0; k < n; k++) {
+      const c = list[k];
+      // A child spawning (0) or despawning (2) is left alone, as is one already queued.
+      if (active[c] !== 1 || queued[c] !== 0) continue;
+      const p = parent[c];
+      // Unlinked since the list was built: the version moved, the next frame rebuilds.
+      if (p === none) continue;
+      // Its parent's life moved (it despawned), or its parent is an orphan this walk queued: the subtree goes.
+      if (life[p] !== parentLife[c] || queued[p] !== 0) {
+        this.queueOrphan(c);
+        orphans++;
+        continue;
+      }
+      // Not active in the same life: still spawning (on a logic worker), or its despawn is under way.
+      if (active[p] !== 1) continue;
+      z[c] = z[p] + localZ[c];
+      const lr = localRot[c];
+      if (lr !== turn[k]) {
+        turn[k] = lr;
+        cosT[k] = Math.cos(lr);
+        sinT[k] = Math.sin(lr);
+      }
+      const pc = rotC[p];
+      const ps = rotS[p];
+      const lx = localX[c];
+      const ly = localY[c];
+      x[c] = x[p] + pc * lx - ps * ly;
+      y[c] = y[p] + ps * lx + pc * ly;
+      const lc = cosT[k];
+      const ls = sinT[k];
+      rotC[c] = pc * lc - ps * ls;
+      rotS[c] = ps * lc + pc * ls;
+      let r = rotation[p] + lr;
+      if (r > PI) r -= TWO_PI;
+      else if (r <= -PI) r += TWO_PI;
+      rotation[c] = r;
+    }
+    return orphans;
+  }
+
+  /**
+   * walk's copy for a list with bodies: the same orphan checks for every entry, every child's height, and only the
+   * body-less ones posed (a kinematic child is Box2D's; the hot copy above has no kind test).
+   */
+  walkMixed(n) {
+    const list = this.list;
+    const kind = this.kind;
+    const parent = this.parent;
+    const none = this.none;
+    const active = this.active;
+    const life = this.life;
+    const parentLife = this.parentLife;
+    const queued = this.queued;
+    const x = this.x;
+    const y = this.y;
+    const rotation = this.rotation;
+    const rotC = this.rotC;
+    const rotS = this.rotS;
+    const localX = this.localX;
+    const localY = this.localY;
+    const localRot = this.localRot;
+    const z = this.z;
+    const localZ = this.localZ;
+    const cosT = this.cos;
+    const sinT = this.sin;
+    const turn = this.turn;
+    let orphans = 0;
+    for (let k = 0; k < n; k++) {
+      const c = list[k];
+      if (active[c] !== 1 || queued[c] !== 0) continue;
+      const p = parent[c];
+      if (p === none) continue;
+      if (life[p] !== parentLife[c] || queued[p] !== 0) {
+        this.queueOrphan(c);
+        orphans++;
+        continue;
+      }
+      if (active[p] !== 1) continue;
+      // DX-WORLD3D: every child's height, a kinematic one's too (Box2D has none).
+      z[c] = z[p] + localZ[c];
+      if (kind[k] !== CHILD_BODYLESS) continue;
+      const lr = localRot[c];
+      if (lr !== turn[k]) {
+        turn[k] = lr;
+        cosT[k] = Math.cos(lr);
+        sinT[k] = Math.sin(lr);
+      }
+      const pc = rotC[p];
+      const ps = rotS[p];
+      const lx = localX[c];
+      const ly = localY[c];
+      x[c] = x[p] + pc * lx - ps * ly;
+      y[c] = y[p] + ps * lx + pc * ly;
+      const lc = cosT[k];
+      const ls = sinT[k];
+      rotC[c] = pc * lc - ps * ls;
+      rotS[c] = ps * lc + pc * ls;
+      let r = rotation[p] + lr;
+      if (r > PI) r -= TWO_PI;
+      else if (r <= -PI) r += TWO_PI;
+      rotation[c] = r;
+    }
+    return orphans;
+  }
+
+  /**
+   * Child c lost its parent: into the ring for logic0 (which checks it again and despawns it). Full: next frame. The
+   * head is the composing logic worker's (one at a time: the last to finish a frame's ticks), the tail logic0's.
+   */
+  queueOrphan(c) {
+    const words = this.words;
+    const ring = this.orphans;
+    const head = Atomics.load(words, LINK_ORPHAN_HEAD);
+    if (((head - Atomics.load(words, LINK_ORPHAN_TAIL)) | 0) >= ring.length) return;
+    ring[head & (ring.length - 1)] = c;
+    Atomics.store(words, LINK_ORPHAN_HEAD, (head + 1) | 0);
+    this.queued[c] = 1;
+    this.publishDue = true;
+  }
+
+  /**
+   * The body-less children, in depth order, for pre-render (which composes them from their parent's drawn pose,
+   * parents first), under a seqlock. A kinematic child is drawn at its body's pose.
+   */
+  publish() {
+    this.publishDue = false;
+    const words = this.words;
+    const out = this.published;
+    const list = this.list;
+    const kind = this.kind;
+    const queued = this.queued;
+    const n = this.count;
+    const seq = words[LINK_LIST_SEQ];
+    Atomics.store(words, LINK_LIST_SEQ, (seq + 1) | 0);
+    // N-452: the odd mark before the list on a weakly ordered CPU.
+    memoryFence();
+    let m = 0;
+    for (let k = 0; k < n; k++) {
+      const c = list[k];
+      if (queued[c] === 0 && kind[k] === CHILD_BODYLESS) out[m++] = c;
+    }
+    Atomics.store(words, LINK_LIST_COUNT, m);
+    Atomics.store(words, LINK_LIST_SEQ, (seq + 2) | 0);
+  }
+}

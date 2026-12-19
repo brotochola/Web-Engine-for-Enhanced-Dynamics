@@ -6,8 +6,7 @@
  *
  *   node tests/bench/ci/raceStress.mjs [--seconds 10] [--only camera,childList] [--output file.json] [--rounds 1]
  *
- * Each case runs the shipped functions (imported from src/, or the function's own source text where it lives in a
- * closure) in one or more writer threads, the reader on this thread, concurrently for --seconds, and counts the reads
+ * Each case runs the shipped functions (imported from src/) in one or more writer threads, the reader on this thread, concurrently for --seconds, and counts the reads
  * the protocol ACCEPTED as whole whose fields came from two writes (`bad`).
  *
  * Kinds of case:
@@ -41,8 +40,7 @@ import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavReq
   from '../../../src/util/navRequestRing.js';
 import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tryPushSpawn }
   from '../../../src/util/spawnCommandRing.js';
-import { LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_ORPHAN_HEAD, LINK_ORPHAN_TAIL, LINK_VERSION }
-  from '../../../src/components/transformLayout.js';
+import { ChildLinks, CHILD_BODYLESS } from '../../../src/core/childLinks.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(SELF), '..', '..', '..');
@@ -64,27 +62,21 @@ function loop(stop, turn) {
 }
 
 /**
- * weedjsPost's publishChildList as shipped. It lives in a closure and reads the child-links block's module variables
- * (childKind, CHILD_BODYLESS, ...), so the whole block runs here, declarations and all, with what weedjsPost.js imports
- * for it (memoryFence, the link region's words), and the function is called on the state the block holds. A variable
- * the block does not declare is not guessed: the function body is strict, so a read or an assignment of a name the
- * block lacks throws a ReferenceError naming it.
- * Returns publish(list, queued, count): `entries` is the most the list holds, each of them a body-less child.
+ * ChildLinks.publish as shipped (src/core/childLinks.js: logic publishes the list since N-703; until then physics did,
+ * from a closure whose text this case had to copy). Returns publish(list, queued, count): `entries` is the most the list
+ * holds, each of them a body-less child.
  */
 function shippedPublishChildList(words, published, entries) {
-  const post = fs.readFileSync(path.join(ROOT, 'src/box2d/weedjsPost.js'), 'utf8');
-  const start = post.indexOf('// child-links-start');
-  const end = post.indexOf('// child-links-end', start);
-  if (start < 0 || end < 0) throw new Error('child-links block not found in weedjsPost.js');
-  const imported = { memoryFence, LINK_VERSION, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_ORPHAN_HEAD, LINK_ORPHAN_TAIL };
-  return new Function('words', 'published', 'entries', ...Object.keys(imported), `
-    'use strict';
-    ${post.slice(start, end)}
-    linkWords = words;
-    linkPublished = published;
-    childKind = new Uint8Array(entries).fill(CHILD_BODYLESS);
-    return (list, queued, count) => { childList = list; childQueued = queued; childCount = count; publishChildList(); };
-  `)(words, published, entries, ...Object.values(imported));
+  const links = new ChildLinks();
+  links.words = words;
+  links.published = published;
+  links.kind = new Uint8Array(entries).fill(CHILD_BODYLESS);
+  return (list, queued, count) => {
+    links.list = list;
+    links.queued = queued;
+    links.count = count;
+    links.publish();
+  };
 }
 
 const LIST_N = 2000;

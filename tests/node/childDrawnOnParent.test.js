@@ -9,9 +9,10 @@ import { Transform, LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_WORDS } from '../../src
 import { entityIdNone } from '../../src/util/entityIdWidth.js';
 
 // N-700: a body-less child (the APC demo's turret on its hull) is drawn where its parent's row was collected this frame,
-// through the sprite collect kernel, not at its own Transform. Physics writes that Transform after its step from the
-// parent's pose at that moment; logic and physics run beside pre-render's frame (E-661), so a body-less parent the
-// collect reads after logic's next tick stood a tick ahead of its child: the turret shook on the moving hull.
+// through the sprite collect kernel, not at its own Transform. That Transform is composed elsewhere from the parent's
+// pose at that moment (by physics after its step until N-703, by logic at the end of its frame since); logic and physics
+// run beside pre-render's frame (E-661), so a body-less parent the collect reads after logic's next tick stood a tick
+// ahead of its child: the turret shook on the moving hull.
 // The worker runs as shipped (workerHarness), its kernel on the harness's memory (preRenderCollectKernel.mjs).
 
 const N = 8;
@@ -19,8 +20,8 @@ const HULL = 1;
 const TURRET = 2;
 const BARREL = 3;
 
-/** Physics' composition of a body-less child (weedjsPost.js walkChildren), into its float32 Transform. */
-function physicsCompose(c) {
+/** The child walk's composition of a body-less child (src/core/childLinks.js walk), into its float32 Transform. */
+function walkCompose(c) {
   const p = Transform.parent[c];
   const lr = Transform.localRotation[c];
   const lc = Math.cos(lr);
@@ -69,7 +70,7 @@ async function world({ turretFrameKnown = true } = {}) {
   v.frameW.fill(144);
   v.frameH.fill(144);
   if (!turretFrameKnown) v.lastTexture[TURRET] = 0xFFFFFF;
-  // The links: the turret on the hull, a barrel on the turret (a grandchild), as physics publishes them.
+  // The links: the turret on the hull, a barrel on the turret (a grandchild), as logic publishes them.
   Transform.parent = new Uint16Array(N).fill(entityIdNone);
   Transform.localX = new Float32Array(N);
   Transform.localY = new Float32Array(N);
@@ -164,10 +165,10 @@ function keyAt(pre, c, row) {
 test('a body-less child is drawn on its parent\'s row when logic ticked between the compose and the collect', async () => {
   const { pre, m } = await world();
   moveHull(200, 300, 0.5);
-  physicsCompose(TURRET);
-  physicsCompose(BARREL);
-  // Logic's next tick moves and turns the hull after pre-render's frame began; physics has not composed the turret
-  // from it yet (its step comes later).
+  walkCompose(TURRET);
+  walkCompose(BARREL);
+  // Logic's next tick moves and turns the hull after pre-render's frame began; the turret is not composed from it yet
+  // (that comes at the end of logic's frame).
   const rows = frame(pre, m, () => moveHull(208, 296, 0.6));
   assert.equal(rows[HULL].x, 208, 'the hull is drawn where the tick left it');
   assertOn(rows, TURRET, HULL, 'the turret on the drawn hull');
@@ -185,8 +186,8 @@ test('a body-less child is drawn on its parent\'s row when logic ticked between 
 test('a child the collect hands to the JS (its frame unknown) is placed the same', async () => {
   const { pre, m } = await world({ turretFrameKnown: false });
   moveHull(200, 300, 0);
-  physicsCompose(TURRET);
-  physicsCompose(BARREL);
+  walkCompose(TURRET);
+  walkCompose(BARREL);
   const rows = frame(pre, m, () => moveHull(204, 300, 0));
   assertOn(rows, TURRET, HULL, 'the turret on the drawn hull');
   assertOn(rows, BARREL, TURRET, 'the barrel on the drawn turret');
@@ -195,8 +196,8 @@ test('a child the collect hands to the JS (its frame unknown) is placed the same
 test('at rest the placed rows equal what the kernel wrote, so a still frame stays the one Pixi keeps', async () => {
   const { pre, m } = await world();
   moveHull(200, 300, 0.5);
-  physicsCompose(TURRET);
-  physicsCompose(BARREL);
+  walkCompose(TURRET);
+  walkCompose(BARREL);
   // Two frames fill both words of each row the kernel compares against; the third finds nothing changed.
   frame(pre, m);
   frame(pre, m);
@@ -209,8 +210,8 @@ test('a parent the collect leaves out (no sprite) still places its child from it
   const { pre, m } = await world();
   m.views.sVisible[HULL] = 0;
   moveHull(200, 300, 0.5);
-  physicsCompose(TURRET);
-  physicsCompose(BARREL);
+  walkCompose(TURRET);
+  walkCompose(BARREL);
   const rows = frame(pre, m, () => moveHull(212, 300, 0.5));
   assert.equal(rows[HULL], undefined, 'the hull draws nothing');
   const hull = { x: Math.fround(212), y: Math.fround(300), c: Transform.rotC[HULL], s: Transform.rotS[HULL], z: 0 };

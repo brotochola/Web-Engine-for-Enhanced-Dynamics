@@ -7,12 +7,13 @@
 //
 // DX-PARENT / DX-PARENTTREE (Transform.parent): an entity follows another, as a car's lights follow the car, and
 // children have children to any depth (a tank, its turret, the turret's cannon). Any entity can be a parent, with a
-// body or without one (a pivot, a group). The physics worker composes the tree once a frame, parents before children:
-// right after its step and before it publishes the pose, it puts each body-less child at
+// body or without one (a pivot, a group), in a scene with physics or without. Logic composes the tree at the end of each
+// frame, parents before children (N-703: src/core/childLinks.js): it puts each body-less child at
 // parent.xy + rotate(parent.rotation, local.xy), turned by parent.rotation + localRotation; a child with a kinematic
-// body (DX-KINEMATIC) is driven there by velocity before the step, so its contacts push what it meets. After the
-// columns, Transform's block holds the link region (linkRegionLayout): LINK_WORDS words, the life of its parent each
-// child was linked to, the child list physics publishes for pre-render, the orphan ring logic0 drains, each entity's
+// body (DX-KINEMATIC) is driven there by physics, by velocity before its step, so its contacts push what it meets.
+// Pre-render draws each child from where its parent is drawn. After the columns, Transform's block holds the link
+// region (linkRegionLayout): LINK_WORDS words, the life of its parent each child was linked to, the child list logic
+// publishes for pre-render, the orphan ring logic0 drains, each entity's
 // life and the pre-render frame its life last ended in. The block's layout is transformLayout.js's, which the physics
 // host (src/box2d/physicsHost.js) binds too.
 
@@ -52,6 +53,7 @@ export {
   LINK_ORPHAN_HEAD,
   LINK_ORPHAN_TAIL,
   LINK_DRAW_FRAME,
+  LINK_TICKS_DONE,
   LINK_WORDS,
   LINK_ORPHAN_CAP,
   linkRegionLayout,
@@ -107,7 +109,7 @@ export class Transform extends Component {
   static localZ = NO_HEIGHTS;
   /** The link region's words (LINK_*). */
   static links = new Int32Array(LINK_WORDS);
-  /** The life of each child's parent when it was linked (logic writes it; physics and logic0 compare it). */
+  /** The life of each child's parent when it was linked (logic writes it; the child walk and logic0 compare it). */
   static parentLife = new Int32Array(0);
   /**
    * Each entity's life: it moves when the entity despawns (or its spawn is undone), so a child
@@ -119,9 +121,9 @@ export class Transform extends Component {
    * draws nothing for a slot whose life ended in the frame it emits: its collect may have listed the entity that left.
    */
   static lifeEnd = new Int32Array(0);
-  /** The child list physics publishes (LINK_LIST_COUNT entries, under LINK_LIST_SEQ), which pre-render composes. */
+  /** The child list logic publishes (LINK_LIST_COUNT entries, under LINK_LIST_SEQ), which pre-render composes. */
   static childList = new Int32Array(0);
-  /** Children physics found orphaned (their parent despawned), for logic0 to despawn (LINK_ORPHAN_HEAD / TAIL). */
+  /** Children the child walk found orphaned (their parent despawned), for logic0 to despawn (LINK_ORPHAN_HEAD / TAIL). */
   static orphans = new Int32Array(LINK_ORPHAN_CAP);
   /**
    * What `transform.parent = …` runs: (childIndex, entity | index | null). GameObject sets it (what may link, the
@@ -182,9 +184,9 @@ export class Transform extends Component {
 
   /**
    * DX-PARENT: link child i to parent p (a new link, or another parent), with p's life as the caller read it before it
-   * found p alive: once p despawns its life moves, and physics queues the child as an orphan (logic0 despawns it), so a
+   * found p alive: once p despawns its life moves, and the child walk queues the child as an orphan (logic0 despawns it), so a
    * child never follows the next entity in its parent's slot (a despawn of p on another worker after that read moves
-   * the life past it). A parent still spawning (its onSpawned spawns its children) is waited for: physics leaves a child
+   * the life past it). A parent still spawning (its onSpawned spawns its children) is waited for: the walk leaves a child
    * alone while its parent is not active and has the same life.
    * @param {number} i
    * @param {number} p
@@ -193,7 +195,7 @@ export class Transform extends Component {
   static writeLink(i, p, life) {
     const links = Transform.links;
     if (!(Transform.parent[i] < entityIdNone)) Atomics.add(links, LINK_COUNT, 1);
-    // The life and the parent before the version: physics reads the version first.
+    // The life and the parent before the version: the child walks read the version first.
     Transform.parentLife[i] = life;
     Transform.parent[i] = p;
     Atomics.add(links, LINK_VERSION, 1);
@@ -202,7 +204,7 @@ export class Transform extends Component {
   /**
    * The end of entity i's life (its despawn, or its spawn undone): its life moves, so its children are orphans from now
    * on. Always, links or not: a link made on another worker while this despawn runs reads either the old life (and
-   * physics finds it orphaned) or the new one with the entity not active (and logic refuses it), never a life that a
+   * the child walk finds it orphaned) or the new one with the entity not active (and logic refuses it), never a life that a
    * later entity in the slot goes on with. N-677: the pre-render frame it ended in, stamped before the slot is free
    * (the free list's push, an atomic, comes after). Two stores and a load per despawn.
    */
@@ -224,14 +226,14 @@ export class Transform extends Component {
     return true;
   }
 
-  /** Tell physics to read the links again (a link it may hold as orphaned is good again). */
+  /** Tell the child walks to read the links again (a link one may hold as orphaned is good again). */
   static bumpLinks() {
     Atomics.add(Transform.links, LINK_VERSION, 1);
   }
 
   /**
    * DX-KINEMATIC: entity i's body changed (its type, or RigidBody or Collider turned on or off). A child is checked
-   * again: one whose body can no longer follow lets its parent go, one that can is listed again by physics with its new
+   * again: one whose body can no longer follow lets its parent go, one that can is listed again with its new
    * kind. One shared word read while no link exists.
    */
   static bodyChanged(i) {
@@ -264,9 +266,9 @@ export class Transform extends Component {
   }
 
   /**
-   * Put child i where its parent's live pose and its local offset place it, as physics does after each step: at a
+   * Put child i where its parent's live pose and its local offset place it, as logic's child walk does each frame: at a
    * link made with a local offset (the spawn keys, a restored save), and after a pose write to it that was ignored.
-   * Physics writes it again after its next step.
+   * The walk writes it again at the end of the frame.
    */
   static composeChildPose(i) {
     const p = Transform.parent[i];
@@ -406,7 +408,7 @@ export class Transform extends Component {
     if (policy !== null) policy(i, p);
   }
 
-  // Pose views (HEAP or Weed SAB) — instance accessors for entity.transform.x etc. A child's pose is physics' (its
+  // Pose views (HEAP or Weed SAB) — instance accessors for entity.transform.x etc. A child's pose is composed (its
   // parent's plus its local offset): a write to it is ignored, with a warning.
   get x() {
     return Transform.x[this.index];
@@ -540,7 +542,7 @@ export function enqueuePoseOf(i) {
 /**
  * N-218: whether child i (transform.parent) was written. The parent column is read only while some link exists: at
  * 250 000 entities it missed the cache on every write. A plain read of the shared count: a link made on another worker
- * this very frame may be seen a frame late, and physics puts that child back from its parent anyway.
+ * this very frame may be seen a frame late, and the child walk puts that child back from its parent anyway.
  */
 function isLinkedChild(i) {
   const T = TransformClass;
@@ -551,7 +553,7 @@ function isLinkedChild(i) {
  * The work of set x and set y once their column changed (entity.x = v, Transform.setX): the static scenery counter, a
  * body's pose (`axes`: POSE_X, POSE_Y or POSE_XY, the columns written). SST-20: in its spawn on this worker (its config keys, onSpawned) the entity is not active yet and its
  * body is made after it, from the columns the setter wrote: a SET_TRANSFORM then would move a body that is not there.
- * DX-PARENT: a child's pose is physics' (body-less entities only, a child has no body): put back, said once.
+ * DX-PARENT: a child's pose is composed (body-less entities only, a child has no body): put back, said once.
  * @param {number} i - entity index
  * @param {number} bits - its component bits (entityTypes.js)
  * @param {number} axes - POSE_X, POSE_Y or POSE_XY

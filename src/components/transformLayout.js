@@ -7,28 +7,29 @@ export const TRANSFORM_COLUMNS = Object.freeze({
   active: Uint8Array, // 0 = inactive, 1 = active, ACTIVE_DESPAWNING while its despawn runs
   entityType: Uint8Array, // Entity type ID (auto-assigned during registration)
   // DX-PARENT: the entity this one follows (entityIdNone: none; a saved game remaps it), and where it sits in its
-  // parent's frame. Logic writes them; physics reads them each step.
+  // parent's frame. Logic writes them and poses the children from them (src/core/childLinks.js); physics reads them for
+  // its kinematic children.
   parent: Object.freeze({ type: Uint16Array, entityId: true }), // at the scene's entity id width (Transform, the host)
   localX: Float32Array,
   localY: Float32Array,
   localRotation: Float32Array,
   // DX-WORLD3D: height above the floor (px, positive up, 0 the floor). A root's is the game's; a child's is the
-  // engine's, its parent's z plus its localZ (physics composes it with the child's x and y), and read-only. Every pass
+  // engine's, its parent's z plus its localZ (logic composes it with the child's x and y), and read-only. Every pass
   // that draws, lights or casts reads this one column: z = 0 is the flat picture.
   z: Float32Array,
   localZ: Float32Array,
 });
 
 // The link region's words (Int32).
-/** Logic moves it (Atomics.add) at every link change; physics rebuilds its child list when it moved. */
+/** Logic moves it (Atomics.add) at every link change; logic and physics rebuild their child lists when it moved. */
 export const LINK_VERSION = 0;
 /** Live links (logic, Atomics.add and Atomics.sub): 0 = no entity follows another. */
 export const LINK_COUNT = 1;
-/** The published child list's seqlock (physics): odd while physics writes the list. */
+/** The published child list's seqlock (logic, N-703; physics before): odd while the list is written. */
 export const LINK_LIST_SEQ = 2;
-/** Entries in the published child list (physics). */
+/** Entries in the published child list. */
 export const LINK_LIST_COUNT = 3;
-/** Orphans physics queued, ever (its cursor, Int32 arithmetic). */
+/** Orphans logic's child walk queued, ever (its cursor, Int32 arithmetic). */
 export const LINK_ORPHAN_HEAD = 4;
 /** Orphans logic0 took, ever (its cursor). */
 export const LINK_ORPHAN_TAIL = 5;
@@ -37,6 +38,11 @@ export const LINK_ORPHAN_TAIL = 5;
  * slot (Transform.lifeEnd), so the emit finds a slot recycled since its collect without a copy of every life.
  */
 export const LINK_DRAW_FRAME = 6;
+/**
+ * N-703: logic frames whose ticks have ended, ever (each logic worker adds one): the worker whose add makes it a
+ * multiple of the logic workers is the last of its frame, and poses the children (LogicWorker._composeChildren).
+ */
+export const LINK_TICKS_DONE = 7;
 export const LINK_WORDS = 8;
 /** The orphan ring's entries (a power of two). More orphans in one step wait for the next one. */
 export const LINK_ORPHAN_CAP = 1024;

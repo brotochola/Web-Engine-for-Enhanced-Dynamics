@@ -2,7 +2,6 @@
 // Entities are composed of components (Transform, RigidBody, Collider, etc.)
 
 import { Camera } from './camera.js';
-import { Box2d } from './box2d.js';
 import { isEngineAccessor, markEngineAccessor } from './engineAccessors.js';
 import {
   Transform as TransformImport,
@@ -391,9 +390,9 @@ function applySpawnLayers(i, has, spawnConfig) {
 
 // ═══════════════════════════════════════════════════════════════════════════
 // DX-PARENT / DX-PARENTTREE: Transform.parent, entity trees of any depth. What may link, the warnings (they name the
-// class), the loop check. The mechanics (columns, words, lives) are Transform's; physics composes the tree after each
-// step (a kinematic child is driven by velocity before it) and finds the orphans, which logic0 despawns
-// (childOrphaned, logicWorker).
+// class), the loop check. The mechanics (columns, words, lives) are Transform's; logic composes the tree at the end of
+// each frame, with physics or without, and finds the orphans, which logic0 despawns (N-703: src/core/childLinks.js,
+// LogicWorker._composeChildren; childOrphaned); physics drives a kinematic child by velocity before its step.
 // ═══════════════════════════════════════════════════════════════════════════
 
 // Entities in their spawn's config and onSpawned on this worker: spawningHere.js (Transform's setters read it too).
@@ -540,10 +539,6 @@ function linkParent(i, value, mode) {
     warnOnce(name, 'parent-value', `${name}: transform.parent takes an entity or its index (null unlinks), not ${String(value)}: not linked.`);
     return;
   }
-  if (Box2d.physicsWorkerAbsent) {
-    warnOnce(name, 'parent-physics', `${name}: transform.parent needs physics, and this scene has it off (physics.enabled false): not linked.`);
-    return;
-  }
   if (followsOrIs(p, i)) throw loopError(i, p);
   if (Transform.active[i] === 1 && !childBodyFollows(i)) {
     warnChildBody(i);
@@ -606,7 +601,7 @@ function checkSpawnedChild(i) {
 
 /**
  * DX-KINEMATIC: child i's body changed (its type, or RigidBody or Collider turned on or off): one that can no longer
- * follow lets its parent go (said once per class); one that can is listed again by physics with its new kind.
+ * follow lets its parent go (said once per class); one that can is listed again with its new kind.
  */
 function childBodyChanged(i) {
   if (!hasParent(i)) return;
@@ -618,7 +613,7 @@ function childBodyChanged(i) {
   Transform.clearLink(i);
 }
 
-/** A pose write to child i from logic: its pose is physics' (from its parent); said once per class, not written. */
+/** A pose write to child i from logic: its pose is its parent's (composed); said once per class, not written. */
 function ignoreChildPoseWrite(i) {
   const name = entityName(i);
   warnOnce(
@@ -629,8 +624,8 @@ function ignoreChildPoseWrite(i) {
 }
 
 /**
- * DX-PARENT (logic0): whether child c, which physics queued as an orphan, still is one: alive, linked, and its parent's
- * life moved since the link (it despawned; physics also queues the children of an orphan it queued, whose despawn by
+ * DX-PARENT (logic0): whether child c, which the child walk queued as an orphan, still is one: alive, linked, and its
+ * parent's life moved since the link (it despawned; the walk also queues the children of an orphan it queued, whose despawn by
  * logic0, before theirs in the ring, moves its life). False after a relink or a despawn.
  * @param {number} c
  */
@@ -668,8 +663,8 @@ export function relinkRestoredChild(i, hadParent) {
 /**
  * N-218: whether any entity has a parent (transform.parent). The pose writes read Transform.parent[i] only then: at
  * 250 000 entities that column missed the cache in every write, also for entities with no parent. A plain read of the
- * shared count: a link made on another worker this very frame may be seen a frame late, and physics puts that child
- * back from its parent anyway.
+ * shared count: a link made on another worker this very frame may be seen a frame late, and the child walk puts that
+ * child back from its parent anyway.
  */
 function anyChildLinked() {
   return Transform.links[LINK_COUNT] !== 0;
@@ -2868,7 +2863,7 @@ export class GameObject {
    * @param {number} i
    */
   static _releaseSlotResources(i) {
-    // DX-PARENT: its life ends (with any link alive), so its own children are orphans that physics finds; as a child it
+    // DX-PARENT: its life ends (with any link alive), so its own children are orphans that the child walk finds; as a child it
     // lets its parent go (one read for any other entity).
     Transform.endLife(i);
     if (hasParent(i)) Transform.clearLink(i);
@@ -4006,7 +4001,7 @@ export class GameObject {
    * @param {number} i
    */
   static _undoSpawn(EntityClass, i) {
-    // DX-PARENT: its life ends here (_releaseSlotResources): children it spawned are orphans, which physics finds
+    // DX-PARENT: its life ends here (_releaseSlotResources): children it spawned are orphans, which the child walk finds
     // and logic0 despawns.
     GameObject._releaseSlotResources(i);
     // N-507: and messages sent to it while it was being set up are dropped, as are the tweens it started.

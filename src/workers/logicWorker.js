@@ -38,7 +38,10 @@ import {
   LINK_ORPHAN_CAP,
   LINK_ORPHAN_HEAD,
   LINK_ORPHAN_TAIL,
+  LINK_TICKS_DONE,
 } from '../components/transform.js';
+import { Collider } from '../components/collider.js';
+import { ChildLinks } from '../core/childLinks.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { DirectionalSprite, NO_DIRECTION } from '../components/directionalSprite.js';
@@ -81,7 +84,7 @@ import {
 } from '../util/listUpdateRing.js';
 import { bindNavRequestRing } from '../util/navRequestRing.js';
 import { NavGrid } from '../core/navGrid.js';
-import { EntityIdArray, unpackPair } from '../util/entityIdWidth.js';
+import { EntityIdArray, entityIdNone, unpackPair } from '../util/entityIdWidth.js';
 import {
   bindContactRing,
   drainContactRing,
@@ -197,6 +200,8 @@ const TICK_ARGS = [null, null, null];
 
 // E-282: the contact pair table (LogicWorker._pairFind). An empty row has min = PAIR_EMPTY; a lookup that finds
 // nothing returns NO_PAIR, a Smi under 31-bit Smis below every foreign value -(slot + 1).
+/** N-703: a body column a scene does not have (no RigidBody or Collider registered): read as 0. */
+const EMPTY_BYTES = new Uint8Array(0);
 const PAIR_EMPTY = -1;
 const NO_PAIR = -0x40000000;
 const PAIR_TABLE_MIN = 2048;
@@ -305,6 +310,8 @@ class LogicWorker extends AbstractWorker {
 
     // Multi-worker coordination
     this.totalLogicWorkers = 1; // Total number of logic workers
+    // N-703: the entity trees this worker poses when it is the last to finish a frame's ticks (_composeChildren).
+    this._childLinks = new ChildLinks();
 
     // N-129: the bullet impact ring (impactRing.js; null without bullets), its records and mask, where this worker's
     // reading stopped (a published count), and whether it said it fell behind.
@@ -1408,6 +1415,9 @@ class LogicWorker extends AbstractWorker {
   }
 
   afterUpdate() {
+    // N-703: the children where their parents are, by the last logic worker to finish this frame's ticks, before the
+    // frame is out (the chain's add below: spatial and the frame's readers find them written).
+    if (this.totalLogicWorkers === 1 || this._lastToFinishTicks()) this._composeChildren();
     if (this._latency !== null) {
       if (this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
       // N-684: this frame is out at the clock it ran at: what its ticks moved, and the particles its followers emitted
@@ -4348,9 +4358,58 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * DX-PARENT (logic0): despawn the children physics queued as orphans (their parent despawned, or its slot holds
-   * another entity now), each checked again here: one relinked, despawned or remade since is left alone, and physics
-   * is told to read the links again. With nothing queued, two plain reads. Returns the children despawned.
+   * N-703: whether this worker's frame is the last of its logic frame to end its ticks (the link words' count of frames
+   * ended, one add per worker per frame). Two such workers never compose at once: the next frame's last add waits for
+   * every worker's next frame, this one's too, which composes first.
+   */
+  _lastToFinishTicks() {
+    const words = Transform.links;
+    return (Atomics.add(words, LINK_TICKS_DONE, 1) + 1) % this.totalLogicWorkers === 0;
+  }
+
+  /**
+   * N-703 (DX-PARENT, DX-PARENTTREE): every body-less child where its parent is, every child's height, the orphans
+   * queued for logic0 and the child list published for pre-render (src/core/childLinks.js), at the end of a logic frame,
+   * with physics or without. With no link ever made, one shared word read. Allocates nothing past the first link.
+   */
+  _composeChildren() {
+    const links = this._childLinks;
+    if (links.words !== Transform.links) this._bindChildLinks();
+    if (!links.live()) return;
+    const x = Transform.x;
+    // Physics' pose not bound yet (a scene with physics before Box2D is up): next frame.
+    if (!x || x.length === 0) return;
+    links.bindPose(x, Transform.y, Transform.rotation, Transform.rotC, Transform.rotS, Transform.active);
+    links.compose();
+  }
+
+  /** N-703: this worker's ChildLinks on Transform's link region and the body columns a child's kind is read from. */
+  _bindChildLinks() {
+    const links = this._childLinks;
+    const n = Transform.parent.length;
+    links.bind({
+      words: Transform.links,
+      parent: Transform.parent,
+      none: entityIdNone,
+      localX: Transform.localX,
+      localY: Transform.localY,
+      localRotation: Transform.localRotation,
+      z: Transform.z,
+      localZ: Transform.localZ,
+      parentLife: Transform.parentLife,
+      life: Transform.life,
+      list: Transform.childList,
+      orphans: Transform.orphans,
+      entityCount: n,
+    });
+    const none = EMPTY_BYTES;
+    links.bindBodies(RigidBody.active || none, Collider.active || none, RigidBody.static || none, RigidBody.kinematic || none);
+  }
+
+  /**
+   * DX-PARENT (logic0): despawn the children the child walk queued as orphans (their parent despawned, or its slot
+   * holds another entity now; N-703: logic's walk, physics' before), each checked again here: one relinked, despawned or
+   * remade since is left alone, and the walk is told to read the links again. With nothing queued, two plain reads. Returns the children despawned.
    */
   _drainOrphanedChildren() {
     const words = Transform.links;

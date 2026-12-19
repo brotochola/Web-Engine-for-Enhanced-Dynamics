@@ -2,21 +2,15 @@
  * DX-PARENTTREE + DX-KINEMATIC on the shipped Box2D WASM: a child with its own collider (a kinematic body) follows its
  * parent. weedjsPost.js's child-links block runs as shipped on real bodies: before each step it gives the child the
  * velocity that takes it to where its parent will be, so it stays at its offset as the parent moves and turns, and it
- * pushes the dynamic bodies in its way; after the step a body-less grandchild is written where the child got to. A
- * teleport of the parent places the child there at once. Not a speed claim.
+ * pushes the dynamic bodies in its way; logic's child walk (src/core/childLinks.js, N-703) writes a body-less grandchild
+ * where the child got to. A teleport of the parent places the child there at once. Not a speed claim.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
-import { memoryFence } from '../../src/util/memoryFence.js';
-import {
-  LINK_LIST_COUNT,
-  LINK_LIST_SEQ,
-  LINK_ORPHAN_HEAD,
-  LINK_ORPHAN_TAIL,
-  LINK_VERSION,
-} from '../../src/components/transformLayout.js';
+import { LINK_VERSION } from '../../src/components/transformLayout.js';
+import { ChildLinks, CHILD_KINEMATIC, CHILD_OTHER_BODY } from '../../src/core/childLinks.js';
 
 const BODY_STATIC = 0;
 const BODY_DYNAMIC = 1;
@@ -35,7 +29,10 @@ function block(name) {
   return post.slice(s, e);
 }
 
-/** A Box2D world, its state channels as the host's views, the link columns, and the child-links block on them. */
+/**
+ * A Box2D world, its state channels as the host's views, the link columns, the child-links block on them (physics'
+ * drive), and logic's child walk on the same columns.
+ */
 function makeScene(gy) {
   const { memory, fn } = instantiateBox2dWasm(['create_body_box', 'body_set_linear_velocity', 'body_set_transform']);
   const worldId = fn('create_world')(0, gy, 1, 30, 0.7, 3, 4000, 1);
@@ -73,21 +70,26 @@ function makeScene(gy) {
     bodySetAngularVelocityFn: fn('body_set_angular_velocity'),
     markTeleportMoved: (i) => teleported.push(i),
     console,
-    // What weedjsPost.js imports: the fence and the link region's words.
-    memoryFence,
+    // What weedjsPost.js imports: the child list (childLinks.js) and the link version.
+    ChildLinks,
+    CHILD_KINEMATIC,
+    CHILD_OTHER_BODY,
     LINK_VERSION,
-    LINK_LIST_SEQ,
-    LINK_LIST_COUNT,
-    LINK_ORPHAN_HEAD,
-    LINK_ORPHAN_TAIL,
   };
   const links = new Function(
     'env',
     `const { views, hasBody, pendingTeleportBits, bodySetTransformFn, bodySetLinearVelocityFn, bodySetAngularVelocityFn,
-      markTeleportMoved, console, memoryFence, LINK_VERSION, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_ORPHAN_HEAD,
-      LINK_ORPHAN_TAIL } = env;
+      markTeleportMoved, console, ChildLinks, CHILD_KINEMATIC, CHILD_OTHER_BODY, LINK_VERSION } = env;
     ${block('child-links')}
-    return { useChildLinks, prepareChildLinks, writeChildPoses };`,
+    return {
+      prepareChildLinks,
+      // weedjsPost's bindChildLinks, on columns given whole.
+      bind(cols) {
+        childLinks.bind(cols);
+        childLinks.bindBodies(views.rbActive, views.colActive, views.rbStatic, views.rbKinematic);
+        driveCount = 0;
+      },
+    };`,
   )(env);
   const words = new Int32Array(new SharedArrayBuffer(8 * 4));
   const parent = new Uint16Array(N).fill(NONE);
@@ -96,7 +98,25 @@ function makeScene(gy) {
   const localRot = new Float32Array(N);
   const parentLife = new Int32Array(N);
   const life = new Int32Array(N);
-  links.useChildLinks(words, parent, NONE, localX, localY, localRot, parentLife, life, new Int32Array(N), new Int32Array(1024), N);
+  const cols = {
+    words,
+    parent,
+    none: NONE,
+    localX,
+    localY,
+    localRotation: localRot,
+    parentLife,
+    life,
+    list: new Int32Array(N),
+    orphans: new Int32Array(1024),
+    entityCount: N,
+  };
+  links.bind(cols);
+  // Logic's walk, on the same columns and Box2D's pose channels.
+  const walk = new ChildLinks();
+  walk.bind(cols);
+  walk.bindBodies(views.rbActive, views.colActive, views.rbStatic, views.rbKinematic);
+  walk.bindPose(views.x, views.y, views.rotation, views.rotC, views.rotS, views.entityActive);
 
   /** A box body in slot i, live, as the host makes it. */
   const box = (i, type, x, y, hx, hy) => {
@@ -121,11 +141,11 @@ function makeScene(gy) {
     Atomics.add(words, 1, 1);
     Atomics.add(words, 0, 1);
   };
-  /** One frame as doStep runs it: the kinematic children driven, the step, the body-less children written. */
+  /** One frame: physics' (the kinematic children driven, the step), then logic's walk (the body-less children). */
   const frame = () => {
     links.prepareChildLinks(DT);
     fn('step_world')(worldId, DT, 4);
-    links.writeChildPoses();
+    walk.compose();
     pendingTeleportBits.fill(0);
   };
   return { fn, views, box, link, frame, links, pendingTeleportBits, teleported };
