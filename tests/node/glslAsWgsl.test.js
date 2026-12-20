@@ -137,6 +137,8 @@ void main() {
   vec4 t = texture(uTexture, vec3(vPlace, 1.0));
   if (t.a < 0.5) discard;
   finalColor = t * vPlace.x;
+  // textureLod of an array: its layer apart, as texture()'s.
+  finalColor.a += textureLod(uTexture, vec3(vPlace, 1.0), 0.0).b;
 }
 `;
 
@@ -155,7 +157,7 @@ test('a whole WebGL program runs: its main over its inputs, uniforms and sampler
   // The fragment: layer 1 of the array; a texel under half alpha discards.
   const layers = (a) => wgslTexture(1, 1, new Float32Array([0, 0, 0, 0, 0.5, 0.25, 1, a]), { layers: 2 });
   const pixel = runGlsl(FRAGMENT, 'fragment', { vPlace: [0.5, 0.5] }, { uTexture: layers(1) });
-  assert.deepEqual(pixel, { out: { finalColor: [0.25, 0.125, 0.5, 0.5] }, discarded: false });
+  assert.deepEqual(pixel, { out: { finalColor: [0.25, 0.125, 0.5, 1.5] }, discarded: false });
   assert.equal(runGlsl(FRAGMENT, 'fragment', { vPlace: [0.5, 0.5] }, { uTexture: layers(0.25) }).discarded, true);
   // What the program reads is all it is: the module's entry and bindings.
   const wgsl = glslProgramWgsl(VERTEX, 'vertex');

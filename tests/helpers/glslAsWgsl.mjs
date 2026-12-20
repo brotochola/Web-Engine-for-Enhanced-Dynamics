@@ -262,6 +262,13 @@ function expression(expr, types) {
     const read = bias === undefined ? `textureSample(${name}, ${name}Sampler, ${where})` : `textureSampleBias(${name}, ${name}Sampler, ${where}, ${bias})`;
     e = `${e.slice(0, at)}${read}${e.slice(end + 1)}`;
   }
+  // textureLod() of a 2D array: its layer apart, as texture()'s (a 2D texture's is the rename below).
+  for (const at of [...e.matchAll(/\btextureLod\((\w+), /g)].map((m) => m.index).reverse()) {
+    const end = closing(e, at + 10);
+    const [name, uv, lod] = splitTop(e.slice(at + 11, end), ',').map((x) => x.trim());
+    if (!/^[ui]?sampler2DArray$/.test(types[name] ?? '')) continue;
+    e = `${e.slice(0, at)}textureSampleLevel(${name}, ${name}Sampler, (${uv}).xy, i32(round((${uv}).z)), ${lod})${e.slice(end + 1)}`;
+  }
   e = vectorCompares(e, types);
   return e
     .replace(/\bmat([234])\(/g, 'mat$1x$1<f32>(')
