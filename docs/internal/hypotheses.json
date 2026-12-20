@@ -33046,13 +33046,14 @@
       "date": "2026-12-20",
       "refs": [],
       "records": [
-        "R-2993"
+        "R-2993",
+        "R-3015"
       ],
       "result": "",
       "id": "E-692",
       "kind": "speed",
       "area": "logic",
-      "status": "open",
+      "status": "kept",
       "title": "N-701's capture copies every live entity's x, y, rotC, rotS and z each logic frame: about 7 µs a frame for every 1 000 live entities in a scene (bunnyMark 60 000: logic 0.66 → 1.10 ms; Predator 0.55 → 0.79 ms), the memory's speed, not the copy's",
       "aliases": [
         "capture copy cost",
@@ -33156,6 +33157,23 @@
       ],
       "statusText": "Filed 2026-12-20 while E-692 was planned: bunnyMark moves every entity every frame, so copying only the moved ones does not shrink its copy; this is its lever.",
       "next": "Find why before any change: logicCaptureMicrobench in Chrome against Node, --entities a multiple of 1 024 against not (E-691, the columns 4 KB apart), the copy alone in a scene with the other workers idle against busy (memory contention), the number of copyWithin calls a frame (spans per column). Then the cheapest fix the cause names."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-697",
+      "area": "logic",
+      "title": "E-692's capture by marks loses where the movers are scattered or everything moves: at 400 000 entities 10 % scattered 1 210 → 1 898 µs a capture and 100 % 1 486 → 1 879 (logicCaptureMicrobench), bunnyMark 400k logic +15.2 %; a class range where most entities move could be copied whole, with no mark scan",
+      "aliases": [
+        "capture dense mode",
+        "dense capture"
+      ],
+      "statusText": "Filed 2026-12-20 from Fable's review of E-692 (finding 2): the gain is a still or clustered world's (−62 % at 600 000 with 90 % still, the still bunnies one class); scanning and writing the marks costs about 0.8 ns an entity.",
+      "next": "A dense mode a class range: while most of it moves, copy it whole (no mark scan, no pending writes), sample its marks every N captures, and set every slot's pending bits when it leaves the mode. Kernel first (--moved 0.1 and 1, --layout scattered), then bunnyMark 400k ABAB against E-692."
     },
     {
       "date": "2026-12-20",
@@ -61164,6 +61182,25 @@
       "text": "**kept-hygiene.** The method is gone (it was dead code): bichosScene spawns its rocks with spawnRocks(500) and draws no map, so nothing called spawnRocksTreesAndHouses, and wired as it stood (its fetch neither returned nor awaited) its map would have popped in after the first frames. createNavGridForTheFlowField, which only that method called, and the House import go with it. Removing code that was never called cannot change the picture, so no scene was drawn; test:demos 228/228, lint clean.",
       "commits": [
         "64440360"
+      ]
+    },
+    {
+      "id": "R-3015",
+      "date": "2026-12-20",
+      "time": "16:01",
+      "timeFrom": "recorded",
+      "title": "E-692 kept: the pose written with Transform's methods, logic's capture copying only what moved (roam 600k still 0.9 logic -62 %, bunnyMark 400k +15.2 %, Predator flat)",
+      "verdict": "kept",
+      "text": "E-692 kept (branch e692-pose-marks, b1fe74b6 on 99f9ce0b). The pose is written only through Transform's methods (setX, setY, setZ, setPosition, setRotation, setRotationCS, the new moveBy) or the entity's setters; each marks the entity in Transform._poseMoved, and logic's capture (N-701) copies only marked entities, three times (one per slot), then never until they move again. Classes with a body or of unknown type are still copied whole (E-695).\n\nKernel, logicCaptureMicrobench (400 000 entities, µs a capture, whole copy → marks): 0 % moved 1 061 → 195; 1 % clustered 1 130 → 216; 10 % clustered 1 117 → 390; 1 % scattered 1 103 → 966; 10 % scattered 1 210 → 1 898; 100 % moved 1 486 → 1 879; Predator's classes 21 → 19 (m0) / 25 (m0.1). Dense scattered movement loses: scanning and writing the marks costs about 0.8 ns an entity.\n\nKernel, setterMicrobench (Node, ns a call, median of 3; raw column writes 1.9): setPosition 11.1 → 9.3 with the plain path (no ring, no static type, no link: x, y and the mark inline, no same-value compare). Node inlines more than Chrome: the scene showed 2.75 ns a call.\n\nScenes (ABAB, --src, 4 pairs, logic STEP_MS − WAIT_MS):\n- bunnyMarkRoam 600 000 ?still=0.9 (90 % stand still), 4d3d1372 (scenes already on setPosition, whole copy) vs b1fe74b6: 5.487 → 2.098 ms, −62 %, better in 4 of 4 (A 6.17 5.62 5.51 5.61; B 2.61 2.27 2.28 2.23); logic p99 about 7–9 → 3 ms; renderer 8.78 → 8.44 (−4.3 %), preRender 15.9 → 15.5 (−2.3 %), browser cpu/frame 37.55 → 33.35 (−11.8 %).\n- bunnyMark 400 000 (every bunny moves, no body), 99f9ce0b (raw writes, whole copy) vs b1fe74b6: 6.614 → 7.545 ms, +15.2 %, worse in 4 of 4 (A 7.135 6.951 6.411 6.299; B 7.704 7.871 7.457 7.406); renderer 4.92 → 4.55, preRender 4.93 → 4.48, 60 fps both. The cut rule (10 %) tripped at +20.1 % on 15424211; the plain path brought it to +15.2 %. Owner's call 12-20: report and go on.\n- Chrome CPU profile, logic busy ms/s in bunnyMark 400k: main 418, e92aad8f 569 (isPlainPoseWorld 440 + setPosition 370 + isCommandRingBound 104 as separate frames), b1fe74b6 511 (setPosition 557, inlined into tickAll's OSR code). What is left: setPosition's reloads of Transform's columns for each bunny (TurboFan does not hoist them) and the mark scan.\n- Predator (99f9ce0b vs b1fe74b6, 4 pairs, every worker below the 6 ms floor, not judged): logic 0.832 → 0.860 ms, spatial 3.641 → 3.689, physics 1.996 → 2.006, renderer 1.986 → 2.010, preRender 2.170 → 2.174; 60 fps both; browser cpu/frame 21.73 → 21.72 ms; BODY_COUNT equal (17 444). Its 15 300 persons have bodies and are still copied whole (E-695).\n- queuePoseProbe on b1fe74b6 (Chrome, 601 frames each): parentFollowScene follow=once without a body and with body=1, the APC driven (d, then s, then d up): 0 missed, 0 torn, child offset 0 in all 601.\n\nFable 5.2 reviewed the whole change before the merge; fixed with tests that fail without them: takeMarks cleared a slot's pending bit for entities past a span's end during whole copies (a293b1ae), entity.active = v marks (70a2fd07), the debug check names a class only when one entity shows unmarked on two turns in a row and not after a late capture (a38cd628), moveBy takes setPosition's plain path (setterMicrobench moveBy 9.68 → 8.02 ns a call, setPosition 10.71 → 10.71) and setRotationCS reads lazy bits (a77f0015). Its finding 2 (marks lose where movers are scattered) is E-697.\n\nSuites on the final tree: test:node 5 301 (5 297 passed, 0 failed, 4 skipped), test:demos 228 passed, eslint over src, demos and stress scenes 0 errors, check:types clean. Merged as fc985e88.\n\nVerdict: kept. A world that mostly stands still copies only what moves (logic −62 % at 600 000 with 90 % still); a world where everything moves without a body pays the method and the mark (bunnyMark +15 %). The owner chose the methods knowing bunnyMark would be the same or worse.",
+      "commits": [
+        "e7cdc207",
+        "4d3d1372",
+        "a654d955",
+        "714fb8c7",
+        "e92aad8f",
+        "b1fe74b6",
+        "a293b1ae",
+        "fc985e88"
       ]
     }
   ],
