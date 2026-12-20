@@ -35,7 +35,10 @@ import {
   POSE_SYNC as POSE_SYNCImport,
   poseStampWord as poseStampWordImport,
 } from '../util/poseSlots.js';
-import { LINK_VERSION as LINK_VERSIONImport } from '../components/transformLayout.js';
+import {
+  LINK_KINEMATIC as LINK_KINEMATICImport,
+  LINK_VERSION as LINK_VERSIONImport,
+} from '../components/transformLayout.js';
 
 // E-474: what the step reads as module consts, which TurboFan folds (an import is a cell it loads and hole-checks at
 // each use): the body sync's dirty bits (box2dBodySync.js), the published pose's ring and words (poseSlots.js),
@@ -45,6 +48,7 @@ const POSE_SLOTS = POSE_SLOTSImport;
 const POSE_SYNC = POSE_SYNCImport;
 const poseStampWord = poseStampWordImport;
 const LINK_VERSION = LINK_VERSIONImport;
+const LINK_KINEMATIC = LINK_KINEMATICImport;
 
 /**
  * The bridge over one Box2D module.
@@ -608,10 +612,12 @@ export function createWeedjsPost(Module) {
   // that takes it, by the end of the frame's steps, to where its parent will be then (a body parent's pose moved on by
   // its velocity), so it pushes the dynamic bodies in its way as a moving body does; a teleport of an ancestor's body
   // places it there instead. Physics' own ChildLinks gives it the depth-ordered list and each entry's kind; it never
-  // writes a pose, queues an orphan or publishes the list (logic's do). With no kinematic child, a step reads one word.
+  // writes a pose, queues an orphan or publishes the list (logic's do). It is built only while logic's list has a
+  // kinematic child (logic's rebuild writes how many in LINK_KINEMATIC): with none, a step reads that word and nothing
+  // more, and no list is made however many body-less children there are.
   const childLinks = new ChildLinks();
-  // A loop in the links is logic's to say, with physics or without.
-  childLinks.warnsLoops = false;
+  // Physics' instance: it keeps the parent entries its drive walks up, and leaves a loop in the links to logic's to say.
+  childLinks.drives = true;
   // Transform.life, which a body command is checked against (drainCommands; null without the link region).
   let commandLives = null;
   // DX-KINEMATIC: the entries driveKinematicChildren walks (each kinematic child and the listed ancestors it is posed
@@ -623,18 +629,32 @@ export function createWeedjsPost(Module) {
   let driveJump = new Uint8Array(0);
 
   /**
-   * DX-KINEMATIC, before the step (T: the frame's steps, in seconds; 0 while paused): the list again if a link changed,
-   * then each kinematic child driven to where its parent will be.
+   * DX-KINEMATIC, before the step (T: the frame's steps, in seconds; 0 while paused): nothing while logic's list has no
+   * kinematic child; else the list again if a link changed, then each kinematic child driven to where its parent will be.
+   * A link made this frame is driven from the first step after logic's walk listed it (the end of the logic frame).
    */
   function prepareChildLinks(T) {
+    const words = childLinks.words;
+    if (words.length === 0 || Atomics.load(words, LINK_KINEMATIC) === 0) {
+      // None left (unlinked, or its body stopped being kinematic): the list is built again when one is listed.
+      if (driveCount > 0) {
+        driveCount = 0;
+        childLinks.version = 0;
+      }
+      return;
+    }
     if (childLinks.refresh()) driveCount = childLinks.kinematic > 0 ? buildDriveList(childLinks.count) : 0;
     if (driveCount > 0) driveKinematicChildren(T);
   }
 
-  /** Kinematic children to drive, or a link made or cleared since the last rebuild. */
+  /** A kinematic child in logic's list, and one to drive or a link made or cleared since the last rebuild. */
   function childLinksLive() {
     const words = childLinks.words;
-    return words.length !== 0 && (driveCount > 0 || Atomics.load(words, LINK_VERSION) !== childLinks.version);
+    return (
+      words.length !== 0 &&
+      Atomics.load(words, LINK_KINEMATIC) !== 0 &&
+      (driveCount > 0 || Atomics.load(words, LINK_VERSION) !== childLinks.version)
+    );
   }
 
   /** The drive list: each kinematic entry and every listed ancestor it is posed from, in depth order. Its length. */

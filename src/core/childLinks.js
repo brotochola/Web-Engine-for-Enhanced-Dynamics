@@ -4,8 +4,9 @@
 // localRotation, its height its parent's plus localZ. Logic does it, at the end of each of its frames (the last logic
 // worker to finish its ticks: LogicWorker._composeChildren), in every scene, with physics or without: logic is the one
 // worker every scene has, the one that moves a body-less parent, and the one that makes and breaks the links. Physics
-// composes nothing; it drives a kinematic child by velocity before its step (DX-KINEMATIC), from this same list
-// (weedjsPost.js prepareChildLinks), as that is Box2D's. What is drawn is pre-render's (_composeChildren and
+// composes nothing; it drives a kinematic child by velocity before its step (DX-KINEMATIC), from a list of its own built
+// the same way (weedjsPost.js prepareChildLinks), as that is Box2D's, and only while logic's list has one (logic's rebuild
+// writes how many in LINK_KINEMATIC). What is drawn is pre-render's (_composeChildren and
 // _placeChildren: each child from where its parent is drawn in the same frame), never this pass's copy.
 //
 // The child list is rebuilt from Transform.parent only when logic moves the link version (links change rarely): every
@@ -42,6 +43,7 @@ import {
   LINK_LIST_COUNT,
   LINK_ORPHAN_HEAD,
   LINK_ORPHAN_TAIL,
+  LINK_KINEMATIC,
 } from '../components/transformLayout.js';
 import { memoryFence } from '../util/memoryFence.js';
 
@@ -104,7 +106,8 @@ export class ChildLinks {
     this.list = new Int32Array(0);
     this.count = 0;
     this.version = 0;
-    // Per entry: its kind, and the entry of its parent when that parent is a child too (-1: a root parent).
+    // Per entry: its kind, and (physics' instance only, for its drive) the entry of its parent when that parent is a child
+    // too (-1: a root parent).
     this.kind = new Uint8Array(0);
     this.up = new Int32Array(0);
     // Entries with a body (with none, the kernel takes its copy that writes every entry), and kinematic ones.
@@ -138,8 +141,10 @@ export class ChildLinks {
     this.loopWarned = false;
     // N-711: the JavaScript walk said to run beside the engine block (warnScriptWalk).
     this.scriptWarned = false;
-    // Whether a loop in the links is said (logic's walk says it; physics' own, for its kinematic drive, stays quiet).
-    this.warnsLoops = true;
+    // N-711: true for physics' instance (weedjsPost.js sets it), which drives the kinematic children from its list: it
+    // keeps each entry's parent entry (up), and leaves a loop in the links to logic's to say. Logic's (false) writes the
+    // kinematic children it listed in LINK_KINEMATIC at each rebuild; physics builds no list while that word is 0.
+    this.drives = false;
   }
 
   /**
@@ -285,7 +290,10 @@ export class ChildLinks {
     if (this.publishDue) this.publish();
   }
 
-  /** The rebuild's arrays for n entities, made once (the first rebuild: a link was made); a shared list's are the region's. */
+  /**
+   * The rebuild's arrays for n entities, made once (the first rebuild: a link was made); a shared list's are the region's,
+   * and only physics' instance keeps the parent entries.
+   */
   size(n) {
     if (!this.shared) {
       this.list = new Int32Array(n);
@@ -295,7 +303,7 @@ export class ChildLinks {
       this.sin = new Float64Array(n);
       this.turn = new Float32Array(n);
     }
-    this.up = new Int32Array(n);
+    if (this.drives) this.up = new Int32Array(n);
     this.depth = new Int32Array(n);
     this.entryOf = new Int32Array(n);
     this.gathered = new Int32Array(n);
@@ -311,7 +319,7 @@ export class ChildLinks {
     const parent = this.parent;
     const none = this.none;
     const n = parent.length < this.entityCount ? parent.length : this.entityCount;
-    if (this.up.length !== n) this.size(n);
+    if (this.depth.length !== n) this.size(n);
     this.queued.fill(0);
     const gathered = this.gathered;
     const depth = this.depth;
@@ -349,8 +357,7 @@ export class ChildLinks {
       entryOf[c] = e;
     }
     const listed = count - looped;
-    // Each entry's parent entry and kind. A body column out of range (a scene without that component) reads 0.
-    const up = this.up;
+    // Each entry's kind. A body column out of range (a scene without that component) reads 0.
     const kind = this.kind;
     const turn = this.turn;
     const rbActive = this.rbActive;
@@ -361,8 +368,6 @@ export class ChildLinks {
     let kinematic = 0;
     for (let e = 0; e < listed; e++) {
       const c = list[e];
-      const p = parent[c];
-      up[e] = p < n && parent[p] !== none ? entryOf[p] : -1;
       turn[e] = NaN;
       const rb = (rbActive[c] | 0) !== 0;
       if (!rb && (colActive[c] | 0) === 0) {
@@ -377,6 +382,8 @@ export class ChildLinks {
         kind[e] = CHILD_OTHER_BODY;
       }
     }
+    if (this.drives) this.linkUp(listed, n);
+    else Atomics.store(this.words, LINK_KINEMATIC, kinematic);
     this.count = listed;
     this.bodied = bodied;
     this.kinematic = kinematic;
@@ -386,6 +393,19 @@ export class ChildLinks {
     built[WALK_BODIED] = bodied;
     built[WALK_KINEMATIC] = kinematic;
     Atomics.store(built, WALK_BUILT, version);
+  }
+
+  /** Physics' (its drive): each entry's parent entry, -1 under a root parent. */
+  linkUp(listed, n) {
+    const list = this.list;
+    const parent = this.parent;
+    const none = this.none;
+    const entryOf = this.entryOf;
+    const up = this.up;
+    for (let e = 0; e < listed; e++) {
+      const p = parent[list[e]];
+      up[e] = p < n && parent[p] !== none ? entryOf[p] : -1;
+    }
   }
 
   /**
@@ -443,7 +463,7 @@ export class ChildLinks {
 
   /** A loop in the links: said once, with the entities in it (or under it). */
   warnLoop(gathered, count) {
-    if (this.loopWarned || !this.warnsLoops) return;
+    if (this.loopWarned || this.drives) return;
     this.loopWarned = true;
     const names = [];
     for (let k = 0; k < count && names.length < 8; k++) {
