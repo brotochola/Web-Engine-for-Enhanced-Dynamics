@@ -164,6 +164,14 @@ settings.
   kernel tables and particle-shader numbers written once, new stress scenes and load knobs mapping where 37 scenes
   break, the Buenos Aires demo up to 100 000 people (`?people=`, `?view=`), and the WebGPU demos drawn on CI.
 
+- **Measured on GitHub** (measure:all, v0.22.0 against v0.23.0, 64 virtual machines). The production bundle is 2 %
+  smaller, engine.wasm 9 % larger. The suites pass on Linux and Windows, x64 and ARM, and no thread race shows. The
+  engine's 108 kernels have a median within 0.2 %. The keyed GPU pack runs 1.8 to 2.9 times as fast, the opaque rows 8 to
+  18 % faster, the spawn ring 10 % faster. The lock wait is 17 to 21 % slower in its kernel (it spins 2 048 turns, then
+  sleeps), and the particle shot 8 %. Without drawing, logic costs more in every scene with entities, the price of
+  drawing each frame from one logic frame: bunnyMark 0.56 → 1.23 ms, predatorCrowd 1.54 → 2.40 ms (Linux x64). Pixi's
+  step in bunnyMark went 1.13 → 0.44 ms.
+
 In v0.22.0 (since v0.21.0):
 
 **In short.** The renderer keeps up to three frames on the GPU instead of two where the GPU keeps up, so a scene whose
