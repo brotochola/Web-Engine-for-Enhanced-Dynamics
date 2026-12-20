@@ -113,9 +113,8 @@ class Spinner extends GameObject {
       if (child < 0) continue;
       const lx = ringX(k);
       const ly = ringY(k);
-      Transform.x[child] = x + c * lx - s * ly;
-      Transform.y[child] = y + s * lx + c * ly;
-      Transform.rotation[child] = this.rotation + ringTurn(k);
+      Transform.setPosition(child, x + c * lx - s * ly, y + s * lx + c * ly);
+      Transform.setRotation(child, this.rotation + ringTurn(k));
     }
   }
 }

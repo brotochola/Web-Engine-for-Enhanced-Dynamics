@@ -48,6 +48,9 @@ import {
 } from '../components/transformLayout.js';
 import { memoryFence } from '../util/memoryFence.js';
 
+/** E-692: no marks bound (a ChildLinks that does not compose: physics'). */
+const NO_MARKS = new Uint8Array(0);
+
 /** No walk kernel bound (ChildLinks.kernelWalk until bindKernel): a walk of nothing. */
 function noKernel(table, from, n) {
   return n;
@@ -92,6 +95,8 @@ export class ChildLinks {
     this.rotC = new Float32Array(0);
     this.rotS = new Float32Array(0);
     this.active = new Uint8Array(0);
+    // E-692: Transform._poseMoved: the walk marks every child it placed, for logic's capture (logicCapture.js).
+    this.moved = NO_MARKS;
     // A child's body, for its kind (RigidBody.active, Collider.active, RigidBody.static, RigidBody.kinematic): empty
     // columns in a scene without them.
     this.rbActive = new Uint8Array(0);
@@ -189,14 +194,15 @@ export class ChildLinks {
     this.kernelWarned = false;
   }
 
-  /** The pose columns the walk reads and writes, and active. */
-  bindPose(x, y, rotation, rotC, rotS, active) {
+  /** The pose columns the walk reads and writes, active, and (E-692) the marks of the moves it makes. */
+  bindPose(x, y, rotation, rotC, rotS, active, moved = NO_MARKS) {
     this.x = x;
     this.y = y;
     this.rotation = rotation;
     this.rotC = rotC;
     this.rotS = rotS;
     this.active = active;
+    this.moved = moved;
   }
 
   /**
@@ -280,6 +286,7 @@ export class ChildLinks {
     if (n > 0) {
       if (this.kernelOn) this.walkKernel(n);
       else if (!this.kernelWarned) this.warnNoKernel();
+      markChildren(this.moved, this.list, n);
     }
     if (this.publishDue) this.publish();
   }
@@ -535,4 +542,14 @@ export class ChildLinks {
     Atomics.store(words, LINK_LIST_COUNT, m);
     Atomics.store(words, LINK_LIST_SEQ, (seq + 2) | 0);
   }
+}
+
+/**
+ * E-692: the first n children of the walk's list moved (their pose composed, their height too): marked for logic's capture.
+ * @param {Uint8Array} moved Transform._poseMoved
+ * @param {Int32Array} list
+ * @param {number} n
+ */
+function markChildren(moved, list, n) {
+  for (let k = 0; k < n; k++) moved[list[k]] = 1;
 }

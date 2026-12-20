@@ -94,6 +94,21 @@ export default [
     },
   },
   {
+    // E-692: the pose (Transform's x, y, z, rotation, rotC, rotS) is written through Transform's methods or the entity's
+    // setters, which mark the entity moved: logic's capture copies only those. Left out: the files that write the pose
+    // and mark it themselves (the methods and setters, a spawn's reset and position before its activation marks it, the
+    // tweens, a save's restore).
+    files: ['src/**/*.js', 'demos/**/*.js', 'tests/bench/stressScenes/**/*.js'],
+    ignores: [
+      'demos/tests/**', 'src/components/transform.js', 'src/core/gameObject.js', 'src/core/scene.js', 'src/core/spawnRows.js',
+      'src/core/tween.js', 'src/core/save/entitySaveSnapshot.js', 'src/workers/customWorkerHost.js',
+    ],
+    plugins: { weed },
+    rules: {
+      'weed/no-pose-column-write': 'error',
+    },
+  },
+  {
     // Playwright's own chromium brings a headed window to the foreground, over the owner's game in full screen.
     files: ['tests/**/*.{js,mjs}', 'scripts/**/*.{js,mjs}'],
     ignores: ['tests/bench/benchChromium.mjs'],

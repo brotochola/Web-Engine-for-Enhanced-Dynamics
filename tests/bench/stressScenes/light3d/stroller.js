@@ -61,7 +61,6 @@ export class Stroller extends GameObject {
       h = -h;
     }
     StrollState.heading[i] = h;
-    Transform.x[i] = x;
-    Transform.y[i] = y;
+    Transform.setPosition(i, x, y);
   }
 }

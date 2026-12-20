@@ -495,20 +495,31 @@ test('the RigidBody facade\'s setters run its statics: active, static, damping, 
   assert.deepEqual([RigidBody.mass[B], RigidBody.invMass[B]], [0, 0]);
 });
 
-test('the facades\' column writes stay column writes: rigidBody.vx and fixedRotation, transform.x and rotation send nothing', () => {
+test('the facades\' column writes stay column writes: rigidBody.vx and fixedRotation send nothing', () => {
   bindWorld();
   place(A, KINDS.crate);
   const body = new RigidBody(A);
+  const g0 = staticSceneryGen();
   body.vx = 9;
   body.fixedRotation = 1;
+  assert.equal(RigidBody.vx[A], 9);
+  assert.equal(RigidBody.fixedRotation[A], 1);
+  assert.deepEqual(drain(A), []);
+  assert.equal(staticSceneryGen(), g0);
+});
+
+test('E-692: transform.x and transform.rotation write as entity.x and entity.rotation do: the body hears of them', () => {
+  bindWorld();
+  place(A, KINDS.crate);
   const pose = new Transform(A);
   const g0 = staticSceneryGen();
   pose.x = 12;
   pose.rotation = 1;
-  assert.equal(RigidBody.vx[A], 9);
-  assert.equal(RigidBody.fixedRotation[A], 1);
   assert.equal(Transform.x[A], 12);
   assert.equal(Transform.rotC[A], f(Math.cos(1)));
-  assert.deepEqual(drain(A), []);
-  assert.equal(staticSceneryGen(), g0);
+  assert.deepEqual(drain(A), [
+    ['setTransform', 'E', 12, NaN, NaN, NaN],
+    ['setRotCS', 'E', f(Math.cos(1)), f(Math.sin(1))],
+  ]);
+  assert.equal(staticSceneryGen(), g0, 'a crate is no static scenery');
 });

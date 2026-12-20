@@ -32,8 +32,22 @@ settings.
   every pose, every child and the camera from the same tick, so a camera following an entity without a body and the
   entity hold still against each other. An input reaches the screen as fast as before (Predator 35.6 → 35.3 ms,
   parentFollowScene without physics 33.6 → 33.5 ms). The copy costs logic about 7 µs a frame for every 1 000 live
-  entities (BunnyMark with 60 000 bunnies: 0.66 → 1.10 ms; Predator 0.55 → 0.79 ms; E-692 would copy fewer bytes). The
+  entities (BunnyMark with 60 000 bunnies: 0.66 → 1.10 ms; Predator 0.55 → 0.79 ms; E-692, the next item, copies only what moved). The
   debug overlay draws the same frame: a selected entity's box holds still around its sprite (N-718).
+- **The pose is written with Transform's methods, and the frame drawn copies only what moved** (E-692). An entity's
+  x, y, z, rotation, rotC and rotS are read from Transform's columns as before (`Transform.x[i]`) and written with
+  `Transform.setPosition(i, x, y)`, `setX`, `setY`, `setZ`, `setRotation`, `setRotationCS`, the new
+  `Transform.moveBy(i, dx, dy)` (`x[i] += dx` as one call), or the entity's setters (`this.x = v`). Each marks the
+  entity moved, and logic's copy for the frame drawn copies only the marked ones: an entity that moved once is copied
+  three times, then never until it moves. 600 000 bunnies with 90 % standing still: logic 5.5 → 2.1 ms a frame (−62 %),
+  the browser's CPU a frame −12 %. bunnyMark, where every bunny moves every frame, pays for the method and the mark:
+  logic +15 % at 400 000 (6.6 → 7.5 ms). Predator unchanged (logic 0.83 → 0.86 ms).
+  - A pose written into a column by index (`Transform.x[i] = v`) is seen by the game's logic and **not drawn**. The
+    types declare the columns read-only, the lint rule `weed/no-pose-column-write` reports it, and the debug build
+    warns once per class that does it.
+  - `entity.transform.x = v` (and `y`, `rotation`) now does what `entity.x = v` does: a body hears of it.
+  - Every other column (alpha, scale, velocity, frame) is written by index as before.
+  - Classes with a RigidBody or a Collider are still copied whole each frame: physics moves them.
 - **Children are placed by logic, with physics or without** (N-711, N-700). A `transform.parent` child is posed right
   after logic's ticks, in the same frame as its parent: a scene without physics places its children too. The walk is
   WebAssembly, four children at a time in SIMD: 4 000 children take 19 µs a frame (70 in JavaScript), 25 µs when they

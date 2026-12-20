@@ -14,6 +14,9 @@
  *   ?panSpeed=<px/s>   the camera's speed along its loop, default 1920 (one view width a second); 0 holds the camera on
  *                      the world's centre.
  *   ?ySort=0|1         the bunnies sorted by y (renderer.ySort), default 1.
+ *   ?still=<share>     E-692: the share of the bunnies that never move (a class with no tickAll, spawned after the
+ *                      moving ones), default 0. Logic's capture copies the poses it was told moved: a world mostly
+ *                      still costs it what moves, where before it copied every live one.
  *   ?backend=webgl|webgpu  default webgl.
  *
  * The camera's loop is a rounded rectangle through the view centres that keep the view inside the world (the view touches
@@ -48,6 +51,10 @@ export const BUNNY_COUNT = numberParam('bunnies', 100000, (n) => Number.isIntege
 export const VIEW_SHARE = numberParam('view', 0.25, (n) => Number.isFinite(n) && n > 0 && n <= 1);
 export const PAN_SPEED = numberParam('panSpeed', VIEW_W, (n) => Number.isFinite(n) && n >= 0);
 export const Y_SORT = numberParam('ySort', 1, (n) => n === 0 || n === 1) === 1;
+export const STILL_SHARE = numberParam('still', 0, (n) => Number.isFinite(n) && n >= 0 && n <= 1);
+/** The bunnies that never move, and the ones that roam. */
+export const STILL_COUNT = Math.round(BUNNY_COUNT * STILL_SHARE);
+export const MOVING_COUNT = BUNNY_COUNT - STILL_COUNT;
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 
 /** The world: the view's aspect, its area the view's over the share. */
@@ -55,7 +62,10 @@ export const WORLD_W = Math.round(VIEW_W / Math.sqrt(VIEW_SHARE));
 export const WORLD_H = Math.round(VIEW_H / Math.sqrt(VIEW_SHARE));
 
 export const stressSceneConfig = {
-  requested: { bunnies: BUNNY_COUNT, view: VIEW_SHARE, panSpeed: PAN_SPEED, ySort: Y_SORT ? 1 : 0, backend: BACKEND },
+  requested: {
+    bunnies: BUNNY_COUNT, view: VIEW_SHARE, panSpeed: PAN_SPEED, ySort: Y_SORT ? 1 : 0, backend: BACKEND,
+    still: STILL_SHARE,
+  },
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -117,11 +127,25 @@ class RoamBunny extends GameObject {
         y = bottom;
         vy = -vy;
       }
-      xs[i] = x;
-      ys[i] = y;
+      Transform.setPosition(i, x, y);
       vxs[i] = vx;
       vys[i] = vy;
     }
+  }
+}
+
+/** ?still=: a bunny that stays where it spawned (no motion, no tickAll), drawn like the roaming ones. */
+class StillBunny extends GameObject {
+  static components = [SpriteRenderer];
+
+  onSpawned(spawnConfig = {}) {
+    const rng = globalThis.rng;
+    this.setSprite('bunny');
+    this.setAnchor(0.5, 0.5);
+    this.setScale(1);
+    this.setTint((rng() * 0xffffff) | 0);
+    this.x = spawnConfig.x ?? 0;
+    this.y = spawnConfig.y ?? 0;
   }
 }
 
@@ -223,14 +247,19 @@ export class BunnyMarkRoamStressScene extends Scene {
 
   static assets = { textures: { bunny: '/demos/img/bunny.png' } };
 
-  static entities = [[RoamBunny, BUNNY_COUNT], ...(PAN_SPEED > 0 ? [[RoamCameraDriver, 1]] : [])];
+  static entities = [
+    ...(MOVING_COUNT > 0 ? [[RoamBunny, MOVING_COUNT]] : []),
+    ...(STILL_COUNT > 0 ? [[StillBunny, STILL_COUNT]] : []),
+    ...(PAN_SPEED > 0 ? [[RoamCameraDriver, 1]] : []),
+  ];
 
   create() {
     const rng = globalThis.rng;
-    for (let i = 0; i < BUNNY_COUNT; i++) {
+    for (let i = 0; i < MOVING_COUNT; i++) {
       // An xy-only config rides the spawn ring (bunnyMark's way).
       RoamBunny.spawn({ x: WORLD_W * rng(), y: WORLD_H * rng() });
     }
+    for (let i = 0; i < STILL_COUNT; i++) StillBunny.spawn({ x: WORLD_W * rng(), y: WORLD_H * rng() });
     Camera.setZoom(1);
     if (PAN_SPEED > 0) {
       loopPoint(0, CAMERA_POINT);

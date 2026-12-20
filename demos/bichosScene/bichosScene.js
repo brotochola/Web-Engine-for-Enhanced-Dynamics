@@ -4,8 +4,6 @@
 // import { Player } from "/demos/predatorScene/gameObjects/player.js";
 import { TallLight } from '/demos/predatorScene/gameObjects/tallLight.js';
 
-import { House } from '/demos/predatorScene/gameObjects/house.js';
-
 import { Tree } from '/demos/predatorScene/gameObjects/tree.js';
 import { Barrel } from '/demos/predatorScene/gameObjects/barrel.js';
 import { Rock } from '/demos/predatorScene/gameObjects/rock.js';
@@ -21,7 +19,7 @@ import { Civilian } from '/demos/predatorScene/gameObjects/civilian.js';
 import { Trash } from '/demos/predatorScene/gameObjects/trash.js';
 import { Bug } from './gameObjects/bug.js';
 
-const { Decoration, Mouse, Camera, LAYER_KIND, TileMap, NavGrid, containerRadius } = WEED;
+const { Decoration, Mouse, Camera, LAYER_KIND, TileMap, containerRadius } = WEED;
 
 export class BichosScene extends WEED.Scene {
   // ========================================
@@ -215,47 +213,6 @@ export class BichosScene extends WEED.Scene {
         y: this.rng() * this.config.worldHeight,
       });
     }
-  }
-  spawnRocksTreesAndHouses() {
-    fetch('/demos/trees_and_rocks.json')
-      .then((response) => response.json())
-      .then((data) => {
-        data.rocks.forEach((rock) => {
-          Rock.spawn({
-            x: rock.x,
-            y: rock.y,
-            radius: rock.radius,
-          });
-        });
-        data.trees.forEach((tree) => {
-          Tree.spawn({
-            x: tree.x,
-            y: tree.y,
-            radius: tree.radius,
-          });
-        });
-        data.houses.forEach((house, i) => {
-          if (i % 2 == 0) return;
-          House.spawn({
-            x: house.x,
-            y: house.y,
-          });
-        });
-        this.createNavGridForTheFlowField();
-      });
-    // this.spawnRocks(this.numberOfRocks);
-    // this.spawnTrees(this.numberOfTrees);
-    // this.spawnHouses(this.numberOfHouses);
-  }
-
-  createNavGridForTheFlowField() {
-    NavGrid.updateNavGrid([
-      ...Tree.getAllActive(),
-      ...House.getAllActive(),
-      ...Rock.getAllActive(),
-      ...Trash.getAllActive(),
-      ...Fire.getAllActive(),
-    ]);
   }
 
   printFPS() {
