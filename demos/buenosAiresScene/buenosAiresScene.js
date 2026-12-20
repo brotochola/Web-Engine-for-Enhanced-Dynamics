@@ -395,30 +395,21 @@ export class BuenosAiresScene extends Scene {
   carPlaces = [];
   /** x, y and radius of every object that stops a car, for the car places' fit. */
   solidProps = [];
+  /** The scene file, parsed (preload): its things are spawned in create. */
+  barrio = null;
   windows = null;
   /** Until the renderer has drawn its first frame (update), which comes after the last load step: it compiles the shaders. */
   loading = typeof document !== 'undefined' ? new LoadingLine('Buenos Aires: Parque Chas') : null;
 
-  async preload() {
+  /** What the workers read before the barrio's things: the floor's textures and the traffic, in shared memory. */
+  preload() {
     this.loading?.show(0.9, 'the barrio: its floor, its traffic and its scene file');
     // Fetched with the engine's assets (BARRIO_FILES): here already, gunzipped.
     const floorBytes = new Uint8Array(this.files.floor);
     const trafficBytes = this.files.traffic ? new Uint8Array(this.files.traffic) : null;
-    const doc = parseBarrioScene(this.files.scene, SCENE_FILE);
+    this.barrio = parseBarrioScene(this.files.scene, SCENE_FILE);
     this.fillFloor(floorBytes);
-    this.fillTraffic(trafficBytes, doc);
-    const result = await loadBarrio(doc, {
-      where: SCENE_FILE,
-      classes: this.entityClasses(),
-      decorations: DECORATION_CLASSES,
-      spawnDecorations: (config) => Decoration.spawnMany(config),
-      spawnDecoration: (config) => Decoration.spawn(config),
-      random: rng,
-      onProgress: (done, total) => this.loading?.show(0.9 + (0.04 * done) / Math.max(1, total), `the barrio: ${done} of ${total} things`),
-    });
-    this.windows = new LitWindows(result.kept.Ventana || [], rng, (pane, alpha) => Decoration.setAlpha(pane, alpha));
-    this.spawnCars();
-    this.spawnPeople();
+    this.fillTraffic(trafficBytes, this.barrio);
     if (Array.isArray(META.inicio)) {
       this.focusX = META.inicio[0];
       this.focusY = META.inicio[1];
@@ -499,6 +490,22 @@ export class BuenosAiresScene extends Scene {
     return indexOf(Prop.spawn(config));
   }
 
+  /** The scene file's things (houses, trees, props, decorations, car places), then the cars and the people. */
+  async spawnBarrio() {
+    const result = await loadBarrio(this.barrio, {
+      where: SCENE_FILE,
+      classes: this.entityClasses(),
+      decorations: DECORATION_CLASSES,
+      spawnDecorations: (config) => Decoration.spawnMany(config),
+      spawnDecoration: (config) => Decoration.spawn(config),
+      random: rng,
+      onProgress: (done, total) => this.loading?.show(0.9 + (0.04 * done) / Math.max(1, total), `the barrio: ${done} of ${total} things`),
+    });
+    this.windows = new LitWindows(result.kept.Ventana || [], rng, (pane, alpha) => Decoration.setAlpha(pane, alpha));
+    this.spawnCars();
+    this.spawnPeople();
+  }
+
   /** The cars, where the editor put them: each place's model chosen here (carModels.js); the moving ones drive. */
   spawnCars() {
     const chosen = chooseCarSheets(this.carPlaces, this.solidProps, wealthAt, rng, PX_PER_M);
@@ -522,7 +529,9 @@ export class BuenosAiresScene extends Scene {
     }
   }
 
-  create() {
+  /** The barrio's things (none is serializable: create spawns them on every load), then the sun, the camera, the panel. */
+  async create() {
+    await this.spawnBarrio();
     // The sun at the hour also with the clock stopped (?dayMinutes=0): sun.startHour sets it only on a day cycle.
     Sun.setTimeOfDay(START_HOUR);
     // WeedJS's free camera: WASD or the arrows pan, the wheel zooms toward the pointer, and the view never leaves the barrio (the

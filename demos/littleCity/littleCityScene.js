@@ -262,6 +262,11 @@ export class LittleCityScene extends WEED.Scene {
       sidewalks: '/demos/littleCity/flowfield_sidewalks_208x104_1790114592711.json',
       roads: '/demos/littleCity/flowfield_roads_208x104_1790114564727.json',
     },
+    // The editor's export: where the houses, the trees, the sidewalk cells and the road cells are. Fetched with the other
+    // assets, it is this.files.objects before preload() runs.
+    files: {
+      objects: { url: '/demos/littleCity/objects_208x104_1790114635638.json', as: 'json' },
+    },
   };
 
   static entities = [
@@ -278,24 +283,19 @@ export class LittleCityScene extends WEED.Scene {
     ]);
   }
 
-  async preload() {
-    console.log('🏙️ LittleCityScene: Preloading...');
+  /** The camera, before the first frame. */
+  preload() {
+    const cx = this.config.worldWidth / 2;
+    const cy = this.config.worldHeight / 2;
+    Camera.setFree(true, { panSpeed: 14, zoomSensitivity: 0.001 });
+    Camera.centerOn(cx, cy);
+    this._pinZoom = littleCityNumberParam('zoom', 0);
+    if (this._pinZoom > 0) Camera.setZoom(this._pinZoom);
+  }
 
-    const res = await fetch('/demos/littleCity/objects_208x104_1790114635638.json');
-    const data = await res.json();
-
-    const houses = data.houses || [];
-    for (let i = 0; i < houses.length; i++) {
-      const h = houses[i];
-      CityHouse.spawn({ x: h.x, y: h.y });
-    }
-
-    const trees = data.trees || [];
-    for (let i = 0; i < trees.length; i++) {
-      const t = trees[i];
-      CityTree.spawn({ x: t.x, y: t.y, radius: t.radius });
-    }
-
+  /** The people and the traffic: not serializable, so spawned on every load (a saved game's too). */
+  create() {
+    const data = this.files.objects;
     const sidewalks = data.sidewalks || [];
     const personCount = Math.min(PERSON_SPAWN_COUNT, sidewalks.length);
     for (let i = 0; i < personCount; i++) {
@@ -318,22 +318,32 @@ export class LittleCityScene extends WEED.Scene {
       });
     }
 
-    this.createNavGridForTheFlowField();
-
-    const cx = this.config.worldWidth / 2;
-    const cy = this.config.worldHeight / 2;
-    Camera.setFree(true, { panSpeed: 14, zoomSensitivity: 0.001 });
-    Camera.centerOn(cx, cy);
-    this._pinZoom = littleCityNumberParam('zoom', 0);
-    if (this._pinZoom > 0) Camera.setZoom(this._pinZoom);
-
-    console.log(
-      `🏙️ LittleCityScene: Preloaded — houses=${houses.length} trees=${trees.length} people=${personCount} cars=${carCount}`,
-    );
+    console.log(`🏙️ LittleCityScene: people=${personCount} cars=${carCount}`);
+    console.log('🏙️ LittleCityScene: WASD/Arrows pan, wheel zoom. People follow sidewalks; cars follow roads.');
   }
 
-  create() {
-    console.log('🏙️ LittleCityScene: WASD/Arrows pan, wheel zoom. People follow sidewalks; cars follow roads.');
+  /** A new game's houses and trees (serializable: a saved game brings its own), and the nav grid round them. */
+  createNewGame() {
+    const data = this.files.objects;
+    const houses = data.houses || [];
+    for (let i = 0; i < houses.length; i++) {
+      const h = houses[i];
+      CityHouse.spawn({ x: h.x, y: h.y });
+    }
+
+    const trees = data.trees || [];
+    for (let i = 0; i < trees.length; i++) {
+      const t = trees[i];
+      CityTree.spawn({ x: t.x, y: t.y, radius: t.radius });
+    }
+
+    this.createNavGridForTheFlowField();
+    console.log(`🏙️ LittleCityScene: houses=${houses.length} trees=${trees.length}`);
+  }
+
+  /** A saved game brought the houses and the trees: the nav grid goes round them. */
+  onLoadGame() {
+    this.createNavGridForTheFlowField();
   }
 
   update() {
