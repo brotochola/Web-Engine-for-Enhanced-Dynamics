@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
-import { POSE_SLOTS, POSE_SYNC, POSE_SYNC_BYTES, pickPoseFrame, poseSlotOf, poseTimeOf } from '../../src/util/poseSlots.js';
+import { POSE_SLOTS, POSE_SYNC, POSE_SYNC_BYTES, pickFrameByTime, poseSlotOf, poseTimeOf } from '../../src/util/poseSlots.js';
 import { TIME_ORIGIN } from '../../src/util/frameClock.js';
 
 // N-701: pre-render draws the newest pose whose step began half a frame or more before its own frame, the step of the
@@ -10,6 +10,11 @@ import { TIME_ORIGIN } from '../../src/util/frameClock.js';
 // ended before pre-render's latch about half the time, and a third of the frames drew a step twice or skipped one.
 
 const FRAME = 1000 / 60;
+
+/** Pre-render's pick of physics' poses (preRenderWorker.js _pickPose): the one picker, on the pose ring. */
+function pickPoseFrame(sync, ready, last, limit) {
+  return pickFrameByTime(sync, ready, last, limit, POSE_SYNC.TIME_0, POSE_SLOTS);
+}
 
 /** A poseSync whose frames 1..ready began at `times[f]` (epoch ms; undefined: not stamped). */
 function syncWith(ready, times) {

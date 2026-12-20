@@ -8,7 +8,7 @@
  * before (RENDERER_HELD). Physics writes the slot of frame f - 5 when it publishes f + 1, so it skips a publish while
  * pre-render or the renderer still holds frame f - 5 or f - 4 (posePublishBlocked).
  *
- * N-701: pre-render takes the newest frame whose step began half a frame or more before its own frame (pickPoseFrame,
+ * N-701: pre-render takes the newest frame whose step began half a frame or more before its own frame (pickFrameByTime,
  * each slot's TIME word), not the newest published. Every worker wakes on the vsync, and in a light scene whether
  * physics's step of this vsync has ended when pre-render latches was a coin toss: a third of the frames drew the step
  * before again or skipped one (R-2970). The step of the vsync before is there every time.
@@ -72,22 +72,26 @@ export function poseTimeOf(epochMs) {
 }
 
 /**
- * N-701: the frame pre-render draws: the newest of those published up to `ready` whose step began before `limit` (a
- * poseTimeOf time: its own frame's start less half a frame), so each frame shows the step of the vsync before,
- * whichever of the two workers began first. A frame with no TIME (0) is old enough. Never older than `last` (the frame it
- * took before: no rewind; it is taken again) nor than ready - (POSE_SLOTS - 2), whose slot the next publishes may write.
- * @param {Int32Array} sync poseSync
- * @param {number} ready its READY, loaded first
+ * N-701: the frame a reader draws from a ring of `slots` frames (frame f in slot (f - 1) % slots, its start in the TIME
+ * word `timeBase` + that slot): the newest up to `ready` that began before `limit` (a poseTimeOf time: the reader's
+ * frame start less half a frame), so each frame shows the one of the vsync before, whichever worker began first.
+ * Pre-render picks physics' poses with it (POSE_SYNC.TIME_0, POSE_SLOTS) and logic's captured frames (logicCapture.js
+ * holdCapture). A frame with no time (0) is old enough. Never older than `last` (the frame taken before: no rewind; it is
+ * taken again) nor than ready - (slots - 2), whose slot the next writes may take. Never below 1.
+ * @param {Int32Array} sync the ring's words
+ * @param {number} ready its newest frame, loaded first
  * @param {number} last the frame taken before (0: none)
  * @param {number} limit poseTimeOf time
+ * @param {number} timeBase the word of slot 0's time
+ * @param {number} slots the ring's slots
  * @returns {number}
  */
-export function pickPoseFrame(sync, ready, last, limit) {
-  const ring = ready - (POSE_SLOTS - 2);
+export function pickFrameByTime(sync, ready, last, limit, timeBase, slots) {
+  const ring = ready - (slots - 2);
   const floor = last > ring ? last : ring;
   let f = ready;
   while (f > floor && f > 1) {
-    const t = sync[POSE_SYNC.TIME_0 + poseSlotOf(f)];
+    const t = sync[timeBase + ((f - 1) % slots)];
     if (t === 0 || ((t - limit) << 2) < 0) return f;
     f--;
   }

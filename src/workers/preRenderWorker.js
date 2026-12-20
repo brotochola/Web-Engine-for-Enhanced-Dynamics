@@ -101,7 +101,7 @@ import { bindMeshPoseList, MESH_POSE_FLOATS, writeMeshPoseList } from '../util/m
 import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
-import { POSE_SYNC, pickPoseFrame, poseSlotOf, poseStampWord, poseTimeOf } from '../util/poseSlots.js';
+import { POSE_SLOTS, POSE_SYNC, pickFrameByTime, poseSlotOf, poseStampWord, poseTimeOf } from '../util/poseSlots.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
 import { STAMP_LOGIC } from '../util/latencyStamp.js';
 import {
@@ -2385,7 +2385,7 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * N-701: the pose frame this frame draws, the newest whose step began half a frame or more before this frame did
-     * (poseSlots.js pickPoseFrame): the step of the vsync before, whether or not physics ended this vsync's first. Undefined
+     * (poseSlots.js pickFrameByTime): the step of the vsync before, whether or not physics ended this vsync's first. Undefined
      * (_latchPose takes the newest) under preRender.interpolation, whose blend times the newest publish, or with no
      * frame times (a lockstep step stamps none: the newest is taken). Half a frame is half the gap between this worker's
      * frames (at most a 60 Hz frame's), measured. Its start is its vsync's (frameVsyncStart), which physics stamps its
@@ -2401,7 +2401,8 @@ class PreRenderWorker extends AbstractWorker {
         const ready = Atomics.load(sync, POSE_SYNC.READY);
         if (!(ready > 0)) return undefined;
         const half = (this._pickGapMs < PICK_MAX_GAP_MS ? this._pickGapMs : PICK_MAX_GAP_MS) * 0.5;
-        const picked = pickPoseFrame(sync, ready, this._pickedPose, poseTimeOf(TIME_ORIGIN + start - half));
+        const limit = poseTimeOf(TIME_ORIGIN + start - half);
+        const picked = pickFrameByTime(sync, ready, this._pickedPose, limit, POSE_SYNC.TIME_0, POSE_SLOTS);
         this._pickedPose = picked;
         return picked;
     }

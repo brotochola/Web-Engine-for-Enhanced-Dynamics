@@ -1,7 +1,7 @@
 /**
  * N-701: the logic frames' capture, a ring of CAPTURE_SLOTS copies of where every entity is and of the camera, which
  * the last logic worker to end a frame writes (logicWorker.js _captureFrame) and pre-render draws from (preRenderWorker.js
- * _latchCapture): the frame whose logic began half a frame or more before pre-render's own (pickFrameByTime), the one of
+ * _latchCapture): the frame whose logic began half a frame or more before pre-render's own (poseSlots.js pickFrameByTime), the one of
  * the vsync before. Logic, physics and pre-render all wake on the vsync and none waits for another (E-661); pre-render
  * read the positions logic writes live, so in a light scene whether logic's frame of this vsync had ended was a coin
  * toss, and the drawn camera, latched first, came from another frame than the entity it follows: half the frames drew a
@@ -12,8 +12,11 @@
  * the camera's words (Camera._data), the input stamp logic acted on in the frame (E-197, latencyStamp.js STAMP_LOGIC: the
  * picture of a held frame shows that input, not the one logic acts on now) and logic's simulation clock of the frame.
  * Pre-render holds one slot for its frame
- * (HELD); logic skips a capture that would write it. No engine imports: the memory map and both workers read it.
+ * (HELD); logic skips a capture that would write it. No engine imports (poseSlots.js imports nothing): the memory map
+ * and both workers read it.
  */
+import { pickFrameByTime } from './poseSlots.js';
+
 export const CAPTURE_SLOTS = 3;
 
 /** The header's Int32 words: READY the newest frame captured, HELD the one pre-render draws in its frame (0: none),
@@ -189,30 +192,6 @@ function copyCamera(out, camera, seq) {
     if (seq === null || Atomics.load(seq, 0) === s0) return;
   }
   for (let i = 0; i < n; i++) out[i] = camera[i];
-}
-
-/**
- * The newest frame up to `ready` (in a ring of `slots`, its times at TIME words from `timeBase`) that began before
- * `limit` (a poseSlots.js poseTimeOf time: the reader's frame start less half a frame). A frame with no time (0) is
- * old enough. Never older than `last` (no rewind: it is taken again) nor than ready - (slots - 2), whose slot the next
- * writes may take. Never below 1.
- * @param {Int32Array} sync
- * @param {number} ready
- * @param {number} last
- * @param {number} limit
- * @param {number} timeBase
- * @param {number} slots
- */
-export function pickFrameByTime(sync, ready, last, limit, timeBase, slots) {
-  const ring = ready - (slots - 2);
-  const floor = last > ring ? last : ring;
-  let f = ready;
-  while (f > floor && f > 1) {
-    const t = sync[timeBase + ((f - 1) % slots)];
-    if (t === 0 || ((t - limit) << 2) < 0) return f;
-    f--;
-  }
-  return f;
 }
 
 /**
