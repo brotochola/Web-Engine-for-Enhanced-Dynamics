@@ -26,7 +26,7 @@ import {
 } from '../../src/render/spriteIndexed.js';
 import { glslAsWgsl, glslFunction, glslProgramWgsl } from '../helpers/glslAsWgsl.mjs';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
-import { MATRICES, f32Bits, spriteGlslVertexRun, spriteVertexRun, wgslCall } from '../helpers/spriteRun.mjs';
+import { MATRICES, f32Bits, spriteGlslVertexRun, spriteRowVertexRun, spriteVertexRun, wgslCall } from '../helpers/spriteRun.mjs';
 import { runWgsl, wgslEntries, wgslEntry, wgslPart, wgslReflect, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
 import { castClip, tableStepWord } from '../reference/pieceClipJs.mjs';
 import {
@@ -394,6 +394,33 @@ function dyingTable(asset) {
   for (let clip = 0; clip < data[3]; clip++) f32.set([-12, -40, 10, 0], (data[2] + clip * PIECE_CLIP_TEXELS) * 4 + 8);
   return data;
 }
+/**
+ * Where pieceRowRun's row stands and how it is turned; its instance, an entity's (its G-buffer word's low bits, gbufWord.js,
+ * entity 5's) standing on no other row's foot (the words' z).
+ */
+const ROW_XY = [200, 120];
+const ROW_CS = [Math.cos(0.3), Math.sin(0.3)];
+const ROW_INSTANCE = { aInstXY: ROW_XY, aInstRotCS: ROW_CS, aInstScale: [1.5, 1.25], aInstAnchor: [0.3, 0.8], aInstGbuf: [6, 0, -1e30] };
+/**
+ * A by-row program (WebGL's or WebGPU's) run whole for corner `aQuad` of queue row 7, standing at ROW_XY turned by ROW_CS:
+ * a piece root of `data`'s clip `clip` with its clock at `units` (rootStatics' words; the clip table WebGPU's buffer,
+ * WebGL's texture), or with `root` false a sprite of the same scale and anchor. `uniforms` by name.
+ * @returns {Record<string, number|number[]>} its outputs by name
+ */
+function pieceRowRun(source, { data, clip = 0, units = 0, root = true, aQuad = [1, 1], uniforms = {} }) {
+  const { s0, s1 } = rootStatics(clip, units);
+  const statics = [...s0.u32, ...(root ? s1.u32 : [0, 0xff000000, 0, 0]), 0, 0, 0, 0];
+  const instance = { ...ROW_INSTANCE, aQuad };
+  if (source.includes('@vertex')) {
+    return spriteRowVertexRun(source, instance, { statics, row: 7, word: 7, uniforms, resources: { uAnimClips: data }, inputs: { aInstGbuf: instance.aInstGbuf } });
+  }
+  const rows = Math.ceil(data.length / 4 / 1024);
+  const texels = new Uint32Array(1024 * rows * 4);
+  texels.set(data);
+  return spriteGlslVertexRun(source, instance, {
+    statics, row: 7, inputs: { aInstRow: 7 }, uniforms: { uAnimNowMs: 0, ...uniforms }, resources: { uAnimClips: wgslTexture(1024, rows, texels) },
+  });
+}
 /** The terms the step a root's clock shows says (its frame's tilt or turn), from the asset and the table's box. */
 function stepTerms(asset, data, clip, units, scale, anchor) {
   const word = tableStepWord(data, clip, units);
@@ -588,14 +615,33 @@ test('a by-row G-buffer program stands a piece root\'s layers on the character\'
       if (L === LAYERS.standing) near(expected, root[1] + L.seamY, 'standing, every point\'s foot is its row', 1e-9);
     }
   }
-  // N-699: kept pin: the line in WebGL's main that sets vFootY from a layer: a run of it needs a piece's clip table (the
-  // scene instancedSpriteKeyedPieces.test.js sets up builds one), its functions run above.
-  assert.ok(gbufGlsl.includes('\n  if (weedPieceRow) vFootY = weedPieceFootY(world);\n'), 'a layer\'s vFootY, after a sprite\'s');
-  // N-699: kept pin: as above, the WGSL main's.
-  assert.ok(gbufWgsl.includes('\n  if (weedPieceRow) { out.vFootY = weedPieceFootY(world, weedRootXY, weedFootSeam, weedFootTip, weedFootK); }\n'), 'WGSL: a layer\'s vFootY');
-  // N-699: kept pin: as above, the WGSL main's root place, taken before a layer moves aInstXY.
-  assert.ok(gbufWgsl.includes('  let weedRootXY = aInstXY;\n  var weedPieceRow = false;\n'), 'WGSL: the root\'s place');
-  // N-699: kept pin: as above (N-656: a sprite row is no layer, layer 0 of 0).
+  // The mains, run whole for the root's layer: its vFootY the foot under each corner's point (at its place), from the
+  // root's place before the layer moves it; standing, the root's row. A sprite's row keeps its own foot.
+  for (const [lang, source] of [['GLSL', gbufGlsl], ['WGSL', gbufWgsl]]) {
+    for (const [clip, name] of asset.clipNames.entries()) {
+      for (const units of UNITS.slice(0, 3)) {
+        const args = { ...rootStatics(clip, units), root: ROW_XY, r: ROW_CS };
+        for (const q of CORNERS) {
+          const out = pieceRowRun(source, { data, clip, units, aQuad: q });
+          const world = (out.gl_Position ?? out.position).slice(0, 2);
+          const foot = wgslCall(wgslFoot, 'weedPieceFootY(world, root, p.footSeam, p.footTip, p.footK)', { ...args, world },
+            { prelude: 'let p = weedPieceLayer(s0, s1, 0u, root, r);', returns: 'f32', resources });
+          near(out.vFootY, foot, `${lang}, ${name} at ${units}, corner ${q}: the foot under the point`);
+          if (units === 0) near(out.vFootY, ROW_XY[1], `${lang}, ${name}: standing, the root's row`);
+        }
+      }
+    }
+  }
+  // A sprite's row keeps a sprite's foot: the plain G-buffer programs' for the same instance.
+  const plain = {
+    GLSL: (q) => spriteGlslVertexRun(faceMapVertex(shipped, { gbuf: true }), { ...ROW_INSTANCE, aQuad: q }),
+    WGSL: (q) => spriteVertexRun(faceMapWgsl(shippedWgsl, { gbuf: true }), { ...ROW_INSTANCE, aQuad: q }),
+  };
+  for (const [lang, source] of [['GLSL', gbufGlsl], ['WGSL', gbufWgsl]]) {
+    for (const q of CORNERS) near(pieceRowRun(source, { data, root: false, aQuad: q }).vFootY, plain[lang](q).vFootY, `${lang}: a sprite's row, corner ${q}`);
+  }
+  // N-699: kept pin: the globals a sprite's row must find reset (N-656: no layer, layer 0 of 0); a CPU run's globals start
+  // at 0 and a GPU's are undefined, so no run tells these lines missing.
   assert.ok(gbufGlsl.includes('  weedPieceRow = false;\n  weedPieceLayerIndex = 0u;\n  weedPieceLayerCount = 0u;\n  if ((weedS1.x & 0x80000000u) != 0u) weedPieceLayer('), 'a sprite row is no layer, layer 0 of 0 (N-656)');
   for (const [form, out] of Object.entries({ gbufGlsl, gbufWgsl })) assert.ok(!out.includes('weed:pieceFoot'), `${form}: the mark taken`);
   // The colour forms: no foot, no ground (the root kept for pixel depth only).
@@ -609,8 +655,8 @@ test('a by-row G-buffer program stands a piece root\'s layers on the character\'
 // N-534: with pixel depth a piece root's layer stands on the root (the painter's line, adobeRootSortLine.test.js), not on its
 // own pivot: in the G-buffer's programs (their depth before the pieces) and the colour ones (the pieces before the depth).
 test('a by-row program with pixel depth stands a piece root\'s layers\' depth on the character\'s feet', () => {
-  const glslFoot = '  float depthFootY = weedPieceRow ? weedRootXY.y : aInstXY.y;\n';
-  const wgslFoot = '  var depthFootY = select(aInstXY.y, weedRootXY.y, weedPieceRow);\n';
+  const asset = lpcPieceAsset('dying', dyingDoc());
+  const data = dyingTable(asset);
   const gbufGlsl = spriteIndexedVertex(gbufDepthVertex(faceMapVertex(shipped, { gbuf: true })), { poseBlock: 4096 });
   const gbufWgsl = spriteRowsWgsl(gbufDepthWgsl(spriteIndexedWgsl(faceMapWgsl(shippedWgsl, { gbuf: true }))), 4096);
   const rowGlsl = spriteIndexedVertex(shipped, { poseBlock: 4096 });
@@ -621,19 +667,21 @@ test('a by-row program with pixel depth stands a piece root\'s layers\' depth on
     colourFacesGlsl: pixelDepthVertex(rowGlsl, { faces: true, cull: 'heights' }),
     colourWgsl: spriteRowsWgsl(pixelDepthWgsl(spriteIndexedWgsl(shippedWgsl), { faces: true, cull: 'flat' }), 4096),
   };
-  // N-699: these stay pins: the line sits in each program's main, whose run needs a piece row (a piece's clip table);
-  // pixelDepth.test.js runs the depth it feeds.
+  // Each program run whole for the root's layer (moved off the root by its offset): the foot its depth stands on (uDepth.x
+  // 1: the G-buffer's from uFaceSpace.y) is the root's row, a sprite's row its own; pixelDepth.test.js runs the depth.
+  const footOf = (form, out) => (form.startsWith('gbuf') ? out.vGbufPainter[1] : form.endsWith('Wgsl') ? out.vDepthFoot[0] : out.vFootFloor);
+  const uniforms = { uDepth: [1, 1, 0, 1], uFaceSpace: [1, 1, 0, 1] };
   for (const [form, out] of Object.entries(forms)) {
-    const foot = form.endsWith('Wgsl') ? wgslFoot : glslFoot;
-    assert.equal(out.split(foot).length, 2, `${form}: the layer's depth on the root, once`);
-    // N-699: kept pin: as above.
-    assert.ok(!out.includes('depthFootY = aInstXY.y;'), `${form}: no pivot of its own left`);
+    // One corner a step: the foot is the instance's, not its corner's.
+    for (const [clip, name] of asset.clipNames.entries()) {
+      for (const units of [0, 250]) near(footOf(form, pieceRowRun(out, { data, clip, units, uniforms })), ROW_XY[1], `${form}, ${name} at ${units}`);
+    }
+    near(footOf(form, pieceRowRun(out, { data, root: false, uniforms })), ROW_XY[1], `${form}: a sprite's row, its own`);
   }
   // Not by row (no pieces): the instance's own y, as before.
-  // N-699: kept pin: as above.
-  assert.ok(pixelDepthVertex(spriteIndexedVertex(shipped)).includes('  float depthFootY = aInstXY.y;\n'), 'not by row: its own y');
-  // N-699: kept pin: as above.
-  assert.ok(pixelDepthVertex(shipped).includes('  float depthFootY = aInstXY.y;\n'), 'a full row: its own y');
+  for (const [form, source] of Object.entries({ 'not by row': pixelDepthVertex(spriteIndexedVertex(shipped)), 'a full row': pixelDepthVertex(shipped) })) {
+    near(spriteGlslVertexRun(source, { ...ROW_INSTANCE, aQuad: [1, 1] }, { uniforms }).vFootFloor, ROW_XY[1], `${form}: its own y`);
+  }
 });
 
 // N-656: all of a root's layers stand on its foot, so the painter step (an instance's low 7 bits) alone orders them. A
