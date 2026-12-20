@@ -387,7 +387,9 @@ test('Collider has no fillTint', () => {
 test('colliderFill.wgsl samples the atlas in uniform control flow', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const wgsl = readEngineShader('colliderFill.wgsl');
-  const frag = wgsl.slice(wgsl.indexOf('fn mainFrag'));
+  // N-699: kept pin: WGSL's uniformity rule (a sample, its derivatives, in uniform control flow) is the GPU compiler's;
+  // no CPU run sees it, so the order is read from the code's text, its comments out (meshUvFill's names both).
+  const frag = wgsl.slice(wgsl.indexOf('fn mainFrag')).replace(/\/\/.*$/gm, '');
   const sampleAt = frag.indexOf('weedRepeat(');
   const branchAt = frag.indexOf('in.vHasTex');
   assert.ok(sampleAt >= 0, 'mainFrag samples uTexture');
@@ -669,9 +671,11 @@ test('setPolygon, setPlane, and setRope write a mesh', () => {
 test('meshUvFill.wgsl samples the atlas before the vHasTex branch', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const wgsl = readEngineShader('meshUvFill.wgsl');
-  const frag = wgsl.slice(wgsl.indexOf('fn mainFrag'));
+  // N-699: kept pin: WGSL's uniformity rule (a sample, its derivatives, in uniform control flow) is the GPU compiler's;
+  // no CPU run sees it, so the order is read from the code's text, its comments out (meshUvFill's names both).
+  const frag = wgsl.slice(wgsl.indexOf('fn mainFrag')).replace(/\/\/.*$/gm, '');
   const sampleAt = frag.indexOf('textureSample');
-  const branchAt = frag.indexOf('vHasTex');
+  const branchAt = frag.indexOf('in.vHasTex');
   assert.ok(sampleAt >= 0);
   assert.ok(branchAt < 0 || sampleAt < branchAt);
 });
