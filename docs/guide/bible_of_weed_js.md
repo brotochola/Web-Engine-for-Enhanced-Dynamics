@@ -713,8 +713,8 @@ class Wheel extends GameObject {
 - `this.transform.parent` reads the parent's index (`GameObject.get(index)` gives the entity), or `null`.
 - **No loops.** A link that would make an entity follow itself, directly or through its descendants, throws an `Error` naming the chain, and links nothing.
 - A child's pose is its parent's: a write to its `x`, `y`, `z` or `rotation`, `setPosition`, or `moveKinematicTo`, is ignored with a warning. Move it with `localX`, `localY`, `localZ` and `localRotation` (`localZ`: its height over its parent, Height above the floor above).
-- **A despawn takes the subtree.** When a parent despawns, its children and theirs go within a frame: physics finds them orphaned and logic0 despawns them. A child never follows the next entity in its parent's slot.
-- The scene needs physics (`physics.enabled`, the default): physics composes the trees. Each refusal other than a loop warns once per class and links nothing.
+- **A despawn takes the subtree.** When a parent despawns, its children and theirs go within a frame: logic finds them orphaned and despawns them. A child never follows the next entity in its parent's slot.
+- Trees work with physics or without it (`physics.enabled: false`): logic places every child at the end of its frame, and each frame draws a child where it draws its parent. Each refusal other than a loop warns once per class and links nothing.
 - A saved game keeps its trees: `parent` is remapped as any entity id, and the offsets and kinematic flags come back with them ([SAVE_GAME.md](./SAVE_GAME.md)).
 - An entity without a parent pays nothing for this, and while no link exists nothing does.
 - One light off an entity's centre needs no child: `LightEmitter.offsetX` / `offsetY` place it (Lights and shadows, below). A child is for a second light, or one that turns on its own.
@@ -1016,7 +1016,7 @@ frame flows between the workers, and what each one reads and writes: [WORKERS_AR
 - **`collisionGroupIndex`** (Int32, Box2D-style `b2Filter.groupIndex`): overrides layer/mask for same-group pairs.
 - **`friction`** (Float32, on `Collider`): Box2D fixture μ. Not air drag — that is `RigidBody.linearDamping`. Pair μ = `min(μi, μj)` (not Box2D √). Either side `0` → no grip.
 - Two entities collide only if both see each other: A's layer in B's mask **and** B's layer in A's mask — **unless** group index overrides.
-- Defaults: layer `0`, mask `0xFFFFFFFF` (collide with all), group index `0` (no group override), `friction` `0` (no contact grip). Mask `0` = collide with nothing; Box2D's ray casts and overlap queries skip such a body too (they test its mask against the query's category, 1 by default).
+- Defaults: layer `0`, mask `0xFFFFFFFF` (collide with all), group index `0` (no group override), `friction` `0` (no contact grip). Mask `0` = collide with nothing; Box2D's ray casts and overlap queries, `Ray` and the `Grid` queries skip such a body too (they test its mask against the query's category, 1 by default).
 - Hard limit: **32 collision layers**.
 - Helper: `layerMask([0, 2, 4])` converts an array of layer indices to a bitmask.
 
@@ -1041,7 +1041,7 @@ this.collider.collidesWithLayer(4);                      // true
 this.collider.collisionGroupIndex = -parentEntityIndex;
 ```
 
-All `Ray` methods also accept an optional `mask` param (default all layers). Rays do **not** use `collisionGroupIndex` (entity–entity pairs only). See `docs/guide/RAYCASTING.md`.
+All `Ray` methods also accept an optional `mask` (default all layers) and, last, the query's own `category` (default 1, layer 0). Rays do **not** use `collisionGroupIndex` (entity–entity pairs only). See `docs/guide/RAYCASTING.md`.
 
 ### Contact queries (`isCollidingWith`)
 
@@ -2048,8 +2048,8 @@ if (WEED.Keyboard.isPressed('w')) { ... }  // true only on the press frame; a pr
 
 // Input — Mouse. Slot 0 is the cursor or pen, or the first finger when no cursor
 // owns the canvas. Mouse.x / isButton0Down / clicked follow that contact.
-// Mouse.x/y are world points under the drawn camera (renderQueueCamera), so a
-// click lands where the sprite is drawn even while followEntity eases Camera.x/y.
+// Mouse.x/y are world points under the drawn camera (the one pre-render eased and
+// packed), so a click lands where the sprite is drawn.
 // Held state is true every frame while the button or finger is down.
 if (WEED.Mouse.isButton0Down) { ... }   // slot 0 (left button or first finger)
 if (WEED.Mouse.isButton1Down) { ... }   // middle button (cursor only)
@@ -2071,8 +2071,8 @@ if (Mouse.count >= 2) {
   // Screen distance now / last frame (1 when a finger landed, lifted or the pair
   // changed). Measured in canvas pixels, so it does not feed back through the zoom.
   // Run this from ONE place (a single controller), not every entity's tick, or the
-  // ratio is applied once per entity. targetZoom only moves the view while
-  // Camera.follow / followEntity runs (or free cam); Camera.setZoom snaps.
+  // ratio is applied once per entity. targetZoom only moves the view while a
+  // Camera.follow / followEntity is on (or free cam); Camera.setZoom snaps.
   Camera.targetZoom *= Mouse.pinchRatio();
   const midX = Mouse.pinchX;            // world midpoint of the first two down slots
   const midY = Mouse.pinchY;            // e.g. Camera.follow(midX, midY) to pan with it
@@ -2099,11 +2099,16 @@ if (WEED.Gamepad.isAPressed) { ... }                 // press edge (SAB counters
 if (WEED.Gamepad.isButtonDown(1, WEED.Gamepad.B)) { ... }
 const lt = WEED.Gamepad.getButton(0, WEED.Gamepad.LT); // analog trigger 0..1
 
-// Camera
-WEED.Camera.follow(this.x, this.y);
-WEED.Camera.followEntity(index, lookAheadSec, smoothing, dtRatio); // pose xy + vel frozen to pose publishes
-WEED.Camera.setDeadzone(80, 60); // world-pixel box; the camera holds while the entity stays inside
-WEED.Camera.shake(12, 180);      // punch added when the camera is packed; decays on sim time
+// Camera. A follow is a mode: call it once (in onSpawned) or every tick, the same. The engine eases the drawn view
+// every drawn frame toward where the entity is drawn, with a body or without one, with physics or without.
+// smoothing: the share of the way closed in a 60 Hz frame (default Camera.smoothing, 0.1; 1 locks the view on it),
+// the same share a second at any frame rate.
+WEED.Camera.followEntity(this.index, 0.1);      // (index, smoothing?, lookAheadSec = 0)
+WEED.Camera.followEntity(this.index, 0.1, 0.3); // 0.3 s of its velocity ahead (a body's own, else its drawn motion)
+WEED.Camera.follow(x, y, 0.1);   // a point (x, y, smoothing?): call again to move it
+WEED.Camera.clearFollowTarget(); // ends a follow; so does a position set (centerOn, setPosition, Camera.x / y)
+WEED.Camera.setDeadzone(80, 60); // world-pixel half box; the view holds while the entity stays inside
+WEED.Camera.shake(12, 180);      // punch added to the drawn camera; decays on sim time
 WEED.Tween.to(this.index, { alpha: 0 }, 200, WEED.PARTICLE_EASE.QUAD_OUT); // sprite or mesh; not a dynamic body's x/y
 // The ease is a WEED.PARTICLE_EASE value (default LERP); a name such as 'quad.out' throws.
 // Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo. An onComplete option throws (onTweenEnd below):
@@ -2113,19 +2118,17 @@ this.fade = WEED.Tween.to(this.index, { alpha: 0 }, 300, WEED.PARTICLE_EASE.LERP
 //   → after the last cycle, on the entity's logic worker before the ticks; slot is what Tween.to returned, already free.
 //   Not after Tween.cancel or a despawn (a despawn cancels the entity's tweens); once for an xy + paint pair; never for toZoom.
 WEED.Tween.toZoom(0.5, 400, WEED.PARTICLE_EASE.QUAD_OUT);
-WEED.Camera.targetZoom = 0.5; // then follow / followEntity — lerps zoom, keeps screen center
-WEED.Camera.setZoom(1.5);     // snap zoom (do not call every tick while following)
+WEED.Camera.targetZoom = 0.5; // a follow eases zoom toward it, about the view's centre
+WEED.Camera.setZoom(1.5);     // snap zoom about the view's centre; a follow goes on
 WEED.Camera.setAngle(rad);    // turn the view about the screen center (Camera.rotation)
 // getViewportBounds(out?) — pass a stable object if you need to store bounds;
 // the no-arg form reuses an internal scratch object (consume immediately).
 // With a turned camera it is the world box around the turned view; isOnScreen
 // and the engine culls follow the turn too.
-// High-speed follow hitch: docs/guide/PHYSICS.md “Display pose publish”.
-// followEntity holds SAB pan when poseReady is unchanged (publish skip).
-// Drawn cam = packed pose + look-ahead lead (renderQueueCamera), not eased Camera.x/y.
-// Engine culls and the screen helpers (isOnScreen, worldToScreen, screenToWorld,
-// getViewportBounds) use that drawn camera; the Camera.x/y/zoom getters read the SAB.
-// lookAheadSec is seconds × vy — 1 at fall speed is a huge Y slam.
+// The getters (Camera.x / y / zoom / centerX…), the screen helpers (isOnScreen,
+// worldToScreen, screenToWorld, getViewportBounds) and the engine's culls all read
+// the drawn camera: what is on screen. A set (centerOn, setZoom…) is seen at once.
+// lookAheadSec is seconds × velocity: 1 at fall speed is a huge Y slam.
 
 // Particles (see docs/guide/PARTICLES.md)
 // emit: a particle has height: z px above the floor (positive up, as Transform.z), drawn z × heightScaleY up,
@@ -2214,20 +2217,20 @@ WEED.SoundManager.setMuted(true);                           // until setMuted(fa
 
 ### Camera reads and turning
 
-The getters read the logic camera, the one in the shared buffer that `follow`, `setPosition`, `setZoom` and the setters write. They do not read the camera that is drawn.
+The getters read the camera that is drawn: pre-render eases a follow once a drawn frame and publishes the view it drew, and the getters, the screen helpers and the engine's culls read that one, on every thread. A set (`setPosition`, `centerOn`, `setZoom`, the setters) is read back at once, before a frame draws it.
 
 ```javascript
 const { Camera } = WEED;
-Camera.zoom;                 // logic zoom (the setter clamps to minZoom..maxZoom)
-Camera.targetZoom;           // zoom that follow / followEntity lerps toward
-Camera.x; Camera.y;          // top-left of the UNTURNED logic view, world px
+Camera.zoom;                 // drawn zoom (the setter clamps to minZoom..maxZoom and keeps the view's centre)
+Camera.targetZoom;           // zoom that follow / followEntity eases toward
+Camera.x; Camera.y;          // top-left of the UNTURNED drawn view, world px
 Camera.minX; Camera.maxX;    // edges of that unturned view
 Camera.minY; Camera.maxY;
 Camera.centerX; Camera.centerY; // view center; a turned view turns about this point
 Camera.rotation;             // radians, 0 when never set
 ```
 
-With `followEntity` the drawn camera snaps to the published pose while `x`/`y` ease toward it, so the two can differ by a few pixels at speed. For what is on screen use the helpers, which read the drawn camera: `Camera.worldToScreen(wx, wy, z?, out?)` (z: px of height above the floor point, drawn z × heightScaleY higher), `Camera.screenToWorld(sx, sy, out?)`, `Camera.isOnScreen(wx, wy, margin?)` and `Camera.getViewportBounds(out?)`. Without `out`, the position and bounds helpers return a shared scratch object, so read it before the next call.
+For what is on screen, the helpers: `Camera.worldToScreen(wx, wy, z?, out?)` (z: px of height above the floor point, drawn z × heightScaleY higher), `Camera.screenToWorld(sx, sy, out?)`, `Camera.isOnScreen(wx, wy, margin?)` and `Camera.getViewportBounds(out?)`. Without `out`, the position and bounds helpers return a shared scratch object, so read it before the next call.
 
 `Camera.setAngle(radians)` sets `Camera.rotation` (`setRotation` and the `rotation` setter do the same). The view turns about the center of the canvas, not about `Camera.x`/`y`. A world point at offset `(dx, dy)` from the view center is drawn at `(c*dx - s*dy, s*dx + c*dy) * zoom` from the screen center, with `c = cos(angle)` and `s = sin(angle)`.
 

@@ -323,7 +323,6 @@ export class LittleCityScene extends WEED.Scene {
     const cx = this.config.worldWidth / 2;
     const cy = this.config.worldHeight / 2;
     Camera.setFree(true, { panSpeed: 14, zoomSensitivity: 0.001 });
-    Camera.setFreeTarget(cx, cy);
     Camera.centerOn(cx, cy);
     this._pinZoom = littleCityNumberParam('zoom', 0);
     if (this._pinZoom > 0) Camera.setZoom(this._pinZoom);

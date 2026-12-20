@@ -32,7 +32,7 @@ Everything in the game is here: a ball, the player (a ball that listens to the k
 
 ```js
 // Every thread of the engine loads this file. It imports nothing: WEED is already there.
-const { Scene, GameObject, RigidBody, Collider, SpriteRenderer, ShapeType, Keyboard, Camera, Transform } = WEED;
+const { Scene, GameObject, RigidBody, Collider, SpriteRenderer, ShapeType, Keyboard, Camera } = WEED;
 
 const WIDTH = 1600;
 const HEIGHT = 1000;
@@ -104,10 +104,10 @@ export class MyGame extends Scene {
     }
   }
 
-  // Runs every frame: the camera follows the player.
+  // Runs every frame: the camera follows the player (once is enough; every frame also covers a loaded save).
   update() {
     const player = Player.getFirstActiveIndex();
-    if (player !== null) Camera.follow(Transform.x[player], Transform.y[player], 0.1);
+    if (player !== null) Camera.followEntity(player, 0.1);
   }
 }
 ```

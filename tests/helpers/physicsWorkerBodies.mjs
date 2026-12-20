@@ -35,7 +35,10 @@ export function bootPhysicsBodies(n, options = {}, onLoad = null) {
   const ready = worker.posted.find((m) => m.msg === 'box2dReady');
   if (!ready) throw new Error('the physics worker did not say box2dReady');
   const use = () => {
-    bindBox2dHotFields(ready);
+    // On this realm's handle of Box2D's memory, as a scene's workers bind them (abstractWorker.js _box2dHeap): the posted
+    // SharedArrayBuffer is another object for the same memory, and a kernel on that memory (logic's child walk,
+    // childKernel.mjs) reads a column only when its view is of the memory's own buffer.
+    bindBox2dHotFields({ ...ready, sab: worker.memory.buffer });
     bindBodySyncBuffers(init.buffers);
     bindCommandRing(ready.commandSab);
   };

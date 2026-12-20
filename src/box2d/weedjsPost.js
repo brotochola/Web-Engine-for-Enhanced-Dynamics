@@ -28,7 +28,7 @@ import {
 import { PHYSICS_SIM_DEFAULTS } from './physicsConfig.js';
 import { createPhysicsApi } from './physicsApi.js';
 import { BODY_DIRTY as BODY_DIRTYImport } from './box2dBodySync.js';
-import { memoryFence } from '../util/memoryFence.js';
+import { ChildLinks, CHILD_KINEMATIC, CHILD_OTHER_BODY } from '../core/childLinks.js';
 import { STAMP_LOGIC, bindLatencyStamp } from '../util/latencyStamp.js';
 import {
   POSE_SLOTS as POSE_SLOTSImport,
@@ -36,10 +36,7 @@ import {
   poseStampWord as poseStampWordImport,
 } from '../util/poseSlots.js';
 import {
-  LINK_LIST_COUNT as LINK_LIST_COUNTImport,
-  LINK_LIST_SEQ as LINK_LIST_SEQImport,
-  LINK_ORPHAN_HEAD as LINK_ORPHAN_HEADImport,
-  LINK_ORPHAN_TAIL as LINK_ORPHAN_TAILImport,
+  LINK_KINEMATIC as LINK_KINEMATICImport,
   LINK_VERSION as LINK_VERSIONImport,
 } from '../components/transformLayout.js';
 
@@ -51,10 +48,7 @@ const POSE_SLOTS = POSE_SLOTSImport;
 const POSE_SYNC = POSE_SYNCImport;
 const poseStampWord = poseStampWordImport;
 const LINK_VERSION = LINK_VERSIONImport;
-const LINK_LIST_SEQ = LINK_LIST_SEQImport;
-const LINK_LIST_COUNT = LINK_LIST_COUNTImport;
-const LINK_ORPHAN_HEAD = LINK_ORPHAN_HEADImport;
-const LINK_ORPHAN_TAIL = LINK_ORPHAN_TAILImport;
+const LINK_KINEMATIC = LINK_KINEMATICImport;
 
 /**
  * The bridge over one Box2D module.
@@ -120,8 +114,11 @@ export function createWeedjsPost(Module) {
   let seenBodyGeneration = null;
   // SST-17: the bodies made in the current sync (bornEntity, bornCount; an entity's place in the list in bornSlot, valid
   // when the list holds that entity there) and the command ring's write position when that sync began (bornRingMark).
+  // bornOver[k]: that body was made in the place of another (a new life in the slot), whose last step may have written
+  // its pose over the columns the spawn wrote.
   let bornSlot = new Int32Array(0);
   let bornEntity = new Int32Array(64);
+  let bornOver = new Uint8Array(64);
   let bornCount = 0;
   let bornRingMark = 0;
   // Bumped with every body generation: while it stands still no slot changed life (publishPose, clearOldLives).
@@ -240,6 +237,8 @@ export function createWeedjsPost(Module) {
   // carries.
   let latencyI32 = null;
   let poseStamp = 0;
+  // N-701: when the frame whose step the next published pose ends began (poseSlots.js poseTimeOf; 0: not stamped).
+  let poseFrameTime = 0;
   // Each published buffer: its byte in Box2D's memory (x, y, rotC, rotS, a float a slot each) and views of its rotations.
   let poseBuffers = [null, null, null, null, null, null];
   // E-327: the epoch Box2D stamps a block of slots with when an export writes a rotation in it (publishPose advances it),
@@ -507,6 +506,8 @@ export function createWeedjsPost(Module) {
     // E-197: the slot's stamp before the frame that makes it readable (POSE_SYNC.STAMP_0, _1, then _2, _3 past the
     // high-water word, _4, _5 past the renderer's: poseStampWord).
     if (poseSync.length > POSE_SYNC.STAMP_5) poseSync[poseStampWord(writeIdx)] = poseStamp;
+    // N-701: and when its step's frame began, which pre-render picks a frame by (poseSlots.js pickFrameByTime).
+    if (poseSync.length > POSE_SYNC.TIME_5) poseSync[POSE_SYNC.TIME_0 + writeIdx] = poseFrameTime;
     poseFrame++;
     Atomics.store(poseSync, POSE_SYNC.READY, poseFrame);
     Atomics.notify(poseSync, POSE_SYNC.READY, 1);
@@ -537,16 +538,19 @@ export function createWeedjsPost(Module) {
   }
 
   /**
-   * The next publish would overwrite a frame a reader still holds (src/util/poseSlots.js): pre-render has not taken the
-   * newest frame (it holds the one it took and the one before), or the renderer draws from the frame the next slot holds
-   * (poseFrame - 5) or the one after it (RENDERER_HELD at or below poseFrame - 4; 0 before its first frame).
+   * The next publish would overwrite a frame a reader still holds (src/util/poseSlots.js): the next slot holds frame
+   * poseFrame - 5, so pre-render (the frame it took, CONSUMED, and the one before) or the renderer (RENDERER_HELD and the
+   * one before) holding poseFrame - 4 or older blocks it; 0 is none taken yet. N-701: pre-render takes the frame of the
+   * vsync before, not the newest, so physics publishes past the one it took (it blocked the next publish until then).
    * Never skip world.step, only the publish: the next one publishes the newest pose (a skip forward, no rewind).
    */
   function posePublishBlocked() {
     if (!poseSync) return false;
-    if (poseFrame > Atomics.load(poseSync, POSE_SYNC.CONSUMED)) return true;
+    const oldest = poseFrame - (POSE_SLOTS - 2);
+    const taken = Atomics.load(poseSync, POSE_SYNC.CONSUMED);
+    if (taken > 0 && taken <= oldest) return true;
     const held = poseSync.length > POSE_SYNC.RENDERER_HELD ? Atomics.load(poseSync, POSE_SYNC.RENDERER_HELD) : 0;
-    return held > 0 && held <= poseFrame - (POSE_SLOTS - 2);
+    return held > 0 && held <= oldest;
   }
 
   function notePosePublishStats() {
@@ -566,100 +570,56 @@ export function createWeedjsPost(Module) {
     notePosePublishStats();
   }
 
-  /** DX-PARENT: Transform's link views from the init payload (physicsHost's links), or none. */
+  /**
+   * DX-PARENT: Transform's link views from the init payload (physicsHost's links), or none; the body columns a child's
+   * kind is read from (bindWeedViews ran before).
+   */
   function bindChildLinks(desc, entityCount) {
+    commandLives = desc && desc.life ? desc.life : null;
     if (!desc || !desc.words || !desc.parent) {
-      useChildLinks(null, null, 0xffff, null, null, null, null, null, null, null, 0);
-      return;
+      childLinks.bind(null);
+    } else {
+      childLinks.bind({
+        words: desc.words,
+        parent: desc.parent,
+        none: desc.parentWidth === 32 ? 0xffffffff : 0xffff,
+        localX: desc.localX,
+        localY: desc.localY,
+        localRotation: desc.localRotation,
+        z: desc.z || null,
+        localZ: desc.localZ || null,
+        parentLife: desc.parentLife,
+        life: desc.life,
+        list: desc.list,
+        orphans: desc.orphans,
+        entityCount,
+      });
     }
-    useChildLinks(
-      desc.words,
-      desc.parent,
-      desc.parentWidth === 32 ? 0xffffffff : 0xffff,
-      desc.localX,
-      desc.localY,
-      desc.localRotation,
-      desc.parentLife,
-      desc.life,
-      desc.list,
-      desc.orphans,
-      entityCount,
-      desc.z || null,
-      desc.localZ || null,
+    const v = views;
+    const none = new Uint8Array(0);
+    childLinks.bindBodies(
+      (v && v.rbActive) || none,
+      (v && v.colActive) || none,
+      (v && v.rbStatic) || none,
+      (v && v.rbKinematic) || none,
     );
+    driveCount = 0;
   }
 
-  // DX-PARENT / DX-PARENTTREE: Transform.parent, entity trees of any depth, composed by physics once a frame, parents
-  // before children. Any entity can be a parent: a body (its pose is Box2D's), a body-less entity (logic poses it before
-  // physics steps), or another child. The child list is rebuilt from Transform.parent only when logic moves the link
-  // version (links change rarely): every child, ordered by depth (the children of root parents, then theirs, ...), so
-  // one walk finds each parent written before its children read it. An entity without a parent costs nothing, and with
-  // no link at all a step reads one word.
-  // - After the step and before the pose is published (doStep's writeChildPoses), each body-less child goes where its
-  //   parent is: parent.xy + rotate(parent.rotation, local.xy), turned by parent.rotation + localRotation. Every reader
-  //   of a child (pre-render's and Pixi's light gathering, the WASM glow rows, logic's next frame) runs after the pose is
-  //   published, so it finds the child where its parent is in the same frame.
-  // - DX-KINEMATIC: a child with a kinematic body is not written. Before the step (driveKinematicChildren) it gets the
-  //   velocity that takes it, by the end of the frame's steps, to where its parent will be then (a body parent's pose
-  //   moved on by its velocity), so it pushes the dynamic bodies in its way as a moving body does; a teleport of an
-  //   ancestor's body places it there instead. A child with any other body is left to Box2D (logic refuses that link,
-  //   and unlinks a child whose body stops being kinematic).
-  // - A child whose parent's life moved (the parent despawned, maybe respawned in the same frame) is an orphan: no longer
-  //   written, it goes in the ring logic0 drains (logic0 despawns it), and so do its own children in the same walk: a
-  //   despawn takes its subtree within a frame. A parent that is not active with the same life is still spawning (or its
-  //   despawn is under way, which moves its life): its children wait.
-  // - A loop (two workers each linking the other's entity at once; logic refuses a loop it can see) is left out, with a
-  //   warning: its entities stay where they are.
-  const CHILD_PI = Math.PI;
-  const CHILD_TWO_PI = 2 * Math.PI;
-  // An entry's kind: a body-less child (physics writes its pose), a kinematic body (driven by velocity), another body.
-  const CHILD_BODYLESS = 0;
-  const CHILD_KINEMATIC = 1;
-  const CHILD_OTHER_BODY = 2;
-  // The rebuild's depths: not known yet, on the walk up now, in a loop or under one.
-  const DEPTH_UNKNOWN = -1;
-  const DEPTH_WALKING = -2;
-  const DEPTH_LOOP = -3;
-  // Transform's link words and columns (src/components/transformLayout.js: LINK_* and the region after the columns).
-  let linkWords = null;
-  let linkParent = null;
-  let linkNone = 0xffff;
-  let linkLocalX = null;
-  let linkLocalY = null;
-  let linkLocalRot = null;
-  // DX-WORLD3D: Transform.z (a child's is composed: its parent's plus its localZ) and localZ; never null while links are
-  // bound, so the walks carry no test for them.
-  let linkZ = new Float32Array(0);
-  let linkLocalZ = new Float32Array(0);
-  let linkParentLife = null;
-  let linkLife = null;
-  let linkPublished = null;
-  let linkOrphans = null;
-  // The entities the links cover; the arrays below are made at the first rebuild (none in a scene without links).
-  let linkEntityCount = 0;
-  // Physics' child list in depth order, its length, and the link version it was built from (0: none was ever made).
-  let childList = new Int32Array(0);
-  let childCount = 0;
-  let childVersion = 0;
-  // Per entry: its kind, and the entry of its parent when that parent is a child too (-1: a root parent).
-  let childKind = new Uint8Array(0);
-  let childParentEntry = new Int32Array(0);
-  // Entries with a body: with none, the walk takes its copy that writes every entry.
-  let childBodied = 0;
-  // Per entity: 1 for a child queued as an orphan since the list was built: neither written nor published.
-  let childQueued = new Uint8Array(0);
-  // cos and sin of each entry's localRotation, and the value they are of (NaN: not computed yet).
-  let childCos = new Float64Array(0);
-  let childSin = new Float64Array(0);
-  let childTurn = new Float64Array(0);
-  // The published list is behind physics' own (a rebuild, a new orphan).
-  let childPublishDue = false;
-  // The rebuild's scratch: per entity its depth and its entry; the children gathered; the walk up; entries per depth.
-  let childDepth = new Int32Array(0);
-  let childEntryOf = new Int32Array(0);
-  let childGathered = new Int32Array(0);
-  let childWalk = new Int32Array(0);
-  let childDepthStart = new Int32Array(8);
+  // DX-KINEMATIC, N-711: physics composes no child: logic poses the entity trees at the end of its frame, with physics
+  // or without (src/core/childLinks.js), and pre-render draws each child from its parent's drawn pose. What is left
+  // here is Box2D's: a child with a kinematic body is driven before the step (driveKinematicChildren) with the velocity
+  // that takes it, by the end of the frame's steps, to where its parent will be then (a body parent's pose moved on by
+  // its velocity), so it pushes the dynamic bodies in its way as a moving body does; a teleport of an ancestor's body
+  // places it there instead. Physics' own ChildLinks gives it the depth-ordered list and each entry's kind; it never
+  // writes a pose, queues an orphan or publishes the list (logic's do). It is built only while logic's list has a
+  // kinematic child (logic's rebuild writes how many in LINK_KINEMATIC): with none, a step reads that word and nothing
+  // more, and no list is made however many body-less children there are.
+  const childLinks = new ChildLinks();
+  // Physics' instance: it keeps the parent entries its drive walks up, and leaves a loop in the links to logic's to say.
+  childLinks.drives = true;
+  // Transform.life, which a body command is checked against (drainCommands; null without the link region).
+  let commandLives = null;
   // DX-KINEMATIC: the entries driveKinematicChildren walks (each kinematic child and the listed ancestors it is posed
   // from) in depth order, and per entry [x, y, cos, sin] where it will be after the frame's steps and whether a teleport
   // of an ancestor's body places it this frame (made with the first kinematic child).
@@ -667,235 +627,46 @@ export function createWeedjsPost(Module) {
   let driveCount = 0;
   let drivePose = new Float64Array(0);
   let driveJump = new Uint8Array(0);
-  let childLoopWarned = false;
-
-  function useChildLinks(words, parent, none, localX, localY, localRot, parentLife, life, published, orphans, entityCount,
-    z = null, localZ = null) {
-    linkWords = words;
-    linkParent = parent;
-    linkNone = none;
-    linkLocalX = localX;
-    linkLocalY = localY;
-    linkLocalRot = localRot;
-    // A caller without the height columns (a test) gets columns of its own: the walks still write them.
-    const zCount = words !== null ? entityCount | 0 : 0;
-    linkZ = z && z.length >= zCount ? z : new Float32Array(zCount);
-    linkLocalZ = localZ && localZ.length >= zCount ? localZ : new Float32Array(zCount);
-    linkParentLife = parentLife;
-    linkLife = life;
-    linkPublished = published;
-    linkOrphans = orphans;
-    linkEntityCount = words !== null ? entityCount | 0 : 0;
-    childList = new Int32Array(0);
-    childKind = new Uint8Array(0);
-    childParentEntry = new Int32Array(0);
-    childQueued = new Uint8Array(0);
-    childCos = new Float64Array(0);
-    childSin = new Float64Array(0);
-    childTurn = new Float64Array(0);
-    childDepth = new Int32Array(0);
-    childEntryOf = new Int32Array(0);
-    childGathered = new Int32Array(0);
-    childWalk = new Int32Array(0);
-    driveList = new Int32Array(0);
-    drivePose = new Float64Array(0);
-    driveJump = new Uint8Array(0);
-    childCount = 0;
-    childBodied = 0;
-    driveCount = 0;
-    childVersion = 0;
-    childPublishDue = false;
-    childLoopWarned = false;
-  }
-
-  /** The rebuild's arrays for n entities, made once (the first rebuild: a link was made). */
-  function sizeChildLinks(n) {
-    childList = new Int32Array(n);
-    childKind = new Uint8Array(n);
-    childParentEntry = new Int32Array(n);
-    childQueued = new Uint8Array(n);
-    childCos = new Float64Array(n);
-    childSin = new Float64Array(n);
-    childTurn = new Float64Array(n);
-    childDepth = new Int32Array(n);
-    childEntryOf = new Int32Array(n);
-    childGathered = new Int32Array(n);
-    childWalk = new Int32Array(n);
-    driveList = new Int32Array(n);
-    driveJump = new Uint8Array(n);
-  }
 
   /**
-   * DX-KINEMATIC, before the step (T: the frame's steps, in seconds; 0 while paused): the list again if a link changed,
-   * then each kinematic child driven to where its parent will be.
+   * DX-KINEMATIC, before the step (T: the frame's steps, in seconds; 0 while paused): nothing while logic's list has no
+   * kinematic child; else the list again if a link changed, then each kinematic child driven to where its parent will be.
+   * A link made this frame is driven from the first step after logic's walk listed it (the end of the logic frame).
    */
   function prepareChildLinks(T) {
-    const words = linkWords;
-    if (words === null) return;
-    const version = Atomics.load(words, LINK_VERSION);
-    if (version !== childVersion) rebuildChildList(version);
+    const words = childLinks.words;
+    if (words.length === 0 || Atomics.load(words, LINK_KINEMATIC) === 0) {
+      // None left (unlinked, or its body stopped being kinematic): the list is built again when one is listed.
+      if (driveCount > 0) {
+        driveCount = 0;
+        childLinks.version = 0;
+      }
+      return;
+    }
+    if (childLinks.refresh()) driveCount = childLinks.kinematic > 0 ? buildDriveList(childLinks.count) : 0;
     if (driveCount > 0) driveKinematicChildren(T);
   }
 
-  /** Children to place, or a link made or cleared since the last walk. */
+  /** A kinematic child in logic's list, and one to drive or a link made or cleared since the last rebuild. */
   function childLinksLive() {
-    return linkWords !== null && (childCount > 0 || Atomics.load(linkWords, LINK_VERSION) !== childVersion);
-  }
-
-  /** After the step, before publishPose: every body-less child where its parent is. */
-  function writeChildPoses() {
-    const words = linkWords;
-    if (words === null) return;
-    const version = Atomics.load(words, LINK_VERSION);
-    if (version !== childVersion) rebuildChildList(version);
-    const n = childCount;
-    if (n > 0) {
-      if (childBodied === 0) walkChildren(n);
-      else walkMixedChildren(n);
-    }
-    if (childPublishDue) publishChildList();
-  }
-
-  /**
-   * The child list from Transform.parent: every slot with a parent (a spawning child too; the walk skips it), parents
-   * before children, each entry's kind, its parent's entry, and the kinematic children's drive list.
-   */
-  function rebuildChildList(version) {
-    childVersion = version;
-    const parent = linkParent;
-    const none = linkNone;
-    const n = parent.length < linkEntityCount ? parent.length : linkEntityCount;
-    if (childList.length !== n) sizeChildLinks(n);
-    childQueued.fill(0);
-    const gathered = childGathered;
-    const depth = childDepth;
-    let count = 0;
-    for (let c = 0; c < n; c++) {
-      if (parent[c] === none) continue;
-      depth[c] = DEPTH_UNKNOWN;
-      gathered[count++] = c;
-    }
-    let maxDepth = -1;
-    let looped = 0;
-    for (let k = 0; k < count; k++) {
-      const d = childDepthOf(gathered[k], n);
-      if (d > maxDepth) maxDepth = d;
-      else if (d === DEPTH_LOOP) looped++;
-    }
-    if (looped > 0) warnChildLoop(gathered, count);
-    // Parents before children: a counting sort by depth, stable in index order.
-    if (childDepthStart.length < maxDepth + 2) childDepthStart = new Int32Array((maxDepth + 2) * 2);
-    const start = childDepthStart;
-    start.fill(0, 0, maxDepth + 2);
-    for (let k = 0; k < count; k++) {
-      const d = depth[gathered[k]];
-      if (d >= 0) start[d + 1]++;
-    }
-    for (let d = 1; d <= maxDepth + 1; d++) start[d] += start[d - 1];
-    const list = childList;
-    const entryOf = childEntryOf;
-    for (let k = 0; k < count; k++) {
-      const c = gathered[k];
-      const d = depth[c];
-      if (d < 0) continue;
-      const e = start[d]++;
-      list[e] = c;
-      entryOf[c] = e;
-    }
-    const listed = count - looped;
-    // Each entry's parent entry and kind.
-    const up = childParentEntry;
-    const kind = childKind;
-    const turn = childTurn;
-    const rbActive = views.rbActive || null;
-    const colActive = views.colActive || null;
-    const rbStatic = views.rbStatic || null;
-    const rbKinematic = views.rbKinematic || null;
-    let bodied = 0;
-    let kinematic = 0;
-    for (let e = 0; e < listed; e++) {
-      const c = list[e];
-      const p = parent[c];
-      up[e] = p < n && parent[p] !== none ? entryOf[p] : -1;
-      turn[e] = NaN;
-      const rb = rbActive !== null && rbActive[c] !== 0;
-      if (!rb && !(colActive !== null && colActive[c] !== 0)) {
-        kind[e] = CHILD_BODYLESS;
-        continue;
-      }
-      bodied++;
-      if (rb && rbKinematic !== null && rbKinematic[c] !== 0 && rbStatic[c] === 0) {
-        kind[e] = CHILD_KINEMATIC;
-        kinematic++;
-      } else {
-        kind[e] = CHILD_OTHER_BODY;
-      }
-    }
-    childCount = listed;
-    childBodied = bodied;
-    driveCount = kinematic > 0 ? buildDriveList(listed) : 0;
-    childPublishDue = true;
-  }
-
-  /**
-   * Child c's depth (0 under a root parent, one that follows nobody), set for every child on its way up as well; or
-   * DEPTH_LOOP for a child in a loop or under one. A walk up to the first child whose depth is known, then back down.
-   */
-  function childDepthOf(c, n) {
-    const parent = linkParent;
-    const none = linkNone;
-    const depth = childDepth;
-    const walk = childWalk;
-    let top = 0;
-    let q = c;
-    let base = -1;
-    for (;;) {
-      const known = depth[q];
-      if (known >= 0 || known === DEPTH_LOOP) {
-        base = known;
-        break;
-      }
-      if (known === DEPTH_WALKING) {
-        base = DEPTH_LOOP;
-        break;
-      }
-      depth[q] = DEPTH_WALKING;
-      walk[top++] = q;
-      const p = parent[q];
-      // A parent out of range, or one that follows nobody, is a root: q is at depth 0.
-      if (!(p < n) || parent[p] === none) {
-        base = -1;
-        break;
-      }
-      q = p;
-    }
-    let d = base;
-    for (let k = top - 1; k >= 0; k--) {
-      if (base !== DEPTH_LOOP) d++;
-      depth[walk[k]] = d;
-    }
-    return depth[c];
-  }
-
-  /** A loop in the links: said once, with the entities in it (or under it). */
-  function warnChildLoop(gathered, count) {
-    if (childLoopWarned) return;
-    childLoopWarned = true;
-    const names = [];
-    for (let k = 0; k < count && names.length < 8; k++) {
-      if (childDepth[gathered[k]] === DEPTH_LOOP) names.push(gathered[k]);
-    }
-    console.warn(
-      `[weedjs-box2d] Transform.parent: entities ${names.join(', ')} are in a loop of parents (or under one); they no ` +
-        'longer follow anyone until a link changes.',
+    const words = childLinks.words;
+    return (
+      words.length !== 0 &&
+      Atomics.load(words, LINK_KINEMATIC) !== 0 &&
+      (driveCount > 0 || Atomics.load(words, LINK_VERSION) !== childLinks.version)
     );
   }
 
   /** The drive list: each kinematic entry and every listed ancestor it is posed from, in depth order. Its length. */
   function buildDriveList(listed) {
-    if (drivePose.length !== childList.length * 4) drivePose = new Float64Array(childList.length * 4);
-    const kind = childKind;
-    const up = childParentEntry;
+    const n = childLinks.list.length;
+    if (driveList.length !== n) {
+      driveList = new Int32Array(n);
+      driveJump = new Uint8Array(n);
+      drivePose = new Float64Array(n * 4);
+    }
+    const kind = childLinks.kind;
+    const up = childLinks.up;
     const mark = driveJump;
     mark.fill(0, 0, listed);
     for (let e = 0; e < listed; e++) {
@@ -912,128 +683,6 @@ export function createWeedjsPost(Module) {
     return m;
   }
 
-  /** The post-step walk when every entry is body-less: orphans found, each child written. */
-  function walkChildren(n) {
-    const list = childList;
-    const parent = linkParent;
-    const none = linkNone;
-    const active = views.entityActive;
-    const life = linkLife;
-    const parentLife = linkParentLife;
-    const queued = childQueued;
-    const x = views.x;
-    const y = views.y;
-    const rotation = views.rotation;
-    const rotC = views.rotC;
-    const rotS = views.rotS;
-    const localX = linkLocalX;
-    const localY = linkLocalY;
-    const localRot = linkLocalRot;
-    const z = linkZ;
-    const localZ = linkLocalZ;
-    const cosT = childCos;
-    const sinT = childSin;
-    const turn = childTurn;
-    for (let k = 0; k < n; k++) {
-      const c = list[k];
-      // A child spawning (0) or despawning (2) is left alone, as is one already queued.
-      if (active[c] !== 1 || queued[c] !== 0) continue;
-      const p = parent[c];
-      // Unlinked since the list was built: the version moved, the next step rebuilds.
-      if (p === none) continue;
-      // Its parent's life moved (it despawned), or its parent is an orphan this walk queued: the subtree goes.
-      if (life[p] !== parentLife[c] || queued[p] !== 0) {
-        queueOrphan(c);
-        continue;
-      }
-      // Not active in the same life: still spawning (on a logic worker), or its despawn is under way.
-      if (active[p] !== 1) continue;
-      z[c] = z[p] + localZ[c];
-      const lr = localRot[c];
-      if (lr !== turn[k]) {
-        turn[k] = lr;
-        cosT[k] = Math.cos(lr);
-        sinT[k] = Math.sin(lr);
-      }
-      const pc = rotC[p];
-      const ps = rotS[p];
-      const lx = localX[c];
-      const ly = localY[c];
-      x[c] = x[p] + pc * lx - ps * ly;
-      y[c] = y[p] + ps * lx + pc * ly;
-      const lc = cosT[k];
-      const ls = sinT[k];
-      rotC[c] = pc * lc - ps * ls;
-      rotS[c] = ps * lc + pc * ls;
-      let r = rotation[p] + lr;
-      if (r > CHILD_PI) r -= CHILD_TWO_PI;
-      else if (r <= -CHILD_PI) r += CHILD_TWO_PI;
-      rotation[c] = r;
-    }
-  }
-
-  /**
-   * walkChildren's copy for a list with bodies: the same orphan checks for every entry, and only the body-less ones
-   * written (a kinematic child is Box2D's after the step; the hot copy above has no kind test).
-   */
-  function walkMixedChildren(n) {
-    const list = childList;
-    const kind = childKind;
-    const parent = linkParent;
-    const none = linkNone;
-    const active = views.entityActive;
-    const life = linkLife;
-    const parentLife = linkParentLife;
-    const queued = childQueued;
-    const x = views.x;
-    const y = views.y;
-    const rotation = views.rotation;
-    const rotC = views.rotC;
-    const rotS = views.rotS;
-    const localX = linkLocalX;
-    const localY = linkLocalY;
-    const localRot = linkLocalRot;
-    const z = linkZ;
-    const localZ = linkLocalZ;
-    const cosT = childCos;
-    const sinT = childSin;
-    const turn = childTurn;
-    for (let k = 0; k < n; k++) {
-      const c = list[k];
-      if (active[c] !== 1 || queued[c] !== 0) continue;
-      const p = parent[c];
-      if (p === none) continue;
-      if (life[p] !== parentLife[c] || queued[p] !== 0) {
-        queueOrphan(c);
-        continue;
-      }
-      if (active[p] !== 1) continue;
-      // DX-WORLD3D: every child's height, a kinematic one's too (Box2D has none).
-      z[c] = z[p] + localZ[c];
-      if (kind[k] !== CHILD_BODYLESS) continue;
-      const lr = localRot[c];
-      if (lr !== turn[k]) {
-        turn[k] = lr;
-        cosT[k] = Math.cos(lr);
-        sinT[k] = Math.sin(lr);
-      }
-      const pc = rotC[p];
-      const ps = rotS[p];
-      const lx = localX[c];
-      const ly = localY[c];
-      x[c] = x[p] + pc * lx - ps * ly;
-      y[c] = y[p] + ps * lx + pc * ly;
-      const lc = cosT[k];
-      const ls = sinT[k];
-      rotC[c] = pc * lc - ps * ls;
-      rotS[c] = ps * lc + pc * ls;
-      let r = rotation[p] + lr;
-      if (r > CHILD_PI) r -= CHILD_TWO_PI;
-      else if (r <= -CHILD_PI) r += CHILD_TWO_PI;
-      rotation[c] = r;
-    }
-  }
-
   /**
    * DX-KINEMATIC, before the step: each kinematic child's velocity, the one that takes it to where its parent will be
    * after the frame's steps (T seconds): a body parent's pose moved on by its velocity (exact for a kinematic parent;
@@ -1045,16 +694,16 @@ export function createWeedjsPost(Module) {
    */
   function driveKinematicChildren(T) {
     const m = driveCount;
-    const list = childList;
+    const links = childLinks;
+    const list = links.list;
     const drive = driveList;
-    const kind = childKind;
-    const up = childParentEntry;
-    const parent = linkParent;
-    const none = linkNone;
+    const kind = links.kind;
+    const up = links.up;
+    const parent = links.parent;
+    const none = links.none;
+    const life = links.life;
+    const parentLife = links.parentLife;
     const active = views.entityActive;
-    const life = linkLife;
-    const parentLife = linkParentLife;
-    const queued = childQueued;
     const x = views.x;
     const y = views.y;
     const rotC = views.rotC;
@@ -1065,12 +714,12 @@ export function createWeedjsPost(Module) {
     const fixed = views.fixedRotation || null;
     const bodies = hasBody;
     const teleported = pendingTeleportBits;
-    const localX = linkLocalX;
-    const localY = linkLocalY;
-    const localRot = linkLocalRot;
-    const cosT = childCos;
-    const sinT = childSin;
-    const turn = childTurn;
+    const localX = links.localX;
+    const localY = links.localY;
+    const localRot = links.localRot;
+    const cosT = links.cos;
+    const sinT = links.sin;
+    const turn = links.turn;
     const pose = drivePose;
     const jump = driveJump;
     const still = !(T > 0);
@@ -1133,9 +782,9 @@ export function createWeedjsPost(Module) {
       pose[at + 3] = ts;
       jump[e] = jumped;
       if (kind[e] !== CHILD_KINEMATIC) continue;
-      // Driven only while it and its parent are alive in the lives they were linked in (the walk after the step
-      // queues an orphan), and once Box2D has its body.
-      if (active[c] !== 1 || queued[c] !== 0 || active[p] !== 1 || life[p] !== parentLife[c]) continue;
+      // Driven only while it and its parent are alive in the lives they were linked in (logic's walk queues an
+      // orphan), and once Box2D has its body.
+      if (active[c] !== 1 || active[p] !== 1 || life[p] !== parentLife[c]) continue;
       if (bodies === null || bodies[c] === 0) continue;
       if (jumped !== 0) {
         bodySetTransformFn(c, tx, ty, tc, ts);
@@ -1155,42 +804,15 @@ export function createWeedjsPost(Module) {
     }
   }
 
-  /** Child c lost its parent: into the ring for logic0 (which checks it again and despawns it). Full: next step. */
-  function queueOrphan(c) {
-    const words = linkWords;
-    const ring = linkOrphans;
-    // The head is this worker's own word; the tail is logic0's.
-    const head = words[LINK_ORPHAN_HEAD];
-    if (((head - Atomics.load(words, LINK_ORPHAN_TAIL)) | 0) >= ring.length) return;
-    ring[head & (ring.length - 1)] = c;
-    Atomics.store(words, LINK_ORPHAN_HEAD, (head + 1) | 0);
-    childQueued[c] = 1;
-    childPublishDue = true;
-  }
-
   /**
-   * The body-less children physics writes, in depth order, for pre-render (which composes them from their parent's
-   * drawn pose, parents first), under a seqlock. A kinematic child is drawn at its body's pose.
+   * N-712: a body whose rotation is locked turns to none whatever logic set; its columns say so (body_teleport writes no
+   * column, as body_set_transform's export did).
    */
-  function publishChildList() {
-    childPublishDue = false;
-    const words = linkWords;
-    const out = linkPublished;
-    const list = childList;
-    const kind = childKind;
-    const queued = childQueued;
-    const n = childCount;
-    const seq = words[LINK_LIST_SEQ];
-    Atomics.store(words, LINK_LIST_SEQ, (seq + 1) | 0);
-    // N-452: the odd mark before the list on a weakly ordered CPU.
-    memoryFence();
-    let m = 0;
-    for (let k = 0; k < n; k++) {
-      const c = list[k];
-      if (queued[c] === 0 && kind[k] === CHILD_BODYLESS) out[m++] = c;
-    }
-    Atomics.store(words, LINK_LIST_COUNT, m);
-    Atomics.store(words, LINK_LIST_SEQ, (seq + 2) | 0);
+  function lockedRotationColumns(i) {
+    if (views.rotC[i] === 1 && views.rotS[i] === 0) return;
+    views.rotC[i] = 1;
+    views.rotS[i] = 0;
+    if (rotChan) rotChan[i] = 0;
   }
 
   function isFixedRotation(i) {
@@ -1703,8 +1325,8 @@ export function createWeedjsPost(Module) {
       // SpawnStorm warned 470 times a second here, and the warning was ~23 % of its physics.
     }
     // In the place of another: the last step may have written that one's pose over the columns after a setter's write,
-    // so the pose commands sent meanwhile are applied (rigidBody.js, sendSpawnedMotion).
-    if (created && !replaced) noteBorn(i);
+    // so the pose commands sent meanwhile are applied (rigidBody.js, sendSpawnedMotion), and write the columns back.
+    if (created) noteBorn(i, replaced ? 1 : 0);
     // LIFECYCLE alone = create/destroy above. Extra bits (GEOMETRY / BODY_TYPE /
     // FILTER / …) still need property sync — including the create frame.
     // Spawn swallows markBodyDirty inside withBodyDirtyDeferred, then bumps
@@ -1716,14 +1338,18 @@ export function createWeedjsPost(Module) {
     return changes;
   }
 
-  /** SST-17: body i made in this sync. */
-  function noteBorn(i) {
+  /** SST-17: body i made in this sync; `over` 1 when in the place of another. */
+  function noteBorn(i, over) {
     if (bornCount === bornEntity.length) {
       const grown = new Int32Array(bornCount * 2);
       grown.set(bornEntity);
       bornEntity = grown;
+      const grownOver = new Uint8Array(bornCount * 2);
+      grownOver.set(bornOver);
+      bornOver = grownOver;
     }
     bornEntity[bornCount] = i;
+    bornOver[bornCount] = over;
     if (i < bornSlot.length) bornSlot[i] = bornCount;
     bornCount++;
   }
@@ -1736,7 +1362,14 @@ export function createWeedjsPost(Module) {
   function bornPastCommand(e, position) {
     if (((position - bornRingMark) | 0) >= 0 || e >= bornSlot.length) return false;
     const k = bornSlot[e];
-    return k < bornCount && bornEntity[k] === e;
+    return k < bornCount && bornEntity[k] === e && bornOver[k] === 0;
+  }
+
+  /** Whether entity e's body was made in this sync in the place of another's (noteBorn). */
+  function bornOverAnother(e) {
+    if (e >= bornSlot.length) return false;
+    const k = bornSlot[e];
+    return k < bornCount && bornEntity[k] === e && bornOver[k] === 1;
   }
 
   /**
@@ -2028,6 +1661,8 @@ export function createWeedjsPost(Module) {
   }
   let bodySetLinearVelocityFn = null;
   let bodySetTransformFn = null;
+  // N-712: a teleport logic asked for, which leaves the pose columns to logic (body_teleport).
+  let bodyTeleportFn = null;
   let bodySetAwakeFn = null;
   let bodySetAngularVelocityFn = null;
   let bodySetFixedRotationFn = null;
@@ -2158,17 +1793,20 @@ export function createWeedjsPost(Module) {
       if (!hasBody[entity]) return;
       // SST-17: made in this sync from the columns this command's setter had written (a spawn's position setters).
       if (bornPastCommand(entity, position)) return;
-      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition): the body's, from the channels
-      // (body_set_transform exports the pose it sets, so the body's next command in this drain reads this one's).
-      const px = x === x ? x : pxChan[entity];
-      const py = y === y ? y : pyChan[entity];
-      let c = rotC === rotC ? rotC : views.rotC[entity];
-      let s = rotC === rotC ? rotS : views.rotS[entity];
+      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition). N-712: body_teleport takes the
+      // body's own for it, and writes no column: logic wrote them before it sent this, and may have written its next
+      // value since (an echo over it lost that value: a body moved by set x every tick stood still a frame, then jumped).
+      let c = rotC;
+      let s = rotS;
       if (isFixedRotation(entity)) {
         c = 1;
         s = 0;
+        lockedRotationColumns(entity);
       }
-      bodySetTransformFn(entity, px, py, c, s);
+      // A new life in the slot of a body the last step moved: that step wrote the old one's pose over the spawn's
+      // columns, so this one writes them back (body_set_transform exports the pose it sets).
+      if (bornOverAnother(entity)) bodySetTransformFn(entity, x, y, c, s);
+      else bodyTeleportFn(entity, x, y, c, s);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },
@@ -2184,15 +1822,15 @@ export function createWeedjsPost(Module) {
     },
     setRotCS(entity, rotC, rotS) {
       if (!hasBody[entity]) return;
-      const x = pxChan[entity];
-      const y = pyChan[entity];
       let c = rotC;
       let s = rotS;
       if (isFixedRotation(entity)) {
         c = 1;
         s = 0;
+        lockedRotationColumns(entity);
       }
-      bodySetTransformFn(entity, x, y, c, s);
+      // N-712: NaN x and y, the body's position, and no column written (body_teleport).
+      bodyTeleportFn(entity, NaN, NaN, c, s);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },
@@ -2483,9 +2121,13 @@ export function createWeedjsPost(Module) {
     },
   };
 
+  // N-701: the frame marks the drain stops at (box2dCommandRing.js enqueueFrameMark): a logic frame that began at this
+  // poseTimeOf time or after waits for the next step (0: none waits; set for each step by the host's frame).
+  let commandLimit = 0;
+
   function drainCommands() {
     if (!cmdI32 || !cmdF32) return 0;
-    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, linkLife);
+    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, commandLives, commandLimit);
   }
 
   // E-257: the services' query callbacks are made once, here, not by each service* call: those ran six times a
@@ -3700,7 +3342,6 @@ export function createWeedjsPost(Module) {
       cullLiquidFunOutsideWorld();
       stepWorld(dt, solverSteps);
       stopKinematicTargets();
-      writeChildPoses();
       maybePublishPose();
       afterStep();
       writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -3728,7 +3369,6 @@ export function createWeedjsPost(Module) {
     stepWorld(dt, solverSteps);
     stopKinematicTargets();
     const t5 = performance.now();
-    writeChildPoses();
     maybePublishPose();
     afterStep();
     const t6 = performance.now();
@@ -3820,6 +3460,7 @@ export function createWeedjsPost(Module) {
       'number',
       'number',
     ]);
+    bodyTeleportFn = Module.cwrap('body_teleport', null, ['number', 'number', 'number', 'number', 'number']);
     bodySetAwakeFn = Module.cwrap('body_set_awake', null, ['number', 'number']);
     updateMotorJointFn = Module.cwrap('update_motor_joint');
     updateDistanceJointFn = Module.cwrap('update_distance_joint');
@@ -4089,13 +3730,20 @@ export function createWeedjsPost(Module) {
    * In-process step for the physics host.
    * @param {number} dtSec
    * @param {number} [subSteps]
+   * @param {number} [steps]
+   * @param {number} [frameTime] the frame's start as poseSlots.js poseTimeOf stamps it
+   * @param {number} [markLimit] N-701: the commands of logic frames that began at this poseTimeOf time or after wait for
+   *   the next step (0 or none: every command is taken)
    */
-  function weedjsDoStep(dtSec, subSteps, steps) {
+  function weedjsDoStep(dtSec, subSteps, steps, frameTime, markLimit) {
     if (subSteps != null) {
       hostSubSteps = Math.max(1, subSteps | 0);
     }
     hostDt = dtSec;
     hostSteps = steps > 1 ? steps | 0 : 1;
+    // N-701: the frame's start (poseSlots.js poseTimeOf) its published pose carries; a lockstep step has none.
+    poseFrameTime = frameTime | 0;
+    commandLimit = markLimit | 0;
     doStep();
   }
 
@@ -4112,6 +3760,7 @@ export function createWeedjsPost(Module) {
    */
   function weedjsPrime(final) {
     if (!world) return 0;
+    commandLimit = 0;
     const changes = syncBodies(hostEntityCount | 0);
     drainCommands();
     syncJoints();
@@ -4128,13 +3777,15 @@ export function createWeedjsPost(Module) {
    * skip it whole: what logic spawned, despawned, teleported or joined in it reached Box2D only at the next step, so the
    * ray, AABB and overlap queries missed it, and the spatial grid's movers path missed its teleports. This does what a
    * step does around stepping, with no step: the bodies, commands and joints synced, then the queries answered. When
-   * any of them changed something, the previous pose (nothing moves while paused), the children, the pose and the moved
-   * list go out. The moved list holds the teleports only: no body moved by itself. With an entity tree they go out on
-   * every paused frame: a body-less parent that logic moved or despawned is no change of Box2D's.
+   * any of them changed something, the previous pose (nothing moves while paused), the pose and the moved list go out.
+   * The moved list holds the teleports only: no body moved by itself. With a kinematic child they go out on every paused
+   * frame: its parent may be a body-less one that logic moved (N-711: logic poses every other child, paused or not).
+   * @param {number} [markLimit] N-701: as weedjsDoStep's (the commands of a logic frame too new wait)
    * @returns {number} the body changes, commands and joint changes made
    */
-  function weedjsSyncPaused() {
+  function weedjsSyncPaused(markLimit) {
     if (!world) return 0;
+    commandLimit = markLimit | 0;
     const entityCount = hostEntityCount | 0;
     const changes = syncBodies(entityCount) + drainCommands() + syncJoints();
     serviceQueryAabb();
@@ -4149,7 +3800,6 @@ export function createWeedjsPost(Module) {
     // No time passes: a kinematic child is placed where its parent puts it (a teleported parent's moved it).
     prepareChildLinks(0);
     snapshotPrevPose();
-    writeChildPoses();
     maybePublishPose();
     if (typeof publishMovedBodies === 'function') {
       publishMovedBodies(null, null, 0, pendingTeleportList, pendingTeleportCount, pendingTeleportBits);
@@ -4255,6 +3905,8 @@ export function createWeedjsPost(Module) {
         /* dirty buffers may not be bound yet during very early restore */
       }
     }
+    // N-701: a restore takes every command, frame marks or not.
+    commandLimit = 0;
     drainCommands();
     const n = payload.count | 0;
     const r = world.restoreParticles(

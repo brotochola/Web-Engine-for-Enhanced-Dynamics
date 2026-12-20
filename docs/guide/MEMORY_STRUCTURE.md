@@ -29,7 +29,7 @@ all X values packed together, then all Y values, etc. No per-entity objects on t
 
 | Component               | Fields (type)                                                                                                                                                                                                                                                                                                                               |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Transform**           | SoA: `active` (Uint8; 2 while a despawn runs), `entityType` (Uint8), `parent` (the scene's entity id width, `entityId: true`; none = `entityIdNone`), `localX`/`localY`/`localRotation` (Float32), `z` (Float32: height above the floor in px, positive up; a child's is its parent's plus its `localZ`, written by physics) and `localZ` (Float32). After the columns, the link region `Transform.parent` uses (its words, each child's `parentLife` (the life of its parent it was linked in), the child list physics publishes, the orphan ring logic0 drains, then `life` (Int32 per entity, moved at every despawn or undone spawn); `src/box2d/physicsHost.js` binds the same layout (`src/components/transformLayout.js`)). Pose `x`/`y`/`rotation`/`rotC`/`rotS` (Float32) bind **once**: Box2D WASM HEAP via `bindBox2dHotFields` after `box2dReady`, or a Weed SAB (`bindWeedPoseFields`) when `physics.enabled === false`. Same `Transform.x[i]` after bind. Visuals latch **pose publish** when the physics worker writes it; otherwise they read live `Transform`. |
+| **Transform**           | SoA: `active` (Uint8; 2 while a despawn runs), `entityType` (Uint8), `parent` (the scene's entity id width, `entityId: true`; none = `entityIdNone`), `localX`/`localY`/`localRotation` (Float32), `z` (Float32: height above the floor in px, positive up; a child's is its parent's plus its `localZ`, written by logic) and `localZ` (Float32). After the columns, the link region `Transform.parent` uses (its words, each child's `parentLife` (the life of its parent it was linked in), the child list logic publishes, the orphan ring logic0 drains, then `life` (Int32 per entity, moved at every despawn or undone spawn); `src/box2d/physicsHost.js` binds the same layout (`src/components/transformLayout.js`)). Pose `x`/`y`/`rotation`/`rotC`/`rotS` (Float32) bind **once**: Box2D WASM HEAP via `bindBox2dHotFields` after `box2dReady`, or a Weed SAB (`bindWeedPoseFields`) when `physics.enabled === false`. Same `Transform.x[i]` after bind. Visuals latch **pose publish** when the physics worker writes it; otherwise they read live `Transform`. |
 | **RigidBody**           | SoA: `active`, `static`, `fixedRotation` (Uint8); `ax`, `ay`, `px`, `py`, `pRotation`, `angularAccel`, `mass`, `invMass`, `inertia`, `invInertia`, `linearDamping`, `angularDamping`, `sleepThreshold`, `kinematic` (Uint8). HEAP-only: `vx`, `vy`, `angularVelocity`, `sleeping`, `speed`. `px/py/pRotation` = prev sim pose (snapshot before `world.step`). |
 | **Collider**            | `active`, `shapeType` (0=Box, 1=Circle, 2=Polygon, **3=Chain** — WASM C), `isTrigger` (Uint8); `offsetX`, `offsetY`, `radius`, `width`, `height`, `visualRange`, `friction` (Float32; Box2D fixture μ, pair = min), `restitution` (Float32); `enableHitEvents` (Uint8); `polyCount` (Uint8); `polyCentroidX/Y` (Float32); strided `polyVertexX/Y`, `polyNormalX/Y` (length entityCount×8); `collisionLayer` (Uint8, index 0-31); `collisionMask` (Uint32, bitmask -- 32 collision layers max); `collisionGroupIndex` (Int32, Box2D-style group: 0 = layer/mask only, same negative = never collide, same positive = always collide); `layerMask` (Uint16, bit i = Layer.id); `feedBits` (Uint8, opaque compute flags); `fixtureCount` (Uint16, compound extras). Chain points are a separate pool (`Collider.setChain`, `physics.maxChainPoints`). The physics host imports the same columns from `src/components/colliderLayout.js`. |
 | **SpriteRenderer**      | `active`, `textureId`, animation fields, flip flags, etc.                                                                                                                                                                                                                                                                                   |
@@ -246,7 +246,7 @@ Post-step display snapshot so pre_render / the misc worker's parent-follow never
 
 1. Physics writes the slots that hold a body into buffer `poseFrame % 2`, then `Atomics.store(poseSync, 0, ++poseFrame)` (+ optional notify) — **skip this write** when `poseFrame > consumedFrame` so the in-use slot is not overwritten (FPS-beat rewind). Still run `world.step`.
 2. Pre_render latches `(ready - 1) % 2` when `ready > 0`, then `Atomics.store(poseSync, 1, ready)` (consume)
-3. The misc worker's parent-follow latches the same ready buffer **without** storing consumed (pre_render owns consume). Logic latches without consume for `Camera.followEntity`.
+3. The misc worker's parent-follow latches the same ready buffer **without** storing consumed (pre_render owns consume).
 4. The lighting worker's walls' sweep latches the newest ready buffer without consuming and reads it without interpolation (`WallPoseLatch`). After the sweep it reads `readyFrame` again: two past the frame it latched, physics may have written over that buffer, and the sweep's rows are not published.
 
 | Writer | Readers |
@@ -365,6 +365,39 @@ The shadow rows, since version 10 of the GPU queue: one pack of them per slot, t
 | Writer            | Reader      |
 | ----------------- | ----------- |
 | Pre_render worker | Pixi worker |
+
+### The logic capture (`logicPoseHeader`, `logicPoseA` … `logicPoseC`, in the render-queue memory)
+
+A copy of each logic frame for pre-render to draw (N-701): the last logic worker to end a frame copies Transform's `x`,
+`y`, `rotC`, `rotS`, `z` (float32), `life` (int32) and `active` (uint8) into the next of three slots, and the
+camera's words and the frame's simulation clock into the header; pre-render holds one slot (the frame of the refresh
+before) and points Transform's columns at it while it builds its frame. Each slot keeps the count of lives ended
+(`LINK_LIVES_ENDED`, a link word `Transform.endLife` moves) as its copy began: `life` is copied again only when that
+count moved since the slot's last copy, and pre-render looks for entities gone since the frame it holds only then. Only
+in a scene with the collect's regions (the slots sit beside Transform, where the collect kernel reads them). Layout and
+protocol: `src/util/logicCapture.js`.
+
+| Property   | Value |
+| ---------- | ----- |
+| **Size**   | header `CAPTURE_HEADER_BYTES` (272 bytes: `READY`, `HELD`, a frame time and a count of lives ended per slot, then each slot's 17 camera floats and its clock); each slot `captureSlotBytes(entities)`, about 25 bytes an entity, 21 of them copied a frame while nobody dies |
+| **Writer** | the last logic worker to finish a frame's ticks (`logicWorker.js _captureFrame`); never the slot pre-render holds |
+| **Reader** | pre-render (`_latchCapture`), and the collect kernel through Transform's columns |
+
+### The child walk (`childWalk`, in the render-queue memory)
+
+The list logic walks to place every `transform.parent` child where its parent is (N-711): the children in depth order,
+each entry's kind (body-less, kinematic, another body), the cos and sin of its `localRotation` and the angle they are
+of, a byte per entity for the orphans queued since the list was built, and the walk kernel's column table
+(`wasm/childCompose.c`). A header holds the link version the list was built from and its counts, so the logic workers
+share one list: one composes at a time (the last to finish a frame's ticks), and one that did not build the list takes
+it. Only in a scene with the collect's regions; elsewhere each logic worker keeps its own list in JavaScript arrays and
+walks it in JavaScript. Layout: `src/core/childWalkLayout.js`.
+
+| Property   | Value |
+| ---------- | ----- |
+| **Size**   | `childWalkBytes(entities)`: a 16-byte header, the table (88 bytes), then 18 bytes an entity |
+| **Writer** | the logic worker composing the trees (`childLinks.js` rebuild and walk, `childComposeClient.js`) |
+| **Reader** | the same; no other worker |
 
 ### The lighting worker's regions
 
@@ -536,7 +569,7 @@ Persistent decals (blood, scorch marks, etc.) live on the GPU, in pages of tiles
 
 | Property       | Value                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **Header**     | 4 `Int32`: the write count, the read count, the capacity (a power of two, 8 192 by default), the dropped count     |
+| **Header**     | 4 `Int32`: the write count, the read count, the capacity (65 536, a power of two), the dropped count               |
 | **Record**     | 11 `Int32` words (44 bytes): a sequence word, then the texture id, tint, blend mode and the floats of one stamp: its centre, scale, alpha and the turn's cosine and sine |
 | **Typed array** | `Int32Array` over the SharedArrayBuffer; the floats are written as their bits                                      |
 
@@ -752,7 +785,7 @@ The worklet stores assets in a `Map<id, { ch, len, nCh }>`. Only slot state trav
 | `gamepadData`      | 624 bytes (4 × 39 × Float32)| Per pad: `[connected, axes[4], buttons[17], pressCounts[17]]`                          | Main thread (poll)        | All workers               |
 | `clockData`        | 4 bytes (1 × Float32)       | `[timeScale]`. `1` real time, `0` hitstop. Sim dt only; wall `STEP_MS` / FPS do not read it. | Any realm via `Time.scale` | Workers, physics host, main |
 | `tweenData`        | `config.tween.maxTweens` (default 128) slots | Paint / kinematic xy / zoom. Each logic worker ticks its own block of slots (one writer per slot); that is not necessarily the worker that ticks the entity, so do not tween a field the entity's tick also writes. Slot state 0 free, 2 claiming, 1 live. Dynamic body xy is refused. 0 skips the buffer. | Any logic worker `Tween.to` | Every logic worker (its block) |
-| `cameraData`       | 68 bytes (16 × Float32 + 1 Int32 seqlock)     | `[zoom, x, y, followTargetX, followTargetY, targetZoom, followEntity+1, followUsedX, followUsedY, rotation, deadzoneHalfW, deadzoneHalfH, shakeAmp, shakeDur, shakeElapsed, shakePhase, followSeq]`. Slot 16 is an Int32 seqlock over every camera write (zoom, x/y, follow fields), so the drawn camera reads them as one set. SAB `x/y` may ease; drawn follow is `renderQueueCamera` (packed pose + look-ahead + shake). | Logic `follow*` / `shake` | Pre-render packs shake |
+| `cameraData`       | 96 bytes (22 × Float32 + 2 Int32 seqlocks)    | `[zoom, x, y, followPointX, followPointY, targetZoom, followEntity+1, positionGen, zoomGen, rotation, deadzoneHalfW, deadzoneHalfH, shakeAmp, shakeDur, shakeGen, smoothing, followSeq, lookAheadSec, drawnZoom, drawnX, drawnY, drawnPositionGen, drawnZoomGen, drawnSeq]`. Slot 16 is an Int32 seqlock over every write of words 0..17 (zoom, x/y, the follow fields, the generations); pre-render's logic-frame copy takes words 0..16 as one set. Words 18..22 are the camera pre-render drew (the follow eased there once a drawn frame, no shake), under their own seqlock at 23; the getters and screen helpers read them while their generations match the words'. | Logic `follow*` / setters / `shake`; pre-render the drawn words | Pre-render eases, packs shake; every thread's getters |
 | `debugData`        | 32 bytes                    | `[flagBytes[0..17]: Uint8, pad[18..19], selectedEntityIndex: Int32 @ 20..23]`          | Main thread               | All workers               |
 | `raycastDebugData` | `(1 + 100*7) * 4` bytes     | `[count, per-ray: startX, startY, endX, endY, hitX, hitY, hit]` Float32                | Logic workers             | Main thread               |
 | `sunData`          | 96 bytes                    | Mixed Uint8/Float32/Uint32 (see `Sun.OFFSETS`)                                         | Main thread               | All workers               |

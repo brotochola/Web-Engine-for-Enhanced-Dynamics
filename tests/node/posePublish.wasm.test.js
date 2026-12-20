@@ -225,18 +225,27 @@ test('E-327: a turn reaches every slot of the ring, each when it is next publish
   const w = makeWorld((i) => i % 3 !== 0, { angleOf: () => 0 });
   try {
     for (const slot of RING) w.publish(`first ${slot}`);
-    // logic's setRotation on 70, then 200: a command, whose export Box2D stamps.
-    assert.ok(enqueueSetTransform(70, NaN, NaN, 0, 1));
+    // logic's setRotation on 70, then 200: the columns, then a command, whose export Box2D stamps (N-712: the
+    // command's teleport leaves the columns as logic wrote them).
+    const turn = (i, c, s) => {
+      Transform.rotC[i] = c;
+      Transform.rotS[i] = s;
+      assert.ok(enqueueSetTransform(i, NaN, NaN, c, s));
+    };
+    turn(70, 0, 1);
     w.publish('turned A');
     assert.deepEqual([Transform.rotC[70], Transform.rotS[70]], [0, 1]);
-    assert.ok(enqueueSetTransform(200, NaN, NaN, 0, -1));
+    turn(200, 0, -1);
     w.publish('turned B');
     for (const slot of RING.slice(2)) w.publish(slot);
     w.publish('A again');
-    // Written behind Box2D's back, after its step: no export, no stamp. Only the rotation waits for one.
+    // Written behind Box2D's back, after its step (logic's setters write these columns before their command): no export,
+    // no stamp, and N-712: not published either. The pose published is the one Box2D exported, the body's.
     const b = w.out[1];
     const before = b.column(2)[10];
+    let x = NaN;
     w.after('step_world', () => {
+      x = Transform.x[10];
       Transform.rotC[10] = 0.125;
       Transform.x[10] = 99;
     });
@@ -244,7 +253,7 @@ test('E-327: a turn reaches every slot of the ring, each when it is next publish
     w.frame();
     assert.equal(poseSlotOf(w.poseSync[POSE_SYNC.READY]), 1, 'slot B');
     assert.equal(b.column(2)[10], before);
-    assert.equal(b.column(0)[10], 99);
+    assert.equal(b.column(0)[10], x);
   } finally {
     w.release();
   }
@@ -310,28 +319,28 @@ test('pose buffers outside the memory of Box2D, or of another size, are refused'
 // reader had latched as its previous (pre-render's interpolation) or the renderer drew from. The ring (src/util/poseSlots.js)
 // keeps pre-render's two frames and the renderer's two (RENDERER_HELD, its queue frame's and the one before) for as long
 // as they hold them, the renderer's up to POSE_SLOTS - 2 frames behind the newest (four slots blocked it at two: R-2882).
-test('the ring keeps every frame a reader holds: pre-render\'s newest and previous, the renderer\'s and the one before it', () => {
+// N-701: pre-render takes the frame of the vsync before (poseSlots.js pickFrameByTime), so physics publishes past the one it took, up to
+// the slot of the older of its two.
+test('the ring keeps every frame a reader holds: pre-render\'s taken and previous, the renderer\'s and the one before it', () => {
   const w = makeWorld((i) => i < 8);
   try {
     const snap = (f) => Array.from(w.out[poseSlotOf(f)].column(0).slice(0, 8));
+    const take = (f) => Atomics.store(w.poseSync, POSE_SYNC.CONSUMED, f); // pre-render's _latchPose(true, its pick)
     const draw = (f) => Atomics.store(w.poseSync, POSE_SYNC.RENDERER_HELD, f); // Pixi: the frame its queue frame carries
     w.frame(); // 1
-    w.take();
+    take(1);
     w.frame(); // 2
-    w.take();
+    take(2);
     draw(2); // the renderer draws frame 2 (and 1); pre-render holds 2 and 1
-    w.frame(); // 3, into a slot no frame used
-    w.frame(false); // pre-render has not taken frame 3
-    w.take(); // pre-render holds 3 and 2
-    // The renderer stays on frame 2 while physics publishes up to the ring's last slot: two, three, … frames behind.
-    for (let f = 4; f <= POSE_SLOTS; f++) {
-      w.frame();
-      w.take();
-    }
+    // Pre-render stays on frame 2 (each of its frames took the vsync before's, and physics ran ahead) while physics
+    // publishes up to the ring's last slot.
+    for (let f = 3; f <= POSE_SLOTS; f++) w.frame();
     const kept = new Map(RING.map((_, s) => [s + 1, snap(s + 1)]));
-    w.frame(false); // frame POSE_SLOTS + 1 would go into frame 1's slot, which the renderer still holds
-    for (const [f, xs] of kept) assert.deepEqual(snap(f), xs, `frame ${f} as published`);
+    w.frame(false); // frame POSE_SLOTS + 1 would go into frame 1's slot, which both still hold
     draw(3); // the renderer's next queue frame carries frame 3 (and 2)
+    w.frame(false); // pre-render still holds frame 1, the one before the 2 it took
+    take(3); // pre-render holds 3 and 2
+    for (const [f, xs] of kept) assert.deepEqual(snap(f), xs, `frame ${f} as published`);
     w.frame(); // into frame 1's slot, nobody's now
     for (const [f, xs] of kept) if (f > 1) assert.deepEqual(snap(f), xs, `frame ${f} still as published`);
     assert.notDeepEqual(snap(POSE_SLOTS + 1), kept.get(1), "frame 1's slot holds the newest frame now");

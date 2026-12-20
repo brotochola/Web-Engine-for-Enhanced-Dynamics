@@ -6,7 +6,9 @@ import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { PHYSICS_STATS, ShapeType } from '../../src/box2d/box2dConstants.js';
-import { enqueueMoveKinematic, enqueueSetTransform } from '../../src/box2d/box2dCommandRing.js';
+import { enqueueFrameMark, enqueueMoveKinematic, enqueueSetTransform } from '../../src/box2d/box2dCommandRing.js';
+import { poseTimeOf } from '../../src/util/poseSlots.js';
+import { TIME_ORIGIN } from '../../src/util/frameClock.js';
 import { box2dQueryAABBAsync } from '../../src/box2d/box2dQueryAabb.js';
 import { bindMovedBodies, getMovedBodiesViews } from '../../src/box2d/box2dMovedBodies.js';
 
@@ -145,6 +147,24 @@ test('a teleport while paused goes out in the moved list, alone, with its previo
     w.scale[0] = 1;
     w.step();
     assert.deepEqual(w.moved().list.filter((e) => e === 5 || e === 9), [], 'nor does the next step');
+  } finally {
+    w.release();
+  }
+});
+
+test("a paused frame whose ring holds only logic's frame marks publishes nothing", () => {
+  const w = pausedWorld();
+  try {
+    w.spawn(4, ball(800, 800, { vx: 60 }));
+    w.step();
+    const { generation } = w.moved();
+    const poses = w.poses();
+    // N-701: each logic frame marks its start in the ring, paused or not; a mark is not a command.
+    assert.ok(enqueueFrameMark(poseTimeOf(TIME_ORIGIN + 1000)));
+    assert.ok(enqueueFrameMark(poseTimeOf(TIME_ORIGIN + 1016.7)));
+    w.step();
+    assert.equal(w.poses(), poses, 'no pose');
+    assert.equal(w.moved().generation, generation, 'no moved list');
   } finally {
     w.release();
   }

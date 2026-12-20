@@ -6,9 +6,8 @@
  *
  *   node tests/bench/ci/raceStress.mjs [--seconds 10] [--only camera,childList] [--output file.json] [--rounds 1]
  *
- * Each case runs the shipped functions (imported from src/, or for the child list the physics worker itself, on the
- * shipped WASM) in one or more writer threads, the reader on this thread, concurrently for --seconds, and counts the
- * reads the protocol ACCEPTED as whole whose fields came from two writes (`bad`).
+ * Each case runs the shipped functions (imported from src/) in one or more writer threads, the reader on this thread, concurrently for --seconds, and counts the reads
+ * the protocol ACCEPTED as whole whose fields came from two writes (`bad`).
  *
  * Kinds of case:
  *   control  not engine code. `plainMessage` (a flag and its data, both plain) and `seqlock*` (the engine's seqlock
@@ -41,24 +40,16 @@ import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavReq
   from '../../../src/util/navRequestRing.js';
 import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tryPushSpawn }
   from '../../../src/util/spawnCommandRing.js';
-import { LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_WORDS } from '../../../src/components/transformLayout.js';
-import { Transform } from '../../../src/components/transform.js';
-import { BOX2D_MEMORY_MB_DEFAULT } from '../../../src/box2d/box2dMemory.js';
-import { loadPhysicsWorker } from '../../helpers/physicsWorkerVm.mjs';
-import { physicsInitInBox2d } from '../../helpers/physicsHostPayload.mjs';
+import { ChildLinks, CHILD_BODYLESS } from '../../../src/core/childLinks.js';
+import { LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../../src/components/transformLayout.js';
 
 const SELF = fileURLToPath(import.meta.url);
+const ROOT = path.resolve(path.dirname(SELF), '..', '..', '..');
 
 /** Busy work between two writes, so the reader finds the protocol idle often enough to accept a read. */
 let sink = 0;
 function pause(n) {
   for (let i = 0; i < n; i++) sink = (sink + i) | 0;
-}
-
-/** Throws the physics worker's first error message, if it posted one. */
-function physicsWorkerOk(worker) {
-  const failed = worker.posted.find((m) => m.msg === 'error');
-  if (failed) throw new Error(`the physics worker failed: ${failed.message}`);
 }
 
 /** `stop` is read once in 32 turns: an Atomics.load every turn would order the loop's plain accesses itself. */
@@ -71,15 +62,32 @@ function loop(stop, turn) {
   }
 }
 
+/**
+ * ChildLinks.publish as shipped (src/core/childLinks.js: logic publishes the list since N-711; until then physics did,
+ * from a closure whose text this case had to copy). Returns publish(list, queued, count): `entries` is the most the list
+ * holds, each of them a body-less child.
+ */
+function shippedPublishChildList(words, published, entries) {
+  const links = new ChildLinks();
+  links.words = words;
+  links.published = published;
+  links.kind = new Uint8Array(entries).fill(CHILD_BODYLESS);
+  return (list, queued, count) => {
+    links.list = list;
+    links.queued = queued;
+    links.count = count;
+    links.publish();
+  };
+}
+
+/** The camera's words a drawn frame reads (every one but the deadzone and the shake, which no camera write sets). */
+const CAMERA_WORDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15];
 const LIST_N = 2000;
-/** The child list's parent: the entity after the 2 * LIST_N children. */
-const LIST_PARENT = LIST_N * 2;
 const SEQ_F64 = 128;
 
 /**
- * name → { kind, writers, setup() → shared (buffers and shared memories only), prepare?(shared, id) → state,
- * write(shared, stop, id, state), read(shared, deadline) → counts }. `prepare` runs in the writer thread before the
- * clock starts. `accepted` counts the reads the protocol called whole, `bad` those whose fields disagree.
+ * name → { kind, writers, setup() → shared (buffers only), write(shared, stop, id), read(shared, deadline) → counts }.
+ * `accepted` counts the reads the protocol called whole, `bad` those whose fields disagree.
  */
 export const CASES = {
   plainMessage: {
@@ -117,43 +125,81 @@ export const CASES = {
     kind: 'engine',
     writers: 1,
     setup: () => ({ sab: new SharedArrayBuffer(256) }),
+    // What a drawn frame reads of the camera's words (readDrawnWords: under the camera's lock).
     write({ sab }, stop) {
-      const data = new Float32Array(sab, 0, 17);
+      const data = new Float32Array(sab, 0, Camera.FLOAT_COUNT);
       Camera.initialize(data, 100, 100);
       return loop(stop, (k) => {
         const v = k & 0xfffff;
         Camera._followWriteBegin();
-        data[Camera.IDX_ZOOM] = v;
-        data[Camera.IDX_X] = v;
-        data[Camera.IDX_Y] = v;
-        data[Camera.IDX_FOLLOW_X] = v + 1;
-        data[Camera.IDX_FOLLOW_Y] = v + 1;
-        data[Camera.IDX_FOLLOW_ENTITY] = v;
-        data[Camera.IDX_FOLLOW_USED_X] = v;
-        data[Camera.IDX_FOLLOW_USED_Y] = v;
+        for (const i of CAMERA_WORDS) data[i] = v;
         Camera._followWriteEnd();
         pause(60);
       });
     },
     read({ sab }, until) {
-      const data = new Float32Array(sab, 0, 17);
+      const data = new Float32Array(sab, 0, Camera.FLOAT_COUNT);
       Camera.initialize(data, 100, 100);
-      // initialize() fills the snapshot from a buffer the writer may be writing: start from a whole one.
-      Object.assign(Camera._followSnap, { slot: 0, usedX: 0, usedY: 0, leadX: 1, leadY: 1, zoom: 0, camX: 0, camY: 0 });
+      const words = new Float64Array(Camera._words.length);
       let reads = 0;
       let accepted = 0;
       let bad = 0;
       let last = -1;
       while (performance.now() < until) {
         for (let i = 0; i < 1024; i++) {
-          const s = Camera._readFollowSnapshot();
+          Camera._readWords(data, words);
           reads++;
-          if (s.zoom === last) continue;
-          last = s.zoom;
-          if (s.slot === 0 && s.zoom !== 0) continue; // the writer was busy: the last whole set, its slot dropped
+          const v = words[CAMERA_WORDS[0]];
+          if (v === last) continue; // nothing new, or the writer was busy: the last whole set
+          last = v;
           accepted++;
-          if (s.camX !== s.zoom || s.camY !== s.zoom || s.slot !== s.zoom || s.usedX !== s.zoom || s.usedY !== s.zoom ||
-            (s.zoom !== 0 && (s.leadX !== 1 || s.leadY !== 1))) bad++;
+          for (const w of CAMERA_WORDS) {
+            if (words[w] !== v) {
+              bad++;
+              break;
+            }
+          }
+        }
+      }
+      return { reads, accepted, bad };
+    },
+  },
+  cameraDrawn: {
+    kind: 'engine',
+    writers: 1,
+    setup: () => ({ sab: new SharedArrayBuffer(256) }),
+    // The drawn camera pre-render publishes (stepDrawnCamera's _publishDrawn) as the getters read it (_readDrawn).
+    write({ sab }, stop) {
+      const data = new Float32Array(sab, 0, Camera.FLOAT_COUNT);
+      Camera.initialize(data, 100, 100);
+      const out = new Float64Array(4);
+      return loop(stop, (k) => {
+        const v = (k & 0xfffff) + 1;
+        out[0] = v;
+        out[1] = v;
+        out[2] = v;
+        Camera._drawn[4] = v;
+        Camera._drawn[5] = v;
+        Camera._publishDrawn(out);
+        pause(60);
+      });
+    },
+    read({ sab }, until) {
+      const data = new Float32Array(sab, 0, Camera.FLOAT_COUNT);
+      Camera.initialize(data, 100, 100);
+      const r = Camera._drawnRead;
+      let reads = 0;
+      let accepted = 0;
+      let bad = 0;
+      let last = -1;
+      while (performance.now() < until) {
+        for (let i = 0; i < 1024; i++) {
+          const whole = Camera._readDrawn();
+          reads++;
+          if (!whole || r[0] === last) continue;
+          last = r[0];
+          accepted++;
+          if (r[1] !== r[0] || r[2] !== r[0] || r[3] !== r[0] || r[4] !== r[0]) bad++;
         }
       }
       return { reads, accepted, bad };
@@ -338,55 +384,24 @@ export const CASES = {
       return { reads, accepted, bad };
     },
   },
-  // The physics worker as shipped (tests/helpers/physicsWorkerVm.mjs: its modules on the shipped WASM, in the writer
-  // thread), on a Box2D memory this thread holds too. Each turn moves the links between the even and the odd children
-  // (Transform.writeLink and clearLink, as logic links), then steps the worker: the step sees the link version move,
-  // rebuilds the child list and publishes it under its seqlock (weedjsPost's publishChildList) in Transform's link
-  // region, which the reader reads in the same memory.
   childList: {
     kind: 'engine',
     writers: 1,
-    setup: () => {
-      const pages = BOX2D_MEMORY_MB_DEFAULT * 16;
-      return {
-        memory: new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true }),
-        // The link words' and the published list's bytes in that memory, for the reader.
-        at: new SharedArrayBuffer(8),
-      };
-    },
-    prepare({ memory, at }) {
-      const worker = loadPhysicsWorker({ memory });
-      worker.send(physicsInitInBox2d(worker, LIST_PARENT + 1, { physics: { gravity: { x: 0, y: 0 } } }));
-      physicsWorkerOk(worker);
-      if (!worker.posted.some((m) => m.msg === 'box2dReady')) throw new Error('the physics worker did not say box2dReady');
-      const bytes = new Int32Array(at);
-      bytes[0] = Transform.links.byteOffset;
-      bytes[1] = Transform.childList.byteOffset;
-      return worker;
-    },
-    write(_shared, stop, _id, worker) {
-      const life = Transform.life[LIST_PARENT];
+    setup: () => ({ words: new SharedArrayBuffer(64), list: new SharedArrayBuffer(LIST_N * 4) }),
+    write({ words, list }, stop) {
+      const publish = shippedPublishChildList(new Int32Array(words), new Int32Array(list), LIST_N);
+      const queued = new Uint8Array(LIST_N * 2);
+      const lists = [0, 1].map((parity) => Int32Array.from({ length: LIST_N }, (_, i) => i * 2 + parity));
       return loop(stop, (k) => {
-        const parity = k & 1;
-        for (let i = 0; i < LIST_N; i++) {
-          Transform.clearLink(i * 2 + 1 - parity);
-          Transform.writeLink(i * 2 + parity, LIST_PARENT, life);
-        }
-        worker.send({ msg: 'step', deltaTime: 1000 / 60, id: k + 1 });
-        // What the worker posts and the WASM calls it made are kept for tests: dropped here.
-        if ((k & 255) === 255) {
-          physicsWorkerOk(worker);
-          worker.posted.length = 0;
-          worker.wasmCalls.length = 0;
-        }
+        publish(lists[k & 1], queued, LIST_N);
+        pause(4000);
       });
     },
     // preRenderWorker._composeChildren's accesses, in its order: the sequence, the count, the list, the sequence again
     // (the method itself composes poses between them).
-    read({ memory, at }, until) {
-      const bytes = new Int32Array(at);
-      const w = new Int32Array(memory.buffer, bytes[0], LINK_WORDS);
-      const l = new Int32Array(memory.buffer, bytes[1], LIST_N);
+    read({ words, list }, until) {
+      const w = new Int32Array(words);
+      const l = new Int32Array(list);
       const dst = new Int32Array(LIST_N);
       let reads = 0;
       let accepted = 0;

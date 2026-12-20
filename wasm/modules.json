@@ -30,7 +30,8 @@
         "wasm/solidSegments.c",
         "wasm/visibilityGather.c",
         "wasm/atlasPack.c",
-        "wasm/atlasFrameScan.c"
+        "wasm/atlasFrameScan.c",
+        "wasm/childCompose.c"
       ],
       "output": "src/wasm/engine.wasm",
       "exports": [
@@ -104,7 +105,11 @@
         "atlas_open",
         "atlas_place",
         "atlas_pack",
-        "atlas_scan_frames"
+        "atlas_scan_frames",
+        "compose_children",
+        "compose_children_mixed",
+        "compose_children_u32",
+        "compose_children_mixed_u32"
       ],
       "maxMemoryPages": 32768
     },
@@ -195,6 +200,20 @@
         "pack_casters_keyed_scan",
         "lamp_frames",
         "pack_casters_keyed_scan_xy"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true,
+      "engine": true
+    },
+    {
+      "name": "childCompose",
+      "source": "wasm/childCompose.c",
+      "output": "tests/fixtures/wasm/childCompose.wasm",
+      "exports": [
+        "compose_children",
+        "compose_children_mixed",
+        "compose_children_u32",
+        "compose_children_mixed_u32"
       ],
       "maxMemoryPages": 32768,
       "test": true,

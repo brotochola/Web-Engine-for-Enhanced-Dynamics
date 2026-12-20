@@ -139,7 +139,6 @@ export class HeadlightsScene extends Scene {
     // With the day cycle off, the hour sets the sun's light, colour and shadows once, here.
     Sun.setTimeOfDay(START_HOUR);
     Camera.setFree(true, { panSpeed: 12 });
-    Camera.setFreeTarget(WORLD_W * 0.5, WORLD_H * 0.5);
     Camera.centerOn(WORLD_W * 0.5, WORLD_H * 0.5);
     Camera.setZoom(Math.min(innerWidth / WORLD_W, innerHeight / WORLD_H));
 

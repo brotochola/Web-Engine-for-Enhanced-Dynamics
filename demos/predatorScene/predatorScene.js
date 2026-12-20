@@ -5,7 +5,6 @@
 // self-shadow, pixel depth, the light bench's barn as each house and its trees, lamp posts that cast, glowing fires and
 // bonfires; `&hour=22` pins the hour (night). Without it the scene is the engine's regression guard, as it was.
 
-
 // import { Player } from "./gameObjects/player.js";
 import { TallLight } from './gameObjects/tallLight.js';
 
@@ -777,13 +776,14 @@ export class PredatorScene extends WEED.Scene {
   }
 
   /**
-   * The free camera, looking at world point (x, y): what `?cam=x,y` does at the start, and what a capture script calls
-   * to look somewhere (window.scene.pinFreeCamera(x, y)).
+   * The free camera, looking at world point (x, y) from the next drawn frame: what `?cam=x,y` does at the start, and
+   * what a capture script calls to look somewhere (window.scene.pinFreeCamera(x, y)). centerOn moves a free camera for
+   * good: WASD and the wheel go on from there.
    */
   pinFreeCamera(x, y) {
     this._freeCam = true;
     Camera.setFree(true, { panSpeed: 14, zoomSensitivity: 0.001, maxZoom: 2, arrows: true });
-    Camera.setFreeTarget(x, y);
+    Camera.centerOn(x, y);
     this._refreshFreeCamButton();
   }
 

@@ -3,8 +3,9 @@
  * parent. The physics worker runs whole (physicsWorkerBodies.mjs), its entities spawned and linked by GameObject as a
  * game spawns them (the parent and local spawn keys): before each step physics gives the child the velocity that takes
  * it to where its parent will be, so it stays at its offset as the parent moves and turns, and it pushes the dynamic
- * bodies in its way; after the step a body-less grandchild is written where the child got to. A teleport of the parent
- * places the child there at once, still, and lists it with the bodies that moved. Lengths in Box2D's meters
+ * bodies in its way; at the end of logic's frame (the real logic worker's afterUpdate: its child walk, N-711) a body-less
+ * grandchild is written where the child got to. A teleport of the parent places the child there at once, still, and
+ * lists it with the bodies that moved. Lengths in Box2D's meters
  * (lengthUnitsPerMeter 1). Not a speed claim.
  */
 import test from 'node:test';
@@ -15,11 +16,15 @@ import { Box2d } from '../../src/core/box2d.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { Transform } from '../../src/components/transform.js';
+import { LINK_KINEMATIC } from '../../src/components/transformLayout.js';
+import { ChildLinks } from '../../src/core/childLinks.js';
 import { createMovedBodiesSab, getMovedBodiesViews } from '../../src/box2d/box2dMovedBodies.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { useChildKernelOnPhysics } from '../helpers/childKernel.mjs';
+import { loadWorker } from '../bench/workerHarness.mjs';
 
 const N = 16;
 const FPS = 60;
@@ -44,12 +49,14 @@ function pool(C, start, size, type) {
   for (let i = start; i < start + size; i++) new C(i);
 }
 
+const logic = await loadWorker('logicWorker.js', 'logicWorker');
+
 /** The physics worker of the running test (each scene boots its own; the last one's bindings are let go first). */
 let booted = null;
 
 /**
  * The physics worker on N entities (Block 0-11, Spark 12-15), gravity gy, no sleep, its moved-bodies list bound;
- * `step()` is one frame of 1/FPS s, `pausedStep()` one at a time scale of 0.
+ * `step()` is one frame of 1/FPS s and then the end of logic's frame, `pausedStep()` one at a time scale of 0.
  */
 function scene(gy) {
   bindEntityIdWidth(16);
@@ -64,6 +71,8 @@ function scene(gy) {
     buffers: { clockData },
     movedSab: createMovedBodiesSab(N),
   });
+  // Logic's child walk on its kernel, in Box2D's memory with Transform's columns, as a scene's logic worker has it.
+  useChildKernelOnPhysics(logic, booted, N);
   GameObject.nextTick = null;
   GameObject.forceProcessOnLogicWorker = null;
   GameObject.classByType = [];
@@ -71,7 +80,10 @@ function scene(gy) {
   pool(Block, 0, 12, 0);
   pool(Spark, 12, 4, 1);
   const step = booted.step;
-  booted.step = () => step(1000 / FPS);
+  booted.step = () => {
+    step(1000 / FPS);
+    logic.afterUpdate();
+  };
   booted.pausedStep = () => {
     timeScale[0] = 0;
     try {
@@ -100,6 +112,9 @@ test('a kinematic child follows its moving, turning kinematic parent and pushes 
   const crate = Block.spawn({ x: 2.8, y: 3.1, width: 1, height: 1 });
   const spark = Spark.spawn({ parent: hammer, localY: 1 }); // body-less: a grandchild hanging from the hammer
   assert.ok(arm && hammer && crate && spark);
+  // The end of the logic frame that spawned them, before physics' next step: logic's walk lists the hammer (physics drives
+  // a kinematic child from the first step after that; the test below has a step before it).
+  logic.afterUpdate();
   let worst = 0;
   for (let f = 0; f < 90; f++) {
     sc.step();
@@ -155,4 +170,48 @@ test("a teleport of the parent places its kinematic child at once, still, and li
   near(base.y, -20, 1e-5, 'nothing stepped');
   near(tool.x, 50, 1e-5, 'placed while paused: x');
   near(tool.y, -15, 1e-5, 'y');
+});
+
+test("physics makes no child list of its own while logic's lists no kinematic child, and drives one once it does", () => {
+  const sc = scene(0);
+  // Whose ChildLinks rebuilt its list: physics' (its drive) or logic's (its walk).
+  const rebuilds = [];
+  const rebuild = ChildLinks.prototype.rebuild;
+  ChildLinks.prototype.rebuild = function (version) {
+    rebuilds.push(this.drives ? 'physics' : 'logic');
+    return rebuild.call(this, version);
+  };
+  try {
+    const cart = Block.spawn({ x: 0, y: 0, width: 2, height: 1, isKinematic: true, vx: 1 });
+    const flag = Spark.spawn({ parent: cart, localX: 1 });
+    const tail = Spark.spawn({ parent: cart, localX: -1 });
+    assert.ok(cart && flag && tail);
+    for (let f = 0; f < 3; f++) sc.step();
+    assert.deepEqual(rebuilds, ['logic'], 'body-less children only: logic lists them, physics builds nothing');
+    assert.equal(Transform.links[LINK_KINEMATIC], 0, 'none kinematic, logic says');
+    assert.equal(logic._childLinks.up.length, 0, "logic's keeps no parent entries (only physics' drive walks up)");
+    near(flag.x, cart.x + 1, 1e-5, 'the body-less children follow');
+    near(tail.x, cart.x - 1, 1e-5, 'both');
+
+    const hook = Block.spawn({ parent: cart, localX: 3, width: 0.5, height: 0.5, isKinematic: true });
+    assert.ok(hook);
+    sc.step();
+    assert.equal(Transform.links[LINK_KINEMATIC], 1, "logic's walk listed the kinematic child at the end of the frame");
+    sc.step();
+    assert.deepEqual(rebuilds, ['logic', 'logic', 'physics'], 'physics built its list from the next step');
+    near(hook.x, composed(cart, 3, 0).x, 1e-4, 'and drove the child to its offset: x');
+    near(hook.y, composed(cart, 3, 0).y, 1e-4, 'y');
+    sc.step();
+    near(hook.vx, cart.vx, 1e-4, "then at its parent's velocity");
+
+    hook.despawn();
+    sc.step();
+    assert.equal(Transform.links[LINK_KINEMATIC], 0, 'gone: none kinematic again');
+    const after = rebuilds.length;
+    for (let f = 0; f < 3; f++) sc.step();
+    assert.equal(rebuilds.length, after, 'and nobody rebuilds a list while no link changes');
+    near(flag.x, cart.x + 1, 1e-5, 'the body-less children still follow');
+  } finally {
+    ChildLinks.prototype.rebuild = rebuild;
+  }
 });

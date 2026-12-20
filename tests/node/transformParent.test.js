@@ -25,21 +25,24 @@ import { popFreeIndex } from '../helpers/freeList.mjs';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { COMPOSE_LATE, beginLogicFrame, claimBitOf, endLogicFrame } from '../../src/core/logicFrameClaim.js';
 import { Messages } from '../../src/core/messages.js';
 import { bindPhysicsComponents } from '../../src/box2d/physicsHost.js';
 import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { useChildKernelOnPhysics } from '../helpers/childKernel.mjs';
 
 // DX-PARENT / DX-PARENTTREE (Transform.parent): an entity follows another (a car's lights follow the car), in trees of
-// any depth, with a body or without one. Physics writes each body-less child's pose after its step, parents before
-// children, before it publishes the pose; it drives a kinematic child by velocity before the step (DX-KINEMATIC); it
-// finds the children whose parent despawned (the parent's life moved) and queues them, and their own children, for
-// logic0, which despawns them (the real logic worker's _drainOrphanedChildren). Physics here is the shipped worker on
-// the shipped Box2D wasm (physicsWorkerBodies.mjs), its components the ones this realm's logic writes: the game moves a
-// body with its setters (a SET_TRANSFORM) and the next step makes it, applies it and writes the children; a paused frame
-// is a step at a time scale of 0. Pre-render composes a body-less child from its parent's drawn pose (the real
-// pre-render worker's _composeChildren and _displayPose). Logic links and unlinks through GameObject: spawn keys,
-// transform.parent (which keeps the child where it is), the loop check, the warnings, and the slot claimed once per
-// despawn.
+// any depth, with a body or without one, with physics or without. N-711: logic writes each body-less child's pose at the
+// end of its frame, parents before children (the real logic worker's afterUpdate and _composeChildren, on
+// src/core/childLinks.js); it finds the children whose parent despawned (the parent's life moved) and queues them, and
+// their own children, for logic0, which despawns them (_drainOrphanedChildren). Physics drives a kinematic child by
+// velocity before its step (DX-KINEMATIC). Physics here is the shipped worker on the shipped Box2D wasm
+// (physicsWorkerBodies.mjs), its components the ones this realm's logic writes: the game moves a body with its setters
+// (a SET_TRANSFORM) and the next step makes it and applies it; a paused frame is a step at a time scale of 0. A frame
+// here is physics' step and then the end of logic's frame. Pre-render composes a body-less child from its parent's drawn
+// pose (the real pre-render worker's _composeChildren and _displayPose). Logic links and unlinks through GameObject:
+// spawn keys, transform.parent (which keeps the child where it is), the loop check, the warnings, and the slot claimed
+// once per despawn.
 
 const NONE = 0xffff;
 const N = 10;
@@ -48,6 +51,11 @@ const FPS = 64;
 
 const logic = await loadWorker('logicWorker.js', 'logicWorker');
 const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+
+/** What logic's child walk listed: its length and the link version it was built from. */
+function composed() {
+  return { childCount: logic._childLinks.count, childVersion: logic._childLinks.version };
+}
 
 class Car extends GameObject {}
 Car.components = [RigidBody, Collider];
@@ -86,8 +94,8 @@ let booted = null;
  * A scene of N entities: Car 0-1, Light 2-6, Crate 7, Sign 8, LitCar 9 (no room for its lights in the Light pool's
  * own test), its components in Box2D's memory and its pose on Box2D's channels, as a scene lays them out. Physics is
  * the shipped worker on them, no gravity and no sleep: `physics.step()` is one of its frames, 1/FPS s (bodies made,
- * commands applied, kinematic children driven, the step, the children written and published); `physics.pausedStep()`
- * one at a time scale of 0. Returns the body generations and physics.
+ * commands applied, kinematic children driven, the step), and then the end of logic's frame (N-711: the body-less
+ * children written, the orphans queued, the list published); `physics.pausedStep()` the same at a time scale of 0. Returns the body generations and physics.
  */
 function world() {
   bindEntityIdWidth(16);
@@ -101,6 +109,8 @@ function world() {
     physics: { gravity: { x: 0, y: 0 }, sleeping: false },
     buffers: { clockData },
   });
+  // Logic's child walk on its kernel, in Box2D's memory with Transform's columns, as a scene's logic worker has it.
+  useChildKernelOnPhysics(logic, booted, N);
   GameObject.nextTick = null;
   GameObject.forceProcessOnLogicWorker = null;
   GameObject.classByType = [];
@@ -113,7 +123,10 @@ function world() {
   const generation = new Int32Array(booted.init.buffers.bodyGeneration);
   const physics = booted;
   const step = physics.step;
-  physics.step = () => step(1000 / FPS);
+  physics.step = () => {
+    step(1000 / FPS);
+    logic.afterUpdate();
+  };
   physics.pausedStep = () => {
     timeScale[0] = 0;
     try {
@@ -227,7 +240,7 @@ test("Transform's link region: physics binds the same bytes (16- and 32-bit ids,
   }
 });
 
-test('with no link physics builds and publishes no child list; an entity without a parent pays nothing', () => {
+test("with no link logic's frame end reads one word and walks nothing; an entity without a parent pays nothing", () => {
   const { physics } = world();
   const car = Car.spawn({ x: 10, y: 20, width: 40, height: 20 });
   assert.ok(car);
@@ -235,6 +248,7 @@ test('with no link physics builds and publishes no child list; an entity without
   physics.step();
   physics.step();
   near(car.x, 50, 'the steps ran: the car is where the game put it');
+  assert.deepEqual(composed(), { childCount: 0, childVersion: 0 }, 'no rebuild: the version never moved');
   assert.equal(Atomics.load(Transform.links, LINK_VERSION), 0, 'no link was ever made');
   assert.equal(Atomics.load(Transform.links, LINK_LIST_SEQ), 0, 'no list built, nothing published');
   assert.equal(Transform.links[LINK_ORPHAN_HEAD], 0);
@@ -284,7 +298,7 @@ test('a child follows its rotated parent in the same frame', () => {
   assert.equal(front.transform.parent, car.index);
   assert.equal(turned.transform.parent, car.index, 'an index links as the entity does');
   assert.equal(Atomics.load(Transform.links, LINK_COUNT), 2);
-  // Linked, it is where its parent puts it before physics' next step.
+  // Linked, it is where its parent puts it before the next frame.
   near(front.x, 130, 'x at the link');
   near(front.y, 42, 'y at the link');
 
@@ -293,8 +307,8 @@ test('a child follows its rotated parent in the same frame', () => {
     [210, 90, -2.5],
     [-40, 300, 3.1],
   ]) {
-    // The game puts the car there, turned; physics' step applies it and writes the children right after it, before the
-    // pose is published.
+    // The game puts the car there, turned; physics' step applies it, and logic writes the children at the end of its
+    // frame.
     moveBody(car.index, x, y, angle);
     physics.step();
     assertFollows(front.index, car.index, 30, -8);
@@ -351,7 +365,8 @@ test("the parent's despawn takes the child within a frame", () => {
   physics.step();
   near(light.x, 150, 'follows');
 
-  // Frame n: logic despawns the car. Physics' step finds the light orphaned, leaves it where it was and queues it.
+  // Frame n: logic despawns the car. Its walk at the end of the frame finds the light orphaned, leaves it where it was
+  // and queues it.
   car.despawn();
   physics.step();
   near(light.x, 150, 'not written once orphaned');
@@ -366,7 +381,8 @@ test("the parent's despawn takes the child within a frame", () => {
   assert.equal(Atomics.load(Transform.links, LINK_COUNT), 0);
   assert.equal(Transform.links[LINK_ORPHAN_TAIL], Transform.links[LINK_ORPHAN_HEAD]);
   physics.step();
-  assert.equal(Transform.links[LINK_ORPHAN_HEAD] - Transform.links[LINK_ORPHAN_TAIL], 0, 'physics no longer lists it');
+  assert.equal(Transform.links[LINK_ORPHAN_HEAD] - Transform.links[LINK_ORPHAN_TAIL], 0, 'not queued again');
+  assert.equal(composed().childCount, 0, 'logic no longer lists it');
   assert.deepEqual(publishedList(), []);
 });
 
@@ -432,7 +448,7 @@ test('a waiting link (its parent still spawning) is neither written nor orphaned
     onSpawned() {
       const light = Light.spawn({ parent: this, localX: 5 });
       midSpawn = { light: light.index, life: Transform.parentLife[light.index] };
-      Transform.bumpLinks(); // another link changed meanwhile: physics lists this one too
+      Transform.bumpLinks(); // another link changed meanwhile: logic lists this one too
       physics.step();
     }
   }
@@ -465,7 +481,7 @@ test('a waiting link (its parent still spawning) is neither written nor orphaned
   assert.equal(Transform.parent[orphan], GiveUpCar.startIndex, 'the light is still linked to the slot');
   assert.notEqual(Transform.parentLife[orphan], Transform.life[GiveUpCar.startIndex], 'to a life that ended');
   physics.step();
-  assert.equal(logic._drainOrphanedChildren(), 1, 'physics queued it and logic0 despawned it');
+  assert.equal(logic._drainOrphanedChildren(), 1, 'the walk queued it and logic0 despawned it');
   assert.equal(Transform.active[orphan], 0);
 });
 
@@ -508,7 +524,7 @@ test('a parent taken from its pool on another thread (the page) and not set up y
     new GiveUp(q);
     assert.equal(GameObject._spawnAt(GiveUp, { x: 0, y: 0, width: 40, height: 20 }, q), null, 'its spawn undone');
     physics.step();
-    assert.equal(logic._drainOrphanedChildren(), 1, 'physics queued it and logic0 despawned it');
+    assert.equal(logic._drainOrphanedChildren(), 1, 'the walk queued it and logic0 despawned it');
     assert.equal(Transform.active[orphan], 0);
   } finally {
     Messages.spawnGen = new Uint16Array(0);
@@ -531,7 +547,7 @@ test("a parent whose body is made again (its sensor flag changed) keeps its chil
   assert.equal(Transform.links[LINK_ORPHAN_HEAD], 0, 'not an orphan');
 });
 
-test('the warnings, once each: a child with a static body, physics off, a write to a child', () => {
+test('the warnings, once each: a child with a static body, a write to a child; with physics off a link is made all the same', () => {
   const { physics } = world();
   const car = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
   const crate = Crate.spawn({ x: 1, y: 1, width: 4, height: 4 });
@@ -553,12 +569,11 @@ test('the warnings, once each: a child with a static body, physics off, a write 
   } finally {
     Box2d.physicsWorkerAbsent = false;
   }
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /Light: transform\.parent needs physics/);
-  assert.equal(light.transform.parent, null);
-  assert.equal(Atomics.load(Transform.links, LINK_COUNT), 0, 'no link made by any of them');
+  // N-711: logic poses the trees, with physics or without.
+  assert.equal(warnings.length, 0, 'physics off: nothing said');
+  assert.equal(light.transform.parent, car.index, 'linked');
+  assert.equal(Atomics.load(Transform.links, LINK_COUNT), 1, 'the light linked, the crate not');
 
-  light.transform.parent = car;
   light.transform.localX = 10;
   light.transform.localY = 0;
   moveBody(car.index, 100, 0, 0);
@@ -648,7 +663,7 @@ test('two despawns at once, on two threads, free the slot once', async () => {
 });
 
 // DX-WORLD3D: Transform.z is height above the floor, 0 by default; a root's is the game's, a child's its parent's plus
-// localZ (no rotation term), composed by physics with the child's x and y, read-only for logic; saved like x and y.
+// localZ (no rotation term), composed by logic's child walk with the child's x and y, read-only for a game; saved like x and y.
 test("z: a root sets it, a child takes its parent's plus localZ, and its own write is refused", () => {
   const { physics } = world();
   const car = Car.spawn({ x: 100, y: 50, z: 12, width: 40, height: 20 });
@@ -823,7 +838,7 @@ test('a tree of any depth is written in one walk, parents before children, whate
     up = lights[k];
   }
   assert.equal(Atomics.load(Transform.links, LINK_COUNT), 5);
-  // The body-less root moves in logic, before physics steps; one walk after the step places all five levels.
+  // The body-less root moves in logic; one walk at the end of its frame places all five levels.
   root.setPosition(200, 50);
   root.rotation = 0.25;
   physics.step();
@@ -903,17 +918,21 @@ test('a loop written behind logic\'s back (two workers at once) is left out with
   Transform.writeLink(a.index, b.index, Transform.life[b.index]);
   Transform.writeLink(b.index, a.index, Transform.life[a.index]);
   Transform.writeLink(under.index, b.index, Transform.life[b.index]);
-  let warnings = physicsWarnings(physics, () => {
-    moveBody(car.index, 100, 0, 0);
-    physics.step();
+  let fromPhysics = [];
+  let warnings = captureWarnings(() => {
+    fromPhysics = physicsWarnings(physics, () => {
+      moveBody(car.index, 100, 0, 0);
+      physics.step();
+    });
   });
+  assert.deepEqual(fromPhysics, [], "physics' own walk (its kinematic drive) leaves it to logic's: said once, not twice");
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Transform\.parent: entities .* are in a loop of parents \(or under one\)/);
   assert.deepEqual(publishedList(), [fine.index], 'the loop and what hangs from it are left out');
   near(fine.x, 107, 'the rest is written');
   near(under.x, 3, 'under the loop: where it was');
   near(a.x, 1, 'in the loop: where it was');
-  warnings = physicsWarnings(physics, () => {
+  warnings = captureWarnings(() => {
     Transform.bumpLinks();
     physics.step();
   });
@@ -1020,7 +1039,7 @@ test('a kinematic child gets the velocity that takes it to where its parent will
   ], 'a paused frame places it where its parent is');
   near(car.x, 101, 'nothing stepped');
 
-  // The walk after the step leaves a kinematic child to Box2D: a parent that damping slows in the step (which the drive
+  // Logic's walk leaves a kinematic child to Box2D: a parent that damping slows in the step (which the drive
   // does not foresee) leaves it ahead of its offset, where its body went.
   car.rigidBody.linearDamping = 30;
   physics.step();
@@ -1111,7 +1130,8 @@ test('at a time scale of 0 the children of a body-less parent still follow it, a
   const sign = Sign.spawn({ x: 100, y: 100 });
   const lamp = Light.spawn({ parent: sign, localX: 10 });
   physics.step();
-  // A hitstop: logic still runs, physics' frames step nothing, and Box2D has nothing to sync (neither has a body).
+  // A hitstop: logic still ends its frames (N-711: it poses the tree), physics' frames step nothing, and Box2D has
+  // nothing to sync (neither has a body).
   sign.x = 300;
   sign.rotation = Math.PI / 2;
   physics.pausedStep();
@@ -1124,4 +1144,33 @@ test('at a time scale of 0 the children of a body-less parent still follow it, a
   assert.equal(Transform.active[lamp.index], 0);
   physics.pausedStep();
   assert.equal(Transform.links[LINK_LIST_COUNT], 0, 'pre-render has no child to compose');
+});
+
+test('two logic workers: the trees are posed by the one whose frame end leaves none busy, or after COMPOSE_LATE frames by any', () => {
+  const { physics } = world();
+  const sign = Sign.spawn({ x: 100, y: 100 });
+  const lamp = Light.spawn({ parent: sign, localX: 10 });
+  physics.step();
+  near(lamp.x, 110, 'posed by the only logic worker');
+  const words = Transform.links;
+  const other = claimBitOf(1);
+  logic.totalLogicWorkers = 2;
+  try {
+    // Logic worker 1 ticks through every frame end of this one (logic0): the trees are its to pose.
+    beginLogicFrame(words, other);
+    sign.x = 200;
+    for (let f = 1; f < COMPOSE_LATE; f++) {
+      logic.afterUpdate();
+      near(lamp.x, 110, `frame ${f}: worker 1 still busy, so not posed here`);
+    }
+    logic.afterUpdate();
+    near(lamp.x, 210, `nobody posed them for ${COMPOSE_LATE} frames: this worker did`);
+    // Worker 1 ends; this worker's next frame ends with none busy: it poses them at once.
+    endLogicFrame(words, other);
+    sign.x = 300;
+    logic.afterUpdate();
+    near(lamp.x, 310, 'the last to end poses them');
+  } finally {
+    logic.totalLogicWorkers = 1;
+  }
 });

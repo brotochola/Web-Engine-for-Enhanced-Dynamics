@@ -215,7 +215,7 @@ export class CoinRushScene extends Scene {
 
   update() {
     const player = Player.getFirstActiveIndex();
-    if (player !== null) Camera.follow(Transform.x[player], Transform.y[player], 0.12);
+    if (player !== null) Camera.followEntity(player, 0.12);
     if (this.dead && this.keyboard.r) this.next({ level: 1, score: 0 });
   }
 

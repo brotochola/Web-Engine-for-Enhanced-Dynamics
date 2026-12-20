@@ -18,7 +18,6 @@
 // The water picture is the dulceDeLeche fragment, sampled from LiquidFun
 // density, tinted as water. The rope samples rocky.jpg.
 
-
 const {
   Scene,
   GameObject,
@@ -308,7 +307,6 @@ export class UChainScene extends Scene {
     const cx = WORLD_W * 0.5;
     const cy = WORLD_H * 0.5;
     Camera.setFree(true, { panSpeed: 12 });
-    Camera.setFreeTarget(cx, cy);
     Camera.centerOn(cx, cy);
     Camera.setZoom(1);
     this._createHud();

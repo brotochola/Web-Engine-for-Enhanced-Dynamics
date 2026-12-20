@@ -15,8 +15,6 @@ export class MachineRocket extends GameObject {
     const width = spawnConfig.width ?? ROCKET_LEN;
     const height = spawnConfig.height ?? ROCKET_H;
 
-    this.x = spawnConfig.x ?? this.x;
-    this.y = spawnConfig.y ?? this.y;
     this.rotation = spawnConfig.rotation ?? -Math.PI / 2;
 
     this.collider.shapeType = ShapeType.Box;

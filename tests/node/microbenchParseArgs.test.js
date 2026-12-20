@@ -26,3 +26,12 @@ test('parseArgs takes a value that starts with -- after an equals sign', () => {
   assert.equal(a.empty, '');
   assert.equal(a.last, true);
 });
+
+// 2026-12-19: a second --query replaced the first, so a sitting ran its scene without the first pair.
+test('parseArgs keeps every --query, joined with &, and the last of any other key', () => {
+  const a = parseArgs(['--query', 'parents=6000', '--query', 'children=8', '--query-a=x=1', '--query-a', 'y=2', '--pairs', '4', '--pairs', '6']);
+  assert.equal(a.query, 'parents=6000&children=8');
+  assert.equal(a['query-a'], 'x=1&y=2');
+  assert.equal(a.pairs, 6);
+  assert.equal(parseArgs(['--query', 'k=v']).query, 'k=v');
+});

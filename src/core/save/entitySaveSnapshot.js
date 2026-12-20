@@ -532,9 +532,7 @@ export function collectSerializableEntities(scene, options = {}) {
 }
 
 export function readCameraGlobals() {
-  if (!Camera._data) return null;
-  // The tail slot is the follow seqlock, not camera state.
-  return Array.from(Camera._data.slice(0, Camera.IDX_FOLLOW_SEQ));
+  return Camera._savedWords();
 }
 
 export function readSunGlobals() {
@@ -547,20 +545,8 @@ export function readSunGlobals() {
 }
 
 export function applyCameraGlobals(camera) {
-  if (!camera || !Camera._data) return;
-  // Below the shake's slots: one saved mid-shake has another generation, and the reader would play it again from its start.
-  const n = Math.min(Camera._data.length, camera.length, Camera.IDX_SHAKE_AMP);
-  // Inside the camera write lock, so pre-render never packs half a restore.
-  // Never store to the lock slot: a write in flight on another thread would
-  // end on an odd count, and every later read would fall back for good.
-  Camera._followWriteBegin();
-  try {
-    for (let i = 0; i < n; i++) Camera._data[i] = camera[i];
-    // This window may be bigger than the one it was saved in: its smallest zoom and its edges are its own.
-    Camera._reclamp();
-  } finally {
-    Camera._followWriteEnd();
-  }
+  // Inside the camera write lock, so pre-render never draws half a restore; never into the lock's word (camera.js).
+  Camera._applySaved(camera);
 }
 
 export function applySunGlobals(sun) {

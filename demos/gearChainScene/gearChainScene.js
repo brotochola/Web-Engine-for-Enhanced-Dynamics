@@ -122,7 +122,6 @@ export class GearChainScene extends Scene {
     const cx = WORLD_W * 0.5;
     const cy = WORLD_H * 0.5;
     Camera.setFree(true, { panSpeed: 12 });
-    Camera.setFreeTarget(cx, cy);
     Camera.centerOn(cx, cy);
     Camera.setZoom(1);
   }

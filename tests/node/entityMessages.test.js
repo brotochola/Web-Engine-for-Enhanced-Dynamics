@@ -211,7 +211,6 @@ test('the logic worker delivers the ring, then the sends, before its ticks; drop
   w.tickAllTypes = [];
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
-  w._latchDisplayPose = () => {};
   w._drainSpawnCommandRing = () => {};
   w.processListUpdates = () => {};
   w.sendListUpdatesToLogic0 = () => {};

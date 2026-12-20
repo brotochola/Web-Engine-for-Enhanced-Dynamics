@@ -10,8 +10,6 @@ export class MachineBox extends GameObject {
   static serializable = true;
   static components = [RigidBody, Collider, SpriteRenderer];
 
-
-
   onSpawned(spawnConfig = {}) {
 
     this.spriteRenderer.anchorX = 0.5;
@@ -20,8 +18,6 @@ export class MachineBox extends GameObject {
     const ghost = !!spawnConfig.ghost;
     const size = spawnConfig.size ?? CELL;
 
-    this.x = spawnConfig.x ?? this.x;
-    this.y = spawnConfig.y ?? this.y;
     this.rotation = 0;
 
     this.collider.shapeType = ShapeType.Box;

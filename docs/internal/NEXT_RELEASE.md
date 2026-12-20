@@ -3,9 +3,113 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.22.0):
+In the next release (since v0.23.0):
 
 - Nothing yet.
+
+In v0.23.0 (since v0.22.0):
+
+**In short.** Every frame is drawn from one logic frame, whole, and the camera follows what is drawn in one call: an
+entity, its children and the camera following it hold still against each other, with a body, without one or without
+physics, and an input reaches the screen as fast as before. A game can ask physics without waiting for it: an entity's
+`...NextFrame` query is answered in its `onPhysicsQuery` the next frame, and `Grid.queryAABB` and `Grid.overlapCircle`
+answer a box or a circle from the spatial grid on the calling thread. `Ray` and the grid give Box2D's answers on the
+same bodies. At 595 000 bunnies on a GTX 1650 the renderer's own work a frame went from about 12.6 to 8 ms, and on
+WebGPU bunnyMark draws 60 frames a second instead of 49. Decorations, lights and particle trails are drawn where their
+sprite is, and compound bodies keep their settings.
+
+- **The camera follows what is drawn, in one call.** `Camera.followEntity(index, smoothing, lookAheadSec = 0)` and
+  `Camera.follow(x, y, smoothing)` start a follow that lasts until another follow, a position set or
+  `clearFollowTarget()`: call them once (in `onSpawned`) or every tick, the same.
+  - The view eases toward where the entity is drawn, with a body, without one, and without physics.
+  - `smoothing` is the share of the way closed in a 60 Hz frame (1 locks), the same share a second at any refresh rate.
+  - A new follow starts on its target, then eases.
+  - The getters (`x`, `y`, the edges and centre) and the screen helpers (`worldToScreen`, `screenToWorld`,
+    `isOnScreen`, `getViewportBounds`) read the camera on the screen, on every thread.
+  - A position set (`x`, `y`, `centerOn`, `setPosition`) ends a follow; `setZoom` keeps the centre and the follow.
+  - A follow of an entity ends when the entity despawns, the view staying where it is drawn.
+- **Each frame is drawn from one logic frame, whole** (N-701). Pre-render draws the logic frame of the vsync before:
+  every pose, every child and the camera from the same tick, so a camera following an entity without a body and the
+  entity hold still against each other. An input reaches the screen as fast as before (Predator 35.6 → 35.3 ms,
+  parentFollowScene without physics 33.6 → 33.5 ms). The copy logic makes of each frame takes 20 µs in Predator.
+- **Children are placed by logic, with physics or without** (N-711, N-700). A `transform.parent` child is posed right
+  after logic's ticks, in the same frame as its parent: a scene without physics places its children too. The walk is
+  WebAssembly, four children at a time in SIMD: 4 000 children take 19 µs a frame (70 in JavaScript), 25 µs when they
+  turn (126).
+- **Fixed: a body moved by its setters jumped** (N-712). `this.x = …` or `this.rotation = …` on an entity with a
+  RigidBody was overwritten by physics with the pose of the step before: the body jumped 0, 4 or 8 px a frame. Physics
+  keeps its own copy of each body's pose (16 bytes a body), a resting body keeps its pose bit for bit, and Predator's
+  physics step got 4.5 % cheaper (2.43 → 2.32 ms).
+- **A new demo, the APC** (`demos/apcScene`): a hull driven by `this.x` and `this.rotation`, its turret a child aiming
+  at the mouse, the camera following it.
+- **Physics queries answered the next frame, with no wait.** `Box2d.queryAABBNextFrame`, `overlapCircleNextFrame`,
+  `castRayClosestNextFrame`, `castRayAllNextFrame`, `LiquidFun.queryAABBNextFrame` and `rayCastNextFrame` take the
+  asking entity, a number of the game's own and the sync form's arguments, and return at once. The answer comes to the
+  entity's `onPhysicsQuery(requestId, count, hits)` on the same logic worker, before the next frame's ticks (two frames
+  when physics' step outlasts one). Nothing is allocated.
+  - `physics.queryRingCapacity` is how many a logic worker may ask a frame: `'auto'` gives 1024 when a type defines
+    `onPhysicsQuery` (about 540 KB a logic worker), none otherwise. A call past it returns false.
+  - 48 LiquidFun queries a tick: logic waited 6.5-7.1 ms a frame with the sync forms, 0.1 ms with these. 1 536 Box2D
+    ray casts a tick: logic's step 6.7-7.1 → 0.3 ms, physics' own time 4.2 → 2.7 ms.
+  - A sync query beside the same worker's unanswered `...Async` call of it throws and names the forms that share its
+    slot. It waited forever.
+- **Box and circle queries on the spatial grid** (`Grid.queryAABB`, `Grid.overlapCircle`), in `Box2d.queryAABB`'s form
+  (an `Int32Array` the caller keeps, a count back), on the calling thread, waiting for no worker. Each collider is
+  tested by its shape: over 10 000 test queries none differ from Box2D's answer. At 256 box queries a tick logic takes
+  1.29 ms a frame, against 12.6-13.3 ms with Box2D's sync query. The grid is one or two frames behind physics.
+  `Ray.hitNormal(hit)` gives the surface's normal at a `castWithInfo` hit, as Box2D does, when asked (in every cast it
+  cost `castWithInfo` 16 to 24 %).
+- **`Ray` and the grid answer as Box2D does.**
+  - Each takes a last `category` (default 1, layer 0): a target whose `Collider.collisionMask` leaves out the query's
+    layers is passed over. 340 of 1 500 test rays disagreed with Box2D before, none now.
+  - A shape that holds the ray's start is passed over by the closest casts (a shooter in a bush sees past the bush);
+    `castAll` lists it at distance 0. A surface exactly at the ray's end is hit. Bodies outside the world rectangle are
+    found. A polygon's skin (`Collider.radius`) is met where Box2D meets it.
+  - A mask of 0 finds nothing everywhere: `Box2d`'s queries with `maskBits: 0` found every layer.
+  - 12 288 rays a tick read the ray stress scene's logic worker the same (+0.4 %); `hasLineOfSight` alone is about 4 %
+    slower in its kernel, as it walks on to the ray's end.
+- **Fixed: compound and re-shaped bodies lost their Collider's settings.** Every shape takes its Collider's filter,
+  trigger flag, friction and restitution, a compound's pieces and a re-made shape included. A re-shaped wall hit layers
+  its filter left out (it pushed a crate 0.9 to 1.4 px in 20 steps), a compound trigger was solid, and a compound's
+  pieces had Box2D's friction of 0.6, not `Collider.friction` (default 0). Physics is no slower in three scenes.
+- **bunnyMark's renderer does about a third less work.** At 595 000 bunnies on the GTX 1650 (WebGL unless said) the
+  limit was Pixi's own CPU work. Four changes, each measured alone:
+  - The sprite pack takes four rows at a time with SIMD: the pack 75 % shorter, Pixi 12.56 → 10.99 ms (-13.5 %);
+    `DirectionalSprite` at 200 000, -19.5 %.
+  - Only the pose blocks that changed are sent: Pixi -12.9 %; on WebGPU 15.5 → 12.1 ms, 49 → 60 frames a second.
+  - The opaque pass's rows are built, copied and sent only when they change: with a still camera Pixi 11.2 → 7.4 ms
+    (-30 %), 9.8 → 7.7 ms on WebGPU. Their copy fits the memory sized for it: another -4.1 %.
+  - 5.3 MB go to the GPU a frame instead of 15; every picture is the same to the pixel on both GPUs. LPC and Adobe
+    characters get the pose blocks. With a camera that moves, the roaming bunnyMark measured within its noise.
+- **Things attached to a sprite are drawn where the sprite is.** Logic writes the next frame while this one is drawn,
+  and some parts read the newer pose. Filmed at 1 200 px/s (a frame is 20 px), GTX 1650:
+  - An attached decoration was a frame off in 19 frames of six seconds (26 on the Radeon): none now.
+  - A light's halo is in place in 357 of 359 frames (193 before); its pool of light sat 17 px ahead, 0.2 px now.
+  - A `follow` trail's newest dot is in place in 293 of 360 frames (124 before), never ahead. A frame's particles step
+    with the logic frame its sprites come from: at `sceneFixedFps` 30 on a 60 Hz screen they hold as the sprites do.
+  - A reused slot is not drawn for one frame where its last owner stood.
+- **WebGPU's first landing burst drops no frame.** The first `stayOnTheFloor` landing lost about 20 frames on both GPUs:
+  five pipelines were made at first use and an 18 MB buffer was copied whole. The pipelines are built at load and the
+  buffer sends only what was written: none lost, the worst frame 58-73 → 11-16 ms on the GTX 1650.
+- **A cold load draws sooner.** The atlas pages reach the renderer before the cache's PNGs are encoded: the first
+  frame comes 181 ms sooner in LightBench (-4.3 %), 293 ms in Buenos Aires (-3.9 %). LightBench's atlas bake is 16 to
+  20 % shorter.
+- **The decal stamp queue holds 65 536 stamps between two frames** (8 192 before): past the renderer's own edge, 34 000
+  `Decal.stamp` a tick at 60 frames a second on the GTX 1650. It takes 2.9 MB of shared memory with decals on (360 KB
+  before).
+- **Fixed in the shaders.** Odd whole numbers past 2^23 read one high: an entity with `shadowCaster.selfShadow = false`
+  and an odd id had its own shadow painted on it (19 % of a stress scene's light texels, all brighter now), and odd
+  face heights, normals and decoration feet sat a fraction of a px off. An LPC or Adobe character turned into a plain
+  sprite cast texture 0's frame as its shadow for two frames.
+- **Smaller fixes.** Past the 2 GB Box2D and the engine share, the boot names the sum and the settings to lower. A
+  thread waiting on a held lock spins 2 048 turns, then sleeps (six waiting 300 ms burned 1 875 ms of CPU).
+  Predator's rare warning about a missing animation was a slot read while reused: it warns only for a pair really
+  missing.
+- **The physics worker is a module worker**, Box2D's glue an ES module. Physics' step within 1 % in four scenes; from
+  source Box2D is ready about 80 ms later on a cold visit, and the first frame moved +34 ms, inside the noise.
+- **For the engine's own work:** the sprite batch split into modules, shader tests that run the shaders on the CPU,
+  kernel tables and particle-shader numbers written once, new stress scenes and load knobs mapping where 37 scenes
+  break, the Buenos Aires demo up to 100 000 people (`?people=`, `?view=`), and the WebGPU demos drawn on CI.
 
 In v0.22.0 (since v0.21.0):
 

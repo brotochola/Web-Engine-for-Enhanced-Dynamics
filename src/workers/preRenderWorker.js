@@ -6,7 +6,7 @@ import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
-import { Transform as TransformImport, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_DRAW_FRAME } from '../components/transform.js';
+import { Transform as TransformImport, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_DRAW_FRAME, LINK_LIVES_ENDED } from '../components/transform.js';
 import { entityIdNone } from '../util/entityIdWidth.js';
 import { RigidBody as RigidBodyImport } from '../components/rigidBody.js';
 import { Collider as ColliderImport } from '../components/collider.js';
@@ -20,7 +20,7 @@ import { FlashComponent as FlashComponentImport } from '../components/flashCompo
 import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
 import { gbufWanted } from '../render/gbufWord.js';
-import { Camera } from '../core/camera.js';
+import { Camera, FOLLOW_INPUT, FOLLOW_INPUT_LENGTH } from '../core/camera.js';
 import { Sun } from '../core/sun.js';
 import { Query as QueryImport } from '../core/query.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
@@ -101,7 +101,27 @@ import { bindMeshPoseList, MESH_POSE_FLOATS, writeMeshPoseList } from '../util/m
 import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
-import { POSE_SYNC, poseSlotOf, poseStampWord } from '../util/poseSlots.js';
+import {
+    FRAME_GAP,
+    POSE_SLOTS,
+    POSE_SYNC,
+    newFrameGap,
+    noteFrameStart,
+    pickFrameByTime,
+    poseSlotOf,
+    poseStampWord,
+    poseTimeOf,
+} from '../util/poseSlots.js';
+import { TIME_ORIGIN } from '../util/frameClock.js';
+import { STAMP_LOGIC } from '../util/latencyStamp.js';
+import {
+    bindCapture,
+    captureSlotOf,
+    dropGoneEntities,
+    holdCapture,
+    livesEndedSince,
+    releaseCapture,
+} from '../util/logicCapture.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
@@ -423,8 +443,12 @@ class PreRenderWorker extends AbstractWorker {
         this._frameCameraX = 0;
         this._frameCameraY = 0;
         this._frameCameraRot = 0;
-        /** Camera.resolveDrawnCamera scratch. */
-        this._drawnCam = { zoom: 1, x: 0, y: 0, rotation: 0 };
+        /** The camera this frame draws, before shake (Camera.stepDrawnCamera): [zoom, x, y, rotation]. */
+        this._drawnCam = Float64Array.of(1, 0, 0, 0);
+        /** The followed entity as this frame draws it, for the camera's follow (camera.js FOLLOW_INPUT). */
+        this._cameraFollow = new Float64Array(FOLLOW_INPUT_LENGTH);
+        /** The followed entity's drawn pose ([x, y, rotC, rotS], _displayPose). */
+        this._cameraPose = Float64Array.of(0, 0, 1, 0);
 
         // Entity texture lookup buffer
         this.entityLastTextureId = null;
@@ -463,7 +487,7 @@ class PreRenderWorker extends AbstractWorker {
 
         // Physics pose publish latch (mirror renderQueueSync)
         this._rbActive = null;
-        // DX-PARENT: the children physics publishes (Transform.childList), composed each frame from their parent's
+        // DX-PARENT: the children logic publishes (Transform.childList; N-711), composed each frame from their parent's
         // drawn pose (_composeChildren): 1 where _displayPose gives that pose (sized at init), and, made with the first
         // child, [x, y, rotC, rotS] per entity, [localRotation, its cos, its sin] per entity, and this frame's children.
         this._childMark = new Uint8Array(0);
@@ -473,6 +497,10 @@ class PreRenderWorker extends AbstractWorker {
         this._childMarkedCount = 0;
         // The parent's drawn pose while a child is composed.
         this._childParentPose = Float64Array.of(0, 0, 1, 0);
+        // N-700: the parent's pose as its row was collected ([x, y, rotC, rotS, z], _drawnPose), and the child's composed
+        // from it, while _placeChildren moves a child's row to where its parent was drawn.
+        this._childRowParent = Float64Array.of(0, 0, 1, 0, 0);
+        this._childRowPose = Float64Array.of(0, 0, 1, 0);
 
         // Pose smoothing (preRender.interpolation) - self-measured physics-step
         // timing, no cross-worker config needed. Computed once per tick in
@@ -486,6 +514,27 @@ class PreRenderWorker extends AbstractWorker {
         this._poseLastChangeWallClock = 0;
         this._poseMeasuredIntervalMs = 0;
         this._poseAlpha = 1; // interpolate: 0..1 progress toward the latched frame
+        // N-701: the pose frame _pickPose took last (0: none), and the gap between this worker's frames (poseSlots.js
+        // newFrameGap: its last frame start, performance.now(), and half the smoothed gap, which both picks take).
+        this._pickedPose = 0;
+        this._pickGap = newFrameGap();
+        // N-701: the logic frames' capture (logicCapture.js; null without the collect's regions), the frame this frame
+        // draws from it (0: none, Transform's live columns), whether Transform's columns point at its slot, the live
+        // columns they point at otherwise, and the held frame's camera words, input stamp (E-197) and simulation clock.
+        this._capture = null;
+        this._heldFrame = 0;
+        this._captureBound = false;
+        this._liveX = new Float32Array(0);
+        this._liveY = new Float32Array(0);
+        this._liveRotC = new Float32Array(0);
+        this._liveRotS = new Float32Array(0);
+        this._liveZ = new Float32Array(0);
+        this._liveActive = new Uint8Array(0);
+        this._captureCamera = new Float32Array(0);
+        this._captureStamp = 0;
+        this._captureSim = NaN;
+        /** The static scenery counter as the held frame's copy began (the static grid is binned from that frame). */
+        this._captureStaticGen = 0;
 
         // Texture metadata
         this.animationFrameStart = null;
@@ -889,6 +938,11 @@ class PreRenderWorker extends AbstractWorker {
             // W4b: the sprite collect runs only in preRenderCollect.wasm, on Transform, its pose and Collider in the
             // memory (the scene lays them out whenever the emit reads sprites or glows).
             this._collectWasm = collectBound;
+            // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
+            this._capture = collectLayout
+                ? bindCapture(data.renderQueueMemory.buffer, collectLayout.logicPoseHeaderByte | 0, collectLayout.logicPoseBytes,
+                    collectLayout.entities | 0)
+                : null;
             // W4c: in the memory, where the emit kernel's persist path reads them.
             const persistRows = emitLayout.persistRows === maxItems ? maxItems : 0;
             const persistView = (Type, byte, b) => (persistRows
@@ -1126,17 +1180,22 @@ class PreRenderWorker extends AbstractWorker {
      */
     latchPhysicsPose() {
         this._latchPose();
-        this._composeChildren();
         if (this.renderQueuePoseReady) this.renderQueuePoseReady[0] = this._poseReadyFrame;
-        // E-197: this queue shows the newer of the input logic has acted on (bodiless entities, read live) and the one
-        // the latched pose was stepped with.
-        if (this.renderQueueStamp && this._latency !== null) {
-            const sync = this.poseSync;
-            const ready = this._poseReadyFrame;
-            const pose = sync && sync.length > POSE_SYNC.STAMP_5 && ready > 0 ? sync[poseStampWord(poseSlotOf(ready))] : 0;
-            const logic = Atomics.load(this._latency.i32, 3);
-            this.renderQueueStamp[0] = pose > logic ? pose : logic;
-        }
+    }
+
+    /**
+     * E-197: this queue shows the newer of the input logic acted on in the frame drawn (body-less entities) and the one
+     * the latched pose was stepped with. After _latchCapture: a held logic frame's own stamp (logicCapture.js), the
+     * live word (STAMP_LOGIC) only when the live columns are drawn; the live word is logic's newest frame, a frame newer
+     * than the one held, so the lag read short by about a frame.
+     */
+    _stampQueue() {
+        if (!this.renderQueueStamp || this._latency === null) return;
+        const sync = this.poseSync;
+        const ready = this._poseReadyFrame;
+        const pose = sync && sync.length > POSE_SYNC.STAMP_5 && ready > 0 ? sync[poseStampWord(poseSlotOf(ready))] : 0;
+        const logic = this._heldFrame !== 0 ? this._captureStamp : Atomics.load(this._latency.i32, STAMP_LOGIC);
+        this.renderQueueStamp[0] = pose > logic ? pose : logic;
     }
 
     pixiIsMoreThanOneFrameBehind() {
@@ -1154,14 +1213,25 @@ class PreRenderWorker extends AbstractWorker {
         this._setWriteBuffer(writeBufferIndex);
     }
 
+    /**
+     * The camera this frame draws: the one place a follow eases (Camera.stepDrawnCamera), once a drawn frame, over the
+     * frame's simulation ms, toward where the followed entity is drawn this frame (_followedPose), so the camera and the
+     * entity come from the same frame (N-701), then the shake.
+     * @param {number} [simMs]
+     */
     latchCamera(simMs = 0) {
         if (!this.cameraData) return;
-        const cam = Camera.resolveDrawnCamera(this._poseX, this._poseY, this._drawnCam);
+        // N-701: the camera words of the logic frame drawn (its zoom is never 0: a capture with no camera has none).
+        const held = this._heldFrame !== 0 && this._captureCamera[0] > 0;
+        const followed = Camera.readDrawnWords(held ? this._captureCamera : Camera._data);
+        this._cameraFollow[FOLLOW_INPUT.ACTIVE] = 0;
+        if (followed >= 0) this._followedPose(followed, held);
+        const cam = Camera.stepDrawnCamera(simMs, this._cameraFollow, this._drawnCam);
         const shake = Camera.advanceShake(simMs);
-        this._frameCameraZoom = cam.zoom;
-        this._frameCameraX = cam.x + shake.x;
-        this._frameCameraY = cam.y + shake.y;
-        this._frameCameraRot = cam.rotation;
+        this._frameCameraZoom = cam[0];
+        this._frameCameraX = cam[1] + shake.x;
+        this._frameCameraY = cam[2] + shake.y;
+        this._frameCameraRot = cam[3];
         if (this.renderQueueCamera) {
             this.renderQueueCamera[0] = this._frameCameraZoom;
             this.renderQueueCamera[1] = this._frameCameraX;
@@ -1170,6 +1240,34 @@ class PreRenderWorker extends AbstractWorker {
                 this.renderQueueCamera[3] = this._frameCameraRot || 0;
             }
         }
+    }
+
+    /**
+     * The followed entity as this frame draws it, into _cameraFollow: its drawn pose (_displayPose: a body's latched
+     * pose, a child's composed one, else the logic frame's), a body's velocity, and the clock of the logic frame drawn
+     * (NaN without one). Nothing when the entity is not in the frame.
+     * @param {number} e
+     * @param {boolean} held whether a logic frame is held (_latchCapture)
+     */
+    _followedPose(e, held) {
+        const active = Transform.active;
+        if (e >= active.length || active[e] !== 1) return;
+        const follow = this._cameraFollow;
+        const pose = this._cameraPose;
+        this._displayPose(e, pose);
+        follow[FOLLOW_INPUT.ACTIVE] = 1;
+        follow[FOLLOW_INPUT.X] = pose[0];
+        follow[FOLLOW_INPUT.Y] = pose[1];
+        const vx = RigidBody.vx;
+        const rb = this._rbActive;
+        if (vx && rb && rb[e]) {
+            follow[FOLLOW_INPUT.VX] = vx[e];
+            follow[FOLLOW_INPUT.VY] = RigidBody.vy[e];
+            follow[FOLLOW_INPUT.HAS_VELOCITY] = 1;
+        } else {
+            follow[FOLLOW_INPUT.HAS_VELOCITY] = 0;
+        }
+        follow[FOLLOW_INPUT.TIME] = held ? this._captureSim : NaN;
     }
 
     resetFrameCounters() {
@@ -1226,6 +1324,11 @@ class PreRenderWorker extends AbstractWorker {
     _writeParticleClock() {
         const out = this.renderQueueParticleClock;
         if (out.length === 0) return;
+        // N-701: the logic frame drawn is the held capture's, whose clock it carries.
+        if (this._heldFrame !== 0) {
+            out[0] = this._captureSim;
+            return;
+        }
         const latency = this._latency;
         if (latency === null || latency.logicDone.length === 0) {
             out[0] = NaN;
@@ -1262,6 +1365,9 @@ class PreRenderWorker extends AbstractWorker {
         }
         this.selectWriteBuffers();
         this.latchPhysicsPose();
+        this._latchCapture();
+        this._stampQueue();
+        this._composeChildren();
         this.latchCamera(deltaTime);
         this.resetFrameCounters();
         // DX-GPUANIM: the clock time this frame's sprite frames are taken at (one read; every emit of the frame shares it).
@@ -1307,6 +1413,7 @@ class PreRenderWorker extends AbstractWorker {
         this.packSpriteAndShadowQueues();
 
         this.publishFrame();
+        this._releaseCapture();
     }
 
     _applyMainColumns(views) {
@@ -1483,10 +1590,13 @@ class PreRenderWorker extends AbstractWorker {
         }
         if (!LightEmitter.active || !this._queryLightEmitter || Query.queryPublishedFrame(this._queryLightEmitter) === -1) return;
         const lights = Query.queryActiveEntities(this._queryLightEmitter);
+        // N-701: the drawn frame's (a light spawned since logic captured it has no height in it yet).
+        const entityActive = Transform.active;
         for (let i = 0; i < lights.length; i++) {
             const id = lights[i];
+            if (!LightEmitter.active[id] || entityActive[id] !== 1 || !LightEmitter.castShadows[id]) continue;
             const height = LightEmitter.elevation[id] + z[id];
-            if (!LightEmitter.active[id] || !LightEmitter.castShadows[id] || !(height > 0)) continue;
+            if (!(height > 0)) continue;
             const range = LightEmitter.shadowRange[id];
             const radius = LightEmitter.radius[id];
             const reach = range > 0 && range < radius ? range : radius;
@@ -1634,6 +1744,8 @@ class PreRenderWorker extends AbstractWorker {
         this._renderableCount = res[0];
         if (res[2]) this._collectorFull();
         this.visibleEntitiesCount += visible + res[1];
+        // N-700: before the halos, which stand where their entity's row is.
+        if (this._childMarkedCount !== 0) this._placeChildren();
         this._collectEntityGlow(Transform.x, Transform.y, zoom, cb.cameraOffsetX,
             cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY);
     }
@@ -1644,12 +1756,13 @@ class PreRenderWorker extends AbstractWorker {
      * farthest a static entity in the air casts), in entity order, in this._staticGrid.list. Returns its length, or -1
      * when the collect walks the list as given (no static types, the cull off, or no published list). The grid is binned
      * again when the static counter moved; the counter is read after the list, so a static entity the list holds was
-     * binned.
+     * binned. With a logic frame held (N-701) the counter is that frame's, as its copy began: the grid is binned from the
+     * held frame's columns, so a static entity spawned or moved in a later logic frame is binned when that frame is drawn.
      */
     _staticSceneryWalk(spriteEntities, cb) {
         const grid = this._staticGrid;
         if (!grid.enabled || this.skipCull || !cb || !spriteEntities || spriteEntities.length === 0) return -1;
-        const gen = staticSceneryGen();
+        const gen = this._captureBound ? this._captureStaticGen : staticSceneryGen();
         if (gen !== grid.builtGen) {
             grid.build(gen, this.config?.worldWidth || 0, this.config?.worldHeight || 0, Transform.active,
                 Transform.x, Transform.y, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH, SpriteRenderer.anchorX,
@@ -1721,9 +1834,11 @@ class PreRenderWorker extends AbstractWorker {
                 // DX-WORLD3D 1d: a halo is drawn its entity's z x heightScaleY higher (the emit's z, the keyed lift).
                 const glowZ = Transform.z;
                 const glowLift = cameraHeightScaleY(this.config);
+                // N-701: the drawn frame's (a light spawned since logic captured it has no pose in it yet).
+                const glowEntityActive = Transform.active;
                 for (let li = 0; li < lights.length; li++) {
                     const i = lights[li];
-                    if (!leActive[i] || !leGlow[i] || !(leRadius[i] > 0)) continue;
+                    if (!leActive[i] || !glowEntityActive[i] || !leGlow[i] || !(leRadius[i] > 0)) continue;
                     if (!skipCull) {
                         const ox = glowOffsetX[i];
                         const oy = glowOffsetY[i];
@@ -1994,10 +2109,12 @@ class PreRenderWorker extends AbstractWorker {
         const entity = list.entity;
         const poses = list.pose;
         const pose = this._drawnPoseOut;
+        // N-701: the drawn frame's (a light spawned since logic captured it has no pose in it yet).
+        const entityActive = Transform.active;
         let k = 0;
         for (let li = 0; li < lights.length && k < cap; li++) {
             const e = lights[li];
-            if (!active[e]) continue;
+            if (!active[e] || !entityActive[e]) continue;
             this._drawnPose(e, pose);
             entity[k] = e;
             const o = k * MESH_POSE_FLOATS;
@@ -2313,10 +2430,87 @@ class PreRenderWorker extends AbstractWorker {
      * Latch latest published physics pose buffer. Consume like pixi (store consumedFrame).
      */
     _latchPose() {
-        super._latchPose(true);
+        super._latchPose(true, this._pickPose());
         this._rbActive = RigidBody.active;
         this._updatePoseTiming();
         this._latchLiquidFunPrevPose();
+    }
+
+    /**
+     * N-701: the pose frame this frame draws, the newest whose step began half a frame or more before this frame did
+     * (poseSlots.js pickFrameByTime): the step of the vsync before, whether or not physics ended this vsync's first. Undefined
+     * (_latchPose takes the newest) under preRender.interpolation, whose blend times the newest publish, or with no
+     * frame times (a lockstep step stamps none: the newest is taken). Half a frame is half the gap between this worker's
+     * frames (at most a 60 Hz frame's), measured. Its start is its vsync's (frameVsyncStart), which physics stamps its
+     * steps with too: when each worker woke differs by its wake-up.
+     */
+    _pickPose() {
+        const start = this.frameVsyncStart();
+        const gap = this._pickGap;
+        noteFrameStart(gap, start);
+        const sync = this.poseSync;
+        if (sync === null || this.interpolatePhysicsPose || sync.length <= POSE_SYNC.TIME_5) return undefined;
+        const ready = Atomics.load(sync, POSE_SYNC.READY);
+        if (!(ready > 0)) return undefined;
+        const limit = poseTimeOf(TIME_ORIGIN + start - gap[FRAME_GAP.HALF]);
+        const picked = pickFrameByTime(sync, ready, this._pickedPose, limit, POSE_SYNC.TIME_0, POSE_SLOTS);
+        this._pickedPose = picked;
+        return picked;
+    }
+
+    /**
+     * N-701: the logic frame this frame draws (logicCapture.js holdCapture): the newest whose logic began half a frame or
+     * more before this frame's vsync, the one of the vsync before, held. Transform's x, y, rotC, rotS, z and active point
+     * at its copy until _releaseCapture, so the collect kernel, the lights, the parents' writer and the camera's follow
+     * read that frame whichever logic frame ended meanwhile, with the entities gone since dropped. Transform's live
+     * columns before the first capture, without the collect's memory, and while logic is paused (an editor's moves show).
+     */
+    _latchCapture() {
+        const capture = this._capture;
+        if (capture === null) return;
+        if (this._captureBound) this._releaseCapture(); // a frame that threw before its release
+        // Half a frame as _pickPose noted it this frame: update() latches physics' pose (_latchPose, which picks) first.
+        const limit = poseTimeOf(TIME_ORIGIN + this.frameVsyncStart() - this._pickGap[FRAME_GAP.HALF]);
+        const f = holdCapture(capture, limit, this._heldFrame);
+        this._heldFrame = f;
+        if (f === 0) return;
+        const slot = capture.slots[captureSlotOf(f)];
+        this._liveX = Transform.x;
+        this._liveY = Transform.y;
+        this._liveRotC = Transform.rotC;
+        this._liveRotS = Transform.rotS;
+        this._liveZ = Transform.z;
+        this._liveActive = Transform.active;
+        this._captureBound = true;
+        if (livesEndedSince(capture, f, Atomics.load(Transform.links, LINK_LIVES_ENDED))) {
+            dropGoneEntities(slot, this._liveActive, Transform.life);
+        }
+        Transform.x = slot.x;
+        Transform.y = slot.y;
+        Transform.rotC = slot.rotC;
+        Transform.rotS = slot.rotS;
+        Transform.z = slot.z;
+        Transform.active = slot.active;
+        this._captureCamera = slot.camera;
+        this._captureStamp = slot.stamp[0];
+        this._captureSim = slot.sim[0];
+        this._captureStaticGen = slot.staticGen[0];
+    }
+
+    /**
+     * N-701: Transform's live columns back, after a frame _latchCapture pointed them at a logic frame's copy, and the
+     * slot logic's again.
+     */
+    _releaseCapture() {
+        if (!this._captureBound) return;
+        releaseCapture(this._capture);
+        Transform.x = this._liveX;
+        Transform.y = this._liveY;
+        Transform.rotC = this._liveRotC;
+        Transform.rotS = this._liveRotS;
+        Transform.z = this._liveZ;
+        Transform.active = this._liveActive;
+        this._captureBound = false;
     }
 
     /**
@@ -2494,11 +2688,13 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * DX-PARENT: each child physics publishes (Transform.childList, read under its seqlock) composed from its parent's
-     * drawn pose (_displayPose: the latched pose, interpolated under preRender.interpolation) in a pass of its own, so
-     * _displayPose gives a child that pose rather than its live Transform, which physics composed from the parent's
-     * pose after its step (the same one while the frame chain holds and nothing interpolates). With no link, a word
-     * read. A list physics rewrites meanwhile: the children are drawn at their live pose this frame.
+     * DX-PARENT: each child logic publishes (Transform.childList, read under its seqlock; N-711) composed from its
+     * parent's drawn pose (_displayPose: the latched pose, interpolated under preRender.interpolation) in a pass of its
+     * own, so _displayPose gives a child that pose rather than its live Transform, which logic composed from the
+     * parent's pose at the end of its frame. With no link, a word read. A list logic rewrites meanwhile: the children are
+     * drawn at their live pose this frame. After _latchCapture: with a logic frame held, a child whose parent is drawn
+     * from that frame too (no body, not composed here itself) is left at the pose logic composed in it, which its
+     * local pose of then made (N-701); one under a body, at any depth, still follows its drawn parent.
      */
     _composeChildren() {
         const words = Transform.links;
@@ -2520,6 +2716,9 @@ class PreRenderWorker extends AbstractWorker {
         const list = Transform.childList;
         const parent = Transform.parent;
         const active = Transform.active;
+        // A parent drawn apart from Transform's columns: a body (held), else every parent (live: active, tested first).
+        const rb = this._rbActive;
+        const drawnApart = this._captureBound ? (rb ? rb : mark) : active;
         const localX = Transform.localX;
         const localY = Transform.localY;
         const localRot = Transform.localRotation;
@@ -2535,6 +2734,7 @@ class PreRenderWorker extends AbstractWorker {
             if (!(c >= 0 && c < n)) continue;
             const p = parent[c];
             if (!(p < none) || active[c] !== 1 || active[p] !== 1) continue;
+            if (drawnApart[p] !== 1 && mark[p] !== 1) continue;
             this._displayPose(p, pose);
             const t = c * 3;
             const lr = localRot[c];
@@ -2562,6 +2762,83 @@ class PreRenderWorker extends AbstractWorker {
         if (Atomics.load(words, LINK_LIST_SEQ) === seq) return;
         for (let k = 0; k < m; k++) mark[out[k]] = 0;
         this._childMarkedCount = 0;
+    }
+
+    /**
+     * N-700. Each body-less child _composeChildren marked, its row of the main collector moved to where its parent's row
+     * was collected (_drawnPose; a parent this frame does not draw, its display pose), after the sprite collect. The
+     * collect kernel draws a child at its live Transform, composed elsewhere from the parent's live pose (by physics
+     * after its step until N-711, by logic at the end of its frame since): not the pose the collect read a body-less
+     * parent at, nor the latched or interpolated pose a body is drawn at, so a moving child stood a frame off its parent. In the list's order, a parent before its children:
+     * a grandchild follows its parent's new row. _childPose takes the pose too, for what is drawn with a child later (its
+     * halo, its decorations, an Adobe root). A row it changes clears _collectSame; at rest the two agree to the bit (the
+     * same sums over the same float32 words), so a still frame stays the frame Pixi keeps.
+     */
+    _placeChildren() {
+        const list = this._childMarked;
+        const count = this._childMarkedCount;
+        const parent = Transform.parent;
+        const localX = Transform.localX;
+        const localY = Transform.localY;
+        const localZ = Transform.localZ;
+        const rb = this._rbActive;
+        const turn = this._childTurn;
+        const cp = this._childPose;
+        const from = this._childRowParent;
+        const pose = this._childRowPose;
+        const px = this._collectPx;
+        const py = this._collectPy;
+        const prc = this._collectRotC;
+        const prs = this._collectRotS;
+        const pz = this._collectZ;
+        const rowIndex = this._renderableIndex;
+        const rowType = this._renderableType;
+        const sortY = this._entitySortY;
+        let moved = false;
+        for (let k = 0; k < count; k++) {
+            const c = list[k];
+            // A child given a body since logic published the list is drawn at its body's pose, as _displayPose says.
+            if (rb && rb[c]) continue;
+            this._drawnPose(parent[c], from);
+            const pc = from[2];
+            const ps = from[3];
+            const lx = localX[c];
+            const ly = localY[c];
+            const t = c * 3;
+            const lc = turn[t + 1];
+            const ls = turn[t + 2];
+            const x = from[0] + pc * lx - ps * ly;
+            const y = from[1] + ps * lx + pc * ly;
+            const rc = pc * lc - ps * ls;
+            const rs = ps * lc + pc * ls;
+            const at = c * 4;
+            cp[at] = x;
+            cp[at + 1] = y;
+            cp[at + 2] = rc;
+            cp[at + 3] = rs;
+            const rowOf = this._spriteRowOf;
+            const r = c < rowOf.length ? rowOf[c] : -1;
+            if (r < 0 || r >= this._rowsIndexedTo || rowIndex[r] !== c) continue;
+            const type = rowType[r];
+            if (type !== 0 && type !== 6) continue;
+            const z = from[4] + localZ[c];
+            if (px[r] === Math.fround(x) && py[r] === Math.fround(y) && prc[r] === Math.fround(rc) &&
+                prs[r] === Math.fround(rs) && pz[r] === Math.fround(z)) continue;
+            px[r] = x;
+            py[r] = y;
+            prc[r] = rc;
+            prs[r] = rs;
+            pz[r] = z;
+            moved = true;
+            if (type === 6 || sortY) {
+                pose[0] = x;
+                pose[1] = y;
+                pose[2] = rc;
+                pose[3] = rs;
+                this._storeEntitySortY(type, c, pose, this._renderableY, r);
+            }
+        }
+        if (moved) this._collectSame = false;
     }
 
     /**

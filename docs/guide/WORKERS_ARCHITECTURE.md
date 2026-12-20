@@ -47,9 +47,22 @@ Layout: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md) §1b.
 ## How a Frame Flows
 
 Every worker runs its own loop, woken on the display's refresh (or at its `fixedFps`). Every worker on the frame's
-path has the whole refresh for its own work, and none waits for another inside it: physics steps what the logic
-workers wrote by the time it starts, pre-render draws the newest pose physics published, and the renderer the newest
-queue pre-render published, each up to a refresh earlier. An input takes about two frames to reach the screen (33 to
+path has the whole refresh for its own work, and none waits for another inside it: physics steps with the commands of
+the logic frame of the refresh before, pre-render draws the pose of physics' step of the refresh before, and the
+renderer the newest queue pre-render published, each up to a refresh earlier. Each logic frame starts with a mark in
+physics' command ring stamped with its start, and a step takes the commands past a mark only once that frame began half
+a frame or more before its own: a body moved by its pose setters every tick then moves a tick a step, where it moved
+0, 1 or 2 as the two workers' frames fell. Pre-render picks the pose by when its step began
+(half a frame or more before its own frame), not the newest published: in a light scene physics' step of this refresh
+ends before or after pre-render starts by chance, and the newest drew a step twice or skipped one in a third of the
+frames. What logic moves without a body (an entity with no RigidBody, a child, the camera) pre-render draws the same
+way, from logic's frame of the refresh before: the last logic worker to end a frame copies Transform's pose, life and
+active columns and the camera into one of three slots of the render-queue memory (`src/util/logicCapture.js`), and
+pre-render holds the newest begun half a frame or more before its own while it builds its frame. Read live, those
+columns were this refresh's logic frame or the last one by chance, and the camera, latched first, could come from
+another frame than the entity it follows: the followed entity shook on the screen. A scene whose logic stopped (paused:
+no capture for 200 ms) is drawn from the live columns, so an editor's moves show. Every time these picks compare is the
+frame's vsync (`requestAnimationFrame`'s time, the same in every worker), not when each worker woke. An input takes about two frames to reach the screen (33 to
 39 ms in the scenes measured).
 
 One short wait stays: each logic worker waits for the page's frame, under a millisecond, so it reads the input of this
@@ -268,16 +281,19 @@ publishes.
    complete queue. Otherwise store the frame it begins (`renderQueueSync` word 2) before it writes any of the frame's
    buffers: the lighting worker reads a published queue in place and checks that word to tell when pre-render has
    begun to write over it.
-2. Latch the newest pose physics published, once: every sprite, shadow and attached
-   decoration of the frame is drawn from that snapshot (live `Transform` before physics' first publish). Children of a
-   `transform.parent` link are then composed from their parent's drawn pose. `preRender.interpolation: true` blends the
-   last two physics poses (the display then lags by up to one physics frame; it does not guess ahead).
-3. Latch the drawn camera (`Camera.resolveDrawnCamera`: a follow snapped to the latched pose, plus the shake) and write
-   it beside the queue, so the renderer draws the queue with the camera it was built for.
+2. Latch, once, the pose of physics' step of the refresh before (the newest published whose step began half a frame or
+   more before this frame): every sprite, shadow and attached decoration of the frame is drawn from that snapshot (live
+   `Transform` before physics' first publish). `preRender.interpolation: true` takes the newest and blends the last two
+   physics poses (the display then lags by up to one physics frame; it does not guess ahead).
+3. Step the drawn camera (`Camera.stepDrawnCamera`: a follow eased toward the followed entity's drawn pose, by its
+   smoothing on the time since the last drawn frame), publish it for every thread's getters, add the shake and write it
+   beside the queue, so the renderer draws the queue with the camera it was built for.
 4. Collect what is in view: LiquidFun particles; sprites (culled in WebAssembly against the view plus
    `preRender.cullingRatio`, against the box around the turned view when the camera turns; `preRender.skipCull`
    changes that); Adobe Animate and `.lpc` characters, one row each (the GPU expands their pieces); mesh poses; and
-   the decorations in the misc worker's list.
+   the decorations in the misc worker's list. A body-less child of a `transform.parent` link is drawn where its parent's
+   row was collected this frame, composed from it, not at its own `Transform` (logic wrote that from the parent's pose of
+   another moment, at the end of its frame).
 5. Emit the main queue, in WebAssembly. Each row carries its pose, its look, a `sortKey` for the painter (nothing is
    sorted here) and its shadow terms. A sprite's row carries an animation record (which animation, when it started,
    its rate) instead of a frame: the GPU works the frame out from the scene's clock. Rows go to the queue their

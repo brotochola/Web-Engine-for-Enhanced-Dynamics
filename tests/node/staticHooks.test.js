@@ -56,7 +56,6 @@ async function setup(classes) {
   lw.screenTypes = [];
   lw._drainSpawnCommandRing = () => {};
   lw.processListUpdates = () => {};
-  lw._latchDisplayPose = () => {};
   lw.sendListUpdatesToLogic0 = () => {};
   lw.registeredClasses = classes.map((C, t) => {
     globalThis.self[C.name] = C;

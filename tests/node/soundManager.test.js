@@ -306,7 +306,8 @@ test('an undeclared channel warns once after configure', { concurrency: false },
 test('a sound far outside the camera takes no slot', { concurrency: false }, () => {
   boot();
   globalThis.Camera = {
-    _data: new Float32Array([1, 0, 0]), // zoom 1, the view at 0, 0
+    _data: new Float32Array([1, 0, 0]),
+    _drawnView: () => ({ zoom: 1, x: 0, y: 0, rotation: 0 }), // zoom 1, the view at 0, 0
     canvasWidth: 100,
     canvasHeight: 100,
     worldToScreenInPlace() {}, // screen = world

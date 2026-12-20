@@ -111,7 +111,6 @@ export class ConstraintsTestScene extends Scene {
         const viewHeight = (Camera.canvasHeight || 640) / (Camera.zoom || 1);
         const cy = floorY + 120 - viewHeight / 2;
         Camera.setFree(true, { panSpeed: 10, zoomSensitivity: 0.001 });
-        Camera.setFreeTarget(cx, cy);
         Camera.centerOn(cx, cy);
     }
 

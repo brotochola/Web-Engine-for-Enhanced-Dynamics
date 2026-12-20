@@ -45,17 +45,13 @@ test('deadzone holds a point inside the box and pins an outside point to the edg
   assert.equal(track.y, 200);
 });
 
-test('followEntity deadzone does not ease the camera for a step inside the box', () => {
-  setupCamera();
-  Camera.setDeadzone(80, 60);
-  const beforeX = Camera.x;
-  const beforeY = Camera.y;
-  const aim = Camera._deadzoneAim(410, 296);
-  Camera.follow(aim.x, aim.y, 1, 1);
+test('the follow aims at the view centre it holds for a step inside the deadzone', () => {
+  const aim = Camera._deadzoneAim(410, 296, 400, 300, 80, 60, 0);
   assert.equal(aim.x, 400);
   assert.equal(aim.y, 300);
-  assert.ok(Math.abs(Camera.x - beforeX) < 1e-4);
-  assert.ok(Math.abs(Camera.y - beforeY) < 1e-4);
+  const noBox = Camera._deadzoneAim(410, 296, 400, 300, 0, 0, 0);
+  assert.equal(noBox.x, 410, 'no deadzone: the entity itself');
+  assert.equal(noBox.y, 296);
 });
 
 test('shake decays on sim time and holds during a hitstop step', () => {
@@ -113,19 +109,17 @@ test('a worker that starts after a shake ended does not replay it', () => {
 });
 
 test('deadzone rotates with Camera.rotation into screen space', () => {
-  setupCamera();
-  Camera.setDeadzone(80, 60);
-  Camera.rotation = Math.PI / 2; // 90 deg: screen X is world -Y, screen Y is world +X
+  const rot = Math.PI / 2; // 90 deg: screen X is world -Y, screen Y is world +X
 
   // Delta dx = 0, dy = -70: in screen space viewDx = 70, viewDy = 0.
   // 70 <= halfW (80) and 0 <= halfH (60), so entity is inside view-space deadzone.
-  const inside = Camera._deadzoneAim(400, 230);
+  const inside = Camera._deadzoneAim(400, 230, 400, 300, 80, 60, rot);
   assert.equal(Math.round(inside.x), 400);
   assert.equal(Math.round(inside.y), 300);
 
   // Delta dx = 0, dy = -100: viewDx = 100 (> halfW 80).
   // targetViewDx = 20. Back in world space: cx = 400, cy = 300 - 20 = 280.
-  const outside = Camera._deadzoneAim(400, 200);
+  const outside = Camera._deadzoneAim(400, 200, 400, 300, 80, 60, rot);
   assert.equal(Math.round(outside.x), 400);
   assert.equal(Math.round(outside.y), 280);
 });

@@ -3359,28 +3359,28 @@ export declare class Camera {
   static get isInitialized(): boolean;
 
   /**
-   * zoom, x, y and the edge/center getters read the logic camera (the shared
-   * buffer). With followEntity, x/y ease toward the target while the drawn
-   * camera snaps to its packed pose, so they can trail the screen. For what is
-   * on screen use worldToScreen, screenToWorld, isOnScreen, getViewportBounds.
+   * zoom, x, y and the edge/center getters read the drawn camera, on every thread: the view on the screen (a follow
+   * eased there once a drawn frame, without the shake), or, until a frame has drawn a set made since, the view that set.
+   * The zoom setter clamps to [minZoom, maxZoom] and keeps the view's centre (and a follow); a position set (x, y,
+   * centerOn, setPosition) ends a follow.
    */
   static get zoom(): number;
   static set zoom(value: number);
   static get targetZoom(): number;
   static set targetZoom(value: number);
-  /** Left of the logic camera's unturned view, world pixels. */
+  /** Left of the drawn camera's unturned view, world pixels. */
   static get x(): number;
   static set x(value: number);
-  /** Top of the logic camera's unturned view, world pixels. */
+  /** Top of the drawn camera's unturned view, world pixels. */
   static get y(): number;
   static set y(value: number);
 
-  /** Edges of the logic camera's unturned view; not the screen's edges when turned. */
+  /** Edges of the drawn camera's unturned view; not the screen's edges when turned. */
   static get minX(): number;
   static get maxX(): number;
   static get minY(): number;
   static get maxY(): number;
-  /** Center of the logic view. The view turns about this point. */
+  /** Center of the drawn view. The view turns about this point. */
   static get centerX(): number;
   static get centerY(): number;
 
@@ -3396,7 +3396,7 @@ export declare class Camera {
 
   static setWorldBounds(width: number, height: number): void;
 
-  /** The follow's ease, 0 to 1 (0.1). Each thread has its own: set it where the follow runs. */
+  /** The smoothing follow and followEntity take when given none, 0 to 1 (0.1). Each thread has its own: set it where they are called. */
   static get smoothing(): number;
   static set smoothing(value: number);
 
@@ -3405,16 +3405,27 @@ export declare class Camera {
   static get maxZoom(): number;
   static set maxZoom(value: number);
 
-  static follow(targetX: number, targetY: number, smoothing?: number, dtRatio?: number): void;
   /**
-   * Follow an entity from its published pose plus velocity look-ahead
-   * (lookAheadSec × velocity). The drawn camera snaps to the packed pose.
+   * Follow a point: from now on the view is on it at the first drawn frame, then eases toward it every drawn frame, its
+   * zoom toward targetZoom; call again to move the point. smoothing: the share of the way closed in a 60 Hz frame (0 to 1, 1 locks; default Camera.smoothing),
+   * the same share a second at any frame rate.
    */
-  static followEntity(index: number, lookAheadSec?: number, smoothing?: number, dtRatio?: number): void;
+  static follow(targetX: number, targetY: number, smoothing?: number): void;
+  /**
+   * Follow an entity: from now on the view is on it at the first drawn frame it is in, then eases every drawn frame
+   * toward where the entity is drawn (with a body or
+   * without one, with physics or without), plus lookAheadSec × its velocity (a body's own, else its drawn motion), kept
+   * inside the deadzone, its zoom toward targetZoom. Call it once (in onSpawned) or every tick: the same. It lasts until
+   * another follow, a position set, clearFollowTarget or the entity's despawn (the view stays where it is drawn); while
+   * the entity is not drawn the view holds.
+   * smoothing: as follow's.
+   */
+  static followEntity(index: number, smoothing?: number, lookAheadSec?: number): void;
   /** World-pixel box around the view center; the camera holds while the follow point stays inside. 0 tracks that axis. */
   static setDeadzone(halfWidth: number, halfHeight: number): void;
   /** View punch added when the camera is packed; decays over sim milliseconds. */
   static shake(amplitude: number, durationMs: number): void;
+  /** Zoom now (no ease) about the view's centre, and targetZoom with it; a follow goes on. */
   static setZoom(targetZoom: number): void;
   /** View angle in radians. The view turns about its center. */
   static get rotation(): number;
@@ -3432,9 +3443,13 @@ export declare class Camera {
   static get isFreePanning(): boolean;
   static get freeArrows(): boolean;
   static set freeArrows(value: boolean);
+  /** The followed entity where it is now, or the followed point; null when the camera follows nothing. */
   static getFollowTarget(out?: Partial<CameraFollowTarget> | null): CameraFollowTarget | null;
+  /** Stop following: the view stays where it is drawn. */
   static clearFollowTarget(): void;
+  /** Centre the view on a point now (no ease); ends a follow. */
   static centerOn(targetX: number, targetY: number): void;
+  /** The view's top-left now (no ease); ends a follow. */
   static setPosition(x: number, y: number): void;
   /** isOnScreen, worldToScreen, screenToWorld and getViewportBounds use the drawn camera. */
   static isOnScreen(worldX: number, worldY: number, margin?: number): boolean;
@@ -4687,7 +4702,7 @@ export declare class Transform extends Component {
   static localRotation: Float32Array;
   /**
    * DX-WORLD3D: each entity's height above the floor, px, positive up. A root's is the game's; a child's is its parent's
-   * z plus its localZ, which physics composes after each step (no rotation term).
+   * z plus its localZ, which logic composes at the end of its frame (no rotation term).
    */
   static z: Float32Array;
   /** Each child's height over its parent, px. */
@@ -4703,10 +4718,11 @@ export declare class Transform extends Component {
   /**
    * DX-PARENT / DX-PARENTTREE: the entity this one follows, as its index (`GameObject.get(index)` gives the entity), or
    * null. Set an entity or its index to link it where it is: its local offset is taken from the two poses, and from then
-   * on physics puts it at the parent's position plus that offset, turned by the parent's rotation, every frame. Trees of
+   * on it is at the parent's position plus that offset, turned by the parent's rotation, every frame, with physics or
+   * without. Trees of
    * any depth: a parent may follow another; any live entity may be a parent, with a body or without one (a group, a
    * pivot). The child has no body, or a kinematic one (`isKinematic`, driven by velocity so it pushes what it meets);
-   * a dynamic or static child warns once and does not link (join it with a joint), as does a scene without physics. A
+   * a dynamic or static child warns once and does not link (join it with a joint). A
    * link that would close a loop (an entity under itself) throws. null unlinks it, and it stays where it is. A child's
    * own pose writes (x, y, rotation, setPosition, moveKinematicTo) are ignored with a warning; a despawn takes the whole
    * subtree within a frame.

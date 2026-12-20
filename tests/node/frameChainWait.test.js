@@ -48,7 +48,8 @@ test('pre-render takes the newest pose out without waiting and marks it consumed
   pre.poseBuffers = Array.from({ length: POSE_SLOTS }, slot);
   pre.poseSync = new Int32Array(new SharedArrayBuffer(POSE_SYNC_BYTES));
   Atomics.store(pre.poseSync, 0, 6); // physics published pose 6
-  Atomics.store(pre.poseSync, 1, 5); // and holds pose 7 until 6 is consumed (weedjsPost's posePublishBlocked)
+  Atomics.store(pre.poseSync, 1, 5); // pre-render took 5 (weedjsPost's posePublishBlocked: physics may publish 7, 8)
+  // No step times (a lockstep step stamps none): the newest is taken (posePick.test.js picks by them).
   resetWaitMeter();
   pre._latchPose();
   assert.equal(pre._poseReadyFrame, 6, 'the newest pose latched');
