@@ -24441,7 +24441,8 @@
         "R-2967",
         "R-2968",
         "R-2971",
-        "R-2983"
+        "R-2983",
+        "R-2998"
       ]
     },
     {
@@ -32064,12 +32065,14 @@
     {
       "date": "2026-12-17",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2999"
+      ],
       "result": "",
       "id": "E-678",
       "kind": "speed",
       "area": "memory",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "lpcCrowdScene's edge is memory, not a worker: the engine block the kernels read grows 10.7 KB a character and with Box2D's 128 MB passes the 2 GB wasm32 limit at about 180 000 characters",
       "aliases": [
         "lpc character memory",
@@ -60816,6 +60819,32 @@
       "title": "E-694 parked: the owner keeps the 2 GB shared memory as it is",
       "verdict": "note",
       "text": "The owner, 2026-12-20, told the 2 GB is the engine's own cap (Box2D's Emscripten default and the kernels' 32 768 pages), not Chrome's 4 GB: \"por ahora dejamos el limite de 2gb, asi como esta\". Parked until he reopens it; the plan in the row's next stays for then."
+    },
+    {
+      "id": "R-2998",
+      "date": "2026-12-20",
+      "time": "04:27",
+      "timeFrom": "recorded",
+      "title": "pixi-split kept-hygiene: the Pixi worker split into modules, no worker 3 % worse in four scenes; F2's bunnyMark redo neutral",
+      "verdict": "kept",
+      "text": "pixi-split merged in 15ac2d12: the Pixi worker split into modules (the pack writers, the keyed frames, the layer\nbatches, the batch parts' destroy paths). ABAB vs b4e3657a, 4 pairs each, 2026-12-20 night, --src: bunnyMark 595 000\nNEUTRAL (renderer 6.132 -> 6.132 ms, preRender -0.3 %); keyedPack 385 000 NEUTRAL (renderer under the floor 3.17 ->\n3.14; preRender +1.6 % worse 3/4, a worker the split does not touch); lpcBlast heavy: every worker under the floor,\nrenderer 4.51 -> 4.36, drawn +0.1 % (the load gate tripped only on the random decal stamps, 48.6 vs 99.8, cv 68 %);\nPredator NEUTRAL (presented +0.2 %). No worker 3 % worse: a refactor that stays (plan rule 3). Suites on the merge:\nlint 0, test:node 5200 pass / 0 fail, test:demos 228/228. Same night, F2's bunnyMark 595 000 redo (vs f66752ee, the\nday's run was taken while the owner played): NEUTRAL, renderer +0.9 % and preRender +0.9 %, each worse in 2/4: F2's\nmerge (6da80ddf, R-2983) stands.",
+      "commits": [
+        "15ac2d12"
+      ]
+    },
+    {
+      "id": "R-2999",
+      "date": "2026-12-20",
+      "time": "04:27",
+      "timeFrom": "recorded",
+      "title": "E-678 merged: a piece character is one queue row, its layers size only the instances; ABABs neutral",
+      "verdict": "kept",
+      "text": "Merged in b2d20a62 (branch e678-engine-block): a piece character is one queue row whose layers size only the sprite\ninstances (218982c6), the GPU queue holds no instances where Pixi packs (cf2ebf73), engineBlockSizes.mjs lists the\nblock's regions (f34af6f7, 2bb6d797), lpcCrowdScene up to 400 000 characters (8f09ca47). The port for pixi-split:\nlayerBatches.createEntities(queueRows, instances) (pieceRowsInstances.test.js fails without it: 500 vs 5000). With the\nreleases branch on top (N-704), lpcCrowd ?variety=8 measured 4 905 -> 2 986 B a character (N-704's record); the 10.7 KB\na character of the row's premise is gone. ABAB vs 861c40a7, 4 pairs: keyedPack 385 000 NEUTRAL (preRender +1.5 %,\nrenderer under the floor), lpcCrowd ?variety=8&characters=100000 NEUTRAL (logic -0.4 %, the rest under the floor).\nSuites on the merge: lint 0, test:node 5205 pass / 0 fail, test:demos 228/228. Why in one sentence: the queue counted\nevery layer of every character as a row, so every region by row was as big as the instances. Still open on the same\nroad: N-713 and the GPU queue's rows (branches n713-key-rows, glow-rows, gpuq-rows, gpuq-sprites, waiting to merge).",
+      "commits": [
+        "b2d20a62",
+        "218982c6",
+        "cf2ebf73"
+      ]
     }
   ],
   "leads": [
