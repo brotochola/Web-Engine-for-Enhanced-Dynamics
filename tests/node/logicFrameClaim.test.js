@@ -6,15 +6,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 
-import { LINK_WORDS } from '../../src/components/transformLayout.js';
-import {
-  beginCompose,
-  beginLogicFrame,
-  claimBitOf,
-  endCompose,
-  endLogicFrame,
-  frameStillClaimed,
-} from '../../src/core/logicFrameClaim.js';
+import { LINK_FRAME_CLAIM, LINK_WORDS } from '../../src/components/transformLayout.js';
+import { beginCompose, beginLogicFrame, claimBitOf, endCompose, endLogicFrame } from '../../src/core/logicFrameClaim.js';
+
+/** Whether no worker began a frame since endLogicFrame returned `claimed`: writeCapture's check (logicCapture.js). */
+const frameStillClaimed = (w, claimed) => Atomics.load(w, LINK_FRAME_CLAIM) === claimed;
 
 const words = () => new Int32Array(new SharedArrayBuffer(LINK_WORDS * 4));
 const A = claimBitOf(0);
@@ -81,7 +77,8 @@ test('four logic workers on threads: every claim that still holds after the copy
   const source = `
     const { workerData } = require('node:worker_threads');
     const { claimUrl, shared, result, index, frames } = workerData;
-    import(claimUrl).then(({ beginLogicFrame, endLogicFrame, frameStillClaimed, claimBitOf }) => {
+    import(claimUrl).then(({ beginLogicFrame, endLogicFrame, claimBitOf }) => {
+      const frameStillClaimed = (w, claimed) => Atomics.load(w, ${LINK_FRAME_CLAIM}) === claimed;
       const words = new Int32Array(shared, 0, ${LINK_WORDS});
       const writes = new Int32Array(shared, ${LINK_WORDS * 4}, 1);
       const bit = claimBitOf(index);

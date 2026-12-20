@@ -4397,7 +4397,9 @@ class LogicWorker extends AbstractWorker {
    * N-711, N-701, with more than one logic worker: this worker's frame end (logicFrameClaim.js). The one whose end leaves
    * no logic worker busy poses the children and captures the frame, a capture that holds unless a worker began a frame
    * while it copied; one worker at a time poses them. A worker that sees no pose for COMPOSE_LATE of its frames (every
-   * frame ended with another busy) poses them itself, uncaptured.
+   * frame ended with another busy: workers whose frames overlap for good) poses them and captures the frame itself,
+   * whatever the others are doing, and again at each of its frame ends until another worker poses them: else pre-render
+   * would draw one frame for as long as the overlap lasts.
    */
   _endSharedFrame() {
     const words = Transform.links;
@@ -4419,12 +4421,15 @@ class LogicWorker extends AbstractWorker {
           this._claimWord = words.subarray(LINK_FRAME_CLAIM, LINK_FRAME_CLAIM + 1);
         }
         this._captureFrame(this._claimWord, claimed);
+      } else {
+        this._captureFrame(null, 0);
       }
     } finally {
       endCompose(words, c);
     }
     this._composeSeen = (c + 2) | 0;
-    this._framesUncomposed = 0;
+    // Late, this worker stays late (its next frame end poses and captures too) until another worker's pose shows.
+    this._framesUncomposed = claimed === -1 ? COMPOSE_LATE : 0;
   }
 
   /**

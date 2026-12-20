@@ -397,3 +397,38 @@ test('logic gives the capture its registered classes when it binds the capture\'
     Transform.clearArrays();
   }
 });
+
+test('two logic workers whose frames overlap for good: one captures every frame end once COMPOSE_LATE frames went by', async () => {
+  const { loadWorker, cloneWorker } = await import('../bench/workerHarness.mjs');
+  const { COMPOSE_LATE, beginCompose, beginLogicFrame, claimBitOf, endCompose } = await import('../../src/core/logicFrameClaim.js');
+  const { T, capture } = makeMemory();
+  Object.assign(Transform, { x: T.x, y: T.y, rotC: T.rotC, rotS: T.rotS, z: T.z, life: T.life, active: T.active });
+  Transform.links = new Int32Array(new SharedArrayBuffer(LINK_WORDS * 4));
+  try {
+    const logic = cloneWorker(await loadWorker('logicWorker.js', 'logicWorker'));
+    Object.assign(logic, { _capture: capture, _latency: null, workerIndex: 0, totalLogicWorkers: 2 });
+    logic._injectedDeltaTime = 1; // lockstep frames: no time to pick by
+    // Worker 1 is mid-frame at every frame end of this one (two workers out of phase, each over a vsync).
+    beginLogicFrame(Transform.links, claimBitOf(1));
+    const ready = () => capture.sync[CAPTURE_SYNC.READY];
+    for (let f = 1; f < COMPOSE_LATE; f++) {
+      logicFrame(T, f);
+      logic.afterUpdate();
+      assert.equal(ready(), 0, `frame ${f}: worker 1 busy, its own frame end may still capture`);
+    }
+    for (let f = COMPOSE_LATE; f < COMPOSE_LATE + 4; f++) {
+      logicFrame(T, f);
+      logic.afterUpdate();
+      assert.equal(ready(), f - COMPOSE_LATE + 1, `frame ${f}: late, so captured at this frame end, every one`);
+      assert.equal(capture.slots[captureSlotOf(ready())].x[2], f * 10 + 2, 'this frame\'s poses');
+    }
+    // Worker 1 poses the trees (its frame end found none busy): this worker is not late any more.
+    endCompose(Transform.links, beginCompose(Transform.links));
+    const before = ready();
+    logicFrame(T, 20);
+    logic.afterUpdate();
+    assert.equal(ready(), before, 'another worker posed them: back to waiting COMPOSE_LATE frames');
+  } finally {
+    Transform.clearArrays();
+  }
+});

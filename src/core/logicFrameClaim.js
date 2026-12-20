@@ -10,7 +10,8 @@
  * which named the last worker of a frame by its remainder, did after one skipped vsync, for good).
  *
  * The trees are posed by one worker at a time: LINK_COMPOSE_SEQ is odd while one poses them, and counts the poses in
- * twos. If every worker ends with another busy for COMPOSE_LATE of its frames, it poses the trees anyway, uncaptured.
+ * twos. If every worker ends with another busy for COMPOSE_LATE of its frames, it poses the trees and captures the frame
+ * anyway, at each of its frame ends until another worker poses them (logicWorker.js _endSharedFrame).
  *
  * Imports only the link region's layout: every logic worker and the tests load it as it is.
  */
@@ -47,11 +48,6 @@ export function endLogicFrame(words, bit) {
     const next = v & ~bit;
     if (Atomics.compareExchange(words, LINK_FRAME_CLAIM, v, next) === v) return (next & BUSY) === 0 ? next : -1;
   }
-}
-
-/** Whether no worker began a frame since endLogicFrame returned `claimed`: a capture made meanwhile is whole. */
-export function frameStillClaimed(words, claimed) {
-  return Atomics.load(words, LINK_FRAME_CLAIM) === claimed;
 }
 
 /** This worker poses the trees, if no other is: the count it took (pass it to endCompose), else -1. */
