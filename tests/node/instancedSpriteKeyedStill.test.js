@@ -300,6 +300,26 @@ function draw(s, list, dense = false) {
 
 const identity = (n) => Uint32Array.from({ length: n }, (_, i) => i);
 
+/**
+ * The pose diff's state is what the GPU holds, every float of every block: the held poses, but (E-689) below a block's
+ * _stale the CPU copy, which a moving block taken goes into straight from the queue.
+ */
+function checkHeld(s, label) {
+  const poses = s.batch.poses;
+  const gpu = s.gpu.get(poses.source);
+  const held = new Uint32Array(poses._held.buffer, poses._held.byteOffset, poses._held.length);
+  const copy = poses._rowsU32;
+  const block = poses.block;
+  for (let b = 0; b < POSE_BLOCKS; b++) {
+    const stale = b < POSE_BLOCKS - 1 ? poses._stale[b] : 0;
+    for (let i = 0; i < block; i++) {
+      const at = b * block + i;
+      const mine = i < stale ? copy[at] : held[at];
+      if (mine !== gpu[at]) assert.fail(`${label}: block ${b} float ${i} (${i < stale ? 'the copy' : 'held'}) is not the GPU's`);
+    }
+  }
+}
+
 /** E-687, E-688: the keyed header's POSE word pre-render writes for the queue as it stands (rows [0, count)). */
 function poseWordOf(q) {
   let flat = true;
@@ -445,6 +465,7 @@ for (const webgpu of [false, true]) {
       takeMarks(w, rows);
       const got = draw(s, rows === view ? list : identity(rows.length));
       checkDrawn(s, label);
+      checkHeld(s, label);
       return got;
     };
     frame('frame 1', 0, 0);
@@ -492,6 +513,82 @@ for (const webgpu of [false, true]) {
       got = frame(`pan ${f}`, 1, 1, rows);
     }
     assert.ok(s.batch.poses._moving !== 0, 'the pan\'s blocks move');
+  });
+
+  // E-689: a moving block is taken from the queue straight into the CPU copy, its held block left behind; whatever reads
+  // the held poses next must find what the GPU holds: here poses that go back to where the held block was left, compared
+  // four (five) at once, then a block compared alone with its end rows there.
+  test(`E-689: a block taken into the copy leaves its held poses behind, brought up before a compare (${backend})`, async () => {
+    const s = await setup(webgpu);
+    const w = makeWorld(31);
+    w.rotC.fill(1);
+    w.rotS.fill(0);
+    const view = Array.from({ length: N }, (_, i) => i);
+    const list = identity(N);
+    const frame = (label) => {
+      writeQueue(s, w, view);
+      takeMarks(w, view);
+      const got = draw(s, list);
+      checkDrawn(s, label);
+      checkHeld(s, label);
+      return got;
+    };
+    const move = (dx, dy) => {
+      for (const e of view) {
+        w.x[e] += dx;
+        w.y[e] -= dy;
+      }
+    };
+    const stale = () => [...s.batch.poses._stale];
+    frame('frame 1');
+    move(0.5, 0.25);
+    frame('all move');
+    // The held poses as the four at once left them.
+    const x1 = w.x.slice();
+    const y1 = w.y.slice();
+    for (let f = 0; f < 3; f++) {
+      move(0.5, 0.25);
+      frame(`taken ${f}`);
+    }
+    assert.deepEqual(stale(), [N, N, 0, 0], 'x and y lag in the held poses');
+    w.x.set(x1);
+    w.y.set(y1);
+    w.z[5] = 3;
+    frame('back where the held poses were, one row lifted');
+    assert.deepEqual(stale(), [0, 0, 0, 0], 'brought up for the five at once');
+    w.z[5] = 0;
+    frame('landed');
+    move(0.5, 0.25);
+    frame('moving again');
+    const xHeld = w.x.slice();
+    for (let f = 0; f < 3; f++) {
+      move(0.5, 0.25);
+      frame(`taken again ${f}`);
+    }
+    assert.equal(stale()[0], N);
+    // x stops (y moves on), its first and last rows back where the held block was left: x compared alone.
+    move(0, 0.25);
+    for (const e of [0, 1, 2, 3, N - 4, N - 3, N - 2, N - 1]) w.x[e] = xHeld[e];
+    const got = frame('x stops, its end rows back');
+    assert.equal(s.batch.poses._moving, 0b10, 'y moves, x compared');
+    assert.deepEqual(stale(), [0, N, 0, 0], 'x brought up for its compare');
+    assert.ok(got.poses >= 2, 'x and y up');
+    // Fewer rows taken, then all again: the rows past the fewer keep what the GPU holds.
+    const fewer = view.slice(0, 5001);
+    for (let f = 0; f < 3; f++) {
+      for (const e of fewer) w.y[e] -= 1;
+      writeQueue(s, w, fewer);
+      takeMarks(w, fewer);
+      draw(s, identity(fewer.length));
+      checkDrawn(s, `fewer ${f}`);
+      checkHeld(s, `fewer ${f}`);
+    }
+    move(0, 0.25);
+    frame('all again');
+    move(0, 0);
+    frame('all stop');
+    frame('still');
+    assert.deepEqual(stale(), [0, 0, 0, 0], 'every held block brought up');
   });
 
   test(`churn: past the cost the statics go up densely, and every key holds what a scatter leaves (${backend})`, async () => {
@@ -925,6 +1022,8 @@ for (const webgpu of [false, true]) {
       if (said.batch.keyedCounts.posesBlocks > blocksBefore) blockFrames++;
       assert.deepEqual(got, want, `${label}: what went up`);
       checkDrawn(said, label);
+      checkHeld(said, label);
+      checkHeld(twin, `${label} (the twin)`);
       const a = said.gpu.get(said.batch.poses.source);
       const b = twin.gpu.get(twin.batch.poses.source);
       const at = a.findIndex((x, i) => x !== b[i]);
