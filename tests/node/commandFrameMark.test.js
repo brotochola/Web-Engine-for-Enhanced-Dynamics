@@ -46,8 +46,11 @@ test('a step takes the logic frames that began before its limit, and stops at th
     // The next step (limit 33.3): B is taken, C waits.
     assert.deepEqual(drain(sab, t(33.3)).xs, [8]);
     // No limit (a lockstep frame): everything.
-    assert.deepEqual(drain(sab, 0).xs, [12]);
+    assert.deepEqual(drain(sab, 0), { xs: [12], n: 1 }, 'the count: the command, not the mark before it');
     assert.equal(drain(sab, 0).n, 0, 'the ring is empty');
+    enqueueFrameMark(t(50));
+    enqueueFrameMark(t(66.7));
+    assert.deepEqual(drain(sab, 0), { xs: [], n: 0 }, 'marks alone: no command taken');
   } finally {
     bindCommandRing(null);
   }

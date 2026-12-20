@@ -682,6 +682,7 @@ function enqueueFrameMark(time) {
  * @param {Int32Array|null} [entityLives] Transform.life: a body command of an entity that died since is left out
  * @param {number} [limit] N-701: a poseTimeOf time; the drain stops at the mark of a logic frame that began at it or
  *   after (the mark and what follows wait for the next drain). 0 (or none): every mark is passed.
+ * @returns {number} the commands taken (a frame mark is not one)
  */
 function drainCommandRing(i32, f32, handlers, entityLives, limit) {
   if (!i32 || !f32 || !handlers) return 0;
@@ -847,6 +848,11 @@ function drainCommandRing(i32, f32, handlers, entityLives, limit) {
         break;
       case BOX2D_CMD.SET_RADIAL_GRAVITY:
         if (handlers.setRadialGravity) handlers.setRadialGravity(a, b, c);
+        break;
+      case BOX2D_CMD.FRAME_MARK:
+        // N-701: a logic frame's start, passed: not a command (the count is what the drain changed; a paused frame
+        // whose ring held only marks has nothing to publish).
+        n--;
         break;
       default:
         break;
