@@ -7,8 +7,10 @@
  *
  *   node tests/bench/queuePoseProbe.mjs --scene /tests/bench/stressScenes/parentFollowScene.js \
  *     --scene-export ParentFollowScene --entities 0,1 [--seconds 10] [--warmup-ms 2000] [--query k=v] [--rev <rev>] \
- *     [--full-rev] [--overlay <repo path>=<file>] [--channel chromium] [--out file.json]
+ *     [--full-rev] [--overlay <repo path>=<file>] [--channel chromium] [--keys <ms>:<+|-><key>,...] [--out file.json]
  *
+ * --keys: keys pressed (+) and released (-) at those ms after the read starts, to drive a scene by its keyboard (an APC
+ * driven east, then turned: --keys 0:+d,3000:+s,6000:-d). Every key still down is released at the end.
  * --entities: entity indices; the first is the reference (a parent, the followed one), each other one is reported as
  * its offset from it. --rev: the scene served from a worktree with that revision's src/ (revWorktree.mjs, the working
  * tree's scenes and tools); --full-rev: the whole revision there, its scenes too (an API change); --overlay copies a file
@@ -17,8 +19,8 @@
  *
  * A slot is read whole when pre-render has not begun the frame two after it (renderQueueSync word 2) by the end of the
  * read; a frame main missed is counted, not guessed. The summary, per entity: its screen place ((x - camera) x zoom)
- * spread, its travel from each read frame to the next frame published (px, a histogram), and, for the others, the
- * offset from the first (px, a histogram). The frames themselves go to --out.
+ * spread, its travel from each read frame to the next frame published (px, a histogram), how far its screen place moved
+ * from one to the next (screen px, a histogram), and, for the others, the offset from the first (px, a histogram). The frames themselves go to --out.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +34,7 @@ const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)))
 const VIEWPORT = { width: 1280, height: 720 };
 
 function parseCli(argv) {
-  const opts = { query: [], overlay: [], warmupMs: 2000, seconds: 10, entities: [] };
+  const opts = { query: [], overlay: [], warmupMs: 2000, seconds: 10, entities: [], keys: [] };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => argv[++i];
@@ -47,6 +49,7 @@ function parseCli(argv) {
     else if (arg === '--overlay') opts.overlay.push(next());
     else if (arg === '--channel') opts.channel = next();
     else if (arg === '--out') opts.out = next();
+    else if (arg === '--keys') opts.keys = parseKeys(next());
     else throw new Error(`queuePoseProbe: unknown argument ${arg}`);
   }
   if (!opts.scene || !opts.sceneExport || opts.entities.length === 0) {
@@ -54,6 +57,36 @@ function parseCli(argv) {
   }
   if (opts.overlay.length && !opts.rev) throw new Error('queuePoseProbe: --overlay needs --rev (the working tree is never written)');
   return opts;
+}
+
+/** --keys: "<ms>:<+|-><key>" pairs, sorted by time. */
+function parseKeys(text) {
+  return text.split(',').map((item) => {
+    const m = /^(\d+):([+-])(.+)$/.exec(item.trim());
+    if (!m) throw new Error(`queuePoseProbe: --keys item ${item} is not <ms>:<+|-><key>`);
+    return { ms: Number(m[1]), down: m[2] === '+', key: m[3] };
+  }).sort((a, b) => a.ms - b.ms);
+}
+
+/** Press and release --keys on their times from now, while the page reads; release what is still down at the end. */
+async function playKeys(page, keys, until) {
+  const start = Date.now();
+  const down = new Set();
+  for (const k of keys) {
+    const wait = start + k.ms - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    if (Date.now() >= until) break;
+    if (k.down) {
+      await page.keyboard.down(k.key);
+      down.add(k.key);
+    } else {
+      await page.keyboard.up(k.key);
+      down.delete(k.key);
+    }
+  }
+  const rest = until - Date.now();
+  if (rest > 0) await new Promise((resolve) => setTimeout(resolve, rest));
+  for (const key of down) await page.keyboard.up(key);
 }
 
 /** In the page: every published queue frame's camera and the chosen entities' rows, for `seconds`. */
@@ -134,6 +167,7 @@ function summarise(result, entities) {
     const sx = [];
     const sy = [];
     const travel = [];
+    const screenStep = [];
     const dx = [];
     const dy = [];
     let prev = null;
@@ -147,8 +181,14 @@ function summarise(result, entities) {
       sx.push((row[0] - fr.cam[1]) * zoom);
       sy.push((row[1] - fr.cam[2]) * zoom);
       // Travel to the next published frame only (a frame main missed leaves a gap, not a double step).
-      if (prev && fr.f === prev.f + 1) travel.push(Math.sqrt((row[0] - prev.x) ** 2 + (row[1] - prev.y) ** 2));
-      prev = { f: fr.f, x: row[0], y: row[1] };
+      const placeX = sx[sx.length - 1];
+      const placeY = sy[sy.length - 1];
+      if (prev && fr.f === prev.f + 1) {
+        travel.push(Math.sqrt((row[0] - prev.x) ** 2 + (row[1] - prev.y) ** 2));
+        // How far its place on the screen moved: a follow that eases smoothly moves it little and evenly.
+        screenStep.push(Math.sqrt((placeX - prev.sx) ** 2 + (placeY - prev.sy) ** 2));
+      }
+      prev = { f: fr.f, x: row[0], y: row[1], sx: placeX, sy: placeY };
       if (e !== ref && fr.rows[ref]) {
         dx.push(row[0] - fr.rows[ref][0]);
         dy.push(row[1] - fr.rows[ref][1]);
@@ -162,6 +202,7 @@ function summarise(result, entities) {
       screenXHist: histogram(sx, 1),
       screenYHist: histogram(sy, 1),
       travelHist: histogram(travel, 0.5),
+      screenStepHist: histogram(screenStep, 0.5),
       ...(e !== ref ? { offsetXHist: histogram(dx, 0.5), offsetYHist: histogram(dy, 0.5) } : {}),
     };
   }
@@ -221,9 +262,11 @@ async function main() {
       { scene: opts.scene, sceneExport: opts.sceneExport, size: VIEWPORT, ms: opts.warmupMs },
     );
     await page.waitForTimeout(opts.warmupMs);
-    const result = await page.evaluate(probeInPage, { seconds: opts.seconds, entities: opts.entities });
+    const reading = page.evaluate(probeInPage, { seconds: opts.seconds, entities: opts.entities });
+    if (opts.keys.length) await playKeys(page, opts.keys, Date.now() + opts.seconds * 1000);
+    const result = await reading;
     const summary = summarise(result, opts.entities);
-    const record = { scene: opts.sceneExport, query: opts.query, rev: opts.rev || 'working tree', channel: opts.channel || 'chrome', errors, summary };
+    const record = { scene: opts.sceneExport, query: opts.query, keys: opts.keys, rev: opts.rev || 'working tree', channel: opts.channel || 'chrome', errors, summary };
     console.log(JSON.stringify(record, null, 1));
     if (opts.out) {
       fs.mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true });
