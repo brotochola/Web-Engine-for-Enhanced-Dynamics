@@ -2,7 +2,8 @@
  * Shared GPU-format queues: pre-render writes interleaved instance rows,
  * pixi copies those bytes into the Mesh buffer and draws.
  *
- * Regions (after the header): sprites, glows, the sprites' G-buffer words, the indexed statics' update lists.
+ * Regions (after the header): the sprite instances (a keyed frame's: each one's queue row, then its slot), the glows, the
+ * sprites' G-buffer words, the indexed statics' update lists.
  * LW-3 (version 10): the shadow rows left the GPU queue for the two light slots (lightSlots.js), which keep their
  * regions' names and the keyed caster rows' format defined here: a pose, a key, the frame a light sees, the shadow terms
  * and the caster's height (GPU_KEYED_CASTER_FLOATS), a stamp row's light vec4 after them (GPU_KEYED_STAMP_FLOATS).
@@ -17,11 +18,10 @@ export const GPU_SPRITE_FLOATS = 15;
 export const GPU_CASTER_LIGHT_FLOAT = GPU_SPRITE_FLOATS + 3;
 export const GPU_CASTER_FLOATS = GPU_CASTER_LIGHT_FLOAT + 4;
 /**
- * E-82b. With GPU_FLAG_SPLIT the sprite region holds the same terms in two streams instead of 15-float
- * rows: the poses first (x, y, rotC, rotS, GPU_POSE_FLOATS a row), then the statics (scale, anchor, depth,
- * packed tint, texture, tile terms, GPU_STATIC_FLOATS a row: E-82's static order). GPU_HDR_STATIC_GEN is
- * the queue's staticGen when the statics are those of that generation, else 0, so Pixi uploads the statics
- * only when it changes. Same bytes as the 15-float rows.
+ * E-82b. The same terms as 15-float rows in two streams: the poses (x, y, rotC, rotS, GPU_POSE_FLOATS a row), then the
+ * statics (scale, anchor, depth, packed tint, texture, tile terms, GPU_STATIC_FLOATS a row: E-82's static order), which
+ * Pixi's split rows keep (instancedSpriteBatch.js SPLIT_POSE_FLOATS, POSE_STATIC_FLOATS). The GPU queue's sprite region
+ * held them (GPU_FLAG_SPLIT) until pre-render packed keyed frames only (DX-ONEPATH step 3: gpuSpriteRegionFloats).
  */
 export const GPU_POSE_FLOATS = 4;
 export const GPU_STATIC_FLOATS = 11;
@@ -42,6 +42,11 @@ export const GPU_INDEXED_TEX_WORD = 6;
 // E-186: a slot is its statics row alone (a float); the depth it carried was never read (no batch draws with a depth
 // test).
 export const GPU_INDEXED_SLOT_FLOATS = 1;
+/**
+ * A keyed frame's instance in the sprite region: its queue row word (a u32: row | layer << ROW_LAYER_SHIFT, gpuPack.c
+ * pack_keyed), which the GPU fetches the instance's pose and its piece's layer by. Its slot follows in a stream of its own.
+ */
+export const GPU_PACKED_ROW_WORDS = 1;
 /**
  * A glow's word in the glow region: its queue row (u32). DX-ONEPATH step 3: Pre-render pack mode's glow split lists the
  * glow rows there in draw order (gpuSpritePack.js _writePackedGlow), which Pixi's glow batch packs keyed by queue row
@@ -218,16 +223,16 @@ export function gpuIndexedStaticRows(maxSprites) {
 }
 
 /**
- * The sprite region's floats: the 15-float rows, which E-82b's two streams fill too; with `indexed` (caps.indexedSprites)
- * room for E-162's indexed frame as well (the poses, the slot pairs, then every row's statics in whole texture rows).
+ * The sprite region's words for `maxPacked` instances: a keyed frame's, the one form pre-render packs (DX-ONEPATH step 3;
+ * Pixi refuses any other, keyedFrames.js refusePackedFrame): each instance's queue row (GPU_PACKED_ROW_WORDS) at
+ * spritePose, then its slot (GPU_INDEXED_SLOT_FLOATS) at spriteSlots (gpuPackClient.packKeyedAllByRowWasm writes both,
+ * InstancedSpriteBatch.commitKeyed and the opaque pass read both). Its statics go in the update lists; nothing writes
+ * 15-float rows, E-82b's two streams or E-162's indexed statics here, for which the region kept room (17 words an
+ * instance, 15 never written).
  */
-export function gpuSpriteRegionFloats(maxSprites, indexed) {
-  const n = maxSprites | 0;
-  if (n <= 0) return 0;
-  const rows = n * GPU_SPRITE_FLOATS;
-  if (!indexed) return rows;
-  const frame = n * (GPU_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS) + gpuIndexedStaticRows(n) * GPU_INDEXED_STATIC_FLOATS;
-  return frame > rows ? frame : rows;
+export function gpuSpriteRegionFloats(maxPacked) {
+  const n = maxPacked | 0;
+  return n > 0 ? n * (GPU_PACKED_ROW_WORDS + GPU_INDEXED_SLOT_FLOATS) : 0;
 }
 
 function align4(n) {
@@ -237,7 +242,8 @@ function align4(n) {
 /**
  * @param {number} maxSprites
  * @param {object} [lighting]
- * @param {boolean} [indexedSprites] E-162: room for indexed frames (rendererBackend.indexedSpritesEnabled)
+ * @param {boolean} [indexedSprites] E-162: Pixi's entity batch draws indexed frames (rendererBackend.indexedSpritesEnabled;
+ *   caps.indexedSprites, layerBatches.js); the sprite region holds a keyed frame's words either way
  * @param {boolean} [keyedPack] DX-ONEPATH step 1(c): pre-render runs the keyed pack (rendererBackend.preRenderKeyedPack):
  *   the update lists hold an update and a texture update a row (every row marked since Pixi's last keyed frame)
  * @param {boolean} [pixiPacks] E-678: Pixi packs the sprites (preRender.packGpuSprites 'pixi', in rows of its own): the
@@ -339,18 +345,12 @@ export function createGpuQueueViews(sab, caps, base = 0) {
   let offset = start;
   const header = new Int32Array(sab, offset, GPU_HEADER_INTS);
   offset += GPU_HEADER_INTS * 4;
-  // E-678: maxPacked instances (gpuQueueCaps' pixiPacks: none).
+  // E-678: maxPacked instances (gpuQueueCaps' pixiPacks: none), a keyed frame's: their queue rows (u32 words in a
+  // Float32Array, as Pixi's batch copies them), then their slots.
   const packed = c.maxPacked | 0;
-  const sprites = regionF32(sab, offset, packed * GPU_SPRITE_FLOATS);
-  // E-82b: the same region as two streams.
-  const spritePose = regionF32(sab, offset, packed * GPU_POSE_FLOATS);
-  const spriteStatic = regionF32(sab, spritePose.next, packed * GPU_STATIC_FLOATS);
-  // E-162: and, with caps.indexedSprites, as an indexed frame: the same poses, the slot pairs, then every row's statics
-  // in whole texture rows.
-  const indexed = !!c.indexedSprites;
-  const spriteSlots = regionF32(sab, spritePose.next, indexed ? packed * GPU_INDEXED_SLOT_FLOATS : 0);
-  const spriteRowStatics = regionF32(sab, spriteSlots.next, indexed ? gpuIndexedStaticRows(packed) * GPU_INDEXED_STATIC_FLOATS : 0);
-  offset += gpuSpriteRegionFloats(packed, indexed) * 4;
+  const spritePose = regionF32(sab, offset, packed * GPU_PACKED_ROW_WORDS);
+  const spriteSlots = regionF32(sab, spritePose.next, packed * GPU_INDEXED_SLOT_FLOATS);
+  offset += gpuSpriteRegionFloats(packed) * 4;
   // The glow rows' queue rows, a word each (GPU_GLOW_ROW_WORDS).
   const glow = regionF32(sab, offset, (c.maxGlow | 0) * GPU_GLOW_ROW_WORDS);
   offset = glow.next;
@@ -368,14 +368,8 @@ export function createGpuQueueViews(sab, caps, base = 0) {
   offset += ixUpN * GPU_IXUP_TEX_WORDS * 4;
   return {
     header,
-    sprites: sprites.view,
-    spritesU32: sprites.u32,
     spritePose: spritePose.view,
-    spriteStatic: spriteStatic.view,
-    spriteStaticU32: spriteStatic.u32,
     spriteSlots: spriteSlots.view,
-    spriteRowStatics: spriteRowStatics.view,
-    spriteRowStaticsU32: spriteRowStatics.u32,
     glow: glow.view,
     glowU32: glow.u32,
     spriteGbuf,

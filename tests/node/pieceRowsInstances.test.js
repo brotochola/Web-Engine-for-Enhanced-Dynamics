@@ -26,11 +26,11 @@ import { lpcPieceAsset } from '../../src/core/animationClips.js';
 import { Query } from '../../src/core/query.js';
 import { createViews, computeBufferSize } from '../../src/render/renderQueueLayout.js';
 import {
-  GPU_HEADER_INTS, computeGpuQueueBufferSize, createGpuQueueViews, gpuIndexedStaticRows, gpuQueueCaps,
+  GPU_HEADER_INTS, computeGpuQueueBufferSize, createGpuQueueViews, gpuIndexedStaticRows, gpuQueueCaps, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
 import {
-  GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
-  GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
+  GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS,
+  GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS, bindGpuPack,
 } from '../../src/render/gpuPackClient.js';
 import {
   GPU_GLOW_ROW_WORDS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0,
@@ -44,6 +44,7 @@ import { ROW_LAYER_SHIFT, poseBlockFloats } from '../../src/render/spriteIndexed
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { keyedPoseRecordCap, renderQueueMemoryMap } from '../../src/util/renderQueueMemory.js';
 import { createSceneSharedBuffers, renderQueueMemorySpec } from '../../src/util/sceneSharedBuffers.js';
+import { GpuSpritePack } from '../../src/workers/preRender/gpuSpritePack.js';
 import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
@@ -161,7 +162,7 @@ test('a piece character is a queue row: the queue\'s regions by row, the instanc
     `a GPU queue buffer of ${gpuQueueBytes} bytes`);
   const gq = createGpuQueueViews(scene.renderQueueMemory.buffer, scene.gpuQueueCaps, L.gpuAByte);
   assert.equal(gq.header.length, GPU_HEADER_INTS);
-  for (const region of ['sprites', 'spritePose', 'spriteSlots', 'glow', 'spriteGbuf']) assert.equal(gq[region].length, 0, region);
+  for (const region of ['spritePose', 'spriteSlots', 'glow', 'spriteGbuf', 'spriteIxUpdates']) assert.equal(gq[region].length, 0, region);
   // What it saves: the same scene with as many queue rows as instances (the old sizing).
   const spec = renderQueueMemorySpec(scene);
   const [, , gpuBytes, emit, stamp, pixiPack] = spec.args;
@@ -199,6 +200,93 @@ test('where pre-render packs (keyed), the GPU queue holds the sprite instances i
   for (const k of ['maxSprites', 'maxSun', 'maxStamp', 'maxStampLights']) assert.equal(pixi[k], pre[k], k);
   for (const k of ['maxPacked', 'maxGlow', 'maxGbuf', 'maxIndexedUpdates']) assert.equal(pixi[k], 0, k);
   assert.equal(pre.maxPacked, 1000);
+});
+
+/** The keyed pack's options for a whole queue in world space (no list, no type filter), as pre-render's spec resets them. */
+const PACK_OPTS = {
+  space: 0, indices: null, indexCount: 0, includeType: -1, excludeType0: -1, excludeType1: -1, zoom: 1, cameraX: 0, cameraY: 0,
+  resolution: 1,
+};
+
+test('where pre-render packs, a frame whose every queue row is a piece root whose statics changed fits the GPU queue (a row word and a slot an instance, a row\'s statics once), and Pixi draws every layer', async () => {
+  const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
+  const layers = layersOf(asset);
+  AdobeAnimRegistry.clearForSceneUnload();
+  try {
+    const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+    // Every entity a character, pre-render packing; lighting off and the halos sorted: no glow region, no G-buffer words.
+    const scene = await quietly(() => pieceScene(asset, {}, { packGpuSprites: 'preRender', sortSprites: 'preRender' }, {},
+      ENTITIES));
+    const rows = scene.maxVisibleRenderables;
+    const instances = scene.maxSpriteInstances;
+    assert.equal(instances, rows * layers, 'every row a character of layers');
+    const caps = scene.gpuQueueCaps;
+    const m = scene.renderQueueMemory;
+    const L = m.layout;
+    const gq = createGpuQueueViews(m.buffer, caps, L.gpuAByte);
+    // The sprite region: each instance's queue row word, then its slot; the update lists right after (it was 17 words an
+    // instance: room for 15-float rows, two streams and indexed statics, which nothing writes).
+    assert.equal(gq.spritePose.length, instances, 'a row word an instance');
+    assert.equal(gq.spriteSlots.byteOffset, gq.spritePose.byteOffset + instances * 4);
+    assert.equal(gq.spriteSlots.length, instances, 'a slot an instance');
+    assert.equal(gq.spriteIxUpdates.byteOffset, gq.spriteSlots.byteOffset + instances * 4, 'the lists right after');
+    const listsEnd = gq.spriteIxTexUpdates.byteOffset + gq.spriteIxTexUpdates.byteLength;
+    assert.equal(listsEnd - L.gpuAByte, computeGpuQueueBufferSize(caps));
+    // Pre-render's pack (gpuSpritePack.js) bound as the worker binds it, on the scene's memory; Pixi's entity batch made as
+    // in pre-render pack mode.
+    const batch = await quietly(() => bindPixi(px, scene, false, 'preRender'));
+    const worker = {
+      _ySort: false, _sortSprites: 'preRender', _packGpuSpritesOn: 'preRender', _keyedFrames: true, _keyedTexUpdates: true,
+      _emitPieceInstances: rows, gpuQueueCaps: caps,
+    };
+    const pack = new GpuSpritePack(worker);
+    pack.bind(caps, rows, false, null, await bindGpuPack(m.memory, L), m.memory, L);
+    assert.equal(pack._keyedPackOn, true, 'the keyed pack');
+    const header = new Uint32Array(m.buffer, L.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
+    const q = { ...px.renderQueueBuffers[0], count: rows };
+    // What follows the lists to the end of the other GPU queue buffer: no write of the pack lands there.
+    const tailEnd = L.gpuBByte + computeGpuQueueBufferSize(caps);
+    const tail = () => Uint8Array.from(new Uint8Array(m.buffer, listsEnd, tailEnd - listsEnd));
+    const rowWords = new Uint32Array(m.buffer, gq.spritePose.byteOffset, instances);
+    // Every row a root with all its layers, keyed by its entity: in frame 1 its statics changed (an update each), in frame 3
+    // its texture alone (a texture update each); frame 2 Pixi skips. Both lists' most.
+    for (const [frame, flags, want] of [[1, GPU_KEYED_CHANGED, [rows, 0]], [3, GPU_KEYED_CHANGED | GPU_KEYED_TEX_ONLY, [0, rows]]]) {
+      writeKeylessRoots(q, layers);
+      for (let i = 0; i < rows; i++) {
+        q.key[i] = (i | flags) >>> 0;
+        q.type[i] = 0;
+      }
+      // The emit stores the DRAWN it read as this buffer's SINCE.
+      Atomics.store(header, H.SINCE0, Atomics.load(header, H.DRAWN));
+      const before = tail();
+      const ctx = makePackContext(q, { ...PACK_OPTS, depthDenom: rows, type: q.type }, caps.maxSprites, {});
+      const n = pack._packSpritesKeyed(q, ctx, gq, caps.maxSprites);
+      assert.equal(n, instances, `frame ${frame}: every layer of every root`);
+      assert.equal(pack._keyedPackSpec.piecesDropped, false);
+      const lists = [pack._packKeyedUpdates, pack._packKeyedTexUpdates];
+      assert.deepEqual(lists, want, `frame ${frame}: a row's statics once, whatever its layers`);
+      assert.deepEqual(tail(), before, `frame ${frame}: nothing written past the update lists`);
+      let wrong = 0;
+      for (let k = 0; k < instances; k++) {
+        const row = (k / layers) | 0;
+        if (rowWords[k] !== ((row | ((k % layers) << ROW_LAYER_SHIFT)) >>> 0) || gq.spriteSlots[k] !== row) wrong++;
+      }
+      assert.equal(wrong, 0, `frame ${frame}: each instance's row word and slot`);
+      const keys = new Set();
+      for (let u = 0; u < lists[0]; u++) keys.add(gq.spriteIxUpdates[u * GPU_KEYED_ROW_WORDS + GPU_KEYED_KEY_WORD]);
+      for (let u = 0; u < lists[1]; u++) keys.add(gq.spriteIxTexUpdates[u * GPU_KEYED_TEX_WORDS]);
+      assert.equal(keys.size, rows, `frame ${frame}: every row's key listed once`);
+      // Pixi takes it as it takes pre-render's keyed frames (InstancedSpriteBatch.commitKeyed): every layer drawn.
+      batch.keyedFrame = frame;
+      batch.keyedBuffer = (frame - 1) & 1;
+      assert.equal(batch.commitKeyed(q, gq, n, lists[0], lists[1], rows), instances, `frame ${frame}: drawn`);
+      assert.equal(batch.pieceFrameRows >= 0, true, `frame ${frame}: not kept`);
+      assert.equal(batch.dataU32[instances - 1], rowWords[instances - 1]);
+      assert.equal(Atomics.load(header, H.DRAWN), frame);
+    }
+  } finally {
+    AdobeAnimRegistry.clearForSceneUnload();
+  }
 });
 
 test('N-713\'s GPU queue follower: where pre-render packs, the glow region is a word a queue row with the halos added, lit or not, none with \'sorted\'', async () => {

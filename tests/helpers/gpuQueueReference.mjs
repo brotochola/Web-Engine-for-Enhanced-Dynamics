@@ -109,19 +109,3 @@ export function gatherInstancedRows(src, dst, indices, n, srcFp, dstFp, shadowQ)
   }
   return sn;
 }
-
-export function copyPackedRows(src, dst, count, floatsPer, prefix) {
-  const n = count | 0;
-  const fp = floatsPer | 0;
-  if (!src || !dst || n <= 0 || fp <= 0) return;
-  const from = 0;
-  const to = (prefix | 0) * fp;
-  const len = n * fp;
-  if (to + len > dst.length || from + len > src.length) {
-    const keep = Math.min(n, ((dst.length - to) / fp) | 0, ((src.length - from) / fp) | 0);
-    if (keep <= 0) return;
-    dst.set(src.subarray(from, from + keep * fp), to);
-    return;
-  }
-  dst.set(src.subarray(from, from + len), to);
-}
