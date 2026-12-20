@@ -34,6 +34,17 @@ const settle = async () => {
   for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
+/**
+ * Until `done()` holds, at most 5 s, then settle: the host and the glue are imported from disk, and on a cold runner
+ * that takes longer than 50 turns of the loop (Linux CI, 2026-12-20: no barrier answered, the glue not yet called, and
+ * a later run counting the earlier runs' glue calls as they landed).
+ */
+const settleUntil = async (done) => {
+  const until = Date.now() + 5000;
+  while (!done() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 1));
+  await settle();
+};
+
 let runs = 0;
 
 /**
@@ -89,7 +100,7 @@ async function startEntry({ early = [], glueText, wasmGzipB64 } = {}) {
 test('messages that come before the host is in reach it in order, each once', async () => {
   const w = await startEntry({ early: [{ msg: 'barrier', id: 1 }, { msg: 'barrier', id: 2 }] });
   w.send({ msg: 'barrier', id: 3 });
-  await settle();
+  await settleUntil(() => w.calls.length > 0 && w.posted.some((m) => m.msg === 'barrierDone' && m.id === 3));
   w.send({ msg: 'barrier', id: 4 });
   assert.deepEqual(w.posted.filter((m) => m.msg === 'barrierDone').map((m) => m.id), [1, 2, 3, 4]);
   assert.equal(w.posted.filter((m) => m.msg === 'log' && m.message === 'physics_host loaded').length, 1, 'one host');
@@ -101,7 +112,7 @@ test('messages that come before the host is in reach it in order, each once', as
 
 test('from source, the glue is box2dWasm.js beside the script, with its query, called with the host\'s Module', async () => {
   const w = await startEntry();
-  await settle();
+  await settleUntil(() => w.calls.length > 0);
   assert.equal(w.calls.length, 1, 'the glue called once');
   const [{ url, Module }] = w.calls;
   assert.equal(url, pathToFileURL(path.join(servedDir, 'box2dWasm.js')).href + '?v=7');
@@ -117,7 +128,7 @@ test('from source, the glue is box2dWasm.js beside the script, with its query, c
 test('in the single-file bundle the glue runs from a blob of its text, and the wasm comes from the gzipped bytes', async () => {
   const tinyWasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
   const w = await startEntry({ glueText: FAKE_GLUE, wasmGzipB64: zlib.gzipSync(tinyWasm).toString('base64') });
-  await settle();
+  await settleUntil(() => w.calls.length > 0);
   assert.deepEqual(w.blobs.map((b) => [b.text, b.type]), [[FAKE_GLUE, 'text/javascript']]);
   assert.equal(w.calls.length, 1, 'the glue called once, and not the file beside the script');
   const [{ url, Module }] = w.calls;
