@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 import { glslAsWgsl, glslFunction, glslProgramWgsl, runGlsl, wgslType } from '../helpers/glslAsWgsl.mjs';
 import { f32Bits, wgslCall } from '../helpers/spriteRun.mjs';
-import { wgslEntry, wgslResources, wgslTexture } from '../helpers/wgslRun.mjs';
+import { wgslEntry, wgslInterpolation, wgslResources, wgslTexture } from '../helpers/wgslRun.mjs';
 
 const GLSL = `#version 300 es
 in vec2 aQuad;
@@ -154,4 +154,23 @@ test('a whole WebGL program runs: its main over its inputs, uniforms and sampler
   assert.deepEqual(Object.keys(wgslEntry(wgsl, 'weedGlslMain').inputs).sort(), ['instance_index', 'weedIn_aQuad', 'weedIn_aShift']);
   assert.deepEqual(Object.keys(wgslEntry(wgsl, 'weedGlslMain').outputs), ['gl_Position', 'vPlace', 'vWord']);
   assert.deepEqual(Object.keys(wgslResources(wgsl)).sort(), ['uTurn', 'uWords', 'uWordsSampler']);
+});
+
+test('a program\'s flat varyings stay flat, gl_FragDepth is an output, and fwidth gives the rate a test names', () => {
+  const glsl = `#version 300 es
+precision highp float;
+flat in float vPlain;
+in vec2 vUv;
+out vec4 finalColor;
+void main() {
+  vec2 rate = fwidth(vUv * 8.0);
+  gl_FragDepth = vPlain * 0.5;
+  finalColor = vec4(rate, vUv);
+}
+`;
+  const wgsl = glslProgramWgsl(glsl, 'fragment', { fwidth: 0.25 });
+  assert.deepEqual(wgslInterpolation(wgsl, 'weedGlslMain').inputs, { weedIn_vPlain: 'flat' });
+  assert.deepEqual(wgslInterpolation(glslProgramWgsl(VERTEX, 'vertex'), 'weedGlslMain').outputs, { vWord: 'flat' }, 'an integer one too');
+  const { out } = runGlsl(glsl, 'fragment', { vPlain: 1, vUv: [0.5, 0.75] }, {}, { fwidth: 0.25 });
+  assert.deepEqual(out, { gl_FragDepth: 0.5, finalColor: [0.25, 0.25, 0.5, 0.75] });
 });

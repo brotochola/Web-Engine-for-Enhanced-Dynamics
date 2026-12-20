@@ -191,6 +191,21 @@ export function wgslEntry(source, name) {
   };
 }
 
+/**
+ * How an entry's inputs and outputs interpolate, by name, for those whose declaration says (`@interpolate(flat)`: 'flat').
+ * @returns {{ inputs: Record<string, string>, outputs: Record<string, string> }}
+ */
+export function wgslInterpolation(source, name) {
+  const found = entriesOf(wgslReflect(source)).find(([, e]) => e.name === name);
+  assert.ok(found, `the WGSL has an entry ${name}`);
+  const [, e] = found;
+  const inputs = Object.fromEntries(e.inputs.filter((i) => i.interpolation).map((i) => [i.name, i.interpolation]));
+  const said = (m) => m.attributes?.find((a) => a.name === 'interpolate')?.value;
+  const members = e.returnType?.members ?? [];
+  const outputs = Object.fromEntries(members.filter(said).map((m) => [m.name, String(said(m)).split(',')[0]]));
+  return { inputs, outputs };
+}
+
 /** Every resource the module declares, by name: { at: "group:binding", type, access }. */
 export function wgslResources(source) {
   const reflect = wgslReflect(source);

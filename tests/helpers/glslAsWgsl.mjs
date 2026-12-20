@@ -399,7 +399,10 @@ const DECLARATION =
 // The built-ins a program may use, by stage: [GLSL type, the WGSL builtin it comes from or goes to, 'out' for an output].
 const BUILTINS = {
   vertex: { gl_InstanceID: ['int', 'instance_index'], gl_VertexID: ['int', 'vertex_index'], gl_Position: ['vec4', 'position', 'out'] },
-  fragment: { gl_FragCoord: ['vec4', 'position'], gl_FrontFacing: ['bool', 'front_facing'], gl_FragColor: ['vec4', null, 'out'] },
+  fragment: {
+    gl_FragCoord: ['vec4', 'position'], gl_FrontFacing: ['bool', 'front_facing'], gl_FragColor: ['vec4', null, 'out'],
+    gl_FragDepth: ['float', 'frag_depth', 'out'],
+  },
 };
 
 /** A program's top level: its declarations (each up to its ';') and its functions (a head and a braced body), in order. */
@@ -435,14 +438,17 @@ function topLevel(text) {
  * gl_Position, gl_FragColor) what it returns, by their names; each uniform is a uniform binding of its own and each
  * sampler a texture with a sampler, `<name>Sampler` (all in group 0); its other globals are private. Only the functions
  * main reaches are read; a test's `given` WGSL stands for those named in `skip`. A 2D array's textureSize gives its
- * width and height alone.
+ * width and height alone. The CPU runs one pixel, with no neighbours: `fwidth` (a number) is what fwidth of a vec2 gives
+ * in each component (spriteRun.mjs withCpuFwidth's stand-in).
  * @param {string} source
  * @param {'vertex'|'fragment'} stage
- * @param {{ given?: string, skip?: string[] }} [options]
+ * @param {{ given?: string, skip?: string[], fwidth?: number }} [options]
  * @returns {string}
  */
-export function glslProgramWgsl(source, stage, { given = '', skip = [] } = {}) {
-  const text = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/^#[^\n]*/gm, '')
+export function glslProgramWgsl(source, stage, { given: own = '', skip = [], fwidth = NaN } = {}) {
+  const given = Number.isNaN(fwidth) ? own : `fn weedCpuFwidth(v: vec2<f32>) -> vec2<f32> { return vec2<f32>(${fwidth.toFixed(6)}); }\n${own}`;
+  const read = Number.isNaN(fwidth) ? source : source.split('fwidth(').join('weedCpuFwidth(');
+  const text = read.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/^#[^\n]*/gm, '')
     .replace(/\b(highp|mediump|lowp) /g, '');
   const items = topLevel(text);
   const fns = items.filter((item) => item.fn);
@@ -491,8 +497,9 @@ export function glslProgramWgsl(source, stage, { given = '', skip = [] } = {}) {
       continue;
     }
     head.push(`var<private> ${name}: ${wgsl}${value === undefined ? '' : ` = ${expression(value, known)}`};`);
-    if (words.includes('in')) inputs.push({ name, type, at: `@location(${inputs.length})` });
-    if (words.includes('out')) outputs.push({ name, type, at: `@location(${location ?? outputs.length})` });
+    const flat = words.includes('flat');
+    if (words.includes('in')) inputs.push({ name, type, flat, at: `@location(${inputs.length})` });
+    if (words.includes('out')) outputs.push({ name, type, flat, at: `@location(${location ?? outputs.length})` });
   }
   for (const [name, [type, builtin, out]] of Object.entries(BUILTINS[stage])) {
     if (!new RegExp(`\\b${name}\\b`).test(code)) continue;
@@ -503,12 +510,13 @@ export function glslProgramWgsl(source, stage, { given = '', skip = [] } = {}) {
     else inputs.push({ name, type, at, builtin });
   }
 
-  const flat = (type) => (/^(int|uint|[ui]vec[234])$/.test(type) ? ' @interpolate(flat)' : '');
-  const params = inputs.map(({ name, type, at, builtin }) => (builtin
-    ? `${at} ${builtin}: ${builtin === 'position' ? 'vec4<f32>' : builtin === 'front_facing' ? 'bool' : 'u32'}`
-    : `${at}${stage === 'fragment' ? flat(type) : ''} weedIn_${name}: ${wgslType(type)}`));
+  // A varying declared flat, or an integer one (which must be), interpolates flat.
+  const flat = (v) => (v.flat || /^(int|uint|[ui]vec[234])$/.test(v.type) ? ' @interpolate(flat)' : '');
+  const params = inputs.map((v) => (v.builtin
+    ? `${v.at} ${v.builtin}: ${v.builtin === 'position' ? 'vec4<f32>' : v.builtin === 'front_facing' ? 'bool' : 'u32'}`
+    : `${v.at}${stage === 'fragment' ? flat(v) : ''} weedIn_${v.name}: ${wgslType(v.type)}`));
   const copies = inputs.map(({ name, type, builtin }) => `  ${name} = ${builtin ? `${wgslType(type)}(${builtin})` : `weedIn_${name}`};`);
-  const members = outputs.map(({ name, type, at }) => `  ${at}${stage === 'vertex' ? flat(type) : ''} ${name}: ${wgslType(type)},`);
+  const members = outputs.map((v) => `  ${v.at}${stage === 'vertex' && !v.at.startsWith('@builtin') ? flat(v) : ''} ${v.name}: ${wgslType(v.type)},`);
   const entry = [
     `struct WeedGlslOut {\n${members.join('\n')}\n}`,
     `@${stage}\nfn weedGlslMain(${params.join(', ')}) -> WeedGlslOut {\n${copies.join('\n')}\n  main();\n` +
@@ -525,8 +533,8 @@ export function glslProgramWgsl(source, stage, { given = '', skip = [] } = {}) {
  * (gl_Position, each `out`) and whether it discarded.
  * @returns {{ out: Record<string, any>, discarded: boolean }}
  */
-export function runGlsl(source, stage, inputs = {}, resources = {}, { given = '', skip = [], steps, pick = false } = {}) {
-  const wgsl = glslProgramWgsl(source, stage, { given, skip });
+export function runGlsl(source, stage, inputs = {}, resources = {}, { given = '', skip = [], fwidth = NaN, steps, pick = false } = {}) {
+  const wgsl = glslProgramWgsl(source, stage, { given, skip, fwidth });
   const BUILTIN_INPUTS = { gl_InstanceID: 'instance_index', gl_VertexID: 'vertex_index', gl_FragCoord: 'position', gl_FrontFacing: 'front_facing' };
   let named = Object.fromEntries(Object.entries(inputs).map(([name, v]) => [BUILTIN_INPUTS[name] ?? `weedIn_${name}`, v]));
   let bound = resources;
