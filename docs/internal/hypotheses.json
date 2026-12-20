@@ -33083,7 +33083,8 @@
       "refs": [],
       "records": [
         "R-2994",
-        "R-3018"
+        "R-3018",
+        "R-3032"
       ],
       "result": "",
       "id": "E-693",
@@ -61472,6 +61473,15 @@
       "title": "Not reproduced at main: _indexRows reaches TurboFan with no deopt (two Predator traces on the ASUS)",
       "verdict": "answered",
       "text": "**Not reproduced at main 5d992445** (the ASUS: i7-7500U, Chrome 159, the HD 620; two runs of Predator with\n`--js-flags=\"--log-deopt --log-ic\"`, warm-up 15 s, window 15 s, `summarizeV8Deopt.mjs` and the logs' code-creation lines).\n\n| run | deopts (all workers) | at preRenderWorker | `_indexRows` tiers |\n|---|---|---|---|\n| default crowd (overloaded there: spatial 28.7 ms, physics 37.2 ms) | 1 559 | 0 | ~ → ^ → o+ (Maglev OSR) → o* and * (TurboFan) in 0.61 s |\n| crowd 0.5 (60 fps there) | 643 | 0 | the same steps in 0.25 s |\n\n`_indexRows` runs in both (its LoadIC at line 1873, its code objects) and reaches TurboFan with no deopt; nothing in\npre-render deopts at all. R-2985's 186 were counted on N-701's branch before its merge (00:41 the same day); main\nhas changed pre-render since (N-722's POSE writers, E-691's column pad), and either took them away.\n\nWhat the trace shows instead (default crowd): 72 % of the warm-up deopts are \"prepare for on stack replacement\", V8\nentering optimized loops while the battle spawns: logicWorker's spawn-batch helpers fillSpawnKeys and\ngatherSortedSpawns (149, 158, 173: 681), spatial's grid loop (1068: 162), Box2D's contact ring drain (107: 129). The\nlast 12 s of each log (steady) hold only one-off dependency changes (camera, decorations, a field's constness): no\ndeopt repeats per frame. Steady megamorphic: laySchema's `_schemaEntry` load (component.js:113, 128 in 12 s, spawns).\n\nWhy: nothing to fix in pre-render; the row is answered."
+    },
+    {
+      "id": "R-3032",
+      "date": "2026-12-20",
+      "time": "19:49",
+      "timeFrom": "recorded",
+      "title": "particleShot's −8 to −10 % is F13's notify (58664599) on the sim clock write each op, not the emitter; kept",
+      "verdict": "answered",
+      "text": "measure:all's particleShot −8 to −10 % (v0.22.0 against v0.23.0) is F13's (58664599) `Atomics.notify` on every seqlock release: the kernel's op steps the sim clock once (`Time._advanceSimNow`, so old calls expire), and no emitter file changed since v0.22.0 (git log v0.22.0..21c2a2c1 empty for particleEmitter.js, gpuParticles.js and the rest of the bench's emit path).\n- This PC, Node 24, shared, the base's bench on each side's src, median of 3, v0.22.0 → 21c2a2c1: shot (literal) 329 620 → 322 654 ops/s, chips (preset) 2 315 747 → 2 165 941, blood (preset) 2 319 722 → 2 061 034; the checksums identical.\n- Bisect (chips preset, ns an op / the clock write alone): v0.22.0 380/103, 58664599^ 377/116, 58664599 423/168, 21c2a2c1 421/164, 21c2a2c1 without the release's notify (a scratch experiment) 387/116.\n- GitHub's rows agree: a roughly flat 46–114 ns an op in every case (ops of 0.43 to 3 µs), beside spinLock's uncontendedSimClock +26 / +44 / +40 ns (Linux x64 / ARM / Windows). TurboFan inlines claimSeqWrite and releaseSeqWrite; the notify stays a call into V8's C++ code.\n- The game writes the clock once a main frame (scene.js), about 55 ns, as F13 priced it: kept, nothing changed. particleShot carries one clock write an op, so read its moves beside spinLock's uncontendedSimClock. E-693 stays open for pre-render."
     }
   ],
   "leads": [
