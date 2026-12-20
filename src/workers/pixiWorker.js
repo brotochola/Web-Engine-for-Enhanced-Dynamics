@@ -255,6 +255,7 @@ import { RENDERER_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
 import { POSE_SYNC } from '../util/poseSlots.js';
+import { PIXI_INSTANCE_FLOATS } from '../util/wasmMemoryMap.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
 
 // Import PixiJS 8 library (ES6 module with named exports)
@@ -352,6 +353,9 @@ class PixiRenderer extends AbstractWorker {
     // render-queue memory (the view below) and gpuPack.wasm packs them, on Pixi's own scratch.
     this._pixiGpuPack = null;
     this._pixiInstanceRows = null;
+    // N-719: the opaque pass's frame tables in the render-queue memory (renderQueueMemory.js pixiOpaqueTables, sized by the
+    // atlas), empty without them.
+    this._pixiOpaqueTables = new Float32Array(0);
     // E-177: the render-queue memory's keyed regions for the entity batch (renderQueueMemory.js pixiKey*), or null.
     this._pixiKeyed = null;
     // N-256 PW-8: the sun's and the lamps' shadow maps and the casters' passes (src/render/pixi/shadowMaps.js).
@@ -1638,8 +1642,13 @@ class PixiRenderer extends AbstractWorker {
     const instances = Math.max(this.renderQueueMaxInstances | 0, this.renderQueueMaxItems | 0);
     const rows = layout.pixiInstanceRows | 0;
     if (rows > 0 && rows >= instances) {
-      this._pixiInstanceRows = new Float32Array(memory.buffer, layout.pixiInstanceByte, rows * INSTANCED_SPRITE_FLOATS);
+      this._pixiInstanceRows = new Float32Array(memory.buffer, layout.pixiInstanceByte, rows * PIXI_INSTANCE_FLOATS);
     }
+    // N-719: the opaque pass's frame tables, where the page laid them (a block of their own once the atlas was in, or the
+    // memory's end); none in a scene without them (no view of a memory before this one's kept).
+    this._pixiOpaqueTables = (layout.pixiOpaqueTablesFloats | 0) > 0 && layout.pixiOpaqueTablesByte > 0
+      ? new Float32Array(memory.buffer, layout.pixiOpaqueTablesByte, layout.pixiOpaqueTablesFloats | 0)
+      : new Float32Array(0);
     const queueRows = this.renderQueueMaxItems | 0;
     if ((layout.pixiGlowRows | 0) >= queueRows && layout.pixiGlowByte >= 0) {
       this._pixiGlowRows = new Float32Array(memory.buffer, layout.pixiGlowByte, queueRows * INSTANCED_SPRITE_FLOATS);

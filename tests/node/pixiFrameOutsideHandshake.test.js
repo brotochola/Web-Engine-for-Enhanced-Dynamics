@@ -1,6 +1,6 @@
 // Pixi's entity batch on pre-render's GPU queue (packGpuSprites 'preRender'), through updateSpritesFromRenderQueue: a
 // frame read outside the consume/release handshake keeps what the batch holds, silently (N-76). DX-ONEPATH step 3: the
-// split frames this file tested went with pre-render's old pack.
+// split frames this file tested went with pre-render's old pack (N-719: the file was gpuPackSplitPixi.test.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -112,7 +112,7 @@ async function bindPixi(px, s) {
  */
 function writeGpuFrame(px, b, n, frame) {
   const g = px.gpuQueueBuffers[b];
-  const rows = new Uint32Array(g.spritePose.buffer, g.spritePose.byteOffset, n);
+  const rows = new Uint32Array(g.spriteRows.buffer, g.spriteRows.byteOffset, n);
   for (let k = 0; k < n; k++) {
     rows[k] = k;
     g.spriteSlots[k] = (k * 7 + frame) % n;
@@ -130,7 +130,7 @@ test('a frame outside the handshake, half written or complete, keeps the last co
   await quietly(() => bindPixi(px, s));
   const batch = px.entitiesBatch;
   const halfWritten = (b, rows) => {
-    writeGpuQueueHeader(px.gpuQueueBuffers[b].header, { sprite: 0, glow: 0, sun: 0, stamp: 0, particle: 0, staticGen: 0 }, 0);
+    writeGpuQueueHeader(px.gpuQueueBuffers[b].header, { sprite: 0, glow: 0 }, 0);
     px.renderQueueBuffers[b].count[0] = rows;
   };
   const errors = [];

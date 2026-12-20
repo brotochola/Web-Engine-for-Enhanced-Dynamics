@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   GPU_SPRITE_FLOATS, GPU_CASTER_FLOATS, GPU_CASTER_LIGHT_FLOAT, GPU_QUEUE_VERSION, GPU_HDR_SPRITE, GPU_HDR_VERSION, GPU_HDR_FLAGS,
-  GPU_HDR_STATIC_GEN, GPU_HDR_INDEXED_ROWS, GPU_HDR_SLOTS_GEN, GPU_HEADER_INTS, GPU_FLAG_INDEXED, GPU_INDEXED_SLOT_FLOATS,
+  GPU_HDR_GLOW, GPU_HDR_IXUP, GPU_HDR_IXUP_TEX, GPU_HEADER_INTS, GPU_FLAG_KEYED, GPU_INDEXED_SLOT_FLOATS,
   GPU_GLOW_ROW_WORDS, GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, GPU_PACKED_ROW_WORDS, gpuQueueCaps, gpuSpriteRegionFloats,
   GPU_GBUF_FLOATS, computeGpuQueueBufferSize,
   createGpuQueueViews, writeGpuQueueHeader, clearGpuQueueHeader, makePackContext, fillQueueIndices,
@@ -32,10 +32,10 @@ test('gpuQueue SAB views round-trip header and packed rows', () => {
   assert.equal(GPU_CASTER_FLOATS, 22);
   assert.equal(views.header[GPU_HDR_VERSION], GPU_QUEUE_VERSION);
   // LW-3 (version 10): the shadow rows left for the light slots (lightSlots.js); a buffer holds the sprites' regions alone.
-  assert.equal(GPU_QUEUE_VERSION, 10);
+  assert.equal(GPU_QUEUE_VERSION, 11);
   // The sprite region: a keyed frame's instances, a queue row word each, then a slot each.
-  assert.equal(views.spritePose.length, 8 * GPU_PACKED_ROW_WORDS);
-  assert.equal(views.spriteSlots.byteOffset, views.spritePose.byteOffset + 8 * 4);
+  assert.equal(views.spriteRows.length, 8 * GPU_PACKED_ROW_WORDS);
+  assert.equal(views.spriteSlots.byteOffset, views.spriteRows.byteOffset + 8 * 4);
   assert.equal(views.spriteSlots.length, 8 * GPU_INDEXED_SLOT_FLOATS);
   assert.equal(views.glowU32.byteOffset, views.spriteSlots.byteOffset + 8 * 4, 'the glow region right after them');
   // The glow region: a queue row (a word) a glow row.
@@ -252,8 +252,8 @@ test('the sprite region holds a keyed frame\'s words, a queue row and a slot an 
     for (const c of [plain, caps]) {
       const v = createGpuQueueViews(new ArrayBuffer(computeGpuQueueBufferSize(c)), c);
       // Each instance's queue row (what packKeyedAllByRowWasm writes there, a u32), then its slot.
-      assert.equal(v.spritePose.length, n * GPU_PACKED_ROW_WORDS);
-      assert.equal(v.spriteSlots.byteOffset, v.spritePose.byteOffset + n * 4);
+      assert.equal(v.spriteRows.length, n * GPU_PACKED_ROW_WORDS);
+      assert.equal(v.spriteSlots.byteOffset, v.spriteRows.byteOffset + n * 4);
       assert.equal(v.spriteSlots.length, n * GPU_INDEXED_SLOT_FLOATS);
       for (const gone of ['sprites', 'spritesU32', 'spriteStatic', 'spriteStaticU32', 'spriteRowStatics', 'spriteRowStaticsU32']) {
         assert.equal(gone in v, false, `no ${gone} view`);
@@ -276,7 +276,7 @@ test('E-678: where Pixi packs (pixiPacks), the regions only pre-render\'s pack w
   assert.equal(pixi.maxStamp, pre.maxStamp);
   assert.equal(computeGpuQueueBufferSize(pixi), GPU_HEADER_INTS * 4, 'the header alone');
   const v = createGpuQueueViews(new ArrayBuffer(computeGpuQueueBufferSize(pixi)), pixi);
-  for (const r of ['spritePose', 'spriteSlots', 'glow', 'spriteGbuf', 'spriteIxUpdates', 'spriteIxTexUpdates']) {
+  for (const r of ['spriteRows', 'spriteSlots', 'glow', 'spriteGbuf', 'spriteIxUpdates', 'spriteIxTexUpdates']) {
     assert.equal(v[r].length, 0, r);
   }
   assert.equal(v.byteLength, GPU_HEADER_INTS * 4);
@@ -293,7 +293,7 @@ test('N-713\'s GPU queue follower: the glow region holds a word a queue row, whe
   assert.equal(GPU_GLOW_ROW_WORDS, 1);
   const v = createGpuQueueViews(new ArrayBuffer(computeGpuQueueBufferSize(added)), added);
   assert.equal(v.glowU32.length, rows * GPU_GLOW_ROW_WORDS);
-  assert.equal(v.glowU32.byteOffset, v.spritePose.byteOffset + gpuSpriteRegionFloats(instances) * 4);
+  assert.equal(v.glowU32.byteOffset, v.spriteRows.byteOffset + gpuSpriteRegionFloats(instances) * 4);
   assert.equal(v.spriteGbuf.byteOffset, v.glowU32.byteOffset + rows * 4, 'the G-buffer words right after it');
   assert.equal(v.byteLength, computeGpuQueueBufferSize(added));
   // The glows sorted among the entities ('sorted'), or Pixi packing: no glow region.
@@ -321,9 +321,12 @@ test('the update lists hold an update and a texture update a queue row where pre
     assert.equal(v.spriteIxTexUpdates.length, rows * GPU_KEYED_TEX_WORDS);
     assert.equal(v.spriteIxTexUpdates.byteOffset, v.spriteIxUpdates.byteOffset + v.spriteIxUpdates.byteLength);
     assert.equal(v.byteLength, computeGpuQueueBufferSize(keyed));
-    assert.equal(computeGpuQueueBufferSize(keyed), GPU_HEADER_INTS * 4 + instances * (2 + GPU_GBUF_FLOATS) * 4
-      + rows * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS) * 4, 'the header, two words and the G-buffer words an instance, '
-      + 'the lists a row');
+    // N-719 item 2: the G-buffer words a queue row's (the pack writes a drawn row's at its row), 8 000 an instance's before.
+    assert.equal(keyed.maxGbuf, rows);
+    assert.equal(v.spriteGbuf.length, rows * GPU_GBUF_FLOATS);
+    assert.equal(computeGpuQueueBufferSize(keyed), GPU_HEADER_INTS * 4 + instances * 2 * 4
+      + rows * (GPU_GBUF_FLOATS + GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS) * 4, 'the header, two words an instance, the '
+      + 'G-buffer words and the lists a row');
     // Not keyed (Pixi packs, or no keyed pack): no lists, indexed or not (nothing else writes them).
     assert.equal(gpuQueueCaps(instances, lighting, indexed, false, true, rows).maxIndexedUpdates, 0);
     assert.equal(gpuQueueCaps(instances, lighting, indexed, false, false, rows).maxIndexedUpdates, 0);
@@ -356,18 +359,23 @@ test('N-713\'s light slot follower: the light slots\' caps count the queue\'s ro
   assert.equal(plain.maxStamp, 4 * rows);
 });
 
-test('E-162: the header carries an indexed frame\'s rows and slot pairs\' generation, and a cleared header none', () => {
-  const caps = gpuQueueCaps(8, null, true);
+test('N-719: the header is the words the renderer reads, each its own, and a cleared header has no update list', () => {
+  const words = [GPU_HDR_SPRITE, GPU_HDR_GLOW, GPU_HDR_FLAGS, GPU_HDR_VERSION, GPU_HDR_IXUP, GPU_HDR_IXUP_TEX];
+  assert.equal(GPU_HEADER_INTS, words.length);
+  assert.deepEqual([...words].sort((a, b) => a - b), words.map((_, i) => i), 'every word one of them');
+  const caps = gpuQueueCaps(8, null, true, true);
   const views = createGpuQueueViews(new ArrayBuffer(computeGpuQueueBufferSize(caps)), caps);
-  writeGpuQueueHeader(views.header, { sprite: 5, staticGen: 7, indexedRows: 8, slotsGen: 0x80000003 | 0 }, GPU_FLAG_INDEXED);
-  assert.equal(views.header[GPU_HDR_INDEXED_ROWS], 8);
-  assert.equal(views.header[GPU_HDR_SLOTS_GEN] >>> 0, 0x80000003);
-  assert.equal(views.header[GPU_HDR_FLAGS], GPU_FLAG_INDEXED);
-  assert.equal(views.header[GPU_HDR_STATIC_GEN], 7);
+  writeGpuQueueHeader(views.header, { sprite: 5, glow: 2, ixUpdates: 3, ixTexUpdates: 4 }, GPU_FLAG_KEYED);
+  const want = [];
+  for (const [word, v] of [[GPU_HDR_SPRITE, 5], [GPU_HDR_GLOW, 2], [GPU_HDR_FLAGS, GPU_FLAG_KEYED], [GPU_HDR_VERSION, GPU_QUEUE_VERSION],
+    [GPU_HDR_IXUP, 3], [GPU_HDR_IXUP_TEX, 4]]) want[word] = v;
+  assert.deepEqual(Array.from(views.header), want);
+  writeGpuQueueHeader(views.header, { sprite: 1, glow: 0 }, 0);
+  assert.equal(views.header[GPU_HDR_IXUP], -1, 'no list: the renderer takes every row');
   clearGpuQueueHeader(views.header);
-  assert.equal(views.header[GPU_HDR_INDEXED_ROWS], 0);
-  assert.equal(views.header[GPU_HDR_SLOTS_GEN], 0);
-  assert.ok(GPU_HDR_INDEXED_ROWS < GPU_HEADER_INTS && GPU_HDR_SLOTS_GEN < GPU_HEADER_INTS);
+  assert.equal(views.header[GPU_HDR_SPRITE], 0);
+  assert.equal(views.header[GPU_HDR_IXUP], -1);
+  assert.equal(views.header[GPU_HDR_VERSION], GPU_QUEUE_VERSION);
 });
 
 test('E-162: indexed frames always, for a queue every GPU of the backend holds', () => {

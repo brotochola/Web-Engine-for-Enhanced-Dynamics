@@ -432,6 +432,18 @@ export function opaqueKeyedSlotsWasm(b, q, rows, n, texels, area, mask, tables, 
   return m;
 }
 
+/**
+ * N-719: the floats the opaque rows' frame tables take for an atlas of `frames` textureIds (opaqueKeyedRowsWasm's
+ * `tables`: a float a frame, then a byte a frame in whole floats), one frame at least (an atlas of none has a white
+ * slot: instancedSpriteBatch.js buildTextureLut).
+ * @param {number} frames
+ * @returns {number}
+ */
+export function opaqueTablesFloats(frames) {
+  const n = Math.max(1, frames | 0);
+  return n + ((n + 3) >> 2);
+}
+
 /** The opaque rows' frame tables copied into `tables` (the frames' solid texels, then their texels a byte): the texels' byte. */
 function opaqueTables(b, tables, area, texels) {
   tables.set(area);
@@ -671,7 +683,9 @@ export function packKeyedRowsByRowWasm(b, q, ctx, rows, slots, keyed, capacity) 
  * words, no results' words (`keyed.heldByte`, `heldTexByte`, `extraByte` and `recordLimit` unread), every row marked
  * (the emit marks the changes since the frame Pixi last drew keyed) and every row without a key listed, its updates and
  * texture updates with room for `capacity` of each. `keyed.streamChanged` and `keyed.gbufChanged` say nothing here
- * (true): the destination is a queue buffer, which held another frame's. The rest as packKeyedRowsByRowWasm.
+ * (true): the destination is a queue buffer, which held another frame's. N-719 item 2: the G-buffer words (with bands;
+ * without, they ride in the statics) go once a drawn piece root, whatever its layers, the roots in draw order, so
+ * `keyed.gbufOut` holds GPU_GBUF_FLOATS a row scanned, not an instance. The rest as packKeyedRowsByRowWasm.
  * @returns {number} the instances written, or -1 when this call is not one the kernel packs
  */
 export function packKeyedAllByRowWasm(b, q, ctx, rows, slots, keyed, capacity) {
@@ -716,7 +730,8 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   if (indexByte < 0) return -1;
   const depthDenom = ctx.depthDenom || 1;
   const invDepthDenom = 1 / (depthDenom > 0 ? depthDenom : 1);
-  // E-387: the slots' G-buffer words too where the caller hands their columns (the kernel packs min(count, capacity)).
+  // E-387: the slots' G-buffer words too where the caller hands their columns (the kernel packs min(count, capacity):
+  // N-719 item 2, the _all forms a drawn root's words, a root at most a row scanned).
   const gbufByte = keyedGbufByte(b, keyed, packed);
   const texByte = keyed.texUpdatesByte > 0 ? keyed.texUpdatesByte : 0;
   // E-455 step 3: with keyed.gbufStatics and no bands, the words ride in the slots' statics (every gbuf form writes them

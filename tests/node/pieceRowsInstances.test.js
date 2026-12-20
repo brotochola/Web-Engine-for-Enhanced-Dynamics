@@ -30,7 +30,7 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS,
-  GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS, bindGpuPack,
+  GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS, bindGpuPack, opaqueTablesFloats,
 } from '../../src/render/gpuPackClient.js';
 import {
   GPU_GLOW_ROW_WORDS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0,
@@ -45,7 +45,7 @@ import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { keyedPoseRecordCap, renderQueueMemoryMap } from '../../src/util/renderQueueMemory.js';
 import { createSceneSharedBuffers, renderQueueMemorySpec } from '../../src/util/sceneSharedBuffers.js';
 import { GpuSpritePack } from '../../src/workers/preRender/gpuSpritePack.js';
-import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
+import { PIXI_INSTANCE_FLOATS, PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 import { spriteGlslShaders } from './engineShaderSources.mjs';
@@ -79,11 +79,14 @@ function layersOf(asset) {
 
 /**
  * A scene of CHARACTERS .lpc characters and PROPS sprites, its queue sized automatically, Pixi packing keyed frames (or
- * `preRender`'s packer).
+ * `preRender`'s packer). With `atlasFrames`, its atlas's textureIds known before the memory is made (as a scene without
+ * physics installs its assets first): N-719's opaque tables laid at the memory's end.
  */
-function pieceScene(asset, over = {}, preRender = { packGpuSprites: 'pixi', sortSprites: 'pixi' }, lighting = {}, characters = CHARACTERS) {
+function pieceScene(asset, over = {}, preRender = { packGpuSprites: 'pixi', sortSprites: 'pixi' }, lighting = {}, characters = CHARACTERS,
+  atlasFrames = 0) {
   Query.reset();
   const scene = {
+    ...(atlasFrames > 0 ? { _emitTextureBytes: 1 << 16, textureMetadata: { totalFrames: atlasFrames } } : {}),
     totalEntityCount: ENTITIES,
     nextComponentId: 4,
     registeredClasses: [
@@ -162,7 +165,7 @@ test('a piece character is a queue row: the queue\'s regions by row, the instanc
     `a GPU queue buffer of ${gpuQueueBytes} bytes`);
   const gq = createGpuQueueViews(scene.renderQueueMemory.buffer, scene.gpuQueueCaps, L.gpuAByte);
   assert.equal(gq.header.length, GPU_HEADER_INTS);
-  for (const region of ['spritePose', 'spriteSlots', 'glow', 'spriteGbuf', 'spriteIxUpdates']) assert.equal(gq[region].length, 0, region);
+  for (const region of ['spriteRows', 'spriteSlots', 'glow', 'spriteGbuf', 'spriteIxUpdates']) assert.equal(gq[region].length, 0, region);
   // What it saves: the same scene with as many queue rows as instances (the old sizing).
   const spec = renderQueueMemorySpec(scene);
   const [, , gpuBytes, emit, stamp, pixiPack] = spec.args;
@@ -191,7 +194,7 @@ test('where pre-render packs (keyed), the GPU queue holds the sprite instances i
   const L = scene.renderQueueMemory.layout;
   assert.equal(L.gpuBByte - L.gpuAByte >= computeGpuQueueBufferSize(caps), true);
   const gq = createGpuQueueViews(scene.renderQueueMemory.buffer, caps, L.gpuAByte);
-  assert.equal(gq.spritePose.length >= scene.maxSpriteInstances, true, 'a row (u32) an instance at spritePose');
+  assert.equal(gq.spriteRows.length >= scene.maxSpriteInstances, true, 'a row (u32) an instance at spriteRows');
   assert.equal(gq.spriteIxUpdates.length > 0, true, 'and its update lists');
   // The same caps where Pixi packs: the light slots' caps as they were, no instance regions.
   const lit = { enabled: true, shadows: true, maxLights: 8, maxShadowCastingLights: 4 };
@@ -226,8 +229,8 @@ test('where pre-render packs, a frame whose every queue row is a piece root whos
     const gq = createGpuQueueViews(m.buffer, caps, L.gpuAByte);
     // The sprite region: each instance's queue row word, then its slot; the update lists right after (it was 17 words an
     // instance: room for 15-float rows, two streams and indexed statics, which nothing writes).
-    assert.equal(gq.spritePose.length, instances, 'a row word an instance');
-    assert.equal(gq.spriteSlots.byteOffset, gq.spritePose.byteOffset + instances * 4);
+    assert.equal(gq.spriteRows.length, instances, 'a row word an instance');
+    assert.equal(gq.spriteSlots.byteOffset, gq.spriteRows.byteOffset + instances * 4);
     assert.equal(gq.spriteSlots.length, instances, 'a slot an instance');
     assert.equal(gq.spriteIxUpdates.byteOffset, gq.spriteSlots.byteOffset + instances * 4, 'the lists right after');
     const listsEnd = gq.spriteIxTexUpdates.byteOffset + gq.spriteIxTexUpdates.byteLength;
@@ -252,7 +255,7 @@ test('where pre-render packs, a frame whose every queue row is a piece root whos
     // What follows the lists to the end of the other GPU queue buffer: no write of the pack lands there.
     const tailEnd = L.gpuBByte + computeGpuQueueBufferSize(caps);
     const tail = () => Uint8Array.from(new Uint8Array(m.buffer, listsEnd, tailEnd - listsEnd));
-    const rowWords = new Uint32Array(m.buffer, gq.spritePose.byteOffset, instances);
+    const rowWords = new Uint32Array(m.buffer, gq.spriteRows.byteOffset, instances);
     // Every row a root with all its layers, keyed by its entity: in frame 1 its statics changed (an update each), in frame 3
     // its texture alone (a texture update each); frame 2 Pixi skips. Both lists' most.
     for (const [frame, flags, want] of [[1, GPU_KEYED_CHANGED, [rows, 0]], [3, GPU_KEYED_CHANGED | GPU_KEYED_TEX_ONLY, [0, rows]]]) {
@@ -421,9 +424,17 @@ test('Pixi\'s entity batch holds every layer of a queue whose every row is a cha
   AdobeAnimRegistry.clearForSceneUnload();
   try {
     const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-    const scene = await quietly(() => pieceScene(asset));
+    const scene = await quietly(() => pieceScene(asset, {}, undefined, {}, CHARACTERS, 3000));
     const batch = await quietly(() => bindPixi(px, scene));
     assert.equal(batch.capacity, scene.maxSpriteInstances, 'the batch holds the instances');
+    // N-719: its opaque pass takes the frames' tables where the layout laid them, sized by the atlas's 3 000 frames.
+    const L = scene.renderQueueMemory.layout;
+    assert.equal(L.pixiOpaqueTablesFloats, opaqueTablesFloats(3000));
+    assert.equal(batch.opaque.wanted, true);
+    assert.equal(batch.opaque._sharedTables, px._pixiOpaqueTables);
+    assert.equal(px._pixiOpaqueTables.byteOffset, L.pixiOpaqueTablesByte);
+    assert.equal(px._pixiOpaqueTables.length, opaqueTablesFloats(3000));
+    assert.equal(px._pixiOpaqueTables.buffer, scene.renderQueueMemory.buffer);
     assert.equal(batch.keyed, true, 'keyed with the layout\'s regions');
     assert.equal(batch.poses._diff.on, true, 'its poses sent as they change: the layout\'s pose block is the batch\'s');
     // N-704: its poses and keyed updates (and their copies in its arena) by queue row, as the layout's regions are.
@@ -755,11 +766,17 @@ test('lpcCrowdScene (?variety=8) at 179 000 characters fits Box2D\'s 2 GB with r
   assert.ok(at.instances > 10 * at.queueRows, 'its layers are instances');
   assert.ok(at.plan, 'the block fits');
   const perCharacter = at.queueBytes / 179000;
-  // N-713: 2 239 since the keyed table's slots (and the held words after them) take queue rows (3 079 when they took
-  // instances; N-704: 4 906 when the poses, the pose records and the keyed updates took them too, 11 237 when the rows
-  // counted the layers).
-  assert.ok(perCharacter < 2500, `${perCharacter.toFixed(0)} bytes a character`);
-  assert.ok(at.plan.pages * 65536 < 760 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB (844 before N-713, 1 156 before N-704)`);
+  // N-719: 1 599 since the opaque pass's frame tables left Pixi's shared rows for a region sized by the atlas and the opaque
+  // rows took the G-buffer words' place (1 791 with the tables gone only; N-713: 2 239
+  // since the keyed table's slots and the held words after them take queue rows; 3 079 when they took instances; N-704:
+  // 4 906 when the poses, the pose records and the keyed updates took them too, 11 237 when the rows counted the layers).
+  assert.ok(perCharacter < 1650, `${perCharacter.toFixed(0)} bytes a character`);
+  assert.ok(at.plan.pages * 65536 < 610 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB (701 before N-719, 844 before N-713, 1 156 before N-704)`);
+  // N-719: Pixi's shared rows, PIXI_INSTANCE_FLOATS an instance: 320 bytes a character (960 with the tables in them, 512
+  // with the G-buffer words apart from the opaque rows).
+  const pixiRows = at.regions.find((r) => r.name === 'pixiInstances').bytes;
+  assert.equal(pixiRows, at.instances * PIXI_INSTANCE_FLOATS * 4);
+  assert.ok(pixiRows / 179000 < 400, `${(pixiRows / 179000).toFixed(0)} bytes a character in Pixi's shared rows`);
   const far = block(300000);
   assert.ok(far.plan, 'the block fits at 300 000');
   assert.equal(far.error, null);

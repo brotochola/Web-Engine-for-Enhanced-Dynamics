@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import {
-  BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch, KEYED_ASK_WAIT_MAX, KEYED_ASK_WAIT_MIN, POSE_STATIC_FLOATS,
-  SPLIT_POSE_FLOATS,
+  BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch, KEYED_ASK_WAIT_MAX, KEYED_ASK_WAIT_MIN,
 } from '../../src/render/instancedSpriteBatch.js';
 import {
-  GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuIndexedStaticRows,
+  GPU_POSE_FLOATS, GPU_STATIC_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuIndexedStaticRows,
   PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, frameWordFloat,
 } from '../../src/render/gpuQueueLayout.js';
 import { keyedFrameWord, packSplitRows } from '../reference/gpuPackJs.mjs';
@@ -210,8 +209,8 @@ async function setup(seed) {
     for (const x of [...b.ring.rows, ...b.ring.slots]) x.update = () => {};
   }
   // The reference queue's split streams (refStreams), in arrays of the test's own.
-  const refPose = new Float32Array(N * SPLIT_POSE_FLOATS);
-  const refStat = new Float32Array(N * POSE_STATIC_FLOATS);
+  const refPose = new Float32Array(N * GPU_POSE_FLOATS);
+  const refStat = new Float32Array(N * GPU_STATIC_FLOATS);
   return {
     rng, q, ref, world, dirty, texDirty, changedAt, texChangedAt, header, split, keyed: keyedBatch, tex, frame: 0,
     refPose, refStat, refStatU32: new Uint32Array(refStat.buffer),
@@ -341,8 +340,8 @@ function draw(s, label, opts, frame = s.frame) {
   const block = k.poses.block;
   for (let slot = 0; slot < n; slot++) {
     const row = k.dataU32[slot];
-    for (let b = 0; b < SPLIT_POSE_FLOATS; b++) {
-      if (!Object.is(poses[b * block + row], s.refPose[slot * SPLIT_POSE_FLOATS + b])) assert.fail(`${label}: slot ${slot} (row ${row}) pose word ${b}`);
+    for (let b = 0; b < GPU_POSE_FLOATS; b++) {
+      if (!Object.is(poses[b * block + row], s.refPose[slot * GPU_POSE_FLOATS + b])) assert.fail(`${label}: slot ${slot} (row ${row}) pose word ${b}`);
     }
   }
   const ss = s.refStatU32;
@@ -351,8 +350,8 @@ function draw(s, label, opts, frame = s.frame) {
   const texels = s.tex.texels;
   for (let slot = 0; slot < n; slot++) {
     const row = k._slotData[slot * GPU_INDEXED_SLOT_FLOATS];
-    for (let j = 0; j < POSE_STATIC_FLOATS; j++) {
-      const want = j === DEPTH ? 0 : ss[slot * POSE_STATIC_FLOATS + j];
+    for (let j = 0; j < GPU_STATIC_FLOATS; j++) {
+      const want = j === DEPTH ? 0 : ss[slot * GPU_STATIC_FLOATS + j];
       if (texels[row * GPU_INDEXED_STATIC_FLOATS + j] !== want) assert.fail(`${label}: slot ${slot} (key row ${row}) static ${j}`);
     }
   }

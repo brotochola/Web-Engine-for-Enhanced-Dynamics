@@ -33,7 +33,9 @@ const NO_Z = -32769;
  * The G-buffer terms of a stream with a block of words an instance; `null` for a stream without (its words in the statics,
  * or no G-buffer).
  * @typedef {object} DecoMergeGbuf
- * @property {Float32Array} words GBUF_FLOATS an instance, the pack's (n instances)
+ * @property {Float32Array} words GBUF_FLOATS an instance, the pack's (n instances); with byRoot, GBUF_FLOATS a drawn root
+ * @property {boolean} byRoot N-719 item 2: the words are a drawn piece root's in draw order (pre-render's pack), which
+ *   each of its instances takes (the first of layer 0, the rest after it)
  * @property {Float32Array} out GBUF_FLOATS an instance, the merged stream's
  * @property {Uint32Array} owner DecorationComponent.owner (an owned decoration's owner, entity + 1; 0: none)
  * @property {number} entities the entity count (a key under it is an entity's)
@@ -140,6 +142,10 @@ export function writeMergedStream(rows, slots, n, decoSlots, m, places, keyBase,
  * @param {DecoMergeGbuf} gbuf
  */
 export function writeMergedGbuf(n, decoSlots, m, places, outRows, gbuf) {
+  if (gbuf.byRoot) {
+    writeMergedGbufByRoot(n, decoSlots, m, places, outRows, gbuf);
+    return;
+  }
   const words = gbuf.words;
   const out = gbuf.out;
   const owner = gbuf.owner;
@@ -151,6 +157,34 @@ export function writeMergedGbuf(n, decoSlots, m, places, outRows, gbuf) {
     for (; j < p; j++) decoWords(out, (w++) * GBUF_FLOATS, owner, entities, decoSlots[j]);
     const o = (w++) * GBUF_FLOATS;
     const f = i * GBUF_FLOATS;
+    out[o] = words[f];
+    out[o + 1] = words[f + 1];
+    out[o + 2] = words[f + 2];
+  }
+  for (; j < m; j++) decoWords(out, (w++) * GBUF_FLOATS, owner, entities, decoSlots[j]);
+  if (gbuf.zIndex.length !== 0) countBands(outRows, n + m, gbuf);
+}
+
+/** The least row word of a layer past 0 (row | layer << 24: spriteIndexed.js ROW_LAYER_SHIFT). */
+const LAYER_ONE = 0x1000000;
+
+/**
+ * N-719 item 2: writeMergedGbuf's loop over words a drawn root's (gbuf.byRoot): a stream row of layer 0 (or the first)
+ * takes the next root's words, the layers after it the same.
+ */
+function writeMergedGbufByRoot(n, decoSlots, m, places, outRows, gbuf) {
+  const words = gbuf.words;
+  const out = gbuf.out;
+  const owner = gbuf.owner;
+  const entities = gbuf.entities;
+  let w = 0;
+  let j = 0;
+  let f = -GBUF_FLOATS;
+  for (let i = 0; i < n; i++) {
+    const p = places[i];
+    for (; j < p; j++) decoWords(out, (w++) * GBUF_FLOATS, owner, entities, decoSlots[j]);
+    if (outRows[w] < LAYER_ONE || i === 0) f += GBUF_FLOATS;
+    const o = (w++) * GBUF_FLOATS;
     out[o] = words[f];
     out[o + 1] = words[f + 1];
     out[o + 2] = words[f + 2];

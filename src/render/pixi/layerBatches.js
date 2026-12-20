@@ -222,6 +222,9 @@ export class PixiLayerBatches {
       webgpu: this.worker._useWebGpu, rows: maxItems, lighting: this.worker.config?.lighting?.enabled === true,
       floorDepth: pixelDepth !== null || GpuParticles.sortsWithEntities(this.worker.config),
     });
+    // DX-GBUF (plan §6.4): whether the batch takes each instance's G-buffer words (the G-buffer pass runs: faces, a sheet
+    // with maps, a shadow map: gbufWanted, as pre-render decides it); N-719 item 2: their copy is in its arena.
+    const gbuf = gbufWanted(this.worker.config, this.worker.assets.atlas);
     this.worker.entitiesBatch = new InstancedSpriteBatch({
       capacity: maxItems,
       label: 'entities-instanced',
@@ -265,9 +268,8 @@ export class PixiLayerBatches {
       // floor mark the stencil as the floor's (pixelDepth.js FLOOR_MARK_BIAS), so the edges light them as the floor.
       floorMark: pixelDepth !== null && this.worker.config?.lighting?.enabled === true && this.worker.config.lighting.lightEdges !== false
         && (Number(this.worker.config.lighting.resolution) || 1) < 1,
-      // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js), where the G-buffer pass runs (faces, a sheet
-      // with maps, a shadow map: gbufWanted, as pre-render decides it).
-      gbuf: gbufWanted(this.worker.config, this.worker.assets.atlas),
+      // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js).
+      gbuf,
       // E-448: the binary frames' solid pixels first, nearest first, with the canvas's depth (opaquePass.js), through the
       // record textures (the pass's pose texture) on WebGL; E-569: on WebGPU its programs read the batch's streams as
       // storage, within the device's binding size. The batch takes it where it can (no pixel depth, no G-buffer words).
@@ -279,10 +281,12 @@ export class PixiLayerBatches {
             depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
           }
           : this.worker.gpuRecording.textureOps(),
+      // N-719: where its kernel takes the frames' tables (the render-queue memory's, sized by the atlas).
+      opaqueTables: this.worker._pixiOpaqueTables,
       // N-704: its poses and keyed updates by queue row (an instance fetches its row's pose; a row's statics go once).
       queueRows,
       // W30: room for every copy it takes out of the render-queue memory (batchArenaFloats).
-      arena: this.arena(batchArenaFloats(maxItems, keyed, indexed, queueRows)),
+      arena: this.arena(batchArenaFloats(maxItems, keyed, indexed, queueRows, gbuf)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.worker.entitiesBatch.opaque.setKept(opaqueFragmentsKept(this.worker._gpuClass, this.worker._gpuVendor));

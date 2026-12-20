@@ -155,7 +155,7 @@ function sameFrames(want, got, frames, label) {
 /**
  * DX-ONEPATH step 3: pre-render packs its sprites as keyed frames (queue rows, in draw order). These tests look at
  * the painter's order and the pack spec's glow split, so the sprites go through a writer of the keyed frame's row words
- * alone (each instance's queue row at spritePose, in the order the pack is given) instead of the keyed kernel; the glows
+ * alone (each instance's queue row at spriteRows, in the order the pack is given) instead of the keyed kernel; the glows
  * through pre-render's own writer, their queue rows in the glow region (a word each).
  */
 function rowsWriter(pre) {
@@ -166,7 +166,7 @@ function rowsWriter(pre) {
     const ctx = makePackContext(q, opts, cap, pre._spritePack._gpuPackCtx);
     if (!ctx) return 0;
     const n = ctx.scanCount < cap ? ctx.scanCount : cap;
-    const rows = new Uint32Array(dst.spritePose.buffer, dst.spritePose.byteOffset, n);
+    const rows = new Uint32Array(dst.spriteRows.buffer, dst.spriteRows.byteOffset, n);
     for (let k = 0; k < n; k++) rows[k] = ctx.useIndices ? ctx.indices[k] : k;
     return n;
   };
@@ -264,7 +264,7 @@ async function preRenderRun(pre, frames) {
     const nG = dst.header[GPU_HDR_GLOW] | 0;
     // The sprites and the glows as their queue rows.
     out.push({
-      spriteXY: copyU32(dst.spritePose, nS),
+      spriteXY: copyU32(dst.spriteRows, nS),
       spriteStride: 0,
       glowXY: Uint32Array.from(dst.glowU32.subarray(0, nG)),
       glowStride: 0,
@@ -300,7 +300,7 @@ test('E-216: a frame without glow rows packs the same rows without the glow spli
       const nS = dst.header[GPU_HDR_SPRITE] | 0;
       const nG = dst.header[GPU_HDR_GLOW] | 0;
       return {
-        sprites: copyU32(dst.spritePose, nS),
+        sprites: copyU32(dst.spriteRows, nS),
         counts: [nS, nG],
         sorted: (dst.header[GPU_HDR_FLAGS] & GPU_FLAG_SORTED) !== 0,
         listed,

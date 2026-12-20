@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  InstancedSpriteBatch, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS, SPLIT_ROW_FLOATS,
+  InstancedSpriteBatch, SPLIT_ROW_FLOATS, SPLIT_SHARED_FLOATS,
 } from '../../src/render/instancedSpriteBatch.js';
-import { GPU_POSE_FLOATS, GPU_STATIC_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { OPAQUE_KEYED_ROW_FLOATS } from '../../src/render/opaquePass.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { spriteGlslShaders } from './engineShaderSources.mjs';
 
@@ -30,9 +31,10 @@ const STATICS = {
 
 const makeBatch = (opts) => new InstancedSpriteBatch({ capacity: N, label: 'split-test', useWebGpu: false, shaders, ...opts });
 
-test('the batch\'s streams are the GPU queue\'s', () => {
-  assert.equal(SPLIT_POSE_FLOATS, GPU_POSE_FLOATS);
-  assert.equal(POSE_STATIC_FLOATS, GPU_STATIC_FLOATS);
+test('N-719: the shared rows, an instance: its row word, its slot, then its opaque row or its G-buffer words in one place', () => {
+  assert.equal(SPLIT_ROW_FLOATS, 1);
+  assert.equal(SPLIT_SHARED_FLOATS, SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS + Math.max(OPAQUE_KEYED_ROW_FLOATS, GPU_GBUF_FLOATS));
+  assert.equal(SPLIT_SHARED_FLOATS, 5);
 });
 
 test('a split batch draws keyed frames alone: the by-row program over the row and slot streams, no plain program', () => {

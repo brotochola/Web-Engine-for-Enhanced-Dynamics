@@ -57,8 +57,8 @@ import {
 import { glProgramFrom } from './webgl/glProgram.js';
 import { pickInstancedSpriteFragmentGlsl } from './webgl/instancedSpriteGlsl.js';
 import {
-  GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS,
-  GPU_POSE_FLOATS, GPU_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows, makePackContext,
+  GPU_FLAG_GBUF_BY_ROOT, GPU_GBUF_FLOATS, GPU_HDR_FLAGS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS,
+  POSE_BLOCKS, gpuIndexedStaticRows, makePackContext,
 } from './gpuQueueLayout.js';
 import { STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
 import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';
@@ -99,19 +99,27 @@ import { BatchRing, ringBuffers } from './batch/batchRing.js';
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
  *  A split batch draws keyed frames instead (below). */
 export const INSTANCED_SPRITE_FLOATS = 15;
-// E-82b, E-177, E-201, DX-ONEPATH step 3: a split batch draws keyed frames alone, by queue row: a row stream (each
-// instance's queue row; the poses are the queue's own columns, sent apart) and a slot stream, the statics by key in a
-// texture or a storage buffer. Its rows of the render-queue memory: SPLIT_POSE_FLOATS a sprite for the row stream and
-// the opaque rows past it, then POSE_STATIC_FLOATS a sprite where the keyed pack writes the slots, the G-buffer words and
-// the frames' tables.
-export const POSE_STATIC_FLOATS = GPU_STATIC_FLOATS;
-export const SPLIT_POSE_FLOATS = GPU_POSE_FLOATS;
 /**
  * A split batch's row stream as it uploads it (its `data`, the CPU copy in its arena, and its two ring buffers): each
  * instance's queue row, a u32 (row | layer << ROW_LAYER_SHIFT; the row geometries' aInstRow, stride 4; the WebGPU opaque
- * pass's uOpPoses). The shared rows it is copied from keep SPLIT_POSE_FLOATS a sprite (the opaque rows past the stream).
+ * pass's uOpPoses).
  */
 export const SPLIT_ROW_FLOATS = 1;
+/**
+ * N-719: past a split batch's row stream and slots in its shared rows, the place each instance's opaque row
+ * (OPAQUE_KEYED_ROW_FLOATS on WebGL, a draw slot on WebGPU) or its G-buffer words (GPU_GBUF_FLOATS) take: a batch writes one
+ * or the other, never both (the opaque pass is a batch's without the words: the constructor says so).
+ */
+const SPLIT_SHARED_TAIL_FLOATS = Math.max(OPAQUE_KEYED_ROW_FLOATS, GPU_GBUF_FLOATS);
+/**
+ * E-82b, E-177, E-201, DX-ONEPATH step 3: a split batch draws keyed frames alone, by queue row: a row stream (each
+ * instance's queue row; the poses are the queue's own columns, sent apart) and a slot stream, the statics by key in a
+ * texture or a storage buffer. N-719: its rows of the render-queue memory (`data`, the layout's PIXI_INSTANCE_FLOATS an
+ * instance), where its keyed pack and opaque pass write: the row stream, the slots, then the opaque rows or the G-buffer
+ * words. The opaque pass's frame tables are a region of their own sized by the atlas (the `opaqueTables` option); E-479
+ * put them past the rest (15 floats an instance in all), and the G-buffer words had a place apart from the opaque rows.
+ */
+export const SPLIT_SHARED_FLOATS = SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS + SPLIT_SHARED_TAIL_FLOATS;
 
 export const BATCH_SPACE = Object.freeze({ WORLD: 0, SCREEN: 1 });
 export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
@@ -128,12 +136,14 @@ export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
  * @param {boolean} indexed
  * @param {number} [queueRows=maxItems] N-704: the batch's `queueRows` option, by which its poses, updates and (N-713)
  *   statics are sized
+ * @param {boolean} [gbuf=false] N-719 item 2: whether it takes the G-buffer words (its `gbuf` option), whose CPU copy
+ *   (GPU_GBUF_FLOATS an instance) is in the arena, where a drawn root's words go to its instances (ArenaCopy.expandRoots)
  * @returns {number}
  */
-export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems) {
+export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems, gbuf = false) {
   if (keyed !== null) {
     const rows = batchQueueRows(maxItems, queueRows);
-    return maxItems * (SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
+    return maxItems * (SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS + (gbuf ? GPU_GBUF_FLOATS : 0))
       + poseBlockFloats(rows) * POSE_BLOCKS
       + keyedStaticRows(rows, keyed.keyRows) * GPU_INDEXED_STATIC_FLOATS
       + (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS
@@ -596,6 +606,9 @@ export class InstancedSpriteBatch {
    *   past its row's for the canvas's depth format (opaqueInnerWgsl; OPAQUE_INNER_DEPTH_PAST without it); null: none. Only a split batch with
    *   normal premultiplied blending, without pixel depth or G-buffer words, takes it (opaque.on), on its keyed frames (drawn
    *   by queue row); its target needs a depth buffer
+   * @param {Float32Array|null} [opts.opaqueTables] - N-719: where the opaque pass's kernel takes the frames' tables (a float
+   *   and a byte a textureId of the atlas: gpuPackClient.js opaqueTablesFloats), in the memory `data` is in (the render-queue
+   *   memory's pixiOpaqueTables); null: none, and the pass draws no frame
    * @param {boolean} [opts.depthFaces=false] - DX-FACEDEPTH: with pixel depth, the depth programs read faces from the start
    *   (setDepthFaces)
    * @param {import('../vendor/pixi.min.js').TextureSource|null} [opts.mapsTable] - E-496: the maps table (mapsTable.js),
@@ -652,6 +665,7 @@ export class InstancedSpriteBatch {
     pixelDepth = null,
     gbuf = false,
     opaquePass = null,
+    opaqueTables = null,
     mapsTable = null,
     animClips = null,
     animClock = null,
@@ -687,7 +701,8 @@ export class InstancedSpriteBatch {
     // that every geometry the batch draws carries (aInstGbuf), uploaded after each frame's rows (commitGbuf). The G-buffer
     // pass reads them. Off, the batch's geometries and programs are as they always were.
     this.gbuf = !!gbuf && this.split;
-    this._gbufData = new Float32Array(this.gbuf ? this.capacity * GPU_GBUF_FLOATS : 0);
+    // Their CPU copy (N-719 item 2: in the arena, after every other copy the batch takes there, when it has room).
+    this._gbufData = new Float32Array(0);
     // The instances whose words the CPU copy holds as zeros (commitGbuf with none), so a run of frames without words
     // uploads its zeros once.
     this._gbufZeros = 0;
@@ -725,7 +740,7 @@ export class InstancedSpriteBatch {
     // The keyed regions it was made with (a follower's are taken from them).
     this._keyedRegions = keyed;
     // A split batch's rows are its row stream, a word an instance (SPLIT_ROW_FLOATS: every keyed frame uploads that, by
-    // queue row); a plain batch's, INSTANCED_SPRITE_FLOATS a sprite. N-713's row stream follower: SPLIT_POSE_FLOATS an
+    // queue row); a plain batch's, INSTANCED_SPRITE_FLOATS a sprite. N-713's row stream follower: GPU_POSE_FLOATS (4) an
     // instance before, 12 bytes of it never written in the arena and 24 in the two ring buffers.
     this._floats = this.split ? SPLIT_ROW_FLOATS : INSTANCED_SPRITE_FLOATS;
     this._strideBytes = this._floats * 4;
@@ -736,16 +751,16 @@ export class InstancedSpriteBatch {
     // Its bits, over the same words: in the arena, from the array's own place in it, not from the arena's start.
     this.dataU32 = new Uint32Array(this.data.buffer, this.data.byteOffset, this.data.length);
     // W9d, E-177: a split batch's keyed pack runs through gpuPack.wasm (`gpuPack`, gpuPackClient.bindGpuPack) into its
-    // region of the render-queue memory (`data`, INSTANCED_SPRITE_FLOATS a row): the row stream first (SPLIT_POSE_FLOATS
-    // a sprite), then the slots and what follows them (POSE_STATIC_FLOATS a sprite). They are copied into `this.data`
+    // region of the render-queue memory (`data`, SPLIT_SHARED_FLOATS a row): the row stream first, then the slots and the
+    // opaque rows or the G-buffer words past them (_sharedStatic). They are copied into `this.data`
     // before the upload: uploading from the shared rows themselves made every other worker slower in Predator (E-123:
     // physics +9.5 %, spatial +6.3 %, 4/4). DX-ONEPATH step 3: a plain batch packs nothing (it commits rows:
     // commitInstances), so it takes neither.
-    const shared = this.split && data instanceof Float32Array && data.length >= this.capacity * INSTANCED_SPRITE_FLOATS ? data : null;
+    const shared = this.split && data instanceof Float32Array && data.length >= this.capacity * SPLIT_SHARED_FLOATS ? data : null;
     this._gpuPack = shared && gpuPack ? gpuPack : null;
-    this._sharedPose = shared ? shared.subarray(0, this.capacity * SPLIT_POSE_FLOATS) : new Float32Array(0);
+    this._sharedPose = shared ? shared.subarray(0, this.capacity * SPLIT_ROW_FLOATS) : new Float32Array(0);
     this._sharedStatic = shared
-      ? new Float32Array(shared.buffer, shared.byteOffset + this.capacity * SPLIT_POSE_FLOATS * 4, this.capacity * POSE_STATIC_FLOATS)
+      ? shared.subarray(this.capacity * SPLIT_ROW_FLOATS, this.capacity * SPLIT_SHARED_FLOATS)
       : new Float32Array(0);
     // W30: the copies into the arena (memory.copy, E-676's compare), the batch's and its parts'.
     this._arena = new ArenaCopy(arena);
@@ -794,12 +809,16 @@ export class InstancedSpriteBatch {
     const k = this.keyed ? keyed : null;
     const buf = this._sharedStatic.buffer;
     // E-387: a keyed batch's G-buffer words, which its keyed pack writes into the render-queue memory after the slot
-    // stream (the shared rows past the row stream hold POSE_STATIC_FLOATS a row; a keyed frame's slots take
-    // GPU_INDEXED_SLOT_FLOATS of them) and commitGbuf copies into gbufData.
+    // stream (N-719: where a batch with the opaque pass has its opaque rows) and commitGbuf copies into gbufData.
     const gbufAt = this.capacity * GPU_INDEXED_SLOT_FLOATS;
     // DX-ONEPATH step 2: a follower's too, where its statics take each slot's word (keyShare.gbufFlags), which the pack's
     // block names though the form that puts the words in the statics writes none there.
     const followerGbuf = keyOwner !== null && keyShare.gbufFlags instanceof Uint8Array && keyShare.gbufFlags.length > 0;
+    // N-719: the opaque rows and the G-buffer words share their place in the shared rows: a batch takes one or neither.
+    if (opaqueWanted && (this.gbuf || followerGbuf)) {
+      throw new Error(`[InstancedSpriteBatch] ${label}: the opaque pass and the G-buffer words share their place in the `
+        + 'shared rows, and a batch takes one of them at most (an engine bug, report it)');
+    }
     this._sharedGbuf = k && (this.gbuf || followerGbuf)
       ? this._sharedStatic.subarray(gbufAt, gbufAt + this.capacity * GPU_GBUF_FLOATS)
       : new Float32Array(0);
@@ -846,7 +865,7 @@ export class InstancedSpriteBatch {
     this._decoOwner = DECO_NO_OWNER;
     this._decoGbuf = {
       words: new Float32Array(0), out: new Float32Array(0), owner: new Uint32Array(0), entities: 0, zIndex: NO_GBUF_I16,
-      key: new Uint32Array(0),
+      key: new Uint32Array(0), byRoot: false,
     };
     this._sharedPoseU32 = new Uint32Array(this._sharedPose.buffer, this._sharedPose.byteOffset, this._sharedPose.length);
     this._decoSrcRows = new Uint32Array(0);
@@ -878,14 +897,14 @@ export class InstancedSpriteBatch {
     // The scan count of the last frame packed (a kept frame must have the same).
     this._keyStreamScan = -1;
     this._sharedSlots = k ? this._sharedStatic.subarray(0, this.capacity * GPU_INDEXED_SLOT_FLOATS) : new Float32Array(0);
-    // E-479: a keyed frame's opaque rows, which the kernel writes past the row stream in the pose region (a frame writes
-    // one float a slot of it), and room for the frames' tables past the slots and the G-buffer words (E-567: on WebGPU
-    // too, whose rows are a draw slot each).
-    const opaqueAt = gbufAt + this.capacity * GPU_GBUF_FLOATS;
+    // E-479: a keyed frame's opaque rows, which the kernel writes past the slots (N-719: where a batch with G-buffer words
+    // has them; a frame writes OPAQUE_KEYED_ROW_FLOATS a row, E-567: on WebGPU a draw slot). N-719: the frames' tables, in
+    // the memory where the caller laid them (`opaqueTables`, sized by the atlas); none: the kernel declines every frame.
+    const tables = this.keyed && opaqueTables instanceof Float32Array && opaqueTables.buffer === buf ? opaqueTables : new Float32Array(0);
     // E-448 (batch/batchOpaquePass.js): the opaque pass over a keyed batch's frames, made below with the programs.
     this.opaque = new BatchOpaquePass(this, opaqueWanted, opaquePass, useWebGpu,
-      this.keyed ? this._sharedPose.subarray(this.capacity, this.capacity * (1 + OPAQUE_KEYED_ROW_FLOATS)) : new Float32Array(0),
-      this.keyed ? this._sharedStatic.subarray(opaqueAt) : new Float32Array(0));
+      this.keyed ? this._sharedStatic.subarray(gbufAt, gbufAt + this.capacity * OPAQUE_KEYED_ROW_FLOATS) : new Float32Array(0),
+      tables);
     this._keyHeader = k ? new Uint32Array(buf, k.headerByte, PIXI_KEYED_HEADER_WORDS) : new Uint32Array(PIXI_KEYED_HEADER_WORDS);
     // The queue frame and buffer of the next upload (the caller's), and the last queue frame the texture took keyed (0:
     // none; E-312: pre-render marks every change after the one the header's DRAWN says, which this batch stores).
@@ -955,6 +974,8 @@ export class InstancedSpriteBatch {
     // _packRefused said its reason.
     this._packRefusedWarned = false;
     // DX-GBUF: a gbuf buffer a ring slot, each row geometry over that slot's.
+    const gbufFloats = this.gbuf ? this.capacity * GPU_GBUF_FLOATS : 0;
+    this._gbufData = (gbufFloats > 0 && arena && arena.f32(gbufFloats)) || new Float32Array(gbufFloats);
     this._gbufBuffers = this.gbuf ? ringBuffers(this._gbufData, labelName + '-gbuf', this._vertexUsage) : null;
     // The instance streams on the GPU (batch/batchRing.js): the rows' and the slots' ring buffers, the geometries over
     // them and the versions each ring slot holds.
@@ -1150,6 +1171,27 @@ export class InstancedSpriteBatch {
       this._ringGbufGen[ring] = this._gbufGen;
       this._ringGbufCount[ring] = n;
     }
+  }
+
+  /**
+   * N-719 item 2: commitGbuf for words a drawn root's (pre-render's keyed pack, in a frame that expanded piece roots,
+   * GPU_FLAG_GBUF_BY_ROOT, writes a drawn root's once, the roots in draw order, in the GPU queue's spriteGbuf): each of
+   * the `count` instances takes its root's, by the row words this frame's stream holds (ArenaCopy.expandRoots). A frame
+   * merged with decorations took them where it was merged; `words` null: as commitGbuf's.
+   * @param {Float32Array|null} words
+   * @param {number} count
+   */
+  commitGbufByRoot(words, count) {
+    if (this._gbufBuffers === null) return;
+    const n = Math.min(count | 0, this.capacity);
+    if (n <= 0) return;
+    if (words === null || this._gbufMerged) {
+      this.commitGbuf(words, n);
+      return;
+    }
+    this._arena.expandRoots(this._gbufData, this.dataU32, n, words);
+    this._gbufDataMerged = false;
+    this.commitGbuf(this._gbufData, n);
   }
 
   /**
@@ -2203,7 +2245,7 @@ export class InstancedSpriteBatch {
   /**
    * DX-ONEPATH step 1(c): a keyed frame pre-render packed (preRender.packGpuSprites 'preRender', gpuPackClient
    * packKeyedAllByRowWasm), from its GPU queue buffer `src` (createGpuQueueViews'): `count` instances' queue rows at
-   * spritePose and their slots at spriteSlots, `updates` updates and `texUpdates` texture updates at
+   * spriteRows and their slots at spriteSlots, `updates` updates and `texUpdates` texture updates at
    * spriteIxUpdates and spriteIxTexUpdates (every row marked since the keyed header's SINCE for this buffer, and every row
    * without a key). Uploaded as it is: the stream and the slots, the statics scattered (pre-render keeps no copy of them
    * for a dense rewrite), every queue row's pose (poses.upload). No pack, no pose diff, no SAME frames. The marks
@@ -2235,18 +2277,21 @@ export class InstancedSpriteBatch {
     // E-203: the world's decorations merged with the stream pre-render packed (left as it is in its buffers) into
     // this.data.
     if (this._decoDraw !== null && this._decoDraw.count > 0) {
-      const pose = src.spritePose;
-      if (this._decoSrcRows.buffer !== pose.buffer || this._decoSrcRows.byteOffset !== pose.byteOffset) {
-        this._decoSrcRows = new Uint32Array(pose.buffer, pose.byteOffset, Math.min(pose.length, src.spriteSlots.length));
+      const rows = src.spriteRows;
+      if (this._decoSrcRows.buffer !== rows.buffer || this._decoSrcRows.byteOffset !== rows.byteOffset) {
+        this._decoSrcRows = new Uint32Array(rows.buffer, rows.byteOffset, Math.min(rows.length, src.spriteSlots.length));
       }
-      const words = this.gbuf && src.spriteGbuf instanceof Float32Array && src.spriteGbuf.length >= n * GPU_GBUF_FLOATS
+      // N-719 item 2: pre-render's words are a drawn root's where the frame expanded piece roots (GPU_FLAG_GBUF_BY_ROOT),
+      // else an instance's (GPU_GBUF_FLOATS each, a queue row's at most either way).
+      const words = this.gbuf && src.spriteGbuf instanceof Float32Array && src.spriteGbuf.length >= (q.count | 0) * GPU_GBUF_FLOATS
         ? src.spriteGbuf : null;
-      n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, this.capacity, words, false);
+      const byRoot = src.header instanceof Int32Array && (src.header[GPU_HDR_FLAGS] & GPU_FLAG_GBUF_BY_ROOT) !== 0;
+      n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, this.capacity, words, false, byRoot);
     } else {
       this._dataMerged = false;
       this.decorationsDrawn = 0;
       if (n > 0) {
-        this._arena.copyIn(this.data, src.spritePose, n);
+        this._arena.copyIn(this.data, src.spriteRows, n);
         this._arena.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
         this.ring.copiesChanged();
       }
@@ -2264,7 +2309,7 @@ export class InstancedSpriteBatch {
     if (this.opaque.on && drawn > 0) {
       const ctx = this._uploadCtx;
       ctx.depthDenom = depthDenom;
-      this.opaque.commit(this._packRows, q, ctx, src.spritePose, src.spriteSlots, false);
+      this.opaque.commit(this._packRows, q, ctx, src.spriteRows, src.spriteSlots, false);
     } else {
       this.opaque.drop();
     }
@@ -2343,11 +2388,12 @@ export class InstancedSpriteBatch {
   /**
    * E-203: the gathered decorations merged with a keyed frame's `n` stream rows (`rows`, `slots`: the pack's or
    * pre-render's, left as they are; with `words`, their G-buffer block) into this.data and the slot copy, at most `cap`
-   * instances (decorationStreamMerge.js), and the words into gbufData (commitGbuf takes them there). `packSame`: the
+   * instances (decorationStreamMerge.js), and the words into gbufData (commitGbuf takes them there; `wordsByRoot`, N-719
+   * item 2: `words` a drawn root's, pre-render's). `packSame`: the
    * rows, slots and words are the ones the frame this.data holds merged them from (the keyed pack's compare). A frame
    * whose rows, gather and places are that frame's writes nothing (_mergeKept). Returns the count.
    */
-  _mergeDecorations(q, rows, slots, n, cap, words, packSame) {
+  _mergeDecorations(q, rows, slots, n, cap, words, packSame, wordsByRoot = false) {
     const d = this._decoDraw;
     const room = cap - n;
     const m = d.count < room ? d.count : room > 0 ? room : 0;
@@ -2368,6 +2414,7 @@ export class InstancedSpriteBatch {
         g.entities = this._decoKeyBase;
         g.zIndex = this.keyedStatics.pack.gbufZ;
         g.key = q.key || DECO_NO_OWNER;
+        g.byRoot = wordsByRoot;
         writeMergedGbuf(n, d.gathered, m, places, this.dataU32, g);
         this._gbufDataMerged = true;
       }

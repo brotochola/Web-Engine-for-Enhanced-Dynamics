@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
-import { InstancedSpriteBatch, SPLIT_POSE_FLOATS, SPLIT_ROW_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { InstancedSpriteBatch, SPLIT_ROW_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { spriteGlslShaders } from './engineShaderSources.mjs';
 
@@ -73,7 +73,7 @@ function splitBatch(withArena, n) {
   }
   const statics = { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} };
   const batch = new InstancedSpriteBatch({ capacity: n, label: 'w30', split: true, useWebGpu: false, shaders: SHADERS, arena, statics });
-  const pose = new Float32Array(shared.buffer, 64, n * SPLIT_POSE_FLOATS);
+  const pose = new Float32Array(shared.buffer, 64, n * SPLIT_ROW_FLOATS);
   const fill = (v, seed) => {
     const u = new Uint32Array(v.buffer, v.byteOffset, v.length);
     for (let i = 0; i < u.length; i++) u[i] = Math.imul(i + seed, 2246822519) >>> 0;

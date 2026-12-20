@@ -16,7 +16,9 @@ import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
-import { EMIT_TABLE_SLOTS, PAINTER_HIST_WORDS, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
+import {
+  EMIT_TABLE_SLOTS, PAINTER_HIST_WORDS, PIXI_INSTANCE_FLOATS, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS,
+} from '../../src/util/wasmMemoryMap.js';
 import { GPU_PACK_COLUMNS, PAINTER_SLOTS } from '../../src/wasm/kernelTables.js';
 
 // E-76 W9: the render queue's and the GPU queue's buffers as regions of one shared memory. Every
@@ -80,9 +82,9 @@ test('each queue views its own region, and writing one leaves the others alone',
   assert.equal(ga.byteLength, gpuBytes, 'the GPU queue reports its own length');
   qa.x.fill(1);
   qa.tint.fill(0xffffffff);
-  ga.spritePose.fill(3);
+  ga.spriteRows.fill(3);
   assert.equal(qb.x.reduce((s, x) => s + x, 0), 0, 'queue B untouched');
-  assert.equal(gb.spritePose.reduce((s, x) => s + x, 0), 0, 'GPU queue B untouched');
+  assert.equal(gb.spriteRows.reduce((s, x) => s + x, 0), 0, 'GPU queue B untouched');
   assert.equal(new Uint8Array(m.buffer, 0, L.queueAByte).reduce((s, x) => s + x, 0), 0, 'nothing before queue A');
 });
 
@@ -384,7 +386,7 @@ test("E-177: with emit.pixiKeyed, the keyed frames' resync header and Pixi's upd
   const spans = [
     ['queueA', L.queueAByte, queueBytes],
     ['queueB', L.queueBByte, queueBytes],
-    ['pixiInstances', L.pixiInstanceByte, MAX * 15 * 4],
+    ['pixiInstances', L.pixiInstanceByte, MAX * PIXI_INSTANCE_FLOATS * 4],
     ['pixiTables', L.pixiTableByte, L.pixiTableSlots * GPU_PACK_COLUMNS.length * 4],
     ['keyHeader', L.pixiKeyHeaderByte, 64],
     ['keyUpdates', L.pixiKeyUpdatesByte, MAX * 64],
