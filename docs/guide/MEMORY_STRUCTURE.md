@@ -569,7 +569,7 @@ Persistent decals (blood, scorch marks, etc.) live on the GPU, in pages of tiles
 
 | Property       | Value                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **Header**     | 4 `Int32`: the write count, the read count, the capacity (a power of two, 8 192 by default), the dropped count     |
+| **Header**     | 4 `Int32`: the write count, the read count, the capacity (65 536, a power of two), the dropped count               |
 | **Record**     | 11 `Int32` words (44 bytes): a sequence word, then the texture id, tint, blend mode and the floats of one stamp: its centre, scale, alpha and the turn's cosine and sine |
 | **Typed array** | `Int32Array` over the SharedArrayBuffer; the floats are written as their bits                                      |
 

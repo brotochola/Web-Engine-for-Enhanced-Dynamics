@@ -497,7 +497,7 @@ Same single-flight SAB pattern for particle indices (`liquidFunQuerySab`).
 | Caller | API                                         | Blocking                    |
 | ------ | ------------------------------------------- | --------------------------- |
 | Logic  | `LiquidFun.queryAABB` / `rayCast`           | Sync (`Atomics.wait`)       |
-| Main   | `LiquidFun.queryAABBAsync` / `rayCastAsync` | Async (`Atomics.waitAsync`) |
+| Main, logic | `LiquidFun.queryAABBAsync` / `rayCastAsync` | Async (`Atomics.waitAsync`) |
 | Logic (an entity) | `LiquidFun.queryAABBNextFrame` / `rayCastNextFrame` | No wait: the entity's `onPhysicsQuery`, next frame (above) |
 
 See [LiquidFun](./LIQUIDFUN.md). Demo: [`demos/liquidFunQueryScene`](../../demos/liquidFunQueryScene/liquidFunQueryScene.js).
