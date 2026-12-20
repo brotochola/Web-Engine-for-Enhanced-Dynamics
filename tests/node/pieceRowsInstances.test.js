@@ -37,7 +37,7 @@ import {
   PIECE_CAST_ROOT_STEP, POSE_BLOCKS, floatFrameWord,
 } from '../../src/render/gpuQueueLayout.js';
 import { packKeyedCastersScanWasm } from '../../src/render/gpuPackClient.js';
-import { INSTANCED_SPRITE_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { INSTANCED_SPRITE_FLOATS, SPLIT_ROW_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { KeyedCasterRows } from '../../src/render/keyedCasterRows.js';
 import { computeLightSlotBytes, createLightSlotViews } from '../../src/render/lightSlots.js';
 import { ROW_LAYER_SHIFT, poseBlockFloats } from '../../src/render/spriteIndexed.js';
@@ -541,9 +541,9 @@ test('N-713: with lightGlow \'add\' the glows\' batch holds a queue row each: ev
     assert.equal(px._pixiGlowRows.length, rows * INSTANCED_SPRITE_FLOATS, 'the glow rows Pixi binds');
     assert.equal(glow.capacity, rows, 'its instances');
     assert.equal(glow.queueRows, rows);
-    assert.equal(glow.data.length, rows * SPLIT_POSE_FLOATS, 'its row stream\'s copy');
+    assert.equal(glow.data.length, rows * SPLIT_ROW_FLOATS, 'its row stream\'s copy');
     assert.equal(glow._slotData.length, rows * GPU_INDEXED_SLOT_FLOATS, 'its slot stream\'s copy');
-    assert.equal(glow.ring.rows[0].data.length, rows * SPLIT_POSE_FLOATS, 'its ring\'s buffers');
+    assert.equal(glow.ring.rows[0].data.length, rows * SPLIT_ROW_FLOATS, 'its ring\'s buffers');
     assert.equal(glow._keyPosesShared, true, 'the entity batch\'s poses');
     const q = { ...px.renderQueueBuffers[0], count: rows };
     const header = new Uint32Array(scene.renderQueueMemory.buffer, L.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);

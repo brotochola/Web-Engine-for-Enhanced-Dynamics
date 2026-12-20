@@ -106,13 +106,19 @@ export const INSTANCED_SPRITE_FLOATS = 15;
 // the frames' tables.
 export const POSE_STATIC_FLOATS = GPU_STATIC_FLOATS;
 export const SPLIT_POSE_FLOATS = GPU_POSE_FLOATS;
+/**
+ * A split batch's row stream as it uploads it (its `data`, the CPU copy in its arena, and its two ring buffers): each
+ * instance's queue row, a u32 (row | layer << ROW_LAYER_SHIFT; the row geometries' aInstRow, stride 4; the WebGPU opaque
+ * pass's uOpPoses). The shared rows it is copied from keep SPLIT_POSE_FLOATS a sprite (the opaque rows past the stream).
+ */
+export const SPLIT_ROW_FLOATS = 1;
 
 export const BATCH_SPACE = Object.freeze({ WORLD: 0, SCREEN: 1 });
 export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
 
 /**
  * W30: the floats of the private arena (sharedCopy.createPrivateArena) Pixi's worker gives a split batch of `maxItems`
- * rows, every copy the constructor takes there counted: its instance stream (SPLIT_POSE_FLOATS a row); an indexed frame's
+ * rows, every copy the constructor takes there counted: its row stream (SPLIT_ROW_FLOATS an instance); an indexed frame's
  * slot stream and statics rows; a keyed one's slot stream, pose texture data (E-201), statics staged for a dense rewrite
  * (DX-ONEPATH), pose records' copy, updates with their texture (E-189) and tint (N-521) words, and its opaque pass's rows
  * (E-676: OPAQUE_KEYED_ROW_FLOATS a row on WebGL, fewer on WebGPU). E-685: a copy the arena has no room for is a plain
@@ -127,13 +133,13 @@ export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
 export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems) {
   if (keyed !== null) {
     const rows = batchQueueRows(maxItems, queueRows);
-    return maxItems * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
+    return maxItems * (SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
       + poseBlockFloats(rows) * POSE_BLOCKS
       + keyedStaticRows(rows, keyed.keyRows) * GPU_INDEXED_STATIC_FLOATS
       + (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS
       + Math.max(rows, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS + GPU_KEYED_TINT_WORDS);
   }
-  return maxItems * SPLIT_POSE_FLOATS
+  return maxItems * SPLIT_ROW_FLOATS
     + (indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0);
 }
 
@@ -718,7 +724,10 @@ export class InstancedSpriteBatch {
     }
     // The keyed regions it was made with (a follower's are taken from them).
     this._keyedRegions = keyed;
-    this._floats = this.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
+    // A split batch's rows are its row stream, a word an instance (SPLIT_ROW_FLOATS: every keyed frame uploads that, by
+    // queue row); a plain batch's, INSTANCED_SPRITE_FLOATS a sprite. N-713's row stream follower: SPLIT_POSE_FLOATS an
+    // instance before, 12 bytes of it never written in the arena and 24 in the two ring buffers.
+    this._floats = this.split ? SPLIT_ROW_FLOATS : INSTANCED_SPRITE_FLOATS;
     this._strideBytes = this._floats * 4;
     // W30: in a private memory (sharedCopy.createPrivateArena) when Pixi passes one, so the copies out of the
     // render-queue memory run as memory.copy (copyIn); else arrays of the batch's own.
@@ -1972,7 +1981,7 @@ export class InstancedSpriteBatch {
     }
     if (this._keyOwner !== null) return this._uploadKeyedShared(q, ctx);
     if (this.keyed) return this._uploadKeyed(q, ctx);
-    return this._packRefused(SPLIT_POSE_FLOATS * 4, 'a split batch draws keyed frames, and this one has no keyed regions '
+    return this._packRefused(SPLIT_ROW_FLOATS * 4, 'a split batch draws keyed frames, and this one has no keyed regions '
       + 'nor a keyed owner (keyShare)');
   }
 

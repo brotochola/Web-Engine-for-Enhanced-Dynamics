@@ -17,7 +17,7 @@ import { debugWorkerLog } from '../../util/debugLog.js';
 import { gbufWanted } from '../gbufWord.js';
 import { limitsOfRenderer } from '../gpuLimits.js';
 import { GPU_INDEXED_SLOT_FLOATS, POSE_BLOCKS } from '../gpuQueueLayout.js';
-import { BATCH_DEPTH, InstancedSpriteBatch, SPLIT_POSE_FLOATS, batchArenaFloats } from '../instancedSpriteBatch.js';
+import { BATCH_DEPTH, InstancedSpriteBatch, SPLIT_ROW_FLOATS, batchArenaFloats } from '../instancedSpriteBatch.js';
 import { wallEdgesWanted } from '../lightEdges.js';
 import {
   OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, opaqueCanvasDepth16, opaqueFragmentsKept,
@@ -172,7 +172,7 @@ export class PixiLayerBatches {
           gbufSelf: owner.gbuf && ShadowCaster.selfShadow ? ShadowCaster.selfShadow : null,
         },
       },
-      arena: this.arena(n * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS)
+      arena: this.arena(n * (SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS)
         + (poses ? 0 : poseBlockFloats(n) * POSE_BLOCKS)),
     };
   }
