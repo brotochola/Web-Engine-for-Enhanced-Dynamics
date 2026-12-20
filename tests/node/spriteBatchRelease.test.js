@@ -7,10 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  BindGroup, Buffer, Container, DOMAdapter, Geometry, GlProgram, GpuProgram, Shader, State, Texture, TextureSource, UniformGroup,
-  WebWorkerAdapter,
-} from '../../src/vendor/pixi.min.js';
+import { Buffer, Container, DOMAdapter, Geometry, Shader, Texture, TextureSource, WebWorkerAdapter } from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import {
@@ -20,6 +17,7 @@ import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { OPAQUE_RECT_TEXELS } from '../../src/render/opaquePass.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { assertAllDestroyed, assertNoneDestroyed, pixiObjects as walkPixiObjects } from './pixiResourceWalk.mjs';
 
 // GlProgram probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.OffscreenCanvas ??= class {
@@ -36,67 +34,8 @@ const L = 200;
 const ENTITIES = 500;
 const KEY_NONE = 0xffffffff;
 
-/**
- * The Pixi objects `root`'s fields reach (buffers, texture sources, geometries, shaders, containers), not through
- * `stops` (what the batch was given) nor another batch (an owner's).
- */
-function pixiObjects(root, stops) {
-  const found = new Set();
-  const seen = new Set(stops);
-  const stack = [root];
-  while (stack.length > 0) {
-    const o = stack.pop();
-    if (o === null || typeof o !== 'object' || seen.has(o)) continue;
-    seen.add(o);
-    if (ArrayBuffer.isView(o) || o instanceof ArrayBuffer || o instanceof SharedArrayBuffer || o instanceof WebAssembly.Memory) continue;
-    if (o !== root && o instanceof InstancedSpriteBatch) continue;
-    if (o instanceof Buffer || o instanceof TextureSource) {
-      found.add(o);
-    } else if (o instanceof Geometry) {
-      found.add(o);
-      stack.push(...o.buffers);
-    } else if (o instanceof Shader) {
-      found.add(o);
-      stack.push(...Object.values(o.resources ?? {}));
-    } else if (o instanceof Container) {
-      found.add(o);
-      stack.push(...o.children);
-      if (o.geometry) stack.push(o.geometry);
-      if (o.shader) stack.push(o.shader);
-    } else if (!('_events' in o) && !NOT_A_PART.some((C) => o instanceof C)) {
-      if (o instanceof Map || o instanceof Set) stack.push(...o.values());
-      else stack.push(...Object.values(o));
-    }
-  }
-  return found;
-}
-
-/**
- * Pixi's objects that hold no GPU resource of a batch's: states, uniform groups, programs, bind groups and every event
- * emitter not handled above (a style, a texture; walking their listeners would reach other batches' resources).
- */
-const NOT_A_PART = [State, UniformGroup, GlProgram, GpuProgram, BindGroup];
-
-/** Whether `o` (one of pixiObjects') was destroyed. */
-function destroyed(o) {
-  if (o instanceof Geometry) return o.buffers === null;
-  if (o instanceof Shader) return o._destroyed === true;
-  return o.destroyed === true;
-}
-
-function name(o) {
-  return `${o.constructor.name} ${o.label ?? o.descriptor?.label ?? ''}`.trim();
-}
-
-function assertAllDestroyed(set, what) {
-  const left = [...set].filter((o) => !destroyed(o)).map(name);
-  assert.deepEqual(left, [], `${what}: every GPU resource it made let go of`);
-}
-
-function assertNoneDestroyed(set, what) {
-  const gone = [...set].filter(destroyed).map(name);
-  assert.deepEqual(gone, [], `${what}: kept`);
-}
+/** pixiResourceWalk.mjs's walk, stopping at another batch (an owner's). */
+const pixiObjects = (root, stops) => walkPixiObjects(root, stops, InstancedSpriteBatch);
 
 /** A queue of `rows` rows in `alloc`'s memory, a sprite a row (an entity's key for the first `keyed` rows). */
 function queue(alloc, rows, keyed) {

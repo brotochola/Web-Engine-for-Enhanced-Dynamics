@@ -4070,6 +4070,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this.decalStamps.destroy();
     this.decalPages.destroy();
     this.layerBatches.destroy();
+    this.customLayers.destroyLayerBatches();
     if (app !== null) app.destroy(false, { children: true });
     if (device !== null) device.destroy();
   }

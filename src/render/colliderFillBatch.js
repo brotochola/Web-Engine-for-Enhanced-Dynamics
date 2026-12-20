@@ -1264,6 +1264,23 @@ export class FillBatchBase {
     // E-477 (_fitBuffer): whether the vertex Buffer's data is a view over the records in use (WebGL), and its length.
     this._fitGl = false;
     this._fitFloats = 0;
+    /** Whether destroy let go of the batch's GPU resources (it draws no more). */
+    this.destroyed = false;
+  }
+
+  /**
+   * N-703: the batch let go of where its layer goes (the scene's end, the custom layers made again), once: its mesh (off
+   * the stage), its geometry with every buffer it holds (the rows', the indices'), its program's shader and the pose
+   * table's texture. What it was given stays (the atlas, the LUT, the mesh memory its rows are written in).
+   */
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    const geometry = this.mesh.geometry;
+    this.mesh.destroy();
+    geometry.destroy(true);
+    this.shader.destroy();
+    this._poseSource.destroy();
   }
 
   /**
