@@ -4,19 +4,22 @@ These files are for the people building WeedJS: how a speed claim is kept or dro
 tried, what is planned, and the journal of building the engine. They are not the API; the user guide is
 [`../guide/`](../guide/README.md).
 
-## Current priorities (as of 2026-12-20)
+## Current priorities (as of 2026-12-20, evening)
 
-**v0.23.0 is ready and not published** (main 90a4b58d and on; notes in NEXT_RELEASE.md, DEVLOG entry of 20 December).
-The owner, 2026-12-20 ~03:25: no release now; it goes out when he says (then his `npm login`: the token expired,
-`npm whoami` 401). His word on E-692 comes later. The release check found: measure:all v0.22.0 against dfc7b2dd (R-2994, saved in measures/): logic slower in every scene with
-entities, about 7 µs a frame for every 1 000 live entities (bunnyMark 60 000: 0.66 → 1.10 ms; Predator 0.55 → 0.79 ms),
-the price of `N-701` (each frame drawn from one logic frame, the turret and camera shake fixed); `E-692` would copy
-fewer bytes. Then: `npm run release -- minor`, measure:all v0.22.0 against v0.23.0 if the code moved past
-dfc7b2dd's (it has: N-718, the demos' idioms), the weedjs skill refreshed.
-**Next, in this order:** `E-691` (Transform's columns a multiple of 4 KB apart: the 4K aliasing fix, on its own
-branch), `E-693` (the release check's moves not looked into: pre-render +8 % in predatorCrowd, five kernels −3 to
-−10 %), `E-692`, then `N-714`, `N-715`, `N-717` and `N-716` item 6 (the camera docs). `N-716` item 3 answered: the
-owner keeps the held-key getters (`Keyboard.a`), typed in weed.d.ts (b2f01d5e). `N-719` is the backlog session's.
+**Released 2026-12-20: v0.23.0** (fd33fe9f, tagged, on npm; notes in NEXT_RELEASE.md, DEVLOG entry of 20 December).
+measure:all v0.22.0 against v0.23.0 (R-3018, saved in measures/): health green on four platforms; logic +0.4 to
++0.7 ms in every scene with entities (`N-701`'s capture, which `E-692` and `E-699` cut since); bunnyMark's renderer
+−63 %; pre-render's moves within the virtual machines' noise (`E-693` stays open).
+**Merged since v0.23.0:** `E-697` and `E-699` (logic's capture: wasm SIMD marks, by column group), `N-722` (pre-render's
+POSE writers: a row's z and turn words in one register), `N-716` (closed: the free camera's docs, and its point moved
+by every position set), `N-717` (the free camera's wheel zoom eased once, in the drawn camera, about a zoom anchor).
+**Ready, waiting for the owner's word:** `E-691` (each column a line past the one before: no 4K aliasing; branch
+e691-column-pad merged with main and green; kernels −1 to −16.5 %, scenes neutral).
+**Next:** `N-714` (a body-less child under a body drawn 1-2 ticks ahead) and `E-700` (the capture's mark columns on a
+line), each on its own branch; then logic's capture (`E-701`, `E-698`, `E-696`), `E-695`, `E-693`,
+`N-715`; `E-523`, `N-691`; `E-657` and `E-663` wait for the owner's choice. The map of edges (`E-679`) runs its Radeon
+cells. `DX-BARRIOS` waits for the owner's word. `N-716` item 3 answered: the owner keeps the held-key getters
+(`Keyboard.a`), typed in weed.d.ts (b2f01d5e).
 
 ### Before (as of 2026-12-16)
 
