@@ -58,7 +58,7 @@ import { glProgramFrom } from './webgl/glProgram.js';
 import { pickInstancedSpriteFragmentGlsl } from './webgl/instancedSpriteGlsl.js';
 import {
   GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS,
-  GPU_POSE_FLOATS, GPU_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows, gpuIndexedUpdateRows, makePackContext,
+  GPU_POSE_FLOATS, GPU_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows, makePackContext,
 } from './gpuQueueLayout.js';
 import { STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
 import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';

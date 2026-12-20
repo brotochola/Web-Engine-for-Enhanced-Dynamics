@@ -4,9 +4,10 @@ import {
   GPU_SPRITE_FLOATS, GPU_CASTER_FLOATS, GPU_CASTER_LIGHT_FLOAT, GPU_QUEUE_VERSION, GPU_HDR_SPRITE, GPU_HDR_VERSION, GPU_HDR_FLAGS,
   GPU_HDR_STATIC_GEN, GPU_HDR_INDEXED_ROWS, GPU_HDR_SLOTS_GEN, GPU_HEADER_INTS, GPU_FLAG_INDEXED, GPU_INDEXED_SLOT_FLOATS,
   GPU_GLOW_ROW_WORDS, GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, GPU_PACKED_ROW_WORDS, gpuQueueCaps, gpuSpriteRegionFloats,
-  computeGpuQueueBufferSize,
+  GPU_GBUF_FLOATS, computeGpuQueueBufferSize,
   createGpuQueueViews, writeGpuQueueHeader, clearGpuQueueHeader, makePackContext, fillQueueIndices,
 } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../../src/render/gpuPackClient.js';
 import {
   INDEXED_SPRITES_MAX_WEBGL, INDEXED_SPRITES_MAX_WEBGPU, indexedSpritesEnabled,
 } from '../../src/render/rendererBackend.js';
@@ -304,6 +305,31 @@ test('N-713\'s GPU queue follower: the glow region holds a word a queue row, whe
   assert.equal(gpuQueueCaps(instances, { enabled: false }, true, true, false, rows, true).maxGlow, rows);
   // Without the queue's rows (a queue without pieces) they are the instances.
   assert.equal(gpuQueueCaps(rows, lighting, true, true, false, undefined, true).maxGlow, rows);
+});
+
+test('the update lists hold an update and a texture update a queue row where pre-render runs the keyed pack, none elsewhere', () => {
+  const lighting = { enabled: true, shadows: true, maxLights: 4, maxShadowCastingLights: 2 };
+  // A queue of 500 rows whose piece characters expand into 8 000 instances (16 layers a row).
+  const rows = 500;
+  const instances = 8000;
+  for (const indexed of [false, true]) {
+    const keyed = gpuQueueCaps(instances, lighting, indexed, true, false, rows, false);
+    assert.equal(keyed.maxIndexedUpdates, rows, 'a row\'s statics once, whatever its layers (8 000 by instance before)');
+    const v = createGpuQueueViews(new ArrayBuffer(computeGpuQueueBufferSize(keyed)), keyed);
+    // The keyed formats (gpuPackClient.js GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS), the texture updates after the updates.
+    assert.equal(v.spriteIxUpdates.length, rows * GPU_KEYED_ROW_WORDS);
+    assert.equal(v.spriteIxTexUpdates.length, rows * GPU_KEYED_TEX_WORDS);
+    assert.equal(v.spriteIxTexUpdates.byteOffset, v.spriteIxUpdates.byteOffset + v.spriteIxUpdates.byteLength);
+    assert.equal(v.byteLength, computeGpuQueueBufferSize(keyed));
+    assert.equal(computeGpuQueueBufferSize(keyed), GPU_HEADER_INTS * 4 + instances * (2 + GPU_GBUF_FLOATS) * 4
+      + rows * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS) * 4, 'the header, two words and the G-buffer words an instance, '
+      + 'the lists a row');
+    // Not keyed (Pixi packs, or no keyed pack): no lists, indexed or not (nothing else writes them).
+    assert.equal(gpuQueueCaps(instances, lighting, indexed, false, true, rows).maxIndexedUpdates, 0);
+    assert.equal(gpuQueueCaps(instances, lighting, indexed, false, false, rows).maxIndexedUpdates, 0);
+  }
+  // Without the queue's rows (a queue without pieces) they are the sprites.
+  assert.equal(gpuQueueCaps(rows, lighting, true, true).maxIndexedUpdates, rows);
 });
 
 test('N-713\'s light slot follower: the light slots\' caps count the queue\'s rows (a caster row a row), not its instances', () => {

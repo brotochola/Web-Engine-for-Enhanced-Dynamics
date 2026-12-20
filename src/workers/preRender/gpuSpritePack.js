@@ -307,14 +307,20 @@ export class GpuSpritePack {
      * DX-ONEPATH step 1(c): the main sprites as a keyed frame through gpuPack.wasm's _all form (packKeyedAllByRowWasm),
      * into this GPU queue buffer (GPU_FLAG_KEYED): each instance's queue row (Pixi's batch draws by queue row), its slot, and as updates every row the emit marked (the
      * changes since the queue frame Pixi last drew keyed, the header's DRAWN as this frame's emit read it into SINCE) and
-     * every row without a key, with room for an update a row. Pixi uploads it as it is (InstancedSpriteBatch.commitKeyed).
+     * every row without a key, with room for an update a queue row. Pixi uploads it as it is (InstancedSpriteBatch.commitKeyed).
      * The words as Pixi's own pack writes them (its setGbufColumns): SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
      * and zIndex bands where the frame goes in the painter's order; in the slots' statics without bands. A piece root's
-     * layers expand where this frame's emit left them to the GPU. -1 when the kernel does not take the frame (the frame
-     * then goes with no rows: _writePackedSprites).
+     * layers expand where this frame's emit left them to the GPU. -1 when the kernel does not take the frame, or its scan
+     * passes the update lists' rows (the frame then goes with no rows: _writePackedSprites).
      */
     _packSpritesKeyed(q, ctx, dst, cap) {
         const w = this.worker;
+        // The kernel lists each row it scans once at most (an update or a texture update; a piece root once, whatever its
+        // layers) with no bound of its own, into lists of the queue's rows (caps.maxIndexedUpdates), which a frame's scan
+        // never passes (the emit writes as many rows, the painter's lists hold as many). One that did would write past
+        // them: it is declined instead.
+        const scan = ctx.scanCount < cap ? ctx.scanCount : cap;
+        if (scan > w.gpuQueueCaps.maxIndexedUpdates) return -1;
         const k = this._keyedPackSpec;
         k.updatesByte = dst.spriteIxUpdates.byteOffset;
         k.texUpdatesByte = w._keyedTexUpdates ? dst.spriteIxTexUpdates.byteOffset : 0;

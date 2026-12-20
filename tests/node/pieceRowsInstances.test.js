@@ -232,6 +232,11 @@ test('where pre-render packs, a frame whose every queue row is a piece root whos
     assert.equal(gq.spriteIxUpdates.byteOffset, gq.spriteSlots.byteOffset + instances * 4, 'the lists right after');
     const listsEnd = gq.spriteIxTexUpdates.byteOffset + gq.spriteIxTexUpdates.byteLength;
     assert.equal(listsEnd - L.gpuAByte, computeGpuQueueBufferSize(caps));
+    // The update lists: an update and a texture update a queue row (a row's statics go once, whatever its layers; they were
+    // 16 times as many, an instance's each).
+    assert.equal(caps.maxIndexedUpdates, rows, 'a list entry a queue row');
+    assert.equal(gq.spriteIxUpdates.length, rows * GPU_KEYED_ROW_WORDS);
+    assert.equal(gq.spriteIxTexUpdates.length, rows * GPU_KEYED_TEX_WORDS);
     // Pre-render's pack (gpuSpritePack.js) bound as the worker binds it, on the scene's memory; Pixi's entity batch made as
     // in pre-render pack mode.
     const batch = await quietly(() => bindPixi(px, scene, false, 'preRender'));
@@ -284,6 +289,13 @@ test('where pre-render packs, a frame whose every queue row is a piece root whos
       assert.equal(batch.dataU32[instances - 1], rowWords[instances - 1]);
       assert.equal(Atomics.load(header, H.DRAWN), frame);
     }
+    // A scan past the lists' rows (no scene makes one: the queue holds as many rows) is declined, and nothing written.
+    worker.gpuQueueCaps = { ...caps, maxIndexedUpdates: rows - 1 };
+    const buffers = () => Uint8Array.from(new Uint8Array(m.buffer, L.gpuAByte, tailEnd - L.gpuAByte));
+    const held = buffers();
+    const ctx = makePackContext(q, { ...PACK_OPTS, depthDenom: rows, type: q.type }, caps.maxSprites, {});
+    assert.equal(pack._packSpritesKeyed(q, ctx, gq, caps.maxSprites), -1, 'declined');
+    assert.deepEqual(buffers(), held, 'the GPU queue buffers as they were');
   } finally {
     AdobeAnimRegistry.clearForSceneUnload();
   }
@@ -761,8 +773,12 @@ test('N-713\'s GPU queue follower: lpcCrowdScene lit with pre-render\'s pack (?v
   assert.equal(at.error, null);
   // 2 134 MB of Box2D's 2 048 before: each GPU queue buffer held 15 floats an instance of glow rows (163.9 MB).
   assert.ok(at.plan, 'the block fits');
-  const added = block('variety=8&lit=1&pack=preRender&glow=add&characters=179000');
   const gpu = (b) => b.regions.find((r) => r.name === 'gpuA').bytes;
+  // A character in each GPU queue buffer: its 16 instances' row words and slots (8 bytes each) and G-buffer words (12),
+  // its row's update and texture update (76): 396 bytes (2 496 with 17 words an instance and the lists by instance).
+  const perCharacter = gpu(at) / 179000;
+  assert.ok(perCharacter < 450, `${perCharacter.toFixed(0)} bytes a character in a GPU queue buffer`);
+  const added = block('variety=8&lit=1&pack=preRender&glow=add&characters=179000');
   // With the halos added, a word a queue row more in each buffer (none with 'sorted').
   const rows = added.queueRows;
   assert.ok(gpu(added) - gpu(at) >= rows * 4 && gpu(added) - gpu(at) < rows * 4 + 4096,
