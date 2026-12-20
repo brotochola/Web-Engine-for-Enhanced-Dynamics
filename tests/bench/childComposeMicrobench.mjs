@@ -6,7 +6,7 @@
  * rotC, rotS and z after the last frame.
  *
  *   node tests/bench/childComposeMicrobench.mjs [--shape pairs|fan|chain|mixed] [--children 4096]
- *     [--order blocks|interleaved] [--layout packed|staggered] [--turning] [--wasm | --both] [--frames 4000] [--reps 7]
+ *     [--order blocks|interleaved] [--layout packed|staggered|engine] [--turning] [--wasm | --both] [--frames 4000] [--reps 7]
  *     [--check] [--output path]
  *
  * --wasm: the kernel alone; --both: the JavaScript and the kernel in one process, their reps in turn (A B A B).

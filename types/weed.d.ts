@@ -3362,7 +3362,7 @@ export declare class Camera {
    * zoom, x, y and the edge/center getters read the drawn camera, on every thread: the view on the screen (a follow
    * eased there once a drawn frame, without the shake), or, until a frame has drawn a set made since, the view that set.
    * The zoom setter clamps to [minZoom, maxZoom] and keeps the view's centre (and a follow); a position set (x, y,
-   * centerOn, setPosition) ends a follow.
+   * centerOn, setPosition) ends a follow. The free camera (setFree) is a follow of its own point, made again every frame.
    */
   static get zoom(): number;
   static set zoom(value: number);
@@ -3429,24 +3429,40 @@ export declare class Camera {
   static set rotation(radians: number);
   static setAngle(radians: number): void;
   static setRotation(radians: number): void;
-  /** Free-cam: WASD (and arrows when enabled) pan, wheel zoom. It starts where the camera is; `centerOn` moves it. */
+  /**
+   * The free camera on or off: WASD (and the arrows) pan, the wheel zooms toward the pointer. It runs on the main thread
+   * (after Scene.update, every frame): turn it on and move it from the scene (create, update). It starts where the view
+   * is. While on, it follows its own point every frame: a follow, followEntity or clearFollowTarget made then lasts one
+   * frame; a position set (`centerOn`, `setPosition`, x, y) moves its point and the view stays there; `setFreeTarget`
+   * eases the view to a point. Off: its last point stays followed until the game's next follow, position set or
+   * clearFollowTarget. An option not given keeps its value (maxZoom's is dropped when off).
+   * panSpeed: screen px a 60 Hz frame (10); zoomSensitivity: a wheel turn multiplies the zoom by exp(−deltaY × it)
+   * (0.001: ~1.1× a notch); smoothing: its follow's (0.15); arrows: the arrows pan too (true); maxZoom: the wheel's cap.
+   */
   static setFree(
     enabled: boolean,
     options?: { panSpeed?: number; zoomSensitivity?: number; smoothing?: number; arrows?: boolean; maxZoom?: number }
   ): void;
+  /**
+   * Move the free camera's point (world px, the view's centre): the view eases there with the free camera's smoothing
+   * and WASD pans on from it, to keep a vehicle in view or drag the view while the keys still pan. `centerOn` jumps
+   * there instead. Main thread, while the free camera is on: `setFree(true)` starts it where the view is.
+   */
   static setFreeTarget(x: number, y: number): void;
-  /** Skip wheel zoom for one frame. */
+  /** Skip the free camera's wheel zoom this frame (call it in Scene.update when the wheel does something else). */
   static pauseFreeZoom(): void;
+  /** WASD (and the arrows, when freeArrows) held now. */
   static get isFreePanning(): boolean;
+  /** Whether the arrows pan the free camera too (setFree's `arrows`). */
   static get freeArrows(): boolean;
   static set freeArrows(value: boolean);
   /** The followed entity where it is now, or the followed point; null when the camera follows nothing. */
   static getFollowTarget(out?: Partial<CameraFollowTarget> | null): CameraFollowTarget | null;
-  /** Stop following: the view stays where it is drawn. */
+  /** Stop following: the view stays where it is drawn. A free camera that is on follows its point again next frame. */
   static clearFollowTarget(): void;
-  /** Centre the view on a point now (no ease); ends a follow. */
+  /** Centre the view on a point now (no ease); ends a follow; a free camera pans on from there. */
   static centerOn(targetX: number, targetY: number): void;
-  /** The view's top-left now (no ease); ends a follow. */
+  /** The view's top-left now (no ease); ends a follow; a free camera pans on from there. */
   static setPosition(x: number, y: number): void;
   /** isOnScreen, worldToScreen, screenToWorld and getViewportBounds use the drawn camera. */
   static isOnScreen(worldX: number, worldY: number, margin?: number): boolean;

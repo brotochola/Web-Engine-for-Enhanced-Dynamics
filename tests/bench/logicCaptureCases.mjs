@@ -2,6 +2,8 @@
 // time the same captures.
 import * as LogicCapture from '../../src/util/logicCapture.js';
 import * as TransformLayout from '../../src/components/transformLayout.js';
+import { TRANSFORM_COLUMNS, bindLinkRegion, linkRegionLayout } from '../../src/components/transformLayout.js';
+import { laySchema, schemaEntry } from '../../src/util/schemaLayout.js';
 import { mulberry32 } from './benchMath.js';
 
 const { CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, bindCapture, captureSlotBytes, captureSources, writeCapture } = LogicCapture;
@@ -48,12 +50,16 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
     return b;
   };
   const cols = { x: take(f), y: take(f), rotC: take(f), rotS: take(f), z: take(f), life: take(f), active: take(n) };
-  // E-692's marks (in the engine, Transform's link region): the moved byte of each entity, the slots' pending bits;
-  // E-699's turned byte (rotation and z), which a tree that copies by column group reads.
-  const markBytes = { moved: take(n), pending: take(n), turned: take(n) };
   const header = take(CAPTURE_HEADER_BYTES);
   const slots = [];
   for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(n)));
+  // E-692's marks, where the engine lays them (E-700): Transform's link region (transformLayout.js bindLinkRegion), after
+  // Transform's columns (16-bit ids), the block on a cache line as the render-queue memory lays its regions: the moved
+  // byte of each entity, the slots' pending bits, E-699's turned byte (rotation and z). Last, so a change of the
+  // region's padding moves nothing else; 128 bytes more than the columns and the region for that padding.
+  const transformByte = (at + 63) & ~63;
+  const transformColumnBytes = laySchema(TRANSFORM_COLUMNS, schemaEntry, n, 0, null, null);
+  at = transformByte + transformColumnBytes + linkRegionLayout(n).bytes + 128;
   const pages = Math.ceil(((at + 7) & ~7) / 65536);
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
   const buffer = memory.buffer;
@@ -118,9 +124,10 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
     movers = Int32Array.from(list.sort((a, b) => a - b));
     // opts.marks false: the movers move and the capture copies every live entity (the whole copy's cost with them).
     if (opts.marks !== false) {
-      T._poseMoved = new Uint8Array(buffer, markBytes.moved, n);
-      T._posePending = new Uint8Array(buffer, markBytes.pending, n);
-      T._poseTurned = new Uint8Array(buffer, markBytes.turned, n);
+      const links = bindLinkRegion(buffer, n, transformByte, transformColumnBytes);
+      T._poseMoved = links.moved;
+      T._posePending = links.pending;
+      T._poseTurned = links.turned;
     }
   }
   const sources = captureSources(capture, T);

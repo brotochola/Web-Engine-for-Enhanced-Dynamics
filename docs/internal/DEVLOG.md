@@ -6,6 +6,32 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 20 December 2026 (evening) — The Free Camera Zooms in One Place
+
+**The wheel's zoom (N-717).** The free camera, the one a scene turns on with `Camera.setFree(true)` to pan with WASD
+and zoom with the wheel, eased its own zoom. Every frame it set the zoom and the position so that the point under the
+pointer stayed put. That was a second ease beside the drawn camera's, about 60 lines of it, and it was drawn a capture
+late, since a set goes through logic before pre-render sees it. Now two camera words hold a zoom anchor: the pointer's
+offset from the canvas centre. The drawn camera eases the zoom about it, keeping the world point under the anchor on
+its pixel. The free camera only follows its point. The aim depends only on the words and the zoom now, so a frame drawn
+from an older capture aims the same. In littleCity, clips of the pointer's spot taken through each ease show the same
+feature under the pointer from start to end, as before, with one ease instead of two.
+
+**A position set that did not hold (N-716).** Writing the free camera's docs showed a bug. With the free camera on,
+`setPosition(x, y)` and `Camera.x = …` were undone at the next frame: the free camera's follow of its old point counted
+as a new follow after the set. Only `centerOn` moved the point. Now every position set moves it, after the world's
+clamp.
+
+**Pre-render's draw word (N-722).** E-687 and E-688 had the sprite pass write each sprite's height and turn into two
+vector registers. In the run of four, V8 kept the third one on the stack, a store and a load each run. One register
+holds both now. In the kernel, 700 000 sprites: 3.20 → 3.03 ms; the scenes, bound by other work, are unchanged.
+
+**Columns a line apart (E-691).** Each column now starts a cache line past the line after the one
+before, so two columns never share an address modulo 4 KB. Before, with an entity count that was a multiple of 1 024,
+a store to one column and a load from another could look alike to the processor, and the load waited (4K aliasing).
+In the kernels: preRenderEmit at 16 384 sprites −16.5 %, collect −1 to −3.5 %. In the scenes it is neutral. A first
+keyedPack run of 4 pairs read +4 % and 8 pairs read +1 to +2 %, worse in half the pairs: noise.
+
 ## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
 
 **Marks by column group (E-699).** After E-697 the copy for pre-render was as fast as the memory: about 15 ns a cache
