@@ -103,7 +103,14 @@ import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/
 import { memoryFence } from '../util/memoryFence.js';
 import { POSE_SYNC, pickPoseFrame, poseSlotOf, poseStampWord, poseTimeOf } from '../util/poseSlots.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
-import { bindCapture, captureSlotOf, dropGoneEntities, holdCapture, livesEndedSince } from '../util/logicCapture.js';
+import {
+    bindCapture,
+    captureSlotOf,
+    dropGoneEntities,
+    holdCapture,
+    livesEndedSince,
+    releaseCapture,
+} from '../util/logicCapture.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
@@ -111,8 +118,6 @@ const PERSIST_REST = 60;
 // N-701: half of at most this gap between frames (a 60 Hz frame's, ms) is how long before a frame's start a pose's step must
 // have begun to be drawn in it (_pickPose).
 const PICK_MAX_GAP_MS = 1000 / 60;
-/** N-701: a logic capture this old (ms, from this frame's vsync) means logic stopped: Transform's live columns are drawn. */
-const CAPTURE_STALE_MS = 200;
 
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
@@ -2393,8 +2398,7 @@ class PreRenderWorker extends AbstractWorker {
      * more before this frame's vsync, the one of the vsync before, held. Transform's x, y, rotC, rotS, z and active point
      * at its copy until _releaseCapture, so the collect kernel, the lights, the parents' writer and the camera's follow
      * read that frame whichever logic frame ended meanwhile, with the entities gone since dropped. Transform's live
-     * columns before the first capture, without the collect's memory, and once logic has captured nothing for
-     * CAPTURE_STALE_MS (paused: an editor's moves show).
+     * columns before the first capture, without the collect's memory, and while logic is paused (an editor's moves show).
      */
     _latchCapture() {
         const capture = this._capture;
@@ -2409,7 +2413,7 @@ class PreRenderWorker extends AbstractWorker {
         }
         const half = (this._pickGapMs < PICK_MAX_GAP_MS ? this._pickGapMs : PICK_MAX_GAP_MS) * 0.5;
         const now = TIME_ORIGIN + start;
-        const f = holdCapture(capture, poseTimeOf(now - half), this._heldFrame, poseTimeOf(now - CAPTURE_STALE_MS));
+        const f = holdCapture(capture, poseTimeOf(now - half), this._heldFrame);
         this._heldFrame = f;
         if (f === 0) return;
         const slot = capture.slots[captureSlotOf(f)];
@@ -2434,9 +2438,13 @@ class PreRenderWorker extends AbstractWorker {
         this._captureSim = slot.sim[0];
     }
 
-    /** N-701: Transform's live columns back, after a frame _latchCapture pointed them at a logic frame's copy. */
+    /**
+     * N-701: Transform's live columns back, after a frame _latchCapture pointed them at a logic frame's copy, and the
+     * slot logic's again.
+     */
     _releaseCapture() {
         if (!this._captureBound) return;
+        releaseCapture(this._capture);
         Transform.x = this._liveX;
         Transform.y = this._liveY;
         Transform.rotC = this._liveRotC;

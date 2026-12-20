@@ -126,7 +126,7 @@ import { auditFields } from '../core/debug/devChecks.js';
 import { STAMP_INPUT, STAMP_LOGIC } from '../util/latencyStamp.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
 import { poseTimeOf } from '../util/poseSlots.js';
-import { bindCapture, captureSources, writeCapture } from '../util/logicCapture.js';
+import { bindCapture, captureSources, setCapturePaused, writeCapture } from '../util/logicCapture.js';
 import { enqueueFrameMark } from '../box2d/box2dCommandRing.js';
 import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 
@@ -4490,6 +4490,18 @@ class LogicWorker extends AbstractWorker {
     // The count of lives ended before the copy (logicCapture.js livesEndedSince).
     const livesEnded = Atomics.load(Transform.links, LINK_LIVES_ENDED);
     writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded, claim, claimed);
+  }
+
+  /** N-701: paused, pre-render draws Transform's live columns (logicCapture.js setCapturePaused; logic0 says it). */
+  pause() {
+    super.pause();
+    if (this.workerIndex === 0 && this._capture !== null) setCapturePaused(this._capture, true);
+  }
+
+  /** N-701: a frame stepped while paused (a lockstep step, the editor's): paused again once it ran. */
+  afterManualStep() {
+    super.afterManualStep();
+    if (this.isPaused && this.workerIndex === 0 && this._capture !== null) setCapturePaused(this._capture, true);
   }
 
   /** N-701: where Transform's columns the capture copies are (bound again when Transform's columns are). */

@@ -14,9 +14,10 @@
  */
 export const CAPTURE_SLOTS = 3;
 
-/** The header's Int32 words: READY the newest frame captured, HELD the one pre-render draws (0: none), TIME_0..2 when
- * each slot's logic frame began (poseSlots.js poseTimeOf; 0: none, a lockstep frame), LIVES_0..2 Transform's count of
- * lives ended (transformLayout.js LINK_LIVES_ENDED) as each slot's copy began. */
+/** The header's Int32 words: READY the newest frame captured, HELD the one pre-render draws in its frame (0: none),
+ * TIME_0..2 when each slot's logic frame began (poseSlots.js poseTimeOf; 0: none, a lockstep frame), LIVES_0..2
+ * Transform's count of lives ended (transformLayout.js LINK_LIVES_ENDED) as each slot's copy began, PAUSED 1 while
+ * logic's loop is paused (setCapturePaused; a capture clears it). */
 export const CAPTURE_SYNC = Object.freeze({
   READY: 0,
   HELD: 1,
@@ -26,8 +27,10 @@ export const CAPTURE_SYNC = Object.freeze({
   LIVES_0: 5,
   LIVES_1: 6,
   LIVES_2: 7,
+  PAUSED: 8,
 });
-const SYNC_WORDS = 8;
+/** Even: the slots' clocks (Float64) after the words stay on 8 bytes (word 9 unused). */
+const SYNC_WORDS = 10;
 /** Camera._data's floats (camera.js: zoom, x, y, follow fields, rotation, deadzone, shake, the lock's word). */
 export const CAPTURE_CAMERA_FLOATS = 17;
 const CAMERA_BYTES = 72;
@@ -155,7 +158,18 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
   Atomics.store(sync, CAPTURE_SYNC.TIME_0 + s, time | 0);
   Atomics.store(sync, CAPTURE_SYNC.LIVES_0 + s, livesEnded | 0);
   Atomics.store(sync, CAPTURE_SYNC.READY, frame);
+  Atomics.store(sync, CAPTURE_SYNC.PAUSED, 0);
   return true;
+}
+
+/**
+ * Logic's side (logic0): its loop paused, or running again. While paused, pre-render draws Transform's live columns (an
+ * editor moves entities then, and no logic frame is captured); the first capture after it runs again is drawn.
+ * @param {ReturnType<typeof bindCapture>} capture
+ * @param {boolean} paused
+ */
+export function setCapturePaused(capture, paused) {
+  Atomics.store(capture.sync, CAPTURE_SYNC.PAUSED, paused ? 1 : 0);
 }
 
 /** The camera's words as one set: under its seqlock (camera.js beginWrite), four tries, then as they are. */
@@ -196,20 +210,18 @@ export function pickFrameByTime(sync, ready, last, limit, timeBase, slots) {
 
 /**
  * Pre-render's side: the frame its frame draws (pickFrameByTime with `limit`, never older than `last`), held (HELD) so
- * logic leaves its slot alone; 0 (none held: the live columns are drawn) before the first capture, and when the newest
- * began before `stale` (logic stopped: a paused scene, whose editor moves entities). Picked again when logic captured
- * twice between the pick and the hold (its slot may be being written).
+ * logic leaves its slot alone until releaseCapture; 0 (none held: the live columns are drawn) before the first capture
+ * and while logic is paused (PAUSED: an editor's moves show). Picked again when logic captured twice between the pick
+ * and the hold (its slot may be being written).
  * @param {ReturnType<typeof bindCapture>} capture
  * @param {number} limit poseTimeOf time
  * @param {number} last
- * @param {number} stale poseTimeOf time
  */
-export function holdCapture(capture, limit, last, stale) {
+export function holdCapture(capture, limit, last) {
   const sync = capture.sync;
   for (let attempt = 0; attempt < 3; attempt++) {
     const ready = Atomics.load(sync, CAPTURE_SYNC.READY);
-    const newest = ready > 0 ? sync[CAPTURE_SYNC.TIME_0 + captureSlotOf(ready)] : 0;
-    if (!(ready > 0) || (newest !== 0 && ((newest - stale) << 2) < 0)) {
+    if (!(ready > 0) || Atomics.load(sync, CAPTURE_SYNC.PAUSED) !== 0) {
       Atomics.store(sync, CAPTURE_SYNC.HELD, 0);
       return 0;
     }
@@ -221,6 +233,15 @@ export function holdCapture(capture, limit, last, stale) {
   }
   Atomics.store(sync, CAPTURE_SYNC.HELD, 0);
   return 0;
+}
+
+/**
+ * Pre-render's side, at its frame's end: the slot it held is logic's again. A frame pre-render skips (the renderer
+ * behind) holds nothing, so logic keeps capturing and the next frame it draws is a new one.
+ * @param {ReturnType<typeof bindCapture>} capture
+ */
+export function releaseCapture(capture) {
+  Atomics.store(capture.sync, CAPTURE_SYNC.HELD, 0);
 }
 
 /**

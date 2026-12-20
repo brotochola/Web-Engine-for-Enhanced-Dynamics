@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, captureSlotBytes, captureSlotOf, captureSources,
-  dropGoneEntities, holdCapture, livesEndedSince, writeCapture,
+  dropGoneEntities, holdCapture, livesEndedSince, releaseCapture, setCapturePaused, writeCapture,
 } from '../../src/util/logicCapture.js';
 import { poseTimeOf } from '../../src/util/poseSlots.js';
 import { Transform, LINK_LIVES_ENDED, LINK_WORDS } from '../../src/components/transform.js';
@@ -87,20 +87,20 @@ test('pre-render draws the frame of the vsync before, whichever ended since, and
   }
   // Pre-render's frame at the vsync of logic frame 3: frame 3 began at its own vsync (too new), frame 2 the one before.
   const now = 1e6 + 3 * gap;
-  const f = holdCapture(capture, poseTimeOf(now - gap / 2), 0, poseTimeOf(now - 200));
+  const f = holdCapture(capture, poseTimeOf(now - gap / 2), 0);
   assert.equal(f, 2);
   assert.equal(capture.sync[CAPTURE_SYNC.HELD], 2);
   assert.equal(capture.slots[captureSlotOf(f)].x[0], 20);
   // The next vsync: frame 3, never back to 2.
-  const g = holdCapture(capture, poseTimeOf(now + gap / 2), f, poseTimeOf(now + gap - 200));
+  const g = holdCapture(capture, poseTimeOf(now + gap / 2), f);
   assert.equal(g, 3);
 });
 
-test('logic skips the slot pre-render holds, and takes it once it is let go', () => {
+test('logic skips the slot pre-render holds, and takes it once pre-render lets it go at its frame\'s end', () => {
   const { T, capture, sources } = makeMemory();
   logicFrame(T, 1);
   writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0);
-  const held = holdCapture(capture, ms(100), 0, ms(-200));
+  const held = holdCapture(capture, ms(100), 0);
   assert.equal(held, 1);
   logicFrame(T, 2);
   assert.equal(writeCapture(capture, sources, ms(17), clock(0), camera, null, 0, null, 0), true);
@@ -111,26 +111,32 @@ test('logic skips the slot pre-render holds, and takes it once it is let go', ()
   assert.equal(writeCapture(capture, sources, ms(50), clock(0), camera, null, 0, null, 0), false);
   assert.equal(capture.sync[CAPTURE_SYNC.READY], 3);
   assert.equal(capture.slots[captureSlotOf(1)].x[0], 10);
-  assert.equal(holdCapture(capture, ms(100), held, ms(-200)), 3);
+  releaseCapture(capture);
+  assert.equal(capture.sync[CAPTURE_SYNC.HELD], 0);
   assert.equal(writeCapture(capture, sources, ms(50), clock(0), camera, null, 0, null, 0), true);
   assert.equal(capture.slots[captureSlotOf(4)].x[0], 40);
+  assert.equal(holdCapture(capture, ms(100), held), 4);
 });
 
-test('a lockstep frame (no time) is drawn as it comes; a capture older than the stale time is not drawn', () => {
+test('a lockstep frame (no time) is drawn as it comes; paused, the live columns are drawn until the next capture', () => {
   const { T, capture, sources } = makeMemory();
   logicFrame(T, 1);
   writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0);
-  assert.equal(holdCapture(capture, ms(0), 0, ms(-200)), 1);
-  logicFrame(T, 2);
-  writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0);
-  // 300 ms later, nothing new: logic stopped (paused), pre-render draws the live columns.
-  assert.equal(holdCapture(capture, ms(300), 1, ms(300 - 200)), 0);
+  assert.equal(holdCapture(capture, ms(0), 0), 1);
+  releaseCapture(capture);
+  // Logic paused (an editor moves entities in the live columns): nothing held, however recent the last capture.
+  setCapturePaused(capture, true);
+  assert.equal(holdCapture(capture, ms(1), 1), 0);
   assert.equal(capture.sync[CAPTURE_SYNC.HELD], 0);
+  // A frame stepped or the loop resumed: its capture is drawn again.
+  logicFrame(T, 2);
+  assert.equal(writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0), true);
+  assert.equal(holdCapture(capture, ms(2), 1), 2);
 });
 
 test('nothing is held before the first capture; a scene without heights captures with no z', () => {
   const { T, capture, sources } = makeMemory({ heights: false });
-  assert.equal(holdCapture(capture, ms(0), 0, ms(-200)), 0);
+  assert.equal(holdCapture(capture, ms(0), 0), 0);
   assert.ok(sources);
   logicFrame(T, 1);
   assert.equal(writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0), true);
@@ -226,4 +232,26 @@ test('with more than one logic worker, a frame another worker began during the c
   claim[0] = (2 << 24) | 2; // another worker began its frame while this one copied
   assert.equal(writeCapture(capture, sources, ms(17), clock(0), camera, null, 0, claim, 1 << 24), false, 'dropped');
   assert.equal(capture.sync[CAPTURE_SYNC.READY], 1, 'READY unmoved: pre-render never sees the torn copy');
+});
+
+test('logic0 says it paused, and again after a frame stepped while paused; a running step leaves it clear', async () => {
+  const { loadWorker, cloneWorker } = await import('../bench/workerHarness.mjs');
+  const logic = cloneWorker(await loadWorker('logicWorker.js', 'logicWorker'));
+  const { T, capture, sources } = makeMemory();
+  logic._capture = capture;
+  logic.workerIndex = 0;
+  logic.isPaused = false;
+  logic.pause();
+  assert.equal(capture.sync[CAPTURE_SYNC.PAUSED], 1);
+  // A frame stepped while paused (AbstractWorker's 'step'): its capture clears the word, the step's end sets it again.
+  logicFrame(T, 1);
+  writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0);
+  assert.equal(capture.sync[CAPTURE_SYNC.PAUSED], 0);
+  logic.afterManualStep();
+  assert.equal(capture.sync[CAPTURE_SYNC.PAUSED], 1);
+  // Running: the next capture clears it and a step leaves it clear.
+  logic.isPaused = false;
+  writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0);
+  logic.afterManualStep();
+  assert.equal(capture.sync[CAPTURE_SYNC.PAUSED], 0);
 });
