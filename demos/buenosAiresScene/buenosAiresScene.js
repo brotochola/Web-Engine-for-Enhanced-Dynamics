@@ -128,8 +128,14 @@ const STEP_NAMES = {
 const count = (key, fallback = 0) => (Number.isFinite(META[key]) ? META[key] : fallback);
 const HOUSES = count('nCasas');
 const TREES = count('nArboles');
-/** Every loose object: more than the ones that stop a car (the entities), so it is room enough for them. */
+/** Every loose object the barrio places: the solid ones are entities, the rest decorations (the baked shadows' layer). */
 const OBJECTS_PLACED = count('nProps');
+/**
+ * The loose objects that stop a car, each a Prop entity (spawnProp), not counting the traffic lights and the fountains,
+ * which have pools of their own: 3 207 of Parque Chas's 32 285 objects. Sized to all of them, the pool's idle slots grew
+ * the engine's block. A package without the count gets room for every object.
+ */
+const SOLID_PROPS = count('nPropsSolidos', OBJECTS_PLACED);
 /** Every traffic light the barrio places (META.nSemaforos): those at a crossing the traffic table knows and the rest. */
 const TRAFFIC_LIGHTS = count('nSemaforos', TRAFFIC.nSem | 0);
 /** The barrio's fountains, each throwing its water. */
@@ -141,7 +147,7 @@ const POLICE_CARS = count('nPoli', CAR_PLACES) + POLICE_DRIVING_MINIMUM;
 const PARKED_CARS = Math.max(0, CAR_PLACES - DRIVING_CARS);
 /** Every pool but the people's: the barrio's own entities, with room. */
 const POOLS_BUT_PEOPLE =
-  HOUSES + 8 + TREES + 8 + OBJECTS_PLACED + 64 + TRAFFIC_LIGHTS + 8 + 4 * (TRAFFIC_LIGHTS + 8) + FOUNTAINS + 4 +
+  HOUSES + 8 + TREES + 8 + SOLID_PROPS + 64 + TRAFFIC_LIGHTS + 8 + 4 * (TRAFFIC_LIGHTS + 8) + FOUNTAINS + 4 +
   DRIVING_CARS + 8 + PARKED_CARS + 8 + DRIVING_CARS + 8 + 2 * POLICE_CARS + 8;
 /**
  * The most people `?people=` takes, the barrio's load knob for its workers (BACKLOG_END_PLAN stage 7). The engine holds
@@ -160,8 +166,9 @@ const PEOPLE = Math.max(0, Math.min(PEOPLE_MAX, Math.floor(param('people', DEFAU
 const PHYSICS_COMMAND_RING = Math.max(65536, 2 ** Math.ceil(Math.log2(2 * PEOPLE + 32768)));
 /**
  * Box2D's own memory (physics.wasmMemoryMB): the engine's 128 MB ran out at 100 000 people (115 000 bodies). 2 KB a
- * body, as boidsScene gives its flock (292 MB at 100 000 people, which boot), and never less than the 128 MB the barrio
- * has with its default crowd. The engine's block shares Box2D's 2 GB and grows with the entities too.
+ * body, as boidsScene gives its flock (234 MB at 100 000 people; 292 MB, which booted, while the Prop pool held every
+ * object placed), and never less than the 128 MB the barrio has with its default crowd. The engine's block shares
+ * Box2D's 2 GB and grows with the entities too.
  */
 const BOX2D_MEMORY_MB = Math.min(2048, Math.max(128, Math.ceil((POOLS_BUT_PEOPLE + PEOPLE) / 500)));
 /** Decorations: what the package places (its count, else the sum of its kinds), and room for the beacons' glows and the headlights' shine. */
@@ -362,7 +369,7 @@ export class BuenosAiresScene extends Scene {
   static entities = [
     [Casa, HOUSES + 8],
     [Arbol, TREES + 8],
-    [Prop, OBJECTS_PLACED + 64],
+    [Prop, SOLID_PROPS + 64],
     [Semaforo, TRAFFIC_LIGHTS + 8],
     [SemaforoLuz, 4 * (TRAFFIC_LIGHTS + 8)],
     [Fuente, FOUNTAINS + 4],
