@@ -33035,8 +33035,8 @@
         "copyPoseSpans",
         "logic capture bytes"
       ],
-      "statusText": "Found 2026-12-20 by measure:all v0.22.0 against dfc7b2dd (the v0.23.0 release check): logic +28 % to +86 % in every scene with entities, on every machine; profiled on this PC (sceneAb --profile).",
-      "next": "Fewer bytes, each with a parity test against the whole copy: z only once a scene has an entity off z 0 (a counter in Transform's z setter); rotC and rotS only over the spans of classes whose entities turn; life over the spans when the spans did not grow; or the columns of an entity that did not move since the slot's frame left alone (a moved bit set by the pose setters, logic's own writes). Primary: logic's STEP_MS − WAIT_MS in bunnyMark 60 000 and predatorCrowd; below the 6 ms floor, a hygiene change unless it reaches it."
+      "statusText": "Found 2026-12-20 by measure:all v0.22.0 against dfc7b2dd (the v0.23.0 release check): logic +28 % to +86 % in every scene with entities, on every machine; profiled on this PC (sceneAb --profile). The owner, 2026-12-20: no whole copy each frame. A swap of buffers was talked through and dropped: with one name the game both reads and writes (x += v), someone copies what moved; a swap without a copy needs two names or a logic that waits, and he rejected both. His decision: the pose (x, y, z, rotation, rotC, rotS) is written only through Transform's methods (E-533's setX/setY/setZ/setPosition/setRotation/setRotationCS, a new moveBy(i, dx, dy)) and the entity's setters; reads stay direct; the methods mark the entity moved and the capture copies only the marked ones. No rotateBy; the pose columns typed Readonly<Float32Array>. Plan approved 2026-12-20 after a review by Fable 5.2.",
+      "next": "The plan (approved 2026-12-20; branch e692-pose-marks). 1. Measuring tools and scenes first, own commits: demos (bunnyMark, planet's drops, constraintBox) and stress scenes (wanderer, stroller, light3dCompare, parentStress, sunShadowMap) to the existing methods, the A/B base, with the methods' cost measured alone (cut: more than 10 % of bunnyMark's logic, stop and show the owner); logicCaptureMicrobench --moved <fraction> --layout scattered|clustered; setterMicrobench setPosition/moveBy; a ?still=<fraction> knob in a stress scene loaded past 6 ms of logic. 2. Marks: one byte an entity in Transform's link region beside life (not a schema column: the save fingerprint), M[i] = 1 after the value, in the *At works (only when the value changed), setZ, composeChildPose, rotationCSAt before its body return, moveByAt (SETTER_ARGS64), entity.transform.x/y/rotation (to the E-533 work), the spawn before Transform.active[i] = 1 (page, custom worker, restore, hot reload), every child after ChildLinks.compose, tweens; custom workers with Atomics.store. 3. writeCapture: active whole, then M to P (one byte, a bit a slot) inside the live spans only (M.fill(0, run) then P.fill(7, run)), then the five pose columns over the runs with bit s (copyWithin for long runs, a scalar loop for short), bit s cleared only on publish; RigidBody classes copied whole as today; wholeLeft in sync word 9 (scene start, PAUSED seen, rebind) means bit s set everywhere, decremented on publish; the late capture (claim null with workers busy) copies whole and leaves M. Tests: a random model test of writeCapture against a whole copy (held slot, dropped claim, pause, rebind, whole phase, late capture, pool reuse), bit-exact parity, every write path marks, two logic workers with a spawn by message, save restore, a custom-worker move. 4. The debug check (DX-GUARDS: unmarked entities in a rotating 1/16 window against their slot, warned at the second visit, once a class), the lint rule weed/no-pose-column-write (demos, guide, stress scenes; src by an allow list), Readonly pose columns in weed.d.ts. 5. Guide, NEXT_RELEASE, DEVLOG. Ruler: the kernel (logicCaptureMicrobench); scenes ABAB from step 1's base, logic STEP_MS − WAIT_MS at a baseline of 6 ms or more (the still stress scene at 300 000-500 000, bunnyMark at a count that reaches it), Predator and the APC as regression guards; queuePoseProbe (parentFollowScene, the APC) and compareCaptures unchanged. Expected: copy grows with what logic moves; Predator flat (its bodies are E-695); bunnyMark the same or worse (its lever is E-696)."
     },
     {
       "date": "2026-12-20",
@@ -33096,6 +33096,40 @@
       ],
       "statusText": "The owner asked whether the 2 GB is Chrome's limit (2026-12-20): it is ours. Chrome takes a wasm32 memory up to 65 536 pages (4 GB) on 64-bit; Box2D's build keeps Emscripten's 2 GB default (pointers signed in its JS glue) and the kernels' import takes at most 32 768 pages (wasm/modules.json maxMemoryPages, wasmMemoryMap.js). After N-713 and the GPU queue rows, lpcCrowd ?variety=8 reaches about 600 000 characters in the 2 GB; the barrio and the lit scenes meet it first.",
       "next": "Box2D (Box2d_3.2 fork, both SIMD and no-SIMD builds, LiquidFun checked) with -sMAXIMUM_MEMORY=4GB (Emscripten then reads pointers unsigned, >>> 0); the kernels' maxMemoryPages 65 536; every JS read of a wasm pointer or byte offset audited for | 0 (weedjsPost.js, physicsHost.js, sceneSharedBuffers.js, the kernels' binders); the 2048 MB messages and checks. Then runCapacity on lpcCrowd and the barrio past 2 GB, and an ABAB on physics-heavy scenes for the glue's unsigned reads (liquidFunStress ?water=1.5, Predator)."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-695",
+      "area": "prerender",
+      "title": "N-701's capture still copies every RigidBody entity's pose each logic frame (after E-692: Predator's 15 300 persons of 17 500 live), though pre-render draws bodies from physics' pose ring: the copy stays only because pre-render reads a body's pose from the slot in several places",
+      "aliases": [
+        "bodies out of the capture",
+        "capture bodies"
+      ],
+      "statusText": "Filed 2026-12-20 from Fable 5.2's review of E-692's plan: the readers of a body's pose in the slot are the collect kernel's cull (wasm/preRenderCollect.c 326-327, 371-372, 581-582; collectScreen.h 31-32), the shadows aloft (preRenderCollect.c 297-304), the decoration parents' cull (parentPoseList.js 146-149), the static grid, the halos' cull (preRenderWorker _collectEntityGlow), every body's z, a body whose ring pose is not live yet (spawn, reused slot: preRenderCollect.c 203-206), a body turned off at run time (transform.js 247-251), the physics debug overlay (physicsDebugRenderer.js 107-114).",
+      "next": "After E-692: those readers on the ring pose (the cull kernels with a pre-render ABAB), marks for a spawn's first frames, setZ, a body turned off and a body physics destroys; a poison test (NaN in the slot's x, y, rotC, rotS of bodies with a live ring pose, pre-render's queue unchanged); then RigidBody classes leave the copy. Primary: logic's STEP_MS − WAIT_MS in predatorCrowd (expected about −0.2 ms of 0.79), pre-render's unchanged."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-696",
+      "area": "logic",
+      "title": "N-701's capture copies at about a tenth of the memory's speed in a scene: copyWithin moves 31 GB/s in Node warm, the capture about 7 µs a frame per 1 000 live entities in bunnyMark and Predator (R-2993)",
+      "aliases": [
+        "capture copy slow",
+        "copy 10x slower"
+      ],
+      "statusText": "Filed 2026-12-20 while E-692 was planned: bunnyMark moves every entity every frame, so copying only the moved ones does not shrink its copy; this is its lever.",
+      "next": "Find why before any change: logicCaptureMicrobench in Chrome against Node, --entities a multiple of 1 024 against not (E-691, the columns 4 KB apart), the copy alone in a scene with the other workers idle against busy (memory contention), the number of copyWithin calls a frame (spans per column). Then the cheapest fix the cause names."
     }
   ],
   "records": [
