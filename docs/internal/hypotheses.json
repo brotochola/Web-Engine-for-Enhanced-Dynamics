@@ -33010,9 +33010,11 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3021"
+      ],
       "result": "",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "N-717",
       "kind": "dx",
       "area": "engine",
@@ -61344,6 +61346,18 @@
       "text": "Item 6 done (branch n716-lane: 12bbb007, f996af43; merged 60eaf550), and with it the row: items 1-6 are all done.\n\ncamera.js, weed.d.ts and the guide's camera block now say the free camera is a follow of its own point, made again every\nframe on the main thread: a game's follow, followEntity or clearFollowTarget lasts one frame while it is on;\nsetFreeTarget eases to a point while the keys still pan, centerOn jumps. The stale \"create() seed\" idiom is gone.\n\nFixed on the way: with the free camera on, setPosition and Camera.x / y were undone at the next frame (a probe:\nsetPosition(500, 600) back at (1500, 2000) one frame later); only centerOn moved the free point. Camera._placed now\nmoves it for every position set, after the world clamp (cameraFreePan: 3 new tests). setFreeTarget stays public\n(badPiggies, buenosAires use it). Left as written in the docs: a centerOn from a logic worker's tick while the main\nthread's free camera is on is still undone next frame (drive the free camera from the scene).\n\nSuites on the branch: lint 0, test:node 5306/5310 (4 skipped), test:demos 228/228; camera*.test.js 67/67,\ncheckGuideExamples 262 fragments, checkTypesDrift 0.",
       "commits": [
         "60eaf550"
+      ]
+    },
+    {
+      "id": "R-3021",
+      "date": "2026-12-20",
+      "time": "18:33",
+      "timeFrom": "recorded",
+      "title": "N-717 done: the free camera's wheel zoom eases in the drawn camera about a zoom anchor",
+      "verdict": "kept-hygiene",
+      "text": "Done (branch n717-lane: c2c811d1; merged with main and N-716 in cbfcac42; into main acbfe5a4). The free camera's wheel zoom eases in one place, the drawn camera, about a zoom anchor.\n\nTwo camera words (24, 25) hold the zoom anchor: its offset from the canvas centre in screen px; 0, 0 is the centre. Pre-render reads them live, as a pair under the camera's lock.\n- stepDrawnCamera eases a follow's zoom about the anchor. Each step keeps the world point under the anchor on its pixel. The aim is followed point + R⁻¹(o)(1/targetZoom − 1/zoom), so the followed point is the centre once the zoom is done.\n- The aim depends only on the words and the zoom now, so a frame drawn one capture late aims the same.\n- The free camera only follows its point: one locked write a frame (targetZoom, anchor, follow). A new target or anchor moves the point so that the aim stays. The anchor leaves at the zoom's end.\n- Removed: _zoomFreeTowardPointer and the 75b37efb hand-back. Gone with them: the position and zoom set each frame, the generation bumps, the second ease, and the zoom drawn a capture late.\n- camera.js: −115/+140 lines.\n\nTests:\n- cameraFreeZoom and cameraFreePan pass unchanged.\n- New cameraZoomAnchor.test.js: the anchor holds under 1e-3 px when drawn, unturned and turned; under 1e-2 px through the free camera drawn a capture late (0.0028 px measured).\n- Branch: lint 0, test:node 5313 (0 fail), test:demos 228/228.\n- Merged with main (N-716's free point): camera*.test.js 73/73; lint 0, test:node 5313/5317 (4 skipped), test:demos 228/228.\n\nSeen in motion (headed Chrome, GTX 1650): littleCity, the pointer held at (1024, 180), one notch in, then three quick notches in, then two out. Clips 160 px wide were taken every ~60 ms during each ease, from main (f0f9fa52) and from this branch. In both, the point under the pointer stays on the same feature through every ease, with no step at the end; zoom 1 to 2.25 and back, no page error.",
+      "commits": [
+        "acbfe5a4"
       ]
     }
   ],
