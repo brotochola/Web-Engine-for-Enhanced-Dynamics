@@ -130,7 +130,7 @@ export const CASES = {
       const data = new Float32Array(sab, 0, Camera.FLOAT_COUNT);
       Camera.initialize(data, 100, 100);
       return loop(stop, (k) => {
-        const v = k & 0xfffff;
+        const v = (k & 0xfffff) + 1; // never 0: 0 is the words before any write
         Camera._followWriteBegin();
         for (const i of CAMERA_WORDS) data[i] = v;
         Camera._followWriteEnd();
@@ -150,7 +150,9 @@ export const CASES = {
           Camera._readWords(data, words);
           reads++;
           const v = words[CAMERA_WORDS[0]];
-          if (v === last) continue; // nothing new, or the writer was busy: the last whole set
+          // Nothing new, or the writer was busy (the last whole set), or nothing written yet: the words as
+          // Camera.initialize left them (the target zoom 1, the rest 0), not a set of this case's writes.
+          if (v === last || v === 0) continue;
           last = v;
           accepted++;
           for (const w of CAMERA_WORDS) {
