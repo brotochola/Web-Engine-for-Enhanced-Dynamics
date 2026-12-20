@@ -26,8 +26,8 @@
 //
 // N-711: in a scene with the engine block, logic's walk is wasm/childCompose.c (childComposeClient.js), a third faster
 // than walk and half the time when localRotations turn (childComposeMicrobench.mjs), over the list in the block's
-// childWalk region (childWalkLayout.js), which every logic worker shares: walk and walkMixed are its fallback and its
-// twins (tests/node/childComposeWasm.test.js holds them to the same poses).
+// childWalk region (childWalkLayout.js), which every logic worker shares: walk is its fallback in JavaScript and its twin
+// (tests/node/childComposeWasm.test.js holds them to the same poses), said once when it runs beside the engine block.
 
 import {
   WALK_BUILT,
@@ -107,7 +107,7 @@ export class ChildLinks {
     // Per entry: its kind, and the entry of its parent when that parent is a child too (-1: a root parent).
     this.kind = new Uint8Array(0);
     this.up = new Int32Array(0);
-    // Entries with a body (with none, the walk takes its copy that writes every entry), and kinematic ones.
+    // Entries with a body (with none, the kernel takes its copy that writes every entry), and kinematic ones.
     this.bodied = 0;
     this.kinematic = 0;
     // Per entity: 1 for a child queued as an orphan since the list was built: neither written nor published.
@@ -121,7 +121,8 @@ export class ChildLinks {
     // worker built for the current version is taken as it is).
     this.built = new Int32Array(4);
     this.shared = false;
-    // The walk kernel (bindKernel): its two walks for this parent width, its table's byte; kernelOn false: walk's.
+    // The walk kernel (bindKernel): its two walks for this parent width, its table's byte; kernelOn false: walk's (the
+    // JavaScript one).
     this.kernelWalk = noKernel;
     this.kernelWalkMixed = noKernel;
     this.kernelTable = 0;
@@ -135,6 +136,8 @@ export class ChildLinks {
     this.walkUp = new Int32Array(0);
     this.depthStart = new Int32Array(8);
     this.loopWarned = false;
+    // N-711: the JavaScript walk said to run beside the engine block (warnScriptWalk).
+    this.scriptWarned = false;
     // Whether a loop in the links is said (logic's walk says it; physics' own, for its kinematic drive, stays quiet).
     this.warnsLoops = true;
   }
@@ -180,6 +183,7 @@ export class ChildLinks {
     this.kinematic = 0;
     this.publishDue = false;
     this.loopWarned = false;
+    this.scriptWarned = false;
   }
 
   /** The pose columns the walk reads and writes, and active. */
@@ -271,9 +275,12 @@ export class ChildLinks {
     this.refresh();
     const n = this.count;
     if (n > 0) {
-      if (this.kernelOn) this.walkKernel(n);
-      else if (this.bodied === 0) this.walk(n);
-      else this.walkMixed(n);
+      if (this.kernelOn) {
+        this.walkKernel(n);
+      } else {
+        if (this.shared && !this.scriptWarned) this.warnScriptWalk();
+        this.walk(n);
+      }
     }
     if (this.publishDue) this.publish();
   }
@@ -421,6 +428,19 @@ export class ChildLinks {
     return depth[c];
   }
 
+  /**
+   * N-711: the engine block is there (the list is in its childWalk region) but a column the kernel reads is not in its
+   * memory, so the walk is JavaScript's: said once, so a scene that should walk in wasm can be checked. Without the
+   * block (plain node tests, lockstep harnesses) the JavaScript walk is the only one, and nothing is said.
+   */
+  warnScriptWalk() {
+    this.scriptWarned = true;
+    console.warn(
+      '[weedjs] Transform.parent: the child walk runs in JavaScript although the scene has the engine block (a ' +
+        "Transform column it reads is not in the block's memory), not in its wasm kernel.",
+    );
+  }
+
   /** A loop in the links: said once, with the entities in it (or under it). */
   warnLoop(gathered, count) {
     if (this.loopWarned || !this.warnsLoops) return;
@@ -435,9 +455,13 @@ export class ChildLinks {
     );
   }
 
-  /** The walk when every entry is body-less: orphans found, each child written. */
+  /**
+   * The walk in JavaScript, the kernel's fallback: orphans found, every child's height, each body-less child written (a
+   * kinematic child is Box2D's).
+   */
   walk(n) {
     const list = this.list;
+    const kind = this.kind;
     const parent = this.parent;
     const none = this.none;
     const active = this.active;
@@ -473,69 +497,6 @@ export class ChildLinks {
       }
       // Not active in the same life: still spawning (on a logic worker), or its despawn is under way.
       if (active[p] !== 1) continue;
-      z[c] = z[p] + localZ[c];
-      const lr = localRot[c];
-      if (lr !== turn[k]) {
-        turn[k] = lr;
-        cosT[k] = Math.cos(lr);
-        sinT[k] = Math.sin(lr);
-      }
-      const pc = rotC[p];
-      const ps = rotS[p];
-      const lx = localX[c];
-      const ly = localY[c];
-      x[c] = x[p] + pc * lx - ps * ly;
-      y[c] = y[p] + ps * lx + pc * ly;
-      const lc = cosT[k];
-      const ls = sinT[k];
-      rotC[c] = pc * lc - ps * ls;
-      rotS[c] = ps * lc + pc * ls;
-      let r = rotation[p] + lr;
-      if (r > PI) r -= TWO_PI;
-      else if (r <= -PI) r += TWO_PI;
-      rotation[c] = r;
-    }
-    return orphans;
-  }
-
-  /**
-   * walk's copy for a list with bodies: the same orphan checks for every entry, every child's height, and only the
-   * body-less ones posed (a kinematic child is Box2D's; the hot copy above has no kind test).
-   */
-  walkMixed(n) {
-    const list = this.list;
-    const kind = this.kind;
-    const parent = this.parent;
-    const none = this.none;
-    const active = this.active;
-    const life = this.life;
-    const parentLife = this.parentLife;
-    const queued = this.queued;
-    const x = this.x;
-    const y = this.y;
-    const rotation = this.rotation;
-    const rotC = this.rotC;
-    const rotS = this.rotS;
-    const localX = this.localX;
-    const localY = this.localY;
-    const localRot = this.localRot;
-    const z = this.z;
-    const localZ = this.localZ;
-    const cosT = this.cos;
-    const sinT = this.sin;
-    const turn = this.turn;
-    let orphans = 0;
-    for (let k = 0; k < n; k++) {
-      const c = list[k];
-      if (active[c] !== 1 || queued[c] !== 0) continue;
-      const p = parent[c];
-      if (p === none) continue;
-      if (life[p] !== parentLife[c] || queued[p] !== 0) {
-        this.queueOrphan(c);
-        orphans++;
-        continue;
-      }
-      if (active[p] !== 1) continue;
       // DX-WORLD3D: every child's height, a kinematic one's too (Box2D has none).
       z[c] = z[p] + localZ[c];
       if (kind[k] !== CHILD_BODYLESS) continue;
@@ -564,7 +525,7 @@ export class ChildLinks {
   }
 
   /**
-   * N-711: the walk in WebAssembly (wasm/childCompose.c, walk's and walkMixed's twin). It hands back the entry of an orphan
+   * N-711: the walk in WebAssembly (wasm/childCompose.c, walk's twin). It hands back the entry of an orphan
    * and of a localRotation too large for its cos and sin (2^20 * pi/2 rad and up), and is called again from where the
    * case it handed back leaves it.
    */

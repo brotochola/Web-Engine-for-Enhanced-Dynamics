@@ -1,6 +1,6 @@
-/* Logic's walk of the entity trees (N-711: src/core/childLinks.js walk and walkMixed, its JavaScript twins): each
-   body-less child where its parent is, each child's height, in the child list's depth order, so a parent is written
-   before its children read it. The arithmetic is the JavaScript's, in doubles, each result stored as a float; a child's
+/* Logic's walk of the entity trees (N-711: src/core/childLinks.js walk, its JavaScript twin): each body-less child
+   where its parent is, each child's height, in the child list's depth order, so a parent is written before its children
+   read it. The arithmetic is the JavaScript's, in doubles, each result stored as a float; a child's
    localRotation's cos and sin are musl's (fdlibmSincos.h), kept per entry until it changes, as the JavaScript keeps
    Math.cos's (tests/node/childComposeWasm.test.js holds the two walks to the same poses).
    Two cases go back to the caller, which is the only one that writes the orphan ring (with Atomics) and the only one

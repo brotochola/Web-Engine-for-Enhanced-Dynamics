@@ -1,15 +1,15 @@
 /**
  * Kernel: logic's walk of the entity trees (N-711), both as shipped: ChildLinks.compose in JavaScript (src/core/childLinks.js
- * walk, or walkMixed with a kinematic child in the list), and on wasm/childCompose.c (tests/fixtures/wasm/childCompose.wasm,
- * the engine module's twin) through childComposeClient.js connectChildKernel, its list in a childWalk region, on a copy of
- * the same world in a shared wasm memory. One op = one frame: the root parents move (not timed), then the
+ * walk), and on wasm/childCompose.c (tests/fixtures/wasm/childCompose.wasm, the engine module's twin) through
+ * childComposeClient.js connectChildKernel, its list in a childWalk region, on a copy of the same world in a shared wasm
+ * memory. One op = one frame: the root parents move (not timed), then the
  * walk (timed). Checksum: FNV-1a over every child's x, y, rotation, rotC, rotS and z after the last frame.
  *
  *   node tests/bench/childComposeMicrobench.mjs [--shape pairs|fan|chain|mixed] [--children 4096] [--turning]
  *     [--wasm] [--frames 4000] [--reps 7] [--check] [--output path]
  *
  * pairs: one child per parent (a turret on its tank). fan: four per parent. chain: chains of four (a child of a child...).
- * mixed: pairs with every eighth child kinematic (walkMixed and compose_children_mixed). --turning: every child's
+ * mixed: pairs with every eighth child kinematic (compose_children_mixed in the kernel). --turning: every child's
  * localRotation changes every frame (its cos and sin computed again), else it stays and they are the cached ones.
  * --check: runs both walks on two copies and compares every pose (1 f32 ulp allowed: Math.cos against musl's cos).
  */
