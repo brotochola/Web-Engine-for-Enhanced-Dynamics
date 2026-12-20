@@ -231,14 +231,14 @@ test('N-701: a light the drawn frame has not got (spawned since logic captured t
     w._renderableCount = 0;
     w._bindCollectPoses();
     w._collectEntityGlow(Transform.x, Transform.y, 1, 0, 0, 0, 1000, 0, 1000);
-    w._writeLightPoses();
+    w._poseLists.writeLightPoses();
   } finally {
     Query.queryActiveEntities = lights;
     Transform.active = live;
   }
   assert.equal(LightEmitter.active[E], 1);
   assert.equal(w._renderableCount, 0, 'no halo');
-  assert.equal(w._lightPoseLists[w._queueBuf].count[0], 0, 'no pool pose');
+  assert.equal(w._poseLists._lightPoseLists[w._queueBuf].count[0], 0, 'no pool pose');
 });
 
 test('N-687: a light\'s pose for its pool is where its entity\'s sprite was collected, though logic moved it since', async () => {
