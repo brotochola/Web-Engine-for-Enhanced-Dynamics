@@ -64,8 +64,6 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
   const cols = { x: take(f), y: take(f), rotC: take(f), rotS: take(f), z: take(f), life: take(f), active: take(n) };
   // E-692's marks (in the engine, Transform's link region): the moved byte of each entity, the slots' pending bits.
   const markBytes = { moved: take(n), pending: take(n) };
-  T._poseMoved = new Uint8Array(0);
-  T._posePending = new Uint8Array(0);
   const header = take(CAPTURE_HEADER_BYTES);
   const slots = [];
   for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(n)));
@@ -78,6 +76,9 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
     z: new Float32Array(buffer, cols.z, n),
     life: new Int32Array(buffer, cols.life, n),
     active: new Uint8Array(buffer, cols.active, n),
+    // Without --moved, no marks: captureSources is handed empty ones (a tree with marks then copies every live entity).
+    _poseMoved: new Uint8Array(0),
+    _posePending: new Uint8Array(0),
   };
   const ranges = [];
   let start = 0;
