@@ -21,8 +21,9 @@ and the turret seemed to vanish now and then. Three causes, each fixed where it 
   entity it follows could come from different frames. The last logic worker to end a frame now copies every pose and
   the camera into a ring of three slots, and pre-render draws the frame of the vsync before, whole: a picture that never
   mixes two frames. It costs no lag we can measure (input to screen 35.6 ms before, 35.3 after, in Predator). The copy
-  takes only each class's live span (20 µs a frame in Predator), the life column only when someone died, and
-  pre-render looks for despawned entities only then.
+  takes only each class's live span, the life column only when someone died, and pre-render looks for despawned
+  entities only then. It is not free: about 7 µs of logic's frame for every 1 000 live entities (0.44 ms with 60 000
+  bunnies), the memory's speed rather than the copy's (the same bytes move ten times faster when they sit in cache).
 - *Children placed by the wrong worker.* The physics worker composed every body-less child after its own step, so a
   turret stood a tick off a hull logic had moved, and a scene without physics had nobody to place its children. Logic
   composes the trees now, right after its ticks, so parent and child always come from the same frame, Box2D or not.
