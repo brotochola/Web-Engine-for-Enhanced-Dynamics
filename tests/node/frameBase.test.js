@@ -2,7 +2,6 @@
 // over its roots, a render's legs; and how the base rides in the texture table's spare floats.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import {
   ART_FLOOR_CODES,
@@ -27,6 +26,10 @@ import { buildTextureLut, packTextureLutRgba, TEX_LUT_FLOATS } from '../../src/r
 import { AtlasSheet } from '../../src/core/atlas/packedFrame.js';
 import { readTexture } from '../../src/core/atlas/sourceFrames.js';
 import { atlasTablesOf } from '../helpers/atlas.mjs';
+import { glslAsWgsl } from '../helpers/glslAsWgsl.mjs';
+import { wgslCall } from '../helpers/spriteRun.mjs';
+import { wgslPart } from '../helpers/wgslRun.mjs';
+import { readEngineShader } from './engineShaderSources.mjs';
 import { MemImage, memPng, withFetch, withMemCanvas } from './startupAtlasFixtures.mjs';
 
 /** An atlas of 64 × 64 frames with these bases, frame and texture k of bases[k]. */
@@ -209,17 +212,11 @@ test('the base rides in the texture table\'s last two floats', () => {
   assert.deepEqual(Array.from(rgba.subarray(10, 12)), [33, 8], 'the third texel\'s zw');
 });
 
-/** A shadow shader's own artFloorRatio, its text run here (its operators are JavaScript's). */
+/** A shadow program's own artFloorRatio, run on the CPU (N-699): the WGSL's, or the GLSL's read into WGSL. */
 function shaderArtFloorRatio(file) {
-  const src = readFileSync(new URL('../../src/shaders/' + file, import.meta.url), 'utf8');
-  const at = src.search(/(float|fn) artFloorRatio\(/);
-  assert.ok(at >= 0, file + ' has its artFloorRatio');
-  const open = src.indexOf('{', at);
-  const body = src.slice(open + 1, src.indexOf('\n}', open)).replace(/\b(float|let) code/, 'const code');
-  const fract = (v) => v - Math.floor(v);
-  const select = (no, yes, when) => (when ? yes : no);
-  return new Function('fract', 'abs', 'floor', 'select', 'return (y, groundInvScaleY) => {' + body + '};')(
-    fract, Math.abs, Math.floor, select);
+  const src = readEngineShader(file);
+  const module = file.endsWith('.wgsl') ? wgslPart(src, ['artFloorRatio']) : glslAsWgsl(src, { functions: ['artFloorRatio'] });
+  return (y, groundInvScaleY) => wgslCall(module, 'artFloorRatio(y, g)', { y, g: groundInvScaleY }, { returns: 'f32' });
 }
 
 test('a render of another camera keeps its art floor beside the card\'s mark and the footprint\'s row, as the shaders read it', () => {
@@ -292,14 +289,16 @@ test('N-412: a render with no height map stands on its lowest row for its card, 
   assert.ok(Math.round((-out[0] - 1 - 10) * HEIGHT_PER_ROW_CODES) === MAPLESS_ROW_CODE - 1);
   assert.equal(baseIsMapless(33), false);
   assert.equal(baseIsMapless(0), false);
-  // The shaders' test reads the same float the same way (GLSL's floor and fract, here in JS).
+  // The shaders' test (lampShadowMap.js's, in the GLSL and the WGSL alike) reads the same float the same way: run as WGSL
+  // and as GLSL read into WGSL (N-699).
   const shader = maplessBaseShader('b');
-  const fract = (v) => v - Math.floor(v);
-  const read = (x) => new Function('b', 'floor', 'fract', `return ${shader};`)({ x }, Math.floor, fract);
+  const modules = ['', glslAsWgsl(`bool weedMapless(vec2 b) { return ${shader}; }\n`, { functions: ['weedMapless'] })];
+  const read = (x) => modules.map((module) => wgslCall(module, module ? 'select(0.0, 1.0, weedMapless(b))' : `select(0.0, 1.0, ${shader})`,
+    { b: [x, 0] }, { returns: 'f32' }));
   lutBaseFloats({ contact: 394.5, mapless: true, card: true }, out, 0);
-  assert.equal(read(out[0]), true);
+  assert.deepEqual(read(out[0]), [1, 1]);
   lutBaseFloats({ contact: 394.5, heightPerRow: 0.4, card: true }, out, 0);
-  assert.equal(read(out[0]), false);
+  assert.deepEqual(read(out[0]), [0, 0]);
   // A sheet whose frames are such renders stands on no contact and casts no solid: its lamps and its sun take its card.
   const atlas = atlasOfSheets({ car: [{ contact: 60.5, heightPerRow: -1, card: true, mapless: true }] });
   assert.equal(atlas.sheetStandsOnContact(1), false);
