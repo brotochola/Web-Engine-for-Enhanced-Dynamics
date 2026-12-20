@@ -582,6 +582,8 @@ function applySpawnLink(i, spawnConfig) {
   if (spawnConfig.localY !== undefined) Transform.localY[i] = +spawnConfig.localY || 0;
   if (spawnConfig.localZ !== undefined) Transform.localZ[i] = +spawnConfig.localZ || 0;
   if (spawnConfig.localRotation !== undefined) Transform.localRotation[i] = +spawnConfig.localRotation || 0;
+  // N-714: for logic's captures (the local poses of the children under a body).
+  Transform._localWritten();
   const parent = spawnConfig.parent;
   if (parent !== undefined && parent !== null) linkParent(i, parent, LINK_KEEP_LOCAL);
 }

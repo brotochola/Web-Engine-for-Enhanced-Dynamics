@@ -58,7 +58,18 @@ export const LINK_FRAME_CLAIM = 9;
  * of its own only when there is one.
  */
 export const LINK_KINEMATIC = 10;
-export const LINK_WORDS = 11;
+/**
+ * N-714: a local pose (localX, localY, localRotation, localZ) was written: Transform's setters, a link that keeps the
+ * child in place and the spawn keys store LOCAL_WRITE_CAPTURES (Transform._localWritten); each logic capture copies the
+ * local pose of the children under a body while it is above 0, and takes one off (logicCapture.js).
+ */
+export const LINK_LOCAL_WRITES = 11;
+export const LINK_WORDS = 12;
+/**
+ * N-714: the logic captures that copy the children's local poses after one was written: a pose written every other
+ * tick or so keeps every capture copying.
+ */
+export const LOCAL_WRITE_CAPTURES = 3;
 /** The orphan ring's entries (a power of two). More orphans in one step wait for the next one. */
 export const LINK_ORPHAN_CAP = 1024;
 

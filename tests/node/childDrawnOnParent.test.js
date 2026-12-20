@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
-import { bindCollect, collectMemory, useSortY } from '../bench/preRenderCollectKernel.mjs';
+import { bindCollect, collectMemory, useBodies, useSortY } from '../bench/preRenderCollectKernel.mjs';
+import { bindCaptureChildren, captureSources, writeCapture } from '../../src/util/logicCapture.js';
 import { Query } from '../../src/core/query.js';
 import { Layer } from '../../src/core/layer.js';
 import { Transform, LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_WORDS } from '../../src/components/transform.js';
@@ -45,11 +46,11 @@ function moveHull(x, y, angle) {
   Transform.rotS[HULL] = Math.sin(angle);
 }
 
-async function world({ turretFrameKnown = true } = {}) {
+async function world({ turretFrameKnown = true, capture = false } = {}) {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  const m = collectMemory(pre, N, N);
+  const m = collectMemory(pre, N, N, { capture });
   const v = m.views;
   for (const i of [HULL, TURRET, BARREL]) {
     v.tActive[i] = 1;
@@ -133,23 +134,26 @@ function frame(pre, m, tick) {
   return rows;
 }
 
-/** A child's row composed from its parent's row (float32 words, as the queue holds them). */
-function composedOn(parentRow, c) {
-  const lr = Transform.localRotation[c];
-  const lx = Transform.localX[c];
-  const ly = Transform.localY[c];
+/** Child c's local pose as Transform holds it now: [localX, localY, localRotation, localZ]. */
+function localOf(c) {
+  return [Transform.localX[c], Transform.localY[c], Transform.localRotation[c], Transform.localZ[c]];
+}
+
+/** A child's row composed from its parent's row (float32 words, as the queue holds them), with `local` (localOf). */
+function composedOn(parentRow, c, local = localOf(c)) {
+  const [lx, ly, lr, lz] = local;
   const { x, y, c: pc, s: ps, z } = parentRow;
   return {
     x: Math.fround(x + pc * lx - ps * ly),
     y: Math.fround(y + ps * lx + pc * ly),
     c: Math.fround(pc * Math.cos(lr) - ps * Math.sin(lr)),
     s: Math.fround(ps * Math.cos(lr) + pc * Math.sin(lr)),
-    z: Math.fround(z + Transform.localZ[c]),
+    z: Math.fround(z + lz),
   };
 }
 
-function assertOn(rows, c, p, what) {
-  const want = composedOn(rows[p], c);
+function assertOn(rows, c, p, what, local) {
+  const want = composedOn(rows[p], c, local);
   const got = rows[c];
   for (const k of ['x', 'y', 'c', 's', 'z']) assert.equal(got[k], want[k], `${what}: ${k}`);
 }
@@ -259,6 +263,68 @@ test('N-701: with a logic frame held, a child under a body still follows its par
   assert.equal(pre._childMarkedCount, 2, 'the turret on the body, the barrel on the turret');
   assertOn(rows, TURRET, HULL, 'the turret on the drawn hull');
   assertOn(rows, BARREL, TURRET, 'the barrel on the drawn turret');
+});
+
+// N-714: logic animates the turret's local pose every tick (parentFollowScene ?local=animated&body=1). With a body, the
+// hull is drawn at physics' latched pose, so pre-render composes the turret itself; with the live local pose, which
+// logic had moved on since the frame pre-render draws, the turret stood one or two ticks ahead of its hull (2.4 px). The
+// frame carries the local pose of each child under a body (logicCapture.js), logic's capture and pre-render's latch as
+// shipped, on one memory.
+test('N-714: with a logic frame held, a child under a body is drawn on its parent\'s drawn pose with that frame\'s local pose, and its own child too', async () => {
+  const { pre, m } = await world({ capture: true });
+  const v = m.views;
+  // The hull has a body: drawn at physics' latched pose, not at the pose logic's frame holds for it.
+  v.rb[HULL] = 1;
+  useBodies(pre, m, { prev: false });
+  v.px[HULL] = 230;
+  v.py[HULL] = 290;
+  v.pc[HULL] = Math.cos(0.7);
+  v.ps[HULL] = Math.sin(0.7);
+  const capture = m.capture;
+  const sources = captureSources(capture, Transform);
+  assert.ok(sources, 'Transform\'s columns in the capture\'s memory');
+  bindCaptureChildren(capture, Transform, v.rb);
+  // Logic's frame 1: the hull, the local poses of that tick (through Transform's setters, which tell the capture), the
+  // trees composed, the frame captured.
+  const turret = new Transform(TURRET);
+  const barrel = new Transform(BARREL);
+  moveHull(200, 300, 0.5);
+  turret.localRotation = 0.25;
+  barrel.localX = 20;
+  walkCompose(TURRET);
+  walkCompose(BARREL);
+  assert.equal(writeCapture(capture, sources, 0, Float64Array.of(0), null, null, 0, null, 0, 0, 0), true);
+  const turretThen = localOf(TURRET);
+  const barrelThen = localOf(BARREL);
+  // Logic's next tick turns and moves both local poses (and composes them), a frame pre-render does not draw.
+  turret.localX = 14;
+  turret.localY = 2;
+  turret.localRotation = 0.9;
+  turret.localZ = 3;
+  barrel.localX = 26;
+  barrel.localRotation = -0.4;
+  moveHull(204, 300, 0.5);
+  walkCompose(TURRET);
+  walkCompose(BARREL);
+  pre._capture = capture;
+  pre._latchCapture();
+  let rows;
+  try {
+    assert.equal(pre._heldFrame, 1, 'logic\'s frame 1 held');
+    rows = frame(pre, m);
+  } finally {
+    pre._releaseCapture();
+    pre._capture = null;
+    useBodies(pre, m, { prev: false });
+    pre._rbActive = null;
+    pre._poseX = null;
+  }
+  assert.equal(rows[HULL].x, Math.fround(230), 'the hull at its body\'s pose');
+  assertOn(rows, TURRET, HULL, 'the turret on the drawn hull, with frame 1\'s local pose', turretThen);
+  assertOn(rows, BARREL, TURRET, 'the barrel on the drawn turret, with frame 1\'s local pose', barrelThen);
+  const display = new Float64Array(4);
+  pre._displayPose(TURRET, display);
+  assert.equal(Math.fround(display[0]), rows[TURRET].x, 'what is drawn with it later (_displayPose) agrees');
 });
 
 // E-687, E-688: a row a child is placed in (_placeChildren) notes its z and turn in _poseSeen as the collect notes the poses

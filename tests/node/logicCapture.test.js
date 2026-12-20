@@ -3,12 +3,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, captureSlotBytes, captureSlotOf, captureSources,
+  CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, bindCaptureChildren, bindCaptureLocals, captureLocalBytes,
+  captureSlotBytes, captureSlotOf, captureSources,
   dropGoneEntities, holdCapture, livesEndedSince, releaseCapture, setCapturePaused, setCaptureRanges, writeCapture,
 } from '../../src/util/logicCapture.js';
 import { mulberry32 } from '../bench/benchMath.js';
 import { poseTimeOf } from '../../src/util/poseSlots.js';
-import { Transform, LINK_LIVES_ENDED, LINK_WORDS } from '../../src/components/transform.js';
+import {
+  Transform, LINK_LIST_COUNT, LINK_LIVES_ENDED, LINK_LOCAL_WRITES, LINK_WORDS, LOCAL_WRITE_CAPTURES,
+} from '../../src/components/transform.js';
 
 const N = 5;
 
@@ -494,4 +497,98 @@ test('the first frame after a pause is drawn as it comes, not passed over for th
   writeCapture(capture, sources, ms(100), clock(0), camera, null, 0, null, 0, 0, 0);
   assert.equal(holdCapture(capture, ms(90), 0), 2, 'the frame after the pause, not frame 1');
   assert.equal(capture.slots[captureSlotOf(2)].x[0], 70);
+});
+
+// N-714: the local pose of each body-less child under a body, copied with the frame (pre-render composes such a child on
+// its parent's drawn pose with it), and the frame it was copied in; no other child's, and only in the captures that
+// follow a write of a local pose.
+test('a capture copies the local pose of the children under a body, at any depth, of no other child, after a write', () => {
+  const { T, capture, sources } = makeMemory();
+  // The scene's buffer of the children's local poses (buffers.captureLocals).
+  bindCaptureLocals(capture, new SharedArrayBuffer(captureLocalBytes(N)));
+  // 0 has a body; 1 its child, 2 the child of 1; 3 a root without a body, 4 its child. The list as logic publishes it.
+  const none = 0xffff;
+  const cols = {
+    childList: Int32Array.of(1, 4, 2, 0, 0),
+    links: new Int32Array(LINK_WORDS),
+    parent: Uint16Array.of(none, 0, 1, none, 3),
+    localX: Float32Array.of(0, 11, 21, 0, 41),
+    localY: Float32Array.of(0, 12, 22, 0, 42),
+    localRotation: Float32Array.of(0, 0.25, -0.5, 0, 1),
+    localZ: Float32Array.of(0, 3, 4, 0, 5),
+  };
+  cols.links[LINK_LIST_COUNT] = 3;
+  // Written (the spawn keys, the setters: Transform._localWritten).
+  cols.links[LINK_LOCAL_WRITES] = LOCAL_WRITE_CAPTURES;
+  const body = Uint8Array.of(1, 0, 0, 0, 0);
+  bindCaptureChildren(capture, cols, body);
+  logicFrame(T, 1);
+  assert.equal(writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0, 0, 0), true);
+  let slot = capture.slots[captureSlotOf(1)];
+  assert.deepEqual([...slot.localFrame], [0, 1, 1, 0, 0], 'the child of the body and its own child, in frame 1');
+  assert.deepEqual([...slot.localX], [0, 11, 21, 0, 0]);
+  assert.deepEqual([...slot.localY], [0, 12, 22, 0, 0]);
+  assert.deepEqual([...slot.localRotation], [0, 0.25, -0.5, 0, 0]);
+  assert.deepEqual([...slot.localZ], [0, 3, 4, 0, 0]);
+  assert.equal(cols.links[LINK_LOCAL_WRITES], LOCAL_WRITE_CAPTURES - 1, 'one capture fewer to go');
+  // The ring's first frames clear what another scene left; a child unlinked since the list was published is left out,
+  // and so is its own child.
+  capture.slots[captureSlotOf(2)].localFrame[4] = 2;
+  cols.parent[1] = none;
+  logicFrame(T, 2);
+  writeCapture(capture, sources, ms(17), clock(0), camera, null, 0, null, 0, 0, 0);
+  slot = capture.slots[captureSlotOf(2)];
+  assert.deepEqual([...slot.localFrame], [0, 0, 0, 0, 0], 'none copied in frame 2');
+  // Linked again and moved on: frame 3 has its local pose of then, frame 1 still its own; the last capture of the three.
+  cols.parent[1] = 0;
+  cols.localX[1] = 15;
+  logicFrame(T, 3);
+  writeCapture(capture, sources, ms(33), clock(0), camera, null, 0, null, 0, 0, 0);
+  assert.equal(capture.slots[captureSlotOf(3)].localX[1], 15);
+  assert.equal(capture.slots[captureSlotOf(3)].localFrame[1], 3);
+  assert.equal(capture.slots[captureSlotOf(1)].localX[1], 11);
+  assert.equal(cols.links[LINK_LOCAL_WRITES], 0);
+  // Still since: nothing copied (pre-render takes the live local pose, the frame's own).
+  logicFrame(T, 4);
+  writeCapture(capture, sources, ms(50), clock(0), camera, null, 0, null, 0, 0, 0);
+  slot = capture.slots[captureSlotOf(4)];
+  assert.equal(slot.localFrame[1], 1, 'frame 1\'s copy, not frame 4\'s');
+  // Written through a setter: the next captures copy again.
+  Transform.links = cols.links;
+  try {
+    new Transform(2).localRotation = 0.75;
+  } finally {
+    Transform.links = new Int32Array(LINK_WORDS);
+  }
+  assert.equal(cols.links[LINK_LOCAL_WRITES], LOCAL_WRITE_CAPTURES, 'the setter tells the capture');
+  logicFrame(T, 5);
+  writeCapture(capture, sources, ms(67), clock(0), camera, null, 0, null, 0, 0, 0);
+  slot = capture.slots[captureSlotOf(5)];
+  assert.equal(slot.localFrame[2], 5);
+  // Without bodies (an empty column), nothing is copied, and the count is left as it is.
+  bindCaptureChildren(capture, cols, new Uint8Array(0));
+  cols.localX[1] = 99;
+  logicFrame(T, 6);
+  writeCapture(capture, sources, ms(83), clock(0), camera, null, 0, null, 0, 0, 0);
+  slot = capture.slots[captureSlotOf(6)];
+  assert.equal(slot.localX[1], 15, 'frame 3\'s, untouched');
+  assert.equal(slot.localFrame[1], 3);
+  assert.equal(cols.links[LINK_LOCAL_WRITES], LOCAL_WRITE_CAPTURES - 1);
+});
+
+test('N-714: without the buffer of local poses (or one too small) nothing is bound, and no child\'s local pose is copied', () => {
+  const { T, capture, sources } = makeMemory();
+  bindCaptureLocals(capture, new SharedArrayBuffer(captureLocalBytes(N) - 8));
+  assert.equal(capture.slots[0].localFrame.length, 0);
+  const cols = {
+    childList: Int32Array.of(1, 0, 0, 0, 0), links: new Int32Array(LINK_WORDS), parent: Uint16Array.of(0xffff, 0, 0xffff, 0xffff, 0xffff),
+    localX: new Float32Array(N), localY: new Float32Array(N), localRotation: new Float32Array(N), localZ: new Float32Array(N),
+  };
+  cols.links[LINK_LIST_COUNT] = 1;
+  cols.links[LINK_LOCAL_WRITES] = LOCAL_WRITE_CAPTURES;
+  bindCaptureChildren(capture, cols, Uint8Array.of(1, 0, 0, 0, 0));
+  assert.equal(capture.childBody.length, 0, 'not bound');
+  logicFrame(T, 1);
+  assert.equal(writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0, 0, 0), true);
+  assert.equal(cols.links[LINK_LOCAL_WRITES], LOCAL_WRITE_CAPTURES, 'the count left as it is');
 });

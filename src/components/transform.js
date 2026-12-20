@@ -45,6 +45,8 @@ import {
   LINK_COUNT as LINK_COUNTImport,
   LINK_DRAW_FRAME as LINK_DRAW_FRAMEImport,
   LINK_LIVES_ENDED as LINK_LIVES_ENDEDImport,
+  LINK_LOCAL_WRITES as LINK_LOCAL_WRITESImport,
+  LOCAL_WRITE_CAPTURES as LOCAL_WRITE_CAPTURESImport,
   LINK_ORPHAN_CAP,
   LINK_VERSION as LINK_VERSIONImport,
   LINK_WORDS,
@@ -66,6 +68,8 @@ export {
   LINK_LIVES_ENDED,
   LINK_FRAME_CLAIM,
   LINK_KINEMATIC,
+  LINK_LOCAL_WRITES,
+  LOCAL_WRITE_CAPTURES,
   LINK_WORDS,
   LINK_ORPHAN_CAP,
   linkRegionLayout,
@@ -88,6 +92,8 @@ const LINK_COUNT = LINK_COUNTImport;
 const LINK_DRAW_FRAME = LINK_DRAW_FRAMEImport;
 const LINK_LIVES_ENDED = LINK_LIVES_ENDEDImport;
 const LINK_VERSION = LINK_VERSIONImport;
+const LINK_LOCAL_WRITES = LINK_LOCAL_WRITESImport;
+const LOCAL_WRITE_CAPTURES = LOCAL_WRITE_CAPTURESImport;
 /** An entity with a Box2D body to tell of a pose: a RigidBody, or a Collider alone (an implicit static body). */
 const BODY_BITS = HAS_BODY | HAS_COLLIDER;
 
@@ -268,6 +274,15 @@ export class Transform extends Component {
   }
 
   /**
+   * N-714: a local pose was written (after the value): logic's next LOCAL_WRITE_CAPTURES captures copy the local pose
+   * of each child under a body, which pre-render composes it with (logicCapture.js). One read while the word says so.
+   */
+  static _localWritten() {
+    const links = Transform.links;
+    if (links[LINK_LOCAL_WRITES] !== LOCAL_WRITE_CAPTURES) links[LINK_LOCAL_WRITES] = LOCAL_WRITE_CAPTURES;
+  }
+
+  /**
    * DX-KINEMATIC: entity i's body changed (its type, or RigidBody or Collider turned on or off). A child is checked
    * again: one whose body can no longer follow lets its parent go, one that can is listed again with its new
    * kind. One shared word read while no link exists.
@@ -299,6 +314,7 @@ export class Transform extends Component {
     Transform.localRotation[i] = Math.atan2(cs * pc - cc * ps, cc * pc + cs * ps);
     const z = Transform.z;
     if (z.length > 0) Transform.localZ[i] = z[i] - z[p];
+    Transform._localWritten();
   }
 
   /**
@@ -529,12 +545,14 @@ export class Transform extends Component {
   }
   set localX(value) {
     Transform.localX[this.index] = value;
+    Transform._localWritten();
   }
   get localY() {
     return Transform.localY[this.index];
   }
   set localY(value) {
     Transform.localY[this.index] = value;
+    Transform._localWritten();
   }
   /** Its turn relative to the parent (radians): its rotation is the parent's plus this. */
   get localRotation() {
@@ -542,6 +560,7 @@ export class Transform extends Component {
   }
   set localRotation(value) {
     Transform.localRotation[this.index] = value;
+    Transform._localWritten();
   }
   /** DX-WORLD3D: its height above the floor (px, positive up). A child's is its parent's z plus localZ: read-only. */
   get z() {
@@ -556,6 +575,7 @@ export class Transform extends Component {
   }
   set localZ(value) {
     Transform.localZ[this.index] = value;
+    Transform._localWritten();
   }
 }
 
