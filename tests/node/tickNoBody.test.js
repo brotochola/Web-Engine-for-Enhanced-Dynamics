@@ -39,7 +39,6 @@ async function worker() {
   w.config = { logic: {} };
   w._drainSpawnCommandRing = () => {};
   w.processListUpdates = () => {};
-  w._latchDisplayPose = () => {};
   w.sendListUpdatesToLogic0 = () => {};
   return w;
 }

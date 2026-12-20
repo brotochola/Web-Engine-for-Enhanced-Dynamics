@@ -93,7 +93,7 @@ export class Ship extends GameObject {
     }
 
     Camera.targetZoom = 0.9;
-    Camera.followEntity(this.index, LOOK_AHEAD, CAM_SMOOTH, dtRatio);
+    Camera.followEntity(this.index, CAM_SMOOTH, LOOK_AHEAD);
   }
 
   _benchShootNearest() {

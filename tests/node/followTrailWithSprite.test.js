@@ -75,7 +75,6 @@ async function setup(logicWorkers = 1) {
   logic.workerIndex = 0;
   logic._latency = latency;
   logic._frameChain = null;
-  logic._latchDisplayPose = () => {};
   logic._drainSpawnCommandRing = () => {};
   logic.processListUpdates = () => {};
   logic.sendListUpdatesToLogic0 = () => {};

@@ -78,7 +78,7 @@ export class Walker extends GameObject {
     const dt = dtRatio > 0 ? dtRatio / 60 : 0;
     if (dt > 0) this._step(dt > 0.05 ? 0.05 : dt);
     Camera.setAngle(this.cam);
-    Camera.followEntity(this.index, 0, 0.15, dtRatio);
+    Camera.followEntity(this.index, 0.15);
   }
 
   _step(dt) {

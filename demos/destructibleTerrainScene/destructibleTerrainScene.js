@@ -1,6 +1,6 @@
 // Destructible terrain — WorldGrid SAB. Ship on logic0 (rays). Manager on logic1 (grid write).
 // Loose dirt (not touching left/right/bottom) falls as one body. No welds.
-// Ship followEntity: LOOK_AHEAD=0. Drawn cam is renderQueueCamera (PHYSICS.md).
+// Ship: Camera.followEntity; the engine eases the drawn camera toward where the ship is drawn.
 // Z draw · X erase · C laser · V shatter · [ ] brush · W/A/D thrusters · click uses tool.
 // Headed bench: ?benchRemesh=1 holds laser straight down (no C+mouse).
 

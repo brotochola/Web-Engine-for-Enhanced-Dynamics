@@ -65,7 +65,7 @@ export class ChapterTour {
   }
 
   /** Reads the wheel and keys, eases the camera. Call from Scene.update. */
-  update(dtRatio, deltaMs) {
+  update(deltaMs) {
     this.cooldownMs = Math.max(0, this.cooldownMs - deltaMs);
     // Trackpads send many small deltas: they add up, and fade if the hand stops.
     this.wheel = this.wheel * 0.9 + Mouse.wheel;
@@ -79,7 +79,7 @@ export class ChapterTour {
     if (Keyboard.isPressed('arrowleft') || Keyboard.isPressed('pageup') || Keyboard.isPressed('arrowup')) {
       this.go(this.index - 1);
     }
-    Camera.follow((this.index + 0.5) * this.width, this.height / 2, FOLLOW, dtRatio);
+    Camera.follow((this.index + 0.5) * this.width, this.height / 2, FOLLOW);
   }
 
   /** The time of day at the camera: the chapters' times, blended across the pan. */

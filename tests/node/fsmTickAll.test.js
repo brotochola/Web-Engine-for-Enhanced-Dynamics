@@ -165,7 +165,6 @@ async function setup(classes, { staggered = false } = {}) {
   lw.screenTypes = [];
   lw._drainSpawnCommandRing = () => {};
   lw.processListUpdates = () => {};
-  lw._latchDisplayPose = () => {};
   lw.sendListUpdatesToLogic0 = () => {};
   slotClass = new Array(N);
   lw.registeredClasses = classes.map((C, t) => {
