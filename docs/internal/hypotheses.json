@@ -32916,13 +32916,14 @@
       "date": "2026-12-19",
       "refs": [],
       "records": [
-        "R-2991"
+        "R-2991",
+        "R-3025"
       ],
       "result": "",
       "id": "E-691",
       "kind": "speed",
       "area": "memory",
-      "status": "open",
+      "status": "kept-kernel",
       "title": "Transform's columns start a multiple of 4 KB apart when the entity count is a multiple of 1024, so a loop that stores one entity's column and then loads a column of an entity 1024·k slots away (or of the same one) waits on a store it does not depend on (4K aliasing): the child walk ran 3x slower",
       "aliases": [
         "4K aliasing",
@@ -61393,6 +61394,18 @@
       "title": "lpcCrowd capacity after E-678: 236 500 characters (logic0), the base 174 500 then the 2 GB wall",
       "verdict": "note",
       "text": "Capacity after the merge (runCapacity lpcCrowd, GTX 1650 WebGL, --start 160000, 2026-12-20):\n- Branch e678-engine-block (2bb6d797): 236 500 characters, limited by logic0 (p99 18.25 ms > 16.7).\n- Base 861c40a7: 174 500. The next step did not load: the 2 GB wall that Box2D and the engine block share.\n\nThe scene's edge moved from memory (about 180 000 characters, R-2999's premise) to a worker: about +35 % characters, the limit now the logic worker's tick."
+    },
+    {
+      "id": "R-3025",
+      "date": "2026-12-20",
+      "time": "18:54",
+      "timeFrom": "recorded",
+      "title": "E-691 kept: each column a line past the one before (emit -16.5 %, collect -1 to -3.5 %, scenes neutral)",
+      "verdict": "kept-kernel",
+      "text": "Kept as a kernel change: each column and region starts a line past the line after the one before, so no two columns share an address modulo 4096 at any entity count (no 4K aliasing).\n\nThe commits:\n- fb6a5709: laySchema, layoutRegions and renderQueueLayout use nextColumnByte(end) = ceil(end / 64) * 64 + 64.\n- a3ff3c60: layChannels lays Transform's five pose channels without physics a line apart.\n- 3a716b1f: the collect and child walk benches lay their columns as the tree's layouts do (--layout engine).\n- 3ea7580f: the pose payload's byte-offset test reads the new offsets.\n\nCLAUDE.md and ENGINE_CODE_RULES.md gain the rule line.\n\nKernels against main (Node, the PC shared, 5 rounds each, medians):\n- preRenderEmit, 16 384 sprites: −16.5 % (5/5 rounds).\n- collect, 65 536 sprites: bunny −3.5 % (4/5); the other cases −0.8 to −1.2 %.\n- collect, 8 192 sprites: −1 to −2.5 %.\nThe premise (R-2991): the child walk is about 3x slower at 1 024·k entities.\n\nScenes (runPredatorAbab against e1fc8a5d, both sides from worktrees, headed Chrome on the GTX 1650):\n- keyedPack 385 000, 4+4 pairs: logic +4.0 %, preRender +4.7 % (3/4). Run again with 8+8 pairs: NEUTRAL, logic 7.326 → 7.267 ms (paired +0.9 %, 4/8), preRender 12.405 → 12.776 ms (+1.8 %, 4/8). The 4-pair read was noise.\n- bunnyMark 65 535, parentStress (default and parents=4096&children=1) and Predator: NEUTRAL, every worker below the 6 ms floor. Predator's workers read −0.4 to −2.5 %.\n\nMerged into main dc04256a (the owner's word). Suites on the branch merged with main 60eaf550: lint 0, test:node 5327/5331 (4 skipped), test:demos 228/228; on main after the merge: lint 0, test:node 5337/5337, test:demos 228/228.\nWhy kept: the kernels that cross a multiple of 1 024 gain up to 16 %, and no scene is worse.",
+      "commits": [
+        "dc04256a"
+      ]
     }
   ],
   "leads": [
