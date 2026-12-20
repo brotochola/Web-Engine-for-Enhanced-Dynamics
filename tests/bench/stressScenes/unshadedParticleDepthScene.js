@@ -24,7 +24,7 @@ const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera } = WEED;
  * - `?tracers=1`: unshaded streaks (as BulletPool's tracers) fly along the row behind the blocks and back in front of
  *   them, a few a second: in motion, for the eye, not for byte-for-byte captures.
  * - `?res=` (default 1): lighting.resolution; under 1 with `?depth=pixel` the light is drawn by its edges (DX-LIGHTEDGES,
- *   lightEdges.js), with dual-source blending where the GPU has it (E-575: the light's halves add the unshaded layer).
+ *   lightEdges.js).
  * - `?backend=webgpu`.
  */
 export const BACKEND = paramBackend();

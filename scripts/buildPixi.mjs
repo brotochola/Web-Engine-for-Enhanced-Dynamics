@@ -13,11 +13,10 @@ const stubDir = path.join(root, 'scripts', 'pixi-stubs');
  * fixes a bug cannot (FIXES), nor the parts the engine needs whatever is skipped: the WebGL shader sync (N-109's integer
  * units are in it), N-470's buffer names and SST-7's pipelines built ahead are in every build. A family's engine side may
  * need a change of its own to run without it: parallel-links (repeatPrograms.js calls weedLinkAhead and
- * weedLinksRunning), frame-encoder (pixiWorker binds the FrameEncoder, which calls the uniform batch's weedReset) and
- * dual-source (a WebGPU device with 'dual-source-blending' makes the light edges use Pixi's 'weed-multiply-add').
+ * weedLinksRunning) and frame-encoder (pixiWorker binds the FrameEncoder, which calls the uniform batch's weedReset).
  */
 const SKIPPABLE = [
-  'pass-garbage', 'draw-garbage', 'parallel-links', 'frame-encoder', 'dual-source', 'webgpu-pass-garbage', 'sent-range',
+  'pass-garbage', 'draw-garbage', 'parallel-links', 'frame-encoder', 'webgpu-pass-garbage', 'sent-range',
 ];
 const FIXES = { 'lost-boot': 'N-458', 'stencil-mark': 'N-299' };
 
@@ -793,56 +792,6 @@ function patchPixiLostBoot() {
 }
 
 /**
- * E-575: a blend mode with dual-source blending, 'weed-multiply-add': colour = src0 + dst x src1 (alpha = src0's), the
- * light multiplied and the unshaded colour added in one draw (lightEdges.js). WebGL has it with WEBGL_blend_func_extended
- * (the map makes it where the context offers that), WebGPU with 'dual-source-blending' (requestGpuDevice.js asks for it);
- * State gives it an id of its own, so WebGPU's pipeline key tells it from 'normal'. A program using it declares
- * `#extension GL_EXT_blend_func_extended`, which GLSL ES 3.00 takes only before any other token: insertVersion moves
- * such lines right after the version line, where Pixi's precision lines would otherwise come before them (a program
- * without one is as before, byte for byte).
- */
-function patchPixiDualSource() {
-  return {
-    name: 'patch-pixi-dual-source',
-    setup(build) {
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]shared[\\/]state[\\/]State\.mjs$/, (src, file) =>
-        replaceOnce(src, '  max: 10\n};\n', '  max: 10,\n  "weed-multiply-add": 11\n};\n', file));
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]state[\\/]GpuBlendModesToPixi\.mjs$/, (src, file) =>
-        replaceOnce(
-          src,
-          '\nexport { GpuBlendModesToPixi };\n',
-          '\nGpuBlendModesToPixi["weed-multiply-add"] = {\n' +
-            '  alpha: { srcFactor: "one", dstFactor: "zero", operation: "add" },\n' +
-            '  color: { srcFactor: "one", dstFactor: "src1", operation: "add" }\n' +
-            '};\n\nexport { GpuBlendModesToPixi };\n',
-          file,
-        ));
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gl[\\/]state[\\/]mapWebGLBlendModesToPixi\.mjs$/, (src, file) =>
-        replaceOnce(
-          src,
-          '  return blendMap;\n}\n',
-          '  const dualSource = gl.getExtension("WEBGL_blend_func_extended");\n' +
-            '  if (dualSource) blendMap["weed-multiply-add"] = [gl.ONE, dualSource.SRC1_COLOR_WEBGL, gl.ONE, gl.ZERO];\n' +
-            '  return blendMap;\n}\n',
-          file,
-        ));
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gl[\\/]shader[\\/]program[\\/]preprocessors[\\/]insertVersion\.mjs$/, (src, file) =>
-        replaceOnce(
-          src,
-          '  return `#version 300 es\n${src}`;\n',
-          '  const extensions = [];\n' +
-            '  src = src.replace(/^[ \\t]*#extension[^\\n]*\\n/gm, (line) => {\n' +
-            '    extensions.push(line);\n' +
-            '    return "";\n' +
-            '  });\n' +
-            '  return "#version 300 es\\n" + extensions.join("") + src;\n',
-          file,
-        ));
-    },
-  };
-}
-
-/**
  * N-299: a stencil mode that marks where a draw draws, whatever is there: mode 6 ('always', 'replace' with the reference,
  * both faces) in the table both backends read their stencil modes from. Pixi's own are its masks' (equal and increment,
  * equal, not equal, ...); GlStencilSystem takes a mode's compare and pass op from this table, WebGPU's pipeline the whole
@@ -1145,7 +1094,7 @@ const result = await esbuild.build({
   plugins: [
     stubPixiBackends(), patchPixiDrawGarbage(), on('pass-garbage') && patchPixiPassGarbage(),
     on('parallel-links') && patchPixiParallelLinks(), patchPixiLostBoot(), patchPixiFrameEncoder(),
-    on('dual-source') && patchPixiDualSource(), patchPixiStencilMark(),
+    patchPixiStencilMark(),
     on('webgpu-pass-garbage') && patchPixiWebGpuPassGarbage(), on('sent-range') && patchPixiSentRange(),
   ].filter(Boolean),
   logLevel: 'info',

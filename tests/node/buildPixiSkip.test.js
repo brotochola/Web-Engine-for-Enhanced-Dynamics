@@ -23,7 +23,6 @@ const MARKS = {
   'draw-garbage': ['_weedPrevGeometry', '_weedPipeCache', '_weedPipeKey'],
   'parallel-links': ['weedLinkAhead', 'weedLinksRunning', 'weedMade', '_weedLinks'],
   'frame-encoder': ['weedFrame', 'weedUploaded', 'weedReset'],
-  'dual-source': ['weed-multiply-add'],
   'webgpu-pass-garbage': ['weedDescriptor', 'weedBatchEpoch', 'weedEpoch', '_weedFormatIds'],
   'sent-range': ['weedSent'],
 };

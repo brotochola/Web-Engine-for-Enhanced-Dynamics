@@ -71,7 +71,6 @@ import {
   renderViewGpuProgram,
   renderViewTextures,
 } from '../render/renderViews.js';
-import { LIGHT_EDGES_DUAL_BLEND } from '../render/lightEdges.js';
 import { additiveFragGlsl } from '../render/shaderVariants.js';
 import {
   ENGINE_SHADERS_GLSL, ENGINE_SHADERS_WGSL, PARTICLE_SHADERS_GLSL, PARTICLE_SHADERS_WGSL,
@@ -2060,21 +2059,13 @@ class PixiRenderer extends AbstractWorker {
    * DX-UNSHADED: the unshaded target (the canvas's size) and the unshaded layer, a quad over the canvas just above the
    * lighting layer that adds unshaded · (1 - light) (unshadedComposite.js), its blend additive.
    */
-  /**
-   * DX-LIGHTEDGES: the programs' environment for lightEdges.js. E-575's dualSource: the device has 'dual-source-blending'
-   * (WebGPU, asked for in requestGpuDevice.js), or Pixi's WebGL blend map has the dual-source mode (made where the
-   * context offers WEBGL_blend_func_extended, which the map's getExtension also turns on for the programs).
-   */
+  /** DX-LIGHTEDGES: the programs' environment for lightEdges.js. */
   _lightEdgesEnv() {
-    const renderer = this.pixiApp?.renderer;
-    const dualSource = this._useWebGpu
-      ? renderer?.gpu?.device?.features?.has('dual-source-blending') === true
-      : renderer?.state?.blendModesMap?.[LIGHT_EDGES_DUAL_BLEND] !== undefined;
     // N-299: the entities marked the stencil themselves (a flat view: InstancedSpriteBatch.markHost): no mark quad.
     const entityMark = this.entitiesBatch?.stencilMarkOn === true;
     // N-510: the entities wrote neither depth nor stencil: both lights in one quad, mixed by the light's alpha.
     const mixed = !entityMark && this.entitiesBatch?.pixelDepthOn !== true;
-    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu, dualSource, entityMark, mixed };
+    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu, entityMark, mixed };
   }
 
   /**
