@@ -59,6 +59,12 @@ function closing(text, at) {
 }
 
 /** `text` split at `sep` outside brackets. */
+/** A top-level `const T a = x, b = y;` as one declaration a line (`const T a = x;`, `const T b = y;`). */
+function oneConstALine(source) {
+  return source.replace(/^const (\w+) (\w+ = [^;]*,[^;]*);/gm, (all, type, list) => splitTop(list, ',')
+    .map((part) => `const ${type} ${part.trim()};`).join('\n'));
+}
+
 function splitTop(text, sep) {
   const parts = [];
   let depth = 0;
@@ -406,7 +412,8 @@ function body(text, types) {
  *   known?: Record<string, string> }} what
  * @returns {string}
  */
-export function glslAsWgsl(source, { functions, globals = [], consts = [], given = '', returns = {}, known = {} }) {
+export function glslAsWgsl(glsl, { functions, globals = [], consts = [], given = '', returns = {}, known = {} }) {
+  const source = oneConstALine(glsl);
   const types = { ...known };
   const out = [];
   for (const name of consts) {
@@ -515,8 +522,8 @@ function topLevel(text) {
 export function glslProgramWgsl(source, stage, { given: own = '', skip = [], fwidth = NaN } = {}) {
   const given = Number.isNaN(fwidth) ? own : `fn weedCpuFwidth(v: vec2<f32>) -> vec2<f32> { return vec2<f32>(${fwidth.toFixed(6)}); }\n${own}`;
   const read = Number.isNaN(fwidth) ? source : source.split('fwidth(').join('weedCpuFwidth(');
-  const text = read.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/^#[^\n]*/gm, '')
-    .replace(/\b(highp|mediump|lowp) /g, '');
+  const text = oneConstALine(read.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/^#[^\n]*/gm, '')
+    .replace(/\b(highp|mediump|lowp) /g, ''));
   const items = topLevel(text);
   const fns = items.filter((item) => item.fn);
   // The functions main reaches, in the program's order (each one after those it calls).

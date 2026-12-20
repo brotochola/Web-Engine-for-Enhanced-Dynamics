@@ -89,6 +89,9 @@ test('a texture read, a constant and an out parameter: the texture the test decl
     'float weedUse(float x) {\n  float h;\n  float t;\n  if (!weedHalf(x, h, t)) {\n    return -h;\n  }\n' +
     '  if (weedHalf(x + 1.0, h, t) && t > 0.0) return h + t;\n  return 0.0;\n}\n', { functions: ['weedHalf', 'weedUse'] });
   assert.deepEqual([0.5, 4].map((x) => wgslCall(branches, 'weedUse(x)', { x }, { returns: 'f32' })), [-0.25, 17.5]);
+  // Constants declared together, one type for all: each its own.
+  const together = glslAsWgsl('const uint A = 1u, B = A + 2u, C = 4u;\nuint weedSum() {\n  return A + B + C;\n}\n', { functions: ['weedSum'], consts: ['A', 'B', 'C'] });
+  assert.equal(wgslCall(together, 'f32(weedSum())', {}, { returns: 'f32' }), 8);
 });
 
 test('a counted loop with break and continue, and mod: the loop as WGSL runs it, mod as GLSL defines it', () => {
