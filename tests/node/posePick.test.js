@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
-import { POSE_SLOTS, POSE_SYNC, POSE_SYNC_BYTES, pickPoseFrame, poseSlotOf, poseTimeOf } from '../../src/util/poseSlots.js';
+import {
+  FRAME_GAP, POSE_SLOTS, POSE_SYNC, POSE_SYNC_BYTES, newFrameGap, noteFrameGap, noteFrameStart, pickFrameByTime, poseSlotOf,
+  poseTimeOf,
+} from '../../src/util/poseSlots.js';
 import { TIME_ORIGIN } from '../../src/util/frameClock.js';
 
 // N-701: pre-render draws the newest pose whose step began half a frame or more before its own frame, the step of the
@@ -10,6 +13,11 @@ import { TIME_ORIGIN } from '../../src/util/frameClock.js';
 // ended before pre-render's latch about half the time, and a third of the frames drew a step twice or skipped one.
 
 const FRAME = 1000 / 60;
+
+/** Pre-render's pick of physics' poses (preRenderWorker.js _pickPose): the one picker, on the pose ring. */
+function pickPoseFrame(sync, ready, last, limit) {
+  return pickFrameByTime(sync, ready, last, limit, POSE_SYNC.TIME_0, POSE_SLOTS);
+}
 
 /** A poseSync whose frames 1..ready began at `times[f]` (epoch ms; undefined: not stamped). */
 function syncWith(ready, times) {
@@ -60,12 +68,12 @@ test('pre-render latches the step of the vsync before and marks it taken, so phy
   for (let f = 1; f <= 6; f++) times[f] = TIME_ORIGIN + start - (6 - f) * FRAME + 0.2;
   pre.poseSync = syncWith(6, times);
   pre.lastFrameTime = start + 0.1;
-  pre._pickPrevStart = start + 0.1 - FRAME;
+  pre._pickGap[FRAME_GAP.PREV] = start + 0.1 - FRAME;
   pre._pickedPose = 4;
   pre._latchPose();
   assert.equal(pre._poseReadyFrame, 5, 'the step of the vsync before');
   assert.equal(Atomics.load(pre.poseSync, POSE_SYNC.CONSUMED), 5, 'marked taken');
-  assert.ok(Math.abs(pre._pickGapMs - FRAME) < 0.01, 'the gap between its frames');
+  assert.ok(Math.abs(pre._pickGap[FRAME_GAP.AVG] - FRAME) < 0.01, 'the gap between its frames');
   // Under preRender.interpolation the blend times the newest publish: it is taken.
   pre.interpolatePhysicsPose = true;
   pre._latchPose();
@@ -86,4 +94,23 @@ test('a TIME word is a 30-bit signed number at any hour (a Smi in V8: no heap nu
     const b = poseTimeOf(t + 16.7);
     assert.ok(((a - b) << 2) < 0 && ((b - a) << 2) > 0, `at ${t}`);
   }
+});
+
+test('the frame gap: smoothed from its first frame, a pause or a second wake left out, half of it at most a 60 Hz half', () => {
+  const g = newFrameGap();
+  assert.equal(g[FRAME_GAP.HALF], FRAME / 2, 'no frame yet: half a 60 Hz frame');
+  noteFrameStart(g, 1000);
+  assert.ok(Number.isNaN(g[FRAME_GAP.AVG]), 'one start: no gap yet');
+  assert.equal(g[FRAME_GAP.HALF], FRAME / 2);
+  noteFrameStart(g, 1008);
+  assert.equal(g[FRAME_GAP.AVG], 8, 'the first gap is taken as it is');
+  assert.equal(g[FRAME_GAP.HALF], 4, 'a 125 Hz frame: half of its gap');
+  noteFrameStart(g, 1008); // the same start again: no gap
+  noteFrameGap(g, 1.5); // a second wake in one vsync
+  noteFrameGap(g, 250); // a pause
+  assert.equal(g[FRAME_GAP.AVG], 8, 'left out');
+  noteFrameGap(g, 1000 / 30);
+  assert.ok(Math.abs(g[FRAME_GAP.AVG] - (0.9 * 8 + 0.1 * 1000 / 30)) < 1e-9, 'smoothed');
+  for (let k = 0; k < 200; k++) noteFrameGap(g, 1000 / 30);
+  assert.equal(g[FRAME_GAP.HALF], FRAME / 2, 'a 30 Hz worker still looks back half a 60 Hz frame');
 });

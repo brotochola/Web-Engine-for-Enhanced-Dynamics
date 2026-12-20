@@ -22,7 +22,7 @@ import { PHYSICS_SIM_DEFAULTS, stepSpinPays, validatePhysicsConfig } from './phy
 import { createWeedjsPost } from './weedjsPost.js';
 import { WAIT_METER } from '../util/waitMeter.js';
 import { TIME_ORIGIN, bindFrameClock, stampStep } from '../util/frameClock.js';
-import { poseTimeOf } from '../util/poseSlots.js';
+import { FRAME_GAP, newFrameGap, noteFrameGap, poseTimeOf } from '../util/poseSlots.js';
 import { addFrame, bindFrameTotals } from '../util/frameTotals.js';
 import { sanitizeTimeScale } from '../core/timeScale.js';
 import { delayTo, nextFixedDeadline } from '../util/fixedRate.js';
@@ -35,9 +35,6 @@ import { layColliderFixtures } from '../core/colliderFixtureLayout.js';
 import { layChainPoints } from '../core/chainPointsLayout.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
 import { bindLiquidFunGroups } from '../util/liquidFunGroups.js';
-
-/** N-701: a frame at 60 Hz (ms), the most half of which the frame marks' limit reaches back. */
-const FRAME_MS_60 = 1000 / 60;
 
 /** A component's columns in `buffer` from `byte`, laid out as Component.initializeArrays lays them (laySchema). */
 function bindColumns(buffer, count, columns, byte) {
@@ -187,8 +184,9 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     lastFrameTime: 0,
     // N-264: the last frame's own time a step (its waits left out), for the next frame's catch-up (NaN: none yet).
     ownStepMs: NaN,
-    // N-701: the gap between two frames on the vsync (ms, smoothed; NaN: none yet), for the commands' frame marks.
-    markGapMs: NaN,
+    // N-701: the gap between two frames on the vsync (poseSlots.js newFrameGap: smoothed, and half of it), for the
+    // commands' frame marks.
+    markGap: newFrameGap(),
     frameNumber: 0,
     currentFPS: 0,
     messageTimeThisFrame: 0,
@@ -1008,11 +1006,9 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
    */
   function frameMarkLimit(vsyncAbs, gapMs) {
     if (state.fixedFps > 0 || state.noLimitFPS) return 0;
-    if (gapMs > 2 && gapMs < 100) {
-      state.markGapMs = state.markGapMs === state.markGapMs ? state.markGapMs * 0.9 + gapMs * 0.1 : gapMs;
-    }
-    const gap = state.markGapMs === state.markGapMs ? state.markGapMs : FRAME_MS_60;
-    return poseTimeOf(vsyncAbs - (gap < FRAME_MS_60 ? gap : FRAME_MS_60) * 0.5);
+    const gap = state.markGap;
+    noteFrameGap(gap, gapMs);
+    return poseTimeOf(vsyncAbs - gap[FRAME_GAP.HALF]);
   }
 
   // N-81: a frame at a time scale of 0 steps nothing, but what logic spawned, despawned, teleported or joined in it

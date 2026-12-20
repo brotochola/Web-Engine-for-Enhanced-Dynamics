@@ -8,7 +8,7 @@
  * before (RENDERER_HELD). Physics writes the slot of frame f - 5 when it publishes f + 1, so it skips a publish while
  * pre-render or the renderer still holds frame f - 5 or f - 4 (posePublishBlocked).
  *
- * N-701: pre-render takes the newest frame whose step began half a frame or more before its own frame (pickPoseFrame,
+ * N-701: pre-render takes the newest frame whose step began half a frame or more before its own frame (pickFrameByTime,
  * each slot's TIME word), not the newest published. Every worker wakes on the vsync, and in a light scene whether
  * physics's step of this vsync has ended when pre-render latches was a coin toss: a third of the frames drew the step
  * before again or skipped one (R-2970). The step of the vsync before is there every time.
@@ -71,23 +71,70 @@ export function poseTimeOf(epochMs) {
   return ((Math.floor(epochMs * 16) << 2) >> 2) || 1;
 }
 
+/** A 60 Hz frame (ms): "half a frame" is never more than half of it. */
+const FRAME_MS_60 = 1000 / 60;
+
 /**
- * N-701: the frame pre-render draws: the newest of those published up to `ready` whose step began before `limit` (a
- * poseTimeOf time: its own frame's start less half a frame), so each frame shows the step of the vsync before,
- * whichever of the two workers began first. A frame with no TIME (0) is old enough. Never older than `last` (the frame it
- * took before: no rewind; it is taken again) nor than ready - (POSE_SLOTS - 2), whose slot the next publishes may write.
- * @param {Int32Array} sync poseSync
- * @param {number} ready its READY, loaded first
+ * N-701: a worker's frame gap, averaged, which its "half a frame before" is taken from (pre-render's picks of physics'
+ * poses and of logic's frames, physics' limit on logic's commands): a Float64Array (doubles across a call stay in a
+ * typed array), from newFrameGap. AVG the gaps' average (ms; NaN before the first), HALF half of it and at most half a
+ * 60 Hz frame's (what noteFrameGap leaves), PREV the frame start noteFrameStart saw last (NaN: none).
+ */
+export const FRAME_GAP = Object.freeze({ AVG: 0, HALF: 1, PREV: 2 });
+
+/** A frame gap with no frame noted: its half is a 60 Hz frame's. */
+export function newFrameGap() {
+  return Float64Array.of(NaN, FRAME_MS_60 * 0.5, NaN);
+}
+
+/**
+ * A frame `gapMs` after the one before: into the average when it is a frame's (over 2 ms and under 100: not a second
+ * wake in one vsync, a pause or a stall), and HALF from the average.
+ * @param {Float64Array} g newFrameGap's
+ * @param {number} gapMs
+ */
+export function noteFrameGap(g, gapMs) {
+  if (gapMs > 2 && gapMs < 100) {
+    const avg = g[0];
+    g[0] = avg === avg ? avg * 0.9 + gapMs * 0.1 : gapMs;
+  }
+  const avg = g[0];
+  g[1] = (avg < FRAME_MS_60 ? avg : FRAME_MS_60) * 0.5;
+}
+
+/**
+ * A frame begun at `start` (ms): noteFrameGap with its gap from the start noted before (none the first time, nor a
+ * second note of the same start).
+ * @param {Float64Array} g newFrameGap's
+ * @param {number} start
+ */
+export function noteFrameStart(g, start) {
+  const gap = start - g[2];
+  g[2] = start;
+  noteFrameGap(g, gap);
+}
+
+/**
+ * N-701: the frame a reader draws from a ring of `slots` frames (frame f in slot (f - 1) % slots, its start in the TIME
+ * word `timeBase` + that slot): the newest up to `ready` that began before `limit` (a poseTimeOf time: the reader's
+ * frame start less half a frame), so each frame shows the one of the vsync before, whichever worker began first.
+ * Pre-render picks physics' poses with it (POSE_SYNC.TIME_0, POSE_SLOTS) and logic's captured frames (logicCapture.js
+ * holdCapture). A frame with no time (0) is old enough. Never older than `last` (the frame taken before: no rewind; it is
+ * taken again) nor than ready - (slots - 2), whose slot the next writes may take. Never below 1.
+ * @param {Int32Array} sync the ring's words
+ * @param {number} ready its newest frame, loaded first
  * @param {number} last the frame taken before (0: none)
  * @param {number} limit poseTimeOf time
+ * @param {number} timeBase the word of slot 0's time
+ * @param {number} slots the ring's slots
  * @returns {number}
  */
-export function pickPoseFrame(sync, ready, last, limit) {
-  const ring = ready - (POSE_SLOTS - 2);
+export function pickFrameByTime(sync, ready, last, limit, timeBase, slots) {
+  const ring = ready - (slots - 2);
   const floor = last > ring ? last : ring;
   let f = ready;
   while (f > floor && f > 1) {
-    const t = sync[POSE_SYNC.TIME_0 + poseSlotOf(f)];
+    const t = sync[timeBase + ((f - 1) % slots)];
     if (t === 0 || ((t - limit) << 2) < 0) return f;
     f--;
   }

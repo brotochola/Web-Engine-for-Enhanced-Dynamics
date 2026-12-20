@@ -319,7 +319,7 @@ test('pose buffers outside the memory of Box2D, or of another size, are refused'
 // reader had latched as its previous (pre-render's interpolation) or the renderer drew from. The ring (src/util/poseSlots.js)
 // keeps pre-render's two frames and the renderer's two (RENDERER_HELD, its queue frame's and the one before) for as long
 // as they hold them, the renderer's up to POSE_SLOTS - 2 frames behind the newest (four slots blocked it at two: R-2882).
-// N-701: pre-render takes the frame of the vsync before (pickPoseFrame), so physics publishes past the one it took, up to
+// N-701: pre-render takes the frame of the vsync before (poseSlots.js pickFrameByTime), so physics publishes past the one it took, up to
 // the slot of the older of its two.
 test('the ring keeps every frame a reader holds: pre-render\'s taken and previous, the renderer\'s and the one before it', () => {
   const w = makeWorld((i) => i < 8);

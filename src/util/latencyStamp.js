@@ -2,8 +2,9 @@
  * E-197: the input-to-screen latency stamp. Nothing measured how many frames lie between an input and the picture that
  * shows it. Main stamps each input (keys, pointer) with its time; each stage copies the newest stamp it consumed into
  * what it publishes (logic: a word of the stamp buffer, once its frame's work is out; physics: the pose slot it writes;
- * pre-render: the render-queue buffer it writes, the newer of logic's and the latched pose's); Pixi records, the first
- * time it draws a newer stamp, the time since that input (LagMeter), as RENDERER_STATS.INPUT_LAG_*.
+ * pre-render: the render-queue buffer it writes, the newer of the latched pose's and logic's of the frame it draws,
+ * N-701: which the logic capture carries, logicCapture.js); Pixi records, the first time it draws a newer stamp, the
+ * time since that input (LagMeter), as RENDERER_STATS.INPUT_LAG_*.
  *
  * A stamp is an Int32: tenths of a millisecond since the scene's base (a wall time every thread shares, written once
  * before the workers start), so one atomic store or load carries it. 0 is no stamp. It covers 59 hours.

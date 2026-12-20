@@ -506,7 +506,7 @@ export function createWeedjsPost(Module) {
     // E-197: the slot's stamp before the frame that makes it readable (POSE_SYNC.STAMP_0, _1, then _2, _3 past the
     // high-water word, _4, _5 past the renderer's: poseStampWord).
     if (poseSync.length > POSE_SYNC.STAMP_5) poseSync[poseStampWord(writeIdx)] = poseStamp;
-    // N-701: and when its step's frame began, which pre-render picks a frame by (poseSlots.js pickPoseFrame).
+    // N-701: and when its step's frame began, which pre-render picks a frame by (poseSlots.js pickFrameByTime).
     if (poseSync.length > POSE_SYNC.TIME_5) poseSync[POSE_SYNC.TIME_0 + writeIdx] = poseFrameTime;
     poseFrame++;
     Atomics.store(poseSync, POSE_SYNC.READY, poseFrame);
