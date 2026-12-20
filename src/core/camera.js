@@ -108,6 +108,10 @@ export function deadzoneCenter(entityX, entityY, centerX, centerY, halfW, halfH,
  * where it is drawn (a body or not) or toward the point, with its smoothing on the time between drawn frames. Calling
  * them every tick does the same. A position set (centerOn, setPosition, x, y) moves the view there and ends the follow; a
  * zoom set keeps the view's centre and the follow.
+ *
+ * The free camera (setFree, on the main thread) is a follow of its own point, made again every frame by updateFree: while
+ * it is on, a follow, followEntity or clearFollowTarget of the game's lasts until that frame. A position set moves its
+ * point (the view stays where the set put it); setFreeTarget eases it to a point.
  */
 export class Camera {
   // SharedArrayBuffer view: Float32Array[FLOAT_COUNT]
@@ -1148,10 +1152,17 @@ export class Camera {
   }
 
   /**
-   * Enable/disable free-cam (WASD/arrows pan + wheel zoom). It starts where the camera is; centerOn moves it.
-   * Scene calls updateFree() each frame while enabled.
+   * The free camera on or off: WASD (and the arrows) pan, the wheel zooms toward the pointer. It runs on the main thread
+   * (Scene calls updateFree after Scene.update, every frame), so turn it on and move it from the scene (create, update).
+   * It starts where the view is. While on, it follows its own point every frame: a follow, followEntity or
+   * clearFollowTarget made then lasts one frame; a position set (centerOn, setPosition, x, y) moves its point and the
+   * view stays there; setFreeTarget eases the view to a point. Off: its last point stays followed until the game's next
+   * follow, position set or clearFollowTarget. An option not given keeps its value (maxZoom's is dropped when off).
    * @param {boolean} enabled
    * @param {{panSpeed?: number, zoomSensitivity?: number, smoothing?: number, arrows?: boolean, maxZoom?: number}} [options]
+   *   panSpeed: screen px a 60 Hz frame (10); zoomSensitivity: a wheel turn multiplies the zoom by exp(−deltaY × it)
+   *   (0.001: ~1.1× a notch); smoothing: its follow's (0.15); arrows: the arrows pan too (true; Camera.freeArrows);
+   *   maxZoom: the wheel's cap (Camera.maxZoom)
    */
   static setFree(enabled, options = {}) {
     const wasFree = this._free;
@@ -1174,13 +1185,19 @@ export class Camera {
     }
   }
 
-  /** Override free-cam follow target (e.g. machine follow, create() seed). */
+  /**
+   * Move the free camera's point: the view eases there with the free camera's smoothing, and WASD pans on from it (keep a
+   * vehicle in view, drag the view, while the keys still pan). centerOn jumps there instead. On the main thread while the
+   * free camera is on: setFree(true) starts it where the view is, so a point set before is dropped.
+   * @param {number} x - World x of the view's centre
+   * @param {number} y - World y of the view's centre
+   */
   static setFreeTarget(x, y) {
     this._freeFollowX = x;
     this._freeFollowY = y;
   }
 
-  /** Skip wheel zoom for one frame (e.g. consume wheel for another action). */
+  /** Skip the free camera's wheel zoom this frame (call it in Scene.update when the wheel does something else). */
   static pauseFreeZoom() {
     this._freeZoomPaused = true;
   }
@@ -1384,7 +1401,7 @@ export class Camera {
   }
 
   /**
-   * Stop following: the view stays where it is drawn.
+   * Stop following: the view stays where it is drawn. A free camera that is on follows its point again at its next frame.
    */
   static clearFollowTarget() {
     if (!this._data) return;
@@ -1399,7 +1416,7 @@ export class Camera {
   }
 
   /**
-   * Centre the view on a point now (no smoothing). Ends a follow.
+   * Centre the view on a point now (no smoothing). Ends a follow; a free camera pans on from there.
    * @param {number} targetX - Target X position in world coordinates
    * @param {number} targetY - Target Y position in world coordinates
    */
@@ -1421,7 +1438,7 @@ export class Camera {
   }
 
   /**
-   * Set the view's top-left now (no smoothing). Ends a follow.
+   * Set the view's top-left now (no smoothing). Ends a follow; a free camera pans on from there.
    * @param {number} x - X position
    * @param {number} y - Y position
    */
