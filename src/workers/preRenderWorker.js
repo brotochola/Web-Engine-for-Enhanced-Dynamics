@@ -2435,8 +2435,7 @@ class PreRenderWorker extends AbstractWorker {
         Transform.y = slot.y;
         Transform.rotC = slot.rotC;
         Transform.rotS = slot.rotS;
-        // A scene without heights has no z column (none captured).
-        if (this._liveZ.length !== 0) Transform.z = slot.z;
+        Transform.z = slot.z;
         Transform.active = slot.active;
         this._captureCamera = slot.camera;
         this._captureSim = slot.sim[0];

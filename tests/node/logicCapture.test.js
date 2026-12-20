@@ -12,7 +12,7 @@ import { Transform, LINK_LIVES_ENDED, LINK_WORDS } from '../../src/components/tr
 const N = 5;
 
 /** A memory like the render-queue one: Transform's columns, then the capture's header and slots, on 8 bytes. */
-function makeMemory({ heights = true } = {}) {
+function makeMemory() {
   const f = (N * 4 + 7) & ~7;
   let at = 64;
   const take = (bytes) => {
@@ -30,7 +30,7 @@ function makeMemory({ heights = true } = {}) {
     y: new Float32Array(buffer, cols.y, N),
     rotC: new Float32Array(buffer, cols.rotC, N),
     rotS: new Float32Array(buffer, cols.rotS, N),
-    z: heights ? new Float32Array(buffer, cols.z, N) : new Float32Array(0),
+    z: new Float32Array(buffer, cols.z, N),
     life: new Int32Array(buffer, cols.life, N),
     active: new Uint8Array(buffer, cols.active, N),
   };
@@ -45,7 +45,7 @@ function logicFrame(T, k) {
     T.y[i] = k;
     T.rotC[i] = 1;
     T.rotS[i] = 0;
-    if (T.z.length) T.z[i] = k / 2;
+    T.z[i] = k / 2;
     T.active[i] = 1;
   }
 }
@@ -134,13 +134,25 @@ test('a lockstep frame (no time) is drawn as it comes; paused, the live columns 
   assert.equal(holdCapture(capture, ms(2), 1), 2);
 });
 
-test('nothing is held before the first capture; a scene without heights captures with no z', () => {
-  const { T, capture, sources } = makeMemory({ heights: false });
+test('nothing is held before the first capture', () => {
+  const { T, capture, sources } = makeMemory();
   assert.equal(holdCapture(capture, ms(0), 0), 0);
-  assert.ok(sources);
   logicFrame(T, 1);
   assert.equal(writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0), true);
-  assert.equal(capture.slots[0].x[4], 14);
+  assert.equal(holdCapture(capture, ms(100), 0), 1);
+});
+
+test('a bound Transform has a z for every entity, so every slot copies one; a z of no entries means no capture', () => {
+  // Transform's columns, z among them (transformLayout.js): bound, z has an entry per entity, as x and life do.
+  const buffer = new SharedArrayBuffer(Transform.getBufferSize(N));
+  Transform.initializeArrays(buffer, N, 0);
+  assert.equal(Transform.z.length, N);
+  assert.equal(Transform.z.length, Transform.life.length);
+  Transform.clearArrays();
+  assert.equal(Transform.z.length, 0, 'unbound: no z, and no x either');
+  assert.equal(Transform.x, null);
+  const { T, capture } = makeMemory();
+  assert.equal(captureSources(capture, { ...T, z: new Float32Array(0) }), null);
 });
 
 test('a column outside the memory, or of another length, means no capture', () => {

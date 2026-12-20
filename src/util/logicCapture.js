@@ -92,8 +92,8 @@ export function bindCapture(buffer, headerByte, bytes, entities) {
 
 /**
  * Logic's side: where each column a slot copies is in the memory (`cols`: Transform's x, y, rotC, rotS, z, life,
- * active), as [byte, bytes] pairs, or null when one is not in it (or not of the slot's length): no capture then. A z of
- * no entries (a scene without heights: transform.js NO_HEIGHTS) is copied as nothing.
+ * active), as [byte, bytes] pairs, or null when one is not in it (or not of the slot's length): no capture then. Every
+ * column is one: z is one of Transform's own (transformLayout.js), bound with life whenever x is.
  * @returns {Int32Array|null}
  */
 export function captureSources(capture, cols) {
@@ -104,7 +104,6 @@ export function captureSources(capture, cols) {
   for (let c = 0; c < COLUMNS.length; c++) {
     const col = cols[COLUMNS[c]];
     const own = probe[COLUMNS[c]];
-    if (COLUMNS[c] === 'z' && col && col.length === 0) continue;
     if (!col || col.buffer !== buffer || col.length !== own.length || col.BYTES_PER_ELEMENT !== own.BYTES_PER_ELEMENT) return null;
     out[c * 2] = col.byteOffset;
     out[c * 2 + 1] = col.byteLength;
