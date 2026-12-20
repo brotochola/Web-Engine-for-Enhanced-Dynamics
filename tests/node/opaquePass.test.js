@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { BATCH_SPACE, InstancedSpriteBatch, SPLIT_ROW_FLOATS, batchArenaFloats } from '../../src/render/instancedSpriteBatch.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
-import { GPU_KEYED_TINT_WORDS, bindGpuPack, keyedExtraWords } from '../../src/render/gpuPackClient.js';
+import { GPU_KEYED_TINT_WORDS, bindGpuPack, keyedExtraWords, opaqueTablesFloats } from '../../src/render/gpuPackClient.js';
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from '../../src/render/frameBase.js';
@@ -211,6 +211,8 @@ async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, w
     q.key[i] = (i * 13) % ENT | 0x80000000;
   }
   const rows = alloc(Float32Array, K * 17);
+  // N-719: the frames' tables' region, as the layout lays it (room for 2 048 frames).
+  const opaqueTables = alloc(Float32Array, opaqueTablesFloats(2048));
   const header = alloc(Uint32Array, 16);
   const keyed = {
     keyBase: ENT,
@@ -238,7 +240,7 @@ async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, w
   const textures = recordTextures();
   const batch = new InstancedSpriteBatch({
     capacity: K, label, useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics: textures,
-    keyed, opaquePass: textures, depthTest: false, depthMask: false,
+    keyed, opaquePass: textures, opaqueTables, depthTest: false, depthMask: false,
     arena: typeof withArena === 'function' ? withArena(memory, keyed, alloc) : withArena ? createPrivateArena(memory, 1 << 20) : null,
     ...extra,
   });

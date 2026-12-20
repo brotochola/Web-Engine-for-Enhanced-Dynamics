@@ -170,7 +170,28 @@ function withEmitTextureRegion(map, emit) {
 }
 
 /**
- * E-607: with the collect's columns, the layout `map` (withEmitTextureRegion's) and after every region of it the
+ * N-719: with emit.pixiOpaqueTableFloats above 0 (a keyed scene whose atlas was in before the memory was made: the floats
+ * of the opaque pass's frame tables, gpuPackClient.js opaqueTablesFloats of its textureIds), the layout `map`
+ * (withEmitTextureRegion's) and after every region of it those tables (pixiOpaqueTables), so no other region moves for
+ * them; -1 (Box2D's block, made before the atlas): no region, the tables go in a block of their own once the atlas is in
+ * (sceneWorkerBootstrap.js placeOpaqueTables). They took 7 floats a sprite instance in Pixi's shared rows before
+ * (E-479), which an atlas of more frames than 5.6 an instance did not fit (the opaque pass was then off).
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withOpaqueTablesRegion(map, emit) {
+  const floats = emit ? emit.pixiOpaqueTableFloats | 0 : 0;
+  if (floats <= 0) return map;
+  const byte = alignToLine(map.bytes);
+  const end = alignToLine(byte + floats * 4);
+  return {
+    regions: { ...map.regions, pixiOpaqueTables: { byte, bytes: floats * 4, owner: 'Pixi (the opaque pass)' } },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
+/**
+ * E-607: with the collect's columns, the layout `map` (withOpaqueTablesRegion's) and after every region of it the
  * ray casts' column table and the workers' lanes (rayTable, rayClient.js), so no other region moves for them.
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
  */
@@ -297,6 +318,10 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         // a column table per queue buffer it packs; the glow batch's rows in pixi pack mode.
         pixiInstanceRows: pixiRows,
         pixiInstanceByte: pixiRows > 0 ? r.pixiInstances.byte : -1,
+        // N-719: the opaque pass's frame tables (withOpaqueTablesRegion): their floats and byte; -1 and -1 while they wait
+        // for a block of their own once the atlas is in (placeOpaqueTables), 0 and -1 for none (no keyed frames).
+        pixiOpaqueTablesFloats: opaqueTablesLayoutFloats(emit),
+        pixiOpaqueTablesByte: r.pixiOpaqueTables ? r.pixiOpaqueTables.byte : -1,
         pixiIndexByte: r.pixiPackIndices ? r.pixiPackIndices.byte : -1,
         pixiTableByte: r.pixiPackTables ? r.pixiPackTables.byte : -1,
         pixiTableSlots: pixiExtra ? pixiExtra.tableSlots : GPU_PACK_TABLE_SLOTS,
@@ -360,6 +385,12 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
   } catch {
     return null;
   }
+}
+
+/** N-719: the opaque tables' floats the layout says: the region's (above 0), -1 to be placed, 0 for none. */
+function opaqueTablesLayoutFloats(emit) {
+  const floats = emit ? emit.pixiOpaqueTableFloats | 0 : 0;
+  return floats > 0 ? floats : floats < 0 ? -1 : 0;
 }
 
 /**
@@ -567,8 +598,8 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
 /**
  * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
  * added after them (sun frames, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
- * poses, pose records and keyed results, its item 4's caster ways, the emit's texture tables,
- * E-607's ray table, LW-3's light slots). The ASan cases place
+ * poses, pose records and keyed results, its item 4's caster ways, the emit's texture tables, N-719's opaque pass's
+ * frame tables, E-607's ray table, LW-3's light slots). The ASan cases place
  * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
  * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
  */
@@ -579,7 +610,7 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   // E-678: Pixi's instance rows are the entity batch's instances; N-704: its by-row poses a queue row each, and the marks a
   // bit a queue row.
   const inst = spriteInstances(emit, n);
-  return withLightSlotRegions(withRayTableRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, pixiPack ? inst : 0, collect, painter, pixiExtra), emit), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), collect), stamp);
+  return withLightSlotRegions(withRayTableRegion(withOpaqueTablesRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, pixiPack ? inst : 0, collect, painter, pixiExtra), emit), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), emit), collect), stamp);
 }
 
 function stampLayout(r, stamp) {

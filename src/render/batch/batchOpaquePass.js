@@ -33,8 +33,8 @@ export class BatchOpaquePass {
    * @param {boolean} useWebGpu
    * @param {Float32Array} sharedRows E-479: where the kernel writes a keyed frame's opaque rows, past the row stream in
    *   the render-queue memory (empty: not keyed)
-   * @param {Float32Array} sharedTables the room for the frames' tables the kernel builds, past the slots and the
-   *   G-buffer words
+   * @param {Float32Array} sharedTables the room for the frames' tables the kernel builds (N-719: the render-queue memory's
+   *   pixiOpaqueTables, sized by the atlas; empty: none, the kernel declines every frame)
    */
   constructor(batch, wanted, helper, useWebGpu, sharedRows, sharedTables) {
     this._batch = batch;
@@ -55,6 +55,8 @@ export class BatchOpaquePass {
     this._textures = null;
     this._sharedRows = sharedRows;
     this._sharedTables = sharedTables;
+    // N-719: whether a warning said the frames' tables have no room for the atlas's frames (once).
+    this._tablesWarned = false;
     // Its rows: on WebGL a by-row frame's (OPAQUE_KEYED_ROW_FLOATS: the row, the key, the draw slot); E-569, on WebGPU a
     // keyed frame's, the draw slots alone (OPAQUE_SLOT_FLOATS); a buffer of them and a geometry a ring slot, and their
     // program.
@@ -340,6 +342,14 @@ export class BatchOpaquePass {
       }
     }
     this._texelsVersion++;
+    // N-719: the kernel takes a frame only where its tables hold every frame (opaqueKeyedRowsWasm's check): a pass that
+    // could draw and has no room for them is an engine bug (the layout sizes them by the atlas), said once.
+    const need = this._area.length + ((this._texels.length + 3) >> 2);
+    if (this.wanted && need > this._sharedTables.length && !this._tablesWarned) {
+      this._tablesWarned = true;
+      console.warn(`[WeedJS] the opaque pass's frame tables hold ${this._sharedTables.length} floats, the atlas's frames need `
+        + `${need}: the pass draws nothing (an engine bug, report it)`);
+    }
   }
 
   /**

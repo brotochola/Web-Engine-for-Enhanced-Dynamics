@@ -102,10 +102,15 @@ export const INSTANCED_SPRITE_FLOATS = 15;
 // E-82b, E-177, E-201, DX-ONEPATH step 3: a split batch draws keyed frames alone, by queue row: a row stream (each
 // instance's queue row; the poses are the queue's own columns, sent apart) and a slot stream, the statics by key in a
 // texture or a storage buffer. Its rows of the render-queue memory: SPLIT_POSE_FLOATS a sprite for the row stream and
-// the opaque rows past it, then POSE_STATIC_FLOATS a sprite where the keyed pack writes the slots, the G-buffer words and
-// the frames' tables.
+// the opaque rows past it, then SPLIT_STATIC_FLOATS a sprite where the keyed pack writes the slots and the G-buffer
+// words. N-719: the frames' tables the opaque pass's kernel takes, which E-479 put past those (POSE_STATIC_FLOATS a
+// sprite in all: 7 floats a sprite, room for an atlas of 5.6 frames an instance), are a region of their own, sized by
+// the atlas (the `opaqueTables` option).
 export const POSE_STATIC_FLOATS = GPU_STATIC_FLOATS;
 export const SPLIT_POSE_FLOATS = GPU_POSE_FLOATS;
+const SPLIT_STATIC_FLOATS = GPU_INDEXED_SLOT_FLOATS + GPU_GBUF_FLOATS;
+/** N-719: a split batch's shared rows, floats an instance (the render-queue memory's PIXI_INSTANCE_FLOATS). */
+export const SPLIT_SHARED_FLOATS = SPLIT_POSE_FLOATS + SPLIT_STATIC_FLOATS;
 /**
  * A split batch's row stream as it uploads it (its `data`, the CPU copy in its arena, and its two ring buffers): each
  * instance's queue row, a u32 (row | layer << ROW_LAYER_SHIFT; the row geometries' aInstRow, stride 4; the WebGPU opaque
@@ -596,6 +601,9 @@ export class InstancedSpriteBatch {
    *   past its row's for the canvas's depth format (opaqueInnerWgsl; OPAQUE_INNER_DEPTH_PAST without it); null: none. Only a split batch with
    *   normal premultiplied blending, without pixel depth or G-buffer words, takes it (opaque.on), on its keyed frames (drawn
    *   by queue row); its target needs a depth buffer
+   * @param {Float32Array|null} [opts.opaqueTables] - N-719: where the opaque pass's kernel takes the frames' tables (a float
+   *   and a byte a textureId of the atlas: gpuPackClient.js opaqueTablesFloats), in the memory `data` is in (the render-queue
+   *   memory's pixiOpaqueTables); null: none, and the pass draws no frame
    * @param {boolean} [opts.depthFaces=false] - DX-FACEDEPTH: with pixel depth, the depth programs read faces from the start
    *   (setDepthFaces)
    * @param {import('../vendor/pixi.min.js').TextureSource|null} [opts.mapsTable] - E-496: the maps table (mapsTable.js),
@@ -652,6 +660,7 @@ export class InstancedSpriteBatch {
     pixelDepth = null,
     gbuf = false,
     opaquePass = null,
+    opaqueTables = null,
     mapsTable = null,
     animClips = null,
     animClock = null,
@@ -741,11 +750,11 @@ export class InstancedSpriteBatch {
     // before the upload: uploading from the shared rows themselves made every other worker slower in Predator (E-123:
     // physics +9.5 %, spatial +6.3 %, 4/4). DX-ONEPATH step 3: a plain batch packs nothing (it commits rows:
     // commitInstances), so it takes neither.
-    const shared = this.split && data instanceof Float32Array && data.length >= this.capacity * INSTANCED_SPRITE_FLOATS ? data : null;
+    const shared = this.split && data instanceof Float32Array && data.length >= this.capacity * SPLIT_SHARED_FLOATS ? data : null;
     this._gpuPack = shared && gpuPack ? gpuPack : null;
     this._sharedPose = shared ? shared.subarray(0, this.capacity * SPLIT_POSE_FLOATS) : new Float32Array(0);
     this._sharedStatic = shared
-      ? new Float32Array(shared.buffer, shared.byteOffset + this.capacity * SPLIT_POSE_FLOATS * 4, this.capacity * POSE_STATIC_FLOATS)
+      ? new Float32Array(shared.buffer, shared.byteOffset + this.capacity * SPLIT_POSE_FLOATS * 4, this.capacity * SPLIT_STATIC_FLOATS)
       : new Float32Array(0);
     // W30: the copies into the arena (memory.copy, E-676's compare), the batch's and its parts'.
     this._arena = new ArenaCopy(arena);
@@ -879,13 +888,13 @@ export class InstancedSpriteBatch {
     this._keyStreamScan = -1;
     this._sharedSlots = k ? this._sharedStatic.subarray(0, this.capacity * GPU_INDEXED_SLOT_FLOATS) : new Float32Array(0);
     // E-479: a keyed frame's opaque rows, which the kernel writes past the row stream in the pose region (a frame writes
-    // one float a slot of it), and room for the frames' tables past the slots and the G-buffer words (E-567: on WebGPU
-    // too, whose rows are a draw slot each).
-    const opaqueAt = gbufAt + this.capacity * GPU_GBUF_FLOATS;
+    // one float a slot of it; E-567: on WebGPU too, whose rows are a draw slot each). N-719: the frames' tables, in the
+    // memory where the caller laid them (`opaqueTables`, sized by the atlas); none: the kernel declines every frame.
+    const tables = this.keyed && opaqueTables instanceof Float32Array && opaqueTables.buffer === buf ? opaqueTables : new Float32Array(0);
     // E-448 (batch/batchOpaquePass.js): the opaque pass over a keyed batch's frames, made below with the programs.
     this.opaque = new BatchOpaquePass(this, opaqueWanted, opaquePass, useWebGpu,
       this.keyed ? this._sharedPose.subarray(this.capacity, this.capacity * (1 + OPAQUE_KEYED_ROW_FLOATS)) : new Float32Array(0),
-      this.keyed ? this._sharedStatic.subarray(opaqueAt) : new Float32Array(0));
+      tables);
     this._keyHeader = k ? new Uint32Array(buf, k.headerByte, PIXI_KEYED_HEADER_WORDS) : new Uint32Array(PIXI_KEYED_HEADER_WORDS);
     // The queue frame and buffer of the next upload (the caller's), and the last queue frame the texture took keyed (0:
     // none; E-312: pre-render marks every change after the one the header's DRAWN says, which this batch stores).

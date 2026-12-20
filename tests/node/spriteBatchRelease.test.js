@@ -11,7 +11,7 @@ import { Buffer, Container, DOMAdapter, Geometry, Shader, Texture, TextureSource
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import {
-  GPU_KEYED_HELD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords, keyedMarksBytes,
+  GPU_KEYED_HELD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords, keyedMarksBytes, opaqueTablesFloats,
 } from '../../src/render/gpuPackClient.js';
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { OPAQUE_RECT_TEXELS } from '../../src/render/opaquePass.js';
@@ -102,6 +102,8 @@ async function setup({ webgpu = false, gbuf = false, layers = 1 } = {}) {
   const rowsE = alloc(Float32Array, N * layers * INSTANCED_SPRITE_FLOATS);
   const rowsL = alloc(Float32Array, L * INSTANCED_SPRITE_FLOATS);
   const rowsG = alloc(Float32Array, N * INSTANCED_SPRITE_FLOATS);
+  // N-719: the opaque pass's frame tables, as the layout lays them (room for 2 048 frames).
+  const opaqueTables = alloc(Float32Array, opaqueTablesFloats(2048));
   const tableByte = (top = (top + 63) & ~63);
   top += 8 * 40 * 4;
   const indexByte = (top = (top + 63) & ~63);
@@ -132,7 +134,7 @@ async function setup({ webgpu = false, gbuf = false, layers = 1 } = {}) {
     arena: createPrivateArena(memory, 1 << 21),
     ...(gbuf
       ? { gbuf: true, pixelDepth: { maps, plainEdge: true }, depthFaces: true, heightFrames: true }
-      : { opaquePass: webgpu ? { maxStorageBytes: 1 << 30 } : statics }),
+      : { opaquePass: webgpu ? { maxStorageBytes: 1 << 30 } : statics, opaqueTables }),
   });
   const layer = new InstancedSpriteBatch({
     ...common, capacity: L, label: 'layer', data: rowsL, keyShare: { owner, keyBase: ENTITIES + N },

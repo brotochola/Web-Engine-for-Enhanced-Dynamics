@@ -56,6 +56,7 @@ import {
   computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES, RENDER_QUEUE_SYNC_BYTES,
 } from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
+import { opaqueTablesFloats } from '../render/gpuPackClient.js';
 import { computeLightSlotBytes } from '../render/lightSlots.js';
 import {
   SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, keyedStaticsNeed,
@@ -970,6 +971,12 @@ function emitBlocks(scene) {
     keyedDecorations,
     // E-194: and its LiquidFun particles, keyed by particle index past the decorations, where the texture holds them.
     keyedLiquidFun,
+    // N-719: its opaque pass's frame tables (gpuPackClient.js opaqueTablesFloats of the atlas's textureIds), sized from the
+    // texture metadata when the atlas was in before this memory was made (as the emit's texture tables are), else -1 (a
+    // block of Box2D's memory of their own once it is: sceneWorkerBootstrap.js placeOpaqueTables); 0 without keyed frames.
+    pixiOpaqueTableFloats: pixiKeyed
+      ? (scene._emitTextureBytes >= 0 ? opaqueTablesFloats(scene.textureMetadata?.totalFrames | 0) : -1)
+      : 0,
   };
 }
 

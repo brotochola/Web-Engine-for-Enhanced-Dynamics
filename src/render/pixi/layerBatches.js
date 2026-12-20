@@ -279,6 +279,8 @@ export class PixiLayerBatches {
             depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
           }
           : this.worker.gpuRecording.textureOps(),
+      // N-719: where its kernel takes the frames' tables (the render-queue memory's, sized by the atlas).
+      opaqueTables: this.worker._pixiOpaqueTables,
       // N-704: its poses and keyed updates by queue row (an instance fetches its row's pose; a row's statics go once).
       queueRows,
       // W30: room for every copy it takes out of the render-queue memory (batchArenaFloats).

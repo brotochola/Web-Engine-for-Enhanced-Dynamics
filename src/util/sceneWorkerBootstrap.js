@@ -24,7 +24,7 @@ import { box2dMemoryPages } from '../box2d/box2dMemory.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { compileEngineWasm, engineWasmModuleNow } from './engineWasmPage.js';
 import { box2dBlockError, box2dBlockParts, box2dBlockPlan, requestBox2dBlock, standaloneBlock } from './box2dEngineBlock.js';
-import { keyedSunPoolWords, keyedSunTableSizes } from '../render/gpuPackClient.js';
+import { keyedSunPoolWords, keyedSunTableSizes, opaqueTablesFloats } from '../render/gpuPackClient.js';
 import { emitTextureTablesLayout } from './wasmMemoryMap.js';
 export { collectSceneWorkerScriptUrls } from './sceneScript.js';
 export { compileEngineWasm };
@@ -940,6 +940,31 @@ export async function placeEmitTextures(scene) {
 }
 
 /**
+ * N-719: the opaque pass's frame tables of a memory laid out in Box2D's block (their floats unknown when the block was
+ * reserved: a float and a byte a textureId of the atlas, gpuPackClient.js opaqueTablesFloats): once the atlas is in, a
+ * block of Box2D's memory of their own, their place in the layout Pixi gets (renderQueueMemory.js
+ * withOpaqueTablesRegion lays them in a memory that has them). Nothing for a memory that has them, or without keyed frames.
+ */
+export async function placeOpaqueTables(scene) {
+  const layout = scene.renderQueueMemory?.layout;
+  if (!layout || !(layout.pixiOpaqueTablesFloats < 0)) return;
+  const floats = opaqueTablesFloats(scene.textureMetadata?.totalFrames | 0);
+  const worker = scene.workers.physics;
+  const block = layout.inBox2dBlock && worker ? await requestBox2dBlock(worker, floats * 4, 'opaqueTables') : null;
+  if (worker?.__weedLoadMarks) {
+    scene._takeWorkerLoadMarks?.('physics', worker.__weedLoadMarks);
+    worker.__weedLoadMarks = null;
+  }
+  if (!block) {
+    throw new Error(`physics: Box2D's memory has no room for the opaque pass's frame tables (${Math.ceil((floats * 4) / 1024)} KB, `
+      + 'a float and a byte a frame of the atlas): raise physics.wasmMemoryMB');
+  }
+  layout.pixiOpaqueTablesByte = block.byte;
+  layout.pixiOpaqueTablesFloats = floats;
+  loadMark('opaque tables placed');
+}
+
+/**
  * DX-ONEPATH decision 1: the sun frames' pool of a region laid in Box2D's block (its words unknown when the block was
  * reserved): once the atlas is in, a block of Box2D's memory of its own, as many words as the scene's direction tables
  * take, its place in the layout pre-render gets. Nothing for a region whose pool is laid in it, or without a region.
@@ -1017,8 +1042,9 @@ export async function createSceneWorkers(scene) {
   scene._pieceCharacters = {};
   injectLoadedShaderSources(scene);
   // DX-ONEPATH decision 1: the sun frames' pool, in Box2D's block a block of its own now that the atlas is in; decision 2:
-  // the emit's texture tables likewise (both asked at once: the physics worker answers each part on its own).
-  await Promise.all([placeKeyedSunPool(scene), placeEmitTextures(scene)]);
+  // the emit's texture tables likewise; N-719: the opaque pass's frame tables too (all asked at once: the physics worker
+  // answers each part on its own).
+  await Promise.all([placeKeyedSunPool(scene), placeEmitTextures(scene), placeOpaqueTables(scene)]);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const scriptsToLoad = collectWorkerScriptsToLoad(scene, origin);

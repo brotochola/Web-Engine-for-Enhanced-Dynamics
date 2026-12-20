@@ -376,6 +376,18 @@ export function opaqueKeyedSlotsWasm(b, q, rows, n, texels, area, mask, tables, 
   return m;
 }
 
+/**
+ * N-719: the floats the opaque rows' frame tables take for an atlas of `frames` textureIds (opaqueKeyedRowsWasm's
+ * `tables`: a float a frame, then a byte a frame in whole floats), one frame at least (an atlas of none has a white
+ * slot: instancedSpriteBatch.js buildTextureLut).
+ * @param {number} frames
+ * @returns {number}
+ */
+export function opaqueTablesFloats(frames) {
+  const n = Math.max(1, frames | 0);
+  return n + ((n + 3) >> 2);
+}
+
 /** The opaque rows' frame tables copied into `tables` (the frames' solid texels, then their texels a byte): the texels' byte. */
 function opaqueTables(b, tables, area, texels) {
   tables.set(area);
