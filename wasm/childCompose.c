@@ -4,14 +4,15 @@
    throughout: x = (px + pc lx) - ps ly, y = (py + ps lx) + pc ly, rotC = pc lc - ps ls, rotS = ps lc + pc ls,
    rotation = rp + lr wrapped into (-pi, pi], z = pz + lz, each operation rounded to a float in that order (no FMA:
    -ffp-contract=off), so a child comes out the same whichever path below takes it. A child's localRotation's cos and sin
-   are musl's (fdlibmSincos.h), kept per entry as floats until it changes.
+   are kept per entry as floats until it changes.
 
    Four entries at a time in SIMD when all four are plain (active, not queued, linked to an active parent in the life
    they were linked in, no parent among the group's own children): each column of the four children and of their four
    parents in one vector, a whole-vector load or store where their entities are consecutive (two pools spawned in the
    same order: a tank and its turret), the parent's one value spread where the four share a parent (a fan), else one
    lane at a time. Every load before any store, so a store does not alias a later load in the CPU's 4 KB check (columns
-   a multiple of 4 KB apart). A group that is not plain goes one entry at a time, as does the tail.
+   a multiple of 4 KB apart). A group that is not plain goes one entry at a time, as does the tail. A changed
+   localRotation's cos and sin are sincos4f's, four at a time in floats (musl's, in doubles, past SINCOS_F_MAX rad).
 
    Two cases go back to the caller, which is the only one that writes the orphan ring (with Atomics) and the only one
    with the large reduction of an angle: the walk stops at the entry and returns it, and the caller calls it again from
@@ -32,12 +33,33 @@
 #define PI_F 3.14159265358979323846f
 #define TWO_PI_F 6.28318530717958647692f
 
-/* cos and sin of lr as floats in lanes 0 and 1, lane 2 0 for the large reduction (the caller's). One copy, called from
-   every walk's rare turn: a vector comes back by value, so it needs no stack. */
-__attribute__((noinline)) static v128_t turn_of(float lr) {
-  double s, co;
-  const int ok = weed_sincos((double)lr, &s, &co);
-  return wasm_f32x4_make((float)co, (float)s, ok ? 1.0f : 0.0f, 0.0f);
+/* Past this many radians a localRotation's cos and sin are musl's, in doubles (one entry at a time); up to it, sincos4f's. */
+#define SINCOS_F_MAX 8192.0f
+
+/* cos and sin of four floats, in floats: x less q pi/2 in three parts (q = x 2/pi to the nearest, at most 13 bits up to
+   SINCOS_F_MAX, so q times the first two parts, of 8 and 11 bits, is exact), then Cephes' sinf and cosf polynomials on
+   [-pi/4, pi/4], swapped and signed by q's quadrant. About an ulp from cos and sin; NaN and the infinities give NaN.
+   tests/reference/childWalk.mjs sincosInFloats is the same operations in JavaScript. */
+INLINE void sincos4f(v128_t x, v128_t *sinOut, v128_t *cosOut) {
+  const v128_t q = wasm_f32x4_nearest(wasm_f32x4_mul(x, wasm_f32x4_splat(0.636619772367581343076f)));
+  v128_t r = wasm_f32x4_sub(x, wasm_f32x4_mul(q, wasm_f32x4_splat(1.5703125f)));
+  r = wasm_f32x4_sub(r, wasm_f32x4_mul(q, wasm_f32x4_splat(4.837512969970703125e-4f)));
+  r = wasm_f32x4_sub(r, wasm_f32x4_mul(q, wasm_f32x4_splat(7.54978995489188216e-8f)));
+  const v128_t z = wasm_f32x4_mul(r, r);
+  v128_t sp = wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_splat(-1.9515295891e-4f), z), wasm_f32x4_splat(8.3321608736e-3f));
+  sp = wasm_f32x4_add(wasm_f32x4_mul(sp, z), wasm_f32x4_splat(-1.6666654611e-1f));
+  sp = wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_mul(sp, z), r), r);
+  v128_t cp = wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_splat(2.443315711809948e-5f), z), wasm_f32x4_splat(-1.388731625493765e-3f));
+  cp = wasm_f32x4_add(wasm_f32x4_mul(cp, z), wasm_f32x4_splat(4.166664568298827e-2f));
+  cp = wasm_f32x4_add(wasm_f32x4_sub(wasm_f32x4_mul(wasm_f32x4_mul(cp, z), z), wasm_f32x4_mul(wasm_f32x4_splat(0.5f), z)),
+                      wasm_f32x4_splat(1.0f));
+  /* Quadrant n: an odd one swaps the two; sin is negative in 2 and 3, cos in 1 and 2. */
+  const v128_t n = wasm_i32x4_trunc_sat_f32x4(q);
+  const v128_t odd = wasm_i32x4_eq(wasm_v128_and(n, wasm_i32x4_splat(1)), wasm_i32x4_splat(1));
+  const v128_t sinSign = wasm_i32x4_shl(wasm_v128_and(n, wasm_i32x4_splat(2)), 30);
+  const v128_t cosSign = wasm_i32x4_shl(wasm_v128_and(wasm_i32x4_add(n, wasm_i32x4_splat(1)), wasm_i32x4_splat(2)), 30);
+  *sinOut = wasm_v128_xor(wasm_v128_bitselect(cp, sp, odd), sinSign);
+  *cosOut = wasm_v128_xor(wasm_v128_bitselect(sp, cp, odd), cosSign);
 }
 
 INLINE uint32_t load_u32(const void *at) {
@@ -83,21 +105,6 @@ INLINE uint32_t load_u32(const void *at) {
 #define CHILD_F(a) (cseq ? wasm_v128_load((a) + c0) : GATHER(a, c0, c1, c2, c3))
 #define PARENT_F(a) (pseq ? wasm_v128_load((a) + p0) : psame ? wasm_f32x4_splat((a)[p0]) : GATHER(a, p0, p1, p2, p3))
 
-/* Lane L's localRotation changed: its cos and sin made again into the group's vectors (0 for the large reduction, the
-   caller's: the group goes one entry at a time, which hands it back). Kept once every lane is through. */
-#define TURN_LANE(L)                                                    \
-  if (wasm_i32x4_extract_lane(changed, L)) {                            \
-    const v128_t cs = turn_of(wasm_f32x4_extract_lane(vlr, L));         \
-    if (wasm_f32x4_extract_lane(cs, 2) == 0.0f) return 0;               \
-    vlc = wasm_f32x4_replace_lane(vlc, L, wasm_f32x4_extract_lane(cs, 0)); \
-    vls = wasm_f32x4_replace_lane(vls, L, wasm_f32x4_extract_lane(cs, 1)); \
-  }
-#define KEEP_TURN_LANE(L)                               \
-  if (wasm_i32x4_extract_lane(changed, L)) {            \
-    turn[k + (L)] = wasm_f32x4_extract_lane(vlr, L);    \
-    cosT[k + (L)] = wasm_f32x4_extract_lane(vlc, L);    \
-    sinT[k + (L)] = wasm_f32x4_extract_lane(vls, L);    \
-  }
 /* Lane L's pose into child c's columns, unless its entry has a body (its pose is Box2D's), and its height. */
 #define STORE_LANE(L, c)                                      \
   if (!MIXED || ((kinds >> (8 * (L))) & 0xff) == 0) {         \
@@ -172,17 +179,21 @@ INLINE int group(const uint32_t *t, int32_t k, const int WIDE, const int MIXED) 
   const v128_t pr = PARENT_F(rotation);
   const v128_t pz = PARENT_F(z);
   /* A body-less entry whose localRotation changed since its cos and sin were made (NaN: every frame). */
-  v128_t changed = wasm_f32x4_ne(vlr, wasm_v128_load(turn + k));
+  const v128_t vturn = wasm_v128_load(turn + k);
+  v128_t changed = wasm_f32x4_ne(vlr, vturn);
   if (MIXED) {
     const v128_t vkind = wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(kind + k)));
     changed = wasm_v128_and(changed, wasm_i32x4_eq(vkind, wasm_i32x4_splat(0)));
   }
   const int turned = wasm_v128_any_true(changed);
   if (turned) {
-    TURN_LANE(0)
-    TURN_LANE(1)
-    TURN_LANE(2)
-    TURN_LANE(3)
+    /* Past SINCOS_F_MAX: musl's, one entry at a time. */
+    const v128_t far = wasm_f32x4_gt(wasm_f32x4_abs(vlr), wasm_f32x4_splat(SINCOS_F_MAX));
+    if (wasm_v128_any_true(wasm_v128_and(changed, far))) return 0;
+    v128_t ns, nc;
+    sincos4f(vlr, &ns, &nc);
+    vlc = wasm_v128_bitselect(nc, vlc, changed);
+    vls = wasm_v128_bitselect(ns, vls, changed);
   }
   const v128_t vx = wasm_f32x4_sub(wasm_f32x4_add(px, wasm_f32x4_mul(pc, lx)), wasm_f32x4_mul(ps, ly));
   const v128_t vy = wasm_f32x4_add(wasm_f32x4_add(py, wasm_f32x4_mul(ps, lx)), wasm_f32x4_mul(pc, ly));
@@ -193,10 +204,9 @@ INLINE int group(const uint32_t *t, int32_t k, const int WIDE, const int MIXED) 
   vr = wasm_v128_bitselect(wasm_f32x4_add(vr, wasm_f32x4_splat(TWO_PI_F)), vr, wasm_f32x4_le(vr, wasm_f32x4_splat(-PI_F)));
   const v128_t vz = wasm_f32x4_add(pz, lz);
   if (turned) {
-    KEEP_TURN_LANE(0)
-    KEEP_TURN_LANE(1)
-    KEEP_TURN_LANE(2)
-    KEEP_TURN_LANE(3)
+    wasm_v128_store(turn + k, wasm_v128_bitselect(vlr, vturn, changed));
+    wasm_v128_store(cosT + k, vlc);
+    wasm_v128_store(sinT + k, vls);
   }
   if (cseq && kinds == 0) {
     wasm_v128_store(x + c0, vx);
@@ -245,10 +255,17 @@ INLINE int one(const uint32_t *t, int32_t k, const int WIDE, const int MIXED) {
   float lc = cosT[k];
   float ls = sinT[k];
   if (lr != turn[k]) {
-    const v128_t cs = turn_of(lr);
-    if (wasm_f32x4_extract_lane(cs, 2) == 0.0f) return 1;
-    lc = wasm_f32x4_extract_lane(cs, 0);
-    ls = wasm_f32x4_extract_lane(cs, 1);
+    if (__builtin_fabsf(lr) > SINCOS_F_MAX) {
+      double s, co;
+      if (!weed_sincos((double)lr, &s, &co)) return 1;
+      lc = (float)co;
+      ls = (float)s;
+    } else {
+      v128_t ns, nc;
+      sincos4f(wasm_f32x4_splat(lr), &ns, &nc);
+      lc = wasm_f32x4_extract_lane(nc, 0);
+      ls = wasm_f32x4_extract_lane(ns, 0);
+    }
     turn[k] = lr;
     cosT[k] = lc;
     sinT[k] = ls;

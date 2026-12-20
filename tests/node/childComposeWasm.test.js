@@ -10,7 +10,7 @@ import { ChildLinks } from '../../src/core/childLinks.js';
 import { childWalkBytes, childWalkViews, WALK_BUILT } from '../../src/core/childWalkLayout.js';
 import { connectChildKernel } from '../../src/core/childComposeClient.js';
 import { LINK_ORPHAN_CAP, LINK_ORPHAN_HEAD, LINK_VERSION, LINK_WORDS } from '../../src/components/transformLayout.js';
-import { composeReference } from '../reference/childWalk.mjs';
+import { composeReference, sincosInFloats } from '../reference/childWalk.mjs';
 
 const KERNEL = readFileSync(new URL('../fixtures/wasm/childCompose.wasm', import.meta.url));
 const COLUMNS = ['x', 'y', 'rotation', 'rotC', 'rotS', 'z'];
@@ -186,10 +186,13 @@ test("the cos and sin kept per entry are floats: a child turns by its parent's t
   composeReference(p.js);
   p.wasm.compose();
   const f = Math.fround;
+  const cs = new Float32Array(2);
   for (const w of [p.a, p.b]) {
     for (const [c, r] of [[4, 0], [5, 1]]) {
-      const lc = f(Math.cos(w.localRot[c]));
-      const ls = f(Math.sin(w.localRot[c]));
+      sincosInFloats(w.localRot[c], cs);
+      const lc = cs[0];
+      const ls = cs[1];
+      assert.ok(Math.abs(lc - Math.cos(w.localRot[c])) < 2e-7 && Math.abs(ls - Math.sin(w.localRot[c])) < 2e-7, 'within an ulp or so');
       assert.equal(w.rotC[c], f(f(w.rotC[r] * lc) - f(w.rotS[r] * ls)), `rotC[${c}]`);
       assert.equal(w.rotS[c], f(f(w.rotS[r] * lc) + f(w.rotC[r] * ls)), `rotS[${c}]`);
     }
@@ -239,6 +242,7 @@ test('a localRotation too large for the kernel\'s reduction, and a NaN one, come
       link(w, 4, 0, 10, 2, 2 ** 22); // the large reduction: the caller's Math.cos and Math.sin
       link(w, 5, 1, 10, 2, NaN);
       link(w, 6, 4, 5, 0, -(2 ** 25)); // and under it
+      link(w, 7, 2, 4, 1, 10000); // past the float sincos (SINCOS_F_MAX): musl's, one entry at a time
     },
   });
   composeBoth(p, 3, (w, f) => turnRoots(w, f, [0, 1]));
