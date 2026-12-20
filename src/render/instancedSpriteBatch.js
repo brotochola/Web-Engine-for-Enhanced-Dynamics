@@ -120,7 +120,8 @@ export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
  * @param {number} maxItems
  * @param {object|null} keyed the batch's `keyed` option
  * @param {boolean} indexed
- * @param {number} [queueRows=maxItems] N-704: the batch's `queueRows` option, by which its poses and updates are sized
+ * @param {number} [queueRows=maxItems] N-704: the batch's `queueRows` option, by which its poses, updates and (N-713)
+ *   statics are sized
  * @returns {number}
  */
 export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems) {
@@ -128,7 +129,7 @@ export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems)
     const rows = batchQueueRows(maxItems, queueRows);
     return maxItems * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
       + poseBlockFloats(rows) * POSE_BLOCKS
-      + Math.max(gpuIndexedStaticRows(maxItems), keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS
+      + keyedStaticRows(rows, keyed.keyRows) * GPU_INDEXED_STATIC_FLOATS
       + (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS
       + Math.max(rows, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS + GPU_KEYED_TINT_WORDS);
   }
@@ -147,6 +148,19 @@ function batchQueueRows(capacity, queueRows) {
   const cap = Math.max(1, capacity | 0);
   const rows = queueRows | 0;
   return rows > 0 && rows < cap ? rows : cap;
+}
+
+/**
+ * N-713: the statics rows a keyed batch that draws `queueRows` queue rows holds (its texture's or storage buffer's, and
+ * the CPU copy a dense rewrite passes through): its keyed table's `keyRows`, and never fewer than a slot a queue row. A
+ * frame writes only keys below them: a keyed row its entity's, a keyless row keyBase + its row ordinal (gpuPack.c
+ * pack_keyed; a piece root's layers share its key), so the instances a piece character's layers add take none.
+ * @param {number} queueRows
+ * @param {number} keyRows
+ * @returns {number}
+ */
+function keyedStaticRows(queueRows, keyRows) {
+  return Math.max(gpuIndexedStaticRows(queueRows), keyRows | 0);
 }
 
 /**
@@ -609,7 +623,8 @@ export class InstancedSpriteBatch {
    *   never repeat one)
    * @param {number} [opts.queueRows=0] - N-704: the rows of the queue a split batch draws, when its `capacity` instances
    *   are more (a piece character's row draws its layers): its poses (fetched by queue row) and its keyed updates (a
-   *   row's statics sent once) take these rows. 0: the capacity
+   *   row's statics sent once) take these rows, and (N-713) its statics a slot a row past its keys (a keyless row's key
+   *   is its row's). 0: the capacity
    */
   constructor({
     capacity,
@@ -757,8 +772,9 @@ export class InstancedSpriteBatch {
     const poseFloats = this._keyPosesShared ? 0 : poseBlock * POSE_BLOCKS;
     const poseRows = (poseFloats > 0 && arena && arena.f32(poseFloats)) || new Float32Array(poseFloats);
     // DX-ONEPATH step 2: a follower keeps no statics of its own (its owner's texture, held words and dense copy).
+    // N-713: a keyed batch's by its queue rows and keys (keyedStaticRows), not its instances.
     const staticRows = this.indexed && keyOwner === null
-      ? Math.max(gpuIndexedStaticRows(this.capacity), this.keyed ? keyed.keyRows | 0 : 0)
+      ? (this.keyed ? keyedStaticRows(this.queueRows, keyed.keyRows) : gpuIndexedStaticRows(this.capacity))
       : 0;
     const staticFloats = staticRows * GPU_INDEXED_STATIC_FLOATS;
     this._slotData = (this.indexed && arena && arena.f32(slotFloats)) || new Float32Array(slotFloats);
@@ -2102,9 +2118,9 @@ export class InstancedSpriteBatch {
     // draw at poses the owner's frame does not hold.
     if (this._keyPosesShared && owner.pieceFrameRows === -1) return this.geometry.instanceCount | 0;
     const scan = ctx.scanCount | 0;
-    // The glows' keyless rows at the end of the owner's slot range: the owner's list holds the queue's other rows, so a
-    // frame's two sets of slots never meet.
-    if (this._keyTail) k.keyBase = owner.keyedStatics.pack.keyBase + owner.capacity - (scan < this.capacity ? scan : this.capacity);
+    // The glows' keyless rows at the end of the owner's slot range (N-713: a slot a queue row, the owner's queueRows): the
+    // owner's list holds the queue's other rows, so a frame's two sets of slots never meet.
+    if (this._keyTail) k.keyBase = owner.keyedStatics.pack.keyBase + owner.queueRows - (scan < this.capacity ? scan : this.capacity);
     k.gbufStatics = k.gbufFlags.length > 0;
     // DX-ONEPATH step 2: a layer's piece roots, one row each, expanded into their layers as the entity batch's are, in a
     // buffer whose layers' pieces columns pre-render wrote (LAYER_ROOTS). The glows (tail) hold none.

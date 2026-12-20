@@ -547,9 +547,10 @@ export function computeAutoMaxVisibleRenderables(scene) {
  * E-678: the sprite instances a frame of the entities' queue can draw: its rows (resolveMaxVisibleRenderables), and for
  * each row a piece character can take (as many as the queue's rows and the piece characters' pools allow) the layers of
  * the largest frame of pieces past the row's own. A piece root is one queue row the GPU expands into its layers
- * (preRenderEmit.c adobe_root, gpuPack.c's pieces form): the instance regions (Pixi's entity batch, its keyed table's
- * slots, the GPU queue's sprites) take this many, the regions by queue row (the queues, the emit's collector, the
- * painter's state) the rows alone. Equal to the rows in a scene without piece characters.
+ * (preRenderEmit.c adobe_root, gpuPack.c's pieces form): the instance regions (Pixi's entity batch, the GPU queue's
+ * sprites) take this many, the regions by queue row (the queues, the emit's collector, the painter's state; N-704, N-713:
+ * the batch's poses, its keyed updates and its keyed table's slots) the rows alone. Equal to the rows in a scene without
+ * piece characters.
  */
 export function resolveMaxSpriteInstances(scene) {
   const rows = resolveMaxVisibleRenderables(scene);
@@ -571,8 +572,9 @@ export function resolveMaxSpriteInstances(scene) {
 
 /**
  * The most statics rows the scene's sprite frames need: the keyed table (an entity's key, a decoration slot's, a LiquidFun
- * particle's, then a slot a sprite instance: resolveMaxSpriteInstances) where Pixi packs, or the indexed frames' rows (the queue's) where pre-render
- * sorts; 0 when neither. Scene.init asks the GPU only when this passes the portable limits.
+ * particle's, then a slot a queue row: N-713, not a sprite instance) where Pixi packs, or the indexed frames' rows (the
+ * GPU queue's sprite instances, resolveMaxSpriteInstances) where pre-render sorts; 0 when neither. Scene.init asks the
+ * GPU only when this passes the portable limits.
  */
 export function staticsRowsNeeded(scene) {
   const { config } = scene;
@@ -583,7 +585,7 @@ export function staticsRowsNeeded(scene) {
       entities: scene.totalEntityCount,
       decorations: config.decoration?.maxDecorations | 0,
       liquidFun: config.physics?.liquidFun?.enabled ? config.physics.liquidFun.maxCount | 0 : 0,
-      maxSprites,
+      queueRows: resolveMaxVisibleRenderables(scene),
       layerRows: customLayerRows(scene),
     });
   }
@@ -904,13 +906,14 @@ function emitBlocks(scene) {
   const adobeOn = Boolean(pools.AdobeAnimComponent?.ComponentClass);
   // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
   const lpcOn = Boolean(pools.LpcAnimComponent?.ComponentClass);
-  // E-678: the entity batch's instances (its keyless slots, its glow follower's rows: the same capacity as the batch).
+  // E-678: the entity batch's instances (its glow follower's rows: the same capacity as the batch). N-713: its keyless
+  // slots are its queue's rows (a piece character's layers share its row's key).
   const maxSprites = resolveMaxSpriteInstances(scene);
   const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config);
   // Every keyed group takes its keys, or the scene does not load: no group is left to plain rows for want of room.
   if (pixiKeyed) {
     assertKeyedStaticsFit(config, {
-      entities: n, decorations: maxDecorations, liquidFun: lfMax, maxSprites,
+      entities: n, decorations: maxDecorations, liquidFun: lfMax, queueRows: resolveMaxVisibleRenderables(scene),
       layerRows: customLayerRows(scene),
     }, scene.gpuLimits ?? null);
   }

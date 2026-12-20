@@ -288,7 +288,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         resultsByte: r.packResults.byte,
         // Phase 4: the regions are a block of Box2D's memory, so Transform's pose in Box2D's heap is in it too.
         inBox2dBlock: Boolean(place),
-        emit: emit ? emitLayout(r, emit, n, keyed ? keyedKeys(emit) + inst : -1) : null,
+        // N-713: the custom layers' keyless slots after the entities' queue rows' (not its instances').
+        emit: emit ? emitLayout(r, emit, n, keyed ? keyedKeys(emit) + n : -1) : null,
         stamp: stamp ? stampLayout(r, stamp) : null,
         collect: collect ? collectLayout(r, collect) : null,
         // W9d: Pixi's instance rows (0 rows: Pixi does not pack the entities' plain rows here) and its pack scratch
@@ -363,10 +364,11 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
 
 /**
  * E-678: the entity batch's sprite instances: `emit.instances` (sceneSharedBuffers.js resolveMaxSpriteInstances: the
- * queue's rows and the piece characters' layers), the queue's `rows` without it. Pixi's batch and its keyed table's
- * slots are sized by it; the queue, the emit's collector, the marks and the painter's state by the rows, and (N-704) so
- * are the batch's poses, pose records and updates: an instance fetches its pose by queue row and the keyed pack sends a
- * row's statics once, whatever its layers.
+ * queue's rows and the piece characters' layers), the queue's `rows` without it. Pixi's batch is sized by it; the
+ * queue, the emit's collector, the marks and the painter's state by the rows, and (N-704) so are the batch's poses, pose
+ * records and updates: an instance fetches its pose by queue row and the keyed pack sends a row's statics once, whatever
+ * its layers. N-713: and so are its keyed table's slots (a keyless row's key is keyBase + its row ordinal, whatever its
+ * layers: gpuPack.c pack_keyed).
  */
 function spriteInstances(emit, rows) {
   const inst = emit ? emit.instances | 0 : 0;
@@ -376,17 +378,16 @@ function spriteInstances(emit, rows) {
 /**
  * Pixi's pack scratch beyond its entity rows (close-out group B), with the emit's regions: a column table for each
  * queue buffer it packs (the entities' two, each custom layer's two, two to spare) and the glow batch's rows; with
- * emit.pixiKeyed (E-177) the keyed frames' table rows: one a key, the scene's entities and then a slot an instance of the
- * entity batch (E-678: spriteInstances), in whole statics texture rows. DX-ONEPATH step 2: then a slot for each row of
- * each custom sprite layer (its keyless rows: the layers draw keyed against the same table), and room for the updates of
- * the most rows a batch packs (`updateRows`; N-704: queue rows, not instances: a piece root's layers send no updates
- * of their own).
+ * emit.pixiKeyed (E-177) the keyed frames' table rows: one a key, the scene's entities and then a slot a queue row (N-713:
+ * a keyless row's key is keyBase + its row ordinal, which its layers share: not a slot an instance, E-678's
+ * spriteInstances), in whole statics texture rows. DX-ONEPATH step 2: then a slot for each row of each custom sprite
+ * layer (its keyless rows: the layers draw keyed against the same table), and room for the updates of the most rows a
+ * batch packs (`updateRows`; N-704: queue rows, not instances: a piece root's layers send no updates of their own).
  */
 function pixiExtraSpec(emit, maxItems) {
   if (!emit) return null;
   const layers = emit.customLayers || [];
   const tableSlots = GPU_PACK_TABLE_SLOTS + 2 * (layers.length | 0);
-  const inst = spriteInstances(emit, maxItems);
   let layerRows = 0;
   let mostRows = maxItems | 0;
   for (let k = 0; k < layers.length; k++) {
@@ -394,7 +395,7 @@ function pixiExtraSpec(emit, maxItems) {
     layerRows += rows;
     if (rows > mostRows) mostRows = rows;
   }
-  const keyRows = emit.pixiKeyed ? gpuIndexedStaticRows(keyedKeys(emit) + inst + layerRows) : 0;
+  const keyRows = emit.pixiKeyed ? gpuIndexedStaticRows(keyedKeys(emit) + (maxItems | 0) + layerRows) : 0;
   return {
     glowRows: emit.pixiGlowRows | 0, tableSlots, tableBytes: tableSlots * GPU_PACK_COLUMNS.length * 4, keyRows,
     updateRows: keyRows > 0 ? mostRows : 0,

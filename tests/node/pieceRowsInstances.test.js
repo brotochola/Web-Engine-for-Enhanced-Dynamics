@@ -1,9 +1,11 @@
 // E-678: a piece character (.lpc or Adobe) is one row of the render queue, which the GPU expands into its layers
 // (preRenderEmit.c adobe_root, gpuPack.c's pieces form). So the queue and every region by queue row (the emit's
 // collector, the painter's state, the pack's index list and marks) take the queue's rows, a row a character, and only the
-// regions of the sprite instances (Pixi's entity batch and its keyed table's slots, the GPU queue's sprites) take the
-// characters' layers too. N-704: the batch's poses, the pose diff's records and the keyed updates are by queue row as
-// well (an instance fetches its pose by its queue row; the keyed pack sends a row's statics once, whatever its layers). The rows used to count the layers as well: every region by queue row was as
+// regions of the sprite instances (Pixi's entity batch, the GPU queue's sprites) take the characters' layers too. N-704:
+// the batch's poses, the pose diff's records and the keyed updates are by queue row as well (an instance fetches its pose
+// by its queue row; the keyed pack sends a row's statics once, whatever its layers). N-713: and so are the keyed table's
+// slots, with the statics, the held words and the custom layers' and the glows' key bases after them (a keyless row's
+// key is keyBase + its row ordinal, which its layers share). The rows used to count the layers as well: every region by queue row was as
 // big as the instances, about 16 times what lpcCrowdScene's characters need, and its engine block passed Box2D's 2 GB
 // at 179 000 characters. And the GPU queue's instances (with its glow rows and G-buffer words) are only where
 // pre-render's keyed pack writes them: where Pixi packs, in rows of its own, the queue holds none. Checked on a scene's
@@ -27,9 +29,10 @@ import {
   GPU_HEADER_INTS, computeGpuQueueBufferSize, createGpuQueueViews, gpuIndexedStaticRows, gpuQueueCaps,
 } from '../../src/render/gpuQueueLayout.js';
 import {
-  GPU_KEYED_CHANGED, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
+  GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
+  GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
 } from '../../src/render/gpuPackClient.js';
-import { POSE_BLOCKS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_INDEXED_STATIC_FLOATS, POSE_BLOCKS } from '../../src/render/gpuQueueLayout.js';
 import { ROW_LAYER_SHIFT, poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { keyedPoseRecordCap, renderQueueMemoryMap } from '../../src/util/renderQueueMemory.js';
@@ -68,14 +71,14 @@ function layersOf(asset) {
  * A scene of CHARACTERS .lpc characters and PROPS sprites, its queue sized automatically, Pixi packing keyed frames (or
  * `preRender`'s packer).
  */
-function pieceScene(asset, over = {}, preRender = { packGpuSprites: 'pixi', sortSprites: 'pixi' }, lighting = {}) {
+function pieceScene(asset, over = {}, preRender = { packGpuSprites: 'pixi', sortSprites: 'pixi' }, lighting = {}, characters = CHARACTERS) {
   Query.reset();
   const scene = {
     totalEntityCount: ENTITIES,
     nextComponentId: 4,
     registeredClasses: [
-      { class: Character, count: CHARACTERS, startIndex: 0, entityType: 0, components: Character.components },
-      { class: Prop, count: PROPS, startIndex: CHARACTERS, entityType: 1, components: Prop.components },
+      { class: Character, count: characters, startIndex: 0, entityType: 0, components: Character.components },
+      { class: Prop, count: ENTITIES - characters, startIndex: characters, entityType: 1, components: Prop.components },
     ],
     componentPools: {
       Transform: { ComponentClass: Transform },
@@ -133,9 +136,11 @@ test('a piece character is a queue row: the queue\'s regions by row, the instanc
   assert.ok(L.queueBByte - L.queueAByte >= computeBufferSize(rows));
   // By sprite instance.
   assert.equal(L.pixiInstanceRows, instances, 'Pixi\'s entity batch');
-  assert.equal(L.pixiKeyRows, gpuIndexedStaticRows(ENTITIES + instances), 'a key an entity, a slot an instance');
-  // N-704: by queue row, though Pixi's batch holds the instances: its poses (as the batch sizes them), the pose diff's
-  // records and the keyed updates (with their texture and tint words).
+  // N-704, N-713: by queue row, though Pixi's batch holds the instances: its keyed table's slots, its poses (as the batch
+  // sizes them), the pose diff's records and the keyed updates (with their texture and tint words).
+  assert.equal(L.pixiKeyRows, gpuIndexedStaticRows(ENTITIES + rows), 'a key an entity, a slot a queue row');
+  assert.ok(L.pixiKeyRows < gpuIndexedStaticRows(ENTITIES + instances), 'fewer keys than a slot an instance');
+  assert.equal(L.pixiKeyBase, ENTITIES, 'the keyless rows\' slots past the entities\' keys');
   assert.equal(L.pixiKeyPoseBlock, poseBlockFloats(rows), 'its poses, a queue row each');
   assert.equal(L.pixiKeyPoseRecordCap, keyedPoseRecordCap(rows), 'the pose records, a quad of queue rows each');
   assert.equal(L.pixiKeyUpdateRows, rows, 'the keyed updates, a queue row each');
@@ -159,6 +164,9 @@ test('a piece character is a queue row: the queue\'s regions by row, the instanc
   assert.equal(R.pixiKeyUpdates.bytes, rows * GPU_KEYED_ROW_WORDS * 4, 'an update a queue row');
   assert.equal(R.pixiKeyTexUpdates.bytes, rows * GPU_KEYED_TEX_WORDS * 4, 'a texture update a queue row');
   assert.equal(R.pixiKeyTintUpdates.bytes, rows * GPU_KEYED_TINT_WORDS * 4, 'a tint update a queue row');
+  // N-713: the words the statics hold and their texture words, a key's each (the table's keys).
+  assert.equal(R.pixiKeyHeld.bytes, L.pixiKeyRows * GPU_KEYED_HELD_WORDS * 4, 'the held words, a key\'s each');
+  assert.equal(R.pixiKeyHeldTex.bytes, L.pixiKeyRows * GPU_KEYED_HELD_TEX_WORDS * 4, 'the held texture words');
   // At least the two queue buffers' rows past the characters' (the emit's, the painter's and the index lists' rows too).
   const queues = 2 * (computeBufferSize(instances) - computeBufferSize(rows));
   assert.ok(old.bytes - now.bytes > queues, `${old.bytes - now.bytes} bytes fewer, the queues alone ${queues}`);
@@ -290,6 +298,127 @@ test('Pixi\'s entity batch holds every layer of a queue whose every row is a cha
   }
 });
 
+/**
+ * N-713's worst case: a queue of `rows` rows whose rows are piece roots with every layer of the fixture's largest frame
+ * (all but `glowEvery`'s, keyless glow rows of one instance each where it is given), none with a key: each takes the
+ * keyed table's slot of its row, and each root's layers that slot too.
+ */
+function writeKeylessRoots(q, layers, glowEvery = 0) {
+  for (let i = 0; i < q.count; i++) {
+    const glow = glowEvery > 0 && i % glowEvery === 1;
+    q.x[i] = 3 * i;
+    q.y[i] = 5 * i;
+    q.rotC[i] = 1;
+    q.rotS[i] = 0;
+    q.scaleX[i] = q.scaleY[i] = 1;
+    q.anchorX[i] = q.anchorY[i] = 0.5;
+    q.alpha[i] = 1;
+    q.tint[i] = 0xffffff;
+    q.textureId[i] = glow ? 7 : 0xffffff;
+    q.key[i] = KEY_NONE;
+    q.pieces[i] = glow ? 0 : layers;
+  }
+}
+
+test('N-713: a queue whose every row is a keyless piece root draws all its layers from a keyed table of its rows', async () => {
+  const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
+  const layers = layersOf(asset);
+  AdobeAnimRegistry.clearForSceneUnload();
+  try {
+    const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+    // Every entity a character: every queue row can be a root.
+    const scene = await quietly(() => pieceScene(asset, {}, undefined, {}, ENTITIES));
+    const rows = scene.maxVisibleRenderables;
+    assert.equal(rows, ENTITIES);
+    assert.equal(scene.maxSpriteInstances, rows * layers, 'every row a character, its layers each');
+    const L = scene.renderQueueMemory.layout;
+    const keyRows = gpuIndexedStaticRows(ENTITIES + rows);
+    assert.equal(L.pixiKeyRows, keyRows, 'a key an entity, a slot a queue row');
+    assert.ok(keyRows < gpuIndexedStaticRows(ENTITIES + scene.maxSpriteInstances), 'not a slot an instance');
+    const batch = await quietly(() => bindPixi(px, scene));
+    assert.equal(batch.capacity, rows * layers);
+    // The statics hold the table's keys, a row each: the texture, its CPU copy, the held words and the CPU mirror.
+    const ks = batch.keyedStatics;
+    assert.equal(ks.keyCount(), keyRows, 'the statics texture, a row a key');
+    assert.equal(ks._rows.length, keyRows * GPU_INDEXED_STATIC_FLOATS, 'its CPU copy');
+    assert.equal(ks.pack.heldKeys, keyRows, 'the held words');
+    assert.equal(ks.mirror.length, keyRows * 3, 'the statics\' mirror');
+    // A frame of every row a keyless root with all its layers: every instance the batch holds, none left out.
+    const q = { ...px.renderQueueBuffers[0], count: rows };
+    writeKeylessRoots(q, layers);
+    const header = new Uint32Array(scene.renderQueueMemory.buffer, L.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
+    header[H.ROOTS0] = rows;
+    batch.keyedFrame = 1;
+    batch.keyedBuffer = 0;
+    const drawn = batch.upload(q, { indices: null, indexCount: 0, depthDenom: rows + 1, includeType: -1 });
+    assert.equal(drawn, rows * layers, 'every layer of every row drawn');
+    assert.equal(ks.pack.piecesDropped, false);
+    // Each instance: its row and layer, and its row's slot (keyBase + the row), below the table's keys.
+    let wrong = 0;
+    let most = 0;
+    for (let m = 0; m < drawn; m++) {
+      const row = (m / layers) | 0;
+      const slot = batch._sharedSlots[m];
+      if (slot > most) most = slot;
+      if (slot !== L.pixiKeyBase + row || batch.dataU32[m] !== ((row | ((m % layers) << ROW_LAYER_SHIFT)) >>> 0)) wrong++;
+    }
+    assert.equal(wrong, 0, 'every instance at its row\'s slot');
+    assert.ok(most < keyRows, `the greatest key ${most}, below the table's ${keyRows}`);
+    // A keyless row's statics went up once (into its slot), whatever its layers.
+    assert.equal(ks.pack.updates, rows, 'an update a row');
+    assert.ok(ks.pack.keyMax < keyRows && ks.pack.keyMin === L.pixiKeyBase, `keys sent ${ks.pack.keyMin}..${ks.pack.keyMax}`);
+  } finally {
+    AdobeAnimRegistry.clearForSceneUnload();
+  }
+});
+
+test('N-713: the glows\' keyless slots end at the entity batch\'s queue rows, past its own rows\' slots, within the table', async () => {
+  const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
+  const layers = layersOf(asset);
+  AdobeAnimRegistry.clearForSceneUnload();
+  try {
+    const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+    const scene = await quietly(() => pieceScene(asset, {}, undefined, { lightGlow: 'add' }, ENTITIES));
+    const rows = scene.maxVisibleRenderables;
+    const L = scene.renderQueueMemory.layout;
+    const batch = await quietly(() => bindPixi(px, scene, true));
+    const glow = px.entitiesGlowBatch;
+    for (const buf of [...glow.ring.rows, ...glow.ring.slots]) buf.update = () => {};
+    assert.ok(glow.capacity > rows, 'the glows\' batch holds the instances');
+    // The queue: piece roots (keyless) the entity batch lists, a keyless glow row every fourth the glows list.
+    const q = { ...px.renderQueueBuffers[0], count: rows };
+    writeKeylessRoots(q, layers, 4);
+    const idxE = [];
+    const idxG = [];
+    for (let i = 0; i < rows; i++) (i % 4 === 1 ? idxG : idxE).push(i);
+    const listE = px.layerBatches.idxEntity;
+    const listG = px.layerBatches.idxGlow;
+    listE.set(idxE);
+    listG.set(idxG);
+    const header = new Uint32Array(scene.renderQueueMemory.buffer, L.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
+    header[H.ROOTS0] = idxE.length;
+    for (const b of [batch, glow]) {
+      b.keyedFrame = 1;
+      b.keyedBuffer = 0;
+    }
+    const opts = (list, n) => ({ indices: list, indexCount: n, depthDenom: rows + 1, includeType: -1 });
+    assert.equal(batch.upload(q, opts(listE, idxE.length)), idxE.length * layers, 'the roots\' layers');
+    const ng = idxG.length;
+    assert.equal(glow.upload(q, opts(listG, ng)), ng, 'every glow drawn, none declined');
+    const base = L.pixiKeyBase;
+    assert.equal(glow.keyedStatics.pack.keyBase, base + rows - ng, 'the glows\' first slot: the queue rows\' end less the glows');
+    for (let k = 0; k < ng; k++) {
+      const key = glow._sharedSlots[k];
+      assert.equal(key, base + rows - ng + k, `glow ${k}: a slot at the end of the entities' range`);
+    }
+    // The entity batch's keyless rows took base .. base + its rows; the glows' never meet them, and end within the table.
+    assert.ok(base + idxE.length <= base + rows - ng, 'the two sets of slots never meet');
+    assert.ok(base + rows <= batch.keyedStatics.pack.heldKeys, 'the glows\' last slot within the table');
+  } finally {
+    AdobeAnimRegistry.clearForSceneUnload();
+  }
+});
+
 test('N-704: the glow batch reads the entity batch\'s poses, a block of queue rows, whatever the characters\' layers', async () => {
   const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
   AdobeAnimRegistry.clearForSceneUnload();
@@ -320,10 +449,11 @@ test('lpcCrowdScene (?variety=8) at 179 000 characters fits Box2D\'s 2 GB with r
   assert.ok(at.instances > 10 * at.queueRows, 'its layers are instances');
   assert.ok(at.plan, 'the block fits');
   const perCharacter = at.queueBytes / 179000;
-  // N-704: 2 986 since the poses, the pose records and the keyed updates take queue rows (4 906 when they took instances,
-  // 11 237 when the rows counted the layers).
-  assert.ok(perCharacter < 3500, `${perCharacter.toFixed(0)} bytes a character`);
-  assert.ok(at.plan.pages * 65536 < 950 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB (1 156 before N-704)`);
+  // N-713: 2 239 since the keyed table's slots (and the held words after them) take queue rows (3 079 when they took
+  // instances; N-704: 4 906 when the poses, the pose records and the keyed updates took them too, 11 237 when the rows
+  // counted the layers).
+  assert.ok(perCharacter < 2500, `${perCharacter.toFixed(0)} bytes a character`);
+  assert.ok(at.plan.pages * 65536 < 760 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB (844 before N-713, 1 156 before N-704)`);
   const far = block(300000);
   assert.ok(far.plan, 'the block fits at 300 000');
   assert.equal(far.error, null);

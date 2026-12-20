@@ -66,9 +66,10 @@ const worldOpts = (q) => ({
 /**
  * The entities' keyed batch (the opaque pass, an arena, the casters' records), a custom layer's and the glows' (its
  * poses the entities'), drawn by queue row, on WebGL or WebGPU, as the renderer makes them; `gbuf`: the entities' with
- * pixel depth and the G-buffer words instead of the opaque pass, its light passes made.
+ * pixel depth and the G-buffer words instead of the opaque pass, its light passes made. `layers` (N-713): the entities'
+ * and the glows' batches hold that many instances a queue row (a piece character's layers), their queue N rows.
  */
-async function setup({ webgpu = false, gbuf = false } = {}) {
+async function setup({ webgpu = false, gbuf = false, layers = 1 } = {}) {
   const memory = new WebAssembly.Memory({ initial: 256, maximum: 4096, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -97,9 +98,9 @@ async function setup({ webgpu = false, gbuf = false } = {}) {
     headerByte: header.byteOffset,
     shadowByte: -1,
   };
-  const rowsE = alloc(Float32Array, N * INSTANCED_SPRITE_FLOATS);
+  const rowsE = alloc(Float32Array, N * layers * INSTANCED_SPRITE_FLOATS);
   const rowsL = alloc(Float32Array, L * INSTANCED_SPRITE_FLOATS);
-  const rowsG = alloc(Float32Array, N * INSTANCED_SPRITE_FLOATS);
+  const rowsG = alloc(Float32Array, N * layers * INSTANCED_SPRITE_FLOATS);
   const tableByte = (top = (top + 63) & ~63);
   top += 8 * 40 * 4;
   const indexByte = (top = (top + 63) & ~63);
@@ -126,7 +127,7 @@ async function setup({ webgpu = false, gbuf = false } = {}) {
   const given = [atlas, lut, maps, Texture.EMPTY.source, Texture.WHITE.source, statics, pack];
   const common = { useWebGpu: webgpu, shaders, gpuPack: pack, split: true, statics, atlasSource: atlas, lutSource: lut };
   const owner = new InstancedSpriteBatch({
-    ...common, capacity: N, label: 'entities', data: rowsE, keyed, depthTest: false, depthMask: false,
+    ...common, capacity: N * layers, queueRows: N, label: 'entities', data: rowsE, keyed, depthTest: false, depthMask: false,
     arena: createPrivateArena(memory, 1 << 21),
     ...(gbuf
       ? { gbuf: true, pixelDepth: { maps, plainEdge: true }, depthFaces: true, heightFrames: true }
@@ -137,7 +138,7 @@ async function setup({ webgpu = false, gbuf = false } = {}) {
     arena: createPrivateArena(memory, 1 << 20),
   });
   const glow = new InstancedSpriteBatch({
-    ...common, capacity: N, label: 'glow', data: rowsG, premultiplyAlpha: false, blendMode: 'add',
+    ...common, capacity: N * layers, queueRows: N, label: 'glow', data: rowsG, premultiplyAlpha: false, blendMode: 'add',
     keyShare: { owner, tail: true, poses: true },
   });
   for (const b of [owner, layer, glow]) {
@@ -200,6 +201,29 @@ for (const webgpu of [false, true]) {
     assertNoneDestroyed(new Set(s.given.filter((o) => o instanceof TextureSource)), 'what the batches were given');
     owner.destroy();
     layer.destroy();
+  });
+
+  test(`${backend}: N-713: statics sized by the queue's rows, not the instances its piece characters' layers add, go with the batch`, async () => {
+    const s = await setup({ webgpu, layers: 4 });
+    const { owner, layer, glow } = s;
+    assert.equal(owner.capacity, 4 * N, 'the instances');
+    assert.equal(owner.queueRows, N, 'the queue rows');
+    const keys = gpuIndexedStaticRows(ENTITIES + N + L);
+    assert.equal(owner.keyedStatics.keyCount(), keys, 'the statics: the table\'s keys, a slot a queue row');
+    assert.ok(keys < gpuIndexedStaticRows(owner.capacity), 'fewer than a slot an instance');
+    assert.equal(owner.keyedStatics.mirror.length, 3 * keys, 'their CPU mirror');
+    s.draw();
+    s.draw();
+    const r = reached(s);
+    assert.ok(r.owner.has(owner.keyedStatics.source), 'the entities\' batch reaches its statics');
+    assert.ok(!r.glow.has(owner.keyedStatics.source) && !r.layer.has(owner.keyedStatics.source), 'its followers read them');
+    glow.destroy();
+    layer.destroy();
+    assertNoneDestroyed(r.owner, 'the entities\' batch with its followers gone');
+    owner.destroy();
+    assertAllDestroyed(r.owner, 'the entities\' batch, its statics with it');
+    assertAllDestroyed(r.glow, 'the glows');
+    assertAllDestroyed(r.layer, 'the layer');
   });
 
   test(`${backend}: a batch with pixel depth and the G-buffer words lets its light passes go with it`, async () => {
