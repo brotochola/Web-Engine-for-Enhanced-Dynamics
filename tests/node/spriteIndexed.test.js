@@ -24,9 +24,9 @@ import {
   spriteRowsWgsl,
   staticsTextureHeight,
 } from '../../src/render/spriteIndexed.js';
-import { glslAsWgsl, glslFunction } from '../helpers/glslAsWgsl.mjs';
+import { glslAsWgsl, glslFunction, glslProgramWgsl } from '../helpers/glslAsWgsl.mjs';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
-import { MATRICES, f32Bits, spriteVertexRun, wgslCall } from '../helpers/spriteRun.mjs';
+import { MATRICES, f32Bits, spriteGlslVertexRun, spriteVertexRun, wgslCall } from '../helpers/spriteRun.mjs';
 import { runWgsl, wgslEntries, wgslEntry, wgslPart, wgslReflect, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
 import { castClip, tableStepWord } from '../reference/pieceClipJs.mjs';
 import {
@@ -78,13 +78,14 @@ test('the indexed shader reads the slot and the texture, and fills every static'
   assert.equal(decl.uniform.uStatics, 'usampler2D');
   assert.equal(decl.uniform.uFirstInstance, undefined, 'nothing depends on where a chunk starts');
   assert.equal(out.split('void main() {').length, 2, 'one main');
-  // N-699: kept pin: WebGL's main has no CPU run (it reads the statics' texture); the WGSL twin's run below reads them.
-  for (const name of STATICS) assert.match(out, new RegExp(`^\\s+${name} = `, 'm'), `${name} is filled in main`);
-  // The tint's bits as the uint they are: no float between the texture and the shader (a NaN pattern could change).
-  // N-699: kept pin: as above (the WGSL twin's run keeps a NaN pattern's bytes).
-  assert.match(out, /^\s+aInstDepth = 0\.0;\n[\s\S]*^\s+uint tintBits = weedS1\.y;\n/m);
-  // N-699: kept pin: as above.
-  assert.doesNotMatch(out, /floatBitsToUint\(aInstTintBits\)|aInstTintBits = |gl_InstanceID/);
+  // Every static from its row (spriteRun.mjs staticsRow), run: what the plain form draws from the same values; no depth.
+  const instance = { aQuad: [1, 1], aInstScale: [-2, 1.5], aInstAnchor: [0.25, 0.75], aInstTileInv: [0.5, 0.25], aInstTileOff: [3, 4], aInstDepth: 7 };
+  assert.deepEqual(spriteGlslVertexRun(out, instance), spriteGlslVertexRun(shipped, { ...instance, aInstDepth: 0 }));
+  assert.equal(spriteGlslVertexRun(shipped, instance).gl_Position[2], 7, 'the plain form\'s depth, which the indexed one drops');
+  // The tint's bits as the uint they are: no float between the texture and the shader (a signalling NaN's bits, 0xff800001:
+  // alpha ff, red 80, blue 01, keep their bytes); nothing read by the instance's index (its entry's inputs).
+  near(spriteGlslVertexRun(out, { tint: 0xff800001 }).vColor, [0x80 / 255, 0, 1 / 255, 1], 'a NaN pattern\'s tint', 1e-6);
+  assert.deepEqual(Object.keys(wgslEntry(glslProgramWgsl(out, 'vertex'), 'weedGlslMain').inputs).sort(), ['weedIn_aInstRotCS', 'weedIn_aInstSlot', 'weedIn_aInstXY', 'weedIn_aQuad']);
 });
 
 test('the rewrite refuses a shader it does not know', () => {
@@ -121,9 +122,9 @@ test('the shadow form reads the statics by key, keeps the shadow terms, and has 
   assert.deepEqual([decl.in.aInstShadow, decl.in.aInstSlot], ['vec4', 'float'], 'the shadow terms and the slot, attributes');
   assert.deepEqual(decl.const.aInstLight, { type: 'vec4', value: 'vec4(0.0)' }, 'no light of its own');
   assert.equal(out.split('void main() {').length, 2, 'one main');
-  // N-699: kept pin: WebGL's main has no CPU run; the WGSL twin's run (below) reads the statics.
-  for (const name of STATICS) assert.match(out, new RegExp(`^\\s+${name} = `, 'm'), `${name} is filled in main`);
-  // N-699: kept pin: as above.
+  // Its statics from the texture, run: 'a keyed caster row casts what the instances' program casts' below.
+  // N-699: kept pin: globals set before main reads them; a CPU run's globals start at 0 and a GPU's are undefined, so no
+  // run tells these lines missing.
   assert.match(out, /^\s+aInstDepth = 0\.0;\n\s+aInstTintBits = 0\.0;\n/m, 'no depth, the tint set');
   assert.throws(() => spriteIndexedVertex(shippedShadow.replace('in vec4 aInstLight;', ''), { shadow: true }), /aInstLight/);
   assert.throws(() => spriteIndexedVertex(shippedShadow), /tintBits/, 'the sprite form refuses the shadow shader');
@@ -142,13 +143,8 @@ test('the caster rows\' forms have no rotation, and the stamp form keeps the row
     // word (gpuQueueLayout.js KEYED_FRAME_ID): a piece's cast code is no frame; N-297's turn code from its bits.
     assert.deepEqual(['aInstXY', 'aInstSlot', 'aInstShadow', 'aInstFrame', 'aInstRotCS'].map((name) => decl.in[name]),
       ['vec2', 'float', 'vec4', 'uint', undefined]);
-    // N-699: kept pin: WebGL's main has no CPU run; the WGSL twin's rows run below (a frame, its mirror, its turn).
-    for (const name of STATICS) assert.match(out, new RegExp(`^\\s+${name} = `, 'm'), `${name} is filled in main`);
-    // N-699: kept pin: as above.
-    assert.ok(out.includes('  if (aInstFrame != 0u && !weedOwn) {\n' +
-      '    aInstTexId = (aInstFrame & 1073741824u) != 0u ? -1.0 : float(aInstFrame & 16777215u) - 1.0;\n' +
-      '    aInstScale.x = (aInstFrame & 2147483648u) != 0u ? -abs(aInstScale.x) : abs(aInstScale.x);\n' +
-      '    weedTurnCode = float((aInstFrame >> 24u) & 63u);\n'), 'the frame the light sees, mirrored by its bit, its turn code');
+    // The statics, the frame the light sees, its mirror and its turn code, run (WebGL's and WebGPU's): 'a keyed caster row
+    // casts what the instances' program casts' below.
   }
   assert.equal(instances.in.aInstFrame, undefined, 'the instances carry no frame');
   assert.equal(instances.in.aInstRotCS, 'vec2', 'the instances\' form keeps the rotation');
@@ -223,24 +219,44 @@ test('a keyed caster row casts what the instances\' program casts, its frame, mi
     uAnimClips: new Uint32Array(4),
   }).out;
   const landing = (out) => [...out.position, ...out.vWorld, ...out.vAtlasUV, ...out.vLocal, ...out.vColor];
+  // The WebGL rows' form, run the same (spriteGlslVertexRun): the statics and the records textures, a texel a key.
+  const glslRows = spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true });
+  const glslRowRun = (q, frame, { slot = 0, ways = [0, 0, 0, 0], source = glslRows, texels = statics } = {}) => {
+    const keys = (texels) => new Uint32Array(Array.from({ length: slot + 1 }, () => texels).flat());
+    const { gl_Position: position, ...out } = spriteGlslVertexRun(source, {}, {
+      uniforms: SUN_UNIFORMS,
+      resources: { uTexLut, uStatics: wgslTexture(3 * (slot + 1), 1, keys(texels)), uCasterWays: wgslTexture(slot + 1, 1, keys(ways)), uAnimClips: wgslTexture(1, 1, new Uint32Array(4)) },
+      inputs: { aQuad: q, ...row, aInstSlot: slot, aInstFrame: frame >>> 0 },
+    });
+    return { position, ...out };
+  };
   for (const q of CORNERS) {
-    near(landing(rowRun(q, 1)), landing(plainRun(q, 0)), `frame 0, corner ${q}`);
-    near(landing(rowRun(q, 2)), landing(plainRun(q, 0, { texId: 1 })), `frame 1, corner ${q}`);
-    near(landing(rowRun(q, 2 | KEYED_FRAME_MIRROR)), landing(plainRun(q, 0, { texId: 1, scale: [-1.5, 1.25] })), `mirrored, corner ${q}`);
-    near(landing(rowRun(q, 1 | (40 << KEYED_FRAME_TURN_SHIFT))), landing(plainRun(q, 40)), `turned 40 steps, corner ${q}`);
-    // A piece's cast code is no frame: the sprite's statics' frame (none here) casts, not frame 1.
-    assert.notDeepEqual(landing(rowRun(q, 2 | PIECE_CAST_LAYER0)), landing(rowRun(q, 2)), `a cast code, corner ${q}`);
-    // DX-ONEPATH item 4: a record (its top bit) with its own frame (its second word, one above the textureId) and a code
-    // (the depth float's -(code + 1)): a sun kind that casts no sprite shadow (3), full opacity (255 from bit 7).
-    const code = 3 | (255 << 7);
-    const record = [(0x80000000 | code) >>> 0, 2, 0, 0];
-    near(landing(rowRun(q, 0, { ways: record })), landing(plainRun(q, 0, { texId: 1, depth: -(code + 1) })), `the record's frame, corner ${q}`);
+    for (const [lang, run] of [['WGSL', rowRun], ['GLSL', glslRowRun]]) {
+      near(landing(run(q, 1)), landing(plainRun(q, 0)), `${lang}: frame 0, corner ${q}`);
+      near(landing(run(q, 2)), landing(plainRun(q, 0, { texId: 1 })), `${lang}: frame 1, corner ${q}`);
+      near(landing(run(q, 2 | KEYED_FRAME_MIRROR)), landing(plainRun(q, 0, { texId: 1, scale: [-1.5, 1.25] })), `${lang}: mirrored, corner ${q}`);
+      near(landing(run(q, 1 | (40 << KEYED_FRAME_TURN_SHIFT))), landing(plainRun(q, 40)), `${lang}: turned 40 steps, corner ${q}`);
+      // A piece's cast code is no frame: the sprite's statics' frame (none here) casts, not frame 1.
+      assert.notDeepEqual(landing(run(q, 2 | PIECE_CAST_LAYER0)), landing(run(q, 2)), `${lang}: a cast code, corner ${q}`);
+      // DX-ONEPATH item 4: a record (its top bit) with its own frame (its second word, one above the textureId) and a code
+      // (the depth float's -(code + 1)): a sun kind that casts no sprite shadow (3), full opacity (255 from bit 7).
+      const code = 3 | (255 << 7);
+      const record = [(0x80000000 | code) >>> 0, 2, 0, 0];
+      near(landing(run(q, 0, { ways: record })), landing(plainRun(q, 0, { texId: 1, depth: -(code + 1) })), `${lang}: the record's frame, corner ${q}`);
+      // The record's frame over the row's own (frame 0, mirrored): neither its frame nor its mirror.
+      near(landing(run(q, 1 | KEYED_FRAME_MIRROR, { ways: record })), landing(plainRun(q, 0, { texId: 1, depth: -(code + 1) })), `${lang}: the record's frame over the row's, corner ${q}`);
+    }
+    // WebGL's instances' form (E-191: the statics by key, no frame word, no depth), its statics' textureId 1.
+    const texels = [...statics.slice(0, 6), f32Bits(1), ...statics.slice(7)];
+    const instances = spriteIndexedVertex(shippedShadow, { shadow: true });
+    near(landing(glslRowRun(q, 0, { source: instances, texels })), landing(plainRun(q, 0, { texId: 1 })), `GLSL instances' form, corner ${q}`);
   }
   assert.notDeepEqual(landing(plainRun([1, 0], 40)), landing(plainRun([1, 0], 0)), 'the turn code turns the render');
   assert.notDeepEqual(landing(plainRun([1, 0], 0, { texId: 1, depth: -(3 | (255 << 7)) - 1 })), landing(plainRun([1, 0], 0, { texId: 1, depth: -(2 | (255 << 7)) - 1 })),
     'the code\'s kind matters');
   // E-395: the sun map's caster id, the row's entity: its key (its slot), one up.
   assert.equal(rowRun([0, 0], 1, { slot: 7, source: sunMapWgsl(rows) }).vSunId, 8, 'the row\'s key');
+  assert.equal(glslRowRun([0, 0], 1, { slot: 7, source: sunMapVertex(glslRows) }).vSunId, 8, 'GLSL: the row\'s key');
 });
 
 // DX-ONEPATH: no full caster row is a piece (the CPU expansion is gone): the full rows' maps' cards are the shipped
@@ -572,9 +588,10 @@ test('a by-row G-buffer program stands a piece root\'s layers on the character\'
       if (L === LAYERS.standing) near(expected, root[1] + L.seamY, 'standing, every point\'s foot is its row', 1e-9);
     }
   }
-  // N-699: kept pin: the line in WebGL's main that sets vFootY from a layer (a GLSL main has no CPU run).
+  // N-699: kept pin: the line in WebGL's main that sets vFootY from a layer: a run of it needs a piece's clip table (the
+  // scene instancedSpriteKeyedPieces.test.js sets up builds one), its functions run above.
   assert.ok(gbufGlsl.includes('\n  if (weedPieceRow) vFootY = weedPieceFootY(world);\n'), 'a layer\'s vFootY, after a sprite\'s');
-  // N-699: kept pin: as above, the WGSL main's (its run needs the by-row pose block, uPoses, which no test builds here).
+  // N-699: kept pin: as above, the WGSL main's.
   assert.ok(gbufWgsl.includes('\n  if (weedPieceRow) { out.vFootY = weedPieceFootY(world, weedRootXY, weedFootSeam, weedFootTip, weedFootK); }\n'), 'WGSL: a layer\'s vFootY');
   // N-699: kept pin: as above, the WGSL main's root place, taken before a layer moves aInstXY.
   assert.ok(gbufWgsl.includes('  let weedRootXY = aInstXY;\n  var weedPieceRow = false;\n'), 'WGSL: the root\'s place');
@@ -604,8 +621,8 @@ test('a by-row program with pixel depth stands a piece root\'s layers\' depth on
     colourFacesGlsl: pixelDepthVertex(rowGlsl, { faces: true, cull: 'heights' }),
     colourWgsl: spriteRowsWgsl(pixelDepthWgsl(spriteIndexedWgsl(shippedWgsl), { faces: true, cull: 'flat' }), 4096),
   };
-  // N-699: these stay pins: the line sits in each program's main, whose run needs the by-row pose block (uPoses) and, in
-  // WebGL, a GPU; pixelDepth.test.js runs the depth it feeds.
+  // N-699: these stay pins: the line sits in each program's main, whose run needs a piece row (a piece's clip table);
+  // pixelDepth.test.js runs the depth it feeds.
   for (const [form, out] of Object.entries(forms)) {
     const foot = form.endsWith('Wgsl') ? wgslFoot : glslFoot;
     assert.equal(out.split(foot).length, 2, `${form}: the layer's depth on the root, once`);
