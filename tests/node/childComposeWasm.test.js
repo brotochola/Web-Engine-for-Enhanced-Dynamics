@@ -3,6 +3,8 @@
 // same poses to the bit, the same orphans queued, the same children left alone, whichever of its paths (four entries in
 // SIMD, one at a time) takes a child. And two logic workers on the one list in the
 // childWalk region: the one that did not build it takes it as it is, and builds it again when the links change.
+// E-698: the kernel marks for logic's capture each child whose pose it changed, and no other: x or y moved, rotC, rotS
+// or z turned, to the bit.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -47,6 +49,9 @@ function world(memory, at, n, wide) {
     localZ: take(Float32Array, n),
     rbActive: take(Uint8Array, n),
     rbKinematic: take(Uint8Array, n),
+    // E-698: Transform._poseMoved and _poseTurned.
+    moved: take(Uint8Array, n),
+    turned: take(Uint8Array, n),
     end: 0,
   };
   w.parent.fill(w.none);
@@ -85,7 +90,7 @@ function linksOn(w, n) {
     orphans: w.orphans,
     entityCount: n,
   });
-  links.bindPose(w.x, w.y, w.rotation, w.rotC, w.rotS, w.active);
+  links.bindPose(w.x, w.y, w.rotation, w.rotC, w.rotS, w.active, w.moved, w.turned);
   links.bindBodies(w.rbActive, new Uint8Array(n), new Uint8Array(n), w.rbKinematic);
   return links;
 }
@@ -314,7 +319,7 @@ test('a column outside the kernel\'s memory: no walk, said once (logic has no ot
     },
   });
   const x = new Float32Array(8);
-  p.wasm.bindPose(x, p.b.y, p.b.rotation, p.b.rotC, p.b.rotS, p.b.active);
+  p.wasm.bindPose(x, p.b.y, p.b.rotation, p.b.rotC, p.b.rotS, p.b.active, p.b.moved, p.b.turned);
   assert.equal(connectChildKernel(p.wasm, p.kernel), false);
   assert.equal(p.wasm.kernelOn, false);
   turnRoots(p.b, 0, [0, 1]);
@@ -328,8 +333,155 @@ test('a column outside the kernel\'s memory: no walk, said once (logic has no ot
   assert.equal(x[4], p.b.x[4], 'the child not written');
   assert.equal(p.wasm.count, 1, 'its list built all the same (and published: pre-render draws it on its parent)');
   // Its columns back in the kernel's memory: the kernel walks.
-  p.wasm.bindPose(p.b.x, p.b.y, p.b.rotation, p.b.rotC, p.b.rotS, p.b.active);
+  p.wasm.bindPose(p.b.x, p.b.y, p.b.rotation, p.b.rotC, p.b.rotS, p.b.active, p.b.moved, p.b.turned);
   assert.equal(connectChildKernel(p.wasm, p.kernel), true);
   p.wasm.compose();
   assert.equal(p.b.x[4], p.b.x[0] + 10);
+  // E-698: without the capture's marks (the kernel writes them), no walk either.
+  p.wasm.bindPose(p.b.x, p.b.y, p.b.rotation, p.b.rotC, p.b.rotS, p.b.active);
+  assert.equal(connectChildKernel(p.wasm, p.kernel), false, 'no marks bound');
+});
+
+const MOVED_COLUMNS = ['x', 'y'];
+const TURNED_COLUMNS = ['rotC', 'rotS', 'z'];
+
+/** The bits of w's columns `names` at entity i, joined. */
+function bitsAt(w, names, i) {
+  const f = new Float32Array(1);
+  const u = new Uint32Array(f.buffer);
+  return names.map((name) => {
+    f[0] = w[name][i];
+    return u[0];
+  }).join(',');
+}
+
+/**
+ * E-698: one frame of the kernel's world (b) and the reference's (a), the marks cleared first as logic's capture clears
+ * them, `move` applied to both: the same poses to the bit, and each entity marked moved exactly when the kernel changed
+ * its x or y, turned exactly when it changed its rotC, rotS or z (a root the test moves is not the kernel's: unmarked).
+ * Returns the entities marked [moved, turned].
+ */
+function composeMarked(p, move = null, where = '') {
+  const b = p.b;
+  const n = b.x.length;
+  if (move) {
+    move(p.a);
+    move(b);
+  }
+  b.moved.fill(0);
+  b.turned.fill(0);
+  const before = [];
+  for (let i = 0; i < n; i++) before.push([bitsAt(b, MOVED_COLUMNS, i), bitsAt(b, TURNED_COLUMNS, i)]);
+  composeReference(p.js);
+  p.wasm.compose();
+  sameBits(b, p.a, where);
+  const moved = [];
+  const turned = [];
+  for (let i = 0; i < n; i++) {
+    const m = bitsAt(b, MOVED_COLUMNS, i) !== before[i][0] ? 1 : 0;
+    const t = bitsAt(b, TURNED_COLUMNS, i) !== before[i][1] ? 1 : 0;
+    assert.equal(b.moved[i], m, `moved[${i}], ${where}: ${m ? 'x or y changed' : 'x and y kept'}`);
+    assert.equal(b.turned[i], t, `turned[${i}], ${where}: ${t ? 'rotC, rotS or z changed' : 'rotC, rotS and z kept'}`);
+    if (m) moved.push(i);
+    if (t) turned.push(i);
+  }
+  return [moved, turned];
+}
+
+/** Root r at frame f's pose (turnRoots' one root). */
+function placeRoot(w, r, f) {
+  turnRoots(w, f, [r]);
+}
+
+/**
+ * Children on every path of the kernel: 4..7 one on each of roots 0..3 (four consecutive children of four consecutive
+ * parents: whole-vector loads and stores), 8..15 four each on roots 0 and 1 (a fan: the parent spread), 16..19 a chain
+ * under root 2 (a parent in the group: one at a time), 21, 23, 25, 27 on 20, 22, 24, 26 (neither consecutive: lane by
+ * lane), 28 alone (the tail).
+ */
+function marksWorld(w) {
+  for (let k = 0; k < 4; k++) link(w, 4 + k, k, 12 + k, -3, 0.25 * k, 1 + 0.5 * k);
+  for (let k = 0; k < 8; k++) link(w, 8 + k, k >> 2, 20, k * 2, -0.5 + k * 0.1);
+  link(w, 16, 2, 8, 0, 0.3);
+  for (let k = 17; k < 20; k++) link(w, k, k - 1, 6, 1, 0.2 * k);
+  for (let k = 0; k < 4; k++) link(w, 21 + 2 * k, 20 + 2 * k, 5 + k, 2, 0.1 * k);
+  link(w, 28, 3, 7, 7, 1.2);
+}
+const MARK_ROOTS = [0, 1, 2, 3, 20, 22, 24, 26];
+
+for (const wide of [false, true]) {
+  test(`E-698: a child is marked only when the kernel changes its pose, in the group that changed (${wide ? '32' : '16'}-bit ids)`, async () => {
+    const p = await pair(40, { wide, build: marksWorld });
+    const children = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 23, 25, 27, 28];
+    // The first frame places every child: all marked, both groups.
+    let [moved, turned] = composeMarked(p, (w) => turnRoots(w, 0, MARK_ROOTS), 'the first frame');
+    assert.deepEqual(moved, children);
+    assert.deepEqual(turned, children);
+    // Still parents, still local poses: no mark, frame after frame.
+    for (let f = 0; f < 3; f++) {
+      [moved, turned] = composeMarked(p, null, `still frame ${f}`);
+      assert.deepEqual([moved, turned], [[], []], 'nothing changed: nothing marked');
+    }
+    // Root 0 moves (not turned): its pair child and its fan, both groups only where the bits changed (x, y; z kept).
+    [moved, turned] = composeMarked(p, (w) => {
+      w.x[0] += 5;
+    }, 'root 0 moved');
+    assert.deepEqual(moved, [4, 8, 9, 10, 11]);
+    assert.deepEqual(turned, []);
+    // Root 2 turns: the chain under it, the grandchildren too (their parent re-composed in this walk), both groups.
+    [moved, turned] = composeMarked(p, (w) => placeRoot(w, 2, 7), 'root 2 turned');
+    assert.deepEqual(moved, [6, 16, 17, 18, 19]);
+    assert.deepEqual(turned, [6, 16, 17, 18, 19]);
+    // A local offset: moved only; a localRotation: turned only; a localZ: turned only.
+    [moved, turned] = composeMarked(p, (w) => {
+      w.localX[5] += 1;
+      w.localRot[23] += 0.5;
+      w.localZ[28] += 1;
+    }, 'local poses written');
+    assert.deepEqual(moved, [5]);
+    assert.deepEqual(turned, [23, 28]);
+    // The head of the chain offset: it and everything under it moved, nothing turned.
+    [moved, turned] = composeMarked(p, (w) => {
+      w.localY[16] -= 2;
+    }, 'the chain head offset');
+    assert.deepEqual(moved, [16, 17, 18, 19]);
+    assert.deepEqual(turned, []);
+    // Every root moving and turning every frame: every child, both groups (whole words of marks where consecutive).
+    for (let f = 1; f < 4; f++) {
+      [moved, turned] = composeMarked(p, (w) => turnRoots(w, f, MARK_ROOTS), `frame ${f}, every root moving`);
+      assert.deepEqual(moved, children);
+      assert.deepEqual(turned, children);
+    }
+  });
+}
+
+test('E-698: a mark set by another writer stays; a kinematic child is marked turned only for its height', async () => {
+  const p = await pair(16, {
+    build(w) {
+      for (let k = 0; k < 4; k++) link(w, 4 + k, k, 10, 0, 0.5);
+      w.rbActive[5] = 1;
+      w.rbKinematic[5] = 1;
+      w.x[5] = 777;
+    },
+  });
+  composeMarked(p, (w) => turnRoots(w, 0, [0, 1, 2, 3]), 'the first frame');
+  assert.equal(p.wasm.bodied, 1);
+  // Root 1 moves on the ground: its kinematic child keeps Box2D's pose and its height: no mark.
+  let [moved, turned] = composeMarked(p, (w) => {
+    w.x[1] += 3;
+  }, 'the kinematic child\'s parent moved');
+  assert.deepEqual([moved, turned], [[], []]);
+  assert.equal(p.b.x[5], 777, 'Box2D\'s');
+  // Root 1 rises: the child's height changes, turned only.
+  [moved, turned] = composeMarked(p, (w) => {
+    w.z[1] += 2;
+  }, 'the kinematic child\'s parent rose');
+  assert.deepEqual([moved, turned], [[], [5]]);
+  // Marks another writer set since the capture (a pose method on another worker) are never cleared by the walk.
+  p.b.moved[6] = 1;
+  p.b.turned[4] = 1;
+  composeReference(p.js);
+  p.wasm.compose();
+  assert.equal(p.b.moved[6], 1);
+  assert.equal(p.b.turned[4], 1);
 });

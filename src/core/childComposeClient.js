@@ -2,7 +2,8 @@
 // reads and writes Transform's columns where every scene keeps them, the engine block, and walks the child list in the
 // block's childWalk region (childWalkLayout.js), which every logic worker shares; its table there holds the columns' byte
 // offsets, written by each worker with the same values. Without the block, or with one of the columns outside it,
-// nothing walks (ChildLinks says so once).
+// nothing walks (ChildLinks says so once). E-698: the columns include the marks for logic's capture (Transform._poseMoved
+// and _poseTurned), which the kernel sets where it changes a pose: a ChildLinks bound without them does not walk.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { engineWasmUrl } from '../wasm/engine.js';
@@ -91,6 +92,8 @@ function columnTable(links, kernel) {
     localRot: links.localRot,
     z: links.z,
     localZ: links.localZ,
+    moved: links.moved,
+    turned: links.turned,
   };
   const n = links.entityCount;
   const table = new Uint32Array(CHILD_COMPOSE_SLOTS.length);

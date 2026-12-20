@@ -14,6 +14,13 @@
    a multiple of 4 KB apart). A group that is not plain goes one entry at a time, as does the tail. A changed
    localRotation's cos and sin are sincos4f's, four at a time in floats (musl's, in doubles, past SINCOS_F_MAX rad).
 
+   E-698: a child whose pose it changes is marked for logic's capture (src/util/logicCapture.js copies only the marked
+   entities): Transform._poseMoved where x or y changes, _poseTurned where rotC, rotS or z does (E-699's two groups; the
+   rotation is not in the capture), each compared to the bit with the value it replaces, before any store. A mark is a
+   store of 1 where a lane changed, never a read and write of the byte: another logic worker may mark the entity at the
+   same time. A child under a still parent with a still local pose is marked once and then no more; a grandchild is
+   marked whenever its own pose moves, its parent's move included.
+
    Two cases go back to the caller, which is the only one that writes the orphan ring (with Atomics) and the only one
    with the large reduction of an angle: the walk stops at the entry and returns it, and the caller calls it again from
    there. Rare (a parent despawned, a localRotation past 2^20 * pi/2 rad).
@@ -68,6 +75,51 @@ INLINE uint32_t load_u32(const void *at) {
   return v;
 }
 
+INLINE void store_u32(void *at, uint32_t v) {
+  __builtin_memcpy(at, &v, 4);
+}
+
+/* A float's bits: two poses are the same when these are. */
+INLINE uint32_t bits_of(float f) {
+  uint32_t v;
+  __builtin_memcpy(&v, &f, 4);
+  return v;
+}
+
+/* E-698: the marks of the group's lanes that changed, mm (x or y) and tm (rotC, rotS or z), a bit a lane. Four
+   consecutive children all changed in both (every one of a moving parent's): a word of ones into each column. */
+INLINE void mark_lanes(uint8_t *markMoved, uint8_t *markTurned, uint32_t c0, uint32_t c1, uint32_t c2, uint32_t c3,
+                       int cseq, uint32_t mm, uint32_t tm) {
+  if (cseq && (mm & tm) == 15u) {
+    store_u32(markMoved + c0, 0x01010101u);
+    store_u32(markTurned + c0, 0x01010101u);
+    return;
+  }
+  /* Every lane of a group (a moving parent's children, lane by lane): four stores, no test each. */
+  if (mm == 15u) {
+    markMoved[c0] = 1;
+    markMoved[c1] = 1;
+    markMoved[c2] = 1;
+    markMoved[c3] = 1;
+  } else if (mm != 0) {
+    if (mm & 1u) markMoved[c0] = 1;
+    if (mm & 2u) markMoved[c1] = 1;
+    if (mm & 4u) markMoved[c2] = 1;
+    if (mm & 8u) markMoved[c3] = 1;
+  }
+  if (tm == 15u) {
+    markTurned[c0] = 1;
+    markTurned[c1] = 1;
+    markTurned[c2] = 1;
+    markTurned[c3] = 1;
+  } else if (tm != 0) {
+    if (tm & 1u) markTurned[c0] = 1;
+    if (tm & 2u) markTurned[c1] = 1;
+    if (tm & 4u) markTurned[c2] = 1;
+    if (tm & 8u) markTurned[c3] = 1;
+  }
+}
+
 /* The columns, from the table. */
 #define COLUMNS                                                \
   const int32_t *list = PTR(const int32_t, LIST);              \
@@ -91,10 +143,14 @@ INLINE uint32_t load_u32(const void *at) {
   const float *localRot = PTR(const float, LOCAL_ROT);         \
   float *z = PTR(float, Z);                                    \
   const float *localZ = PTR(const float, LOCAL_Z);             \
+  uint8_t *markMoved = PTR(uint8_t, MOVED);                    \
+  uint8_t *markTurned = PTR(uint8_t, TURNED);                  \
   const uint32_t none = t[NONE];                               \
   (void)parent16;                                              \
   (void)parent32;                                              \
-  (void)kind;
+  (void)kind;                                                  \
+  (void)markMoved;                                             \
+  (void)markTurned;
 
 /* Child c's parent, from the column of this width. */
 #define PAR(c) (WIDE ? parent32[c] : (uint32_t)parent16[c])
@@ -178,12 +234,21 @@ INLINE int group(const uint32_t *t, int32_t k, const int WIDE, const int MIXED) 
   const v128_t py = PARENT_F(y);
   const v128_t pr = PARENT_F(rotation);
   const v128_t pz = PARENT_F(z);
-  /* A body-less entry whose localRotation changed since its cos and sin were made (NaN: every frame). */
+  /* E-698: the children's pose the new one replaces. */
+  const v128_t ox = CHILD_F(x);
+  const v128_t oy = CHILD_F(y);
+  const v128_t orc = CHILD_F(rotC);
+  const v128_t ors = CHILD_F(rotS);
+  const v128_t oz = CHILD_F(z);
+  /* A body-less entry whose localRotation changed since its cos and sin were made (NaN: every frame). MIXED: the lanes
+     without a body (only their pose is written, and compared). */
   const v128_t vturn = wasm_v128_load(turn + k);
   v128_t changed = wasm_f32x4_ne(vlr, vturn);
+  v128_t bodyless = wasm_i32x4_splat(-1);
   if (MIXED) {
     const v128_t vkind = wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(kind + k)));
-    changed = wasm_v128_and(changed, wasm_i32x4_eq(vkind, wasm_i32x4_splat(0)));
+    bodyless = wasm_i32x4_eq(vkind, wasm_i32x4_splat(0));
+    changed = wasm_v128_and(changed, bodyless);
   }
   const int turned = wasm_v128_any_true(changed);
   if (turned) {
@@ -203,6 +268,11 @@ INLINE int group(const uint32_t *t, int32_t k, const int WIDE, const int MIXED) 
   vr = wasm_v128_bitselect(wasm_f32x4_sub(vr, wasm_f32x4_splat(TWO_PI_F)), vr, wasm_f32x4_gt(vr, wasm_f32x4_splat(PI_F)));
   vr = wasm_v128_bitselect(wasm_f32x4_add(vr, wasm_f32x4_splat(TWO_PI_F)), vr, wasm_f32x4_le(vr, wasm_f32x4_splat(-PI_F)));
   const v128_t vz = wasm_f32x4_add(pz, lz);
+  /* E-698: the lanes whose bits changed, a bit a lane: x or y (moved), rotC, rotS (without a body) or z (turned). */
+  const uint32_t mm = (uint32_t)wasm_i32x4_bitmask(
+      wasm_v128_and(wasm_v128_or(wasm_i32x4_ne(vx, ox), wasm_i32x4_ne(vy, oy)), bodyless));
+  const uint32_t tm = (uint32_t)wasm_i32x4_bitmask(wasm_v128_or(
+      wasm_v128_and(wasm_v128_or(wasm_i32x4_ne(vrc, orc), wasm_i32x4_ne(vrs, ors)), bodyless), wasm_i32x4_ne(vz, oz)));
   if (turned) {
     wasm_v128_store(turn + k, wasm_v128_bitselect(vlr, vturn, changed));
     wasm_v128_store(cosT + k, vlc);
@@ -221,6 +291,7 @@ INLINE int group(const uint32_t *t, int32_t k, const int WIDE, const int MIXED) 
     STORE_LANE(2, c2)
     STORE_LANE(3, c3)
   }
+  if ((mm | tm) != 0) mark_lanes(markMoved, markTurned, c0, c1, c2, c3, cseq, mm, tm);
   return 1;
 }
 
@@ -239,8 +310,11 @@ INLINE int one(const uint32_t *t, int32_t k, const int WIDE, const int MIXED) {
   /* Not active in the same life: still spawning, or its despawn is under way. */
   if (active[p] != 1) return 0;
   const float zc = z[p] + localZ[c];
+  /* E-698: a height whose bits changed (non-zero) marks the child turned. */
+  const uint32_t zChanged = bits_of(zc) ^ bits_of(z[c]);
   if (MIXED && kind[k] != 0) {
     z[c] = zc;
+    if (zChanged != 0) markTurned[c] = 1;
     return 0;
   }
   /* Every load, then every store. */
@@ -251,6 +325,11 @@ INLINE int one(const uint32_t *t, int32_t k, const int WIDE, const int MIXED) {
   const float ly = localY[c];
   const float px = x[p];
   const float py = y[p];
+  /* E-698: the pose the new one replaces. */
+  const uint32_t ox = bits_of(x[c]);
+  const uint32_t oy = bits_of(y[c]);
+  const uint32_t orc = bits_of(rotC[c]);
+  const uint32_t ors = bits_of(rotS[c]);
   float r = rotation[p] + lr;
   float lc = cosT[k];
   float ls = sinT[k];
@@ -272,12 +351,18 @@ INLINE int one(const uint32_t *t, int32_t k, const int WIDE, const int MIXED) {
   }
   if (r > PI_F) r -= TWO_PI_F;
   if (r <= -PI_F) r += TWO_PI_F;
-  x[c] = px + pc * lx - ps * ly;
-  y[c] = py + ps * lx + pc * ly;
-  rotC[c] = pc * lc - ps * ls;
-  rotS[c] = ps * lc + pc * ls;
+  const float nx = px + pc * lx - ps * ly;
+  const float ny = py + ps * lx + pc * ly;
+  const float nrc = pc * lc - ps * ls;
+  const float nrs = ps * lc + pc * ls;
+  x[c] = nx;
+  y[c] = ny;
+  rotC[c] = nrc;
+  rotS[c] = nrs;
   rotation[c] = r;
   z[c] = zc;
+  if (((bits_of(nx) ^ ox) | (bits_of(ny) ^ oy)) != 0) markMoved[c] = 1;
+  if (((bits_of(nrc) ^ orc) | (bits_of(nrs) ^ ors) | zChanged) != 0) markTurned[c] = 1;
   return 0;
 }
 

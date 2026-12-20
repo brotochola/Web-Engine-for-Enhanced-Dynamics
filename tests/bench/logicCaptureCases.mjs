@@ -36,8 +36,9 @@ export const MOTIONS = ['move', 'turn', 'both'];
  * entities after them), in the published child list with a local pose each, as parentStressScene links them: a tree
  * whose capture takes the children (bindCaptureChildren) copies the local pose of each child under a body.
  * opts.childMarks (E-698): every child marked moved and turned before every capture, as ChildLinks.compose marked them
- * after its walk (markChildren: a byte each, both groups, over the child list), whether or not its pose changed; the
- * marks are bound without opts.moved too (no movers then).
+ * after its walk before E-698 (markChildren: a byte each, both groups, over the child list), whether or not its pose
+ * changed (since E-698 the walk marks a child only when its pose changes); the marks are bound without opts.moved
+ * too (no movers then).
  * opts.localWrites (N-714): a local pose is written before every capture (the word LINK_LOCAL_WRITES set, as
  * Transform's local setters set it), so a tree that copies the children's local poses only after such a write copies
  * them at every capture; without it, only in the first captures (the spawn's writes). A tree without the word: no-op.
@@ -244,7 +245,7 @@ export function captureOnce(s) {
       }
     }
   }
-  // E-698: every child marked, both groups, as ChildLinks.compose's markChildren marked them after the walk.
+  // E-698: every child marked, both groups, as ChildLinks.compose's markChildren marked them after the walk before E-698.
   const childMarks = s.childMarks;
   for (let k = 0; k < childMarks.length; k++) {
     const c = childMarks[k];
