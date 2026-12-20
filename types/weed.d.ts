@@ -4782,6 +4782,9 @@ export declare class Keyboard {
 
 export declare class Transform extends Component {
   // E-533: the setters by index (the entity's setters call these): the pose and, on a body, its SET_TRANSFORM.
+  // E-692: the pose (x, y, z, rotation, rotC, rotS) is written only with these methods or the entity's setters, which
+  // tell the engine the entity moved: the frame drawn copies only those. Its columns are read-only here; a value
+  // written into one by index is seen by logic but not drawn.
   static setX(index: number, x: number): void;
   static setY(index: number, y: number): void;
   static setPosition(index: number, x: number, y: number): void;
@@ -4789,6 +4792,8 @@ export declare class Transform extends Component {
   static setZ(index: number, z: number): void;
   static setRotation(index: number, radians: number): void;
   static setRotationCS(index: number, c: number, s: number): void;
+  /** Move entity `index` by (dx, dy) px: its x and y plus the offsets, as `setPosition` writes them. */
+  static moveBy(index: number, dx: number, dy: number): void;
   static setParent(index: number, parent: GameObject | number | null): void;
   /** SoA only — pose lives on Box2D HEAP via `bindBox2dHotFields`. */
   static readonly ARRAY_SCHEMA: {
@@ -4818,17 +4823,17 @@ export declare class Transform extends Component {
    * DX-WORLD3D: each entity's height above the floor, px, positive up. A root's is the game's; a child's is its parent's
    * z plus its localZ, which logic composes at the end of its frame (no rotation term).
    */
-  static z: Float32Array;
+  static readonly z: Readonly<Float32Array>;
   /** Each child's height over its parent, px. */
   static localZ: Float32Array;
-  /** HEAP-bound after `box2dReady`. */
-  static x: Float32Array;
-  static y: Float32Array;
-  /** Scratch / legacy radians channel (unused by physics export). Prefer rotC/rotS. */
-  static rotation: Float32Array;
-  /** Cos/sin of body angle (`b2Rot`); SoA truth for facing. */
-  static rotC: Float32Array;
-  static rotS: Float32Array;
+  /** HEAP-bound after `box2dReady`. Read-only: written with setX, setY, setPosition, moveBy. */
+  static readonly x: Readonly<Float32Array>;
+  static readonly y: Readonly<Float32Array>;
+  /** Radians (physics writes rotC/rotS; this is their angle). Read-only: written with setRotation. Prefer rotC/rotS. */
+  static readonly rotation: Readonly<Float32Array>;
+  /** Cos/sin of body angle (`b2Rot`); SoA truth for facing. Read-only: written with setRotation, setRotationCS. */
+  static readonly rotC: Readonly<Float32Array>;
+  static readonly rotS: Readonly<Float32Array>;
   /**
    * DX-PARENT / DX-PARENTTREE: the entity this one follows, as its index (`GameObject.get(index)` gives the entity), or
    * null. Set an entity or its index to link it where it is: its local offset is taken from the two poses, and from then

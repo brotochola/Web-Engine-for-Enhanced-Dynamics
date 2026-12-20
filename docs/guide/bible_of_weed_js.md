@@ -438,7 +438,7 @@ class Leaf extends GameObject {
     this.setSprite('leaf'); // spawn makes the instance it returns: a method here costs nothing more
   }
   static tickAll(list, count, dtRatio) {
-    for (let k = 0; k < count; k++) Transform.y[list[k]] += 1.5 * dtRatio;
+    for (let k = 0; k < count; k++) Transform.moveBy(list[k], 0, 1.5 * dtRatio);
   }
   static onScreenExit(i) {
     this.despawn(i); // `this` is the class: Leaf.despawn(i)
@@ -515,6 +515,8 @@ class Walker extends GameObject {
 
 What makes an instance on the ECS way: nothing it calls. `spawnIndex` sets the entity up by index (the config's engine keys through the component statics, a static `onSpawned(i, config)` for the rest; a class whose `onSpawned` is a method gets the instance that method runs on), FSM states get the index, every entity method has its component's static by index (`SpriteRenderer.setAlpha(i, a)`, `Collider.setRadius(i, r)`, `RigidBody.setVelocity(i, vx, vy)`, `Transform.setPosition(i, x, y)`, `AdobeAnimComponent.play(i, clip)`, `MeshRenderer.setTint(i, c)`) or GameObject's (`GameObject.setLayer(i, name)`, `GameObject.addDecoration(i, ...)`), a decoration's setters take its pool id (`Decoration.setAlpha(id, a)`), and `GameObject.get(i)` makes the instance where code asks for it. The statics and the methods do the same work and write the same columns, and the class of entity `i` comes from its type, so a static needs no instance to know which renderers or body the entity has. A decoration's pool id is a raw slot: `Decoration.setAlpha(id, a)` writes whatever decoration the slot holds now, where a facade kept from `Decoration.get(id)` stops writing once its decoration despawns.
 
+The pose is the exception: an entity's x, y, z, rotation, rotC and rotS are read straight from Transform's columns (`Transform.x[i]`) and written only with Transform's methods (`Transform.setPosition(i, x, y)`, `setX`, `setY`, `setZ`, `setRotation`, `setRotationCS`, `Transform.moveBy(i, dx, dy)`) or the entity's setters (`entity.x = v`, `entity.setPosition(x, y)`). They tell the engine the entity moved, and the frame that is drawn copies only the entities that moved, so a still world costs nothing to draw from. A pose written into a column by index (`Transform.x[i] += 1`) is seen by the game's logic but not drawn: the types declare the columns read-only, and the debug build warns once per class that does it. Every other column (alpha, scale, velocity, frame) is written by index as before.
+
 ```javascript
 const { Scene, GameObject, SpriteRenderer, Collider, CollisionListener, Transform, Decoration, Time } = WEED;
 
@@ -555,7 +557,7 @@ class Player extends GameObject {
 
 ### State machines (`FSM`)
 
-An `FSM` is a component: its columns hold each entity's state, its time in that state and the state it asked to go to. Its states are classes of statics (`FSMState`): `onEnter(i, fromState)`, `onExit(i, toState)` and `onUpdate(i, dt, timeInState)`, with `i` the entity's index, `timeInState` in whole milliseconds and `this` the state class (`this.fsm` its FSM, so two FSMs do not share a state class: the second one takes a `class extends` of it). A state gets no instance: it reads and writes the entity's components by `i` (`Transform.x[i]`, `RigidBody.ax[i]`), and one that wants the instance asks `GameObject.get(i)`. So FSMs make no instance, whether their type is written as objects or ECS-style. A state asks for another with `this.fsm.changeState(i, this.fsm.states.NAME)`; the change happens at the start of that entity's next tick, which calls the old state's `onExit`, then the new one's `onEnter`, then its `onUpdate`. A spawn puts each FSM in its `initial` state and calls that state's `onEnter`.
+An `FSM` is a component: its columns hold each entity's state, its time in that state and the state it asked to go to. Its states are classes of statics (`FSMState`): `onEnter(i, fromState)`, `onExit(i, toState)` and `onUpdate(i, dt, timeInState)`, with `i` the entity's index, `timeInState` in whole milliseconds and `this` the state class (`this.fsm` its FSM, so two FSMs do not share a state class: the second one takes a `class extends` of it). A state gets no instance: it reads and writes the entity's components by `i` (`Transform.x[i]` to read, `RigidBody.ax[i]`; the pose is written with Transform's methods, `Transform.moveBy(i, dx, dy)`), and one that wants the instance asks `GameObject.get(i)`. So FSMs make no instance, whether their type is written as objects or ECS-style. A state asks for another with `this.fsm.changeState(i, this.fsm.states.NAME)`; the change happens at the start of that entity's next tick, which calls the old state's `onExit`, then the new one's `onEnter`, then its `onUpdate`. A spawn puts each FSM in its `initial` state and calls that state's `onEnter`.
 
 A type that lists FSMs and has no `tick()` (and no `static tickAll`) needs nothing more: the logic workers tick its FSMs each frame through `FSM.tickAll`, entity by entity, and an entity's FSMs in its components order. A type with more to do runs them itself, from `tick()` with `this.guardFSM.tick(dtRatio)`, or from its `static tickAll` with `FSM.tickAll(list, count, dtRatio, this)` (`GuardFSM.tickAll(…)` ticks that FSM alone). The calls are the same either way. Without a `tick()`, the type ticks as a `tickAll` type does (see Performance Notes): after the types with `tick()`, at its `tickInterval` with `logic.staggeredUpdates` (time in state counts the interval's frames), and its screen hooks run after the ticks.
 
@@ -571,7 +573,7 @@ class Resting extends FSMState {
 
 class Walking extends FSMState {
   static onUpdate(i, dt, timeInState) {
-    Transform.x[i] += 2 * dt;
+    Transform.moveBy(i, 2 * dt, 0);
     if (timeInState > 3000) this.fsm.changeState(i, this.fsm.states.RESTING);
   }
 }
