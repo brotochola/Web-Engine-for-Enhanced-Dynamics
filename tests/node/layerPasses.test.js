@@ -15,6 +15,7 @@ import { LAYER_KIND } from '../../src/util/configDefaults.js';
 
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { wgslResources } from '../helpers/wgslRun.mjs';
 
 const BUILT_IN = { decals: { zIndex: 1 }, castedShadows: { zIndex: 2 }, entities: { zIndex: 3 }, lighting: { zIndex: 4 } };
 const GLSL = (body) => 'precision mediump float;\nvarying vec2 vTextureCoord;\nuniform sampler2D uTexture;\n' + body;
@@ -83,11 +84,12 @@ test('every pass\'s shader is checked against the backend', async () => {
 });
 
 test('the WGSL prelude and program bind uSource after uScene and before the G-buffer', () => {
+  // N-699: the bindings as the WGSL declares them (wgsl_reflect), "group:binding".
+  const at = (prelude, names) => Object.fromEntries(names.map((n) => [n, wgslResources(prelude)[n]?.at]));
   const s = buildLookPrelude(null, null, { scene: true, source: true, gbuf: true });
-  assert.match(s, /@binding\(3\) var uScene/);
-  assert.match(s, /@binding\(4\) var uSource: texture_2d<f32>/);
-  assert.match(s, /@binding\(5\) var uGbufFace/);
-  assert.match(buildLookPrelude(null, null, { source: true }), /@binding\(3\) var uSource/);
+  assert.deepEqual(at(s, ['uScene', 'uSource', 'uGbufFace']), { uScene: '2:3', uSource: '2:4', uGbufFace: '2:5' });
+  assert.equal(wgslResources(s).uSource.type, 'texture_2d<f32>');
+  assert.deepEqual(at(buildLookPrelude(null, null, { source: true }), ['uSource']), { uSource: '2:3' });
   const GpuProgram = { from: (o) => o };
   const p = lookGpuProgram(GpuProgram, 'fn mainFrag() {}', 'look', 'fn mainVert() {}', { source: true });
   assert.equal(p.layout[2].uSource, 3);

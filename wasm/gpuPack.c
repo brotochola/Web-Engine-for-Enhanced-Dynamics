@@ -327,7 +327,8 @@ INLINE void keyed_send_marked(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t 
    texture: a key has one row of statics a frame. E-361: `heldTex`, the held texture words (0: in the held words).
    DX-ONEPATH: with `extra` (0: none), extra[0] says whether the instance stream changed: whether a row word or a slot
    this pack wrote differs from what its place held (the pack before's, which the renderer uploaded: it compares the old
-   word as it writes the new one, the line in its cache either way). extra[1] and extra[2] are the least and the greatest key sent as an update or a texture update
+   word as it writes the new one, the line in its cache either way; E-686: the plain blocks past the first that differs
+   are not compared, the answer known). extra[1] and extra[2] are the least and the greatest key sent as an update or a texture update
    (0xffffffff and 0: none), the range a dense rewrite of the statics covers. extra[4] (in) is the records the frame may
    list, updates and texture updates together: past them a send goes into the held words alone (a texture word into the
    held texture words at once), extra[3] counts those, and the caller rewrites the frame's statics densely (which it does
@@ -346,15 +347,42 @@ INLINE void keyed_send_marked(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t 
    or past keyBase) or marked (KEY_CHANGED), as its loop writes them: each one's row word and its slot (its key as a
    float), the bits that differ from the ones their places held ORed into *diff. Such a row's block, and the last rows
    (fewer than four), are the loop's, a row at a time: returns where it stopped. bunnyMark's frame is every row here; the
-   loop took 32 instructions a row. Two loops, with the index list and without (never a branch between them in a loop). */
+   loop took 32 instructions a row. Two loops, with the index list and without (never a branch between them in a loop).
+   E-PACKSTILL: while nothing differs yet (*diff 0), a block whose words its places hold already is not written: a still
+   frame's stream (bunnyMark's, every frame of a still camera) leaves those lines clean. From the first block that
+   differs on, every block is written, in a loop of its own (a moving stream's blocks differ here and there: a test a
+   block there cost the pack 75-100 %). E-686: that loop runs only with *diff set (by that block, or by a row before
+   this call), so it reads nothing its places held: it stores, as a frame whose stream moves needs (the old words were
+   read only to say what *diff says already). The memory and *diff end as a loop that compares every block leaves them. */
 _Static_assert(SLOT_FLOATS == 1, "plain_quads writes a slot a row");
 INLINE uint32_t plain_quads(uint32_t k, uint32_t n, const uint32_t *idx, const uint32_t *key, uint32_t keyBase,
                             uint32_t *rows, uint32_t *slotBits, uint32_t *diff) {
   const v128_t base = wasm_i32x4_splat((int32_t)keyBase);
   const v128_t strip = wasm_i32x4_splat((int32_t)~KEY_FLAGS);
   const v128_t mark = wasm_i32x4_splat((int32_t)KEY_CHANGED);
-  v128_t d = wasm_i32x4_splat(0);
   if (idx) {
+    if (*diff == 0u) {
+      for (; k + 4u <= n; k += 4u) {
+        const v128_t at = wasm_v128_load(idx + k);
+        v128_t raw = wasm_v128_load32_zero(key + wasm_u32x4_extract_lane(at, 0));
+        raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 1), raw, 1);
+        raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 2), raw, 2);
+        raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 3), raw, 3);
+        const v128_t s = wasm_v128_and(raw, strip);
+        if (wasm_v128_any_true(wasm_v128_or(wasm_u32x4_ge(s, base), wasm_v128_and(raw, mark)))) break;
+        const v128_t fs = wasm_f32x4_convert_u32x4(s);
+        if (!wasm_v128_any_true(wasm_v128_or(wasm_v128_xor(wasm_v128_load(rows + k), at),
+                                             wasm_v128_xor(wasm_v128_load(slotBits + k), fs)))) continue;
+        wasm_v128_store(rows + k, at);
+        wasm_v128_store(slotBits + k, fs);
+        *diff = 1u;
+        k += 4u;
+        break;
+      }
+      /* Every block held already, or one that is not plain: the caller goes on from k. */
+      if (*diff == 0u) return k;
+    }
+    /* *diff is set: every block is stored, none compared. */
     for (; k + 4u <= n; k += 4u) {
       const v128_t at = wasm_v128_load(idx + k);
       v128_t raw = wasm_v128_load32_zero(key + wasm_u32x4_extract_lane(at, 0));
@@ -363,27 +391,37 @@ INLINE uint32_t plain_quads(uint32_t k, uint32_t n, const uint32_t *idx, const u
       raw = wasm_v128_load32_lane(key + wasm_u32x4_extract_lane(at, 3), raw, 3);
       const v128_t s = wasm_v128_and(raw, strip);
       if (wasm_v128_any_true(wasm_v128_or(wasm_u32x4_ge(s, base), wasm_v128_and(raw, mark)))) break;
-      const v128_t fs = wasm_f32x4_convert_u32x4(s);
-      d = wasm_v128_or(d, wasm_v128_or(wasm_v128_xor(wasm_v128_load(rows + k), at),
-                                       wasm_v128_xor(wasm_v128_load(slotBits + k), fs)));
       wasm_v128_store(rows + k, at);
-      wasm_v128_store(slotBits + k, fs);
+      wasm_v128_store(slotBits + k, wasm_f32x4_convert_u32x4(s));
     }
   } else {
     const v128_t four = wasm_i32x4_splat(4);
     v128_t at = wasm_i32x4_make((int32_t)k, (int32_t)k + 1, (int32_t)k + 2, (int32_t)k + 3);
+    if (*diff == 0u) {
+      for (; k + 4u <= n; k += 4u, at = wasm_i32x4_add(at, four)) {
+        const v128_t raw = wasm_v128_load(key + k);
+        const v128_t s = wasm_v128_and(raw, strip);
+        if (wasm_v128_any_true(wasm_v128_or(wasm_u32x4_ge(s, base), wasm_v128_and(raw, mark)))) break;
+        const v128_t fs = wasm_f32x4_convert_u32x4(s);
+        if (!wasm_v128_any_true(wasm_v128_or(wasm_v128_xor(wasm_v128_load(rows + k), at),
+                                             wasm_v128_xor(wasm_v128_load(slotBits + k), fs)))) continue;
+        wasm_v128_store(rows + k, at);
+        wasm_v128_store(slotBits + k, fs);
+        *diff = 1u;
+        k += 4u;
+        at = wasm_i32x4_add(at, four);
+        break;
+      }
+      if (*diff == 0u) return k;
+    }
     for (; k + 4u <= n; k += 4u, at = wasm_i32x4_add(at, four)) {
       const v128_t raw = wasm_v128_load(key + k);
       const v128_t s = wasm_v128_and(raw, strip);
       if (wasm_v128_any_true(wasm_v128_or(wasm_u32x4_ge(s, base), wasm_v128_and(raw, mark)))) break;
-      const v128_t fs = wasm_f32x4_convert_u32x4(s);
-      d = wasm_v128_or(d, wasm_v128_or(wasm_v128_xor(wasm_v128_load(rows + k), at),
-                                       wasm_v128_xor(wasm_v128_load(slotBits + k), fs)));
       wasm_v128_store(rows + k, at);
-      wasm_v128_store(slotBits + k, fs);
+      wasm_v128_store(slotBits + k, wasm_f32x4_convert_u32x4(s));
     }
   }
-  *diff |= (uint32_t)wasm_v128_any_true(d);
   return k;
 }
 

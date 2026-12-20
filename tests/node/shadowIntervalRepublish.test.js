@@ -344,11 +344,11 @@ test('a frame whose keyed caster scan declines keeps last frame\'s shadows, said
 test('the GPU pack\'s view of the main queue carries its keys', async () => {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const key = new Uint32Array(4);
-  const q = pre._gpuSoAFromViews({ count: new Int32Array([3]), key, shadowH: new Float32Array(4), type: new Uint8Array(4) });
+  const q = pre._spritePack._gpuSoAFromViews({ count: new Int32Array([3]), key, shadowH: new Float32Array(4), type: new Uint8Array(4) });
   assert.equal(q.count, 3);
   assert.equal(q.key, key);
   pre.renderQueueKey = key;
-  assert.equal(pre._gpuSoAFromBound().key, key);
+  assert.equal(pre._spritePack._gpuSoAFromBound().key, key);
 });
 
 // DX-ONEPATH 4b: until Pixi's shadow maps register the keyed casters (LIVE 0: at load, before the workers start, so no

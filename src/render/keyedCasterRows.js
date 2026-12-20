@@ -79,6 +79,24 @@ export class KeyedCasterRows {
     // LW-7: one up each time a larger piece array replaced the one both piece ring buffers send (_ensurePieceRows): the
     // rows an earlier commit left in a ring buffer's GPU copy are gone then, and a draw of them again must not read it.
     this.generation = 0;
+    /** Whether destroy let go of the rows' GPU resources. */
+    this.destroyed = false;
+  }
+
+  /**
+   * N-703: the rows let go of where they go (the shadow maps' casters made again, the scene's end), once: each ring slot's
+   * geometries with every buffer they hold (the ring's, the quad's and the index's they made from arrays: a ring buffer
+   * two geometries share may be destroyed twice), the piece rows' alike. What it was given stays (the atlas, the LUT).
+   */
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    const slots = this._geometries === null ? this._pieceGeometries : [...this._geometries, ...this._pieceGeometries];
+    for (let r = 0; r < slots.length; r++) {
+      for (let g = 0; g < slots[r].length; g++) slots[r][g].destroy(true);
+    }
+    for (let r = 0; r < this._buffers.length; r++) this._buffers[r].destroy();
+    for (let r = 0; r < this._pieceBuffers.length; r++) this._pieceBuffers[r].destroy();
   }
 
   /** The atlas the maps' programs sample: for the programs made after (the ones made keep the source they took). */

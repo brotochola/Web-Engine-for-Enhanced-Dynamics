@@ -166,15 +166,15 @@ function frame(w, between) {
     w.collectRenderable(0, E);
     between();
     w._collectEntityGlow(Transform.x, Transform.y, 1, 0, 0, 0, 1000, 0, 1000);
-    w._writeParentPoses();
-    w._writeLightPoses();
+    w._poseLists.writeParentPoses();
+    w._poseLists.writeLightPoses();
     w.buildRenderQueue(1000 / 60);
   } finally {
     Query.queryActiveEntities = lights;
     DecorationPool._attachedDecorationCount = counts;
   }
-  const list = w._parentPoseLists[w._queueBuf];
-  const lightList = w._lightPoseLists[w._queueBuf];
+  const list = w._poseLists._parentPoseLists[w._queueBuf];
+  const lightList = w._poseLists._lightPoseLists[w._queueBuf];
   assert.deepEqual(Array.from(lightList.entity.subarray(0, lightList.count[0])), [E], 'the light, listed');
   assert.equal(w.renderQueueCount[0], 2, 'the sprite and its halo');
   assert.deepEqual([w.renderQueueType[0], w.renderQueueType[1]], [0, 3]);
@@ -231,14 +231,14 @@ test('N-701: a light the drawn frame has not got (spawned since logic captured t
     w._renderableCount = 0;
     w._bindCollectPoses();
     w._collectEntityGlow(Transform.x, Transform.y, 1, 0, 0, 0, 1000, 0, 1000);
-    w._writeLightPoses();
+    w._poseLists.writeLightPoses();
   } finally {
     Query.queryActiveEntities = lights;
     Transform.active = live;
   }
   assert.equal(LightEmitter.active[E], 1);
   assert.equal(w._renderableCount, 0, 'no halo');
-  assert.equal(w._lightPoseLists[w._queueBuf].count[0], 0, 'no pool pose');
+  assert.equal(w._poseLists._lightPoseLists[w._queueBuf].count[0], 0, 'no pool pose');
 });
 
 test('N-687: a light\'s pose for its pool is where its entity\'s sprite was collected, though logic moved it since', async () => {

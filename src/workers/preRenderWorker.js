@@ -4,8 +4,6 @@
 
 import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
-import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
-import { DecorationPool } from '../core/decorationPool.js';
 import { Transform as TransformImport, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_DRAW_FRAME, LINK_LIVES_ENDED } from '../components/transform.js';
 import { entityIdNone } from '../util/entityIdWidth.js';
 import { RigidBody as RigidBodyImport } from '../components/rigidBody.js';
@@ -15,7 +13,6 @@ import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRend
 import { AdobeAnimComponent as AdobeAnimComponentImport } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent as LpcAnimComponentImport } from '../components/lpcAnimComponent.js';
 import { ShadowCaster as ShadowCasterImport } from '../components/shadowCaster.js';
-import { MeshRenderer } from '../components/meshRenderer.js';
 import { FlashComponent as FlashComponentImport } from '../components/flashComponent.js';
 import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
@@ -39,14 +36,14 @@ import {
     DECORATION_Y_SORT_SCALE,
     ENTITY_GLOW_SORT_BIAS,
 } from '../util/configDefaults.js';
-import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_SPRITES_PRERENDER } from '../render/rendererBackend.js';
+import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER } from '../render/rendererBackend.js';
 import { Layer } from '../core/layer.js';
 import {
     QUEUE_LIGHT, RENDER_QUEUE_SYNC_BEGUN, RENDER_QUEUE_SYNC_INTS,
     createViews as createRenderQueueViews, createRenderQueueCameraViews,
 } from '../render/renderQueueLayout.js';
-import { bindGpuPack, packKeyedAllByRowWasm } from '../render/gpuPackClient.js';
-import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
+import { bindGpuPack } from '../render/gpuPackClient.js';
+import { bindPainterRadix } from '../render/painterRadixClient.js';
 import { keyedCastersLive } from '../render/shadowPack.js';
 import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeRootColumns } from './preRenderCollectClient.js';
 import {
@@ -78,27 +75,14 @@ import {
 } from './preRenderEmitClient.js';
 import { pieceClipBases } from '../render/pieceClipTable.js';
 import { ANIM_CLIP_MAX } from '../render/animRecord.js';
-import {
-    GPU_SPACE_WORLD,
-    GPU_FLAG_SORTED,
-    GPU_FLAG_GBUF,
-    GPU_FLAG_KEYED,
-    GPU_FLAG_KEYED_DECLINED,
-    GPU_FLAG_GBUF_STATICS,
-    GPU_GBUF_FLOATS,
-    createGpuQueueViews,
-    clearGpuQueueHeader,
-    writeGpuQueueHeader,
-    makePackContext,
-} from '../render/gpuQueueLayout.js';
-import { packSpriteLayer } from '../render/packSpriteLayer.js';
+import { createGpuQueueViews } from '../render/gpuQueueLayout.js';
+import { GpuSpritePack } from './preRender/gpuSpritePack.js';
+import { DrawnPoseLists } from './preRender/drawnPoseLists.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
 import { LiquidFun } from '../core/liquidFun.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
-import { bindMeshPoseList, MESH_POSE_FLOATS, writeMeshPoseList } from '../util/meshPoseList.js';
-import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
 import {
@@ -130,7 +114,6 @@ const PERSIST_REST = 60;
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
 // at run time. See HOW_WE_MEASURE, "Imports in hot code".
-const DecorationComponent = DecorationComponentImport;
 const Transform = TransformImport;
 const RigidBody = RigidBodyImport;
 const Collider = ColliderImport;
@@ -153,7 +136,6 @@ const EMPTY_U16 = new Uint16Array(0);
 const EMPTY_U32 = new Uint32Array(0);
 const EMPTY_I32 = new Int32Array(0);
 const EMPTY_F64 = new Float64Array(0);
-const EMPTY_I16 = new Int16Array(0);
 
 /**
  * E-07. Kinds of animation-row source, as numeric tags.
@@ -185,15 +167,11 @@ function formatAnimLabel(kind, animIdx) {
 
 /** Composite depth sort: worldY * scale + innerZ (entities, decorations, bullets) */
 const Y_SORT_K = DECORATION_Y_SORT_SCALE;
-const INF = Infinity;
 // The sort key of the renderable being collected (E-86). collectRenderable and _writeRenderable are
 // too big for TurboFan to inline into the collect loops, and the key passed as an argument was a
 // heap number per visible bullet and glow. Callers write it here first.
 // Sprites (types 0 and 6) need none: _writeRenderable stores their drawn Y.
 const COLLECT_Y = new Float64Array(1);
-// N-110: the key a decoration's parent sorts at, from _storeAttachedParentKey (a store, not a returned double, which a
-// call TurboFan does not inline boxes); N-450: [1] its sort line, unrounded, outside its zIndex band.
-const PARENT_SORT_KEY = new Float64Array(2);
 /**
  * PreRenderWorker - Handles all visual pre-calculations before rendering
  *
@@ -325,22 +303,12 @@ class PreRenderWorker extends AbstractWorker {
         // until it has, the other rows need not write zeros there (repeat, tile mode, offsets, muls).
         this._tiledTileColumns = new Set();
         this.renderQueueType = EMPTY_U8;
-        /** The instanced-row pack kernel (E-76 W9), bound when the queues live in the render-queue memory. */
-        this._gpuPackWasm = null;
-        // DX-ONEPATH step 3: a keyed frame the kernel declined (_writePackedSprites): no rows, said once.
-        this._packKeyedDeclined = false;
-        this._keyedDeclineWarned = false;
-        /** The main queue's painter state (painterRadixClient's wasmPainterState), when pre-render sorts it. */
-        this._gpuPainter = null;
-        /** The painter sort kernel (W10) on pre-render's painter regions of the render-queue memory, when laid out. */
-        this._gpuPainterWasm = null;
+        /** F11: the GPU queue's sprites, packed by pre-render (src/workers/preRender/gpuSpritePack.js). */
+        this._spritePack = new GpuSpritePack(this);
         /** The emit kernel (E-112), bound when the emit's columns live in the render-queue memory. */
         this._emitWasm = null;
         /** E-177: the scene keys its main queue's frames (the resync header laid out): the emit writes the key column. */
         this._keyedFrames = false;
-        // DX-GBUF (plan §6.4): the sprite rows' G-buffer words go with the GPU queue (gbufWord.js): a lit scene whose Pixi
-        // worker runs the G-buffer pass (faces, a sheet with maps, a shadow map).
-        this._gbufOn = false;
         /** E-177: the keyed frames' resync header (wasmMemoryMap.js PIXI_KEYED_HEADER), empty without them. */
         this._keyedHeader = EMPTY_U32;
         /**
@@ -378,22 +346,6 @@ class PreRenderWorker extends AbstractWorker {
         /** DX-ONEPATH step 2: the frames in a row the piece roots were held back (_pieceRootsGate), and whether it was said. */
         this._piecesHeldFrames = 0;
         this._piecesHeldWarned = false;
-        /**
-         * DX-ONEPATH step 1(c): pre-render runs the keyed pack (preRender.packGpuSprites 'preRender' with keyed frames,
-         * the GPU queue's caps.keyedPack), with these terms (gpuPackClient.packKeyedAllByRowWasm's `keyed`, made in
-         * initialize); whether this frame's sprites went keyed, their updates and texture updates, and where their G-buffer
-         * words went (the instances', or the slots' statics); whether the frame's sprites go in the painter's order (the
-         * words' zIndex bands), and whether a piece root left out was warned.
-         */
-        this._keyedPackOn = false;
-        this._keyedPackSpec = null;
-        this._packKeyedUsed = false;
-        this._packKeyedUpdates = 0;
-        this._packKeyedTexUpdates = 0;
-        this._packKeyedGbuf = false;
-        this._packKeyedGbufStatics = false;
-        this._packOrdered = false;
-        this._keyedPiecesDroppedWarned = false;
         /** The sprite collect kernel (W4b), bound when a scene without physics keeps Transform in that memory. */
         this._collectWasm = null;
         /**
@@ -407,33 +359,11 @@ class PreRenderWorker extends AbstractWorker {
         this._land = new Float64Array(4);
         // Whether this frame's sprite walk wrote the collect kernel's table, which the piece roots' walk goes on with.
         this._collectTableWritten = false;
-        /** N-138: per queue buffer, the poses of the sprites whose entity has a mesh (empty when no class has both). */
-        this._meshPoseLists = [];
-        /** N-687: per queue buffer, the poses the lights were drawn at, for their pools (empty without lighting). */
-        this._lightPoseLists = [];
         /**
-         * DX-GPUDECO (design 3): per queue buffer, the poses its parents (the entities with an attached decoration) were
-         * drawn at, for the parents near the view (parentPoseList.js; empty when no entity can hold one). The parents, in
-         * entity order, are listed again when the pool's parents epoch moves (_listParents), from the attachment counts
-         * (a byte an entity, and the same bytes as words). The frame's cull box in world px and the lift a px of height
-         * (_parentsView), the columns the writer reads (an absent component's active column all zeros), and whether this
-         * frame's list is the one its buffer held (the keyed header's SAME).
+         * F11: the poses Pixi draws a mesh, a light's pool and an attached decoration's parent at, listed with each queue
+         * frame (src/workers/preRender/drawnPoseLists.js).
          */
-        this._parentPoseLists = [];
-        this._parents = EMPTY_I32;
-        this._parentCount = 0;
-        this._parentsEpoch = NaN;
-        this._parentCountBytes = EMPTY_U8;
-        this._parentCountWords = EMPTY_U32;
-        this._parentView = new Float64Array(6);
-        this._parentNone = EMPTY_U8;
-        this._parentCols = {
-            tActive: EMPTY_U8, tx: EMPTY_F32, ty: EMPTY_F32, tz: EMPTY_F32,
-            sActive: EMPTY_U8, sScaleX: EMPTY_F32, sScaleY: EMPTY_F32,
-            lpActive: EMPTY_U8, lpScaleX: EMPTY_F32, lpScaleY: EMPTY_F32,
-            aaActive: EMPTY_U8, aaScaleX: EMPTY_F32, aaScaleY: EMPTY_F32,
-        };
-        this._parentsSame = true;
+        this._poseLists = new DrawnPoseLists(this);
         /** Whether the kernel's last frame wrote a repeating sprite (emitSpriteQueue's tiledRows). */
         this._emitTiledRows = false;
         this.renderQueueSortKey = EMPTY_F32;
@@ -618,17 +548,6 @@ class PreRenderWorker extends AbstractWorker {
         this._glowEmit = false;
         this._glowLayerAlpha = 1;
         this._emitSource = null;
-        this._gpuSoa = null;
-        this._gpuBoundViews = null;
-        this._gpuCounts = null;
-        this._gpuSpritesResult = null;
-        // GPU pack writers, bound on the first packed frame.
-        this._gpuPackSpec = null;
-        this._addPackSortMs = null;
-        this._writePackedSprites = null;
-        this._writePackedGlow = null;
-        this._packDst = null;
-        this._packQ = null;
     }
 
     /** Deduped warn for missing anim / texture resolution (avoids per-frame spam). */
@@ -748,9 +667,36 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * Initialize the pre-render worker
+     * Initialize the pre-render worker, in steps (F11): its settings and counts; with a render queue, the queue's two
+     * buffers, the emit's state and the kernels on the render-queue memory, and the custom layers' queues; the texture
+     * metadata.
      */
     async initialize(data) {
+        this._initSettings(data);
+
+        // RENDER QUEUE (double buffered)
+        if (data.renderQueue && data.renderQueue.dataA && data.renderQueue.dataB) {
+            this._initQueueBuffers(data);
+            await this._initQueueKernels(data);
+            this._initCustomLayerQueues(data);
+        }
+
+        // TEXTURE METADATA
+        if (data.textureMetadata) this._initTextureMetadata(data);
+
+        // Component SoA views are per-scene. Drop the cached sort-line binding
+        // so it can never outlive them (a cached null would silently pin every
+        // sort line to the pose for the rest of the session).
+        this._spriteSortArrays = null;
+        this._spritePack.gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.atlas ?? null);
+
+        // The casters' cull and the piece roots' gate read whether the shadows are on (their pack is the lighting
+        // worker's, LW-6).
+        this.shadowsEnabled = !!(data.shadows && data.shadows.enabled && data.buffers?.componentData?.ShadowCaster);
+    }
+
+    /** initialize's first step: the settings the config gives, and the scene's counts. */
+    _initSettings(data) {
         const preRenderConfig = this.config.preRender || {};
 
         if (data.buffers.preRenderStats) {
@@ -781,28 +727,7 @@ class PreRenderWorker extends AbstractWorker {
         if (data.buffers?.liquidFunRender && this.liquidFunMaxCount > 0) {
             this.liquidFun = bindLiquidFunRender(data.buffers.liquidFunRender, this.liquidFunMaxCount, data.buffers.liquidFunRenderByte | 0);
         }
-        const meshPoses = data.buffers?.meshPoseLists;
-        if (meshPoses && meshPoses.length === 2) {
-            const cap = data.buffers.meshPoseCapacity | 0;
-            this._meshPoseLists = [bindMeshPoseList(meshPoses[0], cap), bindMeshPoseList(meshPoses[1], cap)];
-        }
-        const lightPoses = data.buffers?.lightPoseLists;
-        if (lightPoses && lightPoses.length === 2) {
-            const cap = data.buffers.lightPoseCapacity | 0;
-            this._lightPoseLists = [bindMeshPoseList(lightPoses[0], cap), bindMeshPoseList(lightPoses[1], cap)];
-        }
-        // DX-GPUDECO: the parents' pose lists, and room for every parent the scene can have.
-        const parentPoses = data.buffers?.parentPoseLists;
-        this._parentPoseLists = [];
-        this._parents = EMPTY_I32;
-        if (parentPoses && parentPoses.length === 2) {
-            const cap = data.buffers.parentPoseCapacity | 0;
-            this._parentPoseLists = [bindParentPoseList(parentPoses[0], cap), bindParentPoseList(parentPoses[1], cap)];
-            this._parents = new Int32Array(cap);
-        }
-        this._parentCount = 0;
-        this._parentsEpoch = NaN;
-        this._parentNone = new Uint8Array(this.globalEntityCount);
+        this._poseLists.bind(data.buffers, this.globalEntityCount);
         this.maxDecorations = data.maxDecorations || 0;
         this.maxBullets = data.maxBullets || 0;
 
@@ -827,296 +752,234 @@ class PreRenderWorker extends AbstractWorker {
         });
         this._packGpuSpritesOn = spritePipe.packGpuSprites;
         this._sortSprites = spritePipe.sortSprites;
-        this._gpuPackCtx = {};
         this._zBand = zSortBand(this.config.worldHeight || 0);
         this._glowLayerAlpha = 1;
+    }
 
-        // ========================================
-        // RENDER QUEUE - Initialize (DOUBLE BUFFERED)
-        // ========================================
-        if (data.renderQueue && data.renderQueue.dataA && data.renderQueue.dataB) {
-            this.renderQueueEnabled = true;
-            this.renderQueueMaxItems = data.renderQueue.maxItems;
+    /** initialize's step: the render queue's sync and its two buffers' views, the first one bound for writing. */
+    _initQueueBuffers(data) {
+        this.renderQueueEnabled = true;
+        this.renderQueueMaxItems = data.renderQueue.maxItems;
 
-            // Initialize sync buffer for coordination with pixi_worker
-            this.renderQueueSync = new Int32Array(data.renderQueue.sync);
-            // LW-6: [ready, given back, begun]: the lighting worker reads a slot behind this worker and checks the begun word.
-            if (this.renderQueueSync.length < RENDER_QUEUE_SYNC_INTS) {
-                throw new Error(`[PRE_RENDER] the render queue's sync holds ${this.renderQueueSync.length} words, not `
-                    + `${RENDER_QUEUE_SYNC_INTS} (ready, given back, begun: renderQueueLayout.js RENDER_QUEUE_SYNC_BYTES)`);
-            }
-            this.renderQueueFrame = 0;
-            this._queueBuf = 0;
+        // Initialize sync buffer for coordination with pixi_worker
+        this.renderQueueSync = new Int32Array(data.renderQueue.sync);
+        // LW-6: [ready, given back, begun]: the lighting worker reads a slot behind this worker and checks the begun word.
+        if (this.renderQueueSync.length < RENDER_QUEUE_SYNC_INTS) {
+            throw new Error(`[PRE_RENDER] the render queue's sync holds ${this.renderQueueSync.length} words, not `
+                + `${RENDER_QUEUE_SYNC_INTS} (ready, given back, begun: renderQueueLayout.js RENDER_QUEUE_SYNC_BYTES)`);
+        }
+        this.renderQueueFrame = 0;
+        this._queueBuf = 0;
 
-            const maxItems = this.renderQueueMaxItems;
+        const maxItems = this.renderQueueMaxItems;
 
-            // Create typed array views for BOTH buffers
-            const bufferSABs = [data.renderQueue.dataA, data.renderQueue.dataB];
-            const bufferBytes = [data.renderQueue.dataAByte | 0, data.renderQueue.dataBByte | 0];
-            const cameraSABs = [data.renderQueue.cameraA || null, data.renderQueue.cameraB || null];
+        // Create typed array views for BOTH buffers
+        const bufferSABs = [data.renderQueue.dataA, data.renderQueue.dataB];
+        const bufferBytes = [data.renderQueue.dataAByte | 0, data.renderQueue.dataBByte | 0];
+        const cameraSABs = [data.renderQueue.cameraA || null, data.renderQueue.cameraB || null];
 
-            for (let bufIdx = 0; bufIdx < 2; bufIdx++) {
-                this.renderQueueBuffers[bufIdx] = createRenderQueueViews(bufferSABs[bufIdx], maxItems, bufferBytes[bufIdx]);
-                const camViews = createRenderQueueCameraViews(cameraSABs[bufIdx]);
-                this.renderQueueCameraBuffers[bufIdx] = camViews ? camViews.camera : null;
-                this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
-                this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
-                this.renderQueueCaptureFrameBuffers[bufIdx] = camViews && camViews.captureFrame ? camViews.captureFrame : new Int32Array(1);
-                this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
-                this.renderQueueLightInputBuffers[bufIdx] = camViews && camViews.lightInputs ? camViews.lightInputs : EMPTY_F64;
-                this.renderQueueParticleClockBuffers[bufIdx] = camViews && camViews.particleClock ? camViews.particleClock : EMPTY_F64;
-            }
+        for (let bufIdx = 0; bufIdx < 2; bufIdx++) {
+            this.renderQueueBuffers[bufIdx] = createRenderQueueViews(bufferSABs[bufIdx], maxItems, bufferBytes[bufIdx]);
+            const camViews = createRenderQueueCameraViews(cameraSABs[bufIdx]);
+            this.renderQueueCameraBuffers[bufIdx] = camViews ? camViews.camera : null;
+            this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
+            this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
+            this.renderQueueCaptureFrameBuffers[bufIdx] = camViews && camViews.captureFrame ? camViews.captureFrame : new Int32Array(1);
+            this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
+            this.renderQueueLightInputBuffers[bufIdx] = camViews && camViews.lightInputs ? camViews.lightInputs : EMPTY_F64;
+            this.renderQueueParticleClockBuffers[bufIdx] = camViews && camViews.particleClock ? camViews.particleClock : EMPTY_F64;
+        }
 
-            // Set initial write buffer (will be updated each frame)
-            this._setWriteBuffer(0);
+        // Set initial write buffer (will be updated each frame)
+        this._setWriteBuffer(0);
+    }
 
-            // E-112: in the emit memory the emit's state is regions of it, where its kernel reads them.
-            const emitLayout = data.renderQueueLayout?.emit && data.renderQueueMemory
-                && data.renderQueueLayout.emit.entities === this.globalEntityCount
-                ? data.renderQueueLayout.emit
-                : null;
-            // E-112, close-out group B: the emit is preRenderEmit.wasm, on the render-queue memory where every column
-            // it reads is (the scene makes the memory, or fails to start when it cannot).
-            if (!emitLayout) {
-                throw new Error('[PRE_RENDER] the render queue has no emit regions in the render-queue memory '
-                    + '(renderQueueLayout.emit for this entity count): the emit kernel has nothing to run on');
-            }
-            const emitBuffer = data.renderQueueMemory.buffer;
+    /**
+     * initialize's step: the emit's state in the render-queue memory (the texture lookup, the frame index, the collector,
+     * the LiquidFun rows' previous positions, the persist columns) and the kernels on it (the emit, the sprite collect,
+     * and with a GPU queue the painter sort and the pack), bound side by side.
+     */
+    async _initQueueKernels(data) {
+        const maxItems = this.renderQueueMaxItems;
 
-            // Entity texture lookup buffer
-            if (data.renderQueue.entityTextureData) {
-                this.entityLastTextureId = new Uint32Array(
-                    data.renderQueue.entityTextureData,
-                    data.renderQueue.entityTextureByte | 0,
-                    this.globalEntityCount
-                );
-                this.entityLastTextureId.fill(INVALID_TEXTURE_ID);
-            }
+        // E-112: in the emit memory the emit's state is regions of it, where its kernel reads them.
+        const emitLayout = data.renderQueueLayout?.emit && data.renderQueueMemory
+            && data.renderQueueLayout.emit.entities === this.globalEntityCount
+            ? data.renderQueueLayout.emit
+            : null;
+        // E-112, close-out group B: the emit is preRenderEmit.wasm, on the render-queue memory where every column
+        // it reads is (the scene makes the memory, or fails to start when it cannot).
+        if (!emitLayout) {
+            throw new Error('[PRE_RENDER] the render queue has no emit regions in the render-queue memory '
+                + '(renderQueueLayout.emit for this entity count): the emit kernel has nothing to run on');
+        }
+        const emitBuffer = data.renderQueueMemory.buffer;
 
-            // Animation state buffers
-            if (this.globalEntityCount > 0) {
-                this.entityFrameIndex = new Uint16Array(emitBuffer, emitLayout.frameByte, this.globalEntityCount);
-            }
-            this._staticGrid.bindTypes(data.registeredClasses, this.globalEntityCount);
-            this._registeredClassList = data.registeredClasses || [];
-            this._staticsCheck = devChecksOn();
+        // Entity texture lookup buffer
+        if (data.renderQueue.entityTextureData) {
+            this.entityLastTextureId = new Uint32Array(
+                data.renderQueue.entityTextureData,
+                data.renderQueue.entityTextureByte | 0,
+                this.globalEntityCount
+            );
+            this.entityLastTextureId.fill(INVALID_TEXTURE_ID);
+        }
 
-            // Pre-allocate renderable collector buffers
-            this._renderableY = new Float32Array(emitBuffer, emitLayout.collectorYByte, maxItems);
-            this._renderableType = new Uint8Array(emitBuffer, emitLayout.collectorTypeByte, maxItems);
-            this._renderableIndex = new Int32Array(emitBuffer, emitLayout.collectorIndexByte, maxItems);
-            // The LiquidFun rows' previous positions, where the emit kernel reads them (_latchLiquidFunPrevPose
-            // keeps arrays of this length).
-            if (emitLayout.lfPrevByte >= 0) {
-                const lfN = emitLayout.lfMaxCount;
-                this._prevLfX = new Float32Array(emitBuffer, emitLayout.lfPrevByte, lfN);
-                this._prevLfY = new Float32Array(emitBuffer, emitLayout.lfPrevByte + 4 * lfN, lfN);
-            }
-            // SST-2: every kernel on the render-queue memory bound side by side (none needs another's), each one's
-            // result taken below where it was awaited alone: the emit, the sprite collect (W4b), and with a GPU queue
-            // the painter sort (W10) and the pack (E-76 W9).
-            const collectLayout = data.renderQueueLayout?.collect || null;
-            const gpuQueueOn = !!(data.gpuQueue && data.gpuQueue.dataA && data.gpuQueue.dataB && data.gpuQueue.caps);
-            const painterLayout = gpuQueueOn ? data.renderQueueLayout?.preRenderPainter || null : null;
-            const painterOn = gpuQueueOn && this._ySort && painterLayout !== null;
-            if (painterOn && painterLayout.rows < maxItems) {
-                throw new Error(`[PRE_RENDER] the painter state holds ${painterLayout.rows} rows for a queue of ${maxItems}`);
-            }
-            const packOn = gpuQueueOn && !!data.renderQueueMemory && !!data.renderQueueLayout;
-            // The binders and loadWasmKernel name the kernel in every error they throw (N-303 CR-21).
-            const [emitBound, collectBound, painterBound, packBound] = await Promise.all([
-                bindPreRenderEmit(data.renderQueueMemory, emitLayout),
-                collectLayout ? bindPreRenderCollect(data.renderQueueMemory, collectLayout) : null,
-                painterOn ? bindPainterRadix(data.renderQueueMemory, painterLayout) : null,
-                packOn ? bindGpuPack(data.renderQueueMemory, data.renderQueueLayout) : null,
-            ]);
-            this._emitWasm = emitBound;
-            this._keyedFrames = emitLayout.keyHeaderByte >= 0;
-            if (this._keyedFrames) {
-                this._keyedHeader = new Uint32Array(data.renderQueueMemory.buffer, emitLayout.keyHeaderByte, PIXI_KEYED_HEADER_WORDS);
-                this._keyedKeyBase = data.renderQueueLayout.pixiKeyBase | 0;
-                this._keyedTexUpdates = (data.renderQueueLayout.pixiKeyTexUpdatesByte ?? -1) > 0;
-            }
-            // W27: the Adobe roots too, from a copy of the registry's assets (deserialized before initialize).
-            if (bindEmitAdobe(this._emitWasm, emitLayout)) this._copyEmitAdobeAssets();
-            // W4b: the sprite collect runs only in preRenderCollect.wasm, on Transform, its pose and Collider in the
-            // memory (the scene lays them out whenever the emit reads sprites or glows).
-            this._collectWasm = collectBound;
-            // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
-            this._capture = collectLayout
-                ? bindCapture(data.renderQueueMemory.buffer, collectLayout.logicPoseHeaderByte | 0, collectLayout.logicPoseBytes,
-                    collectLayout.entities | 0)
-                : null;
-            // W4c: in the memory, where the emit kernel's persist path reads them.
-            const persistRows = emitLayout.persistRows === maxItems ? maxItems : 0;
-            const persistView = (Type, byte, b) => (persistRows
-                ? new Type(emitBuffer, byte + b * persistRows * Type.BYTES_PER_ELEMENT, persistRows)
-                : new Type(maxItems));
-            this._persistEntity = [0, 1].map((b) => persistView(Int32Array, emitLayout.persistEntityByte, b));
-            this._persistType = [0, 1].map((b) => persistView(Uint8Array, emitLayout.persistTypeByte, b));
-            this._persistFrame = [0, 1].map((b) => persistView(Uint16Array, emitLayout.persistFrameByte, b));
-            this._persistAnim = [0, 1].map((b) => persistView(Uint16Array, emitLayout.persistAnimByte, b));
-            this._persistCount = [0, 0];
-            this._keyedHitFrame = 0;
-            this._keyedHits = 0;
-            this._keyedSeenBehind = false;
-            this._keyedMarks.fill(1);
-            this._keyedChangeFrame = 0;
+        // Animation state buffers
+        if (this.globalEntityCount > 0) {
+            this.entityFrameIndex = new Uint16Array(emitBuffer, emitLayout.frameByte, this.globalEntityCount);
+        }
+        this._staticGrid.bindTypes(data.registeredClasses, this.globalEntityCount);
+        this._registeredClassList = data.registeredClasses || [];
+        this._staticsCheck = devChecksOn();
 
-            // Pre-allocate query arrays
-            this._queryLightEmitter = [LightEmitter];
-            this._querySpriteRenderer = [SpriteRenderer];
-            this._queryAdobeAnim = [AdobeAnimComponent];
-            this._queryLpcAnim = [LpcAnimComponent];
+        // Pre-allocate renderable collector buffers
+        this._renderableY = new Float32Array(emitBuffer, emitLayout.collectorYByte, maxItems);
+        this._renderableType = new Uint8Array(emitBuffer, emitLayout.collectorTypeByte, maxItems);
+        this._renderableIndex = new Int32Array(emitBuffer, emitLayout.collectorIndexByte, maxItems);
+        // The LiquidFun rows' previous positions, where the emit kernel reads them (_latchLiquidFunPrevPose
+        // keeps arrays of this length).
+        if (emitLayout.lfPrevByte >= 0) {
+            const lfN = emitLayout.lfMaxCount;
+            this._prevLfX = new Float32Array(emitBuffer, emitLayout.lfPrevByte, lfN);
+            this._prevLfY = new Float32Array(emitBuffer, emitLayout.lfPrevByte + 4 * lfN, lfN);
+        }
+        // SST-2: every kernel on the render-queue memory bound side by side (none needs another's), each one's
+        // result taken below where it was awaited alone: the emit, the sprite collect (W4b), and with a GPU queue
+        // the painter sort (W10) and the pack (E-76 W9).
+        const collectLayout = data.renderQueueLayout?.collect || null;
+        const gpuQueueOn = !!(data.gpuQueue && data.gpuQueue.dataA && data.gpuQueue.dataB && data.gpuQueue.caps);
+        const painterLayout = gpuQueueOn ? data.renderQueueLayout?.preRenderPainter || null : null;
+        const painterOn = gpuQueueOn && this._ySort && painterLayout !== null;
+        if (painterOn && painterLayout.rows < maxItems) {
+            throw new Error(`[PRE_RENDER] the painter state holds ${painterLayout.rows} rows for a queue of ${maxItems}`);
+        }
+        const packOn = gpuQueueOn && !!data.renderQueueMemory && !!data.renderQueueLayout;
+        // The binders and loadWasmKernel name the kernel in every error they throw (N-303 CR-21).
+        const [emitBound, collectBound, painterBound, packBound] = await Promise.all([
+            bindPreRenderEmit(data.renderQueueMemory, emitLayout),
+            collectLayout ? bindPreRenderCollect(data.renderQueueMemory, collectLayout) : null,
+            painterOn ? bindPainterRadix(data.renderQueueMemory, painterLayout) : null,
+            packOn ? bindGpuPack(data.renderQueueMemory, data.renderQueueLayout) : null,
+        ]);
+        this._emitWasm = emitBound;
+        this._keyedFrames = emitLayout.keyHeaderByte >= 0;
+        if (this._keyedFrames) {
+            this._keyedHeader = new Uint32Array(data.renderQueueMemory.buffer, emitLayout.keyHeaderByte, PIXI_KEYED_HEADER_WORDS);
+            this._keyedKeyBase = data.renderQueueLayout.pixiKeyBase | 0;
+            this._keyedTexUpdates = (data.renderQueueLayout.pixiKeyTexUpdatesByte ?? -1) > 0;
+        }
+        // W27: the Adobe roots too, from a copy of the registry's assets (deserialized before initialize).
+        if (bindEmitAdobe(this._emitWasm, emitLayout)) this._copyEmitAdobeAssets();
+        // W4b: the sprite collect runs only in preRenderCollect.wasm, on Transform, its pose and Collider in the
+        // memory (the scene lays them out whenever the emit reads sprites or glows).
+        this._collectWasm = collectBound;
+        // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
+        this._capture = collectLayout
+            ? bindCapture(data.renderQueueMemory.buffer, collectLayout.logicPoseHeaderByte | 0, collectLayout.logicPoseBytes,
+                collectLayout.entities | 0)
+            : null;
+        // W4c: in the memory, where the emit kernel's persist path reads them.
+        const persistRows = emitLayout.persistRows === maxItems ? maxItems : 0;
+        const persistView = (Type, byte, b) => (persistRows
+            ? new Type(emitBuffer, byte + b * persistRows * Type.BYTES_PER_ELEMENT, persistRows)
+            : new Type(maxItems));
+        this._persistEntity = [0, 1].map((b) => persistView(Int32Array, emitLayout.persistEntityByte, b));
+        this._persistType = [0, 1].map((b) => persistView(Uint8Array, emitLayout.persistTypeByte, b));
+        this._persistFrame = [0, 1].map((b) => persistView(Uint16Array, emitLayout.persistFrameByte, b));
+        this._persistAnim = [0, 1].map((b) => persistView(Uint16Array, emitLayout.persistAnimByte, b));
+        this._persistCount = [0, 0];
+        this._keyedHitFrame = 0;
+        this._keyedHits = 0;
+        this._keyedSeenBehind = false;
+        this._keyedMarks.fill(1);
+        this._keyedChangeFrame = 0;
 
-            if (data.gpuQueue && data.gpuQueue.dataA && data.gpuQueue.dataB && data.gpuQueue.caps) {
-                const caps = data.gpuQueue.caps;
-                this.gpuQueueCaps = caps;
-                this.gpuQueueBuffers = [
-                    createGpuQueueViews(data.gpuQueue.dataA, caps, data.gpuQueue.dataAByte | 0),
-                    createGpuQueueViews(data.gpuQueue.dataB, caps, data.gpuQueue.dataBByte | 0),
+        // Pre-allocate query arrays
+        this._queryLightEmitter = [LightEmitter];
+        this._querySpriteRenderer = [SpriteRenderer];
+        this._queryAdobeAnim = [AdobeAnimComponent];
+        this._queryLpcAnim = [LpcAnimComponent];
+
+        if (data.gpuQueue && data.gpuQueue.dataA && data.gpuQueue.dataB && data.gpuQueue.caps) {
+            const caps = data.gpuQueue.caps;
+            this.gpuQueueCaps = caps;
+            this.gpuQueueBuffers = [
+                createGpuQueueViews(data.gpuQueue.dataA, caps, data.gpuQueue.dataAByte | 0),
+                createGpuQueueViews(data.gpuQueue.dataB, caps, data.gpuQueue.dataBByte | 0),
+            ];
+            // F11: the sprites' pack (the painter sort W10 and gpuPack.wasm E-76 W9, both bound above with the emit).
+            this._spritePack.bind(caps, maxItems, painterOn, painterBound, packBound, data.renderQueueMemory,
+                data.renderQueueLayout);
+        }
+    }
+
+    /** initialize's step: each custom sprite layer's collector and its two queue buffers. */
+    _initCustomLayerQueues(data) {
+        // Initialize per-custom-layer collectors and render queue buffers
+        // Indexed by layerId for O(1) lookup in collectRenderable()
+        this._customLayerCollectors = {};
+        this._customLayerQueueBuffers = {};
+        this._customLayerQueueRefs = {};
+        // Flat cached arrays for zero-alloc iteration in hot paths
+        this._customLayerEntries = [];
+
+        if (data.customLayerRenderQueues) {
+            for (const [idStr, lrq] of Object.entries(data.customLayerRenderQueues)) {
+                const layerId = parseInt(idStr);
+                const layerMax = lrq.maxItems;
+
+                // The collector with its pose stash, as the entities' (E-98d): the emit reads the poses the
+                // collect took. In the render-queue memory when it holds the layer (close-out group B), where the
+                // emit kernel reads them (CUSTOM_COLLECTOR_ROW_BYTES a row).
+                const at = lrq.collectorByte | 0;
+                const inMemory = lrq.collectorByte >= 0 && lrq.dataA === data.renderQueueMemory?.buffer;
+                const f32 = (k) => (inMemory ? new Float32Array(lrq.dataA, at + k * 4 * layerMax, layerMax) : new Float32Array(layerMax));
+                const collector = {
+                    y: f32(0),
+                    type: inMemory ? new Uint8Array(lrq.dataA, at + 28 * layerMax, layerMax) : new Uint8Array(layerMax),
+                    index: inMemory ? new Int32Array(lrq.dataA, at + 4 * layerMax, layerMax) : new Int32Array(layerMax),
+                    stashX: f32(2),
+                    stashY: f32(3),
+                    stashRotC: f32(4),
+                    stashRotS: f32(5),
+                    stashZ: f32(6),
+                    count: 0,
+                    maxItems: layerMax,
+                    ySort: Layer.getById(layerId)?.ySort !== false,
+                    _overflowWarned: false,
+                };
+                this._customLayerCollectors[layerId] = collector;
+
+                const bufs = [
+                    createRenderQueueViews(lrq.dataA, layerMax, lrq.dataAByte | 0),
+                    createRenderQueueViews(lrq.dataB, layerMax, lrq.dataBByte | 0),
                 ];
-                // W10: the painter sort is painterRadix.wasm on pre-render's painter state, next to the keys it
-                // writes, when pre-render sorts (the scene lays the state out then); the slot lists it sorts are
-                // regions there too. Bound above with the emit.
-                this._gpuPainterWasm = painterBound;
-                if (!painterOn && this._ySort && this._sortSprites === SORT_SPRITES_PRERENDER
-                    && this._packGpuSpritesOn === PACK_GPU_SPRITES_PRERENDER) {
-                    console.error('[PRE_RENDER] pre-render sorts the sprites (preRender.sortSprites), but the render-queue '
-                        + 'memory has no painter state for it: they are drawn unsorted');
-                }
-                const painterWasm = this._gpuPainterWasm;
-                this._gpuIdxEntity = painterWasm ? painterSlotList(painterWasm, 'entity', maxItems) : new Uint32Array(maxItems);
-                this._gpuIdxGlow = painterWasm ? painterSlotList(painterWasm, 'glow', maxItems) : new Uint32Array(maxItems);
-                this._gpuPackCtx = {};
-                this._gpuPackOpts = {};
-                // E-76 W9: the pack is gpuPack.wasm, on the render-queue memory where both queues live (the scene
-                // makes the memory, or does not start).
-                if (!data.renderQueueMemory || !data.renderQueueLayout) {
-                    throw new Error('[PRE_RENDER] the GPU queue has no render-queue memory: gpuPack.wasm has nothing to pack');
-                }
-                this._gpuPackWasm = packBound;
-                // DX-ONEPATH step 1(c), step 3: where pre-render packs the sprites it packs keyed frames, and only those (a
-                // frame the kernel declines goes with no rows: _writePackedSprites).
-                const layout = data.renderQueueLayout;
-                this._keyedPackOn = !!caps.keyedPack && this._keyedFrames && this._packGpuSpritesOn === PACK_GPU_SPRITES_PRERENDER
-                    && (layout.pixiKeyMarksByte ?? -1) > 0;
-                this._keyedPackSpec = this._keyedPackOn
-                    ? {
-                        keyBase: layout.pixiKeyBase | 0,
-                        // DX-GPUANIM phase 4: the keys whose rows may carry an animation record: the entities'.
-                        recordKeys: layout.emit ? layout.emit.entities | 0 : 0,
-                        // The frame's queue buffer's lists (_packSpritesKeyed).
-                        updatesByte: 0,
-                        texUpdatesByte: 0,
-                        updates: 0,
-                        texUpdates: 0,
-                        // The pack's marks: Pixi's region, which Pixi's own pack (not run in this mode) would use.
-                        marksByte: layout.pixiKeyMarksByte | 0,
-                        markRows: layout.indexCap | 0,
-                        gbufOut: EMPTY_F32,
-                        gbufFlags: EMPTY_U8,
-                        gbufSelf: EMPTY_U8,
-                        gbufZ: EMPTY_I16,
-                        gbufOwner: EMPTY_U32,
-                        gbufStatics: true,
-                        gbufWritten: false,
-                        gbufInStatics: false,
-                        gbufChanged: true,
-                        indexByte: 0,
-                        pieces: false,
-                        piecesDropped: false,
-                        streamChanged: true,
-                        keyMin: 0,
-                        keyMax: 0,
-                        over: 0,
-                    }
-                    : null;
-                if (this._packGpuSpritesOn === PACK_GPU_SPRITES_PRERENDER && !this._keyedPackOn) {
-                    throw new Error('[PRE_RENDER] preRender.packGpuSprites \'preRender\' packs keyed frames, and this scene\'s '
-                        + 'render-queue memory has no keyed regions (the keyed header and marks).');
-                }
-                this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 };
-                this._gpuPainter = this._ySort && this._gpuPainterWasm ? createWasmPainterState(this._gpuPainterWasm) : null;
-            }
+                this._customLayerQueueBuffers[layerId] = bufs;
+                this._customLayerQueueRefs[layerId] = {};
 
-            // Initialize per-custom-layer collectors and render queue buffers
-            // Indexed by layerId for O(1) lookup in collectRenderable()
-            this._customLayerCollectors = {};
-            this._customLayerQueueBuffers = {};
-            this._customLayerQueueRefs = {};
-            // Flat cached arrays for zero-alloc iteration in hot paths
-            this._customLayerEntries = [];
-
-            if (data.customLayerRenderQueues) {
-                for (const [idStr, lrq] of Object.entries(data.customLayerRenderQueues)) {
-                    const layerId = parseInt(idStr);
-                    const layerMax = lrq.maxItems;
-
-                    // The collector with its pose stash, as the entities' (E-98d): the emit reads the poses the
-                    // collect took. In the render-queue memory when it holds the layer (close-out group B), where the
-                    // emit kernel reads them (CUSTOM_COLLECTOR_ROW_BYTES a row).
-                    const at = lrq.collectorByte | 0;
-                    const inMemory = lrq.collectorByte >= 0 && lrq.dataA === data.renderQueueMemory?.buffer;
-                    const f32 = (k) => (inMemory ? new Float32Array(lrq.dataA, at + k * 4 * layerMax, layerMax) : new Float32Array(layerMax));
-                    const collector = {
-                        y: f32(0),
-                        type: inMemory ? new Uint8Array(lrq.dataA, at + 28 * layerMax, layerMax) : new Uint8Array(layerMax),
-                        index: inMemory ? new Int32Array(lrq.dataA, at + 4 * layerMax, layerMax) : new Int32Array(layerMax),
-                        stashX: f32(2),
-                        stashY: f32(3),
-                        stashRotC: f32(4),
-                        stashRotS: f32(5),
-                        stashZ: f32(6),
-                        count: 0,
-                        maxItems: layerMax,
-                        ySort: Layer.getById(layerId)?.ySort !== false,
-                        _overflowWarned: false,
-                    };
-                    this._customLayerCollectors[layerId] = collector;
-
-                    const bufs = [
-                        createRenderQueueViews(lrq.dataA, layerMax, lrq.dataAByte | 0),
-                        createRenderQueueViews(lrq.dataB, layerMax, lrq.dataBByte | 0),
-                    ];
-                    this._customLayerQueueBuffers[layerId] = bufs;
-                    this._customLayerQueueRefs[layerId] = {};
-
-                    // DX-ONEPATH step 2: whether Pixi draws the layer keyed (a slot range of its own in the keyed table),
-                    // so its rows carry their entities' keys.
-                    this._customLayerEntries.push({ layerId, collector, bufs, ref: null, keyed: (lrq.keyBase ?? -1) >= 0 });
-                }
+                // DX-ONEPATH step 2: whether Pixi draws the layer keyed (a slot range of its own in the keyed table),
+                // so its rows carry their entities' keys.
+                this._customLayerEntries.push({ layerId, collector, bufs, ref: null, keyed: (lrq.keyBase ?? -1) >= 0 });
             }
         }
+    }
 
-        // ========================================
-        // TEXTURE METADATA - Initialize
-        // ========================================
-        if (data.textureMetadata) {
-            this.animationFrameStart = data.textureMetadata.animationFrameStart;
-            this.animationFrameCount = data.textureMetadata.animationFrameCount;
-            this.proxyToGlobalAnim = data.textureMetadata.proxyToGlobalAnim;
-            this.animationNameToIndex = data.textureMetadata.animationNameToIndex;
-            this.frameWidth = data.textureMetadata.frameWidth;   // Uint16Array[textureId]
-            this.frameHeight = data.textureMetadata.frameHeight; // Uint16Array[textureId]
-            // E-112: the kernel's copy of it, in the region the page sized from this metadata (DX-ONEPATH decision 2).
-            if (this._emitWasm !== null && !writeEmitTextures(this._emitWasm, data.textureMetadata)) {
-                const L = this._emitWasm.layout;
-                throw new Error('[PRE_RENDER] the texture metadata does not fit the emit kernel\'s tables: they need '
-                    + `${emitTextureTablesLayout(data.textureMetadata).bytes} bytes where the page gave ${L.texturesBytes}, `
-                    + 'or animationFrameStart/animationFrameCount have a hole');
-            }
+    /** initialize's step: the texture metadata, and the emit kernel's copy of it. */
+    _initTextureMetadata(data) {
+        this.animationFrameStart = data.textureMetadata.animationFrameStart;
+        this.animationFrameCount = data.textureMetadata.animationFrameCount;
+        this.proxyToGlobalAnim = data.textureMetadata.proxyToGlobalAnim;
+        this.animationNameToIndex = data.textureMetadata.animationNameToIndex;
+        this.frameWidth = data.textureMetadata.frameWidth;   // Uint16Array[textureId]
+        this.frameHeight = data.textureMetadata.frameHeight; // Uint16Array[textureId]
+        // E-112: the kernel's copy of it, in the region the page sized from this metadata (DX-ONEPATH decision 2).
+        if (this._emitWasm !== null && !writeEmitTextures(this._emitWasm, data.textureMetadata)) {
+            const L = this._emitWasm.layout;
+            throw new Error('[PRE_RENDER] the texture metadata does not fit the emit kernel\'s tables: they need '
+                + `${emitTextureTablesLayout(data.textureMetadata).bytes} bytes where the page gave ${L.texturesBytes}, `
+                + 'or animationFrameStart/animationFrameCount have a hole');
         }
-
-        // Component SoA views are per-scene. Drop the cached sort-line binding
-        // so it can never outlive them (a cached null would silently pin every
-        // sort line to the pose for the rest of the session).
-        this._spriteSortArrays = null;
-        this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.atlas ?? null);
-
-        // The casters' cull and the piece roots' gate read whether the shadows are on (their pack is the lighting
-        // worker's, LW-6).
-        this.shadowsEnabled = !!(data.shadows && data.shadows.enabled && data.buffers?.componentData?.ShadowCaster);
     }
 
     /**
@@ -1298,7 +1161,7 @@ class PreRenderWorker extends AbstractWorker {
     packSpriteAndShadowQueues() {
         this._writeLightInputs();
         if (!this.gpuQueueBuffers) return;
-        this._packGpuQueues(this.gpuQueueBuffers[this._queueBuf]);
+        this._spritePack.pack(this.gpuQueueBuffers[this._queueBuf]);
     }
 
     /**
@@ -1404,9 +1267,10 @@ class PreRenderWorker extends AbstractWorker {
         if (detail) adobeStarted = performance.now();
         this.collectVisibleAdobeAnimations();
         if (detail) this.adobeTimeThisFrame = performance.now() - adobeStarted;
-        if (this._meshPoseLists.length !== 0) this._writeMeshPoses(meshPoseFrom);
-        if (this._lightPoseLists.length !== 0) this._writeLightPoses();
-        this._writeParentPoses();
+        const poseLists = this._poseLists;
+        poseLists.writeMeshPoses(meshPoseFrom);
+        poseLists.writeLightPoses();
+        poseLists.writeParentPoses();
         if (detail) this.collectTimeThisFrame = performance.now() - started;
 
         this.buildRenderQueue(deltaTime);
@@ -2076,189 +1940,6 @@ class PreRenderWorker extends AbstractWorker {
         if (!wroteSprite && !isLiquid) {
             this._writeRenderable(type, index, Layer.entitiesId);
         }
-    }
-
-    /**
-     * N-138. The pose each sprite whose entity has a mesh was collected at, into this queue buffer's list: Pixi fills the
-     * mesh at it, so a volume shadow follows its sprite. Read before the emit, which writes the queue columns the
-     * collect poses may share.
-     */
-    _writeMeshPoses(from) {
-        const list = this._meshPoseLists[this._queueBuf];
-        if (!list) return;
-        if (!MeshRenderer.active || !this._renderableType) {
-            list.count[0] = 0;
-            return;
-        }
-        writeMeshPoseList(list, from, this._renderableCount, this._renderableType, this._renderableIndex,
-            MeshRenderer.active, this._collectPx, this._collectPy, this._collectRotC, this._collectRotS);
-    }
-
-    /**
-     * N-687. The pose each light was drawn at this frame (_drawnPose: its sprite's collected pose, else the one read for
-     * it now), into this queue buffer's list: Pixi centres the light's pool there. Pixi read Transform when it drew, and
-     * logic, which runs beside it (E-661), had moved the light to its next frame: the pool was drawn a frame ahead of its
-     * sprite. Every active light is listed, in view or not (Pixi culls by its own camera); after the collect, before the
-     * emit moves its rows.
-     */
-    _writeLightPoses() {
-        const list = this._lightPoseLists[this._queueBuf];
-        if (!list) return;
-        const active = LightEmitter.active;
-        if (!active || !this._queryLightEmitter) {
-            list.count[0] = 0;
-            return;
-        }
-        const lights = Query.queryActiveEntities(this._queryLightEmitter);
-        const cap = list.capacity;
-        const entity = list.entity;
-        const poses = list.pose;
-        const pose = this._drawnPoseOut;
-        // N-701: the drawn frame's (a light spawned since logic captured it has no pose in it yet).
-        const entityActive = Transform.active;
-        let k = 0;
-        for (let li = 0; li < lights.length && k < cap; li++) {
-            const e = lights[li];
-            if (!active[e] || !entityActive[e]) continue;
-            this._drawnPose(e, pose);
-            entity[k] = e;
-            const o = k * MESH_POSE_FLOATS;
-            poses[o] = pose[0];
-            poses[o + 1] = pose[1];
-            poses[o + 2] = pose[2];
-            poses[o + 3] = pose[3];
-            k++;
-        }
-        list.count[0] = k;
-    }
-
-    /**
-     * DX-GPUDECO (design 3). This queue buffer's parents list, after the entities' collect and before the frame is
-     * published: each parent (an entity with an attached decoration) whose Transform is active and in the view grown by
-     * the cull margin and the pool's attached reach, at the pose and key its sprite was collected at, its height and its
-     * drawn scale (parentPoseList.js writeParentPoseList). A parent whose sprite is culled, hidden, on another layer or
-     * missing is listed; an inactive one is not. Empty while the zoom hides the decorations (E-645), or with no camera.
-     * Notes whether the buffer holds, word for word, the list it held (the keyed header's SAME, emitSpriteQueue).
-     */
-    _writeParentPoses() {
-        const list = this._parentPoseLists.length !== 0 ? this._parentPoseLists[this._queueBuf] : null;
-        if (list === null) {
-            this._parentsSame = true;
-            return;
-        }
-        if (this._decorationZoomAlpha <= 0 || !this._frameCameraBoundsValid) {
-            this._parentsSame = clearParentPoseList(list) === 1;
-            return;
-        }
-        const epoch = DecorationPool.parentsEpoch();
-        if (epoch !== this._parentsEpoch) this._listParents(epoch);
-        this._parentsView(DecorationPool.attachedReach());
-        this._parentsSame = writeParentPoseList(list, this._parents, this._parentCount, this._parentView,
-            this._parentColumns(), this) === 1;
-    }
-
-    /**
-     * DX-GPUDECO. The parents again, at the pool's parents epoch `epoch` (read before the counts: a count that changes
-     * while they are read moves the epoch again, and the next frame lists them again): every entity whose attached count
-     * is not 0, four counts at a time.
-     */
-    _listParents(epoch) {
-        this._parentsEpoch = epoch;
-        const counts = DecorationPool._attachedDecorationCount;
-        if (counts === null) {
-            this._parentCount = 0;
-            return;
-        }
-        if (counts !== this._parentCountBytes) {
-            this._parentCountBytes = counts;
-            this._parentCountWords = (counts.byteOffset & 3) === 0
-                ? new Uint32Array(counts.buffer, counts.byteOffset, counts.length >> 2)
-                : EMPTY_U32;
-        }
-        this._parentCount = listParents(counts, this._parentCountWords, this.globalEntityCount, this._parents);
-    }
-
-    /**
-     * DX-GPUDECO. The parents' cull box in world px (the view, its cull margin, and `reach`: the farthest an attached
-     * decoration reaches from its parent), as the static scenery's walk turns a turned camera's box back into the world;
-     * everything while the cull is off. [4]: the world px a px of height lifts a parent (DX-WORLD3D); [5]: the reach, which
-     * the writer grows for a parent drawn larger than 1 (parentPoseList.js writeParentPoseList).
-     */
-    _parentsView(reach) {
-        const v = this._parentView;
-        v[4] = cameraHeightScaleY(this.config);
-        v[5] = +reach;
-        if (this.skipCull) {
-            v[0] = -INF;
-            v[1] = -INF;
-            v[2] = INF;
-            v[3] = INF;
-            return;
-        }
-        const cb = this._cameraBounds;
-        const zoom = cb.zoom;
-        const half = +reach + 1;
-        const rot = this._frameCameraRot || 0;
-        if (rot) {
-            const rc = Math.abs(Math.cos(rot));
-            const rs = Math.abs(Math.sin(rot));
-            const marginScale = zoom < 1 ? zoom : 1;
-            const halfCw = this.canvasWidth * 0.5;
-            const halfCh = this.canvasHeight * 0.5;
-            const w = halfCw + this.canvasWidth * this.cullingRatio * marginScale;
-            const h = halfCh + this.canvasHeight * this.cullingRatio * marginScale;
-            const cx = (cb.cameraOffsetX + halfCw) / zoom;
-            const cy = (cb.cameraOffsetY + halfCh) / zoom;
-            const hx = (rc * w + rs * h) / zoom + half;
-            const hy = (rs * w + rc * h) / zoom + half;
-            v[0] = cx - hx;
-            v[1] = cy - hy;
-            v[2] = cx + hx;
-            v[3] = cy + hy;
-            return;
-        }
-        v[0] = (cb.minX + cb.cameraOffsetX) / zoom - half;
-        v[1] = (cb.minY + cb.cameraOffsetY) / zoom - half;
-        v[2] = (cb.maxX + cb.cameraOffsetX) / zoom + half;
-        v[3] = (cb.maxY + cb.cameraOffsetY) / zoom + half;
-    }
-
-    /** DX-GPUDECO. The columns the parents' writer reads, this scene's (a component it does not pool: never active). */
-    _parentColumns() {
-        const c = this._parentCols;
-        const none = this._parentNone;
-        c.tActive = Transform.active;
-        c.tx = Transform.x;
-        c.ty = Transform.y;
-        c.tz = Transform.z;
-        c.sActive = SpriteRenderer.active || none;
-        c.sScaleX = SpriteRenderer.scaleX || EMPTY_F32;
-        c.sScaleY = SpriteRenderer.scaleY || EMPTY_F32;
-        c.lpActive = LpcAnimComponent.active || none;
-        c.lpScaleX = LpcAnimComponent.scaleX || EMPTY_F32;
-        c.lpScaleY = LpcAnimComponent.scaleY || EMPTY_F32;
-        c.aaActive = AdobeAnimComponent.active || none;
-        c.aaScaleX = AdobeAnimComponent.scaleX || EMPTY_F32;
-        c.aaScaleY = AdobeAnimComponent.scaleY || EMPTY_F32;
-        return c;
-    }
-
-    /**
-     * DX-GPUDECO. Parent `p`'s drawn pose and key for its list (writeParentPoseList's source): out[0] the key its sprite
-     * sorts at and out[6] its sort line (_storeAttachedParentKey: N-110, N-450), out[1..4] and out[5] (its z) the drawn
-     * pose it was worked out on (N-678 _drawnPose: the pose its sprite was collected at this frame, else _displayPose).
-     */
-    _storeParentPose(p, out) {
-        const key = PARENT_SORT_KEY;
-        this._storeAttachedParentKey(p, key);
-        const pose = this._drawnPoseOut;
-        out[0] = key[0];
-        out[1] = pose[0];
-        out[2] = pose[1];
-        out[3] = pose[2];
-        out[4] = pose[3];
-        out[5] = pose[4];
-        out[6] = key[1];
     }
 
     /**
@@ -3033,11 +2714,11 @@ class PreRenderWorker extends AbstractWorker {
             // DX-ONEPATH: the frame two before this one when this buffer holds exactly what it held then: a persist hit of
             // sprites alone in which no sprite moved its frame, none was marked or flagged, and every word the collect and the
             // walk wrote was the one there (b.results[6], this._collectSame), and (DX-GPUDECO) its parents list is word for word
-            // the one it held (this._parentsSame), else 0. Pixi then keeps its keyed frame.
+            // the one it held (DrawnPoseLists.parentsSame), else 0. Pixi then keeps its keyed frame.
             const keyFrame = (this.renderQueueFrame + 1) >>> 0;
             const same = persistHit && persistOthers === 0 && this._persistFramesMoved === 0
                 && this._persistFramesRepaired === 0 && b.results[4] === 0 && b.results[5] === 0 && b.results[6] === 0
-                && this._collectSame && this._parentsSame && keyFrame > 2;
+                && this._collectSame && this._poseLists.parentsSame && keyFrame > 2;
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SAME0 + this._queueBuf, same ? keyFrame - 2 : 0);
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
             // DX-GPUANIM phase 6: whether this buffer's pieces column is written, and its roots' instances.
@@ -3336,98 +3017,6 @@ class PreRenderWorker extends AbstractWorker {
         this._pieceRootsGate();
     }
 
-    _gpuSoAFromViews(views) {
-        if (!views) return this._gpuSoAFromBound();
-        if (!this._gpuSoa) this._gpuSoa = {};
-        const q = this._gpuSoa;
-        q.count = views.count ? (views.count[0] | 0) : 0;
-        q.x = views.x;
-        q.y = views.y;
-        q.scaleX = views.scaleX;
-        q.scaleY = views.scaleY;
-        q.rotC = views.rotC;
-        q.rotS = views.rotS;
-        // DX-WORLD3D 1b: the rows' heights (every gpuPack kernel's column table has it).
-        q.z = views.z;
-        q.alpha = views.alpha;
-        q.tint = views.tint;
-        q.textureId = views.textureId;
-        q.anchorX = views.anchorX;
-        q.anchorY = views.anchorY;
-        q.repeatX = views.repeatX;
-        q.repeatY = views.repeatY;
-        q.tileMulX = views.tileMulX;
-        q.tileMulY = views.tileMulY;
-        q.tileOffsetU = views.tileOffsetU;
-        q.tileOffsetV = views.tileOffsetV;
-        q.sortKey = views.sortKey;
-        q.sortKeyU32 = views.sortKeyU32;
-        q.shadowH = views.shadowH;
-        q.shadowOffX = views.shadowOffX;
-        q.shadowOffY = views.shadowOffY;
-        q.type = views.type;
-        // E-191 step 2: the main queue's keys (the keyed caster rows read them), undefined for a queue without.
-        q.key = views.key;
-        // DX-GPUANIM phase 4: and its animation records (a record row's caster row takes its own frame).
-        q.animStart = views.animStart;
-        q.animWord = views.animWord;
-        // DX-GPUANIM phase 6 step 7: and its piece roots' layers (the keyed caster scan reads a GPU root's).
-        q.pieces = views.pieces;
-        return q;
-    }
-
-    _gpuSoAFromBound() {
-        const v = this._gpuBoundViews || (this._gpuBoundViews = {});
-        v.count = this.renderQueueCount;
-        v.x = this.renderQueueX;
-        v.y = this.renderQueueY;
-        v.scaleX = this.renderQueueScaleX;
-        v.scaleY = this.renderQueueScaleY;
-        v.rotC = this.renderQueueRotC;
-        v.rotS = this.renderQueueRotS;
-        v.z = this.renderQueueZ;
-        v.alpha = this.renderQueueAlpha;
-        v.tint = this.renderQueueTint;
-        v.textureId = this.renderQueueTextureId;
-        v.anchorX = this.renderQueueAnchorX;
-        v.anchorY = this.renderQueueAnchorY;
-        v.repeatX = this.renderQueueRepeatX;
-        v.repeatY = this.renderQueueRepeatY;
-        v.tileMulX = this.renderQueueTileMulX;
-        v.tileMulY = this.renderQueueTileMulY;
-        v.tileOffsetU = this.renderQueueTileOffsetU;
-        v.tileOffsetV = this.renderQueueTileOffsetV;
-        v.sortKey = this.renderQueueSortKey;
-        v.sortKeyU32 = this.renderQueueSortKeyU32;
-        v.shadowH = this.renderQueueShadowH;
-        v.shadowOffX = this.renderQueueShadowOffX;
-        v.shadowOffY = this.renderQueueShadowOffY;
-        v.type = this.renderQueueType;
-        v.key = this.renderQueueKey;
-        v.animStart = this.renderQueueAnimStart;
-        v.animWord = this.renderQueueAnimWord;
-        v.pieces = this.renderQueuePieces;
-        return this._gpuSoAFromViews(v);
-    }
-
-    _resetGpuPackOpts(opts) {
-        opts.includeType = -1;
-        opts.excludeType0 = -1;
-        opts.excludeType1 = -1;
-        opts.indices = null;
-        opts.indexCount = 0;
-        opts.sortKey = null;
-        opts.space = GPU_SPACE_WORLD;
-        opts.zoom = 1;
-        opts.cameraX = 0;
-        opts.cameraY = 0;
-        opts.resolution = 1;
-        opts.depthDenom = this.renderQueueMaxItems;
-        opts.worldHeight = this.config.worldHeight || 10000;
-        opts.type = this.renderQueueType;
-        opts.sortKey = null;
-    }
-
     /**
      * DX-GPUANIM phase 6 step 7: whether this frame's piece roots may go to the GPU as far as the shadows go: no shadow reads
      * the queue's rows, or the sun's rows will be keyed caster rows (_packGpuSun tries the keyed scan, which sends a root as
@@ -3464,180 +3053,6 @@ class PreRenderWorker extends AbstractWorker {
             + `says ${Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.PIECES)} piece clips (this registry has `
             + `${this._emitPieceClips})${this._piecesCastKeyed() ? '' : ' and its shadow maps registered no keyed casters'}. `
             + 'Both are said at load: this is an engine bug, report it.');
-    }
-
-    _allowGpuPainter() {
-        return this._packGpuSpritesOn === PACK_GPU_SPRITES_PRERENDER
-            && this._sortSprites === SORT_SPRITES_PRERENDER;
-    }
-
-    _bindGpuPackWriters() {
-        if (this._gpuPackSpec) return;
-        this._addPackSortMs = (ms) => { this.sortTimeThisFrame += ms; };
-        this._writePackedSprites = (opts) => {
-            const q = this._packQ;
-            const dst = this._packDst;
-            const cap = this.gpuQueueCaps.maxSprites;
-            const ctx = makePackContext(q, opts, cap, this._gpuPackCtx);
-            let n = 0;
-            if (ctx) {
-                n = this._packSpritesKeyed(q, ctx, dst, cap);
-                if (n < 0) {
-                    // DX-ONEPATH step 3: no scene loaded right reaches this (its regions are laid out for its queue):
-                    // no rows, and Pixi's keyed batch keeps the frame before (GPU_FLAG_KEYED_DECLINED).
-                    this._packKeyedDeclined = true;
-                    if (!this._keyedDeclineWarned) {
-                        this._keyedDeclineWarned = true;
-                        console.error(`[PRE_RENDER] gpuPack.wasm declined a keyed frame of ${ctx.scanCount | 0} rows (queue `
-                            + `${q.count | 0} rows, capacity ${cap}): the frame before stays on screen until a frame packs`);
-                    }
-                    n = 0;
-                }
-            }
-            return n;
-        };
-        this._writePackedGlow = (opts) => {
-            // DX-ONEPATH step 2: Pixi's glow batch draws keyed (a follower of the entity batch, by queue row): the glow
-            // region holds the glow rows' queue rows (the split's list, in draw order). Nothing reads 15-float glow rows
-            // (DX-ONEPATH step 3), so a frame that is not keyed, or whose glows the split did not list, sends none (no
-            // scene makes either: every scene's frames are keyed, and the split lists the glows whenever there are any).
-            if (!this._keyedPackOn || !opts.indices) return 0;
-            const n = Math.min(opts.indexCount | 0, this.gpuQueueCaps.maxGlow);
-            this._packDst.glowU32.set(opts.indices.subarray(0, n), 0);
-            return n;
-        };
-        this._gpuPackSpec = {
-            fillAll: true,
-            sortedFlag: GPU_FLAG_SORTED,
-            glowIncludeType: -1,
-            writeSprites: this._writePackedSprites,
-            writeGlow: this._writePackedGlow,
-        };
-    }
-
-    /**
-     * DX-ONEPATH step 1(c): the main sprites as a keyed frame through gpuPack.wasm's _all form (packKeyedAllByRowWasm),
-     * into this GPU queue buffer (GPU_FLAG_KEYED): each instance's queue row (Pixi's batch draws by queue row), its slot, and as updates every row the emit marked (the
-     * changes since the queue frame Pixi last drew keyed, the header's DRAWN as this frame's emit read it into SINCE) and
-     * every row without a key, with room for an update a row. Pixi uploads it as it is (InstancedSpriteBatch.commitKeyed).
-     * The words as Pixi's own pack writes them (its setGbufColumns): SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
-     * and zIndex bands where the frame goes in the painter's order; in the slots' statics without bands. A piece root's
-     * layers expand where this frame's emit left them to the GPU. -1 when the kernel does not take the frame (the frame
-     * then goes with no rows: _writePackedSprites).
-     */
-    _packSpritesKeyed(q, ctx, dst, cap) {
-        const k = this._keyedPackSpec;
-        k.updatesByte = dst.spriteIxUpdates.byteOffset;
-        k.texUpdatesByte = this._keyedTexUpdates ? dst.spriteIxTexUpdates.byteOffset : 0;
-        k.pieces = this._emitPieceInstances > 0;
-        const flags = SpriteRenderer.gbufFlags;
-        if (this._gbufOn && flags && dst.spriteGbuf.length > 0) {
-            k.gbufOut = dst.spriteGbuf;
-            k.gbufFlags = flags;
-            k.gbufSelf = ShadowCaster.selfShadow || EMPTY_U8;
-            k.gbufZ = this._packOrdered && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex || EMPTY_I16 : EMPTY_I16;
-            k.gbufOwner = DecorationComponent.owner || EMPTY_U32;
-        } else {
-            k.gbufOut = EMPTY_F32;
-            k.gbufFlags = EMPTY_U8;
-            k.gbufSelf = EMPTY_U8;
-            k.gbufZ = EMPTY_I16;
-            k.gbufOwner = EMPTY_U32;
-        }
-        const b = this._gpuPackWasm;
-        const n = packKeyedAllByRowWasm(b, q, ctx, dst.spritePose, dst.spriteSlots, k, cap);
-        if (n < 0) return -1;
-        if (k.piecesDropped && !this._keyedPiecesDroppedWarned) {
-            this._keyedPiecesDroppedWarned = true;
-            console.warn(`[WeedJS] Piece characters' layers passed the ${cap} instances a frame holds: some were not drawn. `
-                + 'Raise renderer.maxVisibleRenderables.');
-        }
-        this._packKeyedUsed = true;
-        this._packKeyedUpdates = k.updates;
-        this._packKeyedTexUpdates = k.texUpdates;
-        this._packKeyedGbuf = k.gbufWritten;
-        this._packKeyedGbufStatics = k.gbufInStatics;
-        return n;
-    }
-
-    _packGpuSprites(dst, q, allowPainter) {
-        const caps = this.gpuQueueCaps;
-        const opts = this._gpuPackOpts;
-        this._resetGpuPackOpts(opts);
-        const count = q.count | 0;
-        const res = this._gpuSpritesResult
-            || (this._gpuSpritesResult = {
-                sprite: 0, glow: 0, flags: 0,
-            });
-        this._packKeyedDeclined = false;
-        this._packKeyedUsed = false;
-        if (this._packGpuSpritesOn !== PACK_GPU_SPRITES_PRERENDER || count <= 0 || !caps) {
-            res.sprite = 0;
-            res.glow = 0;
-            res.flags = 0;
-            return res;
-        }
-        this._bindGpuPackWriters();
-        const typeArr = this.renderQueueType;
-        const allowSort = !!(allowPainter && this._gpuPainter && q.sortKey);
-        // E-216: a frame without glow rows has nothing to split out. Its rows go as they are, or in the painter's order
-        // over all of them, without the entity list (built, then copied into the pack's memory: 10 % of pre-render in
-        // BunnyMark at 200 000). The spec's fillAll still orders every row when the painter sorts.
-        const noGlow = this._frameGlowRows === 0;
-        this._packDst = dst;
-        this._packQ = q;
-        const spec = this._gpuPackSpec;
-        spec.count = count;
-        spec.type = typeArr;
-        spec.opts = opts;
-        spec.splitGlow = !noGlow && !!(this._lightGlowAsSprite === false && typeArr && this._gpuIdxEntity);
-        spec.idxEntity = this._gpuIdxEntity;
-        spec.idxGlow = this._gpuIdxGlow;
-        spec.painter = allowSort ? this._gpuPainter : null;
-        spec.keysU32 = allowSort ? q.sortKeyU32 : null;
-        spec.addSortMs = this.collectDetailedStats ? this._addPackSortMs : null;
-        spec.glowCapacity = caps.maxGlow | 0;
-        // E-444: the keyed pack writes the sprites' G-buffer words,
-        // with bands where the frame goes in the painter's order (packSpriteLayer sorts it).
-        this._packOrdered = !!(spec.painter && spec.keysU32);
-        const packed = packSpriteLayer(spec);
-        res.sprite = packed.sprite;
-        res.glow = packed.glow;
-        res.flags = packed.flags
-            | (this._packKeyedUsed ? GPU_FLAG_KEYED : 0)
-            | (this._packKeyedDeclined ? GPU_FLAG_KEYED_DECLINED : 0);
-        return res;
-    }
-
-    _packGpuQueues(dst) {
-        if (!dst || !this.gpuQueueCaps) return;
-        const detail = this.collectDetailedStats;
-        const tSprites = detail ? performance.now() : 0;
-        const sortBefore = this.sortTimeThisFrame;
-        clearGpuQueueHeader(dst.header);
-        const q = this._gpuSoAFromBound();
-        if ((this._emitWriteCount | 0) > (q.count | 0)) q.count = this._emitWriteCount | 0;
-        const sprites = this._packGpuSprites(dst, q, this._allowGpuPainter());
-        // DX-ONEPATH step 1(c): a keyed frame's words are the keyed pack's (in the instances' region, or in the statics).
-        const gbuf = this._gbufOn && this._packKeyedUsed && this._packKeyedGbuf;
-        if (detail) {
-            const sortDelta = this.sortTimeThisFrame - sortBefore;
-            let ms = performance.now() - tSprites;
-            if (sortDelta > 0) ms -= sortDelta;
-            this.spritePackTimeThisFrame = ms > 0 ? ms : 0;
-        }
-        // LW-6: the shadow rows are the lighting worker's (a light slot of their own): this buffer's header holds the
-        // sprites' words alone.
-        const counts = this._gpuCounts || (this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 });
-        counts.sprite = sprites.sprite | 0;
-        counts.glow = sprites.glow | 0;
-        counts.flags = (sprites.flags | 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
-            (this._gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0);
-        // DX-ONEPATH step 1(c): a keyed frame's updates and texture updates.
-        const keyed = this._packKeyedUsed;
-        counts.ixUpdates = keyed ? this._packKeyedUpdates : -1;
-        counts.ixTexUpdates = keyed ? this._packKeyedTexUpdates : 0;
-        writeGpuQueueHeader(dst.header, counts, counts.flags);
     }
 
     /**

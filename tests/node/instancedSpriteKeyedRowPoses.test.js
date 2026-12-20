@@ -16,6 +16,8 @@ import { POSE_BLOCKS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayo
 import { GPU_KEYED_CHANGED, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, bindGpuPack } from '../../src/render/gpuPackClient.js';
 import { POSES_BINDING, POSE_TEX_TEXELS } from '../../src/render/spriteIndexed.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
+import { spriteRowVertexRun } from '../helpers/spriteRun.mjs';
+import { wgslEntry, wgslResources } from '../helpers/wgslRun.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
@@ -195,9 +197,13 @@ for (const webgpu of [false, true]) {
       // E-567: the program reads each instance's row and slot, its pose from the pose buffer (storage) at that row.
       const program = s.batch._rowShader.gpuProgram;
       const source = program.vertex.source;
-      assert.match(source, /@location\(1\) aInstRow: u32,/);
-      assert.doesNotMatch(source, /@location\(\d+\) aInstXY:|@location\(\d+\) aInstRotCS:/);
-      assert.match(source, new RegExp(`@group\\(2\\) @binding\\(${POSES_BINDING}\\) var<storage, read> uPoses: array<f32>;`));
+      // N-699: by reflection: the row's word at location 1, no place or facing streamed, the poses a read-only storage
+      // array of floats at POSES_BINDING; and run: a corner's place is its row's pose (row 7 at 30, 40, turned a quarter).
+      const inputs = wgslEntry(source, 'mainVert').inputs;
+      assert.deepEqual([inputs.aInstRow, inputs.aInstXY, inputs.aInstRotCS], [{ at: 1, type: 'u32' }, undefined, undefined]);
+      assert.deepEqual(wgslResources(source).uPoses, { at: `2:${POSES_BINDING}`, type: 'array<f32>', access: 'read' });
+      const corner = spriteRowVertexRun(source, { aQuad: [1, 0], aInstXY: [30, 40], aInstRotCS: [0, 1] }, { row: 7, poseBlock: s.batch.poses.block });
+      assert.deepEqual(corner.position.slice(0, 2), [30, 50], 'the frame\'s 10 px edge turned down from its row\'s place');
       assert.equal(program.layout[2].uPoses, POSES_BINDING);
       assert.ok(s.batch.poses.source instanceof Buffer, 'a buffer');
       assert.equal(s.batch._rowShader.resources.uPoses, s.batch.poses.source);

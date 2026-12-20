@@ -8,7 +8,7 @@ import { Scene } from '../../src/core/scene.js';
 import { SUN_DEFAULTS } from '../../src/util/configDefaults.js';
 import { PixiLighting } from '../../src/render/pixi/lighting.js';
 import { Container, TextureSource } from '../../src/vendor/pixi.min.js';
-import { lightPassPixel } from '../helpers/lightPassRun.mjs';
+import { lightPassGlslPixel, lightPassPixel } from '../helpers/lightPassRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const NIGHT = { intensity: 0.3, color: 0x5473f2, from: 0.4, to: 0.1 };
@@ -153,11 +153,12 @@ test('sun.maxElevation (radians) is how high the day cycle takes the sun; left o
 test('both lighting shaders add the night term, and the WGSL struct lists what the uniform group does, in order', () => {
   const glsl = readEngineShader('lightingBasic.frag.glsl');
   const wgsl = readEngineShader('lightingBasic.wgsl');
-  // N-699: kept pin: the GLSL main does not run here; its WGSL twin's does (the night colour adds to the floor's light).
-  assert.match(glsl, /totalLight \+= vec3\(uNightR, uNightG, uNightB\)/);
-  const day = lightPassPixel({}, { source: wgsl });
-  const night = lightPassPixel({}, { source: wgsl, uniforms: { uNightR: 0.1, uNightG: 0.2, uNightB: 0.05 } });
-  [0.1, 0.2, 0.05, 0].forEach((add, i) => assert.ok(Math.abs(night[i] - day[i] - add) < 1e-6, `channel ${i}: ${night} less ${day}`));
+  // The night colour adds to the floor's light, in both passes.
+  for (const [lang, run, source] of [['WGSL', lightPassPixel, wgsl], ['GLSL', lightPassGlslPixel, glsl]]) {
+    const day = run({}, { source });
+    const night = run({}, { source, uniforms: { uNightR: 0.1, uNightG: 0.2, uNightB: 0.05 } });
+    [0.1, 0.2, 0.05, 0].forEach((add, i) => assert.ok(Math.abs(night[i] - day[i] - add) < 1e-6, `${lang}, channel ${i}: ${night} less ${day}`));
+  }
   const fields = (source) => [...source.match(/struct LightingUniforms \{([^}]*)\}/)[1].matchAll(/^\s*(u\w+):/gm)].map((m) => m[1]);
   const flags = (source, on) =>
     ['FACES', 'SUNMAP', 'SELFSHADOW', 'LAMPMAP', 'WALLS', 'FLOORNORMALS'].reduce((s, name) => shaderWithFlag(s, name, on), source);

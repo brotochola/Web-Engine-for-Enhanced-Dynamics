@@ -33,6 +33,8 @@ import { layoutRegions } from '../../src/util/wasmMemoryMap.js';
 import { expandMeshUvVerts, rewriteMeshUvVerts } from '../reference/meshUvVerts.mjs';
 import { rng } from '../helpers/meshCornerFrames.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { glslProgramWgsl } from '../helpers/glslAsWgsl.mjs';
+import { wgslEntry } from '../helpers/wgslRun.mjs';
 import { MESH_CORNER_SLOTS } from '../../src/wasm/kernelTables.js';
 
 const shader = (name) => readEngineShader(name);
@@ -121,7 +123,10 @@ test('the UV batch reads a vertex record as 4 vec4 a vertex through its index bu
   assert.ok(batch.indexBuffer.data instanceof Uint32Array, 'Uint32 indices');
   for (const file of ['meshUvFill.vert.glsl', 'meshUvFill.wgsl']) {
     const source = shader(file);
-    assert.ok(!/aRow\d|aTri\b|gl_VertexID|vertex_index/.test(source), `${file}: no row and no corner left`);
+    // What the vertex stage reads is the record alone (its entry's inputs, the GLSL's as WGSL): no row, no corner, no
+    // vertex or instance index.
+    const vertex = file.endsWith('.glsl') ? wgslEntry(glslProgramWgsl(source, 'vertex'), 'weedGlslMain') : wgslEntry(source, 'mainVert');
+    assert.deepEqual(Object.keys(vertex.inputs).map((n) => n.replace(/^weedIn_/, '')).sort(), names, `${file}: the record's four vec4 alone`);
     for (const [name, [field, n]] of Object.entries(VERT_NAMES)) {
       const want = Array.from({ length: n }, (_, i) => MESH_UV_VERT[field] + i);
       assert.deepEqual(vertFloats(source, name, file), want, `${file}: ${name} reads MESH_UV_VERT.${field}`);

@@ -139,10 +139,11 @@ export class PixiLayerBatches {
    * and `arena`, the batch's private memory for a keyed frame's streams. `keyBase`: the keyed table's slot
    * of its first keyless row (the layout's, a custom layer's own range); `tail`: its keyless rows at the end of the
    * entities' range and its poses the entity batch's (the glows: the same queue). Null where the entity batch draws no
-   * keyed frames.
+   * keyed frames. `queueRows` (N-704): the rows of its queue, when its capacity counts a piece character's layers (the
+   * glows': the entity batch's, so its pose block is the one it shares).
    * @returns {{ batch: object, arena: object|null }|null}
    */
-  followerOptions(capacity, keyBase, tail = false) {
+  followerOptions(capacity, keyBase, tail = false, queueRows = 0) {
     const owner = this.worker.entitiesBatch;
     if (!owner || !owner.keyed) return null;
     const n = Math.max(1, capacity | 0);
@@ -159,6 +160,7 @@ export class PixiLayerBatches {
         decorationCopy: this.worker._decorationCopy().source,
         // N-563: a glow row never repeats its texture.
         repeatPrograms: tail ? null : this.worker._repeatPrograms,
+        queueRows: queueRows | 0,
         keyShare: {
           owner,
           keyBase: keyBase | 0,
@@ -276,8 +278,10 @@ export class PixiLayerBatches {
             depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
           }
           : this.worker.gpuRecording.textureOps(),
+      // N-704: its poses and keyed updates by queue row (an instance fetches its row's pose; a row's statics go once).
+      queueRows,
       // W30: room for every copy it takes out of the render-queue memory (batchArenaFloats).
-      arena: this.arena(batchArenaFloats(maxItems, keyed, indexed)),
+      arena: this.arena(batchArenaFloats(maxItems, keyed, indexed, queueRows)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.worker.entitiesBatch.opaque.setKept(opaqueFragmentsKept(this.worker._gpuClass, this.worker._gpuVendor));
@@ -300,7 +304,7 @@ export class PixiLayerBatches {
     // (followerOptions: their keyless slots at the end of the entities' range), in either pack mode (pre-render pack
     // mode: the glow rows pre-render listed, every row sent). Step 3: only so (the plain upload went), into the glow rows
     // the scene lays out wherever the halos are added (sceneSharedBuffers.js pixiGlowRows).
-    const glowKeyed = this.worker._pixiGlowRows !== null ? this.followerOptions(maxItems, 0, true) : null;
+    const glowKeyed = this.worker._pixiGlowRows !== null ? this.followerOptions(maxItems, 0, true, queueRows) : null;
     if (glowKeyed === null) {
       throw new Error('[PIXI WORKER] the added halos draw keyed against the entities batch\'s statics, and '
         + (this.worker._pixiGlowRows === null ? 'the render-queue memory has no glow rows' : 'the entities batch draws no keyed frames')

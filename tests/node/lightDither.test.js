@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import { lightingSource } from '../../src/render/faceMap.js';
 import { glslAsWgsl } from '../helpers/glslAsWgsl.mjs';
-import { lightPassPixel } from '../helpers/lightPassRun.mjs';
+import { lightPassGlslPixel, lightPassPixel } from '../helpers/lightPassRun.mjs';
 import { wgslCall } from '../helpers/spriteRun.mjs';
 import { wgslPart } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -56,26 +56,21 @@ test('N-277: with lighting.dither weedDither adds the pixel\'s noise, a 255th of
 });
 
 test('N-277: the light pass dithers both outputs by the screen pixel, by the art pixel with pixelArt', () => {
-  // WebGPU: the pass's pixel at (1.5, 2.5), the floor's and an entity's face (entity 7), dithered less undithered.
+  // Both passes' pixel at (1.5, 2.5) (lightPassRun.mjs), the floor's and an entity's face (entity 7), dithered less undithered.
   const entity = { face: [254 / 255, 254 / 255, 0, 0], ids: [0, 7 / 255, 1 / 255, 1] };
-  // A camera at (10.3, 20.6), zoom 2: the pixel's world point (11.05, 21.85), its art pixel's centre (11.5, 21.5).
-  const camera = { uniforms: { uCameraPos: [10.3, 20.6], uZoom: 2 }, source: SOURCES.WGSL, position: [1.5, 2.5] };
-  for (const [what, texel] of [['the floor', {}], ['a face', entity]]) {
-    for (const [art, at] of [[false, [1.5, 2.5]], [true, [11.5, 21.5]]]) {
-      const flags = { pixelArt: art };
-      const on = lightPassPixel({ ...flags, dither: true }, { ...texel, ...camera });
-      const off = lightPassPixel({ ...flags, dither: false }, { ...texel, ...camera });
-      near(on, [...off.slice(0, 3).map((c) => c + noise(...at) / 255), off[3]], `${what}, pixelArt ${art}`);
+  for (const [name, run] of [['WGSL', lightPassPixel], ['GLSL', lightPassGlslPixel]]) {
+    // A camera at (10.3, 20.6), zoom 2: the pixel's world point (11.05, 21.85), its art pixel's centre (11.5, 21.5).
+    const camera = { uniforms: { uCameraPos: [10.3, 20.6], uZoom: 2 }, source: SOURCES[name], position: [1.5, 2.5] };
+    for (const [what, texel] of [['the floor', {}], ['a face', entity]]) {
+      for (const [art, at] of [[false, [1.5, 2.5]], [true, [11.5, 21.5]]]) {
+        const flags = { pixelArt: art };
+        const on = run({ ...flags, dither: true }, { ...texel, ...camera });
+        const off = run({ ...flags, dither: false }, { ...texel, ...camera });
+        near(on, [...off.slice(0, 3).map((c) => c + noise(...at) / 255), off[3]], `${name}: ${what}, pixelArt ${art}`);
+      }
     }
   }
   assert.ok(new Set([noise(1.5, 2.5), noise(2.5, 1.5), noise(11.5, 21.5), noise(11.5, 22.5)]).size === 4, 'the places tell apart');
-  // WebGL: the same two outputs and the art pixel's noise, in its main.
-  const plain = lightingSource(SOURCES.GLSL, { faces: true, sunMap: true, ids: true, dither: true });
-  const art = lightingSource(SOURCES.GLSL, { faces: true, sunMap: true, ids: true, dither: true, pixelArt: true });
-  // N-699: kept pin: the GLSL main does not run here (glslAsWgsl reads functions); its WGSL twin's does (above).
-  assert.ok(plain.includes('finalColor = vec4(weedDither(min(faceLight(') && plain.includes('totalLight = weedDither(min(totalLight, vec3(1.0)), ditherAt);'));
-  // N-699: kept pin: as above.
-  assert.ok(!plain.includes('ditherAt = fragWorld;') && art.includes('ditherAt = fragWorld;'));
 });
 
 test('N-277: without lighting.dither the light is stored as it is (weedDither returns its colour)', () => {

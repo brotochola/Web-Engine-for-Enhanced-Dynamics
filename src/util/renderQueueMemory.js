@@ -106,8 +106,9 @@ function withKeyedHeldTexRegion(map, pixiExtra) {
  * holds (pixiKeyPoses: the queue's pose columns and lifts as POSE_BLOCKS blocks of poseBlockFloats(rows) floats, spriteIndexed.js), the
  * pose diff's records (pixiKeyPoseRecords: a quad of rows each, GPU_KEYED_POSE_RECORD_WORDS u32, room for every quad of
  * `rows`) and the keyed pack's and the pose diff's results with the statics' stale rows (pixiKeyExtra,
- * keyedExtraWords(keyRows) u32), so no other region moves for them. Empty regions at the map's end otherwise. E-678:
- * `rows` is the entity batch's capacity, its sprite instances, which the batch sizes its pose block by.
+ * keyedExtraWords(keyRows) u32), so no other region moves for them. Empty regions at the map's end otherwise. N-704:
+ * `rows` is the queue's rows, which the entity batch sizes its pose block by (its instances fetch their pose by queue
+ * row: a piece character's layers share its row's).
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
  */
 function withKeyedPoseRegions(map, pixiExtra, rows) {
@@ -325,9 +326,9 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         // DX-ONEPATH: the poses its by-row frames' pose texture or buffer holds (four blocks of pixiKeyPoseBlock floats),
         // the pose diff's records (pixiKeyPoseRecordCap of them) and the keyed results' words; -1 and 0 without keyed frames.
         pixiKeyPosesByte: keyed && r.pixiKeyPoses && r.pixiKeyPoses.bytes > 0 ? r.pixiKeyPoses.byte : -1,
-        pixiKeyPoseBlock: keyed && r.pixiKeyPoses && r.pixiKeyPoses.bytes > 0 ? poseBlockFloats(inst) : 0,
+        pixiKeyPoseBlock: keyed && r.pixiKeyPoses && r.pixiKeyPoses.bytes > 0 ? poseBlockFloats(n) : 0,
         pixiKeyPoseRecordsByte: keyed && r.pixiKeyPoseRecords && r.pixiKeyPoseRecords.bytes > 0 ? r.pixiKeyPoseRecords.byte : -1,
-        pixiKeyPoseRecordCap: keyed && r.pixiKeyPoseRecords && r.pixiKeyPoseRecords.bytes > 0 ? keyedPoseRecordCap(inst) : 0,
+        pixiKeyPoseRecordCap: keyed && r.pixiKeyPoseRecords && r.pixiKeyPoseRecords.bytes > 0 ? keyedPoseRecordCap(n) : 0,
         pixiKeyExtraByte: keyed && r.pixiKeyExtra && r.pixiKeyExtra.bytes > 0 ? r.pixiKeyExtra.byte : -1,
         // E-372: pre-render's sun frames' region (gpuPackClient.js keyedSunViews), -1 without DirectionalSprite.
         keyedSunByte: r.keyedSun ? r.keyedSun.byte : -1,
@@ -362,8 +363,10 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
 
 /**
  * E-678: the entity batch's sprite instances: `emit.instances` (sceneSharedBuffers.js resolveMaxSpriteInstances: the
- * queue's rows and the piece characters' layers), the queue's `rows` without it. Pixi's batch, its keyed table's slots,
- * its poses and updates are sized by it; the queue, the emit's collector, the marks and the painter's state by the rows.
+ * queue's rows and the piece characters' layers), the queue's `rows` without it. Pixi's batch and its keyed table's
+ * slots are sized by it; the queue, the emit's collector, the marks and the painter's state by the rows, and (N-704) so
+ * are the batch's poses, pose records and updates: an instance fetches its pose by queue row and the keyed pack sends a
+ * row's statics once, whatever its layers.
  */
 function spriteInstances(emit, rows) {
   const inst = emit ? emit.instances | 0 : 0;
@@ -376,7 +379,8 @@ function spriteInstances(emit, rows) {
  * emit.pixiKeyed (E-177) the keyed frames' table rows: one a key, the scene's entities and then a slot an instance of the
  * entity batch (E-678: spriteInstances), in whole statics texture rows. DX-ONEPATH step 2: then a slot for each row of
  * each custom sprite layer (its keyless rows: the layers draw keyed against the same table), and room for the updates of
- * the most rows a batch packs (`updateRows`).
+ * the most rows a batch packs (`updateRows`; N-704: queue rows, not instances: a piece root's layers send no updates
+ * of their own).
  */
 function pixiExtraSpec(emit, maxItems) {
   if (!emit) return null;
@@ -384,7 +388,7 @@ function pixiExtraSpec(emit, maxItems) {
   const tableSlots = GPU_PACK_TABLE_SLOTS + 2 * (layers.length | 0);
   const inst = spriteInstances(emit, maxItems);
   let layerRows = 0;
-  let mostRows = inst;
+  let mostRows = maxItems | 0;
   for (let k = 0; k < layers.length; k++) {
     const rows = layers[k].maxItems | 0;
     layerRows += rows;
@@ -570,9 +574,10 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  // E-678: Pixi's instance rows and its by-row poses are the entity batch's instances; the marks a bit a queue row.
+  // E-678: Pixi's instance rows are the entity batch's instances; N-704: its by-row poses a queue row each, and the marks a
+  // bit a queue row.
   const inst = spriteInstances(emit, n);
-  return withLightSlotRegions(withRayTableRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, pixiPack ? inst : 0, collect, painter, pixiExtra), emit), pixiExtra, n), pixiExtra), pixiExtra, inst), emit), emit), collect), stamp);
+  return withLightSlotRegions(withRayTableRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, pixiPack ? inst : 0, collect, painter, pixiExtra), emit), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), collect), stamp);
 }
 
 function stampLayout(r, stamp) {

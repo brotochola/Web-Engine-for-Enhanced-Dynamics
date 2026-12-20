@@ -346,12 +346,15 @@ test('a decoration\'s owner reaches the statics a custom layer reads, written by
 // with by the queues whose frame holds one (the repeats column pre-render writes), and by no other.
 test('each queue draws with the programs for repeated textures in the frames that hold one, the glow rows never', async () => {
   const s = scene();
-  const { px } = await initPixi(s, new RepeatPrograms({ pipeline: { weedTwinPipelines: () => true } }, true));
+  const repeat = new RepeatPrograms({ pipeline: { weedTwinPipelines: () => true } }, true);
+  const { px } = await initPixi(s, repeat);
+  // N-699: a program drawn is a twin when RepeatPrograms made it as one (each twin to its first program).
+  const isTwin = (shader) => repeat._plain.has(shader.gpuProgram);
   const owner = px.entitiesBatch;
   const layers = ['fx', 'flat'].map((name) => layerNamed(px, name));
   const batches = [owner, ...layers.map((cl) => cl.batch)];
   for (const batch of batches) for (const b of [...batch.ring.rows, ...batch.ring.slots]) b.update = () => {};
-  const drawnWith = () => batches.map((batch) => /weedRead/.test(batch.mesh.shader.gpuProgram.fragment.source));
+  const drawnWith = () => batches.map((batch) => isTwin(batch.mesh.shader));
   const q = px._entityUploadQ;
   const drawFrame = (repeats) => {
     batches.forEach((batch, i) => {
@@ -370,8 +373,8 @@ test('each queue draws with the programs for repeated textures in the frames tha
   };
   assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
   assert.deepEqual(draw([1, 0, 0]), [true, false, false], 'the entities alone');
-  assert.ok(/weedRead/.test(owner.opaque.rowShader.gpuProgram.fragment.source), 'the rows of the opaque pass too');
-  assert.ok(!/weedRead/.test(owner.opaque.innerRowShader.gpuProgram.fragment.source), 'not its inner draw, which leaves them out');
+  assert.ok(isTwin(owner.opaque.rowShader), 'the rows of the opaque pass too');
+  assert.ok(!isTwin(owner.opaque.innerRowShader), 'not its inner draw, which leaves them out');
   assert.deepEqual(draw([0, 0, 1]), [false, false, true], 'one layer alone');
   assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
   assert.equal(px.layerBatches.followerOptions(MAX, 0, true).batch.repeatPrograms, null, 'a glow row never repeats its texture');

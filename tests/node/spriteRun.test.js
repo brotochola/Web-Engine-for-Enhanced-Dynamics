@@ -121,3 +121,15 @@ test('a vector\'s colour member takes an assignment as its x, y, z or w does; a 
     '  return t + vec4<f32>(0.0, p.r, 0.0, p.a);\n}\n';
   assert.deepEqual(wgslCall(src, 'weedPaint()'), [1, 3 + 6, 4, 5 + 7]);
 });
+
+test('an integer vector the shader builds keeps every bit, and a u32 texture\'s texel reads its words', () => {
+  // A constructor, a swizzle and an operator's result: words past 2^24 and 2^31, a float's bits through a bitcast.
+  const src = 'fn weedWords(w: u32) -> vec4<u32> {\n  let v = vec4<u32>(w, w + 1u, 0x3f19999au, 0xfffffffeu);\n  return v.yxzw & vec4<u32>(0xffffffffu);\n}\n';
+  assert.deepEqual(wgslCall(src, 'weedWords(w)', { w: { u32: 0x80123457 } }, { returns: 'vec4<u32>' }), [0x80123458, 0x80123457, 0x3f19999a, 0xfffffffe]);
+  assert.equal(wgslCall(src, 'bitcast<f32>(v.z)', { w: { u32: 0 } }, { prelude: 'let v = weedWords(w);', returns: 'f32' }), Math.fround(0.6));
+  const words = new Uint32Array([0x3f19999a, 0xffffffff, 7, 0x80000001]);
+  const texture = '@group(0) @binding(0) var weedWordsTex: texture_2d<u32>;\n';
+  const resources = { weedWordsTex: wgslTexture(1, 1, words) };
+  assert.deepEqual(wgslCall(texture, 'textureLoad(weedWordsTex, vec2<i32>(0, 0), 0)', {}, { returns: 'vec4<u32>', resources }), Array.from(words));
+  assert.equal(wgslCall(texture, 'bitcast<f32>(textureLoad(weedWordsTex, vec2<i32>(0, 0), 0).x)', {}, { returns: 'f32', resources }), Math.fround(0.6));
+});

@@ -12,7 +12,8 @@ import { LIGHTING_DEFAULTS, SUN_DEFAULTS, WASM_DEFAULTS } from '../../src/util/c
 import { bindEntityIdWidth, resolveEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
-import { IDENTITY, MATRICES, spriteVertexRun } from '../helpers/spriteRun.mjs';
+import { IDENTITY, MATRICES, spriteGlslVertexRun, spriteVertexRun } from '../helpers/spriteRun.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
 import { floatBits, runWgsl } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -225,8 +226,15 @@ test('normalizeAlphaBySun keeps the three forms and refuses the rest, by name', 
 
 test('every instanced sprite and mesh fill shader, both dialects, takes the layer alpha', () => {
   const read = readEngineShader;
-  // WebGPU: an instance of alpha 128 under the layer's alpha (its uColor), each shader's vertex run (N-699).
+  // An instance of alpha 128 under the layer's alpha (its uColor), each shader's vertex run (N-699): WebGPU's, and WebGL's
+  // (runGlsl, identity matrices).
   const tint = floatBits(0x80ffffff);
+  const glslMatrices = { uProjectionMatrix: IDENTITY, uWorldTransformMatrix: IDENTITY, uTransformMatrix: IDENTITY };
+  const glslRuns = {
+    instancedSprite: (uColor) => spriteGlslVertexRun(read('instancedSprite.vert.glsl'), { tint: 0x80ffffff }, { uniforms: { uColor } }),
+    colliderFill: (uColor) => runGlsl(read('colliderFill.vert.glsl'), 'vertex', { aRow2: [0, 0, tint, 0] }, { ...glslMatrices, uColor }, { pick: true }).out,
+    meshUvFill: (uColor) => runGlsl(read('meshUvFill.vert.glsl'), 'vertex', { aVert2: [tint, 0, 0, 0] }, { ...glslMatrices, uColor }, { pick: true }).out,
+  };
   const runs = {
     instancedSprite: (local) => spriteVertexRun(read('instancedSprite.wgsl'), { tint: 0x80ffffff }, { resources: { localUniforms: local } }),
     colliderFill: (local) => runWgsl(read('colliderFill.wgsl'), 'mainVert', { aRow2: [0, 0, tint, 0] }, { ...MATRICES, localUniforms: local }).out,
@@ -236,11 +244,9 @@ test('every instanced sprite and mesh fill shader, both dialects, takes the laye
     for (const alpha of [1, 0.5, 0.2]) {
       const { vColor } = run({ uTransformMatrix: IDENTITY, uColor: [1, 1, 1, alpha] });
       assert.ok(Math.abs(vColor[3] - (128 / 255) * alpha) < 1e-6, `${name}, the layer's alpha ${alpha}: ${vColor}`);
+      const gl = glslRuns[name]([1, 1, 1, alpha]).vColor;
+      assert.ok(Math.abs(gl[3] - (128 / 255) * alpha) < 1e-6, `${name} (GLSL), the layer's alpha ${alpha}: ${gl}`);
     }
-    const glsl = read(`${name}.vert.glsl`);
-    assert.equal(glslDeclarations(glsl).uniform.uColor, 'vec4', name);
-    // N-699: kept pin: the GLSL main does not run here; its WGSL twin's does (above). N-418: the sprites' times the
-    // additive frame's sign.
-    assert.match(glsl, /vColor = vec4\(rgb, instA \* uColor\.a( \* weedAddSign)?\);/, name);
+    assert.equal(glslDeclarations(read(`${name}.vert.glsl`)).uniform.uColor, 'vec4', name);
   }
 });

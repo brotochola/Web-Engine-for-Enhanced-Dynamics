@@ -253,7 +253,9 @@ test('N-465: initialize run again lets go of every layer target, shared or own, 
   const { px, released } = await pixiWith({}, {});
   const custom = px.customLayers;
   const look = layerRecord(10);
-  const mesh = layerRecord(11, { fillBatch: {}, sharesTargets: false });
+  // N-703: a mesh layer's fill batch is let go of with it.
+  let fills = 0;
+  const mesh = layerRecord(11, { fillBatch: { destroy: () => { fills++; } }, sharesTargets: false });
   custom._ensureDensityRT(look);
   custom._ensureDensityRT(mesh);
   let destroyed = 0;
@@ -268,4 +270,5 @@ test('N-465: initialize run again lets go of every layer target, shared or own, 
   assert.equal(px.lookPasses.shared.length, 0, 'the shared picture target given back');
   assert.ok(sprites.length > 0);
   assert.equal(destroyed, sprites.length, 'each layer\'s sprite destroyed');
+  assert.equal(fills, 1, 'the mesh layer\'s fill batch destroyed');
 });

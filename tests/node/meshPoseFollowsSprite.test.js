@@ -103,7 +103,7 @@ test("a moved car's mesh is filled at the pose its sprite was drawn at, not the 
   try {
     // Pre-render's frame: a particle row, a tree without a mesh, the car, and a mesh entity drawn as a decoration row.
     const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-    pre._meshPoseLists = [bindMeshPoseList(lists[0], 4), bindMeshPoseList(lists[1], 4)];
+    pre._poseLists._meshPoseLists = [bindMeshPoseList(lists[0], 4), bindMeshPoseList(lists[1], 4)];
     pre._queueBuf = 0;
     pre._renderableType = new Uint8Array([1, 0, 0, 2]);
     pre._renderableIndex = new Uint32Array([CAR, 1, CAR, 4]);
@@ -113,8 +113,8 @@ test("a moved car's mesh is filled at the pose its sprite was drawn at, not the 
     pre._collectRotS = new Float32Array([0, 0, 0.8, 0]);
     pre._collectZ = new Float32Array(4);
     pre._renderableCount = 4;
-    pre._writeMeshPoses(0);
-    const written = pre._meshPoseLists[0];
+    pre._poseLists.writeMeshPoses(0);
+    const written = pre._poseLists._meshPoseLists[0];
     assert.equal(written.count[0], 1, 'only the car: a sprite row whose entity has a mesh');
     assert.equal(written.entity[0], CAR);
 

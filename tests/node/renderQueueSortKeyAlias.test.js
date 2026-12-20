@@ -42,15 +42,15 @@ test('pre-render packs every queue with that queue\'s own sort-key alias', async
   pre.renderQueueBuffers = [a, b];
 
   pre._setWriteBuffer(0);
-  assertAlias(pre._gpuSoAFromBound(), a, 'buffer 0');
+  assertAlias(pre._spritePack._gpuSoAFromBound(), a, 'buffer 0');
   pre._setWriteBuffer(1);
-  assertAlias(pre._gpuSoAFromBound(), b, 'buffer 1');
+  assertAlias(pre._spritePack._gpuSoAFromBound(), b, 'buffer 1');
 
   // A GPU layer borrows the main columns, then they are restored.
   const saved = pre._mainColumnSnapshot();
   pre._applyMainColumns(layer);
-  assertAlias(pre._gpuSoAFromBound(), layer, 'layer columns');
-  assertAlias(pre._gpuSoAFromViews(layer), layer, 'layer views');
+  assertAlias(pre._spritePack._gpuSoAFromBound(), layer, 'layer columns');
+  assertAlias(pre._spritePack._gpuSoAFromViews(layer), layer, 'layer views');
   pre._applyMainColumns(saved);
-  assertAlias(pre._gpuSoAFromBound(), b, 'restored');
+  assertAlias(pre._spritePack._gpuSoAFromBound(), b, 'restored');
 });

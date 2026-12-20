@@ -288,6 +288,27 @@ export class BatchOpaquePass {
   }
 
   /**
+   * N-703: the pass given up for good while the batch draws on (enablePixelDepth: pixel depth instead): what destroy lets
+   * go of, and the fields that reached it back to none, so the batch's readers find a pass never made.
+   */
+  release() {
+    this.destroy();
+    this.wanted = false;
+    this.on = false;
+    this._inner = false;
+    this.host = null;
+    this.mesh = null;
+    this.rowShader = null;
+    this.innerRowShader = null;
+    this._geometries = null;
+    this._buffers = null;
+    this._rows = new Float32Array(0);
+    this._rectBuffer = null;
+    this._rectSource = null;
+    this._depthState = null;
+  }
+
+  /**
    * E-448: what each textureId's frame's texels hold (textureLutTexels of the LUT the batch draws with), which the opaque
    * pass reads to choose its rows; an empty table (or none) keeps every row out. With `solid` (textureLutSolid), each
    * frame's solid texels, by which a frame's rows say whether the pass pays (setView). E-576: with `rects`

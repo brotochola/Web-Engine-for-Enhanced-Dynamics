@@ -19,6 +19,7 @@ import { HEIGHT_UNITS } from '../../src/render/spriteMaps.js';
 import { runWgsl, wgslEntry, wgslTexture } from '../helpers/wgslRun.mjs';
 import { MATRICES, frameTable, wgslCall } from '../helpers/spriteRun.mjs';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
 
@@ -38,6 +39,12 @@ const GROUND_SCALE_Y = 0.5;
 function withCpuDerivatives(wgsl, dqx, dqy) {
   const vec = (v) => `vec3<f32>(${v.map((x) => x.toFixed(6)).join(', ')})`;
   return wgsl.split('dpdx(in.vLampP)').join(vec(dqx)).split('dpdy(in.vLampP)').join(vec(dqy));
+}
+
+/** withCpuDerivatives for a GLSL twin: its dFdx and dFdy of the point. */
+function withCpuDerivativesGlsl(glsl, dqx, dqy) {
+  const vec = (v) => `vec3(${v.map((x) => x.toFixed(6)).join(', ')})`;
+  return glsl.split('dFdx(vLampP)').join(vec(dqx)).split('dFdy(vLampP)').join(vec(dqy));
 }
 
 /** An f32 from its bits. */
@@ -141,29 +148,38 @@ test('N-276: a volume\'s texel is where its own ray meets the face, whatever poi
   lampPanoUv(land[0] - 410, land[1] - 460, 260, uv);
   const t = lampVolumeRayT(500, 400, 70, 0, 1, 0, uv[0], uv[1], ...LAMP);
   const pixel = { vLampP: [500, 400, 70], vTileUvW: [uv[0], uv[1], 1], vLamp: LAMP, vSunId: 7 };
-  const front = withCpuDerivatives(wgsl, ...FRONT);
-  for (const entry of ['mainFragLamp', 'mainFragLampCache']) {
-    const { out, discarded } = runWgsl(front, entry, pixel);
+  // The GLSL twins (WebGL) run the same pixel, their outputs under the WGSL's names.
+  const glslRun = (glsl, [dqx, dqy], vary) => {
+    const { out, discarded } = runGlsl(withCpuDerivativesGlsl(glsl, dqx, dqy), 'fragment', vary, {}, { pick: true });
+    return { discarded, out: out && { color: out.finalColor, depth: out.gl_FragDepth, depthBits: out.depthBits } };
+  };
+  const runs = [
+    ['mainFragLamp', (steps, vary) => runWgsl(withCpuDerivatives(wgsl, ...steps), 'mainFragLamp', vary)],
+    ['mainFragLampCache', (steps, vary) => runWgsl(withCpuDerivatives(wgsl, ...steps), 'mainFragLampCache', vary)],
+    ['VOLUME_LAMP_FRAGMENT', (steps, vary) => glslRun(VOLUME_LAMP_FRAGMENT, steps, vary)],
+    ['VOLUME_LAMP_CACHE_FRAGMENT', (steps, vary) => glslRun(VOLUME_LAMP_CACHE_FRAGMENT, steps, vary)],
+  ];
+  for (const [entry, run] of runs) {
+    const { out, discarded } = run(FRONT, pixel);
     assert.equal(discarded, false, entry);
     near(out.color, [1 / (1 + t), 1, 0, 7 / 255], `${entry}: the texel`, 1e-5);
     near(out.depth, (64 - 1 / t) / 63, `${entry}: the depth written`, 1e-5);
-    assert.equal(wgslEntry(wgsl, entry).outputs.depth.at, 'frag_depth', `${entry} writes its depth`);
+    if (entry.startsWith('main')) assert.equal(wgslEntry(wgsl, entry).outputs.depth.at, 'frag_depth', `${entry} writes its depth`);
     // Past the tile, and a roof above the lamp: nothing.
-    assert.equal(runWgsl(front, entry, { ...pixel, vTileUvW: [-1, -1, 1] }).discarded, true, `${entry}: past the tile`);
-    lampPanoUv(-30, -100, 260, uv);
-    assert.equal(runWgsl(withCpuDerivatives(wgsl, ...ROOF), entry, { ...pixel, vLampP: [400, 380, 80], vTileUvW: [uv[0], uv[1], 1] }).discarded, true, `${entry}: above the lamp`);
-    if (entry === 'mainFragLampCache') {
+    assert.equal(run(FRONT, { ...pixel, vTileUvW: [-1, -1, 1] }).discarded, true, `${entry}: past the tile`);
+    const roof = new Float64Array(2);
+    lampPanoUv(-30, -100, 260, roof);
+    assert.equal(run(ROOF, { ...pixel, vLampP: [400, 380, 80], vTileUvW: [roof[0], roof[1], 1] }).discarded, true, `${entry}: above the lamp`);
+    if (out.depthBits) {
       const b = out.depthBits.map((v) => Math.round(v * 255));
       assert.equal(bitsFloat(((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0), out.depth, 'the cache keeps the depth written, bit for bit');
     }
   }
-  // The GLSL twins (WebGL): their interface; their arithmetic is the WGSL's, run above.
+  // The GLSL twins (WebGL): their interface (their arithmetic and depth run above).
   for (const glsl of [VOLUME_LAMP_FRAGMENT, VOLUME_LAMP_CACHE_FRAGMENT]) {
     const d = glslDeclarations(glsl);
     assert.deepEqual([d.functions.lampVolumeT, d.in.vLampP, d.in.vTileUvW, d.in.vLamp, d.in.vSunId], ['float', 'vec3', 'vec3', 'vec4', 'float']);
     assert.ok(d.flat.has('vLamp') && d.flat.has('vSunId'), 'the lamp and the entity, flat');
-    // N-699: kept pin: GLSL writes its depth through the builtin gl_FragDepth, which no declaration lists and no run reaches.
-    assert.ok(glsl.includes('gl_FragDepth = depth;'));
     // N-699: kept pin: the derivatives before any discard (taken after one, only a GPU tells them undefined).
     assert.ok(glsl.indexOf('dFdx(vLampP)') < glsl.indexOf('discard'), 'the derivatives before any discard');
   }

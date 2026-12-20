@@ -1,15 +1,20 @@
-// DX-POSTFUSE: pointwise SCREEN passes generated into one fragment (src/render/pointwisePass.js). The generator is pure text
-// here, checked by its identifiers and by evaluating the GLSL's maths in JS where it is simple enough; the picture on a GPU is
-// tests/bench/screenIdentityCheck.mjs's.
+// DX-POSTFUSE: pointwise SCREEN passes generated into one fragment (src/render/pointwisePass.js). N-699: the fused programs
+// run on the CPU (tests/helpers/wgslRun.mjs; the GLSL through glslAsWgsl.mjs, its main too) against the passes worked out
+// here; the picture on a GPU is tests/bench/screenIdentityCheck.mjs's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Layer } from '../../src/core/layer.js';
 import { fusePointwise, pointwiseProblem } from '../../src/render/pointwisePass.js';
 import { assertLoadedShadersCompatible } from '../../src/render/rendererBackend.js';
+import { buildLookPrelude } from '../../src/render/webgpu/wgslPrelude.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
+import { glslAsWgsl, glslFunction } from '../helpers/glslAsWgsl.mjs';
+import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { wgslCall } from '../helpers/spriteRun.mjs';
+import { runWgsl, wgslEntries, wgslTexture } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const ENGINE = [{ name: 'uTime', type: 'f32' }, { name: 'uCanvasSize', type: 'vec2<f32>' }];
@@ -42,6 +47,37 @@ const WGSL_B = `fn weedPass(color: vec4f, uv: vec2f) -> vec4f { return vec4f(col
 
 const member = (source, uniforms, layerName = 'grade') => ({ source, layerName, uniforms, uniformTypes: Object.fromEntries(uniforms.map((u) => [u, 'f32'])) });
 
+// The passes above worked out here: A's grey (its luma times uTime in GLSL) mixed back by its amount, B's red times
+// 1 - its amount; the fused draw runs the shown ones in order, each clamped to [0, 1].
+const LUMA_A = [0.2126, 0.7152, 0.0722];
+const mix = (a, b, t) => a * (1 - t) + b * t;
+const passA = (c, amount, time) => {
+  const l = (c[0] * LUMA_A[0] + c[1] * LUMA_A[1] + c[2] * LUMA_A[2]) * time;
+  return [mix(l, c[0], amount), mix(l, c[1], amount), mix(l, c[2], amount), c[3]];
+};
+const passB = (c, amount, red) => [c[0] * (1 - amount), red ? 0 : c[1] * (1 - amount), red ? 0 : c[2] * (1 - amount), c[3]];
+const clamp01 = (c) => c.map((v) => Math.min(Math.max(v, 0), 1));
+const FRAME = [0.8, 0.4, 0.2, 0.9];
+/** The switches, each pair: both, the first, the second, none. */
+const SWITCHES = [[1, 1], [1, 0], [0, 1], [0, 0]];
+const near = (got, want, what) => want.forEach((v, i) => assert.ok(Math.abs(got[i] - v) < 1e-5, `${what}: ${got} against ${want}`));
+
+/**
+ * The fused GLSL's main run on the CPU: texture2D gives `FRAME` and counts its reads (weedReads), gl_FragColor is a
+ * private the test reads; the uniforms are set before the call.
+ */
+function glslFused(source) {
+  const decl = glslDeclarations(source);
+  const globals = Object.keys(decl.uniform).filter((n) => decl.uniform[n] !== 'sampler2D');
+  const consts = Object.keys(decl.const);
+  const functions = ['luma_0', 'weedPass_0', 'weedPass_1', 'main'].filter((n) => glslFunction(source.replace(/\/\/[^\n]*/g, ''), n));
+  return glslAsWgsl(source, {
+    functions, globals, consts, returns: { texture2D: 'vec4' },
+    given: 'var<private> vTextureCoord: vec2<f32>;\nvar<private> gl_FragColor: vec4<f32>;\nvar<private> weedReads: f32;\nvar<private> uTexture: f32;\n' +
+      `fn texture2D(t: f32, uv: vec2<f32>) -> vec4<f32> {\n  weedReads += 1.0;\n  return vec4<f32>(${FRAME.join(', ')});\n}`,
+  });
+}
+
 test('what a source must have, and what it may not name', () => {
   assert.equal(pointwiseProblem(GLSL_A, false), null);
   assert.equal(pointwiseProblem(WGSL_A, true), null);
@@ -58,43 +94,54 @@ test('what a source must have, and what it may not name', () => {
 
 test('two layers that use the same names are told apart; the engine\'s uniforms are declared once', () => {
   const f = fusePointwise([member(GLSL_A, ['uAmount']), member(GLSL_B, ['uAmount'], 'vignette')], false, ENGINE);
-  assert.match(f.source, /uniform float uAmount_0;/);
-  assert.match(f.source, /uniform float uAmount_1;/);
-  assert.doesNotMatch(f.source, /uniform float uAmount;/);
+  const decl = glslDeclarations(f.source);
+  assert.deepEqual(decl.uniform, { uTexture: 'sampler2D', uWeedOn_0: 'float', uWeedOn_1: 'float', uTime: 'float', uCanvasSize: 'vec2', uAmount_0: 'float', uAmount_1: 'float' });
+  assert.deepEqual(Object.keys(decl.const), ['LUMA_0', 'LUMA_1']);
+  assert.deepEqual(decl.functions, { luma_0: 'float', weedPass_0: 'vec4', weedPass_1: 'vec4', main: 'void' });
+  // N-699: kept pin: a GLSL declaration twice is a compile error, which no CPU run sees.
   assert.equal(f.source.match(/uniform float uTime;/g).length, 1, 'shared and once');
-  assert.equal(f.source.match(/uniform vec2 uCanvasSize;/g).length, 1);
-  assert.match(f.source, /const vec3 LUMA_0 =/);
-  assert.match(f.source, /const vec3 LUMA_1 =/);
-  assert.match(f.source, /float luma_0\(vec3 c\)/);
-  assert.match(f.source, /vec4 weedPass_0\(vec4 color, vec2 uv\)/);
-  assert.match(f.source, /vec4 weedPass_1\(vec4 color, vec2 uv\)/);
+  // N-699: kept pin: as above.
   assert.equal(f.source.match(/varying vec2 vTextureCoord;/g).length, 1);
-  assert.equal(f.source.match(/precision highp float;/g).length, 1);
-  assert.doesNotMatch(f.source, /precision mediump/);
+  // N-699: kept pin: one precision, the highest (a WebGL 1 header line, no declaration).
+  assert.equal(f.source.match(/precision (highp|mediump|lowp) float;/g).join(), 'precision highp float;');
   assert.deepEqual(f.on, ['uWeedOn_0', 'uWeedOn_1']);
   assert.deepEqual(f.uniforms, [{ name: 'uAmount_0', member: 0, uniform: 'uAmount' }, { name: 'uAmount_1', member: 1, uniform: 'uAmount' }]);
 });
 
 test('the fused GLSL reads the frame once and runs the passes in order, each behind its own switch, in [0, 1] between them', () => {
   const f = fusePointwise([member(GLSL_A, ['uAmount']), member(GLSL_B, ['uAmount'], 'vignette')], false, ENGINE);
-  assert.equal(f.source.match(/texture2D\(/g).length, 1);
-  const at = (s) => f.source.indexOf(s);
-  assert.ok(at('if (uWeedOn_0 > 0.5) color = ') < at('if (uWeedOn_1 > 0.5) color = '));
-  assert.match(f.source, /if \(uWeedOn_0 > 0\.5\) color = clamp\(weedPass_0\(color, vTextureCoord\), 0\.0, 1\.0\);/);
-  assert.match(f.source, /gl_FragColor = color;\n}/);
+  const glsl = glslFused(f.source);
+  for (const [on0, on1] of SWITCHES) {
+    // uTime 3: A's grey goes past 1, which the clamp takes back before B reads it.
+    const args = { a0: 0.25, a1: 0.5, time: 3, size: [800, 600] };
+    const prelude = `uAmount_0 = a0; uAmount_1 = a1; uTime = time; uCanvasSize = size; uWeedOn_0 = ${on0}.0; uWeedOn_1 = ${on1}.0; main();`;
+    let want = FRAME;
+    if (on0) want = clamp01(passA(want, 0.25, 3));
+    if (on1) want = clamp01(passB(want, 0.5, true));
+    near(wgslCall(glsl, 'gl_FragColor', args, { prelude }), want, `switches ${on0}, ${on1}`);
+    assert.equal(wgslCall(glsl, 'weedReads', args, { prelude, returns: 'f32' }), 1, 'the frame read once');
+  }
 });
 
 test('the fused WGSL: suffixed names and uniforms, an alias of customUniforms, no prefix confusion, entry point added', () => {
   const f = fusePointwise([member(WGSL_A, ['uAmount', 'uAmountExtra']), member(WGSL_B, ['uAmount'], 'vignette')], true, ENGINE);
-  assert.match(f.source, /const LUMA_0 = /);
-  assert.match(f.source, /fn luma_0\(c: vec3<f32>\)/);
-  assert.match(f.source, /u\.uAmount_0 \+ customUniforms\.uAmountExtra_0/);
-  assert.match(f.source, /customUniforms\.uAmount_1\)/);
-  assert.doesNotMatch(f.source, /uAmount_0Extra/);
-  assert.match(f.source, /fn weedPass_0\(color: vec4<f32>, uv: vec2<f32>\)/);
+  // The renderer's look prelude over the fused uniforms (screenLayers.js _fuse): its struct has the suffixed names only,
+  // so a pass that read another name would not run.
+  const names = ['uTime', 'uCanvasSize', 'uWeedOn_0', 'uWeedOn_1', 'uAmount_0', 'uAmountExtra_0', 'uAmount_1'];
+  const map = Object.fromEntries(names.map((n, i) => [n, { offset: i, size: n === 'uCanvasSize' ? 2 : 1 }]));
+  const wgsl = buildLookPrelude(map, { uCanvasSize: 'vec2<f32>' }) + f.source;
+  assert.deepEqual(wgslEntries(wgsl).fragment, ['mainFrag']);
+  for (const [on0, on1] of SWITCHES) {
+    // Amounts 1.5 + 0.5: A mixes past the colour (2c - grey), out of [0, 1], which the clamp takes back before B reads it.
+    const customUniforms = { uTime: 3, uCanvasSize: [800, 600], uWeedOn_0: on0, uWeedOn_1: on1, uAmount_0: 1.5, uAmountExtra_0: 0.5, uAmount_1: 0.5 };
+    let want = FRAME;
+    if (on0) want = clamp01(passA(want, 2, 1));
+    if (on1) want = clamp01(passB(want, 0.5, false));
+    const out = runWgsl(wgsl, 'mainFrag', { position: [0.5, 0.5, 0, 1], vTextureCoord: [0.5, 0.5] }, { customUniforms, uTexture: wgslTexture(1, 1, new Float32Array(FRAME)) }).out;
+    near(out, want, `switches ${on0}, ${on1}`);
+  }
+  // N-699: kept pin: one read of the frame (a second read gives the same texel: no run sees it).
   assert.equal(f.source.match(/textureSample\(/g).length, 1);
-  assert.match(f.source, /@fragment\nfn mainFrag\(in: VertexOut\)/);
-  assert.match(f.source, /if \(customUniforms\.uWeedOn_0 > 0\.5\) \{ color = clamp\(weedPass_0\(color, in\.vTextureCoord\), vec4<f32>\(0\.0\), vec4<f32>\(1\.0\)\); \}/);
 });
 
 test('a bad source is refused by name', () => {
@@ -106,7 +153,8 @@ test('a bad source is refused by name', () => {
 test('one pass alone is generated the same way', () => {
   const f = fusePointwise([member(GLSL_B, ['uAmount'])], false, ENGINE);
   assert.equal(f.on.length, 1);
-  assert.match(f.source, /void main\(\)/);
+  const prelude = 'uAmount_0 = 0.5; uWeedOn_0 = 1.0; main();';
+  near(wgslCall(glslFused(f.source), 'gl_FragColor', {}, { prelude }), clamp01(passB(FRAME, 0.5, true)), 'its main runs the pass');
 });
 
 // --- In the renderer ---
