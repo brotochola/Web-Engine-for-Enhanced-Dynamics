@@ -33072,6 +33072,25 @@
       ],
       "statusText": "Read by the glow-rows lane (2026-12-20, branch glow-rows 23fb7a04) after N-713: an instance holds a row word, a slot, 3 opaque-row floats (WebGL row/slot/painter, WebGPU 1), 3 G-buffer words (keyed gbuf forms only) and 7 floats of the opaque pass's frame tables, which scale with atlas frames (~1.25 floats a frame), not instances. G-buffer words and the opaque pass never share a batch (opaqueWanted requires !gbuf). At lpcCrowd ?variety=8, 179 000 characters (2 864 000 instances, 163.9 MB): (a) tables by atlas frames, 15 -> 8 floats, -76.5 MB; (b) G-buffer words over the opaque rows, 8 -> 5 floats, -32.8 MB more. At least 2 floats stay (the kernels write row words and slots there). Side finding: a small queue with a big atlas (7 x capacity < 1.25 x frames) fails opaqueKeyedRowsWasm's tables.length check today, so the opaque pass is off there; (a) fixes it.",
       "next": "(a) needs the tables placed once the atlas exists (like placeEmitTextures) or capped by texture ids, re-placed on atlas rebuilds; otherwise the kernel returns -1 and the frame is drawn blended. (b) needs a layout assertion that gbuf and the opaque pass stay exclusive. engineBlockSizes on lpcCrowd ?variety=8, suites, a guard ABAB on lpcCrowd and keyedPack 385 000 (owner pixi)."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "capacity",
+      "area": "engine",
+      "status": "open",
+      "id": "E-694",
+      "title": "The memory Box2D and the engine block share, 2 GB today, to the 4 GB a wasm32 memory can take in Chrome: twice the room for the crowd scenes",
+      "aliases": [
+        "4 GB wasm memory",
+        "MAXIMUM_MEMORY 4GB",
+        "CAN_ADDRESS_2GB",
+        "maxMemoryPages 65536"
+      ],
+      "statusText": "The owner asked whether the 2 GB is Chrome's limit (2026-12-20): it is ours. Chrome takes a wasm32 memory up to 65 536 pages (4 GB) on 64-bit; Box2D's build keeps Emscripten's 2 GB default (pointers signed in its JS glue) and the kernels' import takes at most 32 768 pages (wasm/modules.json maxMemoryPages, wasmMemoryMap.js). After N-713 and the GPU queue rows, lpcCrowd ?variety=8 reaches about 600 000 characters in the 2 GB; the barrio and the lit scenes meet it first.",
+      "next": "Box2D (Box2d_3.2 fork, both SIMD and no-SIMD builds, LiquidFun checked) with -sMAXIMUM_MEMORY=4GB (Emscripten then reads pointers unsigned, >>> 0); the kernels' maxMemoryPages 65 536; every JS read of a wasm pointer or byte offset audited for | 0 (weedjsPost.js, physicsHost.js, sceneSharedBuffers.js, the kernels' binders); the 2048 MB messages and checks. Then runCapacity on lpcCrowd and the barrio past 2 GB, and an ABAB on physics-heavy scenes for the glue's unsigned reads (liquidFunStress ?water=1.5, Predator)."
     }
   ],
   "records": [
