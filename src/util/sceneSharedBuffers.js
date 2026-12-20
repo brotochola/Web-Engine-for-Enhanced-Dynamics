@@ -906,14 +906,16 @@ function emitBlocks(scene) {
   const adobeOn = Boolean(pools.AdobeAnimComponent?.ComponentClass);
   // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
   const lpcOn = Boolean(pools.LpcAnimComponent?.ComponentClass);
-  // E-678: the entity batch's instances (its glow follower's rows: the same capacity as the batch). N-713: its keyless
-  // slots are its queue's rows (a piece character's layers share its row's key).
+  // E-678: the entity batch's instances. N-713: its keyless slots are its queue's rows (a piece character's layers share
+  // its row's key), and so are its glow follower's rows (a glow row is one instance: the glows' pack expands no pieces,
+  // and their rows are some of the queue's).
   const maxSprites = resolveMaxSpriteInstances(scene);
+  const queueRows = resolveMaxVisibleRenderables(scene);
   const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config);
   // Every keyed group takes its keys, or the scene does not load: no group is left to plain rows for want of room.
   if (pixiKeyed) {
     assertKeyedStaticsFit(config, {
-      entities: n, decorations: maxDecorations, liquidFun: lfMax, queueRows: resolveMaxVisibleRenderables(scene),
+      entities: n, decorations: maxDecorations, liquidFun: lfMax, queueRows,
       layerRows: customLayerRows(scene),
     }, scene.gpuLimits ?? null);
   }
@@ -946,10 +948,11 @@ function emitBlocks(scene) {
     // The custom sprite layers' queues and collectors (and the rows Pixi packs each into).
     customLayers: customLayerQueueSpecs().map((c) => ({ ...c, queueBytes: computeRenderQueueBufferSize(c.maxItems) })),
     // Pixi's glow batch's rows, where its keyed pack writes the glow rows (additive glows; DX-ONEPATH step 2, step 3: the
-    // glows draw keyed as a follower of the entity batch, in either pack mode, and only so).
+    // glows draw keyed as a follower of the entity batch, in either pack mode, and only so). N-713: a queue row each, not
+    // a sprite instance (E-678 had them as many as the entity batch's instances, 16 a character in lpcCrowdScene).
     pixiGlowRows: keyedSpritesEnabled(config)
       && (config.lighting?.lightGlow ?? LIGHTING_DEFAULTS.lightGlow) !== 'sorted'
-      ? maxSprites : 0,
+      ? queueRows : 0,
     adobe: adobeOn || lpcOn ? {
       animBytes: adobeOn ? AdobeAnimComponent.getBufferSize(n) : 0,
       lpcAnimBytes: lpcOn ? LpcAnimComponent.getBufferSize(n) : 0,

@@ -368,7 +368,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
  * queue, the emit's collector, the marks and the painter's state by the rows, and (N-704) so are the batch's poses, pose
  * records and updates: an instance fetches its pose by queue row and the keyed pack sends a row's statics once, whatever
  * its layers. N-713: and so are its keyed table's slots (a keyless row's key is keyBase + its row ordinal, whatever its
- * layers: gpuPack.c pack_keyed).
+ * layers: gpuPack.c pack_keyed) and its glow follower's rows (emit.pixiGlowRows, the queue's rows: a glow row is one
+ * instance).
  */
 function spriteInstances(emit, rows) {
   const inst = emit ? emit.instances | 0 : 0;

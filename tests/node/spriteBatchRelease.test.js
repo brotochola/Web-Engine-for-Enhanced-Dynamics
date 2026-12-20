@@ -67,7 +67,8 @@ const worldOpts = (q) => ({
  * The entities' keyed batch (the opaque pass, an arena, the casters' records), a custom layer's and the glows' (its
  * poses the entities'), drawn by queue row, on WebGL or WebGPU, as the renderer makes them; `gbuf`: the entities' with
  * pixel depth and the G-buffer words instead of the opaque pass, its light passes made. `layers` (N-713): the entities'
- * and the glows' batches hold that many instances a queue row (a piece character's layers), their queue N rows.
+ * batch holds that many instances a queue row (a piece character's layers), its queue N rows; the glows' a queue row
+ * each (a glow row is one instance), as the renderer makes it.
  */
 async function setup({ webgpu = false, gbuf = false, layers = 1 } = {}) {
   const memory = new WebAssembly.Memory({ initial: 256, maximum: 4096, shared: true });
@@ -100,7 +101,7 @@ async function setup({ webgpu = false, gbuf = false, layers = 1 } = {}) {
   };
   const rowsE = alloc(Float32Array, N * layers * INSTANCED_SPRITE_FLOATS);
   const rowsL = alloc(Float32Array, L * INSTANCED_SPRITE_FLOATS);
-  const rowsG = alloc(Float32Array, N * layers * INSTANCED_SPRITE_FLOATS);
+  const rowsG = alloc(Float32Array, N * INSTANCED_SPRITE_FLOATS);
   const tableByte = (top = (top + 63) & ~63);
   top += 8 * 40 * 4;
   const indexByte = (top = (top + 63) & ~63);
@@ -138,7 +139,7 @@ async function setup({ webgpu = false, gbuf = false, layers = 1 } = {}) {
     arena: createPrivateArena(memory, 1 << 20),
   });
   const glow = new InstancedSpriteBatch({
-    ...common, capacity: N * layers, queueRows: N, label: 'glow', data: rowsG, premultiplyAlpha: false, blendMode: 'add',
+    ...common, capacity: N, queueRows: N, label: 'glow', data: rowsG, premultiplyAlpha: false, blendMode: 'add',
     keyShare: { owner, tail: true, poses: true },
   });
   for (const b of [owner, layer, glow]) {
@@ -217,6 +218,8 @@ for (const webgpu of [false, true]) {
     const r = reached(s);
     assert.ok(r.owner.has(owner.keyedStatics.source), 'the entities\' batch reaches its statics');
     assert.ok(!r.glow.has(owner.keyedStatics.source) && !r.layer.has(owner.keyedStatics.source), 'its followers read them');
+    // The glows' batch, a queue row each as the renderer makes it: its streams' ring buffers go with it (below).
+    assert.ok([...glow.ring.rows, ...glow.ring.slots].every((b) => r.glow.has(b)), 'the glows reach their streams\' buffers');
     glow.destroy();
     layer.destroy();
     assertNoneDestroyed(r.owner, 'the entities\' batch with its followers gone');

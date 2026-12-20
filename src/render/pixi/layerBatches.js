@@ -140,7 +140,7 @@ export class PixiLayerBatches {
    * of its first keyless row (the layout's, a custom layer's own range); `tail`: its keyless rows at the end of the
    * entities' range and its poses the entity batch's (the glows: the same queue). Null where the entity batch draws no
    * keyed frames. `queueRows` (N-704): the rows of its queue, when its capacity counts a piece character's layers (the
-   * glows': the entity batch's, so its pose block is the one it shares).
+   * glows' pass the entity batch's, their capacity too since N-713, so their pose block is the one they share).
    * @returns {{ batch: object, arena: object|null }|null}
    */
   followerOptions(capacity, keyBase, tail = false, queueRows = 0) {
@@ -179,7 +179,8 @@ export class PixiLayerBatches {
 
   /**
    * The entities' batch (and its glow follower) for a queue of `queueRows` rows that expand into `instances` sprite
-   * instances (E-678: a piece character's row into its layers; the batch's capacity). The painter's slot lists are rows.
+   * instances (E-678: a piece character's row into its layers; the batch's capacity). The painter's slot lists are rows,
+   * and so is the glow follower's capacity (N-713: a glow row is one instance).
    */
   createEntities(queueRows, instances = queueRows) {
     const maxItems = Math.max(queueRows | 0, instances | 0);
@@ -303,15 +304,17 @@ export class PixiLayerBatches {
     // DX-ONEPATH step 2: the glow rows draw keyed against the entities' statics, by the entities' queue rows and poses
     // (followerOptions: their keyless slots at the end of the entities' range), in either pack mode (pre-render pack
     // mode: the glow rows pre-render listed, every row sent). Step 3: only so (the plain upload went), into the glow rows
-    // the scene lays out wherever the halos are added (sceneSharedBuffers.js pixiGlowRows).
-    const glowKeyed = this.worker._pixiGlowRows !== null ? this.followerOptions(maxItems, 0, true, queueRows) : null;
+    // the scene lays out wherever the halos are added (sceneSharedBuffers.js pixiGlowRows). N-713: a queue row each, its
+    // instances, its streams and its arena (a glow row is one instance: the tail expands no pieces, and the glows' lists
+    // hold some of the queue's rows), not the entity batch's instances.
+    const glowKeyed = this.worker._pixiGlowRows !== null ? this.followerOptions(queueRows, 0, true, queueRows) : null;
     if (glowKeyed === null) {
       throw new Error('[PIXI WORKER] the added halos draw keyed against the entities batch\'s statics, and '
         + (this.worker._pixiGlowRows === null ? 'the render-queue memory has no glow rows' : 'the entities batch draws no keyed frames')
         + ': an engine bug, report it.');
     }
     this.worker.entitiesGlowBatch = new InstancedSpriteBatch({
-      capacity: maxItems,
+      capacity: queueRows,
       label: 'entities-glow-instanced',
       atlasSource: this.worker.assets.resolveAtlasSource(),
       lutSource: this.worker.assets.texLutSource,

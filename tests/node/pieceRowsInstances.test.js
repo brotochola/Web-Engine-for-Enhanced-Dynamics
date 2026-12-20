@@ -32,7 +32,8 @@ import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
   GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
 } from '../../src/render/gpuPackClient.js';
-import { GPU_INDEXED_STATIC_FLOATS, POSE_BLOCKS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, POSE_BLOCKS } from '../../src/render/gpuQueueLayout.js';
+import { INSTANCED_SPRITE_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { ROW_LAYER_SHIFT, poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { keyedPoseRecordCap, renderQueueMemoryMap } from '../../src/util/renderQueueMemory.js';
@@ -47,6 +48,8 @@ const CHARACTERS = 300;
 const PROPS = 200;
 const ENTITIES = CHARACTERS + PROPS;
 const KEY_NONE = 0xffffffff;
+/** A light's halo row of the queue (gpuQueueLayout.js GLOW_ROW_TYPE), which the glow split lists apart. */
+const GLOW_ROW_TYPE = 3;
 
 // GlProgram.from probes shader precision on a canvas (the worker's adapter makes an OffscreenCanvas); Node has none.
 globalThis.OffscreenCanvas ??= class {
@@ -384,7 +387,7 @@ test('N-713: the glows\' keyless slots end at the entity batch\'s queue rows, pa
     const batch = await quietly(() => bindPixi(px, scene, true));
     const glow = px.entitiesGlowBatch;
     for (const buf of [...glow.ring.rows, ...glow.ring.slots]) buf.update = () => {};
-    assert.ok(glow.capacity > rows, 'the glows\' batch holds the instances');
+    assert.equal(glow.capacity, rows, 'the glows\' batch holds a queue row each');
     // The queue: piece roots (keyless) the entity batch lists, a keyless glow row every fourth the glows list.
     const q = { ...px.renderQueueBuffers[0], count: rows };
     writeKeylessRoots(q, layers, 4);
@@ -419,17 +422,99 @@ test('N-713: the glows\' keyless slots end at the entity batch\'s queue rows, pa
   }
 });
 
+/**
+ * A frame Pixi packs as the renderer does each frame (PixiKeyedFrames.updateSpritesFromRenderQueue: the glow split, the
+ * painter's order, the entity batch then the glows' batch), of the queue `q` (buffer 0) as `frame`.
+ */
+function packFrame(px, q, frame) {
+  px.renderQueueBuffers[0].count[0] = q.count;
+  px._setReadBuffer(0);
+  px._newQueueThisFrame = 1;
+  px.lastReadFrame = frame;
+  px.keyedFrames.updateSpritesFromRenderQueue();
+}
+
+test('N-713: with lightGlow \'add\' the glows\' batch holds a queue row each: every row a piece root with all its layers, then every row a glow, all drawn', async () => {
+  const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
+  const layers = layersOf(asset);
+  AdobeAnimRegistry.clearForSceneUnload();
+  try {
+    const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+    // Every entity a character: every queue row can be a root, the instances a character's layers a row.
+    const scene = await quietly(() => pieceScene(asset, {}, undefined, { lightGlow: 'add' }, ENTITIES));
+    const rows = scene.maxVisibleRenderables;
+    assert.equal(rows, ENTITIES);
+    assert.equal(scene.maxSpriteInstances, rows * layers);
+    // The layout: the glow rows a queue row each (15 floats), not an instance each.
+    const L = scene.renderQueueMemory.layout;
+    assert.equal(L.pixiGlowRows, rows, 'the glow rows, a queue row each');
+    const spec = renderQueueMemorySpec(scene);
+    const R = renderQueueMemoryMap(...spec.args, spec.collect, spec.painter).regions;
+    assert.equal(R.pixiGlowRows.bytes, rows * INSTANCED_SPRITE_FLOATS * 4, 'their region: 60 bytes a queue row');
+    const batch = await quietly(() => bindPixi(px, scene, true));
+    const glow = px.entitiesGlowBatch;
+    for (const buf of [...glow.ring.rows, ...glow.ring.slots]) buf.update = () => {};
+    assert.equal(batch.capacity, rows * layers, 'the entity batch holds every layer');
+    // The glows' batch: a queue row each, in the layout's region; its streams' copies (in its arena) and its ring buffers
+    // as many; the entity batch's poses (the same queue).
+    assert.equal(px._pixiGlowRows.byteOffset, L.pixiGlowByte);
+    assert.equal(px._pixiGlowRows.length, rows * INSTANCED_SPRITE_FLOATS, 'the glow rows Pixi binds');
+    assert.equal(glow.capacity, rows, 'its instances');
+    assert.equal(glow.queueRows, rows);
+    assert.equal(glow.data.length, rows * SPLIT_POSE_FLOATS, 'its row stream\'s copy');
+    assert.equal(glow._slotData.length, rows * GPU_INDEXED_SLOT_FLOATS, 'its slot stream\'s copy');
+    assert.equal(glow.ring.rows[0].data.length, rows * SPLIT_POSE_FLOATS, 'its ring\'s buffers');
+    assert.equal(glow._keyPosesShared, true, 'the entity batch\'s poses');
+    const q = { ...px.renderQueueBuffers[0], count: rows };
+    const header = new Uint32Array(scene.renderQueueMemory.buffer, L.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
+    // Frame 1: every row a keyless piece root with all its layers (no glow): every instance the entity batch holds.
+    writeKeylessRoots(q, layers);
+    for (let i = 0; i < rows; i++) {
+      q.type[i] = 0;
+      q.sortKey[i] = i;
+    }
+    header[H.ROOTS0] = rows;
+    packFrame(px, q, 1);
+    assert.equal(px.visibleEntityCount, rows * layers, 'every layer of every row drawn');
+    assert.equal(batch.keyedStatics.pack.piecesDropped, false);
+    // Frame 2: every row a glow (a keyless row, one instance each), the most a frame can hold: every one drawn, at the
+    // slots of the end of the entities' range (all of it), within the keyed table.
+    writeKeylessRoots(q, layers, 1);
+    for (let i = 0; i < rows; i++) {
+      q.textureId[i] = 7;
+      q.pieces[i] = 0;
+      q.type[i] = GLOW_ROW_TYPE;
+    }
+    header[H.ROOTS0] = 0;
+    packFrame(px, q, 2);
+    assert.equal(glow.geometry.instanceCount, rows, 'every glow drawn, none declined');
+    assert.equal(glow.mesh.visible, true);
+    const base = L.pixiKeyBase;
+    assert.equal(glow.keyedStatics.pack.keyBase, base, 'the glows\' first slot: the queue rows\' end less all of them');
+    const seen = new Uint8Array(rows);
+    for (let k = 0; k < rows; k++) {
+      const row = glow.dataU32[k];
+      seen[row] = 1;
+      assert.equal(glow._slotData[k], base + k, `glow ${k}: its slot`);
+    }
+    assert.equal(seen.reduce((a, b) => a + b, 0), rows, 'each queue row once');
+    assert.ok(base + rows <= batch.keyedStatics.pack.heldKeys, 'the last slot within the table');
+  } finally {
+    AdobeAnimRegistry.clearForSceneUnload();
+  }
+});
+
 test('N-704: the glow batch reads the entity batch\'s poses, a block of queue rows, whatever the characters\' layers', async () => {
   const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
   AdobeAnimRegistry.clearForSceneUnload();
   try {
     const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
     const scene = await quietly(() => pieceScene(asset, {}, undefined, { lightGlow: 'add' }));
-    assert.ok(scene.renderQueueMemory.layout.pixiGlowRows >= scene.maxSpriteInstances, 'the glow rows laid out');
+    assert.equal(scene.renderQueueMemory.layout.pixiGlowRows, scene.maxVisibleRenderables, 'the glow rows laid out, a queue row each');
     const batch = await quietly(() => bindPixi(px, scene, true));
     const glow = px.entitiesGlowBatch;
     assert.ok(glow !== null, 'the added halos\' batch');
-    assert.equal(glow.capacity, scene.maxSpriteInstances, 'it holds the instances');
+    assert.equal(glow.capacity, scene.maxVisibleRenderables, 'it holds a queue row each (N-713: a glow row is one instance)');
     assert.equal(glow.queueRows, scene.maxVisibleRenderables, 'and draws the queue\'s rows');
     assert.equal(glow._keyPosesShared, true, 'it shares the entity batch\'s poses (the same pose block)');
     assert.equal(glow.poses, batch.poses);

@@ -1632,15 +1632,17 @@ class PixiRenderer extends AbstractWorker {
       indexCap: layout.indexCap,
       resultsByte: layout.pixiResultsByte,
     });
-    // E-678: the entity batch's rows and its glow follower's are its instances (the queue's rows and the piece characters'
-    // layers), the capacity both batches are made with.
+    // E-678: the entity batch's rows are its instances (the queue's rows and the piece characters' layers), the capacity it
+    // is made with. N-713: its glow follower's are the queue's rows (a glow row is one instance: the glows' pack expands
+    // no pieces), its capacity (PixiLayerBatches.createEntities).
     const instances = Math.max(this.renderQueueMaxInstances | 0, this.renderQueueMaxItems | 0);
     const rows = layout.pixiInstanceRows | 0;
     if (rows > 0 && rows >= instances) {
       this._pixiInstanceRows = new Float32Array(memory.buffer, layout.pixiInstanceByte, rows * INSTANCED_SPRITE_FLOATS);
     }
-    if ((layout.pixiGlowRows | 0) >= instances && layout.pixiGlowByte >= 0) {
-      this._pixiGlowRows = new Float32Array(memory.buffer, layout.pixiGlowByte, instances * INSTANCED_SPRITE_FLOATS);
+    const queueRows = this.renderQueueMaxItems | 0;
+    if ((layout.pixiGlowRows | 0) >= queueRows && layout.pixiGlowByte >= 0) {
+      this._pixiGlowRows = new Float32Array(memory.buffer, layout.pixiGlowByte, queueRows * INSTANCED_SPRITE_FLOATS);
     }
     // E-177: the keyed frames' updates and resync header, for a scene whose sprites go keyed (keyedSpritesEnabled).
     this._pixiKeyed = (layout.pixiKeyRows | 0) > 0 && layout.pixiKeyHeaderByte >= 0
