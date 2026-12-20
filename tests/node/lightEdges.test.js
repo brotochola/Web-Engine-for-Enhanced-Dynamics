@@ -21,6 +21,7 @@ import { Buffer, BufferUsage, Container, GlProgram, GpuProgram, State, TextureSo
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
 import { lightPassPixel } from '../helpers/lightPassRun.mjs';
 import { IDENTITY, spritePixelRun } from '../helpers/spriteRun.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
 import { runWgsl, wgslEntries, wgslEntry, wgslReflect, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -634,10 +635,16 @@ test("N-299: where the entities marked the stencil themselves, the hosts draw no
 test("N-299: the entities' mark keeps only the solid texels (the G-buffer's cut: alpha 0.5 and up under a tint that is not additive), both languages", () => {
   const glsl = shader('instancedSprite.frag.glsl');
   const marked = entityMarkGlsl(glsl);
-  // N-699: kept pin: the GLSL sprite program has no CPU run (its WGSL twin's mark runs below): its one line after the
-  // tint's alpha, the rest as it was.
-  assert.match(marked, /float ia = abs\(vColor\.a\);\n.*\n {2}if \(t\.a \* vColor\.a < 0\.5\) discard;\n/);
+  // N-699: kept pin: entityMarkGlsl is an edit of the program's text; that the rest is as it was is a claim on text.
   assert.equal(marked.replace(/ {2}\/\/ N-299[^\n]*\n {2}if \(t\.a[^\n]*\n/, ''), glsl, 'the rest as it was');
+  // The GLSL mark's pixel, run (runGlsl): discarded where the texel's alpha times the tint's is under half, and under an
+  // additive tint (its alpha negative).
+  const MARKS = [[1, 1, true], [0.5, 1, true], [0.49, 1, false], [1, 0.5, true], [0.8, 0.6, false], [1, -1, false]];
+  for (const [texelAlpha, tintAlpha, kept] of MARKS) {
+    const { discarded } = runGlsl(marked, 'fragment', { vColor: [1, 1, 1, tintAlpha], vAtlasUV: [0, 0, 1, 1], vLocal: [0.5, 0.5], vPlace: [0.5, 0.5], vRepeat: [0, 0, 0] },
+      { uTexture: wgslTexture(1, 1, new Float32Array(Array(4).fill(texelAlpha))) }, { pick: true });
+    assert.equal(discarded, !kept, `GLSL: texel ${texelAlpha}, tint ${tintAlpha}`);
+  }
   // Its own entry, after the module as it was (the colour entries untouched).
   const wgsl = mipmapBiasSource(shader('instancedSprite.wgsl'), -1);
   const markedWgsl = entityMarkWgsl(wgsl);
@@ -645,7 +652,7 @@ test("N-299: the entities' mark keeps only the solid texels (the G-buffer's cut:
   assert.deepEqual(wgslEntries(markedWgsl).fragment, [...wgslEntries(wgsl).fragment, ENTITY_MARK_ENTRY]);
   // The mark's pixel, run: kept (writing 0, the colour off) where the texel's alpha times the tint's is half or more,
   // discarded under it and under an additive tint (its alpha negative).
-  for (const [texelAlpha, tintAlpha, kept] of [[1, 1, true], [0.5, 1, true], [0.49, 1, false], [1, 0.5, true], [0.8, 0.6, false], [1, -1, false]]) {
+  for (const [texelAlpha, tintAlpha, kept] of MARKS) {
     const { out, discarded } = spritePixelRun(markedWgsl, ENTITY_MARK_ENTRY, { vColor: [1, 1, 1, tintAlpha] }, { texel: Array(4).fill(texelAlpha) });
     assert.equal(discarded, !kept, `texel ${texelAlpha}, tint ${tintAlpha}`);
     if (kept) assert.deepEqual(out, [0, 0, 0, 0]);
