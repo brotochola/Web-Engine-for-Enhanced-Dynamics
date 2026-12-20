@@ -14,6 +14,10 @@ import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, bindGpuPack } from '../../src/render/gpuPackClient.js';
 import { GBUF_SPLIT_PIXEL } from '../../src/render/pixelDepth.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
+import { MAPS_HEIGHTS } from '../../src/render/mapsTable.js';
+import { glslProgramWgsl } from '../helpers/glslAsWgsl.mjs';
+import { mapsTable, spriteGlslVertexRun, spriteRowVertexRun } from '../helpers/spriteRun.mjs';
+import { wgslEntry } from '../helpers/wgslRun.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
@@ -125,13 +129,27 @@ for (const useWebGpu of [false, true]) {
     const wholes = batch._aux[AUX_GBUF_WHOLE].meshes;
     const whole = batch.gbufMesh(1, 1, maps, n * 15);
     assert.ok(wholes.includes(whole));
-    const vertex = useWebGpu ? whole.shader.gpuProgram.vertex.source : whole.shader.glProgram.vertex;
-    const fragment = useWebGpu ? whole.shader.gpuProgram.fragment.source : whole.shader.glProgram.fragment;
-    assert.ok(fragment.includes(useWebGpu ? 'frag_depth' : 'gl_FragDepth') && !vertex.includes('gbufVertex'));
+    // N-699: its fragment writes the depth (an output at the builtin frag_depth); its vertex sends no instance off the
+    // target, where the two programs each keep their own: the vertex-depth one a frame without heights, the other a frame
+    // with them. Run for the corner (1, 1) of queue row 7 (at 100, 50 in the pose buffer: a 10 x 20 frame from 110, 70).
+    const fragment = useWebGpu ? whole.shader.gpuProgram.fragment : { source: glslProgramWgsl(whole.shader.glProgram.fragment, 'fragment'), entryPoint: 'weedGlslMain' };
+    assert.ok(Object.values(wgslEntry(fragment.source, fragment.entryPoint).outputs).some((o) => o.at === 'frag_depth'), 'the fragment\'s depth');
+    const place = (mesh, marks) => {
+      const options = { poseBlock: batch.poses.block, resources: { uMapsLut: mapsTable(marks) } };
+      const out = useWebGpu ? spriteRowVertexRun(mesh.shader.gpuProgram.vertex.source, { aQuad: [1, 1] }, options)
+        : spriteGlslVertexRun(mesh.shader.glProgram.vertex, { aQuad: [1, 1] }, { ...options, row: 7 });
+      const position = out.position ?? out.gl_Position;
+      return position[0] === 2 && position[1] === 2 && position[2] === 2 ? 'off' : position.slice(0, 2);
+    };
+    const [vdepth, pixel] = entry.host.children;
+    for (const [mesh, plain, heights] of [[whole, [110, 70], [110, 70]], [vdepth, [110, 70], 'off'], [pixel, 'off', [110, 70]]]) {
+      assert.deepEqual([place(mesh, 0), place(mesh, MAPS_HEIGHTS)], [plain, heights], `${mesh.label}: a frame without heights, with them`);
+    }
     // E-567: drawn by queue row, every pass's program reads the instance's row, its pose from the pose buffer.
     for (const mesh of [whole, ...entry.host.children]) {
       const program = useWebGpu ? mesh.shader.gpuProgram.vertex.source : mesh.shader.glProgram.vertex;
-      assert.ok(program.includes(useWebGpu ? '@location(1) aInstRow: u32,' : 'in uint aInstRow;'), mesh.label);
+      // N-699: the row's word at location 1 (WebGPU); the runs above read their place from the pose buffer by it.
+      if (useWebGpu) assert.deepEqual(wgslEntry(program, 'mainVert').inputs.aInstRow, { at: 1, type: 'u32' }, mesh.label);
       if (useWebGpu) assert.equal(mesh.shader.gpuProgram.layout[2].uPoses, 7, `${mesh.label}: the poses' binding`);
       assert.equal(mesh.shader.resources.uPoses, batch.poses.source, `${mesh.label}: the pose buffer`);
     }
