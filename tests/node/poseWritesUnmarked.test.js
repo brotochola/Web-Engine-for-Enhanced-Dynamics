@@ -1,6 +1,7 @@
 // E-692, the debug build's check (devChecks.js poseWritesAfterCapture): after a capture copied by the marks, an entity
 // whose live pose is not its slot's copy and that carries no mark was written into Transform's columns without a method
-// (Transform.x[i] = v): it is not drawn there. Named once per class, after its write showed on two turns of the window.
+// (Transform.x[i] = v): it is not drawn there. Named once per class, after one entity showed on two turns of the window
+// in a row.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -49,13 +50,13 @@ function makeWorld() {
   return { T, capture, capture1 };
 }
 
-/** The check run over three whole turns of its window, the warnings it gave. */
-function checkTurns(T, capture) {
+/** The check run over `turns` whole turns of its window (three by default), the warnings it gave. */
+function checkTurns(T, capture, turns = 3) {
   const warned = [];
   const warn = console.warn;
   console.warn = (line) => warned.push(String(line));
   try {
-    for (let k = 0; k < 16 * 3; k++) poseWritesAfterCapture(T, capture);
+    for (let k = 0; k < 16 * turns; k++) poseWritesAfterCapture(T, capture);
   } finally {
     console.warn = warn;
   }
@@ -81,6 +82,33 @@ test('E-692: the debug check names a class that wrote a pose into Transform\'s c
     assert.match(warned[0], /Walker wrote Transform\.x\[i\] directly/);
     // Once per class.
     assert.deepEqual(checkTurns(T, capture), []);
+  } finally {
+    setDevChecks(false);
+    setDevLookups(null, null, null);
+    resetWarnOnce();
+  }
+});
+
+test('E-692: writes caught between their value and their mark, on turns apart, are not named', () => {
+  resetWarnOnce();
+  setDevChecks(true);
+  setDevLookups(() => 'Walker');
+  try {
+    const { T, capture, capture1 } = makeWorld();
+    const warned = [];
+    // Another thread wrote x[5] and has not marked it yet when the window passes; its mark lands, a capture copies it.
+    T.x[5] = 999;
+    warned.push(...checkTurns(T, capture, 1));
+    T._poseMoved[5] = 1;
+    assert.equal(capture1(), true);
+    warned.push(...checkTurns(T, capture, 1));
+    // The same, later, with another entity of the class.
+    T.x[9] = 77;
+    warned.push(...checkTurns(T, capture, 1));
+    T._poseMoved[9] = 1;
+    assert.equal(capture1(), true);
+    warned.push(...checkTurns(T, capture, 2));
+    assert.deepEqual(warned, []);
   } finally {
     setDevChecks(false);
     setDevLookups(null, null, null);

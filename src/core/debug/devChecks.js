@@ -30,7 +30,7 @@ export function setDevChecks(enabled) {
   // E-692: and its pose window starts again.
   poseNext = 0;
   posePass = 0;
-  poseMissPass.clear();
+  poseMissAt = new Uint32Array(0);
 }
 
 /** True while the checks are on in this thread. */
@@ -434,10 +434,10 @@ export function staticsAfterEmit(SpriteRenderer, types, entities, rows, entityCo
 const POSE_WINDOWS = 16;
 const POSE_NAMES = ['x', 'y', 'rotC', 'rotS', 'z'];
 let poseNext = 0;
-/** Turns of the window: a class is named once its unmarked writes showed on two. */
+/** Turns of the window: an entity's class is named once the entity showed unmarked on two turns in a row. */
 let posePass = 0;
-/** class name → the turn that last found it writing a pose unmarked. */
-const poseMissPass = new Map();
+/** Entity → the turn that last found its pose written unmarked (0 none). */
+let poseMissAt = new Uint32Array(0);
 
 /** The pose column whose live value is not the slot's copy for entity e, or -1. */
 function poseDiffers(Transform, slot, e) {
@@ -455,8 +455,9 @@ function poseDiffers(Transform, slot, e) {
  * After logic's capture published a frame (logicWorker.js _captureFrame): a window of its entities copied by marks (no
  * body), live in it and not marked since, against the slot. One that differs was written into Transform's columns
  * without the method that marks it (Transform.x[i] = v), so no capture copies it: it is not drawn where logic has it. A
- * write on another thread may land between its value and its mark, so a class is named once it showed on two turns of
- * the window.
+ * write on another thread may land between its value and its mark, so a class is named once one entity showed on two
+ * turns of the window in a row (a write the capture missed stays missed until a method writes it). Not run after a late
+ * capture (logicWorker.js): the other logic workers are mid-tick then.
  * @param {object} Transform the component (its columns and _poseMoved)
  * @param {object} capture logicCapture.js bindCapture's
  */
@@ -466,6 +467,7 @@ export function poseWritesAfterCapture(Transform, capture) {
   const slot = capture.slots[captureSlotOf(Atomics.load(capture.sync, CAPTURE_SYNC.READY))];
   const n = slot.x.length;
   if (!moved || moved.length !== n) return;
+  if (poseMissAt.length !== n) poseMissAt = new Uint32Array(n);
   const from = poseNext < n ? poseNext : 0;
   const step = Math.ceil(n / POSE_WINDOWS);
   const to = from + step < n ? from + step : n;
@@ -480,10 +482,10 @@ export function poseWritesAfterCapture(Transform, capture) {
     if (whole[r >> 1] !== 0 || slot.active[e] === 0 || moved[e] !== 0) continue;
     const c = poseDiffers(Transform, slot, e);
     if (c < 0 || moved[e] !== 0) continue;
+    const last = poseMissAt[e];
+    poseMissAt[e] = posePass;
+    if (last === 0 || last !== posePass - 1) continue;
     const name = classNameOf(e);
-    const seen = poseMissPass.get(name);
-    poseMissPass.set(name, posePass);
-    if (seen === undefined || seen === posePass) continue;
     const column = POSE_NAMES[c];
     warnOnce(
       name,

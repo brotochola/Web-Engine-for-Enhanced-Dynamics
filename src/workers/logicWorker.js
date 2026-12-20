@@ -4508,8 +4508,9 @@ class LogicWorker extends AbstractWorker {
     const staticGen = staticSceneryGen();
     const published = writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded,
       claim, claimed, stamp, staticGen, late);
-    // E-692 (debug build): a pose written into Transform's columns without the method that marks it.
-    if (published) poseWritesAfterCapture(Transform, capture);
+    // E-692 (debug build): a pose written into Transform's columns without the method that marks it (not after a late
+    // capture: the other logic workers are mid-tick).
+    if (published && late !== true) poseWritesAfterCapture(Transform, capture);
   }
 
   /** N-701: paused, pre-render draws Transform's live columns (logicCapture.js setCapturePaused; logic0 says it). */
