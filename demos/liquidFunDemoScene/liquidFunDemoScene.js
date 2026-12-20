@@ -61,8 +61,10 @@ const LIQUID_TOOLS = [
 
 export class LiquidFunDemoScene extends WEED.Scene {
   static config = {
-    worldWidth: 5000,
-    worldHeight: 5000,
+    // The tank (x 800 to 3200, floor at y 2200) and the room round it, centred: every thread's camera is held to the
+    // world, so at its farthest zoom it frames the tank whole. LiquidFun drops the fluid that falls out of it.
+    worldWidth: 4000,
+    worldHeight: 2600,
     debug: { collectDetailedStats: true },
 
     spatial: {
@@ -168,9 +170,9 @@ export class LiquidFunDemoScene extends WEED.Scene {
     this._createHud();
 
     Camera.setFree(true, { panSpeed: 15, zoomSensitivity: 0.001, maxZoom: 3 });
+    // As far out as the world allows: the whole tank.
+    Camera.setZoom(Camera.minZoom);
     Camera.centerOn(2000, 1200);
-    Camera.setZoom(0.3);
-    Camera.setWorldBounds(Infinity, Infinity);
   }
 
   createNewGame() {
