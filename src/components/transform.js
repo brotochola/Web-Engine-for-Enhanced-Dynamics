@@ -334,7 +334,7 @@ export class Transform extends Component {
     const col = TransformClass.x;
     if (col[i] !== Math.fround(x)) {
       col[i] = x;
-      poseXMovedAt(i, componentBitsAt(i));
+      poseXMovedAt(i, poseBitsAt(i));
     }
   }
 
@@ -347,7 +347,7 @@ export class Transform extends Component {
     const col = TransformClass.y;
     if (col[i] !== Math.fround(y)) {
       col[i] = y;
-      poseYMovedAt(i, componentBitsAt(i));
+      poseYMovedAt(i, poseBitsAt(i));
     }
   }
 
@@ -378,7 +378,7 @@ export class Transform extends Component {
     const a = SETTER_ARGS;
     a[0] = x;
     a[1] = y;
-    positionAt(i, componentBitsAt(i));
+    positionAt(i, poseBitsAt(i));
   }
 
   /**
@@ -388,7 +388,7 @@ export class Transform extends Component {
    */
   static setRotation(i, r) {
     SETTER_ARGS64[0] = r;
-    rotationAt(i, componentBitsAt(i));
+    rotationAt(i, poseBitsAt(i));
   }
 
   /**
@@ -402,7 +402,7 @@ export class Transform extends Component {
     const a = SETTER_ARGS64;
     a[0] = c;
     a[1] = s;
-    rotationCSAt(i, componentBitsAt(i));
+    rotationCSAt(i, poseBitsAt(i));
   }
 
   /**
@@ -534,6 +534,16 @@ setSceneryTransform(Transform);
  */
 export function componentBitsAt(i) {
   return typeBitsOf(TransformClass.entityType[i]);
+}
+
+/**
+ * What Transform's pose statics hand the pose work for entity i: its component bits while physics' command ring is bound,
+ * else 0. The work reads the bits only to tell a body of the write (isCommandRingBound first), so a scene without physics
+ * reads no type at each write (E-692: bunnyMark's 60 000 Transform.setPosition calls a frame).
+ * @param {number} i - entity index
+ */
+function poseBitsAt(i) {
+  return isCommandRingBound() ? componentBitsAt(i) : 0;
 }
 
 /** The axes a pose setter wrote (poseMovedAt): x, y, both. */
