@@ -127,7 +127,8 @@ settings.
   drawn where pre-render packs the sprites (`preRender.packGpuSprites: 'preRender'`): they are. The scene's end
   releases what the engine made: its WebGPU device, replaced depth programs, the opaque pass once pixel depth is on,
   the collider and mesh-UV fill batches, LiquidFun's splats and the shadow maps' caster rows (N-703). A WebGPU device
-  lost while the scene runs is a loss whatever its reason (N-706).
+  lost while the scene runs is a loss whatever its reason (N-706). The types declare every held-key getter of
+  `Keyboard` (`Keyboard.a`, `Keyboard.space`, `Keyboard['0']`).
 - **The physics worker is a module worker**, Box2D's glue an ES module. Physics' step within 1 % in four scenes; from
   source Box2D is ready about 80 ms later on a cold visit, and the first frame moved +34 ms, inside the noise.
 - **For the engine's own work:** the sprite batch and the Pixi worker split into modules, pre-render's sprite pack and
