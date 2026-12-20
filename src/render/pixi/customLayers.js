@@ -1271,12 +1271,13 @@ export class PixiCustomLayers {
   }
 
   /**
-   * N-703: a layer's mesh batches (the collider fill's, the UV fill's) let go of where the layer goes: the layers made
-   * again (initialize) and the scene's end (destroyLayerBatches).
+   * N-703: a layer's mesh batches (the collider fill's, the UV fill's) and its LiquidFun splat let go of where the layer
+   * goes: the layers made again (initialize) and the scene's end (destroyLayerBatches).
    */
   _destroyLayerBatches(cl) {
     if (cl.fillBatch) cl.fillBatch.destroy();
     if (cl.uvFillBatch) cl.uvFillBatch.destroy();
+    if (cl.splatBatch) cl.splatBatch.destroy();
   }
 
   /** N-703: every layer's batches but its sprite batch (layerBatches.destroy), at the scene's end. */

@@ -40,6 +40,8 @@ export class LiquidFunDensitySplat {
     this.capacity = Math.max(1, capacity | 0);
     // DX-LIGHTEDGES: a light splat's host that draws it in RGB alone (pixiWorker _createLightSplat); null for another use.
     this.lightHost = null;
+    /** Whether destroy let go of the splat's GPU resources (it draws no more). */
+    this.destroyed = false;
     this.data = new Float32Array(this.capacity * LF_SPLAT_FLOATS);
     this.dataU32 = new Uint32Array(this.data.buffer);
     this.buffer = new Buffer({
@@ -278,13 +280,17 @@ export class LiquidFunDensitySplat {
     return n;
   }
 
+  /**
+   * N-703: the splat let go of where it goes (its layer's, the light's at the scene's end), once: its mesh and the host
+   * that draws it in RGB alone (off the stage), its geometry with every buffer it holds (the instances', the quad's, the
+   * indices') and its program's shader.
+   */
   destroy() {
-    this.mesh?.destroy({ children: true });
-    this.geometry = null;
-    this.shader = null;
-    this.mesh = null;
-    this.buffer = null;
-    this.data = null;
-    this.dataU32 = null;
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (this.lightHost !== null) this.lightHost.destroy({ children: true });
+    this.mesh.destroy();
+    this.geometry.destroy(true);
+    this.shader.destroy();
   }
 }

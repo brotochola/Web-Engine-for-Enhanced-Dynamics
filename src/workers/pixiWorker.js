@@ -4071,6 +4071,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this.decalPages.destroy();
     this.layerBatches.destroy();
     this.customLayers.destroyLayerBatches();
+    this.lighting.destroyLiquidFunLightSplat();
     if (app !== null) app.destroy(false, { children: true });
     if (device !== null) device.destroy();
   }
