@@ -9,12 +9,15 @@
  * arena by the row stream (each root's instances follow each other, the first of layer 0); else the pack writes each
  * instance's and Pixi copies them as they are (ArenaCopy.copyIn into a plain array: TypedArray.set). The GPU queue's
  * regions are the tree's (gpuQueueCaps, createGpuQueueViews), so the words' region is the size the tree lays out.
+ * `--layers 1` is a scene without piece characters: the pack expands none (keyed.pieces false, as pre-render's emit
+ * says), and where the tree flags a frame whose words are a root's (GPU_FLAG_GBUF_BY_ROOT) Pixi copies them as they are.
  *
  *   node tests/bench/gbufByRowMicrobench.mjs [--rows 20000] [--layers 16] [--entities 24000] [--frames 41] [--output path]
  *
  * Reports the median ms of a pack and of a read, the words' region's bytes, and a checksum of the words each instance
  * reads (the same in both trees: the words do not depend on where the pack put them).
  */
+import * as queueLayout from '../../src/render/gpuQueueLayout.js';
 import { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, makePackContext } from '../../src/render/gpuQueueLayout.js';
 import * as client from '../../src/render/gpuPackClient.js';
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
@@ -106,7 +109,7 @@ export async function run({ rows = 20000, layers = 16, entities = 24000, frames 
   const keyed = {
     keyBase: E, recordKeys: E, updatesByte: dst.spriteIxUpdates.byteOffset, texUpdatesByte: 0, updates: 0, texUpdates: 0,
     marksByte: marks.byteOffset, markRows: R, gbufOut: dst.spriteGbuf, gbufFlags, gbufSelf: selfShadow, gbufZ: zIndex,
-    gbufOwner: new Uint32Array(0), gbufStatics: true, pieces: true,
+    gbufOwner: new Uint32Array(0), gbufStatics: true, pieces: L > 1,
   };
   const opts = { space: 0, indices: order, indexCount: R, depthDenom: R, includeType: -1, excludeType0: -1, excludeType1: -1 };
   const ctx = makePackContext(q, opts, cap, {});
@@ -124,7 +127,9 @@ export async function run({ rows = 20000, layers = 16, entities = 24000, frames 
   const rowStream = arena.f32(cap);
   copies.copyIn(rowStream, dst.spriteRows, n);
   const data = new Uint32Array(rowStream.buffer, rowStream.byteOffset, cap);
-  const byRow = typeof copies.expandRoots === 'function';
+  // Where the tree says which frames' words are a root's (pre-render's flag), only a frame that expanded pieces is.
+  const byRow = typeof copies.expandRoots === 'function'
+    && (queueLayout.GPU_FLAG_GBUF_BY_ROOT === undefined || keyed.pieces);
   const out = byRow ? arena.f32(cap * 3) : new Float32Array(cap * 3);
   const read = byRow
     ? () => copies.expandRoots(out, data, n, dst.spriteGbuf)
