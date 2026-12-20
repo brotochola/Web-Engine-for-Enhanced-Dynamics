@@ -33255,10 +33255,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3017"
+      ],
+      "result": "bunnyMark 400k logic 5.506 → 4.798 ms (−12.9 %, 0/4 worse)",
       "kind": "speed",
-      "status": "open",
+      "status": "kept",
       "id": "E-699",
       "area": "logic",
       "title": "Logic's capture copies all five pose columns of a marked entity though setPosition and moveBy change only x and y: marks by column group (position; rotation and z) would copy 8 of 20 bytes and touch 4 of 10 cache lines for an entity that only moved",
@@ -33266,8 +33268,8 @@
         "marks by column group",
         "position marks"
       ],
-      "statusText": "Filed 2026-12-20 from Fable 5.2's review of E-697 (finding 2): the kernel is bound by memory (1 % scattered: about 15 ns a cache line, 10 lines an entity); bunnyMark's capture could beat the whole copy instead of tying it.",
-      "next": "logicCaptureMicrobench cases that move x and y only and that rotate (the bench today changes x only, which would flatter the idea); the setters store a group bit (|=) or one byte column a group; then bunnyMark 400k ABAB."
+      "statusText": "Kept 2026-12-20 (R-3017): Transform._poseMoved marks x and y, a new _poseTurned rotC, rotS and z, a byte column each (a bit a group in one byte would lose a turn marked between the capture's read and its plain clear); wasm/captureMarks.c copies each group by its own pending bit. bunnyMark 400k logic 5.506 → 4.798 ms (−12.9 %, 4 of 4); kernel at 400 000: 100 % moving −25 %, 10 % turning −17 %, a still world +31 µs, moving and turning +4–8 % (E-701).",
+      "next": ""
     },
     {
       "date": "2026-12-20",
@@ -33284,6 +33286,23 @@
       ],
       "statusText": "Filed 2026-12-20 from Fable 5.2's review of E-697 (minor).",
       "next": "Confirm the offsets (print _poseMoved.byteOffset % 16 in a scene); if off, align them in the link region and measure logicCaptureMicrobench with nothing moving."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-701",
+      "area": "logic",
+      "title": "Since E-699 logic's capture scans three bytes an entity in a still world (the moved and turned marks, the pending bits): 52 → 83 µs a capture at 400 000 entities, and +4–8 % where entities move and turn each frame; a pending summary per chunk of 4 096 entities (the capture's alone) would let a chunk with nothing pending read only its marks",
+      "aliases": [
+        "pending summary per chunk",
+        "still world scan"
+      ],
+      "statusText": "Filed 2026-12-20 from E-699's kernel sitting (R-3017): nothing moving 52 → 83 µs at 400 000 (+59 %), 1 % clustered 56 → 80, moving and turning 10 % +8 %, 100 % +4 %.",
+      "next": "A byte a chunk (slots with an entity pending, either group) beside _posePending in Transform's link region: set where a chunk's marks are taken (the kernel and takeMarks), cleared for slot s only when a span covered the whole chunk; a chunk with none skips its pending loads and its copy pass. Measure logicCaptureMicrobench nothing moving, 1 % clustered and 100 % moving (must not lose) in Chrome; worth it only if the still world goes back near 52 µs."
     }
   ],
   "records": [
@@ -61269,6 +61288,21 @@
         "6c331f53",
         "ce548733",
         "6b578162"
+      ]
+    },
+    {
+      "id": "R-3017",
+      "date": "2026-12-20",
+      "time": "17:24",
+      "timeFrom": "recorded",
+      "title": "E-699 kept: logic's capture marks by column group, x and y apart from rotC, rotS and z (bunnyMark 400k logic 5.51 → 4.80 ms, -12.9 %, 4/4; kernel 100 % moving -25 %, still world +31 µs at 400k)",
+      "verdict": "kept",
+      "text": "E-699 kept (branch e699-pose-groups, aac2f38a on f888cb3e, merged as 291cc224). The pose's mark is split by column group: Transform._poseMoved for x and y (setX, setY, setPosition, moveBy, tweens), a new Transform._poseTurned for rotC, rotS and z (setRotation, setRotationCS, setZ), both for a spawn's activation, entity.active = v, a restore, composeChildPose and the child walk. A byte column a group in Transform's link region (appended after _posePending); the pending byte holds six bits, x and y's per slot (bits 0..2) and rotC, rotS and z's (bits 3..5). wasm/captureMarks.c takes both columns sixteen entities a block and copies each group where its own bit for the slot is set (copyMoved16, copyTurned16); takeMarks (the whole copies) takes both; the debug check compares each group against its own mark.\n\nWhy a byte a group and not a bit a group (the row's first option): the capture clears a mark with a plain store, only where it read it set. With bits, a writer's |= of the turned bit stored between the capture's read (moved only) and its clear would be wiped, and the capture, having read only the moved bit, would not copy the rotation. With one byte column a group, every writer stores 1 and E-697's ordering argument holds per column unchanged.\n\nKernel, tests/bench/chrome/logicCapture.mjs in Chrome (the movers now write x and y, as setPosition; --motion added in 1aab74b7), 400 000 entities, µs a capture, the mean of two medians of 7 each side, A B A B (f888cb3e → aac2f38a): nothing moves 52 → 83 (+59 %: a third byte an entity scanned); 1 % scattered 816 → 570 (−30 %); 1 % clustered 56 → 80 (the same +24 µs of scan); 10 % scattered 1 265 → 954 (−25 %); 10 % clustered 196 → 187 (−4 %); 100 % moving 1 779 → 1 335 (−25 %; the timed loop includes the movers' own writes); 10 % scattered turning 1 265 → 1 048 (−17 %); 10 % scattered moving and turning 1 512 → 1 639 (+8 %); 100 % moving and turning 2 714 → 2 824 (+4 %); Predator's classes 28 → 28 (still) and 30 → 30 (10 % moving). A mutation check: with the turned column ignored the random model test (logicCaptureMarks.test.js) fails.\n\nScene (ABAB, --src, --full-rev, 4 pairs, f888cb3e vs aac2f38a): bunnyMark 400 000 (setPosition only, no body): logic STEP_MS − WAIT_MS 5.506 → 4.798 ms (−12.9 %), better in 4 of 4 (A 5.348 5.448 5.677 6.502; B 4.693 4.896 4.626 4.815); below the 6 ms floor, so the runner did not judge it; not rerun at a higher count, since 4 of 4 pairs between −10 % and −26 % with the kernel at −25 % on this very case could not change the verdict. renderer 2.253 → 2.236, preRender 3.890 → 3.803, 60 fps both, browser cpu/frame 22.78 → 21.33 ms (−6.3 %). Roam 600k with 90 % still and Predator not sat: both below the floor, and the kernel's cases above are their capture (Predator flat; a still world +31 µs at 400 000).\n\nSuites on aac2f38a: test:node 5 307 passed, 0 failed; test:demos 228 passed; eslint clean on the changed files (3 old blank-line warnings).\n\nVerdict: kept. Entities that only move (bunnyMark, every setPosition world) copy 40 % of the bytes: logic −13 % at 400 000. Left: a still world scans a third byte an entity (+31 µs at 400 000) and entities that move and turn each frame pay +4–8 % in the copy; filed as E-701 (a pending summary per chunk, so a chunk with nothing pending scans only its marks).",
+      "commits": [
+        "1aab74b7",
+        "f888cb3e",
+        "aac2f38a",
+        "291cc224"
       ]
     }
   ],
