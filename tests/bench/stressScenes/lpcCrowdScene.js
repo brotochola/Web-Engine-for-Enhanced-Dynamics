@@ -28,6 +28,9 @@
 //                the characters share their normal maps (default: the engine's; 0: identical maps only)
 //   ?casterWays=1  with ?lit=1: the characters take, in turn, the ShadowCaster ways a character of layers honours (N-487,
 //                casterWaysKnob.js): the default, sun.clear(), lamps.clear(), opacity 0.4, heightScale 1.8, baseRadius 10
+//   ?glow=add    lighting.lightGlow 'add': the halos in the lightGlows layer's batch, added over everything (the engine
+//                lays out its rows whatever lighting.enabled says); with ?lit=1 the lamps carry a halo (glow 0.9) drawn
+//                there. Default: the engine's ('sorted'), the lamps without a halo
 import { CASTER_WAYS } from './casterWaysKnob.js';
 import { LPC_CROWD_ACTIONS, LpcCrowdCharacter, LpcCrowdLamp } from './lpcCrowd/lpcCrowdEntities.js';
 import { LPC_CHARACTERS, LPC_GENERATED_DIR, lpcCharacterAssets } from './lpcCrowd/lpcCharacters.js';
@@ -63,6 +66,8 @@ if (BAKED) {
 const PACK_PRERENDER =WEED.params?.get('pack') === 'preRender';
 const STILL = LIT || WEED.params?.get('still') === '1';
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
+/** ?glow=add: the halos added over everything (lighting.lightGlow 'add'), not sorted among the characters. */
+const GLOW_ADD = WEED.params?.get('glow') === 'add';
 /** A character every 48 px of a 16:9 grid in a 16:9 world with a margin: zoomed out as far as the world allows (the
  * camera stops at its edges), a 16:9 view shows every character. */
 const COLS = Math.ceil(Math.sqrt((COUNT * 16) / 9));
@@ -77,11 +82,14 @@ const SUN_ELEVATION = 0.49;
 const LAMP_ELEVATION = 110;
 const LAMP_RADIUS = 200;
 const LAMP_AT = [[0.2, 0.3], [0.8, 0.3], [0.2, 0.8], [0.8, 0.8]];
+/** ?glow=add with ?lit=1: the lamps' halo alpha. */
+const LAMP_GLOW = 0.9;
 
 export const stressSceneConfig = {
   requested: {
     characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0,
     variety: VARIETY, atlas: ATLAS_SIDE, page: PAGE_SIDE, baked: BAKED ? 1 : 0, shareNormals: SHARE_NORMALS >= 0 ? SHARE_NORMALS : 'default', casterWays: CASTER_WAYS ? 1 : 0,
+    glow: GLOW_ADD ? 'add' : 'default',
   },
 };
 
@@ -116,9 +124,10 @@ export class LpcCrowdScene extends Scene {
               enabled: true, angle: SUN_ANGLE, elevation: SUN_ELEVATION, intensity: 0.45, color: 0xfff4e0,
               shadowAlpha: 0.75, dayCycle: { enabled: false },
             },
+            ...(GLOW_ADD ? { lightGlow: 'add' } : {}),
           },
         }
-      : { lighting: { enabled: false } }),
+      : { lighting: { enabled: false, ...(GLOW_ADD ? { lightGlow: 'add' } : {}) } }),
     preRender: {
       ...(KEYED ? { packGpuSprites: 'pixi', sortSprites: 'pixi' } : {}),
       ...(PACK_PRERENDER ? { packGpuSprites: 'preRender', sortSprites: 'preRender' } : {}),
@@ -164,7 +173,11 @@ export class LpcCrowdScene extends Scene {
       Sun.angle = SUN_ANGLE;
       Sun.elevation = SUN_ELEVATION;
       for (const [fx, fy] of LAMP_AT) {
-        LpcCrowdLamp.spawn({ x: startX + fx * COLS * 48, y: startY + fy * ROWS * 48, radius: LAMP_RADIUS, elevation: LAMP_ELEVATION });
+        LpcCrowdLamp.spawn({
+          x: startX + fx * COLS * 48, y: startY + fy * ROWS * 48, radius: LAMP_RADIUS, elevation: LAMP_ELEVATION,
+          // ?glow=add: a halo on each lamp, which the lightGlows layer's batch draws.
+          glow: GLOW_ADD ? LAMP_GLOW : 0,
+        });
       }
     }
     // A still camera on the crowd's centre (a free one eases in from the origin: captures would catch it on its way).
