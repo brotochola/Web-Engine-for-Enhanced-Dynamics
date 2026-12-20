@@ -187,8 +187,11 @@ function countKernel(state) {
 
 /** Pre-render sorting (sortSprites 'preRender', Y-sort) on a render-queue memory, with or without its painter state. */
 async function initPreRender(pre, withPainter) {
-  // The halos added (lightGlow 'add'): a glow region of the queue's rows, a word each.
-  const caps = gpuQueueCaps(MAX, { enabled: true }, true, true, false, MAX, true);
+  // The caps the scene makes for this config: the halos added (lightGlow 'add') with lighting off, a glow region of the
+  // queue's rows, a word each (pre-render lists the halos there and Pixi's glow batch draws them, as Pixi's own pack does
+  // with its painter).
+  const lighting = { enabled: false, lightGlow: 'add' };
+  const caps = gpuQueueCaps(MAX, lighting, true, true, false, MAX, true);
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(64, { pixiKeyed: true }), null, false, null,
     withPainter ? { preRender: true, pixi: false } : null);
   await initWorker(pre, {
@@ -198,7 +201,7 @@ async function initPreRender(pre, withPainter) {
       renderer: { ySort: true },
       preRender: { packGpuSprites: 'preRender', sortSprites: 'preRender' },
       // The halos on the lightGlows layer, as Pixi's half below has them (_lightGlowAdd).
-      lighting: { enabled: false, lightGlow: 'add' },
+      lighting,
       wasm: { ...WASM_DEFAULTS },
     },
     globalEntityCount: 64,

@@ -283,7 +283,7 @@ test('E-678: where Pixi packs (pixiPacks), the regions only pre-render\'s pack w
   assert.equal(v.byteLength, GPU_HEADER_INTS * 4);
 });
 
-test('N-713\'s GPU queue follower: the glow region holds a word a queue row, where pre-render packs the halos added; none with \'sorted\'', () => {
+test('N-713\'s GPU queue follower: the glow region holds a word a queue row, where pre-render packs the halos added, lit or not; none with \'sorted\'', () => {
   const lighting = { enabled: true, shadows: true, maxLights: 4, maxShadowCastingLights: 2 };
   // A queue of 500 rows whose piece characters expand into 8 000 instances (16 layers a row).
   const rows = 500;
@@ -297,12 +297,13 @@ test('N-713\'s GPU queue follower: the glow region holds a word a queue row, whe
   assert.equal(v.glowU32.byteOffset, v.spritePose.byteOffset + gpuSpriteRegionFloats(instances, true) * 4);
   assert.equal(v.spriteGbuf.byteOffset, v.glowU32.byteOffset + rows * 4, 'the G-buffer words right after it');
   assert.equal(v.byteLength, computeGpuQueueBufferSize(added));
-  // The glows sorted among the entities ('sorted'), Pixi packing, or no lighting: no glow region.
+  // The glows sorted among the entities ('sorted'), or Pixi packing: no glow region.
   const sorted = gpuQueueCaps(instances, lighting, true, true, false, rows, false);
   assert.equal(sorted.maxGlow, 0);
   assert.equal(computeGpuQueueBufferSize(added) - computeGpuQueueBufferSize(sorted), rows * 4, 'a word a queue row, no more');
   assert.equal(gpuQueueCaps(instances, lighting, false, false, true, rows, true).maxGlow, 0);
-  assert.equal(gpuQueueCaps(instances, { enabled: false }, true, true, false, rows, true).maxGlow, 0);
+  // Lighting off, the halos added: the region too (pre-render lists them, Pixi draws them).
+  assert.equal(gpuQueueCaps(instances, { enabled: false }, true, true, false, rows, true).maxGlow, rows);
   // Without the queue's rows (a queue without pieces) they are the instances.
   assert.equal(gpuQueueCaps(rows, lighting, true, true, false, undefined, true).maxGlow, rows);
 });

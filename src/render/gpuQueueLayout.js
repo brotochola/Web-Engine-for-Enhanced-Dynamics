@@ -276,8 +276,10 @@ export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyed
     // E-678: the instances the sprite region holds: pre-render's pack writes them, none where Pixi packs.
     maxPacked: packed,
     // N-713's GPU queue follower: a word a glow row, at most the queue's rows (the glow split lists some of them, a root once
-    // whatever its layers), only where pre-render packs and the halos are added (E-678 had 15 floats an instance).
-    maxGlow: lightsOn && glowsAdded && packed > 0 ? rows : 0,
+    // whatever its layers), only where pre-render packs and the halos are added (E-678 had 15 floats an instance). With
+    // lighting off too: pre-render's split lists the halos apart whatever lighting says, and Pixi draws them (in its own
+    // pack mode as well, with its painter: keyedFrames.js splitGlow); a region of none dropped them.
+    maxGlow: glowsAdded && packed > 0 ? rows : 0,
     maxSun: shadowOn ? rows : 0,
     maxStamp: stamp,
     // DX-SHADOW3D (F7): the lights a frame's stamps can go to (stampLightIds).

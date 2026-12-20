@@ -201,12 +201,12 @@ test('where pre-render packs (keyed), the GPU queue holds the sprite instances i
   assert.equal(pre.maxPacked, 1000);
 });
 
-test('N-713\'s GPU queue follower: where pre-render packs, the glow region is a word a queue row with the halos added, none with \'sorted\'', async () => {
+test('N-713\'s GPU queue follower: where pre-render packs, the glow region is a word a queue row with the halos added, lit or not, none with \'sorted\'', async () => {
   const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
   const pre = { packGpuSprites: 'preRender', sortSprites: 'preRender' };
   const lit = { enabled: true, shadows: true, maxLights: 8, maxShadowCastingLights: 4 };
-  for (const lightGlow of ['add', 'sorted']) {
-    const scene = await quietly(() => pieceScene(asset, {}, pre, { ...lit, lightGlow }, ENTITIES));
+  for (const [lighting, lightGlow] of [[lit, 'add'], [lit, 'sorted'], [{}, 'add']]) {
+    const scene = await quietly(() => pieceScene(asset, {}, pre, { ...lighting, lightGlow }, ENTITIES));
     const rows = scene.maxVisibleRenderables;
     assert.ok(scene.maxSpriteInstances > 4 * rows, 'every entity a character of layers');
     const caps = scene.gpuQueueCaps;
@@ -276,13 +276,13 @@ test('N-713\'s light slot follower: a frame whose every queue row is a casting p
 });
 
 /** Pixi bound to the scene's render queues as its init binds them (WebGL; a statics texture that keeps nothing). */
-async function bindPixi(px, scene, glowAdd = false) {
+async function bindPixi(px, scene, glowAdd = false, pack = 'pixi') {
   const m = scene.renderQueueMemory;
   const data = { renderQueueMemory: m.memory, renderQueueLayout: m.layout };
   px.config = scene.config;
   px._renderQueueMemory = m.memory;
   px._ySort = true;
-  px._packGpuSpritesOn = 'pixi';
+  px._packGpuSpritesOn = pack;
   px._queueInterp = false;
   px._lightGlowAdd = glowAdd;
   px._useWebGpu = false;
@@ -579,6 +579,47 @@ test('N-713: with lightGlow \'add\' the glows\' batch holds a queue row each: ev
     }
     assert.equal(seen.reduce((a, b) => a + b, 0), rows, 'each queue row once');
     assert.ok(base + rows <= batch.keyedStatics.pack.heldKeys, 'the last slot within the table');
+  } finally {
+    AdobeAnimRegistry.clearForSceneUnload();
+  }
+});
+
+test('lighting off, the halos added, pre-render packing: the GPU queue lists every glow row, and Pixi\'s glow batch draws them all', async () => {
+  const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
+  const layers = layersOf(asset);
+  AdobeAnimRegistry.clearForSceneUnload();
+  try {
+    const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+    // Lighting off (pieceScene's), lightGlow 'add', pre-render packing; every entity a character.
+    const scene = await quietly(() => pieceScene(asset, {}, { packGpuSprites: 'preRender', sortSprites: 'preRender' },
+      { lightGlow: 'add' }, ENTITIES));
+    assert.equal(scene.config.lighting.enabled, false);
+    const rows = scene.maxVisibleRenderables;
+    // The glow region pre-render lists the glow rows into: the queue's rows (a region of none dropped them).
+    const caps = scene.gpuQueueCaps;
+    assert.equal(caps.maxGlow, rows, 'a glow row a queue row, lighting off too');
+    const L = scene.renderQueueMemory.layout;
+    const gq = createGpuQueueViews(scene.renderQueueMemory.buffer, caps, L.gpuAByte);
+    await quietly(() => bindPixi(px, scene, true, 'preRender'));
+    const glow = px.entitiesGlowBatch;
+    assert.ok(glow !== null, 'the added halos\' batch');
+    for (const buf of [...glow.ring.rows, ...glow.ring.slots]) buf.update = () => {};
+    // Every row a glow (a keyless row, one instance each), listed in the region as pre-render's split lists them.
+    const q = { ...px.renderQueueBuffers[0], count: rows };
+    writeKeylessRoots(q, layers, 1);
+    for (let i = 0; i < rows; i++) {
+      q.textureId[i] = 7;
+      q.pieces[i] = 0;
+      q.type[i] = GLOW_ROW_TYPE;
+      gq.glowU32[i] = rows - 1 - i;
+    }
+    px.renderQueueBuffers[0].count[0] = rows;
+    px._setReadBuffer(0);
+    px.lastReadFrame = 1;
+    px.keyedFrames.uploadListedGlow(gq.glowU32, rows);
+    assert.equal(glow.geometry.instanceCount, rows, 'every glow drawn');
+    assert.equal(glow.mesh.visible, true);
+    for (let k = 0; k < rows; k++) if (glow.dataU32[k] !== rows - 1 - k) assert.fail(`glow ${k}: the row listed`);
   } finally {
     AdobeAnimRegistry.clearForSceneUnload();
   }
