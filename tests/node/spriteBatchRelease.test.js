@@ -277,6 +277,37 @@ for (const webgpu of [false, true]) {
     assertAllDestroyed(r.layer, 'the layer');
     assertAllDestroyed(r.glow, 'the glows');
   });
+
+  test(`${backend}: depth programs made again let the programs, meshes and hosts they replaced go; the next frame makes the light's passes again (N-703)`, async () => {
+    const s = await setup({ webgpu, gbuf: true });
+    const { owner } = s;
+    const passes = () => [owner.gbufMesh(1, 1, s.maps, 1), owner.faceMesh(1, 1, s.maps), owner.unshadedPass(1, 1, s.maps)];
+    // Two frames, each ring slot's geometry with its passes' meshes.
+    const frames = () => {
+      for (let f = 0; f < 2; f++) {
+        s.draw();
+        assert.ok(passes().every((p) => p !== null), "the light's passes drawn");
+      }
+    };
+    frames();
+    const changes = [['faces off', () => owner.setDepthFaces(false)], ['faces on', () => owner.setDepthFaces(true)],
+      ['no frame with heights', () => owner.setHeightFrames(false)]];
+    for (const [what, change] of changes) {
+      const before = pixiObjects(owner, s.given);
+      assert.equal(change(), true, `${what}: the programs made again`);
+      frames();
+      const after = pixiObjects(owner, s.given);
+      const dropped = new Set([...before].filter((o) => !after.has(o)));
+      assert.ok([...dropped].some((o) => o instanceof Shader) && [...dropped].some((o) => o instanceof Container), `${what}: replaced`);
+      assertAllDestroyed(dropped, `${what}: what the programs made again replaced`);
+      assertNoneDestroyed(after, `${what}: what the entities' batch draws with now`);
+      assert.equal(owner.vdepthMesh?.shader ?? null, owner._vdepthRowShader, `${what}: the vertex-depth twin's mesh on its program, or none`);
+      assertNoneDestroyed(new Set([...pixiObjects(s.layer, []), ...pixiObjects(s.glow, [])]), `${what}: what its followers draw with`);
+      const groups = new Set(owner._aux.filter((a) => a.row !== null).map((a) => a.row.resources.uniforms));
+      assert.deepEqual(new Set(owner._faceGroups), groups, `${what}: the depth terms update the passes' uniform groups alone`);
+      assert.equal(owner._faceGroups.length, groups.size);
+    }
+  });
 }
 
 test('WebGL: the opaque pass\'s rectangles texture made again for more frames: the old one goes once the program holds the new', async () => {

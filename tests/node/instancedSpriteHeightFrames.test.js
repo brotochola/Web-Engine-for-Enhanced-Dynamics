@@ -146,7 +146,9 @@ for (const useWebGpu of [false, true]) {
     assert.equal(assertEachOnce(one, one._rowShader, `${backend} ${kind}, heights again`, true).length, 2);
     assert.equal(two.setHeightFrames(false), true);
     commit(two, 10);
-    assert.equal(two.vdepthMesh.visible, false, 'the twin no longer drawn');
+    // N-703: the twin's mesh went with its program, as where none was made.
+    assert.equal(two.vdepthMesh, null, 'the twin no longer drawn');
+    assert.equal(two.pixelDepthMeshes().before, null);
     assert.deepEqual(assertEachOnce(two, two._rowShader, `${backend} ${kind}, heights gone`, false), [two._rowShader]);
   });
 }
