@@ -1,18 +1,23 @@
-// E-692: the capture copies only the entities marked moved (src/util/logicCapture.js copyMarkedSpan), and what it
-// publishes is what a whole copy would have published: a random model of logic's frames (moves through the marks, bodies
-// moved unmarked, spawns, despawns, a slot reused without a move, a held slot, a dropped claim, a pause with unmarked
-// moves, a rebind, a late capture, an entity moved while hidden and shown again without a mark), each published slot
-// checked bit for bit against the live columns.
+// E-692: the capture copies only the entities marked moved (src/util/logicCapture.js copyMarkedSpans; E-697: in
+// wasm/captureMarks.c), and what it publishes is what a whole copy would have published: a random model of logic's
+// frames (moves through the marks, bodies moved unmarked, spawns, despawns, a slot reused without a move, a held slot, a
+// dropped claim, a pause with unmarked moves, a rebind, a late capture, an entity moved while hidden and shown again
+// without a mark), each published slot checked bit for bit against the live columns, the spans by marks copied by
+// engine.wasm's capture_marked_span; without it every live pose is copied.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, captureSlotBytes, captureSlotOf, captureSources,
-  setCapturePaused, setCaptureRanges, wholeCaptures, writeCapture,
+  CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, bindCaptureKernel, captureSlotBytes, captureSlotOf,
+  captureSources, setCapturePaused, setCaptureRanges, wholeCaptures, writeCapture,
 } from '../../src/util/logicCapture.js';
+import { loadCaptureMarksKernel } from '../../src/util/captureMarksClient.js';
 import { mulberry32 } from '../bench/benchMath.js';
 
-/** A memory like the render-queue one: Transform's columns and its two mark columns, the header and the slots. */
-function makeMemory(n, rng) {
+/**
+ * A memory like the render-queue one, a shared WebAssembly.Memory: Transform's columns and its two mark columns, the
+ * header and the slots. With `wasm` (the default), the capture copies its spans by marks with engine.wasm's kernel.
+ */
+async function makeMemory(n, rng, wasm = true) {
   const f = (n * 4 + 7) & ~7;
   let at = 64;
   const take = (bytes) => {
@@ -27,7 +32,9 @@ function makeMemory(n, rng) {
   const header = take(CAPTURE_HEADER_BYTES);
   const slots = [];
   for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(n)));
-  const buffer = new SharedArrayBuffer(at);
+  const pages = Math.ceil(at / 65536);
+  const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
+  const buffer = memory.buffer;
   // Another scene's leftovers everywhere but the header (renderQueueMemory.js zeroes it).
   const bytes = new Uint8Array(buffer);
   for (let i = 0; i < bytes.length; i++) bytes[i] = (rng() * 256) | 0;
@@ -47,6 +54,7 @@ function makeMemory(n, rng) {
   T.active.fill(0);
   for (let i = 0; i < n; i++) setPose(T, i, rng);
   const capture = bindCapture(buffer, header, slots, n);
+  if (wasm) bindCaptureKernel(capture, await loadCaptureMarksKernel(memory));
   return { T, capture, sources: captureSources(capture, T) };
 }
 
@@ -76,11 +84,11 @@ function assertSlot(T, capture, frame, label) {
   }
 }
 
-test('E-692: a capture by marks publishes what a whole copy would, through moves, spawns, pauses and dropped claims', () => {
+test('E-692: a capture by marks publishes what a whole copy would, through moves, spawns, pauses and dropped claims', async () => {
   const rng = mulberry32(0x692);
   for (let round = 0; round < 40; round++) {
     const n = 40 + Math.floor(rng() * 300);
-    const { T, capture, sources } = makeMemory(n, rng);
+    const { T, capture, sources } = await makeMemory(n, rng);
     assert.equal(sources.length, 18, 'the marks are in the sources');
     // Classes of random sizes, some with a body (copied whole: physics moves them unmarked).
     const classes = [];
@@ -157,10 +165,10 @@ test('E-692: a capture by marks publishes what a whole copy would, through moves
   }
 });
 
-test('E-692: an entity that moves once is copied into each slot once, then not again', () => {
+test('E-692: an entity that moves once is copied into each slot once, then not again', async () => {
   const rng = mulberry32(0x6921);
   const n = 64;
-  const { T, capture, sources } = makeMemory(n, rng);
+  const { T, capture, sources } = await makeMemory(n, rng);
   setCaptureRanges(capture, [{ startIndex: 0, endIndex: n }]);
   for (let i = 0; i < n; i++) {
     T._poseMoved[i] = 1;
@@ -185,10 +193,10 @@ test('E-692: an entity that moves once is copied into each slot once, then not a
   assert.equal(capture.slots[captureSlotOf(before + CAPTURE_SLOTS + 1)].x[20], -1, 'a still entity is not copied again');
 });
 
-test('E-692: a mark taken past a span during the whole copies still reaches every slot', () => {
+test('E-692: a mark taken past a span during the whole copies still reaches every slot', async () => {
   const rng = mulberry32(0x6923);
   const n = 16;
-  const { T, capture, sources } = makeMemory(n, rng);
+  const { T, capture, sources } = await makeMemory(n, rng);
   setCaptureRanges(capture, [{ startIndex: 0, endIndex: n }]);
   T._poseMoved.fill(1);
   T.active.fill(1, 0, 5);
@@ -204,10 +212,23 @@ test('E-692: a mark taken past a span during the whole copies still reaches ever
   for (let s = 0; s < CAPTURE_SLOTS; s++) assert.equal(capture.slots[s].x[5], T.x[5], `slot ${s} has entity 5`);
 });
 
-test('E-692: without the marks in the sources, every live pose is copied, as before', () => {
+test('E-697: without the kernel, a capture copies every live pose, marks or not', async () => {
+  const rng = mulberry32(0x6924);
+  const n = 48;
+  const { T, capture, sources } = await makeMemory(n, rng, false);
+  setCaptureRanges(capture, [{ startIndex: 0, endIndex: n }]);
+  T.active.fill(1);
+  for (let k = 0; k < 2 * CAPTURE_SLOTS; k++) {
+    for (let i = 0; i < n; i++) setPose(T, i, rng);
+    assert.equal(writeCapture(capture, sources, 0, clock, null, null, 0, null, 0, 0, 0), true);
+    assertSlot(T, capture, Atomics.load(capture.sync, CAPTURE_SYNC.READY), `capture ${k}`);
+  }
+});
+
+test('E-692: without the marks in the sources, every live pose is copied, as before', async () => {
   const rng = mulberry32(0x6922);
   const n = 32;
-  const { T, capture } = makeMemory(n, rng);
+  const { T, capture } = await makeMemory(n, rng);
   const sources = captureSources(capture, { ...T, _poseMoved: undefined, _posePending: undefined });
   assert.equal(sources.length, 14);
   setCaptureRanges(capture, [{ startIndex: 0, endIndex: n }]);

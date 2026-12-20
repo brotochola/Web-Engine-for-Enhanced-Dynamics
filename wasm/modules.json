@@ -31,7 +31,8 @@
         "wasm/visibilityGather.c",
         "wasm/atlasPack.c",
         "wasm/atlasFrameScan.c",
-        "wasm/childCompose.c"
+        "wasm/childCompose.c",
+        "wasm/captureMarks.c"
       ],
       "output": "src/wasm/engine.wasm",
       "exports": [
@@ -110,7 +111,8 @@
         "compose_children",
         "compose_children_mixed",
         "compose_children_u32",
-        "compose_children_mixed_u32"
+        "compose_children_mixed_u32",
+        "capture_marked_span"
       ],
       "maxMemoryPages": 32768
     },
@@ -216,6 +218,17 @@
         "compose_children_mixed",
         "compose_children_u32",
         "compose_children_mixed_u32"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true,
+      "engine": true
+    },
+    {
+      "name": "captureMarks",
+      "source": "wasm/captureMarks.c",
+      "output": "tests/fixtures/wasm/captureMarks.wasm",
+      "exports": [
+        "capture_marked_span"
       ],
       "maxMemoryPages": 32768,
       "test": true,
