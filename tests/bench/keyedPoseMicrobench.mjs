@@ -17,9 +17,10 @@
  * still: nothing changes.
  */
 import {
-  GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, bindGpuPack, keyedPoseDiffWasm, keyedPoseTakeWasm, poseBlockWasm,
+  GPU_KEYED_POSE_RECORD_WORDS, bindGpuPack, keyedPoseDiffWasm, keyedPoseTakeWasm, poseBlockWasm,
 } from '../../src/render/gpuPackClient.js';
-import { KEYED_SCATTER_COST } from '../../src/render/instancedSpriteBatch.js';
+import { GPU_PACK_COLUMNS } from '../../src/wasm/kernelTables.js';
+import { KEYED_SCATTER_COST } from '../../src/render/batch/keyedScatter.js';
 import { POSE_BLOCKS } from '../../src/render/gpuQueueLayout.js';
 import { POSE_ROW_FLOATS, POSE_TEX_TEXELS, poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { isCli, mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';

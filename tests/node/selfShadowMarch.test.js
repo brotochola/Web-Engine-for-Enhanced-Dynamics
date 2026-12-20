@@ -25,9 +25,9 @@ const MAPS = '@group(0) @binding(0) var uFaceMap: texture_2d<f32>;\n@group(0) @b
 const literal = (v) => (Array.isArray(v) ? `vec${v.length}<f32>(${v.map((x) => x.toFixed(6)).join(', ')})` : v.toFixed(6));
 
 /**
- * A pass's selfShadowToward (`march`'s) as a run: the pixel at (2.5, 8.5) on the floor, the light along +x rising half a
- * px a px; the face map's row 8 holds `cells` (x: height px), its ids map `ids` (x: entity id, 7 elsewhere); `selfId` the
- * pixel's.
+ * A pass's selfShadowToward (`march`'s) as a run: the pixel at `p` (default (2.5, 8.5)) on the floor, the light along +x
+ * rising half a px a px; the face map's row 8 holds `cells` (x: height px), its ids map `ids` (x: entity id, 7 elsewhere);
+ * `selfId` the pixel's.
  */
 function walk(name, source, march) {
   const consts = march === 'everyCell' ? ['SELF_DDA_CELLS'] : [];
@@ -37,7 +37,7 @@ function walk(name, source, march) {
     ? wgslPart(source, [...consts, 'LightingUniforms', 'uniforms', 'uFaceMap', 'uFaceIds', ...fns])
     : glslAsWgsl(source, { functions: fns, consts, globals: Object.keys(UNIFORMS), given: MAPS });
   const prelude = wgsl ? '' : Object.entries(UNIFORMS).map(([n, v]) => `${n} = ${literal(v)};`).join(' ');
-  return (cells, { ids = {}, selfId = 0 } = {}) => {
+  return (cells, { ids = {}, selfId = 0, p = [2.5, 8.5, 0] } = {}) => {
     const face = new Float32Array(16 * 16 * 4);
     const idMap = new Float32Array(16 * 16 * 4);
     for (let x = 0; x < 16; x++) {
@@ -48,7 +48,7 @@ function walk(name, source, march) {
       if (cells[x] !== undefined) face.set([1, 0, Math.floor((cells[x] * 8) / 256) / 255, ((cells[x] * 8) % 256) / 255], at);
     }
     const resources = { uFaceMap: wgslTexture(16, 16, face), uFaceIds: wgslTexture(16, 16, idMap), ...(wgsl ? { uniforms: UNIFORMS } : {}) };
-    return wgslCall(module, 'selfShadowToward(p, l, 1e9, selfId)', { p: [2.5, 8.5, 0], l: [1, 0, 0.5], selfId }, { prelude, returns: 'f32', resources });
+    return wgslCall(module, 'selfShadowToward(p, l, 1e9, selfId)', { p, l: [1, 0, 0.5], selfId }, { prelude, returns: 'f32', resources });
   };
 }
 
@@ -93,6 +93,22 @@ test('E-423: \'steps\' and the default keep the fixed steps: one cell under a st
     assert.equal(run({ 3: 20 }), 1, `${name}: before the first step`);
     assert.equal(run({ 11: 20 }), 0, `${name}: the last`);
     assert.equal(run({ 13: 20 }), 1, `${name}: past the last`);
+  }
+});
+
+// N-708: a step past the face map's edge reads the edge's texel, on both backends and in both walks: WebGL's sampler
+// clamps to the edge, WebGPU's textureLoad clamps its texel the same way. N-272 keeps that ring empty, so such a step finds
+// nothing there; a height on the edge texel (which no frame draws) shades alike everywhere. The pixel stands next to the
+// edge, so the steps' first (2 px on) is already past it.
+test('N-708: every walk reads a step past the map\'s edge as the edge\'s texel, WebGL and WebGPU alike', () => {
+  const edge = { p: [14.5, 8.5, 0] };
+  for (const march of SELF_SHADOW_MARCHES) {
+    for (const [name, source] of passes({ ...FLAGS, selfShadowMarch: march })) {
+      const run = walk(name, source, march);
+      assert.equal(run({}, edge), 1, `${march}, ${name}: the ring empty (N-272): nothing past the edge`);
+      assert.equal(run({ 15: 20 }, edge), 0, `${march}, ${name}: a height on the edge texel`);
+      assert.equal(run({ 15: 20 }, { ...edge, selfId: 7, ids: { 15: 9 } }), 1, `${march}, ${name}: another entity's`);
+    }
   }
 });
 

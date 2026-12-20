@@ -207,7 +207,7 @@ async function setup(seed) {
   const split = new InstancedSpriteBatch({ ...opts, data: splitRows, statics: refStatics });
   const keyedBatch = new InstancedSpriteBatch({ ...opts, data: keyedRows, statics: ops, keyed });
   for (const b of [split, keyedBatch]) {
-    for (const x of [...b._buffers, ...b._slotBuffers]) x.update = () => {};
+    for (const x of [...b.ring.rows, ...b.ring.slots]) x.update = () => {};
   }
   // The reference queue's split streams (refStreams), in arrays of the test's own.
   const refPose = new Float32Array(N * SPLIT_POSE_FLOATS);
@@ -338,7 +338,7 @@ function draw(s, label, opts, frame = s.frame) {
   // Each slot's queue row; the pose texture, as its uploads leave it, holds the reference's pose of that slot at that row
   // (x, y, rotC, rotS: four blocks).
   const poses = new Float32Array(s.tex.poses.data.buffer);
-  const block = k._poseBlock;
+  const block = k.poses.block;
   for (let slot = 0; slot < n; slot++) {
     const row = k.dataU32[slot];
     for (let b = 0; b < SPLIT_POSE_FLOATS; b++) {
@@ -347,7 +347,7 @@ function draw(s, label, opts, frame = s.frame) {
   }
   const ss = s.refStatU32;
   assert.equal(k.mesh.shader, k._rowShader, `${label}: drawn keyed, by queue row`);
-  assert.ok(k._rowGeometries.includes(k.mesh.geometry), `${label}: a row geometry`);
+  assert.ok(k.ring.rowGeometries.includes(k.mesh.geometry), `${label}: a row geometry`);
   const texels = s.tex.texels;
   for (let slot = 0; slot < n; slot++) {
     const row = k._slotData[slot * GPU_INDEXED_SLOT_FLOATS];
@@ -640,9 +640,9 @@ test('keyed frames send a texture-only change as a texture update, and draw the 
     const before = s.tex.texScattered;
     assert.notEqual(draw(s, `frame ${f}`, sortedOpts(s)), -1, `frame ${f}: keyed`);
     const tu = s.tex.texScattered - before;
-    assert.equal(k._keyedPack.texUpdates, tu);
+    assert.equal(k.keyedStatics.pack.texUpdates, tu);
     assert.ok(tu > 300, `frame ${f}: ${tu} texture updates`);
-    assert.ok(k._keyedPack.updates >= keyless && k._keyedPack.updates <= keyless + 30, `frame ${f}: ${k._keyedPack.updates} whole`);
+    assert.ok(k.keyedStatics.pack.updates >= keyless && k.keyedStatics.pack.updates <= keyless + 30, `frame ${f}: ${k.keyedStatics.pack.updates} whole`);
   }
 });
 

@@ -139,7 +139,7 @@ async function bindPixi(px, scene, webgpu) {
   await px._bindPainterRadix(data);
   px.createEntitiesInstancedBatch(MAX);
   const batch = px.entitiesBatch;
-  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._gbufBuffers || [])]) {
+  for (const x of [...batch.ring.rows, ...batch.ring.slots, ...(batch._gbufBuffers || [])]) {
     x.update = () => {};
   }
   px._bindPixiPackWriters();
@@ -276,7 +276,7 @@ for (const backend of ['webgl', 'webgpu']) {
           for (let k = 0; k < n; k++) {
             if (batch.gbufData[3 * k] !== GBUF_STATICS_MARK || batch.gbufData[3 * k + 1] !== 0) assert.fail(`frame ${f}: instance ${k} not marked`);
           }
-          const updates = batch._keyUpdates.subarray(0, batch._keyedPack.updates * GPU_KEYED_ROW_WORDS);
+          const updates = batch.keyedStatics._updates.subarray(0, batch.keyedStatics.pack.updates * GPU_KEYED_ROW_WORDS);
           assertStaticsWords(`frame ${f}`, updates, SpriteRenderer.gbufFlags, ShadowCaster.selfShadow);
           continue;
         }

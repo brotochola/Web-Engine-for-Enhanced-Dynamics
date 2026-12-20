@@ -228,7 +228,7 @@ test('a keyed caster row casts what the instances\' program casts, its frame, mi
     near(landing(rowRun(q, 2)), landing(plainRun(q, 0, { texId: 1 })), `frame 1, corner ${q}`);
     near(landing(rowRun(q, 2 | KEYED_FRAME_MIRROR)), landing(plainRun(q, 0, { texId: 1, scale: [-1.5, 1.25] })), `mirrored, corner ${q}`);
     near(landing(rowRun(q, 1 | (40 << KEYED_FRAME_TURN_SHIFT))), landing(plainRun(q, 40)), `turned 40 steps, corner ${q}`);
-    // A piece's cast code is no frame: the sprite's statics' frame (none here) casts, not frame 1.
+    // A piece's cast code is no frame: not frame 1 (N-709, below: nothing at all).
     assert.notDeepEqual(landing(rowRun(q, 2 | PIECE_CAST_LAYER0)), landing(rowRun(q, 2)), `a cast code, corner ${q}`);
     // DX-ONEPATH item 4: a record (its top bit) with its own frame (its second word, one above the textureId) and a code
     // (the depth float's -(code + 1)): a sun kind that casts no sprite shadow (3), full opacity (255 from bit 7).
@@ -241,6 +241,43 @@ test('a keyed caster row casts what the instances\' program casts, its frame, mi
     'the code\'s kind matters');
   // E-395: the sun map's caster id, the row's entity: its key (its slot), one up.
   assert.equal(rowRun([0, 0], 1, { slot: 7, source: sunMapWgsl(rows) }).vSunId, 8, 'the row\'s key');
+});
+
+// N-709: a caster row whose texture id comes out -1 (a piece's cast code over a sprite's statics, which the light slot's
+// rows, a frame or two behind the statics, give a slot that went from a character to a sprite; a frame word with no
+// id) has no frame: the shadow forms' head rounds the id down, so the table's guard skips it and
+// the card has no size. Truncated, -0.5 was 0: it cast texture 0's frame.
+test('N-709: a caster row with texture id -1 casts nothing, not texture 0', () => {
+  const rows = spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true });
+  // Two plain frames: 0 a 32 x 48 one, 1 a 64 x 64 one.
+  const uTexLut = wgslTexture(6, 1, new Float32Array([...frameTexels(32, 48), ...frameTexels(64, 64)]));
+  const sprite = (texId) => [f32Bits(1.5), f32Bits(1.25), f32Bits(0.5), f32Bits(1), 0, 0, f32Bits(texId), 0, 0, 0, 0, 0];
+  const corners = (frame, texId, source = rows) => CORNERS.map((q) => runWgsl(source, 'mainVert', {
+    aQuad: q, aInstXY: [100, 50], aInstShadow: [1.2, 0, 0, 0], aInstSlot: 0, aInstFrame: frame >>> 0,
+  }, {
+    uTexLut, uniforms: SUN_UNIFORMS, ...MATRICES, uStatics: new Uint32Array(sprite(texId)), uCasterWays: new Uint32Array(4),
+    uAnimClips: new Uint32Array(4),
+  }).out.position);
+  const area = (p) => Math.abs((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]));
+  assert.ok(area(corners(1, 1)) > 1e-4, 'frame 0 casts a card');
+  assert.ok(area(corners(0, 0)) > 1e-4, 'statics of texture 0 cast a card');
+  for (const [what, frame, texId] of [
+    ['a piece\'s cast code over a sprite\'s statics', PIECE_CAST_LAYER0, 1],
+    ['a frame word with a turn and no id', 1 << KEYED_FRAME_TURN_SHIFT, 1],
+    ['a frame word mirrored with no id', KEYED_FRAME_MIRROR, 1],
+  ]) {
+    for (const source of [rows, sunMapWgsl(rows)]) {
+      const at = corners(frame, texId, source);
+      for (const p of at) near(p, at[0], `${what}: every corner at one point`, 1e-9);
+    }
+  }
+  // The GLSL twin's head: the same rounding, its id run on the CPU (glslAsWgsl).
+  const tidLine = /^ {2}int tid = (.+);$/m.exec(shippedShadow);
+  assert.ok(tidLine, 'the GLSL head\'s texture id');
+  const glsl = glslAsWgsl(`int weedTid(float aInstTexId) {\n  return ${tidLine[1]};\n}\n`, { functions: ['weedTid'] });
+  for (const [id, tid] of [[-1, -1], [0, 0], [3, 3], [2.9999, 3]]) {
+    assert.equal(wgslCall(glsl, 'weedTid(id)', { id }, { returns: 'i32' }), tid, `GLSL: ${id}`);
+  }
 });
 
 // DX-ONEPATH: no full caster row is a piece (the CPU expansion is gone): the full rows' maps' cards are the shipped

@@ -65,8 +65,8 @@ async function drawn(useWebGpu, camera) {
       ? { maxStorageBytes: 1 << 30, scatter() {}, writeBlocks() {} }
       : { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} },
   });
-  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._gbufBuffers || [])]) x.update = () => {};
-  batch.setFrameTexels(new Uint8Array(1), null);
+  for (const x of [...batch.ring.rows, ...batch.ring.slots, ...(batch._gbufBuffers || [])]) x.update = () => {};
+  batch.opaque.setFrameTexels(new Uint8Array(1), null);
   batch.setGbufColumns(flags, null, null);
   batch.keyedFrame = 1;
   const n = batch.upload(q, {
@@ -80,7 +80,7 @@ async function drawn(useWebGpu, camera) {
     : [shader.glProgram.vertex, shader.glProgram.fragment]);
   const [gbufVertex, gbufFragment] = sources((gbuf.shader ? gbuf : gbuf.children[0]).shader);
   return {
-    poses: batch._poseRows, faceSpaceX: Math.fround(resolveHeightScaleY(camera)), gbufVertex, gbufFragment,
+    poses: batch.poses._rows, faceSpaceX: Math.fround(resolveHeightScaleY(camera)), gbufVertex, gbufFragment,
     colourVertex: sources(batch._rowShader)[0],
   };
 }

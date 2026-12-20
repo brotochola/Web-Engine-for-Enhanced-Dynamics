@@ -172,7 +172,7 @@ for (const [label, bindEntitiesPainter, sortSprites] of [
       };
     }
     cl.painter.kernel = wrapped;
-    for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
+    for (const b of [...cl.batch.ring.rows, ...cl.batch.ring.slots]) b.update = () => {};
     assert.ok(cl.batch.keyed && cl.batch._keyOwner === px.entitiesBatch, 'the layer draws keyed, a follower');
     cl.batch.keyedFrame = 1;
     cl.batch.keyedBuffer = 0;
