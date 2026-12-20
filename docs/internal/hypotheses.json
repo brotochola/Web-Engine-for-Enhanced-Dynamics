@@ -24442,7 +24442,10 @@
         "R-2968",
         "R-2971",
         "R-2983",
-        "R-2998"
+        "R-2998",
+        "R-3003",
+        "R-3004",
+        "R-3005"
       ]
     },
     {
@@ -32513,13 +32516,14 @@
       "date": "2026-12-19",
       "refs": [],
       "records": [
-        "R-2977"
+        "R-2977",
+        "R-3002"
       ],
-      "result": "",
+      "result": "fixed: 129 text asserts left, 67 of them pins; the rest run the programs on the CPU or read them by reflection",
       "id": "N-699",
       "kind": "tests",
       "area": "tests",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "N-691's rest: 702 shader-text asserts in 72 files still match lines; convert them to CPU runs and reflection as faceMap, gbufDepth, sunShadowMap and pixelDepth were",
       "aliases": [
         "shader pins rest",
@@ -32604,13 +32608,14 @@
       "date": "2026-12-19",
       "refs": [],
       "records": [
-        "R-2973"
+        "R-2973",
+        "R-3000"
       ],
-      "result": "",
+      "result": "kept: plain_quads skips blocks a still stream already holds and stores moving rows without reads; bunnyMark 595 000 renderer -3.9 %, 700 000 -8.6 %, roam neutral",
       "id": "E-686",
       "kind": "wasm",
       "area": "pixi",
-      "status": "running",
+      "status": "kept",
       "title": "Pixi's keyed pack leaves a still stream's rows clean: plain_quads skips a block whose row words and slots already hold the same values until the first block that differs",
       "aliases": [
         "packstill",
@@ -32696,12 +32701,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3001"
+      ],
+      "result": "fixed: seven releases with tests (WebGPU device at the end, depth programs, opaque pass, fill batches, LiquidFun splats, keyed caster rows)",
       "id": "N-703",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "Releases still missing after the sprite batch got destroy(): rebuilt depth programs, the opaque buffers under pixel depth, ColliderFillBatch, the LiquidFun splat, KeyedCasterRows at scene end",
       "aliases": [
         "batch release gaps",
@@ -32714,12 +32721,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3001"
+      ],
+      "result": "kept-hygiene: poses, pose records and keyed updates by queue rows; lpcCrowd 4 906 -> 2 986 B a character",
       "id": "N-704",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "The sprite batch sized by rows where rows suffice: pose block, pose records and the update/tint/tex lists take row capacity, not instance capacity (~1.1 KB a piece character)",
       "aliases": [
         "batch row capacity",
@@ -32751,12 +32760,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3001"
+      ],
+      "result": "fixed: a device lost while the application runs is a loss whatever its reason",
       "id": "N-706",
       "kind": "bug",
       "area": "renderer",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "A WebGPU device the browser loses with reason 'destroyed' is ignored: no warning, no N-301 restart, the canvas stays black",
       "aliases": [
         "device lost destroyed ignored",
@@ -33130,6 +33141,42 @@
       ],
       "statusText": "Filed 2026-12-20 while E-692 was planned: bunnyMark moves every entity every frame, so copying only the moved ones does not shrink its copy; this is its lever.",
       "next": "Find why before any change: logicCaptureMicrobench in Chrome against Node, --entities a multiple of 1 024 against not (E-691, the columns 4 KB apart), the copy alone in a scene with the other workers idle against busy (memory contention), the number of copyWithin calls a frame (spans per column). Then the cheapest fix the cause names."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "bug",
+      "area": "demos",
+      "status": "open",
+      "id": "N-720",
+      "title": "bichosScene's spawnRocksTreesAndHouses is never called, and its fetch of trees_and_rocks.json is neither returned nor awaited",
+      "aliases": [
+        "bichos trees_and_rocks",
+        "bichos map fetch",
+        "spawnRocksTreesAndHouses dead"
+      ],
+      "statusText": "Seen by the demos-idioms lane (N-716, 2026-12-20). Predator's copy now returns its promise and createNewGame waits for it (rocks, trees and houses spawn before the first frame). bichosScene's copy (demos/bichosScene/bichosScene.js) is defined but no line calls it, and it drops the promise, so wired as it stands its map would pop in after the first frames.",
+      "next": "Decide with the scene: delete the method (the scene draws no map today) or call it the way Predator does (return the promise, await it in the scene's setup). test:demos and the scene drawn in motion."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "bug",
+      "area": "tools",
+      "status": "open",
+      "id": "N-721",
+      "title": "Four LiquidFun stress scenes unbound the page's camera with Camera.setWorldBounds(Infinity, Infinity), which the workers never see",
+      "aliases": [
+        "liquidFun setWorldBounds Infinity",
+        "page camera unbounded",
+        "setWorldBounds page only"
+      ],
+      "statusText": "Found while fixing the LiquidFun demo (8aa6c418, N-716 item 5): Camera.setWorldBounds on the page changes only the page's Camera; the workers keep the scene's bounds, so the drawn view is held to the world while the page's is not. tests/bench/stressScenes/liquidFunStressScene.js, liquidFunBodyCoupleStressScene.js, liquidFunManyShapesStressScene.js and liquidFunQueryStressScene.js still call it in create(). liquidFunStress ?water=1.5 is the Box2D gate, so changing it moves that gate's baseline.",
+      "next": "Size each scene's world in its config (as the demo now does) and drop the call; measure the gate scene on both sides once and say in the record that its baseline moved. Separately, ask the owner whether Camera.setWorldBounds should reach the workers or leave the page API (an API question)."
     }
   ],
   "records": [
@@ -60879,6 +60926,78 @@
         "218982c6",
         "cf2ebf73"
       ]
+    },
+    {
+      "id": "R-3000",
+      "date": "2026-12-20",
+      "time": "05:12",
+      "timeFrom": "recorded",
+      "title": "E-PACKSTILL with its moving-stream follow-up merged: bunnyMark 595 000 renderer -3.9 % (0/4), 700 000 -8.6 %; roam ySort 390 000 neutral with 49df1907 (the kernel faster than base on moving streams)",
+      "verdict": "kept",
+      "text": "**kept (product).** E-PACKSTILL (91056dc2: plain_quads leaves a block unwritten while its row words and slots already hold the frame's) with the moving-stream follow-up (49df1907: its writing loops past the frame's first difference store the rows without reading what their places held), merged into main with the waiting chain (integ-1220: merges a27ebd7a and 14325fa1).\n\nScenes, `runPredatorAbab --vs 41bd9f34 --full-rev`, Pixi owner, 4 pairs, 2026-12-20 night:\n- bunnyMark 595 000: renderer 6.295 → 6.009 ms, **−3.9 %**, worse 0/4; pre-render −4.1 % 0/4; cv 12/2 %.\n- bunnyMark 700 000 (early, 2 pairs): renderer 7.419 → 6.779 ms, **−8.6 %**; pre-render −7.3 %; cpu/frame −9.9 %.\n- keyedPack 385 000: renderer 3.20 → 3.05 ms (under the floor); Predator: every worker under the floor, cpu −1.4 %. Neutral.\n- bunnyMarkRoam ySort=1 390 000 (the painter's order moves every frame), E-PACKSTILL alone: renderer 6.299 → 6.730 ms, +7.6 %, worse 3/4, cv 8/2 %. There the whole kernel is 0.14–0.27 ms a frame (134 600 rows), and the two pairs that lost had logic and pre-render 3–7 % slower as well (neither runs it).\n- The same scene with 49df1907: **NEUTRAL**, renderer 7.162 → 8.236 ms +4.7 % worse 2/4 cv 13/12 %; pre-render (which does not run the kernel) +3.2 % 2/4.\n\nKernel (gpuPackKeyedMicrobench, node --no-liftoff, PC shared with the night queue, median of 3, ms a pack; base 41bd9f34 / E-PACKSTILL 91056dc2 / 49df1907):\n- queue order, still, 595 000 rows: 0.557 / 0.432 / 0.431; 700 000: 0.678 / 0.505 / 0.498.\n- near order, still, 595 000: 0.761 / 0.639 / 0.654.\n- near, --moving shift (every drawn place renumbered a frame), 595 000: 0.788 / 0.823 / 0.709.\n- the roam scene's shape (140 000 rows of 390 000), --moving shift: 0.156 / 0.164 / 0.147; with --evict 16: 0.270 / 0.272 / 0.256.\nInterleaved call by call, 49df1907 vs 91056dc2 on the moving cases: faster in 12 of 12 sessions.\n\nTests: gpuPackKeyedPoses.test.js, both paths (index list, queue order): frames that move frame after frame, stop and start, with the first difference in the first block, in a block a keyless row sends a row at a time, or in the last row alone; each frame's words and stream bit equal the base's.\n\nWhy: a still stream skips the blocks it already holds and a moving one stores without the reads, so no stream does more than the base.",
+      "commits": [
+        "91056dc2",
+        "49df1907",
+        "14325fa1"
+      ]
+    },
+    {
+      "id": "R-3001",
+      "date": "2026-12-20",
+      "time": "05:12",
+      "timeFrom": "recorded",
+      "title": "The releases branch merged: N-703's seven releases with their tests, N-706's device loss whatever its reason, N-704's pose block and keyed updates by queue rows (4 906 -> 2 986 B a character)",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** The releases branch (e4258810), merged into main with the waiting chain (integ-1220, a27ebd7a). No per-frame code: judged by the suites (lint 0, test:node 5235 pass 0 fail, test:demos 228 on the merged tree).\n\nN-703, what was made and never released:\n- acd334a1: the scene's end destroys the engine's WebGPU device after Pixi's application.\n- df8d951f: depth programs made again destroy the programs, meshes and hosts they replace.\n- 11ce0830: pixel depth turned on releases the opaque pass.\n- d931d45b: ColliderFillBatch and MeshUvFillBatch get destroy(), called where their layer goes.\n- 9f5a5048: LiquidFun splats' destroy() releases the geometry, its buffers and the program; the layer's and the light's splat are released.\n- 09c58155: the keyed caster rows of the shadow maps get destroy(), called when made again and at the scene's end.\n- e4258810: the N-465 initialize test's mesh layer stub has the fill batch's destroy and checks it is called.\nEach with a test that the release happened.\n\nN-706 (e966cd72): a WebGPU device lost while its application runs is a loss whatever its reason (the engine now destroys its own device at the scene's end, so 'destroyed' is no longer only ours); only a loss after the scene's end is skipped.\n\nN-704 (8af3c083): the sprite batch's poses, pose records and keyed updates, and the render-queue layout's regions for them, take queue rows, not sprite instances. lpcCrowd ?variety=8: 4 906 → 2 986 B a character.",
+      "commits": [
+        "e4258810",
+        "a27ebd7a"
+      ]
+    },
+    {
+      "id": "R-3002",
+      "date": "2026-12-20",
+      "time": "05:12",
+      "timeFrom": "recorded",
+      "title": "N-699's lane merged: 375 -> 129 shader-text asserts (67 kept as pins), about 420 shader mutants caught, no src bug",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** N-699's lane (bc6939af, 58 commits), merged into main with the waiting chain (integ-1220, a27ebd7a): shader-text asserts turned into CPU runs of the programs and reflection of their interfaces, as faceMap, gbufDepth, sunShadowMap and pixelDepth were. 375 → 129 text asserts left, 67 of them kept on purpose as pins (each says what it pins); about 420 mutants of the shaders caught by the new tests. No bug found in src/. Shared tools added: tests/helpers/gpuParticleProgramRun.mjs, wgslRun's integer vectors and right shifts, glslAsWgsl's clamp widening. Suites on the merged tree: lint 0, test:node 5235 pass 0 fail, test:demos 228.",
+      "commits": [
+        "bc6939af",
+        "a27ebd7a"
+      ]
+    },
+    {
+      "id": "R-3003",
+      "date": "2026-12-20",
+      "time": "05:12",
+      "timeFrom": "recorded",
+      "title": "F11 merged (pre-render's sprite pack and drawn-pose lists as classes, initialize as steps, GameObject's spawn rows): no worker 3 % worse; keyedPack 300 000 with pre-render packing neutral over 8 pairs (-4.3 %)",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** F11 (branch f11-big-classes, 5 commits on f66752ee), merged into main with the waiting chain (integ-1220: a27ebd7a, then 4ac999ae): pre-render's GPU queue sprite pack a class of its own (src/workers/preRender/gpuSpritePack.js, 07de1a32), its drawn-pose lists (meshes, lights, parents) a class (drawnPoseLists.js, 6b629adf), initialize a list of named steps (9e04eff2); GameObject's spawn rows reset in src/core/spawnRows.js (b080d1b7) and _spawnAt's steps as named statics (69ea5a21). N-701's light poses and N-718's capture-frame word ported by hand where F11 moved the code (73b662c1, a27ebd7a).\n\nSittings, `runPredatorAbab --vs f66752ee --hyp-rev f11-big-classes`, 4 pairs unless said:\n- keyedPack 385 000 (pre-render): 14.134 → 14.073 ms, −0.4 %, worse 2/4; logic +2.4 % 3/4 (cv 13/12 %).\n- keyedPack 150 000 with pre-render packing: under the floor, but pre-render 5.40 → 5.64 ms +4.4 % worse 3/4 (F11 moved that pack), so it was run again above the floor:\n- keyedPack 300 000 with pre-render packing, 8 pairs, --full-rev: **NEUTRAL**, pre-render 11.693 → 11.770 ms, paired **−4.3 %**, worse 3/8, cv 12/9 %.\n- bunnyMarkRoam ySort 390 000: pre-render 10.246 → 10.236 ms +0.6 % 2/4, renderer −0.3 %.\n- spawnStorm and Predator: every worker under the floor, neutral.\nNo primary worker 3 % worse anywhere. Suites on the merged tree: lint 0, test:node 5235 pass 0 fail, test:demos 228.",
+      "commits": [
+        "69ea5a21",
+        "a27ebd7a",
+        "4ac999ae"
+      ]
+    },
+    {
+      "id": "R-3004",
+      "date": "2026-12-20",
+      "time": "05:12",
+      "timeFrom": "recorded",
+      "title": "F2's bunnyMark 595 000 redo at night: neutral (renderer +0.9 %, 2/4); R-2983 stands",
+      "verdict": "note",
+      "text": "**note.** F2's bunnyMark 595 000 redo at night (the day sitting was noisy), `--vs` F2's base, 4 pairs, Pixi owner: NEUTRAL, renderer +0.9 % worse 2/4, pre-render +0.9 %. R-2983's keep stands."
+    },
+    {
+      "id": "R-3005",
+      "date": "2026-12-20",
+      "time": "05:12",
+      "timeFrom": "recorded",
+      "title": "F3's Pixi patch families measured: frame-encoder costs (heavy Predator WebGPU Radeon renderer -15 % and -10 % without it) and dual-source is neutral, both go; pass-garbage helps, draw-garbage and webgpu-pass-garbage neutral and stay",
+      "verdict": "note",
+      "text": "**note.** F3 round 1 (day, noisy: the owner was playing) and its night redos (-r2), `runPredatorAbab --vs 861c40a7 --hyp-rev <variant>`: side B = Pixi built WITHOUT the family (R-2971's variant branches), 4 pairs, so a lower B means the family costs. Primary worker in brackets.\n\n- frame-encoder (E-464b), WebGPU. Heavy Predator, Radeon (renderer): −15.0 % without it, worse 0/4, vs the other workers −7.8 % (lower 4/4), drawn +3.3 %, cpu/frame −9.0 % (day); r2 −10.3 %, worse 1/4, vs the others −4.9 % (lower 4/4), drawn +1.0 %. bunnyMark 595 000 (renderer): day −0.7 % 2/4 (pre-render +3.9 % 4/4, cv 1/1 %, a worker the family does not run), r2 −0.8 % 0/4, cpu/frame −2.5 %. **Costs: goes.** A GTX 1650 heavy Predator sitting is still queued.\n- dual-source (E-575), heavy Predator lightingRes 0.5, Radeon (drawn): every worker under the floor, drawn −0.5 %, cpu/frame −1.1 %. **Neutral: goes** (five draws instead of the twin's, as on GPUs without the feature).\n- pass-garbage, bunnyMark 595 000 WebGL (renderer): day +4.2 % without it (3/4); r2 +1.4 % (3/4, cv 2/2 %), cpu/frame +7.4 % more 4/4. **Helps: stays.**\n- draw-garbage, the same scene: day +6.3 % without it (3/4, cv 18/15 %, cpu/frame +14.1 %); r2 −3.5 % (1/4) with logic, which no Pixi patch reaches, −3.5 % as well (vs the others −0.4 %). **Neutral to helping, and it cuts garbage: stays.**\n- webgpu-pass-garbage, bunnyMark 595 000 WebGPU (renderer): day −3.4 % without it (1/4, cv 10/5 %); r2 +1.4 % (2/4), cpu/frame −2.5 %. **Neutral, cuts garbage: stays.**\n- parallel-links and sent-range are judged by their own probes (R-2971), not here.\n\nThe two that go are removed from buildPixi.mjs and the engine (frame-encoder's FrameEncoder binding, dual-source's twin light-edge programs and its device feature), not left as skippable families."
     }
   ],
   "leads": [
