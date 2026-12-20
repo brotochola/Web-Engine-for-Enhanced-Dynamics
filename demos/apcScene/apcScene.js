@@ -65,9 +65,8 @@ class ApcTurret extends GameObject {
 class Apc extends GameObject {
   static components = [DirectionalSprite];
 
-  onSpawned({ x, y }) {
-    this.x = x;
-    this.y = y;
+  onSpawned() {
+    // spawn() has put it at the x and y it was given.
     this.velocityX = 0;
     this.velocityY = 0;
     this.heading = Math.PI / 2; // facing south, towards the camera
