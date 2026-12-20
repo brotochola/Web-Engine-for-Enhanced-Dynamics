@@ -33076,11 +33076,13 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2997"
+      ],
       "result": "",
       "kind": "capacity",
       "area": "engine",
-      "status": "open",
+      "status": "parked",
       "id": "E-694",
       "title": "The memory Box2D and the engine block share, 2 GB today, to the 4 GB a wasm32 memory can take in Chrome: twice the room for the crowd scenes",
       "aliases": [
@@ -60805,6 +60807,15 @@
         "8aa6c418",
         "fbdd1f40"
       ]
+    },
+    {
+      "id": "R-2997",
+      "date": "2026-12-20",
+      "time": "03:23",
+      "timeFrom": "recorded",
+      "title": "E-694 parked: the owner keeps the 2 GB shared memory as it is",
+      "verdict": "note",
+      "text": "The owner, 2026-12-20, told the 2 GB is the engine's own cap (Box2D's Emscripten default and the kernels' 32 768 pages), not Chrome's 4 GB: \"por ahora dejamos el limite de 2gb, asi como esta\". Parked until he reopens it; the plan in the row's next stays for then."
     }
   ],
   "leads": [
