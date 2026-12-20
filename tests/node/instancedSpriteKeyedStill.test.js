@@ -23,7 +23,7 @@ import {
 } from '../../src/render/gpuPackClient.js';
 import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { keyedPoseRecordCap } from '../../src/util/renderQueueMemory.js';
-import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
+import { PIXI_KEYED_HEADER, PIXI_KEYED_POSE } from '../../src/util/wasmMemoryMap.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
@@ -299,6 +299,17 @@ function draw(s, list, dense = false) {
 }
 
 const identity = (n) => Uint32Array.from({ length: n }, (_, i) => i);
+
+/** E-687, E-688: the keyed header's POSE word pre-render writes for the queue as it stands (rows [0, count)). */
+function poseWordOf(q) {
+  let flat = true;
+  let upright = true;
+  for (let i = 0; i < q.count; i++) {
+    if (bits(q.z[i]) !== 0) flat = false;
+    if (bits(q.rotC[i]) !== 0x3f800000 || bits(q.rotS[i]) !== 0) upright = false;
+  }
+  return (flat ? PIXI_KEYED_POSE.FLAT : 0) | (upright ? PIXI_KEYED_POSE.UPRIGHT : 0);
+}
 
 /** The statics words of queue row i, as the keyed pack builds them (gpuPack.c keyed_send: no record, no G-buffer word). */
 function staticsOf(q, i) {
@@ -880,5 +891,81 @@ for (const webgpu of [false, true]) {
     got = draw(s, list);
     checkDrawn(s, 'on the floor again');
     assert.deepEqual([got.poseScatters, got.poses], [0, 1], 'no lift block: y alone');
+  });
+
+  // E-687, E-688: the header's POSE word (no row has a z; none a turn) lets the commit skip the z scan and the rotation
+  // compares. Against a twin whose header says nothing (the commit finds out itself), over a crowd that moves upright on
+  // the floor (BunnyMark), one sprite turning and turning back, a lift, fewer rows and all again, still frames, a pan, a
+  // dense frame and a crowd that turns: every frame sends the same and the GPU holds the same poses.
+  test(`E-687, E-688: the header's pose word changes nothing the GPU gets (${backend})`, async () => {
+    const said = await setup(webgpu);
+    const twin = await setup(webgpu);
+    const w = makeWorld(68);
+    w.rotC.fill(1);
+    w.rotS.fill(0);
+    const view = Array.from({ length: 8000 }, (_, i) => i);
+    const words = new Set();
+    let blockFrames = 0;
+    const frame = (label, dx, dy, rows = view, dense = false) => {
+      for (const e of rows) {
+        w.x[e] += dx;
+        w.y[e] += dy;
+      }
+      writeQueue(said, w, rows, 500);
+      writeQueue(twin, w, rows, 500);
+      takeMarks(w, rows);
+      const word = poseWordOf(said.q);
+      words.add(word);
+      Atomics.store(said.header, PIXI_KEYED_HEADER.POSE0 + (said.frame & 1), word);
+      Atomics.store(twin.header, PIXI_KEYED_HEADER.POSE0 + (twin.frame & 1), 0);
+      const list = identity(rows.length + 500);
+      const blocksBefore = said.batch.keyedCounts.posesBlocks;
+      const got = draw(said, list, dense);
+      const want = draw(twin, list, dense);
+      if (said.batch.keyedCounts.posesBlocks > blocksBefore) blockFrames++;
+      assert.deepEqual(got, want, `${label}: what went up`);
+      checkDrawn(said, label);
+      const a = said.gpu.get(said.batch.poses.source);
+      const b = twin.gpu.get(twin.batch.poses.source);
+      const at = a.findIndex((x, i) => x !== b[i]);
+      assert.equal(at, -1, `${label}: the GPU's poses (word ${at})`);
+      return got;
+    };
+    frame('frame 1', 0, 0);
+    for (let f = 0; f < 5; f++) frame(`moving ${f}`, 0.25, -0.5);
+    w.rotC[77] = 0;
+    w.rotS[77] = 1;
+    frame('one turns', 0.25, 0.25);
+    frame('turned, moving', 0.25, 0.25);
+    w.rotC[77] = 1;
+    w.rotS[77] = 0;
+    frame('turns back', 0.25, 0.25);
+    for (let f = 0; f < 3; f++) frame(`upright again ${f}`, 0, 1);
+    w.z[10] = 12;
+    frame('a lift', 0, 1);
+    w.z[10] = 0;
+    frame('the lift lands', 0, 1);
+    const fewer = view.slice(0, 5000);
+    frame('fewer rows', 0, 1, fewer);
+    frame('fewer rows again', 0, -1, fewer);
+    frame('all rows again', 0, 1);
+    frame('all stop', 0, 0);
+    frame('still', 0, 0);
+    const shifted = view.slice(400).concat(view.slice(0, 400));
+    for (let f = 0; f < 4; f++) frame(`pan ${f}`, 1, 1, f % 2 === 0 ? shifted : view);
+    frame('dense', 0.5, 0, view, true);
+    frame('dense again', 0.5, 0, view, true);
+    for (const e of view) {
+      w.rotC[e] = Math.cos(e);
+      w.rotS[e] = Math.sin(e);
+    }
+    for (let f = 0; f < 3; f++) frame(`a crowd that turns ${f}`, 0.25, 0.25);
+    for (const e of view) {
+      w.rotC[e] = 1;
+      w.rotS[e] = 0;
+    }
+    for (let f = 0; f < 3; f++) frame(`upright once more ${f}`, 0.25, 0.25);
+    assert.deepEqual([...words].sort(), [PIXI_KEYED_POSE.FLAT, PIXI_KEYED_POSE.UPRIGHT, PIXI_KEYED_POSE.FLAT | PIXI_KEYED_POSE.UPRIGHT]);
+    assert.ok(blockFrames >= 10, `frames a block at a time (${blockFrames})`);
   });
 }

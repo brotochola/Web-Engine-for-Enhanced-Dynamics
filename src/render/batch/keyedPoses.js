@@ -4,8 +4,8 @@
  * times the camera's heightScaleY), POSE_BLOCKS blocks of `block` floats on the GPU: their bits in an RGBA32UI texture
  * through the statics helper on WebGL, on WebGPU (E-567) a storage buffer the helper writes. Its input is the queue's
  * pose columns; its state the poses the GPU holds (the render-queue memory's pixiKeyPoses, held as the GPU has them), the
- * pose diff's records and their copy, the lift range (N-536) and the blocks that move (E-684). A follower that reads its
- * owner's poses (keyShare.poses) shares its owner's KeyedPoses.
+ * pose diff's records and their copy, the lift range (N-536), the blocks that move (E-684) and the rows whose turns the GPU
+ * holds as (1, +0) (E-688). A follower that reads its owner's poses (keyShare.poses) shares its owner's KeyedPoses.
  */
 
 import { Buffer, BufferUsage } from '../../vendor/pixi.min.js';
@@ -14,10 +14,15 @@ import {
   GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_POSE_RECORD_WORDS, keyedPoseDiffWasm, keyedPoseTakeWasm, poseBlockWasm, poseZAnyWasm,
 } from '../gpuPackClient.js';
 import { FLAT_POSE_LIFT, POSE_ROW_FLOATS, POSE_TEX_TEXELS } from '../spriteIndexed.js';
+import { PIXI_KEYED_POSE } from '../../util/wasmMemoryMap.js';
 import { KEYED_SCATTER_COST } from './keyedScatter.js';
 
 /** E-684: the whole quads of a moving pose block compared with the held ones to tell whether it still moves. */
 const POSE_SAMPLE_QUADS = 64;
+/** E-688: the turn blocks (rotC 4, rotS 8), which an upright frame onto upright rows leaves uncompared. */
+const TURN_BLOCKS = 12;
+const POSE_FLAT = PIXI_KEYED_POSE.FLAT;
+const POSE_UPRIGHT = PIXI_KEYED_POSE.UPRIGHT;
 
 export class KeyedPoses {
   /**
@@ -89,6 +94,10 @@ export class KeyedPoses {
     // N-536: the rows below which the held lifts (and the GPU's) may not be zeros; 0: all zeros (as they start), so a frame
     // whose rows have no z compares and sends four pose blocks, not five.
     this._liftEnd = 0;
+    // E-688: the rows [0, _uprightEnd) whose turns the GPU holds (and the held poses) as rotC 1 and rotS +0; 0 as they
+    // start (zeros). A frame pre-render says is upright (the keyed header's POSE word) over rows within it compares
+    // neither turn block.
+    this._uprightEnd = 0;
     this._held = on ? new Float32Array(buffer, k.posesByte, block * POSE_BLOCKS) : new Float32Array(0);
     this._held.fill(0);
     this._sharedRecords = on ? new Uint32Array(buffer, k.poseRecordsByte, recordWords) : new Uint32Array(0);
@@ -160,9 +169,11 @@ export class KeyedPoses {
    * (a pan: the queue's rows hold other sprites) takes the poses as they are, no compare (keyedPoseTakeWasm), and sends
    * them densely. E-684: after a frame on the floor that changed most quads, the blocks it changed move, and the next
    * frames go a block at a time (_commitBlocks). Without the pose regions, every row's pose goes up (upload). `frame`:
-   * the queue frame, whose poses the GPU holds after this. Returns whether the GPU's poses were already these.
+   * the queue frame, whose poses the GPU holds after this. `poseWord` (E-687, E-688): the keyed header's POSE word for
+   * the queue's buffer (PIXI_KEYED_POSE: no row has a z, no row is turned; 0 says nothing). Returns whether the GPU's
+   * poses were already these.
    */
-  commit(q, rows, shifted, frame) {
+  commit(q, rows, shifted, frame, poseWord = 0) {
     this.frame = frame;
     const kp = this._diff;
     if (!kp.on) {
@@ -173,20 +184,26 @@ export class KeyedPoses {
     if (n <= 0) return true;
     const quads = (n + 3) >>> 2;
     const gl = !this._gpu;
+    const upright = (poseWord & POSE_UPRIGHT) !== 0;
     // N-536: rows that all stand on the floor, onto lifts the GPU holds as zeros: the lift block is neither compared nor
-    // sent. Else the lifts as always, and where they may not be zeros now.
-    const anyZ = poseZAnyWasm(this._gpuPack, q, n);
+    // sent. Else the lifts as always, and where they may not be zeros now. E-687: pre-render's word says none has a z,
+    // which pose_z_any would find (no scan).
+    const anyZ = (poseWord & POSE_FLAT) === 0 && poseZAnyWasm(this._gpuPack, q, n);
     const flat = !anyZ && this._liftEnd === 0;
     if (!flat) this._liftEnd = anyZ ? Math.max(this._liftEnd, n) : n >= this._liftEnd ? 0 : this._liftEnd;
     // E-684: blocks that moved in most quads the frame before (a pan's too: its rows' rotC and rotS may stay, bunnyMark's
     // do): those a sample says still move go a block at a time; none still moves, the four are compared at once (so a few
     // changed quads are scattered).
     if (flat && this._moving !== 0) {
-      const still = this._stillMoving(q, n);
-      if (still !== 0) return this._commitBlocks(q, rows, n, quads, gl, still);
+      // E-688: turns the GPU holds upright onto an upright frame: neither turn block moves (nothing to sample).
+      const turnsHeld = upright && this._uprightEnd >= n;
+      const still = this._stillMoving(q, n, turnsHeld);
+      if (still !== 0) return this._commitBlocks(q, rows, n, quads, gl, still, upright, turnsHeld);
     }
     this._moving = 0;
     const blocks = flat ? POSE_BLOCKS - 1 : POSE_BLOCKS;
+    // E-688: the four blocks of rows [0, n) are the queue's after the take or the diff below (the GPU's once sent).
+    this._uprightEnd = upright ? Math.max(this._uprightEnd, n) : 0;
     if (shifted && this._shifted) {
       if (!keyedPoseTakeWasm(this._gpuPack, q, n, kp, flat)) {
         kp.on = false;
@@ -236,15 +253,21 @@ export class KeyedPoses {
    * other compared (keyedPoseDiffWasm's for one block, no records); each that changed sends the texture rows (on WebGPU
    * the quads) its changes span from the held poses. bunnyMark's sprites move and never turn: x and y are taken, rotC and
    * rotS compared and never sent, where the four compared at once (2.3 ms of Pixi's 13.6 at 595 000) sent all four. The
-   * blocks that changed most quads move on; none: the next frame compares the four at once again.
+   * blocks that changed most quads move on; none: the next frame compares the four at once again. E-688: `turnsHeld`, the
+   * turns the GPU holds are the frame's (pre-render says it is `upright`, onto rows the GPU holds upright): the turn
+   * blocks are left (a compare would find nothing).
    * @returns {boolean} whether the GPU's poses were already these
    */
-  _commitBlocks(q, rows, n, quads, gl, still) {
+  _commitBlocks(q, rows, n, quads, gl, still, upright, turnsHeld) {
     const kp = this._diff;
     let moving = 0;
     let sent = 0;
+    // E-688: rows [0, n) of the turn blocks are the queue's after this (taken or compared), or were already.
+    if (!turnsHeld) this._uprightEnd = upright ? Math.max(this._uprightEnd, n) : 0;
+    const blocks = turnsHeld ? ~TURN_BLOCKS : -1;
     for (let b = 0; b < POSE_BLOCKS - 1; b++) {
       const bit = 1 << b;
+      if ((blocks & bit) === 0) continue;
       const take = (still & bit) !== 0;
       if (!poseBlockWasm(this._gpuPack, q, b, n, kp, take)) {
         // Never after a pack that read the same columns; as keyedPoseDiffWasm's decline, every row's pose goes up.
@@ -269,13 +292,15 @@ export class KeyedPoses {
   }
 
   /**
-   * E-684: the moving pose blocks (_moving) that still move (_blockMoves), a bit a block.
+   * E-684: the moving pose blocks (_moving) that still move (_blockMoves), a bit a block; E-688: with `turnsHeld`, never
+   * a turn block.
    * @returns {number}
    */
-  _stillMoving(q, n) {
+  _stillMoving(q, n, turnsHeld) {
+    const moving = turnsHeld ? this._moving & ~TURN_BLOCKS : this._moving;
     let still = 0;
     for (let b = 0; b < POSE_BLOCKS - 1; b++) {
-      if ((this._moving & (1 << b)) !== 0 && this._blockMoves(q, b, n)) still |= 1 << b;
+      if ((moving & (1 << b)) !== 0 && this._blockMoves(q, b, n)) still |= 1 << b;
     }
     return still;
   }
