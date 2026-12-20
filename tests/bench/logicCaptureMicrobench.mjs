@@ -11,7 +11,10 @@
  *             more as holes (dead since), the rest of the range never spawned
  *   bunny     bunnyMark C: one class of 100 000 bunnies, every one live
  *
- *   node tests/bench/logicCaptureMicrobench.mjs [--case predator|bunny] [--output path]
+ *   node tests/bench/logicCaptureMicrobench.mjs [--case predator|bunny] [--entities N] [--output path]
+ *
+ * --entities N: one class of N entities, every one live (bunny's shape at another count): a multiple of 1 024 puts
+ * the columns and the slots a multiple of 4 KB apart.
  *
  * When the module exports setCaptureRanges, the scene's class ranges are given to it, as logic gives its registered
  * classes; without it (before), writeCapture copies every column whole. No life ended between captures (life kept).
@@ -97,8 +100,8 @@ export function captureOnce(s) {
 
 async function main() {
   const args = parseArgs();
-  const name = String(args.case || 'predator');
-  const classes = CASES[name];
+  const name = args.entities !== undefined ? 'entities' : String(args.case || 'predator');
+  const classes = name === 'entities' ? [['Entity', Number(args.entities), Number(args.entities)]] : CASES[name];
   if (!classes) throw new Error(`--case ${name}: predator or bunny`);
   const s = setupCapture(classes);
   const small = setupCapture([['Warm', 64, 48]]);
