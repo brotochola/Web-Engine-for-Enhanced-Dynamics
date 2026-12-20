@@ -19,7 +19,17 @@ const WALKS = ['compose_children', 'compose_children_mixed', 'compose_children_u
  */
 export async function loadChildComposeKernel(memory, collect) {
   if (!memory || !collect || !(collect.childWalkByte > 0)) return null;
-  const k = await loadWasmKernel('childCompose', engineWasmUrl, memory, WALKS);
+  return childComposeKernelOf(await loadWasmKernel('childCompose', engineWasmUrl, memory, WALKS), memory, collect);
+}
+
+/**
+ * The kernel on an instance's walks in `memory` (its exports, by name: loadChildComposeKernel's, or one a harness makes
+ * at once), its list in collect's childWalk region.
+ * @param {Record<string, Function>} k
+ * @param {WebAssembly.Memory} memory
+ * @param {{ childWalkByte: number, entities: number }} collect
+ */
+export function childComposeKernelOf(k, memory, collect) {
   const region = childWalkViews(memory.buffer, collect.childWalkByte, collect.entities | 0);
   // No list built yet in this scene (a memory kept from another scene must not lend it one of the same link version):
   // at worst a logic worker already composing builds its list once more.

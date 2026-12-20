@@ -23,6 +23,7 @@ import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { useChildKernelOnPhysics } from '../helpers/childKernel.mjs';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const N = 16;
@@ -70,6 +71,8 @@ function scene(gy) {
     buffers: { clockData },
     movedSab: createMovedBodiesSab(N),
   });
+  // Logic's child walk on its kernel, in Box2D's memory with Transform's columns, as a scene's logic worker has it.
+  useChildKernelOnPhysics(logic, booted, N);
   GameObject.nextTick = null;
   GameObject.forceProcessOnLogicWorker = null;
   GameObject.classByType = [];
