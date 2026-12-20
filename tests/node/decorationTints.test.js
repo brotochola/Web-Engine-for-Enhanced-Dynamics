@@ -1,8 +1,8 @@
 // DX-GPUDECO: an alpha or a tint set alone reaches the GPU as the slot's tint word (DecorationMarks.markTint), not as a
 // copy row, a refiling and a statics row. The renderer's draw (DecorationGpuDraw.takeTints, flushStatics) sends a tint-
 // marked slot's word, the key and decorationTintWord's, and leaves it to the row when the slot is owed its row too; a
-// batch with no tint updates' copy takes rows instead. The batch (InstancedSpriteBatch.writeDecorationTints) drops a word
-// its held words hold already and scatters the others, as many at a time as its copy holds.
+// batch with no tint updates' copy takes rows instead. The batch's statics (KeyedStatics.writeTints) drop a word
+// their held words hold already and scatter the others, as many at a time as their copy holds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,7 +12,7 @@ import { DecorationCopy } from '../../src/render/decorationCopy.js';
 import { DecorationGpuDraw } from '../../src/render/decorationGpuDraw.js';
 import { decorationTintWord } from '../../src/render/decorationStatics.js';
 import { GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
-import { InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
+import { KeyedStatics } from '../../src/render/batch/keyedStatics.js';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 
 const D = DecorationComponent;
@@ -103,17 +103,15 @@ test('a batch with no tint updates\' copy takes the tint-marked slots\' rows', (
 test('the batch drops a tint word its held words hold, and scatters the rest a copy\'s worth at a time', () => {
   const heldKeys = 8;
   const scattered = [];
-  const fake = {
-    keyed: true,
-    _keyOwner: null,
-    _keyTintUpdates: new Uint32Array(2 * 2),
+  const fake = Object.assign(Object.create(KeyedStatics.prototype), {
+    _tintUpdates: new Uint32Array(2 * 2),
     _heldWords: new Float32Array(heldKeys * GPU_KEYED_HELD_WORDS),
     _scatterTints(m) {
-      scattered.push(Array.from(this._keyTintUpdates.subarray(0, 2 * m)));
+      scattered.push(Array.from(this._tintUpdates.subarray(0, 2 * m)));
     },
-  };
+  });
   fake._heldU32 = new Uint32Array(fake._heldWords.buffer);
-  const write = (pairs) => InstancedSpriteBatch.prototype.writeDecorationTints.call(fake, Uint32Array.from(pairs), pairs.length / 2);
+  const write = (pairs) => KeyedStatics.prototype.writeTints.call(fake, Uint32Array.from(pairs), pairs.length / 2);
   fake._heldU32[3 * GPU_KEYED_HELD_WORDS + 5] = 0x80ffffff;
   assert.equal(write([3, 0x80ffffff, 4, 0x40112233, 5, 0xff000000, 20, 7]), true);
   assert.deepEqual(scattered, [[4, 0x40112233, 5, 0xff000000], [20, 7]], 'key 3 held already; key 20 past the held words');
@@ -121,6 +119,6 @@ test('the batch drops a tint word its held words hold, and scatters the rest a c
   scattered.length = 0;
   assert.equal(write([4, 0x40112233]), true);
   assert.deepEqual(scattered, [], 'held now');
-  fake._keyTintUpdates = new Uint32Array(0);
+  fake._tintUpdates = new Uint32Array(0);
   assert.equal(write([4, 1]), false, 'no tint updates\' copy');
 });

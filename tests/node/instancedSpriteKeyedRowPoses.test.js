@@ -114,12 +114,12 @@ async function setup(seed, webgpu = false) {
     capacity: N, label: 'n202', useWebGpu: webgpu, shaders: webgpu ? gpuShaders : shaders, gpuPack: pack, split: true, data: rows,
     statics, keyed, heightScaleY: HEIGHT_SCALE_Y,
   });
-  for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
+  for (const x of [...batch.ring.rows, ...batch.ring.slots]) x.update = () => {};
   if (webgpu) {
-    batch._staticsSource.update = () => {};
-    gpu.set(batch._poseSource, { width: 0, data: new Uint32Array(batch._poseRows.length) });
+    batch.keyedStatics.source.update = () => {};
+    gpu.set(batch.poses.source, { width: 0, data: new Uint32Array(batch.poses._rows.length) });
   }
-  const poses = gpu.get(batch._poseSource);
+  const poses = gpu.get(batch.poses.source);
   return { rng, q, batch, poses, webgpu };
 }
 
@@ -167,7 +167,7 @@ function entityList(s) {
  */
 function stalePoses(s, n) {
   const { q, batch, poses } = s;
-  const block = batch._poseBlock;
+  const block = batch.poses.block;
   assert.equal(poses.width, s.webgpu ? 0 : POSE_TEX_TEXELS);
   const f = new Float32Array(poses.data.buffer);
   const lifts = Float32Array.from(q.z, (z) => Math.fround(z * Math.fround(HEIGHT_SCALE_Y)));
@@ -199,8 +199,8 @@ for (const webgpu of [false, true]) {
       assert.doesNotMatch(source, /@location\(\d+\) aInstXY:|@location\(\d+\) aInstRotCS:/);
       assert.match(source, new RegExp(`@group\\(2\\) @binding\\(${POSES_BINDING}\\) var<storage, read> uPoses: array<f32>;`));
       assert.equal(program.layout[2].uPoses, POSES_BINDING);
-      assert.ok(s.batch._poseSource instanceof Buffer, 'a buffer');
-      assert.equal(s.batch._rowShader.resources.uPoses, s.batch._poseSource);
+      assert.ok(s.batch.poses.source instanceof Buffer, 'a buffer');
+      assert.equal(s.batch._rowShader.resources.uPoses, s.batch.poses.source);
     }
     const opts = (list) => ({
       space: BATCH_SPACE.WORLD, type: s.q.type, indices: list, indexCount: list.length, depthDenom: N, includeType: -1,

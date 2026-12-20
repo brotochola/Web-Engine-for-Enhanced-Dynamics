@@ -14,7 +14,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { TextureSource } from '../../src/vendor/pixi.min.js';
-import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch, KEYED_SCATTER_COST } from '../../src/render/instancedSpriteBatch.js';
+import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
+import { KEYED_SCATTER_COST } from '../../src/render/batch/keyedScatter.js';
 import { GPU_INDEXED_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
@@ -212,17 +213,17 @@ async function setup(webgpu) {
     capacity: N, label: 'onepath', useWebGpu: webgpu, shaders: webgpu ? { sprite: readEngineShader('instancedSprite.wgsl') } : spriteGlslShaders(),
     gpuPack: pack, split: true, data: rows, statics, keyed,
   });
-  assert.equal(batch._keyPoses.on, true, 'the poses go up as they change');
-  assert.equal(batch._denseStatics, true, 'the statics may go up densely');
+  assert.equal(batch.poses._diff.on, true, 'the poses go up as they change');
+  assert.equal(batch.keyedStatics._dense, true, 'the statics may go up densely');
   if (webgpu) {
-    poseSource = batch._poseSource;
+    poseSource = batch.poses.source;
     // The buffers as made: their CPU copies' words (zeros).
-    gpu.set(batch._staticsSource, Uint32Array.from(new Uint32Array(batch._rowStatics.buffer, batch._rowStatics.byteOffset, batch._rowStatics.length)));
-    gpu.set(batch._poseSource, new Uint32Array(batch._poseRows.length));
-    batch._staticsSource.update = () => assert.fail('a keyed batch never sends its statics buffer whole');
+    gpu.set(batch.keyedStatics.source, Uint32Array.from(new Uint32Array(batch.keyedStatics._rows.buffer, batch.keyedStatics._rows.byteOffset, batch.keyedStatics._rows.length)));
+    gpu.set(batch.poses.source, new Uint32Array(batch.poses._rows.length));
+    batch.keyedStatics.source.update = () => assert.fail('a keyed batch never sends its statics buffer whole');
   }
   const ringCopies = new Map();
-  for (const x of [...batch._buffers, ...batch._slotBuffers]) {
+  for (const x of [...batch.ring.rows, ...batch.ring.slots]) {
     x.update = (bytes) => {
       ringCopies.set(x, Uint32Array.from(new Uint32Array(x.data.buffer, x.data.byteOffset, bytes / 4)));
       sent.rings++;
@@ -318,14 +319,14 @@ function checkDrawn(s, label) {
   const n = list.length;
   assert.equal(batch.mesh.shader, batch._rowShader, `${label}: drawn keyed by queue row`);
   assert.equal(batch.mesh.geometry.instanceCount, n, `${label}: instances`);
-  const ring = batch._lastRing;
-  assert.equal(batch.mesh.geometry, batch._rowGeometries[ring], `${label}: the ring slot drawn`);
-  const rowWords = s.ringCopies.get(batch._buffers[ring]);
-  const slotWords = s.ringCopies.get(batch._slotBuffers[ring]);
+  const ring = batch.ring.last;
+  assert.equal(batch.mesh.geometry, batch.ring.rowGeometries[ring], `${label}: the ring slot drawn`);
+  const rowWords = s.ringCopies.get(batch.ring.rows[ring]);
+  const slotWords = s.ringCopies.get(batch.ring.slots[ring]);
   assert.ok(rowWords && rowWords.length >= n && slotWords && slotWords.length >= n, `${label}: the ring slot holds the stream`);
-  const poses = s.gpu.get(batch._poseSource);
-  const statics = s.gpu.get(batch._staticsSource);
-  const block = batch._poseBlock;
+  const poses = s.gpu.get(batch.poses.source);
+  const statics = s.gpu.get(batch.keyedStatics.source);
+  const block = batch.poses.block;
   const cols = COLUMNS.map((c) => q[c]);
   for (let k = 0; k < n; k++) {
     const i = list[k];
@@ -336,7 +337,7 @@ function checkDrawn(s, label) {
     for (let c = 0; c < 4; c++) {
       if (poses[c * block + i] !== bits(cols[c][i])) assert.fail(`${label}: row ${i} ${COLUMNS[c]} on the GPU is not the queue's`);
     }
-    if (poses[4 * block + i] !== bits(Math.fround(q.z[i] * batch._poseLift))) assert.fail(`${label}: row ${i}'s lift on the GPU`);
+    if (poses[4 * block + i] !== bits(Math.fround(q.z[i] * batch.poses.lift))) assert.fail(`${label}: row ${i}'s lift on the GPU`);
     const want = staticsOf(q, i);
     for (let wd = 0; wd < 12; wd++) {
       if (statics[slot * 12 + wd] !== want[wd]) assert.fail(`${label}: instance ${k} (row ${i}, key ${slot}) statics word ${wd}`);
@@ -438,10 +439,10 @@ for (const webgpu of [false, true]) {
     frame('frame 1', 0, 0);
     // Every sprite moves: the four compared at once find x and y changed in every quad; those two move from then on.
     let got = frame('all move', 1, 0.5);
-    assert.deepEqual([got.poseScatters, got.blocks, s.batch._posesMoving], [0, 0b11, 0b11]);
+    assert.deepEqual([got.poseScatters, got.blocks, s.batch.poses._moving], [0, 0b11, 0b11]);
     for (let f = 0; f < 4; f++) {
       got = frame(`moving ${f}`, 0.25, -0.5);
-      assert.deepEqual([got.poses, got.blocks, s.batch._posesMoving], [2, 0b11, 0b11], `moving ${f}: x and y alone`);
+      assert.deepEqual([got.poses, got.blocks, s.batch.poses._moving], [2, 0b11, 0b11], `moving ${f}: x and y alone`);
     }
     // Frame 1 found every quad changed against the empty held poses, so 'all move' went a block at a time too.
     assert.equal(s.batch.keyedCounts.posesBlocks, 5);
@@ -449,10 +450,10 @@ for (const webgpu of [false, true]) {
     w.rotC[77] = 0;
     w.rotS[77] = 1;
     got = frame('one turns', 0.25, 0.25);
-    assert.deepEqual([got.blocks, s.batch._posesMoving], [0b1111, 0b11]);
+    assert.deepEqual([got.blocks, s.batch.poses._moving], [0b1111, 0b11]);
     // x stops: the sample sees it, and x is compared (and not sent) from that frame on; y still moves.
     got = frame('x stops', 0, 1);
-    assert.deepEqual([got.blocks, s.batch._posesMoving], [0b10, 0b10]);
+    assert.deepEqual([got.blocks, s.batch.poses._moving], [0b10, 0b10]);
     got = frame('x still', 0, 1);
     assert.deepEqual([got.poses, got.blocks], [1, 0b10]);
     // Fewer rows, then all of them again, while y moves (the rows past the count keep what the GPU holds).
@@ -460,17 +461,17 @@ for (const webgpu of [false, true]) {
     frame('fewer rows', 0, 1, fewer);
     frame('fewer rows again', 0, -1, fewer);
     got = frame('all rows again', 0, 1);
-    assert.equal(s.batch._posesMoving, 0b10);
+    assert.equal(s.batch.poses._moving, 0b10);
     // A row leaves the floor while y moves: the five compared at once with the lifts, then back on the floor.
     w.z[10] = 12;
     got = frame('a lift', 0, 1);
-    assert.equal(s.batch._posesMoving, 0, 'a frame with a lift compares the five at once');
+    assert.equal(s.batch.poses._moving, 0, 'a frame with a lift compares the five at once');
     w.z[10] = 0;
     frame('the lift lands', 0, 1);
     frame('on the floor again', 0, 1);
     // Every one stops: nothing goes up, and the four are compared at once again.
     got = frame('all stop', 0, 0);
-    assert.deepEqual([got.poses, got.poseScatters, s.batch._posesMoving], [0, 0, 0]);
+    assert.deepEqual([got.poses, got.poseScatters, s.batch.poses._moving], [0, 0, 0]);
     got = frame('still', 0, 0);
     assert.deepEqual([got.poses, got.poseScatters], [0, 0]);
     // A pan (rows shift) while they move: taken a block at a time from the frame after the four found most changed.
@@ -479,14 +480,14 @@ for (const webgpu of [false, true]) {
       const rows = f % 2 === 0 ? shifted : view;
       got = frame(`pan ${f}`, 1, 1, rows);
     }
-    assert.ok(s.batch._posesMoving !== 0, 'the pan\'s blocks move');
+    assert.ok(s.batch.poses._moving !== 0, 'the pan\'s blocks move');
   });
 
   test(`churn: past the cost the statics go up densely, and every key holds what a scatter leaves (${backend})`, async () => {
     const dense = await setup(webgpu);
     const twin = await setup(webgpu);
     // The twin always scatters.
-    twin.batch._denseStatics = false;
+    twin.batch.keyedStatics._dense = false;
     // An atlas without a texture that casts columns (as the bunny's): nothing reads the statics' CPU copy, so the pack may
     // stop listing records once a frame must go dense.
     for (const t of [dense, twin]) t.batch.setColumnTextures(new Uint8Array(512), 0);
@@ -518,13 +519,13 @@ for (const webgpu of [false, true]) {
         draw(s, list);
         checkDrawn(s, `${t === 0 ? 'dense' : 'scatter'} frame ${f}`);
       }
-      assert.deepEqual(dense.gpu.get(dense.batch._staticsSource), twin.gpu.get(twin.batch._staticsSource),
+      assert.deepEqual(dense.gpu.get(dense.batch.keyedStatics.source), twin.gpu.get(twin.batch.keyedStatics.source),
         `frame ${f}: the same statics for every key`);
     }
     assert.ok(dense.batch.keyedCounts.staticsDense >= 7, `dense frames (${JSON.stringify(dense.batch.keyedCounts)})`);
     // After the first dense frame the pack lists no more records than the next would need: the rest went into the held
     // words alone (and the statics still equal the twin's, above).
-    assert.ok(dense.batch._keyedPack.over > 0 || dense.batch._staticsRecordHint < 4294967295, 'the records stop past the hint');
+    assert.ok(dense.batch.keyedStatics.pack.over > 0 || dense.batch.keyedStatics.recordHint < 4294967295, 'the records stop past the hint');
     assert.equal(twin.batch.keyedCounts.staticsDense, 0);
     // A frame of two changes far apart: on WebGL each record is cheaper than the texture rows they span (scattered); on
     // WebGPU too, against the keys between them. One change: on WebGL a record against a texture row (scattered); on
@@ -554,11 +555,11 @@ for (const webgpu of [false, true]) {
     }
     writeQueue(dense, w, view, 300, 7);
     takeMarks(w, view);
-    dense.batch._staticsRecordHint = 10;
+    dense.batch.keyedStatics.recordHint = 10;
     const before = dense.batch.keyedCounts.staticsDense;
     draw(dense, list);
     checkDrawn(dense, 'past the records');
-    assert.deepEqual([dense.batch._keyedPack.updates, dense.batch._keyedPack.over], [10, 40]);
+    assert.deepEqual([dense.batch.keyedStatics.pack.updates, dense.batch.keyedStatics.pack.over], [10, 40]);
     assert.equal(dense.batch.keyedCounts.staticsDense, before + 1, 'dense');
   });
 
@@ -635,8 +636,8 @@ for (const webgpu of [false, true]) {
       Atomics.store(s.header, PIXI_KEYED_HEADER.ROOTS0 + (f & 1 ? 0 : 1), roots);
       const got = draw(s, list);
       assert.equal(got.n, 2000 + 40 * 3, `frame ${f}: a root's four layers`);
-      const ring = s.batch._lastRing;
-      const words = s.ringCopies.get(s.batch._buffers[ring]);
+      const ring = s.batch.ring.last;
+      const words = s.ringCopies.get(s.batch.ring.rows[ring]);
       assert.deepEqual(Array.from(words.subarray(0, 6)), [0, 1 << 24, 2 << 24, 3 << 24, 1, 2], `frame ${f}: the row words`);
       if (f >= 3) assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0, 0]);
     }

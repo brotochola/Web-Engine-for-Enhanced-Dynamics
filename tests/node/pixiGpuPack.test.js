@@ -81,7 +81,7 @@ test('a plain batch keeps its own rows and packs no frame: it commits rows', asy
   assert.notEqual(casters.data, s.rows);
   assert.equal(casters._gpuPack, null);
   assert.throws(() => casters.upload(s.q, { space: BATCH_SPACE.WORLD, depthDenom: N }), /commits rows \(commitInstances\)/);
-  for (const b of casters._buffers) b.update = () => {};
+  for (const b of casters.ring.rows) b.update = () => {};
   assert.equal(casters.commitInstances(3), 3, 'its rows, written into data, drawn');
   assert.equal(casters.mesh.geometry.instanceCount, 3);
 });

@@ -249,7 +249,7 @@ export class PixiScreenLayers {
     if (!app?.renderer || !app.stage) return false;
     // E-448: the stage's target here has no depth buffer (WebGL; WebGPU's only with pixel depth), which the opaque pass
     // draws with.
-    if (this.worker.entitiesBatch !== null) this.worker.entitiesBatch.dropOpaquePass();
+    if (this.worker.entitiesBatch !== null) this.worker.entitiesBatch.opaque.drop();
     const width = this.worker.canvasWidth;
     const height = this.worker.canvasHeight;
     this.sceneRT = this._sceneTarget(width, height);

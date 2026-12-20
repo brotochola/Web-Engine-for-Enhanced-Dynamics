@@ -76,10 +76,10 @@ async function setup(useWebGpu) {
     pixelDepth: { maps: new TextureSource({ width: 1, height: 1 }), plainEdge: true },
     depthFaces: true, heightFrames: true,
   });
-  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._gbufBuffers || [])]) {
+  for (const x of [...batch.ring.rows, ...batch.ring.slots, ...(batch._gbufBuffers || [])]) {
     x.update = () => {};
   }
-  batch.setFrameTexels(new Uint8Array(3), null);
+  batch.opaque.setFrameTexels(new Uint8Array(3), null);
   batch.setGbufColumns(flags, null, null);
   for (let i = 0; i < N; i++) {
     q.x[i] = i;
@@ -133,7 +133,7 @@ for (const useWebGpu of [false, true]) {
       const program = useWebGpu ? mesh.shader.gpuProgram.vertex.source : mesh.shader.glProgram.vertex;
       assert.ok(program.includes(useWebGpu ? '@location(1) aInstRow: u32,' : 'in uint aInstRow;'), mesh.label);
       if (useWebGpu) assert.equal(mesh.shader.gpuProgram.layout[2].uPoses, 7, `${mesh.label}: the poses' binding`);
-      assert.equal(mesh.shader.resources.uPoses, batch._poseSource, `${mesh.label}: the pose buffer`);
+      assert.equal(mesh.shader.resources.uPoses, batch.poses.source, `${mesh.label}: the pose buffer`);
     }
     assert.ok(whole.state.depthTest && whole.state.depthMask);
     // Between the margins (768 to 1024 an instance) it stays as it was; past the upper one, the two again, and they stay.

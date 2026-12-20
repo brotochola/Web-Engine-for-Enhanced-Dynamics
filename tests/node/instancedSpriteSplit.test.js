@@ -37,9 +37,9 @@ test('a split batch draws keyed frames alone: the by-row program over the row an
   assert.throws(() => makeBatch({ split: true }), /split sprite batch draws keyed frames, which need the statics helper/);
   const batch = makeBatch({ split: true, statics: STATICS });
   assert.equal(batch.shader, null, 'no plain program');
-  assert.deepEqual(batch._geometries, [], 'no plain geometry');
+  assert.deepEqual(batch.ring.geometries, [], 'no plain geometry');
   assert.equal(batch.mesh.shader, batch._rowShader);
-  assert.equal(batch.geometry, batch._rowGeometries[0]);
+  assert.equal(batch.geometry, batch.ring.rowGeometries[0]);
   const attrs = batch.geometry.attributes;
   assert.equal(attrs.aInstRow.offset, 0);
   assert.equal(attrs.aInstRow.stride, 4, 'a queue row an instance');

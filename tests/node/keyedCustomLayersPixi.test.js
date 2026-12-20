@@ -160,8 +160,8 @@ test('in a keyed scene each custom layer\'s batch draws keyed against the entiti
     assert.equal(s.customLayerRenderQueues[cl.layerId].keyBase, at.keyBase, `${name}: the layer's queues carry its key base`);
     assert.ok(cl.batch.keyed, `${name}: keyed (by queue row)`);
     assert.equal(cl.batch._keyOwner, owner, `${name}: against the entities batch's statics`);
-    assert.equal(cl.batch._keyedPack.keyBase, at.keyBase, `${name}: its keyless rows in its range`);
-    assert.equal(cl.batch._rowShader.resources.uStatics, owner._staticsSource);
+    assert.equal(cl.batch.keyedStatics.pack.keyBase, at.keyBase, `${name}: its keyless rows in its range`);
+    assert.equal(cl.batch._rowShader.resources.uStatics, owner.keyedStatics.source);
     assert.ok(px._keyedFollowers.includes(cl.batch), `${name}: a new clip table re-points it`);
   }
 });
@@ -179,7 +179,7 @@ for (const turn of [0, 0.4]) {
     cl.resolution = 0.5;
     cl.rt = rtTarget(400, 300);
     cl.shaderBypass = true;
-    for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
+    for (const b of [...cl.batch.ring.rows, ...cl.batch.ring.slots]) b.update = () => {};
     px.customLayers.list = [cl];
     px.canvasWidth = 800;
     px.canvasHeight = 600;
@@ -200,7 +200,7 @@ for (const turn of [0, 0.4]) {
     assert.equal(drawn.container, cl.batch.mesh, 'its batch\'s mesh');
     assert.equal(cl.batch.mesh.shader, cl.batch._rowShader, 'its rows drawn keyed, by queue row');
     assert.equal(cl.batch.geometry.instanceCount, 400);
-    assert.ok(writes.some((w) => w.source === px.entitiesBatch._staticsSource), 'its statics into the entities\' statics');
+    assert.ok(writes.some((w) => w.source === px.entitiesBatch.keyedStatics.source), 'its statics into the entities\' statics');
     // The camera's transform at the layer's resolution, as a MESH layer's target takes it.
     const z = 1.5 * 0.5;
     const want = new Matrix();
@@ -230,7 +230,7 @@ test('a render-target layer with no rows clears its target with the empty contai
   cl.resolution = 0.5;
   cl.rt = rtTarget(400, 300);
   cl.shaderBypass = true;
-  for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
+  for (const b of [...cl.batch.ring.rows, ...cl.batch.ring.slots]) b.update = () => {};
   px.customLayers.list = [cl];
   px.canvasWidth = 800;
   px.canvasHeight = 600;
@@ -350,7 +350,7 @@ test('each queue draws with the programs for repeated textures in the frames tha
   const owner = px.entitiesBatch;
   const layers = ['fx', 'flat'].map((name) => layerNamed(px, name));
   const batches = [owner, ...layers.map((cl) => cl.batch)];
-  for (const batch of batches) for (const b of [...batch._buffers, ...batch._slotBuffers]) b.update = () => {};
+  for (const batch of batches) for (const b of [...batch.ring.rows, ...batch.ring.slots]) b.update = () => {};
   const drawnWith = () => batches.map((batch) => /weedRead/.test(batch.mesh.shader.gpuProgram.fragment.source));
   const q = px._entityUploadQ;
   const drawFrame = (repeats) => {
@@ -370,8 +370,8 @@ test('each queue draws with the programs for repeated textures in the frames tha
   };
   assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
   assert.deepEqual(draw([1, 0, 0]), [true, false, false], 'the entities alone');
-  assert.ok(/weedRead/.test(owner._opRowShader.gpuProgram.fragment.source), 'the rows of the opaque pass too');
-  assert.ok(!/weedRead/.test(owner._opInnerRowShader.gpuProgram.fragment.source), 'not its inner draw, which leaves them out');
+  assert.ok(/weedRead/.test(owner.opaque.rowShader.gpuProgram.fragment.source), 'the rows of the opaque pass too');
+  assert.ok(!/weedRead/.test(owner.opaque.innerRowShader.gpuProgram.fragment.source), 'not its inner draw, which leaves them out');
   assert.deepEqual(draw([0, 0, 1]), [false, false, true], 'one layer alone');
   assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
   assert.equal(px.keyedFollowerOptions(MAX, 0, true).batch.repeatPrograms, null, 'a glow row never repeats its texture');

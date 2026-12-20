@@ -36,8 +36,7 @@ async function opaqueAllowedAt(alpha) {
   px._entitiesRoot = { alpha };
   px.entitiesBatch = {
     setPixelDepthTerms() {},
-    setOpaqueAllowed: (on) => allowed.push(on),
-    setOpaqueView() {},
+    opaque: { setAllowed: (on) => allowed.push(on), setView() {} },
     hide() {},
   };
   px.updateSpritesFromRenderQueue();
