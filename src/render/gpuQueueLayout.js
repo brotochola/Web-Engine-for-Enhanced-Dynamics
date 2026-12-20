@@ -73,13 +73,20 @@ export const GPU_HDR_FLAGS = 2;
 export const GPU_HDR_VERSION = 3;
 
 export const GPU_FLAG_SORTED = 1;
-// Flags 2 and 4 are free: up to N-719 GPU_FLAG_SPLIT (E-82b's two streams) and GPU_FLAG_INDEXED (E-162's indexed frame),
-// forms pre-render has not packed since DX-ONEPATH step 3.
+/**
+ * N-719 item 2: with GPU_FLAG_GBUF, the words in spriteGbuf are a drawn piece root's, the roots in draw order (the frame
+ * expanded piece roots: pre-render's keyed pack with keyed.pieces), which each of its instances takes (sharedCopy.js
+ * expand12); without it they are an instance's (a root an instance), copied as they are. Up to N-719's cleanup bit 2 was
+ * GPU_FLAG_SPLIT (E-82b's two streams), a form pre-render has not packed since DX-ONEPATH step 3.
+ */
+export const GPU_FLAG_GBUF_BY_ROOT = 2;
+// Flag 4 is free: up to N-719 GPU_FLAG_INDEXED (E-162's indexed frame), a form pre-render has not packed since DX-ONEPATH
+// step 3.
 // Flag 8 is reserved: up to version 9 GPU_FLAG_KEYED_CASTERS (LW-3: the light slot's LIGHT_FLAG_KEYED_CASTERS).
 /**
  * DX-GBUF (plan §6.4): the gbuf region holds the G-buffer words (src/render/gbufWord.js, GPU_GBUF_FLOATS each). N-719
- * item 2: a drawn piece root's, the roots in draw order (gpuPack.c pack_keyed byRoot), which each of its instances takes
- * (sharedCopy.js expand12); an instance's before.
+ * item 2: with GPU_FLAG_GBUF_BY_ROOT a drawn piece root's, the roots in draw order (gpuPack.c pack_keyed byRoot), which
+ * each of its instances takes (sharedCopy.js expand12); else an instance's.
  */
 export const GPU_FLAG_GBUF = 16;
 // Flag 64 is reserved: up to version 9 GPU_FLAG_PIECE_CASTERS (LW-3: the light slot's LIGHT_FLAG_PIECE_CASTERS).
@@ -88,8 +95,9 @@ export const GPU_FLAG_GBUF = 16;
  * gpuPackClient.packKeyedAllByRowWasm): GPU_HDR_SPRITE instances, each one's queue row (a u32) at spriteRows and its
  * slot at spriteSlots, and GPU_HDR_IXUP updates and GPU_HDR_IXUP_TEX texture updates (every row marked
  * since the keyed header's SINCE for this buffer, and every row without a key) in spriteIxUpdates and
- * spriteIxTexUpdates. With GPU_FLAG_GBUF the drawn roots' G-buffer words are in spriteGbuf, in draw order (with the
- * painter's zIndex bands); with GPU_FLAG_GBUF_STATICS they ride in the slots' statics.
+ * spriteIxTexUpdates. With GPU_FLAG_GBUF the G-buffer words are in spriteGbuf, in draw order (with the painter's zIndex
+ * bands; GPU_FLAG_GBUF_BY_ROOT: a drawn root's, not an instance's); with GPU_FLAG_GBUF_STATICS they ride in the slots'
+ * statics.
  */
 export const GPU_FLAG_KEYED = 128;
 export const GPU_FLAG_GBUF_STATICS = 512;

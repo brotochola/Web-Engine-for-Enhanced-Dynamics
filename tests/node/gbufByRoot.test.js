@@ -7,13 +7,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, makePackContext } from '../../src/render/gpuQueueLayout.js';
+import {
+  GPU_FLAG_GBUF, GPU_FLAG_GBUF_BY_ROOT, GPU_FLAG_GBUF_STATICS, GPU_FLAG_KEYED, GPU_FLAG_SORTED, GPU_HDR_FLAGS, GPU_HDR_SPRITE,
+  computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, makePackContext,
+} from '../../src/render/gpuQueueLayout.js';
 import { bindGpuPack, keyedMarksBytes, packKeyedAllByRowWasm } from '../../src/render/gpuPackClient.js';
 import { expandGbufWordsByRoot, writeGbufWords } from '../../src/render/gbufWord.js';
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { ArenaCopy } from '../../src/render/batch/arenaCopy.js';
 import { decorationPlaces, writeMergedGbuf, writeMergedStream } from '../../src/render/decorationStreamMerge.js';
 import { ROW_LAYER_SHIFT } from '../../src/render/spriteIndexed.js';
+import { GpuSpritePack } from '../../src/workers/preRender/gpuSpritePack.js';
+import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
+import { ShadowCaster } from '../../src/components/shadowCaster.js';
+import { DecorationComponent } from '../../src/components/decorationComponent.js';
 
 const KEY_NONE = 0xffffffff;
 const SENTINEL = 0x7fc0dead;
@@ -106,7 +113,7 @@ async function frame(R, E, seed, flat = false) {
   const ref = new Float32Array(R * 3);
   writeGbufWords(ref, R, order, q.key, E, flags, self, zIndex, owner);
   assert.ok(Array.from(order).some((i) => q.key[i] >= E && owner[q.key[i] - E] !== 0), 'owned decorations among the rows');
-  return { memory, alloc, q, order, caps, dst, area, keyed, pack, ref, instances, R };
+  return { memory, alloc, q, order, caps, dst, area, keyed, pack, ref, instances, R, b, ctx };
 }
 
 /** The words each of a pack's `n` instances takes: its root's (the reference's, by its place in the draw order). */
@@ -261,4 +268,57 @@ test('without pieces each row is a root: the words are each instance\'s, as they
   const out = new Float32Array(n * 3);
   expandGbufWordsByRoot(rows, n, f.area, out);
   assert.deepEqual(bitsOf(out), bitsOf(f.ref));
+});
+
+// The flag Pixi reads to tell the two apart: pre-render's header (GpuSpritePack.pack) carries GPU_FLAG_GBUF_BY_ROOT for a
+// frame whose keyed pack expanded piece roots and wrote the words in the GPU queue, and only then: Pixi expands those and
+// copies the others, and each instance gets its words either way.
+test('pre-render flags the frames whose words are a root\'s: pieces expanded, the words in the GPU queue', async () => {
+  const saved = [SpriteRenderer.gbufFlags, SpriteRenderer.zIndex, SpriteRenderer._zIndexUsers, ShadowCaster.selfShadow,
+    DecorationComponent.owner];
+  try {
+    for (const [pieces, bands] of [[true, true], [false, true], [true, false]]) {
+      const label = `pieces ${pieces}, bands ${bands}`;
+      const f = await frame(220, 300, 7193);
+      // The columns pre-render's pack reads, the frame's (in the memory the kernel runs on).
+      SpriteRenderer.gbufFlags = f.keyed.gbufFlags;
+      SpriteRenderer.zIndex = f.keyed.gbufZ;
+      SpriteRenderer._zIndexUsers = Int32Array.of(bands ? 1 : 0);
+      ShadowCaster.selfShadow = f.keyed.gbufSelf;
+      DecorationComponent.owner = f.keyed.gbufOwner;
+      const sp = new GpuSpritePack({
+        gpuQueueCaps: f.caps, _keyedTexUpdates: false, _emitPieceInstances: pieces ? f.instances : 0,
+        collectDetailedStats: false, _emitWriteCount: 0, sortTimeThisFrame: 0,
+      });
+      sp._gpuPackWasm = f.b;
+      sp._keyedPackSpec = f.keyed;
+      sp.gbufOn = true;
+      // The frame's layer split (packSpriteLayer) as it goes for these rows: in the painter's order, keyed.
+      sp._gpuSoAFromBound = () => f.q;
+      sp._packGpuSprites = (dst, q) => {
+        sp._packKeyedUsed = false;
+        sp._packOrdered = true;
+        const n = sp._packSpritesKeyed(q, f.ctx, dst, f.instances);
+        return { sprite: n, glow: 0, flags: GPU_FLAG_SORTED | (sp._packKeyedUsed ? GPU_FLAG_KEYED : 0) };
+      };
+      sp.pack(f.dst);
+      const flags = f.dst.header[GPU_HDR_FLAGS];
+      const n = f.dst.header[GPU_HDR_SPRITE];
+      assert.equal(n, pieces ? f.instances : f.R, `${label}: the instances`);
+      assert.equal((flags & GPU_FLAG_KEYED) !== 0, true, label);
+      assert.equal((flags & GPU_FLAG_GBUF) !== 0, bands, `${label}: the words in the GPU queue`);
+      assert.equal((flags & GPU_FLAG_GBUF_STATICS) !== 0, !bands, `${label}: the words in the statics`);
+      assert.equal((flags & GPU_FLAG_GBUF_BY_ROOT) !== 0, pieces && bands, `${label}: a root's words`);
+      if (!bands) continue;
+      // Pixi's read as keyedFrames.js chooses it, against each instance's words.
+      const rows = new Uint32Array(f.dst.spriteRows.buffer, f.dst.spriteRows.byteOffset, n);
+      const got = new Float32Array(n * 3);
+      if ((flags & GPU_FLAG_GBUF_BY_ROOT) !== 0) expandGbufWordsByRoot(rows, n, f.dst.spriteGbuf, got);
+      else got.set(f.dst.spriteGbuf.subarray(0, n * 3));
+      assert.deepEqual(bitsOf(got), bitsOf(pieces ? instanceWords(f, n) : f.ref), `${label}: each instance's words`);
+    }
+  } finally {
+    [SpriteRenderer.gbufFlags, SpriteRenderer.zIndex, SpriteRenderer._zIndexUsers, ShadowCaster.selfShadow,
+      DecorationComponent.owner] = saved;
+  }
 });

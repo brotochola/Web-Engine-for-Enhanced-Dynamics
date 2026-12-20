@@ -325,10 +325,10 @@ The rows pre-render packs for the GPU: two buffers, written and read on the main
 
 | Region | Type | Holds |
 | ------ | ---- | ----- |
-| `header` | Int32 × 6 | `GPU_HDR_SPRITE`, `GPU_HDR_GLOW` (counts), `GPU_HDR_FLAGS` (`GPU_FLAG_*`), `GPU_HDR_VERSION`, and a keyed frame's update counts (`GPU_HDR_IXUP`, `GPU_HDR_IXUP_TEX`). Flags 2 and 4 are free, 8 and 64 reserved (the shadow flags up to version 9) |
+| `header` | Int32 × 6 | `GPU_HDR_SPRITE`, `GPU_HDR_GLOW` (counts), `GPU_HDR_FLAGS` (`GPU_FLAG_*`), `GPU_HDR_VERSION`, and a keyed frame's update counts (`GPU_HDR_IXUP`, `GPU_HDR_IXUP_TEX`). Flag 4 is free, 8 and 64 reserved (the shadow flags up to version 9) |
 | `spriteRows`, `spriteSlots` | Float32 | a keyed frame's instances: each one's queue row (a u32: row \| layer << 24), then each one's slot |
 | `glow` | Float32 | the glows' queue rows (a u32 each) |
-| `spriteGbuf` | Float32 | the G-buffer words (with a G-buffer, where the painter's zIndex bands keep them out of the slots' statics): 3 floats a drawn piece root, the roots in draw order; Pixi gives each instance its root's |
+| `spriteGbuf` | Float32 | the G-buffer words (with a G-buffer, where the painter's zIndex bands keep them out of the slots' statics): 3 floats an instance, or with `GPU_FLAG_GBUF_BY_ROOT` (a frame that expanded piece roots) a drawn root's, the roots in draw order, which Pixi gives each of its instances |
 | `spriteIxUpdates`, `spriteIxTexUpdates` | Uint32 | a keyed frame's statics updates and texture updates, a queue row's room |
 
 | Writer            | Reader      |

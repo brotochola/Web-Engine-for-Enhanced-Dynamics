@@ -57,7 +57,7 @@ import {
 import { glProgramFrom } from './webgl/glProgram.js';
 import { pickInstancedSpriteFragmentGlsl } from './webgl/instancedSpriteGlsl.js';
 import {
-  GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS,
+  GPU_FLAG_GBUF_BY_ROOT, GPU_GBUF_FLOATS, GPU_HDR_FLAGS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS,
   POSE_BLOCKS, gpuIndexedStaticRows, makePackContext,
 } from './gpuQueueLayout.js';
 import { STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
@@ -1174,10 +1174,10 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * N-719 item 2: commitGbuf for words a drawn root's (pre-render's keyed pack writes a drawn piece root's once, the
-   * roots in draw order, in the GPU queue's spriteGbuf): each of the `count` instances takes its root's, by the row words
-   * this frame's stream holds (ArenaCopy.expandRoots). A frame merged with decorations took them where it was merged;
-   * `words` null: as commitGbuf's.
+   * N-719 item 2: commitGbuf for words a drawn root's (pre-render's keyed pack, in a frame that expanded piece roots,
+   * GPU_FLAG_GBUF_BY_ROOT, writes a drawn root's once, the roots in draw order, in the GPU queue's spriteGbuf): each of
+   * the `count` instances takes its root's, by the row words this frame's stream holds (ArenaCopy.expandRoots). A frame
+   * merged with decorations took them where it was merged; `words` null: as commitGbuf's.
    * @param {Float32Array|null} words
    * @param {number} count
    */
@@ -2278,10 +2278,12 @@ export class InstancedSpriteBatch {
       if (this._decoSrcRows.buffer !== rows.buffer || this._decoSrcRows.byteOffset !== rows.byteOffset) {
         this._decoSrcRows = new Uint32Array(rows.buffer, rows.byteOffset, Math.min(rows.length, src.spriteSlots.length));
       }
-      // N-719 item 2: pre-render's words are a drawn root's (GPU_GBUF_FLOATS a root, a queue row at most).
+      // N-719 item 2: pre-render's words are a drawn root's where the frame expanded piece roots (GPU_FLAG_GBUF_BY_ROOT),
+      // else an instance's (GPU_GBUF_FLOATS each, a queue row's at most either way).
       const words = this.gbuf && src.spriteGbuf instanceof Float32Array && src.spriteGbuf.length >= (q.count | 0) * GPU_GBUF_FLOATS
         ? src.spriteGbuf : null;
-      n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, this.capacity, words, false, true);
+      const byRoot = src.header instanceof Int32Array && (src.header[GPU_HDR_FLAGS] & GPU_FLAG_GBUF_BY_ROOT) !== 0;
+      n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, this.capacity, words, false, byRoot);
     } else {
       this._dataMerged = false;
       this.decorationsDrawn = 0;

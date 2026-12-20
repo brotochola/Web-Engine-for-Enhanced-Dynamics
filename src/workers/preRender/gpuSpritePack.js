@@ -20,6 +20,7 @@ import {
     GPU_FLAG_KEYED,
     GPU_FLAG_KEYED_DECLINED,
     GPU_FLAG_GBUF_STATICS,
+    GPU_FLAG_GBUF_BY_ROOT,
     clearGpuQueueHeader,
     writeGpuQueueHeader,
     makePackContext,
@@ -71,6 +72,8 @@ export class GpuSpritePack {
         this._packKeyedTexUpdates = 0;
         this._packKeyedGbuf = false;
         this._packKeyedGbufStatics = false;
+        // N-719 item 2: the words the pack wrote are a drawn piece root's (it expanded pieces: GPU_FLAG_GBUF_BY_ROOT).
+        this._packKeyedGbufByRoot = false;
         this._packOrdered = false;
         this._keyedPiecesDroppedWarned = false;
         // The pack's context and options, reused every frame.
@@ -352,6 +355,7 @@ export class GpuSpritePack {
         this._packKeyedTexUpdates = k.texUpdates;
         this._packKeyedGbuf = k.gbufWritten;
         this._packKeyedGbufStatics = k.gbufInStatics;
+        this._packKeyedGbufByRoot = k.gbufWritten && k.pieces;
         return n;
     }
 
@@ -429,8 +433,9 @@ export class GpuSpritePack {
         const counts = this._gpuCounts || (this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 });
         counts.sprite = sprites.sprite | 0;
         counts.glow = sprites.glow | 0;
-        counts.flags = (sprites.flags | 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
-            (this.gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0);
+        counts.flags = (sprites.flags | 0) | (gbuf ? GPU_FLAG_GBUF : 0)
+            | (gbuf && this._packKeyedGbufByRoot ? GPU_FLAG_GBUF_BY_ROOT : 0)
+            | (this.gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0);
         // DX-ONEPATH step 1(c): a keyed frame's updates and texture updates.
         const keyed = this._packKeyedUsed;
         counts.ixUpdates = keyed ? this._packKeyedUpdates : -1;
