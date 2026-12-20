@@ -16,9 +16,12 @@ const FRAME_MS_60 = 1000 / 60;
 const LOOK_VELOCITY_MS = 50;
 /** The generations count in a float32 word, exact below 2^24. */
 const GEN_WRAP = 16777216;
-/** The words a drawn frame reads (0..15: everything but the lock), and where the look-ahead goes in that copy. */
+/** The words a drawn frame reads (0..15: everything but the lock), and where the look-ahead and the zoom's anchor go in
+ * that copy. */
 const WORDS = 16;
 const W_LOOK = 16;
+const W_ANCHOR_X = 17;
+const W_ANCHOR_Y = 18;
 
 // Pre-render's drawn camera, a Float64Array in its realm (stepDrawnCamera): whether it holds a view yet, its zoom and
 // centre (world px), the position and zoom generations it took last, and the look-ahead's velocity: the followed slot it
@@ -100,6 +103,8 @@ export function deadzoneCenter(entityX, entityY, centerX, centerY, halfW, halfH,
  *   16                 Int32 seqlock
  * Read live by the worker that draws (not in the capture):
  *   17                 the look-ahead (s)
+ *   24, 25             the zoom's anchor: the screen point a follow's zoom eases about, as its offset from the canvas
+ *                      centre (px; 0, 0: the centre). The free camera's wheel sets it to the pointer (under the seqlock)
  * The drawn camera: the worker that draws (pre-render) eases the follow once a drawn frame (stepDrawnCamera) and writes
  * what it drew here, under its own seqlock at 23, for every other thread's x, y, zoom and screen helpers:
  *   18 zoom, 19 x, 20 y, 21 and 22 the position and zoom generations it has taken
@@ -112,7 +117,7 @@ export function deadzoneCenter(entityX, entityY, centerX, centerY, halfW, halfH,
 export class Camera {
   // SharedArrayBuffer view: Float32Array[FLOAT_COUNT]
   static _data = null;
-  static FLOAT_COUNT = 24;
+  static FLOAT_COUNT = 26;
   static IDX_ZOOM = 0;
   static IDX_X = 1;
   static IDX_Y = 2;
@@ -140,6 +145,8 @@ export class Camera {
   static IDX_DRAWN_ZOOM_GEN = 22;
   /** Int32 seqlock guarding the drawn camera's words (its only writer: the worker that draws). */
   static IDX_DRAWN_SEQ = 23;
+  static IDX_ZOOM_ANCHOR_X = 24;
+  static IDX_ZOOM_ANCHOR_Y = 25;
 
   // Canvas dimensions (needed for centering calculations)
   static _canvasWidth = 0;
@@ -184,8 +191,9 @@ export class Camera {
   static _drawnSeq = null;
   /** Nesting depth of camera writes in this realm; only the outermost moves the seqlock. */
   static _writeDepth = 0;
-  /** A drawn frame's copy of the words (readDrawnWords: 0..15, then the look-ahead), and one being read. */
-  static _words = new Float64Array(WORDS + 1);
+  /** A drawn frame's copy of the words (readDrawnWords: 0..15, then the look-ahead and the zoom's anchor), and one being
+   * read. */
+  static _words = new Float64Array(WORDS + 3);
   static _wordsTry = new Float64Array(WORDS + 1);
   /** The screen helpers' copy of the words, when no drawn camera has taken the newest write. */
   static _viewWords = new Float64Array(WORDS + 1);
@@ -205,14 +213,14 @@ export class Camera {
   static _freeSmoothing = 0.15;
   static _freeArrows = true;
   static _freeMaxZoom = null;
+  /** The point the free camera follows: where the view's centre goes once a wheel's zoom is done. */
   static _freeFollowX = 0;
   static _freeFollowY = 0;
   static _freeZoomPaused = false;
-  /** The free camera's zoom toward the pointer set the view on its last frame (its follow then resumes from there). */
-  static _freeZoomSetView = false;
-  /** World point under the pointer at the last free-cam wheel. Null = zoom around center. */
-  static _freeZoomAnchorX = null;
-  static _freeZoomAnchorY = null;
+  /** The zoom's anchor the free camera wrote last (IDX_ZOOM_ANCHOR_X/Y: the pointer at its last wheel; 0, 0 none). */
+  static _freeZoomAnchorX = 0;
+  static _freeZoomAnchorY = 0;
+  static _freeAnchorScratch = { x: 0, y: 0 };
   /** performance.now() at the last updateFree (NaN: none yet): its frame time. */
   static _freeLastNow = NaN;
 
@@ -696,7 +704,37 @@ export class Camera {
       return -1;
     }
     this._readWords(data, words);
+    this._readAnchor(words);
     return (words[this.IDX_FOLLOW_ENTITY] | 0) - 1;
+  }
+
+  /**
+   * The zoom's anchor into out[W_ANCHOR_X], out[W_ANCHOR_Y], from the camera's own words (live, as the look-ahead: not in
+   * a logic frame's capture), as a pair under the camera's lock (four tries; then `out` keeps the last pair); 0, 0
+   * when the words have none. Live is enough: the aim it gives (stepDrawnCamera) does not move while the pointer stays.
+   * @param {Float64Array} out
+   */
+  static _readAnchor(out) {
+    const own = this._data;
+    if (!own || own.length <= this.IDX_ZOOM_ANCHOR_Y) {
+      out[W_ANCHOR_X] = 0;
+      out[W_ANCHOR_Y] = 0;
+      return;
+    }
+    const seq = this._followSeq;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const s0 = seq ? Atomics.load(seq, 0) : 0;
+      if (s0 & 1) continue;
+      const ax = own[this.IDX_ZOOM_ANCHOR_X];
+      const ay = own[this.IDX_ZOOM_ANCHOR_Y];
+      if (seq) {
+        memoryFence();
+        if (Atomics.load(seq, 0) !== s0) continue;
+      }
+      out[W_ANCHOR_X] = ax;
+      out[W_ANCHOR_Y] = ay;
+      return;
+    }
   }
 
   /**
@@ -704,10 +742,12 @@ export class Camera {
    * follow (another entity, a point after none, or any follow after a position set) starts on its target; then it
    * eases from the last drawn frame toward the followed entity's drawn pose (`follow`) or the followed point, by its
    * smoothing on `dtMs`, the time since that frame: k = 1 − (1 − smoothing)^(dtMs / 16.67), so it closes the same share a
-   * second at any frame rate, and smoothing 1 locks it. Its zoom eases toward targetZoom about the view's centre. A
-   * position set since the last frame is taken as it is, a zoom set about the centre; without a follow the view is the
-   * one set. An unturned view is held to the world. The result goes to `out` and, for the other threads' getters and
-   * screen helpers, to the drawn camera's words. Shake is not in it (advanceShake).
+   * second at any frame rate, and smoothing 1 locks it. Its zoom eases toward targetZoom about the view's centre, or
+   * about the zoom's anchor when it has one (a screen point: the world point under it stays there, and the followed point
+   * is where the centre goes once the zoom is done). A position set since the last frame is taken as it is, a zoom set
+   * about the centre; without a follow the view is the one set. An unturned view is held to the world. The result goes
+   * to `out` and, for the other threads' getters and screen helpers, to the drawn camera's words. Shake is not in it
+   * (advanceShake).
    * @param {number} dtMs simulation ms since the last drawn frame
    * @param {Float64Array} follow FOLLOW_INPUT: the followed entity as drawn
    * @param {Float64Array} out [zoom, x, y, rotation]
@@ -815,6 +855,26 @@ export class Camera {
       const z = z0 + (tz - z0) * kz;
       const minZoom = this.minZoom;
       d[D_ZOOM] = z < minZoom ? minZoom : z > this._maxZoom ? this._maxZoom : z;
+    }
+    const ox = w[W_ANCHOR_X];
+    const oy = w[W_ANCHOR_Y];
+    if ((ox !== 0 || oy !== 0) && tz > 0) {
+      // The zoom eases about the anchor (its offset from the canvas centre, screen px): this frame's step moves the centre
+      // so the world point under it stays there, and the aim is where the centre is at this zoom on its way to the
+      // target, which is the centre once the zoom is done (the free camera's wheel). The offset in the world's axes, at
+      // zoom 1:
+      const rot = w[this.IDX_ROTATION] || 0;
+      const cr = rot ? Math.cos(rot) : 1;
+      const sr = rot ? Math.sin(rot) : 0;
+      const wx = cr * ox + sr * oy;
+      const wy = cr * oy - sr * ox;
+      const z1 = d[D_ZOOM];
+      const step = 1 / z0 - 1 / z1;
+      const rest = 1 / tz - 1 / z1;
+      d[D_CX] += wx * step;
+      d[D_CY] += wy * step;
+      tx += wx * rest;
+      ty += wy * rest;
     }
     d[D_FOLLOWED] = followed;
     if (fresh) {
@@ -1160,8 +1220,8 @@ export class Camera {
     if (!enabled) {
       this._freeZoomPaused = false;
       this._freeMaxZoom = null;
-      this._freeZoomAnchorX = null;
-      this._freeZoomAnchorY = null;
+      // A zoom of its wheel still easing goes on about the view's centre.
+      if (wasFree) this._writeZoomAnchor(0, 0);
     }
   }
 
@@ -1206,22 +1266,22 @@ export class Camera {
   }
 
   /**
-   * updateFree for a frame of `frameMs` wall ms.
+   * updateFree for a frame of `frameMs` wall ms: the free camera follows its point (Camera.follow, with its smoothing),
+   * which WASD and the arrows move, and its wheel sets targetZoom and the zoom's anchor (the pointer), so the drawn
+   * camera eases the zoom about the pointer (stepDrawnCamera). One write a frame, under the lock.
    * @param {number} frameMs
    */
   static _updateFree(frameMs) {
     if (!this._free || !this._data) {
       this._freeZoomPaused = false;
-      this._freeZoomSetView = false;
-      this._freeZoomAnchorX = null;
-      this._freeZoomAnchorY = null;
       return;
     }
 
     // panSpeed is px of screen per 60 Hz frame: a display of 144 Hz takes smaller steps, not a faster pan. The first
     // frame back from a hidden tab is long: 0.1 s of pan at most.
+    const zoom = this.zoom;
     const frames = frameMs > 0 ? frameMs / FRAME_MS_60 : 0;
-    const panStep = (this._freePanSpeed / this.zoom) * (frames < 6 ? frames : 6);
+    const panStep = (this._freePanSpeed / zoom) * (frames < 6 ? frames : 6);
     const arrows = this._freeArrows;
     let panX = 0;
     let panY = 0;
@@ -1236,6 +1296,50 @@ export class Camera {
     this._freeFollowX += c * panX + s * panY;
     this._freeFollowY += c * panY - s * panX;
 
+    // The wheel sets targetZoom only: the drawn camera eases the zoom (no setZoom snap). exp: log-symmetric in and out
+    // for a raw deltaY (~±100 a notch); a linear 1 − w·s is not invertible. With the pointer over the canvas the zoom
+    // eases about it (the zoom's anchor, its offset from the canvas centre), else about the centre.
+    const data = this._data;
+    const wheel = !this._freeZoomPaused && !!Mouse.wheel;
+    this._freeZoomPaused = false;
+    const targetZoom = data[this.IDX_TARGET_ZOOM];
+    const anchorX = this._freeZoomAnchorX;
+    const anchorY = this._freeZoomAnchorY;
+    let nextZoom = targetZoom;
+    let nextX = anchorX;
+    let nextY = anchorY;
+    if (wheel) {
+      const maxZ = this._freeMaxZoom != null ? this._freeMaxZoom : this._maxZoom;
+      const z = targetZoom * Math.exp(-Mouse.wheel * this._freeZoomSensitivity);
+      // As the words hold them (float32), so both threads aim alike.
+      nextZoom = Math.fround(Math.max(this.minZoom, Math.min(maxZ, z)));
+      nextX = 0;
+      nextY = 0;
+      const cw = this._canvasWidth;
+      const ch = this._canvasHeight;
+      if (Mouse.isPresent && cw > 0 && ch > 0) {
+        const at = this.worldToScreen(Mouse.x, Mouse.y, 0, this._freeAnchorScratch);
+        nextX = Math.fround(at.x - cw * 0.5);
+        nextY = Math.fround(at.y - ch * 0.5);
+      }
+    }
+    // The zoom is done (the drawn zoom on its target): no anchor left.
+    if (!(nextZoom > 0 && Math.abs(nextZoom - zoom) > 0.0001)) {
+      nextX = 0;
+      nextY = 0;
+    }
+    if (nextX !== anchorX || nextY !== anchorY || nextZoom !== targetZoom) {
+      // The point followed is where the view's centre goes once the zoom is done; at the zoom now the drawn camera aims
+      // that far from it along the anchor (stepDrawnCamera). A new target or anchor moves the point so that aim stays:
+      // the world point under the pointer stays under it, and the anchor leaves at the zoom's end with no step.
+      const keep = targetZoom > 0 ? 1 / targetZoom - 1 / zoom : 0;
+      const move = nextZoom > 0 ? 1 / nextZoom - 1 / zoom : 0;
+      const dx = anchorX * keep - nextX * move;
+      const dy = anchorY * keep - nextY * move;
+      this._freeFollowX += c * dx + s * dy;
+      this._freeFollowY += c * dy - s * dx;
+    }
+
     if (this._worldWidth !== Infinity) {
       this._freeFollowX = Math.max(0, Math.min(this._freeFollowX, this._worldWidth));
     }
@@ -1243,109 +1347,30 @@ export class Camera {
       this._freeFollowY = Math.max(0, Math.min(this._freeFollowY, this._worldHeight));
     }
 
-    // Wheel updates targetZoom only; display zoom lerps (no setZoom snap).
-    // exp: log-symmetric in/out for raw deltaY (~±100/notch); linear 1-w*s is not invertible.
-    // Pointer over the canvas: latch the world point under it and zoom around that,
-    // not the screen center. Follow cameras still use follow()'s center anchor.
-    if (!this._freeZoomPaused && Mouse.wheel) {
-      let z = this.targetZoom * Math.exp(-Mouse.wheel * this._freeZoomSensitivity);
-      const maxZ = this._freeMaxZoom != null ? this._freeMaxZoom : this._maxZoom;
-      z = Math.max(this.minZoom, Math.min(maxZ, z));
-      this._data[this.IDX_TARGET_ZOOM] = z;
-      if (Mouse.isPresent) {
-        this._freeZoomAnchorX = Mouse.x;
-        this._freeZoomAnchorY = Mouse.y;
-      }
-    }
-    this._freeZoomPaused = false;
-
-    const z0 = this.zoom;
-    const zT = this._data[this.IDX_TARGET_ZOOM];
-    const zooming = zT > 0 && z0 > 0 && Math.abs(zT - z0) > 0.0001;
-    if (!zooming) {
-      this._freeZoomAnchorX = null;
-      this._freeZoomAnchorY = null;
-    }
-    if (!zooming || this._freeZoomAnchorX == null || !(this._canvasWidth > 0)) {
-      if (this._freeZoomSetView && this._canvasWidth > 0) {
-        // The zoom toward the pointer set the view (a position set: the follow after it is a new one, which starts on
-        // its point). Its point is where the zoom left the view, so it does not jump the pan's lag; the pan's point from
-        // the next frame on, eased.
-        this._freeZoomSetView = false;
-        const data = this._data;
-        const z = data[this.IDX_ZOOM] > 0 ? data[this.IDX_ZOOM] : 1;
-        this.follow(data[this.IDX_X] + this._canvasWidth / (2 * z), data[this.IDX_Y] + this._canvasHeight / (2 * z),
-          this._freeSmoothing);
-        return;
-      }
-      this._freeZoomSetView = false;
-      this.follow(this._freeFollowX, this._freeFollowY, this._freeSmoothing);
-      return;
-    }
-
-    this._freeZoomSetView = true;
-    this._zoomFreeTowardPointer(frames);
-  }
-
-  /**
-   * Ease free-cam zoom a frame (`frames` 60 Hz frames long) while keeping _freeZoomAnchor under the same screen pixel,
-   * here: the view is set (a position and a zoom write, no follow), so the worker that draws shows it as it is. Shifts
-   * _freeFollow so WASD pan still eases in the zoomed frame. The eases are a follow's: the smoothing a 60 Hz frame, its
-   * smoothstep for the zoom.
-   * @param {number} frames
-   */
-  static _zoomFreeTowardPointer(frames) {
-    const s = this._freeSmoothing > 0 ? (this._freeSmoothing < 1 ? this._freeSmoothing : 1) : 0;
-    const es = s >= 1 ? 1 : 1 - Math.pow(1 - s, frames);
-    const sz = s * s * (3 - 2 * s);
-    const esZoom = sz >= 1 ? 1 : 1 - Math.pow(1 - sz, frames);
-    const data = this._data;
     this._followWriteBegin();
     try {
-      this._adoptDrawn();
-      const z0 = data[this.IDX_ZOOM] > 0 ? data[this.IDX_ZOOM] : 1;
-      let z1 = z0 + (data[this.IDX_TARGET_ZOOM] - z0) * esZoom;
-      z1 = Math.max(this.minZoom, Math.min(this._maxZoom, z1));
-      if (!(z1 > 0)) z1 = z0;
-
-      const camX = data[this.IDX_X];
-      const camY = data[this.IDX_Y];
-      const cw = this._canvasWidth;
-      const ch = this._canvasHeight;
-      const sx = (this._freeZoomAnchorX - camX) * z0;
-      const sy = (this._freeZoomAnchorY - camY) * z0;
-
-      this._freeFollowX += (sx - cw * 0.5) * (1 / z0 - 1 / z1);
-      this._freeFollowY += (sy - ch * 0.5) * (1 / z0 - 1 / z1);
-      if (this._worldWidth !== Infinity) {
-        this._freeFollowX = Math.max(0, Math.min(this._freeFollowX, this._worldWidth));
-      }
-      if (this._worldHeight !== Infinity) {
-        this._freeFollowY = Math.max(0, Math.min(this._freeFollowY, this._worldHeight));
-      }
-
-      const keepX = this._freeZoomAnchorX - sx / z1;
-      const keepY = this._freeZoomAnchorY - sy / z1;
-      const halfW1 = cw / (2 * z1);
-      const halfH1 = ch / (2 * z1);
-      const newX = keepX + (this._freeFollowX - halfW1 - keepX) * es;
-      const newY = keepY + (this._freeFollowY - halfH1 - keepY) * es;
-
-      const clampZoom = Math.min(z0, z1);
-      const maxX = Math.max(0, this._worldWidth - cw / clampZoom);
-      const maxY = Math.max(0, this._worldHeight - ch / clampZoom);
-
-      this._endFollow();
-      // A turned view is not held to the world's edges.
-      const turned = this.rotation !== 0;
-      data[this.IDX_X] = turned ? newX : Math.max(0, Math.min(newX, maxX));
-      data[this.IDX_Y] = turned ? newY : Math.max(0, Math.min(newY, maxY));
-      data[this.IDX_ZOOM] = z1;
-      this._bumpPositionGen();
-      this._bumpZoomGen();
+      if (nextZoom !== targetZoom) data[this.IDX_TARGET_ZOOM] = nextZoom;
+      if (nextX !== anchorX || nextY !== anchorY) this._writeZoomAnchor(nextX, nextY);
+      this.follow(this._freeFollowX, this._freeFollowY, this._freeSmoothing);
     } finally {
       this._followWriteEnd();
     }
+  }
+
+  /**
+   * The free camera's zoom anchor (offset from the canvas centre, screen px; 0, 0: none) into its words, under the lock.
+   * @param {number} x
+   * @param {number} y
+   */
+  static _writeZoomAnchor(x, y) {
+    this._freeZoomAnchorX = x;
+    this._freeZoomAnchorY = y;
+    const data = this._data;
+    if (!data || data.length <= this.IDX_ZOOM_ANCHOR_Y) return;
+    this._followWriteBegin();
+    data[this.IDX_ZOOM_ANCHOR_X] = x;
+    data[this.IDX_ZOOM_ANCHOR_Y] = y;
+    this._followWriteEnd();
   }
 
   /**

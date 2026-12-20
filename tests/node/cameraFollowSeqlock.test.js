@@ -73,30 +73,41 @@ test('camera writes hold the lock, and nested ones keep its parity', () => {
   assert.equal(data[0], 1.5);
 });
 
-test('free-cam zoom toward the pointer writes inside the lock', () => {
+test('the free camera\'s wheel writes its zoom target, anchor and point as one set, inside the lock', async () => {
+  const { Mouse } = await import('../../src/core/mouse.js');
   const data = boot();
   const seq = Camera._followSeq;
-  data[5] = 2; // targetZoom: zooming
-  Camera._freeZoomAnchorX = 300;
-  Camera._freeZoomAnchorY = 200;
-  Camera._freeFollowX = 640;
-  Camera._freeFollowY = 360;
-  const parity = [];
-  const orig = Camera._endFollow;
-  Camera._endFollow = function () {
-    parity.push(Atomics.load(seq, 0) & 1);
-    orig.call(this);
+  Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
+  Mouse.isPresent = true;
+  Mouse.x = 300;
+  Mouse.y = 200;
+  Camera.setFree(true, { smoothing: 0.15, zoomSensitivity: 0.001 });
+  Camera.setFreeTarget(640, 360);
+  const seen = [];
+  const orig = Camera.follow;
+  Camera.follow = function (x, y, smoothing) {
+    seen.push([Atomics.load(seq, 0) & 1, data[Camera.IDX_TARGET_ZOOM], data[Camera.IDX_ZOOM_ANCHOR_X],
+      data[Camera.IDX_ZOOM_ANCHOR_Y]]);
+    orig.call(this, x, y, smoothing);
   };
+  const gens = [data[Camera.IDX_POSITION_GEN], data[Camera.IDX_ZOOM_GEN]];
   try {
-    Camera._zoomFreeTowardPointer(1);
+    Mouse.wheel = -100;
+    Camera._updateFree(1000 / 60);
   } finally {
-    Camera._endFollow = orig;
-    Camera._freeZoomAnchorX = null;
-    Camera._freeZoomAnchorY = null;
+    Camera.follow = orig;
+    Mouse.wheel = 0;
+    Mouse.isPresent = false;
   }
-  assert.deepEqual(parity, [1]);
-  assert.equal(Atomics.load(seq, 0) & 1, 0);
-  assert.ok(data[0] > 1, 'zoom moved toward the target');
+  assert.equal(seen.length, 1);
+  const [odd, targetZoom, anchorX, anchorY] = seen[0];
+  assert.equal(odd, 1, 'the follow is written inside the same write as the zoom target and the anchor');
+  assert.ok(targetZoom > 1, `the zoom target was already written (${targetZoom})`);
+  assert.deepEqual([anchorX, anchorY], [300 - W / 2, 200 - H / 2], 'and the anchor: the pointer from the centre');
+  assert.equal(Atomics.load(seq, 0) & 1, 0, 'lock released');
+  assert.deepEqual([data[Camera.IDX_POSITION_GEN], data[Camera.IDX_ZOOM_GEN]], gens, 'no position or zoom set');
+  Camera.setFree(false);
+  assert.deepEqual([data[Camera.IDX_ZOOM_ANCHOR_X], data[Camera.IDX_ZOOM_ANCHOR_Y]], [0, 0], 'turned off: no anchor');
 });
 
 test('the getters do not take a drawn camera read mid-publish', () => {
