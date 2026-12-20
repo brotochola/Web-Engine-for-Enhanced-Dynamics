@@ -321,15 +321,15 @@ Entities are routed to a layer's queue when `SpriteRenderer.layerMask` includes 
 
 ### GPU queue (A / B, in the render-queue memory)
 
-The rows pre-render packs for the GPU: two buffers, written and read on the main queue's double buffer (`renderQueueSync`), as regions of the render-queue memory (the shared `WebAssembly.Memory` the emit and pack kernels run on; `layout.gpuAByte` / `layout.gpuBByte`). Layout: `src/render/gpuQueueLayout.js` (`createGpuQueueViews`, `computeGpuQueueBufferSize`), version `GPU_QUEUE_VERSION` 10.
+The rows pre-render packs for the GPU: two buffers, written and read on the main queue's double buffer (`renderQueueSync`), as regions of the render-queue memory (the shared `WebAssembly.Memory` the emit and pack kernels run on; `layout.gpuAByte` / `layout.gpuBByte`). Layout: `src/render/gpuQueueLayout.js` (`createGpuQueueViews`, `computeGpuQueueBufferSize`), version `GPU_QUEUE_VERSION` 11.
 
 | Region | Type | Holds |
 | ------ | ---- | ----- |
-| `header` | Int32 × 18 | `GPU_HDR_SPRITE`, `GPU_HDR_GLOW` (counts), `GPU_HDR_FLAGS` (`GPU_FLAG_*`), `GPU_HDR_VERSION`, `GPU_HDR_STATIC_GEN`, the indexed frame's words (`GPU_HDR_INDEXED_ROWS`, `GPU_HDR_SLOTS_GEN`) and its update lists' counts and bases (words 12 to 17). Words 2, 3, 4 and 11 are reserved (the shadow counts up to version 9), word 5 is unused; flags 8 and 64 are reserved (the shadow flags up to version 9) |
-| `sprites` | Float32 | the sprites' rows, or an indexed frame's poses, slots and statics |
-| `glow` | Float32 | the glows' rows |
+| `header` | Int32 × 6 | `GPU_HDR_SPRITE`, `GPU_HDR_GLOW` (counts), `GPU_HDR_FLAGS` (`GPU_FLAG_*`), `GPU_HDR_VERSION`, and a keyed frame's update counts (`GPU_HDR_IXUP`, `GPU_HDR_IXUP_TEX`). Flags 2 and 4 are free, 8 and 64 reserved (the shadow flags up to version 9) |
+| `spriteRows`, `spriteSlots` | Float32 | a keyed frame's instances: each one's queue row (a u32: row \| layer << 24), then each one's slot |
+| `glow` | Float32 | the glows' queue rows (a u32 each) |
 | `spriteGbuf` | Float32 | the sprites' G-buffer words (with a G-buffer) |
-| `spriteIxUpdates`, `spriteIxTexUpdates` | Uint32 | the indexed statics' update lists |
+| `spriteIxUpdates`, `spriteIxTexUpdates` | Uint32 | a keyed frame's statics updates and texture updates, a queue row's room |
 
 | Writer            | Reader      |
 | ----------------- | ----------- |
