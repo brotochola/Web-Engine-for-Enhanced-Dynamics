@@ -141,6 +141,20 @@ function moveBody(i, x, y, angle) {
   entity.rotation = angle;
 }
 
+/** What the physics worker says with console.warn while fn runs (its own console, quiet otherwise). */
+function physicsWarnings(physics, fn) {
+  const own = physics.scope.globals.console;
+  const quiet = own.warn;
+  const warnings = [];
+  own.warn = (m) => warnings.push(String(m));
+  try {
+    fn();
+  } finally {
+    own.warn = quiet;
+  }
+  return warnings;
+}
+
 function near(actual, expected, what) {
   assert.ok(Math.abs(actual - expected) < 1e-4, `${what}: ${actual}, expected ${expected}`);
 }
@@ -900,10 +914,14 @@ test('a loop written behind logic\'s back (two workers at once) is left out with
   Transform.writeLink(a.index, b.index, Transform.life[b.index]);
   Transform.writeLink(b.index, a.index, Transform.life[a.index]);
   Transform.writeLink(under.index, b.index, Transform.life[b.index]);
+  let fromPhysics = [];
   let warnings = captureWarnings(() => {
-    moveBody(car.index, 100, 0, 0);
-    physics.step();
+    fromPhysics = physicsWarnings(physics, () => {
+      moveBody(car.index, 100, 0, 0);
+      physics.step();
+    });
   });
+  assert.deepEqual(fromPhysics, [], "physics' own walk (its kinematic drive) leaves it to logic's: said once, not twice");
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Transform\.parent: entities .* are in a loop of parents \(or under one\)/);
   assert.deepEqual(publishedList(), [fine.index], 'the loop and what hangs from it are left out');

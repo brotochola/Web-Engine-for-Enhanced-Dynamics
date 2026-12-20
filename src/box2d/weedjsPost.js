@@ -610,7 +610,8 @@ export function createWeedjsPost(Module) {
   // places it there instead. Physics' own ChildLinks gives it the depth-ordered list and each entry's kind; it never
   // writes a pose, queues an orphan or publishes the list (logic's do). With no kinematic child, a step reads one word.
   const childLinks = new ChildLinks();
-  childLinks.warnPrefix = '[weedjs-box2d]';
+  // A loop in the links is logic's to say, with physics or without.
+  childLinks.warnsLoops = false;
   // Transform.life, which a body command is checked against (drainCommands; null without the link region).
   let commandLives = null;
   // DX-KINEMATIC: the entries driveKinematicChildren walks (each kinematic child and the listed ancestors it is posed

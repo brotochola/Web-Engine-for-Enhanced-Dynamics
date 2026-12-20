@@ -135,7 +135,8 @@ export class ChildLinks {
     this.walkUp = new Int32Array(0);
     this.depthStart = new Int32Array(8);
     this.loopWarned = false;
-    this.warnPrefix = '[weedjs]';
+    // Whether a loop in the links is said (logic's walk says it; physics' own, for its kinematic drive, stays quiet).
+    this.warnsLoops = true;
   }
 
   /**
@@ -422,14 +423,14 @@ export class ChildLinks {
 
   /** A loop in the links: said once, with the entities in it (or under it). */
   warnLoop(gathered, count) {
-    if (this.loopWarned) return;
+    if (this.loopWarned || !this.warnsLoops) return;
     this.loopWarned = true;
     const names = [];
     for (let k = 0; k < count && names.length < 8; k++) {
       if (this.depth[gathered[k]] === DEPTH_LOOP) names.push(gathered[k]);
     }
     console.warn(
-      `${this.warnPrefix} Transform.parent: entities ${names.join(', ')} are in a loop of parents (or under one); they no ` +
+      `[weedjs] Transform.parent: entities ${names.join(', ')} are in a loop of parents (or under one); they no ` +
         'longer follow anyone until a link changes.',
     );
   }
