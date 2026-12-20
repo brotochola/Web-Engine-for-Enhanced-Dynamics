@@ -24251,7 +24251,7 @@
     {
       "id": "E-523",
       "title": "Every render pass stores its depth and stencil (Pixi's storeOp 'store'; nothing calls invalidateFramebuffer on WebGL), also the depth of the opaque pass and of pixel depth that no later pass reads: on tile-based GPUs each such pass writes a whole depth buffer to memory",
-      "status": "open",
+      "status": "parked",
       "statusText": "proposed 2026-11-18 from three.js (depthStoreOp and stencilStoreOp 'discard', a5b4ce6d, #33946; invalidateFramebuffer kept to the Oculus Browser since 2022, #23692, #30606) (R-1428); not measured; pays only on tile-based GPUs",
       "date": "2026-11-18",
       "result": "",
@@ -24270,7 +24270,8 @@
         "R-1422",
         "R-1428",
         "R-2675",
-        "R-2790"
+        "R-2790",
+        "R-3027"
       ]
     },
     {
@@ -32975,9 +32976,11 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3026"
+      ],
       "result": "",
-      "status": "open",
+      "status": "parked",
       "id": "N-715",
       "kind": "speed",
       "area": "pre-render",
@@ -61406,6 +61409,24 @@
       "commits": [
         "dc04256a"
       ]
+    },
+    {
+      "id": "R-3026",
+      "date": "2026-12-20",
+      "time": "19:26",
+      "timeFrom": "recorded",
+      "title": "Parked: warm-up deopts only, small gain",
+      "verdict": "note",
+      "text": "Parked by the owner (2026-12-20): the deopts are in the first seconds only, none at steady state, so the gain is small. Reopen if a warm-up stall shows in a trace (the deopt reasons first, deoptTrace in ENGINE_CODE_RULES.md)."
+    },
+    {
+      "id": "R-3027",
+      "date": "2026-12-20",
+      "time": "19:26",
+      "timeFrom": "recorded",
+      "title": "Parked: gains only on tile-based GPUs, nothing on this PC's",
+      "verdict": "note",
+      "text": "Parked by the owner (2026-12-20): it pays only on tile-based GPUs; on this PC's GTX 1650 and Radeon iGPU it gains nothing. The plan in next stays as written for when it is reopened."
     }
   ],
   "leads": [
