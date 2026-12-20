@@ -117,8 +117,7 @@ class RoamBunny extends GameObject {
         y = bottom;
         vy = -vy;
       }
-      xs[i] = x;
-      ys[i] = y;
+      Transform.setPosition(i, x, y);
       vxs[i] = vx;
       vys[i] = vy;
     }
