@@ -68,6 +68,9 @@ export class Walker extends GameObject {
     this.stepTolerance = 8 * CELL;
     this.vis = 0;
     this.cam = 0;
+    // The camera follows the walker from its first drawn frame on (it has no body: the follow reads where it is drawn).
+    // One call: a follow is a mode the engine keeps and eases every drawn frame. Only the roll is set each tick.
+    Camera.followEntity(this.index, 0.15);
   }
 
   onDespawned() {
@@ -78,7 +81,6 @@ export class Walker extends GameObject {
     const dt = dtRatio > 0 ? dtRatio / 60 : 0;
     if (dt > 0) this._step(dt > 0.05 ? 0.05 : dt);
     Camera.setAngle(this.cam);
-    Camera.followEntity(this.index, 0.15);
   }
 
   _step(dt) {
