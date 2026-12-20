@@ -3,12 +3,6 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.23.0):
-
-- **`Camera.setWorldBounds` and the `Camera.worldWidth` / `worldHeight` setters are gone** (N-721). The camera's bounds
-  are the scene's `worldWidth` and `worldHeight`, on every thread; a call on the page changed only the page's camera,
-  so the drawn view and the page's disagreed. The getters stay.
-
 In v0.23.0 (since v0.22.0):
 
 **In short.** Every frame is drawn from one logic frame, whole, and the camera follows what is drawn in one call: an
@@ -16,9 +10,10 @@ entity, its children and the camera following it hold still against each other, 
 physics, and an input reaches the screen as fast as before. A game can ask physics without waiting for it: an entity's
 `...NextFrame` query is answered in its `onPhysicsQuery` the next frame, and `Grid.queryAABB` and `Grid.overlapCircle`
 answer a box or a circle from the spatial grid on the calling thread. `Ray` and the grid give Box2D's answers on the
-same bodies. At 595 000 bunnies on a GTX 1650 the renderer's own work a frame went from about 12.6 to 8 ms, and on
-WebGPU bunnyMark draws 60 frames a second instead of 49. Decorations, lights and particle trails are drawn where their
-sprite is, and compound bodies keep their settings.
+same bodies. At 595 000 bunnies on a GTX 1650 the renderer's own work a frame went from about 12.6 to 4 ms, and on
+WebGPU bunnyMark draws 60 frames a second instead of 49. An LPC or Adobe character takes about a quarter of the memory
+it took. Decorations, lights and particle trails are drawn where their sprite is, and compound bodies keep their
+settings.
 
 - **The camera follows what is drawn, in one call.** `Camera.followEntity(index, smoothing, lookAheadSec = 0)` and
   `Camera.follow(x, y, smoothing)` start a follow that lasts until another follow, a position set or
@@ -30,6 +25,9 @@ sprite is, and compound bodies keep their settings.
     `isOnScreen`, `getViewportBounds`) read the camera on the screen, on every thread.
   - A position set (`x`, `y`, `centerOn`, `setPosition`) ends a follow; `setZoom` keeps the centre and the follow.
   - A follow of an entity ends when the entity despawns, the view staying where it is drawn.
+- **`Camera.setWorldBounds` and the `Camera.worldWidth` / `worldHeight` setters are gone** (N-721). The camera's bounds
+  are the scene's `worldWidth` and `worldHeight`, on every thread; a call on the page changed only the page's camera,
+  so the drawn view and the page's disagreed. The getters stay.
 - **Each frame is drawn from one logic frame, whole** (N-701). Pre-render draws the logic frame of the vsync before:
   every pose, every child and the camera from the same tick, so a camera following an entity without a body and the
   entity hold still against each other. An input reaches the screen as fast as before (Predator 35.6 → 35.3 ms,
@@ -76,8 +74,8 @@ sprite is, and compound bodies keep their settings.
   trigger flag, friction and restitution, a compound's pieces and a re-made shape included. A re-shaped wall hit layers
   its filter left out (it pushed a crate 0.9 to 1.4 px in 20 steps), a compound trigger was solid, and a compound's
   pieces had Box2D's friction of 0.6, not `Collider.friction` (default 0). Physics is no slower in three scenes.
-- **bunnyMark's renderer does about a third less work.** At 595 000 bunnies on the GTX 1650 (WebGL unless said) the
-  limit was Pixi's own CPU work. Four changes, each measured alone:
+- **bunnyMark's renderer does about a third of the work it did.** At 595 000 bunnies on the GTX 1650 (WebGL unless
+  said) the limit was Pixi's own CPU work. Seven changes, each measured alone:
   - The sprite pack takes four rows at a time with SIMD: the pack 75 % shorter, Pixi 12.56 → 10.99 ms (-13.5 %);
     `DirectionalSprite` at 200 000, -19.5 %.
   - Only the pose blocks that changed are sent: Pixi -12.9 %; on WebGPU 15.5 → 12.1 ms, 49 → 60 frames a second.
@@ -85,6 +83,23 @@ sprite is, and compound bodies keep their settings.
     (-30 %), 9.8 → 7.7 ms on WebGPU. Their copy fits the memory sized for it: another -4.1 %.
   - 5.3 MB go to the GPU a frame instead of 15; every picture is the same to the pixel on both GPUs. LPC and Adobe
     characters get the pose blocks. With a camera that moves, the roaming bunnyMark measured within its noise.
+  - A row whose words and slot already hold the frame's is not written again (E-686): Pixi -3.9 % at 595 000, -8.6 %
+    at 700 000.
+  - A pose block that moved goes from the queue straight into Pixi's copy, once, and a frame whose sprites neither
+    turn nor change their z skips both checks (E-687, E-688, E-689): Pixi 6.4 → 4.0 ms at 595 000 (-38 %), -39 % at
+    700 000, where pre-render pays 0.35 ms more (+5 %).
+  - Once every 16 frames the opaque pass worked out what covers what in one go; it is now spread over the frames
+    (E-690): Pixi's slowest frames (p99) at 595 000 went from 14.8 to 12.4 ms, and a still scene does none of it.
+- **LPC and Adobe characters take about a quarter of the memory** (E-678, N-704, N-713, N-719). A piece character is
+  one row of the render queue, whatever its layers: only the sprite instances count its layers, and every region a
+  frame fills a row at a time is sized by rows. lpcCrowdScene with 8 looks: the engine's block took 10.7 KB a
+  character and kept the scene from loading past about 180 000 characters (Box2D's memory and the block share 2 GB).
+  At 179 000 the block is now 463 MB, 2.7 KB a character (592 MB with Box2D's own), and 588 MB lit with
+  `preRender.packGpuSprites: 'preRender'`, which did not load at 179 000 before.
+- **WebGPU submits each render call again, and the light edges draw without dual-source blending.** Two Pixi patches
+  go. The frame's one command encoder cost the heavy Predator on the Radeon 11 % of the renderer's step (7.38 → 6.45
+  ms without it). The light edges' dual-source blend measured even: the unshaded layer is drawn as two halves, as on
+  GPUs without the feature, and the engine no longer asks WebGPU for `dual-source-blending`.
 - **Things attached to a sprite are drawn where the sprite is.** Logic writes the next frame while this one is drawn,
   and some parts read the newer pose. Filmed at 1 200 px/s (a frame is 20 px), GTX 1650:
   - An attached decoration was a frame off in 19 frames of six seconds (26 on the Radeon): none now.
@@ -108,10 +123,16 @@ sprite is, and compound bodies keep their settings.
 - **Smaller fixes.** Past the 2 GB Box2D and the engine share, the boot names the sum and the settings to lower. A
   thread waiting on a held lock spins 2 048 turns, then sleeps (six waiting 300 ms burned 1 875 ms of CPU).
   Predator's rare warning about a missing animation was a slot read while reused: it warns only for a pair really
-  missing.
+  missing. With lighting off, the halos added (`lighting.lightGlow: 'add'`: flashes, a `LightEmitter`'s glow) were not
+  drawn where pre-render packs the sprites (`preRender.packGpuSprites: 'preRender'`): they are. The scene's end
+  releases what the engine made: its WebGPU device, replaced depth programs, the opaque pass once pixel depth is on,
+  the collider and mesh-UV fill batches, LiquidFun's splats and the shadow maps' caster rows (N-703). A WebGPU device
+  lost while the scene runs is a loss whatever its reason (N-706).
 - **The physics worker is a module worker**, Box2D's glue an ES module. Physics' step within 1 % in four scenes; from
   source Box2D is ready about 80 ms later on a cold visit, and the first frame moved +34 ms, inside the noise.
-- **For the engine's own work:** the sprite batch split into modules, shader tests that run the shaders on the CPU,
+- **For the engine's own work:** the sprite batch and the Pixi worker split into modules, pre-render's sprite pack and
+  pose lists into classes, two Pixi patch families and 762 lines gone, shader tests that run the shaders on the CPU
+  (375 asserts on shader text down to 129),
   kernel tables and particle-shader numbers written once, new stress scenes and load knobs mapping where 37 scenes
   break, the Buenos Aires demo up to 100 000 people (`?people=`, `?view=`), and the WebGPU demos drawn on CI.
 

@@ -10,7 +10,8 @@ Demos are how the engine gets tested. They are not the product. The engine is th
 
 v0.23.0 gathers the backlog's last days (the entries of 17, 18 and 19 December below: physics queries answered the
 next frame, Ray and the grid answering as Box2D does, bunnyMark's renderer a third lighter, things attached to a
-sprite drawn where it is) and the work on the APC demo, this entry.
+sprite drawn where it is), the night of the 20th (the next entry: Pixi copying only what moved, a character in a
+quarter of the memory) and the work on the APC demo, this entry.
 
 **A turret that stays on its hull, with physics or without (N-700, N-701, N-711, N-712).** The owner's APC demo
 shook: the hull, moved by `this.x` in its tick, and its turret, a body-less child, trembled under a following camera,
@@ -52,6 +53,35 @@ column with a load from another (it checks only the low 12 bits) and makes the l
 fight over the same cache sets. Measured on this Ryzen: the child walk 3x slower, the sprite collect 10 to 26 %, the
 emit 7 to 12 %, bunnyMark's pre-render 9.5 % at 65 536 bunnies; physics, bullets, spatial and the capture not at all.
 The fix (a cache line between columns) comes next, on its own branch.
+
+## Sunday 20 December 2026 (night) — Pixi Copies Only What Moved, and a Character Is One Row
+
+**Pixi copies only what moved (E-686, E-687, E-688, E-689, E-690).** At 595 000 bunnies the limit was still Pixi's
+own CPU work. A moving pose block went from the queue into a held block, and from there into Pixi's copy; and every
+frame Pixi scanned every row for a turn and for a z that changed, in a scene where nothing turns. Now a moved block
+goes from the queue straight into the copy, and pre-render's keyed header carries a word every pose writer or-s into:
+no z changed, nothing turned. Pixi reads it and skips both scans. Its step went 6.4 → 4.0 ms (-38 %), -39 % at
+700 000. It is not free: pre-render pays 0.35 ms at 700 000 (+5 %), likely the or inside each writer's loop (N-722).
+Two smaller ones beside it: the pack leaves unwritten a block whose rows already hold the frame's (-3.9 %, -8.6 % at
+700 000), and the opaque pass, which worked out what covers what in one go once every 16 frames, does a sixteenth of
+it a frame: Pixi's slowest frames (p99) 14.8 → 12.4 ms. Since v0.22.0 bunnyMark's renderer went from about 12.6 ms to
+4.
+
+**A character is one row (E-678, N-704, N-713, N-719).** lpcCrowdScene's edge was memory, not a worker: 10.7 KB a
+character, and the 2 GB Box2D and the engine's block share ran out at about 180 000 characters. The render queue
+counted every layer of every character as a row (16 a character), so every region sized by rows was as big as the
+sprite instances. A piece character is one row now, and only the instances count its layers. Then, one region at a
+time, everything a frame fills a row at a time took rows: the poses and their records, the keyed updates, statics
+and key bases, the glow rows, the light slots, the GPU queue's sprite region (2 words an instance, not 17) and its
+update lists. Pixi's shared rows went from 960 to 320 bytes a character: the opaque pass's frame tables are sized by
+the atlas, not by the instances, and a piece root's G-buffer words are written once, not once a layer. 2.7 KB a
+character now, 463 MB of block at 179 000 characters. On the way, a bug: with lighting off, the halos added were
+dropped where pre-render packs the sprites.
+
+**Two Pixi patches go (F3).** We measured each family of our Pixi patches against a Pixi built without it. The
+frame's one WebGPU command encoder made the heavy Predator's renderer 10 to 15 % slower on the Radeon; dual-source
+blending for the light edges measured even. Both are gone from the build and from the engine, 762 lines. The
+families that cut garbage stay: they help or cost nothing.
 
 ## Saturday 19 December 2026 — Odd Numbers, Black Demos, and a Barrio That Can Grow
 
