@@ -4655,15 +4655,127 @@ export const SaveGame: {
 };
 
 /**
- * Keyboard state. `Keyboard.a`-style getters are stamped in {@link Keyboard.initialize}
- * from the scene key map (no Proxy). Prefer {@link Keyboard.isDown} / {@link Keyboard.isPressed}
- * for dynamic key names and for strict typing.
+ * Keyboard state. `Keyboard.a` (held now) for a key named in code, `isDown(name)` / `isPressed(name)` (pressed this
+ * frame) for a name held in a variable. Every key of the scene key map has its getter, stamped in
+ * {@link Keyboard.initialize} (no Proxy).
  */
 export declare class Keyboard {
   static initialize(inputData: Int32Array | null, keyIndexMap: Record<string, number> | null): void;
   static isDown(key: string): boolean;
   static isPressed(key: string): boolean;
   static updateEdgeFlags(): void;
+  // Held keys, one getter each (stamped in initialize from the scene key map): `if (Keyboard.a) ...`.
+  // Letters, also upper case (Keyboard.A is Keyboard.a).
+  static readonly a: boolean;
+  static readonly b: boolean;
+  static readonly c: boolean;
+  static readonly d: boolean;
+  static readonly e: boolean;
+  static readonly f: boolean;
+  static readonly g: boolean;
+  static readonly h: boolean;
+  static readonly i: boolean;
+  static readonly j: boolean;
+  static readonly k: boolean;
+  static readonly l: boolean;
+  static readonly m: boolean;
+  static readonly n: boolean;
+  static readonly o: boolean;
+  static readonly p: boolean;
+  static readonly q: boolean;
+  static readonly r: boolean;
+  static readonly s: boolean;
+  static readonly t: boolean;
+  static readonly u: boolean;
+  static readonly v: boolean;
+  static readonly w: boolean;
+  static readonly x: boolean;
+  static readonly y: boolean;
+  static readonly z: boolean;
+  static readonly A: boolean;
+  static readonly B: boolean;
+  static readonly C: boolean;
+  static readonly D: boolean;
+  static readonly E: boolean;
+  static readonly F: boolean;
+  static readonly G: boolean;
+  static readonly H: boolean;
+  static readonly I: boolean;
+  static readonly J: boolean;
+  static readonly K: boolean;
+  static readonly L: boolean;
+  static readonly M: boolean;
+  static readonly N: boolean;
+  static readonly O: boolean;
+  static readonly P: boolean;
+  static readonly Q: boolean;
+  static readonly R: boolean;
+  static readonly S: boolean;
+  static readonly T: boolean;
+  static readonly U: boolean;
+  static readonly V: boolean;
+  static readonly W: boolean;
+  static readonly X: boolean;
+  static readonly Y: boolean;
+  static readonly Z: boolean;
+  // Digits and punctuation by brackets: Keyboard['0'], Keyboard['/'].
+  static readonly '0': boolean;
+  static readonly '1': boolean;
+  static readonly '2': boolean;
+  static readonly '3': boolean;
+  static readonly '4': boolean;
+  static readonly '5': boolean;
+  static readonly '6': boolean;
+  static readonly '7': boolean;
+  static readonly '8': boolean;
+  static readonly '9': boolean;
+  static readonly '-': boolean;
+  static readonly '=': boolean;
+  static readonly '[': boolean;
+  static readonly ']': boolean;
+  static readonly '\\': boolean;
+  static readonly ';': boolean;
+  static readonly '\'': boolean;
+  static readonly ',': boolean;
+  static readonly '.': boolean;
+  static readonly '/': boolean;
+  static readonly '`': boolean;
+  // The space bar is Keyboard[' '], Keyboard.space or Keyboard.spacebar.
+  static readonly ' ': boolean;
+  static readonly space: boolean;
+  static readonly spacebar: boolean;
+  static readonly enter: boolean;
+  static readonly return: boolean;
+  static readonly escape: boolean;
+  static readonly tab: boolean;
+  static readonly backspace: boolean;
+  static readonly delete: boolean;
+  static readonly shift: boolean;
+  static readonly control: boolean;
+  static readonly ctrl: boolean;
+  static readonly ctl: boolean;
+  static readonly alt: boolean;
+  static readonly meta: boolean;
+  static readonly arrowup: boolean;
+  static readonly arrowdown: boolean;
+  static readonly arrowleft: boolean;
+  static readonly arrowright: boolean;
+  static readonly f1: boolean;
+  static readonly f2: boolean;
+  static readonly f3: boolean;
+  static readonly f4: boolean;
+  static readonly f5: boolean;
+  static readonly f6: boolean;
+  static readonly f7: boolean;
+  static readonly f8: boolean;
+  static readonly f9: boolean;
+  static readonly f10: boolean;
+  static readonly f11: boolean;
+  static readonly f12: boolean;
+  static readonly pageup: boolean;
+  static readonly pagedown: boolean;
+  static readonly home: boolean;
+  static readonly end: boolean;
 }
 
 // --- Components ---

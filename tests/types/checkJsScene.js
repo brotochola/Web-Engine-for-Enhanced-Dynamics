@@ -19,6 +19,16 @@ export class Player extends GameObject {
     if (this.rigidBody) this.rigidBody.linearDamping = 2;
     if (this.spriteRenderer) this.spriteRenderer.alpha = 0.5;
   }
+
+  // N-716 (3): the held keys' getters are typed, and a name the key map lacks is an error.
+  tick() {
+    const { Keyboard } = WEED;
+    /** @type {boolean} */
+    const held = Keyboard.a || Keyboard.W || Keyboard.arrowup || Keyboard.space || Keyboard['0'] || Keyboard['/'];
+    // @ts-expect-error not a key of the scene key map
+    const typo = Keyboard.arowup;
+    if (held && !typo) this.x += 1;
+  }
 }
 
 export class Coin extends GameObject {
