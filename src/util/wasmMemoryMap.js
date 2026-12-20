@@ -535,12 +535,20 @@ const PIXI_KEYED_HELD_BYTES = 48;
 // which Pixi's layer batches expand. DX-ONEPATH item 4: WAYS_DRAWN, the frame number of the last caster ways' updates
 // Pixi's ways table took (a light slot's sunWaysFrame; 0: none, or its table is new); pre-render's keyed caster
 // scan lists every record that moved after it (gpuPack.c caster_way_mark), so a buffer Pixi skips loses no change.
+// E-687, E-688: POSE0 / POSE1, what pre-render knows of the poses of every row of the main queue in that buffer
+// (PIXI_KEYED_POSE's bits: no z, no turn), from the words its collect, emit and JS writers wrote (each or-es its own);
+// 0 claims nothing. Pixi's KeyedPoses then neither scans the z column nor compares the turns the GPU holds as these.
 export const PIXI_KEYED_HEADER = Object.freeze({
   LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, PIECES: 4, ROOTS0: 5, ROOTS1: 6, SAME0: 7, SAME1: 8, FORM: 9, LAYER_ROOTS0: 10,
-  LAYER_ROOTS1: 11, WAYS_DRAWN: 12,
+  LAYER_ROOTS1: 11, WAYS_DRAWN: 12, POSE0: 13, POSE1: 14,
 });
-/** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 13;
+/** The header's words, the view each worker takes of its line (a cache line: 16 at most). */
+export const PIXI_KEYED_HEADER_WORDS = 15;
+/**
+ * E-687, E-688: the keyed header's POSE word's bits. FLAT: every row's z is +0 (its bits all zero), so no row is drawn
+ * raised (gpuPack.c pose_z_any would find none). UPRIGHT: every row's rotC is 1 and its rotS +0 (their bits).
+ */
+export const PIXI_KEYED_POSE = Object.freeze({ FLAT: 1, UPRIGHT: 2 });
 /** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed batch made, its frames drawn by queue row (E-201). */
 export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1 });
 

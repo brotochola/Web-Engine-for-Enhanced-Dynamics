@@ -2076,7 +2076,9 @@ export class InstancedSpriteBatch {
       }
       // N-202: a list's rows reach past its length (Pixi's entity list leaves out the glow rows, which sit before the
       // decorations' and bullets'), so the poses of every queue row go up, not of as many rows as the list holds.
-      posesHeld = this.poses.commit(q, ctx.useIndices ? q.count | 0 : ctx.scanCount | 0, !kept, this.keyedFrame >>> 0);
+      // E-687, E-688: with what pre-render says of the buffer's poses (no z, no turn).
+      posesHeld = this.poses.commit(q, ctx.useIndices ? q.count | 0 : ctx.scanCount | 0, !kept, this.keyedFrame >>> 0,
+        Atomics.load(H, PIXI_KEYED_HEADER.POSE0 + buf));
     }
     // DX-ONEPATH: the frames known to hold what the GPU holds: this one's pack changed nothing the GPU holds (the stream,
     // the poses, the statics, the G-buffer words), so the ones before it still do; else this one alone.
@@ -2168,8 +2170,9 @@ export class InstancedSpriteBatch {
       if (!this._keyPosesShared) {
         this.poses.upload(q, rows, frame);
       } else if (this.poses.frame !== frame) {
-        // The owner's poses (this.poses is its part), at the owner's queue frame.
-        this.poses.commit(q, rows, false, owner.keyedFrame >>> 0);
+        // The owner's poses (this.poses is its part), at the owner's queue frame, with what pre-render says of them.
+        this.poses.commit(q, rows, false, owner.keyedFrame >>> 0,
+          Atomics.load(this._keyHeader, PIXI_KEYED_HEADER.POSE0 + (this.keyedBuffer & 1)));
         this.poses.frame = frame;
       }
     }

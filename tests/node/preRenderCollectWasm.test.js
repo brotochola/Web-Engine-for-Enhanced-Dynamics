@@ -203,6 +203,27 @@ function halves(m) {
   }
 }
 
+// E-687, E-688: the main collector's rows [0, n) as a snapshot holds them, their z and turn words or-ed as the worker's
+// _poseSeen bits (2: a z that is not +0, 4: a turn that is not (1, +0)).
+function poseSeenOf(s) {
+  let seen = 0;
+  for (let r = 0; r < s.n; r++) {
+    if (s.z[r] !== 0) seen |= 2;
+    if (s.rc[r] !== 0x3f800000 || s.rs[r] !== 0) seen |= 4;
+  }
+  return seen;
+}
+
+/** Every pose upright and on the floor: no z, rotation (1, 0) on the transforms and on both body generations. */
+function upright(m) {
+  const v = m.views;
+  v.z.fill(0);
+  v.rotC.fill(1);
+  v.rotS.fill(0);
+  for (const name of ['pc', 'qc']) v[name].fill(1);
+  for (const name of ['ps', 'qs']) v[name].fill(0);
+}
+
 for (const c of CASES) {
   test(`the collect kernel leaves the collectors as the JS does: ${c.name}`, async () => {
     Layer.reset();
@@ -246,11 +267,13 @@ for (const c of CASES) {
       const js = snapshot(pre, m, fx);
 
       reset(pre, m, fx);
+      pre._poseSeen = 0;
       pre._collectWasm = kernel;
       pre.collectVisibleEntities();
       pre._collectWasm = null;
       console.warn = warn;
       const wasm = snapshot(pre, m, fx);
+      assert.equal(pre._poseSeen, poseSeenOf(wasm), 'E-687, E-688: the z and turn words the rows hold');
 
       assert.ok(calls > 0, 'the collect took the kernel');
       if (c.sortY && !c.maxItems) assert.ok(calls > 3, `unresolved frames went back to the JS (${calls} calls)`);
@@ -258,6 +281,52 @@ for (const c of CASES) {
       if (c.masked) assert.ok(js.fx.count > 10, 'masked sprites reached the fx collector');
       if (c.maxItems) assert.equal(js.warned, true, 'the collector filled');
       assert.deepEqual(wasm, js);
+
+      // E-687, E-688: every pose upright on the floor, the frame says neither; one sprite's z or turn, the one bit.
+      upright(m);
+      const seen = () => {
+        reset(pre, m, fx);
+        pre._poseSeen = 0;
+        pre._collectWasm = kernel;
+        console.warn = () => {};
+        pre.collectVisibleEntities();
+        console.warn = warn;
+        pre._collectWasm = null;
+        const s = snapshot(pre, m, fx);
+        assert.equal(pre._poseSeen, poseSeenOf(s), 'the words the rows hold');
+        return s;
+      };
+      const flat = seen();
+      assert.equal(pre._poseSeen, 0, 'upright on the floor');
+      const v = m.views;
+      const rows = [0, flat.n >> 1, flat.n - 1];
+      if (c.masked) {
+        // A masked sprite the main collector holds too: written by the JS (collectRenderable, _notePose).
+        const r = flat.index.findIndex((i) => v.mask[i] !== 0);
+        assert.ok(r >= 0, 'a masked sprite in the main collector');
+        rows.push(r);
+      }
+      for (const r of rows) {
+        const i = flat.index[r];
+        for (const z of [-0, 1e-30, NaN]) {
+          v.z[i] = z;
+          // A NaN height may take the sprite out of the view (the lift's test): then no row holds it.
+          const queued = seen().index.includes(i);
+          if (!Number.isNaN(z)) assert.ok(queued, `row ${r}: still queued`);
+          assert.equal(pre._poseSeen, queued ? 2 : 0, `row ${r}: z ${Object.is(z, -0) ? '-0' : z}`);
+        }
+        v.z[i] = 0;
+        for (const [rc, rs] of [[1, 1e-7], [0.99999994, 0], [-1, 0]]) {
+          v.rotC[i] = rc;
+          v.rotS[i] = rs;
+          v.pc[i] = v.qc[i] = rc;
+          v.ps[i] = v.qs[i] = rs;
+          seen();
+          assert.equal(pre._poseSeen, 4, `row ${r}: the turn (${rc}, ${rs})`);
+        }
+        v.rotC[i] = v.pc[i] = v.qc[i] = 1;
+        v.rotS[i] = v.ps[i] = v.qs[i] = 0;
+      }
     } finally {
       Query.queryActiveEntities = realQuery;
       Layer.reset();
