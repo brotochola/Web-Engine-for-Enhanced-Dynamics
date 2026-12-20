@@ -116,6 +116,12 @@ const PERSIST_REST = 60;
 const POSE_SEEN_ALOFT = 2;
 const POSE_SEEN_TURNED = 4;
 const POSE_SEEN = POSE_SEEN_ALOFT | POSE_SEEN_TURNED;
+// N-722: a pose's z, rotC and rotS as the float32 columns hold them, read back as their bits (_notePose, _placeChildren):
+// a z word not 0 is a z that is not +0 (-0 and NaN included), a turn word ((rotC's bits ^ ONE_BITS) | rotS's bits) not 0
+// a turn that is not (1, +0), with no compare of -0 or NaN and no division. ONE_BITS: 1.0f's bits.
+const POSE_F32 = new Float32Array(3);
+const POSE_U32 = new Uint32Array(POSE_F32.buffer);
+const ONE_BITS = 0x3f800000;
 
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
@@ -2135,11 +2141,11 @@ class PreRenderWorker extends AbstractWorker {
      * float32 columns hold them: a z that is not +0, -0 and NaN included; a turn that is not 1 and +0).
      */
     _notePose(r) {
-        const z = this._collectZ[r];
-        const c = this._collectRotC[r];
-        const s = this._collectRotS[r];
-        if (z !== 0 || 1 / z < 0) this._poseSeen |= POSE_SEEN_ALOFT;
-        if (c !== 1 || s !== 0 || 1 / s < 0) this._poseSeen |= POSE_SEEN_TURNED;
+        POSE_F32[0] = this._collectZ[r];
+        POSE_F32[1] = this._collectRotC[r];
+        POSE_F32[2] = this._collectRotS[r];
+        if (POSE_U32[0] !== 0) this._poseSeen |= POSE_SEEN_ALOFT;
+        if (((POSE_U32[1] ^ ONE_BITS) | POSE_U32[2]) !== 0) this._poseSeen |= POSE_SEEN_TURNED;
     }
 
     /**
@@ -2512,6 +2518,9 @@ class PreRenderWorker extends AbstractWorker {
         const rowType = this._renderableType;
         const sortY = this._entitySortY;
         let moved = false;
+        // E-687, E-688: the z and turn words of the rows it writes, or-ed (N-722: into _poseSeen once, after the loop).
+        let aloftWords = 0;
+        let turnWords = 0;
         for (let k = 0; k < count; k++) {
             const c = list[k];
             // A child given a body since logic published the list is drawn at its body's pose, as _displayPose says.
@@ -2546,7 +2555,11 @@ class PreRenderWorker extends AbstractWorker {
             prc[r] = rc;
             prs[r] = rs;
             pz[r] = z;
-            this._notePose(r);
+            POSE_F32[0] = z;
+            POSE_F32[1] = rc;
+            POSE_F32[2] = rs;
+            aloftWords |= POSE_U32[0];
+            turnWords |= (POSE_U32[1] ^ ONE_BITS) | POSE_U32[2];
             moved = true;
             if (type === 6 || sortY) {
                 pose[0] = x;
@@ -2557,6 +2570,8 @@ class PreRenderWorker extends AbstractWorker {
             }
         }
         if (moved) this._collectSame = false;
+        if (aloftWords !== 0) this._poseSeen |= POSE_SEEN_ALOFT;
+        if (turnWords !== 0) this._poseSeen |= POSE_SEEN_TURNED;
     }
 
     /**
