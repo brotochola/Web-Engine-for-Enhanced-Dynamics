@@ -10,7 +10,8 @@ import { Layer } from '../../src/core/layer.js';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { wgslEntry, wgslResources, wgslStruct } from '../helpers/wgslRun.mjs';
 import { frameTable, spritePixelRun, spriteVertexRun } from '../helpers/spriteRun.mjs';
-import { lightPassPixel } from '../helpers/lightPassRun.mjs';
+import { lightPassGlslPixel, lightPassPixel } from '../helpers/lightPassRun.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
 import { wgslTexture } from '../helpers/wgslRun.mjs';
 
 const wgsl = readEngineShader('instancedSprite.wgsl');
@@ -190,14 +191,14 @@ test('entity uploads read the render queue\'s repeat and tile columns', async ()
 });
 
 test('GLSL twins keep PMA rgb * instance alpha; no tex.a re-multiply', () => {
-  const glsl = [
-    readEngineShader('instancedSprite.frag.glsl'),
-    readEngineShader('instancedSpriteAdditive.frag.glsl'),
-  ].join('\n');
-  // N-699: kept pin: a GLSL main's line (the WGSL twin runs above).
-  assert.match(glsl, /finalColor = vec4\(t\.rgb \* vColor\.rgb \* ia, a\);/);
-  // N-699: kept pin: as above.
-  assert.match(glsl, /finalColor = vec4\(t\.rgb \* vColor\.rgb \* abs\(vColor\.a\), 0\.0\);/);
+  // N-699: both programs run for one pixel of a premultiplied texel of alpha 0.5, an instance of alpha 0.5 (runGlsl).
+  const texel = [0.4, 0.2, 0.1, 0.5];
+  const pixel = (file) => runGlsl(readEngineShader(file), 'fragment',
+    { vColor: [1, 1, 1, 0.5], vAtlasUV: [0, 0, 1, 1], vLocal: [0.5, 0.5], vPlace: [0.5, 0.5], vRepeat: [0, 0, 0] },
+    { uTexture: wgslTexture(1, 1, new Float32Array(texel)) }, { pick: true }).out.finalColor;
+  const near = (got, want, what) => assert.ok(got.every((v, k) => Math.abs(v - want[k]) < 1e-6), `${what}: ${got}`);
+  near(pixel('instancedSprite.frag.glsl'), [0.2, 0.1, 0.05, 0.25], 'rgb and alpha times the instance\'s alpha alone');
+  near(pixel('instancedSpriteAdditive.frag.glsl'), [0.2, 0.1, 0.05, 0], 'additive: alpha 0');
 });
 
 test('the texture LUT is an RGBA32F texture the engine uploads itself, and every batch is pointed at it', async () => {
@@ -269,15 +270,12 @@ test('the light pass the renderer builds loops over its own maxLights', async ()
   assert.match(built, /ts < 2 \* 7;/);
 });
 
-test('lighting WGSL reconstructs world from framebuffer Y without flip', () => {
-  const glsl = readEngineShader('lightingBasic.frag.glsl');
-  // N-699: kept pin: a GLSL main's line (the WGSL pass runs below).
-  assert.match(glsl, /normCoord = vec2\(gl_FragCoord\.x, y\) \/ uViewport/);
+for (const [lang, run, file] of [['WGSL', lightPassPixel, 'lightingBasic.wgsl'], ['GLSL', lightPassGlslPixel, 'lightingBasic.frag.glsl']]) test(`lighting ${lang} reconstructs world from framebuffer Y without flip`, () => {
   // One lamp on the floor at world (2.5, 0.5), the pixel (2.5, 0.5) of a 100 x 100 canvas at zoom 1: the pixel at y 0.5
   // stands under it, the one at 3.5 three px off (a flip would put both near y 99, the lower one nearer).
   const lamp = new Float32Array([2.5, 0.5, 400, 0, 0.5, 0.5, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  const source = readEngineShader('lightingBasic.wgsl');
-  const lit = (y, flip) => lightPassPixel({}, {
+  const source = readEngineShader(file);
+  const lit = (y, flip) => run({}, {
     source, position: [2.5, y], uniforms: { uBaseAmbient: 0, uSunIntensity: 0, uTileGrid: [1000, 0, 1, 1], uTileWords: [1, 1, 0, 0], uFlipY: flip ? 1 : 0 },
     resources: { uLightData: wgslTexture(1, 4, lamp), uLightTiles: wgslTexture(1, 2, new Uint32Array([1, 0, 0, 0, 1, 0, 0, 0])) },
   })[0];
