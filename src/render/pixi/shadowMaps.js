@@ -152,6 +152,7 @@ export class PixiShadowMaps {
       ? Math.max(1, gpuCaps.maxSun | 0, gpuCaps.maxStamp | 0)
       : Math.max(1, this.worker.renderQueueMaxItems | 0);
     // A stamp row (GPU_KEYED_STAMP_FLOATS) a caster at most.
+    this.destroyCasters();
     this.worker.gpuCasterBatch = new KeyedCasterRows({
       capacity: casterCap,
       label: 'gpu-casters',
@@ -161,6 +162,12 @@ export class PixiShadowMaps {
       arena: this.worker.layerBatches.arena(casterCap * GPU_KEYED_STAMP_FLOATS),
     });
     debugWorkerLog(`PIXI WORKER: shadow maps' casters (${casterCap})`);
+  }
+
+  /** N-703: the casters' rows let go of (made again: create; the scene's end: pixiWorker.releaseSceneResources). */
+  destroyCasters() {
+    if (this.worker.gpuCasterBatch !== null) this.worker.gpuCasterBatch.destroy();
+    this.worker.gpuCasterBatch = null;
   }
 
   /** The screen's size in the sun map's texels before N-317's margins: the canvas at lighting.shadowResolution. */
