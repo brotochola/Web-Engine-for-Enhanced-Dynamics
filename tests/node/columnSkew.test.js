@@ -1,8 +1,9 @@
 // E-691: columns and regions a cache line apart (nextColumnByte, E-113's rule). Laid back to back, a component's columns
 // of 1 024·k entities started a multiple of 4 KB apart: a store to one and a later load of another waited on each other
-// (4K aliasing) and a row's columns shared one L1 set (R-2991). Every component's columns, and the render-queue memory's
-// regions, now start apart mod 4 KB; a block lies the same from any byte it is bound at (each worker binds it where its
-// buffer holds it, the physics host with its own walk); a count of 0 and a region of 0 bytes take no room.
+// (4K aliasing) and a row's columns shared one L1 set (R-2991). Every component's columns, the render-queue memory's
+// regions and Transform's pose channels without physics now start apart mod 4 KB; a block lies the same from any byte it
+// is bound at (each worker binds it where its buffer holds it, the physics host with its own walk); a count of 0 and a
+// region of 0 bytes take no room.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -20,6 +21,7 @@ import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { MeshRenderer } from '../../src/components/meshRenderer.js';
 import { LightOccluder } from '../../src/components/lightOccluder.js';
 import { bindPhysicsComponents } from '../../src/box2d/physicsHost.js';
+import { createWeedPosePayload } from '../../src/box2d/box2dHotFields.js';
 import { computeBufferSize } from '../../src/render/renderQueueLayout.js';
 import { laySchema, nextColumnByte } from '../../src/util/schemaLayout.js';
 import { alignToLine, layoutRegions, renderQueueMemoryRegions } from '../../src/util/wasmMemoryMap.js';
@@ -151,5 +153,25 @@ test('the render-queue memory: its per-entity regions of 1 024·k entities start
     const big = regions.filter(([, r]) => r.bytes >= 4096).map(([name, r]) => [name, r.byte]);
     const most = mostAtOneOffset(big);
     assert.ok(most.length <= 2, `${e} entities: ${most} at one address mod 4 KB`);
+  }
+});
+
+test('Transform\'s pose without physics: five channels a line apart, in the region the render-queue memory gives them', () => {
+  for (const e of [1024, 4096, 65536, 4000]) {
+    const map = renderQueueMemoryRegions(computeBufferSize(e), 0, e, 256, null, null, 0,
+      { entities: e, transformBytes: Transform.getBufferSize(e), colliderBytes: Collider.getBufferSize(e) }, null);
+    const region = map.regions.transformPose;
+    const memory = new SharedArrayBuffer(map.bytes);
+    const payload = createWeedPosePayload(e, memory, region.byte);
+    const starts = payload.channelOffsets.map((word) => word * 4);
+    for (let c = 0; c < starts.length; c++) {
+      assert.ok(starts[c] >= region.byte && starts[c] + e * 4 <= region.byte + region.bytes, `channel ${c} in the region (${e})`);
+      if (c > 0) assert.equal(starts[c], region.byte + nextColumnByte(starts[c - 1] + e * 4 - region.byte), `channel ${c} (${e})`);
+    }
+    if (e % 1024 === 0) assert.equal(mostAtOneOffset(starts.map((s, c) => [c, s])).length, 1, `${e}: one address mod 4 KB a channel`);
+    // On a buffer of its own: the same channels from 0, as every worker binds them (bindWeedPoseFields).
+    const own = createWeedPosePayload(e);
+    assert.deepEqual(own.channelOffsets.map((word) => word * 4), starts.map((s) => s - region.byte));
+    assert.equal(own.sab.byteLength, region.bytes);
   }
 });

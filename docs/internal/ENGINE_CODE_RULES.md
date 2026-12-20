@@ -54,11 +54,11 @@ The rules for code in `src/`, each with the measurement behind it. CLAUDE.md kee
   Sort comparators return a sign, not `a - b`. Check with `tests/bench/heapSampleWorkers.mjs`
   (Chrome); Node's V8 does not show it.
 - **Columns a line apart.** A layout of per-entity arrays starts each one at `nextColumnByte` (schemaLayout.js) past
-  the one before, as laySchema, layoutRegions and renderQueueLayout do, never back to back: with 1 024·k entities, back
-  to back columns start a multiple of 4 KB apart, a store to one and a later load of another wait on each other (4K
-  aliasing) and a row's columns share one L1 set (E-691, R-2991 on Zen 2: the bunny collect 26 % slower, the child
-  walk 3x; E-113: the queue's C emit 2.4x). Still back to back after E-691: Transform's pose without physics
-  (createWeedPosePayload), its link region, the logic capture's slots, the published pose slots and Box2D's channels.
+  the one before, as laySchema, layoutRegions, layChannels and renderQueueLayout do, never back to back: with 1 024·k
+  entities, back to back columns start a multiple of 4 KB apart, a store to one and a later load of another wait on each
+  other (4K aliasing) and a row's columns share one L1 set (E-691, R-2991 on Zen 2: the bunny collect 26 % slower, the
+  child walk 3x; E-113: the queue's C emit 2.4x). Still back to back after E-691: Transform's link region, the logic
+  capture's slots, the published pose slots and Box2D's channels.
 - Correctness-sensitive reorders keep the output bit-identical, with a golden or parity test
   (E-41, E-42, E-50 examples in `tests/node/`).
 - Prefer behavioural tests on real code (`tests/bench/workerHarness.mjs` loads a real worker in

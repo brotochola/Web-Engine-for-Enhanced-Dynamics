@@ -11,7 +11,7 @@ import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
 import { PAINTER_SLOTS } from '../wasm/kernelTables.js';
 import { CAPTURE_HEADER_BYTES, captureSlotBytes } from './logicCapture.js';
 import { childWalkBytes } from '../core/childWalkLayout.js';
-import { nextColumnByte } from './schemaLayout.js';
+import { layChannels, nextColumnByte } from './schemaLayout.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -287,7 +287,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     const bodies = (collect.rigidBodyBytes | 0) > 0;
     regions.push(
       { name: 'transform', owner: 'every worker (Transform)', bytes: collect.transformBytes | 0 },
-      { name: 'transformPose', owner: 'logic writes; every worker reads (Transform pose)', bytes: bodies ? 0 : e * 5 * 4 },
+      // createWeedPosePayload's five f32 channels, a line apart (E-691).
+      { name: 'transformPose', owner: 'logic writes; every worker reads (Transform pose)', bytes: bodies ? 0 : layChannels(e, 5, 4).bytes },
       { name: 'rigidBody', owner: 'every worker (RigidBody)', bytes: collect.rigidBodyBytes | 0 },
       { name: 'bodyPoseA', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
       { name: 'bodyPoseB', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },

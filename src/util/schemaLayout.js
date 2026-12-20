@@ -30,6 +30,26 @@ export function nextColumnByte(end) {
 }
 
 /**
+ * E-691: `channels` arrays of `count` elements of `elementBytes` each, the first at 0 and each next one at
+ * nextColumnByte past the one before (Transform's pose without physics: createWeedPosePayload): their byte offsets and
+ * the bytes they span.
+ * @param {number} count
+ * @param {number} channels
+ * @param {number} elementBytes
+ * @returns {{ offsets: number[], bytes: number }}
+ */
+export function layChannels(count, channels, elementBytes) {
+  const offsets = [];
+  let end = 0;
+  for (let c = 0; c < channels; c++) {
+    const at = c === 0 ? 0 : nextColumnByte(end);
+    offsets.push(at);
+    end = at + count * elementBytes;
+  }
+  return { offsets, bytes: end };
+}
+
+/**
  * CR-19: an ARRAY_SCHEMA laid out in a buffer, the walk Component and SharedResource each wrote twice (once to size the
  * buffer, once to bind it). The first column starts at `offset`, each next one at nextColumnByte past the one before
  * (counted from `offset`, so a block lies the same from any multiple of 8), each at a multiple of its element size, and
