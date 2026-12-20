@@ -321,9 +321,12 @@ test('the update lists hold an update and a texture update a queue row where pre
     assert.equal(v.spriteIxTexUpdates.length, rows * GPU_KEYED_TEX_WORDS);
     assert.equal(v.spriteIxTexUpdates.byteOffset, v.spriteIxUpdates.byteOffset + v.spriteIxUpdates.byteLength);
     assert.equal(v.byteLength, computeGpuQueueBufferSize(keyed));
-    assert.equal(computeGpuQueueBufferSize(keyed), GPU_HEADER_INTS * 4 + instances * (2 + GPU_GBUF_FLOATS) * 4
-      + rows * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS) * 4, 'the header, two words and the G-buffer words an instance, '
-      + 'the lists a row');
+    // N-719 item 2: the G-buffer words a queue row's (the pack writes a drawn row's at its row), 8 000 an instance's before.
+    assert.equal(keyed.maxGbuf, rows);
+    assert.equal(v.spriteGbuf.length, rows * GPU_GBUF_FLOATS);
+    assert.equal(computeGpuQueueBufferSize(keyed), GPU_HEADER_INTS * 4 + instances * 2 * 4
+      + rows * (GPU_GBUF_FLOATS + GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS) * 4, 'the header, two words an instance, the '
+      + 'G-buffer words and the lists a row');
     // Not keyed (Pixi packs, or no keyed pack): no lists, indexed or not (nothing else writes them).
     assert.equal(gpuQueueCaps(instances, lighting, indexed, false, true, rows).maxIndexedUpdates, 0);
     assert.equal(gpuQueueCaps(instances, lighting, indexed, false, false, rows).maxIndexedUpdates, 0);

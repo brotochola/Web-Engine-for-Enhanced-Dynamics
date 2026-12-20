@@ -64,7 +64,7 @@ export const GPU_INDEXED_TEX_ROW = 1024;
 export const GPU_HEADER_INTS = 6;
 // DX-WORLD3D 1b: 9, the by-row poses in POSE_BLOCKS blocks (the lift) and their records POSE_BLOCKS texels; 1c: caster
 // rows of 8 floats (the caster's z), stamp rows of 12. LW-3: 10, no shadow regions and no shadow words (the light slots
-// hold them: lightSlots.js). N-719: 11, the header's 6 words.
+// hold them: lightSlots.js). N-719: 11, the header's 6 words; item 2, the G-buffer words a drawn root's, not an instance's.
 export const GPU_QUEUE_VERSION = 11;
 
 export const GPU_HDR_SPRITE = 0;
@@ -77,8 +77,9 @@ export const GPU_FLAG_SORTED = 1;
 // forms pre-render has not packed since DX-ONEPATH step 3.
 // Flag 8 is reserved: up to version 9 GPU_FLAG_KEYED_CASTERS (LW-3: the light slot's LIGHT_FLAG_KEYED_CASTERS).
 /**
- * DX-GBUF (plan §6.4): the gbuf region holds each sprite instance's G-buffer word pair (src/render/gbufWord.js:
- * GPU_GBUF_FLOATS an instance, in the sprite rows' draw order, whatever their layout: rows, two streams or indexed).
+ * DX-GBUF (plan §6.4): the gbuf region holds the G-buffer words (src/render/gbufWord.js, GPU_GBUF_FLOATS each). N-719
+ * item 2: a drawn piece root's, the roots in draw order (gpuPack.c pack_keyed byRoot), which each of its instances takes
+ * (sharedCopy.js expand12); an instance's before.
  */
 export const GPU_FLAG_GBUF = 16;
 // Flag 64 is reserved: up to version 9 GPU_FLAG_PIECE_CASTERS (LW-3: the light slot's LIGHT_FLAG_PIECE_CASTERS).
@@ -87,8 +88,8 @@ export const GPU_FLAG_GBUF = 16;
  * gpuPackClient.packKeyedAllByRowWasm): GPU_HDR_SPRITE instances, each one's queue row (a u32) at spriteRows and its
  * slot at spriteSlots, and GPU_HDR_IXUP updates and GPU_HDR_IXUP_TEX texture updates (every row marked
  * since the keyed header's SINCE for this buffer, and every row without a key) in spriteIxUpdates and
- * spriteIxTexUpdates. With GPU_FLAG_GBUF the instances' G-buffer words are in spriteGbuf; with GPU_FLAG_GBUF_STATICS
- * they ride in the slots' statics.
+ * spriteIxTexUpdates. With GPU_FLAG_GBUF the drawn roots' G-buffer words are in spriteGbuf, in draw order (with the
+ * painter's zIndex bands); with GPU_FLAG_GBUF_STATICS they ride in the slots' statics.
  */
 export const GPU_FLAG_KEYED = 128;
 export const GPU_FLAG_GBUF_STATICS = 512;
@@ -271,9 +272,10 @@ export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyed
     maxStamp: stamp,
     // DX-SHADOW3D (F7): the lights a frame's stamps can go to (stampLightIds).
     maxStampLights: shadowOn ? castLights : 0,
-    // DX-GBUF: each sprite instance's G-buffer words (GPU_FLAG_GBUF), in a lit scene (the G-buffer, the glow and the
-    // zIndex bands of the pixel depth read them).
-    maxGbuf: lightsOn ? packed : 0,
+    // DX-GBUF: the G-buffer words (GPU_FLAG_GBUF), in a lit scene where pre-render packs (the G-buffer, the glow and the
+    // zIndex bands of the pixel depth read them). N-719 item 2: a drawn root's (a piece root's layers carry the same; the
+    // pack writes them once a root, a row at most), not an instance's: 12 bytes a queue row, not a layer.
+    maxGbuf: lightsOn && packed > 0 ? rows : 0,
     indexedSprites: !!indexedSprites,
     // E-514: a keyed frame's lists of the statics that changed, an update and a texture update a queue row: the keyed
     // pack lists each row it scans once at most (N-704: a piece root once, whatever its layers), and it scans the queue's
@@ -341,7 +343,7 @@ export function createGpuQueueViews(sab, caps, base = 0) {
   offset = glow.next;
   // LW-3: the shadow regions (sun, sunWaysFrame, sunWays, stamp, stampLightIdx, stampLightIds, stampLightFade) are a
   // light slot's (lightSlots.js createLightSlotViews), under the same names.
-  // DX-GBUF: the sprite instances' G-buffer words.
+  // DX-GBUF: the G-buffer words (N-719 item 2: a drawn piece root's, in draw order, at most a queue row's).
   const gbufN = (c.maxGbuf | 0) * GPU_GBUF_FLOATS;
   const spriteGbuf = gbufN > 0 ? new Float32Array(sab, offset, gbufN) : new Float32Array(0);
   offset += gbufN * 4;

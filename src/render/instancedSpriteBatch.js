@@ -136,12 +136,14 @@ export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
  * @param {boolean} indexed
  * @param {number} [queueRows=maxItems] N-704: the batch's `queueRows` option, by which its poses, updates and (N-713)
  *   statics are sized
+ * @param {boolean} [gbuf=false] N-719 item 2: whether it takes the G-buffer words (its `gbuf` option), whose CPU copy
+ *   (GPU_GBUF_FLOATS an instance) is in the arena, where a drawn root's words go to its instances (ArenaCopy.expandRoots)
  * @returns {number}
  */
-export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems) {
+export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems, gbuf = false) {
   if (keyed !== null) {
     const rows = batchQueueRows(maxItems, queueRows);
-    return maxItems * (SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
+    return maxItems * (SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS + (gbuf ? GPU_GBUF_FLOATS : 0))
       + poseBlockFloats(rows) * POSE_BLOCKS
       + keyedStaticRows(rows, keyed.keyRows) * GPU_INDEXED_STATIC_FLOATS
       + (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS
@@ -699,7 +701,8 @@ export class InstancedSpriteBatch {
     // that every geometry the batch draws carries (aInstGbuf), uploaded after each frame's rows (commitGbuf). The G-buffer
     // pass reads them. Off, the batch's geometries and programs are as they always were.
     this.gbuf = !!gbuf && this.split;
-    this._gbufData = new Float32Array(this.gbuf ? this.capacity * GPU_GBUF_FLOATS : 0);
+    // Their CPU copy (N-719 item 2: in the arena, after every other copy the batch takes there, when it has room).
+    this._gbufData = new Float32Array(0);
     // The instances whose words the CPU copy holds as zeros (commitGbuf with none), so a run of frames without words
     // uploads its zeros once.
     this._gbufZeros = 0;
@@ -862,7 +865,7 @@ export class InstancedSpriteBatch {
     this._decoOwner = DECO_NO_OWNER;
     this._decoGbuf = {
       words: new Float32Array(0), out: new Float32Array(0), owner: new Uint32Array(0), entities: 0, zIndex: NO_GBUF_I16,
-      key: new Uint32Array(0),
+      key: new Uint32Array(0), byRoot: false,
     };
     this._sharedPoseU32 = new Uint32Array(this._sharedPose.buffer, this._sharedPose.byteOffset, this._sharedPose.length);
     this._decoSrcRows = new Uint32Array(0);
@@ -971,6 +974,8 @@ export class InstancedSpriteBatch {
     // _packRefused said its reason.
     this._packRefusedWarned = false;
     // DX-GBUF: a gbuf buffer a ring slot, each row geometry over that slot's.
+    const gbufFloats = this.gbuf ? this.capacity * GPU_GBUF_FLOATS : 0;
+    this._gbufData = (gbufFloats > 0 && arena && arena.f32(gbufFloats)) || new Float32Array(gbufFloats);
     this._gbufBuffers = this.gbuf ? ringBuffers(this._gbufData, labelName + '-gbuf', this._vertexUsage) : null;
     // The instance streams on the GPU (batch/batchRing.js): the rows' and the slots' ring buffers, the geometries over
     // them and the versions each ring slot holds.
@@ -1166,6 +1171,27 @@ export class InstancedSpriteBatch {
       this._ringGbufGen[ring] = this._gbufGen;
       this._ringGbufCount[ring] = n;
     }
+  }
+
+  /**
+   * N-719 item 2: commitGbuf for words a drawn root's (pre-render's keyed pack writes a drawn piece root's once, the
+   * roots in draw order, in the GPU queue's spriteGbuf): each of the `count` instances takes its root's, by the row words
+   * this frame's stream holds (ArenaCopy.expandRoots). A frame merged with decorations took them where it was merged;
+   * `words` null: as commitGbuf's.
+   * @param {Float32Array|null} words
+   * @param {number} count
+   */
+  commitGbufByRoot(words, count) {
+    if (this._gbufBuffers === null) return;
+    const n = Math.min(count | 0, this.capacity);
+    if (n <= 0) return;
+    if (words === null || this._gbufMerged) {
+      this.commitGbuf(words, n);
+      return;
+    }
+    this._arena.expandRoots(this._gbufData, this.dataU32, n, words);
+    this._gbufDataMerged = false;
+    this.commitGbuf(this._gbufData, n);
   }
 
   /**
@@ -2252,9 +2278,10 @@ export class InstancedSpriteBatch {
       if (this._decoSrcRows.buffer !== rows.buffer || this._decoSrcRows.byteOffset !== rows.byteOffset) {
         this._decoSrcRows = new Uint32Array(rows.buffer, rows.byteOffset, Math.min(rows.length, src.spriteSlots.length));
       }
-      const words = this.gbuf && src.spriteGbuf instanceof Float32Array && src.spriteGbuf.length >= n * GPU_GBUF_FLOATS
+      // N-719 item 2: pre-render's words are a drawn root's (GPU_GBUF_FLOATS a root, a queue row at most).
+      const words = this.gbuf && src.spriteGbuf instanceof Float32Array && src.spriteGbuf.length >= (q.count | 0) * GPU_GBUF_FLOATS
         ? src.spriteGbuf : null;
-      n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, this.capacity, words, false);
+      n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, this.capacity, words, false, true);
     } else {
       this._dataMerged = false;
       this.decorationsDrawn = 0;
@@ -2356,11 +2383,12 @@ export class InstancedSpriteBatch {
   /**
    * E-203: the gathered decorations merged with a keyed frame's `n` stream rows (`rows`, `slots`: the pack's or
    * pre-render's, left as they are; with `words`, their G-buffer block) into this.data and the slot copy, at most `cap`
-   * instances (decorationStreamMerge.js), and the words into gbufData (commitGbuf takes them there). `packSame`: the
+   * instances (decorationStreamMerge.js), and the words into gbufData (commitGbuf takes them there; `wordsByRoot`, N-719
+   * item 2: `words` a drawn root's, pre-render's). `packSame`: the
    * rows, slots and words are the ones the frame this.data holds merged them from (the keyed pack's compare). A frame
    * whose rows, gather and places are that frame's writes nothing (_mergeKept). Returns the count.
    */
-  _mergeDecorations(q, rows, slots, n, cap, words, packSame) {
+  _mergeDecorations(q, rows, slots, n, cap, words, packSame, wordsByRoot = false) {
     const d = this._decoDraw;
     const room = cap - n;
     const m = d.count < room ? d.count : room > 0 ? room : 0;
@@ -2381,6 +2409,7 @@ export class InstancedSpriteBatch {
         g.entities = this._decoKeyBase;
         g.zIndex = this.keyedStatics.pack.gbufZ;
         g.key = q.key || DECO_NO_OWNER;
+        g.byRoot = wordsByRoot;
         writeMergedGbuf(n, d.gathered, m, places, this.dataU32, g);
         this._gbufDataMerged = true;
       }

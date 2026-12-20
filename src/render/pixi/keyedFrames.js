@@ -180,7 +180,8 @@ export class PixiKeyedFrames {
         if ((packedFlags & (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) === (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) {
           w.entitiesBatch.commitGbufFromStatics(w.visibleEntityCount);
         } else {
-          w.entitiesBatch.commitGbuf((packedFlags & GPU_FLAG_GBUF) !== 0 ? gpu.spriteGbuf : null, w.visibleEntityCount);
+          // N-719 item 2: pre-render wrote a drawn root's words once, the roots in draw order; each instance takes its root's.
+          w.entitiesBatch.commitGbufByRoot((packedFlags & GPU_FLAG_GBUF) !== 0 ? gpu.spriteGbuf : null, w.visibleEntityCount);
         }
       }
       const glowId = Layer.get('lightGlows')?.id;
