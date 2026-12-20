@@ -328,7 +328,6 @@ export class FloorReliefScene extends Scene {
   cameraTo(x, y, zoom) {
     this.viewX = x;
     this.viewY = y;
-    Camera.setFreeTarget(x, y);
     Camera.centerOn(x, y);
     Camera.setZoom(zoom);
   }
@@ -338,7 +337,6 @@ export class FloorReliefScene extends Scene {
     this.swayed += (PAN / 60) * dtRatio;
     const t = (this.swayed + PAN_REACH) % (PAN_REACH * 4); // starts at 0 offset, going right
     const offset = t < PAN_REACH * 2 ? t - PAN_REACH : PAN_REACH * 3 - t;
-    Camera.setFreeTarget(this.viewX + offset, this.viewY);
     Camera.centerOn(this.viewX + offset, this.viewY);
   }
 

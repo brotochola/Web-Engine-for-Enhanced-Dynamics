@@ -168,9 +168,7 @@ export class LiquidFunDemoScene extends WEED.Scene {
     this._createHud();
 
     Camera.setFree(true, { panSpeed: 15, zoomSensitivity: 0.001, maxZoom: 3 });
-    Camera.setFreeTarget(2000, 1200);
     Camera.centerOn(2000, 1200);
-    Camera.zoom = 0.3;
     Camera.setZoom(0.3);
     Camera.setWorldBounds(Infinity, Infinity);
   }

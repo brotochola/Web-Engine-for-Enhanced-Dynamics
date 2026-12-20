@@ -1,7 +1,6 @@
 // PredatorScene.js - Predators vs Prey gameplay scene
 // Demonstrates the new Scene-based architecture for WeedJS
 
-
 // import { Player } from "/demos/predatorScene/gameObjects/player.js";
 import { TallLight } from '/demos/predatorScene/gameObjects/tallLight.js';
 
@@ -197,7 +196,6 @@ export class BichosScene extends WEED.Scene {
 
   create() {
     Camera.setFree(true, { panSpeed: 10 });
-    Camera.setFreeTarget(this.config.worldWidth / 2, this.config.worldHeight / 2);
     Camera.centerOn(this.config.worldWidth / 2, this.config.worldHeight / 2);
     this.spawnGrass(20000);
 

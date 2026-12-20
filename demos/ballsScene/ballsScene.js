@@ -124,7 +124,6 @@ export class BallsScene extends Scene {
     const cx = this.config.worldWidth / 2;
     const cy = this.config.worldHeight / 2;
     Camera.setFree(true, { panSpeed: 10 });
-    Camera.setFreeTarget(cx, cy);
     Camera.centerOn(cx, cy);
 
     console.log('✅ BallsScene: Balls spawned!');
