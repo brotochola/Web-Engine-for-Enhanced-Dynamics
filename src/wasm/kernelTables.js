@@ -327,8 +327,8 @@ export const CHILD_COMPOSE_SLOTS = [
   'list', // i32: the entry's entity
   'kind', // u8: CHILD_BODYLESS (0), CHILD_KINEMATIC, CHILD_OTHER_BODY
   'turn', // f32: the localRotation its cos and sin are of (NaN: none yet)
-  'cos', // f64: cos(turn)
-  'sin', // f64: sin(turn)
+  'cos', // f32: cos(turn)
+  'sin', // f32: sin(turn)
   'queued', // u8 per entity: queued as an orphan since the list was built
   // Transform's.
   'parent', // u16 (u32 with wide ids): the entity followed

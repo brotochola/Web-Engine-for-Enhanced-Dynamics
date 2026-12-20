@@ -115,9 +115,10 @@ export class ChildLinks {
     this.kinematic = 0;
     // Per entity: 1 for a child queued as an orphan since the list was built: neither written nor published.
     this.queued = new Uint8Array(0);
-    // cos and sin of each entry's localRotation, and the value they are of (NaN: not computed yet).
-    this.cos = new Float64Array(0);
-    this.sin = new Float64Array(0);
+    // cos and sin of each entry's localRotation, as floats (the kernel's too), and the value they are of (NaN: not
+    // computed yet).
+    this.cos = new Float32Array(0);
+    this.sin = new Float32Array(0);
     this.turn = new Float32Array(0);
     // The link version the list was built from and its counts (childWalkLayout.js WALK_*): this instance's own, or the
     // childWalk region's (shared: list, kind, turn, cos, sin and queued are that region's, and a list another logic
@@ -172,8 +173,8 @@ export class ChildLinks {
     this.kind = new Uint8Array(0);
     this.up = new Int32Array(0);
     this.queued = new Uint8Array(0);
-    this.cos = new Float64Array(0);
-    this.sin = new Float64Array(0);
+    this.cos = new Float32Array(0);
+    this.sin = new Float32Array(0);
     this.turn = new Float32Array(0);
     this.built = new Int32Array(4);
     this.shared = false;
@@ -204,8 +205,8 @@ export class ChildLinks {
   /**
    * N-711: the list in the childWalk region (childWalkLayout.js childWalkViews, for this many entities), shared with the
    * other logic workers; made again from the links at the next refresh unless the region holds the current version's.
-   * @param {{ built: Int32Array, list: Int32Array, kind: Uint8Array, turn: Float32Array, cos: Float64Array,
-   *   sin: Float64Array, queued: Uint8Array }} region
+   * @param {{ built: Int32Array, list: Int32Array, kind: Uint8Array, turn: Float32Array, cos: Float32Array,
+   *   sin: Float32Array, queued: Uint8Array }} region
    */
   bindWalk(region) {
     if (region.list.length !== this.entityCount) return;
@@ -299,8 +300,8 @@ export class ChildLinks {
       this.list = new Int32Array(n);
       this.kind = new Uint8Array(n);
       this.queued = new Uint8Array(n);
-      this.cos = new Float64Array(n);
-      this.sin = new Float64Array(n);
+      this.cos = new Float32Array(n);
+      this.sin = new Float32Array(n);
       this.turn = new Float32Array(n);
     }
     if (this.drives) this.up = new Int32Array(n);

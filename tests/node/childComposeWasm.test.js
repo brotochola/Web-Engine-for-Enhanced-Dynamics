@@ -172,6 +172,30 @@ test('the kernel poses pairs, fans and chains as the JavaScript walk does, to th
   });
 });
 
+test("the cos and sin kept per entry are floats in both walks: a child turns by its parent's turn and them", async () => {
+  const p = await pair(8, {
+    build(w) {
+      link(w, 4, 0, 10, 0, 0.3);
+      link(w, 5, 1, 10, 0, -2.2);
+    },
+  });
+  turnRoots(p.a, 2, [0, 1]);
+  turnRoots(p.b, 2, [0, 1]);
+  p.js.compose();
+  p.wasm.compose();
+  const f = Math.fround;
+  for (const w of [p.a, p.b]) {
+    for (const [c, r] of [[4, 0], [5, 1]]) {
+      const lc = f(Math.cos(w.localRot[c]));
+      const ls = f(Math.sin(w.localRot[c]));
+      assert.equal(w.rotC[c], f(w.rotC[r] * lc - w.rotS[r] * ls), `rotC[${c}]`);
+      assert.equal(w.rotS[c], f(w.rotS[r] * lc + w.rotC[r] * ls), `rotS[${c}]`);
+    }
+  }
+  assert.equal(p.kernel.region.cos.BYTES_PER_ELEMENT, 4);
+  assert.equal(childWalkBytes(4096) - childWalkBytes(0), 4096 * 18, '18 B an entity: cos, sin, list, turn, kind, queued');
+});
+
 test('a kinematic child gets its height and keeps its pose, as in the JavaScript walk', async () => {
   const p = await pair(16, {
     build(w) {
