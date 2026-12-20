@@ -217,10 +217,10 @@ export class PlanetPhysicsScene extends Scene {
 
   create() {
     spawnTerrainWalls(WORLD, WORLD);
-    Camera.setFree(false);
-    Camera.setZoom(1);
-    // Start where the manager spawns the ship, rolled to its local up, so the
-    // first follow neither crosses a quarter of the planet nor turns 90 degrees.
+    Camera.setZoom(0.9);
+    // The ship's follow (Ship.onSpawned) puts the view on the ship at its first drawn frame, but the manager spawns
+    // the ship a few ticks after the terrain: until then the view waits where it will appear. Rolled to its local up
+    // there, so the ship's roll does not start with a 90 degree turn.
     Camera.setAngle(radialCameraAngle(SHIP_SPAWN_X, SHIP_SPAWN_Y));
     Camera.centerOn(SHIP_SPAWN_X, SHIP_SPAWN_Y);
     this._panel.build();
