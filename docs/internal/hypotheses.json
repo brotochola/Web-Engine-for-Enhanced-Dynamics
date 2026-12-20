@@ -33281,10 +33281,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3022"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "dropped",
       "id": "E-700",
       "area": "logic",
       "title": "Transform's moved and pending byte columns may start 4 bytes off a 16-byte boundary (transformLayout.js linkRegionLayout, Fable's reading, not confirmed), so one block of sixteen in four straddles a cache line in the capture's scan of a still world",
@@ -61358,6 +61360,18 @@
       "text": "Done (branch n717-lane: c2c811d1; merged with main and N-716 in cbfcac42; into main acbfe5a4). The free camera's wheel zoom eases in one place, the drawn camera, about a zoom anchor.\n\nTwo camera words (24, 25) hold the zoom anchor: its offset from the canvas centre in screen px; 0, 0 is the centre. Pre-render reads them live, as a pair under the camera's lock.\n- stepDrawnCamera eases a follow's zoom about the anchor. Each step keeps the world point under the anchor on its pixel. The aim is followed point + R⁻¹(o)(1/targetZoom − 1/zoom), so the followed point is the centre once the zoom is done.\n- The aim depends only on the words and the zoom now, so a frame drawn one capture late aims the same.\n- The free camera only follows its point: one locked write a frame (targetZoom, anchor, follow). A new target or anchor moves the point so that the aim stays. The anchor leaves at the zoom's end.\n- Removed: _zoomFreeTowardPointer and the 75b37efb hand-back. Gone with them: the position and zoom set each frame, the generation bumps, the second ease, and the zoom drawn a capture late.\n- camera.js: −115/+140 lines.\n\nTests:\n- cameraFreeZoom and cameraFreePan pass unchanged.\n- New cameraZoomAnchor.test.js: the anchor holds under 1e-3 px when drawn, unturned and turned; under 1e-2 px through the free camera drawn a capture late (0.0028 px measured).\n- Branch: lint 0, test:node 5313 (0 fail), test:demos 228/228.\n- Merged with main (N-716's free point): camera*.test.js 73/73; lint 0, test:node 5313/5317 (4 skipped), test:demos 228/228.\n\nSeen in motion (headed Chrome, GTX 1650): littleCity, the pointer held at (1024, 180), one notch in, then three quick notches in, then two out. Clips 160 px wide were taken every ~60 ms during each ease, from main (f0f9fa52) and from this branch. In both, the point under the pointer stays on the same feature through every ease, with no step at the end; zoom 1 to 2.25 and back, no page error.",
       "commits": [
         "acbfe5a4"
+      ]
+    },
+    {
+      "id": "R-3022",
+      "date": "2026-12-20",
+      "time": "18:39",
+      "timeFrom": "recorded",
+      "title": "E-700: mark columns aligned to cache lines, the still-world scan unchanged (dropped)",
+      "verdict": "dropped",
+      "text": "Not kept: the mark columns sit off a line, but aligning them buys nothing.\n\nConfirmed: Transform's moved, pending and turned columns start 12 mod 16 at every count, because the link region starts at align8(columns) and moved at +4140+16n:\n- line+44 at 1 024 to 400 000;\n- pending at line+12 at 60 000, line+20 or +36 at 1 000.\nSo one 16-byte load in four of capture_marked_span's scan crosses a cache line (Fable's reading was right). The scan has no scalar head: every load has its column's own alignment.\n\nThe test: a layout with the region and each mark column on a 64-byte line, in logicCaptureMicrobench. The bench now lays the marks where the engine does (bindLinkRegion; 3be1f7a9, merged 290eb24f), taking 40 ms × 7 samples. Node, ABBA, 5 rounds, the PC shared.\n\n| case | base µs | aligned µs | change |\n|---|---|---|---|\n| still world, 60 000 | 6.87 | 6.83 | −0.5 % |\n| still world, 400 000 | 56.08 | 55.39 | −1.2 % |\n| 1 % moving, 60 000 | 25.46 | 25.78 | +1.3 % |\n| 1 % moving, 400 000 | 505.5 | 509.1 | +0.7 % |\n\nThe signs are mixed and within noise. Why: at 60 000 the scan takes about 7 cycles a block of 16 and is not bound by its loads; at 400 000 it streams 1.2 MB from L3, and whole lines come in either way.\n\nThe patch and its test (transformMarksAligned) are kept outside the tree (the lane's scratch folder), not committed.",
+      "commits": [
+        "290eb24f"
       ]
     }
   ],
