@@ -7,12 +7,13 @@
  *
  *   node tests/bench/queuePoseProbe.mjs --scene /tests/bench/stressScenes/parentFollowScene.js \
  *     --scene-export ParentFollowScene --entities 0,1 [--seconds 10] [--warmup-ms 2000] [--query k=v] [--rev <rev>] \
- *     [--overlay <repo path>=<file>] [--channel chromium] [--out file.json]
+ *     [--full-rev] [--overlay <repo path>=<file>] [--channel chromium] [--out file.json]
  *
  * --entities: entity indices; the first is the reference (a parent, the followed one), each other one is reported as
  * its offset from it. --rev: the scene served from a worktree with that revision's src/ (revWorktree.mjs, the working
- * tree's scenes and tools); --overlay copies a file over a path there (an untracked asset). Headed (the workers pace by
- * requestAnimationFrame), audio muted. Holds no lock itself: run it under tests/results/SITTING.lock.
+ * tree's scenes and tools); --full-rev: the whole revision there, its scenes too (an API change); --overlay copies a file
+ * over a path there (an untracked asset). Headed (the workers pace by requestAnimationFrame), its window opened behind
+ * the foreground (benchChromium.mjs), audio muted. Holds no lock itself: run it under tests/results/SITTING.lock.
  *
  * A slot is read whole when pre-render has not begun the frame two after it (renderQueueSync word 2) by the end of the
  * read; a frame main missed is counted, not guessed. The summary, per entity: its screen place ((x - camera) x zoom)
@@ -22,7 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
@@ -42,6 +43,7 @@ function parseCli(argv) {
     else if (arg === '--warmup-ms') opts.warmupMs = Number(next());
     else if (arg === '--query') opts.query.push(next());
     else if (arg === '--rev') opts.rev = next();
+    else if (arg === '--full-rev') opts.fullRev = true;
     else if (arg === '--overlay') opts.overlay.push(next());
     else if (arg === '--channel') opts.channel = next();
     else if (arg === '--out') opts.out = next();
@@ -168,7 +170,7 @@ function summarise(result, entities) {
 
 async function main() {
   const opts = parseCli(process.argv.slice(2));
-  const root = opts.rev ? ensureRevWorktree(opts.rev, { srcOnly: true }).root : repoRoot;
+  const root = opts.rev ? ensureRevWorktree(opts.rev, { srcOnly: !opts.fullRev }).root : repoRoot;
   for (const pair of opts.overlay) {
     const at = pair.indexOf('=');
     const to = path.join(root, pair.slice(0, at));
@@ -179,7 +181,15 @@ async function main() {
   const browser = await chromium.launch({
     headless: false,
     channel: opts.channel === 'chromium' ? undefined : 'chrome',
-    args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-webgpu', '--mute-audio'],
+    // A window behind the foreground still paces at the display's rate.
+    args: [
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-features=CalculateNativeWinOcclusion',
+      '--enable-unsafe-webgpu',
+      '--mute-audio',
+    ],
   });
   const errors = [];
   try {
