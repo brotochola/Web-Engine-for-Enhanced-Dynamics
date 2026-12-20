@@ -22,7 +22,6 @@ const MARKS = {
   'pass-garbage': ['_weedStackEntries', '_weedDepths', '_weedRoot'],
   'draw-garbage': ['_weedPrevGeometry', '_weedPipeCache', '_weedPipeKey'],
   'parallel-links': ['weedLinkAhead', 'weedLinksRunning', 'weedMade', '_weedLinks'],
-  'frame-encoder': ['weedFrame', 'weedUploaded', 'weedReset'],
   'webgpu-pass-garbage': ['weedDescriptor', 'weedBatchEpoch', 'weedEpoch', '_weedFormatIds'],
   'sent-range': ['weedSent'],
 };
@@ -62,12 +61,6 @@ test('each family skipped leaves its own patches out and every other one in', as
     }
     for (const word of KEPT) assert.ok(has(bundle, word), `--skip ${family}: ${word} kept`);
   }
-});
-
-test('the frame encoder without E-485 resets the uniform batch dictionary at each render call of a frame', async () => {
-  const bundle = await built('webgpu-pass-garbage');
-  assert.ok(has(bundle, 'weedUpload()'), 'the frame path uploads what a call added');
-  assert.match(bundle, /weedUpload\(\),this\._bindGroupHash=Object\.create\(null\)/, 'and forgets the call\'s bind groups');
 });
 
 test('every speed family skipped at once still builds, with what the engine needs', async () => {

@@ -199,7 +199,6 @@ import { PixiGpuRecording } from '../render/pixi/gpuRecording.js';
 import { PixiLayerBatches } from '../render/pixi/layerBatches.js';
 import { PixiKeyedFrames } from '../render/pixi/keyedFrames.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
-import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import {
   opaqueCanvasDepth16,
   opaquePassOn,
@@ -344,9 +343,6 @@ class PixiRenderer extends AbstractWorker {
     // _pacedTick marks a tick that submitted nothing, which publishes no stats.
     this._framePacer = new GpuFramePacer();
     this._pacedTick = false;
-    // E-464b. WebGPU: a frame's render calls record into one command encoder, submitted once at its end (bound with the
-    // renderer; unbound, on WebGL, a no-op).
-    this._frameEncoder = new FrameEncoder();
     // W9d. With packGpuSprites 'pixi' and no pose interpolation, the entity batch's rows live in the
     // render-queue memory (the view below) and gpuPack.wasm packs them, on Pixi's own scratch.
     this._pixiGpuPack = null;
@@ -877,9 +873,8 @@ class PixiRenderer extends AbstractWorker {
    */
   setupWebGLHooks() {
     if (this._useWebGpu) {
-      // E-97b. Pixi's WebGPU renderer owns the device; the frame's encoder (E-464b) wraps its queue.
+      // E-97b. Pixi's WebGPU renderer owns the device; nothing else here hooks it.
       this._framePacer.bindDevice(this.pixiApp.renderer?.gpu?.device);
-      this._frameEncoder.bind(this.pixiApp.renderer);
       return;
     }
     this.setupDrawCallMonitoring();
@@ -2381,9 +2376,6 @@ class PixiRenderer extends AbstractWorker {
     this._gpuShadowLightsThisFrame = 0;
     this._lightComputedThisFrame = 0;
 
-    // E-464b: the frame's render calls into one encoder, submitted after the present (before the pacer's mark) or, when
-    // the frame throws, in the finally.
-    this._frameEncoder.beginFrame();
     try {
       // LW-7: the light's work that needs no queue frame (the maps from the light slot, the lights' data), before one is
       // taken; the slot goes back as soon as it is read (the finally below gives back one a throw left held).
@@ -2451,12 +2443,10 @@ class PixiRenderer extends AbstractWorker {
       }
       this.applyLayerVisibility();
       this.presentStage();
-      this._frameEncoder.endFrame();
       // DX-GPUDECALS: the margin's next page, made after the present so no frame waits on it.
       if (this.decalsEnabled) this.decalPages.afterPresent();
       if (paced) this._framePacer.submitted();
     } finally {
-      this._frameEncoder.endFrame();
       this._giveLightSlotBack();
       this.releaseRenderQueueIfHeld();
     }

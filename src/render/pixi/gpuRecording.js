@@ -280,7 +280,7 @@ export class PixiGpuRecording {
 
   /**
    * DX-ONEPATH: `count` pose records of a by-row keyed batch into its pose buffer on WebGPU (four blocks of `block` floats):
-   * staticsScatterGpu.js scatterPosesGpu, a compute pass in the frame's encoder ahead of the passes that read the poses.
+   * staticsScatterGpu.js scatterPosesGpu, a compute pass submitted before the frame's render.
    */
   scatterPosesGpu(source, records, count, block) {
     const renderer = this.worker.pixiApp?.renderer;
@@ -289,7 +289,7 @@ export class PixiGpuRecording {
     if (this._scatterGpu === null || this._scatterGpu.device !== device) {
       this._scatterGpu = createStaticsScatterGpu(device);
     }
-    scatterPosesGpu(this._scatterGpu, renderer.buffer.getGPUBuffer(source), records, count, block, this.worker._frameEncoder);
+    scatterPosesGpu(this._scatterGpu, renderer.buffer.getGPUBuffer(source), records, count, block);
   }
 
   /**
@@ -307,8 +307,7 @@ export class PixiGpuRecording {
 
   /**
    * E-187: `count` updates and `texCount` texture updates of a keyed batch's statics into its storage buffer on WebGPU
-   * (staticsScatterGpu.js: a compute pass in the frame's encoder, E-464b, ahead of the passes that read them), the
-   * pipelines made on the first call.
+   * (staticsScatterGpu.js: a compute pass, submitted before the frame's render), the pipelines made on the first call.
    */
   scatterStaticsGpu(source, updates, count, texUpdates = null, texCount = 0, tintUpdates = null, tintCount = 0) {
     const renderer = this.worker.pixiApp?.renderer;
@@ -318,8 +317,7 @@ export class PixiGpuRecording {
       this._scatterGpu = createStaticsScatterGpu(device);
     }
     scatterStaticsGpu(
-      this._scatterGpu, renderer.buffer.getGPUBuffer(source), updates, count, texUpdates, texCount, this.worker._frameEncoder,
-      tintUpdates, tintCount,
+      this._scatterGpu, renderer.buffer.getGPUBuffer(source), updates, count, texUpdates, texCount, tintUpdates, tintCount,
     );
   }
 
