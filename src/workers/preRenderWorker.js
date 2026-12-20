@@ -126,6 +126,7 @@ import {
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
 const PERSIST_REST = 60;
+
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
 // at run time. See HOW_WE_MEASURE, "Imports in hot code".
