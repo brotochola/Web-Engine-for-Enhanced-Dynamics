@@ -27,6 +27,7 @@ sprite is, and compound bodies keep their settings.
   - The getters (`x`, `y`, the edges and centre) and the screen helpers (`worldToScreen`, `screenToWorld`,
     `isOnScreen`, `getViewportBounds`) read the camera on the screen, on every thread.
   - A position set (`x`, `y`, `centerOn`, `setPosition`) ends a follow; `setZoom` keeps the centre and the follow.
+  - A follow of an entity ends when the entity despawns, the view staying where it is drawn.
 - **Each frame is drawn from one logic frame, whole** (N-701). Pre-render draws the logic frame of the vsync before:
   every pose, every child and the camera from the same tick, so a camera following an entity without a body and the
   entity hold still against each other. An input reaches the screen as fast as before (Predator 35.6 → 35.3 ms,
