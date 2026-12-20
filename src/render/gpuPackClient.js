@@ -240,6 +240,8 @@ export function keyedSunTableSizes(byId, proxy, counts) {
  */
 /** The doubles of the results past their first 16 bytes (`params`): the opaque rows' cover, the G-buffer words' block. */
 const PARAMS_DOUBLES = 16;
+/** E-690: the most slices the opaque rows' cover is worked out in (gpuPack.c OPAQUE_COVER_SLICES: a double each in `params`). */
+export const OPAQUE_COVER_SLICES = PARAMS_DOUBLES;
 
 export async function bindGpuPack(memory, layout) {
   const k = await loadWasmKernel('gpuPack', engineWasmUrl, memory, [
@@ -250,6 +252,7 @@ export async function bindGpuPack(memory, layout) {
     'pose_block_diff', 'pose_block_take',
     'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
     'pack_sprites_keyed_rows_gbuf_statics_all',
+    'opaque_keyed_cover',
   ]);
   return {
     buffer: memory.buffer,
@@ -265,6 +268,8 @@ export async function bindGpuPack(memory, layout) {
     spritesKeyedRowsAll: k.pack_sprites_keyed_rows_all,
     spritesKeyedRowsGbufAll: k.pack_sprites_keyed_rows_gbuf_all,
     spritesKeyedRowsGbufStaticsAll: k.pack_sprites_keyed_rows_gbuf_statics_all,
+    // E-690: the opaque rows' cover alone, some slices of it (a frame whose rows the pass holds).
+    opaqueKeyedCover: k.opaque_keyed_cover,
     // E-479: the opaque pass's rows of a by-row keyed frame.
     opaqueKeyedRows: k.opaque_keyed_rows,
     // E-569: the same as WebGPU draws them, a draw slot a row.
@@ -313,9 +318,11 @@ export async function bindGpuPack(memory, layout) {
 /**
  * E-479: the opaque pass's rows of a by-row keyed frame of `n` draw slots just packed (`rows` and `slots`, the views
  * packKeyedRowsByRowWasm wrote): the slots whose packed alpha is 255 and whose frame has none of `mask` in `texels`,
- * nearest first, three floats each into `out` (the queue row, the statics key, the slot), and, with `cover`, their cover
- * (opaquePass.js opaquePassPays) in cover[0]. `tables` is room in the memory for the two frame tables, copied there each call: `area`
- * (a float a frame), then `texels` (a byte). -1, nothing written, when a view is outside the memory or a table does not fit.
+ * nearest first, three floats each into `out` (the queue row, the statics key, the slot). E-690: with `parts`, the slices
+ * [first, first + count) of their cover (opaquePass.js opaquePassPays) into it, a double a slice (its length the slices,
+ * 1 to OPAQUE_COVER_SLICES: gpuPack.c opaque_walk); they add up to the whole cover. `tables` is room in the memory for the
+ * two frame tables, copied there each call: `area` (a float a frame), then `texels` (a byte). -1, nothing written, when a
+ * view is outside the memory or a table or the slices do not fit.
  * @param {object} b bindGpuPack's
  * @param {object} q the queue
  * @param {Float32Array} rows
@@ -326,29 +333,76 @@ export async function bindGpuPack(memory, layout) {
  * @param {number} mask
  * @param {Float32Array} tables
  * @param {Float32Array} out
- * @param {Float64Array|null} cover null: not worked out
+ * @param {Float64Array|null} [parts] null: no cover worked out
+ * @param {number} [first]
+ * @param {number} [count]
  * @returns {number} the rows written, or -1
  */
-export function opaqueKeyedRowsWasm(b, q, rows, slots, n, texels, area, mask, tables, out, cover) {
+export function opaqueKeyedRowsWasm(b, q, rows, slots, n, texels, area, mask, tables, out, parts = null, first = 0, count = 0) {
   if (rows.buffer !== b.buffer || slots.buffer !== b.buffer || out.buffer !== b.buffer || tables.buffer !== b.buffer) return -1;
   const areas = area.length;
   const frames = texels.length;
   if (rows.length < n || slots.length < n || out.length < n * 3 || (areas + ((frames + 3) >> 2)) > tables.length) return -1;
+  if (!coverSlicesFit(parts, first, count)) return -1;
   const table = tableFor(b, q);
   if (table < 0) return -1;
   const texelsByte = opaqueTables(b, tables, area, texels);
   const m = b.opaqueKeyedRows(table, rows.byteOffset, slots.byteOffset, n, texelsByte, frames, tables.byteOffset, areas,
-    mask, out.byteOffset, cover !== null ? b.paramsByte : 0);
-  if (cover !== null) cover[0] = b.params[0];
+    mask, out.byteOffset, b.paramsByte, parts !== null ? parts.length : 1, first, parts !== null ? count : 0);
+  if (parts !== null) takeCoverSlices(b, parts, first, count);
   return m;
+}
+
+/**
+ * E-690: the slices [first, first + count) of the opaque rows' cover alone, into `parts` as opaqueKeyedRowsWasm and
+ * opaqueKeyedSlotsWasm work them out over the same `n` row words (`rows`), the same doubles: for a frame whose rows the
+ * pass holds already. `tables` as there. The slices worked out, or -1 (none) when a view is outside the memory or a table
+ * or the slices do not fit.
+ * @param {object} b bindGpuPack's
+ * @param {object} q the queue
+ * @param {Float32Array} rows
+ * @param {number} n
+ * @param {Uint8Array} texels
+ * @param {Float32Array} area
+ * @param {number} mask
+ * @param {Float32Array} tables
+ * @param {Float64Array} parts
+ * @param {number} first
+ * @param {number} count
+ * @returns {number}
+ */
+export function opaqueKeyedCoverWasm(b, q, rows, n, texels, area, mask, tables, parts, first, count) {
+  if (rows.buffer !== b.buffer || tables.buffer !== b.buffer || rows.length < n || parts === null) return -1;
+  const areas = area.length;
+  const frames = texels.length;
+  if ((areas + ((frames + 3) >> 2)) > tables.length || !coverSlicesFit(parts, first, count)) return -1;
+  const table = tableFor(b, q);
+  if (table < 0) return -1;
+  const texelsByte = opaqueTables(b, tables, area, texels);
+  b.opaqueKeyedCover(table, rows.byteOffset, n, texelsByte, frames, tables.byteOffset, areas, mask, b.paramsByte,
+    parts.length, first, count);
+  takeCoverSlices(b, parts, first, count);
+  return count;
+}
+
+/** E-690: whether `parts` (null: none) has room for the slices [first, first + count), and `params` for their doubles. */
+function coverSlicesFit(parts, first, count) {
+  if (parts === null) return true;
+  return parts.length >= 1 && parts.length <= OPAQUE_COVER_SLICES && first >= 0 && count >= 0 && first + count <= parts.length;
+}
+
+/** E-690: the slices the kernel wrote into `params` taken into `parts` from `first`. */
+function takeCoverSlices(b, parts, first, count) {
+  const params = b.params;
+  for (let c = 0; c < count; c++) parts[first + c] = params[c];
 }
 
 /**
  * E-569: the opaque pass's rows of a keyed frame of `n` draw slots just packed (packKeyedRowsByRowWasm, as WebGPU draws
  * them): the slots opaqueKeyedRowsWasm takes, nearest first, each slot as a float into `out` (the vertex shader reads its
- * row word and key from the batch's streams, the pose at that row), and with `cover` their cover in cover[0]. `rows`, the
- * frame's row words (DX-GPUANIM phase 6: its slots its instances), name each slot's queue row. `tables` as there. -1,
- * nothing written, when a view is outside the memory or a table does not fit.
+ * row word and key from the batch's streams, the pose at that row), and with `parts` the slices [first, first + count) of
+ * their cover, as there. `rows`, the frame's row words (DX-GPUANIM phase 6: its slots its instances), name each slot's
+ * queue row. `tables` as there. -1, nothing written, when a view is outside the memory or a table or the slices do not fit.
  * @param {object} b bindGpuPack's
  * @param {object} q the queue
  * @param {Float32Array} rows
@@ -358,22 +412,36 @@ export function opaqueKeyedRowsWasm(b, q, rows, slots, n, texels, area, mask, ta
  * @param {number} mask
  * @param {Float32Array} tables
  * @param {Float32Array} out
- * @param {Float64Array|null} cover null: not worked out
+ * @param {Float64Array|null} [parts] null: no cover worked out
+ * @param {number} [first]
+ * @param {number} [count]
  * @returns {number} the rows written, or -1
  */
-export function opaqueKeyedSlotsWasm(b, q, rows, n, texels, area, mask, tables, out, cover) {
+export function opaqueKeyedSlotsWasm(b, q, rows, n, texels, area, mask, tables, out, parts = null, first = 0, count = 0) {
   if (!b.opaqueKeyedSlots || out.buffer !== b.buffer || tables.buffer !== b.buffer) return -1;
   const areas = area.length;
   const frames = texels.length;
-  if (out.length < n || (areas + ((frames + 3) >> 2)) > tables.length) return -1;
+  if (out.length < n || (areas + ((frames + 3) >> 2)) > tables.length || !coverSlicesFit(parts, first, count)) return -1;
   if (rows.buffer !== b.buffer || rows.length < n) return -1;
   const table = tableFor(b, q);
   if (table < 0) return -1;
   const texelsByte = opaqueTables(b, tables, area, texels);
   const m = b.opaqueKeyedSlots(table, rows.byteOffset, n, texelsByte, frames, tables.byteOffset, areas, mask, out.byteOffset,
-    cover !== null ? b.paramsByte : 0);
-  if (cover !== null) cover[0] = b.params[0];
+    b.paramsByte, parts !== null ? parts.length : 1, first, parts !== null ? count : 0);
+  if (parts !== null) takeCoverSlices(b, parts, first, count);
   return m;
+}
+
+/**
+ * N-719: the floats the opaque rows' frame tables take for an atlas of `frames` textureIds (opaqueKeyedRowsWasm's
+ * `tables`: a float a frame, then a byte a frame in whole floats), one frame at least (an atlas of none has a white
+ * slot: instancedSpriteBatch.js buildTextureLut).
+ * @param {number} frames
+ * @returns {number}
+ */
+export function opaqueTablesFloats(frames) {
+  const n = Math.max(1, frames | 0);
+  return n + ((n + 3) >> 2);
 }
 
 /** The opaque rows' frame tables copied into `tables` (the frames' solid texels, then their texels a byte): the texels' byte. */
@@ -615,7 +683,9 @@ export function packKeyedRowsByRowWasm(b, q, ctx, rows, slots, keyed, capacity) 
  * words, no results' words (`keyed.heldByte`, `heldTexByte`, `extraByte` and `recordLimit` unread), every row marked
  * (the emit marks the changes since the frame Pixi last drew keyed) and every row without a key listed, its updates and
  * texture updates with room for `capacity` of each. `keyed.streamChanged` and `keyed.gbufChanged` say nothing here
- * (true): the destination is a queue buffer, which held another frame's. The rest as packKeyedRowsByRowWasm.
+ * (true): the destination is a queue buffer, which held another frame's. N-719 item 2: the G-buffer words (with bands;
+ * without, they ride in the statics) go once a drawn piece root, whatever its layers, the roots in draw order, so
+ * `keyed.gbufOut` holds GPU_GBUF_FLOATS a row scanned, not an instance. The rest as packKeyedRowsByRowWasm.
  * @returns {number} the instances written, or -1 when this call is not one the kernel packs
  */
 export function packKeyedAllByRowWasm(b, q, ctx, rows, slots, keyed, capacity) {
@@ -660,7 +730,8 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   if (indexByte < 0) return -1;
   const depthDenom = ctx.depthDenom || 1;
   const invDepthDenom = 1 / (depthDenom > 0 ? depthDenom : 1);
-  // E-387: the slots' G-buffer words too where the caller hands their columns (the kernel packs min(count, capacity)).
+  // E-387: the slots' G-buffer words too where the caller hands their columns (the kernel packs min(count, capacity):
+  // N-719 item 2, the _all forms a drawn root's words, a root at most a row scanned).
   const gbufByte = keyedGbufByte(b, keyed, packed);
   const texByte = keyed.texUpdatesByte > 0 ? keyed.texUpdatesByte : 0;
   // E-455 step 3: with keyed.gbufStatics and no bands, the words ride in the slots' statics (every gbuf form writes them

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GlProgram, TextureSource } from '../../src/vendor/pixi.min.js';
-import { InstancedSpriteBatch, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { InstancedSpriteBatch, SPLIT_SHARED_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { applyMipmapBias, mipmapBiasSource } from '../../src/render/mipmapBias.js';
 import { applyPixelSnap } from '../../src/render/pixelSnap.js';
 import { bindGpuPack } from '../../src/render/gpuPackClient.js';
@@ -62,7 +62,7 @@ async function keyedOptions(capacity) {
     shadowByte: -1,
     texUpdatesByte: alloc(Uint32Array, capacity * 2).byteOffset,
   };
-  const data = alloc(Float32Array, capacity * (SPLIT_POSE_FLOATS + POSE_STATIC_FLOATS));
+  const data = alloc(Float32Array, capacity * SPLIT_SHARED_FLOATS);
   const tableByte = alloc(Uint32Array, 32 * 4).byteOffset;
   const indexByte = alloc(Uint32Array, capacity).byteOffset;
   const resultsByte = alloc(Uint32Array, 40).byteOffset;

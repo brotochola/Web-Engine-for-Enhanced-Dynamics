@@ -342,7 +342,7 @@ for (const webgpu of [false, true]) {
       lighting._renderUnshaded();
       const container = blood.gpu.unshaded.container;
       assert.deepEqual(drawn.filter((d) => d.target === lighting.unshadedRT), [], 'no unshaded sprite: nothing into the target');
-      assert.equal(lighting.unshadedShown, false, 'nor its composite');
+      assert.equal(composite.visible, false, 'nor its composite');
       assert.equal(host.visible, true);
       assert.deepEqual(host.children, [container], 'the layer with live unshaded particles');
       px._placeWorldCamera(px._entitiesRoot, 2, 10, 20, 0);
@@ -376,7 +376,7 @@ for (const webgpu of [false, true]) {
       lighting._renderUnshaded();
       assert.equal(drawn.at(-1).target, lighting.unshadedRT);
       assert.equal(drawn.at(-1).container, sprites, 'the sprites\' pass, no particle');
-      assert.equal(lighting.unshadedShown, true);
+      assert.equal(composite.visible, true);
       assert.equal(host.visible, true);
       px.assets.atlas = atlas;
       batch.unshadedOn = false;

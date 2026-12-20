@@ -1109,7 +1109,6 @@ export class DecalPages {
       this._finishRead(job);
       return;
     }
-    // Its own submit, frames or not (E-464b: with a frame open, the frame's commands are submitted first).
     device.queue.submit([encoder.finish()]);
     this._reads.push(job);
     for (let p = 0; p < job.buffers.length; p++) {

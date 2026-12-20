@@ -282,14 +282,14 @@ function staticsLimitText(config, limits) {
 
 /**
  * E-177, E-188, E-194: the rows the keyed statics table needs: a key for each entity, decoration slot and LiquidFun
- * particle, then one slot for each sprite instance of the queue (a row without a key; E-678: maxSprites, the queue's rows
- * and the piece characters' layers, sceneSharedBuffers.js resolveMaxSpriteInstances); DX-ONEPATH step 2: and of
+ * particle, then one slot for each row of the entities' queue (a row without a key: `queueRows`, N-713: its rows, not its
+ * sprite instances: a piece character's layers share its row's key, gpuPack.c pack_keyed); DX-ONEPATH step 2: and of
  * each custom sprite layer's queue (`layerRows`, their rows together).
- * @param {{ entities: number, decorations?: number, liquidFun?: number, maxSprites: number, layerRows?: number }} parts
+ * @param {{ entities: number, decorations?: number, liquidFun?: number, queueRows: number, layerRows?: number }} parts
  * @returns {number}
  */
 export function keyedStaticsNeed(parts) {
-  return (parts.entities | 0) + (parts.decorations | 0) + (parts.liquidFun | 0) + (parts.maxSprites | 0)
+  return (parts.entities | 0) + (parts.decorations | 0) + (parts.liquidFun | 0) + (parts.queueRows | 0)
     + (parts.layerRows | 0);
 }
 
@@ -297,7 +297,7 @@ export function keyedStaticsNeed(parts) {
  * The load error for a scene whose keyed statics table does not fit the GPU (no frame goes split for it), or null: what
  * it needs (each part), what the GPU holds, and what to lower.
  * @param {object} config the scene's config
- * @param {{ entities: number, decorations?: number, liquidFun?: number, maxSprites: number }} parts
+ * @param {{ entities: number, decorations?: number, liquidFun?: number, queueRows: number, layerRows?: number }} parts
  * @param {object|null} [limits] the GPU's limits (gpuLimits.js)
  * @returns {string|null}
  */
@@ -307,7 +307,7 @@ export function keyedStaticsError(config, parts, limits = null) {
   if (need <= max) return null;
   const list = [
     [parts.entities, 'entities'], [parts.decorations, 'decoration slots'], [parts.liquidFun, 'LiquidFun particles'],
-    [parts.maxSprites, "sprite instances (renderer.maxVisibleRenderables and the piece characters' layers)"],
+    [parts.queueRows, 'queue rows (renderer.maxVisibleRenderables)'],
     [parts.layerRows, "custom layers' rows (their maxItems)"],
   ].filter(([n]) => (n | 0) > 0).map(([n, what]) => `${spaced(n)} ${what}`).join(' + ');
   return `WeedJS: the scene's sprites need ${spaced(need)} rows in the keyed statics table (${list}), but ${staticsLimitText(config, limits)} holds `

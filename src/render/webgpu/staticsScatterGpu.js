@@ -3,8 +3,7 @@
 // texture updates (KEYED_TEX_WORDS: a key's row, then its words 4 and 6, DX-GPUANIM phase 4's animation record or the
 // depth term and the texture's float bits); the indexed sprite program reads the buffer as array<vec4<u32>>, three a key
 // (spriteIndexed.js spriteIndexedWgsl). WebGL draws the updates into its statics texture (staticsScatterGl.js); here two
-// compute dispatches write them, the rows first and then the words 4 and 6 (S1.x and S1.z), in one pass submitted at once, so it lands before the frame's render submit, or
-// recorded into the frame's one encoder (E-464b) ahead of the passes that read the statics. A key's
+// compute dispatches write them, the rows first and then the words 4 and 6 (S1.x and S1.z), in one pass submitted at once, so it lands before the frame's render submit. A key's
 // updates in one frame carry the same statics (a key has one statics row on the GPU), so the dispatch's order among
 // them does not matter.
 //
@@ -16,12 +15,8 @@
 // (scatterPosesGpu): a record's POSE_BLOCKS vec4<u32>, one a block.
 // N-521: the tint updates (KEYED_TINT_WORDS: a key's row, then its packed tint word, S1.y) by a third dispatch in the
 // statics' pass, after the other two.
-// DX-GPUDECO: a scatter writes its updates and parameters into a staging set (buffers and bind groups) no scatter of the
-// frame's open submit has used: the frame's next one takes the next set, from the first again after each submit. With
-// one set, a frame's second scatter (the decorations' statics, then the entities' pack's; another layer's batch) wrote
-// over what the first one's pass reads, which submits the frame first (frameEncoder.js): Buenos Aires on WebGPU drew 3
-// submits a frame, 2 without decorations' statics. The sets live as long as the state: as many as a frame's scatters
-// between two submits, each the size of the largest it took.
+// Each scatter writes its updates and parameters into its staging set (buffers and bind groups) and submits its pass at
+// once: the next scatter's writes land after it.
 
 import {
   GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
@@ -105,7 +100,7 @@ const USAGE = {
 };
 
 /**
- * The scatter's pipelines on `device`, and its staging sets, made as a frame first needs them.
+ * The scatter's pipelines and staging sets on `device`, the update buffers grown on demand.
  * @param {GPUDevice} device
  */
 export function createStaticsScatterGpu(device) {
@@ -122,13 +117,9 @@ export function createStaticsScatterGpu(device) {
     tint: pipeline(TINT_WGSL, 'weed-statics-scatter-tint'),
     // DX-ONEPATH: the pose scatter's pipeline.
     poses: pipeline(POSES_WGSL, 'weed-poses-scatter'),
-    /** The statics scatter's staging sets (staticsStaging), and the pose scatter's (posesStaging). */
-    staticsSets: [],
-    posesSets: [],
-    /** The frame window (frameEncoder.js) the sets taken so far belong to, and how many of each were taken in it. */
-    window: -1,
-    staticsTaken: 0,
-    posesTaken: 0,
+    /** The statics scatter's staging set (staticsStaging), and the pose scatter's (posesStaging). */
+    staticsSet: staticsStaging(device),
+    posesSet: posesStaging(device),
     count: new Uint32Array(4),
     submit: [null],
   };
@@ -151,8 +142,6 @@ function staticsStaging(device) {
     texGroup: null,
     tintGroup: null,
     groupStatics: null,
-    // E-464b: what the pass reads and writes, for a frame's encoder (scatterStaticsGpu's `frame`).
-    uses: [null, null, null, null, null, null, null],
   };
 }
 
@@ -163,30 +152,7 @@ function posesStaging(device) {
     poseRecords: null,
     poseGroup: null,
     groupPoses: null,
-    poseUses: [null, null, null],
   };
-}
-
-/**
- * The staging set a scatter writes: with a frame open, one no scatter of its open submit has taken (the first again
- * once the frame has submitted since the last); else the first, whose last scatter was submitted when it was made.
- * @param {ReturnType<typeof createStaticsScatterGpu>} state
- * @param {{ active: boolean, window: number }|null} frame
- * @param {boolean} poses
- */
-function takeStaging(state, frame, poses) {
-  let k = 0;
-  if (frame !== null && frame.active) {
-    if (state.window !== frame.window) {
-      state.window = frame.window;
-      state.staticsTaken = 0;
-      state.posesTaken = 0;
-    }
-    k = poses ? state.posesTaken++ : state.staticsTaken++;
-  }
-  const sets = poses ? state.posesSets : state.staticsSets;
-  while (sets.length <= k) sets.push(poses ? posesStaging(state.device) : staticsStaging(state.device));
-  return sets[k];
 }
 
 /** `current` when it holds `bytes`, else a new buffer that does (the old one destroyed). */
@@ -200,22 +166,20 @@ function grow(device, current, bytes, label) {
 
 /**
  * DX-ONEPATH: `count` pose records (gpuPack.c keyed_pose_diff's, GPU_KEYED_POSE_RECORD_WORDS u32 each) into `poses` (a
- * GPUBuffer of POSE_BLOCKS blocks of `block` floats: a by-row keyed batch's pose buffer), submitted now, or recorded into the
- * open frame's encoder (E-464b) where the frame's passes that read the poses follow it. A quad is listed once a frame,
- * so the dispatch's order among the records does not matter.
+ * GPUBuffer of POSE_BLOCKS blocks of `block` floats: a by-row keyed batch's pose buffer), submitted now. A quad is listed
+ * once a frame, so the dispatch's order among the records does not matter.
  * @param {ReturnType<typeof createStaticsScatterGpu>} state
  * @param {GPUBuffer} poses
  * @param {Uint32Array} records
  * @param {number} count
  * @param {number} block
- * @param {{ active: boolean, window: number, encoderFor(resources: GPUBuffer[]): GPUCommandEncoder|null }|null} [frame]
  */
-export function scatterPosesGpu(state, poses, records, count, block, frame = null) {
+export function scatterPosesGpu(state, poses, records, count, block) {
   const n = count > 0 ? count | 0 : 0;
   if (n === 0) return;
   const { device } = state;
   const queue = device.queue;
-  const set = takeStaging(state, frame, true);
+  const set = state.posesSet;
   const records0 = set.poseRecords;
   set.poseRecords = grow(device, records0, n * GPU_KEYED_POSE_RECORD_WORDS * 4, 'weed-poses-records');
   if (set.groupPoses !== poses || set.poseRecords !== records0) {
@@ -236,21 +200,12 @@ export function scatterPosesGpu(state, poses, records, count, block, frame = nul
   c[2] = 0;
   c[3] = 0;
   queue.writeBuffer(set.poseParams, 0, c.buffer, 0, 16);
-  let shared = null;
-  if (frame !== null) {
-    const uses = set.poseUses;
-    uses[0] = poses;
-    uses[1] = set.poseRecords;
-    uses[2] = set.poseParams;
-    shared = frame.encoderFor(uses);
-  }
-  const encoder = shared !== null ? shared : device.createCommandEncoder({ label: 'weed-poses-scatter' });
+  const encoder = device.createCommandEncoder({ label: 'weed-poses-scatter' });
   const pass = encoder.beginComputePass({ label: 'weed-poses-scatter' });
   pass.setPipeline(state.poses);
   pass.setBindGroup(0, set.poseGroup);
   pass.dispatchWorkgroups(Math.ceil(n / WORKGROUP));
   pass.end();
-  if (shared !== null) return;
   state.submit[0] = encoder.finish();
   queue.submit(state.submit);
   state.submit[0] = null;
@@ -258,27 +213,26 @@ export function scatterPosesGpu(state, poses, records, count, block, frame = nul
 
 /**
  * `count` full updates (GPU_KEYED_ROW_WORDS u32 each), `texCount` texture updates (GPU_KEYED_TEX_WORDS u32 each)
- * and N-521's `tintCount` tint updates (GPU_KEYED_TINT_WORDS u32 each) into `statics` (a GPUBuffer of three vec4<u32> a key), submitted now, or recorded into the open frame's encoder
- * (E-464b, frameEncoder.js) where the frame's passes that read the statics follow it.
+ * and N-521's `tintCount` tint updates (GPU_KEYED_TINT_WORDS u32 each) into `statics` (a GPUBuffer of three vec4<u32> a
+ * key), submitted now.
  * @param {ReturnType<typeof createStaticsScatterGpu>} state
  * @param {GPUBuffer} statics
  * @param {Uint32Array} updates
  * @param {number} count
  * @param {Uint32Array|null} texUpdates
  * @param {number} texCount
- * @param {{ active: boolean, window: number, encoderFor(resources: GPUBuffer[]): GPUCommandEncoder|null }|null} [frame]
  * @param {Uint32Array|null} [tintUpdates]
  * @param {number} [tintCount]
  */
-export function scatterStaticsGpu(state, statics, updates, count, texUpdates = null, texCount = 0, frame = null,
-  tintUpdates = null, tintCount = 0) {
+export function scatterStaticsGpu(state, statics, updates, count, texUpdates = null, texCount = 0, tintUpdates = null,
+  tintCount = 0) {
   const n = count > 0 ? count | 0 : 0;
   const nt = texUpdates !== null && texCount > 0 ? texCount | 0 : 0;
   const nw = tintUpdates !== null && tintCount > 0 ? tintCount | 0 : 0;
   if (n === 0 && nt === 0 && nw === 0) return;
   const { device } = state;
   const queue = device.queue;
-  const set = takeStaging(state, frame, false);
+  const set = state.staticsSet;
   const rows = grow(device, set.rowUpdates, Math.max(n, 1) * GPU_KEYED_ROW_WORDS * 4, 'weed-statics-updates');
   const tex = grow(device, set.texUpdates, Math.max(nt, 1) * GPU_KEYED_TEX_WORDS * 4, 'weed-statics-tex-updates');
   const tint = grow(device, set.tintUpdates, Math.max(nw, 1) * GPU_KEYED_TINT_WORDS * 4, 'weed-statics-tint-updates');
@@ -328,19 +282,7 @@ export function scatterStaticsGpu(state, statics, updates, count, texUpdates = n
     c[0] = nw;
     queue.writeBuffer(set.tintParams, 0, c.buffer, 0, 16);
   }
-  let shared = null;
-  if (frame !== null) {
-    const uses = set.uses;
-    uses[0] = statics;
-    uses[1] = set.rowUpdates;
-    uses[2] = set.rowParams;
-    uses[3] = set.texUpdates;
-    uses[4] = set.texParams;
-    uses[5] = set.tintUpdates;
-    uses[6] = set.tintParams;
-    shared = frame.encoderFor(uses);
-  }
-  const encoder = shared !== null ? shared : device.createCommandEncoder({ label: 'weed-statics-scatter' });
+  const encoder = device.createCommandEncoder({ label: 'weed-statics-scatter' });
   const pass = encoder.beginComputePass({ label: 'weed-statics-scatter' });
   if (n > 0) {
     pass.setPipeline(state.rows);
@@ -358,7 +300,6 @@ export function scatterStaticsGpu(state, statics, updates, count, texUpdates = n
     pass.dispatchWorkgroups(Math.ceil(nw / WORKGROUP));
   }
   pass.end();
-  if (shared !== null) return;
   state.submit[0] = encoder.finish();
   queue.submit(state.submit);
   state.submit[0] = null;

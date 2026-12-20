@@ -82,3 +82,63 @@ export function buildOpaqueKeyedSlots(rows, n, alpha, texture, scaleX, scaleY, t
   cover[0] = sum;
   return m;
 }
+
+/**
+ * E-690: the opaque rows' cover by slices as gpuPack.c opaque_walk works it out, `parts.length` slices of `n` draw slots
+ * (row words `rows`, the slots buildOpaqueKeyedRows takes): slice j the blocks of four slots [j * B / slices,
+ * (j + 1) * B / slices) from the top (B = n >> 2), the last one also the n % 4 slots under them; each block's slots'
+ * products in float32 (|area * scaleX * scaleY|, 0 for a texture past the area table) summed from the nearest in float32,
+ * the blocks' sums and the last slots' products added in double, a slice's into parts[j]. Returns the cover the kernels
+ * summed whole until E-690: the same sums in one double, from the top.
+ * @param {Uint32Array} rows
+ * @param {number} n
+ * @param {Float32Array} alpha
+ * @param {Uint32Array} texture
+ * @param {Float32Array} scaleX
+ * @param {Float32Array} scaleY
+ * @param {Uint8Array} texels
+ * @param {Float32Array} area
+ * @param {Float64Array} parts
+ * @returns {number}
+ */
+export function opaqueCoverSlices(rows, n, alpha, texture, scaleX, scaleY, texels, area, parts) {
+  const f = Math.fround;
+  const slices = parts.length;
+  const blocks = n >> 2;
+  const frames = texels.length;
+  const areas = area.length;
+  // Slot k's product, or null where the opaque pass leaves it out.
+  const product = (k) => {
+    if (rows[k] >>> 24 === 255) return null;
+    const i = rows[k] & 0xffffff;
+    if (!(alpha[i] * 255 + 0.5 >= 255)) return null;
+    const tex = texture[i];
+    if (tex >= frames || (texels[tex] & OPAQUE_FRAME_MASK) !== 0) return null;
+    return tex < areas ? Math.abs(f(f(area[tex] * scaleX[i]) * scaleY[i])) : 0;
+  };
+  let whole = 0;
+  let k = n;
+  for (let j = 0; j < slices; j++) {
+    const bottom = n - 4 * Math.floor(((j + 1) * blocks) / slices);
+    let part = 0;
+    for (; k > bottom; k -= 4) {
+      let sum = 0;
+      for (let lane = 3; lane >= 0; lane--) {
+        const c = product(k - 4 + lane);
+        if (c !== null) sum = f(sum + c);
+      }
+      part += sum;
+      whole += sum;
+    }
+    if (j === slices - 1) {
+      while (k > 0) {
+        const c = product(--k);
+        if (c === null) continue;
+        part += c;
+        whole += c;
+      }
+    }
+    parts[j] = part;
+  }
+  return whole;
+}

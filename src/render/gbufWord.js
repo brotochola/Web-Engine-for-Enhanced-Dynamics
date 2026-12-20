@@ -25,7 +25,9 @@
  *
  * Every frame is keyed (DX-ONEPATH): the keyed pack writes the words from the queue's key column (wasm/gpuPack.c
  * pack_keyed: pre-render's in its pack mode, Pixi's in its own), and writeGbufWords the same words for a frame the pack
- * did not take. A change to the words is made in both: gpuPackKeyedGbuf.test.js holds them equal.
+ * did not take. A change to the words is made in both: gpuPackKeyedGbuf.test.js holds them equal. N-719 item 2:
+ * pre-render's pack writes a drawn piece root's words once, the roots in draw order, and Pixi gives each of its
+ * instances them (sharedCopy.js expand12; expandGbufWordsByRoot without an arena).
  */
 
 import { ENTITY_ID_WIDTH_32, entityIdWidth } from '../util/entityIdWidth.js';
@@ -119,6 +121,37 @@ export function gbufWord(entity, flags, selfShadow) {
 
 /** The words' third float for a row that stands on its own foot: under every world y. */
 export const GBUF_FOOT_NONE = -(2 ** 100);
+
+/** The least row word of a layer past 0 (row | layer << 24: spriteIndexed.js ROW_LAYER_SHIFT). */
+const LAYER_ONE = 0x1000000;
+
+/**
+ * N-719 item 2: the words of `n` instances in draw order (out[3k] to out[3k + 2]) from `words`, a drawn piece root's
+ * words after the other in draw order (pre-render's keyed pack, gpuPack.c pack_keyed byRoot): a root's instances follow
+ * each other, the first of layer 0 (`rows[k]`, row | layer << 24), and each takes its root's words. Where the batch has
+ * an arena, sharedCopy.js expand12 does it (ArenaCopy.expandRoots); this is the same without one.
+ * @param {Uint32Array} rows each instance's row word, in draw order
+ * @param {number} n
+ * @param {Float32Array} words GBUF_FLOATS a drawn root
+ * @param {Float32Array} out
+ */
+export function expandGbufWordsByRoot(rows, n, words, out) {
+  let f = -3;
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  for (let k = 0, o = 0; k < n; k++, o += 3) {
+    if (rows[k] < LAYER_ONE || k === 0) {
+      f += 3;
+      a = words[f];
+      b = words[f + 1];
+      c = words[f + 2];
+    }
+    out[o] = a;
+    out[o + 1] = b;
+    out[o + 2] = c;
+  }
+}
 
 /**
  * The words of `n` instances in draw order (out[3k] to out[3k + 2]): instance k is queue row `order[k]` (or k with no

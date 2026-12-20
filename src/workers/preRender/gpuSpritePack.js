@@ -20,6 +20,7 @@ import {
     GPU_FLAG_KEYED,
     GPU_FLAG_KEYED_DECLINED,
     GPU_FLAG_GBUF_STATICS,
+    GPU_FLAG_GBUF_BY_ROOT,
     clearGpuQueueHeader,
     writeGpuQueueHeader,
     makePackContext,
@@ -71,6 +72,8 @@ export class GpuSpritePack {
         this._packKeyedTexUpdates = 0;
         this._packKeyedGbuf = false;
         this._packKeyedGbufStatics = false;
+        // N-719 item 2: the words the pack wrote are a drawn piece root's (it expanded pieces: GPU_FLAG_GBUF_BY_ROOT).
+        this._packKeyedGbufByRoot = false;
         this._packOrdered = false;
         this._keyedPiecesDroppedWarned = false;
         // The pack's context and options, reused every frame.
@@ -307,14 +310,20 @@ export class GpuSpritePack {
      * DX-ONEPATH step 1(c): the main sprites as a keyed frame through gpuPack.wasm's _all form (packKeyedAllByRowWasm),
      * into this GPU queue buffer (GPU_FLAG_KEYED): each instance's queue row (Pixi's batch draws by queue row), its slot, and as updates every row the emit marked (the
      * changes since the queue frame Pixi last drew keyed, the header's DRAWN as this frame's emit read it into SINCE) and
-     * every row without a key, with room for an update a row. Pixi uploads it as it is (InstancedSpriteBatch.commitKeyed).
+     * every row without a key, with room for an update a queue row. Pixi uploads it as it is (InstancedSpriteBatch.commitKeyed).
      * The words as Pixi's own pack writes them (its setGbufColumns): SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
      * and zIndex bands where the frame goes in the painter's order; in the slots' statics without bands. A piece root's
-     * layers expand where this frame's emit left them to the GPU. -1 when the kernel does not take the frame (the frame
-     * then goes with no rows: _writePackedSprites).
+     * layers expand where this frame's emit left them to the GPU. -1 when the kernel does not take the frame, or its scan
+     * passes the update lists' rows (the frame then goes with no rows: _writePackedSprites).
      */
     _packSpritesKeyed(q, ctx, dst, cap) {
         const w = this.worker;
+        // The kernel lists each row it scans once at most (an update or a texture update; a piece root once, whatever its
+        // layers) with no bound of its own, into lists of the queue's rows (caps.maxIndexedUpdates), which a frame's scan
+        // never passes (the emit writes as many rows, the painter's lists hold as many). One that did would write past
+        // them: it is declined instead.
+        const scan = ctx.scanCount < cap ? ctx.scanCount : cap;
+        if (scan > w.gpuQueueCaps.maxIndexedUpdates) return -1;
         const k = this._keyedPackSpec;
         k.updatesByte = dst.spriteIxUpdates.byteOffset;
         k.texUpdatesByte = w._keyedTexUpdates ? dst.spriteIxTexUpdates.byteOffset : 0;
@@ -334,7 +343,7 @@ export class GpuSpritePack {
             k.gbufOwner = EMPTY_U32;
         }
         const b = this._gpuPackWasm;
-        const n = packKeyedAllByRowWasm(b, q, ctx, dst.spritePose, dst.spriteSlots, k, cap);
+        const n = packKeyedAllByRowWasm(b, q, ctx, dst.spriteRows, dst.spriteSlots, k, cap);
         if (n < 0) return -1;
         if (k.piecesDropped && !this._keyedPiecesDroppedWarned) {
             this._keyedPiecesDroppedWarned = true;
@@ -346,6 +355,7 @@ export class GpuSpritePack {
         this._packKeyedTexUpdates = k.texUpdates;
         this._packKeyedGbuf = k.gbufWritten;
         this._packKeyedGbufStatics = k.gbufInStatics;
+        this._packKeyedGbufByRoot = k.gbufWritten && k.pieces;
         return n;
     }
 
@@ -423,8 +433,9 @@ export class GpuSpritePack {
         const counts = this._gpuCounts || (this._gpuCounts = { sprite: 0, glow: 0, flags: 0, ixUpdates: -1, ixTexUpdates: 0 });
         counts.sprite = sprites.sprite | 0;
         counts.glow = sprites.glow | 0;
-        counts.flags = (sprites.flags | 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
-            (this.gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0);
+        counts.flags = (sprites.flags | 0) | (gbuf ? GPU_FLAG_GBUF : 0)
+            | (gbuf && this._packKeyedGbufByRoot ? GPU_FLAG_GBUF_BY_ROOT : 0)
+            | (this.gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0);
         // DX-ONEPATH step 1(c): a keyed frame's updates and texture updates.
         const keyed = this._packKeyedUsed;
         counts.ixUpdates = keyed ? this._packKeyedUpdates : -1;

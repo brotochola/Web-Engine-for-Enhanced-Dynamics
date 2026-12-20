@@ -20,7 +20,7 @@ import { gbufWanted } from '../render/gbufWord.js';
 import { Camera, FOLLOW_INPUT, FOLLOW_INPUT_LENGTH } from '../core/camera.js';
 import { Sun } from '../core/sun.js';
 import { Query as QueryImport } from '../core/query.js';
-import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
+import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, PIXI_KEYED_POSE, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
 import {
     calculateCameraScreenBounds,
     LIGHT_GLOW_EXTENT,
@@ -110,6 +110,12 @@ import {
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
 const PERSIST_REST = 60;
+// E-687, E-688: what the main queue's pose writers saw this frame (_poseSeen): a z that is not +0, a turn that is not
+// (1, +0). The collect kernel's RESULTS[3] (preRenderCollect.c COLLECT_ALOFT, COLLECT_TURNED) and the emit's R_COUNTS[7]
+// (preRenderEmit.c EMIT_ALOFT, EMIT_TURNED) carry the same bits.
+const POSE_SEEN_ALOFT = 2;
+const POSE_SEEN_TURNED = 4;
+const POSE_SEEN = POSE_SEEN_ALOFT | POSE_SEEN_TURNED;
 
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
@@ -354,6 +360,13 @@ class PreRenderWorker extends AbstractWorker {
          * same, the buffer holds what it held two queue frames ago (the keyed header's SAME, emitSpriteQueue).
          */
         this._collectSame = false;
+        /**
+         * E-687, E-688: what the main queue's pose words written this frame held (POSE_SEEN_ALOFT, POSE_SEEN_TURNED), or-ed
+         * by each writer: the collect kernel, the JS collect (_notePose), the children placed and the emit. None set,
+         * the keyed header's POSE word tells Pixi no row has a z, or a turn (emitSpriteQueue). Cleared with the frame's
+         * collector (buildRenderQueue).
+         */
+        this._poseSeen = 0;
         /** Whether something in the air may cast this frame, and where its shadow may land (_findFlyers). */
         this._castAloft = false;
         this._land = new Float64Array(4);
@@ -1609,7 +1622,9 @@ class PreRenderWorker extends AbstractWorker {
         }
         // DX-ONEPATH: every pose written by the kernel into the queue itself, none of them changed (a sprite the JS collected
         // was not compared).
-        this._collectSame = res[3] === 0 && visible === 0 && this._collectPx === this.renderQueueX;
+        this._collectSame = (res[3] & 1) === 0 && visible === 0 && this._collectPx === this.renderQueueX;
+        // E-687, E-688: the z and turn words the kernel wrote (the JS collect's noted as it wrote them).
+        this._poseSeen |= res[3] & POSE_SEEN;
         this._renderableCount = res[0];
         if (res[2]) this._collectorFull();
         this.visibleEntitiesCount += visible + res[1];
@@ -1800,6 +1815,7 @@ class PreRenderWorker extends AbstractWorker {
         }
         this._renderableCount = res[0];
         if (res[2] !== 0) this._collectorFull();
+        this._poseSeen |= res[3] & POSE_SEEN;
         this.visibleEntitiesCount += handedBack + res[1];
     }
 
@@ -2092,6 +2108,7 @@ class PreRenderWorker extends AbstractWorker {
             this._collectRotC[writeIdx] = pose[2];
             this._collectRotS[writeIdx] = pose[3];
             this._collectZ[writeIdx] = Transform.z[index];
+            this._notePose(writeIdx);
             // Drawn Y, whole pixels. A raw pose[1] key changes bits on a
             // fraction of a pixel and the painter swaps two sprites that
             // did not cross. Read only under Y-sort (E-98), and by an Adobe root's pieces.
@@ -2108,8 +2125,21 @@ class PreRenderWorker extends AbstractWorker {
             this._collectRotC[writeIdx] = pose[2];
             this._collectRotS[writeIdx] = pose[3];
             this._collectZ[writeIdx] = pose[4];
+            this._notePose(writeIdx);
         }
         this._renderableCount = writeIdx + 1;
+    }
+
+    /**
+     * E-687, E-688: the main collector's row r as just written, its z and turn noted in _poseSeen (the words as the
+     * float32 columns hold them: a z that is not +0, -0 and NaN included; a turn that is not 1 and +0).
+     */
+    _notePose(r) {
+        const z = this._collectZ[r];
+        const c = this._collectRotC[r];
+        const s = this._collectRotS[r];
+        if (z !== 0 || 1 / z < 0) this._poseSeen |= POSE_SEEN_ALOFT;
+        if (c !== 1 || s !== 0 || 1 / s < 0) this._poseSeen |= POSE_SEEN_TURNED;
     }
 
     /**
@@ -2516,6 +2546,7 @@ class PreRenderWorker extends AbstractWorker {
             prc[r] = rc;
             prs[r] = rs;
             pz[r] = z;
+            this._notePose(r);
             moved = true;
             if (type === 6 || sortY) {
                 pose[0] = x;
@@ -2546,6 +2577,7 @@ class PreRenderWorker extends AbstractWorker {
         this._syncGlowLayer();
         if (!this.renderQueueEnabled || this._renderableCount === 0) {
             if (this.renderQueueCount) this.renderQueueCount[0] = 0;
+            this._poseSeen = 0;
             return;
         }
 
@@ -2573,6 +2605,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueCount[0] = writeCount;
         this._emitWriteCount = writeCount;
         this._renderableCount = 0;
+        this._poseSeen = 0;
         // N-678: the emit moved rows up over others; no row is read as an entity's drawn pose past here.
         this._rowsIndexedTo = 0;
     }
@@ -2720,6 +2753,10 @@ class PreRenderWorker extends AbstractWorker {
                 && this._persistFramesRepaired === 0 && b.results[4] === 0 && b.results[5] === 0 && b.results[6] === 0
                 && this._collectSame && this._poseLists.parentsSame && keyFrame > 2;
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SAME0 + this._queueBuf, same ? keyFrame - 2 : 0);
+            // E-687, E-688: no row of this buffer has a z, or a turn, when none of the frame's pose writers wrote one.
+            const seen = this._poseSeen;
+            Atomics.store(keyHeader, PIXI_KEYED_HEADER.POSE0 + this._queueBuf,
+                ((seen & POSE_SEEN_ALOFT) === 0 ? PIXI_KEYED_POSE.FLAT : 0) | ((seen & POSE_SEEN_TURNED) === 0 ? PIXI_KEYED_POSE.UPRIGHT : 0));
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
             // DX-GPUANIM phase 6: whether this buffer's pieces column is written, and its roots' instances.
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.ROOTS0 + this._queueBuf, pieceInstances);
@@ -2807,6 +2844,8 @@ class PreRenderWorker extends AbstractWorker {
         const results = b.results;
         this._persistFramesMoved = results[1];
         this._persistFramesRepaired = results[2];
+        // E-687, E-688: the own facings' turns it wrote (a miss's full emit writes them again).
+        this._poseSeen |= results[7] & POSE_SEEN;
         return others;
     }
 
@@ -2899,6 +2938,8 @@ class PreRenderWorker extends AbstractWorker {
         const warns = results[1];
         for (let k = 0, at = b.warnsAt; k < warns; k++, at += 2) this._emitWarn(u32[at], u32[at + 1]);
         this._emitTiledRows = results[2] !== 0;
+        // E-687, E-688: the main queue's z and turn words the emit wrote (preRenderEmit.c pose_seen).
+        if (source.persist) this._poseSeen |= results[7] & POSE_SEEN;
         return written;
     }
 

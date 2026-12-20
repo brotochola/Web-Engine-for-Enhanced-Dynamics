@@ -19,8 +19,6 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import {
   INSTANCED_SPRITE_FLOATS,
-  POSE_STATIC_FLOATS,
-  SPLIT_POSE_FLOATS,
 } from '../../src/render/instancedSpriteBatch.js';
 
 /**

@@ -91,6 +91,7 @@ for (const [c, seed] of CASES.map((one, k) => [one, 0x598a + k])) {
     const ids = Uint16Array.from({ length: N }, (_, i) => (i * 7) % N);
     const run = (roots) => {
       for (const a of [v.oY, v.oX, v.oPy, v.oRc, v.oRs, v.oZ, v.oType, v.oIndex]) a.fill(0);
+      pre._poseSeen = 0;
       pre._renderableCount = 0;
       pre.visibleEntitiesCount = 0;
       pre._renderQueueOverflowWarned = false;
@@ -111,11 +112,45 @@ for (const [c, seed] of CASES.map((one, k) => [one, 0x598a + k])) {
     const js = run(() => collectPieceRootsJs(pre, C, ids));
     const wasm = run(() => pre._collectPieceRoots(C, ids));
     assert.deepEqual(wasm, js);
+    assert.equal(pre._poseSeen, poseSeenOf(wasm), 'E-687, E-688: the z and turn words the rows hold');
     assert.ok(js.n - js.sprites > 200, `${js.n - js.sprites} roots collected`);
     assert.equal(js.sprites > 0, Boolean(c.sprites));
     if (fx) assert.ok(js.fx.index.length > 20, `${js.fx.index.length} to the custom layer`);
     if (c.maxItems) assert.equal(js.warned, true);
+
+    // E-687, E-688: every pose upright on the floor, the frame says neither; one character's z or turn, the one bit.
+    v.z.fill(0);
+    for (const name of ['rotC', 'pc', 'qc']) v[name].fill(1);
+    for (const name of ['rotS', 'ps', 'qs']) v[name].fill(0);
+    const seen = () => {
+      const s = run(() => pre._collectPieceRoots(C, ids));
+      assert.equal(pre._poseSeen, poseSeenOf(s), 'the words the rows hold');
+      return s;
+    };
+    const flat = seen();
+    assert.equal(pre._poseSeen, 0, 'upright on the floor');
+    for (const r of [flat.sprites, flat.n - 1]) {
+      const i = flat.index[r];
+      v.z[i] = -0;
+      seen();
+      assert.equal(pre._poseSeen, 2, `root row ${r}: z -0`);
+      v.z[i] = 0;
+      v.rotS[i] = v.ps[i] = v.qs[i] = 1e-7;
+      seen();
+      assert.equal(pre._poseSeen, 4, `root row ${r}: turned`);
+      v.rotS[i] = v.ps[i] = v.qs[i] = 0;
+    }
   });
+}
+
+// E-687, E-688: rows [0, n)'s z and turn words or-ed as the worker's _poseSeen bits (2: a z not +0, 4: a turn not (1, +0)).
+function poseSeenOf(s) {
+  let seen = 0;
+  for (let r = 0; r < s.n; r++) {
+    if (s.z[r] !== 0) seen |= 2;
+    if (s.rc[r] !== 0x3f800000 || s.rs[r] !== 0) seen |= 4;
+  }
+  return seen;
 }
 
 test('the columns of the parity cases have the types of both piece components', () => {
