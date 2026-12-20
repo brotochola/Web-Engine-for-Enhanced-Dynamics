@@ -348,6 +348,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     q.y[k] = r() * 3000;
     q.rc[k] = Math.cos(k);
     q.rs[k] = Math.sin(k);
+    // E-687: some rows in the air (a halo's row takes its light's), -0 among them.
+    q.z[k] = k % 5 === 0 ? (k % 97) + 0.5 : k % 11 === 0 ? -0 : 0;
   }
   const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType, worker._renderableIndex,
     q.x, q.y, q.rc, q.rs, q.z, persist, true, ySort);
@@ -552,6 +554,47 @@ function oneNaN(queue, worker, qa) {
   return queue;
 }
 
+const POSE_F32 = new Float32Array(1);
+const POSE_U32 = new Uint32Array(POSE_F32.buffer);
+const poseWord = (v) => {
+  POSE_F32[0] = v;
+  return POSE_U32[0];
+};
+
+/**
+ * E-687, E-688: what the emit says of the pose words it wrote (preRenderEmit.c pose_seen, results[7]), read back from the
+ * queue it wrote: 2 where a z it wrote is not +0, 4 where a turn it wrote is not (1, +0). It writes a sprite's z and turn
+ * when it copies them from a stash, the turn alone when the pose is in the queue and the sprite has a facing of its own;
+ * a recycled sprite's row keeps its turn (counted) and gets z +0; a halo's z (its turn is (1, 0)); a LiquidFun
+ * particle's turn (its z +0). Rows of other types it leaves to the JS. `persist`: persist_frame's walk, sprites alone.
+ */
+function emitPoseSeen(k, n, { inQueue, persist = false }) {
+  const w = k.worker;
+  const z = w.renderQueueZ;
+  const rc = w.renderQueueRotC;
+  const rs = w.renderQueueRotS;
+  const inherit = SpriteRenderer.inheritTransformRotation;
+  let seen = 0;
+  for (let r = 0; r < n; r++) {
+    const type = w._renderableType[r];
+    const idx = w._renderableIndex[r];
+    const aloft = poseWord(z[r]) !== 0;
+    const turned = poseWord(rc[r]) !== 0x3f800000 || poseWord(rs[r]) !== 0;
+    if (type === 0) {
+      const gone = k.recycled !== undefined && k.recycled.has(idx);
+      if (!inQueue && !gone && aloft) seen |= 2;
+      if ((!inQueue || gone || !inherit[idx]) && turned) seen |= 4;
+    } else if (persist) {
+      continue;
+    } else if (type === 3 && k.lights) {
+      if (aloft) seen |= 2;
+    } else if (type === 7 && k.liquidFun) {
+      if (turned) seen |= 4;
+    }
+  }
+  return seen;
+}
+
 async function runCase(t, opts) {
   const k = await setup(opts);
   const { worker, b, source, types, count, maxItems } = k;
@@ -653,6 +696,7 @@ async function runCase(t, opts) {
   const keyMarks = [];
   const kernelSource = k.keyed ? { ...source, persist: true } : source;
   if (k.keyed) SpriteRenderer.keyedDirty.fill(1);
+  let seenBits = 0;
   for (let f = 0; f < FRAMES; f++) {
     worker._clockNow = clockAt(f);
     assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, kernelSource), 'every column is in the memory');
@@ -665,6 +709,9 @@ async function runCase(t, opts) {
     const written = b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, worker._zBand);
     assert.notEqual(written, EMIT_DECLINED);
     assert.equal(written, n, `frame ${f}: rows written`);
+    const poseSeen = emitPoseSeen(k, n, { inQueue: true });
+    assert.equal(results[7], poseSeen, `frame ${f}: the z and turn words written (E-687, E-688)`);
+    seenBits |= poseSeen;
     if (results[2] && worker.renderQueueTileMode !== null) worker._tiledTileColumns.add(worker.renderQueueTileMode);
     if (k.keyed) keyMarks.push(checkKeys(k, n, `frame ${f}`, keySt));
     const js = jsFrames[f];
@@ -713,6 +760,8 @@ async function runCase(t, opts) {
     const at = bytes.findIndex((x) => x !== 0xa5);
     assert.equal(at, -1, `the kernel wrote ${name} (byte ${at})`);
   }
+  // Own facings turned (a third of the sprites), and with halos some in the air.
+  assert.equal(seenBits, k.lights ? 6 : 4, 'the emit wrote turns, and z words with halos');
   t.diagnostic(`${n} rows, ${jsFrames[0].warns.length} warnings a frame`);
   if (k.keyed) {
     // The first frame marks every sprite (every flag set); after it, the ones whose frame or texture moved and the
@@ -1214,6 +1263,7 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
         const tilesDirty = w.renderQueueTileMode !== null && w._tiledTileColumns.has(w.renderQueueTileMode);
         const flags = EMIT_SORT_KEY | (k.ySort ? EMIT_Y_SORT : 0) | (tilesDirty ? EMIT_TILES_DIRTY : 0) | EMIT_BOUNDS;
         assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand), n, `frame ${f}: rows`);
+        assert.equal(b.results[7], emitPoseSeen(k, n, { inQueue }), `frame ${f}: the z and turn words written (E-687, E-688)`);
         if (b.results[2] && w.renderQueueTileMode !== null) w._tiledTileColumns.add(w.renderQueueTileMode);
         frames.push({ queue: queueA.slice(), state: k.snapshot().state, counts: Array.from(b.results.subarray(0, 4)) });
       }
@@ -1751,6 +1801,8 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
         others = got;
         moved = b.results[1];
         repaired = b.results[2];
+        assert.equal(b.results[7], emitPoseSeen(k, Math.min(count, maxItems), { inQueue, persist: true }),
+          `frame ${f}: the z and turn words the persist walk wrote (E-687, E-688)`);
       }
     }
     if (!hit) {

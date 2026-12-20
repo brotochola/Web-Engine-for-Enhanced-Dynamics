@@ -224,7 +224,10 @@ INLINE double foot_y(const cols_t *k, uint32_t i, double poseY, double rc, doubl
 /* DX-ONEPATH: collector row n's pose, its four words compared with the ones they overwrite, the bits that differ into
    *differs (by bits; the walk writes RESULTS[3] |= 1 where any did when it stops). Where the collect writes the poses into the queue buffer itself (E-98d), those are the poses that
    buffer held two queue frames ago, so a frame whose rows and poses are all the same says so (pre-render then tells
-   Pixi, which may keep its frame: instancedSpriteBatch.js). The old word is in the line the store writes. */
+   Pixi, which may keep its frame: instancedSpriteBatch.js). The old word is in the line the store writes.
+   E-687, E-688: the words written are or-ed too, its z into *aloft and its turn's (rotC's but 1.0f's bits, and rotS's) into
+   *turned, which the walk turns into RESULTS[3]'s COLLECT_ALOFT and COLLECT_TURNED: none set, no row it wrote has a z
+   (+0 alone) or a turn (1, +0), which pre-render tells Pixi (preRenderWorker.js, the keyed header's POSE word). */
 INLINE uint32_t pose_word_differs(const float *at, float v) {
   uint32_t a, b;
   __builtin_memcpy(&a, at, 4);
@@ -232,7 +235,26 @@ INLINE uint32_t pose_word_differs(const float *at, float v) {
   return a ^ b;
 }
 
-INLINE void put_pose(const cols_t *k, int32_t n, float x, float y, float c, float s, float z, uint32_t *differs) {
+INLINE uint32_t word_of(float v) {
+  uint32_t w;
+  __builtin_memcpy(&w, &v, 4);
+  return w;
+}
+
+/* RESULTS[3]: bit 0 a pose word differed (DX-ONEPATH), COLLECT_ALOFT a z written was not +0, COLLECT_TURNED a turn written
+   was not (1, +0). preRenderWorker.js POSE_SEEN_ALOFT and POSE_SEEN_TURNED are the same bits. */
+#define COLLECT_ALOFT 2u
+#define COLLECT_TURNED 4u
+/* 1.0f's bits. */
+#define ONE_BITS 0x3f800000u
+
+/* A walk's RESULTS[3] bits from its words: the pose compares and the z and turn words or-ed. */
+INLINE int32_t pose_flags(uint32_t differs, uint32_t aloft, uint32_t turned) {
+  return (int32_t)((differs != 0u) | (aloft != 0u ? COLLECT_ALOFT : 0u) | (turned != 0u ? COLLECT_TURNED : 0u));
+}
+
+INLINE void put_pose(const cols_t *k, int32_t n, float x, float y, float c, float s, float z, uint32_t *differs,
+                     uint32_t *aloft, uint32_t *turned) {
   const uint32_t d = pose_word_differs(k->oX + n, x) | pose_word_differs(k->oPy + n, y) | pose_word_differs(k->oRc + n, c)
                      | pose_word_differs(k->oRs + n, s) | pose_word_differs(k->oZ + n, z);
   k->oX[n] = x;
@@ -241,11 +263,13 @@ INLINE void put_pose(const cols_t *k, int32_t n, float x, float y, float c, floa
   k->oRs[n] = s;
   k->oZ[n] = z;
   *differs |= d;
+  *aloft |= word_of(z);
+  *turned |= (word_of(c) ^ ONE_BITS) | word_of(s);
 }
 
 /* The shared tail: queue an on-screen sprite. Returns 0 when it must go through collectRenderable instead. */
 INLINE int queue_sprite(const cols_t *k, uint32_t i, float keyY, uint32_t maxItems, double alpha, double sortK,
-                        int bodies, int sortY, uint32_t *differs) {
+                        int bodies, int sortY, uint32_t *differs, uint32_t *aloft, uint32_t *turned) {
   if (!k->sVisible[i] || !k->sSheet || !k->sSheet[i]) return 1;
   if (k->sMask && k->sMask[i] != 0) return 0;
   int32_t *res = k->res;
@@ -265,9 +289,10 @@ INLINE int queue_sprite(const cols_t *k, uint32_t i, float keyY, uint32_t maxIte
         }
         key = (float)(js_round(footY) * sortK);
       }
-      put_pose(k, n, (float)p.x, (float)p.y, (float)p.c, (float)p.s, k->z[i], differs);
+      put_pose(k, n, (float)p.x, (float)p.y, (float)p.c, (float)p.s, k->z[i], differs, aloft, turned);
     } else {
-      put_pose(k, n, k->x[i], k->y[i], k->rotC ? k->rotC[i] : 1.0f, k->rotS ? or0(k->rotS[i]) : 0.0f, k->z[i], differs);
+      put_pose(k, n, k->x[i], k->y[i], k->rotC ? k->rotC[i] : 1.0f, k->rotS ? or0(k->rotS[i]) : 0.0f, k->z[i], differs,
+               aloft, turned);
     }
     k->oY[n] = key;
     k->oType[n] = 0;
@@ -316,6 +341,9 @@ INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t max
   const double zoom2 = zoom * zoom;
   /* DX-ONEPATH: the bits of the poses written that differ from the words they overwrote (put_pose). */
   uint32_t differs = 0;
+  /* E-687, E-688: the z and turn words written (put_pose). */
+  uint32_t aloftWords = 0;
+  uint32_t turnedWords = 0;
   const v128_t lo = wasm_f64x2_make(minX, minY);
   const v128_t hi = wasm_f64x2_make(maxX, maxY);
   const v128_t zero = wasm_f64x2_splat(0.0);
@@ -339,12 +367,12 @@ INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t max
             && !(aloft && shadow_in_view(&k, i, &land, lo, hi, sx, sy, extent2))) continue;
       }
     }
-    if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY, &differs)) {
-      k.res[3] |= (int32_t)(differs != 0u);
+    if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY, &differs, &aloftWords, &turnedWords)) {
+      k.res[3] |= pose_flags(differs, aloftWords, turnedWords);
       return idx;
     }
   }
-  k.res[3] |= (int32_t)(differs != 0u);
+  k.res[3] |= pose_flags(differs, aloftWords, turnedWords);
   return count;
 }
 
@@ -358,6 +386,8 @@ INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint3
   const float keyY = (float)keyYd;
   const double zoom2 = zoom * zoom;
   uint32_t differs = 0;
+  uint32_t aloftWords = 0;
+  uint32_t turnedWords = 0;
   const v128_t lim = wasm_f64x2_make(limW, limH);
   const v128_t zero = wasm_f64x2_splat(0.0);
   /* The sun's shift in view space. */
@@ -382,12 +412,12 @@ INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint3
       if (wasm_v128_any_true(wasm_f64x2_gt(wasm_f64x2_mul(past, past), wasm_f64x2_splat(extent2)))
           && !(aloft && shadow_in_view(&k, i, &turned, wasm_f64x2_neg(lim), lim, u - rs * half, v + rc * half, reach2))) continue;
     }
-    if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY, &differs)) {
-      k.res[3] |= (int32_t)(differs != 0u);
+    if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY, &differs, &aloftWords, &turnedWords)) {
+      k.res[3] |= pose_flags(differs, aloftWords, turnedWords);
       return idx;
     }
   }
-  k.res[3] |= (int32_t)(differs != 0u);
+  k.res[3] |= pose_flags(differs, aloftWords, turnedWords);
   return count;
 }
 
@@ -398,23 +428,31 @@ INLINE void put_four(float *at, v128_t v, v128_t *differs) {
   wasm_v128_store(at, v);
 }
 
+/* E-687, E-688: put_pose's z and turn words, for four rows (the rotS words as written, after or0). */
+typedef struct { v128_t differs, aloft, turned; } run_words_t;
+
 /* List positions idx .. idx + 3 as queue_sprite queues each with no body and no sort line, a column at a time, when they are
    four consecutive ids, each active, visible, with a sheet and no layer mask. Else 0, with nothing written: they go one by
    one. */
-INLINE int queue_run(const cols_t *k, uint32_t idx, uint32_t n, float keyY, v128_t *differs) {
+INLINE int queue_run(const cols_t *k, uint32_t idx, uint32_t n, float keyY, run_words_t *w) {
   const uint32_t i = k->list32[idx];
   const v128_t ids = run_of(i);
   if (!wasm_i32x4_all_true(wasm_i32x4_eq(ids, wasm_v128_load(k->list32 + idx)))) return 0;
   if (!all_four(four8(k->tActive + i) & four8(k->sActive + i) & four8(k->sVisible + i))) return 0;
   if (k->sMask && four16(k->sMask + i) != 0) return 0;
   if (!wasm_i16x8_all_true(wasm_v128_load64_splat(k->sSheet + i))) return 0;
-  const v128_t s = wasm_v128_load(k->rotS + i);
-  put_four(k->oX + n, wasm_v128_load(k->x + i), differs);
-  put_four(k->oPy + n, wasm_v128_load(k->y + i), differs);
-  put_four(k->oRc + n, wasm_v128_load(k->rotC + i), differs);
+  const v128_t c = wasm_v128_load(k->rotC + i);
   /* or0: 0, -0 and NaN are not over 0 either way. */
-  put_four(k->oRs + n, wasm_v128_and(s, wasm_f32x4_gt(wasm_f32x4_abs(s), wasm_f32x4_splat(0.0f))), differs);
-  put_four(k->oZ + n, wasm_v128_load(k->z + i), differs);
+  const v128_t s0 = wasm_v128_load(k->rotS + i);
+  const v128_t s = wasm_v128_and(s0, wasm_f32x4_gt(wasm_f32x4_abs(s0), wasm_f32x4_splat(0.0f)));
+  const v128_t z = wasm_v128_load(k->z + i);
+  put_four(k->oX + n, wasm_v128_load(k->x + i), &w->differs);
+  put_four(k->oPy + n, wasm_v128_load(k->y + i), &w->differs);
+  put_four(k->oRc + n, c, &w->differs);
+  put_four(k->oRs + n, s, &w->differs);
+  put_four(k->oZ + n, z, &w->differs);
+  w->aloft = wasm_v128_or(w->aloft, z);
+  w->turned = wasm_v128_or(w->turned, wasm_v128_or(wasm_v128_xor(c, wasm_i32x4_splat((int32_t)ONE_BITS)), s));
   wasm_v128_store(k->oY + n, wasm_f32x4_splat(keyY));
   __builtin_memset(k->oType + n, 0, 4);
   wasm_v128_store(k->oIndex + n, ids);
@@ -422,17 +460,20 @@ INLINE int queue_run(const cols_t *k, uint32_t idx, uint32_t n, float keyY, v128
 }
 
 /* Every run of four from list position idx on, up to the first four that are none; returns the positions taken. */
-INLINE uint32_t queue_runs(const cols_t *k, uint32_t idx, uint32_t count, uint32_t maxItems, float keyY, uint32_t *differs) {
+INLINE uint32_t queue_runs(const cols_t *k, uint32_t idx, uint32_t count, uint32_t maxItems, float keyY, uint32_t *differs,
+                           uint32_t *aloft, uint32_t *turned) {
   const uint32_t first = (uint32_t)k->res[0];
   uint32_t n = first;
-  v128_t d = wasm_i32x4_splat(0);
-  while (count - idx >= RUN && n + RUN <= maxItems && queue_run(k, idx, n, keyY, &d)) {
+  run_words_t w = {wasm_i32x4_splat(0), wasm_i32x4_splat(0), wasm_i32x4_splat(0)};
+  while (count - idx >= RUN && n + RUN <= maxItems && queue_run(k, idx, n, keyY, &w)) {
     idx += RUN;
     n += RUN;
   }
   k->res[0] = (int32_t)n;
   k->res[1] += (int32_t)(n - first);
-  *differs |= (uint32_t)wasm_v128_any_true(d);
+  *differs |= (uint32_t)wasm_v128_any_true(w.differs);
+  *aloft |= (uint32_t)wasm_v128_any_true(w.aloft);
+  *turned |= (uint32_t)wasm_v128_any_true(w.turned);
   return n - first;
 }
 
@@ -446,12 +487,14 @@ uint32_t collect_plain(uint32_t table, uint32_t from, uint32_t count, uint32_t m
   /* A 32-bit list, and every column a run loads. */
   const int runs = k.list32 && k.wide && k.sSheet && k.rotC && k.rotS;
   uint32_t differs = 0;
+  uint32_t aloftWords = 0;
+  uint32_t turnedWords = 0;
   uint32_t wait = RUN;
   uint32_t idx = from;
   while (idx < count) {
     uint32_t end = count;
     if (runs) {
-      const uint32_t taken = queue_runs(&k, idx, count, maxItems, keyY, &differs);
+      const uint32_t taken = queue_runs(&k, idx, count, maxItems, keyY, &differs, &aloftWords, &turnedWords);
       idx += taken;
       wait = run_wait(wait, taken);
       if (count - idx > wait) end = idx + wait;
@@ -459,13 +502,13 @@ uint32_t collect_plain(uint32_t table, uint32_t from, uint32_t count, uint32_t m
     for (; idx < end; idx++) {
       const uint32_t i = ENTITY(idx);
       if (!k.tActive[i] || !k.sActive[i]) continue;
-      if (!queue_sprite(&k, i, keyY, maxItems, 0.0, 0.0, 0, 0, &differs)) {
-        k.res[3] |= (int32_t)(differs != 0u);
+      if (!queue_sprite(&k, i, keyY, maxItems, 0.0, 0.0, 0, 0, &differs, &aloftWords, &turnedWords)) {
+        k.res[3] |= pose_flags(differs, aloftWords, turnedWords);
         return idx;
       }
     }
   }
-  k.res[3] |= (int32_t)(differs != 0u);
+  k.res[3] |= pose_flags(differs, aloftWords, turnedWords);
   return count;
 }
 
@@ -573,6 +616,8 @@ uint32_t collect_roots(uint32_t table, uint32_t from, uint32_t count, uint32_t m
   const v128_t hi = wasm_f64x2_make(maxX, maxY);
   int32_t *res = k.res;
   uint32_t differs = 0;
+  uint32_t aloftWords = 0;
+  uint32_t turnedWords = 0;
   uint32_t stop = count;
   for (uint32_t idx = from; idx < count; idx++) {
     const uint32_t i = ENTITY(idx);
@@ -605,7 +650,7 @@ uint32_t collect_roots(uint32_t table, uint32_t from, uint32_t count, uint32_t m
     const int32_t n = res[0];
     if ((uint32_t)n < maxItems) {
       const pose_t p = display_pose(&k, i, bodies, alpha);
-      put_pose(&k, n, (float)p.x, (float)p.y, (float)p.c, (float)p.s, (float)z, &differs);
+      put_pose(&k, n, (float)p.x, (float)p.y, (float)p.c, (float)p.s, (float)z, &differs, &aloftWords, &turnedWords);
       k.oY[n] = (float)(js_round(p.y) * sortK);
       k.oType[n] = 6;
       k.oIndex[n] = (int32_t)i;
@@ -615,6 +660,6 @@ uint32_t collect_roots(uint32_t table, uint32_t from, uint32_t count, uint32_t m
     }
     res[1]++;
   }
-  res[3] |= (int32_t)(differs != 0u);
+  res[3] |= pose_flags(differs, aloftWords, turnedWords);
   return stop;
 }

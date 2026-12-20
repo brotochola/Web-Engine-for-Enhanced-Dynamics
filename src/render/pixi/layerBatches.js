@@ -17,7 +17,7 @@ import { debugWorkerLog } from '../../util/debugLog.js';
 import { gbufWanted } from '../gbufWord.js';
 import { limitsOfRenderer } from '../gpuLimits.js';
 import { GPU_INDEXED_SLOT_FLOATS, POSE_BLOCKS } from '../gpuQueueLayout.js';
-import { BATCH_DEPTH, InstancedSpriteBatch, SPLIT_POSE_FLOATS, batchArenaFloats } from '../instancedSpriteBatch.js';
+import { BATCH_DEPTH, InstancedSpriteBatch, SPLIT_ROW_FLOATS, batchArenaFloats } from '../instancedSpriteBatch.js';
 import { wallEdgesWanted } from '../lightEdges.js';
 import {
   OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, opaqueCanvasDepth16, opaqueFragmentsKept,
@@ -140,7 +140,7 @@ export class PixiLayerBatches {
    * of its first keyless row (the layout's, a custom layer's own range); `tail`: its keyless rows at the end of the
    * entities' range and its poses the entity batch's (the glows: the same queue). Null where the entity batch draws no
    * keyed frames. `queueRows` (N-704): the rows of its queue, when its capacity counts a piece character's layers (the
-   * glows': the entity batch's, so its pose block is the one it shares).
+   * glows' pass the entity batch's, their capacity too since N-713, so their pose block is the one they share).
    * @returns {{ batch: object, arena: object|null }|null}
    */
   followerOptions(capacity, keyBase, tail = false, queueRows = 0) {
@@ -172,14 +172,15 @@ export class PixiLayerBatches {
           gbufSelf: owner.gbuf && ShadowCaster.selfShadow ? ShadowCaster.selfShadow : null,
         },
       },
-      arena: this.arena(n * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS)
+      arena: this.arena(n * (SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS)
         + (poses ? 0 : poseBlockFloats(n) * POSE_BLOCKS)),
     };
   }
 
   /**
    * The entities' batch (and its glow follower) for a queue of `queueRows` rows that expand into `instances` sprite
-   * instances (E-678: a piece character's row into its layers; the batch's capacity). The painter's slot lists are rows.
+   * instances (E-678: a piece character's row into its layers; the batch's capacity). The painter's slot lists are rows,
+   * and so is the glow follower's capacity (N-713: a glow row is one instance).
    */
   createEntities(queueRows, instances = queueRows) {
     const maxItems = Math.max(queueRows | 0, instances | 0);
@@ -221,6 +222,9 @@ export class PixiLayerBatches {
       webgpu: this.worker._useWebGpu, rows: maxItems, lighting: this.worker.config?.lighting?.enabled === true,
       floorDepth: pixelDepth !== null || GpuParticles.sortsWithEntities(this.worker.config),
     });
+    // DX-GBUF (plan §6.4): whether the batch takes each instance's G-buffer words (the G-buffer pass runs: faces, a sheet
+    // with maps, a shadow map: gbufWanted, as pre-render decides it); N-719 item 2: their copy is in its arena.
+    const gbuf = gbufWanted(this.worker.config, this.worker.assets.atlas);
     this.worker.entitiesBatch = new InstancedSpriteBatch({
       capacity: maxItems,
       label: 'entities-instanced',
@@ -264,9 +268,8 @@ export class PixiLayerBatches {
       // floor mark the stencil as the floor's (pixelDepth.js FLOOR_MARK_BIAS), so the edges light them as the floor.
       floorMark: pixelDepth !== null && this.worker.config?.lighting?.enabled === true && this.worker.config.lighting.lightEdges !== false
         && (Number(this.worker.config.lighting.resolution) || 1) < 1,
-      // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js), where the G-buffer pass runs (faces, a sheet
-      // with maps, a shadow map: gbufWanted, as pre-render decides it).
-      gbuf: gbufWanted(this.worker.config, this.worker.assets.atlas),
+      // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js).
+      gbuf,
       // E-448: the binary frames' solid pixels first, nearest first, with the canvas's depth (opaquePass.js), through the
       // record textures (the pass's pose texture) on WebGL; E-569: on WebGPU its programs read the batch's streams as
       // storage, within the device's binding size. The batch takes it where it can (no pixel depth, no G-buffer words).
@@ -278,10 +281,12 @@ export class PixiLayerBatches {
             depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
           }
           : this.worker.gpuRecording.textureOps(),
+      // N-719: where its kernel takes the frames' tables (the render-queue memory's, sized by the atlas).
+      opaqueTables: this.worker._pixiOpaqueTables,
       // N-704: its poses and keyed updates by queue row (an instance fetches its row's pose; a row's statics go once).
       queueRows,
       // W30: room for every copy it takes out of the render-queue memory (batchArenaFloats).
-      arena: this.arena(batchArenaFloats(maxItems, keyed, indexed, queueRows)),
+      arena: this.arena(batchArenaFloats(maxItems, keyed, indexed, queueRows, gbuf)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.worker.entitiesBatch.opaque.setKept(opaqueFragmentsKept(this.worker._gpuClass, this.worker._gpuVendor));
@@ -303,15 +308,17 @@ export class PixiLayerBatches {
     // DX-ONEPATH step 2: the glow rows draw keyed against the entities' statics, by the entities' queue rows and poses
     // (followerOptions: their keyless slots at the end of the entities' range), in either pack mode (pre-render pack
     // mode: the glow rows pre-render listed, every row sent). Step 3: only so (the plain upload went), into the glow rows
-    // the scene lays out wherever the halos are added (sceneSharedBuffers.js pixiGlowRows).
-    const glowKeyed = this.worker._pixiGlowRows !== null ? this.followerOptions(maxItems, 0, true, queueRows) : null;
+    // the scene lays out wherever the halos are added (sceneSharedBuffers.js pixiGlowRows). N-713: a queue row each, its
+    // instances, its streams and its arena (a glow row is one instance: the tail expands no pieces, and the glows' lists
+    // hold some of the queue's rows), not the entity batch's instances.
+    const glowKeyed = this.worker._pixiGlowRows !== null ? this.followerOptions(queueRows, 0, true, queueRows) : null;
     if (glowKeyed === null) {
       throw new Error('[PIXI WORKER] the added halos draw keyed against the entities batch\'s statics, and '
         + (this.worker._pixiGlowRows === null ? 'the render-queue memory has no glow rows' : 'the entities batch draws no keyed frames')
         + ': an engine bug, report it.');
     }
     this.worker.entitiesGlowBatch = new InstancedSpriteBatch({
-      capacity: maxItems,
+      capacity: queueRows,
       label: 'entities-glow-instanced',
       atlasSource: this.worker.assets.resolveAtlasSource(),
       lutSource: this.worker.assets.texLutSource,

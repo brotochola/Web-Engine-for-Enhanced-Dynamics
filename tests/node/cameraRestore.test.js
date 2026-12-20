@@ -10,7 +10,7 @@ function newScene(canvasWidth, canvasHeight, worldWidth, worldHeight) {
   data[Camera.IDX_ZOOM] = 1;
   data[Camera.IDX_TARGET_ZOOM] = 1;
   Camera.initialize(data, canvasWidth, canvasHeight);
-  Camera.setWorldBounds(worldWidth, worldHeight);
+  Camera._setWorldBounds(worldWidth, worldHeight);
 }
 
 test('a save taken after a shake does not shake the camera again when it loads', () => {

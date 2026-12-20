@@ -856,7 +856,7 @@ export class AbstractWorker {
       );
       // Set world bounds for camera clamping
       if (this.config.worldWidth && this.config.worldHeight) {
-        Camera.setWorldBounds(this.config.worldWidth, this.config.worldHeight);
+        Camera._setWorldBounds(this.config.worldWidth, this.config.worldHeight);
       }
     }
 

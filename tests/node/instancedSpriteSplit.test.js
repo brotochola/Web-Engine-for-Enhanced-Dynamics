@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { InstancedSpriteBatch, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
-import { GPU_POSE_FLOATS, GPU_STATIC_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import {
+  InstancedSpriteBatch, SPLIT_ROW_FLOATS, SPLIT_SHARED_FLOATS,
+} from '../../src/render/instancedSpriteBatch.js';
+import { GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { OPAQUE_KEYED_ROW_FLOATS } from '../../src/render/opaquePass.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { spriteGlslShaders } from './engineShaderSources.mjs';
 
@@ -28,9 +31,10 @@ const STATICS = {
 
 const makeBatch = (opts) => new InstancedSpriteBatch({ capacity: N, label: 'split-test', useWebGpu: false, shaders, ...opts });
 
-test('the batch\'s streams are the GPU queue\'s', () => {
-  assert.equal(SPLIT_POSE_FLOATS, GPU_POSE_FLOATS);
-  assert.equal(POSE_STATIC_FLOATS, GPU_STATIC_FLOATS);
+test('N-719: the shared rows, an instance: its row word, its slot, then its opaque row or its G-buffer words in one place', () => {
+  assert.equal(SPLIT_ROW_FLOATS, 1);
+  assert.equal(SPLIT_SHARED_FLOATS, SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS + Math.max(OPAQUE_KEYED_ROW_FLOATS, GPU_GBUF_FLOATS));
+  assert.equal(SPLIT_SHARED_FLOATS, 5);
 });
 
 test('a split batch draws keyed frames alone: the by-row program over the row and slot streams, no plain program', () => {
@@ -46,7 +50,10 @@ test('a split batch draws keyed frames alone: the by-row program over the row an
   assert.ok(attrs.aInstSlot, 'the slot stream');
   assert.equal(attrs.aInstXY, undefined, 'no pose stream');
   assert.equal(attrs.aInstScale, undefined, 'no static stream');
-  assert.equal(batch.data.length, N * SPLIT_POSE_FLOATS);
+  // N-713's row stream follower: the row stream a word an instance (its queue row), in the CPU copy and both ring buffers.
+  assert.equal(SPLIT_ROW_FLOATS, 1);
+  assert.equal(batch.data.length, N * SPLIT_ROW_FLOATS);
+  for (const buf of batch.ring.rows) assert.equal(buf.data.byteLength, N * 4, 'a ring buffer of a word an instance');
   assert.deepEqual(batch.drawVariants().map((v) => v.shader), [batch._rowShader]);
   assert.throws(() => batch.commitInstances(1), /draws keyed frames, not rows/);
 

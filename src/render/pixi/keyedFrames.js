@@ -14,8 +14,8 @@ import { Layer } from '../../core/layer.js';
 import { cameraHeightScaleY } from '../../util/cameraView.js';
 import { writeGbufWords } from '../gbufWord.js';
 import {
-  GPU_FLAG_GBUF, GPU_FLAG_GBUF_STATICS, GPU_FLAG_KEYED, GPU_FLAG_KEYED_DECLINED, GPU_FLAG_SORTED, GPU_HDR_FLAGS,
-  GPU_HDR_GLOW, GPU_HDR_IXUP, GPU_HDR_IXUP_TEX, GPU_HDR_SPRITE, GPU_HDR_VERSION, GPU_QUEUE_VERSION,
+  GPU_FLAG_GBUF, GPU_FLAG_GBUF_BY_ROOT, GPU_FLAG_GBUF_STATICS, GPU_FLAG_KEYED, GPU_FLAG_KEYED_DECLINED, GPU_FLAG_SORTED,
+  GPU_HDR_FLAGS, GPU_HDR_GLOW, GPU_HDR_IXUP, GPU_HDR_IXUP_TEX, GPU_HDR_SPRITE, GPU_HDR_VERSION, GPU_QUEUE_VERSION,
 } from '../gpuQueueLayout.js';
 import { BATCH_SPACE } from '../instancedSpriteBatch.js';
 import { packSpriteLayer } from '../packSpriteLayer.js';
@@ -180,7 +180,11 @@ export class PixiKeyedFrames {
         if ((packedFlags & (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) === (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) {
           w.entitiesBatch.commitGbufFromStatics(w.visibleEntityCount);
         } else {
-          w.entitiesBatch.commitGbuf((packedFlags & GPU_FLAG_GBUF) !== 0 ? gpu.spriteGbuf : null, w.visibleEntityCount);
+          const words = (packedFlags & GPU_FLAG_GBUF) !== 0 ? gpu.spriteGbuf : null;
+          // N-719 item 2: a frame that expanded piece roots has a drawn root's words, the roots in draw order: each instance
+          // takes its root's. Any other has an instance's, copied as they are.
+          if ((packedFlags & GPU_FLAG_GBUF_BY_ROOT) !== 0) w.entitiesBatch.commitGbufByRoot(words, w.visibleEntityCount);
+          else w.entitiesBatch.commitGbuf(words, w.visibleEntityCount);
         }
       }
       const glowId = Layer.get('lightGlows')?.id;

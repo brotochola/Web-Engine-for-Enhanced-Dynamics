@@ -63,7 +63,7 @@ export class LpcCrowdCharacter extends GameObject {
   }
 }
 
-/** `?lit=1`: a warm lamp over the crowd, casting shadows (`spawnConfig`: radius, elevation). */
+/** `?lit=1`: a warm lamp over the crowd, casting shadows (`spawnConfig`: radius, elevation, glow: its halo's alpha, 0 none). */
 export class LpcCrowdLamp extends GameObject {
   static components = [LightEmitter];
 
@@ -74,5 +74,6 @@ export class LpcCrowdLamp extends GameObject {
     light.brightness = 2;
     light.elevation = spawnConfig.elevation ?? 110;
     light.castShadows = 1;
+    light.glow = spawnConfig.glow ?? 0;
   }
 }

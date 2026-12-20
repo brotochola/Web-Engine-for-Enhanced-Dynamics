@@ -10,7 +10,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { Scene, loadScenePage } from '../../src/core/scene.js';
-import { bootSceneWorkers, createSceneWorkers, reserveBox2dBlock } from '../../src/util/sceneWorkerBootstrap.js';
+import {
+  bootSceneWorkers, createSceneWorkers, emitTexturesBeforeMemory, keyedSunPoolBeforeMemory, reserveBox2dBlock,
+} from '../../src/util/sceneWorkerBootstrap.js';
 import { sceneEntitySlots } from '../../src/util/sceneSharedBuffers.js';
 import { collectWorkerScriptsToLoad } from '../../src/util/sceneScript.js';
 import { compileWasmKernel } from '../../src/util/wasmKernel.js';
@@ -195,16 +197,19 @@ test('the page: a boot to every engine worker at once (the canvas in the rendere
     const pageMarks = names(takeLoadMarks());
     assert.ok(pageMarks.indexOf('boot sent') > pageMarks.indexOf('workers made'), `${pageMarks}`);
 
-    // Init, as Scene.init sends it once the buffers exist (the assets stubbed: none).
+    // Init, as Scene.init sends it once the buffers exist (the assets stubbed: none). Without physics the memory of the
+    // engine's own is laid out once the atlas is in (N-719: the opaque pass's frame tables in it, sized by the atlas).
     scene.totalEntityCount = sceneEntitySlots(scene.totalEntityCount);
-    await quietly(() => reserveBox2dBlock(scene));
-    await quietly(() => scene.createSharedBuffers());
     scene.preloadAssets = async function () {
       this.loadedTextures = {};
       this.loadedSpritesheets = {};
       this.loadedTilemaps = {};
     };
     scene.buildTextureMetadata = () => null;
+    await quietly(() => keyedSunPoolBeforeMemory(scene));
+    await quietly(() => emitTexturesBeforeMemory(scene));
+    await quietly(() => reserveBox2dBlock(scene));
+    await quietly(() => scene.createSharedBuffers());
     await quietly(() => createSceneWorkers(scene));
     assert.equal(RecordingWorker.made.length, workers.length, 'no worker made twice');
     for (const w of workers) {

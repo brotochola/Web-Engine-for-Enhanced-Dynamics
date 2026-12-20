@@ -144,6 +144,8 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     keyedSunPoolRaw: 0,
     // DX-ONEPATH decision 2: the emit's texture tables, a block of their own asked once the atlas is in (its raw pointer).
     emitTexturesRaw: 0,
+    // N-719: the opaque pass's frame tables, likewise (its raw pointer).
+    opaqueTablesRaw: 0,
     // E-24: the frame clock (bindFrameClock) and this worker's slot in it, stamped each frame (stampStep).
     frameClock: null,
     fcSlot: -1,
@@ -1072,10 +1074,11 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
   // asked for before init. Allocated once the module runs, 64-byte aligned and zeroed, and posted back with the
   // memory itself, which every kernel then imports. memory null: no block, and the engine makes its own memory.
   // DX-ONEPATH decision 1: part 'keyedSunPool', the sun frames' pool, a second block asked once the atlas is in (the
-  // words the scene's direction tables take); decision 2: part 'emitTextures', the emit's texture tables, likewise; each
-  // part once.
+  // words the scene's direction tables take); decision 2: part 'emitTextures', the emit's texture tables, likewise; N-719:
+  // part 'opaqueTables', the opaque pass's frame tables, likewise; each part once.
   function reserveEngineBlock(bytes, part) {
-    var key = part === 'keyedSunPool' ? 'keyedSunPoolRaw' : part === 'emitTextures' ? 'emitTexturesRaw' : 'engineBlockRaw';
+    var key = part === 'keyedSunPool' ? 'keyedSunPoolRaw' : part === 'emitTextures' ? 'emitTexturesRaw'
+      : part === 'opaqueTables' ? 'opaqueTablesRaw' : 'engineBlockRaw';
     loadMark('block asked');
     post.weedjsWhenModuleReady(function () {
       loadMark('module ready');
@@ -1128,7 +1131,8 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
         state.isPaused = true;
         initializeFromWeedInit(data);
       } else if (data.msg === 'reserveEngineBlock') {
-        reserveEngineBlock(data.bytes | 0, data.part === 'keyedSunPool' || data.part === 'emitTextures' ? data.part : 'engine');
+        reserveEngineBlock(data.bytes | 0, data.part === 'keyedSunPool' || data.part === 'emitTextures' || data.part === 'opaqueTables'
+          ? data.part : 'engine');
       } else if (data.msg === 'start') {
         startGameLoop();
       } else if (data.msg === 'pause') {

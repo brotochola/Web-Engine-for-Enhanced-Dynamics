@@ -15,7 +15,7 @@ const H = 720;
 function bootCamera(zoom, rotation, x, y) {
   const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(Infinity, Infinity);
+  Camera._setWorldBounds(Infinity, Infinity);
   data[0] = zoom;
   data[5] = zoom;
   data[1] = x;

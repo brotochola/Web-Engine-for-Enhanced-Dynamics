@@ -57,7 +57,7 @@ import {
 import { lightingSource } from '../faceMap.js';
 import { gbufEntityId, gbufWideIds } from '../gbufWord.js';
 import { rtPixelScale, rtPixelSize } from '../gpuShadowCasters.js';
-import { bindEdgeTargets, lightEdgesHost, lightEdgesQuad, mixedShareFrom, rgbOnlyHost, showUnshadedEdges, unshadedEdgesHost } from '../lightEdges.js';
+import { bindEdgeTargets, lightEdgesHost, lightEdgesQuad, mixedShareFrom, rgbOnlyHost, unshadedEdgesHost } from '../lightEdges.js';
 import {
   LightTiles,
   TILE_CAM_COS,
@@ -137,9 +137,6 @@ export class PixiLighting {
     this.unshadedWarned = false;
     this.unshadedRT = null;
     this.unshadedComposite = null;
-    // Whether the unshaded layer is drawn this frame (_showUnshaded): with edges and dual-source blending (E-575) the
-    // composite itself can be hidden while its pixels are drawn by the light's halves.
-    this.unshadedShown = false;
     this.unshadedQuad = new Float32Array(8);
     // DX-GPUBULLETS: the unshaded particles' draws of a frame (particleLayers.js unshadedDraws). N-670: on the canvas, on
     // the stage right after the unshaded layer, with the camera: the composite's lit · light + unshaded · (1 - light) under
@@ -185,8 +182,6 @@ export class PixiLighting {
     this.lightEdgesOn = false;
     this.lightEdges = null;
     this.unshadedEdges = null;
-    // The lighting layer's blend on the edges' light halves (setLightEdgesBlend): E-575's one-draw halves only multiply.
-    this.lightEdgesBlend = 'multiply';
     this.lightEdgesQuad = new Float32Array(8);
     this.lightEdgesQuadBuffer = null;
     this.lightEdgesGeometry = null;
@@ -644,9 +639,9 @@ export class PixiLighting {
       if (tick !== null) tick.forceNext();
       // N-670: the unshaded particles back in their layers' colour draws, lit, while the light is not drawn.
       if (this.unshadedComposite !== null) this._drawUnshadedParticles(false);
-      if (this.unshadedComposite !== null && this.unshadedShown) {
+      if (this.unshadedComposite !== null && this.unshadedComposite.visible) {
         // DBG-1: the unshaded pixels go with the lighting layer: hidden, it would keep adding the last frame's.
-        this._showUnshaded(false);
+        this.unshadedComposite.visible = false;
       }
     }
     if (started) this.worker.lightsTimeThisFrame += performance.now() - started;
@@ -1068,7 +1063,6 @@ export class PixiLighting {
       this.unbindUnshadedLayer();
       this.unshadedComposite.removeFromParent();
       this.unshadedComposite = null;
-      this.unshadedShown = false;
     }
     this._releaseLightEdges();
     this.releaseGbufTarget();
@@ -1531,9 +1525,9 @@ export class PixiLighting {
     this.unshadedRT = PIXI.RenderTexture.create({ width, height });
     if (this.lightEdges !== null) {
       // DX-LIGHTEDGES: the two halves over the light host's stencil marks, drawn right after it (same zIndex, added later).
-      // E-575: with dual-source blending, also each light half's twin that draws its unshaded half with it (in the light host).
       this.unshadedEdges = unshadedEdgesHost(
-        this.worker._lightEdgesEnv(), this.lightEdgesGeometry, this.lightingRT.source, this.unshadedRT.source, this.lightEdges,
+        this.worker._lightEdgesEnv(), this.lightEdgesGeometry, this.lightingRT.source, this.unshadedRT.source,
+        this.lightEdges.share,
       );
       const host = this.unshadedEdges.host;
       host.visible = false;
@@ -1641,7 +1635,7 @@ export class PixiLighting {
     this._drawUnshadedParticles(lit);
     const sprites = this.worker.entitiesBatch?.unshadedOn === true && (this.worker.assets.atlas?.unshaded || SpriteRenderer.unshadedUsers() > 0);
     if (!sprites || !lit) {
-      if (this.unshadedShown) this._showUnshaded(false);
+      if (mesh.visible) mesh.visible = false;
       return;
     }
     const batch = this.worker.entitiesBatch;
@@ -1660,7 +1654,7 @@ export class PixiLighting {
     this.worker._gpuPassesThisFrame++;
     const display = this._lightingDisplay();
     if (display && mesh.zIndex !== display.zIndex) mesh.zIndex = display.zIndex;
-    if (!this.unshadedShown) this._showUnshaded(true);
+    if (!mesh.visible) mesh.visible = true;
   }
 
   /**
@@ -1681,20 +1675,6 @@ export class PixiLighting {
     if (display && host.zIndex !== display.zIndex) this._stageUnshadedParticles(display.zIndex);
   }
 
-  /**
-   * The unshaded layer drawn or not this frame: the composite shown or hidden, or with edges, showUnshadedEdges (E-575:
-   * with dual-source blending and the light multiplying, the light's halves draw it, the composite stays hidden).
-   * @param {boolean} on
-   */
-  _showUnshaded(on) {
-    this.unshadedShown = on;
-    if (this.unshadedEdges !== null && this.lightEdges !== null) {
-      showUnshadedEdges(this.lightEdges, this.unshadedEdges, on, this.lightEdgesBlend === 'multiply');
-      return;
-    }
-    if (this.unshadedComposite.visible !== on) this.unshadedComposite.visible = on;
-  }
-
   /** DX-LIGHTEDGES: the light's host (lightEdges.js) over the canvas quad, in the lighting layer's place. */
   _createLightEdges() {
     unshadedQuadPositions(this.lightEdgesQuad, this.worker.canvasWidth, this.worker.canvasHeight);
@@ -1706,18 +1686,13 @@ export class PixiLighting {
     this.worker.pixiApp.stage.addChild(this.lightEdges.host);
   }
 
-  /**
-   * The lighting layer's blend on the edges' two light meshes (multiply unless game code or the debug UI chose another).
-   * E-575: their one-draw twins blend one way only, so another blend draws the unshaded layer in its own two draws.
-   */
+  /** The lighting layer's blend on the edges' two light meshes (multiply unless game code or the debug UI chose another). */
   setLightEdgesBlend(blend) {
-    this.lightEdgesBlend = blend;
     if (this.lightEdges === null) return;
     const meshes = this.lightEdges.meshes;
     for (let i = 0; i < meshes.length; i++) {
       if (meshes[i].blendMode !== blend) meshes[i].blendMode = blend;
     }
-    if (this.unshadedShown && this.unshadedEdges !== null) this._showUnshaded(true);
   }
 
   /** DX-LIGHTEDGES: the lighting layer's display: the edges' host, or the stretched sprite. */
@@ -1755,6 +1730,5 @@ export class PixiLighting {
       this.lightEdges = null;
     }
     this.unshadedEdges = null;
-    this.unshadedShown = false;
   }
 }

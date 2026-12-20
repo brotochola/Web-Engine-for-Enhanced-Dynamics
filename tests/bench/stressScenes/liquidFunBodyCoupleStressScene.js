@@ -73,7 +73,6 @@ export class LiquidFunBodyCoupleStressScene extends WEED.Scene {
       Box.spawn({ x: 900 + col * 160, y: 400 + row * 90 });
     }
 
-    Camera.setWorldBounds(Infinity, Infinity);
     Camera.setZoom(0.25);
     Camera.centerOn(2500, 1600);
   }

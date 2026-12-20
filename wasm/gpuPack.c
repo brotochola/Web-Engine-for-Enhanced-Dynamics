@@ -48,7 +48,10 @@ INLINE uint32_t packed_tint(double a, uint32_t tint) {
    entities); an owned one (N-273: a house's wall, a tree's crown) carries its owner's id, its other bits 0, zIndex as
    none. Its foot is the painter's (N-450's depth foot code, which its row carries: faceMap.js FOOT_SORT_GLSL). N-185: the
    band's float adds the id's high part (e / 65535) times 256, and a statics word (E-455 step 3) is a u32, the word | the
-   high part << 24 (gbufWord.js GBUF_ID_HIGH_SCALE, GBUF_STATICS_HIGH_SHIFT). */
+   high part << 24 (gbufWord.js GBUF_ID_HIGH_SCALE, GBUF_STATICS_HIGH_SHIFT). N-719 item 2: pre-render's forms (the _all
+   exports, byRoot) write a drawn piece root's words once, the roots in draw order (GB_DST holds a root's words for each
+   root drawn, at most a row's for each row scanned): its layers carry the same, and Pixi gives each of its instances
+   them (sharedCopy.js expand12, gbufWord.js expandGbufWordsByRoot). A row an instance (no pieces) is a root. */
 enum { GB_DST, GB_FLAGS, GB_SELF, GB_SELF_N, GB_ZINDEX, GB_ENTITIES, GB_DECO_OWNER, GB_DECO_N, GB_WORDS };
 #define GBUF_FLOATS 3
 /* N-275: the words' third float for a row on its own foot (gbufWord.js GBUF_FOOT_NONE). */
@@ -430,7 +433,7 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
                            uint32_t *results, uint32_t *texUpdates, uint32_t *held, uint32_t *heldTex, uint32_t *marks,
                            uint32_t markRows, uint32_t *rows, const uint32_t *G, const int withGbuf,
                            const int withBands, const int gbufStatics, uint32_t recordKeys, const int pieces,
-                           uint32_t *extra, const int sendAll) {
+                           uint32_t *extra, const int sendAll, const int byRoot) {
   float *GW = withGbuf ? (float *)(uintptr_t)G[GB_DST] : 0;
   const uint8_t *GF = withGbuf ? (const uint8_t *)(uintptr_t)G[GB_FLAGS] : 0;
   const uint8_t *GS = withGbuf ? (const uint8_t *)(uintptr_t)G[GB_SELF] : 0;
@@ -491,6 +494,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
     /* DX-GPUANIM phase 6: the loop below's, a row L instances (L = its pieces byte, 1 where it is 0). */
     const uint8_t *P = U8(t, COL_PIECES);
     uint32_t m = 0;
+    /* N-719 item 2: the drawn roots, whose words byRoot writes one after the other. */
+    uint32_t g = 0;
     uint32_t dropped = 0;
     for (uint32_t k = 0; k < n; k++) {
       const uint32_t i = indices ? idx[k] : k;
@@ -531,6 +536,13 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
         }
         fw = (float)word;
         fb = (float)(band + (high << 8));
+        if (byRoot) {
+          float *gw = GW + (g++) * GBUF_FLOATS;
+          gbufChanged |= (uint32_t)(gw[0] != fw) | (uint32_t)(gw[1] != fb);
+          gw[0] = fw;
+          gw[1] = fb;
+          gw[2] = GBUF_FOOT_NONE;
+        }
       }
       const float fs = (float)s;
       uint32_t fsBits;
@@ -540,7 +552,7 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
         streamDiff |= (rows[m + j] ^ word) | (slotBits[(m + j) * SLOT_FLOATS] ^ fsBits);
         rows[m + j] = word;
         slotBits[(m + j) * SLOT_FLOATS] = fsBits;
-        if (withGbuf && !gbufStatics) {
+        if (withGbuf && !gbufStatics && !byRoot) {
           float *gw = GW + (m + j) * GBUF_FLOATS;
           gbufChanged |= (uint32_t)(gw[0] != fw) | (uint32_t)(gw[1] != fb);
           gw[0] = fw;
@@ -654,24 +666,25 @@ INLINE uint32_t pack_keyed_forms(const uint32_t *t, const uint32_t *key, uint32_
                                  uint32_t *marks, uint32_t markRows, uint32_t *rows, uint32_t recordKeys,
                                  const int pieces, uint32_t *extra, const int sendAll) {
   return pack_keyed(t, key, indices, count, cap, invDepthDenom, slots, keyBase, updates, results, texUpdates, held,
-                    heldTex, marks, markRows, rows, 0, 0, 0, 0, recordKeys, pieces, extra, sendAll);
+                    heldTex, marks, markRows, rows, 0, 0, 0, 0, recordKeys, pieces, extra, sendAll, 0);
 }
 
 /* E-387: the keyed pack's forms with the G-buffer words (the block at G), each a copy of its own: with the words' bands
    (a zIndex column in the block) or without. E-455 step 3: gbufStatics (without bands) writes a slot's word into its
-   statics update instead of each drawn instance's words; with bands it is ignored. */
+   statics update instead of each drawn instance's words; with bands it is ignored. N-719 item 2: byRoot (pre-render's
+   _all forms) writes a drawn piece root's words once, the roots in draw order. */
 INLINE uint32_t pack_keyed_gbuf_forms(const uint32_t *t, const uint32_t *key, uint32_t indices, uint32_t count,
                                       uint32_t cap, double invDepthDenom, float *slots, uint32_t keyBase,
                                       uint32_t *updates, uint32_t *results, uint32_t *texUpdates, uint32_t *held,
                                       uint32_t *heldTex, uint32_t *marks, uint32_t markRows, uint32_t *rows,
                                       const uint32_t *G, const int gbufStatics, uint32_t recordKeys,
-                                      const int pieces, uint32_t *extra, const int sendAll) {
+                                      const int pieces, uint32_t *extra, const int sendAll, const int byRoot) {
   if (G[GB_ZINDEX]) {
     return pack_keyed(t, key, indices, count, cap, invDepthDenom, slots, keyBase, updates, results, texUpdates,
-                      held, heldTex, marks, markRows, rows, G, 1, 1, 0, recordKeys, pieces, extra, sendAll);
+                      held, heldTex, marks, markRows, rows, G, 1, 1, 0, recordKeys, pieces, extra, sendAll, byRoot);
   }
   return pack_keyed(t, key, indices, count, cap, invDepthDenom, slots, keyBase, updates, results, texUpdates, held,
-                    heldTex, marks, markRows, rows, G, 1, 0, gbufStatics, recordKeys, pieces, extra, sendAll);
+                    heldTex, marks, markRows, rows, G, 1, 0, gbufStatics, recordKeys, pieces, extra, sendAll, byRoot);
 }
 
 /* E-177, E-201: each drawn instance's queue row at dstRows (a u32: row | layer << 24) and its slot at dstSlots, the
@@ -719,14 +732,14 @@ uint32_t pack_sprites_keyed_rows_gbuf(uint32_t table, uint32_t keyByte, uint32_t
                                  (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                  (uint32_t *)(uintptr_t)texUpdatesByte, (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte,
                                  (uint32_t *)(uintptr_t)marksByte, markRows, (uint32_t *)(uintptr_t)dstRows,
-                                 (const uint32_t *)(uintptr_t)gbufByte, 0, recordKeys, 1, (uint32_t *)(uintptr_t)extraByte, 0);
+                                 (const uint32_t *)(uintptr_t)gbufByte, 0, recordKeys, 1, (uint32_t *)(uintptr_t)extraByte, 0, 0);
   }
   return pack_keyed_gbuf_forms(t, (const uint32_t *)(uintptr_t)keyByte, indices, count,
                                cap, invDepthDenom, (float *)(uintptr_t)dstSlots, keyBase,
                                (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                (uint32_t *)(uintptr_t)texUpdatesByte, (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte,
                                (uint32_t *)(uintptr_t)marksByte, markRows, (uint32_t *)(uintptr_t)dstRows,
-                               (const uint32_t *)(uintptr_t)gbufByte, 0, recordKeys, 0, (uint32_t *)(uintptr_t)extraByte, 0);
+                               (const uint32_t *)(uintptr_t)gbufByte, 0, recordKeys, 0, (uint32_t *)(uintptr_t)extraByte, 0, 0);
 }
 
 /* E-455 step 3: pack_sprites_keyed_rows_gbuf with each slot's word in its statics update (the third texel's last lane)
@@ -746,14 +759,14 @@ uint32_t pack_sprites_keyed_rows_gbuf_statics(uint32_t table, uint32_t keyByte, 
                                  (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                  (uint32_t *)(uintptr_t)texUpdatesByte, (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte,
                                  (uint32_t *)(uintptr_t)marksByte, markRows, (uint32_t *)(uintptr_t)dstRows,
-                                 (const uint32_t *)(uintptr_t)gbufByte, 1, recordKeys, 1, (uint32_t *)(uintptr_t)extraByte, 0);
+                                 (const uint32_t *)(uintptr_t)gbufByte, 1, recordKeys, 1, (uint32_t *)(uintptr_t)extraByte, 0, 0);
   }
   return pack_keyed_gbuf_forms(t, (const uint32_t *)(uintptr_t)keyByte, indices, count,
                                cap, invDepthDenom, (float *)(uintptr_t)dstSlots, keyBase,
                                (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                (uint32_t *)(uintptr_t)texUpdatesByte, (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte,
                                (uint32_t *)(uintptr_t)marksByte, markRows, (uint32_t *)(uintptr_t)dstRows,
-                               (const uint32_t *)(uintptr_t)gbufByte, 1, recordKeys, 0, (uint32_t *)(uintptr_t)extraByte, 0);
+                               (const uint32_t *)(uintptr_t)gbufByte, 1, recordKeys, 0, (uint32_t *)(uintptr_t)extraByte, 0, 0);
 }
 
 /* DX-ONEPATH step 1(c): the keyed exports above as pre-render runs them (preRender.packGpuSprites 'preRender'): no held
@@ -789,12 +802,12 @@ uint32_t pack_sprites_keyed_rows_gbuf_all(uint32_t table, uint32_t keyByte, uint
     return pack_keyed_gbuf_forms(t, (const uint32_t *)(uintptr_t)keyByte, indices, count, cap, invDepthDenom,
                                  (float *)(uintptr_t)dstSlots, keyBase, (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                  (uint32_t *)(uintptr_t)texUpdatesByte, 0, 0, (uint32_t *)(uintptr_t)marksByte, markRows, (uint32_t *)(uintptr_t)dstRows,
-                                 (const uint32_t *)(uintptr_t)gbufByte, 0, recordKeys, 1, 0, 1);
+                                 (const uint32_t *)(uintptr_t)gbufByte, 0, recordKeys, 1, 0, 1, 1);
   }
   return pack_keyed_gbuf_forms(t, (const uint32_t *)(uintptr_t)keyByte, indices, count, cap, invDepthDenom,
                                (float *)(uintptr_t)dstSlots, keyBase, (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte, (uint32_t *)(uintptr_t)texUpdatesByte,
                                0, 0, (uint32_t *)(uintptr_t)marksByte, markRows, (uint32_t *)(uintptr_t)dstRows, (const uint32_t *)(uintptr_t)gbufByte, 0,
-                               recordKeys, 0, 0, 1);
+                               recordKeys, 0, 0, 1, 1);
 }
 
 __attribute__((export_name("pack_sprites_keyed_rows_gbuf_statics_all")))
@@ -808,12 +821,12 @@ uint32_t pack_sprites_keyed_rows_gbuf_statics_all(uint32_t table, uint32_t keyBy
     return pack_keyed_gbuf_forms(t, (const uint32_t *)(uintptr_t)keyByte, indices, count, cap, invDepthDenom,
                                  (float *)(uintptr_t)dstSlots, keyBase, (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                  (uint32_t *)(uintptr_t)texUpdatesByte, 0, 0, (uint32_t *)(uintptr_t)marksByte, markRows, (uint32_t *)(uintptr_t)dstRows,
-                                 (const uint32_t *)(uintptr_t)gbufByte, 1, recordKeys, 1, 0, 1);
+                                 (const uint32_t *)(uintptr_t)gbufByte, 1, recordKeys, 1, 0, 1, 1);
   }
   return pack_keyed_gbuf_forms(t, (const uint32_t *)(uintptr_t)keyByte, indices, count, cap, invDepthDenom,
                                (float *)(uintptr_t)dstSlots, keyBase, (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte, (uint32_t *)(uintptr_t)texUpdatesByte,
                                0, 0, (uint32_t *)(uintptr_t)marksByte, markRows, (uint32_t *)(uintptr_t)dstRows, (const uint32_t *)(uintptr_t)gbufByte, 1,
-                               recordKeys, 0, 0, 1);
+                               recordKeys, 0, 0, 1, 1);
 }
 
 /* DX-ONEPATH: the poses of keyed frames drawn by queue row (E-201: the GPU holds the queue's pose columns x, y, rotC and
@@ -1210,13 +1223,21 @@ void pose_block_take(uint32_t table, uint32_t b, uint32_t count, uint32_t heldBy
    255 or more, which a float is from OPAQUE_ALPHA up, and NaN is not) and whose frame (its texture, under `frames`) has
    none of `mask` in texelsByte (a byte a frame). Four slots at a time: a block that is all opaque is three stores, one
    with none is skipped, and a mixed one stores every slot's row and steps over those that are not (outByte has room for
-   n rows). At coverByte (0: not worked out), a double: the rows' cover, each one's frame's solid texels (areaByte, a float
-   a frame, under `areas`) times its scale's, in world px, in float32 sums of a block. Returns the rows. */
+   n rows). E-690: with the cover of some of the rows' slices (opaque_walk). Returns the rows. */
 #define OPAQUE_ROW_FLOATS 3
+/* E-569: a keyed frame's opaque row on WebGPU, the draw slot alone (opaque_keyed_slots). */
+#define OPAQUE_SLOT_FLOATS 1
 /* E-203: a row word's top byte that makes it a decoration's instance (decorationGpuSway.js DECO_ROW_MARK): the GPU draws
    it from the decorations' copy. The opaque pass leaves it out: no queue row holds its alpha or texture. */
 #define DECO_ROW_TOP 255u
 #define OPAQUE_ALPHA 0x1.feff00p-1f
+/* E-690: what a walk over a frame's slots writes: by row (the row word, the key, the slot), the slot alone, or nothing
+   (the cover alone). */
+#define OPAQUE_ROWS 0
+#define OPAQUE_SLOTS 1
+#define OPAQUE_COVER 2
+/* E-690: the most slices a frame's cover is worked out in (gpuPackClient.js: the results hold a double each). */
+#define OPAQUE_COVER_SLICES 16u
 
 INLINE uint32_t opaque_frame(uint32_t tex, const uint8_t *texels, uint32_t frames, uint32_t mask) {
   return tex < frames && (texels[tex] & mask) == 0;
@@ -1226,139 +1247,87 @@ INLINE float opaque_cover(uint32_t i, uint32_t tex, const float *area, uint32_t 
   return tex < areas ? __builtin_fabsf(area[tex] * SX[i] * SY[i]) : 0.0f;
 }
 
-__attribute__((export_name("opaque_keyed_rows")))
-uint32_t opaque_keyed_rows(uint32_t table, uint32_t rowsByte, uint32_t slotsByte, uint32_t n, uint32_t texelsByte,
-                           uint32_t frames, uint32_t areaByte, uint32_t areas, uint32_t mask, uint32_t outByte,
-                           uint32_t coverByte) {
-  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
-  const float *A = F32(t, COL_ALPHA), *SX = F32(t, COL_SCALE_X), *SY = F32(t, COL_SCALE_Y);
-  const uint32_t *TX = U32(t, COL_TEXTURE_ID);
-  /* DX-GPUANIM phase 6: a slot's row word is row | layer << 24; a piece root's instances stay out (its row's texture,
-     PIECE_ROOT_TEXTURE in preRenderEmit.c, is no frame), and the word goes to the opaque row as it is. */
-  const uint32_t *rows = (const uint32_t *)(uintptr_t)rowsByte;
-  const float *slots = (const float *)(uintptr_t)slotsByte;
-  const uint8_t *texels = (const uint8_t *)(uintptr_t)texelsByte;
-  const float *area = (const float *)(uintptr_t)areaByte;
-  float *out = (float *)(uintptr_t)outByte;
-  const v128_t limit = wasm_f32x4_const_splat(OPAQUE_ALPHA);
-  const v128_t rowMask = wasm_i32x4_const_splat(0x00ffffff);
-  double cover = 0.0;
-  uint32_t k = n;
-  for (; k >= 4; k -= 4) {
-    const v128_t R = wasm_v128_load(rows + k - 4);
-    /* E-203: a decoration's instance (DECO_ROW_MARK) is no queue row: read row 0 for it, and leave it out. */
-    const v128_t deco = wasm_i32x4_eq(wasm_u32x4_shr(R, 24), wasm_i32x4_splat(255));
-    const v128_t at = wasm_v128_andnot(wasm_v128_and(R, rowMask), deco);
-    const uint32_t i0 = wasm_u32x4_extract_lane(at, 0), i1 = wasm_u32x4_extract_lane(at, 1);
-    const uint32_t i2 = wasm_u32x4_extract_lane(at, 2), i3 = wasm_u32x4_extract_lane(at, 3);
-    v128_t alpha = wasm_v128_load32_zero(A + i0);
-    alpha = wasm_v128_load32_lane(A + i1, alpha, 1);
-    alpha = wasm_v128_load32_lane(A + i2, alpha, 2);
-    alpha = wasm_v128_load32_lane(A + i3, alpha, 3);
-    uint32_t ok = (uint32_t)wasm_i32x4_bitmask(wasm_f32x4_ge(alpha, limit)) & ~(uint32_t)wasm_i32x4_bitmask(deco);
-    if (ok == 0) continue;
-    const uint32_t t0 = TX[i0], t1 = TX[i1], t2 = TX[i2], t3 = TX[i3];
-    ok &= opaque_frame(t0, texels, frames, mask) | opaque_frame(t1, texels, frames, mask) << 1 |
-          opaque_frame(t2, texels, frames, mask) << 2 | opaque_frame(t3, texels, frames, mask) << 3;
-    if (ok == 0) continue;
-    if (coverByte) {
-      float sum = 0.0f;
-      if (ok & 8) sum += opaque_cover(i3, t3, area, areas, SX, SY);
-      if (ok & 4) sum += opaque_cover(i2, t2, area, areas, SX, SY);
-      if (ok & 2) sum += opaque_cover(i1, t1, area, areas, SX, SY);
-      if (ok & 1) sum += opaque_cover(i0, t0, area, areas, SX, SY);
-      cover += (double)sum;
-    }
-    const v128_t S = wasm_v128_load(slots + k - 4);
-    const v128_t K = wasm_f32x4_sub(wasm_f32x4_splat((float)k), wasm_f32x4_const(4.0f, 3.0f, 2.0f, 1.0f));
-    /* (row, slot) of lanes 0, 1 and of 2, 3. */
-    const v128_t lo = wasm_i32x4_shuffle(R, S, 0, 4, 1, 5);
-    const v128_t hi = wasm_i32x4_shuffle(R, S, 2, 6, 3, 7);
-    if (ok == 15) {
-      /* Lane 3 first: R3 S3 K3 R2, S2 K2 R1 S1, K1 R0 S0 K0. */
-      wasm_v128_store(out, wasm_i32x4_shuffle(hi, K, 2, 3, 7, 0));
-      wasm_v128_store(out + 4, wasm_i32x4_shuffle(wasm_i32x4_shuffle(hi, K, 1, 6, 1, 6), lo, 0, 1, 6, 7));
-      wasm_v128_store(out + 8, wasm_i32x4_shuffle(lo, K, 5, 0, 1, 4));
-      out += 4 * OPAQUE_ROW_FLOATS;
-      continue;
-    }
-    wasm_v128_store64_lane(out, hi, 1);
-    wasm_v128_store32_lane(out + 2, K, 3);
-    out += (ok >> 3) * OPAQUE_ROW_FLOATS;
-    wasm_v128_store64_lane(out, hi, 0);
-    wasm_v128_store32_lane(out + 2, K, 2);
-    out += ((ok >> 2) & 1) * OPAQUE_ROW_FLOATS;
-    wasm_v128_store64_lane(out, lo, 1);
-    wasm_v128_store32_lane(out + 2, K, 1);
-    out += ((ok >> 1) & 1) * OPAQUE_ROW_FLOATS;
-    wasm_v128_store64_lane(out, lo, 0);
-    wasm_v128_store32_lane(out + 2, K, 0);
-    out += (ok & 1) * OPAQUE_ROW_FLOATS;
+/* A frame's slots as the opaque walk reads them: the queue's columns, the slots' row words and keys, the frames' tables. */
+typedef struct {
+  const float *A, *SX, *SY;
+  const uint32_t *TX;
+  const uint32_t *rows;
+  const float *slots;
+  const uint8_t *texels;
+  const float *area;
+  uint32_t frames, areas, mask;
+} OpaqueFrame;
+
+/* E-690: the cover of the slots of a block that `ok` takes (lane j: queue row i_j, texture t_j), the four products at once
+   and summed from lane 3 in float32, as opaque_cover's one by one were: a lane left out, or past the area table, adds +0
+   (each product's magnitude is +0 or more, NaN aside). Such a lane reads its area at its scale's address instead (a queue
+   row's: any texture may be past the table), the lane put to +0 after. */
+INLINE float opaque_block_cover(const OpaqueFrame *f, uint32_t ok, uint32_t i0, uint32_t i1, uint32_t i2, uint32_t i3,
+                                uint32_t t0, uint32_t t1, uint32_t t2, uint32_t t3) {
+  const uint32_t areas = f->areas;
+  const uint32_t on = ok & ((uint32_t)(t0 < areas) | (uint32_t)(t1 < areas) << 1 | (uint32_t)(t2 < areas) << 2 |
+                            (uint32_t)(t3 < areas) << 3);
+  const float *area = f->area, *SX = f->SX, *SY = f->SY;
+  if (on == 15u) {
+    /* Every lane in (bunnyMark's blocks): one by one, cheaper there than the lane loads. */
+    return ((__builtin_fabsf(area[t3] * SX[i3] * SY[i3]) + __builtin_fabsf(area[t2] * SX[i2] * SY[i2])) +
+            __builtin_fabsf(area[t1] * SX[i1] * SY[i1])) + __builtin_fabsf(area[t0] * SX[i0] * SY[i0]);
   }
-  while (k > 0) {
-    k--;
-    if ((rows[k] >> 24) == DECO_ROW_TOP) continue;
-    const uint32_t i = rows[k] & 0x00ffffffu;
-    const uint32_t tex = TX[i];
-    if (!(A[i] >= OPAQUE_ALPHA) || !opaque_frame(tex, texels, frames, mask)) continue;
-    ((uint32_t *)out)[0] = rows[k];
-    out[1] = slots[k];
-    out[2] = (float)k;
-    out += OPAQUE_ROW_FLOATS;
-    if (coverByte) cover += (double)opaque_cover(i, tex, area, areas, SX, SY);
-  }
-  if (coverByte) *(double *)(uintptr_t)coverByte = cover;
-  return (uint32_t)(out - (float *)(uintptr_t)outByte) / OPAQUE_ROW_FLOATS;
+  v128_t a = wasm_v128_load32_zero(on & 1u ? area + t0 : SX + i0);
+  a = wasm_v128_load32_lane(on & 2u ? area + t1 : SX + i1, a, 1);
+  a = wasm_v128_load32_lane(on & 4u ? area + t2 : SX + i2, a, 2);
+  a = wasm_v128_load32_lane(on & 8u ? area + t3 : SX + i3, a, 3);
+  v128_t sx = wasm_v128_load32_zero(SX + i0);
+  sx = wasm_v128_load32_lane(SX + i1, sx, 1);
+  sx = wasm_v128_load32_lane(SX + i2, sx, 2);
+  sx = wasm_v128_load32_lane(SX + i3, sx, 3);
+  v128_t sy = wasm_v128_load32_zero(SY + i0);
+  sy = wasm_v128_load32_lane(SY + i1, sy, 1);
+  sy = wasm_v128_load32_lane(SY + i2, sy, 2);
+  sy = wasm_v128_load32_lane(SY + i3, sy, 3);
+  /* The lanes left out to +0. */
+  const v128_t lanes = wasm_i32x4_ne(wasm_v128_and(wasm_i32x4_splat((int32_t)on), wasm_i32x4_const(1, 2, 4, 8)),
+                                     wasm_i32x4_const_splat(0));
+  const v128_t c = wasm_v128_and(wasm_f32x4_abs(wasm_f32x4_mul(wasm_f32x4_mul(a, sx), sy)), lanes);
+  return ((wasm_f32x4_extract_lane(c, 3) + wasm_f32x4_extract_lane(c, 2)) + wasm_f32x4_extract_lane(c, 1)) +
+         wasm_f32x4_extract_lane(c, 0);
 }
 
-/* E-569: the opaque pass's rows of a keyed frame on WebGPU, nearest first: of its n draw slots, from the last, slot k as a
-   float (OPAQUE_SLOT_FLOATS a row at outByte; the vertex shader reads the slot's row word and key from the batch's own
-   streams, the pose at that row), for the rows opaque_keyed_rows takes. Slot k's queue row is in the row word of the
-   frame's stream at idx (DX-GPUANIM phase 6: row | layer << 24), whose slots are instances (a piece root's leave out: its
-   texture is no frame). Four slots at a time as there. The cover as opaque_keyed_rows works it out, in the same order.
-   Returns the rows. */
-#define OPAQUE_SLOT_FLOATS 1
-
-INLINE uint32_t opaque_slots(const uint32_t *t, const uint32_t *idx, uint32_t n, const uint8_t *texels, uint32_t frames,
-                             const float *area, uint32_t areas, uint32_t mask, float *out, uint32_t coverByte) {
-  const float *A = F32(t, COL_ALPHA), *SX = F32(t, COL_SCALE_X), *SY = F32(t, COL_SCALE_Y);
-  const uint32_t *TX = U32(t, COL_TEXTURE_ID);
-  float *const start = out;
-  const v128_t limit = wasm_f32x4_const_splat(OPAQUE_ALPHA);
-  double cover = 0.0;
-  uint32_t k = n;
-  for (; k >= 4; k -= 4) {
-    const v128_t R = wasm_v128_load(idx + k - 4);
-    const v128_t deco = wasm_i32x4_eq(wasm_u32x4_shr(R, 24), wasm_i32x4_splat(255));
-    const v128_t at = wasm_v128_andnot(wasm_v128_and(R, wasm_i32x4_const_splat(0x00ffffff)), deco);
-    const uint32_t i0 = wasm_u32x4_extract_lane(at, 0);
-    const uint32_t i1 = wasm_u32x4_extract_lane(at, 1);
-    const uint32_t i2 = wasm_u32x4_extract_lane(at, 2);
-    const uint32_t i3 = wasm_u32x4_extract_lane(at, 3);
-    v128_t alpha = wasm_v128_load32_zero(A + i0);
-    alpha = wasm_v128_load32_lane(A + i1, alpha, 1);
-    alpha = wasm_v128_load32_lane(A + i2, alpha, 2);
-    alpha = wasm_v128_load32_lane(A + i3, alpha, 3);
-    uint32_t ok = (uint32_t)wasm_i32x4_bitmask(wasm_f32x4_ge(alpha, limit)) & ~(uint32_t)wasm_i32x4_bitmask(deco);
-    if (ok == 0) continue;
-    const uint32_t t0 = TX[i0], t1 = TX[i1], t2 = TX[i2], t3 = TX[i3];
-    ok &= opaque_frame(t0, texels, frames, mask) | opaque_frame(t1, texels, frames, mask) << 1 |
-          opaque_frame(t2, texels, frames, mask) << 2 | opaque_frame(t3, texels, frames, mask) << 3;
-    if (ok == 0) continue;
-    if (coverByte) {
-      float sum = 0.0f;
-      if (ok & 8) sum += opaque_cover(i3, t3, area, areas, SX, SY);
-      if (ok & 4) sum += opaque_cover(i2, t2, area, areas, SX, SY);
-      if (ok & 2) sum += opaque_cover(i1, t1, area, areas, SX, SY);
-      if (ok & 1) sum += opaque_cover(i0, t0, area, areas, SX, SY);
-      cover += (double)sum;
-    }
-    const v128_t K = wasm_f32x4_sub(wasm_f32x4_splat((float)k), wasm_f32x4_const(4.0f, 3.0f, 2.0f, 1.0f));
+/* The block of four slots [k - 4, k): its opaque rows as `form` writes them, from lane 3 (the nearest), and with
+   `withCover` their cover added to *cover (a constant each: a copy of the block a loop). A block that is all opaque is one
+   store a row float, one with none is skipped, and a mixed one stores every slot's row and steps over those that are not.
+   Returns where the next rows go. */
+INLINE float *opaque_block(const int form, const int withCover, const OpaqueFrame *f, uint32_t k, float *out,
+                           double *cover) {
+  const v128_t R = wasm_v128_load(f->rows + k - 4);
+  /* E-203: a decoration's instance (DECO_ROW_MARK) is no queue row: read row 0 for it, and leave it out. */
+  const v128_t deco = wasm_i32x4_eq(wasm_u32x4_shr(R, 24), wasm_i32x4_splat(255));
+  const v128_t at = wasm_v128_andnot(wasm_v128_and(R, wasm_i32x4_const_splat(0x00ffffff)), deco);
+  const uint32_t i0 = wasm_u32x4_extract_lane(at, 0), i1 = wasm_u32x4_extract_lane(at, 1);
+  const uint32_t i2 = wasm_u32x4_extract_lane(at, 2), i3 = wasm_u32x4_extract_lane(at, 3);
+  const float *A = f->A;
+  v128_t alpha = wasm_v128_load32_zero(A + i0);
+  alpha = wasm_v128_load32_lane(A + i1, alpha, 1);
+  alpha = wasm_v128_load32_lane(A + i2, alpha, 2);
+  alpha = wasm_v128_load32_lane(A + i3, alpha, 3);
+  uint32_t ok = (uint32_t)wasm_i32x4_bitmask(wasm_f32x4_ge(alpha, wasm_f32x4_const_splat(OPAQUE_ALPHA))) &
+                ~(uint32_t)wasm_i32x4_bitmask(deco);
+  if (ok == 0) return out;
+  const uint32_t *TX = f->TX;
+  const uint32_t t0 = TX[i0], t1 = TX[i1], t2 = TX[i2], t3 = TX[i3];
+  const uint8_t *texels = f->texels;
+  const uint32_t frames = f->frames, mask = f->mask;
+  ok &= opaque_frame(t0, texels, frames, mask) | opaque_frame(t1, texels, frames, mask) << 1 |
+        opaque_frame(t2, texels, frames, mask) << 2 | opaque_frame(t3, texels, frames, mask) << 3;
+  if (ok == 0) return out;
+  if (withCover) *cover += (double)opaque_block_cover(f, ok, i0, i1, i2, i3, t0, t1, t2, t3);
+  if (form == OPAQUE_COVER) return out;
+  const v128_t K = wasm_f32x4_sub(wasm_f32x4_splat((float)k), wasm_f32x4_const(4.0f, 3.0f, 2.0f, 1.0f));
+  if (form == OPAQUE_SLOTS) {
     if (ok == 15) {
       /* Lane 3 first. */
       wasm_v128_store(out, wasm_i32x4_shuffle(K, K, 3, 2, 1, 0));
-      out += 4 * OPAQUE_SLOT_FLOATS;
-      continue;
+      return out + 4 * OPAQUE_SLOT_FLOATS;
     }
     wasm_v128_store32_lane(out, K, 3);
     out += (ok >> 3) * OPAQUE_SLOT_FLOATS;
@@ -1367,29 +1336,134 @@ INLINE uint32_t opaque_slots(const uint32_t *t, const uint32_t *idx, uint32_t n,
     wasm_v128_store32_lane(out, K, 1);
     out += ((ok >> 1) & 1) * OPAQUE_SLOT_FLOATS;
     wasm_v128_store32_lane(out, K, 0);
-    out += (ok & 1) * OPAQUE_SLOT_FLOATS;
+    return out + (ok & 1) * OPAQUE_SLOT_FLOATS;
   }
-  while (k > 0) {
-    k--;
-    if ((idx[k] >> 24) == DECO_ROW_TOP) continue;
-    const uint32_t i = idx[k] & 0x00ffffffu;
-    const uint32_t tex = TX[i];
-    if (!(A[i] >= OPAQUE_ALPHA) || !opaque_frame(tex, texels, frames, mask)) continue;
-    out[0] = (float)k;
-    out += OPAQUE_SLOT_FLOATS;
-    if (coverByte) cover += (double)opaque_cover(i, tex, area, areas, SX, SY);
+  const v128_t S = wasm_v128_load(f->slots + k - 4);
+  /* (row, slot) of lanes 0, 1 and of 2, 3. */
+  const v128_t lo = wasm_i32x4_shuffle(R, S, 0, 4, 1, 5);
+  const v128_t hi = wasm_i32x4_shuffle(R, S, 2, 6, 3, 7);
+  if (ok == 15) {
+    /* Lane 3 first: R3 S3 K3 R2, S2 K2 R1 S1, K1 R0 S0 K0. */
+    wasm_v128_store(out, wasm_i32x4_shuffle(hi, K, 2, 3, 7, 0));
+    wasm_v128_store(out + 4, wasm_i32x4_shuffle(wasm_i32x4_shuffle(hi, K, 1, 6, 1, 6), lo, 0, 1, 6, 7));
+    wasm_v128_store(out + 8, wasm_i32x4_shuffle(lo, K, 5, 0, 1, 4));
+    return out + 4 * OPAQUE_ROW_FLOATS;
   }
-  if (coverByte) *(double *)(uintptr_t)coverByte = cover;
-  return (uint32_t)(out - start) / OPAQUE_SLOT_FLOATS;
+  wasm_v128_store64_lane(out, hi, 1);
+  wasm_v128_store32_lane(out + 2, K, 3);
+  out += (ok >> 3) * OPAQUE_ROW_FLOATS;
+  wasm_v128_store64_lane(out, hi, 0);
+  wasm_v128_store32_lane(out + 2, K, 2);
+  out += ((ok >> 2) & 1) * OPAQUE_ROW_FLOATS;
+  wasm_v128_store64_lane(out, lo, 1);
+  wasm_v128_store32_lane(out + 2, K, 1);
+  out += ((ok >> 1) & 1) * OPAQUE_ROW_FLOATS;
+  wasm_v128_store64_lane(out, lo, 0);
+  wasm_v128_store32_lane(out + 2, K, 0);
+  return out + (ok & 1) * OPAQUE_ROW_FLOATS;
 }
 
-/* rowsByte: the frame's row words (pack_sprites_keyed_rows' stream). */
+/* Slot k alone (the n % 4 under the blocks), as a lane of opaque_block. */
+INLINE float *opaque_slot(const int form, const int withCover, const OpaqueFrame *f, uint32_t k, float *out,
+                          double *cover) {
+  const uint32_t w = f->rows[k];
+  if ((w >> 24) == DECO_ROW_TOP) return out;
+  const uint32_t i = w & 0x00ffffffu;
+  const uint32_t tex = f->TX[i];
+  if (!(f->A[i] >= OPAQUE_ALPHA) || !opaque_frame(tex, f->texels, f->frames, f->mask)) return out;
+  if (withCover) *cover += (double)opaque_cover(i, tex, f->area, f->areas, f->SX, f->SY);
+  if (form == OPAQUE_SLOTS) {
+    out[0] = (float)k;
+    return out + OPAQUE_SLOT_FLOATS;
+  }
+  if (form == OPAQUE_ROWS) {
+    ((uint32_t *)out)[0] = w;
+    out[1] = f->slots[k];
+    out[2] = (float)k;
+    return out + OPAQUE_ROW_FLOATS;
+  }
+  return out;
+}
+
+/* E-690: the n slots walked from the last, `form`'s rows into out, and the cover of the slices [first, first + count) of
+   `slices` (1 to OPAQUE_COVER_SLICES; none without coverByte) worked out on the way, slice first + c's the c-th double at
+   coverByte: the rows' cover, each one's frame's solid texels (areaByte, a float a frame, under `areas`) times its
+   scale's, in world px. The batch works out a slice a frame (batchOpaquePass.js), not the whole cover in one. Slice s
+   holds the blocks of four [s * B / slices, (s + 1) * B / slices) from the top (B = n / 4: block j the slots
+   [n - 4j - 4, n - 4j)), the last one the n % 4 slots under them too; its cover a sum in double, from the top, of each
+   block's float32 sum. A frame's slices so add up to the cover the kernel summed whole until E-690, bit for bit where the
+   double sums are exact (under 2^53 last places of the smallest block's sum). OPAQUE_COVER walks those slices alone.
+   Returns the rows written. */
+INLINE uint32_t opaque_walk(const int form, const OpaqueFrame *f, uint32_t n, float *out, uint32_t coverByte,
+                            uint32_t slices, uint32_t first, uint32_t count) {
+  float *const start = out;
+  double *const parts = (double *)(uintptr_t)coverByte;
+  slices = slices < 1u ? 1u : slices > OPAQUE_COVER_SLICES ? OPAQUE_COVER_SLICES : slices;
+  if (!coverByte || first >= slices) count = 0;
+  else if (count > slices - first) count = slices - first;
+  const uint32_t blocks = n >> 2;
+  uint32_t s = form == OPAQUE_COVER ? first : 0u;
+  const uint32_t end = form == OPAQUE_COVER ? first + count : slices;
+  uint32_t k = n - 4u * (uint32_t)((uint64_t)s * blocks / slices);
+  for (; s < end; s++) {
+    const uint32_t bottom = n - 4u * (uint32_t)((uint64_t)(s + 1u) * blocks / slices);
+    const int last = s + 1u == slices;
+    if (s - first < count) {
+      double cover = 0.0;
+      for (; k > bottom; k -= 4) out = opaque_block(form, 1, f, k, out, &cover);
+      if (last) while (k > 0) out = opaque_slot(form, 1, f, --k, out, &cover);
+      parts[s - first] = cover;
+    } else {
+      for (; k > bottom; k -= 4) out = opaque_block(form, 0, f, k, out, 0);
+      if (last) while (k > 0) out = opaque_slot(form, 0, f, --k, out, 0);
+    }
+  }
+  return (uint32_t)(out - start) / (form == OPAQUE_ROWS ? OPAQUE_ROW_FLOATS : OPAQUE_SLOT_FLOATS);
+}
+
+INLINE OpaqueFrame opaque_frame_of(uint32_t table, uint32_t rowsByte, uint32_t slotsByte, uint32_t texelsByte,
+                                   uint32_t frames, uint32_t areaByte, uint32_t areas, uint32_t mask) {
+  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
+  /* DX-GPUANIM phase 6: a slot's row word is row | layer << 24; a piece root's instances stay out (its row's texture,
+     PIECE_ROOT_TEXTURE in preRenderEmit.c, is no frame), and the word goes to the opaque row as it is. */
+  const OpaqueFrame f = {
+    F32(t, COL_ALPHA), F32(t, COL_SCALE_X), F32(t, COL_SCALE_Y), U32(t, COL_TEXTURE_ID),
+    (const uint32_t *)(uintptr_t)rowsByte, (const float *)(uintptr_t)slotsByte, (const uint8_t *)(uintptr_t)texelsByte,
+    (const float *)(uintptr_t)areaByte, frames, areas, mask,
+  };
+  return f;
+}
+
+__attribute__((export_name("opaque_keyed_rows")))
+uint32_t opaque_keyed_rows(uint32_t table, uint32_t rowsByte, uint32_t slotsByte, uint32_t n, uint32_t texelsByte,
+                           uint32_t frames, uint32_t areaByte, uint32_t areas, uint32_t mask, uint32_t outByte,
+                           uint32_t coverByte, uint32_t slices, uint32_t first, uint32_t count) {
+  const OpaqueFrame f = opaque_frame_of(table, rowsByte, slotsByte, texelsByte, frames, areaByte, areas, mask);
+  return opaque_walk(OPAQUE_ROWS, &f, n, (float *)(uintptr_t)outByte, coverByte, slices, first, count);
+}
+
+/* E-569: the opaque pass's rows of a keyed frame on WebGPU, nearest first: of its n draw slots, from the last, slot k as a
+   float (OPAQUE_SLOT_FLOATS a row at outByte; the vertex shader reads the slot's row word and key from the batch's own
+   streams, the pose at that row), for the rows opaque_keyed_rows takes. Slot k's queue row is in the row word of the
+   frame's stream at rowsByte (pack_sprites_keyed_rows' stream: DX-GPUANIM phase 6, row | layer << 24), whose slots are
+   instances (a piece root's leave out: its texture is no frame). The cover's slices as opaque_keyed_rows works them out,
+   the same doubles. Returns the rows. */
 __attribute__((export_name("opaque_keyed_slots")))
 uint32_t opaque_keyed_slots(uint32_t table, uint32_t rowsByte, uint32_t n, uint32_t texelsByte, uint32_t frames,
-                            uint32_t areaByte, uint32_t areas, uint32_t mask, uint32_t outByte, uint32_t coverByte) {
-  return opaque_slots((const uint32_t *)(uintptr_t)table, (const uint32_t *)(uintptr_t)rowsByte, n,
-                      (const uint8_t *)(uintptr_t)texelsByte, frames, (const float *)(uintptr_t)areaByte, areas, mask,
-                      (float *)(uintptr_t)outByte, coverByte);
+                            uint32_t areaByte, uint32_t areas, uint32_t mask, uint32_t outByte, uint32_t coverByte,
+                            uint32_t slices, uint32_t first, uint32_t count) {
+  const OpaqueFrame f = opaque_frame_of(table, rowsByte, 0, texelsByte, frames, areaByte, areas, mask);
+  return opaque_walk(OPAQUE_SLOTS, &f, n, (float *)(uintptr_t)outByte, coverByte, slices, first, count);
+}
+
+/* E-690: the cover's slices alone, of a frame whose rows the pass holds already (its stream the last frame's): the doubles
+   opaque_keyed_rows and opaque_keyed_slots work out over the same row words, walking those slices' slots only. */
+__attribute__((export_name("opaque_keyed_cover")))
+void opaque_keyed_cover(uint32_t table, uint32_t rowsByte, uint32_t n, uint32_t texelsByte, uint32_t frames,
+                        uint32_t areaByte, uint32_t areas, uint32_t mask, uint32_t coverByte, uint32_t slices,
+                        uint32_t first, uint32_t count) {
+  const OpaqueFrame f = opaque_frame_of(table, rowsByte, 0, texelsByte, frames, areaByte, areas, mask);
+  opaque_walk(OPAQUE_COVER, &f, n, 0, coverByte, slices, first, count);
 }
 
 /* E-191: a keyed caster row (KEYED_CASTER_FLOATS): its x and y, its key as a float and the frame a light sees (the slot

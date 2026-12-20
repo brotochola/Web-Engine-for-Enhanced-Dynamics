@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { TextureSource } from '../../src/vendor/pixi.min.js';
-import { InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { InstancedSpriteBatch, SPLIT_ROW_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { MAPS_HEIGHTS, MAPS_TWIN, packMapsTable } from '../../src/render/mapsTable.js';
 import { atlasTablesOf } from '../helpers/atlas.mjs';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
@@ -76,7 +76,7 @@ function makeBatch({ useWebGpu, heightFrames }) {
 
 /** A keyed frame of `n` slots drawn by the indexed program, as its commit ends. */
 function commit(batch, n) {
-  batch._finishUpload(n, SPLIT_POSE_FLOATS * 4, true);
+  batch._finishUpload(n, SPLIT_ROW_FLOATS * 4, true);
 }
 
 /** The opaque draws a frame makes with the batch's mesh on `shader`: the twin's (when drawn), then the batch's own. */

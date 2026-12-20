@@ -233,8 +233,9 @@ test('the renderer\'s flag words: each flag a bit of its own', () => {
   const flags = (module, prefix, but = []) => Object.fromEntries(Object.entries(module)
     .filter(([name, value]) => name.startsWith(prefix) && typeof value === 'number' && !but.includes(name)));
   const header = flags(queue, 'GPU_FLAG_');
-  // LW-3: two of the nine went to the light slot's header (LIGHT_FLAG_*); their bits, 8 and 64, stay reserved.
-  assert.ok(Object.keys(header).length >= 7);
+  // LW-3: two of the nine went to the light slot's header (LIGHT_FLAG_*); their bits, 8 and 64, stay reserved. N-719's
+  // cleanup: GPU_FLAG_SPLIT and GPU_FLAG_INDEXED, which nothing set or read, went too (bits 2 and 4 free).
+  assert.ok(Object.keys(header).length >= 5);
   assert.equal(Object.values(header).some((bit) => bit === 8 || bit === 64), false, 'the reserved flags');
   checkFlags('GPU queue flags', 31, header);
   const light = flags(lightSlots, 'LIGHT_FLAG_');

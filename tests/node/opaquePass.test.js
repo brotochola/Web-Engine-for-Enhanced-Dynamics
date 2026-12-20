@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BATCH_SPACE, InstancedSpriteBatch, SPLIT_POSE_FLOATS, batchArenaFloats } from '../../src/render/instancedSpriteBatch.js';
+import { BATCH_SPACE, InstancedSpriteBatch, SPLIT_ROW_FLOATS, batchArenaFloats } from '../../src/render/instancedSpriteBatch.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
-import { GPU_KEYED_TINT_WORDS, bindGpuPack, keyedExtraWords } from '../../src/render/gpuPackClient.js';
+import { GPU_KEYED_TINT_WORDS, bindGpuPack, keyedExtraWords, opaqueTablesFloats } from '../../src/render/gpuPackClient.js';
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from '../../src/render/frameBase.js';
@@ -211,6 +211,8 @@ async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, w
     q.key[i] = (i * 13) % ENT | 0x80000000;
   }
   const rows = alloc(Float32Array, K * 17);
+  // N-719: the frames' tables' region, as the layout lays it (room for 2 048 frames).
+  const opaqueTables = alloc(Float32Array, opaqueTablesFloats(2048));
   const header = alloc(Uint32Array, 16);
   const keyed = {
     keyBase: ENT,
@@ -238,7 +240,7 @@ async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, w
   const textures = recordTextures();
   const batch = new InstancedSpriteBatch({
     capacity: K, label, useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics: textures,
-    keyed, opaquePass: textures, depthTest: false, depthMask: false,
+    keyed, opaquePass: textures, opaqueTables, depthTest: false, depthMask: false,
     arena: typeof withArena === 'function' ? withArena(memory, keyed, alloc) : withArena ? createPrivateArena(memory, 1 << 20) : null,
     ...extra,
   });
@@ -249,8 +251,8 @@ async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, w
 test('the opaque pass stays off where it cannot draw the same picture', async () => {
   const on = (await keyedBatch()).batch;
   assert.equal(on.opaque.on, true);
-  // Its pose array is the stream's own length (no pose texture rows: the pass reads the queue's poses).
-  assert.equal(on.data.length, on.capacity * SPLIT_POSE_FLOATS);
+  // Its row array is the stream's own length, a word an instance (no pose texture rows: the pass reads the queue's poses).
+  assert.equal(on.data.length, on.capacity * SPLIT_ROW_FLOATS);
   assert.equal((await keyedBatch({ blendMode: 'add' })).batch.opaque.on, false);
   assert.equal((await keyedBatch({ premultiplyAlpha: false })).batch.opaque.on, false);
   assert.equal((await keyedBatch({ opaquePass: null })).batch.opaque.on, false);
@@ -443,10 +445,119 @@ test('E-676: a frame whose stream is the last pack\'s and whose pack sent no sta
   batch.opaque.setAllowed(true);
   assert.equal(frame(), 1, 'the rows a frame without the pass did not build');
   assert.equal(frame(), 0);
-  // The cover is worked out again every so many frames: the kernel runs for it.
+  // E-690: the cover is worked out a slice a frame, by the cover's own kernel on these frames: the rows' never runs for it.
   let runs = 0;
   for (let i = 0; i < 40; i++) runs += frame();
-  assert.ok(runs >= 2 && runs <= 3, `the cover's frames: ${runs} runs in 40`);
+  assert.equal(runs, 0, `the cover's frames: ${runs} rows built in 40`);
+});
+
+// E-690: the cover's recheck spread over the frames. The whole cover was worked out one frame in 16 (opaque_keyed_rows
+// over every slot, 2.6 ms at bunnyMark 595 000); now a slice of it a frame (gpuPack.c opaque_walk), each slice within the
+// 16 frames after the rows last moved, none while every slice has been since.
+test('E-690: every slice of the cover is worked out again within 16 frames of the rows moving, and none while they stand', async () => {
+  const { q, batch, K } = await keyedBatch({}, 'e690', true, true);
+  const op = batch.opaque;
+  // Each frame's solid texels (whole pixels at scales 1 and 2: every sum exact, so the slices add up to the whole cover bit
+  // for bit), enough that the pass pays with no view (OPAQUE_ROW_PIXELS a row).
+  const texels = new Uint8Array(7);
+  const solid = Float32Array.from({ length: 7 }, (_, t) => 1000 + t);
+  op.setFrameTexels(texels, solid);
+  // The slices each kernel works out: the rows' (by row) and the cover's alone.
+  const pack = batch._gpuPack;
+  const rowsKernel = pack.opaqueKeyedRows;
+  const coverKernel = pack.opaqueKeyedCover;
+  let calls = [];
+  pack.opaqueKeyedRows = (...a) => {
+    calls.push({ kernel: 'rows', slices: a[11], first: a[12], count: a[13] });
+    return rowsKernel(...a);
+  };
+  pack.opaqueKeyedCover = (...a) => {
+    calls.push({ kernel: 'cover', slices: a[9], first: a[10], count: a[11] });
+    return coverKernel(...a);
+  };
+  let f = 0;
+  /** One frame: the slices worked out in it ("rows 3", "cover 4", "rows all"), its drawn rows checked against the queue's. */
+  const frame = () => {
+    calls = [];
+    f++;
+    batch.keyedFrame = f;
+    batch.keyedBuffer = (f - 1) & 1;
+    assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K);
+    const want = [];
+    for (let k = K - 1; k >= 0; k--) if (q.alpha[k] >= 1) want.push(k);
+    assert.equal(op.host.visible, true, `frame ${f}: the pass drawn`);
+    assert.equal(op.mesh.geometry.instanceCount, want.length, `frame ${f}: rows`);
+    const words = new Uint32Array(op._rows.buffer, op._rows.byteOffset, want.length * OPAQUE_KEYED_ROW_FLOATS);
+    for (let e = 0; e < want.length; e++) if (words[e * OPAQUE_KEYED_ROW_FLOATS] !== want[e]) assert.fail(`frame ${f}: row ${e}`);
+    return calls.filter((c) => c.count > 0).map((c) => {
+      assert.equal(c.slices, 16, `frame ${f}: sixteen slices`);
+      return `${c.kernel} ${c.count === 16 ? 'all' : c.first}`;
+    });
+  };
+  // The whole cover as the kernels summed it until E-690, at the queue now (draw slot k is queue row k here).
+  const wholeNow = () => {
+    let cover = 0;
+    for (let k = 0; k < K; k++) if (q.alpha[k] >= 1) cover += solid[q.textureId[k]] * q.scaleX[k] * q.scaleY[k];
+    return cover;
+  };
+  /** Frames until a frame works no slice out, each frame's slices listed. */
+  const until = (limit = 40) => {
+    const seen = [];
+    for (let i = 0; i < limit; i++) {
+      const got = frame();
+      if (got.length === 0) return seen;
+      seen.push(...got);
+    }
+    assert.fail(`slices still worked out after ${limit} frames: ${seen.slice(-4)}`);
+  };
+  /** Every slice once, from the one after `from`, the first by `kernel`, the others by the cover's alone. */
+  const rotation = (kernel, from) => Array.from({ length: 16 }, (_, i) => `${i === 0 ? kernel : 'cover'} ${(from + i) % 16}`);
+  // The first frame works out the whole cover with its rows; the frames after it nothing (their packs kept).
+  assert.deepEqual(frame(), ['rows all']);
+  assert.equal(op._cover[0], wholeNow());
+  assert.deepEqual(until(), []);
+  // A row turns opaque (its statics sent): that frame builds the rows with the next slice; the 15 kept frames after it the
+  // other slices, each once, by the cover's kernel alone; then nothing. The cover is the whole one again.
+  q.alpha[5] = 1;
+  q.key[5] |= 0x80000000;
+  assert.deepEqual(until(), rotation('rows', 0));
+  assert.equal(op._cover[0], wholeNow(), 'the slices add up to the whole cover');
+  // Moved again partway through: the frame that moves starts the sixteen again from the slice it is at.
+  q.alpha[10] = 1;
+  q.key[10] |= 0x80000000;
+  assert.deepEqual(frame(), ['rows 0']);
+  for (let i = 1; i <= 5; i++) assert.deepEqual(frame(), [`cover ${i}`]);
+  q.scaleX[300] = 2;
+  q.key[300] |= 0x80000000;
+  assert.deepEqual(until(), rotation('rows', 6));
+  assert.equal(op._cover[0], wholeNow());
+  // Frames whose rows move every frame: each builds its rows with the next slice, every slice within sixteen frames.
+  const moving = [];
+  for (let i = 0; i < 20; i++) {
+    q.scaleY[i * 7] = 2;
+    q.key[i * 7] |= 0x80000000;
+    moving.push(...frame());
+  }
+  assert.deepEqual(moving, Array.from({ length: 20 }, (_, i) => `rows ${(6 + i) % 16}`));
+  assert.deepEqual(until(), rotation('cover', 10).slice(0, 15));
+  assert.equal(op._cover[0], wholeNow());
+  // The frames' texels change: the whole cover at once, with the rows; then nothing.
+  op.setFrameTexels(texels, solid);
+  assert.deepEqual(frame(), ['rows all']);
+  assert.deepEqual(until(), []);
+  // A frame the pass may not draw works nothing out, and what the slices saw may have moved by the next: that one builds the
+  // rows (the frame before built none) with the next slice, and the 15 after it the others.
+  op.setAllowed(false);
+  calls = [];
+  f++;
+  batch.keyedFrame = f;
+  batch.keyedBuffer = (f - 1) & 1;
+  assert.equal(batch.upload(q, { ...opts(q), depthDenom: K }), K);
+  assert.equal(op.host.visible, false);
+  assert.deepEqual(calls, []);
+  op.setAllowed(true);
+  assert.deepEqual(until(), rotation('rows', 0));
+  assert.equal(op._cover[0], wholeNow());
 });
 
 // A table made again (the clip table grew, an atlas loaded again) has the one before it destroyed: a program left on that

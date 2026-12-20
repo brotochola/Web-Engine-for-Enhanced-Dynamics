@@ -108,7 +108,8 @@ export function box2dBlockParts(block, plan) {
  * Ask a started physics worker for the block. Resolves to { memory, byte, bytes }, or null when the host has
  * none to give (or never answers: a worker that failed to start shows its own error). DX-ONEPATH decision 1: `part`
  * 'keyedSunPool' asks for the sun frames' pool, a second block of its own (sceneWorkerBootstrap.js placeKeyedSunPool);
- * decision 2: 'emitTextures', the emit's texture tables (placeEmitTextures).
+ * decision 2: 'emitTextures', the emit's texture tables (placeEmitTextures); N-719: 'opaqueTables', the opaque pass's frame
+ * tables (placeOpaqueTables).
  */
 export function requestBox2dBlock(worker, bytes, part = 'engine', timeoutMs = 60000) {
   return new Promise((resolve) => {

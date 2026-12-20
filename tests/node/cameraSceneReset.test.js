@@ -9,7 +9,7 @@ test('a scene\'s camera settings end with it', async () => {
   const fresh = [Camera.maxZoom, Camera.smoothing, Camera.freeArrows, Camera._freePanSpeed, Camera._freeSmoothing, Camera._freeZoomSensitivity];
 
   const first = new Scene({});
-  Camera.setWorldBounds(500, 500);
+  Camera._setWorldBounds(500, 500);
   Camera.maxZoom = 2;
   Camera.smoothing = 1;
   Camera.setFree(true, { panSpeed: 40, smoothing: 0.5, zoomSensitivity: 0.01, arrows: false, maxZoom: 2 });

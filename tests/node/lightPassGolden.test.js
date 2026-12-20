@@ -39,8 +39,8 @@ import { Query } from '../../src/core/query.js';
 import { LightingControl } from '../../src/core/lightingControl.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import {
-  GPU_CASTER_WAY_UPDATE_WORDS, GPU_HDR_FLAGS,
-  GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps,
+  GPU_CASTER_WAY_UPDATE_WORDS, GPU_HDR_FLAGS, GPU_HDR_GLOW, GPU_HDR_IXUP, GPU_HDR_IXUP_TEX, GPU_HDR_SPRITE, GPU_HDR_VERSION,
+  GPU_QUEUE_VERSION, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   LIGHT_FLAG_KEYED_CASTERS, LIGHT_FLAG_PIECE_CASTERS, LIGHT_HDR_CASTER_WAYS, LIGHT_HDR_FLAGS, LIGHT_HDR_FRAME, LIGHT_HDR_STAMP,
@@ -232,6 +232,21 @@ function slotFor(slots, lightState, frame) {
 function flagsAsBefore(gpuFlags, lightFlags) {
   return (gpuFlags | 0) | ((lightFlags & LIGHT_FLAG_KEYED_CASTERS) !== 0 ? 8 : 0)
     | ((lightFlags & LIGHT_FLAG_PIECE_CASTERS) !== 0 ? 64 : 0);
+}
+
+/**
+ * N-719: the GPU queue's header as its version 10 laid it out (18 words; the 12 the renderer did not read were 0 in every
+ * frame), so the golden's header hash keeps its value: each word the header holds now, where it was, and the version 10.
+ */
+function headerAsV10(header) {
+  const old = new Int32Array(18);
+  old[0] = header[GPU_HDR_SPRITE];
+  old[1] = header[GPU_HDR_GLOW];
+  old[6] = header[GPU_HDR_FLAGS];
+  old[7] = header[GPU_HDR_VERSION] === GPU_QUEUE_VERSION ? 10 : -1;
+  old[12] = header[GPU_HDR_IXUP];
+  old[13] = header[GPU_HDR_IXUP_TEX];
+  return old;
 }
 
 /** The scene's entities: lights 0..9 (cones, a leaning one, one off, one on the floor, one far away), casters after. */
@@ -467,7 +482,7 @@ test('LW-2 golden: the shadows\' pack writes the bytes it wrote before the move'
       totals.stamp += stamp;
       totals.ways += ways;
       totals.ids += ids;
-      h.header = fnv(fnv(fnv(h.header, bytesOf(gpu.header)), bytesOf(hd)), bytesOf(dst.camera));
+      h.header = fnv(fnv(fnv(h.header, bytesOf(headerAsV10(gpu.header))), bytesOf(hd)), bytesOf(dst.camera));
       h.sun = fnv(h.sun, bytesOf(dst.sun, sun * GPU_KEYED_CASTER_FLOATS));
       h.ways = fnv(fnv(h.ways, bytesOf(dst.sunWaysFrame)), bytesOf(dst.sunWays, ways * GPU_CASTER_WAY_UPDATE_WORDS));
       h.stamp = fnv(h.stamp, bytesOf(dst.stamp, stamp * GPU_KEYED_STAMP_FLOATS));

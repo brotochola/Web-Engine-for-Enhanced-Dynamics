@@ -20,7 +20,8 @@
  *   From Git Bash set MSYS_NO_PATHCONV=1 for --scene, or /tests/... becomes C:/Program Files/Git/tests/...
  *
  * Each size is built in a child process of its own: a scene module reads its query when it is imported. Not counted:
- * the blocks of Box2D's memory made once the atlas is in (the sun frames' pool, the emit's texture tables: a few MB).
+ * the blocks of Box2D's memory made once the atlas is in (the sun frames' pool, the emit's texture tables, N-719's opaque
+ * pass's frame tables: a few MB).
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

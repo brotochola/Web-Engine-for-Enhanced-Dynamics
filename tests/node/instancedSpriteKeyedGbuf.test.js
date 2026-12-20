@@ -313,3 +313,49 @@ test('a keyed batch sends unchanged words to each ring slot once, and changed on
     check('fewer rows', N - 100);
   }
 });
+
+// N-719 item 2: pre-render's words are a drawn root's (the GPU queue's spriteGbuf: a piece root's once, the roots in draw
+// order): commitGbufByRoot gives each instance its root's, by the row words the frame's stream holds (a root's first of
+// layer 0, its layers after it), and sends them as commitGbuf sends an instance's words.
+test('a keyed batch gives each instance its root\'s words, the roots\' in draw order (N-719 item 2)', async () => {
+  const s = await setup(719);
+  const order = Uint32Array.from({ length: N }, (_, i) => i).sort(() => s.rng() - 0.5);
+  const opts = {
+    space: BATCH_SPACE.WORLD, type: s.q.type, indices: order, indexCount: N, depthDenom: N, includeType: -1,
+    excludeType0: -1, excludeType1: -1,
+  };
+  const batch = s.make({ gbuf: true });
+  const sent = [0, 0];
+  batch._gbufBuffers.forEach((b, r) => {
+    b.update = () => {
+      sent[r]++;
+    };
+  });
+  batch.setGbufColumns(s.flags, s.selfShadow, s.zIndex);
+  const n = batch.upload(s.q, { ...opts });
+  assert.equal(n, N);
+  assert.equal(batch.gbufPacked, true);
+  // No pieces: each instance a root, the roots' words the pack's an instance.
+  const roots = Float32Array.from(batch.packedGbuf.subarray(0, n * GPU_GBUF_FLOATS));
+  batch.gbufData.fill(-9);
+  batch.commitGbufByRoot(roots, n);
+  assertWords('a root an instance', batch.gbufData, n, order, s.q.key, s.flags, s.selfShadow, s.zIndex);
+  assert.equal(sent[0] + sent[1], 1, 'sent once');
+  // Roots of three layers each (the row words of layers 1 and 2 as a piece root's): each layer takes its root's words.
+  const packed = Float32Array.from(roots);
+  for (let k = 0; k < n; k++) {
+    if (k % 3 !== 0) batch.dataU32[k] = ((batch.dataU32[k] & 0xffffff) | ((k % 3) << 24)) >>> 0;
+  }
+  const words = new Float32Array(Math.ceil(n / 3) * GPU_GBUF_FLOATS).fill(-3);
+  for (let g = 0; g * 3 < n; g++) words.set(packed.subarray(g * 3 * GPU_GBUF_FLOATS, (g * 3 + 1) * GPU_GBUF_FLOATS), g * GPU_GBUF_FLOATS);
+  batch.commitGbufByRoot(words, n);
+  for (let k = 0; k < n; k++) {
+    const want = packed.subarray((k - (k % 3)) * GPU_GBUF_FLOATS, (k - (k % 3) + 1) * GPU_GBUF_FLOATS);
+    const got = batch.gbufData.subarray(k * GPU_GBUF_FLOATS, (k + 1) * GPU_GBUF_FLOATS);
+    if (got[0] !== want[0] || got[1] !== want[1] || got[2] !== want[2]) assert.fail(`instance ${k}: its root's words`);
+  }
+  assert.equal(sent[0] + sent[1], 2, 'the changed words sent');
+  // None: the instances' words zeroed, as commitGbuf(null) does.
+  batch.commitGbufByRoot(null, n);
+  assert.ok(batch.gbufData.subarray(0, n * GPU_GBUF_FLOATS).every((v) => v === 0));
+});

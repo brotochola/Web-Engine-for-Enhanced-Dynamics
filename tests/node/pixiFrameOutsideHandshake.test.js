@@ -1,6 +1,6 @@
 // Pixi's entity batch on pre-render's GPU queue (packGpuSprites 'preRender'), through updateSpritesFromRenderQueue: a
 // frame read outside the consume/release handshake keeps what the batch holds, silently (N-76). DX-ONEPATH step 3: the
-// split frames this file tested went with pre-render's old pack.
+// split frames this file tested went with pre-render's old pack (N-719: the file was gpuPackSplitPixi.test.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,10 +12,7 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { Query } from '../../src/core/query.js';
 import { createViews } from '../../src/render/renderQueueLayout.js';
 import {
-  GPU_FLAG_SPLIT,
-  GPU_POSE_FLOATS,
-  GPU_SPRITE_FLOATS,
-  GPU_STATIC_FLOATS,
+  GPU_FLAG_KEYED,
   createGpuQueueViews,
   gpuQueueCaps,
   writeGpuQueueHeader,
@@ -109,31 +106,19 @@ async function bindPixi(px, s) {
   for (const buf of [...px.entitiesBatch.ring.rows, ...px.entitiesBatch.ring.slots]) buf.update = () => {};
 }
 
-const POSE_WORDS = [0, 1, 6, 7];
-
 /**
- * One frame of pre-render's GPU queue in buffer b: n rows, split (with a generation) or as 15-float rows. The
- * poses move every frame; the statics are one generation's (as pre-render keeps them while it holds).
+ * One frame of pre-render's GPU queue in buffer b, as its keyed pack writes it (the one form it packs): n instances, each
+ * its queue row and its slot (frame-salted, so frames differ), no updates.
  */
-function writeGpuFrame(px, b, n, split, gen, frame) {
+function writeGpuFrame(px, b, n, frame) {
   const g = px.gpuQueueBuffers[b];
-  const rows = new Float32Array(n * GPU_SPRITE_FLOATS);
-  for (let i = 0; i < rows.length; i++) {
-    const salt = POSE_WORDS.includes(i % 15) ? frame : split ? gen * 10 : 1000 + frame;
-    rows[i] = ((i * 2654435761) % 1000) / 7 + salt;
+  const rows = new Uint32Array(g.spriteRows.buffer, g.spriteRows.byteOffset, n);
+  for (let k = 0; k < n; k++) {
+    rows[k] = k;
+    g.spriteSlots[k] = (k * 7 + frame) % n;
   }
-  if (split) {
-    for (let k = 0; k < n; k++) {
-      g.spritePose.set([rows[k * 15], rows[k * 15 + 1], rows[k * 15 + 6], rows[k * 15 + 7]], k * GPU_POSE_FLOATS);
-      g.spriteStatic.set([2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14].map((j) => rows[k * 15 + j]), k * GPU_STATIC_FLOATS);
-    }
-  } else {
-    g.sprites.set(rows);
-  }
-  writeGpuQueueHeader(g.header, { sprite: n, glow: 0, sun: 0, stamp: 0, particle: 0, staticGen: split ? gen : 0 },
-    split ? GPU_FLAG_SPLIT : 0);
+  writeGpuQueueHeader(g.header, { sprite: n, glow: 0, ixUpdates: 0, ixTexUpdates: 0 }, GPU_FLAG_KEYED);
   px.renderQueueBuffers[b].count[0] = n;
-  return rows;
 }
 
 // Frames read outside the consume/release handshake (before Pixi took its first, or a resume redrawing the last one)
@@ -145,7 +130,7 @@ test('a frame outside the handshake, half written or complete, keeps the last co
   await quietly(() => bindPixi(px, s));
   const batch = px.entitiesBatch;
   const halfWritten = (b, rows) => {
-    writeGpuQueueHeader(px.gpuQueueBuffers[b].header, { sprite: 0, glow: 0, sun: 0, stamp: 0, particle: 0, staticGen: 0 }, 0);
+    writeGpuQueueHeader(px.gpuQueueBuffers[b].header, { sprite: 0, glow: 0 }, 0);
     px.renderQueueBuffers[b].count[0] = rows;
   };
   const errors = [];
@@ -179,7 +164,7 @@ test('a frame outside the handshake, half written or complete, keeps the last co
     assert.deepEqual(Float32Array.from(batch.data.subarray(0, 300 * 4)), rows);
 
     // N-76: pre-render writing its next frame there, whose header already reads complete, is not committed either.
-    writeGpuFrame(px, 1, 310, true, 5, 2);
+    writeGpuFrame(px, 1, 310, 2);
     px.keyedFrames.updateSpritesFromRenderQueue();
     assert.equal(px.visibleEntityCount, 300, 'a frame Pixi did not take, complete or not, is not committed');
     assert.deepEqual(Float32Array.from(batch.data.subarray(0, 300 * 4)), rows);

@@ -1,3 +1,5 @@
+import { expandGbufWordsByRoot } from '../gbufWord.js';
+
 /**
  * W30, E-676: the copies an InstancedSpriteBatch and its parts make out of the render-queue memory into the batch's
  * private arena (sharedCopy.createPrivateArena): by the arena's memory.copy when the destination is in the arena and
@@ -6,8 +8,8 @@
  */
 export class ArenaCopy {
   /**
-   * @param {object|null} arena the batch's arena (`copy`, `source`, `buffer`, `differs`), or null: every copy a
-   *   TypedArray.set, none compared
+   * @param {object|null} arena the batch's arena (`copy`, `source`, `buffer`, `differs`, `expand`), or null: every
+   *   copy a TypedArray.set, none compared
    */
   constructor(arena) {
     // The arena's memory.copy, the shared buffer it copies from and its own buffer (null: TypedArray.set).
@@ -16,6 +18,27 @@ export class ArenaCopy {
     this._buffer = arena ? arena.buffer : null;
     // E-676: the arena's compare of one of its ranges with a shared one (null: none, every copy made).
     this._differs = arena ? arena.differs : null;
+    // N-719 item 2: the arena's expand of a drawn root's G-buffer words to its instances (null: gbufWord.js's in JS).
+    this._expand = arena && typeof arena.expand === 'function' ? arena.expand : null;
+  }
+
+  /**
+   * N-719 item 2: `n` instances' G-buffer words in draw order (dst[3k..3k + 2]) from `words`, a drawn piece root's
+   * after the other (pre-render's keyed pack), each instance its root's by its row word in `rows` (a root's first of
+   * layer 0): by the arena's expand12 when dst and rows are in the arena and the words in the shared memory, else
+   * gbufWord.js expandGbufWordsByRoot. Both write dst[0..3n) and nothing past it.
+   * @param {Float32Array} dst
+   * @param {Uint32Array} rows
+   * @param {number} n
+   * @param {Float32Array} words
+   */
+  expandRoots(dst, rows, n, words) {
+    if (this._expand !== null && dst.buffer === this._buffer && rows.buffer === this._buffer
+      && words.buffer === this._source) {
+      this._expand(dst.byteOffset, rows.byteOffset, n, words.byteOffset);
+    } else {
+      expandGbufWordsByRoot(rows, n, words, dst);
+    }
   }
 
   /** dst[0..floats) = src[0..floats). */

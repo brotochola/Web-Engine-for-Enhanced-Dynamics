@@ -4,11 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { WgslParser } from 'wgsl_reflect/wgsl_reflect.module.js';
 import {
-  ENTITY_MARK_ENTRY, LIGHT_EDGES_DUAL_BLEND, LIGHT_EDGES_ENTITY, LIGHT_EDGES_FLOOR, LIGHT_EDGES_KINDS, LIGHT_EDGES_MARK_DEPTH,
+  ENTITY_MARK_ENTRY, LIGHT_EDGES_ENTITY, LIGHT_EDGES_FLOOR, LIGHT_EDGES_KINDS, LIGHT_EDGES_MARK_DEPTH,
   entityMarkGlsl, entityMarkWgsl, bindEdgeTargets, lightEdgesGlsl, lightEdgesGpuProgram, lightEdgesHost, lightEdgesQuad, lightEdgesWgsl, mixedShareFrom, rgbOnlyHost,
-  showUnshadedEdges, unshadedEdgesHost, wallEdgesWanted,
+  unshadedEdgesHost, wallEdgesWanted,
 } from '../../src/render/lightEdges.js';
 import { mipmapBiasSource } from '../../src/render/mipmapBias.js';
 import { PixiLighting } from '../../src/render/pixi/lighting.js';
@@ -17,12 +16,12 @@ import {
 } from '../../src/render/renderStep.js';
 import { edgeLightAt, mixedLightAt } from '../reference/renderMathJs.mjs';
 import { lightingSource } from '../../src/render/faceMap.js';
-import { Buffer, BufferUsage, Container, GlProgram, GpuProgram, State, TextureSource } from '../../src/vendor/pixi.min.js';
+import { Buffer, BufferUsage, Container, GlProgram, GpuProgram, TextureSource } from '../../src/vendor/pixi.min.js';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
 import { lightPassPixel } from '../helpers/lightPassRun.mjs';
 import { IDENTITY, spritePixelRun } from '../helpers/spriteRun.mjs';
 import { runGlsl } from '../helpers/glslAsWgsl.mjs';
-import { runWgsl, wgslEntries, wgslEntry, wgslReflect, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
+import { runWgsl, wgslEntries, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
@@ -37,18 +36,6 @@ function row(...texels) {
   return out;
 }
 
-/** The interpreter reads no `enable` directive: a module runs without it (wgslEnables reads it). */
-const runnable = (wgsl) => wgsl.replace(/^enable \w+;\n/gm, '');
-
-/** The `enable` directives of a WGSL module, as WebGPU's parser reads them. */
-const wgslEnables = (wgsl) => new WgslParser().parse(wgsl).filter((node) => node.astNodeType === 'enable').map((node) => node.name);
-
-/** A struct's members' @blend_src indices by name (the dual-source outputs: 0 the blend's src0, 1 its src1). */
-function blendSources(wgsl, struct) {
-  const members = wgslReflect(wgsl).getStructInfo(struct).members;
-  return Object.fromEntries(members.map((m) => [m.name, Number(m.attributes.find((a) => a.name === 'blend_src')?.value)]));
-}
-
 /** A WGSL module's bindings as Pixi's program layout lists them: per group, { name: binding }. */
 function layoutOf(wgsl) {
   const layout = [];
@@ -61,7 +48,7 @@ function layoutOf(wgsl) {
 
 /**
  * A variant's GLSL program as WGSL entries, so the interpreter runs WebGL's program too (WebGL has no CPU run): its vertex
- * main as glslVert, its fragment main as glslMain (finalColor at location 0, the twins' finalColor1 at 1), its edgeLight
+ * main as glslVert, its fragment main as glslMain (finalColor at location 0), its edgeLight
  * as glslEdgeLight. Added to the WGSL module of the same kind, whose bindings it reads (uLight, uUnshaded with a sampler
  * beside each, edgeShare for uShareFrom, Pixi's groups for the matrices and uColor). Declarations become `var`, GLSL's
  * types, texture reads and one-line ifs WGSL's: enough for lightEdgesGlsl's lines; anything else fails to parse or run,
@@ -81,7 +68,7 @@ function glslAsWgsl({ vertex, fragment }) {
     .replace(/\b(uTransformMatrix|uColor)\b/g, 'localUniforms.$1')
     .replace(/\buShareFrom\b/g, 'edgeShare.uShareFrom')
     .replace(/\bedgeLight\(/g, 'glslEdgeLight(')
-    .replace(/\b(finalColor1?|gl_Position|vUV) =/g, 'o.$1 =')
+    .replace(/\b(finalColor|gl_Position|vUV) =/g, 'o.$1 =')
     .replace(/if \((.*)\) (return .*|discard);/g, 'if ($1) { $2; }');
   const light = body(fragment, 'vec3 edgeLight\\(vec2 uv\\)');
   return `${light === null ? '' : `fn glslEdgeLight(uv: vec2<f32>) -> vec3<f32> {\n${wgsl(light)}\n}\n`}
@@ -97,7 +84,6 @@ ${wgsl(body(vertex, 'void main\\(\\)'))}
 }
 struct GlslColours {
   @location(0) finalColor: vec4<f32>,
-  @location(1) finalColor1: vec4<f32>,
 }
 @fragment
 fn glslMain(@location(0) vUV: vec2<f32>) -> GlslColours {
@@ -119,11 +105,11 @@ const QUAD_MATRICES = Object.freeze({
 
 /**
  * What a variant draws for one pixel at canvas point (u, v) over `light` ({ w, h, texels }), its WGSL module or its GLSL
- * program (glslAsWgsl) run on the CPU: { out: the colour, or the twins' { added, multiplied }, discarded }. `alpha` the
+ * program (glslAsWgsl) run on the CPU: { out: the colour, discarded }. `alpha` the
  * layer's (uColor's), `unshaded` the unshaded target's texel, `shareFrom` the mixed variants' uniform.
  */
 function drawn(lang, kind, { w, h, texels }, u, v, { alpha = 1, unshaded = UNSHADED, shareFrom = 0.5 } = {}) {
-  const wgsl = runnable(lightEdgesWgsl(kind));
+  const wgsl = lightEdgesWgsl(kind);
   const source = lang === 'WGSL' ? wgsl : `${wgsl}\n${glslAsWgsl(lightEdgesGlsl(kind))}`;
   const declared = wgslResources(source);
   const all = {
@@ -136,32 +122,24 @@ function drawn(lang, kind, { w, h, texels }, u, v, { alpha = 1, unshaded = UNSHA
   const resources = Object.fromEntries(Object.entries(all).filter(([name]) => name in declared));
   const { out, discarded } = runWgsl(source, lang === 'WGSL' ? 'mainFrag' : 'glslMain', { vUV: [u, v] }, resources);
   if (lang === 'WGSL' || discarded) return { out, discarded };
-  return { out: kind.startsWith('lightUnshaded') ? { added: out.finalColor, multiplied: out.finalColor1 } : out.finalColor, discarded };
+  return { out: out.finalColor, discarded };
 }
 
 /**
  * What a variant should draw there, from the JS twins (edgeLightAt for its kind's texels, mixedLightAt for the mixed
  * ones) and its blend's terms: the multiplied half the light toward white by the layer's alpha (DBG-3), the added half
- * the unshaded colour where the light is short of it (alpha 0 alone, 1 in a twin).
+ * the unshaded colour where the light is short of it (alpha 0).
  */
 function wanted(kind, { w, h, texels }, u, v, { alpha = 1, unshaded = UNSHADED, shareFrom = 0.5 } = {}) {
   const light = kind.endsWith('Mixed')
     ? mixedLightAt(texels, w, h, u, v, shareFrom)
     : edgeLightAt(texels, w, h, u, v, kind.endsWith('Entity') ? LIGHT_EDGES_ENTITY : LIGHT_EDGES_FLOOR);
-  const multiplied = [...light.map((c) => 1 + (c - 1) * alpha), 1];
-  const added = light.map((c, i) => unshaded[i] * (1 - Math.min(c, 1)) * alpha);
-  if (kind.startsWith('lightUnshaded')) return { added: [...added, 1], multiplied };
-  if (kind.startsWith('unshaded')) return [...added, 0];
-  return multiplied;
+  if (kind.startsWith('unshaded')) return [...light.map((c, i) => unshaded[i] * (1 - Math.min(c, 1)) * alpha), 0];
+  return [...light.map((c) => 1 + (c - 1) * alpha), 1];
 }
 
-/** Every number of `actual` within `eps` of `expected`'s (arrays, or objects of them by the same names). */
+/** Every number of `actual` within `eps` of `expected`'s. */
 function near(actual, expected, label, eps = 1e-5) {
-  if (!Array.isArray(expected)) {
-    assert.deepEqual(Object.keys(actual).sort(), Object.keys(expected).sort(), label);
-    for (const key of Object.keys(expected)) near(actual[key], expected[key], `${label}: ${key}`, eps);
-    return;
-  }
   assert.equal(actual.length, expected.length, label);
   expected.forEach((e, i) => assert.ok(Math.abs(actual[i] - e) <= eps, `${label}: [${actual}], not [${expected}]`));
 }
@@ -300,18 +278,15 @@ test('every variant lights a pixel as its JS twin says, its WGSL and its GLSL ru
     for (const [light, u, v, options] of mixed) {
       near(drawn(lang, 'lightMixed', light, u, v, options).out, wanted('lightMixed', light, u, v, options), `${lang} lightMixed at ${u * light.w}`);
     }
-    // E-509: no unshaded colour: an unshaded half draws nothing (discarded), a twin adds 0 and still multiplies the light.
-    const none = { unshaded: [0, 0, 0, 1] };
-    for (const kind of kinds.filter((k) => k.startsWith('unshaded') || k.startsWith('lightUnshaded'))) {
-      const { out, discarded } = drawn(lang, kind, beside, 0.5, 0.5, none);
-      assert.equal(discarded, kind.startsWith('unshaded'), `${lang} ${kind}: discarded`);
-      if (!discarded) near(out, wanted(kind, beside, 0.5, 0.5, none), `${lang} ${kind}, no unshaded colour`);
+    // E-509: no unshaded colour: an unshaded half draws nothing (discarded).
+    for (const kind of kinds.filter((k) => k.startsWith('unshaded'))) {
+      assert.equal(drawn(lang, kind, beside, 0.5, 0.5, { unshaded: [0, 0, 0, 1] }).discarded, true, `${lang} ${kind}: discarded`);
     }
   }
 });
 
 test("N-510: the mixed variants bind the light's sampler and their share's start where the WebGPU program says, and read the four texels only at an outline, in both languages", () => {
-  for (const kind of ['lightMixed', 'unshadedMixed', 'lightUnshadedMixed']) {
+  for (const kind of ['lightMixed', 'unshadedMixed']) {
     const glsl = lightEdgesGlsl(kind).fragment;
     const wgsl = lightEdgesWgsl(kind);
     // N-699: kept pin: the plain stretch returns before the four texel reads and the four round them, a cost the light
@@ -352,16 +327,16 @@ test('each variant parses in both languages, reads what it declares, and its qua
     // The corner (3, 4) of a 4 x 4 canvas, both languages run: where the matrices put it, its uv handed on, at the mark's
     // depth for the mark (WebGL's depth is (z + 1) / 2, so its clip z is 2d - 1) and 0 for the others.
     const depth = kind === 'mark' ? LIGHT_EDGES_MARK_DEPTH : 0;
-    const webgpu = runWgsl(runnable(wgsl), 'mainVert', corner, QUAD_MATRICES).out;
-    const webgl = runWgsl(`${runnable(wgsl)}\n${glslAsWgsl({ vertex, fragment })}`, 'glslVert', corner, QUAD_MATRICES).out;
+    const webgpu = runWgsl(wgsl, 'mainVert', corner, QUAD_MATRICES).out;
+    const webgl = runWgsl(`${wgsl}\n${glslAsWgsl({ vertex, fragment })}`, 'glslVert', corner, QUAD_MATRICES).out;
     near(webgpu.position, [0.5, -1, depth, 1], `${kind} WGSL`);
     near(webgl.gl_Position, [0.5, -1, kind === 'mark' ? depth * 2 - 1 : 0, 1], `${kind} GLSL`);
     near(webgpu.vUV, corner.aUV, kind);
     near(webgl.vUV, corner.aUV, kind);
     // The GLSL's interface: the uv in, the light and the layer's colour (none for the mark), the unshaded target for the
-    // variants that add it (and the twins), the share's start for the mixed ones. Its arithmetic is run above.
+    // variants that add it, the share's start for the mixed ones. Its arithmetic is run above.
     const d = glslDeclarations(fragment);
-    const readsUnshaded = kind.startsWith('unshaded') || kind.startsWith('lightUnshaded');
+    const readsUnshaded = kind.startsWith('unshaded');
     assert.deepEqual([d.in.vUV, d.uniform.uLight, d.uniform.uColor, d.uniform.uUnshaded, d.uniform.uShareFrom], [
       'vec2', kind === 'mark' ? undefined : 'sampler2D', kind === 'mark' ? undefined : 'vec4', readsUnshaded ? 'sampler2D' : undefined,
       kind.endsWith('Mixed') ? 'float' : undefined,
@@ -413,13 +388,13 @@ test("a light splat's host draws it in RGB alone: Pixi's colour mask is 14 on We
 });
 
 /** The hosts on both backends' programs (no GPU: Pixi's objects only), over a 4 x 4 light and an 8 x 8 unshaded target. */
-function edgeHosts(useWebGpu, dualSource, mixed = false) {
-  const env = { useWebGpu, GlProgram, GpuProgram, dualSource, mixed };
+function edgeHosts(useWebGpu, mixed = false) {
+  const env = { useWebGpu, GlProgram, GpuProgram, mixed };
   const geometry = lightEdgesQuad(new Buffer({ data: new Float32Array(8), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }));
   const light = new TextureSource({ width: 4, height: 4 });
   const unshaded = new TextureSource({ width: 8, height: 8 });
   const lightHost = lightEdgesHost(env, geometry, light);
-  const unshadedHost = unshadedEdgesHost(env, geometry, light, unshaded, lightHost);
+  const unshadedHost = unshadedEdgesHost(env, geometry, light, unshaded, lightHost.share);
   return { light, unshaded, lightHost, unshadedHost };
 }
 
@@ -447,9 +422,9 @@ function hostSteps(host) {
   return out;
 }
 
-test('the hosts draw the mark (colour off, depth-tested), then each half under its stencil test; nothing that writes colour is drawn while the mark is made, both backends', () => {
+test('the hosts draw the mark (colour off, depth-tested), then each half under its stencil test: five draws with the unshaded layer; nothing that writes colour is drawn while the mark is made, both backends', () => {
   for (const useWebGpu of [false, true]) {
-    const { light, unshaded, lightHost, unshadedHost } = edgeHosts(useWebGpu, false);
+    const { light, unshaded, lightHost, unshadedHost } = edgeHosts(useWebGpu);
     const run = hostSteps;
     const label = useWebGpu ? 'WebGPU' : 'WebGL';
     assert.deepEqual(run(lightHost.host), [
@@ -471,124 +446,27 @@ test('the hosts draw the mark (colour off, depth-tested), then each half under i
     // The meshes a resize rebinds: every one that reads the light (the mark reads nothing).
     assert.equal(lightHost.meshes.length, 2, label);
     assert.ok(lightHost.meshes.every((m) => m.shader.resources.uLight === light), label);
-    assert.ok(unshadedHost.meshes.every((m) => m.shader.resources.uLight === light && m.shader.resources.uUnshaded === unshaded), label);
-    // Without dual-source blending no twin: the unshaded layer is its host, shown or hidden.
-    assert.deepEqual(unshadedHost.dual, [], label);
-    showUnshadedEdges(lightHost, unshadedHost, true, true);
-    assert.equal(unshadedHost.host.visible, true, label);
-    assert.ok(lightHost.meshes.every((m) => m.visible), label);
-    showUnshadedEdges(lightHost, unshadedHost, false, true);
-    assert.equal(unshadedHost.host.visible, false, label);
-  }
-});
-
-test('E-575: with dual-source blending each light half has a twin right after it that adds its unshaded half in the same draw, drawn in its place while the unshaded layer is drawn and the light multiplies, both backends', () => {
-  for (const useWebGpu of [false, true]) {
-    const { light, unshaded, lightHost, unshadedHost } = edgeHosts(useWebGpu, true);
-    const label = useWebGpu ? 'WebGPU' : 'WebGL';
-    const lightSteps = (floorHidden, twinHidden) => [
-      `stencil ${STENCIL_MASK_ADD} ref 0 colour 0`,
-      'mark depth true no blend',
-      `stencil ${STENCIL_MASK_ACTIVE} ref 1 colour 15`,
-      `lightFloor depth false multiply${floorHidden ? ' (hidden)' : ''}`,
-      `lightUnshadedFloor depth false ${LIGHT_EDGES_DUAL_BLEND}${twinHidden ? ' (hidden)' : ''}`,
-      `stencil ${STENCIL_INVERSE_ACTIVE} ref 1 colour 15`,
-      `lightEntity depth false multiply${floorHidden ? ' (hidden)' : ''}`,
-      `lightUnshadedEntity depth false ${LIGHT_EDGES_DUAL_BLEND}${twinHidden ? ' (hidden)' : ''}`,
-      `stencil ${STENCIL_OFF} ref 0 colour 15`,
-    ];
-    assert.deepEqual(hostSteps(lightHost.host), lightSteps(false, true), `${label}: the twins hidden at first`);
-    // Drawn, the light multiplying: the twins in the halves' place, the unshaded host hidden (five draws to three).
-    showUnshadedEdges(lightHost, unshadedHost, true, true);
-    assert.deepEqual(hostSteps(lightHost.host), lightSteps(true, false), label);
-    assert.equal(unshadedHost.host.visible, false, label);
-    // Another blend on the lighting layer: the halves blend it, the unshaded host adds as before.
-    showUnshadedEdges(lightHost, unshadedHost, true, false);
-    assert.deepEqual(hostSteps(lightHost.host), lightSteps(false, true), label);
-    assert.equal(unshadedHost.host.visible, true, label);
-    // Not drawn: the halves alone.
-    showUnshadedEdges(lightHost, unshadedHost, false, true);
-    assert.deepEqual(hostSteps(lightHost.host), lightSteps(false, true), label);
-    assert.equal(unshadedHost.host.visible, false, label);
-    // After the twins, WebGL's blend function goes back to 'normal': a later draw that does not blend would keep their
-    // src1 factors, and one into two targets (the G-buffer's) is then an error. WebGPU's blend is each pipeline's.
-    const children = lightHost.host.children;
-    const reset = children[children.indexOf(unshadedHost.dual[1]) + 1];
-    assert.ok(reset instanceof RenderStep && reset.label === 'weed-dual-blend-reset', label);
-    const modes = [];
-    reset.render({ gl: useWebGpu ? undefined : {}, state: { setBlendMode: (m) => modes.push(m) } });
-    assert.deepEqual(modes, useWebGpu ? [] : ['normal'], label);
-    // A resize rebinds the twins with the added halves: both targets.
-    assert.equal(unshadedHost.dual.length, 2, label);
-    assert.equal(unshadedHost.meshes.length, 4, label);
+    assert.equal(unshadedHost.meshes.length, 2, label);
     assert.ok(unshadedHost.meshes.every((m) => m.shader.resources.uLight === light && m.shader.resources.uUnshaded === unshaded), label);
   }
 });
 
-test("E-575: the twins' programs: two outputs at location 0 (src0 the unshaded colour added, src1 the light multiplied), and Pixi keeps GLSL's #extension first", () => {
-  // What each output holds (finalColor / added the unshaded colour, finalColor1 / multiplied the light, the entities'
-  // twin with the entities' texels) runs in 'every variant lights a pixel as its JS twin says'.
-  const { vertex, fragment } = lightEdgesGlsl('lightUnshadedFloor');
-  // N-699: kept pin: WebGL's extension and its second output's blend index are read by a GPU's compiler alone (the
-  // interface reader takes no index).
-  assert.match(fragment, /^#version 300 es\n#extension GL_EXT_blend_func_extended : require\n/);
-  assert.match(fragment, /layout\(location = 0, index = 1\) out vec4 finalColor1;/);
-  // Pixi's preprocessing puts its precision lines first; ESSL 3.00 takes #extension only before any other token
-  // (buildPixi.mjs patchPixiDualSource's insertVersion). N-699: kept pin: the order of the directives, which only a GPU's
-  // compiler refuses.
-  const program = GlProgram.from({ vertex, fragment, name: 'test-light-edges-dual' });
-  assert.match(program.fragment, /^#version 300 es\n#extension GL_EXT_blend_func_extended : require\n/);
-  assert.doesNotMatch(GlProgram.from({ vertex, fragment: lightEdgesGlsl('lightFloor').fragment, name: 'test-light-edges-plain' }).fragment, /#extension/);
-  // The WGSL: the extension enabled (none on a plain variant), both outputs at location 0, the added one the blend's
-  // src0 and the multiplied one its src1.
-  for (const kind of ['lightUnshadedFloor', 'lightUnshadedEntity', 'lightUnshadedMixed']) {
-    const wgsl = lightEdgesWgsl(kind);
-    assert.deepEqual(wgslEnables(wgsl), ['dual_source_blending'], kind);
-    assert.deepEqual(wgslEntry(wgsl, 'mainFrag').outputs, { added: { at: 0, type: 'vec4<f32>' }, multiplied: { at: 0, type: 'vec4<f32>' } }, kind);
-    assert.deepEqual(blendSources(wgsl, 'FragOut'), { added: 0, multiplied: 1 }, kind);
-  }
-  assert.deepEqual(wgslEnables(lightEdgesWgsl('lightFloor')), []);
-  // Its own blend id in Pixi's State, so a WebGPU pipeline key tells it from 'normal' (0).
-  const state = new State();
-  state.blendMode = LIGHT_EDGES_DUAL_BLEND;
-  assert.equal(state.blend, true);
-  assert.notEqual(state._blendModeId, 0);
-});
-
-test('N-510: the mixed hosts: one quad each, no stencil, and with dual-source blending the twin in its place, both backends', () => {
+test('N-510: the mixed hosts: one quad each, no stencil, both backends', () => {
   for (const useWebGpu of [false, true]) {
     const label = useWebGpu ? 'WebGPU' : 'WebGL';
-    const { lightHost, unshadedHost } = edgeHosts(useWebGpu, true, true);
-    const light = (twin) => [
-      `lightMixed depth false multiply${twin ? ' (hidden)' : ''}`,
-      `lightUnshadedMixed depth false ${LIGHT_EDGES_DUAL_BLEND}${twin ? '' : ' (hidden)'}`,
-    ];
-    // The twin's blend reset, the one step of the host, touches neither stencil nor colour mask.
-    const steps = () => lightHost.host.children.filter((c) => c instanceof RenderStep).map((c) => c.label);
-    assert.deepEqual(steps(), ['weed-dual-blend-reset'], label);
+    const { lightHost, unshadedHost } = edgeHosts(useWebGpu, true);
+    assert.deepEqual(hostSteps(lightHost.host), ['lightMixed depth false multiply'], label);
+    assert.deepEqual(hostSteps(unshadedHost.host), ['unshadedMixed depth false add'], label);
     // One set of uniforms for every mesh of the two hosts.
     assert.ok(lightHost.share !== null);
     for (const mesh of [...lightHost.meshes, ...unshadedHost.meshes]) assert.equal(mesh.shader.resources.edgeShare, lightHost.share, label);
-    const drawn = () => hostSteps({ children: lightHost.host.children.filter((c) => !(c instanceof RenderStep)) });
-    assert.deepEqual(drawn(), light(false), label);
-    assert.deepEqual(hostSteps(unshadedHost.host), ['unshadedMixed depth false add'], label);
-    showUnshadedEdges(lightHost, unshadedHost, true, true);
-    assert.deepEqual(drawn(), light(true), label);
-    assert.equal(unshadedHost.host.visible, false, label);
-    showUnshadedEdges(lightHost, unshadedHost, true, false);
-    assert.deepEqual(drawn(), light(false), label);
-    assert.equal(unshadedHost.host.visible, true, label);
-    // Without dual-source blending no twin: the unshaded layer is its host.
-    const plain = edgeHosts(useWebGpu, false, true);
-    showUnshadedEdges(plain.lightHost, plain.unshadedHost, true, true);
-    assert.ok(plain.lightHost.meshes[0].visible && plain.unshadedHost.host.visible, label);
   }
 });
 
 test('a resize binds the new targets, with the samplers WebGPU binds apart, on every mesh that reads them, both backends', () => {
   for (const useWebGpu of [false, true]) {
     for (const mixed of [false, true]) {
-      const { lightHost, unshadedHost } = edgeHosts(useWebGpu, true, mixed);
+      const { lightHost, unshadedHost } = edgeHosts(useWebGpu, mixed);
       const light = new TextureSource({ width: 5, height: 5 });
       const unshaded = new TextureSource({ width: 10, height: 10 });
       bindEdgeTargets(lightHost.meshes, light, unshaded);
@@ -608,11 +486,11 @@ test('a resize binds the new targets, with the samplers WebGPU binds apart, on e
 
 test("N-299: where the entities marked the stencil themselves, the hosts draw no mark quad and take the floor where the stencil is 0, both backends", () => {
   for (const useWebGpu of [false, true]) {
-    const env = { useWebGpu, GlProgram, GpuProgram, dualSource: false, entityMark: true };
+    const env = { useWebGpu, GlProgram, GpuProgram, entityMark: true };
     const geometry = lightEdgesQuad(new Buffer({ data: new Float32Array(8), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }));
     const light = new TextureSource({ width: 4, height: 4 });
     const lightHost = lightEdgesHost(env, geometry, light);
-    const unshadedHost = unshadedEdgesHost(env, geometry, light, new TextureSource({ width: 8, height: 8 }), lightHost);
+    const unshadedHost = unshadedEdgesHost(env, geometry, light, new TextureSource({ width: 8, height: 8 }), lightHost.share);
     const label = useWebGpu ? 'WebGPU' : 'WebGL';
     assert.deepEqual(hostSteps(lightHost.host), [
       `stencil ${STENCIL_MASK_ACTIVE} ref 0 colour 15`,

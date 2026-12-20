@@ -349,7 +349,7 @@ for (const webgpu of [false, true]) {
       keyedSpec.updatesByte = dst.spriteIxUpdates.byteOffset;
       keyedSpec.texUpdatesByte = dst.spriteIxTexUpdates.byteOffset;
       const ctx = makePackContext(qPre[b], OPTS, N, ctxOut);
-      const n = packKeyedAllByRowWasm(prePack, qPre[b], ctx, dst.spritePose, dst.spriteSlots, keyedSpec, N);
+      const n = packKeyedAllByRowWasm(prePack, qPre[b], ctx, dst.spriteRows, dst.spriteSlots, keyedSpec, N);
       assert.equal(n, N, `frame ${f}: every row packed`);
       packed.set(f, { n, updates: keyedSpec.updates, texUpdates: keyedSpec.texUpdates });
       return packed.get(f);

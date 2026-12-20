@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 
 import { Scene, loadScenePage } from '../../src/core/scene.js';
-import { bootSceneWorkers, createSceneWorkers, reserveBox2dBlock } from '../../src/util/sceneWorkerBootstrap.js';
+import {
+  bootSceneWorkers, createSceneWorkers, emitTexturesBeforeMemory, keyedSunPoolBeforeMemory, reserveBox2dBlock,
+} from '../../src/util/sceneWorkerBootstrap.js';
 import { sceneEntitySlots } from '../../src/util/sceneSharedBuffers.js';
 import { sceneUsesLightingWorker } from '../../src/util/lightingWorkerRule.js';
 import { LIGHTING_STATS, PRE_RENDER_STATS } from '../../src/util/workersUtils.js';
@@ -111,14 +113,18 @@ async function bootRecorded(scene, { init = false } = {}) {
     await silently(() => bootSceneWorkers(scene));
     if (!init) return;
     scene.totalEntityCount = sceneEntitySlots(scene.totalEntityCount);
-    await silently(() => reserveBox2dBlock(scene));
-    await silently(() => scene.createSharedBuffers());
     scene.preloadAssets = async function () {
       this.loadedTextures = {};
       this.loadedSpritesheets = {};
       this.loadedTilemaps = {};
     };
     scene.buildTextureMetadata = () => null;
+    // As Scene.init without physics: the memory of the engine's own is laid out once the atlas is in (N-719: the opaque
+    // pass's frame tables in it, sized by the atlas), then the buffers.
+    await silently(() => keyedSunPoolBeforeMemory(scene));
+    await silently(() => emitTexturesBeforeMemory(scene));
+    await silently(() => reserveBox2dBlock(scene));
+    await silently(() => scene.createSharedBuffers());
     await silently(() => createSceneWorkers(scene));
   } finally {
     if (savedWorker === undefined) delete globalThis.Worker;

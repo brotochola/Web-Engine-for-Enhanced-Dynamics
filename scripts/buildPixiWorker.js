@@ -54,9 +54,8 @@ import { groupD8 } from '../node_modules/pixi.js/lib/maths/matrix/groupD8.mjs';
 // startupPixiPipelines.test.js (the bundle has them already: WebGPURenderer registers them).
 import { PipelineSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/pipeline/PipelineSystem.mjs';
 import { GpuMeshAdapter } from '../node_modules/pixi.js/lib/scene/mesh/gpu/GpuMeshAdapter.mjs';
-// E-464b's (patchPixiFrameEncoder), for tests/node/frameEncoder.test.js.
+// The WebGPU encoder that binds N-470's buffer names, for tests/node/pixiBufferNames.test.js.
 import { GpuEncoderSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/GpuEncoderSystem.mjs';
-import { GpuUniformBatchPipe } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/GpuUniformBatchPipe.mjs';
 // E-660's sent range (patchPixiSentRange), for tests/node/ringBufferFirstBind.test.js.
 import { GpuBufferSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/buffer/GpuBufferSystem.mjs';
 // The WebGL shader system scripts/buildPixi.mjs patches (patchPixiParallelLinks), for tests/node/pixiParallelLinks.test.js.
@@ -103,7 +102,6 @@ export {
   PipelineSystem,
   GpuMeshAdapter,
   GpuEncoderSystem,
-  GpuUniformBatchPipe,
   GpuBufferSystem,
   GlShaderSystem,
   GlStencilSystem,

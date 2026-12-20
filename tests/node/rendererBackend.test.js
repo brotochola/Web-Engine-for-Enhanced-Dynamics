@@ -273,12 +273,12 @@ test('a scene whose keyed statics do not fit the GPU is a load error naming the 
   const { assertKeyedStaticsFit, keyedStaticsError, keyedStaticsNeed, keyedRowsDeviceError, INDEXED_SPRITES_MAX_WEBGPU } =
     await import('../../src/render/rendererBackend.js');
   const webgpu = { renderer: { backend: 'webgpu' } };
-  const parts = { entities: 1048575, decorations: 200000, liquidFun: 500000, maxSprites: 1048575 };
+  const parts = { entities: 1048575, decorations: 200000, liquidFun: 500000, queueRows: 1048575 };
   assert.equal(keyedStaticsNeed(parts), 1048575 + 200000 + 500000 + 1048575);
   // The portable binding holds 2 795 520; this scene needs 2 797 150: one entity pool less and it fits.
   assert.throws(() => assertKeyedStaticsFit(webgpu, parts), (e) => {
     assert.match(e.message, /need 2 797 150 rows in the keyed statics table/);
-    assert.match(e.message, /1 048 575 entities \+ 200 000 decoration slots \+ 500 000 LiquidFun particles \+ 1 048 575 sprite instances/);
+    assert.match(e.message, /1 048 575 entities \+ 200 000 decoration slots \+ 500 000 LiquidFun particles \+ 1 048 575 queue rows \(renderer\.maxVisibleRenderables\)/);
     assert.match(e.message, /storage binding on the portable limits.*134 217 728 bytes, 48 a row.*holds 2 795 520/);
     assert.match(e.message, /Lower the entity pools, decoration\.maxDecorations, physics\.liquidFun\.maxCount/);
     return true;
@@ -287,13 +287,13 @@ test('a scene whose keyed statics do not fit the GPU is a load error naming the 
   // The same scene on a GPU that binds 1 GiB loads, and the message says whose limit it was.
   const gtx = { maxStorageBytes: 1073741824, maxBufferBytes: 4294967296, maxTextureSize: 16384 };
   assert.equal(keyedStaticsError(webgpu, parts, gtx), null);
-  const tooBig = { entities: 1048575, decorations: 1048575, liquidFun: 1048575, maxSprites: 20000000 };
+  const tooBig = { entities: 1048575, decorations: 1048575, liquidFun: 1048575, queueRows: 20000000 };
   assert.match(keyedStaticsError(webgpu, tooBig, gtx), /storage binding on this GPU \(1 073 741 824 bytes/);
   // WebGL: 4 096 rows of 1 024 by default (4 194 304).
   const webgl = { renderer: { backend: 'webgl' } };
-  assert.match(keyedStaticsError(webgl, { entities: 3000000, maxSprites: 1200000 }), /holds 4 194 304/);
-  assert.equal(keyedStaticsError(webgl, { entities: 3000000, maxSprites: 1200000 }, { maxTextureSize: 8192 }), null);
-  assert.match(keyedStaticsError(webgl, { entities: 10, maxSprites: 10 }, { maxTextureSize: 2048 }), /MAX_TEXTURE_SIZE 2 048/);
+  assert.match(keyedStaticsError(webgl, { entities: 3000000, queueRows: 1200000 }), /holds 4 194 304/);
+  assert.equal(keyedStaticsError(webgl, { entities: 3000000, queueRows: 1200000 }, { maxTextureSize: 8192 }), null);
+  assert.match(keyedStaticsError(webgl, { entities: 10, queueRows: 10 }, { maxTextureSize: 2048 }), /MAX_TEXTURE_SIZE 2 048/);
   // The device Pixi drew with must hold the table the page sized: the same text.
   assert.equal(keyedRowsDeviceError(true, INDEXED_SPRITES_MAX_WEBGPU, null), null);
   assert.match(keyedRowsDeviceError(true, INDEXED_SPRITES_MAX_WEBGPU + 1024, null), /the keyed statics table has 2 796 544 rows/);

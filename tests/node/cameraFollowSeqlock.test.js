@@ -17,7 +17,7 @@ function boot() {
   data[0] = 1;
   data[5] = 1;
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(Infinity, Infinity);
+  Camera._setWorldBounds(Infinity, Infinity);
   return data;
 }
 

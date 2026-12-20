@@ -30,7 +30,7 @@ function boot({ body = false, physics = true } = {}) {
   data[Camera.IDX_FOLLOW_X] = Number.NaN;
   data[Camera.IDX_FOLLOW_Y] = Number.NaN;
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(Infinity, Infinity);
+  Camera._setWorldBounds(Infinity, Infinity);
   Transform.x = new Float32Array(N);
   Transform.y = new Float32Array(N);
   Transform.rotC = new Float32Array(N).fill(1);
@@ -334,7 +334,7 @@ test('an entity not in the drawn frame holds the view', () => {
 
 test('the drawn view is held to the world, and the deadzone holds it while the entity stays inside', () => {
   boot();
-  Camera.setWorldBounds(4000, 3000);
+  Camera._setWorldBounds(4000, 3000);
   place(100, 100);
   Camera.followEntity(HULL, 1);
   const c = draw(FRAME_60);

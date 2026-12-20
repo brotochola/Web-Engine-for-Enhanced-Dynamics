@@ -194,7 +194,6 @@ async function pixiFrames({ m, caps }, wait, cameraOf) {
   px.presentationIsActive = () => true;
   px.rememberDeltaTime = () => {};
   px._framePacer = { enabled: false };
-  px._frameEncoder = { beginFrame() {}, endFrame() {} };
   px.consumeNextRenderQueue = function takeQueue() {
     log.push({ step: 'queue', held: held() });
     this.lastReadFrame = wait();

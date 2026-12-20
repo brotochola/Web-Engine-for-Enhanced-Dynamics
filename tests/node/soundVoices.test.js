@@ -44,7 +44,7 @@ const { Mixer, voiceGain } = loadMixer();
 function bootCamera(rot = 0, zoom = 1) {
   const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(Infinity, Infinity);
+  Camera._setWorldBounds(Infinity, Infinity);
   data[0] = zoom;
   data[5] = zoom;
   data[1] = 1000 - W / (2 * zoom);

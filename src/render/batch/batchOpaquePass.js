@@ -4,14 +4,15 @@
  * puts right before the batch's own mesh), and the batch's own mesh testing the depth on the frames it draws. Its input
  * is the frame's stream (each draw slot's queue row and key), the queue's alpha and texture columns and the frames'
  * texels (setFrameTexels); its state the rows the kernel builds from them (E-479: opaque_keyed_rows, E-569 on WebGPU
- * opaque_keyed_slots), their copy and the ring slots that hold it (E-676), the rows' cover and whether the pass pays at
- * the view (setView, opaquePass.js opaquePassPays), and the frames it skips building them.
+ * opaque_keyed_slots), their copy and the ring slots that hold it (E-676), the rows' cover (E-690: worked out a slice a
+ * frame) and whether the pass pays at the view (setView, opaquePass.js opaquePassPays), and the frames it skips building
+ * them.
  */
 
 import { Container, Geometry, Mesh, Shader, GpuProgram, GlProgram, Buffer, BufferUsage, State } from '../../vendor/pixi.min.js';
 import { instancedSpriteOpaqueGpuProgram } from '../webgpu/instancedSpriteWgsl.js';
 import { glProgramFrom } from '../webgl/glProgram.js';
-import { opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm } from '../gpuPackClient.js';
+import { OPAQUE_COVER_SLICES, opaqueKeyedCoverWasm, opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm } from '../gpuPackClient.js';
 import {
   OPAQUE_FRAGMENTS_KEPT, OPAQUE_FRAME_MASK, OPAQUE_INNER_DEPTH_PAST, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS,
   OPAQUE_RECT_TEXELS, OPAQUE_RECT_FLOATS, OPAQUE_SLOT_FLOATS, opaqueFragment, opaqueFragmentWgsl, opaqueInnerGlsl,
@@ -21,6 +22,12 @@ import { placeOpaqueRows } from '../decorationStreamMerge.js';
 
 /** E-448: frames a batch skips building its opaque rows after a frame where the pass did not pay (a quarter second). */
 const OPAQUE_RECHECK_FRAMES = 15;
+/**
+ * E-690: the slices the rows' cover is worked out in, one a frame. Until E-690 the whole cover was, one frame in
+ * OPAQUE_RECHECK_FRAMES + 1 (2.6 ms of Pixi's frame at bunnyMark 595 000): as many slices keep each slot's cover worked out
+ * again within those frames.
+ */
+const COVER_SLICES = Math.min(OPAQUE_RECHECK_FRAMES + 1, OPAQUE_COVER_SLICES);
 
 export class BatchOpaquePass {
   /**
@@ -31,10 +38,10 @@ export class BatchOpaquePass {
    * @param {object|null} helper the batch's `opaquePass` option: on WebGL the record texture helper (`make`, `upload`),
    *   on WebGPU `{ maxStorageBytes, depthPast }`
    * @param {boolean} useWebGpu
-   * @param {Float32Array} sharedRows E-479: where the kernel writes a keyed frame's opaque rows, past the row stream in
-   *   the render-queue memory (empty: not keyed)
-   * @param {Float32Array} sharedTables the room for the frames' tables the kernel builds, past the slots and the
-   *   G-buffer words
+   * @param {Float32Array} sharedRows E-479: where the kernel writes a keyed frame's opaque rows in the render-queue
+   *   memory (N-719: past the row stream and the slots, where a batch with G-buffer words has them; empty: not keyed)
+   * @param {Float32Array} sharedTables the room for the frames' tables the kernel builds (N-719: the render-queue memory's
+   *   pixiOpaqueTables, sized by the atlas; empty: none, the kernel declines every frame)
    */
   constructor(batch, wanted, helper, useWebGpu, sharedRows, sharedTables) {
     this._batch = batch;
@@ -55,6 +62,8 @@ export class BatchOpaquePass {
     this._textures = null;
     this._sharedRows = sharedRows;
     this._sharedTables = sharedTables;
+    // N-719: whether a warning said the frames' tables have no room for the atlas's frames (once).
+    this._tablesWarned = false;
     // Its rows: on WebGL a by-row frame's (OPAQUE_KEYED_ROW_FLOATS: the row, the key, the draw slot); E-569, on WebGPU a
     // keyed frame's, the draw slots alone (OPAQUE_SLOT_FLOATS); a buffer of them and a geometry a ring slot, and their
     // program.
@@ -106,11 +115,17 @@ export class BatchOpaquePass {
     this._skipZoom = NaN;
     this._skipScreen = NaN;
     this._skipTexels = -1;
-    // E-479: the by-row pass's cover, worked out one frame in OPAQUE_RECHECK_FRAMES: the frames left, and the rows and the
-    // frames' texels it was worked out for.
-    this._coverFrames = 0;
+    // E-479: the pass's cover, worked out whole when the frames' texels or the rows drawn (by more than an eighth) change:
+    // the rows and the frames' texels it was worked out whole for. E-690: else a slice a frame (gpuPack.c opaque_walk):
+    // each slice's cover (they add up to _cover), the slice the next frame works out, the slices not worked out since the
+    // rows last may have moved (a frame that was not a kept pack right after the one before), and the pack the slices
+    // last saw (-1: a frame not of the batch's own pack).
     this._coverRows = -1;
     this._coverTexels = -1;
+    this._coverParts = new Float64Array(COVER_SLICES);
+    this._coverNext = 0;
+    this._coverStale = 0;
+    this._coverPack = -1;
     // The depth-testing twin of the batch's own state (_makeMeshes), which its mesh takes on the frames the pass draws.
     this._depthState = null;
   }
@@ -340,6 +355,14 @@ export class BatchOpaquePass {
       }
     }
     this._texelsVersion++;
+    // N-719: the kernel takes a frame only where its tables hold every frame (opaqueKeyedRowsWasm's check): a pass that
+    // could draw and has no room for them is an engine bug (the layout sizes them by the atlas), said once.
+    const need = this._area.length + ((this._texels.length + 3) >> 2);
+    if (this.wanted && need > this._sharedTables.length && !this._tablesWarned) {
+      this._tablesWarned = true;
+      console.warn(`[WeedJS] the opaque pass's frame tables hold ${this._sharedTables.length} floats, the atlas's frames need `
+        + `${need}: the pass draws nothing (an engine bug, report it)`);
+    }
   }
 
   /**
@@ -389,10 +412,10 @@ export class BatchOpaquePass {
 
   /**
    * Whether this frame leaves the opaque pass's rows unbuilt (and the pass undrawn). While the pass does not pay at this
-   * view its rows, every drawn one's, are not built every frame: the cover moves slowly, so it is worked out again every
-   * OPAQUE_RECHECK_FRAMES frames, or at once when the zoom, the target or the frames' texels change. Built every frame they
-   * cost Pixi 1.29 -> 1.71 ms a frame in Predator (by queue row) and 0.52 -> 1.21 in boids (the split's statics move every
-   * frame there).
+   * view its rows, every drawn one's, are not built every frame: the cover moves slowly, so whether the pass pays is looked
+   * at again after OPAQUE_RECHECK_FRAMES frames (E-690: with the next slice of the cover), or at once when the zoom, the
+   * target or the frames' texels change. Built every frame they cost Pixi 1.29 -> 1.71 ms a frame in Predator (by queue
+   * row) and 0.52 -> 1.21 in boids (the split's statics move every frame there).
    * @returns {boolean}
    */
   _skipBuild() {
@@ -420,7 +443,8 @@ export class BatchOpaquePass {
    * in the row stream, whose slots are instances (a piece root's are left out). DX-ONEPATH step 1(c): `rows` and `slots`
    * the frame's (the batch's pack's, or pre-render's keyed frames' own). E-676: `kept`, the caller's word that the
    * frame's stream and the statics of its rows are the last frame's (its pack sent nothing): then, at the same frames'
-   * texels and with no cover to work out, the kernel's rows are the ones it built last, and it does not run.
+   * texels and with no whole cover to work out, the kernel's rows are the ones it built last, and it does not run (E-690:
+   * the cover's slice alone does, where one is to be worked out).
    * @param {number} n
    * @param {object} q
    * @param {object} ctx
@@ -435,32 +459,36 @@ export class BatchOpaquePass {
       return;
     }
     if (this._skipBuild()) return;
-    // The cover moves slowly: worked out again after a while, or when the rows drawn change by more than an eighth.
-    const recheck = this._coverFrames <= 0 || this._coverTexels !== this._texelsVersion
-      || Math.abs(n - this._coverRows) * 8 > this._coverRows;
+    // The cover moves slowly: worked out whole when the frames' texels change or the rows drawn by more than an eighth;
+    // E-690: else a slice a frame, while some slice has not been since the rows last may have moved.
+    const whole = this._coverTexels !== this._texelsVersion || Math.abs(n - this._coverRows) * 8 > this._coverRows;
     const gpu = this._gpu;
     const merged = b._dataMerged;
     const own = rows === b._sharedPose;
-    if (kept && !recheck && n === this._builtSlots && this._builtPack === this.packs - 1
+    // E-690: a kept pack right after the one the slices last saw: what they were worked out from is still this frame's.
+    if (!(kept && own && !merged && this._coverPack === this.packs - 1)) this._coverStale = COVER_SLICES;
+    this._coverPack = own && !merged ? this.packs : -1;
+    const first = whole ? 0 : this._coverNext;
+    const count = whole ? COVER_SLICES : this._coverStale > 0 ? 1 : 0;
+    if (kept && !whole && n === this._builtSlots && this._builtPack === this.packs - 1
       && this._builtTexels === this._texelsVersion && !merged && own) {
       this._builtPack = this.packs;
-      this._coverFrames--;
+      if (count > 0) {
+        opaqueKeyedCoverWasm(this._gpuPack, q, rows, n, this._texels, this._area, OPAQUE_FRAME_MASK, this._sharedTables,
+          this._coverParts, first, count);
+        this._coverTook(n, whole, first, count);
+      }
       const built = this._builtRows;
       this._show(built, gpu ? OPAQUE_SLOT_FLOATS : OPAQUE_KEYED_ROW_FLOATS, ctx, gpu, this._pays(built));
       return;
     }
+    const parts = count > 0 ? this._coverParts : null;
     const m = gpu
       ? opaqueKeyedSlotsWasm(this._gpuPack, q, rows, n, this._texels, this._area, OPAQUE_FRAME_MASK,
-        this._sharedTables, this._sharedRows, recheck ? this._cover : null)
+        this._sharedTables, this._sharedRows, parts, first, count)
       : opaqueKeyedRowsWasm(this._gpuPack, q, rows, slots, n, this._texels, this._area,
-        OPAQUE_FRAME_MASK, this._sharedTables, this._sharedRows, recheck ? this._cover : null);
-    if (recheck) {
-      this._coverFrames = OPAQUE_RECHECK_FRAMES;
-      this._coverRows = n;
-      this._coverTexels = this._texelsVersion;
-    } else {
-      this._coverFrames--;
-    }
+        OPAQUE_FRAME_MASK, this._sharedTables, this._sharedRows, parts, first, count);
+    if (count > 0) this._coverTook(n, whole, first, count);
     const floats = gpu ? OPAQUE_SLOT_FLOATS : OPAQUE_KEYED_ROW_FLOATS;
     const pays = m > 0 && this._pays(m);
     if (pays) {
@@ -481,6 +509,25 @@ export class BatchOpaquePass {
     this._builtTexels = this._texelsVersion;
     this._builtRows = m;
     this._show(m, floats, ctx, gpu, pays);
+  }
+
+  /**
+   * E-690: the cover's slices [first, first + count) just worked out into _coverParts (every one: `whole`, at `n` rows
+   * and the frames' texels now): the slice the next frame works out, the slices left stale, and the cover, their sum.
+   */
+  _coverTook(n, whole, first, count) {
+    if (whole) {
+      this._coverRows = n;
+      this._coverTexels = this._texelsVersion;
+      this._coverStale = 0;
+    } else {
+      this._coverStale -= count;
+    }
+    this._coverNext = (first + count) % COVER_SLICES;
+    const parts = this._coverParts;
+    let cover = 0;
+    for (let s = 0; s < COVER_SLICES; s++) cover += parts[s];
+    this._cover[0] = cover;
   }
 
   /**

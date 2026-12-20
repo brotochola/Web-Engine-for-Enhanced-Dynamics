@@ -13,11 +13,10 @@ const stubDir = path.join(root, 'scripts', 'pixi-stubs');
  * fixes a bug cannot (FIXES), nor the parts the engine needs whatever is skipped: the WebGL shader sync (N-109's integer
  * units are in it), N-470's buffer names and SST-7's pipelines built ahead are in every build. A family's engine side may
  * need a change of its own to run without it: parallel-links (repeatPrograms.js calls weedLinkAhead and
- * weedLinksRunning), frame-encoder (pixiWorker binds the FrameEncoder, which calls the uniform batch's weedReset) and
- * dual-source (a WebGPU device with 'dual-source-blending' makes the light edges use Pixi's 'weed-multiply-add').
+ * weedLinksRunning).
  */
 const SKIPPABLE = [
-  'pass-garbage', 'draw-garbage', 'parallel-links', 'frame-encoder', 'dual-source', 'webgpu-pass-garbage', 'sent-range',
+  'pass-garbage', 'draw-garbage', 'parallel-links', 'webgpu-pass-garbage', 'sent-range',
 ];
 const FIXES = { 'lost-boot': 'N-458', 'stencil-mark': 'N-299' };
 
@@ -793,56 +792,6 @@ function patchPixiLostBoot() {
 }
 
 /**
- * E-575: a blend mode with dual-source blending, 'weed-multiply-add': colour = src0 + dst x src1 (alpha = src0's), the
- * light multiplied and the unshaded colour added in one draw (lightEdges.js). WebGL has it with WEBGL_blend_func_extended
- * (the map makes it where the context offers that), WebGPU with 'dual-source-blending' (requestGpuDevice.js asks for it);
- * State gives it an id of its own, so WebGPU's pipeline key tells it from 'normal'. A program using it declares
- * `#extension GL_EXT_blend_func_extended`, which GLSL ES 3.00 takes only before any other token: insertVersion moves
- * such lines right after the version line, where Pixi's precision lines would otherwise come before them (a program
- * without one is as before, byte for byte).
- */
-function patchPixiDualSource() {
-  return {
-    name: 'patch-pixi-dual-source',
-    setup(build) {
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]shared[\\/]state[\\/]State\.mjs$/, (src, file) =>
-        replaceOnce(src, '  max: 10\n};\n', '  max: 10,\n  "weed-multiply-add": 11\n};\n', file));
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]state[\\/]GpuBlendModesToPixi\.mjs$/, (src, file) =>
-        replaceOnce(
-          src,
-          '\nexport { GpuBlendModesToPixi };\n',
-          '\nGpuBlendModesToPixi["weed-multiply-add"] = {\n' +
-            '  alpha: { srcFactor: "one", dstFactor: "zero", operation: "add" },\n' +
-            '  color: { srcFactor: "one", dstFactor: "src1", operation: "add" }\n' +
-            '};\n\nexport { GpuBlendModesToPixi };\n',
-          file,
-        ));
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gl[\\/]state[\\/]mapWebGLBlendModesToPixi\.mjs$/, (src, file) =>
-        replaceOnce(
-          src,
-          '  return blendMap;\n}\n',
-          '  const dualSource = gl.getExtension("WEBGL_blend_func_extended");\n' +
-            '  if (dualSource) blendMap["weed-multiply-add"] = [gl.ONE, dualSource.SRC1_COLOR_WEBGL, gl.ONE, gl.ZERO];\n' +
-            '  return blendMap;\n}\n',
-          file,
-        ));
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gl[\\/]shader[\\/]program[\\/]preprocessors[\\/]insertVersion\.mjs$/, (src, file) =>
-        replaceOnce(
-          src,
-          '  return `#version 300 es\n${src}`;\n',
-          '  const extensions = [];\n' +
-            '  src = src.replace(/^[ \\t]*#extension[^\\n]*\\n/gm, (line) => {\n' +
-            '    extensions.push(line);\n' +
-            '    return "";\n' +
-            '  });\n' +
-            '  return "#version 300 es\\n" + extensions.join("") + src;\n',
-          file,
-        ));
-    },
-  };
-}
-
-/**
  * N-299: a stencil mode that marks where a draw draws, whatever is there: mode 6 ('always', 'replace' with the reference,
  * both faces) in the table both backends read their stencil modes from. Pixi's own are its masks' (equal and increment,
  * equal, not equal, ...); GlStencilSystem takes a mode's compare and pass op from this table, WebGPU's pipeline the whole
@@ -869,138 +818,19 @@ function patchPixiStencilMark() {
 }
 
 /**
- * E-464b: one command encoder a frame on WebGPU. Pixi makes an encoder, finishes it and submits it in every render call
- * (renderStart, postrender); the engine makes about ten a frame. The encoder system gets a `weedFrame` slot for the
- * engine's FrameEncoder (src/render/webgpu/frameEncoder.js): while a frame is open, a render call records into the
- * frame's encoder and submits nothing, and the encoder tells the frame what each pass uses (its bind groups, vertex and
- * index buffers, attachments) and its stencil reference. Pixi's uniform batch, written from offset 0 in every render
- * call, keeps its offsets for the whole frame instead and uploads only what a call added (no command has used those
- * bytes yet); it holds twice the bytes, so a frame flushes it before a render call could run out of what one call had.
- * The uniform batch's onLoad also applies webgpu-pass-garbage's part of it (uniformBatchPatched), with or without this.
- */
-function patchPixiFrameEncoder() {
-  return {
-    name: 'patch-pixi-frame-encoder',
-    setup(build) {
-      if (on('frame-encoder')) {
-        patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]GpuEncoderSystem\.mjs$/, (src, file) => {
-          src = replaceOnce(src, '    this._renderer = renderer;\n    for (let i = 0; i < 16; i++) {\n',
-            '    this._renderer = renderer;\n    this.weedFrame = null;\n    this.commandEncoder = null;\n' +
-              '    this.renderPassEncoder = null;\n    this._passEncoder = null;\n    for (let i = 0; i < 16; i++) {\n', file);
-          src = replaceOnce(src, '  renderStart() {\n    this.commandFinished = new Promise(',
-            '  renderStart() {\n    if (this.weedFrame !== null && this.weedFrame.renderStart()) return;\n    this.commandFinished = new Promise(', file);
-          src = replaceOnce(src,
-            '    this._passEncoder = this.commandEncoder.beginRenderPass(gpuRenderTarget.descriptor);\n    this.renderPassEncoder = this._passEncoder;\n',
-            '    this._passEncoder = this.commandEncoder.beginRenderPass(gpuRenderTarget.descriptor);\n    this.renderPassEncoder = this._passEncoder;\n' +
-              '    if (this.weedFrame !== null) this.weedFrame.passBegun();\n', file);
-          src = replaceOnce(src, '  setStencilReference(stencilReference) {\n',
-            '  setStencilReference(stencilReference) {\n    if (this.weedFrame !== null) this.weedFrame.stencilSet(stencilReference);\n', file);
-          // The buffer's upload first, then the pass read: an upload that splits the pass sets the buffer on the new one.
-          src = replaceOnce(src,
-            '    this._boundVertexBuffer[index] = buffer;\n' +
-              '    this.renderPassEncoder.setVertexBuffer(index, this._renderer.buffer.updateBuffer(buffer));\n',
-            '    this._boundVertexBuffer[index] = buffer;\n' +
-              '    if (this.weedFrame !== null) this.weedFrame.useBuffer(buffer);\n' +
-              '    const gpuBuffer = this._renderer.buffer.updateBuffer(buffer);\n' +
-              '    this.renderPassEncoder.setVertexBuffer(index, gpuBuffer);\n', file);
-          src = replaceOnce(src,
-            '    this.renderPassEncoder.setIndexBuffer(this._renderer.buffer.updateBuffer(buffer), indexFormat);\n',
-            '    if (this.weedFrame !== null) this.weedFrame.useBuffer(buffer);\n' +
-              '    const gpuBuffer = this._renderer.buffer.updateBuffer(buffer);\n' +
-              '    this.renderPassEncoder.setIndexBuffer(gpuBuffer, indexFormat);\n', file);
-          src = replaceOnce(src, '    slot.entry = bindGroup._gpuEntry;\n',
-            '    slot.entry = bindGroup._gpuEntry;\n    if (this.weedFrame !== null) this.weedFrame.useBindGroup(bindGroup);\n', file);
-          return replaceOnce(src, '  postrender() {\n    this.finishRenderPass();\n',
-            '  postrender() {\n    this.finishRenderPass();\n    if (this.weedFrame !== null && this.weedFrame.postrender()) return;\n', file);
-        });
-        // The batches' texture groups go to the pass straight from the adaptor, not through the encoder's setBindGroup.
-        patchModule(build, /[\\/]rendering[\\/]batcher[\\/]gpu[\\/]GpuBatchAdaptor\.mjs$/, (src, file) =>
-          replaceOnce(src, '    encoder.renderPassEncoder.setBindGroup(1, gpuBindGroup);\n',
-            '    encoder.renderPassEncoder.setBindGroup(1, gpuBindGroup);\n' +
-              '    if (encoder.weedFrame !== null) encoder.weedFrame.useBindGroup(batch.bindGroup);\n', file));
-      }
-      if (on('frame-encoder') || on('webgpu-pass-garbage')) {
-        patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]GpuUniformBatchPipe\.mjs$/, uniformBatchPatched);
-      }
-      if (on('frame-encoder')) {
-        patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]buffer[\\/]UboBatch\.mjs$/, (src, file) =>
-          replaceOnce(src, '    this.data = new Float32Array(65535);\n', '    this.data = new Float32Array(65535 * 2);\n', file));
-      }
-    },
-  };
-}
-
-/**
- * Pixi's uniform batch with E-485's bind group lookup (webgpu-pass-garbage) and E-464b's offsets kept for the frame
- * (frame-encoder), each only in a build that has its family.
- */
-function uniformBatchPatched(src, file) {
-  const frame = on('frame-encoder');
-  const epochs = on('webgpu-pass-garbage');
-  src = replaceOnce(src, '    this._renderer = renderer;\n    this._batchBuffer = new UboBatch(',
-    '    this._renderer = renderer;\n' + (frame ? '    this.weedUploaded = 0;\n' : '') + (epochs ? '    this.weedEpoch = 1;\n' : '') +
-      '    this._batchBuffer = new UboBatch(', file);
-  if (epochs) {
-    // E-485: a group's bind group in this render call is stamped on the group with the call's epoch, not kept in a
-    // dictionary made again at each render call's end (an object and its grown properties a call).
-    src = replaceOnce(src,
-      '    if (!duplicate && this._bindGroupHash[group.uid]) {\n      return this._bindGroupHash[group.uid];\n    }\n',
-      '    if (!duplicate && group.weedBatchEpoch === this.weedEpoch) {\n      return group.weedBatchGroup;\n    }\n', file);
-    src = replaceOnce(src,
-      '    this._bindGroupHash[group.uid] = this._getBindGroup(offset / minUniformOffsetAlignment);\n' +
-        '    return this._bindGroupHash[group.uid];\n',
-      '    group.weedBatchEpoch = this.weedEpoch;\n' +
-        '    group.weedBatchGroup = this._getBindGroup(offset / minUniformOffsetAlignment);\n' +
-        '    return group.weedBatchGroup;\n', file);
-    src = replaceOnce(src, '    this._bindGroupHash = /* @__PURE__ */ Object.create(null);\n    this._batchBuffer.clear();\n',
-      '    this.weedEpoch++;\n    this._batchBuffer.clear();\n', file);
-  }
-  if (!frame) return src;
-  return replaceOnce(src, '  renderEnd() {\n    this._uploadBindGroups();\n    this._resetBindGroups();\n  }\n',
-    '  renderEnd() {\n' +
-      '    const frame = this._renderer.encoder.weedFrame;\n' +
-      '    if (frame !== null && frame.active) {\n' +
-      '      this.weedUpload();\n' +
-      (epochs ? '      this.weedEpoch++;\n' : '      this._bindGroupHash = /* @__PURE__ */ Object.create(null);\n') +
-      '      return;\n' +
-      '    }\n' +
-      '    this._uploadBindGroups();\n    this._resetBindGroups();\n  }\n' +
-      '  /** E-464b: the bytes added since the last upload, in the buffer as laid out and in the shifted copies. */\n' +
-      '  weedUpload() {\n' +
-      '    const from = this.weedUploaded;\n' +
-      '    const to = this._batchBuffer.byteIndex;\n' +
-      '    if (to <= from) return;\n' +
-      '    const frame = this._renderer.encoder.weedFrame;\n' +
-      '    const bufferSystem = this._renderer.buffer;\n' +
-      '    const data = this._batchBuffer.data;\n' +
-      '    frame.writeUnused(bufferSystem.getGPUBuffer(this._buffers[0]), from, data.buffer, data.byteOffset + from, to - from);\n' +
-      '    const start = from > minUniformOffsetAlignment ? from : minUniformOffsetAlignment;\n' +
-      '    for (let i = 1; i < this._buffers.length && to > start; i++) {\n' +
-      '      frame.writeUnused(bufferSystem.getGPUBuffer(this._buffers[i]), start - minUniformOffsetAlignment, data.buffer, data.byteOffset + start, to - start);\n' +
-      '    }\n' +
-      '    this.weedUploaded = to;\n' +
-      '  }\n' +
-      '  /** E-464b: the frame was submitted: the batch starts again at offset 0. */\n' +
-      '  weedReset() {\n' +
-      '    this._batchBuffer.clear();\n' +
-      '    this.weedUploaded = 0;\n' +
-      '  }\n',
-    file);
-}
-
-/**
  * E-485: Pixi's WebGPU passes without garbage. Each pass built its descriptor anew (a map's closure and array, an
  * attachment object a colour target, the depth attachment, the descriptor, a result pair, the open pass's record) and
  * the uniform batch's groups get the fields its bind group cache stamps on them in their constructor. WebGPU reads a
  * pass descriptor when the pass begins, so each render target keeps one and fills it in place; a field the pass does
- * not set is undefined, which WebGPU reads as absent. The family's parts in other files are applied by the onLoad
- * already there (esbuild takes the first that answers), in a build that has the family: the uniform batch's bind group
- * lookup (uniformBatchPatched) and a pass's colour format id (colorFormatsKept).
+ * not set is undefined, which WebGPU reads as absent. The uniform batch's bind group lookup is uniformBatchPatched. The
+ * family's part in a file another family patches is applied by the onLoad already there (esbuild takes the first that
+ * answers), in a build that has the family: a pass's colour format id (colorFormatsKept).
  */
 function patchPixiWebGpuPassGarbage() {
   return {
     name: 'patch-pixi-webgpu-pass-garbage',
     setup(build) {
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]GpuUniformBatchPipe\.mjs$/, uniformBatchPatched);
       patchModule(build, /[\\/]rendering[\\/]renderers[\\/]shared[\\/]shader[\\/]UniformGroup\.mjs$/, (src, file) =>
         replaceOnce(src, '    this.isUniformGroup = true;\n',
           '    this.isUniformGroup = true;\n    this.weedBatchEpoch = 0;\n    this.weedBatchGroup = null;\n', file));
@@ -1095,6 +925,26 @@ function patchPixiWebGpuPassGarbage() {
 }
 
 /**
+ * E-485: a group's bind group in Pixi's uniform batch, for this render call, is stamped on the group with the call's
+ * epoch, not kept in a dictionary made again at each render call's end (an object and its grown properties a call).
+ */
+function uniformBatchPatched(src, file) {
+  src = replaceOnce(src, '    this._renderer = renderer;\n    this._batchBuffer = new UboBatch(',
+    '    this._renderer = renderer;\n    this.weedEpoch = 1;\n    this._batchBuffer = new UboBatch(', file);
+  src = replaceOnce(src,
+    '    if (!duplicate && this._bindGroupHash[group.uid]) {\n      return this._bindGroupHash[group.uid];\n    }\n',
+    '    if (!duplicate && group.weedBatchEpoch === this.weedEpoch) {\n      return group.weedBatchGroup;\n    }\n', file);
+  src = replaceOnce(src,
+    '    this._bindGroupHash[group.uid] = this._getBindGroup(offset / minUniformOffsetAlignment);\n' +
+      '    return this._bindGroupHash[group.uid];\n',
+    '    group.weedBatchEpoch = this.weedEpoch;\n' +
+      '    group.weedBatchGroup = this._getBindGroup(offset / minUniformOffsetAlignment);\n' +
+      '    return group.weedBatchGroup;\n', file);
+  return replaceOnce(src, '    this._bindGroupHash = /* @__PURE__ */ Object.create(null);\n    this._batchBuffer.clear();\n',
+    '    this.weedEpoch++;\n    this._batchBuffer.clear();\n', file);
+}
+
+/**
  * E-660: a buffer whose owner says which bytes it has sent (`weedSent`, [first, end) in bytes; empty: Pixi's way) is made
  * unmapped at its first bind and gets only those bytes. Pixi makes a buffer with data mapped and copies the whole array
  * into it there: a GPU particle ring's recipes (18 MB at 524 288 particles a thread) cost the renderer about 20 ms at
@@ -1144,8 +994,7 @@ const result = await esbuild.build({
   outfile: args.out,
   plugins: [
     stubPixiBackends(), patchPixiDrawGarbage(), on('pass-garbage') && patchPixiPassGarbage(),
-    on('parallel-links') && patchPixiParallelLinks(), patchPixiLostBoot(), patchPixiFrameEncoder(),
-    on('dual-source') && patchPixiDualSource(), patchPixiStencilMark(),
+    on('parallel-links') && patchPixiParallelLinks(), patchPixiLostBoot(), patchPixiStencilMark(),
     on('webgpu-pass-garbage') && patchPixiWebGpuPassGarbage(), on('sent-range') && patchPixiSentRange(),
   ].filter(Boolean),
   logLevel: 'info',
