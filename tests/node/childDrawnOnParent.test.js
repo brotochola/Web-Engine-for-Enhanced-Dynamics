@@ -287,4 +287,22 @@ test('the rows children are placed in note their z and turn for the keyed header
   got = seen(() => moveHull(212, 300, 0));
   assert.notEqual(got.rows[TURRET].s, 0, 'the turret placed turned');
   assert.equal(got.seen, 4, 'a turn noted');
+  // N-722: the words as the float32 rows hold them (the placement reads its bits back): a z that rounds to +0 is none, one
+  // that rounds to a denormal is one, and one that rounds to -0 is what the row holds (the placement leaves a row whose
+  // pose compares equal, +0 to -0); a turn too small for rotC (1 in float32) still turns rotS.
+  const zWord = (z) => new Uint32Array(Float32Array.of(z).buffer)[0];
+  Transform.localRotation[TURRET] = 0;
+  let x = 216;
+  for (const [localZ, want] of [[1e-46, 0], [1e-40, 2], [-1e-46, null], [-0, 0]]) {
+    Transform.localZ[TURRET] = localZ;
+    got = seen(() => moveHull(x += 4, 300, 0));
+    const name = `localZ ${Object.is(localZ, -0) ? '-0' : localZ}`;
+    assert.equal(got.seen, zWord(got.rows[TURRET].z) !== 0 ? 2 : 0, `${name}: the row's z word`);
+    if (want !== null) assert.equal(got.seen, want, name);
+  }
+  Transform.localZ[TURRET] = 0;
+  Transform.localRotation[TURRET] = 1e-8;
+  got = seen(() => moveHull(x += 4, 300, 0));
+  assert.equal(got.rows[TURRET].c, 1, 'rotC rounds to 1');
+  assert.equal(got.seen, 4, 'a turn in rotS alone noted');
 });
