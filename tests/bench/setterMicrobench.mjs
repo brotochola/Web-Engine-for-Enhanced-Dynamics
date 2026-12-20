@@ -36,10 +36,20 @@ import { checksumFloats, checksumInts, isCli, parseArgs, timeIt, warmNormalCompi
 
 // E-533: an entity hands its class's component bits to the component cores; a tree from before has no entityTypes.js.
 let bitsOfFlags = null;
+let noteEntityType = null;
 try {
-  ({ bitsOfFlags } = await import('../../src/core/entityTypes.js'));
+  ({ bitsOfFlags, noteEntityType } = await import('../../src/core/entityTypes.js'));
 } catch {
   bitsOfFlags = null;
+}
+
+/**
+ * E-692: the walkers' entity type (0) as the engine registers a scene's class, here bunnyMark's (a sprite, no body): the
+ * statics by index (Transform.setPosition) read a type's bits from its registration; an unregistered type looks its
+ * class up at every call, which no scene does.
+ */
+class PoseWalker {
+  static components = [SpriteRenderer];
 }
 
 const CHECK_FRAMES = 64;
@@ -67,6 +77,7 @@ export function setupSetters(GameObject, n) {
   SpriteRenderer.animationStart = new Uint32Array(n);
   SpriteRenderer.animationRate = new Float32Array(n);
   SpriteRenderer.animationEndSeen = new Uint32Array(n);
+  if (noteEntityType !== null) noteEntityType(0, PoseWalker);
   // E-692: the moved marks the pose methods set, where this tree has them.
   if (Transform._poseMoved !== undefined) Transform._poseMoved = new Uint8Array(n);
   const has = { RigidBody: true, SpriteRenderer: true, MeshRenderer: false, adobeAnimComponent: false, Box2dBody: false };
