@@ -2216,7 +2216,7 @@ export class InstancedSpriteBatch {
   /**
    * DX-ONEPATH step 1(c): a keyed frame pre-render packed (preRender.packGpuSprites 'preRender', gpuPackClient
    * packKeyedAllByRowWasm), from its GPU queue buffer `src` (createGpuQueueViews'): `count` instances' queue rows at
-   * spritePose and their slots at spriteSlots, `updates` updates and `texUpdates` texture updates at
+   * spriteRows and their slots at spriteSlots, `updates` updates and `texUpdates` texture updates at
    * spriteIxUpdates and spriteIxTexUpdates (every row marked since the keyed header's SINCE for this buffer, and every row
    * without a key). Uploaded as it is: the stream and the slots, the statics scattered (pre-render keeps no copy of them
    * for a dense rewrite), every queue row's pose (poses.upload). No pack, no pose diff, no SAME frames. The marks
@@ -2248,9 +2248,9 @@ export class InstancedSpriteBatch {
     // E-203: the world's decorations merged with the stream pre-render packed (left as it is in its buffers) into
     // this.data.
     if (this._decoDraw !== null && this._decoDraw.count > 0) {
-      const pose = src.spritePose;
-      if (this._decoSrcRows.buffer !== pose.buffer || this._decoSrcRows.byteOffset !== pose.byteOffset) {
-        this._decoSrcRows = new Uint32Array(pose.buffer, pose.byteOffset, Math.min(pose.length, src.spriteSlots.length));
+      const rows = src.spriteRows;
+      if (this._decoSrcRows.buffer !== rows.buffer || this._decoSrcRows.byteOffset !== rows.byteOffset) {
+        this._decoSrcRows = new Uint32Array(rows.buffer, rows.byteOffset, Math.min(rows.length, src.spriteSlots.length));
       }
       const words = this.gbuf && src.spriteGbuf instanceof Float32Array && src.spriteGbuf.length >= n * GPU_GBUF_FLOATS
         ? src.spriteGbuf : null;
@@ -2259,7 +2259,7 @@ export class InstancedSpriteBatch {
       this._dataMerged = false;
       this.decorationsDrawn = 0;
       if (n > 0) {
-        this._arena.copyIn(this.data, src.spritePose, n);
+        this._arena.copyIn(this.data, src.spriteRows, n);
         this._arena.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
         this.ring.copiesChanged();
       }
@@ -2277,7 +2277,7 @@ export class InstancedSpriteBatch {
     if (this.opaque.on && drawn > 0) {
       const ctx = this._uploadCtx;
       ctx.depthDenom = depthDenom;
-      this.opaque.commit(this._packRows, q, ctx, src.spritePose, src.spriteSlots, false);
+      this.opaque.commit(this._packRows, q, ctx, src.spriteRows, src.spriteSlots, false);
     } else {
       this.opaque.drop();
     }

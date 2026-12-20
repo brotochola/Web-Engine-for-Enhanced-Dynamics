@@ -165,7 +165,7 @@ test('a piece character is a queue row: the queue\'s regions by row, the instanc
     `a GPU queue buffer of ${gpuQueueBytes} bytes`);
   const gq = createGpuQueueViews(scene.renderQueueMemory.buffer, scene.gpuQueueCaps, L.gpuAByte);
   assert.equal(gq.header.length, GPU_HEADER_INTS);
-  for (const region of ['spritePose', 'spriteSlots', 'glow', 'spriteGbuf', 'spriteIxUpdates']) assert.equal(gq[region].length, 0, region);
+  for (const region of ['spriteRows', 'spriteSlots', 'glow', 'spriteGbuf', 'spriteIxUpdates']) assert.equal(gq[region].length, 0, region);
   // What it saves: the same scene with as many queue rows as instances (the old sizing).
   const spec = renderQueueMemorySpec(scene);
   const [, , gpuBytes, emit, stamp, pixiPack] = spec.args;
@@ -194,7 +194,7 @@ test('where pre-render packs (keyed), the GPU queue holds the sprite instances i
   const L = scene.renderQueueMemory.layout;
   assert.equal(L.gpuBByte - L.gpuAByte >= computeGpuQueueBufferSize(caps), true);
   const gq = createGpuQueueViews(scene.renderQueueMemory.buffer, caps, L.gpuAByte);
-  assert.equal(gq.spritePose.length >= scene.maxSpriteInstances, true, 'a row (u32) an instance at spritePose');
+  assert.equal(gq.spriteRows.length >= scene.maxSpriteInstances, true, 'a row (u32) an instance at spriteRows');
   assert.equal(gq.spriteIxUpdates.length > 0, true, 'and its update lists');
   // The same caps where Pixi packs: the light slots' caps as they were, no instance regions.
   const lit = { enabled: true, shadows: true, maxLights: 8, maxShadowCastingLights: 4 };
@@ -229,8 +229,8 @@ test('where pre-render packs, a frame whose every queue row is a piece root whos
     const gq = createGpuQueueViews(m.buffer, caps, L.gpuAByte);
     // The sprite region: each instance's queue row word, then its slot; the update lists right after (it was 17 words an
     // instance: room for 15-float rows, two streams and indexed statics, which nothing writes).
-    assert.equal(gq.spritePose.length, instances, 'a row word an instance');
-    assert.equal(gq.spriteSlots.byteOffset, gq.spritePose.byteOffset + instances * 4);
+    assert.equal(gq.spriteRows.length, instances, 'a row word an instance');
+    assert.equal(gq.spriteSlots.byteOffset, gq.spriteRows.byteOffset + instances * 4);
     assert.equal(gq.spriteSlots.length, instances, 'a slot an instance');
     assert.equal(gq.spriteIxUpdates.byteOffset, gq.spriteSlots.byteOffset + instances * 4, 'the lists right after');
     const listsEnd = gq.spriteIxTexUpdates.byteOffset + gq.spriteIxTexUpdates.byteLength;
@@ -255,7 +255,7 @@ test('where pre-render packs, a frame whose every queue row is a piece root whos
     // What follows the lists to the end of the other GPU queue buffer: no write of the pack lands there.
     const tailEnd = L.gpuBByte + computeGpuQueueBufferSize(caps);
     const tail = () => Uint8Array.from(new Uint8Array(m.buffer, listsEnd, tailEnd - listsEnd));
-    const rowWords = new Uint32Array(m.buffer, gq.spritePose.byteOffset, instances);
+    const rowWords = new Uint32Array(m.buffer, gq.spriteRows.byteOffset, instances);
     // Every row a root with all its layers, keyed by its entity: in frame 1 its statics changed (an update each), in frame 3
     // its texture alone (a texture update each); frame 2 Pixi skips. Both lists' most.
     for (const [frame, flags, want] of [[1, GPU_KEYED_CHANGED, [rows, 0]], [3, GPU_KEYED_CHANGED | GPU_KEYED_TEX_ONLY, [0, rows]]]) {

@@ -82,9 +82,9 @@ test('each queue views its own region, and writing one leaves the others alone',
   assert.equal(ga.byteLength, gpuBytes, 'the GPU queue reports its own length');
   qa.x.fill(1);
   qa.tint.fill(0xffffffff);
-  ga.spritePose.fill(3);
+  ga.spriteRows.fill(3);
   assert.equal(qb.x.reduce((s, x) => s + x, 0), 0, 'queue B untouched');
-  assert.equal(gb.spritePose.reduce((s, x) => s + x, 0), 0, 'GPU queue B untouched');
+  assert.equal(gb.spriteRows.reduce((s, x) => s + x, 0), 0, 'GPU queue B untouched');
   assert.equal(new Uint8Array(m.buffer, 0, L.queueAByte).reduce((s, x) => s + x, 0), 0, 'nothing before queue A');
 });
 

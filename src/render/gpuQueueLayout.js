@@ -55,28 +55,26 @@ export const GPU_PACKED_ROW_WORDS = 1;
 export const GPU_GLOW_ROW_WORDS = 1;
 /** E-162. Statics rows a texture row holds: three RGBA32UI texels each, a texture 3 072 texels wide. */
 export const GPU_INDEXED_TEX_ROW = 1024;
-export const GPU_HEADER_INTS = 18;
+/**
+ * The header's words: the sprite instances and the glows pre-render packed, the flags, the version, and a keyed frame's
+ * update lists (GPU_HDR_IXUP, GPU_HDR_IXUP_TEX). Version 10's header held 18, 12 of them read by nothing: the light
+ * slots' counts before LW-3, word 5 before E-531, E-162's indexed statics' generation and rows, its slot pairs' generation
+ * and E-514's two bases, which pre-render wrote as 0 since DX-ONEPATH step 3 (N-719's cleanup).
+ */
+export const GPU_HEADER_INTS = 6;
 // DX-WORLD3D 1b: 9, the by-row poses in POSE_BLOCKS blocks (the lift) and their records POSE_BLOCKS texels; 1c: caster
 // rows of 8 floats (the caster's z), stamp rows of 12. LW-3: 10, no shadow regions and no shadow words (the light slots
-// hold them: lightSlots.js).
-export const GPU_QUEUE_VERSION = 10;
+// hold them: lightSlots.js). N-719: 11, the header's 6 words.
+export const GPU_QUEUE_VERSION = 11;
 
 export const GPU_HDR_SPRITE = 0;
 export const GPU_HDR_GLOW = 1;
-// Words 2, 3, 4 and 11 are reserved: up to version 9 the sun rows', the stamp rows', the caster ways' updates' and the
-// stamp lights' counts (LW-3: the light slot's header holds them, LIGHT_HDR_SUN, _STAMP, _CASTER_WAYS, _STAMP_LIGHTS).
-// Nothing writes or reads them. Word 5 has been unused since E-531.
-export const GPU_HDR_FLAGS = 6;
-export const GPU_HDR_VERSION = 7;
-export const GPU_HDR_STATIC_GEN = 8;
+export const GPU_HDR_FLAGS = 2;
+export const GPU_HDR_VERSION = 3;
 
 export const GPU_FLAG_SORTED = 1;
-export const GPU_FLAG_SPLIT = 2;
-/**
- * E-162. The sprite region holds an indexed frame: the poses and slot pairs in draw order, every queue row's statics in
- * row order; GPU_HDR_STATIC_GEN names those statics' generation and GPU_HDR_INDEXED_ROWS how many queue rows they cover.
- */
-export const GPU_FLAG_INDEXED = 4;
+// Flags 2 and 4 are free: up to N-719 GPU_FLAG_SPLIT (E-82b's two streams) and GPU_FLAG_INDEXED (E-162's indexed frame),
+// forms pre-render has not packed since DX-ONEPATH step 3.
 // Flag 8 is reserved: up to version 9 GPU_FLAG_KEYED_CASTERS (LW-3: the light slot's LIGHT_FLAG_KEYED_CASTERS).
 /**
  * DX-GBUF (plan §6.4): the gbuf region holds each sprite instance's G-buffer word pair (src/render/gbufWord.js:
@@ -86,7 +84,7 @@ export const GPU_FLAG_GBUF = 16;
 // Flag 64 is reserved: up to version 9 GPU_FLAG_PIECE_CASTERS (LW-3: the light slot's LIGHT_FLAG_PIECE_CASTERS).
 /**
  * DX-ONEPATH step 1(c): the sprite region holds a keyed frame pre-render packed (preRender.packGpuSprites 'preRender',
- * gpuPackClient.packKeyedAllByRowWasm): GPU_HDR_SPRITE instances, each one's queue row (a u32) at spritePose and its
+ * gpuPackClient.packKeyedAllByRowWasm): GPU_HDR_SPRITE instances, each one's queue row (a u32) at spriteRows and its
  * slot at spriteSlots, and GPU_HDR_IXUP updates and GPU_HDR_IXUP_TEX texture updates (every row marked
  * since the keyed header's SINCE for this buffer, and every row without a key) in spriteIxUpdates and
  * spriteIxTexUpdates. With GPU_FLAG_GBUF the instances' G-buffer words are in spriteGbuf; with GPU_FLAG_GBUF_STATICS
@@ -189,25 +187,13 @@ export const CASTER_WAY_VIEW_LAMP_SHIFT = 2;
 export const CASTER_WAY_FOOT_SHIFT = 4;
 export const CASTER_WAY_VIEW_AUTO = 0;
 export const CASTER_WAY_VIEW_FROM_CAMERA = 2;
-export const GPU_HDR_INDEXED_ROWS = 9;
 /**
- * E-162. An indexed frame's slot pairs' generation: the same while the painter's order, the slots and the depth
- * scale hold, so the renderer takes the pairs again only when it moves (0: take them).
+ * E-514, DX-ONEPATH step 1(c): a keyed frame's update lists (the keyed pack's held-words compare, gpuPack.c): GPU_HDR_IXUP
+ * updates in spriteIxUpdates and GPU_HDR_IXUP_TEX texture updates in spriteIxTexUpdates (the keyed formats,
+ * GPU_KEYED_ROW_WORDS and GPU_KEYED_TEX_WORDS). -1 updates: no list (the renderer takes every row).
  */
-export const GPU_HDR_SLOTS_GEN = 10;
-/**
- * E-514: with an indexed frame whose statics were written, the rows of them that changed (the keyed pack's held-words compare, gpuPack.c):
- * GPU_HDR_IXUP updates in spriteIxUpdates and GPU_HDR_IXUP_TEX texture updates in spriteIxTexUpdates (the keyed formats,
- * GPU_KEYED_ROW_WORDS and GPU_KEYED_TEX_WORDS), relative to either of two bases, a statics generation and its rows each
- * (GPU_HDR_IXUP_GEN_A / _ROWS_A, GPU_HDR_IXUP_GEN_B / _ROWS_B; generation 0: no base). -1 updates: no list (the renderer
- * takes every row). A renderer whose statics are one base takes the lists instead of every row.
- */
-export const GPU_HDR_IXUP = 12;
-export const GPU_HDR_IXUP_TEX = 13;
-const GPU_HDR_IXUP_GEN_A = 14;
-const GPU_HDR_IXUP_ROWS_A = 15;
-const GPU_HDR_IXUP_GEN_B = 16;
-const GPU_HDR_IXUP_ROWS_B = 17;
+export const GPU_HDR_IXUP = 4;
+export const GPU_HDR_IXUP_TEX = 5;
 export const GPU_SPACE_WORLD = 0;
 export const GPU_SPACE_SCREEN = 1;
 
@@ -220,7 +206,7 @@ export function gpuIndexedStaticRows(maxSprites) {
 /**
  * The sprite region's words for `maxPacked` instances: a keyed frame's, the one form pre-render packs (DX-ONEPATH step 3;
  * Pixi refuses any other, keyedFrames.js refusePackedFrame): each instance's queue row (GPU_PACKED_ROW_WORDS) at
- * spritePose, then its slot (GPU_INDEXED_SLOT_FLOATS) at spriteSlots (gpuPackClient.packKeyedAllByRowWasm writes both,
+ * spriteRows, then its slot (GPU_INDEXED_SLOT_FLOATS) at spriteSlots (gpuPackClient.packKeyedAllByRowWasm writes both,
  * InstancedSpriteBatch.commitKeyed and the opaque pass read both). Its statics go in the update lists; nothing writes
  * 15-float rows, E-82b's two streams or E-162's indexed statics here, for which the region kept room (17 words an
  * instance, 15 never written).
@@ -347,8 +333,8 @@ export function createGpuQueueViews(sab, caps, base = 0) {
   // E-678: maxPacked instances (gpuQueueCaps' pixiPacks: none), a keyed frame's: their queue rows (u32 words in a
   // Float32Array, as Pixi's batch copies them), then their slots.
   const packed = c.maxPacked | 0;
-  const spritePose = regionF32(sab, offset, packed * GPU_PACKED_ROW_WORDS);
-  const spriteSlots = regionF32(sab, spritePose.next, packed * GPU_INDEXED_SLOT_FLOATS);
+  const spriteRows = regionF32(sab, offset, packed * GPU_PACKED_ROW_WORDS);
+  const spriteSlots = regionF32(sab, spriteRows.next, packed * GPU_INDEXED_SLOT_FLOATS);
   offset += gpuSpriteRegionFloats(packed) * 4;
   // The glow rows' queue rows, a word each (GPU_GLOW_ROW_WORDS).
   const glow = regionF32(sab, offset, (c.maxGlow | 0) * GPU_GLOW_ROW_WORDS);
@@ -367,7 +353,7 @@ export function createGpuQueueViews(sab, caps, base = 0) {
   offset += ixUpN * GPU_IXUP_TEX_WORDS * 4;
   return {
     header,
-    spritePose: spritePose.view,
+    spriteRows: spriteRows.view,
     spriteSlots: spriteSlots.view,
     glow: glow.view,
     glowU32: glow.u32,
@@ -385,15 +371,8 @@ export function clearGpuQueueHeader(header) {
   header[GPU_HDR_GLOW] = 0;
   header[GPU_HDR_FLAGS] = 0;
   header[GPU_HDR_VERSION] = GPU_QUEUE_VERSION;
-  header[GPU_HDR_STATIC_GEN] = 0;
-  header[GPU_HDR_INDEXED_ROWS] = 0;
-  header[GPU_HDR_SLOTS_GEN] = 0;
   header[GPU_HDR_IXUP] = -1;
   header[GPU_HDR_IXUP_TEX] = 0;
-  header[GPU_HDR_IXUP_GEN_A] = 0;
-  header[GPU_HDR_IXUP_ROWS_A] = 0;
-  header[GPU_HDR_IXUP_GEN_B] = 0;
-  header[GPU_HDR_IXUP_ROWS_B] = 0;
 }
 
 export function writeGpuQueueHeader(header, counts, flags) {
@@ -402,17 +381,10 @@ export function writeGpuQueueHeader(header, counts, flags) {
   header[GPU_HDR_GLOW] = counts.glow | 0;
   header[GPU_HDR_FLAGS] = flags | 0;
   header[GPU_HDR_VERSION] = GPU_QUEUE_VERSION;
-  header[GPU_HDR_STATIC_GEN] = counts.staticGen | 0;
-  header[GPU_HDR_INDEXED_ROWS] = counts.indexedRows | 0;
-  header[GPU_HDR_SLOTS_GEN] = counts.slotsGen | 0;
-  // E-514: the indexed statics' lists (none unless the frame wrote them).
+  // E-514: a keyed frame's update lists (none unless the frame wrote them).
   const ixUp = counts.ixUpdates;
   header[GPU_HDR_IXUP] = typeof ixUp === 'number' ? ixUp | 0 : -1;
   header[GPU_HDR_IXUP_TEX] = counts.ixTexUpdates | 0;
-  header[GPU_HDR_IXUP_GEN_A] = counts.ixGenA | 0;
-  header[GPU_HDR_IXUP_ROWS_A] = counts.ixRowsA | 0;
-  header[GPU_HDR_IXUP_GEN_B] = counts.ixGenB | 0;
-  header[GPU_HDR_IXUP_ROWS_B] = counts.ixRowsB | 0;
 }
 
 /**

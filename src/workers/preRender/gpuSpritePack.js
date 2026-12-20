@@ -340,7 +340,7 @@ export class GpuSpritePack {
             k.gbufOwner = EMPTY_U32;
         }
         const b = this._gpuPackWasm;
-        const n = packKeyedAllByRowWasm(b, q, ctx, dst.spritePose, dst.spriteSlots, k, cap);
+        const n = packKeyedAllByRowWasm(b, q, ctx, dst.spriteRows, dst.spriteSlots, k, cap);
         if (n < 0) return -1;
         if (k.piecesDropped && !this._keyedPiecesDroppedWarned) {
             this._keyedPiecesDroppedWarned = true;
