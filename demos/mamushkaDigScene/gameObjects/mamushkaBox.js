@@ -24,6 +24,21 @@ const {
 } = WEED;
 const { ShapeType } = enums;
 
+/** A box hit by a shot: a flat burst of sparks every way, a preset (an emit passes only where it is, no garbage). */
+const SHOT_SPARKS = ParticleEmitter.define({
+  flat: true,
+  count: { min: 4, max: 8 },
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 120, max: 600 },
+  gravity: 540,
+  lifespan: { min: 70, max: 160 },
+  scale: { min: 1, max: 2.2 },
+  texture: '_whiteCircle',
+  tint: { min: 0xaaffff, max: 0xffffff },
+  alpha: { from: { min: 0.5, max: 0.95 }, to: 0 },
+  layer: 'fx',
+});
+
 /** Leaf edge in world px (level 0). Shatter only. Packed finest is level 1. */
 export const LEAF_SIZE = 32;
 /** Prototype cellSizePx = orderSize(1). */
@@ -338,21 +353,7 @@ export class MamushkaBox extends GameObject {
 
   onGotShot(damage, hitX, hitY) {
     this.takeHit(damage);
-    ParticleEmitter.emit({
-      flat: true,
-      count: { min: 4, max: 8 },
-      x: hitX,
-      y: hitY,
-      angleXY: { min: 0, max: Math.PI * 2 },
-      speed: { min: 120, max: 600 },
-      gravity: 540,
-      lifespan: { min: 70, max: 160 },
-      scale: { min: 1, max: 2.2 },
-      texture: '_whiteCircle',
-      tint: { min: 0xaaffff, max: 0xffffff },
-      alpha: { from: { min: 0.5, max: 0.95 }, to: 0 },
-      layer: 'fx',
-    });
+    ParticleEmitter.emitPreset(SHOT_SPARKS, hitX, hitY);
   }
 
   /**

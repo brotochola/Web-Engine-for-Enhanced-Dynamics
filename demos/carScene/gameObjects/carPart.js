@@ -3,7 +3,36 @@
 // This is a physics-only entity with no visual representation
 
 
-const { GameObject, RigidBody, Collider, CollisionListener, Transform, ParticleEmitter } = WEED;
+const { GameObject, RigidBody, Collider, CollisionListener, Transform, ParticleEmitter, rng } = WEED;
+
+// A crash's particles: presets, compiled once, so an emit passes only what varies (where, how many, and through a with*
+// chain its launch height speed, its speed or its flip) and makes no garbage.
+/** Sparks, every way. Their speed is in part radii a second: the emit scales it by the part's radius. */
+const CRASH_SPARKS = ParticleEmitter.define({
+    angleXY: { min: 0, max: Math.PI * 2 },
+    speed: { min: 9, max: 21 },
+    rotation: { min: 0, max: Math.PI * 2 },
+    gravity: 2160,
+    lifespan: { min: 200, max: 1200 },
+    scale: { min: 0.3, max: 0.66 },
+    texture: '_whiteCircle',
+    tint: { min: 0xffff00, max: 0xffbb00 },
+    alpha: { min: 0.8, max: 1 },
+    stayOnTheFloor: false,
+    despawnOnGroundContact: true,
+});
+/** Smoke, drifting slowly along +x. */
+const CRASH_SMOKE = ParticleEmitter.define({
+    angleXY: 0,
+    speed: { min: 12, max: 72 },
+    gravity: 0,
+    rotation: { min: 0, max: Math.PI * 2 },
+    lifespan: { min: 300, max: 1800 },
+    scale: { min: 0.4, max: 1.5 },
+    texture: 'smoke',
+    tint: { min: 0x999999, max: 0xbbbbbb },
+    alpha: { from: { min: 0.05, max: 0.1 }, to: 0 },
+});
 
 export class CarPart extends GameObject {
     static deriveSpeed = true;
@@ -44,44 +73,13 @@ export class CarPart extends GameObject {
         const numSparks = Math.min(24, Math.max(1, Math.floor(relSpeed / 60)));
 
         if (speed > 180) { // px/s — was 3 frame units
-            ParticleEmitter.emit({
-                count: numSparks,
-                x: hitX,
-                y: hitY,
-                z: rng() * radius,
-                angleXY: { min: 0, max: Math.PI * 2 },
-                speed: { min: radius * 9, max: radius * 21 },
-                rotation: { min: 0, max: Math.PI * 2 },
-                vz: rng() * 240 + 120,
-                gravity: 2160,
-                lifespan: { min: 200, max: 1200 },
-                scale: { min: 0.3, max: 0.66 },
-                texture: '_whiteCircle',
-                tint: { min: 0xffff00, max: 0xffbb00 },
-                alpha: { min: 0.8, max: 1 },
-                stayOnTheFloor: false,
-                despawnOnGroundContact: true,
-            });
-
-            ParticleEmitter.emit({
-                count: numSparks,
-                x: hitX,
-                y: hitY + rng() * 8,
-                z: 5 + rng() * 10,
-                angleXY: 0,
-                speed: { min: 12, max: 72 },
-                vz: rng() * 90,
-                gravity: 0,
-                rotation: { min: 0, max: Math.PI * 2 },
-                flipX: rng() > 0.5,
-                flipY: rng() > 0.5,
-                lifespan: { min: 300, max: 1800 },
-                scale: { min: 0.4, max: 1.5 },
-                texture: 'smoke',
-                tint: { min: 0x999999, max: 0xbbbbbb },
-                alpha: { from: { min: 0.05, max: 0.1 }, to: 0 },
-
-            });
+            // Bigger parts throw their sparks further; each crash launches them at its own height speed.
+            ParticleEmitter.withSpeedFactor(radius)
+                .withVz(rng() * 240 + 120)
+                .emitPreset(CRASH_SPARKS, hitX, hitY, rng() * radius, numSparks);
+            ParticleEmitter.withVz(rng() * 90)
+                .withFlip(rng() > 0.5, rng() > 0.5)
+                .emitPreset(CRASH_SMOKE, hitX, hitY + rng() * 8, 5 + rng() * 10, numSparks);
         }
     }
 

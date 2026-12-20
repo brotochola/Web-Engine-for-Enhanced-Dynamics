@@ -16,14 +16,52 @@ const {
     ParticleEmitter,
     enums, rng,
     dot2,
-    randomUnitCS,
 } = WEED;
 const { ShapeType } = enums;
 
 // Reused by applyForces / friction (zero alloc)
 const _heading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
 
-const _randCS = { c: 1, s: 0 };
+// A car's particles: presets, compiled once, so an emit passes only what varies (where, how many, and through a with*
+// chain its launch height speed, its speed or its flip) and makes no garbage.
+/** Smoke that a moving car raises (_emitDust): a puff or two that hang, turned any way. */
+const DUST = ParticleEmitter.define({
+    vx: 0,
+    vy: 0,
+    gravity: 0,
+    rotation: { min: 0, max: Math.PI * 2 },
+    lifespan: { min: 300, max: 1800 },
+    scale: { min: 0.4, max: 1.5 },
+    texture: 'smoke',
+    tint: { min: 0x999999, max: 0xbbbbbb },
+    alpha: { from: { min: 0.05, max: 0.1 }, to: 0 },
+});
+/** A crash's sparks, every way. Their speed is in car sizes a second: the emit scales it by the car's half diagonal. */
+const CRASH_SPARKS = ParticleEmitter.define({
+    angleXY: { min: 0, max: Math.PI * 2 },
+    speed: { min: 4.8, max: 10.8 },
+    rotation: { min: 0, max: Math.PI * 2 },
+    gravity: 2160,
+    lifespan: { min: 200, max: 1200 },
+    scale: { min: 0.3, max: 0.66 },
+    texture: '_whiteCircle',
+    tint: { min: 0xffff00, max: 0xffbb00 },
+    alpha: { min: 0.8, max: 1 },
+    stayOnTheFloor: false,
+    despawnOnGroundContact: true,
+});
+/** A crash's smoke, drifting slowly along +x. */
+const CRASH_SMOKE = ParticleEmitter.define({
+    angleXY: 0,
+    speed: { min: 12, max: 72 },
+    gravity: 0,
+    rotation: { min: 0, max: Math.PI * 2 },
+    lifespan: { min: 300, max: 1800 },
+    scale: { min: 0.4, max: 1.5 },
+    texture: 'smoke',
+    tint: { min: 0x999999, max: 0xbbbbbb },
+    alpha: { from: { min: 0.05, max: 0.1 }, to: 0 },
+});
 
 /** A car sheet's anchor and box (index.js beside the sheets; bakeCarSheet.mjs writes it with them). */
 function carSheetSpec(sheet) {
@@ -158,27 +196,9 @@ export class Car extends GameObject {
     _emitDust() {
         if (this.speed < 10 || rng() > 0.35) return;
 
-        randomUnitCS(_randCS);
-        ParticleEmitter.emit({
-            count: Math.floor(rng() * 2) + 1,
-            x: this.x,
-            y: this.y,
-            z: 5 + rng() * 10,
-            vx: 0,
-            vy: 0,
-            vz: rng() * 30,
-            gravity: 0,
-            rotC: _randCS.c,
-            rotS: _randCS.s,
-            flipX: rng() > 0.5,
-            flipY: rng() > 0.5,
-            lifespan: { min: 300, max: 1800 },
-            scale: { min: 0.4, max: 1.5 },
-            texture: 'smoke',
-            tint: { min: 0x999999, max: 0xbbbbbb },
-            alpha: { from: { min: 0.05, max: 0.1 }, to: 0 },
-
-        });
+        ParticleEmitter.withVz(rng() * 30)
+            .withFlip(rng() > 0.5, rng() > 0.5)
+            .emitPreset(DUST, this.x, this.y, 5 + rng() * 10, Math.floor(rng() * 2) + 1);
     }
 
     onCollisionEnter(otherEntityIndex) {
@@ -193,44 +213,13 @@ export class Car extends GameObject {
         const numSparks = Math.min(24, Math.max(1, Math.floor(relSpeed / 60)));
 
         if (speed > 180) {
-            ParticleEmitter.emit({
-                count: numSparks,
-                x: hitX,
-                y: hitY,
-                z: rng() * halfDiag * 0.25,
-                angleXY: { min: 0, max: Math.PI * 2 },
-                speed: { min: halfDiag * 4.8, max: halfDiag * 10.8 },
-                rotation: { min: 0, max: Math.PI * 2 },
-                vz: rng() * 240 + 120,
-                gravity: 2160,
-                lifespan: { min: 200, max: 1200 },
-                scale: { min: 0.3, max: 0.66 },
-                texture: '_whiteCircle',
-                tint: { min: 0xffff00, max: 0xffbb00 },
-                alpha: { min: 0.8, max: 1 },
-                stayOnTheFloor: false,
-                despawnOnGroundContact: true,
-            });
-
-            ParticleEmitter.emit({
-                count: numSparks,
-                x: hitX,
-                y: hitY + rng() * 8,
-                z: 5 + rng() * 10,
-                angleXY: 0,
-                speed: { min: 12, max: 72 },
-                vz: rng() * 90,
-                gravity: 0,
-                rotation: { min: 0, max: Math.PI * 2 },
-                flipX: rng() > 0.5,
-                flipY: rng() > 0.5,
-                lifespan: { min: 300, max: 1800 },
-                scale: { min: 0.4, max: 1.5 },
-                texture: 'smoke',
-                tint: { min: 0x999999, max: 0xbbbbbb },
-                alpha: { from: { min: 0.05, max: 0.1 }, to: 0 },
-
-            });
+            // Bigger cars throw their sparks further; each crash launches them at its own height speed.
+            ParticleEmitter.withSpeedFactor(halfDiag)
+                .withVz(rng() * 240 + 120)
+                .emitPreset(CRASH_SPARKS, hitX, hitY, rng() * halfDiag * 0.25, numSparks);
+            ParticleEmitter.withVz(rng() * 90)
+                .withFlip(rng() > 0.5, rng() > 0.5)
+                .emitPreset(CRASH_SMOKE, hitX, hitY + rng() * 8, 5 + rng() * 10, numSparks);
         }
     }
 }

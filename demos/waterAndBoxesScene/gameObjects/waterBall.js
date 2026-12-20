@@ -22,6 +22,45 @@ const SPLASH_SPEED_FULL = 3500;
 /** How much of `_lightGradient`'s radius `_lightGlow` stretches over its whole texture (the engine's compact glow span). */
 const GLOW_SPAN = 0.16;
 
+// A splash's two emits. How hard the hit was sets many of their numbers (sizes, lives, spread, speeds), more than a
+// preset takes per emit, so each is one config, made once, that a splash writes its numbers into: no garbage a splash.
+/** Main droplets: big, bright, a long arc along the hit (dir + spread). */
+const SPLASH_DROPS = {
+  count: 0,
+  x: 0,
+  y: 0,
+  z: 0,
+  texture: '_whiteCircle',
+  tint: { min: 0x66aaff, max: 0xffffff },
+  alpha: { from: { min: 0.55, max: 1 }, to: 0 },
+  scale: { min: 0.55, max: 0 },
+  lifespan: { min: 500, max: 0 },
+  dirX: 1,
+  dirY: 0,
+  spread: 0,
+  speed: { min: 0, max: 0 },
+  gravity: 1980,
+  vz: { min: 0, max: 0 },
+  despawnOnGroundContact: true,
+};
+/** Fine mist: a dense cloud every way round the hit. */
+const SPLASH_MIST = {
+  count: 0,
+  x: 0,
+  y: 0,
+  z: 0,
+  texture: '_whiteCircle',
+  tint: { min: 0xaaccff, max: 0xffffff },
+  alpha: { from: { min: 0.35, max: 0.75 }, to: 0 },
+  scale: { min: 0.25, max: 0.85 },
+  lifespan: { min: 350, max: 0 },
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 0, max: 0 },
+  gravity: 1008,
+  vz: { min: 24, max: 0 },
+  despawnOnGroundContact: true,
+};
+
 class WaterBall extends GameObject {
   static instances = [];
   static serializable = true;
@@ -96,44 +135,32 @@ class WaterBall extends GameObject {
     const spray = Math.min(1680, Math.max(360, impactSpeed * 0.85));
     const r = this.radius;
 
-    // Main droplets — big, bright, long arc (dir + spread, no atan2→deg).
-    ParticleEmitter.emit({
-      count: Math.floor(18 + intensity * 55),
-      x: this.x,
-      y: this.y,
-      z: r * (0.6 + rng() * 0.8),
-      texture: '_whiteCircle',
-      tint: { min: 0x66aaff, max: 0xffffff },
-      alpha: { from: { min: 0.55, max: 1 }, to: 0 },
-      scale: { min: 0.55, max: 1.6 + intensity * 1.4 },
-      lifespan: { min: 500, max: 1400 + intensity * 1200 },
-      dirX,
-      dirY,
-      spread: fanRad,
-      speed: { min: spray * 0.55, max: spray },
-      gravity: 1980,
-      vz: { min: 60 + intensity * 180, max: 180 + intensity * 480 },
-      despawnOnGroundContact: true,
-    });
+    const drops = SPLASH_DROPS;
+    drops.count = Math.floor(18 + intensity * 55);
+    drops.x = this.x;
+    drops.y = this.y;
+    drops.z = r * (0.6 + rng() * 0.8);
+    drops.scale.max = 1.6 + intensity * 1.4;
+    drops.lifespan.max = 1400 + intensity * 1200;
+    drops.dirX = dirX;
+    drops.dirY = dirY;
+    drops.spread = fanRad;
+    drops.speed.min = spray * 0.55;
+    drops.speed.max = spray;
+    drops.vz.min = 60 + intensity * 180;
+    drops.vz.max = 180 + intensity * 480;
+    ParticleEmitter.emit(drops);
 
-    // Fine mist — dense cloud around hit.
-    ParticleEmitter.emit({
-      count: Math.floor(14 + intensity * 40),
-      x: this.x,
-      y: this.y,
-      z: r * 0.4,
-      texture: '_whiteCircle',
-      tint: { min: 0xaaccff, max: 0xffffff },
-      alpha: { from: { min: 0.35, max: 0.75 }, to: 0 },
-      scale: { min: 0.25, max: 0.85 },
-      lifespan: { min: 350, max: 900 + intensity * 600 },
-      angleXY: { min: 0, max: Math.PI * 2 },
-      speed: { min: spray * 0.25, max: spray * 0.75 },
-      gravity: 1008,
-      vz: { min: 24, max: 90 + intensity * 240 },
-      despawnOnGroundContact: true,
-
-    });
+    const mist = SPLASH_MIST;
+    mist.count = Math.floor(14 + intensity * 40);
+    mist.x = this.x;
+    mist.y = this.y;
+    mist.z = r * 0.4;
+    mist.lifespan.max = 900 + intensity * 600;
+    mist.speed.min = spray * 0.25;
+    mist.speed.max = spray * 0.75;
+    mist.vz.max = 90 + intensity * 240;
+    ParticleEmitter.emit(mist);
   }
 }
 
