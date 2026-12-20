@@ -8,6 +8,10 @@ import { instancedSpriteGpuProgram } from '../../src/render/webgpu/instancedSpri
 import { Container, GpuProgram } from '../../src/vendor/pixi.min.js';
 import { Layer } from '../../src/core/layer.js';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { wgslEntry, wgslResources, wgslStruct } from '../helpers/wgslRun.mjs';
+import { frameTable, spritePixelRun, spriteVertexRun } from '../helpers/spriteRun.mjs';
+import { lightPassPixel } from '../helpers/lightPassRun.mjs';
+import { wgslTexture } from '../helpers/wgslRun.mjs';
 
 const wgsl = readEngineShader('instancedSprite.wgsl');
 
@@ -17,21 +21,24 @@ const batch = (opts = {}) => new InstancedSpriteBatch({ capacity: 4, label: 'pma
 /** The Pixi worker's own copy for one test: the harness hands out one instance, and a stub would outlive the test. */
 const pixi = async () => cloneWorker(await loadWorker('pixiWorker.js', 'pixiRenderer'));
 
+// N-699: the fragments run on the CPU (tests/helpers/spriteRun.mjs) over a premultiplied texel.
+const near = (got, want, what, eps = 1e-6) => want.forEach((v, i) => assert.ok(Math.abs(got[i] - v) < eps, `${what}: ${got} against ${want}`));
+const TEXEL = [0.6, 0.3, 0.1, 0.6];
+
 test('normal fragment scales PMA rgb by instance alpha without re-multiplying tex.a', () => {
   // N-418: |alpha| scales the colour; a negative one (an additive frame) writes alpha 0.
-  assert.match(wgsl, /let ia = abs\(in\.vColor\.a\);/);
-  assert.match(wgsl, /let a = select\(t\.a \* ia, 0\.0, in\.vColor\.a < 0\.0\);/);
-  assert.match(
-    wgsl,
-    /return vec4<f32>\(t\.rgb \* in\.vColor\.rgb \* ia, a\);/
-  );
-  assert.doesNotMatch(wgsl, /finalColor = c;/);
+  const pixel = (vColor) => spritePixelRun(wgsl, 'mainFrag', { vColor }, { texel: TEXEL }).out;
+  near(pixel([0.5, 1, 0.25, 0.8]), [0.6 * 0.5 * 0.8, 0.3 * 0.8, 0.1 * 0.25 * 0.8, 0.6 * 0.8], 'a row\'s alpha');
+  near(pixel([0.5, 1, 0.25, -0.8]), [0.6 * 0.5 * 0.8, 0.3 * 0.8, 0.1 * 0.25 * 0.8, 0], 'an additive frame\'s');
 });
 
 test('sprite fragment blends; it does not discard', () => {
-  assert.match(wgsl, /fn mainFrag\(in: VertexOut\)[\s\S]*?return vec4<f32>\(t\.rgb \* in\.vColor\.rgb \* ia, a\);/);
-  assert.doesNotMatch(wgsl, /fn mainFrag\(in: VertexOut\)[\s\S]*?discard/);
-  assert.doesNotMatch(wgsl, /aInstAlphaCut/);
+  for (const [texel, vColor] of [[[0, 0, 0, 0], [1, 1, 1, 1]], [TEXEL, [1, 1, 1, 0]], [[0.001, 0, 0, 0.001], [1, 1, 1, 0.01]]]) {
+    const { out, discarded } = spritePixelRun(wgsl, 'mainFrag', { vColor }, { texel });
+    assert.equal(discarded, false, `${texel} at ${vColor}`);
+    near(out, [texel[0] * vColor[0] * vColor[3], texel[1] * vColor[1] * vColor[3], texel[2] * vColor[2] * vColor[3], texel[3] * vColor[3]], 'blended');
+  }
+  assert.equal(wgslEntry(wgsl, 'mainVert').inputs.aInstAlphaCut, undefined, 'no alpha cut');
 });
 
 test('a batch draws on WebGPU by default: premultiplied rows with mainFrag, additive ones with mainFragAdd', () => {
@@ -42,24 +49,35 @@ test('a batch draws on WebGPU by default: premultiplied rows with mainFrag, addi
 });
 
 test('additive fragment scales PMA rgb by instance alpha, alpha forced 0', () => {
-  assert.match(wgsl, /return vec4<f32>\(t\.rgb \* in\.vColor\.rgb \* abs\(in\.vColor\.a\), 0\.0\);/);
+  for (const a of [0.8, -0.8]) {
+    near(spritePixelRun(wgsl, 'mainFragAdd', { vColor: [0.5, 1, 0.25, a] }, { texel: TEXEL }).out, [0.6 * 0.5 * 0.8, 0.3 * 0.8, 0.1 * 0.25 * 0.8, 0], `alpha ${a}`);
+  }
 });
 
 test('vertex shader uses aInstRotCS without cos/sin of angle', () => {
-  assert.match(wgsl, /@location\(4\) aInstRotCS: vec2<f32>/);
-  assert.match(wgsl, /let c = aInstRotCS\.x;/);
-  assert.doesNotMatch(wgsl, /cos\(aInstRot\)/);
+  const inputs = wgslEntry(wgsl, 'mainVert').inputs;
+  assert.deepEqual(inputs.aInstRotCS, { at: 4, type: 'vec2<f32>' });
+  assert.equal(inputs.aInstRot, undefined, 'no angle');
+  assert.equal(inputs.aInstAlphaCut, undefined, 'no alpha cut');
   // The row carries cos and sin, not an angle.
   assert.equal(INSTANCED_SPRITE_FLOATS, 15);
-  assert.doesNotMatch(wgsl, /aInstAlphaCut/);
-  assert.match(wgsl, /aInstTileInv/);
-  assert.match(wgsl, /aInstTileOff/);
-  assert.match(wgsl, /out\.vPlace = weedPlace\(out\.vLocal, out\.vWorld, aInstTileInv, aInstTileOff\);/);
-  assert.match(wgsl, /uTileWorld: vec4<f32>/);
-  assert.match(wgsl, /select\(world, world \* uniforms\.uTileWorld\.z \+ uniforms\.uTileWorld\.xy, uniforms\.uTileWorld\.w > 0\.5\)/);
-  assert.match(wgsl, /textureLoad\(uTexLut/);
-  assert.match(wgsl, /bitcast<u32>\(aInstTintBits\)/);
-  assert.match(wgsl, /@group\(2\) @binding\(2\) var uTexLut/);
+  // A 30 x 40 frame (its size from the texture table) turned by (cos, sin): its top right corner along the turn.
+  const [c, s] = [Math.cos(0.7), Math.sin(0.7)];
+  const lut = { uTexLut: frameTable(30, 40) };
+  near(spriteVertexRun(wgsl, { aQuad: [1, 0], aInstRotCS: [c, s] }, { resources: lut }).position, [100 + 30 * c, 50 + 30 * s, 0, 1], 'turned', 1e-4);
+  // The tint's bits: 0xAARRGGBB.
+  near(spriteVertexRun(wgsl, { tint: 0x80ff4020 }).vColor, [1, 0x40 / 255, 0x20 / 255, 0x80 / 255], 'the tint');
+  // A tiled row's place: world px times tileInv where it is positive, the corner's own times -tileInv where negative, plus
+  // the offset; world tiling (uTileWorld.w) moves and scales the world the place reads.
+  assert.deepEqual(wgslStruct(wgsl, 'TileUniforms').uTileWorld.type, 'vec4<f32>');
+  const tiled = { aQuad: [1, 1], aInstTileInv: [0.1, -0.5], aInstTileOff: [0.25, 0.5] };
+  const plain = spriteVertexRun(wgsl, tiled);
+  near(plain.vPlace, [110 * 0.1 + 0.25, -1 * -0.5 + 0.5], 'tiled place', 1e-5);
+  const worldTiled = spriteVertexRun(wgsl, tiled, { uniforms: { uTileWorld: [3, 4, 2, 1] } });
+  near(worldTiled.vWorld, [110 * 2 + 3, 70 * 2 + 4], 'world tiling', 1e-4);
+  near(worldTiled.vPlace, [(110 * 2 + 3) * 0.1 + 0.25, -1 * -0.5 + 0.5], 'world tiled place', 1e-4);
+  near(spriteVertexRun(wgsl, { aQuad: [1, 1] }).vPlace, [1, 1], 'no tiling: the corner');
+  assert.deepEqual(wgslResources(wgsl).uTexLut, { at: '2:2', type: 'texture_2d<f32>', access: 'read' });
 });
 
 test('the LUT is bound as an unfilterable float texture (RGBA32F), the program textureLoads it', () => {
@@ -176,7 +194,9 @@ test('GLSL twins keep PMA rgb * instance alpha; no tex.a re-multiply', () => {
     readEngineShader('instancedSprite.frag.glsl'),
     readEngineShader('instancedSpriteAdditive.frag.glsl'),
   ].join('\n');
+  // N-699: kept pin: a GLSL main's line (the WGSL twin runs above).
   assert.match(glsl, /finalColor = vec4\(t\.rgb \* vColor\.rgb \* ia, a\);/);
+  // N-699: kept pin: as above.
   assert.match(glsl, /finalColor = vec4\(t\.rgb \* vColor\.rgb \* abs\(vColor\.a\), 0\.0\);/);
 });
 
@@ -224,8 +244,8 @@ test('packTextureLutRgba writes 12 floats (the last two the frame base) into 3 R
 
 test('lighting GLSL loop bound is MAX_LIGHTS token', () => {
   const lighting = readEngineShader('lightingBasic.frag.glsl');
+  // N-699: kept pin: the token the renderer replaces with its maxLights (the text is the contract).
   assert.match(lighting, /for \(int ts = 0; ts < 2 \* MAX_LIGHTS; ts\+\+\)/);
-  assert.doesNotMatch(lighting, /\$\{this\.maxLights\}/);
   // N-303 CR-17: the renderer fetches them from engineShaderFiles.js's tables (bundleEngineShaders.test.js).
   const fetched = [...ENGINE_SHADERS_GLSL, ...ENGINE_SHADERS_WGSL].map(([, file]) => file);
   for (const file of ['lightingBasic.frag.glsl', 'instancedSprite.wgsl', 'instancedSprite.vert.glsl']) assert.ok(fetched.includes(file), file);
@@ -243,14 +263,26 @@ test('the light pass the renderer builds loops over its own maxLights', async ()
   px._registerLayerDisplayObject = () => {};
   px.lighting.createLightingSystem();
   const built = px.lighting.lightingShader.gpuProgram.fragment.source;
+  // N-699: kept pin: no token left (the build's replacement, text).
   assert.doesNotMatch(built, /MAX_LIGHTS/);
+  // N-699: kept pin: the bound is its maxLights (a run would need 14 lights in one tile to see it).
   assert.match(built, /ts < 2 \* 7;/);
 });
 
 test('lighting WGSL reconstructs world from framebuffer Y without flip', () => {
   const glsl = readEngineShader('lightingBasic.frag.glsl');
-  const wgsl = readEngineShader('lightingBasic.wgsl');
+  // N-699: kept pin: a GLSL main's line (the WGSL pass runs below).
   assert.match(glsl, /normCoord = vec2\(gl_FragCoord\.x, y\) \/ uViewport/);
-  assert.match(wgsl, /let normCoord = vec2<f32>\(in\.position\.x, y\) \/ vp/);
-  assert.doesNotMatch(wgsl, /1\.0 - in\.position\.y/);
+  // One lamp on the floor at world (2.5, 0.5), the pixel (2.5, 0.5) of a 100 x 100 canvas at zoom 1: the pixel at y 0.5
+  // stands under it, the one at 3.5 three px off (a flip would put both near y 99, the lower one nearer).
+  const lamp = new Float32Array([2.5, 0.5, 400, 0, 0.5, 0.5, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const source = readEngineShader('lightingBasic.wgsl');
+  const lit = (y, flip) => lightPassPixel({}, {
+    source, position: [2.5, y], uniforms: { uBaseAmbient: 0, uSunIntensity: 0, uTileGrid: [1000, 0, 1, 1], uTileWords: [1, 1, 0, 0], uFlipY: flip ? 1 : 0 },
+    resources: { uLightData: wgslTexture(1, 4, lamp), uLightTiles: wgslTexture(1, 2, new Uint32Array([1, 0, 0, 0, 1, 0, 0, 0])) },
+  })[0];
+  const [under, off] = [lit(0.5), lit(3.5)];
+  assert.ok(under > off && off > lit(0.5, true), `the lamp's pixel is the brightest: ${under}, ${off}, flipped ${lit(0.5, true)}`);
+  // Flipped (uFlipY): the pixel at y 99.5 is the one under the lamp.
+  assert.ok(Math.abs(lit(99.5, true) - under) < 1e-6, 'flipped, the other end');
 });
