@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  BATCH_SPACE, InstancedSpriteBatch, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS, SPLIT_ROW_FLOATS,
+  BATCH_SPACE, InstancedSpriteBatch, SPLIT_ROW_FLOATS, SPLIT_SHARED_FLOATS,
 } from '../../src/render/instancedSpriteBatch.js';
 import { BufferUsage } from '../../src/vendor/pixi.min.js';
 import { bindGpuPack, opaqueTablesFloats } from '../../src/render/gpuPackClient.js';
@@ -172,7 +172,7 @@ async function setup({ keyed = false, ent = 3000, extra = {} } = {}) {
     q.anchorY[i] = 0.5;
     q.key[i] = (i * 13) % ent | 0x80000000;
   }
-  const rows = alloc(Float32Array, N * (SPLIT_POSE_FLOATS + POSE_STATIC_FLOATS));
+  const rows = alloc(Float32Array, N * SPLIT_SHARED_FLOATS);
   // N-719: the frames' tables' region, as the layout lays it (room for 2 048 frames).
   const opaqueTables = alloc(Float32Array, opaqueTablesFloats(2048));
   const header = alloc(Uint32Array, 16);

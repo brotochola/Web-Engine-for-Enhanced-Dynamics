@@ -3,7 +3,8 @@
 // Pixi's entity batch takes PIXI_INSTANCE_FLOATS an instance there. In a memory of the engine's own they are laid at its
 // end; in Box2D's block, a block of their own once the atlas is in (sceneWorkerBootstrap.js placeOpaqueTables,
 // physicsHost.js part 'opaqueTables'). The old room was too small for a small queue with a big atlas (7 floats an
-// instance against 1.25 a frame): the kernel declined every frame and the pass drew nothing there.
+// instance against 1.25 a frame): the kernel declined every frame and the pass drew nothing there. The opaque rows then
+// take the place of the G-buffer words, which a batch with the pass has none of (8 floats an instance to 5).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -14,6 +15,7 @@ import { computeGpuQueueBufferSize, gpuIndexedStaticRows, gpuQueueCaps } from '.
 import { computeBufferSize } from '../../src/render/renderQueueLayout.js';
 import { FRAME_SOFT } from '../../src/render/frameBase.js';
 import { OPAQUE_KEYED_ROW_FLOATS } from '../../src/render/opaquePass.js';
+import { GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_INSTANCE_FLOATS } from '../../src/util/wasmMemoryMap.js';
 import { placeOpaqueTables } from '../../src/util/sceneWorkerBootstrap.js';
@@ -57,9 +59,10 @@ test('a keyed memory of the engine\'s own lays the opaque tables at its end, siz
   assert.equal(later.layout.pixiOpaqueTablesByte, -1);
   assert.equal(none.layout.pixiOpaqueTablesFloats, 0);
   assert.equal(none.layout.pixiOpaqueTablesByte, -1);
-  // Every other region where it was; Pixi's shared rows PIXI_INSTANCE_FLOATS an instance (15 before, 7 of them the tables).
+  // Every other region where it was; Pixi's shared rows PIXI_INSTANCE_FLOATS an instance (15 before: 7 of them the
+  // tables, 3 the G-buffer words apart from the opaque rows).
   for (const key of ['pixiInstanceByte', 'pixiKeyHeldByte', 'pixiKeyPosesByte', 'gpuAByte']) assert.equal(L[key], later.layout[key], key);
-  assert.equal(PIXI_INSTANCE_FLOATS, 8);
+  assert.equal(PIXI_INSTANCE_FLOATS, 5);
   assert.ok(L.pixiIndexByte - L.pixiInstanceByte >= instances * PIXI_INSTANCE_FLOATS * 4);
   assert.ok(L.pixiIndexByte - L.pixiInstanceByte < instances * PIXI_INSTANCE_FLOATS * 4 + 128, 'no more');
 });
@@ -113,7 +116,7 @@ test('placeOpaqueTables asks Box2D\'s memory for the tables once the atlas is in
  * A keyed batch drawn by queue row on WebGL over K queue rows in a shared memory (as opaquePass.test.js's), row i's frame
  * i % frames, every fifth one half transparent; `tables`: 'own' (a region of opaqueTablesFloats(frames) floats, as the
  * layout lays them), 'old' (where E-479 put them: the shared rows past their first 8 floats an instance, 15 in all), or
- * 'none'.
+ * 'none'. The shared rows are the layout's PIXI_INSTANCE_FLOATS an instance and no more, but with 'old' (15).
  */
 async function keyedBatch(K, frames, tables) {
   const ENT = 2 * K;
@@ -144,7 +147,7 @@ async function keyedBatch(K, frames, tables) {
     q.textureId[i] = (i * 7) % frames;
     q.key[i] = (i * 13) % ENT | 0x80000000;
   }
-  const rows = alloc(Float32Array, K * 15);
+  const rows = alloc(Float32Array, K * (tables === 'old' ? 15 : PIXI_INSTANCE_FLOATS));
   const own = tables === 'own' ? alloc(Float32Array, opaqueTablesFloats(frames)) : null;
   const header = alloc(Uint32Array, 16);
   const keyed = {
@@ -182,7 +185,7 @@ async function keyedBatch(K, frames, tables) {
   const texels = new Uint8Array(frames);
   for (let t = 0; t < frames; t++) if (t % 7 === 3) texels[t] = FRAME_SOFT;
   batch.opaque.setFrameTexels(texels, new Float32Array(frames).fill(4096));
-  return { q, batch, texels, K, frames };
+  return { q, batch, texels, K, frames, rows, alloc, textures, pack };
 }
 
 /** The frame drawn (WebGL, by queue row): the opaque pass's rows the batch holds, and the reference's for the same slots. */
@@ -228,4 +231,27 @@ test('where the old room held the tables, the pass draws the same rows from thei
   assert.equal(now.m, old.m);
   assert.deepEqual(now.got, old.got, 'the same rows');
   assert.deepEqual(now.got, now.want, 'the reference\'s');
+});
+
+test('the opaque rows take the G-buffer words\' place past the slots, and a batch that would write both is refused', async () => {
+  const K = 16;
+  const s = await keyedBatch(K, 7, 'own');
+  // The owner's: its row stream, its slots, then its opaque rows, all in its PIXI_INSTANCE_FLOATS an instance.
+  const at = (v) => (v.byteOffset - s.rows.byteOffset) / 4;
+  assert.equal(at(s.batch._sharedPose), 0);
+  assert.equal(at(s.batch._sharedSlots), K);
+  assert.equal(at(s.batch.opaque._sharedRows), K * (1 + GPU_INDEXED_SLOT_FLOATS));
+  assert.equal(at(s.batch.opaque._sharedRows) + s.batch.opaque._sharedRows.length, K * SPLIT_SHARED_FLOATS);
+  assert.equal(s.batch._sharedGbuf.length, 0, 'no G-buffer words beside the opaque pass');
+  // A follower with G-buffer words (keyShare.gbufFlags) has them in the same place; with the opaque pass too, it is refused.
+  const follower = (gbufFlags, opaquePass) => new InstancedSpriteBatch({
+    capacity: K, label: 'n719-follower', useWebGpu: false, shaders, gpuPack: s.pack, split: true, statics: s.textures,
+    data: s.alloc(Float32Array, K * SPLIT_SHARED_FLOATS), keyShare: { owner: s.batch, keyBase: 4 * K, gbufFlags },
+    ...(opaquePass ? { opaquePass: s.textures, opaqueTables: s.batch.opaque._sharedTables } : {}),
+  });
+  const words = follower(new Uint8Array(4), false);
+  assert.equal(words._sharedGbuf.length, K * GPU_GBUF_FLOATS);
+  assert.equal(words._sharedGbuf.byteOffset, words._sharedSlots.byteOffset + K * GPU_INDEXED_SLOT_FLOATS * 4);
+  assert.throws(() => follower(new Uint8Array(4), true), /share their place in the shared rows/);
+  assert.equal(follower(new Uint8Array(0), true).opaque.wanted, true, 'the pass without the words');
 });

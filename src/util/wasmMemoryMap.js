@@ -492,12 +492,13 @@ const PIXI_KEYED_ROW_BYTES = 64;
 
 /**
  * N-719: the floats an instance of Pixi's entity batch takes in its shared rows (the pixiInstances region; its keyed pack
- * and opaque pass write them: instancedSpriteBatch.js SPLIT_SHARED_FLOATS lays them out): its queue row word, the opaque
- * pass's row (WebGL: the row, the key, the draw slot; WebGPU: the draw slot), its slot and its G-buffer words. The opaque
- * pass's frame tables, which E-479 put past them (7 floats an instance, room for an atlas of 5.6 frames an instance), are
- * a region of their own sized by the atlas (pixiOpaqueTables).
+ * and opaque pass write them: instancedSpriteBatch.js SPLIT_SHARED_FLOATS lays them out): its queue row word, its slot,
+ * then either the opaque pass's row (WebGL: the row, the key, the draw slot; WebGPU: the draw slot) or its G-buffer words
+ * (three), which share their place: a batch with the opaque pass has no G-buffer words. The opaque pass's frame tables,
+ * which E-479 put past them (7 floats an instance, room for an atlas of 5.6 frames an instance), are a region of their own
+ * sized by the atlas (pixiOpaqueTables).
  */
-export const PIXI_INSTANCE_FLOATS = 8;
+export const PIXI_INSTANCE_FLOATS = 5;
 
 /** DX-GPUANIM phase 6: the bytes of a keyed piece root's record (preRenderEmit.c ROOT_KEYED_WORDS u32). */
 const EMIT_ROOT_KEYED_BYTES = 36;

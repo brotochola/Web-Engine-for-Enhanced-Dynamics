@@ -31,8 +31,8 @@ export class BatchOpaquePass {
    * @param {object|null} helper the batch's `opaquePass` option: on WebGL the record texture helper (`make`, `upload`),
    *   on WebGPU `{ maxStorageBytes, depthPast }`
    * @param {boolean} useWebGpu
-   * @param {Float32Array} sharedRows E-479: where the kernel writes a keyed frame's opaque rows, past the row stream in
-   *   the render-queue memory (empty: not keyed)
+   * @param {Float32Array} sharedRows E-479: where the kernel writes a keyed frame's opaque rows in the render-queue
+   *   memory (N-719: past the row stream and the slots, where a batch with G-buffer words has them; empty: not keyed)
    * @param {Float32Array} sharedTables the room for the frames' tables the kernel builds (N-719: the render-queue memory's
    *   pixiOpaqueTables, sized by the atlas; empty: none, the kernel declines every frame)
    */

@@ -19,9 +19,9 @@ export const GPU_CASTER_LIGHT_FLOAT = GPU_SPRITE_FLOATS + 3;
 export const GPU_CASTER_FLOATS = GPU_CASTER_LIGHT_FLOAT + 4;
 /**
  * E-82b. The same terms as 15-float rows in two streams: the poses (x, y, rotC, rotS, GPU_POSE_FLOATS a row), then the
- * statics (scale, anchor, depth, packed tint, texture, tile terms, GPU_STATIC_FLOATS a row: E-82's static order), which
- * Pixi's split rows keep (instancedSpriteBatch.js SPLIT_POSE_FLOATS, POSE_STATIC_FLOATS). The GPU queue's sprite region
- * held them (GPU_FLAG_SPLIT) until pre-render packed keyed frames only (DX-ONEPATH step 3: gpuSpriteRegionFloats).
+ * statics (scale, anchor, depth, packed tint, texture, tile terms, GPU_STATIC_FLOATS a row: E-82's static order). The GPU
+ * queue's sprite region held them (GPU_FLAG_SPLIT) until pre-render packed keyed frames only (DX-ONEPATH step 3:
+ * gpuSpriteRegionFloats), and Pixi's split rows kept room for them until N-719 (a row word and a slot an instance now).
  */
 export const GPU_POSE_FLOATS = 4;
 export const GPU_STATIC_FLOATS = 11;

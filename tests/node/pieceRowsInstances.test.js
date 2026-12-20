@@ -766,15 +766,17 @@ test('lpcCrowdScene (?variety=8) at 179 000 characters fits Box2D\'s 2 GB with r
   assert.ok(at.instances > 10 * at.queueRows, 'its layers are instances');
   assert.ok(at.plan, 'the block fits');
   const perCharacter = at.queueBytes / 179000;
-  // N-719: 1 791 since the opaque pass's frame tables left Pixi's shared rows for a region sized by the atlas (N-713: 2 239
+  // N-719: 1 599 since the opaque pass's frame tables left Pixi's shared rows for a region sized by the atlas and the opaque
+  // rows took the G-buffer words' place (1 791 with the tables gone only; N-713: 2 239
   // since the keyed table's slots and the held words after them take queue rows; 3 079 when they took instances; N-704:
   // 4 906 when the poses, the pose records and the keyed updates took them too, 11 237 when the rows counted the layers).
-  assert.ok(perCharacter < 1850, `${perCharacter.toFixed(0)} bytes a character`);
-  assert.ok(at.plan.pages * 65536 < 680 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB (701 before N-719, 844 before N-713, 1 156 before N-704)`);
-  // N-719: Pixi's shared rows, PIXI_INSTANCE_FLOATS an instance: 512 bytes a character (960 with the tables in them).
+  assert.ok(perCharacter < 1650, `${perCharacter.toFixed(0)} bytes a character`);
+  assert.ok(at.plan.pages * 65536 < 610 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB (701 before N-719, 844 before N-713, 1 156 before N-704)`);
+  // N-719: Pixi's shared rows, PIXI_INSTANCE_FLOATS an instance: 320 bytes a character (960 with the tables in them, 512
+  // with the G-buffer words apart from the opaque rows).
   const pixiRows = at.regions.find((r) => r.name === 'pixiInstances').bytes;
   assert.equal(pixiRows, at.instances * PIXI_INSTANCE_FLOATS * 4);
-  assert.ok(pixiRows / 179000 < 600, `${(pixiRows / 179000).toFixed(0)} bytes a character in Pixi's shared rows`);
+  assert.ok(pixiRows / 179000 < 400, `${(pixiRows / 179000).toFixed(0)} bytes a character in Pixi's shared rows`);
   const far = block(300000);
   assert.ok(far.plan, 'the block fits at 300 000');
   assert.equal(far.error, null);
