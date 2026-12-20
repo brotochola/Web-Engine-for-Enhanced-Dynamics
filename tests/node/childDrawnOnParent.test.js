@@ -260,3 +260,31 @@ test('N-701: with a logic frame held, a child under a body still follows its par
   assertOn(rows, TURRET, HULL, 'the turret on the drawn hull');
   assertOn(rows, BARREL, TURRET, 'the barrel on the drawn turret');
 });
+
+// E-687, E-688: a row a child is placed in (_placeChildren) notes its z and turn in _poseSeen as the collect notes the poses
+// it writes: pre-render tells Pixi that no row has a z (or a turn) only when none was written.
+test('the rows children are placed in note their z and turn for the keyed header\'s pose word', async () => {
+  const { pre, m } = await world();
+  Transform.localRotation[TURRET] = 0;
+  Transform.localZ[TURRET] = 0;
+  moveHull(200, 300, 0);
+  walkCompose(TURRET);
+  walkCompose(BARREL);
+  const seen = (tick) => {
+    pre._poseSeen = 0;
+    const rows = frame(pre, m, tick);
+    return { rows, seen: pre._poseSeen };
+  };
+  assert.equal(seen(() => moveHull(204, 300, 0)).seen, 0, 'upright on the floor');
+  // Logic moved the turret's local pose since it composed it: the collect writes the pose composed then (flat, upright),
+  // the placement the drawn one.
+  Transform.localZ[TURRET] = 6;
+  let got = seen(() => moveHull(208, 300, 0));
+  assert.equal(got.rows[TURRET].z, 6, 'the turret placed in the air');
+  assert.equal(got.seen, 2, 'a z noted');
+  Transform.localZ[TURRET] = 0;
+  Transform.localRotation[TURRET] = 0.25;
+  got = seen(() => moveHull(212, 300, 0));
+  assert.notEqual(got.rows[TURRET].s, 0, 'the turret placed turned');
+  assert.equal(got.seen, 4, 'a turn noted');
+});

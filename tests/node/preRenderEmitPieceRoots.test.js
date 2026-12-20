@@ -156,17 +156,17 @@ async function boot({ casters = false } = {}) {
 
   /**
    * One emit of the main queue as queue frame `frame`, Pixi having drawn `since`: the rows' collector entries are
-   * `entities` (a sprite for SPRITE, else a root).
+   * `entities` (a sprite for SPRITE, else a root); `upright`: every pose unturned.
    */
-  const emit = ({ entities = ROOTS.map((r) => r.entity), types = null, frame = 1, since = frame - 1, capacity = MAX } = {}) => {
+  const emit = ({ entities = ROOTS.map((r) => r.entity), types = null, frame = 1, since = frame - 1, capacity = MAX, upright = false } = {}) => {
     entities.forEach((entity, i) => {
       worker._renderableType[i] = types ? types[i] : entity === SPRITE ? 0 : 6;
       worker._renderableIndex[i] = entity;
       worker._renderableY[i] = 0;
       pose.x[i] = 100 + entity * 10.25;
       pose.y[i] = 200 + entity * 7.5;
-      pose.rc[i] = Math.cos(entity * 0.3);
-      pose.rs[i] = Math.sin(entity * 0.3);
+      pose.rc[i] = upright ? 1 : Math.cos(entity * 0.3);
+      pose.rs[i] = upright ? 0 : Math.sin(entity * 0.3);
       worker.renderQueueX[i] = pose.x[i];
       worker.renderQueueY[i] = pose.y[i];
       worker.renderQueueRotC[i] = pose.rc[i];
@@ -249,6 +249,32 @@ test('a piece root is one row: its pose, statics, record, instance count and key
     assert.equal(w.renderQueueAnimWord[row], word, `${label}: animWord`);
     assert.equal(w.renderQueuePieces[row], maxLayersOf(root), `${label}: pieces`);
   });
+});
+
+// E-687, E-688: a root's row (adobe_root) holds a pose the collect did not write as it stands (the body's turn with the
+// component's): its z and turn go into the emit's word (results[7]: 2 a z not +0, 4 a turn not (1, +0)).
+test('a root row\'s z and turn go into the emit\'s pose word', async () => {
+  const { worker: w, emit } = await bootGpuPieces();
+  for (const root of ROOTS) {
+    root.component.rotC[root.entity] = 1;
+    root.component.rotS[root.entity] = 0;
+  }
+  w.renderQueueZ.fill(0);
+  const seen = (opts) => {
+    assert.equal(emit({ upright: true, ...opts }).rows, ROOTS.length);
+    return w._emitWasm.results[7];
+  };
+  assert.equal(seen(), 0, 'upright on the floor');
+  const last = ROOTS.length - 1;
+  const root = ROOTS[last];
+  w.renderQueueZ[last] = -0;
+  assert.equal(seen(), 2, 'a root at z -0');
+  w.renderQueueZ[last] = 0;
+  root.component.rotS[root.entity] = 1e-7;
+  assert.equal(seen(), 4, 'a root turned by its component');
+  root.component.rotS[root.entity] = 0;
+  assert.equal(seen({ upright: false }), 4, 'roots turned by their bodies');
+  assert.equal(seen(), 0, 'upright again');
 });
 
 test('the other rows of a frame with roots have no pieces', async () => {

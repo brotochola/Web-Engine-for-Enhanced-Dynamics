@@ -91,8 +91,13 @@ function samePersist(k, count, what) {
   const want = { others, repaired: hit ? w._persistFramesRepaired : 0, moved: hit ? w._persistFramesMoved : 0 };
   const wantBytes = regions.map((r) => r.slice());
   let ownFacing = 0;
+  // E-688: whether an own facing it wrote is turned (not (1, +0)).
+  let turned = 0;
   for (let i = 0; i < count; i++) {
-    if (w._renderableType[i] === SPRITE && !SpriteRenderer.inheritTransformRotation[w._renderableIndex[i]]) ownFacing = 1;
+    const e = w._renderableIndex[i];
+    if (w._renderableType[i] !== SPRITE || SpriteRenderer.inheritTransformRotation[e]) continue;
+    ownFacing = 1;
+    if (Math.fround(SpriteRenderer.spriteRotC[e]) !== 1 || !Object.is(SpriteRenderer.spriteRotS[e], 0)) turned = 4;
   }
   all.set(start);
   const got = w._persistFrameWasm(0, count, N, DT);
@@ -101,6 +106,7 @@ function samePersist(k, count, what) {
   if (!hit) return false;
   regions.forEach((bytes, i) => assert.deepEqual(bytes, wantBytes[i], `${what}: region ${i}`));
   assert.equal(r[6], ownFacing << 1, `${what}: no word differs, and whether a sprite has its own facing`);
+  assert.equal(r[7], turned, `${what}: whether an own facing written is turned (E-688)`);
   return true;
 }
 
