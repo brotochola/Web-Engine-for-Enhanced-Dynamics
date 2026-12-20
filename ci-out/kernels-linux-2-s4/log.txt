@@ -1,0 +1,35 @@
+0.6 min  atlasFrameScan 2 rates, 1.5 s
+0.6 min  audioMixer 4 rates, 2.2 s
+0.7 min  bodyPack 1 rates, 2.1 s
+0.7 min  cameraDeadzone 1 rates, 1.5 s
+0.7 min  colliderFixtureBounds 2 rates, 3.3 s
+1.2 min  compoundSolid 5 rates, 25.8 s
+1.2 min  decorationSpatial 1 rates, 0.9 s
+1.4 min  emitCall 2 rates, 10.6 s
+2.0 min  fsmTickAll 12 rates, 36.2 s
+2.0 min  glowSplit 12 rates, 3.6 s
+2.1 min  gpuQueuePack 3 rates, 7.1 s
+2.2 min  liquidFunCapturePairs 1 rates, 0.7 s
+2.3 min  liquidFunPassProfile 16 rates, 10.3 s
+2.4 min  liquidFunStrictContact 0 rates, 2.5 s
+2.4 min  meshCornersWasm wasm 1 rates, 4.2 s
+2.5 min  opaqueKeyedRows 6 rates, 4.6 s
+3.5 min  preRenderCollectWasm wasm 16 rates, 55.5 s
+3.6 min  preRenderPersistWasm wasm 2 rates, 6.5 s
+3.6 min  querySnapshotRead 2 rates, 4.3 s
+3.9 min  rayVsBox2d 4 rates, 13 s
+5.2 min  saveRestore 0 rates, 81.9 s
+5.4 min  skipWork 6 rates, 11.9 s
+5.6 min  spatialGatherWasm ordered 1 rates, 9.3 s
+5.7 min  spatialPublishWasm 2 rates, 7.5 s
+5.7 min  spawnOptions 1 rates, 2 s
+5.8 min  spriteBounds 2 rates, 2.7 s
+5.8 min  textureUpload 1 rates, 0.8 s
+6.1 min  tilemapGid 2 rates, 20 s
+6.2 min  visibilityPolar 2 rates, 3.3 s
+6.2 min  bakeLoops FAILED b: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/demos/lightBenchScene/tools/png.mjs
+6.2 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+6.2 min  navFlowfieldWasm FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/wasm/kernelTables.js' imported 
+6.2 min  particleEase FAILED b: exit 1:     throw new Error( || as it was at a: b: exit 1:     throw new Error(
+6.2 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 1: SyntaxError: The requested module '../../src/render/shadowStampClient.js' does not provide an export named 'STAMP_SLOT
+29 of 34 comparisons ran

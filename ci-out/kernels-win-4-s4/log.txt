@@ -1,0 +1,35 @@
+0.8 min  atlasFrameScan 2 rates, 2.9 s
+0.9 min  audioMixer 4 rates, 3 s
+1.0 min  bodyPack 1 rates, 4.2 s
+1.0 min  cameraDeadzone 1 rates, 2.6 s
+1.1 min  colliderFixtureBounds 2 rates, 5.5 s
+1.7 min  compoundSolid 5 rates, 35.1 s
+1.7 min  decorationSpatial 1 rates, 1.7 s
+2.0 min  emitCall 2 rates, 19.2 s
+3.1 min  fsmTickAll 12 rates, 62.2 s
+3.2 min  glowSplit 12 rates, 5.7 s
+3.4 min  gpuQueuePack 3 rates, 12.7 s
+3.4 min  liquidFunCapturePairs 1 rates, 1.3 s
+3.6 min  liquidFunPassProfile 16 rates, 14.7 s
+3.7 min  liquidFunStrictContact 0 rates, 3.7 s
+4.0 min  meshCornersWasm wasm 1 rates, 15.8 s
+4.1 min  opaqueKeyedRows 6 rates, 6.8 s
+4.4 min  particleEase 12 rates, 19.2 s
+5.8 min  preRenderCollectWasm wasm 16 rates, 85.4 s
+6.1 min  preRenderPersistWasm wasm 2 rates, 17.4 s
+6.2 min  querySnapshotRead 2 rates, 6.3 s
+6.5 min  rayVsBox2d 4 rates, 18.1 s
+8.7 min  saveRestore 0 rates, 129.2 s
+9.0 min  skipWork 6 rates, 17.9 s
+9.4 min  spatialGatherWasm ordered 1 rates, 22.9 s
+9.7 min  spatialPublishWasm 2 rates, 17.9 s
+9.7 min  spawnOptions 1 rates, 4.2 s
+9.8 min  spriteBounds 2 rates, 5 s
+9.9 min  textureUpload 1 rates, 1.9 s
+10.3 min  tilemapGid 2 rates, 27.9 s
+10.4 min  visibilityPolar 2 rates, 5.7 s
+10.5 min  bakeLoops FAILED b: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\b\demos\lightBenchScene\tools\png.mjs' imported fr
+10.5 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+10.5 min  navFlowfieldWasm FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+10.5 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 1: SyntaxError: The requested module '../../src/render/shadowStampClient.js' does not provide an export named 'STAMP_SLOT
+30 of 34 comparisons ran

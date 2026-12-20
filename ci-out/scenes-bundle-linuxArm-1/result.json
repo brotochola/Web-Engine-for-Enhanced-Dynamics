@@ -1,0 +1,1251 @@
+{
+ "kind": "sceneAb",
+ "a": "c8a2a9903e9537cd10ecf6f713a4c4457bddc5bb",
+ "b": "dfc7b2ddd758f932c8fd312ca1b968ca47d3632b",
+ "pairs": 3,
+ "mode": "shell",
+ "draw": false,
+ "channel": "chromium",
+ "durationMs": 8000,
+ "bundleFrom": {
+  "a": "npm 0.22.0",
+  "b": "built 0.22.156 in 19 s"
+ },
+ "rows": [
+  {
+   "scene": "bunnyMark@bundle",
+   "query": "bunnies=60000&weedBundle=weed.prod.bundle.esm.min.js",
+   "changed": [],
+   "a": [
+    {
+     "ms": {
+      "logic": 0.29974,
+      "renderer": 0.67614,
+      "misc": 0.0029688,
+      "preRender": 0.19766
+     },
+     "frames": {
+      "logic": 480,
+      "renderer": 368,
+      "misc": 480,
+      "preRender": 368
+     },
+     "entities": 60000,
+     "queue": 60000,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.30327,
+      "renderer": 0.662,
+      "misc": 0.002079,
+      "preRender": 0.19007
+     },
+     "frames": {
+      "logic": 481,
+      "renderer": 372,
+      "misc": 481,
+      "preRender": 372
+     },
+     "entities": 60000,
+     "queue": 60000,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.30214,
+      "renderer": 0.67651,
+      "misc": 0.0021771,
+      "preRender": 0.19672
+     },
+     "frames": {
+      "logic": 480,
+      "renderer": 373,
+      "misc": 480,
+      "preRender": 373
+     },
+     "entities": 60000,
+     "queue": 60000,
+     "particles": 0
+    }
+   ],
+   "b": [
+    {
+     "ms": {
+      "logic": 0.57832,
+      "renderer": 0.26618,
+      "misc": 0.0021146,
+      "preRender": 0.19704
+     },
+     "frames": {
+      "logic": 480,
+      "renderer": 361,
+      "misc": 480,
+      "preRender": 362
+     },
+     "entities": 60000,
+     "queue": 60000,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.56543,
+      "renderer": 0.2692,
+      "misc": 0.0018542,
+      "preRender": 0.21169
+     },
+     "frames": {
+      "logic": 480,
+      "renderer": 314,
+      "misc": 480,
+      "preRender": 314
+     },
+     "entities": 60000,
+     "queue": 60000,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.55982,
+      "renderer": 0.26341,
+      "misc": 0.0017708,
+      "preRender": 0.19905
+     },
+     "frames": {
+      "logic": 480,
+      "renderer": 353,
+      "misc": 480,
+      "preRender": 352
+     },
+     "entities": 60000,
+     "queue": 60000,
+     "particles": 0
+    }
+   ]
+  },
+  {
+   "scene": "predator@bundle",
+   "query": "crowd=0.4&lightInterval=1&weedBundle=weed.prod.bundle.esm.min.js",
+   "changed": [
+    "demos/predatorScene/gameObjects/cameraController.js",
+    "demos/predatorScene/gameObjects/player.js",
+    "demos/predatorScene/predatorScene.js"
+   ],
+   "a": [
+    {
+     "ms": {
+      "logic": 0.16984,
+      "spatial": 0.8738,
+      "physics": 0.70379,
+      "renderer": 0.5889,
+      "misc": 0.024542,
+      "preRender": 0.33181,
+      "lighting": 0.11453
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480,
+      "lighting": 480
+     },
+     "entities": 4451.419753086419,
+     "queue": 4493.432098765432,
+     "particles": 142.54320987654322
+    },
+    {
+     "ms": {
+      "logic": 0.14353,
+      "spatial": 0.78468,
+      "physics": 0.62748,
+      "renderer": 0.53143,
+      "misc": 0.049085,
+      "preRender": 0.32025,
+      "lighting": 0.095904
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 481,
+      "misc": 481,
+      "preRender": 481,
+      "lighting": 481
+     },
+     "entities": 4492.827160493827,
+     "queue": 4534.827160493827,
+     "particles": 72.9753086419753
+    },
+    {
+     "ms": {
+      "logic": 0.16876,
+      "spatial": 0.76586,
+      "physics": 0.58798,
+      "renderer": 0.57612,
+      "misc": 0.020062,
+      "preRender": 0.34671,
+      "lighting": 0.10506
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480,
+      "lighting": 480
+     },
+     "entities": 4496.691358024691,
+     "queue": 4538.691358024691,
+     "particles": 156.90123456790124
+    }
+   ],
+   "b": [
+    {
+     "ms": {
+      "logic": 0.35216,
+      "spatial": 0.92027,
+      "physics": 0.73568,
+      "renderer": 0.72144,
+      "misc": 0.069708,
+      "preRender": 0.40183,
+      "lighting": 0.11922
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480,
+      "lighting": 480
+     },
+     "entities": 4536.444444444444,
+     "queue": 4580.456790123457,
+     "particles": 225.8148148148148
+    },
+    {
+     "ms": {
+      "logic": 0.30901,
+      "spatial": 0.80634,
+      "physics": 0.70052,
+      "renderer": 0.63193,
+      "misc": 0.020927,
+      "preRender": 0.37875,
+      "lighting": 0.10243
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480,
+      "lighting": 480
+     },
+     "entities": 4491.222222222223,
+     "queue": 4533.234567901234,
+     "particles": 113.23456790123457
+    },
+    {
+     "ms": {
+      "logic": 0.28966,
+      "spatial": 0.78447,
+      "physics": 0.59719,
+      "renderer": 0.56436,
+      "misc": 0.039865,
+      "preRender": 0.34826,
+      "lighting": 0.10986
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480,
+      "lighting": 480
+     },
+     "entities": 4507.802469135802,
+     "queue": 4549.802469135802,
+     "particles": 213.0493827160494
+    }
+   ]
+  },
+  {
+   "scene": "predatorCrowd@bundle",
+   "query": "crowd=2.5&lightInterval=1&weedBundle=weed.prod.bundle.esm.min.js",
+   "changed": [
+    "demos/predatorScene/gameObjects/cameraController.js",
+    "demos/predatorScene/gameObjects/player.js",
+    "demos/predatorScene/predatorScene.js"
+   ],
+   "a": [
+    {
+     "ms": {
+      "logic": 0.72316,
+      "spatial": 5.3578,
+      "physics": 5.1217,
+      "renderer": 1.9332,
+      "misc": 0.063067,
+      "preRender": 1.8276,
+      "lighting": 0.59507
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 480,
+      "physics": 481,
+      "renderer": 481,
+      "misc": 481,
+      "preRender": 481,
+      "lighting": 481
+     },
+     "entities": 38137.97530864197,
+     "queue": 38237.97530864197,
+     "particles": 151.82716049382717
+    },
+    {
+     "ms": {
+      "logic": 0.65077,
+      "spatial": 5.2506,
+      "physics": 4.2113,
+      "renderer": 1.7203,
+      "misc": 0.12696,
+      "preRender": 1.8184,
+      "lighting": 0.66252
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 481,
+      "misc": 481,
+      "preRender": 481,
+      "lighting": 481
+     },
+     "entities": 38101.16049382716,
+     "queue": 38201.16049382716,
+     "particles": 88
+    },
+    {
+     "ms": {
+      "logic": 0.8198,
+      "spatial": 5.6186,
+      "physics": 5.5784,
+      "renderer": 2.098,
+      "misc": 0.039406,
+      "preRender": 1.9179,
+      "lighting": 0.64502
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480,
+      "lighting": 480
+     },
+     "entities": 38124.39506172839,
+     "queue": 38224.39506172839,
+     "particles": 269.77777777777777
+    }
+   ],
+   "b": [
+    {
+     "ms": {
+      "logic": 0.85151,
+      "spatial": 5.3634,
+      "physics": 4.0236,
+      "renderer": 1.8694,
+      "misc": 0.055603,
+      "preRender": 2.0469,
+      "lighting": 0.60248
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 481,
+      "misc": 481,
+      "preRender": 481,
+      "lighting": 481
+     },
+     "entities": 38183.91358024691,
+     "queue": 38283.91358024691,
+     "particles": 102.72839506172839
+    },
+    {
+     "ms": {
+      "logic": 1.0608,
+      "spatial": 5.4145,
+      "physics": 4.8024,
+      "renderer": 1.7765,
+      "misc": 0.19498,
+      "preRender": 2.1494,
+      "lighting": 0.6365
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480,
+      "lighting": 480
+     },
+     "entities": 38161.641975308645,
+     "queue": 38261.641975308645,
+     "particles": 259.4691358024691
+    },
+    {
+     "ms": {
+      "logic": 0.9733,
+      "spatial": 5.7497,
+      "physics": 4.1451,
+      "renderer": 1.9582,
+      "misc": 0.054167,
+      "preRender": 1.923,
+      "lighting": 0.61157
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480,
+      "lighting": 480
+     },
+     "entities": 38133.543209876545,
+     "queue": 38233.555555555555,
+     "particles": 231.53086419753086
+    }
+   ]
+  },
+  {
+   "scene": "boids@bundle",
+   "query": "weedBundle=weed.prod.bundle.esm.min.js",
+   "changed": [
+    "demos/boidsScene/boidsScene.js"
+   ],
+   "a": [
+    {
+     "ms": {
+      "logic": 0.12315,
+      "spatial": 1.9541,
+      "physics": 1.7907,
+      "renderer": 0.343,
+      "misc": 0.0035208,
+      "preRender": 0.48039
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 415,
+      "misc": 480,
+      "preRender": 415
+     },
+     "entities": 7756.469135802469,
+     "queue": 7756.469135802469,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.19466,
+      "spatial": 1.9856,
+      "physics": 2.1133,
+      "renderer": 0.48381,
+      "misc": 0.0059771,
+      "preRender": 0.73964
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 404,
+      "misc": 481,
+      "preRender": 404
+     },
+     "entities": 7605.2962962962965,
+     "queue": 7605.2962962962965,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.3218,
+      "spatial": 1.8425,
+      "physics": 1.9306,
+      "renderer": 0.39493,
+      "misc": 0.0063542,
+      "preRender": 0.49613
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 422,
+      "misc": 480,
+      "preRender": 422
+     },
+     "entities": 7790.580246913581,
+     "queue": 7790.580246913581,
+     "particles": 0
+    }
+   ],
+   "b": [
+    {
+     "ms": {
+      "logic": 0.22536,
+      "spatial": 1.8586,
+      "physics": 1.8568,
+      "renderer": 0.46124,
+      "misc": 0.007625,
+      "preRender": 0.50323
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 330,
+      "misc": 480,
+      "preRender": 330
+     },
+     "entities": 7669.456790123457,
+     "queue": 7669.456790123457,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.24869,
+      "spatial": 1.9158,
+      "physics": 1.9256,
+      "renderer": 0.48071,
+      "misc": 0.0027917,
+      "preRender": 0.49865
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 360,
+      "misc": 480,
+      "preRender": 360
+     },
+     "entities": 7642.79012345679,
+     "queue": 7642.79012345679,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.21376,
+      "spatial": 1.9569,
+      "physics": 1.8669,
+      "renderer": 0.41801,
+      "misc": 0.0078958,
+      "preRender": 0.54417
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 374,
+      "misc": 480,
+      "preRender": 375
+     },
+     "entities": 7805.308641975309,
+     "queue": 7805.308641975309,
+     "particles": 0
+    }
+   ]
+  },
+  {
+   "scene": "balls@bundle",
+   "query": "weedBundle=weed.prod.bundle.esm.min.js",
+   "changed": [
+    "demos/ballsScene/ballsScene.js"
+   ],
+   "a": [
+    {
+     "ms": {
+      "logic": 0.096781,
+      "spatial": 0.24723,
+      "physics": 2.7908,
+      "renderer": 0.30603,
+      "misc": 0.0045,
+      "preRender": 0.19857
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 320,
+      "misc": 480,
+      "preRender": 321
+     },
+     "entities": 2003.530864197531,
+     "queue": 2003.530864197531,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.10773,
+      "spatial": 0.24748,
+      "physics": 2.8665,
+      "renderer": 0.31103,
+      "misc": 0.0039813,
+      "preRender": 0.3342
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 319,
+      "misc": 481,
+      "preRender": 319
+     },
+     "entities": 1997.9506172839506,
+     "queue": 1997.9506172839506,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.10645,
+      "spatial": 0.25083,
+      "physics": 2.8784,
+      "renderer": 0.27481,
+      "misc": 0.0028333,
+      "preRender": 0.23399
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 338,
+      "misc": 480,
+      "preRender": 338
+     },
+     "entities": 2003.6049382716049,
+     "queue": 2003.6049382716049,
+     "particles": 0
+    }
+   ],
+   "b": [
+    {
+     "ms": {
+      "logic": 0.14515,
+      "spatial": 0.26367,
+      "physics": 2.8199,
+      "renderer": 0.32629,
+      "misc": 0.0064137,
+      "preRender": 0.22079
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 349,
+      "misc": 481,
+      "preRender": 349
+     },
+     "entities": 1985.4074074074074,
+     "queue": 1985.4074074074074,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.15454,
+      "spatial": 0.2427,
+      "physics": 2.8549,
+      "renderer": 0.29962,
+      "misc": 0.0038542,
+      "preRender": 0.28308
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 343,
+      "misc": 480,
+      "preRender": 343
+     },
+     "entities": 2005.3333333333333,
+     "queue": 2005.3333333333333,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.1464,
+      "spatial": 0.24884,
+      "physics": 2.8532,
+      "renderer": 0.28343,
+      "misc": 0.0058108,
+      "preRender": 0.23163
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 329,
+      "misc": 481,
+      "preRender": 329
+     },
+     "entities": 2010.9259259259259,
+     "queue": 2010.9259259259259,
+     "particles": 0
+    }
+   ]
+  },
+  {
+   "scene": "littleCity@bundle",
+   "query": "weedBundle=weed.prod.bundle.esm.min.js",
+   "changed": [
+    "demos/littleCity/littleCityScene.js"
+   ],
+   "a": [
+    {
+     "ms": {
+      "logic": 1.0933,
+      "spatial": 1.9647,
+      "physics": 2.3352,
+      "renderer": 0.42828,
+      "misc": 0.014302,
+      "preRender": 0.15785
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480
+     },
+     "entities": 332.7901234567901,
+     "queue": 332.7901234567901,
+     "particles": 63.888888888888886
+    },
+    {
+     "ms": {
+      "logic": 1.0504,
+      "spatial": 1.9187,
+      "physics": 2.432,
+      "renderer": 0.53909,
+      "misc": 0.0050104,
+      "preRender": 0.15004
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480
+     },
+     "entities": 336.30864197530866,
+     "queue": 336.30864197530866,
+     "particles": 155.1358024691358
+    },
+    {
+     "ms": {
+      "logic": 1.1161,
+      "spatial": 2.1691,
+      "physics": 2.5799,
+      "renderer": 0.62188,
+      "misc": 0.01725,
+      "preRender": 0.19664
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480
+     },
+     "entities": 348.5925925925926,
+     "queue": 348.5925925925926,
+     "particles": 47.28395061728395
+    }
+   ],
+   "b": [
+    {
+     "ms": {
+      "logic": 1.0247,
+      "spatial": 1.911,
+      "physics": 2.2205,
+      "renderer": 0.54414,
+      "misc": 0.0035313,
+      "preRender": 0.19035
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480
+     },
+     "entities": 333.7654320987654,
+     "queue": 333.7654320987654,
+     "particles": 135.4814814814815
+    },
+    {
+     "ms": {
+      "logic": 1.1201,
+      "spatial": 2.0419,
+      "physics": 2.2391,
+      "renderer": 0.61017,
+      "misc": 0.0056563,
+      "preRender": 0.1613
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480
+     },
+     "entities": 323.74074074074076,
+     "queue": 323.74074074074076,
+     "particles": 119
+    },
+    {
+     "ms": {
+      "logic": 1.1392,
+      "spatial": 2.1633,
+      "physics": 2.2793,
+      "renderer": 0.65272,
+      "misc": 0.00625,
+      "preRender": 0.24364
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 480,
+      "misc": 480,
+      "preRender": 480
+     },
+     "entities": 337.8888888888889,
+     "queue": 337.8888888888889,
+     "particles": 27.049382716049383
+    }
+   ]
+  },
+  {
+   "scene": "particleEmit@bundle",
+   "query": "weedBundle=weed.prod.bundle.esm.min.js",
+   "changed": [
+    "tests/bench/stressScenes/particleEmitStressScene.js"
+   ],
+   "a": [
+    {
+     "ms": {
+      "logic": 0.029,
+      "spatial": 0.008875,
+      "physics": 0.018323,
+      "renderer": 0.19046,
+      "misc": 0.0020938,
+      "preRender": 0.041143
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 315,
+      "misc": 480,
+      "preRender": 315
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 65536
+    },
+    {
+     "ms": {
+      "logic": 0.029188,
+      "spatial": 0.0098958,
+      "physics": 0.022115,
+      "renderer": 0.16233,
+      "misc": 0.0034375,
+      "preRender": 0.034417
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 369,
+      "misc": 480,
+      "preRender": 369
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 65536
+    },
+    {
+     "ms": {
+      "logic": 0.026865,
+      "spatial": 0.0088854,
+      "physics": 0.024115,
+      "renderer": 0.16903,
+      "misc": 0.0016458,
+      "preRender": 0.030838
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 346,
+      "misc": 480,
+      "preRender": 346
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 65536
+    }
+   ],
+   "b": [
+    {
+     "ms": {
+      "logic": 0.032927,
+      "spatial": 0.010593,
+      "physics": 0.021985,
+      "renderer": 0.1702,
+      "misc": 0.0019958,
+      "preRender": 0.038003
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 373,
+      "misc": 481,
+      "preRender": 373
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 65536
+    },
+    {
+     "ms": {
+      "logic": 0.037115,
+      "spatial": 0.0089792,
+      "physics": 0.020396,
+      "renderer": 0.16881,
+      "misc": 0.0047813,
+      "preRender": 0.035981
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 367,
+      "misc": 480,
+      "preRender": 367
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 65536
+    },
+    {
+     "ms": {
+      "logic": 0.028729,
+      "spatial": 0.0091875,
+      "physics": 0.018208,
+      "renderer": 0.18675,
+      "misc": 0.0021042,
+      "preRender": 0.045773
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 303,
+      "misc": 480,
+      "preRender": 304
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 65536
+    }
+   ]
+  },
+  {
+   "scene": "decals@bundle",
+   "query": "weedBundle=weed.prod.bundle.esm.min.js",
+   "changed": [
+    "tests/bench/stressScenes/decalStampStressScene.js",
+    "tests/bench/stressScenes/decals/decalStampDriver.js"
+   ],
+   "a": [
+    {
+     "ms": {
+      "logic": 0.12203,
+      "spatial": 0.0072083,
+      "physics": 0.017625,
+      "renderer": 0.26644,
+      "misc": 0.0018437,
+      "preRender": 0.025749
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 434,
+      "misc": 480,
+      "preRender": 434
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.11552,
+      "spatial": 0.0083125,
+      "physics": 0.020427,
+      "renderer": 0.28033,
+      "misc": 0.0026979,
+      "preRender": 0.026568
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 441,
+      "misc": 480,
+      "preRender": 440
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.12081,
+      "spatial": 0.0079375,
+      "physics": 0.0175,
+      "renderer": 0.27786,
+      "misc": 0.0027188,
+      "preRender": 0.032743
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 420,
+      "misc": 480,
+      "preRender": 421
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 0
+    }
+   ],
+   "b": [
+    {
+     "ms": {
+      "logic": 0.11171,
+      "spatial": 0.0081979,
+      "physics": 0.018292,
+      "renderer": 0.26712,
+      "misc": 0.0035625,
+      "preRender": 0.03188
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 415,
+      "misc": 480,
+      "preRender": 415
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.10631,
+      "spatial": 0.010115,
+      "physics": 0.024073,
+      "renderer": 0.27913,
+      "misc": 0.0019688,
+      "preRender": 0.033208
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 424,
+      "misc": 480,
+      "preRender": 424
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.11538,
+      "spatial": 0.0088565,
+      "physics": 0.019293,
+      "renderer": 0.26337,
+      "misc": 0.0027027,
+      "preRender": 0.032057
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 441,
+      "misc": 481,
+      "preRender": 440
+     },
+     "entities": 0,
+     "queue": 0,
+     "particles": 0
+    }
+   ]
+  },
+  {
+   "scene": "ray@bundle",
+   "query": "weedBundle=weed.prod.bundle.esm.min.js",
+   "changed": [],
+   "a": [
+    {
+     "ms": {
+      "logic": 0.9632,
+      "spatial": 0.028625,
+      "physics": 0.024573,
+      "renderer": 0.096513,
+      "misc": 0.0019479,
+      "preRender": 0.085448
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 357,
+      "misc": 480,
+      "preRender": 357
+     },
+     "entities": 1599,
+     "queue": 1599,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.96361,
+      "spatial": 0.025521,
+      "physics": 0.025969,
+      "renderer": 0.133,
+      "misc": 0.0024687,
+      "preRender": 0.092286
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 315,
+      "misc": 480,
+      "preRender": 315
+     },
+     "entities": 1599,
+     "queue": 1599,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.96291,
+      "spatial": 0.031552,
+      "physics": 0.029208,
+      "renderer": 0.13057,
+      "misc": 0.0019375,
+      "preRender": 0.094566
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 357,
+      "misc": 480,
+      "preRender": 357
+     },
+     "entities": 1599,
+     "queue": 1599,
+     "particles": 0
+    }
+   ],
+   "b": [
+    {
+     "ms": {
+      "logic": 0.98805,
+      "spatial": 0.031917,
+      "physics": 0.026677,
+      "renderer": 0.11127,
+      "misc": 0.0018125,
+      "preRender": 0.093618
+     },
+     "frames": {
+      "logic": 480,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 351,
+      "misc": 480,
+      "preRender": 351
+     },
+     "entities": 1730,
+     "queue": 1730,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.97006,
+      "spatial": 0.024698,
+      "physics": 0.02749,
+      "renderer": 0.10618,
+      "misc": 0.001875,
+      "preRender": 0.094046
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 480,
+      "physics": 480,
+      "renderer": 351,
+      "misc": 480,
+      "preRender": 351
+     },
+     "entities": 1730,
+     "queue": 1730,
+     "particles": 0
+    },
+    {
+     "ms": {
+      "logic": 0.98615,
+      "spatial": 0.026715,
+      "physics": 0.027827,
+      "renderer": 0.12874,
+      "misc": 0.0014553,
+      "preRender": 0.10527
+     },
+     "frames": {
+      "logic": 481,
+      "spatial": 481,
+      "physics": 481,
+      "renderer": 354,
+      "misc": 481,
+      "preRender": 355
+     },
+     "entities": 1730,
+     "queue": 1730,
+     "particles": 0
+    }
+   ]
+  }
+ ],
+ "throwaway": true
+}

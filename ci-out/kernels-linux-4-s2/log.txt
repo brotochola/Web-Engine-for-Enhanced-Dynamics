@@ -1,0 +1,36 @@
+0.8 min  angularSweep 5 rates, 6.6 s
+1.5 min  attachedGpu 54 rates, 38.5 s
+1.7 min  audioSlot 6 rates, 11.9 s
+2.2 min  bodyDirtyFlush 6 rates, 32.7 s
+2.3 min  clearShapes 1 rates, 2.7 s
+2.4 min  componentField 2 rates, 8.2 s
+2.5 min  computePoseSnapshot 2 rates, 4.7 s
+2.7 min  directionalSprite 27 rates, 12.6 s
+2.9 min  fl4Head 4 rates, 9.3 s
+3.1 min  gameObjectAccess 2 rates, 14.9 s
+3.1 min  gpuPackKeyedCrossCore 1 rates, 1.2 s
+9.4 min  keyboardInput 3 rates, 377.9 s
+9.5 min  layerFeed 1 rates, 2.4 s
+10.4 min  liquidFunExtract 3 rates, 54.6 s
+10.5 min  liquidFunRigidDamping 0 rates, 5.9 s
+10.5 min  mouseRead 1 rates, 1.6 s
+10.6 min  neighborAccess 3 rates, 5.4 s
+10.7 min  painterRadixWasm simd_inplace 5 rates, 7.8 s
+10.8 min  physicsImportCalls 1 rates, 2.7 s
+10.8 min  prismaticJoint 1 rates, 2.2 s
+10.9 min  replacePolygons 1 rates, 2.3 s
+10.9 min  setAnimation 2 rates, 5.1 s
+11.1 min  spatial 2 rates, 12.1 s
+11.4 min  spatialWorker 1 rates, 13.7 s
+11.7 min  spawnSoA 3 rates, 20.5 s
+11.7 min  staticFlowfieldSample 2 rates, 1.6 s
+11.8 min  tickLoop 2 rates, 4.7 s
+11.9 min  treiber 2 rates, 2.9 s
+15.0 min  waitSpinNotify 36 rates, 187.6 s
+15.0 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 1: SyntaxError: The requested module '../../src/core/bulletTickClient.js' does not provide an export named 'BULLET_TICK_S
+15.0 min  logicCapture FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/util/logicCapture.js' imported 
+15.0 min  preRenderEmitWasm FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/wasm/kernelTables.js' imported 
+15.0 min  rayLosCrowd FAILED b: exit 1: crowd: 6000 soldiers (squad radius 813 px), 3000 civilians, world 2944 px, 0 cell entries past 96; 24000 rays || as it was at a: b: exit 1:   if (Ray
+15.0 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1: SyntaxError: The requested
+15.0 min  sortPrefix FAILED b: exit 1: TypeError: Cannot read properties of undefined (reading 'sort') || as it was at a: b: exit 1: TypeError: Cannot read properties of undefined (reading
+29 of 35 comparisons ran

@@ -1,0 +1,56 @@
+{
+ "kind": "tests",
+ "suites": {
+  "node": {
+   "status": [
+    0,
+    1,
+    0,
+    0
+   ],
+   "seconds": 157.7,
+   "files": 937,
+   "tests": 5195,
+   "pass": 5188,
+   "fail": 3,
+   "skipped": 4,
+   "cancelled": 0,
+   "failed": [
+    {
+     "name": "messages that come before the host is in reach it in order, each once",
+     "where": "/home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/node/physicsWorkerEntry.test.js:89:1",
+     "error": "Expected values to be strictly deep-equal:\n    + actual - expected\n    \n    + []\n    - [\n    -   1,\n    -   2,\n    -   3,\n    -   4\n    - ]",
+     "expected": null,
+     "actual": null
+    },
+    {
+     "name": "from source, the glue is box2dWasm.js beside the script, with its query, called with the host's Module",
+     "where": "/home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/node/physicsWorkerEntry.test.js:102:1",
+     "error": "the glue called once\n    \n    0 !== 1",
+     "expected": "1",
+     "actual": "0"
+    },
+    {
+     "name": "in the single-file bundle the glue runs from a blob of its text, and the wasm comes from the gzipped bytes",
+     "where": "/home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/node/physicsWorkerEntry.test.js:117:1",
+     "error": "the glue called once, and not the file beside the script\n    \n    3 !== 1",
+     "expected": "1",
+     "actual": "3"
+    }
+   ]
+  },
+  "demos": {
+   "status": [
+    0
+   ],
+   "seconds": 5.9,
+   "files": 42,
+   "tests": 227,
+   "pass": 227,
+   "fail": 0,
+   "skipped": 0,
+   "cancelled": 0,
+   "failed": []
+  }
+ }
+}

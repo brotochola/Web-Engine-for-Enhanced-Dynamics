@@ -1,0 +1,34 @@
+{
+ "kind": "tests",
+ "suites": {
+  "node": {
+   "status": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "seconds": 209.2,
+   "files": 937,
+   "tests": 5195,
+   "pass": 5191,
+   "fail": 0,
+   "skipped": 4,
+   "cancelled": 0,
+   "failed": []
+  },
+  "demos": {
+   "status": [
+    0
+   ],
+   "seconds": 8.7,
+   "files": 42,
+   "tests": 227,
+   "pass": 227,
+   "fail": 0,
+   "skipped": 0,
+   "cancelled": 0,
+   "failed": []
+  }
+ }
+}

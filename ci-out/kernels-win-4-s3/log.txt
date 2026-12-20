@@ -1,0 +1,36 @@
+1.0 min  astar 4 rates, 33.9 s
+1.0 min  audioMetrics 2 rates, 1.7 s
+1.2 min  auditFix 12 rates, 9.5 s
+1.4 min  bodyForceCall 18 rates, 13.4 s
+1.7 min  colliderFillPack 9 rates, 12.2 s
+1.8 min  componentGetter 2 rates, 3.6 s
+1.9 min  contacts 2 rates, 6.3 s
+3.6 min  easeDispatch 15 rates, 103.2 s
+8.0 min  framePositionsCapture 48 rates, 267.2 s
+10.1 min  gpuPackKeyed 1 rates, 1.2 s
+10.9 min  liquidFunBodyCouple 0 rates, 34.2 s
+11.5 min  liquidFunOverlapSubstep 0 rates, 33.9 s
+11.5 min  liquidFunSparseStep 0 rates, 2.3 s
+11.6 min  moveExport 2 rates, 3.7 s
+12.5 min  neighborAggregates 4 rates, 52.4 s
+12.9 min  pairKeySmi 2 rates, 23.3 s
+12.9 min  publishPose 2 rates, 3.1 s
+13.5 min  ray 6 rates, 35.6 s
+13.6 min  saveEncode 4 rates, 3.6 s
+13.7 min  setter 5 rates, 7.8 s
+13.7 min  spatialPublishRecount 3 rates, 1.8 s
+13.8 min  spawnCommandRing 1 rates, 2.8 s
+14.0 min  spinLock 9 rates, 12.6 s
+14.1 min  tileMap 6 rates, 3.6 s
+14.1 min  tweenPool 2 rates, 3.5 s
+15.2 min  wallRow 6 rates, 65.1 s
+15.2 min  bulletTickWasm wasm_lean FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+17.2 min  gatherInstancedRows FAILED b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe ETIMEDOUT || as it was at a: b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe
+17.2 min  keyedPose FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+17.3 min  meshApi FAILED b: exit 0: Wrote D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\b\tests\results\mesh-api-trace\kernel.json || as it was at a: b: exit 0: Wrote D:\a\Web-Engine
+17.3 min  preRenderCollect FAILED b: exit 0:  || as it was at a: b: exit 0: 
+17.3 min  preRenderEmitWasm wasmKeyedSkip FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+17.3 min  shadowStampWasm FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+17.3 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+17.3 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+26 of 35 comparisons ran

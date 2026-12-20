@@ -1,0 +1,42 @@
+{
+ "kind": "tests",
+ "suites": {
+  "node": {
+   "status": [
+    0,
+    0,
+    1,
+    0
+   ],
+   "seconds": 156.3,
+   "files": 937,
+   "tests": 5195,
+   "pass": 5190,
+   "fail": 1,
+   "skipped": 4,
+   "cancelled": 0,
+   "failed": [
+    {
+     "name": "3 workers: no row is ever held by two, a crowd in a corner gets split between them, every row has its owner",
+     "where": "D:\\\\a\\\\Web-Engine-for-Enhanced-Dynamics\\\\Web-Engine-for-Enhanced-Dynamics\\\\tests\\\\node\\\\spatialOwnership.test.js:57:3",
+     "error": "worker 2 has rows in the crowd",
+     "expected": "true",
+     "actual": "false"
+    }
+   ]
+  },
+  "demos": {
+   "status": [
+    0
+   ],
+   "seconds": 5.9,
+   "files": 42,
+   "tests": 227,
+   "pass": 227,
+   "fail": 0,
+   "skipped": 0,
+   "cancelled": 0,
+   "failed": []
+  }
+ }
+}

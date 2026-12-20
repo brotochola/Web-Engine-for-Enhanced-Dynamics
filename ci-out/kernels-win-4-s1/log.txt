@@ -1,0 +1,36 @@
+0.7 min  accessorTables 3 rates, 2.8 s
+0.7 min  atlasPack 2 rates, 1.7 s
+0.8 min  audioPanel 2 rates, 3.9 s
+1.2 min  bodyAccelerations 1 rates, 23.4 s
+1.6 min  bodyStep 0 rates, 21.3 s
+3.1 min  collisionHooks 28 rates, 86.1 s
+3.3 min  computePack 12 rates, 11 s
+3.5 min  despawnBatch 3 rates, 10.1 s
+3.6 min  entityInstanceBoot 2 rates, 8 s
+3.7 min  fsmTick 1 rates, 5.9 s
+3.7 min  gpuPackCastersKeyed 2 rates, 3.3 s
+4.2 min  layerCollect 2 rates, 22.3 s
+4.5 min  liquidFunComputeDepth 1 rates, 19.4 s
+4.5 min  liquidFunReactive 0 rates, 1.9 s
+4.6 min  logicBlockRange 2 rates, 2 s
+4.8 min  messageRing 5 rates, 16.7 s
+4.9 min  navGrid 1 rates, 3.7 s
+5.0 min  painterRadix 3 rates, 6.7 s
+5.2 min  particleShot 6 rates, 9.6 s
+5.6 min  preRenderEmitAdobe wasm 1 rates, 27.9 s
+5.9 min  preRenderPersistWasm keyed 1 rates, 16 s
+6.1 min  querySystem 4 rates, 8.2 s
+6.2 min  rebuildOwnedRows 3 rates, 9.8 s
+6.2 min  sceneryCam 2 rates, 2 s
+6.6 min  solidSegmentsWasm shipped 1 rates, 16.4 s
+7.9 min  spatialGridMovers auto 5 rates, 77.7 s
+8.1 min  spatialRebuildWasm 1 rates, 16.9 s
+8.3 min  spawnPath 6 rates, 7.4 s
+8.4 min  spriteNameRead 20 rates, 8.9 s
+9.9 min  tickAllInterval 18 rates, 91.1 s
+10.0 min  timeScale 1 rates, 1.7 s
+10.2 min  visibilitySweepWasm 2 rates, 14.1 s
+10.2 min  childCompose FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\childLinks.js' imported from D:\a\Web-E
+10.3 min  jointUpdate FAILED b: exit 0:   still   joints 0.000   step 0.363 || as it was at a: b: exit 0:   still   joints 0.000   step 0.371
+10.3 min  shadowStamp FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+32 of 35 comparisons ran

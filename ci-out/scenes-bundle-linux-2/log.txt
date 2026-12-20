@@ -1,0 +1,12 @@
+Preparing worktree (detached HEAD c8a2a99)
+Preparing worktree (detached HEAD dfc7b2d)
+b: built 0.22.156 in 28 s
+2.1 min  bunnyMark@bundle  logic 0.35>0.59  renderer 0.86>0.51  misc 0.01>0.01  preRender 0.39>0.42
+3.8 min  predator@bundle  logic 0.42>0.63  spatial 1.42>1.68  physics 1.08>1.23  renderer 1.50>1.57  misc 0.05>0.05  preRender 1.03>1.05  lighting 0.20>0.21
+5.5 min  predatorCrowd@bundle  logic 1.49>1.69  spatial 9.16>9.67  physics 9.02>9.02  renderer 4.19>4.31  misc 0.07>0.06  preRender 5.30>5.56  lighting 1.06>1.02
+7.1 min  boids@bundle  logic 0.42>0.48  spatial 3.16>3.22  physics 2.80>2.94  renderer 0.73>0.73  misc 0.01>0.01  preRender 1.26>1.45
+8.6 min  balls@bundle  logic 0.16>0.28  spatial 0.50>0.51  physics 3.18>3.29  renderer 0.53>0.54  misc 0.01>0.01  preRender 0.40>0.46
+10.3 min  littleCity@bundle  logic 2.23>2.32  spatial 3.40>3.13  physics 3.59>3.76  renderer 1.08>1.17  misc 0.01>0.02  preRender 0.33>0.35
+11.8 min  particleEmit@bundle  logic 0.08>0.09  spatial 0.03>0.03  physics 0.07>0.06  renderer 0.37>0.38  misc 0.01>0.01  preRender 0.11>0.12
+13.4 min  decals@bundle  logic 0.12>0.13  spatial 0.02>0.03  physics 0.06>0.06  renderer 0.41>0.43  misc 0.01>0.01  preRender 0.08>0.10
+15.0 min  ray@bundle  logic 1.23>1.29  spatial 0.05>0.06  physics 0.06>0.07  renderer 0.26>0.28  misc 0.01>0.01  preRender 0.17>0.22
