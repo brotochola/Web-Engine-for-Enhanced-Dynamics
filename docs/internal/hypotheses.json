@@ -32988,6 +32988,26 @@
       ],
       "statusText": "Found 2026-12-20 by the Fable 5.2 second review of apc-child-camera: Camera._zoomFreeTowardPointer sets the view every frame of a wheel zoom (a position set), a second ease beside the drawn one. Its jump at the zoom end (D) was fixed by resuming the follow where the zoom left the view (75b37efb); the ease itself stays.",
       "next": "Two camera words for a zoom anchor (screen point); Camera.stepDrawnCamera keeps the anchor under its pixel while it eases the zoom, and moves the follow point with it; the free camera then only follows its point. cameraFreeZoom.test.js and cameraFreePan.test.js must pass unchanged."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [
+        "R-2992"
+      ],
+      "result": "",
+      "id": "N-718",
+      "kind": "bug",
+      "area": "engine",
+      "status": "kept-hygiene",
+      "title": "The debug overlay drew entities without a body from Transform's live columns, logic's newest frame, while the sprite and the camera come from the logic frame pre-render held (N-701): a selected entity's box shook around its sprite",
+      "aliases": [
+        "debug selection box shakes",
+        "debug overlay live columns",
+        "renderQueue captureFrame"
+      ],
+      "statusText": "Found 2026-12-20 by the owner in demos/apcScene with the APC selected in the debug UI.",
+      "next": ""
     }
   ],
   "records": [
@@ -60641,6 +60661,18 @@
       "title": "E-691 measured (Zen 2): collect -10 to -26 %, emit -7 to -12 %, the child walk ~3x at 1 024 x k entities; bunnyMark 65 535 preRender -9.5 %; physics, bullets, spatial, capture unaffected; fix on its own branch",
       "verdict": "note",
       "text": "Measured on the Ryzen 7 4800H (Zen 2), Node 24 / Chrome 159, 2026-12-19 (the alias lane). Columns of one structure laid back to back (schemaLayout.js laySchema, wasmMemoryMap layoutRegions, Box2D's state channels in wasm_wrapper.c, pose_publish.c pose_column, the weed pose payload, logicCapture slots, transformLayout's link region, liquidFunRender) start at the same address mod 4096 when their count is a multiple of 1024: L1 set conflicts (8-way: more than about 8 columns at one index thrash) and 4K aliasing (a load waits on an older store with the same low 12 bits).\n\nPacked vs columns skewed 64 B, 8192 entities:\n- probe, read 12 columns: 1.45x (Node) / 1.13x (Chrome); read 8 + write 4: 1.94x / 1.96x; store at i+4096 then load at i: 2.46x / 2.02x. 8 columns or fewer: no effect.\n- collect kernel (preRenderCollectWasm): wasm bunny -26 %, holes -12 %, sparse -11 %, all -5 % (5 of 5); JS -10 to -15 %. Same at 65536. No effect at 262144 (R-0585).\n- emit kernel: wasm -9 % (5 of 5).\n- child walk (childComposeMicrobench): about 3x; the SIMD walk now loads before it stores.\n- no effect: bullet tick (shipped wasm), the capture copy, Box2D step and export, pose publish and snapshot, spatial. At 65536, pose publish packed was faster (1.06 vs 1.13).\n- scene: bunnyMark 65535 vs 65551 bunnies, 3 alternated pairs, detailed stats: COLLECT_MS -14 %, EMIT_MS -7 %, preRender STEP -9.5 % (about 0.1 ms), 3 of 3. Predator (43 625) is not exposed.\n\nNext (owner 2026-12-19: on its own branch): one helper, nextColumnByte(end) = ((end + 63) & ~63) + 64 (renderQueueLayout's rule, E-113), in laySchema, layoutRegions (a line per region), Box2D's channel stride (both builds, LiquidFun gate), pose_column with its JS views, the capture slots, the link region and liquidFunRender; the benches with their own layouts too. Tests on renderQueueColumnSkew.test.js's pattern for each structure. Gate: the collect and emit kernels at 8192 and 65536, publishPose at 65536, bunnyMark at 65536 vs 65552. Bench knobs merged: bulletTickWasmMicrobench --pool, logicCaptureMicrobench --entities."
+    },
+    {
+      "id": "R-2992",
+      "date": "2026-12-20",
+      "time": "01:44",
+      "timeFrom": "recorded",
+      "title": "The debug overlay draws the logic frame Pixi shows (the queue slot names it)",
+      "verdict": "kept-hygiene",
+      "text": "**Claim:** the debug overlay drew entities without a body from Transform's live columns, logic's newest frame, while\nthe sprite and the camera come from the logic frame pre-render held (N-701): the selected APC's box in demos/apcScene\nshook around its sprite (the owner, 2026-12-20).\n\n**Change:** pre-render stamps the held frame into the free word at byte 28 of each render-queue camera slot\n(RENDER_QUEUE_CAPTURE_FRAME_OFFSET); the debug canvas reads it for the slot Pixi draws and points Transform's x, y,\nrotC, rotS, z and active at that capture slot while it draws, with the entities whose life ended since left out, then\nthe live columns back. A slot logic has rewritten (READY − frame ≥ 3) falls back to the live columns. The overlay\nholds nothing: logic rewrites the slot a vsync after Pixi's draw of it, as the pose slots it already pins.\n\n**Evidence:** debugCanvasDrawnFrame.test.js: the box's left edge at 90 (the drawn frame) with the change, at 130 (the\nlive frame) with the old debugCanvas.js; logicCapture.test.js: the queue slot names the held frame, 0 while paused.\nPre-render's cost: one Int32 store a frame.\n\n**Verdict:** kept-hygiene (a debug-only draw fix, off the hot paths).",
+      "commits": [
+        "5c66fb71"
+      ]
     }
   ],
   "leads": [
