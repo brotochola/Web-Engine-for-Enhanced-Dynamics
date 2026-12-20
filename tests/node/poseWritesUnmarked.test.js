@@ -1,0 +1,97 @@
+// E-692, the debug build's check (devChecks.js poseWritesAfterCapture): after a capture copied by the marks, an entity
+// whose live pose is not its slot's copy and that carries no mark was written into Transform's columns without a method
+// (Transform.x[i] = v): it is not drawn there. Named once per class, after its write showed on two turns of the window.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, bindCapture, captureSlotBytes, captureSources, setCaptureRanges, writeCapture,
+} from '../../src/util/logicCapture.js';
+import { poseWritesAfterCapture, setDevChecks, setDevLookups } from '../../src/core/debug/devChecks.js';
+import { resetWarnOnce } from '../../src/util/dxWarn.js';
+
+const N = 32;
+
+/** A capture of N live entities of one class without a body, its marks bound (as logicCaptureMarks.test.js's). */
+function makeWorld() {
+  const f = (N * 4 + 7) & ~7;
+  let at = 64;
+  const take = (bytes) => {
+    const b = at;
+    at += (bytes + 7) & ~7;
+    return b;
+  };
+  const cols = { x: take(f), y: take(f), rotC: take(f), rotS: take(f), z: take(f), life: take(f), active: take(N) };
+  const marks = { moved: take(N), pending: take(N) };
+  const header = take(CAPTURE_HEADER_BYTES);
+  const slots = [];
+  for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(N)));
+  const buffer = new SharedArrayBuffer(at);
+  const T = {
+    x: new Float32Array(buffer, cols.x, N),
+    y: new Float32Array(buffer, cols.y, N),
+    rotC: new Float32Array(buffer, cols.rotC, N).fill(1),
+    rotS: new Float32Array(buffer, cols.rotS, N),
+    z: new Float32Array(buffer, cols.z, N),
+    life: new Int32Array(buffer, cols.life, N),
+    active: new Uint8Array(buffer, cols.active, N).fill(1),
+    _poseMoved: new Uint8Array(buffer, marks.moved, N),
+    _posePending: new Uint8Array(buffer, marks.pending, N),
+  };
+  for (let i = 0; i < N; i++) T.x[i] = i * 10;
+  const capture = bindCapture(buffer, header, slots, N);
+  setCaptureRanges(capture, [{ startIndex: 0, endIndex: N, copyWhole: false }]);
+  const sources = captureSources(capture, T);
+  const sim = Float64Array.of(0);
+  const capture1 = () => writeCapture(capture, sources, 0, sim, null, null, 0, null, 0, 0, 0, false);
+  // Past the first ring, which copies whole.
+  for (let k = 0; k < CAPTURE_SLOTS + 1; k++) assert.equal(capture1(), true);
+  return { T, capture, capture1 };
+}
+
+/** The check run over three whole turns of its window, the warnings it gave. */
+function checkTurns(T, capture) {
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (line) => warned.push(String(line));
+  try {
+    for (let k = 0; k < 16 * 3; k++) poseWritesAfterCapture(T, capture);
+  } finally {
+    console.warn = warn;
+  }
+  return warned;
+}
+
+test('E-692: the debug check names a class that wrote a pose into Transform\'s columns, not one that used the methods', () => {
+  resetWarnOnce();
+  setDevChecks(true);
+  setDevLookups(() => 'Walker');
+  try {
+    const { T, capture, capture1 } = makeWorld();
+    // Written as the methods write it: the value, then the mark. The capture copies it; nothing to say.
+    T.x[6] = 1234.5;
+    T._poseMoved[6] = 1;
+    assert.equal(capture1(), true);
+    assert.deepEqual(checkTurns(T, capture), []);
+    // Written into the column alone: logic sees it, no capture copies it.
+    T.x[5] = 999;
+    assert.equal(capture1(), true);
+    const warned = checkTurns(T, capture);
+    assert.equal(warned.length, 1, warned.join('\n'));
+    assert.match(warned[0], /Walker wrote Transform\.x\[i\] directly/);
+    // Once per class.
+    assert.deepEqual(checkTurns(T, capture), []);
+  } finally {
+    setDevChecks(false);
+    setDevLookups(null, null, null);
+    resetWarnOnce();
+  }
+});
+
+test('E-692: with the checks off, the pose check reads nothing', () => {
+  setDevChecks(false);
+  const { T, capture, capture1 } = makeWorld();
+  T.x[5] = 999;
+  assert.equal(capture1(), true);
+  assert.deepEqual(checkTurns(T, capture), []);
+});

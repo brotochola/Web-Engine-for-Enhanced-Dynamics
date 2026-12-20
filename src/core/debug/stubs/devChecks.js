@@ -20,3 +20,4 @@ export function cellOverflow() {}
 export function neighborCapHit() {}
 export function staticsBeforeEmit() {}
 export function staticsAfterEmit() {}
+export function poseWritesAfterCapture() {}

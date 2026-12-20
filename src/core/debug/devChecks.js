@@ -12,6 +12,7 @@ import { keyDistance } from '../../util/configKeys.js';
 import { ENGINE_INSTANCE_KEYS } from '../save/instanceFields.js';
 import { ARG_DIR_X, ARG_VZ, ARG_Z, EMIT_ARGS } from '../emitArgs.js';
 import { GPU_MAX_FRAMES } from '../../util/gpuParticleLayout.js';
+import { CAPTURE_SYNC, captureSlotOf } from '../../util/logicCapture.js';
 
 let on = false;
 /** (entity index) → its class's name; gameObject.js sets it (this module cannot import it: a cycle). */
@@ -26,6 +27,10 @@ export function setDevChecks(enabled) {
   // DX-STATICSGEN: a scene booted again compares against copies of its own.
   staticsPass = 0;
   staticsMissPass.clear();
+  // E-692: and its pose window starts again.
+  poseNext = 0;
+  posePass = 0;
+  poseMissPass.clear();
 }
 
 /** True while the checks are on in this thread. */
@@ -418,6 +423,75 @@ export function staticsAfterEmit(SpriteRenderer, types, entities, rows, entityCo
   for (let k = from; k < to; k++) {
     const e = entities[k];
     if (types[k] === 0 && e >= 0 && e < stamp.length) stamp[e] = staticsPass;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// E-692: a pose written into Transform's columns by index, without the method that marks it.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The share of the entities a capture's check looks at (a window that turns: every entity each POSE_WINDOWS captures). */
+const POSE_WINDOWS = 16;
+const POSE_NAMES = ['x', 'y', 'rotC', 'rotS', 'z'];
+let poseNext = 0;
+/** Turns of the window: a class is named once its unmarked writes showed on two. */
+let posePass = 0;
+/** class name → the turn that last found it writing a pose unmarked. */
+const poseMissPass = new Map();
+
+/** The pose column whose live value is not the slot's copy for entity e, or -1. */
+function poseDiffers(Transform, slot, e) {
+  for (let c = 0; c < POSE_NAMES.length; c++) {
+    const live = Transform[POSE_NAMES[c]];
+    if (!live || e >= live.length) continue;
+    const v = live[e];
+    const was = slot[POSE_NAMES[c]][e];
+    if (v !== was && (v === v || was === was)) return c;
+  }
+  return -1;
+}
+
+/**
+ * After logic's capture published a frame (logicWorker.js _captureFrame): a window of its entities copied by marks (no
+ * body), live in it and not marked since, against the slot. One that differs was written into Transform's columns
+ * without the method that marks it (Transform.x[i] = v), so no capture copies it: it is not drawn where logic has it. A
+ * write on another thread may land between its value and its mark, so a class is named once it showed on two turns of
+ * the window.
+ * @param {object} Transform the component (its columns and _poseMoved)
+ * @param {object} capture logicCapture.js bindCapture's
+ */
+export function poseWritesAfterCapture(Transform, capture) {
+  if (!on) return;
+  const moved = Transform._poseMoved;
+  const slot = capture.slots[captureSlotOf(Atomics.load(capture.sync, CAPTURE_SYNC.READY))];
+  const n = slot.x.length;
+  if (!moved || moved.length !== n) return;
+  const from = poseNext < n ? poseNext : 0;
+  const step = Math.ceil(n / POSE_WINDOWS);
+  const to = from + step < n ? from + step : n;
+  poseNext = to < n ? to : 0;
+  if (from === 0) posePass = (posePass + 1) >>> 0 || 1;
+  const ranges = capture.ranges;
+  const whole = capture.rangeWhole;
+  let r = 0;
+  for (let e = from; e < to; e++) {
+    while (r < ranges.length && ranges[r + 1] <= e) r += 2;
+    if (r >= ranges.length) break;
+    if (whole[r >> 1] !== 0 || slot.active[e] === 0 || moved[e] !== 0) continue;
+    const c = poseDiffers(Transform, slot, e);
+    if (c < 0 || moved[e] !== 0) continue;
+    const name = classNameOf(e);
+    const seen = poseMissPass.get(name);
+    poseMissPass.set(name, posePass);
+    if (seen === undefined || seen === posePass) continue;
+    const column = POSE_NAMES[c];
+    warnOnce(
+      name,
+      'pose-written-unmarked',
+      `${name} wrote Transform.${column}[i] directly: the frame drawn copies only the poses written with Transform's ` +
+        'methods (setPosition, setX, setY, setZ, setRotation, setRotationCS, moveBy) or the entity\'s setters, so this ' +
+        'entity is not drawn where its logic has it. Write the pose with them; read it from the columns as before.',
+    );
   }
 }
 

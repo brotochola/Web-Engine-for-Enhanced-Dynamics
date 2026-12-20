@@ -122,7 +122,7 @@ import {
 import { collectInstanceFields, applyInstanceFields } from '../core/save/instanceFields.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { gpuLogicWriterSlot } from '../util/gpuParticleLayout.js';
-import { auditFields } from '../core/debug/devChecks.js';
+import { auditFields, poseWritesAfterCapture } from '../core/debug/devChecks.js';
 import { STAMP_INPUT, STAMP_LOGIC } from '../util/latencyStamp.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
 import { poseTimeOf } from '../util/poseSlots.js';
@@ -4506,8 +4506,10 @@ class LogicWorker extends AbstractWorker {
     const stamp = this._latency !== null ? Atomics.load(this._latency.i32, STAMP_LOGIC) : 0;
     // Before the copy, as livesEnded: a static entity counted is in it, one moved during it is binned on a later frame.
     const staticGen = staticSceneryGen();
-    writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded, claim, claimed, stamp,
-      staticGen, late);
+    const published = writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded,
+      claim, claimed, stamp, staticGen, late);
+    // E-692 (debug build): a pose written into Transform's columns without the method that marks it.
+    if (published) poseWritesAfterCapture(Transform, capture);
   }
 
   /** N-701: paused, pre-render draws Transform's live columns (logicCapture.js setCapturePaused; logic0 says it). */
