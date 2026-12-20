@@ -155,19 +155,18 @@ function sameFrames(want, got, frames, label) {
 
 /**
  * DX-ONEPATH step 3: pre-render packs its sprites as keyed frames (queue rows, in draw order). These tests look at
- * the painter's order and the pack spec's glow split, so the sprites and the glows (with keyed frames their queue rows
- * too) go through a writer of 15-float rows instead (the JS pack, tests/reference/gpuPackJs.mjs), x and y first.
+ * the painter's order and the pack spec's glow split, so the sprites go through a writer of 15-float rows instead (the
+ * JS pack, tests/reference/gpuPackJs.mjs), x and y first; the glows through pre-render's own writer, their queue rows
+ * in the glow region (a word each).
  */
-function rowsWriter(pre, glow = false) {
+function rowsWriter(pre) {
   return (opts) => {
     const q = pre._spritePack._packQ;
     const dst = pre._spritePack._packDst;
-    const cap = glow ? pre.gpuQueueCaps.maxGlow : pre.gpuQueueCaps.maxSprites;
+    const cap = pre.gpuQueueCaps.maxSprites;
     const ctx = makePackContext(q, opts, cap, pre._spritePack._gpuPackCtx);
     if (!ctx) return 0;
-    return glow
-      ? packInstancedRows(q, ctx, dst.glow, dst.glowU32, GPU_SPRITE_FLOATS, cap, false)
-      : packInstancedRows(q, ctx, dst.sprites, dst.spritesU32, GPU_SPRITE_FLOATS, cap, false);
+    return packInstancedRows(q, ctx, dst.sprites, dst.spritesU32, GPU_SPRITE_FLOATS, cap, false);
   };
 }
 
@@ -188,7 +187,8 @@ function countKernel(state) {
 
 /** Pre-render sorting (sortSprites 'preRender', Y-sort) on a render-queue memory, with or without its painter state. */
 async function initPreRender(pre, withPainter) {
-  const caps = gpuQueueCaps(MAX, { enabled: true }, true, true);
+  // The halos added (lightGlow 'add'): a glow region of the queue's rows, a word each.
+  const caps = gpuQueueCaps(MAX, { enabled: true }, true, true, false, MAX, true);
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(64, { pixiKeyed: true }), null, false, null,
     withPainter ? { preRender: true, pixi: false } : null);
   await initWorker(pre, {
@@ -236,7 +236,6 @@ async function preRenderRun(pre, frames) {
   const calls = countKernel(painter);
   pre._spritePack._bindGpuPackWriters();
   pre._spritePack._gpuPackSpec.writeSprites = rowsWriter(pre);
-  pre._spritePack._gpuPackSpec.writeGlow = rowsWriter(pre, true);
   let spriteOrder = null;
   let glowOrder = null;
   pre._spritePack._gpuPackSpec.afterSprites = (n, idx) => {
@@ -258,12 +257,12 @@ async function preRenderRun(pre, frames) {
     const dst = pre.gpuQueueBuffers[pre._queueBuf];
     const nS = dst.header[GPU_HDR_SPRITE] | 0;
     const nG = dst.header[GPU_HDR_GLOW] | 0;
-    // The sprites and the glows as 15-float rows (x, y first).
+    // The sprites as 15-float rows (x, y first), the glows as their queue rows.
     out.push({
       spriteXY: Float32Array.from(dst.sprites.subarray(0, nS * GPU_SPRITE_FLOATS)),
       spriteStride: GPU_SPRITE_FLOATS,
-      glowXY: Float32Array.from(dst.glow.subarray(0, nG * GPU_SPRITE_FLOATS)),
-      glowStride: GPU_SPRITE_FLOATS,
+      glowXY: Uint32Array.from(dst.glowU32.subarray(0, nG)),
+      glowStride: 0,
       spriteOrder,
       glowOrder,
     });
@@ -282,7 +281,6 @@ test('E-216: a frame without glow rows packs the same rows without the glow spli
     await initPreRender(pre, withPainter);
     pre._spritePack._bindGpuPackWriters();
     pre._spritePack._gpuPackSpec.writeSprites = rowsWriter(pre);
-    pre._spritePack._gpuPackSpec.writeGlow = rowsWriter(pre, true);
     let listed = null;
     pre._spritePack._gpuPackSpec.afterSprites = (n, idx) => {
       listed = idx !== null && idx !== undefined;

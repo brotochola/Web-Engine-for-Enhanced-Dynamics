@@ -32,7 +32,7 @@ import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
   GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
 } from '../../src/render/gpuPackClient.js';
-import { GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, POSE_BLOCKS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_GLOW_ROW_WORDS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, POSE_BLOCKS } from '../../src/render/gpuQueueLayout.js';
 import { INSTANCED_SPRITE_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { ROW_LAYER_SHIFT, poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
@@ -193,6 +193,30 @@ test('where pre-render packs (keyed), the GPU queue holds the sprite instances i
   for (const k of ['maxSprites', 'maxSun', 'maxStamp', 'maxStampLights']) assert.equal(pixi[k], pre[k], k);
   for (const k of ['maxPacked', 'maxGlow', 'maxGbuf', 'maxIndexedUpdates']) assert.equal(pixi[k], 0, k);
   assert.equal(pre.maxPacked, 1000);
+});
+
+test('N-713\'s GPU queue follower: where pre-render packs, the glow region is a word a queue row with the halos added, none with \'sorted\'', async () => {
+  const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
+  const pre = { packGpuSprites: 'preRender', sortSprites: 'preRender' };
+  const lit = { enabled: true, shadows: true, maxLights: 8, maxShadowCastingLights: 4 };
+  for (const lightGlow of ['add', 'sorted']) {
+    const scene = await quietly(() => pieceScene(asset, {}, pre, { ...lit, lightGlow }, ENTITIES));
+    const rows = scene.maxVisibleRenderables;
+    assert.ok(scene.maxSpriteInstances > 4 * rows, 'every entity a character of layers');
+    const caps = scene.gpuQueueCaps;
+    assert.equal(caps.maxPacked, scene.maxSpriteInstances, 'the sprite region by instance');
+    const L = scene.renderQueueMemory.layout;
+    const gq = createGpuQueueViews(scene.renderQueueMemory.buffer, caps, L.gpuAByte);
+    if (lightGlow === 'add') {
+      // At most every queue row a glow, listed once whatever its layers (gpuSpritePack.js _writePackedGlow).
+      assert.equal(caps.maxGlow, rows, 'a glow row a queue row');
+      assert.equal(gq.glowU32.length, rows * GPU_GLOW_ROW_WORDS, 'a word each: its queue row');
+    } else {
+      assert.equal(caps.maxGlow, 0, 'the halos are rows of the entities: no glow region');
+      assert.equal(gq.glowU32.length, 0);
+    }
+    assert.ok(L.gpuBByte - L.gpuAByte >= computeGpuQueueBufferSize(caps));
+  }
 });
 
 /** Pixi bound to the scene's render queues as its init binds them (WebGL; a statics texture that keeps nothing). */
@@ -542,4 +566,20 @@ test('lpcCrowdScene (?variety=8) at 179 000 characters fits Box2D\'s 2 GB with r
   const far = block(300000);
   assert.ok(far.plan, 'the block fits at 300 000');
   assert.equal(far.error, null);
+});
+
+test('N-713\'s GPU queue follower: lpcCrowdScene lit with pre-render\'s pack (?variety=8&lit=1&pack=preRender) loads at 179 000 characters', () => {
+  const tool = path.join(ROOT, 'tests/bench/engineBlockSizes.mjs');
+  const block = (query) => JSON.parse(execFileSync(process.execPath, [tool, '--one', query],
+    { encoding: 'utf8', maxBuffer: 1 << 26 }).trim().split('\n').pop());
+  const at = block('variety=8&lit=1&pack=preRender&characters=179000');
+  assert.equal(at.error, null);
+  // 2 134 MB of Box2D's 2 048 before: each GPU queue buffer held 15 floats an instance of glow rows (163.9 MB).
+  assert.ok(at.plan, 'the block fits');
+  const added = block('variety=8&lit=1&pack=preRender&glow=add&characters=179000');
+  const gpu = (b) => b.regions.find((r) => r.name === 'gpuA').bytes;
+  // With the halos added, a word a queue row more in each buffer (none with 'sorted').
+  const rows = added.queueRows;
+  assert.ok(gpu(added) - gpu(at) >= rows * 4 && gpu(added) - gpu(at) < rows * 4 + 4096,
+    `${gpu(added) - gpu(at)} bytes of glow rows for ${rows} queue rows`);
 });

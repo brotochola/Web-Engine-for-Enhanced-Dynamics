@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {
   GPU_SPRITE_FLOATS, GPU_CASTER_FLOATS, GPU_CASTER_LIGHT_FLOAT, GPU_QUEUE_VERSION, GPU_HDR_SPRITE, GPU_HDR_VERSION, GPU_HDR_FLAGS,
   GPU_HDR_STATIC_GEN, GPU_HDR_INDEXED_ROWS, GPU_HDR_SLOTS_GEN, GPU_HEADER_INTS, GPU_FLAG_INDEXED, GPU_POSE_FLOATS, GPU_INDEXED_SLOT_FLOATS,
-  GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, gpuQueueCaps, gpuSpriteRegionFloats, computeGpuQueueBufferSize, createGpuQueueViews,
-  writeGpuQueueHeader, clearGpuQueueHeader, makePackContext, fillQueueIndices,
+  GPU_GLOW_ROW_WORDS, GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, gpuQueueCaps, gpuSpriteRegionFloats, computeGpuQueueBufferSize,
+  createGpuQueueViews, writeGpuQueueHeader, clearGpuQueueHeader, makePackContext, fillQueueIndices,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   INDEXED_SPRITES_MAX_WEBGL, INDEXED_SPRITES_MAX_WEBGPU, indexedSpritesEnabled,
@@ -19,7 +19,7 @@ import { packInstancedRows } from '../reference/gpuPackJs.mjs';
 
 test('gpuQueue SAB views round-trip header and packed rows', () => {
   const lighting = { enabled: true, shadows: true, maxLights: 4, maxShadowCastingLights: 2, maxShadowsPerLight: 3, maxShadowsPerEntity: 1 };
-  const caps = gpuQueueCaps(8, lighting);
+  const caps = gpuQueueCaps(8, lighting, false, false, false, 8, true);
   assert.equal(caps.maxSprites, 8);
   assert.ok(caps.maxStamp >= 2);
   const sab = new ArrayBuffer(computeGpuQueueBufferSize(caps));
@@ -33,8 +33,12 @@ test('gpuQueue SAB views round-trip header and packed rows', () => {
   // LW-3 (version 10): the shadow rows left for the light slots (lightSlots.js); a buffer holds the sprites' regions alone.
   assert.equal(GPU_QUEUE_VERSION, 10);
   views.sprites[0] = 9;
-  copyPackedRows(views.sprites, views.glow, 1, GPU_SPRITE_FLOATS, 0);
-  assert.equal(views.glow[0], 9);
+  copyPackedRows(views.sprites, views.sprites, 1, GPU_SPRITE_FLOATS, 1);
+  assert.equal(views.sprites[GPU_SPRITE_FLOATS], 9);
+  // The glow region: a queue row (a word) a glow row.
+  assert.equal(views.glowU32.length, 8);
+  views.glowU32[7] = 5;
+  assert.equal(views.glowU32[7], 5);
   assert.equal(views.byteLength, sab.byteLength);
 });
 
@@ -234,8 +238,9 @@ test('rewritePackedDepth writes painter-order clip Z', () => {
 test('E-162: caps.indexedSprites makes room for an indexed frame in the sprite region; without it the layout is as it was', () => {
   const lighting = { enabled: true };
   for (const n of [1, 1000, 1024, 5000, 300000]) {
-    const plain = gpuQueueCaps(n, lighting);
-    const caps = gpuQueueCaps(n, lighting, true);
+    // The halos added, so the glow region is there to follow the sprite region.
+    const plain = gpuQueueCaps(n, lighting, false, false, false, n, true);
+    const caps = gpuQueueCaps(n, lighting, true, false, false, n, true);
     assert.equal(plain.indexedSprites, false);
     assert.equal(caps.indexedSprites, true);
     assert.equal(gpuSpriteRegionFloats(n, false), n * GPU_SPRITE_FLOATS);
@@ -276,6 +281,30 @@ test('E-678: where Pixi packs (pixiPacks), the regions only pre-render\'s pack w
     assert.equal(v[r].length, 0, r);
   }
   assert.equal(v.byteLength, GPU_HEADER_INTS * 4);
+});
+
+test('N-713\'s GPU queue follower: the glow region holds a word a queue row, where pre-render packs the halos added; none with \'sorted\'', () => {
+  const lighting = { enabled: true, shadows: true, maxLights: 4, maxShadowCastingLights: 2 };
+  // A queue of 500 rows whose piece characters expand into 8 000 instances (16 layers a row).
+  const rows = 500;
+  const instances = 8000;
+  const added = gpuQueueCaps(instances, lighting, true, true, false, rows, true);
+  assert.equal(added.maxPacked, instances, 'the sprite region by instance');
+  assert.equal(added.maxGlow, rows, 'the glow region by queue row');
+  assert.equal(GPU_GLOW_ROW_WORDS, 1);
+  const v = createGpuQueueViews(new ArrayBuffer(computeGpuQueueBufferSize(added)), added);
+  assert.equal(v.glowU32.length, rows * GPU_GLOW_ROW_WORDS);
+  assert.equal(v.glowU32.byteOffset, v.spritePose.byteOffset + gpuSpriteRegionFloats(instances, true) * 4);
+  assert.equal(v.spriteGbuf.byteOffset, v.glowU32.byteOffset + rows * 4, 'the G-buffer words right after it');
+  assert.equal(v.byteLength, computeGpuQueueBufferSize(added));
+  // The glows sorted among the entities ('sorted'), Pixi packing, or no lighting: no glow region.
+  const sorted = gpuQueueCaps(instances, lighting, true, true, false, rows, false);
+  assert.equal(sorted.maxGlow, 0);
+  assert.equal(computeGpuQueueBufferSize(added) - computeGpuQueueBufferSize(sorted), rows * 4, 'a word a queue row, no more');
+  assert.equal(gpuQueueCaps(instances, lighting, false, false, true, rows, true).maxGlow, 0);
+  assert.equal(gpuQueueCaps(instances, { enabled: false }, true, true, false, rows, true).maxGlow, 0);
+  // Without the queue's rows (a queue without pieces) they are the instances.
+  assert.equal(gpuQueueCaps(rows, lighting, true, true, false, undefined, true).maxGlow, rows);
 });
 
 test('E-162: the header carries an indexed frame\'s rows and slot pairs\' generation, and a cleared header none', () => {

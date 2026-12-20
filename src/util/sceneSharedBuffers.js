@@ -636,7 +636,10 @@ export function renderQueueMemorySpec(scene) {
     && indexedSpritesEnabled(config.renderer, maxSpriteInstances, scene.gpuLimits ?? null));
   // The GPU queue's sprites are instances (pre-render's keyed pack expands piece roots into them). E-678: only that
   // pack writes them (and the glow rows and G-buffer words): where Pixi packs, in rows of its own, the queue holds none.
-  const gpuCaps = gpuQueueCaps(maxSpriteInstances, config.lighting, indexed, keyedPack, !keyedPack);
+  // N-713's GPU queue follower: the glow rows a queue row each (a word: its row), and only for halos added.
+  const glowsAdded = (config.lighting?.lightGlow ?? LIGHTING_DEFAULTS.lightGlow) !== 'sorted';
+  const gpuCaps = gpuQueueCaps(maxSpriteInstances, config.lighting, indexed, keyedPack, !keyedPack, maxVisibleRenderables,
+    glowsAdded);
   const emit = emitBlocks(scene);
   // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config. LW-3: and the two light
   // slots the shadow rows go to, sized by the GPU queue's caps (maxSun, maxStamp, maxStampLights).

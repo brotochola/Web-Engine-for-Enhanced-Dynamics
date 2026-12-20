@@ -42,6 +42,12 @@ export const GPU_INDEXED_TEX_WORD = 6;
 // E-186: a slot is its statics row alone (a float); the depth it carried was never read (no batch draws with a depth
 // test).
 export const GPU_INDEXED_SLOT_FLOATS = 1;
+/**
+ * A glow's word in the glow region: its queue row (u32). DX-ONEPATH step 3: Pre-render pack mode's glow split lists the
+ * glow rows there in draw order (gpuSpritePack.js _writePackedGlow), which Pixi's glow batch packs keyed by queue row
+ * (keyedFrames.js uploadListedGlow); no 15-float glow row is written or read.
+ */
+export const GPU_GLOW_ROW_WORDS = 1;
 /** E-162. Statics rows a texture row holds: three RGBA32UI texels each, a texture 3 072 texels wide. */
 export const GPU_INDEXED_TEX_ROW = 1024;
 export const GPU_HEADER_INTS = 18;
@@ -237,10 +243,16 @@ function align4(n) {
  * @param {boolean} [pixiPacks] E-678: Pixi packs the sprites (preRender.packGpuSprites 'pixi', in rows of its own): the
  *   regions only pre-render's pack writes (the instances, the glow rows, the G-buffer words) hold none (maxPacked 0).
  *   The light slots' caps (maxSun, maxStamp) stay by maxSprites.
+ * @param {number} [queueRows] the render queue's rows (renderer.maxVisibleRenderables; E-678: a piece character is one
+ *   row, `maxSprites` its layers' instances): the glow region's words (default maxSprites, a queue without pieces)
+ * @param {boolean} [glowsAdded] lighting.lightGlow is 'add' (the halos in a batch of their own, which pre-render pack mode
+ *   lists into the glow region); with 'sorted' they are rows of the entities and the region holds none
  */
-export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyedPack = false, pixiPacks = false) {
+export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyedPack = false, pixiPacks = false,
+  queueRows = maxSprites, glowsAdded = false) {
   const sprites = Math.max(1, maxSprites | 0);
   const packed = pixiPacks ? 0 : sprites;
+  const rows = Math.max(1, queueRows | 0);
   const lightsOn = !!(lighting && lighting.enabled);
   const shadowOn = !!(lighting && lighting.shadows);
   const maxLights = Math.max(1, (lighting && lighting.maxLights) | 0 || 1);
@@ -260,7 +272,9 @@ export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyed
     maxSprites: sprites,
     // E-678: the instances the sprite region holds: pre-render's pack writes them, none where Pixi packs.
     maxPacked: packed,
-    maxGlow: lightsOn ? packed : 0,
+    // N-713's GPU queue follower: a word a glow row, at most the queue's rows (the glow split lists some of them, a root once
+    // whatever its layers), only where pre-render packs and the halos are added (E-678 had 15 floats an instance).
+    maxGlow: lightsOn && glowsAdded && packed > 0 ? rows : 0,
     maxSun: shadowOn ? sprites : 0,
     maxStamp: stamp,
     // DX-SHADOW3D (F7): the lights a frame's stamps can go to (stampLightIds).
@@ -279,7 +293,7 @@ export function computeGpuQueueBufferSize(caps) {
   const c = caps || gpuQueueCaps(1, null);
   let offset = GPU_HEADER_INTS * 4;
   offset += gpuSpriteRegionFloats(c.maxPacked, c.indexedSprites) * 4;
-  offset += (c.maxGlow | 0) * GPU_SPRITE_FLOATS * 4;
+  offset += (c.maxGlow | 0) * GPU_GLOW_ROW_WORDS * 4;
   // LW-3: the sun's and the stamp's rows, the stamp rows' lights and the lights' ids and fades went to the light slots
   // (lightSlots.js computeLightSlotBytes).
   offset += (c.maxGbuf | 0) * GPU_GBUF_FLOATS * 4;
@@ -332,7 +346,8 @@ export function createGpuQueueViews(sab, caps, base = 0) {
   const spriteSlots = regionF32(sab, spritePose.next, indexed ? packed * GPU_INDEXED_SLOT_FLOATS : 0);
   const spriteRowStatics = regionF32(sab, spriteSlots.next, indexed ? gpuIndexedStaticRows(packed) * GPU_INDEXED_STATIC_FLOATS : 0);
   offset += gpuSpriteRegionFloats(packed, indexed) * 4;
-  const glow = regionF32(sab, offset, (c.maxGlow | 0) * GPU_SPRITE_FLOATS);
+  // The glow rows' queue rows, a word each (GPU_GLOW_ROW_WORDS).
+  const glow = regionF32(sab, offset, (c.maxGlow | 0) * GPU_GLOW_ROW_WORDS);
   offset = glow.next;
   // LW-3: the shadow regions (sun, sunWaysFrame, sunWays, stamp, stampLightIdx, stampLightIds, stampLightFade) are a
   // light slot's (lightSlots.js createLightSlotViews), under the same names.
