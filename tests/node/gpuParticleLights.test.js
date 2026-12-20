@@ -18,6 +18,7 @@ import { RenderTexture, Texture } from '../../src/vendor/pixi.min.js';
 import { fakeRingTextures } from '../helpers/fakeRingTextures.mjs';
 import { particleShader } from '../helpers/gpuParticleShaderRun.mjs';
 import { runWgsl } from '../helpers/wgslRun.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 import { PX_S } from '../helpers/particleUnits.mjs';
 
@@ -133,30 +134,27 @@ function lamp(p, radius) {
 const LIGHT_AT = [0, 0.1, 0.5, 0.9, 1, 1.3];
 
 test('both fragment shaders: a lamp\'s falloff, ended at the radius, and nothing of the target\'s alpha', () => {
-  // GLSL (WebGL has no CPU run): its strength's expression as JS.
-  const source = PARTICLE_LIGHT_FRAGMENT.slice(PARTICLE_LIGHT_FRAGMENT.lastIndexOf(') {'));
-  const expression = /strength = (.*);/.exec(source)[1].replace(/vColor\.a/, 'alpha');
-  const strength = (p, alpha = 1) => {
-    const d2 = Math.min(p * p, 1);
-    return new Function('d2', 'end', 'alpha', `return ${expression};`)(d2, 1 - d2 * d2, alpha);
-  };
-  for (const radius of [40, 900]) {
-    for (const p of LIGHT_AT) assert.ok(Math.abs(strength(p) - lamp(p, radius)) < 1e-9, `at ${p} of ${radius} px: ${strength(p)} for ${lamp(p, radius)}`);
-  }
-  assert.equal(strength(0, 0.25), 0.25);
-  // N-699: kept pin: GLSL's write of the light, a line of main that no declaration shows.
-  assert.match(source, /\* strength, 0\.0\);/, 'the light pass\'s mark of the floor stays');
-  // WGSL, run: the pixel at p of the radius (the quad's corners are at 1 on each axis), the particle's colour by the
-  // lamp's light and its alpha, and alpha 0; none past the radius.
+  // Both, run: the pixel at p of the radius (the quad's corners are at 1 on each axis), the particle's colour by the lamp's
+  // light and its alpha, and alpha 0 (the light pass's mark of the floor stays); none past the radius. The falloff is the
+  // radius's own share, so one radius stands for all.
   const wgsl = particleLightWgsl(SHADERS.gpuParticle);
+  const runs = {
+    WGSL: (vary) => runWgsl(wgsl, 'mainFragLight', vary),
+    GLSL: (vary) => {
+      const { out, discarded } = runGlsl(PARTICLE_LIGHT_FRAGMENT, 'fragment', vary, {}, { pick: true });
+      return { discarded, out: out?.finalLight };
+    },
+  };
   const rgb = [0.5, 0.25, 1];
-  for (const [p, alpha] of [...LIGHT_AT.map((at) => [at, 1]), [0, 0.25], [0.5, 0.5]]) {
-    const pixel = runWgsl(wgsl, 'mainFragLight', { vLocal: [p * 0.6, -p * 0.8], vColor: [...rgb, alpha] });
-    assert.equal(pixel.discarded, p >= 1, `at ${p}: none past the radius`);
-    if (pixel.discarded) continue;
-    const want = lamp(p, 40) * alpha;
-    assert.ok(rgb.every((c, k) => Math.abs(pixel.out[k] - c * want) < 1e-6), `at ${p}, alpha ${alpha}: ${pixel.out} for ${want}`);
-    assert.equal(pixel.out[3], 0, 'the light pass\'s mark of the floor stays');
+  for (const [lang, run] of Object.entries(runs)) {
+    for (const [p, alpha] of [...LIGHT_AT.map((at) => [at, 1]), [0, 0.25], [0.5, 0.5]]) {
+      const pixel = run({ vLocal: [p * 0.6, -p * 0.8], vColor: [...rgb, alpha] });
+      assert.equal(pixel.discarded, p >= 1, `${lang} at ${p}: none past the radius`);
+      if (pixel.discarded) continue;
+      const want = lamp(p, 40) * alpha;
+      assert.ok(rgb.every((c, k) => Math.abs(pixel.out[k] - c * want) < 1e-6), `${lang} at ${p}, alpha ${alpha}: ${pixel.out} for ${want}`);
+      assert.equal(pixel.out[3], 0, `${lang}: the light pass's mark of the floor stays`);
+    }
   }
 });
 

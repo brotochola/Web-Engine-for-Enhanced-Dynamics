@@ -198,6 +198,7 @@ test("the renderer starts Pixi on the boot's canvas, and an 'init' that comes fi
     // The programs boot made from the config (the tilemap's, made from the fetched shaders) started linking at boot.
     const linked = linkedBeforeAssets;
     assert.ok(linked !== null, 'initialize loaded the assets');
+    // N-699: kept pin: Pixi keeps a WebGL program's name only in its text (the SHADER_NAME line GlProgram.from writes).
     assert.ok(linked.some((p) => p instanceof GlProgram && p.fragment.includes('SHADER_NAME tilemap-gid')), 'the tilemap program linked ahead');
     assert.equal(GlProgram.weedMade, null, 'the capture of programs ends with initialize');
   } finally {

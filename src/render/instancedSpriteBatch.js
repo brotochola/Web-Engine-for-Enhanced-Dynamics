@@ -120,18 +120,33 @@ export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
  * @param {number} maxItems
  * @param {object|null} keyed the batch's `keyed` option
  * @param {boolean} indexed
+ * @param {number} [queueRows=maxItems] N-704: the batch's `queueRows` option, by which its poses and updates are sized
  * @returns {number}
  */
-export function batchArenaFloats(maxItems, keyed, indexed) {
+export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems) {
   if (keyed !== null) {
+    const rows = batchQueueRows(maxItems, queueRows);
     return maxItems * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
-      + poseBlockFloats(maxItems) * POSE_BLOCKS
+      + poseBlockFloats(rows) * POSE_BLOCKS
       + Math.max(gpuIndexedStaticRows(maxItems), keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS
       + (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS
-      + Math.max(maxItems, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS + GPU_KEYED_TINT_WORDS);
+      + Math.max(rows, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS + GPU_KEYED_TINT_WORDS);
   }
   return maxItems * SPLIT_POSE_FLOATS
     + (indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0);
+}
+
+/**
+ * N-704: the queue rows a batch of `capacity` instances draws (its `queueRows` option: at most the capacity, the
+ * capacity when not given).
+ * @param {number} capacity
+ * @param {number} queueRows
+ * @returns {number}
+ */
+function batchQueueRows(capacity, queueRows) {
+  const cap = Math.max(1, capacity | 0);
+  const rows = queueRows | 0;
+  return rows > 0 && rows < cap ? rows : cap;
 }
 
 /**
@@ -160,6 +175,8 @@ export const AUX_GBUF_VDEPTH = 5;
  */
 export const AUX_GBUF_WHOLE = 6;
 const AUX_NAMES = ['face', 'gbuf', 'unshaded', 'unshadedMask', 'unshadedEdge', 'gbufVdepth', 'gbufWhole'];
+/** N-274, N-266: the passes whose programs take the colour pass's depth, made again with the depth programs. */
+const AUX_DEPTH_KINDS = [AUX_GBUF, AUX_GBUF_VDEPTH, AUX_GBUF_WHOLE, AUX_UNSHADED, AUX_UNSHADED_EDGE];
 const AUX_ENTRIES = [
   'mainFragFace', 'mainFragGbuf', 'mainFragUnshaded', 'mainFragUnshadedMask', 'mainFragUnshadedEdge', 'mainFragGbuf',
   'mainFragGbuf',
@@ -590,6 +607,9 @@ export class InstancedSpriteBatch {
    * @param {import('./repeatPrograms.js').RepeatPrograms|null} [opts.repeatPrograms=null] - N-563: the programs a split
    *   batch draws a frame with when a sprite in it repeats its texture (null: an atlas without mip levels, or rows that
    *   never repeat one)
+   * @param {number} [opts.queueRows=0] - N-704: the rows of the queue a split batch draws, when its `capacity` instances
+   *   are more (a piece character's row draws its layers): its poses (fetched by queue row) and its keyed updates (a
+   *   row's statics sent once) take these rows. 0: the capacity
    */
   constructor({
     capacity,
@@ -622,8 +642,11 @@ export class InstancedSpriteBatch {
     keyShare = null,
     heightScaleY = 0,
     repeatPrograms = null,
+    queueRows = 0,
   }) {
     this.capacity = Math.max(1, capacity | 0);
+    // N-704: the queue rows its frames draw (at most its instances), by which its poses and keyed updates are sized.
+    this.queueRows = batchQueueRows(this.capacity, queueRows);
     // DX-ONEPATH step 3: a split batch draws keyed frames alone, with the programs that read the statics (no frame in two
     // streams without keys), so it needs the statics helper.
     this.split = !!split;
@@ -711,7 +734,7 @@ export class InstancedSpriteBatch {
     // programs fetch its pose from uPoses, the queue's own pose columns (batch/keyedPoses.js: POSE_BLOCKS blocks of
     // poseBlock floats). The pose stream gathered in the painter's order it replaced (16 bytes a drawn row read at random)
     // kept WebGPU's keyed pack at 2.2 ms a call in Predator light3d against WebGL's 1.6.
-    const poseBlock = this.split ? poseBlockFloats(this.capacity) : 0;
+    const poseBlock = this.split ? poseBlockFloats(this.queueRows) : 0;
     if (this.keyed) keyedByRowNeeds(label, this._gpuPack, statics, shaders, useWebGpu, poseBlock);
     // DX-ONEPATH step 2: a follower that reads its owner's poses (keyShare.poses: the same queue, the same block), and so
     // keeps none of its own: it shares its owner's (poses, below).
@@ -776,7 +799,7 @@ export class InstancedSpriteBatch {
     // and their updates' copies; a follower's pack is its own, its statics its owner's.
     this.keyedStatics = new KeyedStatics({
       keyed: k, owner: keyOwner !== null ? keyOwner.keyedStatics : null, rows: rowStatics, capacity: this.capacity,
-      gbufOut: this._sharedGbuf, buffer: buf, helper: statics, useWebGpu, gpuPack: this._gpuPack, arena,
+      queueRows: this.queueRows, gbufOut: this._sharedGbuf, buffer: buf, helper: statics, useWebGpu, gpuPack: this._gpuPack, arena,
       copy: this._arena, counts: this.keyedCounts,
     });
     // DX-ONEPATH step 2: a follower's statics take each slot's G-buffer word from its owner's columns, never instance words
@@ -1341,9 +1364,9 @@ export class InstancedSpriteBatch {
     this._pixelDepth = { maps };
     this.pixelDepthOn = true;
     this._depthFaces = faces === true;
+    // The opaque pass of E-448 goes (N-703: its meshes, programs, rows' buffers and geometries with it).
     this.opaque.drop();
-    this.opaque.wanted = false;
-    this.opaque.on = false;
+    this.opaque.release();
     this._blendState.depthTest = true;
     this._blendState.depthMask = true;
     this._rebuildDepthPrograms();
@@ -1356,13 +1379,9 @@ export class InstancedSpriteBatch {
    */
   _rebuildDepthPrograms() {
     // N-274, N-266: the G-buffer's and the unshaded passes are made again on their next use, with the depth or without.
-    this._aux[AUX_GBUF] = { meshes: [], state: null, row: null };
-    this._aux[AUX_GBUF_VDEPTH] = { meshes: [], state: null, row: null };
-    this._aux[AUX_GBUF_WHOLE] = { meshes: [], state: null, row: null };
-    this._gbufHosts.length = 0;
-    this._aux[AUX_UNSHADED] = { meshes: [], state: null, row: null };
-    this._aux[AUX_UNSHADED_EDGE] = { meshes: [], state: null, row: null };
+    this._releaseDepthPasses();
     const r = this._resources;
+    const old = [this._rowShader, this._edgeRowShader, this._vdepthRowShader, this._markRowShader];
     this._resources = this._makeResources(r.uTexture, r.uTexLut);
     this._rowShader = this._makeRowShader(this._label);
     this.mesh.shader = this._rowShader;
@@ -1370,9 +1389,63 @@ export class InstancedSpriteBatch {
     if (this.edgeMesh === null && edgeShader !== null) this.edgeMesh = this._depthTwinMesh(edgeShader, false, 'edge');
     const vdepthShader = this.vdepthShaderFor(this.mesh.shader);
     if (this.vdepthMesh === null && vdepthShader !== null) this.vdepthMesh = this._depthTwinMesh(vdepthShader, true, 'vdepth');
+    // N-703: no vertex-depth twin now (E-500): its mesh goes with the program it drew, and one made again later is placed
+    // anew (pixiWorker._placeDepthMeshes).
+    if (this.vdepthMesh !== null && vdepthShader === null) {
+      this.vdepthMesh.destroy();
+      this.vdepthMesh = null;
+    }
     this._pointDepthTwins();
     // N-482: the floor mark on its new twin (its programs follow the faces and the frames with heights too).
     if (this.markMesh !== null) this._pointMarkTwin();
+    // N-703: the programs the new ones replaced, but one a twin's mesh still draws with (no new twin of its kind was made).
+    for (let i = 0; i < old.length; i++) {
+      const shader = old[i];
+      if (shader === null || shader === this._rowShader || shader === this._edgeRowShader || shader === this._vdepthRowShader
+        || shader === this._markRowShader || (this.edgeMesh !== null && shader === this.edgeMesh.shader)
+        || (this.markMesh !== null && shader === this.markMesh.shader)) continue;
+      shader.destroy();
+    }
+  }
+
+  /**
+   * N-703: the light's passes that take the depth (AUX_DEPTH_KINDS) let go of where the depth programs are made again: their
+   * meshes, programs and hosts, and their uniform groups out of the ones the depth terms update. Each is made again on its
+   * next use (_auxMesh, gbufMesh, unshadedPass); the face map's and the unshaded mask's stay.
+   */
+  _releaseDepthPasses() {
+    const aux = this._aux;
+    for (let i = 0; i < AUX_DEPTH_KINDS.length; i++) {
+      const kind = AUX_DEPTH_KINDS[i];
+      const pass = aux[kind];
+      for (let m = 0; m < pass.meshes.length; m++) pass.meshes[m].destroy();
+      if (pass.row !== null) pass.row.destroy();
+      aux[kind] = { meshes: [], state: null, row: null };
+    }
+    const hosts = this._gbufHosts;
+    for (let i = 0; i < hosts.length; i++) hosts[i].host.destroy();
+    hosts.length = 0;
+    // Each unshaded host's mesh went: the host goes with its stencil steps, the unshaded mask (kept) taken out first.
+    const masks = aux[AUX_UNSHADED_MASK].meshes;
+    const passes = this._unshadedPasses;
+    for (let i = 0; i < passes.length; i++) {
+      const host = passes[i].host;
+      for (let m = 0; m < masks.length; m++) if (masks[m].parent === host) host.removeChild(masks[m]);
+      host.destroy({ children: true });
+    }
+    passes.length = 0;
+    // The lists filled a call or a frame at a time let go of them too.
+    this._auxShaderList.length = 0;
+    this._gbufShaderList.length = 0;
+    this._repeatShaders.length = 0;
+    const groups = this._faceGroups;
+    let kept = 0;
+    for (let i = 0; i < groups.length; i++) {
+      let used = false;
+      for (let k = 0; k < aux.length && !used; k++) used = aux[k].row !== null && aux[k].row.resources.uniforms === groups[i];
+      if (used) groups[kept++] = groups[i];
+    }
+    groups.length = kept;
   }
 
   /**

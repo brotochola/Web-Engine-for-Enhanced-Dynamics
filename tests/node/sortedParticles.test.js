@@ -16,7 +16,7 @@ import { RenderStep } from '../../src/render/renderStep.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { GPU_FLAG } from '../../src/util/gpuParticleLayout.js';
 import { fakeRingTextures } from '../helpers/fakeRingTextures.mjs';
-import { shaderConstants } from '../helpers/packedWord.mjs';
+import { PARTICLE_OFF, particleProgramRun, particleRecipe } from '../helpers/gpuParticleProgramRun.mjs';
 import { seededRandom } from '../../src/util/utils.js';
 import { Container, DOMAdapter, RenderTexture, Sprite, Texture, TextureSource, WebWorkerAdapter } from '../../src/vendor/pixi.min.js';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
@@ -434,21 +434,14 @@ for (const webgpu of [false, true]) {
 
 /**
  * Whether a pass's vertex shader draws a particle, unshaded or not, of alpha `alpha`, with uTowardsCamera.w at `after`:
- * the conditions its text moves a particle out of clip space under, after its colour is set, evaluated.
+ * the mesh's own program run for it (gpuParticleProgramRun.mjs, WebGL's or WebGPU's), not sent off the target.
  */
 function vertexDraws(mesh, unshaded, alpha, after) {
   const program = mesh.shader.glProgram ?? mesh.shader.gpuProgram;
-  const text = typeof program.vertex === 'string' ? program.vertex : program.vertex.source;
-  const from = text.search(/vColor = vec4(?:<f32>)?\(rgb, alpha \* /);
-  const tail = text.slice(from, text.indexOf('\n}\n', from));
-  const out = /^ {2}if \((.*)\) (?:gl_Position = vec4\(2\.0, 2\.0, 2\.0, 1\.0\);|\{ out\.position = vec4<f32>\(2\.0, 2\.0, 2\.0, 1\.0\); \})/gm;
-  const conditions = [...tail.matchAll(out)].map((m) => m[1].replace(/\b(0x[0-9a-fA-F]+|\d+)u\b/g, '$1').replace(/\b(?:uniforms|out)\./g, ''));
-  assert.ok(from > 0 && conditions.every((c) => /^[\w.&|!=<>() ]+$/.test(c)), `${mesh.label}: ${conditions}`);
-  // The flags by the names the particle chunk declares (FLAG_UNSHADED).
-  const constants = shaderConstants(text);
-  const bits = unshaded ? GPU_FLAG.UNSHADED : 0;
-  const holds = (c) => new Function('bits', 'uTowardsCamera', 'vColor', ...Object.keys(constants), `return ${c};`);
-  return !conditions.some((c) => holds(c)(bits, { w: after }, { a: alpha }, ...Object.values(constants)));
+  const source = typeof program.vertex === 'string' ? program.vertex : program.vertex.source;
+  const bits = particleRecipe({ alpha, flags: unshaded ? GPU_FLAG.UNSHADED : 0 });
+  const { position } = particleProgramRun(source, bits, { uniforms: { uTowardsCamera: [0, 0, 0, after] } });
+  return position.some((v, k) => v !== PARTICLE_OFF[k]);
 }
 
 /**

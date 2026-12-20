@@ -31,19 +31,21 @@ test('pre-render reads preRender.skipCull at init: unset is automatic, true alwa
 
 test('gpu pack reuses one pack context', async () => {
   const pre = cloneWorker(await loadWorker('preRenderWorker.js', 'preRenderWorker'));
-  pre._gpuPackSpec = null;
-  pre._bindGpuPackWriters();
-  pre._packQ = { count: 3 };
-  pre._packDst = {};
+  // F11: the pack is the worker's GpuSpritePack (cloneWorker copies it, pointed at the copy).
+  const pack = pre._spritePack;
+  pack._gpuPackSpec = null;
+  pack._bindGpuPackWriters();
+  pack._packQ = { count: 3 };
+  pack._packDst = {};
   pre.gpuQueueCaps = { maxSprites: 8, maxGlow: 8 };
   const contexts = [];
-  pre._packSpritesKeyed = (q, ctx) => {
+  pack._packSpritesKeyed = (q, ctx) => {
     contexts.push(ctx);
     return ctx.scanCount;
   };
-  assert.equal(pre._writePackedSprites({}), 3);
-  assert.equal(pre._writePackedSprites({ indices: Uint32Array.of(2, 0), indexCount: 2 }), 2);
+  assert.equal(pack._writePackedSprites({}), 3);
+  assert.equal(pack._writePackedSprites({ indices: Uint32Array.of(2, 0), indexCount: 2 }), 2);
   assert.equal(contexts.length, 2);
-  assert.equal(contexts[0], pre._gpuPackCtx, 'the worker\'s own context');
+  assert.equal(contexts[0], pack._gpuPackCtx, 'the pack\'s own context');
   assert.equal(contexts[1], contexts[0], 'not one a frame');
 });

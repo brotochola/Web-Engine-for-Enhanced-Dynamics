@@ -1,9 +1,8 @@
 // DX-LATHE: the lathe casters' mesh, rows and programs (src/render/latheShadowMap.js). The vertex math runs here through its
 // JS twin (lathePoint), held to the volumes' own: a full lathe of constant radius lands where the 16-gon cylinder volume of
 // that radius and height lands (a volume vertex as meshUvFill.vert.glsl places it and volumeMapVertex / volumeLampVertex
-// land it), for the sun and for a lamp. N-699: the WGSL programs run on the CPU (tests/helpers/wgslRun.mjs), the GLSL
-// programs' lathePoint too (tests/helpers/glslAsWgsl.mjs), against lathePoint and the volumes' landings; what only a GLSL
-// main says stays a pin, marked.
+// land it), for the sun and for a lamp. N-699: the WGSL programs run on the CPU (tests/helpers/wgslRun.mjs) and the GLSL
+// ones too, mains included (tests/helpers/glslAsWgsl.mjs runGlsl), against lathePoint and the volumes' landings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -17,7 +16,7 @@ import { LATHE_PROFILE_FLOATS, LATHE_RINGS, measureLatheProfile } from '../../sr
 import { measureStandingBase } from '../../src/render/frameBase.js';
 import { PixiLampMap } from '../../src/render/pixi/lampMap.js';
 import { PixiLatheCasters } from '../../src/render/pixi/latheCasters.js';
-import { LAMP_MAP_MAX_STRETCH, lampClipZGlsl } from '../../src/render/lampShadowMap.js';
+import { LAMP_MAP_MAX_STRETCH } from '../../src/render/lampShadowMap.js';
 import { SUN_MAP_ZMAX, VOLUME_MAP_FRAGMENT, sunMapTerms, volumeShiftFromTerms } from '../../src/render/sunShadowMap.js';
 import { VOLUME_LAMP_FRAGMENT } from '../../src/render/volumeShadowMap.js';
 import {
@@ -27,9 +26,9 @@ import {
 import { spriteIndexedVertex, spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
 import { sunShadowGpuProgram } from '../../src/render/webgpu/instancedSpriteWgsl.js';
 import { CAST_KIND } from '../../src/components/shadowCaster.js';
-import { glslAsWgsl, glslFunction } from '../helpers/glslAsWgsl.mjs';
+import { glslAsWgsl, glslFunction, runGlsl } from '../helpers/glslAsWgsl.mjs';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
-import { MATRICES, f32Bits, wgslCall } from '../helpers/spriteRun.mjs';
+import { IDENTITY, MATRICES, f32Bits, wgslCall } from '../helpers/spriteRun.mjs';
 import { runWgsl, wgslEntry, wgslPart, wgslReflect, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
 import { lampLanding, lampPanoUv } from '../reference/lightMapsJs.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -265,12 +264,6 @@ test('four programs: the cards\' keyed head, the unit lathe\'s vertex, the volum
     assert.ok(glslFunction(vert, 'lathePoint'));
     assert.equal(vert.split('void main() {').length, 2);
   }
-  // N-699: kept pin: the GLSL mains do not run here (glslAsWgsl reads functions); their WGSL twins' do (below).
-  assert.ok(SUN_GLSL.includes(`(weedW.x & ${CASTER_WAY_LATHE_ALPHA}u) != 0u`) && LAMP_GLSL.includes(`(weedW.x & ${CASTER_WAY_LATHE_ALPHA}u) != 0u`));
-  // N-699: kept pin: the GLSL main, as above.
-  assert.ok(SUN_GLSL.includes(`if (sunKind != ${CASTER_WAY_LATHE}) {`));
-  // N-699: kept pin: the GLSL main, as above.
-  assert.ok(LAMP_GLSL.includes(`lampKind != ${CASTER_WAY_LATHE} || uTileWorld.z > 0.5`));
   // WebGPU: one helper of each, the unit lathe's vertex in, the cut's outputs in the struct under WebGPU's 16 locations,
   // nothing of the stub the fragments were cut from.
   for (const wgsl of [SUN_WGSL, LAMP_WGSL]) {
@@ -352,8 +345,11 @@ const OFF = [2, 2, 0, 1]; // clipOff's position
 /** The post's frame's trim (its top left and size, untrimmed px). */
 const TRIM = [2, 1, 12, 32];
 
-/** A lathe row of the post through a WGSL program's mainVert: its statics, its record (sun way, lamp way, cut), a lamp. */
-function latheRowRun(source, { lathe = true, cut = true, light = null, tileWorld = 0 } = {}) {
+/**
+ * A lathe row of the post through a program's vertex, WGSL's mainVert or a GLSL main (runGlsl: the statics and the record
+ * textures, its outputs under the WGSL's names): its statics, its record (sun way, lamp way, cut), a lamp.
+ */
+function latheRowRun(source, { lathe = true, cut = true, light = null, tileWorld = 0, z = 0 } = {}) {
   const profiles = postProfile();
   const frame = (w, h, trim = [0, 0, w, h]) => [w, h, 0, 0, 1, 1, trim[0], trim[1], trim[2], trim[3], 0, 0];
   const statics = [f32Bits(1), f32Bits(1), f32Bits(0.5), f32Bits(0.9), 0, 0, f32Bits(1), 0, 0, 0, 0, 0];
@@ -367,62 +363,85 @@ function latheRowRun(source, { lathe = true, cut = true, light = null, tileWorld
     ...MATRICES,
   };
   if (light?.lamp) resources.uLampTiles = wgslTexture(1, 2, new Float32Array([...light.lamp, ...light.rect]));
-  return (vertex) => runWgsl(source, 'mainVert', {
-    aLatheVertex: vertex, aInstXY: [300, 200], aInstSlot: 0, aInstFrame: 0, aInstShadow: [1, 0, 0, 0],
+  const inputs = {
+    aLatheVertex: [0, 0, 0], aInstXY: [300, 200], aInstSlot: 0, aInstFrame: 0, aInstShadow: [1, 0, 0, z],
     ...(light?.lamp ? { aInstLight: [0, 0, light.tile ?? 1, 0] } : {}),
-  }, resources).out;
+  };
+  if (source.includes('@vertex')) return (vertex) => runWgsl(source, 'mainVert', { ...inputs, aLatheVertex: vertex }, resources).out;
+  const glsl = {
+    ...resources, ...resources.uniforms, uProjectionMatrix: IDENTITY, uWorldTransformMatrix: IDENTITY, uTransformMatrix: IDENTITY,
+    uStatics: wgslTexture(3, 1, resources.uStatics), uCasterWays: wgslTexture(1, 1, resources.uCasterWays), uAnimClips: wgslTexture(1, 1, resources.uAnimClips),
+  };
+  return (vertex) => {
+    const { gl_Position: position, ...out } = runGlsl(source, 'vertex', { ...inputs, aLatheVertex: vertex }, glsl, { pick: true }).out;
+    return { position, ...out };
+  };
 }
 
-test('a lathe row\'s WGSL vertex lands where the 16-gon cylinder volume lands, for the sun and for a lamp', () => {
-  const { vertices } = latheMesh();
-  const vertex = (v) => Array.from(vertices.subarray(v * 3, v * 3 + 3));
-  const terms = sunMapTerms([0.3, 0.4, 0.8], new Float64Array(6));
-  const sun = latheRowRun(SUN_WGSL, { light: { sunK: [terms[0], terms[1], 0, HS] } });
-  // A lamp 80 px high, 60 px west and 30 floor px north of the post, its reach past every landing; its tile's rect.
-  const lamp = [240, 200 / G - 30, 80, 400];
-  const rect = [0, 10, 20, 64];
-  const lit = latheRowRun(LAMP_WGSL, { light: { lamp, rect } });
-  for (const j of [0, 4, 11]) {
-    const a = (2 * Math.PI * j) / LATHE_SEGMENTS;
-    const [lx, ly] = [4 * Math.cos(a), 4 * Math.sin(a)];
-    const bottom = volumeSunLanding(300, 200, lx, ly, 0, terms);
-    const roof = volumeSunLanding(300, 200, lx, ly, 40, terms);
-    for (const k of [0, 5, LATHE_RINGS - 1]) {
-      const t = k / (LATHE_RINGS - 1);
-      const out = sun(vertex(k * LATHE_SEGMENTS + j));
-      close(out.position[0], bottom[0] + t * (roof[0] - bottom[0]), 1e-3);
-      close(out.position[1], bottom[1] + t * (roof[1] - bottom[1]), 1e-3);
-      close(out.vSunZ, t * 40, 1e-3);
-      close(out.position[2], 1 - (t * 40) / SUN_MAP_ZMAX, 1e-5);
-      // A lamp: along its ray (the light maps' reference), into its tile's floor half at w, the volumes' clip z.
-      const z = t * 40;
-      const floor = [300 + lx, (200 + ly * G) / G];
-      const land = lampLanding(floor[0], floor[1], z, lamp[0], lamp[1], lamp[2], new Float64Array(2));
-      const tuv = lampPanoUv(land[0] - lamp[0], land[1] - lamp[1], lamp[3], new Float64Array(2));
-      const w = Math.max((lamp[2] - z) / lamp[2], 1 / LAMP_MAP_MAX_STRETCH);
-      const o = lit(vertex(k * LATHE_SEGMENTS + j));
-      [floor[0], floor[1], z].forEach((x, i) => close(o.vLampP[i], x, 1e-3));
-      assert.deepEqual(o.vLamp, lamp);
-      [(rect[1] + tuv[0] * rect[3]) * w, (rect[2] + tuv[1] * rect[3]) * w, (LAMP_MAP_MAX_STRETCH * w - 1) / (LAMP_MAP_MAX_STRETCH - 1), w]
-        .forEach((x, i) => close(o.position[i], x, 1e-4 * Math.max(1, Math.abs(x))));
-      [tuv[0] * w, tuv[1] * w, w].forEach((x, i) => close(o.vTileUvW[i], x, 1e-5));
+// Both languages' programs: WebGL's clip z is WebGPU's z twice, less w (its depth range -1..1 against 0..1).
+for (const [lang, SUN, LAMP] of [['WGSL', SUN_WGSL, LAMP_WGSL], ['GLSL', SUN_GLSL, LAMP_GLSL]]) {
+  const clipZ = (z, w) => (lang === 'WGSL' ? z : 2 * z - w);
+  test(`a lathe row's ${lang} vertex lands where the 16-gon cylinder volume lands, for the sun and for a lamp`, () => {
+    const { vertices } = latheMesh();
+    const vertex = (v) => Array.from(vertices.subarray(v * 3, v * 3 + 3));
+    const terms = sunMapTerms([0.3, 0.4, 0.8], new Float64Array(6));
+    const sun = latheRowRun(SUN, { light: { sunK: [terms[0], terms[1], 0, HS] } });
+    // A lamp 80 px high, 60 px west and 30 floor px north of the post, its reach past every landing; its tile's rect.
+    const lamp = [240, 200 / G - 30, 80, 400];
+    const rect = [0, 10, 20, 64];
+    const lit = latheRowRun(LAMP, { light: { lamp, rect } });
+    for (const j of [0, 4, 11]) {
+      const a = (2 * Math.PI * j) / LATHE_SEGMENTS;
+      const [lx, ly] = [4 * Math.cos(a), 4 * Math.sin(a)];
+      const bottom = volumeSunLanding(300, 200, lx, ly, 0, terms);
+      const roof = volumeSunLanding(300, 200, lx, ly, 40, terms);
+      for (const k of [0, 5, LATHE_RINGS - 1]) {
+        const t = k / (LATHE_RINGS - 1);
+        const out = sun(vertex(k * LATHE_SEGMENTS + j));
+        close(out.position[0], bottom[0] + t * (roof[0] - bottom[0]), 1e-3);
+        close(out.position[1], bottom[1] + t * (roof[1] - bottom[1]), 1e-3);
+        close(out.vSunZ, t * 40, 1e-3);
+        close(out.position[2], clipZ(1 - (t * 40) / SUN_MAP_ZMAX, 1), 1e-5);
+        // A lamp: along its ray (the light maps' reference), into its tile's floor half at w, the volumes' clip z.
+        const z = t * 40;
+        const floor = [300 + lx, (200 + ly * G) / G];
+        const land = lampLanding(floor[0], floor[1], z, lamp[0], lamp[1], lamp[2], new Float64Array(2));
+        const tuv = lampPanoUv(land[0] - lamp[0], land[1] - lamp[1], lamp[3], new Float64Array(2));
+        const w = Math.max((lamp[2] - z) / lamp[2], 1 / LAMP_MAP_MAX_STRETCH);
+        const o = lit(vertex(k * LATHE_SEGMENTS + j));
+        [floor[0], floor[1], z].forEach((x, i) => close(o.vLampP[i], x, 1e-3));
+        assert.deepEqual(o.vLamp, lamp);
+        [(rect[1] + tuv[0] * rect[3]) * w, (rect[2] + tuv[1] * rect[3]) * w, clipZ((LAMP_MAP_MAX_STRETCH * w - 1) / (LAMP_MAP_MAX_STRETCH - 1), w), w]
+          .forEach((x, i) => close(o.position[i], x, 1e-4 * Math.max(1, Math.abs(x))));
+        [tuv[0] * w, tuv[1] * w, w].forEach((x, i) => close(o.vTileUvW[i], x, 1e-5));
+      }
     }
-  }
-  // Its cut: the picture point in the frame's trim, its page; none without the record's bit.
-  const pic = new Float64Array(5);
-  lathePoint(pose(), postProfile(), LATHE_PROFILE_FLOATS, POST_W, POST_H, ...vertex(9 * LATHE_SEGMENTS + 3), TERMS, pic);
-  const cut = sun(vertex(9 * LATHE_SEGMENTS + 3));
-  close(cut.vCutQ[0], (pic[3] - TRIM[0]) / TRIM[2], 1e-5);
-  close(cut.vCutQ[1], (pic[4] - TRIM[1]) / TRIM[3], 1e-5);
-  assert.equal(cut.vCutPage, 0);
-  const uncut = latheRowRun(SUN_WGSL, { cut: false })(vertex(9 * LATHE_SEGMENTS + 3));
-  assert.deepEqual([...uncut.vCutQ, uncut.vCutPage], [0, 0, -1]);
-  // Only a lathe's rows: a row whose record says another way, a lamp off its tile or a pass over the world's tiles, off.
-  assert.deepEqual(latheRowRun(SUN_WGSL, { lathe: false })(vertex(4)).position, OFF, 'the sun: a card\'s row');
-  assert.deepEqual(latheRowRun(LAMP_WGSL, { lathe: false, light: { lamp, rect } })(vertex(4)).position, OFF, 'a lamp: a card\'s row');
-  assert.deepEqual(latheRowRun(LAMP_WGSL, { light: { lamp, rect, tile: 0 } })(vertex(4)).position, OFF, 'no lamp');
-  assert.deepEqual(latheRowRun(LAMP_WGSL, { light: { lamp, rect }, tileWorld: 1 })(vertex(4)).position, OFF, 'the world\'s tiles');
-});
+    // A lamp just over the post's top (40.5 px): the top ring's w the least, 1 / LAMP_MAP_MAX_STRETCH, its landing that far.
+    const low = [240, 200 / G - 30, 40.5, 400];
+    const top = latheRowRun(LAMP, { light: { lamp: low, rect } })(vertex((LATHE_RINGS - 1) * LATHE_SEGMENTS));
+    const least = 1 / LAMP_MAP_MAX_STRETCH;
+    const far = [low[0] + (304 - low[0]) / least, low[1] + (200 / G - low[1]) / least];
+    const farUv = lampPanoUv(far[0] - low[0], far[1] - low[1], low[3], new Float64Array(2));
+    [(rect[1] + farUv[0] * rect[3]) * least, (rect[2] + farUv[1] * rect[3]) * least, clipZ(0, least), least]
+      .forEach((x, i) => close(top.position[i], x, 1e-4 * Math.max(1, Math.abs(x))));
+    // The row's own height (its shadow terms' w) lifts every point.
+    close(latheRowRun(SUN, { light: { sunK: [terms[0], terms[1], 0, HS] }, z: 10 })(vertex(5 * LATHE_SEGMENTS)).vSunZ, sun(vertex(5 * LATHE_SEGMENTS)).vSunZ + 10, 1e-3);
+    // Its cut: the picture point in the frame's trim, its page; none without the record's bit.
+    const pic = new Float64Array(5);
+    lathePoint(pose(), postProfile(), LATHE_PROFILE_FLOATS, POST_W, POST_H, ...vertex(9 * LATHE_SEGMENTS + 3), TERMS, pic);
+    const cut = sun(vertex(9 * LATHE_SEGMENTS + 3));
+    close(cut.vCutQ[0], (pic[3] - TRIM[0]) / TRIM[2], 1e-5);
+    close(cut.vCutQ[1], (pic[4] - TRIM[1]) / TRIM[3], 1e-5);
+    assert.equal(cut.vCutPage, 0);
+    const uncut = latheRowRun(SUN, { cut: false })(vertex(9 * LATHE_SEGMENTS + 3));
+    assert.deepEqual([...uncut.vCutQ, uncut.vCutPage], [0, 0, -1]);
+    // Only a lathe's rows: a row whose record says another way, a lamp off its tile or a pass over the world's tiles, off.
+    assert.deepEqual(latheRowRun(SUN, { lathe: false })(vertex(4)).position, OFF, 'the sun: a card\'s row');
+    assert.deepEqual(latheRowRun(LAMP, { lathe: false, light: { lamp, rect } })(vertex(4)).position, OFF, 'a lamp: a card\'s row');
+    assert.deepEqual(latheRowRun(LAMP, { light: { lamp, rect, tile: 0 } })(vertex(4)).position, OFF, 'no lamp');
+    assert.deepEqual(latheRowRun(LAMP, { light: { lamp, rect }, tileWorld: 1 })(vertex(4)).position, OFF, 'the world\'s tiles');
+  });
+}
 
 test('the sun\'s WGSL lathe fragment cuts where the picture is clear, before the volumes\' texel', () => {
   // A 2 x 1 page: its west texel opaque, its east one clear.
@@ -436,20 +455,6 @@ test('the sun\'s WGSL lathe fragment cuts where the picture is clear, before the
   assert.equal(pixel([0.75, 0.5], -1).discarded, false, 'no cut');
   assert.deepEqual(pixel([0.25, 0.5], 0).out, runWgsl(SUN_WGSL, 'mainFragMap', { vCutQ: [0, 0], vCutUV: [0, 0, 1, 1], vCutPage: -1, vSunZ: 30, vSunId: 3 }, { uTexture }).out,
     'the volumes\' texel');
-});
-
-test('the GLSL lathe programs land a point as their WGSL twins do', () => {
-  // N-699: kept pin: the GLSL mains do not run here; these lines are the WGSL runs' (above) in GLSL: the lathePoint call
-  // with the cards' head's values, the sun's ray, a lamp's ray and its least w, the volumes' clip z.
-  for (const s of [SUN_GLSL, LAMP_GLSL]) {
-    assert.ok(/lathePoint\(tid, aLatheVertex, aInstXY, aInstShadow\.w, height, aInstScale, aInstAnchor, aInstSize/.test(s));
-  }
-  // N-699: kept pin: as above.
-  assert.ok(SUN_GLSL.includes('vec2 land = lp.xy - lp.z * uSunK.xy;'));
-  // N-699: kept pin: as above.
-  assert.ok(LAMP_GLSL.includes('vec2 land = lamp.xy + (lp.xy - lamp.xy) / w;') && LAMP_GLSL.includes(`room > lamp.z * ${(1 / LAMP_MAP_MAX_STRETCH).toFixed(6)}`));
-  // N-699: kept pin: as above.
-  assert.ok(LAMP_GLSL.includes(lampClipZGlsl('w')));
 });
 
 test('the WebGPU programs bind the keyed rows\' statics, the profiles at LATHE_BINDING, and a lamp\'s tiles', () => {

@@ -29,7 +29,8 @@ import { PixiFloorNormals } from '../../src/render/pixi/floorNormalPass.js';
 import { Container } from '../../src/vendor/pixi.min.js';
 import { GBUF_FLAGS, gbufWord } from '../../src/render/gbufWord.js';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
-import { runWgsl, wgslEntries, wgslEntry, wgslReflect, wgslResources, wgslStruct } from '../helpers/wgslRun.mjs';
+import { runWgsl, wgslEntries, wgslEntry, wgslReflect, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
 import { spritePixelRun } from '../helpers/spriteRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -226,26 +227,32 @@ test('the light pass\'s WebGPU program: the floor normal target at binding 10, o
 test('the face map: with floor maps, what is lit as the floor writes its cover code; without, the same shaders', () => {
   const frag = shader('faceMap.frag.glsl');
   assert.equal(faceFragmentGlsl(frag, { gbuf: true, floorCover: false }), faceFragmentGlsl(frag, { gbuf: true }));
-  // N-699: kept pin: the GLSL main does not run here (glslAsWgsl reads functions); its WGSL twin's does (below).
-  assert.doesNotMatch(faceFragmentGlsl(frag, { gbuf: true }), /FLOORCOVER|finalColor\.g = 1\.0 \/ 255\.0;/);
-  const covered = faceFragmentGlsl(frag, { gbuf: true, floorCover: true });
-  assert.equal((covered.match(/finalColor\.g = 1\.0 \/ 255\.0;/g) || []).length, 2, 'the words\' floor branch and the plain texel');
-  // N-699: kept pin: as above.
-  assert.match(faceGbufFragment(frag, { floorCover: true }), /finalColor\.g = 1\.0 \/ 255\.0;/);
   const sprite = shader('instancedSprite.wgsl');
   assert.equal(faceMapWgsl(sprite, { gbuf: true, floorCover: false }), faceMapWgsl(sprite, { gbuf: true }));
-  // WebGPU: a texel with no face (no words, or words that lie on the floor) writes the floor's cover code (green 1/255)
-  // with the floor maps, nothing without; a face's texel the same either way.
+  // A texel with no face (no words, or words that lie on the floor) writes the floor's cover code (green 1/255) with the
+  // floor maps, nothing without; a face's texel the same either way. WebGPU's face entry, and WebGL's face map fragment
+  // and the G-buffer's one pass (runGlsl, N-699).
   const engineSprite = readEngineShader('instancedSprite.wgsl');
-  const texel = (floorCover, word, oct) => spritePixelRun(faceMapWgsl(engineSprite, { gbuf: true, floorCover }), 'mainFragFace',
-    { vFaceOct: oct, vFaceZ: 2, vGbuf: [word, 0, 0, 0] }).out;
+  const engineFrag = readEngineShader('faceMap.frag.glsl');
+  const glslTexel = (program) => (floorCover, word, oct) => runGlsl(program(floorCover), 'fragment', {
+    vFaceOct: oct, vFaceZ: 2, vGbuf: [word, 0], vColor: [1, 1, 1, 1], vAtlasUV: [0, 0, 1, 1], vLocal: [0.5, 0.5], vRepeat: [0, 0, 0],
+    vPlace: [0.5, 0.5], vNormalTurn: [1, 0, 1, 1],
+  }, { uTexture: wgslTexture(1, 1, new Float32Array([1, 1, 1, 1])), uMaps: wgslTexture(4, 4, new Float32Array(64)) }, { pick: true }).out.finalColor;
+  const programs = {
+    WebGPU: (floorCover, word, oct) => spritePixelRun(faceMapWgsl(engineSprite, { gbuf: true, floorCover }), 'mainFragFace',
+      { vFaceOct: oct, vFaceZ: 2, vGbuf: [word, 0, 0, 0] }).out,
+    'WebGL face map': glslTexel((floorCover) => faceFragmentGlsl(engineFrag, { gbuf: true, floorCover })),
+    'WebGL G-buffer': glslTexel((floorCover) => faceGbufFragment(engineFrag, { floorCover })),
+  };
   const lying = 1 | (4 << 16); // a word of an entity's, its surface flat on the floor (GBUF_FLAGS 4)
-  for (const word of [0, lying, 1]) {
-    const [plain, covered] = [texel(false, word, [0, 0]), texel(true, word, [0, 0])];
-    assert.equal(plain[1], 0, `word ${word}: no cover code`);
-    assert.deepEqual(covered, [plain[0], 1 / 255, plain[2], plain[3]].map(Math.fround), `word ${word}: the cover code`);
+  for (const [name, texel] of Object.entries(programs)) {
+    for (const word of [0, lying, 1]) {
+      const [plain, covered] = [texel(false, word, [0, 0]), texel(true, word, [0, 0])];
+      assert.equal(plain[1], 0, `${name}, word ${word}: no cover code`);
+      assert.deepEqual(covered, [plain[0], 1 / 255, plain[2], plain[3]].map(Math.fround), `${name}, word ${word}: the cover code`);
+    }
+    assert.deepEqual(texel(true, 0, [0.3, 0.6]), texel(false, 0, [0.3, 0.6]), `${name}: a face`);
   }
-  assert.deepEqual(texel(true, 0, [0.3, 0.6]), texel(false, 0, [0.3, 0.6]), 'a face');
   assert.equal(shaderWithFlag('a\n// #if X\nb\n// #endif X\nc\n', 'X', false), 'a\nc\n');
 });
 

@@ -7,10 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  BindGroup, Buffer, Container, DOMAdapter, Geometry, GlProgram, GpuProgram, Shader, State, Texture, TextureSource, UniformGroup,
-  WebWorkerAdapter,
-} from '../../src/vendor/pixi.min.js';
+import { Buffer, Container, DOMAdapter, Geometry, Shader, Texture, TextureSource, WebWorkerAdapter } from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import {
@@ -20,6 +17,7 @@ import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { OPAQUE_RECT_TEXELS } from '../../src/render/opaquePass.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { assertAllDestroyed, assertNoneDestroyed, pixiObjects as walkPixiObjects } from './pixiResourceWalk.mjs';
 
 // GlProgram probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.OffscreenCanvas ??= class {
@@ -36,67 +34,8 @@ const L = 200;
 const ENTITIES = 500;
 const KEY_NONE = 0xffffffff;
 
-/**
- * The Pixi objects `root`'s fields reach (buffers, texture sources, geometries, shaders, containers), not through
- * `stops` (what the batch was given) nor another batch (an owner's).
- */
-function pixiObjects(root, stops) {
-  const found = new Set();
-  const seen = new Set(stops);
-  const stack = [root];
-  while (stack.length > 0) {
-    const o = stack.pop();
-    if (o === null || typeof o !== 'object' || seen.has(o)) continue;
-    seen.add(o);
-    if (ArrayBuffer.isView(o) || o instanceof ArrayBuffer || o instanceof SharedArrayBuffer || o instanceof WebAssembly.Memory) continue;
-    if (o !== root && o instanceof InstancedSpriteBatch) continue;
-    if (o instanceof Buffer || o instanceof TextureSource) {
-      found.add(o);
-    } else if (o instanceof Geometry) {
-      found.add(o);
-      stack.push(...o.buffers);
-    } else if (o instanceof Shader) {
-      found.add(o);
-      stack.push(...Object.values(o.resources ?? {}));
-    } else if (o instanceof Container) {
-      found.add(o);
-      stack.push(...o.children);
-      if (o.geometry) stack.push(o.geometry);
-      if (o.shader) stack.push(o.shader);
-    } else if (!('_events' in o) && !NOT_A_PART.some((C) => o instanceof C)) {
-      if (o instanceof Map || o instanceof Set) stack.push(...o.values());
-      else stack.push(...Object.values(o));
-    }
-  }
-  return found;
-}
-
-/**
- * Pixi's objects that hold no GPU resource of a batch's: states, uniform groups, programs, bind groups and every event
- * emitter not handled above (a style, a texture; walking their listeners would reach other batches' resources).
- */
-const NOT_A_PART = [State, UniformGroup, GlProgram, GpuProgram, BindGroup];
-
-/** Whether `o` (one of pixiObjects') was destroyed. */
-function destroyed(o) {
-  if (o instanceof Geometry) return o.buffers === null;
-  if (o instanceof Shader) return o._destroyed === true;
-  return o.destroyed === true;
-}
-
-function name(o) {
-  return `${o.constructor.name} ${o.label ?? o.descriptor?.label ?? ''}`.trim();
-}
-
-function assertAllDestroyed(set, what) {
-  const left = [...set].filter((o) => !destroyed(o)).map(name);
-  assert.deepEqual(left, [], `${what}: every GPU resource it made let go of`);
-}
-
-function assertNoneDestroyed(set, what) {
-  const gone = [...set].filter(destroyed).map(name);
-  assert.deepEqual(gone, [], `${what}: kept`);
-}
+/** pixiResourceWalk.mjs's walk, stopping at another batch (an owner's). */
+const pixiObjects = (root, stops) => walkPixiObjects(root, stops, InstancedSpriteBatch);
 
 /** A queue of `rows` rows in `alloc`'s memory, a sprite a row (an entity's key for the first `keyed` rows). */
 function queue(alloc, rows, keyed) {
@@ -276,6 +215,65 @@ for (const webgpu of [false, true]) {
     assertAllDestroyed(r.owner, 'the entities\' batch');
     assertAllDestroyed(r.layer, 'the layer');
     assertAllDestroyed(r.glow, 'the glows');
+  });
+
+  test(`${backend}: pixel depth turned on lets the opaque pass go whole; the next frames draw by queue row without it (N-703)`, async () => {
+    const s = await setup({ webgpu });
+    const { owner } = s;
+    const rects = { rects: new Float32Array(7 * 4).fill(0.25), area: new Float32Array(7).fill(9) };
+    owner.opaque.setFrameTexels(new Uint8Array(7), new Float32Array(7).fill(1 << 20), rects);
+    s.draw();
+    s.draw();
+    assert.ok(owner.opaque.on && owner.opaque.innerRowShader !== null, 'the opaque pass and its inner draw');
+    const pass = pixiObjects(owner.opaque, s.given);
+    assert.ok([...pass].some((o) => o instanceof Buffer) && [...pass].some((o) => o instanceof Geometry), 'its rows\' buffers');
+    const before = pixiObjects(owner, s.given);
+    assert.equal(owner.enablePixelDepth(s.maps, true), true);
+    for (let f = 0; f < 2; f++) {
+      s.draw();
+      owner.opaque.setFrameTexels(new Uint8Array(7), new Float32Array(7).fill(1 << 20), rects);
+    }
+    assertAllDestroyed(pass, 'the opaque pass');
+    const after = pixiObjects(owner, s.given);
+    assertAllDestroyed(new Set([...before].filter((o) => !after.has(o))), 'what pixel depth replaced');
+    assertNoneDestroyed(after, 'what the entities\' batch draws with now');
+    assertNoneDestroyed(new Set([...pixiObjects(s.layer, []), ...pixiObjects(s.glow, [])]), 'what its followers draw with');
+    assert.ok(!owner.opaque.on && !owner.opaque.wanted && owner.opaque.host === null, 'no pass');
+    assert.deepEqual(owner.opaque.variants(), []);
+    assert.equal(owner.mesh.shader, owner._rowShader);
+    assert.equal(owner.mesh.state, owner._blendState, 'the batch\'s own state, testing and writing the depth');
+    assert.ok(owner._blendState.depthTest && owner._blendState.depthMask);
+  });
+
+  test(`${backend}: depth programs made again let the programs, meshes and hosts they replaced go; the next frame makes the light's passes again (N-703)`, async () => {
+    const s = await setup({ webgpu, gbuf: true });
+    const { owner } = s;
+    const passes = () => [owner.gbufMesh(1, 1, s.maps, 1), owner.faceMesh(1, 1, s.maps), owner.unshadedPass(1, 1, s.maps)];
+    // Two frames, each ring slot's geometry with its passes' meshes.
+    const frames = () => {
+      for (let f = 0; f < 2; f++) {
+        s.draw();
+        assert.ok(passes().every((p) => p !== null), "the light's passes drawn");
+      }
+    };
+    frames();
+    const changes = [['faces off', () => owner.setDepthFaces(false)], ['faces on', () => owner.setDepthFaces(true)],
+      ['no frame with heights', () => owner.setHeightFrames(false)]];
+    for (const [what, change] of changes) {
+      const before = pixiObjects(owner, s.given);
+      assert.equal(change(), true, `${what}: the programs made again`);
+      frames();
+      const after = pixiObjects(owner, s.given);
+      const dropped = new Set([...before].filter((o) => !after.has(o)));
+      assert.ok([...dropped].some((o) => o instanceof Shader) && [...dropped].some((o) => o instanceof Container), `${what}: replaced`);
+      assertAllDestroyed(dropped, `${what}: what the programs made again replaced`);
+      assertNoneDestroyed(after, `${what}: what the entities' batch draws with now`);
+      assert.equal(owner.vdepthMesh?.shader ?? null, owner._vdepthRowShader, `${what}: the vertex-depth twin's mesh on its program, or none`);
+      assertNoneDestroyed(new Set([...pixiObjects(s.layer, []), ...pixiObjects(s.glow, [])]), `${what}: what its followers draw with`);
+      const groups = new Set(owner._aux.filter((a) => a.row !== null).map((a) => a.row.resources.uniforms));
+      assert.deepEqual(new Set(owner._faceGroups), groups, `${what}: the depth terms update the passes' uniform groups alone`);
+      assert.equal(owner._faceGroups.length, groups.size);
+    }
   });
 }
 

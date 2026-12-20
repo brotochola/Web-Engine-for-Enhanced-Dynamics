@@ -13,11 +13,22 @@ import { ENTITY_MARK_ENTRY } from '../../src/render/lightEdges.js';
 import { RenderStep, STENCIL_MARK, STENCIL_OFF } from '../../src/render/renderStep.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
+import { spritePixelRun } from '../helpers/spriteRun.mjs';
+import { wgslTexture } from '../helpers/wgslRun.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 
-const SOLID_GLSL = /if \(t\.a \* vColor\.a < 0\.5\) discard;/;
+// N-699: the fragments run for one pixel, [texel alpha, tint alpha] a case: the solid texels (their alpha times the tint's
+// 0.5 and up) kept, the rest discarded; an additive tint (alpha negative) discarded too.
+const CASES = [[1, 0.6], [1, 0.4], [0.8, 0.75], [0.8, 0.5], [0.3, 1], [1, -1]];
+const MARK_DISCARDS = [false, true, false, true, true, true];
+const texelOf = (a) => [a, a, a, a];
+const glslDiscards = (fragment) => CASES.map(([a, tint]) => runGlsl(fragment, 'fragment',
+  { vColor: [1, 1, 1, tint], vAtlasUV: [0, 0, 1, 1], vPlace: [0.5, 0.5], vLocal: [0.5, 0.5], vRepeat: [0, 0, 0] },
+  { uTexture: wgslTexture(1, 1, new Float32Array(texelOf(a))) }, { pick: true }).discarded);
+const wgslDiscards = (source, entry) => CASES.map(([a, tint]) => spritePixelRun(source, entry, { vColor: [1, 1, 1, tint] }, { texel: texelOf(a) }).discarded);
 const named = (s) => s.replace(/#define SHADER_NAME [^\n]*\n/, '');
 
 function glBatch(extra = {}) {
@@ -88,8 +99,8 @@ test('WebGL: the marking batch draws its mark in a host of its own, colour off, 
   const colour = batch._rowShader;
   const mark = batch._markRowShader;
   assert.equal(named(mark.glProgram.vertex), named(colour.glProgram.vertex));
-  assert.match(mark.glProgram.fragment, SOLID_GLSL);
-  assert.doesNotMatch(colour.glProgram.fragment, SOLID_GLSL);
+  assert.deepEqual(glslDiscards(mark.glProgram.fragment), MARK_DISCARDS, 'the mark: the solid texels kept');
+  assert.deepEqual(glslDiscards(colour.glProgram.fragment), CASES.map(() => false), 'the colour: every texel');
   assert.equal(batch.markShaderFor(batch._rowShader), batch._markRowShader);
   assert.equal(batch.markMesh.shader, batch._markRowShader, 'the mesh starts on the twin of the batch\'s program');
   // The colour program as a plain batch's, byte for byte.
@@ -112,7 +123,8 @@ test('WebGPU: the same, the mark an entry of its own over each colour program\'s
   const colour = batch._rowShader;
   const mark = batch._markRowShader;
   assert.equal(mark.gpuProgram.fragment.entryPoint, ENTITY_MARK_ENTRY);
-  assert.match(mark.gpuProgram.fragment.source, /if \(t\.a \* in\.vColor\.a < 0\.5\) \{ discard; \}/);
+  assert.deepEqual(wgslDiscards(mark.gpuProgram.fragment.source, ENTITY_MARK_ENTRY), MARK_DISCARDS, 'the mark: the solid texels kept');
+  assert.deepEqual(wgslDiscards(colour.gpuProgram.fragment.source, 'mainFrag'), CASES.map(() => false), 'the colour: every texel');
   assert.ok(mark.gpuProgram.vertex.source.startsWith(colour.gpuProgram.vertex.source.split('\n// N-299')[0]));
   assert.equal(colour.gpuProgram.fragment.entryPoint, 'mainFrag');
   assert.equal(colour.gpuProgram.fragment.source, plain._rowShader.gpuProgram.fragment.source);

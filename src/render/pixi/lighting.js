@@ -1178,7 +1178,14 @@ export class PixiLighting {
   createLiquidFunLightSplat(lfMax) {
     const cap = lfMax | 0;
     if (cap <= 0) return;
+    this.destroyLiquidFunLightSplat();
     this.lfLightSplat = this._createLightSplat(cap, 'lf-light-splat');
+  }
+
+  /** N-703: the LiquidFun light splat let go of (one made again, the scene's end: pixiWorker.releaseSceneResources). */
+  destroyLiquidFunLightSplat() {
+    if (this.lfLightSplat !== null) this.lfLightSplat.destroy();
+    this.lfLightSplat = null;
   }
 
   _renderLiquidFunLightingField() {

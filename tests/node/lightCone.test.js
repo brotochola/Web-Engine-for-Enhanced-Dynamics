@@ -1,11 +1,11 @@
 // DX-SPOT: cone lights. The setters store what the frame reads (cos/sin, the cosine of the half aperture, 1 / the soft
 // edge's width); on a real Pixi worker a cone light takes the first slot with a third row (its direction on the floor)
-// and uConeCount; the lighting shader's cone term (emulated here as written) is 1 inside, 0 outside, smooth between;
-// followFlip mirrors a light's offsetX and direction when its entity's flipX changes, and only then.
+// and uConeCount; the lighting shader's cone term (coneTerm below, which both light passes run on the CPU to match) is 1
+// inside, 0 outside, smooth between; followFlip mirrors a light's offsetX and direction when its entity's flipX changes,
+// and only then.
 import { bitsOfFlags } from '../../src/core/entityTypes.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
@@ -16,6 +16,8 @@ import { lightDataTextureFloatCount } from '../../src/util/utils.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { GPU_CASTER_FLOATS, GPU_CASTER_LIGHT_FLOAT } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
+import { lightPassGlslPixel, lightPassPixel } from '../helpers/lightPassRun.mjs';
+import { wgslTexture } from '../helpers/wgslRun.mjs';
 
 const N = 4;
 const MAX_LIGHTS = 4;
@@ -410,15 +412,66 @@ test('DX-CONE3D: the wedge on the floor holds the whole cone, and no more than i
   assert.equal(LightEmitter.floorCos[1], NO_CONE, 'round');
 });
 
-test('DX-CONE3D: both light passes cut the cone in 3D, the floor at the light\'s height below it', () => {
-  for (const [file, floorCall] of [
-    ['lightingBasic.frag.glsl', 'coneFactor(vec3(deltaScaled, -col.a * DISTANCE_SCALE), cone)'],
-    ['lightingBasic.wgsl', 'coneFactor(vec3<f32>(deltaScaled, -col.a * DISTANCE_SCALE), cone)'],
-  ]) {
-    const src = readFileSync(new URL(`../../src/shaders/${file}`, import.meta.url), 'utf8');
-    assert.ok(src.includes(floorCall), `${file}: the floor`);
-    assert.ok(src.includes('-toLight.xy, coneZ - col.a)'), `${file}: a pixel with a height`);
-    assert.ok(src.includes('uGroundInvScaleY > 1.0'), `${file}: no height in a flat view`);
-    assert.ok(/delta\.z \* lean/.test(src) && /1\.0 - 1e-6 - dot\(cone\.xy, cone\.xy\)/.test(src), `${file}: its axis leans`);
-  }
-});
+// N-699: both light passes, run for one pixel on the CPU (lightPassRun.mjs) with one light, no ambient and no sun: the share
+// of the light a cone leaves on the pixel, against the same light as a point light (uConeCount 0).
+const LAMP_ONLY = { uBaseAmbient: 0, uSunIntensity: 0, uTileGrid: [1000, 0, 1, 1], uTileWords: [1, 1, 0, 0], uNormalShade: [0, 0, 0, 0] };
+/** The face map's texel of a FLAT face (every light at full cosine) at height `z` px (in eighths), or the floor's (null). */
+const faceAt = (z) => (z === null ? [0, 0, 0, 0] : [254 / 255, 254 / 255, Math.floor((z * 8) / 256) / 255, ((z * 8) % 256) / 255]);
+
+/**
+ * The share of a cone light (its third row `cone`, `h` px up) on the pixel at screen (90.5, 50.5), a face `z` px up there
+ * or the floor, the floor drawn `g` times as tall as it is wide (uGroundInvScaleY): the light stands `ahead` = (dx, dy)
+ * behind the pixel's point in the pass's space (a face's y is (y + z) g); and coneTerm's for that offset (a face's height
+ * counted only when g > 1).
+ */
+function coneShare(lang, cone, { h, ahead: [dx, dy], z = null, g = 1 }) {
+  const position = [90.5, 50.5];
+  const y = z === null ? position[1] : (position[1] + z) * g;
+  const lights = {
+    uLightData: wgslTexture(1, 4, new Float32Array([position[0] - dx, y - dy, 1744 + h * h, 0, 1, 1, 1, h, ...cone, 1, -400, 0, 0])),
+    uLightTiles: wgslTexture(1, 2, new Uint32Array([1, 0, 0, 0, 1, 0, 0, 0])),
+  };
+  const run = lang === 'WGSL' ? lightPassPixel : lightPassGlslPixel;
+  const red = (cones) => run({}, {
+    position, face: faceAt(z), uniforms: { ...LAMP_ONLY, uConeCount: cones, uGroundInvScaleY: g }, resources: lights,
+  })[0];
+  const point = red(0);
+  assert.ok(point > 0.01, `${lang}: the point light reaches the pixel (${point})`);
+  return { share: red(1) / point, term: coneTerm(cone, dx, dy, (z !== null && g > 1 ? z : 0) - h) };
+}
+
+for (const lang of ['GLSL', 'WGSL']) {
+  test(`DX-CONE3D (${lang}): the light pass's cone is coneTerm in 3D: the floor below the light, a face at its height`, async () => {
+    const level = await coneRow((L) => { L.coneAngle = (44 * Math.PI) / 180; });
+    const level45 = await coneRow((L) => { L.coneAngle = (44 * Math.PI) / 180; L.direction = Math.PI / 4; });
+    const down = await coneRow((L) => { L.coneAngle = Math.PI / 3; L.tilt = Math.PI / 2; });
+    const up = await coneRow((L) => { L.coneAngle = Math.PI / 6; L.tilt = -Math.PI / 4; });
+    const soft = await coneRow((L) => { L.coneAngle = Math.PI / 3; L.coneSoftness = 0.5; });
+    const cases = [
+      // A level cone 12 px up meets the floor 29.7 px ahead; a face 80 px ahead is lit 80 tan 22 = 32.3 px over and under
+      // the light's height, and in a flat view (g 1) a picture's height is none: the face is lit as its floor point.
+      ['level, the floor 20 px ahead: under the light', level, { h: 12, ahead: [20, 0] }, 0],
+      ['level, the floor 40 px ahead', level, { h: 12, ahead: [40, 0] }, 1],
+      ['level, a face 40 px up', level, { h: 12, ahead: [80, 0], z: 40, g: 2 }, 1],
+      ['level, a face 50 px up: over the aperture', level, { h: 12, ahead: [80, 0], z: 50, g: 2 }, 0],
+      ['level, a face 50 px up in a flat view', level, { h: 12, ahead: [80, 0], z: 50, g: 1 }, 1],
+      // Straight down from 100 px up: a pool 100 tan 30 = 57.7 px round. Leaning up 45 degrees: the floor ahead is out of
+      // it, a face as far up as ahead in it.
+      ['down, the floor 55 px aside', down, { h: 100, ahead: [0, 55] }, 1],
+      ['down, the floor 60 px ahead', down, { h: 100, ahead: [60, 0] }, 0],
+      ['up, the floor 80 px ahead', up, { h: 0, ahead: [80, 0] }, 0],
+      ['up, a face 80 px up', up, { h: 0, ahead: [80, 0], z: 80, g: 2 }, 1],
+      // The soft edge (15 to 30 degrees) at 23 degrees; and a level cone's hard edge (a quarter degree) on a face, its
+      // direction 45 degrees, whose float32 cos/sin fall 3e-8 short of length 1: unguarded, that would lean the axis 2e-4
+      // radians, a fifth of the edge's width.
+      ['soft, its edge', soft, { h: 0, ahead: [40 * Math.cos(0.4), 40 * Math.sin(0.4)] }, NaN],
+      ['level at 45 degrees, on its hard edge', level45, { h: 12, ahead: [80 * level45[0], 80 * level45[1]], z: 44.125, g: 2 }, NaN],
+    ];
+    for (const [what, cone, place, want] of cases) {
+      const { share, term } = coneShare(lang, cone, place);
+      assert.ok(Math.abs(share - term) < 1e-4, `${what}: the pass's ${share} against coneTerm's ${term}`);
+      if (Number.isNaN(want)) assert.ok(term > 0.05 && term < 0.95, `${what}: inside the edge (${term})`);
+      else assert.equal(term, want, what);
+    }
+  });
+}

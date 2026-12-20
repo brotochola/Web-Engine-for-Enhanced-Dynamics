@@ -1,8 +1,9 @@
 // N-532: a camera straight down or from the side (config.camera.pitch π/2 or 0) shows no height: heightScaleY is 0, so a
 // row's lift on the screen is 0 whatever its Transform.z. The G-buffer took the row's height back from that lift, so a
 // drone 150 px up over a lamp's map or a house's shadow was lit as if it lay on the floor. Checked on real keyed batches,
-// WebGL and WebGPU: the pose block the batch uploads, read by its own G-buffer program's lines, gives each row's z under
-// any camera, moves no row on the screen under a flat one, and leaves a row on the floor exactly where it was.
+// WebGL and WebGPU: the pose block the batch uploads, run through its own G-buffer and colour programs on the CPU (N-699),
+// gives each row's z under any camera, moves no row on the screen under a flat one, and leaves a row on the floor exactly
+// where it was.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,7 +12,11 @@ import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../.
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, bindGpuPack } from '../../src/render/gpuPackClient.js';
 import { resolveFloorScaleY, resolveHeightScaleY } from '../../src/util/cameraView.js';
+import { GBUF_FLAGS_SHIFT, SPRITE_NORMALS } from '../../src/render/gbufWord.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
+import { spriteGlslVertexRun, spritePixelRun, spriteRowVertexRun } from '../helpers/spriteRun.mjs';
+import { wgslTexture } from '../helpers/wgslRun.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
@@ -19,7 +24,7 @@ globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 const Z = [0, 150, 0.125, 900, 0, -20];
 const N = Z.length;
 
-/** A keyed batch with the G-buffer under `camera`, one frame of rows at the heights Z uploaded: its pose block and sources. */
+/** A keyed batch with the G-buffer under `camera`, one frame of rows at the heights Z uploaded: its pose block and programs. */
 async function drawn(useWebGpu, camera) {
   const memory = new WebAssembly.Memory({ initial: 128, maximum: 4096, shared: true });
   let top = 64;
@@ -75,59 +80,68 @@ async function drawn(useWebGpu, camera) {
   });
   batch.commitGbufFromStatics(n);
   const gbuf = batch.gbufMesh(resolveHeightScaleY(camera), resolveFloorScaleY(camera), new TextureSource({ width: 1, height: 1 }));
-  const sources = (shader) => (useWebGpu
-    ? [shader.gpuProgram.vertex.source, shader.gpuProgram.fragment.source]
-    : [shader.glProgram.vertex, shader.glProgram.fragment]);
-  const [gbufVertex, gbufFragment] = sources((gbuf.shader ? gbuf : gbuf.children[0]).shader);
+  const poses = new Float32Array(batch.poses._rows);
+  // The same rows on the floor: the pose block's last column, the lift (spriteIndexed.js: x, y, rotC, rotS, lift), zero.
+  const floor = poses.slice();
+  floor.fill(0, (4 * poses.length) / 5);
   return {
-    poses: batch.poses._rows, faceSpaceX: Math.fround(resolveHeightScaleY(camera)), gbufVertex, gbufFragment,
-    colourVertex: sources(batch._rowShader)[0],
+    webgpu: useWebGpu, poses, floor, floorY: undefined, faceSpaceX: Math.fround(resolveHeightScaleY(camera)),
+    gbuf: (gbuf.shader ? gbuf : gbuf.children[0]).shader, colour: batch._rowShader,
   };
 }
 
-/** A scalar expression of either language as a JS function of `names`. */
-const js = (expression, names) => new Function(...names, 'poses', 'weedPr', `
-  const max = Math.max;
-  const select = (no, yes, when) => (when ? yes : no);
-  const weedPose = (at) => poses[at];
-  return ${expression.replace(/uniforms\.|in\./g, '').replace(/(\w+)\.(\w)\b/g, (m, a, b) => (/^\d/.test(a) ? m : `${a}_${b}`))
-    .replace(/uPoses/g, 'poses').replace(/\b(\d+)u\b/g, '$1')};`);
+/** A program's uniform values as the batch set them (its uniform groups': uFaceSpace, uTileWorld). */
+const valuesOf = (shader) => Object.assign({}, ...Object.values(shader.groups).flatMap((g) => Object.values(g.resources))
+  .filter((r) => r?.uniforms).map((r) => r.uniforms));
 
-/** The one match of `re` in `source`, its groups. */
-function one(source, re, what) {
-  const found = [...source.matchAll(new RegExp(re, 'g'))];
-  assert.equal(found.length, 1, what);
-  return found[0].slice(1);
+/** The pose block as a WebGL program reads it (spriteIndexed.js weedPose: a float's bits a channel, 1024 texels a row). */
+function poseTexture(poses) {
+  const words = new Uint32Array(Math.ceil(poses.length / 4096) * 4096);
+  words.set(new Uint32Array(poses.buffer, poses.byteOffset, poses.length));
+  return wgslTexture(1024, words.length / 4096, words);
 }
 
-/** What the programs make of row r: the height the G-buffer raises it by, how far the colour pass draws it up the screen. */
+/** `shader`'s vertex for the top-left corner of queue row `row`, its place, facing and lift from `poses`: its outputs. */
+function vertex(d, shader, poses, row) {
+  const given = { row, uniforms: valuesOf(shader), inputs: { aInstGbuf: [0, 0, 0] } };
+  return d.webgpu
+    ? spriteRowVertexRun(shader.gpuProgram.vertex.source, {}, { ...given, resources: { uPoses: poses } })
+    : spriteGlslVertexRun(shader.glProgram.vertex, {}, { ...given, resources: { uPoses: poseTexture(poses) } });
+}
+
+/** The colour pass's top-left corner of row r on the screen (its y). */
+function screenY(d, poses, r) {
+  const out = vertex(d, d.colour, poses, r);
+  return (out.gl_Position ?? out.position)[1];
+}
+
+/**
+ * What the programs make of row r: the height the G-buffer raises it by, how far the colour pass draws it up the screen
+ * (from where it draws the rows on the floor, every one at the same place and facing).
+ */
 function readRow(d, r) {
-  // E-203: a program's lift is weedLift, a queue row's set from its pose (a decoration row's 0).
-  const liftOf = (source) => one(source, /weedLift = ((?:weedPose|uPoses)\[?\(?weedPr \+ \d+u?[\])]);\n/, 'the row\'s lift')[0];
-  const [lift] = one(d.gbufVertex, /vRenderLift = vec2(?:<f32>)?\(0\.0, (.*)\);\n/, 'the row\'s z in the G-buffer');
-  const [raise] = one(d.colourVertex, /world\.y - (.*), 1\.0\);\n/, 'the colour pass\'s raise');
-  return {
-    z: js(lift.split('weedLift').join(liftOf(d.gbufVertex)), ['uFaceSpace_x'])(d.faceSpaceX, d.poses, r),
-    up: js(raise.split('weedLift').join(liftOf(d.colourVertex)), [])(d.poses, r),
-  };
+  d.floorY ??= screenY(d, d.floor, 0);
+  return { z: vertex(d, d.gbuf, d.poses, r).vRenderLift[1], up: d.floorY - screenY(d, d.poses, r) };
 }
 
-/** The G-buffer's texel of a sprite without maps that stands (its surface), `rise` screen px over its foot: its height or, lit as the floor, null. */
+// Entity 1's words: normals 'map', the surface standing (no GBUF_FLAGS.FLOOR).
+const STANDING = 1 + (SPRITE_NORMALS.MAP << GBUF_FLAGS_SHIFT);
+
+/**
+ * The G-buffer's texel of a sprite without maps that stands (its surface), `rise` screen px over its foot: its height (in
+ * eighths of a px, as faceMap.frag.glsl's faceTexel keeps it) or, lit as the floor (an empty texel), null.
+ */
 function cardHeight(d, r, rise) {
-  const frag = d.gbufFragment;
-  const at = frag.search(/if \(\(flags & 4u\) == 0u && [^\n]*\{\n/);
-  assert.ok(at > 0, 'the card\'s test');
-  const block = frag.slice(at, frag.indexOf('    }\n', frag.indexOf('faceTexel', at)));
-  const [test_] = one(block, /if \((\(flags & 4u\) == 0u.*)\) \{\n/, 'its condition');
-  const names = ['flags', 'uFaceSpace_x', 'vRenderLift_y', 'vFootY', 'vWorld_y', 'rise'];
-  const args = [1, d.faceSpaceX, readRow(d, r).z, rise, 0];
-  if (!js(test_, names)(...args, 0)) return null;
-  // GLSL's faceTexel adds the row's z itself; in WGSL each call adds it, the rise in a variable of its own.
-  const gl = block.match(/faceTexel\(vec2\(254\.0 \/ 255\.0\), (.*), false\);/);
-  if (gl) return js(gl[1], names)(...args, 0) + args[2];
-  const own = block.match(/let rise = (.*);\n/);
-  const [, height] = block.match(/faceTexel\(vec2<f32>\(254\.0 \/ 255\.0\), (.*), false\);/);
-  return js(height, names)(...args, own ? js(own[1], names)(...args, 0) : 0);
+  const v = vertex(d, d.gbuf, d.poses, r);
+  const vary = { ...Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith('v'))), vGbuf: [STANDING, 0], vFootY: rise, vWorld: [v.vWorld[0], 0] };
+  const maps = wgslTexture(4, 4, new Float32Array(64));
+  const values = valuesOf(d.gbuf);
+  const { fragment } = d.webgpu ? d.gbuf.gpuProgram : d.gbuf.glProgram;
+  const texel = d.webgpu
+    ? spritePixelRun(fragment.source, fragment.entryPoint, vary, { uniforms: values, resources: { uMaps: maps } }).out.face
+    : runGlsl(fragment, 'fragment', vary, { ...values, uTexture: wgslTexture(1, 1, new Float32Array([1, 1, 1, 1])), uMaps: maps }, { pick: true }).out.finalColor;
+  if (texel.every((c) => c === 0)) return null;
+  return ((Math.round(texel[2] * 255) * 256 + Math.round(texel[3] * 255)) & 32767) / 8;
 }
 
 for (const useWebGpu of [false, true]) {
@@ -142,8 +156,8 @@ for (const useWebGpu of [false, true]) {
         assert.ok(Math.abs(z - Z[r]) <= 1e-4 * Math.abs(Z[r]), `${what}: the G-buffer's z is ${z}`);
         // No height shows: a vertex's place, an f32 of hundreds of px, does not move.
         if (flat) assert.equal(Math.fround(321.5 - up), 321.5, `${what}: not drawn up the screen`);
-        else assert.equal(up, Math.fround(Z[r] * d.faceSpaceX), `${what}: drawn up the screen`);
-        if (Z[r] === 0) assert.ok(Object.is(up, 0) && Object.is(z, 0), `${what}: a row on the floor is as it was`);
+        else assert.ok(Math.abs(up - Z[r] * d.faceSpaceX) <= 1e-6 * Math.abs(Z[r] * d.faceSpaceX), `${what}: drawn up the screen ${up}`);
+        if (Z[r] === 0) assert.ok(up === 0 && Object.is(z, 0), `${what}: a row on the floor is as it was`);
       }
     }
   });
@@ -154,8 +168,10 @@ for (const useWebGpu of [false, true]) {
     assert.equal(cardHeight(flat, 1, 30), 150, 'in the air: at its z, all of it (no height shows)');
     assert.equal(cardHeight(flat, 5, 30), null, 'under the floor: lit as the floor');
     const oblique = await drawn(useWebGpu, { pitch: 0.82 });
+    // Its rise over its foot and its z, in eighths of a px.
     const rise = 30 / oblique.faceSpaceX;
-    assert.ok(Math.abs(cardHeight(oblique, 0, 30) - rise) < 1e-3, 'an oblique camera: its rise over its foot');
-    assert.ok(Math.abs(cardHeight(oblique, 1, 30) - rise - 150) < 1e-2, 'and its z');
+    assert.equal(cardHeight(oblique, 0, 30), Math.floor(rise * 8) / 8, 'an oblique camera: its rise over its foot');
+    assert.equal(cardHeight(oblique, 1, 30), Math.floor((rise + 150) * 8) / 8, 'and its z');
+    assert.equal(cardHeight(oblique, 5, 30), Math.floor((rise - 20) * 8) / 8, 'and a z under the floor');
   });
 }

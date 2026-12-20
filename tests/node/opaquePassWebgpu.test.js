@@ -12,22 +12,36 @@ import { bindGpuPack } from '../../src/render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { FRAME_SOFT } from '../../src/render/frameBase.js';
 import {
-  OPAQUE_FRAME_MASK, OPAQUE_INNER_DEPTH16_PAST, opaqueFragmentWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
+  OPAQUE_FRAME_MASK, OPAQUE_INNER_DEPTH16_PAST, OPAQUE_RECTS_BINDING, opaqueFragmentWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
 } from '../../src/render/opaquePass.js';
 import { POSES_BINDING, spriteIndexedWgsl, spriteRowsWgsl } from '../../src/render/spriteIndexed.js';
 import { instancedSpriteIndexedGpuProgram, instancedSpriteOpaqueGpuProgram } from '../../src/render/webgpu/instancedSpriteWgsl.js';
 import { pixelSnapWgsl } from '../../src/render/pixelSnap.js';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { f32Bits, spritePixelRun, spriteRowVertexRun, spriteVertexRun, staticsRow } from '../helpers/spriteRun.mjs';
+import { wgslEntry, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
 
 const wgsl = readEngineShader('instancedSprite.wgsl');
 const SHADERS = { sprite: wgsl };
 
-/** The vertex entry's inputs, `name: type` by location or builtin. */
+/** The vertex entry's inputs, `name: type` by location or builtin (N-699: the module's reflection, not its text). */
 function vertexInputs(source) {
-  const at = source.indexOf('fn mainVert(');
-  const params = source.slice(at, source.indexOf(') -> VertexOut {', at));
-  return [...params.matchAll(/@(location\(\d+\)|builtin\(\w+\)) (\w+): ([\w<>]+),/g)].map((m) => `${m[1]} ${m[2]}: ${m[3]}`);
+  return Object.entries(wgslEntry(source, 'mainVert').inputs)
+    .map(([name, { at, type }]) => `${typeof at === 'number' ? `location(${at})` : `builtin(${at})`} ${name}: ${type}`);
 }
+
+// N-699: the programs run on the CPU (spriteRun.mjs) instead of matching their lines. A corner (1, 1) of the 10 x 20 frame
+// drawn by queue row 7, its pose turned a quarter at (300, 200) lifted 4: (-20, 10) from its place, 4 up.
+const TURNED = { aQuad: [1, 1], aInstXY: [300, 200], aInstRotCS: [0, 1] };
+const TURNED_AT = [280, 206];
+/** A decoration copy (decorationCopy.js) whose slot `slot` stands at (x, y), unturned, unswayed, unfaded. */
+function decoCopy(slot, x, y) {
+  const words = new Uint32Array((slot + 2) * 2 * 4);
+  words[2] = f32Bits(1);
+  words.set([x, y, 1, 0].map(f32Bits), (slot + 1) * 2 * 4);
+  return words;
+}
+const near = (a, b, what, eps = 1e-4) => assert.ok(a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < eps), `${what}: ${a} against ${b}`);
 
 /** The WGSL's declared bindings as Pixi reads them (wgslLayoutDeclares.test.js). */
 function declared(source) {
@@ -38,24 +52,43 @@ function declared(source) {
 
 test('the opaque WGSL: the blend entry discarding every alpha but 1', () => {
   const frag = opaqueFragmentWgsl(wgsl);
-  assert.match(frag, /let a = select\(t\.a \* ia, 0\.0, in\.vColor\.a < 0\.0\);\n {2}if \(a < 1\.0\) \{ discard; \}\n {2}return vec4<f32>\(t\.rgb \* in\.vColor\.rgb \* ia, a\);/);
+  const pixel = (source, entry, texel, tint = [1, 1, 1, 1]) => spritePixelRun(source, entry, { vColor: tint }, { texel });
+  // Alpha 1 (the texel's times the tint's): the blend entry's colour; any less, or an additive frame's (a negative tint
+  // alpha), discarded where the blend entry draws it.
+  const solid = pixel(frag, 'mainFrag', [0.6, 0.3, 0.1, 1], [1, 0.5, 0.25, 1]);
+  assert.deepEqual(solid, pixel(wgsl, 'mainFrag', [0.6, 0.3, 0.1, 1], [1, 0.5, 0.25, 1]));
+  assert.deepEqual(solid, { out: [0.6, 0.15, 0.025, 1].map(Math.fround), discarded: false });
+  for (const [texel, tint] of [[[0.6, 0.3, 0.1, 0.999], undefined], [[0, 0, 0, 0], undefined], [[0.6, 0.3, 0.1, 1], [1, 1, 1, 0.5]],
+    [[0.6, 0.3, 0.1, 1], [1, 1, 1, -1]]]) {
+    assert.equal(pixel(frag, 'mainFrag', texel, tint).discarded, true, `${texel} tinted ${tint}: discarded`);
+    assert.equal(pixel(wgsl, 'mainFrag', texel, tint).discarded, false);
+  }
+  // N-699: kept pin: the blend entry with the one line added, nothing else (the runs above show what that line does).
   assert.equal(frag.replace('  if (a < 1.0) { discard; }\n', ''), wgsl);
-  // The additive entry is not the pass's: one mark, in mainFrag.
-  assert.equal(frag.split('discard').length, 2);
+  // The additive entry is not the pass's: it draws what it drew, half alpha and all.
+  const half = [0.3, 0.15, 0.05, 0.5];
+  assert.deepEqual(pixel(frag, 'mainFragAdd', half), pixel(wgsl, 'mainFragAdd', half));
+  assert.equal(pixel(frag, 'mainFragAdd', half).discarded, false);
 });
 
 test('a keyed frame: the painter\'s depth of each draw slot, and the rows\' program reading the slot\'s key first', () => {
   const indexed = spriteIndexedWgsl(wgsl);
-  assert.match(indexed, /let aInstDepth = 0\.0;/);
+  assert.equal(spriteVertexRun(indexed, { aQuad: [1, 1] }).position[2], 0, 'the indexed program: depth 0');
   const own = opaqueKeyedDepthWgsl(indexed, false);
-  assert.match(own, /let aInstDepth = 1\.0 - \(f32\(weedInstance\) \+ 1\.0\) \* uniforms\.uOpDepth;/);
-  assert.ok(vertexInputs(own).includes('builtin(instance_index) weedInstance: u32'));
-  assert.match(own, /struct TileUniforms \{\n {2}uTileWorld: vec4<f32>,\n[^}]*uOpDepth: f32,\n\}/);
+  // 1 - (slot + 1) / denom: its own draw slot the instance.
+  const ownDepth = (instance) => spriteVertexRun(own, { aQuad: [1, 1], weedInstance: instance }, { uniforms: { uOpDepth: 1 / 64 } }).position[2];
+  assert.equal(ownDepth(5), Math.fround(1 - 6 / 64));
+  assert.equal(ownDepth(0), Math.fround(1 - 1 / 64));
+  assert.deepEqual(wgslEntry(own, 'mainVert').inputs.weedInstance, { at: 'instance_index', type: 'u32' });
+  const tile = wgslStruct(own, 'TileUniforms');
+  assert.deepEqual([tile.uTileWorld.offset, tile.uOpDepth.type], [0, 'f32'], 'the tile world first, then the step');
   const twin = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(indexed, true), { poseBlock: 4096 });
-  assert.match(twin, /let aInstDepth = 1\.0 - \(aInstPainter \+ 1\.0\) \* uniforms\.uOpDepth;/);
-  // The slot's key and pose come first, then the statics by the key as the indexed program reads them.
-  const lets = twin.indexOf('let weedOpSlot = u32(aInstPainter + 0.5);');
-  assert.ok(lets > 0 && lets < twin.indexOf('let weedRow = u32(aInstSlot + 0.5) * 3u;'));
+  // The twin at the slot it carries (9 here); the slot's statics row (its key, 1) and its row's pose from the slot's
+  // streams, the statics read as the indexed program reads them.
+  const statics = [...staticsRow({}), ...staticsRow({ tint: 0xff336699, aInstScale: [2, 1] })];
+  const t = spriteRowVertexRun(twin, { aQuad: [1, 1] }, { slot: 9, key: 1, statics, uniforms: { uOpDepth: 1 / 64 } });
+  near(t.position, [120, 70, 1 - 10 / 64, 1], 'the twin');
+  near(t.vColor, [0x33 / 255, 0x66 / 255, 0x99 / 255, 1], 'its key\'s tint');
   assert.equal(instancedSpriteOpaqueGpuProgram({ from: (o) => o }, opaqueFragmentWgsl(twin), 'e569').fragment.entryPoint, 'mainFrag');
   // The row stream's block size is the queue's pose columns': none, no program.
   assert.throws(() => opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(indexed, true), { poseBlock: 0 }), /block size/);
@@ -69,14 +102,19 @@ test('E-567: a keyed frame drawn by queue row on WebGPU: the rows\' program read
   assert.deepEqual(vertexInputs(own), [
     'location(0) aQuad: vec2<f32>', 'builtin(instance_index) weedInstance: u32', 'location(1) aInstRow: u32', 'location(2) aInstSlot: f32',
   ]);
-  // DX-GPUANIM phase 6: the row word is row | layer << 24; the pose terms are vars a piece layer sets again.
-  assert.match(own, /let weedPr = aInstRow & 0xffffffu;\n[^]*?if \(\(aInstRow >> 24u\) == 255u\) \{\n {4}let weedDp = weedDecoPose\(weedPr\);\n[^]*?\} else \{\n {4}aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);\n {4}aInstRotCS = vec2<f32>\(uPoses\[weedPr \+ 8192u\], uPoses\[weedPr \+ 12288u\]\);\n {4}weedLift = uPoses\[weedPr \+ 16384u\];\n {2}\}\n[^]*?let weedRow = u32\(aInstSlot \+ 0\.5\) \* 3u;/);
+  // DX-GPUANIM phase 6: the row word is row | layer << 24 (a layer of a plain row is not read). A row's pose is the
+  // columns' at it, a block apart; a decoration row's (layer 255) its slot's in the decorations' copy.
+  const byRow = (source, opts) => spriteRowVertexRun(source, TURNED, { poseBlock: block, lift: 4, ...opts });
+  near(byRow(own, { word: (7 | (3 << 24)) >>> 0 }).position.slice(0, 2), TURNED_AT, 'own: its row\'s pose');
+  const deco = { word: (0xff000000 | 2) >>> 0, resources: { uDecoCopy: decoCopy(2, 30, 40) } };
+  near(byRow(own, deco).position.slice(0, 2), [40, 60], 'own: a decoration row');
   assert.deepEqual([declared(own).get('uStatics'), declared(own).get('uPoses')], ['2:4', `2:${POSES_BINDING}`]);
   // The opaque pass's: the draw slot in; the slot's key, then its row from the row stream, then the pose at that row.
   const twin = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(indexed, true), { poseBlock: block });
   assert.deepEqual(vertexInputs(twin), ['location(0) aQuad: vec2<f32>', 'location(1) aInstPainter: f32']);
-  assert.match(twin, /let aInstSlot = uOpSlots\[weedOpSlot\];\n {2}let weedOpWord = uOpPoses\[weedOpSlot\];\n {2}let weedPr = weedOpWord & 0xffffffu;\n[^]*?if \(\(weedOpWord >> 24u\) == 255u\) \{[^]*?aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);/);
-  assert.match(twin, /var<storage, read> uOpPoses: array<u32>;/);
+  near(byRow(twin, { slot: 9, word: (7 | (3 << 24)) >>> 0 }).position.slice(0, 2), TURNED_AT, 'the twin: its slot\'s row\'s pose');
+  near(byRow(twin, { slot: 9, ...deco }).position.slice(0, 2), [40, 60], 'the twin: a decoration row');
+  assert.deepEqual(wgslResources(twin).uOpPoses, { at: '2:5', type: 'array<u32>', access: 'read' });
   const at = declared(twin);
   assert.deepEqual([at.get('uStatics'), at.get('uOpPoses'), at.get('uOpSlots'), at.get('uPoses')], ['2:4', '2:5', '2:6', `2:${POSES_BINDING}`]);
   const GpuProgram = { from: (o) => o };
@@ -189,8 +227,10 @@ test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, i
   assert.ok(batch.keyed && batch.opaque.on && batch.opaque.rowShader !== null);
   // The batch's by-row program at the painter's depth of its draw slot; the rows' at the slot each carries, both reading the
   // pose buffer, the statics and the uniforms.
-  assert.match(batch._rowShader.gpuProgram.vertex.source, /aInstDepth = 1\.0 - \(f32\(weedInstance\) \+ 1\.0\) \* uniforms\.uOpDepth;/);
-  assert.match(batch.opaque.rowShader.gpuProgram.vertex.source, /let weedPr = weedOpWord & 0xffffffu;/);
+  const rowRun = (shader, opts) => spriteRowVertexRun(shader.gpuProgram.vertex.source, TURNED,
+    { poseBlock: batch.poses.block, lift: 4, uniforms: { uOpDepth: 1 / 64 }, ...opts }).position;
+  near(rowRun(batch._rowShader, { slot: 5 }), [...TURNED_AT, 1 - 6 / 64, 1], 'the batch\'s by-row program');
+  near(rowRun(batch.opaque.rowShader, { slot: 9, word: (7 | (3 << 24)) >>> 0 }), [...TURNED_AT, 1 - 10 / 64, 1], 'the rows\' program');
   assert.equal(batch._rowShader.resources.uPoses, batch.poses.source);
   assert.equal(batch.opaque.rowShader.resources.uPoses, batch.poses.source);
   assert.equal(batch.opaque.rowShader.resources.uStatics, batch._rowShader.resources.uStatics);
@@ -251,8 +291,10 @@ test('E-576: with frames\' solid rectangles, a WebGPU batch draws the inner prog
   {
     const { q, batch } = await setup({ keyed: true });
     assert.ok(batch.opaque.innerRowShader !== null);
-    assert.match(batch.opaque.innerRowShader.gpuProgram.vertex.source, /uOpRects/);
-    assert.ok(!batch.opaque.innerRowShader.gpuProgram.fragment.source.includes('discard'));
+    assert.deepEqual(wgslResources(batch.opaque.innerRowShader.gpuProgram.vertex.source).uOpRects,
+      { at: `2:${OPAQUE_RECTS_BINDING}`, type: 'array<vec4<f32>>', access: 'read' });
+    const blend = batch.opaque.innerRowShader.gpuProgram.fragment;
+    assert.equal(spritePixelRun(blend.source, blend.entryPoint, {}, { texel: [0.3, 0.15, 0.05, 0.5] }).discarded, false, 'no discard');
     const texels = new Uint8Array(FRAMES);
     texels[3] = FRAME_SOFT;
     const rects = new Float32Array(FRAMES * 4);
@@ -317,8 +359,14 @@ test('a WebGPU batch draws the inner program where frames have solid rectangles,
 });
 
 test('E-578: the batch\'s inner draw takes its helper\'s depth past the row\'s (a depth16unorm canvas\'s, or 24 bits\')', async () => {
+  // The inner corner of frame 0 (its whole frame solid) drawn by slot 9: the row's depth, then the step past.
+  const innerDepth = (b) => spriteRowVertexRun(b.opaque.innerRowShader.gpuProgram.vertex.source, { aQuad: [1, 1] }, {
+    slot: 9, poseBlock: b.poses.block, uniforms: { uOpDepth: 1 / 64 },
+    resources: { uOpRects: new Float32Array([0, 0, 1, 1]), uTexture: wgslTexture(10, 20, new Float32Array(800)) },
+  }).position[2];
+  const row = Math.fround(1 - 10 / 64);
   const { batch } = await setup({ keyed: true, extra: { opaquePass: { maxStorageBytes: 1 << 30, depthPast: OPAQUE_INNER_DEPTH16_PAST } } });
-  assert.match(batch.opaque.innerRowShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 2\.28885328e-5;/);
+  assert.equal(innerDepth(batch), Math.fround(row + Math.fround(2.28885328e-5)), 'a depth16unorm canvas\'s step and a half');
   const { batch: plain } = await setup({ keyed: true });
-  assert.match(plain.opaque.innerRowShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 1\.19209290e-7;/);
+  assert.equal(innerDepth(plain), Math.fround(row + Math.fround(1.19209290e-7)), 'two 24-bit steps');
 });

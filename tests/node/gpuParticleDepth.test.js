@@ -2,8 +2,8 @@
 // sprites' place mark they test (placeMark.js) and the finished picture of a look layer (placedPicture.js), on the engine's
 // real shader sources in both languages, and their formulas as numbers.
 // N-699: the WGSL forms run on the CPU (wgslRun.mjs: a particle's mainVert over its recipe, a pass's fragment for a pixel)
-// against the sprites' depth (renderMathJs.mjs pixelDepthValue); WebGL has no CPU run, so the GLSL forms' interfaces are
-// reflected (glslDeclarations.mjs), and their lines that no interface shows are pinned.
+// against the sprites' depth (renderMathJs.mjs pixelDepthValue), and the GLSL forms' mains too (glslAsWgsl.mjs runGlsl);
+// their interfaces are reflected (glslDeclarations.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -17,49 +17,18 @@ import { NO_ZONE, entityZones, placeMarkVertex, placeMarkWgsl } from '../../src/
 import { spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl } from '../../src/render/spriteIndexed.js';
 import { orderSortKey, spriteYSortKey, zSortBand } from '../../src/util/sortIndexByKey.js';
 import { DECORATION_Y_SORT_SCALE } from '../../src/util/configDefaults.js';
-import { GPU_FLAG, GPU_FRAME_MS, GPU_RECIPE, GPU_RECIPE_WORDS } from '../../src/util/gpuParticleLayout.js';
+import { GPU_FLAG } from '../../src/util/gpuParticleLayout.js';
 import { pixelDepthValue } from '../reference/renderMathJs.mjs';
 import { runWgsl, wgslEntries, wgslEntry, wgslReflect, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
-import { MATRICES, frameTable, spriteVertexRun } from '../helpers/spriteRun.mjs';
+import { spriteVertexRun } from '../helpers/spriteRun.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
+import { PARTICLE_OFF, particleProgramRun, particleRecipe } from '../helpers/gpuParticleProgramRun.mjs';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
-const count = (text, part) => text.split(part).length - 1;
 const PASS = GPU_PARTICLE_PASS;
 
-// ---- N-699: a particle's run (gpuParticle.wgsl and the passes' modules made from it) ----
-
-/** A number's half float bits (exact for the few values used here: whole numbers and halves). */
-function half(value) {
-  if (value === 0) return 0;
-  const size = Math.abs(value);
-  const exponent = Math.floor(Math.log2(size));
-  return (((exponent + 15) << 10) + Math.round((size / 2 ** exponent - 1) * 1024)) | (value < 0 ? 0x8000 : 0);
-}
-/** A half float range's word of one value: its low end, no span. */
-const ENDLESS = 0x7c00;
-
-/**
- * One call's recipe (gpuParticleLayout.js GPU_RECIPE) of one particle: born at 0 and endless, at (x, y), moving `vy` px a
- * frame down, of alpha `alpha` and scale 1, no frame drawn. `height`: heighted, `height` px up with `gravity` (0 floats it
- * there; a particle at 0 with gravity lies on the floor from its birth). `flags`: more of GPU_FLAG.
- */
-function recipe({ x = 100, y = 300, vy = 0, alpha = 1, height = null, gravity = 0.5, flags = 0 } = {}) {
-  const bits = new Uint32Array(GPU_RECIPE_WORDS);
-  const floats = new Float32Array(bits.buffer);
-  floats[GPU_RECIPE.X_F] = x;
-  floats[GPU_RECIPE.Y_F] = y;
-  bits[GPU_RECIPE.LIFE] = ENDLESS;
-  bits[GPU_RECIPE.TURN] = half(vy);
-  bits[GPU_RECIPE.ALPHA] = half(alpha);
-  bits[GPU_RECIPE.SCALE_X] = half(1);
-  bits[GPU_RECIPE.EASES] = ((height === null ? 0 : GPU_FLAG.HEIGHTED) | flags) >>> 0;
-  if (height !== null) {
-    bits[GPU_RECIPE.Z] = half(height);
-    floats[GPU_RECIPE.GRAVITY_F] = gravity;
-  }
-  return bits;
-}
+// ---- N-699: a particle's run (gpuParticle.wgsl and gpuParticle.vert.glsl, and the passes' programs made from them) ----
 
 /** The view's terms (pixelDepthTerms) of a 720 px view whose top is at 0, a camera of heightScaleY 1. */
 const TERMS = pixelDepthTerms(new Float32Array(4), 1, 1, 0, 720);
@@ -69,29 +38,10 @@ const placeOf = (y) => Math.min(Math.max((y * TERMS[0] - TERMS[2]) * TERMS[3], 0
 const particleDepth = (y, band) => pixelDepthValue(band, placeOf(y) + 1 / (PIXEL_DEPTH_FLOOR_STEPS - 1), PIXEL_DEPTH_PAINTER_STEPS - 1, true);
 const close = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
 /** Where a particle goes that a program does not draw: off the target. */
-const OFF_TARGET = [2, 2, 2, 1];
-/** Ten frames after its birth. */
-const NOW = 10 * GPU_FRAME_MS;
-
-/**
- * mainVert of a particle module for the one particle of `bits` (recipe()) at corner `aQuad`, `now` ms on the ring's
- * epoch, the layer in zIndex `band`, a camera of heightScaleY `heightScale`; `uniforms` more of the module's own (those
- * it declares), `frame` a 10 x 20 frame for its picture (frameTable), `alpha` the layer's (the mesh's group alpha).
- * @returns {Record<string, number|number[]>} its outputs by name
- */
-function particleRun(module, bits, { aQuad = [0.5, 0.5], now = NOW, band = 2, heightScale = 0, uniforms = {}, frame = false, alpha = 1 } = {}) {
-  const members = wgslStruct(module, 'GpuParticleUniforms');
-  const own = Object.fromEntries(Object.entries({ uDepth: TERMS, ...uniforms }).filter(([name]) => name in members));
-  const resources = {
-    ...MATRICES,
-    localUniforms: { ...MATRICES.localUniforms, uColor: [1, 1, 1, alpha] },
-    uniforms: { uGpuParticles: [now, 0, heightScale, band], ...own },
-    uWords: new Uint32Array([0]),
-    uRecipes: bits,
-  };
-  if (frame) resources.uTexLut = frameTable(10, 20);
-  return runWgsl(module, 'mainVert', { aQuad, instance: 0 }, resources).out;
-}
+const OFF_TARGET = PARTICLE_OFF;
+const recipe = particleRecipe;
+/** particleProgramRun (WGSL or GLSL) over this view's terms (uDepth, for the programs that declare it). */
+const particleRun = (program, bits, options = {}) => particleProgramRun(program, bits, { ...options, uniforms: { uDepth: Array.from(TERMS), ...options.uniforms } });
 
 /** A pass's fragment `entry` for a pixel of a white texel of `texelAlpha`, the particle's colour `color`; `vary` more varyings. */
 function particlePixel(module, entry, { color = [1, 1, 1, 1], texelAlpha = 1, vary = {} } = {}) {
@@ -151,6 +101,7 @@ test('what a pass adds to the vertex main has names of its own, in both language
     ['WGSL', wgsl, 0], ['WGSL by depth', sortedParticleWgsl(wgsl, PASS.SOLID), 4], ['WGSL places', particlePlacesWgsl(wgsl), 1],
     ['WGSL unshaded', unshadedParticleWgsl(wgsl, true), 4],
   ]) {
+    // N-699: kept pin: a name declared twice in one scope fails only the GPU's compiler; the CPU runner shadows it.
     const names = declaredInMain(text);
     assert.equal(names.length, declaredInMain(name.startsWith('GLSL') ? glsl : wgsl).length + added, name);
     assert.ok(names.includes('birth') && names.length > 30, `${name}: the reader sees main`);
@@ -172,10 +123,16 @@ test('GLSL: the vertex shader with the particle\'s depth, and with its place in 
 
 test('GLSL: each pass of a plain layer keeps its pixels; the places\' one adds a place by its cover, and the cover', () => {
   const source = readEngineShader('gpuParticle.frag.glsl');
-  // N-699: kept pin: sortedParticleFragment's discard is a GLSL line of its own that no declaration shows, and WebGL has
-  // no CPU run (its WGSL twins, mainFragSolid and mainFragSoft, run in 'WGSL: an entry a pass').
-  assert.match(sortedParticleFragment(source, PASS.SOLID), /if \(finalColor\.a < 0\.5\) discard;/);
-  assert.match(sortedParticleFragment(source, PASS.SOFT), /if \(finalColor\.a >= 0\.5\) discard;/);
+  // Each pass's pixels, run: the solid ones (alpha 0.5 and up, the texel's times the particle's) or the others, as the WGSL
+  // twins' ('WGSL: an entry a pass').
+  for (const [color, texelAlpha, keptBy] of [[[1, 1, 1, 0.4], 1, 'soft'], [[1, 1, 1, 0.5], 1, 'solid'], [[1, 1, 1, 0.6], 1, 'solid'], [[1, 1, 1, 1], 0.4, 'soft']]) {
+    for (const pass of ['solid', 'soft']) {
+      const pixel = runGlsl(sortedParticleFragment(source, pass === 'solid' ? PASS.SOLID : PASS.SOFT), 'fragment',
+        { vLocal: [0.5, 0.5], vColor: color, vAtlasUV: [0, 0, 1, 1], vPage: 0 }, { uTexture: wgslTexture(1, 1, new Float32Array(4).fill(texelAlpha)) }, { pick: true });
+      assert.equal(pixel.discarded, pass !== keptBy, `${pass}: alpha ${color[3]} of a texel of ${texelAlpha}`);
+      if (!pixel.discarded) assert.ok(close(pixel.out.finalColor[3], color[3] * texelAlpha), `${pass}: ${pixel.out.finalColor}`);
+    }
+  }
   // The places' fragment takes the vertex's flat place and writes one target; its sum is mainFragPlaces', which runs.
   const places = glslDeclarations(PARTICLE_PLACES_FRAGMENT);
   assert.deepEqual([places.in.vLocal, places.in.vColor, places.in.vPlace, places.out.finalPlace], ['vec2', 'vec4', 'float', 'vec4']);
@@ -186,24 +143,20 @@ test('GLSL: each pass of a plain layer keeps its pixels; the places\' one adds a
 test('a particle that shows through everywhere (alpha under 0.5) is left out of the solid pass alone, in both languages', () => {
   const glsl = readEngineShader('gpuParticle.vert.glsl');
   const wgsl = readEngineShader('gpuParticle.wgsl');
-  // N-699: kept pin: in GLSL the cut is a line of main that no declaration shows, and WebGL has no CPU run; the WGSL
-  // twin's runs below.
-  const gone = 'if (vColor.a < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);';
-  const solidGlsl = sortedParticleVertex(glsl, PASS.SOLID);
-  assert.equal(count(solidGlsl, gone), 1);
-  assert.ok(solidGlsl.indexOf(gone) > solidGlsl.indexOf('  vColor = vec4(rgb') && solidGlsl.indexOf(gone) > solidGlsl.indexOf('gl_Position = vec4(clip.xy'), 'once its alpha and its place are set');
-  assert.equal(count(sortedParticleVertex(glsl, PASS.SOFT), gone), 0);
-  // WGSL, run: by the alpha it is drawn with (the layer's times its own), once its place is set: the solid pass sends a
-  // faint one off the target, the soft pass draws it at its depth.
-  const solid = sortedParticleWgsl(wgsl, PASS.SOLID);
-  const soft = sortedParticleWgsl(wgsl, PASS.SOFT);
+  // Run in both languages: by the alpha it is drawn with (the layer's times its own), once its place is set: the solid
+  // pass sends a faint one off the target, the soft pass draws it at its depth (WebGL's clip z the depth twice, less 1).
   const depth = particleDepth(300, 2);
-  assert.deepEqual(particleRun(solid, recipe({ alpha: 0.25 })).position, OFF_TARGET, 'solid: a faint one, off');
-  assert.deepEqual(particleRun(solid, recipe({ alpha: 0.75 }), { alpha: 0.5 }).position, OFF_TARGET, 'solid: faint in a faint layer, off');
-  const kept = particleRun(solid, recipe({ alpha: 0.75 })).position;
-  assert.ok(kept[0] === 100 && kept[1] === 300 && close(kept[2], depth), `solid: an opaque one, at its depth: ${kept}`);
-  const faint = particleRun(soft, recipe({ alpha: 0.25 })).position;
-  assert.ok(faint[0] === 100 && close(faint[2], depth), `soft: a faint one, at its depth: ${faint}`);
+  for (const [lang, run, solid, soft, z] of [
+    ['WGSL', particleRun, sortedParticleWgsl(wgsl, PASS.SOLID), sortedParticleWgsl(wgsl, PASS.SOFT), (d) => d],
+    ['GLSL', particleRun, sortedParticleVertex(glsl, PASS.SOLID), sortedParticleVertex(glsl, PASS.SOFT), (d) => d * 2 - 1],
+  ]) {
+    assert.deepEqual(run(solid, recipe({ alpha: 0.25 })).position, OFF_TARGET, `${lang} solid: a faint one, off`);
+    assert.deepEqual(run(solid, recipe({ alpha: 0.75 }), { alpha: 0.5 }).position, OFF_TARGET, `${lang} solid: faint in a faint layer, off`);
+    const kept = run(solid, recipe({ alpha: 0.75 })).position;
+    assert.ok(kept[0] === 100 && kept[1] === 300 && close(kept[2], z(depth)), `${lang} solid: an opaque one, at its depth: ${kept}`);
+    const faint = run(soft, recipe({ alpha: 0.25 })).position;
+    assert.ok(faint[0] === 100 && close(faint[2], z(depth)), `${lang} soft: a faint one, at its depth: ${faint}`);
+  }
 });
 
 test('WGSL: an entry a pass', () => {
@@ -271,28 +224,24 @@ test('WGSL: an entry a pass', () => {
 test('the unshaded pass stands where the layer\'s soft pass does, in both languages', () => {
   const glsl = readEngineShader('gpuParticle.vert.glsl');
   const wgsl = readEngineShader('gpuParticle.wgsl');
-  // N-699: kept pin: GLSL's program is the SOFT pass's text and one cut, a line of main that no declaration shows (WebGL
-  // has no CPU run); the WGSL twin's runs below.
-  const othersOut = '  if ((bits & FLAG_UNSHADED) == 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // not unshaded\n';
-  const unshadedGlsl = unshadedParticleVertex(glsl, true);
-  assert.equal(count(unshadedGlsl, othersOut), 1);
-  assert.equal(unshadedGlsl.split(othersOut).join(''), sortedParticleVertex(glsl, PASS.SOFT));
-  assert.equal(glslDeclarations(unshadedParticleVertex(glsl, false)).uniform.uDepth, undefined, 'a layer not among the entities draws at no depth');
-  // WGSL, run: an unshaded particle where the SOFT pass draws it, in the layer's band; any other off the target.
-  const soft = sortedParticleWgsl(wgsl, PASS.SOFT);
-  const sorted = unshadedParticleWgsl(wgsl, true);
-  const unshaded = recipe({ vy: 4, flags: GPU_FLAG.UNSHADED });
-  for (const band of [2, 5]) {
-    const at = particleRun(sorted, unshaded, { band });
-    assert.deepEqual(at, particleRun(soft, unshaded, { band }), `band ${band}: the soft pass's`);
-    assert.ok(close(at.position[2], particleDepth(340, band)), `band ${band}: the layer's`);
-    assert.deepEqual(particleRun(sorted, recipe({ vy: 4 }), { band }).position, OFF_TARGET, `band ${band}: a lit one is not drawn`);
+  // Run in both languages: an unshaded particle where the SOFT pass draws it, in the layer's band; any other off the
+  // target. Not among the entities: at no depth, the lit ones left out alike.
+  for (const [lang, run, soft, sorted, plain, z] of [
+    ['WGSL', particleRun, sortedParticleWgsl(wgsl, PASS.SOFT), unshadedParticleWgsl(wgsl, true), unshadedParticleWgsl(wgsl, false), (d) => d],
+    ['GLSL', particleRun, sortedParticleVertex(glsl, PASS.SOFT), unshadedParticleVertex(glsl, true), unshadedParticleVertex(glsl, false), (d) => d * 2 - 1],
+  ]) {
+    const unshaded = recipe({ vy: 4, flags: GPU_FLAG.UNSHADED });
+    for (const band of [2, 5]) {
+      const at = run(sorted, unshaded, { band });
+      assert.deepEqual(at, run(soft, unshaded, { band }), `${lang}, band ${band}: the soft pass's`);
+      assert.ok(close(at.position[2], z(particleDepth(340, band))), `${lang}, band ${band}: the layer's`);
+      assert.deepEqual(run(sorted, recipe({ vy: 4 }), { band }).position, OFF_TARGET, `${lang}, band ${band}: a lit one is not drawn`);
+    }
+    assert.deepEqual(run(plain, unshaded).position, [100, 340, 0, 1], `${lang}: not among the entities, at no depth`);
+    assert.deepEqual(run(plain, recipe({ vy: 4 })).position, OFF_TARGET, `${lang}: not among the entities, a lit one not drawn`);
   }
-  // Not among the entities: at no depth, the lit ones left out alike.
-  const plain = unshadedParticleWgsl(wgsl, false);
-  assert.equal(wgslStruct(plain, 'GpuParticleUniforms').uDepth, undefined);
-  assert.deepEqual(particleRun(plain, unshaded).position, [100, 340, 0, 1]);
-  assert.deepEqual(particleRun(plain, recipe({ vy: 4 })).position, OFF_TARGET);
+  assert.equal(glslDeclarations(unshadedParticleVertex(glsl, false)).uniform.uDepth, undefined, 'a layer not among the entities draws at no depth');
+  assert.equal(wgslStruct(unshadedParticleWgsl(wgsl, false), 'GpuParticleUniforms').uDepth, undefined);
 });
 
 test('the place mark\'s programs: the sprites\' by row, with and without the G-buffer words', () => {

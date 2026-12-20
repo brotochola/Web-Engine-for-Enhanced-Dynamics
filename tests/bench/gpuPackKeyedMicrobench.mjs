@@ -34,7 +34,7 @@
  * the held texture words (one u32 a key, after the rest), which a tree without them ignores.
  *
  *   node tests/bench/gpuPackKeyedMicrobench.mjs [--rows 14000] [--entities 42600] [--dirty 0.05] [--order random|near]
- *     [--marked [texture]] [--gbuf [bands]] [--evict 0] [--frames 61] [--output path]
+ *     [--marked [texture]] [--gbuf [bands]] [--evict 0] [--frames 61] [--moving] [--output path]
  * `--order queue` draws the queue's order with no index list. The pack gets its results' words (keyed.extraByte) and the
  * held texture words as Pixi lays them out (two words a key).
  * `--change tint` makes each frame's changes flip a row's tint instead of its texture (keyedPackStressScene's churn: the
@@ -42,6 +42,9 @@
  * a row: a key and its packed tint word), which a tree whose pack does not write them ignores. `--record-limit N` caps
  * the records a pack may list (`keyed.recordLimit`, Pixi's after a dense frame: the span over KEYED_SCATTER_COST, 4096 at
  * least); past it a send goes into the held words alone.
+ * `--moving` (E-PACKSTILL) makes each frame draw the other of two near painter's orders (the first, and it with a tenth
+ * of its rows swapped with one up to 64 places on): the row words move every frame, as under a moving camera; with
+ * `--order queue` there is no index list to move, and it changes nothing.
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
  *
  * Reports the median ms of a pack, a checksum of the rows drawn (the painter's list) or of the words, and the keyed case's
@@ -225,9 +228,20 @@ export function framesMs(change, pack, frames, warm = 20) {
 
 export async function run({
   rows = 14000, entities = 42600, dirty = 0.05, order = 'random', frames = 61, marked = false, gbuf = false,
-  evict = 0, changeKind = 'texture', recordLimit = 4294967295,
+  evict = 0, changeKind = 'texture', recordLimit = 4294967295, moving = false,
 } = {}) {
   const s = await setup(rows | 0, entities | 0, order);
+  // E-PACKSTILL: the two orders a moving frame takes in turn.
+  const orders = [s.order.slice(), s.order.slice()];
+  const near = mulberry32(683);
+  for (let m = 0; m < rows / 10; m++) {
+    const i = (near() * rows) | 0;
+    const j = Math.min(rows - 1, i + 1 + ((near() * 64) | 0));
+    const t = orders[1][i];
+    orders[1][i] = orders[1][j];
+    orders[1][j] = t;
+  }
+  let flips = 0;
   // E-361: the buffer walked between frames (a word a 64-byte line), and where its sum goes.
   const evictWords = Math.max(0, Math.round(+evict * 262144));
   const evictBuf = new Uint32Array(evictWords);
@@ -250,6 +264,7 @@ export async function run({
   const markBits = marked === 'texture' ? (KEY_CHANGED | KEY_TEX_ONLY) >>> 0 : KEY_CHANGED;
   const change = () => {
     if (evictWords > 0) evictCaches();
+    if (moving && order !== 'queue') s.order.set(orders[flips++ & 1]);
     if (marked) for (let m = 0; m < changes; m++) if (s.q.key[marks[m]] !== KEY_NONE) s.q.key[marks[m]] = (s.q.key[marks[m]] & ~markBits) >>> 0;
     for (let m = 0; m < changes; m++) {
       const i = (s.rng() * rows) | 0;
@@ -261,8 +276,9 @@ export async function run({
     }
   };
   const cases = {};
-  // The rows the keyed pack must write: the painter's list (the frames change textures, not the order).
-  const rowCheck = rowSum(s.order, rows);
+  // The rows the keyed pack must write: the painter's list (the frames change textures, not the order; a moving frame's
+  // is the order it drew last).
+  const rowCheck = () => rowSum(s.order, rows);
   if (client.packKeyedRowsByRowWasm && s.b.spritesKeyedRows) {
     const keyed = {
       tableByte: s.keyTable.byteOffset, stampByte: s.stamps.byteOffset, keyBase: entities, epoch: 0,
@@ -303,7 +319,7 @@ export async function run({
       ms: framesMs(change, pack, frames), check: rowSum(s.drawRows, rows), updatesPerFrame: updates / calls,
       texUpdatesPerFrame: texUpdates / calls, tintUpdatesPerFrame: tintUpdates / calls, overPerFrame: over / calls,
     };
-    if (cases.keyed.check !== rowCheck) throw new Error('the keyed pack\'s rows are not the painter\'s list');
+    if (cases.keyed.check !== rowCheck()) throw new Error('the keyed pack\'s rows are not the painter\'s list');
     if (gbuf) {
       // E-387: Pixi's keyed frame with its instances' G-buffer words, gathering in the painter's order.
       const zIndex = gbuf === 'bands' ? s.zIndex : null;
@@ -356,7 +372,7 @@ export async function run({
   }
   return {
     feature: 'gpu-pack-keyed', rows, entities, dirty, order, frames, marked: marked || false, gbuf: gbuf || false,
-    evict: +evict || 0, change: changeKind, recordLimit: recordLimit >>> 0, cases,
+    evict: +evict || 0, change: changeKind, recordLimit: recordLimit >>> 0, moving: Boolean(moving), cases,
   };
 }
 
@@ -379,6 +395,7 @@ if (fromCli) {
     evict: Number(args.evict ?? 0),
     changeKind: args.change === 'tint' ? 'tint' : 'texture',
     recordLimit: args['record-limit'] !== undefined ? Number(args['record-limit']) : 4294967295,
+    moving: Boolean(args.moving),
   });
   for (const [name, c] of Object.entries(report.cases)) {
     const extra = c.updatesPerFrame !== undefined ? `, ${c.updatesPerFrame.toFixed(0)} updates a frame`

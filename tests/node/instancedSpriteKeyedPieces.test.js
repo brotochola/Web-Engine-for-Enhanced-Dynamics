@@ -17,6 +17,12 @@ import { ROW_LAYER_SHIFT } from '../../src/render/spriteIndexed.js';
 import { ANIM_PIECE, ANIM_RECORD } from '../../src/render/animRecord.js';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
+import { lpcPieceAsset } from '../../src/core/animationClips.js';
+import { packAnimClips } from '../../src/render/animClipTable.js';
+import { spriteGlslVertexRun, spriteRowVertexRun, staticsRow } from '../helpers/spriteRun.mjs';
+import { wgslEntry, wgslTexture } from '../helpers/wgslRun.mjs';
+
+const near = (a, b, what) => assert.ok(a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-6), `${what}: ${a} against ${b}`);
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
@@ -262,15 +268,64 @@ test('the batch tells pre-render its piece clips while it draws by queue row, an
   assert.equal(H[PIXI_KEYED_HEADER.PIECES], 0);
 });
 
+// N-699: a character of one piece whose one layer is drawn at half alpha; its clip table (WebGL's texture, WebGPU's buffer).
+const ONE_PIECE = lpcPieceAsset('onePiece', {
+  format: 'lpc-extended',
+  version: 4,
+  pieces: { body: { rect: [0, 0, 16, 32], at: [21, 30], pivot: [8, 16] } },
+  frames: { stand: { layers: [{ p: 'body', a: 0.5 }] } },
+  actions: { idle: { loop: true, directions: { down: [{ f: 'stand', t: 100 }] } } },
+});
+const CLIPS = packAnimClips([], [], null, [null, ONE_PIECE]).data;
+const CLIP_ROWS = Math.ceil(CLIPS.length / 4 / 1024);
+const CLIPS_TEXTURE = wgslTexture(1024, CLIP_ROWS, (() => {
+  const words = new Uint32Array(1024 * CLIP_ROWS * 4);
+  words.set(CLIPS);
+  return words;
+})());
+
 test('the by-row programs carry the piece branch; the opaque pass reads the row alone', async () => {
+  // N-699: the programs run for queue row 7: a sprite's row draws its frame whatever layer its word names; a piece root's
+  // (its statics' high bit, clip 0 in word 6) draws the layer its word names, with that layer's alpha, and none past its
+  // step's layers. The programs take the row's word as aInstRow (at location 1 on WebGPU).
+  const instance = { aInstXY: [100, 50], aInstScale: [1.5, 1.25], aInstAnchor: [0.3, 0.8], tint: 0xff4080c0 };
+  const statics = (root) => {
+    const words = staticsRow(instance, root ? 0x80000000 : 0);
+    if (root) words[6] = 0;
+    return words;
+  };
   const gl = await setup();
   const glsl = gl.batch._rowShader.glProgram.vertex;
-  assert.match(glsl, /in uint aInstRow;/);
-  assert.match(glsl, /if \(\(weedS1\.x & 0x80000000u\) != 0u\) weedPieceLayer\(weedS0, weedS1, aInstRow >> 24u\);/);
-  assert.match(glsl, /uint tintBits = weedTintBits;/);
   const gpu = await setup({ webgpu: true });
   const wgsl = gpu.batch._rowShader.gpuProgram.vertex.source;
-  assert.match(wgsl, /@location\(1\) aInstRow: u32,/);
-  assert.match(wgsl, /let weedPiece = weedPieceLayer\(weedS0, weedS1, aInstRow >> 24u, aInstXY, aInstRotCS\);/);
-  assert.match(wgsl, /let tintBits = weedTint;/);
+  assert.deepEqual(wgslEntry(wgsl, 'mainVert').inputs.aInstRow, { at: 1, type: 'u32' });
+  const runs = {
+    GLSL: (root, layer, aQuad) => spriteGlslVertexRun(glsl, { ...instance, aQuad }, {
+      statics: statics(root), row: 7, poseBlock: gl.batch.poses.block, inputs: { aInstRow: 7 | (layer << ROW_LAYER_SHIFT) },
+      resources: { uAnimClips: CLIPS_TEXTURE, uAnimNowMs: 0 },
+    }),
+    WGSL: (root, layer, aQuad) => spriteRowVertexRun(wgsl, { ...instance, aQuad }, {
+      statics: statics(root), row: 7, word: 7 | (layer << ROW_LAYER_SHIFT), poseBlock: gpu.batch.poses.block, resources: { uAnimClips: CLIPS },
+    }),
+  };
+  const place = (out) => (out.gl_Position ?? out.position).slice(0, 2);
+  const rgb = [0x40 / 255, 0x80 / 255, 0xc0 / 255];
+  const layers = {};
+  for (const [lang, run] of Object.entries(runs)) {
+    // A sprite: its frame (10 x 20) scaled from its anchor, its tint; the layer byte of its word changes nothing.
+    for (const layer of [0, 1]) {
+      const sprite = run(false, layer, [1, 1]);
+      assert.deepEqual(place(sprite), [100 + 0.7 * 15, 50 + 0.2 * 25], `${lang}: a sprite, layer ${layer}`);
+      near(sprite.vColor, [...rgb, 1], `${lang}: a sprite's tint`);
+    }
+    // A piece root's layer 0: its own quad, moved off the sprite's, at the layer's half alpha (128 of the tint's 255).
+    const layer = run(true, 0, [1, 1]);
+    near(layer.vColor, [...rgb, 128 / 255], `${lang}: the layer's alpha`);
+    assert.notDeepEqual(place(layer), place(run(false, 0, [1, 1])), `${lang}: the layer's place`);
+    assert.notDeepEqual(place(run(true, 0, [0, 0])), place(layer), `${lang}: the layer's quad`);
+    layers[lang] = place(layer);
+    // Past the step's one layer: no quad.
+    assert.deepEqual(place(run(true, 1, [0, 0])), place(run(true, 1, [1, 1])), `${lang}: no layer 1`);
+  }
+  near(layers.GLSL, layers.WGSL, 'the same place in both languages');
 });

@@ -130,6 +130,7 @@ export class PixiCustomLayers {
       const old = prev[i];
       // The layer's sprite batch: its streams and poses on the GPU (the entities' statics it reads stay).
       if (old && old.batch) old.batch.destroy();
+      if (old) this._destroyLayerBatches(old);
       // E-504: the paint mesh shares the stage mesh's geometry and shader, which the stage mesh's destroy takes.
       if (old && old.worldPaintMesh) old.worldPaintMesh.destroy(false);
       // DX-FLOORNORMALS: its normals off the floor normal target (on the stage mesh's geometry, which that destroy takes).
@@ -1267,6 +1268,22 @@ export class PixiCustomLayers {
     rtOpts.transform = this.worker._writeCameraRtTransform(this.worker._meshRtTransform, cl);
     this.worker._submitRender(rtOpts);
     rtOpts.transform = null;
+  }
+
+  /**
+   * N-703: a layer's mesh batches (the collider fill's, the UV fill's) and its LiquidFun splat let go of where the layer
+   * goes: the layers made again (initialize) and the scene's end (destroyLayerBatches).
+   */
+  _destroyLayerBatches(cl) {
+    if (cl.fillBatch) cl.fillBatch.destroy();
+    if (cl.uvFillBatch) cl.uvFillBatch.destroy();
+    if (cl.splatBatch) cl.splatBatch.destroy();
+  }
+
+  /** N-703: every layer's batches but its sprite batch (layerBatches.destroy), at the scene's end. */
+  destroyLayerBatches() {
+    const list = this.list;
+    for (let i = 0; i < list.length; i++) this._destroyLayerBatches(list[i]);
   }
 
   _destroyCompute(cl) {
