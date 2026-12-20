@@ -2867,6 +2867,8 @@ export class GameObject {
     // lets its parent go (one read for any other entity).
     Transform.endLife(i);
     if (hasParent(i)) Transform.clearLink(i);
+    // A follow of it ends: the next entity in this slot is not followed.
+    Camera._followedEntityGone(i);
     if (Collider.layerMask) {
       const old = Collider.layerMask[i] | 0;
       if (old) {

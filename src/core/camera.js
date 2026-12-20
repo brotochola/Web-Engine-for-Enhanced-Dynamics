@@ -343,12 +343,44 @@ export class Camera {
    * moved it; the words still hold where it started). A write then starts from what is on the screen. Inside the lock.
    */
   static _adoptDrawn() {
-    if (!this._readDrawn() || !this._drawnIsCurrent()) return;
+    if (!this._readDrawn()) return;
     const data = this._data;
     const r = this._drawnRead;
-    data[this.IDX_ZOOM] = r[0];
-    data[this.IDX_X] = r[1];
-    data[this.IDX_Y] = r[2];
+    // A position set not drawn yet is the newer view: the write starts from it.
+    if (r[3] !== data[this.IDX_POSITION_GEN]) return;
+    if (r[4] === data[this.IDX_ZOOM_GEN]) {
+      data[this.IDX_ZOOM] = r[0];
+      data[this.IDX_X] = r[1];
+      data[this.IDX_Y] = r[2];
+      return;
+    }
+    // A zoom set not drawn yet (it keeps the view's centre): the drawn centre at that zoom, not where the follow began.
+    const z = data[this.IDX_ZOOM] > 0 ? data[this.IDX_ZOOM] : 1;
+    const zd = r[0] > 0 ? r[0] : z;
+    const cw = this._canvasWidth;
+    const ch = this._canvasHeight;
+    data[this.IDX_X] = r[1] + cw / (2 * zd) - cw / (2 * z);
+    data[this.IDX_Y] = r[2] + ch / (2 * zd) - ch / (2 * z);
+  }
+
+  /**
+   * Entity `i` despawns (GameObject's slot release, on the thread that despawns it): a follow of it ends, the view
+   * staying where it is drawn, so the entity that takes the slot next is not followed. One read for any other entity.
+   * @param {number} i
+   */
+  static _followedEntityGone(i) {
+    const data = this._data;
+    if (data === null || data[this.IDX_FOLLOW_ENTITY] !== i + 1) return;
+    this._followWriteBegin();
+    try {
+      if (data[this.IDX_FOLLOW_ENTITY] === i + 1) {
+        this._adoptDrawn();
+        this._endFollow();
+        this._bumpPositionGen();
+      }
+    } finally {
+      this._followWriteEnd();
+    }
   }
 
   static _bumpPositionGen() {
@@ -950,8 +982,9 @@ export class Camera {
    * Follow an entity: from now on the view is on it at the first drawn frame it is in (no pan from wherever the view
    * was), then eases every drawn frame toward where the entity is drawn (with a body or without one, with physics or
    * without), plus its velocity × lookAheadSec, kept inside the deadzone, its zoom toward targetZoom; until another
-   * follow, a position set or clearFollowTarget. Call it once (in onSpawned) or every tick: the same. While the entity
-   * is not in the drawn frame the view holds.
+   * follow, a position set, clearFollowTarget or the entity's despawn (the view then stays where it is drawn: a slot
+   * taken by another entity is not followed). Call it once (in onSpawned) or every tick: the same. While the entity is
+   * not in the drawn frame the view holds.
    * @param {number} index - Entity index
    * @param {number} [smoothing] - The share of the way closed a 60 Hz frame (0-1; 1 locks; default Camera.smoothing)
    * @param {number} [lookAheadSec=0] - How far ahead of the entity to look, in seconds of its velocity (a body's own;

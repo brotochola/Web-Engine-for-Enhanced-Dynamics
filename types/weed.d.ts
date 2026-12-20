@@ -3416,7 +3416,8 @@ export declare class Camera {
    * toward where the entity is drawn (with a body or
    * without one, with physics or without), plus lookAheadSec × its velocity (a body's own, else its drawn motion), kept
    * inside the deadzone, its zoom toward targetZoom. Call it once (in onSpawned) or every tick: the same. It lasts until
-   * another follow, a position set or clearFollowTarget; while the entity is not drawn the view holds.
+   * another follow, a position set, clearFollowTarget or the entity's despawn (the view stays where it is drawn); while
+   * the entity is not drawn the view holds.
    * smoothing: as follow's.
    */
   static followEntity(index: number, smoothing?: number, lookAheadSec?: number): void;

@@ -361,3 +361,38 @@ test('the shake is added to the drawn camera, not to the follow', () => {
   assert.equal(pre._frameCameraX, 1000 - W / 2 + 10);
   assert.equal(Camera.centerX, 1000, 'the getters leave the shake out');
 });
+
+test('a followed entity\'s despawn ends the follow where the view is drawn: the next entity in its slot is not followed', () => {
+  const data = boot();
+  place(O + 1000, O);
+  Camera.followEntity(HULL, 0.2);
+  let c = null;
+  for (let f = 0; f < 5; f++) c = draw(FRAME_60);
+  // GameObject's slot release, then another entity spawned into the slot far away.
+  Camera._followedEntityGone(HULL);
+  assert.equal(data[Camera.IDX_FOLLOW_ENTITY], 0, 'the follow ended');
+  place(O - 5000, O - 5000);
+  const held = draw(FRAME_60);
+  assert.ok(Math.abs(held.x - c.x) < 1e-2 && Math.abs(held.y - c.y) < 1e-2, `held at (${held.x}, ${held.y})`);
+  // Another entity's despawn changes nothing.
+  Camera.followEntity(HULL, 0.2);
+  draw(FRAME_60);
+  Camera._followedEntityGone(HULL + 1);
+  assert.equal(data[Camera.IDX_FOLLOW_ENTITY], HULL + 1, 'still following');
+});
+
+test('a write under a zoom set not drawn yet starts from the drawn centre, not from where the follow began', () => {
+  const data = boot();
+  place(O + 1000, O);
+  Camera.followEntity(HULL, 0.2);
+  let c = null;
+  for (let f = 0; f < 5; f++) c = draw(FRAME_60);
+  // A zoom set on another thread raced the drawn frame: the words' zoom and its generation ahead of the drawn camera,
+  // their x and y still where the follow began.
+  data[Camera.IDX_ZOOM] = 2;
+  data[Camera.IDX_ZOOM_GEN] += 1;
+  Camera.clearFollowTarget();
+  const held = draw(FRAME_60);
+  assert.equal(held.zoom, 2);
+  assert.ok(Math.abs(held.x - c.x) < 1e-2, `centre ${held.x}, drawn ${c.x}`);
+});
