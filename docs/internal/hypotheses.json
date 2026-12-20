@@ -32959,9 +32959,11 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
-      "status": "open",
+      "records": [
+        "R-3030"
+      ],
+      "result": "The child's local pose rides with the logic frame (copyChildLocals); probe 1:351 2:130 -> 1:481, worst 2.40 -> 1.20 px, no body 0; parentStress 54 000 pre-render +1.0 %, Predator neutral",
+      "status": "kept-hygiene",
       "id": "N-714",
       "kind": "bug",
       "area": "pre-render",
@@ -61447,6 +61449,19 @@
       "title": "Reopened at low priority (owner)",
       "verdict": "note",
       "text": "Reopened by the owner (2026-12-20), at low priority: after every other open row. It pays only on tile-based GPUs (Adreno, Mali, PowerVR); none of the four GPUs we measure on is one (GTX 1650, Radeon iGPU, HD 620, MX110). The plan in next stands."
+    },
+    {
+      "id": "R-3030",
+      "date": "2026-12-20",
+      "time": "19:44",
+      "timeFrom": "recorded",
+      "title": "Kept as hygiene: a child under a body drawn with the drawn frame's local pose (probe 1-2 ticks jumping -> 1 steady, 2.4 -> 1.2 px; scenes neutral)",
+      "verdict": "kept-hygiene",
+      "text": "The fix (branch n714-lane, a7ce84c6 on 5542102f, main merged in at 80a74cc5): logic copies the local pose of each child under a body into the logic frame's capture slot (logicCapture.js copyChildLocals, into the scene's buffers.captureLocals, 60 B an entity outside the 2 GB block) for LOCAL_WRITE_CAPTURES captures after any local write (Transform's local setters, localFromWorld and the spawn link set LINK_LOCAL_WRITES); pre-render's _composeChildren re-places such a child with the held frame's local pose instead of the live columns.\n\nProbe (queuePoseProbe, parentFollowScene ?local=animated&body=1, 8 s, 481 frames, ticks off = the turret's orbit tick minus the hull's lane tick):\n- main 21c2a2c1: 1 tick in 351 frames, 2 in 130, worst 2.40 px.\n- fix 80a74cc5: 1 tick in all 481, worst 1.20 px. The jitter between 1 and 2 is gone.\n- no body (control), fix: 0 in all 481, 0.00 px (as on main).\nThe steady tick is the hull's own: with a body it is drawn from physics' pose, which takes logic's teleport of a tick one step later; the turret now has the local pose of the drawn logic frame, the one every body-less entity of that frame is drawn from.\n\nKernel (logicCaptureMicrobench --children 8, µs a capture, base → fix): locals still 21.0 → 21.0; a local pose written before every capture 21.1 → 236.4 (9 ns a child under a body, paid only while logic writes local poses); predator 19.6 → 19.3; bunny 219.4 → 218.5.\n\nSuites on the merged branch: lint 0, test:node 5336 pass (4 skipped, 0 fail), test:demos 228/228. New parity test childDrawnOnParent (fails on main).\n\nScenes (runPredatorAbab against 21c2a2c1, --full-rev, headed Chrome on the GTX 1650, the PC shared with the map of edges between sittings): Predator NEUTRAL (every worker below the 6 ms floor; logic 0.830 -> 0.803 ms, pre-render 2.215 -> 2.214). parentStress children=8 (24 000 children under 3 000 bodies): every worker below the floor, pre-render 3.203 -> 3.348 ms (+4.5 %, slower in 3 pairs of 4), so again at parents=6000 (54 000 entities): pre-render 6.113 -> 6.171 ms, paired +1.0 % (2 of 2, cv 1 %), a clean gate after 2 pairs; logic 1.829 -> 1.894 ms (below the floor).\nMerged into main as 1c73b9d7. Kept as hygiene: the jitter is gone and nothing got 3 % worse.\n\nNot covered: the first 1-2 drawn frames after a quiet spell longer than LOCAL_WRITE_CAPTURES captures, and raw writes to Transform.localX[i] (no setter), which keep the live local pose as before.",
+      "commits": [
+        "a7ce84c6",
+        "1c73b9d7"
+      ]
     }
   ],
   "leads": [
