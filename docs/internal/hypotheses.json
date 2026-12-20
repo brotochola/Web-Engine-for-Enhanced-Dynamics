@@ -33085,7 +33085,8 @@
       "records": [
         "R-2994",
         "R-3018",
-        "R-3032"
+        "R-3032",
+        "R-3035"
       ],
       "result": "",
       "id": "E-693",
@@ -61503,6 +61504,15 @@
       "title": "Closed: the conversion finished as N-699; what matches text now is mostly not shader text (two small files left, a pin each reason)",
       "verdict": "kept-hygiene",
       "text": "**Closed: the row's work is done** (R-2969: wgsl_reflect in Node, four files 287 → 47 pins; N-699 / R-2977: 21 more\nfiles, 367 → 111 matched lines, 76 kept pins with their reason, 166 of 166 mutations caught; merged db2d4301).\n\nCounted again at main c7a90844 (assert.match/doesNotMatch, .includes, .indexOf, .test lines in the tests/node files that\nread shader sources): 282 lines in 47 files, nearly all of them not shader text (error messages, mesh and target lists,\ngenerated preludes' members, JavaScript sources). Shader text without a \"kept pin\" note is left in two files:\nmipmapBias.test.js (the sprite programs' sampling bias -1.000 and WEED_GRAD: a sampler's bias the CPU interpreter does\nnot model, so a pin is the check) and textureLutFold.test.js (4 lines: the folded lookup table's bound and row). Not\nworth a lane of their own; either can be converted the day its shader changes.\n\nWhy: N-691's line pins are gone where a CPU run can see the shader; the rest are checks of other things."
+    },
+    {
+      "id": "R-3035",
+      "date": "2026-12-20",
+      "time": "20:06",
+      "timeFrom": "recorded",
+      "title": "auditFix's textureUnion and pictureUpload: F13's claim and notify on the texture change record, two writes an op (kept)",
+      "verdict": "answered",
+      "text": "auditFix's textureUnion and pictureUpload cases (−15 to −27 % on all 12 VMs in both measure:all runs, v0.22.0 against dfc7b2dd and against v0.23.0) are F13's (58664599) claim and notify on the texture change record, as particleShot's move is (R-3032): kept.\n- What the cases run: two `writeTextureUpload` calls an op (pictureUpload through `Layer.updateTexture`), then one read. `git log v0.22.0..main -- src/core/layerTextureUpload.js src/core/layer.js` holds only 58664599, which made the writer `claimSeqWrite` / `releaseSeqWrite` (a CAS, and an `Atomics.notify` on every release).\n- In ns an op (median of each platform's 4 VMs, v0.22.0 → v0.23.0, Linux x64 / ARM / Windows): textureUnion 295→354 / 305→404 / 307→368 (+59 / +99 / +60), pictureUpload 384→455 / 433→519 / 404→481 (+71 / +86 / +77). spinLock's uncontendedTextureUpload, one such write, moved +25 / +48 / +41 ns in the same run: two writes an op make +50 / +96 / +82, the cases' moves.\n- Not measured again: one commit touches the path, and the CI rows' arithmetic matches it. A game marks a texture a few times a frame at most, so the notify costs well under a microsecond a frame.\n- The rest of auditFix (10 cases) is flat on every VM. E-693 stays open for pre-render, ray and spawnPath."
     }
   ],
   "leads": [
