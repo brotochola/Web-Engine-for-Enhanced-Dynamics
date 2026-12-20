@@ -23,7 +23,8 @@ import {
 } from '../../src/util/gpuParticleLayout.js';
 import { gpuParticleRecords } from '../../src/util/gpuParticleRecord.js';
 import {
-  GpuParticleLandings, LUT_FLOATS, MOST_STAMP_SIDE, firstLandingBound, landingVertex, landingWgsl, stampReach, stampSide, stampVertex, stampWgsl,
+  GpuParticleLandings, LANDING_FRAG_ENTRY, LANDING_VERT_ENTRY, LUT_FLOATS, MOST_STAMP_SIDE, STAMP_FRAG_ENTRY, STAMP_VERT_ENTRY, firstLandingBound,
+  landingWgsl, stampReach, stampSide, stampWgsl,
 } from '../../src/render/gpuParticleLandings.js';
 import { TEX_LUT_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
@@ -32,6 +33,7 @@ import { LANDING_MAIN, particleShader, stampMain } from '../helpers/gpuParticleS
 import { fakePipelineDevice, pipelinesMadeByDraw, pixiPipelineSystem, surfaceTargets } from '../helpers/pixiPipelinesAhead.mjs';
 import { evaluateGpuParticle, gpuLanding } from '../reference/gpuParticleEval.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { runWgsl, wgslEntries } from '../helpers/wgslRun.mjs';
 
 const NAMES = ['gpuParticle.vert.glsl', 'gpuParticle.wgsl'];
 const { LIFE_MS, SPAN_PX } = GPU_RECIPE_UNIT;
@@ -148,8 +150,10 @@ function landingMemory(rows, capacity, rng) {
   return { slots, table: new Uint32Array(capacity * 4), mask: capacity - 1 };
 }
 
+// N-699: the table's 32 rows of 2 048 slots, and calls on both rows of 1 024 of the slots' texture (WebGL's): the runs
+// read both tables past their first row.
 const CAPACITY = 1 << 16;
-const ROWS = 4 << GPU_RECIPE_ROW_SHIFT;
+const ROWS = 16 << GPU_RECIPE_ROW_SHIFT;
 
 for (const name of NAMES) {
   test(`${name}: the landing pass writes each particle's landing, as gpuLanding works it, on its slot's texel`, () => {
@@ -161,9 +165,10 @@ for (const name of NAMES) {
     const rec = new Float32Array(GPU_RECORD_FLOATS);
     const recBits = new Uint32Array(rec.buffer);
     const expected = {};
-    const seen = { landed: 0, air: 0, bounced: 0 };
+    const seen = { landed: 0, air: 0, bounced: 0, tableRowsPast: 0, slotsRowsPast: 0 };
     for (let n = 0; n < 600; n++) {
       const row = Math.floor(rng() * ROWS);
+      if (row >= 1 << GPU_LANDING_TABLE.SLOTS_ROW_SHIFT) seen.slotsRowsPast++;
       stayRecipe(ring, row, rng, someHas(rng));
       for (let p = 0; p < 4; p++) {
         const index = Math.floor(rng() * (1 << GPU_WORD_INDEX_BITS));
@@ -175,6 +180,7 @@ for (const name of NAMES) {
         const where = `row ${row}, index ${index}, life ${rec[GPU_REC.LIFE]}`;
         const at = (landing.slots[row] + index) & landing.mask;
         assert.deepEqual([out.position.x, out.position.y], [(at & 2047) + 0.5, (at >>> 11) + 0.5], `its texel: ${where}`);
+        if (at >= 1 << GPU_LANDING_TABLE.ROW_SHIFT) seen.tableRowsPast++;
         if (expected.at === Infinity) {
           assert.equal(out.landing.x, INF_BITS, `no landing: ${where}`);
           seen.air++;
@@ -290,20 +296,14 @@ test('firstLandingBound: the cases it answers in a word, and those with nothing 
 test('the shaders\' numbers of the tables are GPU_LANDING_TABLE\'s, and the lookup\'s rows the atlas\'s', () => {
   assert.equal(LUT_FLOATS, TEX_LUT_FLOATS);
   assert.deepEqual([GPU_LANDING_TABLE.ROW_SHIFT, GPU_LANDING_TABLE.SLOTS_ROW_SHIFT], [11, 10]);
-  const glsl = readEngineShader('gpuParticle.vert.glsl');
+  // N-699: the rows of 2 048 and 1 024 are the runs' above (the colour draws', the landing pass's, the stamps', on both
+  // backends: CAPACITY and ROWS reach past the first). The WebGPU variants are whole: the entries the programs name, the
+  // colour draw's main not among them, and the stamp's fragment the one given.
   const wgsl = readEngineShader('gpuParticle.wgsl');
-  const texts = [glsl, wgsl, landingVertex(glsl), landingWgsl(wgsl), stampVertex(glsl, STAMP_FRAGMENT), stampWgsl(wgsl, STAMP_FRAGMENT_WGSL)];
-  // N-696: by the names the particle chunk gives them (packedWordCopies.test.js holds the chunk to the layout).
-  for (const text of texts) {
-    assert.ok(text.includes('& LANDING_ROW_MASK') && text.includes('>> LANDING_ROW_SHIFT'), 'a table row of 2 048 slots');
-  }
-  for (const text of [glsl, landingVertex(glsl), stampVertex(glsl, STAMP_FRAGMENT)]) {
-    assert.ok(text.includes('ivec2(call & SLOTS_ROW_MASK, call >> SLOTS_ROW_SHIFT)'), 'a slots row of 1 024');
-  }
-  // The four variants are whole: each has one main of its own name, and the stamp's its fragment.
-  assert.ok(landingWgsl(wgsl).includes('fn mainLandingVert(') && landingWgsl(wgsl).includes('fn mainLandingFrag('));
-  assert.ok(stampWgsl(wgsl, STAMP_FRAGMENT_WGSL).includes('fn mainStampVert(') && stampWgsl(wgsl, STAMP_FRAGMENT_WGSL).endsWith(STAMP_FRAGMENT_WGSL));
-  assert.ok(!stampWgsl(wgsl, STAMP_FRAGMENT_WGSL).includes('fn mainVert('), 'not the colour draw\'s main');
+  assert.deepEqual(wgslEntries(landingWgsl(wgsl)), { vertex: [LANDING_VERT_ENTRY], fragment: [LANDING_FRAG_ENTRY], compute: [] });
+  const stamp = stampWgsl(wgsl, STAMP_FRAGMENT_WGSL);
+  assert.deepEqual(wgslEntries(stamp), { vertex: [STAMP_VERT_ENTRY], fragment: [STAMP_FRAG_ENTRY], compute: [] });
+  assert.deepEqual(runWgsl(stamp, STAMP_FRAG_ENTRY, { color: [0.25, 0.5, 0.75, 1] }).out, [0.25, 0.5, 0.75, 1]);
 });
 
 test('a nearest atlas\'s pixel snap: the stamps are made from the particles\' source without it, on both backends (LPC Blast\'s first frame threw)', () => {
@@ -311,12 +311,15 @@ test('a nearest atlas\'s pixel snap: the stamps are made from the particles\' so
     for (const corners of [true, false]) {
       const shaders = { ...ENGINE_SHADERS };
       applyParticleSnap(shaders, webgpu, corners);
+      assert.notEqual(webgpu ? shaders.gpuParticle : shaders.gpuParticleVert, webgpu ? WGSL_TEXT : ENGINE_SHADERS.gpuParticleVert, 'snapped');
       const landings = new GpuParticleLandings({ _useWebGpu: webgpu, _engineShaders: shaders }, fakePages());
       const program = landings.stampProgram();
-      const text = webgpu ? program.vertex.source : program.vertex;
-      assert.ok(!text.includes('weedSnapWorld'), `the stamp lands at its true place (webgpu ${webgpu}, corners ${corners})`);
-      assert.ok(text.includes(webgpu ? 'fn mainStampVert(' : 'uniform highp usampler2D uPageTable;'));
+      // N-699: the program made without the snap, whose main the stamp runs above run.
+      const unsnapped = new GpuParticleLandings({ _useWebGpu: webgpu, _engineShaders: ENGINE_SHADERS }, fakePages());
+      const plain = unsnapped.stampProgram();
+      assert.equal(webgpu ? program.vertex.source : program.vertex, webgpu ? plain.vertex.source : plain.vertex, `the stamp lands at its true place (webgpu ${webgpu}, corners ${corners})`);
       landings.destroy();
+      unsnapped.destroy();
     }
   }
 });
