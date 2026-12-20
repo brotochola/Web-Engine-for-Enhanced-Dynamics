@@ -101,3 +101,52 @@ test('a free camera starts where the camera is, and centerOn moves it for good',
   assert.deepEqual(centerAfter(60), [900, 1200], 'centered while free');
   Camera.setFree(false);
 });
+
+// Every position set holds a free camera where it put the view; they used to be undone at the next frame, centerOn aside.
+test('setPosition and the x / y setters move a free camera for good', () => {
+  freeCamera(1500, 2000);
+  const centerAfter = (frames) => {
+    for (let f = 0; f < frames; f++) frame();
+    return [Math.round(Camera.centerX), Math.round(Camera.centerY)];
+  };
+  Camera.setPosition(500, 600);
+  assert.deepEqual(centerAfter(60), [900, 900], 'setPosition');
+  Camera.x = 1100;
+  assert.deepEqual(centerAfter(60), [1500, 900], 'x');
+  Camera.y = 1700;
+  assert.deepEqual(centerAfter(60), [1500, 2000], 'y');
+  // A set past the world's edge holds the clamped view: the first pan back moves it.
+  Camera.setPosition(-500, -500);
+  assert.deepEqual(centerAfter(1), [400, 300], 'clamped');
+  assert.deepEqual([Camera._freeFollowX, Camera._freeFollowY], [400, 300], 'its point at the clamped centre');
+  Camera.setFree(false);
+});
+
+test('setFreeTarget eases a free camera there, and WASD pans on from it', () => {
+  const held = freeCamera(1500, 2000);
+  Camera.setFree(true, { smoothing: 0.15 });
+  Camera.setFreeTarget(900, 1200);
+  frame();
+  assert.ok(Camera.centerX < 1490 && Camera.centerX > 910, `eased, not jumped: ${Camera.centerX}`);
+  assert.ok(Camera.centerY < 1990 && Camera.centerY > 1210, `eased, not jumped: ${Camera.centerY}`);
+  for (let f = 0; f < 120; f++) frame();
+  assert.deepEqual([Math.round(Camera.centerX), Math.round(Camera.centerY)], [900, 1200]);
+  held[KEYS.d] = 1;
+  for (let f = 0; f < 10; f++) frame();
+  held[KEYS.d] = 0;
+  for (let f = 0; f < 120; f++) frame();
+  assert.deepEqual([Math.round(Camera.centerX), Math.round(Camera.centerY)], [1000, 1200], 'panSpeed 10 px × 10 frames');
+  Camera.setFree(false);
+});
+
+// While on, the free camera follows its own point every frame: a follow the game makes lasts until its next frame.
+test('a follow made while the free camera is on lasts one frame', () => {
+  freeCamera(1500, 2000);
+  Camera.follow(100, 100, 1);
+  frame();
+  assert.deepEqual({ ...Camera.getFollowTarget({}) }, { x: 1500, y: 2000 });
+  Camera.setFree(false);
+  Camera.follow(100, 100, 1);
+  frame();
+  assert.deepEqual({ ...Camera.getFollowTarget({}) }, { x: 100, y: 100 }, 'off: the game\'s follow stays');
+});

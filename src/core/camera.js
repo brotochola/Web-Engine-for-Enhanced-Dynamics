@@ -494,11 +494,20 @@ export class Camera {
     }
   }
 
-  /** After x/y were written: clamped to the world, the follow ended, the position counted. Inside the lock. */
+  /**
+   * After x/y were written: clamped to the world, the follow ended, the position counted, and a free camera's point
+   * moved to the view's centre (it pans on from there instead of easing back to the point it had). Inside the lock.
+   */
   static _placed() {
     this._clampToWorldBounds();
     this._endFollow();
     this._bumpPositionGen();
+    if (this._free) {
+      const data = this._data;
+      const zoom = data[this.IDX_ZOOM] > 0 ? data[this.IDX_ZOOM] : 1;
+      this._freeFollowX = data[this.IDX_X] + this._canvasWidth / (2 * zoom);
+      this._freeFollowY = data[this.IDX_Y] + this._canvasHeight / (2 * zoom);
+    }
   }
 
   // ============================================
@@ -1396,8 +1405,6 @@ export class Camera {
    */
   static centerOn(targetX, targetY) {
     if (!this._data) return;
-    // A free camera stays there, instead of easing back to the point it had.
-    if (this._free) this.setFreeTarget(targetX, targetY);
     this._followWriteBegin();
     try {
       this._adoptDrawn();
