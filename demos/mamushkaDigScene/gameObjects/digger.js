@@ -34,6 +34,73 @@ const CLIPS = Object.freeze({
   jumping: 'jumping',
 });
 
+// The digger's particles. What only moves is a preset, compiled once: an emit passes where it is and makes no garbage.
+/** The jetpack's flame, every frame it fires: hot dots thrown down. */
+const JETPACK_FLAME = ParticleEmitter.define({
+  flat: true,
+  count: { min: 6, max: 12 },
+  dirX: 0,
+  dirY: 1,
+  spread: 0.22,
+  speed: { min: 1320, max: 3480 },
+  gravity: 1620,
+  lifespan: { min: 120, max: 320 },
+  scale: { min: 0.55, max: 1.35 },
+  texture: '_whiteCircle',
+  tint: { min: 0xffeeaa, max: 0xff3300 },
+  alpha: { min: 0.7, max: 1 },
+  layer: 'fx',
+});
+/** The jetpack's smoke, rising. */
+const JETPACK_SMOKE = ParticleEmitter.define({
+  flat: true,
+  count: { min: 2, max: 5 },
+  spread: { min: 80, max: 280 },
+  speed: { min: 60, max: 420 },
+  gravity: -540,
+  lifespan: { min: 360, max: 900 },
+  scale: { min: 1.0, max: 2.4 },
+  texture: '_whiteCircle',
+  tint: { min: 0x555555, max: 0xbbbbbb },
+  alpha: { from: { min: 0.1, max: 0.26 }, to: 0 },
+  layer: 'fx',
+});
+/**
+ * The laser's beam: dots strung from the muzzle (x, y) to where it hit (toX, toY). An emit takes the line's end only from
+ * its config, so this one config is made once and each shot writes its line and count into it: no garbage a shot.
+ */
+const LASER_BEAM = {
+  flat: true,
+  x: 0,
+  y: 0,
+  toX: 0,
+  toY: 0,
+  vx: { min: -30, max: 30 },
+  vy: { min: -30, max: 30 },
+  count: 0,
+  texture: '_whiteCircle',
+  gravity: -360,
+  lifespan: { min: 150, max: 320 },
+  scale: { from: { min: 1.0, max: 1.4 }, to: { min: 1.5, max: 2 } },
+  tint: { min: 0x7ef9ff, max: 0xddffff },
+  alpha: { from: { min: 0.55, max: 0.95 }, to: 0 },
+  layer: 'fx',
+};
+/** Where the beam hits: a flat burst of sparks every way. */
+const LASER_HIT = ParticleEmitter.define({
+  flat: true,
+  count: { min: 4, max: 8 },
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 120, max: 480 },
+  gravity: 540,
+  lifespan: { min: 70, max: 160 },
+  scale: { min: 1, max: 2.2 },
+  texture: '_whiteCircle',
+  tint: { min: 0xaaffff, max: 0xffffff },
+  alpha: { from: { min: 0.5, max: 0.95 }, to: 0 },
+  layer: 'fx',
+});
+
 export class Digger extends GameObject {
   static components = [
     AdobeAnimComponent,
@@ -157,38 +224,8 @@ export class Digger extends GameObject {
   }
 
   _emitJetpack() {
-    ParticleEmitter.emit({
-      flat: true,
-      count: { min: 6, max: 12 },
-      x: this.x,
-      y: this.y + BODY_RADIUS * 0.7,
-      dirX: 0,
-      dirY: 1,
-      spread: 0.22,
-      speed: { min: 1320, max: 3480 },
-      gravity: 1620,
-      lifespan: { min: 120, max: 320 },
-      scale: { min: 0.55, max: 1.35 },
-      texture: '_whiteCircle',
-      tint: { min: 0xffeeaa, max: 0xff3300 },
-      alpha: { min: 0.7, max: 1 },
-      layer: 'fx',
-    });
-    ParticleEmitter.emit({
-      flat: true,
-      count: { min: 2, max: 5 },
-      x: this.x,
-      y: this.y + BODY_RADIUS * 0.9,
-      spread: { min: 80, max: 280 },
-      speed: { min: 60, max: 420 },
-      gravity: -540,
-      lifespan: { min: 360, max: 900 },
-      scale: { min: 1.0, max: 2.4 },
-      texture: '_whiteCircle',
-      tint: { min: 0x555555, max: 0xbbbbbb },
-      alpha: { from: { min: 0.1, max: 0.26 }, to: 0 },
-      layer: 'fx',
-    });
+    ParticleEmitter.emitPreset(JETPACK_FLAME, this.x, this.y + BODY_RADIUS * 0.7);
+    ParticleEmitter.emitPreset(JETPACK_SMOKE, this.x, this.y + BODY_RADIUS * 0.9);
   }
 
   _fireLaser(accumulatedTime) {
@@ -225,41 +262,14 @@ export class Digger extends GameObject {
     const beamDist = hit.hit ? hit.distance : LASER_RANGE;
     const numberOfParticles = beamDist > 150 ? 150 : beamDist / 10;
 
-    ParticleEmitter.emit({
-      flat: true,
-      x: muzzleX,
-      y: muzzleY,
-      toX: hitX,
-      toY: hitY,
-      vx: { min: -30, max: 30 },
-      vy: { min: -30, max: 30 },
-      count: numberOfParticles,
-      texture: '_whiteCircle',
-      gravity: -360,
-      lifespan: { min: 150, max: 320 },
-      scale: { from: { min: 1.0, max: 1.4 }, to: { min: 1.5, max: 2 } },
-      tint: { min: 0x7ef9ff, max: 0xddffff },
-      alpha: { from: { min: 0.55, max: 0.95 }, to: 0 },
-      layer: 'fx',
-    });
+    LASER_BEAM.x = muzzleX;
+    LASER_BEAM.y = muzzleY;
+    LASER_BEAM.toX = hitX;
+    LASER_BEAM.toY = hitY;
+    LASER_BEAM.count = numberOfParticles;
+    ParticleEmitter.emit(LASER_BEAM);
 
-    if (hit.hit) {
-      ParticleEmitter.emit({
-        flat: true,
-        count: { min: 4, max: 8 },
-        x: hitX,
-        y: hitY,
-        angleXY: { min: 0, max: Math.PI * 2 },
-        speed: { min: 120, max: 480 },
-        gravity: 540,
-        lifespan: { min: 70, max: 160 },
-        scale: { min: 1, max: 2.2 },
-        texture: '_whiteCircle',
-        tint: { min: 0xaaffff, max: 0xffffff },
-        alpha: { from: { min: 0.5, max: 0.95 }, to: 0 },
-        layer: 'fx',
-      });
-    }
+    if (hit.hit) ParticleEmitter.emitPreset(LASER_HIT, hitX, hitY);
 
     if (!hit.hit || hit.entityIndex < 0) return;
     if (Transform.entityType[hit.entityIndex] !== MamushkaBox.entityType) return;

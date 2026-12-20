@@ -12,8 +12,23 @@ const {
   ParticleEmitter,
   Transform,
   enums,
+  rng,
 } = WEED;
 const { ShapeType } = enums;
+
+/** A weld that snaps: sparks every way, a preset (compiled once: an emit passes where and how many, no garbage). */
+const WELD_SPARKS = ParticleEmitter.define({
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 300 },
+  vz: 0,
+  gravity: 1080,
+  lifespan: { min: 200, max: 400 },
+  scale: { min: 1, max: 3 },
+  texture: '_whiteCircle',
+  alpha: { from: { min: 0.5, max: 0.95 }, to: 0 },
+  despawnOnGroundContact: false,
+  layer: 'sparks',
+});
 
 export class WeldBreakBox extends GameObject {
 
@@ -86,23 +101,7 @@ export class WeldBreakBox extends GameObject {
     const x = (Transform.x[entityA] + Transform.x[entityB]) * 0.5;
     const y = (Transform.y[entityA] + Transform.y[entityB]) * 0.5;
 
-    ParticleEmitter.emit({
-      count: 15 + Math.floor(rng() * 8),
-      x,
-      y: y + 50,
-      z: 50,
-      angleXY: { min: 0, max: Math.PI * 2 },
-      speed: { min: 60, max: 300 },
-      vz: 0,
-      gravity: 1080,
-      lifespan: { min: 200, max: 400 },
-      scale: { min: 1, max: 3 },
-      texture: '_whiteCircle',
-      // tint: { min: 0xffaa33, max: 0xffffaa },
-      alpha: { from: { min: 0.5, max: 0.95 }, to: 0 },
-      despawnOnGroundContact: false,
-
-      layer: 'sparks',
-    });
+    // 50 px of height over the weld, drawn on the floor 50 px below it.
+    ParticleEmitter.emitPreset(WELD_SPARKS, x, y + 50, 50, 15 + Math.floor(rng() * 8));
   }
 }

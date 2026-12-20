@@ -128,8 +128,14 @@ const STEP_NAMES = {
 const count = (key, fallback = 0) => (Number.isFinite(META[key]) ? META[key] : fallback);
 const HOUSES = count('nCasas');
 const TREES = count('nArboles');
-/** Every loose object: more than the ones that stop a car (the entities), so it is room enough for them. */
+/** Every loose object the barrio places: the solid ones are entities, the rest decorations (the baked shadows' layer). */
 const OBJECTS_PLACED = count('nProps');
+/**
+ * The loose objects that stop a car, each a Prop entity (spawnProp), not counting the traffic lights and the fountains,
+ * which have pools of their own: 3 207 of Parque Chas's 32 285 objects. Sized to all of them, the pool's idle slots grew
+ * the engine's block. A package without the count gets room for every object.
+ */
+const SOLID_PROPS = count('nPropsSolidos', OBJECTS_PLACED);
 /** Every traffic light the barrio places (META.nSemaforos): those at a crossing the traffic table knows and the rest. */
 const TRAFFIC_LIGHTS = count('nSemaforos', TRAFFIC.nSem | 0);
 /** The barrio's fountains, each throwing its water. */
@@ -141,7 +147,7 @@ const POLICE_CARS = count('nPoli', CAR_PLACES) + POLICE_DRIVING_MINIMUM;
 const PARKED_CARS = Math.max(0, CAR_PLACES - DRIVING_CARS);
 /** Every pool but the people's: the barrio's own entities, with room. */
 const POOLS_BUT_PEOPLE =
-  HOUSES + 8 + TREES + 8 + OBJECTS_PLACED + 64 + TRAFFIC_LIGHTS + 8 + 4 * (TRAFFIC_LIGHTS + 8) + FOUNTAINS + 4 +
+  HOUSES + 8 + TREES + 8 + SOLID_PROPS + 64 + TRAFFIC_LIGHTS + 8 + 4 * (TRAFFIC_LIGHTS + 8) + FOUNTAINS + 4 +
   DRIVING_CARS + 8 + PARKED_CARS + 8 + DRIVING_CARS + 8 + 2 * POLICE_CARS + 8;
 /**
  * The most people `?people=` takes, the barrio's load knob for its workers (BACKLOG_END_PLAN stage 7). The engine holds
@@ -159,11 +165,13 @@ const PEOPLE = Math.max(0, Math.min(PEOPLE_MAX, Math.floor(param('people', DEFAU
  */
 const PHYSICS_COMMAND_RING = Math.max(65536, 2 ** Math.ceil(Math.log2(2 * PEOPLE + 32768)));
 /**
- * Box2D's own memory (physics.wasmMemoryMB): the engine's 128 MB ran out at 100 000 people (115 000 bodies). 2 KB a
- * body, as boidsScene gives its flock (292 MB at 100 000 people, which boot), and never less than the 128 MB the barrio
- * has with its default crowd. The engine's block shares Box2D's 2 GB and grows with the entities too.
+ * Box2D's own memory (physics.wasmMemoryMB): 4 KB a body, 467 MB at 100 000 people (115 000 bodies), which runs (headless
+ * Chrome, 2026-12-20). 292 MB ran out during the run, with the Prop pool at every object placed as well as at the solid
+ * ones (N-705): the crowd's contacts, not the pool's spare slots, set the peak. Never less than the 128 MB the barrio
+ * has with its default crowd. The engine's block shares Box2D's 2 GB and grows with the
+ * entities too.
  */
-const BOX2D_MEMORY_MB = Math.min(2048, Math.max(128, Math.ceil((POOLS_BUT_PEOPLE + PEOPLE) / 500)));
+const BOX2D_MEMORY_MB = Math.min(2048, Math.max(128, Math.ceil((POOLS_BUT_PEOPLE + PEOPLE) / 250)));
 /** Decorations: what the package places (its count, else the sum of its kinds), and room for the beacons' glows and the headlights' shine. */
 const DECORATIONS = Math.min(
   1048575,
@@ -226,7 +234,8 @@ export class FloorData extends SharedResource { }
 
 const f32 = (value) => ({ value, type: 'f32' });
 const _floor = { x: 0, y: 0 };
-const _way = { x: 0, y: 0 };
+/** A flowfield's direction, filled by NavGrid.sampleStaticFlowfield: [0] x, [1] y. */
+const _way = new Float64Array(2);
 
 /** How rich the block at a world point is, 0 to 1 (the editor's wealth, 10 m cells). */
 function wealthAt(x, y) {
@@ -361,7 +370,7 @@ export class BuenosAiresScene extends Scene {
   static entities = [
     [Casa, HOUSES + 8],
     [Arbol, TREES + 8],
-    [Prop, OBJECTS_PLACED + 64],
+    [Prop, SOLID_PROPS + 64],
     [Semaforo, TRAFFIC_LIGHTS + 8],
     [SemaforoLuz, 4 * (TRAFFIC_LIGHTS + 8)],
     [Fuente, FOUNTAINS + 4],
@@ -394,30 +403,21 @@ export class BuenosAiresScene extends Scene {
   carPlaces = [];
   /** x, y and radius of every object that stops a car, for the car places' fit. */
   solidProps = [];
+  /** The scene file, parsed (preload): its things are spawned in create. */
+  barrio = null;
   windows = null;
   /** Until the renderer has drawn its first frame (update), which comes after the last load step: it compiles the shaders. */
   loading = typeof document !== 'undefined' ? new LoadingLine('Buenos Aires: Parque Chas') : null;
 
-  async preload() {
+  /** What the workers read before the barrio's things: the floor's textures and the traffic, in shared memory. */
+  preload() {
     this.loading?.show(0.9, 'the barrio: its floor, its traffic and its scene file');
     // Fetched with the engine's assets (BARRIO_FILES): here already, gunzipped.
     const floorBytes = new Uint8Array(this.files.floor);
     const trafficBytes = this.files.traffic ? new Uint8Array(this.files.traffic) : null;
-    const doc = parseBarrioScene(this.files.scene, SCENE_FILE);
+    this.barrio = parseBarrioScene(this.files.scene, SCENE_FILE);
     this.fillFloor(floorBytes);
-    this.fillTraffic(trafficBytes, doc);
-    const result = await loadBarrio(doc, {
-      where: SCENE_FILE,
-      classes: this.entityClasses(),
-      decorations: DECORATION_CLASSES,
-      spawnDecorations: (config) => Decoration.spawnMany(config),
-      spawnDecoration: (config) => Decoration.spawn(config),
-      random: rng,
-      onProgress: (done, total) => this.loading?.show(0.9 + (0.04 * done) / Math.max(1, total), `the barrio: ${done} of ${total} things`),
-    });
-    this.windows = new LitWindows(result.kept.Ventana || [], rng, (pane, alpha) => Decoration.setAlpha(pane, alpha));
-    this.spawnCars();
-    this.spawnPeople();
+    this.fillTraffic(trafficBytes, this.barrio);
     if (Array.isArray(META.inicio)) {
       this.focusX = META.inicio[0];
       this.focusY = META.inicio[1];
@@ -498,6 +498,22 @@ export class BuenosAiresScene extends Scene {
     return indexOf(Prop.spawn(config));
   }
 
+  /** The scene file's things (houses, trees, props, decorations, car places), then the cars and the people. */
+  async spawnBarrio() {
+    const result = await loadBarrio(this.barrio, {
+      where: SCENE_FILE,
+      classes: this.entityClasses(),
+      decorations: DECORATION_CLASSES,
+      spawnDecorations: (config) => Decoration.spawnMany(config),
+      spawnDecoration: (config) => Decoration.spawn(config),
+      random: rng,
+      onProgress: (done, total) => this.loading?.show(0.9 + (0.04 * done) / Math.max(1, total), `the barrio: ${done} of ${total} things`),
+    });
+    this.windows = new LitWindows(result.kept.Ventana || [], rng, (pane, alpha) => Decoration.setAlpha(pane, alpha));
+    this.spawnCars();
+    this.spawnPeople();
+  }
+
   /** The cars, where the editor put them: each place's model chosen here (carModels.js); the moving ones drive. */
   spawnCars() {
     const chosen = chooseCarSheets(this.carPlaces, this.solidProps, wealthAt, rng, PX_PER_M);
@@ -511,15 +527,19 @@ export class BuenosAiresScene extends Scene {
 
   /** The people, at random points of the sidewalks (where the round-the-block field has a direction). */
   spawnPeople() {
+    // The field's handle once, not its name at each of the tries.
+    const sidewalks = NavGrid.getStaticFlowfieldHandle('veredas');
     for (let tries = 0; tries < PEOPLE * 60 && this.people < PEOPLE; tries++) {
       const x = rng() * META.WW;
       const y = rng() * META.WH;
-      NavGrid.requestVectorFromStaticFlowfield('veredas', x, y, _way);
-      if ((_way.x !== 0 || _way.y !== 0) && Persona.spawn({ x, y })) this.people++;
+      NavGrid.sampleStaticFlowfield(sidewalks, x, y, _way);
+      if ((_way[0] !== 0 || _way[1] !== 0) && Persona.spawn({ x, y })) this.people++;
     }
   }
 
-  create() {
+  /** The barrio's things (none is serializable: create spawns them on every load), then the sun, the camera, the panel. */
+  async create() {
+    await this.spawnBarrio();
     // The sun at the hour also with the clock stopped (?dayMinutes=0): sun.startHour sets it only on a day cycle.
     Sun.setTimeOfDay(START_HOUR);
     // WeedJS's free camera: WASD or the arrows pan, the wheel zooms toward the pointer, and the view never leaves the barrio (the

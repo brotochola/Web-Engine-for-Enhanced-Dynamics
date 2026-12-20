@@ -65,6 +65,12 @@ export class CityPerson extends GameObject {
   static separationRadius = 28;
   static separationRadiusSq = 28 * 28;
 
+  /**
+   * The field's handle, not its name every tick (E-489). A handle is this thread's: each logic worker's copy of the
+   * person asks for it when it is made (a plain field set in onSpawned would be the spawning worker's alone).
+   */
+  flowfield = NavGrid.getStaticFlowfieldHandle(this.constructor.flowfieldName);
+
   onSpawned(spawnConfig = {}) {
     const sheets = this.constructor.peopleSpritesheets;
     const sheet = sheets[(rng() * sheets.length) | 0];
@@ -73,8 +79,6 @@ export class CityPerson extends GameObject {
 
     super.onSpawned(spawnConfig);
 
-    // The field's handle once, not its name every tick (E-489).
-    this._flowfield = NavGrid.getStaticFlowfieldHandle(this.constructor.flowfieldName);
     this.rigidBody.linearDamping = this.constructor.linearDamping;
     this.setFixedRotation(1);
 
@@ -126,7 +130,7 @@ export class CityPerson extends GameObject {
     const i = this.index;
     const follow = this.constructor.flowFollowStrength * CityPersonComponent.flowFollow[i];
 
-    NavGrid.sampleStaticFlowfield(this._flowfield, this.x, this.y, _nav);
+    NavGrid.sampleStaticFlowfield(this.flowfield, this.x, this.y, _nav);
 
     this.addAcceleration(_nav[0] * follow + rng() * 0.1 - 0.05, _nav[1] * follow + rng() * 0.1 - 0.05);
 

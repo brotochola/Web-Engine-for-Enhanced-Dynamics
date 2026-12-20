@@ -100,144 +100,182 @@ function mistMap(rng, columns, rows) {
   return out;
 }
 
-/** Banks of mist born anywhere in the world: `count` of them. The wind takes them to the right. */
+// What keeps coming (banks, breath, steps, fires, fireflies) makes no garbage. What varies only by where it is, is a
+// preset, compiled once: an emit passes the place, and the preset's x, y and z are counted from it. What varies in more
+// (the world's size, a breath's heading) is one config, made once, that each call writes its numbers into.
+
+/** Banks of mist: driftMist writes the world's size and the count into it. The wind takes them to the right. */
+const BANKS = {
+  layer: BANK_LAYER,
+  gravity: 0,
+  count: 0,
+  x: { min: -200, max: 0 },
+  y: { min: 0, max: 0 },
+  z: { min: 6, max: 26 },
+  vx: { min: 9, max: 27 },
+  lifespan: { min: 12000, max: 24000 },
+  texture: PUFF_TEXTURE,
+  scaleX: { from: 0.8, to: { min: 2.6, max: 4 }, ease: PARTICLE_EASE.QUAD_OUT },
+  scaleY: { from: 0.3, to: { min: 0.7, max: 1.1 }, ease: PARTICLE_EASE.QUAD_OUT },
+  tint: MIST_COLOR,
+  alpha: { from: { min: 0.1, max: 0.24 }, to: 0, ease: PARTICLE_EASE.QUAD_IN },
+};
+
+/** Banks of mist born anywhere in the world: `count` of them. */
 export function driftMist(count, worldWidth, worldHeight) {
-  ParticleEmitter.emit({
-    layer: BANK_LAYER,
-    gravity: 0,
-    count,
-    x: { min: -200, max: worldWidth },
-    y: { min: 0, max: worldHeight },
-    z: { min: 6, max: 26 },
-    vx: { min: 9, max: 27 },
-    lifespan: { min: 12000, max: 24000 },
-    texture: PUFF_TEXTURE,
-    scaleX: { from: 0.8, to: { min: 2.6, max: 4 }, ease: PARTICLE_EASE.QUAD_OUT },
-    scaleY: { from: 0.3, to: { min: 0.7, max: 1.1 }, ease: PARTICLE_EASE.QUAD_OUT },
-    tint: MIST_COLOR,
-    alpha: { from: { min: 0.1, max: 0.24 }, to: 0, ease: PARTICLE_EASE.QUAD_IN },
-  });
+  BANKS.count = count;
+  BANKS.x.max = worldWidth;
+  BANKS.y.max = worldHeight;
+  ParticleEmitter.emit(BANKS);
 }
+
+/** A breath: breathe writes the mouth's place and the velocity of its heading into it. */
+const BREATH = {
+  layer: VAPOUR_LAYER,
+  count: 3,
+  x: 0,
+  y: 0,
+  z: 0,
+  vx: { min: 0, max: 0 }, // px/s
+  vy: { min: 0, max: 0 },
+  drag: 1.5,
+  gravity: -5.4,
+  delay: { min: 0, max: 250 },
+  lifespan: { min: 700, max: 1500 },
+  texture: PUFF_TEXTURE,
+  scale: { from: 0.05, to: { min: 0.16, max: 0.28 }, ease: PARTICLE_EASE.QUAD_OUT },
+  rotation: { min: 0, max: Math.PI * 2 },
+  tint: 0xf4f8ff,
+  alpha: { from: 0.5, to: 0 },
+};
 
 /** A breath in the cold, from a mouth at (x, y), `height` px over the floor, towards `heading` (radians). */
 export function breathe(x, y, height, heading) {
-  ParticleEmitter.emit({
-    layer: VAPOUR_LAYER,
-    count: 3,
-    x,
-    y,
-    z: height,
-    vx: spread(Math.cos(heading) * 21, 6), // px/s
-    vy: spread(Math.sin(heading) * 12, 3),
-    drag: 1.5,
-    gravity: -5.4,
-    delay: { min: 0, max: 250 },
-    lifespan: { min: 700, max: 1500 },
-    texture: PUFF_TEXTURE,
-    scale: { from: 0.05, to: { min: 0.16, max: 0.28 }, ease: PARTICLE_EASE.QUAD_OUT },
-    rotation: { min: 0, max: Math.PI * 2 },
-    tint: 0xf4f8ff,
-    alpha: { from: 0.5, to: 0 },
-  });
+  BREATH.x = x;
+  BREATH.y = y;
+  BREATH.z = height;
+  // Faster along x than along y: the floor is seen from above at a slant.
+  setSpread(BREATH.vx, Math.cos(heading) * 21, 6);
+  setSpread(BREATH.vy, Math.sin(heading) * 12, 3);
+  ParticleEmitter.emit(BREATH);
 }
+
+/** Where a foot stirs the mist: a few low puffs about it. */
+const STEP_MIST = ParticleEmitter.define({
+  layer: VAPOUR_LAYER,
+  count: 2,
+  x: { min: -6, max: 6 },
+  y: { min: -1, max: 3 },
+  z: { min: 0, max: 3 },
+  vx: { min: -15, max: 15 },
+  vy: { min: -6, max: 6 },
+  vz: { min: 3, max: 12 },
+  drag: 1.2,
+  gravity: 0,
+  lifespan: { min: 800, max: 1800 },
+  texture: PUFF_TEXTURE,
+  scale: { from: 0.12, to: { min: 0.3, max: 0.5 }, ease: PARTICLE_EASE.QUAD_OUT },
+  rotation: { min: 0, max: Math.PI * 2 },
+  tint: MIST_COLOR,
+  alpha: { from: 0.4, to: 0 },
+});
 
 /** A foot that stirs the mist at (x, y). */
 export function stirMist(x, y) {
-  ParticleEmitter.emit({
-    layer: VAPOUR_LAYER,
-    count: 2,
-    x: spread(x, 6),
-    y: spread(y + 1, 2),
-    z: { min: 0, max: 3 },
-    vx: { min: -15, max: 15 },
-    vy: { min: -6, max: 6 },
-    vz: { min: 3, max: 12 },
-    drag: 1.2,
-    gravity: 0,
-    lifespan: { min: 800, max: 1800 },
-    texture: PUFF_TEXTURE,
-    scale: { from: 0.12, to: { min: 0.3, max: 0.5 }, ease: PARTICLE_EASE.QUAD_OUT },
-    rotation: { min: 0, max: Math.PI * 2 },
-    tint: MIST_COLOR,
-    alpha: { from: 0.4, to: 0 },
-  });
+  ParticleEmitter.emitPreset(STEP_MIST, x, y, 0);
 }
+
+/** A lick of a fire's flame. */
+const FLAME = ParticleEmitter.define({
+  layer: SPARK_LAYER,
+  count: 4,
+  x: { min: -7, max: 7 },
+  y: { min: -3, max: 3 },
+  z: { min: 0, max: 4 },
+  vz: { min: 24, max: 66 },
+  gravity: 0,
+  delay: { min: 0, max: 100 },
+  lifespan: { min: 350, max: 800 },
+  texture: PUFF_TEXTURE,
+  scale: { from: { min: 0.16, max: 0.3 }, to: 0.04 },
+  rotation: { min: 0, max: Math.PI * 2 },
+  tint: { from: 0xffd080, to: 0xff4810 },
+  alpha: { from: 0.9, to: 0, ease: PARTICLE_EASE.QUAD_IN },
+});
+/** A puff of a fire's smoke, in the banks' layer: it lives long. */
+const FIRE_SMOKE = ParticleEmitter.define({
+  layer: BANK_LAYER,
+  count: 1,
+  x: { min: -5, max: 5 },
+  y: { min: -2, max: 2 },
+  z: { min: 20, max: 30 },
+  vx: { min: 1.2, max: 12 },
+  vz: { min: 24, max: 42 },
+  gravity: 0,
+  lifespan: { min: 4000, max: 7500 },
+  texture: PUFF_TEXTURE,
+  scale: { from: 0.14, to: { min: 0.7, max: 1.2 } },
+  rotation: { min: 0, max: Math.PI * 2 },
+  angularVelocity: { min: -0.349, max: 0.349 },
+  tint: { min: 0x7c7a80, max: 0xa8a6aa },
+  alpha: { from: 0.42, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
+});
+/** A few sparks a fire throws up now and then. */
+const FIRE_SPARKS = ParticleEmitter.define({
+  layer: SPARK_LAYER,
+  count: 3,
+  x: { min: -5, max: 5 },
+  y: { min: -2, max: 2 },
+  z: { min: 5, max: 14 },
+  vx: { min: -18, max: 27 },
+  vy: { min: -6, max: 6 },
+  vz: { min: 48, max: 108 },
+  drag: 0.5,
+  gravity: -7.2,
+  lifespan: { min: 900, max: 2600 },
+  texture: PUFF_TEXTURE,
+  scale: 0.05,
+  tint: { from: 0xffc060, to: 0xff3800 },
+  alpha: { from: 1, to: 0, ease: PARTICLE_EASE.CUBIC_IN },
+});
 
 /** A moment of a camp fire at (x, y): a lick of flame, its smoke, and now and then a few sparks. */
 export function feedFire(x, y) {
-  ParticleEmitter.emit({
-    layer: SPARK_LAYER,
-    count: 4,
-    x: spread(x, 7),
-    y: spread(y, 3),
-    z: { min: 0, max: 4 },
-    vz: { min: 24, max: 66 },
-    gravity: 0,
-    delay: { min: 0, max: 100 },
-    lifespan: { min: 350, max: 800 },
-    texture: PUFF_TEXTURE,
-    scale: { from: { min: 0.16, max: 0.3 }, to: 0.04 },
-    rotation: { min: 0, max: Math.PI * 2 },
-    tint: { from: 0xffd080, to: 0xff4810 },
-    alpha: { from: 0.9, to: 0, ease: PARTICLE_EASE.QUAD_IN },
-  });
-  ParticleEmitter.emit({
-    layer: BANK_LAYER,
-    count: 1,
-    x: spread(x, 5),
-    y: spread(y, 2),
-    z: { min: 20, max: 30 },
-    vx: { min: 1.2, max: 12 },
-    vz: { min: 24, max: 42 },
-    gravity: 0,
-    lifespan: { min: 4000, max: 7500 },
-    texture: PUFF_TEXTURE,
-    scale: { from: 0.14, to: { min: 0.7, max: 1.2 } },
-    rotation: { min: 0, max: Math.PI * 2 },
-    angularVelocity: { min: -0.349, max: 0.349 },
-    tint: { min: 0x7c7a80, max: 0xa8a6aa },
-    alpha: { from: 0.42, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
-  });
+  ParticleEmitter.emitPreset(FLAME, x, y, 0);
+  ParticleEmitter.emitPreset(FIRE_SMOKE, x, y, 0);
   if (Math.random() > 0.35) return;
-  ParticleEmitter.emit({
-    layer: SPARK_LAYER,
-    count: 3,
-    x: spread(x, 5),
-    y: spread(y, 2),
-    z: { min: 5, max: 14 },
-    vx: { min: -18, max: 27 },
-    vy: { min: -6, max: 6 },
-    vz: { min: 48, max: 108 },
-    drag: 0.5,
-    gravity: -7.2,
-    lifespan: { min: 900, max: 2600 },
-    texture: PUFF_TEXTURE,
-    scale: 0.05,
-    tint: { from: 0xffc060, to: 0xff3800 },
-    alpha: { from: 1, to: 0, ease: PARTICLE_EASE.CUBIC_IN },
-  });
+  ParticleEmitter.emitPreset(FIRE_SPARKS, x, y, 0);
 }
+
+/** Fireflies: lightFireflies writes the world's size and the count into it. */
+const FIREFLIES = {
+  layer: SPARK_LAYER,
+  gravity: 0,
+  count: 0,
+  x: { min: 0, max: 0 },
+  y: { min: 0, max: 0 },
+  z: { min: 8, max: 46 },
+  vx: { min: -18, max: 18 },
+  vy: { min: -7.2, max: 7.2 },
+  vz: { min: -2.4, max: 4.8 },
+  delay: { min: 0, max: 400 },
+  lifespan: { min: 1200, max: 3600 },
+  texture: PUFF_TEXTURE,
+  scale: { from: 0.04, to: 0.1, ease: PARTICLE_EASE.EXPO_OUT },
+  tint: 0xe4ff70,
+  alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN },
+};
 
 /** `count` fireflies anywhere in the world: each lights up, wanders a little and goes dark. */
 export function lightFireflies(count, worldWidth, worldHeight) {
-  ParticleEmitter.emit({
-    layer: SPARK_LAYER,
-    gravity: 0,
-    count,
-    x: { min: 0, max: worldWidth },
-    y: { min: 0, max: worldHeight },
-    z: { min: 8, max: 46 },
-    vx: { min: -18, max: 18 },
-    vy: { min: -7.2, max: 7.2 },
-    vz: { min: -2.4, max: 4.8 },
-    delay: { min: 0, max: 400 },
-    lifespan: { min: 1200, max: 3600 },
-    texture: PUFF_TEXTURE,
-    scale: { from: 0.04, to: 0.1, ease: PARTICLE_EASE.EXPO_OUT },
-    tint: 0xe4ff70,
-    alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN },
-  });
+  FIREFLIES.count = count;
+  FIREFLIES.x.max = worldWidth;
+  FIREFLIES.y.max = worldHeight;
+  ParticleEmitter.emit(FIREFLIES);
 }
 
-/** From a little under `center` to a little over it. */
-const spread = (center, half) => ({ min: center - half, max: center + half });
+/** A range from a little under `center` to a little over it, written into `range`. */
+function setSpread(range, center, half) {
+  range.min = center - half;
+  range.max = center + half;
+}

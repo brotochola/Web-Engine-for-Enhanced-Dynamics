@@ -3630,7 +3630,9 @@ export declare class NavGrid {
   ): void;
   /**
    * A static flowfield's handle for sampleStaticFlowfield, or -1 when no field has that name. Valid until the scene
-   * unloads; a field registered again under the same name keeps it.
+   * unloads; a field registered again under the same name keeps it. Ask in a class field initializer
+   * (`flowfield = NavGrid.getStaticFlowfieldHandle('roads')`): it runs on every logic worker's copy of the object,
+   * onSpawned only on the spawning worker's.
    */
   static getStaticFlowfieldHandle(name: string): number;
   /** out[0], out[1] get the direction (-1..1), or 0, 0 outside the field, where it has none, or for handle -1. */

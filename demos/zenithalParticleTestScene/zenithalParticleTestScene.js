@@ -8,6 +8,23 @@ const { rng, GameObject, ParticleEmitter, Scene, Camera, Mouse, Transform, Rigid
 
 const DRAG_PICK_RADIUS_SQ = 50 * 50;
 
+/**
+ * A click's blood, emitted every frame the button is held: a preset, compiled once, so an emit passes only where it is
+ * and makes no garbage. Each drop falls from its own height and kick (a fixed speed painted a perfect landing ring).
+ */
+const BLOOD = ParticleEmitter.define({
+  z: { min: 40, max: 140 },
+  texture: 'blood',
+  count: 12,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 840 },
+  vz: { min: -240, max: 720 },
+  gravity: 3600,
+  stayOnTheFloor: true,
+  scale: { min: 0.7, max: 1.3 },
+  lifespan: 10000,
+});
+
 export class ZenithalParticleTestScene extends Scene {
   static config = {
     worldWidth: 1920,
@@ -131,21 +148,7 @@ export class ZenithalParticleTestScene extends Scene {
 
     // --- Blood particles on click (only when not dragging) ---
     if (Mouse.isButton0Down && this._dragIdx == null) {
-      ParticleEmitter.emit({
-        x: Mouse.x,
-        y: Mouse.y,
-        // Random height / kick — fixed speed was painting a perfect landing ring
-        z: { min: 40, max: 140 },
-        texture: 'blood',
-        count: 12,
-        angleXY: { min: 0, max: Math.PI * 2 },
-        speed: { min: 60, max: 840 },
-        vz: { min: -240, max: 720 },
-        gravity: 3600,
-        stayOnTheFloor: true,
-        scale: { min: 0.7, max: 1.3 },
-        lifespan: 10000,
-      });
+      ParticleEmitter.emitPreset(BLOOD, Mouse.x, Mouse.y, 0);
     }
   }
 }

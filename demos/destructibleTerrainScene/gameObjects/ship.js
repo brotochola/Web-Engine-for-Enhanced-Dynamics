@@ -22,6 +22,44 @@ const LOOK_AHEAD = 0.02;
 const CAM_SMOOTH = 0.12;
 const MUZZLE_PAD = Math.sqrt(HALF_W * HALF_W + HALF_H * HALF_H) + 4;
 
+/**
+ * The beam: dots strung from the muzzle (x, y) to where it hit (toX, toY). An emit takes the line's end only from its
+ * config, so this one config is made once and each shot writes its line and count into it: no garbage a shot.
+ */
+const LASER_BEAM = {
+  flat: true,
+  x: 0,
+  y: 0,
+  toX: 0,
+  toY: 0,
+  vx: { min: -30, max: 30 },
+  vy: { min: -30, max: 30 },
+  count: 0,
+  texture: '_whiteCircle',
+  gravity: -360,
+  lifespan: { min: 150, max: 320 },
+  scale: { from: { min: 1.0, max: 1.4 }, to: { min: 1.5, max: 2 } },
+  tint: { min: 0x1ec8ff, max: 0x6ef0ff },
+  alpha: { from: { min: 0.07, max: 0.16 }, to: 0 },
+  lightRadius: 32,
+  layer: 'fx',
+};
+/** Where the beam hits: a flat burst of sparks every way, a preset (an emit passes only where it is). */
+const LASER_HIT = ParticleEmitter.define({
+  flat: true,
+  count: { min: 4, max: 8 },
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 120, max: 480 },
+  gravity: 540,
+  lifespan: { min: 70, max: 160 },
+  scale: { min: 1, max: 2.2 },
+  texture: '_whiteCircle',
+  tint: { min: 0xaaffff, max: 0xffffff },
+  alpha: { from: { min: 0.5, max: 0.95 }, to: 0 },
+  lightRadius: 141,
+  layer: 'fx',
+});
+
 export class Ship extends GameObject {
   static serializable = false;
   static instances = [];
@@ -178,40 +216,13 @@ export class Ship extends GameObject {
     const beamDist = Math.sqrt((hx - ox) * (hx - ox) + (hy - oy) * (hy - oy));
     const numberOfParticles = beamDist > 150 ? 150 : beamDist / 10;
 
-    ParticleEmitter.emit({
-      flat: true,
-      x: ox,
-      y: oy,
-      toX: hx,
-      toY: hy,
-      vx: { min: -30, max: 30 },
-      vy: { min: -30, max: 30 },
-      count: numberOfParticles,
-      texture: '_whiteCircle',
-      gravity: -360,
-      lifespan: { min: 150, max: 320 },
-      scale: { from: { min: 1.0, max: 1.4 }, to: { min: 1.5, max: 2 } },
-      tint: { min: 0x1ec8ff, max: 0x6ef0ff },
-      alpha: { from: { min: 0.07, max: 0.16 }, to: 0 },
-      lightRadius: 32,
-      layer: 'fx',
-    });
+    LASER_BEAM.x = ox;
+    LASER_BEAM.y = oy;
+    LASER_BEAM.toX = hx;
+    LASER_BEAM.toY = hy;
+    LASER_BEAM.count = numberOfParticles;
+    ParticleEmitter.emit(LASER_BEAM);
     if (!didHit) return;
-    ParticleEmitter.emit({
-      flat: true,
-      count: { min: 4, max: 8 },
-      x: hx,
-      y: hy,
-      angleXY: { min: 0, max: Math.PI * 2 },
-      speed: { min: 120, max: 480 },
-      gravity: 540,
-      lifespan: { min: 70, max: 160 },
-      scale: { min: 1, max: 2.2 },
-      texture: '_whiteCircle',
-      tint: { min: 0xaaffff, max: 0xffffff },
-      alpha: { from: { min: 0.5, max: 0.95 }, to: 0 },
-      lightRadius: 141,
-      layer: 'fx',
-    });
+    ParticleEmitter.emitPreset(LASER_HIT, hx, hy);
   }
 }

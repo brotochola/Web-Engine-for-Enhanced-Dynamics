@@ -105,6 +105,8 @@ const _glow = { x: 0, y: 0 };
 const _heading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
 const _otherHeading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
 const _lane = { x: 0, y: 0 };
+/** The 'calles' flowfield's direction where a car looks, filled by NavGrid.sampleStaticFlowfield: [0] x, [1] y. */
+const _laneSample = new Float64Array(2);
 const _floor = { x: 0, y: 0 };
 const _target = { x: 0, y: 0 };
 const _offset = { ahead: 0, side: 0 };
@@ -505,6 +507,12 @@ export class AutoEstacionado extends Auto {
 
 /** A car that drives the editor's lanes on the right hand and keeps the traffic law. */
 export class AutoIA extends Auto {
+  /**
+   * The lanes ('calles') by handle, not by name every tick. A handle is this thread's, and a car's tick moves between
+   * logic workers, so each thread's copy of the car asks for it when it is made.
+   */
+  lanesField = NavGrid.getStaticFlowfieldHandle('calles');
+
   onSpawned(config = {}) {
     super.onSpawned({ ...config, drives: 1 });
     const state = this.autoState;
@@ -649,13 +657,18 @@ export class AutoIA extends Auto {
     for (let probe = 0; probe < LANE_PROBES.length; probe++) {
       const offsetX = LANE_PROBES[probe][0];
       const offsetY = LANE_PROBES[probe][1];
-      NavGrid.requestVectorFromStaticFlowfield('calles', x + offsetX, y + offsetY, _lane);
-      if (_lane.x * _lane.x + _lane.y * _lane.y < 0.01) continue;
+      NavGrid.sampleStaticFlowfield(this.lanesField, x + offsetX, y + offsetY, _laneSample);
+      const laneX = _laneSample[0];
+      const laneY = _laneSample[1];
+      if (laneX * laneX + laneY * laneY < 0.01) continue;
       if (probe > 0) {
         const offsetLength = Math.sqrt(offsetX * offsetX + offsetY * offsetY);
-        const laneLength = Math.sqrt(_lane.x * _lane.x + _lane.y * _lane.y);
-        _lane.x = _lane.x / laneLength + (offsetX / offsetLength) * 1.3;
-        _lane.y = _lane.y / laneLength + (offsetY / offsetLength) * 1.3;
+        const laneLength = Math.sqrt(laneX * laneX + laneY * laneY);
+        _lane.x = laneX / laneLength + (offsetX / offsetLength) * 1.3;
+        _lane.y = laneY / laneLength + (offsetY / offsetLength) * 1.3;
+      } else {
+        _lane.x = laneX;
+        _lane.y = laneY;
       }
       return true;
     }

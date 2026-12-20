@@ -3,6 +3,38 @@ import { LAYER_ROCKET, MASK_ROCKET, ROCKET_H, ROCKET_LEN, ROCKET_THRUST } from '
 const { GameObject, RigidBody, Collider, SpriteRenderer, ParticleEmitter, Keyboard, enums } = WEED;
 const { ShapeType } = enums;
 
+// The exhaust, emitted every frame the rocket fires: presets, compiled once, so an emit passes only where it is (and the
+// flame its direction) and makes no garbage.
+/** The flame: hot dots thrown out of the tail along (dirX, dirY), falling as they cool. */
+const ROCKET_FLAME = ParticleEmitter.define({
+  flat: true,
+  count: { min: 1, max: 5 },
+  spread: 0.1,
+  speed: { min: 1200, max: 3600 },
+  gravity: 2376,
+  lifespan: { min: 100, max: 300 },
+  scale: { min: 0.5, max: 1 },
+  texture: '_metaball',
+  tint: { min: 0xffee66, max: 0xff6600 },
+  alpha: { from: 0.5, to: 0 },
+  layer: 'fire',
+});
+/** The smoke: one slow puff a frame that rises, grows and turns as it fades. */
+const ROCKET_SMOKE = ParticleEmitter.define({
+  flat: true,
+  count: 1,
+  spread: { min: 100, max: 360 },
+  speed: { min: 60, max: 300 },
+  gravity: -180,
+  lifespan: { min: 1000, max: 5900 },
+  scale: { from: { min: 0.2, max: 1 }, to: 5 },
+  texture: 'smoke',
+  tint: { min: 0x666666, max: 0xbbbbbb },
+  alpha: { from: { min: 0.1, max: 0.25 }, to: 0 },
+  rotation: { from: { min: 0, max: Math.PI * 2 }, to: { min: 0, max: Math.PI * 2 } },
+  layer: 'smoke',
+});
+
 export class MachineRocket extends GameObject {
   static instances = [];
   static serializable = true;
@@ -53,39 +85,8 @@ export class MachineRocket extends GameObject {
     const tailX = this.x + nx * (ROCKET_LEN);
     const tailY = this.y + ny * (ROCKET_LEN);
 
-    ParticleEmitter.emit({
-      flat: true,
-      count: { min: 1, max: 5 },
-      x: tailX,
-      y: tailY,
-      dirX: nx,
-      dirY: ny,
-      spread: 0.1,
-      speed: { min: 1200, max: 3600 },
-      gravity: 2376,
-      lifespan: { min: 100, max: 300 },
-      scale: { min: 0.5, max: 1 },
-      texture: '_metaball',
-      tint: { min: 0xffee66, max: 0xff6600 },
-      alpha: { from: 0.5, to: 0 },
-      layer: 'fire',
-    });
-
-    ParticleEmitter.emit({
-      flat: true,
-      count: 1,
-      x: tailX,
-      y: tailY,
-      spread: { min: 100, max: 360 },
-      speed: { min: 60, max: 300 },
-      gravity: -180,
-      lifespan: { min: 1000, max: 5900 },
-      scale: { from: { min: 0.2, max: 1 }, to: 5 },
-      texture: 'smoke',
-      tint: { min: 0x666666, max: 0xbbbbbb },
-      alpha: { from: { min: 0.1, max: 0.25 }, to: 0 },
-      rotation: { from: { min: 0, max: Math.PI * 2 }, to: { min: 0, max: Math.PI * 2 } },
-      layer: 'smoke',
-    });
+    // Flat presets: no height (z undefined); the count is the preset's range.
+    ParticleEmitter.emitPreset(ROCKET_FLAME, tailX, tailY, undefined, undefined, nx, ny);
+    ParticleEmitter.emitPreset(ROCKET_SMOKE, tailX, tailY);
   }
 }

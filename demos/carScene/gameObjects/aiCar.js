@@ -6,7 +6,8 @@ import { CarComponent } from '../components/carComponent.js';
 
 const { SpriteRenderer, RigidBody, Collider, CollisionListener, NavGrid, dot2 } = WEED;
 
-const _navVec = { x: 0, y: 0 };
+/** The flowfield's direction, filled by NavGrid.sampleStaticFlowfield: [0] x, [1] y. */
+const _nav = new Float64Array(2);
 
 export class AICar extends Car {
 
@@ -18,25 +19,33 @@ export class AICar extends Car {
     static aiBrakeForwardSpeedThreshold = 60; // px/s
     static flowfieldName = 'roads';
 
+    /**
+     * The field's handle, not its name every tick. A handle is this thread's: each logic worker's copy of the car asks
+     * for it when it is made (a plain field set in onSpawned would be the spawning worker's alone).
+     */
+    flowfield = NavGrid.getStaticFlowfieldHandle(this.constructor.flowfieldName);
+
     tick(dtRatio) {
         super.tick(dtRatio);
 
-        NavGrid.requestVectorFromStaticFlowfield(this.constructor.flowfieldName, this.x, this.y, _navVec);
+        NavGrid.sampleStaticFlowfield(this.flowfield, this.x, this.y, _nav);
+        let wayX = _nav[0];
+        let wayY = _nav[1];
 
-        if (_navVec.x === 0 && _navVec.y === 0) {
+        if (wayX === 0 && wayY === 0) {
             const player = PlayerCar.getFirstActiveInstance();
             if (player) {
-                _navVec.x = player.x - this.x;
-                _navVec.y = player.y - this.y;
+                wayX = player.x - this.x;
+                wayY = player.y - this.y;
             }
         }
 
-        const lenSq = _navVec.x * _navVec.x + _navVec.y * _navVec.y;
+        const lenSq = wayX * wayX + wayY * wayY;
         if (lenSq < 0.01) return;
 
         const inv = 1 / Math.sqrt(lenSq);
-        const nx = _navVec.x * inv;
-        const ny = _navVec.y * inv;
+        const nx = wayX * inv;
+        const ny = wayY * inv;
         const fx = this.forwardX;
         const fy = this.forwardY;
         // cross/dot vs Transform.rotC/S facing — no atan2(nav) / cos(angleDiff)

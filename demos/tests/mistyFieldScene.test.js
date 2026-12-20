@@ -8,16 +8,28 @@ import '../../tests/helpers/registerWebRoot.mjs';
 
 const WEED = (await import('../../src/index.js')).default;
 const { ParticleEmitter, seededRandom } = WEED;
-const mist = await import('../../demos/mistyFieldScene/mist.js');
 
+// The presets mist.js defines when it loads, by id: an emitPreset call is read as its preset's config.
+const presetConfigs = [];
+const define = ParticleEmitter.define;
+ParticleEmitter.define = (cfg) => presetConfigs.push(structuredClone(cfg)) - 1;
+let mist;
+try {
+  mist = await import('../../demos/mistyFieldScene/mist.js');
+} finally {
+  ParticleEmitter.define = define;
+}
+
+/** Every emit `emit` makes, literal or preset, as the config it emits. */
 function callsOf(emit) {
-  const saved = ParticleEmitter.emit;
+  const saved = { emit: ParticleEmitter.emit, emitPreset: ParticleEmitter.emitPreset };
   const calls = [];
   ParticleEmitter.emit = (cfg) => calls.push(structuredClone(cfg));
+  ParticleEmitter.emitPreset = (preset) => calls.push(presetConfigs[preset]);
   try {
     emit();
   } finally {
-    ParticleEmitter.emit = saved;
+    Object.assign(ParticleEmitter, saved);
   }
   return calls;
 }

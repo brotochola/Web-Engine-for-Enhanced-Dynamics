@@ -219,9 +219,10 @@ export class CarScene extends WEED.Scene {
         ]);
     }
 
-    async preload() {
-        console.log('🚗 CarScene: Preloading...');
+    // No preload(): the scene has no infrastructure to set up before its world (its tilemap is declared in config.layers).
 
+    /** The world: the player's car, the AI cars and the people (none is serializable, so all of it is create's). */
+    create() {
         const centerX = this.config.worldWidth / 2;
         const centerY = this.config.worldHeight / 2;
 
@@ -256,12 +257,6 @@ export class CarScene extends WEED.Scene {
         }
 
         this.createNavGridForTheFlowField();
-
-        console.log('🚗 CarScene: Preloaded!');
-
-    }
-
-    create() {
 
         console.log('🚗 CarScene: Player car and AI cars spawned! Drive with WASD/Arrow keys - AI cars follow you via flowfield pathfinding.');
     }

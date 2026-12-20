@@ -123,7 +123,12 @@ export class ParticleLabScene extends Scene {
     }
     if (!fire) return;
 
-    ParticleEmitter.emit({ ...this.emitCfg, x: Mouse.x, y: Mouse.y });
+    // The lab's config changes with every knob, so it stays a literal emit (a preset is defined for good: one per knob
+    // turn would pile up). The one config rebuildEmitCfg made takes the pointer's place: no copy of it per shot.
+    const cfg = this.emitCfg;
+    cfg.x = Mouse.x;
+    cfg.y = Mouse.y;
+    ParticleEmitter.emit(cfg);
   }
 
   async destroy() {

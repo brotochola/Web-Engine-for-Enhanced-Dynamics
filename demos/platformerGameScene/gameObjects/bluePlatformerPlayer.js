@@ -1,7 +1,48 @@
 import { Platform } from './platform.js';
 import { PlatformerCharacterComponent } from '../components/platformerCharacterComponent.js';
 
-const { LightEmitter, GameObject, AdobeAnimComponent, ParticleEmitter, AdobeAnimRegistry, RigidBody, Collider, Keyboard, Gamepad, CollisionListener, Transform, Camera } = WEED;
+const { LightEmitter, GameObject, AdobeAnimComponent, ParticleEmitter, AdobeAnimRegistry, RigidBody, Collider, Keyboard, Gamepad, CollisionListener, Transform, Camera, rng } = WEED;
+
+// The player's dust: presets, compiled once, so an emit passes only where it is and how much (and the walk's dust its
+// speed) and makes no garbage.
+/** Landing on a platform: a puff every way. */
+const LANDING_DUST = ParticleEmitter.define({
+  flat: true,
+  texture: '_whiteCircle',
+  alpha: { from: { min: 0.25, max: 0.5 }, to: 0 },
+  scale: { min: 0.66, max: 2 },
+  lifespan: { min: 100, max: 500 },
+  angleXY: { min: -Math.PI, max: Math.PI },
+  speed: { min: 180, max: 300 },
+  layer: 'dust',
+});
+/**
+ * Walking: dust kicked along the x axis, within about a degree of it. Its speed is in the player's x speeds: the emit
+ * scales it by -0.6 vx, so it flies back, up to 60 % as fast as the player.
+ */
+const WALKING_DUST = ParticleEmitter.define({
+  flat: true,
+  texture: '_whiteCircle',
+  alpha: { from: { min: 0.05, max: 0.15 }, to: 0 },
+  scale: { min: 1, max: 2.3 },
+  lifespan: 300,
+  dirX: 1,
+  dirY: 0,
+  spread: 0.0175,
+  speed: { min: 0, max: 1 },
+  layer: 'dust',
+});
+/** Jumping: a little dust left where the player was. */
+const JUMPING_DUST = ParticleEmitter.define({
+  flat: true,
+  texture: '_whiteCircle',
+  alpha: { from: { min: 0.25, max: 0.5 }, to: 0 },
+  scale: { min: 0.66, max: 2 },
+  lifespan: 300,
+  angleXY: 0,
+  speed: 0,
+  layer: 'dust',
+});
 
 export class BluePlatformerPlayer extends GameObject {
   static serializable = true;
@@ -33,19 +74,7 @@ export class BluePlatformerPlayer extends GameObject {
   }
 
   emitPArticles() {
-    ParticleEmitter.emit({
-      flat: true,
-      count: Math.floor(this.rigidBody.speed / 60),
-      x: this.x,
-      y: this.y,
-      texture: '_whiteCircle',
-      alpha: { from: { min: 0.25, max: 0.5 }, to: 0 },
-      scale: { min: 0.66, max: 2 },
-      lifespan: { min: 100, max: 500 },
-      angleXY: { min: -Math.PI, max: Math.PI },
-      speed: { min: 180, max: 300 },
-      layer: 'dust',
-    });
+    ParticleEmitter.emitPreset(LANDING_DUST, this.x, this.y, undefined, Math.floor(this.rigidBody.speed / 60));
   }
 
   onCollisionExit(other) {
@@ -171,39 +200,13 @@ export class BluePlatformerPlayer extends GameObject {
 
   emitPArticlesAsIWalk() {
     if (this.platformerCharacterComponent.isItStandingOnPlatform > -1 && Math.abs(this.vx) > 0) {
-      const randomOffset = rng() * 2 - 1
-      ParticleEmitter.emit({
-        flat: true,
-        count: rng() * 3,
-        x: this.x,
-        y: this.y + randomOffset * 10 + 10,
-        texture: '_whiteCircle',
-        alpha: { from: { min: 0.05, max: 0.15 }, to: 0 },
-        scale: { min: 1, max: 2.3 },
-        lifespan: 300,
-        // Within about a degree of the x axis; a negative speed throws the dust back, up to 60 % of the player's.
-        angleXY: randomOffset * 0.0175,
-        speed: { min: 0, max: -this.vx * 0.6 },
-        layer: 'dust',
-      });
+      const randomOffset = rng() * 2 - 1;
+      ParticleEmitter.withSpeedFactor(-this.vx * 0.6)
+        .emitPreset(WALKING_DUST, this.x, this.y + randomOffset * 10 + 10, undefined, rng() * 3);
     }
   }
 
   emitPArticlesAsJump() {
-
-    ParticleEmitter.emit({
-      flat: true,
-      count: rng() * 3,
-      x: this.x,
-      y: this.y,
-      texture: '_whiteCircle',
-      alpha: { from: { min: 0.25, max: 0.5 }, to: 0 },
-      scale: { min: 0.66, max: 2 },
-      lifespan: 300,
-      angleXY: 0,
-      speed: 0,
-      layer: 'dust',
-    });
-
+    ParticleEmitter.emitPreset(JUMPING_DUST, this.x, this.y, undefined, rng() * 3);
   }
 }

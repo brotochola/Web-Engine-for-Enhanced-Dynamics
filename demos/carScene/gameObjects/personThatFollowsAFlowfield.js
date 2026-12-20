@@ -6,8 +6,42 @@ const { ParticleEmitter, Decal, SoundManager } = WEED;
 
 const { rng, GameObject, RigidBody, Collider, CollisionListener, DirectionalSprite, NavGrid, Transform, Time } = WEED;
 
-// Reusable object for flowfield sampling (zero allocation)
-const _navVec = { x: 0, y: 0 };
+/** The flowfield's direction, filled by NavGrid.sampleStaticFlowfield: [0] x, [1] y. */
+const _nav = new Float64Array(2);
+
+// The blood: presets, compiled once, so an emit passes only where it is, how much and which way, and makes no garbage.
+/**
+ * A car's hit: blood thrown along the car's velocity. The emit's direction is that velocity in px/s, not a unit one, and
+ * a particle leaves at the direction times its speed: so the speed is the share of the car's velocity the blood leaves
+ * with, 35 to 90 %.
+ */
+const BLOOD_FROM_A_HIT = ParticleEmitter.define({
+  texture: 'blood',
+  z: 10,
+  spread: 0.45,
+  speed: { min: 0.35, max: 0.9 },
+  vz: { min: 0, max: 240 },
+  lifespan: 2000,
+  gravity: 540,
+  scale: { min: 0.1, max: 0.2 },
+  alpha: { min: 0.4, max: 0.9 },
+  tint: { min: 0xaaaaaa, max: 0xffffff },
+  stayOnTheFloor: true,
+});
+/** A death: blood every way. */
+const BLOOD_OF_A_DEATH = ParticleEmitter.define({
+  texture: 'blood',
+  z: 10,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 42, max: 120 },
+  vz: { min: 0, max: 240 },
+  lifespan: 2000,
+  gravity: 540,
+  scale: { min: 0.1, max: 0.2 },
+  alpha: { min: 0.4, max: 0.9 },
+  tint: { min: 0xaaaaaa, max: 0xffffff },
+  stayOnTheFloor: true,
+});
 
 export class PersonThatFollowsAFlowfield extends GameObject {
   static deriveSpeed = true;
@@ -43,6 +77,12 @@ export class PersonThatFollowsAFlowfield extends GameObject {
   /** Match MySoldier.chaseStrength — used for car avoid 1/r */
   static avoidChaseStrength = 24500;
   static peopleSpritesheets = ['civil1', 'civil2', 'civil3'];
+
+  /**
+   * The field's handle, not its name every tick. A handle is this thread's: each logic worker's copy of the person asks
+   * for it when it is made (a plain field set in onSpawned would be the spawning worker's alone).
+   */
+  flowfield = NavGrid.getStaticFlowfieldHandle(PersonThatFollowsAFlowfield.flowfieldName);
 
   onSpawned(spawnConfig = {}) {
     const spritesheets = this.constructor.peopleSpritesheets;
@@ -125,26 +165,8 @@ export class PersonThatFollowsAFlowfield extends GameObject {
 
     if (firstContact) this.addVelocity(carVx * 0.35, carVy * 0.35);
 
-    // dir is the car's velocity in px/s and emit does v = dir * speed, so speed is the share of the car's
-    // velocity the blood leaves with: 35 to 90 %.
-    ParticleEmitter.emit({
-      count: Math.max(3, Math.floor(damage * 28)),
-      texture: 'blood',
-      x: this.x,
-      y: this.y,
-      z: 10,
-      dirX: carVx,
-      dirY: carVy,
-      spread: 0.45,
-      speed: { min: 0.35, max: 0.9 },
-      vz: { min: 0, max: 240 },
-      lifespan: 2000,
-      gravity: 540,
-      scale: { min: 0.1, max: 0.2 },
-      alpha: { min: 0.4, max: 0.9 },
-      tint: { min: 0xaaaaaa, max: 0xffffff },
-      stayOnTheFloor: true,
-    });
+    // z 0: the preset's 10 px above the floor.
+    ParticleEmitter.emitPreset(BLOOD_FROM_A_HIT, this.x, this.y, 0, Math.max(3, Math.floor(damage * 28)), carVx, carVy);
   }
 
   die() {
@@ -155,22 +177,7 @@ export class PersonThatFollowsAFlowfield extends GameObject {
 
     SoundManager.play('dolor', this.x, this.y);
 
-    ParticleEmitter.emit({
-      count: Math.floor(10 + rng() * 5),
-      texture: 'blood',
-      x: this.x,
-      y: this.y,
-      z: 10,
-      angleXY: { min: 0, max: Math.PI * 2 },
-      speed: { min: 42, max: 120 },
-      vz: { min: 0, max: 240 },
-      lifespan: 2000,
-      gravity: 540,
-      scale: { min: 0.1, max: 0.2 },
-      alpha: { min: 0.4, max: 0.9 },
-      tint: { min: 0xaaaaaa, max: 0xffffff },
-      stayOnTheFloor: true,
-    });
+    ParticleEmitter.emitPreset(BLOOD_OF_A_DEATH, this.x, this.y, 0, Math.floor(10 + rng() * 5));
 
     this.personAnimationFSM.forceChangeState(PersonAnimationFSM.states.DYING);
   }
@@ -237,14 +244,9 @@ export class PersonThatFollowsAFlowfield extends GameObject {
 
     this.avoidCars();
 
-    NavGrid.requestVectorFromStaticFlowfield(
-      PersonThatFollowsAFlowfield.flowfieldName,
-      this.x,
-      this.y,
-      _navVec,
-    );
+    NavGrid.sampleStaticFlowfield(this.flowfield, this.x, this.y, _nav);
     const factor = PersonThatFollowsAFlowfield.flowFollowStrength;
-    this.addAcceleration(_navVec.x * factor, _navVec.y * factor);
+    this.addAcceleration(_nav[0] * factor, _nav[1] * factor);
 
     const myX = this.x;
     const myY = this.y;
