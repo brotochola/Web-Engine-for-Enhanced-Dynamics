@@ -32555,7 +32555,9 @@
       "records": [
         "R-2970",
         "R-2985",
-        "R-2986"
+        "R-2986",
+        "R-2993",
+        "R-2994"
       ],
       "result": "",
       "id": "N-701",
@@ -33008,6 +33010,26 @@
       ],
       "statusText": "Found 2026-12-20 by the owner in demos/apcScene with the APC selected in the debug UI.",
       "next": ""
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [
+        "R-2993"
+      ],
+      "result": "",
+      "id": "E-692",
+      "kind": "speed",
+      "area": "logic",
+      "status": "open",
+      "title": "N-701's capture copies every live entity's x, y, rotC, rotS and z each logic frame: about 7 µs a frame for every 1 000 live entities in a scene (bunnyMark 60 000: logic 0.66 → 1.10 ms; Predator 0.55 → 0.79 ms), the memory's speed, not the copy's",
+      "aliases": [
+        "capture copy cost",
+        "copyPoseSpans",
+        "logic capture bytes"
+      ],
+      "statusText": "Found 2026-12-20 by measure:all v0.22.0 against dfc7b2dd (the v0.23.0 release check): logic +28 % to +86 % in every scene with entities, on every machine; profiled on this PC (sceneAb --profile).",
+      "next": "Fewer bytes, each with a parity test against the whole copy: z only once a scene has an entity off z 0 (a counter in Transform's z setter); rotC and rotS only over the spans of classes whose entities turn; life over the spans when the spans did not grow; or the columns of an entity that did not move since the slot's frame left alone (a moved bit set by the pose setters, logic's own writes). Primary: logic's STEP_MS − WAIT_MS in bunnyMark 60 000 and predatorCrowd; below the 6 ms floor, a hygiene change unless it reaches it."
     }
   ],
   "records": [
@@ -60673,6 +60695,24 @@
       "commits": [
         "5c66fb71"
       ]
+    },
+    {
+      "id": "R-2993",
+      "date": "2026-12-20",
+      "time": "02:44",
+      "timeFrom": "recorded",
+      "title": "N-701's capture costs logic about 7 µs a frame per 1 000 live entities in a scene (measure:all v0.22.0 vs dfc7b2dd), not R-2985's 20 µs",
+      "verdict": "note",
+      "text": "**Claim checked:** R-2985 put N-701's capture copy at 20 µs a frame in Predator. measure:all v0.22.0 against dfc7b2dd\n(the release check, GitHub VMs, Chromium without drawing, logic's STEP_MS − WAIT_MS, sources) says more, on every\nmachine:\n\n| scene | Linux x64 | Linux ARM |\n|---|---|---|\n| bunnyMark (60 000) | 0.57 → 0.96 ms, +66 % | 0.41 → 0.73 ms, +78 % |\n| predator (crowd 0.4) | 0.33 → 0.61 ms, +86 % | 0.27 → 0.44 ms, +62 % |\n| predatorCrowd (2.5) | 1.73 → 2.54 ms, +43 % | 1.08 → 1.45 ms, +37 % |\n| boids | 0.23 → 0.45 ms, +79 % | 0.19 → 0.26 ms, +36 % |\n| balls | 0.20 → 0.26 ms, +29 % | 0.15 → 0.18 ms, +28 % |\n\n**Where:** on this PC, sceneAb --profile, v0.22.0 against 9c7ba06e, 2 pairs: bunnyMark logic 0.66 → 1.10 ms, predator\n0.55 → 0.79 ms. Logic's new self time is the capture: copyPoseSpans 248 ms of 480 frames in bunnyMark (about 0.5 ms a\nframe, under the profiler), copyPoseSpans 57–99 ms and writeCapture 28–47 ms in predator (0.18–0.3 ms a frame); the\nrest of logic's profile is as in v0.22.0.\n\n**Why it is slow:** the copy is the memory's speed in the scene, not the copy's. In Node, warm, the same 1.2 MB\n(bunnyMark's five columns) moves in 0.038 ms with copyWithin on the shared buffer (31 GB/s) and 0.025 ms with wasm\nmemory.copy (47 GB/s); in the scene it takes about ten times that, its columns and slots out of cache and read by\npre-render and the renderer meanwhile. The capture's own note already has memory.copy no faster in Chrome (412\nagainst 360 µs at 100 000 entities). About 7 µs a frame for every 1 000 live entities on this PC.\n\n**Verdict:** note. The cost is N-701's design (each logic frame's poses copied whole, so the frame drawn is one logic\nframe), proportional to the live entities; logic stays far under its frame in every scene measured. Ways to copy\nfewer bytes filed as E-692."
+    },
+    {
+      "id": "R-2994",
+      "date": "2026-12-20",
+      "time": "02:49",
+      "timeFrom": "recorded",
+      "title": "measure:all v0.22.0 against dfc7b2dd (the v0.23.0 release check): logic slower by N-701's capture, bunnyMark's renderer -50 %, tests green but two that waited too little (fixed)",
+      "verdict": "note",
+      "text": "**measure:all v0.22.0 (c8a2a990) against dfc7b2dd (0.22.156), the v0.23.0 release check, on GitHub: 74 jobs, 64\nVMs.** Saved as docs/internal/measures/2026-12-20-measure-v0-22-0-vs-dfc7b2dd.json (117 kernels, 18 scenes). The B\nside's bundles are not on npm yet, so its @bundle rows ran B's bundles built on the VMs.\n\n- **Scenes** (STEP_MS − WAIT_MS, nothing drawn, 4 VMs a machine): logic slower in every scene with entities, on every\n  machine (bunnyMark +66/+78 %, predator +86/+62 %, predatorCrowd +43/+37 %, boids +79/+36 %, balls +29/+28 %, Linux\n  x64/ARM, sources; the bundles alike): N-701's capture copy, profiled and recorded on its own (R-2993, E-692).\n  bunnyMark's renderer −47/−55 % (the keyed pack, gpuPackKeyed +120 to +202 % as a kernel). Pre-render +4 to +17 % in\n  most scenes, inside its limits but for predatorCrowd Linux x64 (+8.0 %, limit 7.6) and balls Linux x64 (+6.7 %, limit\n  6.3): not looked into yet.\n- **Kernels** (109 on both): 3 faster and 5 slower on two machines or more. spinLock −17 to −21 %: its new case, the\n  sim clock's seqlock write uncontended, costs twice v0.22.0's since F13's claim (58664599; spins, then sleeps on the\n  generation); written once a main frame, nanoseconds. particleShot −9 to −10 %, spawnPath −3 to −5 %, auditFix −3 %\n  (its textureUnion case −23.5 % on Windows), ray −3 % (hasLineOfSight −5.2 %): not looked into yet.\n- **Tests:** node 5 188 to 5 191 of 5 195 on the four systems; demos 227/227 on each. physicsWorkerEntry.test.js failed\n  its three tests on both Linux machines (the host and the glue imported later than its 50 turns of the loop): the\n  test waits for them now (9c7ba06e), not reproduced here. spatialOwnership.test.js failed once on Windows x64, as in\n  measure:all v0.20.0 against v0.21.0. Race stress: no engine case bad but the camera case, 1 or 2 a run on each machine: the case's own\n  first read, before its writer's first write (the words as Camera.initialize leaves them; the case compares the\n  target zoom since this release). Fixed in the case (8cc2cb53): 9 of 10 runs bad 1 before, 0 of 10 after; with the\n  reader's second sequence check removed it finds 2 711 to 12 884 a run.\n- **Demos on SwiftShader:** every scene booted. predatorScene's log: ParticleEmitter's warning that more particles are\n  alive in view than its ring draws (65 536), with the renderer at 0.5 fps on SwiftShader."
     }
   ],
   "leads": [
