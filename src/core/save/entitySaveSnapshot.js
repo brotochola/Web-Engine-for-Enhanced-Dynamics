@@ -475,6 +475,8 @@ export function applyEntitySaveRestore(entityIndex, EntityClass, saveRestore) {
   plan.apply(entityIndex);
   Transform.parent[entityIndex] = entityIdNone;
 
+  // E-692: the saved pose for logic's capture, marked before the entity is active again.
+  if (entityIndex < Transform._poseMoved.length) Transform._poseMoved[entityIndex] = 1;
   // Ensure entity stays active after restore overwrite
   if (Transform.active) Transform.active[entityIndex] = 1;
   // Its class's type id in this scene: the saved one is the class's place in the `static entities` of the scene that

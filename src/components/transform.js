@@ -14,8 +14,14 @@
 // Pre-render draws each child from where its parent is drawn. After the columns, Transform's block holds the link
 // region (linkRegionLayout): LINK_WORDS words, the life of its parent each child was linked to, the child list logic
 // publishes for pre-render, the orphan ring logic0 drains, each entity's
-// life and the pre-render frame its life last ended in. The block's layout is transformLayout.js's, which the physics
-// host (src/box2d/physicsHost.js) binds too.
+// life and the pre-render frame its life last ended in, and E-692's marks. The block's layout is transformLayout.js's,
+// which the physics host (src/box2d/physicsHost.js) binds too.
+//
+// E-692: the pose (x, y, z, rotC, rotS, rotation) is written only through Transform's methods (setX, setY, setZ,
+// setPosition, setRotation, setRotationCS, moveBy) and the entity's setters, which mark the entity moved
+// (Transform._poseMoved[i] = 1, after the value); the engine's own writers mark too (a spawn's activation, the child
+// walk, tweens). Logic's capture of the frame (src/util/logicCapture.js) copies only the marked entities, and the
+// classes with a body whole. A pose written straight into a column is seen by logic, not drawn.
 
 import { Component } from '../core/component.js';
 import { EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
@@ -126,6 +132,13 @@ export class Transform extends Component {
    * draws nothing for a slot whose life ended in the frame it emits: its collect may have listed the entity that left.
    */
   static lifeEnd = new Int32Array(0);
+  /**
+   * E-692: each entity's mark, 1 once its pose (x, y, z, rotC, rotS) was written since logic's capture took it: the
+   * pose methods and setters set it after the value, the capture clears it (logicCapture.js).
+   */
+  static _poseMoved = new Uint8Array(0);
+  /** E-692: each entity's pending slots, the capture's alone (logicCapture.js): bit s, slot s lacks its pose of now. */
+  static _posePending = new Uint8Array(0);
   /** The child list logic publishes (LINK_LIST_COUNT entries, under LINK_LIST_SEQ), which pre-render composes. */
   static childList = new Int32Array(0);
   /** Children the child walk found orphaned (their parent despawned), for logic0 to despawn (LINK_ORPHAN_HEAD / TAIL). */
@@ -164,6 +177,8 @@ export class Transform extends Component {
     Transform.orphans = links.orphans;
     Transform.life = links.life;
     Transform.lifeEnd = links.lifeEnd;
+    Transform._poseMoved = links.moved;
+    Transform._posePending = links.pending;
   }
 
   static clearArrays() {
@@ -185,6 +200,8 @@ export class Transform extends Component {
     Transform.orphans = new Int32Array(LINK_ORPHAN_CAP);
     Transform.life = new Int32Array(0);
     Transform.lifeEnd = new Int32Array(0);
+    Transform._poseMoved = new Uint8Array(0);
+    Transform._posePending = new Uint8Array(0);
   }
 
   /**
@@ -307,6 +324,7 @@ export class Transform extends Component {
       else if (r <= -PI) r += TWO_PI;
       rotation[i] = r;
     }
+    Transform._poseMoved[i] = 1;
   }
 
   /** A pose write to a child: GameObject's warning, and nothing written. */
@@ -365,6 +383,7 @@ export class Transform extends Component {
       return;
     }
     col[i] = z;
+    TransformClass._poseMoved[i] = 1;
     staticSceneryChangedAt(i);
   }
 
@@ -402,7 +421,22 @@ export class Transform extends Component {
     const a = SETTER_ARGS64;
     a[0] = c;
     a[1] = s;
-    rotationCSAt(i, poseBitsAt(i));
+    rotationCSAt(i, componentBitsAt(i));
+  }
+
+  /**
+   * E-692: move entity i by (dx, dy): its x and y read, added to and written back, as `Transform.x[i] += dx` would (the
+   * same float32), with what setPosition does (a body's SET_TRANSFORM, the static scenery counter, the mark the capture
+   * copies by). Nothing for (0, 0). A child's is refused, with the warning.
+   * @param {number} i - entity index
+   * @param {number} dx - px
+   * @param {number} dy - px
+   */
+  static moveBy(i, dx, dy) {
+    const a = SETTER_ARGS64;
+    a[0] = dx;
+    a[1] = dy;
+    moveByAt(i, poseBitsAt(i));
   }
 
   /**
@@ -416,44 +450,26 @@ export class Transform extends Component {
     if (policy !== null) policy(i, p);
   }
 
-  // Pose views (HEAP or Weed SAB) — instance accessors for entity.transform.x etc. A child's pose is composed (its
-  // parent's plus its local offset): a write to it is ignored, with a warning.
+  // Pose views (HEAP or Weed SAB) — instance accessors for entity.transform.x etc., written as entity.x is (E-692: through
+  // Transform's pose methods, which mark the move). A child's pose is composed (its parent's plus its local offset): a
+  // write to it is put back, with a warning.
   get x() {
     return Transform.x[this.index];
   }
   set x(value) {
-    const i = this.index;
-    if (Transform.parent[i] < entityIdNone) {
-      Transform._ignoredPoseWrite(i);
-      return;
-    }
-    Transform.x[i] = value;
+    Transform.setX(this.index, value);
   }
   get y() {
     return Transform.y[this.index];
   }
   set y(value) {
-    const i = this.index;
-    if (Transform.parent[i] < entityIdNone) {
-      Transform._ignoredPoseWrite(i);
-      return;
-    }
-    Transform.y[i] = value;
+    Transform.setY(this.index, value);
   }
   get rotation() {
     return Transform.rotation ? Transform.rotation[this.index] : 0;
   }
   set rotation(value) {
-    const i = this.index;
-    if (Transform.parent[i] < entityIdNone) {
-      Transform._ignoredPoseWrite(i);
-      return;
-    }
-    if (Transform.rotation) Transform.rotation[i] = value;
-    if (Transform.rotC && Transform.rotS) {
-      Transform.rotC[i] = Math.cos(value);
-      Transform.rotS[i] = Math.sin(value);
-    }
+    Transform.setRotation(this.index, value);
   }
   get rotC() {
     return Transform.rotC[this.index];
@@ -577,6 +593,7 @@ function isLinkedChild(i) {
  * @param {number} axes - POSE_X, POSE_Y or POSE_XY
  */
 export function poseMovedAt(i, bits, axes) {
+  TransformClass._poseMoved[i] = 1;
   staticSceneryChangedAt(i);
   // The two rarer cases in functions of their own: a caller's inlining budget pays for the common path only.
   if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i, axes);
@@ -591,6 +608,7 @@ export function poseMovedAt(i, bits, axes) {
  * @param {number} bits - its component bits
  */
 export function poseXMovedAt(i, bits) {
+  TransformClass._poseMoved[i] = 1;
   staticSceneryChangedAt(i);
   if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i, POSE_X);
   else if (isLinkedChild(i)) childPoseWrittenAt(i);
@@ -602,6 +620,7 @@ export function poseXMovedAt(i, bits) {
  * @param {number} bits - its component bits
  */
 export function poseYMovedAt(i, bits) {
+  TransformClass._poseMoved[i] = 1;
   staticSceneryChangedAt(i);
   if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i, POSE_Y);
   else if (isLinkedChild(i)) childPoseWrittenAt(i);
@@ -647,9 +666,34 @@ export function positionAt(i, bits) {
   }
   T.x[i] = x;
   T.y[i] = y;
+  T._poseMoved[i] = 1;
   staticSceneryChangedAt(i);
   // R-2869: the rotation the body has (NaN), not the column's, which physics's export may be writing now.
   if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetTransform(i, x, y, NaN, NaN);
+}
+
+/**
+ * moveBy's work, dx and dy in SETTER_ARGS64: x + dx and y + dy computed in doubles from the columns' float32 and stored
+ * as float32, as `x[i] += dx` is; then setPosition's work on what was stored.
+ * @param {number} i - entity index
+ * @param {number} bits - its component bits
+ */
+export function moveByAt(i, bits) {
+  const dx = SETTER_ARGS64[0];
+  const dy = SETTER_ARGS64[1];
+  if (dx === 0 && dy === 0) return;
+  if (isLinkedChild(i)) {
+    Transform._ignoredPoseWrite(i);
+    return;
+  }
+  const T = TransformClass;
+  const xs = T.x;
+  const ys = T.y;
+  xs[i] += dx;
+  ys[i] += dy;
+  T._poseMoved[i] = 1;
+  staticSceneryChangedAt(i);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetTransform(i, xs[i], ys[i], NaN, NaN);
 }
 
 /**
@@ -677,6 +721,7 @@ export function rotationAt(i, bits) {
     rotC[i] = c;
     rotS[i] = s;
   }
+  T._poseMoved[i] = 1;
   // R-2869: the values given, not the columns read back (physics's export may be writing them now).
   if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetRotCS(i, c, s);
 }
@@ -700,6 +745,7 @@ export function rotationCSAt(i, bits) {
     rotC[i] = c;
     T.rotS[i] = s;
   }
+  T._poseMoved[i] = 1;
   if (isCommandRingBound() && (bits & HAS_BODY) !== 0) {
     enqueueSetRotCS(i, c, s);
     return;
