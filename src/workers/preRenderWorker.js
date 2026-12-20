@@ -1588,10 +1588,13 @@ class PreRenderWorker extends AbstractWorker {
         }
         if (!LightEmitter.active || !this._queryLightEmitter || Query.queryPublishedFrame(this._queryLightEmitter) === -1) return;
         const lights = Query.queryActiveEntities(this._queryLightEmitter);
+        // N-701: the drawn frame's (a light spawned since logic captured it has no height in it yet).
+        const entityActive = Transform.active;
         for (let i = 0; i < lights.length; i++) {
             const id = lights[i];
+            if (!LightEmitter.active[id] || entityActive[id] !== 1 || !LightEmitter.castShadows[id]) continue;
             const height = LightEmitter.elevation[id] + z[id];
-            if (!LightEmitter.active[id] || !LightEmitter.castShadows[id] || !(height > 0)) continue;
+            if (!(height > 0)) continue;
             const range = LightEmitter.shadowRange[id];
             const radius = LightEmitter.radius[id];
             const reach = range > 0 && range < radius ? range : radius;
