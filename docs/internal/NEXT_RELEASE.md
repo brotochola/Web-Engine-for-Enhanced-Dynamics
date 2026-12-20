@@ -9,6 +9,12 @@ In the next release (since v0.23.0):
   (E-692's: only the entities that moved) is a WebAssembly kernel, sixteen entities at a time. bunnyMark with 400 000
   bunnies, every one moving every frame: logic 7.3 → 6.0 ms a frame (−18 %), so the 15 % E-692's methods cost there is
   gone (6.6 ms before E-692). 600 000 bunnies with 90 % standing still: logic 2.1 → 1.6 ms. No API change.
+- **An entity that only moved copies its position, not its rotation** (E-699). That copy now marks x and y apart from
+  the rotation and the height (z): `setPosition`, `moveBy`, `x` and `y` copy 8 of an entity's 20 bytes, the rotation
+  and z setters the other 12, a spawn or a child both. bunnyMark with 400 000 bunnies (setPosition only): logic 5.5 →
+  4.8 ms a frame (−13 %). In the copy alone, at 400 000 entities: everything moving 1 779 → 1 335 µs, 10 % rotating
+  1 265 → 1 048; a world standing still pays a third byte an entity to scan (52 → 83 µs), and entities that both move
+  and turn every frame 4–8 % more. No API change.
 
 In v0.23.0 (since v0.22.0):
 

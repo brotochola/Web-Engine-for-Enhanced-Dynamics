@@ -6,6 +6,22 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
+
+**Marks by column group (E-699).** After E-697 the copy for pre-render was as fast as the memory: about 15 ns a cache
+line, and an entity that moved touched ten of them, its x, y, rotC, rotS and z read and written into the slot. But
+`setPosition` changes only x and y. The pose now carries two marks, a byte each: `Transform._poseMoved` for x and y,
+a new `_poseTurned` for the rotation and the height. The setters mark their group, a spawn and the child walk both, and
+the kernel copies each group where its own pending bit is set: four cache lines instead of ten for an entity that only
+moved. A bit per group in one byte was the first idea and the wrong one: the capture clears a mark with a plain store,
+so a turn marked between its read and its clear would vanish with the move it took. A byte a group keeps E-697's
+argument whole, each byte stored 1 by every writer and cleared only where it was read set.
+
+In Chrome, at 400 000 entities, µs a capture: everything moving 1 779 → 1 335, 10 % moving at random 1 265 → 954, 10 %
+turning 1 265 → 1 048. What it costs: a world standing still scans a third byte an entity (52 → 83 µs), and entities
+that move and turn in the same frame copy everything and scan more (+4 to +8 %). bunnyMark with 400 000 bunnies: logic
+5.5 → 4.8 ms (−13 %, better in 4 pairs of 4).
+
 ## Sunday 20 December 2026 — A World That Moves Pays No More for Its Picture
 
 **The copy of what moved, in WebAssembly (E-697).** E-692 made logic's picture for pre-render copy only the entities
