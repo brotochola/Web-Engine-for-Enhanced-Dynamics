@@ -267,3 +267,41 @@ test('logic0 says it paused, and again after a frame stepped while paused; a run
   logic.afterManualStep();
   assert.equal(capture.sync[CAPTURE_SYNC.PAUSED], 0);
 });
+
+test('E-197: a captured frame carries the input logic acted on in it, and pre-render stamps its queue with the held one\'s', async () => {
+  const { loadWorker, cloneWorker } = await import('../bench/workerHarness.mjs');
+  const { createLatencyStampBuffer, bindLatencyStamp, STAMP_LOGIC } = await import('../../src/util/latencyStamp.js');
+  const { T, capture } = makeMemory();
+  const latency = bindLatencyStamp(createLatencyStampBuffer(1));
+  Object.assign(Transform, { x: T.x, y: T.y, rotC: T.rotC, rotS: T.rotS, z: T.z, life: T.life, active: T.active });
+  Transform.links = new Int32Array(LINK_WORDS);
+  try {
+    // Logic, one worker: its frame acted on input 500; its frame end stores it and captures the frame with it.
+    const logic = cloneWorker(await loadWorker('logicWorker.js', 'logicWorker'));
+    Object.assign(logic, { _capture: capture, _latency: latency, workerIndex: 0, totalLogicWorkers: 1 });
+    logic._injectedDeltaTime = 1; // a lockstep frame: no time, drawn as it comes
+    logic._latencyActing = 500;
+    logicFrame(T, 1);
+    logic.afterUpdate();
+    assert.equal(capture.sync[CAPTURE_SYNC.READY], 1);
+    assert.equal(capture.slots[captureSlotOf(1)].stamp[0], 500, 'the frame carries its input');
+    // Logic's next frame acted on input 600 and is out (the live word), not captured: pre-render draws frame 1.
+    Atomics.store(latency.i32, STAMP_LOGIC, 600);
+    const pre = cloneWorker(await loadWorker('preRenderWorker.js', 'preRenderWorker'));
+    Object.assign(pre, { _capture: capture, _latency: latency, poseSync: null, _poseReadyFrame: 0 });
+    pre.renderQueueStamp = new Int32Array(1);
+    pre._latchCapture();
+    assert.equal(pre._heldFrame, 1);
+    pre._stampQueue();
+    assert.equal(pre.renderQueueStamp[0], 500, 'the held frame\'s input, not logic\'s newest');
+    pre._releaseCapture();
+    // Paused (the live columns drawn): the live word.
+    setCapturePaused(capture, true);
+    pre._latchCapture();
+    assert.equal(pre._heldFrame, 0);
+    pre._stampQueue();
+    assert.equal(pre.renderQueueStamp[0], 600, 'live columns: logic\'s newest');
+  } finally {
+    Transform.clearArrays();
+  }
+});

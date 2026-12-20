@@ -103,6 +103,7 @@ import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/
 import { memoryFence } from '../util/memoryFence.js';
 import { POSE_SYNC, pickPoseFrame, poseSlotOf, poseStampWord, poseTimeOf } from '../util/poseSlots.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
+import { STAMP_LOGIC } from '../util/latencyStamp.js';
 import {
     bindCapture,
     captureSlotOf,
@@ -509,7 +510,7 @@ class PreRenderWorker extends AbstractWorker {
         this._pickGapMs = 1000 / 60;
         // N-701: the logic frames' capture (logicCapture.js; null without the collect's regions), the frame this frame
         // draws from it (0: none, Transform's live columns), whether Transform's columns point at its slot, the live
-        // columns they point at otherwise, and the held frame's camera words and simulation clock.
+        // columns they point at otherwise, and the held frame's camera words, input stamp (E-197) and simulation clock.
         this._capture = null;
         this._heldFrame = 0;
         this._captureBound = false;
@@ -520,6 +521,7 @@ class PreRenderWorker extends AbstractWorker {
         this._liveZ = new Float32Array(0);
         this._liveActive = new Uint8Array(0);
         this._captureCamera = new Float32Array(0);
+        this._captureStamp = 0;
         this._captureSim = NaN;
 
         // Texture metadata
@@ -1167,15 +1169,21 @@ class PreRenderWorker extends AbstractWorker {
     latchPhysicsPose() {
         this._latchPose();
         if (this.renderQueuePoseReady) this.renderQueuePoseReady[0] = this._poseReadyFrame;
-        // E-197: this queue shows the newer of the input logic has acted on (bodiless entities, read live) and the one
-        // the latched pose was stepped with.
-        if (this.renderQueueStamp && this._latency !== null) {
-            const sync = this.poseSync;
-            const ready = this._poseReadyFrame;
-            const pose = sync && sync.length > POSE_SYNC.STAMP_5 && ready > 0 ? sync[poseStampWord(poseSlotOf(ready))] : 0;
-            const logic = Atomics.load(this._latency.i32, 3);
-            this.renderQueueStamp[0] = pose > logic ? pose : logic;
-        }
+    }
+
+    /**
+     * E-197: this queue shows the newer of the input logic acted on in the frame drawn (body-less entities) and the one
+     * the latched pose was stepped with. After _latchCapture: a held logic frame's own stamp (logicCapture.js), the
+     * live word (STAMP_LOGIC) only when the live columns are drawn; the live word is logic's newest frame, a frame newer
+     * than the one held, so the lag read short by about a frame.
+     */
+    _stampQueue() {
+        if (!this.renderQueueStamp || this._latency === null) return;
+        const sync = this.poseSync;
+        const ready = this._poseReadyFrame;
+        const pose = sync && sync.length > POSE_SYNC.STAMP_5 && ready > 0 ? sync[poseStampWord(poseSlotOf(ready))] : 0;
+        const logic = this._heldFrame !== 0 ? this._captureStamp : Atomics.load(this._latency.i32, STAMP_LOGIC);
+        this.renderQueueStamp[0] = pose > logic ? pose : logic;
     }
 
     pixiIsMoreThanOneFrameBehind() {
@@ -1309,6 +1317,7 @@ class PreRenderWorker extends AbstractWorker {
         this.selectWriteBuffers();
         this.latchPhysicsPose();
         this._latchCapture();
+        this._stampQueue();
         this._composeChildren();
         this.latchCamera(deltaTime);
         this.resetFrameCounters();
@@ -2438,6 +2447,7 @@ class PreRenderWorker extends AbstractWorker {
         Transform.z = slot.z;
         Transform.active = slot.active;
         this._captureCamera = slot.camera;
+        this._captureStamp = slot.stamp[0];
         this._captureSim = slot.sim[0];
     }
 

@@ -9,7 +9,9 @@
  *
  * A slot: Transform's x, y, rotC, rotS, z (float32), life (int32) and active (uint8) of every entity, in the render-queue
  * memory (the collect kernel reads them in place: wasmMemoryMap.js logicPoseA..C), and in the header (logicPoseHeader),
- * the camera's words (Camera._data) and logic's simulation clock of the frame. Pre-render holds one slot for its frame
+ * the camera's words (Camera._data), the input stamp logic acted on in the frame (E-197, latencyStamp.js STAMP_LOGIC: the
+ * picture of a held frame shows that input, not the one logic acts on now) and logic's simulation clock of the frame.
+ * Pre-render holds one slot for its frame
  * (HELD); logic skips a capture that would write it. No engine imports: the memory map and both workers read it.
  */
 export const CAPTURE_SLOTS = 3;
@@ -33,7 +35,9 @@ export const CAPTURE_SYNC = Object.freeze({
 const SYNC_WORDS = 10;
 /** Camera._data's floats (camera.js: zoom, x, y, follow fields, rotation, deadzone, shake, the lock's word). */
 export const CAPTURE_CAMERA_FLOATS = 17;
+/** The camera's floats, then (E-197) the frame's input stamp (Int32) in the word after them. */
 const CAMERA_BYTES = 72;
+const STAMP_BYTE = CAPTURE_CAMERA_FLOATS * 4;
 const SLOT_HEADER_BYTES = CAMERA_BYTES + 8;
 /** The header's bytes (region logicPoseHeader, on 8 bytes). */
 export const CAPTURE_HEADER_BYTES = SYNC_WORDS * 4 + CAPTURE_SLOTS * SLOT_HEADER_BYTES;
@@ -61,7 +65,7 @@ export function captureSlotOf(frame) {
  * @param {number} entities
  * @returns {{ sync: Int32Array, mem: Uint8Array, slotBytes: Int32Array, slots: Array<{ x: Float32Array, y: Float32Array,
  *   rotC: Float32Array, rotS: Float32Array, z: Float32Array, life: Int32Array, active: Uint8Array, camera: Float32Array,
- *   sim: Float64Array }> }|null}
+ *   stamp: Int32Array, sim: Float64Array }> }|null}
  */
 export function bindCapture(buffer, headerByte, bytes, entities) {
   const n = entities | 0;
@@ -84,6 +88,7 @@ export function bindCapture(buffer, headerByte, bytes, entities) {
       life: new Int32Array(buffer, at + f * 5, n),
       active: new Uint8Array(buffer, at + f * 6, n),
       camera: new Float32Array(buffer, h, CAPTURE_CAMERA_FLOATS),
+      stamp: new Int32Array(buffer, h + STAMP_BYTE, 1),
       sim: new Float64Array(buffer, h + CAMERA_BYTES, 1),
     });
   }
@@ -113,7 +118,8 @@ export function captureSources(capture, cols) {
 
 /**
  * Logic's side, by the last worker to end a frame: the frame begun at `time` (poseTimeOf; 0 in lockstep) into the next
- * slot, with the camera's words (read as one set under its lock, `cameraSeq`, when it has one) and `sim`, then READY.
+ * slot, with the camera's words (read as one set under its lock, `cameraSeq`, when it has one), `sim` and
+ * `inputStamp`, then READY.
  * Columns move by copyWithin (one memmove each, nothing allocated; a copy in wasm, memory.copy, was no faster: 412 µs
  * against 360 for 100 000 entities in Chrome, the memory's speed). Life moves only in Transform.endLife, which counts
  * it: the slot's copy of life is kept while no life ended since it was taken (a sixth of the bytes), and taken in the
@@ -130,8 +136,9 @@ export function captureSources(capture, cols) {
  * @param {number} livesEnded Transform's count of lives ended, read before the copy (livesEndedSince)
  * @param {Int32Array|null} claim one word, the frame claim's (null: one logic worker, nobody else writes)
  * @param {number} claimed what it held when this worker's frame end claimed the frame
+ * @param {number} inputStamp E-197: the input logic acted on in the frame (latencyStamp.js STAMP_LOGIC; 0: none)
  */
-export function writeCapture(capture, sources, time, sim, camera, cameraSeq, livesEnded, claim, claimed) {
+export function writeCapture(capture, sources, time, sim, camera, cameraSeq, livesEnded, claim, claimed, inputStamp) {
   const sync = capture.sync;
   const frame = (Atomics.load(sync, CAPTURE_SYNC.READY) + 1) | 0;
   const s = captureSlotOf(frame);
@@ -153,6 +160,7 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
   const slot = capture.slots[s];
   if (camera !== null) copyCamera(slot.camera, camera, cameraSeq);
   slot.sim[0] = sim[0];
+  slot.stamp[0] = inputStamp | 0;
   if (claim !== null && Atomics.load(claim, 0) !== claimed) return false;
   Atomics.store(sync, CAPTURE_SYNC.TIME_0 + s, time | 0);
   Atomics.store(sync, CAPTURE_SYNC.LIVES_0 + s, livesEnded | 0);

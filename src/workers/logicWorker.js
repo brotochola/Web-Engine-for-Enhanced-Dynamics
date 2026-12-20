@@ -1454,6 +1454,8 @@ class LogicWorker extends AbstractWorker {
   }
 
   afterUpdate() {
+    // E-197: the input this frame acted on, before the frame's capture below, which copies it (its picture shows it).
+    if (this._latency !== null && this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
     // N-711: the children where their parents are, before the frame is out (the chain's add below: spatial and the
     // frame's readers find them written). N-701: then the frame's poses and camera into the capture pre-render draws from.
     if (this.totalLogicWorkers === 1) {
@@ -1463,7 +1465,6 @@ class LogicWorker extends AbstractWorker {
       this._endSharedFrame();
     }
     if (this._latency !== null) {
-      if (this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
       // N-684: this frame is out at the clock it ran at: what its ticks moved, and the particles its followers emitted
       // there, are written (before the frame chain's add below, which orders them for a reader that loads it first).
       const done = this._latency.logicDone;
@@ -4476,7 +4477,8 @@ class LogicWorker extends AbstractWorker {
    * N-701: this frame's poses and camera into the capture pre-render draws from (logicCapture.js writeCapture), once the
    * trees are composed: by the only logic worker (`claim` null), or by the one whose frame end left none busy, the
    * capture dropped if one began a frame while it copied (`claim`, the word, no longer `claimed`). Stamped with the
-   * frame's vsync (frameVsyncStart), or 0 in a lockstep frame (pre-render takes it as it comes).
+   * frame's vsync (frameVsyncStart), or 0 in a lockstep frame (pre-render takes it as it comes). E-197: with the input
+   * logic0 acted on in the frame (STAMP_LOGIC, stored before its frame end: a worker's frame begun since drops the copy).
    * @param {Int32Array|null} claim
    * @param {number} claimed
    */
@@ -4489,7 +4491,8 @@ class LogicWorker extends AbstractWorker {
     const time = this._injectedDeltaTime > 0 ? 0 : poseTimeOf(TIME_ORIGIN + this.frameVsyncStart());
     // The count of lives ended before the copy (logicCapture.js livesEndedSince).
     const livesEnded = Atomics.load(Transform.links, LINK_LIVES_ENDED);
-    writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded, claim, claimed);
+    const stamp = this._latency !== null ? Atomics.load(this._latency.i32, STAMP_LOGIC) : 0;
+    writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded, claim, claimed, stamp);
   }
 
   /** N-701: paused, pre-render draws Transform's live columns (logicCapture.js setCapturePaused; logic0 says it). */
