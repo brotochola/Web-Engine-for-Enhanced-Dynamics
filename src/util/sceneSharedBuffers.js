@@ -3,6 +3,7 @@ import { resetEngineModules } from './engineModuleReset.js';
 import { createSpatialPublishMemory, spatialPublishMemoryBytes } from './spatialPublishMemory.js';
 import { resolveNeighborAggregates } from './neighborAggregatesSpec.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from './renderQueueMemory.js';
+import { captureLocalBytes } from './logicCapture.js';
 import { createNavigationMemory } from './navigationMemory.js';
 import { createMeshPoseLists, meshPoseCapacity } from './meshPoseList.js';
 import { createParentPoseLists, parentPoseCapacity } from './parentPoseList.js';
@@ -823,6 +824,9 @@ function initializeRenderQueueMemory(scene) {
   }
   scene.renderQueueMemory = rqm;
   const c = scene.renderQueueMemory?.layout.collect;
+  // N-714: with the logic frames' capture (the collect's regions), the local poses it copies of the children under a
+  // body (logicCapture.js bindCaptureLocals), apart from the block: Box2D's 2 GB holds the block.
+  buffers.captureLocals = c ? new SharedArrayBuffer(captureLocalBytes(c.entities | 0)) : null;
   if (c) {
     if (c.transformByte >= 0) buffers.componentDataByte.Transform = c.transformByte;
     if (c.rigidBodyByte >= 0) buffers.componentDataByte.RigidBody = c.rigidBodyByte;

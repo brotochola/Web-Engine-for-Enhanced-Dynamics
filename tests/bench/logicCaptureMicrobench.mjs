@@ -12,7 +12,8 @@
  *   bunny     bunnyMark C: one class of 100 000 bunnies, every one live
  *
  *   node tests/bench/logicCaptureMicrobench.mjs [--case predator|bunny] [--entities N] [--moved F]
- *     [--layout scattered|clustered] [--motion move|turn|both] [--sample-ms 3] [--reps 5] [--output path]
+ *     [--layout scattered|clustered] [--motion move|turn|both] [--children N [--local-writes]] [--sample-ms 3] [--reps 5]
+ *     [--output path]
  *
  * --entities N: one class of N entities, every one live (bunny's shape at another count): a multiple of 1 024 puts
  * the columns and the slots a multiple of 4 KB apart.
@@ -29,6 +30,11 @@
  * copies the marked entities, one without copies every live one.
  * E-697: on a tree with engine.wasm's capture_marked_span (wasm/captureMarks.c), the capture copies by marks with it,
  * on a shared WebAssembly.Memory (without it, every live pose).
+ * --children N (N-714): N body-less children, entities 0..N-1, four under each parent with a body (the entities after
+ * them), in the published child list with a local pose each (parentStressScene's links): a tree whose capture takes
+ * them (bindCaptureChildren) copies each one's local pose into the slot; one without copies none. --local-writes: a local
+ * pose is written before every capture (Transform's local setters' word, LINK_LOCAL_WRITES), so a tree that copies only
+ * after such a write copies at every capture; without it, only in its first captures (the spawn's writes).
  * E-700: the mark columns lie where the engine lays them (Transform's link region, the block on a cache line); the report
  * gives each one's first byte past a line (marksAt: moved, pending, turned).
  * No life ended between captures (life kept).
@@ -43,7 +49,8 @@ async function main() {
   const name = args.entities !== undefined ? 'entities' : String(args.case || 'predator');
   const classes = name === 'entities' ? [['Entity', Number(args.entities), Number(args.entities)]] : CASES[name];
   if (!classes) throw new Error(`--case ${name}: predator or bunny`);
-  const opts = { moved: args.moved, layout: args.layout === 'clustered' ? 'clustered' : 'scattered', motion: args.motion };
+  const opts = { moved: args.moved, layout: args.layout === 'clustered' ? 'clustered' : 'scattered', motion: args.motion,
+    children: args.children, localWrites: args['local-writes'] === true };
   const s = setupCapture(classes, 0x0701, opts);
   const small = setupCapture([['Warm', 64, 48]], 0x0701, opts);
   const wasm = (await bindWasm(s)) && (await bindWasm(small));
@@ -52,7 +59,8 @@ async function main() {
   const marksAt = s.marks ? [s.T._poseMoved, s.T._posePending, s.T._poseTurned].map((c) => c.byteOffset % 64) : null;
   const movedNote = opts.moved !== undefined
     ? `, ${s.movers.length} ${s.motion} ${opts.layout}${s.marks ? `, marks at line+${marksAt.join('/')}` : ', no marks in this tree'}${wasm ? ', wasm' : ''}` : '';
-  const t = timeIt(`capture ${name} (${s.n} slots, ${s.live} live${movedNote})`, () => captureOnce(s),
+  const childNote = s.children > 0 ? `, ${s.children} children under bodies${s.childLocals ? '' : ', no child locals in this tree'}${s.localWrites !== null ? ', local writes' : ''}` : '';
+  const t = timeIt(`capture ${name} (${s.n} slots, ${s.live} live${movedNote}${childNote})`, () => captureOnce(s),
     { iterations: 50, warmup: 20, minMs: args['sample-ms'], reps: args.reps });
   // The checksum: every slot's pose columns as the last captures left them.
   let sum = 0;
@@ -63,7 +71,8 @@ async function main() {
     case: name, entities: s.n, live: s.live, ranges: typeof LogicCapture.setCaptureRanges === 'function',
     moved: opts.moved !== undefined ? Number(opts.moved) : null, layout: opts.moved !== undefined ? opts.layout : null,
     motion: opts.moved !== undefined ? s.motion : null,
-    movers: s.movers.length, marks: s.marks, marksAt, wasm,
+    movers: s.movers.length, marks: s.marks, marksAt, wasm, children: s.children, childLocals: s.childLocals,
+    localWrites: s.localWrites !== null,
     msPerCapture: t.ms / t.iterations, capturesPerSec: t.opsPerSec, checksum: sum,
   };
   console.log(`  ${(report.msPerCapture * 1000).toFixed(1)} µs a capture | checksum ${sum}`);

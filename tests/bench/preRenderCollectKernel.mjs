@@ -17,6 +17,9 @@ import { RigidBody } from '../../src/components/rigidBody.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { COLLECT_TABLE_SLOTS, layoutRegions } from '../../src/util/wasmMemoryMap.js';
 import { laySchema } from '../../src/util/schemaLayout.js';
+import {
+  CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, bindCapture, bindCaptureLocals, captureLocalBytes, captureSlotBytes,
+} from '../../src/util/logicCapture.js';
 import { bindPreRenderCollect } from '../../src/workers/preRenderCollectClient.js';
 
 /**
@@ -87,9 +90,11 @@ function engineOffsets(parts) {
  * and on `pre`. `mask`: SpriteRenderer.layerMask exists; `visualRange`: Collider.visualRange exists. `skew`:
  * each column starts one cache line past its 64-byte boundary (E-113's queue layout), else on the boundary (at a count
  * that is a multiple of 1 024, a multiple of 4 KB apart). `engine` (E-691): each where a scene lays it, by this tree's
- * layout (engineOffsets).
+ * layout (engineOffsets). `capture` (N-714): Transform.life and the logic frames' capture (logicCapture.js: its header
+ * and slots) last, as `capture`, with its children's local poses in a buffer of their own (bindCaptureLocals, as the
+ * scene's buffers.captureLocals).
  */
-export function collectMemory(pre, n, maxItems, { mask = true, visualRange = true, frames = 64, skew = false, engine = false } = {}) {
+export function collectMemory(pre, n, maxItems, { mask = true, visualRange = true, frames = 64, skew = false, engine = false, capture = false } = {}) {
   const parts = [
     ['tActive', Uint8Array, n], ['x', Float32Array, n], ['y', Float32Array, n],
     ['rotC', Float32Array, n], ['rotS', Float32Array, n], ['z', Float32Array, n],
@@ -113,6 +118,9 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ['rScaleX', Float32Array, n], ['rScaleY', Float32Array, n], ['rMask', Uint16Array, n],
     // The ids the cull's screen keeps (E-618), last for the same reason.
     ['kept', Uint32Array, n],
+    // N-714: the logic frames' capture, which pre-render points Transform at while it holds a frame.
+    ['life', Int32Array, capture ? n : 0], ['captureHeader', Uint8Array, capture ? CAPTURE_HEADER_BYTES : 0],
+    ...Array.from({ length: CAPTURE_SLOTS }, (_, s) => [`captureSlot${s}`, Uint8Array, capture ? captureSlotBytes(n) : 0]),
   ];
   let top = 64;
   let offsets = {};
@@ -164,7 +172,13 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   pre._collectZ = v.oZ;
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
-  return { memory, views: v, offsets, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, tableByte: offsets.table, resultsByte: offsets.results } };
+  let ring = null;
+  if (capture) {
+    Transform.life = v.life;
+    ring = bindCapture(memory.buffer, offsets.captureHeader, Array.from({ length: CAPTURE_SLOTS }, (_, s) => offsets[`captureSlot${s}`]), n);
+    bindCaptureLocals(ring, new SharedArrayBuffer(captureLocalBytes(n)));
+  }
+  return { memory, views: v, offsets, capture: ring, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, tableByte: offsets.table, resultsByte: offsets.results } };
 }
 
 /** AdobeAnimComponent with the columns the roots' collect reads on that memory. */

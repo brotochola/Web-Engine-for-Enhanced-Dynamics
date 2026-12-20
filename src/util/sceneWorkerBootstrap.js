@@ -204,6 +204,8 @@ export function buildSceneSharedBuffers(scene) {
     latencyStamp: scene.buffers.latencyStamp || null,
     // E-198: the frame chain (the logic workers' frames done).
     frameChain: scene.buffers.frameChain || null,
+    // N-714: the local poses logic's capture copies of the children under a body (logicCapture.js).
+    captureLocals: scene.buffers.captureLocals || null,
     cameraData: scene.buffers.cameraData,
     clockData: scene.buffers.clockData,
     poolExhaustionData: scene.buffers.poolExhaustionData,

@@ -100,6 +100,7 @@ import { TIME_ORIGIN } from '../util/frameClock.js';
 import { STAMP_LOGIC } from '../util/latencyStamp.js';
 import {
     bindCapture,
+    bindCaptureLocals,
     captureSlotOf,
     dropGoneEntities,
     holdCapture,
@@ -445,6 +446,8 @@ class PreRenderWorker extends AbstractWorker {
         this._childMark = new Uint8Array(0);
         this._childPose = new Float64Array(0);
         this._childTurn = new Float64Array(0);
+        // N-714: [localX, localY, localZ] per entity as _composeChildren took them, which _placeChildren places with.
+        this._childLocal = new Float64Array(0);
         this._childMarked = new Int32Array(0);
         this._childMarkedCount = 0;
         // The parent's drawn pose while a child is composed.
@@ -482,6 +485,13 @@ class PreRenderWorker extends AbstractWorker {
         this._liveRotS = new Float32Array(0);
         this._liveZ = new Float32Array(0);
         this._liveActive = new Uint8Array(0);
+        // N-714: the held slot's local poses of the children under a body (logicCapture.js copyChildLocals) and the
+        // frame each was copied in (a slot's, the first one's until a frame is held).
+        this._heldLocalX = new Float32Array(0);
+        this._heldLocalY = new Float32Array(0);
+        this._heldLocalRot = new Float32Array(0);
+        this._heldLocalZ = new Float32Array(0);
+        this._heldLocalFrame = new Int32Array(0);
         this._captureCamera = new Float32Array(0);
         this._captureStamp = 0;
         this._captureSim = NaN;
@@ -898,6 +908,11 @@ class PreRenderWorker extends AbstractWorker {
             ? bindCapture(data.renderQueueMemory.buffer, collectLayout.logicPoseHeaderByte | 0, collectLayout.logicPoseBytes,
                 collectLayout.entities | 0)
             : null;
+        if (this._capture !== null) {
+            // N-714: the children's local poses logic copies, in the scene's buffer of them.
+            bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
+            this._holdChildLocals(this._capture.slots[0]);
+        }
         // W4c: in the memory, where the emit kernel's persist path reads them.
         const persistRows = emitLayout.persistRows === maxItems ? maxItems : 0;
         const persistView = (Type, byte, b) => (persistRows
@@ -2198,6 +2213,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueCaptureFrame[0] = f;
         if (f === 0) return;
         const slot = capture.slots[captureSlotOf(f)];
+        this._holdChildLocals(slot);
         this._liveX = Transform.x;
         this._liveY = Transform.y;
         this._liveRotC = Transform.rotC;
@@ -2218,6 +2234,15 @@ class PreRenderWorker extends AbstractWorker {
         this._captureStamp = slot.stamp[0];
         this._captureSim = slot.sim[0];
         this._captureStaticGen = slot.staticGen[0];
+    }
+
+    /** N-714: the local poses of the children under a body in `slot` (logicCapture.js) that _composeChildren reads. */
+    _holdChildLocals(slot) {
+        this._heldLocalX = slot.localX;
+        this._heldLocalY = slot.localY;
+        this._heldLocalRot = slot.localRotation;
+        this._heldLocalZ = slot.localZ;
+        this._heldLocalFrame = slot.localFrame;
     }
 
     /**
@@ -2417,7 +2442,10 @@ class PreRenderWorker extends AbstractWorker {
      * parent's pose at the end of its frame. With no link, a word read. A list logic rewrites meanwhile: the children are
      * drawn at their live pose this frame. After _latchCapture: with a logic frame held, a child whose parent is drawn
      * from that frame too (no body, not composed here itself) is left at the pose logic composed in it, which its
-     * local pose of then made (N-701); one under a body, at any depth, still follows its drawn parent.
+     * local pose of then made (N-701); one under a body, at any depth, still follows its drawn parent, with the local
+     * pose logic copied into that frame for it (N-714: the live one, which logic animating it each tick has moved on
+     * since, drew it a tick or two ahead of its parent); a child the frame has none for (no frame held, or not under a
+     * body when it was captured), with its live local pose.
      */
     _composeChildren() {
         const words = Transform.links;
@@ -2434,6 +2462,7 @@ class PreRenderWorker extends AbstractWorker {
         if (this._childPose.length !== n * 4) {
             this._childPose = new Float64Array(n * 4);
             this._childTurn = new Float64Array(n * 3).fill(NaN);
+            this._childLocal = new Float64Array(n * 3);
             this._childMarked = new Int32Array(n);
         }
         const list = Transform.childList;
@@ -2445,6 +2474,15 @@ class PreRenderWorker extends AbstractWorker {
         const localX = Transform.localX;
         const localY = Transform.localY;
         const localRot = Transform.localRotation;
+        const localZ = Transform.localZ;
+        // N-714: the held frame's local poses, for the children logic copied them for in that frame (-1: none held).
+        const held = this._captureBound ? this._heldFrame : -1;
+        const heldAt = this._heldLocalFrame;
+        const heldX = this._heldLocalX;
+        const heldY = this._heldLocalY;
+        const heldRot = this._heldLocalRot;
+        const heldZ = this._heldLocalZ;
+        const loc = this._childLocal;
         const cp = this._childPose;
         const turn = this._childTurn;
         const out = this._childMarked;
@@ -2459,8 +2497,25 @@ class PreRenderWorker extends AbstractWorker {
             if (!(p < none) || active[c] !== 1 || active[p] !== 1) continue;
             if (drawnApart[p] !== 1 && mark[p] !== 1) continue;
             this._displayPose(p, pose);
+            let lx;
+            let ly;
+            let lr;
+            let lz;
+            if (heldAt[c] === held) {
+                lx = heldX[c];
+                ly = heldY[c];
+                lr = heldRot[c];
+                lz = heldZ[c];
+            } else {
+                lx = localX[c];
+                ly = localY[c];
+                lr = localRot[c];
+                lz = localZ[c];
+            }
             const t = c * 3;
-            const lr = localRot[c];
+            loc[t] = lx;
+            loc[t + 1] = ly;
+            loc[t + 2] = lz;
             if (lr !== turn[t]) {
                 turn[t] = lr;
                 turn[t + 1] = Math.cos(lr);
@@ -2468,8 +2523,6 @@ class PreRenderWorker extends AbstractWorker {
             }
             const pc = pose[2];
             const ps = pose[3];
-            const lx = localX[c];
-            const ly = localY[c];
             const lc = turn[t + 1];
             const ls = turn[t + 2];
             const at = c * 4;
@@ -2495,15 +2548,14 @@ class PreRenderWorker extends AbstractWorker {
      * parent at, nor the latched or interpolated pose a body is drawn at, so a moving child stood a frame off its parent. In the list's order, a parent before its children:
      * a grandchild follows its parent's new row. _childPose takes the pose too, for what is drawn with a child later (its
      * halo, its decorations, an Adobe root). A row it changes clears _collectSame; at rest the two agree to the bit (the
-     * same sums over the same float32 words), so a still frame stays the frame Pixi keeps.
+     * same sums over the same float32 words), so a still frame stays the frame Pixi keeps. N-714: with the local pose
+     * _composeChildren took (_childLocal, _childTurn), the held frame's for a child under a body.
      */
     _placeChildren() {
         const list = this._childMarked;
         const count = this._childMarkedCount;
         const parent = Transform.parent;
-        const localX = Transform.localX;
-        const localY = Transform.localY;
-        const localZ = Transform.localZ;
+        const loc = this._childLocal;
         const rb = this._rbActive;
         const turn = this._childTurn;
         const cp = this._childPose;
@@ -2528,9 +2580,9 @@ class PreRenderWorker extends AbstractWorker {
             this._drawnPose(parent[c], from);
             const pc = from[2];
             const ps = from[3];
-            const lx = localX[c];
-            const ly = localY[c];
             const t = c * 3;
+            const lx = loc[t];
+            const ly = loc[t + 1];
             const lc = turn[t + 1];
             const ls = turn[t + 2];
             const x = from[0] + pc * lx - ps * ly;
@@ -2547,7 +2599,7 @@ class PreRenderWorker extends AbstractWorker {
             if (r < 0 || r >= this._rowsIndexedTo || rowIndex[r] !== c) continue;
             const type = rowType[r];
             if (type !== 0 && type !== 6) continue;
-            const z = from[4] + localZ[c];
+            const z = from[4] + loc[t + 2];
             if (px[r] === Math.fround(x) && py[r] === Math.fround(y) && prc[r] === Math.fround(rc) &&
                 prs[r] === Math.fround(rs) && pz[r] === Math.fround(z)) continue;
             px[r] = x;

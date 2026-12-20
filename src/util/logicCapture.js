@@ -25,8 +25,20 @@
  * it every capture copies every live pose. The
  * classes with a body (physics moves them, unmarked) are copied whole, as is everything in the ring's first frames, for
  * a ring after a pause or a rebind (WHOLE), and in a capture made while another logic worker may still be writing (late).
+ *
+ * N-714: each slot has too, in a buffer of their own (bindCaptureLocals: outside the engine block, which shares Box2D's
+ * 2 GB), the local pose (Transform's localX, localY, localRotation, localZ) of each body-less child under a body
+ * (bindCaptureChildren), with the frame it was copied in. Pre-render draws such a child on its parent's
+ * drawn pose (physics' latched one), so it composes it itself, and with the live local pose it drew it one or two logic
+ * ticks ahead of its parent when logic animates that pose every tick: it takes the held frame's instead. Only those
+ * children are copied (the others are drawn at the pose the slot already holds), and only in the captures that follow a
+ * write of a local pose (Transform._localWritten: the word LINK_LOCAL_WRITES, LOCAL_WRITE_CAPTURES of them): a scene
+ * whose local poses stay still copies none. A frame without a child's copy leaves pre-render the live local pose: the
+ * frame's own, unless a write began after a still spell (one or two frames a tick ahead) or went into the column
+ * without the setters.
  */
 import { pickFrameByTime } from './poseSlots.js';
+import { LINK_LIST_COUNT, LINK_LOCAL_WRITES } from '../components/transformLayout.js';
 
 export const CAPTURE_SLOTS = 3;
 
@@ -87,6 +99,22 @@ export function captureSlotBytes(entities) {
   return f * 6 + ((n + 7) & ~7);
 }
 
+/** N-714: a slot's local pose columns: localX, localY, localRotation, localZ, then the frame each was copied in. */
+const LOCAL_COLUMNS = 5;
+
+/**
+ * N-714: the bytes from one local pose column to the next, for `entities` entities: on a cache line, and a line past
+ * the end of the one before, so columns a multiple of 4 KB long do not start at one address mod 4 KB (E-691).
+ */
+function localStride(entities) {
+  return (((entities | 0) * 4 + 63) & ~63) + 64;
+}
+
+/** N-714: the bytes of the buffer bindCaptureLocals binds for `entities` entities (every slot's local pose columns). */
+export function captureLocalBytes(entities) {
+  return CAPTURE_SLOTS * LOCAL_COLUMNS * localStride(entities);
+}
+
 /** The slot frame `frame` (1, 2, …) is captured into. */
 export function captureSlotOf(frame) {
   return (frame - 1) % CAPTURE_SLOTS;
@@ -102,8 +130,10 @@ export function captureSlotOf(frame) {
  * The entities are one range until setCaptureRanges gives the scene's classes.
  * @returns {{ sync: Int32Array, mem: Uint8Array, words: Uint32Array, ranges: Int32Array, spans: Int32Array,
  *   slotBytes: Int32Array, slots: Array<{ x: Float32Array, y: Float32Array,
- *   rotC: Float32Array, rotS: Float32Array, z: Float32Array, life: Int32Array, active: Uint8Array, camera: Float32Array,
- *   stamp: Int32Array, sim: Float64Array, staticGen: Int32Array }> }|null}
+ *   rotC: Float32Array, rotS: Float32Array, z: Float32Array, life: Int32Array, active: Uint8Array,
+ *   localX: Float32Array, localY: Float32Array, localRotation: Float32Array, localZ: Float32Array,
+ *   localFrame: Int32Array, camera: Float32Array, stamp: Int32Array, sim: Float64Array,
+ *   staticGen: Int32Array }> }|null}
  */
 export function bindCapture(buffer, headerByte, bytes, entities) {
   const n = entities | 0;
@@ -125,6 +155,12 @@ export function bindCapture(buffer, headerByte, bytes, entities) {
       z: new Float32Array(buffer, at + f * 4, n),
       life: new Int32Array(buffer, at + f * 5, n),
       active: new Uint8Array(buffer, at + f * 6, n),
+      // N-714: none until bindCaptureLocals.
+      localX: new Float32Array(0),
+      localY: new Float32Array(0),
+      localRotation: new Float32Array(0),
+      localZ: new Float32Array(0),
+      localFrame: new Int32Array(0),
       camera: new Float32Array(buffer, h, CAPTURE_CAMERA_FLOATS),
       stamp: new Int32Array(buffer, h + STAMP_BYTE, 1),
       sim: new Float64Array(buffer, h + CAMERA_BYTES, 1),
@@ -143,9 +179,67 @@ export function bindCapture(buffer, headerByte, bytes, entities) {
     spanWhole: new Uint8Array(1),
     /** E-697: wasm/captureMarks.c's capture_marked_span on this memory (bindCaptureKernel); null: no copy by marks. */
     markSpan: null,
+    // N-714 (bindCaptureChildren): the published child list (Transform.childList) and the link words with its count,
+    // Transform.parent, RigidBody.active and the local pose columns; childBody empty: no child's local pose is copied.
+    childList: new Int32Array(0),
+    childWords: new Int32Array(0),
+    childParent: new Uint16Array(0),
+    childBody: new Uint8Array(0),
+    childLocalX: new Float32Array(0),
+    childLocalY: new Float32Array(0),
+    childLocalRotation: new Float32Array(0),
+    childLocalZ: new Float32Array(0),
     slotBytes,
     slots,
   };
+}
+
+/**
+ * N-714, both sides: each slot's local pose columns on `buffer` (a SharedArrayBuffer of captureLocalBytes for the
+ * capture's entities; the scene's buffers.captureLocals); none with a buffer too small or none (nothing copied, and
+ * pre-render composes every child with its live local pose).
+ * @param {NonNullable<ReturnType<typeof bindCapture>>} capture
+ * @param {ArrayBufferLike | null} buffer
+ */
+export function bindCaptureLocals(capture, buffer) {
+  const n = capture.slots[0].x.length;
+  const stride = localStride(n);
+  const fits = !!buffer && buffer.byteLength >= captureLocalBytes(n);
+  for (let s = 0; s < CAPTURE_SLOTS; s++) {
+    const slot = capture.slots[s];
+    const at = s * LOCAL_COLUMNS * stride;
+    slot.localX = fits ? new Float32Array(buffer, at, n) : new Float32Array(0);
+    slot.localY = fits ? new Float32Array(buffer, at + stride, n) : new Float32Array(0);
+    slot.localRotation = fits ? new Float32Array(buffer, at + stride * 2, n) : new Float32Array(0);
+    slot.localZ = fits ? new Float32Array(buffer, at + stride * 3, n) : new Float32Array(0);
+    slot.localFrame = fits ? new Int32Array(buffer, at + stride * 4, n) : new Int32Array(0);
+  }
+}
+
+/**
+ * N-714, logic's side: the columns a capture copies the local pose of the body-less children under a body from. `cols`:
+ * Transform (childList, links, parent, localX, localY, localRotation, localZ; links' LINK_LOCAL_WRITES says when);
+ * `body`: RigidBody.active (empty in a scene without bodies: nothing copied). A column shorter than the slot's entities
+ * binds nothing, as do slots without their local pose columns (bindCaptureLocals).
+ * @param {NonNullable<ReturnType<typeof bindCapture>>} capture
+ * @param {{ childList: Int32Array, links: Int32Array, parent: Uint16Array | Uint32Array, localX: Float32Array,
+ *   localY: Float32Array, localRotation: Float32Array, localZ: Float32Array }} cols
+ * @param {Uint8Array | null} body
+ */
+export function bindCaptureChildren(capture, cols, body) {
+  const n = capture.slots[0].x.length;
+  const columns = [cols.parent, cols.localX, cols.localY, cols.localRotation, cols.localZ];
+  const whole = !!body && body.length > 0 && !!cols.childList && !!cols.links &&
+    cols.links.length > LINK_LOCAL_WRITES && capture.slots[0].localFrame.length === n &&
+    columns.every((col) => !!col && col.length >= n);
+  capture.childList = whole ? cols.childList : new Int32Array(0);
+  capture.childWords = whole ? cols.links : new Int32Array(0);
+  capture.childParent = whole ? cols.parent : new Uint16Array(0);
+  capture.childBody = whole ? body : new Uint8Array(0);
+  capture.childLocalX = whole ? cols.localX : new Float32Array(0);
+  capture.childLocalY = whole ? cols.localY : new Float32Array(0);
+  capture.childLocalRotation = whole ? cols.localRotation : new Float32Array(0);
+  capture.childLocalZ = whole ? cols.localZ : new Float32Array(0);
 }
 
 /**
@@ -327,6 +421,17 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
   } else {
     copyMarkedSpans(capture, sources, base, f, findSpans(capture, activeTo), s);
   }
+  // N-714: the ring's first frames clear the frames the children's local poses were copied in (the memory may hold
+  // another scene's); then, in the captures that follow a write of a local pose, the children under a body copy theirs,
+  // one capture fewer to go (a write meanwhile stores the count again, and its store wins).
+  if (frame <= CAPTURE_SLOTS) slot.localFrame.fill(0);
+  if (capture.childBody.length !== 0) {
+    const left = Atomics.load(capture.childWords, LINK_LOCAL_WRITES);
+    if (left > 0) {
+      copyChildLocals(capture, slot, frame);
+      Atomics.compareExchange(capture.childWords, LINK_LOCAL_WRITES, left, left - 1);
+    }
+  }
   if (camera !== null) copyCamera(slot.camera, camera, cameraSeq);
   slot.sim[0] = sim[0];
   slot.stamp[0] = inputStamp | 0;
@@ -341,6 +446,41 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
   // One whole copy fewer to go, unless a rebind asked for a ring again meanwhile (its store wins).
   if (wholeLeft > 0) Atomics.compareExchange(sync, CAPTURE_SYNC.WHOLE, wholeLeft, wholeLeft - 1);
   return true;
+}
+
+/**
+ * N-714: into `slot`, the local pose of each child of the published list (parents before children) whose parent has a
+ * body or is such a child itself (its own copied in this frame), and `frame` as the frame it was copied in: what
+ * pre-render composes it with on its parent's drawn pose (preRenderWorker.js _composeChildren). A child whose parent
+ * moved out of range (unlinked since the list was published) is left out.
+ */
+function copyChildLocals(capture, slot, frame) {
+  const list = capture.childList;
+  const count = capture.childWords[LINK_LIST_COUNT];
+  const end = count < list.length ? count : list.length;
+  const parent = capture.childParent;
+  const body = capture.childBody;
+  const fromX = capture.childLocalX;
+  const fromY = capture.childLocalY;
+  const fromR = capture.childLocalRotation;
+  const fromZ = capture.childLocalZ;
+  const toX = slot.localX;
+  const toY = slot.localY;
+  const toR = slot.localRotation;
+  const toZ = slot.localZ;
+  const at = slot.localFrame;
+  const n = at.length;
+  for (let k = 0; k < end; k++) {
+    const c = list[k];
+    const p = parent[c];
+    if (p < n && (body[p] !== 0 || at[p] === frame)) {
+      toX[c] = fromX[c];
+      toY[c] = fromY[c];
+      toR[c] = fromR[c];
+      toZ[c] = fromZ[c];
+      at[c] = frame;
+    }
+  }
 }
 
 /** x, y, rotC, rotS and z whole (four bytes an entity each, the first five columns). */
