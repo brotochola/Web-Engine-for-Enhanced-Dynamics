@@ -15,6 +15,19 @@ In the next release (since v0.23.0):
   4.8 ms a frame (−13 %). In the copy alone, at 400 000 entities: everything moving 1 779 → 1 335 µs, 10 % rotating
   1 265 → 1 048; a world standing still pays a third byte an entity to scan (52 → 83 µs), and entities that both move
   and turn every frame 4–8 % more. No API change.
+- **Pre-render's sprite pass keeps a sprite's height and turn together** (N-722). The WebAssembly that writes each
+  sprite's draw word held its height and its turn in two registers, and one spilled to memory every four sprites. Now
+  they share one. In the kernel, 700 000 sprites: 3.20 → 3.03 ms, 5–8 % less in the other cases. The scenes it touches
+  are bound by other work, so the gain is not visible there. No API change.
+- **The free camera keeps the point you move it to** (N-716). With `Camera.setFree(true)`, `Camera.setPosition` and
+  `Camera.x = …` / `Camera.y = …` were undone at the next frame: the view went back to the free camera's point. Only
+  `centerOn` worked. Now every way of setting the position moves the free camera's point. The docs of `setFree`,
+  `setFreeTarget` (eases to a point while the keys still pan), `centerOn` (jumps) and `setPosition` say how the free
+  camera works. No API change.
+- **The free camera's wheel zoom is eased by the drawn camera** (N-717). The free camera used to ease the zoom
+  itself: each frame it set the zoom and the position, so the zoom was drawn a frame late. Now the wheel sets the target
+  zoom and a zoom anchor at the pointer, and the camera that draws eases toward it, keeping the point under the pointer
+  on its pixel. The zoom is eased in one place only, and nothing changes for a game. No API change.
 
 In v0.23.0 (since v0.22.0):
 
