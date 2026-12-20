@@ -3,11 +3,12 @@
  * N-719 item 2: pre-render's keyed pack of a lit frame drawn in the painter's order with zIndex bands (packGpuSprites
  * 'preRender': gpuPackClient.packKeyedAllByRowWasm with keyed.gbufZ, the one form that writes the G-buffer words into
  * the GPU queue's spriteGbuf rather than the slots' statics), its rows piece roots of `layers` layers each, then Pixi's
- * read of the words (keyedFrames.js, InstancedSpriteBatch.commitGbuf: into its words' CPU copy, an instance's words
- * after the other). Where the tree has gbufWord.js gatherGbufWordsByRow, the pack writes a drawn row's words once at its
- * queue row and Pixi takes each instance's from its row word (the row stream it copied); else the pack writes each
- * instance's and Pixi copies them as they are. The GPU queue's regions are the tree's (gpuQueueCaps,
- * createGpuQueueViews), so the words' region is the size the tree lays out.
+ * read of the words into its words' CPU copy (keyedFrames.js, InstancedSpriteBatch.commitGbuf), with the batch's row
+ * stream in its private arena (sharedCopy.createPrivateArena) as commitKeyed copies it there. Where the tree's ArenaCopy
+ * has expandRoots, the pack writes a drawn root's words once, in draw order, and Pixi expands them into a copy in its
+ * arena by the row stream (each root's instances follow each other, the first of layer 0); else the pack writes each
+ * instance's and Pixi copies them as they are (ArenaCopy.copyIn into a plain array: TypedArray.set). The GPU queue's
+ * regions are the tree's (gpuQueueCaps, createGpuQueueViews), so the words' region is the size the tree lays out.
  *
  *   node tests/bench/gbufByRowMicrobench.mjs [--rows 20000] [--layers 16] [--entities 24000] [--frames 41] [--output path]
  *
@@ -16,7 +17,8 @@
  */
 import { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, makePackContext } from '../../src/render/gpuQueueLayout.js';
 import * as client from '../../src/render/gpuPackClient.js';
-import * as gbufWord from '../../src/render/gbufWord.js';
+import { createPrivateArena } from '../../src/render/sharedCopy.js';
+import { ArenaCopy } from '../../src/render/batch/arenaCopy.js';
 
 const KEY_NONE = 0xffffffff;
 
@@ -114,15 +116,19 @@ export async function run({ rows = 20000, layers = 16, entities = 24000, frames 
   };
   pack();
   if (n !== cap || keyed.gbufWritten !== true) throw new Error(`gbufByRowMicrobench: the pack wrote ${n} instances, words ${keyed.gbufWritten}`);
-  // Pixi's copies: the row stream (as commitKeyed takes it, outside the timed read) and the words' CPU copy.
-  const data = new Uint32Array(cap);
-  data.set(new Uint32Array(dst.spriteRows.buffer, dst.spriteRows.byteOffset, n));
-  const out = new Float32Array(cap * 3);
-  const gather = gbufWord.gatherGbufWordsByRow;
-  const byRow = typeof gather === 'function';
+  // Pixi's copies: the row stream in the batch's arena (as commitKeyed takes it, outside the timed read) and the words'
+  // CPU copy, in the arena where the tree expands the words there.
+  const arena = createPrivateArena(memory, cap * 16 + (1 << 16));
+  if (arena === null) throw new Error('gbufByRowMicrobench: no multi-memory, no arena');
+  const copies = new ArenaCopy(arena);
+  const rowStream = arena.f32(cap);
+  copies.copyIn(rowStream, dst.spriteRows, n);
+  const data = new Uint32Array(rowStream.buffer, rowStream.byteOffset, cap);
+  const byRow = typeof copies.expandRoots === 'function';
+  const out = byRow ? arena.f32(cap * 3) : new Float32Array(cap * 3);
   const read = byRow
-    ? () => gather(data, n, dst.spriteGbuf, out)
-    : () => out.set(dst.spriteGbuf.subarray(0, n * 3));
+    ? () => copies.expandRoots(out, data, n, dst.spriteGbuf)
+    : () => copies.copyIn(out, dst.spriteGbuf, n * 3);
   const packMs = medianMs(pack, frames);
   const readMs = medianMs(read, frames);
   read();
@@ -149,7 +155,7 @@ if (fromCli) {
     entities: Number(args.entities ?? 24000),
     frames: Number(args.frames ?? 41),
   });
-  console.log(`words ${report.byRow ? 'by queue row' : 'an instance'}: region ${(report.gbufRegionBytes / 1048576).toFixed(2)} MB, `
+  console.log(`words ${report.byRow ? 'a root\'s' : 'an instance\'s'}: region ${(report.gbufRegionBytes / 1048576).toFixed(2)} MB, `
     + `pack ${report.packMs.toFixed(3)} ms, read ${report.readMs.toFixed(3)} ms (${report.instances} instances, check ${report.check})`);
   if (args.output) writeReport(String(args.output), report);
 }
