@@ -165,12 +165,13 @@ const PEOPLE = Math.max(0, Math.min(PEOPLE_MAX, Math.floor(param('people', DEFAU
  */
 const PHYSICS_COMMAND_RING = Math.max(65536, 2 ** Math.ceil(Math.log2(2 * PEOPLE + 32768)));
 /**
- * Box2D's own memory (physics.wasmMemoryMB): the engine's 128 MB ran out at 100 000 people (115 000 bodies). 2 KB a
- * body, as boidsScene gives its flock (234 MB at 100 000 people; 292 MB, which booted, while the Prop pool held every
- * object placed), and never less than the 128 MB the barrio has with its default crowd. The engine's block shares
- * Box2D's 2 GB and grows with the entities too.
+ * Box2D's own memory (physics.wasmMemoryMB): 4 KB a body, 467 MB at 100 000 people (115 000 bodies), which runs (headless
+ * Chrome, 2026-12-20). 292 MB ran out during the run, with the Prop pool at every object placed as well as at the solid
+ * ones (N-705): the crowd's contacts, not the pool's spare slots, set the peak. Never less than the 128 MB the barrio
+ * has with its default crowd. The engine's block shares Box2D's 2 GB and grows with the
+ * entities too.
  */
-const BOX2D_MEMORY_MB = Math.min(2048, Math.max(128, Math.ceil((POOLS_BUT_PEOPLE + PEOPLE) / 500)));
+const BOX2D_MEMORY_MB = Math.min(2048, Math.max(128, Math.ceil((POOLS_BUT_PEOPLE + PEOPLE) / 250)));
 /** Decorations: what the package places (its count, else the sum of its kinds), and room for the beacons' glows and the headlights' shine. */
 const DECORATIONS = Math.min(
   1048575,
