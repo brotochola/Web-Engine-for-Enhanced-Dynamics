@@ -41,7 +41,9 @@ export const CAPTURE_CAMERA_FLOATS = 17;
 /** The camera's floats, then (E-197) the frame's input stamp (Int32) in the word after them. */
 const CAMERA_BYTES = 72;
 const STAMP_BYTE = CAPTURE_CAMERA_FLOATS * 4;
-const SLOT_HEADER_BYTES = CAMERA_BYTES + 8;
+/** After the clock (Float64): the static scenery counter (staticScenery.js) read before the copy, then 4 bytes free. */
+const STATIC_GEN_BYTE = CAMERA_BYTES + 8;
+const SLOT_HEADER_BYTES = CAMERA_BYTES + 16;
 /** The header's bytes (region logicPoseHeader, on 8 bytes). */
 export const CAPTURE_HEADER_BYTES = SYNC_WORDS * 4 + CAPTURE_SLOTS * SLOT_HEADER_BYTES;
 /** The columns a slot holds, in its order. */
@@ -72,7 +74,7 @@ export function captureSlotOf(frame) {
  * @returns {{ sync: Int32Array, mem: Uint8Array, words: Uint32Array, ranges: Int32Array, spans: Int32Array,
  *   slotBytes: Int32Array, slots: Array<{ x: Float32Array, y: Float32Array,
  *   rotC: Float32Array, rotS: Float32Array, z: Float32Array, life: Int32Array, active: Uint8Array, camera: Float32Array,
- *   stamp: Int32Array, sim: Float64Array }> }|null}
+ *   stamp: Int32Array, sim: Float64Array, staticGen: Int32Array }> }|null}
  */
 export function bindCapture(buffer, headerByte, bytes, entities) {
   const n = entities | 0;
@@ -97,6 +99,7 @@ export function bindCapture(buffer, headerByte, bytes, entities) {
       camera: new Float32Array(buffer, h, CAPTURE_CAMERA_FLOATS),
       stamp: new Int32Array(buffer, h + STAMP_BYTE, 1),
       sim: new Float64Array(buffer, h + CAMERA_BYTES, 1),
+      staticGen: new Int32Array(buffer, h + STATIC_GEN_BYTE, 1),
     });
   }
   return {
@@ -189,8 +192,10 @@ export function captureSources(capture, cols) {
  * @param {Int32Array|null} claim one word, the frame claim's (null: one logic worker, nobody else writes)
  * @param {number} claimed what it held when this worker's frame end claimed the frame
  * @param {number} inputStamp E-197: the input logic acted on in the frame (latencyStamp.js STAMP_LOGIC; 0: none)
+ * @param {number} staticGen the static scenery counter (staticScenery.js staticSceneryGen), read before the copy: what
+ *   pre-render bins its static grid against while it draws this frame
  */
-export function writeCapture(capture, sources, time, sim, camera, cameraSeq, livesEnded, claim, claimed, inputStamp) {
+export function writeCapture(capture, sources, time, sim, camera, cameraSeq, livesEnded, claim, claimed, inputStamp, staticGen) {
   const sync = capture.sync;
   const frame = (Atomics.load(sync, CAPTURE_SYNC.READY) + 1) | 0;
   const s = captureSlotOf(frame);
@@ -212,6 +217,7 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
   if (camera !== null) copyCamera(slot.camera, camera, cameraSeq);
   slot.sim[0] = sim[0];
   slot.stamp[0] = inputStamp | 0;
+  slot.staticGen[0] = staticGen | 0;
   if (claim !== null && Atomics.load(claim, 0) !== claimed) return false;
   Atomics.store(sync, CAPTURE_SYNC.TIME_0 + s, time | 0);
   Atomics.store(sync, CAPTURE_SYNC.LIVES_0 + s, livesEnded | 0);

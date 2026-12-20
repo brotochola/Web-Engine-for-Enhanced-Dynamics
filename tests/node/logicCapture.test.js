@@ -432,3 +432,48 @@ test('two logic workers whose frames overlap for good: one captures every frame 
     Transform.clearArrays();
   }
 });
+
+test('with a logic frame held, the static grid is binned against that frame\'s static counter, not the live one', async () => {
+  const { loadWorker, cloneWorker } = await import('../bench/workerHarness.mjs');
+  const { bindStaticSceneryGen } = await import('../../src/core/staticScenery.js');
+  const { T, capture, sources } = makeMemory();
+  Object.assign(Transform, { x: T.x, y: T.y, rotC: T.rotC, rotS: T.rotS, z: T.z, life: T.life, active: T.active });
+  Transform.links = new Int32Array(new SharedArrayBuffer(LINK_WORDS * 4));
+  const live = new SharedArrayBuffer(4);
+  bindStaticSceneryGen(live);
+  try {
+    // Logic's frame 1: entity 3 not spawned yet (counter 1). Its frame 2 spawns it, a static prop (counter 2), and is
+    // out before pre-render draws frame 1.
+    logicFrame(T, 1);
+    T.active[3] = 0;
+    writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0, 0, 1);
+    logicFrame(T, 2);
+    writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0, 0, 2);
+    Atomics.store(new Int32Array(live), 0, 2);
+    const pre = cloneWorker(await loadWorker('preRenderWorker.js', 'preRenderWorker'));
+    const builds = [];
+    pre._staticGrid = {
+      enabled: true, builtGen: -1, maxHalf: 0, maxZ: 0,
+      build(gen, w, h, active) { this.builtGen = gen; builds.push([gen, active[3]]); },
+      walk() { return 0; },
+    };
+    Object.assign(pre, { _capture: capture, _latency: null, poseSync: null, _poseReadyFrame: 0, skipCull: false });
+    pre._shadowShift = () => 0;
+    const cb = { zoom: 1, minX: 0, maxX: 100, minY: 0, maxY: 100, cameraOffsetX: 0, cameraOffsetY: 0 };
+    // Lockstep frames are drawn as they come: hold frame 1 by hand, as a vsync that saw only it would.
+    capture.sync[CAPTURE_SYNC.READY] = 1;
+    pre._latchCapture();
+    assert.equal(pre._heldFrame, 1);
+    pre._staticSceneryWalk(Int32Array.of(0), cb);
+    pre._releaseCapture();
+    capture.sync[CAPTURE_SYNC.READY] = 2;
+    pre._latchCapture();
+    assert.equal(pre._heldFrame, 2);
+    pre._staticSceneryWalk(Int32Array.of(0), cb);
+    pre._releaseCapture();
+    assert.deepEqual(builds, [[1, 0], [2, 1]], 'frame 1 binned at its counter, then frame 2, the prop in it, at its own');
+  } finally {
+    bindStaticSceneryGen(null);
+    Transform.clearArrays();
+  }
+});

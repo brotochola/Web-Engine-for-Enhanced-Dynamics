@@ -127,6 +127,7 @@ import { STAMP_INPUT, STAMP_LOGIC } from '../util/latencyStamp.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
 import { poseTimeOf } from '../util/poseSlots.js';
 import { bindCapture, captureSources, setCapturePaused, setCaptureRanges, writeCapture } from '../util/logicCapture.js';
+import { staticSceneryGen } from '../core/staticScenery.js';
 import { enqueueFrameMark } from '../box2d/box2dCommandRing.js';
 import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 
@@ -4484,7 +4485,10 @@ class LogicWorker extends AbstractWorker {
     // The count of lives ended before the copy (logicCapture.js livesEndedSince).
     const livesEnded = Atomics.load(Transform.links, LINK_LIVES_ENDED);
     const stamp = this._latency !== null ? Atomics.load(this._latency.i32, STAMP_LOGIC) : 0;
-    writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded, claim, claimed, stamp);
+    // Before the copy, as livesEnded: a static entity counted is in it, one moved during it is binned on a later frame.
+    const staticGen = staticSceneryGen();
+    writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded, claim, claimed, stamp,
+      staticGen);
   }
 
   /** N-701: paused, pre-render draws Transform's live columns (logicCapture.js setCapturePaused; logic0 says it). */
