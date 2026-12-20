@@ -126,7 +126,7 @@ import { auditFields } from '../core/debug/devChecks.js';
 import { STAMP_INPUT, STAMP_LOGIC } from '../util/latencyStamp.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
 import { poseTimeOf } from '../util/poseSlots.js';
-import { bindCapture, captureSources, setCapturePaused, writeCapture } from '../util/logicCapture.js';
+import { bindCapture, captureSources, setCapturePaused, setCaptureRanges, writeCapture } from '../util/logicCapture.js';
 import { enqueueFrameMark } from '../box2d/box2dCommandRing.js';
 import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 
@@ -4507,12 +4507,16 @@ class LogicWorker extends AbstractWorker {
     if (this.isPaused && this.workerIndex === 0 && this._capture !== null) setCapturePaused(this._capture, true);
   }
 
-  /** N-701: where Transform's columns the capture copies are (bound again when Transform's columns are). */
+  /**
+   * N-701: where Transform's columns the capture copies are (bound again when Transform's columns are), and the
+   * scene's class ranges it looks for live entities in (setCaptureRanges).
+   */
   _bindCaptureSources() {
     this._captureX = Transform.x;
     this._captureLife = Transform.life;
     const sources = captureSources(this._capture, Transform);
     this._captureSources = sources !== null ? sources : new Int32Array(0);
+    if (sources !== null) setCaptureRanges(this._capture, this.registeredClasses);
   }
 
   /** N-711: this worker's ChildLinks on Transform's link region and the body columns a child's kind is read from. */

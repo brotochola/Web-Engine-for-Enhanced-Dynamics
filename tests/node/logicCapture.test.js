@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, captureSlotBytes, captureSlotOf, captureSources,
-  dropGoneEntities, holdCapture, livesEndedSince, releaseCapture, setCapturePaused, writeCapture,
+  dropGoneEntities, holdCapture, livesEndedSince, releaseCapture, setCapturePaused, setCaptureRanges, writeCapture,
 } from '../../src/util/logicCapture.js';
+import { mulberry32 } from '../bench/benchMath.js';
 import { poseTimeOf } from '../../src/util/poseSlots.js';
 import { Transform, LINK_LIVES_ENDED, LINK_WORDS } from '../../src/components/transform.js';
 
@@ -13,6 +14,11 @@ const N = 5;
 
 /** A memory like the render-queue one: Transform's columns, then the capture's header and slots, on 8 bytes. */
 function makeMemory() {
+  return makeMemoryOf(N);
+}
+
+/** makeMemory for `N` entities. */
+function makeMemoryOf(N) {
   const f = (N * 4 + 7) & ~7;
   let at = 64;
   const take = (bytes) => {
@@ -301,6 +307,92 @@ test('E-197: a captured frame carries the input logic acted on in it, and pre-re
     assert.equal(pre._heldFrame, 0);
     pre._stampQueue();
     assert.equal(pre.renderQueueStamp[0], 600, 'live columns: logic\'s newest');
+  } finally {
+    Transform.clearArrays();
+  }
+});
+
+test('the scene\'s classes are the ranges a capture looks for live entities in, sorted, with the entities of none', () => {
+  const { capture } = makeMemory();
+  setCaptureRanges(capture, [{ startIndex: 3, endIndex: 5 }, { startIndex: 1, endIndex: 2 }, { startIndex: 4, endIndex: 99 }]);
+  assert.deepEqual([...capture.ranges], [0, 1, 1, 2, 2, 3, 3, 5], 'a gap before, one between, the overlap and the end clamped');
+  setCaptureRanges(capture, null);
+  assert.deepEqual([...capture.ranges], [0, N]);
+});
+
+test('past the ring\'s first frames, poses are copied only where the slot\'s active has live entities, at any alignment', () => {
+  const rng = mulberry32(0x701);
+  for (let round = 0; round < 60; round++) {
+    const n = 40 + Math.floor(rng() * 90);
+    const { T, capture, sources } = makeMemoryOf(n);
+    // Classes of random sizes; live entities anywhere, some classes empty.
+    const classes = [];
+    for (let at = 0; at < n;) {
+      const size = 1 + Math.floor(rng() * 30);
+      classes.push({ startIndex: at, endIndex: Math.min(n, at + size) });
+      at += size;
+    }
+    setCaptureRanges(capture, classes);
+    const density = rng();
+    for (let i = 0; i < n; i++) T.active[i] = rng() < density * density ? 1 + Math.floor(rng() * 2) : 0;
+    let frame = 0;
+    for (let k = 1; k <= CAPTURE_SLOTS; k++) {
+      for (let i = 0; i < n; i++) T.x[i] = -k;
+      writeCapture(capture, sources, 0, clock(0), null, null, 0, null, 0, 0);
+      frame++;
+    }
+    // Every slot holds the first frames' whole copy; the next capture writes x = 100 + i where the slot's active is set.
+    for (let i = 0; i < n; i++) {
+      T.x[i] = 100 + i;
+      T.y[i] = 200 + i;
+      T.z[i] = 300 + i;
+    }
+    writeCapture(capture, sources, 0, clock(0), null, null, 0, null, 0, 0);
+    frame++;
+    const slot = capture.slots[captureSlotOf(frame)];
+    for (let i = 0; i < n; i++) {
+      assert.equal(slot.active[i], T.active[i], `active ${i} (round ${round})`);
+      if (T.active[i] !== 0) {
+        assert.equal(slot.x[i], 100 + i, `x of live ${i} (round ${round})`);
+        assert.equal(slot.y[i], 200 + i);
+        assert.equal(slot.z[i], 300 + i);
+      }
+    }
+  }
+});
+
+test('a range\'s entities below its first live one and past its last are not copied', () => {
+  const n = 400;
+  const { T, capture, sources } = makeMemoryOf(n);
+  setCaptureRanges(capture, [{ startIndex: 0, endIndex: 100 }, { startIndex: 100, endIndex: 300 }, { startIndex: 300, endIndex: 400 }]);
+  for (let k = 1; k <= CAPTURE_SLOTS; k++) {
+    T.x.fill(-1);
+    writeCapture(capture, sources, 0, clock(0), null, null, 0, null, 0, 0);
+  }
+  // A pool used at the top of its range (its free list hands out from there): 3..9 and 397..399 live, 5 a hole.
+  for (let i = 3; i < 10; i++) T.active[i] = 1;
+  T.active[5] = 0;
+  for (let i = 397; i < 400; i++) T.active[i] = 1;
+  for (let i = 0; i < n; i++) T.x[i] = i;
+  writeCapture(capture, sources, 0, clock(0), null, null, 0, null, 0, 0);
+  const slot = capture.slots[captureSlotOf(CAPTURE_SLOTS + 1)];
+  for (let i = 0; i < n; i++) {
+    const copied = (i >= 3 && i < 10) || i >= 397;
+    assert.equal(slot.x[i], copied ? i : -1, `x ${i}`);
+  }
+});
+
+test('logic gives the capture its registered classes when it binds the capture\'s sources', async () => {
+  const { loadWorker, cloneWorker } = await import('../bench/workerHarness.mjs');
+  const { T, capture } = makeMemory();
+  Object.assign(Transform, { x: T.x, y: T.y, rotC: T.rotC, rotS: T.rotS, z: T.z, life: T.life, active: T.active });
+  try {
+    const logic = cloneWorker(await loadWorker('logicWorker.js', 'logicWorker'));
+    logic._capture = capture;
+    logic.registeredClasses = [{ name: 'B', startIndex: 2, endIndex: 5 }, { name: 'A', startIndex: 0, endIndex: 2 }];
+    logic._bindCaptureSources();
+    assert.equal(logic._captureSources.length, 14);
+    assert.deepEqual([...capture.ranges], [0, 2, 2, 5]);
   } finally {
     Transform.clearArrays();
   }
