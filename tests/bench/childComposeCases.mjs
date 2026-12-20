@@ -9,15 +9,22 @@
  * child...), mixed (pairs with every eighth child kinematic: the kernel's _mixed walk).
  * order: blocks (the roots' indices first, then the children's, as two entity classes' pools are: child c's parent is c
  * minus the roots' count), interleaved (each root followed by its children: a parent's children right after it).
- * layout: packed (each column right after the one before, as Component.laySchema lays them: with an entity count that is
- * a multiple of 1024, every float column starts at the same address mod 4 KB, and a store to one aliases a later load of
- * another when the child-to-parent index distance is a multiple of 1024 too), staggered (each column 64 B further along,
- * mod 4 KB, than the one before).
+ * layout: packed (each column right after the one before, as laySchema laid them before E-691: with an entity count that
+ * is a multiple of 1024, every float column starts at the same address mod 4 KB, and a store to one aliases a later load
+ * of another when the child-to-parent index distance is a multiple of 1024 too), staggered (each column 64 B further
+ * along, mod 4 KB, than the one before), engine (E-691: as a scene without physics lays them, by the tree's own layouts:
+ * Transform's block, its pose and RigidBody's block, so a tree's layout is what the walk times).
  * turning: every child's localRotation changes every frame (its cos and sin computed again), else the cached ones.
  */
 import { mulberry32 } from './benchMath.js';
 import { ChildLinks } from '../../src/core/childLinks.js';
-import { LINK_ORPHAN_CAP, LINK_VERSION, LINK_WORDS } from '../../src/components/transformLayout.js';
+import {
+  LINK_ORPHAN_CAP, LINK_VERSION, LINK_WORDS, TRANSFORM_COLUMNS, bindLinkRegion, linkRegionLayout,
+} from '../../src/components/transformLayout.js';
+import { RIGID_BODY_COLUMNS } from '../../src/components/rigidBodyLayout.js';
+import { createWeedPosePayload } from '../../src/box2d/box2dHotFields.js';
+import { laySchema, schemaEntry } from '../../src/util/schemaLayout.js';
+import { layoutRegions } from '../../src/util/wasmMemoryMap.js';
 import { childWalkBytes, childWalkViews } from '../../src/core/childWalkLayout.js';
 import { connectChildKernel } from '../../src/core/childComposeClient.js';
 import { composeReference, walkAsShipped, walkInFloats } from '../reference/childWalk.mjs';
@@ -46,8 +53,54 @@ export function treeShape(shape, children, order = 'blocks') {
   return { roots, children, total, parentOf, rootIds, childIds, kinematic };
 }
 
+/**
+ * E-691: the world as a scene without physics lays it, by the engine's layouts: Transform's block (its columns by
+ * laySchema, its link region after them: life, parentLife), Transform's pose (createWeedPosePayload's channels: x, y,
+ * rotation, rotC, rotS) and RigidBody's block, three regions of layoutRegions in the render-queue memory's order, from
+ * the line at or after `at`.
+ */
+function engineWorldIn(memory, at, total) {
+  const buffer = memory.buffer;
+  const columnBytes = laySchema(TRANSFORM_COLUMNS, schemaEntry, total, 0, null, null);
+  const probe = createWeedPosePayload(total, buffer, 0).channelOffsets;
+  const map = layoutRegions([
+    { name: 'transform', owner: 'bench', bytes: ((columnBytes + 7) & ~7) + linkRegionLayout(total).bytes },
+    { name: 'transformPose', owner: 'bench', bytes: (Math.max(...probe) + total) * 4 },
+    { name: 'rigidBody', owner: 'bench', bytes: laySchema(RIGID_BODY_COLUMNS, schemaEntry, total, 0, null, null) },
+  ]);
+  const base = (at + 63) & ~63;
+  const transformByte = base + map.regions.transform.byte;
+  const t = {};
+  laySchema(TRANSFORM_COLUMNS, schemaEntry, total, transformByte, buffer, (name, view) => { t[name] = view; });
+  const links = bindLinkRegion(buffer, total, transformByte, columnBytes);
+  const off = createWeedPosePayload(total, buffer, base + map.regions.transformPose.byte).channelOffsets;
+  const channel = (c) => new Float32Array(buffer, off[c] << 2, total);
+  const rb = {};
+  laySchema(RIGID_BODY_COLUMNS, schemaEntry, total, base + map.regions.rigidBody.byte, buffer, (name, view) => { rb[name] = view; });
+  return {
+    parent: t.parent,
+    active: t.active,
+    life: links.life,
+    parentLife: links.parentLife,
+    x: channel(0),
+    y: channel(1),
+    rotation: channel(2),
+    rotC: channel(3),
+    rotS: channel(4),
+    localX: t.localX,
+    localY: t.localY,
+    localRot: t.localRotation,
+    z: t.z,
+    localZ: t.localZ,
+    rbActive: rb.active,
+    rbKinematic: rb.kinematic,
+    end: base + map.bytes,
+  };
+}
+
 /** One world's columns in `memory` from byte `at`, laid out by `layout`: Transform's, as the walk reads and writes them. */
 function worldIn(memory, at, total, layout) {
+  if (layout === 'engine') return engineWorldIn(memory, at, total);
   const buffer = memory.buffer;
   let next = at;
   let column = 0;
@@ -172,9 +225,9 @@ async function wasmWalker(memory, wasmBytes, w, total) {
   return links;
 }
 
-/** A memory big enough for two worlds of `total` and a region, whatever the layout. */
+/** A memory big enough for two worlds of `total` and a region, whatever the layout (engine: RigidBody's whole block). */
 function benchMemory(total) {
-  const bytes = 2 * (total * 64 + 16 * 4096) + childWalkBytes(total) + 65536;
+  const bytes = 2 * (total * 256 + 64 * 4096) + childWalkBytes(total) + 65536;
   const pages = Math.ceil(bytes / 65536) + 1;
   return new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
 }
