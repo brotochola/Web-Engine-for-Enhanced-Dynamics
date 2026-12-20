@@ -36,7 +36,9 @@ and the turret seemed to vanish now and then. Three causes, each fixed where it 
 
 The probe that counts frames where the hull stalls went from 22 or 23 in 600 to 0, with a body, without one, and with
 physics off; the turret's offset from its hull is 0 in every frame. Filmed beside v0.22.0 with the demo's own art, no
-frame drops the turret: the "vanish" was the shake. The APC scene is a demo now.
+frame drops the turret: the "vanish" was the shake. The APC scene is a demo now. The debug overlay draws the same
+held frame (N-718): the owner saw the selected APC's box still shaking around the steady sprite, because the box came
+from logic's newest frame.
 
 **The camera follows what is drawn.** `Camera.followEntity(index, smoothing, lookAheadSec)` and `Camera.follow(x, y,
 smoothing)` are one call each: the follow is a mode, eased once a drawn frame in pre-render toward where the entity

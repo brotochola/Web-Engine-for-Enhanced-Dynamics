@@ -4,7 +4,21 @@ These files are for the people building WeedJS: how a speed claim is kept or dro
 tried, what is planned, and the journal of building the engine. They are not the API; the user guide is
 [`../guide/`](../guide/README.md).
 
-## Current priorities (as of 2026-12-16)
+## Current priorities (as of 2026-12-20)
+
+**v0.23.0 is ready and not published** (main 90a4b58d and on; notes in NEXT_RELEASE.md, DEVLOG entry of 20 December).
+It waits for the owner: his `npm login` (the token expired: `npm whoami` 401), and his word on the cost the release
+check found. measure:all v0.22.0 against dfc7b2dd (R-2994, saved in measures/): logic slower in every scene with
+entities, about 7 µs a frame for every 1 000 live entities (bunnyMark 60 000: 0.66 → 1.10 ms; Predator 0.55 → 0.79 ms),
+the price of `N-701` (each frame drawn from one logic frame, the turret and camera shake fixed); `E-692` would copy
+fewer bytes. Then: `npm run release -- minor`, measure:all v0.22.0 against v0.23.0 if the code moved past
+dfc7b2dd's (it has: N-718, the demos' idioms), the weedjs skill refreshed.
+**Next, in this order:** `E-691` (Transform's columns a multiple of 4 KB apart: the 4K aliasing fix, on its own
+branch), `E-693` (the release check's moves not looked into: pre-render +8 % in predatorCrowd, five kernels −3 to
+−10 %), `E-692`, then `N-714`, `N-715`, `N-717` and `N-716` item 6 (the camera docs). `N-716` item 3 (`Keyboard.w`
+or one idiom such as `Keyboard.isDown('w')`) waits for the owner's answer. `N-719` is the backlog session's.
+
+### Before (as of 2026-12-16)
 
 **Released 2026-12-16 (evening): v0.22.0** (c8a2a990, tagged and pushed; the npm publish waits for the owner's one-time
 code, from `../weed-ab/rel022`, after v0.21.0's from `../weed-ab/rel021`). `E-675` (the renderer's frames in flight)
