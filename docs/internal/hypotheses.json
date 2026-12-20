@@ -33086,7 +33086,8 @@
         "R-2994",
         "R-3018",
         "R-3032",
-        "R-3035"
+        "R-3035",
+        "R-3036"
       ],
       "result": "",
       "id": "E-693",
@@ -33328,6 +33329,23 @@
       ],
       "statusText": "Filed 2026-12-20 from E-699's kernel sitting (R-3017): nothing moving 52 → 83 µs at 400 000 (+59 %), 1 % clustered 56 → 80, moving and turning 10 % +8 %, 100 % +4 %.",
       "next": "A byte a chunk (slots with an entity pending, either group) beside _posePending in Transform's link region: set where a chunk's marks are taken (the kernel and takeMarks), cleared for slot s only when a span covered the whole chunk; a chunk with none skips its pending loads and its copy pass. Measure logicCaptureMicrobench nothing moving, 1 % clustered and 100 % moving (must not lose) in Chrome; worth it only if the still world goes back near 52 µs."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-702",
+      "area": "pre-render",
+      "title": "Pre-render's _indexRows (N-678) walks every collected row each frame in JavaScript, so one entity whose halo, light, attached decoration or child needs its drawn pose costs an index of the whole queue: 7.9 ms a second in predatorCrowd (38 000 rows, about 0.13 ms a frame, 2.4 % of pre-render); the collect kernel could write the row of each entity as it writes the row",
+      "aliases": [
+        "indexRows in the collect kernel",
+        "drawn pose index"
+      ],
+      "statusText": "Filed 2026-12-20 from E-693's pre-render profile (sceneAb v0.22.0 against 022c37d5, predatorCrowd, no draw, --profile): _indexRows 0 → 7.9 ms a second, new since v0.22.0 (b3b800b5).",
+      "next": "Kernel first: the collect kernel (wasm/preRenderCollect.c) stores rowOf[entity] = row beside the row it writes, for sprite and piece-root rows (types 0 and 6), and _indexRows goes; or a cheaper lazy route if one fits. Measure the collect kernel with and without the store (preRenderCollectWasmMicrobench predator and far10) and predatorCrowd's pre-render; the drawn poses stay bit-identical (N-678's tests)."
     }
   ],
   "records": [
@@ -61513,6 +61531,15 @@
       "title": "auditFix's textureUnion and pictureUpload: F13's claim and notify on the texture change record, two writes an op (kept)",
       "verdict": "answered",
       "text": "auditFix's textureUnion and pictureUpload cases (−15 to −27 % on all 12 VMs in both measure:all runs, v0.22.0 against dfc7b2dd and against v0.23.0) are F13's (58664599) claim and notify on the texture change record, as particleShot's move is (R-3032): kept.\n- What the cases run: two `writeTextureUpload` calls an op (pictureUpload through `Layer.updateTexture`), then one read. `git log v0.22.0..main -- src/core/layerTextureUpload.js src/core/layer.js` holds only 58664599, which made the writer `claimSeqWrite` / `releaseSeqWrite` (a CAS, and an `Atomics.notify` on every release).\n- In ns an op (median of each platform's 4 VMs, v0.22.0 → v0.23.0, Linux x64 / ARM / Windows): textureUnion 295→354 / 305→404 / 307→368 (+59 / +99 / +60), pictureUpload 384→455 / 433→519 / 404→481 (+71 / +86 / +77). spinLock's uncontendedTextureUpload, one such write, moved +25 / +48 / +41 ns in the same run: two writes an op make +50 / +96 / +82, the cases' moves.\n- Not measured again: one commit touches the path, and the CI rows' arithmetic matches it. A game marks a texture a few times a frame at most, so the notify costs well under a microsecond a frame.\n- The rest of auditFix (10 cases) is flat on every VM. E-693 stays open for pre-render, ray and spawnPath."
+    },
+    {
+      "id": "R-3036",
+      "date": "2026-12-20",
+      "time": "20:11",
+      "timeFrom": "recorded",
+      "title": "Pre-render's +10 % in predatorCrowd reproduces: N-678's _indexRows (+7.9 ms/s, new) and the aloft collect (+8.3 ms/s, likeliest E-687/E-688's POSE word); E-702 filed",
+      "verdict": "answered",
+      "text": "E-693's pre-render half on this PC: `tests/bench/ci/sceneAb.mjs --a v0.22.0 --b 022c37d5 --pairs 3 --scenes predatorCrowd,balls --profile` (no draw, as the VMs; Playwright's Chromium; the PC shared with the map of edges between runs).\n- predatorCrowd (crowd=2.5, lightInterval=1, 38 100 entities): pre-render 4.97 → 5.49 ms (median), slower in 3 pairs of 3 (+4, +11, +10 %): the VMs' +6 to +8 % reproduces. balls: 0.46 → 0.47 ms, nothing to read.\n- predatorCrowd's pre-render profile, self time in ms a second, v0.22.0 → main (mean of 3 runs a side): busy 311 → 333 (+21, about 0.36 ms a frame). collect_sprites_aloft 110.4 → 118.7 (+8.3); _indexRows 0 → 7.9 (N-678, b3b800b5: the index of every collected row each frame that something drawn with an entity needs its drawn pose); emit_rows 176.6 → 179.6 (+3.0); the rest within ±1.\n- The collect kernel's code changed since v0.22.0 in E-687/E-688 (the POSE word or-ed from every pose writer), N-722 and F4's tables: the aloft collect's +7.5 % is likeliest E-687/E-688's word, priced then against the renderer's keyed pack; not split further in the kernel.\n- Explained: N-678's _indexRows and the POSE word, both features. The lever left is filed as E-702 (the row index written by the collect kernel). E-693's kernels: particleShot R-3032, auditFix R-3035; the rest with the ASUS lane."
     }
   ],
   "leads": [
